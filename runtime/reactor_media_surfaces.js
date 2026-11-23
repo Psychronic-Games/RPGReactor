@@ -930,6 +930,7 @@ function normalizeShowArgs(raw, interpreter) {
                 this.pixiTexture = new PIXI.Texture({ source: source, dynamic: true });
             }
             this.pixiContainer = new PIXI.Container();
+            this.pixiContainer.__rrUpdatesChildren = true;
             this.pixiMesh = new PIXI.PerspectiveMesh({ texture: this.pixiTexture });
             this.pixiContainer.addChild(this.pixiMesh);
             this.backend = "pixi";

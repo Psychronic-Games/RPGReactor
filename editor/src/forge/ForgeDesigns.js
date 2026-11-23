@@ -76,7 +76,13 @@
     }
 
     /** A file's picture as a data URL, or '' when there is none. */
-    function picture(file) { return file && fs().existsSync(file) ? 'data:image/png;base64,' + fs().readFileSync(file).toString('base64') : ''; }
+    function picture(file) {
+        if (!file || !fs().existsSync(file)) return '';
+        // Typed by its extension: an SVG (an editor plugin's icon) sent as PNG showed as a broken picture.
+        const ext = path().extname(file).slice(1).toLowerCase();
+        const type = { svg: 'image/svg+xml', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' }[ext] || 'image/png';
+        return `data:${type};base64,` + fs().readFileSync(file).toString('base64');
+    }
 
     /** One picture to pick in the gallery; a design also gets its delete button. */
     function card(name, src, kind, group, t) {

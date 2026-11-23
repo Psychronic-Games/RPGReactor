@@ -3990,12 +3990,17 @@ Reactor3D.Mirrors = {
             for (const panel of panels) {
                 const normal = S.normal.copy(panel.normal).applyMatrix3(normalMatrix).normalize();
                 const point = S.point.copy(panel.normal).multiplyScalar(panel.d).applyMatrix4(object.matrixWorld);
-                // Facing and view are judged from the panel's own middle (a plane's point at the
-                // origin can lie tiles away, where the panel looks edge-on).
-                const middle = panel.box.getCenter(S.b).applyMatrix4(object.matrixWorld);
-                const facing = normal.dot(S.c.copy(camPos).sub(middle).normalize());
-                if (facing <= 0.15) continue;
+                // Facing is judged from the panel's part nearest the eye (a plane's point at the origin can lie
+                // tiles away, where the panel looks edge-on). Judged from its middle, a wall the eye stood right
+                // against faced it edge-on (half a tile off it, the middle eight tiles along and up): no mirror,
+                // and the capture's sky filled the view.
                 const worldBox = S.box.copy(panel.box).applyMatrix4(object.matrixWorld);
+                const side = S.c.copy(camPos).sub(point).dot(normal);
+                if (side <= 0) continue;
+                const along = S.b.copy(camPos).clamp(worldBox.min, worldBox.max).sub(camPos);
+                along.addScaledVector(normal, -along.dot(normal));
+                const facing = side / Math.sqrt(side * side + along.lengthSq());
+                if (facing <= 0.15) continue;
                 const inView = frustum.intersectsBox(worldBox);
                 let shows = 0;
                 for (const s of subject || []) {

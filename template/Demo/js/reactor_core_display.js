@@ -472,6 +472,7 @@ function Tilemap() {
 }
 
 Tilemap.prototype = Object.create(PIXI.Container.prototype);
+Tilemap.prototype.__rrUpdatesChildren = true;
 Tilemap.prototype.constructor = Tilemap;
 
 Tilemap.prototype.initialize = function() {
@@ -1291,6 +1292,7 @@ Tilemap.prototype._rrEnterChunks = function() {
     const C = Tilemap.ChunkPaint;
     const makeRoot = combined => {
         const root = new PIXI.Container();
+        root.__rrUpdatesChildren = true;
         root.eventMode = "none";
         C.stockTileLayer(combined)._v8TileRoot.addChild(root);
         return root;
@@ -2158,6 +2160,7 @@ Tilemap.Layer = function() {
 };
 
 Tilemap.Layer.prototype = Object.create(PIXI.Container.prototype);
+Tilemap.Layer.prototype.__rrUpdatesChildren = true;
 Tilemap.Layer.prototype.constructor = Tilemap.Layer;
 
 Tilemap.Layer.prototype.initialize = function() {
@@ -2180,6 +2183,7 @@ Tilemap.Layer.prototype.initialize = function() {
         this._v8Mesh = null;
         this._v8MeshDirty = false;
         this._v8TileRoot = new PIXI.Container();
+        this._v8TileRoot.__rrUpdatesChildren = true;
         this._v8TileRoot.eventMode = "none";
         this.addChild(this._v8TileRoot);
         Tilemap.Layer._v8Stats().layers++;
@@ -3040,6 +3044,7 @@ Tilemap.CombinedLayer = function() {
 };
 
 Tilemap.CombinedLayer.prototype = Object.create(PIXI.Container.prototype);
+Tilemap.CombinedLayer.prototype.__rrUpdatesChildren = true;
 Tilemap.CombinedLayer.prototype.constructor = Tilemap.CombinedLayer;
 
 Tilemap.CombinedLayer.prototype.initialize = function() {
@@ -3498,6 +3503,7 @@ function ScreenSprite() {
 }
 
 ScreenSprite.prototype = Object.create(PIXI.Container.prototype);
+ScreenSprite.prototype.__rrUpdatesChildren = true;
 ScreenSprite.prototype.constructor = ScreenSprite;
 
 ScreenSprite.prototype.initialize = function() {
@@ -3604,6 +3610,7 @@ Window.defaultMargin = function() {
 };
 
 Window.prototype = Object.create(PIXI.Container.prototype);
+Window.prototype.__rrUpdatesChildren = true;
 Window.prototype.constructor = Window;
 
 Window.prototype.initialize = function() {
@@ -4151,6 +4158,7 @@ Window.prototype._createAllParts = function() {
 
 Window.prototype._createContainer = function() {
     this._container = new PIXI.Container();
+    this._container.__rrUpdatesChildren = true;
     this.addChild(this._container);
 };
 
@@ -4177,6 +4185,7 @@ Window.prototype._createBackSprite = function() {
 
 Window.prototype._createFrameSprite = function() {
     this._frameSprite = new PIXI.Container();
+    this._frameSprite.__rrUpdatesChildren = true;
     for (let i = 0; i < 8; i++) {
         this._frameSprite.addChild(new Sprite());
     }
@@ -4185,6 +4194,7 @@ Window.prototype._createFrameSprite = function() {
 
 Window.prototype._createClientArea = function() {
     this._clientArea = new PIXI.Container();
+    this._clientArea.__rrUpdatesChildren = true;
     if (Window.clipWithMask && PIXI.TextureSource) {
         // PIXI 8: clip with a stencil mask. An AlphaFilter clips too, but a
         // filter is a render-to-texture pass per window per frame, and a
@@ -4216,6 +4226,7 @@ Window.prototype._createContentsBackSprite = function() {
 
 Window.prototype._createCursorSprite = function() {
     this._cursorSprite = new PIXI.Container();
+    this._cursorSprite.__rrUpdatesChildren = true;
     for (let i = 0; i < 9; i++) {
         this._cursorSprite.addChild(new Sprite());
     }
@@ -4672,6 +4683,7 @@ function WindowLayer() {
 }
 
 WindowLayer.prototype = Object.create(PIXI.Container.prototype);
+WindowLayer.prototype.__rrUpdatesChildren = true;
 WindowLayer.prototype.constructor = WindowLayer;
 
 WindowLayer.prototype.initialize = function() {
@@ -4770,6 +4782,7 @@ function Weather() {
 }
 
 Weather.prototype = Object.create(PIXI.Container.prototype);
+Weather.prototype.__rrUpdatesChildren = true;
 Weather.prototype.constructor = Weather;
 
 Weather.prototype.initialize = function() {
@@ -5507,6 +5520,7 @@ function Stage() {
 }
 
 Stage.prototype = Object.create(PIXI.Container.prototype);
+Stage.prototype.__rrUpdatesChildren = true;
 Stage.prototype.constructor = Stage;
 
 Stage.prototype.initialize = function() {

@@ -394,6 +394,26 @@ test('a mirror kept from last frame still needs its share of the screen for an e
     } finally { Reactor3D.isWeakGpu = weak; Reactor3D.tier = tier; M.reset(); }
 });
 
+test('a mirror wall stays a mirror with the eye right up against it, far from the wall\'s middle (runtime 20261123.1)', () => {
+    // The Mirror Room's north wall: a chunk 16 tiles long and tall, the eye half a tile off it near one end.
+    // Judged from the wall's middle it was edge-on, so no mirror was drawn and the capture's sky filled the view.
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(16, 9, 0.2), Reactor3D.litMaterial(new THREE.MeshBasicMaterial()));
+    Reactor3D.setMaterialShine(wall.material, Reactor3D.PIECE_FINISHES.mirror);
+    wall.position.set(8, 4.5, 0.9); wall.userData.pieceChunk = 0; wall.updateMatrixWorld(true);
+    const camera = new THREE.PerspectiveCamera(70, 16 / 9, 0.1, 200); camera.position.set(2, 1.6, 1.5); camera.lookAt(2, 1.6, 0); camera.updateMatrixWorld(true);
+    const renderer = { getRenderTarget: () => null, setRenderTarget() {}, render() {}, getDrawingBufferSize: v => v.set(640, 360) };
+    const M = Reactor3D.Mirrors, weak = Reactor3D.isWeakGpu; Reactor3D.isWeakGpu = () => false;
+    try {
+        M.update(renderer, new THREE.Scene(), camera, [wall], null, null);
+        assert.equal(M.active, true);
+        assert.ok(M._live[0].plane.object === wall && M._live[0].plane.normal.z > 0.99, 'the wall before the eye is the mirror');
+        // Behind the glass there is still no picture.
+        camera.position.set(2, 1.6, 0.5); camera.lookAt(2, 1.6, 2); camera.updateMatrixWorld(true);
+        M.update(renderer, new THREE.Scene(), camera, [wall], null, null);
+        assert.ok(!(M._live || []).some(entry => entry.plane.normal.z > 0.99), 'the room-side face is not drawn from behind it');
+    } finally { Reactor3D.isWeakGpu = weak; M.reset(); }
+});
+
 test('a new map lets the mirror pictures go; a battle preview hands the map its reflections back', () => {
     const M = Reactor3D.Mirrors;
     let disposed = 0;

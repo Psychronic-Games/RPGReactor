@@ -3709,7 +3709,13 @@ class MapEditor3D {
 
     /** Advance every animated model by the frames since the last tick. */
     animateModels(now) {
+        this.poseModels(now);
+        // After the pose, as the database's preview does: placed before it, a surface on a moving part (the logo on
+        // the Reactor Room's monitor arm) stood where the part was a frame earlier and sank into it as it swung.
         this.updateEffectPlays(now);
+    }
+
+    poseModels(now) {
         const drivers = (this.animatedModels || []).filter(driver => driver.object.parent);
         this.animatedModels = drivers;
         if (!drivers.length || typeof Reactor3D === 'undefined' || !Reactor3D.applyModelAnimation) return;

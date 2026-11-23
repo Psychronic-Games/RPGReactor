@@ -5,7 +5,7 @@
   "effects": [
     {"name":"Static Video","animation":0,"anchor":{"part":"part-1","offset":[-0.06,0.254,0.324]},"scale":[1.73,2.12,1.45],"loop":true,"rotate":[0,0,0],"video":{"file":"static.mp4","width":0.3,"height":0.2,"loop":true,"audio":false,"volume":100},"type":"video","trigger":"always"},
     {"name":"Gentle Screen Glow","animation":0,"anchor":{"part":"part-1","offset":[-0.046,0.345,0.268]},"scale":1,"loop":false,"rotate":[0,0,0],"video":{"file":"","width":0.3,"height":0.2,"loop":true,"audio":false,"volume":100},"type":"light","light":{"type":"spot","color":"#5555ff","radius":13,"intensity":1.25,"angle":70,"width":0.08,"yaw":-2,"pitch":-13,"flicker":0,"duration":0,"occlude":true,"shadow":true,"body":true},"trigger":"always"},
-    {"name":"Psychronic Logo","animation":0,"anchor":{"part":"part-1","offset":[0.031,0.502,0.165]},"scale":1,"loop":false,"rotate":[-90,1,-1],"video":{"file":"Psychronic-logo-1.png","width":0.3,"height":0.2,"loop":true,"audio":false,"volume":100},"type":"video"}
+    {"name":"Psychronic Logo","animation":0,"anchor":{"part":"part-1","offset":[0.059,0.502,0.165]},"scale":1,"loop":false,"rotate":[-90,1,-1],"video":{"file":"Psychronic-logo-1.png","width":0.3,"height":0.2,"loop":true,"audio":false,"volume":100},"type":"video"}
   ],
   "pivots": {"Whole Object":[0.17796288707608854,0.5185073488932943,0.5483741613850559],"Monitor+Arm":[0.011388566270063571,0.6908568256261317,0.04482119071700348],"part-1":[-0.14255142580034713,0.3962143177644489,-0.27647906168940106]},
   "parts": [

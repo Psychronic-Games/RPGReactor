@@ -2,10 +2,12 @@
  * ForgeWorkshop - the Forge's page for the Steam Workshop: share the project itself, or a design kept with Save
  * Design (a character from the 3D Character Builder, a prop from the Prop Builder); add the designs this account
  * subscribes to into the project, where they open from the builder's Open like any other design (in the "Workshop"
- * group), and open a subscribed project as a new project of one's own.
+ * group), add a subscribed plugin (a game plugin, or an editor plugin with its folder's files) turned off, and open a
+ * subscribed project as a new project of one's own.
  *
  * Steam itself is RRSteam (src/steam/SteamBridge.js); what an item holds on disk is RRWorkshopItems
- * (src/steam/WorkshopItems.js) for a design and RRWorkshopProjects (src/steam/WorkshopProjects.js) for a project.
+ * (src/steam/WorkshopItems.js) for a design, RRWorkshopPlugins (src/steam/WorkshopPlugins.js) for a plugin and
+ * RRWorkshopProjects (src/steam/WorkshopProjects.js) for a project.
  * Without Steam the page still lists what can be shared, and says what it needs.
  */
 class ForgeWorkshop {
@@ -69,6 +71,11 @@ class ForgeWorkshop {
                     <button type="button" class="rr-button" data-act="browse">${this._esc(this._t('Browse the Workshop'))}</button>
                 </div>
                 <div class="rr-workshop-body"></div>
+                <div class="rr-workshop-progress" hidden>
+                    <div class="rr-workshop-progress-head"><span class="rr-workshop-progress-title"></span><span class="rr-workshop-progress-percent"></span></div>
+                    <div class="rr-workshop-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100"><div class="rr-workshop-progress-fill"></div></div>
+                    <div class="rr-workshop-progress-steps"></div>
+                </div>
                 <div class="rr-workshop-line" role="status"></div>
             </div>`;
         this.root.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => {
@@ -87,7 +94,72 @@ class ForgeWorkshop {
         el.className = 'rr-workshop-line' + (kind ? ' is-' + kind : '');
     }
 
-    _kindLabel(kind) { return kind === 'project' ? this._t('Project') : this._t(RRWorkshopItems.KINDS[kind]?.label || 'Prop'); }
+    _kindLabel(kind, scope) {
+        if (kind === 'plugin') return this._t(scope === 'editor' ? 'Editor Plugin' : 'Game Plugin');
+        return kind === 'project' ? this._t('Project') : this._t(RRWorkshopItems.KINDS[kind]?.label || 'Prop');
+    }
+
+    /** The editor's main window: the Plugin Manager lives there (this page may be in the Forge's own window). */
+    _app() { return window.reactor || (window.opener && window.opener.reactor) || null; }
+
+    /**
+     * A plugin's Workshop picture, 640 x 360: its icon when it has one, its name, and what kind of plugin it is, on the
+     * editor's colours. Answers `out`, or '' when it can't be drawn.
+     */
+    async _pluginPreview(plugin, out) {
+        try {
+            let image = null;
+            if (plugin.picture) {
+                // As data read from disk: a file URL (an SVG above all) can leave the canvas unreadable.
+                try {
+                    image = new Image();
+                    image.src = RRForgeDesigns.picture(plugin.picture);
+                    await image.decode();
+                } catch (error) { console.warn('[ForgeWorkshop] plugin icon', error); image = null; }
+            }
+            const data = this._pluginCanvas(plugin, image).toDataURL('image/jpeg', 0.9).split(',')[1];
+            require('fs').writeFileSync(out, Buffer.from(data, 'base64'));
+            return out;
+        } catch (error) {
+            console.warn('[ForgeWorkshop] plugin preview', error);
+            return '';
+        }
+    }
+
+    /** The drawn card itself, 640 x 360, with `image` (a decoded icon) or code brackets. */
+    _pluginCanvas(plugin, image) {
+        const canvas = document.createElement('canvas');
+        canvas.width = 640; canvas.height = 360;
+        const g = canvas.getContext('2d');
+        const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+        const accent = css('--color-accent') || '#f0c000', text = css('--color-text') || '#e8e8e8';
+        const grad = g.createLinearGradient(0, 0, 640, 360);
+        grad.addColorStop(0, '#1b1e26'); grad.addColorStop(1, '#2a2f3b');
+        g.fillStyle = grad; g.fillRect(0, 0, 640, 360);
+        g.fillStyle = accent; g.fillRect(0, 0, 10, 360);
+        let x = 48;
+        if (image) {
+            const size = 128, scale = size / Math.max(image.naturalWidth || size, image.naturalHeight || size);
+            g.drawImage(image, x, 116, (image.naturalWidth || size) * scale, (image.naturalHeight || size) * scale);
+            x += size + 32;
+        } else {
+            g.strokeStyle = accent; g.lineWidth = 12; g.lineCap = 'round'; g.lineJoin = 'round';
+            g.beginPath(); g.moveTo(x + 44, 130); g.lineTo(x + 6, 180); g.lineTo(x + 44, 230); g.stroke();
+            g.beginPath(); g.moveTo(x + 84, 130); g.lineTo(x + 122, 180); g.lineTo(x + 84, 230); g.stroke();
+            x += 160;
+        }
+        const width = 640 - x - 32;
+        g.fillStyle = text; g.textBaseline = 'alphabetic';
+        let size = 44;
+        g.font = `600 ${size}px sans-serif`;
+        while (size > 20 && g.measureText(plugin.name).width > width) g.font = `600 ${size -= 2}px sans-serif`;
+        g.fillText(plugin.name, x, 178);
+        g.fillStyle = accent; g.font = '500 24px sans-serif';
+        g.fillText(this._kindLabel('plugin', plugin.scope), x, 218);
+        g.fillStyle = 'rgba(232,232,232,0.6)'; g.font = '400 18px sans-serif';
+        g.fillText('RPG Reactor', x, 250);
+        return canvas;
+    }
 
     /** The project as a thing to share: the first card. Its name is the game's title. */
     _projectEntry() {
@@ -133,37 +205,210 @@ class ForgeWorkshop {
 
     // ── Share ────────────────────────────────────────────────────────────────
 
+    // ── Upload progress ──────────────────────────────────────────────────────
+
+    /** The stages an upload goes through, as Steam reports them (UpdateStatus 1 to 5), each a share of the bar. */
+    static UPLOAD_STEPS = [
+        { label: 'Getting ready', from: 0, to: 8 },
+        { label: 'Uploading files', from: 8, to: 86 },
+        { label: 'Uploading the picture', from: 86, to: 94 },
+        { label: 'Saving on Steam', from: 94, to: 100 }
+    ];
+
+    _progressEl() { return this.root && this.root.querySelector('.rr-workshop-progress'); }
+
+    /** Show the bar for `name`, at its first step. */
+    _progressStart(name) {
+        const el = this._progressEl();
+        if (!el) return;
+        clearTimeout(this._progressHide);
+        el.hidden = false;
+        el.className = 'rr-workshop-progress';
+        el.querySelector('.rr-workshop-progress-title').textContent = this._t('Uploading {name}...', { name });
+        el.querySelector('.rr-workshop-progress-steps').innerHTML = ForgeWorkshop.UPLOAD_STEPS
+            .map((step, index) => `<span class="rr-workshop-progress-step" data-step="${index}">${this._esc(this._t(step.label))}</span>`).join('');
+        this._progressAt(0, null);
+    }
+
+    /**
+     * Steam's report: { status, done, total }. Status 1 and 2 are getting ready, 3 the files (done and total are
+     * bytes), 4 the picture, 5 saving. Status 0 (between reports) leaves the bar where it is.
+     */
+    _progressUpdate(report) {
+        const status = Number(report && report.status);
+        if (!(status >= 1)) return;
+        const step = status <= 2 ? 0 : Math.min(3, status - 2);
+        const share = report.total > 0 ? Math.max(0, Math.min(1, report.done / report.total)) : null;
+        this._progressAt(step, share, step === 1 && report.total > 0 ? report : null);
+    }
+
+    /** Put the bar at `share` (0 to 1, or null when Steam gives no amount) of step `index`. */
+    _progressAt(index, share, bytes = null) {
+        const el = this._progressEl();
+        if (!el || el.hidden) return;
+        const step = ForgeWorkshop.UPLOAD_STEPS[index];
+        const percent = Math.round(step.from + (step.to - step.from) * (share == null ? 0 : share));
+        el.classList.toggle('is-waiting', share == null && index !== 1);
+        el.querySelector('.rr-workshop-progress-fill').style.width = percent + '%';
+        el.querySelector('.rr-workshop-progress-track').setAttribute('aria-valuenow', String(percent));
+        const mb = value => (Number(value) / 1048576).toFixed(Number(value) < 10485760 ? 1 : 0);
+        el.querySelector('.rr-workshop-progress-percent').textContent = (bytes ? this._t('{done} of {total} MB', { done: mb(bytes.done), total: mb(bytes.total) }) + ' · ' : '') + percent + '%';
+        el.querySelectorAll('.rr-workshop-progress-step').forEach(node => {
+            const at = Number(node.dataset.step);
+            node.classList.toggle('is-done', at < index);
+            node.classList.toggle('is-active', at === index);
+        });
+    }
+
+    /** The upload is over: full and green, or stopped and red; the bar leaves a few seconds later. */
+    _progressEnd(ok, name = '') {
+        const el = this._progressEl();
+        if (!el || el.hidden) return;
+        if (ok) {
+            if (name) el.querySelector('.rr-workshop-progress-title').textContent = this._t('{name} is on the Steam Workshop.', { name });
+            el.querySelector('.rr-workshop-progress-fill').style.width = '100%';
+            el.querySelector('.rr-workshop-progress-percent').textContent = this._t('Done');
+            el.querySelectorAll('.rr-workshop-progress-step').forEach(node => { node.classList.remove('is-active'); node.classList.add('is-done'); });
+        }
+        el.classList.remove('is-waiting');
+        el.classList.add(ok ? 'is-ok' : 'is-error');
+        clearTimeout(this._progressHide);
+        this._progressHide = setTimeout(() => { if (el.isConnected) el.hidden = true; }, ok ? 4000 : 8000);
+    }
+
+    // ── Workshop pictures ────────────────────────────────────────────────────
+
+    /** Where a picture chosen for an item is kept, in the project, so an update sends it again. */
+    static PICTURE_FOLDER = ['forge', 'workshop-pictures'];
+
+    /** The file a chosen picture of `design` is kept as (relative to the project, forward slashes). */
+    _pictureRel(design) {
+        const key = RRWorkshopItems.designKey(design);
+        let hash = 0;
+        for (let i = 0; i < key.length; i++) hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
+        const stem = key.replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 60) || 'item';
+        return ForgeWorkshop.PICTURE_FOLDER.join('/') + '/' + stem + '-' + hash.toString(36) + '.jpg';
+    }
+
+    /** The chosen picture of `design` as a full path, if it has one and it is still there; else ''. */
+    _customPicture(design, shared) {
+        const key = RRWorkshopItems.designKey(design);
+        const rel = this._pictureChoice && key in this._pictureChoice ? this._pictureChoice[key] : (shared && shared.picture) || '';
+        if (!rel || !/^forge\/workshop-pictures\/[A-Za-z0-9_-]+\.jpg$/.test(rel)) return '';
+        const file = require('path').join(this.projectPath, ...rel.split('/'));
+        return require('fs').existsSync(file) ? file : '';
+    }
+
+    /**
+     * A picture file of the person's (any size or kind the browser draws) as a JPEG Steam takes: at most 1280 on its
+     * longer side and under 1 MB, its shape kept. Written at `out`.
+     */
+    async _fitPicture(blobUrl, out) {
+        const image = new Image();
+        image.src = blobUrl;
+        await image.decode();
+        const scale = Math.min(1, 1280 / Math.max(image.naturalWidth, image.naturalHeight));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+        canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+        const g = canvas.getContext('2d');
+        g.fillStyle = '#000'; g.fillRect(0, 0, canvas.width, canvas.height);
+        g.drawImage(image, 0, 0, canvas.width, canvas.height);
+        let bytes = null;
+        for (const quality of [0.9, 0.82, 0.72, 0.6, 0.48]) {
+            bytes = Buffer.from(canvas.toDataURL('image/jpeg', quality).split(',')[1], 'base64');
+            if (bytes.length < 1000000) break;
+        }
+        const fs = require('fs');
+        fs.mkdirSync(require('path').dirname(out), { recursive: true });
+        (window.RRWriteFileAtomicSync || ((io, file, data) => io.writeFileSync(file, data)))(fs, out, bytes);
+        return out;
+    }
+
+    /** Ask for a picture file and keep it as `design`'s Workshop picture; `done()` redraws the form. */
+    _choosePicture(design, done) {
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.accept = '.png,.jpg,.jpeg,.webp,.gif,.bmp';
+        input.hidden = true;
+        input.oncancel = () => input.remove();
+        input.onchange = async () => {
+            const file = input.files && input.files[0];
+            input.remove();
+            if (!file) return;
+            const url = URL.createObjectURL(file);
+            try {
+                const rel = this._pictureRel(design);
+                await this._fitPicture(url, require('path').join(this.projectPath, ...rel.split('/')));
+                (this._pictureChoice || (this._pictureChoice = {}))[RRWorkshopItems.designKey(design)] = rel;
+                done();
+            } catch (error) {
+                console.error('[ForgeWorkshop] picture', error);
+                this._line(this._t('This picture could not be used.'), 'error');
+            } finally { URL.revokeObjectURL(url); }
+        };
+        document.body.appendChild(input);
+        input.click();
+    }
+
+    /** What the Workshop shows for `design` when no picture is chosen: its own picture, or a plugin's drawn card. */
+    _defaultPictureUrl(design) {
+        if (design.kind === 'plugin') { try { return this._pluginCanvas(design, null).toDataURL('image/jpeg', 0.85); } catch (_) { return ''; } }
+        return design.picture ? RRForgeDesigns.picture(design.picture) : '';
+    }
+
     _renderShare() {
         const body = this.root.querySelector('.rr-workshop-body');
-        // The project first, then the designs Save Design kept.
+        // The project and the designs Save Design kept first, as pictures; then the project's plugins, game then
+        // editor, each under its heading as compact cards (a project may hold dozens: they must not bury the designs).
+        const plugins = typeof RRWorkshopPlugins !== 'undefined' ? RRWorkshopPlugins.listPlugins(this.projectPath) : [];
         const designs = [this._projectEntry()].concat(RRWorkshopItems.listDesigns(this.projectPath));
+        const sections = [{ items: designs, heading: '' },
+            { items: plugins.filter(p => p.scope === 'game'), heading: this._t('Game Plugins'), compact: true },
+            { items: plugins.filter(p => p.scope === 'editor'), heading: this._t('Editor Plugins'), compact: true }].filter(section => section.items.length);
+        const all = designs.concat(plugins);
         const published = RRWorkshopItems.readPublished(this.projectPath).items;
         const key = this.selected && RRWorkshopItems.designKey(this.selected);
-        if (key && !designs.some(d => RRWorkshopItems.designKey(d) === key)) this.selected = null;
-        body.innerHTML = `<div class="rr-workshop-split"><div class="rr-workshop-grid"></div><div class="rr-workshop-form"></div></div>`;
-        const grid = body.querySelector('.rr-workshop-grid');
-        designs.forEach((design, index) => {
-            const shared = published[RRWorkshopItems.designKey(design)];
-            const card = document.createElement('button');
-            card.type = 'button';
-            card.className = 'rr-workshop-card' + (key === RRWorkshopItems.designKey(design) ? ' is-active' : '');
-            card.dataset.index = String(index);
-            const src = design.picture ? RRForgeDesigns.picture(design.picture) : '';
-            card.innerHTML = `${src ? `<img src="${src}" alt="">` : '<span class="rr-workshop-nopic">?</span>'}
-                <span class="rr-workshop-card-name"></span><span class="rr-workshop-card-sub"></span>${shared ? `<span class="rr-workshop-badge">${this._esc(this._t('Shared'))}</span>` : ''}`;
-            card.querySelector('.rr-workshop-card-name').textContent = design.name;
-            card.querySelector('.rr-workshop-card-sub').textContent = this._kindLabel(design.kind) + (design.group ? ' · ' + design.group : '');
-            card.addEventListener('click', () => {
-                if (this.busy) return;
-                this.selected = design;
-                grid.querySelectorAll('.rr-workshop-card').forEach(c => c.classList.toggle('is-active', c === card));
-                this._renderForm(body.querySelector('.rr-workshop-form'), design, published[RRWorkshopItems.designKey(design)]);
-            });
-            grid.appendChild(card);
-        });
+        if (key && !all.some(d => RRWorkshopItems.designKey(d) === key)) this.selected = null;
+        body.innerHTML = `<div class="rr-workshop-split"><div class="rr-workshop-sections"></div><div class="rr-workshop-form"></div></div>`;
+        const column = body.querySelector('.rr-workshop-sections');
+        const code = '<svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="8 6 2 12 8 18"></polyline><polyline points="16 6 22 12 16 18"></polyline></svg>';
+        for (const section of sections) {
+            if (section.heading) {
+                const heading = document.createElement('div');
+                heading.className = 'rr-workshop-section-head';
+                heading.textContent = section.heading;
+                column.appendChild(heading);
+            }
+            const grid = document.createElement('div');
+            grid.className = 'rr-workshop-grid' + (section.compact ? ' is-compact' : '');
+            column.appendChild(grid);
+            for (const design of section.items) {
+                const shared = published[RRWorkshopItems.designKey(design)];
+                const card = document.createElement('button');
+                card.type = 'button';
+                card.className = 'rr-workshop-card' + (section.compact ? ' is-compact' : '') + (key === RRWorkshopItems.designKey(design) ? ' is-active' : '');
+                const src = design.picture ? RRForgeDesigns.picture(design.picture) : '';
+                const blank = design.kind === 'plugin' ? `<span class="rr-workshop-nopic rr-workshop-codepic">${code}</span>` : '<span class="rr-workshop-nopic">?</span>';
+                card.innerHTML = `${src ? `<img src="${src}" alt="">` : blank}
+                    <span class="rr-workshop-card-text"><span class="rr-workshop-card-name"></span><span class="rr-workshop-card-sub"></span></span>${shared ? `<span class="rr-workshop-badge">${this._esc(this._t('Shared'))}</span>` : ''}`;
+                card.querySelector('.rr-workshop-card-name').textContent = design.name;
+                card.querySelector('.rr-workshop-card-sub').textContent = design.kind === 'plugin'
+                    ? (design.author || this._kindLabel(design.kind, design.scope))
+                    : this._kindLabel(design.kind, design.scope) + (design.group ? ' · ' + design.group : '');
+                if (design.kind === 'plugin' && design.description) card.title = design.description;
+                card.addEventListener('click', () => {
+                    if (this.busy) return;
+                    this.selected = design;
+                    column.querySelectorAll('.rr-workshop-card').forEach(c => c.classList.toggle('is-active', c === card));
+                    this._renderForm(body.querySelector('.rr-workshop-form'), design, published[RRWorkshopItems.designKey(design)]);
+                });
+                grid.appendChild(card);
+            }
+        }
         const form = body.querySelector('.rr-workshop-form');
         if (this.selected) this._renderForm(form, this.selected, published[key]);
-        else form.innerHTML = `<div class="rr-workshop-hint">${this._esc(this._t('Pick the project or a design to share it.'))}</div>`
+        else form.innerHTML = `<div class="rr-workshop-hint">${this._esc(this._t('Pick the project, a plugin or a design to share it.'))}</div>`
             + (designs.length === 1 ? `<div class="rr-workshop-hint">${this._esc(this._t('Save Design in the Character Builder or the Prop Builder keeps a design here to share too.'))}</div>` : '');
     }
 
@@ -175,19 +420,49 @@ class ForgeWorkshop {
             <label class="rr-workshop-field"><span>${this._esc(this._t('Description'))}</span><textarea class="rr-input" data-f="description" rows="5" maxlength="8000"></textarea></label>
             <label class="rr-workshop-field"><span>${this._esc(this._t('Who can see it'))}</span><select class="rr-select" data-f="visibility">${vis.map(([v, label]) => `<option value="${v}">${this._esc(label)}</option>`).join('')}</select></label>
             ${shared ? `<label class="rr-workshop-field"><span>${this._esc(this._t('What changed'))}</span><input class="rr-input" data-f="changeNote" maxlength="400"></label>` : ''}
+            <div class="rr-workshop-field"><span>${this._esc(this._t('Workshop picture'))}</span>
+                <div class="rr-workshop-picture"><img alt="" hidden><span class="rr-workshop-nopic">?</span></div>
+                <div class="rr-workshop-picture-actions">
+                    <button type="button" class="rr-button" data-act="picture">${this._esc(this._t('Choose Picture…'))}</button>
+                    <button type="button" class="rr-button" data-act="default-picture" hidden>${this._esc(this._t('Use the Default'))}</button>
+                </div>
+                <p class="rr-workshop-hint">${this._esc(this._t('The picture Steam shows for it. Any picture works: it is resized to fit under Steam\'s 1 MB.'))}</p>
+            </div>
             ${design.kind === 'project' ? `<p class="rr-workshop-hint">${this._esc(this._t('Shares the project\'s maps, database, pictures, audio, models and plugins. Saves and the engine files stay here; RPG Reactor adds its own engine when someone opens it.'))}</p>` : ''}
-            <p class="rr-workshop-terms">${this._esc(this._t(design.kind === 'project' ? 'By sharing this project you agree to the Steam Workshop terms.' : 'By sharing this design you agree to the Steam Workshop terms.'))} <button type="button" class="rr-workshop-link" data-act="terms">${this._esc(this._t('Steam Workshop terms'))}</button></p>
+            ${design.kind === 'plugin' ? `<p class="rr-workshop-hint">${this._esc(this._t(design.scope === 'editor'
+                ? 'Shares this editor plugin and the pictures, sounds and text files in its folder. It arrives turned off in the projects it is added to.'
+                : 'Shares this game plugin\'s script. It arrives turned off in the projects it is added to.'))}</p><p class="rr-workshop-hint">${this._esc(this._t('Share only plugins you made or are allowed to share.'))}</p>` : ''}
+            <p class="rr-workshop-terms">${this._esc(this._t(design.kind === 'project' ? 'By sharing this project you agree to the Steam Workshop terms.' : design.kind === 'plugin' ? 'By sharing this plugin you agree to the Steam Workshop terms.' : 'By sharing this design you agree to the Steam Workshop terms.'))} <button type="button" class="rr-workshop-link" data-act="terms">${this._esc(this._t('Steam Workshop terms'))}</button></p>
             <div class="rr-workshop-actions">
                 <button type="button" class="rr-button rr-button-primary" data-act="publish"${online ? '' : ' disabled'}>${this._esc(shared ? this._t('Update on the Workshop') : this._t('Share on the Workshop'))}</button>
                 ${shared ? `<button type="button" class="rr-button" data-act="view">${this._esc(this._t('View on Steam'))}</button>` : ''}
             </div>`;
         form.querySelector('[data-f="title"]').value = (shared && shared.title) || design.name;
-        form.querySelector('[data-f="description"]').value = (shared && shared.description) || '';
+        form.querySelector('[data-f="description"]').value = (shared && shared.description) || design.description || '';
         form.querySelector('[data-f="visibility"]').value = (shared && shared.visibility) || 'public';
         form.querySelector('[data-act="terms"]').addEventListener('click', () => steam && steam.openAgreement());
         const view = form.querySelector('[data-act="view"]');
         if (view) view.addEventListener('click', () => steam && steam.openItem(shared.id));
         form.querySelector('[data-act="publish"]').addEventListener('click', () => this._publish(design, shared, form));
+        // The picture: the one chosen (kept in the project), else what the item would show anyway.
+        const custom = this._customPicture(design, shared);
+        const shown = custom ? RRForgeDesigns.picture(custom) : this._defaultPictureUrl(design);
+        const img = form.querySelector('.rr-workshop-picture img'), none = form.querySelector('.rr-workshop-picture .rr-workshop-nopic');
+        if (shown) { img.src = shown; img.hidden = false; none.hidden = true; }
+        const keep = () => {
+            const fields = {};
+            form.querySelectorAll('[data-f]').forEach(el => { fields[el.dataset.f] = el.value; });
+            this._renderForm(form, design, shared);
+            form.querySelectorAll('[data-f]').forEach(el => { if (el.dataset.f in fields) el.value = fields[el.dataset.f]; });
+        };
+        form.querySelector('[data-act="picture"]').addEventListener('click', () => { if (!this.busy) this._choosePicture(design, keep); });
+        const reset = form.querySelector('[data-act="default-picture"]');
+        reset.hidden = !custom;
+        reset.addEventListener('click', () => {
+            if (this.busy) return;
+            (this._pictureChoice || (this._pictureChoice = {}))[RRWorkshopItems.designKey(design)] = '';
+            keep();
+        });
     }
 
     async _publish(design, shared, form) {
@@ -197,31 +472,45 @@ class ForgeWorkshop {
         const value = f => { const el = form.querySelector(`[data-f="${f}"]`); return el ? el.value.trim() : ''; };
         const title = value('title') || design.name, description = value('description'), visibility = value('visibility') || 'public';
         const path = require('path'), fs = require('fs');
-        let staged = null;
+        let staged = null, uploaded = false;
         this.busy = true;
         form.querySelectorAll('button, input, textarea, select').forEach(el => { el.disabled = true; });
+        this._progressStart(title);
         try {
             if (this._ownership) this.projectController.verifyProjectOwnership(this._ownership, { requireWrite: true });
             const stageRoot = path.join(typeof nw !== 'undefined' && nw.App && nw.App.dataPath ? nw.App.dataPath : require('os').tmpdir(), 'workshop-upload');
             if (design.kind === 'project') {
-                this._line(this._t('Preparing {name}...', { name: design.name }));
+                // The bar says it is getting ready; let it be drawn before the copy holds the page.
+                this._line('');
                 await new Promise(resolve => setTimeout(resolve, 30));
                 staged = RRWorkshopProjects.stage(stageRoot, this.projectPath, { title });
                 staged.previewPath = await this._preview(design.picture, path.join(staged.folder, 'preview.jpg'));
+            } else if (design.kind === 'plugin') {
+                staged = RRWorkshopPlugins.stage(stageRoot, this.projectPath, design);
+                staged.previewPath = await this._pluginPreview(design, path.join(staged.folder, 'preview.jpg'));
             } else {
                 staged = RRWorkshopItems.stage(stageRoot, this.projectPath, design);
             }
+            // A picture chosen for it goes up in place of the default, this time and on every update.
+            const custom = this._customPicture(design, shared);
+            if (custom) {
+                staged.previewPath = path.join(staged.folder, 'custom-preview.jpg');
+                fs.copyFileSync(custom, staged.previewPath);
+            }
             const entry = { id: shared ? shared.id : '', title, description, visibility };
-            this._line(this._t('Uploading {name}...', { name: design.name }));
+            if (custom) entry.picture = path.relative(this.projectPath, custom).split(path.sep).join('/');
+            this._line('');
             const result = await steam.publish({
                 itemId: entry.id || null, title, description, visibility,
                 changeNote: value('changeNote'), contentPath: staged.contentPath, previewPath: staged.previewPath,
-                tags: [design.kind === 'project' ? RRWorkshopProjects.TAG : RRWorkshopItems.KINDS[design.kind].tag]
+                tags: [design.kind === 'project' ? RRWorkshopProjects.TAG : design.kind === 'plugin' ? RRWorkshopPlugins.TAG : RRWorkshopItems.KINDS[design.kind].tag]
             }, {
                 // Noted at once: a failed upload is tried again as an update of this item, not as a new one.
                 onCreated: id => { entry.id = id; RRWorkshopItems.writePublished(this.projectPath, design, Object.assign({}, entry, { at: new Date().toISOString() })); },
-                onProgress: p => { if (p.total > 0) this._line(this._t('Uploading {name}... {percent}%', { name: design.name, percent: Math.round(p.done / p.total * 100) })); }
+                onProgress: p => this._progressUpdate(p)
             });
+            uploaded = true;
+            if (this._pictureChoice) delete this._pictureChoice[RRWorkshopItems.designKey(design)];
             entry.id = result.itemId;
             RRWorkshopItems.writePublished(this.projectPath, design, Object.assign({}, entry, { at: new Date().toISOString() }));
             window.RRAchievements?.earn('WORKSHOP_SHARE');
@@ -235,6 +524,7 @@ class ForgeWorkshop {
             console.error('[ForgeWorkshop] publish', error);
             this._line(this._t('{name} could not be shared: {error}', { name: design.name, error: (error && error.message) || String(error) }), 'error');
         } finally {
+            this._progressEnd(uploaded, title);
             if (staged) try { fs.rmSync(staged.folder, { recursive: true, force: true }); } catch (_) {}
             this.busy = false;
             if (this.root && this.root.isConnected && this.tab === 'share') {
@@ -260,7 +550,7 @@ class ForgeWorkshop {
         let items = [];
         try { items = steam.subscribed(); } catch (error) { this._line(String(error && error.message || error), 'error'); }
         if (!items.length) {
-            list.innerHTML = `<div class="rr-workshop-empty">${this._esc(this._t('You have not subscribed to anything yet. Browse the Workshop and press Subscribe on the designs and projects you want.'))}</div>`;
+            list.innerHTML = `<div class="rr-workshop-empty">${this._esc(this._t('You have not subscribed to anything yet. Browse the Workshop and press Subscribe on the designs, plugins and projects you want.'))}</div>`;
             return;
         }
         let info = {};
@@ -273,14 +563,15 @@ class ForgeWorkshop {
         const steam = window.RRSteam;
         const row = document.createElement('div');
         row.className = 'rr-workshop-row';
-        // A shared project, else a design.
+        // A shared project, else a plugin, else a design.
         const project = item.installed ? RRWorkshopProjects.readItem(item.folder) : null;
-        const read = !item.installed ? null : project || RRWorkshopItems.readItem(item.folder);
+        const plugin = item.installed && !project && typeof RRWorkshopPlugins !== 'undefined' ? RRWorkshopPlugins.readItem(item.folder) : null;
+        const read = !item.installed ? null : project || plugin || RRWorkshopItems.readItem(item.folder);
         const ok = read && !(read instanceof Error);
         let src = ok && read.preview ? RRForgeDesigns.picture(read.preview) : '';
         if (!src && /^https:\/\//.test(info.previewUrl || '')) src = info.previewUrl;
         const status = !item.installed ? (item.downloading ? this._t('Downloading...') : this._t('Not downloaded yet.'))
-            : ok ? this._kindLabel(read.kind) : this._readError(read);
+            : ok ? this._kindLabel(read.kind, read.scope) + (read.kind === 'plugin' && read.author ? ' · ' + read.author : '') : this._readError(read);
         row.innerHTML = `${src ? `<img alt="">` : '<span class="rr-workshop-nopic">?</span>'}
             <div class="rr-workshop-row-text"><div class="rr-workshop-row-title"></div><div class="rr-workshop-row-sub"></div></div>
             <div class="rr-workshop-actions">
@@ -299,13 +590,15 @@ class ForgeWorkshop {
         on('unsubscribe', async () => {
             try { await steam.unsubscribe(item.id); row.remove(); } catch (error) { this._line(String(error && error.message || error), 'error'); }
         });
-        on('add', () => this._add(read));
+        on('add', () => read.kind === 'plugin' ? this._addPlugin(read) : this._add(read));
         on('open', () => this._openProject(read));
         return row;
     }
 
     /** Why a subscribed item can't be used, in the editor's language (RRWorkshopItems.readItem answers in English). */
     _readError(error) {
+        if (/plugin needs a newer/.test(error.message)) return this._t('This plugin needs a newer RPG Reactor.');
+        if (/plugin/.test(error.message)) return this._t('This Workshop item is not a plugin RPG Reactor can add.');
         if (/project needs a newer/.test(error.message)) return this._t('This project needs a newer RPG Reactor.');
         if (/project/.test(error.message)) return this._t('This Workshop item is not a project RPG Reactor can open.');
         return /newer/.test(error.message) ? this._t('This design needs a newer RPG Reactor.') : this._t('This Workshop item is not a Forge design.');
@@ -346,6 +639,58 @@ class ForgeWorkshop {
             this._line(this._t('{name} could not be opened: {error}', { name: item.name, error: (error && error.message) || String(error) }), 'error');
         } finally {
             this.busy = false;
+        }
+    }
+
+    /**
+     * A subscribed plugin into the project, turned off: said first that it is code, asked before an older copy of the
+     * same name is written over. The Plugin Manager must hold no unsaved changes (its save would undo the listing).
+     */
+    async _addPlugin(item) {
+        if (this.busy) return;
+        const app = this._app(), manager = app && app.pluginManager;
+        if (manager && typeof manager.isDirty === 'function' && manager.isDirty()) {
+            this._line(this._t('The Plugin Manager has changes that are not saved. Save or discard them, then add the plugin.'), 'error');
+            return;
+        }
+        const kind = this._kindLabel('plugin', item.scope);
+        const warn = item.scope === 'editor'
+            ? 'An editor plugin runs inside RPG Reactor with access to your files. {name} comes in turned off: turn it on in the Plugin Manager (Editor Plugins) only if you trust who made it.'
+            : 'A game plugin runs in your game and in playtests. {name} comes in turned off: turn it on in the Plugin Manager only if you trust who made it.';
+        if (!await RRDialog.confirm(this._t(warn, { name: item.name }), { title: kind, ok: this._t('Add to Project') })) return;
+        try {
+            if (this._ownership) this.projectController.verifyProjectOwnership(this._ownership, { requireWrite: true });
+            let result = RRWorkshopPlugins.importPlugin(this.projectPath, item);
+            if (result.status === 'exists') {
+                const replace = await RRDialog.confirm(this._t('This project already has a plugin named {name} that differs from the Workshop\'s. Replace it with the Workshop\'s version? Its place and settings in the plugin list are kept.', { name: item.name }),
+                    { title: kind, ok: this._t('Replace') });
+                if (!replace) { this._line(this._t('{name} was left as it was.', { name: item.name })); return; }
+                result = RRWorkshopPlugins.importPlugin(this.projectPath, item, { replace: true });
+            }
+            window.RRAchievements?.earn('WORKSHOP_ADD');
+            // A Plugin Manager already open shows the list as it now is.
+            try { if (manager && manager.container && typeof manager.loadPlugins === 'function') await manager.loadPlugins(); } catch (_) {}
+            const said = result.status === 'same' ? '{name} is already in the project, as it is on the Workshop.'
+                : result.status === 'replaced' ? '{name} is updated in the project.' : '{name} is in the project, turned off. Turn it on in the Plugin Manager.';
+            this._line(this._t(said, { name: item.name }), 'ok');
+            const line = this.root && this.root.querySelector('.rr-workshop-line');
+            if (line && app && typeof app.showPluginManager === 'function') {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'rr-button rr-workshop-open-design';
+                button.textContent = this._t('Open the Plugin Manager');
+                button.addEventListener('click', async () => {
+                    app.showPluginManager();
+                    // On the tab the plugin is listed in.
+                    const shown = app.pluginManager;
+                    if (shown && shown.scope !== item.scope && typeof shown.switchScope === 'function') await shown.switchScope(item.scope);
+                });
+                line.appendChild(document.createTextNode(' '));
+                line.appendChild(button);
+            }
+        } catch (error) {
+            console.error('[ForgeWorkshop] add plugin', error);
+            this._line(this._t('{name} could not be added: {error}', { name: item.name, error: (error && error.message) || String(error) }), 'error');
         }
     }
 

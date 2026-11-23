@@ -1418,6 +1418,7 @@
             const ensureOverlay = function(window) {
                 if (!window.__mvCompatOverlay) {
                     window.__mvCompatOverlay = new PIXI.Container();
+                    window.__mvCompatOverlay.__rrUpdatesChildren = true;
                     window.__mvCompatOverlay.zIndex = 2000;
                 }
                 const scene = global.SceneManager && SceneManager._scene;

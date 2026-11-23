@@ -3186,8 +3186,18 @@
     // v8's leaf-node-no-children issue), the update chain dead-ends at those
     // Containers. Shim a Sprite-style update on Container so it iterates and
     // propagates child updates.
+    //
+    // Only the runtime's own containers do (`__rrUpdatesChildren`, set where
+    // the runtime makes one in place of MZ's Sprite). A plugin's own
+    // `new PIXI.Container()` (or a PIXI.Sprite, Graphics...) never updated its
+    // children under RPG Maker, and a plugin may keep a method named update
+    // there that is not the frame's: Hendrix HUD Designer's HUD elements have
+    // update(elementData), and the call with nothing stopped the game
+    // ("reading 'type'"). A plugin that updates such children itself would
+    // also have had them updated twice a frame.
     if (PIXI.Container && !PIXI.Container.prototype.update) {
         PIXI.Container.prototype.update = function() {
+            if (this.__rrUpdatesChildren !== true) return;
             // Indexed: runs every frame for every container, and allocates nothing.
             const children = this.children;
             for (let i = 0; i < children.length; i++) {

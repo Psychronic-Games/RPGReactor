@@ -235,6 +235,9 @@ class ProjectManager {
         if (parts.length === 1) {
             return ['.rpgreactor.lock', 'save', 'Backup', 'BACKUP', 'backup', 'Screenshots'].includes(parts[0]);
         }
+        // What the Demo's author shared on the Steam Workshop (its item ids) and the pictures chosen for it: a new
+        // project would take those items for its own and try to update them, which Steam refuses.
+        if (parts[0] === 'forge' && ((parts.length === 2 && parts[1] === 'workshop.json') || parts[1] === 'workshop-pictures')) return true;
         return parts.length === 2 && parts[0] === 'data' && /^Test_.*\.json$/.test(parts[1]);
     }
 

@@ -31,7 +31,9 @@ Each needs two icons (achieved and not yet, 256 × 256 JPG or PNG). Names and de
 ## Workshop
 
 - Steamworks > Workshop > General: enable ISteamUGC for file transfer. Until the Workshop is made public there, only the developer accounts see it.
+- Steamworks > Application > Steam Cloud: a byte quota and a file count above zero, published. An item's preview picture is stored through Steam Cloud; with no quota Steam creates the item and takes its files, then refuses the picture ("UGC Upload Access Denied for file previewfile_<id>.png" in Steam's `logs/cloud_log.txt`; the editor says "access denied"). Seen 2026-11-23 on the first upload, item 3844853442.
 - A project item (`WorkshopProjects.js`, tag Project) is the project's data, assets and plugins, never its engine or saves; it opens as a new project with every plugin turned off.
 - A design item is a Forge design as data, never code: `item.json` (format `rpg-reactor-forge-design`, the design record), `preview.png`, and a picture prop's picture. The Forge's Steam Workshop page shares the designs kept with Save Design (Character Builder, Prop Builder) and adds subscribed ones to the project in each builder's Workshop group.
+- A plugin item (`WorkshopPlugins.js`, tag Plugin) is one game plugin's script, or one editor plugin's script with the pictures, sounds, fonts and text of its own folder; added to a project it is listed turned off, after a warning that it is code. The Type tag category in Steamworks › Workshop › Tags needs **Plugin** added (and published) to list it there.
 - A project notes what it has shared in `forge/workshop.json`, so sharing again updates the same item.
 - Valve asks that the Workshop terms be linked where items are submitted; the page does that, and says so when Steam reports they aren't accepted yet.
