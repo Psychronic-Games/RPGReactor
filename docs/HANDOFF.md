@@ -14,3 +14,8 @@ Changes belong in the editor changelog; behavior goes in the commit message and 
 - **Forge:** Character Preview **98**, Props **62**, clothing Preview 61. Appearance remains under review. [Face handoff](HUMAN-FACE-HANDOFF.md#current-candidate--preview-98).
 - **Faces:** the owner works on them in a separate session with another model, which may edit this tree. Leave face code alone unless asked, and check `git status` before scripted edits.
 - **Resume:** use [OPEN-ITEMS.md](OPEN-ITEMS.md) and [STATUS.md](STATUS.md#open-work). Preserve fixed gameplay timing. V-Sync is on by default since 2026-11-17, a project setting; F2 still shows what the machine could draw.
+
+## 2026-11-24 (Windows laptop) — Steam Cloud
+
+- **Done:** the editor's settings in Steam Cloud (`editor/src/steam/SteamCloudSettings.js`, `RRSteam.cloud`; detail in the editor changelog and `docs/steam/ACHIEVEMENTS.md#steam-cloud`). The owner chose settings only, not projects, and Auto-Cloud guidance for makers' games (`docs/STEAM-FOR-GAMES.md` › Steam Cloud saves), with no runtime change. Steamworks Cloud page as it stands: 10 GB, 10,000 files, public, no Auto-Cloud rows (nothing to change).
+- **Left:** tick **Store page › Basic Info › Supported Features › Steam Cloud** once a build with this code is on the default branch. Steam's page says not to tick a feature before it is implemented and released, and the build in review (submitted 11-22) predates it. Not yet seen in a Steam-started editor: start it from Steam on two machines, change the theme on one, and restart the other.

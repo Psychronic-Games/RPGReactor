@@ -37,3 +37,11 @@ Each needs two icons (achieved and not yet, 256 × 256 JPG or PNG). Names and de
 - A plugin item (`WorkshopPlugins.js`, tag Plugin) is one game plugin's script, or one editor plugin's script with the pictures, sounds, fonts and text of its own folder; added to a project it is listed turned off, after a warning that it is code. The Type tag category in Steamworks › Workshop › Tags needs **Plugin** added (and published) to list it there.
 - A project notes what it has shared in `forge/workshop.json`, so sharing again updates the same item.
 - Valve asks that the Workshop terms be linked where items are submitted; the page does that, and says so when Steam reports they aren't accepted yet.
+
+## Steam Cloud
+
+The editor's settings follow the player between computers. These are the Options record (theme, language, list labels and the like, without the 3D view switch) and the tools' remembered choices (the Builder's brush shapes, the animation preview, the map picker's view, the Forge's random parts). They are kept in one Steam Cloud file, `editor-settings.json`, through the Steam Cloud API (`src/steam/SteamCloudSettings.js`, `RRSteam.cloud`). Projects, paths and graphics-driver records are never synced. A copy written by another computer replaces this computer's settings at start-up, before the theme and language are applied. Otherwise this computer's settings are sent whenever they change.
+
+- Steamworks › Application › Steam Cloud: 10 GB and 10,000 files per user (set for the Workshop's preview pictures, above), not developers-only, no Auto-Cloud rows.
+- Store page › Basic Info › Supported Features: Steam Cloud.
+- Seen working on 2026-11-24 with the owner's Steam client: cloud on for the account and the app, a probe file written, read back and deleted through steamworks.js 0.4.0.

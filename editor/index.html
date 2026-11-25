@@ -945,6 +945,9 @@
         }
     </script>
     <script src="libs/effekseer.min.js"></script>
+    <!-- Steam first: the editor's settings come down from Steam Cloud before the theme, language and Options read them -->
+    <script src="src/steam/SteamBridge.js"></script>
+    <script src="src/steam/SteamCloudSettings.js"></script>
     <!-- Performance profiler -->
     <script src="src/utils/ThemeColors.js"></script>
     <script src="src/utils/NumberSteppers.js"></script>
@@ -1269,7 +1272,6 @@
     <script src="src/forge/EffekseerGenerator/recipes/ShadowPulse.js"></script>
     <script src="src/forge/EffekseerGenerator/recipes/HealingRing.js"></script>
     <script src="src/forge/EffekseerGenerator/EffekseerGenerator.js"></script>
-    <script src="src/steam/SteamBridge.js"></script>
     <script src="src/steam/SteamAchievements.js"></script>
     <script src="src/steam/WorkshopItems.js"></script>
     <script src="src/steam/WorkshopProjects.js"></script>
