@@ -963,7 +963,12 @@ StorageManager.remove = function(saveName) {
 
 StorageManager.saveToLocalFile = function(saveName, zip) {
     const dirPath = this.fileDirectoryPath();
-    const filePath = this.filePath(saveName);
+    // A save still under RPG Maker MZ's name (filePath reads it while it is the only copy) is written under
+    // RPG Reactor's name, and the old file goes once the new one is written.
+    const readPath = this.filePath(saveName);
+    // Only when the runtime chose that name: a plugin's own filePath may keep MZ's names on purpose.
+    const legacyPath = this.filePath.__reactorSaveNames && this.isLegacySavePath(readPath) ? readPath : "";
+    const filePath = legacyPath ? readPath.slice(0, -this.LEGACY_SAVE_EXTENSION.length) + this.SAVE_EXTENSION : readPath;
     const backupFilePath = filePath + "_";
     return new Promise((resolve, reject) => {
         this.fsMkdir(dirPath);
@@ -972,6 +977,7 @@ StorageManager.saveToLocalFile = function(saveName, zip) {
         try {
             this.fsWriteFile(filePath, zip);
             this.fsUnlink(backupFilePath);
+            if (legacyPath) this.fsUnlink(legacyPath);
             resolve();
         } catch (e) {
             try {
@@ -1004,6 +1010,8 @@ StorageManager.localFileExists = function(saveName) {
 
 StorageManager.removeLocalFile = function(saveName) {
     this.fsUnlink(this.filePath(saveName));
+    // An old copy under RPG Maker MZ's name, which would otherwise come back as the save.
+    this.fsUnlink(this.fileDirectoryPath() + saveName + this.LEGACY_SAVE_EXTENSION);
 };
 
 StorageManager.saveToForage = function(saveName, zip) {
@@ -1013,22 +1021,30 @@ StorageManager.saveToForage = function(saveName, zip) {
     return localforage
         .setItem(testKey, zip)
         .then(() => localforage.setItem(key, zip))
+        .then(() => {
+            // The copy under RPG Maker MZ's key is replaced by this one.
+            const legacyKey = this.legacyForageKey(saveName);
+            return legacyKey !== key && this._forageKeys.includes(legacyKey) ? localforage.removeItem(legacyKey) : 0;
+        })
         .then(() => this.updateForageKeys());
 };
 
 StorageManager.loadFromForage = function(saveName) {
     const key = this.forageKey(saveName);
-    return localforage.getItem(key);
+    const legacyKey = this.legacyForageKey(saveName);
+    return localforage.getItem(key).then(zip => (zip === null || zip === undefined) && legacyKey !== key ? localforage.getItem(legacyKey) : zip);
 };
 
 StorageManager.forageExists = function(saveName) {
-    const key = this.forageKey(saveName);
-    return this._forageKeys.includes(key);
+    return this._forageKeys.includes(this.forageKey(saveName)) || this._forageKeys.includes(this.legacyForageKey(saveName));
 };
 
 StorageManager.removeForage = function(saveName) {
     const key = this.forageKey(saveName);
-    return localforage.removeItem(key).then(() => this.updateForageKeys());
+    const legacyKey = this.legacyForageKey(saveName);
+    return localforage.removeItem(key)
+        .then(() => legacyKey !== key ? localforage.removeItem(legacyKey) : 0)
+        .then(() => this.updateForageKeys());
 };
 
 StorageManager.updateForageKeys = function() {
@@ -1085,18 +1101,42 @@ StorageManager.fileDirectoryPath = function() {
     return path.join(base, "save/");
 };
 
-StorageManager.filePath = function(saveName) {
-    const dir = this.fileDirectoryPath();
-    return dir + saveName + ".rmmzsave";
+// RPG Reactor's saves are <name>.rrsave (on the web, the key rrsave.<gameId>.<name>). A save still under RPG Maker
+// MZ's name (.rmmzsave, rmmzsave.<gameId>.<name>), from an MZ game or an older RPG Reactor, is read while it is the
+// only copy, and the next save of that name replaces it. MV-authored games keep .rpgsave (reactor_mv_compat.js).
+StorageManager.SAVE_EXTENSION = ".rrsave";
+StorageManager.LEGACY_SAVE_EXTENSION = ".rmmzsave";
+
+StorageManager.isLegacySavePath = function(filePath) {
+    return String(filePath).toLowerCase().endsWith(this.LEGACY_SAVE_EXTENSION);
 };
 
+StorageManager.filePath = function(saveName) {
+    const dir = this.fileDirectoryPath();
+    const ownPath = dir + saveName + this.SAVE_EXTENSION;
+    try {
+        const fs = require("fs");
+        const legacyPath = dir + saveName + this.LEGACY_SAVE_EXTENSION;
+        if (!fs.existsSync(ownPath) && fs.existsSync(legacyPath)) return legacyPath;
+    } catch (e) {
+        // No file system (a browser): the name alone.
+    }
+    return ownPath;
+};
+StorageManager.filePath.__reactorSaveNames = true;
+
 StorageManager.forageKey = function(saveName) {
+    const gameId = $dataSystem.advanced.gameId;
+    return "rrsave." + gameId + "." + saveName;
+};
+
+StorageManager.legacyForageKey = function(saveName) {
     const gameId = $dataSystem.advanced.gameId;
     return "rmmzsave." + gameId + "." + saveName;
 };
 
 StorageManager.forageTestKey = function() {
-    return "rmmzsave.test";
+    return "rrsave.test";
 };
 
 //-----------------------------------------------------------------------------

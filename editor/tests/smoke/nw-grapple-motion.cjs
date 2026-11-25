@@ -30,7 +30,7 @@ if (process.argv.includes('--saved-auto')) {
     const config = { graphicsQuality: 'auto', graphicsAuto: { version: 2, gpu: 0, cpu: 2, half: false }, reactor3dSeen: true };
     const zip = require('node:zlib').deflateSync(JSON.stringify(config), { level: 1 }).toString('latin1');
     fs.mkdirSync(path.join(project, 'save'));
-    fs.writeFileSync(path.join(project, 'save/config.rmmzsave'), zip, 'utf8');
+    fs.writeFileSync(path.join(project, 'save/config.rrsave'), zip, 'utf8');
 }
 const write = (n, data) => fs.writeFileSync(path.join(project, 'data', n), JSON.stringify(data));
 const system = JSON.parse(fs.readFileSync(path.join(project, 'data/System.json')));

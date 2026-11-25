@@ -37,12 +37,12 @@ Steam can keep the player's saves in Steam Cloud, so they carry over to another 
 In Steamworks, open **Application › Steam Cloud**:
 
 1. Set **Byte quota per user** and **Number of files allowed per user**. A save is usually under 1 MB, so 100,000,000 bytes and 100 files leave plenty of room.
-2. Under **Steam Auto-Cloud Configuration › Root Paths**, add two rows. Both use Root **App Install Directory**, Subdirectory `package.nw/save`, OS **Cross-Platform**, and Recursive off. The first row's Pattern is `file*.rmmzsave` (the save slots and the autosave). The second row's Pattern is `global.rmmzsave` (the list shown on the save screen).
+2. Under **Steam Auto-Cloud Configuration › Root Paths**, add two rows. Both use Root **App Install Directory**, Subdirectory `package.nw/save`, OS **Cross-Platform**, and Recursive off. The first row's Pattern is `file*.rrsave` (the save slots and the autosave). The second row's Pattern is `global.rrsave` (the list shown on the save screen).
 3. If the game is on macOS, add a row under **Root Overrides**: Original Root **App Install Directory**, OS **macOS**, New Root **App Install Directory**, Add/Replace Path `Game.app/Contents/Resources/app.nw/save`, and tick **Replace Path**.
 4. Save, then publish the Steamworks settings.
 5. In the store page's **Basic Info › Supported Features**, tick **Steam Cloud**.
 
-Leave `config.rmmzsave` out. It holds the player's options and the graphics quality the game picked for that computer, which shouldn't follow the player to a different machine.
+Leave `config.rrsave` out. It holds the player's options and the graphics quality the game picked for that computer, which shouldn't follow the player to a different machine.
 
 To try the setup before players see it, tick **Enable cloud support for developers only** on the same page. Then save on one computer, close the game, and load that save on another.
 
