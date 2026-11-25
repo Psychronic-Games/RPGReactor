@@ -1056,7 +1056,7 @@ test('the owner\'s page has tabs and addresses without ".php", and writes to eve
     assert.match(api, /\$message = \['t' => time\(\), 'name' => \(string\)\(\$known\['name'\] \?\? ''\), 'slot' => \$slot, 'text' => filterChat\(/);
     // The game asks with its own pass, shows the owner's lines as the Server's, and never hides them behind a block.
     assert.match(ui, /a: "chat",after: this\.after, m: \$gameMap\.mapId\(\), p: ReactorOnlineParty\.party\?\.id \|\| "", s: ReactorOnline\.slot, g: ReactorOnline\.nonce, t: ReactorOnline\.token/);
-    assert.match(ui, /message\.admin \? \(message\.private \? "\[Server, to you\] " : "\[Server\] "\)/);
+    assert.match(ui, /message\.admin \? rrText\(message\.private \? "\[Server, to you\]" : "\[Server\]"\)/);
     assert.match(ui, /if \(!message\.admin && this\.blocked\(\)\.has\(message\.name\)\) continue;/);
 });
 

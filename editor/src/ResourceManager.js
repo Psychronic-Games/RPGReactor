@@ -1402,7 +1402,15 @@ class ResourceManager {
                 const sample = document.createElement('div');
                 sample.className = 'rr-resource-font-sample';
                 sample.style.fontFamily = `"${family}"`;
-                sample.textContent = 'The quick brown fox jumps over the lazy dog. 0123456789';
+                // The English pangram shows the Latin letters; the editor's language adds a sample of its own script above it.
+                const pangram = 'The quick brown fox jumps over the lazy dog.';
+                const local = typeof window !== 'undefined' && window.I18n ? window.I18n.tText(pangram) : pangram;
+                if (local !== pangram) {
+                    const localSample = sample.cloneNode();
+                    localSample.textContent = local;
+                    this.previewStage.appendChild(localSample);
+                }
+                sample.textContent = pangram + ' 0123456789';
                 this.previewStage.appendChild(sample);
             } catch (error) {
                 if (generation === this.previewGeneration) this.previewError();

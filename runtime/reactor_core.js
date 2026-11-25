@@ -982,7 +982,7 @@ Graphics.printError = function(name, message, error = null) {
 Graphics.showRetryButton = function(retry) {
     const button = document.createElement("button");
     button.id = "retryButton";
-    button.innerHTML = "Retry";
+    button.textContent = typeof ReactorText !== "undefined" && ReactorText.t ? ReactorText.t("Retry") : "Retry";
     // [Note] stopPropagation() is required for iOS Safari.
     button.ontouchstart = e => e.stopPropagation();
     button.onclick = () => {

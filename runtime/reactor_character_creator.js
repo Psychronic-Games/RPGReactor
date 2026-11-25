@@ -17,6 +17,13 @@
  * A project's optional settings live in files of their own, so a game that doesn't
  * use them has none and the core data stays exactly as RPG Maker wrote it.
  */
+/** RPG Reactor's own words in the game's language (reactor_text.js), %1 … filled from the rest; English where that file is not loaded. */
+function rrText(english, ...args) {
+    if (typeof ReactorText !== "undefined" && ReactorText && typeof ReactorText.t === "function") return ReactorText.t(english, ...args);
+    const text = english === undefined || english === null ? "" : String(english);
+    return text.replace(/%(\d+)/g, (token, n) => (args[Number(n) - 1] === undefined ? token : String(args[Number(n) - 1])));
+}
+
 const ReactorProjectData = {
     FILES: { $dataReactorCharacters: "data/ReactorCharacters.json", $dataReactorOnline: "data/ReactorOnline.json" },
     _left: -1,
@@ -391,7 +398,7 @@ Scene_CharacterChoice.prototype.create = function() {
     Scene_MenuBase.prototype.create.call(this);
     for (const actor of ReactorCharacters.choices()) if (actor.faceName) ImageManager.loadFace(actor.faceName);
     this._helpWindow = new Window_Help(new Rectangle(0, this.helpAreaTop(), Graphics.boxWidth, this.helpAreaHeight()));
-    this._helpWindow.setText(ReactorCharacters.config().prompt || "Choose your character");
+    this._helpWindow.setText(ReactorCharacters.config().prompt || rrText("Choose your character"));
     this.addWindow(this._helpWindow);
     this._listWindow = new Window_CharacterChoice(new Rectangle(0, this.mainAreaTop(), Graphics.boxWidth, this.mainAreaHeight()));
     this._listWindow.setHandler("ok", this.onChosen.bind(this));
@@ -542,7 +549,7 @@ class ReactorCharacterStudio {
             this.onReady?.();
             this.rebuild();
         } catch (error) {
-            this.status("The character builder could not start: " + error.message, true);
+            this.status(rrText("The character builder could not start: %1", rrText(error.message)), true);
         }
     }
 
@@ -652,7 +659,7 @@ class ReactorCharacterStudio {
         } catch (error) {
             // What was asked for is still wanted: kept for the next build unless something newer was asked since.
             if (request) this.request = Object.assign({}, request, this.request);
-            if (!this.closed) this.status("That could not be built: " + error.message, true);
+            if (!this.closed) this.status(rrText("That could not be built: %1", rrText(error.message)), true);
         } finally {
             this.busy = false;
             if (this.again && !this.closed) { this.again = false; this.rebuild(); }
@@ -807,7 +814,7 @@ class ReactorCharacterStudio {
         ReactorCharacters.applyActor(actorId, name);
         let id = ReactorCharacters.localId();
         if (typeof ReactorOnline !== "undefined" && ReactorOnline.config()) {
-            id = await ReactorOnline.uploadCharacter(buffer, percent => this.status("Sending your character… " + percent + "%"));
+            id = await ReactorOnline.uploadCharacter(buffer, percent => this.status(rrText("Sending your character… %1%", percent)));
         }
         times.uploaded = performance.now();
         await ReactorCharacters.store(id, buffer);
@@ -852,9 +859,9 @@ Window_CreatorTabs.prototype.maxCols = function() {
 };
 
 Window_CreatorTabs.prototype.makeCommandList = function() {
-    for (const tab of this._studio.tabs) this.addCommand(tab.label, "tab", true, tab);
-    if (this._studio.config.askName !== false) this.addCommand("Name", "name", this._studio.tabs.length > 0);
-    this.addCommand("Done", "done", this._studio.tabs.length > 0);
+    for (const tab of this._studio.tabs) this.addCommand(rrText(tab.label), "tab", true, tab);
+    if (this._studio.config.askName !== false) this.addCommand(rrText("Name"), "name", this._studio.tabs.length > 0);
+    this.addCommand(rrText("Done"), "done", this._studio.tabs.length > 0);
 };
 
 Window_CreatorTabs.prototype.tab = function() {
@@ -1040,12 +1047,12 @@ Window_CreatorControls.prototype.drawItem = function(index) {
     this.resetTextColor();
     if (row.kind === "group") {
         this.changeTextColor(ColorManager.systemColor());
-        this.drawText(row.label, rect.x, rect.y, rect.width);
+        this.drawText(rrText(row.label), rect.x, rect.y, rect.width);
         this.resetTextColor();
         return;
     }
     const half = Math.floor(rect.width * 0.5) - this.itemPadding();
-    this.drawText(row.label, rect.x, rect.y, row.kind === "select" ? half : rect.width);
+    this.drawText(rrText(row.label), rect.x, rect.y, row.kind === "select" ? half : rect.width);
     if (row.kind === "slider") this.drawSlider(index, row);
     else if (row.kind === "select") this.drawOption(rect, half, row);
     else this.drawSwatch(rect, row);
@@ -1065,7 +1072,7 @@ Window_CreatorControls.prototype.drawSlider = function(index, row) {
 Window_CreatorControls.prototype.drawOption = function(rect, half, row) {
     const value = this._studio.optionValue(row), option = row.options.find(entry => entry.id === value);
     this.changeTextColor(ColorManager.systemColor());
-    this.drawText("< " + (option ? option.label : "Choose") + " >", rect.x + half, rect.y, rect.width - half, "right");
+    this.drawText("< " + rrText(option ? option.label : "Choose") + " >", rect.x + half, rect.y, rect.width - half, "right");
     this.resetTextColor();
 };
 
@@ -1117,10 +1124,10 @@ Window_CreatorOptions.prototype.option = function() {
 Window_CreatorOptions.prototype.drawItem = function(index) {
     const option = this._options[index], rect = this.itemLineRect(index);
     this.resetTextColor();
-    this.drawText(option.label, rect.x, rect.y, rect.width);
+    this.drawText(rrText(option.label), rect.x, rect.y, rect.width);
     if (option.group) {
         this.changeTextColor(ColorManager.systemColor());
-        this.drawText(option.group, rect.x, rect.y, rect.width, "right");
+        this.drawText(rrText(option.group), rect.x, rect.y, rect.width, "right");
         this.resetTextColor();
     }
 };
@@ -1296,14 +1303,14 @@ Scene_CharacterCreator.prototype.updateTouchFocus = function() {
 };
 
 Scene_CharacterCreator.prototype.showStatus = function() {
-    const studio = this._studio, title = studio.config.prompt || "Create your character";
-    const hint = studio.message ? (studio.bad ? "\\C[2]" : "") + studio.message.replace(/\\/g, "") : this.nameLine();
+    const studio = this._studio, title = studio.config.prompt || rrText("Create your character");
+    const hint = studio.message ? (studio.bad ? "\\C[2]" : "") + rrText(studio.message).replace(/\\/g, "") : this.nameLine();
     this._helpWindow.setText(title.replace(/\\/g, "") + "\n" + hint);
 };
 
 Scene_CharacterCreator.prototype.nameLine = function() {
     const name = this._studio.name;
-    return this._studio.config.askName === false || !name ? "" : "Name: " + name.replace(/\\/g, "");
+    return this._studio.config.askName === false || !name ? "" : rrText("Name: %1", name.replace(/\\/g, ""));
 };
 
 Scene_CharacterCreator.prototype.onTabOk = function() {
@@ -1408,7 +1415,7 @@ Scene_CharacterCreator.prototype.finish = async function() {
     } catch (error) {
         this._finishing = false;
         this._tabsWindow.activate();
-        studio.status("Your character could not be saved: " + error.message, true);
+        studio.status(rrText("Your character could not be saved: %1", rrText(error.message)), true);
     }
 };
 

@@ -3725,7 +3725,7 @@ class Database3DEditor {
             const library = this._libraryMotions();
             const libraryOptions = library.length ? `<optgroup label="${escape(this._t('Motion library'))}">` + library.map(pose => {
                 const value = Database3DEditor.LIBRARY_PREFIX + pose.id;
-                return `<option value="${escape(value)}"${value === work.clip ? ' selected' : ''}>${escape(pose.label)}</option>`;
+                return `<option value="${escape(value)}"${value === work.clip ? ' selected' : ''}>${escape(this._t(pose.label))}</option>`;
             }).join('') + '</optgroup>' : '';
             const known = clips.indexOf(work.clip) >= 0 || library.some(pose => Database3DEditor.LIBRARY_PREFIX + pose.id === work.clip);
             const stray = (work.clip && !known

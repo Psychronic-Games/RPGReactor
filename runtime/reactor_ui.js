@@ -2912,7 +2912,7 @@
                 // Graphics, where and when the stock Options window offers it (Window_Options.addGraphicsOption).
                 const graphics = typeof Window_Options !== "undefined" && Window_Options.GRAPHICS_TEXT && Window_Options.GRAPHICS_VALUES
                     && typeof Reactor3D !== "undefined" && Reactor3D.Quality && config.reactor3dSeen ? Window_Options.GRAPHICS_TEXT : null;
-                if (graphics) descriptors.push(["graphicsQuality", graphics.name]);
+                if (graphics) descriptors.push(["graphicsQuality", Window_Base.rrText(graphics.name)]);
                 descriptors.push(
                     ["bgmVolume", terms.bgmVolume || "BGM Volume"], ["bgsVolume", terms.bgsVolume || "BGS Volume"],
                     ["meVolume", terms.meVolume || "ME Volume"], ["seVolume", terms.seVolume || "SE Volume"]
@@ -2934,7 +2934,7 @@
                     if (symbol === "graphicsQuality") {
                         const value = Window_Options.GRAPHICS_VALUES.includes(config.graphicsQuality) ? config.graphicsQuality : "auto";
                         add({ key: "option:" + symbol, kind: "option", id: symbol, value, symbol, name,
-                            valueText: graphics[value] || graphics.auto, defaultText: "{name}  {valueText}" });
+                            valueText: Window_Base.rrText(graphics[value] || graphics.auto), defaultText: "{name}  {valueText}" });
                         continue;
                     }
                     const volume = symbol.includes("Volume");

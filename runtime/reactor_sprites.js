@@ -7,6 +7,13 @@
 //
 // The sprite class with click handling functions.
 
+/** RPG Reactor's own words in the game's language (reactor_text.js), %1 … filled from the rest; English where that file is not loaded. */
+function rrText(english, ...args) {
+    if (typeof ReactorText !== "undefined" && ReactorText && typeof ReactorText.t === "function") return ReactorText.t(english, ...args);
+    const text = english === undefined || english === null ? "" : String(english);
+    return text.replace(/%(\d+)/g, (token, n) => (args[Number(n) - 1] === undefined ? token : String(args[Number(n) - 1])));
+}
+
 function Sprite_Clickable() {
     this.initialize(...arguments);
 }
@@ -4370,7 +4377,7 @@ Sprite_Damage.prototype.createMiss = function() {
     const h = this.fontSize();
     const w = Math.floor(h * 3.0);
     const sprite = this.createChildSprite(w, h);
-    sprite.bitmap.drawText("Miss", 0, 0, w, h, "center");
+    sprite.bitmap.drawText(rrText("Miss"), 0, 0, w, h, "center");
     sprite.dy = 0;
 };
 

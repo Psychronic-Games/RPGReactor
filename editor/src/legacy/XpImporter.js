@@ -18,6 +18,7 @@ const path = require('node:path');
 const zlib = require('node:zlib');
 const M = require('./RubyMarshal.js');
 const C = require('./RgssConvert.js');
+const { phrase, logger, reporter } = require('./Phrases.js');
 const X = require('./XpConvert.js');
 const D = require('./XpDatabase.js');
 const R = require('./RgssImporter.js');
@@ -79,8 +80,8 @@ function open(folder, destination, options) {
         const breathe = () => new Promise(resolve => setImmediate(resolve));
         let sinceBreath = 0;
         const maybeBreathe = async () => { if (++sinceBreath >= 16) { sinceBreath = 0; await breathe(); } };
-        const log = typeof options.log === 'function' ? options.log : () => {};
-        const report = typeof options.progress === 'function' ? options.progress : () => {};
+        const log = logger(options.log);
+        const report = reporter(options.progress);
         const span = (from, to) => (done, total, status) => report(from + (to - from) * (total ? Math.min(1, done / total) : 1), status);
         const EditorPaths = require('./EditorPaths.js');
         const editorPackage = EditorPaths.editorPackage();
@@ -111,8 +112,8 @@ function open(folder, destination, options) {
         mkdir(dest);
         const t0 = Date.now();
 
-        log('Copying the project skeleton and runtime…', 'stage');
-        report(0, 'Copying the project skeleton and runtime…');
+        log(phrase('Copying the project skeleton and runtime…'), 'stage');
+        report(0, phrase('Copying the project skeleton and runtime…'));
         const copyTree = (from, to) => {
             for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
                 const s = path.join(from, entry.name), d = path.join(to, entry.name);
@@ -126,8 +127,8 @@ function open(folder, destination, options) {
         for (const f of [...Object.values(GRAPHICS), ...Object.values(R.AUDIO), 'img/characters', 'img/tilesets', 'img/faces', 'img/sv_actors', 'img/sv_enemies', 'img/battlebacks2', 'img/titles2', 'movies']) mkdir(path.join(dest, f));
 
         // ---- the database ------------------------------------------------------
-        log('Converting the database…', 'stage');
-        report(0.05, 'Converting the database…');
+        log(phrase('Converting the database…'), 'stage');
+        report(0.05, phrase('Converting the database…'));
         const constants = C.scriptConstants(custom.map(s => s.text));
         const scriptText = custom.map(s => s.text).join('\n');
         const families = C.scriptFamilies(custom.map(s => s.text));
@@ -170,7 +171,7 @@ function open(folder, destination, options) {
         const commonEvents = X.commonEvents(xp.commonEvents, notes, ruby);
 
         // ---- tilesets ----------------------------------------------------------
-        log('Re-cutting tilesets into MZ sheets…', 'stage');
+        log(phrase('Re-cutting tilesets into MZ sheets…'), 'stage');
         const tilesetProgress = span(0.1, 0.2);
         const tilesets = [null];
         const bases = [];
@@ -178,7 +179,7 @@ function open(folder, destination, options) {
         const tilesetList = xp.tilesets.filter(Boolean);
         for (const [index, ts] of tilesetList.entries()) {
             await breathe();
-            tilesetProgress(index, tilesetList.length, `Tileset ${ts.id}: ${ts.name || ''}`);
+            tilesetProgress(index, tilesetList.length, ts.name ? phrase('Tileset {id}: {name}', { id: ts.id, name: ts.name }) : phrase('Tileset {id}', { id: ts.id }));
             const image = ts.tileset_name ? findGraphic('Tilesets', ts.tileset_name) : null;
             if (ts.tileset_name && !image) skipped.push(`Graphics/Tilesets/${ts.tileset_name}: not shipped (RTP?)`);
             const autotiles = (ts.autotile_names || []).map(n => {
@@ -243,12 +244,13 @@ function open(folder, destination, options) {
         writeJson(path.join(dest, 'data', 'System.json'), sys);
 
         // ---- maps --------------------------------------------------------------
-        log(`Writing ${mapIds.length} maps and their events…`, 'stage');
+        log(phrase('Writing {count} maps and their events…', { count: mapIds.length }), 'stage');
         const mapProgress = span(0.2, 0.45);
         const mapInfos = C.mapInfos(infos);
         for (const [index, id] of mapIds.entries()) {
             await maybeBreathe();
-            mapProgress(index, mapIds.length, `Map ${index + 1} of ${mapIds.length}: ${(mapInfos[id] && mapInfos[id].name) || ''}`.trim());
+            const mapName = (mapInfos[id] && mapInfos[id].name) || '';
+            mapProgress(index, mapIds.length, mapName ? phrase('Map {index} of {count}: {name}', { index: index + 1, count: mapIds.length, name: mapName }) : phrase('Map {index} of {count}', { index: index + 1, count: mapIds.length }));
             const file = `Map${String(id).padStart(3, '0')}`;
             const raw = data(file);
             if (!raw) { skipped.push(`Data/${file}.rxdata: missing`); continue; }
@@ -260,7 +262,7 @@ function open(folder, destination, options) {
         writeJson(path.join(dest, 'data', 'MapInfos.json'), mapInfos);
 
         // ---- graphics, audio ---------------------------------------------------
-        log('Copying graphics and audio…', 'stage');
+        log(phrase('Copying graphics and audio…'), 'stage');
         // The engine asks for name + ".png" / ".ogg"; an upper-case extension (wait1.PNG) is written lower-case.
         const lowerExt = (f) => f.replace(/\.[A-Za-z0-9]+$/, (e) => e.toLowerCase());
         const plan = [];
@@ -356,23 +358,24 @@ function open(folder, destination, options) {
         summary.missingMapReferences = options.maps && options.maps.length ? [] : require('./ProjectFiles.js').missingMapReferences(dest);
         if (summary.missingMapReferences.length) {
             summary.skipped.push(...summary.missingMapReferences);
-            log(`  ${summary.missingMapReferences.length} map references need attention (listed in the import report).`, 'warn');
+            log(phrase('  {count} map references need attention (listed in the import report).', { count: summary.missingMapReferences.length }), 'warn');
         }
-        if (summary.missingFiles.length) log(`  ${summary.missingFiles.length} files the game names are not in it (listed in the import report).`, 'warn');
+        if (summary.missingFiles.length) log(phrase('  {count} files the game names are not in it (listed in the import report).', { count: summary.missingFiles.length }), 'warn');
         fs.writeFileSync(path.join(dest, 'import-report.json'), JSON.stringify(summary, null, 2));
         summary.destination = dest;
-        report(1, 'Done');
-        log(`Wrote "${title}" to ${dest} in ${(summary.ms / 1000).toFixed(1)} s: ${mapIds.length} maps.`, 'done');
-        log(`  Files: ${Object.entries(images).map(([k, v]) => `${k} ${v}`).join(', ')}`, 'info');
+        report(1, phrase('Done'));
+        log(phrase('Wrote "{title}" to {folder} in {seconds} s: {maps} maps.', { title, folder: dest, seconds: (summary.ms / 1000).toFixed(1), maps: mapIds.length }), 'done');
+        log(phrase('  Files: {list}', { list: Object.entries(images).map(([k, v]) => `${k} ${v}`).join(', ') }), 'info');
         const rubyLeft = (notes.rubyScript || 0) + (notes.moveRouteScript || 0) + (notes.rubyCondition || 0);
-        if (notes.rubyTranslated || rubyLeft) log(`  Ruby in events: ${notes.rubyTranslated || 0} translated to JavaScript, ${rubyLeft} kept as comments (they call the game's own scripts).`, rubyLeft ? 'warn' : 'info');
-        if (custom.length) log(`  ${custom.length} script sections of the game's own (${summary.scripts.customLines} lines of Ruby) are in legacy/Scripts; their behaviour needs a plugin or a hand port.`, 'warn');
+        if (notes.rubyTranslated || rubyLeft) log(phrase('  Ruby in events: {translated} translated to JavaScript, {kept} kept as comments (they call the game\'s own scripts).', { translated: notes.rubyTranslated || 0, kept: rubyLeft }), rubyLeft ? 'warn' : 'info');
+        if (custom.length) log(phrase('  {count} script sections of the game\'s own ({lines} lines of Ruby) are in legacy/Scripts; their behaviour needs a plugin or a hand port.', { count: custom.length, lines: summary.scripts.customLines }), 'warn');
         if (skipped.length) {
-            log(`  Skipped ${skipped.length}:`, 'warn');
+            log(phrase('  Skipped {count}:', { count: skipped.length }), 'warn');
+            // What was skipped is the report's own English, as import-report.json keeps it.
             for (const s of skipped.slice(0, 10)) log(`    ${s}`, 'warn');
-            if (skipped.length > 10) log(`    … and ${skipped.length - 10} more (import-report.json)`, 'warn');
+            if (skipped.length > 10) log(phrase('    … and {count} more (import-report.json)', { count: skipped.length - 10 }), 'warn');
         }
-        log('  Details in import-report.json.', 'info');
+        log(phrase('  Details in import-report.json.'), 'info');
         return summary;
     }
 

@@ -22,6 +22,13 @@
 //=============================================================================
 
 /** Someone else's actor: a battler built from what their game reported, standing where an enemy would. */
+/** RPG Reactor's own words in the game's language (reactor_text.js), %1 … filled from the rest; English where that file is not loaded. */
+function rrText(english, ...args) {
+    if (typeof ReactorText !== "undefined" && ReactorText && typeof ReactorText.t === "function") return ReactorText.t(english, ...args);
+    const text = english === undefined || english === null ? "" : String(english);
+    return text.replace(/%(\d+)/g, (token, n) => (args[Number(n) - 1] === undefined ? token : String(args[Number(n) - 1])));
+}
+
 function Game_RemoteActor() {
     this.initialize(...arguments);
 }
@@ -326,13 +333,13 @@ const ReactorOnlineBattle = {
     ask(battle) {
         this.asked.add(battle.id);
         const friend = this.partySide(battle), choices = [];
-        if (friend) choices.push({ label: "Join " + friend.name, side: friend.side });
+        if (friend) choices.push({ label: rrText("Join %1", friend.name), side: friend.side });
         // A Classic screen has two sides: against the host is the only other place to stand.
-        if (battle.mode === "classic") choices.push({ label: "Join " + battle.name + "'s side", side: "ally" }, { label: "Fight " + battle.name, side: "enemy" }, { label: "Retreat", side: "" });
+        if (battle.mode === "classic") choices.push({ label: rrText("Join %1's side", battle.name), side: "ally" }, { label: rrText("Fight %1", battle.name), side: "enemy" }, { label: rrText("Retreat"), side: "" });
         else {
-            choices.push({ label: "Join " + battle.name + "'s side", side: "ally" }, { label: "Join the enemies", side: "enemy" }, { label: "Fight for myself", side: "self" });
-            choices.push({ label: "Watch", side: "watch" });
-            choices.push({ label: "Retreat", side: "" });
+            choices.push({ label: rrText("Join %1's side", battle.name), side: "ally" }, { label: rrText("Join the enemies"), side: "enemy" }, { label: rrText("Fight for myself"), side: "self" });
+            choices.push({ label: rrText("Watch"), side: "watch" });
+            choices.push({ label: rrText("Retreat"), side: "" });
         }
         const labels = choices.filter((choice, index) => index === 0 || !friend || choice.side !== friend.side).map(choice => choice.label);
         $gameMessage.setChoices(labels, 0, labels.length - 1);
@@ -372,6 +379,7 @@ const ReactorOnlineBattle = {
 
     /** Something a player chose didn't happen, and they need to see why. */
     tell(text) {
+        text = rrText(text);
         ReactorOnlineChat.note(text);
         if (!$gameMessage.isBusy()) $gameMessage.add(text);
     },
@@ -429,7 +437,7 @@ const ReactorOnlineBattle = {
     addGuest(fight, message, from) {
         if (!fight.isActive() || fight._ending || this.guests.has(from)) return;
         if (message.side === "watch") {
-            this.guests.set(from, { name: message.name || "Player", team: "watch", units: [], seen: performance.now() });
+            this.guests.set(from, { name: message.name || rrText("Player"), team: "watch", units: [], seen: performance.now() });
             this.sendRoster(fight, from, "watch");
             this.sendSlots();
             return;
@@ -455,7 +463,7 @@ const ReactorOnlineBattle = {
         // They act before this round ends, whichever side's turn it is: nobody joins a fight to watch a whole round.
         const end = fight._queue.findIndex(entry => entry.kind === "roundEnd");
         if (end >= 0) fight._queue.splice(end, 0, { kind: "turnStart", team }, ...units.map(unit => ({ kind: "unit", unitId: unit.id })), { kind: "turnEnd", team });
-        this.guests.set(from, { name: message.name || "Player", team, units: units.map(unit => unit.id), seen: performance.now() });
+        this.guests.set(from, { name: message.name || rrText("Player"), team, units: units.map(unit => unit.id), seen: performance.now() });
         this.slots.add(from);
         this.pendingUnits = this.pendingUnits.filter(unit => !units.includes(unit));
         for (const unit of units) this.send({ t: "unit", unit: this.record(fight, unit) });
@@ -795,7 +803,7 @@ const ReactorOnlineBattle = {
         const mode = F.isOnMap(F.modeInForce?.()) ? F.modeInForce() : "tactical";
         if (!fight.start({ mode, taken: [], canEscape: true, canLose: true })) return;
         fight._duel = { against: name, until: performance.now() + this.DUEL_WAIT_MS };
-        ReactorOnlineChat.note("Waiting for " + name + " to arrive…");
+        ReactorOnlineChat.note(rrText("Waiting for %1 to arrive…", name));
     },
 
     /** Agreed to fight: the challenger's battle is joined on the other side as soon as it is seen. */
@@ -824,12 +832,12 @@ const ReactorOnlineBattle = {
      */
     takeOver(fight) {
         const was = this.id, gone = this.hostSlot, guests = new Map();
-        for (const slot of this.watching || []) if (slot !== ReactorOnline.slot) guests.set(slot, { name: "Player", team: "watch", units: [], seen: performance.now() });
+        for (const slot of this.watching || []) if (slot !== ReactorOnline.slot) guests.set(slot, { name: rrText("Player"), team: "watch", units: [], seen: performance.now() });
         for (const unit of fight._units) {
             if (unit.gone || unit.owner === undefined || unit.owner < 0) continue;
             if (unit.owner === gone) { unit.owner = -1; fight.removeUnit(unit); continue; }
             unit.remoteSlot = unit.owner;
-            const guest = guests.get(unit.owner) || { name: unit.enemy?.name?.() || "Player", team: unit.team, units: [], seen: performance.now() };
+            const guest = guests.get(unit.owner) || { name: unit.enemy?.name?.() || rrText("Player"), team: unit.team, units: [], seen: performance.now() };
             guest.units.push(unit.id);
             guests.set(unit.owner, guest);
         }

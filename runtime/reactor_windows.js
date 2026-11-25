@@ -14,6 +14,16 @@ function Window_Base() {
 Window_Base.prototype = Object.create(Window.prototype);
 Window_Base.prototype.constructor = Window_Base;
 
+/**
+ * RPG Reactor's own words in the game's language (reactor_text.js: `ReactorText.t`), %1 … filled from the
+ * rest; the English where that file is not loaded.
+ */
+Window_Base.rrText = function(english, ...args) {
+    if (typeof ReactorText !== "undefined" && ReactorText && typeof ReactorText.t === "function") return ReactorText.t(english, ...args);
+    const text = english === undefined || english === null ? "" : String(english);
+    return text.replace(/%(\d+)/g, (token, n) => (args[Number(n) - 1] === undefined ? token : String(args[Number(n) - 1])));
+};
+
 Window_Base.prototype.initialize = function(rect) {
     Window.prototype.initialize.call(this);
     this.loadWindowskin();
@@ -3091,7 +3101,7 @@ Window_Options.offersFrameRate = function() {
         && !(typeof Graphics.FrameLimit.vsync === "function" && Graphics.FrameLimit.vsync());
 };
 Window_Options.prototype.addFrameRateOption = function() {
-    if (Window_Options.offersFrameRate()) this.addCommand(Window_Options.FRAME_TEXT.name, "frameLimit");
+    if (Window_Options.offersFrameRate()) this.addCommand(Window_Base.rrText(Window_Options.FRAME_TEXT.name), "frameLimit");
 };
 
 /**
@@ -3110,7 +3120,7 @@ Window_Options.offersBattleCamera = function() {
 };
 
 Window_Options.prototype.addBattleCameraOption = function() {
-    if (Window_Options.offersBattleCamera()) this.addCommand(Window_Options.CAMERA_TEXT.name, "battleCamera");
+    if (Window_Options.offersBattleCamera()) this.addCommand(Window_Base.rrText(Window_Options.CAMERA_TEXT.name), "battleCamera");
 };
 
 Window_Options.prototype.changeBattleCamera = function(forward, wrap) {
@@ -3133,7 +3143,7 @@ Window_Options.GRAPHICS_VALUES = ["auto", "high", "medium", "low"];
 Window_Options.GRAPHICS_TEXT = { name: "Graphics", auto: "Auto", high: "High", medium: "Medium", low: "Low" };
 Window_Options.prototype.addGraphicsOption = function() {
     if (typeof Reactor3D === "undefined" || !Reactor3D.Quality || !ConfigManager.reactor3dSeen) return;
-    this.addCommand(Window_Options.GRAPHICS_TEXT.name, "graphicsQuality");
+    this.addCommand(Window_Base.rrText(Window_Options.GRAPHICS_TEXT.name), "graphicsQuality");
 };
 
 Window_Options.prototype.changeGraphicsQuality = function(forward, wrap) {
@@ -3173,11 +3183,11 @@ Window_Options.prototype.statusText = function(index) {
     const symbol = this.commandSymbol(index);
     const value = this.getConfigValue(symbol);
     if (symbol === "graphicsQuality") {
-        return Window_Options.GRAPHICS_TEXT[value] || Window_Options.GRAPHICS_TEXT.auto;
+        return Window_Base.rrText(Window_Options.GRAPHICS_TEXT[value] || Window_Options.GRAPHICS_TEXT.auto);
     } else if (symbol === "frameLimit") {
-        return value === false ? Window_Options.FRAME_TEXT.unlimited : Window_Options.FRAME_TEXT.monitor;
+        return Window_Base.rrText(value === false ? Window_Options.FRAME_TEXT.unlimited : Window_Options.FRAME_TEXT.monitor);
     } else if (symbol === "battleCamera") {
-        return Window_Options.CAMERA_TEXT[ReactorFight.Camera.settings().level] || "";
+        return Window_Base.rrText(Window_Options.CAMERA_TEXT[ReactorFight.Camera.settings().level] || "");
     } else if (this.isVolumeSymbol(symbol)) {
         return this.volumeStatusText(value);
     } else {
@@ -7534,7 +7544,7 @@ Window_NameBox.prototype.updateBackground = function() {
         // An unnamed state is not a condition to show (the importer's Guard state, on while a battler defends).
         const top = actor.states().find(state => state.name);
         this.changeTextColor(top ? ColorManager.textColor(top.rrColor ?? 6) : ColorManager.normalColor(), top ? (top.rrColor ?? 6) : 0);
-        this.drawText(top ? top.name : ($dataSystem.rrNormalStatus || "Normal"), x, y, width);
+        this.drawText(top ? top.name : ($dataSystem.rrNormalStatus || Window_Base.rrText("Normal")), x, y, width);
         this.resetTextColor();
     };
 
@@ -7803,8 +7813,8 @@ Window_NameBox.prototype.updateBackground = function() {
 
     // Quit: the game's question in a window sized to it, Yes and No centered below, No first.
     override(Window_GameEnd.prototype, "makeCommandList", function() {
-        this.addCommand($dataSystem.rrYes || "Yes", "toTitle");
-        this.addCommand($dataSystem.rrNo || "No", "cancel");
+        this.addCommand($dataSystem.rrYes || Window_Base.rrText("Yes"), "toTitle");
+        this.addCommand($dataSystem.rrNo || Window_Base.rrText("No"), "cancel");
     });
     const _gameEndCreate = Scene_GameEnd.prototype.create;
     Scene_GameEnd.prototype.create = function() {
@@ -7816,7 +7826,7 @@ Window_NameBox.prototype.updateBackground = function() {
         w.createContents();
         w.refresh();
         w.select(1);
-        const question = $dataSystem.rrQuitMessage || "Do you really want to quit?";
+        const question = $dataSystem.rrQuitMessage || Window_Base.rrText("Do you really want to quit?");
         const help = new Window_Help(new Rectangle(0, 72, 32, HELP));
         const helpWidth = Math.ceil(help.textWidth(question)) + 16;
         help.move(Math.floor((Graphics.boxWidth - helpWidth) / 2), 72, helpWidth, HELP);

@@ -3012,6 +3012,9 @@ Reactor3D.Reflections = {
         }
         cube.position.set(position.x, position.y, position.z);
         cube.updateMatrixWorld(true);
+        // No sky behind the world (no background, no dome): its shiny surfaces reflect the dark while it is captured (`bind`).
+        const dome = scene.userData && scene.userData.rrSkyDome;
+        this._skyless = !scene.background && !(dome && dome.parent && dome.visible !== false);
         // Another renderer (the battle room after the map): its copy of the cube starts empty.
         if (this._renderer && this._renderer !== renderer) { this._ready = false; this._tick = 0; this._face = 0; }
         this._tick++;
@@ -3068,7 +3071,9 @@ Reactor3D.Reflections = {
         if (!this._capturing && !(Reactor3D.Mirrors && Reactor3D.Mirrors._rendering)) this._shownFrame = this._frame;
         // While a face is being drawn the cube is the target: whatever shines in that face reads the studio.
         const live = this._ready && this._target && renderer === this._renderer && !this._capturing;
-        const texture = live ? this._target.texture : (Reactor3D.studioEnvMap ? Reactor3D.studioEnvMap() : null);
+        // The capture of a map with no sky: what shines in it reflects the dark, not the studio's sky (`darkEnvMap`).
+        const dark = !live && this._capturing && this._skyless && Reactor3D.darkEnvMap ? Reactor3D.darkEnvMap() : null;
+        const texture = live ? this._target.texture : dark || (Reactor3D.studioEnvMap ? Reactor3D.studioEnvMap() : null);
         if (live && this._probe) uniforms.rrEnvProbe.value.copy(this._probe); else uniforms.rrEnvProbe.value.set(0, 0, 0, 0);
         // Negative: no live capture (the studio), direction only. Else the capture's own model within
         // its reach uses the measured radius, and everything else a sphere past itself.
@@ -3203,14 +3208,41 @@ Reactor3D.withSkyAt = function(scene, position, draw) {
     finally { dome.position.copy(saved); dome.updateMatrix(); dome.updateMatrixWorld(true); restore(); }
 };
 
-/** How many reflections deep two facing mirrors go (each level another, smaller draw of the scene). */
-Reactor3D.MIRROR_DEPTH = 2;
+/** How many reflections inside the first a mirror's picture goes (each level another draw of the scene, `Mirrors.plan`). */
+Reactor3D.MIRROR_DEPTH = 4;
 /**
- * Past MIRROR_DEPTH, a mirror seen in a mirror shows the last frame's picture of that plane (`Mirrors._last`)
- * instead of the cube capture: each frame adds a reflection, so two facing mirrors repeat without end, as they
- * do in life, for no draw more. The capture had stood there: in a room walled with mirrors it holds nothing but
- * the sky (its walls reflect only the capture itself), and a point capture bends what is near (the Demo's
- * Mirror Room: sky past the second reflection and the ceiling bent into arches, owner, 2026-11-17). False: the capture.
+ * How many mirror pictures a frame draws, largest on screen first (`Mirrors.plan`): on a full GPU, and a middling one.
+ * Against a wall of the Mirror Room the third reflection (the near wall again, through the far one) fills half the
+ * view: three levels and twelve draws left what it shows to the whole pictures, blurred and out of place (owner,
+ * 2026-11-25).
+ */
+Reactor3D.MIRROR_DRAWS = 16;
+Reactor3D.MIRROR_DRAWS_MIDDLING = 5;
+/**
+ * Each level's picture size, a share of the view's: the mirror on screen, the one seen in it, the next. Every
+ * picture lies on the view's own pixels and only its part of them is drawn, so a level at full size costs no more
+ * than what it covers. Each level was half the last: the second reflection was blurred (owner, 2026-11-25).
+ */
+Reactor3D.MIRROR_LEVEL_SCALE = [1, 1, 0.75, 0.5, 0.5];
+/**
+ * How much more a reflection drawn last refresh weighs when the frame's draws are shared out (`Mirrors.plan`): two
+ * of nearly one size took turns refresh by refresh as the head bobbed, and the one left out showed the mirror's
+ * whole picture, another angle of another place, every other frame (owner, 2026-11-25). 1: no preference.
+ */
+Reactor3D.MIRROR_KEEP = 1.5;
+/** What a mirror seen straight from the eye adds to its weight (`Mirrors.plan`): enough to come before every reflection. */
+Reactor3D.MIRROR_DIRECT_FIRST = 100;
+/** How far off a mirror wall's glass (tiles) a character's eyes stay in the mirror pictures (`Mirrors.clearOfGlass`): a face's depth. */
+Reactor3D.MIRROR_GLASS_CLEAR = 0.15;
+/** How far past its part of the view a mirror's picture is drawn (the view is 2 across): a view turned since reads past it. */
+Reactor3D.MIRROR_AREA_MARGIN = 0.08;
+/**
+ * Past the pictures the frame draws, a mirror seen in a mirror shows that plane's whole picture (`Mirrors._last`,
+ * `renderCovers`) instead of the cube capture: it holds that mirror's own reflections at the last frame's, so each
+ * frame adds a reflection, and two facing mirrors repeat without end, as they do in life, for one small draw a
+ * mirror. The capture had stood there: in a room walled with mirrors it holds nothing but the sky (its walls
+ * reflect only the capture itself), and a point capture bends what is near (the Demo's Mirror Room: sky past the
+ * second reflection and the ceiling bent into arches, owner, 2026-11-17). False: the capture.
  */
 Reactor3D.MIRROR_FEEDBACK = true;
 /**
@@ -3288,8 +3320,14 @@ Reactor3D.MIRROR_FLAT_SHARE = 0.15;
 /** How close (tiles) a mirror must stand to the camera: off screen (the one another reflects), and in view. */
 Reactor3D.MIRROR_PLANE_REACH = 60;
 Reactor3D.MIRROR_VIEW_REACH = 250;
-/** How many mirror planes a frame draws: the first two reflect each other (a house of mirrors), the rest once, at half size. */
+/** How many mirror pictures one draw reads (the shader's slots): the view's mirrors, or those a mirror's picture shows. */
 Reactor3D.MIRROR_SLOTS = 4;
+/**
+ * How many mirror planes a frame takes on a full GPU (a middling one, two): each draw gives its slots to those it
+ * shows. Four, the slots, had gone to a room's four walls, and the jambs of its door (thin mirror faces across the
+ * doorway) never had a picture: the capture's blur (Mirror Room, owner, 2026-11-25).
+ */
+Reactor3D.MIRROR_PLANES = 8;
 /** Mirror pictures at the view's render scale; false draws them at the screen's size whatever the view is drawn at. */
 Reactor3D.MIRROR_AT_VIEW_SCALE = true;
 
@@ -3458,7 +3496,6 @@ Reactor3D.mirrorPanels = function(object) {
 
 Reactor3D.Mirrors = {
     _targets: new Map(),
-    _cameras: [],
     _dummy: null,
     _uniforms: null,
     active: false,
@@ -3492,6 +3529,8 @@ Reactor3D.Mirrors = {
         this._targets.clear();
         this._live = null;
         this._last = null;
+        this._chosen = null;
+        this._drawnKeys = null;
         this._applied = null;
         this.active = false;
         if (this._uniforms) this.clear();
@@ -3515,7 +3554,16 @@ Reactor3D.Mirrors = {
         return target;
     },
 
-    /** The camera `camera` reflected in the plane (normal n, point p), with its near plane on the mirror, and the picture's lookup matrix; false when the camera is behind it. */
+    /**
+     * The camera `camera` reflected in the plane (normal n, point p), with its near plane on the mirror, and the
+     * picture's lookup matrix; false when the camera is behind it. The oblique near plane is made from the plain
+     * projection (`camera.userData.rrPlainProjection`, kept on every reflected eye), never from a parent's own
+     * oblique one. Worked from that, the near plane still lay on the glass but the depth row came out scaled down:
+     * at the second reflection the whole Mirror Room took 0.025 of the depth range (0.7 now), less again at each
+     * level after, and a wall's face and its back a tile behind drew in each other's place. The pictures past the
+     * first showed walls and floor where the room's reflections should be, read as blurred, oversized stand-ins
+     * (owner, 2026-11-25).
+     */
     reflect(camera, n, p, out, matrix) {
         // Worked in kept vectors (none outlives this call): eight objects a plane a level a frame otherwise.
         const S = this._reflectScratch || (this._reflectScratch = { camPos: new THREE.Vector3(), view: new THREE.Vector3(), look: new THREE.Vector3(), target: new THREE.Vector3(),
@@ -3532,8 +3580,9 @@ Reactor3D.Mirrors = {
         out.lookAt(target);
         out.near = camera.near; out.far = camera.far;
         out.updateMatrixWorld(true);
-        out.projectionMatrix.copy(camera.projectionMatrix);
-        out.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
+        const plain = (camera.userData && camera.userData.rrPlainProjection) || camera.projectionMatrix;
+        out.projectionMatrix.copy(plain);
+        (out.userData.rrPlainProjection || (out.userData.rrPlainProjection = new THREE.Matrix4())).copy(plain);
         matrix.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(out.projectionMatrix).multiply(out.matrixWorldInverse);
         // An oblique near plane on the mirror: what stands behind the glass is not drawn.
         const plane = S.plane.setFromNormalAndCoplanarPoint(n, p).applyMatrix4(out.matrixWorldInverse);
@@ -3542,6 +3591,7 @@ Reactor3D.Mirrors = {
         const q = S.q.set((Math.sign(clip.x) + e[8]) / e[0], (Math.sign(clip.y) + e[9]) / e[5], -1, (1 + e[10]) / e[14]);
         clip.multiplyScalar(2 / clip.dot(q));
         e[2] = clip.x; e[6] = clip.y; e[10] = clip.z + 1 - 0.003; e[14] = clip.w;
+        out.projectionMatrixInverse.copy(out.projectionMatrix).invert();
         return true;
     },
 
@@ -3724,17 +3774,26 @@ Reactor3D.Mirrors = {
      * already in a slot, and never the texture being drawn into (WebGL refuses a texture read and written in one draw).
      * The last frame's lookup matrix maps the glass to that picture as the main view saw it: from another eye the
      * deeper reflections stand a little off, and each is MIRROR_BOUNCE_GAIN darker, so they fade before it shows.
+     * Only a plane whose glass `eye` can see (`entry.box` in its frustum) takes a slot: the slots are few, and a wall
+     * behind the eye had taken the one a door's jamb in view needed (Mirror Room, owner, 2026-11-25).
      */
     feedback(target, own, eye) {
         const last = this._last;
         if (!Reactor3D.MIRROR_FEEDBACK || !last || !last.length) return 0;
         const u = this.uniforms(), at = (this._feedEye || (this._feedEye = new THREE.Vector3())).setFromMatrixPosition(eye.matrixWorld);
         const same = (n, d, x, y, z, w) => n.x * x + n.y * y + n.z * z > 0.999 && Math.abs(d - w) < 0.05;
+        const frustum = this._feedFrustum || (this._feedFrustum = new THREE.Frustum());
+        // (From the plain projection: an oblique one's far plane is tilted through the room.)
+        const projection = (eye.userData && eye.userData.rrPlainProjection) || eye.projectionMatrix;
+        frustum.setFromProjectionMatrix((this._feedMatrix || (this._feedMatrix = new THREE.Matrix4())).multiplyMatrices(projection, eye.matrixWorldInverse));
         let slot = 0, given = 0;
         for (const entry of last) {
-            if (!entry.texture || entry.texture === target.texture) continue;
+            if (!entry.texture || (target && entry.texture === target.texture)) continue;
             if (own && same(entry.normal, entry.d, own.normal.x, own.normal.y, own.normal.z, own.d)) continue;
             if (at.dot(entry.normal) - entry.d <= 0.01) continue;
+            if (entry.box && !frustum.intersectsBox(entry.box)) continue;
+            // (Nor one the picture's own glass cuts away: `beyond`.)
+            if (own && entry.box && !this.beyond(entry.box, own)) continue;
             let held = false;
             for (let s = 0; s < Reactor3D.MIRROR_SLOTS && !held; s++) {
                 const p = u["rrMirrorPlane" + s].value;
@@ -3754,49 +3813,81 @@ Reactor3D.Mirrors = {
         return given;
     },
 
+    /** Glass under this many tiles across, one way along it, is thin (`thinGlass`). */
+    THIN_GLASS: 2,
+    /** Whether a mirror's glass (`box`, the plane facing `n` along an axis) is under THIN_GLASS across one way. */
+    thinGlass(box, n) {
+        if (!box) return false;
+        const sx = box.max.x - box.min.x, sy = box.max.y - box.min.y, sz = box.max.z - box.min.z;
+        const ax = Math.abs(n.x), ay = Math.abs(n.y), az = Math.abs(n.z);
+        const across = ax > 0.9 ? Math.min(sy, sz) : ay > 0.9 ? Math.min(sx, sz) : az > 0.9 ? Math.min(sx, sy) : Infinity;
+        return across < this.THIN_GLASS;
+    },
+
     /** The side of a mirror's whole picture (MIRROR_FEEDBACK's), in pixels: read only by reflections inside reflections. */
     COVER_SIZE: 512,
 
     /**
-     * A camera at `camera`'s eye reflected in `plane`, aimed at the middle of its mirror and wide enough to take in
-     * all of it (as far as 160 degrees), clipped at the glass, and the lookup matrix of its picture. The frame's own
-     * pictures are drawn for the view, and a reflection seen from another eye (a house of mirrors' deeper ones) reads
-     * parts of a mirror they never drew: as dark walls where the room's reflection should be (owner, 2026-11-17).
+     * A camera at `camera`'s eye reflected in `plane`, looking straight through the glass, its view fitted to all of
+     * the mirror (`plane.coverBox`) and starting at the glass, and the lookup matrix of its picture; false when the eye
+     * is behind the glass. Returns the picture's size, `COVER_SIZE` squared in pixels shaped like the mirror. The
+     * frame's own pictures are drawn for the view, and a reflection seen from another eye (a house of mirrors' deeper
+     * ones) reads parts of a mirror they never drew: as dark walls where the room's reflection should be (owner,
+     * 2026-11-17). Every point of the glass lies at one depth from this eye, so the picture holds the whole wall at
+     * even detail however close the eye stands. It had been aimed at the wall's middle, at most 160 degrees wide: from
+     * near a wall its far ends, the room's corners, fell outside, and a black wedge stood in the next wall's reflection
+     * of each corner, moving from wall to wall as the view turned (Mirror Room, owner, 2026-11-25).
      */
     coverCamera(camera, plane, cam, matrix) {
         const box = plane.coverBox || plane.box;
         if (!box) return false;
-        const n = plane.normal, S = this._coverScratch || (this._coverScratch = { eye: new THREE.Vector3(), centre: new THREE.Vector3(), corner: new THREE.Vector3(),
-            plane: new THREE.Plane(), clip: new THREE.Vector4(), q: new THREE.Vector4() });
-        const eye = S.eye.setFromMatrixPosition(camera.matrixWorld), ahead = eye.dot(n) - plane.d;
-        if (ahead <= 0.01) return false;
-        eye.addScaledVector(n, -2 * ahead);
-        const centre = box.getCenter(S.centre);
-        centre.addScaledVector(n, plane.d - centre.dot(n));
+        const n = plane.normal, S = this._coverScratch || (this._coverScratch = { eye: new THREE.Vector3(), through: new THREE.Vector3(), corner: new THREE.Vector3(), size: { width: 0, height: 0 } });
+        const eye = S.eye.setFromMatrixPosition(camera.matrixWorld), from = eye.dot(n) - plane.d;
+        if (from <= 0.01) return false;
+        // Read only by reflections inside reflections, whose eyes stand a room or more behind the glass: drawn from
+        // at least half the mirror's size off it, before its own glass, not from the eye. From the eye right up against
+        // the glass (a tenth of a tile), the room was squeezed into a point and read from those far eyes as a radial
+        // smear that flickered with every move of the head (Mirror Room, owner, 2026-11-25).
+        const span = S.corner.subVectors(box.max, box.min);
+        span.addScaledVector(n, -span.dot(n));
+        // As far off as the reflections that read it stand: past the tree's levels, a room's depth (to the mirror
+        // facing this one, `plane.across`) for each. Drawn from half the wall's size off, it was read from four and
+        // five rooms off as a magnified, blurred room (owner, 2026-11-25).
+        const ahead = Math.max(from, 0.5 * span.length(), plane.across > 0 ? plane.across * Reactor3D.MIRROR_DEPTH : 0);
+        // Thin glass (a door's jamb, a tile across) keeps the eye's place along it: it is only ever seen from the side,
+        // and looked through square-on from in front of its slit, it held what stands in line with the slit,
+        // stretched up its height, read as tall red streaks beside every reflected doorway (owner, 2026-11-25).
+        if (!this.thinGlass(box, n)) eye.clamp(box.min, box.max);
+        eye.addScaledVector(n, plane.d - eye.dot(n) - ahead);
         cam.position.copy(eye);
         if (Math.abs(n.y) > 0.9) cam.up.set(0, 0, 1); else cam.up.set(0, 1, 0);
-        cam.lookAt(centre);
+        cam.lookAt(S.through.copy(eye).add(n));
         cam.updateMatrixWorld(true);
-        let reach = 0;
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
         for (let i = 0; i < 8; i++) {
             const c = S.corner.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z);
             c.addScaledVector(n, plane.d - c.dot(n)).applyMatrix4(cam.matrixWorldInverse);
-            const depth = -c.z;
-            reach = depth > 1e-3 ? Math.max(reach, Math.abs(c.x) / depth, Math.abs(c.y) / depth) : Infinity;
+            if (c.x < x0) x0 = c.x; if (c.x > x1) x1 = c.x;
+            if (c.y < y0) y0 = c.y; if (c.y > y1) y1 = c.y;
         }
-        cam.fov = 2 * Math.atan(Math.min(reach * 1.02, 5.67)) * 180 / Math.PI;
-        cam.aspect = 1; cam.near = camera.near; cam.far = camera.far;
-        cam.updateProjectionMatrix();
-        matrix.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
-        // An oblique near plane on the glass, as `reflect` sets it.
-        const glass = S.plane.setFromNormalAndCoplanarPoint(n, centre).applyMatrix4(cam.matrixWorldInverse);
-        const clip = S.clip.set(glass.normal.x, glass.normal.y, glass.normal.z, glass.constant);
-        const e = cam.projectionMatrix.elements;
-        const q = S.q.set((Math.sign(clip.x) + e[8]) / e[0], (Math.sign(clip.y) + e[9]) / e[5], -1, (1 + e[10]) / e[14]);
-        clip.multiplyScalar(2 / clip.dot(q));
-        e[2] = clip.x; e[6] = clip.y; e[10] = clip.z + 1 - 0.003; e[14] = clip.w;
+        if (!(x1 > x0) || !(y1 > y0)) return false;
+        // Shaped like the mirror (a long wall gets a long picture), as many pixels as a square COVER_SIZE across.
+        const shape = Math.sqrt((x1 - x0) / (y1 - y0)), most = 4 * this.COVER_SIZE;
+        const size = S.size;
+        size.width = Math.max(16, Math.min(most, Math.round(this.COVER_SIZE * shape)));
+        size.height = Math.max(16, Math.min(most, Math.round(this.COVER_SIZE / shape)));
+        // A pixel to spare each side, so filtering at the mirror's edge stays inside.
+        const padX = (x1 - x0) / size.width, padY = (y1 - y0) / size.height;
+        x0 -= padX; x1 += padX; y0 -= padY; y1 += padY;
+        // The near plane a hair past the glass: what stands behind it (the wall's own back, the next room) is not drawn.
+        const near = ahead + 0.002, k = near / ahead;
+        cam.near = near; cam.far = Math.max(camera.far, near * 2);
+        cam.aspect = (x1 - x0) / (y1 - y0);
+        cam.fov = 2 * Math.atan(Math.max(Math.abs(y0), Math.abs(y1)) / ahead) * 180 / Math.PI;
+        cam.projectionMatrix.makePerspective(x0 * k, x1 * k, y1 * k, y0 * k, near, cam.far);
         cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
-        return true;
+        matrix.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
+        return size;
     },
 
     /**
@@ -3804,20 +3895,21 @@ Reactor3D.Mirrors = {
      * frame's reflections inside reflections read (MIRROR_FEEDBACK). One draw a mirror a frame.
      */
     renderCovers(renderer, scene, camera, planes, hidden) {
-        const covers = [], u = this.uniforms(), size = this.COVER_SIZE;
+        const covers = [], u = this.uniforms();
         for (let i = 0; i < planes.length; i++) {
             const plane = planes[i];
             if (!plane.box || (plane.object && plane.object.userData && plane.object.userData.rrMirrorPlane)) continue;
             const cam = (this._coverCameras || (this._coverCameras = []))[i] || (this._coverCameras[i] = new THREE.PerspectiveCamera());
             const matrix = new THREE.Matrix4();
-            if (!this.coverCamera(camera, plane, cam, matrix)) continue;
-            const target = this.target("cover" + i, 0, size, size), previous = renderer.getRenderTarget();
+            const size = this.coverCamera(camera, plane, cam, matrix);
+            if (!size) continue;
+            const target = this.target("cover" + i, 0, size.width, size.height), previous = renderer.getRenderTarget();
             this.clear();
             this.feedback(target, plane, cam);
             u.rrMirrorGain.value = Reactor3D.MIRROR_BOUNCE_GAIN;
             for (const object of hidden) object.visible = false;
             const detail = Reactor3D.GeometryDetail;
-            const swaps = detail && !detail._active ? detail.begin(scene, cam, size) : null;
+            const swaps = detail && !detail._active ? detail.begin(scene, cam, size.height) : null;
             if (swaps) detail._active = swaps;
             renderer.setRenderTarget(target);
             const warming = Reactor3D.ShaderWarmup ? Reactor3D.ShaderWarmup.passHide(renderer, scene, cam, "mirror") : null;
@@ -3829,9 +3921,64 @@ Reactor3D.Mirrors = {
                 for (const object of hidden) object.visible = true;
                 renderer.setRenderTarget(previous);
             }
-            covers.push({ normal: plane.normal, d: plane.d, texture: target.texture, matrix, uv: null });
+            covers.push({ normal: plane.normal, d: plane.d, texture: target.texture, matrix, uv: null, box: plane.coverBox || plane.box });
         }
         return covers;
+    },
+
+    /**
+     * The characters (`bodies`, their models) whose eyes come nearer a mirror wall's glass than MIRROR_GLASS_CLEAR,
+     * moved back off it for the mirror pictures only (`restoreBodies` puts them back). A run leans the head well
+     * forward, and a body run along a mirror wall put its face through the glass: each picture is cut at the glass,
+     * and the mirror showed the inside of the head (Mirror Room, first person, owner, 2026-11-25). Returns what moved.
+     */
+    clearOfGlass(planes, bodies) {
+        const moved = this._clearMoved || (this._clearMoved = []);
+        moved.length = 0;
+        if (!bodies || !bodies.length || !Reactor3D.modelLandmarkWorld) return moved;
+        const S = this._clearScratch || (this._clearScratch = { eyes: new THREE.Vector3(), shift: new THREE.Vector3(), at: new THREE.Vector3() });
+        const clear = Reactor3D.MIRROR_GLASS_CLEAR;
+        for (const object of bodies) {
+            if (!object || !object.visible || !object.parent || !Reactor3D.modelLandmarkWorld(object, "eyes", S.eyes)) continue;
+            object.getWorldPosition(S.at);
+            S.shift.set(0, 0, 0);
+            for (const plane of planes) {
+                const n = plane.normal, box = plane.coverBox || plane.box;
+                // Walls only, and only where the glass is (a tile's leeway past its edges).
+                if (!box || Math.abs(n.y) > 0.5) continue;
+                if (S.eyes.x < box.min.x - 1 || S.eyes.x > box.max.x + 1 || S.eyes.y < box.min.y - 1 || S.eyes.y > box.max.y + 1 || S.eyes.z < box.min.z - 1 || S.eyes.z > box.max.z + 1) continue;
+                if (S.at.dot(n) - plane.d <= 0) continue;
+                const gap = S.eyes.dot(n) - plane.d - clear;
+                if (gap < 0) S.shift.addScaledVector(n, -gap);
+            }
+            if (S.shift.lengthSq() === 0) continue;
+            moved.push(object, object.position.x, object.position.y, object.position.z);
+            // (In the parent's frame: the map's groups stand unturned.)
+            object.position.add(S.shift);
+            object.updateMatrixWorld(true);
+        }
+        return moved;
+    },
+
+    restoreBodies(moved) {
+        for (let i = 0; i < moved.length; i += 4) {
+            const object = moved[i];
+            object.position.set(moved[i + 1], moved[i + 2], moved[i + 3]);
+            object.updateMatrixWorld(true);
+        }
+        moved.length = 0;
+    },
+
+    /** The `count` planes of `planes` with the most glass (`coverBox`), largest first; water and the rest after. */
+    largest(planes, count) {
+        if (planes.length <= count) return planes;
+        const area = plane => {
+            const box = plane.coverBox || plane.box;
+            if (!box) return 0;
+            const size = box.getSize(this._largestSize || (this._largestSize = new THREE.Vector3()));
+            return size.x * size.y + size.y * size.z + size.x * size.z;
+        };
+        return planes.slice().sort((a, b) => area(b) - area(a)).slice(0, count);
     },
 
     /** Whether a plane's world box, reflected in `mirror`'s plane, lies in `frustum`: seen in that mirror from the eye. */
@@ -3847,94 +3994,183 @@ Reactor3D.Mirrors = {
         return frustum.intersectsBox(image);
     },
 
+    /** The whole view, in a picture's coordinates (from -1 to 1 across). */
+    SCREEN: Object.freeze({ x0: -1, y0: -1, x1: 1, y1: 1 }),
+
     /**
-     * The mirror pictures seen from `camera`, `level` reflections deep: for
-     * each plane in front of it, the view from its reflection (with the
-     * other plane's own picture from there drawn first), into a target of
-     * its own. Returns the slots' pictures and matrices as seen from `camera`.
+     * Where a plane's picture is read, in the coordinates of the picture drawn from its reflected eye: the part of
+     * `area` (in the picture of `eye`) its glass covers, widened by MIRROR_AREA_MARGIN, then turned left for right.
+     * A reflected eye keeps the view's projection and sees each point of the glass where the eye before it did, the
+     * other way round, so every picture of a house of mirrors lies on the view's own pixels. Null when the eye is
+     * behind the glass or none of it is in `area`. Water has no box: where its sheets lie (`waterArea`, from the
+     * frame's own eye), else all of `area`.
      */
-    renderLevel(renderer, scene, camera, planes, level, width, height, hidden, base = 0, extras = null, extrasBase = 0) {
-        const seen = [];
-        if (level < 0 || width < 16 || height < 16) return seen;
-        for (let i = 0; i < planes.length; i++) {
-            const slot = base + i, plane = planes[i];
-            const out = this._cameras[slot * 8 + level] || (this._cameras[slot * 8 + level] = new THREE.PerspectiveCamera());
-            const matrix = new THREE.Matrix4();
-            const camPos = (this._levelEye || (this._levelEye = new THREE.Vector3())).setFromMatrixPosition(camera.matrixWorld);
-            if (camPos.sub(plane.point).dot(plane.normal) <= 0.01) continue;
-            if (!this.reflect(camera, plane.normal, plane.point, out, matrix)) continue;
-            // The other mirrors as seen in this one, first.
-            // (This plane is behind its own reflected camera, so only the others come back.)
-            const others = planes.length > 1 ? this.renderLevel(renderer, scene, out, planes, level - 1, width >> 1, height >> 1, hidden, base).filter(entry => entry.slot !== slot) : [];
-            // The mirrors seen only in this one (a house of mirrors' side walls), drawn once for this eye, at the
-            // inner size and no deeper: past them the last frame's pictures (MIRROR_FEEDBACK). From the main eye's
-            // own pictures of them they stood mostly outside what was drawn, and showed dark.
-            const more = extras && extras.length ? this.renderLevel(renderer, scene, out, extras, 0, width >> 1, height >> 1, hidden, extrasBase) : [];
-            this.clear();
-            const u = this.uniforms();
-            for (const entry of others.concat(more)) {
-                const other = entry.plane;
-                u["rrMirrorOn" + entry.slot].value = 1;
-                u["rrMirrorPlane" + entry.slot].value.set(other.normal.x, other.normal.y, other.normal.z, other.d);
-                u["rrMirrorMatrix" + entry.slot].value.copy(entry.matrix);
-                u["rrMirrorMap" + entry.slot].value = entry.texture;
-            }
-            const target = this.target(slot, level, width, height);
-            // The mirrors this picture shows that have none drawn anew for it: the last frame's (MIRROR_FEEDBACK).
-            this.feedback(target, plane, out);
-            // Each reflection inside a reflection keeps MIRROR_BOUNCE_GAIN of the light.
-            u.rrMirrorGain.value = Reactor3D.MIRROR_BOUNCE_GAIN;
-            // Seen from the frame's own camera, only the part of the picture its water can read is drawn
-            // (`plane.area`); the rest of the target is never looked up.
-            const area = camera === this._eye && plane.area ? this.pixelArea(plane.area, width, height) : null;
-            if (area && area.w <= 0) { seen.push({ slot, plane, texture: target.texture, matrix, uv: area.uv }); continue; }
-            const previous = renderer.getRenderTarget();
-            // A lake is left out of its own picture: its wave crests stand above the level the glass
-            // clips at, and their undersides showed in the reflection as a grid of dark blots.
-            const own = plane.object && plane.object.userData && plane.object.userData.water && plane.object.visible ? [plane.object] : [];
-            for (const object of own) object.visible = false;
-            for (const object of hidden) object.visible = false;
-            // The distance levels the frame's own draw uses, chosen from this camera at the picture's size
-            // (before `narrow` crops the view). Without them the mirror drew every character at full
-            // detail: 8.7M triangles in North Haven's raid, four times the frame's own draw.
-            const detail = Reactor3D.GeometryDetail;
-            const swaps = detail && !detail._active ? detail.begin(scene, out, height) : null;
-            if (swaps) detail._active = swaps;
-            if (area) this.narrow(out, target, area, width, height);
-            renderer.setRenderTarget(target);
-            const warming = Reactor3D.ShaderWarmup ? Reactor3D.ShaderWarmup.passHide(renderer, scene, out, "mirror") : null;
-            try { Reactor3D.withSkyAt(scene, out.position, () => renderer.render(scene, out)); }
-            finally {
-                u.rrMirrorGain.value = 1;
-                if (swaps) { detail.end(swaps); detail._active = null; }
-                if (warming) Reactor3D.ShaderWarmup.show(warming);
-                for (const object of hidden) object.visible = true; for (const object of own) object.visible = true;
-                if (area) this.widen(out, target, width, height);
-                renderer.setRenderTarget(previous);
-            }
-            seen.push({ slot, plane, texture: target.texture, matrix, uv: area ? area.uv : null });
-        }
-        return seen;
+    /**
+     * Whether any of a mirror's glass (`box`) lies past `plane`'s glass, in the room it reflects, by more than
+     * BEYOND_SLACK (a panel's box stands a little off its glass): what a picture of `plane` can show. A door's jambs,
+     * set in the wall's own thickness, never show in that wall's picture, and they had taken the wall's slots and
+     * draws while the far wall it did show read its whole picture from four rooms off (Mirror Room, owner,
+     * 2026-11-25). A plane with no box (water) is always taken.
+     */
+    beyond(box, plane) {
+        if (!box || !plane) return true;
+        const n = plane.normal;
+        const most = (n.x > 0 ? box.max.x : box.min.x) * n.x + (n.y > 0 ? box.max.y : box.min.y) * n.y + (n.z > 0 ? box.max.z : box.min.z) * n.z;
+        return most - plane.d > this.BEYOND_SLACK;
+    },
+    BEYOND_SLACK: 0.35,
+
+    footprint(eye, plane, area, main) {
+        const S = this._footScratch || (this._footScratch = { at: new THREE.Vector3(), part: { x0: 0, y0: 0, x1: 0, y1: 0 } });
+        const at = S.at.setFromMatrixPosition(eye.matrixWorld);
+        if (at.dot(plane.normal) - plane.d <= 0.01) return null;
+        const part = S.part, box = plane.coverBox || plane.box, margin = Reactor3D.MIRROR_AREA_MARGIN;
+        if (box) {
+            part.x0 = part.y0 = Infinity; part.x1 = part.y1 = -Infinity;
+            this.spread(part, box, eye);
+        } else if (main && plane.area) {
+            part.x0 = plane.area.x0; part.y0 = plane.area.y0; part.x1 = plane.area.x1; part.y1 = plane.area.y1;
+        } else { part.x0 = part.y0 = -2; part.x1 = part.y1 = 2; }
+        const x0 = Math.max(area.x0, part.x0 - margin), x1 = Math.min(area.x1, part.x1 + margin);
+        const y0 = Math.max(area.y0, part.y0 - margin), y1 = Math.min(area.y1, part.y1 + margin);
+        if (!(x1 > x0 && y1 > y0)) return null;
+        return { x0: -x1, y0, x1: -x0, y1 };
     },
 
     /**
-     * This frame's mirrors, before the main draw: up to two mirror-finish
-     * models near `camera` (`candidates`, their objects), the panel of each
-     * facing the camera, drawn MIRROR_DEPTH deep. With none, every slot off.
+     * Which mirror pictures this frame draws: a tree, each node a plane seen from its parent's reflected eye (the
+     * frame's own camera for the first level) and the part of the view it covers (`footprint`). Nodes are taken
+     * largest first, each weighed by the share of the view it covers and MIRROR_BOUNCE_GAIN a level, until `budget`
+     * draws or `deepest` levels. A reflection left out reads the mirror's whole picture (`feedback`). Before, the
+     * first two planes went MIRROR_DEPTH deep and every other one a level at half size: facing a corner of the
+     * Mirror Room, a wall filling half the view was drawn at half size with nothing inside it drawn anew, while a
+     * full-size picture went to the wall behind the eye, which the view never shows (owner, 2026-11-25).
      */
+    plan(camera, planes, budget, deepest) {
+        const pool = this._nodes || (this._nodes = []);
+        let made = 0;
+        const waiting = [], top = [];
+        const kept = this._drawnKeys, drawnKeys = this._drawnKeysNext || (this._drawnKeysNext = new Set());
+        drawnKeys.clear();
+        const offer = (parent, eye, area, depth) => {
+            if (depth > deepest) return;
+            for (let i = 0; i < planes.length; i++) {
+                if (parent && parent.index === i) continue;
+                // Never one wholly on the eye's side of the parent's glass, which cuts it from the picture (`beyond`).
+                if (parent && !this.beyond(planes[i].coverBox || planes[i].box, parent.plane)) continue;
+                const foot = this.footprint(eye, planes[i], area, !parent);
+                if (!foot) continue;
+                const node = pool[made] || (pool[made] = { camera: new THREE.PerspectiveCamera(), matrix: new THREE.Matrix4(), children: [] });
+                made++;
+                node.parent = parent; node.index = i; node.plane = planes[i]; node.area = foot; node.depth = depth;
+                node.children.length = 0; node.texture = null; node.uv = null;
+                // Its path (the planes from the view down), to know it again next refresh.
+                node.key = parent ? parent.key * 16 + i + 1 : i + 1;
+                node.weight = (foot.x1 - foot.x0) * (foot.y1 - foot.y0) * Math.pow(Reactor3D.MIRROR_BOUNCE_GAIN, depth - 1);
+                // A mirror seen straight from the eye is drawn before any reflection inside one: its whole picture
+                // stands out most there. Weighed by area alone, the side walls seen askew lost to their own images
+                // inside the wall ahead, and were shown from four rooms off (Mirror Room's door, owner, 2026-11-25).
+                if (!parent) node.weight += Reactor3D.MIRROR_DIRECT_FIRST;
+                // One drawn last refresh keeps its place unless another clearly wins (MIRROR_KEEP).
+                if (kept && kept.has(node.key)) node.weight *= Reactor3D.MIRROR_KEEP;
+                waiting.push(node);
+            }
+        };
+        offer(null, camera, this.SCREEN, 1);
+        let drawn = 0;
+        while (waiting.length && drawn < budget) {
+            let best = 0;
+            for (let i = 1; i < waiting.length; i++) if (waiting[i].weight > waiting[best].weight) best = i;
+            const node = waiting[best];
+            waiting[best] = waiting[waiting.length - 1]; waiting.pop();
+            // A draw reads at most MIRROR_SLOTS pictures: past them, the rest of what it shows reads whole pictures.
+            const siblings = node.parent ? node.parent.children : top;
+            if (siblings.length >= Reactor3D.MIRROR_SLOTS) continue;
+            if (!this.reflect(node.parent ? node.parent.camera : camera, node.plane.normal, node.plane.point, node.camera, node.matrix)) continue;
+            drawn++;
+            drawnKeys.add(node.key);
+            node.slot = siblings.length;
+            siblings.push(node);
+            offer(node, node.camera, node.area, node.depth + 1);
+        }
+        // This refresh's, kept for the next; the set before goes back to be filled next time.
+        this._drawnKeysNext = kept || new Set();
+        this._drawnKeys = drawnKeys;
+        return top;
+    },
+
+    /**
+     * A node's picture (`plan`), its children's first: each in the slot of its plane, the mirrors past them at their
+     * whole pictures (`feedback`), only the part of the view it covers drawn. A target is kept per plane and level:
+     * drawn children first, a picture is read by its parent before any other of its plane and level is drawn.
+     */
+    renderNode(renderer, scene, node, sizes, hidden) {
+        for (const child of node.children) this.renderNode(renderer, scene, child, sizes, hidden);
+        const size = sizes[Math.min(node.depth, sizes.length) - 1], width = size.width, height = size.height;
+        const plane = node.plane, out = node.camera, u = this.uniforms();
+        this.clear();
+        for (const child of node.children) {
+            const slot = child.slot, other = child.plane;
+            u["rrMirrorOn" + slot].value = 1;
+            u["rrMirrorPlane" + slot].value.set(other.normal.x, other.normal.y, other.normal.z, other.d);
+            u["rrMirrorMatrix" + slot].value.copy(child.matrix);
+            u["rrMirrorMap" + slot].value = child.texture;
+            if (child.uv) u["rrMirrorArea" + slot].value.copy(child.uv);
+        }
+        const target = this.target(node.index, node.depth, width, height);
+        // The mirrors this picture shows that have none drawn for it: their whole pictures (MIRROR_FEEDBACK).
+        this.feedback(target, plane, out);
+        // Each reflection inside a reflection keeps MIRROR_BOUNCE_GAIN of the light.
+        u.rrMirrorGain.value = Reactor3D.MIRROR_BOUNCE_GAIN;
+        // Only the part of the picture its parent reads is drawn; the rest of the target is never looked up.
+        const area = this.pixelArea(node.area, width, height);
+        node.texture = target.texture;
+        node.uv = area ? area.uv : null;
+        if (area && area.w <= 0) return;
+        const previous = renderer.getRenderTarget();
+        // A lake is left out of its own picture: its wave crests stand above the level the glass
+        // clips at, and their undersides showed in the reflection as a grid of dark blots.
+        const own = plane.object && plane.object.userData && plane.object.userData.water && plane.object.visible ? [plane.object] : [];
+        for (const object of own) object.visible = false;
+        for (const object of hidden) object.visible = false;
+        // The distance levels the frame's own draw uses, chosen from this camera at the picture's size
+        // (before `narrow` crops the view). Without them the mirror drew every character at full
+        // detail: 8.7M triangles in North Haven's raid, four times the frame's own draw.
+        const detail = Reactor3D.GeometryDetail;
+        const swaps = detail && !detail._active ? detail.begin(scene, out, height) : null;
+        if (swaps) detail._active = swaps;
+        if (area) this.narrow(out, target, area, width, height);
+        renderer.setRenderTarget(target);
+        const warming = Reactor3D.ShaderWarmup ? Reactor3D.ShaderWarmup.passHide(renderer, scene, out, "mirror") : null;
+        try { Reactor3D.withSkyAt(scene, out.position, () => renderer.render(scene, out)); }
+        finally {
+            u.rrMirrorGain.value = 1;
+            if (swaps) { detail.end(swaps); detail._active = null; }
+            if (warming) Reactor3D.ShaderWarmup.show(warming);
+            for (const object of hidden) object.visible = true; for (const object of own) object.visible = true;
+            if (area) this.widen(out, target, width, height);
+            renderer.setRenderTarget(previous);
+        }
+    },
+
     /** What the last frame with a mirror weighed (the best eight planes), written when read: a look from the console. */
     get lastChoice() {
         const w = this._weighed;
         if (!w) return undefined;
         return { candidates: w.candidates, scored: w.scored.slice(0, 8).map(p => ({ n: [p.normal.x, p.normal.y, p.normal.z].map(v => Math.round(v * 100) / 100), d: Math.round(p.d * 10) / 10, score: Math.round(p.score), primary: p.primary })) };
     },
-    update(renderer, scene, camera, candidates, hidden, subject, scale) {
+    /**
+     * This frame's mirrors, before the main draw: the planes of the mirror finishes near `camera` (`candidates`,
+     * their objects) facing it, up to MIRROR_SLOTS (`_chosen`), each one's whole picture (`renderCovers`), then the
+     * pictures of those on screen and of those seen in them (`plan`). With none, every slot off.
+     */
+    update(renderer, scene, camera, candidates, hidden, subject, scale, bodies) {
         this.clear();
         this._applied = null;
         this.active = false;
         if (!renderer || !scene || !camera || !camera.isPerspectiveCamera || (Reactor3D.isWeakGpu && Reactor3D.isWeakGpu())) return;
         // Nothing mirrors here (most maps, every frame): nothing to weigh, and no earlier plane held on to.
-        if (!candidates || !candidates.length) { this._live = null; this._last = null; return; }
+        if (!candidates || !candidates.length) { this._live = null; this._last = null; this._chosen = null; return; }
         camera.updateMatrixWorld(true);
         // The weighing's working values, kept: each is done with before the next statement that names it, and none
         // is held past the weighing (a plane that is scored takes copies of its normal and point). Made new, they
@@ -3945,7 +4181,7 @@ Reactor3D.Mirrors = {
         const camPos = S.camPos.setFromMatrixPosition(camera.matrixWorld);
         // Every panel of every candidate facing the camera, scored: first by how much of the party
         // its mirror shows on screen, then by how much of it is in view (area and facing).
-        const scored = [];
+        const scored = [], edgeOn = [];
         const toLocal = S.toLocal;
         const onScreen = point => { const v = S.a.copy(point).project(camera); return v.z < 1 && v.z > -1 && Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1; };
         // In view is any of it in the camera's frustum (a long wall's middle can be off screen while it fills the view).
@@ -4000,7 +4236,8 @@ Reactor3D.Mirrors = {
                 const along = S.b.copy(camPos).clamp(worldBox.min, worldBox.max).sub(camPos);
                 along.addScaledVector(normal, -along.dot(normal));
                 const facing = side / Math.sqrt(side * side + along.lengthSq());
-                if (facing <= 0.15) continue;
+                // Seen edge-on it is no mirror of its own, but it is still part of its wall's whole picture (`coverBox`).
+                if (facing <= 0.15) { edgeOn.push({ normal: normal.clone(), d: normal.dot(point), box: worldBox.clone() }); continue; }
                 const inView = frustum.intersectsBox(worldBox);
                 let shows = 0;
                 for (const s of subject || []) {
@@ -4024,7 +4261,7 @@ Reactor3D.Mirrors = {
         }
         // The mirror kept last frame stays unless another clearly wins: no flicker between near equals.
         for (const entry of scored) {
-            if ((this._live || []).some(live => live.plane.object === entry.object && live.plane.normal.dot(entry.normal) > 0.999 && Math.abs(live.plane.d - entry.d) < 0.05)) entry.score *= 1.5;
+            if ((this._chosen || []).some(kept => kept.object === entry.object && kept.normal.dot(entry.normal) > 0.999 && Math.abs(kept.d - entry.d) < 0.05)) entry.score *= 1.5;
         }
         scored.sort((a, b) => b.score - a.score);
         // What this frame weighed, for a look from the console (Reactor3D.Mirrors.lastChoice, which writes its report when read).
@@ -4045,7 +4282,7 @@ Reactor3D.Mirrors = {
             const known = p => planes.some(q => p.normal.dot(q.normal) > 0.999 && Math.abs(p.d - q.d) < 0.05);
             for (const p of scored) {
                 // A middling GPU draws the first two only (each plane is another draw of the scene).
-                if (planes.length >= (Reactor3D.tier() === "full" ? Reactor3D.MIRROR_SLOTS : 2)) break;
+                if (planes.length >= (Reactor3D.tier() === "full" ? Reactor3D.MIRROR_PLANES : 2)) break;
                 // Past the first two, only what fills a real share of the view (half a percent: not a wall's top strip).
                 // Read from the share itself: last frame's 1.5x on the score passed any kept plane.
                 if (p.primary && !known(p) && p.share >= 5) planes.push(p);
@@ -4054,17 +4291,36 @@ Reactor3D.Mirrors = {
             // eye): a plane whose box, reflected in that mirror's plane, lies in the view. Left to the capture, a room
             // walled with mirrors showed sky down both sides of its reflection.
             for (const p of scored) {
-                if (planes.length >= (Reactor3D.tier() === "full" ? Reactor3D.MIRROR_SLOTS : 2)) break;
+                if (planes.length >= (Reactor3D.tier() === "full" ? Reactor3D.MIRROR_PLANES : 2)) break;
                 if (!known(p) && p.box && planes.some(q => this.seenIn(q, p.box, frustum))) planes.push(p);
             }
+            // Then the rest of the mirrors about, while the frame takes more (`plan` draws only those a picture shows):
+            // in a room of mirrors each wall shows in the others a reflection or two in. Facing the north wall from
+            // against it in the Mirror Room, the west wall was in neither the view nor the first reflection, and in the
+            // deeper ones it was the capture's blur (owner, 2026-11-25).
+            // (Glass of a square tile or more, a door's jamb included: not a speck far off.)
+            const glass = box => { const s = box.getSize(S.d); return Math.max(s.x * s.y, s.y * s.z, s.x * s.z); };
+            for (const p of scored) {
+                if (planes.length >= (Reactor3D.tier() === "full" ? Reactor3D.MIRROR_PLANES : 2)) break;
+                if (!known(p) && p.box && glass(p.box) >= 1) planes.push(p);
+            }
+            // And those seen edge-on from here, which the reflections see squarely: a door's jamb, edge-on from the
+            // middle of the room, had no picture at all and read the capture in every reflection of the doorway.
+            for (const p of edgeOn) {
+                if (planes.length >= (Reactor3D.tier() === "full" ? Reactor3D.MIRROR_PLANES : 2)) break;
+                if (!known(p) && glass(p.box) >= 1) planes.push({ normal: p.normal, point: p.normal.clone().multiplyScalar(p.d), d: p.d, box: p.box, score: 0, share: 0, primary: false, object: null });
+            }
         }
-        if (!planes.length) { this._live = null; this._last = null; return; }
+        if (!planes.length) { this._live = null; this._last = null; this._chosen = null; return; }
         // A wall of several chunks is one mirror (the shader takes every fragment on its plane): its whole picture
-        // (`coverCamera`) spans every chunk's panel on that plane, or the other chunks read past it, dark.
+        // (`coverCamera`) spans every chunk's panel on that plane, those seen edge-on from here too (a reflection
+        // can see them squarely), or the other chunks read past it, dark.
         for (const plane of planes) {
             if (!plane.box) continue;
             plane.coverBox = plane.box.clone();
-            for (const p of scored) if (p !== plane && p.box && p.normal.dot(plane.normal) > 0.999 && Math.abs(p.d - plane.d) < 0.05) plane.coverBox.union(p.box);
+            for (const list of [scored, edgeOn]) {
+                for (const p of list) if (p !== plane && p.box && p.normal.dot(plane.normal) > 0.999 && Math.abs(p.d - plane.d) < 0.05) plane.coverBox.union(p.box);
+            }
         }
         const size = renderer.getDrawingBufferSize(S.size);
         // At the size the frame itself is drawn at (`scale`: the view's render scale): its fragments
@@ -4078,23 +4334,40 @@ Reactor3D.Mirrors = {
         const hide = (hidden || []).concat(shadowSentinel ? [shadowSentinel] : []).filter(object => object && object.visible);
         this._eye = camera;
         for (const plane of planes) plane.area = this.waterArea(plane, camera);
+        // How far each mirror stands from one facing it (a room's depth between them), for its whole picture's eye.
+        for (const plane of planes) {
+            plane.across = 0;
+            for (const other of planes) if (other !== plane && other.normal.dot(plane.normal) < -0.99) {
+                const gap = -(plane.d + other.d);
+                if (gap > 0 && (!plane.across || gap < plane.across)) plane.across = gap;
+            }
+        }
+        this._chosen = planes;
+        // Each level's picture size, a share of the view's (MIRROR_LEVEL_SCALE).
+        const sizes = this._sizes || (this._sizes = []), scales = Reactor3D.MIRROR_LEVEL_SCALE, deepest = Reactor3D.MIRROR_DEPTH + 1;
+        sizes.length = deepest;
+        for (let level = 0; level < deepest; level++) {
+            const share = scales[Math.min(level, scales.length - 1)] || 1, entry = sizes[level] || (sizes[level] = { width: 0, height: 0 });
+            entry.width = Math.max(16, Math.round(width * share)); entry.height = Math.max(16, Math.round(height * share));
+        }
         this._rendering = true;
-        let seen;
+        let top = [], moved = null;
         try {
-            // The first two reflect each other; the rest once, at half size.
-            seen = this.renderLevel(renderer, scene, camera, planes.slice(0, 2), Reactor3D.MIRROR_DEPTH, width, height, hide, 0, planes.slice(2), 2);
-            if (planes.length > 2) seen = seen.concat(this.renderLevel(renderer, scene, camera, planes.slice(2), 0, width >> 1, height >> 1, hide, 2));
-        } finally { this._rendering = false; }
-        this._live = seen.map(entry => Object.assign({ plane: planes[entry.slot] }, entry));
-        // What the next frame's deepest reflections show of these planes (MIRROR_FEEDBACK): the mirror finishes', not
-        // water's (a lake reflects no other mirror face to face, and its picture is cut to the water in view).
-        // Drawn whole and small (`renderCovers`): the view's own pictures cover only what the view sees of each mirror.
-        if (Reactor3D.MIRROR_FEEDBACK) {
-            this._rendering = true;
-            try { this._last = this.renderCovers(renderer, scene, camera, planes, hide); } finally { this._rendering = false; }
-        } else this._last = null;
+            // First each mirror finish's whole picture, small (`renderCovers`), its own mirrors at the last frame's:
+            // the reflections past the tree's (MIRROR_FEEDBACK) read them, this frame's. Not water's (a lake reflects
+            // no other mirror face to face, and its picture is cut to the water in view).
+            // (Every plane taken, up to MIRROR_PLANES. Only the four largest had one, and a door's jamb with no picture
+            // of its own in the tree read the capture: a tall blurred stand-in beside the doorway, owner, 2026-11-25.)
+            moved = this.clearOfGlass(planes, bodies);
+            this._last = Reactor3D.MIRROR_FEEDBACK ? this.renderCovers(renderer, scene, camera, this.largest(planes, Reactor3D.MIRROR_PLANES), hide) : null;
+            top = this.plan(camera, planes, Reactor3D.tier() === "full" ? Reactor3D.MIRROR_DRAWS : Reactor3D.MIRROR_DRAWS_MIDDLING, deepest);
+            for (const node of top) this.renderNode(renderer, scene, node, sizes, hide);
+        } finally { this._rendering = false; if (moved) this.restoreBodies(moved); }
+        // The frame's tree, for a look from the console; the pictures the view itself reads: the mirrors on screen.
+        this._tree = top;
+        this._live = top.map(node => ({ slot: node.slot, plane: node.plane, texture: node.texture, matrix: node.matrix, uv: node.uv }));
         this._renderer = renderer;
-        this.active = seen.length > 0;
+        this.active = this._live.length > 0;
         this._applied = null;
         this.apply(true);
     },
@@ -4123,7 +4396,11 @@ Reactor3D.Mirrors = {
         if (slot) u.rrMirrorGain.value = Reactor3D.MIRROR_BOUNCE_GAIN;
     },
 
-    /** The main draw's pictures into the slots (on), or every slot off (a capture, another renderer). */
+    /**
+     * The main draw's pictures into the slots (on), or every slot off (a capture, another renderer). The slots the
+     * tree leaves free take the whole pictures of the mirrors in view (`feedback` from the frame's eye), as a picture
+     * inside the tree does: a mirror on screen with no picture drawn for it had read the capture.
+     */
     apply(on) {
         const want = on && this.active;
         if (this._applied === want) return;
@@ -4139,6 +4416,7 @@ Reactor3D.Mirrors = {
             u["rrMirrorMap" + entry.slot].value = entry.texture;
             if (entry.uv) u["rrMirrorArea" + entry.slot].value.copy(entry.uv);
         }
+        if (this._eye) this.feedback(null, null, this._eye);
     }
 };
 

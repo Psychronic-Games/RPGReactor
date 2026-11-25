@@ -46,6 +46,28 @@ test('at three refreshes an update, its shadows and its reflections each take a 
     } finally { h.restore(); }
 });
 
+test('mirrors with pictures are drawn on every paced refresh, in that refresh, not as owed work (runtime 20261125.2)', () => {
+    // Drawn once an update, a mirror's picture stood still for a refresh or two while the view and the party moved:
+    // in the Mirror Room at 144 Hz, 298 of 600 refreshes showed an older picture, and the party skipped across it.
+    const h = harness(3);
+    const saved = { prepareMirrors: R.prepareMirrors, Mirrors: R.Mirrors };
+    const drawn = [], owed = [];
+    R.prepareMirrors = () => drawn.push(Graphics.refreshCount);
+    R.prepareReflections = (renderer, mapScene, scene, camera, scale, withMirrors) => owed.push(withMirrors);
+    try {
+        R.Mirrors = { active: true, _chosen: [{}] };
+        for (const update of [true, false, false, true, false, false]) h.frame(update);
+        assert.deepEqual(drawn, [1, 2, 3, 4, 5, 6], 'once a refresh, the update\'s own included');
+        assert.ok(owed.length > 0 && owed.every(withMirrors => withMirrors === false), 'the owed reflections leave the mirrors out');
+        // No mirror about: nothing more each refresh, and the reflections keep the mirrors (as before).
+        drawn.length = 0; owed.length = 0;
+        R.Mirrors = { active: false, _chosen: null };
+        for (const update of [true, false, false]) h.frame(update);
+        assert.deepEqual(drawn, []);
+        assert.deepEqual(owed, [true]);
+    } finally { Object.assign(R, saved); h.restore(); }
+});
+
 test('work no spare refresh took is done first thing on the next update, in order', () => {
     const h = harness(2);
     try {

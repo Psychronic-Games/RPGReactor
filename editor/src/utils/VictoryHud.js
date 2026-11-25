@@ -2,6 +2,9 @@
 (function(root) {
     'use strict';
 
+    /** RPG Reactor's stock words in the game's language (reactor_text.js); as written where that file is not loaded. */
+    const stockWord = text => (typeof ReactorText !== 'undefined' && ReactorText && typeof ReactorText.word === 'function' ? ReactorText.word(text) : text);
+
     /**
      * ReactorVictoryHud - what a won battle shows, the same in the game and
      * on the editor's canvas: who gained how much EXP (a bar that fills from
@@ -166,7 +169,7 @@
     /** A word: the node's own, else the project's (System.json `reactorBattle.terms`), else the stock one. */
     V.label = function(node, key, theme) {
         const own = theme && theme.own ? theme.own[V.termKey(key)] : '';
-        return (node && node.victoryLabels && node.victoryLabels[key]) || (typeof own === 'string' && own) || V.LABELS[key] || '';
+        return (node && node.victoryLabels && node.victoryLabels[key]) || (typeof own === 'string' && own) || stockWord(V.LABELS[key] || '');
     };
 
     /** The page a node shows on ('' for every page): by its type, else by its Shown on setting. */

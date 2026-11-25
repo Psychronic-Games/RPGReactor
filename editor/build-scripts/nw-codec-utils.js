@@ -4,6 +4,7 @@ const os = require('os');
 const path = require('path');
 const zlib = require('zlib');
 const nwRuntime = require('./nw-runtime-utils');
+const { phrase, render } = require('./build-phrases.cjs');
 
 const REPOSITORY = 'nwjs-ffmpeg-prebuilt/nwjs-ffmpeg-prebuilt';
 const NOTICE_NAME = 'RPG_REACTOR_CODEC_NOTICE.txt';
@@ -125,10 +126,14 @@ async function acquireArchive(options) {
         ? nwRuntime.findVerifiedCachedFile(directories, name, trustedHash, options.onWarning)
         : nwRuntime.findCachedFile(directories, name);
     if (!releaseBuild && options.onWarning) {
-        options.onWarning(`Developer build: ${name} is structurally checked but is not authenticated by a trusted hash manifest.`);
+        const line = phrase('Developer build: {file} is structurally checked but is not authenticated by a trusted hash manifest.', { file: name });
+        options.onWarning(render(line), line);
     }
     if (!trustedHash && archivePath && !archiveIsValid(archivePath, options.platform)) {
-        if (options.onWarning) options.onWarning(`Discarding corrupt cached codec: ${archivePath}`);
+        if (options.onWarning) {
+            const line = phrase('Discarding corrupt cached codec: {path}', { path: archivePath });
+            options.onWarning(render(line), line);
+        }
         fs.rmSync(archivePath, { force: true });
         archivePath = null;
     }

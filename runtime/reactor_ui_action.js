@@ -2,6 +2,9 @@
 (function(root) {
     'use strict';
 
+    /** RPG Reactor's stock words in the game's language (reactor_text.js); as written where that file is not loaded. */
+    const stockWord = text => (typeof ReactorText !== 'undefined' && ReactorText && typeof ReactorText.word === 'function' ? ReactorText.word(text) : text);
+
     /**
      * ReactorActionHud - the HUD of the real-time map battles (Action, in
      * third person, and First Person), the same in the game and on the
@@ -141,7 +144,7 @@
         return out;
     };
 
-    A.label = (node, key) => (node && node.actionLabels && node.actionLabels[key]) || A.LABELS[key] || '';
+    A.label = (node, key) => (node && node.actionLabels && node.actionLabels[key]) || stockWord(A.LABELS[key] || '');
 
     /** The id System binds as a mode's HUD (0: none of its own, the mode's stock layout plays). */
     A.boundId = function(system, mode) {
@@ -608,7 +611,7 @@
                 costKinds: hotbar.map(slot => (slot.kind === 'skill' && ((data.skills || [])[slot.id] || {}).tpCost > 0 ? 'tp' : 'mp')),
                 costColors: []
             },
-            feed: [{ text: A.LABELS.defeated.replace('%1', enemy.name), color: '' }]
+            feed: [{ text: stockWord(A.LABELS.defeated).replace('%1', enemy.name), color: '' }]
         };
     };
 

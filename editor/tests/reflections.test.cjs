@@ -95,7 +95,7 @@ test('a water sheet\'s look survives both the runtime\'s and the editor\'s readi
 
 test('the capture is taken after the shadow maps, in the game and in the editor', () => {
     const core = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_3d.js'), 'utf8');
-    assert.match(core, /scale = this\.upscaled\(\) \? this\._scale : 1;[\s\S]{0,2400}?Reactor3D\.prepareWorldFrame\(this\._renderer, mapScene, scene, this\._camera, undefined, scale\);/, 'the map\'s frame step');
+    assert.match(core, /scale = this\.upscaled\(\) \? this\._scale : 1;[\s\S]{0,3200}?Reactor3D\.prepareWorldFrame\(this\._renderer, mapScene, scene, this\._camera, undefined, scale\);/, 'the map\'s frame step');
     assert.match(core, /if \(shadows !== false && mapScene\.renderShadows\) mapScene\.renderShadows\([^\n]+\n\s*Reactor3D\.prepareReflections\(renderer, mapScene, scene, camera, scale\);/, 'the capture and the mirrors after the shadow maps');
     assert.match(core, /Reactor3D\.prepareReflections = function[\s\S]{0,2600}if \(capture \|\| mirrors\.length\) renderer\.resetState\(\);/, 'three forgets the texture units PIXI unbound before the capture and the mirrors draw');
     assert.match(core, /const probe = mapScene\.reflectionProbe \? mapScene\.reflectionProbe\(camera\) : null;\n\s*if \(probe\) F\.update\(renderer, scene, probe\.position, probe\.hidden, probe\.toward, probe\.radius, probe\.reach\);/);
@@ -236,6 +236,68 @@ test('a mirror finish finds its flat panels, reflects the camera in the one faci
     assert.ok(Reactor3D.Mirrors.reflect(camera, new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 0, 1), out, matrix));
     assert.ok(Math.abs(out.position.z - (2 - 6.5)) < 1e-6, 'the reflected eye stands as far behind the glass as the eye before it');
     assert.equal(Reactor3D.Mirrors.reflect(camera, new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 0, 1), out, matrix), false, 'no picture from behind a mirror');
+    {
+        // Reflections inside reflections, the Mirror Room's: the eye against the north glass (z 1) looking askew, the
+        // south glass at z 17. Each picture's near plane lies on its own glass, and its depth row is made from the
+        // plain projection, never from the parent's oblique one: from that, the second reflection's room took 0.025 of
+        // the depth range and a wall's face and its back drew in each other's place (owner, 2026-11-25).
+        const eye = new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 400); eye.position.set(16.33, 2.69, 1.2); eye.lookAt(16.33 - 0.5, 2.69, 1.2 - 0.87); eye.updateMatrixWorld(true);
+        const near = { n: new THREE.Vector3(0, 0, 1), p: new THREE.Vector3(0, 0, 1) }, far = { n: new THREE.Vector3(0, 0, -1), p: new THREE.Vector3(0, 0, 17) };
+        const one = new THREE.PerspectiveCamera(), two = new THREE.PerspectiveCamera(), three = new THREE.PerspectiveCamera(), m = new THREE.Matrix4();
+        assert.ok(Reactor3D.Mirrors.reflect(eye, near.n, near.p, one, m));
+        assert.ok(Reactor3D.Mirrors.reflect(one, far.n, far.p, two, m));
+        assert.ok(Reactor3D.Mirrors.reflect(two, near.n, near.p, three, m));
+        const depth = (cam, x, y, z) => { const v = new THREE.Vector4(x, y, z, 1).applyMatrix4(cam.matrixWorldInverse).applyMatrix4(cam.projectionMatrix); return v.z / v.w; };
+        for (const [cam, glass, name] of [[one, 1, 'first'], [two, 17, 'second'], [three, 1, 'third']]) {
+            for (const x of [6, 10, 14]) for (const y of [0.2, 1.6, 3]) {
+                assert.ok(Math.abs(depth(cam, x, y, glass) + 1) < 5e-3, `${name} reflection: the glass at x ${x} lies on the near plane (${depth(cam, x, y, glass)})`);
+            }
+            // Behind the glass from its eye (the wall's slab) is cut; the room before it is drawn, nearer first, over a
+            // real share of the depth range (the room's far side 16 tiles off).
+            const into = glass === 1 ? 1 : -1, a = depth(cam, 8, 1.5, glass + into), b = depth(cam, 8, 1.5, glass + 15.5 * into);
+            assert.ok(a > -1 && a < 1 && b > a && b < 1, `${name} reflection: the room is drawn in depth order (${a}, ${b})`);
+            assert.ok(b - a > 0.3, `${name} reflection: the room spans a real share of the depth range (${a} to ${b})`);
+            assert.ok(depth(cam, 8, 1.5, glass - 0.5 * into) < -1, `${name} reflection: the wall behind its glass is cut`);
+        }
+        assert.ok(two.userData.rrPlainProjection.equals(eye.projectionMatrix), 'each reflected eye keeps the plain projection for the next');
+        // The main view: a mirror in view with no picture of its own in the tree (a door's jamb) takes its whole
+        // picture in a spare slot, not the capture; a mirror out of view takes none (owner, 2026-11-25).
+        const M = Reactor3D.Mirrors, kept = { last: M._last, live: M._live, active: M.active, eye: M._eye, applied: M._applied };
+        const box = (x0, y0, z0, x1, y1, z1) => new THREE.Box3(new THREE.Vector3(x0, y0, z0), new THREE.Vector3(x1, y1, z1));
+        const texture = new THREE.Texture(), behind = new THREE.Texture();
+        try {
+            M._live = []; M.active = true; M._eye = eye; M._applied = null;
+            // Looking west: the west wall (x 1) before the eye, the east wall (x 31) behind it.
+            eye.lookAt(16.33 - 0.87, 2.69, 1.2 - 0.5); eye.updateMatrixWorld(true); eye.matrixWorldInverse.copy(eye.matrixWorld).invert();
+            M._last = [
+                { normal: new THREE.Vector3(-1, 0, 0), d: -31, texture: behind, matrix: new THREE.Matrix4(), uv: null, box: box(30.8, 0, 0, 31.2, 18, 17) },
+                { normal: new THREE.Vector3(1, 0, 0), d: 1, texture, matrix: new THREE.Matrix4(), uv: null, box: box(0.8, 0, 0, 1.2, 18, 17) }
+            ];
+            M.apply(true);
+            const u = M.uniforms();
+            assert.equal(u.rrMirrorOn0.value, 2, 'the wall in view takes its whole picture');
+            assert.equal(u.rrMirrorMap0.value, texture);
+            assert.equal(u.rrMirrorOn1.value, 0, 'the wall out of view takes no slot');
+        } finally { Object.assign(M, { _last: kept.last, _live: kept.live, active: kept.active, _eye: kept.eye, _applied: kept.applied }); M.clear(); }
+        // A door's jamb, in the west wall's own thickness, never shows in that wall's picture (`beyond`), and is thin
+        // glass (`thinGlass`); the room's far wall is beyond it. In the plan, a mirror seen straight from the eye comes
+        // before any reflection inside one (MIRROR_DIRECT_FIRST).
+        const west = { normal: new THREE.Vector3(1, 0, 0), d: 1 }, jamb = box(-0.23, -0.23, 6.77, 1.23, 18.23, 7.23), east = box(30.77, -0.23, 0.77, 31.23, 18.23, 17.19);
+        assert.equal(M.beyond(jamb, west), false, 'the jamb lies in the wall: never in its picture');
+        assert.equal(M.beyond(east, west), true, 'the far wall is');
+        assert.equal(M.thinGlass(jamb, new THREE.Vector3(0, 0, 1)), true, 'a jamb a tile across is thin');
+        assert.equal(M.thinGlass(east, new THREE.Vector3(-1, 0, 0)), false, 'a wall is not');
+        const view = new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 400); view.position.set(4.15, 2.7, 9.45); view.lookAt(-5, 3.4, 8.1); view.updateMatrixWorld(true);
+        const plane = (n, d, b) => ({ normal: n, d, point: n.clone().multiplyScalar(d), box: b, coverBox: b });
+        const planes = [plane(new THREE.Vector3(1, 0, 0), 1, box(0.77, -0.23, 0.77, 1.23, 18.23, 17.19)), plane(new THREE.Vector3(-1, 0, 0), -31, east),
+            plane(new THREE.Vector3(0, 0, 1), 7, jamb), plane(new THREE.Vector3(0, 0, -1), -10, box(-0.23, -0.23, 9.77, 1.23, 18.23, 10.23))];
+        const top = M.plan(view, planes, 16, 5);
+        const names = top.map(n => planes.indexOf(n.plane));
+        assert.deepEqual(names.slice().sort(), [0, 2, 3], 'the wall ahead and both jambs, seen straight, each have a picture');
+        const westNode = top.find(n => n.plane === planes[0]);
+        assert.ok(westNode.children.every(c => c.plane !== planes[2] && c.plane !== planes[3]), 'no jamb inside the wall\'s own picture');
+        assert.ok(westNode.children.some(c => c.plane === planes[1]), 'the far wall is');
+    }
     // A frame: the renderer draws each mirror once (depth 2 with the other inside), and the main draw then reads them.
     const draws = [];
     const renderer = { getRenderTarget: () => null, setRenderTarget() {}, render: (s, cam) => draws.push(cam.position.z), getDrawingBufferSize: v => v.set(640, 360) };
@@ -243,7 +305,9 @@ test('a mirror finish finds its flat panels, reflects the camera in the one faci
     try {
         M.update(renderer, new THREE.Scene(), camera, [room], null, [new THREE.Vector3(0, 0.1, 4), new THREE.Vector3(0, 1, 4), new THREE.Vector3(0, 1.8, 4)]);
         assert.equal(M.active, true);
-        assert.equal(M._live.length, 2, 'the mirror before the eye and the one it reflects');
+        assert.equal(M._chosen.length, 2, 'the mirror before the eye and the one it reflects');
+        // The view reads only the mirror before it; the one behind the eye is drawn inside that one's picture.
+        assert.equal(M._live.length, 1);
         // (and, since 2026-11-17, one small whole picture a mirror for the next frame's deeper reflections: Mirrors.renderCovers)
         assert.ok(draws.length >= 2 && draws.length <= 2 * (Reactor3D.MIRROR_DEPTH + 1) + 2, 'bounded by the depth');
         assert.equal(M.uniforms().rrMirrorOn0.value, 1);
@@ -281,7 +345,7 @@ test('a capture sees no underwater wash, the ground at the feet is never cut, an
 test('the battle room reflects and casts through the map\'s own frame step, its props and lead actor included', () => {
     const main = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_3d.js'), 'utf8');
     const battle = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_battle_room.js'), 'utf8');
-    assert.match(main, /scale = this\.upscaled\(\) \? this\._scale : 1;[\s\S]{0,2400}?Reactor3D\.prepareWorldFrame\(this\._renderer, mapScene, scene, this\._camera, undefined, scale\);/, 'the map viewport');
+    assert.match(main, /scale = this\.upscaled\(\) \? this\._scale : 1;[\s\S]{0,3200}?Reactor3D\.prepareWorldFrame\(this\._renderer, mapScene, scene, this\._camera, undefined, scale\);/, 'the map viewport');
     assert.match(battle, /R\.prepareWorldFrame\(this\.renderer,this\.world,this\.scene,this\.camera,shadowed\?\{mapData:this\.map,lights:this\.uniforms,focus\}:false\);\s*(this\.renderer\.setRenderTarget\(this\.target\);\s*)?R\.cacheUniformArrays\?\.\(this\.renderer\);\s*this\.renderer\.render\(this\.scene,this\.camera\);/, 'the battle room, right before its draw');
     assert.match(battle, /this\.world\.guestModels = \(\) => this\.models\.values\(\);/);
     const scene = Object.create(Reactor3D.MapScene.prototype);
@@ -385,11 +449,12 @@ test('a mirror kept from last frame still needs its share of the screen for an e
     Reactor3D.isWeakGpu = () => false; Reactor3D.tier = () => 'full';
     const plane = (object, z, d) => ({ plane: { object, normal: new THREE.Vector3(0, 0, z), d } });
     try {
-        M._live = [plane(front, 1, -4.9), plane(back, -1, -19.9), plane(speck, 1, -39.9)];
+        M._chosen = [plane(front, 1, -4.9), plane(back, -1, -19.9), plane(speck, 1, -39.9)].map(entry => entry.plane);
         M.update(renderer, new THREE.Scene(), camera, [front, back, speck], null, null);
-        assert.deepEqual(M._live.map(entry => entry.plane.object), [front, back], 'the speck covers nothing: its 1.5x for being kept last frame is no share of the screen');
+        assert.deepEqual(M._chosen.map(plane => plane.object), [front, back], 'the speck covers nothing: its 1.5x for being kept last frame is no share of the screen');
         M.update(renderer, new THREE.Scene(), camera, [], null, null);
         assert.equal(M._live, null, 'with nothing to mirror, no earlier plane (or map) is held on to');
+        assert.equal(M._chosen, null);
         assert.equal(M.active, false);
     } finally { Reactor3D.isWeakGpu = weak; Reactor3D.tier = tier; M.reset(); }
 });
@@ -509,7 +574,7 @@ test('facing mirrors repeat without end: a deeper reflection reads the last fram
     try {
         M.reset();
         M.update(renderer, new THREE.Scene(), camera, walls, null, null);
-        assert.equal(M._live.length, 4, 'facing one wall: the wall behind and both seen in its reflection have slots too');
+        assert.equal(M._chosen.length, 4, 'facing one wall: the wall behind and both seen in its reflection have slots too');
         assert.equal(M._last.length, 4, 'this frame\'s pictures kept for the next');
         const first = passes.length;
         assert.ok(passes.every(p => p.gain === Reactor3D.MIRROR_BOUNCE_GAIN), 'every picture of a mirror is drawn a bounce darker');
@@ -544,12 +609,13 @@ test('each mirror also gets a small whole picture for deeper reflections and the
     try {
         M.reset();
         M.update(renderer, new THREE.Scene(), camera, walls, null, null);
-        assert.equal(M._last.length, M._live.length, 'one whole picture a mirror');
+        assert.equal(M._last.length, M._chosen.length, 'one whole picture a mirror');
         const own = new Set(M._live.map(e => e.texture));
-        assert.ok(M._last.every(e => !own.has(e.texture) && e.texture.image.width === M.COVER_SIZE), 'small, and apart from the view\'s own pictures');
+        // Shaped like its wall (since runtime 20261125.1), about COVER_SIZE squared in pixels.
+        assert.ok(M._last.every(e => !own.has(e.texture) && e.texture.image.width * e.texture.image.height <= M.COVER_SIZE * M.COVER_SIZE * 1.05), 'small, and apart from the view\'s own pictures');
         for (const entry of M._last) {
-            const live = M._live.find(e => e.plane.normal.dot(entry.normal) > 0.999);
-            const box = live.plane.coverBox || live.plane.box, c = new THREE.Vector3(), p = new THREE.Vector4();
+            const chosen = M._chosen.find(plane => plane.normal.dot(entry.normal) > 0.999);
+            const box = chosen.coverBox || chosen.box, c = new THREE.Vector3(), p = new THREE.Vector4();
             for (let i = 0; i < 8; i++) {
                 c.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z);
                 c.addScaledVector(entry.normal, entry.d - c.dot(entry.normal));
@@ -566,5 +632,212 @@ test('each mirror also gets a small whole picture for deeper reflections and the
         M.apply(true);
         assert.equal(u.rrMirrorOn0.value, 1);
         assert.equal(u.rrMirrorGain.value, 1);
+    } finally { Reactor3D.isWeakGpu = weak; Reactor3D.tier = tier; M.reset(); }
+});
+
+test('looking into a corner of a mirror room: both walls get a full-size picture of their part of the view, and each one\'s reflection of the other is drawn from its own eye (runtime 20261125.2)', () => {
+    // The Mirror Room (owner, 2026-11-25): the second wall in view was drawn at half size with nothing inside it drawn
+    // anew, so its reflections were blurred, a frame late and seen from the wrong eye (ghosts of the party as it walked).
+    const { walls, camera } = mirrorRoom();
+    camera.position.set(-5, 1.6, 5); camera.lookAt(-10, 1.6, -10); camera.updateMatrixWorld(true);
+    const M = Reactor3D.Mirrors, weak = Reactor3D.isWeakGpu, tier = Reactor3D.tier;
+    Reactor3D.isWeakGpu = () => false; Reactor3D.tier = () => 'full';
+    let current = null;
+    const passes = [];
+    const renderer = {
+        getRenderTarget: () => current, setRenderTarget: t => { current = t; }, getDrawingBufferSize: v => v.set(640, 360),
+        render: (scene, cam) => passes.push({ target: current, eye: cam.position.clone(), viewport: current ? current.viewport.clone() : null })
+    };
+    try {
+        M.reset();
+        M.update(renderer, new THREE.Scene(), camera, walls, null, null);
+        const north = M._live.find(e => e.plane.normal.z > 0.999), west = M._live.find(e => e.plane.normal.x > 0.999);
+        assert.equal(M._live.length, 2, 'the two walls on screen, and only they, are read by the view');
+        assert.ok(north && west);
+        for (const entry of [north, west]) {
+            assert.equal(entry.texture.image.width, 640, 'at the view\'s size');
+            assert.ok(entry.uv && (entry.uv.z - entry.uv.x) < 0.99, 'only its part of the view drawn');
+        }
+        // The corner: the eye reflected in one wall, then the other, either way round.
+        const near = (a, b) => a.distanceTo(b) < 1e-6;
+        assert.ok(passes.some(p => near(p.eye, new THREE.Vector3(-15, 1.6, -25))), 'the corner\'s reflection, drawn from its own eye');
+        assert.ok(passes.length <= Reactor3D.MIRROR_DRAWS + M._chosen.length, 'within the frame\'s draws: ' + passes.length);
+        // Every point of a wall on screen reads its picture inside the part that was drawn (the picture lies on the
+        // view's pixels, left for right).
+        const p = new THREE.Vector3(), q = new THREE.Vector4();
+        for (const entry of [north, west]) {
+            const n = entry.plane.normal;
+            for (let a = -9.5; a <= 9.5; a += 1) for (let y = 0.25; y < 6; y += 0.5) {
+                p.set(n.x ? -10 : a, y, n.x ? a : -10);
+                const v = p.clone().project(camera);
+                if (Math.abs(v.x) > 1 || Math.abs(v.y) > 1 || v.z > 1 || v.z < -1) continue;
+                q.set(p.x, p.y, p.z, 1).applyMatrix4(entry.matrix);
+                const u = q.x / q.w, w = q.y / q.w;
+                assert.ok(u >= entry.uv.x - 1e-3 && u <= entry.uv.z + 1e-3 && w >= entry.uv.y - 1e-3 && w <= entry.uv.w + 1e-3,
+                    `a point of the wall on screen (${p.toArray()}) reads inside the drawn part: ${u.toFixed(3)}, ${w.toFixed(3)} in ${entry.uv.toArray().map(x => x.toFixed(3))}`);
+            }
+        }
+        // A middling GPU keeps to its fewer draws.
+        Reactor3D.tier = () => 'middling';
+        passes.length = 0;
+        M.update(renderer, new THREE.Scene(), camera, walls, null, null);
+        assert.ok(passes.length <= Reactor3D.MIRROR_DRAWS_MIDDLING + M._chosen.length, 'middling: ' + passes.length);
+    } finally { Reactor3D.isWeakGpu = weak; Reactor3D.tier = tier; M.reset(); }
+});
+
+test('a door\'s jamb in a room of mirror walls gets its own picture, and no draw reads more than its slots (runtime 20261125.2)', () => {
+    // The Mirror Room's doorway: its jambs are thin mirror faces across the opening. The four walls took the four
+    // slots, and the jambs showed the capture's blur (owner, 2026-11-25).
+    const { walls, camera } = mirrorRoom();
+    const shiny = walls[0].material;
+    const jamb = new THREE.Mesh(new THREE.BoxGeometry(1.2, 6, 0.2), shiny); jamb.position.set(-9.4, 3, 0); jamb.userData.pieceChunk = 0; jamb.updateMatrixWorld(true);
+    camera.position.set(-6, 1.6, 4); camera.lookAt(-9.4, 1.6, 0); camera.updateMatrixWorld(true);
+    const M = Reactor3D.Mirrors, weak = Reactor3D.isWeakGpu, tier = Reactor3D.tier;
+    Reactor3D.isWeakGpu = () => false; Reactor3D.tier = () => 'full';
+    let current = null, most = 0;
+    const renderer = {
+        getRenderTarget: () => current, setRenderTarget: t => { current = t; }, getDrawingBufferSize: v => v.set(640, 360),
+        render() { const u = M.uniforms(); let on = 0; for (let s = 0; s < Reactor3D.MIRROR_SLOTS; s++) if (u['rrMirrorOn' + s].value) on++; most = Math.max(most, on); }
+    };
+    try {
+        M.reset();
+        M.update(renderer, new THREE.Scene(), camera, walls.concat([jamb]), null, null);
+        const isJamb = plane => plane.normal.z > 0.99 && Math.abs(plane.d - 0.1) < 0.01;
+        assert.ok(M._chosen.length > Reactor3D.MIRROR_SLOTS, 'more planes than one draw\'s slots: ' + M._chosen.length);
+        assert.ok(M._chosen.some(isJamb), 'the jamb\'s face toward the eye is one of them');
+        assert.ok(M._live.some(entry => isJamb(entry.plane)), 'and the view reads its picture');
+        assert.ok(most <= Reactor3D.MIRROR_SLOTS);
+        assert.deepEqual(M._live.map(entry => entry.slot), M._live.map((entry, i) => i), 'the view\'s mirrors in slots from the first');
+    } finally { Reactor3D.isWeakGpu = weak; Reactor3D.tier = tier; M.reset(); }
+});
+
+test('followers out of sight only for a first-person eye stand in the mirrors, then step out again (runtime 20261125.2)', () => {
+    // The Mirror Room: followers bunched up behind the player blinked out of the party's reflections (owner, 2026-11-25).
+    const follower = new THREE.Object3D(); follower.visible = false;
+    const seen = [];
+    const saved = Reactor3D.Mirrors.update;
+    Reactor3D.Mirrors.update = () => seen.push(follower.visible);
+    const mapScene = { mirrorCandidates: () => [{}], mirrorOnlyHidden: () => [follower], mirrorHidden: () => [], mirrorSubject: () => null };
+    try {
+        Reactor3D.prepareMirrors({ resetState() {} }, mapScene, new THREE.Scene(), new THREE.PerspectiveCamera(), 1);
+        assert.deepEqual(seen, [true], 'shown while the mirrors are drawn');
+        assert.equal(follower.visible, false, 'and out of the eye\'s view again after');
+    } finally { Reactor3D.Mirrors.update = saved; }
+    // (Which characters: the test of the player at the glass, below.)
+});
+
+test('the player stays in the mirror with the eye held inside its head against the glass (runtime 20261125.3)', () => {
+    // Walking up to a mirror wall in first person: the eye is held back inside the head, the model hidden from it,
+    // and the player's reflection went as the glass was reached and came back stepping away (owner, 2026-11-25).
+    const player = { isTransparent: () => false }, follower = { isTransparent: () => false }, stranger = { isTransparent: () => false };
+    const body = (visible) => { const o = new THREE.Object3D(); new THREE.Group().add(o); o.visible = visible; return o; };
+    const own = body(false), theirs = body(false), shown = body(true), hidden = body(false);
+    const scene = { _modelInstances: new Map([['p', { character: player, object: own }], ['f', { character: follower, object: theirs }], ['s', { character: stranger, object: shown }], ['h', { character: stranger, object: hidden }]]) };
+    const saved = { hiddenBy: Reactor3D.characterHiddenByCamera, inside: Reactor3D.cameraInsideModel }, savedPlayer = global.$gamePlayer;
+    global.$gamePlayer = player;
+    Reactor3D.characterHiddenByCamera = (character, model) => model === true && (character === player || character === follower);
+    Reactor3D.cameraInsideModel = () => false;
+    try {
+        assert.deepEqual(Reactor3D.MapScene.prototype.mirrorOnlyHidden.call(scene), [own, theirs], 'the player and a follower hidden only for the eye; one hidden for its own reasons stays hidden');
+        // A third-person camera pulled inside the body: the same.
+        Reactor3D.characterHiddenByCamera = () => false;
+        Reactor3D.cameraInsideModel = (character) => character === player;
+        assert.deepEqual(Reactor3D.MapScene.prototype.mirrorOnlyHidden.call(scene), [own]);
+    } finally { Reactor3D.characterHiddenByCamera = saved.hiddenBy; Reactor3D.cameraInsideModel = saved.inside; global.$gamePlayer = savedPlayer; }
+});
+
+test('a face run up against a mirror wall stays off the glass in the mirror pictures, and only there (runtime 20261125.4)', () => {
+    // A run leans the head forward: along a mirror wall the eyes went 0.05 tiles through the glass, each picture is cut
+    // at the glass, and the mirror showed the inside of the head (Mirror Room, first person, owner, 2026-11-25).
+    const M = Reactor3D.Mirrors, group = new THREE.Group(), body = new THREE.Object3D();
+    group.add(body); body.position.set(5, 0, 1.5); group.updateMatrixWorld(true);
+    body.__reactorLandmarks = { eyes: { node: body, offset: [0, 2.5, -0.55] } }; // eyes at z 0.95, the glass at z 1
+    const glass = { normal: new THREE.Vector3(0, 0, 1), d: 1, box: new THREE.Box3(new THREE.Vector3(0, 0, 0.9), new THREE.Vector3(30, 18, 1.1)) };
+    const moved = M.clearOfGlass([glass], [body]);
+    const eyes = Reactor3D.modelLandmarkWorld(body, 'eyes');
+    assert.ok(Math.abs(eyes.z - (1 + Reactor3D.MIRROR_GLASS_CLEAR)) < 1e-9, 'the eyes a face\'s depth off the glass: ' + eyes.z);
+    M.restoreBodies(moved);
+    assert.equal(body.position.z, 1.5, 'and back where the game stands it after the pictures');
+    // Off the glass already, or past the wall's end: nothing moves.
+    body.__reactorLandmarks.eyes.offset = [0, 2.5, -0.2];
+    assert.equal(M.clearOfGlass([glass], [body]).length, 0);
+    body.position.set(40, 0, 1.5); body.updateMatrixWorld(true); body.__reactorLandmarks.eyes.offset = [0, 2.5, -0.55];
+    assert.equal(M.clearOfGlass([glass], [body]).length, 0, 'beyond the glass\'s end');
+});
+
+test('in the capture of a map with no sky, what shines reflects the dark, not the studio\'s sky (runtime 20261125.3)', () => {
+    // The Mirror Room has no sky: a door's jamb, with no picture of its own, took the studio's pale sky into the capture,
+    // and the mirrors showed it as a strip of sky (owner, 2026-11-25).
+    const F = Reactor3D.Reflections, saved = { dark: Reactor3D.darkEnvMap, studio: Reactor3D.studioEnvMap, capturing: F._capturing, skyless: F._skyless };
+    const dark = { name: 'dark' }, studio = { name: 'studio' };
+    Reactor3D.darkEnvMap = () => dark; Reactor3D.studioEnvMap = () => studio;
+    try {
+        const u = F.uniforms(), renderer = {};
+        F._capturing = true; F._skyless = true; F.bind(renderer);
+        assert.equal(u.rrEnvMap.value, dark, 'no sky: the dark');
+        F._skyless = false; F.bind(renderer);
+        assert.equal(u.rrEnvMap.value, studio, 'a sky: the studio, as before');
+        F._capturing = false; F._skyless = true; F.bind(renderer);
+        assert.equal(u.rrEnvMap.value, studio, 'outside a capture (a preview, another renderer): the studio');
+    } finally { Reactor3D.darkEnvMap = saved.dark; Reactor3D.studioEnvMap = saved.studio; F._capturing = saved.capturing; F._skyless = saved.skyless; F.uniforms().rrEnvMap.value = null; }
+    const lighting = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_3d_lighting.js'), 'utf8');
+    assert.match(lighting, /this\._skyless = !scene\.background && !\(dome && dome\.parent && dome\.visible !== false\);/, 'judged from the captured scene');
+});
+
+test('a mirror\'s whole picture is drawn from half the mirror\'s size off the glass, however close the eye stands (runtime 20261125.2)', () => {
+    // From the eye a tenth of a tile off the glass, the room was squeezed to a point: a radial smear that flickered.
+    const plane = { normal: new THREE.Vector3(0, 0, 1), d: 1, box: new THREE.Box3(new THREE.Vector3(1, 0, 0.9), new THREE.Vector3(31, 18, 1.1)) };
+    const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 200); camera.position.set(22.5, 2.7, 1.13); camera.lookAt(22.5, 2.7, 0); camera.updateMatrixWorld(true);
+    const cam = new THREE.PerspectiveCamera(), matrix = new THREE.Matrix4();
+    assert.ok(Reactor3D.Mirrors.coverCamera(camera, plane, cam, matrix));
+    const behind = plane.d - cam.position.z, half = 0.5 * Math.hypot(30, 18);
+    assert.ok(Math.abs(behind - half) < 1e-6, 'half the mirror\'s size behind the glass: ' + behind);
+    // Every corner of the glass still inside the picture.
+    const p = new THREE.Vector4();
+    for (const [x, y] of [[1, 0], [31, 0], [1, 18], [31, 18]]) {
+        p.set(x, y, 1, 1).applyMatrix4(matrix);
+        assert.ok(p.w > 0 && p.x / p.w > -1e-3 && p.x / p.w < 1.001 && p.y / p.w > -1e-3 && p.y / p.w < 1.001, 'corner ' + x + ',' + y);
+    }
+});
+
+test('standing near a wall and looking into a corner, each mirror\'s whole picture still takes in all of its wall, every chunk of it (runtime 20261125.1)', () => {
+    // The Mirror Room's corners showed a black wedge that moved from one wall to the other as the view turned
+    // (owner, 2026-11-25): the whole picture's camera stopped at 160 degrees, and a chunk of the wall seen edge-on
+    // was left out of it, so the reflections near a corner read past its edge.
+    const shiny = Reactor3D.litMaterial(new THREE.MeshBasicMaterial());
+    Reactor3D.setMaterialShine(shiny, Reactor3D.PIECE_FINISHES.mirror);
+    const room = new THREE.Group();
+    const wall = (w, d, x, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, 6, d), shiny); m.position.set(x, 3, z); m.userData.pieceChunk = 0; room.add(m); return m; };
+    // The left wall in two chunks, as a map's walls are.
+    const walls = [wall(20, 1, 0, -10.5), wall(20, 1, 0, 10.5), wall(1, 10, -10.5, -5), wall(1, 10, -10.5, 5), wall(1, 20, 10.5, 0)];
+    room.updateMatrixWorld(true);
+    const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 200);
+    camera.position.set(-9, 1.6, 9); camera.lookAt(-10, 1.6, -10); camera.updateMatrixWorld(true);
+    const M = Reactor3D.Mirrors, weak = Reactor3D.isWeakGpu, tier = Reactor3D.tier;
+    Reactor3D.isWeakGpu = () => false; Reactor3D.tier = () => 'full';
+    let current = null;
+    const renderer = { getRenderTarget: () => current, setRenderTarget: t => { current = t; }, getDrawingBufferSize: v => v.set(640, 360), render() {} };
+    try {
+        M.reset();
+        M.update(renderer, new THREE.Scene(), camera, walls, null, null);
+        assert.ok(M._last.length >= 2, 'the wall ahead and the one beside are mirrors');
+        const left = M._last.find(e => e.normal.x > 0.999);
+        assert.ok(left, 'the left wall has a whole picture');
+        const c = new THREE.Vector3(), p = new THREE.Vector4();
+        for (const entry of M._last) {
+            // Every corner of every wall on this plane (both chunks of the left wall), not just the boxes it weighed.
+            for (const mesh of walls) {
+                const box = new THREE.Box3().setFromObject(mesh);
+                const face = entry.normal.x > 0.5 ? box.max.x : entry.normal.x < -0.5 ? -box.min.x : entry.normal.z > 0.5 ? box.max.z : -box.min.z;
+                if (Math.abs(face - entry.d) > 0.05) continue;
+                for (let i = 0; i < 8; i++) {
+                    c.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z);
+                    c.addScaledVector(entry.normal, entry.d - c.dot(entry.normal));
+                    p.set(c.x, c.y, c.z, 1).applyMatrix4(entry.matrix);
+                    assert.ok(p.w > 0 && p.x / p.w >= -1e-3 && p.x / p.w <= 1.001 && p.y / p.w >= -1e-3 && p.y / p.w <= 1.001,
+                        `a corner of the wall at ${c.toArray().map(v => v.toFixed(1))} inside its whole picture (${(p.x / p.w).toFixed(3)}, ${(p.y / p.w).toFixed(3)})`);
+                }
+            }
+        }
     } finally { Reactor3D.isWeakGpu = weak; Reactor3D.tier = tier; M.reset(); }
 });

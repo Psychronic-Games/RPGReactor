@@ -165,7 +165,9 @@ test('the runtime, editor, and manifest are wired for the camera module', () => 
     const module = source3D();
     assert.match(module, /PluginManager\.registerCommand\(PLUGIN_NAME, COMMAND/);
     assert.match(module, /Sprite_Character\.prototype\.updateVisibility = function/);
-    assert.equal((module.match(/Reactor3D\.characterHiddenByCamera\(character(?:, true)?\)/g) || []).length, 2, 'models and billboards use separate first-person visibility rules');
+    // (The mirrors ask it too since runtime 20261125.3: `MapScene.mirrorOnlyHidden`.)
+    assert.match(module, /&& !Reactor3D\.characterHiddenByCamera\(character, true\);/, 'models use the first-person rule for models');
+    assert.match(module, /\|\| Reactor3D\.characterHiddenByCamera\(character\);/, 'billboards use the one for sprites');
     assert.match(module, /Reactor3D\.Camera = api;/);
     assert.equal(cameras.COMMAND, 'ChangeCamera3D');
 
@@ -201,6 +203,32 @@ test('first/third-person cameras follow click routes and manual movement cancels
     } finally {
         cameras.held.clear();
         for(const [key,value] of Object.entries(saved)){if(value===undefined)delete global[key];else global[key]=value;}
+    }
+});
+
+test('in first person the player\'s body faces the look, walking sideways included; other views face the steps (runtime 20261125.4)', () => {
+    // Strafing before a mirror in first person, the body turned to its steps: the mirror showed its side and back to an
+    // eye looking straight at the glass, and its head swung round the eye (Mirror Room, owner, 2026-11-25).
+    const Reactor3D = require(path.join(repoRoot, 'runtime', 'reactor_3d.js'));
+    const saved = { $gameMap: global.$gameMap, $gamePlayer: global.$gamePlayer };
+    const player = { isMoving: () => true, _x: 5, _realX: 5, _y: 3, _realY: 3.5, direction: () => 8 };
+    global.$gamePlayer = player;
+    global.$gameMap = { _reactorCamera3d: { mode: 'firstPerson' } };
+    try {
+        cameras.resolve({ mode: 'firstPerson' }, context);
+        const before = cameras.lookFacing();
+        assert.ok([8, 9, 6, 3, 2, 1, 4, 7].includes(before), 'a facing in first person: ' + before);
+        cameras.turnLook(600, 0); // 90 degrees to the right at 0.15 a pixel
+        const after = cameras.lookFacing(), turn = { 8: 6, 9: 3, 6: 2, 3: 1, 2: 4, 1: 7, 4: 8, 7: 9 };
+        assert.equal(after, turn[before], 'a quarter turn of the look turns it a quarter');
+        assert.equal(Reactor3D.characterModelDir8(player), after, 'stepping north, the player\'s body still faces the look');
+        const follower = { isMoving: () => true, _x: 5, _realX: 5, _y: 3, _realY: 3.5, direction: () => 2 };
+        assert.equal(Reactor3D.characterModelDir8(follower), 8, 'anyone else faces their steps');
+        global.$gameMap._reactorCamera3d.mode = 'thirdPerson';
+        assert.equal(cameras.lookFacing(), null);
+        assert.equal(Reactor3D.characterModelDir8(player), 8, 'third person: the player faces its steps, as before');
+    } finally {
+        for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete global[key]; else global[key] = value; }
     }
 });
 

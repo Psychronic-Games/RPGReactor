@@ -29,6 +29,7 @@ const path = require('node:path');
 const os = require('node:os');
 const https = require('node:https');
 const { execFile, execFileSync } = require('node:child_process');
+const { phrase, logger, reporter } = require('./Phrases.js');
 
 const PLAYABLE = /\.webm$/i;
 const CONVERTIBLE = /\.(avi|mpg|mpeg|wmv|ogv|flv|mov|mkv|mp4)$/i;
@@ -125,22 +126,22 @@ async function decodeImage(bytes, options = {}) {
 }
 
 async function convertMovies(projectDir, options = {}) {
-    const log = typeof options.log === 'function' ? options.log : () => {};
-    const progress = typeof options.progress === 'function' ? options.progress : () => {};
+    const log = logger(options.log);
+    const progress = reporter(options.progress);
     const pending = pendingMovies(projectDir);
     const result = { converted: [], failed: [] };
     if (!pending.length) return result;
-    log(`Converting ${pending.length} movie${pending.length === 1 ? '' : 's'} to WebM…`, 'stage');
+    log(pending.length === 1 ? phrase('Converting 1 movie to WebM…') : phrase('Converting {count} movies to WebM…', { count: pending.length }), 'stage');
     let ffmpeg;
     try { ffmpeg = await resolveFfmpeg(options); }
     catch (error) {
         for (const name of pending) result.failed.push({ name, error: `FFmpeg is not available (${error.message})` });
-        log(`  FFmpeg is not available (${error.message}); the movies stay as they are.`, 'warn');
+        log(phrase('  FFmpeg is not available ({error}); the movies stay as they are.', { error: error.message }), 'warn');
         return result;
     }
     const dir = path.join(projectDir, 'movies');
     for (const [index, name] of pending.entries()) {
-        progress(index / pending.length, `Movie ${index + 1} of ${pending.length}: ${name}`);
+        progress(index / pending.length, phrase('Movie {index} of {count}: {name}', { index: index + 1, count: pending.length, name }));
         const source = path.join(dir, name), target = path.join(dir, name.replace(/\.[^.]+$/, '') + '.webm');
         const temp = target + '.part.webm';
         try {
@@ -157,7 +158,7 @@ async function convertMovies(projectDir, options = {}) {
             log(`  ${name}: ${error.message}`, 'warn');
         }
     }
-    progress(1, 'Movies done');
+    progress(1, phrase('Movies done'));
     // The project's import report says what became of its movies too.
     const reportPath = path.join(projectDir, 'import-report.json');
     try {
@@ -248,25 +249,26 @@ function findTool(name) {
 }
 
 async function convertMusic(projectDir, options = {}) {
-    const log = typeof options.log === 'function' ? options.log : () => {};
-    const progress = typeof options.progress === 'function' ? options.progress : () => {};
+    const log = logger(options.log);
+    const progress = reporter(options.progress);
     const pending = pendingMusic(projectDir);
     const result = { converted: [], failed: [] };
     if (!pending.length) return result;
-    log(`Rendering ${pending.length} MIDI file${pending.length === 1 ? '' : 's'} to Ogg…`, 'stage');
+    log(pending.length === 1 ? phrase('Rendering 1 MIDI file to Ogg…') : phrase('Rendering {count} MIDI files to Ogg…', { count: pending.length }), 'stage');
     const fluidsynth = options.fluidsynthPath || findTool('fluidsynth');
     const soundFont = options.soundFont || SOUNDFONTS.find(f => fs.existsSync(f));
     if (!fluidsynth || !soundFont) {
         const why = !fluidsynth ? 'FluidSynth is not installed' : 'no General MIDI soundfont (.sf2) was found';
         for (const name of pending) result.failed.push({ name, error: why });
-        log(`  ${why}; the MIDI files stay as they are (the runtime does not play MIDI).`, 'warn');
+        log(!fluidsynth ? phrase('  FluidSynth is not installed; the MIDI files stay as they are (the runtime does not play MIDI).')
+            : phrase('  no General MIDI soundfont (.sf2) was found; the MIDI files stay as they are (the runtime does not play MIDI).'), 'warn');
         return result;
     }
     let ffmpeg;
     try { ffmpeg = await resolveFfmpeg(options); }
     catch (error) {
         for (const name of pending) result.failed.push({ name, error: `FFmpeg is not available (${error.message})` });
-        log(`  FFmpeg is not available (${error.message}); the MIDI files stay as they are.`, 'warn');
+        log(phrase('  FFmpeg is not available ({error}); the MIDI files stay as they are.', { error: error.message }), 'warn');
         return result;
     }
     const RATE = 44100;
@@ -295,11 +297,14 @@ async function convertMusic(projectDir, options = {}) {
             result.failed.push({ name: rel, error: error.message });
             log(`  ${rel}: ${error.message}`, 'warn');
         } finally { fs.rmSync(wav, { force: true }); }
-        progress(++done / pending.length, `MIDI ${done} of ${pending.length}: ${path.basename(rel)}`);
+        done++;
+        progress(done / pending.length, phrase('MIDI {index} of {count}: {name}', { index: done, count: pending.length, name: path.basename(rel) }));
     };
     await Promise.all(Array.from({ length: workers }, async () => { while (next < pending.length) await renderOne(pending[next++]); }));
-    progress(1, 'Music done');
-    log(`  ${result.converted.length} MIDI file${result.converted.length === 1 ? '' : 's'} rendered with ${path.basename(soundFont)}.`, 'info');
+    progress(1, phrase('Music done'));
+    const soundFontName = path.basename(soundFont);
+    log(result.converted.length === 1 ? phrase('  1 MIDI file rendered with {soundFont}.', { soundFont: soundFontName })
+        : phrase('  {count} MIDI files rendered with {soundFont}.', { count: result.converted.length, soundFont: soundFontName }), 'info');
     return result;
 }
 
@@ -324,21 +329,21 @@ function pendingImages(projectDir) {
 }
 
 async function convertImages(projectDir, options = {}) {
-    const log = typeof options.log === 'function' ? options.log : () => {};
-    const progress = typeof options.progress === 'function' ? options.progress : () => {};
+    const log = logger(options.log);
+    const progress = reporter(options.progress);
     const pending = pendingImages(projectDir);
     const result = { converted: [], failed: [] };
     if (!pending.length) return result;
-    log(`Converting ${pending.length} JPEG/BMP image${pending.length === 1 ? '' : 's'} to PNG…`, 'stage');
+    log(pending.length === 1 ? phrase('Converting 1 JPEG/BMP image to PNG…') : phrase('Converting {count} JPEG/BMP images to PNG…', { count: pending.length }), 'stage');
     let ffmpeg;
     try { ffmpeg = await resolveFfmpeg(options); }
     catch (error) {
         for (const name of pending) result.failed.push({ name, error: `FFmpeg is not available (${error.message})` });
-        log(`  FFmpeg is not available (${error.message}); the images stay as they are.`, 'warn');
+        log(phrase('  FFmpeg is not available ({error}); the images stay as they are.', { error: error.message }), 'warn');
         return result;
     }
     for (const [index, rel] of pending.entries()) {
-        if (index % 10 === 0) progress(index / pending.length, `Image ${index + 1} of ${pending.length}: ${path.basename(rel)}`);
+        if (index % 10 === 0) progress(index / pending.length, phrase('Image {index} of {count}: {name}', { index: index + 1, count: pending.length, name: path.basename(rel) }));
         const source = path.join(projectDir, rel), target = source.replace(IMAGE, '.png'), temp = target + '.part.png';
         try {
             await run(ffmpeg, ['-y', '-hide_banner', '-loglevel', 'error', '-i', source, '-frames:v', '1', temp]);
@@ -351,7 +356,7 @@ async function convertImages(projectDir, options = {}) {
             log(`  ${rel}: ${error.message}`, 'warn');
         }
     }
-    progress(1, 'Images done');
+    progress(1, phrase('Images done'));
     return result;
 }
 

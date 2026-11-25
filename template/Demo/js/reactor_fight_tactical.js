@@ -23,6 +23,9 @@
 (function(root) {
     "use strict";
 
+    /** RPG Reactor's stock words in the game's language (reactor_text.js); as written where that file is not loaded. */
+    const stockWord = text => (typeof ReactorText !== "undefined" && ReactorText && typeof ReactorText.word === "function" ? ReactorText.word(text) : text);
+
     const F = root.ReactorFight;
     const Game_Fight = root.Game_Fight;
     if (!F || !Game_Fight) return;
@@ -1688,7 +1691,7 @@
     // The battle's words for what happens on the field: a project's own (System.json `reactorBattle.terms`), then the
     // battle's stock ones, then these.
     F.FIELD_TERMS = { unitPlaced: "%1 had no room and was moved", unitsPlaced: "%1 units had no room and were moved", unitNoRoom: "%1 has no room where it stands" };
-    const fieldTerm = key => (F.term ? F.term(key) : "") || F.FIELD_TERMS[key] || "";
+    const fieldTerm = key => (F.term ? F.term(key) : "") || stockWord(F.FIELD_TERMS[key] || "");
 
     /**
      * A unit that had no room where it was put is written down where its author reads it and said where the player

@@ -28,6 +28,9 @@
 (function() {
     "use strict";
 
+    /** RPG Reactor's stock words in the game's language (reactor_text.js); as written where that file is not loaded. */
+    const stockWord = text => (typeof ReactorText !== "undefined" && ReactorText && typeof ReactorText.word === "function" ? ReactorText.word(text) : text);
+
     const ReactorQuests = {};
     window.ReactorQuests = ReactorQuests;
     ReactorQuests.DATA_URL = "data/ReactorQuests.json";
@@ -107,8 +110,8 @@
         const stored = (typeof $dataSystem !== "undefined" && $dataSystem && $dataSystem.reactorQuests) || {};
         return {
             menuCommand: stored.menuCommand !== false,
-            commandName: stored.commandName || "Quests",
-            allLabel: stored.allLabel || "All",
+            commandName: stockWord(stored.commandName || "Quests"),
+            allLabel: stockWord(stored.allLabel || "All"),
             tracker: this.trackerSettings(stored.tracker)
         };
     };
@@ -1149,7 +1152,7 @@
         const settings = (typeof $dataSystem !== "undefined" && $dataSystem && $dataSystem.reactorQuests) || {};
         const labels = settings.labels || {};
         const fallback = ReactorQuests.LABELS;
-        return labels[key] || fallback[key] || key;
+        return labels[key] || stockWord(fallback[key] || key);
     };
 
     //-------------------------------------------------------------------------

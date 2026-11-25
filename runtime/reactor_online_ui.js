@@ -6,6 +6,13 @@
 // Text goes on the page through textContent, never as markup.
 //=============================================================================
 
+/** RPG Reactor's own words in the game's language (reactor_text.js), %1 … filled from the rest; English where that file is not loaded. */
+function rrText(english, ...args) {
+    if (typeof ReactorText !== "undefined" && ReactorText && typeof ReactorText.t === "function") return ReactorText.t(english, ...args);
+    const text = english === undefined || english === null ? "" : String(english);
+    return text.replace(/%(\d+)/g, (token, n) => (args[Number(n) - 1] === undefined ? token : String(args[Number(n) - 1])));
+}
+
 Object.assign(ReactorOnline, {
     account: null,
     guest: false,
@@ -329,12 +336,12 @@ Window_OnlineForm.prototype.drawItem = function(index) {
     const row = this._rows[index], rect = this.itemLineRect(index);
     this.resetTextColor();
     if (!row.field) {
-        this.drawText(row.label, rect.x, rect.y, rect.width, "center");
+        this.drawText(rrText(row.label), rect.x, rect.y, rect.width, "center");
         return;
     }
     const label = Math.floor(rect.width * 0.42), x = rect.x + label, width = rect.width - label;
     this.changeTextColor(ColorManager.systemColor());
-    this.drawText(row.label, rect.x, rect.y, label);
+    this.drawText(rrText(row.label), rect.x, rect.y, label);
     this.resetTextColor();
     const value = this.value(row.field), shown = row.secret ? "*".repeat(value.length) : value;
     const selected = this._field === row && this._caret;
@@ -405,12 +412,12 @@ Scene_OnlineAccount.prototype.resume = async function() {
 };
 
 Scene_OnlineAccount.prototype.title = function() {
-    const title = ReactorOnline.config()?.accounts?.title || $dataSystem.gameTitle || "Sign in";
+    const title = ReactorOnline.config()?.accounts?.title || $dataSystem.gameTitle || rrText("Sign in");
     return title.replace(/\\/g, "");
 };
 
 Scene_OnlineAccount.prototype.setMessage = function(text, bad) {
-    this._helpWindow.setText(this.title() + "\n" + (bad ? "\\C[2]" : "") + String(text || "").replace(/\\/g, ""));
+    this._helpWindow.setText(this.title() + "\n" + (bad ? "\\C[2]" : "") + rrText(String(text || "")).replace(/\\/g, ""));
 };
 
 Scene_OnlineAccount.prototype.showPage = function(page, rows, message, values) {
@@ -429,29 +436,29 @@ Scene_OnlineAccount.prototype.showStart = function() {
     rows.push({ action: "old", label: "I have an account" });
     if (guests) rows.push({ action: "guest", label: "Play as a guest" });
     rows.push({ action: "back", label: "Back" });
-    this.showPage("start", rows, guests ? "An account keeps your character and progress on any device." : "This game needs an account. It keeps your character and progress on any device.");
+    this.showPage("start", rows, rrText(guests ? "An account keeps your character and progress on any device." : "This game needs an account. It keeps your character and progress on any device."));
 };
 
 Scene_OnlineAccount.prototype.showSignIn = function(values) {
     this.showPage("signin", [{ field: "username", label: "Name", complete: "username", max: 20 }, { field: "password", label: "Password", secret: true, complete: "current-password" },
-        { action: "login", label: "Sign in" }, { action: "start", label: "Back" }], "Lost your password? The game's owner can reset it.", values);
+        { action: "login", label: "Sign in" }, { action: "start", label: "Back" }], rrText("Lost your password? The game's owner can reset it."), values);
 };
 
 Scene_OnlineAccount.prototype.showCreate = function() {
     const shortest = Math.max(4, Number(ReactorOnline.config().accounts?.minPassword) || 8);
     this.showPage("create", [{ field: "username", label: "Choose a name", complete: "username", max: 20 }, { field: "password", label: "Password", secret: true, complete: "new-password" },
         { field: "repeat", label: "Password again", secret: true, complete: "new-password" }, { action: "register", label: "Create account" }, { action: "start", label: "Back" }],
-        "A name of 3 to 20 letters or numbers, and a password of at least " + shortest + " characters.");
+        rrText("A name of 3 to 20 letters or numbers, and a password of at least %1 characters.", shortest));
 };
 
 /** Signed in: wake up where they left off, or start, or be someone else on this device. */
 Scene_OnlineAccount.prototype.showWelcome = function(account) {
     this._account = account;
     const config = ReactorOnline.config(), rows = [], asleep = account.progress && config.accounts?.persist !== false;
-    rows.push({ action: asleep ? "wake" : "enter", label: asleep ? "Wake up" : "Continue" });
+    rows.push({ action: asleep ? "wake" : "enter", label: rrText(asleep ? "Wake up" : "Continue") });
     if (asleep && config.accounts?.restart !== false) rows.push({ action: "over", label: "Start over" });
     rows.push({ action: "signout", label: "Sign out" });
-    this.showPage("welcome", rows, "Welcome back, " + account.name + ".");
+    this.showPage("welcome", rows, rrText("Welcome back, %1.", account.name));
 };
 
 Scene_OnlineAccount.prototype.onFormOk = function() {
@@ -502,7 +509,7 @@ Scene_OnlineAccount.prototype.send = async function(action) {
         if (account.progress && ReactorOnline.config().accounts?.persist !== false) this.showWelcome(account);
         else this.enterWorld(account);
     } catch (error) {
-        this.fail(error.message || "The server could not be reached.");
+        this.fail(error.message || rrText("The server could not be reached."));
     } finally {
         this._busy = false;
     }
@@ -519,7 +526,7 @@ Scene_OnlineAccount.prototype.wakeUp = async function(account) {
         await ReactorOnline.wake(account);
         SceneManager.goto(Scene_Map);
     } catch (error) {
-        this.fail("Your game could not be loaded: " + error.message);
+        this.fail(rrText("Your game could not be loaded: %1", rrText(error.message)));
     }
 };
 
@@ -844,7 +851,7 @@ const ReactorOnlineChat = {
         if (this.place === "world" && this.settings()?.world === false) this.place = "map";
         this.world = this.place === "world";
         this.channel.style.display = this.settings()?.world === false && !ReactorOnlineParty.party ? "none" : "";
-        this.channel.textContent = this.place === "party" ? "Party" : this.world ? "World" : "Map";
+        this.channel.textContent = rrText(this.place === "party" ? "Party" : this.world ? "World" : "Map");
     },
 
     /** The chat key, set per project, opens it while walking around. */
@@ -881,7 +888,7 @@ const ReactorOnlineChat = {
     },
 
     note(text) {
-        this.add({ text, note: true });
+        this.add({ text: rrText(text), note: true });
     },
 
     async say(text) {
@@ -893,14 +900,14 @@ const ReactorOnlineChat = {
             if (blocking[1].toLowerCase() === "block") set.add(name); else set.delete(name);
             this.saveBlocked();
             if (ReactorOnlineVoice.on) ReactorOnlineVoice.connect();
-            this.note((blocking[1].toLowerCase() === "block" ? "Blocked " : "Unblocked ") + name + ".");
+            this.note(rrText(blocking[1].toLowerCase() === "block" ? "Blocked %1." : "Unblocked %1.", name));
             return;
         }
         try {
             await ReactorOnline.post("say", { text, world: this.world, party: this.place === "party" }, { s: ReactorOnline.slot, g: ReactorOnline.nonce, t: ReactorOnline.token, m: $gameMap.mapId() });
             this.fetch();
         } catch (error) {
-            this.note(error.message || "That could not be sent.");
+            this.note(error.message || rrText("That could not be sent."));
         }
     },
 
@@ -945,7 +952,8 @@ const ReactorOnlineChat = {
         else {
             const who = document.createElement("span");
             // From the game's owner (the server's admin page), to everyone or to this player alone: only the server can mark a line so.
-            who.textContent = message.admin ? (message.private ? "[Server, to you] " : "[Server] ") : (message.party ? "[Party] " : message.world ? "[World] " : "") + message.name + ": ";
+            who.textContent = message.admin ? rrText(message.private ? "[Server, to you]" : "[Server]") + " "
+                : (message.party ? rrText("[Party]") + " " : message.world ? rrText("[World]") + " " : "") + message.name + ": ";
             who.style.color = message.admin ? "#ffd27a" : message.party ? "#bff5c4" : message.world ? "#9fd0ff" : "#c9cdf5";
             who.style.fontWeight = "600";
             line.appendChild(who);

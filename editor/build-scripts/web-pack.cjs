@@ -14,6 +14,7 @@ const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 const crypto = require('crypto');
+const { phrase, render } = require('./build-phrases.cjs');
 
 const PACK_DIR = 'packs';
 const INDEX_NAME = 'index.json';
@@ -300,9 +301,16 @@ function retirePacks(root) {
 }
 
 const megabytes = bytes => (bytes / 1048576).toFixed(0);
-/** One line saying what a packing did. */
-function describe(report) {
-    return `Packed ${report.files} files into ${report.packs} ${report.packs === 1 ? 'archive' : 'archives'}: ${megabytes(report.before)} MB to ${megabytes(report.after)} MB.`;
+/** One line saying what a packing did, as the phrase the editor translates (build-phrases.cjs). */
+function describePhrase(report) {
+    return phrase(report.packs === 1 ? 'Packed {files} files into {packs} archive: {before} MB to {after} MB.'
+        : 'Packed {files} files into {packs} archives: {before} MB to {after} MB.',
+    { files: report.files, packs: report.packs, before: megabytes(report.before), after: megabytes(report.after) });
 }
 
-module.exports = { PACK_DIR, INDEX_NAME, WORKER_NAME, MAX_PACK_BYTES, crc32, listFiles, encode, packFolder, packGame, retirePacks, gatePage, keepsLooseInGame, readerSource, workerSource, describe };
+/** The same line in English. */
+function describe(report) {
+    return render(describePhrase(report));
+}
+
+module.exports = { PACK_DIR, INDEX_NAME, WORKER_NAME, MAX_PACK_BYTES, crc32, listFiles, encode, packFolder, packGame, retirePacks, gatePage, keepsLooseInGame, readerSource, workerSource, describe, describePhrase };

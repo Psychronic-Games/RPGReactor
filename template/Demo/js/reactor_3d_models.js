@@ -743,6 +743,11 @@ Reactor3D.dir8Yaw = function(direction) {
 
 Reactor3D.characterModelDir8 = function(character) {
     if (!character) return 2;
+    // In first person the player's body faces the look, stepping sideways or back included (`Camera.lookFacing`).
+    if (typeof $gamePlayer !== "undefined" && character === $gamePlayer && Reactor3D.Camera && Reactor3D.Camera.lookFacing) {
+        const facing = Reactor3D.Camera.lookFacing();
+        if (facing) return facing;
+    }
     if (character.isMoving && character.isMoving()) {
         const dx = character._x - character._realX;
         const dy = character._y - character._realY;
@@ -3641,6 +3646,32 @@ Reactor3D.studioEnvMap = function() {
     cube.needsUpdate = true;
     if (THREE.SRGBColorSpace) cube.colorSpace = THREE.SRGBColorSpace;
     this._studioEnv = cube;
+    return cube;
+};
+
+/**
+ * What a shiny surface reflects while the capture of a map with no sky is drawn (`Reflections.bind`): nothing, dark.
+ * The studio's sky and bright horizon stood in a room's mirror faces with no picture of their own (a door's jambs),
+ * and from the capture into the mirrors: a pale strip of sky in a room that has none (Mirror Room, owner, 2026-11-25).
+ */
+Reactor3D.darkEnvMap = function() {
+    if (this._darkEnv !== undefined) return this._darkEnv;
+    if (typeof document === "undefined" || typeof THREE === "undefined") {
+        this._darkEnv = null;
+        return null;
+    }
+    const faces = [0, 1, 2, 3, 4, 5].map(() => {
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 64;
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "rgb(0,0,0)";
+        ctx.fillRect(0, 0, 64, 64);
+        return canvas;
+    });
+    const cube = new THREE.CubeTexture(faces);
+    cube.needsUpdate = true;
+    if (THREE.SRGBColorSpace) cube.colorSpace = THREE.SRGBColorSpace;
+    this._darkEnv = cube;
     return cube;
 };
 
@@ -13092,6 +13123,38 @@ Reactor3D.inAnimationView = function(object, span, camera) {
 };
 
 /**
+ * Where a body out of the camera's view is seen in a mirror (the frame's chosen planes, `Reactor3D.Mirrors._chosen`):
+ * the middle of its image through one plane it stands before, or through two (a room of mirrors' second reflection),
+ * that lies in the view (`inAnimationView`'s frustum, made for `camera` first). Written into `out`; null when no image
+ * shows, and at once on a map with no mirror picture. Running at a mirror wall puts the followers behind the eye, out
+ * of view, and their poses were held: in the mirror they slid along without a step (owner, 2026-11-25).
+ */
+Reactor3D.mirrorImageInView = function(object, span, camera, out) {
+    const M = Reactor3D.Mirrors, planes = M && M.active ? M._chosen : null;
+    if (!planes || !planes.length || typeof THREE === "undefined" || !object || !object.position) return null;
+    const view = this._animationView;
+    if (!view || view.camera !== camera) return null;
+    const S = this._mirrorImageScratch || (this._mirrorImageScratch = { body: new THREE.Vector3(), once: new THREE.Vector3(), twice: new THREE.Vector3(), sphere: new THREE.Sphere() });
+    S.sphere.radius = span * 1.5 + 1;
+    const body = S.body.set(object.position.x, object.position.y + span / 2, object.position.z);
+    const seen = point => { S.sphere.center.copy(point); return view.frustum.intersectsSphere(S.sphere); };
+    for (const first of planes) {
+        const side = body.dot(first.normal) - first.d;
+        if (side <= 0) continue;
+        const once = S.once.copy(body).addScaledVector(first.normal, -2 * side);
+        if (seen(once)) return out.copy(once);
+        for (const second of planes) {
+            if (second === first) continue;
+            const again = once.dot(second.normal) - second.d;
+            if (again <= 0) continue;
+            const twice = S.twice.copy(once).addScaledVector(second.normal, -2 * again);
+            if (seen(twice)) return out.copy(twice);
+        }
+    }
+    return null;
+};
+
+/**
  * Whether a placed model's motion is sampled this frame: the player's own
  * body and one playing an action asked of it always are; the rest by their
  * stride, each on its own frame of it so a crowd's samples are spread.
@@ -13106,11 +13169,17 @@ Reactor3D.animationDue = function(holder, character, object, camera) {
     const span = Reactor3D.instanceSpan(object);
     // Out of view, a body keeps the pose it had: sampling a clip nobody sees was most of a crowd's cost.
     // Its first pose is always taken, and the sphere is generous, so it never steps in frozen mid-stride.
-    if (holder.posedOnce && !Reactor3D.inAnimationView(object, span, camera)) { holder.poseHeld = true; holder.blendPose = false; return (holder.sampled = false); }
+    // Seen only in a mirror, it is in view where its image stands (`mirrorImageInView`), and its stride is judged there.
+    let image = null;
+    if (holder.posedOnce && !Reactor3D.inAnimationView(object, span, camera)) {
+        image = Reactor3D.mirrorImageInView(object, span, camera, Reactor3D._mirrorImageAt || (Reactor3D._mirrorImageAt = new THREE.Vector3()));
+        if (!image) { holder.poseHeld = true; holder.blendPose = false; return (holder.sampled = false); }
+    }
     holder.posedOnce = true;
     // A Quality level may animate what is not the party (props, machines, NPCs) every other update or less often.
     const Q = Reactor3D.Quality, floor = !Q || !Q.animationStride ? 1 : Reactor3D.partyCharacter(character) ? (Q.partyStride ? Q.partyStride() : 1) : Q.animationStride();
-    const stride = Math.max(floor, Reactor3D.animationStride(object.position.x, object.position.y + span / 2, object.position.z, span, camera));
+    const stride = Math.max(floor, image ? Reactor3D.animationStride(image.x, image.y, image.z, span, camera)
+        : Reactor3D.animationStride(object.position.x, object.position.y + span / 2, object.position.z, span, camera));
     if (stride === 1) return true;
     holder.blendPose = false;
     if (holder.strideAt === undefined) holder.strideAt = (Reactor3D._strideSeed = (Reactor3D._strideSeed || 0) + 1);

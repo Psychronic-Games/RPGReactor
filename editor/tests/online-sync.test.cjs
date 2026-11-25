@@ -87,6 +87,6 @@ test('`full` sends everything; a folder a whole copy has just filled can be take
 
 test('the Build worker sends an Online Server\'s folder through it', () => {
     const worker = fs.readFileSync(path.join(__dirname, '..', 'build-scripts', 'build-worker.js'), 'utf8');
-    assert.match(worker, /platform === 'online' && !packOnline\) logGood\(onlineSync\.describe\(onlineSync\.syncFolder\(stagingDir, browserDir, \{ full: !!online\.full, trustExisting: !!online\.trustExisting \}\)\)\);/);
-    assert.match(worker, /logGood\(onlineSync\.describe\(onlineSync\.syncFolder\(browserDir, platformOutDir,/);
+    assert.match(worker, /platform === 'online' && !packOnline\) logGood\(onlineSync\.describePhrase\(onlineSync\.syncFolder\(stagingDir, browserDir, \{ full: !!online\.full, trustExisting: !!online\.trustExisting \}\)\)\);/);
+    assert.match(worker, /logGood\(onlineSync\.describePhrase\(onlineSync\.syncFolder\(browserDir, platformOutDir,/);
 });

@@ -105,6 +105,8 @@ When a player chooses New Game, the game asks what they want: **Create an accoun
 - **One account is one body.** Signing in on a second device signs out the first. Returning to the title screen signs off.
 - **Names are unique.** A registered name belongs to its account: anyone else who picks it is shown as "Name (guest)". No two players online share a name; a number is added when needed.
 
+These screens, the chat's labels and the server's messages to players are in the game's language, set in **Database › Terms › Game Language** (18 languages). **RPG Reactor's Words** on the same page lists each one, with a field to write your own.
+
 Passwords are stored hashed and sent only in request bodies, never in a URL. Repeated failures lock sign-in for 15 minutes: after 8 failures for one name, or 40 from one address.
 
 ### Sleeping and waking

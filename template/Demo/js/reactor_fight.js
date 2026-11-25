@@ -17,6 +17,9 @@
 (function(root) {
     "use strict";
 
+    /** RPG Reactor's stock words in the game's language (reactor_text.js); as written where that file is not loaded. */
+    const stockWord = text => (typeof ReactorText !== "undefined" && ReactorText && typeof ReactorText.word === "function" ? ReactorText.word(text) : text);
+
     const F = root.ReactorFight = root.ReactorFight || {};
 
     F.MODES = ["classic", "tactical", "action", "firstPerson"];
@@ -2303,7 +2306,7 @@
     /** The words a battle shows, a project's own (System.json `reactorBattle.terms`) over the stock ones. */
     F.term = function(key) {
         const own = F.systemSettings().terms;
-        return (own && typeof own[key] === "string" && own[key]) || F.TERMS[key] || "";
+        return (own && typeof own[key] === "string" && own[key]) || stockWord(F.TERMS[key] || "");
     };
     F.TERMS = {
         wait: "Wait", endTurn: "End Turn", auto: "Auto", overwatch: "Overwatch",

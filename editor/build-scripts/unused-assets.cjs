@@ -28,6 +28,7 @@
  */
 const fs = require('node:fs');
 const path = require('node:path');
+const { phrase, render } = require('./build-phrases.cjs');
 
 const ASSET_ROOTS = new Set(['img', 'audio', 'movies', 'effects', '3d', 'fonts']);
 const ALWAYS_KEPT = ['img/system/'];
@@ -338,11 +339,20 @@ function prune(target, analysis) {
     return removed;
 }
 
-/** One line for a build log: how many files and megabytes stay out. */
-function describe(analysis) {
-    const mb = (analysis.unusedBytes / 1024 / 1024).toFixed(1);
-    return `${analysis.unused.length} unused file${analysis.unused.length === 1 ? '' : 's'} (${mb} MB) left out; ${analysis.keptCount} asset files ship`
-        + (analysis.playtestRecord ? '' : '. No playtest record yet: play the game once from the editor to add what it loads');
+/** One line for a build log: how many files and megabytes stay out, as the phrase the editor translates (build-phrases.cjs). */
+function describePhrase(analysis) {
+    const one = analysis.unused.length === 1;
+    const text = analysis.playtestRecord
+        ? (one ? '{count} unused file ({mb} MB) left out; {kept} asset files ship'
+            : '{count} unused files ({mb} MB) left out; {kept} asset files ship')
+        : (one ? '{count} unused file ({mb} MB) left out; {kept} asset files ship. No playtest record yet: play the game once from the editor to add what it loads'
+            : '{count} unused files ({mb} MB) left out; {kept} asset files ship. No playtest record yet: play the game once from the editor to add what it loads');
+    return phrase(text, { count: analysis.unused.length, mb: (analysis.unusedBytes / 1024 / 1024).toFixed(1), kept: analysis.keptCount });
 }
 
-module.exports = { analyze, prune, describe, readSettings, writeSettings, keyOf, effectResources, namePrefixes, patternTest, USAGE_FILE, SETTINGS_FILE, ASSET_ROOTS };
+/** The same line in English. */
+function describe(analysis) {
+    return render(describePhrase(analysis));
+}
+
+module.exports = { analyze, prune, describe, describePhrase, readSettings, writeSettings, keyOf, effectResources, namePrefixes, patternTest, USAGE_FILE, SETTINGS_FILE, ASSET_ROOTS };

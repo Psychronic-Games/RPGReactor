@@ -13,6 +13,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { phrase, render } = require('./build-phrases.cjs');
 
 const MANIFEST = '.rr-deploy.json';
 const VERSION = 1;
@@ -91,11 +92,21 @@ function syncFolder(src, dest, options = {}) {
     return report;
 }
 
-/** One line for the build log. */
-function describe(report) {
-    const mb = bytes => (bytes / 1048576).toFixed(bytes < 10485760 ? 1 : 0) + ' MB';
-    if (report.first && report.copied === report.total) return `Every file sent (${report.total} files, ${mb(report.copiedBytes)}): this folder had no record of an earlier deploy. The next deploy sends only what changed.`;
-    return `${report.copied} of ${report.total} files sent (${mb(report.copiedBytes)}); ${report.kept} unchanged` + (report.removed ? `; ${report.removed} no longer in the game removed` : '') + '.';
+/** One line for the build log, as the phrase the editor translates (build-phrases.cjs). */
+function describePhrase(report) {
+    const mb = (report.copiedBytes / 1048576).toFixed(report.copiedBytes < 10485760 ? 1 : 0);
+    if (report.first && report.copied === report.total) {
+        return phrase('Every file sent ({total} files, {mb} MB): this folder had no record of an earlier deploy. The next deploy sends only what changed.',
+            { total: report.total, mb });
+    }
+    const values = { copied: report.copied, total: report.total, mb, kept: report.kept };
+    if (report.removed) return phrase('{copied} of {total} files sent ({mb} MB); {kept} unchanged; {removed} no longer in the game removed.', { ...values, removed: report.removed });
+    return phrase('{copied} of {total} files sent ({mb} MB); {kept} unchanged.', values);
 }
 
-module.exports = { MANIFEST, syncFolder, describe, hashFile, listFiles, readManifest };
+/** The same line in English. */
+function describe(report) {
+    return render(describePhrase(report));
+}
+
+module.exports = { MANIFEST, syncFolder, describe, describePhrase, hashFile, listFiles, readManifest };

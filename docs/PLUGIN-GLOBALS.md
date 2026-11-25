@@ -23,6 +23,7 @@ For details, see the [Plugin API Reference](PLUGIN-API.md), which covers each fu
 | `ReactorVehicles` | `reactor_vehicles.js` | Vehicles and driving. |
 | `ReactorOnline` | `reactor_online.js` | Online worlds: the connection, the players, what they share. |
 | `ReactorSteam` | `reactor_steam.js` | Steam achievements and stats for a game on Steam. See [Putting your game on Steam](STEAM-FOR-GAMES.md). |
+| `ReactorText` | `reactor_text.js` | The words of RPG Reactor's own screens in the game's language. `ReactorText.t("Sign in")` gives them; the language is **Database › Terms › Game Language**, and a plugin adds words to one with `Object.assign(ReactorText.table("ja"), { "My words": "私の言葉" })`. |
 | `ReactorFeatures` | `reactor_features.js` | Which of RPG Reactor's built-in features are turned on in this project. See [Reactor Features](REACTOR-FEATURES.md). |
 
 ## Staying compatible

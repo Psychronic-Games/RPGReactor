@@ -1756,7 +1756,8 @@ class DatabaseUserInterfaceEditor {
     }
 
     nodeLabel(node) {
-        if (node.name) return node.name;
+        // A stock layout names its parts in English ("Game title"); a name of the maker's own is shown as written.
+        if (node.name) return this._t(node.name);
         if ((node.type === 'text' || node.type === 'button') && node.text) return node.text.split('\n')[0].slice(0, 24);
         if (node.type === 'list') {
             if (node.dataSource === 'actorParameters') return `${this._t('Actor')} ${this._t('Parameters')}`;
@@ -2238,7 +2239,7 @@ class DatabaseUserInterfaceEditor {
             this.organizeProperties(panel);
             return;
         }
-        if (title) title.textContent = node.name && node.name.trim() ? node.name.trim()
+        if (title) title.textContent = node.name && node.name.trim() ? this._t(node.name.trim())
             : node.type === 'button' && node.text ? node.text : this.typeLabel(node.rowLayout === 'actorPanel' ? 'actorPanel' : node.type);
         const fills = [['window', tt('Window skin')], ['color', tt('Solid color')], ['gradient', tt('Gradient')], ['none', tt('None')]];
         const fightSurface = ['fightUnit', 'fightTurnOrder', 'fightInfo', 'actionVitals', 'actionWeapon', 'actionHotbar', 'actionTarget', 'actionInfo'].includes(node.type)

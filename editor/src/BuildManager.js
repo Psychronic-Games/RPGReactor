@@ -706,6 +706,22 @@ class BuildManager {
         logDiv.scrollTop = logDiv.scrollHeight;
     }
 
+    /**
+     * A build worker's line in the editor's language: the phrase it sent with it (build-scripts/build-phrases.cjs:
+     * { text, values, indent }, a value itself a phrase or data) through I18n.formatText, else the English it sent.
+     */
+    workerText(phrase, english) {
+        const i18n = typeof window !== 'undefined' ? window.I18n : null;
+        if (!phrase || !i18n || typeof i18n.formatText !== 'function') return english;
+        const render = value => {
+            if (!value || typeof value !== 'object' || typeof value.text !== 'string') return value == null ? '' : String(value);
+            const values = {};
+            for (const [key, item] of Object.entries(value.values || {})) values[key] = render(item);
+            return (value.indent || '') + i18n.formatText(value.text, values);
+        };
+        try { return render(phrase); } catch { return english; }
+    }
+
     updateDownloadProgress(message) {
         const tt = text => (typeof window !== 'undefined' && window.I18n) ? window.I18n.tText(text) : text;
         const logDiv = document.getElementById('build-log');
@@ -955,9 +971,9 @@ class BuildManager {
             this.worker.on('message', (msg) => {
                 if (!current()) return;
                 if (msg.type === 'log') {
-                    this.log(msg.message, msg.color || 'var(--color-text)');
+                    this.log(this.workerText(msg.phrase, msg.message), msg.color || 'var(--color-text)');
                 } else if (msg.type === 'progress') {
-                    this.updateProgress(msg.percent, msg.status);
+                    this.updateProgress(msg.percent, this.workerText(msg.statusPhrase, msg.status));
                 } else if (msg.type === 'download-progress') {
                     this.updateDownloadProgress(msg);
                 } else if (msg.type === 'done') {

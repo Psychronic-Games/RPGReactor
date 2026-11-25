@@ -74,6 +74,26 @@
         return base; // Let the normal, explicit conflict handling explain a full destination.
     }
 
+    /** An importer's phrase (src/legacy/Phrases.js): `{ text, values, indent }`, English with named placeholders. */
+    function isPhrase(value) {
+        return !!value && typeof value === 'object' && typeof value.text === 'string';
+    }
+
+    /**
+     * A log line or status in the editor's language: a phrase is translated and its
+     * placeholders filled, nested phrases among its values first; plain text shows as it came.
+     */
+    function phraseText(value) {
+        if (!isPhrase(value)) return value == null ? '' : String(value);
+        const values = {};
+        for (const [key, v] of Object.entries(value.values || {})) values[key] = phraseText(v);
+        const i18n = root.I18n;
+        const text = i18n && typeof i18n.formatText === 'function'
+            ? i18n.formatText(value.text, values)
+            : value.text.replace(/\{(\w+)\}/g, (token, key) => Object.prototype.hasOwnProperty.call(values, key) ? values[key] : token);
+        return (value.indent || '') + text;
+    }
+
     function appRootOf(path) {
         const candidates = [];
         try { candidates.push(process.cwd()); } catch (_) { /* browser */ }
@@ -468,7 +488,7 @@
             rtpGet.addEventListener('click', () => { if (probed) rtpTask(progress => rtpManager().fetchOfficial(probed.engine, progress), tt('RTP download failed:')); });
             const log = (message, level = 'info') => {
                 const line = document.createElement('div');
-                line.textContent = message;
+                line.textContent = phraseText(message);
                 line.style.color = LEVEL_COLOURS[level] || LEVEL_COLOURS.info;
                 if (level === 'stage' || level === 'done' || level === 'error') line.style.fontWeight = '600';
                 logEl.appendChild(line);
@@ -484,7 +504,7 @@
                 bar.style.width = `${pct}%`;
                 track.setAttribute('aria-valuenow', String(Math.round(pct)));
                 percentEl.textContent = `${Math.round(pct)}%`;
-                if (status) { statusEl.textContent = status; statusEl.title = status; }
+                if (status) { const text = phraseText(status); statusEl.textContent = text; statusEl.title = text; }
                 bar.style.background = state === 'done' ? 'linear-gradient(90deg, #16825d, var(--color-success, #1db954))'
                     : state === 'error' ? 'var(--color-danger-bright, #e5484d)'
                     : 'linear-gradient(90deg, var(--color-accent-deep), var(--color-accent-hover))';
@@ -546,8 +566,8 @@
                     const graphics = info.kind === '2000' || info.kind === '2003' ? graphicsSelect.value : undefined;
                     const w = worker = new Worker(workerPath, { workerData: { source, destination, options: { force, encoding: encodingSelect.value || undefined, language: languageSelect.value || undefined, graphics, rtpPath: rtpInput.value || undefined, noRtp: rtpMode === 'none' || undefined } } });
                     worker.on('message', msg => {
-                        if (msg.type === 'log') log(msg.message, msg.level);
-                        else if (msg.type === 'progress') setProgress(msg.fraction, msg.status);
+                        if (msg.type === 'log') log(isPhrase(msg.phrase) ? msg.phrase : msg.message, msg.level);
+                        else if (msg.type === 'progress') setProgress(msg.fraction, isPhrase(msg.statusPhrase) ? msg.statusPhrase : msg.status);
                         else if (msg.type === 'done') {
                             worker = null;
                             importButton.style.display = 'none';
@@ -597,7 +617,7 @@
         });
     }
 
-    const api = { show, detect, projectOpenAt, availableProjectName, ENCODINGS };
+    const api = { show, detect, projectOpenAt, availableProjectName, phraseText, ENCODINGS };
     root.RRLegacyImportDialog = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : window);

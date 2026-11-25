@@ -11,6 +11,13 @@
 // Design: docs/DESIGN-ONLINE.md.
 //=============================================================================
 
+/** RPG Reactor's own words in the game's language (reactor_text.js), %1 … filled from the rest; English where that file is not loaded. */
+function rrText(english, ...args) {
+    if (typeof ReactorText !== "undefined" && ReactorText && typeof ReactorText.t === "function") return ReactorText.t(english, ...args);
+    const text = english === undefined || english === null ? "" : String(english);
+    return text.replace(/%(\d+)/g, (token, n) => (args[Number(n) - 1] === undefined ? token : String(args[Number(n) - 1])));
+}
+
 const ReactorOnlineParty = {
     NEWS_MS: 3000,
     FOLLOW_GAP: 2,
@@ -110,11 +117,11 @@ const ReactorOnlineParty = {
         const member = this.party?.members.find(entry => entry.name.toLowerCase() === wanted.toLowerCase());
         if (!member || member.name === this.myName()) { ReactorOnlineChat.note(this.party ? "Follow whom? /follow Name, someone in your party." : "You are not in a party."); return; }
         this.following = member.name;
-        ReactorOnlineChat.note("Following " + member.name + ". Walk or type /stop to stop.");
+        ReactorOnlineChat.note(rrText("Following %1. Walk or type /stop to stop.", member.name));
     },
 
     unfollow(quiet) {
-        if (this.following && !quiet) ReactorOnlineChat.note("You stopped following " + this.following + ".");
+        if (this.following && !quiet) ReactorOnlineChat.note(rrText("You stopped following %1.", this.following));
         this.following = "";
         $gameTemp.clearDestination?.();
     },
@@ -142,9 +149,9 @@ const ReactorOnlineParty = {
         if (!from) { this.asked = ""; return; }
         if (from === this.asked || !ReactorOnlineBattle.canAsk()) return;
         this.asked = from;
-        $gameMessage.setChoices(["Join " + from + "'s party", "Not now"], 0, 1);
+        $gameMessage.setChoices([rrText("Join %1's party", from), rrText("Not now")], 0, 1);
         $gameMessage.setChoiceCallback(choice => this.command(choice === 0 ? "/accept" : "/decline"));
-        $gameMessage.add(from + " invites you to their party.");
+        $gameMessage.add(rrText("%1 invites you to their party.", from));
     },
 
     /** Someone wants to fight: asked on screen, once. Yes, and their battle is joined on the other side when it starts. */
@@ -152,12 +159,12 @@ const ReactorOnlineParty = {
         if (!from) { this.challenged = ""; return; }
         if (from === this.challenged || !ReactorOnlineBattle.canAsk()) return;
         this.challenged = from;
-        $gameMessage.setChoices(["Fight " + from, "Not now"], 0, 1);
+        $gameMessage.setChoices([rrText("Fight %1", from), rrText("Not now")], 0, 1);
         $gameMessage.setChoiceCallback(choice => {
             if (choice === 0) ReactorOnlineBattle.expectDuel(from);
-            this.send({ do: "answerChallenge", yes: choice === 0 }, choice === 0 ? "" : "You turned down " + from + ".");
+            this.send({ do: "answerChallenge", yes: choice === 0 }, choice === 0 ? "" : rrText("You turned down %1.", from));
         });
-        $gameMessage.add(from + " challenges you to a fight.");
+        $gameMessage.add(rrText("%1 challenges you to a fight.", from));
     },
 
     /** A chat line that is a party command. True if it was one. */
@@ -166,12 +173,12 @@ const ReactorOnlineParty = {
         const word = /^\/(accept|decline|leave|party)\s*$/i.exec(text)?.[1].toLowerCase();
         const follow = /^\/follow(?:\s+(.+))?$/i.exec(text);
         const duel = /^\/(?:duel|challenge)\s+(.+)$/i.exec(text);
-        if (duel) { this.send({ do: "challenge", name: duel[1].trim() }, "You challenged " + duel[1].trim() + "."); return true; }
+        if (duel) { this.send({ do: "challenge", name: duel[1].trim() }, rrText("You challenged %1.", duel[1].trim())); return true; }
         if (/^\/stop\s*$/i.test(text)) this.unfollow(false);
         else if (follow) this.follow(follow[1]?.trim());
-        else if (invite) this.send({ do: "invite", name: invite[1].trim() }, "Invited " + invite[1].trim() + ".");
-        else if (word === "party") ReactorOnlineChat.note(this.party ? "Your party: " + this.party.members.map(member => member.name).join(", ") : "You are not in a party. /invite Name asks someone.");
-        else if (word) this.send({ do: word }, word === "leave" ? "You left the party." : "");
+        else if (invite) this.send({ do: "invite", name: invite[1].trim() }, rrText("Invited %1.", invite[1].trim()));
+        else if (word === "party") ReactorOnlineChat.note(this.party ? rrText("Your party: %1", this.party.members.map(member => member.name).join(", ")) : rrText("You are not in a party. /invite Name asks someone."));
+        else if (word) this.send({ do: word }, word === "leave" ? rrText("You left the party.") : "");
         else return false;
         return true;
     },
@@ -183,7 +190,7 @@ const ReactorOnlineParty = {
             this._next = 0;
             this.keepUp();
         } catch (error) {
-            ReactorOnlineChat.note(error.message || "That could not be done.");
+            ReactorOnlineChat.note(error.message || rrText("That could not be done."));
         }
     },
 
@@ -199,7 +206,7 @@ const ReactorOnlineParty = {
         }
         const members = this.party?.members || [];
         list.style.display = members.length ? "" : "none";
-        list.textContent = "Party\n" + members.map(member => (member.name === this.party.leader ? "★ " : "") + member.name + (member.online ? "" : " (away)")).join("\n");
+        list.textContent = rrText("Party") + "\n" + members.map(member => (member.name === this.party.leader ? "★ " : "") + member.name + (member.online ? "" : " " + rrText("(away)"))).join("\n");
     },
 
     stop() {

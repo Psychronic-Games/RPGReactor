@@ -66,6 +66,34 @@ test('a water plane draws only where water at its level can be on screen, widene
     clean();
 });
 
+test('a pond off to one side: its picture is drawn where the reflected eye sees it, the other side of the view (runtime 20261125.2)', () => {
+    // A reflected eye sees a point of the glass where the eye did, left for right. The water's area had been used
+    // as it was, so a pond on the left drew its picture on the right, and its lookups fell past it to the capture.
+    clean();
+    const pond = sheet(-14, 4, 4, 4, 0);
+    const camera = eye(0, 0);
+    const water = plane(pond);
+    water.area = M.waterArea(water, camera);
+    assert.ok(water.area.x0 > 0.3, 'the pond is to one side of the view: ' + JSON.stringify(water.area));
+    const foot = M.footprint(camera, water, M.SCREEN, true);
+    assert.ok(foot && foot.x1 < -0.3, 'its picture is drawn on the other: ' + JSON.stringify(foot));
+    const out = new THREE.PerspectiveCamera(), matrix = new THREE.Matrix4();
+    assert.ok(M.reflect(camera, water.normal, water.point, out, matrix));
+    const q = new THREE.Vector4(), seen = new THREE.Vector3();
+    let checked = 0;
+    for (const [cx, cz] of [[-14, 4], [-10, 4], [-14, 8], [-10, 8], [-12, 6], [-11, 5], [-13, 7]]) {
+        // (What is on screen: the picture is read only there.)
+        seen.set(cx, 0, cz).project(camera);
+        if (Math.abs(seen.x) > 1 || Math.abs(seen.y) > 1) continue;
+        checked++;
+        q.set(cx, 0, cz, 1).applyMatrix4(out.matrixWorldInverse).applyMatrix4(out.projectionMatrix);
+        const x = q.x / q.w, y = q.y / q.w;
+        assert.ok(x >= foot.x0 && x <= foot.x1 && y >= foot.y0 && y <= foot.y1, `the pond at ${cx},${cz} lies in its picture's drawn part: ${x.toFixed(3)}, ${y.toFixed(3)}`);
+    }
+    assert.ok(checked >= 3, 'some of the pond is on screen');
+    clean();
+});
+
 test('another sheet at the level reads the slot too; one at another level, or out of view, does not', () => {
     clean();
     const pond = sheet(-2, 4, 4, 4, 0);

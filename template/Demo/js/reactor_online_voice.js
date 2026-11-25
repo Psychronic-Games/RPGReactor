@@ -10,6 +10,13 @@
 // does. So nobody connects until they press the voice key, and nobody blocked
 // is ever connected to. Design: docs/DESIGN-ONLINE.md.
 
+/** RPG Reactor's own words in the game's language (reactor_text.js), %1 … filled from the rest; English where that file is not loaded. */
+function rrText(english, ...args) {
+    if (typeof ReactorText !== "undefined" && ReactorText && typeof ReactorText.t === "function") return ReactorText.t(english, ...args);
+    const text = english === undefined || english === null ? "" : String(english);
+    return text.replace(/%(\d+)/g, (token, n) => (args[Number(n) - 1] === undefined ? token : String(args[Number(n) - 1])));
+}
+
 const ReactorOnlineVoice = {
     POLL_MS: 1000,
     MAX_LINKS: 8,           // a voice goes out once per listener, so this is what a home upload can carry
@@ -87,12 +94,12 @@ const ReactorOnlineVoice = {
     hintText() {
         if (!this.settings()) return "";
         const key = this.keyName().toUpperCase();
-        if (this._turningOn) return "Allow the microphone";
-        if (!this.on) return this.keyTaken() ? "" : key + ": turn on voice";
+        if (this._turningOn) return rrText("Allow the microphone");
+        if (!this.on) return this.keyTaken() ? "" : rrText("%1: turn on voice", key);
         const heard = [...this.links.values()].filter(link => link.pc.connectionState === "connected").length;
-        const who = heard ? heard + " can hear you" : "nobody nearby has voice on";
-        if (!this.pushToTalk()) return "Microphone open, " + who;
-        return (this.transmitting ? "Speaking, " : "Hold " + key + " to speak, ") + who;
+        const who = heard ? rrText("%1 can hear you", heard) : rrText("nobody nearby has voice on");
+        if (!this.pushToTalk()) return rrText("Microphone open, %1", who);
+        return this.transmitting ? rrText("Speaking, %1", who) : rrText("Hold %1 to speak, %2", key, who);
     },
 
     onKey(event, down) {
@@ -117,7 +124,7 @@ const ReactorOnlineVoice = {
             this.ownMeter = this.meter(this.context.createMediaStreamSource(stream));
             this.on = true;
             this.transmit(!this.pushToTalk());
-            ReactorOnlineChat.note(this.pushToTalk() ? `Voice on. Hold ${this.keyName().toUpperCase()} to speak.` : "Voice on. Say /voice off to stop.");
+            ReactorOnlineChat.note(this.pushToTalk() ? rrText("Voice on. Hold %1 to speak.", this.keyName().toUpperCase()) : rrText("Voice on. Say /voice off to stop."));
             this.poll();
         } catch (error) {
             ReactorOnlineChat.note("The microphone could not be used. Voice stays off.");
