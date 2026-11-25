@@ -569,6 +569,24 @@ test('an opening\'s sides are lined, by the lower map\'s room walls unless the l
     assert.match(bar, /class="database-field-value rr-build-llining"/);
 });
 
+test('a camera over the room\'s ceiling (HD-2D, top-down, isometric) looks into the room: the map over it and its lining are not drawn', () => {
+    const L = R.Levels;
+    // The Demo's Reactor room: 25 tall, High Lake over it.
+    const room = { reactor3d: { room: { height: 25, ceiling: 'Ceiling' }, surround: { levels: { above: { map: 12, gap: 0, openings: [{ x: 24, y: 23, w: 3, h: 3 }] } } } } };
+    assert.equal(L.overhead(room, 'above', { x: 25, y: 40, z: 40 }), true, 'an HD-2D camera far over the room');
+    assert.equal(L.overhead(room, 'above', { x: 25, y: 25.5, z: 25 }), true, 'just over the ceiling');
+    assert.equal(L.overhead(room, 'above', { x: 25, y: 25 - R.LEVEL_CAMERA_ROOM, z: 25 }), false, 'a camera on the player, held under the top, still sees it up the ladder');
+    assert.equal(L.overhead(room, 'above', { x: 25, y: 4, z: 25 }), false);
+    assert.equal(L.overhead(room, 'below', { x: 25, y: 40, z: 25 }), false, 'the map under is looked down into from over this one');
+    assert.equal(L.overhead(room, 'above', null), false);
+    const source = fs.readFileSync(path.join(root, 'runtime/reactor_3d_surround.js'), 'utf8');
+    assert.match(source, /const overhead = L\.overhead\(mapData, side, live\.camera \? live\.camera\.position : null\);\n\s*body\.group\.visible = !overhead;/, 'seen to each frame, after the light world takes its place');
+    assert.match(source, /if \(lining && lining\.mesh && side === "above"\) lining\.mesh\.visible = !overhead;/);
+    // Those cameras follow the screen, not the player: nothing holds them under the ceiling.
+    const main = fs.readFileSync(path.join(root, 'runtime/reactor_3d.js'), 'utf8');
+    assert.match(main, /if \(!resolved\.playerRelative && resolved\.focus !== "player"\) return;/);
+});
+
 test('a ladder is no solid to a camera: one turning round a party beside it is not pulled in at its tiles', () => {
     // Owner, 2026-11-14: between the Reactor room's computers, beside a ladder 3 wide and 27 tall, the camera
     // "chopped or fought" as it was turned, the frame rate high.

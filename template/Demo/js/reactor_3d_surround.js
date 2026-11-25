@@ -2375,6 +2375,19 @@
         return mesh;
     };
 
+    /**
+     * Whether the map over this one is seen from over this map's top: an eye above the room's ceiling, where the
+     * ceiling itself is not drawn (it faces in) and the room is looked down into. The map over is then not drawn,
+     * nor the lining round its openings: the HD-2D, top-down and isometric cameras frame the screen from far
+     * over the room, past the upper map's ground, and showed that map's ground and not the room (users, through
+     * the owner, 2026-11-24: in the Demo's Reactor room those three cameras looked "bugged", High Lake 26 tiles
+     * up lying over the picture). A camera on the player is held under the top (`clearCameraLevel`), so the
+     * climb through an opening still looks up at it. It stays built: a camera that comes down shows it at once.
+     */
+    L.overhead = function(mapData, side, eye) {
+        return side === "above" && !!eye && Number.isFinite(eye.y) && eye.y > R.levelTop(mapData);
+    };
+
     /** How far under and over the upper map's ground what faces up is cut inside an opening (its floor's picture and its tiles lie a little under it). */
     L.GROUND_UNDER = 0.12;
     L.GROUND_OVER = 0.04;
@@ -2406,9 +2419,13 @@
             if (body.played && side === "above") body = L.lighten(scene, mapData, side, level, record, body, key);
             else if (L.fresh && L.fresh.side === side) L.unfresh();
             if (body.stage) { try { N.stage(body); } catch (error) { body.stage = 0; } }
+            const overhead = L.overhead(mapData, side, live.camera ? live.camera.position : null);
+            body.group.visible = !overhead;
             L.cutFor(cut, mapData, side, level, record.map);
             // (Asked for a picture not laid yet: again every twentieth frame, not every one.)
             if (!(L.linings[side] && L.linings[side].key === null && (L._lineTick = (L._lineTick || 0) + 1) % 20)) L.line(scene, mapData, side, level, record.map, body);
+            const lining = L.linings[side];
+            if (lining && lining.mesh && side === "above") lining.mesh.visible = !overhead;
             if (side === "below") L.under(cut, body, record.map);
             // Its sky is laid with its world a few frames after it is stood, so it is seen to each frame: the map
             // under shows none, the map over shows its own up through the openings only (L.sky). (Shown whole, the
