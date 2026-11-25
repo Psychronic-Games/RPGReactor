@@ -72,7 +72,11 @@ const {
     releaseHashManifestPath,
     nativeSigning = { mode: 'unsigned' },
     allowBundledRuntime = true,
+    includeDemo = true,     // false: the desktop package leaves out the Demo (new projects start blank)
+    downloadNwOnLaunch = true, // Minimal only. false: no NW.js and no download; the user puts NW.js beside the editor
 } = workerData;
+// A package without the Demo says so in its file names.
+const demoSuffix = includeDemo ? '' : '-no-demo';
 let nwVersion = requestedNwVersion;
 let nwVersionResolved = false;
 
@@ -841,6 +845,84 @@ fi
     logGood('Bootstrap launchers written.');
 }
 
+// ── Launchers for a package without NW.js, which the user downloads ─
+/** Each launcher starts the NW.js in its folder beside the editor; without one it says which to get and where. */
+function writeOwnNwLaunchers(dest) {
+    logInfo('Writing launchers (NW.js not included; nothing is downloaded)...');
+    const prefix = edition === 'sdk' ? 'nwjs-sdk' : 'nwjs';
+    const archive = platform => `${prefix}-v${nwVersion}-${platform}-x64.${platform === 'linux' ? 'tar.gz' : 'zip'}`;
+    const link = platform => `https://dl.nwjs.io/v${nwVersion}/${archive(platform)}`;
+    fs.writeFileSync(path.join(dest, 'NWJS.txt'), [
+        'RPG Reactor runs on NW.js, which this package does not include.',
+        '',
+        `1. Download NW.js ${nwVersion}${edition === 'sdk' ? ' (SDK)' : ''} for your system (64-bit):`,
+        `     Windows: ${link('win')}`,
+        `     Linux:   ${link('linux')}`,
+        `     macOS:   ${link('osx')}`,
+        '   Other versions may not work: this editor was built and tested with this one.',
+        '2. Unpack it here, beside this file, and rename the folder it makes:',
+        '     Windows: nwjs-win   (nw.exe is then nwjs-win\\nw.exe)',
+        '     Linux:   nwjs-linux (nwjs-linux/nw)',
+        '     macOS:   nwjs-mac   (nwjs-mac/nwjs.app)',
+        '3. Start RPG Reactor with RPGReactor.bat (Windows), RPGReactor.sh (Linux) or RPGReactor.command (macOS).',
+        '',
+    ].join('\n').replace(/\n/g, '\r\n'));
+    const missing = (folder, platform) => [
+        `NW.js was not found in ${folder}.`,
+        `Download NW.js ${nwVersion} from ${link(platform)}`,
+        `and unpack it here as the folder ${folder}. NWJS.txt has the steps.`,
+    ];
+    const shell = (folder, executable, platform, run) => [
+        '#!/bin/bash',
+        '# RPG Reactor launcher: starts the NW.js beside the editor (NWJS.txt says which to get).',
+        'cd "$(dirname "${BASH_SOURCE[0]}")"',
+        `if [ ! -e "${executable}" ]; then`,
+        ...missing(folder, platform).map(line => `    echo "${line}"`),
+        '    exit 1',
+        'fi',
+        run,
+        '',
+    ].join('\n');
+    fs.writeFileSync(path.join(dest, 'RPGReactor.sh'), shell('nwjs-linux', 'nwjs-linux/nw', 'linux',
+        './nwjs-linux/nw . --icon="$PWD/images/icon.png" --class=rpg-reactor'));
+    fs.chmodSync(path.join(dest, 'RPGReactor.sh'), '755');
+    fs.writeFileSync(path.join(dest, 'RPGReactor.command'), shell('nwjs-mac', 'nwjs-mac/nwjs.app', 'osx',
+        './nwjs-mac/nwjs.app/Contents/MacOS/nwjs .'));
+    fs.chmodSync(path.join(dest, 'RPGReactor.command'), '755');
+    fs.writeFileSync(path.join(dest, 'RPGReactor.bat'), [
+        '@echo off',
+        'cd /d "%~dp0"',
+        'if not exist "nwjs-win\\nw.exe" (',
+        ...missing('nwjs-win', 'win').map(line => `    echo ${line}`),
+        '    pause',
+        '    exit /b 1',
+        ')',
+        'start "" "nwjs-win\\nw.exe" .',
+        '',
+    ].join('\r\n'));
+    logGood(`Launchers and NWJS.txt written (NW.js ${nwVersion}).`);
+}
+
+/**
+ * A package without the Demo still imports RPG Maker MV/MZ projects: the importer takes the system pictures,
+ * fonts and effects skeleton-shared.json names from the Demo (src/legacy/EditorPaths.js). Those alone are
+ * staged as template/ImportFiles (186 files, 5.6 MB in 0.99.8).
+ */
+function stageImportFiles(stageRoot) {
+    const shared = JSON.parse(fs.readFileSync(path.join(appRoot, 'src', 'legacy', 'skeleton-shared.json'), 'utf8'));
+    // From the Demo, or from a package that was itself built without it.
+    const demo = ['Demo', 'ImportFiles'].flatMap(name => [path.join(appRoot, 'template', name), path.join(appRoot, '..', 'template', name)])
+        .find(candidate => fs.existsSync(path.join(candidate, ...shared.demo[0].split('/'))));
+    if (!demo) throw new Error('template/Demo/ is required for the import files.');
+    const destination = path.join(stageRoot, 'template', 'ImportFiles');
+    for (const rel of shared.demo) {
+        const to = path.join(destination, ...rel.split('/'));
+        fs.mkdirSync(path.dirname(to), { recursive: true });
+        fs.copyFileSync(path.join(demo, ...rel.split('/')), to);
+    }
+    logInfo(`Staged ${shared.demo.length} files the MV/MZ importer needs from the Demo.`);
+}
+
 // ── SHA256 checksums ────────────────────────────────────────────────
 function generateChecksums() {
     logInfo('Generating checksums...');
@@ -1102,6 +1184,8 @@ function buildWeb(stageRoot, stagingDir) {
     logInfo(`NW.js version policy: ${nwVersionPolicy}${nwVersionPolicy === 'exact' ? ` (${requestedNwVersion})` : ''}`);
     logInfo(`Third-party proprietary codec: ${includeProprietaryCodecs ? 'enabled' : 'disabled'}`);
     logInfo(`Linux AppImage: ${createLinuxAppImage ? 'enabled' : 'disabled'}`);
+    logInfo(`Demo project: ${includeDemo ? 'included' : 'left out'}`);
+    if (packageType === 'minimal') logInfo(`NW.js: ${downloadNwOnLaunch ? 'downloaded on first launch' : 'not included; the user downloads it'}`);
     logInfo(`Platform(s): ${platforms.join(', ')}`);
     logInfo(`Output: ${outputDir}`);
     logInfo('');
@@ -1131,11 +1215,13 @@ function buildWeb(stageRoot, stagingDir) {
     }
 
     // The repository-scoped authored Demo accompanies every editor package,
-    // including the Web archive.
-    for (const dir of INCLUDE_REPOSITORY_DIRS) {
+    // including the Web archive, unless the package is asked to leave it out.
+    if (!includeDemo && packageType === 'web') throw new Error('The Web package plays the Demo and cannot leave it out.');
+    if (!includeDemo) stageImportFiles(stageRoot);
+    for (const dir of includeDemo ? INCLUDE_REPOSITORY_DIRS : []) {
         const candidates = [path.join(appRoot, dir), path.join(appRoot, '..', dir)];
         const src = candidates.find(candidate => fs.existsSync(candidate));
-        if (!src) throw new Error(`${dir}/ is required for distribution staging.`);
+        if (!src) throw new Error(`${dir}/ is required for distribution staging. This copy of RPG Reactor has no Demo project: untick Include the Demo project.`);
         copyDirRecursive(src, path.join(stageRoot, dir));
         // A project open in the editor at build time leaves a lock file and
         // playtest saves behind; neither belongs in a shipped template.
@@ -1257,7 +1343,8 @@ function buildWeb(stageRoot, stagingDir) {
         throw new Error('runtime/ not found; editor packages must include the project runtime');
     }
 
-    prepareBundledStarter(stageRoot);
+    if (includeDemo) prepareBundledStarter(stageRoot);
+    else logInfo('Left out the Demo project: new projects start from the blank project.');
 
     // Count staged files
     let fileCount = 0;
@@ -1472,10 +1559,10 @@ function buildWeb(stageRoot, stagingDir) {
 
                 // Archive
                 const archLabel = plat === 'win' ? 'win-x64' : plat === 'osx' ? 'osx-x64' : 'linux-x64';
-                createArchive(`RPGReactor-v${appVersion}-${archLabel}.zip`, pkgDir, 'RPGReactor', plat !== 'win');
+                createArchive(`RPGReactor-v${appVersion}-${archLabel}${demoSuffix}.zip`, pkgDir, 'RPGReactor', plat !== 'win');
 
                 if (plat === 'linux' && createLinuxAppImage) {
-                    const outputPath = path.join(outputDir, `RPGReactor-v${appVersion}-linux-x64.AppImage`);
+                    const outputPath = path.join(outputDir, `RPGReactor-v${appVersion}-linux-x64${demoSuffix}.AppImage`);
                     logInfo('Creating Linux AppImage...');
                     progress(Math.round(pBase + share * 0.9), 'Creating Linux AppImage...');
                     const result = await appImage.createAppImage({
@@ -1559,7 +1646,7 @@ function buildWeb(stageRoot, stagingDir) {
             fs.chmodSync(path.join(appDir, 'RPGReactor.command'), '755');
             logInfo('  RPGReactor.command');
 
-            createArchive(`RPGReactor-v${appVersion}-universal.zip`, pkgDir, 'RPGReactor');
+            createArchive(`RPGReactor-v${appVersion}-universal${demoSuffix}.zip`, pkgDir, 'RPGReactor');
             fs.rmSync(pkgDir, { recursive: true, force: true });
             logInfo('');
 
@@ -1568,11 +1655,12 @@ function buildWeb(stageRoot, stagingDir) {
             const pkgDir = path.join(stagingDir, 'pkg-minimal');
             copyDirRecursive(stageRoot, path.join(pkgDir, 'RPGReactor'));
 
-            // Replace launchers with bootstrap versions
+            // Launchers that fetch NW.js on first run, or ones that use the NW.js the user put beside the editor.
             await ensureNwVersion();
-            writeBootstrapLaunchers(path.join(pkgDir, 'RPGReactor'));
+            if (downloadNwOnLaunch) writeBootstrapLaunchers(path.join(pkgDir, 'RPGReactor'));
+            else writeOwnNwLaunchers(path.join(pkgDir, 'RPGReactor'));
 
-            createArchive(`RPGReactor-v${appVersion}-minimal.zip`, pkgDir, 'RPGReactor');
+            createArchive(`RPGReactor-v${appVersion}-${downloadNwOnLaunch ? 'minimal' : 'no-nwjs'}${demoSuffix}.zip`, pkgDir, 'RPGReactor');
             fs.rmSync(pkgDir, { recursive: true, force: true });
             logInfo('');
         }

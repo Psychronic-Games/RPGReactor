@@ -5,7 +5,7 @@
  *
  * Every import starts from the skeleton: the files in skeleton/, then the
  * system pictures, effects and fonts skeleton-shared.json names in the
- * bundled Demo, and the editor's icon.
+ * bundled Demo (or template/ImportFiles, in a package built without the Demo), and the editor's icon.
  *
  *   editorPackage()            the editor's package.json, parsed
  *   runtime()                  the folder holding reactor_main.js
@@ -51,7 +51,9 @@ function skeletonFiles() {
     };
     walk(SKELETON, '');
     const shared = JSON.parse(fs.readFileSync(path.join(__dirname, 'skeleton-shared.json'), 'utf8'));
-    const demo = find(['template', 'Demo'], path.join('data', 'System.json'));
+    // A package built without the Demo carries only these files, as template/ImportFiles (dist-editor-worker.js).
+    const demo = find(['template', 'Demo'], path.join('data', 'System.json'))
+        || find(['template', 'ImportFiles'], shared.demo[0]);
     if (!demo) throw new Error('The bundled Demo project is missing from this copy of RPG Reactor.');
     for (const rel of shared.demo) found.set(rel, path.join(demo, ...rel.split('/')));
     for (const [rel, from] of Object.entries(shared.editor)) found.set(rel, path.join(APP_ROOT, ...from.split('/')));

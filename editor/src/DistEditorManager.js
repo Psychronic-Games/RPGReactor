@@ -46,8 +46,15 @@ class DistEditorManager {
                                         <input type="radio" name="dist-package-type" value="minimal" class="system-radio" style="margin-right: 10px;">
                                         <div style="flex: 1;">
                                             <div style="color: var(--color-text); font-weight: 600; font-size: 13px;">${tt('Minimal')}</div>
-                                            <div style="color: var(--color-text-muted); font-size: 11px;">${tt('Editor only — NW.js downloads automatically on first launch')}</div>
+                                            <div style="color: var(--color-text-muted); font-size: 11px;">${tt('Without NW.js: it downloads on first launch, or users get it themselves')}</div>
                                         </div>
+                                    </label>
+                                    <label id="dist-download-nw-option" style="display: none; align-items: flex-start; gap: 8px; margin-left: 28px; padding: 7px 9px; background: var(--color-bg-surface); border: 1px solid var(--color-border-subtle); border-left: 2px solid var(--color-accent-border); border-radius: 4px; cursor: pointer;">
+                                        <input id="dist-download-nw" type="checkbox" checked class="system-checkbox" style="width: 16px; height: 16px; min-width: 16px; min-height: 16px; max-width: 16px; max-height: 16px; flex: 0 0 16px; margin: 1px 0 0;">
+                                        <span>
+                                            <span style="display: block; color: var(--color-text); font-weight: 600; font-size: 12px;">${tt('Download NW.js on first launch')}</span>
+                                            <span style="display: block; color: var(--color-text-muted); font-size: 10px; line-height: 1.35; margin-top: 2px;">${tt('Off: the package has no NW.js and downloads nothing. Its NWJS.txt says which version to get and where to put it.')}</span>
+                                        </span>
                                     </label>
                                     <label class="dist-option-label" style="display: flex; align-items: center; padding: 8px 10px; background: var(--color-bg-panel); border: 1px solid var(--color-border); border-radius: 4px; cursor: pointer; transition: all 0.2s;">
                                         <input type="radio" name="dist-package-type" value="web" class="system-radio" style="margin-right: 10px;">
@@ -77,7 +84,14 @@ class DistEditorManager {
                                         </div>
                                     </div>
                                 </div>
-                                <label style="margin-top: 10px; display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; background: var(--color-bg-panel); border: 1px solid var(--color-border); border-radius: 4px; cursor: pointer;">
+                                <label id="dist-include-demo-option" style="margin-top: 10px; display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; background: var(--color-bg-panel); border: 1px solid var(--color-border); border-radius: 4px; cursor: pointer;">
+                                    <input id="dist-include-demo" type="checkbox" checked class="system-checkbox" style="width: 16px; height: 16px; min-width: 16px; min-height: 16px; max-width: 16px; max-height: 16px; flex: 0 0 16px; margin: 1px 0 0;">
+                                    <span>
+                                        <span style="display: block; color: var(--color-text); font-weight: 600; font-size: 12px;">${tt('Include the Demo project')}</span>
+                                        <span style="display: block; color: var(--color-text-muted); font-size: 10px; line-height: 1.35; margin-top: 2px;">${tt('Leave it out for a smaller package: new projects then start from the blank project.')}</span>
+                                    </span>
+                                </label>
+                                <label id="dist-unused-files-option" style="margin-top: 10px; display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; background: var(--color-bg-panel); border: 1px solid var(--color-border); border-radius: 4px; cursor: pointer;">
                                     <input id="dist-unused-files" type="checkbox" class="system-checkbox" style="width: 16px; height: 16px; min-width: 16px; min-height: 16px; max-width: 16px; max-height: 16px; flex: 0 0 16px; margin: 1px 0 0;">
                                     <span>
                                         <span style="display: block; color: var(--color-text); font-weight: 600; font-size: 12px;">${tt("Don't bundle unused files")}</span>
@@ -228,6 +242,7 @@ class DistEditorManager {
         });
         document.getElementById('dist-platform-linux').addEventListener('change', () => this.updatePlatformVisibility());
         document.getElementById('dist-remote-on').addEventListener('change', () => this.updatePlatformVisibility());
+        document.getElementById('dist-include-demo').addEventListener('change', () => this.updatePlatformVisibility());
 
         // Close on background click
         this.modal.addEventListener('click', (e) => {
@@ -285,6 +300,11 @@ class DistEditorManager {
         // Remembered for each kind of package: on for Web, off for desktop until changed.
         const prefs = window.DeploymentAssetPreferences;
         if (prefs) document.getElementById('dist-unused-files').checked = prefs.loadUnusedFiles(localStorage, prefs.distUnusedFilesKey(type), web);
+        // The Web package plays the Demo, so it always has it; without the Demo there is nothing to leave unused files out of.
+        const demo = web || document.getElementById('dist-include-demo').checked;
+        document.getElementById('dist-include-demo-option').style.display = web ? 'none' : 'flex';
+        document.getElementById('dist-unused-files-option').style.display = demo ? 'flex' : 'none';
+        document.getElementById('dist-download-nw-option').style.display = type === 'minimal' ? 'flex' : 'none';
         const codec = document.getElementById('dist-include-proprietary-codecs');
         const codecOption = document.getElementById('dist-codec-option');
         const disabled = type === 'minimal' || web;
@@ -462,6 +482,8 @@ class DistEditorManager {
         const prefs = window.DeploymentAssetPreferences;
         const leaveOut = document.getElementById('dist-unused-files').checked;
         const unusedFiles = leaveOut ? 'all' : 'off';
+        const includeDemo = packageType === 'web' || document.getElementById('dist-include-demo').checked;
+        const downloadNwOnLaunch = document.getElementById('dist-download-nw').checked;
         prefs?.saveUnusedFiles(leaveOut, localStorage, prefs.distUnusedFilesKey(packageType));
 
         // Determine platforms
@@ -546,6 +568,8 @@ class DistEditorManager {
                     packWebFiles,
                     webRemoteUrl,
                     unusedFiles,
+                    includeDemo,
+                    downloadNwOnLaunch,
                     releaseBuild: false,
                     releaseHashManifestPath: process.env.RPG_REACTOR_RELEASE_HASH_MANIFEST ||
                         pathModule.join(appRoot, 'build-scripts', 'release-hashes.json'),
