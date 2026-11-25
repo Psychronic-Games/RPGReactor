@@ -51,6 +51,7 @@ Guides for authoring with the engine, the current verified state, and maintainer
 
 ## Maintainers
 
+- [Writing the public guides](WRITING-GUIDES.md): who the guides on rpgreactor.org are for, how a page is shaped, and what stays out of them (history, status, verification).
 - [Release checklist](RELEASE-CHECKLIST.md): clean validation, signed candidates, GitHub and itch publication, rollback.
 - Changelogs are one file per release: [`changelog/`](../changelog/) is the release body (keep it short), [`editor/changelog/`](../editor/changelog/) holds contributor detail. The `CHANGELOG.md` beside each folder is its index. A new cycle adds `<version>.md` in both, titled `# RPG Reactor <version> (in development)`, and its line at the top of both indexes.
 

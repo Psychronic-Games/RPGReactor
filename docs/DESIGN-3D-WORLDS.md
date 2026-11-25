@@ -1,414 +1,252 @@
 # Building 3D worlds from 2D tilesets
 
-Written 2026-08-01; implementation status reviewed 2026-09-29. Everything the
-phasing table lists has shipped, in a different shape from the proposal: the
-Block primitive became the Build bar's **pieces and shapes**, "structures:
-draw once, stamp anywhere" became **blueprints** (`3d/Structures/*.json`,
-stamped from the bar), and direct manipulation is the bar's select, box-select,
-drag, turn and specs panel. The height brush was built and removed; rolling
-ground is the **3D-T** terrain brushes instead. Where each of these lives, and
-what checks it, is in [AUTHORING.md](AUTHORING.md); the verified state is in
-[STATUS.md](STATUS.md).
+RPG Reactor can draw an ordinary RPG Maker map in 3D. The map stays a valid 2D map: what each tile becomes in 3D is set once per tileset, and the rest is worked out from how the map is painted. This page covers turning a map 3D, classifying a tileset's tiles, how walls, roofs, gates and forests are built from them, where the 3D data is stored, and how a 3D map is lit.
 
-The proposal sections below preserve the original problem analysis and intended
-authoring model. They are not a list of currently available tools. The phasing
-table, current data contract, and lighting section state what exists now.
+For the Build bar's pieces and shapes, blueprints, terrain brushes, water and foliage painting, see [Authoring a world](AUTHORING.md).
 
-## Original diagnosis and proposal (2026-08-01)
+## Making a map 3D
 
-The 0.96.0 renderer inferred shapes from two-dimensional tiles. The following
-problems motivated explicit shape/material authoring. Wall faces, roof pairing,
-and Panels have since been implemented; the height-brush proposal was dropped.
+1. Open the map's **Map Properties** and turn on **3D**. This writes `<3d>` into the map's note.
+2. Open **Database › Tilesets**, choose the map's tileset and switch to the **3D Shape** mode.
+3. Pick a tool from the **3D tool** palette (for example **Scenery**) and drag a rectangle across tiles on the sheet. A click sets a single tile.
+4. Return to the map. Its 3D view rebuilds with the new classes.
 
-### Problems in the original renderer
+A tileset that has never been classified draws flat: every tile lies on the ground. To get a starting point from the maps you have already painted, see [Generating classes from your maps](#generating-classes-from-your-maps).
 
-Not the rendering. The rendering does what it was told; it is being told too
-little, and guessing the rest.
+A map's sidecar (`MapNNN.r3d.json`) can also set its mode. The `<3d>` note is the switch: without it the map is 2D whatever its sidecar holds, and with it the sidecar can still set `"mode": "2d"`.
 
-**A prop with a facing is drawn as a billboard.** Anything on A5 or B–G that
-stands becomes a camera-facing cut-out (`uprightObjects` → billboard group).
-That is correct for a rubbish heap, a bush or a boulder, which look much the
-same from any side. It is wrong for a gate, a door, a signpost or a shopfront,
-which have a front — and the failure is not subtle, because the object rotates
-to follow the camera and a gate you were walking *through* turns to face you.
+## Tile classes
 
-**A building is one plane.** A wall run emits a single quad at the southern end
-of the run (`zFace = run.southY + 1`), facing south. From the north a building
-is inside-out; from the east or west it is a line. The 0.96.0 note calls this
-"walls raise the ground into a mass", which is true of A1–A4 terrain going
-through the scenery path, but the wall-run path is still one south-facing
-plane.
+Each tile in a tileset has one 3D class. A tile is the same kind of thing wherever it is painted, so the class is stored per tileset, not per map.
 
-**There is no way to say what a thing is.** The classification file records four
-classes — Flat, Upright, Scenery, Foliage — which describe *how a tile behaves*,
-not *what shape it is*. There is no vocabulary for "this is a box two tiles
-tall whose top is that roof tile", so there is no way to author one.
+| Class | What it builds | Use it for |
+| --- | --- | --- |
+| **Auto** | No class. The tile lies flat. | anything not yet classified |
+| **Flat** | A flat quad on the ground | floors, roads, water, painted markings |
+| **Upright** | Part of a standing picture that turns to face the camera | buildings drawn as one picture, statues, props seen from any side |
+| **Scenery** | Raises its cell one tile into a solid mass; the sides take wall art | walls, cliffs, building shells, mesas |
+| **Foliage** | One standing cut-out per cell; the ground under it stays flat | forests, mountain ranges, bushes |
+| **Panel** | A thin standing plane with a fixed facing | gates, doors, signs, fences, banners |
 
-The through-line: the tileset says what art exists, the map says where it was
-painted, and nothing anywhere says what any of it *is in three dimensions*.
+The palette has more tools than classes:
 
-### Proposed separation of massing and dressing
+| Tool | What it does |
+| --- | --- |
+| **Select** | Selects a tile to preview it in 3D, without changing it |
+| **Flat**, **Upright**, **Scenery**, **Foliage**, **Panel** | Paints that class |
+| **Auto** | Removes the class |
+| **Clear** | Removes everything set on the tiles: class, object, stand-in and roof |
+| **Object** | Groups a rectangle of tiles as one object (see [Standing pictures and declared objects](#standing-pictures-and-declared-objects)) |
+| **Role** | Inside an object, switches cells between standing and lying flat |
+| **Roof** | Pairs a wall with the roof that caps it (see [Walls and roofs](#walls-and-roofs)) |
 
-**Separate massing from dressing.**
+The **Key** lists the marks the sheet shows for each class, object, flat role and roof pairing. The **3D preview** beside it shows what the selected tile becomes.
 
-- **Massing** is the built volume of the world: ground, terraces, cliffs,
-  building shells, walls. It comes from a height field, which already exists —
-  `sidecar.elevation`, one number per cell. Painted, not inferred.
-- **Dressing** is what sits on the massing: props, doors, gates, furniture,
-  foliage. Placed per cell, with a shape and a facing.
+An autotile (A1–A4) has 48 shapes, one per corner arrangement. Its class is set once for the whole kind, and every shape uses it.
 
-Today both are inferred from the same signal (impassability), which is why a
-crater stands up like a rock and a gate spins like a bush. Separating them is
-most of the fix, and it costs little because the height field is already in the
-sidecar and already read by the renderer.
+## Walls and roofs
 
-### Proposed primitive set
+A **Scenery** cell rises one tile above the ground under it (plus any elevation painted on the map). Side faces are built only where a neighbour is lower, so a block of wall is solid and the corridors cut through it are open floor.
 
-Five shapes, replacing the current four classes. A tile is assigned one, once,
-per tileset.
+When the cell holds a wall autotile (A3, or an A4 wall row), its sides take that wall's art:
 
-| Shape | What it is | Right for |
-|---|---|---|
-| **Ground** | a flat quad on the cell | floors, roads, water, painted markings |
-| **Mass** | the cell's ground raised to its height; sides take wall art, top takes roof art | terrain, cliffs, building shells, city blocks |
-| **Block** | a free-standing box within the cell, with its own height and per-face art | crates, plinths, low walls, furniture |
-| **Panel** | a thin upright quad with a real facing and a little thickness | gates, doors, signs, fences, banners |
-| **Billboard** | a camera-facing cut-out | trees, bushes, heaps, rocks, anything amorphous |
+- The art repeats once per tile of height, so a three-tile wall shows three courses.
+- Each course takes the end caps its own edges need: capped at the top of the mass and where the wall ends along that face, open where the wall carries on.
 
-At proposal time, Mass, Billboard, and Ground already existed; Block and Panel
-were new work. Panel is implemented; Block shipped as the Build bar's pieces and shapes in 0.98.7.
+A wall autotile is a picture of a wall's face and has no top. The top of a raised wall takes a roof instead:
 
-A Panel is not a billboard with rotation disabled — that was tried before
-0.96.0 and abandoned because a fixed plane vanishes edge-on. It vanishes
-because it has no thickness. Give it one (a tenth of a tile is enough), cap the
-edges by sampling a column of its own art, and edge-on it reads as a gate seen
-side-on, which is what it should look like.
+- **A4** pairs every wall with the roof kind directly above it on the sheet. Nothing needs setting.
+- **A3**, or any sheet that keeps its roofs elsewhere: choose the **Roof** tool, click the wall, then click the roof that covers it. The roof must be an autotile (A1–A4). Click the wall again to clear the pairing.
 
-## Where facing comes from
+Without a roof, a raised wall shows its own art on top. Neighbouring cells at the same height with the same roof join into one continuous roof.
 
-This is the part that decides whether the system is pleasant or a chore. Four
-sources, tried in order; the author only ever touches the last one.
+## Standing pictures and declared objects
 
-1. **Autotile shape.** A wall autotile's shape index *is* an exposed-face mask,
-   already stored in every wall tile on every existing map. From
-   `calculateWallAutotileShape`, verified against MZ-authored maps:
+**Upright** tiles stand up as cut-outs that turn to face the camera. A column of Upright tiles is read the way the 2D map draws it: the bottom tile meets the ground and the tiles north of it are the picture's upper rows. The whole column stands as one picture as tall as the column.
 
-   | bit | value | meaning |
-   |---|---|---|
-   | 0 | 1 | no neighbour west |
-   | 1 | 2 | no neighbour north |
-   | 2 | 4 | no neighbour east |
-   | 3 | 8 | no neighbour south |
+Each painted placement stands on its own bottom row. A picture painted from separate pieces, such as a gateway whose posts start lower than the sign band they carry, can therefore stand at two different depths, and the pieces drift against each other as the camera moves.
 
-   `WALL_AUTOTILE_TABLE` has exactly 16 entries because a wall shape is decided
-   by four neighbours, one bit each. So every wall cell on every map already
-   states which of its sides face open air — precisely what is needed to
-   texture a box and skip its interior faces. It needs no authoring, no new
-   data and no migration: the information has been sitting in the map files all
-   along, and the renderer currently reads one bit's worth of it (the south
-   face) and discards the rest.
+To tell the builder which tiles are one picture, declare an object:
 
-   One honest caveat: the bits mean "no neighbour *of this kind*", not "exposed
-   to air", so a wall meeting a different wall kind reads as exposed. For
-   texturing a face that is almost always right — the two kinds are different
-   materials and the seam belongs there — but it is a guess at a corner where
-   an author butted two building styles together.
+1. Choose the **Object** tool and drag a rectangle over the picture on the sheet. Shift-drag extends an object that is already declared.
+2. To keep part of it on the ground (a pad, an apron, a shadow), choose **Role** and click those cells. A cell marked flat lies on the ground even when its tile's class says it stands.
 
-2. **The wall it is set into.** A gate in a wall faces the way the wall faces.
-   A door in a shopfront likewise. When a Panel's cell abuts a Mass cell, take
-   the Mass face's normal.
+Objects can be declared only on the picture-tile sheets: A5 and B–E. An autotile describes itself through its class instead.
 
-3. **The open side.** Failing both, face the direction with the most passable
-   neighbours — the side you can approach from.
+## Forests and ranges
 
-4. **Authored.** A facing handle in the 3D view: select, press a key, it turns
-   ninety degrees. Stored per placement in the map sidecar.
+A **Foliage** cell stands one cut-out on the cell and leaves the ground under it flat. The cut-outs are scattered a little within their cells, the same way on every rebuild, so a wood does not stand in rows.
 
-Rules 1 and 2 cover the overwhelming majority and cost the author nothing. That
-is the difference between "3D works" and "3D is a second map to maintain".
+The cut-out shows the art the tileset draws for one lone cell of that terrain:
 
-## Per-face art
+- For an autotile this is its lone-cell shape (shape 46): a single tree for a forest, a single peak for a range. Nothing needs setting.
+- A B–E tile shows its own art unless it has a **stand-in**: another tile, or a block of tiles, whose art the cut-out uses. Stand-ins are set in `Tilesets.r3d.json` (`standIns`, see [Tilesets.r3d.json](#tilesetsr3djson)) or by the [class generator](#generating-classes-from-your-maps); the tileset editor has no tool for them.
 
-A Mass or Block needs art for faces the tileset never drew as such. Extend the
-classification store — which already has a `standIns` map for "this tile takes
-its picture from that tile" — into a small **material** per tile:
+## Gates, doors and signs
 
-```
-material: { top: <tileId>, side: <tileId>, edge: <tileId> }
+A **Panel** stands still and faces one way, so a gate you walk through does not turn to face you. It is a box 0.12 tiles deep with the art on both faces, and its thin edges take a three-pixel strip of the same art, so seen edge-on it reads as a gate seen from the side. A column of Panel tiles stacks from the ground into one panel.
+
+A panel's facing is worked out from what is built up (higher than the panel's ground) around it:
+
+| Built up around the panel | Faces |
+| --- | --- |
+| East and west only (a gap in an east–west wall) | south |
+| North and south only (a gap in a north–south wall) | east |
+| East but not west | west |
+| West but not east | east |
+| North but not south | south |
+| South but not north | north |
+| Nothing | south, the direction RPG Maker art is drawn from |
+
+## Events on a 3D map
+
+- An event whose graphic is a tile takes that tile's class. A shopfront placed as an event stands as a shopfront.
+- An event that stands on a cell where art was stood up is drawn against that art, at the art's depth and height.
+- `<3d ground>` (or `<no 3d object>`) in an event's note keeps it on the ground, never on the standing art at its cell. Use it for a character that stands still where a building was painted.
+
+Events, actors, enemies, weapons, armors and items can also carry a 3D model (GLB, OBJ and other formats, from `3d/<folder>/source`). A model's pose and facing are stored in `MapNNN.r3d.json` or `Database.r3d.json`; its parts, pivots, rig and animations in the model's own `model.json`. Models block movement by their footprint and sweep it as they turn. Weapon and item models are held in the hand by Action Sequence steps in Battle Rooms. An armor or accessory whose model is a Prop Builder wearable is worn by a rigged humanoid on the map and in battle. Weapons are not drawn on map characters.
+
+## Generating classes from your maps
+
+A script reads how a project's maps are painted and writes a classification for every tileset they use:
+
+```bash
+node editor/build-scripts/derive-tileset-3d-classes.cjs "path/to/project" --dry-run
+node editor/build-scripts/derive-tileset-3d-classes.cjs "path/to/project"
 ```
 
-Absent entries fall back, in order, to: the paired roof (derivable on A4, where
-a wall kind's roof is the kind eight rows above it), the tile's own art, and
-finally a shade of the tile's average colour. The wall-top problem in the
-handoff is this feature's first customer.
+`--dry-run` prints the counts per tileset without writing. What it decides:
 
-## Authoring proposal and current disposition
+- **Autotiles by sheet.** A1 water is Flat. A3 and A4 walls are Scenery. An A2 ground or A4 roof tile is Flat, unless it is impassable or drawn above characters (☆): then it is Foliage, a forest or a range of peaks rather than a raised slab. An A5 tile is Flat, or Scenery when impassable or ☆.
+- **B–E tiles by how they are painted.** A tile painted as part of a small set of tiles repeated over an area is terrain (Foliage), whatever its flags; a tile that reads as terrain in a quarter of its uses is terrain everywhere. The rest are props: a block of prop art stands Upright when any of its tiles is impassable or ☆, and lies flat otherwise.
+- It also writes a declared object for each rectangular block of standing prop art, and stand-ins for terrain tiles.
+- Only tiles painted on a map that uses the tileset are classified.
 
-Four tools were proposed. The height brush was built and removed; the other
-three shipped in 0.98.7 as the Build bar, blueprints and the bar's selection
-tools, described in [AUTHORING.md](AUTHORING.md).
+The script writes `data/Tilesets.r3d.json` from scratch, so roof pairings and hand-made changes are lost. Run it first, then refine the result in the tileset editor.
 
-**1. A height brush, in the map editor (removed).** The proposal was to paint elevation the way tiles are
-painted: a number, a brush size, drag to raise. The 3D view updates live. This
-is the single highest-value tool in the plan — with Mass tiles and derived
-facing, painting height is enough to build a city, and it is the literal answer
-to "build in 3D using the tiles".
+## Where the 3D data lives
 
-**2. Structures: draw once, stamp anywhere (shipped as blueprints, 0.98.7).** A structure is a named,
-multi-cell 3D object defined against a tileset — footprint, height per cell,
-shape per cell, art per face. Define "guard tower" once; stamp it forty times.
-
-The compatibility trick that makes this safe: **stamping writes both.** It
-writes ordinary tiles into `Map###.json` — so the map is a valid 2D map, the
-passability is real, the events work, RPG Maker itself can open it — *and* an
-entry into `Map###.r3d.json` recording that those cells are one structure. The
-2D map is not a lossy shadow of the 3D one; it is the same map, and the sidecar
-says how to read it in three dimensions.
-
-**3. A shape mode in the tileset editor.** Tileset classes, Panels, per-face
-materials, and roof pairing exist; the Block primitive shipped as the Build bar's pieces and shapes (0.98.7). This is the once-per-tileset
-setup that everything else rests on.
-
-**4. Direct manipulation in the 3D view (shipped, 0.98.7).** Models, events and
-placed pieces have transform controls; the Build bar selects, box-selects,
-drags, turns and paints pieces in place, and a selected shape wears the same
-arrows, rings and size cubes the models do.
-
-## Current data and compatibility
-
-Reactor retains RPG Maker's map grid and database organization. Its 3D geometry,
-model bindings, and poses primarily live in sidecars:
+The map grid and the database stay as RPG Maker stores them. The 3D data is kept in sidecar files beside them:
 
 ```text
-Tilesets.r3d.json     tile classes, materials, and tileset object definitions
-Map###.r3d.json       room, camera, lights, props, event poses, and map 3D data
-Database.r3d.json     actor/enemy/weapon/armor/item model bindings
-3d/Structures/*.json  blueprints (buildings and plans), stamped onto maps
-3d/<folder>/model.json      model parts, animations, and named effects
-3d/<folder>/model.rig.bin   authored rig data when present
+data/Tilesets.r3d.json       tile classes, stand-ins, declared objects and roof pairings
+data/MapNNN.r3d.json         room, camera, lights, props, event poses and other 3D map data
+data/Database.r3d.json       actor, enemy, weapon, armor and item model bindings
+3d/Structures/*.json         blueprints (buildings and plans), stamped onto maps
+3d/<folder>/model.json       a model's parts, animations and named effects
+3d/<folder>/model.rig.bin    its rig data, when it has one
 ```
 
-Reusable structures are the blueprints in `3d/Structures`, described in
-[AUTHORING.md](AUTHORING.md). New sidecars do not imply that
-all stock JSON is byte-identical: the editor can store a `<3d>` note marker and
-`System.json.startDirection`, and other Reactor features have optional stock-data
-extensions. Saving a project again in RPG Maker may discard extensions it does
-not preserve.
+### Tilesets.r3d.json
 
-- Three.js loads on demand. A plain 2D game does not need the 3D library;
-  opening a model preview in the editor can still load it.
-- Camera modes are fixed HD-2D, top-down, isometric, third person, and first
-  person, with authored overrides and event-driven transitions.
-- Model props become runtime model-bound events with generated IDs, sharing
-  character facing and model collision. Height and swept footprints extend
-  movement/passability; the game logic is no longer wholly untouched by 3D.
-- Named effects can be animations, video/image surfaces, or lights, anchored to
-  a model part or bone. In-world animation/video surfaces use scene depth and
-  model-relative placement. They are not merely sprites over the finished frame.
-- Rooms use floor, wall, and ceiling images and an optional sky; walls and ceiling face inward.
-- Stock RPG Maker ignores the sidecars and cannot reproduce Reactor's 3D
-  behavior. Ordinary map data remains readable.
-- PIXI still owns ordinary game windows, pictures, and plugin sprites. The
-  default Three.js viewport shares its WebGL context and must restore state
-  before PIXI draws; a canvas-copy fallback remains.
-- Renderer-replacing plugins need individual compatibility handling. Running a
-  plugin stack on one project is not a blanket guarantee that every renderer
-  override composes with a 3D map.
+```json
+{
+  "version": 1,
+  "tilesets": { "3": { "4352": 3, "1544": 2, "1600": 5 } },
+  "standIns": { "3": { "120": [200, 2, 2] } },
+  "objects": { "3": [ { "tile": 64, "w": 3, "h": 4, "roles": "SSSSSSSSSFFF" } ] },
+  "materials": { "3": { "4352": { "top": 2816 } } }
+}
+```
 
-## Phasing
+Every section is keyed by tileset ID.
 
-Ordered by payoff per unit of work, not by dependency. Each step is shippable.
+| Key | What it holds |
+| --- | --- |
+| `tilesets` | Tile ID → class: `1` Flat, `2` Upright, `3` Scenery, `4` Foliage, `5` Panel. A tile with no entry is Auto. An autotile is stored once at its kind's first ID (shape 0). |
+| `standIns` | B–E tile ID → the tile whose art its Foliage cut-out shows: a tile ID, or `[topLeftTile, width, height]` for a block of tiles. |
+| `objects` | Declared objects: `tile` is the top-left tile on the sheet, `w` and `h` its size in tiles, and `roles` one letter per cell, row by row: `S` stands, `F` lies flat. |
+| `materials` | Wall kind → `{ "top": roofTileId }`, the roof set with the **Roof** tool. |
 
-| # | Work | Buys | Status |
-|---|---|---|---|
-| 1 | **Faces from autotile shape** — extrude wall runs into boxes, texture the exposed sides | Every existing building stops being one plane. No authoring, no new data, no UI. Largest single improvement available. | **Done** |
-| 2 | **Per-face material + A4 roof pairing** | Wall tops stop wearing their own face art. Closes handoff limitation 1. | **Done** |
-| 3 | **Panel shape with thickness and derived facing** | Gates, doors and signs stop chasing the camera. Closes the reported bug. | **Done** |
-| 4 | ~~Height brush in the map editor~~ | Built, then removed: nothing on a real 3D map used it, because the massing comes from the tileset's 3D classes. | Dropped |
-| 5 | **Block shape** | Crates, plinths, furniture — the small stuff. | **Done** as pieces and seventeen shapes in the Build bar (0.98.7), plus rocks (0.98.9); furniture pieces are queued |
-| 6 | **Structures: define, stamp, place** | Building a world becomes fast rather than possible. See *Where one structure ends* below. | **Done** as blueprints (`3d/Structures`, Database › Structures, Blueprint slot), plans of plans included (0.98.7) |
-| 7 | **Direct manipulation in the 3D view** | Select, box-select, drag, turn, paint and a specs panel for placed pieces; gizmos on models and events. | **Done** (0.98.7) |
-| 8 | **Lights as 3D lights** | A lantern becomes a sphere, a torch a cone. | **Done** |
-| — | **Event and database meshes** (sidecar, not a tileset class) | An event, actor, enemy, weapon, armor, or item can carry a GLB/OBJ/… from `3d/<folder>/source`. Pose and facing live in `Map###.r3d.json` / `Database.r3d.json`; parts, pivots, rigs, and animations in the model's own `model.json`. Footprint collision, turn sweeps, and per-pixel character depth are done. Weapon and item bindings are drawn in the hand by Action Sequence steps in Battle Rooms. An armor or accessory whose model is a Prop Builder wearable is worn by a rigged humanoid on the map and in battle (`Reactor3D.Worn`); weapons on map characters are not drawn. | **Implemented; weapons on the map open** |
+A project without the file draws every tile flat. A file that cannot be read is ignored.
 
-Steps 1–3 are corrections to what exists and touch the runtime almost
-exclusively. Steps 4–7 are new authoring surface and are mostly editor work.
+### Wall shapes
 
-The first proposed cycle was 1, 2 and 3 (now completed): they need no new UI, no new file
-format beyond the material map, and between them they fix every specific
-complaint on record — the gate that follows the camera, the building that is a
-single plane, and the wall wearing its own face as a hat.
+A wall autotile's shape (0–15) records which of its four sides have no neighbour of the same wall kind. The builder reads it to decide where a wall's faces and end caps go.
 
-## Where one structure ends
+| Bit | Value | Side with no neighbour |
+| --- | --- | --- |
+| 0 | 1 | west |
+| 1 | 2 | north |
+| 2 | 4 | east |
+| 3 | 8 | south |
 
-The hardest unsolved question, and the one that ate a day. It is recorded here
-because the answer is not another rule.
+## Compatibility with RPG Maker
 
-A tileset object says "this rectangle of the sheet is one picture". Nothing
-anywhere says how many were stacked to build a thing, or which way a picture's
-rows run. A three-tile pole repeated twice is a six-tile pole, and the tile data
-cannot tell that from two poles. A cooling tower drawn in three-quarter view has
-rows that are partly footprint and partly height; standing all of them up makes
-a sixteen-tile wall out of a building.
+- Stock RPG Maker ignores the sidecars and draws the map in 2D. The map data stays readable.
+- Some RPG Reactor features add optional data to the stock files, such as the `<3d>` note and `System.json`'s `startDirection`. Saving the project again in RPG Maker can drop additions it does not keep.
+- Three.js loads only when needed. A 2D game does not load it, although opening a model preview in the editor can.
+- Camera modes are HD-2D, top-down, isometric, third person and first person, with overrides set per map and transitions driven by events.
+- Model props become events with generated IDs at run time. They share character facing and model collision, and their height and footprint take part in movement and passability.
+- A model's named effects can be animations, image or video surfaces, or lights, anchored to a part or a bone. Animations and video surfaces drawn in the world are depth-tested against the scene, not drawn over the finished frame.
+- Rooms use floor, wall and ceiling images and an optional sky; their walls and ceiling face inward.
+- PIXI still draws windows, pictures and plugin sprites. The Three.js view shares PIXI's WebGL context and restores its state before PIXI draws; a fallback copies the 3D canvas instead.
+- A plugin that replaces the renderer needs its own compatibility work. A plugin stack that runs on one project is no guarantee that every renderer override works with a 3D map.
 
-The builder therefore has to decide where one standing surface ends and the next
-begins, and that decision sets both the *depth* the art is drawn at and how far
-*up* each row sits. Get it wrong and the pieces of one wall land on different
-planes — which reads as art that will not line up and, worse, slides against
-itself as the camera pans, because two surfaces at different distances do not
-move together.
+## Lighting
 
-Five rules were tried on Moletown. Every one fixed a case and broke another:
+A 3D map is lit in three dimensions when any of these is true:
 
-| Rule | Fixed | Broke |
-|---|---|---|
-| Each placement on its own bottom row | everything except gateways | a gateway's sign band and its posts land two planes apart |
-| Join anything that touches | the gateway | standing art abuts standing art down a whole street, so the region walks to the map's southern edge and stands every wall thirty-eight tiles up |
-| Join east–west only | the gateway | a band still relays southward: rows 12–27 share rows with 20–40, which share rows with 34–50 |
-| Join pieces that start on the same row | bounded the runaway | posts start lower than the band they carry, which is what a post is for |
-| Join anything touching, bounded by the tallest art in the group | the gateway | swept a shopfront into the cooling towers below it and stacked it six rows up a wall that is not there — windows and counters came out skewed and displaced |
-| Join repeated placements of the *same* object | all nine signs on the map | chained through a shared object and took a shopfront's window grid out |
+- it has lights placed with the **Lighting** tool;
+- its ambient is darker than full daylight, or tinted;
+- a placed model's light effect is on;
+- its note has `<3d lights>`;
+- an **AmbientLight** command has set its ambient.
 
-What shipped is the first row: **each placement stands on its own bottom row**,
-because it is the only one whose failure is confined to a single sign rather
-than to whole buildings. The cost is one map, one sign, one tile of depth.
+`"lighting": { "enabled": false }` (or `true`) in the map's sidecar overrides all of these. A map at full white daylight with no lights draws unlit, as in 2D.
 
-The conclusion is that no rule over tile data survives this map, and the missing
-information is authorial. A map-level control — drag a rectangle, say "these
-cells are one object, footed here" or "these cells are a footprint, leave them
-down" — was built and proved out on the towers, then removed at the author's
-request to keep the tileset route clean. It is the answer if the tileset route
-stalls; the shape of it is in the history around this date.
+Lights come from:
 
-**How to tell whether a change here helps.** Not by screenshot. `Reactor3D` has
-`facadeAt(x, y)`, which reports the plane and lift a cell's art was built at,
-and `probeEvent(id)`, which reports where an event is being drawn and why. A
-structure whose cells report more than one plane is torn. The check that matters
-is a *walk*: drive the camera along both axes and watch a sign's top edge
-against the wall course it should meet — a gap that changes as you move is the
-defect, and a gap that holds is not.
+- lights placed on the map with the **Lighting** tool, stored in `MapNNN.r3d.json`;
+- light effects attached to models;
+- the supported lighting plugins, MV Nova Lighting and RaveLighting;
+- `Reactor3D.setLights(lights)`, for a plugin. It takes a list that lasts until the next call and is not saved. Each entry is `{ type, x, y, height, radius, colour, intensity, angle, yaw }`, with `x` and `y` in map cells and `radius` in tiles; only a position is required.
 
-## Current lighting in three dimensions
+The shader takes the 32 lights nearest the camera's focus, and skips those that cannot reach a cell. Point, spot, beam and sun lights are supported. Tiles, pieces and terrain are lit by distance. Models are also lit by which way each face points, using their normal maps where they have them, and a face turned away keeps some light so it never goes black.
 
-The original implementation drew flat light pools. The default volume path now
-packs the 32 lights nearest the focus (`SHADER_LIGHTS`) into shared shader
-uniforms, and a light grid (`LightGrid`) skips those that cannot reach a
-fragment's cell. `litMaterial` patches
-basic materials to evaluate `rrLight(worldPosition)` from distance, color,
-intensity, and point/spot/beam/sun shape. Tiles, room surfaces, models, and character
-surfaces receive this field. Tiles, pieces and terrain are lit by distance
-alone; models are also lit by which way each face points (`MODEL_FACING`, on by
-default: a wrapped N·L term with a floor of 0.3, bent by the model's normal map
-where it has one). The old flat path remains an explicit alternative.
+The older flat light pools are still available: set `"lighting": { "mode": "flat" }` in a map's sidecar, or `Reactor3D.LIGHT_MODE = "flat"` for every map.
 
-Native map lights, supported plugin adapters (MV Nova Lighting and RaveLighting),
-and model-attached light effects supply the field. `Reactor3D.setLights(lights)`
-accepts a transient external list; it does not save or author map-sidecar lights.
-The current implementation and normalization are in `runtime/reactor_3d_lighting.js`;
-use the native Lighting tool and effect editor for persistent authored lights.
+### Shadows
 
-Shadows use one static and one dynamic depth atlas. Each assigned light gets
-six face tiles in a row. Full quality provides 8 static rows and 1 moving-caster
-row at 512 pixels per face; weak quality provides 4 and 1 at 256
-(`SHADOW_QUALITY`). A sun casts through two orthographic cascades in a band
-under the rows instead (`SUN_SHADOW_MAP`). A light's casting
-flag makes it eligible, not guaranteed: row and triangle budgets still apply.
-Rows prioritize light incident on the player, skip empty faces, and refresh
-when relevant casters or lights move within per-frame limits. Model effect
-lights exclude their carrier from their own passes to avoid blocking the light
-at its source. The two compare-mode textures are unbound before PIXI draws.
+A light can be set to cast shadows. Each casting light takes a row of six shadow faces in a shared atlas:
 
-This is shared rendering infrastructure: the game, map editor, and database
-previews use related materials and light state, but own different viewport and
-resource lifecycles. A successful shader/source test alone cannot establish
-that their displayed results agree. See [current validation limits](STATUS.md).
+| Shadow quality | Static rows | Moving-caster rows | Size per face |
+| --- | --- | --- | --- |
+| Full | 8 | 1 | 512 px |
+| Weak | 4 | 1 | 256 px |
 
-### Historical approach: flat pools
+A sun casts through two cascades that follow the focus instead of a row. Casting makes a light eligible for a row, not certain to get one: rows go first to the lights that reach the player. Rows are redrawn when the casters or lights in them move. A model's own light effect does not shadow the model that carries it.
 
-The first light implementation avoided creating a `THREE.PointLight` for every
-plugin lamp. It drew ground quads and applied ambient-only dimming to cut-outs;
-solid geometry used `MeshLambertMaterial`. That description explains the initial
-choice and the retained flat mode, but it does not describe today's default
-volume shader or atlas shadows.
+## Placing models and lights
 
-## What this does not attempt
+**Models.** Place models from the Build bar's **Models** group: **Select**, **Remove**, the **Library** (the model picker), then the models chosen this session and those already on the map. **Build › Select** on a placed model switches the bar to Models with that model picked up. The side panel holds the prop's cards: model selection, **Placement**, **Transform** and **Playback**. **Animations** and **Effects** are searchable lists with checkboxes; several effects can run together.
 
-- **Sloped or curved terrain from tile primitives.** Tile-derived terrain uses
-  boxes and quads; rolling ground is the terrain brushes' corner heights, rock
-  pieces make cliffs, and imported models can have arbitrary geometry. This
-  proposal does not add a general terrain modeller.
-- **3D battles from tiles.** A bound enemy or actor renders as a live 3D
-  battler on its sprite (0.98.3); 3D battlefields are Battle Rooms, described
-  in [BATTLE-PRESENTATION.md](BATTLE-PRESENTATION.md), not built from the
-  tileset.
-- **Per-vertex authored meshes from tiles.** If a project needs a genuine model,
-  the answer is a model — now supported through the event and database
-  bindings above — not a tileset.
+**Lights.** The **Lighting** tool's tray has twelve presets: Spot, Candle, Lamp, Neon, Alarm, Screen, Torch, Laser, Streetlamp, Compound Light, Fluorescent and Sun. Choose a preset, then click or drag on the map to place it; Escape cancels. A light's settings are grouped into **Light**, **Position**, **Rotation**, **Animation** and **Grouping** cards. The ambient slider sets the map's ambient brightness and tint; a new map starts at Day (full brightness, white).
 
+A compound fixture, such as Streetlamp, is several ordinary Point, Spot and Beam lights linked by a shared `compoundId` and `compoundName`. The light list shows the fixture once. Its **Components** section adds and removes parts and chooses which part the light controls edit. Dragging the fixture moves every part together; duplicating or deleting it keeps the parts' relative placement. In the game each part is an ordinary light with its own type, animation and settings, so tag-based light commands still reach it.
 
-### Navigation and model inspector refinements (2026-09-05)
+Delete or Backspace removes the selected light or model, and Undo restores it.
 
-Click-to-move picks the visible ground plane in perspective, including painted
-elevation. Its destination marker lies horizontally on that ground and is owned
-by the map scene; switching to a 2D map restores the flat marker. First/third-person
-mouse capture retains the initial ground click; subsequent locked clicks aim
-through the screen center. Manual movement cancels an active route. Holding a
-stationary pointer does not retarget as the camera follows.
+## Moving around a 3D map
 
-Player click routes cache their steps after finding the goal and check collision
-before each step. Moving obstacles, changed destinations, map changes and an
-unexpected player position cause a new search. Searches have a longer player
-horizon with a bounded expansion count; NPC search limits remain unchanged. This
-reduces repeated work and route changes, without replacing grid movement itself.
-The Demo movement plugin no longer stops on a tile adjacent to the destination.
+- **Click to move** picks the ground the pointer is over, including raised ground, and walks there. The route is checked for collisions step by step and searched again when something blocks it. Pressing a direction cancels the route.
+- In first and third person with the mouse captured, the first click picks the ground under the pointer; later clicks aim through the centre of the screen.
+- In isometric view, directions follow the camera's turn. At the default 45-degree view, Up moves north-east and Up + Right moves east. WASD follows the same mapping.
 
-Isometric keyboard/gamepad directions rotate through the displayed camera yaw:
-at the default 45-degree view, Up advances east/north together, and Up+Right
-advances east. WASD follows the same mapping. Fixed and top-down controls keep
-their existing behavior.
+## Checking where art was built
 
-Models are placed from the Build bar's Models group: Select, Remove (the
-Eraser), the Library (the model picker), then the models chosen this session
-and those already on the map as picture slots. Build › Select on a placed model
-turns the bar to Models with it picked up. The side panel holds the prop's
-cards (model selection, Placement, Transform, Playback), Transform open first;
-they open one at a time and the action buttons stay at the bottom. Animations and Effects use searchable dropdowns with multiple checkboxes; hidden
-search results retain their selection. Animations preserve the model's declared
-order and effects can run together. Escape, outside clicks and leaving the tab
-close the dropdown. Transform changes remain synchronized with the placement
-fields so later playback edits do not restore old size or position values.
-Rigging spheres use half their previous radius, with a 10-pixel selection radius.
+Two console functions help when something stands in the wrong place:
 
-Model-prop input is rebound when map canvases change. The selected palette tool
-is restored after the map and event managers bind the new map; Events and the
-models tool keep separate pointer ownership. Returning to a regular tileset restores painting.
-Global Delete/Backspace routing gives the active Lights or models tool priority over
-the map tree, including repeated presses after deletion. Form fields and modal
-editors keep their own keys. Model and light deletion use their existing undo histories.
-The Lights property groups (Light, Position, Rotation, Animation, Grouping) are
-collapsible cards with accent-strip headers; the open group survives field edits.
+- `Reactor3D.facadeAt(x, y)` returns the depth (`z`), footing (`height`) and lift at which a cell's art was stood up, or `null` if it stayed on the ground. Cells of one structure that report different depths are torn apart.
+- `Reactor3D.probeEvent(id)` reports where an event is drawn and why: the tiles under it and their classes, its height, and the camera it is projected through. Leave out the ID for the player.
 
-Lighting preset buttons use angular SVG housings and colored emitters. Choosing
-a preset arms placement and names the pending type in the status text; only a
-click or completed drag over exposed map content creates a record. Drops over
-the Lighting panel or other editor surfaces are cancelled. Escape, closing the
-tool, and changing maps cancel pending placement. The panel refreshes map-local
-selection, list, ambient controls, and pointer bindings in both 2D and 3D views.
-Ambient changes synchronize the slider value, filled rail, percentage, and tint
-from the map's stored lighting block. New maps and the generated starter map
-store Day (1.0 brightness, white tint) in their sidecar; existing authored
-lighting and legacy runtime defaults are preserved.
+Check a fix by moving the camera along both axes: a gap that changes as the camera moves is a depth problem; a gap that stays the same is in the art.
 
-The light tray contains twelve presets in three rows of four, including Compound
-Light and Fluorescent. Compound fixtures contain ordinary Point, Spot, and Beam
-light records linked by `compoundId` and a shared `compoundName`. The editor
-lists each fixture once; its Components section adds/removes parts and selects
-which part the normal light controls edit. Editing a component's position changes
-that component; dragging a fixture or its translation arrows moves every part by
-the same delta. Whole-fixture duplicate/delete preserve relative placement and
-remain undoable. New Streetlamp placements use this fixture grouping too.
-The runtime receives the existing flat native-light records, so each component
-retains its independent type, animation, attachment, and settings. Shared tags
-remain available for existing light-event commands; fixture membership is separate
-from tags and survives tag edits. New Fluorescent presets use a cool white point
-light with seven-tile reach and subtle flicker.
+## Limits
+
+- Tile classes build boxes and flat quads only. Rolling ground comes from the terrain brushes, cliffs from rock pieces, and other shapes from models.
+- Battlefields are not built from tilesets. A bound actor or enemy draws as a 3D battler, and 3D battlefields are Battle Rooms; see [Battle presentation](BATTLE-PRESENTATION.md).
+- Each placement of Upright art stands on its own bottom row. A picture painted from several placements can stand at more than one depth unless it is declared as one object.
+- A wall that meets a different wall kind shows a face at the join, as if it met open air.
+- Stand-ins can only be set in the file or by the generator script.
+- Weapons are not drawn on map characters.

@@ -1,63 +1,99 @@
 # 2D structures
 
-Status: **built, 2026-11-22** (runtime 20261122.3). Tests: `structure-2d`, `image-layers-place`, `map-passage-overrides`. A 2D structure is the 2D side of Database › Structures: a building (or any piece of a map) made once on a phantom map and placed on 2D maps as often as wanted, beside the 3D structures in the same list.
+A 2D structure is a building, or any other piece of a map, that you build once and place on 2D maps as often as you like. It can mix tiles from any tilesets with pictures and videos, and it carries its own passability. Change the structure and every map it stands on follows. 2D structures are listed in **Database › Structures** beside the 3D ones.
 
-## What the owner asked for
+## Building a structure
 
-- Built on a phantom map, as a 3D structure is: Database › Structures › Build opens it, the map's own tools paint it.
-- Any mix of tilesets, and pictures, as layers on it.
-- Passability set right there, cell by cell: **X** (blocked), **O** (open) or **\*** (the character passes underneath: the cell's art draws over them, as a ☆ tile does). A structure of A3 pieces whose back a character walks behind is the case in point.
-- Passability set on the structure (on its phantom map, and on its page in the Database), and honoured wherever it is placed.
-- Placed on a real map as an object that keeps following its structure: change the structure's passability (or its art) in the Database and every map it stands on follows.
+1. Open **Database › Structures** and choose a structure. Turn its **3D** checkbox off to make it a 2D structure (switching clears what was built in the other kind). Click **Build**. The structure opens on its own plot, a map the size of the structure that is never saved as a map.
+2. Paint the plot with the map's own tile tools. The palette shows the tileset of the layer you are painting.
+3. Add layers with **+ Tiles** (a layer painted from another tileset), **+ Picture** (an image from `img/pictures`) or **+ Video**.
+4. Set passability with **Passability** (see [Passability](#passability)).
+5. Save. The structure is baked into two pictures that its placements draw.
 
-## The structure
+While a plot is open, the sidebar's map list shows the structure's parts instead: its layers, top first, then its videos and images. Tools a structure cannot keep (Build, Image Layers, events, terrain and playtest) are dimmed and say why when clicked.
 
-A record in Database › Structures with `dimension: "2d"`, in its file under `3d/Structures` beside the 3D ones:
+## Layers
 
-| Field | What it holds |
-|---|---|
-| `dimension` | `"2d"` |
-| `name`, `size` | Its name; `[width, height]` in tiles |
-| `layers` | Its layers, bottom first. A tile layer: `{ kind: "tiles", name, tilesetId, tiles }`, `tiles` the six map layers of the plot (`width × height × 6`, as a map's `data`). A picture layer: `{ kind: "picture", name, picture, at: [x, y], opacity }`, `picture` in `img/pictures`, `at` in pixels from the plot's corner. |
-| `passage` | `{ "x,y": "X" \| "O" \| "*" }`; a cell left out follows its tiles |
-| `surfaces` | Media surfaces on the plot, as a 2D map holds them |
-| `baked` | What a placement copies, written at each save: `{ below, over, cells }`: the names of the two pictures in `img/parallaxes/structures/` (one drawn below the characters, one above them), and every cell's passability worked out |
+The layer you are painting shows as tiles; the other layers show as pictures under or over it.
 
-Saving bakes the layers into the two pictures. A cell marked **\*** goes, with everything on it, into the picture above the characters, and so does a tile its own tileset marks ☆. Every other cell goes below. The pictures' names carry a hash of what they show (`Inn-3f9a2c-below.png`): a changed structure writes new files, and the maps it stands on take them the next time the editor applies it.
+- The panel beside the plot edits the chosen layer: its name, its tileset (chosen again from the tileset picker) or picture, its **X** and **Y** offset in pixels from the plot's corner, and its opacity.
+- Drag a row in the list to reorder the layers, or use its **▲** and **▼**. Its **✕** removes it, and its eye hides it while you paint. A hidden layer is still part of the structure.
+- A click on a video picks it up with handles to move, resize and warp it, and shows its settings in the panel. Changes are kept as you make them; a click elsewhere puts it down.
+- **Move Everything** shifts the whole structure one tile in any direction: every tile layer, picture, passability mark and video. It asks first if part of the structure would leave the plot.
 
-Each cell's passability is worked out at the save: **X** blocked, **O** and **\*** open; a cell with no mark follows its tiles by their own tileset's flags (the top tile that decides, as `Game_Map.checkPassage` reads them). A cell with nothing on it leaves the map's own passability alone.
+## Passability
 
-## The phantom map
+**Passability** turns clicks on the plot into marks, shown over the plot as the Passage view shows them:
 
-The plot is a 2D map of the structure's size, never saved as a map. While it is open, the sidebar's map list becomes the structure's parts (its layers, top first, then its videos and images), the map's events go, and the map's own tools that the structure would not keep (Build, Image Layers, events, terrain, playtest) are dimmed and refused with a note (`main.workshopRefusal`).
+| Mark | Meaning |
+| --- | --- |
+| **X** | Blocked |
+| **O** | Open |
+| **\*** | Open, and the cell's art draws over characters, as a ☆ tile does. Use it where a character walks behind part of the structure. |
+| **Sides** | A click near a cell's edge blocks that side; a second click opens it again. A step across a blocked side is refused in both directions. |
+| none | The cell follows its tiles |
 
-- The layer being painted is the plot's own tiles, with its tileset in the palette. The other layers show as pictures under or over it.
-- **+ Tiles** opens the tileset picker (`TilesetPicker.js`: every sheet of the tileset selected) and adds a tile layer with the one chosen; **+ Picture** opens the picture picker (`img/pictures`); **+ Video** opens the video picker and lays the one chosen on the plot. A click on a video takes it up with its handles (move, resize, warp), its settings in the panel; every change is kept as it is made, and a click away puts it down.
-- The panel beside the plot edits the chosen layer: its name, its tileset (chosen again from the tileset picker, the plot shown with the new one at once), or its picture (chosen again from the picker), X and Y (pixels from the plot's corner) and opacity. The list orders the layers: a row is dragged to a new place, or moved with its ▲ ▼; its ✕ removes it and its eye hides it while painting.
-- **Move Everything** shifts the whole structure a tile in any direction: every tile layer, every picture, the marks and the videos (asking first when part of it would leave the plot).
-- **Passability** turns the plot's clicks into marks: **X**, **O**, **\***, **Sides** (a click near a cell's edge blocks that side, again opens it; stored as dN, RPG Maker's side bits), or none. Placed, a cell is 1 open, 2 blocked or 16 + its blocked sides, and a step across a blocked side is refused either way. The marks show over the plot as the Passage view does.
+A cell without a mark follows its tiles, as RPG Maker reads them: the top tile that is not ☆ decides, using its own tileset's flags. A cell with nothing on it leaves the passability of the map underneath alone.
 
-## On a map
+## Placing a structure on a map
 
-A 2D structure is placed from the tile palette's **S** tab (or Database › Structures › Use on the map): a click on its card, then a click on the map for each copy; a right-click on a placed one removes it. With no card in hand, the S tab selects placed structures on the map: a drag moves one, Delete removes it, a right-click opens its menu (Duplicate, Edit Structure, Remove), a double-click opens it in the workshop.
+- From the tile palette's **S** tab: click a structure's card, then click the map for each copy. Right-click a placed structure to remove it.
+- From **Database › Structures**, **Use on the map**: a preview follows the pointer, and a click puts the structure's top-left corner on that tile.
 
-**Use on the map** (Database › Structures) places it: a preview follows the pointer, and a click puts it with its top-left corner on that tile. A placed structure is an object of the map's own, `$dataMap.rrStructures2D = [{ id, file, at: [x, y] }]`: a right-click on it while placing removes it as one, and one undo takes a placement or a removal back.
+With no card picked, the **S** tab selects structures already on the map:
 
-What the game reads is made from that list and the structures as they are now (`RRStructure2D.apply`), when a structure is placed, moved or removed, when the map opens, and when a structure is saved:
+- drag to move one;
+- **Delete** removes it;
+- right-click opens its menu (**Duplicate**, **Edit Structure**, **Remove**);
+- double-click opens it on its plot.
 
-- each placement's two pictures as image layers, `fit: "place"`, `at: [x, y]`, below the characters on `ground` and above them on `over`, tagged `structure2d: <id>`;
-- its worked-out passability in `$dataMap.rrPassage`, offset to where it stands (a later placement over an earlier one wins);
+A placement or a removal is one undo step.
+
+## What a placed structure writes
+
+The map keeps a list of its placements: `rrStructures2D: [{ id, file, at: [x, y] }]`. From that list and the structures as they are now, the editor writes what the game draws and walks on. It does this when a structure is placed, moved or removed, when the map opens, and when a structure is saved:
+
+- each placement's two pictures as image layers with `fit: "place"` and `at: [x, y]`, one on `ground` (below characters) and one on `over` (above them), tagged `structure2d: <id>`;
+- its passability in the map's `rrPassage`, offset to where it stands (a later placement over an earlier one wins);
 - its media surfaces, moved the same way and tagged the same.
 
-The map's own image layers and surfaces are left as they are. A game build needs nothing more: the map file holds what it draws and how it is walked.
+The map's own image layers and surfaces are left alone. A game build needs nothing more: the map file holds what it draws and how it is walked.
 
-## In the game
+## How the pictures are baked
 
-- **Image layers:** a layer with `fit: "place"` draws its picture at its own size with its top-left corner on tile `at`, moving with the map.
-- **Passability:** `$dataMap.rrPassage` (`{ "x,y": 1 | 2 }`: 1 open, 2 blocked) is read before the tiles. An open cell can be entered and left in every direction; a blocked one in none. The editor's Passage view shows the same.
+Saving draws the layers into two pictures in `img/parallaxes/structures/`:
+
+- **above**: every cell marked **\***, with everything on it, and every tile its own tileset marks ☆;
+- **below**: everything else.
+
+Their names carry a hash of what they show, for example `Inn-3f9a2c-below.png`. A changed structure writes new files, and the maps it stands on take them the next time the editor applies it.
+
+## Reference
+
+### The structure record
+
+A 2D structure is a record in **Database › Structures**, in its file under `3d/Structures` beside the 3D ones.
+
+| Field | What it holds |
+| --- | --- |
+| `dimension` | `"2d"` |
+| `name` | Its name |
+| `size` | `[width, height]` in tiles |
+| `layers` | Its layers, bottom first. A tile layer: `{ kind: "tiles", name, tilesetId, tiles }`, where `tiles` holds the plot's six map layers (`width × height × 6`, like a map's `data`). A picture layer: `{ kind: "picture", name, picture, at: [x, y], opacity }`, where `picture` is in `img/pictures` and `at` is in pixels from the plot's corner. |
+| `passage` | `{ "x,y": mark }`, where a mark is `"X"`, `"O"`, `"*"` or `"d1"` to `"d14"`. A cell left out follows its tiles. |
+| `surfaces` | Media surfaces on the plot, as a 2D map holds them |
+| `baked` | Written at each save: `{ below, over, cells }`, the names of the two pictures and every cell's worked-out passability |
+
+A `dN` mark blocks the sides named by RPG Maker's direction bits: 1 down, 2 left, 4 right, 8 up. `"d3"` blocks down and left.
+
+### Map data the game reads
+
+- **Image layers with `fit: "place"`** draw the picture at its own size, with its top-left corner on tile `at`, moving with the map.
+- **`$dataMap.rrPassage`** (`{ "x,y": value }`) is read before the tiles. `1` is open in every direction, `2` is blocked in every direction, and `16` + direction bits (17 to 30) blocks those sides only. Boats, ships and airship landing still follow the tiles.
+
+The editor's Passage view shows the same values.
 
 ## Limits
 
-- A plot is at most 64 × 64 tiles: it is drawn at 48 pixels a tile into two pictures (3,072 pixels a side).
-- A cell without a mark is open or blocked as a whole: a tile that blocks only some directions (a fence) counts as open. Mark it **X** where that matters.
+- A plot is at most 64 × 64 tiles. It is drawn at 48 pixels a tile, so each picture is at most 3,072 pixels a side.
 - Placed structures show on maps seen in 2D. A map shown in 3D does not draw image layers that lie on the map.

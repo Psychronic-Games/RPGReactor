@@ -1,6 +1,8 @@
 # Your First Plugin
 
-A game plugin is a plain `.js` file in your project's `js/plugins/` folder. Its header is a comment block the Plugin Manager reads, the same kind RPG Maker MZ uses, and its code can reach everything RPG Reactor adds: the 3D world through `Reactor3D`, battle and world events through `ReactorEvents`, custom interfaces, quests, vehicles, online play and Steam. Existing MZ and MV plugins run too.
+A game plugin is a plain `.js` file in your project's `js/plugins/` folder. This page walks you through writing one, turning it on and testing it.
+
+The plugin's header is a comment block that the Plugin Manager reads, the same kind RPG Maker MZ uses. Its code can use everything RPG Reactor adds: the 3D world through `Reactor3D`, battle and world events through `ReactorEvents`, custom interfaces, quests, vehicles, online play and Steam. Existing MZ and MV plugins run too.
 
 ## 1. Create the file
 
@@ -36,21 +38,35 @@ Create `js/plugins/MyFirstPlugin.js`:
 })();
 ```
 
-`@target Reactor` says the plugin is written for RPG Reactor. A plugin that should also run in RPG Maker MZ says `@target MZ Reactor`; one written for MZ alone says `@target MZ`. [Writing Plugins](PLUGIN-DEVELOPMENT.md) has the full list.
+`@target` says what the plugin is written for:
+
+- `@target Reactor`: RPG Reactor only.
+- `@target MZ Reactor`: RPG Reactor and RPG Maker MZ.
+- `@target MZ`: RPG Maker MZ.
+
+[Writing Plugins](PLUGIN-DEVELOPMENT.md) has the full list.
 
 ## 2. Turn it on
 
-Open **Plugins › Plugin Manager**. It lists every plugin in `js/plugins/` on its **Game Plugins** tab: tick yours, set its parameters, and drag it into the load order you want. The details show what the plugin is written for, read from `@target`. **Save Changes** writes the list to `js/reactor_plugins.js`.
+1. Open **Plugins › Plugin Manager**. The **Game Plugins** tab lists every plugin in `js/plugins/`.
+2. Tick your plugin and set its parameters.
+3. Drag it to where you want it in the load order.
+4. Click **Save Changes**. This writes the list to `js/reactor_plugins.js`.
+
+The plugin's details show what it is written for, read from `@target`.
 
 ## 3. Playtest
 
-Press **Ctrl+R** to playtest. In the game window, **F8** opens the developer tools: check the console for errors. Type `RPG_REACTOR_RUNTIME_REVISION` there to see which runtime build is running.
+1. Press **Ctrl+R** to playtest.
+2. In the game window, press **F8** to open the developer tools, and check the console for errors.
+
+To see which runtime build is running, type `RPG_REACTOR_RUNTIME_REVISION` in the console.
 
 ## Good habits
 
 - Wrap the plugin in a function that runs at once (`(() => { ... })();`), so its variables stay its own.
-- When you replace a method, call the one you replaced (`_original.call(this, ...)`), so other plugins that change the same method keep working.
-- To know that something happened (damage dealt, a battle ending, a door opening), listen to [`ReactorEvents`](RUNTIME-EVENTS.md) instead of replacing engine methods.
+- When you replace a method, call the one you replaced (`_original.call(this, ...)`). Other plugins that change the same method then keep working.
+- To react to something that happened (damage dealt, a battle ending, a door opening), listen to [`ReactorEvents`](RUNTIME-EVENTS.md) instead of replacing engine methods.
 - A plugin that should also run in RPG Maker checks for RPG Reactor first:
 
 ```js
@@ -64,5 +80,5 @@ if (Utils.REACTOR_NAME === "Reactor") {
 ## Next
 
 - [Parameters & Plugin Commands](PLUGIN-PARAMETERS-AND-COMMANDS.md): settings the Plugin Manager edits, and commands for events.
-- [Reactor Globals](PLUGIN-GLOBALS.md): what RPG Reactor adds for plugins.
-- [Plugin API Reference](PLUGIN-API.md): every function and command a plugin may use, generated from the engine's code.
+- [Reactor Globals](PLUGIN-GLOBALS.md): the objects RPG Reactor adds for plugins.
+- [Plugin API Reference](PLUGIN-API.md): every function and command meant for plugins, generated from the source code.

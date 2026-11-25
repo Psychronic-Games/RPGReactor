@@ -1,573 +1,85 @@
 # Custom user interfaces
 
-Written 2026-08-24, implemented through the 0.98.4 cycle, checked against
-the 0.98.5 source on 2026-09-04, and extended on 2026-09-26 with the Items,
-Skills, Equipment, Shop and Name Input workflows, the Text Input node and
-the Battle HUD; the Tactical, Action, First Person and Victory records came
-later. The current system covers scene, map-overlay, battle and Victory
-records, live visual capture,
-generated stock baselines, typed Lists that follow one another, actor
-bindings, Gauges, text input, styling and focus overrides, transitions, and
-opt-in replacement of twelve stock scene roles.
+**Database › User Interfaces** lets you build menus, HUDs and battle screens by placing boxes, images, text, buttons, gauges and lists on a canvas, then wiring them to game actions. An interface can open from an event, sit over the map as a HUD, replace a stock screen such as the Main Menu, or dress a battle. This page is a guide first, with a reference at the end.
 
-The owner's ask was a **User Interfaces** database section where a creator
-lays out boxes, images, text, buttons, gauges, and lists by dragging, wires
-controls to game actions, and calls the result from an event command on the
-Reactor tab. The result deliberately remains compatible with ordinary MV/MZ
-project data.
+Interfaces are drawn with the engine's own windows and sprites, not HTML. They share the game font, window skin, text codes, keyboard, gamepad and touch input, fullscreen scaling and screenshots, and they work with plugins that change windows.
 
-## Positions taken
+## Making your first interface
 
-**1. Interfaces are database records in `data/UserInterfaces.json`.** The file
-is an MZ-shaped array (`null` at index 0) so the standard database list,
-clipboard, and transaction paths apply. Stock RPG Maker does not load the file.
-Node data does not belong in a 3D sidecar or stock actor/item/map records.
-Opt-in replacement assignments are stored separately in `System.json`.
+1. Open **Database › User Interfaces** and select a record. Start from one of the [stock layouts](#stock-layouts), or add a record with **Change Maximum** as in any database list.
+2. In the toolbar, enter a **Name** and choose a **Presentation**: **Focused scene** for a menu the player uses, or **Map overlay / HUD** for something that stays on screen over the map.
+3. Click **Add Node** to add a Box, Text, Button or another node. Drag it on the canvas to place it and drag its handles to size it.
+4. Select a Button and, in the Inspector, choose its **Action**, such as **Close this interface** or **Run common event**.
+5. Click **Playtest** to try it.
+6. Open it from an event with the **Call User Interface** command on the **Reactor** tab, or bind it to a stock screen with **Use As**.
 
-**2. `Call User Interface` is a normal plugin command.** Event calls are stored
-as code 357 for `RPGReactor` / `CallUserInterface`. Stock MZ ignores the
-unregistered command rather than failing. A project played in stock MZ also
-ignores `UserInterfaces.json`.
+## Presentations
 
-**3. The runtime uses engine windows and sprites, not HTML.**
-`runtime/reactor_ui.js` builds interfaces from `Window_Base`,
-`Window_Selectable`, `Sprite_Gauge`, and `Scene_MenuBase`. Interfaces therefore
-share the game font, window skin, escape-code processing, keyboard/gamepad/touch
-input, fullscreen scaling, screenshots, and compatible window plugins.
+The **Presentation** sets what kind of interface a record is.
 
-**4. Presentation mode is explicit.** A `scene` interface is interactive,
-pauses the map, owns focus, and supports cancel. An `overlay` attaches only to
-`Scene_Map`, reevaluates its visibility condition, and is display-only and
-input-transparent: buttons and Lists cannot focus or run actions. Overlays are
-HUDs, not modal menus.
+| Presentation | What it is |
+| --- | --- |
+| **Focused scene** | An interactive screen. It pauses the map, takes input focus and supports Cancel |
+| **Map overlay / HUD** | Drawn over the map only. It re-checks its visibility condition as the game runs, and takes no input: buttons and lists in it cannot be focused or run actions |
+| **Battle HUD** | Drawn over Classic battles. See [Battle HUD](#battle-hud) |
+| **Tactical Battle HUD** | Drawn over the map during Tactical battles. See [Tactical Battle HUD](#tactical-battle-hud) |
+| **Action Battle HUD**, **First Person Battle HUD** | Drawn during battles of those modes. See [Action and First Person Battle HUDs](#action-and-first-person-battle-huds) |
+| **Victory** | Shown after a won battle. See [Victory](#victory) |
 
-**5. Layout is anchored.** Every node has a screen- or parent-relative anchor
-and pixel offset. Box and Image nodes can parent other nodes, and parent opacity
-affects the subtree. Box, Image, Text, Button, Gauge and Text Input nodes take
-an **Angle** (degrees, -180 to 180) and turn about their center, highlight and
-hit area included. Since 2026-11-11 a Box or an Image with an Angle carries the
-nodes placed inside it, which turn with it as one piece; a node's own Angle is
-added on top (see Pictures and motion › Carrying). There is no Container
-node, general row/column flow layout, or general alignment-guide system yet. The
-editor provides an optional grid and snap-to-grid.
+## Opening an interface
 
-**6. Data binding is declarative and typed.** Text retains stock and
-plugin-added escape codes. Lists use fixed row sources rather than arbitrary
-queries, and actor-aware nodes use one of six explicit actor binding modes.
-Scripts and common events remain the escape hatch for project-specific logic.
+There are three ways to show an interface:
 
-## Node set
+- **From an event:** the **Call User Interface** command on the **Reactor** tab opens the interface you choose. It does nothing during a battle.
+- **From another interface:** a control's **Call another interface** action.
+- **From a script or plugin:** `ReactorUI.call(id)`. It returns `false` if there is no record with that ID.
 
-Records contain a flat parent-linked node list, displayed as a tree and drawn
-parents-first.
+A focused scene called over another open interface brings that one back when it closes. Interfaces can be nested 16 deep. An overlay can only be called while the map is showing.
 
-| Type | Current behavior |
-|---|---|
-| **Box** | Window-skin, solid, gradient, picture, or transparent surface; opacity, border, radius, and nesting |
-| **Image** | Picture, System image, face, character, icon, party face, or title layer; actual-size, stretch, or contain fit; a sheet of frames or a drifting picture |
-| **Text** | Escape codes, actor and named-context tokens, alignment, wrapping, fit-to-size, and authored typography |
-| **Button** | Focusable surface and label with an action, enabled condition, sound, visual states, and directional focus overrides |
-| **List** | Typed rows in a real `Window_Selectable`, with scrolling, disabled rows, a named context, row template, selection styling, and an action |
-| **Gauge** | Actor HP/MP/TP/EXP/stat or game-variable progress with configurable label, value format, colors, back color, and bar height; the bar and its back can be pictures |
-| **Text Input** | A field that edits a variable or an actor's name or nickname: typing, optional stock character grid, placeholder, maximum length, password dots, an action after Enter |
-| **Battle Window** | In a Battle HUD: places, sizes and skins one stock battle window, with columns, slide-in, a background picture, following the active actor, or hiding it while it keeps the input. The Actor and Party Command windows also take an alignment and their own command list |
-| **Target Cursor** | In a Battle HUD: an animated, floating arrow or picture over the enemy or ally being chosen, with their name |
+### Replacing a stock screen
 
-There is no Container node. Box and Image nodes provide the current grouping
-and parenting mechanism.
+**Use As** in the toolbar binds a record to a stock screen, so the game shows your interface in its place. It is a searchable list where you can tick more than one role.
 
-## Lists and contexts
+- **Custom**, the default, means the record replaces nothing.
+- Ticking a role binds the record to it; unticking clears the binding.
+- Changing the presentation clears any role the new presentation cannot fill, such as a scene role on an overlay.
+- A record laid out as a stock screen that no record replaces shows a note under the toolbar, with a **Use as** button that binds it.
 
-List sources are fixed and typed:
+Scene roles: **Title Screen**, **Main Menu**, **Status**, **Game End**, **Options**, **Save**, **Load**, **Items**, **Skills**, **Equipment**, **Shop** and **Name Input**. The **Battle**, **Tactical Battle**, **Action Battle**, **First Person Battle** and **Victory** roles bind a HUD or a Victory record without replacing a scene.
 
-- `party`: actor rows.
-- `inventory`: all, regular item, key item, weapon, or armor rows.
-- `skills`: skills for the bound actor, optionally filtered by skill type.
-- `actorParameters`: MHP, MMP, ATK, DEF, MAT, MDF, AGI, and LUK rows.
-- `actorEquipment`: one row per equipment slot, including empty slots.
-- `actorStates`: the bound actor's active states; `{description}` is the state's
-  Description field, falling back to its persist or afflicted message.
-- `options`: the running game's supported configuration rows.
-- `saveSlots`: autosave/manual slot metadata and availability.
-- `variableRange`: a bounded range of game variables.
-- `literal`: authored `id`, `value`, text, and enabled state.
-- `itemCategories`: Items, Weapons, Armors and Key Items as System enables them.
-- `skillTypes`: the bound actor's skill types.
-- `equipCandidates`: what the bound actor can wear in a slot, and an empty row that takes it off.
-- `shopGoods`: Shop Processing's goods at their price, enabled when affordable.
-- `shopSell`: party items at half price, enabled when they have a price.
+Shop Processing and Name Input Processing pass their goods or their actor to the bound interface, as they would to the stock scene.
 
-**Follows list** (`filterContext`) names another list's context: an inventory
-or sell list shows the category chosen there, a skill list the skill type, a
-candidate list the equipment slot. A list that follows nothing chosen shows no
-rows. **Compare with** (`compareContext`) on a parameter list names a candidate
-list: while that list has focus, rows carry `{newValue}` (coloured up or down)
-and `{change}`. **Columns** lays rows side by side, and a list with **Can be
-focused** off only displays.
+The game shows the stock screen instead if the binding is not usable: no record, a missing or malformed one, an overlay, or a record whose presentation does not match the role. The swap happens after every plugin that wraps `SceneManager.goto` or `push` has seen the stock scene, so a plugin that steps in for a scene (such as a splash screen in place of `Scene_Title`) still runs first.
 
-Every row has a stable source-qualified `key`, a `kind`, `id`, `value`, display
-fields, enabled state, and its backing runtime object where applicable. Row
-templates can use fields including `{kind}`, `{id}`, `{value}`, `{name}`,
-`{description}`, `{icon}`, `{count}`, `{paramName}`, `{paramValue}`, `{price}`,
-`{level}`, `{symbol}`, `{valueText}`, `{title}`, `{playtime}`, `{date}`,
-`{partyCharacters}`, `{partyFaces}`, `{existing}`, `{enabled}`, `{index}`,
-`{cost}` (a skill's TP or MP cost in its colour), `{slot}`, `{newValue}`, and
-`{change}`.
+## The editor
 
-A List publishes its selected typed row immediately under its authored context
-name, such as `selectedActor` or `selectedSave`. Text nodes can bind to that
-context with `{context.name}`, `{context.value}`, `{context.title}`,
-`{context.playtime}`, and the other supported context fields. Actor-aware nodes
-and semantic actor actions can bind to an actor row in the same named context.
-On confirmation, a List may also write the row's `id` or `value` to a game
-variable before its action runs.
+The User Interfaces tab keeps the canvas in the middle.
 
-## Actor data and gauges
+- **Toolbar:** **Name**, **Presentation**, **Use As**, **Interface Settings** and **Playtest**.
+- **Inspector:** the selected layer's settings, or, after **Interface Settings**, the interface's own: background, first focus, Cancel behavior, overlay visibility, transitions and duration (under **Behavior** and **Transitions**), and **Notes**. On a narrower window it is a drawer: select a layer or click **Interface Settings** to open it.
+- **Layers:** listed back to front. A parent always draws before its children, and later rows draw on top.
 
-Text, party-face Image, Gauge, and actor-specific List nodes share these actor
-binding modes:
+Working with layers:
 
-- fixed party slot;
-- fixed database actor ID;
-- current menu actor;
-- actor ID read from a game variable;
-- actor selected in a named List context;
-- actor being named (Name Input; the menu actor elsewhere).
+- Ctrl-click (Cmd-click) toggles a layer in the selection, Shift-click selects a range, and Ctrl+A selects all.
+- Drag selected layers on the canvas, or nudge them with the arrow keys (Shift for larger steps). The Inspector shows the group's X and Y.
+- Four buttons move a layer and everything inside it to the back, to the front, or one step either way.
+- Drag a row in the Layers list to reorder it, or to put it inside a Box or Image. It keeps its place on screen.
+- Duplicating a parent copies everything inside it.
+- Reorder, reparent, duplicate and delete are one undo step each.
+- The canvas has an optional grid with snapping.
 
-Actor text tokens cover identity and profile (`{actor.name}`,
-`{actor.nickname}`, `{actor.class}`, `{actor.level}`, `{actor.profile}`), current
-and maximum resources (`hp`, `mp`, `tp`, `mhp`/`maxHp`, `mmp`/`maxMp`,
-`maxTp`), EXP (`currentExp`, `totalExp`, `nextExp`, `nextRequiredExp`), and the
-six combat parameters (`atk`, `def`, `mat`, `mdf`, `agi`, `luk`). Slot-based
-party escape codes remain available: `\GOLD`, `\PLV[n]`, `\PCLASS[n]`,
-`\PHP[n]`, `\PMHP[n]`, `\PMP[n]`, `\PMMP[n]`, and `\PTP[n]`.
+Script and condition fields can be resized. **Expand Script** opens a larger editor with **Apply** and **Cancel**; Apply is undoable.
 
-Gauges support HP, MP, TP, level-relative EXP, MHP, MMP, ATK, DEF, MAT, MDF,
-AGI, LUK, and a game variable. Stat gauges use an authored maximum. Variable
-gauges use either an authored maximum or a second variable. Values can display
-as current, current/maximum, percent, or hidden. Labels are optional, and the
-bar's two colors, background color, and height can use engine defaults or
-custom values.
+**Playtest** opens the interface on its own, over black, with no title screen or map, and closes when the interface closes. It is the most accurate preview, since it runs the game's own code.
 
-## Actions and workflow adapters
+## Stock layouts
 
-General actions can close one/all interfaces, call another interface, reserve a
-common event, open one of the supported stock scenes, call a plugin command,
-set a switch, change a variable, run a script, or set the menu actor. Semantic
-actions cover title commands, Game End to-title, actor selection and paging,
-Options mutation, and Save/Load slots.
+A project with no `data/UserInterfaces.json` is offered seventeen ready-made records that copy the stock screens. They are built from the project's screen size, terms, title art, menu settings and starting party, and you can edit them like any other record.
 
-The generic stock-scene action is limited to Title, Main Menu, Item, Skill,
-Equip, Status, Options, Save, Load, and Game End. It does not accept arbitrary
-named plugin scenes; **Open plugin scene** is a separate action for that purpose.
-Opening a stock scene is not the same as replacing that workflow.
-
-The stock screens' workflows are actions on list rows:
-
-- **Use item or skill**: the user is the skill list's actor, or for an item the
-  party member with the best PHA, as Scene_Item picks. An ally-scope item or
-  skill moves focus to a party List (an Actor Panel first) under the action's
-  context: one actor, the whole party (a cursor over every row) or the user
-  alone, by scope. Confirm applies it as Scene_ItemBase does and stays for
-  another use; cancel returns. Other scopes are used at once. A common event it
-  reserves runs on the map. A panel with the visibility condition
-  `scene.isSelectingTarget()` appears only while choosing.
-- **Equip** puts the candidate in its slot (the empty row takes it off) and
-  moves focus to the action's control, else the list's Back target.
-  **Optimize equipment** and **Remove all equipment** act on the action's
-  context actor, else the menu actor.
-- **Buy** and **Sell** ask how many in the stock `Window_ShopNumber` over the
-  list, then trade gold and items with the shop sound.
-- **Focus another control** moves focus to a node and selects a list's first
-  row.
-
-**Back goes to** (`backFocus`) makes Cancel on a control move focus to another
-instead of running the interface's Cancel action, so a list screen steps back
-the way the stock ones do. In the Skills, Equipment and Status roles, Q and W
-(page up/down) change the menu actor.
-
-A **Text Input** starts editing on OK or a click, or at once when it has first
-focus and **Start typing when opened** is on. Typing goes through a hidden
-HTML input, so keyboard layouts, IME and paste work, and the game's input
-never sees those keys. Enter stores the text in the variable, actor name or
-nickname and runs the node's action; Escape leaves the value as it was.
-**Character grid** also shows the stock `Window_NameInput` under the field for
-gamepad and touch; arrows, OK, Cancel and Shift then drive the grid as on the
-stock screen. The Name Input role reads Name Input Processing's actor and
-maximum length; the actor source **Actor being named** binds to that actor.
-
-The generated Main Menu publishes `selectedActor` through an **Actor Panel**.
-This is a party List with `rowLayout: "actorPanel"`: each selectable row contains
-the actual actor's portrait, name, class, level and enabled gauges. Add Node
-includes Actor Panel; the Inspector edits row height, portrait size, visible
-fields (portrait/name/class/level/HP/MP/TP/EXP/States), text styling and selection styles.
-**Panel elements → Edit element** selects the portrait, name, class, level, or
-an individual gauge bar, label, or value. Each part has its own X/Y, width,
-height and visibility. Text parts have font size, alignment and color; bars
-have gradient/background colors, Rectangle, Rounded, Cut Corners and Circular shapes. Circular gauges expose
-ring thickness; other shapes expose corner size where applicable. A larger
-style preview makes the result visible even when a bar is thin. Values can show current, current/maximum, or percent. A dashed outline
-identifies the selected part in the first preview row. Coordinates are relative
-to each actor row, so one edit applies to the whole party. **Reset Element** removes
-only that part's overrides. Padding and spacing control the automatic layout.
-Bars and text occupy separate rectangles by default, and text/icon rendering
-respects the element's font and bounds. Legacy 192-pixel rows upgrade once to
-256 pixels for readable defaults; version 2 and later preserve subsequent manual
-row-height choices. `actorLayoutVersion: 3` adds States once to existing panels
-and preserves later decisions to turn it off. `actorElements` stores sparse overrides by part name, such
-as `hp`, `hpLabel`, and `hpValue`.
-
-The **Custom Element / Custom Label / Custom Value / Custom Gauge** picker adds
-parts with independent placement and styling. Custom Element draws a decorative
-shape; labels support actor tokens and text codes; values and gauges bind to
-actor stats or a game variable. A variable gauge uses a fixed maximum or a second
-variable. Game variables are shared across actors. Editor variable previews use
-sample values; playtests use the live values. Custom parts use `custom_N` keys in
-`actorElements`, with a validated kind, source and variable IDs. Remove deletes a
-custom part; Reset Element restores its layout/style while retaining its source.
-
-**States** shows the actor's active state and buff icons. Adjust its position,
-size, icon size and spacing like other parts. The editor shows example database
-icons; the runtime only shows active effects. State, stat and referenced-variable
-changes refresh visible rows without requiring a selection change.
-
-Behavior script and condition fields resize vertically. **Expand Script** opens
-a larger multiline editor with Apply and Cancel; Apply participates in undo.
-
-The normal windowskin cursor covers the entire actor row. Portraits honor
-runtime 3D face bindings. Labels render escape codes, including `\i[n]` and
-`\I[n]`; the editor preview accepts both cases too.
-
-Item, Skill, Equip and Status buttons transfer focus to the panel before opening
-the requested scene. Confirm sets the menu actor; cancel returns to the command.
-No second list or popup is created. A custom party List bound to the action's
-context can also be used. The **Select Actor** action checkbox controls this
-step; turn it off to open directly from an already selected actor context.
-Personal actions on List rows execute directly. Item still uses the stock shared
-party inventory and recipient-selection workflow after the actor choice.
-Status respects its configured replacement.
-
-**Formation** focuses the same Actor Panel. Confirm one actor, then another to
-swap them; a pending highlight marks the first actor. Cancel clears a pending
-choice, then returns to the command. Party size, formation enablement and each
-actor's formation lock are respected. Generated menus include Formation when
-System enables it. Existing baseline command groups upgrade once, tracked by
-`menuCommandVersion: 2`, so subsequently deleting Formation remains intentional.
-
-Custom commands are Button nodes. Visible and Enabled accept script expressions
-or explicit return bodies. An optional Label expression supplies dynamic text;
-the Text field is the editor preview and runtime fallback. **Open plugin scene**
-takes an exported scene class name and an optional array expression of arguments.
-For the Demo's skill-tree plugin, use `Scene_SkillTree` and `[actor.actorId()]`.
-**Select actor first** also works for Plugin command and Run script actions.
-Scripts receive `scene` and `actor`; plugin-command arguments can use `{actor.id}`
-and `{actor.name}`. Scene pushes preserve the interface and command focus on
-return, including synchronous pushes made by a script or plugin command.
-
-Older stock Main Menus upgrade their named Party box and generated single-actor
-details to the integrated panel when normalized, retaining the party section's
-outer geometry and unrelated authored nodes. Existing projects need no manual
-JSON edits. Actor contexts initialize from the current menu actor so older
-context-based enable conditions work before the player makes a selection.
-
-Script conditions accept either an expression (`$gameParty.exists()`) or a
-function body with an explicit `return`. Action scripts keep statement semantics.
-One input event is consumed once, including when a List confirmation or cancel
-changes focus during the window update.
-
-The `options` List is functional rather than decorative. It exposes Always
-Dash, Command Remember, Touch UI where supported, and BGM/BGS/ME/SE volume.
-Left/right clamps volumes in stock 20-point steps, confirmation wraps values
-like MZ, booleans toggle, labels refresh immediately, and `ConfigManager` is
-saved when the interface terminates.
-
-Save/Load Lists expose slot name, game title, playtime, date, party character
-and face metadata, and existing/enabled state. Save excludes autosave and allows
-empty manual slots; Load can include autosave and enables only existing slots.
-Both operations are asynchronous, lock duplicate activation while pending, and
-reactivate with a buzzer on failure. A successful save runs the stock before-save
-lifecycle and returns after persistence. A successful load clears interface
-resume state, applies map-reload handling when required, enters `Scene_Map`, and
-runs the stock after-load lifecycle.
-
-## Battle HUD
-
-A record with the **Battle HUD** presentation, bound as Battle in Use As
-(`reactorBattleInterfaceId`), is drawn over every battle. The battle
-itself stays `Scene_Battle`: its windows still run the commands, targeting and
-turn order, so battle plugins keep working. The HUD's nodes sit under those
-windows and never take focus, like a map overlay; its transition plays when the
-battle opens (**Slide up** is new). **Hide the stock battle status** (on by
-default) hides `Window_BattleStatus` unless a Battle Window node places it.
-
-**Target Cursor.** In battle it points at the top centre of the chosen target as drawn (a room model's projected box, else the sprite's frame) and moves from there by the Enemy and Ally offsets; its canvas position only places it for editing.
-
-**Commands.** The Actor Command and Party Command windows list the stock
-commands until **Choose Commands** replaces them with an ordered list
-(`commands`): Attack, Skill types (one per type the actor has, as stock), One
-skill type, Guard, Items, Escape and **Use a skill** for the Actor Command
-window; Fight and Escape for the Party Command window; **Common Event** for
-both. A Common Event command runs the event at once while the battle waits
-(time progress stops, messages show) and then the same window chooses again;
-it is not the actor's action, which a skill with a Common Event effect is. A blank label uses the
-name from Terms, Types or the skill; a skill or skill type can be limited to
-actors who have it. Escape is greyed out where the battle cannot be escaped.
-Chosen by an actor, it first drops the party's choices, so a failure starts the
-turn (turn-based) or leaves the party charging (time progress) as the Party
-Command's Escape does. **Align** (`commandAlign`) sets left, centre (stock) or
-right for both windows; **Columns** shows each window's own default (1 for
-commands, 2 for skills and items). With time progress battles the Party
-Command window only opens as the battle starts, so an Escape the player can
-reach every turn belongs in the Actor Command list.
-
-The canvas draws the Actor Command window with the first battler's commands,
-and any other command, skill or item window with its rows while it is selected,
-laid out as the game lays them: System 2's line height and window padding, the
-chosen columns and alignment, disabled rows translucent.
-
-What MOG's battle HUD does, and where it lives here:
-
-| MOG_BattleHud / MOG_BattleCursor | Here |
-|---|---|
-| HUD per actor, position, spacing, vertical mode | An Actor Panel list over the party, with **Columns** (1 for a vertical HUD) |
-| Custom position per slot | Nodes bound to a fixed party slot |
-| Face image, frame animation, shake, zoom, breath | Panel **Portrait**: a face or a picture per actor (`Face_{id}`), one image or five frames (normal, healed, acting, hurt or below 30% HP, fallen), **Face reactions** (shake 60 frames when hit, zoom 70 frames when healed or acting) and **Breathing**; drawn as sprites under the row text; a fallen actor's face goes grey |
-| HP/MP/TP meters and numbers, max numbers | Panel gauges and values, with **Meter image** (a picture cut to the value) and **Number image** (a 0–9 digit sheet) |
-| ATB meter | Panel **ATB** part, or a custom gauge with source ATB; empty outside time-progress battles |
-| States, cycle mode | Panel States with **Show: One at a time** |
-| Turn indicator | A part with **Only for the active actor** (the actor choosing or acting), **Behind other parts**, or a Custom Picture with a **Turn speed** |
-| Layout images, screen layout | Image nodes, and a Battle Window's **Background picture** |
-| Command, party, help, skill, item, actor and enemy windows: position, size, columns, slide | **Battle Window** nodes |
-| Command window follows the HUD | **Follow the active actor**: X and Y are offsets from that actor's panel row; between actors it stays where it last was |
-| Command window over the battler | **Follow the active actor** with **Follows: The actor in the battle** (`followTarget: "model"`): centered over the actor's figure, its bottom edge on the head, X and Y offsets from there |
-| Target window hidden, cursor over the target | **Hide the window** on the ally/enemy target windows plus a **Target Cursor** (frames, speed, float, name, offsets); an ally is pointed at on their HUD row, and a click on the row picks them |
-| `$gameSystem._bhud_visible` | The record's visibility condition |
-
-Not carried over: MOG's meter flow animation and its face-priority switch.
-Pictures are named by reference: `system/BattleHud_HP_Meter` reads
-`img/system`, a bare name reads `img/pictures`. They load outside the image
-cache, so a missing one falls back to the drawn meter or number rather than
-stopping the game. A two-row meter picture (**Meter rows: Two**) is MOG's: the
-meter over a damage trail that falls behind it.
-
-The **Battle** stock layout is the Demo's own HUD, rebuilt from its MOG
-settings: `BattleHud_*` panels, meters and numbers from `img/system`, the
-command window over the acting actor, and `BattleCursor_B`/`_A` for enemies
-and allies. It is what new projects made from the Demo start with. A project that
-still runs MOG_BattleHud draws both HUDs; the runtime warns in the console.
-
-## Tactical Battle HUD
-
-A record with the **Tactical Battle HUD** presentation (`mode: "tactical"`), bound as Tactical Battle in Use As (`reactorTacticalInterfaceId`), is drawn over the map while a Tactical battle runs on it. With none bound the game shows the stock layout, sized for the screen. It is separate from the Battle HUD: a Classic battle never reads it, a Battle record never draws on the map, and Action and First Person battles show none of it. Nodes: **Unit Panel** (the unit whose turn it is, or the unit under the cursor with the aimed action's forecast), **Turn Order**, **Battle Text** (objective, turn and phase, phase banner, what to do next and why a greyed command cannot be used), **Tactical Window** (places the stock command, skill or item window). A portrait is the unit's face, else a portrait of its model, else its map sprite, else an enemy's battle picture, else its initials. A Unit Panel's **Gauges** are Clipped corners (the stock look: two corners cut, numbers on the bar's right end, lost HP running down) or Thin bar. The command window is as wide as its longest row and as tall as the panel beside it; Mount, Dismount, Grapple, Overwatch, Auto, Wait and End Turn take their icons from the project's icon sheet through the same `\i[n]` codes the project's own command terms use, and the Tactical Window node has an icon field for each. The unit panels and menus fade while the cinematic camera holds a shot. The HUD works the same on 2D and 3D maps. The drawing is `runtime/reactor_ui_fight.js`, copied byte for byte to `editor/src/utils/FightHud.js` so the canvas shows what the game draws. `reactorFightInterfaceId` and `mode: "fight"` from earlier builds are read as the same thing.
-
-## Action and First Person Battle HUDs
-
-A record with the **Action Battle HUD** or **First Person Battle HUD** presentation (`mode: "action"`, `mode: "firstPerson"`), bound as Action Battle or First Person Battle in Use As (`reactorActionInterfaceId`, `reactorFirstPersonInterfaceId`), is drawn over the map while a battle of that mode runs. With none bound the game shows that mode's stock layout. Nodes: **Crosshair** (four styles; the gap is the spread, red over a target, a ring while reloading, ticks on a hit), **Vitals**, **Weapon** (magazine, reload bar, combo pips, the carried weapons after a switch), **Hotbar** (key, cost, cooldown), **Target**, **Enemy Bars**, **Damage Marks** (an arc toward the hit, a low-HP edge), **Action Text**. Neither is read by a Tactical or Classic battle. The drawing is `runtime/reactor_ui_action.js`, copied byte for byte to `editor/src/utils/ActionHud.js`.
-
-## Victory
-
-A record with the **Victory** presentation (`mode: "victory"`), bound as Victory in Use As (`reactorVictoryInterfaceId`), is shown after a won battle: over the battle scene of a Classic battle, or over the map of a battle fought on it. It has three pages: the EXP each member gained (a bar that fills from where it was, rolling over on a level-up), the levels gained (parameters and skills learned), and the gold and items found. Nodes: **Party Experience**, **Level Up**, **Rewards** and **Victory Text** (page title, hint, page count, the game's EXP and gold lines); any other node can name the one page it shows on. The game's own functions give the rewards and each actor is read before and after, so what is shown is what was given. With no record bound the game keeps its message lines, and a plugin that replaced the victory step, or words the rewards its own way, keeps its own. The drawing is `runtime/reactor_ui_victory.js`, copied byte for byte to `editor/src/utils/VictoryHud.js`.
-
-## Screen sizes
-
-A record stores the screen it was designed for (`design: { width, height }`). On another screen the game shows it at one factor, the smaller of the width and height ratios. Layers that span the screen stretch, centered layers stay centered, the rest keep their margin to the nearer edge; a Focused scene keeps its layers together in the middle. Text shrinks with the layout, but not below 12 px (480 high) to 14 px (720 and up) when the layers still fit at that size. **Preview at** shows the result for common sizes and warns when text is hard to read. **Designed for** (Interface Settings › Screen) changes the design size without touching the numbers. **Refit to this size** rewrites the numbers for the project screen in one undo step. A record with no design size is shown as written.
-
-## Styling, focus, and transitions
-
-Text, Button labels, and List rows can set a font face (blank means the game
-font), size, bold, italic, text color, outline color/width, and letter spacing.
-Text also supports wrapping and fit-to-size down to 8 px.
-
-Nine-slice drawing preserves authored image borders only for **Picture** and
-**System** image sources. It is intentionally unavailable for faces,
-characters, icons, party faces, and title layers; destination borders clamp
-safely when a node is smaller than the insets.
-
-Buttons and Lists can override focused fill/text/border/opacity, pressed X/Y
-offset and opacity, and disabled fill/text/opacity. Blank overrides inherit the
-base appearance. Focus defaults to nearest-in-direction geometric navigation
-with wraparound; per-control Up/Down/Left/Right targets override it when the
-target is a visible focusable control, and invalid targets safely fall back to
-geometry.
-
-Scene interfaces support `none`, `fade`, `slideLeft`, and `slideUp` opening and closing
-transitions over an authored duration. (Until 2026-11-11 a record that opened with none and closed with a fade or a slide was not shown while open; it is now.) Input remains locked while opening, and
-the close action completes only after its transition. Overlay visibility can
-fade or slide in by 96 px.
-
-## Pictures and motion
-
-Added 2026-11-11, after users asked to build interfaces from their own art and
-to move it. Everything here is off by default and stored only where it is set,
-so a record that uses none of it reads, draws and saves as before.
-
-**A picture as the look.** Box, Button, List and Text Input take a fifth
-**Fill**, **Picture** (`fill: "picture"`). The **Picture** card holds the file
-(`fillImage`), by reference as the HUD pictures are: a bare name is in
-`img/pictures` (with its extension when it is not a .png), `system/Name` is in
-`img/system`. **Draw** (`fillFit`) is Stretch, Fit inside (`contain`), Tile or
-Nine-slice (`slice`, by `sliceLeft`/`sliceTop`/`sliceRight`/`sliceBottom`, the
-Image node's own borders). Fill Opacity, Radius and Border apply as they do to
-a colour fill; a picture fill has no window skin and no padding. Choosing
-Picture sets Fill Opacity to 255 (160 is the colour fill's default).
-
-- A **Button** or **Text Input** can name a picture for **Selected**
-  (`focusedImage`), **Pressed** (`pressedImage`) and **Disabled**
-  (`disabledImage`). A blank one shows the normal picture, and Pressed shows
-  the Selected one first. With a picture fill the state fill colours are not
-  used, and a Selected picture replaces the skin cursor.
-- A **List** can name a picture under every row (`rowImage`), the selected
-  row (`focusedImage`) and a disabled row (`disabledImage`), whatever its own
-  Fill. Row pictures are stretched with the slice borders kept; a Selected row
-  picture replaces the highlight.
-- A **Gauge** can name a picture for its bar (`gaugeImage`, cut to the value,
-  as the Actor Panel's Meter image is and by the same code) and for its back
-  (`gaugeBackImage`).
-
-The picture is drawn once into the element's surface, when it is made and when
-its state changes. A file that is missing draws nothing (a gauge draws its
-coloured bar) and never stops the game: these pictures load outside the image
-cache, as the HUD pictures do. A scene waits for its pictures before it opens,
-for at most a second. "Don't bundle unused files" finds them by name in
-`UserInterfaces.json`, like every other name in the data.
-
-**Motion.** Box, Image, Text, Button, List, Gauge and Text Input have a
-**Motion** card. A node's settings are in `motion` (absent when nothing moves).
-Times are in game updates, 60 a second, counted from when the node is shown, so
-motion runs at the same speed on every screen; it is not placed between
-updates.
-
-| Part | Settings | What it does |
-|---|---|---|
-| Frames (Image; Picture, System or Title source) | `cols`, `rows`, `frameCount` (0 = all), `fps`, `frameMode` (`loop`, `once`, `pingpong`) | The picture is a sheet read left to right, top to bottom; one frame shows, placed by Fit |
-| Drift (the same Image nodes, without frames) | `driftX`, `driftY` (pixels a second) | The picture repeats across the box and scrolls |
-| Float | `floatX`, `floatY` (pixels each way), `floatPeriod`, `floatOffset` | Moves back and forth |
-| Pulse | `pulseFrom`, `pulseTo` (percent), `pulsePeriod`, `pulseOffset` | Grows and shrinks about its center |
-| Turn | `spin` (degrees a second), `swayAngle`, `swayPeriod`, `swayOffset` | Turns, or swings each way, about its center, on top of its Angle |
-| Fade | `fadeFrom`, `fadeTo` (0-255), `fadePeriod`, `fadeOffset` | Opacity between two values |
-| Appear | `appearX`, `appearY`, `appearScale` (percent), `appearOpacity`, `appearDuration`, `appearDelay` | Starts at an offset, a size and an opacity and eases into place; plays again each time the node becomes visible |
-| Selected (Button, Text Input) | `focusScale` (percent), `focusX`, `focusY` | Eases to a size and an offset over eight updates while focused |
-
-Periods and offsets are in updates; a start offset keeps several elements out
-of step. A List has no size, turn or Angle settings of its own (it moves, fades
-and appears by offset and opacity). When the interface closes with a
-transition (or an overlay fades out), Appear runs backward over that
-transition; with no closing transition there is no time for it.
-
-**Carrying** (the owner's ruling, 2026-11-11: "make the contents move with it,
-and angle too"). A node's motion and its Angle carry every node placed inside
-it, at any depth: moved with it, grown and turned about its center, faded by
-its opacity. A child's own Angle and motion then apply on top, about the
-child's own center. A panel that slides in brings its title, buttons and
-gauges; a box turned 15 degrees turns its contents as one piece. Lists are
-carried whole, turned and grown with the rest (a window's rows are cut by a
-mask that turns with it). A sheet's frames and a drift happen inside their
-node and carry nothing. A parent with no size has no window and carries
-nothing, and parents that name each other in a ring carry nothing.
-
-Before this an Angle turned its node alone. No record in the bundled projects
-had an angled node with nodes inside it, so none of them changed; a project
-that does have one now sees the contents turn with their box.
-
-The carry is one sum for motion and Angle, in the shared maths (`carryInto`,
-`carryPoint`, `carried`): each ancestor, outermost first, adds its offset, size,
-turn and opacity about its own center. When a scene or an overlay makes its
-windows it works out once which of them stand inside a moving or angled node
-(`ReactorUI.linkCarried`): such a window keeps its carrying ancestors, and a
-moving ancestor keeps the windows it carries and places them in its own
-update. A window with no such ancestor and no motion is placed by the old code
-(`_uiPosed` is false). Clicks and touches land where a carried control is
-drawn (the hit test goes through the window's own transform), and direction
-keys go by the drawn centers.
-
-On the editor's canvas an ancestor's Angle always carries, and its motion
-carries while Motion plays. A carried layer is picked where it is drawn, its
-outline and handles are drawn turned with it, a drag moves it under the
-pointer (the drag is read in the carrying layer's frame) and its handles
-resize it in its own frame. Snap rounds in that frame, so a snapped drag
-inside a turned layer steps along the turned grid.
-
-Motion moves, grows, turns and fades the node's own window and switches a
-sprite's frame; nothing is painted or laid out per update, and a node without
-motion runs none of it (`_uiMotion` is null). A node at rest (Appear over,
-nothing idling) returns at once, and a hidden node or interface does not
-update. The Target Cursor's frame strip steps by the same function.
-
-The settings, their ranges, the pose at a given update, a sheet's frame and
-the pieces of a picture fill are one text, `interfaceMotionApi`, between the
-`<interface-motion>` markers in `runtime/reactor_ui.js` and
-`editor/src/utils/InterfaceMotion.js` (a test pins the two, as with
-`<interface-fit>`). The canvas draws picture fills, state and row pictures,
-gauge pictures and a sheet's first frame through it. **Motion** over the canvas
-plays every layer from the moment the interface opens, at 60 updates a second
-by the clock; while it is off, layers stand where they are edited.
-
-## Editor and capture
-
-The User Interfaces tab keeps the canvas primary. One compact toolbar contains
-Name, Presentation, the searchable **Use As** combobox, **Interface Settings**,
-and **Playtest**. Background, initial focus, cancel behavior, overlay visibility,
-transitions, duration, and Note live in the Inspector under **Behavior**,
-**Transitions**, and **Notes**. At the default 1280x720 window the Inspector is
-a closed contained drawer whose current state is Interface Settings; selecting
-a layer or pressing Interface Settings opens it. Detail panes wider than 1050px
-show **Layers**, **Layout**, and **Inspector** in one row. Intermediate panes
-keep Layers beside Layout and use the contained drawer; one-column reflow begins
-at 620px. Layers are listed **Back -> Front**. A
-parent always draws before its children and later rows draw on top. Four sibling
-operations move a whole subtree to either endpoint or by one step, and safe
-drag-and-drop can reorder siblings or put a subtree inside a Box/Image while
-preserving its screen rectangle. Ctrl/Cmd-click toggles layers, Shift-click
-selects a range, and Ctrl/Cmd+A selects all. Selected roots move together on the
-canvas or with arrow-key nudges (Shift for larger steps); selected descendants
-follow their parents once. The Inspector exposes group X/Y. Reordering,
-reparenting, duplication and deletion operate on the selection with one undo
-step. Duplicating a parent carries its subtree and remaps internal parent/focus
-links. Layers have a wider column and contrasting selection handles. The canvas
-supports drag/resize, anchors,
-parenting, grid/snap, undo/redo, and **Playtest Interface**. That preview sets up
-game objects, opens no title or map, draws over black, and exits when the root
-interface closes. It is the authoritative runtime preview.
-
-**Use As** is one searchable multi-select combobox. Its default is **Custom**,
-which means no System replacement field points to the record. Checking a role
-adds compatibility and assigns that System field; unchecking clears the field
-without deleting compatibility. Custom clears only System fields that point to
-the current record and is not serialized in `roles`. Changing the presentation
-clears every assignment the new presentation cannot fill (a scene role on an
-overlay or a HUD, Battle on a scene), since the game would ignore it. A
-record laid out as a stock screen that no record replaces says so under the
-toolbar, with a **Use as** button that binds it. Stock layouts carry the screen size they were laid out for (`design`), so a later change of resolution fits them to the new screen.
-
-The collapsible **Game Reference** tray can capture title, menu, item, skill,
-equip, status, options, save, load, shop, game end, and battle with the project's plugins loaded. It
-returns a screenshot, window geometry and draw logs, and per-window content
-images. A capture is a visual draft: it can create Box, Text, Image, Button, and
-Gauge nodes from recognized engine draws, or preserve canvas-painted content as
-a Picture. It cannot infer every plugin override, command workflow, transaction,
-touch control, item highlight, direct canvas draw, or other behavior. Captured
-commands must be reviewed and behavior that was not recognized must be wired by
-the author. Capture itself only updates the editor cache/reference and never
-imports automatically. Node imports remain unsaved database edits; the explicit
-Picture fallback immediately copies a new PNG asset into `img/pictures`.
-**Use as Starting Layout**, **Add All to Front**, per-layer **Add to Front**, and
-the Picture fallback make every import explicit. The reference is a pinned,
-locked layer behind authored layers. Current capture files retain the stable
-legacy ordering of scene elements first and windows second (both Back -> Front);
-the editor also accepts a future unified `layers` array, but runtime capture does
-not claim true mixed sprite/window order because collecting it safely across
-plugin-owned scene trees remains unresolved.
-
-## Generated baselines and opt-in replacement
-
-A project that has no `data/UserInterfaces.json` is offered seventeen generated,
-editable records with stable IDs. New kinds append rather than renumbering old
-ones, and **Stock Layout** in the Layers panel replaces any record's layers
-with one of them (undoable):
-
-| ID | Baseline | Role |
-|---:|---|---|
-| 1 | Title Screen | Title |
+| ID | Layout | Role |
+| ---: | --- | --- |
+| 1 | Title Screen | Title Screen |
 | 2 | Main Menu | Main Menu |
 | 3 | Game End | Game End |
 | 4 | Status | Status |
@@ -580,58 +92,448 @@ with one of them (undoable):
 | 11 | Shop | Shop |
 | 12 | Name Input | Name Input |
 | 13 | Battle | Battle (a Battle HUD) |
-| 14 | Tactical Battle | Tactical Battle (a Tactical Battle HUD) |
-| 15 | Action Battle | Action Battle (an Action Battle HUD) |
-| 16 | First Person Battle | First Person Battle (a First Person Battle HUD) |
-| 17 | Victory | Victory (a Victory record; the game shows it only once it is bound) |
+| 14 | Tactical Battle | Tactical Battle |
+| 15 | Action Battle | Action Battle |
+| 16 | First Person Battle | First Person Battle |
+| 17 | Victory | Victory (the game shows it only once it is bound) |
 
-Generation uses the project's screen/UI area, terms, title art, menu settings,
-starting party, and stock scene geometry. Existing projects that already have a
-`UserInterfaces.json` file are not regenerated or rewritten; they gain the
-newer screens through Stock Layout.
+A project that already has `UserInterfaces.json` is not rewritten. **Stock Layout** in the Layers panel replaces any record's layers with one of these layouts, in one undo step.
 
-Replacement is opt-in and role-gated. The replaceable roles are **Title, Main
-Menu, Status, Game End, Options, Save, Load, Items, Skills, Equipment, Shop, and
-Name Input**; **Battle**, **Tactical Battle**, **Action Battle**, **First Person Battle** and **Victory** bind a HUD or a Victory record without replacing a scene. Use As is the one place a record is bound. Shop
-Processing and Name Input Processing prepare the routed scene a second time
-with their goods or actor, which the interface keeps. A record may advertise one or more matching
-roles, but it must be a valid scene record at the selected ID. Zero, missing or
-malformed records, overlays, ID mismatches, and role mismatches all route to the
-stock scene. The scene is swapped next to the engine's own `SceneManager.goto`,
-after every plugin wrapped around `goto` and `push` has seen the stock class, so
-a plugin that steps in for a scene (a pre-title splash in place of
-`Scene_Title`) still runs first. A plugin that replaced `goto` outright gets the
-bound scene in place of the stock one it queued.
+## Starting from a captured screen
 
-## Explicit boundaries
+The **Game Reference** tray captures a stock screen from the running game with the project's plugins loaded: title, menu, item, skill, equip, status, options, save, load, shop, game end and battle. A capture holds a screenshot, the window positions, what was drawn, and an image of each window's contents.
 
-The battle's flow and the message inputs (Input Number, Select Item) remain
-stock; a Battle HUD dresses the battle rather than replacing it. The quantity window is the stock one, not an authored node. An
-interface opened by script over another open interface does not restore the
-one beneath when it closes; the Call User Interface command and interface
-actions do.
+You can then build layers from it:
 
-No general flow layout, alignment guides, Container node, named plugin-scene
-replacement, or interactive overlay behavior is claimed. The
-standalone MZ plugin is deferred per owner direction, not queued as the next
-active phase.
+- **Use as Starting Layout** replaces the layers with what was recognized.
+- **Add All to Front**, or **Add to Front** on one captured layer, adds them on top.
+- Content that was painted directly can be kept as a Picture. This copies a new PNG into `img/pictures` at once.
 
-## Compatibility and validation
+Recognized draws become Box, Text, Image, Button and Gauge nodes. A capture is a visual draft: it cannot tell what each command does, what a plugin changed, or how touch and highlighting behave. Check the commands and wire up any behavior yourself. Capturing changes nothing in the project until you import. The capture is shown as a locked layer behind your own.
 
-| Runtime | Result |
-|---|---|
-| RPG Reactor | Full current system |
-| Stock RPG Maker MZ | Ignores `UserInterfaces.json`; `Call User Interface` is a no-op |
-| RPG Maker MV project on Reactor | Uses the existing MV compatibility layer |
-| Standalone MZ plugin | Deferred, not shipped |
+## Nodes
 
-The current full-suite result is recorded in [Current project status](STATUS.md).
-Focused coverage includes schemas, typed rows and named contexts, actor bindings
-and tokens, generated baselines, functional Options and Save/Load semantics,
-role-safe post-plugin routing and fallback, styling, focus, nine-slice behavior,
-transitions, and the responsive editor UX. Node coverage verifies that authored
-`UserInterfaces.json` participates in database saves. The real Chromium Web and
-Linux NW.js GUI save smokes exercise project-metadata durability, not an
-end-to-end interface edit/save/reload. The previously recorded read-only NW.js UI-layout smoke passed
-at 1280x720, 1600x900, 1920x1080, and 2560x1440. No manual visual playtest is
-claimed for this documentation update.
+A record holds a flat list of nodes, each with a parent, shown as a tree in the Layers list.
+
+| Node | What it is |
+| --- | --- |
+| **Box** | A window-skin, solid, gradient, picture or transparent surface, with opacity, border and corner radius. Can hold other nodes |
+| **Image** | A picture, System image, face, character, icon, party face or title layer, shown at actual size, stretched or fitted. Can be a sheet of frames or a drifting picture. Can hold other nodes |
+| **Text** | Text with escape codes, actor and context tokens, alignment, wrapping, shrink to fit, and its own font settings |
+| **Button** | A focusable surface and label with an action, an enabled condition, a sound, looks for each state and focus targets |
+| **List** | Typed rows in a real `Window_Selectable`, with scrolling, disabled rows, a row template, selection styling and an action |
+| **Gauge** | A bar for an actor's HP, MP, TP, EXP or a parameter, or for a game variable |
+| **Text Input** | A field that edits a variable, or an actor's name or nickname |
+| **Actor Panel** | A party List with a portrait, name, class, level and gauges in each row. See [The Actor Panel](#the-actor-panel) |
+| **Battle Window** | In a Battle HUD: places and styles one stock battle window |
+| **Target Cursor** | In a Battle HUD: an animated arrow or picture over the target being chosen |
+
+The Tactical, Action, First Person and Victory presentations add their own nodes, described in their sections.
+
+### Placing nodes
+
+- **Anchors.** Every node has an anchor, to the screen or to its parent, and a pixel offset from it.
+- **Parents.** Box and Image nodes can hold other nodes. A parent's opacity applies to everything inside it.
+- **Angle.** Box, Image, Text, Button, Gauge and Text Input nodes take an **Angle** in degrees (-180 to 180) and turn about their center, highlight and click area included. A Box or Image with an Angle turns everything inside it as one piece; a child's own Angle adds to it.
+
+## Screen sizes
+
+A record stores the screen size it was designed for. On a different screen, the game scales it by one factor, the smaller of the width and height ratios.
+
+- Layers that span the screen stretch, centered layers stay centered, and the rest keep their margin to the nearer edge.
+- A focused scene keeps its layers together in the middle.
+- Text shrinks with the layout, but not below 12 px on a 480-high screen to 14 px on 720 and up, as long as the layers still fit at that size.
+
+Under **Interface Settings › Screen**:
+
+- **Preview at** shows the result at common sizes and warns when text is hard to read.
+- **Designed for** changes the design size without changing any numbers.
+- **Refit to this size** rewrites the numbers for the project's screen in one undo step.
+
+A record with no design size is shown exactly as written. Stock layouts carry the size they were made for, so they fit a later change of resolution.
+
+## Text and actor data
+
+Text, Button labels and List rows keep every escape code, including codes added by plugins, and add tokens in braces.
+
+### Choosing the actor
+
+Text, party-face Images, Gauges and actor-based Lists show one actor, chosen by **Actor source**:
+
+| Actor source | The actor |
+| --- | --- |
+| **Fixed Party slot** | The party member in a slot |
+| **Fixed Actor** | A database actor |
+| **Main Menu: Actor** | The current menu actor |
+| **Variable: Actor ID** | The actor whose ID is in a game variable |
+| **List context: Actor** | The actor selected in a named List context |
+| **Actor being named** | Name Input's actor; elsewhere, the menu actor |
+
+### Actor tokens
+
+| Token | Shows |
+| --- | --- |
+| `{actor.name}`, `{actor.nickname}`, `{actor.class}`, `{actor.level}`, `{actor.profile}` | Identity and profile |
+| `{actor.hp}`, `{actor.mp}`, `{actor.tp}` | Current values |
+| `{actor.mhp}` or `{actor.maxHp}`, `{actor.mmp}` or `{actor.maxMp}`, `{actor.maxTp}` | Maximums |
+| `{actor.currentExp}`, `{actor.totalExp}`, `{actor.nextExp}`, `{actor.nextRequiredExp}` | Experience |
+| `{actor.atk}`, `{actor.def}`, `{actor.mat}`, `{actor.mdf}`, `{actor.agi}`, `{actor.luk}` | Parameters |
+
+The party escape codes by slot also work: `\GOLD`, `\PLV[n]`, `\PCLASS[n]`, `\PHP[n]`, `\PMHP[n]`, `\PMP[n]`, `\PMMP[n]` and `\PTP[n]`.
+
+### Gauges
+
+A Gauge shows HP, MP, TP, EXP within the current level, MHP, MMP, ATK, DEF, MAT, MDF, AGI, LUK or a game variable.
+
+- Parameter gauges use a maximum you set. Variable gauges use a fixed maximum or a second variable.
+- The value can show as current, current/maximum, percent, or not at all. The label is optional.
+- The bar's two colors, its back color and its height can use the engine's defaults or your own.
+- The bar and its back can be pictures: see [Pictures as fills](#pictures-as-fills).
+
+## Lists
+
+A List shows rows from one fixed, typed source.
+
+| Source | Rows |
+| --- | --- |
+| **Party** (`party`) | Party members |
+| **Inventory** (`inventory`) | All items, regular items, key items, weapons or armor |
+| **Actor skills** (`skills`) | The bound actor's skills, optionally of one skill type |
+| **Actor Parameters** (`actorParameters`) | MHP, MMP, ATK, DEF, MAT, MDF, AGI and LUK |
+| **Actor Equipment** (`actorEquipment`) | One row per equipment slot, empty slots included |
+| **Actor States** (`actorStates`) | The bound actor's active states. `{description}` is the state's Description, or its persist or afflicted message |
+| **Options** (`options`) | The game's settings: Always Dash, Command Remember, Touch UI where supported, and BGM, BGS, ME and SE volume |
+| **Save slots** (`saveSlots`) | Autosave and save slots, with their details |
+| **Variable range** (`variableRange`) | A range of game variables |
+| **Literal list** (`literal`) | Rows you write, each with an `id`, value, text and enabled state |
+| **Item categories** (`itemCategories`) | Items, Weapons, Armors and Key Items, as **System** enables them |
+| **Skill types** (`skillTypes`) | The bound actor's skill types |
+| **Equipment candidates** (`equipCandidates`) | What the bound actor can equip in a slot, plus an empty row that removes it |
+| **Shop goods** (`shopGoods`) | Shop Processing's goods at their price, enabled when affordable |
+| **Items to sell** (`shopSell`) | Party items at half price, enabled when they have a price |
+
+### Row templates
+
+A **Row template** sets what each row shows. It can use these fields: `{kind}`, `{id}`, `{value}`, `{name}`, `{description}`, `{icon}`, `{count}`, `{paramName}`, `{paramValue}`, `{price}`, `{level}`, `{symbol}`, `{valueText}`, `{title}`, `{playtime}`, `{date}`, `{partyCharacters}`, `{partyFaces}`, `{existing}`, `{enabled}`, `{index}`, `{cost}` (a skill's TP or MP cost, in its color), `{slot}`, `{newValue}` and `{change}`.
+
+### Contexts: lists that talk to each other
+
+Each List publishes its selected row under a **context** name you choose, such as `selectedActor` or `selectedSave`. Other nodes read it:
+
+- Text shows its fields with `{context.name}`, `{context.value}`, `{context.title}`, `{context.playtime}` and so on.
+- Actor-based nodes and actions can use the actor selected in a context.
+- On confirm, a List can also write the row's `id` or value to a game variable before its action runs.
+
+Lists can follow one another:
+
+- **Follows list** names another list's context. An inventory or sell list shows the category chosen there, a skill list the skill type, a candidate list the equipment slot. A list that follows nothing chosen shows no rows.
+- **Compare with**, on a parameter list, names a candidate list. While that list has focus, rows show `{newValue}` (colored up or down) and `{change}`.
+- **Columns** lays rows side by side.
+- With **Can be focused** off, a list only displays.
+
+## Actions
+
+Buttons, Lists and Text Inputs run an **Action**.
+
+| Action | What it does |
+| --- | --- |
+| **Close this interface**, **Close all interfaces** | |
+| **Call another interface** | Opens another record over this one |
+| **Run common event** | Reserves a common event |
+| **Open scene** | Opens Title Screen, Main Menu, Items, Skills, Equipment, Status, Options, Save, Load or Game End. This opens the scene; it does not replace it |
+| **Open plugin scene** | Opens a plugin's scene by its class name, with an optional array expression of arguments |
+| **Plugin command** | Runs a plugin command |
+| **Set switch**, **Change variable**, **Run script** | |
+| **Set Actor**, **◀ Actor**, **Actor ▶** | Sets the menu actor, or steps to the previous or next one |
+| **Skills (Actor)**, **Equipment (Actor)**, **Status (Actor)** | Opens that screen for an actor |
+| **Formation** | See [Choosing an actor](#choosing-an-actor) |
+| **Title Screen: New Game / Continue / Options**, **Game End: To Title** | The stock commands |
+| **Options: Value**, **Save: Slot**, **Load: Slot** | Act on Options and Save slot list rows |
+| **Focus another control** | Moves focus to a node, selecting a list's first row |
+| **Use item or skill**, **Equip**, **Optimize equipment**, **Remove all equipment**, **Buy**, **Sell** | The stock screens' workflows: see below |
+
+### Stock screen workflows
+
+These actions go on list rows and work as the stock screens do.
+
+- **Use item or skill.** The user is the skill list's actor; for an item, the party member with the best PHA, as `Scene_Item` picks. An item or skill aimed at allies moves focus to a party List (an Actor Panel first) under the action's context, to choose one actor, the whole party or the user alone, by its scope. Confirm applies it as `Scene_ItemBase` does and stays for another use; Cancel goes back. Other scopes are used at once. A common event it reserves runs on the map. A panel with the visibility condition `scene.isSelectingTarget()` appears only while choosing a target.
+- **Equip** puts the candidate in its slot (the empty row removes the item) and moves focus to the action's control, or else the list's **Back goes to** target. **Optimize equipment** and **Remove all equipment** act on the action's context actor, or else the menu actor.
+- **Buy** and **Sell** ask how many in the stock `Window_ShopNumber` over the list, then trade gold and items with the shop sound.
+
+### Focus
+
+- Arrow keys move focus to the nearest control in that direction, wrapping around. **Up**, **Down**, **Left** and **Right** targets on a control override that, as long as the target is a visible control that can take focus.
+- **Back goes to** makes Cancel on a control move focus to another control instead of running the interface's Cancel action, so a list screen can step back the way stock screens do.
+- In the Skills, Equipment and Status roles, Q and W (page up and page down) change the menu actor.
+
+### Conditions and scripts
+
+Visibility and enabled conditions accept an expression (`$gameParty.exists()`) or a function body with an explicit `return`. Action scripts are run as statements.
+
+A Button's **Label expression** gives it a text that changes; its Text field is the preview in the editor and the fallback in the game.
+
+With **Select actor first** on, the action first asks the player to pick an actor (see below). Scripts receive `scene` and `actor`, and plugin command arguments can use `{actor.id}` and `{actor.name}`.
+
+For example, to open the Demo's skill tree plugin for the chosen actor, use **Open plugin scene** with the class `Scene_SkillTree` and the arguments `[actor.actorId()]`.
+
+When a script or plugin command opens another scene, the interface and its focus are restored when the player returns.
+
+## The Main Menu and the Actor Panel
+
+### The Actor Panel
+
+An Actor Panel is a party List (`rowLayout: "actorPanel"`) whose rows each show an actor's portrait, name, class, level, gauges and states. The stock Main Menu uses one and publishes `selectedActor` through it. Add one from **Add Node**.
+
+In the Inspector you set the row height, portrait size, which parts show (portrait, name, class, level, HP, MP, TP, EXP, states), text style and selection style.
+
+**Panel elements › Edit element** selects one part: the portrait, name, class, level, or a gauge's bar, label or value. Each part has its own X, Y, width, height and visibility, measured within the actor's row, so one edit applies to every party member.
+
+- Text parts have font size, alignment and color.
+- Bars have gradient and back colors and a shape: Rectangle, Rounded, Cut Corners or Circular. Circular has a ring thickness; the others have a corner size where it applies.
+- Values show current, current/maximum or percent.
+- The first preview row outlines the selected part, and a larger style preview shows thin bars clearly.
+- **Reset Element** removes only that part's changes.
+- Padding and spacing set the automatic layout.
+
+**States** shows the actor's active state and buff icons, with position, size, icon size and spacing. The editor shows example icons; the game shows only active ones.
+
+**Custom Element**, **Custom Label**, **Custom Value** and **Custom Gauge** add parts of your own. A Custom Element is a decorative shape. Labels take actor tokens and text codes. Values and gauges show an actor stat or a game variable; a variable gauge uses a fixed maximum or a second variable. Game variables are the same for every actor. The editor previews variables with sample values; a playtest uses the real ones. **Remove** deletes a custom part, and **Reset Element** restores its layout and style but keeps what it shows.
+
+The panel's rows refresh when states, stats or a variable they show change. The window-skin cursor covers the whole row. Portraits use 3D faces where the actor has one.
+
+### Choosing an actor
+
+The Main Menu's Item, Skill, Equip and Status commands move focus to the Actor Panel before opening their screen. Confirm sets the menu actor; Cancel returns to the commands. A custom party List bound to the action's context works too. Turn off **Select actor first** on the action to open the screen straight away for an actor already selected. Items then still choose who uses them, as the stock screen does.
+
+**Formation** also uses the Actor Panel. Confirm one actor, then another, to swap them; the first is highlighted while you choose. Cancel clears the first choice, then returns to the commands. Party size, whether formation is enabled, and each actor's formation lock are respected. The stock Main Menu includes Formation when **System** enables it.
+
+## Text Input and Name Input
+
+A **Text Input** edits a game variable, or an actor's name or nickname.
+
+- It starts editing on OK or a click, or at once if it has first focus and **Start typing when opened** is on.
+- Typing goes through a hidden HTML input, so keyboard layouts, input methods and paste work, and the game never sees those keys.
+- Enter stores the text and runs the node's action. Escape leaves the value as it was.
+- It has a placeholder, a maximum length and an option to show password dots.
+- **Character grid** also shows the stock `Window_NameInput` under the field, for gamepad and touch. The arrows, OK, Cancel and Shift then drive the grid as on the stock screen.
+
+In the **Name Input** role, the interface reads Name Input Processing's actor and maximum length, and the actor source **Actor being named** is that actor.
+
+## Options, Save and Load
+
+The **Options** list changes real settings. Left and Right change volumes in the stock 20-point steps, confirm cycles values as MZ does, and on/off settings toggle. Labels update at once, and the settings are saved when the interface closes.
+
+**Save slots** rows show the slot name, game title, playtime, date, party characters and faces, and whether the slot is used.
+
+- A Save list leaves out the autosave and allows empty slots.
+- A Load list can include the autosave and enables only used slots.
+- While a save or load is running, the slot cannot be chosen again. A failure plays the buzzer.
+- A save runs the stock before-save steps, then returns.
+- A load enters the map and runs the stock after-load steps.
+
+## Styling
+
+Text, Button labels and List rows can set a font (blank is the game font), size, bold, italic, text color, outline color and width, and letter spacing. Text can also wrap, or shrink to fit down to 8 px.
+
+Buttons and Lists can change their fill, text, border and opacity when focused; their offset and opacity when pressed; and their fill, text and opacity when disabled. Blank values use the normal look.
+
+**Nine-slice** drawing keeps an image's borders when it is stretched. It works for Picture and System image sources only, not faces, characters, icons, party faces or title layers. If a node is smaller than the borders, they shrink to fit.
+
+## Pictures as fills
+
+You can build an interface from your own art.
+
+**Fill: Picture.** Box, Button, List and Text Input nodes take **Picture** as their **Fill**. Choose the file on the **Picture** card. A bare name is in `img/pictures` (add the extension if it is not a .png); `system/Name` is in `img/system`. **Draw** is **Stretch**, **Fit inside**, **Tile** or **Nine-slice**, using the same border settings as an Image node. Fill Opacity, Radius and Border apply as for a color fill. A picture fill has no window skin and no padding. Choosing Picture sets Fill Opacity to 255.
+
+**Pictures for each state:**
+
+- A **Button** or **Text Input** can name a picture for **Selected**, **Pressed** and **Disabled**. A blank one shows the normal picture, and Pressed falls back to Selected. With a picture fill, the state colors are not used, and a Selected picture replaces the window-skin cursor.
+- A **List** can name a picture under every row, under the selected row and under a disabled row, whatever its own Fill. Row pictures stretch, keeping their slice borders. A Selected row picture replaces the highlight.
+- A **Gauge** can name a picture for its bar, cut to the value, and for its back.
+
+A missing picture draws nothing (a gauge draws its colored bar) and never stops the game. A scene waits up to a second for its pictures before it opens. **Don't bundle unused files** finds these pictures by name in `UserInterfaces.json`, as it does for other data.
+
+## Motion
+
+Box, Image, Text, Button, List, Gauge and Text Input nodes have a **Motion** card. Times are in game updates, 60 a second, counted from when the node appears, so motion runs at the same speed on every screen.
+
+| Motion | Settings | What it does |
+| --- | --- | --- |
+| Frames (Image with a Picture, System or Title source) | `cols`, `rows`, `frameCount` (0 = all), `fps`, `frameMode` (`loop`, `once`, `pingpong`) | The picture is a sheet read left to right, top to bottom. One frame shows, placed by the node's fit |
+| Drift (the same Images, without frames) | `driftX`, `driftY` (pixels a second) | The picture repeats across the node and scrolls |
+| Float | `floatX`, `floatY` (pixels each way), `floatPeriod`, `floatOffset` | Moves back and forth |
+| Pulse | `pulseFrom`, `pulseTo` (percent), `pulsePeriod`, `pulseOffset` | Grows and shrinks about its center |
+| Turn | `spin` (degrees a second), `swayAngle`, `swayPeriod`, `swayOffset` | Spins, or swings each way, about its center, on top of its Angle |
+| Fade | `fadeFrom`, `fadeTo` (0–255), `fadePeriod`, `fadeOffset` | Opacity between two values |
+| Appear | `appearX`, `appearY`, `appearScale` (percent), `appearOpacity`, `appearDuration`, `appearDelay` | Starts at an offset, size and opacity and eases into place, each time the node becomes visible |
+| Selected (Button, Text Input) | `focusScale` (percent), `focusX`, `focusY` | Eases to a size and offset over eight updates while focused |
+
+Periods and offsets are in updates. Give several nodes different offsets to keep them out of step. A List has no size, turn or Angle of its own; it moves, fades and appears by offset and opacity.
+
+When the interface closes with a transition, or an overlay fades out, Appear plays backward over that transition. With no closing transition, it does not play.
+
+**Motion carries.** A node's motion and Angle apply to every node inside it, at any depth: children move with it, grow and turn about its center, and fade with its opacity. A child's own Angle and motion then apply on top, about its own center. A panel that slides in brings its title, buttons and gauges with it, and a box turned 15 degrees turns its contents as one piece. Lists are carried whole. Frames and drift happen inside their node and carry nothing. Clicks and touches land where a carried control is drawn.
+
+On the canvas, a parent's Angle always carries its children, and its motion carries them while Motion is playing. A carried layer is selected and dragged where it is drawn, and snapping follows its turned grid. The **Motion** button over the canvas plays every layer from the moment the interface opens; with it off, layers stand where you edit them.
+
+## Transitions
+
+A focused scene can open and close with `none`, `fade`, `slideLeft` or `slideUp`, over a duration you set. Input waits until it has opened, and a close action finishes after its transition. An overlay can fade in or slide in by 96 px as its visibility changes.
+
+## Battle HUD
+
+A record with the **Battle HUD** presentation, bound as **Battle** in **Use As**, is drawn over every Classic battle. The battle stays `Scene_Battle`: its windows still run the commands, targeting and turn order, so battle plugins keep working. The HUD's nodes sit under those windows and never take focus. Its transition plays when the battle opens.
+
+**Hide the stock battle status** (on by default) hides `Window_BattleStatus` unless a Battle Window node places it.
+
+**Battle Window** nodes place, size and skin one stock battle window each: command, party, help, skill, item, actor and enemy windows. Each can have columns, slide in, a **Background picture**, **Follow the active actor**, or **Hide the window** while it keeps taking input. The Actor Command and Party Command windows also take an alignment and their own command list.
+
+**Target Cursor** shows an animated, floating arrow or picture over the enemy or ally being chosen, with their name. In battle it points at the top center of the target as drawn (a 3D model's box, or the sprite's frame) and moves from there by the Enemy and Ally offsets. Its position on the canvas is only for editing.
+
+### Battle commands
+
+The Actor Command and Party Command windows list the stock commands until **Choose Commands** replaces them with your own ordered list.
+
+- Actor Command: **Attack**, **Skill types** (one per type the actor has, as stock), **One skill type**, **Guard**, **Items**, **Escape** and **Use a skill**.
+- Party Command: **Fight** and **Escape**.
+- Both: **Common Event**. It runs the event at once while the battle waits (time stops, messages show), then the same window asks again. It is not the actor's action; for that, use a skill with a Common Event effect.
+
+A blank label uses the name from Terms, Types or the skill. A skill or skill type can be limited to actors who have it. Escape is greyed out where the battle cannot be escaped. Chosen by an actor, Escape first drops the party's choices, so a failed escape starts the turn (turn-based) or leaves the party charging (time progress), as the Party Command's Escape does. In time progress battles the Party Command window only opens as the battle starts, so put an Escape the player can reach every turn in the Actor Command list.
+
+**Align** sets left, center (stock) or right for both windows. **Columns** shows each window's own default: 1 for commands, 2 for skills and items.
+
+The canvas draws the Actor Command window with the first battler's commands, and any other command, skill or item window with its rows while it is selected, laid out as the game lays them out.
+
+### Coming from MOG_BattleHud
+
+The **Battle** stock layout is the Demo's own HUD, rebuilt from its MOG settings: `BattleHud_*` panels, meters and numbers from `img/system`, the command window over the acting actor, and `BattleCursor_B` and `BattleCursor_A` for enemies and allies. New projects made from the Demo start with it. A project that still runs MOG_BattleHud draws both HUDs, and the game warns in the console.
+
+| MOG_BattleHud / MOG_BattleCursor | Here |
+| --- | --- |
+| HUD per actor, position, spacing, vertical mode | An Actor Panel over the party, with **Columns** (1 for a vertical HUD) |
+| Custom position per slot | Nodes bound to a fixed party slot |
+| Face image, frame animation, shake, zoom, breath | Panel **Portrait**: a face or a picture per actor (`Face_{id}`), one image or five frames (normal, healed, acting, hurt or below 30% HP, fallen), **Face reactions** (shake for 60 frames when hit, zoom for 70 frames when healed or acting) and **Breathing**. A fallen actor's face turns grey |
+| HP/MP/TP meters and numbers, max numbers | Panel gauges and values, with **Meter image** (a picture cut to the value) and **Number image** (a 0–9 digit sheet) |
+| ATB meter | Panel **ATB** part, or a custom gauge with source ATB; empty outside time progress battles |
+| States, cycle mode | Panel States, showing **One at a time** |
+| Turn indicator | A part with **Only for the active actor** (the actor choosing or acting), **Behind other parts**, or a Custom Picture with a **Turn speed** |
+| Layout images, screen layout | Image nodes, and a Battle Window's **Background picture** |
+| Command, party, help, skill, item, actor and enemy windows: position, size, columns, slide | **Battle Window** nodes |
+| Command window follows the HUD | **Follow the active actor**: X and Y are offsets from that actor's panel row. Between actors it stays where it last was |
+| Command window over the battler | **Follow the active actor** with **Follows: The actor in the battle** (`followTarget: "model"`): centered over the actor's figure, its bottom edge on the head, X and Y offsets from there |
+| Target window hidden, cursor over the target | **Hide the window** on the ally and enemy target windows, plus a **Target Cursor** (frames, speed, float, name, offsets). An ally is pointed at on their HUD row, and clicking the row picks them |
+| `$gameSystem._bhud_visible` | The record's visibility condition |
+
+MOG's meter flow animation and its face-priority switch are not carried over.
+
+HUD pictures are named by reference: `system/BattleHud_HP_Meter` reads from `img/system`, and a bare name reads from `img/pictures`. A missing picture falls back to the drawn meter or number and does not stop the game. **Meter rows: Two** reads a two-row meter picture as MOG does: the meter above a damage trail that falls behind it.
+
+## Tactical Battle HUD
+
+A record with the **Tactical Battle HUD** presentation, bound as **Tactical Battle** in **Use As**, is drawn over the map while a Tactical battle runs. With none bound, the game shows the stock layout, sized for the screen. It works the same on 2D and 3D maps. Classic, Action and First Person battles never show it.
+
+| Node | What it shows |
+| --- | --- |
+| **Unit Panel** | The unit whose turn it is, or the unit under the cursor with the aimed action's forecast |
+| **Turn Order** | Who acts next |
+| **Battle Text** | The objective, turn and phase, the phase banner, what to do next, and why a greyed-out command cannot be used |
+| **Tactical Window** | Places the stock command, skill or item window |
+
+- A unit's portrait is its face, else a portrait of its model, else its map sprite, else an enemy's battle picture, else its initials.
+- A Unit Panel's **Gauges** are **Clipped corners** (the stock look: two corners cut, numbers on the bar's right end, lost HP draining away) or **Thin bar**.
+- The command window is as wide as its longest row and as tall as the panel beside it.
+- Mount, Dismount, Grapple, Overwatch, Auto, Wait and End Turn take their icons from the project's icon sheet through `\i[n]` codes, as the project's own command terms do. The Tactical Window node has an icon field for each.
+- The panels and menus fade while the cinematic camera holds a shot.
+
+The canvas draws the HUD with the same code as the game, so it shows what the game draws.
+
+## Action and First Person Battle HUDs
+
+A record with the **Action Battle HUD** or **First Person Battle HUD** presentation, bound as **Action Battle** or **First Person Battle** in **Use As**, is drawn over the map while a battle of that mode runs. With none bound, the game shows that mode's stock layout. Tactical and Classic battles never show them.
+
+Nodes:
+
+- **Crosshair**: four styles. The gap is the spread; it turns red over a target, shows a ring while reloading and ticks on a hit.
+- **Weapon**: magazine, reload bar, combo pips, and the carried weapons after a switch.
+- **Hotbar**: each slot's key, cost and cooldown.
+- **Damage Marks**: an arc toward the hit, and a low-HP edge.
+- **Vitals**, **Target**, **Enemy Bars** and **Action Text**.
+
+The canvas draws these with the same code as the game.
+
+## Victory
+
+A record with the **Victory** presentation, bound as **Victory** in **Use As**, is shown after a won battle: over the battle scene of a Classic battle, or over the map for a battle fought on it. It has three pages:
+
+1. The EXP each member gained, as a bar that fills from where it was and rolls over on a level-up.
+2. The levels gained, with parameters and skills learned.
+3. The gold and items found.
+
+Nodes: **Party Experience**, **Level Up**, **Rewards** and **Victory Text** (page title, hint, page count, and the game's EXP and gold lines). Any other node can be set to show on one page only.
+
+The game's own functions give the rewards, and each actor is read before and after, so what is shown is what was given. With no Victory record bound, the game keeps its message lines. A plugin that replaces the victory step, or words the rewards its own way, keeps its own.
+
+## Reference
+
+### Where the data lives
+
+- **Records:** `data/UserInterfaces.json`, an MZ-style array with `null` at index 0. Stock RPG Maker does not load it.
+- **Bindings:** `System.json`, one field per role.
+- **Event command:** **Call User Interface** is stored as an ordinary plugin command, code 357, for plugin `RPGReactor`, command `CallUserInterface`, with the argument `interfaceId`.
+
+| Role | `System.json` field |
+| --- | --- |
+| Title Screen | `reactorTitleInterfaceId` |
+| Main Menu | `reactorMenuInterfaceId` |
+| Status | `reactorStatusInterfaceId` |
+| Game End | `reactorGameEndInterfaceId` |
+| Options | `reactorOptionsInterfaceId` |
+| Save | `reactorSaveInterfaceId` |
+| Load | `reactorLoadInterfaceId` |
+| Items | `reactorItemInterfaceId` |
+| Skills | `reactorSkillInterfaceId` |
+| Equipment | `reactorEquipInterfaceId` |
+| Shop | `reactorShopInterfaceId` |
+| Name Input | `reactorNameInterfaceId` |
+| Battle | `reactorBattleInterfaceId` |
+| Tactical Battle | `reactorTacticalInterfaceId` |
+| Action Battle | `reactorActionInterfaceId` |
+| First Person Battle | `reactorFirstPersonInterfaceId` |
+| Victory | `reactorVictoryInterfaceId` |
+
+A record's presentation is its `mode`: `scene`, `overlay`, `battle`, `tactical`, `action`, `firstPerson` or `victory`. Older data with `mode: "fight"` or `reactorFightInterfaceId` is read as Tactical. A record also stores `design: { width, height }`, the screen it was designed for.
+
+Some node keys you may meet in the JSON:
+
+| Key | Meaning |
+| --- | --- |
+| `filterContext` | **Follows list** |
+| `compareContext` | **Compare with** |
+| `backFocus` | **Back goes to** |
+| `rowLayout: "actorPanel"` | An Actor Panel |
+| `actorElements` | Actor Panel part settings by name, such as `hp`, `hpLabel`, `hpValue`; custom parts are `custom_N` |
+| `commands`, `commandAlign` | A battle window's **Choose Commands** list and **Align** |
+| `followTarget` | **Follows** for a battle window that follows the active actor |
+| `fill: "picture"`, `fillImage`, `fillFit` | Picture fill, its file, and **Draw** (`contain` is Fit inside, `slice` is Nine-slice, with `sliceLeft`, `sliceTop`, `sliceRight`, `sliceBottom`) |
+| `focusedImage`, `pressedImage`, `disabledImage`, `rowImage` | State and row pictures |
+| `gaugeImage`, `gaugeBackImage` | Gauge bar and back pictures |
+| `motion` | Motion settings, absent when nothing moves |
+
+Settings are stored only where they are set, so a record that uses no pictures or motion has none of those keys. Projects made with older versions are upgraded automatically when opened; no manual JSON edits are needed.
+
+### Compatibility
+
+| Runs on | Result |
+| --- | --- |
+| RPG Reactor | Everything on this page |
+| Stock RPG Maker MZ | Ignores `UserInterfaces.json`; **Call User Interface** does nothing |
+| An RPG Maker MV project on RPG Reactor | Works through RPG Reactor's MV compatibility layer |
+
+## Limits
+
+- The battle's own flow and the message inputs (Input Number, Select Item) stay stock. A Battle HUD dresses the battle; it does not replace it.
+- The Buy and Sell quantity window is the stock one, not a node you can lay out.
+- There is no Container node, row or column flow layout, or alignment guides. Use Box and Image nodes to group.
+- Overlays cannot take input.
+- **Open scene** opens only the listed stock scenes. Plugin scenes open with **Open plugin scene**, but cannot be replaced with **Use As**.
+- A screen capture records stock scene layers first and windows second, each back to front, so it may not match the true order of a plugin's mixed sprites and windows.

@@ -1,400 +1,269 @@
-# Importing older RPG Maker projects
+# Importing Older RPG Maker Projects
 
-MV and MZ projects open in Reactor as they are. Older engines ran on other
-frameworks (2000/2003 on RPG_RT, XP/VX/VX Ace on Ruby), so Reactor does not
-open them in place: it imports one into a **new Reactor project** whose
-framework matches the old engine, with the data and images converted. The
-old project is never written to. File › Import Project… names what a folder
-holds (2000, 2003, XP, VX, VX Ace, MV, MZ or a Reactor project) as soon as it
-is picked. 2000, 2003, XP, VX and VX Ace all import.
+RPG Maker MV and MZ projects open in RPG Reactor as they are. Games made with RPG Maker 2000, 2003, XP, VX and VX Ace are imported instead: RPG Reactor converts the data and images into a **new project** set up to behave like the old engine. The original game is never changed.
 
-The rest of this page covers 2000/2003; [VX Ace](#rpg-maker-vx-ace), [XP](#rpg-maker-xp),
-[VX](#rpg-maker-vx) and [media every import converts](#media) are at the end.
+This page covers running an import, the Import Report, what converts for each engine, and what cannot convert.
 
-## Running it
+## Importing a game
 
-In the editor: **File › Import Project…**, choose the game's folder (the one with `RPG_RT.ldb` for 2000/2003, or the one with a `Data` folder or game archive for XP, VX and VX Ace), where to create the new project and its name, and press Import. The dialog shows the importer's log and opens the project when it is done. From a shell:
+1. Choose **File › Import Project…**.
+2. In **Source folder**, choose the game's folder: the one with `RPG_RT.ldb` for 2000/2003, or the one with a `Data` folder or a game archive (`Game.rgssad`, `Game.rgss2a`, `Game.rgss3a`) for XP, VX and VX Ace. **Detected** shows what the folder holds (2000, 2003, XP, VX, VX Ace, MV, MZ or an RPG Reactor project).
+3. In **Create in**, choose the parent folder, and enter a **Project name**. **Destination** shows the full path of the new project.
+4. Check the other settings:
+   - **Text encoding**: leave on **Automatic** unless names and messages come out garbled.
+   - **Artwork** (2000/2003): **Dither cleanup** or **Original artwork**. See [Artwork cleanup](#artwork-cleanup).
+   - **Language**: a translation the game ships, baked into every text. See [Languages](#languages).
+   - **RTP folder** (2000/2003): RPG Maker's standard files. See [The RTP](#the-rtp-20002003).
+5. Click **Import**. The dialog shows the stage, a progress bar and the importer's log.
+6. When it finishes, click **Import Report** to see what the import did, or **Open project** to open the new project.
+
+A suggested project name picks a free suffix when a copy already exists. Changing **Create in** updates the suggestion; a name you type stays as you typed it.
+
+## The Import Report
+
+Every imported project has an `import-report.json`, and **Tools › Import Report…** shows it. It lists:
+
+- what was converted, approximated or skipped, and the movies;
+- files the game names but does not ship, and conversions that failed;
+- transfers to maps the game does not have (the importer keeps the transfer as written rather than inventing a destination);
+- Ruby in events and damage formulas that could not be translated;
+- the game's original scripts, in a read-only viewer (XP, VX and VX Ace).
+
+## Importing again
+
+- To import into the same folder again, confirm the overwrite prompt in the dialog, or pass `--force` on the command line. Files are overwritten in place.
+- Close a project before importing into its folder, in this editor or in another one.
+- Don't delete the folder first when it is in a synced folder such as Dropbox: the sync client can put the old files back underneath the new import.
+- An imported project gets runtime fixes when its runtime is refreshed. Newly converted event commands, resource handling and font files need a fresh import. If you have already edited the earlier import, import into a new destination and keep the old one.
+
+## Command line
+
+From a copy of the RPG Reactor source, the same importer (`editor/src/legacy/LegacyImporter.js`) runs from a shell:
 
 ```bash
-# What the project holds and what an import will do with it; writes nothing
+# What the game holds and what an import would do with it; writes nothing
 node editor/build-scripts/import-legacy-project.cjs <source> --report [--json report.json]
 
-# Write a new Reactor project
-node editor/build-scripts/import-legacy-project.cjs <source> <destination> [--maps 1,2,3] [--skip-assets] [--force] [--encoding 932] [--language english] [--rtp <folder> | --download-rtp] [--font <file or folder>] [--graphics remaster|original]
+# Write a new RPG Reactor project
+node editor/build-scripts/import-legacy-project.cjs <source> <destination> [options]
 ```
 
-**The RTP.** A 2000/2003 game not built as a full package takes standard
-characters, tiles, music and sounds from RPG Maker's RTP, installed with the
-engine rather than the game. The importer copies the ones the game names from
-the RTP it finds: the import dialog's RTP folder or `--rtp <folder>`, else `RPG2K_RTP_PATH` / `RPG2K3_RTP_PATH`
-(the variables EasyRPG reads), else the path the Windows installer recorded in the
-registry, else where the installers put it (also under Wine), else EasyRPG's RTP
-folders (`~/.local/share/rtp/2000`, `/usr/share/rtp/2000`, and 2003 alike), else an
-`RTP` folder inside or beside the game's folder, and the folders a download or an
-unpacked installer goes to; of all it finds, the one answering to most of the game's
-file names. The RTP field takes whatever the author has, through **Browse…** (which asks
-whether it is a folder or a file, as the system's dialogs pick one or the other) or
-dropped on the field: a folder (the RTP itself, a folder holding it a few levels down,
-such as an RPG Maker install folder or Don Miguel's `Data/RTP`, but never a game's
-folder, or a folder holding an installer or archive), or an RTP installer or archive (RPG Maker's `.exe`, the
-2003 `.zip`, Don Miguel's self-extracting `RTPE.exe` or any `.rar` made with RAR 2.x,
-any `.zip` holding the RTP's folders), or one dropped on the field. Installers and
-archives are unpacked, fonts included, into the user's RTP folder (Don Miguel's beside
-the official one, as `2000-donmiguel`); RAR 3 and RAR 5 archives are refused with a
-message to unpack them first. `--rtp` takes the same on the command line.
-Once a game is picked, the dialog fills in the folder it found; when there is none,
-**Download the RTP** fetches RPG Maker's official free RTP for the game's engine
-(rpgmakerweb.com) and unpacks the installer's files into the user's RTP folder
-(`~/.local/share/rtp/2000` or `2003` on Linux, EasyRPG's own; `%APPDATA%\RPG Reactor\RTP\2000`
-on Windows; `~/Library/Application Support/RPG Reactor/RTP/2000` on macOS). Nothing is
-installed or run: installers and archives are read in JavaScript (`NsisArchive.js` and
-`Lzma.js` for NSIS, `Rar2.js` for RAR 2.0, Node's inflate for zip).
-`--download-rtp` does the same from the command line. Without an RTP the dialog asks
-before importing, and the files are listed as missing.
+`<source>` is the game's folder.
 
-**Which RTP a game was made with.** Older English 2000 games use Don Miguel's
-translation of the RTP, whose files are the official RTP's under other names (Basis
-is World, Chara1 is Actor1, …), plus his Addon's own files (Chubby, Crown, Future,
-ChipSet1-3, Face1-4 and more). The importer reads the names the database uses
-(`RtpManager.classify`): with an official RTP, a Don Miguel game is imported from a
-temporary copy that holds each file under his name too (and his RTP under the
-official names for a game made with the official one), and files only the Addon has
-are reported, in the dialog and the import report, when the RTP in use lacks them;
-Don Miguel's `RTPE.exe` holds them and his RM2000 fonts. `RtpNames.js` holds the names, generated by
-`build-scripts/derive-rtp-names.cjs` from the official installers and a Don Miguel
-RTP, matched by decoded pixels or bytes. Japanese and other translated RTPs are used
-as they are when installed; no table maps their names yet.
+| Option | What it does |
+|---|---|
+| `--maps 1,2,3` | Writes only these maps, for a quick look |
+| `--skip-assets` | Skips copying images and audio, for a quick look |
+| `--force` | Imports again into an existing folder, overwriting files in place |
+| `--encoding 932` | The code page for text. By default it is the one `RPG_RT.ini` names, or a guess: Shift_JIS for Japanese games, Windows-1252 otherwise. |
+| `--language <name>` | Bakes in one of the game's translations (the dialog's **Language** field) |
+| `--rtp <folder or file>` | The RTP to use: a folder, an installer or an archive (the dialog's **RTP folder** field) |
+| `--download-rtp` | Downloads RPG Maker's official RTP for the game's engine |
+| `--font <file or folder>` | Where to find `RM2000.fon` / `RMG2000.fon` |
+| `--graphics remaster\|original` | Dither cleanup (`remaster`) or the original artwork |
 
-**The game font.** RPG Maker's installer put `RM2000.fon` / `RMG2000.fon` in the
-system's fonts, so most games do not ship it. The importer takes it from the game,
-then `--font <file or folder>`, selected and installed RTP folders (even when
-the game already includes all its graphics), then the
-fonts of Windows, Wine (`~/.wine/drive_c/windows/Fonts`), Linux
-(`~/.local/share/fonts`, `~/.fonts`, `/usr/share/fonts`) and macOS.
-Both available families are converted; Change System Graphics can switch
-them during play, and saves preserve the selection. A runtime update cannot
-add font files missing from an older conversion: import again into a new
-destination to obtain them while keeping your edited project.
+## The RTP (2000/2003)
 
-**Choosing the destination.** The project name is a folder name inside
-**Create in**; **Destination** shows the full path before import. Suggested
-names automatically choose a free suffix when another copy already exists.
-Changing the parent folder recalculates the suggestion; a name you type stays
-as entered. There is no global reservation of deleted project names.
+A 2000/2003 game that was not built as a full package takes its standard characters, tiles, music and sounds from RPG Maker's RTP (run-time package), which was installed with the engine rather than with the game. The importer copies the files the game uses from an RTP on your computer.
 
-A project that is open in this editor or another instance must be closed
-before importing into its folder, even if that folder was deleted while the
-editor kept its data in memory. An existing closed folder can be replaced
-after the overwrite prompt identifies its full path. A lock copied from a
-different project does not block the new copy. Startup opens the last project's
-actual folder; deleting a different copy does not remove that destination.
+### Finding an RTP
 
-During import, the stage, percentage and progress bar stay above the action
-buttons while the settings and log scroll. The bar keeps its full height in
-short windows, including 1024×600, and remains visible on completion or error.
+If you choose an RTP in the dialog or with `--rtp`, the importer uses it. Otherwise it looks in these places, and uses the RTP that has the most of the game's files:
 
-**Artwork restoration.** The desktop import dialog defaults to **Dither
-cleanup** for RPG Maker 2000/2003; choose **Original artwork** for unchanged
-converted pixels. The command line accepts `--graphics remaster|original`.
-Restoration looks for low-contrast repeated or scattered dither in large
-panoramas, backgrounds and pictures, reconstructing intermediate true-colour
-shades. It preserves the original dimensions, alpha and strong outlines,
-protects transparent edges, and leaves unmatched regions unchanged. Fonts,
-System graphics, character/face sheets, title art and small pictures keep
-their original pixels. This is conservative colour cleanup, not a generated
-redraw or recovery of detail absent from the source.
+- the folders in `RPG2K_RTP_PATH` / `RPG2K3_RTP_PATH` (the variables EasyRPG reads);
+- the path the Windows installer recorded in the registry;
+- where the installers put it, also under Wine;
+- EasyRPG's RTP folders (`~/.local/share/rtp/2000`, `/usr/share/rtp/2000`, and the same for 2003);
+- an `RTP` folder inside or beside the game's folder;
+- the folders where a download or an unpacked installer goes.
 
-Processing runs once in the import worker, with no gameplay filter. Converted
-originals for processed assets are retained at
-`legacy/original-graphics/img/<same relative path>`; `import-report.json`
-records the mode, algorithm version and changed-pixel counts. Assets outside
-the processing budget stay unchanged. All layers retain their original pixel
-positions; cleanup does not resize the images or compensate for camera bugs.
+Once you pick a game, the dialog fills in the RTP it found.
 
-**Sharp legacy text.** Pixelated Rendering keeps 2000/2003 text on whole
-pixels and rasterizes it with hard glyph edges before nearest-neighbour
-enlargement. This also keeps the fallback font sharp when the old `.fon`
-file is missing; the Import Report identifies that substitution. Matching
-the original typeface still requires its `RM2000.fon` / `RMG2000.fon`:
-put it with the game or RTP, or import with `--font <file or folder>`.
-An omitted old font setting means Gothic, as in the original engine.
-Turning Pixelated Rendering off restores smooth text. Modern projects
-retain their normal font rendering.
+### Giving it an RTP
 
-**Original windows.** The initial System graphic and every graphic selected
-by Change System Graphics become window skins, including custom save/menu
-skins. The active skin and stretch/tile setting survive saves. Authored
-transparent messages remain transparent; the importer does not add a window
-behind dialogue the original deliberately drew over pictures. These settings
-follow the [original command semantics documented by EasyRPG's interpreter](https://github.com/EasyRPG/Player/blob/master/src/game_interpreter.cpp).
+The **RTP folder** field takes a folder or a file. Use **Browse…**, which asks which of the two you are choosing, or drop it on the field. `--rtp` takes the same.
 
-**Panoramas, lighting and scene changes.** The legacy camera uses the old
-whole-tile centre, including the 8 px horizontal difference at 320×240.
-A cold panorama change waits for the replacement image while retaining the
-current background. Same-image loop changes keep their phase, literal `!`
-filenames remain ordinary filenames, and a map transfer cancels an unfinished
-camera return while retaining its lock setting. Screen and picture tones use
-the old hard-light/saturation calculation; picture movement and colour start
-together before a blocking wait.
+- **A folder:** the RTP itself, or a folder holding it a few levels down, such as an RPG Maker install folder or Don Miguel's `Data/RTP`. Not a game's folder.
+- **An installer or archive:** RPG Maker's `.exe`, the 2003 `.zip`, Don Miguel's self-extracting `RTPE.exe`, a `.rar` made with RAR 2.x, or any `.zip` holding the RTP's folders. RAR 3 and RAR 5 archives are refused: unpack them first.
 
-Teleport transition defaults and event changes are retained in the imported
-project and saved game. Fade, player-centred zoom, cut and none have their own
-timing. An instant cut waits for the incoming map's initial picture/parallax
-loads rather than revealing a partially loaded scene. Other legacy wipes
-currently fall back to a fade and are reported as approximate; battle/menu
-transition slots are not implemented by this teleport support.
+Installers and archives are unpacked, fonts included, into your RTP folder. Nothing is installed or run.
 
-Existing imports get the legacy camera, tone and image-readiness fixes when
-their runtime refreshes. New converted event commands, original transition
-defaults and event-selected skin mappings require importing again into a new
-destination; retain the previous import if you have already edited it.
+### Downloading the RTP
 
-`<source>` is the game's folder. Text is read in the code
-page `RPG_RT.ini` names, or guessed (Shift_JIS for Japanese games,
-Windows-1252 otherwise); `--encoding` overrides it. `--maps` writes only
-those maps and `--skip-assets` skips the image and audio copy, for a quick
-look. `--language` (the dialog's Language field) takes one of the
-translations an EasyRPG game ships in its `Language` folder and bakes it
-into every text: messages, choices, plugin texts, names, descriptions and
-terms; the original text stays where the translation has no entry. A game
-that switches language while it plays (EasyRPG's `@easyrpg_set_language`, as
-on Deep 8's language screen) also gets every other language it ships, the
-original included as `default`, in `data/Languages/<name>.json`: the texts that
-differ from the baked data, file by file, found by converting the game again
-in that language. The `RR_Language` plugin (in the Plugin Manager) applies a
-pack when the game calls `this.rrSetLanguage("<name>")`; on Deep 8, base
-data plus the English pack is identical to an English import. The new
-project carries `import-report.json`, which says what was approximated and
-which files were skipped. Both run the same importer,
-`editor/src/legacy/LegacyImporter.js`; the editor runs it in a worker.
-To import again into the same folder, run with `--force` (the dialog asks):
-files are overwritten in place. Do not delete the folder first when it sits
-in a synced directory such as Dropbox; the sync client can put the old files
-back underneath the new import.
+When no RTP is found, click **Download the RTP** (or use `--download-rtp`). It downloads RPG Maker's official free RTP for the game's engine from rpgmakerweb.com and unpacks it into your RTP folder:
 
-## Reliability audit
+| System | RTP folder |
+|---|---|
+| Windows | `%APPDATA%\RPG Reactor\RTP\2000` (or `2003`) |
+| macOS | `~/Library/Application Support/RPG Reactor/RTP/2000` (or `2003`) |
+| Linux | `~/.local/share/rtp/2000` (or `2003`), EasyRPG's own folder |
 
-Imports use the current runtime bundled with the editor, while keeping the source game untouched. The 2026-10-29 pass strengthens that normal import path; there are no per-game patches to apply.
+Don Miguel's RTP is unpacked beside the official one, as `2000-donmiguel`.
 
-- **2000/2003 artwork:** PNG, uncompressed Windows BMP and XYZ decode before chipset/sprite/window conversion. Nested character names retain their sheet markers on the filename. Pictures keep their per-command transparent/opaque choice, including mixed case and subfolders. Doubled image extensions are normalized.
-- **Dependencies:** event commands, autonomous movement and forced routes contribute RTP references. An available RTP can supply a missing dependency even when the game claims to be a full package. Nested audio and movie folders are retained. Shared checks cover tile sheets, vehicle images/music, both title layers, movies and importer-generated image/sound calls.
-- **Event behavior:** indirect variable operands use the runtime's integer arithmetic. Equipment changes retain party/actor/variable targets and the correct equipment type. Page item conditions include equipped weapons/armor. Costume and portrait changes preserve one another. Simulated attacks retain their authored defense/spirit factors.
-- **Timers:** setting a timer records its value at execution time, independently of the event that starts it. Both timers keep separate values, visibility, battle participation, page conditions and saved-game state. Starting resumes the remaining time; stopping does not reset it.
-- **Repeat imports:** copied files are writable, and replacement handles read-only earlier copies. Newly imported media regenerates derived PNG/Ogg/WebM files; authored alternatives take precedence. XP JPEG/BMP art is decoded before re-cutting, and character image extensions remain correct until media conversion.
-- **Review:** the completion screen opens the Import Report directly. Missing resources, failed conversions and direct transfers to absent source maps are identified. Untranslated event Ruby and damage formulas are identified too. The importer preserves a dangling authored transfer rather than inventing a destination.
+Without an RTP, the dialog asks before importing, and the report lists the files as missing.
 
-Runtime revision **20261029.9** supplies the timer and event-condition support. Refreshing an existing imported project's runtime supplies that support; new converted commands and resource handling require importing again. Import into a new destination when retaining edits to an earlier conversion.
+### Don Miguel's RTP
 
-Verification and evidence are recorded under `scratchpad/legacy-audit-20261029/`: ten import passes across nine games (1,406 maps), with no converted event-script syntax or map-shape errors; 121 image, 373 MIDI and three movie conversions completed without failures. Five unconverted Dreamwalker formulas remain flagged. Native dialog checks cover dark/light themes at 1280×720 and 1024×600, failure/retry, the report flow and a real worker import. Live runtime checks cover both Imdahl artwork modes through maps 11→22→21→23→10, its authored rat-hunt timer/page fixture, and menus/save-load in XP/VX samples. Controlled Legionwood fixtures exercise Classic and Tactical battles on converted data. This is a compatibility pass across the available projects, not a claim of complete playthroughs or universal custom-script compatibility. Unshipped source content and unsupported community scripts remain explicit limits.
+Older English 2000 games use Don Miguel's translation of the RTP. Its files are the official RTP's under other names (Basis is World, Chara1 is Actor1, …), plus his Addon's own files (Chubby, Crown, Future, ChipSet1-3, Face1-4 and more).
 
-## What converts today
+The importer reads the file names the game's database uses, and handles either RTP:
 
-| 2000/2003 | Reactor | Notes |
+- A Don Miguel game imported with the official RTP gets each file under Don Miguel's name too, and the other way round.
+- Files only the Addon has are listed in the dialog and the report when your RTP lacks them. Don Miguel's `RTPE.exe` has them, and his RM2000 fonts.
+
+Japanese and other translated RTPs are used as they are when installed. There is no table of their file names yet.
+
+## The game font (2000/2003)
+
+RPG Maker's installer put `RM2000.fon` and `RMG2000.fon` in the system fonts, so most games don't ship them. The importer looks for them, in order:
+
+1. in the game;
+2. in `--font <file or folder>`;
+3. in the chosen and installed RTP folders (even when the game includes all its graphics);
+4. in the system fonts of Windows, Wine (`~/.wine/drive_c/windows/Fonts`), Linux (`~/.local/share/fonts`, `~/.fonts`, `/usr/share/fonts`) and macOS.
+
+Both font families are converted. Change System Graphics can switch between them during play, and saves keep the choice. A game that sets no font uses Gothic, as the original engine did.
+
+Without the font files, the project's default font stands in, still drawn with hard pixel edges, and the Import Report says so. To get the original typeface, put the `.fon` file with the game or the RTP, or import with `--font`.
+
+## Artwork cleanup
+
+For 2000/2003 games, **Artwork** defaults to **Dither cleanup**. Choose **Original artwork** to keep the converted pixels unchanged (`--graphics original` on the command line).
+
+Dither cleanup finds low-contrast dither patterns in large panoramas, backgrounds and pictures, and replaces them with the in-between colors they stood for.
+
+- It keeps each image's size, transparency and strong outlines, protects transparent edges, and leaves areas it doesn't recognize unchanged.
+- Fonts, System graphics, character and face sheets, title art and small pictures keep their original pixels.
+- It runs once, during the import. Nothing is filtered while the game plays.
+- The original of each processed image is kept in `legacy/original-graphics/img/`, under the same path.
+- `import-report.json` records the mode, the algorithm version and how many pixels changed.
+
+It is a careful color cleanup, not a redraw: it cannot add detail the original does not have.
+
+## Languages
+
+**EasyRPG translations.** An EasyRPG game can ship translations in its `Language` folder. Choose one in **Language** (`--language`) and it is baked into every text: messages, choices, plugin texts, names, descriptions and terms. Where the translation has no entry, the original text stays.
+
+A game that switches language while it plays (EasyRPG's `@easyrpg_set_language`) also gets every other language it ships, with the original as `default`, in `data/Languages/<name>.json`. The `RR_Language` plugin (in the Plugin Manager) applies a language when the game calls `this.rrSetLanguage("<name>")`.
+
+**VX Ace CSV files.** A game that keeps its text in `Local/<Language>.csv` files, with keys in its data, offers those languages too. The chosen one is written into the data, and the `RR_KeyedLocalization` plugin fills in the keys the game builds while it runs.
+
+## RPG Maker 2000 and 2003
+
+### What converts
+
+| 2000/2003 | RPG Reactor | Notes |
 | --- | --- | --- |
-| Chipset (480×256) | Four tileset sheets per chipset: A1 (water, three frames), A2 (terrain autotiles), B (lower tiles), C (upper tiles) at 16 px | The 47 autotile variants are MZ's 48 shapes, so autotiles stay autotiles and can be repainted in the editor |
+| Chipset (480×256) | Four tileset sheets per chipset at 16 px: A1 (water, three frames), A2 (terrain autotiles), B (lower tiles), C (upper tiles) | The 47 autotile variants map to MZ's 48 shapes, so autotiles stay autotiles and can be repainted in the editor |
 | Map lower and upper layers | MZ layers 0 (autotiles), 1 (lower tiles), 2 (upper tiles) | Upper tiles marked "above hero" get MZ's star |
-| Passability, counter, terrain bush and damage | Tileset flags | 2003 terrain ids do not fit MZ's eight terrain tags and are not carried |
-| Map tree | MapInfos.json with the same ids, parents and order | Areas have no MZ counterpart and are dropped |
+| Passability, counter, terrain bush and damage | Tileset flags | 2003 terrain ids don't fit MZ's eight terrain tags and are not carried over |
+| Map tree | `MapInfos.json` with the same ids, parents and order | Areas have no MZ counterpart and are dropped |
 | Map music, parallax, encounters, scroll type | Map properties | Inherited music is resolved up the tree |
-| Events: position, graphic, direction, movement, move route, trigger, priority, page conditions, commands | Events with pages | Both timer conditions, equipment-inclusive item conditions and variable comparisons retain runtime fields |
-| Event commands | MZ commands, one for one where MZ has one | Messages with their face and options, choices with their cancel branch, battles with their handlers, shops with their transaction branch, inns as message, choice, payment and heal. Control Variables operands MZ lacks (equipment ids, dates, frames) are Script operands. See the runtime equivalents below |
-| Actors | Actors, each with its own class (id = actor id) carrying curves, learnings and the exact 2003 EXP table | The 2003 classes follow after the actors' classes, offset by the actor count, for Change Class |
-| Stats | Attack, Defense, Spirit, Agility → Attack, Defense, M.Attack and M.Defense (both from Spirit), Agility; Luck 50 | State and attribute ranks become state and element rate traits |
-| Skills | Skills with formula strings that reproduce the 2003 arithmetic: power + atk·phys/20 + spi·mag/40 − def·phys/40 − spi·mag/80, variance in tenths | Skills that target allies heal; a switch skill calls a generated common event; percent MP costs and teleport skills are noted |
-| Items | Items, Weapons and Armors, keeping the 2003 item id in whichever table | Medicine recovers and cures, books teach, materials grow, special items borrow their skill, switch items call a generated common event, common goods are key items |
-| Enemies, troops, states | The matching MZ records; troop pages with their conditions and commands | The game's skills 1 and 2 stay its own: an Attack and a Guard skill are appended after its last skill (Attack Skill trait on every class and enemy, `rrGuardSkillId`), with a Guard state after its last state; other basic enemy actions (double attack, observe, charge, self-destruct, escape) become a plain Attack; transform actions are noted |
+| Events: position, graphic, direction, movement, move route, trigger, priority, page conditions, commands | Events with pages | Both timer conditions, item conditions that include equipment, and variable comparisons are kept |
+| Event commands | MZ commands, one for one where MZ has one | Messages with their face and options, choices with their cancel branch, battles with their handlers, shops with their transaction branch, inns as a message, choice, payment and heal. Control Variables operands MZ lacks (equipment ids, dates, frames) become Script operands. See [Commands with no MZ equivalent](#commands-with-no-mz-equivalent). |
+| Actors | Actors, each with its own class (class id = actor id) carrying curves, skills learned and the exact 2003 EXP table | The 2003 classes follow the actors' classes, offset by the actor count, for Change Class |
+| Stats | Attack, Defense, Spirit, Agility become Attack, Defense, M.Attack and M.Defense (both from Spirit), Agility; Luck is 50 | State and attribute ranks become state and element rate traits |
+| Skills | Skills with formulas that reproduce the 2003 arithmetic: power + atk·phys/20 + spi·mag/40 − def·phys/40 − spi·mag/80, variance in tenths | Skills that target allies heal; a switch skill calls a generated common event; percent MP costs and teleport skills are noted in the report |
+| Items | Items, Weapons and Armors, keeping the 2003 item id in whichever table | Medicine recovers and cures, books teach, materials grow, special items use their skill, switch items call a generated common event, common goods are key items |
+| Enemies, troops, states | The matching MZ records; troop pages with their conditions and commands | The game's skills 1 and 2 stay its own: an Attack and a Guard skill are added after its last skill (Attack Skill trait on every class and enemy, `rrGuardSkillId`), with a Guard state after its last state. Other basic enemy actions (double attack, observe, charge, self-destruct, escape) become a plain Attack; transform actions are noted. |
 | Battle animations | MV-style sheet animations; the sheets are scaled to MZ's 192 px cells and the cells scaled back | Cell tones and screen shake timings have no MZ field |
-| Terms and system | Terms, element, skill, weapon, armor and equipment type names, vehicles, battle and title music, system sounds | Battle system is TPB active for 2003 and turn-based for 2000 |
-| System graphic | Window.png plus event-selected skins: original backgrounds, 8 px frames, cursor, pause arrow and text colours; Change System Graphics keeps its saved selection and stretch or native 32 px tiling | The parts 2000/2003 had no equivalent of stay stock; MZ's background pattern does not overlay the imported art |
-| Game fonts (`RM2000.fon` and `RMG2000.fon`) | TrueType outlines reproduce the original glyph pixels, native 6 px Latin advance and font ascent; initial and event-selected families retain their own metrics (usually 13 px height) | Without the files the template font stands in with hard glyph edges when Pixelated Rendering is on |
-| Text colors and shadow | Each glyph uses its original System graphic's color gradient and shadow mask; palette-index-zero black stays opaque | Custom CSS text colors remain supported; smoothing-enabled text uses normal canvas rendering |
-| Text metrics | `advanced.lineHeight` 16, `windowPadding` 8, `windowMargin` 0, `textOutlineWidth` 1: 2003's 16 px lines, 8 px window borders, no outer margin and a 1 px shadow; the runtime reads all four from System.json | An MZ project keeps 36, 12, 4 and 3 |
-| Scaling | System 2's **Pixelated Rendering** is on: the 320×240 frame scales up with nearest-neighbour sampling | Off, the stock smoothing blurs every pixel |
-| Terms the author never touched | RPG Maker's Japanese defaults, read through a Western code page, are mojibake; MZ's stock word stays for those | |
+| Terms and system | Terms; element, skill, weapon, armor and equipment type names; vehicles; battle and title music; system sounds | The battle system is TPB active for 2003 and turn-based for 2000 |
+| Terms the author never changed | MZ's stock words | RPG Maker's Japanese defaults read through a Western code page are garbled, so they are not used |
+| System graphic | `Window.png`, plus the skins events select: original backgrounds, 8 px frames, cursor, pause arrow and text colors. Change System Graphics keeps its saved choice and its stretch or 32 px tiling. | Parts with no 2000/2003 equivalent stay stock; MZ's background pattern is not drawn over the imported art |
+| Game fonts (`RM2000.fon`, `RMG2000.fon`) | TrueType outlines that reproduce the original glyph pixels, the 6 px Latin advance and the font ascent; each family keeps its own metrics (usually 13 px high) | Without the files, the default font stands in with hard pixel edges when Pixelated Rendering is on |
+| Text colors and shadow | Each glyph uses its System graphic's color gradient and shadow mask; palette index 0 black stays opaque | Custom CSS text colors still work; with smoothing on, text uses normal canvas rendering |
+| Text metrics | `advanced.lineHeight` 16, `windowPadding` 8, `windowMargin` 0, `textOutlineWidth` 1: 2003's 16 px lines, 8 px window borders, no outer margin and a 1 px shadow | An MZ project keeps 36, 12, 4 and 3 |
+| Scaling | **Database › System 2 › Pixelated Rendering** is on: the 320×240 frame scales up with nearest-neighbour sampling | With it off, smoothing blurs every pixel |
 | Terrain backgrounds | Each map's battleback is the background its most common terrain names | 2003 chose it per tile |
-| Picture ids | The game's own ids stay (2003 allowed 1000); `advanced.picturesUpperLimit` is set 400 slots past the highest id used (or past 100, if higher), and named sprites take the slots above the game's ids (`advanced.rrNamedSpriteBase`) | |
-| Picture effects | Rotation (power/256 of a turn a frame) and the scanline wave (four times the power in pixels, phase advancing 8/256 of a turn a frame) as `$gameScreen.rrPictureEffect(id, mode, power)`; the wave is a WebGL filter | The wave stays still on a renderer without PIXI's GlProgram |
-| Music and sound files named `Song.ogg.ogg` | Copied as `Song.ogg` | The old engine tried extensions; the runtime wants one |
-| Title screen | The title image, or none when the game hides its title screen (`rrSkipTitle` in System.json boots straight into a new game, the way 2003 did for games that draw their own title from events). The menu is the old engines' (`rrLegacyTitle`): New Game, Continue and the game's exit command (`rrTitleShutdown`), one line each in a window as wide as the widest command, centred with its bottom at 53/60 of the screen; no game title is drawn over the picture | A title image the game names but does not ship is left blank and noted |
-| CharSet (288×256, rows up/right/down/left) | img/characters, rows reordered to MZ's down/left/right/up, named with a leading `!` so sprites stand on their tile | A leading `$` is removed: MZ reads it as a single-character sheet |
-| FaceSet, Panorama, Picture (with subfolders), Monster, Battle, Backdrop, Title, GameOver, System | The matching img folders, palette entry 0 made transparent where the old engine did | Show Picture chose per call whether palette entry 0 is transparent: a picture only ever shown opaque is written opaque, one shown both ways gets a second `Name (opaque).png` that those calls name |
-| Music and Sound | audio/bgm and audio/se | MIDI becomes Ogg in the media pass when FluidSynth and a soundfont are available; otherwise the report identifies it |
-| System: start position, party, title, title and battle music, system sounds, switch and variable names | System.json | 2003 had no icon set: every icon index is 0 and the Demo's IconSet.png comes with the project at 32 px cells, for authors who add icons later |
+| Picture ids | The game's own ids stay (2003 allowed up to 1000). `advanced.picturesUpperLimit` is set 400 slots past the highest id used (or past 100, if higher), and named sprites take the slots above the game's ids (`advanced.rrNamedSpriteBase`). | |
+| Picture effects | Rotation (power/256 of a turn per frame) and the scanline wave (four times the power in pixels, phase advancing 8/256 of a turn per frame), as `$gameScreen.rrPictureEffect(id, mode, power)`. The wave is a WebGL filter. | The wave stays still on a renderer without PIXI's GlProgram |
+| Title screen | The title image, or none when the game hides its title screen (`rrSkipTitle` starts a new game at once, as 2003 did for games that draw their own title from events). The menu is the old engines' (`rrLegacyTitle`): New Game, Continue and the game's exit command (`rrTitleShutdown`), in a window as wide as the widest command, centred, with its bottom at 53/60 of the screen. No game title is drawn over the picture. | A title image the game names but does not ship is left blank and noted |
+| CharSet (288×256, rows up/right/down/left) | `img/characters`, rows reordered to MZ's down/left/right/up, named with a leading `!` so sprites stand on their tile | A leading `$` is removed, because MZ reads it as a single-character sheet |
+| FaceSet, Panorama, Picture (with subfolders), Monster, Battle, Backdrop, Title, GameOver, System | The matching `img` folders, with palette entry 0 made transparent where the old engine did | Show Picture chose per call whether palette entry 0 is transparent. A picture only ever shown opaque is written opaque; one shown both ways gets a second `Name (opaque).png` that those calls use. |
+| Images in PNG, uncompressed BMP and XYZ | Decoded before conversion | Doubled extensions (`Name.png.png`) are fixed |
+| Music and Sound | `audio/bgm` and `audio/se` | MIDI becomes Ogg; see [Media](#media). A file named `Song.ogg.ogg` is copied as `Song.ogg`. |
+| System: start position, party, title, title and battle music, system sounds, switch and variable names | `System.json` | 2003 had no icon set: every icon index is 0, and the Demo's `IconSet.png` (32 px cells) comes with the project for icons you add later |
 
-## Runtime equivalents
+### Display and timing
 
-Several 2003 commands have no MZ command. The importer emits Script calls to
-engine methods that the runtime carries for any project:
+The imported project turns on rules that make the old engines' behavior hold:
+
+- **Sharp text.** With Pixelated Rendering on, text sits on whole pixels and is drawn with hard glyph edges before it is enlarged. Each glyph's shadow (one pixel right and down) and body are drawn together before the next glyph. Message windows use the original 8 px padding without MZ's extra inset. Turn Pixelated Rendering off for smooth text.
+- **Windows.** The starting System graphic and every graphic chosen by Change System Graphics become window skins, including custom save and menu skins. The current skin and its stretch or tile setting are saved. Messages the author made transparent stay transparent.
+- **Camera.** The camera centres on whole tiles, as the old engine did, including its 8 px horizontal offset at 320×240. A map transfer cancels an unfinished camera return but keeps the camera lock setting.
+- **Panoramas.** A panorama change waits for the new image while keeping the current one. Changing to the same image keeps its scroll position. File names that start with `!` are ordinary file names.
+- **Tones and pictures.** Screen and picture tones use the old calculation. A picture's movement and color change start together before a blocking wait. A Show Picture's starting tint applies at once, before a following Move Picture.
+- **Transitions.** The teleport transition settings, and changes to them by events, are kept in the project and in saves. Fade, player-centred zoom, cut and none have their own timing. A cut waits for the new map's pictures and parallax to load.
+- **Pictures between maps.** Pictures are erased when the party changes map, as in 2000 and 2003 (`rrPicturesEraseOnMapChange` in `System.json`, **Database › System 2 › Compatibility**). A 2003 v1.12 Show Picture that keeps its picture across maps is followed by `$gameScreen.rrKeepPicture(id)`. Named sprites are erased with the map too.
+- **Timers.** Both timers keep their own values, visibility, battle participation, page conditions and saved state. Setting a timer records its value when the command runs. Starting resumes the remaining time; stopping does not reset it.
+- **Fast-forward.** Every 2000/2003 import installs `RR_FastForward`, EasyRPG Player's fast-forward: hold **F** for 3× speed and **G** for 10×. The speeds are plugin parameters.
+
+### Commands with no MZ equivalent
+
+The importer turns these 2003 commands into Script calls to methods the runtime has for any project:
 
 | 2003 command | Call |
 | --- | --- |
 | Call Event (map event, page) | `this.rrCallMapEvent(eventId, page)` |
-| Key Input Processing | `this.rrKeyInput(variableId, keys, wait, timeVariableId)`; keys are 1 down, 2 left, 3 right, 4 up, 5 decision, 6 cancel, 7 shift, 10 the number keys (10–19 for 0–9), 20 the operators (20–24 for + − * / .) |
+| Key Input Processing | `this.rrKeyInput(variableId, keys, wait, timeVariableId)`. Keys: 1 down, 2 left, 3 right, 4 up, 5 decision, 6 cancel, 7 shift, 10 the number keys (10–19 for 0–9), 20 the operators (20–24 for + − * / .) |
 | Proceed with Movement | `this.rrWaitForAllMoves()` |
 | Halt All Movement | `this.rrHaltAllMoves()` |
 | Flash Sprite | `this.rrFlashCharacter(characterId, [r, g, b, strength], frames, wait)` |
 | Store Terrain ID | `this.rrTerrainId(x, y)`, from the terrain table the importer writes into the tileset note |
 | Pan Screen: reset | `this.rrPanReset()` |
-| Shop transaction branches | condition on `$gameTemp._rrShopTransaction` |
+| Shop transaction branches | A condition on `$gameTemp._rrShopTransaction` |
 
 A class with an `expTable` array uses it instead of the four EXP parameters.
 
-## DynRPG comment commands
+### DynRPG comment commands
 
-A 2003 game patched with DynRPG drives plugins through comments that start
-with `@`. Three plugin families convert into Script calls on Reactor's
-screen features (`runtime/reactor_screen_fx.js`), which are ordinary engine
-features any project can use:
+A 2003 game patched with DynRPG drives its plugins through comments that start with `@`. Three plugin families convert into Script calls to RPG Reactor's screen features (`runtime/reactor_screen_fx.js`), which any project can use.
 
-| Plugin | Commands | Reactor |
-| --- | --- | --- |
-| Text plugin | write_text, append_line, append_text, change_text, change_position, set_text_alignment, remove_text, remove_all | `$gameScreen.rrWriteText(id, x, y, text, fixed, color, pictureId)` and the rrAppendLine, rrAppendText, rrChangeText, rrMoveText, rrTextAlign, rrRemoveText, rrRemoveAllTexts family: text at a screen position, or a map position when fixed, in the game font and a skin text colour, shown while its picture is shown and at that picture's opacity, with \V, \N, \P, \G and \C codes; lines stack at the glyph height plus 2, "center" puts the text's middle on x, "right" its end |
-| Sprite plugin | add_sprite, remove_sprite, remove_all_sprites, bind_sprite_to, set_sprite_layer, set_sprite_z, set_sprite_image, set_sprite_position, set_sprite_opacity, shift_sprite_opacity_to, move_sprite_to, move_sprite_by, move_x/y_sprite_by, move_x/y_sprite_to, scale_sprite_to, scale_x/y_sprite_to, rotate_sprite_by, rotate_sprite_to, rotate_sprite_forever, stop_sprite_rotation, set_sprite_color, shift_sprite_color_to, set_sprite_blend_mode, get_sprite_position | `$gameScreen.rrSpriteAdd(name, image, blend, layer, x, y, scale, angle, z)` and the rrSprite* family: pictures addressed by name. A sprite sits over the windows until set_sprite_layer puts it on one of 2003 1.12's picture map layers (1 over the panorama, 2 over the lower tiles, 3 under the characters, 4 with the player, 5 over the upper tiles, 6 over the flying characters, 7 with the pictures, 8 over them, 9 over the windows); add_sprite's fifth argument and set_sprite_z order it within its layer. An added angle is clockwise, rotate_sprite_by turns counter-clockwise, rotate_sprite_to takes a direction and an angle, and colours are percent with 100 unchanged. Also a map binding that scrolls with the map, and moves, scales, opacity, rotation and colour fades that each run on their own clock, so a fade keeps going under a later move. Times are milliseconds, easing names as the plugin wrote them. When every named slot is taken the oldest invisible, finished sprite gives up its slot |
-| Particle Effects V2 | pfx_create_effect, pfx_set_texture, pfx_unload_texture, amount, simul_effects, velocity, angle, secondary_angle, initial_color, final_color, growth, random_position, timeout, layer, z, gravity_direction, acceleration_point, generating_function, radius, random_radius, interval, use_screen_relative, pfx_burst, pfx_start, pfx_stop, pfx_stopall, pfx_set_position, pfx_destroy_effect, pfx_destroy_all, pfx_does_effect_exist | `$gameScreen.rrPfxCreate(name, "burst" or "stream")`, `rrPfxSet(name, setting, …)`, `rrPfxBurst(name, x, y)`, `rrPfxStart`, `rrPfxStop`, `rrPfxStopAll`, `rrPfxSetPosition`, `rrPfxDestroy`: bursts and streams of textured particles with velocity, spread, colour fade, growth, timeout, gravity and an acceleration point |
+**Text plugin**: `write_text`, `append_line`, `append_text`, `change_text`, `change_position`, `set_text_alignment`, `remove_text`, `remove_all`.
 
-An argument written `Vn` reads variable n at run time. EasyRPG's own
-`@easyrpg_set_language` becomes `this.rrSetLanguage(…)` (see `--language`
-above). A comment that is not one of these commands stays a comment and is
-counted in the report (on Deep 8: one event on an older particle plugin). The sprite plugin's argument order is read from how
-games use it, since its documentation is not published; the text plugin's
-follows EasyRPG Player's native implementation and the particle plugin's
-its published reference. Particle motion is visual, not a physics match:
-velocity is pixels per second, gravity and acceleration are scaled to look
-right rather than measured against the original.
+- Becomes `$gameScreen.rrWriteText(id, x, y, text, fixed, color, pictureId)` and `rrAppendLine`, `rrAppendText`, `rrChangeText`, `rrMoveText`, `rrTextAlign`, `rrRemoveText`, `rrRemoveAllTexts`.
+- Text sits at a screen position, or a map position when `fixed`, in the game font and a skin text color. It shows while its picture shows, at that picture's opacity, and supports the `\V`, `\N`, `\P`, `\G` and `\C` codes.
+- Lines stack at the glyph height plus 2. `"center"` puts the text's middle on x, `"right"` its end.
 
-Pictures erase when the party changes map, as in 2000 and 2003
-(`rrPicturesEraseOnMapChange` in System.json, Database › System 2 ›
-Compatibility). A 2003 v1.12 Show Picture whose own flag keeps it across maps is
-followed by `$gameScreen.rrKeepPicture(id)`. Named sprites leave with the map
-too.
+**Sprite plugin**: `add_sprite`, `remove_sprite`, `remove_all_sprites`, `bind_sprite_to`, `set_sprite_layer`, `set_sprite_z`, `set_sprite_image`, `set_sprite_position`, `set_sprite_opacity`, `shift_sprite_opacity_to`, `move_sprite_to`, `move_sprite_by`, `move_x/y_sprite_by`, `move_x/y_sprite_to`, `scale_sprite_to`, `scale_x/y_sprite_to`, `rotate_sprite_by`, `rotate_sprite_to`, `rotate_sprite_forever`, `stop_sprite_rotation`, `set_sprite_color`, `shift_sprite_color_to`, `set_sprite_blend_mode`, `get_sprite_position`.
 
-Every 2000/2003 import installs RR_FastForward, EasyRPG Player's
-fast-forward: hold F for 3× speed, G for 10× (plugin parameters).
+- Becomes `$gameScreen.rrSpriteAdd(name, image, blend, layer, x, y, scale, angle, z)` and the other `rrSprite*` calls: pictures addressed by name.
+- A sprite sits over the windows until `set_sprite_layer` puts it on one of 2003 v1.12's picture layers: 1 over the panorama, 2 over the lower tiles, 3 under the characters, 4 with the player, 5 over the upper tiles, 6 over the flying characters, 7 with the pictures, 8 over them, 9 over the windows. `add_sprite`'s fifth argument and `set_sprite_z` order it within its layer.
+- An angle given when adding is clockwise; `rotate_sprite_by` turns counter-clockwise; `rotate_sprite_to` takes a direction and an angle. Colors are percentages, with 100 unchanged.
+- A sprite can be bound to the map so it scrolls with it. Moves, scales, opacity, rotation and color fades each run on their own clock, so a fade keeps going under a later move. Times are in milliseconds, and easing names are the plugin's own.
+- When every named slot is taken, the oldest invisible sprite that has finished its changes gives up its slot.
 
-## What the format cannot hold exactly
+**Particle Effects V2**: `pfx_create_effect`, `pfx_set_texture`, `pfx_unload_texture`, `amount`, `simul_effects`, `velocity`, `angle`, `secondary_angle`, `initial_color`, `final_color`, `growth`, `random_position`, `timeout`, `layer`, `z`, `gravity_direction`, `acceleration_point`, `generating_function`, `radius`, `random_radius`, `interval`, `use_screen_relative`, `pfx_burst`, `pfx_start`, `pfx_stop`, `pfx_stopall`, `pfx_set_position`, `pfx_destroy_effect`, `pfx_destroy_all`, `pfx_does_effect_exist`.
 
-- **Outer corners.** A 2003 autotile block has twelve tiles, MZ's has six,
-  so MZ draws an edge's halves and a corner's edge halves from the same
-  pixels. Every block is therefore written twice: kind *k* composed from
-  the edge tiles, and kind *12 + k* from the corner tiles, and each map
-  tile points at the one that reproduces it. Painting new tiles in the
-  editor uses whichever of the two you pick.
-- **Edge tiles' inner halves.** An artist may draw the inner half of an
-  edge tile differently from the centre tile; MZ always draws the centre
-  there. On Deep 8 this touches about 2% of terrain tiles by a few pixels.
-- **Two water types in one tile.** 2003 could show the coast of one water
-  kind inside another. MZ has one autotile per tile; the tile keeps its
-  main water kind. About 2% of Deep 8's water tiles.
-- **Animated tiles.** MZ has no animated B tiles. The three animated chipset
-  tiles go into sheet B with all four frames, and the tileset's
-  `rrTileFrames` (a Reactor field) cycles them at run time; the tileset's
-  `rrWater` sets the water's frame time and cycle the chipset asked for.
-- **Commands with no equivalent** become comments naming the original:
-  Teleport and Escape targets, Change Battle Commands and the video options.
-  Change System Graphics and teleport transition settings have runtime
-  equivalents; unsupported wipe styles and non-teleport slots remain approximate.
-  Pictures fixed to the map and pan locks have runtime support; looping flashes and shakes remain approximate.
+- Becomes `$gameScreen.rrPfxCreate(name, "burst" or "stream")`, `rrPfxSet(name, setting, …)`, `rrPfxBurst(name, x, y)`, `rrPfxStart`, `rrPfxStop`, `rrPfxStopAll`, `rrPfxSetPosition` and `rrPfxDestroy`: bursts and streams of textured particles with velocity, spread, color fade, growth, timeout, gravity and an acceleration point.
+- Velocity is in pixels per second. Gravity and acceleration are scaled to look right, not matched to the original.
 
-Verification: `editor/tests/legacy-convert.test.cjs` draws Deep 8 maps by
-EasyRPG Player's tables from the original chipsets and by MZ's tables from
-the converted sheets, and requires every comparable tile to match.
+An argument written `Vn` reads variable n when the command runs. EasyRPG's `@easyrpg_set_language` becomes `this.rrSetLanguage(…)` (see [Languages](#languages)). Any other comment stays a comment and is counted in the report.
 
-Verification against the shipped game: Deep 8 ships a custom EasyRPG
-Player build (`rpg_rt.exe` is the player, the plugins are compiled in). It
-runs under Wine with `--window --language english --start-map-id N`, and
-a desktop capture of it beside the harness's screenshot of the imported
-project settled the picture keying, the wave length, the text alignment,
-the sprite layers and turning directions and the independent tweens above.
+### What the MZ format cannot hold exactly
 
-Verification against **Sunset over Imdahl** (2026-10-18): the shipped
-RPG_RT executable ran from an isolated disposable copy through maps
-11→22→21→23→10, with held Hello and controlled camera fixtures. On the real
-Map7→Map2(28,10) entrance, the original uses panorama crop(304,48) and roof
-left/top(−304,−48); MZ's half-tile centre used crop(296,48), producing the
-reported eight-pixel mismatch. The corrected native WebGL composite matches
-all sampled converted-source pixels at entry and after five tiles of scroll.
-Map10's horizontal registration already matched; no special roof offset was
-added. Cold panorama loading, zoom's last frames, authored cuts, tone shader
-pixels and the original Meny picture plate were checked without graphics
-errors. Evidence is under ignored `scratchpad/rm2000-{reference,pictures,text}/`.
-The fresh default-cleanup import also completes the five-map opening with
-914 recorded held-Hello frames, zero graphics errors and the Meny plate
-present. Its entry/scroll GPU composites match the restored PNGs exactly.
-Evidence: `scratchpad/rm2000-remaster-game/`. This covers the opening and
-controlled fixtures, not a full65-map playthrough.
-With the RTP fonts installed in the private Wine reference, native glyph
-positions, 6 px advances, 16 px line spacing, gradients and source shadows
-are verified against the original. RGB comparisons account for its RGB565
-output. The natural opening selects `SaveMeny`: pale text with black shadows.
-A direct Map10 start retains `System`: black text with gray shadows. Keep
-that distinction when comparing fixtures. Legacy dialogue also omits MZ's
-extra 4 px inset after the original 8 px window padding.
-Shadows use the original one-pixel right/down offset. Each glyph's shadow
-and body draw together before the next glyph, including fast text and menus;
-painting every shadow before every letter incorrectly changes overlap at
-wide glyphs such as `%`, `@` and `&`. Custom CSS and smoothing retain their
-existing rendering paths.
-Runtime 20261018.12 follow-up fixtures match all 1,271 RMG2000 and 1,416
-RM2000 original text pixels, including overhangs, in both whole-line and
-characterwise rendering. Native UI checks cover three window sizes in dark
-and light themes, scrolling, failure/retry, completion and a real import
-with 162 sampled progress states. The combined legacy/UI/runtime checks
-pass 358 cases; one absent installer fixture is skipped. Progress evidence:
-`scratchpad/import-progress-{before,final}/`; the reusable UI smoke is
-`editor/tests/smoke/nw-legacy-import-progress.cjs` on an isolated display.
-The unmodified five-map original opening confirms the `SaveMeny` glyph,
-gradient and shadow oracle at all 247 checked pixels. The controlled four-line
-reference covers 1,592 pixels, including punctuation and the glyphs stored
-at accented character codes. Follow-up automation: 295 checks pass; one Don Miguel
-installer test is skipped because its `RTPE.exe` fixture is absent.
-Final Reactor captures match all 247 opening and 1,592 controlled text pixels
-after RGB565 comparison. Runtime 20261018.11 completes the five-map opening
-with 435 recorded reveal frames, every incoming layer ready, roof/screen tones
-in step and no graphics errors. Evidence: `scratchpad/rm2000-font-palette-final/`.
-A Show Picture initial tint now applies immediately, before a
-following Move Picture can replace its target; the opening roofs and ground
-therefore both fade from white. Existing ordinary picture commands receive
-the same correction on runtime refresh; older variable-ID script sequences
-need a fresh import. Old RPG_RT minor versions also differ in whether Move Picture
-can reposition an already map-fixed image; that version distinction remains
-unresolved for imports lacking reliable minor-version metadata.
-
-## Still to come
-
-Editor commands on the Reactor tab for the runtime equivalents and the
-screen features, so an author can see and edit them without a Script
-command. On Deep 8, the playthrough has reached the landing scene and the
-first dialogue; the spaceship scenes, the first walkable map and the
-picture-built battle system are untested.
+- **Outer corners.** A 2003 autotile block has twelve tiles and MZ's has six, so MZ draws an edge's halves and a corner's halves from the same pixels. The importer writes every block twice: kind *k* from the edge tiles and kind *12 + k* from the corner tiles, and each map tile uses the one that reproduces it. When you paint new tiles, use whichever of the two you want.
+- **Inner halves of edge tiles.** An artist may draw the inner half of an edge tile differently from the centre tile. MZ always draws the centre tile there, which changes a few tiles by a few pixels.
+- **Two water types in one tile.** 2003 could show the coast of one water type inside another. MZ has one autotile per tile, so the tile keeps its main water type.
+- **Animated tiles.** MZ has no animated B tiles. The three animated chipset tiles go into sheet B with all four frames, and the tileset's `rrTileFrames` (an RPG Reactor field) cycles them while the game runs. The tileset's `rrWater` sets the water's frame time and cycle from the chipset.
+- **Commands with no equivalent** become comments naming the original: Teleport and Escape targets, Change Battle Commands and the video options.
+- **Transitions.** Wipe styles other than fade, zoom, cut and none play as a fade, and the report marks them approximate. Battle and menu transitions are approximate.
+- **Flashes and shakes.** Looping flashes and shakes are approximate.
+- **Move Picture on a map-fixed picture.** Older RPG_RT versions differ in whether Move Picture can move a picture fixed to the map. The importer cannot always tell which version a game was made with.
 
 ## RPG Maker VX Ace
 
-A project folder (`Data/*.rvdata2`) or a released game (`Game.rgss3a`) imports
-the same way; the archive is read as the engine reads it (`RgssArchive.js`),
-except that an entry whose name holds `..`, `.`, an empty part, a leading `/`
-or a drive is dropped, so nothing is written outside the new project. The corpus is
-The Seventh Warrior (640×480, 299 script sections, 82 maps).
+Import a project folder (`Data/*.rvdata2`) or a released game (`Game.rgss3a`). The archive is read the way the engine reads it, except that an entry whose name holds `..`, `.`, an empty part, a leading `/` or a drive letter is dropped, so nothing is written outside the new project.
 
-**Converts one for one:** the database (Ace's records, traits, effects and
-formulas are MZ's under other names), tilesets and tile ids, maps (Ace's
-fourth layer splits into MZ's shadow and region layers), events, troops,
-common events, animations (as MV-style cell animations), system data,
-graphics, audio and fonts. Battle and menu messages come from the game's
-Vocab script, so a German game keeps German battle text.
+**Converts one for one:** the database (VX Ace's records, traits, effects and formulas are MZ's under other names), tilesets and tile ids, maps (VX Ace's fourth layer splits into MZ's shadow and region layers), events, troops, common events, animations (as MV-style cell animations), system data, graphics, audio and fonts. Battle and menu messages come from the game's Vocab script, so a German game keeps its German battle text.
 
-**Read from the game's scripts** (only sections above `Main`, which are the
-ones that run): the screen size from `Graphics.resize_screen`, the default font
-and size from `Font.default_*`, named constants (`IDLE_ANIM_SWITCH`) wherever
-events use them. RGSS sizes a font by its cell and a browser by its em, so the
-size is converted with the font file's own metrics (Cardo 24 is 17.7 px; at
-that size all 12,802 message lines of the corpus fit their windows). A font
-the game names but does not ship, when it is a standard Windows font (Arial,
-Verdana…), is drawn by that name with metric-compatible open fonts after it.
-The stock player clamps the screen to 640×480, so a larger request becomes
-640×480 unless a script patches the player past it.
+**Read from the game's scripts** (only the sections above `Main`, which are the ones that run):
 
-**Common scripts become Reactor features**, switched on in the imported
-project's own data so MV and MZ projects are unaffected:
+- The screen size, from `Graphics.resize_screen`. The stock player limits the screen to 640×480, so a larger size becomes 640×480 unless a script patches the player.
+- The default font and size, from `Font.default_*`. RGSS sizes a font by its cell and a browser by its em, so the size is converted with the font file's own metrics (Cardo 24 becomes 17.7 px). A standard Windows font the game names but does not ship (Arial, Verdana…) is drawn by that name, with metric-compatible open fonts as fallbacks.
+- Named constants (such as `IDLE_ANIM_SWITCH`) wherever events use them.
+
+**Common scripts become RPG Reactor features**, turned on in the imported project's own data:
 
 | Script | Becomes |
 | --- | --- |
@@ -403,142 +272,116 @@ project's own data so MV and MZ projects are unaffected:
 | Hime Message Face Control: `\MF[face, n]` | `\RRFACE[face,n]` |
 | Victor Engine Multi Frames: `Name[f8]` sheets | `rrMultiFrames` |
 
-**Nothing is hidden after the import.** Everything converted is ordinary
-project data the editor shows and edits: image layers in Map Properties
-(and drawn in the map view), the window and text frame in Database › System 2
-› Window & Text (blank means the standard value), the old engines' rules in
-System 2 › Compatibility, `[fN]` sheets in the event
-graphic picker, and speaker names in Show Text. Tools › Import Report… shows
-what the import did (converted, approximated, skipped, movies) and the game's
-original scripts in a read-only viewer.
+**Everything converted is visible in the editor:** image layers in Map Properties (and drawn in the map view), the window and text frame in **Database › System 2 › Window & Text** (blank means the standard value), the old engines' rules in **System 2 › Compatibility**, `[fN]` sheets in the event graphic picker, and speaker names in Show Text.
 
-**Published scripts become plugins.** When the game carried a script the
-importer knows, a JavaScript port is installed in the project's `js/plugins`,
-listed and switchable in the Plugin Manager, with its settings read from the
-game's script, and the events' Ruby calls to it become plugin calls (off, they
-do nothing). Ported so far: Galv's Move Route Extras and Event Spawn Timer, OZ
-Character/Animation Z, Shaz's Multi Layer Fog, MS Enhanced Camera, Rokan's
-Symbol Encounter, TheoAllen's Footsteps, Pathfinding, Notification Window, VX
-Style Choices and Invisible Regions, MOG Picture Effects and Battleback EX,
-Khas Awesome Light Effects, the Quest Journal, V's animated title, Extra Start
-Options, the website title command, Hime's Picture Wrapper, KilloZapit's word
-wrap, Yanfly's Core Engine colours and Message System window, Vlue's version
-stamp, Victor Engine Light Effects, CSCA Difficulty System, MapName Plus+, the
-Document Reader, WASD Movement, Vlue's Eventing Fine Tuning, Theo's fog and
-hover labels, Yanfly's System Options (global, with Theo's add-on), Menu
-Engine and Adjust Limits, Window Color Opacity, Blizz bars, Hime's choices and
-follower scripts, HMS choice display mode, the gamepad extender, Shaz's mouse,
-NPC lock and remembered positions, CSCA toasts and region switches, the mail
-system, the Customizable Item Menu, the HP colour controller, EXP gauge and
-stat icons, Neon Black's lockpicking and terrain tags, Galv's keypad and item
-sounds, PMM stealth, Vlue's item popup, death common events, Theo's shadows and
-screen shake, Lemony's sound emitter, Kread's event update, Smart Followers,
-Tactics Ogre crafting, Mr Bubble's dismantling, and Dreamwalker's battle and
-menu scripts (Yanfly's Battle Engine with its targeting, command, skill, state,
-steal and Victory Aftermath add-ons, Yami's Classical ATB, Battle Symphony,
-Yanfly's Equip, Save, Status and Shop screens, Galv's music player, instance
-items, equipment levels and durability); from VX, Woratana's
-Multiple Fog, the Skill (Tech) Shop and modern algebra's Editable Actor
-Options. A journal whose quests are data (Nicke's Simple Journal, the CSCA Quest
-System) becomes Reactor's own quests instead: they are in Database › Quests, the game's calls
-drive them, and its journal scene is Reactor's quest log. Hime's Parameter Tables (stats per level in CSV files) become the database's
-class and enemy stats. Whole games' own scripts are ported the same way:
-Thrall (VX) as the `RR_Thrall*` plugins, and Pinnacle - The Five Kingdoms
-(VX Ace), with GubiD's GTBS grid battles, as the `RR_Pinnacle*` plugins.
-`editor/src/legacy/plugins/` holds every port.
+### Script ports
 
-**Languages.** A game that keeps its text in `Local/<Language>.csv` files with
-keys in its data (Pinnacle) offers those languages in the Language field
-(`--language`): the chosen one is written into the data, and
-RR_KeyedLocalization resolves the keys the game only builds while it runs.
+When the game has a script the importer knows, a JavaScript port is installed in the project's `js/plugins`. It is listed in the Plugin Manager, where you can turn it off, and its settings are read from the game's script. The events' Ruby calls to the script become plugin calls; with the plugin off, they do nothing. Ports install in the order of the game's scripts, so the last script to change a method wins, as it did in the original.
 
-**RR_AceCompat**, installed with every VX Ace game, draws VX Ace's main menu,
-item screen and list rows, and gives windows VX Ace's drawing methods
-(`rrAceGauge`, `rrAceDrawActorHp` …) for the script ports to replace. Ports
-install in the order of the game's scripts, so the last script to change a
-method wins, as it did.
+Scripts with ports:
 
-**Ruby cannot run.** Script commands, script conditions and move-route
-scripts that use stock calls or a ported script are translated to JavaScript
-(80,261 in the corpus); the rest stay as comments and are counted (789). The
-game's script sections are copied to `legacy/Scripts` for porting by hand.
+- **Galv:** Move Route Extras, Event Spawn Timer, keypad, item sounds, music player.
+- **Yanfly:** Core Engine colors, Message System window, System Options (global, with Theo's add-on), Menu Engine, Adjust Limits, and the Battle Engine with its targeting, command, skill, state, steal and Victory Aftermath add-ons; Equip, Save, Status and Shop screens.
+- **TheoAllen:** Footsteps, Pathfinding, Notification Window, VX Style Choices, Invisible Regions, fog, hover labels, shadows, screen shake.
+- **Hime:** Picture Wrapper, choices and follower scripts, and Parameter Tables (stats per level in CSV files, which become the database's class and enemy stats).
+- **Shaz:** Multi Layer Fog, mouse, NPC lock, remembered positions.
+- **Vlue:** version stamp, Eventing Fine Tuning, item popup.
+- **CSCA:** Difficulty System, toasts, region switches.
+- **MOG:** Picture Effects, Battleback EX.
+- **Victor Engine:** Light Effects.
+- **Neon Black:** lockpicking, terrain tags.
+- **Others:** OZ Character/Animation Z, MS Enhanced Camera, Rokan's Symbol Encounter, Khas Awesome Light Effects, the Quest Journal, V's animated title, Extra Start Options, the website title command, KilloZapit's word wrap, MapName Plus+, the Document Reader, WASD Movement, Window Color Opacity, Blizz bars, HMS choice display mode, the gamepad extender, the mail system, the Customizable Item Menu, the HP color controller, EXP gauge and stat icons, PMM stealth, death common events, Lemony's sound emitter, Kread's event update, Smart Followers, Tactics Ogre crafting, Mr Bubble's dismantling, Yami's Classical ATB, Battle Symphony, instance items, equipment levels and durability.
+- **From VX:** Woratana's Multiple Fog, the Skill (Tech) Shop, modern algebra's Editable Actor Options.
 
-**Not yet:** a baked translation choice for games that switch language from
-a script some other way, switching language during play, and further script
-families as the corpus shows them.
+A journal whose quests are data (Nicke's Simple Journal, the CSCA Quest System) becomes RPG Reactor's own quests instead: they appear in **Database › Quests**, the game's calls drive them, and its journal scene is RPG Reactor's quest log.
+
+Whole games' own scripts are ported the same way: Thrall (VX) as the `RR_Thrall*` plugins, and Pinnacle - The Five Kingdoms (VX Ace), with GubiD's GTBS grid battles, as the `RR_Pinnacle*` plugins. Every port is in `editor/src/legacy/plugins/`.
+
+**RR_AceCompat** is installed with every VX Ace game. It draws VX Ace's main menu, item screen and list rows, and gives windows VX Ace's drawing methods (`rrAceGauge`, `rrAceDrawActorHp`, …) for the script ports to replace.
+
+### Ruby scripts
+
+Ruby cannot run in RPG Reactor. Script commands, script conditions and move-route scripts that use standard calls or a ported script are translated to JavaScript. The rest stay as comments, and the report counts them. The game's script sections are copied to `legacy/Scripts` so you can port them by hand.
 
 ## RPG Maker XP
 
-A project folder (`Data/*.rxdata`) or a released game (`Game.rgssad`). The
-corpus is Nocturne: Rebirth (English; 204 maps, 153 script sections).
+Import a project folder (`Data/*.rxdata`) or a released game (`Game.rgssad`).
 
 | XP | Becomes |
 | --- | --- |
 | Tileset image (8 tiles wide) | MZ B–E sheets, cut into their two 8-wide columns; tile ids shift by 384 |
-| Autotiles (96×128, or 3 frames when animated) | MZ A2 kinds, animated ones A1 water kinds; the 48 shapes are shared |
+| Autotiles (96×128, or 3 frames when animated) | MZ A2 kinds; animated ones become A1 water kinds. The 48 shapes are shared. |
 | Passages, priorities, terrain tags | MZ flags; a priority above 0 is ☆ |
-| Panorama, fog, battleback (on the tileset) | map parallax, a `<rrFog: …>` map note, map battleback |
+| Panorama, fog, battleback (on the tileset) | Map parallax, a `<rrFog: …>` map note, map battleback |
 | Character sheets (one character, 4 frames) | `$Name[f4]` with `rrMultiFrames` |
-| Icons (a file each) | one IconSet sheet |
-| Window skins (192×128) | MZ layout under `img/windowskins`, XP's text colours in the palette |
+| Icons (a file each) | One IconSet sheet |
+| Window skins (192×128) | MZ layout under `img/windowskins`, with XP's text colors in the palette |
 | Stats: max HP/SP, STR, DEX, AGI, INT, PDEF, MDEF | mhp, mmp, atk, luk, agi, mat, def, mdf; weapon and enemy attack as `<rrXpAtk: n>` |
-| Classes (on the actor: curves; on the class: skills, ranks) | one class per actor, XP classes after them for Change Class |
-| Classes equipping weapons and armour by id | one weapon/armour type per set of classes, named after them (XP's four slot words stay as the equipment type names) |
-| Skill 1 and 2 | stay skills 1 and 2; Attack and Guard are appended (Attack Skill trait, `rrGuardSkillId`), with a Guard state after the game's last state |
+| Classes (on the actor: curves; on the class: skills, ranks) | One class per actor, with the XP classes after them for Change Class |
+| Classes that may equip weapons and armor by id | One weapon or armor type per set of classes, named after them (XP's four slot words stay as the equipment type names) |
+| Skills 1 and 2 | Stay skills 1 and 2; Attack and Guard are added (Attack Skill trait, `rrGuardSkillId`), with a Guard state after the game's last state |
 | Durations (40 frames a second) | ×1.5 |
 
-**RR_XpCompat**, installed with every XP game, keeps XP's rules where MZ's
-differ: fog, event opacity/blend/hue (a first-line comment on the page),
-Prepare/Execute Transition, Button Input, Wait for Move's Completion, Change
-Windowskin, XP damage formulas and the 40 fps walking pace. Its settings are
-in the Plugin Manager.
+Images in JPEG and BMP are decoded before they are cut.
+
+**RR_XpCompat** is installed with every XP game. It keeps XP's rules where MZ's differ: fog, event opacity, blend and hue (set by a comment on the page's first line), Prepare/Execute Transition, Button Input, Wait for Move's Completion, Change Windowskin, XP damage formulas and the 40 fps walking pace. Its settings are in the Plugin Manager.
 
 ## RPG Maker VX
 
-A project folder (`Data/*.rvdata`) or a released game (`Game.rgss2a`). The
-corpus is Legionwood: Tale of the Two Swords, Definitive Edition (261 maps,
-49 script sections). VX Ace grew out of VX, so maps, events, tiles and
-animations take the Ace path once VX's commands are reshaped into Ace's.
+Import a project folder (`Data/*.rvdata`) or a released game (`Game.rgss2a`). VX Ace grew out of VX, so once VX's commands are reshaped into VX Ace's, maps, events, tiles and animations convert the VX Ace way.
 
 | VX | Becomes |
 | --- | --- |
-| One tileset (Graphics/System/TileA1–TileE) and System passages | Tileset 1 with MZ flags |
-| Encounter areas (rectangles with their own troops) | regions painted on the map, encounters per region |
-| Six stats (max HP/MP, ATK, DEF, SPI, AGI) | MZ's; spirit is both M.Attack and M.Defense |
-| Skill damage (base, ATK and SPI factors) | an MZ formula with VX's arithmetic |
-| Classes equipping weapons and armour by id | one weapon/armour type per set of classes, named after them |
-| Hit, evasion and critical rates, class position | traits (95%, 5%, 4%; target rate 4:3:2) |
-| Skill 1 and 2 | stay; Attack, Guard and Escape are appended, with a Guard state after the game's last state |
-| Transfer Player, Fadeout Screen and Fadein Screen (30 frames out, black held 15, 30 in) | the same fades, as VX Ace games have (`rrRgssFades`) |
-| Battle background (the map blurred, BattleFloor) | RR_VxCompat |
+| One tileset (`Graphics/System/TileA1`–`TileE`) and System passages | Tileset 1 with MZ flags |
+| Encounter areas (rectangles with their own troops) | Regions painted on the map, with encounters per region |
+| Six stats (max HP/MP, ATK, DEF, SPI, AGI) | MZ's; spirit becomes both M.Attack and M.Defense |
+| Skill damage (base, ATK and SPI factors) | An MZ formula with VX's arithmetic |
+| Classes that may equip weapons and armor by id | One weapon or armor type per set of classes, named after them |
+| Hit, evasion and critical rates, class position | Traits (95%, 5%, 4%; target rate 4:3:2) |
+| Skills 1 and 2 | Stay; Attack, Guard and Escape are added, with a Guard state after the game's last state |
+| Transfer Player, Fadeout Screen and Fadein Screen (30 frames out, black held 15, 30 in) | The same fades, as VX Ace games have (`rrRgssFades`) |
+| Battle background (the map blurred, BattleFloor) | `RR_VxCompat` |
 
-A per-map battleback table in the game's scripts (`BATTLEBACK_LIST`) sets
-each map's battleback, and `$game_system.battleback = "…"` in events keeps
-working through RR_VxCompat.
+A per-map battleback table in the game's scripts (`BATTLEBACK_LIST`) sets each map's battleback, and `$game_system.battleback = "…"` in events keeps working through `RR_VxCompat`.
 
 ## Media
 
-Every import (2000/2003, XP, VX, VX Ace) finishes by converting what the runtime
-cannot play, with the system's FFmpeg or the pinned build the asset optimizer
-downloads:
+Every import finishes by converting what the runtime cannot play, with the system's FFmpeg or the build the asset optimizer downloads:
 
-- **Movies** (AVI, MPEG, WMV, Ogg Theora, FLV, MOV, MKV and MP4) become WebM, including in subfolders. This supplies the format the runtime selects on Chromium.
-- **MIDI** becomes Ogg through FluidSynth and a General MIDI soundfont when
-  both are installed; RPG Maker's loop point (controller 111) becomes the
-  LOOPSTART/LOOPLENGTH tags. Without them the files stay and the report says so.
+- **Movies** (AVI, MPEG, WMV, Ogg Theora, FLV, MOV, MKV and MP4) become WebM, including those in subfolders.
+- **MIDI** becomes Ogg through FluidSynth and a General MIDI soundfont, when both are installed. RPG Maker's loop point (controller 111) becomes the `LOOPSTART`/`LOOPLENGTH` tags. Without them the MIDI files stay, and the report says so.
 - **JPEG and BMP** images become PNG.
-- **8-bit and other plain PCM WAV** that Chromium refuses are decoded by the
-  runtime itself.
+- **8-bit and other plain PCM WAV** files that Chromium refuses are decoded by the runtime itself.
 
-Every import ends with a check of the files the data names: a Windows path
-(`Folder\Picture`) becomes a folder, 2000/2003's "no sound" name (`(OFF)` in
-any language) becomes none, music played as a fanfare is copied to the ME
-folder, System sounds a game never shipped are cleared rather than stopping
-the game at a load error, and whatever is still missing is listed in the
-Import Report.
+When the game already has an Ogg or PNG file of the same name, that file is used and no conversion is made.
 
-File names are made to work off Windows: names a zip tool mangled from
-Shift-JIS are read back (`Battle_01_îÄë║é╠…` → `Battle_01_月下の元で`), and
-references are rewritten to each file's on-disk case. A game script that plays
-other music for its BGM names (`case bgm.name when "…" name = "…"`) has those
-names rewritten in the data, so events name the file that plays.
+Every import ends with a check of the files the data names:
+
+- A Windows path (`Folder\Picture`) becomes a folder.
+- 2000/2003's "no sound" name (`(OFF)` in any language) becomes none.
+- Music played as a fanfare is copied to the ME folder.
+- System sounds the game never shipped are cleared, so the game doesn't stop on a load error.
+- Whatever is still missing is listed in the Import Report.
+
+File names are made to work outside Windows. Names a zip tool garbled from Shift-JIS are read back (`Battle_01_îÄë║é╠…` becomes `Battle_01_月下の元で`), and references are changed to match each file's case on disk. When a game script plays other music for some BGM names (`case bgm.name when "…" name = "…"`), those names are changed in the data so events name the file that actually plays.
+
+## Reliability audit
+
+Imports use the runtime bundled with the editor and never change the source game. There are no per-game patches: every game goes through the same importer. Besides the conversions above, it handles these cases:
+
+- **Files the game uses.** Event commands, autonomous movement and forced routes all count toward the files taken from the RTP. An RTP can supply a missing file even when the game claims to be a full package. Audio and movie subfolders are kept. Tile sheets, vehicle images and music, both title layers, movies and the importer's own image and sound calls are all checked.
+- **2000/2003 artwork.** Character names in subfolders keep their sheet markers. Pictures keep their transparent or opaque choice per command, including in subfolders and with mixed-case names.
+- **Event logic.** Indirect variable operands use the runtime's integer arithmetic. Equipment changes keep their party, actor or variable targets and the right equipment type. Costume and portrait changes don't undo each other. Simulated attacks keep their defense and spirit factors.
+- **Importing again.** Copied files are writable, and read-only files from an earlier import are replaced.
+
+## Limits
+
+- **Ruby does not run.** Script calls that are not standard and not from a ported script stay as comments; port them by hand from `legacy/Scripts`.
+- **Some scripts and plugins have no port.** Community scripts outside the list above, and content the game does not ship, are not converted.
+- **2000/2003 transitions:** wipe styles other than fade, zoom, cut and none play as a fade, and battle and menu transitions are approximate.
+- **Translated RTPs** other than Don Miguel's are used only when installed; their file names are not mapped.
+- **Languages in VX Ace games:** only `Local/<Language>.csv` translations can be chosen, and the language cannot be switched during play.
+
+## Planned
+
+Commands on the event editor's Reactor tab for the 2003 runtime equivalents and the screen features, so you can see and edit them without a Script command.
