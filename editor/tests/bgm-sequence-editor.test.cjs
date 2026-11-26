@@ -149,7 +149,7 @@ test('every control round-trips, because an unhandled key silently reverts', () 
     // fadeIn branch reached a running editor. Sweep every control the form
     // renders, not just the ones a test happened to think of.
     const wanted = { duration: 3, fadeIn: 3, fadeOut: 3, volume: 70, pitch: 120, pan: -20,
-                     once: true, single: true, order: 'shuffle' };
+                     once: true, single: true, order: 'shuffle', tail: 4.4, weight: 0.8, repeats: true };
     const found = [];
     editor.container.innerHTML.replace(/<(input|select)[^>]*>/g, tag => {
         const path = (tag.match(/data-path="([^"]+)"/) || [])[1];
@@ -170,6 +170,53 @@ test('every control round-trips, because an unhandled key silently reverts', () 
         handlers.change({ target });
         assert.deepEqual(editor.resolve(path).node, wanted[key], path + ' reached the model');
     }
+});
+
+test('a pool keeps a track’s tail, an entry’s draw weight and a layer’s repeats only where they say something', () => {
+    const E = loadEditorClass();
+    const layer = plain(E.layer({ order: 'random', repeats: true, pool: [
+        { type: 'track', name: 'Melody_01', tail: '4.44', weight: '0.5' },
+        { type: 'track', name: 'Air_01', tail: 0 },
+        { type: 'track', name: 'Plain', tail: '', weight: 1 },
+        { type: 'track', name: 'Odd', tail: -2, weight: 'x' },
+        { type: 'silence', duration: 14.4, weight: 0.8 },
+        { type: 'silence', duration: 20, weight: 0 }
+    ] }));
+    assert.equal(layer.repeats, true);
+    assert.deepEqual(layer.pool, [
+        { type: 'track', name: 'Melody_01', volume: 100, tail: 4.4, weight: 0.5 },
+        { type: 'track', name: 'Air_01', volume: 100, tail: 0 },
+        { type: 'track', name: 'Plain', volume: 100 },
+        { type: 'track', name: 'Odd', volume: 100 },
+        { type: 'silence', duration: 14.4, weight: 0.8 },
+        { type: 'silence', duration: 20, weight: 0 }
+    ], 'a tail of 0 is kept (it plays the track out); no tail and weight 1 are left off');
+    assert.equal('repeats' in plain(E.layer({ repeats: false })), false, 'an unticked layer carries no key');
+    assert.equal('repeats' in plain(E.layer({ repeats: 'yes' })), false, 'only true switches it on');
+});
+
+test('an emptied tail field goes back to the palette’s fade-out, and 0 stays 0', () => {
+    const E = loadEditorClass();
+    const handlers = {};
+    const container = { innerHTML: '', addEventListener: (type, fn) => { handlers[type] = fn; }, contains: () => true };
+    const editor = new E({ container, tt: t => t, t: () => 'levels', pickTrack: () => Promise.resolve(null) });
+    editor.load({ enabled: true, entries: [{ type: 'palette', duration: 0, fadeOut: 4.8, layers: [
+        { pool: [{ type: 'track', name: 'A', tail: 4.4 }] }] }] });
+    const path = 'entries.0.layers.0.pool.0.tail';
+    assert.match(container.innerHTML, new RegExp(`data-path="${path.replace(/\./g, '\\.')}" value="4.4"`));
+    const input = { dataset: { path }, value: '' };
+    handlers.change({ target: input });
+    assert.equal('tail' in editor.value().entries[0].layers[0].pool[0], false, 'empty is no tail at all');
+    assert.equal(input.value, '', 'and the field stays empty rather than reading 0');
+    handlers.change({ target: Object.assign(input, { value: '0' }) });
+    assert.equal(editor.value().entries[0].layers[0].pool[0].tail, 0);
+    assert.equal(input.value, 0);
+    handlers.change({ target: { dataset: { path: 'entries.0.layers.0.repeats' }, checked: true } });
+    assert.equal(editor.value().entries[0].layers[0].repeats, true);
+    handlers.change({ target: { dataset: { path: 'entries.0.layers.0.repeats' }, checked: false } });
+    assert.equal('repeats' in editor.value().entries[0].layers[0], false);
+    editor.load(editor.value());
+    assert.match(container.innerHTML, new RegExp(`data-path="${path.replace(/\./g, '\\.')}" value="0"`), 'a 0 tail renders as 0, not empty');
 });
 
 test('Map Properties carries every field the map already has and writes the sequence beside them', async () => {
