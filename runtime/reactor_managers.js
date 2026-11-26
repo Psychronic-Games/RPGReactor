@@ -2225,6 +2225,11 @@ AudioManager.throwLoadError = function(webAudio) {
 //       before the next entry. A layer whose track reaches its end first hands
 //       over to its next draw the same way, so with `duration: 0` a pool plays
 //       through in full, crossfading track to track.
+//       A pool item may carry `weight` (default 1), its share of a random
+//       draw against the rest of the pool; and a track may carry `tail`, the
+//       seconds of it that ring on under the next draw, which overrides the
+//       palette's `fadeOut` for that hand-over (0 plays it to its end). A layer
+//       with `repeats: true` lets a random draw pick the entry it just played.
 // Any entry may set `once: true` to play only on the sequence's first pass;
 // later passes skip it, which is how an opening statement plays once over a
 // bed that then repeats without it.
@@ -2576,8 +2581,10 @@ AudioManager._startBgmSequencePalette = function(state, entry, now) {
         pool: (Array.isArray(layer.pool) ? layer.pool : []).filter(item => item && typeof item === "object"),
         trim: 100,
         order: layer.order === "sequential" || layer.order === "shuffle" ? layer.order : "random",
+        repeats: layer.repeats === true,
         bag: null,
         buffer: null,
+        tail: null,
         silentUntil: 0,
         last: -1
     })).filter(layer => layer.pool.length > 0);
@@ -2636,9 +2643,45 @@ AudioManager._pickBgmSequencePoolEntry = function(layer) {
         }
         return layer.bag.pop();
     }
-    let index = Math.floor(Math.random() * pool.length);
-    if (index === layer.last) index = (index + 1 + Math.floor(Math.random() * (pool.length - 1))) % pool.length;
-    return index;
+    // Random: each entry's weight is its share of the draw. The entry just
+    // played sits out unless the layer allows repeats. With every weight left
+    // at 1 this is the even draw among the others that it has always been.
+    const sitsOut = index => index === layer.last && !layer.repeats;
+    const weights = pool.map((item, index) => (sitsOut(index) ? 0 : this._bgmSequencePoolWeight(item)));
+    let total = weights.reduce((sum, weight) => sum + weight, 0);
+    if (!(total > 0)) {
+        // Every candidate weighs nothing: draw evenly among them rather than
+        // falling silent, still keeping the no-repeat rule.
+        for (let i = 0; i < weights.length; i++) weights[i] = sitsOut(i) ? 0 : 1;
+        total = weights.reduce((sum, weight) => sum + weight, 0);
+    }
+    let roll = Math.random() * total;
+    for (let i = 0; i < weights.length; i++) {
+        if (!(weights[i] > 0)) continue;
+        if (roll < weights[i]) return i;
+        roll -= weights[i];
+    }
+    // Rounding left the roll past the end: the last entry that could be drawn.
+    for (let i = weights.length - 1; i >= 0; i--) if (weights[i] > 0) return i;
+    return 0;
+};
+
+/** A pool item's share of a random draw: its `weight`, or 1. */
+AudioManager._bgmSequencePoolWeight = function(item) {
+    const weight = item ? Number(item.weight) : NaN;
+    return Number.isFinite(weight) && weight >= 0 ? weight : 1;
+};
+
+/** The tail a pool track names for itself, or null to use the palette's fade-out. */
+AudioManager._bgmSequencePoolTail = function(item) {
+    if (!item || item.tail === null || item.tail === undefined || item.tail === "") return null;
+    const tail = Number(item.tail);
+    return Number.isFinite(tail) && tail >= 0 ? tail : null;
+};
+
+/** How early a layer's current track hands over: its own tail, else the palette's fade-out. */
+AudioManager._bgmSequenceLayerFade = function(layer, palette) {
+    return layer && Number.isFinite(layer.tail) ? layer.tail : palette.fadeOut;
 };
 
 AudioManager._startBgmSequenceLayer = function(state, layer) {
@@ -2648,6 +2691,7 @@ AudioManager._startBgmSequenceLayer = function(state, layer) {
     layer.last = index;
     const item = layer.pool[index];
     layer.buffer = null;
+    layer.tail = null;
     if (item.type === "silence" || !item.name) {
         layer.silentUntil = WebAudio._currentTime() + Math.max(0, Number(item.duration) || 0);
         return;
@@ -2656,6 +2700,10 @@ AudioManager._startBgmSequenceLayer = function(state, layer) {
     // A pool draws from wherever its tracks came from, and two sources rarely
     // agree on level. The item's own volume trims it against the rest.
     layer.trim = Number.isFinite(item.volume) ? item.volume : 100;
+    // A track that names its own tail hands over that early, whatever the
+    // palette's fade-out: segments written to overlap by different amounts,
+    // and one-shots that must ring to their end, can share a layer's pool.
+    layer.tail = this._bgmSequencePoolTail(item);
     const audio = {
         name: item.name,
         volume: layer.volume * layer.trim / 100,
@@ -2679,11 +2727,12 @@ AudioManager._startBgmSequenceLayer = function(state, layer) {
  */
 AudioManager._bgmSequenceLayerIsEnding = function(layer, palette) {
     const buffer = layer.buffer;
-    if (!buffer || buffer._rrRetired || !(palette.fadeOut > 0)) return false;
+    const fade = this._bgmSequenceLayerFade(layer, palette);
+    if (!buffer || buffer._rrRetired || !(fade > 0)) return false;
     if (!buffer.isPlaying || !buffer.isPlaying()) return false;
     const total = buffer._totalTime;
     // A track shorter than its own crossfade would hand over before it is heard.
-    if (!(total > palette.fadeOut)) return false;
+    if (!(total > fade)) return false;
     // play() marks a buffer playing while it is still decoding, and _startTime
     // is only set once playback really begins; reading it before that would
     // hand over a track nobody has heard.
@@ -2693,7 +2742,7 @@ AudioManager._bgmSequenceLayerIsEnding = function(layer, palette) {
     // whose loop region is shorter than itself would wrap before reaching its
     // end and never hand over at all.
     const played = (WebAudio._currentTime() - buffer._startTime) * (buffer._pitch || 1);
-    return played >= total - palette.fadeOut;
+    return played >= total - fade;
 };
 
 /** Moves a single-shot palette on once every layer has had its one turn. */
@@ -2744,11 +2793,12 @@ AudioManager.updateBgmSequence = function() {
             } else if (layer.buffer && this._bgmSequenceLayerIsEnding(layer, palette)) {
                 // Single-shot: the end of the one track is the end of the entry,
                 // so it crossfades into what follows rather than drawing again.
-                if (palette.single) { this._advanceBgmSequence(palette.fadeOut); return; }
+                const fade = this._bgmSequenceLayerFade(layer, palette);
+                if (palette.single) { this._advanceBgmSequence(fade); return; }
                 // Retiring first matters twice: the stop listener bails on a
                 // retired buffer, so the track playing itself out cannot start a
                 // second draw on top of the one starting here.
-                this._retireBgmSequenceBuffer(state, layer.buffer, palette.fadeOut);
+                this._retireBgmSequenceBuffer(state, layer.buffer, fade);
                 layer.buffer = null;
                 this._startBgmSequenceLayer(state, layer);
             }

@@ -916,3 +916,130 @@ test('a library key whose entry is gone plays the track it stood in for, and nev
     assert.equal(created.length, 1);
     assert.equal(AudioManager._bgmBuffer.name, 'Battle1');
 });
+
+/** A one-palette map; the palette's own fields over a duration-0, fade-free default. */
+const paletteMap = (layers, palette = {}) => ({ bgm: { name: '', volume: 90, pitch: 100, pan: 0 }, bgmSequence: { enabled: true, entries: [
+    Object.assign({ type: 'palette', duration: 0, fadeIn: 0, fadeOut: 0 }, palette, { layers })
+] } });
+
+/** Runs `fn` with Math.random answering from `rolls` in turn. */
+function withRolls(rolls, fn) {
+    const real = Math.random;
+    let i = 0;
+    Math.random = () => rolls[i++ % rolls.length];
+    try { return fn(); } finally { Math.random = real; }
+}
+
+test('a pool track with its own tail hands over that early, whatever the palette fade-out', () => {
+    // The shape adaptive scores are written in: a 28.4s file holding 24s of
+    // music and a 4.4s tail, beside segments whose tail is 4.8s.
+    const map = paletteMap([{ volume: 100, pitch: 100, pan: 0, order: 'sequential', pool: [
+        { type: 'track', name: 'Melody_01', tail: 4.4 },
+        { type: 'track', name: 'Melody_02' }
+    ] }], { fadeOut: 4.8 });
+    const { AudioManager, context, created, live, tick } = loadAudioManager({ map });
+    context.WebAudio.trackSeconds = 28.4;
+    AudioManager.playBgm(AudioManager.mapBgmObject(map, 1));
+    assert.equal(created[0].name, 'Melody_01');
+    tick(23.9);
+    assert.equal(created.length, 1, 'the palette fade-out of 4.8s would have handed over at 23.6s');
+    tick(0.1);
+    assert.equal(created.length, 2, 'handed over at 24.0s, the end of its music');
+    assert.equal(created[1].name, 'Melody_02');
+    assert.equal(created[0].fadedOut, 4.4, 'the outgoing track fades over its own tail');
+    assert.deepEqual(live(), ['Melody_01', 'Melody_02'], 'its tail rings on under the next segment');
+    tick(4.4);
+    assert.deepEqual(live(), ['Melody_02']);
+
+    // Melody_02 names no tail, so the palette's fade-out decides it: 4.4s in
+    // already, it hands over at 33.6 - 4.8 = 28.8s.
+    created[1]._totalTime = 33.6;
+    tick(24.3);
+    assert.equal(created.length, 2);
+    tick(0.1);
+    assert.equal(created.length, 3, 'a track without a tail hands over by the palette fade-out');
+    assert.equal(created[1].fadedOut, 4.8);
+});
+
+test('a tail of 0 plays a one-shot to its end, though the palette fades the rest', () => {
+    const map = paletteMap([{ volume: 100, pitch: 100, pan: 0, order: 'sequential', pool: [
+        { type: 'track', name: 'Air_01', tail: 0 },
+        { type: 'track', name: 'Air_02', tail: 0 }
+    ] }], { fadeOut: 4.8 });
+    const { AudioManager, context, created, live, tick } = loadAudioManager({ map });
+    context.WebAudio.trackSeconds = 14.4;
+    AudioManager.playBgm(AudioManager.mapBgmObject(map, 1));
+    tick(14.3);
+    assert.equal(created.length, 1, 'no early hand-over');
+    assert.equal(created[0].fadedOut, null, 'and no fade');
+    created[0].end();
+    assert.deepEqual(live(), ['Air_02'], 'the next draw starts when the file ends');
+});
+
+test('a single-shot palette moves on by the tail of the track that ends', () => {
+    const map = { bgm: { name: '', volume: 90, pitch: 100, pan: 0 }, bgmSequence: { enabled: true, entries: [
+        { type: 'palette', single: true, duration: 0, fadeIn: 0, fadeOut: 4.8, layers: [
+            { volume: 100, pitch: 100, pan: 0, pool: [{ type: 'track', name: 'Seg', tail: 2 }] }] },
+        { type: 'track', name: 'Next', fadeIn: 1 }
+    ] } };
+    const { AudioManager, context, created, tick } = loadAudioManager({ map });
+    context.WebAudio.trackSeconds = 30;
+    AudioManager.playBgm(AudioManager.mapBgmObject(map, 1));
+    tick(27.9);
+    assert.equal(created.length, 1);
+    tick(0.1);
+    assert.equal(created[1].name, 'Next', 'moved on 2s before the end, not 4.8s');
+    assert.equal(created[0].fadedOut, 2);
+});
+
+test('a random draw follows the pool weights and still never repeats the entry just played', () => {
+    const map = paletteMap([{ volume: 100, pitch: 100, pan: 0, pool: [
+        { type: 'track', name: 'A', weight: 3 },
+        { type: 'track', name: 'B' },
+        { type: 'silence', duration: 5, weight: 0 }
+    ] }]);
+    const { AudioManager } = loadAudioManager({ map });
+    const layer = { pool: map.bgmSequence.entries[0].layers[0].pool, order: 'random', repeats: false, last: -1 };
+    const pick = roll => withRolls([roll], () => AudioManager._pickBgmSequencePoolEntry(layer));
+    // Weights 3 : 1 : 0 over a total of 4.
+    assert.equal(pick(0), 0);
+    assert.equal(pick(0.74), 0, 'A takes the first three quarters');
+    assert.equal(pick(0.76), 1, 'B the last quarter');
+    assert.equal(pick(0.9999), 1, 'a zero weight is never drawn, even at the top of the range');
+    layer.last = 0;
+    assert.equal(pick(0), 1, 'A just played, so the whole draw goes to B');
+    assert.equal(pick(0.99), 1);
+});
+
+test('a layer allowing repeats may draw the entry it just played', () => {
+    const pool = [{ type: 'track', name: 'A' }, { type: 'track', name: 'B' }];
+    const map = paletteMap([{ volume: 100, pitch: 100, pan: 0, pool }]);
+    const { AudioManager } = loadAudioManager({ map });
+    const layer = { pool, order: 'random', repeats: true, last: 0 };
+    assert.equal(withRolls([0.1], () => AudioManager._pickBgmSequencePoolEntry(layer)), 0, 'A again');
+    assert.equal(withRolls([0.9], () => AudioManager._pickBgmSequencePoolEntry(layer)), 1);
+    // And through the palette: the layer's flag arrives from the stored shape.
+    map.bgmSequence.entries[0].layers[0].repeats = true;
+    AudioManager.playBgm(AudioManager.mapBgmObject(map, 1));
+    assert.equal(AudioManager._bgmSequence.palette.layers[0].repeats, true);
+});
+
+test('weights that are all zero fall back to an even draw instead of silence', () => {
+    const pool = [{ type: 'track', name: 'A', weight: 0 }, { type: 'track', name: 'B', weight: 0 }, { type: 'track', name: 'C', weight: 0 }];
+    const map = paletteMap([{ volume: 100, pitch: 100, pan: 0, pool }]);
+    const { AudioManager } = loadAudioManager({ map });
+    const layer = { pool, order: 'random', repeats: false, last: 1 };
+    assert.equal(withRolls([0.1], () => AudioManager._pickBgmSequencePoolEntry(layer)), 0);
+    assert.equal(withRolls([0.9], () => AudioManager._pickBgmSequencePoolEntry(layer)), 2, 'B, just played, still sits out');
+});
+
+test('an unweighted pool still draws evenly among the entries it may pick', () => {
+    const pool = [{ type: 'track', name: 'A' }, { type: 'track', name: 'B' }, { type: 'track', name: 'C' }, { type: 'track', name: 'D' }];
+    const map = paletteMap([{ volume: 100, pitch: 100, pan: 0, pool }]);
+    const { AudioManager } = loadAudioManager({ map });
+    const layer = { pool, order: 'random', repeats: false, last: 2 };
+    const counts = [0, 0, 0, 0];
+    const steps = 3000;
+    for (let i = 0; i < steps; i++) counts[withRolls([(i + 0.5) / steps], () => AudioManager._pickBgmSequencePoolEntry(layer))]++;
+    assert.deepEqual(counts, [1000, 1000, 0, 1000], 'a third each, C sitting out');
+});
