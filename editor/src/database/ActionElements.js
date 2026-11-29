@@ -92,6 +92,70 @@ class ActionElements {
         return state;
     }
 
+    /**
+     * VisuMZ_1_ElementStatusCore's multi-element rulings, as its
+     * Game_Action.elementRateRuling names them, each with the label the
+     * dropdown shows and the words the plugin accepts for it.
+     */
+    static MULTI_RULES = [
+        { key: 'max', label: 'Maximum', words: ['max', 'maximum', 'highest'] },
+        { key: 'min', label: 'Minimum', words: ['min', 'minimum', 'lowest'] },
+        { key: 'multiply', label: 'Multiply', words: ['multiply', 'multiplicative', 'product'] },
+        { key: 'additive', label: 'Additive', words: ['additive', 'add', 'sum'] },
+        { key: 'average', label: 'Average', words: ['average', 'avg'] }
+    ];
+
+    /** The plugin's own tag regex (elementRateRuling): the first match wins. */
+    static MULTI_RULE_TAG = /<MULTI-ELEMENT RULE:[ ](.*)>/i;
+
+    /** A word the plugin accepts, as the rule key it means; '' for anything else. */
+    static ruleKey(word) {
+        const text = String(word == null ? '' : word).trim().toLowerCase();
+        const rule = ActionElements.MULTI_RULES.find(entry => entry.words.includes(text));
+        return rule ? rule.key : '';
+    }
+
+    /**
+     * The rule a note sets, read the way ElementStatusCore reads it: the
+     * first tag only, and '' (the plugin's own setting) when there is none
+     * or its word is not one the plugin knows.
+     */
+    static ruleFromNote(note) {
+        const match = ActionElements.MULTI_RULE_TAG.exec(String(note == null ? '' : note));
+        return match ? ActionElements.ruleKey(match[1]) : '';
+    }
+
+    /**
+     * The note with its rule set to `key`: every existing tag goes (a later
+     * one would be dead text the plugin never reads), along with a line it
+     * leaves empty, and the new tag is appended on its own line. '' leaves
+     * the note with no tag, so the plugin's setting applies.
+     */
+    static writeRuleToNote(note, key) {
+        let text = String(note == null ? '' : note);
+        text = text.replace(/^[ \t]*<MULTI-ELEMENT RULE:[^>\n]*>[ \t]*(?:\r?\n|$)/gim, '');
+        text = text.replace(/<MULTI-ELEMENT RULE:[^>\n]*>/gi, '');
+        const rule = ActionElements.MULTI_RULES.find(entry => entry.key === key);
+        if (!rule) return text;
+        const newline = /\r\n/.test(text) ? '\r\n' : '\n';
+        const body = text.replace(/\s+$/, '');
+        return `${body}${body ? newline : ''}<Multi-Element Rule: ${rule.label}>`;
+    }
+
+    /**
+     * ElementStatusCore's project-wide ruling (Element Rules > Multi-Element
+     * Rule), from its manifest entry; 'max' when the parameter cannot be read,
+     * which is the plugin's own default branch.
+     */
+    static projectRule(plugin) {
+        try {
+            const rules = JSON.parse(plugin && plugin.parameters ? plugin.parameters['ElementRules:struct'] || '{}' : '{}');
+            return ActionElements.ruleKey(rules['MultiRule:str']) || 'max';
+        } catch (error) {
+            return 'max';
+        }
+    }
+
     /** A name with any icon code removed, for matching and for plain text. */
     static plainName(name) {
         const text = String(name == null ? '' : name);

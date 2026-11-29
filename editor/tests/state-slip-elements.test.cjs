@@ -224,7 +224,13 @@ test('an element plugin\'s rules apply: multiply, absorb, a ruling from the stat
 
     const regen = new ctx.Game_Battler('E', { hp: 500, states: [5], rates: { [FIRE]: 2 }, absorb: [FIRE] });
     regen.regenerateHp();
-    assert.deepEqual(regen.gains, [['hp', 100]], 'a healing share is a recovery: rated, never absorbed');
+    assert.deepEqual(regen.gains, [['hp', 50]], 'healing over time is healing: not absorbed, not rated');
+    const weakRegen = new ctx.Game_Battler('E2', { hp: 500, states: [5], rates: { [FIRE]: 2 } });
+    weakRegen.regenerateHp();
+    assert.deepEqual(weakRegen.gains, [['hp', 50]], 'a Fire weakness does not double a Fire regeneration either');
+    const mixed = new ctx.Game_Battler('E3', { hp: 500, states: [2, 5], rates: { [FIRE]: 2 } });
+    mixed.regenerateHp();
+    assert.deepEqual(mixed.gains, [['hp', -150]], 'beside it, Burn is still rated: -200 + 50');
 
     const mana = new ctx.Game_Battler('F', { states: [6], rates: { [FIRE]: 0.5 } });
     mana.regenerateMp();
@@ -250,17 +256,16 @@ test('the slip action holds the state\'s elements and nothing else', () => {
     ctx.Game_Action.prototype.elements = function() { return [1, 99]; };
     const subject = { name: 'S' };
     const state = states()[3];
-    const action = ctx.Game_Action.makeSlipAction(subject, state, [FIRE, ICE], false, 'hp');
+    const action = ctx.Game_Action.makeSlipAction(subject, state, [FIRE, ICE], 'hp');
     assert.deepEqual([...action.elements()], [FIRE, ICE], 'not the prototype\'s, which looks at the subject');
     assert.equal(action.subject(), subject, 'a subject outside the party and troop still answers');
     assert.equal(action.item().note, state.note);
     assert.equal(action.item().damage.type, 1);
     assert.deepEqual([...action.item().damage.elementIds], [FIRE, ICE]);
     assert.equal(action.isRecover(), false);
-    assert.equal(ctx.Game_Action.makeSlipAction(subject, state, [FIRE], true, 'hp').item().damage.type, 3);
-    assert.equal(ctx.Game_Action.makeSlipAction(subject, state, [FIRE], false, 'mp').item().damage.type, 2);
-    assert.equal(ctx.Game_Action.makeSlipAction(subject, state, [FIRE], true, 'mp').isRecover(), true);
-    assert.equal('elementIds' in ctx.Game_Action.makeSlipAction(subject, state, [FIRE], false, 'hp').item().damage, false, 'one element: elementId only');
+    assert.equal(ctx.Game_Action.makeSlipAction(subject, state, [FIRE], 'mp').item().damage.type, 2, 'MP damage');
+    assert.equal(ctx.Game_Action.makeSlipAction(subject, state, [FIRE], 'mp').isRecover(), false);
+    assert.equal('elementIds' in ctx.Game_Action.makeSlipAction(subject, state, [FIRE], 'hp').item().damage, false, 'one element: elementId only');
 });
 
 test('slip that kills still stops at 1 HP unless the system allows slip death', () => {
@@ -323,12 +328,13 @@ test('a plugin\'s stored slip is scaled for the tick and put back, TP untouched'
     battler.onRegenerateCustomStateDamageOverTime(battler.states()[0]);
     assert.deepEqual(battler.gains, [['hp', 180], ['mp', 15], ['tp', -5]], 'absorbed: the stored damage heals');
 
-    // A stored heal is a recovery, so it is never absorbed.
+    // A stored heal is healing: neither absorbed nor rated.
     battler.gains = [];
     battler.setStateData(7, 'slipHp', 40);
     battler.setStateData(7, 'slipMp', 0);
     battler.onRegenerateCustomStateDamageOverTime(battler.states()[0]);
-    assert.deepEqual(battler.gains, [['hp', 60], ['tp', -5]]);
+    assert.deepEqual(battler.gains, [['hp', 40], ['tp', -5]], 'a stored heal is healing: left as it is');
+    assert.equal(battler.getStateData(7, 'slipHp'), 40);
 });
 
 test('the stored slip is put back even when the tick throws, and states without elements pass straight through', () => {
@@ -397,4 +403,49 @@ test('the States editor shows the field beside [SV] Overlay and saves through th
     assert.match(picker, /const normal = listOnly \? null :/, 'a list-only field has no Normal Attack row');
     assert.match(picker, /const none = listOnly \? null :/, 'and no None row');
     assert.match(picker, /entry\.badge\.textContent = !listOnly && /, 'and no First badge: a state has no elementId for it to name');
+});
+
+test('the Multi-Element Rule is read and written as Element Status Core reads it', () => {
+    const ActionElements = loadActionElements();
+    // The plugin's elementRateRuling: the first tag, its synonyms, anything else is its own setting.
+    assert.equal(ActionElements.ruleFromNote(''), '');
+    assert.equal(ActionElements.ruleFromNote('<Multi-Element Rule: Multiply>'), 'multiply');
+    assert.equal(ActionElements.ruleFromNote('<multi-element rule: highest>'), 'max');
+    assert.equal(ActionElements.ruleFromNote('<MULTI-ELEMENT RULE: avg>'), 'average');
+    assert.equal(ActionElements.ruleFromNote('<Multi-Element Rule: sum>\n<Multi-Element Rule: min>'), 'additive', 'only the first tag counts');
+    assert.equal(ActionElements.ruleFromNote('<Multi-Element Rule: sideways>'), '', 'a word the plugin does not know is its setting');
+
+    const note = '<Negative State>\n<stack: 5>';
+    const set = ActionElements.writeRuleToNote(note, 'max');
+    assert.equal(set, '<Negative State>\n<stack: 5>\n<Multi-Element Rule: Maximum>', 'appended on its own line');
+    assert.equal(ActionElements.ruleFromNote(set), 'max');
+    const changed = ActionElements.writeRuleToNote(set, 'average');
+    assert.equal(changed, '<Negative State>\n<stack: 5>\n<Multi-Element Rule: Average>', 'replaced, not added twice');
+    assert.equal(ActionElements.writeRuleToNote(changed, ''), '<Negative State>\n<stack: 5>\n', 'Default removes the tag and its line');
+    assert.equal(ActionElements.writeRuleToNote('', 'multiply'), '<Multi-Element Rule: Multiply>');
+    assert.equal(ActionElements.writeRuleToNote('a\r\nb', 'min'), 'a\r\nb\r\n<Multi-Element Rule: Minimum>', 'a CRLF note stays CRLF');
+    assert.equal(ActionElements.writeRuleToNote('<Multi-Element Rule: max>\n<JS HP Slip Damage>\n</JS HP Slip Damage>\n<Multi-Element Rule: sum>', 'multiply'),
+        '<JS HP Slip Damage>\n</JS HP Slip Damage>\n<Multi-Element Rule: Multiply>', 'every old tag goes, so no dead second tag is left');
+    for (const rule of ActionElements.MULTI_RULES) {
+        assert.equal(ActionElements.ruleFromNote(ActionElements.writeRuleToNote('', rule.key)), rule.key, `${rule.label} round-trips through the plugin's own words`);
+    }
+
+    const plugin = rule => ({ name: 'VisuMZ_1_ElementStatusCore', status: true, parameters: { 'ElementRules:struct': JSON.stringify({ 'MultiRule:str': rule }) } });
+    assert.equal(ActionElements.projectRule(plugin('multiply')), 'multiply');
+    assert.equal(ActionElements.projectRule(plugin('Highest')), 'max');
+    assert.equal(ActionElements.projectRule({ parameters: { 'ElementRules:struct': 'not json' } }), 'max', 'unreadable falls back to the plugin\'s own default branch');
+    assert.equal(ActionElements.projectRule(null), 'max');
+});
+
+test('the dropdown appears only with Element Status Core enabled, and edits the Note', () => {
+    const source = read('editor/src/database/DatabaseStateEditor.js');
+    assert.match(source, /plugin\.name === 'VisuMZ_1_ElementStatusCore' && plugin\.status === true/, 'enabled, not merely listed');
+    assert.match(source, /if \(elementPlugin\) \{[\s\S]{0,400}?ActionElements\.ruleFromNote\(state\.note\)/);
+    assert.match(source, /\$\{slipElementField\}\s*<\/span>\s*<\/div>\$\{slipRuleRow\}/, 'the row sits under the slip elements');
+    assert.match(source, /<label>\$\{tt\('Multi-Element Rule'\)\}<\/label>/);
+    assert.match(source, /note\.value = ActionElements\.writeRuleToNote\(note\.value, select\.value\);\s*note\.dispatchEvent\(new Event\('change', \{ bubbles: true \}\)\);/,
+        'a choice goes through the Note\'s own change listener, so it is saved like a typed note');
+    assert.match(source, /note\.addEventListener\('input', \(\) => \{[\s\S]{0,200}?ActionElements\.ruleFromNote\(note\.value\)/, 'typing a tag moves the dropdown');
+    assert.doesNotMatch(source, /<select class="database-field-value" data-slip-rule-state-id="\$\{state\.id\}" title="[^"]*"[^>\n]*data-(field|state-id)=/, 'the generic field listener does not also save it');
+    assert.match(source, /<select class="database-field-value" data-slip-rule-state-id="\$\{state\.id\}" title="\$\{this\.escapeHTML\(tt\('How two or more slip elements combine/);
 });
