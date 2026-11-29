@@ -1,0 +1,5 @@
+{
+  "name": "palette-clock-offline",
+  "main": "index.html",
+  "window": { "show": false }
+}

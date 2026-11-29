@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<!--
+  The palette-on-the-clock scenarios of tests/bgm-palette-clock.test.cjs, rendered
+  by Chromium's own OfflineAudioContext at 48 kHz instead of the node model. Run
+  it with NW.js:
+
+    nw.exe editor/tests/smoke/palette-clock-offline --user-data-dir=<scratch folder>
+
+  It writes palette-clock-offline.json into that user data folder, one entry per
+  scenario (the largest difference from the palette rules, and the same with
+  the expected mix one frame early and late), and quits by itself.
+-->
+<meta charset="utf-8">
+<script>
+const path = require('path');
+const fs = require('fs');
+const here = nw.__dirname;
+const out = path.join(nw.App.dataPath, 'palette-clock-offline.json');
+const done = result => { fs.writeFileSync(out, JSON.stringify(result, null, 2)); nw.App.quit(); };
+setTimeout(() => done({ error: 'TIMEOUT' }), 120000);
+(async () => {
+    const results = [];
+    try {
+        const { runtimeSource } = require(path.join(here, '..', '..', 'helpers', 'runtime-source.cjs'));
+        const { RATE, scenarios, compare } = require(path.join(here, '..', '..', 'helpers', 'palette-clock-scenarios.cjs'));
+        const core = runtimeSource('reactor_core.js');
+        const managers = runtimeSource('reactor_managers.js');
+        const slice = (source, from, to) => { const s = source.indexOf(from); return source.slice(s, source.indexOf(to, s)); };
+        const sources = {
+            webAudio: slice(core, 'function WebAudio() {', 'function Video() {'),
+            audioManager: slice(managers, 'function AudioManager() {', 'function SoundManager() {')
+        };
+        for (const scenario of scenarios) {
+            try {
+                const context = new OfflineAudioContext(2, scenario.frames, RATE);
+                const result = await scenario.run({ context, sources });
+                const { worst, at } = compare(result.rendered, result.expected);
+                const early = compare(result.rendered, result.expected, -1).worst;
+                const late = compare(result.rendered, result.expected, 1).worst;
+                const commits = result.marks.commits.filter(c => c.frame < scenario.frames).length;
+                results.push({ name: scenario.name, worst, at, oneFrameEarly: early, oneFrameLate: late, start: result.marks.start, commits });
+            } catch (error) {
+                results.push({ name: scenario.name, error: String(error && error.stack || error) });
+            }
+        }
+        done({ chromium: process.versions.chromium, nw: process.versions.nw, results });
+    } catch (error) {
+        done({ error: String(error && error.stack || error), results });
+    }
+})();
+</script>
