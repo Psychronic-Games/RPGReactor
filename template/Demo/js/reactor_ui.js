@@ -8678,6 +8678,7 @@
             Scene_Base.prototype.start.call(this);
             // A capture can open Scene_Battle; the stock start that installs the gate is skipped.
             if (typeof Game_Battler === "function") Game_Battler.installBuffRateGate();
+            if (typeof Game_Battler === "function") Game_Battler.installSlipElementShim();
             SoundManager.preloadImportantSounds();
             if (ReactorUI.beginCapture(request)) {
                 this.resizeScreen();

@@ -651,6 +651,7 @@
             Scene_Base.prototype.start.call(this);
             // The stock start is skipped here, so its post-plugin steps are too.
             if (typeof Game_Battler === "function") Game_Battler.installBuffRateGate();
+            if (typeof Game_Battler === "function") Game_Battler.installSlipElementShim();
             if (typeof Game_Action === "function") Game_Action.installMultiElementShim();
             SoundManager.preloadImportantSounds();
             DataManager.setupNewGame();
