@@ -126,15 +126,20 @@ WebAudio._resetVolume = function() {
 
 /** Clears pending automation, keeping the level the param is audibly at. */
 WebAudio._holdGain = function(gain, currentTime) {
+    // Read before cancelling: cancelScheduledValues drops a running ramp back
+    // to its previous event's value, not to where it had reached.
+    const held = gain.value;
     if (gain.cancelAndHoldAtTime) {
         gain.cancelAndHoldAtTime(currentTime);
     } else {
-        // Read before cancelling: cancelScheduledValues drops a running ramp
-        // back to its previous event's value, not to where it had reached.
-        const held = gain.value;
         gain.cancelScheduledValues(currentTime);
-        gain.setValueAtTime(held, currentTime);
     }
+    // Written in both cases. cancelAndHoldAtTime puts in an event only when a
+    // ramp is under way; otherwise it adds nothing, and the ramp a fade writes
+    // next starts from the event before -- for a track's fade stage, the one
+    // made with it. Measured in Chromium: a 0.05 s fade-out 12,800 frames into
+    // a track fell from 1 to 0.158 on its first frame instead of from 1.
+    gain.setValueAtTime(held, currentTime);
 };
 
 /** Clears pending automation and forces the param to `value`. */
