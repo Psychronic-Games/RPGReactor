@@ -100,6 +100,17 @@
         return tactics.max >= 2 || Math.abs(from - to) <= F.MELEE_HEIGHT;
     };
 
+    /**
+     * Whether an action reaches `distance` cells across, from a stand at `from` to one at `to`: the height rule
+     * (`reachAt`, `heightInReach`); with a flyer at either end (`flying`), the distance in three dimensions against
+     * its reach (a blow from beside still needs the two within F.MELEE_HEIGHT).
+     */
+    F.withinReach = function(tactics, distance, from, to, flying) {
+        if (!flying) return !(distance > F.reachAt(tactics, from, to) || (distance > 0 && !F.heightInReach(tactics, from, to)));
+        if (tactics.max < 2) return distance <= tactics.max && Math.abs(from - to) <= F.MELEE_HEIGHT;
+        return Math.hypot(distance, from - to) <= tactics.max + 0.5;
+    };
+
     /** A stored height rule, `{ levels, most }` held to F.HEIGHT_REACH_LIMITS, or null when it is not one. */
     F.readHeightReach = function(value) {
         if (!value || typeof value !== "object") return null;
@@ -513,6 +524,8 @@
     // The way a unit faces on each node of the flood (an index of DIRS): its last step's direction, or the one it
     // kept while it backed up. Only a long body reads it.
     let gFace = null;
+    // Per cell, while a flyer's flood or search lasts: the top of everything built or grown on it (NaN: not read yet).
+    let gTop = null;
     // The ways on from a cell in one direction, as the flood reads them: the height each lands at, its kind and its extra cost.
     let landCount = 0;
     const landHeight = new Float32Array(8), landKind = new Uint8Array(8), landExtra = new Float32Array(8), landHarm = new Float32Array(8);
@@ -538,6 +551,65 @@
     // A unit pulls itself up onto what stands no more than this many levels over its jump; higher takes a ladder, or a
     // climb up the wall where the project lets units climb (`climbAbove`).
     G.CLIMB_OVER = 1;
+
+    //-------------------------------------------------------------------------
+    // Flyers: a unit in the air (a party member on an aircraft, an aircraft's own event: `unit.flyer`, which
+    // reactor_vehicles_mount.js sets) moves over anything. Its cells are (x, y, height): it flies on at its height
+    // over whatever is built lower, takes another height a step at a time (`FLY_STEP` tiles, a move each), comes
+    // down as low as what stands under its body and goes up as high as `FLY_CEILING` over the ground it began on.
+    // Scenery stops it only at the heights it fills; another unit only at the height it stands at. Its height is
+    // its character's `_reactorGround` (held there by the mount file while the battle lasts, `_rrTacFly`), so its
+    // reach, sight and the blows it takes are counted from up there; reach to and from a flyer is the distance in
+    // three dimensions (`F.withinReach`).
+
+    /** Tiles of height a flyer's vertical step takes, and how high over its ground it may fly. */
+    F.FLY_STEP = 3;
+    F.FLY_CEILING = 9;
+    /** Whether a unit flies (see above). */
+    F.isFlyer = function(unit) {
+        return !!unit && unit.flyer === true;
+    };
+
+    /** The top of everything on a cell: the highest of its levels and surfaces, read once a flood (`gTop`). */
+    function flyTop(x, y) {
+        const cell = y * gw + x;
+        let top = gTop[cell];
+        if (top === top) return top;
+        top = 0;
+        if (G.is3D()) {
+            top = Reactor3D.groundHeightAt($dataMap, x + 0.5, y + 0.5, Infinity) || 0;
+            const P = root.ReactorPhysics;
+            if (P && P.levelsAt) for (const level of P.levelsAt($dataMap, x, y)) if (level.top > top) top = level.top;
+        }
+        gTop[cell] = top;
+        return top;
+    }
+    /** Whether a flyer's body of one cell may be on cell (x, y) at `h`: on the map, over what is built there, and nobody else at that height. */
+    function flyOpen(x, y, h) {
+        return x >= 0 && y >= 0 && x < gw && y < gh && flyTop(x, y) <= h + 0.25 && occAt(y * gw + x, h) !== 2;
+    }
+    /** The same for a big flyer's body, facing as `rects[at]` says, with the unit on (ax, ay). */
+    function flyFits(ax, ay, rects, at, h) {
+        if (!rects) return flyOpen(ax, ay, h);
+        const x0 = ax + rects[at], y0 = ay + rects[at + 1], w = rects[at + 2], hh = rects[at + 3];
+        if (x0 < 0 || y0 < 0 || x0 + w > gw || y0 + hh > gh) return false;
+        for (let y = y0; y < y0 + hh; y++) for (let x = x0; x < x0 + w; x++) if (!flyOpen(x, y, h)) return false;
+        return true;
+    }
+    /** The top of everything under a flyer's body on (ax, ay); Infinity where any of it is off the map. */
+    function bodyTop(ax, ay, rects, at) {
+        if (!rects) return ax >= 0 && ay >= 0 && ax < gw && ay < gh ? flyTop(ax, ay) : Infinity;
+        const x0 = ax + rects[at], y0 = ay + rects[at + 1], w = rects[at + 2], hh = rects[at + 3];
+        if (x0 < 0 || y0 < 0 || x0 + w > gw || y0 + hh > gh) return Infinity;
+        let top = -Infinity;
+        for (let y = y0; y < y0 + hh; y++) for (let x = x0; x < x0 + w; x++) { const t = flyTop(x, y); if (t > top) top = t; }
+        return top;
+    }
+    /** The lowest height from `from` up (in flying steps, to the ceiling) at which a flyer's body fits on (x, y); NaN where none does. */
+    function flyRoom(x, y, rects, at, from, ceiling) {
+        for (let h = from; h <= ceiling + 1e-6; h += F.FLY_STEP) if (flyFits(x, y, rects, at, h)) return h;
+        return NaN;
+    }
 
     /**
      * What a pull too high for a mantle costs as a climb up the wall: the move points, or -1 where the project's
@@ -573,6 +645,7 @@
         gBodyR = new Float32Array(size);
         gFace = new Uint8Array(nodes);
         gMark = new Uint8Array(nodes);
+        gTop = new Float32Array(size);
         gHeapCell = new Int32Array(nodes * 4 + 4);
         gHeapCost = new Float32Array(nodes * 4 + 4);
         gCost.fill(Infinity);
@@ -1240,8 +1313,10 @@
         entry.same.fill(1);
         for (let i = 0; i < 4; i++) setRect(rects, i, 0, 0, 1, 1);
         if (!character) return;
-        measureBody(unit, entry, character, rects);
-        entry.tall = standingHeight(character, entry.single);
+        // A party member on an aircraft is the aircraft's body: the cells its model covers, its height.
+        const ridden = F.isFlyer(unit) && typeof F.mountOf === "function" ? F.mountOf(unit) : null;
+        measureBody(unit, entry, ridden || character, rects);
+        entry.tall = standingHeight(ridden || character, entry.single);
     }
     function measureBody(unit, entry, character, rects) {
         const sidecar = typeof $dataMap !== "undefined" && $dataMap ? $dataMap.reactor3d : null;
@@ -1740,6 +1815,8 @@
         Game_CharacterBase.prototype.locate.call(character, x, y);
         if (d && d !== character.direction()) { stepping = character; try { character.setDirection(d); } finally { stepping = null; } }
         if (G.is3D() && Number.isFinite(height)) character._reactorGround = height;
+        // (A flyer is held at the height it is put at.)
+        if (Number.isFinite(character._rrTacFly) && Number.isFinite(height)) character._rrTacFly = height;
         fight._inside[String(unit.id)] = [x, y];
     }
 
@@ -1802,6 +1879,7 @@
     F.settleUnit = function(fight, unit, quiet, asPut) {
         const entry = footOf(unit), character = entry && entry.character;
         if (!entry || entry.single || !character || !$gameMap.isValid(character.x, character.y)) return null;
+        if (F.isFlyer(unit) && G.is3D()) { settleFlyer(fight, unit, entry, character, asPut); return null; }
         const deep = G.is3D(), rects = entry.rects, d0 = character.direction(), h0 = G.heightOf(character);
         const x0 = character.x, y0 = character.y, spots = settleSpots;
         spots.length = 0;
@@ -1869,6 +1947,24 @@
         reportPlaced(fight, unit, x0, y0, bx, by, turned ? "its body did not fit the way it faced" : "its body did not fit", turned ? "turned" : "moved", !quiet);
         return { x: bx, y: by };
     };
+
+    /** A flyer whose body does not fit where it is goes up where it is until it does (never down, never across). */
+    function settleFlyer(fight, unit, entry, character, asPut) {
+        const h0 = G.heightOf(character), at = facingIndex(character.direction()) * 4;
+        standingBegin(fight, unit, !!asPut);
+        try {
+            gTop.fill(NaN);
+            if (flyFits(character.x, character.y, entry.rects, at, h0)) return;
+            const ceiling = G.groundAt(character.x, character.y, -1000) + F.FLY_CEILING;
+            const h = flyRoom(character.x, character.y, entry.rects, at, h0, ceiling + F.FLY_STEP * 2);
+            if (!(h === h)) return;
+            character._reactorGround = h;
+            if (Number.isFinite(character._rrTacFly)) character._rrTacFly = h;
+            reportPlaced(fight, unit, character.x, character.y, character.x, character.y, "its body did not fit at the height it flew", "rose", false);
+        } finally {
+            standingEnd();
+        }
+    }
 
     /** A unit standing on a cell another unit's body covers, or under what sticks out of one, is put on the nearest free cell. Returns `{ x, y }` when it was moved. */
     F.settleOut = function(fight, unit) {
@@ -1943,7 +2039,7 @@
     };
 
     // A flood under way: what `floodRun` needs to go on with it. One at a time; the grid's buffers are its state.
-    const flooding = { open: false, budget: 0, deep: false, jump: 0, big: false, turns: false, rects: null, facing: 0, reached: 0, tall: 0, hulls: null, same: null, hp: 0, mhp: 0, lethal: false };
+    const flooding = { open: false, budget: 0, deep: false, jump: 0, big: false, turns: false, rects: null, facing: 0, reached: 0, tall: 0, hulls: null, same: null, hp: 0, mhp: 0, lethal: false, fly: false, ceiling: 0 };
 
     /**
      * Whether a unit's way may end in a fall that leaves it with no HP: only the player's own unit on its own turn,
@@ -1982,6 +2078,9 @@
         fillOccupancy(fight, unit);
         if (flooding.big) refreshBodies(fight);
         gHeapSize = 0;
+        // A flyer: over anything, at heights from what stands under it to its ceiling.
+        flooding.fly = deep && F.isFlyer(unit);
+        if (flooding.fly) { gTop.fill(NaN); flooding.ceiling = G.groundAt(character.x, character.y, -1000) + F.FLY_CEILING; }
         const start = (character.y * gw + character.x) * LEVELS;
         gCost[start] = 0; gPrev[start] = -1; gHeight[start] = G.heightOf(character); gHop[start] = 0; gFace[start] = flooding.facing;
         gLoss[start] = 0; gSpent[start] = 0; gKind[start] = 0; gPass[start] = 0;
@@ -1990,7 +2089,7 @@
         flooding.hp = battler ? battler.hp : 0; flooding.mhp = battler ? battler.mhp : 0;
         flooding.lethal = deep && F.lethalAllowed(fight, unit);
         heapPush(start, 0);
-        if (deep && !flooding.big) seedGrapples(fight, unit, character, start, budget);
+        if (deep && !flooding.big && !flooding.fly) seedGrapples(fight, unit, character, start, budget);
         else grappleAt.clear();
         flooding.open = true;
         return true;
@@ -2047,6 +2146,7 @@
             if (y > reachedBounds.y1) reachedBounds.y1 = y;
             // A fall that leaves the unit with no HP ends its way.
             if (gLoss[node] > 0 && gLoss[node] >= flooding.hp) continue;
+            if (flooding.fly) { flyFrom(node, cost, x, y, height, budget); continue; }
             const facedAs = turns ? gFace[node] : 0, faced = facedAs * 4;
             // Whether the cell it is on is a place to stand: asked only when a way on leads to one that is not.
             let grounded = -1;
@@ -2114,6 +2214,33 @@
         flooding.open = false;
         return true;
     };
+
+    /** A flyer's ways on from a node: a step to each side at its height, and a flying step up or down where it is. */
+    function flyFrom(node, cost, x, y, height, budget) {
+        const rects = flooding.big ? flooding.rects : null, total = cost + 1;
+        if (total > budget) return;
+        for (let i = 0; i < 4; i++) {
+            const d = DIRS[i], nx = x + DX[d], ny = y + DY[d];
+            if (!flyFits(nx, ny, rects, i * 4, height)) continue;
+            flyTo(ny * gw + nx, height, total, node, i);
+        }
+        const cell = y * gw + x, face = gFace[node];
+        for (let s = -1; s <= 1; s += 2) {
+            let h = height + s * F.FLY_STEP;
+            if (h > flooding.ceiling + 1e-6) continue;
+            // Down as far as what stands under its body: a last step that lands on it.
+            if (s < 0) { const floor = bodyTop(x, y, rects, face * 4); if (!(floor < height - 0.5)) continue; if (h < floor) h = floor; }
+            if (Math.abs(h - height) < 0.5 || !flyFits(x, y, rects, face * 4, h)) continue;
+            flyTo(cell, h, total, node, face);
+        }
+    }
+    function flyTo(cell, h, total, from, face) {
+        const next = nodeFor(cell, h);
+        if (next < 0 || total >= gCost[next]) return;
+        gCost[next] = total; gPrev[next] = from; gHeight[next] = h; gHop[next] = 0; gKind[next] = 0; gFace[next] = face;
+        gLoss[next] = gLoss[from]; gSpent[next] = gSpent[from]; gPass[next] = 0;
+        heapPush(next, total);
+    }
 
     /**
      * After a flood: what a cell cost to reach (Infinity when it was not), whether a unit may stop on it, and the
@@ -2980,6 +3107,14 @@
     };
 
     Game_Fight.prototype.takeStep = function(character, step) {
+        // A flyer's step: its height is the step's (it climbs or comes down to it as it goes); a step up or down
+        // where it is moves it nowhere across.
+        if (Number.isFinite(character._rrTacFly)) {
+            character._rrTacFly = step.height;
+            if (step.x === character.x && step.y === character.y) return;
+            character.moveStraight(step.d);
+            return;
+        }
         // A drop is landed before the next step: the HP it costs is taken then (`landDrop`).
         if (step.kind === "drop") character._rrDrop = step.loss > 0 ? step.loss : 0;
         if (step.hop) {
@@ -3504,8 +3639,8 @@
             const tactics = F.tactics(battler, $dataSkills[battler.attackSkillId()]);
             const near = F.nearestCell(mover, character.x, character.y, own.x, own.y), tx = near.x, ty = near.y;
             const distance = F.stepsTo(watcher, own.x, own.y, tx, ty);
-            if (distance < tactics.min || distance > F.reachAt(tactics, G.heightOf(own), G.heightOf(character))) continue;
-            if (!F.heightInReach(tactics, G.heightOf(own), G.heightOf(character))) continue;
+            if (distance < tactics.min || !F.withinReach(tactics, distance, G.heightOf(own), G.heightOf(character), F.isFlyer(watcher) || F.isFlyer(mover))) continue;
+            if (!F.isFlyer(watcher) && !F.isFlyer(mover) && !F.heightInReach(tactics, G.heightOf(own), G.heightOf(character))) continue;
             if (tactics.los && distance > 1 && !G.sight(own.x, own.y, G.heightOf(own), tx, ty, G.heightOf(character))) continue;
             return watcher;
         }
@@ -3783,6 +3918,7 @@
         const cells = [];
         const f = F.footprint(unit), x0 = ux + f.ox, y0 = uy + f.oy, x1 = x0 + f.w - 1, y1 = y0 + f.h - 1;
         const deep = G.is3D(), far = tactics.max + (deep && tactics.max >= 2 ? F.heightReach(tactics).most : 0);
+        // (Counted from the ground's height: a flyer's nearest cells are the ground under it.)
         for (let y = y0 - far; y <= y1 + far; y++) {
             for (let x = x0 - far; x <= x1 + far; x++) {
                 const fx = clamp(x, x0, x1), fy = clamp(y, y0, y1);
@@ -3792,7 +3928,7 @@
                 if (deep) {
                     const there = this.unitAt(x, y);
                     ground = there ? G.heightOf(this.character(there)) : G.groundAt(x, y, height);
-                    let ok = !(distance > F.reachAt(tactics, height, ground) || (distance > 0 && !F.heightInReach(tactics, height, ground)));
+                    let ok = F.withinReach(tactics, distance, height, ground, F.isFlyer(unit) || F.isFlyer(there));
                     if (ok && tactics.los && distance > 1 && !G.sight(fx, fy, height, x, y, ground)) ok = false;
                     // Someone else on the same cell at another level (under the eave, on it) may be the one in reach.
                     if (!ok && there) {
@@ -3801,7 +3937,7 @@
                             const c = this.character(other);
                             if (!c || c.x !== x || c.y !== y || !(other.team === "neutral" || this.isAlive(other))) continue;
                             const at = G.heightOf(c);
-                            if (distance > F.reachAt(tactics, height, at) || (distance > 0 && !F.heightInReach(tactics, height, at))) continue;
+                            if (!F.withinReach(tactics, distance, height, at, F.isFlyer(unit) || F.isFlyer(other))) continue;
                             if (tactics.los && distance > 1 && !G.sight(fx, fy, height, x, y, at)) continue;
                             ok = true; ground = at;
                             break;
@@ -4449,6 +4585,7 @@
         Game_CharacterBase.prototype.locate.call(character, origin.x, origin.y);
         character.setDirection(origin.d);
         if (G.is3D()) character._reactorGround = origin.height;
+        if (Number.isFinite(character._rrTacFly)) character._rrTacFly = origin.height;
         this._inside[String(unit.id)] = [origin.x, origin.y];
         act.moved = false;
         // A grapple taken on the way that is undone was not used: its count and cooldown go back to what they were.
@@ -5123,8 +5260,7 @@
                 if (!fixed) {
                     const own = F.nearestCell(unit, x, y, cx, cy), sx = own.x, sy = own.y;
                     const distance = Math.abs(cx - sx) + Math.abs(cy - sy);
-                    if (distance < tactics.min || distance > F.reachAt(tactics, height, ch)) continue;
-                    if (distance > 0 && !F.heightInReach(tactics, height, ch)) continue;
+                    if (distance < tactics.min || !F.withinReach(tactics, distance, height, ch, F.isFlyer(unit) || (!fixed && i < near && F.isFlyer(pool[i])))) continue;
                     if (tactics.los && distance > 1 && !G.sight(sx, sy, height, cx, cy, ch)) continue;
                 }
                 collectTargets(fight, unit, entry.action, tactics, x, y, cx, cy, scratchTargets);
@@ -5608,7 +5744,9 @@
     View.apply = function(fight, frames) {
         const view = fight._tac && fight._tac.view, C = camera3D();
         if (!view || !view.own || !C) return;
-        C.change({ mode: "isometric", focus: "display", yaw: view.yaw, distance: view.zoom === 1 ? null : C.frameDistance(15) * view.zoom }, frames, false);
+        // (Never closer than the unit acting fits: `view.least`, a large one's body, View.update.)
+        const zoom = Math.max(view.zoom, view.least || 0);
+        C.change({ mode: "isometric", focus: "display", yaw: view.yaw, distance: zoom === 1 ? null : C.frameDistance(15) * zoom }, frames, false);
     };
 
     View.end = function(fight) {
@@ -5713,10 +5851,21 @@
         return true;
     };
 
+    /** How near and far the wheel takes the view (times the usual distance), and each notch's step. */
+    View.ZOOM = { least: 0.35, most: 3.5, step: 1.15 };
+    /** How many tiles of a large unit's longest side the view holds while it acts (its body about half the screen). */
+    View.BODY_FIT = 7;
     View.zoom = function(direction) {
         if (!View.active()) return false;
-        const fight = $gameFight, view = fight._tac.view;
-        view.zoom = clamp(view.zoom * (direction > 0 ? 1.15 : 1 / 1.15), 0.5, 2.2);
+        // (Asked twice in a frame, by the view and by the commands: one notch is one step.)
+        const frame = typeof Graphics !== "undefined" ? Graphics.frameCount : 0;
+        if (View._zoomFrame === frame) return true;
+        View._zoomFrame = frame;
+        const fight = $gameFight, view = fight._tac.view, Z = View.ZOOM;
+        // From where it is seen: a wheel turned while a large unit holds the view back starts from there.
+        const from = Math.max(view.zoom, view.least || 0);
+        view.zoom = clamp(from * (direction > 0 ? Z.step : 1 / Z.step), Z.least, Z.most);
+        view.least = 0;
         View.apply(fight, 8);
         return true;
     };
@@ -5751,7 +5900,21 @@
             const state = C.currentState();
             if (state.mode !== "isometric" || state.focus !== "display") View.apply(fight, 0);
         }
+        // The wheel zooms whatever the phase (the enemy's, a blow being dealt), not only while orders are given.
+        if (view && view.own && typeof TouchInput !== "undefined" && TouchInput.wheelY && !(typeof $gameMessage !== "undefined" && $gameMessage.isBusy())) View.zoom(TouchInput.wheelY > 0 ? 1 : -1);
         const act = fight._act;
+        // A large unit acting (an aircraft, a tank): the view stands back far enough to hold its body, from when its turn
+        // comes until another unit's does; a turn of the wheel meanwhile is the player's own choice and wins.
+        if (view && view.own) {
+            const acting = act && act.unitId ? fight.unit(act.unitId) : null, id = acting ? act.unitId : 0;
+            if (id !== view.leastFor) {
+                const foot = acting ? F.footprint(acting) : null, side = foot ? Math.max(foot.w, foot.h) : 1;
+                const before = Math.max(view.zoom, view.least || 0);
+                view.leastFor = id;
+                view.least = side > 2 ? clamp(side / View.BODY_FIT, 1, View.ZOOM.most) : 0;
+                if (Math.max(view.zoom, view.least) !== before) View.apply(fight, 24);
+            }
+        }
         let pair = 0;
         if (act && act.unitId && (act.stage === "walk" || act.stage === "ai" || act.stage === "aim" || act.stage === "perform")) {
             const character = fight.character(fight.unit(act.unitId));
@@ -5806,7 +5969,10 @@
             const follows = !visiting && walker && (act.stage === "walk" || act.stage === "ai" || act.stage === "aim" || act.stage === "perform");
             // (Not the pointer's cursor: framed at its roof, the view slid a tile and a half a level under the pointer.)
             const onCursor = !visiting && !follows && cursor.on && !cursor.pointed && Math.abs(cursor.x - fx) < 0.75 && Math.abs(cursor.y - fy) < 0.75;
-            const there = onCursor ? fight.unitAt(cursor.x, cursor.y, null, cursor.h) : null;
+            // A flyer whose turn it is is framed up where it flies while the view is on it.
+            const own = act && act.unitId ? fight.unit(act.unitId) : null;
+            const flying = !visiting && !follows && walker && F.isFlyer(own) && Math.abs(walker.x - fx) < 0.75 && Math.abs(walker.y - fy) < 0.75 ? walker : null;
+            const there = flying ? own : onCursor ? fight.unitAt(cursor.x, cursor.y, null, cursor.h) : null;
             // The cursor on a roof cell nobody stands on yet is framed at that roof too.
             const height = visiting ? (Number.isFinite(visit.h) ? visit.h : null)
                 : follows ? G.heightOf(walker) + (Number(walker._reactorAir) || 0) : there ? G.heightOf(fight.character(there)) : onCursor && Number.isFinite(cursor.h) ? cursor.h : null;

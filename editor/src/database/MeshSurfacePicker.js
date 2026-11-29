@@ -221,7 +221,21 @@
         return new MeshSurfacePicker(vertices);
     }
 
-    const api = { MeshSurfacePicker, build, collectTriangles };
+    /**
+     * Of a ray's crossings (`raycast`), the one nearest the distance `near` along it, when it lies within `reach`
+     * of it; null when none does. A point being dragged keeps to its own depth this way: one inside a closed
+     * shape (a seat in a cabin) is not pulled out onto the first surface the ray meets.
+     */
+    function nearestCrossing(hits, near, reach) {
+        let best = null, gap = Number.isFinite(reach) ? reach : Infinity;
+        for (const hit of hits || []) {
+            const off = Math.abs(hit.t - near);
+            if (off <= gap) { best = hit; gap = off; }
+        }
+        return best;
+    }
+
+    const api = { MeshSurfacePicker, build, collectTriangles, nearestCrossing };
     root.RRMeshSurfacePicker = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : window);

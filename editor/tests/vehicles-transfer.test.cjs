@@ -1,6 +1,6 @@
 'use strict';
 const test = require('node:test'), assert = require('node:assert/strict');
-const { boardWorld, bike, event } = require('./helpers/vehicles-board-world.cjs');
+const { boardWorld, bike, motorcycle, event } = require('./helpers/vehicles-board-world.cjs');
 const copy = value => JSON.parse(JSON.stringify(value));
 function world() { return boardWorld({ width:60, height:30, vehicles:[bike(31,10,10,{yaw:180,key:'bike'})] }); }
 function transfer(w, id, data, x=20, y=10, direction=6) {
@@ -89,4 +89,24 @@ test('a rider asked about between a transfer reserved and performed, with the ne
     assert.ok(w.V.ridden());
     assert.equal(w.V.idOf(w.V.ridden()), '1:31');
     assert.equal(w.$gameMap.mapId(), 2);
+});
+test('flown over a border into the map built past it, a shuttle arrives at its height, still flying', () => {
+    const w = boardWorld({ width:60, height:30, vehicles:[bike(31,10,10,{yaw:0})], types:[null, motorcycle({ kind:'shuttle', medium:'air', flight:{ height:5 } })] });
+    const away = copy(w.$dataMap);
+    w.stand(10,11,8); assert.equal(w.V.getOn(31,{instant:true}),true);
+    const d = w.$gamePlayer._rrDrive;
+    Object.assign(d, { fly:1, fx:0, fy:0, fz:-1, ux:0, uy:1, uz:0, crossV:18, crossYaw:0, crossSteer:0, crossFly:9 });
+    // (Reserved first: the crossing a border sets up is the one the transfer it reserves carries.)
+    w.$gamePlayer.reserveTransfer(2,20,29,8,2);
+    w.Reactor3D.Neighbors.crossing = { from:1, to:2, side:'north', offset:{ x:0, z:-30 } };
+    w.$dataMap = copy(away);
+    w.$gamePlayer.performTransfer();
+    w.V.resume();
+    assert.ok(w.V.ridden(), 'still aboard');
+    const after = w.$gamePlayer._rrDrive;
+    assert.equal(after.fly, 1, 'flying on');
+    assert.ok(Math.abs(after.alt - after.gm - 9) < 1e-9, 'nine tiles over the ground: ' + (after.alt - after.gm));
+    assert.equal(after.air, 1);
+    assert.equal(after.v, 18, 'at its speed');
+    assert.equal(after.crossFly, undefined);
 });

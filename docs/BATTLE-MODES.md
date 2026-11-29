@@ -312,7 +312,7 @@ Rebind these in **Database › Controls › Tactical Battles**. They apply only 
 | Next unit or target | `skip` | Shift | X |
 | Grapple | `grapple` | G | |
 
-The wheel zooms and the mouse at the screen's edge pans. A project that walks with W A S D keeps those keys for the cursor. Bindings are stored as `reactorControls.tacticalKeys` (key code to action) and `reactorControls.tacticalButtons` (gamepad button to action).
+The wheel zooms, in any phase, from about a third of the usual distance to three and a half times it, and the mouse at the screen's edge pans. While a large unit such as an aircraft acts, the view stands back far enough to show its whole body, until the wheel is turned. A project that walks with W A S D keeps those keys for the cursor. Bindings are stored as `reactorControls.tacticalKeys` (key code to action) and `reactorControls.tacticalButtons` (gamepad button to action).
 
 ### Terrain cost
 

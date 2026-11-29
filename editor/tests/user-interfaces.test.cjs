@@ -37,7 +37,8 @@ function loadRuntimeUI({ argv = [], search = '', globals = {} } = {}) {
         Rectangle: class { constructor(x, y, width, height) { Object.assign(this, { x, y, width, height }); } },
         Point: class { constructor(x, y) { this.x = x; this.y = y; } },
         Utils: { isNwjs: () => true },
-        Window_Base: stub(),
+        // (Its own words as reactor_windows.js gives them where reactor_text.js is not loaded: the English, %1 filled.)
+        Window_Base: Object.assign(stub(), { rrText: (english, ...args) => String(english == null ? '' : english).replace(/%(\d+)/g, (token, n) => (args[n - 1] === undefined ? token : String(args[n - 1]))) }),
         Window_Selectable: stub(),
         Scene_MenuBase: SceneMenuBase,
         Scene_Boot: stub(),
@@ -385,8 +386,8 @@ test('the editor and runtime agree on anchors, node types, and action types', ()
         assert.ok(runtimeSource.includes(`"${action}"`), `runtime action ${action}`);
         assert.ok(editorSource.includes(`'${action}'`), `editor action ${action}`);
     }
-    assert.match(runtimeSource, /NODE_TYPES = \["box", "image", "text", "button", "list", "gauge", "input", "battleWindow", "battleCursor",\s+"fightUnit", "fightTurnOrder", "fightInfo", "fightWindow",\s+"actionCrosshair", "actionVitals", "actionWeapon", "actionHotbar", "actionTarget", "actionBars", "actionDamage", "actionInfo",\s+"victoryParty", "victoryLevels", "victoryRewards", "victoryText"\]/);
-    assert.match(editorSource, /NODE_TYPES\(\) \{ return \['box', 'image', 'text', 'button', 'list', 'gauge', 'input', 'battleWindow', 'battleCursor',\s+'fightUnit', 'fightTurnOrder', 'fightInfo', 'fightWindow',\s+'actionCrosshair', 'actionVitals', 'actionWeapon', 'actionHotbar', 'actionTarget', 'actionBars', 'actionDamage', 'actionInfo',\s+'victoryParty', 'victoryLevels', 'victoryRewards', 'victoryText'\]; \}/);
+    assert.match(runtimeSource, /NODE_TYPES = \["box", "image", "text", "button", "list", "gauge", "input", "battleWindow", "battleCursor",\s+"fightUnit", "fightTurnOrder", "fightInfo", "fightWindow",\s+"actionCrosshair", "actionVitals", "actionWeapon", "actionHotbar", "actionTarget", "actionBars", "actionDamage", "actionInfo",\s+"flightReticle", "flightHull", "flightTargets", "flightRadar", "flightWeapons",\s+"victoryParty", "victoryLevels", "victoryRewards", "victoryText"\]/);
+    assert.match(editorSource, /NODE_TYPES\(\) \{ return \['box', 'image', 'text', 'button', 'list', 'gauge', 'input', 'battleWindow', 'battleCursor',\s+'fightUnit', 'fightTurnOrder', 'fightInfo', 'fightWindow',\s+'actionCrosshair', 'actionVitals', 'actionWeapon', 'actionHotbar', 'actionTarget', 'actionBars', 'actionDamage', 'actionInfo',\s+'flightReticle', 'flightHull', 'flightTargets', 'flightRadar', 'flightWeapons',\s+'victoryParty', 'victoryLevels', 'victoryRewards', 'victoryText'\]; \}/);
     assert.match(runtimeSource, /IMAGE_SOURCES = \["picture", "system", "face", "character", "icon", "partyFace", "title1", "title2"\]/);
     assert.match(editorSource, /IMAGE_SOURCES\(\) \{ return \['picture', 'system', 'face', 'character', 'icon', 'partyFace', 'title1', 'title2'\]; \}/);
     assert.match(runtimeSource, /GAUGE_KINDS = \["hp", "mp", "tp", "exp"/);
@@ -723,7 +724,7 @@ test('Use As holds every bounded replacement role; the System pages hold none', 
     assert.deepEqual(Editor.REPLACEMENT_ROLES.map(role => role[2]), ['reactorTitleInterfaceId', 'reactorMenuInterfaceId', 'reactorStatusInterfaceId', 'reactorGameEndInterfaceId',
         'reactorOptionsInterfaceId', 'reactorSaveInterfaceId', 'reactorLoadInterfaceId', 'reactorItemInterfaceId', 'reactorSkillInterfaceId', 'reactorEquipInterfaceId',
         'reactorShopInterfaceId', 'reactorNameInterfaceId', 'reactorBattleInterfaceId', 'reactorTacticalInterfaceId', 'reactorActionInterfaceId', 'reactorFirstPersonInterfaceId',
-        'reactorVictoryInterfaceId']);
+        'reactorFlightInterfaceId', 'reactorVictoryInterfaceId']);
     for (const page of ['DatabaseSystem1Editor.js', 'DatabaseSystem2Editor.js']) {
         const source = read('editor/src/database/' + page);
         assert.doesNotMatch(source, /reactor[A-Za-z]+InterfaceId/, page + ' neither reads nor writes a binding');

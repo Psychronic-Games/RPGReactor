@@ -73,7 +73,7 @@ test('MV compatibility loads before the plugin configuration', () => {
     assert.ok(compatIndex < pluginsIndex, 'MV compatibility loads before plugin setup');
 });
 
-test('the vehicle files boot where each must: the 3D pair with the 3D runtime, the four game files after every file they wrap', () => {
+test('the vehicle files boot where each must: the 3D pair with the 3D runtime, the five game files after every file they wrap', () => {
     const { scripts } = readRuntimeManifest(path.join(runtimeRoot, 'reactor_main.js'));
     const at = name => scripts.indexOf('js/' + name);
 
@@ -82,11 +82,12 @@ test('the vehicle files boot where each must: the 3D pair with the 3D runtime, t
     assert.equal(at('reactor_3d_vehicles.js'), at('reactor_3d_surround.js') + 1, 'reactor_3d_vehicles.js boots straight after reactor_3d_surround.js');
     assert.equal(at('reactor_3d_rider.js'), at('reactor_3d_vehicles.js') + 1, 'reactor_3d_rider.js boots straight after reactor_3d_vehicles.js');
 
-    // The four game files boot back to back, in this order, and no file reads a later one at load time.
+    // The five game files boot back to back, in this order, and no file reads a later one at load time (the guns
+    // wrap the ride's tick, so they come after it).
     const first = at('reactor_vehicles.js');
     assert.ok(first >= 0, 'reactor_vehicles.js is in the manifest');
-    assert.deepEqual(scripts.slice(first, first + 4),
-        ['js/reactor_vehicles.js', 'js/reactor_vehicles_drive.js', 'js/reactor_vehicles_feel.js', 'js/reactor_vehicles_mount.js']);
+    assert.deepEqual(scripts.slice(first, first + 5),
+        ['js/reactor_vehicles.js', 'js/reactor_vehicles_drive.js', 'js/reactor_vehicles_feel.js', 'js/reactor_vehicles_mount.js', 'js/reactor_vehicles_combat.js']);
     // After everything they wrap: the map's objects and the followers, the physics, every battle file
     // (a battle's start is wrapped outermost, and the ride's camera is laid over the battle drivers').
     const battle = scripts.filter(url => /^js\/reactor_fight(_[a-z]+)?\.js$/.test(url));
@@ -99,17 +100,17 @@ test('the vehicle files boot where each must: the 3D pair with the 3D runtime, t
     // face boots before them; its boot hook stays the outermost of the engine's because no vehicle
     // file wraps the boot scene's start, the Show Text command, the interpreter's setup or the face
     // loaders (speaker-face.test.cjs reads every engine file listed after it for exactly those).
-    assert.deepEqual(scripts.slice(first + 4, at('reactor_plugins.js')), [], 'the four vehicle files are the last entries before reactor_plugins.js');
+    assert.deepEqual(scripts.slice(first + 5, at('reactor_plugins.js')), [], 'the five vehicle files are the last entries before reactor_plugins.js');
     assert.equal(at('reactor_plugins.js'), scripts.length - 1, 'and the plugin list is the last script');
     assert.ok(at('reactor_speaker_face.js') >= 0 && at('reactor_speaker_face.js') < first, 'reactor_speaker_face.js boots before the vehicle files');
-    for (const name of ['reactor_vehicles.js', 'reactor_vehicles_drive.js', 'reactor_vehicles_feel.js', 'reactor_vehicles_mount.js']) {
+    for (const name of ['reactor_vehicles.js', 'reactor_vehicles_drive.js', 'reactor_vehicles_feel.js', 'reactor_vehicles_mount.js', 'reactor_vehicles_combat.js']) {
         const code = fs.readFileSync(path.join(runtimeRoot, name), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
         assert.doesNotMatch(code, /Scene_Boot\.prototype\.start\s*=|command101|Game_Interpreter\.prototype\.setup\s*=|ImageManager\.(loadFace|loadBitmap)\s*=/,
             `${name} leaves alone what the speaker's face hooks`);
     }
 });
 
-test('the six vehicle files load cleanly where the tests load them: the 3D pair by the core\'s own list, the four game files in boot order', () => {
+test('the seven vehicle files load cleanly where the tests load them: the 3D pair by the core\'s own list, the five game files in boot order', () => {
     // The 3D runtime in Node: one require of the core brings every extension it names, the two vehicle files among them.
     const Reactor3D = require(path.join(runtimeRoot, 'reactor_3d.js'));
     assert.deepEqual(Reactor3D.EXTENSIONS.slice(-2).map(extension => [extension.file, extension.namespace]),
@@ -117,7 +118,7 @@ test('the six vehicle files load cleanly where the tests load them: the 3D pair 
     assert.ok(Reactor3D.Vehicles && Reactor3D.Rider, 'each has set its namespace');
     assert.equal(Reactor3D.extensionsLoaded(), true);
 
-    // The battle tests' world loads the four game files after every battle file, in the manifest's order.
+    // The battle tests' world loads the five game files after every battle file, in the manifest's order.
     const { fightWorld, VEHICLE_FILES } = require('./helpers/fight-world.cjs');
     const { scripts } = readRuntimeManifest(path.join(runtimeRoot, 'reactor_main.js'));
     assert.deepEqual(scripts.filter(url => /^js\/reactor_vehicles(_[a-z]+)?\.js$/.test(url)), VEHICLE_FILES.map(name => 'js/' + name));
@@ -125,11 +126,11 @@ test('the six vehicle files load cleanly where the tests load them: the 3D pair 
     assert.equal(typeof plain.ReactorVehicles, 'undefined', 'not loaded unless a test asks');
     const world = fightWorld({ tactical: true, action: true, classic: true, vehicles: true });
     assert.equal(typeof world.ReactorVehicles, 'object');
-    for (const part of ['Drive', 'Feel']) assert.equal(typeof world.ReactorVehicles[part], 'object', `ReactorVehicles.${part}`);
+    for (const part of ['Drive', 'Feel', 'Combat']) assert.equal(typeof world.ReactorVehicles[part], 'object', `ReactorVehicles.${part}`);
     // The label and the hint strip are not built: there is no Hints, and whoever would tell it asks first.
     assert.equal(world.ReactorVehicles.Hints, undefined);
     for (const name of ['reactor_vehicles.js', 'reactor_vehicles_drive.js']) assert.match(fs.readFileSync(path.join(runtimeRoot, name), 'utf8'), /[hH]ints && typeof (?:V\.Hints|hints)\.note === "function"/, name);
-    // A project with no vehicle plays on: the map runs with all four loaded.
+    // A project with no vehicle plays on: the map runs with all five loaded.
     assert.doesNotThrow(() => world.run(30));
     assert.equal(world.$gamePlayer.isInVehicle(), false);
 });

@@ -31,7 +31,8 @@ test('ridden vehicles have seats for their riders; transports seat passengers',(
         assert.ok(seats.length,form+' has seats');
         assert.ok(parts.some(p=>p.name==='Dashboard housing'),form+' has a dash');
         const r=V.build(V.fromPreset(form)),block=r.sidecarExtra.vehicle;
-        if(block){assert.ok(block.seats.length>=n,`${form}: ${block.seats.length} seat markers`);assert.equal(block.seats[0].posture,'seated');for(const k of ['seat','handL','handR','footL','footR'])assert.ok(block.seats[0][k]&&block.seats[0][k].at.every(Number.isFinite),form+' driver '+k);
+        // Flying forms name their front only: their block has no seat markers to check.
+        if(block&&block.seats){assert.ok(block.seats.length>=n,`${form}: ${block.seats.length} seat markers`);assert.equal(block.seats[0].posture,'seated');for(const k of ['seat','handL','handR','footL','footR'])assert.ok(block.seats[0][k]&&block.seats[0][k].at.every(Number.isFinite),form+' driver '+k);
             assert.ok(block.controls[0]&&r.parts.some(p=>p.name===block.controls[0].part),form+' steering wheel part');}
     }
 });

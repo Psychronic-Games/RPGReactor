@@ -290,7 +290,9 @@ test('the 3D subsystem is the core and the extensions the core names', () => {
     // join; _classic and _action: what the Classic and the real-time modes each need of it).
     // 70 since 2026-11-12: reactor_vehicles_hints.js, which held only an empty namespace, is gone.
     // 71 since 2026-11-21: reactor_steam.js, a game's own Steam app (achievements, stats), is its own concern.
-    assert.ok(roots.length <= 71, `runtime js/ root has grown to ${roots.length} files`);
+    // 72 since 2026-11-25: reactor_text.js, RPG Reactor's own words in the game's language, is its own concern.
+    // 73 since 2026-11-28: reactor_vehicles_combat.js (guns on a flying vehicle, and enemy craft that dogfight) is its own concern.
+    assert.ok(roots.length <= 73, `runtime js/ root has grown to ${roots.length} files`);
 });
 
 test('the game boots every extension straight after the core, before anything reads them', () => {

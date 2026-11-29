@@ -151,6 +151,24 @@
     }
 
     /**
+     * `then()` once the model picker `modal` has closed, by Cancel or OK. Watched where the picker opened: with
+     * the Database in a window of its own the picker opens in that window's body (RRPopoutBridge), and a watch on
+     * the editor window's body never saw it close, so the slot went on showing the model it had before (a copied
+     * vehicle its original's) until something changed in the editor window.
+     */
+    function whenPickerCloses(modal, then) {
+        const body = (modal && modal.ownerDocument && modal.ownerDocument.body) || document.body;
+        const open = () => modal ? modal.isConnected : !!document.getElementById('model-picker-modal');
+        const watcher = new MutationObserver(() => {
+            if (!open()) {
+                watcher.disconnect();
+                then();
+            }
+        });
+        watcher.observe(body, { childList: true, subtree: true });
+    }
+
+    /**
      * The "3D Model" row shared by the actor/enemy/weapon/armor/item
      * editors: checkbox, current model name, Change Model button. Checking
      * opens the model picker; the picker's cancel path never calls back, so
@@ -251,16 +269,6 @@
             }
         };
 
-        const resyncWhenClosed = () => {
-            const watcher = new MutationObserver(() => {
-                if (!document.getElementById('model-picker-modal')) {
-                    watcher.disconnect();
-                    sync();
-                }
-            });
-            watcher.observe(document.body, { childList: true, subtree: true });
-        };
-
         const openPicker = () => {
             // The picker's preview loads three.js through mapEditor3D, which
             // the database editors' bare {getCurrentProject} shim lacks —
@@ -278,7 +286,7 @@
                 if (!trySet(project.path, section, id, result)) { sync(); return; }
                 if (options.onChange) options.onChange(result);
             });
-            resyncWhenClosed();
+            whenPickerCloses(picker._modal, sync);
         };
 
         check.addEventListener('change', () => {
@@ -506,16 +514,6 @@
             if (api.afterSync) api.afterSync(spec);
         };
 
-        const resyncWhenClosed = () => {
-            const watcher = new MutationObserver(() => {
-                if (!document.getElementById('model-picker-modal')) {
-                    watcher.disconnect();
-                    sync();
-                }
-            });
-            watcher.observe(document.body, { childList: true, subtree: true });
-        };
-
         const openPicker = () => {
             const picker = new ModelGraphicPicker(pickerController(projectManager, project));
             picker.show(options.pickerValue ? options.pickerValue() : bound(), result => {
@@ -525,7 +523,7 @@
                     && result && result.name && options.onBound) options.onBound(result);
             }, options.framing ? { framing: true } : undefined);
             if (picker._modal) options.registerModal?.(picker._modal, () => picker._close?.());
-            resyncWhenClosed();
+            whenPickerCloses(picker._modal, sync);
         };
 
         check.addEventListener('change', () => {

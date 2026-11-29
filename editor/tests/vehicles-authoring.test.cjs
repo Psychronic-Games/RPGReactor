@@ -71,7 +71,8 @@ test('a vehicle-only model survives web distribution asset pruning', t => {
     }
     const worker = fs.readFileSync(path.join(editor, 'build-scripts/dist-editor-worker.js'), 'utf8');
     const code = worker.slice(worker.indexOf('function trimWebProject('), worker.indexOf('function refreshStarterRuntime('));
-    const trim = vm.runInNewContext(code + '\ntrimWebProject;', {fs, path, unusedAssets: require(path.join(editor, 'build-scripts/unused-assets.cjs'))});
+    // (Its log lines are phrases the editor translates: build-phrases.cjs, as the worker requires it.)
+    const trim = vm.runInNewContext(code + '\ntrimWebProject;', {fs, path, unusedAssets: require(path.join(editor, 'build-scripts/unused-assets.cjs')), ...require(path.join(editor, 'build-scripts/build-phrases.cjs'))});
     trim(dir, () => {});
     assert.equal(fs.existsSync(path.join(dir, '3d/Vehicles/Bike/source/model.glb')), true);
     assert.equal(fs.existsSync(path.join(dir, '3d/Vehicles/Unused')), false);

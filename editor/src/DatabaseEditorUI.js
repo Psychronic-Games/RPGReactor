@@ -525,6 +525,8 @@ class DatabaseEditorUI {
         // leak into the next session (the once-per-session guard in
         // takeDatabaseSnapshot would keep a stale one alive).
         this._dataSnapshot = null;
+        // HDR settings not written by now were let go (Cancel asked first).
+        this.animationEditor?.clearHdrDrafts?.();
         this._listGeneration++;
         this._activeDatabaseList = null;
         this.closeDatabaseActionMenu();
@@ -682,19 +684,29 @@ class DatabaseEditorUI {
         // The 3D Models page writes each model's own file with its own Save
         // buttons. What one of them has not yet written is asked about before
         // Cancel closes the page, and saved by OK and Apply before the rest.
+        // Database › Animations' HDR settings write their effect's own file
+        // the same way, and their edits outlast a switch to another page.
         const models = () => this.reactor3dEditor && this.reactor3dEditor._detail ? this.reactor3dEditor : null;
-        // Every other page closes at once, as before: only that page waits for an answer.
-        const afterModels = then => {
+        const hdr = () => this.animationEditor && this.animationEditor.hasPendingHdr?.() ? this.animationEditor : null;
+        const settleFiles = async () => {
             const page = models();
-            if (!page) return then();
-            page.settlePending().then(go => { if (go) then(); });
+            if (page && !(await page.settlePending())) return false;
+            return !hdr() || hdr().settlePendingHdr();
+        };
+        const saveFiles = async () => {
+            if (models() && !(await models().savePending())) return false;
+            return !hdr() || hdr().savePendingHdr();
+        };
+        // Every other page closes at once, as before: only these wait for an answer.
+        const afterModels = then => {
+            if (!models() && !hdr()) return then();
+            settleFiles().then(go => { if (go) then(); });
         };
         // Cancel, × and Escape all ask the same question before unsaved edits are dropped.
         const cancelAsked = () => afterModels(() => this.requestCloseDatabase(cancelAndClose));
         // Its window closed by Alt+F4 or the taskbar: as Escape, asking first; resolves once answered.
         this.askToCloseDatabase = async () => {
-            const page = models();
-            if (page && !(await page.settlePending())) return;
+            if (!(await settleFiles())) return;
             await this.requestCloseDatabase(cancelAndClose);
         };
 
@@ -720,7 +732,7 @@ class DatabaseEditorUI {
         if (okBtn) {
             okBtn.onclick = async () => {
                 if (this._databaseSaveInFlight) return;
-                if (models() && !(await models().savePending())) return;
+                if (!(await saveFiles())) return;
                 const projectPath = this.currentProject?.path;
                 if (projectPath) {
                     const saveSession = this._databaseSession;
@@ -764,7 +776,7 @@ class DatabaseEditorUI {
             applyBtn.onclick = async () => {
                 if (this._databaseSaveInFlight) return;
                 const takesBefore = this._snapshotTakes;
-                if (models() && !(await models().savePending())) return;
+                if (!(await saveFiles())) return;
                 const projectPath = this.currentProject?.path;
                 if (projectPath) {
                     const saveSession = this._databaseSession;

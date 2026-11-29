@@ -1,0 +1,17 @@
+{
+  "builder": "prop",
+  "version": 1,
+  "recipe": {
+    "kind": "cloudbank",
+    "seed": 9,
+    "width": 40,
+    "height": 0.35,
+    "depth": 0.55,
+    "puffiness": 0.55,
+    "flat": 0.6,
+    "opacity": 0.8,
+    "color": "#ffffff",
+    "shadow": "#9aa6b8",
+    "detail": 5000
+  }
+}

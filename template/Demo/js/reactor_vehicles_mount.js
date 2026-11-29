@@ -57,15 +57,22 @@
         const type = event ? V.type(event._rrVehicle) : null;
         return !type || !type.medium || type.medium === "ground";
     };
+    /** Whether a vehicle flies (an aircraft: its type's medium is the air). */
+    const inAir = function(event) {
+        const type = event ? V.type(event._rrVehicle) : null;
+        return !!type && type.medium === "air";
+    };
+    M.inAir = inAir;
 
-    /** Whether a battle with these options keeps the party aboard: one fought on the grid, from a vehicle that rides on land. */
+    /** Whether a battle with these options keeps the party aboard: one fought on the grid, from a vehicle that rides on land or flies. */
     M.keeps = function(options) {
         const f = F();
         if (!f || typeof Game_Fight === "undefined") return false;
         const mode = options && f.isOnMap && f.isOnMap(options.mode) ? options.mode : "tactical";
         if (mode !== "tactical") return false;
         const lead = V.ridden();
-        return !lead || onGround(lead);
+        // (An aircraft fights in the air: its rider's unit flies, reactor_fight_tactical.js.)
+        return !lead || onGround(lead) || inAir(lead);
     };
 
     /** The vehicle a ground unit could ride: one that stands, is nobody's, is whole, and rides on land. */
@@ -134,6 +141,12 @@
             if (unit) unit.mount = event._eventId;
             // Its place is its rider's from here: nothing glides it and nothing drives it.
             character._rrFree = 0;
+            // On an aircraft the unit flies, at the height the craft has now (`M.fly`).
+            if (unit && inAir(event)) {
+                const drive = character === p ? p._rrDrive : null;
+                const height = drive && Number.isFinite(drive.alt) ? drive.alt : Number.isFinite(event._reactorAlt) ? event._reactorAlt : Number(event._reactorGround) || 0;
+                M.fly(unit, character, height);
+            }
         }
         // Those who rode unseen with the leader stand beside it, on foot.
         const followers = p._followers;
@@ -207,9 +220,15 @@
             return;
         }
         p._rrFree = 1;
-        const lead = V.ridden(), drive = p._rrDrive;
+        const lead = V.ridden(), drive = p._rrDrive, flew = p._rrTacFly;
+        p._rrTacFly = undefined;
         if (drive) { drive.v = 0; drive.leave = ""; drive.grid = 0; if (Number.isFinite(lead._rrYaw)) drive.yaw = lead._rrYaw; }
         if (V.Drive && typeof V.Drive.seat === "function") V.Drive.seat(p);
+        // An aircraft flies on from the height the battle left it at, over the ground it seated on.
+        if (drive && Number.isFinite(flew) && Number.isFinite(drive.alt) && flew > drive.alt + 0.02) {
+            drive.alt = flew; drive.air = 1; drive.vz = 0; drive.peak = flew;
+            p._reactorAlt = flew; p._reactorAir = flew - (Number.isFinite(p._reactorGround) ? p._reactorGround : 0);
+        }
         // One who got off in the battle takes the nearest vehicle left standing, as when the leader gets on.
         const reach = Number(V.CONVOY_REACH) || 0;
         for (const follower of followersOf(p)) {
@@ -234,6 +253,60 @@
         // Those on foot ride unseen with the leader again.
         if (p._followers && typeof p._followers.rrAboard === "function") p._followers.rrAboard(true, true);
     };
+
+    //-------------------------------------------------------------------------
+    // Flying units of a battle on the grid (reactor_fight_tactical.js: `unit.flyer`, its height its character's).
+
+    /** A unit flies from here, its character held at `height` (`_rrTacFly`) for the battle. */
+    M.fly = function(unit, character, height) {
+        unit.flyer = true;
+        character._rrTacFly = height;
+        character._reactorGround = height; character._reactorAlt = height; character._reactorAir = 0; character._reactorVz = 0;
+    };
+    /** How fast a flyer's drawn height follows the height its moves give it, in tiles a frame. */
+    M.FLY_EASE = 0.2;
+    const tacticalHere = function() {
+        const fight = fightNow();
+        return !!fight && fight._active && fight._mode === "tactical" && typeof fight.isHere === "function" && fight.isHere();
+    };
+    // While a battle on the grid lasts a flyer's height is its own: the physics neither lands it nor seats it on the
+    // ground under it. Its drawn height eases to the height its step gives it.
+    if (root.ReactorPhysics && typeof root.ReactorPhysics.update === "function" && !root.ReactorPhysics.update.__rrMount) {
+        const physics = root.ReactorPhysics, update = physics.update;
+        physics.update = function(character) {
+            if (!character || !Number.isFinite(character._rrTacFly) || !tacticalHere()) return update.apply(this, arguments);
+            const to = character._rrTacFly, was = Number.isFinite(character._reactorGround) ? character._reactorGround : to;
+            const step = M.FLY_EASE, next = Math.abs(to - was) <= step ? to : was + (to > was ? step : -step);
+            character._reactorGround = next; character._reactorAlt = next; character._reactorAir = 0; character._reactorVz = 0;
+            character._reactorRiding = true;
+        };
+        physics.update.__rrMount = true;
+    }
+    if (typeof Game_Fight !== "undefined" && !Game_Fight.prototype.addUnit.__rrMount) {
+        // An aircraft's own event that is a unit (an enemy craft and its pilot) flies too.
+        const addUnit = Game_Fight.prototype.addUnit;
+        Game_Fight.prototype.addUnit = function(spec) {
+            const unit = addUnit.apply(this, arguments);
+            if (unit && unit.eventId && this._mode === "tactical" && typeof $gameMap !== "undefined" && $gameMap) {
+                const event = $gameMap.event(unit.eventId);
+                if (event && event._rrVehicle > 0 && inAir(event)) M.fly(unit, event, Number.isFinite(event._reactorAlt) ? event._reactorAlt : Number(event._reactorGround) || 0);
+            }
+            return unit;
+        };
+        Game_Fight.prototype.addUnit.__rrMount = true;
+        // After the battle a flyer's character is its own again (the leader's ride, `M.end`, flies on from where it was).
+        const finish = Game_Fight.prototype.finish;
+        Game_Fight.prototype.finish = function() {
+            const flyers = [];
+            if (this._active && Array.isArray(this._units)) for (const unit of this._units) {
+                const character = unit.flyer ? this.character(unit) : null;
+                if (character && character !== player()) flyers.push(character);
+            }
+            const result = finish.apply(this, arguments);
+            for (const character of flyers) character._rrTacFly = undefined;
+            return result;
+        };
+    }
 
     //-------------------------------------------------------------------------
     // Getting on and off, as a unit's command.

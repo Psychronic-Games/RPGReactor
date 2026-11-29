@@ -117,7 +117,7 @@ test('the panel reads the map over and under and stores what a change says', () 
     const E = edges();
     const map = { id: 1, width: 10, height: 8, reactor3d: { surround: { style: 'continue', neighbors: { north: { map: 2 } }, levels: { below: { map: 4, gap: 12, x: 3 } } } } };
     const view = E.read(map);
-    assert.deepEqual(plain(view.levels), { above: null, below: { map: 4, x: 3, y: 0, gap: 12, lining: 'walls', openings: [] } });
+    assert.deepEqual(plain(view.levels), { above: null, below: { map: 4, x: 3, y: 0, gap: 12, sky: false, lining: 'walls', openings: [] } });
     // What lines its openings is stored when it is not the usual one, and given back to the usual one by saying so.
     const lined = E.patch(map.reactor3d.surround, { levels: { below: Object.assign({}, view.levels.below, { openings: [{ x: 1, y: 1, w: 1, h: 1 }], lining: 'none' }) } });
     assert.equal(lined.levels.below.lining, 'none');
@@ -561,7 +561,7 @@ test('an opening\'s sides are lined, by the lower map\'s room walls unless the l
     assert.match(source, /const lowerScene = side === "below" \? body\.scene : main, lower = side === "below" \? other : mapData/);
     assert.match(source, /source\.parent\.add\(mesh\);/);
     // The world of the map over this one, left as it was played, gives way to the light one once that stands built.
-    assert.match(source, /if \(body\.played && side === "above"\) body = L\.lighten\(scene, mapData, side, level, record, body, key\);/);
+    assert.match(source, /if \(body\.played && side === "above"(?: && !sky)?\) body = L\.lighten\(scene, mapData, side, level, record, body, key\);/);
     assert.match(source, /key: null, played: true \} \};/);
     // The editor: read, written and mirrored into the other map with the rest of the level.
     const edges = fs.readFileSync(path.join(root, 'editor/src/utils/MapEdges.js'), 'utf8'), bar = fs.readFileSync(path.join(root, 'editor/src/BuildHotbar.js'), 'utf8');
@@ -652,7 +652,7 @@ test('a vehicle ridden through an opening goes with its rider; a reflection is t
     assert.match(map, /drive\.crossFall = \{ alt: alt \+ exit\.rise, vz: Number\(drive\.vz\) \|\| 0,/);
     assert.match(map, /if \(drive && !this\._levelArrival\.whole\) \{ delete drive\.crossV;/, 'given up (no world under it after all): as a transfer with a fade');
     const drive = fs.readFileSync(path.join(root, 'runtime/reactor_vehicles_drive.js'), 'utf8');
-    assert.match(drive, /if \(ride && ride\.fall\) \{ d\.alt = ride\.fall\.alt; d\.air = 1; d\.vz = ride\.fall\.vz; d\.peak = ride\.fall\.peak; \}\n\s*arrived\(this, d\);/);
+    assert.match(drive, /if \(ride && ride\.fall\) \{ d\.alt = ride\.fall\.alt; d\.air = 1; d\.vz = ride\.fall\.vz; d\.peak = ride\.fall\.peak; \}\n[\s\S]{0,900}?\n\s*arrived\(this, d\);/);
     const surround = fs.readFileSync(path.join(root, 'runtime/reactor_3d_surround.js'), 'utf8');
     assert.match(surround, /level: true, offset: \{ x: level\.offset\.x, y: level\.rise, z: level\.offset\.z \} \};\n\s*N\.leftMap = root\.\$dataMap \|\| null;\n\s*N\.noteRide\(\);/);
     assert.match(surround, /N\.carryParty\(old\.scene, scene, cross\.ride \|\| null, rideNow, convoy, \{ x: -o\.x, y: -o\.y, z: -o\.z \}\);/, 'the vehicle\'s model goes through with the party\'s');

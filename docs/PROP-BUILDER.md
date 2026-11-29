@@ -14,7 +14,7 @@ Use **Save Design** instead when you want to keep the settings without making a 
 
 ## Finding a type
 
-The left column groups types into sections: Banners & Flags, From Picture, Containers, Nature, Weapons, Furniture & Interiors, Vehicles, Wasteland & Salvage, Wearables, Tools & Gear and Instruments. Large families are split further into Historical, Fantasy, Modern, Wasteland and Sci-fi groups.
+The left column groups types into sections: Banners & Flags, From Picture, Containers, Nature, Space, Weapons, Furniture & Interiors, Vehicles, Wasteland & Salvage, Wearables, Tools & Gear and Instruments. Large families are split further into Historical, Fantasy, Modern, Wasteland and Sci-fi groups.
 
 - Click a section's header, or press Enter or Space on it, to fold it. Folds last for the session.
 - Type in the search box to show every matching type with its section open. Search also matches section and group names, so "sci-fi" finds energy weapons.
@@ -94,6 +94,31 @@ Each kind has one page:
 - **Look:** the season for trees and plants (spring, summer, autumn, bare, snow); the stone and its cover (moss, snow, sand, lichen) for rocks; the palette and glow for alien flora and crystals.
 
 **Sway in the wind** (on by default, not offered on rocks) saves a looping Sway clip on one wind bone: the trunk stands still and the crown moves. The game always plays it. Models are in meters and stand on their origin; the readout gives the size to place them at in tiles. Triangle budgets: trees 35k, plants 12k, rocks 6k, alien flora 30k.
+
+## Space
+
+Planets, stars, moons, asteroids and cloud banks for sky and space maps. Each is generated from its settings and a **Seed**: the same seed always gives the same body, and **Shuffle** picks a new one.
+
+- **Planet** and **Gas giant:** the **Type** list offers Earth-like, ocean world, desert, ice world, lava world, barren rock, toxic world and gas giant. Choosing a type sets its colors and sliders; the seed, size and motion stay.
+- **Star:** a glowing sphere in a corona.
+- **Moon:** a cratered grey sphere.
+- **Asteroid** and **Asteroid cluster:** one rock with a grained, pitted surface, or a scattered field of them in one model.
+- **Cloud bank:** a puffy cloud with a flat base.
+
+A planet's page has four tabs:
+
+- **Surface:** the type, and **Surface** (**Generated**, or **Custom picture** from `img/pictures`, with **Import picture** for your own map). A 2:1 world map (equirectangular) wraps the sphere best. A generated surface has **Ocean** (how much of it lies under the sea; **Basins**, **Lava seas** or **Frozen seas** on other types), **Landmass scale** (a few large continents to many small ones), **Mountains**, **Polar caps**, **Lakes & rivers** (Earth-like, ocean and toxic worlds), **Craters** and **Crater size**, **City lights** (or **Lava glow**) and five colors. Earth-like and ocean worlds also grow biomes on their own: forest where it is wet, desert where it is warm and dry, tundra and snow toward the poles and on high ground. A gas giant has **Bands**, **Turbulence** and **Storms** instead.
+- **Sky:** **Clouds** (how much of the planet they cover) and their color, **Atmosphere** (the glowing rim past the planet's edge) and its color.
+- **Rings:** **Show rings**, the **Inner edge** and **Outer edge** in planet radii, **Ring color** and **Ring opacity**.
+- **Body:** **Diameter** in meters, **Detail** (the sphere's segments), **Picture size** (1024 × 512, 2048 × 1024 or 4096 × 2048; a 4096 body's model.json asks the game to keep its pictures at 4096, which it does except on weak or low-memory machines, where they show at 1024), **Axial tilt**, and **Spin** with its **Seconds per turn**.
+
+A star has **Temperature (K)** (red at 2000 K, yellow around 5800 K, blue above 10000 K), **Brightness**, **Corona**, **Granulation** and **Sunspots**. A moon has **Maria** (dark plains), **Craters**, **Crater size**, **Mountains**, five colors and the same custom picture choice. An asteroid has **Size**, **Rocks** and **Spread** (a cluster), **Elongation**, **Lumpiness**, **Ridges**, **Craters**, **Rock color**, **Color variation**, **Veins** (none, ice or metal) with **Vein amount**, and **Detail**. A cloud bank has **Width** in meters, **Height** and **Depth** (shares of the width), **Puffiness**, **Flat bottom**, **Cloud color**, **Shadow color**, **Opacity** and **Detail**. A cloud bank is made of soft overlapping puffs with no hard edge, so it reads as cloud from outside and when you fly through it.
+
+Space bodies collide: the saved model.json lists collision spheres as `"colliders": [{ "at": [x, y, z], "r": radius }]` in the model's own units. Each rock of an asteroid or cluster has one sphere (two or three along a long rock) the size of its body, with only its higher bumps standing out; a planet, moon or star has one sphere for its body, not its atmosphere, corona or rings. Cloud banks have none, so ships fly through them.
+
+With **Spin**, the saved model carries a looping **Spin** clip that the game always plays: the planet and its clouds turn about the tilted axis, the rings stay still. Clouds, the atmosphere, rings and a star's corona are blended (see-through) parts; city lights, lava and stars glow (glTF emissive).
+
+Triangle counts at the default settings: a planet with clouds and atmosphere about 40k (16k for the sphere alone), a star 20k, a moon 9k, an asteroid 5,120 (80 to 20,480 by **Detail**), a 12-rock cluster 15,360, a cloud bank 500. A planet's pictures are at its **Picture size** (color, relief, and gloss and city lights where it has them; gloss, city lights and clouds stop at 2048); an asteroid's two at 1024 × 512, shared by every rock of a cluster. Each page shows its current count.
 
 ## Containers
 
@@ -272,4 +297,5 @@ The game lights each face of a prop by the way it turns, and still props also ca
 - **Garments** cannot match a very different body shape, and extreme bends or layered armor can still show clipping. The Character Builder's secondary cloth simulation is not part of a saved wearable; loose hems follow the body's bones.
 - **Vehicles** are models with motion rules. Flight craft and walkers have no flight or walking behavior of their own, and a furnished interior does not add passengers.
 - **Salvage piles** are static set dressing, not physics objects.
+- **Space bodies:** a planet's atmosphere is a rim of three see-through shells, not a lit sky; city lights glow on the day side too, where they are faint. Planets and moons are lit by the map's light like any prop.
 - **Sprite sheets** are limited to 16,384 pixels per side and 64 megapixels in total. Very tall props are scaled down to keep frames within 1024 pixels high. Larger combinations show a size message and cannot be exported.

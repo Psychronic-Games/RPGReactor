@@ -1947,6 +1947,9 @@ Input._pollGamepads = function() {
     // Every frame: the connected list is reused and the pads are walked by index, so polling allocates nothing.
     const connected = this._connectedScratch || (this._connectedScratch = []);
     connected.length = 0;
+    // The sticks' and triggers' own values, the strongest of the pads read this update (Input.padAnalog).
+    const analog = this.padAnalog;
+    analog.lx = analog.ly = analog.rx = analog.ry = analog.lt = analog.rt = 0;
     if (navigator.getGamepads) {
         const gamepads = navigator.getGamepads();
         if (gamepads) {
@@ -2013,7 +2016,20 @@ Input._updateGamepadState = function(gamepad) {
     if (left) newState[14] = true;
     if (right) newState[15] = true;
     this._gamepadStates[gamepad.index] = newState;
+    // The analog values, past a dead zone and rescaled from it: a free-flying vehicle steers by how far a stick is
+    // pushed and opens its throttle by how far a trigger is pulled (standard mapping: sticks 0-3, triggers 6 and 7).
+    const analog = this.padAnalog, dead = this.PAD_DEAD_ZONE, value = v => {
+        const n = Number(v) || 0, a = n < 0 ? -n : n;
+        return a <= dead ? 0 : (n < 0 ? -1 : 1) * Math.min(1, (a - dead) / (1 - dead));
+    }, keep = (key, v) => { if ((v < 0 ? -v : v) > (analog[key] < 0 ? -analog[key] : analog[key])) analog[key] = v; };
+    keep("lx", value(axes[0])); keep("ly", value(axes[1])); keep("rx", value(axes[2])); keep("ry", value(axes[3]));
+    keep("lt", value(buttons[6] ? buttons[6].value : 0)); keep("rt", value(buttons[7] ? buttons[7].value : 0));
 };
+
+/** The pads' sticks (-1 to 1, down and right positive) and triggers (0 to 1), as of the last poll. */
+Input.padAnalog = { lx: 0, ly: 0, rx: 0, ry: 0, lt: 0, rt: 0 };
+/** How far a stick or trigger moves before it counts. */
+Input.PAD_DEAD_ZONE = 0.15;
 
 Input._updateDirection = function() {
     let x = this._signX();

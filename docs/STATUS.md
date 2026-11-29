@@ -1,12 +1,12 @@
 # Current status
 
-**0.99.7** is open. **0.99.6** is released (runtime 20261115.12): faces that talk, the builder's Sprite view and Character Groups pages, the audits' answers, the 2D Character Generator retired, a graphics backend to choose, an online admin page, and audio loop points. See the [release notes](posts/release-notes-0.99.6.md) and [changelog](../CHANGELOG.md). Signed binaries and itch publication are separate; the last binary release is 0.99.2.
+**0.99.8** is open. **0.99.7** is released (2026-11-22): see the [release notes](posts/release-notes-0.99.7.md) and [changelog](../CHANGELOG.md). Signed binaries and itch publication are separate; the last binary release is 0.99.2.
 
 ## Version and validation
 
 Each area keeps its latest check.
 
-- **Release:** [0.99.6](https://github.com/Psychronic-Games/RPGReactor/releases/tag/v0.99.6) is Latest source (2026-11-16); its itch.io devlog is drafted in [posts](posts/itch-devlog-0.99.6.md), not posted. Native binaries: [release checklist](RELEASE-CHECKLIST.md).
+- **Release:** [0.99.7](https://github.com/Psychronic-Games/RPGReactor/releases/tag/v0.99.7) is Latest source (2026-11-22). Native binaries: [release checklist](RELEASE-CHECKLIST.md).
 - **Runtime:** development **0.99.7**, revision **20261120.1**, NW.js **0.120.0**, PixiJS **8.22.0**, Three.js **0.187.0**; synced into all 17 bundled projects (2026-11-20).
 - **Legacy imports** (2026-10-29): timer/event logic, BMP/XYZ art, RTP discovery, nested assets and repeat imports refined; source gaps are reported. [Audit and limits](IMPORTING-LEGACY-PROJECTS.md#reliability-audit).
 - **Node suites, local** (2026-11-13, 0.99.6 before its commit): `run-tier.cjs all`: 9,768 of 9,781 passed, 11 skipped; the 2 failures were files not yet staged and pass on the commit.
@@ -79,8 +79,8 @@ The standing threads; the release in progress has its own list in [OPEN-ITEMS.md
 - **Neighbors:** a map three maps out still appears at a crossing. The crossing frame still misses about one refresh (25 to 40 ms): the new map scene built on every transfer. Keeping the map scene across a seamless crossing is the next step ([PERFORMANCE.md](PERFORMANCE.md) › Border crossing).
 - **Cutaway look:** the game's cutaway shows the stamped Cottage's cut walls plain grey; the editor's Floors cut shows stone.
 - **2D map on weak GPUs:** a redraw is the whole canvas (0.3 ms on the RTX); drawing only a changed rectangle (scissor, kept buffer) would help a weak or software GPU. Not started.
-- **Battle modes:** not built: switching the controlled character in an Action battle, group selection, cell and terrain info in the Tactical HUD, reserve ammo, gamepad glyphs, phase 5 of [DESIGN-BATTLE-MODES.md](DESIGN-BATTLE-MODES.md). Enemies do not ride; enemy bodies fade; no body stays on the map after a battle; Ash, Ember, Wisp and Shatter fall and fade like Normal on the map. An aimed hold dips about ten degrees for a few frames while a unit turns (`MapHeld.update`).
-- **Vehicles:** the rider rig exists; Prop Builder ground vehicles now write wheel markers, and motorcycle rider/steering targets. Arbitrary imported models still need a marker-authoring interface. Change Vehicle Image / BGM and Conditional Branch › Vehicle list Boat, Ship and Airship only.
+- **Battle modes:** not built: switching the controlled character in an Action battle, group selection, cell and terrain info in the Tactical HUD, reserve ammo, gamepad glyphs, phase 5 of [DESIGN-BATTLE-MODES.md](DESIGN-BATTLE-MODES.md). Enemies ride only as pilots of enemy craft; enemy bodies fade; no body stays on the map after a battle; Ash, Ember, Wisp and Shatter fall and fade like Normal on the map. An aimed hold dips about ten degrees for a few frames while a unit turns (`MapHeld.update`).
+- **Vehicles:** rider points, seats and hardpoints are placed on any model in Database › 3D Models › Rig. Not built: Classic battles for aircraft, the grappler and area skills in 3D Tactical, flyers on foot (jet packs). Change Vehicle Image / BGM and Conditional Branch › Vehicle list Boat, Ship and Airship only.
 - **World builder:** paste, duplicate and drag-move don't clear foliage; ponds don't grow when a wall is removed; lights don't follow time of day; a few panels still scroll at 1366×768 and 1024×600; built-in room props now available; hip roofs and a spot picker not started.
 - **Importer:** universal community-script ports (proposed, not started); Dreamwalker's fight comparison; Nocturne's message and menu scripts; Legionwood's side view, monster book, credits and puzzles; XP/VX/Ace RTP download.
 - **Performance, measured and not done:** event collision scans every event per step (0.02 ms a frame on North Haven, not worth an index yet); North Haven's arrival is 8 s on the RTX 3060 laptop, its main thread busy 8.07 s of 8.33 (the warm-up 1.7 s, models 1.5, foliage 0.7, laying 0.5); the finger skin's worker is done by half-way (2026-11-17, [changelog](../editor/changelog/0.99.7.md)); the reflection capture draws a cube face every frame on the full tier. Round 2 items not yet measured in the game (UltraMode7 chunk pass-through on the Demo, the 2D release and its return hitch, round-2b battle start, live save and load) are in [PERFORMANCE.md](PERFORMANCE.md) under Still to measure. Quality knobs are in [PERFORMANCE.md](PERFORMANCE.md) › Quality settings.
@@ -97,6 +97,7 @@ The owner's calls; don't reopen them.
 - The Build bar and its panels stay dark in light themes. System 2's sections stay open. The event list can be folded; a click on a row turns on Event mode.
 - `template/Barebones` is an early throwaway test project; the Demo is the project that matters. Don't spend effort on Barebones.
 - A vehicle is placed either way: an event with the Vehicle field, or a Starting Position on the Vehicles page.
+- Vehicle dogfights are map battles in the project's mode (2026-11-28). Tactical is a 3D grid: cells have a height (z), the ground's height on foot; flyers (aircraft, jet packs) take any z, a step up or down counting as a move, ranges and sight in 3D.
 - North Haven (Demo `Map005.json` and `Map005.r3d.json`) is edited in the editor. The builder that generated it (`scratchpad/northhaven/`, not in git) is a one-off; `build.cjs --demo` would discard every edit since 2026-09-28.
 
 ## Working notes

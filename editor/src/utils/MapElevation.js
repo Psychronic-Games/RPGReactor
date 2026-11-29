@@ -628,6 +628,12 @@
         return out;
     };
 
+    /** The lowest a prop sits: the ground, or as far below as above on a map with none (space, an open sky). */
+    const propLeast = mapData => {
+        const sidecar = mapData && mapData.reactor3d;
+        return sidecar && (sidecar.space === true || sidecar.noGround === true) ? -PROP_MAX_LIFT : 0;
+    };
+
     const normalizeProp = (raw, mapData) => {
         if (!raw || typeof raw !== 'object' || !raw.name) return null;
         const number = (value, fallback) => {
@@ -655,7 +661,7 @@
             ...(typeof raw.variant === 'string' && raw.variant.trim() ? { variant: raw.variant.trim() } : {}),
             x: Math.round(Math.max(0, Math.min(width - 1, number(raw.x, 0))) * 100) / 100,
             y: Math.round(Math.max(0, Math.min(height - 1, number(raw.y, 0))) * 100) / 100,
-            z: Math.round(Math.max(0, Math.min(PROP_MAX_LIFT, number(raw.z, 0))) * 100) / 100,
+            z: Math.round(Math.max(propLeast(mapData), Math.min(PROP_MAX_LIFT, number(raw.z, 0))) * 100) / 100,
             yaw: wrap(raw.yaw),
             pitch: wrap(raw.pitch),
             roll: wrap(raw.roll),
@@ -1894,7 +1900,7 @@
         structures, structureOf, setStructure, restoreStructures, removeStructure, relocatePropsOff,
         SUFFIX, VERSION, MODE_3D, MAX, MIN,
         CAMERA_MODES, camera, setCamera,
-        PROP_MAX_LIFT, PROP_DIRECTIONS, normalizeProp, props, propById, addProp, updateProp, removeProp,
+        PROP_MAX_LIFT, PROP_DIRECTIONS, propLeast, normalizeProp, props, propById, addProp, updateProp, removeProp,
         NOTE_TAG, hasNote, addNote, removeNote, setMode3D,
         ROOM_DEFAULT_HEIGHT, ROOM_MIN_HEIGHT, ROOM_MAX_HEIGHT,
         clampRoomHeight, room, setRoom, roomCliff, clampCliffSlope, ROOM_CLIFF, ROOM_CLIFF_SLOPE,

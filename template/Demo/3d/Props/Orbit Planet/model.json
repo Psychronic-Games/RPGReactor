@@ -1,0 +1,29 @@
+{
+  "transform": {
+    "offset": [
+      0,
+      0,
+      0
+    ]
+  },
+  "animations": [
+    {
+      "type": "clip",
+      "trigger": "always",
+      "name": "Spin",
+      "clip": "Spin",
+      "part": ""
+    }
+  ],
+  "textureCap": 4096,
+  "colliders": [
+    {
+      "at": [
+        0,
+        21.1268,
+        0
+      ],
+      "r": 19.9
+    }
+  ]
+}

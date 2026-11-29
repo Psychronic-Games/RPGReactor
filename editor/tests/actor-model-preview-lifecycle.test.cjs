@@ -8,7 +8,7 @@ const bindings = require(path.join(editorRoot, 'src', 'database', 'Database3DBin
 
 function slotPickerCallback(source) {
     const slot=source.slice(source.indexOf('function decorateSlot('));
-    const start=slot.indexOf('picker.show('),end=slot.indexOf('resyncWhenClosed();',start);
+    const start=slot.indexOf('picker.show('),end=slot.indexOf('whenPickerCloses(picker._modal, sync);',start);
     assert.ok(start>=0 && end>start,'the shared graphic slot has a picker callback');
     return slot.slice(start,end);
 }

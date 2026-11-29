@@ -214,6 +214,9 @@
             // What lines an opening between the lower map's ceiling and the upper map's ground: the lower map's
             // room walls unless said (`LEVEL_LININGS`).
             if (said && R.LEVEL_LININGS.indexOf(entry.lining) > 0) level.lining = entry.lining;
+            // Open sky: no ground between the two maps anywhere (a sky map over a landscape, space over the sky). The
+            // map there stands built whole, shown whole, and is flown into without a break wherever the middle is passed.
+            if (said && entry.sky === true) level.sky = true;
             out[side] = level;
         }
         return out;
@@ -300,7 +303,7 @@
      * player from there; the body is out of this map before its chest passes the opening (`LEVEL_CROSS`).
      */
     R.clearCameraLevel = function(camera, focus, mapData) {
-        if (R.levelsOf(mapData) === R.NO_LEVELS || !R.levelsOf(mapData).above) return false;
+        if (R.levelsOf(mapData) === R.NO_LEVELS || !R.levelsOf(mapData).above || R.levelsOf(mapData).above.sky) return false;
         const limit = R.levelTop(mapData) - R.LEVEL_CAMERA_ROOM, at = camera.position;
         if (!(at.y > limit)) return false;
         // Lowered where it stands, and turned to the player again: it looks up the ladder at the climber. (Brought
@@ -331,8 +334,8 @@
         if (!raw || typeof raw !== "object") return R.NO_LEVELS;
         // (Asked for every ground height on such a map: the settings are compared by what they say, cheaply.)
         const a = raw.above, b = raw.below, kept = levelsKept.get(raw);
-        const stamp = (a && typeof a === "object" ? a.map + "," + a.gap + "," + a.x + "," + a.y + "," + (a.openings ? a.openings.length : 0) + "," + a.lining : String(a))
-            + "|" + (b && typeof b === "object" ? b.map + "," + b.gap + "," + b.x + "," + b.y + "," + (b.openings ? b.openings.length : 0) + "," + b.lining : String(b));
+        const stamp = (a && typeof a === "object" ? a.map + "," + a.gap + "," + a.x + "," + a.y + "," + (a.openings ? a.openings.length : 0) + "," + a.lining + "," + (a.sky === true) : String(a))
+            + "|" + (b && typeof b === "object" ? b.map + "," + b.gap + "," + b.x + "," + b.y + "," + (b.openings ? b.openings.length : 0) + "," + b.lining + "," + (b.sky === true) : String(b));
         if (kept && kept.stamp === stamp && kept.above === (a && a.openings) && kept.below === (b && b.openings)) return kept.levels;
         const levels = R.normalizeLevels(raw);
         levelsKept.set(raw, { stamp, levels, above: a && a.openings, below: b && b.openings });
@@ -1582,11 +1585,17 @@
     N.settle = function(body) {
         const map = body.record && body.record.map;
         if (!map || typeof root.Game_Event === "undefined" || !body.scene.syncCharacterModels) { body.settle = 0; return; }
+        // From space, a map below (its clouds, its trees) is too far down to stand its models: they would hang in the dark
+        // over the planet the map in space shows instead.
+        const played = root.$dataMap, fromSpace = body.side === "below" && !!(played && played.reactor3d && played.reactor3d.space);
         N.within(map, body.scene._neighborGlobals, () => {
             if (!body.props) {
                 body.props = [];
                 for (const event of map.events) {
                     if (!event || !(event.id >= R.PROP_EVENT_BASE)) continue;
+                    // A map above keeps what hangs past its crossing down (a planet under an orbit) to itself: from beneath it would show under this one.
+                    if (body.side === "above" && event.reactorProp && L.pastCrossing(map, event.reactorProp)) continue;
+                    if (fromSpace) continue;
                     try { body.props.push(new root.Game_Event(body.mapId, event.id)); } catch (error) { /* a placed model the game cannot stand */ }
                 }
             }
@@ -2187,6 +2196,32 @@
      * over) the map left, as it stands, with the map left standing over it (or under) in its turn. Null when
      * there is none (the map is then built as any map is).
      */
+    /** Whether a model of a map over another hangs past that map's crossing down (its middle), in the space of the map under. */
+    L.pastCrossing = function(map, prop) {
+        const below = map ? R.levelsOf(map).below : null;
+        if (!below) return prop.z < 0;
+        const middle = R.levelMiddle(map, "below", below, undefined, true);
+        return Number.isFinite(middle) ? prop.z < middle : prop.z < 0;
+    };
+
+    /**
+     * A map's placed models as a level of another shows them (N.settle's rule for a body built fresh): over the map played,
+     * not what hangs under its floor; under a map in space, none. `side` is where it stands, null when it is played again.
+     */
+    L.shade = function(scene, side, map) {
+        const held = scene && scene._modelInstances, events = map && map.events;
+        if (!held || !events) return;
+        const space = side === "below" && !!(root.$dataMap && root.$dataMap.reactor3d && root.$dataMap.reactor3d.space);
+        for (const [key, holder] of held) {
+            const id = typeof key === "string" && key.charAt(0) === "e" ? Number(key.slice(1)) : 0;
+            if (!(id >= R.PROP_EVENT_BASE) || !holder || !holder.object) continue;
+            const prop = events[id] && events[id].reactorProp;
+            const off = !!prop && (space || (side === "above" && L.pastCrossing(map, prop)));
+            if (off) { if (holder.object.visible) { holder.object.visible = false; holder.rrLevelHidden = true; } }
+            else if (holder.rrLevelHidden) { holder.object.visible = true; holder.rrLevelHidden = false; }
+        }
+    };
+
     L.adopt = function(mapId, cross, old) {
         const body = L.bodies ? L.bodies[cross.side] : null;
         if (!body || body.mapId !== mapId || L.main !== old.scene) return null;
@@ -2202,6 +2237,8 @@
         const [rideNow, convoy] = N.rideNow(cross);
         N.carryParty(old.scene, scene, cross.ride || null, rideNow, convoy, { x: -o.x, y: -o.y, z: -o.z });
         N.keepAhead(scene);
+        // What it hid as a level shows again, played.
+        L.shade(scene, null, root.$dataMap);
         old.scene._neighborGlobals = globalsOf();
         old.scene._rrBody = true;
         scene._rrBody = false;
@@ -2231,6 +2268,7 @@
         if (old.scene._sky) old.scene._sky.visible = false;
         const kept = N.records.get(cross.from);
         const record = (kept && kept.state === "ready" ? kept : null) || N.played(cross.from, N.leftMap);
+        L.shade(old.scene, back, record && record.map);
         // (`key`: worked out against the entered map's own entry on its first frame, L.update.)
         L.bodies = { [back]: { mapId: cross.from, side: back, scene: old.scene, group, offset: at, at, rise: -o.y, record, props: null, ahead: null, settle: 0, stage: 0, masks: 0, key: null, played: true } };
         L.main = scene;
@@ -2401,8 +2439,9 @@
         cut.rrLvlTop.value = -1e9;
         if (!L.enabled || !scene || !scene._scene || !mapData) { if (!L.enabled) L.drop(); return; }
         const levels = R.levelsOf(mapData);
+        let blend = 1;
         for (const side of R.LEVEL_SIDES) {
-            const level = levels[side], open = !!(level && level.openings && level.openings.length);
+            const level = levels[side], sky = !!(level && level.sky), open = !!(level && level.openings && level.openings.length) || sky;
             let body = L.bodies ? L.bodies[side] : null;
             if (body && !open) { L.remove(side); body = null; }
             if (!open) L.unline(side);
@@ -2416,9 +2455,13 @@
             if (!body) body = L.add(scene, mapData, side, level, record);
             if (!body) continue;
             // The world of the map over this one as it was played: the light one is built and takes its place.
-            if (body.played && side === "above") body = L.lighten(scene, mapData, side, level, record, body, key);
+            if (body.played && side === "above" && !sky) body = L.lighten(scene, mapData, side, level, record, body, key);
             else if (L.fresh && L.fresh.side === side) L.unfresh();
             if (body.stage) { try { N.stage(body); } catch (error) { body.stage = 0; } }
+            // Open sky: the whole map there, seen from anywhere, with no cut, no lining and no sky of its own.
+            // (Open sky: the map played draws the one sky; the other's is not stood round anything.)
+            // Near the crossing its sky shows behind this one's, which fades to half at the middle (L.skyBlend).
+            if (sky) { body.group.visible = true; L.unline(side); blend = Math.min(blend, L.skyBlend(body, mapData, side, level, record.map, live.camera ? live.camera.position : null)); continue; }
             const overhead = L.overhead(mapData, side, live.camera ? live.camera.position : null);
             body.group.visible = !overhead;
             L.cutFor(cut, mapData, side, level, record.map);
@@ -2432,6 +2475,38 @@
             // upper map's sky covered the picture of a room under it, 2026-11-13.)
             L.sky(body, live.camera ? live.camera.position : null);
         }
+        L.fade(scene._sky, blend);
+    };
+
+    /** How near a crossing under open sky the other map's sky shows behind this one's (tiles from the middle). */
+    L.BLEND = 60;
+
+    /**
+     * The other map's sky under open sky: hidden, or within L.BLEND of the crossing stood round the eye, whole.
+     * Gives how much of this map's own sky shows over it: 1 away from the crossing, a half at its middle, where
+     * the map there shows its own the same half over this one's, so nothing jumps as it is crossed.
+     */
+    L.skyBlend = function(body, mapData, side, level, other, eye) {
+        const sky = body && body.scene ? body.scene._sky : null;
+        if (!sky) return 1;
+        const away = eye ? Math.abs(eye.y - R.levelMiddle(mapData, side, level, other, true)) : Infinity;
+        if (!(away < L.BLEND)) { if (sky.visible) sky.visible = false; return 1; }
+        L.fade(sky, 1);
+        sky.visible = true;
+        const window = sky.material && sky.material.userData ? sky.material.userData.rrSkyWindow : null;
+        if (window) window.value = 0;
+        sky.position.set(eye.x - body.offset.x, eye.y - body.rise, eye.z - body.offset.z);
+        sky.updateMatrix();
+        return 0.5 + 0.5 * away / L.BLEND;
+    };
+
+    /** A sky drawn at `opacity` over what is behind it (see-through only while it is under 1). */
+    L.fade = function(sky, opacity) {
+        const material = sky && sky.material;
+        if (!material) return;
+        const see = opacity < 0.999;
+        if (material.transparent !== see) { material.transparent = see; material.needsUpdate = true; }
+        material.opacity = see ? opacity : 1;
     };
 
     R.Surround = { file: "reactor_3d_surround.js" };

@@ -390,7 +390,7 @@ test('Victory is a presentation, a role and a stock layout; its nodes are ordina
     assert.ok(Editor.NODE_TYPES.includes('victoryParty') && Editor.NODE_TYPES.includes('victoryText'));
     assert.deepEqual(Editor.REPLACEMENT_ROLES.find(role => role[0] === 'victory'), ['victory', 'Victory', 'reactorVictoryInterfaceId']);
     assert.ok(Editor.HUD_MODES.includes('victory'), 'the role fits the Victory presentation alone');
-    assert.equal(Stock.KINDS[Stock.KINDS.length - 1], 'victory', 'appended, so every earlier baseline keeps its ID');
+    assert.equal(Stock.KINDS.indexOf('victory'), 16, 'appended (Flight after it), so every earlier baseline keeps its ID');
     const built = Stock.build(database());
     assert.equal(built[Stock.KINDS.indexOf('victory')].name, 'Victory');
     const editor = new Editor({ data: database() }, null, null, null);

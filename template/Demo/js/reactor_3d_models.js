@@ -2453,13 +2453,19 @@ Reactor3D.loadModel = function(name, ext, file, texture) {
                                     .then(() => buildFrom(() => template));
                                 return;
                             }
-                            buildFrom(() => this.buildGlbTemplate(
-                                parsed.json, parsed.bin, baseUrl, parsed.bitmaps));
-                            // Distance levels, if the import wrote any: listed
-                            // in the sidecar, so nothing is probed for.
-                            if (entry.template && !entry.template.userData.animated) {
-                                this.loadLodLevels(entry.template, key, name, baseUrl);
-                            }
+                            // Its pictures are sized as it is built: its model.json's own allowance first (`textureCap`, a planet's).
+                            const read = this.modelSidecarRead ? this.modelSidecarRead(name) : Promise.resolve(null);
+                            read.then(sidecar => {
+                                const own = this.sidecarTextureCap(sidecar);
+                                buildFrom(() => this.buildGlbTemplate(
+                                    parsed.json, parsed.bin, baseUrl, parsed.bitmaps, own ? { textureCap: own } : undefined));
+                                // Distance levels, if the import wrote any: listed
+                                // in the sidecar, so nothing is probed for.
+                                if (entry.template && !entry.template.userData.animated) {
+                                    this.loadLodLevels(entry.template, key, name, baseUrl);
+                                }
+                            });
+                            return;
                         } else {
                             const buffer = (parsed && parsed.buffer) || xhr.response;
                             buildFrom(() => this.readModel(buffer, job.ext, baseUrl, texture));
@@ -2765,6 +2771,25 @@ Reactor3D.textureCap = function() {
 };
 
 /**
+ * The most a model may ask for its pictures (model.json `textureCap`): a planet that fills the view keeps a
+ * 4096 sheet where a crate keeps the usual cap. Given only on a machine that keeps the usual cap itself (not
+ * low on memory, not a weak GPU); a smaller `own` (another player's character) is always kept.
+ */
+Reactor3D.MODEL_TEXTURE_MOST = 4096;
+Reactor3D.modelCap = function(own) {
+    const cap = this.textureCap();
+    if (!(own > 0) || own === Infinity) return cap;
+    if (own <= cap) return Math.max(64, Math.floor(own));
+    const usual = Math.max(64, Math.floor(this.maxTextureSize || 0));
+    return cap < usual ? cap : Math.min(Math.floor(own), Math.max(usual, Math.floor(this.MODEL_TEXTURE_MOST || usual)));
+};
+/** A model's own allowance from its model.json (`textureCap`, in pixels), or 0. */
+Reactor3D.sidecarTextureCap = function(sidecar) {
+    const own = sidecar ? Math.floor(Number(sidecar.textureCap)) : 0;
+    return own > 0 ? own : 0;
+};
+
+/**
  * How sharply a model's picture is filtered where it is seen at a slant (the Tactical and the map's
  * camera look down on every model): at 1 (three's default) a 2048 outfit sheet's trim and panel lines
  * blur into its mean colour a short way off; the Character Builder draws at 4. Two on a weak GPU.
@@ -2780,7 +2805,7 @@ Reactor3D.capImage = function(image, own) {
     // Only a picture the browser draws: a compressed texture's levels are capped where they are transcoded.
     if (!image || !(image.tagName || typeof image.getContext === "function" || typeof image.close === "function")) return image;
     // `own`: a smaller cap for this picture (another player's character: Reactor3D.remoteTextureCap).
-    const cap = own > 0 ? Math.min(this.textureCap(), own) : this.textureCap();
+    const cap = this.modelCap(own);
     const width = image && (image.naturalWidth || image.width);
     const height = image && (image.naturalHeight || image.height);
     if (!image || !(width > cap || height > cap) || typeof document === "undefined") return image;
@@ -2807,7 +2832,7 @@ Reactor3D.capImage = function(image, own) {
  * were drawn, before any decode asked for them (2048 sheets on every tier, and video memory full in a crowd).
  */
 Reactor3D.fitModelTexture = function(texture, image, own) {
-    const cap = own > 0 ? Math.min(this.textureCap(), own) : this.textureCap();
+    const cap = this.modelCap(own);
     const width = image && (image.naturalWidth || image.width), height = image && (image.naturalHeight || image.height);
     if (!image || !(width > cap || height > cap)) { texture.image = image; texture.needsUpdate = true; return; }
     if (typeof createImageBitmap !== "function" || typeof document === "undefined") { texture.image = this.capImage(image, own); texture.needsUpdate = true; return; }
@@ -9490,11 +9515,26 @@ Reactor3D.loadLodLevels = function(template, key, name, baseUrl) {
     });
 };
 
+/**
+ * A model's model.json as soon as it is read (null where there is none), before loadModelSidecar's wait for a
+ * rig's weights or the motion library: what the model's own build needs of it (its pictures' allowance).
+ */
+Reactor3D.modelSidecarRead = function(name) {
+    if (!this._sidecarRead) this._sidecarRead = {};
+    if (!this._sidecarRead[name]) { this.loadModelSidecar(name); }
+    return this._sidecarRead[name] ? this._sidecarRead[name].promise : Promise.resolve(null);
+};
+
 Reactor3D.loadModelSidecar = function(name) {
     if (!this._sidecarCache) this._sidecarCache = {};
     const cached = this._sidecarCache[name];
     if (cached) return cached;
-    this._sidecarCache[name] = new Promise(resolve => {
+    if (!this._sidecarRead) this._sidecarRead = {};
+    const read = this._sidecarRead[name] = {};
+    read.promise = new Promise(done => { read.done = done; });
+    this._sidecarCache[name] = new Promise(settle => {
+        // (Whatever it settles with, its plain JSON was read: modelSidecarRead.)
+        const resolve = value => { read.done(value || null); settle(value); };
         if (typeof XMLHttpRequest === "undefined" || !name) {
             resolve(null);
             return;
@@ -9512,6 +9552,7 @@ Reactor3D.loadModelSidecar = function(name) {
         // A rig that keeps its weights in the binary sidecar needs that
         // file fetched and attached before consumers see the JSON.
         const finish = parsed => {
+            read.done(parsed || null);
             // Kept in plain form for the readers that cannot wait: the
             // collision footprint asks per step.
             if (!Reactor3D._sidecarJson) Reactor3D._sidecarJson = {};
@@ -15292,6 +15333,12 @@ Reactor3D.StillParts = {
 Reactor3D.PROP_EVENT_BASE = 10000;
 Reactor3D.PROP_MAX_LIFT = 512;
 
+/** The lowest a prop sits: the ground, or as far below as above on a map with none. */
+Reactor3D.propLeast = function(mapData) {
+    const sidecar = mapData && mapData.reactor3d;
+    return sidecar && (sidecar.space === true || sidecar.noGround === true) ? -this.PROP_MAX_LIFT : 0;
+};
+
 Reactor3D.normalizeProp = function(raw, mapData) {
     if (!raw || typeof raw !== "object" || !raw.name) return null;
     const number = (value, fallback) => {
@@ -15312,7 +15359,8 @@ Reactor3D.normalizeProp = function(raw, mapData) {
         texture: raw.texture ? String(raw.texture) : "",
         x: Math.max(0, Math.min(width - 1, number(raw.x, 0))),
         y: Math.max(0, Math.min(height - 1, number(raw.y, 0))),
-        z: Math.max(0, Math.min(this.PROP_MAX_LIFT, number(raw.z, 0))),
+        // Below the floor only where there is none (space, an open sky): a planet under an orbit.
+        z: Math.max(this.propLeast(mapData), Math.min(this.PROP_MAX_LIFT, number(raw.z, 0))),
         yaw: number(raw.yaw, 0),
         pitch: number(raw.pitch, 0),
         roll: number(raw.roll, 0),

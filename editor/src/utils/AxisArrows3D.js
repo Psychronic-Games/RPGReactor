@@ -90,6 +90,7 @@
     function pick(THREE, arrows, camera, rect, clientX, clientY) {
         if (!arrows || !arrows.root.visible || !camera || !rect || !rect.width) return null;
         const origin = arrows.root.getWorldPosition(new THREE.Vector3());
+        const shown = arrows.root.getWorldScale(new THREE.Vector3()).x || 1;
         // Each arrow's shaft runs along its group's local Y; an owner may turn a group (a flat preview points the height arrow up the screen).
         const direction = axis => arrows[axis]?.group ? new THREE.Vector3(0, 1, 0).applyQuaternion(arrows[axis].group.getWorldQuaternion(new THREE.Quaternion())).normalize() : new THREE.Vector3(...DIRS[axis]);
         let best = null;
@@ -98,7 +99,8 @@
             // The shaft as screen segments (not loose points: a long arrow on screen has gaps between them).
             let prev = null;
             for (let i = 1; i <= 10; i++) {
-                const world = origin.clone().add(dir.clone().multiplyScalar(arrows.length * 1.2 * i / 10));
+                // (At the size it is drawn: an owner may scale the arrows to a size on screen.)
+                const world = origin.clone().add(dir.clone().multiplyScalar(arrows.length * shown * 1.2 * i / 10));
                 const v = world.clone().project(camera);
                 if (v.z > 1) { prev = null; continue; }
                 const point = [rect.left + (v.x + 1) / 2 * rect.width, rect.top + (1 - v.y) / 2 * rect.height];

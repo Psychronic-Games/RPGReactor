@@ -48,6 +48,7 @@ The goal is several kinds of combat in one game (tactical, action, first person)
 - Event commands, goals, troop pages and battle hooks. See [Commands](BATTLE-MODES.md#commands) and [Battle hooks](BATTLE-MODES.md#battle-hooks).
 - A scripting interface and runtime events for plugins. See [Scripts and plugins](BATTLE-MODES.md#scripts-and-plugins).
 - Battles shared between online players. See [Shared battles](DESIGN-ONLINE.md#shared-battles).
+- Battles in the air: a dogfight between flying vehicles is an Action battle on the map, fought as the ship flies (any project mode), with the Flight HUD; in Tactical an aircraft is a flyer that moves over anything, chooses its height and reaches in three dimensions, its body every cell its model covers. See [Flying vehicles](AUTHORING.md).
 
 ## Planned
 
@@ -60,3 +61,12 @@ The goal is several kinds of combat in one game (tactical, action, first person)
 - **2D Action with pixel movement**, controller tuning, and accessibility options such as slowing time and automatic targeting.
 - **Destructible scenery.**
 - **Tutorials** for each mode in the Demo.
+- **Classic battles for aircraft:** a dogfight in a Classic project is fought as Action today (the mode asked for is kept in `fight._air.asked`); next, the ships as battlers in a Battle Room.
+- **Tactical in three dimensions.** Built for aircraft (a flyer's height, 3D reach, large bodies); left: the grappler and areas in 3D, flyers on foot, more than three heights per cell a turn. The design: the grid gains height, a cell is (x, y, z), z in tiles of height.
+  - On foot, a unit's z is the ground, floor or roof it stands on, as today; the cursor's level key steps through the levels stacked at a spot.
+  - A flyer (an aircraft, a unit with a jet pack, a flying creature) takes any z from the ground up to its ceiling. A step up or down costs a move as a step across does; its move range comes from its speed (a vehicle's top speed, as for land vehicles), and the cursor's level key picks the height it goes to.
+  - A large unit fills every cell its body covers (a ship, a tank, a dragon): its footprint is the tiles its model covers, as the event's Auto size measures them, and the heights its body fills. It moves, turns, is targeted, struck by areas and blocks others by all of them, and anything that reaches any of its cells reaches it. The same holds in Action: hits and collisions take the whole body, not its middle.
+  - Two units never share a cell. Scenery blocks a cell only at the heights it fills, so a flyer passes over a wall but not through a roof.
+  - Ranges, areas and line of sight are measured in three dimensions; a weapon's or skill's range reaches up and down as far as across.
+  - The grappler pulls along all three dimensions: onto a ledge, up to a flyer, or a flyer down.
+  - What makes a unit a flyer is set in the Database (a vehicle's Air travel; a jet pack as equipment or a state on its Combat card), not in note tags.

@@ -134,7 +134,7 @@ test('both deployment dialogs pass optional Linux AppImage settings to workers',
         distSource.indexOf('id="dist-appimage-option"') < distSource.indexOf('id="dist-platform-win"'),
         'Deploy Editor nests AppImage directly below Linux');
     assert.match(gameWorker, /safeFolderName}-linux-x64\.AppImage/);
-    assert.match(distWorker, /RPGReactor-v\$\{appVersion\}-linux-x64\.AppImage/);
+    assert.match(distWorker, /RPGReactor-v\$\{appVersion\}-linux-x64(?:\$\{demoSuffix\})?\.AppImage/);
     assert.match(distWorker, /createdArtifacts\.add\(result\.outputPath\)/);
     assert.match(distWorker, /const files = \[\.\.\.createdArtifacts\]/);
     assert.match(distWorker, /crypto\.createHash\('sha256'\)/);

@@ -479,6 +479,9 @@
         this._progress = false;
         // The units spawned for a battle kept on a map the party left, until it is back (`Game_Map.setup`).
         this._spawnedKept = null;
+        // A battle in the air (reactor_vehicles_combat.js): `craft` the party's aircraft's event, `asked` the mode the
+        // project asked for (a Classic or Tactical one is fought as Action until those modes take aircraft).
+        this._air = null;
     };
 
     Game_Fight.prototype.isActive = function() { return this._active; };
@@ -637,6 +640,7 @@
             bgm: options.bgm === "map" ? "map" : "battle",
             objective: F.normalizeObjective(options.objective)
         };
+        this._air = options.air && typeof options.air === "object" ? { craft: Math.floor(Number(options.air.craft)) || 0, asked: String(options.air.asked || "") } : null;
         const o = F.overrides();
         delete o.next;
         // Who is in it: the party, then the map's own units and a troop's members.

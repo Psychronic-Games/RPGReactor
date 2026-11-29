@@ -26,6 +26,10 @@ class DatabaseVehicleEditor {
         for (const key of ['name', 'file', 'ext', 'size', 'scale', 'variant', 'texture', 'offset']) {
             if (picked[key] !== undefined) model[key] = picked[key];
         }
+        // The picker's front, back, left and right marks: the game turns the vehicle by them (the front, or back to front).
+        const faces = picked.faces && typeof picked.faces === 'object' ? picked.faces : null;
+        const marks = faces ? Object.keys(faces).filter(name => Array.isArray(faces[name]) && faces[name].length === 3 && faces[name].every(Number.isFinite)) : [];
+        if (marks.length) model.faces = Object.fromEntries(marks.map(name => [name, faces[name].slice()]));
         return model;
     }
 
@@ -250,9 +254,24 @@ class DatabaseVehicleEditor {
         const fillMovement = () => {
             if (options.stockKey) return;
             const type = typed(), host = find('.vehicle-medium-settings');
-            host.innerHTML = type.medium === 'air' ? field(t('vehicle.flightHeight'),`<input class="database-field-value vehicle-flight-height" type="number" min="0" max="99" step="0.1" value="${type.flight.height}">`) : type.medium === 'water' ? field(tt('Type'),`<select class="vehicle-passability"><option value="boat" ${type.passability === 'boat' ? 'selected' : ''}>${tt('Boat')}</option><option value="ship" ${type.passability === 'ship' ? 'selected' : ''}>${tt('Ship')}</option></select>`) : '';
-            const flight = host.querySelector('input');
+            // A flying type: its height where the camera looks down on it; with the camera behind it, free flight's ceiling, rates and pitch keys.
+            const fl = type.flight || {}, flyNumber = (key, label, min, max, step) => field(t(label),`<input class="database-field-value vehicle-flight-number" data-flight="${key}" type="number" min="${min}" max="${max}" step="${step}" value="${fl[key]}">`);
+            host.innerHTML = type.medium === 'air' ? field(t('vehicle.flightHeight'),`<input class="database-field-value vehicle-flight-height" type="number" min="0" max="99" step="0.1" value="${fl.height}">`)
+                + flyNumber('ceiling','vehicle.ceiling',5,500,1) + flyNumber('climb','vehicle.climb',0.5,40,0.1) + flyNumber('pitchRate','vehicle.pitchRate',10,360,1) + flyNumber('rollRate','vehicle.rollRate',10,720,1)
+                // (The two boxes after the numbers, side by side: among them they broke the rows of numbers.)
+                + field(t('vehicle.freeFlight'),`<input class="vehicle-flight-free" type="checkbox" ${fl.free ? 'checked' : ''}>`)
+                + field(t('vehicle.invertPitch'),`<input class="vehicle-flight-invert" type="checkbox" ${fl.invertPitch ? 'checked' : ''}>`) : type.medium === 'water' ? field(tt('Type'),`<select class="vehicle-passability"><option value="boat" ${type.passability === 'boat' ? 'selected' : ''}>${tt('Boat')}</option><option value="ship" ${type.passability === 'ship' ? 'selected' : ''}>${tt('Ship')}</option></select>`) : '';
+            const flight = host.querySelector('.vehicle-flight-height');
             if (flight) flight.onchange = event => { const height=Number(event.target.value); if (!event.target.value.trim() || !Number.isFinite(height) || height<0 || height>99) { event.target.value=type.flight.height; return; } live.flight={...live.flight,height}; save(); };
+            host.querySelectorAll('.vehicle-flight-number').forEach(input => input.onchange = event => {
+                const key=input.dataset.flight, value=Number(event.target.value), min=Number(input.min), max=Number(input.max);
+                if (!event.target.value.trim() || !Number.isFinite(value) || value<min || value>max) { event.target.value=type.flight[key]; return; }
+                live.flight={...live.flight,[key]:value}; save();
+            });
+            const free = host.querySelector('.vehicle-flight-free');
+            if (free) free.onchange = event => { live.flight={...live.flight,free:event.target.checked}; save(); };
+            const invert = host.querySelector('.vehicle-flight-invert');
+            if (invert) invert.onchange = event => { live.flight={...live.flight,invertPitch:event.target.checked}; save(); };
             const passability = host.querySelector('select');
             if (passability) passability.onchange = event => { live.passability=event.target.value; save(); };
             const handling = find('.vehicle-handling'); handling.innerHTML='';
@@ -262,6 +281,11 @@ class DatabaseVehicleEditor {
                 row.querySelector('input').onchange=event => { const value=Number(event.target.value); if (!event.target.value.trim() || !Number.isFinite(value) || value<min || value>max) { event.target.value=typed().handling[key]; return; } live.handling={...live.handling,[key]:value}; save(); };
                 handling.appendChild(row);
             }
+            // How far behind it the camera rides (`camera.minDistance`, tiles; a flying vehicle at least half again its length).
+            const [lowest,most]=engine.RANGES.camera?.minDistance || [0,60];
+            const view=document.createElement('div'); view.innerHTML=field(t('vehicle.cameraDistance'),`<input class="database-field-value vehicle-camera-distance" type="number" min="${lowest}" max="${most}" step="0.5" value="${type.camera?.minDistance ?? 0}">`);
+            view.querySelector('input').onchange=event => { const value=Number(event.target.value); if (!event.target.value.trim() || !Number.isFinite(value) || value<lowest || value>most) { event.target.value=typed().camera?.minDistance ?? 0; return; } live.camera={...live.camera,minDistance:value}; save(); };
+            handling.appendChild(view);
         };
         if (!options.stockKey) find('.vehicle-medium').onchange = event => { live.medium=event.target.value; save(); fillMovement(); };
         const fillEquipment = () => {

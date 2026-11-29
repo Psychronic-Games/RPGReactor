@@ -43,22 +43,25 @@ function RR_isValidHdrSidecar(s) {
  * refuses an effect, so does the preview: a `-hdr` effect with no sidecar,
  * or a sidecar that cannot be read or is invalid.
  *
+ * `override`, settings not yet saved (Database › Animations' HDR settings),
+ * stands in for the file and is held to the same rules.
+ *
  * @returns null for an ordinary effect, else { twinPath, twinName, sidecarPath, sidecar }
  * @throws an Error with `rrHdrRefused` set when the game would not play it
  */
-function RR_resolveHdrPreviewTwin(effectPath) {
+function RR_resolveHdrPreviewTwin(effectPath, override = null) {
     const fs = require('fs');
     const path = require('path');
     const refuse = message => Object.assign(new Error(message), { rrHdrRefused: true });
     const dir = path.dirname(effectPath);
     const name = path.basename(effectPath).replace(/\.efkefc$/i, '');
     const sidecarPath = path.join(dir, name + '.hdr.json');
-    if (!fs.existsSync(sidecarPath)) {
+    let sidecar = override;
+    if (!sidecar && !fs.existsSync(sidecarPath)) {
         if (/-hdr$/i.test(name)) throw refuse(`HDR effect ${name} has no ${name}.hdr.json`);
         return null;
     }
-    let sidecar;
-    try {
+    if (!sidecar) try {
         sidecar = JSON.parse(String(fs.readFileSync(sidecarPath, 'utf8')));
     } catch (error) {
         throw refuse(`Cannot read ${sidecarPath}: ${error.message}`);
@@ -81,6 +84,12 @@ function RR_resolveHdrPreviewTwin(effectPath) {
     }
     const twinPath = path.join(root, ...sidecar.fallback.split('/')) + '.efkefc';
     return { twinPath, twinName: sidecar.fallback, sidecarPath, sidecar };
+}
+
+/** An effect file's HDR sidecar: `<name>.hdr.json` beside it. */
+function RR_hdrSidecarPath(effectPath) {
+    const path = require('path');
+    return path.join(path.dirname(effectPath), path.basename(effectPath).replace(/\.efkefc$/i, '') + '.hdr.json');
 }
 
 /**
@@ -364,6 +373,104 @@ class DatabaseAnimationEditor {
         this._previewBgCanvas = null;
         this._currentSpriteRenderFrame = null;
         this._resetPreviewFlash();
+        // HDR settings edited and not yet written, by sidecar path, for the
+        // Database's session (RRHdrSettingsPanel).
+        this._hdrDrafts = new Map();
+    }
+
+    /**
+     * Show the HDR settings of the animation's effect, when it is an HDR
+     * effect (it has a sidecar, or a `-hdr` name). `onPreview(sidecar,
+     * { reload })` follows valid edits in the preview.
+     */
+    _mountHdrSettings(animation, onPreview) {
+        const host = document.getElementById('animation-hdr-settings');
+        const project = this.projectManager.getCurrentProject();
+        if (!host || !project || !animation.effectName || typeof RRHdrSettingsPanel === 'undefined') return;
+        const path = require('path');
+        const fs = require('fs');
+        const effectsPath = path.join(project.path, 'effects');
+        const effectPath = RRAssetFiles.find(effectsPath, animation.effectName, ['.efkefc'])?.absolutePath;
+        if (!effectPath) return;
+        const sidecarPath = RR_hdrSidecarPath(effectPath);
+        let exists = false;
+        try { exists = fs.existsSync(sidecarPath); } catch (e) {}
+        if (!exists && !/-hdr$/i.test(animation.effectName) && !this._hdrDrafts.has(sidecarPath)) {
+            host.style.display = 'none';
+            return;
+        }
+        const tt = text => window.I18n ? window.I18n.tText(text) : text;
+        const sameEffect = name => String(name || '').replace(/\\/g, '/').toLowerCase() === String(animation.effectName).replace(/\\/g, '/').toLowerCase();
+        const all = (this.databaseManager.data?.animations || []).filter(a => a && a.effectName);
+        let effectNames = [];
+        try { effectNames = RRAssetFiles.listNames(effectsPath, ['.efkefc']); } catch (e) {}
+        // The other HDR effects animations play, for the shared-grade check: read once per panel.
+        let others = null;
+        const otherSidecars = () => {
+            if (others) return others;
+            others = [];
+            const seen = new Set();
+            for (const a of all) {
+                const key = String(a.effectName).replace(/\\/g, '/').toLowerCase();
+                if (sameEffect(a.effectName) || seen.has(key)) continue;
+                seen.add(key);
+                try {
+                    const other = RRAssetFiles.find(effectsPath, a.effectName, ['.efkefc'])?.absolutePath;
+                    if (!other) continue;
+                    const file = RR_hdrSidecarPath(other);
+                    const draft = this._hdrDrafts.get(file);
+                    const sidecar = draft?.working || (fs.existsSync(file) ? RRHdrSidecar.parse(fs.readFileSync(file, 'utf8')).sidecar : null);
+                    if (sidecar) others.push({ name: a.effectName, sidecar });
+                } catch (e) {}
+            }
+            return others;
+        };
+        host.style.display = 'flex';
+        const panel = RRHdrSettingsPanel.mount(host, {
+            drafts: this._hdrDrafts,
+            sidecarPath,
+            effectName: animation.effectName,
+            animations: all.filter(a => sameEffect(a.effectName)),
+            effectNames: effectNames.filter(name => !sameEffect(name)),
+            others: otherSidecars,
+            onPreview,
+            tt
+        });
+        this._registerDetailCleanup(() => panel.destroy());
+    }
+
+    /** Whether HDR settings edited on this page are not yet written. */
+    hasPendingHdr() {
+        return typeof RRHdrSettingsPanel !== 'undefined' && RRHdrSettingsPanel.pending(this._hdrDrafts).length > 0;
+    }
+
+    /** Write every edited HDR settings file; false (said in a dialog) when one could not be. */
+    async savePendingHdr() {
+        if (!this.hasPendingHdr()) return true;
+        const tt = text => window.I18n ? window.I18n.tText(text) : text;
+        const result = RRHdrSettingsPanel.saveAll(this._hdrDrafts, tt);
+        if (!result.ok && typeof RRDialog !== 'undefined') await RRDialog.alert(result.message, { title: tt('HDR Settings'), kind: 'error' });
+        return result.ok;
+    }
+
+    /**
+     * Before the Database closes without saving: ask once whether to write
+     * the edited HDR settings. True when nothing unsaved is left in the way.
+     */
+    async settlePendingHdr() {
+        if (!this.hasPendingHdr()) return true;
+        const names = RRHdrSettingsPanel.pending(this._hdrDrafts).map(d => d.name).join(', ');
+        const tt = text => window.I18n ? window.I18n.tText(text) : text;
+        const ui = typeof window !== 'undefined' && window.reactor && window.reactor.uiManager;
+        const decision = ui && ui.promptUnsavedChanges ? await ui.promptUnsavedChanges(`${tt('HDR Settings')} (${names})`) : 'save';
+        if (decision === 'save') return this.savePendingHdr();
+        if (decision === 'discard') { RRHdrSettingsPanel.discardAll(this._hdrDrafts); return true; }
+        return false;
+    }
+
+    /** The Database closed: edits not written are gone, and files are read afresh next time. */
+    clearHdrDrafts() {
+        this._hdrDrafts.clear();
     }
 
     /**
@@ -473,6 +580,8 @@ class DatabaseAnimationEditor {
         this._resetPreviewFlash();
 
         const tt = text => window.I18n ? window.I18n.tText(text) : text;
+        // A field label used as a group title, without its colon (any language's: ":", " :", "：").
+        const bare = text => String(text).replace(/\s*[:：]\s*$/, '');
 
         container.innerHTML = '';
 
@@ -563,6 +672,34 @@ class DatabaseAnimationEditor {
                     transform: translateY(-50%);
                     font-size: 9px;
                 }
+                /* Titles: the Database's section header (accent strip, styles.css .database-section-header),
+                   a panel's at 13px and a group's inside a panel at 12px. */
+                /* The band the Database's page list heads its sections with (.database-nav-section): accent
+                   strip, solid band, bottom border, capitals. The list's band is bg-toolbar on bg-surface; these
+                   panels are bg-panel, the toolbar's own colour in the dark themes, so the band here is bg-deep. */
+                .anim-editor-root .database-section-header { line-height: 1.3; background-color: var(--color-bg-deep); border-bottom: 1px solid var(--color-border); border-radius: 3px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--color-text); }
+                .anim-editor-root .anim-subhead { font-size: 12px; padding-top: 3px; padding-bottom: 3px; margin: 0 0 6px; }
+                .anim-editor-root .anim-group + .anim-group,
+                .anim-editor-root .anim-group + #animation-hdr-settings { border-top: 1px solid var(--color-border-subtle); padding-top: 8px; }
+                .anim-editor-root .anim-field-label { font-size: 11px; color: var(--color-text-muted); margin-bottom: 4px; }
+                .anim-editor-root .anim-axis { display: flex; align-items: center; gap: 4px; min-width: 0; }
+                .anim-editor-root .anim-axis > label { font-size: 11px; color: var(--color-text-muted); }
+                .anim-editor-root .anim-axis > input,
+                .anim-editor-root .anim-axis > .rr-number-stepper-auto { flex: 1; min-width: 0; width: 100%; }
+                /* Fields are the Database's own (.database-field-value: the panel's colour, an accent border, strong
+                   text; light themes in styles.css), sized for the page's narrow columns. */
+                .anim-editor-root .database-field-value { font-size: 12px; padding: 4px 6px; box-sizing: border-box; min-width: 0; }
+                .anim-editor-root .rr-number-stepper-auto:has(> .database-field-value) { font-size: 12px; }
+                .anim-editor-root .rr-number-stepper-auto > .database-field-value { padding: 4px 6px; }
+                .anim-editor-root input[type="checkbox"], .anim-editor-root input[type="radio"], .anim-editor-root input[type="range"] { accent-color: var(--color-accent-bright); }
+                /* The timings and frames lists: a well (bg-deep) of cards in the panel's colour, hovered and selected
+                   as the Database's record list is (bg-button; the accent tint with a strong accent border). */
+                .anim-editor-root #timings-list, .anim-editor-root #animation-frame-list { background: var(--color-bg-deep); border: 1px solid var(--color-border); border-radius: 3px; }
+                .anim-editor-root #animation-frame-list { padding: 4px; }
+                .anim-editor-root .anim-timing-entry, .anim-editor-root .animation-frame-item { background: var(--color-bg-panel); border: 1px solid var(--color-border); border-radius: 3px; color: var(--color-text); transition: background-color 0.15s, border-color 0.15s; }
+                .anim-editor-root .anim-timing-entry:hover, .anim-editor-root .animation-frame-item:hover { background: var(--color-bg-button); border-color: var(--color-accent-border); }
+                .anim-editor-root .anim-timing-entry[data-selected="true"], .anim-editor-root .animation-frame-item[data-selected="true"] { background: var(--color-accent-tint-15); border-color: var(--color-accent-border-strong); }
+                .anim-editor-root .animation-frame-item[data-selected="true"] { color: var(--color-accent-bright); font-weight: 600; }
                 .anim-editor-workspace {
                     display: flex;
                     flex: 1;
@@ -627,7 +764,7 @@ class DatabaseAnimationEditor {
                          here; its settings are in the Particle Effect panel. -->
                     ${isSpriteAnimation ? `
                     <div class="anim-editor-properties" style="min-width:180px;background:var(--color-bg-panel);border:1px solid var(--color-border);border-radius:3px;padding:6px;display:flex;flex-direction:column;">
-                        <div class="rr-db-fold-header" data-section-key="properties" style="font-size:11px;font-weight:600;margin-bottom:6px;color:var(--color-text);flex-shrink:0;">${tt('Properties')}</div>
+                        <div class="rr-db-fold-header database-section-header" data-section-key="properties" style="flex-shrink:0;">${tt('Properties')}</div>
                         <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;font-size:10px;flex:1;min-height:0;overflow-y:auto;padding-right:2px;">
                             ${isSpriteAnimation ? `
                                 ${[1, 2].map(slot => {
@@ -637,7 +774,7 @@ class DatabaseAnimationEditor {
                                 <div style="min-width:0;">
                                     <div style="color: var(--color-text-muted); margin-bottom: 4px; font-weight: 600;">${tt('Animation')} ${slot}</div>
                                     <div style="display: flex; gap: 4px; margin-bottom: 5px;">
-                                        <div id="anim${slot}-name-display" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:var(--color-bg-input-alt);padding:6px;border:1px solid var(--color-border-input);border-radius:2px;">${rrEscapeHtml(name)}</div>
+                                        <div id="anim${slot}-name-display" class="database-field-value" style="flex:1;min-width:0;overflow-wrap:anywhere;">${rrEscapeHtml(name)}</div>
                                         <button id="anim${slot}-pick-btn" style="padding: 4px 10px; background: var(--color-accent-tint-15); border: 1px solid var(--color-accent-border-mid); color: var(--color-accent-bright); border-radius: 3px; cursor: pointer; font-size: 11px; font-weight: 600; white-space: nowrap;">...</button>
                                     </div>
                                     <div style="display: flex; align-items: center; gap: 6px;">
@@ -656,7 +793,7 @@ class DatabaseAnimationEditor {
                                     </div>
                                     <div style="flex: 1; min-width: 0;">
                                         <div style="color: var(--color-text-muted); margin-bottom: 4px;">${tt('Frames')}</div>
-                                        <div style="background: var(--color-bg-input-alt); padding: 6px; border: 1px solid var(--color-border-input); border-radius: 2px; text-align: center; color: var(--color-text);" id="animation-frame-total">${animation.frames ? animation.frames.length : 0}</div>
+                                        <div class="database-field-value" style="text-align: center;" id="animation-frame-total">${animation.frames ? animation.frames.length : 0}</div>
                                     </div>
                                 </div>
                             ` : ''}
@@ -668,7 +805,7 @@ class DatabaseAnimationEditor {
                 <!-- Sprite Sheet Preview Row -->
                 ${isSpriteAnimation ? `
                     <div class="anim-sprite-sheet-panel" style="background:var(--color-bg-panel);border:1px solid var(--color-border);border-radius:3px;padding:6px;flex-shrink:0;">
-                        <div class="rr-db-fold-header" data-section-key="sprite-sheet" style="font-size:11px;font-weight:600;margin-bottom:4px;color:var(--color-text);">${tt('Sprite Sheet')}</div>
+                        <div class="rr-db-fold-header database-section-header" data-section-key="sprite-sheet">${tt('Sprite Sheet')}</div>
                         <div style="overflow-x: auto; overflow-y: hidden; background: var(--color-bg-deep); border: 1px solid var(--color-border-input); border-radius: 2px; padding: 2px;">
                             <canvas id="sprite-sheet-preview" style="display:block;image-rendering:pixelated;height:72px;"></canvas>
                         </div>
@@ -679,10 +816,10 @@ class DatabaseAnimationEditor {
                 <div class="anim-editor-main-row" style="display:flex;gap:8px;flex-wrap:nowrap;flex:1;min-height:0;">
                     <!-- Left: Frame Timeline or Particle Effect Controls -->
                     ${isSpriteAnimation ? `
-                    <div style="width:144px;min-width:144px;min-height:0;background:var(--color-bg-panel);border:1px solid var(--color-border);border-radius:3px;padding:6px;display:flex;flex-direction:column;">
-                        <div class="rr-db-fold-header" data-section-key="frames" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-                            <div style="font-size: 11px; font-weight: 600; color: var(--color-text);">${tt('Frames')}</div>
-                            <div style="display: flex; gap: 3px;">
+                    <div style="flex:0 0 auto;width:max-content;min-width:176px;min-height:0;background:var(--color-bg-panel);border:1px solid var(--color-border);border-radius:3px;padding:6px;display:flex;flex-direction:column;">
+                        <div class="rr-db-fold-header database-section-header" data-section-key="frames" style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                            <div style="white-space:nowrap;">${tt('Frames')}</div>
+                            <div style="display: flex; gap: 3px; flex-shrink: 0;">
                                 <button id="add-frame-btn" style="padding: 3px 6px; background: var(--color-success); border: 1px solid var(--color-success-border); color: var(--color-text-strong); border-radius: 2px; cursor: pointer; font-size: 9px;" title="${tt('Add Frame')}">+</button>
                                 <button id="remove-frame-btn" style="padding: 3px 6px; background: var(--color-danger); border: 1px solid var(--color-danger-border); color: var(--color-text); border-radius: 2px; cursor: pointer; font-size: 9px;" title="${tt('Remove Frame')}">-</button>
                                 <button id="fill-frames-btn" style="padding: 3px 6px; background: var(--color-bg-button); border: 1px solid var(--color-border-input); color: var(--color-text); border-radius: 2px; cursor: pointer; font-size: 9px;" title="${tt('Fill Frames from Sheet')}" aria-label="${tt('Fill Frames from Sheet')}">▦</button>
@@ -695,93 +832,74 @@ class DatabaseAnimationEditor {
                     ` : ''}
 
                     ${isEffekseer ? `
-                    <div style="width:248px;min-width:248px;min-height:0;overflow-y:auto;background:var(--color-bg-panel);border:1px solid var(--color-border);border-radius:3px;padding:8px;display:flex;flex-direction:column;gap:6px;">
-                        <div class="rr-db-fold-header" data-section-key="particle-effect" style="font-size: 11px; font-weight: 600; color: var(--color-text); margin-bottom: 2px;">${tt('Particle Effect')}</div>
+                    <div style="width:260px;min-width:260px;min-height:0;overflow-y:auto;background:var(--color-bg-panel);border:1px solid var(--color-border);border-radius:3px;padding:8px;display:flex;flex-direction:column;gap:8px;">
+                        <div class="rr-db-fold-header database-section-header" data-section-key="particle-effect" style="margin-bottom:0;">${tt('Particle Effect')}</div>
 
                         <!-- Effect File -->
-                        <div>
-                            <div style="font-size: 10px; color: var(--color-text-muted); margin-bottom: 4px;">${tt('Effect File:')}</div>
+                        <div class="anim-group">
+                            <div class="database-section-header anim-subhead" data-section-key="effect-file">${bare(tt('Effect File:'))}</div>
                             <div style="display: flex; gap: 6px; align-items: stretch;">
-                                <div id="effekseer-effect-name" style="flex: 1; background: var(--color-bg-input-alt); padding: 6px; border: 1px solid var(--color-border-input); border-radius: 2px; word-break: break-word; font-size: 11px; display: flex; align-items: center;">${rrEscapeHtml(animation.effectName || tt('None'))}</div>
-                                <button id="effekseer-pick-effect" style="padding: 6px 12px; background: var(--color-accent); border: 1px solid var(--color-accent); color: var(--color-accent-on); border-radius: 2px; cursor: pointer; font-size: 10px; white-space: nowrap;">${tt('Change...')}</button>
+                                <div id="effekseer-effect-name" class="database-field-value" style="flex: 1; word-break: break-word; display: flex; align-items: center;">${rrEscapeHtml(animation.effectName || tt('None'))}</div>
+                                <button id="effekseer-pick-effect" style="padding: 6px 12px; background: var(--color-accent); border: 1px solid var(--color-accent); color: var(--color-accent-on); border-radius: 2px; cursor: pointer; font-size: 11px; white-space: nowrap;">${tt('Change...')}</button>
                             </div>
                         </div>
 
-                        <!-- Display Type -->
-                        <div>
-                            <div style="font-size: 10px; color: var(--color-text-muted); margin-bottom: 4px;">${tt('Display Type:')}</div>
-                            <select id="effekseer-display-type" style="width: 100%; padding: 6px; background: var(--color-bg-input-alt); border: 1px solid var(--color-border-input); color: var(--color-text); border-radius: 2px; font-size: 11px;">
+                        <!-- Display Type, Scale and Speed -->
+                        <div class="anim-group">
+                            <div class="database-section-header anim-subhead" data-section-key="display-type">${bare(tt('Display Type:'))}</div>
+                            <select id="effekseer-display-type" class="database-field-value" style="width: 100%;">
                                 <option value="0" ${animation.displayType === 0 ? 'selected' : ''}>${tt('For each target')}</option>
                                 <option value="1" ${animation.displayType === 1 ? 'selected' : ''}>${tt('Center of all targets')}</option>
                                 <option value="2" ${animation.displayType === 2 ? 'selected' : ''}>${tt('Center of the screen')}</option>
                             </select>
-                            <label style="display: flex; align-items: center; gap: 4px; font-size: 10px; color: var(--color-text); cursor: pointer; margin-top: 6px;" title="${tt('Play the effect at the target\'s feet instead of its middle.')}">
+                            <label style="display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--color-text); cursor: pointer; margin-top: 6px;" title="${tt('Play the effect at the target\'s feet instead of its middle.')}">
                                 <input type="checkbox" id="effekseer-align-bottom" ${animation.alignBottom ? 'checked' : ''} style="cursor: pointer;">
                                 <span>${tt('Align Bottom')}</span>
                             </label>
-                        </div>
-
-                        <!-- Scale -->
-                        <div>
-                            <div style="font-size: 10px; color: var(--color-text-muted); margin-bottom: 4px;">${tt('Scale (%):')}</div>
-                            <input type="number" id="effekseer-scale" value="${animation.scale || 100}" min="1" max="1000" style="width: 100%; padding: 6px; background: var(--color-bg-input-alt); border: 1px solid var(--color-border-input); color: var(--color-text); border-radius: 2px; font-size: 11px;">
-                        </div>
-
-                        <!-- Speed -->
-                        <div>
-                            <div style="font-size: 10px; color: var(--color-text-muted); margin-bottom: 4px;">${tt('Speed (%):')}</div>
-                            <input type="number" id="effekseer-speed" value="${animation.speed || 100}" min="1" max="1000" style="width: 100%; padding: 6px; background: var(--color-bg-input-alt); border: 1px solid var(--color-border-input); color: var(--color-text); border-radius: 2px; font-size: 11px;">
-                        </div>
-
-                        <!-- Rotation -->
-                        <div>
-                            <div style="font-size: 10px; color: var(--color-text-muted); margin-bottom: 6px;">${tt('Rotation:')}</div>
-                            <div style="display: flex; flex-direction: column; gap: 6px;">
-                                <div style="display: flex; align-items: center; gap: 6px;">
-                                    <label style="font-size: 10px; color: var(--color-text-muted); min-width: 20px;">X:</label>
-                                    <input type="number" id="effekseer-rotation-x" value="${animation.rotation?.x || 0}" min="-360" max="360" style="flex: 1; padding: 4px; background: var(--color-bg-input-alt); border: 1px solid var(--color-border-input); color: var(--color-text); border-radius: 2px; font-size: 10px;">
+                            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px;">
+                                <div style="min-width: 0;">
+                                    <div class="anim-field-label">${tt('Scale (%):')}</div>
+                                    <input type="number" id="effekseer-scale" value="${animation.scale || 100}" min="1" max="1000" class="database-field-value" style="width: 100%;">
                                 </div>
-                                <div style="display: flex; align-items: center; gap: 6px;">
-                                    <label style="font-size: 10px; color: var(--color-text-muted); min-width: 20px;">Y:</label>
-                                    <input type="number" id="effekseer-rotation-y" value="${animation.rotation?.y || 0}" min="-360" max="360" style="flex: 1; padding: 4px; background: var(--color-bg-input-alt); border: 1px solid var(--color-border-input); color: var(--color-text); border-radius: 2px; font-size: 10px;">
-                                </div>
-                                <div style="display: flex; align-items: center; gap: 6px;">
-                                    <label style="font-size: 10px; color: var(--color-text-muted); min-width: 20px;">Z:</label>
-                                    <input type="number" id="effekseer-rotation-z" value="${animation.rotation?.z || 0}" min="-360" max="360" style="flex: 1; padding: 4px; background: var(--color-bg-input-alt); border: 1px solid var(--color-border-input); color: var(--color-text); border-radius: 2px; font-size: 10px;">
+                                <div style="min-width: 0;">
+                                    <div class="anim-field-label">${tt('Speed (%):')}</div>
+                                    <input type="number" id="effekseer-speed" value="${animation.speed || 100}" min="1" max="1000" class="database-field-value" style="width: 100%;">
                                 </div>
                             </div>
+                        </div>
+
+                        <!-- Rotation: the three angles and the 3D control -->
+                        <div class="anim-group">
+                            <div class="database-section-header anim-subhead" data-section-key="rotation">${bare(tt('Rotation:'))}</div>
+                            <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px;">
+                                <div class="anim-axis"><label for="effekseer-rotation-x">X</label><input type="number" id="effekseer-rotation-x" class="database-field-value" value="${animation.rotation?.x || 0}" min="-360" max="360"></div>
+                                <div class="anim-axis"><label for="effekseer-rotation-y">Y</label><input type="number" id="effekseer-rotation-y" class="database-field-value" value="${animation.rotation?.y || 0}" min="-360" max="360"></div>
+                                <div class="anim-axis"><label for="effekseer-rotation-z">Z</label><input type="number" id="effekseer-rotation-z" class="database-field-value" value="${animation.rotation?.z || 0}" min="-360" max="360"></div>
+                            </div>
+                            <div style="margin-top: 8px; display: flex; justify-content: center; align-items: center; background: var(--color-bg-base); border: 1px solid var(--color-border-input); border-radius: 4px; padding: 6px; overflow: hidden;" title="${tt('3D Rotation Control:')}">
+                                <canvas id="effekseer-rotation-sphere" width="120" height="120" style="cursor:grab;display:block;"></canvas>
+                            </div>
+                            <div style="font-size: 10px; color: var(--color-text-dim); margin-top: 3px; text-align: center;">${tt('Drag to rotate')}</div>
                         </div>
 
                         <!-- Offset -->
-                        <div>
-                            <div style="font-size: 10px; color: var(--color-text-muted); margin-bottom: 6px;">${tt('Offset:')}</div>
-                            <div style="display: flex; flex-direction: column; gap: 6px;">
-                                <div style="display: flex; align-items: center; gap: 6px;">
-                                    <label style="font-size: 10px; color: var(--color-text-muted); min-width: 20px;">X:</label>
-                                    <input type="number" id="effekseer-offset-x" value="${animation.offsetX || 0}" style="flex: 1; padding: 4px; background: var(--color-bg-input-alt); border: 1px solid var(--color-border-input); color: var(--color-text); border-radius: 2px; font-size: 10px;">
-                                </div>
-                                <div style="display: flex; align-items: center; gap: 6px;">
-                                    <label style="font-size: 10px; color: var(--color-text-muted); min-width: 20px;">Y:</label>
-                                    <input type="number" id="effekseer-offset-y" value="${animation.offsetY || 0}" style="flex: 1; padding: 4px; background: var(--color-bg-input-alt); border: 1px solid var(--color-border-input); color: var(--color-text); border-radius: 2px; font-size: 10px;">
-                                </div>
+                        <div class="anim-group">
+                            <div class="database-section-header anim-subhead" data-section-key="offset">${bare(tt('Offset:'))}</div>
+                            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;">
+                                <div class="anim-axis"><label for="effekseer-offset-x">X</label><input type="number" id="effekseer-offset-x" class="database-field-value" value="${animation.offsetX || 0}"></div>
+                                <div class="anim-axis"><label for="effekseer-offset-y">Y</label><input type="number" id="effekseer-offset-y" class="database-field-value" value="${animation.offsetY || 0}"></div>
                             </div>
                         </div>
 
-                        <!-- 3D Rotation Control -->
-                        <div>
-                            <div style="font-size: 10px; color: var(--color-text-muted); margin-bottom: 4px;">${tt('3D Rotation Control:')}</div>
-                            <div style="display: flex; justify-content: center; align-items: center; background: var(--color-bg-base); border: 1px solid var(--color-border-input); border-radius: 4px; padding: 6px; overflow: hidden;">
-                                <canvas id="effekseer-rotation-sphere" width="120" height="120" style="cursor:grab;display:block;"></canvas>
-                            </div>
-                            <div style="font-size: 9px; color: var(--color-text-dim); margin-top: 3px; text-align: center;">${tt('Drag to rotate')}</div>
-                        </div>
+                        <!-- HDR settings: the effect's .hdr.json, filled by _mountHdrSettings -->
+                        <div id="animation-hdr-settings" style="display:none;flex-direction:column;gap:6px;"></div>
                     </div>
                     ` : ''}
 
                     <!-- Right: Preview + Controls -->
                     <div class="anim-preview-column" style="flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;">
                         <div style="height:100%;min-height:0;overflow-y:auto;background:var(--color-bg-panel);border:1px solid var(--color-border);border-radius:3px;padding:8px;display:flex;flex-direction:column;box-sizing:border-box;">
-                            <div style="font-size:11px;font-weight:600;margin-bottom:4px;color:var(--color-text);">${tt('Preview')}</div>
+                            <div class="database-section-header" data-section-key="preview">${tt('Preview')}</div>
                             <div class="rr-dark-surface anim-preview-surface" style="display:flex;align-items:center;justify-content:center;background:var(--color-bg-deep);border:1px solid var(--color-border-input);position:relative;height:clamp(180px,30vh,420px);flex-shrink:0;">
                                 <canvas id="animation-preview-canvas" width="960" height="540" style="image-rendering: pixelated; max-width: 100%; max-height: 100%;"></canvas>
                                 ${!isSpriteAnimation && !isEffekseer ? `<div style="color: var(--color-text-muted); position: absolute;">${tt('No preview available')}</div>` : ''}
@@ -833,11 +951,11 @@ class DatabaseAnimationEditor {
 
                     <!-- Sound & Flash Timings stay independent of Properties and Preview height. -->
                     <aside class="anim-editor-timings" style="background:var(--color-bg-panel);border:1px solid var(--color-border);border-radius:3px;padding:6px;box-sizing:border-box;">
-                        <div class="rr-db-fold-header" data-section-key="timings" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-shrink:0;gap:8px;">
-                            <div style="font-size:11px;font-weight:600;color:var(--color-text);">${tt('SE & Flash Timings')}</div>
+                        <div class="rr-db-fold-header database-section-header" data-section-key="timings" style="display:flex;justify-content:space-between;align-items:center;flex-shrink:0;gap:8px;">
+                            <div>${tt('SE & Flash Timings')}</div>
                             <button id="add-timing-btn" style="padding:4px 8px;background:var(--color-success);border:1px solid var(--color-success-border);color:var(--color-text-strong);border-radius:2px;cursor:pointer;font-size:10px;">+ ${tt('Add')}</button>
                         </div>
-                        <div id="timings-list" style="flex:1;min-height:0;overflow-y:auto;background:var(--color-bg-input-alt);border:1px solid var(--color-border-input);border-radius:2px;padding:6px;">
+                        <div id="timings-list" style="flex:1;min-height:0;overflow-y:auto;padding:6px;">
                             <div style="font-size:10px;color:var(--color-text-muted);padding:6px;">${tt('No timings added')}</div>
                         </div>
                     </aside>
@@ -1602,10 +1720,8 @@ class DatabaseAnimationEditor {
             const timingEntry = document.createElement('div');
             timingEntry.className = 'anim-timing-entry';
             timingEntry.dataset.timingIndex = index;
+            timingEntry.dataset.selected = isSelected ? 'true' : 'false';
             timingEntry.style.cssText = `
-                background: ${isSelected ? 'var(--color-accent-tint-25)' : 'var(--color-bg-input)'};
-                border: 1px solid ${isSelected ? 'var(--color-accent-border-strong)' : 'var(--color-border-input)'};
-                border-radius: 2px;
                 padding: 6px 8px;
                 margin-bottom: 4px;
                 font-size: 10px;
@@ -1655,7 +1771,7 @@ class DatabaseAnimationEditor {
             const mutedColor = isSelected ? 'var(--color-text-strong)' : 'var(--color-text-muted)';
             timingEntry.innerHTML = `
                 <div style="font-weight:600;color:${frameLabelColor};font-size:12px;">${tt('Frame')} ${(Number(timing.frame) || 0) + DatabaseAnimationEditor.timingFrameBase(animation)}</div>
-                <div style="grid-column:1 / -1;color:${textColor};font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"><strong>${tt('SE:')}</strong> ${rrEscapeHtml(seInfo)}</div>
+                <div style="grid-column:1 / -1;color:${textColor};font-size:11px;overflow-wrap:anywhere;"><strong>${tt('SE:')}</strong> ${rrEscapeHtml(seInfo)}</div>
                 <div style="grid-column:1 / -1;display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11px;">
                     <span style="color: ${textColor};"><strong>${tt('Flash:')}</strong> ${flashTypeName}</span>
                     ${flashScope !== 0 ? `
@@ -1977,12 +2093,12 @@ class DatabaseAnimationEditor {
                     <div style="display: flex; gap: 16px; margin-bottom: 20px;">
                         <div style="flex: 0 0 100px;">
                             <div style="font-size: 12px; color: var(--color-text-muted); margin-bottom: 6px;">${tt('Frame:')}</div>
-                            <input type="number" id="timing-frame" min="0" value="0" style="width: 100%; padding: 8px; background: var(--color-bg-input-alt); border: 1px solid var(--color-border-input); color: var(--color-text); border-radius: 3px; font-size: 12px;">
+                            <input type="number" id="timing-frame" min="0" value="0" class="database-field-value" style="width: 100%; box-sizing: border-box; font-size: 12px;">
                         </div>
                         <div style="flex: 1;">
                             <div style="font-size: 12px; color: var(--color-text-muted); margin-bottom: 6px;">${tt('SE:')}</div>
                             <div style="display: flex; gap: 8px; margin-bottom: 8px;">
-                                <input type="text" id="timing-se-name" readonly value="${tt('None')}" style="flex: 1; padding: 8px; background: var(--color-bg-input-alt); border: 1px solid var(--color-border-input); color: var(--color-text); border-radius: 3px; font-size: 12px;">
+                                <input type="text" id="timing-se-name" readonly value="${tt('None')}" class="database-field-value" style="flex: 1; min-width: 0; font-size: 12px; background-color: var(--color-bg-panel); color: var(--color-text-strong);">
                                 <button id="timing-se-pick" class="rr-btn-secondary" style="display: inline-flex; align-items: center; gap: 6px; font-size: 11px;">
                                     <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                                         <path d="M2 6h3l4-3.5v11L5 10H2z" fill="currentColor"/>
@@ -1995,17 +2111,17 @@ class DatabaseAnimationEditor {
                             <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 12px; align-items: center;">
                                 <div style="display: flex; align-items: center; gap: 6px; flex: 1;">
                                     <span style="font-size: 11px; color: var(--color-text-muted); white-space: nowrap;">${tt('Vol:')}</span>
-                                    <input type="range" id="timing-se-volume" min="0" max="100" value="90" style="flex: 1;">
+                                    <input type="range" id="timing-se-volume" min="0" max="100" value="90" style="accent-color: var(--color-accent-bright); flex: 1;">
                                     <span id="timing-se-volume-value" style="font-size: 11px; color: var(--color-text); min-width: 28px; text-align: right;">90</span>
                                 </div>
                                 <div style="display: flex; align-items: center; gap: 6px; flex: 1;">
                                     <span style="font-size: 11px; color: var(--color-text-muted); white-space: nowrap;">${tt('Pitch:')}</span>
-                                    <input type="range" id="timing-se-pitch" min="50" max="150" value="100" style="flex: 1;">
+                                    <input type="range" id="timing-se-pitch" min="50" max="150" value="100" style="accent-color: var(--color-accent-bright); flex: 1;">
                                     <span id="timing-se-pitch-value" style="font-size: 11px; color: var(--color-text); min-width: 28px; text-align: right;">100</span>
                                 </div>
                                 <div style="display: flex; align-items: center; gap: 6px; flex: 1;">
                                     <span style="font-size: 11px; color: var(--color-text-muted); white-space: nowrap;">${tt('Pan:')}</span>
-                                    <input type="range" id="timing-se-pan" min="-100" max="100" value="0" style="flex: 1;">
+                                    <input type="range" id="timing-se-pan" min="-100" max="100" value="0" style="accent-color: var(--color-accent-bright); flex: 1;">
                                     <span id="timing-se-pan-value" style="font-size: 11px; color: var(--color-text); min-width: 28px; text-align: right;">0</span>
                                 </div>
                                 <button id="timing-se-preview" style="padding: 4px 10px; background: var(--color-bg-panel); border: 1px solid var(--color-border-input); color: var(--color-text); border-radius: 3px; cursor: pointer; font-size: 11px;">&#9654; ${tt('Preview')}</button>
@@ -2020,16 +2136,16 @@ class DatabaseAnimationEditor {
                         <!-- Flash Type Radio Buttons -->
                         <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 16px;">
                             <label style="display: flex; align-items: center; gap: 6px; color: var(--color-text); font-size: 11px; cursor: pointer;">
-                                <input type="radio" name="flash-type" value="0" checked style="cursor: pointer;"> ${tt('None')}
+                                <input type="radio" name="flash-type" value="0" checked style="accent-color: var(--color-accent-bright); cursor: pointer;"> ${tt('None')}
                             </label>
                             <label style="display: flex; align-items: center; gap: 6px; color: var(--color-text); font-size: 11px; cursor: pointer;">
-                                <input type="radio" name="flash-type" value="1" style="cursor: pointer;"> ${tt('Target')}
+                                <input type="radio" name="flash-type" value="1" style="accent-color: var(--color-accent-bright); cursor: pointer;"> ${tt('Target')}
                             </label>
                             <label style="display: flex; align-items: center; gap: 6px; color: var(--color-text); font-size: 11px; cursor: pointer;">
-                                <input type="radio" name="flash-type" value="2" style="cursor: pointer;"> ${tt('Screen')}
+                                <input type="radio" name="flash-type" value="2" style="accent-color: var(--color-accent-bright); cursor: pointer;"> ${tt('Screen')}
                             </label>
                             <label style="display: flex; align-items: center; gap: 6px; color: var(--color-text); font-size: 11px; cursor: pointer;">
-                                <input type="radio" name="flash-type" value="3" style="cursor: pointer;"> ${tt('Hide Target')}
+                                <input type="radio" name="flash-type" value="3" style="accent-color: var(--color-accent-bright); cursor: pointer;"> ${tt('Hide Target')}
                             </label>
                         </div>
 
@@ -2041,7 +2157,7 @@ class DatabaseAnimationEditor {
                                         <span style="font-size: 11px; color: var(--color-text-muted);">${tt(color)}:</span>
                                         <span id="timing-${color.toLowerCase()}-value" style="font-size: 11px; color: var(--color-text);">0</span>
                                     </div>
-                                    <input type="range" id="timing-${color.toLowerCase()}" min="0" max="255" value="0" style="width: 100%;">
+                                    <input type="range" id="timing-${color.toLowerCase()}" min="0" max="255" value="0" style="accent-color: var(--color-accent-bright); width: 100%;">
                                 </div>
                             `).join('')}
                         </div>
@@ -3836,10 +3952,7 @@ class DatabaseAnimationEditor {
             items.forEach(item => {
                 const idx = parseInt(item.dataset.frameIndex);
                 const isSel = selectedFrameIndices.has(idx);
-                item.style.background = isSel ? 'var(--color-accent-tint-30)' : 'var(--color-bg-input-alt)';
-                item.style.border = isSel ? '1px solid var(--color-accent-border-strong)' : '1px solid var(--color-border-input)';
-                item.style.color = isSel ? 'var(--color-accent-bright)' : 'var(--color-text)';
-                item.style.fontWeight = isSel ? '600' : 'normal';
+                item.dataset.selected = isSel ? 'true' : 'false';
             });
         };
 
@@ -3855,7 +3968,7 @@ class DatabaseAnimationEditor {
                 const frameItem = document.createElement('div');
                 frameItem.className = 'animation-frame-item';
                 frameItem.dataset.frameIndex = index;
-                frameItem.style.cssText = 'padding: 8px 10px; background: var(--color-bg-input-alt); border: 1px solid var(--color-border-input); border-radius: 3px; cursor: pointer; font-size: 12px; font-weight: 600; transition: all 0.15s;';
+                frameItem.style.cssText = 'padding: 7px 10px; cursor: pointer; font-size: 12px;';
                 frameItem.textContent = `${tt('Frame')} ${index + 1}`;
 
                 frameItem.addEventListener('click', (e) => {
@@ -3888,17 +4001,6 @@ class DatabaseAnimationEditor {
                     currentFrame = index;
                     renderStaticFrame(index);
                     refreshFrameHighlights();
-                });
-
-                frameItem.addEventListener('mouseenter', () => {
-                    if (!selectedFrameIndices.has(parseInt(frameItem.dataset.frameIndex))) {
-                        frameItem.style.background = '#4a4a4a';
-                    }
-                });
-                frameItem.addEventListener('mouseleave', () => {
-                    if (!selectedFrameIndices.has(parseInt(frameItem.dataset.frameIndex))) {
-                        frameItem.style.background = 'var(--color-bg-input-alt)';
-                    }
                 });
 
                 frameList.appendChild(frameItem);
@@ -4315,9 +4417,13 @@ class DatabaseAnimationEditor {
             };
             showHdrToggle(false);
 
+            // Unsaved HDR settings that the game would accept preview in place of the file.
+            const draft = editorSelf._hdrDrafts.get(RR_hdrSidecarPath(effectPath));
+            const unsaved = draft && RRHdrSettingsPanel.dirty(draft)
+                && !RRHdrSidecar.check(draft.working, animation.effectName).length ? draft.working : null;
             try {
                 effect = RRHdrPreview.load(effekseerContext, gl, effectPath, 1.0, onLoad, onError,
-                    { width: canvas.width, height: canvas.height }, { off: hdrOff });
+                    { width: canvas.width, height: canvas.height }, { off: hdrOff, sidecar: unsaved });
                 showHdrToggle(!!(effect?.rrHdr || (effect?.rrHdrTwin && hdrOff)));
                 if (effect?.rrHdr) {
                     showHdrNote(tt('HDR effect: previewed in HDR, with its bloom and grade.'));
@@ -4685,9 +4791,7 @@ class DatabaseAnimationEditor {
 
         // Switching HDR reloads the effect as itself or as its twin, and plays
         // it again if it was playing.
-        const hdrToggle = document.getElementById('animation-hdr-toggle');
-        if (hdrToggle) hdrToggle.addEventListener('change', () => {
-            DatabaseAnimationEditor._setHdrPreviewOff(!hdrToggle.checked);
+        const reloadEffect = () => {
             if (!effekseerContext) return;
             const resume = isPlaying;
             stop();
@@ -4698,6 +4802,19 @@ class DatabaseAnimationEditor {
             playBtn.style.opacity = '0.5';
             playAfterLoad = resume;
             loadEffect();
+        };
+        const hdrToggle = document.getElementById('animation-hdr-toggle');
+        if (hdrToggle) hdrToggle.addEventListener('change', () => {
+            DatabaseAnimationEditor._setHdrPreviewOff(!hdrToggle.checked);
+            reloadEffect();
+        });
+
+        // The HDR settings panel: bloom edits change the playing effect's
+        // settings in place (the renderer reads them every frame); a new twin
+        // or companion, or an effect the file had kept from loading, reloads.
+        this._mountHdrSettings(animation, (sidecar, { reload }) => {
+            if (reload || !effect || (!effect.rrHdr && !effect.rrHdrTwin)) { reloadEffect(); return; }
+            if (effect.rrHdr) effect.rrHdr.sidecar = sidecar;
         });
 
         // Store stop function for cleanup when switching animations

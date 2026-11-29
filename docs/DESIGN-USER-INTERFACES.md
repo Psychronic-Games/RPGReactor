@@ -24,6 +24,7 @@ The **Presentation** sets what kind of interface a record is.
 | **Battle HUD** | Drawn over Classic battles. See [Battle HUD](#battle-hud) |
 | **Tactical Battle HUD** | Drawn over the map during Tactical battles. See [Tactical Battle HUD](#tactical-battle-hud) |
 | **Action Battle HUD**, **First Person Battle HUD** | Drawn during battles of those modes. See [Action and First Person Battle HUDs](#action-and-first-person-battle-huds) |
+| **Flight HUD** | Drawn over the map while the player flies a vehicle, in a battle or out of one. See [Flight HUD](#flight-hud) |
 | **Victory** | Shown after a won battle. See [Victory](#victory) |
 
 ## Opening an interface
@@ -75,7 +76,7 @@ Script and condition fields can be resized. **Expand Script** opens a larger edi
 
 ## Stock layouts
 
-A project with no `data/UserInterfaces.json` is offered seventeen ready-made records that copy the stock screens. They are built from the project's screen size, terms, title art, menu settings and starting party, and you can edit them like any other record.
+A project with no `data/UserInterfaces.json` is offered eighteen ready-made records that copy the stock screens. They are built from the project's screen size, terms, title art, menu settings and starting party, and you can edit them like any other record.
 
 | ID | Layout | Role |
 | ---: | --- | --- |
@@ -96,6 +97,7 @@ A project with no `data/UserInterfaces.json` is offered seventeen ready-made rec
 | 15 | Action Battle | Action Battle |
 | 16 | First Person Battle | First Person Battle |
 | 17 | Victory | Victory (the game shows it only once it is bound) |
+| 18 | Flight HUD | Flight |
 
 A project that already has `UserInterfaces.json` is not rewritten. **Stock Layout** in the Layers panel replaces any record's layers with one of these layouts, in one undo step.
 
@@ -461,6 +463,21 @@ Nodes:
 
 The canvas draws these with the same code as the game.
 
+## Flight HUD
+
+A record with the **Flight HUD** presentation, bound as **Flight** in **Use As**, is drawn over the map while the player flies a vehicle freely, in an air battle or out of one. It takes the place of the Action HUD and of the flight's own sights. With none bound, the game shows the stock layout: the reticle in the middle, the hull lower left, the radar lower right with the weapons over it, and the target panel on top.
+
+Nodes:
+
+- **Reticle**: the nose mark in the middle of the screen, where the vehicle is heading, and the aim cursor the mouse moves. The guns aim at the cursor, and the further out it is, the faster the vehicle turns. The cursor works like the Action HUD's crosshair: it opens to the guns' spread, turns to **Over a target** color over an enemy craft, shows ticks on a hit and longer red ticks with a ring on a kill, and dims with a ring that fills while the guns reload. Each part has its own box. **Cursor reach** sets how far the cursor can go, as a share of the screen. The node's own position is not used: the marks are always at the middle.
+- **Weapons**: a row for each weapon the guns fire, drawn like the Action HUD's Weapon node: its icon and name (with "×2" when two guns fire it), the rounds left in their magazines (round by round for a small magazine), and the reload. A weapon that is equipped but that no gun fires is shown dimmed.
+- **Hull and Flight**: the vehicle's name and HP (its MP and TP where it has them), then its speed, throttle and height. Each part can be turned off, and the three labels can be reworded under **Words**.
+- **Targets**: corners round each enemy craft in view with its HP bar and distance under them, arrows at the edge of the screen for those out of view, and the lead mark, where to aim for the shots to meet the target. The target is the enemy nearest the aim cursor; the node itself is the target panel with its name, HP and distance. **Mark craft that are not enemies** marks the other vehicles too.
+- **Radar**: the craft round the vehicle in three dimensions. **Style**: a tilted disc with a line from each craft down to the disc's plane, a globe, or a flat scope seen from above, where a tick shows whether a craft is above or below. **Range** is in tiles. **Turns** sets whether the radar turns with the vehicle's heading or keeps north up. Each side has its own color (enemies, allies, other craft, props). **Props and scenery** shows the map's placed models, such as asteroids, on maps with no ground or on every map. **Map edges and the ways up and down** draws each map edge in range (in the exit color where it leads to another map) and a ring at the height where the map above or below begins. The radar is drawn in the largest square that fits the node.
+- **Damage Marks** (the low-HP edge, from the vehicle's HP) and **Action Text** (the battle's objective, and who fell).
+
+The canvas draws these with the same code as the game, round a sample vehicle with enemies near it.
+
 ## Victory
 
 A record with the **Victory** presentation, bound as **Victory** in **Use As**, is shown after a won battle: over the battle scene of a Classic battle, or over the map for a battle fought on it. It has three pages:
@@ -499,9 +516,10 @@ The game's own functions give the rewards, and each actor is read before and aft
 | Tactical Battle | `reactorTacticalInterfaceId` |
 | Action Battle | `reactorActionInterfaceId` |
 | First Person Battle | `reactorFirstPersonInterfaceId` |
+| Flight | `reactorFlightInterfaceId` |
 | Victory | `reactorVictoryInterfaceId` |
 
-A record's presentation is its `mode`: `scene`, `overlay`, `battle`, `tactical`, `action`, `firstPerson` or `victory`. Older data with `mode: "fight"` or `reactorFightInterfaceId` is read as Tactical. A record also stores `design: { width, height }`, the screen it was designed for.
+A record's presentation is its `mode`: `scene`, `overlay`, `battle`, `tactical`, `action`, `firstPerson`, `flight` or `victory`. Older data with `mode: "fight"` or `reactorFightInterfaceId` is read as Tactical. A record also stores `design: { width, height }`, the screen it was designed for.
 
 Some node keys you may meet in the JSON:
 

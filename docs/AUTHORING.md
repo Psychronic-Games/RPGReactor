@@ -344,9 +344,42 @@ Vehicles work on 2D and 3D maps; give a vehicle a character sprite for 2D.
 
 **Several of one vehicle.** **+ Add Another** under Starting Position adds a copy with its own start and facing; **Delete** removes a row (deleting the first row moves the next row's vehicle up; with no other row the vehicle is left unplaced). Each copy is its own vehicle in the game (place, condition, equipment), named in commands as "Motorcycle 2".
 
-**Where the rider sits.** In **Database › 3D Models**, choose **Vehicle rider** in the **Rig** tool. Drag the five dots (Seat, Left and Right grip, Left and Right footrest; sides mirror) onto the model and click **Save rider**. Without them a rider is seated by the model's shape and kind.
+**Where the rider sits.** In **Database › 3D Models**, choose **Vehicle rider** in the **Rig** tool. The model shows see-through. Click a dot (Seat, Left and Right grip, Left and Right footrest) and drag its arrows, or type its **X**, **Y** and **Z**; **Mirror sides** moves the other side's dot with it. **+** adds a passenger seat and the seat list switches between seats; followers sit in the passenger seats in party order, and those past the last seat ride unseen. Click **Save rider**. Without seats a rider is seated by the model's shape and kind.
+
+**Which end is the front.** Models from the Prop Builder name their front. For another model, set the front and back marks in the model picker when you choose it on the Vehicles page: the vehicle drives and flies from the back mark toward the front mark.
 
 **Rider.** **Automatic** seats the rider when the model has a seat, otherwise as the type does (a tank, airship or shuttle keeps its rider inside). **On the seat** and **Inside the vehicle** force one. A figure whose rig lacks named hips, arms and legs stands in the seat.
+
+**Flying vehicles.** A vehicle whose **Travel** is **Air** flies. Where the camera looks down on it (top-down, isometric, fixed views) it keeps its **Flight height** over the ground; **Space** raises it and **Ctrl** lowers it. With the camera behind it (third or first person) and **Free flight** ticked, it hovers and flies:
+
+| | Keyboard and mouse | Controller |
+| --- | --- | --- |
+| Throttle | **W** | Left stick forward |
+| Brake, then reverse while hovering | **S** | Left stick back, left trigger |
+| Steer | Mouse: move the aim cursor | Right stick |
+| Roll in flight, turn while hovering | **A**, **D** | Left stick across |
+| Rise, come down | **Space**, **Ctrl** or **C** | RB, LB |
+
+The mouse moves an aim cursor on screen and the craft turns toward it: the further the cursor is from the middle, the faster it turns, and it keeps turning until the cursor is brought back. Every turn eases in and out. Slow, it hovers and stays level. Past about a third of its top speed it flies: it banks into its turns, and let go of A and D it rolls back level. Hold the nose up for a loop, or a roll for a barrel roll. Diving gains speed; climbing loses it. Reverse needs a **Reverse** speed in its handling.
+
+- It flies on into a neighboring map over the border, at its height, as a vehicle drives on, and up or down into a map set over or under this one (**Beyond the Border › Above and Below**).
+- It lands where it comes down slow and level, and crashes (stops, level, throttle closed) where it hits the ground steep, fast or on its side. **Escape** closes the throttle, sets it down and gets off.
+
+**Ceiling** is the highest it flies over the ground, **Climb** how fast Space and Ctrl raise and lower it, **Pitch rate** and **Roll rate** how fast it turns in flight, and **Invert pitch** turns the right stick round. The shuttle kind flies freely by default; the airship keeps its height. In a web build, prefer **C**: browsers close the tab on Ctrl+W.
+
+**Space and open sky.** A map marked as space (`"space": true` in its 3D settings) has no gravity, no ground to meet and no ceiling. A map with no ground (`"noGround": true`) keeps gravity but has nothing to land on: a sky between a landscape and space. Nobody gets off on either. Between two maps set over each other in **Beyond the Border › Above and Below**, a level marked as open sky (`"sky": true`) has nothing between them: the other map is drawn whole, and the craft flies into it without a fade. On a map with no ground a placed model's **Lift** can go below 0, so a planet can hang under an orbit; seen from a map below, models under the floor of the map above are not drawn.
+
+In the sample project, fly the Shuttle up from Open Road: Lake: through **Sky**, a map of clouds, and on into **Orbit**, over a planet among asteroids, where the Raider waits. Flying back down brings it home. The planet, asteroids and clouds are props from the Prop Builder's **Space** section.
+
+**Guns, enemy craft and dogfights.** In free flight a vehicle fires its weapons while the left mouse button (a controller's right trigger) is held, toward the aim cursor, with the normal battle damage of its attack. Craft that meet push apart, and both take damage by how fast they met: head-on at full speed, about a third of their HP.
+
+When an enemy craft takes off, a battle on the map begins, fought in the air as an Action battle while you fly; in a project whose map battles are Classic or Tactical it is still fought this way. Every enemy down is a victory with the pilots' EXP, gold and drops. If your craft is shot down it explodes and the battle is lost: Game Over, or the battle's lose branch where it allows losing. Flying more than 150 tiles from every enemy for three seconds, or off the map over its border or into a map above or below, escapes a battle that allows escape.
+
+- **Weapons:** equip them on the vehicle in **Database › Vehicles** like any equipment. A weapon's **Action and First Person Battles** card sets its fire rate, spread, magazine, reload and projectile (bolts, bullets, arrows or rockets, each its own speed), its **Range** how far its shots reach, and its attack **Animation** the sound of each shot.
+- **Hardpoints:** where each weapon is mounted and fires from. In **Database › 3D Models › Rig › Vehicle rider**, switch to **Hardpoints**, add one with **+**, move it with the arrows and choose its **Slot**: the equipment slot of the vehicle's class whose weapon goes there. The weapon's 3D model is drawn at its hardpoint. Without hardpoints, the vehicle's weapons fire from either side of the nose. Vehicles from the Prop Builder come with their hardpoints.
+- **Enemy craft:** place a flying vehicle as an event and set its **In battle** row to **Enemy**, choosing the enemy that pilots it. It takes off when the player flies within 120 tiles and dogfights. Its HP, EXP, gold and drops are its pilot's.
+
+The sample project's Shuttle and Raider use the **Shuttle** class (two weapon slots and an engine) and carry **Railgun Cannons**; the Raider waits in Orbit.
 
 **An event as a vehicle.** In the Event Editor's top band, **Vehicle** makes the event a vehicle of the Vehicles page (**None** removes it) and **Heading** sets its facing. A page with no picture wears the vehicle's own. OK boards it; an event with commands of its own is boarded by **Get On Reactor Vehicle**, so its commands still run. A Starting Position and a vehicle event are the two ways to put a vehicle on a map; use one, not both, for one vehicle.
 

@@ -1908,10 +1908,16 @@
     // The stock functions, with the formation and the orders in them. A game
     // with neither runs the stock code alone.
 
+    /** A follower seated in a passenger seat of the vehicle the leader rides (ReactorVehicles, `_rrPassenger`). */
+    const passenger = function(follower) {
+        return follower._rrPassenger > 0 && !!follower._rrAboard && $gamePlayer._vehicleType === "reactor";
+    };
+
     /** Told to hide, or aboard with the leader and its fade over: not in a battle on the map, where it is a unit and has a body. */
     const unseen = function(follower) {
         // (Aboard a vehicle of its own, behind the leader's, it is seen riding it.)
-        return (!!follower._rrHidden || (!!follower._rrAboard && !follower._rrSeated && !(follower._rrLeave > 0))) && !fightHere();
+        // (Seated in a passenger seat of the leader's vehicle, it is seen there.)
+        return (!!follower._rrHidden || (!!follower._rrAboard && !follower._rrSeated && !(follower._rrLeave > 0) && !passenger(follower))) && !fightHere();
     };
 
     const stockVisible = Game_Follower.prototype.isVisible;
@@ -1952,6 +1958,8 @@
             this._rrLeave--;
             this.setOpacity(Math.round($gamePlayer.opacity() * this._rrLeave / Game_Followers.APPEAR_FRAMES));
         }
+        // Seated as a passenger it is seen whole, whatever fade the boarding began.
+        if (passenger(this) && this.opacity() !== $gamePlayer.opacity()) { this._rrLeave = 0; this.setOpacity($gamePlayer.opacity()); }
     };
 
     const stockChase = Game_Follower.prototype.chaseCharacter;

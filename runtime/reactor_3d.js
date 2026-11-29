@@ -2821,7 +2821,7 @@ Reactor3D.ShaderWarmup = {
                 // A picture over this machine's cap is resampled as it is decoded, off the main thread:
                 // a model's sheet (Reactor3D.textureCap) and, on a low-memory machine, a scene picture.
                 const own = texture.userData.rrTextureCap > 0 ? texture.userData.rrTextureCap : Infinity;
-                const cap = texture.userData.rrModelTexture && typeof Reactor3D.textureCap === "function" ? Math.min(Reactor3D.textureCap(), own)
+                const cap = texture.userData.rrModelTexture && typeof Reactor3D.textureCap === "function" ? (typeof Reactor3D.modelCap === "function" ? Reactor3D.modelCap(own) : Math.min(Reactor3D.textureCap(), own))
                     : texture.userData.rrScenePicture ? Reactor3D.ScenePictures.cap() : 0;
                 const wide = image.naturalWidth || 0, tall = image.naturalHeight || 0;
                 if (cap > 0 && Math.max(wide, tall) > cap) {
@@ -8834,7 +8834,13 @@ Reactor3D.MapScene.prototype.addSkyImage = function(sky, bitmap, tileSize) {
                 "\t}",
                 "\tif (!rrSkyOpen) discard;",
                 "}",
-                "\t#include <map_fragment>"
+                "\t#include <map_fragment>",
+                // Straight up and down the picture's edges meet in a point (a star of streaks): there it fades into
+                // its own colour far blurred, the average of the sky round it.
+                "#ifdef USE_MAP",
+                "\tfloat rrPole = smoothstep(0.62, 0.93, abs(normalize(vRRSkyAt - cameraPosition).y));",
+                "\tif (rrPole > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(map, vMapUv, 12.0).rgb, rrPole);",
+                "#endif"
             ].join("\n"));
         }
     };
@@ -12526,7 +12532,9 @@ Reactor3D.renderBlocker = function(mapData) {
     const held = new Set();
     const KEYS = {
         KeyW: "forward", ArrowUp: "forward", KeyS: "back", ArrowDown: "back",
-        KeyA: "left", ArrowLeft: "left", KeyD: "right", ArrowRight: "right"
+        KeyA: "left", ArrowLeft: "left", KeyD: "right", ArrowRight: "right",
+        // A flying vehicle comes down on Ctrl, or C, as a shooter crouches (it rises on Jump).
+        ControlLeft: "descend", ControlRight: "descend", KeyC: "descend"
     };
 
     function isRelativeMode(mode) {

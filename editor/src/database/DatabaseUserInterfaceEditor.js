@@ -9,6 +9,7 @@ class DatabaseUserInterfaceEditor {
     static get NODE_TYPES() { return ['box', 'image', 'text', 'button', 'list', 'gauge', 'input', 'battleWindow', 'battleCursor',
         'fightUnit', 'fightTurnOrder', 'fightInfo', 'fightWindow',
         'actionCrosshair', 'actionVitals', 'actionWeapon', 'actionHotbar', 'actionTarget', 'actionBars', 'actionDamage', 'actionInfo',
+        'flightReticle', 'flightHull', 'flightTargets', 'flightRadar', 'flightWeapons',
         'victoryParty', 'victoryLevels', 'victoryRewards', 'victoryText']; }
     /** The Victory interface's shared half (the same file the game runs): node settings, pages and drawing. */
     static victoryHud() {
@@ -54,14 +55,22 @@ class DatabaseUserInterfaceEditor {
         }
         return node;
     }
-    /** The Action and First Person battle HUD's shared half (the same file the game runs). */
+    /** The Action, First Person and Flight HUD's shared half (the same file the game runs). */
     static actionHud() {
         if (typeof ReactorActionHud !== 'undefined') return ReactorActionHud;
         try { return require('../utils/ActionHud.js'); } catch (error) { return null; }
     }
-    static isActionNode(type) { return typeof type === 'string' && type.startsWith('action') && DatabaseUserInterfaceEditor.NODE_TYPES.includes(type); }
-    /** The presentations that are a battle's HUD or its Victory interface: each fills the role of its own name and no other. */
-    static get HUD_MODES() { return ['battle', 'tactical', 'action', 'firstPerson', 'victory']; }
+    /** An Action or Flight HUD node: its settings and drawing are the shared file's. */
+    static isActionNode(type) { return typeof type === 'string' && (type.startsWith('action') || type.startsWith('flight')) && DatabaseUserInterfaceEditor.NODE_TYPES.includes(type); }
+    static isFlightNode(type) { return typeof type === 'string' && type.startsWith('flight') && DatabaseUserInterfaceEditor.NODE_TYPES.includes(type); }
+    /** Whether a node draws in a record of a presentation: the Action nodes in an Action or First Person HUD, the Flight ones (with Damage Marks and Action Text) in a Flight HUD. */
+    static actionFitsMode(type, mode) {
+        const hud = DatabaseUserInterfaceEditor.actionHud();
+        if (hud && hud.fitsMode) return hud.fitsMode(type, mode);
+        return mode === 'action' || mode === 'firstPerson';
+    }
+    /** The presentations that are a battle's HUD, the Flight HUD or the Victory interface: each fills the role of its own name and no other. */
+    static get HUD_MODES() { return ['battle', 'tactical', 'action', 'firstPerson', 'flight', 'victory']; }
     /** The map battle HUD's shared half (the same file the game runs): node settings, layout and drawing. */
     static fightHud() {
         if (typeof ReactorFightHud !== 'undefined') return ReactorFightHud;
@@ -149,6 +158,7 @@ class DatabaseUserInterfaceEditor {
             ['tactical', 'Tactical Battle', 'reactorTacticalInterfaceId'],
             ['action', 'Action Battle', 'reactorActionInterfaceId'],
             ['firstPerson', 'First Person Battle', 'reactorFirstPersonInterfaceId'],
+            ['flight', 'Flight', 'reactorFlightInterfaceId'],
             ['victory', 'Victory', 'reactorVictoryInterfaceId']
         ];
     }
@@ -548,7 +558,7 @@ class DatabaseUserInterfaceEditor {
         const legacyCoordinates = entry.coordinateSpace !== 'screen';
         if (typeof entry.name !== 'string') entry.name = '';
         if (entry.mode === 'fight') entry.mode = 'tactical';
-        if (!['scene', 'overlay', 'battle', 'tactical', 'action', 'firstPerson', 'victory'].includes(entry.mode)) entry.mode = 'scene';
+        if (!['scene', 'overlay', 'battle', 'tactical', 'action', 'firstPerson', 'flight', 'victory'].includes(entry.mode)) entry.mode = 'scene';
         // The screen the record's numbers are written for. One without it was made at the project's size.
         const made = DatabaseUserInterfaceEditor.designOf(entry.design);
         if (made) entry.design = made;
@@ -735,6 +745,7 @@ class DatabaseUserInterfaceEditor {
                         <option value="tactical">${tt('Tactical Battle HUD')}</option>
                         <option value="action">${tt('Action Battle HUD')}</option>
                         <option value="firstPerson">${tt('First Person Battle HUD')}</option>
+                        <option value="flight">${tt('Flight HUD')}</option>
                         <option value="victory">${tt('Victory')}</option>
                     </select>
                 </label>
@@ -1003,18 +1014,19 @@ class DatabaseUserInterfaceEditor {
     updatePresentationFields() {
         if (!this.wrapper) return;
         // A battle HUD, like a map overlay, never takes focus: the stock battle windows do.
-        const overlay = ['overlay', 'battle', 'tactical', 'action', 'firstPerson', 'victory'].includes(this.current.mode);
+        const overlay = ['overlay', 'battle', 'tactical', 'action', 'firstPerson', 'flight', 'victory'].includes(this.current.mode);
         const realTime = this.current.mode === 'action' || this.current.mode === 'firstPerson';
+        const flight = this.current.mode === 'flight';
         const victory = this.current.mode === 'victory';
         // Tactical nodes belong to a Tactical Battle HUD alone.
         this.wrapper.querySelectorAll('[data-add]').forEach(button => {
             if (DatabaseUserInterfaceEditor.isFightNode(button.dataset.add)) button.hidden = this.current.mode !== 'tactical';
-            // The Action nodes to an Action or First Person Battle HUD alone.
-            else if (DatabaseUserInterfaceEditor.isActionNode(button.dataset.add)) button.hidden = !realTime;
+            // The Action nodes to an Action or First Person Battle HUD alone, the Flight nodes (with Damage Marks and Action Text) to a Flight HUD.
+            else if (DatabaseUserInterfaceEditor.isActionNode(button.dataset.add)) button.hidden = !DatabaseUserInterfaceEditor.actionFitsMode(button.dataset.add, this.current.mode);
             // The Victory nodes to a Victory record alone.
             else if (DatabaseUserInterfaceEditor.isVictoryNode(button.dataset.add)) button.hidden = !victory;
             // And a Classic battle's windows and cursor are nothing in a map battle's HUD or after the battle.
-            else if (button.dataset.add === 'battleWindow' || button.dataset.add === 'battleCursor') button.hidden = this.current.mode === 'tactical' || realTime || victory;
+            else if (button.dataset.add === 'battleWindow' || button.dataset.add === 'battleCursor') button.hidden = this.current.mode === 'tactical' || realTime || flight || victory;
         });
         this.refreshVictoryControls();
         this.wrapper.querySelectorAll('.rr-ui-scene-setting').forEach(element => { element.hidden = overlay; });
@@ -1752,6 +1764,7 @@ class DatabaseUserInterfaceEditor {
             fightUnit: 'Unit Panel', fightTurnOrder: 'Turn Order', fightInfo: 'Battle Text', fightWindow: 'Tactical Window',
             actionCrosshair: 'Crosshair', actionVitals: 'Vitals', actionWeapon: 'Weapon', actionHotbar: 'Hotbar', actionTarget: 'Target',
             actionBars: 'Enemy Bars', actionDamage: 'Damage Marks', actionInfo: 'Action Text',
+            flightReticle: 'Reticle', flightHull: 'Hull and Flight', flightTargets: 'Targets', flightRadar: 'Radar', flightWeapons: 'Weapons',
             victoryParty: 'Party Experience', victoryLevels: 'Level Up', victoryRewards: 'Rewards', victoryText: 'Victory Text' }[type] || type);
     }
 
@@ -2888,7 +2901,7 @@ class DatabaseUserInterfaceEditor {
             this.touch();
         });
         q('.rr-ui-mode').addEventListener('change', event => {
-            this.current.mode = ['overlay', 'battle', 'tactical', 'action', 'firstPerson', 'victory'].includes(event.target.value) ? event.target.value : 'scene';
+            this.current.mode = ['overlay', 'battle', 'tactical', 'action', 'firstPerson', 'flight', 'victory'].includes(event.target.value) ? event.target.value : 'scene';
             this.dropUnfitReplacementRoles();
             this.touch();
             this.updatePresentationFields();
@@ -4972,13 +4985,17 @@ class DatabaseUserInterfaceEditor {
         if (node.type === 'actionCrosshair') html += this.hintRow(tt('In the game it sits where the battle aims; here it marks the middle of the screen. On maps seen from above the battle marks the ground itself.'));
         if (node.type === 'actionBars') html += this.hintRow(tt('In the game the bars sit over opponents that were just hit or are aimed at; here one shows where the node is.'));
         if (node.type === 'actionHotbar') html += this.hintRow(tt('Slot size 0 fits the height.'));
+        if (node.type === 'flightReticle') html += this.hintRow(tt('In the game the nose mark is the middle of the screen and the aim cursor goes where the mouse moves it; the guns aim at the cursor. Shown while the camera looks along the nose.'));
+        if (node.type === 'flightTargets') html += this.hintRow(tt('In the game the marks sit over enemy craft and the arrows at the edge of the screen; the node is the target panel. The target is the enemy nearest the aim cursor.'));
+        if (node.type === 'flightWeapons') html += this.hintRow(tt('A row for each weapon the craft\'s guns fire, with how many guns fire it; a weapon equipped that no gun fires is shown dimmed.'));
+        if (node.type === 'flightRadar') html += this.hintRow(tt('The radar is drawn in the largest square that fits the node. Props are the map\'s placed models (asteroids, clouds).'));
         if (node.type === 'actionInfo') {
             html += this.pair(tt('Align'), this.selectControl('p-align', node.align || 'left', [['left', tt('Left')], ['center', tt('Center')], ['right', tt('Right')]]),
                 tt('Size'), this.numberControl('p-fontSize', node.fontSize || 0, 0, 200));
             html += this.row(tt('Color'), this.textColorControl('p-textColor', node.textColor));
             html += this.row('', this.checkControl('p-fontBold', !!node.fontBold, tt('Bold')));
         }
-        const words = { actionWeapon: ['reloading'], actionInfo: ['defeated'] }[node.type];
+        const words = { actionWeapon: ['reloading'], actionInfo: ['defeated'], flightHull: ['speed', 'throttle', 'altitude'], flightWeapons: ['reloading'] }[node.type];
         if (words) {
             html += this.group(tt('Words'));
             html += this.hintRow(tt('Blank uses the default word.'));
@@ -5024,8 +5041,8 @@ class DatabaseUserInterfaceEditor {
         const hud = DatabaseUserInterfaceEditor.actionHud();
         if (!hud) return;
         const ctx = this.ctx;
-        // Outside an Action or First Person Battle HUD the game draws nothing for it: an outline marks where it sits.
-        if (!this.current || (this.current.mode !== 'action' && this.current.mode !== 'firstPerson')) {
+        // Outside a HUD of its presentation the game draws nothing for it: an outline marks where it sits.
+        if (!this.current || !DatabaseUserInterfaceEditor.actionFitsMode(node.type, this.current.mode)) {
             if (this._gameView) return;
             ctx.save();
             ctx.globalAlpha *= 0.5;
@@ -5036,6 +5053,7 @@ class DatabaseUserInterfaceEditor {
             ctx.restore();
             return;
         }
+        if (this.current.mode === 'flight' && this.drawFlightNode(node, rect)) return;
         const sample = this.actionPreview(), theme = this.fightTheme(node), data = sample.hud;
         if (node.type === 'actionCrosshair') {
             const size = Math.max(64, rect.width, rect.height);
@@ -5093,6 +5111,86 @@ class DatabaseUserInterfaceEditor {
         ctx.restore();
     }
 
+
+    /** The flight the canvas shows for a Flight HUD: the project's first vehicle, enemies round it, one aimed at. */
+    flightPreview() {
+        const hud = DatabaseUserInterfaceEditor.actionHud();
+        const data = (this.databaseManager && this.databaseManager.data) || {};
+        return hud.sampleFlight(data, this.designSize());
+    }
+
+    /** A Flight HUD's node on the canvas, drawn by the shared file as the game draws it; false for a node it leaves to drawActionNode. */
+    drawFlightNode(node, rect) {
+        const hud = DatabaseUserInterfaceEditor.actionHud(), ctx = this.ctx;
+        if (!DatabaseUserInterfaceEditor.isFlightNode(node.type) && node.type !== 'actionInfo') return false;
+        const flight = this.flightPreview(), theme = this.fightTheme(node), screen = this.designSize();
+        if (node.type === 'actionInfo') {
+            // The objective as the battle in the air writes it, and who fell.
+            this.drawSurface(node, rect);
+            const inner = this.contentRect(node, rect), sample = this.actionPreview();
+            ctx.save(); ctx.beginPath(); ctx.rect(inner.x, inner.y, inner.width, inner.height); ctx.clip(); ctx.translate(inner.x, inner.y);
+            hud.drawInfo(ctx, inner.width, inner.height, node, flight, theme, sample.feed);
+            ctx.restore();
+            return true;
+        }
+        if (node.type === 'flightReticle') {
+            // The nose mark at the node's middle (the screen's in the game), the cursor where the sample's aim has it.
+            const cx = rect.x + rect.width / 2, cy = rect.y + rect.height / 2, at = hud.cursorAt(node, screen.width, screen.height, flight.aimX, flight.aimY, {});
+            const cursorX = cx + at.x - screen.width / 2, cursorY = cy + at.y - screen.height / 2;
+            if (node.aimLine) { ctx.save(); ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cursorX, cursorY); ctx.lineWidth = Math.max(1, node.reticleThickness - 1); ctx.strokeStyle = node.cursorColor; ctx.stroke(); ctx.restore(); }
+            const box = hud.markBox(node.noseSize, node.reticleThickness);
+            ctx.save(); ctx.translate(Math.round(cx - box / 2), Math.round(cy - box / 2));
+            hud.drawFlightMark(ctx, box, node.noseStyle, node.noseSize, node.noseColor, node.reticleThickness);
+            ctx.restore();
+            // The cursor as the game draws it: the crosshair, its gap the sample guns' spread, a hit marker on it.
+            const size = hud.cursorBox(node), cross = Object.assign({}, flight.cross, { gap: hud.cursorGap(node, flight.spreadPx) });
+            ctx.save(); ctx.translate(Math.round(cursorX - size / 2), Math.round(cursorY - size / 2));
+            hud.drawCrosshair(ctx, size, hud.cursorNode(node, {}), cross);
+            ctx.restore();
+            return true;
+        }
+        if (node.type === 'flightTargets') {
+            // Two marks and an arrow where the sample has them on the screen, the lead mark, and the panel in the node.
+            const size = node.markSize;
+            for (let i = 0; i < flight.markCount; i++) {
+                const mark = flight.marks[i];
+                ctx.save();
+                if (mark.inside && node.showMarkers) {
+                    const half = hud.markHalf(node, mark.half, screen.height);
+                    hud.drawCraftMark(ctx, mark.sx, mark.sy, half, node, node.enemyColor, i === flight.target);
+                    const top = mark.sy + half + 5, barWidth = Math.max(24, Math.min(half * 2, size * 4)), left = Math.round(mark.sx - barWidth / 2);
+                    if (node.showBars) {
+                        ctx.fillStyle = 'rgba(12,16,20,0.75)'; ctx.fillRect(left, top, barWidth, 6);
+                        ctx.fillStyle = node.enemyColor; ctx.fillRect(left + 1, top + 1, Math.round((barWidth - 2) * mark.hp / mark.mhp), 4);
+                    }
+                    if (node.showDistance) { ctx.translate(Math.round(mark.sx - 32), top + (node.showBars ? 8 : 0)); hud.drawDistance(ctx, 64, 22, mark.dist, theme); }
+                } else if (!mark.inside && node.showArrows) {
+                    const arrow = Math.max(16, Math.round(size * 0.7)), at = hud.edgePoint(mark.sx, mark.sy, screen.width, screen.height, arrow, {});
+                    ctx.translate(at.x, at.y); ctx.rotate(at.angle); ctx.translate(-arrow / 2, -arrow / 2);
+                    hud.drawEdgeArrow(ctx, arrow, node.enemyColor);
+                }
+                ctx.restore();
+            }
+            if (node.showLead && flight.lead.on) {
+                const lead = Math.max(14, Math.round(size * 0.6));
+                ctx.save(); ctx.translate(Math.round(flight.lead.x - lead / 2), Math.round(flight.lead.y - lead / 2)); hud.drawLeadMark(ctx, lead, node.leadColor); ctx.restore();
+            }
+            if (node.showPanel) {
+                ctx.save(); ctx.translate(rect.x, rect.y);
+                hud.drawFlightTarget(ctx, rect.width, rect.height, node, flight.marks[flight.target], theme);
+                ctx.restore();
+            }
+            return true;
+        }
+        ctx.save();
+        ctx.beginPath(); ctx.rect(rect.x, rect.y, rect.width, rect.height); ctx.clip();
+        ctx.translate(rect.x, rect.y);
+        if (node.type === 'flightHull') hud.drawFlightHull(ctx, rect.width, rect.height, node, flight, theme);
+        else if (node.type === 'flightWeapons') hud.drawFlightWeapons(ctx, rect.width, rect.height, node, flight, theme);
+        else hud.drawRadar(ctx, rect.width, rect.height, node, flight);
+        ctx.restore();
+        return true;
+    }
 
     // ==========================================
     // VICTORY (drawn by the shared VictoryHud, as the game draws it)
@@ -6936,6 +7034,7 @@ class DatabaseUserInterfaceEditor {
                 case 'fightUnit': case 'fightTurnOrder': case 'fightInfo': case 'fightWindow': this.drawFightNode(drawn, drawnRect); break;
                 case 'victoryParty': case 'victoryLevels': case 'victoryRewards': case 'victoryText': this.drawVictoryNode(drawn, drawnRect); break;
                 case 'actionCrosshair': case 'actionVitals': case 'actionWeapon': case 'actionHotbar': case 'actionTarget': case 'actionBars': case 'actionDamage': case 'actionInfo':
+                case 'flightReticle': case 'flightHull': case 'flightTargets': case 'flightRadar': case 'flightWeapons':
                     this.drawActionNode(drawn, drawnRect); break;
                 case 'list': this.drawListNode(drawn, drawnRect); break;
                 case 'gauge': this.drawGaugeNode(drawn, drawnRect); break;

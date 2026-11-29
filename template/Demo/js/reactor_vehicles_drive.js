@@ -217,7 +217,7 @@
     // The mover's state: `$gamePlayer._rrDrive`
 
     const NUMBERS = ["v", "steer", "yaw", "vz", "pitch", "roll", "travel", "rest", "foot", "grid", "turn", "go", "rate", "tilt", "squat",
-        "air", "back", "fade", "slide", "resc", "calm"];
+        "air", "back", "fade", "slide", "resc", "calm", "fx", "fy", "fz", "ux", "uy", "uz", "thr", "fly", "fh", "fs", "wp", "wy", "wr", "rollHold"];
 
     /**
      * Every field the tick reads, a finite number: a state made by another file, or by an older save, is filled in.
@@ -296,7 +296,10 @@
         complete(d);
         d.yaw = turnOf(finite(event._rrYaw) ? event._rrYaw : Drive.yawOf(event._reactorDir8 || event._direction));
         d.v = 0; d.steer = 0; d.rest = 0; d.turn = 0; d.go = 0; d.rate = 0; d.squat = 0; d.roll = 0; d.back = 0; d.fade = 0; d.grid = 0; d.foot = 0;
-        shapeFor(event, typeFor(event));
+        const type = typeFor(event);
+        shapeFor(event, type);
+        // A flying type rises to its own height over the ground (Jump and Dash change it); free flight starts on the ground.
+        d.fh = type.medium === "air" && type.flight && type.flight.height >= 0 ? type.flight.height : 0; d.fly = 0; d.thr = 0;
         seatAt(d, event._realX, event._realY, finite(event._reactorGround) ? event._reactorGround : player._reactorGround);
         d.pitch = d.tilt = Math.atan2(d.gf - d.gr, SHAPE.front + SHAPE.rear);
         remember(d, event._realX, event._realY, 12);
@@ -321,7 +324,7 @@
     /** A vehicle that is parked or left: nothing of the ride stays on what is drawn of it. */
     Drive.leave = function(event) {
         if (!event) return;
-        event._rrSpeed = 0; event._rrSteer = 0; event._rrLean = 0;
+        event._rrSpeed = 0; event._rrSteer = 0; event._rrLean = 0; event._rrFlyLift = 0;
         event._rrPose = ((event._rrPose | 0) + 1) % 1000000000;
     };
 
@@ -444,6 +447,59 @@
         out.steer = err > 30 ? 1 : err < -30 ? -1 : err / 30;
         if (away) out.brake = 1; else out.gas = 1;
         return out;
+    };
+
+    //-------------------------------------------------------------------------
+    // Free flight: a flying type on a 3D map with the camera behind it (third or first person) hovers and flies.
+    //
+    // Slow, it hovers: Up sinks and Down rises, Left and Right turn it where it hangs, and it keeps level. Jump opens
+    // the throttle and Dash closes it; past a third of its top speed it flies as an aircraft does: Up puts the nose down
+    // and Down pulls it up (a loop held), Left and Right roll it (a barrel roll held), and a bank turns it. Diving gains
+    // speed and climbing loses it. Its attitude is kept as its nose and its top (`fx..fz`, `ux..uz`, world axes, x east,
+    // y up, z south) and written as the heading, pitch and lean the model is drawn with (Euler YXZ, as `attitude`).
+
+    /** Free flight's numbers: tiles, seconds and degrees. A type's `flight` gives its own rates. */
+    Drive.FLY = { gravity: 8, throttleTime: 1.6, climb: 6, hoverBelow: 0.12, flyFrom: 0.38, level: 2.2, bank: 0.3,
+        pitchRate: 90, rollRate: 200, ceiling: 60, land: 25, crash: 6,
+        // The steering: degrees of the mouse's look that take the aim cursor from the middle to its edge; the
+        // cursor's dead middle; seconds a turn's rate takes to follow what is asked; the bank into a full-rate turn
+        // (degrees), how fast it comes back level, and the seconds after a roll before it does.
+        aimSpan: 22, aimDead: 0.06, rateTime: 0.16, bankMax: 40, levelRate: 2.5, rollHold: 0.5,
+        // Tiles past the middle of a gap a flying vehicle arrives in the map over or under.
+        levelPast: 6 };
+    /** The aim cursor, -1 to 1 across and down from the middle of the view: where the mouse steers a flying vehicle. */
+    const AIM = Drive.aim = { x: 0, y: 0 };
+    /** The cursor's offset as a turn, -1 to 1: nothing in its dead middle, then straight up to full at its edge. */
+    function aimShape(v) {
+        const a = v < 0 ? -v : v, dead = Drive.FLY.aimDead;
+        return a <= dead ? 0 : (v < 0 ? -1 : 1) * (a - dead) / (1 - dead);
+    }
+
+    const FLIGHT = { climb: 6, ceiling: 60, pitchRate: 90, rollRate: 200, invertPitch: false, free: true };
+    /** The type's flight numbers over the defaults; the same object every call. */
+    function flightOf(type) {
+        const own = type && type.flight, F = Drive.FLY;
+        FLIGHT.climb = own && own.climb > 0 ? own.climb : F.climb;
+        FLIGHT.ceiling = own && own.ceiling > 0 ? own.ceiling : F.ceiling;
+        FLIGHT.pitchRate = own && own.pitchRate > 0 ? own.pitchRate : F.pitchRate;
+        FLIGHT.rollRate = own && own.rollRate > 0 ? own.rollRate : F.rollRate;
+        FLIGHT.invertPitch = !!(own && own.invertPitch);
+        FLIGHT.free = !!own && own.free !== false;
+        return FLIGHT;
+    }
+    Drive.flightOf = flightOf;
+    // The flight's keys as `flightInput` reads them.
+    const FIN = { pitch: 0, roll: 0, yaw: 0, thr: 0, rise: 0 };
+    // The look's yaw and pitch as the last flight tick left them: the mouse's turn since is the steering (`flightTick`).
+    let mouseYaw = NaN, mousePitch = NaN;
+    /** The look's pitch a flight tick puts back, mid-way in its range, so the mouse's travel up or down never meets a stop. */
+    Drive.MOUSE_PITCH_MID = 30;
+    /** The most a tick of the mouse turns a flying vehicle, in degrees (the rest of a fling is let go). */
+    Drive.MOUSE_TURN_MOST = 6;
+
+    /** Whether a ride flies freely now: a flying type that allows it, on a 3D map, with the camera behind it. */
+    Drive.flies = function(type, deep) {
+        return !!deep && !!type && type.medium === "air" && flightOf(type).free && Drive.scheme() === "third";
     };
 
     //-------------------------------------------------------------------------
@@ -1013,12 +1069,302 @@
         const surface=surfaceHeight(R,data,type,x,y,d.alt,deep);
         const ground=deep && R.groundHeightAt ? R.groundHeightAt(data,x+0.5,y+0.5,d.alt) : 0;
         if (type.medium === "air" && deep) {
+            // The height over the ground is the type's until Jump (or RB) raises it or Ctrl, C (or LB) lowers it, up to the ceiling.
+            if (controls && !d.leave) {
+                const climb=flightOf(type).climb*DT, input=root.Input, held=R.Camera ? R.Camera.held : null;
+                if (input && (input.isPressed("jump") || padButton(5))) d.fh=Math.min(flightOf(type).ceiling,d.fh+climb);
+                if (input && ((held && held.has("descend")) || input.isPressed("control") || padButton(4))) d.fh=Math.max(0,d.fh-climb);
+            }
             if (d.leave && Math.abs(d.v) < ReactorVehicles.SLOW && map.isAirshipLandOk(player._x,player._y)) d.alt=Math.max(ground,d.alt-0.12);
-            else if (!d.leave) d.alt=surface;
+            else if (!d.leave) d.alt=ground+d.fh;
             d.gf=d.gr=d.gm=ground; d.air=d.alt>ground+0.02?1:0;
         } else { d.alt=d.gf=d.gr=d.gm=surface; d.air=0; }
-        d.vz=0; d.pitch=0; d.tilt=0; d.roll=0; foot(d,type); write(player,event,d);
+        d.vz=0; d.pitch=0; d.tilt=0; d.roll=0; d.fly=0; event._rrFlyLift=0; foot(d,type); write(player,event,d);
         if (F && typeof F.advance === "function") F.advance(d,type,USED);
+    }
+
+
+    /** The nose and the top from the heading, pitch and lean (the first tick of a flight, or a state from elsewhere). */
+    function attitudeAxes(d) {
+        const a = Math.PI - d.yaw, b = -d.pitch, c = d.roll;
+        const sa = Math.sin(a), ca = Math.cos(a), sb = Math.sin(b), cb = Math.cos(b), sc = Math.sin(c), cc = Math.cos(c);
+        d.fx = cb * sa; d.fy = -sb; d.fz = cb * ca;
+        d.ux = -sc * ca + cc * sb * sa; d.uy = cc * cb; d.uz = sc * sa + cc * sb * ca;
+    }
+
+    /** The nose and the top made unit and square to each other again (the nose kept). */
+    function squareAxes(d) {
+        let n = Math.hypot(d.fx, d.fy, d.fz);
+        if (!(n > 1e-9)) { d.fx = Math.sin(d.yaw); d.fy = 0; d.fz = -Math.cos(d.yaw); n = 1; }
+        d.fx /= n; d.fy /= n; d.fz /= n;
+        const along = d.ux * d.fx + d.uy * d.fy + d.uz * d.fz;
+        d.ux -= d.fx * along; d.uy -= d.fy * along; d.uz -= d.fz * along;
+        n = Math.hypot(d.ux, d.uy, d.uz);
+        if (!(n > 1e-9)) { d.ux = 0; d.uy = 1; d.uz = 0; d.ux -= d.fx * d.fy; d.uy -= d.fy * d.fy; d.uz -= d.fz * d.fy; n = Math.hypot(d.ux, d.uy, d.uz) || 1; }
+        d.ux /= n; d.uy /= n; d.uz /= n;
+    }
+
+    /** The heading, pitch and lean the nose and the top are drawn with (`attitude`'s Euler YXZ of (-pitch, PI - yaw, lean)). */
+    function axesAttitude(d) {
+        // The model's own x: top x nose.
+        const cx = d.uy * d.fz - d.uz * d.fy, cy = d.uz * d.fx - d.ux * d.fz, cz = d.ux * d.fy - d.uy * d.fx;
+        const fy = d.fy > 1 ? 1 : d.fy < -1 ? -1 : d.fy;
+        let a, c;
+        if (fy < 0.9999999 && fy > -0.9999999) { a = Math.atan2(d.fx, d.fz); c = Math.atan2(cy, d.uy); }
+        else { a = Math.atan2(-cz, cx); c = 0; }
+        d.yaw = turnOf(Math.PI - a); d.pitch = Math.asin(fy); d.roll = c;
+    }
+
+    /**
+     * Turns the nose and the top about a unit axis (ax, ay, az) by `angle` radians. A positive angle about its right
+     * (nose x top) lifts the nose, about the nose dips the right side, and about +y turns it to the left.
+     */
+    function turnAxes(d, ax, ay, az, angle) {
+        if (angle === 0) return;
+        const s = Math.sin(angle), c = Math.cos(angle), k = 1 - c;
+        let dot = ax * d.fx + ay * d.fy + az * d.fz;
+        let x = d.fx * c + (ay * d.fz - az * d.fy) * s + ax * dot * k;
+        let y = d.fy * c + (az * d.fx - ax * d.fz) * s + ay * dot * k;
+        let z = d.fz * c + (ax * d.fy - ay * d.fx) * s + az * dot * k;
+        d.fx = x; d.fy = y; d.fz = z;
+        dot = ax * d.ux + ay * d.uy + az * d.uz;
+        x = d.ux * c + (ay * d.uz - az * d.uy) * s + ax * dot * k;
+        y = d.uy * c + (az * d.ux - ax * d.uz) * s + ay * dot * k;
+        z = d.uz * c + (ax * d.uy - ay * d.ux) * s + az * dot * k;
+        d.ux = x; d.uy = y; d.uz = z;
+    }
+
+    /** The flight's keys: pitch (nose up +1), roll (right +1) and throttle (open +1). */
+    /**
+     * The flight's keys and a pad's sticks: `thr` (W or Up, the left stick forward: open; S or Down, the left stick
+     * back or the left trigger: close, then back away), `roll` (A and D, Left and Right, the left stick across:
+     * rolling in flight, a turn while it hovers), `yaw` and `pitch` (the right stick, as the mouse's cursor: up lifts
+     * the nose unless the type's `invertPitch`), `rise` (Jump or RB: up; Ctrl, C or LB: down). The right trigger is
+     * the guns' (reactor_vehicles_combat.js). The mouse is read in the tick.
+     */
+    function flightInput(fl) {
+        FIN.pitch = 0; FIN.roll = 0; FIN.yaw = 0; FIN.thr = 0; FIN.rise = 0;
+        const input = root.Input;
+        if (!input || typeof input.isPressed !== "function") return FIN;
+        const R = world(), held = R && R.Camera ? R.Camera.held : null, pad = input.padAnalog || null;
+        // A stick pushed is the stick's: the directions the game also reads from it are not the keys'.
+        const stickY = !!pad && pad.ly !== 0, stickX = !!pad && pad.lx !== 0;
+        const forward = (held && held.has("forward")) || (!stickY && input.isPressed("up"));
+        const back = (held && held.has("back")) || (!stickY && input.isPressed("down"));
+        const left = (held && held.has("left")) || (!stickX && input.isPressed("left"));
+        const right = (held && held.has("right")) || (!stickX && input.isPressed("right"));
+        FIN.thr = (forward ? 1 : 0) - (back ? 1 : 0);
+        FIN.roll = (right ? 1 : 0) - (left ? 1 : 0);
+        // (Jump from the keyboard alone: a pad's own jump button is not the rise; RB is.)
+        const keys = input._keyboardState, jump = keys ? !!keys.jump : input.isPressed("jump");
+        FIN.rise = (jump || padButton(5) ? 1 : 0) - ((held && held.has("descend")) || input.isPressed("control") || padButton(4) ? 1 : 0);
+        if (pad) {
+            if (pad.lx !== 0) FIN.roll = pad.lx;
+            if (pad.ly !== 0) FIN.thr = -pad.ly;
+            if (pad.lt !== 0) FIN.thr -= pad.lt;
+            FIN.yaw = pad.rx;
+            FIN.pitch = pad.ry * (fl.invertPitch ? 1 : -1);
+        }
+        FIN.thr = FIN.thr > 1 ? 1 : FIN.thr < -1 ? -1 : FIN.thr;
+        return FIN;
+    }
+
+    function flightTick(player, event, d, type, R, data, V, sceneActive) {
+        const map = root.$gameMap, last = Drive.last, F = feel(), FLY = Drive.FLY, fl = flightOf(type);
+        if (d.leave === "transfer") { d.v = 0; return; }
+        const handling = type.handling || DEFAULT_TYPE.handling, top = handling.speed > 0 ? handling.speed : 20;
+        const ground0 = R.groundHeightAt ? R.groundHeightAt(data, player._realX + 0.5, player._realY + 0.5, d.alt) : 0;
+        // A move route's tile steps, and the first tick of a flight, start from the attitude and height as they are.
+        if (d.grid) { d.fh = Math.max(0, d.alt - ground0); surfaceTick(player, event, d, type, R, data, V, sceneActive, true); return; }
+        shapeFor(event, type);
+        if (!d.fly) {
+            attitudeAxes(d); squareAxes(d); d.fly = 1;
+            if (!finite(d.alt)) d.alt = ground0;
+            d.thr = Math.min(1, Math.max(0, Math.abs(d.v) / top)); d.v = Math.abs(d.v);
+            mouseYaw = NaN; mousePitch = NaN; AIM.x = 0; AIM.y = 0; d.wp = 0; d.wy = 0; d.wr = 0; d.rollHold = 0;
+        }
+        USED.gas = USED.brake = USED.steer = 0; USED.jump = false; USED.analog = false;
+        const controls = !!sceneActive && player.canMove();
+        let pitchIn = 0, rollIn = 0, thrIn = 0, yawIn = 0, riseIn = 0, aimYaw = 0, aimPitch = 0;
+        // A map set in space (`reactor3d.space`): no gravity, no ground to meet, no ceiling.
+        const space = !!(data && data.reactor3d && data.reactor3d.space);
+        // No ground to meet (`reactor3d.noGround`: a sky map between a landscape and space; space has none either):
+        // nothing to land on, no ceiling, nobody gets off. Gravity is space's alone to take away.
+        const groundless = space || !!(data && data.reactor3d && data.reactor3d.noGround);
+        // The mouse moves the aim cursor (Drive.aim): the look's turn since the last tick, with the player's own
+        // sensitivity and invert in it. Its pitch is put back mid-way each tick, so its range never stops the mouse.
+        const look = R.Camera && R.Camera.look;
+        if (look) {
+            if (finite(mouseYaw) && finite(look.yaw)) aimYaw = ((look.yaw - mouseYaw) % 360 + 540) % 360 - 180;
+            if (finite(mousePitch) && finite(look.pitch)) aimPitch = look.pitch - mousePitch;
+            look.pitch = Drive.MOUSE_PITCH_MID; mousePitch = Drive.MOUSE_PITCH_MID; mouseYaw = finite(look.yaw) ? look.yaw : NaN;
+        }
+        if (controls) {
+            const k = flightInput(fl);
+            if (d.leave && k.thr > 0 && !wasGas) d.leave = "";
+            wasGas = k.thr > 0;
+            if (!d.leave) { pitchIn = k.pitch; rollIn = k.roll; thrIn = k.thr; yawIn = k.yaw; riseIn = k.rise; }
+            last.controls = 1;
+        }
+        if (!controls || d.leave) { aimYaw = 0; aimPitch = 0; }
+        // In space there is no ground to set it down on: nobody gets off there.
+        if (groundless && d.leave === "ok") d.leave = "";
+        // The cursor: within a circle, where the mouse left it (the further out, the faster the turn, as in Freelancer).
+        const span = FLY.aimSpan > 0 ? FLY.aimSpan : 22;
+        AIM.x += aimYaw / span; AIM.y += aimPitch / span;
+        const out = Math.hypot(AIM.x, AIM.y);
+        if (out > 1) { AIM.x /= out; AIM.y /= out; }
+        if (d.leave) { AIM.x = 0; AIM.y = 0; }
+        // Getting off: the throttle closes, it slows to a hover and comes down where the ground lets it land.
+        if (!controls || d.leave) thrIn = d.leave ? -1 : 0;
+        d.thr += thrIn * DT / FLY.throttleTime;
+        d.thr = d.thr < 0 ? 0 : d.thr > 1 ? 1 : d.thr;
+        USED.gas = thrIn > 0 ? 1 : 0; USED.brake = thrIn < 0 ? 1 : 0; USED.steer = rollIn;
+
+        // How much of it flies (1) and how much hovers (0), by its speed.
+        const from = FLY.hoverBelow * top, to = FLY.flyFrom * top;
+        const t0 = (d.v - from) / (to - from), t = t0 <= 0 ? 0 : t0 >= 1 ? 1 : t0, s = t * t * (3 - 2 * t), h = 1 - s;
+
+        // The speed: toward the throttle's, faster in a dive and slower in a climb while it flies (not in space).
+        // Held closed with the throttle shut, hovering, it backs away where its type has a reverse.
+        const accel = top / (handling.toTopSpeed > 0 ? handling.toTopSpeed : 3), brake = top / (handling.brake > 0 ? Math.max(handling.brake, 0.8) : 1.5);
+        const reverse = handling.reverse > 0 ? handling.reverse : 0;
+        const backing = thrIn < 0 && d.thr === 0 && d.v <= from && reverse > 0 && !d.leave;
+        const want = backing ? -reverse : d.thr * top, gap = want - d.v;
+        d.v += gap > 0 ? Math.min(gap, accel * DT) : Math.max(gap, -brake * DT);
+        if (!space) d.v -= FLY.gravity * d.fy * s * DT;
+        d.v = d.v < -reverse ? -reverse : d.v > top * 1.6 ? top * 1.6 : d.v;
+
+        // The attitude. Each turn's rate eases toward what is asked of it (`wp`, `wy`, `wr`, radians a second), so it
+        // starts and stops smoothly. Steering (the cursor, the right stick) turns it about its own top and pitches it
+        // about its own right; A and D (the left stick across) roll it. Let go of the roll and it comes back level,
+        // banked into the turn it is making. Hovering, it turns where it hangs and keeps level.
+        let yawCmd = aimShape(AIM.x) + yawIn, pitchCmd = -aimShape(AIM.y) + pitchIn;
+        yawCmd = yawCmd > 1 ? 1 : yawCmd < -1 ? -1 : yawCmd; pitchCmd = pitchCmd > 1 ? 1 : pitchCmd < -1 ? -1 : pitchCmd;
+        const spin = (handling.turnInPlace > 0 ? handling.turnInPlace : handling.turnRate > 0 ? handling.turnRate : 60) * DEG;
+        const turn = fl.pitchRate * DEG, ease = 1 - Math.exp(-DT / FLY.rateTime);
+        d.wy += (yawCmd * (turn * s + spin * h) + (h > 0 ? rollIn * spin * h : 0) - d.wy) * ease;
+        d.wp += (pitchCmd * turn * s - d.wp) * ease;
+        d.wr += (rollIn * fl.rollRate * DEG * s - d.wr) * ease;
+        if (!controls || d.leave) { d.wy *= 1 - ease; d.wp *= 1 - ease; }
+        let rx = d.fy * d.uz - d.fz * d.uy, ry = d.fz * d.ux - d.fx * d.uz, rz = d.fx * d.uy - d.fy * d.ux;
+        turnAxes(d, rx, ry, rz, d.wp * DT);
+        // Steered about the vertical, the nose keeps to the horizon however it banks (as Freelancer's ships turn);
+        // pointing near straight up or down, about its own top.
+        if (d.fy < 0.85 && d.fy > -0.85) turnAxes(d, 0, d.uy < 0 ? -1 : 1, 0, -d.wy * DT);
+        else turnAxes(d, d.ux, d.uy, d.uz, -d.wy * DT);
+        turnAxes(d, d.fx, d.fy, d.fz, d.wr * DT);
+        // Come back level, banked into the turn, while nothing rolls it (a moment after A or D are let go).
+        if (rollIn !== 0) d.rollHold = FLY.rollHold; else if (d.rollHold > 0) d.rollHold -= DT;
+        if (s > 0 && rollIn === 0 && !(d.rollHold > 0) && (d.fy < 0.95 && d.fy > -0.95)) {
+            // Level: the world's up square to the nose. The bank: from it to the top, about the nose (right wing down +).
+            let lx = -d.fx * d.fy, ly = 1 - d.fy * d.fy, lz = -d.fz * d.fy;
+            const ln = Math.hypot(lx, ly, lz) || 1; lx /= ln; ly /= ln; lz /= ln;
+            const cx = ly * d.uz - lz * d.uy, cy = lz * d.ux - lx * d.uz, cz = lx * d.uy - ly * d.ux;
+            const bank = Math.atan2(cx * d.fx + cy * d.fy + cz * d.fz, lx * d.ux + ly * d.uy + lz * d.uz);
+            const want = FLY.bankMax * DEG * (turn > 0 ? d.wy / turn : 0);
+            // (Less the harder it is pitched: a loop held goes over the top upside down, and rolls upright when let go.)
+            const pull = pitchCmd < 0 ? -pitchCmd : pitchCmd;
+            let fix = (want - bank) * (1 - Math.exp(-FLY.levelRate * DT)) * s * (pull >= 1 ? 0 : 1 - pull);
+            const most = fl.rollRate * DEG * DT;
+            fix = fix > most ? most : fix < -most ? -most : fix;
+            turnAxes(d, d.fx, d.fy, d.fz, fix);
+        }
+        // Hovering: it comes level, banked a little into the turn it makes.
+        if (h > 0) {
+            const k = (1 - Math.exp(-FLY.level * DT)) * h;
+            let hx = d.fx, hz = d.fz;
+            const hn = Math.hypot(hx, hz);
+            if (hn > 1e-6) { hx /= hn; hz /= hn; } else { hx = Math.sin(d.yaw); hz = -Math.cos(d.yaw); }
+            const tip = FLY.bank * (spin > 0 ? d.wy / spin : 0), lx = -hz * tip, lz = hx * tip;
+            d.fx += (hx - d.fx) * k; d.fy += (0 - d.fy) * k; d.fz += (hz - d.fz) * k;
+            d.ux += (lx - d.ux) * k; d.uy += (1 - d.uy) * k; d.uz += (lz - d.uz) * k;
+        }
+        squareAxes(d);
+
+        // Where it goes: along the nose while it flies; level along its heading and up or down while it hovers.
+        let hx = d.fx, hz = d.fz;
+        const hn = Math.hypot(hx, hz);
+        if (hn > 1e-6) { hx /= hn; hz /= hn; } else { hx = Math.sin(d.yaw); hz = -Math.cos(d.yaw); }
+        // Jump rises and Ctrl comes down, hovering or flying.
+        let climb = riseIn * fl.climb;
+        const ceilingAt = ground0 + fl.ceiling;
+        const leaving = !!d.leave && d.v < ReactorVehicles.SLOW;
+        if (leaving) climb = map.isAirshipLandOk(player._x, player._y) ? -fl.climb : 0;
+        const vx = (d.fx * s + hx * h) * d.v, vz = (d.fz * s + hz * h) * d.v;
+        let vy = d.fy * s * d.v + climb;
+        if (!groundless && d.alt >= ceilingAt && vy > 0) vy = 0;
+        // On the ground it rests there until it climbs or flies (in space there is none).
+        const resting = !groundless && !d.air && vy <= 0 && d.v < from;
+
+        let x = player._realX, y = player._realY, alt = d.alt;
+        const go = Math.hypot(vx, vz) * DT, parts = Math.max(1, Math.ceil(go / 0.2));
+        const sx = vx * DT / parts, sy = vz * DT / parts, sa = resting ? 0 : vy * DT / parts;
+        const debug = controls && player.isDebugThrough && player.isDebugThrough();
+        const maxX = map.isLoopHorizontal() ? Infinity : map.width() - 1, maxY = map.isLoopVertical() ? Infinity : map.height() - 1;
+        let ground = ground0, hit = 0, held = 0;
+        // A side whose neighboring map stands built past it (Reactor3D.Neighbors) is open: it flies on over the border
+        // and crosses into that map as its middle does. Any other side holds it at the map's edge.
+        const N = R.Neighbors, open = N && typeof N.stands === "function";
+        const west = open && N.stands("west"), east = open && N.stands("east"), north = open && N.stands("north"), south = open && N.stands("south");
+        for (let i = 0; i < parts; i++) {
+            let nx = map.roundX(x + sx), ny = map.roundY(y + sy), na = alt + sa;
+            if (maxX !== Infinity && ((nx < 0 && !west) || (nx > maxX && !east))) { held = nx < 0 ? 4 : 6; nx = nx < 0 ? 0 : maxX; }
+            if (maxY !== Infinity && ((ny < 0 && !north) || (ny > maxY && !south))) { held = ny < 0 ? 8 : 2; ny = ny < 0 ? 0 : maxY; }
+            const g = groundless ? -Infinity : R.groundHeightAt ? R.groundHeightAt(data, nx + 0.5, ny + 0.5, Math.max(na, alt)) : 0;
+            if (!debug && g > alt + S_step && g > na) {
+                // Something stands higher than it flies (a wall, a cliff, a tower): it stops against it.
+                hit = Math.abs(d.v); break;
+            }
+            if (na < g) {
+                // It meets the ground: set down where it comes in level and slow enough, a crash where not.
+                // (Over a quarter turn of pitch, banked past about 30 degrees or upside down, or diving in fast.)
+                const pitchDeg = Math.asin(d.fy > 1 ? 1 : d.fy < -1 ? -1 : d.fy) / DEG;
+                if (Math.abs(pitchDeg) > FLY.land || d.uy < 0.85 || (d.v > FLY.crash && d.fy < -0.15)) hit = Math.max(hit, d.v, FLY.crash);
+                na = g;
+            }
+            x = nx; y = ny; alt = na; ground = g;
+            if (hit) break;
+        }
+        const tx = map.roundX(Math.round(x)), ty = map.roundY(Math.round(y));
+        last.moved += Math.hypot(x - player._realX, y - player._realY);
+        const outside = tx < 0 || ty < 0 || tx >= map.width() || ty >= map.height();
+        // Its middle is over an open border, or it is held at the edge flying square into a side with a map past it
+        // that is not built: the flight goes on in that map, at its height over the ground, its speed and heading.
+        const square = held === 4 || held === 6 ? Math.abs(vx) > Math.abs(vz) : held ? Math.abs(vz) > Math.abs(vx) : false;
+        if ((outside || square) && !hit && typeof player.leaveByBorder === "function") {
+            const side = outside ? (tx < 0 ? 4 : tx >= map.width() ? 6 : ty < 0 ? 8 : 2) : held;
+            player._realX = x; player._realY = y;
+            d.crossV = d.v; d.crossYaw = d.yaw; d.crossSteer = 0; d.crossFly = d.alt - ground;
+            if (player.leaveByBorder(side, outside ? 0 : Math.ceil(SHAPE.front + SHAPE.rear + SHAPE.radius))) {
+                d.travel += go; d.fh = d.alt - ground; d.fs = s; axesAttitude(d); write(player, event, d);
+                if (F && typeof F.advance === "function") F.advance(d, type, USED);
+                return;
+            }
+            delete d.crossV; delete d.crossYaw; delete d.crossSteer; delete d.crossFly;
+            // No map there after all: held at the edge.
+            if (outside) { x = x < 0 ? 0 : x > map.width() - 1 ? map.width() - 1 : x; y = y < 0 ? 0 : y > map.height() - 1 ? map.height() - 1 : y; }
+        }
+        player._realX = x; player._realY = y; player._x = map.roundX(Math.round(x)); player._y = map.roundY(Math.round(y));
+        d.travel += go;
+        // (In space the ground it stands over is its own height: what is drawn and followed reads a height over nothing.)
+        if (groundless) ground = alt;
+        else if (alt > ground + fl.ceiling) alt = ground + fl.ceiling;
+        d.alt = alt;
+        if (hit && !debug) {
+            last.stopped = 1; last.refused = 8;
+            if (hit >= Drive.BUMP_FROM) bump(event, hit);
+            // Struck hard, it is put level where it is and its throttle closed.
+            d.v = 0; d.thr = 0;
+            if (hit >= FLY.crash) { d.fy = 0; d.ux = 0; d.uy = 1; d.uz = 0; squareAxes(d); }
+        }
+        d.gf = d.gr = d.gm = ground; d.air = groundless || d.alt > ground + 0.02 ? 1 : 0; d.vz = 0; d.tilt = 0; d.foot = 0; d.turn = 0;
+        d.fh = d.alt - ground; d.fs = s;
+        axesAttitude(d);
+        write(player, event, d);
+        // Drawn turned about its middle, not its keel: a roll keeps it where it is.
+        event._rrFlyLift = SHAPE.height > 0 ? SHAPE.height / 2 : 1;
+        if (F && typeof F.advance === "function") F.advance(d, type, USED);
     }
 
     Drive.tick = function tick(sceneActive) {
@@ -1037,6 +1383,7 @@
         last.entered = 0; last.slid = 0; last.stopped = 0; last.refused = 0; last.moved = 0; last.turned = 0; last.controls = 0; last.air = d.air;
         const deep = R.isMap3D && R.isMap3D(map);
         if (!deep && ReactorVehicles.scenery && ReactorVehicles.scenery(event)) { standDown(player); return; }
+        if (Drive.flies(type, deep)) { flightTick(player,event,d,type,R,map,V,sceneActive); return; }
         if (!deep || type.medium !== "ground") { surfaceTick(player,event,d,type,R,map,V,sceneActive,deep); return; }
         if (!R.groundHeightAt) return;
         // Parked for a transfer: it stands until the on-foot list has run.
@@ -1577,7 +1924,12 @@
                     // was, at its speed and on its heading, from the very place it crossed at.
                     const N = root.Reactor3D && root.Reactor3D.Neighbors, whole = !!(N && N.crossing && N.crossing.to === this._newMapId);
                     const d = this._rrDrive, ride = whole && d && Number.isFinite(d.crossV) ? { v: d.crossV, yaw: d.crossYaw, steer: d.crossSteer, fall: d.crossFall || null } : null;
-                    if (d) { delete d.crossV; delete d.crossYaw; delete d.crossSteer; delete d.crossFall; }
+                    // Flown over the border: its height over the ground goes with it, with a fade too.
+                    const flown = d && Number.isFinite(d.crossFly) && d.fly > 0 ? d.crossFly : NaN;
+                    // Flown up or down into the map over or under (`leaveByLevel`), with a fade: at the height it had, still flying.
+                    const level = d && d.fly > 0 && this._levelArrival && Number.isFinite(this._levelArrival.alt) ? this._levelArrival.alt : NaN;
+                    const crossedLevel = this._levelArrival && typeof this._levelArrival.side === "string" ? this._levelArrival.side : "";
+                    if (d) { delete d.crossV; delete d.crossYaw; delete d.crossSteer; delete d.crossFall; delete d.crossFly; }
                     const result = _performTransfer.apply(this, arguments);
                     this._rrVehicleTransfer = null;
                     const event = ReactorVehicles.bind();
@@ -1591,9 +1943,15 @@
                     // Through an opening to the map under or over (`leaveByLevel`): still in the air, at the height it had
                     // in this map's measure and falling as it was. It lands on this map's floor by the drive's own rules.
                     if (ride && ride.fall) { d.alt = ride.fall.alt; d.air = 1; d.vz = ride.fall.vz; d.peak = ride.fall.peak; }
+                    // (Its nose and top are kept: `fly` stays on, and the next tick flies on from them.)
+                    if (flown === flown) { d.alt = d.gm + flown; d.air = flown > 0.02 ? 1 : 0; d.fh = flown; }
+                    else if (!ride && level === level) { d.alt = level; d.air = 1; d.fh = level - d.gm; }
+                    // Flown into the map over or under: a little past the middle of the gap it crossed, the way it went,
+                    // so flying on level there does not take it straight back.
+                    if (d.fly > 0 && crossedLevel) { d.alt += crossedLevel === "above" ? Drive.FLY.levelPast : -Drive.FLY.levelPast; d.fh = d.alt - d.gm; }
                     arrived(this, d);
                     ReactorVehicles.refresh();
-                    if (!ride && (ReactorVehicles.scenery(event) || !fitsAt(event, this, this._x, this._y, d.yaw))) standDown(this);
+                    if (!ride && !(flown > 0.02) && level !== level && (ReactorVehicles.scenery(event) || !fitsAt(event, this, this._x, this._y, d.yaw))) standDown(this);
                     else ReactorVehicles.bind();
                     return result;
                 }

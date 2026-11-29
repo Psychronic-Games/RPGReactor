@@ -148,3 +148,42 @@ test('the 3D map\'s jump keys survive a key map put in place whole, under a batt
     c.ReactorControls.setField3D(false);
     assert.equal(c.Input.keyMapper[32], 'ok', 'and is OK again off the map');
 });
+
+test('the wheel zooms the Tactical view whatever the phase, further each way than before, and a large unit acting is held whole until the wheel says otherwise', () => {
+    const { w, fight, F } = battle();
+    const View = F.View, tac = fight.tac(), changes = [];
+    // A 3D view of its own, as on a 3D map.
+    w.Reactor3D = w.Reactor3D || {};
+    const keepCamera = w.Reactor3D.Camera, keepLive = View.live;
+    w.Reactor3D.Camera = { change(state) { changes.push(state.distance); }, frameDistance: n => n * 2, currentState: () => ({ mode: 'isometric', focus: 'display' }) };
+    View.live = () => ({ cameraCurrent: { yaw: 45 } });
+    tac.view = { own: true, yaw: 45, zoom: 1, saved: {} };
+    try {
+        assert.equal(View.active(), true);
+        let frame = 100;
+        const turn = (dy) => { w.Graphics.frameCount = ++frame; w.TouchInput.wheelY = dy; View.update(fight); w.TouchInput.wheelY = 0; };
+        fight._act = null;
+        turn(1);
+        assert.ok(Math.abs(tac.view.zoom - View.ZOOM.step) < 1e-9, 'out a notch with no unit acting (the enemy\'s phase, a blow being dealt)');
+        w.Graphics.frameCount = frame; View.zoom(1);
+        assert.ok(Math.abs(tac.view.zoom - View.ZOOM.step) < 1e-9, 'asked again the same frame (by the commands): still one notch');
+        for (let i = 0; i < 40; i++) turn(1);
+        assert.equal(tac.view.zoom, View.ZOOM.most);
+        for (let i = 0; i < 60; i++) turn(-1);
+        assert.equal(tac.view.zoom, View.ZOOM.least);
+        assert.ok(View.ZOOM.least < 0.5 && View.ZOOM.most > 2.2, 'wider than the old 0.5 to 2.2');
+        // A unit fifteen tiles long takes its turn: the view stands back to hold it.
+        tac.view.zoom = 1;
+        const unit = fight.units()[0], footprint = F.footprint;
+        F.footprint = u => (u === unit ? { ox: 0, oy: 0, w: 15, h: 9 } : footprint(u));
+        try {
+            fight._act = { unitId: unit.id, stage: 'menu' };
+            w.Graphics.frameCount = ++frame; View.update(fight);
+            assert.ok(Math.abs(tac.view.least - 15 / View.BODY_FIT) < 1e-9, 'held back for its body');
+            assert.equal(changes[changes.length - 1], 30 * (15 / View.BODY_FIT), 'the camera stands back that far');
+            turn(-1);
+            assert.equal(tac.view.least, 0, 'the wheel is the player\'s own choice');
+            assert.ok(Math.abs(tac.view.zoom - (15 / View.BODY_FIT) / View.ZOOM.step) < 1e-9, 'a notch in from where it was seen');
+        } finally { F.footprint = footprint; }
+    } finally { w.Reactor3D.Camera = keepCamera; View.live = keepLive; }
+});

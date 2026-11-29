@@ -285,9 +285,11 @@ test('the Database preview\'s HDR toggle plays the twin when off, and remembers 
 
     // The preview loads with the remembered choice, shows the toggle only where
     // switching means something, and a change reloads the effect and replays it.
-    assert.match(animationEditor, /RRHdrPreview\.load\(effekseerContext, gl, effectPath, 1\.0, onLoad, onError,\s*\{ width: canvas\.width, height: canvas\.height \}, \{ off: hdrOff \}\)/);
+    // (`sidecar`: the HDR settings panel's unsaved edits, when valid.)
+    assert.match(animationEditor, /RRHdrPreview\.load\(effekseerContext, gl, effectPath, 1\.0, onLoad, onError,\s*\{ width: canvas\.width, height: canvas\.height \}, \{ off: hdrOff, sidecar: unsaved \}\)/);
     assert.match(animationEditor, /showHdrToggle\(!!\(effect\?\.rrHdr \|\| \(effect\?\.rrHdrTwin && hdrOff\)\)\)/);
-    assert.match(animationEditor, /_setHdrPreviewOff\(!hdrToggle\.checked\);[\s\S]{0,200}?const resume = isPlaying;\s*stop\(\);[\s\S]{0,120}?releaseEffect\(effect\)[\s\S]{0,200}?playAfterLoad = resume;\s*loadEffect\(\);/);
+    assert.match(animationEditor, /const reloadEffect = \(\) => \{[\s\S]{0,80}?const resume = isPlaying;\s*stop\(\);[\s\S]{0,120}?releaseEffect\(effect\)[\s\S]{0,200}?playAfterLoad = resume;\s*loadEffect\(\);/);
+    assert.match(animationEditor, /_setHdrPreviewOff\(!hdrToggle\.checked\);\s*reloadEffect\(\);/);
     assert.match(animationEditor, /if \(playAfterLoad\) \{ playAfterLoad = false; setTimeout\(\(\) => \{ if \(effekseerContext\) play\(\); \}, 0\); \}/);
 });
 

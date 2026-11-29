@@ -245,7 +245,16 @@
      */
     const front = function(look, type) {
         const R = world(), spec = look.spec;
-        if (spec.faces && spec.faces.front) { look.fronted = true; look.front = forwardOf(spec.faces.front); return; }
+        const faces = spec.faces;
+        if (faces && (faces.front || faces.back)) {
+            // Marked on the model in the Database: from the back mark to the front mark, else out from its middle through
+            // the one marked. The way is written as the kept spec's front, as the model file's is below.
+            const f = faces.front, b = faces.back;
+            const way = f && b ? [f[0] - b[0], 0, f[2] - b[2]] : f ? f : [-b[0], 0, -b[2]];
+            look.fronted = true; look.front = forwardOf(way) || forwardOf(f);
+            if (look.front) spec.faces = Object.assign({}, faces, { front: look.front });
+            return;
+        }
         const json = R && R._sidecarJson ? R._sidecarJson[spec.name] : undefined;
         if (json === undefined) return;
         const entry = R._glbCache && R.modelCacheKey ? R._glbCache[R.modelCacheKey(spec.name, spec.ext, spec.file)] : null;
@@ -1409,6 +1418,43 @@
         return !!(seats && seats[0] && seats[0].seat);
     };
 
+    /** How many passenger seats (a seat point past the driver's) a vehicle's model places; none where it keeps its rider inside. */
+    V.passengerSeats = function(event) {
+        if (!event || !(event._rrVehicle > 0) || V.riderInside(event)) return 0;
+        const R = world(), holder = R && typeof R.modelHolderFor === "function" ? R.modelHolderFor(event) : null;
+        const block = holder && holder.object ? holder.object.__reactorVehicle : null;
+        let seats = block && Array.isArray(block.seats) ? block.seats : null;
+        if (!seats) {
+            const type = V.type(event._rrVehicle), json = type && type.model && R && R._sidecarJson ? R._sidecarJson[type.model.name] : null;
+            seats = json && json.vehicle && Array.isArray(json.vehicle.seats) ? json.vehicle.seats : null;
+        }
+        let n = 0;
+        if (seats) for (let i = 1; i < seats.length; i++) if (seats[i] && seats[i].seat && Array.isArray(seats[i].seat.at)) n = i;
+        return n;
+    };
+
+    /**
+     * The followers riding unseen with the leader take the passenger seats of the leader's vehicle, in the party's
+     * order (`_rrPassenger`: 1, 2, ...), and are drawn seated there; those past the last seat stay unseen. Not while
+     * the leader is still getting on or off.
+     */
+    const seatPassengers = function(event, p) {
+        const followers = p._followers && Array.isArray(p._followers._data) ? p._followers._data : null;
+        if (!followers) return;
+        const room = p._rrMount ? 0 : V.passengerSeats(event);
+        let next = 1;
+        for (const follower of followers) {
+            const aboard = !!follower._rrAboard && !follower._rrSeated && !follower._rrOrder && !follower._rrHidden && !!(follower.actor && follower.actor());
+            const seat = aboard && next <= room ? next++ : 0;
+            if ((follower._rrPassenger || 0) !== seat) follower._rrPassenger = seat;
+            if (seat) {
+                // Where the leader is: it rides along, and whatever reads a follower's place reads the vehicle's.
+                follower._realX = p._realX; follower._realY = p._realY; follower._x = p._x; follower._y = p._y;
+                follower._reactorGround = p._reactorGround; follower._reactorAlt = p._reactorAlt; follower._reactorAir = p._reactorAir;
+            }
+        }
+    };
+
     /** Whether a vehicle keeps its rider inside it (its Rider setting; left to itself, its kind unless its model places a seat). */
     V.riderInside = function(event) {
         if (!event || !(event._rrVehicle > 0)) return false;
@@ -1939,6 +1985,7 @@
     /** One tick aboard, after the vehicle has taken the player's place: the kept press, and the word that runs out. */
     const aboardTick = function(event, p) {
         if (noRoom > 0) noRoom--;
+        seatPassengers(event, p);
         const drive = p._rrDrive;
         if (!drive || drive.leave !== "ok" || p._rrMount) return;
         // A press a save carried is kept from the tick the game goes on.

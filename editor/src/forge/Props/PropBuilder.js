@@ -1428,7 +1428,8 @@ class PropBuilder {
             const kind = RRPropModel.kindOf(recipe);
             await kind.prepare?.();
             const item=recipe.garment||recipe.accessory;
-            const pictures=[item?.pattern==='emblem'?item.emblemPicture:'',item?.mark?.shape==='picture'?item.mark.picture:''].filter(Boolean);
+            // A kind names its own pictures (a planet's custom surface) through `pictures(recipe)`.
+            const pictures=[item?.pattern==='emblem'?item.emblemPicture:'',item?.mark?.shape==='picture'?item.mark.picture:'',...(kind.pictures?.(recipe)||[])].filter(Boolean);
             for(const name of pictures)if(!await this._loadImage(name))throw new Error('Emblem picture could not be loaded.');
             const stillCurrent = this._view && JSON.stringify(this.recipe) === JSON.stringify(recipe);
             // The thumbnail needs the view to be this very recipe, even with a preview on its way.
@@ -1452,7 +1453,17 @@ class PropBuilder {
             try { kept = JSON.parse(fs.readFileSync(sidecarFile, 'utf8')); } catch (_) { kept = {}; }
             const own = RRPropModel.sidecar(result);
             if (!own.animations) delete kept.animations;
-            atomic(fs, sidecarFile, JSON.stringify(Object.assign(kept, own, { transform: Object.assign({}, kept.transform || {}, own.transform) }), null, 2) + '\n');
+            // The vehicle block merges too: seats placed on the 3D Models page stay where the build writes none.
+            const was = kept.vehicle && typeof kept.vehicle === 'object' ? kept.vehicle : {};
+            const vehicle = own.vehicle ? { vehicle: Object.assign({}, was, own.vehicle) } : {};
+            // Seat by seat: one placed on the 3D Models page stays as placed; the build's fill the seats it has none for.
+            if (own.vehicle && Array.isArray(was.seats) && was.seats.length) {
+                const built = Array.isArray(own.vehicle.seats) ? own.vehicle.seats : [];
+                vehicle.vehicle.seats = was.seats.concat(built.slice(was.seats.length));
+            }
+            // Hardpoints placed on the 3D Models page stay as they are; the build's are the first ones.
+            if (own.vehicle && Array.isArray(was.hardpoints) && was.hardpoints.length) vehicle.vehicle.hardpoints = was.hardpoints;
+            atomic(fs, sidecarFile, JSON.stringify(Object.assign(kept, own, { transform: Object.assign({}, kept.transform || {}, own.transform) }, vehicle), null, 2) + '\n');
             this._status(this._t('Saved to 3D Models › Props/{name}.', { name }), 'ok');
             window.RRAchievements?.earn('FORGE_PROP');
             window.dispatchEvent(new CustomEvent('rr-models-changed', { detail: { name: 'Props/' + name } }));

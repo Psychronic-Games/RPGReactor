@@ -1218,27 +1218,10 @@ class MapEditor3D {
     previewBudgetError(mapData) {
         const cells = Number(mapData?.width) * Number(mapData?.height);
         if (!Number.isFinite(cells) || cells <= 0) return 'The map dimensions are invalid.';
-        // The largest production map validated throughout the 3D work is
-        // 200x200. Unlike the chunked 2D renderer, 3D must construct the whole
-        // scene before one frame can draw, so larger maps need a future culler
-        // rather than an allocation attempted on the renderer process.
-        if (cells > 40000) {
-            return 'This map is too large for the 3D editor preview (40,000-cell limit).';
-        }
-
-        const data = Array.isArray(mapData.data) ? mapData.data : [];
-        let estimatedQuads = 0;
-        for (let layer = 0; layer < 4; layer++) {
-            const start = layer * cells;
-            const end = Math.min(data.length, start + cells);
-            for (let index = start; index < end; index++) {
-                const tileId = Number(data[index]) || 0;
-                if (tileId > 0) estimatedQuads += tileId >= 2048 ? 4 : 1;
-                if (estimatedQuads > 400000) {
-                    return 'This map has too much tile geometry for the 3D editor preview.';
-                }
-            }
-        }
+        // No limit on the map's size or its tiles: a map as large as the Map Properties allow (512 x 512) opens, and so
+        // does one tiled all over. Measured in the editor (2026-11-28, hidden display): a 512 x 512 map of terrain
+        // opened in 2.7 s with 151,000 triangles; North Haven (200 x 200) in 13.6 s with 6 million. What a map holds
+        // costs, not its size; the 40,000-cell cap and the 400,000-quad cap refused maps lighter than ones they let in.
         return '';
     }
 
@@ -4309,7 +4292,7 @@ class MapEditor3D {
         const round = n => Math.round(n * 100) / 100;
         const patch = state.grab.axis === 'x' ? { x: Math.max(0, round(state.startX + travel)) }
             : state.grab.axis === 'z' ? { y: Math.max(0, round(state.startY + travel)) }
-            : { z: Math.min(RRMapElevation.PROP_MAX_LIFT, Math.max(0, round(state.startZ + travel))) };
+            : { z: Math.min(RRMapElevation.PROP_MAX_LIFT, Math.max(RRMapElevation.propLeast(manager.currentMap), round(state.startZ + travel))) };
         manager.elevation()?.updateProp(manager.currentMap, state.id, patch);
         this.placeProp(object, manager.prop(state.id));
         this.syncPropRings();

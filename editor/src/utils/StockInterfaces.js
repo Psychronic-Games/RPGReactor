@@ -126,7 +126,7 @@
 
     const StockInterfaces = {
         // New baselines append in phases so every prior ID remains stable.
-        KINDS: ['title', 'menu', 'gameEnd', 'status', 'options', 'save', 'load', 'item', 'skill', 'equip', 'shop', 'name', 'battle', 'tactical', 'action', 'firstPerson', 'victory'],
+        KINDS: ['title', 'menu', 'gameEnd', 'status', 'options', 'save', 'load', 'item', 'skill', 'equip', 'shop', 'name', 'battle', 'tactical', 'action', 'firstPerson', 'victory', 'flight'],
 
         /** The screen and UI area a project draws in, from System.json. */
         metrics(system) {
@@ -625,6 +625,13 @@
             return hud.stockRecord({ width: m.width, height: m.height, itemHeight: read('lineHeight', 36) + 8, padding: read('windowPadding', 12) });
         },
 
+        /** A map HUD's screen, its UI area and the map-name window's height (a line and its padding), whose band the HUD keeps clear. */
+        hudMetrics(data, m) {
+            const advanced = (data.system && data.system.advanced) || {};
+            const read = (key, fallback) => (advanced[key] !== '' && advanced[key] != null && Number.isFinite(Number(advanced[key])) ? Number(advanced[key]) : fallback);
+            return { width: m.width, height: m.height, boxX: m.boxX, boxY: m.boxY, mapNameHeight: read('lineHeight', 36) + read('windowPadding', 12) * 2 };
+        },
+
         /**
          * The Action battle HUD (third person) and the First Person battle
          * HUD: a crosshair, the vitals lower left, the weapon and its magazine
@@ -635,13 +642,25 @@
         action(data) {
             const hud = root.ReactorActionHud || (typeof require === 'function' ? require('./ActionHud.js') : null);
             const m = this.metrics(data.system || {});
-            return hud.stockRecord('action', { width: m.width, height: m.height });
+            return hud.stockRecord('action', this.hudMetrics(data, m));
         },
 
         firstPerson(data) {
             const hud = root.ReactorActionHud || (typeof require === 'function' ? require('./ActionHud.js') : null);
             const m = this.metrics(data.system || {});
-            return hud.stockRecord('firstPerson', { width: m.width, height: m.height });
+            return hud.stockRecord('firstPerson', this.hudMetrics(data, m));
+        },
+
+        /**
+         * The Flight HUD: the nose mark and the aim cursor, the hull, speed,
+         * throttle and height lower left, the radar lower right, marks over
+         * enemy craft and the target on top. Built by the shared ActionHud,
+         * the layout a game with no Flight HUD of its own shows.
+         */
+        flight(data) {
+            const hud = root.ReactorActionHud || (typeof require === 'function' ? require('./ActionHud.js') : null);
+            const m = this.metrics(data.system || {});
+            return hud.stockRecord('flight', this.hudMetrics(data, m));
         },
 
         /**
