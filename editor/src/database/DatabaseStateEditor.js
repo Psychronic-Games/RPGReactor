@@ -27,6 +27,11 @@ class DatabaseStateEditor {
         const tt = text => window.I18n ? window.I18n.tText(text) : text;
         const restrictionNames = ['None', 'Attack Enemy', 'Attack Anyone', 'Attack Ally', 'Cannot Move'].map(tt);
         const removalNames = ['None', 'End of Action', 'End of Turn'].map(tt);
+        // The elements the state's damage over time carries (its Regeneration
+        // Rate traits and a plugin's stored slip), rated like a skill's.
+        const elementNames = this.databaseManager.getSystem()?.elements || [];
+        const slipElementField = ActionElements.fieldHtml('state', state.id, elementNames, ActionElements.stateDamage(state), '',
+            tt('The elements this state’s damage or healing over time carries, rated against the afflicted battler the way a skill’s elements are.'));
 
         // General Settings with icon
         const generalSection = document.createElement('div');
@@ -72,7 +77,10 @@ class DatabaseStateEditor {
                             </select>
                         </span>
                         <!-- The state's motion is set in its Motion section. -->
-                        <span class="db-col" aria-hidden="true"></span>
+                        <span class="db-col">
+                            <label>${tt('Slip Damage Elements')}</label>
+                            ${slipElementField}
+                        </span>
                     </div>
                 </div></div>
             </div>
@@ -219,6 +227,12 @@ class DatabaseStateEditor {
             if (!isCurrentDetail()) return;
             this.attachFieldListeners(container, state);
             this.attachTraitListeners(container, state);
+            ActionElements.bindTriggers(container, {
+                names: elementNames,
+                listOnly: true,
+                record: id => { const record = this.databaseManager.getState(parseInt(id)); return record ? { damage: ActionElements.stateDamage(record), note: '' } : {}; },
+                onChange: (id, ids) => this.updateSlipElements(parseInt(id), ids)
+            });
         }, 0);
     }
 
@@ -582,6 +596,14 @@ class DatabaseStateEditor {
     // ==========================================
     // FIELD UPDATE
     // ==========================================
+
+    /** Save a state's slip elements; an empty list removes the field. */
+    updateSlipElements(stateId, ids) {
+        const state = this.databaseManager.getState(stateId);
+        if (!state) return;
+        ActionElements.writeState(state, ids);
+        this.databaseManager.updateState(stateId, state);
+    }
 
     updateStateField(stateId, fieldName, value) {
         const state = this.databaseManager.getState(stateId);
