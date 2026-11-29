@@ -482,6 +482,470 @@ WebAudio.prototype.retry = function() {
     }
 };
 
+//-----------------------------------------------------------------------------
+// Scheduled playback
+//
+// play() starts sound now, and whatever comes next is decided by the frame
+// loop. What follows starts it at a time on the audio context's clock instead:
+// the audio graph does the timing, to the frame, and nothing has to poll.
+//
+// A voice is one scheduled run through the decoded file into a node the caller
+// owns. One WebAudio can sound any number of voices at once, and none of them
+// touches the play()/stop() state above. A clip is a voice with the envelope a
+// piece of music assembled from parts needs (fade-in, release tail, a gain per
+// source channel and gain automation), positioned in frames. playAt / stopAt
+// are play() and stop() on the clock, through this object's own volume, fade
+// and pan stages and with its stop listeners, for code that plays tracks one
+// object at a time the way BGM sequences do.
+
+/** Leaves room for a loop spread over decoder chunks, which cannot loop natively. */
+WebAudio.CHUNKED_LOOP_SPAN = 600;
+
+/** Seconds after a scheduled end that the stop listeners run: late is harmless, early cuts the sound. */
+WebAudio.END_TIMER_SLACK = 0.05;
+
+/** Frames a time is placed before the frame it names (see frameTime). */
+WebAudio.FRAME_LEAD = 1 / 1048576;
+
+/**
+ * The context time at which frame `frame` of a clock running at `rate` frames
+ * a second sounds. Web Audio starts a source, and applies an automation event,
+ * at the first frame at or after its time. frame / rate can land a hair past
+ * the frame in floating point, which would put the event a whole frame late,
+ * so the time is placed a millionth of a frame before it: early enough to
+ * survive the rounding, too little to be heard.
+ *
+ * @param {number} frame - The frame.
+ * @param {number} rate - Frames per second.
+ * @returns {number} The time in seconds.
+ */
+WebAudio.frameTime = function(frame, rate) {
+    return frame > 0 ? (frame - WebAudio.FRAME_LEAD) / rate : frame / rate;
+};
+
+/**
+ * A clock for frames counted at `rate` from `epochFrame`, a frame of the
+ * context's own clock: what the scheduled methods take as `clock`. When the
+ * context runs at `rate` every frame lands exactly; otherwise times are
+ * seconds and the graph resamples.
+ *
+ * @param {number} epochFrame - The context frame at which frame 0 sounds.
+ * @param {number} rate - Frames per second of the positions the clock reads.
+ * @returns {function(number): number} Frame to context time.
+ */
+WebAudio.frameClock = function(epochFrame, rate) {
+    const contextRate = this._context ? this._context.sampleRate : rate;
+    if (contextRate === rate) return frame => WebAudio.frameTime(epochFrame + frame, rate);
+    const epoch = epochFrame / contextRate;
+    return frame => epoch + frame / rate;
+};
+
+/**
+ * Checks whether the whole file is decoded, not only a first part of it.
+ * isReady() turns true as soon as anything can play, which is enough to start
+ * now and too little to schedule a part further in.
+ *
+ * @returns {boolean} True if every frame of the file is decoded.
+ */
+WebAudio.prototype.isDecoded = function() {
+    if (!this._isLoaded || !this._buffers || this._buffers.length === 0) return false;
+    // The fallback decoder sends chunks with no last-one signal; once the file
+    // is fetched, what it has is what a schedule can use.
+    if (this._degradedToSilence || this._shouldUseDecoder()) return true;
+    return this._decodedSize === this._loadedSize;
+};
+
+/**
+ * Runs `listener` once the whole file is decoded (now, if it is).
+ *
+ * @param {function} listener - The callback.
+ */
+WebAudio.prototype.addDecodeListener = function(listener) {
+    if (this.isDecoded()) {
+        listener();
+        return;
+    }
+    // Asked again once this decode has run its listeners, not from inside it:
+    // _onLoad runs whatever is added while it runs, so asking at once would
+    // loop for as long as the file is part-decoded.
+    this.addLoadListener(() => Promise.resolve().then(() => this.addDecodeListener(listener)));
+};
+
+/**
+ * Plays the decoded audio into a node of the caller's, on the context clock.
+ * Late is never wrong-footed: a voice whose start has passed enters as far in
+ * as the time already gone, so it stays where it would have been.
+ *
+ * @param {object} spec
+ * @param {AudioNode} spec.destination - Where the voice sounds.
+ * @param {number} spec.when - Context time it starts.
+ * @param {number} [spec.offset=0] - Seconds into the file heard at `when`.
+ * @param {number} [spec.until=Infinity] - Context time it is cut.
+ * @param {boolean} [spec.loop] - Loop at the file's own loop tags.
+ * @param {number} [spec.loopStart] - Seconds; with loopEnd, a loop region of
+ *     the caller's that replaces the file's tags.
+ * @param {number} [spec.loopEnd] - Seconds; the region's end.
+ * @param {number} [spec.pitch=1] - Playback rate.
+ * @returns {?object} { sources, when, offset, end, stop(time) }, or null
+ *     with nothing decoded. `end` is when it falls silent (Infinity for an
+ *     endless loop).
+ */
+WebAudio.prototype.scheduleVoice = function(spec) {
+    const context = WebAudio._context;
+    const buffers = this._buffers;
+    if (!context || !buffers || buffers.length === 0) return null;
+    const pitch = spec.pitch > 0 ? spec.pitch : 1;
+    let loopStart = 0;
+    let loopEnd = 0;
+    if (spec.loopEnd > (spec.loopStart || 0)) {
+        loopStart = Math.max(0, spec.loopStart || 0);
+        loopEnd = Math.min(spec.loopEnd, this._totalTime);
+    } else if (spec.loop) {
+        loopStart = this._loopStartTime;
+        loopEnd = Math.min(loopStart + this._loopLengthTime, this._totalTime);
+    }
+    const looping = loopEnd > loopStart;
+    let when = spec.when;
+    let offset = Math.max(0, spec.offset || 0);
+    const now = context.currentTime;
+    if (when < now) {
+        offset += (now - when) * pitch;
+        when = now;
+    }
+    if (looping && offset >= loopEnd) {
+        offset = loopStart + ((offset - loopStart) % (loopEnd - loopStart));
+    }
+    const until = spec.until === undefined || spec.until === null ? Infinity : spec.until;
+    const natural = looping ? Infinity : when + (this._totalTime - offset) / pitch;
+    const end = Math.min(until, natural);
+    const voice = { sources: [], when: when, offset: offset, end: end };
+    voice.stop = function(time) {
+        for (const source of this.sources) {
+            try {
+                source.stop(time);
+            } catch (e) {
+                // Never started, or already stopped.
+            }
+        }
+    };
+    if (!(end > when) || (!looping && offset >= this._totalTime)) {
+        voice.end = when;
+        return voice;
+    }
+    const start = (buffer, at, from, length) => {
+        const source = context.createBufferSource();
+        source.buffer = buffer;
+        source.playbackRate.value = pitch;
+        source.connect(spec.destination);
+        if (length === undefined) source.start(at, from);
+        else source.start(at, from, length);
+        voice.sources.push(source);
+        return source;
+    };
+    if (buffers.length === 1) {
+        // One buffer loops natively, which is exact at the seam.
+        const source = start(buffers[0], when, offset);
+        if (looping) {
+            source.loop = true;
+            source.loopStart = loopStart;
+            source.loopEnd = loopEnd;
+        }
+        if (end < Infinity) source.stop(end);
+        return voice;
+    }
+    // Chunks from the fallback decoder: one source per stretch of the file
+    // between a chunk edge and a loop wrap, laid end to end.
+    const edges = [0];
+    for (const buffer of buffers) edges.push(edges[edges.length - 1] + buffer.duration);
+    const stopAt = end < Infinity ? end : when + WebAudio.CHUNKED_LOOP_SPAN;
+    let position = offset;
+    let played = 0;
+    for (let guard = 0; guard < 100000; guard++) {
+        const at = when + played / pitch;
+        if (at >= stopAt) break;
+        let index = edges.findIndex((edge, i) => i < buffers.length && position >= edge && position < edges[i + 1]);
+        if (index < 0) break;
+        let stretchEnd = edges[index + 1];
+        if (looping && position < loopEnd) stretchEnd = Math.min(stretchEnd, loopEnd);
+        const length = stretchEnd - position;
+        const source = start(buffers[index], at, position - edges[index], length);
+        if (at + length / pitch > stopAt) source.stop(stopAt);
+        played += length;
+        position = looping && stretchEnd >= loopEnd ? loopStart : stretchEnd;
+    }
+    return voice;
+};
+
+/**
+ * Schedules one clip: a stretch of the file, positioned in frames, sounding
+ * through its own envelope into `spec.destination`. The envelope is written
+ * once, on the context clock, so nothing about it depends on the frame loop.
+ *
+ *   gain(k) = gains[i] * volume * gainPoints_i(k)   per source channel i
+ *           * fadeIn(k) * tail(k)                   for clip frame k
+ *
+ * Source channels fold to stereo: a mono file goes to both sides; otherwise
+ * channels are stereo pairs summed to left and right, an odd last one dropped.
+ * The clip can be entered part-way, at clip frame `enter`: the source position
+ * (wrapped at the loop), the fade-in, the tail and the gain points all carry
+ * on from there as if it had been sounding all along.
+ *
+ * @param {object} spec
+ * @param {AudioNode} spec.destination - Where it sounds.
+ * @param {function(number): number} spec.clock - Frame to context time (see frameClock).
+ * @param {number} spec.rate - Frames per second of every position here, the file's included.
+ * @param {number} spec.start - Clock frame at which clip frame 0 sounds.
+ * @param {number} [spec.enter=0] - First clip frame heard.
+ * @param {number} spec.cut - Clip frame it is cut at (not heard).
+ * @param {number} [spec.offset=0] - File frame at clip frame 0.
+ * @param {?number[]} [spec.loop] - [start, end) file frames it wraps at; null to stop at the file's end.
+ * @param {number} [spec.frames] - File length in frames (default: the decoded length).
+ * @param {number} [spec.fadeIn=0] - Frames of linear fade-in from clip frame 0.
+ * @param {number} [spec.logical] - Clip frame the release tail starts at.
+ * @param {number} [spec.tailFull=0] - Frames over which the tail falls from 1 to 0.
+ * @param {string} [spec.shape="linear"] - Tail curve: linear, sqrt, sin, square or none.
+ * @param {number[]} [spec.gains] - Gain per source channel (1 where missing).
+ * @param {number} [spec.volume=1] - Gain of the whole clip.
+ * @param {?Array} [spec.gainPoints] - [[seconds into the clip, [gain per source channel]], ...],
+ *     linear in between and held flat outside.
+ * @returns {?object} { voice, nodes, when, end, disconnect() }, or null when nothing would sound.
+ */
+WebAudio.prototype.scheduleClip = function(spec) {
+    const context = WebAudio._context;
+    if (!context || !this._buffers || this._buffers.length === 0) return null;
+    const rate = spec.rate;
+    const enter = Math.max(0, Math.floor(spec.enter || 0));
+    const offset = Math.max(0, Math.floor(spec.offset || 0));
+    const frames = spec.frames > 0 ? spec.frames : Math.round(this._totalTime * rate);
+    const loop = Array.isArray(spec.loop) && spec.loop[1] > spec.loop[0] ? spec.loop : null;
+    let cut = Math.floor(spec.cut);
+    if (offset >= frames) return null;
+    if (!loop) cut = Math.min(cut, frames - offset);
+    if (!(cut > enter)) return null;
+    let source = offset + enter;
+    if (loop && source >= loop[1]) source = loop[0] + ((source - loop[0]) % (loop[1] - loop[0]));
+    if (!loop && source >= frames) return null;
+    const at = k => spec.clock(spec.start + k);
+    const nodes = [];
+    const gainNode = () => {
+        const node = context.createGain();
+        nodes.push(node);
+        return node;
+    };
+    // Envelope stages, last first: each owns one param that nothing else writes.
+    const tail = gainNode();
+    tail.connect(spec.destination);
+    const fade = gainNode();
+    fade.connect(tail);
+    const fadeIn = Math.max(0, spec.fadeIn || 0);
+    if (fadeIn > 0) {
+        WebAudio.writeGainCurve(fade.gain, [[0, 0], [fadeIn, 1]], at, enter, cut);
+    }
+    const logical = Number.isFinite(spec.logical) ? spec.logical : cut;
+    const tailFull = Math.max(0, spec.tailFull || 0);
+    const shape = spec.shape || "linear";
+    if (tailFull > 0 && logical < cut && shape !== "none") {
+        WebAudio.writeTailCurve(tail.gain, logical, Math.max(1, tailFull - 1), shape, at, enter, cut);
+    }
+    const channels = this._buffers[0].numberOfChannels;
+    const splitter = context.createChannelSplitter(channels);
+    const merger = context.createChannelMerger(2);
+    nodes.push(splitter, merger);
+    merger.connect(fade);
+    const gains = Array.isArray(spec.gains) ? spec.gains : [];
+    const volume = Number.isFinite(spec.volume) ? spec.volume : 1;
+    const points = Array.isArray(spec.gainPoints) && spec.gainPoints.length ? spec.gainPoints : null;
+    const used = channels === 1 ? 1 : channels - (channels % 2);
+    for (let i = 0; i < used; i++) {
+        const base = (Number.isFinite(gains[i]) ? gains[i] : 1) * volume;
+        const node = gainNode();
+        if (points) {
+            const curve = points.map(point => [point[0] * rate, base * (Array.isArray(point[1]) && Number.isFinite(point[1][i]) ? point[1][i] : 1)]);
+            WebAudio.writeGainCurve(node.gain, curve, at, enter, cut);
+        } else {
+            node.gain.value = base;
+        }
+        splitter.connect(node, i);
+        if (channels === 1) {
+            node.connect(merger, 0, 0);
+            node.connect(merger, 0, 1);
+        } else {
+            node.connect(merger, 0, i % 2);
+        }
+    }
+    const voice = this.scheduleVoice({
+        destination: splitter,
+        when: at(enter),
+        offset: source / rate,
+        until: at(cut),
+        loopStart: loop ? loop[0] / rate : undefined,
+        loopEnd: loop ? loop[1] / rate : undefined
+    });
+    if (!voice) return null;
+    return {
+        voice: voice,
+        nodes: nodes,
+        when: voice.when,
+        end: voice.end,
+        disconnect: function() {
+            this.voice.stop(0);
+            for (const source of this.voice.sources) source.disconnect();
+            for (const node of this.nodes) node.disconnect();
+        }
+    };
+};
+
+/**
+ * Writes a piecewise-linear curve onto `param`: `points` are [frame, value]
+ * pairs in a clip's frames, held flat before the first and after the last.
+ * Only frames from `from` on are written, starting at the value the curve has
+ * there, so a clip entered part-way picks it up mid-ramp.
+ *
+ * @param {AudioParam} param - The param.
+ * @param {Array} points - [[frame, value], ...] in ascending frames.
+ * @param {function(number): number} at - Clip frame to context time.
+ * @param {number} from - First clip frame heard.
+ * @param {number} to - Clip frame the clip is cut at.
+ */
+WebAudio.writeGainCurve = function(param, points, at, from, to) {
+    const valueAt = frame => {
+        if (frame <= points[0][0]) return points[0][1];
+        for (let i = 1; i < points.length; i++) {
+            const [x1, y1] = points[i];
+            if (frame <= x1) {
+                const [x0, y0] = points[i - 1];
+                return x1 > x0 ? y0 + ((y1 - y0) * (frame - x0)) / (x1 - x0) : y1;
+            }
+        }
+        return points[points.length - 1][1];
+    };
+    param.setValueAtTime(valueAt(from), at(from));
+    for (const [frame, value] of points) {
+        if (frame <= from) continue;
+        param.linearRampToValueAtTime(value, at(frame));
+        // The first point at or past the cut still sets the slope up to it.
+        if (frame >= to) break;
+    }
+};
+
+/**
+ * Writes a release tail onto `param`: 1 up to clip frame `logical`, then
+ * max(0, 1 - (k - logical) / span) through `shape`, reaching silence `span`
+ * frames later. A clip cut before then is cut, not squeezed.
+ *
+ * @param {AudioParam} param - The param.
+ * @param {number} logical - Clip frame the tail starts at.
+ * @param {number} span - Frames from 1 to 0.
+ * @param {string} shape - linear, sqrt, sin or square.
+ * @param {function(number): number} at - Clip frame to context time.
+ * @param {number} from - First clip frame heard.
+ * @param {number} to - Clip frame the clip is cut at.
+ */
+WebAudio.writeTailCurve = function(param, logical, span, shape, at, from, to) {
+    if (shape === "linear" || !WebAudio.TAIL_SHAPES[shape]) {
+        WebAudio.writeGainCurve(param, [[logical, 1], [logical + span, 0]], at, from, to);
+        return;
+    }
+    // A curved tail is written a value per frame, which Web Audio interpolates
+    // between: exact at every frame, and only for as long as the clip sounds.
+    const curve = WebAudio.TAIL_SHAPES[shape];
+    const first = Math.max(from, logical);
+    const last = Math.min(to - 1, logical + span);
+    if (from < logical) param.setValueAtTime(1, at(from));
+    if (last <= first) {
+        param.setValueAtTime(curve(Math.max(0, 1 - (first - logical) / span)), at(first));
+        return;
+    }
+    const values = new Float32Array(last - first + 1);
+    for (let k = first; k <= last; k++) {
+        values[k - first] = curve(Math.min(1, Math.max(0, 1 - (k - logical) / span)));
+    }
+    param.setValueCurveAtTime(values, at(first), at(last) - at(first));
+};
+
+/** Tail curves over the linear remainder g, 1 falling to 0. */
+WebAudio.TAIL_SHAPES = {
+    linear: g => g,
+    sqrt: g => Math.sqrt(g),
+    sin: g => 0.5 * (1 + Math.cos(Math.PI * (1 - g))),
+    square: g => g * g
+};
+
+/**
+ * play(), on the clock: starts at context time `when`, `offset` seconds into
+ * the file, through this object's own volume, fade and pan, and stops by
+ * itself (stop listeners included) at the end it is given or the file's own.
+ * A time already past enters as far in as the time gone. It waits for the
+ * whole file to decode, since a later part may be what it has to start at.
+ *
+ * @param {number} when - Context time to start.
+ * @param {number} [offset=0] - Seconds into the file.
+ * @param {object} [options]
+ * @param {boolean|object} [options.loop] - true for the file's loop tags, or
+ *     { start, end } in seconds for a region of the caller's.
+ * @param {number} [options.duration] - Seconds after `when` to stop.
+ */
+WebAudio.prototype.playAt = function(when, offset, options) {
+    options = options || {};
+    const loop = options.loop;
+    this._loop = !!loop;
+    this._isPlaying = true;
+    if (!this.isDecoded()) {
+        if (WebAudio._context) {
+            const generation = this._loadGeneration;
+            this.addDecodeListener(() => {
+                if (this._isPlaying && generation === this._loadGeneration) this.playAt(when, offset, options);
+            });
+        }
+        return;
+    }
+    this._removeEndTimer();
+    this._removeNodes();
+    this._createPannerNode();
+    this._createGainNode();
+    const region = loop && typeof loop === "object" ? loop : null;
+    const voice = this.scheduleVoice({
+        destination: this._fadeGainNode,
+        when: when,
+        offset: offset || 0,
+        until: options.duration > 0 ? when + options.duration : Infinity,
+        loop: loop === true,
+        loopStart: region ? region.start : undefined,
+        loopEnd: region ? region.end : undefined,
+        pitch: this._pitch
+    });
+    this._sourceNodes = voice.sources;
+    this._startTime = voice.when - voice.offset / this._pitch;
+    if (voice.end < Infinity) this._createScheduledEndTimer(voice.end);
+};
+
+/**
+ * stop(), on the clock: the sound is cut at context time `time`, and the
+ * stop listeners run once it has been. A time already past stops now.
+ *
+ * @param {number} time - Context time to stop.
+ */
+WebAudio.prototype.stopAt = function(time) {
+    if (!(time > WebAudio._currentTime())) {
+        this.stop();
+        return;
+    }
+    for (const sourceNode of this._sourceNodes) {
+        try {
+            sourceNode.stop(time);
+        } catch (e) {
+            // Never started.
+        }
+    }
+    this._createScheduledEndTimer(time);
+};
+
+WebAudio.prototype._createScheduledEndTimer = function(time) {
+    this._removeEndTimer();
+    const delay = time - WebAudio._currentTime() + WebAudio.END_TIMER_SLACK;
+    this._endTimer = setTimeout(this.stop.bind(this), Math.max(0, delay) * 1000);
+};
+
 WebAudio.prototype._startLoading = function() {
     // Watchdog registration must happen even when the context guard below
     // skips the actual load (a buffer created in a brief context-less
@@ -842,8 +1306,13 @@ WebAudio.prototype._decodeAudioData = function(arrayBuffer) {
             .catch(() => {
                 if (generation === this._decodeGeneration && this._isLoaded) {
                     const pcm = WebAudio._decodePcmWav(arrayBuffer);
-                    if (pcm) this._onDecode(pcm);
-                    else this._onError();
+                    if (pcm) {
+                        // The whole file, as isDecoded() needs to know.
+                        this._decodedSize = size;
+                        this._onDecode(pcm);
+                    } else {
+                        this._onError();
+                    }
                 }
             });
     }

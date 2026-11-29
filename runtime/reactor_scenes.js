@@ -52,6 +52,7 @@ Scene_Base.prototype.update = function() {
     this.updateChildren();
     AudioManager.checkErrors();
     AudioManager.updateBgmSequence();
+    AudioManager.updateBgmPlan();
 };
 
 Scene_Base.prototype.stop = function() {

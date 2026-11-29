@@ -1,0 +1,5 @@
+{
+  "name": "plan-player-offline",
+  "main": "index.html",
+  "window": { "show": false }
+}
