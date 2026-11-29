@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<!--
+  The fade scenarios of tests/webaudio-fade-render.test.cjs, rendered by
+  Chromium's own OfflineAudioContext at 48 kHz instead of the node model. Run
+  it with NW.js:
+
+    nw.exe editor/tests/smoke/fade-render-offline --user-data-dir=<scratch folder>
+
+  It writes fade-render-offline.json into that user data folder, one entry per
+  scenario (the largest difference from the fade, and the level on the frames
+  either side of the fade's start), and quits by itself.
+-->
+<meta charset="utf-8">
+<script>
+const path = require('path');
+const fs = require('fs');
+const here = nw.__dirname;
+const out = path.join(nw.App.dataPath, 'fade-render-offline.json');
+const done = result => { fs.writeFileSync(out, JSON.stringify(result, null, 2)); nw.App.quit(); };
+setTimeout(() => done({ error: 'TIMEOUT' }), 60000);
+(async () => {
+    const results = [];
+    try {
+        const { runtimeSource } = require(path.join(here, '..', '..', 'helpers', 'runtime-source.cjs'));
+        const { RATE, scenarios, compare, levelAt } = require(path.join(here, '..', '..', 'helpers', 'fade-render-scenarios.cjs'));
+        const core = runtimeSource('reactor_core.js');
+        const managers = runtimeSource('reactor_managers.js');
+        const slice = (source, from, to) => { const s = source.indexOf(from); return source.slice(s, source.indexOf(to, s)); };
+        const sources = {
+            webAudio: slice(core, 'function WebAudio() {', 'function Video() {'),
+            audioManager: slice(managers, 'function AudioManager() {', 'function SoundManager() {')
+        };
+        for (const scenario of scenarios) {
+            try {
+                const context = new OfflineAudioContext(2, scenario.frames, RATE);
+                const result = await scenario.run({ context, sources });
+                const { worst, at } = compare(result.rendered, result.expected);
+                const first = Math.round(result.marks.fadeAt * RATE);
+                results.push({ name: scenario.name, worst, at, levelBefore: levelAt(result.rendered, first - 1), levelAtStart: levelAt(result.rendered, first) });
+            } catch (error) {
+                results.push({ name: scenario.name, error: String(error && error.stack || error) });
+            }
+        }
+        done({ chromium: process.versions.chromium, nw: process.versions.nw, results });
+    } catch (error) {
+        done({ error: String(error && error.stack || error), results });
+    }
+})();
+</script>
