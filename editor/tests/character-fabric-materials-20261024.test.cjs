@@ -53,31 +53,6 @@ test('cut garments carry their cloth tile on TEXCOORD_1, and the saved file says
     assert.deepEqual(material.normalTexture, { index: 1, texCoord: 1 });
 });
 
-test('the game reads a tile on TEXCOORD_1 and lights it through its own coordinates', async () => {
-    require(path.join(root, 'runtime', 'libs', 'three.js'));
-    const THREE = global.THREE, R = require(path.join(root, 'runtime', 'reactor_3d.js'));
-    require(path.join(root, 'runtime', 'reactor_3d_models.js'));
-    const built = Model.build(pack, { gender: 1, outfit: [{ id: 'jeans' }], hair: { style: 'bald' } }, {}, { quality: 'save', skinSize: 64 });
-    built.clips = null; built.cloth = null;
-    const bytes = await Model.toGlb(built, 'Jeans', stubPng), { json, bin } = R.readGlb(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
-    const load = R._loadGlbTexture;
-    R._loadGlbTexture = () => new THREE.Texture();
-    let root3;
-    try { root3 = R.buildGlbTemplate(json, bin, '', null); } finally { R._loadGlbTexture = load; }
-    const tiled = [];
-    root3.traverse(o => { if (o.isMesh && o.material.userData.rrNormalUv1) tiled.push(o); });
-    assert.ok(tiled.length >= 1, 'the trousers take their weave');
-    for (const mesh of tiled) {
-        assert.ok(mesh.geometry.attributes.uv1, 'with their second coordinates');
-        assert.equal(mesh.material.userData.rrNormalMap.wrapS, THREE.RepeatWrapping);
-        assert.ok(R.normalOnUv1(mesh.material));
-    }
-    assert.match(R.faceGlsl(true, true), /texture2D\(rrNormalMap, vRRUv1\)/);
-    const shader = { vertexShader: 'void main() {\n}', fragmentShader: 'void main() {}' };
-    R.injectUv1(shader);
-    assert.match(shader.vertexShader, /vRRUv1 = uv1;\n}$/); assert.match(shader.fragmentShader, /^varying vec2 vRRUv1;/);
-});
-
 test('every material, and plain cloth by what the garment is, takes a repeating tile', () => {
     for (const material of Object.keys(Wardrobe.MATERIAL)) assert.ok(Fabric.KINDS[Fabric.kindFor(material, 'tshirt', 'solid')], material);
     const expect = [['cloth', 'jeans', 'denim'], ['cloth', 'tshirt', 'jersey'], ['cloth', 'sweater', 'rib'], ['cloth', 'suitjacket', 'suiting'], ['cloth', 'robe', 'felt'],

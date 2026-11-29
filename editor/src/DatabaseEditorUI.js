@@ -732,7 +732,8 @@ class DatabaseEditorUI {
         if (okBtn) {
             okBtn.onclick = async () => {
                 if (this._databaseSaveInFlight) return;
-                if (!(await saveFiles())) return;
+                // (Only a page with its own files to write waits here: with none, the save starts at once, as before.)
+                if ((models() || hdr()) && !(await saveFiles())) return;
                 const projectPath = this.currentProject?.path;
                 if (projectPath) {
                     const saveSession = this._databaseSession;
@@ -776,7 +777,8 @@ class DatabaseEditorUI {
             applyBtn.onclick = async () => {
                 if (this._databaseSaveInFlight) return;
                 const takesBefore = this._snapshotTakes;
-                if (!(await saveFiles())) return;
+                // (Only a page with its own files to write waits here: with none, the save starts at once, as before.)
+                if ((models() || hdr()) && !(await saveFiles())) return;
                 const projectPath = this.currentProject?.path;
                 if (projectPath) {
                     const saveSession = this._databaseSession;

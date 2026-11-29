@@ -83,3 +83,22 @@ test('a working run still shows every value of every list; a full run walks the 
     assert.equal(full[1].length, 8);
     assert.deepEqual(full[2], [1, 2, 3, 4, 5, 6]);
 });
+
+test('a test that started a worker is judged by its own reads and by what the worker\'s script reaches, not by every name it holds', () => {
+    const Inputs = require('./helpers/test-inputs.cjs'), Graph = require('./helpers/test-graph.cjs');
+    const file = 'docs-budget.test.cjs', nodes = Graph.buildGraph(), built = { nodes, salt: 's' };
+    const worker = 'editor/src/forge/Character3D/CharacterPreviewWorker.cjs';
+    const record = { reads: ['editor/package.json'], probes: [], partial: false, workers: [worker] };
+    record.hash = Inputs.hashOf(record, new Map());
+    record.workerPrint = Graph.workerPrint(nodes, record.workers);
+    assert.equal(typeof record.workerPrint, 'string');
+    assert.equal(Graph.workerPrint(nodes, record.workers), record.workerPrint, 'the same code: the same print');
+    assert.equal(owed(false, [file], { [file]: 'older' }, built, { [file]: record }).run.length, 0, 'its reads and its worker unchanged: nothing owed');
+    // The worker's code changes (a node it reaches holds other bytes): owed, whatever the test itself read.
+    const reached = Graph.reach(nodes, ['CharacterPreviewWorker']), some = [...reached].find(name => name !== 'CharacterPreviewWorker');
+    const changed = new Map(nodes); changed.set(some, Object.assign({}, nodes.get(some), { hash: 'other' }));
+    assert.notEqual(Graph.workerPrint(changed, record.workers), record.workerPrint);
+    assert.equal(owed(false, [file], { [file]: 'older' }, { nodes: changed, salt: 's' }, { [file]: record }).run.length, 1);
+    // A script that reads what names can't reach (a folder listed) has no print: such a test always runs.
+    assert.equal(Graph.workerPrint(nodes, ['editor/tests/test-tiers.test.cjs']), null);
+});

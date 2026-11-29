@@ -104,7 +104,8 @@ function roadOf(map) {
 
 test('the five maps are listed after the Demo\'s other maps, in order, as 3D maps of 120 by 120', { skip }, () => {
     const infos = json('MapInfos.json'), tilesets = json('Tilesets.json');
-    const others = infos.filter(info => info && !IDS.includes(info.id) && !info.parentId).map(info => info.order);
+    // (The maps the Demo had before them; Sky and Orbit, over the Lake, come after the road: ids past it.)
+    const others = infos.filter(info => info && info.id < IDS[0] && !info.parentId).map(info => info.order);
     IDS.forEach((id, k) => {
         const info = infos[id], map = load(id);
         assert.ok(info, `MapInfos lists map ${id}`);

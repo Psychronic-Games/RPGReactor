@@ -119,8 +119,8 @@ test('the monitor the window is on is found among the system\'s own list of moni
 test('Options has a Frame Rate row where the monitor\'s refresh is known, and the choice is kept', () => {
     const windows = read('reactor_windows.js'), managers = read('reactor_managers.js'), scenes = read('reactor_scenes.js');
     assert.match(windows, /Window_Options\.FRAME_TEXT = \{ name: "Frame Rate", monitor: "Monitor", unlimited: "Unlimited" \};/);
-    assert.match(windows, /if \(Window_Options\.offersFrameRate\(\)\) this\.addCommand\(Window_Options\.FRAME_TEXT\.name, "frameLimit"\);/);
-    assert.match(windows, /return value === false \? Window_Options\.FRAME_TEXT\.unlimited : Window_Options\.FRAME_TEXT\.monitor;/);
+    assert.match(windows, /if \(Window_Options\.offersFrameRate\(\)\) this\.addCommand\(Window_Base\.rrText\(Window_Options\.FRAME_TEXT\.name\), "frameLimit"\);/);
+    assert.match(windows, /return Window_Base\.rrText\(value === false \? Window_Options\.FRAME_TEXT\.unlimited : Window_Options\.FRAME_TEXT\.monitor\);/);
     assert.match(scenes, /\+ \(Window_Options\.offersFrameRate && Window_Options\.offersFrameRate\(\) \? 1 : 0\)/);
     assert.match(managers, /ConfigManager\.frameLimit = true;/, 'the limit is on unless the player says');
     assert.match(managers, /config\.frameLimit = this\.frameLimit;/);

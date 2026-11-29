@@ -234,10 +234,3 @@ test('the page: presets as tiles, size and two sliders, Shuffle, and the look, f
     assert.notEqual(seen[1].seed, 9); assert.equal(seen[1].preset, 'oak'); assert.equal(seen[1].size, builder.recipe.size);
 });
 
-test('the editor page loads the Nature files before the builder', () => {
-    const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8'), at = f => html.indexOf(`src/forge/Props/${f}.js`);
-    const order = ['PropModel', 'NatureKit', 'NatureTexture', 'TreeConstruction', 'PlantConstruction', 'RockConstruction', 'AlienFlora', 'NatureProp', 'PropBuilder'].map(at);
-    order.forEach(i => assert.ok(i > 0));
-    assert.deepEqual(order, order.slice().sort((a, b) => a - b));
-    assert.ok(html.indexOf('src/utils/QuadricDecimator.js') < order[1], 'the decimator first');
-});

@@ -8802,7 +8802,8 @@ class Database3DEditor {
 
     /** Whether the Rig tool is placing a vehicle's rider (markers only, its sides mirrored across the vehicle). */
     _rigRiding() {
-        return !this._rigFaceMode && !!(ModelRigger.TEMPLATES[this._rigTemplate] || {}).vehicle;
+        const rigger = typeof ModelRigger !== 'undefined' ? ModelRigger : null;
+        return !this._rigFaceMode && !!rigger && !!(rigger.TEMPLATES[this._rigTemplate] || {}).vehicle;
     }
 
     /** The rider's point the number fields show, and their values: the point last dragged or chosen. */

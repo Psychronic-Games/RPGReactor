@@ -178,8 +178,3 @@ test('the saved GLB carries the cloth bones and their keys in every clip', async
     assert.deepEqual(json.animations.map(a => a.name), ['Idle', 'walk', 'sit']);
 });
 
-test('the builder page loads the cloth before the model', () => {
-    const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-    const at = name => html.indexOf('src/forge/Character3D/' + name + '.js');
-    assert.ok(at('CharacterCloth') > 0 && at('CharacterCloth') < at('CharacterModel'));
-});

@@ -34,6 +34,8 @@ function loadWindows(system) {
     assert.ok(start >= 0 && end > start, 'the legacy window block is locatable');
     const c = {};
     c.Window_Base = stubClass();
+    // (Its own words as reactor_windows.js gives them where reactor_text.js is not loaded: the English, %1 filled.)
+    c.Window_Base.rrText = (english, ...args) => String(english == null ? '' : english).replace(/%(\d+)/g, (token, n) => (args[n - 1] === undefined ? token : String(args[n - 1])));
     c.Window_Selectable = stubClass(c.Window_Base);
     c.Window_Command = stubClass(c.Window_Selectable);
     c.Window_StatusBase = stubClass(c.Window_Selectable);

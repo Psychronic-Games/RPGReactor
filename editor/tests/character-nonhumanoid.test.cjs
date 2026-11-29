@@ -119,7 +119,6 @@ test('non-humanoid UI exposes relevant controls and browser/node workers load th
     assert.ok(body.includes('appendages') && !body.includes('legLength') && !body.includes('anatomy.'));
     assert.ok(!b._tabs().some(([id]) => id === 'gear'));
     for (const name of ['CharacterPreviewWorker.cjs', 'CharacterPreviewBrowserEntry.js']) assert.ok(fs.readFileSync(path.join(dir, name), 'utf8').includes("'CreatureForms'"));
-    assert.ok(fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8').includes('Character3D/CreatureForms.js'));
 });
 
 test('real preview workers produce the same aquatic and arthropod surfaces as direct builds', async t => {

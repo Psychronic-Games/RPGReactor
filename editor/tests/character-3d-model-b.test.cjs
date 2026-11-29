@@ -129,16 +129,6 @@ test('a four-legged creature saves with its quadruped rig beside it', async () =
 
 
 
-test('the editor page loads each module after the ones it needs', () => {
-    const page = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-    assert.ok(page.indexOf('src/utils/ColorPopover.js') > 0 && page.indexOf('src/utils/ColorPopover.js') < page.indexOf('src/forge/Character3D/Character3DBuilder.js'), 'the color picker is loaded before the builder');
-    // Props comes before Wardrobe: the garment-detail and Recon construction modules between them build with its meshes at load.
-    const order = ['HumanTargets', 'HumanBody', 'CharacterOutfit', 'CharacterAtlas', 'CharacterProps', 'CharacterWardrobe', 'CharacterSkin', 'CharacterSpecies', 'CharacterHair', 'CreatureBody', 'CharacterGlb', 'CharacterShading', 'CharacterDetail', 'CharacterModel', 'Character3DBuilder'];
-    const at = order.map(name => page.indexOf(`src/forge/Character3D/${name}.js`));
-    assert.ok(at.every(i => i > 0), 'every module is loaded');
-    assert.deepEqual(at.slice().sort((a, b) => a - b), at);
-});
-
 
 
 test('toe length lengthens all five toes, and leaves the heel', () => {

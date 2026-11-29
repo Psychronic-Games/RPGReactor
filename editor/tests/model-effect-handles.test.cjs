@@ -137,7 +137,9 @@ test('unsaved is what a Save button has not written yet', () => {
     assert.equal(e.hasPending(), true);
     // The footer saves them; Cancel and leaving ask first.
     const ui = fs.readFileSync(path.join(__dirname, '..', 'src', 'DatabaseEditorUI.js'), 'utf8');
-    assert.equal((ui.match(/if \(models\(\) && !\(await models\(\)\.savePending\(\)\)\) return;/g) || []).length, 2, 'OK and Apply save the page first');
+    // (With the HDR Settings of Database › Animations, both pages' own files are saved first: `saveFiles`.)
+    assert.equal((ui.match(/if \(\(models\(\) \|\| hdr\(\)\) && !\(await saveFiles\(\)\)\) return;/g) || []).length, 2, 'OK and Apply save the page first');
+    assert.match(ui, /const saveFiles = async \(\) => \{\n\s*if \(models\(\) && !\(await models\(\)\.savePending\(\)\)\) return false;/, 'the 3D Models page among them');
     assert.match(ui, /const cancelAsked = \(\) => afterModels\(\(\) => this\.requestCloseDatabase\(cancelAndClose\)\);/);
     assert.match(ui, /models\.settlePending\(\)\.then\(go => \{ if \(go\) this\.openDatabase\(type, \{ select \}\); \}\);/, 'another section waits for the answer');
 });

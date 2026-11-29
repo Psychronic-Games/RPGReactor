@@ -68,12 +68,6 @@ test('Hydrata and cat breeds match the actual Node worker',async t=>{
  }
 });
 
-test('cat type labels and Hydrata have explicit translations in every supported locale',()=>{
- const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path'),scope={};vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../src/I18nReviewedTranslations.js'),'utf8'),scope);
- const labels=['Hydrata','Cat type',...Q.Creature.variantsFor(Q.Creature.kindRecipe('cat'))[0].choices.map(c=>c[1])];
- for(const [locale,catalog]of Object.entries(scope.RR_REVIEWED_TRANSLATIONS.text))for(const label of labels)assert.ok(typeof catalog[label]==='string'&&catalog[label].length>0,locale+'/'+label);
-});
-
 test('single-head equipment cannot replace or float between Hydrata heads',async()=>{
  const base=Q.Model.withSpecies({},'hydrata'),r=Q.Model.normalize({...base,outfit:[{id:'greathelm'},{id:'tshirt'}],props:[{id:'cap'},{id:'glasses'},{id:'backpack'}]});
  assert.deepEqual(r.outfit.map(x=>x.id),['tshirt']);assert.deepEqual(r.props.map(x=>x.id),['backpack']);

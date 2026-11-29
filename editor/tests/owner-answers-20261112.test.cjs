@@ -119,5 +119,5 @@ test('Battle Camera is an option of a game being played, in a project whose batt
     // The scene counts its row, and the window reads and changes it on OK, right and left.
     assert.match(runtime('reactor_scenes.js'), /\+ \(Window_Options\.offersBattleCamera && Window_Options\.offersBattleCamera\(\) \? 1 : 0\);/);
     assert.equal((windows.match(/\} else if \(symbol === "battleCamera"\) \{\n\s+this\.changeBattleCamera\(/g) || []).length, 3);
-    assert.match(windows, /return Window_Options\.CAMERA_TEXT\[ReactorFight\.Camera\.settings\(\)\.level\] \|\| "";/);
+    assert.match(windows, /return Window_Base\.rrText\(Window_Options\.CAMERA_TEXT\[ReactorFight\.Camera\.settings\(\)\.level\] \|\| ""\);/);
 });
