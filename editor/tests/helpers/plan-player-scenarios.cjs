@@ -111,16 +111,21 @@ function clip(fields) {
 /**
  * The runtime's WebAudio and AudioManager, built from their source over
  * `context`, with every audio file read from `fixtures` (url -> channels)
- * instead of the disk. Nothing global is touched: timers are recorded, not run.
+ * instead of the disk. Nothing global is touched: timers are recorded, not run
+ * (each with the context time it was set at; clearTimeout marks it cleared).
+ * options.globals replaces any of the globals below; options.decodeDelay (or a
+ * function of the url giving one) makes a file decode that many context
+ * seconds after it was asked for, once the caller runs loads.due(now), instead
+ * of at once.
  */
-function buildRuntime(sources, context, fixtures = {}) {
+function buildRuntime(sources, context, fixtures = {}, options = {}) {
     const timers = [];
     const globals = {
         Utils: { encodeURI: s => s, hasEncryptedAudio: () => false, isLocal: () => true, canPlayOgg: () => true },
         Graphics: { frameCount: 0 },
         console,
-        setTimeout: (fn, ms) => timers.push({ fn, ms }),
-        clearTimeout: () => {},
+        setTimeout: (fn, ms) => timers.push({ fn, ms, at: context.currentTime, id: timers.length + 1 }),
+        clearTimeout: id => { const timer = timers[id - 1]; if (timer) timer.cleared = true; },
         setInterval: undefined,
         clearInterval: () => {},
         XMLHttpRequest: undefined,
@@ -130,6 +135,7 @@ function buildRuntime(sources, context, fixtures = {}) {
         $dataSystem: null,
         $gameTroop: undefined
     };
+    Object.assign(globals, options.globals || {});
     const names = Object.keys(globals);
     // eslint-disable-next-line no-new-func
     const factory = new Function(...names, sources.webAudio + '\n' + sources.audioManager + '\nreturn { WebAudio: WebAudio, AudioManager: AudioManager };');
@@ -138,10 +144,30 @@ function buildRuntime(sources, context, fixtures = {}) {
     WebAudio._masterVolume = 1;
     WebAudio._masterGainNode = context.createGain();
     WebAudio._masterGainNode.connect(context.destination);
+    const pending = [];
+    const loads = {
+        pending,
+        /** Decodes every file whose delay is up, and runs its load listeners as _onDecode would. */
+        due(now) {
+            for (let i = 0; i < pending.length; i++) {
+                const load = pending[i];
+                if (load.at > now) continue;
+                pending.splice(i--, 1);
+                if (load.generation !== load.audio._loadGeneration) continue;
+                fill(load.audio, context, load.data);
+                load.audio._onLoad();
+            }
+        }
+    };
     WebAudio.prototype._startLoading = function() {
         const data = fixtures[this._url];
         if (!data) {
             this._isError = true;
+            return;
+        }
+        const delay = typeof options.decodeDelay === 'function' ? options.decodeDelay(this._url) : options.decodeDelay;
+        if (delay > 0) {
+            pending.push({ audio: this, data, at: context.currentTime + delay, generation: this._loadGeneration });
             return;
         }
         fill(this, context, data);
@@ -152,7 +178,7 @@ function buildRuntime(sources, context, fixtures = {}) {
         fill(audio, context, data, chunks);
         return audio;
     };
-    return { WebAudio, AudioManager, timers, decoded };
+    return { WebAudio, AudioManager, timers, decoded, loads };
 }
 
 /** Puts decoded audio into a WebAudio, split into chunks of the given lengths. */
@@ -516,4 +542,4 @@ function compare(rendered, expected) {
     return { worst, at };
 }
 
-module.exports = { RATE, scenarios, compare, mixPlan, tone, clip, buildRuntime, LOOP_PLAN, LINE_PLAN };
+module.exports = { RATE, scenarios, compare, mixPlan, tone, clip, buildRuntime, silent, LOOP_PLAN, LINE_PLAN };

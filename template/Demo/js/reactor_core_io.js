@@ -903,6 +903,7 @@ WebAudio.prototype.playAt = function(when, offset, options) {
     this._removeNodes();
     this._createPannerNode();
     this._createGainNode();
+    this._fadeInSpan = null;
     const region = loop && typeof loop === "object" ? loop : null;
     const voice = this.scheduleVoice({
         destination: this._fadeGainNode,
@@ -938,6 +939,67 @@ WebAudio.prototype.stopAt = function(time) {
         }
     }
     this._createScheduledEndTimer(time);
+};
+
+/**
+ * fadeIn(), on the clock: the fade stage is shut until context time `time` and
+ * opens over `duration` seconds from there. Call it after playAt, which is what
+ * builds the stage. A time already past opens from the level the fade would
+ * have reached by now.
+ *
+ * @param {number} time - Context time the fade starts.
+ * @param {number} duration - Seconds it takes.
+ */
+WebAudio.prototype.fadeInAt = function(time, duration) {
+    if (!this._fadeGainNode) return;
+    const gain = this._fadeGainNode.gain;
+    const span = Math.max(0, duration || 0);
+    const from = Math.max(time, WebAudio._currentTime());
+    const level = span > 0 ? Math.min(1, Math.max(0, (from - time) / span)) : 1;
+    gain.cancelScheduledValues(from);
+    gain.setValueAtTime(level, from);
+    if (level < 1) gain.linearRampToValueAtTime(1, time + span);
+    this._fadeInSpan = { start: time, end: time + span };
+};
+
+/**
+ * fadeOut(), on the clock: from context time `time` the fade stage falls to
+ * silence over `duration` seconds, from whatever level it is at then, a fade-in
+ * part-way included. Unlike fadeOut() it leaves the object playing; stopAt is
+ * what ends it. A time already past falls from the level now, still reaching
+ * silence when the fade would have.
+ *
+ * @param {number} time - Context time the fade starts.
+ * @param {number} duration - Seconds it takes.
+ */
+WebAudio.prototype.fadeOutAt = function(time, duration) {
+    if (!this._fadeGainNode) return;
+    const gain = this._fadeGainNode.gain;
+    const now = WebAudio._currentTime();
+    const from = Math.max(time, now);
+    const end = time + Math.max(0, duration || 0);
+    // The level to fall from. Now, it is what the stage is sounding; later, it
+    // is worked out from the last fadeInAt, the only other automation the
+    // stage carries on this path (playAt builds it open).
+    const span = this._fadeInSpan;
+    const rising = span && from > span.start && from < span.end;
+    let level = from > now ? 1 : gain.value;
+    if (from > now && span) level = rising ? (from - span.start) / (span.end - span.start) : from <= span.start ? 0 : 1;
+    if (gain.cancelAndHoldAtTime) {
+        gain.cancelAndHoldAtTime(from);
+    } else {
+        gain.cancelScheduledValues(from);
+        // Without cancelAndHoldAtTime (Firefox) a fade-in under way would
+        // lose its ramp: end it where it would have been by then.
+        if (rising && from > now) gain.linearRampToValueAtTime(level, from);
+    }
+    // Always written: cancelAndHoldAtTime inserts an event only when a ramp is
+    // under way, so without one a ramp would start from the event before --
+    // measured in Chromium, a fade from a stage set to 1 at frame 0 falls from
+    // frame 0, not from `time`.
+    gain.setValueAtTime(level, from);
+    if (end > from) gain.linearRampToValueAtTime(0, end);
+    else gain.setValueAtTime(0, from);
 };
 
 WebAudio.prototype._createScheduledEndTimer = function(time) {

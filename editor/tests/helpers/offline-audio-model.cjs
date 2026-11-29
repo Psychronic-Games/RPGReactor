@@ -41,7 +41,13 @@ class ModelParam {
         return this;
     }
     setValueAtTime(value, time) { return this._insert({ type: 'set', value, time }); }
-    linearRampToValueAtTime(value, time) { return this._insert({ type: 'ramp', value, time }); }
+    linearRampToValueAtTime(value, time) {
+        // A ramp with no event before it starts when it is written, from the
+        // value then (the spec, and Chromium): not from time 0.
+        const now = this._context.currentTime;
+        const lone = !this._events.some(event => event.time < time);
+        return this._insert({ type: 'ramp', value, time, from: lone ? { time: now, value: this.valueAt(now) } : null });
+    }
     setValueCurveAtTime(values, time, duration) {
         const curve = Float32Array.from(values);
         if (curve.length < 2) throw new RangeError('a curve needs two values');
@@ -54,8 +60,14 @@ class ModelParam {
     cancelAndHoldAtTime(time) {
         const held = this.valueAt(time);
         const pending = this._events.find(event => event.time >= time);
-        this._events = this._events.filter(event => event.time < time && !(event.type === 'curve' && event.time + event.duration > time));
-        this._insert({ type: pending && pending.type === 'ramp' ? 'ramp' : 'set', value: held, time });
+        const curve = this._events.find(event => event.type === 'curve' && event.time < time && event.time + event.duration > time);
+        this._events = this._events.filter(event => event.time < time && event !== curve);
+        // As the spec has it, and Chromium does it: an event is put in only for
+        // a ramp under way (it becomes a ramp ending here) or a curve cut short.
+        // Otherwise nothing is, and a ramp written next starts from the event
+        // before -- not from `time`.
+        if (pending && pending.type === 'ramp') this._insert({ type: 'ramp', value: held, time });
+        else if (curve) this._insert({ type: 'set', value: held, time });
         return this;
     }
     /** The value at context time t, by the spec's automation rules. */
@@ -68,9 +80,10 @@ class ModelParam {
             else { next = event; break; }
         }
         if (next && next.type === 'ramp') {
-            const t0 = previous ? (previous.type === 'curve' ? previous.time + previous.duration : previous.time) : 0;
-            const v0 = previous ? previous.value : this._default;
+            const t0 = previous ? (previous.type === 'curve' ? previous.time + previous.duration : previous.time) : next.from ? next.from.time : 0;
+            const v0 = previous ? previous.value : next.from ? next.from.value : this._default;
             if (next.time <= t0) return next.value;
+            if (t < t0) return v0;
             return v0 + ((next.value - v0) * (t - t0)) / (next.time - t0);
         }
         if (!previous) return this._default;
