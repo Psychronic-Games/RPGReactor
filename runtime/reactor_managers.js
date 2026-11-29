@@ -1811,9 +1811,7 @@ AudioManager.fadeOutBgm = function(duration) {
 
 AudioManager.fadeInBgm = function(duration) {
     if (this._bgmPlan) this._fadeInBgmPlan(duration);
-    if (this._bgmSequence) {
-        for (const buffer of this._bgmSequenceBuffers()) buffer.fadeIn(duration);
-    }
+    if (this._bgmSequence) this._fadeInBgmSequence(duration);
     if (this._bgmBuffer && this._currentBgm) {
         this._bgmBuffer.fadeIn(duration);
     }
@@ -2237,6 +2235,17 @@ AudioManager.throwLoadError = function(webAudio) {
 // LOOPSTART/LOOPLENGTH tags are inert; a sequence that is one plain track
 // is the ordinary BGM path, tags honoured.
 //
+// A palette plays on the audio context's clock. Its layers' first draws are
+// decoded before any of them sounds, and then all start on one frame. Each
+// draw is decoded while the one before it plays, and is started on the frame
+// that draw hands over (its end, less its tail or the palette's fade-out); the
+// outgoing fade, and the palette's own end after `duration`, are written on
+// the clock too. Nothing about where a join falls depends on the frame loop,
+// which only keeps the books (and starts what follows the palette). A WebAudio
+// without the scheduled API (a plugin's replacement, or no audio context)
+// keeps the older timing: each draw starts when its file has loaded, and
+// hands over at the first frame past its point.
+//
 // The sequence lives beside the BGM slot, not in it: _bgmBuffer and
 // _currentBgm stay null while one plays, and every BGM entry point above
 // checks _bgmSequence. It reports into the saved-BGM shape as the map's
@@ -2259,6 +2268,8 @@ AudioManager.throwLoadError = function(webAudio) {
 AudioManager._bgmSequence = null;
 AudioManager._pendingBgmSequence = null;
 AudioManager.BGM_SEQUENCE_ME_DUCK = 0.25;
+/** Seconds between a palette's last first draw decoding and all its layers starting together. */
+AudioManager.BGM_SEQUENCE_START_LEAD = 0.05;
 
 /** The BGM object a map plays: its fallback track, marked with the sequence when it has one. */
 AudioManager.mapBgmObject = function(map, mapId) {
@@ -2448,8 +2459,8 @@ AudioManager._bgmSequenceBuffers = function() {
     return this._bgmSequence ? this._bgmSequence.buffers.filter(buffer => buffer && !buffer._rrRetired) : [];
 };
 
-/** Starts one non-looping track for the sequence; `onEnd` runs when it plays out. */
-AudioManager._startBgmSequenceTrack = function(state, audio, onEnd, fadeIn) {
+/** Makes, without playing, one track for the sequence; `onEnd` runs when it plays out. */
+AudioManager._createBgmSequenceTrack = function(state, audio, onEnd) {
     const buffer = this.createBuffer("bgm/", audio.name);
     this.updateBufferParameters(buffer, this._bgmVolume, audio);
     buffer._rrBaseVolume = buffer.volume;
@@ -2460,6 +2471,12 @@ AudioManager._startBgmSequenceTrack = function(state, audio, onEnd, fadeIn) {
         buffer._rrRetired = true;
         onEnd();
     });
+    return buffer;
+};
+
+/** Starts one non-looping track for the sequence; `onEnd` runs when it plays out. */
+AudioManager._startBgmSequenceTrack = function(state, audio, onEnd, fadeIn) {
+    const buffer = this._createBgmSequenceTrack(state, audio, onEnd);
     buffer.play(false, 0);
     // After play: the fade stage does not exist until the nodes do. A buffer
     // still loading defers both, and in the order they were asked for.
@@ -2479,7 +2496,7 @@ AudioManager._destroyBgmSequenceBuffer = function(buffer) {
  * playing, ramping down, until the sweep in updateBgmSequence destroys it --
  * which is what lets the next entry start over the top of this one.
  */
-AudioManager._retireBgmSequenceBuffer = function(state, buffer, fade) {
+AudioManager._retireBgmSequenceBuffer = function(state, buffer, fade, at) {
     if (!buffer) return;
     if (!(fade > 0)) {
         this._destroyBgmSequenceBuffer(buffer);
@@ -2490,8 +2507,39 @@ AudioManager._retireBgmSequenceBuffer = function(state, buffer, fade) {
     // would stretch a tail that is halfway through.
     if (buffer._rrRetired) return;
     buffer._rrRetired = true;
+    if (buffer._rrClock) {
+        // On the clock: from `at` (the frame the hand-over was due), not from
+        // whichever frame noticed. Usually it is already written that way.
+        // A release already written for that time or earlier stands: a tail
+        // that began before this point keeps its own ramp.
+        const from = Number.isFinite(at) ? at : WebAudio._currentTime();
+        if (!(buffer._rrStartAt < from)) {
+            // Never heard by then: there is nothing to fade.
+            buffer.destroy();
+            return;
+        }
+        if (!(buffer._rrReleaseAt <= from)) this._releaseBgmSequenceBuffer(buffer, from, fade);
+        state.retiring.push({ buffer: buffer, doneAt: buffer._rrReleaseEnd });
+        return;
+    }
     buffer.fadeOut(fade);
     state.retiring.push({ buffer: buffer, doneAt: WebAudio._currentTime() + fade });
+};
+
+/**
+ * Writes a clock track's release: from context time `at` it fades to silence
+ * over `fade` seconds and is then cut, or is cut at `at` with no fade. A track
+ * whose file ends first simply ends.
+ */
+AudioManager._releaseBgmSequenceBuffer = function(buffer, at, fade) {
+    const span = Math.max(0, fade || 0);
+    const natural = buffer._rrStartAt + (buffer._totalTime || 0) / (buffer._pitch || 1);
+    if (span > 0 && at < natural) buffer.fadeOutAt(at, span);
+    const cut = at + span;
+    if (cut < natural) buffer.stopAt(cut);
+    buffer._rrReleaseAt = at;
+    buffer._rrReleaseFade = span;
+    buffer._rrReleaseEnd = Math.min(cut, natural);
 };
 
 AudioManager._sweepBgmSequenceRetiring = function(state, now) {
@@ -2529,10 +2577,10 @@ AudioManager._pruneBgmSequenceBuffers = function(state) {
     state.buffers = state.buffers.filter(buffer => buffer && !buffer._rrRetired);
 };
 
-AudioManager._advanceBgmSequence = function(fadeOut) {
+AudioManager._advanceBgmSequence = function(fadeOut, at) {
     const state = this._bgmSequence;
     if (!state || state.stopping) return;
-    this._endBgmSequencePalette(state, fadeOut);
+    this._endBgmSequencePalette(state, fadeOut, at);
     this._pruneBgmSequenceBuffers(state);
     const total = state.entries.length;
     // Walk forward past anything the sequence has already used up. Bounded by
@@ -2614,7 +2662,305 @@ AudioManager._startBgmSequencePalette = function(state, entry, now) {
         state.due = now + duration;
         return;
     }
+    if (this._bgmSequenceUsesClock()) {
+        this._startBgmSequenceClockPalette(state, state.palette);
+        return;
+    }
     for (const layer of layers) this._startBgmSequenceLayer(state, layer);
+};
+
+//-----------------------------------------------------------------------------
+// Palettes on the clock
+//
+// Each layer keeps a short queue of draws ahead of the one sounding: the next
+// track (loading, then committed to the clock once decoded), and any silences
+// before it, which commit at once since their length is known. A draw's
+// `frame` is the context frame it starts on and `endFrame` the frame it hands
+// over on; both are whole frames of the context's own rate, so a join lands
+// on its frame however the frame loop runs. The loop moves a draw from the
+// queue to `layer.buffer` once its frame has come, which is when the draw
+// after it is chosen and starts loading.
+
+/** Whether palettes play on the clock: an audio context, and a WebAudio with the scheduled API. */
+AudioManager._bgmSequenceUsesClock = function() {
+    if (typeof WebAudio === "undefined" || !WebAudio._context || !WebAudio.prototype) return false;
+    const proto = WebAudio.prototype;
+    return ["playAt", "stopAt", "fadeInAt", "fadeOutAt", "isDecoded", "addDecodeListener"].every(name => typeof proto[name] === "function");
+};
+
+/** The context's frames per second. */
+AudioManager._bgmSequenceRate = function() {
+    return WebAudio._context.sampleRate;
+};
+
+/** The context time frame `frame` sounds at. */
+AudioManager._bgmSequenceFrameTime = function(frame) {
+    return WebAudio.frameTime(frame, this._bgmSequenceRate());
+};
+
+/** Chooses every layer's first draw and starts loading it; they sound together once all are decoded. */
+AudioManager._startBgmSequenceClockPalette = function(state, palette) {
+    palette.clock = true;
+    palette.started = false;
+    palette.startFrame = 0;
+    palette.endFrame = Infinity;
+    palette.openFade = null;
+    for (const layer of palette.layers) {
+        layer.queue = [];
+        layer.endFrame = 0;
+        layer.releaseFade = 0;
+        layer.spent = false;
+    }
+    // Every queue exists before any draw does: a file already decoded calls
+    // back at once, and the start must still see the layers yet to draw.
+    for (const layer of palette.layers) this._drawBgmSequenceLayer(state, palette, layer, null);
+    this._tryStartBgmSequenceClockPalette(state, palette);
+};
+
+/**
+ * Picks a layer's next draw, to start on context frame `frame` (null for a
+ * first draw, whose frame is set when the palette starts), and queues it. A
+ * track starts loading and commits itself to the clock once decoded.
+ */
+AudioManager._drawBgmSequenceLayer = function(state, palette, layer, frame) {
+    const index = this._pickBgmSequencePoolEntry(layer);
+    const previous = layer.last;
+    layer.last = index;
+    const item = layer.pool[index];
+    const draw = {
+        index: index,
+        previous: previous,
+        frame: frame,
+        endFrame: null,
+        silence: null,
+        buffer: null,
+        committed: false,
+        tail: null,
+        trim: 100,
+        releaseFade: 0,
+        fadeIn: palette.fadeIn
+    };
+    layer.queue.push(draw);
+    if (item.type === "silence" || !item.name) {
+        draw.silence = Math.max(0, Number(item.duration) || 0);
+        if (frame !== null) this._commitBgmSequenceSilence(draw, frame);
+        return draw;
+    }
+    // As _startBgmSequenceLayer: the item's own volume trims it against the
+    // rest of the pool, and its own tail decides how early it hands over.
+    draw.trim = Number.isFinite(item.volume) ? item.volume : 100;
+    draw.tail = this._bgmSequencePoolTail(item);
+    const audio = {
+        name: item.name,
+        volume: layer.volume * draw.trim / 100,
+        pitch: layer.pitch,
+        pan: layer.pan
+    };
+    const buffer = this._createBgmSequenceTrack(state, audio, () => {
+        this._destroyBgmSequenceBuffer(buffer);
+        if (layer.buffer === buffer) layer.buffer = null;
+        this._pruneBgmSequenceBuffers(state);
+    });
+    buffer._rrClock = true;
+    buffer._rrAudio = audio;
+    draw.buffer = buffer;
+    state.buffers.push(buffer);
+    buffer.addDecodeListener(() => this._onBgmSequenceDrawDecoded(state, palette, layer, draw));
+    return draw;
+};
+
+AudioManager._commitBgmSequenceSilence = function(draw, frame) {
+    draw.frame = frame;
+    draw.endFrame = frame + Math.round(draw.silence * this._bgmSequenceRate());
+    draw.committed = true;
+};
+
+AudioManager._onBgmSequenceDrawDecoded = function(state, palette, layer, draw) {
+    if (this._bgmSequence !== state || state.palette !== palette || state.stopping) return;
+    if (draw.committed || !draw.buffer || draw.buffer._rrRetired || layer.queue.indexOf(draw) < 0) return;
+    if (!palette.started) {
+        this._tryStartBgmSequenceClockPalette(state, palette);
+    } else {
+        this._commitBgmSequenceDraw(state, palette, layer, draw);
+    }
+};
+
+/**
+ * Starts the palette once every layer's first draw is decoded: all of them on
+ * one frame, BGM_SEQUENCE_START_LEAD from now. A draw whose file failed to load
+ * does not hold the others back; its layer stays quiet, as it would have.
+ */
+AudioManager._tryStartBgmSequenceClockPalette = function(state, palette) {
+    if (this._bgmSequence !== state || state.palette !== palette || palette.started || state.stopping) return;
+    for (const layer of palette.layers) {
+        const draw = layer.queue[0];
+        if (!draw || (draw.buffer && !draw.buffer.isDecoded() && !draw.buffer.isError())) return;
+    }
+    const rate = this._bgmSequenceRate();
+    const start = Math.ceil((WebAudio._currentTime() + this.BGM_SEQUENCE_START_LEAD) * rate);
+    const duration = palette.duration;
+    palette.started = true;
+    palette.startFrame = start;
+    palette.startTime = this._bgmSequenceFrameTime(start);
+    palette.endFrame = duration > 0 ? start + Math.round(duration * rate) : Infinity;
+    // A fade-in asked of the whole sequence while it loaded (a replay after a
+    // battle) is the one the first draws open with, as it always has been.
+    const fadeIn = palette.openFade !== null ? palette.openFade : palette.fadeIn;
+    for (const layer of palette.layers) {
+        layer.endFrame = start;
+        const draw = layer.queue[0];
+        if (!draw) continue;
+        draw.fadeIn = fadeIn;
+        if (draw.silence !== null) {
+            this._commitBgmSequenceSilence(draw, start);
+        } else {
+            draw.frame = start;
+            if (draw.buffer.isDecoded()) this._commitBgmSequenceDraw(state, palette, layer, draw);
+        }
+    }
+    for (const layer of palette.layers) this._planBgmSequenceLayer(state, palette, layer);
+};
+
+/**
+ * Starts a decoded draw on its frame, and writes its hand-over: from `endFrame`
+ * (the end of the file, less its tail or the palette's fade-out) it fades over
+ * that much and is cut. A palette ending first ends it instead, over the
+ * palette's fade-out. A draw decoded after its frame enters as far in as the
+ * time gone, so it is late in nothing but the part that was missed.
+ */
+AudioManager._commitBgmSequenceDraw = function(state, palette, layer, draw) {
+    const buffer = draw.buffer;
+    const rate = this._bgmSequenceRate();
+    const when = this._bgmSequenceFrameTime(draw.frame);
+    buffer.playAt(when, 0);
+    buffer._rrStartAt = when;
+    draw.committed = true;
+    if (draw.fadeIn > 0) buffer.fadeInAt(when, draw.fadeIn);
+    const pitch = buffer._pitch || 1;
+    const total = buffer._totalTime || 0;
+    const fade = this._bgmSequenceLayerFade({ tail: draw.tail }, palette);
+    let handOver = draw.frame + Math.round((total * rate) / pitch);
+    draw.releaseFade = 0;
+    // A track shorter than its own crossfade plays out, as on the frame path.
+    if (fade > 0 && total > fade) {
+        handOver = draw.frame + Math.round(((total - fade) * rate) / pitch);
+        draw.releaseFade = fade;
+    }
+    draw.endFrame = handOver;
+    if (palette.endFrame <= handOver) {
+        this._releaseBgmSequenceBuffer(buffer, this._bgmSequenceFrameTime(palette.endFrame), palette.fadeOut);
+    } else {
+        this._releaseBgmSequenceBuffer(buffer, this._bgmSequenceFrameTime(handOver), draw.releaseFade);
+    }
+};
+
+/**
+ * Queues the draws that follow the last one, for as long as they are silences
+ * (whose length is known) and the palette has not ended by then: a track is
+ * the last thing queued, since its length is only known once it is decoded.
+ */
+AudioManager._planBgmSequenceLayer = function(state, palette, layer) {
+    if (palette.single) return;
+    for (let guard = 0; guard < 4; guard++) {
+        const last = layer.queue[layer.queue.length - 1];
+        if (last && !(last.silence !== null && last.committed)) return;
+        const frame = last ? last.endFrame : layer.endFrame;
+        if (!Number.isFinite(frame) || !(frame < palette.endFrame)) return;
+        this._drawBgmSequenceLayer(state, palette, layer, frame);
+    }
+};
+
+/** Moves a layer on to each queued draw whose frame has come: the outgoing one keeps its tail. */
+AudioManager._updateBgmSequenceClockLayer = function(state, palette, layer, now) {
+    for (let guard = 0; guard < 16; guard++) {
+        const draw = layer.queue[0];
+        if (!draw || !draw.committed || now < this._bgmSequenceFrameTime(draw.frame)) return;
+        layer.queue.shift();
+        const outgoing = layer.buffer;
+        if (outgoing && !outgoing._rrRetired) {
+            // Its release is already on the clock; this is only the books.
+            outgoing._rrRetired = true;
+            state.retiring.push({ buffer: outgoing, doneAt: outgoing._rrReleaseEnd });
+        }
+        layer.buffer = draw.buffer;
+        layer.tail = draw.tail;
+        layer.trim = draw.trim;
+        layer.endFrame = draw.endFrame;
+        layer.releaseFade = draw.buffer ? draw.releaseFade : 0;
+        layer.silentUntil = draw.silence !== null ? this._bgmSequenceFrameTime(draw.endFrame) : 0;
+        this._pruneBgmSequenceBuffers(state);
+        this._planBgmSequenceLayer(state, palette, layer);
+    }
+};
+
+/** The frame-loop step for a palette on the clock: the books, a single-shot's end, and the palette's own. */
+AudioManager._updateBgmSequenceClockPalette = function(state, palette, now) {
+    if (!palette.started) {
+        // Also how a first draw that failed to load stops holding the rest back.
+        this._tryStartBgmSequenceClockPalette(state, palette);
+        if (!palette.started) return;
+    }
+    if (palette.fading) {
+        if (now >= palette.fadeDoneAt) this._advanceBgmSequence();
+        return;
+    }
+    for (const layer of palette.layers) {
+        this._updateBgmSequenceClockLayer(state, palette, layer, now);
+        if (!palette.single || layer.spent || layer.queue.length) continue;
+        const end = this._bgmSequenceFrameTime(layer.endFrame);
+        if (now < end) continue;
+        // Single-shot: the end of the one draw is the end of the entry, so it
+        // crossfades into what follows, from its own hand-over frame.
+        layer.spent = true;
+        if (layer.buffer && layer.releaseFade > 0) {
+            this._advanceBgmSequence(layer.releaseFade, end);
+            return;
+        }
+        layer.buffer = null;
+        layer.silentUntil = 0;
+        if (palette.layers.every(item => item.spent)) {
+            this._advanceBgmSequence(palette.fadeOut);
+            return;
+        }
+    }
+    if (palette.endFrame < Infinity && now >= this._bgmSequenceFrameTime(palette.endFrame)) {
+        const at = this._bgmSequenceFrameTime(palette.endFrame);
+        // The layers' fades from `at` are already on the clock (see
+        // _commitBgmSequenceDraw); what is left is when the next entry begins.
+        const next = this._nextBgmSequenceEntry(state);
+        if (this._bgmSequenceFadeIn(next) > 0) {
+            this._advanceBgmSequence(palette.fadeOut, at);
+            return;
+        }
+        palette.fading = true;
+        palette.fadeDoneAt = at + palette.fadeOut;
+        for (const layer of palette.layers) {
+            if (layer.buffer) layer.buffer._rrRetired = true;
+        }
+    }
+};
+
+/**
+ * Lets go of a layer's queued draws as its palette ends at context time `at`.
+ * One already sounding (the frame loop had not reached it yet) ends with the
+ * layer; the rest were never heard, so their picks are given back.
+ */
+AudioManager._dropBgmSequenceQueue = function(state, layer, fadeOut, at) {
+    const queue = layer.queue || [];
+    layer.queue = [];
+    for (let i = queue.length - 1; i >= 0; i--) {
+        const draw = queue[i];
+        const sounding = draw.buffer && draw.committed && draw.buffer._rrStartAt < at;
+        if (sounding) {
+            this._retireBgmSequenceBuffer(state, draw.buffer, fadeOut, at);
+            continue;
+        }
+        if (draw.buffer) this._destroyBgmSequenceBuffer(draw.buffer);
+        if (draw.frame === null || this._bgmSequenceFrameTime(draw.frame) >= at) {
+            if (layer.order === "shuffle" && Array.isArray(layer.bag)) layer.bag.push(draw.index);
+            layer.last = draw.previous;
+        }
+    }
 };
 
 /** The next pool entry: in order, dealt from a shuffled bag, or drawn at random. */
@@ -2753,9 +3099,13 @@ AudioManager._advanceIfPaletteSpent = function(state) {
     if (!busy) this._advanceBgmSequence(palette.fadeOut);
 };
 
-AudioManager._endBgmSequencePalette = function(state, fadeOut) {
+AudioManager._endBgmSequencePalette = function(state, fadeOut, at) {
     const palette = state.palette;
     if (!palette) return;
+    if (palette.clock) {
+        const end = Number.isFinite(at) ? at : WebAudio._currentTime();
+        for (const layer of palette.layers) this._dropBgmSequenceQueue(state, layer, fadeOut, end);
+    }
     // Carried into the next draw of this same entry: without it the no-repeat
     // guard resets every cycle and a layer can hand over to the track it is
     // already playing -- inaudible when the palette faded to silence first,
@@ -2763,7 +3113,7 @@ AudioManager._endBgmSequencePalette = function(state, fadeOut) {
     state.lastPicks = { index: state.index, picks: palette.layers.map(layer => ({ last: layer.last, bag: layer.bag })) };
     state.palette = null;
     for (const layer of palette.layers) {
-        if (layer.buffer) this._retireBgmSequenceBuffer(state, layer.buffer, fadeOut);
+        if (layer.buffer) this._retireBgmSequenceBuffer(state, layer.buffer, fadeOut, at);
         layer.buffer = null;
     }
     this._pruneBgmSequenceBuffers(state);
@@ -2780,6 +3130,10 @@ AudioManager.updateBgmSequence = function() {
         return;
     }
     const palette = state.palette;
+    if (palette && palette.clock) {
+        this._updateBgmSequenceClockPalette(state, palette, now);
+        return;
+    }
     if (palette) {
         if (palette.fading) {
             if (now >= palette.fadeDoneAt) this._advanceBgmSequence();
@@ -2851,10 +3205,41 @@ AudioManager._fadeOutBgmSequence = function(duration) {
     if (!state || state.stopping) return;
     state.stopping = true;
     state.due = WebAudio._currentTime() + Math.max(0, duration || 0);
+    const now = WebAudio._currentTime();
     for (const buffer of state.buffers) {
         if (!buffer || buffer._rrRetired) continue;
         buffer._rrRetired = true;
-        buffer.fadeOut(duration);
+        if (!buffer._rrClock) {
+            buffer.fadeOut(duration);
+        } else if (buffer._rrStartAt <= now) {
+            // Rewritten rather than ramped over: the hand-over it was due to
+            // make would otherwise cut it mid-fade.
+            this._releaseBgmSequenceBuffer(buffer, now, duration);
+        } else {
+            // Loading, or waiting for its frame: it was never going to be heard.
+            buffer.destroy();
+        }
+    }
+};
+
+/** Fade In BGM over a sequence: what is sounding swells in, keeping any hand-over it has to make. */
+AudioManager._fadeInBgmSequence = function(duration) {
+    const state = this._bgmSequence;
+    if (!state) return;
+    const palette = state.palette;
+    if (palette && palette.clock && !palette.started) {
+        // Asked while the first draws load: they open with this fade instead.
+        palette.openFade = duration;
+        return;
+    }
+    const now = WebAudio._currentTime();
+    for (const buffer of this._bgmSequenceBuffers()) {
+        if (!buffer._rrClock) {
+            buffer.fadeIn(duration);
+        } else if (buffer._rrStartAt <= now) {
+            buffer.fadeInAt(now, duration);
+            if (buffer._rrReleaseAt > now) buffer.fadeOutAt(buffer._rrReleaseAt, buffer._rrReleaseFade);
+        }
     }
 };
 
@@ -2874,7 +3259,10 @@ AudioManager._refreshBgmSequenceVolumes = function() {
     const entry = state.entries[state.index];
     for (const buffer of this._bgmSequenceBuffers()) {
         let audio = null;
-        if (state.palette) {
+        if (buffer._rrAudio) {
+            // A palette draw on the clock carries its own level, queued ones included.
+            audio = buffer._rrAudio;
+        } else if (state.palette) {
             const layer = state.palette.layers.find(item => item.buffer === buffer);
             if (layer) {
                 const trim = Number.isFinite(layer.trim) ? layer.trim : 100;
