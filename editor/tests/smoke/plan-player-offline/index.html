@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<!--
+  The scheduled-playback scenarios of tests/bgm-plan-player.test.cjs, rendered by
+  Chromium's own OfflineAudioContext at 48 kHz instead of the node model. Run it
+  with NW.js and read result.json beside this file:
+
+    nw.exe editor/tests/smoke/plan-player-offline --user-data-dir=<scratch folder>
+
+  It writes plan-player-offline.json into that user data folder, one entry per
+  scenario (the largest difference from the mixing rules), and quits by itself.
+-->
+<meta charset="utf-8">
+<script>
+const path = require('path');
+const fs = require('fs');
+const here = nw.__dirname;
+const out = path.join(nw.App.dataPath, 'plan-player-offline.json');
+const done = result => { fs.writeFileSync(out, JSON.stringify(result, null, 2)); nw.App.quit(); };
+setTimeout(() => done({ error: 'TIMEOUT' }), 60000);
+(async () => {
+    const results = [];
+    try {
+        const { runtimeSource } = require(path.join(here, '..', '..', 'helpers', 'runtime-source.cjs'));
+        const { RATE, scenarios, compare } = require(path.join(here, '..', '..', 'helpers', 'plan-player-scenarios.cjs'));
+        const core = runtimeSource('reactor_core.js');
+        const managers = runtimeSource('reactor_managers.js');
+        const slice = (source, from, to) => { const s = source.indexOf(from); return source.slice(s, source.indexOf(to, s)); };
+        const sources = {
+            webAudio: slice(core, 'function WebAudio() {', 'function Video() {'),
+            audioManager: slice(managers, 'function AudioManager() {', 'function SoundManager() {')
+        };
+        for (const scenario of scenarios) {
+            try {
+                const context = new OfflineAudioContext(2, scenario.frames, RATE);
+                const result = await scenario.run({ context, sources });
+                const { worst, at } = compare(result.rendered, result.expected);
+                results.push({ name: scenario.name, worst, at, marks: result.marks || null });
+            } catch (error) {
+                results.push({ name: scenario.name, error: String(error && error.stack || error) });
+            }
+        }
+        done({ chromium: process.versions.chromium, nw: process.versions.nw, results });
+    } catch (error) {
+        done({ error: String(error && error.stack || error), results });
+    }
+})();
+</script>
