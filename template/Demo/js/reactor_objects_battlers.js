@@ -1763,6 +1763,9 @@ Game_Battler.prototype.regenerateMp = function() {
  * read from the state's note the way they are read from a skill's. A rate
  * below zero turns the damage into healing.
  *
+ * Only damage is rated. A share that heals - positive regeneration, a
+ * stored slip heal - is healing, and stays exactly what the state says.
+ *
  * Two kinds of slip are covered:
  * - the HP / MP Regeneration Rate traits (Ex-Parameters 7 and 8): only the
  *   state's own traits are scaled, and the rest of hrg / mrg is left alone;
@@ -1795,16 +1798,14 @@ Game_Battler.prototype.slipElementSubject = function(stateId) {
 };
 
 /**
- * The multiplier for a state's slip in one pool ("hp" or "mp"). `recover`
- * says the slip heals rather than damages, which an element plugin may
- * treat differently (ElementStatusCore never absorbs a heal). 1 for a
- * state with no slip elements.
+ * The multiplier for a state's slip damage in one pool ("hp" or "mp"); 1
+ * for a state with no slip elements.
  */
-Game_Battler.prototype.slipElementRate = function(stateId, recover, pool) {
+Game_Battler.prototype.slipElementRate = function(stateId, pool) {
     const ids = this.slipElementIds(stateId);
     if (ids.length === 0) return 1;
     const subject = this.slipElementSubject(stateId);
-    const action = Game_Action.makeSlipAction(subject, $dataStates[stateId], ids, !!recover, pool);
+    const action = Game_Action.makeSlipAction(subject, $dataStates[stateId], ids, pool);
     const rate = Number(action.calcElementRate(this));
     return Number.isFinite(rate) ? rate : 1;
 };
@@ -1822,9 +1823,10 @@ Game_Battler.prototype.slipStateRegenRate = function(state, xparamId) {
 
 /**
  * What the slip elements add to this tick's regeneration in one pool,
- * before flooring: for each state with slip elements, its own share of
- * the rate times (element rate - 1). Exactly 0 when every rate is 1, so a
- * neutral element leaves the stock formula's result untouched.
+ * before flooring: for each state with slip elements whose own share of
+ * the rate is damage, that share times (element rate - 1). Exactly 0 when
+ * every rate is 1, so a neutral element leaves the stock formula's result
+ * untouched; a healing share is never rated.
  */
 Game_Battler.prototype.slipElementRegenAdjust = function(pool) {
     const xparamId = pool === "mp" ? 8 : 7;
@@ -1833,8 +1835,8 @@ Game_Battler.prototype.slipElementRegenAdjust = function(pool) {
     for (const state of this.states()) {
         if (!state || !Array.isArray(state.slipElementIds) || state.slipElementIds.length === 0) continue;
         const share = this.slipStateRegenRate(state, xparamId);
-        if (!share) continue;
-        const rate = this.slipElementRate(state.id, share > 0, pool);
+        if (!(share < 0)) continue;
+        const rate = this.slipElementRate(state.id, pool);
         if (rate !== 1) adjust += max * share * (rate - 1);
     }
     return adjust;
@@ -1850,7 +1852,8 @@ Game_Battler.prototype.slipElementRegenAdjust = function(pool) {
  * back however the call ends, so the stored value stays the unscaled one,
  * a change in resistances or absorption between ticks is honoured, and
  * plugins that wrap the same method (stack multipliers, slip collectors)
- * see the scaled value. TP slip is left alone: TP has no element.
+ * see the scaled value. A stored heal is left alone (only damage is
+ * rated), and so is TP slip: TP has no element.
  * Inert without that method; installing twice is a no-op.
  */
 Game_Battler.installSlipElementShim = function() {
@@ -1867,9 +1870,9 @@ Game_Battler.installSlipElementShim = function() {
         for (const [key, pool] of [["slipHp", "hp"], ["slipMp", "mp"]]) {
             const stored = this.getStateData(stateId, key);
             const value = Number(stored) || 0;
-            if (value === 0) continue;
+            if (!(value < 0)) continue;
             restore.push([key, stored]);
-            this.setStateData(stateId, key, Math.round(value * this.slipElementRate(stateId, value > 0, pool)));
+            this.setStateData(stateId, key, Math.round(value * this.slipElementRate(stateId, pool)));
         }
         try {
             return original.apply(this, arguments);
