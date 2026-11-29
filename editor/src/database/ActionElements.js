@@ -127,30 +127,49 @@ class ActionElements {
 
     /**
      * The note with its rule set to `key`: every existing tag goes (a later
-     * one would be dead text the plugin never reads), along with a line it
-     * leaves empty, and the new tag is appended on its own line. '' leaves
-     * the note with no tag, so the plugin's setting applies.
+     * one would be dead text the plugin never reads), and so does a line it
+     * leaves empty; the new tag is appended on its own line. '' leaves the
+     * note with no tag, so the plugin's setting applies - and writing a rule
+     * then '' gives back the note exactly as it was. Each line keeps its own
+     * line ending.
      */
     static writeRuleToNote(note, key) {
-        let text = String(note == null ? '' : note);
-        text = text.replace(/^[ \t]*<MULTI-ELEMENT RULE:[^>\n]*>[ \t]*(?:\r?\n|$)/gim, '');
-        text = text.replace(/<MULTI-ELEMENT RULE:[^>\n]*>/gi, '');
+        const text = String(note == null ? '' : note);
+        const tagLine = /^[ \t]*<MULTI-ELEMENT RULE:[^>\n]*>[ \t]*$/i;
+        const parts = text.split(/(\r?\n)/);
+        const lines = [];
+        for (let i = 0; i < parts.length; i += 2) lines.push({ text: parts[i], end: parts[i + 1] || '' });
+        const kept = [];
+        lines.forEach((line, index) => {
+            if (tagLine.test(line.text)) {
+                // The note's last line went: the line before it ends the note now.
+                if (index === lines.length - 1 && kept.length) kept[kept.length - 1].end = line.end;
+                return;
+            }
+            kept.push({ text: line.text.replace(/<MULTI-ELEMENT RULE:[^>\n]*>/gi, ''), end: line.end });
+        });
         const rule = ActionElements.MULTI_RULES.find(entry => entry.key === key);
-        if (!rule) return text;
-        const newline = /\r\n/.test(text) ? '\r\n' : '\n';
-        const body = text.replace(/\s+$/, '');
-        return `${body}${body ? newline : ''}<Multi-Element Rule: ${rule.label}>`;
+        if (rule) {
+            const newline = (lines.find(line => line.end) || { end: '\n' }).end;
+            while (kept.length && kept[kept.length - 1].text.trim() === '') kept.pop();
+            if (kept.length) kept[kept.length - 1].end = newline;
+            kept.push({ text: `<Multi-Element Rule: ${rule.label}>`, end: '' });
+        }
+        return kept.map(line => line.text + line.end).join('');
     }
 
     /**
      * ElementStatusCore's project-wide ruling (Element Rules > Multi-Element
-     * Rule), from its manifest entry; 'max' when the parameter cannot be read,
-     * which is the plugin's own default branch.
+     * Rule) from its manifest entry. The parameter is a select whose values
+     * the plugin's switch compares exactly, so only those count; anything
+     * else, or a parameter that cannot be read, takes the switch's default
+     * branch, Maximum.
      */
     static projectRule(plugin) {
         try {
             const rules = JSON.parse(plugin && plugin.parameters ? plugin.parameters['ElementRules:struct'] || '{}' : '{}');
-            return ActionElements.ruleKey(rules['MultiRule:str']) || 'max';
+            const value = rules['MultiRule:str'];
+            return ActionElements.MULTI_RULES.some(entry => entry.key === value) ? value : 'max';
         } catch (error) {
             return 'max';
         }

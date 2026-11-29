@@ -1752,7 +1752,7 @@ Game_Battler.prototype.regenerateMp = function() {
 /**
  * Slip elements. A state may list the elements its damage over time is
  * made of in `slipElementIds` (Database > States, General > Slip
- * Elements). The list is absent on every state authored before it existed,
+ * Damage Elements). The list is absent on every state authored before it existed,
  * and on those nothing below changes a number.
  *
  * Each tick the state's share is scaled by the rate an action carrying

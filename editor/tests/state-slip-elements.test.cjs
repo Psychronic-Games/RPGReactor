@@ -421,9 +421,16 @@ test('the Multi-Element Rule is read and written as Element Status Core reads it
     assert.equal(ActionElements.ruleFromNote(set), 'max');
     const changed = ActionElements.writeRuleToNote(set, 'average');
     assert.equal(changed, '<Negative State>\n<stack: 5>\n<Multi-Element Rule: Average>', 'replaced, not added twice');
-    assert.equal(ActionElements.writeRuleToNote(changed, ''), '<Negative State>\n<stack: 5>\n', 'Default removes the tag and its line');
+    assert.equal(ActionElements.writeRuleToNote(changed, ''), note, 'Default removes the tag and its line: the note is back exactly as it was');
+    assert.equal(ActionElements.writeRuleToNote(note, ''), note, 'Default on a note without a tag changes nothing');
+    assert.equal(ActionElements.writeRuleToNote('a\n', ''), 'a\n', 'a note that ends in a newline keeps it');
+    assert.equal(ActionElements.writeRuleToNote('<Multi-Element Rule: max>', ''), '');
+    assert.equal(ActionElements.writeRuleToNote('a\n<Multi-Element Rule: max>\nb', ''), 'a\nb', 'a tag line in the middle goes with its line ending');
+    assert.equal(ActionElements.writeRuleToNote('a <Multi-Element Rule: max> b', ''), 'a  b', 'a tag inside a line goes, the line stays');
     assert.equal(ActionElements.writeRuleToNote('', 'multiply'), '<Multi-Element Rule: Multiply>');
     assert.equal(ActionElements.writeRuleToNote('a\r\nb', 'min'), 'a\r\nb\r\n<Multi-Element Rule: Minimum>', 'a CRLF note stays CRLF');
+    const mixed = 'a\r\nb\nc';
+    assert.equal(ActionElements.writeRuleToNote(ActionElements.writeRuleToNote(mixed, 'max'), ''), mixed, 'a note with mixed line endings round-trips untouched');
     assert.equal(ActionElements.writeRuleToNote('<Multi-Element Rule: max>\n<JS HP Slip Damage>\n</JS HP Slip Damage>\n<Multi-Element Rule: sum>', 'multiply'),
         '<JS HP Slip Damage>\n</JS HP Slip Damage>\n<Multi-Element Rule: Multiply>', 'every old tag goes, so no dead second tag is left');
     for (const rule of ActionElements.MULTI_RULES) {
@@ -432,7 +439,9 @@ test('the Multi-Element Rule is read and written as Element Status Core reads it
 
     const plugin = rule => ({ name: 'VisuMZ_1_ElementStatusCore', status: true, parameters: { 'ElementRules:struct': JSON.stringify({ 'MultiRule:str': rule }) } });
     assert.equal(ActionElements.projectRule(plugin('multiply')), 'multiply');
-    assert.equal(ActionElements.projectRule(plugin('Highest')), 'max');
+    assert.equal(ActionElements.projectRule(plugin('min')), 'min');
+    assert.equal(ActionElements.projectRule(plugin('average')), 'average');
+    assert.equal(ActionElements.projectRule(plugin('Minimum')), 'max', 'the plugin compares the select value exactly; anything else takes its default branch');
     assert.equal(ActionElements.projectRule({ parameters: { 'ElementRules:struct': 'not json' } }), 'max', 'unreadable falls back to the plugin\'s own default branch');
     assert.equal(ActionElements.projectRule(null), 'max');
 });
@@ -443,8 +452,8 @@ test('the dropdown appears only with Element Status Core enabled, and edits the 
     assert.match(source, /if \(elementPlugin\) \{[\s\S]{0,400}?ActionElements\.ruleFromNote\(state\.note\)/);
     assert.match(source, /\$\{slipElementField\}\s*<\/span>\s*<\/div>\$\{slipRuleRow\}/, 'the row sits under the slip elements');
     assert.match(source, /<label>\$\{tt\('Multi-Element Rule'\)\}<\/label>/);
-    assert.match(source, /note\.value = ActionElements\.writeRuleToNote\(note\.value, select\.value\);\s*note\.dispatchEvent\(new Event\('change', \{ bubbles: true \}\)\);/,
-        'a choice goes through the Note\'s own change listener, so it is saved like a typed note');
+    assert.match(source, /const next = ActionElements\.writeRuleToNote\(note\.value, select\.value\);[\s\S]{0,160}?if \(next === note\.value\) return;\s*note\.value = next;\s*note\.dispatchEvent\(new Event\('change', \{ bubbles: true \}\)\);/,
+        'a choice goes through the Note\'s own change listener, so it is saved like a typed note; an unchanged note is not saved again');
     assert.match(source, /note\.addEventListener\('input', \(\) => \{[\s\S]{0,200}?ActionElements\.ruleFromNote\(note\.value\)/, 'typing a tag moves the dropdown');
     assert.doesNotMatch(source, /<select class="database-field-value" data-slip-rule-state-id="\$\{state\.id\}" title="[^"]*"[^>\n]*data-(field|state-id)=/, 'the generic field listener does not also save it');
     assert.match(source, /<select class="database-field-value" data-slip-rule-state-id="\$\{state\.id\}" title="\$\{this\.escapeHTML\(tt\('How two or more slip elements combine/);

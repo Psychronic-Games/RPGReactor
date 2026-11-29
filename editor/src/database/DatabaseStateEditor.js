@@ -97,7 +97,7 @@ class DatabaseStateEditor {
                                 ${['None', 'Poison', 'Blind', 'Silence', 'Rage', 'Confusion', 'Fascination', 'Sleep', 'Paralyze', 'Curse', 'Fear'].map((name, idx) => `<option value="${idx}" ${(state.overlay || 0) === idx ? 'selected' : ''}>${tt(name)}</option>`).join('')}
                             </select>
                         </span>
-                        <!-- The state's motion is set in its Motion section. -->
+                        <!-- The state's motion is set in its Motion section; this column holds its slip elements. -->
                         <span class="db-col">
                             <label>${tt('Slip Damage Elements')}</label>
                             ${slipElementField}
@@ -279,7 +279,10 @@ class DatabaseStateEditor {
         const note = container.querySelector(`textarea[data-field="note"][data-state-id="${state.id}"]`);
         if (!select || !note) return;
         select.addEventListener('change', () => {
-            note.value = ActionElements.writeRuleToNote(note.value, select.value);
+            const next = ActionElements.writeRuleToNote(note.value, select.value);
+            // An unchanged note is not saved again, so it does not mark the database modified.
+            if (next === note.value) return;
+            note.value = next;
             note.dispatchEvent(new Event('change', { bubbles: true }));
         });
         note.addEventListener('input', () => {
