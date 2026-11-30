@@ -67,6 +67,114 @@ class ActionElements {
         return damage;
     }
 
+    /**
+     * A state's slip elements as the damage-shaped record the field reads:
+     * the list, or None when there is none - a state has no Normal Attack.
+     */
+    static stateDamage(state) {
+        const ids = Array.isArray(state && state.slipElementIds) ? state.slipElementIds : [];
+        return { elementId: Number(ids[0]) > 0 ? Number(ids[0]) : 0, elementIds: ids.slice() };
+    }
+
+    /**
+     * Write a chosen list into a state's `slipElementIds`: positive ids in
+     * the author's order, no repeats, and no field at all when the list is
+     * empty, so a state without slip elements is saved exactly as before.
+     */
+    static writeState(state, ids) {
+        const list = [];
+        for (const raw of Array.isArray(ids) ? ids : []) {
+            const id = Number(raw);
+            if (id > 0 && !list.includes(id)) list.push(id);
+        }
+        if (list.length) state.slipElementIds = list;
+        else delete state.slipElementIds;
+        return state;
+    }
+
+    /**
+     * VisuMZ_1_ElementStatusCore's multi-element rulings, as its
+     * Game_Action.elementRateRuling names them, each with the label the
+     * dropdown shows and the words the plugin accepts for it.
+     */
+    static MULTI_RULES = [
+        { key: 'max', label: 'Maximum', words: ['max', 'maximum', 'highest'] },
+        { key: 'min', label: 'Minimum', words: ['min', 'minimum', 'lowest'] },
+        { key: 'multiply', label: 'Multiply', words: ['multiply', 'multiplicative', 'product'] },
+        { key: 'additive', label: 'Additive', words: ['additive', 'add', 'sum'] },
+        { key: 'average', label: 'Average', words: ['average', 'avg'] }
+    ];
+
+    /** The plugin's own tag regex (elementRateRuling): the first match wins. */
+    static MULTI_RULE_TAG = /<MULTI-ELEMENT RULE:[ ](.*)>/i;
+
+    /** A word the plugin accepts, as the rule key it means; '' for anything else. */
+    static ruleKey(word) {
+        const text = String(word == null ? '' : word).trim().toLowerCase();
+        const rule = ActionElements.MULTI_RULES.find(entry => entry.words.includes(text));
+        return rule ? rule.key : '';
+    }
+
+    /**
+     * The rule a note sets, read the way ElementStatusCore reads it: the
+     * first tag only, and '' (the plugin's own setting) when there is none
+     * or its word is not one the plugin knows.
+     */
+    static ruleFromNote(note) {
+        const match = ActionElements.MULTI_RULE_TAG.exec(String(note == null ? '' : note));
+        return match ? ActionElements.ruleKey(match[1]) : '';
+    }
+
+    /**
+     * The note with its rule set to `key`: every existing tag goes (a later
+     * one would be dead text the plugin never reads), and so does a line it
+     * leaves empty; the new tag is appended on its own line. '' leaves the
+     * note with no tag, so the plugin's setting applies - and writing a rule
+     * then '' gives back the note exactly as it was. Each line keeps its own
+     * line ending.
+     */
+    static writeRuleToNote(note, key) {
+        const text = String(note == null ? '' : note);
+        const tagLine = /^[ \t]*<MULTI-ELEMENT RULE:[^>\n]*>[ \t]*$/i;
+        const parts = text.split(/(\r?\n)/);
+        const lines = [];
+        for (let i = 0; i < parts.length; i += 2) lines.push({ text: parts[i], end: parts[i + 1] || '' });
+        const kept = [];
+        lines.forEach((line, index) => {
+            if (tagLine.test(line.text)) {
+                // The note's last line went: the line before it ends the note now.
+                if (index === lines.length - 1 && kept.length) kept[kept.length - 1].end = line.end;
+                return;
+            }
+            kept.push({ text: line.text.replace(/<MULTI-ELEMENT RULE:[^>\n]*>/gi, ''), end: line.end });
+        });
+        const rule = ActionElements.MULTI_RULES.find(entry => entry.key === key);
+        if (rule) {
+            const newline = (lines.find(line => line.end) || { end: '\n' }).end;
+            while (kept.length && kept[kept.length - 1].text.trim() === '') kept.pop();
+            if (kept.length) kept[kept.length - 1].end = newline;
+            kept.push({ text: `<Multi-Element Rule: ${rule.label}>`, end: '' });
+        }
+        return kept.map(line => line.text + line.end).join('');
+    }
+
+    /**
+     * ElementStatusCore's project-wide ruling (Element Rules > Multi-Element
+     * Rule) from its manifest entry. The parameter is a select whose values
+     * the plugin's switch compares exactly, so only those count; anything
+     * else, or a parameter that cannot be read, takes the switch's default
+     * branch, Maximum.
+     */
+    static projectRule(plugin) {
+        try {
+            const rules = JSON.parse(plugin && plugin.parameters ? plugin.parameters['ElementRules:struct'] || '{}' : '{}');
+            const value = rules['MultiRule:str'];
+            return ActionElements.MULTI_RULES.some(entry => entry.key === value) ? value : 'max';
+        } catch (error) {
+            return 'max';
+        }
+    }
+
     /** A name with any icon code removed, for matching and for plain text. */
     static plainName(name) {
         const text = String(name == null ? '' : name);
@@ -112,10 +220,11 @@ class ActionElements {
 
     /**
      * The field's markup: a button the width of the dropdown it replaces,
-     * naming the selection. `kind` is 'skill' or 'item' and carries the
-     * record id the editors already key their fields on.
+     * naming the selection. `kind` is 'skill', 'item' or 'state' and carries
+     * the record id the editors already key their fields on. `title` is the
+     * tooltip, when the field is not an action's.
      */
-    static fieldHtml(kind, id, names, damage, note) {
+    static fieldHtml(kind, id, names, damage, note, title) {
         const escape = value => (typeof globalThis.rrEscapeHtml === 'function'
             ? globalThis.rrEscapeHtml(value)
             : String(value == null ? '' : value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;'));
@@ -126,7 +235,7 @@ class ActionElements {
         // is data (element names), not a phrase: without the skip the
         // editor's translator puts the first text back after every change.
         return `<div class="rr-shim-wrapper rr-elements-field" role="button" tabindex="0" data-elements-kind="${escape(kind)}" data-elements-id="${escape(id)}" data-rr-i18n-skip="1"`
-            + ` title="${escape(ActionElements._t('Choose the elements this action carries.'))}" style="position:relative;display:inline-block;min-width:0;">`
+            + ` title="${escape(title || ActionElements._t('Choose the elements this action carries.'))}" style="position:relative;display:inline-block;min-width:0;">`
             + `<div class="rr-shim-trigger" style="${ActionElements.TRIGGER_CSS}"><span class="rr-shim-label rr-elements-label">${escape(summary)}</span>`
             + `<span style="${ActionElements.CARET_CSS}">▼</span></div></div>`;
     }
@@ -181,8 +290,11 @@ class ActionElements {
         const record = options.record(id) || {};
         const names = options.names || [];
         const fromNote = ActionElements.fromNote(record.note, names);
+        // A list with no modes (a state's slip elements): no Normal Attack
+        // or None rows, and nothing chosen means no element.
+        const listOnly = !!options.listOnly;
         // [0] stands for None in the popup, as write() takes it.
-        let chosen = ActionElements.isNone(record.damage) ? [0] : ActionElements.ids(record.damage);
+        let chosen = !listOnly && ActionElements.isNone(record.damage) ? [0] : ActionElements.ids(record.damage);
         const nameHtml = name => (typeof window !== 'undefined' && window.RRIconCodes
             ? window.RRIconCodes.html(name)
             : (typeof globalThis.rrEscapeHtml === 'function' ? globalThis.rrEscapeHtml(name) : String(name)));
@@ -242,12 +354,14 @@ class ActionElements {
 
         // Normal Attack is a mode, pinned first: checking it clears the
         // elements, and checking any element clears it.
-        const normal = row(nameHtml(ActionElements._t('Normal Attack')), chosen.length === 0, false, '');
+        const normal = listOnly ? null : row(nameHtml(ActionElements._t('Normal Attack')), chosen.length === 0, false, '');
         // None: MZ's element 0, the choice for a heal or an item that has no element (178 of the Demo's skills).
-        const none = row(nameHtml(ActionElements._t('None')), chosen.length === 1 && chosen[0] === 0, false, '');
-        const separator = document.createElement('div');
-        separator.style.cssText = 'height:1px;margin:4px 0;background:var(--color-border);';
-        list.appendChild(separator);
+        const none = listOnly ? null : row(nameHtml(ActionElements._t('None')), chosen.length === 1 && chosen[0] === 0, false, '');
+        if (!listOnly) {
+            const separator = document.createElement('div');
+            separator.style.cssText = 'height:1px;margin:4px 0;background:var(--color-border);';
+            list.appendChild(separator);
+        }
         names.forEach((name, index) => {
             if (!(index > 0) || !name) return;
             const inNote = fromNote.includes(index);
@@ -264,16 +378,21 @@ class ActionElements {
 
         const tint = entry => { entry.line.style.background = entry.box.checked ? 'var(--color-accent-tint-25)' : 'transparent'; };
         const paint = () => {
-            normal.box.checked = chosen.length === 0;
-            tint(normal);
-            none.box.checked = chosen.length === 1 && chosen[0] === 0;
-            tint(none);
+            if (normal) {
+                normal.box.checked = chosen.length === 0;
+                tint(normal);
+            }
+            if (none) {
+                none.box.checked = chosen.length === 1 && chosen[0] === 0;
+                tint(none);
+            }
             for (const entry of rows) {
                 if (!fromNote.includes(entry.id)) {
                     entry.box.checked = chosen.includes(entry.id);
                     // The first chosen element is what `elementId` mirrors,
                     // and so what an element-unaware plugin sees; say which.
-                    entry.badge.textContent = chosen.length > 1 && chosen[0] === entry.id ? ActionElements._t('First') : '';
+                    // A plain list (a state's) has no elementId to mirror, so no badge.
+                    entry.badge.textContent = !listOnly && chosen.length > 1 && chosen[0] === entry.id ? ActionElements._t('First') : '';
                 }
                 tint(entry);
             }
@@ -284,14 +403,18 @@ class ActionElements {
             options.onChange(id, chosen.slice());
             paint();
         };
-        normal.box.addEventListener('change', () => {
-            chosen = [];
-            commit();
-        });
-        none.box.addEventListener('change', () => {
-            chosen = none.box.checked ? [0] : [];
-            commit();
-        });
+        if (normal) {
+            normal.box.addEventListener('change', () => {
+                chosen = [];
+                commit();
+            });
+        }
+        if (none) {
+            none.box.addEventListener('change', () => {
+                chosen = none.box.checked ? [0] : [];
+                commit();
+            });
+        }
         for (const entry of rows) {
             if (fromNote.includes(entry.id)) continue;
             entry.box.addEventListener('change', () => {

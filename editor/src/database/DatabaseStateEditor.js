@@ -27,6 +27,32 @@ class DatabaseStateEditor {
         const tt = text => window.I18n ? window.I18n.tText(text) : text;
         const restrictionNames = ['None', 'Attack Enemy', 'Attack Anyone', 'Attack Ally', 'Cannot Move'].map(tt);
         const removalNames = ['None', 'End of Action', 'End of Turn'].map(tt);
+        // The elements the state's damage over time carries (its Regeneration
+        // Rate traits and a plugin's stored slip), rated like a skill's.
+        const elementNames = this.databaseManager.getSystem()?.elements || [];
+        const slipElementField = ActionElements.fieldHtml('state', state.id, elementNames, ActionElements.stateDamage(state), '',
+            tt('The elements this state’s damage over time carries, rated against the afflicted battler the way a skill’s elements are. Healing over time is not affected.'));
+        // With VisuMZ_1_ElementStatusCore enabled, how two or more slip
+        // elements combine: the plugin's own <Multi-Element Rule> tag, kept
+        // in the Note, which it reads from the state as it does from a skill.
+        const elementPlugin = this.elementStatusCorePlugin();
+        let slipRuleRow = '';
+        if (elementPlugin) {
+            const current = ActionElements.ruleFromNote(state.note);
+            const projectRule = ActionElements.MULTI_RULES.find(entry => entry.key === ActionElements.projectRule(elementPlugin));
+            const options = [`<option value="" ${current ? '' : 'selected'}>${this.escapeHTML(`${tt('Default')} (${tt(projectRule.label)})`)}</option>`]
+                .concat(ActionElements.MULTI_RULES.map(entry => `<option value="${entry.key}" ${current === entry.key ? 'selected' : ''}>${this.escapeHTML(tt(entry.label))}</option>`));
+            slipRuleRow = `
+                    <div class="db-row-cols">
+                        <span class="db-col" aria-hidden="true"></span>
+                        <span class="db-col">
+                            <label>${tt('Multi-Element Rule')}</label>
+                            <select class="database-field-value" data-slip-rule-state-id="${state.id}" title="${this.escapeHTML(tt('How two or more slip elements combine, as Element Status Core rules them. Stored in the Note as a <Multi-Element Rule> tag; Default uses the plugin’s setting.'))}">
+                                ${options.join('')}
+                            </select>
+                        </span>
+                    </div>`;
+        }
 
         // General Settings with icon
         const generalSection = document.createElement('div');
@@ -71,9 +97,12 @@ class DatabaseStateEditor {
                                 ${['None', 'Poison', 'Blind', 'Silence', 'Rage', 'Confusion', 'Fascination', 'Sleep', 'Paralyze', 'Curse', 'Fear'].map((name, idx) => `<option value="${idx}" ${(state.overlay || 0) === idx ? 'selected' : ''}>${tt(name)}</option>`).join('')}
                             </select>
                         </span>
-                        <!-- The state's motion is set in its Motion section. -->
-                        <span class="db-col" aria-hidden="true"></span>
-                    </div>
+                        <!-- The state's motion is set in its Motion section; this column holds its slip elements. -->
+                        <span class="db-col">
+                            <label>${tt('Slip Damage Elements')}</label>
+                            ${slipElementField}
+                        </span>
+                    </div>${slipRuleRow}
                 </div></div>
             </div>
         `;
@@ -219,7 +248,48 @@ class DatabaseStateEditor {
             if (!isCurrentDetail()) return;
             this.attachFieldListeners(container, state);
             this.attachTraitListeners(container, state);
+            ActionElements.bindTriggers(container, {
+                names: elementNames,
+                listOnly: true,
+                record: id => { const record = this.databaseManager.getState(parseInt(id)); return record ? { damage: ActionElements.stateDamage(record), note: '' } : {}; },
+                onChange: (id, ids) => this.updateSlipElements(parseInt(id), ids)
+            });
+            this.attachSlipRuleListeners(container, state);
         }, 0);
+    }
+
+    /** VisuMZ_1_ElementStatusCore's entry when the project enables it, else null. */
+    elementStatusCorePlugin() {
+        const project = this.projectManager?.getCurrentProject?.();
+        const reader = window.RRTextCodes?.readManifest;
+        if (!project?.path || typeof reader !== 'function') return null;
+        const plugins = reader(project.path);
+        return Array.isArray(plugins)
+            ? plugins.find(plugin => plugin && plugin.name === 'VisuMZ_1_ElementStatusCore' && plugin.status === true) || null
+            : null;
+    }
+
+    /**
+     * The Multi-Element Rule dropdown edits the Note: a choice rewrites the
+     * tag in the textarea and fires its `change`, so the note is saved by
+     * the listener that saves a typed one; typing a tag moves the dropdown.
+     */
+    attachSlipRuleListeners(container, state) {
+        const select = container.querySelector(`[data-slip-rule-state-id="${state.id}"]`);
+        const note = container.querySelector(`textarea[data-field="note"][data-state-id="${state.id}"]`);
+        if (!select || !note) return;
+        select.addEventListener('change', () => {
+            const next = ActionElements.writeRuleToNote(note.value, select.value);
+            // An unchanged note is not saved again, so it does not mark the database modified.
+            if (next === note.value) return;
+            note.value = next;
+            note.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+        note.addEventListener('input', () => {
+            const key = ActionElements.ruleFromNote(note.value);
+            // The select shim repaints its trigger on a value write.
+            if (select.value !== key) select.value = key;
+        });
     }
 
     // ==========================================
@@ -582,6 +652,14 @@ class DatabaseStateEditor {
     // ==========================================
     // FIELD UPDATE
     // ==========================================
+
+    /** Save a state's slip elements; an empty list removes the field. */
+    updateSlipElements(stateId, ids) {
+        const state = this.databaseManager.getState(stateId);
+        if (!state) return;
+        ActionElements.writeState(state, ids);
+        this.databaseManager.updateState(stateId, state);
+    }
 
     updateStateField(stateId, fieldName, value) {
         const state = this.databaseManager.getState(stateId);

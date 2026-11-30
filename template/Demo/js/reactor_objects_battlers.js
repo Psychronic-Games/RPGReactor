@@ -1731,7 +1731,8 @@ Game_Battler.prototype.chargeTpByDamage = function(damageRate) {
 
 Game_Battler.prototype.regenerateHp = function() {
     const minRecover = -this.maxSlipDamage();
-    const value = Math.max(Math.floor(this.mhp * this.hrg), minRecover);
+    const regen = this.mhp * this.hrg + this.slipElementRegenAdjust("hp");
+    const value = Math.max(Math.floor(regen), minRecover);
     if (value !== 0) {
         this.gainHp(value);
     }
@@ -1742,10 +1743,146 @@ Game_Battler.prototype.maxSlipDamage = function() {
 };
 
 Game_Battler.prototype.regenerateMp = function() {
-    const value = Math.floor(this.mmp * this.mrg);
+    const value = Math.floor(this.mmp * this.mrg + this.slipElementRegenAdjust("mp"));
     if (value !== 0) {
         this.gainMp(value);
     }
+};
+
+/**
+ * Slip elements. A state may list the elements its damage over time is
+ * made of in `slipElementIds` (Database > States, General > Slip
+ * Damage Elements). The list is absent on every state authored before it existed,
+ * and on those nothing below changes a number.
+ *
+ * Each tick the state's share is scaled by the rate an action carrying
+ * those elements would get against this battler, asked of
+ * `Game_Action.calcElementRate` - so an element plugin's own rules apply
+ * exactly as they do to a skill: VisuMZ_1_ElementStatusCore's absorb,
+ * pierce and Maximum / Minimum / Multiply / Additive / Average rulings,
+ * read from the state's note the way they are read from a skill's. A rate
+ * below zero turns the damage into healing.
+ *
+ * Only damage is rated. A share that heals - positive regeneration, a
+ * stored slip heal - is healing, and stays exactly what the state says.
+ *
+ * Two kinds of slip are covered:
+ * - the HP / MP Regeneration Rate traits (Ex-Parameters 7 and 8): only the
+ *   state's own traits are scaled, and the rest of hrg / mrg is left alone;
+ * - a plugin's stored per-state slip (VisuMZ_1_SkillsStatesCore's
+ *   `<JS HP Slip Damage>` and friends), through installSlipElementShim.
+ */
+Game_Battler.prototype.slipElementIds = function(stateId) {
+    const state = $dataStates[stateId];
+    const ids = state && state.slipElementIds;
+    if (!Array.isArray(ids)) return [];
+    const list = [];
+    for (const raw of ids) {
+        const id = Number(raw);
+        if (id > 0 && !list.includes(id)) list.push(id);
+    }
+    return list;
+};
+
+/**
+ * Whose element bonuses the slip carries: whoever applied the state, when
+ * a plugin records that (SkillsStatesCore's getStateOrigin), else the
+ * battler itself.
+ */
+Game_Battler.prototype.slipElementSubject = function(stateId) {
+    if (typeof this.getStateOrigin === "function") {
+        const origin = this.getStateOrigin(stateId);
+        if (origin && typeof origin.elementRate === "function") return origin;
+    }
+    return this;
+};
+
+/**
+ * The multiplier for a state's slip damage in one pool ("hp" or "mp"); 1
+ * for a state with no slip elements.
+ */
+Game_Battler.prototype.slipElementRate = function(stateId, pool) {
+    const ids = this.slipElementIds(stateId);
+    if (ids.length === 0) return 1;
+    const subject = this.slipElementSubject(stateId);
+    const action = Game_Action.makeSlipAction(subject, $dataStates[stateId], ids, pool);
+    const rate = Number(action.calcElementRate(this));
+    return Number.isFinite(rate) ? rate : 1;
+};
+
+/** The state's own Regeneration Rate traits for one Ex-Parameter (7 HP, 8 MP). */
+Game_Battler.prototype.slipStateRegenRate = function(state, xparamId) {
+    let sum = 0;
+    for (const trait of state.traits || []) {
+        if (trait.code === Game_BattlerBase.TRAIT_XPARAM && trait.dataId === xparamId) {
+            sum += trait.value;
+        }
+    }
+    return sum;
+};
+
+/**
+ * What the slip elements add to this tick's regeneration in one pool,
+ * before flooring: for each state with slip elements whose own share of
+ * the rate is damage, that share times (element rate - 1). Exactly 0 when
+ * every rate is 1, so a neutral element leaves the stock formula's result
+ * untouched; a healing share is never rated.
+ */
+Game_Battler.prototype.slipElementRegenAdjust = function(pool) {
+    const xparamId = pool === "mp" ? 8 : 7;
+    const max = pool === "mp" ? this.mmp : this.mhp;
+    let adjust = 0;
+    for (const state of this.states()) {
+        if (!state || !Array.isArray(state.slipElementIds) || state.slipElementIds.length === 0) continue;
+        const share = this.slipStateRegenRate(state, xparamId);
+        if (!(share < 0)) continue;
+        const rate = this.slipElementRate(state.id, pool);
+        if (rate !== 1) adjust += max * share * (rate - 1);
+    }
+    return adjust;
+};
+
+/**
+ * Carry slip elements into a plugin's stored per-state slip.
+ * VisuMZ_1_SkillsStatesCore works out `<JS HP/MP Slip Damage>` once, keeps
+ * the result as state data ("slipHp", "slipMp"; below zero is damage) and
+ * spends it in onRegenerateCustomStateDamageOverTime each tick. Installed
+ * after every plugin has loaded, the wrapper is the outermost one: it
+ * scales the stored numbers for the duration of the call and puts them
+ * back however the call ends, so the stored value stays the unscaled one,
+ * a change in resistances or absorption between ticks is honoured, and
+ * plugins that wrap the same method (stack multipliers, slip collectors)
+ * see the scaled value. A stored heal is left alone (only damage is
+ * rated), and so is TP slip: TP has no element.
+ * Inert without that method; installing twice is a no-op.
+ */
+Game_Battler.installSlipElementShim = function() {
+    const proto = Game_Battler.prototype;
+    const original = proto.onRegenerateCustomStateDamageOverTime;
+    if (typeof original !== "function" || original._reactorSlipElements) return false;
+    if (typeof proto.getStateData !== "function" || typeof proto.setStateData !== "function") return false;
+    const wrapped = function(state) {
+        const stateId = state && state.id;
+        if (!stateId || this.slipElementIds(stateId).length === 0) {
+            return original.apply(this, arguments);
+        }
+        const restore = [];
+        for (const [key, pool] of [["slipHp", "hp"], ["slipMp", "mp"]]) {
+            const stored = this.getStateData(stateId, key);
+            const value = Number(stored) || 0;
+            if (!(value < 0)) continue;
+            restore.push([key, stored]);
+            this.setStateData(stateId, key, Math.round(value * this.slipElementRate(stateId, pool)));
+        }
+        try {
+            return original.apply(this, arguments);
+        } finally {
+            for (const [key, stored] of restore) this.setStateData(stateId, key, stored);
+        }
+    };
+    wrapped._reactorSlipElements = true;
+    proto.onRegenerateCustomStateDamageOverTime = wrapped;
+    return true;
 };
 
 Game_Battler.prototype.regenerateTp = function() {
