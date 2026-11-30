@@ -980,6 +980,50 @@ Game_Action.installMultiElementShim = function() {
     return true;
 };
 
+/**
+ * An action that stands for a state's slip damage, so a state's slip
+ * elements are rated by the same calcElementRate a skill is - whichever
+ * plugin replaced it. Its item is a stand-in skill made from the state:
+ * the state's name, note and meta (where an element plugin reads
+ * per-action tags such as a multi-element ruling or pierce), an HP or MP
+ * damage type, and the elements in the shape a damage block keeps them.
+ * subject, item and elements are the instance's own, ahead of anything a
+ * plugin puts on the prototype: elements are the state's and nothing else
+ * (not the subject's attack elements, not a forced element), and the
+ * subject need not be in the party or the troop - a state outlives
+ * whoever applied it.
+ */
+Game_Action.makeSlipAction = function(subject, state, elementIds, pool) {
+    const action = new Game_Action(subject, true);
+    const ids = elementIds.slice();
+    const type = pool === "mp" ? 2 : 1;
+    const damage = { type, elementId: ids[0] || 0, formula: "0", variance: 0, critical: false };
+    if (ids.length >= 2) damage.elementIds = ids.slice();
+    const item = {
+        id: 0,
+        name: state ? state.name : "",
+        iconIndex: state ? state.iconIndex : 0,
+        description: "",
+        note: state ? state.note || "" : "",
+        meta: state ? state.meta || {} : {},
+        damage,
+        effects: [],
+        hitType: 0,
+        scope: 0,
+        occasion: 1,
+        speed: 0,
+        successRate: 100,
+        repeats: 1,
+        tpGain: 0,
+        animationId: 0,
+        slipStateId: state ? state.id : 0
+    };
+    action.subject = () => subject;
+    action.item = () => item;
+    action.elements = () => ids.slice();
+    return action;
+};
+
 Game_Action.prototype.elementsMaxRate = function(target, elements) {
     if (elements.length > 0) {
         const rates = elements.map(elementId => target.elementRate(elementId));

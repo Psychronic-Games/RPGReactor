@@ -332,6 +332,8 @@ Scene_Boot.prototype.start = function() {
     Game_Action.installMultiElementShim();
     // ...and the Buff Rate trait can wrap every plugin's buff methods.
     Game_Battler.installBuffRateGate();
+    // ...and a plugin's stored state slip can carry the state's elements.
+    Game_Battler.installSlipElementShim();
     SoundManager.preloadImportantSounds();
     if (DataManager.isBattleTest()) {
         DataManager.setupBattleTest();
