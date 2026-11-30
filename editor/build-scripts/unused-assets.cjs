@@ -100,6 +100,14 @@ function effectResources(file) {
     return found;
 }
 
+/** The file paths a BGM plan (plan.json) plays, relative to its folder; null when the file is not a plan. */
+function planFiles(file) {
+    let plan;
+    try { plan = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (_) { return null; }
+    if (!plan || typeof plan.files !== 'object' || !plan.files || !Array.isArray(plan.clips)) return null;
+    return Object.values(plan.files).filter(info => info && typeof info.path === 'string' && info.path).map(info => info.path.replace(/\\/g, '/'));
+}
+
 /**
  * Every fixed start code builds names from: "Face_" + id, 'Battler' + n, `Face_${id}`, "Face_%1", "Face_{id}".
  * At least three characters, so a short start ("rr", "c") doesn't keep half a folder.
@@ -277,6 +285,26 @@ function analyze(root, options = {}) {
         if (loaded.has(keyOf(rel))) decide(rel, 'loaded by an effect that ships');
         else if (unreadable) decide(rel, 'an effect that ships could not be read');
         else decide(rel, ruled(rel, keyOf(rel).slice('effects/'.length)));
+    }
+
+    // BGM plans (AudioManager.playBgmPlan): audio/<folder>/plan.json names the files it plays, relative to
+    // itself, and nothing else in the project does. A plan is played by its folder, so it ships when its folder
+    // would: named in the project (the script call that plays it), on the Always include list, listed by a
+    // plugin, or loaded in a playtest (the plan or any of its files). Then every file it names ships with it,
+    // and the files beside it that it does not name (a reference mix, say) are judged as usual. A plan
+    // nothing keeps is left out whole, never shipped without the files it needs.
+    for (const rel of files.filter(r => /^audio\/(.+\/)?plan\.json$/i.test(r))) {
+        const pieces = planFiles(path.join(root, rel));
+        if (!pieces) continue;
+        const folder = path.posix.dirname(rel);
+        const named = pieces.map(p => path.posix.normalize(folder + '/' + p)).filter(p => p.startsWith(folder + '/'));
+        // By the folder's name: the file's own, "plan", is a word any text holds.
+        let reason = ruled(rel, folder.slice('audio/'.length).toLowerCase());
+        if (!reason && named.some(p => played.has(keyOf(p)))) reason = 'loaded in a playtest';
+        decide(rel, reason);
+        if (!reason) continue;
+        const wanted = new Set(named.map(keyOf));
+        for (const other of files) if (other.startsWith(folder + '/') && wanted.has(keyOf(other))) decide(other, 'named in the project');
     }
 
     // Everything else, by name: folder/name for a picture in a subfolder of its folder.
