@@ -20293,7 +20293,11 @@ class I18nManager {
             el.textContent = this.t(el.getAttribute('data-i18n'));
         });
         root.querySelectorAll('[data-i18n-title]').forEach(el => {
-            el.setAttribute('title', this.t(el.getAttribute('data-i18n-title')));
+            const title = this.t(el.getAttribute('data-i18n-title'));
+            // A drawing tool's tooltip ends with the key that picks it (RRMapShortcuts).
+            const keyed = el.dataset && typeof RRMapShortcuts !== 'undefined'
+                ? (el.dataset.tool || el.dataset.action) : null;
+            el.setAttribute('title', keyed ? RRMapShortcuts.withKey(title, keyed) : title);
         });
         root.querySelectorAll('[data-i18n-aria]').forEach(el => {
             el.setAttribute('aria-label', this.t(el.getAttribute('data-i18n-aria')));
