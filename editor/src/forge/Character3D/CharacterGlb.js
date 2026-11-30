@@ -137,7 +137,9 @@
         const n = part.positions.length / 3, I = part.index, remap = new Int32Array(n).fill(-1);
         for (let t = 0; t < I.length; t++) remap[I[t]] = 1;
         let m = 0; for (let v = 0; v < n; v++) if (remap[v] > 0) remap[v] = m++; else remap[v] = -1;
-        if (m === n) return { part, remap: null };
+        // (Only where many go unused, a tenth or more: a body under a head of its own leaves 30%; a few left over
+        // elsewhere are not worth renumbering a part for.)
+        if (m === n || m > n * 0.9) return { part, remap: null };
         const out = Object.assign({}, part, { index: Uint32Array.from(I, v => remap[v]) });
         for (const key of ['positions', 'normals', 'uvs', 'uvs1', 'joints', 'weights', 'colors']) {
             const A = part[key]; if (!A || !A.length || A.length % n) continue;

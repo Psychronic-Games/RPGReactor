@@ -146,7 +146,11 @@ test('saved GLBs retain the refined skin surface, centered overlay and pigment',
         for (const name of ['Body', 'Areolas']) {
             const mesh = json.meshes.find(m => m.name === name), part = built.parts.find(p => p.name === name);
             assert.ok(mesh, name);
-            assert.deepEqual(floats(mesh.primitives[0].attributes.POSITION), part.positions);
+            // (The points its triangles use, in their order: a part with many unused, the body under the human head of
+            // its own, is saved without them.)
+            const used = new Uint8Array(part.positions.length / 3); for (const v of part.index) used[v] = 1;
+            const kept = used.reduce((n, u) => n + u, 0) > used.length * 0.9 ? part.positions : Float32Array.from([...used.keys()].filter(v => used[v]).flatMap(v => [part.positions[v * 3], part.positions[v * 3 + 1], part.positions[v * 3 + 2]]));
+            assert.deepEqual(floats(mesh.primitives[0].attributes.POSITION), kept);
             assert.ok(json.nodes.some(n => n.mesh === json.meshes.indexOf(mesh) && n.skin != null), 'detail stays skinned');
         }
         const image = json.images.find(i => i.name === 'areola.png'), view = json.bufferViews[image.bufferView];
