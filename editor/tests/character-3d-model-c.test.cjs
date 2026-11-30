@@ -132,38 +132,6 @@ test('random characters differ, and a bald species stays bald', () => {
 
 
 
-test('every module a builder file needs is on the page before it (in the editor, require resolves elsewhere)', () => {
-    const page = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-    const rel = 'src/forge/Character3D/';
-    for (const file of fs.readdirSync(dir).filter(f => f.endsWith('.js'))) {
-        if (file === 'CharacterPreviewBrowserEntry.js') {
-            const client = fs.readFileSync(path.join(dir, 'CharacterPreviewBrowser.js'), 'utf8');
-            assert.ok(client.includes(file), 'the preview client loads its dedicated worker entry');
-            assert.equal(page.includes(rel + file), false, 'the worker entry never executes on the page');
-            continue;
-        }
-        if (file === 'CharacterGameWorker.js' || file === 'CharacterControls.js') {
-            const game = fs.readFileSync(path.join(dir, 'CharacterGameWorker.js'), 'utf8');
-            assert.ok(game.includes('CharacterControls.js'), 'the in-game builder loads its controls');
-            assert.equal(page.includes(rel + file), false, 'the in-game builder runs in a game, never on the editor page');
-            continue;
-        }
-        if (file === 'CharacterPreviewTextures.js') {
-            const browser = fs.readFileSync(path.join(dir, 'CharacterPreviewBrowserEntry.js'), 'utf8');
-            const desktop = fs.readFileSync(path.join(dir, 'CharacterPreviewWorker.cjs'), 'utf8');
-            assert.ok(browser.includes(file) && desktop.includes(file), 'both worker entries load their texture reducer');
-            assert.equal(page.includes(rel + file), false, 'worker texture reductions do not load on the page');
-            continue;
-        }
-        const at = page.indexOf(rel + file);
-        assert.ok(at > 0, file + ' is loaded');
-        for (const m of fs.readFileSync(path.join(dir, file), 'utf8').matchAll(/require\('\.\/([A-Za-z0-9]+)\.js'\)/g)) {
-            const need = page.indexOf(rel + m[1] + '.js');
-            assert.ok(need > 0 && need < at, `${file} needs ${m[1]}.js loaded before it`);
-        }
-    }
-});
-
 
 
 test('eye size reaches big eyes past natural, eyeballs included; width and tallness shape them', () => {

@@ -2821,7 +2821,7 @@ Reactor3D.ShaderWarmup = {
                 // A picture over this machine's cap is resampled as it is decoded, off the main thread:
                 // a model's sheet (Reactor3D.textureCap) and, on a low-memory machine, a scene picture.
                 const own = texture.userData.rrTextureCap > 0 ? texture.userData.rrTextureCap : Infinity;
-                const cap = texture.userData.rrModelTexture && typeof Reactor3D.textureCap === "function" ? Math.min(Reactor3D.textureCap(), own)
+                const cap = texture.userData.rrModelTexture && typeof Reactor3D.textureCap === "function" ? (typeof Reactor3D.modelCap === "function" ? Reactor3D.modelCap(own) : Math.min(Reactor3D.textureCap(), own))
                     : texture.userData.rrScenePicture ? Reactor3D.ScenePictures.cap() : 0;
                 const wide = image.naturalWidth || 0, tall = image.naturalHeight || 0;
                 if (cap > 0 && Math.max(wide, tall) > cap) {
@@ -4354,9 +4354,10 @@ Reactor3D.SharpUpscale = {
  * planar mirrors near the camera. The map's viewport and the battle room both
  * call this, so a model shines the same in either. Once a frame, after the
  * world matrices are current. `scale` is the share of the screen's size the
- * frame is drawn at (the view's render scale), 1 when left out.
+ * frame is drawn at (the view's render scale), 1 when left out. `withMirrors` false leaves the mirrors to
+ * `prepareMirrors` (drawn on every refresh, `mirrorsFollowRefresh`).
  */
-Reactor3D.prepareReflections = function(renderer, mapScene, scene, camera, scale) {
+Reactor3D.prepareReflections = function(renderer, mapScene, scene, camera, scale, withMirrors = true) {
     if (!renderer || !mapScene || !scene || !camera) return;
     if (Reactor3D.WaterSight) Reactor3D.WaterSight.begin(camera);
     const reflections = Reactor3D.Reflections && Reactor3D.Reflections.enabled();
@@ -4365,7 +4366,7 @@ Reactor3D.prepareReflections = function(renderer, mapScene, scene, camera, scale
     // three must forget what it thinks is bound, or the shadow samplers meet empty units
     // ("mismatch between texture format and sampler type") and those draws are dropped.
     // Mirror finishes near the camera: the sharp planar pictures, the party in them.
-    const mirrors = Reactor3D.Mirrors && mapScene.mirrorCandidates ? mapScene.mirrorCandidates(camera) : [];
+    const mirrors = withMirrors && Reactor3D.Mirrors && mapScene.mirrorCandidates ? mapScene.mirrorCandidates(camera) : [];
     const F = Reactor3D.Reflections;
     if (reflections) F._frame++;
     // One face every UPDATES_PER_FACE updates once the cube is whole (characters stay in it, refreshed a little less
@@ -4389,10 +4390,26 @@ Reactor3D.prepareReflections = function(renderer, mapScene, scene, camera, scale
         const probe = mapScene.reflectionProbe ? mapScene.reflectionProbe(camera) : null;
         if (probe) F.update(renderer, scene, probe.position, probe.hidden, probe.toward, probe.radius, probe.reach);
     }
-    if (Reactor3D.Mirrors) {
+    if (withMirrors) Reactor3D.prepareMirrors(renderer, mapScene, scene, camera, scale, mirrors);
+};
+
+/**
+ * The planar mirrors' pictures (`Mirrors.update`), from `camera` as it stands: the mirror finishes near it
+ * (`candidates`, else asked of the map) and the party in them.
+ */
+Reactor3D.prepareMirrors = function(renderer, mapScene, scene, camera, scale, candidates) {
+    if (!Reactor3D.Mirrors || !renderer || !mapScene || !scene || !camera) return;
+    const mirrors = candidates || (mapScene.mirrorCandidates ? mapScene.mirrorCandidates(camera) : []);
+    if (!candidates && mirrors.length) renderer.resetState();
+    // Followers out of sight only for the eye stand in the mirrors (`mirrorOnlyHidden`), then step out again.
+    const shown = mirrors.length && mapScene.mirrorOnlyHidden ? mapScene.mirrorOnlyHidden() : null;
+    if (shown) for (const object of shown) object.visible = true;
+    try {
         const crowd = mirrors.length && mapScene.mirrorHidden ? mapScene.mirrorHidden(camera) : null;
-        Reactor3D.Mirrors.update(renderer, scene, camera, mirrors, crowd, mirrors.length && mapScene.mirrorSubject ? mapScene.mirrorSubject() : null, scale);
-    }
+        // The characters' models, kept off the glass in the pictures (`Mirrors.clearOfGlass`).
+        const bodies = mirrors.length && mapScene.mirrorBodies ? mapScene.mirrorBodies() : null;
+        Reactor3D.Mirrors.update(renderer, scene, camera, mirrors, crowd, mirrors.length && mapScene.mirrorSubject ? mapScene.mirrorSubject() : null, scale, bodies);
+    } finally { if (shown) for (const object of shown) object.visible = false; }
 };
 
 /**
@@ -4419,6 +4436,18 @@ Reactor3D.SHADOWS_FOLLOW_REFRESH = true;
 Reactor3D.Viewport.prototype.shadowsFollowRefresh = function() {
     const pacing = typeof Graphics !== "undefined" ? Graphics.FramePacing : null;
     return Reactor3D.SHADOWS_FOLLOW_REFRESH && !!pacing && typeof pacing.movedNow === "function" && pacing.movedNow();
+};
+/**
+ * The mirror pictures are drawn on every refresh while the frames are paced (each refresh then shows its own moment
+ * between two updates, the view and the party moved to it), not once an update: drawn once an update, the
+ * reflections stood still for a refresh or two while all else moved, and the party skipped and smeared across a
+ * mirror wall as it walked (the Mirror Room at 144 Hz: 298 of 600 refreshes showed an older picture; owner,
+ * 2026-11-25). Only while some mirror had a picture: a map with none asks nothing more.
+ */
+Reactor3D.MIRRORS_FOLLOW_REFRESH = true;
+Reactor3D.Viewport.prototype.mirrorsFollowRefresh = function() {
+    const pacing = typeof Graphics !== "undefined" ? Graphics.FramePacing : null, mirrors = Reactor3D.Mirrors;
+    return Reactor3D.MIRRORS_FOLLOW_REFRESH && !!pacing && !!pacing._active && !!mirrors && !!(mirrors.active || mirrors._chosen);
 };
 Reactor3D.Viewport.prototype.spreadsUpdateWork = function() {
     const pacing = typeof Graphics !== "undefined" ? Graphics.FramePacing : null;
@@ -4480,9 +4509,12 @@ Reactor3D.Viewport.prototype.renderPass = function(mapScene, which, slot) {
                     if (mapScene.renderShadows) mapScene.renderShadows(this._renderer, null, undefined);
                     if (Reactor3D.LightVolume) Reactor3D.LightVolume.frame(this._renderer, mapScene, map);
                 };
-                const reflectionWork = () => Reactor3D.prepareReflections(this._renderer, mapScene, scene, this._camera, scale);
+                // The mirrors, when they follow every refresh, are this refresh's own (below), not owed work.
+                const follow = this.mirrorsFollowRefresh();
+                const reflectionWork = () => Reactor3D.prepareReflections(this._renderer, mapScene, scene, this._camera, scale, !follow);
                 shadowWork.shadows = true;
                 this._owedWork = [shadowWork, reflectionWork];
+                if (follow) Reactor3D.prepareMirrors(this._renderer, mapScene, scene, this._camera, scale);
             } else {
                 Reactor3D.prepareWorldFrame(this._renderer, mapScene, scene, this._camera, undefined, scale);
                 if (Reactor3D.LightVolume) Reactor3D.LightVolume.frame(this._renderer, mapScene, map);
@@ -4493,6 +4525,8 @@ Reactor3D.Viewport.prototype.renderPass = function(mapScene, which, slot) {
             const owed = this._owedWork && this._owedWork.length ? this._owedWork.shift() : null;
             if (owed) owed();
             else if (Reactor3D.Reflections) Reactor3D.Reflections.takeOwed(this._renderer, mapScene, scene);
+            // The mirrors at this refresh's moment (`mirrorsFollowRefresh`).
+            if (this.mirrorsFollowRefresh()) Reactor3D.prepareMirrors(this._renderer, mapScene, scene, this._camera, this.upscaled() ? this._scale : 1);
             // The moving casters' shadows follow the models this refresh moved (Graphics.FramePacing.swapPoses):
             // drawn once an update, a ridden motorcycle's shadow stood behind it and caught up, by more the faster
             // it went. The shadow pass redraws only what moved past SHADOW_DYNAMIC_MOVE; the still half stands.
@@ -8800,7 +8834,13 @@ Reactor3D.MapScene.prototype.addSkyImage = function(sky, bitmap, tileSize) {
                 "\t}",
                 "\tif (!rrSkyOpen) discard;",
                 "}",
-                "\t#include <map_fragment>"
+                "\t#include <map_fragment>",
+                // Straight up and down the picture's edges meet in a point (a star of streaks): there it fades into
+                // its own colour far blurred, the average of the sky round it.
+                "#ifdef USE_MAP",
+                "\tfloat rrPole = smoothstep(0.62, 0.93, abs(normalize(vRRSkyAt - cameraPosition).y));",
+                "\tif (rrPole > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(map, vMapUv, 12.0).rgb, rrPole);",
+                "#endif"
             ].join("\n"));
         }
     };
@@ -10698,6 +10738,40 @@ Reactor3D.MapScene.prototype.mirrorHidden = function(camera) {
     return hidden;
 };
 
+/**
+ * The characters out of sight only for the eye (`characterHiddenByCamera`: a follower close to a first-person
+ * eye), to be shown in the mirrors: there they stand off at a mirror's distance, and a mirror room showed the
+ * party's reflections blinking out as followers bunched up behind the player and back as they spread out (owner,
+ * 2026-11-25). Models only (a billboard's holder keeps no character). The list is this scene's own, filled again
+ * each call.
+ */
+Reactor3D.MapScene.prototype.mirrorOnlyHidden = function() {
+    const shown = this._mirrorOnly || (this._mirrorOnly = []);
+    shown.length = 0;
+    if (typeof Reactor3D.characterHiddenByCamera !== "function" || !this._modelInstances) return shown;
+    const player = typeof $gamePlayer !== "undefined" ? $gamePlayer : null;
+    for (const holder of this._modelInstances.values()) {
+        const object = holder && holder.object, character = holder && holder.character;
+        if (!object || object.visible || !object.parent || !character) continue;
+        if (character.isTransparent && character.isTransparent()) continue;
+        // The player too, while the eye is held inside its head (walked up against a mirror wall) or the camera
+        // stands inside the body: its reflection went as the eye reached the glass, and came back stepping away.
+        const forEye = character === player
+            ? Reactor3D.characterHiddenByCamera(character, true) || (Reactor3D.cameraInsideModel && Reactor3D.cameraInsideModel(character, object))
+            : Reactor3D.characterHiddenByCamera(character, true);
+        if (forEye) shown.push(object);
+    }
+    return shown;
+};
+
+/** The characters' models a mirror keeps off its glass (`Mirrors.clearOfGlass`). The list is this scene's own. */
+Reactor3D.MapScene.prototype.mirrorBodies = function() {
+    const bodies = this._mirrorBodies || (this._mirrorBodies = []);
+    bodies.length = 0;
+    if (this._modelInstances) for (const holder of this._modelInstances.values()) if (holder && holder.character && holder.object && holder.object.parent) bodies.push(holder.object);
+    return bodies;
+};
+
 /** The points a mirror tries to show: the player's feet, chest and head. */
 Reactor3D.MapScene.prototype.mirrorSubject = function() {
     const holder = this.reflectionSubject();
@@ -12078,6 +12152,25 @@ Reactor3D.defaultCameraDistance = function(camera) {
  * angles HD-2D uses sit around 50-60. Yaw rotates about the focus, which keeps
  * a rotated camera looking at the same cell.
  */
+/** The camera's nearest and farthest planes, tiles; the near one moves out with its distance from what it looks at. */
+Reactor3D.CAMERA_NEAR = 0.1;
+Reactor3D.CAMERA_FAR = 500;
+Reactor3D.CAMERA_NEAR_SHARE = 0.02;
+/**
+ * The depth range for a camera `distance` tiles from what it looks at (0: close, as a shot or a first-person view).
+ * The depth buffer's precision is spent by the ratio of the far plane to the near one: held at 0.1 with the Tactical
+ * view zoomed out some 300 tiles away, a wall's top a hair under its roof fought it and showed through in stripes
+ * (the owner, 2026-11-29). Projection rebuilt only when the range moves by more than a twentieth.
+ */
+Reactor3D.fitCameraDepth = function(camera, distance) {
+    if (!camera || !camera.isPerspectiveCamera) return;
+    const d = Number.isFinite(distance) && distance > 0 ? distance : 0;
+    const near = Math.max(Reactor3D.CAMERA_NEAR, d * Reactor3D.CAMERA_NEAR_SHARE), far = Math.max(Reactor3D.CAMERA_FAR, d * 1.6);
+    if (Math.abs(camera.near - near) <= near * 0.05 && Math.abs(camera.far - far) <= far * 0.05) return;
+    camera.near = near; camera.far = far;
+    camera.updateProjectionMatrix();
+};
+
 Reactor3D.aimCamera = function(camera, focus, settings) {
     if (!camera) return;
     const opts = settings || {};
@@ -12458,7 +12551,9 @@ Reactor3D.renderBlocker = function(mapData) {
     const held = new Set();
     const KEYS = {
         KeyW: "forward", ArrowUp: "forward", KeyS: "back", ArrowDown: "back",
-        KeyA: "left", ArrowLeft: "left", KeyD: "right", ArrowRight: "right"
+        KeyA: "left", ArrowLeft: "left", KeyD: "right", ArrowRight: "right",
+        // A flying vehicle comes down on Ctrl, or C, as a shooter crouches (it rises on Jump).
+        ControlLeft: "descend", ControlRight: "descend", KeyC: "descend"
     };
 
     function isRelativeMode(mode) {
@@ -12816,6 +12911,7 @@ Reactor3D.renderBlocker = function(mapData) {
             const ey = resolved.y;
             const ez = resolved.z + 0.5;
             camera.position.set(ex, ey, ez);
+            Reactor3D.fitCameraDepth(camera, 0);
             // The same convention `aimCamera` uses: yaw 0 looks north (-z),
             // pitch above the horizon looks down.
             camera.lookAt(
@@ -12837,6 +12933,7 @@ Reactor3D.renderBlocker = function(mapData) {
             const ey = resolved.y;
             const ez = resolved.z + 0.5 + Math.cos(yaw) * distance;
             camera.position.set(ex, ey, ez);
+            Reactor3D.fitCameraDepth(camera, 0);
             camera.lookAt(
                 ex + Math.sin(yaw) * Math.cos(pitch),
                 ey - Math.sin(pitch),
@@ -12851,6 +12948,8 @@ Reactor3D.renderBlocker = function(mapData) {
             aimSettings.pitch = resolved.pitch; aimSettings.yaw = resolved.yaw; aimSettings.distance = resolved.distance / scale;
             Reactor3D.aimCamera(camera, aimFocus, aimSettings);
             keepOutOfWalls(camera, resolved);
+            const p = camera.position;
+            Reactor3D.fitCameraDepth(camera, Math.hypot(p.x - resolved.x - 0.5, p.y - resolved.y, p.z - resolved.z - 0.5));
         }
     }
     // What `place` hands `aimCamera`, kept: it is asked every frame and keeps neither.
@@ -13015,6 +13114,17 @@ Reactor3D.renderBlocker = function(mapData) {
 
     function hidesPlayer() {
         return currentState().mode === "firstPerson";
+    }
+
+    /**
+     * In first person, the way the look faces as one of the eight directions (8 north, 9, 6 east, 3, 2, 1, 4, 7); null in
+     * any other view. The player's model faces it, walking or not (`characterModelDir8`): turned to its steps, a body
+     * walking sideways before a mirror showed its side and back to an eye looking straight at the glass, its head
+     * swinging round the eye (Mirror Room, owner, 2026-11-25).
+     */
+    function lookFacing() {
+        if (!look.seeded || currentState().mode !== "firstPerson") return null;
+        return [8, 9, 6, 3, 2, 1, 4, 7][Math.round((((look.yaw % 360) + 360) % 360) / 45) % 8];
     }
 
     function isMoving() {
@@ -13335,6 +13445,7 @@ Reactor3D.renderBlocker = function(mapData) {
         moveForView: moveForView,
         turnLook: turnLook,
         lookLean: lookLean,
+        lookFacing: lookFacing,
         hidesPlayer: hidesPlayer,
         isMoving: isMoving,
         change: change,

@@ -179,6 +179,16 @@ test('ProjectManager creates projects from the Demo template with current engine
     }
 });
 
+test('a new project leaves out what the Demo\'s author shared on the Steam Workshop', () => {
+    // The Demo's forge/workshop.json holds the author's own item ids: a new project would try to update them.
+    const ProjectManager = loadBrowserClass(path.join(repoRoot, 'src', 'ProjectManager.js'), 'ProjectManager');
+    assert.equal(ProjectManager.isTemplateCopyExcluded('forge/workshop.json'), true);
+    assert.equal(ProjectManager.isTemplateCopyExcluded('forge/workshop-pictures/animation_Crazy Snowflake-1a.jpg'), true);
+    assert.equal(ProjectManager.isTemplateCopyExcluded('forge/animation_generator/designs/Workshop/Crazy Snowflake.json'), false, 'designs stay');
+    assert.equal(ProjectManager.isTemplateCopyExcluded('forge/animation_generator/workshop.json'), false, 'only the record at the forge root');
+    assert.equal(ProjectManager.isTemplateCopyExcluded('save'), true);
+});
+
 test('ProjectManager falls back to generated starter projects when Demo template is missing', async () => {
     const ProjectManager = loadBrowserClass(path.join(repoRoot, 'src', 'ProjectManager.js'), 'ProjectManager');
     const packageJson = readJson(path.join(repoRoot, 'package.json'));

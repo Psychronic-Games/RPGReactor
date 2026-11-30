@@ -318,7 +318,15 @@ test('the game opens an automatic door for whoever walks up, shuts it behind the
     const state = R._doorStates.get(50);
     scene.updateDoorsFrame([player]);
     assert.equal(state.open, false, 'three tiles off: shut');
+    // On the roof over it, or flying over it: not at the door (the owner, 2026-11-29: North Haven's doors opened
+    // under the Shuttle and under a walker on a roof).
     player._realY = player.y = 6.5;
+    for (const up of [5, 9]) {
+        player._reactorGround = player._reactorAlt = scene._doors[0].base + up;
+        scene.updateDoorsFrame([player]);
+        assert.equal(state.open, false, up + ' tiles over its floor: shut');
+    }
+    player._reactorGround = player._reactorAlt = scene._doors[0].base + 0.4;
     scene.updateDoorsFrame([player]);
     assert.equal(state.open, true, 'walking up: it opens');
     assert.equal(played[0].name, 'door-open-01');

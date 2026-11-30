@@ -7,6 +7,8 @@ const Head = require('../src/forge/Character3D/CharacterHeadMesh.js');
 const Data = require('../src/forge/Character3D/HeadMeshData.js');
 const Model = require('../src/forge/Character3D/CharacterModel.js');
 let pack;
+// RR's head mesh on MakeHuman's head: the fallback when the human head (RRCharacterHeadSwap) is switched off.
+globalThis.RR_HEAD_SWAP = false;
 test.before(async () => { pack = await Body.loadPack(); });
 const recipe = gender => ({ gender, outfit: [], hair: { style: 'bald', brows: { style: 'none' }, lashes: false } });
 const build = input => Model.build(pack, input, {}, { quality: 'preview', skinSize: 64, atlasSize: 64 });

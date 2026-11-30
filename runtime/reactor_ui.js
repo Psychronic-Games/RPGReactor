@@ -40,12 +40,13 @@
     ReactorUI.NODE_TYPES = ["box", "image", "text", "button", "list", "gauge", "input", "battleWindow", "battleCursor",
         "fightUnit", "fightTurnOrder", "fightInfo", "fightWindow",
         "actionCrosshair", "actionVitals", "actionWeapon", "actionHotbar", "actionTarget", "actionBars", "actionDamage", "actionInfo",
+        "flightReticle", "flightHull", "flightTargets", "flightRadar", "flightWeapons",
         "victoryParty", "victoryLevels", "victoryRewards", "victoryText"];
     /** Nodes that can be turned by an Angle about their center. */
     ReactorUI.TURNABLE_TYPES = ["box", "image", "text", "button", "gauge", "input"];
     /** The Victory interface's shared half (reactor_ui_victory.js): node settings, pages, the fill and drawing. */
     const VictoryHud = () => window.ReactorVictoryHud || null;
-    /** The Action and First Person battle HUD's shared half (reactor_ui_action.js). */
+    /** The Action, First Person and Flight HUD's shared half (reactor_ui_action.js). */
     const ActionHud = () => window.ReactorActionHud || null;
     /** The Tactical battle HUD's shared half (reactor_ui_fight.js): node settings, layout and drawing. */
     const FightHud = () => window.ReactorFightHud || null;
@@ -533,7 +534,7 @@
     /** A stored record's mode as normalizeInterface would give it, without building the record. */
     ReactorUI.storedMode = function(raw) {
         const mode = raw && raw.mode === "fight" ? "tactical" : raw && raw.mode;
-        return ["overlay", "battle", "tactical", "action", "firstPerson", "victory"].includes(mode) ? mode : "scene";
+        return ["overlay", "battle", "tactical", "action", "firstPerson", "flight", "victory"].includes(mode) ? mode : "scene";
     };
 
     // Whether the shop refuses to buy an item back: no price, or the database's "Can't be sold" (rrNoSell)
@@ -878,7 +879,7 @@
             visible: this.normalizeCondition(source.visible),
             // Box / button surface
             fill: oneOf(source.fill, Motion.FILL_TYPES.includes(type) ? FILLS_WITH_PICTURE : FILLS, type === "text" || type === "image" || type === "gauge" || type === "fightTurnOrder" || type === "fightInfo"
-                || (type.startsWith("action") && type !== "actionVitals" && type !== "actionWeapon") || type.startsWith("victory") ? "none" : "window"),
+                || (type.startsWith("action") && type !== "actionVitals" && type !== "actionWeapon") || type.startsWith("flight") || type.startsWith("victory") ? "none" : "window"),
             color: isHexColor(source.color) ? source.color : "#000000",
             color2: isHexColor(source.color2) ? source.color2 : "#000000",
             fillOpacity: clamp(Math.round(finite(source.fillOpacity, 160)), 0, 255),
@@ -1038,7 +1039,7 @@
         const fightHud = FightHud();
         if (fightHud && fightHud.isFightNode(type)) Object.assign(node, fightHud.normalizeProps(source, type));
         const actionHud = ActionHud();
-        if (actionHud && actionHud.isActionNode(type)) Object.assign(node, actionHud.normalizeProps(source, type));
+        if (actionHud && (actionHud.isHudNode ? actionHud.isHudNode(type) : actionHud.isActionNode(type))) Object.assign(node, actionHud.normalizeProps(source, type));
         const victoryHud = VictoryHud();
         if (victoryHud) {
             // In a Victory record any node may belong to one page; the victory nodes carry their own settings too.
@@ -1092,7 +1093,7 @@
             id: Math.max(0, Math.floor(finite(source.id, 0))),
             design: this.normalizeDesign(source.design),
             name: text(source.name, ""),
-            mode: oneOf(source.mode === "fight" ? "tactical" : source.mode, ["scene", "overlay", "battle", "tactical", "action", "firstPerson", "victory"], "scene"),
+            mode: oneOf(source.mode === "fight" ? "tactical" : source.mode, ["scene", "overlay", "battle", "tactical", "action", "firstPerson", "flight", "victory"], "scene"),
             hideStatusWindow: source.hideStatusWindow !== false,
             background: oneOf(source.background, ["blur", "dim", "none"], "blur"),
             visible: this.normalizeCondition(source.visible),
@@ -2912,7 +2913,7 @@
                 // Graphics, where and when the stock Options window offers it (Window_Options.addGraphicsOption).
                 const graphics = typeof Window_Options !== "undefined" && Window_Options.GRAPHICS_TEXT && Window_Options.GRAPHICS_VALUES
                     && typeof Reactor3D !== "undefined" && Reactor3D.Quality && config.reactor3dSeen ? Window_Options.GRAPHICS_TEXT : null;
-                if (graphics) descriptors.push(["graphicsQuality", graphics.name]);
+                if (graphics) descriptors.push(["graphicsQuality", Window_Base.rrText(graphics.name)]);
                 descriptors.push(
                     ["bgmVolume", terms.bgmVolume || "BGM Volume"], ["bgsVolume", terms.bgsVolume || "BGS Volume"],
                     ["meVolume", terms.meVolume || "ME Volume"], ["seVolume", terms.seVolume || "SE Volume"]
@@ -2934,7 +2935,7 @@
                     if (symbol === "graphicsQuality") {
                         const value = Window_Options.GRAPHICS_VALUES.includes(config.graphicsQuality) ? config.graphicsQuality : "auto";
                         add({ key: "option:" + symbol, kind: "option", id: symbol, value, symbol, name,
-                            valueText: graphics[value] || graphics.auto, defaultText: "{name}  {valueText}" });
+                            valueText: Window_Base.rrText(graphics[value] || graphics.auto), defaultText: "{name}  {valueText}" });
                         continue;
                     }
                     const volume = symbol.includes("Volume");
@@ -4733,10 +4734,14 @@
             // Tactical nodes exist in a Tactical Battle HUD alone: in any other record (a Classic Battle HUD, a scene) they are nothing.
             const tacticalNode = node.type === "fightUnit" || node.type === "fightTurnOrder" || node.type === "fightInfo" || node.type === "fightWindow";
             if (tacticalNode && this._interface.mode !== "tactical") continue;
-            // And the Action nodes in an Action or First Person Battle HUD alone. Three of them are sprites, not windows.
-            const actionNode = node.type.startsWith("action") && ReactorUI.NODE_TYPES.includes(node.type);
-            if (actionNode && this._interface.mode !== "action" && this._interface.mode !== "firstPerson") continue;
-            if (node.type === "actionCrosshair" || node.type === "actionBars" || node.type === "actionDamage") {
+            // And the Action nodes in an Action or First Person Battle HUD alone, the Flight nodes (with Damage Marks and
+            // Action Text) in a Flight HUD alone. Three Action nodes and every Flight node are sprites, not windows.
+            const flightNode = node.type.startsWith("flight") && ReactorUI.NODE_TYPES.includes(node.type);
+            const actionNode = flightNode || (node.type.startsWith("action") && ReactorUI.NODE_TYPES.includes(node.type));
+            const hudShared = actionNode ? ActionHud() : null;
+            if (actionNode && !(hudShared && hudShared.fitsMode ? hudShared.fitsMode(node.type, this._interface.mode)
+                : this._interface.mode === "action" || this._interface.mode === "firstPerson")) continue;
+            if (node.type === "actionCrosshair" || node.type === "actionBars" || node.type === "actionDamage" || flightNode) {
                 (this._actionNodes || (this._actionNodes = [])).push({ node, rect: onScreen(rect) });
                 continue;
             }
@@ -7249,6 +7254,8 @@
     /** The battle of a real-time mode (Action, First Person) running on the map the party stands on, or null. */
     ReactorUI.actionNow = function() {
         const shared = ActionHud();
+        // Flying freely, the Flight HUD is the one up (in a battle in the air or out of one).
+        if (this.flightNow && this.flightNow()) return null;
         const fight = typeof $gameFight !== "undefined" ? $gameFight : null;
         if (!shared || !fight || typeof fight.isActive !== "function" || !fight.isActive() || typeof fight.actionHud !== "function") return null;
         if (typeof fight.mode !== "function" || !shared.isMode(fight.mode())) return null;
@@ -7270,7 +7277,11 @@
             const record = this.normalizeInterface(raw);
             if (record.id === id && record.mode === mode) return record;
         }
-        return this.normalizeInterface(shared.stockRecord(mode, { width: Graphics.width, height: Graphics.height }));
+        // (The map-name window's height, which the stock layouts keep their top nodes under.)
+        let mapNameHeight = 0;
+        try { mapNameHeight = Window_Base.prototype.fittingHeight(1); } catch (error) { mapNameHeight = 0; }
+        const boxX = (Graphics.width - (Graphics.boxWidth || Graphics.width)) / 2, boxY = (Graphics.height - (Graphics.boxHeight || Graphics.height)) / 2;
+        return this.normalizeInterface(shared.stockRecord(mode, { width: Graphics.width, height: Graphics.height, mapNameHeight, boxX, boxY }));
     };
 
     ReactorUI.createActionHud = function(scene, record, mode) {
@@ -7293,8 +7304,17 @@
             cross: { gap: 0, onTarget: 0, hit: 0, kill: 0, aiming: 0, reload: 0, sprinting: 0, ranged: 0 }, crossKey: -1, crossSprite: null,
             bars: [], seen: new Map(), lockSprite: null, arcSprite: null, vignetteSprite: null, frame: 0
         };
-        // Notices: who fell. Heard only while this HUD is up.
-        hud._onDefeated = payload => {
+        hud._onDefeated = this.feedListener(hud);
+        if (typeof ReactorEvents !== "undefined" && ReactorEvents.on) ReactorEvents.on("unitDefeated", hud._onDefeated);
+        // The battle's own small HUD stands down while this one is up.
+        if (typeof ReactorFight !== "undefined") { hud._stockWas = ReactorFight.stockActionHud; ReactorFight.stockActionHud = false; }
+        return hud;
+    };
+
+    /** Notices (an Action Text node showing them): who fell. Heard only while the HUD is up. */
+    ReactorUI.feedListener = function(hud) {
+        const shared = ActionHud();
+        return payload => {
             const state = hud._actionState, node = hud._nodeWindows.map(window => window.node()).find(entry => entry.type === "actionInfo" && entry.actionInfo === "feed");
             if (!node || !payload || !payload.battler || !payload.battler.name) return;
             const line = state.feedPool.pop() || {};
@@ -7305,13 +7325,10 @@
             if (state.feed.length > node.feedLines) state.feedPool.push(state.feed.pop());
             state.feedVersion++;
         };
-        if (typeof ReactorEvents !== "undefined" && ReactorEvents.on) ReactorEvents.on("unitDefeated", hud._onDefeated);
-        // The battle's own small HUD stands down while this one is up.
-        if (typeof ReactorFight !== "undefined") { hud._stockWas = ReactorFight.stockActionHud; ReactorFight.stockActionHud = false; }
-        return hud;
     };
 
-    ReactorUI.destroyActionHud = function(scene, hud) {
+    /** A HUD's windows, its sprite layer and its feed's listener let go. */
+    ReactorUI.releaseActionParts = function(hud) {
         for (const window of hud._nodeWindows) {
             if (window.parent) window.parent.removeChild(window);
             this.releaseHudBitmaps(window);
@@ -7325,6 +7342,10 @@
             if (hud._actionLayer.destroy) hud._actionLayer.destroy({ children: true });
         }
         if (hud._onDefeated && typeof ReactorEvents !== "undefined" && ReactorEvents.off) ReactorEvents.off("unitDefeated", hud._onDefeated);
+    };
+
+    ReactorUI.destroyActionHud = function(scene, hud) {
+        this.releaseActionParts(hud);
         if (typeof ReactorFight !== "undefined" && ReactorFight.stockActionHud === false) ReactorFight.stockActionHud = hud._stockWas === false ? false : true;
         this.FightPortraits.clear();
     };
@@ -7593,6 +7614,669 @@
         };
     }
 
+    //-------------------------------------------------------------------------
+    // Flight HUD: a Flight HUD record (System's reactorFlightInterfaceId, a
+    // record presented as Flight HUD; else the stock layout) over Scene_Map
+    // while the player flies a vehicle freely (`$gamePlayer._rrDrive.fly > 0`),
+    // in a battle in the air or out of one, in place of the Action HUD. While
+    // it is up the free flight's own sights (reactor_vehicles_feel.js) and the
+    // dogfight's own bars (reactor_vehicles_combat.js) stand down: they ask
+    // `ReactorUI.flightHudShown()`. What it shows is only read: the ride
+    // (`_rrDrive`, `ReactorVehicles.Drive.aim`), the map's craft
+    // (`ReactorVehicles.Combat.crafts()`), the map's props and its ways out.
+    // One flight object (reactor_ui_action.js `newFlight`) is filled in place
+    // each frame; each node is sprites made as the HUD opens that only move,
+    // and only the hull, the target panel and a mark's distance are drawn
+    // again, when the whole numbers they show change, at most every
+    // `FLIGHT_REDRAW` frames. Nothing is allocated per frame.
+
+    ReactorUI.FLIGHT_REDRAW = 4;
+    ReactorUI.FLIGHT_OBJECTIVE_FRAMES = 30;
+    // The craft past which a pilot's mode is a wreck (reactor_vehicles_combat.js WRECK).
+    const PILOT_WRECK = 4;
+
+    /** The ridden craft while the player flies freely, else null. A battle on the map that is not in the air (a Tactical one aboard) has its own HUD. */
+    ReactorUI.flightNow = function() {
+        const p = typeof $gamePlayer !== "undefined" ? $gamePlayer : null, d = p ? p._rrDrive : null;
+        if (!p || p._vehicleType !== "reactor" || !p._rrFree || !d || !(d.fly > 0)) return null;
+        const fight = typeof $gameFight !== "undefined" ? $gameFight : null;
+        if (fight && fight._active && !fight._air && typeof fight.isHere === "function" && fight.isHere()) return null;
+        const V = window.ReactorVehicles;
+        return V && typeof V.ridden === "function" ? V.ridden() || null : null;
+    };
+
+    /** Whether a Flight HUD is up on the map scene: the free flight's sights and the dogfight's own bars give way to it. */
+    ReactorUI.flightHudShown = function() {
+        const scene = typeof SceneManager !== "undefined" && SceneManager ? SceneManager._scene : null;
+        return !!(scene && scene._reactorFlightHud);
+    };
+
+    /** How far the aim cursor reaches (a share of the screen's smaller side) while a Flight HUD with a Reticle is up; 0 otherwise. */
+    ReactorUI.flightReach = function() {
+        const scene = typeof SceneManager !== "undefined" && SceneManager ? SceneManager._scene : null;
+        const hud = scene && scene._reactorFlightHud;
+        return hud && hud._flightReach > 0 ? hud._flightReach : 0;
+    };
+
+    /** The camera looks along the nose (third or first person): the reticle means something. */
+    ReactorUI.flightCameraAlong = function(scene) {
+        const live = scene && scene._spriteset && scene._spriteset._reactor3d, current = live && live.cameraCurrent;
+        const mode = current && current.mode;
+        return !mode || mode === "thirdPerson" || mode === "firstPerson";
+    };
+
+    ReactorUI.newFlightState = function() {
+        return {
+            frame: 0, objective: "", objectiveVersion: 0, feed: [], feedVersion: 0, feedPool: [], arcSprite: null, vignetteSprite: null,
+            battler: null, lastHp: -1, pulse: 0, map: null, mapId: -1, props: [], groundless: false, upAt: NaN, downAt: NaN, exitsAgain: 0,
+            open: [0, 0, 0, 0], loopX: false, loopY: false, width: 0, height: 0,
+            proj: { x: 0, y: 0, visible: false }, cursor: { x: 0, y: 0 }, edge: { x: 0, y: 0, angle: 0 },
+            guns: null, gunsOut: { reload: 0, spread: 0 }, hits: -1, kills: -1, hitFrames: 0, killFrames: 0,
+            rel: { r: 0, f: 0, u: 0 }, pt: { x: 0, y: 0, baseY: 0, edge: 0, height: 0, depth: 0 }, chord: { x1: 0, y1: 0, x2: 0, y2: 0 }, plane: { y: 0, rx: 0, ry: 0 }
+        };
+    };
+
+    ReactorUI.createFlightHud = function(scene, record) {
+        let insert = 0;
+        const layer = scene._windowLayer, shared = ActionHud();
+        this._fightTheme = null;
+        const hud = this.createOverlay(scene, record, { addWindow: window => layer.addChildAt(window, Math.min(insert++, layer.children.length)) });
+        hud._actionMode = "flight";
+        hud._actionNodes = hud._actionNodes || [];
+        if (record.openTransition !== "none") hud._visibilityAlpha = 0;
+        // The nodes' sprites: under the windows, over the map.
+        const sprites = hud._actionLayer = new Sprite();
+        if (scene.addChildAt && scene.children) scene.addChildAt(sprites, Math.max(0, scene.children.indexOf(layer)));
+        hud._actionState = this.newFlightState();
+        hud._flight = shared.newFlight();
+        // What the flight object needs filled: 1 the radar's blips, 2 the marks, 4 the props, 8 the lead, 16 the cursor's
+        // state, 32 the guns; and who is marked.
+        hud._flightNeeds = 0; hud._flightReach = 0; hud._markOthers = false;
+        for (const entry of hud._actionNodes) {
+            const node = entry.node;
+            entry.view = null;
+            if (node.type === "flightRadar") hud._flightNeeds |= 1 | (node.radarProps !== "none" ? 4 : 0);
+            if (node.type === "flightTargets") { hud._flightNeeds |= 2 | (node.showLead ? 8 : 0); if (node.showNeutral) hud._markOthers = true; }
+            if (node.type === "flightReticle") { hud._flightNeeds |= 2 | 16 | 32; if (!hud._flightReach) hud._flightReach = node.cursorReach / 100; }
+            if (node.type === "flightWeapons") hud._flightNeeds |= 32;
+        }
+        hud._onDefeated = this.feedListener(hud);
+        if (typeof ReactorEvents !== "undefined" && ReactorEvents.on) ReactorEvents.on("unitDefeated", hud._onDefeated);
+        return hud;
+    };
+
+    ReactorUI.destroyFlightHud = function(scene, hud) {
+        this.releaseActionParts(hud);
+    };
+
+    /** A sprite of a small white picture, tinted and stretched to be a line or a bar. */
+    ReactorUI.flightLine = function(hud, parent, color) {
+        if (!hud._white) { hud._white = this.hudBitmap(2, 2); hud._white.fillAll("#ffffff"); touch(hud._white); }
+        const sprite = new Sprite(hud._white);
+        sprite.tint = colorNumber(color);
+        sprite.visible = false;
+        parent.addChild(sprite);
+        return sprite;
+    };
+    function finiteOr(value, fallback) {
+        return Number.isFinite(value) ? value : fallback;
+    }
+    function colorNumber(color) {
+        const value = typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color) ? parseInt(color.slice(1), 16) : 0xffffff;
+        return Number.isFinite(value) ? value : 0xffffff;
+    }
+    /** A line sprite (anchored at its left middle) from one point to another, `width` thick. */
+    function lineBetween(sprite, x1, y1, x2, y2, width) {
+        const dx = x2 - x1, dy = y2 - y1, length = Math.sqrt(dx * dx + dy * dy);
+        sprite.x = x1; sprite.y = y1;
+        sprite.rotation = Math.atan2(dy, dx);
+        sprite.scale.set(length / 2, width / 2);
+        sprite.visible = length >= 1;
+    }
+
+    /** The map's props, ways up and down and edges, once a map (the way up or down again a second later while the other map is read). */
+    ReactorUI.flightMap = function(state) {
+        const data = typeof $dataMap !== "undefined" ? $dataMap : null, R = typeof Reactor3D !== "undefined" ? Reactor3D : null;
+        const fresh = state.map !== data;
+        state.map = data;
+        const sidecar = data && data.reactor3d;
+        if (fresh) {
+            state.props.length = 0;
+            state.groundless = !!(sidecar && (sidecar.space === true || sidecar.noGround === true));
+            const list = sidecar && Array.isArray(sidecar.props) ? sidecar.props : [];
+            for (const raw of list) {
+                if (!raw || !raw.name) continue;
+                const x = Number(raw.x) + 0.5, z = Number(raw.y) + 0.5, lift = Number(raw.z) || 0;
+                if (!Number.isFinite(x) || !Number.isFinite(z)) continue;
+                let ground = 0;
+                if (!state.groundless && R && R.groundHeightAt) { try { ground = Number(R.groundHeightAt(data, x, z, 999)) || 0; } catch (error) { ground = 0; } }
+                const size = (Number(raw.size) > 0 ? Number(raw.size) : 2) * (Number(raw.scale) > 0 ? Number(raw.scale) : 1);
+                state.props.push({ x, y: ground + lift + size * 0.25, z, size });
+            }
+            state.width = data && data.width > 0 ? data.width : 0;
+            state.height = data && data.height > 0 ? data.height : 0;
+            const map = typeof $gameMap !== "undefined" ? $gameMap : null;
+            state.loopX = !!(map && map.isLoopHorizontal && map.isLoopHorizontal());
+            state.loopY = !!(map && map.isLoopVertical && map.isLoopVertical());
+            const neighbors = R && R.neighborsOf ? R.neighborsOf(data) : {};
+            state.open[0] = neighbors.west ? 1 : 0; state.open[1] = neighbors.east ? 1 : 0; state.open[2] = neighbors.north ? 1 : 0; state.open[3] = neighbors.south ? 1 : 0;
+            state.upAt = NaN; state.downAt = NaN; state.exitsAgain = 0;
+        }
+        if (fresh || (state.exitsAgain > 0 && --state.exitsAgain === 0)) {
+            const levels = R && R.levelsOf && data ? R.levelsOf(data) : null;
+            let waiting = false;
+            for (const side of ["above", "below"]) {
+                const level = levels && levels[side];
+                if (!level || !R.levelMiddle) continue;
+                let at = null;
+                try { at = R.levelMiddle(data, side, level, undefined, true); } catch (error) { at = null; }
+                if (at === null || !Number.isFinite(at)) { waiting = true; continue; }
+                if (side === "above") state.upAt = at; else state.downAt = at;
+            }
+            if (waiting) state.exitsAgain = 60;
+        }
+    };
+
+    /** The flight object filled in place for this frame, from the ride, the map's craft and the map. */
+    ReactorUI.fillFlight = function(hud, data, state, ride) {
+        const shared = ActionHud(), p = $gamePlayer, d = p._rrDrive, V = window.ReactorVehicles, SIDE = shared.SIDE;
+        const C = V && V.Combat, crafts = C && typeof C.crafts === "function" ? C.crafts() : null, num = finiteOr;
+        let own = null;
+        if (crafts) for (let i = 0; i < crafts.length; i++) if (crafts[i].event === ride) { own = crafts[i]; break; }
+        const battler = own && own.battler ? own.battler : null;
+        data.hull = battler ? 1 : 0;
+        if (battler !== state.battler) { state.battler = battler; state.lastHp = -1; data.name = battler && battler.name ? battler.name() : ""; }
+        data.hp = battler ? battler.hp : 0; data.mhp = battler ? battler.mhp : 0;
+        data.mp = battler ? battler.mp : 0; data.mmp = battler ? battler.mmp : 0; data.tp = battler ? battler.tp : 0;
+        // Hurt: a pulse, and the low-HP edge by the hull.
+        if (state.lastHp >= 0 && data.hp < state.lastHp) state.pulse = 1;
+        else if (state.pulse > 0) state.pulse = Math.max(0, state.pulse - 1 / 40);
+        state.lastHp = data.hp;
+        data.damage.pulse = state.pulse; data.damage.angle = null;
+        data.speed = Math.abs(num(d.v, 0)); data.top = own && own.top > 0 ? own.top : 0;
+        data.throttle = num(d.thr, 0); data.alt = num(d.alt, 0);
+        const aim = V && V.Drive && V.Drive.aim;
+        data.aimX = aim ? num(aim.x, 0) : 0; data.aimY = aim ? num(aim.y, 0) : 0;
+        shared.radarHeading(num(d.fx, 0), num(d.fy, 0), num(d.fz, -1), num(d.ux, 0), num(d.uz, 0), data.heading);
+        // The battle's objective in the air, asked a couple of times a second (it is a new string each time).
+        const fight = typeof $gameFight !== "undefined" ? $gameFight : null, map = typeof $gameMap !== "undefined" ? $gameMap : null;
+        const air = fight && fight._active && fight._air && map && fight._mapId === map._mapId ? fight : null;
+        if (state.frame % this.FLIGHT_OBJECTIVE_FRAMES === 1 || (!air && state.objective)) {
+            const text = air && typeof air.objectiveText === "function" ? air.objectiveText() : "";
+            if (text !== state.objective) { state.objective = text; state.objectiveVersion++; }
+        }
+        data.objective = state.objective;
+        this.flightMap(state);
+        data.groundless = state.groundless;
+        const lift = own ? (ride._rrFlyLift > 0 ? ride._rrFlyLift : own.lift) : 0;
+        const px = ride._realX + 0.5, py = data.alt + lift, pz = ride._realY + 0.5;
+        data.edges[0] = state.loopX || !state.width ? NaN : px; data.edges[1] = state.loopX || !state.width ? NaN : state.width - px;
+        data.edges[2] = state.loopY || !state.height ? NaN : pz; data.edges[3] = state.loopY || !state.height ? NaN : state.height - pz;
+        for (let i = 0; i < 4; i++) data.open[i] = state.open[i];
+        data.up = state.upAt - data.alt; data.down = data.alt - state.downAt;
+        data.blipCount = 0; data.markCount = 0; data.target = -1; data.lead.on = false;
+        const needs = hud._flightNeeds;
+        if (needs & 32) this.fillFlightGuns(data, state, C);
+        if (!needs) return;
+        const R = typeof Reactor3D !== "undefined" ? Reactor3D : null, vp = needs & 2 && R && R.viewport ? R.viewport() : null;
+        const camera = vp && vp.camera && R.projectToScreen ? vp.camera() : null;
+        const width = Graphics.width, height = Graphics.height, cursor = state.cursor;
+        cursor.x = width / 2 + data.aimX * Math.min(width, height) * (hud._flightReach || 0.3);
+        cursor.y = height / 2 + data.aimY * Math.min(width, height) * (hud._flightReach || 0.3);
+        let best = -1, bestScore = Infinity, nearest = -1, nearestDist = Infinity;
+        for (let i = 0; crafts && i < crafts.length; i++) {
+            const c = crafts[i], e = c.event;
+            if (e === ride || e._erased) continue;
+            const P = e._rrPilot, awake = !!(c.hostile && P && P.mode > 0 && P.mode < PILOT_WRECK);
+            if (c.hostile && P && P.mode >= PILOT_WRECK) continue;
+            const x = awake ? P.x : e._realX + 0.5, z = awake ? P.z : e._realY + 0.5;
+            const y = (awake ? P.alt : num(e._reactorAlt, num(c.restY, 0))) + (e._rrFlyLift > 0 ? e._rrFlyLift : c.lift || 0);
+            const side = c.hostile ? SIDE.enemy : c.unit && c.unit.team === "ally" ? SIDE.ally : SIDE.neutral;
+            const dx = x - px, dy = y - py, dz = z - pz;
+            if ((needs & 1) && data.blipCount < shared.RADAR_MOST) {
+                const blip = data.blips[data.blipCount++];
+                blip.id = e._eventId; blip.side = side; blip.dx = dx; blip.dy = dy; blip.dz = dz; blip.size = c.size || 1;
+            }
+            if (!(needs & 2) || !camera || data.markCount >= shared.MARKS_MOST || !(side === SIDE.enemy ? awake : hud._markOthers)) continue;
+            // Its middle, and its top for how large it is drawn.
+            R.projectToScreen(camera, x, y + (c.radius || 1), z, state.proj);
+            const topY = state.proj.y, topSeen = !!state.proj.visible;
+            R.projectToScreen(camera, x, y, z, state.proj);
+            const mark = data.marks[data.markCount], b = c.unit && c.unit.enemy ? c.unit.enemy : c.battler;
+            mark.half = topSeen && state.proj.visible ? Math.abs(state.proj.y - topY) : 0;
+            mark.id = e._eventId; mark.side = side; mark.battler = b || null; mark.craft = c;
+            mark.hp = b ? b.hp : 0; mark.mhp = b ? b.mhp : 0;
+            mark.dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+            mark.sx = state.proj.x; mark.sy = state.proj.y;
+            mark.inside = !!state.proj.visible && mark.sx >= 0 && mark.sx <= width && mark.sy >= 0 && mark.sy <= height;
+            if (side === SIDE.enemy) {
+                if (mark.inside) { const ax = mark.sx - cursor.x, ay = mark.sy - cursor.y, score = ax * ax + ay * ay; if (score < bestScore) { bestScore = score; best = data.markCount; } }
+                if (mark.dist < nearestDist) { nearestDist = mark.dist; nearest = data.markCount; }
+            }
+            data.markCount++;
+        }
+        data.target = best >= 0 ? best : nearest;
+        // The cursor over an enemy craft (inside its mark): the cursor turns to the target color, as a crosshair does.
+        if (needs & 16) {
+            let over = 0;
+            for (let i = 0; i < data.markCount; i++) {
+                const mark = data.marks[i], half = mark.half > 12 ? mark.half : 12;
+                if (mark.side === SIDE.enemy && mark.inside && Math.abs(mark.sx - cursor.x) <= half && Math.abs(mark.sy - cursor.y) <= half) { over = 1; break; }
+            }
+            data.cross.onTarget = over;
+            // The guns' spread on the screen: the camera's height on the picture over its field of view.
+            const fov = camera && camera.fov > 0 ? camera.fov : 50, spread = state.gunsOut.spread;
+            data.spreadPx = spread > 0 ? (height / 2) / Math.tan(fov * Math.PI / 360) * Math.tan(spread * Math.PI / 180) : 0;
+        }
+        // Where to aim: the target where it will be when a bolt from here gets there (the bolts fly on with the craft's speed).
+        const target = data.target >= 0 ? data.marks[data.target] : null, P = target && target.craft ? target.craft.event._rrPilot : null;
+        if ((needs & 8) && camera && P && target.inside) {
+            const gun = own && own.gun && own.gun.speed > 0 ? own.gun.speed : C && C.BOLT_SPEED > 0 ? C.BOLT_SPEED : 150;
+            const v = num(d.v, 0), rvx = num(P.fx, 0) * num(P.vel, 0) - num(d.fx, 0) * v, rvy = num(P.fy, 0) * num(P.vel, 0) - num(d.fy, 0) * v, rvz = num(P.fz, 0) * num(P.vel, 0) - num(d.fz, 0) * v;
+            const tx = P.x, ty = P.alt + (target.craft.lift || 0), tz = P.z;
+            let lx = tx, ly = ty, lz = tz, t = target.dist / gun;
+            for (let i = 0; i < 2; i++) {
+                lx = tx + rvx * t; ly = ty + rvy * t; lz = tz + rvz * t;
+                t = Math.sqrt((lx - px) * (lx - px) + (ly - py) * (ly - py) + (lz - pz) * (lz - pz)) / gun;
+            }
+            R.projectToScreen(camera, lx, ly, lz, state.proj);
+            data.lead.on = !!state.proj.visible; data.lead.x = state.proj.x; data.lead.y = state.proj.y;
+        }
+        // The props: round the radar, the nearest of them where there are more than it shows.
+        if ((needs & 5) === 5) {
+            const props = state.props;
+            for (let i = 0; i < props.length && data.blipCount < shared.RADAR_MOST; i++) {
+                const prop = props[i], blip = data.blips[data.blipCount++];
+                blip.id = 0; blip.side = SIDE.prop; blip.dx = prop.x - px; blip.dy = prop.y - py; blip.dz = prop.z - pz; blip.size = prop.size;
+            }
+        }
+    };
+
+    ReactorUI.FLIGHT_HIT_FRAMES = 14;
+    ReactorUI.FLIGHT_KILL_FRAMES = 40;
+
+    /** The guns of the ride (`ReactorVehicles.Combat.playerGuns`) as the Weapons node's rows, and the cursor's hit, kill and reload. */
+    ReactorUI.fillFlightGuns = function(data, state, C) {
+        const shared = ActionHud(), cross = data.cross;
+        if (!state.guns && C && typeof C.newGunsView === "function") state.guns = C.newGunsView();
+        if (state.guns && typeof C.playerGuns === "function") {
+            C.playerGuns(state.guns);
+            shared.groupGuns(state.guns, typeof $dataWeapons !== "undefined" ? $dataWeapons : null, data, state.gunsOut);
+        } else { data.armCount = 0; state.gunsOut.reload = 0; state.gunsOut.spread = 0; }
+        const reload = state.gunsOut.reload;
+        cross.reload = reload > 0 ? 1 + Math.min(11, Math.floor(reload * 12)) : 0;
+        // A hit or a kill since the last frame: its marker for a moment (counts compared, the first frame only read).
+        const feedback = C && C.feedback;
+        if (feedback) {
+            if (state.hits >= 0 && feedback.hits > state.hits) state.hitFrames = this.FLIGHT_HIT_FRAMES;
+            if (state.kills >= 0 && feedback.kills > state.kills) state.killFrames = this.FLIGHT_KILL_FRAMES;
+            state.hits = feedback.hits; state.kills = feedback.kills;
+        }
+        if (state.hitFrames > 0) state.hitFrames--;
+        if (state.killFrames > 0) state.killFrames--;
+        cross.hit = state.hitFrames > 0 ? 1 : 0;
+        cross.kill = state.killFrames > 0 ? 1 : 0;
+    };
+
+    ReactorUI.updateFlightHud = function(scene, hud, ride) {
+        const shared = ActionHud(), state = hud._actionState, data = hud._flight;
+        state.frame++;
+        this.fillFlight(hud, data, state, ride);
+        for (const window of hud._nodeWindows) {
+            if (!window.updateAction) continue;
+            window.updateAction(shared, data, state);
+            if (!window._actionShown) window.visible = false;
+        }
+        const alpha = hud._visibilityAlpha, along = this.flightCameraAlong(scene);
+        for (const entry of hud._actionNodes) {
+            const node = entry.node, shown = alpha > 0 && this.evaluateCondition(node.visible, scene);
+            const opacity = node.opacity / 255 * alpha;
+            if (node.type === "flightReticle") this.updateFlightReticle(hud, entry, data, state, shown && along, opacity);
+            else if (node.type === "flightHull") this.updateFlightHull(hud, entry, data, state, shown, opacity);
+            else if (node.type === "flightTargets") this.updateFlightTargets(hud, entry, data, state, shown, opacity);
+            else if (node.type === "flightRadar") this.updateFlightRadar(hud, entry, data, state, shown, opacity);
+            else if (node.type === "flightWeapons") this.updateFlightWeapons(hud, entry, data, state, shown, opacity);
+            else if (node.type === "actionDamage") this.updateActionDamage(hud, entry, data, state, shown);
+        }
+    };
+
+    /** The nose mark in the middle and the aim cursor where the mouse has it: pictures made once, moved each frame. */
+    ReactorUI.updateFlightReticle = function(hud, entry, data, state, shown, opacity) {
+        const shared = ActionHud(), node = entry.node;
+        let view = entry.view;
+        if (!view) {
+            view = entry.view = { root: new Sprite(), nose: null, cursor: null, line: null, look: shared.cursorNode(node, {}), key: -1 };
+            hud._actionLayer.addChild(view.root);
+            if (node.aimLine) { view.line = this.flightLine(hud, view.root, node.cursorColor); view.line.anchor.set(0, 0.5); }
+            const box = shared.markBox(node.noseSize, node.reticleThickness), nose = new Sprite(this.hudBitmap(box, box));
+            nose.anchor.set(0.5, 0.5);
+            shared.drawFlightMark(nose.bitmap.context, box, node.noseStyle, node.noseSize, node.noseColor, node.reticleThickness);
+            touch(nose.bitmap);
+            view.root.addChild(nose);
+            view.nose = nose;
+            // The aim cursor is the Action HUD's crosshair: its spread, the target color, hit and kill markers, the reload ring.
+            const size = shared.cursorBox(node);
+            view.cursor = new Sprite(this.hudBitmap(size, size));
+            view.cursor.anchor.set(0.5, 0.5);
+            view.root.addChild(view.cursor);
+        }
+        view.root.visible = shown;
+        if (!shown) return;
+        view.root.alpha = opacity;
+        const width = Graphics.width, height = Graphics.height, at = shared.cursorAt(node, width, height, data.aimX, data.aimY, state.cursor);
+        view.nose.x = Math.round(width / 2); view.nose.y = Math.round(height / 2);
+        view.cursor.x = Math.round(at.x); view.cursor.y = Math.round(at.y);
+        const cross = data.cross;
+        cross.gap = shared.cursorGap(node, data.spreadPx);
+        const key = shared.crossKey(cross);
+        if (key !== view.key) {
+            view.key = key;
+            const bitmap = view.cursor.bitmap;
+            bitmap.clear();
+            shared.drawCrosshair(bitmap.context, bitmap.width, view.look, cross);
+            touch(bitmap);
+        }
+        if (view.line) {
+            lineBetween(view.line, width / 2, height / 2, at.x, at.y, Math.max(1, node.reticleThickness - 1));
+            if (Math.abs(at.x - width / 2) + Math.abs(at.y - height / 2) < node.noseSize / 2) view.line.visible = false;
+        }
+    };
+
+    /** The hull and the flight's numbers: one picture, drawn again when what it shows changes. */
+    ReactorUI.updateFlightHull = function(hud, entry, data, state, shown, opacity) {
+        const shared = ActionHud(), node = entry.node, rect = entry.rect;
+        let view = entry.view;
+        if (!view) {
+            view = entry.view = { sprite: new Sprite(this.hudBitmap(Math.max(1, rect.width), Math.max(1, rect.height))), key: NaN, drawn: -999, hp: -1 };
+            view.sprite.x = rect.x; view.sprite.y = rect.y;
+            hud._actionLayer.addChild(view.sprite);
+        }
+        view.sprite.visible = shown;
+        if (!shown) return;
+        view.sprite.alpha = opacity;
+        const mix = shared.mix;
+        let key = mix(mix(mix(mix(mix(17, data.hp), data.mhp), data.mp), data.mmp), data.tp);
+        key = mix(mix(mix(mix(key, Math.round(data.speed)), Math.round(data.throttle * 100)), Math.round(data.alt)), data.hull);
+        const theme = this.fightTheme();
+        if ((key !== view.key && (state.frame - view.drawn >= this.FLIGHT_REDRAW || data.hp !== view.hp)) || (view.awaited && theme.settled && theme.settled())) {
+            view.key = key; view.drawn = state.frame; view.hp = data.hp; view.awaited = false;
+            const bitmap = view.sprite.bitmap;
+            bitmap.clear();
+            if (state.battler && state.battler.name && data.hull) data.name = state.battler.name();
+            shared.drawFlightHull(bitmap.context, bitmap.width, bitmap.height, node, data, theme);
+            touch(bitmap);
+        }
+    };
+
+    /** Marks over the craft in view, arrows to those off the screen, the lead mark and the target panel: pools made once. */
+    ReactorUI.updateFlightTargets = function(hud, entry, data, state, shown, opacity) {
+        const shared = ActionHud(), node = entry.node, rect = entry.rect, SIDE = shared.SIDE;
+        let view = entry.view;
+        if (!view) {
+            view = entry.view = { root: new Sprite(), items: [], focus: null, lead: null, panel: null, panelKey: NaN, panelDrawn: -999, corners: [] };
+            hud._actionLayer.addChild(view.root);
+            const size = node.markSize, arrow = Math.max(16, Math.round(size * 0.7)), arm = Math.max(5, Math.round(size * 0.28)), box = arm + shared.MARK_TIP + 3;
+            // The corners' pictures, one a side (an enemy's, another craft's), shared by every mark.
+            for (const color of [node.enemyColor, node.neutralColor]) { const corner = this.hudBitmap(box, box); shared.drawMarkCorner(corner.context, arm, color); touch(corner); view.corners.push(corner); }
+            for (let i = 0; i < shared.MARKS_MOST; i++) {
+                const item = { side: -1, corners: [], arrow: new Sprite(this.hudBitmap(arrow, arrow)), back: null, fill: null,
+                    dist: node.showDistance ? new Sprite(this.hudBitmap(Math.max(40, size * 2), 22)) : null, distKey: -1, distDrawn: -999 };
+                for (let k = 0; k < 4; k++) {
+                    const corner = new Sprite(view.corners[0]);
+                    corner.anchor.set(shared.MARK_TIP / box, shared.MARK_TIP / box); corner.rotation = k * Math.PI / 2; corner.visible = false;
+                    view.root.addChild(corner); item.corners.push(corner);
+                }
+                for (const sprite of [item.arrow, item.dist]) if (sprite) { sprite.visible = false; view.root.addChild(sprite); }
+                item.arrow.anchor.set(0.5, 0.5);
+                if (item.dist) item.dist.anchor.set(0.5, 0);
+                if (node.showBars) { item.back = this.flightLine(hud, view.root, "#0c1014"); item.back.alpha = 0.75; item.fill = this.flightLine(hud, view.root, node.enemyColor); }
+                view.items.push(item);
+            }
+            view.focus = new Sprite(this.hudBitmap(size, size)); view.focus.anchor.set(0.5, 0.5); view.focus.visible = false;
+            shared.drawFocusMark(view.focus.bitmap.context, size, node.enemyColor); touch(view.focus.bitmap);
+            view.root.addChild(view.focus);
+            if (node.showLead) {
+                const lead = Math.max(14, Math.round(size * 0.6));
+                view.lead = new Sprite(this.hudBitmap(lead, lead)); view.lead.anchor.set(0.5, 0.5); view.lead.visible = false;
+                shared.drawLeadMark(view.lead.bitmap.context, lead, node.leadColor); touch(view.lead.bitmap);
+                view.root.addChild(view.lead);
+            }
+            if (node.showPanel && rect.width > 0 && rect.height > 0) {
+                view.panel = new Sprite(this.hudBitmap(rect.width, rect.height)); view.panel.x = rect.x; view.panel.y = rect.y; view.panel.visible = false;
+                view.root.addChild(view.panel);
+            }
+        }
+        view.root.visible = shown;
+        if (!shown) return;
+        view.root.alpha = opacity;
+        const width = Graphics.width, height = Graphics.height, size = node.markSize, theme = this.fightTheme();
+        let focused = false;
+        for (let i = 0; i < view.items.length; i++) {
+            const item = view.items[i], mark = i < data.markCount ? data.marks[i] : null;
+            const inside = !!mark && mark.inside && node.showMarkers, outside = !!mark && !mark.inside && node.showArrows;
+            if (mark && mark.side !== item.side) {
+                // A craft of another side in this place of the pool: its pictures in that side's color.
+                item.side = mark.side;
+                const color = mark.side === SIDE.enemy ? node.enemyColor : node.neutralColor;
+                for (const corner of item.corners) corner.bitmap = view.corners[mark.side === SIDE.enemy ? 0 : 1];
+                item.arrow.bitmap.clear(); shared.drawEdgeArrow(item.arrow.bitmap.context, item.arrow.bitmap.width, color); touch(item.arrow.bitmap);
+                if (item.fill) item.fill.tint = colorNumber(color);
+            }
+            // The corners round the craft as it is drawn; the bar and the distance under them.
+            const half = inside ? shared.markHalf(node, mark.half, height) : 0, mx = inside ? Math.round(mark.sx) : 0, my = inside ? Math.round(mark.sy) : 0;
+            for (let k = 0; k < 4; k++) {
+                const corner = item.corners[k];
+                corner.visible = inside;
+                if (inside) { corner.x = k === 0 || k === 3 ? mx - half : mx + half; corner.y = k < 2 ? my - half : my + half; }
+            }
+            if (inside && i === data.target) { focused = true; view.focus.x = mx; view.focus.y = my; }
+            const top = inside ? my + half + 5 : 0, barWidth = Math.max(24, Math.min(half * 2, size * 4));
+            if (item.back) {
+                item.back.visible = inside; item.fill.visible = inside;
+                if (inside) {
+                    const left = Math.round(mark.sx - barWidth / 2), rate = mark.mhp > 0 ? Math.max(0, Math.min(1, mark.hp / mark.mhp)) : 0;
+                    item.back.x = left; item.back.y = top; item.back.scale.set(barWidth / 2, 3);
+                    item.fill.x = left + 1; item.fill.y = top + 1; item.fill.scale.set(Math.max(0, (barWidth - 2) * rate) / 2, 2);
+                    if (!(rate > 0)) item.fill.visible = false;
+                }
+            }
+            if (item.dist) {
+                item.dist.visible = inside;
+                if (inside) {
+                    item.dist.x = Math.round(mark.sx); item.dist.y = top + (item.back ? 8 : 0);
+                    const value = Math.round(mark.dist);
+                    if (value !== item.distKey && state.frame - item.distDrawn >= this.FLIGHT_REDRAW) {
+                        item.distKey = value; item.distDrawn = state.frame;
+                        item.dist.bitmap.clear();
+                        shared.drawDistance(item.dist.bitmap.context, item.dist.bitmap.width, item.dist.bitmap.height, mark.dist, theme);
+                        touch(item.dist.bitmap);
+                    }
+                }
+            }
+            item.arrow.visible = outside;
+            if (outside) {
+                const at = shared.edgePoint(mark.sx, mark.sy, width, height, item.arrow.bitmap.width, state.edge);
+                item.arrow.x = Math.round(at.x); item.arrow.y = Math.round(at.y); item.arrow.rotation = at.angle;
+            }
+        }
+        view.focus.visible = focused && node.showMarkers;
+        if (view.lead) {
+            view.lead.visible = data.lead.on;
+            if (data.lead.on) { view.lead.x = Math.round(data.lead.x); view.lead.y = Math.round(data.lead.y); }
+        }
+        if (view.panel) {
+            const mark = data.target >= 0 ? data.marks[data.target] : null;
+            view.panel.visible = !!mark;
+            if (mark) {
+                const mix = shared.mix, key = mix(mix(mix(mix(17, mark.id), mark.hp), mark.mhp), node.showDistance ? Math.round(mark.dist) : 0);
+                if (key !== view.panelKey && (state.frame - view.panelDrawn >= this.FLIGHT_REDRAW || mark.id !== view.panelId)) {
+                    view.panelKey = key; view.panelDrawn = state.frame; view.panelId = mark.id;
+                    const bitmap = view.panel.bitmap;
+                    bitmap.clear();
+                    mark.name = mark.battler && mark.battler.name ? mark.battler.name() : "";
+                    shared.drawFlightTarget(bitmap.context, bitmap.width, bitmap.height, node, mark, theme);
+                    touch(bitmap);
+                }
+            }
+        }
+    };
+
+    /** The radar: its plate drawn once, and blips, height lines, edges and the ways up and down as sprites that only move. */
+    ReactorUI.updateFlightRadar = function(hud, entry, data, state, shown, opacity) {
+        const shared = ActionHud(), node = entry.node, rect = entry.rect, SIDE = shared.SIDE;
+        let view = entry.view;
+        if (!view) {
+            const layout = shared.radarLayout(node, rect.width, rect.height, {}), most = Math.min(node.radarBlips, shared.RADAR_MOST);
+            view = entry.view = { root: new Sprite(), layout, back: null, rings: [], chevrons: [], lines: [], stalks: [], blips: [], ship: null, cell: Math.max(shared.BLIP_CELL, layout.blip + 14) };
+            view.root.x = rect.x; view.root.y = rect.y;
+            hud._actionLayer.addChild(view.root);
+            view.back = new Sprite(this.hudBitmap(Math.max(1, rect.width), Math.max(1, rect.height)));
+            shared.drawRadarBack(view.back.bitmap.context, rect.width, rect.height, node, layout); touch(view.back.bitmap);
+            view.root.addChild(view.back);
+            if (node.radarExits) {
+                const R = layout.radius, ring = this.hudBitmap(Math.ceil(R * 2 + 6), Math.ceil(R * 2 * layout.squash + 6));
+                shared.drawRadarRing(ring.context, ring.width / 2, ring.height / 2, R, R * layout.squash, node.exitColor); touch(ring);
+                for (let i = 0; i < 2; i++) { const sprite = new Sprite(ring); sprite.anchor.set(0.5, 0.5); sprite.visible = false; view.root.addChild(sprite); view.rings.push(sprite); }
+                for (const dir of [1, -1]) {
+                    const sprite = new Sprite(this.hudBitmap(16, 16));
+                    shared.drawExitChevron(sprite.bitmap.context, 8, 8, 10, dir, node.exitColor); touch(sprite.bitmap);
+                    const at = shared.exitChevronAt(layout, dir);
+                    sprite.anchor.set(0.5, 0.5); sprite.visible = false; sprite.x = at.x; sprite.y = at.y;
+                    view.root.addChild(sprite); view.chevrons.push(sprite);
+                }
+                for (let i = 0; i < 4; i++) { const line = this.flightLine(hud, view.root, state.open[i] ? node.exitColor : node.radarColor); line.anchor.set(0, 0.5); line._open = -1; view.lines.push(line); }
+            }
+            const sheet = this.hudBitmap(view.cell * 3, view.cell * 5);
+            shared.drawBlipSheet(sheet.context, node, layout.blip, view.cell); touch(sheet);
+            for (let i = 0; i < most; i++) {
+                if (node.radarStyle === "disc") { const stalk = this.flightLine(hud, view.root, node.neutralColor); stalk.anchor.set(0.5, 1); stalk._side = -1; view.stalks.push(stalk); }
+                const blip = new Sprite(sheet);
+                blip.anchor.set(0.5, 0.5); blip.visible = false; blip._rrCell = -1;
+                view.root.addChild(blip); view.blips.push(blip);
+            }
+            const shipSize = layout.blip + 8;
+            view.ship = new Sprite(this.hudBitmap(shipSize + 6, shipSize + 6));
+            shared.drawRadarShip(view.ship.bitmap.context, (shipSize + 6) / 2, (shipSize + 6) / 2, shipSize, "#ffffff"); touch(view.ship.bitmap);
+            view.ship.anchor.set(0.5, 0.5); view.ship.x = layout.cx; view.ship.y = layout.cy;
+            view.root.addChild(view.ship);
+        }
+        view.root.visible = shown;
+        if (!shown) return;
+        view.root.alpha = opacity;
+        const layout = view.layout, rel = state.rel, pt = state.pt, cell = view.cell;
+        if (node.radarExits) {
+            for (let i = 0; i < 4; i++) {
+                const line = view.lines[i], dist = data.edges[i];
+                const normal = shared.EDGE_NORMALS[i];
+                shared.radarRelative(node, normal[0], 0, normal[1], data.heading, rel);
+                if (!Number.isFinite(dist) || !shared.radarChord(layout, rel.r, rel.f, dist / node.radarRange, state.chord)) { line.visible = false; continue; }
+                if (line._open !== data.open[i]) { line._open = data.open[i]; line.tint = colorNumber(data.open[i] ? node.exitColor : node.radarColor); }
+                lineBetween(line, state.chord.x1, state.chord.y1, state.chord.x2, state.chord.y2, 2);
+            }
+            for (let i = 0; i < 2; i++) {
+                const u = i === 0 ? data.up : -data.down, ring = view.rings[i], chevron = view.chevrons[i];
+                ring.visible = Number.isFinite(u) && shared.radarPlane(node, layout, u, state.plane);
+                if (ring.visible) { ring.x = layout.cx; ring.y = state.plane.y; const s = state.plane.rx / layout.radius; ring.scale.set(s, s); }
+                const near = Number.isFinite(u) ? 1 - Math.abs(u) / node.radarRange : 0;
+                chevron.visible = near > 0;
+                if (near > 0) chevron.alpha = 0.35 + 0.65 * Math.min(1, near);
+            }
+        }
+        const most = view.blips.length, target = data.target >= 0 ? data.marks[data.target] : null;
+        let used = 0;
+        for (let i = 0; i < data.blipCount && used < most; i++) {
+            const blip = data.blips[i];
+            shared.radarRelative(node, blip.dx, blip.dy, blip.dz, data.heading, rel);
+            shared.radarPoint(node, layout, rel.r, rel.f, rel.u, pt);
+            if (!shared.radarShows(node, blip.side, pt.edge, data.groundless)) continue;
+            const sprite = view.blips[used], stalk = view.stalks.length ? view.stalks[used] : null;
+            used++;
+            const row = target && blip.side === SIDE.enemy && blip.id === target.id ? 4 : blip.side, column = pt.height > 0 ? 1 : pt.height < 0 ? 2 : 0;
+            const frame = row * 3 + column;
+            if (sprite._rrCell !== frame) { sprite._rrCell = frame; sprite.setFrame(column * cell, row * cell, cell, cell); }
+            sprite.visible = true;
+            sprite.x = Math.round(pt.x); sprite.y = Math.round(pt.y);
+            sprite.alpha = pt.depth > 0.5 ? 1 - (pt.depth - 0.5) * 0.9 : 1;
+            if (stalk) {
+                const length = pt.baseY - pt.y;
+                stalk.visible = Math.abs(length) >= 1;
+                if (stalk.visible) {
+                    if (stalk._side !== blip.side) { stalk._side = blip.side; stalk.tint = colorNumber(shared.sideColor(node, blip.side)); }
+                    stalk.x = Math.round(pt.x); stalk.y = Math.round(pt.baseY); stalk.scale.set(0.75, length / 2);
+                }
+            }
+        }
+        for (let i = used; i < most; i++) { view.blips[i].visible = false; if (view.stalks.length) view.stalks[i].visible = false; }
+        view.ship.rotation = node.radarTurn === "north" ? Math.atan2(data.heading.hx, -data.heading.hz) : 0;
+    };
+
+    /** The craft's guns, a row a weapon: one picture, drawn again when the rounds, the reload or the weapons change. */
+    ReactorUI.updateFlightWeapons = function(hud, entry, data, state, shown, opacity) {
+        const shared = ActionHud(), node = entry.node, rect = entry.rect;
+        let view = entry.view;
+        if (!view) {
+            view = entry.view = { sprite: new Sprite(this.hudBitmap(Math.max(1, rect.width), Math.max(1, rect.height))), key: NaN, drawn: -999, awaited: false };
+            view.sprite.x = rect.x; view.sprite.y = rect.y;
+            hud._actionLayer.addChild(view.sprite);
+        }
+        view.sprite.visible = shown && data.armCount > 0;
+        if (!view.sprite.visible) return;
+        view.sprite.alpha = opacity;
+        const mix = shared.mix;
+        let key = mix(17, data.armCount);
+        for (let i = 0; i < data.armCount; i++) {
+            const arm = data.arms[i];
+            key = mix(mix(mix(mix(mix(key, arm.weapon), arm.count), arm.left), arm.capacity), arm.reload > 0 ? 1 + Math.round(arm.reload * 40) : 0);
+        }
+        const theme = this.fightTheme();
+        if ((key !== view.key && state.frame - view.drawn >= this.FLIGHT_REDRAW) || (view.awaited && theme.settled && theme.settled())) {
+            view.key = key; view.drawn = state.frame;
+            const bitmap = view.sprite.bitmap;
+            bitmap.clear();
+            view.awaited = shared.drawFlightWeapons(bitmap.context, bitmap.width, bitmap.height, node, data, theme) === false;
+            touch(bitmap);
+        }
+    };
+
+    /** Once a frame on the map: the Flight HUD exists exactly while the player flies freely. */
+    ReactorUI.updateFlightScene = function(scene) {
+        const ride = this.flightNow();
+        let hud = scene._reactorFlightHud;
+        if (!ride) {
+            if (hud) this.destroyFlightHud(scene, hud);
+            scene._reactorFlightHud = null;
+            return;
+        }
+        if (hud === null || hud === undefined) {
+            if (!scene._windowLayer || !ActionHud()) return;
+            const record = this.actionInterface("flight");
+            scene._reactorFlightHud = hud = record ? this.createFlightHud(scene, record) : false;
+            // Made on this frame, drawn from the next.
+            if (hud) { for (const window of hud._nodeWindows) window.visible = false; return; }
+        }
+        if (hud) {
+            // A HUD that fails must never stop the map: it is taken down and the ride's own sights come back.
+            try {
+                const fight = typeof $gameFight !== "undefined" ? $gameFight : null;
+                hud._standDown = !!(fight && fight._active && fight._ending) || (typeof $gameMessage !== "undefined" && !!$gameMessage && $gameMessage.isBusy());
+                hud.update();
+                this.updateFlightHud(scene, hud, ride);
+            } catch (error) {
+                console.error("ReactorUI: the flight HUD failed and was closed", error);
+                this.destroyFlightHud(scene, hud);
+                scene._reactorFlightHud = false;
+            }
+        }
+    };
+
+    if (typeof _Scene_Map_update === "function") {
+        const _Scene_Map_update_flight = Scene_Map.prototype.update;
+        Scene_Map.prototype.update = function() {
+            _Scene_Map_update_flight.apply(this, arguments);
+            ReactorUI.updateFlightScene(this);
+        };
+    }
+
     /**
      * A map scene's battle HUDs are let go with it. A scene that ends under a battle (the menu, a transfer, a load,
      * Game Over) never sees the frame on which the battle is over, and what its HUD holds outside the scene would
@@ -7606,6 +8290,8 @@
         scene._reactorFightHud = null;
         if (scene._reactorActionHud) this.destroyActionHud(scene, scene._reactorActionHud);
         scene._reactorActionHud = null;
+        if (scene._reactorFlightHud) this.destroyFlightHud(scene, scene._reactorFlightHud);
+        scene._reactorFlightHud = null;
     };
 
     // As the scene is destroyed, not as it ends: the picture it leaves on screen while the next scene loads keeps its HUD.

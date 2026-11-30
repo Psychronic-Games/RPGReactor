@@ -234,7 +234,7 @@
         const kind = known(record.kind) ? record.kind : 'motorcycle';
         const size = Number(model.size) > 0 ? Number(model.size) : Number(table && has(table, kind) && table[kind] && table[kind].size) || KIND_SIZE[kind] || KIND_SIZE.motorcycle;
         const spec = { name: String(model.name), file: String(model.file || '') || lastPart(model.name), ext: String(model.ext || '') || '.glb', size };
-        for (const key of ['scale', 'variant', 'texture', 'offset']) if (model[key] !== undefined) spec[key] = clone(model[key]);
+        for (const key of ['scale', 'variant', 'texture', 'offset', 'faces']) if (model[key] !== undefined) spec[key] = clone(model[key]);
         return spec;
     }
 

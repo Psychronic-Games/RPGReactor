@@ -162,7 +162,7 @@ class PropPreviewClient {
         if (message.error) reply = { error: message.error };
         else if (message.stayOnPage) reply = { stayOnPage: true };
         else {
-            try { reply = { result: unpack(message, this._store, this._arrays), ms: message.ms }; }
+            try { reply = { result: unpack(message, this._store, this._arrays), ms: message.ms, rows: message.rows || '' }; }
             catch (error) { reply = { error: error.message }; }
         }
         this.options.onDone(job, reply);
@@ -203,7 +203,8 @@ async function serve() {
             const built = Model.build(message.recipe, cache, { textureSize: message.options.textureSize, images });
             if (Model.moves(built)) { parentPort.postMessage({ id: message.id, stayOnPage: true }); return; }
             const { result, fresh, transfers } = pack(built);
-            parentPort.postMessage({ id: message.id, result, fresh, ms: performance.now() - start }, transfers);
+            // (`rows`: why big pictures are painted on one thread here, when they are: RRSpacePaint.Rows.)
+            parentPort.postMessage({ id: message.id, result, fresh, ms: performance.now() - start, rows: globalThis.RRSpacePaint && globalThis.RRSpacePaint.Rows ? globalThis.RRSpacePaint.Rows.why : '' }, transfers);
         } catch (error) { parentPort.postMessage({ id: message.id, error: String(error && error.message || error) }); }
     });
 }

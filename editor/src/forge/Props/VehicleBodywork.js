@@ -566,7 +566,15 @@
         const conZ=front+.10*k,conH=.30*k;put('trim',CM.roundedBox([0,floor+conH/2,conZ],[.14*k,conH,.62*k],.03,3),'Center console');
         for(const s of [-1,1]){const base=[s*.025,floor+conH,conZ+.10*k];tube('metal',[base,add(base,[0,.10*k,.03])],.006,'Throttle levers');put('accent',CM.roundedBox(add(base,[0,.11*k,.035]),[.03,.03,.04],.01,2),'Throttle grips');}
         put(r.lights?'glow':'dark',CM.roundedBox([0,floor+conH+.003,conZ-.12*k],[.09*k,.006,.16*k],.002,2),'Console display');
-        return o.seats;
+        // The seats in the runtime's `vehicle.seats` form, the pilot's first: hands on the yoke's grips (left on the +x
+        // end, as the model faces +z), feet on the floor ahead; the others a seat each, for the party's followers.
+        const pilot=o.seats.findIndex(p=>p[2]===front&&Math.abs(p[0]-pilotX)<1e-9),grip=s=>[pilotX+s*.15*k,hub[1]+.05+.045*k,hub[2]-.005];
+        const blocks=o.seats.map((at,i)=>i===pilot?{posture:'seated',seat:{at},handL:{at:grip(1)},handR:{at:grip(-1)},footL:{at:[pilotX+.10,floor+.055,front+.55*k]},footR:{at:[pilotX-.10,floor+.055,front+.55*k]}}:{posture:'seated',seat:{at}});
+        if(pilot>0)blocks.unshift(blocks.splice(pilot,1)[0]);
+        // The yoke turns about its column, as a car's wheel about its own (the pilot's hands go with it).
+        const col2=[hub[0]-col[0],hub[1]-col[1],hub[2]-col[2]],cl=Math.hypot(...col2)||1;
+        c.flightControls=[{input:'steer',shape:'wheel',part:'Cabin steering wheel',at:hub.slice(),axis:col2.map(v=>v/cl),degrees:45,degreesAtSpeed:45}];
+        return blocks;
     }
     /** Convex 2D outlines raised by `height` with chamfered top edges, then
      * bent onto a surface: warp([u, v, h]) -> point. Faces are re-shaded
@@ -1056,13 +1064,26 @@
         const roof=H*(.87+.35*(r.cabinHeight-1));
         const cp=HW.canopy(c,{skin,zRear:-L*.14,zFront:L*.335,zPeak:-L*.01,peakY:roof+H*.05,width:bw*.72,spineLength:L*(shuttle?.21:.15),bows:shuttle?[L*.17]:[L*.17,-L*.03],seal:H*.011,spineKind:style==='armored'?'armor':'secondary'});
         if(r.interior)c.cabinSeats=flightCabin(c,hullMesh,cp,{zRear:-L*.14,zFront:L*.335,cy});
+        // The hull's half-width over a stretch of its length and a band of its height: what anything hung beside it
+        // must clear. Width, height, length, wing span and engine size are separate sliders, so a fixed share of the
+        // width put the engines and lift fans inside the hull on narrow wings or big engines.
+        const beside=(z0,z1,y0,y1)=>{let w=0;for(let i=0;i<=8;i++){const z=Math.max(-L*.5,Math.min(L*.49,mix(z0,z1,i/8)));for(let k=0;k<=48;k++){const p=skin(z,-pi/2+k/48*pi);if(p[1]>=y0&&p[1]<=y1&&p[0]>w)w=p[0];}}return w||bw;};
+        // Clear of the side panels, armor plates and their bolts as well as the skin.
+        const clear=H*.05+W*.01;
+        const R=H*(shuttle?.18:.17)*r.engineSize,engineY=H*.45,engineZ=-L*.32,nacelle=L*.34,intakeZ=engineZ+nacelle*.48;
+        const engineHalf=Math.max(W*(shuttle?.35:.36)*r.wingSpan,beside(engineZ-nacelle*.09,intakeZ+.02,engineY-R,engineY+R)+R+clear);
         for(const s of [-1,1]){
-            const engineX=s*W*(shuttle?.35:.36)*r.wingSpan,engineY=H*.45,engineZ=-L*.32,R=H*(shuttle?.18:.17)*r.engineSize;
+            const engineX=s*engineHalf;
             wing(c,s,bw*.64,Math.abs(engineX)+R*.55,-L*.28,L*(shuttle?.14:.09),H*.46);
+            // A hardpoint on each side of the hull ahead of the cabin, low, as a gunship carries its cannons (clear of
+            // the wings, the lift fans and the engines): where the weapon in that equipment slot is mounted and fires
+            // from (the left side slot 1's, the right slot 2's).
+            {const z=L*.30,y=H*.30,side=beside(z-L*.04,z+L*.04,y-H*.05,y+H*.05);
+             (c.hardpoints||(c.hardpoints=[])).push({slot:s>0?0:1,at:[s*(side+W*.02),y,z]});}
             tube('metal',[[s*bw*.65,H*.41,-L*.19],[engineX,H*.41,-L*.19]],H*.033,'Engine pylons');
-            turbine(c,[engineX,engineY,engineZ],R,L*.34);
+            turbine(c,[engineX,engineY,engineZ],R,nacelle);
             // An intake with a real rolled lip and shadowed inner throat.
-            const intake=CM.frame([engineX,engineY,engineZ+L*.34*.48],[1,0,0],[0,1,0]);
+            const intake=CM.frame([engineX,engineY,intakeZ],[1,0,0],[0,1,0]);
             round(c,'metal',intake,[[R*.71,-.015],[R*.76,0],[R*.70,.015],[R*.57,.017],[R*.51,-.020],[R*.71,-.015]],'Engine intake lips');
             round(c,'dark',intake,[[0,-.025],[R*.55,-.025]],'Engine intake throats');
             for(const z of [-L*.26,L*.23]){
@@ -1080,9 +1101,12 @@
                 stabilizer(c,s,bw);
                 tube('accent',[[s*bw*.80,H*1.13,-L*.39],[s*bw*.80,H*1.13,-L*.46]],H*.003,'Stabilizer tips');
             }else{
-                // Downward lift ducts integrated into each side chine.
-                for(const z of [-L*.16,L*.14]){
-                    const x=s*W*.285,F=CM.frame([x,H*.40,z],[1,0,0],[0,0,-1]),rr=Math.min(W*.115,L*.08)*r.engineSize;(c.fans||(c.fans=[])).push({at:F.o.slice(),radius:rr});
+                // Downward lift ducts in pods beside the hull, each on two struts: under the wing, clear of its
+                // underside, and the rear pair ahead of the engine intakes. (They stood half inside the hull's side.)
+                const rr=Math.min(W*.115,L*.08)*r.engineSize,fy=H*.37,gap=Math.min(clear,L*.03),rear=Math.max(-L*.16,intakeZ+.02+rr+gap),front=Math.max(L*.14,rear+2*rr+gap);
+                for(const z of [rear,front]){
+                    const hull=beside(z-rr,z+rr,fy-H*.09,fy+H*.035),x=s*(hull+rr+clear),F=CM.frame([x,fy,z],[1,0,0],[0,0,-1]);(c.fans||(c.fans=[])).push({at:F.o.slice(),radius:rr});
+                    for(const e of [-1,1]){const dz=e*rr*.5,root=beside(z+dz,z+dz,fy-H*.01,fy+H*.01);tube('metal',[[s*(root-H*.02),fy,z+dz],[x-s*rr*.80,fy,z+dz]],Math.min(H*.014,rr*.08),'Lift fan pylons');}
                     round(c,'paint',F,[[rr*.75,-H*.09],[rr,-H*.07],[rr,H*.015],[rr*.84,H*.035],[rr*.75,H*.02],[rr*.75,-H*.09]],'Lift fan shrouds');
                     round(c,'dark',F,[[0,-H*.05],[rr*.77,-H*.05]],'Lift fan wells');
                     round(c,'metal',F,[[0,-H*.04],[rr*.17,-H*.04],[rr*.17,H*.016],[0,H*.016]],'Lift fan hubs');

@@ -22,7 +22,7 @@ On PIXI's WebGL2 renderer, HDR animations are drawn inside the scene with the ot
 
    Install them in this order: the twin first, then the companion if there is one, and the HDR effect with its sidecar last. The files a sidecar names are then in place before the sidecar is.
 
-2. Write the sidecar (see [The sidecar file](#the-sidecar-file)), with `fallback` naming the twin.
+2. Write the sidecar (see [The sidecar file](#the-sidecar-file)), with `fallback` naming the twin. Its bloom, twin and companion can then be changed in **Database › Animations** ([Editing HDR settings in the editor](#editing-hdr-settings-in-the-editor)).
 3. Set the animation's effect name to `MyEffect/MyEffect-hdr`, without the extension.
 
 The twin plays wherever HDR cannot: a computer without floating-point render targets, or a grade that does not compile. Keep it installed.
@@ -185,7 +185,25 @@ An HDR effect with a companion plays both in the preview, with the same seed, tr
 
 Database › Animations has an **HDR** checkbox beside **Repeat** for an effect it can draw in HDR. Clear it to play the twin instead, as a computer without float targets would; a playing preview reloads and carries on. The choice is remembered for the next HDR effect.
 
-Previews use the sidecar's own settings, read again each time an effect loads. `REACTOR_HDR` overrides and the older plugin parameters apply only in the game.
+Previews use the sidecar's own settings, read again each time an effect loads, or the unsaved changes in **HDR Settings**. `REACTOR_HDR` overrides and the older plugin parameters apply only in the game.
+
+## Editing HDR settings in the editor
+
+In **Database › Animations**, an animation whose effect has a sidecar, or whose effect name ends in `-hdr`, shows **HDR Settings** below the effect's other settings. They edit the sidecar file:
+
+- **Twin** and **Companion**, and **Companion hides the HDR light behind it** (`companionOccludes`);
+- **Bloom Intensity**, **Radius Scale**, and the six **Size** and **Tint** values;
+- **Bloom Cutoff**: none, **Threshold (Unreal)** or **Prefilter (Unity)**, with its values. A prefilter clamp left empty uses 65472.
+
+The grade and the keys (`bloom.intensityKeys`, `gradeB`, `gradeKeys`) are shown but not edited; change them in the file.
+
+The sidecar belongs to the effect file, so a change applies to every animation that plays the effect, and the panel lists them. The preview follows each change before it is saved. A value the game would refuse is marked with the reason, and **Save** stays unavailable until it is fixed.
+
+**Save** writes the file. Changes not yet saved stay while you move between animations and pages; **OK** and **Apply** save them with the database, and **Cancel** asks first. **Revert** returns to the file as saved, and **Bloom Defaults** sets the bloom to the defaults in [The sidecar file](#the-sidecar-file).
+
+When another effect that animations play has the same grade with different bloom settings, the panel says so: the first sidecar in a grade group supplies the bloom for the group.
+
+For a `-hdr` effect without a sidecar, the panel says the game will not play it. Write the sidecar first.
 
 ## Updating projects
 

@@ -1291,3 +1291,23 @@ test('a type with music swaps it in for the ride and gives the walking music bac
     quiet.V.getOff({ instant: true });
     assert.deepEqual(heard, []);
 });
+
+test('followers aboard take the passenger seats of the leader\'s vehicle in party order and are seen there; the rest ride unseen', () => {
+    const seat = (x, z) => ({ seat: { at: [x, 0.6, z] } });
+    const w = boardWorld({ width:60, height:30, vehicles:[bike(31,10,10,{yaw:0})], types:[null, motorcycle({ kind:'shuttle', medium:'air', flight:{ height:5 } })],
+        prepare(mapData, ctx) { ctx.Reactor3D._sidecarJson[BIKE_MODEL] = { vehicle: { forward:'-x', seats:[seat(0.2, 1), seat(-0.2, 1)] } }; } });
+    // (Four in the party: as many as the world's database has, each added once.)
+    for (let id = 1; id < w.$dataActors.length && w.$gameParty.size() < 4; id++) if (w.$dataActors[id] && !w.$gameParty._actors.includes(id)) w.$gameParty.addActor(id);
+    const followers = w.$gamePlayer._followers._data.filter(f => f.actor());
+    assert.ok(followers.length >= 2, 'two followers or more: ' + followers.length);
+    w.stand(10,11,8);
+    assert.equal(w.board(31), true);
+    w.run(40);
+    assert.equal(w.V.passengerSeats(w.vehicle(31)), 1, 'one passenger seat');
+    assert.equal(followers.map(f => f._rrPassenger || 0).slice(0, 2).join(), '1,0', 'the first seated, the second not');
+    assert.equal(followers[0].isVisible(), true, 'a passenger is seen');
+    assert.equal(followers[0].opacity(), w.$gamePlayer.opacity(), 'whole');
+    assert.equal(followers[1].isVisible(), false, 'past the seats it rides unseen');
+    const p = w.$gamePlayer;
+    assert.equal(followers[0]._realX + ',' + followers[0]._realY, p._realX + ',' + p._realY, 'riding along where the leader is');
+});

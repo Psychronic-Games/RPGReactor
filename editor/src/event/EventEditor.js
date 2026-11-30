@@ -369,16 +369,26 @@ class EventEditor {
         const spec = Reactor3D.normalizeModelSpec(model.spec);
         if (!spec) return null;
         // A vehicle is turned so its model's front leads, as the game turns it.
-        const front = model.vehicle ? EventEditor.vehicleFront(template.userData.reactorSidecar) : null;
-        if (front) spec.faces = Object.assign({}, spec.faces || null, { front });
+        const front = model.vehicle ? EventEditor.vehicleFront(template.userData.reactorSidecar, model.spec) : null;
+        if (front) spec.faces = { front };
         return RRMapElevation.footprintOfTiles(Reactor3D.blockedTilesFor(template, template.userData.reactorSidecar, spec, model.direction, 0, 0), 0, 0);
     }
 
     /**
-     * The front a vehicle's model file names (`model.json` › `vehicle.forward`: "+x", "-x", "+z", "-z" or a
-     * vector), which the game turns to the way the vehicle faces (reactor_vehicles.js `forwardOf`); null for none.
+     * The front a vehicle leads with, as the game reads it (reactor_vehicles.js `front`): the front mark set in
+     * the model picker (`spec.faces`; with a back mark too, the way from the back mark to the front one), else
+     * the front its model file names (`model.json` › `vehicle.forward`: "+x", "-x", "+z", "-z" or a vector).
+     * A unit vector on the ground in the model's own space; null for none.
      */
-    static vehicleFront(sidecar) {
+    static vehicleFront(sidecar, spec = null) {
+        const marks = spec && spec.faces && typeof spec.faces === 'object' ? spec.faces : null;
+        const point = p => Array.isArray(p) && p.length >= 3 && [p[0], p[2]].every(v => Number.isFinite(Number(v))) ? p : null;
+        const front = marks && point(marks.front), back = marks && point(marks.back);
+        if (front || back) {
+            // (A back mark alone: the way out from the middle opposite it.)
+            const x = (front ? Number(front[0]) : 0) - (back ? Number(back[0]) : 0), z = (front ? Number(front[2]) : 0) - (back ? Number(back[2]) : 0), length = Math.hypot(x, z);
+            if (length > 1e-6) return [x / length, 0, z / length];
+        }
         const value = sidecar && sidecar.vehicle && sidecar.vehicle.forward;
         if (typeof value === 'string') return { '+x': [1, 0, 0], '-x': [-1, 0, 0], '+z': [0, 0, 1], '-z': [0, 0, -1] }[value.trim().toLowerCase()] || null;
         if (Array.isArray(value) && value.length >= 3) {

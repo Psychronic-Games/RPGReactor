@@ -26,9 +26,20 @@ if (out && process.env.NODE_TEST_CONTEXT && file.endsWith('.test.cjs')) {
     // Another process or thread reads what this one cannot see: the record says so, and is not trusted alone.
     const mark = (owner, names) => { for (const name of names) { const original = owner[name]; if (typeof original !== 'function') continue; owner[name] = function() { partial = true; return original.apply(this, arguments); }; Object.defineProperties(owner[name], Object.getOwnPropertyDescriptors(original)); } };
     try { mark(require('node:child_process'), ['spawn', 'spawnSync', 'exec', 'execSync', 'execFile', 'execFileSync', 'fork']); } catch (error) { partial = true; }
+    // A worker thread started from a script in the repository is noted by that script: run-tier.cjs judges what it reads
+    // by the code the script reaches (test-graph.cjs, workerPrint). One started from code given as text, or from
+    // anything outside the repository, leaves the record partial.
+    const workers = new Set();
     try {
         const threads = require('node:worker_threads'), Original = threads.Worker;
-        threads.Worker = class extends Original { constructor(...args) { partial = true; super(...args); } };
+        threads.Worker = class extends Original {
+            constructor(target, options, ...rest) {
+                let key = null;
+                try { if (!(options && options.eval)) key = Inputs.keyOf(typeof target === 'string' ? path.resolve(target) : target); } catch (error) { key = null; }
+                if (key && /\.(c|m)?js$/.test(key)) workers.add(key); else partial = true;
+                super(target, options, ...rest);
+            }
+        };
     } catch (error) { partial = true; }
     process.on('exit', code => {
         const use = process.resourceUsage();
@@ -41,6 +52,7 @@ if (out && process.env.NODE_TEST_CONTEXT && file.endsWith('.test.cjs')) {
             for (const key of reads) probes.delete(key);
             const record = { reads: [...reads].sort(), probes: [...probes].sort() };
             row.inputs = { reads: record.reads, probes: record.probes, partial, hash: Inputs.hashOf(record, new Map()) };
+            if (workers.size) row.inputs.workers = [...workers].sort();
         } catch (error) { /* a line without inputs: the graph decides for this file */ }
         fs.appendFileSync(out, JSON.stringify(row) + '\n');
     });

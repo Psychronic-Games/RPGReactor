@@ -24,13 +24,26 @@
     const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
     function hash3(x, y, z) { return fract(Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453); }
+    /**
+     * hash3 at a whole-numbered lattice point, remembered: neighbouring texels read the same corners and cells over and
+     * over (the sine was the largest single cost of a skin). A slot is used only for the very same point, so every
+     * value is the one hash3 gives.
+     */
+    const LATTICE = 1 << 15, latticeKeys = new Float64Array(LATTICE * 3).fill(NaN), latticeValues = new Float64Array(LATTICE);
+    function lattice(x, y, z) {
+        const i = (Math.imul(x | 0, 73856093) ^ Math.imul(y | 0, 19349663) ^ Math.imul(z | 0, 83492791)) & (LATTICE - 1), k = i * 3;
+        if (latticeKeys[k] === x && latticeKeys[k + 1] === y && latticeKeys[k + 2] === z) return latticeValues[i];
+        const h = hash3(x, y, z);
+        latticeKeys[k] = x; latticeKeys[k + 1] = y; latticeKeys[k + 2] = z; latticeValues[i] = h;
+        return h;
+    }
     function noise3(x, y, z) {
         const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z), fx = x - ix, fy = y - iy, fz = z - iz;
         const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy), w = fz * fz * (3 - 2 * fz);
         let out = 0;
         for (let k = 0; k < 8; k++) {
             const dx = k & 1, dy = (k >> 1) & 1, dz = (k >> 2) & 1;
-            out += hash3(ix + dx, iy + dy, iz + dz) * (dx ? u : 1 - u) * (dy ? v : 1 - v) * (dz ? w : 1 - w);
+            out += lattice(ix + dx, iy + dy, iz + dz) * (dx ? u : 1 - u) * (dy ? v : 1 - v) * (dz ? w : 1 - w);
         }
         return out;
     }
@@ -40,7 +53,7 @@
         const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z);
         let d1 = 9, d2 = 9;
         for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (let k = -1; k <= 1; k++) {
-            const cx = ix + i + hash3(ix + i, iy + j, iz + k), cy = iy + j + hash3(iy + j, iz + k, ix + i), cz = iz + k + hash3(iz + k, ix + i, iy + j);
+            const cx = ix + i + lattice(ix + i, iy + j, iz + k), cy = iy + j + lattice(iy + j, iz + k, ix + i), cz = iz + k + lattice(iz + k, ix + i, iy + j);
             const d = (x - cx) ** 2 + (y - cy) ** 2 + (z - cz) ** 2;
             if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
         }
@@ -52,7 +65,7 @@
         const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z);
         let d1 = 9, d2 = 9, c = null;
         for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (let k = -1; k <= 1; k++) {
-            const cx = ix + i + hash3(ix + i, iy + j, iz + k), cy = iy + j + hash3(iy + j, iz + k, ix + i), cz = iz + k + hash3(iz + k, ix + i, iy + j);
+            const cx = ix + i + lattice(ix + i, iy + j, iz + k), cy = iy + j + lattice(iy + j, iz + k, ix + i), cz = iz + k + lattice(iz + k, ix + i, iy + j);
             const d = (x - cx) ** 2 + (y - cy) ** 2 + (z - cz) ** 2;
             if (d < d1) { d2 = d1; d1 = d; c = [cx, cy, cz]; } else if (d < d2) d2 = d;
         }
@@ -347,7 +360,7 @@
         if (!layers.length) return null;
         let thick = 0;
         for (const l of layers) if (l.type === 'cap') thick = Math.max(thick, l.thickness / H.scale);
-        const fields = layers.map(l => I.scalpField(H, hair, l.zone || null));
+        const fields = layers.map(l => I.scalpField(H, hair, l.zone || null, true));
         const f = new Float32Array(pack.vertexCount * 3);
         for (const v of H.headVerts) { let best = -Infinity; for (const fn of fields) best = Math.max(best, fn(v)); f[v * 3] = smooth(-3.5, 3, best); }
         const eased = Body.relax(pack, f, 2), field = new Float32Array(pack.vertexCount);
@@ -1040,6 +1053,38 @@
         return { height, tissue, crease, micro };
     }
 
+    // ── fine detail from photographs ──────────────────────────────────────
+    /**
+     * The skin's fine detail (data/skin-detail.png, made by build-scripts/build-skin-detail.cjs from MakeHuman's CC0 photo
+     * skins): pores, the creases round the eyes, nostrils and lips, the lines of age, on the body's own chart layout, as
+     * brightness only (the painted color, tan and makeup stay ours). Six maps side by side: young, middle-aged and old,
+     * female then male; 128 for no change, 0 and 255 at -/+ DETAIL_RANGE.
+     */
+    const DETAIL_COUNT = 6, DETAIL_RANGE = 0.4;
+    let detailMaps;
+    function loadDetailMaps() {
+        if (detailMaps !== undefined) return detailMaps;
+        detailMaps = null;
+        try {
+            if (typeof require !== 'function') return null;
+            const fs = require('fs'), path = require('path'), { PNG } = require('pngjs');
+            const Body = root.RRHumanBody || require('./HumanBody.js');
+            const png = PNG.sync.read(fs.readFileSync(path.join(Body.dataFolder(), 'skin-detail.png')));
+            const grey = new Uint8Array(png.width * png.height);
+            for (let o = 0; o < grey.length; o++) grey[o] = png.data[o * 4];
+            detailMaps = { width: png.width / DETAIL_COUNT, height: png.height, data: grey };
+        } catch (_) { detailMaps = null; }
+        return detailMaps;
+    }
+    /** The maps handed in where there are no files to read (the builder's skin painter, a web worker). */
+    function setDetailMaps(maps) { detailMaps = maps || null; }
+    /** Each map's weight for an age (years) and gender (0 female .. 1 male). */
+    function detailWeights(age, gender) {
+        const a = Number.isFinite(age) ? age : 30, m = Math.max(0, Math.min(1, Number.isFinite(gender) ? gender : 0.5));
+        const young = 1 - smooth(28, 48, a), old = smooth(45, 70, a), mid = Math.max(0, 1 - young - old);
+        return [young * (1 - m), young * m, mid * (1 - m), mid * m, old * (1 - m), old * m];
+    }
+
     /** The skin picture: { width, height, data (RGBA bytes), name }. */
     function paint(pack, skinHex, settings, options) {
         const s = normalizeSkin(settings);
@@ -1061,6 +1106,9 @@
         const artRelief = !!layout && options?.relief !== false, artGlow = !!(art && art.glow);
         const base = Outfit.linear(skinHex || '#c69c7f');
         const data = new Uint8Array(size * size * 4), filled = new Uint8Array(size * size);
+        // Photo detail (`options.photoDetail`: { age, gender, strength }) on plain skin painted on the body's own charts.
+        const photo = options && options.photoDetail && !layout && !fur && !['scales', 'chitin', 'panels'].includes(s.type) ? loadDetailMaps() : null;
+        const photoW = photo ? detailWeights(options.photoDetail.age, options.photoDetail.gender) : null, photoK = photo ? (options.photoDetail.strength ?? 1) * DETAIL_RANGE / 127 : 0;
         const body = pack.body;
         const raster = layout ? { owners: rasterOwners(layout.tris.length, (k, c) => layout.uv[k * 6 + c * 2], (k, c) => layout.uv[k * 6 + c * 2 + 1], size, size, k => k), noise: null } : rasterPlan(pack, size), owners = raster.owners;
         const p = { rest: [0, 0, 0], n: [0, 0, 0], s: 0, ang: 0, fam: 0, lips: 0, innerLip: 0, lids: 0, bags: 0, seam: 0, beardD: 0, scalpD: 0, cheeks: 0, nose: 0, noseTip: 0, ears: 0, jaw: 0 };
@@ -1194,6 +1242,14 @@
                     relief[o] += (noise3(p.rest[0] * 2400, p.rest[1] * 2400, p.rest[2] * 2400) - 0.5) * 0.000022;
                     texelMap[o] = texel;
                 }
+                if (photo) {
+                    const D = photo.width, row = Math.min(photo.height - 1, Math.floor((y + 0.5) * photo.height / size)) * D * DETAIL_COUNT, col = Math.min(D - 1, Math.floor((x + 0.5) * D / size));
+                    let d = 0;
+                    for (let m = 0; m < DETAIL_COUNT; m++) if (photoW[m]) d += photoW[m] * (photo.data[row + m * D + col] - 128);
+                    // Brightness in the photo's sRGB, made linear.
+                    const f = Math.pow(Math.max(0.2, 1 + d * photoK), 2.2);
+                    rgb = [rgb[0] * f, rgb[1] * f, rgb[2] * f];
+                }
                 data[o * 4] = toByte(rgb[0]); data[o * 4 + 1] = toByte(rgb[1]); data[o * 4 + 2] = toByte(rgb[2]); data[o * 4 + 3] = alpha;
                 filled[o] = inside ? 2 : 1;
             }
@@ -1260,7 +1316,10 @@
         const e = normalizeEyes(settings);
         const out = Uint8Array.from(src);
         const iris = Outfit.linear(e.color), sclera = e.sclera ? Outfit.linear(e.sclera) : null;
-        const irisR = IRIS_R * e.size;
+        // RR_FACE_LOOK (a test while it is judged): a larger iris (the lids cover more white, no stare) and whites that
+        // are not glaring: lifted less, darker and warmer toward the corners.
+        const look = !!root.RR_FACE_LOOK;
+        const irisR = IRIS_R * e.size * (look ? 1.1 : 1);
         // The eye's plain white: the picture's whites averaged just outside the iris.
         let plain = null;
         const white = () => {
@@ -1311,7 +1370,8 @@
             } else {
                 // The picture's whites are a dim beige: lifted to a living white, its veins kept.
                 const src3 = [srgb(src[o] / 255), srgb(src[o + 1] / 255), srgb(src[o + 2] / 255)];
-                rgb = src3.map((c, i) => Math.min(1, c * [1.72, 1.72, 1.7][i]));
+                rgb = src3.map((c, i) => Math.min(1, c * (look ? [1.3, 1.24, 1.2] : [1.72, 1.72, 1.7])[i]));
+                if (look) { const corner = smooth(irisR * 1.5, irisR * 3.2, best); rgb = rgb.map((c, i) => c * (1 - 0.38 * corner) * (1 + corner * [0.08, -0.04, -0.06][i])); }
                 // (The picture's own iris can outlast a smaller new one, as a red fringe: that ring takes the eye's plain white, fading back into the veined white beyond.)
                 if (best < IRIS_R * 1.55) rgb = mix(white(), rgb, smooth(1.3, 1.55, best / IRIS_R));
             }
@@ -1321,7 +1381,7 @@
         return out;
     }
 
-    const api = { ageStep, wrinkles, fieldsOf: fields, HAIR_REGIONS, HAIR_PRESETS, BODY_HAIR_PATTERNS, DEFAULT_BODY_HAIR, normalizeBodyHair, hairDensity, hairField, hairCover, paintFur, PATTERNS, LOOKS, PUPILS, DEFAULT_SKIN, DEFAULT_EYES, normalizeSkin, normalizeEyes, paint, paintEyes, shadeSkin, genitalProfile, regionOf };
+    const api = { loadDetailMaps, setDetailMaps, detailWeights, ageStep, wrinkles, fieldsOf: fields, HAIR_REGIONS, HAIR_PRESETS, BODY_HAIR_PATTERNS, DEFAULT_BODY_HAIR, normalizeBodyHair, hairDensity, hairField, hairCover, paintFur, PATTERNS, LOOKS, PUPILS, DEFAULT_SKIN, DEFAULT_EYES, normalizeSkin, normalizeEyes, paint, paintEyes, shadeSkin, genitalProfile, regionOf };
     Object.assign(api, { FINISHES, SURFACE_TEXTURES, normalizeSurface, surfaceTexture, applySurface });
     root.RRCharacterSkin = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

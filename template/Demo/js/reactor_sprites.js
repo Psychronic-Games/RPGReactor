@@ -7,6 +7,13 @@
 //
 // The sprite class with click handling functions.
 
+/** RPG Reactor's own words in the game's language (reactor_text.js), %1 … filled from the rest; English where that file is not loaded. */
+function rrText(english, ...args) {
+    if (typeof ReactorText !== "undefined" && ReactorText && typeof ReactorText.t === "function") return ReactorText.t(english, ...args);
+    const text = english === undefined || english === null ? "" : String(english);
+    return text.replace(/%(\d+)/g, (token, n) => (args[Number(n) - 1] === undefined ? token : String(args[Number(n) - 1])));
+}
+
 function Sprite_Clickable() {
     this.initialize(...arguments);
 }
@@ -4370,7 +4377,7 @@ Sprite_Damage.prototype.createMiss = function() {
     const h = this.fontSize();
     const w = Math.floor(h * 3.0);
     const sprite = this.createChildSprite(w, h);
-    sprite.bitmap.drawText("Miss", 0, 0, w, h, "center");
+    sprite.bitmap.drawText(rrText("Miss"), 0, 0, w, h, "center");
     sprite.dy = 0;
 };
 
@@ -5531,6 +5538,7 @@ Spriteset_Base.prototype.update = function() {
 
 Spriteset_Base.prototype.createBaseSprite = function() {
     this._baseSprite = new PIXI.Container();
+    this._baseSprite.__rrUpdatesChildren = true;
     this._blackScreen = new ScreenSprite();
     this._blackScreen.opacity = 255;
     this.addChild(this._baseSprite);
@@ -5548,6 +5556,7 @@ Spriteset_Base.prototype.createBaseFilters = function() {
 Spriteset_Base.prototype.createPictures = function() {
     const rect = this.pictureContainerRect();
     this._pictureContainer = new PIXI.Container();
+    this._pictureContainer.__rrUpdatesChildren = true;
     this._pictureContainer.setFrame(rect.x, rect.y, rect.width, rect.height);
     for (let i = 1; i <= $gameScreen.maxPictures(); i++) {
         this._pictureContainer.addChild(new Sprite_Picture(i));
@@ -6012,6 +6021,7 @@ Spriteset_Map.prototype.updateOffscreenCulling = function() {
         // Deliberately NOT part of the display tree (that is the point).
         // destroy() below folds it back in so teardown cascades normally.
         this._rrCullHolder = new PIXI.Container();
+        this._rrCullHolder.__rrUpdatesChildren = true;
     }
     const margin = 384;
     const minX = -margin;
@@ -6950,6 +6960,7 @@ Spriteset_Map.prototype.createReactorLighting2D = function() {
     // off, and the overlay would draw as an opaque quad.
     darkness.blendMode = modes && modes.MULTIPLY !== undefined ? modes.MULTIPLY : "multiply";
     const glow = new PIXI.Container();
+    glow.__rrUpdatesChildren = true;
     // On the spriteset, not the base sprite: the screen tone must not dim
     // the lights along with the world — the same parent the 3D pass chose.
     this.addChild(darkness);

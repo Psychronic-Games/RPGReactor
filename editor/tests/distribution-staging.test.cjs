@@ -181,3 +181,66 @@ test('editor distribution staging includes runtime asset dependencies', async ()
         fs.rmSync(outputDir, { recursive: true, force: true });
     }
 });
+
+test('a package without the Demo, and a Minimal one without NW.js: what the archive holds, and the importer still works', async () => {
+    const outputDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rpg-reactor-dist-nodemo-'));
+    const unpacked = fs.mkdtempSync(path.join(os.tmpdir(), 'rpg-reactor-dist-nodemo-unpacked-'));
+    try {
+        const logs = [];
+        const result = await new Promise((resolve, reject) => {
+            const worker = new Worker(path.join(editorRoot, 'build-scripts', 'dist-editor-worker.js'), { workerData: {
+                appRoot: editorRoot, platforms: [], packageType: 'minimal', edition: 'normal',
+                nwVersion: '0.120.0', nwVersionPolicy: 'exact', editorNwVersion: '0.120.0', outputDir,
+                unusedFiles: 'off', includeDemo: false, downloadNwOnLaunch: false,
+            } });
+            worker.on('message', message => { if (message.type === 'log') logs.push(message.message); if (message.type === 'done') resolve(message); });
+            worker.on('error', reject);
+        });
+        assert.equal(result.success, true, logs.join('\n'));
+        const archive = path.join(outputDir, 'RPGReactor-v' + require(path.join(editorRoot, 'package.json')).version + '-no-nwjs-no-demo.zip');
+        assert.ok(fs.existsSync(archive), 'the archive says what it leaves out');
+        require('node:child_process').execFileSync('unzip', ['-q', archive, '-d', unpacked]);
+        const app = path.join(unpacked, 'RPGReactor');
+
+        // No Demo: only the files the MV/MZ importer takes from it, and the editor's new projects start blank.
+        assert.deepEqual(fs.readdirSync(path.join(app, 'template')), ['ImportFiles']);
+        const shared = JSON.parse(fs.readFileSync(path.join(editorRoot, 'src', 'legacy', 'skeleton-shared.json'), 'utf8')).demo;
+        const paths = require(path.join(app, 'src', 'legacy', 'EditorPaths.js'));
+        for (const rel of shared) assert.equal(paths.skeletonFile(rel), path.join(app, 'template', 'ImportFiles', ...rel.split('/')), rel);
+
+        // No NW.js and nothing that downloads it: the launchers start the NW.js put beside them, and say what to get.
+        assert.equal(fs.readdirSync(app).some(name => name.startsWith('nwjs')), false);
+        const note = fs.readFileSync(path.join(app, 'NWJS.txt'), 'utf8');
+        assert.match(note, /https:\/\/dl\.nwjs\.io\/v0\.120\.0\/nwjs-v0\.120\.0-win-x64\.zip/);
+        assert.match(note, /nwjs-linux/);
+        for (const launcher of ['RPGReactor.sh', 'RPGReactor.bat', 'RPGReactor.command']) {
+            const text = fs.readFileSync(path.join(app, launcher), 'utf8');
+            assert.doesNotMatch(text, /curl|wget|Invoke-WebRequest/, `${launcher} downloads nothing`);
+            assert.match(text, /NWJS\.txt has the steps/, `${launcher} says what to do without NW.js`);
+        }
+        const run = require('node:child_process').spawnSync('bash', [path.join(app, 'RPGReactor.sh')], { encoding: 'utf8' });
+        assert.equal(run.status, 1);
+        assert.match(run.stdout, /NW\.js was not found in nwjs-linux\.\nDownload NW\.js 0\.120\.0 from https:\/\/dl\.nwjs\.io\/v0\.120\.0\/nwjs-v0\.120\.0-linux-x64\.tar\.gz/);
+    } finally {
+        fs.rmSync(outputDir, { recursive: true, force: true });
+        fs.rmSync(unpacked, { recursive: true, force: true });
+    }
+});
+
+test('the Web package plays the Demo and refuses to leave it out', async () => {
+    const outputDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rpg-reactor-dist-web-nodemo-'));
+    try {
+        const logs = [];
+        const result = await new Promise((resolve, reject) => {
+            const worker = new Worker(path.join(editorRoot, 'build-scripts', 'dist-editor-worker.js'), { workerData: {
+                appRoot: editorRoot, platforms: [], packageType: 'web', edition: 'normal', nwVersion: '0.120.0', outputDir, includeDemo: false,
+            } });
+            worker.on('message', message => { if (message.type === 'log') logs.push(message.message); if (message.type === 'done') resolve(message); });
+            worker.on('error', reject);
+        });
+        assert.equal(result.success, false);
+        assert.ok(logs.some(line => /cannot leave it out/.test(line)));
+    } finally {
+        fs.rmSync(outputDir, { recursive: true, force: true });
+    }
+});

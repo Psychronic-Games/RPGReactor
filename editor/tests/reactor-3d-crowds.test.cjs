@@ -88,9 +88,11 @@ test('a mirror draws with the distance levels, chosen from its own camera, and p
     try {
         Reactor3D.ShaderWarmup = undefined;
         detail.begin = (s, c, height) => { asked.push({ camera: c, height }); mesh.geometry = level; return [[mesh, full]]; };
-        const plane = { normal: new THREE.Vector3(0, 1, 0), point: new THREE.Vector3(0, 0, 0), object: null };
-        const seen = Reactor3D.Mirrors.renderLevel(renderer, scene, camera, [plane], 0, 64, 48, []);
+        const plane = { normal: new THREE.Vector3(0, 1, 0), point: new THREE.Vector3(0, 0, 0), d: 0, object: null };
+        // (The frame's pictures are a tree since 2026-11-25: Mirrors.plan, then each node drawn by renderNode.)
+        const seen = Reactor3D.Mirrors.plan(camera, [plane], 1, 1);
         assert.equal(seen.length, 1);
+        Reactor3D.Mirrors.renderNode(renderer, scene, seen[0], [{ width: 64, height: 48 }], []);
         assert.equal(drawn.length, 1);
         assert.equal(drawn[0].geometry, level, 'the mirror drew the level');
         assert.equal(asked[0].camera, drawn[0].camera, 'chosen from the reflected camera');
@@ -121,6 +123,40 @@ test('a body small on screen or out of view keeps the update\'s pose between upd
     const core = require('node:fs').readFileSync(path.join(repoRoot, 'runtime', 'reactor_core.js'), 'utf8');
     const capture = core.slice(core.indexOf('    capturePoses() {'), core.indexOf('    readPose(node, into, k) {'));
     assert.match(capture, /if \(holder\.blendPose === false \|\| holder\.matricesHeld\) continue;/, 'left out of the blend, and out of its bone walks');
+});
+
+test('a body behind the eye that shows in a mirror keeps walking there; out of every mirror its pose is held', () => {
+    // The eye at z 10 looks at a mirror wall at z 1 (facing +z); a follower runs behind it at z 14, out of the view.
+    const camera = new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 500);
+    camera.position.set(0, 2, 10); camera.lookAt(0, 2, 0); camera.updateMatrixWorld(true);
+    camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+    const place = (x, y, z) => { const { root } = body(); root.position.set(x, y, z); root.userData.glbSize = { x: 0.5, y: 1.7, z: 0.5 }; root.updateMatrixWorld(true); return root; };
+    const M = Reactor3D.Mirrors, was = { active: M.active, chosen: M._chosen }, graphics = global.Graphics;
+    global.Graphics = { frameCount: 1 };
+    try {
+        const follower = place(0, 0, 14);
+        M.active = false; M._chosen = null;
+        const alone = { posedOnce: true };
+        assert.equal(Reactor3D.animationDue(alone, {}, follower, camera), false, 'no mirror: behind the eye, the pose is held');
+        assert.equal(alone.poseHeld, true);
+        M.active = true; M._chosen = [{ normal: new THREE.Vector3(0, 0, 1), d: 1 }];
+        global.Graphics.frameCount = 2;
+        const seen = { posedOnce: true };
+        assert.equal(Reactor3D.animationDue(seen, {}, follower, camera), true, 'its image (z -12) is in the view: sampled');
+        assert.equal(seen.poseHeld, false);
+        assert.equal(seen.blendPose, true, 'near enough in the mirror to be blended between updates');
+        const at = Reactor3D.mirrorImageInView(follower, 1.7, camera, new THREE.Vector3());
+        assert.ok(at && Math.abs(at.z + 12) < 1e-6, 'the image stands as far behind the glass as the body before it');
+        // The second reflection, two facing walls: a body behind the far wall's image of it shows through the near one.
+        M._chosen = [{ normal: new THREE.Vector3(0, 0, -1), d: -20 }, { normal: new THREE.Vector3(0, 0, 1), d: 1 }];
+        assert.ok(Reactor3D.mirrorImageInView(follower, 1.7, camera, new THREE.Vector3()), 'seen once or twice reflected');
+        // A body behind the glass shows in no mirror (its side is the wrong one).
+        M._chosen = [{ normal: new THREE.Vector3(0, 0, -1), d: -12 }];
+        const out = { posedOnce: true };
+        assert.equal(Reactor3D.animationDue(out, {}, follower, camera), false, 'behind the only mirror: held');
+        M.active = false;
+        assert.equal(Reactor3D.mirrorImageInView(follower, 1.7, camera, new THREE.Vector3()), null, 'no mirror picture this frame: nothing asked');
+    } finally { M.active = was.active; M._chosen = was.chosen; if (graphics === undefined) delete global.Graphics; else global.Graphics = graphics; }
 });
 
 test('distance levels are wanted on a weak GPU always, on another once a scene draws heavy', () => {

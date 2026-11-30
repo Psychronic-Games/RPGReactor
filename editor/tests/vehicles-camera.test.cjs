@@ -1241,7 +1241,8 @@ test('the wrapper asks the world nothing but one aim and what keeps the map\'s o
     // and under the map's top where another map lies over it (2026-11-14).
     // (The ride's own camera asks the first four only: nobody changes map by height while riding.)
     const CLEAR = ['aimCamera', 'clearCameraRoof', 'clearCameraAttic', 'clearCameraPath', 'clearCameraGround'];
-    assert.deepEqual(below.slice(below.lastIndexOf('aimCamera')), CLEAR.concat('clearCameraLevel'), 'the map camera keeps itself clear with these five, in this order');
+    // (Then fits its near and far planes to where it now stands, fitCameraDepth.)
+    assert.deepEqual(below.slice(below.lastIndexOf('aimCamera')), CLEAR.concat('clearCameraLevel', 'fitCameraDepth'), 'the map camera keeps itself clear with these five, in this order, then fits its depth');
     asked.length = 0;
     w.draw();
     assert.deepEqual(names().slice(0, below.length), below, 'first what the wrappers below ask, as without a vehicle');
@@ -1345,7 +1346,7 @@ test('the tick and the wrapper make no object: no literal, no closure, no constr
     };
     // Everything that runs on a tick aboard or on a camera call, by name.
     for (const name of ['arc', 'norm', 'step', 'stepOver', 'frame', 'world', 'lookOf', 'mapCamera', 'mapNow', 'battleHere', 'riddenEvent', 'headingOf', 'heightOf', 'handSpan', 'handClear', 'unclear',
-        'swing', 'easeView', 'height', 'ashore', 'advance', 'Feel.advance', 'setFov', 'push', 'clear', 'lay', 'Feel.engineRate', 'Feel.engineVolume', 'soundName', 'audioNow', 'sendRate', 'sendVolume', 'engineRun']) {
+        'swing', 'easeView', 'height', 'ashore', 'advance', 'Feel.advance', 'setFov', 'push', 'clear', 'lay', 'flyView', 'Feel.engineRate', 'Feel.engineVolume', 'soundName', 'audioNow', 'sendRate', 'sendVolume', 'engineRun']) {
         makesNothing(name, body(name));
     }
     const from = feelSource.indexOf('const wrapped = function(spriteset)');
@@ -1393,4 +1394,27 @@ test('what it costs: the tick, the first and the second camera call of a drawn t
     withinBudget(t, second, 40, 'the second: ' + second.toFixed(3) + ' us');
     // (A difference of two timings of 6 to 11 us each: the rule itself is pinned by the on-foot test's read count.)
     withinBudget(t, foot, 6, 'on foot the wrapper is a compare and a flag: ' + foot.toFixed(3) + ' us');
+});
+
+test('in free flight the view rides behind the nose with the craft\'s top, and keeps the horizon level while it hovers', () => {
+    const w = world();
+    // Nose east and 30 degrees up, rolled a quarter turn onto its right side.
+    const c = Math.cos(30 * DEG), s = Math.sin(30 * DEG);
+    const nose = [c, s, 0], top = [0, 0, 1];
+    w.board({ heading: 90, v: 20 });
+    Object.assign(w.$gamePlayer._rrDrive, { fly: 1, fs: 1, fx: nose[0], fy: nose[1], fz: nose[2], ux: top[0], uy: top[1], uz: top[2] });
+    w.frame(180);
+    const pose = w.pose();
+    const up = vm.runInContext('(camera => new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion))', w)(w.camera);
+    const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    assert.ok(dot([pose.dx, pose.dy, pose.dz], nose) > 0.95, 'it looks along the nose');
+    assert.ok(dot([up.x, up.y, up.z], top) > 0.95, 'with the craft\'s top up: ' + JSON.stringify(up));
+    const p = w.$gamePlayer, from = [p._realX + 0.5 - pose.x, -pose.y, p._realY + 0.5 - pose.z];
+    assert.ok(dot(from, nose) > 0, 'from behind it');
+    // Hovering (no share of flight), the view's top is straight up whatever the craft's.
+    w.$gamePlayer._rrDrive.fs = 0;
+    w.frame(180);
+    const level = vm.runInContext('(camera => new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion))', w)(w.camera);
+    // (Nose east: no roll is no tip toward north or south, z. Its pitch still tips the view's top back, x.)
+    assert.ok(Math.abs(level.z) < 0.02 && level.y > 0.8, 'the horizon level: ' + JSON.stringify(level));
 });

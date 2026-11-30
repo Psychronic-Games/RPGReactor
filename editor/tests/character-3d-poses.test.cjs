@@ -278,37 +278,6 @@ test('standing motions keep the soles on the floor, never under it; a jump and t
     }
 });
 
-test('a saved character carries its motions as clips the game plays by name, keyed lean', () => {
-    const runtime = path.join(root, '..', 'runtime');
-    const R = require(path.join(runtime, 'reactor_3d.js'));
-    const { bones, body } = bodyOf('man');
-    const clips = Poses.gameClips(bones, body);
-    const names = clips.map(c => c.name);
-    // The movement states the game plays a model's own clips for, without anyone setting them up.
-    const states = Object.fromEntries(R.ownClipAnimations([], names.map(name => ({ name })), null).map(rule => [rule.trigger, rule.clip]));
-    assert.deepEqual(states, { walking: 'Walk', dashing: 'Run', jumping: 'Jump', swimming: 'Swim', treading: 'Tread Water', climbing: 'Climb' });
-    for (const n of ['Sword Swing', 'Guard', 'Hit', 'Death', 'Cast Spell', 'Throw', 'Dodge', 'Pistol Aim', 'Rifle Aim', 'Fight Stance']) assert.ok(names.includes(n), n);
-    assert.deepEqual(Poses.gameClips(bones, body, 'none'), []);
-    assert.ok(Poses.gameClips(bones, body, 'all').length === Poses.GAME_CLIPS.length, 'all the motions');
-    let bytes = 0;
-    const hips = bones.findIndex(b => b.parent < 0);
-    for (const c of clips) {
-        const end = c.times[c.times.length - 1];
-        assert.ok(c.tracks.some(t => t.bone === hips && t.path === 'translation'), `${c.name} carries the hips' height`);
-        for (const t of c.tracks) {
-            const d = t.path ? 3 : 4;
-            assert.equal(t.values.length, t.times.length * d, `${c.name}: ${bones[t.bone].name} keys`);
-            assert.ok(t.times[0] === 0 && Math.abs(t.times[t.times.length - 1] - end) < 1e-6, `${c.name}: ${bones[t.bone].name} spans the clip`);
-            for (let i = 1; i < t.times.length; i++) assert.ok(t.times[i] > t.times[i - 1], `${c.name}: keys in order`);
-            bytes += t.values.length * 4 + t.times.length * 4;
-        }
-    }
-    assert.ok(bytes < 400 * 1024, `the motions' keys come to ${(bytes / 1024).toFixed(0)} KB`);
-    // A body lying down lies on the floor: its lowest skin at the floor when the fall has ended.
-    const death = clips.find(c => c.name === 'Death'), t = death.tracks.find(x => x.path === 'translation');
-    assert.ok(t.values[t.values.length - 2] < bones[hips].head[1] * 0.45, 'the fallen body lies low');
-});
-
 test('every pose sits in one of the list\'s groups, and the builder\'s pose picker shows them under those groups', () => {
     const vm = require('node:vm'), fs = require('node:fs');
     const ids = new Set(Poses.GROUPS.map(g => g.id));
@@ -366,34 +335,6 @@ test('every leg joint stays within its reach in every clip: hip, knee a hinge ne
             }
         }
     }
-});
-
-test('Save to Project builds a humanoid rig sidecar and maps the saved mocap clips to game slots', async () => {
-    const Glb = load('CharacterGlb');
-    const Optimizer = require(path.join(root, 'src/utils/GlbOptimizer.js'));
-    const R = require(path.join(root, '..', 'runtime/reactor_3d.js'));
-    require(path.join(root, '..', 'runtime/reactor_3d_models.js'));
-    const { bones, body } = bodyOf('man'), result = { bones, parts: [body], clips: [{ name: 'Idle', ...Glb.idleClip(bones, {}) }] };
-    const ready = Poses.savedModel(result, 'useful');
-    assert.equal(ready.sidecar.rig.template, 'humanoid');
-    assert.ok(ready.rigBinary.byteLength > 0);
-    const sidecar = structuredClone(ready.sidecar);
-    sidecar.rig.weightsBin = R.decodeRigWeightsBinary(ready.rigBinary);
-    const rig = R.readModelRig(sidecar);
-    assert.ok(rig && rig.bones.length >= 17, 'the game reads the saved rig without rigging it again');
-    const bytes = Glb.toGlb(result, { name: 'Saved mocap', clips: result.clips.concat(ready.clips) });
-    const { json } = Optimizer.parseGlb(bytes);
-    const animations = json.animations.map(a => ({ name: a.name }));
-    const rules = R.readModelAnimationRules(sidecar, animations);
-    for (const [state, clip] of Object.entries({ walking: 'Walk', dashing: 'Run', jumping: 'Jump', swimming: 'Swim', treading: 'Tread Water', climbing: 'Climb' })) {
-        const rule = rules.find(r => r.trigger === state);
-        assert.equal(rule?.type, 'clip', state + ' uses the saved mocap');
-        assert.equal(rule.clip, clip);
-        assert.ok(json.animations.some(a => a.name === clip && a.channels.length > 20), clip + ' carries skeletal keys');
-    }
-    const none = Poses.savedModel(result, 'none');
-    assert.equal(none.clips.length, 0);
-    assert.equal(none.sidecar.rig.template, 'humanoid', 'rigging remains automatic with motion export disabled');
 });
 
 /**

@@ -1449,7 +1449,10 @@ test('a HUD taken down lets go of every picture it made: turn boxes, pooled ones
     assert.equal((mine.match(/new Bitmap\(/g) || []).length, 1, 'only hudBitmap itself makes one directly');
     assert.ok((mine.match(/ReactorUI\.hudBitmap\(/g) || []).length >= 9);
     assert.match(mine, /destroyFightHud = function\(scene, hud\) \{[\s\S]{0,220}this\.releaseHudBitmaps\(window\);/);
-    assert.match(mine, /destroyActionHud = function\(scene, hud\) \{[\s\S]{0,700}this\.releaseHudBitmaps\(hud\._actionLayer\);/);
+    // The Action and the Flight HUD let go of theirs through one helper.
+    assert.match(mine, /releaseActionParts = function\(hud\) \{[\s\S]{0,700}this\.releaseHudBitmaps\(hud\._actionLayer\);/);
+    assert.match(mine, /destroyActionHud = function\(scene, hud\) \{\s*this\.releaseActionParts\(hud\);/);
+    assert.match(mine, /destroyFlightHud = function\(scene, hud\) \{\s*this\.releaseActionParts\(hud\);/);
 });
 
 //-----------------------------------------------------------------------------

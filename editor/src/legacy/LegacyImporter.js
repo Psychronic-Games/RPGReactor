@@ -10,7 +10,8 @@
  *   importProject(source, destination, options)       → the written project's summary (a promise for 2000/2003)
  *
  * options: maps (array of ids), skipAssets, force, encoding, language (a Language/<name>
- * folder of EasyRPG-style .po files, baked into every text), log(message).
+ * folder of EasyRPG-style .po files, baked into every text), log(message, level), progress(fraction, status).
+ * Both callbacks get the English first and its phrase after it (Phrases.js), for the editor to translate.
  */
 'use strict';
 const fs = require('node:fs');
@@ -23,6 +24,7 @@ const F = require('./LegacyFont.js');
 const Artwork = require('./LegacyArtwork.js');
 const PF = require('./ProjectFiles.js');
 const LL = require('./LegacyLanguages.js');
+const { phrase, logger, reporter } = require('./Phrases.js');
 
 function printReport(report) {
     const line = (s = '') => console.log(s);
@@ -474,9 +476,9 @@ function open(source, destination, options) {
 
     async function importBody() {
         // log(message, level): level is 'stage', 'info', 'warn' or 'done'; a console ignores it.
-        const log = typeof options.log === 'function' ? options.log : () => {};
+        const log = logger(options.log);
         // progress(fraction 0..1, status): the import's weight is mostly maps and pictures.
-        const report = typeof options.progress === 'function' ? options.progress : () => {};
+        const report = reporter(options.progress);
         const span = (from, to) => (done, total, status) => report(from + (to - from) * (total ? Math.min(1, done / total) : 1), status);
         const dest = path.resolve(destination);
         runtime = EditorPaths.runtime();
@@ -497,19 +499,19 @@ function open(source, destination, options) {
         const needsRtp = declaredRtp || Object.values(referenced).some(names => names.length > 0);
         const rtpUse = referenced ? RM.classify(db.engine, referenced) : null;
         const rtpFound = needsRtp ? findRtp(db.engine, Object.assign({ source, referenced }, options)) : null;
-        if (rtpFound) log(`  RTP: ${rtpFound}`, 'info');
+        if (rtpFound) log(phrase('  RTP: {folder}', { folder: rtpFound }), 'info');
         const rtpView = rtpFound ? RM.translatedView(rtpFound, db.engine) : { folder: null, cleanup() {} };
         const rtp = rtpView.folder;
         rtpCleanup = rtpView.cleanup;
-        if (rtpFound && rtp !== rtpFound && rtpUse && /^donMiguel/.test(rtpUse.variant) && RM.isOfficial(rtpFound, db.engine)) log('  The game names its RTP files as Don Miguel\'s English RTP did; the official names stand in for them.', 'info');
+        if (rtpFound && rtp !== rtpFound && rtpUse && /^donMiguel/.test(rtpUse.variant) && RM.isOfficial(rtpFound, db.engine)) log(phrase('  The game names its RTP files as Don Miguel\'s English RTP did; the official names stand in for them.'), 'info');
         const addonMissing = rtp && rtpUse ? rtpUse.addon.filter(ref => { const [folder, name] = ref.split('/'); return !['.png', '.wav', '.mid'].some(e => resolveInsensitive(rtp, path.join(folder, name + e))); }) : [];
         if (addonMissing.length) {
             notes.skipped.push(`Don Miguel's RTP Addon: the game uses ${addonMissing.length} files only it has (${addonMissing.join(', ')}); choose a Don Miguel RTP (a folder, or his RTPE.exe)`);
-            log(`  ${addonMissing.length} files come from Don Miguel's RTP Addon, which this RTP does not have: ${addonMissing.join(', ')}.`, 'warn');
+            log(phrase('  {count} files come from Don Miguel\'s RTP Addon, which this RTP does not have: {files}.', { count: addonMissing.length, files: addonMissing.join(', ') }), 'warn');
         }
 
-        log('Copying the project skeleton and runtime…', 'stage');
-        report(0, 'Copying the project skeleton and runtime…');
+        log(phrase('Copying the project skeleton and runtime…'), 'stage');
+        report(0, phrase('Copying the project skeleton and runtime…'));
         // 1. Skeleton: an empty project with its system pictures (icons, balloons, window skin), then the runtime.
         EditorPaths.copySkeleton(dest, r => {
             if (options.skipAssets && r === 'img/system/Window.png' && fs.existsSync(path.join(dest, 'img', 'system', 'Window.png'))) return true;   // a converted skin survives a data-only re-import
@@ -523,8 +525,8 @@ function open(source, destination, options) {
         EditorPaths.copyFile(EditorPaths.skeletonFile('js/reactor_plugins.js'), path.join(dest, 'js', 'reactor_plugins.js'));
         for (const folder of ['audio/bgm', 'audio/bgs', 'audio/me', 'audio/se', 'img/animations', 'img/characters', 'img/enemies', 'img/faces', 'img/parallaxes', 'img/pictures', 'img/tilesets', 'img/titles1', 'img/titles2', 'img/battlebacks1', 'img/battlebacks2', 'img/sv_actors', 'img/sv_enemies', 'movies']) mkdir(path.join(dest, folder));
     
-        log('Converting the database…', 'stage');
-        report(0.04, 'Converting the database…');
+        log(phrase('Converting the database…'), 'stage');
+        report(0.04, phrase('Converting the database…'));
         // 2. The database, whose item kinds and actors the events need. A chosen language (the game's
         // EasyRPG-style Language/<name>/*.po files) is baked into every text as it converts.
         const dbNotes = {};
@@ -552,14 +554,14 @@ function open(source, destination, options) {
             writeJson(path.join(dest, 'data', `${file}.json`), records.map(r => r || null));
         }
     
-        log(`Re-cutting ${(db.chipsets || []).filter(Boolean).length} chipsets into tilesets…`, 'stage');
+        log(phrase('Re-cutting {count} chipsets into tilesets…', { count: (db.chipsets || []).filter(Boolean).length }), 'stage');
         const tilesetProgress = span(0.12, 0.3);
         // 2. Tilesets: one MZ tileset per chipset, four sheets each.
         const tilesets = [null];
         const chipsets = (db.chipsets || []).filter(Boolean);
         const sheetCache = new Map();
         for (const [index, chipset] of chipsets.entries()) {
-            tilesetProgress(index, chipsets.length, `Tileset ${index + 1} of ${chipsets.length}`);
+            tilesetProgress(index, chipsets.length, phrase('Tileset {index} of {count}', { index: index + 1, count: chipsets.length }));
             await breathe();
             const stem = `chip${String(chipset.id).padStart(3, '0')}`;
             const names = { A1: '', A2: '', B: '', C: '' };
@@ -580,7 +582,7 @@ function open(source, destination, options) {
         }
         writeJson(path.join(dest, 'data', 'Tilesets.json'), tilesets);
     
-        log('Writing the maps and their events…', 'stage');
+        log(phrase('Writing the maps and their events…'), 'stage');
         const mapProgress = span(0.3, 0.55);
         // 3. Maps and the tree.
         const wanted = Array.isArray(options.maps) && options.maps.length ? new Set(options.maps.map(Number)) : null;
@@ -599,7 +601,8 @@ function open(source, destination, options) {
         let mapIndex = 0;
         for (const info of infos) {
             if (!info) continue;
-            mapProgress(mapIndex++, mapCount, `Map ${mapIndex} of ${mapCount}: ${info.name || ''}`.trim());
+            mapIndex++;
+            mapProgress(mapIndex - 1, mapCount, info.name ? phrase('Map {index} of {count}: {name}', { index: mapIndex, count: mapCount, name: info.name }) : phrase('Map {index} of {count}', { index: mapIndex, count: mapCount }));
             const map = project.maps[info.id];
             if (!map || (wanted && !wanted.has(info.id))) { if (wanted) infos[info.id] = null; continue; }
             const { json, notes: mapNotes } = mapFor(info, map, convertCommands, convertRoute);
@@ -690,7 +693,7 @@ function open(source, destination, options) {
                     writtenFontNames.add(filename.toLowerCase());
                     info = { filename, height: font.height, ascent: font.ascent };
                     addNote(notes.images, `font:${font.name}`, font.glyphs);
-                    log(`  Game font: ${file}`, 'info');
+                    log(phrase('  Game font: {file}', { file }), 'info');
                 } catch (error) { notes.skipped.push(`${path.basename(file)}: ${error.message}; the template font stands in`); }
                 convertedFonts.set(file, info);
                 return info;
@@ -716,7 +719,7 @@ function open(source, destination, options) {
             const baseName = translator ? options.language : 'default';
             const others = switches ? ['default', ...languages()].filter(n => n !== baseName) : [];
             const packs = [];
-            if (others.length) log(`Writing ${others.length} language pack${others.length === 1 ? '' : 's'} for the game's language switch…`, 'stage');
+            if (others.length) log(others.length === 1 ? phrase('Writing 1 language pack for the game\'s language switch…') : phrase('Writing {count} language packs for the game\'s language switch…', { count: others.length }), 'stage');
             const base = { 'MapInfos.json': infos.map(i => i || null), 'System.json': { terms: system.terms } };
             for (const [file, records] of [['Actors', converted.actors], ['Classes', converted.classes], ['Skills', converted.skills], ['Items', converted.items], ['Weapons', converted.weapons], ['Armors', converted.armors], ['Enemies', converted.enemies], ['Troops', converted.troops], ['States', converted.states], ['Animations', converted.animations], ['CommonEvents', converted.commonEvents]]) base[`${file}.json`] = records.map(r => r || null);
             for (const name of others) {
@@ -748,7 +751,7 @@ function open(source, destination, options) {
                 packs.push(name);
                 addNote(notes.images, `languagePack:${name}`, count);
                 if (stats.wholeLists) addNote(notes.maps, 'languagePackWholeList', stats.wholeLists);
-                log(`  ${name}: ${count} texts in ${Object.keys(files).length} files.`, 'info');
+                log(phrase('  {language}: {count} texts in {files} files.', { language: name, count, files: Object.keys(files).length }), 'info');
             }
             if (packs.length) {
                 system.rrLanguages = packs;
@@ -760,7 +763,7 @@ function open(source, destination, options) {
         require('./RgssImporter.js').installPlugins(dest, Object.assign(new Set(), { extraPlugins: plugins }), {}, [], notes.skipped, log);
         writeJson(path.join(dest, 'data', 'System.json'), system);
     
-        log('Copying images and audio…', 'stage');
+        log(phrase('Copying images and audio…'), 'stage');
         // 5. Images and audio.
         if (!options.skipAssets) {
         const assetFolders = ['CharSet', 'FaceSet', 'Panorama', 'Picture', 'Picture 2', 'Monster', 'Battle', 'Battle2', 'Backdrop', 'Title', 'GameOver', 'System', 'System2', 'Frame', 'Music', 'Sound', 'Movie'];
@@ -815,7 +818,7 @@ function open(source, destination, options) {
                 if (only.size) filled += importAudio(folder, target, { root: resolveInsensitive(rtp, folder), only });
             }
             notes.images = JSON.parse(before);
-            if (filled) { addNote(notes.images, 'fromRtp', filled); log(`  ${filled} files the game takes from the RTP were copied from ${rtp}.`, 'info'); }
+            if (filled) { addNote(notes.images, 'fromRtp', filled); log(phrase('  {count} files the game takes from the RTP were copied from {folder}.', { count: filled, folder: rtp }), 'info'); }
         } else if (!options.skipAssets && !rtp && needsRtp) {
             notes.skipped.push('The game uses RPG Maker\'s RTP, which is not installed or not found: files it takes from there are missing (set the RTP folder with --rtp or the RPG2K_RTP_PATH / RPG2K3_RTP_PATH variable)');
         }
@@ -845,29 +848,30 @@ function open(source, destination, options) {
         summary.missingMapReferences = options.maps && options.maps.length ? [] : require('./ProjectFiles.js').missingMapReferences(dest);
         if (summary.missingMapReferences.length) {
             summary.skipped.push(...summary.missingMapReferences);
-            log(`  ${summary.missingMapReferences.length} map references need attention (listed in the import report).`, 'warn');
+            log(phrase('  {count} map references need attention (listed in the import report).', { count: summary.missingMapReferences.length }), 'warn');
         }
-        if (summary.missingFiles.length) log(`  ${summary.missingFiles.length} files the game names are not in it (listed in the import report).`, 'warn');
+        if (summary.missingFiles.length) log(phrase('  {count} files the game names are not in it (listed in the import report).', { count: summary.missingFiles.length }), 'warn');
         if (rtpUse) summary.rtp = { folder: rtpFound, names: rtpUse.variant, addonFiles: rtpUse.addon, addonMissing };
         fs.writeFileSync(path.join(dest, 'import-report.json'), JSON.stringify(summary, null, 2));
         summary.destination = dest;
     
-        report(1, 'Done');
+        report(1, phrase('Done'));
         const approx = Object.assign({}, notes.maps, dbNotes);
         const sum = (prefix) => Object.entries(approx).filter(([k]) => k.startsWith(prefix)).reduce((n, [, v]) => n + v, 0);
         const dynConverted = sum('dynrpg:'), dynKept = sum('dynrpgKept:');
         const plain = Object.entries(approx).filter(([k]) => !k.startsWith('dynrpg')).sort((a, b) => b[1] - a[1]);
-        log(`Wrote "${title}" to ${dest} in ${(summary.ms / 1000).toFixed(1)} s: ${summary.tilesets} tilesets, ${summary.maps} maps.`, 'done');
-        log(`  Files: ${Object.entries(notes.images).map(([k, v]) => `${k} ${v}`).join(', ')}`, 'info');
-        if (graphicsMode === 'remaster') log(`  Artwork cleanup: ${graphics.changedFiles} of ${graphics.processedFiles} large artwork files changed; ${graphics.changedPixels} dither pixels restored. Original converted images: ${graphics.originalDirectory}/img/.`, 'info');
-        if (dynConverted || dynKept) log(`  DynRPG plugin commands: ${dynConverted} converted to Reactor screen features, ${dynKept} kept as comments.`, dynKept ? 'warn' : 'info');
-        if (plain.length) log(`  Approximated: ${plain.map(([k, v]) => `${k} ${v}`).join(', ')}`, 'warn');
+        log(phrase('Wrote "{title}" to {folder} in {seconds} s: {tilesets} tilesets, {maps} maps.', { title, folder: dest, seconds: (summary.ms / 1000).toFixed(1), tilesets: summary.tilesets, maps: summary.maps }), 'done');
+        log(phrase('  Files: {list}', { list: Object.entries(notes.images).map(([k, v]) => `${k} ${v}`).join(', ') }), 'info');
+        if (graphicsMode === 'remaster') log(phrase('  Artwork cleanup: {changed} of {processed} large artwork files changed; {pixels} dither pixels restored. Original converted images: {folder}/img/.', { changed: graphics.changedFiles, processed: graphics.processedFiles, pixels: graphics.changedPixels, folder: graphics.originalDirectory }), 'info');
+        if (dynConverted || dynKept) log(phrase('  DynRPG plugin commands: {converted} converted to Reactor screen features, {kept} kept as comments.', { converted: dynConverted, kept: dynKept }), dynKept ? 'warn' : 'info');
+        if (plain.length) log(phrase('  Approximated: {list}', { list: plain.map(([k, v]) => `${k} ${v}`).join(', ') }), 'warn');
         if (notes.skipped.length) {
-            log(`  Skipped ${notes.skipped.length}:`, 'warn');
+            log(phrase('  Skipped {count}:', { count: notes.skipped.length }), 'warn');
+            // What was skipped is the report's own English, as import-report.json keeps it.
             for (const skipped of notes.skipped.slice(0, 10)) log(`    ${skipped}`, 'warn');
-            if (notes.skipped.length > 10) log(`    … and ${notes.skipped.length - 10} more (import-report.json)`, 'warn');
+            if (notes.skipped.length > 10) log(phrase('    … and {count} more (import-report.json)', { count: notes.skipped.length - 10 }), 'warn');
         }
-        log('  Details in import-report.json.', 'info');
+        log(phrase('  Details in import-report.json.'), 'info');
         return summary;
     }
     

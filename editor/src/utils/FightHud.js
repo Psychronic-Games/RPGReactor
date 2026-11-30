@@ -2,6 +2,9 @@
 (function(root) {
     'use strict';
 
+    /** RPG Reactor's stock words in the game's language (reactor_text.js); as written where that file is not loaded. */
+    const stockWord = text => (typeof ReactorText !== 'undefined' && ReactorText && typeof ReactorText.word === 'function' ? ReactorText.word(text) : text);
+
     /**
      * ReactorFightHud - the Tactical battle HUD's nodes, the same in the game
      * and on the editor's canvas. It belongs to Tactical battles alone: a
@@ -141,7 +144,7 @@
         return out;
     };
 
-    H.label = (node, key) => (node && node.fightLabels && node.fightLabels[key]) || H.LABELS[key] || '';
+    H.label = (node, key) => (node && node.fightLabels && node.fightLabels[key]) || stockWord(H.LABELS[key] || '');
     H.teamColor = (node, team) => (team === 'neutral' ? node.neutralColor : !team || team === 'ally' || team === 'any' ? node.allyColor : node.enemyColor)
         || H.TEAM_COLORS[team] || H.TEAM_COLORS.ally;
 
@@ -418,7 +421,7 @@
         const given = node && node.fightLabels && node.fightLabels[key];
         if (given) return given;
         if (own) return own;
-        const word = H.LABELS[key] || '';
+        const word = stockWord(H.LABELS[key] || '');
         return style && style.upper ? word.toUpperCase() : word;
     };
 
@@ -572,7 +575,7 @@
 
     /** The words for why a choice cannot be made: the node's own label, else the battle's words for a reason it gave, else the HUD's. */
     H.reasonText = function(node, reader, key) {
-        return (node && node.fightLabels && node.fightLabels[key]) || H.battleTerm(reader, key) || H.LABELS[key] || '';
+        return (node && node.fightLabels && node.fightLabels[key]) || H.battleTerm(reader, key) || stockWord(H.LABELS[key] || '');
     };
 
     /** The words for the side whose turn it is ("Player Phase"), or '' where the turns are not by side. */
@@ -1075,7 +1078,7 @@
 
     /** The words for a unit that keeps watch: the node's own label, else the battle's, else the HUD's. */
     H.watchText = function(node, view) {
-        return (node && node.fightLabels && node.fightLabels.watch) || view.watchText || H.LABELS.watch;
+        return (node && node.fightLabels && node.fightLabels.watch) || view.watchText || stockWord(H.LABELS.watch);
     };
 
     /**

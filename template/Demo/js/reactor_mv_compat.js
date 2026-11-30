@@ -552,7 +552,8 @@
 
         // Format preference is native-first per game type. An MV-authored
         // game reads and writes .rpgsave; an MZ-authored game sticks to
-        // .rmmzsave and only falls back to a leftover .rpgsave when no
+        // .rrsave (or an older .rmmzsave, see StorageManager.filePath) and
+        // only falls back to a leftover .rpgsave when no
         // native save exists for that slot (a project ported from MV can
         // carry stale .rpgsave files beside its real saves — preferring
         // them unconditionally made the save menu read an MV-era global
@@ -560,7 +561,7 @@
         const originalFilePath = StorageManager.filePath;
         StorageManager.filePath = function(saveName) {
             const name = String(saveName);
-            if (/\.(rpgsave|rmmzsave)$/i.test(name)) {
+            if (/\.(rpgsave|rmmzsave|rrsave)$/i.test(name)) {
                 return this.fileDirectoryPath() + name;
             }
             const rpgPath = this.fileDirectoryPath() + name + ".rpgsave";
@@ -582,6 +583,7 @@
             return rmmzPath;
         };
         StorageManager.filePath.__mvCompatWrapped = true;
+        StorageManager.filePath.__reactorSaveNames = !!originalFilePath.__reactorSaveNames;
 
         if (typeof StorageManager.localFileDirectoryPath !== "function") {
             StorageManager.localFileDirectoryPath = function() {
@@ -1418,6 +1420,7 @@
             const ensureOverlay = function(window) {
                 if (!window.__mvCompatOverlay) {
                     window.__mvCompatOverlay = new PIXI.Container();
+                    window.__mvCompatOverlay.__rrUpdatesChildren = true;
                     window.__mvCompatOverlay.zIndex = 2000;
                 }
                 const scene = global.SceneManager && SceneManager._scene;
@@ -1922,7 +1925,7 @@
         // MV has no touch UI — MZ's cancel/menu Sprite_Buttons (the stray
         // checkmark in the top-right corner of the map and every menu)
         // never existed in MV games. Force the config off; the setter
-        // swallows config.rmmzsave restores too.
+        // swallows config.rrsave restores too.
         if (global.ConfigManager) {
             Object.defineProperty(ConfigManager, "touchUI", {
                 get: function() { return false; },

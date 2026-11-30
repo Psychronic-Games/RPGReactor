@@ -50,13 +50,17 @@
         h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16;
         return (h >>> 0) / 4294967296;
     }
-    /** Value noise in 3D (0..1). */
+    /**
+     * Value noise in 3D (0..1). Each corner's hash once (it read the near corners twice, through a closure made
+     * per call: a fifth of a dressed character's build was the wear painted over its outfit), the same sums.
+     */
     function noise3(x, y, z) {
         const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z), fx = x - ix, fy = y - iy, fz = z - iz;
         const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy), w = fz * fz * (3 - 2 * fz);
-        const c = (a, b, d) => ihash(ix + a, iy + b, iz + d);
-        const x00 = c(0, 0, 0) + (c(1, 0, 0) - c(0, 0, 0)) * u, x10 = c(0, 1, 0) + (c(1, 1, 0) - c(0, 1, 0)) * u;
-        const x01 = c(0, 0, 1) + (c(1, 0, 1) - c(0, 0, 1)) * u, x11 = c(0, 1, 1) + (c(1, 1, 1) - c(0, 1, 1)) * u;
+        const c000 = ihash(ix, iy, iz), c100 = ihash(ix + 1, iy, iz), c010 = ihash(ix, iy + 1, iz), c110 = ihash(ix + 1, iy + 1, iz);
+        const c001 = ihash(ix, iy, iz + 1), c101 = ihash(ix + 1, iy, iz + 1), c011 = ihash(ix, iy + 1, iz + 1), c111 = ihash(ix + 1, iy + 1, iz + 1);
+        const x00 = c000 + (c100 - c000) * u, x10 = c010 + (c110 - c010) * u;
+        const x01 = c001 + (c101 - c001) * u, x11 = c011 + (c111 - c011) * u;
         const y0 = x00 + (x10 - x00) * v, y1 = x01 + (x11 - x01) * v;
         return y0 + (y1 - y0) * w;
     }

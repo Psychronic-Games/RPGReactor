@@ -1,8 +1,9 @@
 /**
  * Legacy import worker — runs LegacyImporter.importProject in a
  * worker_threads Worker so the editor stays responsive while a project's
- * pictures and audio are copied. Posts { type: 'log', message, level } lines,
- * { type: 'progress', fraction, status } updates and one
+ * pictures and audio are copied. Posts { type: 'log', message, level, phrase } lines,
+ * { type: 'progress', fraction, status, statusPhrase } updates (the English, and
+ * the phrase the dialog translates when the importer gave one) and one
  * { type: 'done', success, summary | error }.
  *
  * workerData: { source, destination, options }
@@ -30,8 +31,10 @@ parentPort.unref();
         const I = require(path.join(__dirname, '..', 'src', 'legacy', 'LegacyImporter.js'));
         const media = require(path.join(__dirname, '..', 'src', 'legacy', 'LegacyMedia.js'));
         const { source, destination, options } = workerData;
-        const log = (message, level) => parentPort.postMessage({ type: 'log', message: String(message), level: level || 'info' });
-        const progress = (fraction, status) => parentPort.postMessage({ type: 'progress', fraction, status: String(status || '') });
+        // The importers hand over the English and, after it, the phrase it came from (src/legacy/Phrases.js),
+        // which the dialog renders in the editor's language.
+        const log = (message, level, phrase) => parentPort.postMessage({ type: 'log', message: String(message), level: level || 'info', phrase });
+        const progress = (fraction, status, phrase) => parentPort.postMessage({ type: 'progress', fraction, status: String(status || ''), statusPhrase: phrase });
         const summary = await I.importProject(source, destination, Object.assign({}, options, { log, progress }));
         // Movies Chromium cannot play become WebM and MIDI becomes Ogg, after the project is written.
         if (summary && summary.destination && media.pendingMedia(summary.destination)) {

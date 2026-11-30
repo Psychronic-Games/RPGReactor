@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "gradeInput": "hdr",
+  "grade": "vec3 tmOut = hdr / (hdr + vec3(1.0));",
+  "bloom": {
+    "intensity": 1,
+    "sizes": [0.3, 1, 2, 10, 30, 64],
+    "tints": [0.3465, 0.138, 0.1176, 0.066, 0.066, 0.061],
+    "radiusScale": 2.4
+  },
+  "fallback": "RR-Hit-Fire"
+}

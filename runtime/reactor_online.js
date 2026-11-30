@@ -9,6 +9,13 @@
 //=============================================================================
 
 /** Another player: a character with no will of its own, replaying where that player has been. */
+/** RPG Reactor's own words in the game's language (reactor_text.js), %1 … filled from the rest; English where that file is not loaded. */
+function rrText(english, ...args) {
+    if (typeof ReactorText !== "undefined" && ReactorText && typeof ReactorText.t === "function") return ReactorText.t(english, ...args);
+    const text = english === undefined || english === null ? "" : String(english);
+    return text.replace(/%(\d+)/g, (token, n) => (args[Number(n) - 1] === undefined ? token : String(args[Number(n) - 1])));
+}
+
 function Game_RemotePlayer() {
     this.initialize(...arguments);
 }
@@ -613,8 +620,9 @@ const ReactorOnline = {
         }
         const others = this.peers.size;
         label.style.display = this.state === "off" || (config && config.showStatus === false) ? "none" : "";
-        label.textContent = this.state === "online" ? "Online: " + (others + 1) + (others ? " players here" : " player here")
-            : this.state === "connecting" ? "Connecting…" : this.state === "removed" ? this.message : "Connection lost, retrying… " + this.message;
+        label.textContent = this.state === "online" ? (others ? rrText("Online: %1 players here", others + 1) : rrText("Online: 1 player here"))
+            : this.state === "connecting" ? rrText("Connecting…") : this.state === "removed" ? rrText(this.message)
+            : (rrText("Connection lost, retrying…") + " " + rrText(this.message || "")).trim();
     },
 
     /** A game has begun, new or loaded: from here on this player is online. */

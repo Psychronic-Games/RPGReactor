@@ -1,277 +1,438 @@
-# Authoring a world in RPG Reactor, by hand or by generator
+# Authoring a world
 
-RPG Reactor is built so a person and an AI can work on the same project.
-Every authoring surface below has three faces: a tool in the editor, a
-plain file a person can read and a generator can write, and a check that
-proves the data works with the engine's own rules. Hand edits are never
-overwritten by generation.
+This guide covers building 3D maps in RPG Reactor: ground, water, plants, buildings, light, the land past a map's border, joined maps, and vehicles. Each part is described as you make it in the editor; the file formats follow in [Data reference](#data-reference).
 
-This page is the contract. A generator should read it before touching a
-project; a person can use it to find where anything lives.
+Every part is a plain JSON file, so scripts and tools can write it as well as the editor. Hand edits are never overwritten by generated output.
 
-## Where things live
+## Making a 3D map
 
-| Surface | File (per map, beside `data/MapNNN.json`) | Editor tool | Check |
-| --- | --- | --- | --- |
-| 3D switch | `<3d>` in the map note | Map Properties › 3D | — |
-| Tile elevation (terraces, cliffs) | `MapNNN.r3d.json` › `elevation` (one whole number per tile) | — (by hand or generator) | — |
-| Terrain (rolling ground) | `MapNNN.r3d.json` › `terrain` ((w+1)×(h+1) corner heights), `terrainWidth` | Build bar › Terrain brushes | `editor/tests/terrain.test.cjs` rules |
-| Room (floor, its `floorTint` and `floorScale`, walls, ceiling, sky) | `MapNNN.r3d.json` › `room` | Build bar › Terrain › Room and Sky | — |
-| Steep ground (the material slopes turn to) | `MapNNN.r3d.json` › `room` › `cliff`, `cliffSlope`, `cliffTint` | Build bar › Terrain › Ground › Whole map › Steep Ground | `editor/tests/terrain-cliff.test.cjs` rules |
-| Pieces (the 3D tileset) | `MapNNN.r3d.json` › `pieces` | **Build** bar over the 3D view (the Build button in the toolbar); drawn as a plan on the flat map too | `validate-map.cjs` |
-| Buildings, built or described | `3d/Structures/*.json` (project-wide), placed as `MapNNN.r3d.json` › `structures` | Database › Structures › Build (the plot in the 3D view with the Build bar), Build bar › Blueprint or Use on the map stamps one | `build-structure.cjs --check`, and the page's own walk |
-| Materials | `img/materials/*.png` (tileable) | swatches in the Build bar's specs panel | — |
-| Ground types (sand, dirt, snow, alien grounds) | `MapNNN.r3d.json` › `ground.types` (a material, tint, scale and a level per cell each) | Build bar › Terrain › Ground | `paint-ground.cjs`, `validate-map.cjs` |
-| The land past the border | `MapNNN.r3d.json` › `surround` | Build bar › Terrain › Beyond the Border | `editor/tests/map-surround.test.cjs` rules |
-| Water | `MapNNN.r3d.json` › `water` (a hollow's box, its `level`, a `mask` of the wet cells) | Build bar › Terrain › Pour | `validate-map.cjs` |
-| Rivers and waterfalls | `MapNNN.r3d.json` › `water` (a sheet with a `path` of heights downstream and a `flow`) | Build bar › Terrain › River | `carve-river.cjs`, `validate-map.cjs` |
-| Foliage (grass, flowers, ferns, reeds, bushes) and wind | `MapNNN.r3d.json` › `foliage` (a density per cell per layer, bushes one by one) | Build bar › Foliage | `paint-foliage.cjs`, `validate-map.cjs` |
-| Placed models | `MapNNN.r3d.json` › `props` | Build bar › Models (Select there, or Build › Select, picks a placed one up; Placement › Scatter lays many along a drag, each turned and sized its own way) | — |
-| Physics (gravity, jump, fall damage, swimming; in battles `battleClimb`, `climbHeight`, `climbCost`, `battleFall`, `lethalFall`) | `System.json` › `reactorPhysics`; a map's own in `MapNNN.r3d.json` › `physics` | Database › System 2 › Physics (3D maps), Swimming (3D maps); Map Properties › Physics | — |
-| Keys and gamepad buttons | `System.json` › `reactorControls` (absent while stock) | Database › Controls | — |
-| Lights and time of day | `MapNNN.r3d.json` › `lights`, `lighting` (a sun follows the ambient unless `daylight: "fixed"`) | Lighting tool | — |
-| Model variants (one model, several looks) | `3d/<model>/model.json` › `variants`; a use names one with `variant` in its model spec, or `variant(Name)` in an `<r3d>` note | Database › 3D Models › Variants; the Variant row wherever a model is chosen | `editor/tests/model-variants.test.cjs` |
-| Events | `MapNNN.json` › `events` (RPG Maker data) | Event tool | — |
-| Vehicles: placements, classes, equipment and motorcycle riding | `data/ReactorVehicles.json`; class/vehicle `traits`; model `model.json` › `vehicle` / `parts`; an event's own `rrVehicle` | Database → Vehicles → Starting Position; Event Editor → Vehicle; Classes → Traits; System 1 for native starts; Reactor commands | `validate-vehicles.cjs` |
-| Equipment slots of a class (how many, of which types, in what order) | `data/Classes.json` › `rrEquipSlots` | Database › Classes › Equipment Slots | `editor/tests/trait-effect-choices.test.cjs` |
-| Event size (footprint) | `MapNNN.r3d.json` › `eventSize[id] = [w, h]` with `eventSizeAnchor: "center"`; `eventSizeAuto[id]` is the editor's measured picture | Event Editor › Size (W, H, Auto) | `editor/tests/event-marker-centre.test.cjs` |
-| A record's battle settings (reach, area, sight, Move range, Climb, how it fights, how a weapon fires, cooldown, an enemy's picture on the map) | `rrBattle` on the record, in `data/Skills.json`, `Items.json`, `Weapons.json`, `Armors.json`, `States.json`, `Actors.json`, `Classes.json`, `Enemies.json` ([BATTLE-MODES.md](BATTLE-MODES.md#a-records-battle-settings)); tags in its Note are also read | Database › the record's **Combat** section | `battle-tags-to-fields.cjs` (lists a project's tags, `--write` moves them into the records) |
-| An armor's grapple (reach, highest edge, uses, cooldown, what it costs) | `rrGrapple` on the armor in `data/Armors.json`: `{ range, height, uses, cooldown, cost: "move" \| "action", moveCost }` (absent while off) | Database › Armors › **Grapple** | `editor/tests/battle-climb-fall-grapple.test.cjs` |
+1. Open **Map Properties** and turn on **3D**. This adds `<3d>` to the map's note.
+2. Click **Build** in the toolbar. The **Build** bar opens over the 3D view.
+3. Shape the land with **Terrain**: raise and lower ground, paint grounds and roads, pour water, lay rivers.
+4. Lay walls, floors, doors and shapes from the Build bar's slots, or stamp a building from **Blueprint**.
+5. Paint plants with **Foliage** and place models with **Models**.
+6. Set the light and time of day with the **Lighting** tool.
+7. Save, then check the map with `validate-map.cjs` (see [Command-line tools](#command-line-tools)).
 
-`MapNNN.json` stays ordinary RPG Maker data. Everything 3D is in the
-sidecar `MapNNN.r3d.json`, so a project with no 3D maps has no sidecars.
+## Units and files
 
-The editor writes these files compactly: a sidecar or structure keeps one
-grid row or one piece per line, and database files one record per line.
-Any valid JSON reads the same; a generator may write whatever layout it
-likes, and the editor rewrites it compactly on the next save.
+A tile is one world unit. The bundled characters stand three tiles tall, so a tile is about 0.6 m. A storey is 5 tiles. Doorways are 3 cells wide (1.8 m) by default; a front door is usually 4 to 6. Heights are in tiles. Pieces sit on whole cells; models take fractional tile positions.
 
-In the editor, Database › Structures lists the structure files as cards.
-A structure's page has a floor plan beside a 3D view of it: pick a floor,
-paint rooms, floors, walls, doors, windows and stairs with the tools
-(Select picks pieces up to move, nudge, turn or delete; right-drag erases;
-Ctrl+Z undoes), and set **Floors** to stack more. The plan shows what the
-3D view shows: the rooms, the structure's own pieces and shapes, and the
-plans it is made of. **Roof** is Gable, Flat or Slanted (one slope, with
-the side it rises to); the style and **Roof pitch** act at once, and
-**Rebuild roof** lays the roof again over the top floor. The **Walls**,
-**Floors** and roof tiles show the material in use; a click opens the
-project's materials, the building wears each while the pointer is over it
-and keeps it on a click (the selection only, when pieces are selected).
-**Seen from above**, over the floor list, shows the whole building from
-the top: its roof, and what stands above the top floor. **Build** opens the structure's plot in
-the map's 3D view with the same Build bar the map uses, for anything the
-plan cannot paint. Opening Build expands the complete preview, including
-rooms, paving and nested buildings beside manually placed pieces. Saving
-keeps that expansion and its lights, screens, models, water, event markers
-and animation effects. Selecting or painting generated geometry in the
-floor plan also expands it into editable pieces, with Undo to restore the
-original description. The floor plan and map share tool-button rendering,
-icons and activation; their help remains visible below the controls. The Build bar's Blueprint slot, or Use on the map,
-stamps a structure; **Rebuild from plan** re-lays a stamped one from its
-file. The Blueprint panel shows each plan as a picture with its size, a
-Direction and a Size (×1 to ×4) to stamp it at, and **Move a building** (M)
-picks one up on the map with buttons for what the keys do: Turn (R), Remove
-(Delete), Nudge (the arrows; Shift for 5) and its Size.
+`data/MapNNN.json` stays ordinary RPG Maker data. Everything 3D goes in a sidecar beside it, `data/MapNNN.r3d.json`, so a project with no 3D maps has no sidecars. Buildings shared across maps live in `3d/Structures/`. [Where things live](#where-things-live) lists every file.
 
-The rules the engine applies to terrain, pieces and water (where the
-ground is, what blocks a step, how deep the water stands) are in
-`runtime/reactor_3d_world.js`, readable without three.js; the checks above
-run the same code the game does.
+The editor writes these files compactly (one grid row or piece per line, one database record per line). Any valid JSON layout reads the same, and the editor rewrites it compactly on its next save.
 
-An event's Size is its footprint, centered on the event: triggers, the action button and collision count every tile of it, and an even size's graphic stands on the tile edge at its middle. **Auto**, for an event that stands as a 3D model, takes the tiles the model's body covers at its model size and facing; typing a width or height sets it by hand (an event across a three-tile doorway). A map saved before 0.98.9 counts footprints from the event's tile right and down until it is saved in the editor.
+The rules for ground, pieces and water (where the ground is, what blocks a step, how deep water stands) are in `runtime/reactor_3d_world.js`, which runs without three.js. The command-line tools use the same code as the game.
 
-## Units
+## Shaping the ground
 
-A tile is one world unit. The bundled characters stand three tiles, so a
-tile is about 0.6 m. A storey (`PIECE_STOREY`) is 5 tiles. Doorways default
-to 3 cells wide (1.8 m); a front door is usually 4 to 6. Heights in the
-sidecar are in tiles; positions are cells (integers) for pieces and
-fractional tiles for models.
+A map's ground has two layers that add together: **terrain**, a height at every tile corner blended smoothly between, for hills and hollows; and **elevation**, a whole number per tile built as terraces with cliff faces.
 
-## Riding the Demo motorcycle
+Shape terrain with the **Terrain** brushes in the Build bar:
 
-North Haven (Map005) has five rideable motorcycles parked near its
-northwest corner, at **(20, 9)**, **(30, 9)**, **(21, 16)**, **(31, 17)**
-and **(22, 23)**, facing south. The Motorcycle entrance in the Reactor Room
-(Map001, event 24) transfers the player to **(25, 2)**, just north of them.
-Start a new playtest after changing the project data.
+- **Lower** digs no bank steeper than 0.7 tile per tile, so you can walk into anything it digs. A deeper hollow needs a wider brush. Untick **Keep banks walkable** for a moat, pit or canyon with sheer sides.
+- **Flatten** levels under the brush, along a **Line** (a level bed as wide as the brush) or over a **Rectangle** (a pad for a building). It levels to the height where the drag began, a height you type, or one taken from the ground with **Pick**.
+- **Radius** goes up to 32 and **Strength** up to 2.
+- **Dunes** raises wind-shaped ridges (**Wind direction**, **Ridge spacing**, **Height**).
+- **Rock** lays rock pieces (see [Laying pieces](#laying-pieces)).
 
-Walk beside the bike and press **Enter** (Confirm) to mount. **Up**
-accelerates, **Down** brakes and then reverses if held, and **Left/Right**
-steer. Press **Escape** (Cancel) to dismount; while moving, the bike brakes
-first and gets you off once it is slow enough and has room. **Enter**
-while seated interacts with nearby characters and keeps you aboard.
-Escape opens the menu normally once you are on foot; a separately bound
-Menu button still opens it while riding. The existing Jump control
-(**Space** by default) hops the bike.
-These are the Demo's default keyboard bindings; custom Confirm, Cancel, movement
-and Jump bindings also apply. The motorcycle uses the existing driving
-physics, rolling wheels, rider pose and save persistence. North Haven
-uses the supported third-person camera. The seat label and hint strip
-are not implemented yet, so no on-screen Ride instruction appears.
+Keep slopes under 0.75 tile per tile wherever characters must walk.
 
-The vehicle type names the Ninja model, sized to fit the starting party.
-The model sidecar binds its wheels, seat, hands, feet and carved Steering
-part. The Demo's bikes are Starting Positions of the Motorcycle on the
-Vehicles page (the five at North Haven and one on Open Road: Forest); the
-vehicle system supplies their model and boarding behavior. The old Reactor
-Room event remains an entrance, separate from the rideable bike.
+**Steep ground.** On a shaped map the floor material is laid from the sides where the ground leans, so slopes do not streak, and past a set angle it turns to rock. Set this in **Build bar › Terrain › Ground › Whole map › Steep Ground**: the material (or **None**, which turns off the other two), **Tint** and **Starts At** (the angle). Match the tint to your rock pieces so terrain cliffs and rocks blend.
 
-## Authoring vehicles
+**Room and sky.** The room around the map (its height and its floor, wall and ceiling pictures from `img/parallaxes`) and the drifting sky over it are set in **Build bar › Terrain › Room and Sky**.
 
-To author a vehicle, open **Database → Vehicles → + Add Vehicle**,
-choose its kind and image. The image control starts in 2D; check **3D**
-to choose a model with the shared model picker. Switching back retains
-the previous assignments. Adjust movement and handling as needed. In
-**Starting Position**, click the location button, choose a map and tile
-with the shared map picker, then choose the facing. A 3D map stands in the
-picker (drag to turn, right-drag to move, scroll to zoom, click the place);
-**Top Down** is the flat view. The vehicle appears in both editor views
-without adding an event to the map: its orange marker covers its Length along
-the way it faces (one tile for a 2D vehicle), and the map's Events list shows
-it below the map's own events under **Vehicles (Database)**, named by its
-entry and row ("Vehicle 1 · Motorcycle · Unit 3"). Drag it on the map, in the
-2D or the 3D view, to move where it starts: the Database is written when it is
-dropped, and Undo puts it back. Double-click it, or its row, to open its
-Vehicles entry. Vehicle starting coordinates follow anchored map resize offsets.
+### Ground types
 
-**Several of one vehicle.** Starting Position is a list: **+ Add Another** adds a copy of the vehicle with a starting
-position and facing of its own, and **Delete** takes a row away (the first row's vehicle is replaced by the next
-one's; with no other row it is left unplaced). Each copy is a vehicle of its own
-in the game (its own place, condition and equipment) and is named in commands as "Motorcycle 2". In the file a
-copy is an entry of the record's `copies` (`{ id, startMapId, startX, startY, startDirection }`); its identity is
-`0:<vehicle ID + 10000 * (id - 1)>`, the first copy's `0:<vehicle ID>`.
+The room's floor is the map's own ground. Ground types paint others over it (sand, dirt, snow, alien grounds), up to 64 per map. Types that share a material share its picture on the GPU, so extra tints and scales cost almost nothing.
 
-**Where the rider sits.** In **Database → 3D Models**, choose **Vehicle rider** in the **Rig** tool's list: five dots,
-Seat, Left and Right grip, Left and Right footrest. Drag them onto the model (a side's twin mirrors) and
-**Save rider**. They are `model.json` › `vehicle` › `seats[0]` (`seat`, `handL`, `handR`, `footL`, `footR`, each
-`{ "at": [x, y, z] }` in model space). A model with none is seated by its shape and kind.
+Open **Build bar › Terrain › Ground**:
 
-**Followers ride too.** When the leader gets on a ground vehicle on a 3D map, each follower in the line takes the
-nearest free vehicle within 20 tiles and rides behind in line, along the leader's own path; a follower with none
-near rides unseen, as before. They go with the leader over borders and through transfers, and when the leader
-gets off each vehicle is parked where it stands. A follower under an order, or hidden, takes none.
+- **Paint** or **Erase**. **+ Add** makes a ground from any material or a preset.
+- **Edit this ground** changes its material, **Tint**, **Scale** and **Nothing grows here** everywhere it lies.
+- **Radius**, **Strength**, **Soft edge** and **Coverage** set the brush. The **Draw** card paints under the brush, along a **Line**, or over a filled or outlined **Rectangle**.
+- **Level the ground under it** (off by default) flattens a filled rectangle at its own height, or smooths a line or stroke as a road does, in the same undo step.
+- **Whole map** has **Fill the whole map** and **Fill where…** (by height, slope, nearness to water and a patchy edge).
 
-**Set Vehicle Location** lists Boat, Ship, Airship, every vehicle of the Vehicles page, copies included, and the
-vehicle events of the map being edited (stored as `<mapId>:<eventId>`), and moves the one chosen to any map: on its
-map it is put on the tile, and it leaves or appears as the command says. A vehicle event the game has not read yet
-(its map not entered since the game began) can be moved on its own map only. A ridden vehicle is not moved.
+Later types lie over earlier ones. Borders wander, and half-strength paint reads as patches. On slopes a ground turns to steep-ground rock. A rock capped with `"ground"` wears the type painted under it.
 
-Confirm boards nearby vehicles; Cancel brakes and dismounts. A ground vehicle is ridden into water: where the water is deeper than it wades (`handling.wade`, 0.45 tiles) the ride is over, its rider is left in the water on foot (swimming where it is deep) and the vehicle goes down to the bed and stays there, on that map, until someone moves it. The player gets it back by boarding it where it lies (wading to it, or diving down to it with Dash where it is deep) and walking it along the bed: under water it moves at a walk with its engine silent and cannot jump, and it runs again once the water is no deeper than it wades. Cancel under water leaves the rider in the water and the vehicle where it is. It comes out only where the bed leads out: a lake with cliff banks all round keeps it. `ReactorVehicles.sunk(vehicle)` asks, `setLocation` moves it, and `vehicleSink` is said on the runtime's event feed. Event commands
-**Get On Reactor Vehicle** and **Get Off Reactor Vehicle** remain in the
-**Reactor** tab; Get On chooses its vehicle from a list: the nearest one, this
-event (when it is a vehicle), the Boat, the Ship or the Airship, a vehicle of
-the Vehicles page that is placed or named, or a vehicle event of the map (stored as `nearest`, `this`,
-`boat` / `ship` / `airship`, `0:<number>` or the event's number). Stock RPG Maker vehicle
-commands retain their existing meanings.
+**Biome** sets a map's ground, cliff tint, plant colors and water together; its switches can leave existing plants, water or cliffs alone. **Save this map's look as a biome…** stores the current look in `data/Biomes.json`, listed under **Your biomes**, each with a button to remove it.
 
-**An event as a vehicle.** In the Event Editor's top band, **Vehicle** makes the event a vehicle of the Vehicles
-page (`rrVehicle: { type, yaw }` on the event; **None** takes it away), and **Heading** sets the way it faces. The
-event then stands on the map as that vehicle: a page that gives it no picture or model wears the vehicle's own
-(the page's Image shows it, with 3D ticked), OK boards it, and an event that has commands of its own is boarded by
-Get On Reactor Vehicle so its commands still run. Place one the way any event is placed, in the 2D or the 3D map
-view. This and a Starting Position are the two ways a vehicle comes to be on a map; each event is a vehicle of its
-own, so do not give one vehicle both.
+### Roads and paths
 
-A ridden vehicle travels with the player on a Transfer Player command.
-Once parked, it stays on that map until the player returns. Its starting
-placement stays absent while it is elsewhere, and its identity, position
-and condition survive saving and returning. Legacy event self switches
-keep their original identity. Transfers to
-maps that do not support riding carry and park the vehicle at the arrival
-position and put the player on foot. Vehicles support both 2D and 3D maps;
-assign a character sprite for use in 2D. 2D looping maps are supported;
-3D looping maps and first-person 3D maps remain unsupported. **Rideable**
-and **Movement** determine whether and where a type can be ridden, rather
-than a fixed scenery restriction on its kind.
+In **Build bar › Terrain › Path**:
 
-A vehicle can optionally use an existing **Class**, initial level and
-starting equipment. The class supplies parameter curves, learned skills,
-traits and weapon/armor type permissions. Vehicles also have their own
-traits and learnable skills. Equipment uses the same rules as Actors: the
-class's **Equipment Slots** say which slots there are (see
-[Class equipment slots](#class-equipment-slots)), and
-**Traits → Equip Weapon / Equip Armor** allow item types. On a class with
-no slot list, **Seal Equip** disables a slot and **Slot Type → Dual Wield**
-supplies a second weapon slot. Configure class traits when a class is
-assigned; without a class, configure the vehicle's own traits. Vehicle
-traits also supplement its class permissions. **Types** supplies the shared equipment, weapon and
-armor categories. Each placed vehicle has independent health, equipment and active
-states; these use the existing battler rules and save data. There is no
-in-game vehicle equipment menu.
+1. Choose **Brush** (drag along the way), **Line** (drag end to end) or **Curve** (click points; the road bends through them). Finish a curve by clicking the last point again, pressing **Enter** or clicking **Lay road**. **Backspace** (**Take off last point**) steps back; **Esc** (**Cancel**) drops it.
+2. Choose its **Surface**: any material with a tint and scale, a quick pick (Dirt road, Cobblestone, Gravel path, Sand path, Paving), or one of the map's grounds.
+3. Set its **Width** in tiles and a soft or crisp edge.
 
-**Rider.** **Automatic** draws the rider on the seat when the vehicle's model
-places one (3D Models → Rig → Vehicle rider), else as the vehicle's type
-keeps its rider (a tank, an airship and a shuttle keep theirs inside). **On
-the seat** and **Inside the vehicle** decide it outright. Followers on
-vehicles of their own are drawn whichever it is. A figure whose rig has no
-hips, arms and legs by name stands in the seat instead of sitting.
+A road follows the ground over hills. Each new look becomes a bare ground type the first time you use it, and roads already laid keep their look. **Level the ground under the road** (on by default) smooths the ground along the road and flattens it across, easing back into the hills at the edges; **Ctrl+Z** undoes road and levelling together. The **Eraser** removes a road, and **Ground** changes its look.
 
-**Fighting from a vehicle.** A Tactical battle keeps the party on its land
-vehicles. A mounted unit moves the vehicle's range (the vehicle's or its
-class's `<move: N>` note; else 0.4 tiles for each tile a second of top speed,
-from 4 to 12), climbs nothing, and has **Dismount** in its menu; a unit on
-foot beside a free vehicle has **Mount**. Getting on or off is the unit's
-move for the turn. On the battle screen (Classic) the party stays aboard, and
-in a Battle Room each rider sits on its vehicle. In both, a vehicle with a
-class, traits, skills or equipment fights too: **Attack** asks whose attack
-it is to be when the vehicle can attack, and the vehicle's skills are listed
-after the rider's own under the vehicle's name, with its MP and TP. What the
-vehicle does uses its own strength, MP and TP. A rider's own attack is made
-with the weapon in hand; in a Battle Room one who goes up to the target
-leaves the vehicle for the strike. When a Tactical battle ends the leader
-rides on and anyone who got off takes the nearest vehicle again; if the
-leader ends it on foot, every vehicle stays where it stands. Action and
-First Person battles, and a boat or an aircraft in a Tactical battle, put the
-party on foot.
+For a road of floor pieces, use **Build › Floor** with a **Size** up to 9×9, or one slab of any size from **Shape › Box**.
 
-**A vehicle in the line of fire.** A rider and its vehicle are two in one
-place. An action for one target lands on one of them: the player is asked
-which when it is theirs to aim (a heal, a revival), and the other side
-strikes whichever has the lesser share of its HP left (the rider at a tie).
-An action for an area lands on both. A rider kept **Inside the vehicle** is
-behind it: the other side's actions land on the vehicle until it is wrecked.
-A vehicle at 0 HP is a wreck: its rider is put on foot beside it, nobody
-rides it, and a revival brings it back. After a battle that is won a wreck
-stands again at 1 HP, unless System 1 › Battles turns off **The fallen get up
-after a win**; **Recover All** for the entire party mends the party's
-vehicles on the map. A unit's panel shows its vehicle's HP under its own, and
-on the map the vehicle's bar sits over its rider's.
+## Water
 
-**The fallen.** One of the party who falls in a battle goes to the ground
-and lies there until brought back (out of the saddle, if riding); in a
-Battle Room a fallen actor lies where it stood. An enemy on the map falls
-and lies a moment before it fades; on the battle screen it goes as its
-Collapse setting says.
+### Ponds and lakes
 
-The Vehicles page also edits the original **Boat, Ship and Airship** in
-System.json. They retain native movement and RPG Maker event commands;
-optional model, class, equipment, trait and skill settings use a Reactor
-extension on each original record. Their native starting positions remain
-in **System 1**, without duplicate position controls in Vehicles. Custom
-vehicle positions use the Vehicles entries; no map selected leaves them
-unplaced. Starting positions apply to new games; saved parked positions
-continue to take precedence. Additional Reactor vehicle types
-use an optional file, so projects without them need no extra catalog.
-Database Cancel restores vehicle records and class trait edits together.
+Lower the terrain, then pour water into the hollow with **Build bar › Terrain › Pour**. The slope at the rim is a beach.
 
-**Sound** groups optional Idle, Acceleration and Slowdown loops from
-`audio/bgs` with the vehicle BGM. Engine loops use independent buffers and
-BGS volume, so map ambience continues playing; missing acceleration or
-slowdown clips use Idle. Their pitch and volume follow driving speed.
-The existing `sounds.engine` SE remains a legacy idle fallback. Choosing
-None for Idle clears that fallback. BGM with no selection leaves game
-music alone. **Effects** folds away optional SEs; native Boat, Ship and
-Airship support Start and Stop, while Reactor event vehicles also support
-Impact, Landing, Scrape and Skid.
+- Water up to the swim depth (2.2 tiles by default) is waded on its bottom.
+- Deeper water is swum. Swimmers enter from the bank or by falling in, and climb out onto a bank no more than a step above the surface.
+- With swimming off, water deeper than 0.45 tile cannot be entered.
 
-For model preparation, these tools use the runtime's own fit and standing
-checks. `make-vehicle.cjs --fit` creates the type and fits the rider;
-`carve-part.cjs` separates steering geometry when the model needs it;
-run `make-vehicle.cjs --id N --reguess` after carving to attach the hands
-and steering control to that part. `place-vehicle.cjs` places it on a map.
-All support `--check` to inspect a proposed change before writing.
+The runtime animates waves, tints the water by depth and fades it at the shore. **Pour** and **River** show and set the liquid they lay: kind, color and image (any material). **Look** sets the same, or with a sheet selected changes that sheet. Reflection, gloss and tint settings make water mirror the world; mercury is `reflect: 1, gloss: 0.92, tint: "#d8dde3"`.
+
+A pond selected in **Look** has a **Level**. Lower it for a shallow pond (it refills from its deepest cell), or click **Fill to the rim** for the highest level it holds before it spills.
+
+### Rivers and waterfalls
+
+1. Choose the **River** slot and click along the course, upstream first.
+2. Double-click or press **Enter** to lay it. **Esc** drops the course; **Backspace** (**Take off last point**) steps back.
+3. Set **Width**, **Depth** (below the surface) and **Flow** (0 still to 4).
+
+The river starts a little under the ground at its first point, or at the level of a lake it starts in. It follows the ground downhill, never up, falls where the ground drops, and ends at the level of a lake it runs into. One undo removes the river and its channel. The channel only lowers the ground, so rocks and pieces in its way stay: lay the river first, or clear its course.
+
+In the game the water runs downstream, faster and whiter where it drops, clear over shallows and dark where deep. A stretch dropping more than a tile per tile is a waterfall, with a falling curtain, foam, spray and mist; it can be gone down but never swum up. A river carries a swimmer downstream while they are not stepping, and a wader too where it runs fast. Where a river meets a lake, the lake draws the water.
+
+## Foliage
+
+The Build bar's **Foliage** group paints plants and sets the wind. Each stroke is one undo step.
+
+- Paint a kind with a brush (size, strength, density); **Erase** thins it.
+- Click to stand a bush, or drag to scatter bushes.
+- The **Color** card (Color, Tips, Glow, petals or mixed shards, palette colors) and **Shape** card (Height, Thickness, Lean, Variety; a bush's Size and Tall or squat) set what you paint next. Plants painted with a new look form a layer of their own, so existing plants keep theirs.
+- **Recolor** brushes the look in hand onto growing plants. **Pick** takes the look of plants you click. **Whole map › Recolor everything** recolors every plant from a palette.
+
+The kinds are grass, flowers, ferns and reeds, plus three alien kinds: **bulbs** (a lit globe on a stalk), **tendrils** (curling fronds) and **crystals** (shards no wind moves; the only kind that grows on bare ground). Any kind can glow, showing its own color whatever the light.
+
+Plants follow the terrain. Nothing grows where a piece or rock stands, under water (reeds stand in water up to about 0.9 tile deep), or on steep ground. Bushes 1.4 tiles wide or more block the cells they cover. Walkers bend the grass. Density thins with distance, more on weak graphics, and plants are left out of reflections.
+
+## Building with pieces
+
+Pieces are the 3D tileset: walls, floors, stairs, doors, windows, fences, ladders, rocks and free shapes. They are laid in the Build bar; the flat map shows them as a plan.
+
+### Laying pieces
+
+Each slot shows its key (**1** to **0**; **X** for the Eraser). A click lays one piece. The **Draw** card says what a drag does:
+
+- **Brush** lays a piece on every cell it passes.
+- **Line** lays a straight run.
+- **Rectangle** (or any **Ctrl**-drag) lays a rectangle: **Auto** fills it with floors, blocks and roofs and lines its edge with everything else, so walls make a room; **Filled** and **Outline** choose directly.
+
+A line of wall, glass or block off the grid's axes is one **Straight** wall (a turned box a tile thick) or **Stepped**, a staircase of cells. A ladder or stair in hand is laid whole at the height its **Size** card says, on every cell of a line or rectangle.
+
+**Height off the ground (Z)** (**−**/**+**, or **Q**/**E**) sets how many tiles above the ground the next piece goes. The bottom bar calls it **Placement height**; it is an offset, not a storey number. With a selection it raises and lowers the selection. A placed piece's **Position** card shows its tile (X, Y) and height (Z) to type or step. Typed numbers apply at your next click on the map.
+
+The **Size** card sets the height of a wall, glass, pillar, doorway, window or fence, in hand, placed or across a selection. A floor's Size goes to 9×9.
+
+**Openings.** Point a **Window**, **Doorway**, **Glass** or **Door** at a wall and it replaces that piece of wall, keeping its material, building and height. A window goes where you aim (on a wall taller than a storey, the wall below stays); a doorway goes in from the wall's foot; a door brings a doorway as wide as itself. Openings face out of the building whichever side you lay them from, and a drag along a wall puts one in each piece. In a slanting wall the wall is cut either side and the sill, header and pane turn with it; a doorway there must be at least two tiles wide, and door leaves hang only in walls along the grid. Point a **Wall** at an opening to wall it up.
+
+**Fences** join their neighbors: rails run to each neighboring fence, to a wall, pane or pillar a run ends against, and to a diagonal fence when neither cell between is fence. A run turns its own corners, and a fence laid by a drag turns to the way it runs.
+
+**Rocks.** Cliffs are rocks side by side and stacked. A drag lays a row and a **Ctrl**-drag fills an area; each rock varies a little unless **Vary each rock** is off. All rocks on a map melt into one craggy mass with nearly flat tops.
+
+**Shapes** (box, cylinder, dome, arch and others) turn with **Direction** and step **Bigger** or **Smaller** (**]** and **[**). A placed shape's **Handles** card shows all its handles, or only arrows, rings or size cubes.
+
+### Selecting, moving and erasing
+
+- **Select** picks pieces up to move, nudge, turn or delete. A selection has **Duplicate** (**Ctrl+D**), **Turn** and **Remove**. **Escape** with nothing selected leaves Build.
+- **R** turns the piece in hand. A right-click removes a piece; a right-drag turns the view, and **Shift**-drag or the middle button moves it.
+- The **Eraser** has its own Draw card and an **Only** choice (Walls and openings, Floors and stairs, Roofs, Shapes, Rocks): take the roof off a house, or the walls and keep the floor.
+- **Tint**, under the material, colors one piece, a part or a selection.
+- Changing the height of a selected building lifts each storey's floors, the storeys above and the roof.
+
+The bar warns when a stair's foot is laid against a wall.
+
+The map bar's **Floors** list shows the 3D view up to a floor (5 tiles each), as the game cuts away the roof over the player. It lists as many floors as the tallest piece reaches. While you build, the cut follows your level.
+
+### Materials
+
+A material is a tileable image in `img/materials`, picked from the Build bar's swatches. **Your own picture…**, the last tile of any material picker, copies an image from your computer into `img/materials`, with its `_normal` and `_rough` companions if they are beside it.
+
+A material can have a normal map, a roughness map and settings ([Material files](#material-files)). Pieces, rocks and terrain cliffs then take relief from the map's sun and a sheen where the roughness map is dark.
+
+Materials named `Glass…` draw see-through. Materials named `…Glow` draw lit from within; without an image they shine a color from their name (`LampGlow` warm, `ForgeGlow` orange, `ScreenGlow` cyan).
+
+### Doors and window frames
+
+The **Door** slot hangs a door in the doorway you click; a run of doorways gets one door across it. Set **Width** (the opening it cuts) before placing it. The **Door** and **Window** cards set every field in [Door and window fields](#door-and-window-fields), including a door's **Casing** material and a window's **Frame**.
+
+How doors behave:
+
+- An **auto** door opens for whoever walks up (player, followers, events) and shuts behind them. It notices a walker early enough, by their pace, to be clear before they arrive.
+- An **action** door opens and shuts with the OK button, and shuts itself a while after everyone has gone.
+- A **locked** door stays shut until its switch is on or the party holds its item (which unlocks it for good), then acts as auto. With no lock set, only a script unlocks it. OK at it, or walking into it, rattles it; OK also shows its message.
+- A leaf never sweeps through anyone: it stops short, opens the other way when that side is clearer, and waits to close while anyone stands in the doorway.
+- A shut door blocks like a wall; an open one is a threshold. In the editor no door is ever shut against a walker.
+- Sounds fade with distance and pan with the camera.
+
+A script reaches a door on the player's map by piece id or tag:
+
+```js
+Reactor3D.Doors.open("inn.front");   // also close, lock, unlock, isOpen, isLocked
+```
+
+Locks are kept in the save; open and shut are not. A map entered by transfer or a loaded save has its doors shut, except one the leader stands in. Back from the menu or a battle on the same map, doors are as they were left. The runtime sends `doorOpened` and `doorClosed` ([Runtime events](RUNTIME-EVENTS.md#dooropened)).
+
+A window can wear a frame with small panes, a sash bar or an arched head, plus shutters and a flower box. Framed windows side by side at one level and facing form one window, with one sill and one pair of shutters.
+
+### How characters move on 3D maps
+
+- A character stands on top of the lowest stack it can reach, so a floor over a room is a ceiling from below and a floor from the stairs.
+- It walks up a rise of up to 0.75 tile. Anything higher blocks, which makes a wall a wall and a stair a stair. A stair climbs one tile per cell, so a storey takes five stair cells. Two ramps in a row are a slope.
+- A doorway is walked through at its own level. A shape blocks the cells its solid part covers; a tube, ring, arch or tunnel blocks only its walls. A raised rock is walked under.
+- It jumps onto anything up to its jump height plus 0.75 (2 tiles by default).
+- It mantles a ledge up to its jump height plus its reach (4.25 tiles by default): press Jump while walking into it.
+- It climbs or steps down a low ledge of the ground (a bank, terrace or pond rim) up to **Height climbed by walking** (1.5 tiles by default) by walking into it for a moment.
+- A top it climbs onto must be level, with three tiles of room above and nothing over the climber. Railings, ridges and pillars are not places to stand.
+- Gable roofs (45°) and slanted roofs can be walked; steeper ones cannot. Mantle onto an eave by pressing Jump a step or two before it. A one-storey eave is reachable from level ground; a two-storey one needs a `ladder` (one piece per level, turned to the wall) or something to climb from.
+- Party members walk off an edge when the fall is no deeper than the safe fall (6 tiles by default). Deeper drops, and ground cliffs taller than the height climbed by walking, take a Jump.
+- An event with `<climb>` in its note hops or mantles ledges on its route.
+- In third person the camera rides over the roof the player is on, never inside it. Events more than three tiles below the player are not shown through the floor under them. In first person nobody is shown through a wall.
+
+The map bar's **Passage** tick marks every side of every reachable place in the 3D view and labels the tile under the pointer (**Walk**, **Hop**, **Mantle**, **Climb ladder**, **Drop** or **Blocked**, with the height and the reason for a block). Scripts can ask the same with `ReactorPhysics.edge(mapData, x, y, d, height)`, which returns `walk`, `ladder`, `hop`, `mantle`, `climb` (a battler up a wall), `drop`, or `blocked` with a reason.
+
+Settings are in **Database › System 2 › Physics (3D maps)**: **Climb onto ledges within reach**, **Reach above a jump**, **Climb low ledges by walking into them** and **Height climbed by walking**. **Map Properties › Physics** overrides them for one map.
+
+In a Tactical battle a mantle costs 2 move and a ladder 1 plus 1 per 2.5 tiles climbed. With **Battlers climb walls without a ladder** on, a battler climbs walls up to **Highest wall climbed** (6 by default) at **Climb cost** per tile (0.75 by default), never less than 2.
+
+## Structures
+
+A structure is a building saved in `3d/Structures/` and stamped onto any map. It is either **built** (the pieces themselves) or a **plan** (rooms, doors and stairs, from which the pieces are worked out; see [Structure plans](#structure-plans)).
+
+### Building a structure
+
+**Database › Structures** lists structures as cards. A structure's page has a floor plan beside a 3D view:
+
+- Pick a floor and paint rooms, floors, walls, doors, windows and stairs. **Select** picks pieces up; a right-drag erases; **Ctrl+Z** undoes. **Floors** adds storeys.
+- **Roof** is **Gable**, **Flat** or **Slanted** (one slope, with the side it rises to). Style and **Roof pitch** apply at once; **Rebuild roof** lays the roof again over the top floor.
+- Click the **Walls**, **Floors** or roof tile to choose a material. The building previews each one under the pointer and keeps it on a click (only the selection, if pieces are selected).
+- **Seen from above** shows the roof and anything above the top floor.
+- **Build** opens the plot in the map's 3D view with the full Build bar, for anything the plan cannot paint. **Save** writes the file.
+
+Opening **Build** on a plan, or selecting or painting its generated parts in the floor plan, turns it into editable pieces (rooms, paving and nested buildings included). **Undo** restores the plan. Saving keeps the pieces along with lights, screens, models, water, event markers and animation effects.
+
+### Stamping a structure
+
+- The Build bar's **Blueprint** slot stamps a structure where you click. Each shows as a picture with its size, a **Direction** and a **Size** (×1 to ×4). **Database › Structures › Use on the map** does the same.
+- **Move a building** (**M**) picks one up: **Turn** (**R**), **Remove** (**Delete**), **Nudge** (arrows; **Shift** for 5) and **Size**.
+- A box dragged round a building in Select selects all of it.
+- **Rebuild from plan** lays a stamped building again from its file.
+
+A stamp levels the ground under the plot and moves placed models off it (the bar says how many). Turning or scaling a stamped building rebuilds it from its plan. **Editing a stamped building by hand detaches it from its plan:** your edit stays and it still moves and turns as one, but it can no longer be scaled.
+
+### Saving what is on a map as a structure
+
+1. In **Build › Select**, click a piece and choose **Select whole building**, or double-click it. A stamped building selects its whole group; a hand-built one every loose piece touching it, rocks aside (clicking a rock selects the rocks touching it). Or drag a box on the ground.
+2. Choose **Save as structure…** and name it. Tick **Bring the events inside as its people** to include the events in the box.
+3. It is written to `3d/Structures/<Name>.json` with a `.png` picture, and appears at once in **Database › Structures** and the Blueprint slot. A name already taken asks before replacing.
+
+It holds the selected pieces and what stands in the box they cover: lights and screens (not the sun or a light carried by a character), placed models, water wholly inside the box, the events if chosen, and your note. Foliage is not saved. A stamp of it levels the ground, sets the water at its height above that, and ties models and water to the building so they move, turn and go with it.
+
+**Make the selection one building of it** turns the original into a stamp of the new structure (one undo step), so **Rebuild from plan** follows later edits of the file.
+
+## Beyond the border
+
+**Build bar › Terrain › Beyond the Border** sets what is seen past a 3D map's border. Nobody walks there. The styles are **Continue** (the border's heights carried out into hills), **Ocean** (a shore and water to the horizon), **Mountains**, **Plateau** (the edge drops to a far floor), **Void** (a floating island with a rock underside) and **Nothing**.
+
+Set **Distance** (or **Automatic**) and **Hills**. **Advanced** gives each side its own style and sets the **Seed** and the numbers the chosen styles use. A style picked after Nothing keeps the map's earlier settings. The land wears the room floor and the ground painted at the border. On weak graphics the panel says how far that computer shows. A map with no floor shows nothing past its border. The **Surroundings** tick in the map view hides it.
+
+### Neighboring maps
+
+A neighbor is a map past one side of this one, entered without a break. Set it in **Beyond the Border › Neighboring Maps**, one map per side, on a 3D or 2D map. **Shift (tiles)** is the tile of this map the neighbor's first tile lies against; the 3D view shows the neighbor past the border and moves it as Shift changes. Saving writes the way back into each neighbor whose facing side names no map; to make a one-way border, clear or change the way back on the other map.
+
+In the game:
+
+- The maps past the borders load in the background and are built in place of each side's style: ground, pieces, rocks, water, plants and models. So are the maps past those, so two maps out stand in every direction (three toward a side the party is within 48 tiles of; eight at most). Nothing on the horizon pops in.
+- Crossing a border continues in the other map with no fade. The party, a ridden vehicle, its speed and the camera carry over.
+- Where two neighbors' outer lands meet, each eases over 40 tiles into shared hills. A neighbor shorter than the side leaves this map's own land along the rest.
+- Only the map being played runs events. A neighbor's events shown as models within 48 tiles of the border stand still until it is crossed; its other events and its lights wait until it is entered, so maps of one world should share a sun and ambient light.
+- A border reached before its neighbor is ready (a teleport, or a map still loading) is crossed with a fade onto the nearest standable tile.
+- With the mouse, click the border tile the player stands on, facing out.
+- `Reactor3D.Neighbors.enabled = false` crosses every border with a fade and shows each side's own style.
+
+On 2D maps the neighbor is entered with the usual fade. The game's view goes half a screen past the side and draws the neighbor's ground (not its events); the editor's 2D view does the same, dimmed and read-only.
+
+For borders that read as one world, give both maps the same height along the shared border (each border corner of the terrain grid belongs to both), carry roads and painted ground across, and keep trees, rocks and buildings a few tiles back. The Demo's Open Road (maps 8 to 12) is five maps built this way, joined to North Haven's east side: ride out by the east lane, or enter from the Reactor Room.
+
+### Maps above and below
+
+**Beyond the Border › Above and Below** puts a map under this one, over it, or both. Choose the map, then set:
+
+- **Space between (tiles)**: 0 by default. At 0 the lower map's top (its room height) sits one tile of floor under the upper map's ground at the first opening, wherever that ground is; on a hilltop the room lies inside the hill. A larger number moves the maps apart.
+- **The first opening comes out at** (**Across**, **Down**): the tile of the other map the first opening leads to, which places the two maps. Type where the party should land. With no opening yet, **Across** and **Down** say which tile of this map the other map's top-left tile lies under.
+
+**Openings** are rectangles of this map's tiles (**Across**, **Down**, **Width**, **Height**) with no ground between the maps: a hatch or a stairwell. Inside one, the upper ground and lower ceiling are not drawn, and what is stood on is the map below. With nothing there the player falls; with a stair or ladder built below, as tall as the grounds are apart, the player steps onto it and walks down. An opening not over the other map leads nowhere.
+
+Once the other map is built through an opening, the player passes into it with no fade, the map left behind stays in view, and the party follows. Before then, and without an opening, it is a transfer with a fade.
+
+**Lining of the openings** is what the shaft walls wear: the lower room's walls (default), its ceiling, or **None** (open). A larger Space between makes a longer shaft.
+
+**A ladder through an opening** is built in the map below, tall enough to reach the upper ground: the room's height plus 1 with Space between at 0 (the Demo's Reactor Room is 25 tall and its ladder 27). It is one ladder in both maps. A player who walks or jumps onto its tile from above takes hold and climbs down; a tile of the opening with no ladder is a fall.
+
+In the editor each opening is outlined in both views (blue down, yellow up). The 3D view draws the shaft, cuts the ground, and shows the other map as last saved: all of the map below, and of the map above what lies within 3 tiles of an opening. The 2D view names the map an opening leads to. The **Surroundings** tick hides the other map.
+
+Without an opening, height decides. **Down:** a pit deeper than half the distance between the grounds drops the player into the lower map on the matching tile. **Up:** a ladder or stair reaching half that distance brings them up into the upper map on the matching tile.
+
+Fall damage counts the whole drop, so a fall into a tall room can knock the party out. Give the drop a stair, ladder or water, or turn fall damage off for the map.
+
+Saving keeps both maps in step: a map set as Below gets this one as its Above, with the same openings.
+
+## Time of day
+
+The map's ambient light sets the time of day, and a sun follows it. Use the **Lighting** tool's **Day**, **Dusk** and **Night** presets.
+
+- At dusk the sun sinks to 18 degrees and turns amber. At night it becomes a dim, pale-blue moon, as high as the sun, that still casts shadows.
+- With a sky image, the sky and shiny reflections darken and tint with the time.
+- Lamps, fires and Glow materials keep their own light. Indoor maps (no sun, no sky) are unchanged.
+- Untick a sun's **Follows time of day** to keep its light fixed.
+
+A sun is directional: its position and radius set how far its light reaches, and its yaw and pitch aim it like a spotlight (yaw 0 shines south; pitch −40 shines down at 40 degrees). A level sun (pitch 0, as the Sun preset makes it) stands 50 degrees up, and at yaw 0 it shines mostly east, so shadows fall to the side in views facing north or south. The brightest sun casts shadows around the player; shade also loses part of the ambient, so it reads clearly but never goes black.
+
+## Event size
+
+An event's **Size** (Event Editor › **Size**: W, H, Auto) is its footprint, centered on the event. Triggers, the action button and collision count every tile, and an event of even size stands on the tile edge at its middle. **Auto**, for an event shown as a 3D model, takes the tiles the model covers at its size and facing. Type a size by hand for, say, an event across a three-tile doorway.
+
+Maps saved by older versions count footprints right and down from the event's tile; the editor converts them when it opens them.
+
+## Character and face sheets
+
+### 8-direction character sheets
+
+A file in `img/characters` whose name contains `[8D]` (for example `$Hero[8D].png`) is cut as eight blocks of 3 × 4 frames, whatever its `$` says. Block 0 walks (rows down, left, right, up); block 1 holds its diagonals (down-left, down-right, up-left, up-right); block 2 is the dash and block 3 its diagonals.
+
+A character set to block 0 dashes on block 2 and uses the block to its right for diagonals; blocks 2 and 4 do the same. Blocks 1, 3, 5, 6 and 7 show as picked. The player, followers and events all use it; the player steps diagonally when **Database › System 1 › Options › Diagonal movement** is on. Sheets without the tag are cut as in MZ. **Forge › 3D Character Builder › Export Sprite Sheet** makes one.
+
+### Face sets with frames
+
+A file in `img/faces` named with its frame count, `Name[4F].png` (or `Name[F4]`), holds each of its eight faces that many frames wide. With four frames the sheet is 16 faces across and 2 down; frame k of face i is in column (i % 4) × 4 + k. This follows **Database › System 2 › Multi-frame Sheets ([NF])**, on by default.
+
+**Show Text** has a **Frames** choice under the face, shown only for such a picture:
+
+- **Talk** (default): the mouth follows the message's letters at the pace of speech, shut for spaces, punctuation and m, b, p, widest for a. Frame 0 is the mouth at rest, the last frame widest.
+- **Play once**: plays the frames when the face appears and holds the last, for a face that sweeps into an expression.
+- **Loop** and **Still**.
+
+Other windows, custom interfaces, the battle HUD and the editor's pickers show the first frame. A plugin that draws faces its own way will cut such a sheet wrongly. The 3D Character Builder makes these sheets ([Faces with frames](CHARACTER-BUILDER.md#faces-with-frames)).
+
+## Vehicles
+
+### Riding the Demo motorcycle
+
+North Haven (Map005) has five rideable motorcycles near its northwest corner, at **(20, 9)**, **(30, 9)**, **(21, 16)**, **(31, 17)** and **(22, 23)**, facing south. The Motorcycle entrance in the Reactor Room (Map001, event 24) brings the player to **(25, 2)**, just north of them. Start a new playtest after changing project data.
+
+With the default keys:
+
+- **Enter** (Confirm) beside a bike mounts it. Seated, Enter talks to nearby characters.
+- **Up** accelerates; **Down** brakes, then reverses if held; **Left** and **Right** steer; **Space** (Jump) hops.
+- **Escape** (Cancel) brakes and dismounts once slow enough and there is room. On foot it opens the menu; a separately bound Menu button opens it while riding.
+
+Your own Confirm, Cancel, movement and Jump bindings apply when set.
+
+The bikes are Starting Positions of the Motorcycle type on the Vehicles page (the five here and one on Open Road: Forest). The type uses the Ninja motorcycle model, sized to the starting party, whose model file binds the wheels, seat, hands, feet and a carved Steering part.
+
+### Authoring vehicles
+
+1. Open **Database › Vehicles** and click **+ Add Vehicle**.
+2. Choose its kind and image. Tick **3D** to choose a model instead of a sprite; switching back keeps both.
+3. Adjust movement and handling. **Rideable** and **Movement** decide whether and where it can be ridden.
+4. In **Starting Position**, click the location button, choose a map and tile, then the facing. A 3D map shows in 3D (drag to turn, right-drag to move, scroll to zoom); **Top Down** is the flat view.
+
+The vehicle shows in both editor views without an event: an orange marker covering its Length (one tile in 2D), listed under **Vehicles (Database)** in the map's Events list ("Vehicle 1 · Motorcycle · Unit 3"). Drag it to move its start; Undo puts it back. Double-click it to open its entry. Resizing a map with an anchor moves the starts with it.
+
+Vehicles work on 2D and 3D maps; give a vehicle a character sprite for 2D.
+
+**Several of one vehicle.** **+ Add Another** under Starting Position adds a copy with its own start and facing; **Delete** removes a row (deleting the first row moves the next row's vehicle up; with no other row the vehicle is left unplaced). Each copy is its own vehicle in the game (place, condition, equipment), named in commands as "Motorcycle 2".
+
+**Where the rider sits.** In **Database › 3D Models**, choose **Vehicle rider** in the **Rig** tool. The model shows see-through. Click a dot (Seat, Left and Right grip, Left and Right footrest) and drag its arrows, or type its **X**, **Y** and **Z**; **Mirror sides** moves the other side's dot with it. **+** adds a passenger seat and the seat list switches between seats; followers sit in the passenger seats in party order, and those past the last seat ride unseen. Click **Save rider**. Without seats a rider is seated by the model's shape and kind.
+
+**Which end is the front.** Models from the Prop Builder name their front. For another model, set the front and back marks in the model picker when you choose it on the Vehicles page: the vehicle drives and flies from the back mark toward the front mark.
+
+**Rider.** **Automatic** seats the rider when the model has a seat, otherwise as the type does (a tank, airship or shuttle keeps its rider inside). **On the seat** and **Inside the vehicle** force one. A figure whose rig lacks named hips, arms and legs stands in the seat.
+
+**Flying vehicles.** A vehicle whose **Travel** is **Air** flies. Where the camera looks down on it (top-down, isometric, fixed views) it keeps its **Flight height** over the ground; **Space** raises it and **Ctrl** lowers it. With the camera behind it (third or first person) and **Free flight** ticked, it hovers and flies:
+
+| | Keyboard and mouse | Controller |
+| --- | --- | --- |
+| Throttle | **W** | Left stick forward |
+| Brake, then reverse while hovering | **S** | Left stick back, left trigger |
+| Steer | Mouse: move the aim cursor | Right stick |
+| Roll in flight, turn while hovering | **A**, **D** | Left stick across |
+| Rise, come down | **Space**, **Ctrl** or **C** | RB, LB |
+
+The mouse moves an aim cursor on screen and the craft turns toward it: the further the cursor is from the middle, the faster it turns, and it keeps turning until the cursor is brought back. Every turn eases in and out. Slow, it hovers and stays level. Past about a third of its top speed it flies: it banks into its turns, and let go of A and D it rolls back level. Hold the nose up for a loop, or a roll for a barrel roll. Diving gains speed; climbing loses it. Reverse needs a **Reverse** speed in its handling.
+
+- It flies on into a neighboring map over the border, at its height, as a vehicle drives on, and up or down into a map set over or under this one (**Beyond the Border › Above and Below**).
+- It lands where it comes down slow and level, and crashes (stops, level, throttle closed) where it hits the ground steep, fast or on its side. **Escape** closes the throttle, sets it down and gets off.
+
+**Ceiling** is the highest it flies over the ground, **Climb** how fast Space and Ctrl raise and lower it, **Pitch rate** and **Roll rate** how fast it turns in flight, and **Invert pitch** turns the right stick round. The shuttle kind flies freely by default; the airship keeps its height. In a web build, prefer **C**: browsers close the tab on Ctrl+W.
+
+**Space and open sky.** A map marked as space (`"space": true` in its 3D settings) has no gravity, no ground to meet and no ceiling. A map with no ground (`"noGround": true`) keeps gravity but has nothing to land on: a sky between a landscape and space. Nobody gets off on either. Between two maps set over each other in **Beyond the Border › Above and Below**, a level marked as open sky (`"sky": true`) has nothing between them: the other map is drawn whole, and the craft flies into it without a fade. On a map with no ground a placed model's **Lift** can go below 0, so a planet can hang under an orbit; seen from a map below, models under the floor of the map above are not drawn.
+
+In the sample project, fly the Shuttle up from Open Road: Lake: through **Sky**, a map of clouds, and on into **Orbit**, over a planet among asteroids, where the Raider waits. Flying back down brings it home. The planet, asteroids and clouds are props from the Prop Builder's **Space** section.
+
+**Guns, enemy craft and dogfights.** In free flight a vehicle fires its weapons while the left mouse button (a controller's right trigger) is held, toward the aim cursor, with the normal battle damage of its attack. Craft that meet push apart, and both take damage by how fast they met: head-on at full speed, about a third of their HP.
+
+When an enemy craft takes off, a battle on the map begins, fought in the air as an Action battle while you fly; in a project whose map battles are Classic or Tactical it is still fought this way. Every enemy down is a victory with the pilots' EXP, gold and drops. If your craft is shot down it explodes and the battle is lost: Game Over, or the battle's lose branch where it allows losing. Flying more than 150 tiles from every enemy for three seconds, or off the map over its border or into a map above or below, escapes a battle that allows escape.
+
+- **Weapons:** equip them on the vehicle in **Database › Vehicles** like any equipment. A weapon's **Action and First Person Battles** card sets its fire rate, spread, magazine, reload and projectile (bolts, bullets, arrows or rockets, each its own speed), its **Range** how far its shots reach, and its attack **Animation** the sound of each shot.
+- **Hardpoints:** where each weapon is mounted and fires from. In **Database › 3D Models › Rig › Vehicle rider**, switch to **Hardpoints**, add one with **+**, move it with the arrows and choose its **Slot**: the equipment slot of the vehicle's class whose weapon goes there. The weapon's 3D model is drawn at its hardpoint. Without hardpoints, the vehicle's weapons fire from either side of the nose. Vehicles from the Prop Builder come with their hardpoints.
+- **Enemy craft:** place a flying vehicle as an event and set its **In battle** row to **Enemy**, choosing the enemy that pilots it. It takes off when the player flies within 120 tiles and dogfights. Its HP, EXP, gold and drops are its pilot's.
+
+The sample project's Shuttle and Raider use the **Shuttle** class (two weapon slots and an engine) and carry **Railgun Cannons**; the Raider waits in Orbit.
+
+**An event as a vehicle.** In the Event Editor's top band, **Vehicle** makes the event a vehicle of the Vehicles page (**None** removes it) and **Heading** sets its facing. A page with no picture wears the vehicle's own. OK boards it; an event with commands of its own is boarded by **Get On Reactor Vehicle**, so its commands still run. A Starting Position and a vehicle event are the two ways to put a vehicle on a map; use one, not both, for one vehicle.
+
+**Boat, Ship and Airship.** The Vehicles page also edits RPG Maker's originals. They keep native movement and commands, can take a model, class, equipment, traits and skills, and keep their starting positions in **Database › System 1**.
+
+**Cancel** in the Database restores vehicle records and class trait edits together.
+
+### Riding and travel
+
+- Confirm boards a nearby vehicle; Cancel brakes and dismounts.
+- A ridden vehicle goes with the player on **Transfer Player** and stays parked where it is left. Its position and condition survive saving. A transfer to a map without riding parks it at the arrival point and puts the player on foot.
+- Starting positions apply to new games; a saved parked position wins.
+- **Followers ride too.** When the leader gets on a ground vehicle on a 3D map, each follower takes the nearest free vehicle within 20 tiles and rides behind along the leader's path (unseen if none is near). They follow over borders and transfers, and park where they stand when the leader gets off. A follower under an order, or hidden, takes none.
+
+**Into water.** Where water is deeper than a ground vehicle wades (0.45 tiles by default), the ride ends: the rider is left in the water and the vehicle sinks to the bed and stays there. To recover it, board it where it lies (wade, or dive with Dash) and drive it along the bed at a walk, engine silent, unable to jump, until the water is shallow enough. It leaves only where the bed leads out; a lake with cliff banks keeps it.
+
+### Vehicle event commands
+
+In the **Reactor** tab:
+
+- **Get On Reactor Vehicle** boards the nearest vehicle, this event, the Boat, Ship or Airship, a Vehicles page vehicle, or a vehicle event of the map.
+- **Get Off Reactor Vehicle**.
+- **Set Vehicle Location** moves any vehicle (Boat, Ship, Airship, Vehicles page vehicles and copies, the map's vehicle events) to any map. A vehicle event on a map not yet entered can be moved only on its own map. A ridden vehicle is not moved.
+
+Stock RPG Maker vehicle commands keep their meaning. Scripts can call `ReactorVehicles.sunk(vehicle)` and `setLocation`; the runtime sends `vehicleSink` when one sinks.
+
+### Vehicle classes and equipment
+
+A vehicle can take a **Class**, initial level and starting equipment. The class supplies parameter curves, skills, traits and weapon and armor permissions; the vehicle's own traits and skills add to them. Set traits on the class, or on the vehicle when it has none.
+
+Equipment works as for actors: the class's [Equipment Slots](#class-equipment-slots) set the slots and **Traits › Equip Weapon / Equip Armor** allow types. On a class with no slot list, **Seal Equip** disables a slot and **Slot Type › Dual Wield** adds a second weapon slot. **Types** holds the shared categories. Each placed vehicle has its own HP, equipment and states.
+
+### Vehicles in battle
+
+**Tactical battles** keep the party on land vehicles. A mounted unit moves the vehicle's range (its or its class's `<move: N>` note, or 0.4 tiles per tile-per-second of top speed, from 4 to 12) and climbs nothing. **Dismount** and **Mount** each take the unit's move. When the battle ends the leader rides on and others retake the nearest vehicle; if the leader is on foot, vehicles stay put.
+
+On the battle screen (Classic) and in a Battle Room the party stays aboard. A vehicle with a class, traits, skills or equipment fights too: **Attack** asks who attacks, and the vehicle's skills follow the rider's under its name, using its own strength, MP and TP. In a Battle Room a rider who closes in for a weapon strike leaves the vehicle to make it.
+
+Action and First Person battles, and boats or aircraft in Tactical battles, put the party on foot.
+
+**Rider and vehicle are two targets.** A single-target action hits one: the player chooses for their own heals and revivals; enemies strike whichever has the smaller share of HP left (the rider on a tie). Area actions hit both. A rider **Inside the vehicle** is shielded until the vehicle is wrecked. At 0 HP a vehicle is a wreck: its rider is put on foot, and a revival restores it. After a won battle wrecks stand again at 1 HP, unless **System 1 › Battles › The fallen get up after a win** is off. **Recover All** for the party mends its vehicles on the map. A unit's panel shows its vehicle's HP under its own, and on the map the vehicle's bar sits over its rider's.
+
+**The fallen.** A party member who falls lies on the ground (out of the saddle) until revived; in a Battle Room, where it stood. An enemy on the map lies a moment, then fades; on the battle screen it follows its Collapse setting.
+
+### Vehicle sound
+
+**Sound** sets optional **Idle**, **Acceleration** and **Slowdown** loops from `audio/bgs`, and a BGM. Engine loops play at BGS volume alongside the map's ambient sound, with pitch and volume following speed; missing Acceleration or Slowdown clips use Idle. The older `sounds.engine` sound effect is an idle fallback, cleared by choosing **None** for Idle. With no BGM, the music is left alone.
+
+**Effects** holds optional sound effects: **Start** and **Stop** for all vehicles, and **Impact**, **Landing**, **Scrape** and **Skid** for Reactor vehicles.
+
+### Preparing vehicle models from a shell
+
+These scripts use the runtime's own fit checks and take `--check` to preview without writing:
 
 ```sh
 node editor/build-scripts/make-vehicle.cjs <project> --name Motorcycle --kind motorcycle --model Vehicles/kawashaki_ninja_h2 --fit
@@ -279,169 +440,111 @@ node editor/build-scripts/place-vehicle.cjs <project> <mapId> --vehicle 1 --at x
 node editor/build-scripts/validate-vehicles.cjs <project>
 ```
 
-The Demo already contains that type, placed as Starting Positions; the
-placement command would add a vehicle event beside them. No map generator is needed to place a
-vehicle, and North Haven's terrain, structures, foliage and residents
-are preserved.
+`make-vehicle.cjs --fit` creates the type and fits the rider. `carve-part.cjs` separates steering geometry when a model needs it; run `make-vehicle.cjs --id N --reguess` afterwards to attach the hands and steering to that part. `place-vehicle.cjs` adds a vehicle event to a map.
 
-## Class equipment slots
+### Class equipment slots
+
+In **Database › Classes › Equipment Slots**, add a slot and pick its type. Drag a slot by its grip (or use the arrow keys on it) to reorder; **×** deletes. A new class starts with Weapon, Shield, Head, Body and Accessory. A type added under **Types** belongs to no class until you add it here. Changing a class's slots moves its actors' and vehicles' starting equipment with each slot's type.
 
 ```json
 { "id": 11, "name": "Motorcycle", "rrEquipSlots": [1, 2, 3, 4, 5, 6] }
 ```
 
-`rrEquipSlots` on a class is its slots: the equipment type id of each slot, in order (ids are places in `System.json` › `equipTypes`). A type listed twice is two slots of it, so `[1, 3, 3, 4]` is Weapon, Head, Head, Body. Actors and vehicles of the class have these slots, and their `equips` holds one item id per slot in the same order. Change Equipment fills the first slot of the type it names.
+`rrEquipSlots` in `data/Classes.json` lists each slot's equipment type id in order (ids are positions in `System.json` › `equipTypes`). A type listed twice is two slots, so `[1, 3, 3, 4]` is Weapon, Head, Head, Body. Actors and vehicles hold one item id per slot in `equips`, in the same order. **Change Equipment** fills the first slot of its type.
 
-A class with no `rrEquipSlots` has one slot per equipment type, with a second weapon in place of the second slot under Dual Wield. A class with a list ignores Dual Wield: list Weapon twice. A Slot Type trait that picks a layout (Types › Slot Layouts) replaces the class's list while it holds.
+A class without `rrEquipSlots` has one slot per type, with Dual Wield turning the second into a weapon. A class with a list ignores Dual Wield; list Weapon twice instead. A **Slot Type** trait that picks a layout (**Types › Slot Layouts**) replaces the list while it applies.
 
-In the editor: Database › Classes › **Equipment Slots**. Add a slot, pick its type from the dropdown, drag a slot by its grip (or use the arrow keys on the grip) to change the order, delete it with ×. A new class starts with Weapon, Shield, Head, Body and Accessory. An equipment type added under Types is a slot of no class until it is added there. Changing a class's slots moves the starting equipment of its actors and vehicles with each slot's type.
+## Data reference
 
-## 8-direction character sheets
+### Where things live
 
-A file in `img/characters` whose name has `[8D]` (`$Hero[8D].png`) is cut as eight blocks of 3 × 4 frames, whatever its `$` says. Block 0 walks down, left, right and up; block 1 holds its diagonals (rows down-left, down-right, up-left, up-right); block 2 is the dash, block 3 its diagonals. A character set to block 0 dashes on block 2, and shows the block to the right while it steps or faces diagonally; blocks 2 and 4 take their own diagonals the same way. Blocks 1, 3, 5, 6 and 7 show as picked in the event's graphic. The player, followers and events all follow it (the player steps diagonally with Database › System 1 › Options › Diagonal movement on). Sheets without the tag are cut as in MZ. Forge › 3D Character Builder › Export Sprite Sheet makes one.
+| Part | File | Editor |
+| --- | --- | --- |
+| 3D switch | `<3d>` in the map note | Map Properties › 3D |
+| Terrain, elevation | `MapNNN.r3d.json` › `terrain`, `terrainWidth`, `elevation` | Build bar › Terrain (elevation: file only) |
+| Room, sky, steep ground | `MapNNN.r3d.json` › `room` | Build bar › Terrain › Room and Sky; Ground › Whole map |
+| Ground types | `MapNNN.r3d.json` › `ground.types` | Build bar › Terrain › Ground, Path |
+| Biomes | `data/Biomes.json` | Build bar › Terrain › Biome |
+| Pieces | `MapNNN.r3d.json` › `pieces` | Build bar |
+| Structures | `3d/Structures/*.json`; stamps in `MapNNN.r3d.json` › `structures` | Database › Structures; Blueprint slot |
+| Materials | `img/materials/*.png` | Build bar swatches |
+| Water, rivers | `MapNNN.r3d.json` › `water` | Build bar › Terrain › Pour, River |
+| Past the border, neighbors, maps above and below | `MapNNN.r3d.json` › `surround` | Build bar › Terrain › Beyond the Border |
+| Foliage, wind | `MapNNN.r3d.json` › `foliage` | Build bar › Foliage |
+| Placed models | `MapNNN.r3d.json` › `props` | Build bar › Models (Placement › Scatter lays many along a drag) |
+| Lights, time of day | `MapNNN.r3d.json` › `lights`, `lighting` | Lighting tool |
+| Physics (gravity, jump, fall damage, swimming, battle climbing) | `System.json` › `reactorPhysics`; per map `MapNNN.r3d.json` › `physics` | Database › System 2 › Physics (3D maps), Swimming (3D maps); Map Properties › Physics |
+| Keys and gamepad buttons | `System.json` › `reactorControls` (absent until changed) | Database › Controls |
+| Model variants | `3d/<model>/model.json` › `variants`; chosen by `variant` in a model spec or `variant(Name)` in an `<r3d>` note | Database › 3D Models › Variants; the Variant row wherever a model is chosen |
+| Events | `MapNNN.json` › `events` | Event tool |
+| Event size | `MapNNN.r3d.json` › `eventSize[id] = [w, h]`, `eventSizeAnchor: "center"`; `eventSizeAuto[id]` is Auto's measurement | Event Editor › Size |
+| Vehicles | `data/ReactorVehicles.json` (optional); `traits`; `model.json` › `vehicle`, `parts`; an event's `rrVehicle` | Database › Vehicles; Event Editor › Vehicle |
+| Class equipment slots | `data/Classes.json` › `rrEquipSlots` | Database › Classes › Equipment Slots |
+| Battle settings of a record | `rrBattle` on skills, items, weapons, armors, states, actors, classes, enemies ([Battle modes](BATTLE-MODES.md#a-records-battle-settings)) | The record's **Combat** section |
+| An armor's grapple | `data/Armors.json` › `rrGrapple`: `{ range, height, uses, cooldown, cost: "move" \| "action", moveCost }` | Database › Armors › Grapple |
 
-## Face sets with frames
-
-A file in `img/faces` whose name has its frames, `Name[4F].png` (or `Name[F4]`), holds each of its eight faces that many frames wide: for four frames, 16 faces across and 2 down, frame k of face i in column (i % 4) × 4 + k. It follows Database › System 2 › **Multi-frame Sheets ([NF])**, which is on unless turned off, as a character sheet's `[NF]` does.
-
-Show Text has a **Frames** choice under the face, shown only for such a picture:
-
-- **Talk** (the usual): the mouth follows the message's own letters at the pace of speech, shut for spaces, punctuation and m, b, p and widest for a. Frame 0 is the mouth at rest and the last frame the widest.
-- **Play once:** through the frames when the face appears, the last one held. Use it for a face whose frames sweep into an expression.
-- **Loop** and **Still.**
-
-Every other window, custom interfaces and the battle HUD show the first frame, as do the editor's pickers. A plugin that draws faces its own way does not know the naming and will cut such a sheet wrongly. The 3D Character Builder makes these sheets ([Faces with frames](CHARACTER-BUILDER.md#faces-with-frames)).
-
-## Pieces
+### Pieces
 
 ```json
 { "id": 12, "kind": "wall", "x": 30, "y": 49, "z": 0, "rot": 0, "material": "Stone", "group": 2 }
 ```
 
-- `kind`: `wall` (a storey tall), `block` (one tile cube), `floor` (a slab),
-  `pillar`, `stair` (rises one tile across the cell, toward its `rot`;
-  a wider stair is stairs side by side), `ramp` (same, a slope), `roof`
-  (a one-cell gable), `doorway` (a lintel only: the opening is the whole
-  cell, tile two side by side for a door), `window` (a sill and a header),
-  `glass`, `fence`, `ladder` (one level of rails and rungs on one side
-  of the cell; a stack of them at one cell is one ladder, climbed by
-  walking into it, and nothing stands on it) and `door` (below). The shapes are `box`,
-  `wedge`, `pyramid`, `prism`, `hull`, `spike`, `cylinder`, `capsule`,
-  `tube`, `cone`, `dome`, `sphere`, `dish`, `fin`, `arch`, `tunnel` and
-  `ring`: they carry `size: [w, h, d]` in tiles (the cell is the middle of
-  the footprint), `angle` in degrees and optional `tilt` and `roll`, stand
-  at any quarter tile, and some take settings (`sides`, `taper`, `sweep`,
-  `thick`; see `Reactor3D.SHAPE_PARAMS`). A shape blocks the cells its
-  solid part covers, as a wall of its height (a round one its ellipse; a
-  tube, ring, arch or tunnel only its walls). `rock` is a shape drawn as
-  rock: every rock on a map is one mass (neighbours melt together, a
-  noise fixed to the world makes it craggy, its top stays nearly flat),
-  with an optional `rough` from 0 to 1 (0.5 by default), `cap` (the
-  material its tops and flat ledges wear, or `"ground"` for the map's own
-  room floor, so a cliff top is the grass around it) and `tint`
-  (`#rrggbb`, its sides only). Its image is laid from all three sides by
-  world position. It is stood on and blocks where it is drawn (each cell
-  reads the rock's surface over its middle; a raised rock is walked
-  under), and one standing on the ground reaches a tile into it. Cliffs are rocks side by side and
-  stacked: in the Build bar a drag lays a row and a Ctrl-drag fills an
-  area, each rock varied a little unless **Vary each rock** is off.
-- `x, y`: the cell. `z`: the level the piece's foot stands at, in tiles
-  above the ground, up to 240 (forty-eight storeys of five): a whole level,
-  or any quarter tile for a `floor`, a `block` and a shape. `rot`: quarter
-  turns clockwise seen from above; `0` rises or faces south.
-- `height`: a `wall`, `glass`, `pillar`, `doorway`, `window` or `fence` of its own
-  height, 0.5 to 40 tiles in quarters (a storey, 5, when absent; a fence 1.5): drawn,
-  stood against and cut away at that height. A doorway's or window's
-  opening keeps its size; the wall over it reaches the top. Setting the
-  height of a whole selected building lifts each storey's floors, the
-  storeys above and the roof with its walls.
-- `material`: a name under `img/materials` without extension, or `""` for
-  plain grey. Any material picker's last tile, **Your own picture…**, copies a
-  picture from the computer into `img/materials` (with `<name>_normal` and
-  `<name>_rough` beside it when they are there); the Resource Manager has the
-  folder too.
-- `thick`: a `pillar`'s thickness across, 0.1 (a pole) to 1 (a column a
-  tile wide), 0.4 when absent. `rise`: a `roof`'s ridge over its eaves,
-  0.25 to 6 tiles in quarters, 1 (a 45° gable) when absent; it is drawn,
-  stood on and walked under at that pitch. Both are on the panel.
-- `tint`: any piece's colour over its material (`#rrggbb`; white or none
-  leaves it as it is): a red-painted wall without a red material. The
-  panel's Tint sits under the material, for one piece, a part or a whole
-  selection.
-- `finish`: optional `mirror`, `chrome`, `polished`, `glossy` or `gold`,
-  worn over the material; a `surface` (`reflect`, `gloss`, `metal`, `tint`,
-  `texture`, as on a model) overrides it.
-- `group`: pieces of one building share a number. Optional.
+| Kind | What it is |
+| --- | --- |
+| `wall` | A storey tall |
+| `block` | A one-tile cube |
+| `floor` | A slab |
+| `pillar` | A post or column |
+| `stair`, `ramp` | Rises one tile across the cell toward its `rot`; a wider stair is stairs side by side |
+| `roof` | A one-cell gable |
+| `doorway` | A lintel only; the whole cell is the opening. Lay two side by side for a door. |
+| `window` | A sill and a header |
+| `glass` | A pane |
+| `fence` | Joins its neighbors |
+| `ladder` | One level of rails and rungs on one side of the cell. A stack at one cell is one ladder, climbed by walking into it; nothing stands on it. |
+| `door` | See [Door and window fields](#door-and-window-fields) |
+| `rock` | A shape drawn as rock |
+| Shapes | `box`, `wedge`, `pyramid`, `prism`, `hull`, `spike`, `cylinder`, `capsule`, `tube`, `cone`, `dome`, `sphere`, `dish`, `fin`, `arch`, `tunnel`, `ring` |
 
-The Build bar's **Eraser** has its own Draw card (Brush, Line, Rectangle)
-and an **Only** choice (Walls and openings, Floors and stairs, Roofs, Shapes,
-Rocks): take the roof off a house, or the walls and keep the floor. A
-selection's foot has **Duplicate** (Ctrl+D) beside Turn and Remove; a placed
-shape's **Handles** card shows all its handles or only the arrows, the rings
-or the size cubes; a shape in hand turns with Direction and steps Bigger or
-Smaller (] and [). A door's Width is set before it is placed (it is the
-opening it cuts), with a **Casing** material; a window frame takes a Frame
-material. A floor's Size goes to 9×9.
+| Field | Meaning |
+| --- | --- |
+| `x`, `y` | The cell |
+| `z` | Height of the piece's foot in tiles, up to 240. Whole levels, or any quarter tile for a floor, block or shape. |
+| `rot` | Quarter turns clockwise seen from above; `0` rises or faces south |
+| `height` | For a wall, glass, pillar, doorway, window or fence: 0.5 to 40 tiles in quarters (default 5; a fence 1.5). An opening keeps its size; the wall above reaches the top. |
+| `material` | A name under `img/materials` without extension, or `""` for plain grey |
+| `thick` | A pillar's thickness, 0.1 to 1 (default 0.4) |
+| `rise` | A roof's ridge over its eaves, 0.25 to 6 in quarters (default 1, a 45° gable) |
+| `tint` | `#rrggbb` over the material; white or absent leaves it unchanged |
+| `finish` | `mirror`, `chrome`, `polished`, `glossy` or `gold`. A `surface` (`reflect`, `gloss`, `metal`, `tint`, `texture`, as on a model) overrides it. |
+| `group` | Pieces of one building share a number (optional) |
 
-In the Build bar a click lays a piece. The panel's **Draw** card says what
-a drag does: **Brush** lays one on every cell it passes, **Line** a
-straight run from where it began to where it ends, **Rectangle** the
-rectangle between (Ctrl-drag draws one whatever is chosen): **Auto** fills
-it with floors, blocks and roofs and lines its edge with the rest (a room of
-walls), **Filled** and **Outline** say which. A wall, glass or block line
-that runs off the grid's axes is one **Straight** wall from end to end (a
-turned box, a tile thick, as tall as the wall in hand) or, **Stepped**, a
-staircase of cells. A ladder or a stair in hand goes down the size its
-**Size** card says in every one of the three: a click lays the whole ladder
-or flight; a ladder dragged as a line or a rectangle stands its whole height
-on every cell of it. The **Height off the ground (Z)** card (− and +, or Q and E) is where the
-next piece goes above the ground, in tiles: zero sits on the ground. The bottom bar calls
-this **Placement height**; it is a height offset, not a storey number. Selected,
-it raises and lowers what is selected, as Q and E do, and a placed piece's **Position** card has its tile (X, Y) and that height (Z) on one row, to type or step. A number typed into the panel counts at the next click on the map. The
-**Size** card sets a wall's, glass's, pillar's, doorway's, window's or fence's height, of one in hand, one
-placed or every one in a selection. A **Window**, **Doorway**, **Glass** or
-**Door** pointed at a wall goes into it, in place of the piece of wall
-pointed at, keeping the wall's material, building and height: a window
-where it is aimed (on a wall taller than a storey the wall below it stays),
-a doorway from the wall's foot, a door with its doorway as wide as the door
-along the wall. It looks out of the building, whichever side it is laid
-from; dragged along a wall it goes into each piece passed. In a straight
-(slanting) wall the wall is cut either side of the opening and the sill,
-header and pane are turned as the wall is; a doorway there is two tiles
-wide at least (one leaves no way through on the grid), and a door's leaf
-hangs only in a wall along the grid. **Fences** join what is beside them:
-a post in the middle and rails to each neighbouring fence, to a wall,
-pane or pillar a run ends against, and to a fence on a diagonal when
-neither cell between is fence, so a run turns its corners itself and a
-Line of fence steps corner to corner. A fence laid by a drag turns to the
-way it runs; only a fence standing alone shows the way it was laid. A **Wall**
-pointed at a window, doorway or pane walls it up. Each slot shows its key
-(1 to 0, the Eraser X). A right-click takes a piece off and a right-drag turns the view
-(Shift-drag or the middle button moves it); R turns the piece in hand, and
-Escape in Select with nothing selected leaves Build. A stair laid or turned
-with its foot against a wall is said. The map bar's **Floors** list shows
-the 3D view up to a floor (5 tiles each, counted from the ground), as the
-game cuts away a roof over the player; it lists as many floors as the
-map's tallest piece reaches, so a tower of 40 lists 40. While building,
-the cut follows the level built at.
+**Shapes** take `size: [w, h, d]` in tiles (the cell is the footprint's middle), `angle` in degrees and optional `tilt` and `roll`, and stand at any quarter tile. A turned shape rests on its lowest corner. Shape settings (see `Reactor3D.SHAPE_PARAMS`):
 
-A material may have companions beside its image, each optional:
-`<Name>_normal.png` (a normal map, OpenGL convention, green up),
-`<Name>_rough.png` (roughness, white rough) and `<Name>.json`:
+- `sides` (3-32) and `taper` (top width as a fraction of the bottom; 0 a point, 1 straight) for `hull` (default 8 and 0.8) and `spike` (6 and 0), which are sided prisms fitted to their box. A `fin` is a swept plate with a tip `taper` wide (0.4).
+- `sweep` in degrees for a `cylinder`, `tube` or `ring` that goes part way round; the opening faces forward.
+- `thick` for a `tube` or `ring` wall, as a fraction of its half width (a rail is 0.04).
+
+A `capsule` is a column with domed ends and a `dish` a shallow bowl. A shape blocks the cells its solid part covers as a wall of its height; a tube, ring, arch or tunnel blocks only its walls. Steps up to 0.75 tile are walked, so a deck 0.7 tall needs no stair.
+
+**Rocks** take `rough` (0-1, default 0.5), `cap` (the material of tops and ledges, or `"ground"` for the ground there) and `tint` (sides only). A rock's image is laid from all three sides by world position, and one standing on the ground reaches a tile into it.
+
+### Material files
+
+Optional companions beside a material's image: `<Name>_normal.png` (OpenGL convention, green up), `<Name>_rough.png` (white is rough) and `<Name>.json`:
 
 ```json
 { "scale": 4.5, "gloss": 0.35, "reflect": 0.5, "normalStrength": 1.2 }
 ```
 
-`scale` is the tiles one repeat of the image covers (absent: one a tile on
-a piece, `5` on a rock); `gloss` (0-1) how smooth its smoothest parts are,
-`reflect` (0-1) how much sky they mirror at a glancing angle, and
-`normalStrength` (0-3) how deep the relief reads. Pieces, rocks and terrain
-cliffs of that material take the relief from the map's sun (else a light
-from above) and a sheen where the roughness map is dark. The pickers list
-the material, not its companions.
+| Field | Meaning |
+| --- | --- |
+| `scale` | Tiles one repeat covers (default 1 on a piece, 5 on a rock) |
+| `gloss` | 0-1, how smooth its smoothest parts are |
+| `reflect` | 0-1, how much sky they mirror at a glancing angle |
+| `normalStrength` | 0-3, how deep the relief reads |
 
-### Doors and window frames
+### Door and window fields
 
 ```json
 { "kind": "door", "x": 52, "y": 30, "z": 0, "rot": 0, "material": "Wood", "width": 3,
@@ -451,81 +554,30 @@ the material, not its companions.
   "frame": "Wood", "tag": "inn.front" }
 ```
 
-A door hangs in a doorway (or a gap in a fence) across `width` cells (1-6),
-starting at its own and running along its across: east when `rot` is 0,
-south for 1, west for 2, north for 3. `rot` is the way its front faces.
-`swing` `"away"` (the default) opens away from whoever opens it, so a door
-pushed from inside swings out onto the street; `"in"` always opens away from
-the front, `"out"` always toward it. An automatic door notices a walker early
-enough (by their pace) to be clear of their way before they reach it, and a
-leaf never sweeps through anyone: it stops short of a character in its way,
-opens the other way when that side is clearer, and waits to close while
-anyone stands between it and the doorway. `style`:
-`plank` (boards, ledges, strap hinges, a ring), `panelled`, `arched` (an
-arched head, the wall coming down over it), `double` (two panelled leaves)
-or `gate` (fence high); a door three cells wide or more hangs two leaves.
-`frame` is the casing's material (the door's own when absent). The wall comes
-down to the door's head (an arched door's crown), so nothing crosses the
-opening above an open leaf; `validate-map.cjs` reports anything that stands
-in a doorway's opening (a rail, a sill, a shape) as "something crosses
-doorway at x,y".
+A door hangs in a doorway (or a gap in a fence) across `width` cells (1-6), from its own cell east when `rot` is 0, south for 1, west for 2, north for 3. `rot` is the way its front faces.
 
-`opens`: `"auto"` opens for whoever walks up to it (the player, followers,
-events) and shuts behind them; `"action"` opens and shuts with the OK button
-facing it, and shuts itself a while after everyone has gone; `"locked"`
-stays shut until its `lock` is met (`{ "switch": n }` on, or the party holding
-`{ "item": n }`, which unlocks it for good), then behaves as `"auto"`. With no
-`lock`, a script unlocks it. OK at a locked door, or walking into it, rattles
-it; OK also shows its `message` (`"It's locked."` when absent, none when
-`""`). Each of `sound.open`, `sound.close` and `sound.locked` is a sound
-effect's `name`, `volume` and `pitch`; absent ones use `door-open-01`,
-`door-close-01` and `door-locked-01` (a gate `gate-open-01` and
-`door-close-02`), and an empty name is silence. Sounds fade with distance
-from the player and pan with the camera. A shut door blocks like a wall;
-an open one is its threshold. In the editor no door is ever shut against a
-walker.
+| Field | Values |
+| --- | --- |
+| `style` | `plank` (default), `panelled`, `arched` (the wall comes down over its arched head), `double` (two leaves) or `gate` (fence high). Three cells wide or more hangs two leaves. |
+| `hinge` | `left` (default) or `right` |
+| `swing` | `away` (default: away from whoever opens it), `in` (always away from the front) or `out` (always toward it) |
+| `opens` | `auto` (default), `action` or `locked` |
+| `lock` | `{ "switch": n }` or `{ "item": n }`; a switch wins over an item |
+| `message` | Shown at a locked door (default `It's locked.`; `""` for none) |
+| `sound` | `open`, `close`, `locked`, each `{ name, volume, pitch }`. Defaults `door-open-01`, `door-close-01`, `door-locked-01` (a gate: `gate-open-01`, `door-close-02`). An empty name is silence. |
+| `frame` | The casing's material (default: the door's) |
+| `tag` | A name for scripts |
 
-A script reaches a door on the player's map by piece id or tag:
-`Reactor3D.Doors.open("inn.front")`, `close`, `lock`, `unlock`, `isOpen`,
-`isLocked`. A lock or unlock is kept in the save; open and shut are not: a
-map entered by a transfer or a loaded save has its doors shut, except one the
-leader stands in. Back from the menu or a battle on the same map, each door is
-as it was left. The runtime feed sends `doorOpened` and
-`doorClosed` (docs/RUNTIME-EVENTS.md).
-
-A window may wear a frame:
+`validate-map.cjs` reports anything standing in a doorway's opening (a rail, a sill, a shape) as "something crosses doorway at x,y".
 
 ```json
 { "kind": "window", "x": 40, "y": 12, "z": 0, "rot": 2, "material": "Stone",
   "frame": { "style": "cottage", "material": "Wood", "shutters": "#3f5f3a", "closed": false, "flowerBox": true } }
 ```
 
-`style`: `cottage` (six small panes a cell), `two` (a sash bar), `arched`
-(an arched head) or `plain`. `rot` points its outside: the sill and lintel
-band stand out on that face, open shutters fold back against the wall either
-side, and the flower box hangs under the sill. Framed windows side by side at
-one level and turn are one window: one sill, one pair of shutters, a mullion
-between cells. In the Build bar the Door slot hangs a door in the doorway
-clicked (a run of doorways gets one door across it), and the Door and Window
-cards set all of the above.
+`style` is `cottage` (six small panes a cell), `two` (a sash bar), `arched` or `plain`. `rot` points outside: the sill and lintel stand out on that face, open shutters fold back against the wall, and the flower box hangs under the sill. `shutters` is their color and `closed` shuts them.
 
-Rules the engine applies, so a generator can predict them: a character
-stands on the top of the lowest stack reachable from where it already is,
-so a floor over a room is a ceiling from below and a floor from the stairs;
-a step higher than 0.75 tile is blocked, which is what makes a wall a wall
-and a stair a stair; a doorway is walked through at its own level; a stair
-climbs one tile per cell, so a storey is five stair cells.
-
-## Built structures
-
-What Database › Structures › **Build** saves: the structure's plot and what
-stands on it, built in the workshop with the map's own Build bar (the plot
-opens in the 3D view; Save writes the file). Pieces are in the plot's own
-cells and take the fields of a map piece (see Pieces) without `id` or
-`group`; `lights` and `surfaces` are the map's light and media-surface rows,
-at plot coordinates. A stamp moves all of it to the stamp's corner, turns it
-with the stamp (cells and facings a quarter turn, shapes by `angle`, lights
-and screens about the plot) and marks it as the building's.
+### Built structures
 
 ```json
 {
@@ -539,48 +591,17 @@ and screens about the plot) and marks it as the building's.
 }
 ```
 
-`size` is the plot in tiles and `height` its floors (of `storey` levels
-each); the workshop keeps building inside them. A described plan (below)
-opened in the workshop is built out into pieces, and saving it keeps the
-pieces.
+- `size`: the plot in tiles. `height`: its floors, of `storey` levels each.
+- `pieces`: map piece fields in plot cells, without `id` or `group`.
+- `lights`, `surfaces`: the map's light and [media surface](MEDIA-SURFACES.md) rows, in plot coordinates.
+- `props`: placed models in plot cells, as the map's `props` rows.
+- `water`: sheets with box and mask in plot cells and `level` above the ground.
+- `spots`, `events`: people (see [People at spots](#people-at-spots)).
+- `description`: the note typed when saving.
 
-### Saving what is on a map as a structure
+A stamp moves everything to its corner and turns it with the stamp (cells and facings by quarter turns, shapes by `angle`, lights and screens about the plot).
 
-Anything built on a map can be kept as a structure and stamped again
-anywhere. In Build › Select, click a piece and **Select whole building**
-(or double-click the piece): a stamped building takes its whole group, a
-hand-built one every loose piece touching it, rocks aside (a rock is the ground's; clicking one takes the rocks touching it); a box dragged on the ground
-selects everything in it. **Save as structure…** on the selection names
-it and writes `3d/Structures/<Name>.json` (with a `.png` picture of it),
-which Database › Structures and the Blueprint slot list at once. It holds
-the selected pieces and what stands in the box they cover:
-
-- `lights` and `surfaces` as above (not the sun or a light riding a character);
-- `props`: placed models, in the plot's cells, as the map's `props` rows;
-- `water`: sheets wholly inside the box (a fountain, a garden pond), the
-  box and mask in plot cells and `level` above the ground it stood on;
-- with **Bring the events inside as its people**, each event in the box as
-  a template under `3d/Structures/events` and a spot (`spots`, `events`),
-  so a stamp places them where they stood (People at spots, below);
-- `description`, the note typed with it.
-
-A stamp levels the ground under the plot, puts the water at its height
-above that, and marks the models and water with the building's group, so
-moving, turning or removing the building takes them along. **Make the
-selection one building of it** turns the original into a stamp of the new
-structure (one undo step); Rebuild from plan then follows later edits of
-the file. A name already taken asks before replacing that structure.
-Foliage is not saved with a structure.
-
-From a shell, a box of a map:
-
-```
-node editor/build-scripts/save-structure.cjs <project> <mapId> <x0> <y0> <x1> <y1> <name> [--events] [--note "text"] [--force] [--check]
-```
-
-## Structure plans
-
-A building as a person describes it. Everything else is derived.
+### Structure plans
 
 ```json
 {
@@ -599,51 +620,21 @@ A building as a person describes it. Everything else is derived.
 }
 ```
 
-- `rooms`: `[x0, y0, x1, y1]`, inclusive, in the plan's own cells. Walls
-  grow on the cells beside a room that no room claims, so leave one cell
-  between rooms and one round the building; the rest of the plan's `size`
-  is open ground, and a floor with no rooms builds nothing. Walls can be
-  thicker; doors cut through whatever thickness.
-- `doors`: `[roomA, roomB, width]`, centred on the wall the two rooms share,
-  or `[roomA, roomB, width, at]` to put the door where the plan says: `at`
-  is the position along the wall (the x of a wall that runs east to west,
-  the y of one that runs north to south), clamped so the door stays in the
-  wall. `"outside"` is the wall beside the room that faces open ground,
-  south first, then north, east, west; a fifth entry names the side:
-  `["hall", "outside", 3, 5, "east"]`.
-- `windows` on a floor: `[[x, y], ...]` outer wall cells with a window
-  each, beside whatever the plan's window rhythm places along the building. A rhythm of
-  `every: 0` leaves only the windows placed by hand.
-- `stairs`: `from` is the bottom step's cell, `dir` the way it climbs, one
-  cell per tile of rise; the floor above is left open over the run.
-- `roof`: ramps step up `pitch` rows from each eave (6 when absent), a
-  flat top between, gables closed with blocks; `overhang` (0 to 1 tile, 1
-  when absent) carries the eaves past the walls. `style: "flat"` is a flat top with a parapet;
-  `style: "shed"` is one slope rising `pitch` levels to `high` (`north`
-  unless said, or `south`, `east`, `west`), a wedge of wall under a slab
-  of roof with eaves. `windows`: a pair every `every` cells along
-  the outside, never beside a door.
-- Floor is laid under every doorway and wall cell as well as every room,
-  and a ceiling over every top-floor room under the roof.
-- A door hangs in every doorway: outside doors `plank`, inner ones
-  `panelled`, all `"auto"`, in `materials.door` (`Wood` when absent) with a
-  `materials.frame` casing. `"door": { ... }` on the plan gives them all
-  their settings, a door entry's own last element (an object) its own:
-  `["hall", "outside", 3, 5, "south", { "opens": "locked", "lock": { "switch": 7 } }]`;
-  `false` there, or `"doors": false` on the plan, leaves an open doorway.
-- Windows wear a frame: `"windows": { "every": 6, "width": 2, "frame":
-  "cottage", "shutters": "#3f5f3a", "flowerBox": true }` (`frame: false` for
-  none; `flowerBox` on the ground floor, `"all"` on every floor), in
-  `materials.frame`.
-- A room may wear its own materials: `"materials": { "hall": { "floor":
-  "Stone", "wall": "Wood" } }` on the floor. The floor is the room's; the
-  wall applies to inner walls that touch the room (the first neighbouring
-  room that says wins), never to the outer wall, which stays the building's.
+- `rooms`: `[x0, y0, x1, y1]`, inclusive, in plan cells. Walls grow on cells beside a room that no room claims, so leave one cell between rooms and one around the building. The rest of `size` is open ground; a floor with no rooms builds nothing.
+- `doors`: `[roomA, roomB, width]`, centered on the shared wall, or `[roomA, roomB, width, at]` with `at` the position along the wall (x for an east-west wall, y for north-south). `"outside"` is the wall facing open ground, tried south, north, east, west; a fifth entry names the side: `["hall", "outside", 3, 5, "east"]`. Doors cut through walls of any thickness.
+- `windows` on a floor: `[[x, y], ...]` extra outer-wall cells with a window.
+- `stairs`: `from` is the bottom step, `dir` the way it climbs, one cell per tile of rise. The floor above is left open over it.
+- `roof`: ramps step up `pitch` rows from each eave (default 6) with a flat top, gables closed with blocks; `overhang` 0 to 1 tile (default 1). `style: "flat"` is a flat top with a parapet. `style: "shed"` is one slope rising `pitch` levels toward `high` (`north` by default). `{ pitch: null }` builds no roof.
+- `windows` on the plan: a pair every `every` cells along the outside, never beside a door; `every: 0` for hand-placed only. `frame`, `shutters` and `flowerBox` frame them in `materials.frame`: `"windows": { "every": 6, "width": 2, "frame": "cottage", "shutters": "#3f5f3a", "flowerBox": true }`. `flowerBox` is on the ground floor, or `"all"` floors; `frame: false` for none. Every window gets a pane of `materials.glass` (default `Glass`).
+- Floor is laid under rooms, doorways and walls, with a ceiling over each top-floor room.
+- Doors: outside ones `plank`, inner ones `panelled`, all `"auto"`, in `materials.door` (default `Wood`) with a `materials.frame` casing. `"door": { ... }` on the plan sets all doors; an object at the end of a door entry sets one: `["hall", "outside", 3, 5, "south", { "opens": "locked", "lock": { "switch": 7 } }]`. `false` there, or `"doors": false` on the plan, leaves open doorways.
+- Room materials: `"materials": { "hall": { "floor": "Stone", "wall": "Wood" } }` on a floor. The wall applies to inner walls touching the room (the first room that sets one wins), never the outer wall.
 
-### Plans of plans
+A stamped plan is recorded as `structures: [{ group, plan, x, y, rot, scale }]`.
 
-A plan can be made of other plans, so a hamlet is one page and a city is
-districts of hamlets:
+#### Plans of plans
+
+A plan can be made of other plans, so a hamlet is one file and a city is districts of hamlets:
 
 ```json
 {
@@ -658,124 +649,30 @@ districts of hamlets:
 }
 ```
 
-- `parts`: sibling files under `3d/Structures`, each at a corner `at` in
-  the plan's cells, turned `rot` quarter turns, grown `scale`. A part may
-  carry `materials` of its own, laid over the plan's, so one cottage file
-  stands as stone here and timber there. A stamped
-  plan of parts is one building: it moves and turns as one.
-- `paths`: paved strips `[x0, y0, x1, y1]` (floor slabs of the `path`
-  material, or a fifth entry naming one).
-- `shapes`: `[{ kind, at: [x, y], z, size: [w, h, d], angle, tilt, roll,
-  offset: [ox, oy], sides, taper, material }]`, the free pieces on a plan:
-  `box`, `wedge`, `pyramid`, `prism`, `hull`, `spike`, `cylinder`, `capsule`,
-  `tube`, `cone`, `dome`, `sphere`, `dish`, `fin`, `arch`, `tunnel`, `ring`.
-  A `hull` and a `spike` are sided prisms fitted to their box (`sides` 3..32,
-  four sides is a box) whose top is `taper` as wide as their bottom (0 a
-  point, 1 straight; a hull wears 8 and 0.8, a spike 6 and 0); a `capsule` is
-  a column with domed ends, a `dish` a shallow bowl, a `fin` a swept plate
-  standing on its root with a tip `taper` as wide (0.4). A ship is hull
-  segments end to end, capsules for engines, fins rolled flat for wings, a
-  dish on a spike for a sensor. `at` is the cell under the shape's middle and `offset` a
-  nudge of the middle within it (tiles, -0.5..0.5); `z` (quarter tiles) is
-  where its bottom sits; `angle` turns it about the vertical, `tilt` and
-  `roll` about its own middle, and a turned shape rests on its lowest corner,
-  so a rolled cylinder lies on the ground. A tower is a `cylinder` five across
-  and eight tall with a `dome` at `z` 8 on it; a tent is a `cone`; a corridor
-  a `tunnel` with an `arch` at each end. A tube, a ring, an arch and a tunnel
-  are hollow: only their walls block, so they are walked into and through.
-  `material` falls back to the wall's. A quarter turn of the plan adds ninety
-  degrees and turns the offset; tilt and roll are the shape's own and stay.
-  A `cylinder`, `tube` or `ring` may go part way round: `sweep` in degrees,
-  the arc centred on the shape's back so the opening faces forward (a tube
-  swept 230 is a horseshoe deck, a thin tube segment a curved console); a
-  `tube` or `ring` may have a `thick` wall (a fraction of its half width;
-  a rail is 0.04). Steps of up to three quarters of a tile are walked, so a
-  raised deck 0.7 tall is walked up onto with no stair.
-- `effects`: `[{ name, type, at: [x, y], z, ... }]`, what the building
-  shows, the way a model's effects are attached: a `screen` (a media surface
-  on a wall: `facing` the room, `width` and `height` in tiles, `media` a
-  movie under movies/ or a picture under img/pictures), a `light` (`color`,
-  `radius`, `intensity`, a map light) or an `animation` (a database
-  `animation` id, played over and over on a parallel event). A stamp writes
-  them onto the map marked with the building's group; a re-stamp or a
-  removal takes only its own. `roof: { pitch: null }` is a building with no
-  roof at all. Materials named `Glass…` draw see-through and `…Glow` draw
-  lit from within, with no image needed (without one a `…Glow` shines a colour
-  read from its name: `LampGlow` warm, `ForgeGlow` orange, `ScreenGlow` cyan); every window gets a pane of
-  `materials.glass` (`Glass` unless the plan says).
-- `spots`: named cells. A stamped building keeps them in its record as
-  map cells, prefixed by the part's name (`north.bed`), so a story can
-  say "the innkeeper stands at `inn.counter`". A plan of parts is walked
-  from its `start` spot.
+- `parts`: other files under `3d/Structures` at corner `at`, turned `rot` quarter turns, grown by `scale`. A part's own `materials` lie over the plan's, so one cottage can be stone here and timber there. A stamped plan of parts moves and turns as one building.
+- `paths`: paved strips `[x0, y0, x1, y1]` in the `path` material, or a fifth entry naming one.
+- `shapes`: `[{ kind, at: [x, y], z, size: [w, h, d], angle, tilt, roll, offset: [ox, oy], sides, taper, material }]`. `at` is the cell under the middle and `offset` nudges it (−0.5 to 0.5 tiles); `z` is in quarter tiles; `material` defaults to the wall's. A quarter turn of the plan adds 90° to `angle` and turns the offset. See [Pieces](#pieces) for the shape settings. A tower is a `cylinder` five across and eight tall with a `dome` at `z` 8; a tent a `cone`; a corridor a `tunnel` with an `arch` at each end; a ship hull segments end to end with capsule engines and fins rolled flat for wings.
+- `effects`: `[{ name, type, at: [x, y], z, ... }]`: a `screen` (media on a wall: `facing`, `width`, `height`, and `media` from `movies/` or `img/pictures`), a `light` (`color`, `radius`, `intensity`) or an `animation` (a database animation id, looped on a parallel event). Stamps write them tied to the building's group.
+- `spots`: named cells. A stamped building keeps them as map cells prefixed by part name (`north.bed`), so a story can say "the innkeeper stands at `inn.counter`". A plan of parts is walked from its `start` spot.
 
-### People at spots
+#### People at spots
 
 ```json
 "spots": { "desk": [52, 25] },
 "events": [{ "spot": "desk", "name": "Steward", "template": "villager", "direction": 2 }]
 ```
 
-`template` names a file under `3d/Structures/events` holding an ordinary
-RPG Maker event (its pages are used; id, x and y are not). Stamping puts
-the event on the map at the spot with `<structure:N><spot:name>` in its
-note. Move or turn the building and the event moves with it; edit its
-pages by hand in the event editor and the edit stays through a re-stamp,
-because the event is found by its tag, not made again. Remove the
-building and its events go. A part's events keep the part's prefix
-(`north.table`).
+`template` names a file in `3d/Structures/events` holding an ordinary RPG Maker event (its pages are used, not its id or position). Stamping puts the event at the spot with `<structure:N><spot:name>` in its note. It moves and turns with the building and is removed with it. Your edits to its pages survive a re-stamp, because the event is found by its tag. A part's events keep the part's prefix (`north.table`).
 
-Stamp it from a shell, which levels the ground under it, moves placed
-models off the footprint, and reports which rooms the engine can walk to
-from the front door:
-
-```
-node editor/build-scripts/build-structure.cjs <project> <mapId> <plan.json> <x> <y> [--check]
-```
-
-`--check` writes nothing. To check a whole map at any time:
-
-```
-node editor/build-scripts/validate-map.cjs <project> <mapId>
-```
-
-which reports pieces off the map, materials with no image, models standing
-inside a building, rooms that cannot be walked to, uneven ground under a
-building, and the piece, triangle, model and light counts. A room reported `MISS` means the plan has a door
-into a wall or a stair that lands nowhere; fix the plan, not the pieces.
-
-In the editor the same plan is a card on Database › Structures and a
-choice in the Build bar's Blueprint slot, which stamps it where you click;
-Select picks pieces up again, and a box dragged round a building selects
-all of it to move or turn. A building keeps its plan in
-`structures: [{ group, plan, x, y, rot, scale }]`, and turning or scaling
-builds it again from the plan. Models standing on the plot are moved off
-it, and the bar says how many. **Editing a stamped building by hand
-detaches it from its plan**: the hand edit stays, the building still moves
-and turns as one, scale is off.
-
-## Water
+### Water sheets
 
 ```json
 { "x0": 8, "y0": 30, "x1": 20, "y1": 40, "level": 0.4, "material": "Water" }
 ```
 
-A sheet over the cells `x0..x1, y0..y1` (inclusive) at world height
-`level`. The ground decides what it is: water up to the swim depth
-(`reactorPhysics.swimDepth`, 2.2 tiles by default) is waded on its bottom;
-deeper water is swum, entered from its bank or by a fall, and left onto a
-bank no more than a step above the surface. With swimming off, water
-deeper than 0.45 tile cannot be walked into. So a lake is terrain lowered under a sheet, a beach is the slope at
-its rim, and a river is a long thin sheet over a trough. `material` is an
-image under `img/materials`; the runtime waves it, tints it by depth and
-fades it out at the shore. Optional `reflect` and `gloss` (0-1) and `tint` (`#rrggbb`) make it mirror the
-world through its waves: `reflect: 1, gloss: 0.92, tint: "#d8dde3"` is mercury. Pour and River show the
-liquid they lay (its kind, colour and image, any material) and set it; Look with no sheet selected sets it
-too, and with one selected changes that sheet, its image included. River takes a Flow (0 still to 4), and
-**Take off last point** (Backspace) steps back along the course. A pond selected in Look has a **Level**: lower it for
-a shallow pond (it is filled again from its deepest cell, its look kept), or **Fill to the rim**, the highest it
-holds before it spills.
+A sheet covers cells `x0..x1, y0..y1` (inclusive) at height `level`, with a `mask` of its wet cells. `material` is an image under `img/materials`. Optional `reflect`, `gloss` (0-1) and `tint` (`#rrggbb`) set its mirror. The swim depth is `reactorPhysics.swimDepth`.
 
-### Rivers and waterfalls
+A river adds a `path` and `flow`:
 
 ```json
 { "x0": 20, "y0": 140, "x1": 120, "y1": 175, "mask": "…", "material": "Water",
@@ -783,167 +680,54 @@ holds before it spills.
   "flow": 1, "level": -4.91 }
 ```
 
-A sheet with a `path` is a river: its centre line, upstream first, in tiles
-(a cell's middle is x + 0.5), with the surface's height at each point.
-The surface follows those heights, smoothly round bends and changes of
-slope, and the image runs downstream, faster where it drops, white where
-it is fast; it is clear over the shallows and dark where it runs deep. A stretch dropping more than a tile per tile of run is a
-waterfall: a falling curtain from its lip to its foot, foam, spray and mist where it lands.
-`flow` (0-4, default 1) scales the current; 0 is still. `level` is the
-path's highest point, for older readers. The mask says which cells are wet,
-as for a pond.
+`path` is the center line, upstream first, in tiles (a cell's middle is x + 0.5), with the surface height at each point; the surface follows them smoothly. `flow` (0-4, default 1) scales the current. `level` is the path's highest point.
 
-In the game a river carries a swimmer downstream (and a wader where it runs
-fast) while they take no step of their own, and a waterfall is gone down,
-never swum up. Where a river runs into a lake the lake draws the water.
+### Terrain, room and ground
 
-The Build bar's **River** slot lays one: click along the course, upstream
-first, then double-click or press Enter (Esc drops the course). It carves
-the channel (Width across, Depth under the surface), starts a little under
-the ground at the first point or at the level of a lake it starts in,
-follows the ground down and never up, falls where the ground drops, and
-ends at the level of a lake it runs into. One undo takes the river and its
-channel back. The same from a shell:
-
-```
-node editor/build-scripts/carve-river.cjs <project> <mapId> <course.json> [--width 3] [--depth 1] [--flow 1] [--material Water] [--check]
-```
-
-`course.json` is `[[x, y], ...]`; points that all carry a level
-(`[[x, y, level], ...]`) keep those heights. The channel only ever lowers
-the ground, so rocks and pieces in its way stay: lay the river first, or
-clear its course. `validate-map.cjs` reports a course that leaves the map,
-runs uphill or has no wet cell.
-
-## Terrain and elevation
-
-`terrain` is a height at every tile corner, bilinear between; `elevation`
-is a whole number per tile that the tile builder turns into terraces with
-cliff faces. Both add. A generator writing hills should write `terrain`
-and keep slopes under 0.75 tile per tile where characters must walk;
-`build-structure.cjs` levels a building's pad itself. The Lower brush digs
-no bank steeper than 0.7 tile per tile, so what it digs is walked into; a
-deeper hollow takes a wider brush, or untick **Keep banks walkable** for a
-moat, a pit or a canyon with sheer sides. **Flatten** levels under the brush,
-along a **Line** (a level bed as wide as the brush) or over a **Rectangle**
-(a pad for a building), to the height where the drag began, or to a height
-typed or taken from the ground with **Pick**. Radius goes to 32 and Strength
-to 2.
-
-On a shaped map the room floor is laid from the sides as well as from
-above where the ground leans, so slopes do not streak, and past a slope it
-turns to rock:
+- `terrain`: (w+1)×(h+1) corner heights, blended bilinearly. `terrainWidth` is the map width the grid was made for, so it can be refitted after a resize.
+- `elevation`: one whole number per tile. It adds to `terrain`. `build-structure.cjs` levels a building's pad itself.
 
 ```json
 "room": { "floor": "!Grass-01", "cliff": "Rock", "cliffSlope": 40, "cliffTint": "#a99f93" }
 ```
 
-`cliff` is an image under `img/materials` (absent: `Rock` when the project
-has it; `""`: off), `cliffSlope` the angle in degrees where the change
-begins (10-80, default 40), `cliffTint` a colour multiplied in as a rock
-piece's `tint`, so terrain cliffs match the rocks beside them. In the
-editor: Build bar › Terrain › **Ground** › Whole map › Steep Ground (the material
-tile, with None; Tint; Starts At). With None, Tint and Starts At are off.
-A flat map has no steep ground.
-
-The room around the map (`height` and the `floor`, `walls` and `ceiling`
-pictures under `img/parallaxes`) and the sky over it (`sky`, drifting by
-`skyScrollX` and `skyScrollY` pixels a frame) are set in Build bar ›
-Terrain › **Room and Sky**, shown on the view as they change.
-
-## Getting up high
-
-A character walks a rise of up to 0.75 tile, jumps onto anything up to its jump height plus that (2 tiles by default), and mantles a ledge up to its jump height plus its reach (4.25 by default): Jump while walking into it. A low ledge of the ground (a bank, a terrace, a pond's rim) up to the height climbed by walking (1.5 tiles by default) is climbed, or stepped down, by walking into it for a moment, without Jump. The top must be level, with three tiles of room over it and nothing over the climber. A railing, a ridge or a pillar is not a place to stand. A roof is a place to be: a gable's pitch (45 degrees) and a slanted roof are walked; steeper than 45 degrees is not stood on. An eave within reach is mantled: Jump while walking toward it, a step or two before it. A one-storey eave is within reach from level ground; a two-storey one needs a `ladder` (one piece per level, turned to the wall) or something to climb from. A party member walks off the edge of a roof, a wall top or a crate when the fall is no deeper than the safe fall (6 tiles by default); a deeper one, and a cliff of the ground deeper than the height climbed by walking, takes a Jump. An event with `<climb>` in its note hops or mantles a ledge in the way of its route. In third person the camera rides over the roof the player stands on and never sits inside a roof: it rises over the tiles. Events more than three tiles below the player are not shown through the floor or roof the player stands on. Two ramps in a row are a slope walked. A climber's hands stay on the edge it takes and its body against the wall; what it carries is put away for the climb and comes back to the hand on top. In first person nobody is shown through a wall. The map bar's **Passage** tick marks, in the 3D view, every side of every place a character can get to (a hop, a mantle, a ladder, a drop or blocked) and labels the tile under the pointer: Walk, Hop, Mantle, Climb ladder, Drop or Blocked, with the height and, when blocked, why (Too high, No room to stand, Something overhead, Too steep, Map edge, Deep water and others). `ReactorPhysics.edge(mapData, x, y, d, height)` answers what a body can do at any edge (`walk`, `ladder`, `hop`, `mantle`, `climb` (a battler up a wall), `drop` or `blocked` with a reason). Database › System 2 › Physics (3D maps): Climb onto ledges within reach, Reach above a jump, Climb low ledges by walking into them, Height climbed by walking. In a Tactical battle a mantle costs 2 move, a ladder 1 plus one per 2.5 tiles climbed, and a wall climbed without a ladder (Battlers climb walls without a ladder, up to Highest wall climbed, 6 by default) Climb cost a tile, 0.75 by default, never under 2.
-
-## Ground types
+`room` holds `height`; `floor`, `walls` and `ceiling` (pictures in `img/parallaxes`), with `floorTint` and `floorScale`; `sky`, drifting by `skyScrollX` and `skyScrollY` pixels a frame; and the steep ground: `cliff` (an image in `img/materials`; default `Rock` when present, `""` for off), `cliffSlope` (10-80 degrees, default 40) and `cliffTint` (multiplied in, as a rock's `tint`).
 
 ```json
 "ground": { "types": [ { "name": "Beach", "material": "Sand", "tint": "#e8866a", "scale": 4, "bare": true, "paint": "0x812 9x3 5" } ] }
 ```
 
-The room's floor is the map's own ground; `ground.types` paints others over it, up to 64 (types of one material share its picture on the GPU, so tints and scales of one material cost almost nothing). A type is a `material` (an image under `img/materials`, with its `_normal`/`_rough` maps and `.json` when it has them), a `tint`, a `scale` (tiles to one repeat; absent: the material's own, else 4), `bare` (nothing grows on it) and `paint`: a level 0-9 per cell, row by row, as runs. A later type lies over an earlier one. Borders wander, and a half-strength paint reads as patches. On slopes a type turns to the room's cliff as the floor does. In the editor, a road or a path is Build bar › Terrain › **Path**: drag
-along the way it goes (**Brush**) or from one end to the other (**Line**),
-or click points and it bends through them (**Curve**: click the last point
-again, press Enter or **Lay road** to lay it; Backspace or **Take off last
-point** steps back, Esc or **Cancel** drops it), choose its **Surface** (any of the project's materials, with a tint and a
-scale; Dirt road, Cobblestone, Gravel path, Sand path and Paving as quick
-picks, and the map's own grounds to paint more of one: a look is a ground
-type made, bare, the first time it is used, and roads already laid keep
-theirs when the look in hand changes) and its
-**Width** in tiles, with a soft or crisp edge. It follows the ground up and
-down hills and is laid all along the drag however fast the pointer moves.
-With **Level the ground under the road** (on by default) the ground under it
-is smoothed along its length and made flat across, easing back into the
-hills at its edges, and Ctrl+Z takes back the road and the levelling as one;
-the Eraser slot takes it away and Ground changes its look. A road of floor
-pieces instead: Build › Floor with a **Size** of up to 9×9 (a Line of
-floor is that wide), or one slab of any size from Shape › Box. Build bar ›
-Terrain › **Ground** (Paint or Erase, + Add a ground from any material or a preset; **Edit this ground**: the material tile, Tint, Scale, Nothing grows here, changed everywhere it lies; Radius, Strength, Soft edge, Coverage; under **Whole map**, Fill the whole map, and **Fill where…** by height, slope, nearness to water and a patchy edge, as `paint-ground.cjs` does). Its **Draw** card paints under the brush, along a **Line**, or over a **Rectangle** filled or outlined (as wide as the brush), and **Level the ground under it** (off by default) flattens a filled rectangle at its own height or smooths a line or stroke as a road is, in the paint's undo step. A rock capped with `"ground"` wears the type painted under it, and bushes are not stood on bare ground by the brush. **Dunes** raises wind-shaped ridges (Wind direction, Ridge spacing, Height). **Biome** sets a map's ground, cliff tint, plant colors and water together (its switches leave the plants already planted, the water or the cliffs as they are); **Save this map's look as a biome…** keeps the map's grounds, cliff tint, plant and water colors in `data/Biomes.json` (`{ "biomes": [ { name, base, grounds, cliffTint, palette, water } ] }`), listed under Your biomes with a button to take each out. **Rock** is in the Terrain group. By rule:
+A ground type has a `material` (with its companions), `tint`, `scale` (tiles per repeat; default the material's own, else 4), `bare` (nothing grows) and `paint`, a level 0-9 per cell in the run format below.
 
-```
-node editor/build-scripts/paint-ground.cjs <project> <mapId> <spec.json> [--check]
-node editor/build-scripts/make-ground-materials.cjs <project> [--force] [--only Name,Name] [--size 256]
-```
+`data/Biomes.json`: `{ "biomes": [ { name, base, grounds, cliffTint, palette, water } ] }`.
 
-`spec.json` names `types` and `fill` jobs (`type`, `level`, `where`: `rect`, `polygon` or `all`; `rules`: `maxSlope`, `minSlope`, `minHeight`, `maxHeight`, `nearWater`, `awayFromWater`, `nearPieces`, `awayFromPieces`, `noise`). A beach is `{ "type": "Beach", "where": { "all": true }, "rules": { "nearWater": 3 } }`. `make-ground-materials.cjs` also writes `<Name>_rough.png` for the grounds with a sheen (Alien-Crystal, Alien-Chitin).
-
-## Beyond the border
-
-`surround` in a map's sidecar is what is seen past its border; nobody walks there.
+### Surround
 
 ```json
 "surround": { "style": "continue", "distance": 160, "rough": 0.5, "edges": { "south": "ocean" } }
 ```
 
-`style`: `continue` (the border's heights carried out into hills), `ocean` (the land falls to a shore and water runs to the horizon), `mountains`, `plateau` (the edge drops to a far floor), `void` (a floating island with a rock underside) or `none`. `edges` names another style for `north`, `east`, `south` or `west`. `distance` is the reach in tiles (24-320; 160, or 96 on weak graphics, when absent), `rough` 0-1 how hilly, `seed` which hills, `level` the sea's surface (absent: the lowest water at the border, else just under the lowest ground), `height` the mountains', `drop` the plateau's fall and the void's depth, `haze` 0-1 how far the far land fades into the sky. The land wears the room floor and the ground painted at the border. In the editor: Build bar › Terrain › **Beyond the Border**, on a 3D map (the six styles as pictures; Distance, with Automatic; Hills; under Advanced a style per side, Seed and the numbers the chosen styles use). A style picked after Nothing keeps the distance, hills and numbers the map had. On weak graphics the panel says how far that computer shows when the distance is past it. A map with no floor shows nothing past its border. The Surroundings tick in the map view hides it; the panel then offers to show it.
-
-### Neighboring maps
-
-`neighbors` in the same `surround` names the map past a side:
+| Field | Meaning |
+| --- | --- |
+| `style` | `continue`, `ocean`, `mountains`, `plateau`, `void` or `none` |
+| `edges` | A different style for `north`, `east`, `south` or `west` |
+| `distance` | Reach in tiles, 24-320 (default 160, or 96 on weak graphics) |
+| `rough` | 0-1, how hilly |
+| `seed` | Which hills |
+| `level` | The sea's surface (default: the lowest water at the border, else just under the lowest ground) |
+| `height` | The mountains' height |
+| `drop` | The plateau's fall and the void's depth |
+| `haze` | 0-1, how far the far land fades into the sky |
+| `neighbors` | The map past each side |
+| `levels` | Maps above and below, with their openings |
 
 ```json
 "surround": { "style": "continue", "neighbors": { "north": { "map": 7 }, "east": { "map": 9, "shift": 12 } } }
 ```
 
-The neighbor is shown and entered without a break. As a map starts, the maps past its borders are read in the background and their worlds built beside it, in place of each side's style: ground and paint, pieces, rocks, water, plants and placed models; then the maps past those, so two maps out stand in every direction (three past the side the party is within 48 tiles of; eight worlds at most) and nothing on the horizon changes as the party nears a border. Walking or driving over the border then goes on in that map with no fade: the party, a ridden vehicle, its speed and the camera carry over, what stood ahead and behind stays standing, and only a map more than two maps away is let go. Where two neighbors' lands past their other sides meet (the land north of each, say), each eases over 40 tiles into hills both maps share, whatever style either chose. `shift` is the tile of this map the neighbor's first tile lies against (0 when absent). A neighbor shorter than the side leaves this map's own land along the rest of it. Only the map being played runs its events: a neighbor's events that stand as models within 48 tiles of the shared side stand still past the border before it is crossed (a parked vehicle does not pop in), and its other events and its lights wait until it is entered, so maps of one world should share a sun and an ambient light. A border reached before its neighbor is ready (a teleport to the border, a map still being read) is crossed with a fade, onto the nearest tile along the border that can be stood on. With the mouse, click the border tile the player stands on, facing out. A side with no neighbor is a border as before, an event's Set Movement Route never leaves the map, and nothing leaves by a border during a battle on the map. `Reactor3D.Neighbors.enabled = false` crosses every border with a fade and shows each side's own style.
+`shift` defaults to 0.
 
-For borders that read as one world: give both maps the same height along the shared border (the terrain is a grid of corners, and each border corner belongs to both), carry roads and painted ground across, and keep trees, rocks and buildings a few tiles back from the border. The Demo's Open Road (maps 8 to 12) is five maps in a row built this way, joined to North Haven's east side: ride out of the village by the east lane, or enter from the Reactor Room.
-
-In the editor: Build bar › Terrain › Beyond the Border › **Neighboring Maps**, one map per side, on a 3D or a 2D map; a neighbor's **Shift (tiles)** is under its map. The 3D view shows each neighbor standing past its border and moves it as Shift changes. A 2D map is entered and left by its borders with the usual fade; in the game its view goes half a screen past a side with a neighbor, and the neighbor's ground (not its events) is drawn there. The editor's 2D view does the same, dimmed: it pans as far past the edge and shows the neighbor's tiles as last saved; nothing there can be painted or picked, and the map bar's Surroundings tick hides it. Saving a map writes the way back into each neighbor whose facing side names no map; a neighbor that already names one is left alone, so a one-way border is made by clearing or changing the way back on the other map.
-
-### Maps above and below
-
-**Beyond the Border › Above and Below** puts a map under this one, a map over it, or both. Choose the map, then:
-
-- **Space between (tiles):** 0 unless changed. At 0 the lower map's top (its room height) sits one tile of floor under the upper map's ground at the first opening, wherever that ground is: on a hilltop the room lies inside the hill, just under the hole. A larger number moves the two further apart.
-- **The first opening comes out at:** the tile of the other map the first opening leads to (Across, Down). This is how the two maps are placed: type where the party should land. It is held inside the other map, whose size is shown. Moving the first opening keeps where it comes out.
-- With no opening yet, **Across** and **Down** say which tile of this map the other map's top left tile lies under.
-
-An opening that does not lie over the other map leads nowhere: its ground stays and nothing is cut.
-
-**Openings** are where there is no ground between the two maps: add one for a hatch or a stairwell, as a rectangle of this map's tiles (Across, Down, Width, Height). Inside an opening:
-
-- the upper map's ground and the lower map's ceiling are not drawn. From above the map below is seen; from below, the map above and its sky;
-- what is stood on is the map below. With nothing there the player falls through. With a stair or a ladder built in the map below, as tall as the two grounds are apart, the player steps onto its top and walks down: a basement.
-
-Once the other map stands built through an opening, the player passes into it with no fade: the fall or the climb goes on, the map left stays in view overhead (or underfoot), and the party comes after the leader through the opening. Until then, and with no opening, it is a transfer with a fade.
-
-**Lining of the openings** says what the sides of an opening wear between the lower map's ceiling and the upper map's ground: the lower room's walls (the usual one), its ceiling, or None, which leaves the gap open. The lining is as tall at each place as the ground above stands there, so Space between makes a longer shaft.
-
-**A ladder through an opening** is built in the map below, tall enough to reach the upper map's ground (the room's height plus 1 with Space between at 0, or a little more: the Reactor room is 25 tall and its ladder 27). It is one ladder in both maps: the party climbs it out of the lower map and steps off onto the upper map's ground, and a player who walks or jumps into the opening onto the ladder's tile takes hold of it and climbs down. A tile of the opening with no ladder under it is a fall. The map changes a tile and a half under the upper map's ground, as the climber's chest comes out of the opening: until then the lower map's camera stays under its ceiling and looks up the ladder, and from then the upper map's camera looks at the opening.
-
-**In the editor** each opening is outlined in both map views (blue: the way down; yellow: the way up). The 3D view also draws a shaft to where it comes out, cuts the ground there, and shows the other map as last saved: all of the map below, and of the map above only what lies within 3 tiles of an opening. The 2D view names the map it leads to. The Surroundings tick hides the other map.
-
-Without an opening the rule is the player's height alone:
-
-- **Down:** dig a pit deeper than half the distance between the grounds. A player who falls in comes out under the lower map's ceiling, on the matching tile, and falls the rest of the way to its floor.
-- **Up:** a ladder or a stair that reaches half that distance high. A player who climbs it comes up in the upper map on the matching tile: in the pit dug there, or on the ground.
-
-Fall damage, where the project has it on, counts the whole drop: a fall into a tall room can knock the party out. Give the drop a stair, a ladder or water to land in, or turn fall damage off for the map.
-
-Saving writes the way back into the other map, and keeps it in step: a map set as Below gets this one as its Above, with the same openings. Through an opening the other map's own build is seen (its tiles, pieces, water and land), not yet its placed models or events, and it is lit by the map being played. Nobody changes map this way while an event is running, during a battle on the map, or while riding. Data: `surround.levels` in the map's `.r3d.json`.
-
-## Foliage
+### Foliage data
 
 ```json
 "foliage": {
@@ -955,74 +739,57 @@ Saving writes the way back into the other map, and keeps it in step: a map set a
 }
 ```
 
-A layer is one `kind` (`grass`, `flowers`, `fern`, `reeds`) painted over
-the whole map: `density` is a level 0-9 per cell, row by row, written as
-runs (`0x812` is 812 cells of none, `7` one cell at level 7, trailing none
-left off). Blades are not stored; the runtime grows them from the density
-by a seeded scatter, on the ground where it is drawn, so they follow the
-terrain. Nothing grows where a piece or a rock stands on the ground, under
-water (reeds stand in water up to about 0.9 tile deep), or on a slope the
-room draws as cliff. `height` is in tiles, `colour` the root and `tip` the
-tip (as they read in daylight), `vary` how much each clump differs, `seed`
-which scatter, `width` how thick each blade is and `lean` how far it leans
-(both 1 for the kind's own; height up to 12 tiles); `flowers` also takes
-`colours`, the petals to pick from.
-Leave a key out for the kind's own look. A bush is a seeded mass of leaves
-at `x`, `y` (tiles), `size` wide (0.4-8); `tall` makes it taller than wide,
-`bloom` gives it blossom. A bush 1.4 or more wide blocks the cells it
-covers; smaller ones are walked through. `wind` blows toward `dir`
-degrees (0 east, 90 south) at `strength` (0-2), with `gust` rolling over
-it; whoever walks through the grass bends it.
+A layer is one `kind` (`grass`, `flowers`, `fern`, `reeds`, `bulbs`, `tendrils`, `crystals`) over the whole map. `density` is a level 0-9 per cell, row by row, as runs: `0x812` is 812 cells at 0, `4x6` six cells at 4, a bare `7` one cell at 7; trailing zeros are left off. Blades are not stored; the runtime grows them by a seeded scatter.
 
-Three kinds are not Earth's: `bulbs` (a lit globe on a stalk; takes `colours` as flowers do), `tendrils` (fronds that curl and uncurl) and `crystals` (shards no wind moves, the one kind that stands on bare ground; `colours` makes each shard one of the list, dark at its root and pale at its point). Any layer takes `glow` (0-1): its own color shows whatever the light, strongest at the tip.
+Optional layer fields (leave one out for the kind's own look): `height` (tiles, up to 12), `colour` and `tip` (root and tip, as seen in daylight), `vary` (how much clumps differ), `seed`, `width` and `lean` (1 is the kind's own), `colours` (petal colors for `flowers` and `bulbs`; for `crystals`, each shard's color, dark at the root and pale at the point), `glow` (0-1).
 
-Plants painted with another look are a layer of their own: what is already planted keeps its look. The Foliage panel's
-**Color** card (Color, Tips, Glow, petals or mixed shards, and quick colors from the palettes) and **Shape** card
-(Height, Thickness, Lean, Variety; a bush's Size and Tall or squat) are for what is painted next. **Recolor** brushes the
-look in hand onto plants already growing (as dense as they were; bushes take the leaves and blossom), **Pick** takes the
-look of the plants clicked into hand, and **Whole map** › Recolor everything recolors every plant on the map from a palette.
+A bush stands at `x`, `y` (tiles), `size` wide (0.4-8); `tall` makes it taller than wide and `bloom` adds blossom. `wind` blows toward `dir` degrees (0 east, 90 south) at `strength` (0-2), with `gust` rolling over it. Draw distance is `Reactor3D.FOLIAGE_LOD`.
 
-In the editor the Build bar's **Foliage** group paints a kind with a brush
-(size, strength, density; Erase thins it), stands bushes by click or
-scatters them by drag, and sets the map's wind; each stroke is one undo
-step. To fill a map by rule:
+### Lighting
 
+`lighting.ambient` and `lighting.ambientColour` set the time of day. A sun in `lights` has `yaw` and `pitch`; `"daylight": "fixed"` stops it following the time.
+
+### Vehicle data
+
+- Copies from **+ Add Another** are the record's `copies`: `{ id, startMapId, startX, startY, startDirection }`. The first vehicle's identity is `0:<vehicle ID>`; a copy's `0:<vehicle ID + 10000 * (id - 1)>`.
+- Rider points: `model.json` › `vehicle` › `seats[0]` with `seat`, `handL`, `handR`, `footL`, `footR`, each `{ "at": [x, y, z] }` in model space.
+- A vehicle event: `rrVehicle: { type, yaw }`.
+- Wading depth: `handling.wade` (0.45 tiles).
+- **Get On Reactor Vehicle** stores `nearest`, `this`, `boat`, `ship`, `airship`, `0:<number>` or an event number. **Set Vehicle Location** stores a map's vehicle event as `<mapId>:<eventId>`.
+- `data/ReactorVehicles.json` holds Reactor vehicle types and placements; a project without them needs no file.
+
+## Command-line tools
+
+These scripts read and write a project's files with the game's own rules. Run them as `node editor/build-scripts/<script>` from the RPG Reactor folder. With `--check` they report and write nothing.
+
+| Script | What it does |
+| --- | --- |
+| `validate-map.cjs <project> <mapId>` | Reports pieces off the map, materials with no image, models inside buildings, unreachable rooms, uneven ground under buildings, anything crossing a doorway, river courses that leave the map, run uphill or have no wet cell, and piece, triangle, model and light counts |
+| `build-structure.cjs <project> <mapId> <plan.json> <x> <y> [--check]` | Stamps a plan, levelling the ground and moving models off it, and reports which rooms are reachable from the front door |
+| `save-structure.cjs <project> <mapId> <x0> <y0> <x1> <y1> <name> [--events] [--note "text"] [--force] [--check]` | Saves a box of a map as a structure |
+| `carve-river.cjs <project> <mapId> <course.json> [--width 3] [--depth 1] [--flow 1] [--material Water] [--check]` | Lays a river and its channel |
+| `paint-ground.cjs <project> <mapId> <spec.json> [--check]` | Paints ground types by rule |
+| `make-ground-materials.cjs <project> [--force] [--only Name,Name] [--size 256]` | Writes ground materials, with `_rough` maps for sheen grounds (Alien-Crystal, Alien-Chitin) |
+| `paint-foliage.cjs <project> <mapId> <spec.json> [--check]` | Paints plants and bushes by rule |
+| `make-vehicle.cjs`, `carve-part.cjs`, `place-vehicle.cjs`, `validate-vehicles.cjs` | See [Preparing vehicle models from a shell](#preparing-vehicle-models-from-a-shell) |
+| `battle-tags-to-fields.cjs <project>` | Lists battle note tags; `--write` moves them into `rrBattle` fields |
+
+A room reported `MISS` means the plan has a door into a wall or a stair that lands nowhere: fix the plan, not the pieces.
+
+**River course:** `[[x, y], ...]`; if every point has a level (`[[x, y, level], ...]`), those heights are kept.
+
+**Ground spec:** `types` and `fill` jobs, each with `type`, `level`, `where` (`rect`, `polygon` or `all`) and optional `rules` (`maxSlope`, `minSlope`, `minHeight`, `maxHeight`, `nearWater`, `awayFromWater`, `nearPieces`, `awayFromPieces`, `noise`). A beach:
+
+```json
+{ "type": "Beach", "where": { "all": true }, "rules": { "nearWater": 3 } }
 ```
-node editor/build-scripts/paint-foliage.cjs <project> <mapId> <spec.json> [--check]
-```
 
-where `spec.json` names fills (`kind`, `level`, `where`: a `rect`,
-`polygon` or `all`; `rules`: `maxSlope`, `awayFromPieces`, `nearPieces`,
-`awayFromWater`, `nearWater`, `noise` for natural patches), scattered
-bushes (`where`, `count`, `size` [min, max], `spacing`, `rules`) and the
-wind; the script's header has the full shape. Density thins with distance
-from the eye (`Reactor3D.FOLIAGE_LOD`, less on weak graphics) and the
-blades stay out of reflections.
+**Foliage spec:** fills (`kind`, `level`, `where`, and `rules`: `maxSlope`, `awayFromPieces`, `nearPieces`, `awayFromWater`, `nearWater`, `noise`), scattered bushes (`where`, `count`, `size` [min, max], `spacing`, `rules`) and the wind. The script's header has the full format.
 
-## Time of day
+## Limits
 
-The map's ambient (`lighting.ambient`, `lighting.ambientColour`; the
-Lighting tool's Day, Dusk and Night presets) says what time it is, and a
-sun follows it: as authored by day, lower and amber at a warm dusk, a dim
-pale-blue moon at night that still casts. On a map with a sky image the
-sky and the reflections of shiny surfaces darken and tint with it. A sun
-that should keep its authored light whatever the hour says
-`"daylight": "fixed"` (Lighting tool › the sun's Follows time of day).
-Lamps, fires and Glow materials keep their own light, so they stand out
-at night. A map with no sun and no sky (indoors) is unchanged.
-
-A sun is directional. Where it stands and its radius say how far its light
-reaches; its `yaw` and `pitch` say where the light comes from, aimed as a
-spotlight is (yaw 0 shines south, pitch -40 shines down at 40 degrees). A
-sun left level (pitch 0, as the Sun preset makes it) stands 50 degrees up,
-and one also left at yaw 0 shines mostly east, so shadows fall beside what
-casts them in a view facing north or south. A sun that follows the time of
-day sinks to 18 degrees at dusk; the moon stands as high as the sun. The
-brightest sun casts through its own shadow map round the player (the view
-in the editor); a point in its shadow also loses part of the ambient, so
-shade reads clearly by day and never goes black.
-
-## What is not here yet
-
-Furniture inside rooms, hip roofs, and a per-transfer floor (a transfer always lands on the ground
-floor). Add them to this page as they land.
+- No on-screen label tells the player a vehicle can be ridden.
+- Vehicles cannot be ridden on 3D looping maps or first-person 3D maps (2D looping maps work), and there is no in-game vehicle equipment menu.
+- A neighboring map's events and lights do not run until the party enters it. Events never leave a map by Set Movement Route, and nobody crosses a border during a battle on the map.
+- Through an opening to a map above or below, the other map's placed models and events are not shown, and it is lit by the current map. Nobody changes map that way while an event runs, during a battle on the map, or while riding.
+- Structure plans have no furniture or hip roofs, and a transfer always lands on a building's ground floor.

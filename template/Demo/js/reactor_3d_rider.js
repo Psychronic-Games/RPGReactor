@@ -745,11 +745,17 @@
      * Once per boarding: the joints by rig name, the limbs measured at rest, the reach in reserve, every scratch
      * object. The state is kept on `holder.rider`. Null for a model that cannot sit (the caller stands it in the seat: `perch`).
      */
+    /** The seat a character rides in: a follower's passenger seat in the leader's vehicle, else the driver's (0). */
+    function passengerSeat(character) {
+        return character && character._rrPassenger > 0 && !character._rrSeated ? character._rrPassenger : 0;
+    }
+
     Rider.board = function(holder, character, object, vehicleHolder) {
         if (typeof THREE === "undefined" || !holder || !object) return null;
         if (!Rider.canSit(holder)) { holder.rider = null; holder.riderRefused = object; return null; }
         if (holder.rider) Rider.release(holder);
         const state = newState(object, Rider.joints(holder));
+        state.seatIndex = passengerSeat(character);
         measure(state, holder, character);
         for (const joint of state.leaners) { state.bodySlots.push(slot(joint)); state.live.pivots.push([0, 0, 0]); }
         if (state.neck) state.bodySlots.push(slot(state.neck));
@@ -775,9 +781,11 @@
         state.vehicleObject = vehicle;
         state.vScale = vehicle ? vehicle.scale.x : 0;
         state.block = block;
-        const seat = block && Array.isArray(block.seats) ? block.seats[0] : null;
+        // The rider's own seat: the driver's (0), or a passenger's (a follower seated in the leader's vehicle, `_rrPassenger`).
+        const k = state.seatIndex > 0 ? state.seatIndex : 0;
+        const seat = block && Array.isArray(block.seats) ? block.seats[k] : null;
         state.seatPoint = seat && seat.seat && Array.isArray(seat.seat.at) ? seat.seat : null;
-        state.names = { seat: "ride.0.seat", handL: "ride.0.handL", handR: "ride.0.handR", footL: "ride.0.footL", footR: "ride.0.footR" };
+        state.names = { seat: "ride." + k + ".seat", handL: "ride." + k + ".handL", handR: "ride." + k + ".handR", footL: "ride." + k + ".footL", footR: "ride." + k + ".footR" };
         const frame = frameOf(block);
         // The rider's own frame laid on the vehicle's: x to its left, y up, z to its front.
         state.align.setFromRotationMatrix(new T.Matrix4().makeBasis(new T.Vector3().fromArray(frame.l), new T.Vector3().fromArray(frame.u), new T.Vector3().fromArray(frame.f)));
@@ -890,7 +898,7 @@
             const got = V.pointWorld(vehicle, state.names[name], out);
             if (got) return got;
         }
-        if (!Rider.point(state.block, 0, name, steer, out)) return null;
+        if (!Rider.point(state.block, state.seatIndex || 0, name, steer, out)) return null;
         return out.applyMatrix4(vehicle.matrixWorld);
     }
 
@@ -946,7 +954,8 @@
             if (holder.riderRefused === object) return false;
             state = Rider.board(holder, character, object, vehicleHolder);
             if (!state) return false;
-        } else if (vehicle && (state.vehicleObject !== vehicle || state.vScale !== vehicle.scale.x || state.block !== blockOf(vehicleHolder))) bind(state, vehicleHolder);
+        } else if (vehicle && (state.vehicleObject !== vehicle || state.vScale !== vehicle.scale.x || state.block !== blockOf(vehicleHolder)
+            || (state.seatIndex || 0) !== passengerSeat(character))) { state.seatIndex = passengerSeat(character); bind(state, vehicleHolder); }
         const w = work(), mount = character ? character._rrMount : null, hop = !!(mount && mount.n > 0);
         let fresh = false;
         if (vehicle && state.vehicleObject === vehicle && state.seatPoint) {
@@ -1425,8 +1434,9 @@
         const w = work();
         vehicle.updateWorldMatrix(true, false);
         // The seat as the vehicle binds it, else as its block writes it.
-        if (!(V && typeof V.pointWorld === "function" && V.pointWorld(vehicle, "ride.0.seat", w.v0))) {
-            if (!Rider.point(blockOf(vehicleHolder), 0, "seat", 0, w.v0)) return false;
+        const k = passengerSeat(holder.character);
+        if (!(V && typeof V.pointWorld === "function" && V.pointWorld(vehicle, k ? "ride." + k + ".seat" : "ride.0.seat", w.v0))) {
+            if (!Rider.point(blockOf(vehicleHolder), k, "seat", 0, w.v0)) return false;
             w.v0.applyMatrix4(vehicle.matrixWorld);
         }
         const size = object.userData && object.userData.glbSize;
@@ -1488,6 +1498,18 @@
             Rider.seat(holder, follower, holder.object, vehicleHolder);
             if (holder.rider) Rider.update(holder, vehicleHolder);
             else if (holder.riderRefused === holder.object) Rider.perch(holder, vehicleHolder);
+        }
+        // The followers seated in the leader's own vehicle (`_rrPassenger`, seats 1 on): seated at their seat's points.
+        const lead = player && player._rrRide && instances ? instances.get("e" + player._rrRide.id) || null : null;
+        if (followers && lead) for (let i = 0; i < followers.length; i++) {
+            const follower = followers[i];
+            if (!(follower._rrPassenger > 0) || follower._rrSeated) continue;
+            const holder = instances.get(R.modelInstanceKey(follower));
+            if (!holder || !holder.object) continue;
+            now.push(holder);
+            Rider.seat(holder, follower, holder.object, lead);
+            if (holder.rider) Rider.update(holder, lead);
+            else if (holder.riderRefused === holder.object) Rider.perch(holder, lead);
         }
         for (let i = 0; i < convoy.length; i++) if (now.indexOf(convoy[i]) < 0) Rider.release(convoy[i]);
         convoy = now;

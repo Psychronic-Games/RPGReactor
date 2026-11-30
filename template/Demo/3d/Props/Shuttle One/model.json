@@ -1,0 +1,1285 @@
+{
+  "transform": {
+    "offset": [
+      0,
+      0,
+      -0.1483
+    ]
+  },
+  "parts": [
+    {
+      "name": "Lift fan 1",
+      "pivot": [
+        -1.3075,
+        0.5365,
+        -0.6136
+      ],
+      "meshes": {
+        "10": [
+          [
+            15296,
+            416
+          ]
+        ]
+      }
+    },
+    {
+      "name": "Lift fan 2",
+      "pivot": [
+        -1.2419,
+        0.5365,
+        0.9954
+      ],
+      "meshes": {
+        "10": [
+          [
+            15712,
+            416
+          ]
+        ]
+      }
+    },
+    {
+      "name": "Lift fan 3",
+      "pivot": [
+        1.3075,
+        0.5365,
+        -0.6136
+      ],
+      "meshes": {
+        "10": [
+          [
+            16128,
+            416
+          ]
+        ]
+      }
+    },
+    {
+      "name": "Lift fan 4",
+      "pivot": [
+        1.2419,
+        0.5365,
+        0.9954
+      ],
+      "meshes": {
+        "10": [
+          [
+            16544,
+            416
+          ]
+        ]
+      }
+    },
+    {
+      "name": "Landing gear 1",
+      "pivot": [
+        -0.7776,
+        0.58,
+        -1.8486
+      ],
+      "meshes": {
+        "6": [
+          [
+            16160,
+            560
+          ]
+        ],
+        "10": [
+          [
+            16960,
+            640
+          ]
+        ]
+      }
+    },
+    {
+      "name": "Landing gear door 1a",
+      "pivot": [
+        -1.0719,
+        0.58,
+        -1.8486
+      ],
+      "meshes": {
+        "0": [
+          [
+            12260,
+            44
+          ]
+        ]
+      }
+    },
+    {
+      "name": "Landing gear door 1b",
+      "pivot": [
+        -0.6141,
+        0.58,
+        -1.8486
+      ],
+      "meshes": {
+        "0": [
+          [
+            12304,
+            44
+          ]
+        ]
+      }
+    },
+    {
+      "name": "Landing gear 2",
+      "pivot": [
+        -0.7776,
+        0.58,
+        1.6353
+      ],
+      "meshes": {
+        "6": [
+          [
+            16720,
+            560
+          ]
+        ],
+        "10": [
+          [
+            17600,
+            640
+          ]
+        ]
+      }
+    },
+    {
+      "name": "Landing gear door 2a",
+      "pivot": [
+        -1.0719,
+        0.58,
+        1.6353
+      ],
+      "meshes": {
+        "0": [
+          [
+            12348,
+            44
+          ]
+        ]
+      }
+    },
+    {
+      "name": "Landing gear door 2b",
+      "pivot": [
+        -0.6141,
+        0.58,
+        1.6353
+      ],
+      "meshes": {
+        "0": [
+          [
+            12392,
+            44
+          ]
+        ]
+      }
+    },
+    {
+      "name": "Landing gear 3",
+      "pivot": [
+        0.7776,
+        0.58,
+        -1.8486
+      ],
+      "meshes": {
+        "6": [
+          [
+            17280,
+            560
+          ]
+        ],
+        "10": [
+          [
+            18240,
+            640
+          ]
+        ]
+      }
+    },
+    {
+      "name": "Landing gear door 3a",
+      "pivot": [
+        0.6141,
+        0.58,
+        -1.8486
+      ],
+      "meshes": {
+        "0": [
+          [
+            12436,
+            44
+          ]
+        ]
+      }
+    },
+    {
+      "name": "Landing gear door 3b",
+      "pivot": [
+        1.0719,
+        0.58,
+        -1.8486
+      ],
+      "meshes": {
+        "0": [
+          [
+            12480,
+            44
+          ]
+        ]
+      }
+    },
+    {
+      "name": "Landing gear 4",
+      "pivot": [
+        0.7776,
+        0.58,
+        1.6353
+      ],
+      "meshes": {
+        "6": [
+          [
+            17840,
+            560
+          ]
+        ],
+        "10": [
+          [
+            18880,
+            640
+          ]
+        ]
+      }
+    },
+    {
+      "name": "Landing gear door 4a",
+      "pivot": [
+        0.6141,
+        0.58,
+        1.6353
+      ],
+      "meshes": {
+        "0": [
+          [
+            12524,
+            44
+          ]
+        ]
+      }
+    },
+    {
+      "name": "Landing gear door 4b",
+      "pivot": [
+        1.0719,
+        0.58,
+        1.6353
+      ],
+      "meshes": {
+        "0": [
+          [
+            12568,
+            44
+          ]
+        ]
+      }
+    }
+  ],
+  "animations": [
+    {
+      "name": "Gear up",
+      "type": "pose",
+      "trigger": "action",
+      "part": "Landing gear 1",
+      "period": 70,
+      "stay": true,
+      "keys": [
+        {
+          "at": 0,
+          "resize": [
+            1,
+            1,
+            1
+          ]
+        },
+        {
+          "at": 0.65,
+          "resize": [
+            1,
+            0.03,
+            1
+          ]
+        },
+        {
+          "at": 1,
+          "resize": [
+            1,
+            0.03,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Gear down",
+      "type": "pose",
+      "trigger": "action",
+      "part": "Landing gear 1",
+      "period": 70,
+      "keys": [
+        {
+          "at": 0,
+          "resize": [
+            1,
+            0.03,
+            1
+          ]
+        },
+        {
+          "at": 0.35,
+          "resize": [
+            1,
+            0.03,
+            1
+          ]
+        },
+        {
+          "at": 1,
+          "resize": [
+            1,
+            1,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Gear up",
+      "type": "pose",
+      "trigger": "action",
+      "part": "Landing gear 2",
+      "period": 70,
+      "stay": true,
+      "keys": [
+        {
+          "at": 0,
+          "resize": [
+            1,
+            1,
+            1
+          ]
+        },
+        {
+          "at": 0.65,
+          "resize": [
+            1,
+            0.03,
+            1
+          ]
+        },
+        {
+          "at": 1,
+          "resize": [
+            1,
+            0.03,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Gear down",
+      "type": "pose",
+      "trigger": "action",
+      "part": "Landing gear 2",
+      "period": 70,
+      "keys": [
+        {
+          "at": 0,
+          "resize": [
+            1,
+            0.03,
+            1
+          ]
+        },
+        {
+          "at": 0.35,
+          "resize": [
+            1,
+            0.03,
+            1
+          ]
+        },
+        {
+          "at": 1,
+          "resize": [
+            1,
+            1,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Gear up",
+      "type": "pose",
+      "trigger": "action",
+      "part": "Landing gear 3",
+      "period": 70,
+      "stay": true,
+      "keys": [
+        {
+          "at": 0,
+          "resize": [
+            1,
+            1,
+            1
+          ]
+        },
+        {
+          "at": 0.65,
+          "resize": [
+            1,
+            0.03,
+            1
+          ]
+        },
+        {
+          "at": 1,
+          "resize": [
+            1,
+            0.03,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Gear down",
+      "type": "pose",
+      "trigger": "action",
+      "part": "Landing gear 3",
+      "period": 70,
+      "keys": [
+        {
+          "at": 0,
+          "resize": [
+            1,
+            0.03,
+            1
+          ]
+        },
+        {
+          "at": 0.35,
+          "resize": [
+            1,
+            0.03,
+            1
+          ]
+        },
+        {
+          "at": 1,
+          "resize": [
+            1,
+            1,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Gear up",
+      "type": "pose",
+      "trigger": "action",
+      "part": "Landing gear 4",
+      "period": 70,
+      "stay": true,
+      "keys": [
+        {
+          "at": 0,
+          "resize": [
+            1,
+            1,
+            1
+          ]
+        },
+        {
+          "at": 0.65,
+          "resize": [
+            1,
+            0.03,
+            1
+          ]
+        },
+        {
+          "at": 1,
+          "resize": [
+            1,
+            0.03,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Gear down",
+      "type": "pose",
+      "trigger": "action",
+      "part": "Landing gear 4",
+      "period": 70,
+      "keys": [
+        {
+          "at": 0,
+          "resize": [
+            1,
+            0.03,
+            1
+          ]
+        },
+        {
+          "at": 0.35,
+          "resize": [
+            1,
+            0.03,
+            1
+          ]
+        },
+        {
+          "at": 1,
+          "resize": [
+            1,
+            1,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Gear up",
+      "type": "pose",
+      "trigger": "action",
+      "part": "Landing gear door 1a",
+      "period": 70,
+      "stay": true,
+      "keys": [
+        {
+          "at": 0,
+          "rotate": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "at": 0.65,
+          "rotate": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "at": 1,
+          "rotate": [
+            0,
+            0,
+            90
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Gear down",
+      "type": "pose",
+      "trigger": "action",
+      "part": "Landing gear door 1a",
+      "period": 70,
+      "keys": [
+        {
+          "at": 0,
+          "rotate": [
+            0,
+            0,
+            90
+          ]
+        },
+        {
+          "at": 0.35,
+          "rotate": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "at": 1,
+          "rotate": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Gear up",
+      "type": "pose",
+      "trigger": "action",
+      "part": "Landing gear door 1b",
+      "period": 70,
+      "stay": true,
+      "keys": [
+        {
+          "at": 0,
+          "rotate": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "at": 0.65,
+          "rotate": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "at": 1,
+          "rotate": [
+            0,
+            0,
+            -90
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Gear down",
+      "type": "pose",
+      "trigger": "action",
+      "part": "Landing gear door 1b",
+      "period": 70,
+      "keys": [
+        {
+          "at": 0,
+          "rotate": [
+            0,
+            0,
+            -90
+          ]
+        },
+        {
+          "at": 0.35,
+          "rotate": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "at": 1,
+          "rotate": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Gear up",
+      "type": "pose",
+      "trigger": "action",
+      "part": "Landing gear door 2a",
+      "period": 70,
+      "stay": true,
+      "keys": [
+        {
+          "at": 0,
+          "rotate": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "at": 0.65,
+          "rotate": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "at": 1,
+          "rotate": [
+            0,
+            0,
+            90
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Gear down",
+      "type": "pose",
+      "trigger": "action",
+      "part": "Landing gear door 2a",
+      "period": 70,
+      "keys": [
+        {
+          "at": 0,
+          "rotate": [
+            0,
+            0,
+            90
+          ]
+        },
+        {
+          "at": 0.35,
+          "rotate": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "at": 1,
+          "rotate": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Gear up",
+      "type": "pose",
+      "trigger": "action",
+      "part": "Landing gear door 2b",
+      "period": 70,
+      "stay": true,
+      "keys": [
+        {
+          "at": 0,
+          "rotate": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "at": 0.65,
+          "rotate": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "at": 1,
+          "rotate": [
+            0,
+            0,
+            -90
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Gear down",
+      "type": "pose",
+      "trigger": "action",
+      "part": "Landing gear door 2b",
+      "period": 70,
+      "keys": [
+        {
+          "at": 0,
+          "rotate": [
+            0,
+            0,
+            -90
+          ]
+        },
+        {
+          "at": 0.35,
+          "rotate": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "at": 1,
+          "rotate": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Gear up",
+      "type": "pose",
+      "trigger": "action",
+      "part": "Landing gear door 3a",
+      "period": 70,
+      "stay": true,
+      "keys": [
+        {
+          "at": 0,
+          "rotate": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "at": 0.65,
+          "rotate": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "at": 1,
+          "rotate": [
+            0,
+            0,
+            90
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Gear down",
+      "type": "pose",
+      "trigger": "action",
+      "part": "Landing gear door 3a",
+      "period": 70,
+      "keys": [
+        {
+          "at": 0,
+          "rotate": [
+            0,
+            0,
+            90
+          ]
+        },
+        {
+          "at": 0.35,
+          "rotate": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "at": 1,
+          "rotate": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Gear up",
+      "type": "pose",
+      "trigger": "action",
+      "part": "Landing gear door 3b",
+      "period": 70,
+      "stay": true,
+      "keys": [
+        {
+          "at": 0,
+          "rotate": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "at": 0.65,
+          "rotate": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "at": 1,
+          "rotate": [
+            0,
+            0,
+            -90
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Gear down",
+      "type": "pose",
+      "trigger": "action",
+      "part": "Landing gear door 3b",
+      "period": 70,
+      "keys": [
+        {
+          "at": 0,
+          "rotate": [
+            0,
+            0,
+            -90
+          ]
+        },
+        {
+          "at": 0.35,
+          "rotate": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "at": 1,
+          "rotate": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Gear up",
+      "type": "pose",
+      "trigger": "action",
+      "part": "Landing gear door 4a",
+      "period": 70,
+      "stay": true,
+      "keys": [
+        {
+          "at": 0,
+          "rotate": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "at": 0.65,
+          "rotate": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "at": 1,
+          "rotate": [
+            0,
+            0,
+            90
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Gear down",
+      "type": "pose",
+      "trigger": "action",
+      "part": "Landing gear door 4a",
+      "period": 70,
+      "keys": [
+        {
+          "at": 0,
+          "rotate": [
+            0,
+            0,
+            90
+          ]
+        },
+        {
+          "at": 0.35,
+          "rotate": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "at": 1,
+          "rotate": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Gear up",
+      "type": "pose",
+      "trigger": "action",
+      "part": "Landing gear door 4b",
+      "period": 70,
+      "stay": true,
+      "keys": [
+        {
+          "at": 0,
+          "rotate": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "at": 0.65,
+          "rotate": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "at": 1,
+          "rotate": [
+            0,
+            0,
+            -90
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Gear down",
+      "type": "pose",
+      "trigger": "action",
+      "part": "Landing gear door 4b",
+      "period": 70,
+      "keys": [
+        {
+          "at": 0,
+          "rotate": [
+            0,
+            0,
+            -90
+          ]
+        },
+        {
+          "at": 0.35,
+          "rotate": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "at": 1,
+          "rotate": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Rotors",
+      "type": "spin",
+      "trigger": "always",
+      "part": "Lift fan 1",
+      "axis": "y",
+      "speed": 1080
+    },
+    {
+      "name": "Rotors",
+      "type": "spin",
+      "trigger": "always",
+      "part": "Lift fan 2",
+      "axis": "y",
+      "speed": 1080
+    },
+    {
+      "name": "Rotors",
+      "type": "spin",
+      "trigger": "always",
+      "part": "Lift fan 3",
+      "axis": "y",
+      "speed": 1080
+    },
+    {
+      "name": "Rotors",
+      "type": "spin",
+      "trigger": "always",
+      "part": "Lift fan 4",
+      "axis": "y",
+      "speed": 1080
+    }
+  ],
+  "vehicle": {
+    "seats": [
+      {
+        "seat": {
+          "at": [
+            0.231,
+            0.691,
+            0.977
+          ]
+        },
+        "handL": {
+          "at": [
+            0.348,
+            0.955,
+            1.144
+          ]
+        },
+        "handR": {
+          "at": [
+            0.136,
+            0.933,
+            1.161
+          ]
+        },
+        "footL": {
+          "at": [
+            0.344,
+            0.548,
+            1.391
+          ]
+        },
+        "footR": {
+          "at": [
+            0.117,
+            0.538,
+            1.318
+          ]
+        }
+      },
+      {
+        "posture": "seated",
+        "seat": {
+          "at": [
+            -0.224,
+            0.65,
+            1.058
+          ]
+        }
+      },
+      {
+        "posture": "seated",
+        "seat": {
+          "at": [
+            -0.224,
+            0.65,
+            0.465
+          ]
+        }
+      },
+      {
+        "posture": "seated",
+        "seat": {
+          "at": [
+            0.224,
+            0.65,
+            0.465
+          ]
+        }
+      },
+      {
+        "posture": "seated",
+        "seat": {
+          "at": [
+            -0.224,
+            0.65,
+            -0.127
+          ]
+        }
+      },
+      {
+        "posture": "seated",
+        "seat": {
+          "at": [
+            0.224,
+            0.65,
+            -0.127
+          ]
+        }
+      },
+      {
+        "posture": "seated",
+        "seat": {
+          "at": [
+            -0.224,
+            0.65,
+            -0.72
+          ]
+        }
+      },
+      {
+        "posture": "seated",
+        "seat": {
+          "at": [
+            0.224,
+            0.65,
+            -0.72
+          ]
+        }
+      }
+    ],
+    "forward": "+z",
+    "controls": [
+      {
+        "input": "steer",
+        "shape": "wheel",
+        "part": "Cabin steering wheel",
+        "at": [
+          0.22422903166669,
+          0.8960071415476706,
+          1.3299393948811904
+        ],
+        "axis": [
+          0,
+          0.38394628722004176,
+          -0.9233554291441326
+        ],
+        "degrees": 45,
+        "degreesAtSpeed": 45
+      }
+    ],
+    "hardpoints": [
+      {
+        "slot": 1,
+        "at": [
+          -0.4603,
+          0.435,
+          2.133
+        ]
+      },
+      {
+        "slot": 0,
+        "at": [
+          0.4603,
+          0.435,
+          2.133
+        ]
+      }
+    ]
+  },
+  "pivots": {
+    "Flight canopy": [
+      0,
+      -1.668930060816365e-8,
+      -0.1483450094223022
+    ]
+  }
+}

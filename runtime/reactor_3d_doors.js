@@ -746,6 +746,17 @@
         return reach;
     };
 
+    /** How far above or below a door's floor a character's feet may be and still be at the door (a step, a slope), tiles. */
+    R.DOOR_LEVEL_REACH = 1.5;
+    /**
+     * Whether a character is at a door's level: its feet within DOOR_LEVEL_REACH of the door's floor. One walking on
+     * the roof over it, or flying over it, is not at the door. A character with no height of its own is.
+     */
+    const atDoorLevel = (door, character) => {
+        const feet = Number.isFinite(character._reactorAlt) ? character._reactorAlt : character._reactorGround;
+        return !Number.isFinite(feet) || !Number.isFinite(door.base) || Math.abs(feet - door.base) <= R.DOOR_LEVEL_REACH;
+    };
+
     /** Whether a character faces toward a door's middle. */
     const facesDoor = (door, character) => {
         const d = character.direction ? character.direction() : 2;
@@ -803,7 +814,7 @@
         if (!piece) return false;
         const door = (scene._doors || []).find(entry => entry.piece.id === piece.id);
         const state = states.get(piece.id);
-        if (!door || !state) return false;
+        if (!door || !state || !atDoorLevel(door, player)) return false;
         if (R.doorLocked(piece, state)) { sayLocked(door); return true; }
         if (!state.open && state.t === 0) state.dir = R.doorOpenSide(door, player, scene._doorWalkers || [player]);
         // A locked door, once unlocked, is automatic: shut by the button it would open again at once for whoever pressed.
@@ -830,6 +841,7 @@
     /** Whether anyone stands in a door's doorway now. */
     R.MapScene.prototype._doorOccupied = function(door) {
         for (const c of this._doorWalkers || []) {
+            if (!atDoorLevel(door, c)) continue;
             const r = reachOf(door, c);
             if (r.off < 0.45 && r.away < 0.75) return true;
         }
@@ -914,7 +926,7 @@
             // the swing's frames at their own pace, plus a margin.
             let near = null, inside = false;
             for (const c of characters || []) {
-                if (!c || (c.isTransparent && c.isTransparent() && c !== player)) continue;
+                if (!c || (c.isTransparent && c.isTransparent() && c !== player) || !atDoorLevel(door, c)) continue;
                 const r = reachOf(door, c), off = r.off, away = r.away;
                 if (off < 0.45 && away < 0.75) { inside = true; if (!near) near = c; continue; }
                 if (near) continue;
@@ -935,7 +947,7 @@
                 if (!inside && !near) { if (++state.idle > 240) setOpen(door, state, false); } else state.idle = 0;
             }
             // Walking into a locked door rattles it.
-            if (player && !player.isMoving() && R.doorLocked(piece, state) && typeof Input !== "undefined" && Input.dir4 === player.direction()) {
+            if (player && !player.isMoving() && atDoorLevel(door, player) && R.doorLocked(piece, state) && typeof Input !== "undefined" && Input.dir4 === player.direction()) {
                 const d = player.direction(), fx = $gameMap.roundXWithDirection(player.x, d), fy = $gameMap.roundYWithDirection(player.y, d);
                 if (state.bump <= 0 && R.doorCells(piece).some(([x, y]) => x === fx && y === fy)) { playDoorSound(door, "locked"); state.bump = 45; }
             }

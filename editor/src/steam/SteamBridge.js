@@ -108,6 +108,26 @@
             return out;
         },
 
+        /**
+         * Steam Cloud (ISteamRemoteStorage), text files only. Steam keeps them in its own folder, sends them up when the
+         * editor closes and brings them down before it starts. Off when the account or the player (the game's
+         * Properties in the library) has Steam Cloud turned off.
+         */
+        cloud: {
+            enabled() {
+                const c = init();
+                if (!c) return false;
+                try { return c.cloud.isEnabledForAccount() && c.cloud.isEnabledForApp(); } catch (_) { return false; }
+            },
+            /** The file's text, or null when it isn't there. */
+            read(name) {
+                try { const c = need(); return c.cloud.fileExists(name) ? c.cloud.readFile(name) : null; } catch (_) { return null; }
+            },
+            write(name, text) {
+                try { return !!need().cloud.writeFile(name, String(text)); } catch (error) { console.warn('[Steam] cloud write', name, error && error.message); return false; }
+            }
+        },
+
         download(id) { try { return need().workshop.download(BigInt(id), true); } catch (_) { return false; } },
         async subscribe(id) { await need().workshop.subscribe(BigInt(id)); },
         async unsubscribe(id) { await need().workshop.unsubscribe(BigInt(id)); },

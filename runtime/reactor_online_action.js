@@ -16,6 +16,13 @@
 // log when not. Design: docs/DESIGN-ONLINE.md#shared-battles.
 //=============================================================================
 
+/** RPG Reactor's own words in the game's language (reactor_text.js), %1 … filled from the rest; English where that file is not loaded. */
+function rrText(english, ...args) {
+    if (typeof ReactorText !== "undefined" && ReactorText && typeof ReactorText.t === "function") return ReactorText.t(english, ...args);
+    const text = english === undefined || english === null ? "" : String(english);
+    return text.replace(/%(\d+)/g, (token, n) => (args[Number(n) - 1] === undefined ? token : String(args[Number(n) - 1])));
+}
+
 const ReactorOnlineAction = {
     POSITION_MS: 100,
     RETARGET_FRAMES: 90,
@@ -44,7 +51,7 @@ const ReactorOnlineAction = {
         unit.peerSlot = from;
         fight.syncTroop();
         B.pendingUnits = B.pendingUnits.filter(entry => entry !== unit);
-        B.guests.set(from, { name: message.name || "Player", team, units: [unit.id], slow: !!message.slow, seen: performance.now() });
+        B.guests.set(from, { name: message.name || rrText("Player"), team, units: [unit.id], slow: !!message.slow, seen: performance.now() });
         B.slots.add(from);
         B.send({ t: "unit", unit: B.record(fight, unit) });
         B.sendRoster(fight, from, team);

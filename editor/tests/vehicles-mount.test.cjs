@@ -177,6 +177,46 @@ test('Mount is offered beside any part of a long vehicle, not only beside its mi
     assert.deepEqual(symbols(fight, unit), [], 'two tiles off its body there is nothing to get on');
 });
 
+test('a unit on foot can Mount a parked aircraft and flies; Dismount sets it down; a follower still flying when the battle ends is set down', () => {
+    // The owner, 2026-11-29: the Shuttle parked in North Haven's square offered no Mount in Rhea Voss's battle; the motorcycle did.
+    const { motorcycle } = require('./helpers/vehicles-board-world.cjs');
+    const shuttle = motorcycle({ id: 2, name: 'Shuttle', kind: 'shuttle', medium: 'air', flight: { height: 20 }, handling: { speed: 30 } });
+    const w = world({ types: [null, motorcycle(), shuttle], vehicles: [bike(31, 10, 10, { yaw: 180 }), bike(32, 12, 12, { yaw: 180 }), bike(33, 30, 10, { type: 2, yaw: 180 })] });
+    const fight = begin(w), p = w.$gamePlayer, F = w.F, R = w.Reactor3D, M = w.V.Mount, craft = w.vehicle(33);
+    const unit = menuOf(w, 1);
+    assert.equal(fight.commandDismount(), true);
+    // A free tile beside the aircraft's body.
+    let spot = null;
+    for (let y = craft.y - 4; y <= craft.y + 4 && !spot; y++) for (let x = craft.x - 4; x <= craft.x + 4 && !spot; x++) {
+        if (!R.eventModelOccupies(craft, x, y) && !fight.cellTaken(x, y) && M.gap(craft, x, y) <= M.REACH) spot = [x, y];
+    }
+    assert.ok(spot, 'a tile beside the aircraft');
+    p.locate(spot[0], spot[1]);
+    assert.deepEqual(symbols(fight, unit), ['mount'], 'beside the aircraft');
+    assert.equal(fight.commandMount(), true);
+    assert.deepEqual([unit.mount, F.isFlyer(unit), Number.isFinite(p._rrTacFly), craft._rrBoarded], [33, true, true, true], 'aboard, and it flies');
+    // Off again: the craft down on the ground under it, the leader on foot, no longer a flyer.
+    p._rrTacFly = 6; craft._reactorAlt = 6; craft._reactorGround = 6;
+    assert.equal(fight.commandDismount(), true);
+    assert.deepEqual([unit.mount, F.isFlyer(unit), p._rrTacFly, p._vehicleType, craft._rrBoarded], [0, false, undefined, 'walk', false]);
+    assert.deepEqual([craft._reactorAlt, craft._reactorGround], [0, 0], 'set down on the ground');
+    // A follower flies one too (the owner, 2026-11-29).
+    assert.equal(fight.commandWait(), true);
+    w.run(600, () => fight.awaitsPlayer());
+    const second = menuOf(w, 2), follower = fight.character(second);
+    assert.equal(fight.commandDismount(), true);
+    p.locate(5, 25);
+    follower.locate(spot[0], spot[1]);
+    assert.deepEqual(symbols(fight, second), ['mount'], 'a follower beside the aircraft');
+    assert.equal(fight.commandMount(), true);
+    assert.deepEqual([second.mount, F.isFlyer(second), Number.isFinite(follower._rrTacFly), follower._rrSeated, craft._rrBoarded], [33, true, true, true, true], 'aboard, and it flies');
+    // The battle ends with it in the air: the craft is set down and the follower is on foot beside it.
+    follower._rrTacFly = 6; craft._reactorAlt = 6; craft._reactorGround = 6;
+    fight.finish();
+    assert.deepEqual([follower._rrSeated, follower._rrRide, follower._rrTacFly, craft._rrBoarded], [false, null, undefined, false], 'off it');
+    assert.deepEqual([craft._reactorAlt, craft._reactorGround], [0, 0], 'set down on the ground');
+});
+
 test('Attack by one who rides a vehicle that can attack asks whose attack: the vehicle\'s is made with its strength', () => {
     const w = world(), p = w.$gamePlayer, fight = begin(w), battler = w.V.battler(31), leader = w.$gameParty.leader();
     assert.equal(fight.commandSelectUnit(1), true);

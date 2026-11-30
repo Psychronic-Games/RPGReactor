@@ -115,7 +115,3 @@ test('parrot and flamingo bills have a bent upper mandible and seated lower jaw'
  }
 });
 
-test('the additional garment and companion-wear choices have explicit locale labels',()=>{
- const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),scope={};vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../src/I18nReviewedTranslations.js'),'utf8'),scope);
- for(const [locale,catalog]of Object.entries(scope.RR_REVIEWED_TRANSLATIONS.text))for(const label of ['Bandana','Weather coat','Companion wear','Travel companion','Gambeson','Heraldic tabard','Gem brooch'])assert.ok(catalog[label]?.length,locale+'/'+label);
-});

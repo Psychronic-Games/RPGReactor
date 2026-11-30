@@ -117,6 +117,8 @@ class PreviewWorker {
             const job = this._active;
             this._active = null;
             clearTimeout(this._timer);
+            // Whether the build's pictures were painted on helper threads (RRHelperThreads): { runs, why }.
+            if (data.helpers) this.helpers = data.helpers;
             if (data.error) {
                 const error = new Error(data.error.message); error.name = data.error.name || 'Error'; error.code = data.error.code;
                 this._settle(job, error);
@@ -183,6 +185,20 @@ function renderPayload(result, options = {}) {
     return { result: { parts, textures, height: result.height, bodyHeight: result.bodyHeight, plan: result.plan, focus: result.focus || {} }, transfers, bytes };
 }
 
+/**
+ * A build cache another build can use without touching this one: what a build changes in place (its Maps, the stores
+ * such as the outfit's atlas, the same in `wardrobe`) copied, the pictures (only ever replaced) shared.
+ */
+function forkCache(cache) {
+    const plain = v => v && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype;
+    const fork = (from, depth) => {
+        const out = {};
+        for (const [k, v] of Object.entries(from)) out[k] = v instanceof Map ? new Map(v) : v instanceof Set ? new Set(v) : plain(v) && depth > 0 ? fork(v, depth - 1) : plain(v) ? { ...v } : v;
+        return out;
+    };
+    return fork(cache, 1);
+}
+
 async function serve() {
     // All modules and filesystem-backed lazy assets are loaded in the worker, never by the client.
     require('../../utils/QuadricDecimator.js');
@@ -231,14 +247,24 @@ async function serve() {
         try {
             if (contextError) throw contextError;
             if (message.options?.live) {
+                // `aside` (a sprite sheet's chibi copy): a build of its own beside the view's, which leaves the view's
+                // cache, and where its cloth last settled (the next live build starts settling from there), as they were.
+                // It starts from a copy of the view's cache (its skin, hair and outfit picture: a chibi copy differs in
+                // the body's shape only), 1.2 seconds where a cold one took 2.8.
+                const aside = !!message.options.aside;
                 if (!liveCache) liveCache = { wardrobe: { emblemPictures: context.emblemPictures || new Map() } };
-                const start = performance.now(), built = Model.build(pack, message.recipe, liveCache, { ...message.options, eyeSource: context.eyeSource });
-                built.skinKey = liveCache.skinKey;
+                const cache = aside ? forkCache(liveCache) : liveCache, settled = aside && pack._drapeWarm ? new Map(pack._drapeWarm) : null;
+                const start = performance.now();
+                let built;
+                try { built = Model.build(pack, message.recipe, cache, { ...message.options, eyeSource: context.eyeSource }); }
+                finally { if (aside) pack._drapeWarm = settled || undefined; }
+                built.skinKey = cache.skinKey;
                 const { result, fresh, transfers } = packLive(built);
                 // A colour being dragged makes a belt, helmet or plate picture per build: keep a working set, as below.
-                const worn = liveCache.wardrobe?.shoes;
+                const worn = cache.wardrobe?.shoes;
                 if (worn instanceof Map) while (worn.size > 12) worn.delete(worn.keys().next().value);
-                parentPort.postMessage({ id: message.id, live: true, result, fresh, ms: performance.now() - start }, transfers);
+                const T = globalThis.RRHelperThreads, helpers = T ? { runs: T.runs, why: T.why } : null;
+                parentPort.postMessage({ id: message.id, live: true, result, fresh, helpers, ms: performance.now() - start }, transfers);
                 return;
             }
             const start = performance.now(), key = String(message.cacheKey || 'thumbnail');
@@ -260,4 +286,4 @@ async function serve() {
 }
 
 if (!isMainThread && workerData?.characterPreview) serve().catch(error => { throw error; });
-else module.exports = { PreviewWorker, snapshotContext, renderPayload };
+else module.exports = { PreviewWorker, snapshotContext, renderPayload, forkCache };

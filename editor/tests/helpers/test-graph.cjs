@@ -71,4 +71,23 @@ function describe(nodes, testFile, salt = '') {
     return { file: testFile, open: OPEN_INPUTS.test(text.toString('utf8')), reached, fingerprint: hash.digest('hex') };
 }
 
-module.exports = { buildGraph, reach, describe, baseOf };
+/**
+ * What a worker thread a test started can reach, as one print (test-inputs.cjs records the test's own reads; the worker
+ * reads in its own thread, unseen): its script and the code that names, through the graph. Null where its inputs
+ * can't be read this way (a script that lists folders, reads project data, starts a process): such a test always runs.
+ */
+function workerPrint(nodes, scripts) {
+    const hash = crypto.createHash('sha1'), names = new Set();
+    for (const key of [...scripts].sort()) {
+        let text;
+        try { text = fs.readFileSync(path.join(repo, key), 'utf8'); } catch (error) { return null; }
+        if (OPEN_INPUTS.test(text)) return null;
+        hash.update(key).update(text);
+        names.add(baseOf(key));
+        for (const name of namesIn(text)) names.add(name);
+    }
+    for (const name of [...reach(nodes, [...names])].sort()) hash.update(name).update(nodes.get(name).hash);
+    return hash.digest('hex');
+}
+
+module.exports = { buildGraph, reach, describe, baseOf, workerPrint };

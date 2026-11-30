@@ -86,7 +86,7 @@ test('Expressiveness scales the face (Subtle less, Anime more); speech keeps its
     }
     const saved = Model.build(pack, { gender: 0, outfit: [], emotion: { strength: 2 } }, {}, { quality: 'preview', skinSize: 64, morphs: true });
     const plain = Model.build(pack, { gender: 0, outfit: [] }, {}, { quality: 'preview', skinSize: 64, morphs: true });
-    const most = (r, name) => { const t = r.morphs.find(m => m.name === name).parts.find(p => p.part === 0); return Math.max(...t.deltas.map(Math.abs)); };
+    const most = (r, name) => { const face = Math.max(0, r.parts.findIndex(p => p.followSkin)), t = r.morphs.find(m => m.name === name).parts.find(p => p.part === face); return Math.max(...t.deltas.map(Math.abs)); };
     assert.ok(most(saved, 'expression_happy') > most(plain, 'expression_happy') * 1.2, 'the saved model\'s expressions carry its strength');
     assert.equal(most(saved, 'viseme_aa'), most(plain, 'viseme_aa'), 'its mouth shapes do not');
 });

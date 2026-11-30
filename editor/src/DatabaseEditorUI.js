@@ -525,6 +525,8 @@ class DatabaseEditorUI {
         // leak into the next session (the once-per-session guard in
         // takeDatabaseSnapshot would keep a stale one alive).
         this._dataSnapshot = null;
+        // HDR settings not written by now were let go (Cancel asked first).
+        this.animationEditor?.clearHdrDrafts?.();
         this._listGeneration++;
         this._activeDatabaseList = null;
         this.closeDatabaseActionMenu();
@@ -682,19 +684,29 @@ class DatabaseEditorUI {
         // The 3D Models page writes each model's own file with its own Save
         // buttons. What one of them has not yet written is asked about before
         // Cancel closes the page, and saved by OK and Apply before the rest.
+        // Database › Animations' HDR settings write their effect's own file
+        // the same way, and their edits outlast a switch to another page.
         const models = () => this.reactor3dEditor && this.reactor3dEditor._detail ? this.reactor3dEditor : null;
-        // Every other page closes at once, as before: only that page waits for an answer.
-        const afterModels = then => {
+        const hdr = () => this.animationEditor && this.animationEditor.hasPendingHdr?.() ? this.animationEditor : null;
+        const settleFiles = async () => {
             const page = models();
-            if (!page) return then();
-            page.settlePending().then(go => { if (go) then(); });
+            if (page && !(await page.settlePending())) return false;
+            return !hdr() || hdr().settlePendingHdr();
+        };
+        const saveFiles = async () => {
+            if (models() && !(await models().savePending())) return false;
+            return !hdr() || hdr().savePendingHdr();
+        };
+        // Every other page closes at once, as before: only these wait for an answer.
+        const afterModels = then => {
+            if (!models() && !hdr()) return then();
+            settleFiles().then(go => { if (go) then(); });
         };
         // Cancel, × and Escape all ask the same question before unsaved edits are dropped.
         const cancelAsked = () => afterModels(() => this.requestCloseDatabase(cancelAndClose));
         // Its window closed by Alt+F4 or the taskbar: as Escape, asking first; resolves once answered.
         this.askToCloseDatabase = async () => {
-            const page = models();
-            if (page && !(await page.settlePending())) return;
+            if (!(await settleFiles())) return;
             await this.requestCloseDatabase(cancelAndClose);
         };
 
@@ -720,7 +732,8 @@ class DatabaseEditorUI {
         if (okBtn) {
             okBtn.onclick = async () => {
                 if (this._databaseSaveInFlight) return;
-                if (models() && !(await models().savePending())) return;
+                // (Only a page with its own files to write waits here: with none, the save starts at once, as before.)
+                if ((models() || hdr()) && !(await saveFiles())) return;
                 const projectPath = this.currentProject?.path;
                 if (projectPath) {
                     const saveSession = this._databaseSession;
@@ -764,7 +777,8 @@ class DatabaseEditorUI {
             applyBtn.onclick = async () => {
                 if (this._databaseSaveInFlight) return;
                 const takesBefore = this._snapshotTakes;
-                if (models() && !(await models().savePending())) return;
+                // (Only a page with its own files to write waits here: with none, the save starts at once, as before.)
+                if ((models() || hdr()) && !(await saveFiles())) return;
                 const projectPath = this.currentProject?.path;
                 if (projectPath) {
                     const saveSession = this._databaseSession;
@@ -4252,7 +4266,7 @@ class DatabaseEditorUI {
         fallAsk: '%1 will not survive this fall.\nJump anyway?', fallYes: 'Jump', fallNo: 'Stay', fallLethal: 'Fatal fall',
         tipPick: 'Choose a unit: %1', tipNext: '%1: next unit', tipMenu: '%1: battle menu', tipTurn: '%1 %2: turn the view', tipZoom: 'Mouse wheel: zoom',
         tipAuto: 'Battle menu: Auto plays the turn',
-        tipMove: 'Where to move: %1', tipStay: '%1 on its own tile: stay', tipBack: '%1: back', tipUnit: '%1: back to the unit', tipLevel: "%1: the tile's next level",
+        tipMove: 'Where to move: %1', tipStay: '%1 on its own tile: stay', tipBack: '%1: back', tipUnit: '%1: back to the unit', tipLevel: "%1: the tile's next level", tipFly: '%1: fly higher or lower',
         tipThreat: '%1: show enemy reach',
         tipFace: '%1 %2: turn the unit', tipUndo: '%1: undo the move', tipWait: "Wait ends this unit's turn",
         tipTarget: 'Choose a target: %1', tipNextTarget: '%1: next target', tipHurry: 'Hold %1 to hurry',
@@ -4336,6 +4350,8 @@ class DatabaseEditorUI {
         // keeps the word's key, so a change of the editor's language relabels it where it stands.
         const E = DatabaseEditorUI, keyed = key => ` data-i18n="${key}">${rrEscapeHtml(E.battleWordText(key))}`;
         const own = E.battleWordsOf(system), shown = text => rrEscapeHtml(String(text).replace(/\n/g, '\\n'));
+        // Under each field, the word as the game shows it: the stock word in the game's language (Terms › Game Language).
+        const game = this.gameWords(system), inGame = key => game[E.BATTLE_WORDS[key]] || E.BATTLE_WORDS[key];
         const groups = new Map(E.BATTLE_WORD_GROUPS.map(([id]) => [id, []]));
         for (const key of Object.keys(E.BATTLE_WORDS)) groups.get(E.battleWordGroup(key)).push(key);
         for (const key of Object.keys(own)) if (typeof own[key] === 'string' && E.battleWordGroup(key) === 'other') groups.get('other').push(key);
@@ -4345,10 +4361,10 @@ class DatabaseEditorUI {
             const id = rrEscapeHtml(key);
             // The placeholder is the game's word, not an editor label: its source is a parameter, so the label pass
             // writes the same English in every language.
-            const keep = known ? ` data-i18n-placeholder-source="{word}" data-i18n-text-params="${rrEscapeHtml(JSON.stringify({ word: String(E.BATTLE_WORDS[key]).replace(/\n/g, '\\n') }))}"` : '';
+            const keep = known ? ` data-i18n-placeholder-source="{word}" data-i18n-text-params="${rrEscapeHtml(JSON.stringify({ word: String(inGame(key)).replace(/\n/g, '\\n') }))}"` : '';
             return `<label class="rr-terms-message-row" title="reactorBattle.terms.${id}${stock ? `: ${stock}` : ''}">
                     <span>${stock || id}</span>
-                    <input type="text" class="rr-term-battle-input" data-key="${id}" value="${typeof own[key] === 'string' ? shown(own[key]) : ''}" placeholder="${stock}"${keep}>
+                    <input type="text" class="rr-term-battle-input" data-key="${id}" value="${typeof own[key] === 'string' ? shown(own[key]) : ''}" placeholder="${known ? shown(inGame(key)) : ''}"${keep}>
                 </label>`;
         };
         const rows = E.BATTLE_WORD_GROUPS.filter(([id]) => groups.get(id).length).map(([id, heading]) => `
@@ -4367,6 +4383,73 @@ class DatabaseEditorUI {
         container.querySelectorAll('.rr-term-battle-input').forEach(input => {
             input.addEventListener('input', () => this.setBattleWord(system, input.dataset.key, input.value));
             this.attachTextFieldContextMenu(input);
+        });
+    }
+
+    /** The built-in words of the game's language (js/text/<language>.json), by their English; {} for English. */
+    gameWords(system) {
+        const W = typeof RRReactorWords !== 'undefined' ? RRReactorWords : null;
+        return W ? W.builtIn(this.currentProject?.path, W.languageOf(system && system.locale)) : {};
+    }
+
+    /**
+     * Terms › RPG Reactor's Words: the game's language, which picks the built-in words of RPG Reactor's own
+     * screens, and a field over each of those words for the project's own (System.json `reactorTexts`).
+     */
+    reactorWordsPanel(system) {
+        const W = typeof RRReactorWords !== 'undefined' ? RRReactorWords : null;
+        if (!W) return '';
+        const tt = text => rrEscapeHtml(this._tt(text));
+        const language = W.languageOf(system.locale);
+        const languages = typeof RR_LANGUAGES !== 'undefined' ? RR_LANGUAGES : W.LANGUAGES.map(id => ({ id, nativeName: id }));
+        const options = W.LANGUAGES.map(id => {
+            const entry = languages.find(item => item.id === id) || { nativeName: id };
+            return `<option value="${id}"${id === language ? ' selected' : ''}>${rrEscapeHtml(entry.nativeName || id)}</option>`;
+        });
+        // A locale of a language the game has no words in is kept as the project has it.
+        if (!language) options.push(`<option value="" selected>${rrEscapeHtml(String(system.locale || ''))}</option>`);
+        const own = system.reactorTexts && typeof system.reactorTexts === 'object' ? system.reactorTexts : {};
+        const game = this.gameWords(system);
+        const rows = W.GROUPS.map(([heading, words]) => `
+                <div class="rr-terms-message-group">${tt(heading)}</div>
+                ${words.map(word => `<label class="rr-terms-message-row" title="${rrEscapeHtml(word)}">
+                    <span>${rrEscapeHtml(word)}</span>
+                    <input type="text" class="rr-term-reactor-input" data-word="${rrEscapeHtml(word)}" value="${rrEscapeHtml(typeof own[word] === 'string' ? own[word] : '')}" placeholder="${rrEscapeHtml(game[word] || word)}">
+                </label>`).join('')}`).join('');
+        return `<section class="rr-terms-panel rr-terms-battle-panel rr-terms-reactor-panel database-section rr-db-fold" data-section-key="reactor-words">
+                <header class="database-section-header rr-db-fold-header">${tt("RPG Reactor's Words")}</header>
+                <label class="rr-terms-reactor-language"><span>${tt('Game Language')}</span><select class="rr-term-reactor-language">${options.join('')}</select></label>
+                <div class="rr-terms-battle-hint">${tt("The language of RPG Reactor's own screens in this game: signing in and chat online, the character creator, the options and quest log it adds, map battles and the victory screen. Your database's words stay as you write them. Type over any word below to use your own.")}</div>
+                <div class="rr-terms-message-columns"><span>${tt('Built in')}</span><span>${tt('Your words')}</span></div>
+                <div class="rr-terms-battle-list" data-rr-i18n-skip>${rows}</div>
+            </section>`;
+    }
+
+    wireReactorWords(container, system) {
+        const W = typeof RRReactorWords !== 'undefined' ? RRReactorWords : null;
+        if (!W) return;
+        container.querySelectorAll('.rr-term-reactor-input').forEach(input => {
+            input.addEventListener('input', () => {
+                W.setOwn(system, input.dataset.word, input.value);
+                this._markDatabaseMutation();
+            });
+            this.attachTextFieldContextMenu(input);
+        });
+        const select = container.querySelector('.rr-term-reactor-language');
+        if (select) select.addEventListener('change', () => {
+            if (!select.value) return;
+            system.locale = W.LOCALES[select.value] || system.locale;
+            this._markDatabaseMutation();
+            // The built-in words shown under each field follow the language, here and in the map battles' list.
+            const game = this.gameWords(system);
+            container.querySelectorAll('.rr-term-reactor-input').forEach(input => { input.placeholder = game[input.dataset.word] || input.dataset.word; });
+            container.querySelectorAll('.rr-term-battle-input').forEach(input => {
+                const stock = DatabaseEditorUI.BATTLE_WORDS[input.dataset.key];
+                if (typeof stock !== 'string') return;
+                const word = String(game[stock] || stock).replace(/\n/g, '\\n');
+                input.setAttribute('data-i18n-text-params', JSON.stringify({ word }));
+                input.placeholder = word;
+            });
         });
     }
 
@@ -4499,6 +4582,7 @@ class DatabaseEditorUI {
                         <div class="database-section-content rr-terms-fields rr-terms-fields-four">${renderArrayFields('commands', arrays.commands)}</div>
                     </section>
                     ${this.battleWordsPanel(system)}
+                    ${this.reactorWordsPanel(system)}
                 </div>
                 <section class="rr-terms-panel rr-terms-messages-panel database-section rr-db-fold" data-section-key="messages">
                     <header class="database-section-header rr-db-fold-header">${tt('Messages')}</header>
@@ -4521,6 +4605,7 @@ class DatabaseEditorUI {
             this.attachTextFieldContextMenu(input);
         });
         this.wireBattleWords(detailEl, system);
+        this.wireReactorWords(detailEl, system);
         this.refreshDatabaseSections();
     }
 

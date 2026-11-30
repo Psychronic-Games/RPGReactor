@@ -148,7 +148,8 @@ test('pictures and triangles keep to their budgets', () => {
     for (const preset of STAR_SHIFT) {
         const result = Model.build(pack, { outfit: preset.items, hair: { style: 'bald' } }, {}, { quality: 'preview', skinSize: 256 });
         const tris = result.parts.reduce((s, p) => s + p.index.length / 3, 0);
-        assert.ok(tris < 70000, preset.id + ': ' + tris + ' triangles');
+        // (80,500 from 70,000 on 2026-11-30: the human head of its own, RRCharacterHeadSwap, 10,130 more than MakeHuman's.)
+        assert.ok(tris < 80500, preset.id + ': ' + tris + ' triangles');
     }
 });
 

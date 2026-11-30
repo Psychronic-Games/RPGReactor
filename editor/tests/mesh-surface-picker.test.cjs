@@ -92,3 +92,21 @@ test('an empty object yields no picker and an empty tree answers nothing', () =>
     assert.deepEqual(empty.raycast(0, 0, 0, 1, 0, 0), []);
     assert.equal(empty.pickFlesh(0, 0, 0, 1, 0, 0, 1), null);
 });
+
+test('a dragged point keeps to the crossing nearest its own depth: a seat inside a closed cabin is not pulled onto the roof', () => {
+    // A cabin: a closed shell, with a seat block inside it.
+    const root = new THREE.Group();
+    const shell = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2));
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.4, 0.6));
+    seat.position.set(0, -0.6, 0);
+    root.add(shell, seat);
+    const picker = build(root, THREE);
+    const { nearestCrossing } = require(path.join(repoRoot, 'editor', 'src', 'database', 'MeshSurfacePicker.js'));
+    // Straight down from 5 above: the roof at 4 (t), the seat's top at 5.4, its bottom at 5.8, the floor at 6.
+    const hits = picker.raycast(0.1, 5, 0.17, 0, -1, 0); // (off the middle: a ray down a diagonal meets both its triangles)
+    assert.deepEqual(hits.map(h => +h.t.toFixed(4)), [4, 5.4, 5.8, 6]);
+    assert.equal(+nearestCrossing(hits, 5.3, 0.3).t.toFixed(4), 5.4, 'a dot by the seat lands on the seat, not the roof');
+    assert.equal(+nearestCrossing(hits, 4.1, 0.3).t.toFixed(4), 4, 'a dot on the roof stays on the roof');
+    assert.equal(nearestCrossing(hits, 4.8, 0.3), null, 'a dot in the cabin\'s air, far from any surface, slides at its own depth');
+    assert.equal(nearestCrossing([], 1, 1), null);
+});

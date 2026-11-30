@@ -20,7 +20,8 @@ const quick = { quality: 'preview', static: true, skinSize: 32, atlasSize: 64, h
 /** The brows' ink (the brow picture's alpha over the brow patch) above the eyes, as a share of the eyes-to-crown height. */
 function browRise(built) {
     const brows = built.parts.find(p => p.name === 'Brows'), tex = built.textures['brows.png'];
-    const eyes = built.parts.find(p => p.name === 'Eyes'), body = built.parts.find(p => p.name === 'Body');
+    // (The crown is the head's own top when the human head is one of its own, RRCharacterHeadSwap's: MakeHuman's is hidden.)
+    const eyes = built.parts.find(p => p.name === 'Eyes'), body = built.parts.find(p => p.followSkin && p.name === 'Head') || built.parts.find(p => p.name === 'Body');
     let eye = 0, crown = -Infinity;
     for (let i = 1; i < eyes.positions.length; i += 3) eye += eyes.positions[i];
     eye /= eyes.positions.length / 3;
@@ -52,7 +53,9 @@ test('default brows lie just above the eyes, a man\'s lower than a woman\'s, and
     }
     // Full range kept: the shape slider and the brows' own height still carry them well up the forehead.
     const raised = rise({ gender: 0, shapes: { browHeight: 2 }, hair: { brows: { height: 0.8 } } });
-    assert.ok(raised > female + 0.15, 'raised brows ' + raised.toFixed(3));
+    // (+0.10 of the eyes-to-crown height: on the human head of its own the crown is the taller head's, the brow box a
+    // little smaller, measured by MakeHuman's eyes before the face sliders; +0.11 there, +0.19 on MakeHuman's head.)
+    assert.ok(raised > female + 0.10, 'raised brows ' + raised.toFixed(3) + ' over ' + female.toFixed(3));
 });
 
 test('every brow style draws its line on the orbit\'s rim', () => {

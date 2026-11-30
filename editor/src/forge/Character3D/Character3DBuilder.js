@@ -3425,7 +3425,7 @@ class Character3DBuilder {
             const code = ['HumanTargets', 'FaceFieldData', 'HeadMeshData', 'HumanBody', 'CharacterOutfit', 'CharacterHair', 'CharacterBodyArtMotifs', 'CharacterBodyArt', 'CharacterSkin', 'CharacterExpressions'].filter(f => fs.existsSync(path.join(dir, f + '.js'))).map(f => fs.readFileSync(path.join(dir, f + '.js'), 'utf8')).join('\n;\n') + `
                 let pack = null;
                 self.onmessage = e => {
-                    if (e.data.init) { pack = self.RRHumanBody.openPack(e.data.json, new Uint8Array(e.data.bin)); pack._expressionUnits = e.data.units; return; }
+                    if (e.data.init) { pack = self.RRHumanBody.openPack(e.data.json, new Uint8Array(e.data.bin)); pack._expressionUnits = e.data.units; self.RRCharacterSkin.setDetailMaps(e.data.detail); return; }
                     const a = e.data.args, t = self.RRCharacterSkin.paint(pack, a.skin, a.pattern, a.options), list = [];
                     const pk = q => { if (!q) return null; list.push(q.data.buffer); return { width: q.width, height: q.height, name: q.name, data: q.data.buffer }; };
                     const normal = pk(t.normal), emissive = pk(t.emissive);
@@ -3439,7 +3439,9 @@ class Character3DBuilder {
             // The painter's anatomical rest field must use the same closed
             // mouth and head schema as the page and full model worker.
             const units = window.RRCharacterExpressions?.units(this.pack);
-            worker.postMessage({ init: true, json: JSON.parse(fs.readFileSync(path.join(data, 'human.json'), 'utf8')), bin: buffer, units }, [buffer]);
+            // The skin's photo detail (RRCharacterSkin.loadDetailMaps): read here, the worker has no files.
+            const detail = window.RRCharacterSkin?.loadDetailMaps?.() || null;
+            worker.postMessage({ init: true, json: JSON.parse(fs.readFileSync(path.join(data, 'human.json'), 'utf8')), bin: buffer, units, detail });
             this._skinWorkerRef = worker;
         } catch (error) {
             console.warn('[Character3DBuilder] skin painter', error);

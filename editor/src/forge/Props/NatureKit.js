@@ -76,14 +76,32 @@
         for (let i = 0; i < 512; i++) perm[i] = p[i & 255];
         const G3 = [[1, 1, 0], [-1, 1, 0], [1, -1, 0], [-1, -1, 0], [1, 0, 1], [-1, 0, 1], [1, 0, -1], [-1, 0, -1], [0, 1, 1], [0, -1, 1], [0, 1, -1], [0, -1, -1]];
         const fade = t => t * t * t * (t * (t * 6 - 15) + 10);
+        // The same noise, the same sums in the same order (so every picture is the same to the bit), without what cost
+        // most of a planet's eight seconds at 4096: a closure made per call, nested array lookups, a modulo per corner
+        // and fifteen calls to lerp. The gradient at each place of the permutation, read once (G3[perm[i] % 12]):
+        // its three parts side by side.
+        const GX = new Float64Array(512), GY = new Float64Array(512), GZ = new Float64Array(512);
+        for (let i = 0; i < 512; i++) { const h = G3[perm[i] % 12]; GX[i] = h[0]; GY[i] = h[1]; GZ[i] = h[2]; }
         function n3(x, y, z) {
             const X = Math.floor(x), Y = Math.floor(y), Z = Math.floor(z);
             x -= X; y -= Y; z -= Z;
-            const xi = X & 255, yi = Y & 255, zi = Z & 255, u = fade(x), v = fade(y), w = fade(z);
-            const g = (i, j, k, dx, dy, dz) => { const h = G3[perm[i + perm[j + perm[k]]] % 12]; return h[0] * dx + h[1] * dy + h[2] * dz; };
-            const a = lerp(g(xi, yi, zi, x, y, z), g(xi + 1, yi, zi, x - 1, y, z), u), b = lerp(g(xi, yi + 1, zi, x, y - 1, z), g(xi + 1, yi + 1, zi, x - 1, y - 1, z), u);
-            const c = lerp(g(xi, yi, zi + 1, x, y, z - 1), g(xi + 1, yi, zi + 1, x - 1, y, z - 1), u), d = lerp(g(xi, yi + 1, zi + 1, x, y - 1, z - 1), g(xi + 1, yi + 1, zi + 1, x - 1, y - 1, z - 1), u);
-            return lerp(lerp(a, b, v), lerp(c, d, v), w);
+            const xi = X & 255, yi = Y & 255, zi = Z & 255;
+            const u = x * x * x * (x * (x * 6 - 15) + 10), v = y * y * y * (y * (y * 6 - 15) + 10), w = z * z * z * (z * (z * 6 - 15) + 10);
+            const x1 = x - 1, y1 = y - 1, z1 = z - 1;
+            const pk0 = perm[zi], pk1 = perm[zi + 1];
+            const a0 = perm[yi + pk0], a1 = perm[yi + 1 + pk0], a2 = perm[yi + pk1], a3 = perm[yi + 1 + pk1];
+            let h;
+            h = xi + a0; const g000 = GX[h] * x + GY[h] * y + GZ[h] * z;
+            h = xi + 1 + a0; const g100 = GX[h] * x1 + GY[h] * y + GZ[h] * z;
+            h = xi + a1; const g010 = GX[h] * x + GY[h] * y1 + GZ[h] * z;
+            h = xi + 1 + a1; const g110 = GX[h] * x1 + GY[h] * y1 + GZ[h] * z;
+            h = xi + a2; const g001 = GX[h] * x + GY[h] * y + GZ[h] * z1;
+            h = xi + 1 + a2; const g101 = GX[h] * x1 + GY[h] * y + GZ[h] * z1;
+            h = xi + a3; const g011 = GX[h] * x + GY[h] * y1 + GZ[h] * z1;
+            h = xi + 1 + a3; const g111 = GX[h] * x1 + GY[h] * y1 + GZ[h] * z1;
+            const a = g000 + (g100 - g000) * u, b = g010 + (g110 - g010) * u, c = g001 + (g101 - g001) * u, d = g011 + (g111 - g011) * u;
+            const ab = a + (b - a) * v, cd = c + (d - c) * v;
+            return ab + (cd - ab) * w;
         }
         const N2_COS = [0, 1, 2, 3, 4, 5, 6, 7].map(h => Math.cos(h * Math.PI / 4 + 0.39)), N2_SIN = [0, 1, 2, 3, 4, 5, 6, 7].map(h => Math.sin(h * Math.PI / 4 + 0.39));
         function n2(x, y, px, py) {

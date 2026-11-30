@@ -1,242 +1,340 @@
 # 3D Character Builder
 
-The current revision is Preview **98** (the face and exercise work arrived with runtime **20261101.41**; the runtime is now **20261112.5**). The default human face uses one sculpt: feminine, masculine and intermediate bodies use continuous shapes. Face and body appearance are still under owner review. Human defaults include finer skin detail and a centre-parted long hairstyle on a newly created female recipe. Existing hairstyle choices stay as authored. Sliders, skin patterns, eye colors, expressions, speech and saved face shapes remain editable; blinking uses fitted lids. Other species retain their own heads. Restart the editor for new previews, and rebuild/re-export existing characters to update their saved geometry. [Current face implementation and verification](HUMAN-FACE-HANDOFF.md).
+The 3D Character Builder makes a character with sliders and pickers and saves it to your project as a rigged 3D model, as 2D sprite sheets, or both. It builds humans and humanoids of any species, Slimefolk, and non-humanoid creatures. This page covers making a character, each tab, saving and exporting, sprite sheets, Character Groups and the limits.
 
-The catalog now holds 152 garments, 74 outfit presets, 84 accessories, 52 hairstyles, 20 facial-hair choices, 36 species presets, 47 non-humanoid presets and 51 poses. The Preview notes below record what each revision added, and the counts they quote are from that revision.
+The Forge lists the builder as **2D/3D Character Builder**.
 
-Preview52 adds independent **Emblem** controls to procedural torso clothing and to cape/scarf accessories: built-in symbols or a project picture, with size, position, rotation and color. Garments offer left/right chest, front and back placement. Fabric patterns remain independent. Cape hems and scarf stripes are painted sharply; procedural soles receive a finer, smoother outer contour. Reload and re-export existing models to update their baked materials and geometry. See [wearable customization](PROP-BUILDER.md#wearable-symbols-and-patterns).
+## Making a character
 
-Preview51 smooths procedural boot and shoe soles in Character Builder and Props → Wearables, retaining foot clearance and the existing sole mesh density. Reload and re-export older models for the corrected outlines.
+1. Open **Forge › 2D/3D Character Builder**.
+2. On **Species**, choose **Humanoid** or **Non-humanoid**, then a species or animal tile. It sets the body, face, skin, eyes and features to start from.
+3. Shape the body, face, hair and colors under **Body**, and dress the character under **Outfit**.
+4. Type a name in **Name** on the toolbar.
+5. Click **Export Model To Project** to save a 3D model, or **Export Sprite Sheet** to save 2D sheets. Click **Save Design** to keep the settings for later editing without making a model.
 
-Preview50 refines the officer jacket with an integrated shoulder panel, one closure, fitted insignia and shallow waist pockets. Reload previews and re-export existing characters/props for the updated garment.
+Everything a species tile sets stays editable. **Reset** returns to the species' starting point, and **↶ ↷** undo and redo.
 
-Preview49 adds individual wardrobe garments to **Props → Wearables**, with **Edit as wearable prop** on bundled garment cards. The handoff preserves garment settings and body proportions. The same pieces remain available in the Character Builder. See [equipment and fitting](PROP-BUILDER.md#clothing-equipment).
+## The toolbar and the view
 
-Preview43 keeps **Basics** and **Everyday** outfits first, followed by work/swim/formal clothing before the themed sets. Imported groups retain their order after the built-in groups. Shared construction rules now add formed bag/zipper hardware, interlocking or lace chokers, folded bow ties, a hollow acoustic guitar and an open umbrella canopy/frame, with role-based material relief. Cap bill length, backpack pocket count and jetpack vents are editable in Accessories. The construction bank covers equipment; the broader wardrobe is not replaced. Reload for refreshed preview pictures and re-save older generated models.
-
-Forge › 3D Character Builder makes a character with sliders and pickers and saves it to the project as a rigged 3D model: a human or humanoid of any species, or a non-humanoid creature. Klingon, Vulcan, Ferengi, Cardassian and Andorian presets support both male and female bodies, with the same editable proportions as other humanoids. Their skin defaults and suggested swatches range from tan Klingons and subtly olive Vulcans to warm Ferengi and grey Cardassians. All colors remain editable. **Face** exposes **Cranial ridges**, **Cranial lobes**, **Nose folds**, **Ear bowls**, **Forehead spoon**, **Facial ridges** and **Neck webbing** on every humanoid, so these features can be combined into custom species. Klingon ridges, Ferengi bridge/brow folds and the Cardassian forehead oval receive local skin refinement in the main view and saved model; catalog pictures retain the coarse mesh.
-
-## The page
-
-Preview revision **54** shares the Prop Builder's cloth surface and print corrections, closed goggle straps, hood crown, fitted harness back plate and modeled necklace/belt construction. Outfit adds **Tactical trousers**, **Honeycomb shirt** and **Circuit shirt**. The Viking tunic offers separate main, mail and embroidery colors plus **Fabric contrast**, retaining its original silhouette. Carol's uniform receives fitted rank tabs and embroidered insignia. Existing GLBs need re-exporting to pick up generated changes. [Prop guide](PROP-BUILDER.md#surface-and-construction-quality-preview-58).
-
-Preview revision **48** settles soft garments on the body as cloth and gives jackets, coats, shirts and trousers modeled lapels, collars, pockets, plackets, buttons, zips, seams and linings. **Outfit → Wasteland** (16 pieces, eight looks) and **Outfit → Cyberpunk** (techwear with light channels, cyber armor, nine looks) are new, and every garment has a **Wear** slider: grime and fading, worn cloth, frayed hems, torn holes, patches and duct tape (**Patches and tape** turns those off). The **Body art** tab adds tattoos (including a picture of your own), paint, scars, implant lines and piercings, cyber limbs (replaced or plated), a cyber eye and face implants, cyber tails, wings, horns and ears, and one-click looks. **Accessories** adds Cyber faces, Cyber masks, HUD eyewear and Implants in four styles (sleek chrome, military, salvaged, glowing tech); a jaw piece moves with the jaw. The box list beside **🎲 Randomize** picks which parts it rolls. Reload the editor for refreshed catalog pictures and re-save older GLBs to rebuild their clothes.
-
-Preview revision **41** replaces the Barbarian/Gladiator's flat front/rear sheets with curved overlapping leather panels around the completed undergarment, closed edges, bound hems and repeating leather relief. The waist is fitted beneath the belt. Birds gain fuller raptor anatomy, seated eyes, tapered feathered wing surfaces, folded ground poses and horizontal flight with separate head/tail orientation. Reload the editor and re-save older GLBs; reselect Gladiator to load its revised metal/leather palette. [Validation and limits](CHARACTER-QUALITY.md).
-
-Preview revision **40** fixes the Body tab after changing humanoid species and keeps the selected gender and anatomical-detail preference. Recon Team has formed knee cups with straps, a textile carrier, and fitted shoulder cups over a separate jacket and cargo trousers. Flight crew also uses separate tailored garments, with raised pockets, flaps and small joint folds. Outfit fitting uses indexed surface queries to reduce preview build time; species pictures survive unrelated outfit/body edits. Reload the editor and reselect an outfit preset for its revised ensemble; re-save existing GLBs for new geometry. [Validation and limits](CHARACTER-QUALITY.md).
-
-Preview revision **39** corrects crossed walk/run strides, wrist turns, guarding jitter, kneeling hands and the camera-facing wave. Gladiators have separate front/rear leather apron panels; Viking tunics have fitted underarm gussets. Sci-fi clothing gains modeled seams, pockets, zippers and pressure-joint ribs; recon shoulders wrap the sleeves and hard armor has a tiled surface finish. **Outfit → Sci-fi** adds **Field coat**, **Courier** and **Pathfinder**; **Accessories → Back** adds **Utility harness**. The catalog has 119 garments, 62 accessories and 57 outfit presets. Fine anatomy stays enabled when changing humanoid species. Reload the editor and re-save existing GLBs. [Validation and limits](CHARACTER-QUALITY.md).
-
-Preview revision **38** corrects broad-body clothing folds, joined coat/dress waists, drifting sewn trim, armor transitions and angular collars. Fitted trousers keep separate leg surfaces; free skirt panels keep their hanging shape. Background cloth baking shares the sewn-detail collision checks. The [fitting follow-up](CHARACTER-QUALITY.md) records the 50-recipe before/after review, motion checks and remaining limits. Reload the editor and re-save older generated models to apply the changes.
-
-Preview revision **37** adds sewn garment bindings/buttons, padded and chain-mail relief, continuous rear skirt prints, inner dress yokes, smoother fitted animal capes and coat-colored humanoid fur. **Outfit → Armor** has a **Gambeson**, **Fantasy** a **Heraldic tabard**, and **Accessories → Jewelry** a **Gem brooch**. Eligible four-legged animals have **Companion wear** bandanas/weather coats and a **Travel companion** gear preset. That revision contained 118 garments, 61 accessories and 16 animal gear items. Bird/bat eyes and parrot/flamingo bills are refined; Slimefolk Face framing targets the eyes. [The catalog audit](CHARACTER-QUALITY.md) records coverage and remaining extreme fitting defects. Earlier neck, fang, cat-breed and material corrections remain included. Reload the editor, reselect a breed for revised defaults, and re-save older GLBs. Extreme fitting and low-resolution imported source art remain limitations.
-
-**Hydrata** is available under **Species → Humanoid → Beastfolk**, and as a **Body → Head** preset. It starts with two outward-facing horned dragon heads, two necks joined to the shoulders, green scales, a gold belly and a dragon tail. Both heads animate and export with their own bones. Face framing includes both heads. Changing species clears the paired-head choice. Hydrata excludes single-head helmets, hats and face accessories; clothing and other body accessories remain available.
-
-For cats, choose **Non-humanoid → Cat**, then **Body → Cat type**: Domestic shorthair, Ragamuffin, Ragdoll, Persian, Maine Coon, Siamese or British shorthair. Each starts with its own proportions, face, coat, tail and colors. All remain editable; Undo returns to the previous edited recipe.
-
-Preview revision **34** refreshes these models and the fly, tick and bald eagle refinements. Reload the editor, reselect a starting type for its new defaults, and re-save existing generated models to update their geometry.
-
-- **Species:** Humanoid or Non-humanoid. A species tile (Elf, Dwarf, Orc, Lizardfolk, Catfolk, Tiefling, Android and more) sets the body, face, skin, eyes and features to start from; everything stays editable. Choose the species here, then edit its parts in **Body**. Non-humanoid groups land animals, flying animals, aquatic creatures, arthropods/crawlers, and reptiles/amphibians. Land animals retain their ears, tails, horns, feet, wings, mane and fitted gear.
-- **Slimefolk:** shiny, see-through goo with big glossy eyes, a body of its own. **Shape** runs from a slime mound to a goo person whose legs melt into a puddle; then size, feelers (antennae or tendrils), color, core color, translucency, glow, bubbles and their size, iris and eye size. It wears hats only, sitting on top and sunk a little into the goo. Switching to or from it starts the other species fresh.
-- **Body:** creature subtype and part choices live beside their dimensions: Head (ears, muzzle, teeth and mane), Tail, Horns, Wings, Fins, Appendages, and Legs and feet as appropriate. Each catalog animal keeps its own body family. Inactive parts hide their dimensions. Humanoid head types and additions keep type, size and colors together; merfolk tail settings and Slimefolk shape settings are here too. Then gender, age, height, weight, muscle, **Proportions** (Average to Ideal: MakeHuman's idealized build with a refined face, 70% by default), head size, bust and firmness, then proportions (limb lengths, hand, foot size, length and width), torso, bust, arms and legs (fat and muscle per limb, calves), and toe length. Muscle past average adds bulk; weight and muscle combine (heavy and strong).
-- **Body hair:** locks of fine hairs grown out of the skin, as head hair is, over a hair-colored tint that carries it from afar. An amount, a pattern (light, natural, very hairy, furry body, werewolf) and every region on its own (face, neck, chest, belly, back, shoulders, upper arms, forearms, hands, armpits, pubic, buttocks, thighs, lower legs, feet); its color is the hair's unless chosen. **Fur** adds a fur coat over the skin, with its length. The Werewolf species starts furred all over.
-- **Anatomy:** off unless **Anatomical detail** is checked (Randomize leaves it as set). Then nipples and areolas (size, color), and genitals by **Shown as** (by gender, male or female): length, girth, testicles and **Foreskin** (circumcised/uncircumcised), or mons, outer labia, **Inner labia**, **Clitoris size** and fold depth. The inner controls reach 3× with Extreme proportions. Clothing covers them. **Nipple projection** changes the tip from **Flat** to **Raised**, independently of its diameter and areola size, reaching **10×** with **Extreme proportions** enabled. Zero nipple size removes its projection and tip pigment. Areolas and genital surfaces have dedicated color and relief maps. Selected chest skin is refined locally, with round pigment projected on the finished surface and smaller, finer relief. Inherited bust stretch is bounded, leaving Areola size independent. Saved areola maps use 1,024 pixels. Male attachments blend into the body and the tip is rounded. **Paired male anatomy** adds two shafts with a shared scrotum; Klingons default to this option. It remains editable and follows **Shown as**. Four-legged creatures show the controls that fit their species and sex: sheath size, visible length, girth and testicles, or vulva, udder and teat size. **Visible length** starts at zero for resting sheathed anatomy and adds a free portion when raised. Re-save existing generated characters to update exported geometry, textures and motions.
-- **Face:** **Ancestry** first: a **Heritage** choice of the world's peoples (European, Middle Eastern and North African, Sub-Saharan African, South, Central, East and Southeast Asian, Native American, Latin American, Pacific Islander, Aboriginal Australian, or Mixed) sets the face's blend and a skin tone from that people's range, and the African, Asian and European mix under it fine-tunes the face. Then head shape, forehead and brows, eyes (an **Eye style**: natural, anime or small; eye size up to very large, width and tallness), nose, mouth and jaw, ears, a snout or muzzle, a flat face (for a beak), and hidden ears with ear holes. On the human face, **Cheekbones** changes the upper ridge’s prominence and width; lower settings retract it. **Cheeks** changes soft cheek fullness independently, including the broad surface’s forward prominence beside the nose and below the outer eyes. The human cheek transition carries the native skin and replacement face together, preserving clearance and shared shading at minimum settings.
-- **Hair:** 52 styles with color, tip color, length, volume, curl, bangs, receding hairline, highlights and part; strand-based styles also have density, frizz and lock thickness controls. New choices include short and long center parts, combed back, balding, a face-covering side fringe, beehive and layered wavy bob. Bob, long wavy, side part, slicked back, bangs and ponytail geometry are refined. The face-covering fringe intentionally permits an eye to be covered; Bangs removes or deepens it, and Part chooses its side. Balding leaves the crown bare; Beehive height responds to length and volume. Face framing includes tall updos. Cornrows, short locs, ringlets, asymmetric bobs, half-up hair, side braids, braided ponytails and double buns remain available. There are 20 facial-hair choices, including None; brows (painted on the brow ridge, so they follow any face) and lashes.
-- **Outfit:** Dress as a preset (Basics, Everyday, Workwear, Swimwear, Formal, Fantasy, Armor, Sci-fi, Wasteland, Cyberpunk) or add garments one by one. Each garment has its colors, trim, pattern, material and its own knobs (sleeves, length, neckline, looseness, flare, open front, bulk). One garment per slot; armor goes over clothes.
-- **Accessories:** glasses, sunglasses, monocle, eye patch, goggles, visor, hats, crown, helmets, earrings, necklaces, bracelets, cape, scarf, backpack, quiver, jetpack, bow tie, and the grappler: a launcher fitted round the right forearm (Tactical, Brass or Salvaged) that gathers a loose sleeve under its shell, its harpoon a part of its own (`Grapple spike`) that a battle's grapple fires.
-- **Colors:** **Skin surface** offers Natural, Matte, Satin, Oily and Wet finishes, plus Natural, Smooth, Fine pores, Pronounced pores and Weathered textures. Finish strength, Pore detail and Pore size adjust their intensity and scale. These humanoid settings persist in the recipe and saved GLB materials; Natural keeps the previous default. Existing scales and authored relief retain their own normal maps. Other controls include skin color and markings (freckles, scales, stripes, spots, fur, feathers, decay, panels, tribal marks, patches), belly color, lips, blush, eye shadow; iris color and size, pupil shape and size, catchlights, the whites of the eyes. Color fields open the editor's own color picker. A creature has its coat pattern and colors here.
-
-Andorians start with blue skin, white swept-back hair and two fleshy, cupped antennae rooted in the scalp. Their blue palettes, hair and antenna size/colors remain editable. Selecting another species clears its antennae. Cat and Catfolk faces use softer brows and cheeks, smaller noses/nostrils, finer iris pictures and broader pupils; Catfolk head fur is shorter. Ogre, Orc and Troll tusks begin inside the lower gum. Reselect presets to apply new defaults, and re-save older GLBs to rebuild their surfaces.
-
-Navels are modeled and shaded on ordinary humanoid skin, including when **Anatomical detail** is off. Refined pelvic skin keeps the body’s original outer edges so wall-climbing and other bent-leg poses do not open fine seams.
-
-Insectfolk start with **Extra arms → Insect arms**: four arms and two legs, plus their antennae and wings. The full-sized second arm pair sits slightly forward of the first and has its own shoulder, elbow and wrist joints and follows the main pair’s motions in previews and saved clips. Its size and colors remain editable. Androids start with **Mechanical parts → Android circuitry**: open service panels in the chest, forearms and shins, with recessed backplates, processors, pins, pistons and circuit traces. A transparent cranial shell covers the circuit brain. Only slim panel rims sit above the skin; the face has no external eye wires. Hardware and circuit-light colors remain editable. These fitted features rebuild with body changes. Changing species clears the previous species’ features. Ferengi ear bowls sit closer to the head without shrinking; editable nose/brow folds follow the skin and expressions; Cardassian neck webbing has a smoother jaw-to-shoulder transition.
-
-The **Royal** creature gear preset has fitted gold fleur-de-lis embroidery, stitched edging and double trim on the caparison and neck hood. **War beast** barding has separate raised plates, rolled borders, rivets and chased center lines. These details use skinned geometry, so they stay sharp at close range and carry into exported models. Preview revision 31 refreshes catalog pictures; reselect presets and re-save existing generated GLBs to apply the changes.
-
-### Aquatic creatures and other non-humanoid bodies
-
-**Non-humanoid** includes 47 presets in five groups: Land animals, Flying animals, Aquatic, Arthropods and crawlers, and Reptiles and amphibians. Aquatic and crawler starting points include shark, fish, dolphin, whale, octopus, squid, beetle, worm, stingray, jellyfish, spider, crab, centipede and anglerfish. Tick, Bee, Wasp, Mosquito, Fly, Butterfly, Dragonfly and Lobster extend these groups. **Flying animals** contains Drake, Bird and Bat; Chicken, Duck and Turkey are bird bodies listed with the land animals. Each animal keeps its own body family; the cross-family **Body type** selector is removed. Choosing an animal, subtype or humanoid species starts from that selection's own defaults, including dimensions, colors and equipment. Reset restores the catalog preset; Undo restores the previous edited recipe.
-
-**Beetle type** offers Ground beetle, Stag beetle, Rhinoceros beetle and Ladybird. Six legs fan forward, sideways and backward in separate paths, with joint capsules, femora, tibial spurs, segmented feet and terminal claws. The two wing cases have their own curved surfaces and central seam; thorax, head, compound eyes, antennae and mouthparts are separate. Stag beetles have larger mandibles, rhinoceros beetles a head horn, and ladybirds a rounded spotted shell. Tick has eight legs, a dorsal shield, palps and a barbed feeding organ, without wings or antennae. These are adult starting forms; editable leg counts also allow fantasy variations.
-
-Bee and Wasp have four veined wings, with a furry bee thorax and a narrower wasp waist. Mosquito and Fly have two wings and paired halteres; the mosquito has a long proboscis, the fly large compound eyes. Butterfly has broad patterned wings and a curled proboscis; Dragonfly has two long wing pairs and a slender segmented abdomen. **Wing size**, **Wing spread** and **Antenna length** refine the applicable bodies. Winged insects have Flying and Gliding poses alongside Crawling. Beetles retain their walking poses with closed wing cases.
-
-Preview revision **33** adds rooted bee/wasp stingers, branched bee hairs and pollen baskets, insect sensory details and leg setae, seated wing hinges, connected crab/lobster carpal sockets and a flexible lobster abdomen. Birds gain continuous skinned wing webs, layered flight feathers/coverts and overlapping body plumage. The bald eagle has a dedicated hooked yellow bill, smaller golden eyes beneath fitted brows and a white head/tail. Bat membranes share their finger bindings, with finer fur, facial folds and ear rims. **Face** now frames animal heads too. Reload the editor for updated scripts/thumbnails and re-save existing generated GLBs for updated geometry.
-
-**Crab type** offers Shore crab, Fiddler crab and Blue crab: a rimmed, textured carapace with lateral spines, eyestalks, mouthparts, four walking-leg pairs and a separate claw-bearing pair. Fiddler crabs have one larger claw; blue crabs have rear paddles. **Lobster type** offers American lobster and Spiny lobster. Both have long antennae, six articulated abdominal plates, swimmerets and a tail fan. American lobsters have large crusher/cutter claws; spiny lobsters have ordinary front legs and longer antennae. Tail length remains editable.
-
-**Bird type** offers Eagle, Owl, Crow, Sparrow, Pigeon, Duck, Chicken, Turkey, Parrot, Flamingo, Hummingbird and Penguin. Birds have two legs and feathered wings, separate flight/tail feathers and fine plumage maps. Types change proportions, beaks, eyes, necks, feet and palettes; penguins have flippers and swimming poses. **Bat type** offers Little brown bat, Flying fox and Vampire bat, with two hind legs, a furry body, ears and tragus, thumb claws and membranes supported by elongated fingers. Wing size/spread, neck or leg length, beak/muzzle dimensions and tail length remain editable where applicable. Saved native clips include Walk/Run, Fly/Glide where appropriate, and Attack. Fly is assigned to the runtime's airborne state; Glide and Attack are named actions. These are procedural game models; flight navigation and encounter behavior remain project gameplay settings.
-
-Sharks now offer **Shark type**: Great white, Tiger shark, Bull shark, Hammerhead, Shortfin mako, Thresher and Whale shark. **Whale type** offers Humpback, Blue whale and Orca; **Fish type** offers Reef fish, Yellowfin tuna and Salmon. Choosing a type sets its anatomy and starting palette. Body dimensions, colors and monster features remain editable. Dolphins have a separate beak/melon profile; whales have broader heads, horizontal flukes and type-specific flippers/dorsal fins. Great whites have broad serrated upper teeth, narrower lower teeth and two rooted rows; whale sharks have a broad filter-feeding mouth without predator fangs. **Jaw opening**, **Tooth size** where applicable, **Dorsal height**, snout dimensions and tail length refine these forms. Mouth interiors and the lower-jaw rig carry into saved models and Attack clips. Marine skin uses subtle pore relief; bony fish have separate scale and fin-ray maps.
-
-The Worm preset has **Worm type** choices: Earthworm, Tapeworm, Leech, Roundworm, Bristleworm and Goa'uld. Tapeworm is a flat joined ribbon with a small four-sucker scolex; leech has a flattened body and anterior/posterior suckers; roundworm is smooth and tapered; bristleworm has paired parapodia and bristles. Goa'uld has a tapered annulated body, a toothed articulated head, red eyes, cephalic frills and small oral palps. Fin size adjusts its frills; Appendage length adjusts its palps or a bristleworm's chaetae. Segment counts remain bounded; Roundworm hides that surface control because its exterior is unsegmented. Dimensions, colors and eye counts remain editable. These are procedural game interpretations of the selected types.
-
-**Reptiles and amphibians** holds Snake, Lizard, Gecko and Frog. **Snake type** offers Python, Viper, Coral snake, Green tree snake and Cobra; **Lizard type** Green lizard, Monitor and Desert lizard; **Gecko type** Tokay gecko, Leopard gecko and Day gecko; **Frog type** Tree frog, Poison dart frog and Toad. Each body is one lofted skin from head to tail, with painted patterns and a repeating scale, wart or smooth tile. Snakes slither, lizards and geckos walk with a sprawling, side-bending spine, and frogs hop.
-
-Body controls follow that layout. Swimmers expose fin size and fin-pair count; cephalopods and jellyfish expose appendage count and length; arthropods expose leg pairs; worms expose body segments. Eye count, horns, spines, surface colors/patterns and bioluminescence allow monster and alien variations. An octopus starts with eight arms, a squid with eight arms plus two longer tentacles with clubs, a beetle with six legs, and a spider with eight. Counts remain editable. Dolphins and whales have horizontal flukes; fish and sharks have vertical tails. Stingrays have broad pectoral fins and a whip tail. Jellyfish have translucent ribbed bells and flexible tendrils.
-
-Swimming/gliding and crawling poses use each body’s own skeleton. Export Model To Project retains the native skin bindings and Idle, Swim/Walk, Glide/Run, Turn and Attack clips; these bodies do not receive a four-legged auto-rig. Existing four-legged recipes and gear remain compatible. Fitted land-animal gear is shown for four-legged bodies; aquatic and invertebrate layouts do not expose those unfitted pieces. These controls create visual models and animations; water navigation and encounter behavior are configured in the project’s gameplay systems.
-
-Shark gills are five recessed, finely sampled skin folds on each side, with raised lips and subtle tissue coloring. Bony fish have a single curved operculum fold on each side. These are regions of the body mesh, sharing positions, normals and bindings at their boundaries. Fish scale relief is finer and shallower. Jellyfish have a rolled bell margin, tentacles seated on the measured polygonal rim, fixed root collars, and four broader oral arms from the underside. The roots retain the bell's binding while the trailing chains swim. Arthropod legs are inset into the measured shell; spider legs attach to the front body, crab bodies have broad carapaces, and beetle wing-case seams follow the shell.
-
-### Community-inspired generated choices
-
-The [MakeHuman asset packs](https://static.makehumancommunity.org/assets/assetpacks.html) provide references for a broader procedural catalog. This expansion adds 34 garment cuts, 29 accessories, 10 hairstyles, five facial-hair styles, six skin patterns, eight skin finishes, nine outfit presets, and Vampire and Insectfolk starting points. All these additions are generated from code and the builder's existing body/helper geometry; no new community meshes, textures, Blender libraries or target files are installed. Outfits are grouped by use: Everyday, Formal, Fantasy, Armor and Sci-fi. Star Crew and the built-in Star Shift outfits appear under Sci-fi. “Modeled” describes garments fitted from an authored mesh, rather than generated cuts; it is no longer a catalog category. Preset IDs and source credits remain intact.
-
-| Community family | Builder coverage |
+| Control | What it does |
 | --- | --- |
-| Shirts, pants, skirts and dresses | New polos, cardigans, crop tops, off-shoulder blouses, flared/capri/cargo trousers, pleated/pencil skirts, ball/evening gowns, a high-collar slit dress and a tailcoat. Including armor and headwear, the procedural garment catalog now has 82 choices. |
-| Underwear, swimwear and hosiery | Separate briefs, boxers, bandeau/sports bras, bikini top, swim briefs/trunks, swimsuit, socks, stockings and tights. Underwear and hosiery have their own slots under outer clothes and footwear. |
-| Work, sports and performance outfits | Coveralls, scrubs, service uniform, apron, tennis/ballet dresses, wetsuit and triathlon suit; outfit presets combine matching pieces. |
-| Gloves and body parts | Opera and fingerless gloves, nails and claws; full gloves hide nails without removing the choice from the recipe. Antennae, upper fangs and insect wings join existing horns, tails, animal ears and wings. |
-| Masks, hats, glasses and jewelry | Domino/cloth masks, respirator, headset, beret, sun hat and necktie join the existing eyewear, helmets, hats and jewelry. |
-| Equipment | Swords, dagger, axe, spear, staff, bow, shield, hammer, pickaxe, lantern, book, umbrella, suitcase, satchel, pouch, canteen, microphone, guitar, tennis racket and stethoscope. Held items save with the character and follow the selected hand; one item fits each hand. |
-| Hair and fur | New styles and strand controls above. Existing body-hair regions cover the face, neck, trunk and individual limbs; the supplied `haireditor.zip` was inspected as a reference for its hair/fur curve categories without importing its Blender files. |
-| Skin and face details | Moles, scars, veins, stone, marble and lava cracks. Colors › Apply skin finish offers freckled, beauty-mark, scarred, stone, marble, volcanic, frost and moss settings; individual settings remain editable and chosen makeup is preserved. |
-| Deformations, poses and expressions | Existing body/face sliders, preview poses, expressions and visemes already cover these families; this expansion adds no motion or expression asset downloads. |
+| **Name** | The character's name, used for saved files. |
+| **↶ ↷** | Undo and redo. |
+| **Randomize** | Rolls the parts ticked in the list beside it: Gender, Body, Face, Hair, Outfit, Colors and Body art (Shape and Colors for a creature or Slimefolk). With everything ticked it rolls a new character; untick Gender to keep the current gender. It leaves **Anatomical detail** as set. |
+| **Reset** | Returns to the species' or creature's starting point. |
+| **Open** | Shows saved designs (by group) and exported models as pictures. Click one to load it. **✕** on a design deletes it after asking. |
+| **Group** and **Save Design** | Saves the settings as a design in the chosen group. See [Saving and opening](#saving-and-opening). |
+| **Generate Group** | Opens [Character Groups](#character-groups), where a group can share this character's outfit and accessories. Humanoids only. |
+| **Export Sprite Sheet** | Opens the [Sprite view](#the-sprite-view). |
+| **Export Model To Project** | Writes the 3D model. See [Exporting a 3D model](#exporting-a-3d-model). |
 
-The deeper comparison used the official inventories for [hair](https://static.makehumancommunity.org/assets/assetpacks/hair02.html), [dresses](https://static.makehumancommunity.org/assets/assetpacks/dress03.html), [thematic suits](https://static.makehumancommunity.org/assets/assetpacks/suits03.html), [equipment](https://static.makehumancommunity.org/assets/assetpacks/equipment03.html), [masks](https://static.makehumancommunity.org/assets/assetpacks/masks01.html), [gloves](https://static.makehumancommunity.org/assets/assetpacks/gloves01.html), [body parts](https://static.makehumancommunity.org/assets/assetpacks/bodyparts03.html), and underwear/hats inventories. The original community landing page returned HTTP 502 during review; MakeHuman's [download guide](https://static.makehumancommunity.org/assets/downloadassets.html) identifies the packs as collections from the community repositories. Coverage is by design family; individual contributed models are not reproduced one for one.
+In the view, drag to turn the character and use the wheel to zoom. **Whole Body** and **Face** frame the view, and **Sprite** switches to the sprite sheet workspace. The **Pose** list on the right previews the character in any of its poses (see [Poses and saved motions](#poses-and-saved-motions)). A preview pose does not change the saved Idle.
 
-**Extreme proportions** (Body and Face) lets every slider run past its natural range, the natural part of each track shaded: weight from rail thin to bed-bound, and belly, butt, hips, limb fat and the bust swelling round and heavy. **Anatomical detail** sits beside it on the Body tab.
+Every section in the side panel folds by its header.
 
-Hair styles, facial hair, brows, species, outfits, garments and accessories are chosen from pictures of each one on the character as it stands; the pictures fill in a moment after the sliders rest and are kept in the editor's data folder, so opening the builder again shows them at once. Every section folds by its header.
+### Catalog pictures
 
-**Body → Bust → Bust bounce** and **Body → Torso → Butt bounce** independently control secondary motion. Both default to **15%**, a very slight response to movement; **0%** switches a region off, the normal range reaches **100%**, and **Extreme** extends it to **400%**. Soft-tissue joints lag behind movement and settle with damping. The butt joints share one world-space displacement across pelvis and upper-leg anchors, so the cheeks move together through bent-leg poses. Detailed chest boundaries use the body’s original edge endpoints and identical final bindings to stay closed during bounce. Bust size/firmness and body weight/muscle affect the respective response. Exercises also respond to slower movement and changing torso tilt, making the reach/return visible without increasing walking/running bounce. Skin and fitted cloth share the movement, while metallic armor retains its rigid binding. Still poses do not oscillate. Moving either slider refreshes animation keys without rebuilding meshes or repainting textures. Recipes preserve both settings, and re-saving includes them in Idle and saved motion clips. Motion is baked into those clips; it does not simulate collisions or new secondary motion from arbitrary game-world impulses. Human glute joints are omitted for merfolk and centaurs.
+Hair styles, species, outfits, garments and accessories are chosen from picture tiles. For humanoids the tiles show a mannequin, not your character: one per sex, grey for what is worn and plain for hair. Click a tile to see the choice on your character in the main view. Creature tiles show the creature itself.
 
-**Body → Build → Fat bounce** controls the belly, side hips, thighs and calves together, independently of Bust bounce and Butt bounce. It uses the same **15%** default, **0%** Off setting, **100%** normal maximum and **400%** Extreme maximum. The belly influence follows the whole abdomen; thigh and calf influences fit the shaped limbs, including heavier builds. Their broad central regions move together and fade toward the attachments. Weight increases the response, muscle reduces it, and Belly Tone restrains abdominal movement. Maximum offsets are bounded by the attachment spacing to avoid pinching the skin at joints. Hands, feet and the joints themselves remain driven by the pose. Fitted clothing follows the same soft regions. Slider changes reuse calculated motion samples and refresh animation keys without rebuilding meshes or textures. Re-save characters to include the setting and motion in exported models. The running stride's separation correction is smoothed around its loop before clearance is restored, removing a sharp left-hip transition while retaining the captured gait; Walking is unchanged.
+Pictures load progressively, visible tiles first. They are kept in the editor's data folder (`character-builder-previews`) and shared by every project, so they appear at once the next time. A garment taken from one of your project's own 3D models is drawn the first time it is shown.
 
-Saved designs show **Opening** while their preview is queued and **Opened** after the character appears. Returning focus to the builder resumes pending design and species updates. **Randomize** rolls the parts ticked in the list beside it (Gender, Body, Face, Hair, Outfit, Colors and Body art; Shape and Colors for a creature or Slimefolk); all ticked rolls a new character, and Gender unticked keeps the current gender. **Reset** returns to the species' starting point. **↶ ↷** undo and redo. In the view, drag to turn and use the wheel to zoom. The **Pose** dropdown on the right is searchable and sorts the translated names alphabetically. It offers the current body's poses, including A-pose (Still for slime) and Idle, without covering the preview with a long list; **Whole Body** and **Face** frame the view. Preview poses do not change the saved Idle. Humanoid poses are grouped under Move, Fight, Rest and **Exercises**. **Hip bridge** is a four-second loop lying on the back with bent knees, raising and lowering the hips while the hands and feet stay planted. It fits the body’s limb lengths. Category headings are solid dark bands with a theme-colored left strip. Pose rows are lighter, and the scrollbar follows the theme. The selected category is brighter, and search retains matching headings (searching a category name finds its poses). Normal character saves include **Hip Bridge**, assigned to the on-demand action **hipBridge**, while Idle remains the saved idle motion. The **Rest** group also includes **Lying on the back, knees apart** (bent knees drawn in, with the back staying down) and **Sitting, legs apart** (upright with the legs spread). These are steady holds; the original Sitting retains gentle movement with the corrective left-leg twitch removed. Normal saves include both holds as **Lie Back Knees Apart** / **lieBackBentWide** and **Sit Legs Apart** / **sitWide**. The separate **Sitting, knees up and apart** pose keeps the feet planted closer in; the earlier legs-apart pose remains available. **Hands and knees** is a still Rest pose, while **Move → Crawling** loops alternating hands and knees in place. Normal saves include **Sit Knees Up**, **Hands and Knees** and **Crawl**, with named actions **sitKneesUp**, **handsKnees** and **crawl**. Crawling and Hands and knees use relaxed trailing feet that follow the shins within the ankle range. **Exercises → Kneeling back stretch** loops gently over six seconds: from the knees-apart resting stretch, the torso bends forward through the back and shoulders and the arms reach farther, then settle back. Palms stay down and glide forward while knees and feet stay in place. Normal saves include **Kneeling Back Stretch**, assigned to **kneelingBackStretch**. **Fast kneeling back stretch** is a separate 1.75-second loop with a farther forward upswing and a shallower return. On the upswing, the palms press against the floor to raise the upper torso and head; knees and feet remain anchored. The original six-second stretch remains available unchanged. Normal saves also include **Fast Kneeling Back Stretch**, assigned to **fastKneelingBackStretch**. **Exercises → Straddle** is a forward-facing kneeling exercise: knees spread, shins/feet trailing, head raised, and palms planted ahead of the body to support a two-second up/down chest/hip lift. Knees, feet and palms stay in place. Normal saves include **Straddle**, assigned to the **straddle** action. Body-slider updates preserve the active pose while recalculating the bind rig, so a floor exercise does not briefly turn upright during a drag. Straddle uses a shared thigh/shin bend plane to keep the knee aligned. **Exercises → Upright straddle** is a separate wide-knee kneeling lift with torso upright and relaxed arms at the sides. **Exercises → Squat** loops over four seconds from fully standing to a deep squat and back, with feet planted. Normal saves include **Upright Straddle** / **straddleUpright** and **Squat** / **squat**. Upright straddle has a deeper decline toward the heels while its upswing height stays the same. Upright straddle and Squat use relaxed arms with inward palms and neutral wrists. Exercises also includes **Jumping jacks** (1.1 seconds), **Hamstring stretch** (eight seconds, alternating hand to opposite foot), **Sit-ups**, **Pull-ups** and **Push-ups** (four seconds each). Pull-ups hold fixed overhead grip points for a bar placed in the scene. Jumping jacks and Pull-ups retain their airborne movement. Normal saves include **Jumping Jacks** / **jumpingJacks**, **Hamstring Stretch** / **hamstringStretch**, **Sit Up** / **sitUp**, **Pull Up** / **pullUp**, and **Push Up** / **pushUp**. Squat arms move outward as the knees rise. Rest → Kneeling is a steady authored pose, and Upright straddle has a gentle head nod/turn. Overhead exercises share arm elevation with the collarbones. Pull-ups keep the elbows outward and forward; Jumping jacks swing in the frontal plane. Hamstring stretch reaches extended fingertips to the shaped toe tip, using a gentler pelvic hinge and a deeper spinal fold to retain the glute shape. Jumping jacks and Hamstring stretch keep the hands clear of the legs. Push-ups raise the heels and extend the toe joints with neutral ankle roll. Forefoot skin and flexible footwear follow that toe bend. Lower-bust normals and occlusion follow a continuous gradient fitted to regional averages, with stronger underside shading, including with Belly Tone enabled. Restart the editor for Preview **98** and start a fresh playtest for runtime **20261101.41**; re-save characters for the new clips.
+When the Forge and the 3D map are open together, the window you click or focus animates and the other pauses. Switching to another application pauses both.
 
-Catalog pictures load progressively, with visible tiles first. These fixed-size thumbnails use lighter lighting, smaller textures and fewer fine hair strands instead of full studio rendering. Selecting a choice shows its full detail in the main view; saved models retain their original quality. Character generation runs in a background worker, and thumbnail shaders prepare asynchronously where supported, so opening a picker and scrolling its pictures can leave the controls and animation responsive. Desktop previews reuse a disk cache between sessions; cached pictures also stay in memory when changing tabs. When editing settings, existing pictures stay visible until their updated versions arrive. Skin painting reuses texture-layout calculations and skips overwritten pixels without changing the finished texture. Closing the builder or changing the recipe cancels obsolete work. The initial character and main-view WebGL setup can still cause a startup stall.
+## The tabs
 
-When Forge and the map are open together, preview animation follows the window you click or focus. Working on the character pauses the 3D map; working on the map pauses the character and its catalog generation. Both keep their loaded scenes and resume when selected again. Switching to another application pauses both previews. This does not change saved characters or game animation.
+The tabs are grouped. For a humanoid:
 
-Long ponytails, braids and loose hair check actual garment faces when clearing bulky back armor. Connected locks spread the clearance along their length, keeping the middle from disappearing inside a backpack while its tip floats below. Sharp bends and small edge overlaps can remain on thick armor.
+- **Species**
+- **Body**: **Shape**, **Face**, **Hair**, **Colors** and **Body art**
+- **Outfit**: **Clothing** and **Accessories**
 
-**Cloth construction (2026-10-24).** Every cut edge is a turned hem: the cloth rolls round and comes back inside as a facing, as thick as its fabric (silk 0.8 mm, shirting 1, jersey 1.2, denim 1.8, knit 2.2, wool 2.5, leather 2–3, coat 3.5, quilted 6). A contrasting trim colour adds a flat bound band; nothing is piped with a cord any more. Soft garments fold where cloth folds (elbows, knees, under waistbands, stacked above cuffs and hems, from the armpit and crotch, and in seeded flutes down skirts), with finer triangles only where folds show. Trouser legs and long sleeves hang straight from knee and elbow; loose tops fall from the chest; coats no longer balloon over shoes, gloves or hats; hoods have a crown and a cowl; coveralls and scrubs are loose and show **Fit**. A beanie keeps the hair under it.
+A non-humanoid creature has **Species**, **Body**, **Gear** (four-legged animals) and **Colors**. Slimefolk have **Species**, **Body** and **Accessories**.
 
-**Fabrics.** Each material has its own repeating surface at true scale, on a second set of texture coordinates: denim twill with fading at knees, seat and hems, jersey, rib, canvas, poplin, felt, suiting, satin, suede, pebbled leather, brushed and hammered steel, ripstop, padded rib, neoprene, plastic, quilting and mail. Plain Cloth picks one by garment (jeans denim, T-shirt jersey, sweater rib, suit suiting); the material list adds Denim, Knit, Wool, Canvas and Suede. Silk has a soft sheen. Trims and stripes are painted from the finished cloth, so they run level. The triangle readout counts the hair once and its tooltip splits Outfit, Hair and Body.
+**Extreme proportions** (on Shape and Face) lets every slider run past its natural range. The natural part of each track is shaded.
 
-**Armor styles.** Plate pieces take a **Style**: Smooth, Fluted (Gothic flutes and points) or Riveted (rivet rows, hammered finish), and the breastplate also Anatomical; leather armor is Moulded, Studded or Lamellar. Plates have chamfered, rolled edges that catch the light, stepped overlapping lames, etched bands and edge wear; tassets are curved lames on buckled straps, gauntlets have a glove, cuff, hand plate and a lame per finger, armored boots have instep lames and a toe cap, and power armor has panel grooves, vents, hazard panels, light strips and soft pouches.
+### Species
 
-**Knight** and **Dark knight** use a formed cuirass, overlapping shoulder/waist plates, separate thigh and shin armor, pointed knee guards and low sabatons. The plates fit around underlying mail and trousers and follow their carrying bones rigidly. The same pieces update Paladin, Gladiator and individually selected armor. Colors, finishes and the pieces' size controls remain editable. Existing character recipes retain their garment IDs; re-save an older GLB to rebuild its geometry.
+Choose **Humanoid** or **Non-humanoid**, then a tile. Humanoid species come in four groups:
 
-**Power armor** and **Space marine** use beveled chest/back plates, tapered limb housings, separate shoulder, elbow and knee protection, a dark flexible undersuit and a matching power helmet. Plate surfaces follow their carrying bones rigidly, with gaps at the joints. Bulk and colors remain editable. The same accessories offered here are also available as standalone equipment in [Prop Builder](PROP-BUILDER.md).
+- **Common:** Human.
+- **Fantasy:** Vampire, Elf, Dark elf, Dwarf, Halfling, Gnome, Orc, Goblin, Troll, Ogre, Merfolk, Centaur.
+- **Beastfolk:** Insectfolk, Lizardfolk, Dragonborn, Hydrata, Birdfolk, Catfolk, Werewolf, Wolffolk, Rabbitfolk, Minotaur.
+- **Otherworldly:** Tiefling, Demon, Angel, Fairy, Undead, Grey alien, Klingon, Vulcan, Ferengi, Andorian, Cardassian, Android, Slimefolk.
 
-**Sci-fi outfits** include Starship crew, Command officer, Survey team, Recon team, EVA crew and Flight crew. Panel patterns use shared body coordinates across texture charts; badges, controls, pouches and recon plates are separate fitted geometry. Light layout, color, brightness and width remain editable. Fabric accents use an exported glow picture; hardware indicators retain their brightness in thumbnails, the main preview and saved models. Zero brightness switches off their emission.
+Choosing a species starts from its own defaults, including dimensions, colors and equipment. Changing species clears the previous species' own features (antennae, paired heads, extra arms and so on). Some species start with features worth knowing:
 
-Dress, robe, tunic and coat waistbands fit against the same skin as their bodices. Their lower sections retain hanging cloth, while a short overlap and gradual hip clearance keep compact and heavy bodies covered. Extremely folded source outfits can still need adjustment; see the [quality coverage](CHARACTER-QUALITY.md).
+- **Klingon, Vulcan, Ferengi, Cardassian and Andorian** have male and female bodies with the same proportions controls as other humanoids. Their ridges, lobes and folds are **Face** sliders that any humanoid can use (see [Face](#face)). Andorians start with two antennae, sized and colored under Body.
+- **Insectfolk** start with **Extra arms › Insect arms**: a second, full-sized pair of arms with their own joints that follows the main pair's motions.
+- **Androids** start with **Mechanical parts › Android circuitry**: open service panels in the chest, forearms and shins, and a transparent cranial shell over a circuit brain. Hardware and light colors are editable.
+- **Hydrata** has two horned dragon heads on two necks, green scales and a dragon tail. Both heads animate and export with their own bones. It can't wear single-head helmets, hats or face accessories. The paired head is also a **Head** choice under Shape.
+- **Werewolf** starts furred all over.
+- **Slimefolk** is shiny, see-through goo with large glossy eyes. Its Body tab sets **Shape** (from a slime mound to a goo person whose legs melt into a puddle), size, feelers, color, core color, translucency, glow, bubbles and eyes. It wears hats only. Switching to or from Slimefolk starts the other species fresh.
 
-**Swimwear › Bikini** uses separate triangular cups, thin continuous halter/back ties and a low-rise V bottom with tied hip strings. Both pieces remain editable: remove or replace either garment and change its colors, material and fit independently. Strings follow the shaped body and its bones rather than relying on narrow cuts in the body mesh.
+For non-humanoids, see [Creatures](#creatures).
 
-**+ From model…** opens the project's humanoid model catalog, with search and source thumbnails where available. Choose which body, arm, leg, boot and glove regions to take. Preparation runs in a worker, then previews the outfit on the current body. **Keep outfit** saves it in `3d/Outfits/`; **Discard** restores the previous outfit. The × or right-click on a saved imported outfit asks before deleting it; **Undo** restores it. Built-in Star Shift presets cannot be deleted this way. Boot preparation preserves the source sole pitch while aligning the heel-to-toe direction; foot/toe geometry is excluded from loose-cloth classification. The bundled Jolt Eagle, Max Triton and Vay Drokan fits have been rebuilt. Re-import older custom outfits to replace their previously prepared geometry, and re-save existing character GLBs to update their meshes.
+### Shape
 
-The Grey alien preset starts with a smooth, softly tapered face, wide almond eyes and silver-grey skin. **Face** frames the actual head, including unusually large or broad heads. Soft clothes use a more detailed fit when extreme body proportions exceed the usual fitting surface. The [catalog quality report](CHARACTER-QUALITY.md) records tested combinations and remaining visual issues.
+**Build** holds gender, age, height, weight, **Fat bounce**, muscle, **Proportions** (Average to Ideal, an idealized build with a refined face, 70% by default) and head size. Muscle past average adds bulk; weight and muscle combine.
 
-**Accessories › Preview › Weapon** lists saved project GLBs with Blade or Gun grip markers. It fits the selected weapon to the right palm while you inspect poses, including **Thrust** and **Bow**. This is a pose preview; equip the weapon separately in the game. Changing the selection or closing the builder releases the loaded preview.
+Below Build are folded groups of finer sliders: **Proportions** (limb lengths, hand and foot size), **Torso**, **Bust** (size, firmness, **Bust bounce**) and **Arms and legs** (fat and muscle per limb, calves, toe length).
 
-## Web editor
+Then the body's parts:
 
-Web editor exports include the separate body pack, eye texture, clothing and expression packs, transferred outfit data/pictures, and motion library/data used by Forge. Browser thumbnail workers and their imports ship at stable URLs, including when the editor is hosted in a subdirectory. These are editor resources and remain available with **Pack files into archives** and **Don't bundle unused files** enabled; project-file trimming does not remove them.
+- **Head:** the head type (human or another species' head) and its additions: horns, ears, antennae, fangs, beak, tusks, whiskers and alien eyes, each with its size and colors.
+- **Tail** and **Wings.** A merfolk's tail and a centaur's horse body are set here too.
+- **Body hair:** an amount, a **Pattern** (None, Light, Natural, Very hairy, Furry body, Werewolf, Custom) and a slider for each region (face, neck, chest, belly, back, shoulders, upper arms, forearms, hands, armpits, pubic, buttocks, thighs, lower legs, feet). Its color follows the hair unless you choose one. **Fur** adds a fur coat over the skin, with **Fur length**.
 
-The browser preloads data before synchronous character construction. Imported outfits use browser fetch/image decoding. Model export uses complete IndexedDB records and waits for storage writes before reporting success; desktop exports retain their existing temporary-file/rename behavior. After updating the editor source, rebuild and replace an older Web export to receive the files and loader fixes.
+**Bounce.** **Bust bounce**, **Butt bounce** (under Torso) and **Fat bounce** (belly, side hips, thighs and calves) control soft-tissue movement on their own. Each defaults to 15%, a very slight response. 0% turns a region off, the normal range reaches 100%, and Extreme proportions extends it to 400%. Size, weight and muscle change the response. Fitted cloth moves with the skin; metal armor stays rigid. The movement is baked into the saved motion clips.
 
-The packed, unused-trimmed Web export was checked in Chromium under a hosted subdirectory: body rendering, 17 modeled clothing entries, expressions, a 52-track walking pose, Carol's 2048-pixel texture, a real browser-worker thumbnail, and GLB export into the browser project with persistence after a full page reload. Evidence: `scratchpad/web-forge-20261029/`, including build/test logs and the browser report. This checks authoring and export; it does not establish performance on every browser/device.
+**Anatomy.** Anatomical detail is off unless **Anatomical detail** is checked beside Extreme proportions. Randomize leaves it as set. When checked:
+
+- **Shown as** (By gender, Male or Female) chooses the anatomy.
+- **Bust** gains **Areola size**, **Nipple size**, **Nipple projection** (Flat to Raised, up to 10× with Extreme proportions) and **Areola color**.
+- **Genitals** shows **Length**, **Girth**, **Testicles**, **Foreskin** and **Paired male anatomy** (two shafts with a shared scrotum; Klingons default to it), or **Mons**, **Labia**, **Inner labia**, **Clitoris size** and **Fold depth**.
+
+Clothing covers these areas. Four-legged creatures show the anatomy controls that fit their species and sex.
+
+### Face
+
+A human's head is modelled on real average faces, blended from female to male by **Gender**. The sliders below shape it from there, along with **Ancestry**, age and build; hair, brows, lashes, beards and worn items fit whatever shape it takes, and it blinks, talks and makes every expression with its own teeth and tongue.
+
+- **Expression:** preview an expression, click **▶ Talk** to see the mouth move, and set **Expressiveness** (Subtle to Anime), **Blushing** and **Blush color**. Face sheets and the saved model's expressions follow these settings.
+- **Ancestry:** a **Heritage** choice (European, Middle Eastern and North African, Sub-Saharan African, South, Central, East and Southeast Asian, Native American, Latin American, Pacific Islander, Aboriginal Australian, or Mixed) sets the face's blend and a skin tone from that people's range. The **African**, **Asian** and **European** sliders under it fine-tune the face.
+- **Head and neck**, **Head shape**, **Forehead and brows**, **Eyes**, **Nose**, **Mouth and jaw** and **Ears**: groups of shape sliders. **Cheekbones** sets the upper ridge; **Cheeks** sets soft fullness.
+- **Eye style:** Natural, Anime or Small, plus **Eye width** and **Eye tallness**.
+- **Muzzle and face:** **Cranial ridges**, **Nose folds**, **Cranial lobes**, **Ear bowls**, **Forehead spoon**, **Facial ridges**, **Neck webbing**, **Snout**, **Muzzle narrow**, **Flat face** (for a beak) and **Hide ears** (with **Ear holes**). Combine these to make your own species.
+
+### Hair
+
+There are 52 hairstyles, each with color, tip color, length, volume, curl, bangs, receding hairline, highlights and part. Strand-based styles also have density, frizz and lock thickness. The face-covering side fringe can cover an eye; **Bangs** removes or deepens it and **Part** chooses its side.
+
+**Facial hair** has 20 choices including None. **Brows and lashes** grow along the brow ridge and the lids' edges, so they follow any face shape.
+
+### Colors
+
+- **Skin:** **Apply skin look** (Freckled, Beauty marks, Scarred, Stone, Marble, Volcanic, Frost, Moss) sets several skin settings at once; each stays editable. Then **Skin color**, **Markings** (freckles, scales, stripes, spots, fur, feathers, decay, panels, chitin plates, tribal marks, patches, moles, scars, veins, stone, marble, lava cracks) with their color, strength and scale, and **Belly color**.
+- **Skin surface:** **Finish** (Natural, Matte, Satin, Oily, Wet) with **Finish strength**, and **Texture** (Natural, Smooth, Fine pores, Pronounced pores, Weathered) with **Pore detail** and **Pore size**. These are saved in the model's materials.
+- **Makeup:** lips, blush and eye shadow.
+- **Eyes:** iris color and size, pupil shape (Round, Slit, Bar, None) and size, catchlights and the whites of the eyes.
+
+Color fields open the editor's color picker. A creature's Colors tab holds its coat or surface pattern and colors.
+
+### Body art
+
+Tattoos (including a picture of your own), paint, scars, implant lines and piercings; cyber limbs (replaced or plated), a cyber eye and face implants; cyber tails, wings, horns and ears; and one-click looks.
+
+### Clothing
+
+Dress the character from a preset under **Dress as**, or add garments one by one under **Garments**. Presets come in ten groups: Basics, Everyday, Workwear, Swimwear, Formal, Fantasy, Armor, Sci-fi, Wasteland and Cyberpunk. The catalog holds 74 outfit presets and 152 garments.
+
+Each garment has its colors, trim, pattern, material and its own settings, such as sleeves, length, neckline, looseness, flare, open front and bulk. There is one garment per slot. Underwear and hosiery have their own slots under outer clothes and footwear, and armor goes over clothes. Full gloves hide nails without removing them from the character.
+
+- **Material:** Cloth, Silk, Leather, Metal, Gold, Plastic, Rubber, Denim, Knit, Wool, Canvas or Suede. Each has its own fabric surface at true scale; Cloth picks a fabric to suit the garment (denim for jeans, jersey for a T-shirt).
+- **Wear:** grime and fading, worn cloth, frayed hems, torn holes, patches and duct tape. **Patches and tape** turns those last two off.
+- **Emblem:** a built-in symbol or a project picture on a torso garment, with size, position (left or right chest, front, back), rotation and color. Patterns stay separate. See [wearable symbols and patterns](PROP-BUILDER.md#wearable-symbols-and-patterns).
+- **Armor style:** plate pieces are Smooth, Fluted or Riveted, and a breastplate can also be Anatomical. Leather armor is Moulded, Studded or Lamellar.
+- **Lights:** sci-fi outfits have editable light layout, color, brightness and width. Zero brightness switches the glow off.
+
+**Edit as wearable prop** on a garment card opens that garment in **Props › Wearables** with its settings and the body's proportions. See [clothing equipment](PROP-BUILDER.md#clothing-equipment).
+
+**+ From model…** takes an outfit from one of your project's humanoid 3D models. Choose which body, arm, leg, boot and glove regions to take; the outfit is fitted to the current body. **Keep outfit** saves it in `3d/Outfits/`, and **Discard** restores the previous outfit. **✕** or right-click on a saved imported outfit deletes it after asking; Undo restores it.
+
+### Accessories
+
+The catalog holds 84 accessories in these groups: Face, HUD eyewear, Hats, Jewelry, Back, Bags and tools, Masks, Body details, Weapons, Performance, Sports, Cyber faces, Cyber masks and Implants. Cyber pieces come in four styles: Sleek chrome, Military, Salvaged and Glowing tech. A cape or scarf can carry an **Emblem**.
+
+- **Held items** (swords, bows, shields, tools, instruments and so on) save with the character and follow the selected hand. Each hand holds one item.
+- The **Grappler** is a launcher fitted round the right forearm (Tactical, Brass or Salvaged). Its harpoon is a separate part, `Grapple spike`, which a battle's grapple fires.
+- **Preview › Weapon** lists saved project models that have Blade or Gun grip markers (see [Rigging](RIGGING-MODELS.md#things-held-in-a-hand)) and fits the chosen one to the right palm so you can check poses such as **Thrust** and **Bow**. It is a preview only: equip the weapon separately in the game.
+
+## Creatures
+
+**Non-humanoid** has 47 presets in five groups:
+
+| Group | Presets |
+| --- | --- |
+| Land animals | Cat, Lion, Tiger, Dog, Wolf, Fox, Deer, Horse, Bear, Boar, Pig, Armadillo, Rabbit, Bull, Ram, Chicken, Duck, Turkey |
+| Flying animals | Drake, Bird, Bat |
+| Aquatic | Shark, Fish, Dolphin, Whale, Octopus, Squid, Stingray, Jellyfish, Anglerfish |
+| Arthropods and crawlers | Beetle, Tick, Bee, Wasp, Mosquito, Fly, Butterfly, Dragonfly, Lobster, Worm, Spider, Crab, Centipede |
+| Reptiles and amphibians | Snake, Lizard, Gecko, Frog |
+
+Many presets have a type choice under **Body** that sets anatomy and starting colors:
+
+| Choice | Types |
+| --- | --- |
+| **Cat type** | Domestic shorthair, Ragamuffin, Ragdoll, Persian, Maine Coon, Siamese, British shorthair |
+| **Bird type** | Eagle, Owl, Crow, Sparrow, Pigeon, Duck, Chicken, Turkey, Parrot, Flamingo, Hummingbird, Penguin |
+| **Bat type** | Little brown bat, Flying fox, Vampire bat |
+| **Shark type** | Great white, Tiger shark, Bull shark, Hammerhead, Shortfin mako, Thresher, Whale shark |
+| **Whale type** | Humpback, Blue whale, Orca |
+| **Fish type** | Reef fish, Yellowfin tuna, Salmon |
+| **Beetle type** | Ground beetle, Stag beetle, Rhinoceros beetle, Ladybird |
+| **Crab type** | Shore crab, Fiddler crab, Blue crab |
+| **Lobster type** | American lobster, Spiny lobster |
+| **Worm type** | Earthworm, Tapeworm, Leech, Roundworm, Bristleworm, Goa'uld |
+| **Snake type** | Python, Viper, Coral snake, Green tree snake, Cobra |
+| **Lizard type** | Green lizard, Monitor, Desert lizard |
+| **Gecko type** | Tokay gecko, Leopard gecko, Day gecko |
+| **Frog type** | Tree frog, Poison dart frog, Toad |
+
+The Body tab shows the controls that fit the body: head (ears, muzzle, teeth, mane), tail, horns, wings, fins and legs for animals; fin size and fin pairs for swimmers; arm count and length for octopus, squid and jellyfish; leg pairs for arthropods; segments for worms. Eye count, horns, spines, surface patterns and bioluminescence let you make monsters and aliens. Counts such as an octopus's eight arms or a spider's eight legs are editable. **Jaw opening**, **Tooth size**, **Dorsal height**, **Wing size**, **Wing spread** and **Antenna length** appear where they apply.
+
+Four-legged animals have a real mouth with a jaw, tongue and teeth. **Head › Mouth opening** sets how far it rests open, and **Talk** tries it out. See [Talking animals](3D-FACE-AND-SPEECH.md#talking-animals).
+
+**Gear** dresses four-legged animals: Companion wear (bandana, weather coat), collars, tack (harness, saddle, bridle and reins), barding (caparison, plate barding), packs, leg wraps and horseshoes, and regalia (cape, crown, headdress). The presets are Pet, Travel companion, Mount, War beast, Royal and Pack animal.
+
+Each creature poses and moves with its own skeleton: walking, swimming, gliding, flying, crawling, slithering or hopping as fits the body. See [Exporting a 3D model](#exporting-a-3d-model) for the clips each body saves.
+
+## Poses and saved motions
+
+The **Pose** list is searchable. Humanoid poses are grouped under **Move**, **Fight**, **Rest** and **Exercises**, 51 in all; a creature lists its own poses.
+
+When you export a humanoid, these clips are saved in the model, each assigned to an action name:
+
+| Clip | Action | Clip | Action |
+| --- | --- | --- | --- |
+| Walk | `walk` | Lie Back | `lieBack` |
+| Run | `run` | Lie Side | `lieSide` |
+| Jump | `jump` | Fall | `fall` |
+| Crouch Walk | `crouchWalk` | Wave | `wave` |
+| Climb | `climbLadder` | Hip Bridge | `hipBridge` |
+| Swim | `swim` | Lie Back Knees Apart | `lieBackBentWide` |
+| Tread Water | `tread` | Sit Legs Apart | `sitWide` |
+| Fight Stance | `fight` | Sit Knees Up | `sitKneesUp` |
+| Sword Swing | `sword` | Hands and Knees | `handsKnees` |
+| Guard | `defend` | Crawl | `crawl` |
+| Thrust | `swordThrust` | Kneeling Back Stretch | `kneelingBackStretch` |
+| Bow | `bow` | Fast Kneeling Back Stretch | `fastKneelingBackStretch` |
+| Hit | `hit` | Straddle | `straddle` |
+| Death | `death` | Upright Straddle | `straddleUpright` |
+| Cast Spell | `cast` | Squat | `squat` |
+| Throw | `throw` | Jumping Jacks | `jumpingJacks` |
+| Dodge | `dodge` | Hamstring Stretch | `hamstringStretch` |
+| Pistol Aim | `pistol` | Sit Up | `sitUp` |
+| Rifle Aim | `rifle` | Pull Up | `pullUp` |
+| Victory | `armsUp` | Push Up | `pushUp` |
+| Pistol Aim Two Hands | `pistolTwo` | Crouch | `crouch` |
+| Kneel Aim | `kneelAim` | Kneel | `kneel` |
+| Prone Aim | `proneAim` | Sit | `sit` |
+| Roll | `roll` | Prone | `prone` |
+| Front Flip | `frontFlip` | Climb Wall | `climbWall` |
+| Back Flip | `backFlip` | | |
+
+Walk, Run, Jump, Swim, Tread Water and Climb are assigned to the walking, dashing, jumping, swimming, treading-water and climbing states. The model also saves an Idle.
+
+Pull-ups hold fixed overhead grip points: place a bar in the scene to match.
 
 ## Saving and opening
 
-**Save Design** keeps the settings without making a model: `forge/character_3d/characters/<name>.json` and a `<name>.png` picture, in the folder of the **Group** chosen beside it (No Group, an existing group or New Group). Saving the opened design again replaces it; choosing another group moves it. Any other same-named design asks before it is replaced, including after opening an exported model or a design from another project.
+**Save Design** keeps the settings without making a model. It writes `forge/character_3d/characters/<name>.json` and a `<name>.png` picture, in the folder of the **Group** chosen beside it (No Group, an existing group or New Group). Saving the opened design again replaces it, and choosing another group moves it. Saving over any other design of the same name asks first.
 
-### Tile pictures
+**Open** shows the saved designs by group, then the exported models. Choose one to load it.
 
-The pictures on the tiles (species, outfits, garments, accessories, hair) show a mannequin, not the character: one per sex, grey for what is worn, plain for hair. They are made once, kept in the editor's data folder (`character-builder-previews`) and shared by every project, so editing the character never redraws them. The editor ships them (`editor/src/forge/Character3D/previews/`, baked by `node editor/build-scripts/bake-character-previews.cjs`, about four minutes; bake again after the pictures' look changes and `PREVIEW_VERSION` is raised). Only a garment taken from a project's own 3D model is built on the spot, and shows a drawn figure in its colours until then. The character itself shows a choice once it is clicked.
-
-### Character Groups
-
-**Forge › Character Groups** (or **Generate Group** in the builder's toolbar) makes many characters at once to one description: a town, an army, a people.
-
-The left side is a form of cards:
-
-- **Group:** its name and the number of characters.
-- **People:** tick the species that may appear and set the share of women. With two or more species ticked, **How common each species is** gives each a slider and shows its part of the group in percent.
-- **Body:** age, height, weight and muscle are each one slider with two handles, the least and the most. **Extreme proportions** carries height, weight and muscle as far as the builder's Extreme does, and **Anatomical detail** is the builder's switch for every character. Folded sections under it (Build, Proportions, Torso, Bust, Arms and legs) and the **Face and head** card hold every other Body and Face slider of the builder as a range: a slider reads "Any" until its handles are moved, and ✕ lets it go again.
-- **Colouring:** up to six colours for the garments' main colour.
-- **Clothing:** says how many outfits, clothing pieces and accessories are chosen and opens their tabs (below). **Everyone wears this outfit** and **Everyone has these accessories** put the open character's on every member: design one soldier, then make forty different people in the uniform.
-- **What to create,** in three parts, each kind a tick with its own settings under it while ticked:
-  - *To keep editing:* a saved design, in a design group of the group's name.
-  - *3D:* **3D models**, one per character, written where Export Model To Project writes them (`3d/Characters/<name>`).
-  - *2D sprites:* walking sprites (directions, frame size, walk frames, camera angle), side-view battlers, and faces. Walking sprites and battlers each have their own body style, drawing style, colours, outline and shadow, with the Sprite view's dial. **Faces** are either shared (eight characters per file, `img/faces/<Group>_Faces.png`) or one file per character with eight expressions; either can have frames, Talking or Changing expression, as a [face sheet](#faces-with-frames) does.
-
-The right side has tabs. **Preview** shows the first characters as pictures, and one with a cyber limb says so under its name. **Outfits**, **Clothing pieces** and **Accessories** are a picture catalog of what the group may wear (74 outfits, 152 garments, 84 accessories and ten cyber limbs): a click puts a tile in or out, and each set of tiles has All and None.
-
-- **Outfits:** each character wears one of the ticked. One always stays ticked.
-- **Clothing pieces:** of each kind with pieces ticked, a character wears one of them in place of its outfit's (a dress takes the place of a top and a bottom).
-- **Accessories and cyber limbs:** how many accessories a character may have and what share of the characters have any; cyber limbs have a share of their own.
-
-**Shuffle** makes another group to the same description, and a click on a character opens it in the 3D Character Builder (the page keeps its description for when you come back). **Create** builds each character in turn on the builder's view (about 15 seconds each with every 2D output on the desktop under software-assisted graphics, and about a minute for a 3D model; faster on a real card), and **Stop** ends after the one in hand.
-
-Clothes on bodies far past the natural range are not finished: plate armor follows a heavy body to about 300% weight, and cloth breaks up at the top of the Extreme range. Members are named `<Group> 01`, `02`…; the same description and roll always give the same people. `forge/character_3d/groups/<Group>.json` lists each member's files. Up to 200 members; adults only; slimefolk, centaurs and merfolk are made on their own pages.
-
-**Open** shows saved characters as pictures: the Designs, by group (✕ deletes one after asking), then the Exported Models. Choosing one loads it to edit. Opening a design retires obsolete slider/build work and reports success after the requested recipe appears. Switching species or reopening the Builder restores preview updates; editing a body slider keeps the active pose and orientation.
+### Exporting a 3D model
 
 **Export Model To Project** writes `3d/Characters/<name>/`, asking before it replaces a saved character of that name:
 
-- `source/<name>.glb`: the model, skinned on a humanoid skeleton named the Mixamo way (a tail adds `Tail`…`Tail5`), with its pictures inside (`skin.png`, `eyes.png`, `outfit.png`, `hair.png`, `lashes.png`, `brows.png`, and `bodyhair.png` and `areola.png` when used), shading baked into its vertex colors (creases, under the chin, where clothes overlap), and its movement clips.
-- `character.json`: the recipe, which Open loads.
-- `thumbnail.png`: the picture Open shows.
-- `model.json`: a humanoid's automatically bound rig and motion assignments; a creature's quadruped rig; or a Slimefolk's wet surface. A humanoid also gets `model.rig.bin` for its existing skeleton. Other settings the 3D Models page keeps there stay.
+| File | Contents |
+| --- | --- |
+| `source/<name>.glb` | The model, skinned on a humanoid skeleton with Mixamo-style bone names (a tail adds `Tail` to `Tail5`). Its textures are embedded (`skin.png`, `eyes.png`, `outfit.png`, `hair.png`, `lashes.png`, `brows.png`, and `bodyhair.png` and `areola.png` when used), with shading baked into vertex colors and the motion clips. |
+| `character.json` | The settings, which **Open** loads. |
+| `thumbnail.png` | The picture **Open** shows. |
+| `model.json` | A humanoid's rig and motion assignments, a creature's quadruped rig, or a Slimefolk's wet surface. A humanoid also gets `model.rig.bin`. Other settings you made on the 3D Models page are kept. |
 
-A Slimefolk's GLB carries its goo picture and glow picture (`goo.png`, `goo-glow.png`, the glow as the material's emissive) and six clips: Idle, Walk (a hop or an ooze), Attack, Hit, Death (a melt into a puddle) and Talk.
+The model then appears in **Database › 3D Models** like an imported one, and the **Rig** tool places every marker from its bones. The GLB keeps its normal, glow, roughness, metalness and occlusion maps; the game lights them with the map's own lights.
 
-The model shows in Database › 3D Models like an imported one. A humanoid's Rig tool places every marker from the bones.
+What each body saves:
 
-Builder models in the Database are inspected under the Builder's studio lighting, using the GLB's actual material maps. Metal, skin and cloth sheen, hair cutouts and bright emission carry the same material settings through export. The game retains normal, glow, roughness/metalness and occlusion maps and lights them with the map's own lights. Map lighting and the game's render resolution still affect the final picture. Re-export an older character to update its material settings; loading fixes also apply to existing GLBs.
+- **Humanoids** use the same motion library in the builder and the game (see [Poses and saved motions](#poses-and-saved-motions)). Loose garments carry baked cloth movement in their clips. A model's own imported clips and motions made in the Motion editor take priority over the saved assignments.
+- **Slimefolk** save `goo.png` and `goo-glow.png` and six clips: Idle, Walk (a hop or an ooze), Attack, Hit, Death (a melt into a puddle) and Talk.
+- **Swimming and crawling creatures** keep their own skeleton and save Idle, Swim or Walk, Glide or Run, Turn and Attack clips. They do not get a four-legged rig.
+- **Birds and bats** save Walk, Run, Fly and Glide where they apply, and Attack. Fly is assigned to the airborne state; Glide and Attack are named actions.
 
-An export captures one design while textures and motion clips are prepared. Editing during that work applies to the next export. Closing the Builder or switching projects prevents an unfinished model from being published.
+An export captures the design as it was when you clicked. Edits made while it runs apply to the next export. Closing the builder or switching projects stops an unfinished export.
 
-Humanoids use the same shared motion library in the builder and game. Saved movement assignments select the exported clips; an imported model's own clips and authored Motion-editor animations retain priority. Loose garments carry baked cloth movement in their clips. Changing a preview pose prepares its cloth in a worker while the pose remains usable. Re-save an existing character to update its generated geometry or embedded motion keys after a builder improvement.
+To update a model after an editor update, open its design (or the exported model) and export it again. The same goes for designs and sprite sheets: re-save or re-export them to pick up improvements.
+
+## Character Groups
+
+**Forge › Character Groups** (or **Generate Group** in the builder's toolbar) makes many characters at once to one description: a town, an army, a people. Each character is random within your choices.
+
+The left side is a form of cards:
+
+- **Group:** the group's name and the number of characters (up to 200).
+- **People:** tick the species that may appear (**Select all** or **Humans only**), and set the share of **Women**. With two or more species ticked, **How common each species is** gives each a slider. Slimefolk, centaurs and merfolk are not available here.
+- **Body:** **Age** (18 to 90), **Height**, **Weight** and **Muscle** each have two handles, the lowest and the highest. Below them, every other Body slider of the builder is available as a range: it reads **Any** until you move its handles. **Extreme proportions** and **Anatomical detail** work as they do in the builder.
+- **Face and head:** the builder's face sliders as ranges, **Any** by default.
+- **Colouring:** up to six **Skin**, **Hair** and **Eyes** colors each. An empty row means natural colors.
+- **Clothing:** opens the **Outfits**, **Clothing pieces** and **Accessories** catalogs on the right, and sets **Who wears them** (the share with accessories), **How many each** and the **Cyber limbs** share. **Clothing colours** (up to six) puts everyone in team colors. **Same outfit for everyone** and **Same accessories for everyone** use the open character's: design one soldier, then make forty different people in the uniform.
+- **What to create:**
+  - *To keep editing:* **Save each character as a design**, in a design group named after the group.
+  - *3D:* **3D models**, one per character, written where Export Model To Project writes them. This is the slowest output.
+  - *2D sprites:* **Walking sprites** (Directions, frame size, Walk frames, Camera angle), **Side-view battlers**, and **Faces**. Walking sprites and battlers each have their own Body style, Drawing style, Outline and Shadow. **Face files** are either shared (eight characters per file, `img/faces/<Group>_Faces.png`) or one file per character with eight expressions. **Animation** gives faces 2 to 8 frames; one-file-per-character faces can be Talking or Changing expression, as a [face sheet](#faces-with-frames) is.
+
+The right side has tabs:
+
+- **Preview** shows the first 24 characters. **Shuffle** rolls different characters with the same choices. Click a character to open it in the builder; the group page keeps its description for when you return.
+- **Outfits:** each character wears one of the ticked outfits. One always stays ticked.
+- **Clothing pieces:** optional. Of each kind with pieces ticked, a character wears one of them in place of its outfit's (a dress replaces a top and a bottom).
+- **Accessories:** optional accessories and cyber limbs.
+
+Each set of tiles has **All** and **None**.
+
+**Create** builds each character in turn on the builder's view, and **Stop** ends after the current one. Members are named `<Group> 01`, `<Group> 02` and so on. The same description and roll always make the same people. `forge/character_3d/groups/<Group>.json` lists each member's files.
 
 ## Sprite sheets
 
-**Export Sprite Sheet** (beside Export Model To Project) draws the character into a sheet the game uses as it is, with transparent edges, and writes it to the project. **Preview** draws the same sheet in the panel without saving it (click the picture for its own size); **Export** writes it:
+**Export Sprite Sheet** (or **Sprite** over the view) draws the character into a sheet the game uses as it is, with transparent edges. The sheet is redrawn as you edit the character, and **Export to the project** writes it.
 
 | Sheet | File | Cells |
 | --- | --- | --- |
 | 8 directions [8D] | `img/characters/$Name[8D].png` | 12 × 8 frames, default 100 px |
 | 4 directions | `img/characters/$Name.png` | 3 × 4 frames, default 48 px |
 | Side-view battler | `img/sv_actors/Name.png` | 9 × 6 cells, default 64 px |
-| Face portraits | `img/faces/Name.png` | 4 × 2 portraits, the project's face size |
+| Face portraits | `img/faces/Name.png` | 4 × 2 portraits |
 
-**Frame size** sets the cell. **Style** is Realistic or RPG chibi (a big head, short limbs, big hands and feet; only the sheet changes, not the character). **Camera angle** is how far the camera looks down (30° by default; 15° for a battler). **Look** is Smooth or Pixel art (hard edges, a 32-color palette). **Outline** draws a one-pixel dark edge. Portraits are head and shoulders, front or three-quarter, eight expressions from a preset (Everyday, Battle, Story) or picked one by one, the eyes on one line in every cell, on a transparent or solid background. Every frame uses one scale, the largest at which all of them fit, centered, its feet on the same baseline.
+Every frame of a sheet uses one scale, the largest at which all frames fit, centered with the feet on one baseline.
 
 ### The Sprite view
 
-**Sprite** (beside Whole Body and Face over the preview) turns the preview into the sheet itself, with its settings in three cards beside it: Sprite sheet, Faces or Look, and Export. The Forge lists the builder as **2D/3D Character Builder** for this reason: it saves 3D models or 2D sprite sheets.
+The settings sit in three cards beside the sheet: **Sprite sheet**, **Look** (or **Faces** for portraits) and **Export**. **◂ 3D model** goes back to the model.
 
-- **Animations** plays each animation of the sheet at the game's own pace, named for what it is and which way it faces ("Walk · Down", "Guard · Up"). **Whole sheet** shows the picture as it will be saved. While a sheet is being drawn the stage is dimmed and says "Drawing…".
-- **Ground:** the checks of a transparent picture, or grass, dark or light to judge the sprite against.
-- **Zoom:** −, + and Fit, from a quarter to twelve times, and Ctrl with the wheel. Past Fit the stage scrolls.
-- **Frame edges** draws a one-pixel line round every frame, in a colour you choose, to see what the game will cut. It is never saved into the sheet.
-- **Frame size:** the quick sizes end in 144, three tiles in the game.
+**Sprite sheet**
+
+- **Sheet:** one of the four layouts above.
+- **Frame size:** the cell in pixels, with quick sizes 32, 48, 64, 96 and 144 (144 is three tiles in the game).
+- **Frames** (8D and 4-direction sheets): 1, 3, 4, 6, 8, 10 or 12 frames per row. See [Multi-frame sheets](#multi-frame-sheets).
+
+**Look**
+
+- **Style:** Realistic, or RPG chibi (a big head, short limbs, big hands and feet). Chibi changes only the sheet, not the character.
+- **Camera angle:** how far the camera looks down, 30° by default (15° for a battler).
+- **Look:** Smooth; Pixel art (hard edges, a 32-color palette); or Pixel art, drawn (flat areas of a few colors, each with its own shadow and light; **Colors** sets how many, 4 to 24).
 - **Outline:** a soft rim in the Smooth look, a ring of solid dark pixels in the pixel art looks.
-- **Shadow** (off by default) lays the figure's own shape on the ground in every frame. **Shadow angle** is a dial whose hand points the way the shadow falls (30° unless chosen; drag it, Shift for single degrees, arrow keys step it), and **Shadow distance** is how far it reaches (0 lies under the feet, 100 is the usual length). A shadow with no room in its frame fades out before the edge.
+- **Shadow** (off by default) lays the figure's shape on the ground in every frame. **Shadow angle** is a dial pointing the way the shadow falls (30° by default; drag it, hold Shift for single degrees, or use the arrow keys). **Shadow distance** is 0 (under the feet) to 200, with 100 the usual length. A shadow that runs out of room fades before the frame edge.
+
+**On the stage**
+
+- **Animations** plays each animation at the game's pace, labeled by action and direction ("Walk · Down"). **Whole sheet** shows the picture as it will be saved.
+- The ground behind the sprite is **Transparent** (checks), **Grass**, **Dark** or **Light**.
+- **Zoom** runs from a quarter to twelve times (−, + and Fit, or Ctrl with the wheel).
+- **Frame edges** draws a one-pixel line round every frame, in a color you choose, to show what the game will cut. It is never saved.
 
 ### Faces with frames
 
-A face sheet has **Frames**: 1 (a still portrait) to 8. With more than one, the file is named with its frames (`img/faces/Name[4F].png`) and each of the eight faces is set to **Talk** or **Sweep**:
+The face portrait sheet is head and shoulders, **Three-quarter** or **Front**, with the eyes on one line in every cell. **Expressions** picks eight from a preset (Everyday, Battle, Story) or one by one. **Background** is transparent or a solid color.
 
-- **Talk:** the first frame is the expression with its mouth at rest, and each frame after it a mouth shape you choose, least open first ("Lips closed (m, b, p)", "Wide open (ah)").
-- **Sweep:** the frames go from the neutral face to the expression.
+**Frames** runs from 1 (a still portrait) to 8. With more than one, the file name carries the count (`img/faces/Name[4F].png`) and each of the eight faces is set to **Talk** or **Sweep**:
 
-The Sprite view plays each as the game will: a talking face says a sample line, a sweep runs once and holds. How the game plays them is in [AUTHORING.md](AUTHORING.md#face-sets-with-frames).
+- **Talk:** the first frame is the expression with its mouth at rest. Choose a mouth shape for each frame after it, least open first, for example "Lips closed (m, b, p)" to "Wide open (ah)".
+- **Sweep:** the frames go from the neutral face to the expression. Play it with **Play once** in the Show Text command.
 
-Chibi proportions stay in place for every frame while background preview builds wait. Finishing or interrupting an export restores the original character and viewport. Face portraits keep the studio exposure and colors; the brighter sprite grade applies only to sprite sheets.
+The Sprite view plays each face as the game will. How the game plays them is in [AUTHORING.md](AUTHORING.md#face-sets-with-frames).
 
-The [8D] sheet, by blocks of 3 frames × 4 rows (rows down, left, right, up; diagonal rows down-left, down-right, up-left, up-right):
+### Sheet layouts
+
+The [8D] sheet, in blocks of 3 frames × 4 rows (rows down, left, right, up; diagonal blocks down-left, down-right, up-left, up-right):
 
 | | Columns 1–3 | 4–6 | 7–9 | 10–12 |
 | --- | --- | --- | --- | --- |
@@ -245,20 +343,34 @@ The [8D] sheet, by blocks of 3 frames × 4 rows (rows down, left, right, up; dia
 
 Each walk row is MZ's three frames: a step, standing, the other step. The side-view sheet holds MZ's 18 motions in order (walk, wait, chant, guard, damage, evade, thrust, swing, missile, skill, spell, item, escape, victory, dying, abnormal, sleep, dead), each from the closest pose the character has.
 
-**Frames** (1, 3, 4, 6, 8, 10 or 12; 8D and 4-direction sheets) can also export a complete multi-frame cycle, named `$Name[8D][8F].png` for eight directions and eight frames. Its grid is 32 × 8 cells. These cycles play forward `0…7,0…7`; MZ's three-frame sheets keep their `0,1,2,1` stepping. Walk/carry cycles sample the walking clip at every column, including the passing pose in column 0. Re-export sheets made before this correction to remove their separate idle frame at the loop boundary.
+### Multi-frame sheets
 
-Multi-frame sheets are enabled by default for new and opened projects. The picker, event-dialog picture and map event marker each crop one frame; stepping previews cycle through the tagged count. Uncheck **Database → Reactor Features → Multi-frame Sheets ([NF])** (also available under System 2 → Compatibility) to retain legacy three-frame slicing. The explicit choice persists, and exporting does not change it.
+With **Frames** set to anything but 3, the file name carries the count: `$Name[8D][8F].png` is eight directions and eight frames, a grid of 32 × 8 cells. These sheets play forward (`0…7, 0…7`), while MZ's three-frame sheets keep their `0, 1, 2, 1` stepping. Walk and carry cycles sample the walking clip at every column.
+
+Multi-frame sheets are on by default. To slice every sheet as three frames instead, uncheck **Multi-frame Sheets ([NF])** in **Database › Reactor Features** (also under **Database › System 2 › Compatibility**). Exporting a sheet does not change this setting.
+
+## Web editor
+
+The web build of the editor includes everything the builder needs: the body pack, eye texture, clothing and expression packs, imported outfit data, the motion library and the picture workers. These stay available when **Pack files into archives** and **Don't bundle unused files** are on.
+
+In the browser, exported models are stored in the browser project (IndexedDB), and the export reports success only after the files are written. After updating the editor, rebuild and replace an older web export to get the current files.
 
 ## In a game
 
-**Database › Character Creation** lets players choose an actor or build their own character with these same modules, in single-player and online games. Its sliders, hairstyles, outfits and species come from the Forge's data through `CharacterControls.js`, so whatever is added here reaches games at their next build. A finished character carries mouth shapes at either quality, so it talks in Show Text and with a player's voice. Characters built before runtime 20261101.40 need building again for that. See [Online worlds](DESIGN-ONLINE.md#using-it-today).
-
-## Not yet
-
-Placing a generated group on a map as events, binding a saved character to an actor from the page, automatic flight navigation, and hair that moves on its own. Cloth movement is baked into saved clips rather than simulated during the game.
+**Database › Character Creation** lets players choose an actor or build their own character with the same modules, in single-player and online games. Its sliders, hairstyles, outfits and species come from the Forge's data, so additions here reach games at their next build. A finished character carries mouth shapes, so it talks in Show Text and with a player's voice. See [Online worlds](DESIGN-ONLINE.md#using-it-today).
 
 ## Where the body comes from
 
-The base mesh, shape targets, skeleton, eyes and clothing helpers are MakeHuman's, released CC0 (no credit needed, any use). `editor/build-scripts/build-human-pack.cjs` converts them from a checkout of the makehuman repository into `editor/src/forge/Character3D/data/`; the sliders it converts are listed in `HumanTargets.js`. Garments, hair, accessories, species features, creatures and painted skins are generated by the builder.
+The base mesh, shape targets, skeleton, eyes and clothing helpers come from MakeHuman, released under CC0 (no credit needed, any use). Garments, hair, accessories, species features, creatures and painted skins are generated by the builder.
 
-Selected land-animal coats use 768-pixel pictures (1,536 on save), including plain short coats, plus subtle relief. New creature forms use distinct color, relief and polish maps: rounded fish scales and fin rays, pebbled Goa’uld skin and folds, chitin grain, pores or worm annuli. Tiles are 512 pixels in the selected preview, 1,024 on save and 256 in catalog thumbnails. Fish scales follow the body length while snouts/gill covers stay smoother. Fish also have restrained angle-dependent iridescence in the physical preview and GLB exports; the game’s current simplified lighting retains color/normal detail but does not reproduce the full physical finish. Broad markings remain editable. Roots are measured against the actual body where needed; fin bases blend into parent-body motion. Both flips smoothly recover their foot orientation before landing instead of following unreliable captured foot markers. Runtime 20261020.1 carries that correction; re-save existing clips.
+## Limits
+
+- Clothes on bodies far past the natural range are not finished. Plate armor follows a heavy body to about 300% weight, and cloth breaks up at the top of the Extreme range. Extremely folded imported outfits can also need adjustment.
+- Long hair clears bulky back armor, but sharp bends and small overlaps can remain on thick armor.
+- Cloth and soft-tissue movement are baked into the saved clips, not simulated in the game. They don't react to collisions or impulses in the game world.
+- Hair does not move on its own.
+- Character Groups make adults only, up to 200 per group. Slimefolk, centaurs and merfolk are made one at a time in the builder.
+- A group can't yet be placed on a map as events, and a saved character can't yet be bound to an actor from the builder.
+- Creature models are visual models and animations. Flight, water navigation and encounter behavior are set in your project's gameplay systems.
+- The game's lighting keeps color and normal detail but not every finish of the preview, such as a fish's iridescence.
+- Opening the builder can stall briefly while the first character and the 3D view are set up.

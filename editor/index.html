@@ -794,7 +794,7 @@
                 <div class="rr-about-overview">
                     <img class="rr-about-logo" src="images/logo.png" alt="RPG Reactor" width="112" height="112" onerror="this.style.display='none'">
                     <div class="rr-about-summary">
-                        <h3 data-i18n="about.version">RPG Reactor v0.99.7</h3>
+                        <h3 data-i18n="about.version">RPG Reactor v0.99.8</h3>
                         <p data-i18n="about.description">An open-source, cross-platform RPG game engine built with NW.js, PixiJS v8, and Three.js</p>
                         <p class="rr-about-compatibility" data-i18n="about.compatibility">
                             Create amazing RPG games with a professional editor that runs on Windows, Mac, and Linux.
@@ -945,6 +945,9 @@
         }
     </script>
     <script src="libs/effekseer.min.js"></script>
+    <!-- Steam first: the editor's settings come down from Steam Cloud before the theme, language and Options read them -->
+    <script src="src/steam/SteamBridge.js"></script>
+    <script src="src/steam/SteamCloudSettings.js"></script>
     <!-- Performance profiler -->
     <script src="src/utils/ThemeColors.js"></script>
     <script src="src/utils/NumberSteppers.js"></script>
@@ -1176,6 +1179,7 @@
     <script src="src/forge/Character3D/CharacterCloth.js"></script>
     <script src="src/forge/Character3D/CharacterExpressions.js"></script>
     <script src="src/forge/Character3D/SlimeBody.js"></script>
+    <script src="src/forge/Character3D/CharacterHeadSwap.js"></script>
     <script src="src/forge/Character3D/CharacterModel.js"></script>
     <script src="src/forge/Character3D/CharacterPreviewBrowser.js"></script>
     <script src="src/forge/RandomPartsMenu.js"></script>
@@ -1238,6 +1242,8 @@
     <script src="src/forge/Props/RockConstruction.js"></script>
     <script src="src/forge/Props/AlienFlora.js"></script>
     <script src="src/forge/Props/NatureProp.js"></script>
+    <script src="src/forge/Props/SpacePaint.js"></script>
+    <script src="src/forge/Props/SpaceProp.js"></script>
     <script src="src/forge/Props/SalvageCraft.js"></script>
     <script src="src/forge/Props/SalvageProp.js"></script>
     <script src="src/forge/Props/PropBuilder.js"></script>
@@ -1269,10 +1275,10 @@
     <script src="src/forge/EffekseerGenerator/recipes/ShadowPulse.js"></script>
     <script src="src/forge/EffekseerGenerator/recipes/HealingRing.js"></script>
     <script src="src/forge/EffekseerGenerator/EffekseerGenerator.js"></script>
-    <script src="src/steam/SteamBridge.js"></script>
     <script src="src/steam/SteamAchievements.js"></script>
     <script src="src/steam/WorkshopItems.js"></script>
     <script src="src/steam/WorkshopProjects.js"></script>
+    <script src="src/steam/WorkshopPlugins.js"></script>
     <script src="src/forge/Workshop/WorkshopTool.js"></script>
     <script src="src/forge/ProjectTools/ProjectTools.js"></script>
     <script src="src/forge/ForgeManager.js"></script>
@@ -1484,6 +1490,8 @@
     <script src="src/database/DatabaseTroopEditor.js"></script>
     <script src="src/database/BattleTestConfigModal.js"></script>
     <script src="src/database/DatabaseStateEditor.js"></script>
+    <script src="src/database/HdrSidecarModel.js"></script>
+    <script src="src/database/HdrSidecarPanel.js"></script>
     <script src="src/database/DatabaseAnimationEditor.js"></script>
     <script src="src/database/DatabaseTilesetEditor.js"></script>
     <script src="src/utils/PartNames.js"></script>
@@ -1528,6 +1536,8 @@
     <script src="src/battle/BattlePresentationEditor.js"></script>
     <script src="src/database/ActionSequencePreview.js"></script>
     <script src="src/database/DatabaseActionSequenceEditor.js"></script>
+    <!-- Terms › RPG Reactor's Words: the game's language and the words of RPG Reactor's own screens (runtime/reactor_text.js). -->
+    <script src="src/database/ReactorWords.js"></script>
     <script src="src/DatabaseEditorUI.js"></script>
     <script src="src/GlobalSearch.js"></script>
     <!-- Build Manager -->

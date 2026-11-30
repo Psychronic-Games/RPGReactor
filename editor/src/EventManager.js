@@ -3258,8 +3258,9 @@ class EventManager {
         // measures them and the game walks against them.
         const E = typeof RRMapElevation !== 'undefined' ? RRMapElevation : null;
         if (template && R.blockedTilesFor && R.normalizeModelSpec && E?.footprintOfTiles && typeof EventEditor !== 'undefined' && EventEditor.vehicleFront) {
-            const turned = R.normalizeModelSpec(spec), front = EventEditor.vehicleFront(template.userData.reactorSidecar);
-            if (turned && front) turned.faces = Object.assign({}, turned.faces || null, { front });
+            // (A copy: the normalized spec is kept and shared with the model's drawing.)
+            const normal = R.normalizeModelSpec(spec), turned = normal ? { ...normal } : null, front = EventEditor.vehicleFront(template.userData.reactorSidecar, spec);
+            if (turned && front) turned.faces = { front };
             const rect = turned ? E.footprintOfTiles(R.blockedTilesFor(template, template.userData.reactorSidecar, turned, Number(of.source.startDirection) || 2, x, y), x, y) : null;
             if (rect) return [x + rect[2], y + rect[3], rect[0], rect[1]];
         }

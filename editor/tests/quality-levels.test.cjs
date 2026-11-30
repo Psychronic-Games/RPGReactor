@@ -296,7 +296,7 @@ test('the setting is saved with the player\'s options and offered once a 3D map 
     assert.match(managers, /config\.graphicsQuality = this\.graphicsQuality;\n\s*config\.graphicsAuto = this\.graphicsAuto;\n\s*config\.reactor3dSeen = this\.reactor3dSeen;/);
     assert.match(managers, /this\.graphicsQuality = \["auto", "high", "medium", "low"\]\.includes\(config\.graphicsQuality\) \? config\.graphicsQuality : "auto";/, 'anything else reads as Auto');
     const windows = source('reactor_windows.js');
-    assert.match(windows, /if \(typeof Reactor3D === "undefined" \|\| !Reactor3D\.Quality \|\| !ConfigManager\.reactor3dSeen\) return;\n\s*this\.addCommand\(Window_Options\.GRAPHICS_TEXT\.name, "graphicsQuality"\);/);
+    assert.match(windows, /if \(typeof Reactor3D === "undefined" \|\| !Reactor3D\.Quality \|\| !ConfigManager\.reactor3dSeen\) return;\n\s*this\.addCommand\(Window_Base\.rrText\(Window_Options\.GRAPHICS_TEXT\.name\), "graphicsQuality"\);/);
     assert.match(windows, /if \(values\[next\] === "auto" && typeof Reactor3D !== "undefined" && Reactor3D\.Quality\) Reactor3D\.Quality\.reset\(\);/);
     assert.match(source('reactor_scenes.js'), /return 7 \+ \(typeof Reactor3D !== "undefined" && Reactor3D\.Quality && ConfigManager\.reactor3dSeen \? 1 : 0\)\n/, 'the window is a row taller with it');
 });

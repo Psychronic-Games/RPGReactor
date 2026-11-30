@@ -7,6 +7,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const { phrase, render } = require('./build-phrases.cjs');
 
 const INDEX_PATH = 'js/reactor_files.json';
 
@@ -36,15 +37,20 @@ function writeWebFileIndex(root) {
 
 /**
  * A browser-game storefront's upload rules (itch: 1000 files, 500 MB extracted) as warning
- * lines for a web build under root; none when it fits. Warn, never block.
+ * lines for a web build under root; none when it fits. Warn, never block. Each line is the
+ * phrase the editor translates (build-phrases.cjs); storefrontWarnings answers the English.
  */
-function storefrontWarnings(root) {
+function storefrontWarningPhrases(root) {
     const files = listFiles(root).concat(fs.existsSync(path.join(root, ...INDEX_PATH.split('/'))) ? [INDEX_PATH] : []);
     const megabytes = files.reduce((sum, file) => sum + fs.statSync(path.join(root, ...file.split('/'))).size, 0) / 1048576;
     const warnings = [];
-    if (files.length > 1000) warnings.push(`Warning: ${files.length} files — some browser-game storefronts reject uploads over 1000 files.`);
-    if (megabytes > 500) warnings.push(`Warning: ${megabytes.toFixed(0)} MB extracted — some browser-game storefronts reject uploads over 500 MB extracted.`);
+    if (files.length > 1000) warnings.push(phrase('Warning: {count} files — some browser-game storefronts reject uploads over 1000 files.', { count: files.length }));
+    if (megabytes > 500) warnings.push(phrase('Warning: {mb} MB extracted — some browser-game storefronts reject uploads over 500 MB extracted.', { mb: megabytes.toFixed(0) }));
     return warnings;
 }
 
-module.exports = { INDEX_PATH, listFiles, writeWebFileIndex, storefrontWarnings };
+function storefrontWarnings(root) {
+    return storefrontWarningPhrases(root).map(render);
+}
+
+module.exports = { INDEX_PATH, listFiles, writeWebFileIndex, storefrontWarnings, storefrontWarningPhrases };

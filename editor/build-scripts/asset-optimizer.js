@@ -5,6 +5,7 @@ const path = require('path');
 const zlib = require('zlib');
 const { execFile, execFileSync } = require('child_process');
 const { pathToFileURL } = require('url');
+const { phrase, render } = require('./build-phrases.cjs');
 
 const FFMPEG_REPOSITORY = 'eugeneware/ffmpeg-static';
 const FFMPEG_RELEASE = 'b6.1.1';
@@ -626,13 +627,20 @@ async function forEachConcurrent(items, limit, callback) {
 
 async function optimizeStagedAssets(stagingRoot, settings, options) {
     const summary = { png: 0, audio: 0, converted: 0, before: 0, after: 0, warnings: [] };
-    const onWarning = options.onWarning || (() => {});
-    const onStatus = options.onStatus || (() => {});
+    // Each line goes to its callback as the English and the phrase the editor translates (build-phrases.cjs).
+    const tell = callback => (text, values) => {
+        const line = phrase(text, values);
+        const english = render(line);
+        callback(english, line);
+        return english;
+    };
+    const onWarning = tell(options.onWarning || (() => {}));
+    const onStatus = tell(options.onStatus || (() => {}));
     const onFile = options.onFile || (() => {});
     const onProgress = options.onProgress || (() => {});
     if (settings.png) {
         const pngFiles = collectFiles(stagingRoot, file => path.extname(file).toLowerCase() === '.png');
-        onStatus(`Optimizing ${pngFiles.length} PNG file${pngFiles.length === 1 ? '' : 's'}...`);
+        onStatus(pngFiles.length === 1 ? 'Optimizing {count} PNG file...' : 'Optimizing {count} PNG files...', { count: pngFiles.length });
         for (let index = 0; index < pngFiles.length; index++) {
             const filePath = pngFiles[index];
             onFile('PNG', filePath, index + 1, pngFiles.length);
@@ -642,9 +650,8 @@ async function optimizeStagedAssets(stagingRoot, settings, options) {
                 summary.after += result.after;
                 if (result.changed) summary.png++;
             } catch (error) {
-                const warning = `PNG optimization skipped ${path.relative(stagingRoot, filePath)}: ${error.message}`;
-                summary.warnings.push(warning);
-                onWarning(warning);
+                summary.warnings.push(onWarning('PNG optimization skipped {file}: {error}',
+                    { file: path.relative(stagingRoot, filePath), error: error.message }));
             }
             onProgress('PNG', index + 1, pngFiles.length);
         }
@@ -669,7 +676,10 @@ async function optimizeStagedAssets(stagingRoot, settings, options) {
             const concurrency = Math.max(1, Math.min(4,
                 typeof os.availableParallelism === 'function' ? os.availableParallelism() - 1 : os.cpus().length - 1));
             const activeWorkers = Math.min(concurrency, audioFiles.length);
-            onStatus(`Compressing ${audioFiles.length} audio file${audioFiles.length === 1 ? '' : 's'} with ${activeWorkers} parallel worker${activeWorkers === 1 ? '' : 's'}...`);
+            onStatus(audioFiles.length === 1 ? 'Compressing {count} audio file with {workers} parallel worker...'
+                : activeWorkers === 1 ? 'Compressing {count} audio files with {workers} parallel worker...'
+                    : 'Compressing {count} audio files with {workers} parallel workers...',
+            { count: audioFiles.length, workers: activeWorkers });
             let completed = 0;
             await forEachConcurrent(audioFiles, concurrency, async (filePath, index) => {
                 const label = path.extname(filePath).slice(1).toUpperCase();
@@ -681,14 +691,13 @@ async function optimizeStagedAssets(stagingRoot, settings, options) {
                     if (result.changed) summary.audio++;
                     if (result.converted) summary.converted++;
                     if (result.skipped) {
-                        const warning = `Audio compression skipped ${path.relative(stagingRoot, filePath)}: ${result.skipped}.`;
-                        summary.warnings.push(warning);
-                        onWarning(warning);
+                        // The reason is a phrase of its own ('an OGG with this name already exists').
+                        summary.warnings.push(onWarning('Audio compression skipped {file}: {reason}.',
+                            { file: path.relative(stagingRoot, filePath), reason: phrase(result.skipped) }));
                     }
                 } catch (error) {
-                    const warning = `Audio compression skipped ${path.relative(stagingRoot, filePath)}: ${error.message}`;
-                    summary.warnings.push(warning);
-                    onWarning(warning);
+                    summary.warnings.push(onWarning('Audio compression skipped {file}: {error}',
+                        { file: path.relative(stagingRoot, filePath), error: error.message }));
                 }
                 completed++;
                 onProgress('Audio', completed, audioFiles.length);

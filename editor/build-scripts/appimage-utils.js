@@ -3,6 +3,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
+const { phrase, render } = require('./build-phrases.cjs');
 
 const ASSETS = {
     tool: {
@@ -53,7 +54,10 @@ function findVerifiedAsset(asset, directories, onWarning) {
         const candidate = path.join(directory, asset.name);
         if (!fs.existsSync(candidate)) continue;
         if (sha256(candidate) === asset.sha256) return candidate;
-        if (onWarning) onWarning(`Discarding unverified AppImage tool asset: ${candidate}`);
+        if (onWarning) {
+            const line = phrase('Discarding unverified AppImage tool asset: {path}', { path: candidate });
+            onWarning(render(line), line);
+        }
         try { fs.rmSync(candidate, { force: true }); } catch {}
     }
     return null;

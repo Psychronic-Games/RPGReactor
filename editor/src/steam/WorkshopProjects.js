@@ -73,6 +73,8 @@
         if (parts.length === 1 && /^rpgmaker-runtime-backup(-\d+)?\.zip$/i.test(parts[0])) return 'engine';
         if (parts.length === 1 && parts[0] === MANIFEST) return 'engine';
         if (parts[0] === 'forge' && parts[1] === 'workshop.json' && parts.length === 2) return 'save';
+        // The pictures chosen for this project's own Workshop items (WorkshopTool.js).
+        if (parts[0] === 'forge' && parts[1] === 'workshop-pictures') return 'save';
         const ext = (parts[parts.length - 1].match(/\.([^.]+)$/) || [])[1];
         const lower = ext ? ext.toLowerCase() : '';
         if (parts[0] === 'js') {

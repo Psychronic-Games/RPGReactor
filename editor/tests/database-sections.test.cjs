@@ -1241,7 +1241,7 @@ test('every page the shell draws has its sections put back as they were left', (
     }
     assert.match(shell, /this\._databasePage = type;[\s\S]*this\._databasePage = type;/, 'both ways a page opens name it');
     assert.match(shell, /class="rr-types-panel rr-db-fold" data-category="\$\{category\.key\}" data-section-key="\$\{category\.key\}"/);
-    assert.equal((shell.match(/class="rr-terms-panel[^"]* rr-db-fold" data-section-key="/g) || []).length, 5, 'Basic Statuses, Parameters, Commands, Battles on the Map, Messages');
+    assert.equal((shell.match(/class="rr-terms-panel[^"]* rr-db-fold" data-section-key="/g) || []).length, 6, "Basic Statuses, Parameters, Commands, Battles on the Map, RPG Reactor's Words, Messages");
     // The walking sprite on the Actors page does not draw into a folded card.
     assert.match(shell, /if \(canvas\.closest\('\.database-section\.is-collapsed'\)\) return;\s*animate\(\);/);
 });

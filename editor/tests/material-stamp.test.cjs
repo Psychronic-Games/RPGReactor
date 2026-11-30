@@ -42,6 +42,13 @@ const PATTERNS = [
 
 // Writes that do not stamp, each with why. `has` is a piece of the line; an entry that matches nothing fails the test.
 const EXEMPT = [
+    // --- Not a model's material: nothing copies or groups these (2026-11-28) ---
+    ['reactor_3d_surround.js', 'if (material.transparent !== see) { material.transparent = see; material.needsUpdate = true; }', 'a sky dome fading at an open-sky crossing (L.fade): a sky, never a model part'],
+    ['reactor_3d_surround.js', 'material.opacity = see ? opacity : 1;', 'a sky dome fading at an open-sky crossing (L.fade)'],
+    ['reactor_vehicles_combat.js', 's.mesh.material = side === PLAYER ? fx.sparkCool : fx.sparkWarm;', 'a spark of the combat effects pool, its own materials'],
+    ['reactor_vehicles_combat.js', 's.material.opacity = 1;', 'a combat effect (spark, blast) of its own pool'],
+    ['reactor_vehicles_combat.js', 's.material.opacity = 1 - t * t;', 'a combat effect (spark, blast) fading out'],
+    ['reactor_vehicles_combat.js', 'm.visible = false; m.castShadow = false;', 'a combat effect mesh made hidden (a mesh, not its material)'],
     // --- A material while it is made (nothing has drawn it or copied it yet) ---
     ['reactor_3d_models.js', 'material.transparent = true;', 'made: an FBX material with an alpha'],
     ['reactor_3d_models.js', 'material.opacity = def.opacity < 1', 'made: an FBX material with an alpha'],

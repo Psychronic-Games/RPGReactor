@@ -3,6 +3,12 @@ const crypto = require('crypto');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
+const { phrase, render } = require('./build-phrases.cjs');
+
+/** A warning for a build log: the English, and the phrase the editor translates (build-phrases.cjs). */
+function warn(onWarning, line) {
+    if (onWarning) onWarning(render(line), line);
+}
 
 const VERSION_PATTERN = /^\d+\.\d+\.\d+(?:[-.][0-9A-Za-z.-]+)?$/;
 
@@ -88,7 +94,7 @@ function findVerifiedCachedFile(directories, fileName, expectedHash, onWarning) 
         const candidate = path.join(directory, fileName);
         if (!fs.existsSync(candidate)) continue;
         if (sha256(candidate) === expectedHash) return candidate;
-        if (onWarning) onWarning(`Discarding unverified cached archive: ${candidate}`);
+        warn(onWarning, phrase('Discarding unverified cached archive: {path}', { path: candidate }));
         try { fs.rmSync(candidate, { force: true }); } catch {}
     }
     return null;
@@ -320,7 +326,7 @@ function pruneDesktopLocales(runtimeRoot, platform, selectedLocales, onWarning) 
     if (platform === 'win' || platform === 'linux') {
         const localeDir = path.join(runtimeRoot, 'locales');
         if (!fs.existsSync(path.join(localeDir, 'en-US.pak'))) {
-            if (onWarning) onWarning(`NW.js ${platform} locale layout is missing en-US.pak; keeping all locales.`);
+            warn(onWarning, phrase('NW.js {platform} locale layout is missing en-US.pak; keeping all locales.', { platform }));
             return { removed: 0, filtered: false };
         }
         for (const entry of fs.readdirSync(localeDir)) {
@@ -358,7 +364,7 @@ function pruneDesktopLocales(runtimeRoot, platform, selectedLocales, onWarning) 
     }
     if (!fs.existsSync(path.join(outerResources, 'en.lproj', 'InfoPlist.strings')) ||
         !frameworkResources.some(resources => fs.existsSync(path.join(resources, 'en.lproj', 'locale.pak')))) {
-        if (onWarning) onWarning('NW.js macOS locale layout is missing the English fallback; keeping all locales.');
+        warn(onWarning, phrase('NW.js macOS locale layout is missing the English fallback; keeping all locales.'));
         return { removed: 0, filtered: false };
     }
 
@@ -421,7 +427,7 @@ async function loadVersionManifest(options) {
             writeManifest(options.cacheDirectories, manifest);
             return manifest;
         } catch (error) {
-            if (options.onWarning) options.onWarning(`Could not refresh NW.js versions: ${error.message}`);
+            warn(options.onWarning, phrase('Could not refresh NW.js versions: {error}', { error: error.message }));
         }
     }
     if (cached) return cached.data;
@@ -438,7 +444,7 @@ async function resolveVersion(options) {
         const manifest = await loadVersionManifest(options);
         return normalizeVersion(manifest.stable);
     } catch (error) {
-        if (options.onWarning) options.onWarning(`${error.message} Using the editor NW.js version.`);
+        warn(options.onWarning, phrase('{error} Using the editor NW.js version.', { error: error.message }));
         return normalizeVersion(options.editorVersion);
     }
 }

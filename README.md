@@ -6,33 +6,33 @@ RPG Reactor is an open-source, cross-platform RPG game editor and runtime for RP
 
 Use RPG Reactor to create, edit, playtest, and package 2D RPGs with familiar RPG Maker-style maps, events, database records, plugins, and deployment workflows, without depending on the original RPG Maker runtime or editor.
 
-The latest stable source release is [0.99.7](https://github.com/Psychronic-Games/RPGReactor/releases/tag/v0.99.7). Read the [release notes](docs/posts/release-notes-0.99.7.md) for the changes. Pre-built downloads are published separately at <https://psychronic.itch.io/rpg-reactor>.
+The latest stable source release is [0.99.8](https://github.com/Psychronic-Games/RPGReactor/releases/tag/v0.99.8). Read the [release notes](docs/posts/release-notes-0.99.8.md) for the changes. Pre-built downloads are published separately at <https://psychronic.itch.io/rpg-reactor>.
 
 <table>
 <tr>
-<td width="50%" align="center"><img src="docs/media/releases/0.99.7/01-demo-effects-fire.jpg" alt="A fire spell in the sample project"><br><sub>Every battle effect in the sample project is made with RPG Reactor's own Effect generator, its sounds with the Sound Effect generator.</sub></td>
-<td width="50%" align="center"><img src="docs/media/releases/0.99.7/02-2d-structure-workshop.jpg" alt="Building a 2D structure"><br><sub>A 2D structure built on its own plot from tilesets, pictures and videos.</sub></td>
+<td width="50%" align="center"><img src="docs/media/releases/0.99.8/01-new-faces.jpg" alt="New human faces"><br><sub>Every human in the Character Builder has a new head made from real average faces. Face sliders, people, age and build still shape it, and hair and beards grow on it.</sub></td>
+<td width="50%" align="center"><img src="docs/media/releases/0.99.8/02-prop-builder-space.jpg" alt="Planets in the Prop Builder"><br><sub>Prop Builder › Space makes planets, gas giants, stars, moons, asteroids and cloud banks, each with its own sliders.</sub></td>
 </tr>
 <tr>
-<td width="50%" align="center"><img src="docs/media/releases/0.99.7/04-place-2d-structures.jpg" alt="A 2D structure placed from the tile palette"><br><sub>The S tab of the tile palette: click a structure, click the map, then move or copy it right there.</sub></td>
-<td width="50%" align="center"><img src="docs/media/releases/0.99.7/06-passability-sides.jpg" alt="Blocking single sides of a cell"><br><sub>Sides blocks just one edge of a cell, like a fence or a ledge, from both directions.</sub></td>
+<td width="50%" align="center"><img src="docs/media/releases/0.99.8/03-flying-the-shuttle.jpg" alt="Flying the Shuttle"><br><sub>Flying vehicles really fly: lift off from the lake and steer with the mouse, with the new Flight HUD and its 3D radar.</sub></td>
+<td width="50%" align="center"><img src="docs/media/releases/0.99.8/05-dogfight.jpg" alt="A dogfight in orbit"><br><sub>An enemy craft that takes off to fight starts an Action battle: its health over it, your guns and their rounds on the right.</sub></td>
 </tr>
 <tr>
-<td width="50%" align="center"><img src="docs/media/releases/0.99.7/07-map-picker-3d.jpg" alt="Choosing a place on a 3D map"><br><sub>Transfer Player, starting positions and other places are chosen on the map itself, in 3D or from above.</sub></td>
-<td width="50%" align="center"><img src="docs/media/releases/0.99.7/09-editor-plugins.jpg" alt="Editor plugins in the Plugin Manager"><br><sub>Editor Plugins change RPG Reactor's editor for a project, beside the game's own plugins.</sub></td>
+<td width="50%" align="center"><img src="docs/media/releases/0.99.8/07-aircraft-in-tactical.jpg" alt="Aircraft in Tactical battles"><br><sub>The Shuttle fights in a Tactical battle without landing, firing its guns at a target below.</sub></td>
+<td width="50%" align="center"><img src="docs/media/releases/0.99.8/08-standing-on-the-shuttle.jpg" alt="Standing on a big vehicle"><br><sub>Grapple up onto a large vehicle in a Tactical battle and ride along on top of it as it flies and turns.</sub></td>
 </tr>
 </table>
 
-## What's new in 0.99.7
+## What's new in 0.99.8
 
-- **2D structures:** build them from any mix of tilesets, pictures and videos, mark passability cell by cell or by single side, and place, move and copy them on your 2D maps from the tile palette's S tab.
-- **Steam Workshop in the Forge:** share your project and your Character Builder, Prop Builder, Animation, Effect and Sound designs, and add what you subscribe to.
-- **Steam achievements:** seventeen for the editor, and your own game's achievements through a Steam card in Database › System 2 and a new event command.
-- **Editor plugins:** a second tab in the Plugin Manager for plugins that change RPG Reactor's editor for one project.
-- **The sample project is all RPG Reactor's own:** its 128 battle effects are made with the Effect generator, their sounds with the Sound Effect generator.
-- **Smoother on weak graphics:** 3D maps wait until their shaders are built instead of crawling, characters draw faster, and V-Sync is on by default.
+- **New human faces:** every human in the Character Builder has a new head made from real average faces; the face sliders, people, age and build still shape it, and it blinks, talks and makes every expression.
+- **Flying vehicles and space:** fly the Shuttle off the lake, through the clouds and into orbit, with a Flight HUD and a 3D radar; enemy craft fight you in dogfights that are real battles.
+- **Aircraft and big vehicles in Tactical battles:** the Shuttle fights without landing, and your party can grapple up and ride on top of it.
+- **Planets in the Prop Builder:** a Space section for planets, stars, moons, asteroids and cloud banks.
+- **Your game in its own language:** RPG Reactor's own screens in your game follow a Game Language set in Database › Terms.
+- **Contributed:** damage over time with an element, music played from a plan, and HDR effect companions (Xehanort88); a getting-started tutorial (avaldivieso-meraki).
 
-See the [0.99.7 notes](docs/posts/release-notes-0.99.7.md), the [plugin guide](docs/PLUGIN-DEVELOPMENT.md) and [open items](docs/OPEN-ITEMS.md).
+See the [0.99.8 notes](docs/posts/release-notes-0.99.8.md), the [plugin guide](docs/PLUGIN-DEVELOPMENT.md) and [open items](docs/OPEN-ITEMS.md).
 
 ## Repository Layout
 
@@ -51,8 +51,8 @@ RPGReactor/
 ## Documentation
 
 - [Editor README](editor/README.md): detailed feature list, source launch steps, project structure, shortcuts, and technical notes.
-- [Latest release notes](docs/posts/release-notes-0.99.7.md): features and screenshots for 0.99.7.
-- [Previous release notes](docs/posts/release-notes-0.99.6.md): features and fixes in 0.99.6.
+- [Latest release notes](docs/posts/release-notes-0.99.8.md): features and screenshots for 0.99.8.
+- [Previous release notes](docs/posts/release-notes-0.99.7.md): features and fixes in 0.99.7.
 - [Changelog](CHANGELOG.md): upcoming development and previous releases.
 - [Current status](docs/STATUS.md): the verified state of the tree, runtime defaults, test results, and open work.
 - [Online worlds](docs/DESIGN-ONLINE.md): using Online Server today, measured capacity and the plan.
@@ -180,7 +180,7 @@ npm test               # every test, as CI runs it
 
 Every run keeps each pass as it happens, so an interrupted `test:changed` or `test:whole` resumes where it stopped. The same tests run on a working machine and on CI. Tests use small default pictures (`tests/helpers/small-pictures.cjs`, which the npm scripts load and a bare `node --test` run does not); a test that judges pixels asks for its size explicitly. Sweeps use `tests/helpers/coverage.cjs`: every value, paired rather than multiplied; `RR_TEST_EXHAUSTIVE=1` walks every combination.
 
-GitHub Actions runs syntax checks, the full Node suite, dependency audit, patch hygiene, and clean-checkout checks. The suite covers editor data round trips, runtime compatibility, rendering contracts, save safety, localization, generators, deployment, and release infrastructure. On 2026-11-23, before the 0.99.7 cut, local validation completed with **10076 passing tests**, 11 skipped and no failures. A separate CI GUI job runs the Web persistence smoke and five NW.js smokes (save, interaction order, keyboard, menus, event double-click); the other smokes in `editor/tests/smoke` are local gates. See [current status](docs/STATUS.md) for verification limits and [the release checklist](docs/RELEASE-CHECKLIST.md) for the release steps.
+GitHub Actions runs syntax checks, the full Node suite, dependency audit, patch hygiene, and clean-checkout checks. The suite covers editor data round trips, runtime compatibility, rendering contracts, save safety, localization, generators, deployment, and release infrastructure. On 2026-11-30, before the 0.99.8 cut, local validation completed with **10356 passing tests**, 12 skipped and no failures. A separate CI GUI job runs the Web persistence smoke and five NW.js smokes (save, interaction order, keyboard, menus, event double-click); the other smokes in `editor/tests/smoke` are local gates. See [current status](docs/STATUS.md) for verification limits and [the release checklist](docs/RELEASE-CHECKLIST.md) for the release steps.
 
 ## Trusted Projects
 

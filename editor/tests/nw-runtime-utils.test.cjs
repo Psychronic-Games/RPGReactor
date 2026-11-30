@@ -265,6 +265,6 @@ test('deployment dialogs expose stable, editor, and exact NW.js versions', () =>
     assert.match(distWorkerSource, /const markerMatches = bundledMarker[\s\S]*?bundledMarker\.version === nwVersion/);
     assert.match(distWorkerSource, /const unmarkedHostMatches = !bundledMarker && platform === hostPlatform[\s\S]*?nwVersion === nwRuntime\.normalizeVersion\(editorNwVersion\)/,
         'unmarked editor bundles are reused only for their host platform and editor version');
-    assert.match(distWorkerSource, /RPGReactor-v\$\{appVersion\}-\$\{archLabel\}\.zip`[\s\S]*?plat !== 'win'/,
+    assert.match(distWorkerSource, /RPGReactor-v\$\{appVersion\}-\$\{archLabel\}(?:\$\{demoSuffix\})?\.zip`[\s\S]*?plat !== 'win'/,
         'Linux editor packages use ZIP while preserving Unix symlinks');
 });

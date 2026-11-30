@@ -14,6 +14,13 @@
 
 const fs = require('fs');
 const path = require('path');
+const { phrase, render } = require('./build-phrases.cjs');
+
+/** A build log line: the English, and the phrase the editor translates (build-phrases.cjs). */
+function say(log, text, values) {
+    const line = phrase(text, values);
+    log(render(line), line);
+}
 
 // ── PNG helpers ─────────────────────────────────────────────────────
 
@@ -139,13 +146,13 @@ function replaceAppIcon(appBundlePath, pngBuf, log) {
     try {
         const resourcesDir = path.join(appBundlePath, 'Contents', 'Resources');
         if (!fs.existsSync(resourcesDir)) {
-            log('  [icon] No Contents/Resources/ in app bundle — skipping');
+            say(log, '  [icon] No Contents/Resources/ in app bundle — skipping');
             return;
         }
 
         const icnsFiles = fs.readdirSync(resourcesDir).filter(f => f.endsWith('.icns'));
         if (icnsFiles.length === 0) {
-            log('  [icon] No .icns files found in Resources/ — skipping');
+            say(log, '  [icon] No .icns files found in Resources/ — skipping');
             return;
         }
 
@@ -154,10 +161,10 @@ function replaceAppIcon(appBundlePath, pngBuf, log) {
         for (const icnsFile of icnsFiles) {
             const icnsPath = path.join(resourcesDir, icnsFile);
             fs.writeFileSync(icnsPath, icnsBuf);
-            log(`  [icon] Replaced ${icnsFile} (${icnsBuf.length} bytes)`);
+            say(log, '  [icon] Replaced {file} ({bytes} bytes)', { file: icnsFile, bytes: icnsBuf.length });
         }
     } catch (err) {
-        log(`  [icon] Warning: could not replace macOS icon: ${err.message}`);
+        say(log, '  [icon] Warning: could not replace macOS icon: {error}', { error: err.message });
     }
 }
 
@@ -186,12 +193,12 @@ function embedExeIcon(exePath, icoBuf, log) {
         }
         if (result) {
             fs.writeFileSync(exePath, result);
-            log(`  [icon] Embedded icon in ${path.basename(exePath)}`);
+            say(log, '  [icon] Embedded icon in {file}', { file: path.basename(exePath) });
         } else {
-            log('  [icon] Could not embed icon — no suitable slot found');
+            say(log, '  [icon] Could not embed icon — no suitable slot found');
         }
     } catch (err) {
-        log(`  [icon] Warning: could not embed Windows icon: ${err.message}`);
+        say(log, '  [icon] Warning: could not embed Windows icon: {error}', { error: err.message });
     }
 }
 

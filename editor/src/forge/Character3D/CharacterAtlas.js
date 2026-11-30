@@ -36,10 +36,22 @@
     const fract = x => x - Math.floor(x);
     const smoothstep = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
     const hash = (x, y) => fract(Math.sin(x * 127.1 + y * 311.7) * 43758.5453);
+    /**
+     * hash at a whole-numbered lattice point, remembered (neighbouring texels read the same corners; the sine was a
+     * large share of an outfit's picture). A slot is used only for the very same point: every value is hash's own.
+     */
+    const LATTICE = 1 << 14, latticeKeys = new Float64Array(LATTICE * 2).fill(NaN), latticeValues = new Float64Array(LATTICE);
+    function lattice(x, y) {
+        const i = (Math.imul(x | 0, 73856093) ^ Math.imul(y | 0, 19349663)) & (LATTICE - 1), k = i * 2;
+        if (latticeKeys[k] === x && latticeKeys[k + 1] === y) return latticeValues[i];
+        const h = hash(x, y);
+        latticeKeys[k] = x; latticeKeys[k + 1] = y; latticeValues[i] = h;
+        return h;
+    }
     function noise(x, y) {
         const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy;
         const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
-        const a = hash(ix, iy), b = hash(ix + 1, iy), c = hash(ix, iy + 1), d = hash(ix + 1, iy + 1);
+        const a = lattice(ix, iy), b = lattice(ix + 1, iy), c = lattice(ix, iy + 1), d = lattice(ix + 1, iy + 1);
         return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
     }
     /**
@@ -785,23 +797,19 @@
             }
         }
 
-        const data = new Uint8Array(size * size * 4);
-        const filled = new Uint8Array(size * size);
         const luminous = entries.some(e => e.look.lightStyle && e.look.lightStyle !== 'none' && e.look.lightIntensity > 0);
-        const emission = luminous ? new Uint8Array(data.length) : null;
         // The cloth's own tiles (a full-size picture only: a thumbnail's is too small to show a weave).
         const tiled = size >= 1024 && !!Fabric;
-        const hip = an.chains && an.chains.spine ? an.chains.spine[0][1] : 0.885;
-        // Tailored trousers cut from the trousers garment are suit cloth, not denim (no twill streaks, whiskers or faded knees).
-        // Camouflage is printed on ripstop: a uniform's shirt and trousers take its grid, not shirting or denim.
-        const kindOf = e => { const k = Fabric ? Fabric.kindFor(e.look.material, e.garment, e.look.pattern) : null; if (e.look.pattern === 'camo' && e.look.material === 'cloth' && ['poplin', 'denim', 'canvas', 'jersey'].includes(k)) return 'ripstop'; return k === 'denim' && e.item && e.item.trouserStyle === 'tailored' && e.look.material !== 'denim' ? 'suiting' : k; };
-        const fabs = entries.map(e => { const kind = kindOf(e); return { kind: kind && Wear ? Wear.fabricKind(kind, e.look, e.garment) : kind, hip }; });
-        const edges = entries.map(e => edgeField(an, e.laid.piece, Math.max(0.02, (e.look.trimWidth || 0) * 0.15 + 0.004), e.laid));
-        const px = 1 / scale;
+        const fabs = entries.map(e => fabricOf(an, e));
+        // Painted on helper threads where there are some (RRHelperThreads), each its share of the charts, while the parts'
+        // vertices are listed here; else here, chart by chart.
+        const helping = paintOnHelpers(an, entries, all, size, scale, luminous);
+        let data = helping ? null : new Uint8Array(size * size * 4), filled = helping ? null : new Uint8Array(size * size);
+        let emission = !helping && luminous ? new Uint8Array(size * size * 4) : null;
+        const edges = helping ? null : entries.map(e => edgeOf(an, e));
         const groups = new Map(), maps = [];
         for (const c of all) {
-            const e = entries[c.entry], fab = fabs[c.entry], edge = edges[c.entry];
-            const colors = [Outfit.linear(e.look.color), Outfit.linear(e.look.color2 || e.look.color), Outfit.linear(e.look.trim || e.look.color2 || e.look.color)];
+            const e = entries[c.entry], fab = fabs[c.entry];
             const kind = tiled ? fab.kind : null;
             // One part per finish and per cloth: each its own tiles.
             const key = [e.roughness, e.metalness, !!e.doubleSided, kind || ''].join('|');
@@ -837,17 +845,17 @@
                 if (g.span) g.uvs1.push(corner.cu / g.span[0], corner.cv / g.span[1]);
                 return i;
             };
-            const glow = Outfit.linear(e.look.lightColor || '#70dfff').map(v => v * (e.look.lightIntensity || 0));
-            const color = p => {
-                // The cut edge's distance at this very texel, not drawn straight across a triangle three centimeters wide.
-                if (p.exact && edge) p.vm = Math.min(edge.reach, edge.at(p.surface,p.edgeCandidates,p));
-                p.px = px;
-                return shade(e.look, colors, p, fab);
-            };
-            for (const tri of c.tris) {
-                if(tri.exact&&edge)tri.edgeCandidates=edge.forTriangle(tri.map(q=>q.v));
-                g.index.push(vertexFor(tri[0]), vertexFor(tri[1]), vertexFor(tri[2]));
-                raster(tri, c, scale, size, data, filled, color, emission, p => { const mask = lightMask(e.look, p); return glow.map(v => v * mask); });
+            for (const tri of c.tris) g.index.push(vertexFor(tri[0]), vertexFor(tri[1]), vertexFor(tri[2]));
+            if (!helping) paintChart(c, e, fab, edges[c.entry], scale, size, data, filled, emission);
+        }
+        if (helping) {
+            const painted = helping.wait();
+            if (painted) ({ data, filled, emission } = painted);
+            else {
+                // A helper failed: painted here after all, the same way.
+                data = new Uint8Array(size * size * 4); filled = new Uint8Array(size * size); emission = luminous ? new Uint8Array(data.length) : null;
+                const edgesHere = entries.map(e => edgeOf(an, e));
+                for (const c of all) paintChart(c, entries[c.entry], fabs[c.entry], edgesHere[c.entry], scale, size, data, filled, emission);
             }
         }
         if (emission) dilate(emission, filled.slice(), size, pad + 1);
@@ -864,6 +872,122 @@
             scale
         };
     }
+
+    /** The cloth's tile and the wear it takes: { kind (RRCharacterFabric's), hip (the average body's hip height) }. */
+    function fabricOf(an, e) {
+        const hip = an.chains && an.chains.spine ? an.chains.spine[0][1] : 0.885;
+        // Tailored trousers cut from the trousers garment are suit cloth, not denim (no twill streaks, whiskers or faded knees).
+        // Camouflage is printed on ripstop: a uniform's shirt and trousers take its grid, not shirting or denim.
+        const kindOf = e => { const k = Fabric ? Fabric.kindFor(e.look.material, e.garment, e.look.pattern) : null; if (e.look.pattern === 'camo' && e.look.material === 'cloth' && ['poplin', 'denim', 'canvas', 'jersey'].includes(k)) return 'ripstop'; return k === 'denim' && e.item && e.item.trouserStyle === 'tailored' && e.look.material !== 'denim' ? 'suiting' : k; };
+        const kind = kindOf(e);
+        return { kind: kind && Wear ? Wear.fabricKind(kind, e.look, e.garment) : kind, hip };
+    }
+    const edgeOf = (an, e) => edgeField(an, e.laid.piece, Math.max(0.02, (e.look.trimWidth || 0) * 0.15 + 0.004), e.laid);
+
+    /** Paints one chart's texels: its triangles in order (where two meet, the later one's texel stands). */
+    function paintChart(c, e, fab, edge, scale, size, data, filled, emission) {
+        const colors = [Outfit.linear(e.look.color), Outfit.linear(e.look.color2 || e.look.color), Outfit.linear(e.look.trim || e.look.color2 || e.look.color)];
+        const glow = Outfit.linear(e.look.lightColor || '#70dfff').map(v => v * (e.look.lightIntensity || 0));
+        const px = 1 / scale;
+        const color = p => {
+            // The cut edge's distance at this very texel, not drawn straight across a triangle three centimeters wide.
+            if (p.exact && edge) p.vm = Math.min(edge.reach, edge.at(p.surface,p.edgeCandidates,p));
+            p.px = px;
+            return shade(e.look, colors, p, fab);
+        };
+        const light = p => { const mask = lightMask(e.look, p); return glow.map(v => v * mask); };
+        for (const tri of c.tris) {
+            if(tri.exact&&edge)tri.edgeCandidates=edge.forTriangle(tri.map(q=>q.v));
+            raster(tri, c, scale, size, data, filled, color, emission, light);
+        }
+    }
+
+    /**
+     * The outfit picture painted on helper threads (RRHelperThreads), the charts shared out by their size; each chart
+     * is painted whole by one helper, and charts are packed apart (`pad` texels), so the picture is the same to the byte
+     * as one painted here. Started: { wait() } gives { data, filled, emission } in ordinary arrays, or null if a helper
+     * failed; null where there are no helpers.
+     */
+    function paintOnHelpers(an, entries, all, size, scale, luminous) {
+        const Threads = helperThreads();
+        if (!Threads || size < 1024 || all.length < 8 || typeof __filename === 'undefined') return null;
+        // (A garment whose picture is made by its own code, a light pattern's glowMask, cannot be sent to a helper.)
+        if (entries.some(e => e && Object.values(e.look || {}).some(v => typeof v === 'function'))) return null;
+        const n = Threads.count();
+        if (n < 2) return null;
+        // Each piece its own helpers, as many as its share of the picture (a helper works out the charts of every
+        // piece it paints: one piece each, where there are helpers enough); in a piece, largest chart first, each to
+        // its helper with least so far.
+        const areaOf = c => (c.max[0] - c.min[0]) * (c.max[1] - c.min[1]) + 1e-4, byPiece = new Map();
+        all.forEach((c, i) => { let g = byPiece.get(c.entry); if (!g) byPiece.set(c.entry, g = { list: [], area: 0, helpers: [] }); g.list.push(i); g.area += areaOf(c); });
+        const groups = [...byPiece.values()], bins = Array.from({ length: n }, () => []);
+        if (groups.length <= n) {
+            const count = groups.map(() => 1);
+            for (let left = n - groups.length; left > 0; left--) { let k = 0; for (let j = 1; j < groups.length; j++) if (groups[j].area / count[j] > groups[k].area / count[k]) k = j; count[k]++; }
+            let next = 0;
+            groups.forEach((g, j) => { for (let q = 0; q < count[j]; q++) g.helpers.push(next++); });
+        } else for (const g of groups) g.helpers = Array.from({ length: n }, (_, k) => k);
+        const loads = new Float64Array(n);
+        for (const g of groups) {
+            g.list.sort((a, b) => areaOf(all[b]) - areaOf(all[a]));
+            for (const i of g.list) { let k = g.helpers[0]; for (const j of g.helpers) if (loads[j] < loads[k]) k = j; loads[k] += areaOf(all[i]); bins[k].push(i); }
+        }
+        // Each chart by its piece and its place among that piece's charts (the helper works them out again from the piece).
+        const nth = new Map(), place = all.map(c => { const k = nth.get(c.entry) || 0; nth.set(c.entry, k + 1); return k; });
+        const anId = idOf(an), len = size * size * 4;
+        const shared = [Threads.shared(len), Threads.shared(size * size), luminous ? Threads.shared(len) : null];
+        let run;
+        try { run = Threads.start(__filename, 'paintCharts', (k, memo) => {
+            if (!bins[k].length) return null;
+            const charts = bins[k].sort((a, b) => a - b).map(i => [all[i].entry, place[i], all[i].at[0], all[i].at[1]]);
+            const pieces = {};
+            for (const [ei] of charts) pieces[ei] = entries[ei];
+            const job = { anId, anatomy: memo.anId === anId ? null : an, entries: pieces, size, scale, charts };
+            memo.anId = anId;
+            return job;
+        }, shared); } catch (e) { return null; }   // (anything else that cannot be sent: painted here)
+        if (!run) return null;
+        return { wait: () => run.wait() ? { data: new Uint8Array(new Uint8Array(shared[0], 0, len)), filled: new Uint8Array(new Uint8Array(shared[1], 0, size * size)), emission: luminous ? new Uint8Array(new Uint8Array(shared[2], 0, len)) : null } : null };
+    }
+    let helpers;
+    function helperThreads() {
+        if (helpers === undefined) {
+            helpers = root.RRHelperThreads || null;
+            if (!helpers && typeof require === 'function' && typeof __dirname !== 'undefined') try { helpers = require(require('path').join(__dirname, '..', 'HelperThreads.js')); } catch (e) { helpers = null; }
+        }
+        return helpers;
+    }
+    const ids = new WeakMap();
+    let lastId = 0;
+    const idOf = o => { let id = ids.get(o); if (!id) ids.set(o, id = ++lastId); return id; };
+
+    /** On a helper: its charts of the outfit picture, into the shared picture (see paintOnHelpers); a band of a shoe picture's rows. */
+    let helperAnatomy = null, helperShoe = null;
+    const threadTasks = {
+        shoeRows(job, shared) {
+            if (job.paint) helperShoe = { id: job.id, paint: job.paint };
+            if (!helperShoe || helperShoe.id !== job.id) throw new Error('No shoe for its picture');
+            const W = job.W;
+            shoeTexels(helperShoe.paint, job.look, W, new Uint8Array(shared[0], 0, W * W * 4), new Uint8Array(shared[1], 0, W * W), job.j0, job.j1);
+        },
+        paintCharts(job, shared) {
+            if (job.anatomy) helperAnatomy = { id: job.anId, an: job.anatomy };
+            if (!helperAnatomy || helperAnatomy.id !== job.anId) throw new Error('No anatomy for the outfit picture');
+            const an = helperAnatomy.an, size = job.size, len = size * size * 4;
+            const data = new Uint8Array(shared[0], 0, len), filled = new Uint8Array(shared[1], 0, size * size), emission = shared[2] ? new Uint8Array(shared[2], 0, len) : null;
+            const made = new Map();
+            const of = ei => {
+                let m = made.get(ei);
+                if (!m) { const e = job.entries[ei]; made.set(ei, m = { e, charts: charts(an, e.laid, e.skirt, e.look.pattern === 'mail'), fab: fabricOf(an, e), edge: edgeOf(an, e) }); }
+                return m;
+            };
+            for (const [ei, k, x, y] of job.charts) {
+                const m = of(ei), c = m.charts[k];
+                c.entry = ei; c.at = [x, y];
+                paintChart(c, m.e, m.fab, m.edge, job.scale, size, data, filled, emission);
+            }
+        }
+    };
 
     /** The parts of a layout on the pieces as laid now (the same outfit on any body). */
     function apply(lay, entries) {
@@ -976,8 +1100,31 @@
      */
     function shoePicture(t, look, size) {
         const W = size || 512, Hh = W;
-        const data = new Uint8Array(W * Hh * 4), filled = new Uint8Array(W * Hh);
-        const A = t.paint.attrs, U = t.paint.uvs, I = t.paint.index;
+        // On helper threads where there are some, each a band of rows (every triangle, in order, on the rows it owns:
+        // the same texels to the byte); else here.
+        let data = null, filled = null;
+        const Threads = W >= 512 && typeof __filename !== 'undefined' ? helperThreads() : null, n = Threads ? Threads.count() : 0;
+        if (n >= 2) {
+            const shared = [Threads.shared(W * Hh * 4), Threads.shared(W * Hh)], id = idOf(t.paint), band = Math.ceil(Hh / n);
+            const ok = Threads.run(__filename, 'shoeRows', (k, memo) => {
+                const j0 = k * band, j1 = Math.min(Hh, j0 + band);
+                if (j0 >= j1) return null;
+                const job = { id, paint: memo.shoe === id ? null : t.paint, look, W, j0, j1 };
+                memo.shoe = id;
+                return job;
+            }, shared);
+            if (ok) { data = new Uint8Array(new Uint8Array(shared[0], 0, W * Hh * 4)); filled = new Uint8Array(new Uint8Array(shared[1], 0, W * Hh)); }
+        }
+        if (!data) { data = new Uint8Array(W * Hh * 4); filled = new Uint8Array(W * Hh); shoeTexels(t.paint, look, W, data, filled, 0, Hh); }
+        const c1 = Outfit.linear(look.color);
+        dilate(data, filled, W, 4);
+        for (let o = 0; o < W * Hh; o++) if (!filled[o]) { data[o * 4] = toByte(c1[0]); data[o * 4 + 1] = toByte(c1[1]); data[o * 4 + 2] = toByte(c1[2]); data[o * 4 + 3] = 255; }
+        return { width: W, height: Hh, data };
+    }
+    /** A shoe picture's texels on rows j0 to j1 (see shoePicture). */
+    function shoeTexels(tp, look, W, data, filled, j0, j1) {
+        const Hh = W;
+        const A = tp.attrs, U = tp.uvs, I = tp.index;
         const c1 = Outfit.linear(look.color), c2 = Outfit.linear(look.color2 || look.color), trim = Outfit.linear(look.trim || look.color2 || look.color);
         const kind = look.kind || 'dress';
         const metal = look.material === 'metal' || look.material === 'gold';
@@ -1006,7 +1153,8 @@
             const area = (px[1] - px[0]) * (py[2] - py[0]) - (px[2] - px[0]) * (py[1] - py[0]);
             if (Math.abs(area) < 1e-9) continue;
             const x0 = Math.max(0, Math.floor(Math.min(...px)) - 1), x1 = Math.min(W - 1, Math.ceil(Math.max(...px)) + 1);
-            const y0 = Math.max(0, Math.floor(Math.min(...py)) - 1), y1 = Math.min(Hh - 1, Math.ceil(Math.max(...py)) + 1);
+            const y0 = Math.max(j0, Math.floor(Math.min(...py)) - 1), y1 = Math.min(j1 - 1, Hh - 1, Math.ceil(Math.max(...py)) + 1);
+            if (y0 > y1) continue;
             const tol = -0.75 / Math.sqrt(Math.abs(area));
             for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
                 const cx = x + 0.5, cy = y + 0.5;
@@ -1033,9 +1181,6 @@
                 filled[o] = inside ? 2 : 1;
             }
         }
-        dilate(data, filled, W, 4);
-        for (let o = 0; o < W * Hh; o++) if (!filled[o]) { data[o * 4] = toByte(c1[0]); data[o * 4 + 1] = toByte(c1[1]); data[o * 4 + 2] = toByte(c1[2]); data[o * 4 + 3] = 255; }
-        return { width: W, height: Hh, data };
     }
 
     /** The sole's edge and tread by style: a stacked heel, a sneaker's white midsole over a dark outsole, a mag boot's glowing band. */
@@ -1234,7 +1379,7 @@
         return { width: W, height: H, data };
     }
 
-    const api = { build, layout, apply, charts, edgeField, shade, noise, shoePicture, beltPicture, helmPicture, platePicture };
+    const api = { build, layout, apply, charts, edgeField, shade, noise, shoePicture, beltPicture, helmPicture, platePicture, threadTasks };
     root.RRCharacterAtlas = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -41,7 +41,8 @@ test('new coats and utility harnesses fit, skin and export as original procedura
         assert.ok(r.parts.some(p=>p.name==='Garment zipper teeth'));
         assert.ok(r.recipe.props.some(p=>p.id==='utilityHarness'));
         assert.ok(r.cloth,'coat has simulated tails');
-        assert.ok(r.parts.reduce((s,p)=>s+p.index.length/3,0)<68000,'bounded geometry');
+        // (78,500 from 68,000 on 2026-11-30: the human head of its own, RRCharacterHeadSwap, 10,130 more than MakeHuman's.)
+        const tris=r.parts.reduce((s,p)=>s+p.index.length/3,0);assert.ok(tris<78500,'bounded geometry: '+id+'/'+gender+' '+tris);
     }
     const r=make(outfit('courier'),{props:[{id:'utilityHarness'}]});
     const bytes=await Q.Model.toGlb(r,'Courier',()=>new Uint8Array([137,80,78,71]));

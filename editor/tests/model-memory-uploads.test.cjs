@@ -415,3 +415,35 @@ test('the Demo clean-up script drops only the pictures nothing samples, and chec
     const broken = new Uint8Array(result.bytes); broken[broken.length - 40] ^= 0xff;
     assert.notDeepEqual(D.verify(before, broken), []);
 });
+
+test('a model may ask for bigger pictures in its model.json (a planet): given on a full machine up to 4096, never on a weak or low-memory one', async () => {
+    const override = R.gpuTierOverride, tier = R.memoryTier;
+    try {
+        R.memoryTier = 'normal'; R.gpuTierOverride = 'full';
+        assert.equal(R.modelCap(0), 2048, 'no ask: the usual cap');
+        assert.equal(R.modelCap(4096), 4096);
+        assert.equal(R.modelCap(8192), 4096, 'no more than MODEL_TEXTURE_MOST');
+        assert.equal(R.modelCap(1024), 1024, 'a smaller cap (another player\'s character) is kept');
+        R.gpuTierOverride = 'weak'; assert.equal(R.modelCap(4096), 1024, 'a weak GPU keeps its own');
+        R.gpuTierOverride = 'full'; R.memoryTier = 'low'; assert.equal(R.modelCap(4096), 1024, 'so does a machine low on memory');
+        R.memoryTier = 'normal';
+        assert.equal(R.sidecarTextureCap({ textureCap: 4096 }), 4096); assert.equal(R.sidecarTextureCap({}), 0); assert.equal(R.sidecarTextureCap(null), 0);
+        // The decode at upload takes the texture's own allowance.
+        const W = R.ShaderWarmup, asked = [];
+        global.createImageBitmap = (source, options) => { asked.push(options); return Promise.resolve({ width: options.resizeWidth || source.naturalWidth, height: options.resizeHeight || source.naturalHeight, close() {} }); };
+        const enabled = R.ImageWorker.enabled; R.ImageWorker.enabled = false; delete R.ImageWorker._worker;
+        const renderer = { properties: { get: () => ({}) }, initTexture() {} };
+        const sheet = new THREE.Texture({ tagName: 'IMG', complete: true, naturalWidth: 8192, naturalHeight: 4096, src: 'planet.png' });
+        sheet.userData.rrModelTexture = true; sheet.userData.rrTextureCap = 4096; sheet.needsUpdate = true;
+        W.request(renderer, sheet); await sleep(5);
+        assert.deepEqual([asked[0].resizeWidth, asked[0].resizeHeight], [4096, 2048]);
+        R.ImageWorker.enabled = enabled;
+        // The model's build waits for its model.json's plain JSON (not for a rig's motions) and passes the allowance on.
+        const fs = require('node:fs'), source = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_3d_models.js'), 'utf8');
+        assert.match(source, /parsed\.json, parsed\.bin, baseUrl, parsed\.bitmaps, own \? \{ textureCap: own \} : undefined\)/);
+        assert.match(source, /const finish = parsed => \{\n\s*read\.done\(parsed \|\| null\);/);
+    } finally {
+        R.gpuTierOverride = override; R.memoryTier = tier;
+        delete global.createImageBitmap; delete R.ImageWorker._worker;
+    }
+});

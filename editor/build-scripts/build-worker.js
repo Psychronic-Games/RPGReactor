@@ -21,6 +21,7 @@ const nativeDownload = require('./native-download');
 const gameIdentity = require('./game-identity');
 const assetEncryption = require('./asset-encryption');
 const unusedAssets = require('./unused-assets.cjs');
+const { phrase, isPhrase, render, pick } = require('./build-phrases.cjs');
 
 // ── Logging ──────────────────────────────────────────────────────────
 const onlineDeploy = require('./online-deploy.cjs');
@@ -36,17 +37,30 @@ function runtimeRevision(root) {
     }
 }
 
-function log(msg, color)  { parentPort.postMessage({ type: 'log', message: msg, color: color || '#cccccc' }); }
-function logInfo(msg)     { log(msg, '#cccccc'); }
-function logGood(msg)     { log(msg, '#00ff00'); }
-function logWarn(msg)     { log(msg, '#ffaa00'); }
-function logError(msg)    { log(msg, '#ff6b6b'); }
-function logDim(msg)      { log(msg, '#999');    }
-function logBlue(msg)     { log(msg, '#007acc'); }
+// A line is plain text (data alone: a path, a URL) or a phrase the editor translates (build-phrases.cjs).
+// `message` and `status` are always the English; `phrase` and `statusPhrase` go with them when there is one.
+// The level helpers also take (english, phrase), the way the modules' callbacks hand a line on.
+function log(msg, color)  {
+    const line = { type: 'log', message: render(msg), color: color || '#cccccc' };
+    if (isPhrase(msg)) line.phrase = msg;
+    parentPort.postMessage(line);
+}
+function logInfo(msg, carried)  { log(pick(msg, carried), '#cccccc'); }
+function logGood(msg, carried)  { log(pick(msg, carried), '#00ff00'); }
+function logWarn(msg, carried)  { log(pick(msg, carried), '#ffaa00'); }
+function logError(msg, carried) { log(pick(msg, carried), '#ff6b6b'); }
+function logDim(msg, carried)   { log(pick(msg, carried), '#999');    }
+function logBlue(msg, carried)  { log(pick(msg, carried), '#007acc'); }
 
 function progress(percent, status) {
-    parentPort.postMessage({ type: 'progress', percent, status });
+    const update = { type: 'progress', percent, status: status == null ? status : render(status) };
+    if (isPhrase(status)) update.statusPhrase = status;
+    parentPort.postMessage(update);
 }
+
+/** A setting's state word in a log line, itself a phrase. */
+const enabledWord = on => phrase(on ? 'enabled' : 'disabled');
+const onWord = on => phrase(on ? 'on' : 'off');
 
 function reportDownloadProgress(destPath, downloaded, total, state, attempt) {
     parentPort.postMessage({
@@ -183,9 +197,9 @@ function writeUnusedReport(analysis, folderName) {
         fs.mkdirSync(outputDir, { recursive: true });
         const report = path.join(outputDir, `${folderName}-unused-files.txt`);
         fs.writeFileSync(report, lines.join('\n') + '\n');
-        logInfo(`The list of files left out: ${report}`);
+        logInfo(phrase('The list of files left out: {path}', { path: report }));
     } catch (error) {
-        logWarn(`Could not write the list of unused files: ${error.message}`);
+        logWarn(phrase('Could not write the list of unused files: {error}', { error: error.message }));
     }
 }
 
@@ -196,7 +210,7 @@ function copyDirFiltered(src, dest, relBase) {
     for (const entry of entries) {
         const relPath = path.join(relBase, entry.name);
         if (isStagingExcluded(relPath)) {
-            logDim(`  [skip] ${relPath}`);
+            logDim(phrase('  [skip] {path}', { path: relPath }));
             continue;
         }
         const srcPath = path.join(src, entry.name);
@@ -282,11 +296,11 @@ function steamworksForGame(gameRoot, appDest, nwPlatform) {
 
 function validateProjectRuntime(root) {
     const required = [
-        'reactor_main.js', 'reactor_json.js', 'reactor_core.js', 'reactor_core_display.js', 'reactor_core_io.js', 'reactor_features.js', 'reactor_3d.js', 'reactor_3d_lighting.js', 'reactor_3d_models.js', 'reactor_3d_effects.js', 'reactor_3d_world.js', 'reactor_3d_speech.js', 'reactor_3d_foliage.js', 'reactor_3d_doors.js', 'reactor_3d_surround.js', 'reactor_3d_vehicles.js', 'reactor_3d_rider.js', 'reactor_managers.js',
+        'reactor_main.js', 'reactor_json.js', 'reactor_core.js', 'reactor_core_display.js', 'reactor_core_io.js', 'reactor_features.js', 'reactor_3d.js', 'reactor_3d_lighting.js', 'reactor_3d_models.js', 'reactor_3d_effects.js', 'reactor_3d_world.js', 'reactor_3d_speech.js', 'reactor_3d_foliage.js', 'reactor_3d_doors.js', 'reactor_3d_surround.js', 'reactor_3d_vehicles.js', 'reactor_3d_rider.js', 'reactor_managers.js', 'reactor_text.js',
         'reactor_objects.js', 'reactor_objects_actions.js', 'reactor_objects_battlers.js', 'reactor_objects_map.js', 'reactor_objects_interpreter.js', 'reactor_objects_followers.js', 'reactor_objects_legacy.js',
         'reactor_hdr_overlay.js', 'reactor_scenes.js', 'reactor_sprites.js', 'reactor_picture_extensions.js', 'reactor_screen_fx.js',
         'reactor_media_surfaces.js', 'reactor_quests.js', 'reactor_steam.js', 'reactor_image_layers.js', 'reactor_controls.js', 'reactor_physics.js', 'reactor_rig_motions.js',
-            'reactor_battle_data.js', 'reactor_battle_room.js', 'reactor_battle_presentation.js', 'reactor_battle_events.js', 'reactor_fight_look.js', 'reactor_fight.js', 'reactor_fight_flow.js', 'reactor_fight_tactical.js', 'reactor_fight_stage.js', 'reactor_fight_camera.js', 'reactor_fight_action.js', 'reactor_fight_menu.js', 'reactor_fight_classic.js', 'reactor_speaker_face.js', 'reactor_character_creator.js', 'reactor_online.js', 'reactor_online_ui.js', 'reactor_online_voice.js', 'reactor_online_party.js', 'reactor_online_battle.js', 'reactor_online_classic.js', 'reactor_online_action.js', 'reactor_vehicles.js', 'reactor_vehicles_drive.js', 'reactor_vehicles_feel.js', 'reactor_vehicles_mount.js',
+            'reactor_battle_data.js', 'reactor_battle_room.js', 'reactor_battle_presentation.js', 'reactor_battle_events.js', 'reactor_fight_look.js', 'reactor_fight.js', 'reactor_fight_flow.js', 'reactor_fight_tactical.js', 'reactor_fight_stage.js', 'reactor_fight_camera.js', 'reactor_fight_action.js', 'reactor_fight_menu.js', 'reactor_fight_classic.js', 'reactor_speaker_face.js', 'reactor_character_creator.js', 'reactor_online.js', 'reactor_online_ui.js', 'reactor_online_voice.js', 'reactor_online_party.js', 'reactor_online_battle.js', 'reactor_online_classic.js', 'reactor_online_action.js', 'reactor_vehicles.js', 'reactor_vehicles_drive.js', 'reactor_vehicles_feel.js', 'reactor_vehicles_mount.js', 'reactor_vehicles_combat.js',
         'reactor_windows.js', 'reactor_ui_victory.js', 'reactor_ui_fight.js', 'reactor_ui_action.js', 'reactor_ui.js', 'reactor_mv_compat.js', 'reactor_plugins.js',
         path.join('libs', 'pixi.js'), path.join('libs', 'pixi_compat.js'),
         path.join('libs', 'pako.min.js'), path.join('libs', 'lz-string.js'), path.join('libs', 'localforage.min.js'),
@@ -358,7 +372,7 @@ const DOWNLOAD_MAX_ATTEMPTS = 3;
 
 function downloadFile(url, destPath, progressBase, progressSpan, reportProgress = true, requestOptions = {}) {
     if (nativeDownload.isAvailable()) {
-        logDim('  Using native curl download transport.');
+        logDim(phrase('  Using native curl download transport.'));
         return nativeDownload.download({
             url,
             destPath,
@@ -368,8 +382,8 @@ function downloadFile(url, destPath, progressBase, progressSpan, reportProgress 
             onTelemetry: update => reportDownloadProgress(
                 destPath, update.downloaded, update.total, update.state, update.attempt),
             onRetry: (error, attempt, maxAttempts) => {
-                logWarn(`  Download interrupted (${error.message}). Retrying ${attempt}/${maxAttempts}...`);
-                progress(progressBase, `Download retry ${attempt}/${maxAttempts}...`);
+                logWarn(phrase('  Download interrupted ({error}). Retrying {attempt}/{max}...', { error: error.message, attempt, max: maxAttempts }));
+                progress(progressBase, phrase('Download retry {attempt}/{max}...', { attempt, max: maxAttempts }));
             },
         });
     }
@@ -392,8 +406,8 @@ function downloadFile(url, destPath, progressBase, progressSpan, reportProgress 
                 }
                 if (attempt < DOWNLOAD_MAX_ATTEMPTS) {
                     reportDownloadProgress(destPath, downloaded, total, 'retrying', attempt + 1);
-                    logWarn(`  Download interrupted (${error.message}). Retrying ${attempt + 1}/${DOWNLOAD_MAX_ATTEMPTS}...`);
-                    progress(progressBase, `Download retry ${attempt + 1}/${DOWNLOAD_MAX_ATTEMPTS}...`);
+                    logWarn(phrase('  Download interrupted ({error}). Retrying {attempt}/{max}...', { error: error.message, attempt: attempt + 1, max: DOWNLOAD_MAX_ATTEMPTS }));
+                    progress(progressBase, phrase('Download retry {attempt}/{max}...', { attempt: attempt + 1, max: DOWNLOAD_MAX_ATTEMPTS }));
                     setTimeout(() => attemptDownload(attempt + 1), attempt * 1000);
                 } else {
                     reportDownloadProgress(destPath, downloaded, total, 'failed', attempt);
@@ -437,7 +451,7 @@ function downloadFile(url, destPath, progressBase, progressSpan, reportProgress 
                                 logDim(`  ${pct}% (${(downloaded / 1048576).toFixed(1)} MB)`);
                                 progress(
                                     Math.round(progressBase + (pct / 100) * progressSpan),
-                                    `Downloading... ${pct}%`
+                                    phrase('Downloading... {percent}%', { percent: pct })
                                 );
                                 lastPct = pct;
                             }
@@ -516,12 +530,12 @@ async function ensureNwVersion() {
         onWarning: logWarn,
     });
     nwVersionResolved = true;
-    logInfo(`Resolved NW.js version: ${nwVersion}`);
+    logInfo(phrase('Resolved NW.js version: {version}', { version: nwVersion }));
     return nwVersion;
 }
 
 async function installProprietaryCodec(platform, runtimeRoot, runtimeVersion, progressBase, progressSpan) {
-    logInfo(`Installing third-party FFmpeg codec for NW.js ${runtimeVersion} (${platform}-x64)...`);
+    logInfo(phrase('Installing third-party FFmpeg codec for NW.js {version} ({platform}-x64)...', { version: runtimeVersion, platform }));
     const acquired = await nwCodec.acquireArchive({
         version: runtimeVersion,
         platform,
@@ -536,7 +550,7 @@ async function installProprietaryCodec(platform, runtimeRoot, runtimeVersion, pr
     try {
         const binary = nwCodec.extractBinary(acquired.archivePath, platform, temp, acquired.expectedHash);
         const destination = nwCodec.installBinary(binary, runtimeRoot, platform, acquired);
-        logGood(`Proprietary codec installed: ${destination}`);
+        logGood(phrase('Proprietary codec installed: {path}', { path: destination }));
     } finally {
         fs.rmSync(temp, { recursive: true, force: true });
     }
@@ -545,9 +559,9 @@ async function installProprietaryCodec(platform, runtimeRoot, runtimeVersion, pr
 // ── Main build ──────────────────────────────────────────────────────
 (async () => {
     logBlue('========================================');
-    logBlue('RPG Reactor — Game Build');
+    logBlue(phrase('RPG Reactor — Game Build'));
     logBlue('========================================');
-    progress(0, 'Starting build...');
+    progress(0, phrase('Starting build...'));
 
     // Read game package.json
     const pkgPath = path.join(projectPath, 'package.json');
@@ -566,23 +580,28 @@ async function installProprietaryCodec(platform, runtimeRoot, runtimeVersion, pr
                 gameTitle = system.gameTitle;
             }
         } catch (e) {
-            logWarn(`Could not read System.json gameTitle, using "${gameTitle}"`);
+            logWarn(phrase('Could not read System.json gameTitle, using "{title}"', { title: gameTitle }));
         }
     }
     const safeFolderName = gameTitle.replace(/[<>:"/\\|?*\u0000-\u001F]/g, '').trim() || 'Game';
 
-    logInfo(`Game title: ${gameTitle}`);
-    logInfo(`Project: ${projectPath}`);
-    logInfo(`Platform(s): ${platforms.join(', ')}`);
-    logInfo(`Output: ${outputDir}`);
-    logInfo(`NW.js version policy: ${nwVersionPolicy}${nwVersionPolicy === 'exact' ? ` (${requestedNwVersion})` : ''}`);
-    logInfo(`Runtime source: ${runtimeSource}`);
-    logInfo(`Third-party proprietary codec: ${includeProprietaryCodecs ? 'enabled' : 'disabled'}`);
-    logInfo(`NW.js runtime locales: ${runtimeLocales ? runtimeLocales.join(', ') : 'all'}`);
-    logInfo(`Asset optimization: PNG ${assetOptimization.png ? 'enabled' : 'disabled'}, audio ${assetOptimization.audio ? `quality ${assetOptimization.audioQuality}` : 'disabled'}`);
-    logInfo(`Linux AppImage: ${createLinuxAppImage ? 'enabled' : 'disabled'}`);
-    logInfo(`Encryption: images ${encryption.images ? 'on' : 'off'}, audio ${encryption.audio ? 'on' : 'off'}`);
-    logInfo(`Unused files: ${unusedFiles === 'all' ? 'left out of every build' : 'shipped'}`);
+    logInfo(phrase('Game title: {title}', { title: gameTitle }));
+    logInfo(phrase('Project: {path}', { path: projectPath }));
+    logInfo(phrase('Platform(s): {platforms}', { platforms: platforms.join(', ') }));
+    logInfo(phrase('Output: {path}', { path: outputDir }));
+    logInfo(nwVersionPolicy === 'exact'
+        ? phrase('NW.js version policy: {policy} ({version})', { policy: nwVersionPolicy, version: requestedNwVersion })
+        : phrase('NW.js version policy: {policy}', { policy: nwVersionPolicy }));
+    logInfo(phrase('Runtime source: {source}', { source: runtimeSource }));
+    logInfo(phrase('Third-party proprietary codec: {state}', { state: enabledWord(includeProprietaryCodecs) }));
+    logInfo(phrase('NW.js runtime locales: {locales}', { locales: runtimeLocales ? runtimeLocales.join(', ') : phrase('all') }));
+    logInfo(phrase('Asset optimization: PNG {png}, audio {audio}', {
+        png: enabledWord(assetOptimization.png),
+        audio: assetOptimization.audio ? phrase('quality {quality}', { quality: assetOptimization.audioQuality }) : enabledWord(false),
+    }));
+    logInfo(phrase('Linux AppImage: {state}', { state: enabledWord(createLinuxAppImage) }));
+    logInfo(phrase('Encryption: images {images}, audio {audio}', { images: onWord(encryption.images), audio: onWord(encryption.audio) }));
+    logInfo(phrase('Unused files: {state}', { state: phrase(unusedFiles === 'all' ? 'left out of every build' : 'shipped') }));
     logInfo('');
 
     if (createLinuxAppImage && (!platforms.includes('linux') || !appImage.supportsHost())) {
@@ -597,23 +616,23 @@ async function installProprietaryCodec(platform, runtimeRoot, runtimeVersion, pr
     const stagingNonce = `${process.pid}-${threadId}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
     const stagingDir = path.join(os.tmpdir(), `rpgreactor-build-${stagingNonce}`);
     try {
-    logInfo('Staging game files...');
-    progress(2, 'Staging game files...');
+    logInfo(phrase('Staging game files...'));
+    progress(2, phrase('Staging game files...'));
     validateProjectRuntime(projectPath);
     copyDirFiltered(projectPath, stagingDir, '');
     // Worked out once from the project itself; each build that leaves them out removes the same files.
     const unusedAnalysis = unusedFiles === 'all' ? unusedAssets.analyze(projectPath) : null;
     if (unusedAnalysis) {
-        logInfo(unusedAssets.describe(unusedAnalysis));
+        logInfo(unusedAssets.describePhrase(unusedAnalysis));
         writeUnusedReport(unusedAnalysis, safeFolderName);
         // Before optimization and encryption, which then only work on what ships.
-        logGood(`Left out ${unusedAssets.prune(stagingDir, unusedAnalysis)} unused files.`);
+        logGood(phrase('Left out {count} unused files.', { count: unusedAssets.prune(stagingDir, unusedAnalysis) }));
     }
     await ensureNwVersion();
     normalizeStagedPackage(stagingDir, gameTitle, nwVersion);
     if (assetOptimization.png || assetOptimization.audio) {
-        logInfo('Optimizing staged assets...');
-        progress(6, 'Optimizing staged assets...');
+        logInfo(phrase('Optimizing staged assets...'));
+        progress(6, phrase('Optimizing staged assets...'));
         const summary = await assetOptimizer.optimizeStagedAssets(stagingDir, assetOptimization, {
             appRoot,
             download: (url, destination, detail) => downloadFile(url, destination, 6, 2, detail.reportProgress),
@@ -627,28 +646,36 @@ async function installProprietaryCodec(platform, runtimeRoot, runtimeVersion, pr
             onProgress: (type, completed, total) => {
                 if (!total) return;
                 const percent = Math.round((completed / total) * 100);
-                progress(8 + Math.round((completed / total) * 2), `${type} optimization ${percent}%`);
+                progress(8 + Math.round((completed / total) * 2), type === 'Audio'
+                    ? phrase('Audio optimization {percent}%', { percent })
+                    : phrase('{type} optimization {percent}%', { type, percent }));
             },
         });
         const saved = Math.max(0, summary.before - summary.after);
-        const convertedNote = summary.converted ? ` (${summary.converted} converted to OGG)` : '';
-        logGood(`Asset optimization complete: ${summary.png} PNG, ${summary.audio} audio updated${convertedNote}; ${(saved / 1024 / 1024).toFixed(2)} MiB saved.`);
+        const optimized = { png: summary.png, audio: summary.audio, converted: summary.converted, mb: (saved / 1024 / 1024).toFixed(2) };
+        logGood(summary.converted
+            ? phrase('Asset optimization complete: {png} PNG, {audio} audio updated ({converted} converted to OGG); {mb} MiB saved.', optimized)
+            : phrase('Asset optimization complete: {png} PNG, {audio} audio updated; {mb} MiB saved.', optimized));
     }
-    if (online) logInfo(`Online: this game connects to ${onlineDeploy.stampOnlineClient(stagingDir, online.address, online.settings, online.characters).url}`);
+    if (online) logInfo(phrase('Online: this game connects to {url}', { url: onlineDeploy.stampOnlineClient(stagingDir, online.address, online.settings, online.characters).url }));
     // After optimization, which reads the plain files.
     if (encryption.images || encryption.audio) {
-        logInfo('Encrypting assets...');
-        progress(9, 'Encrypting assets...');
+        logInfo(phrase('Encrypting assets...'));
+        progress(9, phrase('Encrypting assets...'));
         const encrypted = assetEncryption.encryptStagedAssets(stagingDir, {
             images: !!encryption.images, audio: !!encryption.audio, keyText: encryption.keyText || '', gameTitle,
         }, (kind, filePath, index, total) => {
-            if (index === total || index % 200 === 0) progress(9, `Encrypting ${kind} ${index}/${total}`);
+            if (index === total || index % 200 === 0) {
+                progress(9, kind === 'images' ? phrase('Encrypting images {index}/{total}', { index, total })
+                    : kind === 'audio' ? phrase('Encrypting audio {index}/{total}', { index, total })
+                        : phrase('Encrypting {kind} {index}/{total}', { kind, index, total }));
+            }
         });
-        logGood(`Encrypted ${encrypted.images} image and ${encrypted.audio} audio files (key in data/System.json).`);
+        logGood(phrase('Encrypted {images} image and {audio} audio files (key in data/System.json).', { images: encrypted.images, audio: encrypted.audio }));
     }
-    if (onlineDeploy.stageCharacterBuilder(stagingDir, appRoot)) logInfo('Character Creation: the Forge ships with this game.');
-    logGood('Staging complete.');
-    progress(10, 'Staging complete');
+    if (onlineDeploy.stageCharacterBuilder(stagingDir, appRoot)) logInfo(phrase('Character Creation: the Forge ships with this game.'));
+    logGood(phrase('Staging complete.'));
+    progress(10, phrase('Staging complete'));
     logInfo('');
 
     // Ensure output exists. NW.js caches are created lazily for desktop misses.
@@ -658,7 +685,7 @@ async function installProprietaryCodec(platform, runtimeRoot, runtimeVersion, pr
             const platform = platforms[i];
             const nwPlatform = platform === 'mac' ? 'osx' : platform;
             const browserGame = platform === 'web' || platform === 'online';
-            const label = platform === 'online' ? 'Online Server' : platform === 'mac' ? 'macOS' : platform === 'win' ? 'Windows' : platform === 'web' ? 'Web (HTML5)' : 'Linux';
+            const label = phrase(platform === 'online' ? 'Online Server' : platform === 'mac' ? 'macOS' : platform === 'win' ? 'Windows' : platform === 'web' ? 'Web (HTML5)' : 'Linux');
 
             // Progress offsets for this platform
             const pBase = 10 + i * platformShare;
@@ -666,9 +693,9 @@ async function installProprietaryCodec(platform, runtimeRoot, runtimeVersion, pr
             const pCopy = pBase + platformShare * 0.6;       // 60-85% of platform share
             const pRename = pBase + platformShare * 0.85;    // 85-100% of platform share
 
-            logBlue(`--- Building for ${label} ---`);
+            logBlue(phrase('--- Building for {platform} ---', { platform: label }));
             logInfo('');
-            progress(Math.round(pBase), `Building for ${label}...`);
+            progress(Math.round(pBase), phrase('Building for {platform}...', { platform: label }));
 
             // Web builds use a different output folder name
             const platformOutDir = platform === 'online'
@@ -685,47 +712,47 @@ async function installProprietaryCodec(platform, runtimeRoot, runtimeVersion, pr
 
             if (platform === 'web' && webRemoteUrl) {
                 // ── Web, played from a server: one page, none of the game's files ─────────
-                progress(Math.round(pCopy), 'Writing the page...');
+                progress(Math.round(pCopy), phrase('Writing the page...'));
                 const made = webRemote.writeRemoteBuild(platformOutDir, { url: webRemoteUrl, title: gameTitle, zip: path.join(outputDir, `${safeFolderName}-web.zip`) });
-                logGood(`One page written (${made.bytes} bytes): it shows the game from ${made.address}`);
-                logGood(`Created: ${path.basename(made.zip)} (ready to upload to a store page)`);
-                logInfo('The game itself is not in it: players get it from that address, so a deploy there is what they see.');
-                if (/^http:\/\//i.test(made.address)) logWarn('This address is not https. A store page served over https will refuse to show it.');
-                progress(Math.round(pRename), 'Finalizing...');
+                logGood(phrase('One page written ({bytes} bytes): it shows the game from {address}', { bytes: made.bytes, address: made.address }));
+                logGood(phrase('Created: {file} (ready to upload to a store page)', { file: path.basename(made.zip) }));
+                logInfo(phrase('The game itself is not in it: players get it from that address, so a deploy there is what they see.'));
+                if (/^http:\/\//i.test(made.address)) logWarn(phrase('This address is not https. A store page served over https will refuse to show it.'));
+                progress(Math.round(pRename), phrase('Finalizing...'));
             } else if (browserGame) {
                 // ── Web deployment — no NW.js runtime needed ─────────
-                logInfo('Web deployment — no NW.js runtime needed');
-                logInfo('Copying game files...');
-                progress(Math.round(pCopy), 'Copying game files...');
+                logInfo(phrase('Web deployment — no NW.js runtime needed'));
+                logInfo(phrase('Copying game files...'));
+                progress(Math.round(pCopy), phrase('Copying game files...'));
                 if (platform === 'online') fs.mkdirSync(platformOutDir, { recursive: true });
                 // Packing swaps a folder's files for archives, so an Online Server packs its own
                 // copy of the game and never the web folder, which can hold other things.
                 const packOnline = platform === 'online' && online.pack;
                 const browserDir = packOnline ? path.join(stagingDir, '..', `${path.basename(stagingDir)}-online`) : platformOutDir;
                 // An Online Server's folder gets only what changed since the deploy before (online-sync.cjs).
-                if (platform === 'online' && !packOnline) logGood(onlineSync.describe(onlineSync.syncFolder(stagingDir, browserDir, { full: !!online.full, trustExisting: !!online.trustExisting })));
+                if (platform === 'online' && !packOnline) logGood(onlineSync.describePhrase(onlineSync.syncFolder(stagingDir, browserDir, { full: !!online.full, trustExisting: !!online.trustExisting })));
                 else copyDirRecursive(stagingDir, browserDir);
-                logGood('Game files copied.');
+                logGood(phrase('Game files copied.'));
                 // The server's folder is never cleared: packs left by an earlier deploy would still be what a
                 // returning player's pack worker serves, in place of the files just copied.
                 if (platform === 'online' && !packOnline && webPack.retirePacks(platformOutDir)) {
-                    logInfo('An earlier deploy packed this folder: its archives were removed, and returning players\' browsers drop the pack reader on their next visit.');
+                    logInfo(phrase('An earlier deploy packed this folder: its archives were removed, and returning players\' browsers drop the pack reader on their next visit.'));
                 }
-                for (const name of applyBrowserFallbacks(browserDir)) logInfo(`Browser fallback applied to ${name} (it reads files with Node at load).`);
+                for (const name of applyBrowserFallbacks(browserDir)) logInfo(phrase('Browser fallback applied to {plugin} (it reads files with Node at load).', { plugin: name }));
                 // A browser cannot list its files; the runtime corrects filename casing from this index.
                 const indexed = webFileIndex.writeWebFileIndex(browserDir);
-                logInfo(`File index written: ${indexed} files (filename casing is corrected from it in the browser).`);
+                logInfo(phrase('File index written: {count} files (filename casing is corrected from it in the browser).', { count: indexed }));
                 if ((packWebFiles && platform === 'web') || packOnline) {
-                    logInfo('Packing files into archives...');
+                    logInfo(phrase('Packing files into archives...'));
                     const packed = webPack.packGame(browserDir);
                     if (packed) {
-                        logGood(webPack.describe(packed));
-                        logInfo(`The build is now ${webFileIndex.listFiles(browserDir).length} files. It needs a browser that allows service workers (any current one, outside private windows).`);
+                        logGood(webPack.describePhrase(packed));
+                        logInfo(phrase('The build is now {count} files. It needs a browser that allows service workers (any current one, outside private windows).', { count: webFileIndex.listFiles(browserDir).length }));
                     }
                 }
-                if (platform !== 'online') for (const warning of webFileIndex.storefrontWarnings(platformOutDir)) logWarn(warning);
+                if (platform !== 'online') for (const warning of webFileIndex.storefrontWarningPhrases(platformOutDir)) logWarn(warning);
                 if (packOnline) {
-                    logGood(onlineSync.describe(onlineSync.syncFolder(browserDir, platformOutDir, { full: !!online.full, trustExisting: !!online.trustExisting })));
+                    logGood(onlineSync.describePhrase(onlineSync.syncFolder(browserDir, platformOutDir, { full: !!online.full, trustExisting: !!online.trustExisting })));
                     fs.rmSync(browserDir, { recursive: true, force: true });
                 }
                 if (platform === 'online') {
@@ -737,13 +764,16 @@ async function installProprietaryCodec(platform, runtimeRoot, runtimeVersion, pr
                         // The admin page in the colours the author works in (online-theme.cjs).
                         theme: online.theme || '',
                     });
-                    logGood(written.newSecret ? 'Online server written, with a new secret.' : 'Online server updated; players stay signed in.');
-                    if (written.grids) logGood(`Walls of ${written.grids} maps given to the server.`);
-                    if (online.address) logGood(`Players can open ${online.address}`);
-                    if (written.adminKey) logBlue(`Server admin page: ${online.address || ''}/reactor-online/admin.php  Password: ${written.adminKey}  (saved only on the server, in reactor-online/config.php)`);
-                    if (/^http:\/\//i.test(online.address || '')) logWarn('This address is not https, so passwords would travel unprotected. Use https before opening accounts.');
+                    logGood(phrase(written.newSecret ? 'Online server written, with a new secret.' : 'Online server updated; players stay signed in.'));
+                    if (written.grids) logGood(phrase('Walls of {count} maps given to the server.', { count: written.grids }));
+                    if (online.address) logGood(phrase('Players can open {address}', { address: online.address }));
+                    if (written.adminKey) {
+                        logBlue(phrase('Server admin page: {page}  Password: {password}  (saved only on the server, in reactor-online/config.php)',
+                            { page: `${online.address || ''}/reactor-online/admin.php`, password: written.adminKey }));
+                    }
+                    if (/^http:\/\//i.test(online.address || '')) logWarn(phrase('This address is not https, so passwords would travel unprotected. Use https before opening accounts.'));
                 }
-                progress(Math.round(pRename), 'Finalizing...');
+                progress(Math.round(pRename), phrase('Finalizing...'));
             } else {
                 // ── Get NW.js runtime ───────────────────────────────
                 const bundledDir = bundledDirs[nwPlatform];
@@ -756,7 +786,7 @@ async function installProprietaryCodec(platform, runtimeRoot, runtimeVersion, pr
                 const hasBundledRuntime = Boolean(localRuntimeRoot &&
                     (localRuntimeArch === 'x64' || localRuntimeArch === 'universal'));
                 if (localRuntimeRoot && !hasBundledRuntime) {
-                    logWarn(`Ignoring local ${label} runtime: expected x64 executable, detected ${localRuntimeArch || 'unknown'}.`);
+                    logWarn(phrase('Ignoring local {platform} runtime: expected x64 executable, detected {arch}.', { platform: label, arch: localRuntimeArch || phrase('unknown') }));
                 }
                 const requiresSelectedVersion = nwVersionPolicy === 'exact' || nwVersionPolicy === 'editor';
                 if (requiresSelectedVersion) await ensureNwVersion();
@@ -772,8 +802,8 @@ async function installProprietaryCodec(platform, runtimeRoot, runtimeVersion, pr
                 if (runtimeSource === 'bundled' && canUseBundled) {
                     // Copy the local NW.js runtime before applying optional codec overlays.
                     const sourceDir = bundledDir || packagedDir;
-                    logInfo(`Copying bundled NW.js runtime (${sourceDir})...`);
-                    progress(Math.round(pRuntime + platformShare * 0.1), 'Copying NW.js runtime...');
+                    logInfo(phrase('Copying bundled NW.js runtime ({path})...', { path: sourceDir }));
+                    progress(Math.round(pRuntime + platformShare * 0.1), phrase('Copying NW.js runtime...'));
                     if (bundledDir) copyDirRecursive(bundledDir, platformOutDir);
                     else nwRuntime.copyPackagedFlatRuntime(packagedDir, platformOutDir);
                     if (localRuntimeVersion) {
@@ -781,18 +811,18 @@ async function installProprietaryCodec(platform, runtimeRoot, runtimeVersion, pr
                             version: localRuntimeVersion, edition: 'normal', platform: nwPlatform, arch: 'x64',
                         });
                     }
-                    logGood('NW.js runtime copied.');
-                    progress(Math.round(pCopy), 'NW.js runtime copied');
+                    logGood(phrase('NW.js runtime copied.'));
+                    progress(Math.round(pCopy), phrase('NW.js runtime copied'));
                     if (includeProprietaryCodecs) {
                         await installProprietaryCodec(nwPlatform, platformOutDir, localRuntimeVersion,
                             Math.round(pCopy), 0);
                     }
                 } else {
                     if (runtimeSource === 'bundled') {
-                        if (localIsSdk) logInfo(`Bundled NW.js for ${label} is the SDK build; a game ships the normal build, from the cache or dl.nwjs.io.`);
+                        if (localIsSdk) logInfo(phrase('Bundled NW.js for {platform} is the SDK build; a game ships the normal build, from the cache or dl.nwjs.io.', { platform: label }));
                         else logWarn(hasBundledRuntime
-                            ? `Bundled NW.js cannot satisfy the selected version/codec policy for ${label}; using the exact official runtime/cache.`
-                            : `Bundled NW.js not found for ${label} — falling back to download`);
+                            ? phrase('Bundled NW.js cannot satisfy the selected version/codec policy for {platform}; using the exact official runtime/cache.', { platform: label })
+                            : phrase('Bundled NW.js not found for {platform} — falling back to download', { platform: label }));
                     }
                     // Download NW.js for the target platform
                     await ensureNwVersion();
@@ -804,14 +834,14 @@ async function installProprietaryCodec(platform, runtimeRoot, runtimeVersion, pr
                         ? nwRuntime.findVerifiedCachedFile(cacheCandidates, archiveName, trustedHash, logWarn)
                         : nwRuntime.findCachedFile(cacheCandidates, archiveName);
                     if (!releaseBuild) {
-                        logWarn(`Developer build: ${archiveName} is not authenticated by a trusted hash manifest.`);
+                        logWarn(phrase('Developer build: {file} is not authenticated by a trusted hash manifest.', { file: archiveName }));
                     }
 
                     if (!archivePath) {
                         const downloadCacheDir = nwRuntime.writableCacheDirectory(cacheCandidates);
                         archivePath = path.join(downloadCacheDir, archiveName);
                         const url = `https://dl.nwjs.io/v${nwVersion}/${archiveName}`;
-                        logInfo(`Downloading NW.js for ${label}...`);
+                        logInfo(phrase('Downloading NW.js for {platform}...', { platform: label }));
                         logDim(`  ${url}`);
                         // Download gets pRuntime → pCopy range for progress
                         await downloadFile(url, archivePath, Math.round(pRuntime), Math.round(platformShare * 0.5));
@@ -823,14 +853,14 @@ async function installProprietaryCodec(platform, runtimeRoot, runtimeVersion, pr
                                 throw error;
                             }
                         }
-                        logGood('Download complete.');
+                        logGood(phrase('Download complete.'));
                     } else {
-                        logInfo(`Using cached NW.js: ${archivePath}`);
+                        logInfo(phrase('Using cached NW.js: {path}', { path: archivePath }));
                     }
 
                     // Extract
-                    logInfo('Extracting NW.js...');
-                    progress(Math.round(pRuntime + platformShare * 0.5), 'Extracting NW.js...');
+                    logInfo(phrase('Extracting NW.js...'));
+                    progress(Math.round(pRuntime + platformShare * 0.5), phrase('Extracting NW.js...'));
                     const extractDir = path.join(os.tmpdir(), `rpgreactor-nw-extract-${process.pid}-${threadId}-${Date.now()}`);
                     fs.mkdirSync(extractDir, { recursive: true });
 
@@ -848,8 +878,8 @@ async function installProprietaryCodec(platform, runtimeRoot, runtimeVersion, pr
                         nwRuntime.writeRuntimeMarker(platformOutDir, {
                             version: nwVersion, edition: 'normal', platform: nwPlatform, arch: 'x64',
                         });
-                        logGood('Extraction complete.');
-                        progress(Math.round(pCopy), 'Extraction complete');
+                        logGood(phrase('Extraction complete.'));
+                        progress(Math.round(pCopy), phrase('Extraction complete'));
                     } finally {
                         fs.rmSync(extractDir, { recursive: true, force: true });
                     }
@@ -863,7 +893,7 @@ async function installProprietaryCodec(platform, runtimeRoot, runtimeVersion, pr
                     const localeResult = nwRuntime.pruneDesktopLocales(
                         platformOutDir, nwPlatform, runtimeLocales, logWarn);
                     if (localeResult.filtered) {
-                        logGood(`Runtime locales filtered (${localeResult.removed} files/directories removed).`);
+                        logGood(phrase('Runtime locales filtered ({count} files/directories removed).', { count: localeResult.removed }));
                     }
                 }
 
@@ -877,24 +907,24 @@ async function installProprietaryCodec(platform, runtimeRoot, runtimeVersion, pr
                     appDest = path.join(platformOutDir, 'package.nw');
                 }
 
-                logInfo('Copying game files...');
-                progress(Math.round(pCopy), 'Copying game files...');
+                logInfo(phrase('Copying game files...'));
+                progress(Math.round(pCopy), phrase('Copying game files...'));
                 copyDirRecursive(stagingDir, appDest);
-                logGood('Game files copied.');
+                logGood(phrase('Game files copied.'));
                 // ── Steam (Database > Steam) ────────────────────────
                 const steamAdded = steamworksForGame(stagingDir, appDest, nwPlatform);
-                if (steamAdded) logGood(`Steam: steamworks.js for ${label} added (App ID ${steamAdded.appId}).`);
-                progress(Math.round(pRename), 'Finalizing...');
+                if (steamAdded) logGood(phrase('Steam: steamworks.js for {platform} added (App ID {appId}).', { platform: label, appId: steamAdded.appId }));
+                progress(Math.round(pRename), phrase('Finalizing...'));
 
                 // ── Rename executable ───────────────────────────────
-                logInfo('Renaming executable...');
+                logInfo(phrase('Renaming executable...'));
                 if (nwPlatform === 'linux') {
                     const oldExe = path.join(platformOutDir, 'nw');
                     const newExe = path.join(platformOutDir, 'Game');
                     if (fs.existsSync(oldExe)) {
                         fs.renameSync(oldExe, newExe);
                         fs.chmodSync(newExe, '755');
-                        logInfo('  Executable: Game');
+                        logInfo(phrase('  Executable: {file}', { file: 'Game' }));
                     }
 
                     // Create simple launcher script
@@ -906,24 +936,24 @@ async function installProprietaryCodec(platform, runtimeRoot, runtimeVersion, pr
                         '',
                     ].join('\n'));
                     fs.chmodSync(launcherPath, '755');
-                    logInfo('  Launcher: Game.sh');
+                    logInfo(phrase('  Launcher: {file}', { file: 'Game.sh' }));
                 } else if (nwPlatform === 'win') {
                     const oldExe = path.join(platformOutDir, 'nw.exe');
                     const newExe = path.join(platformOutDir, 'Game.exe');
                     if (fs.existsSync(oldExe)) {
                         fs.renameSync(oldExe, newExe);
-                        logInfo('  Executable: Game.exe');
+                        logInfo(phrase('  Executable: {file}', { file: 'Game.exe' }));
                     }
                 } else if (nwPlatform === 'osx') {
                     const oldApp = path.join(platformOutDir, 'nwjs.app');
                     const newApp = path.join(platformOutDir, 'Game.app');
                     if (fs.existsSync(oldApp)) {
                         fs.renameSync(oldApp, newApp);
-                        logInfo('  App bundle: Game.app');
+                        logInfo(phrase('  App bundle: {file}', { file: 'Game.app' }));
                     }
                     const bundleId = gameIdentity.macBundleId(pkg.name, gameTitle);
                     if (gameIdentity.applyMacGameIdentity(newApp, { name: gameTitle, bundleId, version: pkg.version })) {
-                        logInfo(`  Bundle: ${gameTitle} (${bundleId})`);
+                        logInfo(phrase('  Bundle: {title} ({bundleId})', { title: gameTitle, bundleId }));
                     }
                 }
 
@@ -944,24 +974,24 @@ async function installProprietaryCodec(platform, runtimeRoot, runtimeVersion, pr
                             let icoBuf;
                             if (fs.existsSync(icoPath)) {
                                 icoBuf = fs.readFileSync(icoPath);
-                                logInfo('  [icon] Using existing icon.ico');
+                                logInfo(phrase('  [icon] Using existing icon.ico'));
                             } else {
                                 icoBuf = iconHelpers.createIcoFromPng(iconPng);
-                                logInfo('  [icon] Generated icon.ico from icon.png');
+                                logInfo(phrase('  [icon] Generated icon.ico from icon.png'));
                             }
                             iconHelpers.embedExeIcon(exePath, icoBuf, logInfo);
                         }
                     }
                 } else {
-                    logDim('  No icon/icon.png found — using default NW.js icon');
+                    logDim(phrase('  No icon/icon.png found — using default NW.js icon'));
                 }
 
                 if (nwPlatform === 'linux' && createLinuxAppImage) {
                     const fallbackIcon = path.join(appRoot, 'images', 'icon.png');
                     const appImageIcon = fs.existsSync(iconPngPath) ? iconPngPath : fallbackIcon;
                     const outputPath = path.join(outputDir, `${safeFolderName}-linux-x64.AppImage`);
-                    logInfo('Creating Linux AppImage...');
-                    progress(Math.round(pRename), 'Creating Linux AppImage...');
+                    logInfo(phrase('Creating Linux AppImage...'));
+                    progress(Math.round(pRename), phrase('Creating Linux AppImage...'));
                     const result = await appImage.createAppImage({
                         sourceDir: platformOutDir,
                         outputPath,
@@ -985,28 +1015,28 @@ async function installProprietaryCodec(platform, runtimeRoot, runtimeVersion, pr
                         toolPath: appImageToolPath,
                         runtimePath: appImageRuntimePath,
                     });
-                    logGood(`Created: ${path.basename(result.outputPath)}`);
+                    logGood(phrase('Created: {file}', { file: path.basename(result.outputPath) }));
                     logDim(`  SHA-256: ${result.sha256}`);
                 }
             }
 
             const pEnd = pBase + platformShare;
-            progress(Math.round(pEnd), `${label} build complete`);
-            logGood(`Build for ${label} complete!`);
+            progress(Math.round(pEnd), phrase('{platform} build complete', { platform: label }));
+            logGood(phrase('Build for {platform} complete!', { platform: label }));
             logInfo(`  ${platformOutDir}`);
             logInfo('');
         }
 
-        progress(100, 'Build complete!');
+        progress(100, phrase('Build complete!'));
         logBlue('========================================');
-        logGood('All builds completed successfully!');
+        logGood(phrase('All builds completed successfully!'));
         logBlue('========================================');
 
     } finally {
         // Clean up staging
-        logDim('Cleaning up staging...');
+        logDim(phrase('Cleaning up staging...'));
         try { fs.rmSync(stagingDir, { recursive: true, force: true }); } catch {}
-        logDim('Done.');
+        logDim(phrase('Done.'));
     }
 
 })().then(() => {
@@ -1014,7 +1044,7 @@ async function installProprietaryCodec(platform, runtimeRoot, runtimeVersion, pr
 }).catch((err) => {
     logError('');
     logError('========================================');
-    logError('Build failed!');
+    logError(phrase('Build failed!'));
     logError('========================================');
     logError(String(err.message || err));
     if (err.stack) logError(err.stack);

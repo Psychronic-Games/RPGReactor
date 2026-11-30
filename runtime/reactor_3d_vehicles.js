@@ -102,7 +102,7 @@
         camera: { speedDistance: [0, 200], speedFov: [0, 40], lookAhead: [0, 12], minDistance: [0, 60] }
     });
     const RECORD_KEYS = freeze(["id", "name", "note", "classId", "initialLevel", "equips", "traits", "learnings", "ridable", "graphic3d", "medium", "turnsInPlace", "leans", "walks", "passability", "kind", "prompt", "model", "sheet", "rider", "encounters", "handling", "body", "sounds", "bgm", "camera", "flight"]);
-    const MODEL_KEYS = freeze(["name", "file", "ext", "size", "scale", "variant", "texture", "offset"]);
+    const MODEL_KEYS = freeze(["name", "file", "ext", "size", "scale", "variant", "texture", "offset", "faces"]);
     const SOUND_KEYS = freeze(["engine", "engineRate", "idle", "accelerate", "slowdown", "start", "stop", "bump", "land", "scrape", "skid"]);
     /** Keys later versions read; this one notes them and reads none. */
     const RESERVED_KEYS = freeze(["onBoard", "onLeave", "fire", "battle"]);
@@ -116,6 +116,20 @@
 
     const types = new WeakMap();
     const typeNotesOf = new WeakMap();
+    /**
+     * A flying type's flight: `height` over the ground where the camera looks down on it (Jump and Dash change it);
+     * with the camera behind it, `free` flight (on unless false; off by default for the airship, which keeps its height) up to `ceiling` tiles over the ground, Down pulling
+     * the nose up unless `invertPitch`, at `pitchRate` and `rollRate` degrees a second, rising and sinking at `climb`
+     * tiles a second while it hovers.
+     */
+    function flightOf(raw, kindName) {
+        const own = isObject(raw) ? raw : {};
+        const number = (value, low, high, fallback) => finite(value) ? Math.max(low, Math.min(high, value)) : fallback;
+        return { height: number(own.height, 0, 99, 3), free: typeof own.free === "boolean" ? own.free : kindName !== "airship", ceiling: number(own.ceiling, 5, 500, 60),
+            pitchRate: number(own.pitchRate, 10, 360, 90), rollRate: number(own.rollRate, 10, 720, 200),
+            climb: number(own.climb, 0.5, 40, 6), invertPitch: own.invertPitch === true };
+    }
+
     /** The row of a kind by its name; null for a name the table does not hold. */
     const kindRow = name => own(KINDS, name) ? KINDS[name] : null;
     const meant = (name, path) => own(MEANT, name) && MEANT[name] !== path ? MEANT[name] : "";
@@ -191,6 +205,15 @@
             if (typeof raw.variant === "string" && raw.variant) model.variant = raw.variant;
             if (typeof raw.texture === "string" && raw.texture) model.texture = raw.texture;
             if (Array.isArray(raw.offset) && raw.offset.length === 3 && raw.offset.every(finite)) model.offset = raw.offset.slice();
+            // The front, back and sides marked on the model in the Database: the front they give wins over the model file's.
+            if (isObject(raw.faces)) {
+                const faces = {};
+                for (const side of ["front", "back", "left", "right"]) {
+                    const point = raw.faces[side];
+                    if (Array.isArray(point) && point.length >= 3 && finite(point[0]) && finite(point[1]) && finite(point[2])) faces[side] = [point[0], point[1], point[2]];
+                }
+                if (Object.keys(faces).length) model.faces = faces;
+            }
             if (notes) for (const name of Object.keys(raw)) {
                 if (MODEL_KEYS.indexOf(name) < 0) notes.push({ key: "unknownKey", level: "fix", args: { key: "model." + name, meant: "" } });
             }
@@ -223,7 +246,7 @@
             medium: ["ground", "water", "air"].includes(source.medium) ? source.medium : base.medium,
             turnsInPlace: typeof source.turnsInPlace === "boolean" ? source.turnsInPlace : base.turnsInPlace,
             leans: typeof source.leans === "boolean" ? source.leans : base.leans, walks: typeof source.walks === "boolean" ? source.walks : base.walks,
-            passability: source.passability === "ship" ? "ship" : "boat", flight: { height: Math.max(0, Math.min(99, finite(source.flight && source.flight.height) ? source.flight.height : 3)) },
+            passability: source.passability === "ship" ? "ship" : "boat", flight: flightOf(source.flight, kindName),
             played, arrives: base.arrives, promptTerm: base.prompt, leaveTerm: base.leave, posture: base.posture, stance: base.stance,
             model,
             sheet: { characterName: typeof sheet.characterName === "string" ? sheet.characterName : "",
@@ -862,7 +885,7 @@
     }
 
     const blocks = new WeakMap();
-    const BLOCK_KEYS = ["forward", "stand", "wheels", "controls", "seats", "tracks"];
+    const BLOCK_KEYS = ["forward", "stand", "wheels", "controls", "seats", "tracks", "hardpoints"];
     // The `vehicle` object a sidecar carries, or the object itself when it is one; null when it has none.
     function blockSource(json) {
         if (!isObject(json)) return null;
@@ -891,8 +914,18 @@
     function normalize(source, box, kindName, json) {
         const base = kindRow(kindName) || KINDS.motorcycle;
         const said = Array.isArray(source && source.guessed) ? source.guessed : [];
-        const block = { forward: "", f: null, left: null, stand: null, wheels: [], controls: [], seats: [], tracks: [],
+        const block = { forward: "", f: null, left: null, stand: null, wheels: [], controls: [], seats: [], tracks: [], hardpoints: [],
             guessed: { forward: false, wheels: false, controls: false, seats: false }, problems: [] };
+        // Hardpoints: where an equipment slot's weapon is mounted and fires from, `{ slot, at }` in model space (`slot`
+        // an index into the vehicle class's equipment slots; none, the vehicle's weapons in turn). The `guns` list
+        // of a model saved before is read as hardpoints with no slot.
+        const points = source && Array.isArray(source.hardpoints) ? source.hardpoints : source && Array.isArray(source.guns) ? source.guns : [];
+        for (const raw of points) {
+            const at = Array.isArray(raw) ? raw : isObject(raw) ? raw.at : null;
+            if (!Array.isArray(at) || at.length < 3 || !at.every(finite) || block.hardpoints.length >= 16) continue;
+            const slot = isObject(raw) && Number.isInteger(raw.slot) && raw.slot >= 0 && raw.slot < 32 ? raw.slot : -1;
+            block.hardpoints.push({ slot, at: [at[0], at[1], at[2]] });
+        }
         // The front: the file's. With none it is the positive end of the longer side until an instance of the
         // model is bound, which looks for it (`frontOpen`).
         let f = source ? forwardVector(source.forward) : null;
@@ -1065,6 +1098,7 @@
         block.seats.forEach((seat, s) => { for (const name of POINTS) if (seat[name]) names.push("ride." + s + "." + name); });
         block.wheels.forEach((wheel, w) => { if (wheel.at) names.push("wheel." + w); });
         block.controls.forEach((control, c) => { if (control.at) names.push("control." + c); });
+        (block.hardpoints || []).forEach((point, h) => names.push("hard." + h));
         return names;
     }
     // A block's points as landmarks: model space, each naming the part it rides.
@@ -1075,6 +1109,7 @@
         block.wheels.forEach((wheel, w) => { if (wheel.at) out["wheel." + w] = { part: wheel.part, offset: wheel.at.slice(), space: "model" }; });
         // A control's line belongs to the body, not to the part that turns about it.
         block.controls.forEach((control, c) => { if (control.at) out["control." + c] = { part: "", offset: control.at.slice(), space: "model" }; });
+        (block.hardpoints || []).forEach((point, h) => { out["hard." + h] = { part: "", offset: point.at.slice(), space: "model" }; });
         return out;
     }
 
@@ -1267,8 +1302,12 @@
             return block;
         }
         if (!kindName) return null;
-        // Read from the bare box: the binder looks for the front itself, by the model's name.
-        return bind(object, read(null, boxFrom(boxOf(object)), kindName), null, key);
+        // Not bound yet (the editor's preview of a vehicle): its own file's block, as the game binds it, where the
+        // model carries its sidecar; else read from the bare box, and the binder looks for the front itself, by the
+        // model's name. (Read from the box alone, the editor turned Shuttle One tail first: its box guessed the front
+        // the file names the back.)
+        const sidecar = object.userData && object.userData.reactorSidecar && typeof object.userData.reactorSidecar === "object" ? object.userData.reactorSidecar : null;
+        return bind(object, read(sidecar && isObject(sidecar.vehicle) ? sidecar : null, boxFrom(boxOf(object)), kindName), null, key);
     }
     // An instance bound for one kind, asked for as another: what was guessed for the first kind (a seat, a steering
     // line, a front that was looked for) is guessed again and bound again. What the file wrote stands. The block is
@@ -1504,6 +1543,13 @@
         const base = baseTurn(draw, spec, block, draw.base);
         attitude(object.quaternion, yaw, num(character._rrPitch) + draw.nod, lean, base);
         object.position.y = draw.y;
+        // In free flight it turns about its middle, `_rrFlyLift` over its keel: rolled over, it stays where it flew.
+        const lift = num(character._rrFlyLift);
+        if (lift > 0) {
+            const s = scratch();
+            s.v.set(0, 1, 0).applyQuaternion(object.quaternion);
+            object.position.x -= s.v.x * lift; object.position.y += lift - s.v.y * lift; object.position.z -= s.v.z * lift;
+        }
     }
 
     // The rider's place on the seat: the rider's file's, when it is loaded; else the seat point with the vehicle's
@@ -1655,6 +1701,13 @@
             turned.travel = finite(rolled) && Math.abs(rolled) < 8 ? rolled : 0;
             turned.travelWas = travel;
             now.push(vehicleHolder);
+            const riderHolder = instances.get(R.modelInstanceKey ? R.modelInstanceKey(follower) : "") || null;
+            if (riderHolder) { attach(riderHolder, true); now.push(riderHolder); }
+        }
+        // The followers seated in the leader's vehicle as its passengers (`_rrPassenger`): their motion is the riding one too.
+        if (followers && instances && player._rrRide) for (let i = 0; i < followers.length; i++) {
+            const follower = followers[i];
+            if (!(follower._rrPassenger > 0) || follower._rrSeated || !follower._rrAboard) continue;
             const riderHolder = instances.get(R.modelInstanceKey ? R.modelInstanceKey(follower) : "") || null;
             if (riderHolder) { attach(riderHolder, true); now.push(riderHolder); }
         }

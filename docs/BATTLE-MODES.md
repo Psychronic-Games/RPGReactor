@@ -1,47 +1,84 @@
 # Battle modes
 
-A battle is **Classic** (the separate battle screen: front or side view, turn or time progress, battlebacks or a Battle Room) or happens **on the map**: Tactical, Action or First Person. On-map battles keep the map and its events running; every unit is a character on the map carrying a Database battler. The design and the phases still to come are in [DESIGN-BATTLE-MODES.md](DESIGN-BATTLE-MODES.md).
+RPG Reactor has two kinds of battle. **Classic** is the separate battle screen of RPG Maker: front or side view, turn-based or time progress, with battlebacks or a Battle Room. **Tactical**, **Action** and **First Person** battles happen on the map itself, with its events still running. This page covers choosing a mode, setting up a battle on the map, and everything on-map battles read from the Database, events and plugins.
 
-What works today: the mode switch, units, damage, skills, items and states through the stock battle math, outcomes into Battle Processing's branches and the rewards, hooks, saving mid-battle, and **Tactical**, **Action** and **First Person** battles played by the player on 2D and 3D maps (below).
+| Mode | Where | How it plays |
+| --- | --- | --- |
+| Classic | The battle screen; the map stops | Battle command windows, turn-based or time progress |
+| Tactical | The map | Turns on a grid: move, then act |
+| Action | The map | Real time: walk, attack, dodge, guard |
+| First Person | The map | Action seen through the leader's eyes |
+
+In an on-map battle every unit is a character on the map with a Database battler behind it. Damage, skills, items, states, rewards and the If Win / If Escape / If Lose branches use the stock battle rules, so the same Database works in every mode. A game can use all four modes and switch between them. On-map battles save and load mid-battle.
+
+For how Classic battles look (Battle Rooms, cameras, Action Sequences), see [Battle presentation](BATTLE-PRESENTATION.md). For where battle modes are heading, see [Battle modes: design notes](DESIGN-BATTLE-MODES.md).
 
 ## Choosing the mode
 
-| Where | Set by | Data |
+Set the mode for the whole game, then override it where you need to:
+
+| Where | Set in | Stored as |
 | --- | --- | --- |
-| The game | Database › System 1 › Battles | `System.json › reactorBattle: { mode, turns }` |
-| A map | a 3D map's sidecar, or a note tag on any map | `MapNNN.r3d.json › battle: { mode }`, `<battle mode: tactical>` |
-| A troop | the troop record | `Troops.json › [id].reactorBattle: { mode }` |
-| During play | the **Change Battle Mode** command (the whole game, this map, or the next battle) | `$gameSystem._rrBattle` (saved) |
+| The game | **Database › System 1 › Battles › Battle mode** | `System.json › reactorBattle.mode` |
+| A map | **Battle Setup › Battle mode**, or a note tag on the map | `<battle mode: tactical>` in the map's Note; a 3D map's `MapNNN.r3d.json › battle.mode` |
+| A troop | **Database › Troops › Battle Mode** | `Troops.json › [id].reactorBattle.mode` |
+| During play | The **Change Battle Mode** command (the whole game, this map, or the next battle) | `$gameSystem._rrBattle` (saved with the game) |
 
-The first that names a mode wins: the next-battle command, the troop, the map (a command for this map, then the map's own: its Note tag, else its sidecar), the game (a command, then System). Unset everywhere, battles are Classic, and so is every battle while Database › Reactor Features › **On-Map Battles** is off. `mode` is `classic`, `tactical`, `action` or `firstPerson`; `turns` is `team` (allies, then enemies) or `initiative` (everyone by AGI).
+The mode is one of `classic`, `tactical`, `action` or `firstPerson`. The first place that names a mode wins, in this order:
 
-Battle Processing and random encounters on a map whose mode is on the map fight there; If Win / If Escape / If Lose follow the result.
+1. The next-battle setting of a Change Battle Mode command.
+2. The troop's mode.
+3. This map: a Change Battle Mode command for this map, then the map's Note tag, then its 3D sidecar.
+4. The game: a Change Battle Mode command for the whole game, then **Database › System 1**.
+5. Otherwise, Classic.
 
-## A tactical battle in five steps
+When **Database › Reactor Features › On-Map Battles** is off, every battle is Classic.
 
-1. Database › System 1 › Battles: choose **Tactical**.
-2. Click **Save and open Battle Setup** there (it saves and closes the Database; a map must be open), or in Event mode right-click a tile › Battle Setup.
-3. Pick **Enemy** and a record, then click empty tiles. Do the same under **Ally** for allies who join only this battle; the party fights without being placed.
-4. Choose when the battle starts and its goal, click **Place battle start**, then a tile.
-5. Click **Test battle** (`fight` on the game's launch line starts in the game's own on-map mode; `fightmode=<mode>` names one).
+Battle Processing and random encounters on a map whose mode is on-map fight on the map. If Win, If Escape and If Lose follow the result as usual.
 
-While Battle Setup is open the units stand on the map as their models or characters, colored by side, with a faint preview under the pointer. R (or the card's arrows) turns the selected unit, drag moves it, right-click removes it; each is one undo step. A placed unit has no model of its own and wears whatever its Database record is bound to, in the editor and the game, on 2D and 3D maps.
+## Setting up a battle on the map
 
-Skills, items and weapons work untouched. To change its target distance or affected area, open its **Combat** section, **Targeting**; the grid previews Tactical targeting. Move range and Climb are under **Tactical Battles** for actors, classes and enemies; weapons, armor and states can add to them. AI behavior and an enemy's picture on the map are under **Behavior**, since Action and First Person battles use them too. The settings are stored in the record itself ([A record's battle settings](#a-records-battle-settings)).
+**Battle Setup** is a card beside the map where you place units by clicking and choose when the battle starts. To set up a first battle:
 
-## An action battle in five steps
+1. Open **Database › System 1 › Battles** and choose **Tactical**, **Action** or **First Person** as the **Battle mode**.
+2. Click **Save and open Battle Setup**. This saves and closes the Database, so a map must be open. You can also right-click a tile in Event mode and choose **Battle Setup**.
+3. In the card, choose **Enemies**, click an enemy, then click empty tiles on the map. Choose **Ally** to place allies who fight beside the party, or **Bystander** for a unit on neither side. You do not place the party: it fights where it stands.
+4. Under **Starts**, choose when the battle begins (see [How a battle starts](#how-a-battle-starts)).
+5. Click **Play this battle**. The editor saves the project and starts a new game on this map, title skipped, with the party where the battle would begin. The map's own rule then starts the battle.
 
-1. Database › System 1 › Battles: choose **Action** (or **First Person**).
-2. Click **Save and open Battle Setup** there (it saves and closes the Database; a map must be open), or in Event mode right-click a tile › Battle Setup.
-3. Pick **Enemy** and a record, then click empty tiles. The party fights without being placed.
-4. Choose when the battle starts and its goal, click **Place battle start**, then a tile. Or skip the start: Map Properties › Battle › **Battle on sight** starts it when the party comes within that many tiles of an enemy it can see.
-5. Click **Test battle**. Left button (F) attacks, right button (G) aims, C dodges, V guards, R reloads.
+While Battle Setup is open, placed units stand on the map as their models or characters, colored by side, with a faint preview under the pointer. **R** (or the card's facing arrows) turns the selected unit, dragging moves it, right-click removes it, and **Esc** stops placing. Each change is one undo step. The line at the foot of the card says whether **Play this battle** will start a battle, with buttons to fix what stands in the way.
 
-Weapons work untouched: what a weapon is comes from its type's name. To change it, open the weapon's **Action and First Person Battles** card: what it fires, attack rate, magazine, reload and spread for a gun, combo for a blade. Skills and items set their hotbar cooldown there. The settings are stored in the record itself ([A record's battle settings](#a-records-battle-settings)).
+A placed unit is an ordinary event with its **In battle** row filled in (see [Units](#units)). It has no picture of its own: it wears whatever its Database record is bound to, in the editor and in the game, on 2D and 3D maps.
+
+Skills, items and weapons work as they are. To tune them for on-map battles, open their **Combat** section (see [A record's battle settings](#a-records-battle-settings)).
+
+## How a battle starts
+
+A map starts its battle by itself in one of three ways. Set it in **Battle Setup › Starts**, which writes a tag in the map's Note:
+
+| Starts | Note tag | What happens |
+| --- | --- | --- |
+| When the party comes near | `<battle trigger: N>` | The battle starts when the leader comes within N tiles (1 to 50) of an enemy unit it can see. |
+| When the map opens | `<battle trigger: open>` | The battle starts as soon as the party is on the map, once per visit, against every unit on it. |
+| When an event says so | `<battle trigger: 0>` | The map never starts a battle itself. Its events do, with **Start Battle on Map** or Battle Processing. |
+
+With no tag, a map starts its battle when the party comes within 6 tiles, unless one of its events has a Start Battle on Map command. Then it waits for its events. A 3D map's sidecar (`battle.trigger`) is read only when the Note has no trigger tag.
+
+**Who fights.** A unit joins when it stands within the start distance of a party member who can see it. Any unit within 3 tiles of a unit that joins comes with it, so a group is fought whole. Units that come into range while the battle runs join it.
+
+**The map's own battle.** A battle the map starts has the goal Defeat every enemy and can be escaped. Losing it is Game Over unless the map's Note has `<battle lose: continue>`.
+
+**When a battle waits.** The map does not start a battle while an event runs, a message is open, the party is transferring, in a vehicle, in the air, swimming or moved by a route, or while encounters are disabled. It also waits after a battle: the enemies that were in it start nothing until the leader has once been out of their reach. A map does not start an Action or First Person battle by itself while the player is using touch.
+
+**On a Classic map.** Placed enemies work there too. Walking up to them opens the battle screen against them, as a troop made for that battle (at most eight, the nearest first). Placing enemies never changes a map's mode.
+
+**After a battle.** Enemies placed on the map that fell in a battle that was not lost stay off the map when it is entered again, in every mode. To bring one back, tick **Comes back** on the event's In battle row, or on its enemy (**Database › Enemies › Combat › Behavior**). The event's setting wins over the enemy's.
+
+**Leaving the map.** Transfer Player to another spot on the same map keeps the battle, each party member on its own cell. A transfer to another map ends the battle as an escape, unless it was started with **Start Battle on Map** set to keep it. A kept battle ends as an escape when another battle starts.
 
 ## A record's battle settings
 
-Each record page has one **Combat** section, with these groups:
+Each record page in the Database has one **Combat** section, with these groups:
 
 | Group | Settings | Records |
 | --- | --- | --- |
@@ -49,17 +86,40 @@ Each record page has one **Combat** section, with these groups:
 | **Tactical Battles** | Move range per turn and Climb; movement bonuses and penalties | Actors, classes and enemies; weapons, armor and states |
 | **Action and First Person Battles** | Projectile, attack rate, magazine, reload, spread and combo; hotbar cooldown | Weapons; skills and items |
 
-Each group's **Automatic** button resets only its own fields. The section opens when the project fights in a way one of its groups is for, or when the record sets a value in it; folded, its title line says what the record sets. A fold chosen by hand is remembered.
+Each group's **Automatic** button resets only that group's fields. The section opens by itself when the project fights in a way one of its groups is for, or when the record sets a value in it. Folded, its title line says what the record sets. If you fold or open it by hand, the editor remembers.
 
-**Target range** is the distance at which a target can be selected, with minimum and maximum values in tiles. Attack and physical skills can **Uses equipped weapon’s range**; the Database shows that as one choice, since each actor may equip a different weapon. Choose **Custom range** to enter distances; choosing weapon range again clears only the range override.
+### Targeting
 
-**Area of effect** sets the shape of the affected area. Scope on the skill or item selects who can be affected. A circle, square or cross has a **Radius** in tiles; a line or cone has a **Length**. Single-target, user-only and whole-side effects have no size field. Editing a default radius or length creates an area override directly. Physical skills can also inherit the weapon’s area. The Automatic option shows the actual default, even while a custom shape is selected.
+**Target range** is how far away a target can be, as a minimum and maximum in tiles. Attack and physical skills can choose **Uses equipped weapon's range**: each actor may hold a different weapon, so the Database shows it as one choice. Choose **Custom range** to enter distances. Choosing the weapon's range again clears only the range override.
 
-The grid is labeled **Tactical targeting preview**. When it inherits weapon settings, it says **Preview without an equipped weapon**; the actor’s equipped weapon supplies the distances and area during play.
+**Area of effect** sets the shape of the area hit. The skill or item's Scope still decides who can be affected.
 
-The targeting grid represents Tactical distances. Action reads the same targeting settings, with ranged reach scaled by 2.5; melee weapons use their Action profile's reach. Tactical Move range and Climb do not set real-time movement speed or the map's physical jump height. Ordinary stats, damage, traits, equipment and Action Sequences remain common to all modes. First Person shares Action's combat rules and changes the view.
+- A circle, square or cross has a **Radius** in tiles.
+- A line or cone has a **Length**.
+- Single-target, user-only and whole-side effects have no size.
 
-A record of the Database keeps its battle settings in `rrBattle`, each key there only while the record sets it. The Database's battle cards write it; a script writes the same object:
+Editing the default radius or length creates an area override. Physical skills can also take the weapon's area. The **Automatic** option shows the real default, even while a custom shape is selected.
+
+The grid in this group is the **Tactical targeting preview**. When the record takes its settings from a weapon, the grid says **Preview without an equipped weapon**: in play, the actor's equipped weapon supplies the distances and area.
+
+The grid shows Tactical distances. Action reads the same targeting settings with ranged reach multiplied by 2.5. Melee weapons use their Action settings' reach. Tactical **Move range** and **Climb** do not set real-time movement speed or the map's jump height. Stats, damage, traits, equipment and Action Sequences are the same in every mode.
+
+### Defaults
+
+Range, area and line of sight come from the record itself, else from the equipped weapon (for Attack and physical skills aimed at enemies), else from these defaults:
+
+| Setting | Default |
+| --- | --- |
+| Move range, Climb | 4, 1 |
+| Attack | Reach 1. Bows, guns, crossbows and launchers 2-5; rifles and cannons 2-7; pistols 1-4. |
+| One enemy | Reach 1-4 |
+| All enemies | Reach 1-4, a circle of 2 |
+| One ally | Reach 0-3 |
+| All allies | A circle of 3 around the user |
+
+### The `rrBattle` object
+
+A record keeps its battle settings in `rrBattle`. A key is there only while the record sets it. The Combat section writes this object, and a script can write the same thing:
 
 ```json
 "rrBattle": {
@@ -75,117 +135,413 @@ A record of the Database keeps its battle settings in `rrBattle`, each key there
 }
 ```
 
-| Key | On | Says |
+| Key | On | Meaning |
 | --- | --- | --- |
-| `range` | skills, items, weapons | reach in tiles; `min` left out is 1 |
-| `area` | skills, items, weapons | `shape`: `self`, `single`, `circle`, `square`, `line`, `cone`, `cross` or `all`; `size` for a circle, square, line, cone or cross |
-| `los` | skills, items, weapons | `false`: needs no line of sight |
-| `move`, `jump` | actors, classes, enemies; weapons, armors, states | Move range and Climb: set on a unit, added (may be negative) by equipment and states |
-| `ai` | actors, enemies | `aggressive`, `ranged` or `support` |
-| `fireRate`, `magazine`, `reload`, `spread`, `combo`, `projectile` | weapons | Action and First Person battles: shots or swings a second, shots in the magazine, seconds to reload, degrees of spread, swings in a combo; `bullet`, `arrow`, `bolt`, `rocket` or `none` |
-| `cooldown` | skills, items | Action and First Person battles: seconds on the hotbar |
-| `character` | enemies | its picture on the map: a character sheet's `name` and the `index` (0 to 7) of the character on it. Without it an enemy stands as the 3D model bound to it, else its battler picture (a creature drawn high over its own shadow stands just over it), else a plain figure in its side's color |
+| `range` | Skills, items, weapons | Reach in tiles. `min` left out is 1. |
+| `area` | Skills, items, weapons | `shape`: `self`, `single`, `circle`, `square`, `line`, `cone`, `cross` or `all`. `size` for a circle, square, line, cone or cross. |
+| `los` | Skills, items, weapons | `false`: needs no line of sight. |
+| `move`, `jump` | Actors, classes, enemies; weapons, armors, states | Move range and Climb. Set on a unit; added (may be negative) by equipment and states. |
+| `ai` | Actors, enemies | `aggressive`, `ranged` or `support`. |
+| `fireRate` | Weapons | Shots or swings per second (Action and First Person). |
+| `magazine` | Weapons | Shots in the magazine. |
+| `reload` | Weapons | Seconds to reload. |
+| `spread` | Weapons | Degrees of spread. |
+| `combo` | Weapons | Swings in a combo. |
+| `projectile` | Weapons | `bullet`, `arrow`, `bolt`, `rocket` or `none`. |
+| `cooldown` | Skills, items | Seconds on the hotbar (Action and First Person). |
+| `character` | Enemies | Its picture on the map: a character sheet's `name` and the `index` (0 to 7) of the character on it. |
 
-In a running game, change a setting by giving the record a new object: `$dataSkills[5].rrBattle = { ...$dataSkills[5].rrBattle, range: { min: 1, max: 3 } }`. A value changed in place (`$dataSkills[5].rrBattle.range.max = 3`) is not seen by a running game.
+An enemy without `character` stands as the 3D model bound to it. Without one, it stands as its battler picture; a creature drawn high above its own shadow stands just over it. Without either, it is a plain figure in its side's color.
 
-Tags in a record's Note are also read, for notes typed by hand and imported games, each where the record sets nothing itself: `<range: N>` or `<range: MIN-MAX>`, `<area: self | single | circle N | square N | line N | cone N | cross N | all>`, `<los: no>`, `<move: N>`, `<jump: N>`, `<ai: aggressive | ranged | support>`, `<fire rate: N>`, `<magazine: N>`, `<reload: N>`, `<spread: N>`, `<combo: N>`, `<projectile: bullet | arrow | bolt | rocket | none>`, `<cooldown: N>`, `<unit character: Name, index>`. A battle card shows a record's tags as its settings; the first change in a card moves that card's tags of the record into `rrBattle`. A tag one of the project's own enabled plugins also reads (`<cooldown: N>` in a game with Yanfly's Skill Cooldowns) stays in the Note for the plugin: the card writes the setting, which the game reads first, and the row says the tag stays. `node editor/build-scripts/battle-tags-to-fields.cjs <project folder>` lists every tag of a project it would move and every tag it leaves for a plugin, and moves them with `--write`.
+To change a setting in a running game, give the record a new object:
 
-Each of range, area and sight is the record's own, else the equipped weapon's (Attack and physical skills aimed at enemies), else the default. With nothing set: move 4, jump 1; Attack reaches 1, or 2-5 for bows, guns, crossbows and launchers, 2-7 for rifles and cannons, 1-4 for pistols; other skills reach by Scope (one enemy 1-4; all enemies 1-4 over a circle of 2; one ally 0-3; all allies a circle of 3 round the user). PSYCHRONIC_PTBS blocks are read as the same things.
+```js
+$dataSkills[5].rrBattle = { ...$dataSkills[5].rrBattle, range: { min: 1, max: 3 } };
+```
+
+A value changed in place (`$dataSkills[5].rrBattle.range.max = 3`) is not seen by a running game.
+
+### Note tags
+
+Tags in a record's Note are read too, for notes typed by hand and imported games. A tag counts only where the record does not set the same thing in `rrBattle`.
+
+| Tag | Same as |
+| --- | --- |
+| `<range: N>`, `<range: MIN-MAX>` | `range` |
+| `<area: SHAPE>`: `self`, `single`, `circle N`, `square N`, `line N`, `cone N`, `cross N` or `all` | `area` |
+| `<los: no>` | `los: false` |
+| `<move: N>`, `<jump: N>` | `move`, `jump` |
+| `<ai: PRESET>`: `aggressive`, `ranged` or `support` | `ai` |
+| `<fire rate: N>`, `<magazine: N>`, `<reload: N>`, `<spread: N>`, `<combo: N>` | `fireRate`, `magazine`, `reload`, `spread`, `combo` |
+| `<projectile: TYPE>`: `bullet`, `arrow`, `bolt`, `rocket` or `none` | `projectile` |
+| `<cooldown: N>` | `cooldown` |
+| `<unit character: Name, index>` | `character` |
+
+The Combat section shows a record's tags as its settings. Your first change in a group moves that group's tags into `rrBattle`. A tag that one of the project's enabled plugins also reads stays in the Note for that plugin (for example `<cooldown: N>` with Yanfly's Skill Cooldowns). The group writes the setting, which the game reads first, and the row says the tag stays.
+
+To convert a whole project, run `node editor/build-scripts/battle-tags-to-fields.cjs <project folder>`. It lists every tag it would move and every tag it leaves for a plugin. Add `--write` to move them.
+
+`<PTBS>` blocks from the PSYCHRONIC_PTBS plugin are read as the same settings.
 
 ## Tactical
 
-In a Tactical battle the player orders the party's actors; everyone else decides for itself. Team turns (the default): pick any unit that has not acted, in any order; End Turn passes to the other side. Initiative: units act one at a time by Agility.
+In a Tactical battle the player orders the party's actors; every other unit decides for itself.
 
-A unit's turn: its move range shows. OK on a cell walks there, OK on its own cell stays. Then Attack, Skills, Items, Wait (and End Turn). An action shows its range; the cursor shows where it lands and the forecast. A valid hovered target also shows the selected attack or skill’s hit percentage above its head. OK confirms. Cancel steps back one level and undoes the move until the unit acts. Shift goes to the next unit or target. The mouse hovers and clicks; touch is tap, then tap again.
+**Turn order** is set in **Database › System 1 › Battles › Turn order**, or per battle on Start Battle on Map:
 
-A blow from the side deals 1.2 times the damage, from behind 1.5. Each level of height adds or takes 10%, up to 30%. Half cover (a counter, a low wall, a bush) leaves 75% of the hit chance, full cover 50%; cover counts from two tiles away and not for an action that needs no line of sight. On a 2D map a cell nobody can walk onto hides what is behind it, unless it is water or a counter; a 3D map adds its walls, rocks, hills and shut doors, and its models where their mesh is (a line passes under a tree's crown). A skill's Repeats and Attack Times+ land as in a Classic battle.
+- **Team turns** (the default): pick any of your units that has not acted, in any order. **End Turn** passes to the other side.
+- **Initiative order**: units act one at a time, by Agility.
 
-Units that fight by themselves never pass a turn: with nothing worth using they close in, take cover, and keep watch if they can shoot. Units that fight from a distance or support allies (`ai`: `ranged`, `support`) stay behind the ones that close in, and shooters take high ground that gives them a shot. **Enemy turn speed** (Database › System 1 › Battles, `reactorBattle.pace`: what a new player starts with; the player changes it in the battle menu's Options) sets how the units that decide for themselves play: Normal, one at a time, each watched; Fast, units that only move walk together; Skip to my turn, everything quick but a decisive blow. Hold the dash key to double the pace of anything the battle plays by itself. **Auto** (when three or more units are still to act) lets the rest of your turn play by each unit's preset.
+### Taking a turn
 
-Armies: there is no cap on units. Database › System 1 › Starting Party › **Max Battle Members** (`System.json › maxBattleMembers`; without it a party plugin's limit, an older `reactorBattle.partySize`, or 4) sets how many party members fight and follow, in every battle mode. A battle that has had more than 24 units standing plays at the Fast pace to its end. At the Fast pace, with more than 16 units standing, units that decide for themselves act at the same time where their actions do not meet; a blow that would fell a party member or badly hurt the leader is shown on its own. With 17 to 20 units standing, actions played side by side keep their Action Sequence at double pace; above 20 they play quick.
+1. Select a unit. Its move range shows.
+2. Press OK on a cell to walk there, or on the unit's own cell to stay.
+3. Choose **Attack**, **Skills**, **Items** or **Wait** (or **End Turn**). The action shows its range, and the cursor shows where it lands with a forecast. A valid target under the cursor shows the hit chance above its head.
+4. Press OK to confirm.
 
-Levels: a cell can hold more than one place to stand: the ground under an eave and the eave, a room and its roof, a path and the bridge over it. Each is its own cell to move to, and two units may share a cell at different levels. The path preview shows the climb. Control moves the cursor to the cell's next level; the mouse takes the level its pointer meets. A roof the cursor or a unit is on is kept whole in the view. Cells on a roof the view cannot see from its quarter are shown through it as flat marks, and the view turns to show the cursor's cell when the cursor goes there. A unit event raised onto a roof or a deck in the map view starts the battle standing on it.
+Cancel steps back one level and undoes the move until the unit acts. Shift goes to the next unit or target. Left and Right on the command menu turn the unit before it acts; otherwise it ends its turn facing the nearest enemy. The mouse hovers and clicks; on touch, tap and then tap again.
 
-Overwatch: a unit whose attack reaches two tiles or more can end its turn on watch. While someone keeps watch, only a walk that comes under that watch is taken one at a time; the rest of the side still moves together. The first enemy that steps into its reach and sight takes one attack at 70% of the hit chance.
+### Damage, height and cover
 
-Big units: an event with a size covers every cell of it. It blocks them, is hit once by an area, and moves only where all of it fits.
+- A blow from the side deals 1.2 times the damage; from behind, 1.5 times.
+- Each level of height between attacker and target adds or takes 10%, up to 30%.
+- Half cover (a counter, a low wall, a bush) leaves 75% of the hit chance; full cover 50%. Cover counts from two tiles away, and not for an action that needs no line of sight. From two levels up, half cover does not count.
+- A blow from beside the target lands only within 2 levels of height.
+- A weapon that shoots (reach 2 or more) reaches one tile further for every two levels its user stands above the target, up to three tiles. Change this in **Database › System 1 › Battles**: **Height reach** (levels up per extra tile) and **Most extra reach** (0 turns it off). A weapon, skill or item can set its own in its Combat section; an attack skill takes its weapon's.
+- A skill's Repeats and Attack Times+ land as in a Classic battle.
 
-Height: a blow from beside its target lands only within 2 levels of height; a ladder or a mantle costs extra move and the path preview shows the climb.
+**Line of sight.** On a 2D map, a cell nobody can walk onto hides what is behind it, unless it is water or a counter. A 3D map adds its walls, rocks, hills and closed doors, and its models where their mesh is (a line passes under a tree's crown).
 
-Up and down: a unit climbs a wall too high to pull itself onto, without a ladder, up to the climb height (Database › System 2 › Physics: **Battlers climb walls without a ladder**, **Highest wall climbed**, 6 tiles; **Climb cost**, 0.75 move per tile climbed, never less than a mantle). It jumps down any height, over an eave or a verge if one is in the way; past **Safe fall** it loses **Damage per tile beyond** of its max HP for each tile, and the path preview shows that HP in red under the move cost. **Long falls in battles** chooses: hurt past the safe fall (the default), unhurt, or no deeper than the safe fall. A fall that would leave the unit with no HP is marked **Fatal fall** under its HP; **Lethal jumps** says what happens: Ask first (the default: a Jump / Stay question before the move, Stay leaves the unit where it was with its move unspent), Allowed without asking, or Not allowed (not offered). Taken, the unit is knocked out on landing. Units that decide for themselves never take one and weigh what any fall costs. The question and the cue are battle words in Database › Terms (`fallAsk`, `fallYes`, `fallNo`, `fallLethal`).
+### The other side's turn
 
-Grapple: an armor whose **Grapple** section is on (Database › Armors) pulls its wearer up to a roof edge or a ledge in sight within its **Reach** and **Highest edge**. Those edges show in the move range in teal; taking one fires a line, pulls the wearer up and climbs it onto the top, and it may walk on with the move it has left. Choosing a move, **G** (Database › Controls › the grapple's key) shows only the edges the grapple reaches, the cursor on the nearest with the view on it and the roof drawn (G again or Cancel: the whole move range); the unit's menu has **Grapple** too, before the unit moves. The next-unit key steps through the edges, a click near one takes it, and the cursor's cost says *Grapple* on an edge. The carried weapon is stowed: the firing arm reaches toward the hook, the other hand takes the line as it tightens, and both arms carry into the ledge climb. A grapple plays in beats: the wearer aims, the line flies out slack, the hook bites and the slack draws up, then the pull and the climb over; the cinematic camera (Battle Setup › cinematic, Some or Every) films each beat, and each can have a sound (**Shot**, **Hook bites**, **Pull** in the armor's Grapple section). Choosing a move, a click on a teal edge takes it even where the battle has opened that roof. **Ctrl** steps the cursor through a tile's levels (the ground, then the roof over it). **Uses per battle** (0: no limit), **Cooldown** in turns, and **Costs**: move points, or the action (the move is free, the turn ends on arriving). Units that decide for themselves use theirs. Only actors wear one. A wearer whose model carries the Character Builder's **Grappler** (Accessories › Bags and tools) fires from its barrel: the line leaves the muzzle, the harpoon flies on its end and the barrel stands empty until the grapple is over. Any other wearer's line leaves the right hand, with a harpoon on its end too. A weapon that shoots (reach 2 or more) reaches one tile further for every two levels its user stands above the target, up to three; a project sets its own rule in Database › System 1 › Battles (**Height reach**: levels up per extra tile, **Most extra reach**: 0 turns it off), and a weapon, skill or item its own in its Combat card (an attack skill takes its weapon's). From two levels up, half cover does not count.
+Units that decide for themselves never pass a turn. With nothing worth using, they close in, take cover, or keep watch if they can shoot. Units set to `ranged` or `support` stay behind the ones that close in, and shooters take high ground that gives them a shot.
 
-Facing: a unit ends its turn facing the nearest enemy. Left and Right on the command menu turn it first.
+**Enemy turn speed** (**Database › System 1 › Battles**) sets how those units play. It is what a new player starts with; players change it in the battle menu's **Options**.
 
-View: a building opens only when the selected, player-controlled unit is physically inside a room. Cursor targets, movement ranges, other units and roof destinations leave buildings whole. Leaving the room or selecting a unit outside closes the opening. Roofs and grapple edges remain selectable; scenery can still move out of the way. On a 3D map the battle uses the isometric camera and gives the map's camera back at the end; `view: "map"` on Start Battle on Map (or System `reactorBattle.view`) keeps the map's camera. Q / E (and Page Up / Page Down) turn it a quarter, W A S D move it across the screen, the wheel zooms, the mouse at the screen's edge pans, Tab returns to the unit. On a 2D map the display follows the cursor and the unit that acts.
+- **Normal**: one at a time, each watched.
+- **Fast**: units that only move walk together.
+- **Skip to my turn**: everything plays quickly except a decisive blow.
 
-**The fallen.** A party member who falls lies where it fell until it is revived, and so does an ally an event stands for. An enemy goes as its Collapse Effect says: Corpse falls and stays for the battle (anyone can walk over it, and it gets up if revived), No Disappear stays standing, Instant is gone at once, and every other effect falls, lies a moment and fades. Whoever is felled goes over away from the blow: from the attacker, or outward from the middle of a blast. With Physics → Ragdoll enabled, rigged 3D bodies collapse with loose limbs and stop simulating once settled. Disabled ragdolls and incompatible rigs use a grounded resting pose. Weapons stow and ordinary idle/aiming animations stop; revival resets the rig and restores normal animation and weapon handling. Bodies leave the map when the battle ends. After a win the party's fallen get up with 1 HP unless **The fallen get up after a win** (Database › System 1 › Battles, `reactorBattle.reviveAfterBattle`) is off.
+Hold the dash key to double the pace of anything the battle plays by itself. **Auto**, offered when three or more of your units are still to act, plays the rest of your turn by each unit's AI setting.
 
-**Vehicles.** A party that rides land vehicles into a Tactical battle fights from them: a mounted unit moves the vehicle's range and has Dismount in its menu; Attack asks whose attack it is to be when the vehicle is armed (a weapon, or an attack skill of its own; an unarmed vehicle has no attack to offer), and Skills lists the vehicle's after the unit's own. A unit on foot beside a free vehicle has Mount. The vehicle can be struck, wrecked and revived. See [Authoring vehicles](AUTHORING.md#authoring-vehicles).
+### Large battles
 
-**Tactical controls** can be rebound in Database › Controls › Tactical Battles. They are stored in `System.json` as `reactorControls.tacticalKeys` and `reactorControls.tacticalButtons`, mapping a key code or gamepad button to one of `viewLeft`, `viewRight`, `panUp`, `panDown`, `panLeft`, `panRight`, `level`, `unit`, `skip`, `grapple`. Unchanged, they follow the ordinary Page Up, Page Down, Control, Tab and Shift bindings, W A S D move the view, E turns it right and G is the grapple (a project that walks with W A S D keeps those keys for the cursor); on a gamepad R3 is next level and L3 is back to the unit. The bindings apply only while a Tactical battle runs.
+There is no limit on the number of units. **Database › System 1 › Starting Party › Max Battle Members** (`System.json › maxBattleMembers`) sets how many party members fight and follow, in every battle mode. Without it, a party plugin's limit applies, then an older `reactorBattle.partySize`, then 4.
 
-**Set Terrain Cost** (Battles on the Map in the command picker; `RPGReactor` / `SetTerrainCost`: `type` region or terrain, `id`, `cost`) makes a region or terrain tag blocked (0), slow (2 or more) or normal (1). **Tactical view** in Database › System 1 › Battles or on Start Battle on Map keeps the map's own camera instead of the isometric view. A map with `<battle trigger: N>` in its note starts its battle when the party is within N tiles and in sight of an enemy unit. Transfer Player to another spot of the same map keeps the battle, each party member on its own cell; to another map it ends as an escape unless started with "keep". A kept battle ends as an escape when another battle starts. After a battle that was not lost, the enemies placed on the map that fell in it stay off the map when it is entered again, in every mode: the event's In battle row says Comes back, else its enemy does (Database › Enemies › Combat › Behavior), else it stays gone. A party member added during a battle joins it on a cell beside the leader. A party defeated in a battle that can be lost takes the Lose branch.
+Large battles speed themselves up:
+
+- A battle that has had more than 24 units standing plays at the Fast pace until it ends.
+- At the Fast pace with more than 16 units standing, units that decide for themselves act at the same time where their actions do not meet. A blow that would fell a party member or badly hurt the leader is still shown on its own.
+- With 17 to 20 units standing, actions played side by side run their Action Sequences at double speed; above 20 they play quickly.
+
+### Levels, roofs and big units
+
+A cell can hold more than one place to stand: the ground under an eave and the eave, a room and its roof, a path and the bridge over it. Each is its own cell to move to, and two units may share a cell at different levels.
+
+- The path preview shows the climb.
+- **Ctrl** moves the cursor to the cell's next level. The mouse takes the level its pointer meets.
+- A roof the cursor or a unit is on stays whole in the view. Cells on a roof the camera cannot see from its angle show through it as flat marks, and the view turns to show the cursor's cell when the cursor goes there.
+- A unit event raised onto a roof or a deck in the map editor starts the battle standing on it.
+
+**Big units.** An event with a size covers every cell of it. It blocks them all, is hit once by an area, and moves only where all of it fits.
+
+**Overwatch.** A unit whose attack reaches two tiles or more can end its turn on watch. The first enemy that steps into its reach and sight takes one attack at 70% of the hit chance. While a unit keeps watch, only a walk that comes under that watch is played one at a time; the rest of the side still moves together.
+
+### Climbing and falling
+
+A unit climbs a wall too high to pull itself onto, without a ladder, up to the climb height. A ladder or a mantle costs extra move. The settings are in **Database › System 2 › Physics**:
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| **Battlers climb walls without a ladder** | | Allows climbing bare walls. |
+| **Highest wall climbed** | 6 tiles | The climb height. |
+| **Climb cost** | 0.75 | Move points per tile climbed, never less than a mantle. |
+| **Safe fall** | | Falls up to this height do no harm. |
+| **Damage per tile beyond** | | Share of max HP lost for each tile past the safe fall. |
+| **Long falls in battles** | Hurt past the safe fall | Or: unhurt; or no deeper than the safe fall. |
+| **Lethal jumps** | Ask first | What happens when a fall would leave the unit with no HP. |
+
+A unit jumps down any height, over an eave or a ledge if one is in the way. The path preview shows the HP a fall will cost in red under the move cost. A fall that would leave the unit with no HP is marked **Fatal fall**. **Lethal jumps** decides what happens then:
+
+- **Ask first**: a Jump / Stay question before the move. Stay leaves the unit where it was, with its move unspent.
+- **Allowed without asking**.
+- **Not allowed**: the move is not offered.
+
+A unit that takes a fatal fall is knocked out on landing. Units that decide for themselves never take one, and they weigh what any fall costs. The question and its answers are battle words in **Database › Terms** (`fallAsk`, `fallYes`, `fallNo`, `fallLethal`).
+
+### Grapple
+
+An armor whose **Grapple** section is on (**Database › Armors**) lets its wearer pull itself up to a roof edge or ledge in sight. Only actors wear one; units that decide for themselves use theirs too.
+
+| Setting | Meaning |
+| --- | --- |
+| **Reach**, **Highest edge** | How far and how high the grapple reaches. |
+| **Uses per battle** | 0 means no limit. |
+| **Cooldown** | In turns. |
+| **Costs** | Move points, or the action (the move is free and the turn ends on arriving). |
+| **Shot**, **Hook bites**, **Pull** | Sounds for each beat of the grapple. |
+
+To use it:
+
+- Edges the grapple reaches show in the move range in teal. Taking one fires the line, pulls the wearer up and climbs onto the top. The unit may walk on with the move it has left.
+- While choosing a move, **G** shows only the edges the grapple reaches, with the cursor on the nearest. Press G again or Cancel to see the whole move range. The unit's menu also has **Grapple**, before it moves.
+- The next-unit key steps through the edges. A click near one takes it, even where the battle has opened that roof. The cursor's cost reads *Grapple* on an edge.
+
+The wearer stows the carried weapon, aims, fires the line, and is pulled up and over. The cinematic camera films each beat when it is set to Some actions or Every action. A wearer whose model carries the Character Builder's **Grappler** (Accessories › Bags and tools) fires from its barrel; any other wearer's line leaves the right hand.
+
+### Vehicles
+
+A party that rides vehicles into a Tactical battle fights from them. A mounted unit moves the vehicle's range and has **Dismount** in its menu. **Attack** lists both attacks, each named by who makes it and with what ("Fleagus: Short Sword", "Shuttle: Railgun Cannons"), when the vehicle is armed (a weapon, or an attack skill of its own), and **Skills** lists the vehicle's skills after the unit's own. A unit on foot beside a free vehicle, a land vehicle or a parked aircraft, has **Mount**. A vehicle can be struck, wrecked and revived. See [Authoring vehicles](AUTHORING.md#authoring-vehicles).
+
+A unit on an aircraft flies. It moves over buildings and walls, and in the move step **Ctrl** (or Ctrl with the mouse wheel) picks the height of the cell it moves to, a few tiles a step. Left and Right turn it in the air. Blows from beside reach it only from about its own height. **Dismount** in the air sets the aircraft down on the ground under it first. A unit other than the leader still flying when the battle ends lands and gets off.
+
+**Standing on a vehicle.** A vehicle whose body covers at least two cells both ways (an aircraft such as the Shuttle, not a motorcycle) has a deck: its top is a place to stand while the battle lasts, whether it is parked or flying. Units reach it with a grapple, which takes hold of its edge as it does a roof's, or climb onto it where it stands low. Whoever stands on it is carried as it moves, turned with it as it turns, and raised and lowered with it, and can fight from up there. Stepping off its edge is a fall. When the vehicle is wrecked, those on it fall to the ground and take a fall's damage; when the battle ends, they are put on the ground beside it.
+
+### Camera and buildings
+
+On a 3D map the battle uses an isometric camera and gives the map's camera back at the end. To keep the map's own camera, set **Tactical view** to **The map's own camera** in **Database › System 1 › Battles** (`reactorBattle.view: "map"`) or on Start Battle on Map. On a 2D map the screen follows the cursor and the acting unit.
+
+A building opens only when the selected unit under your control is inside a room. Leaving the room, or selecting a unit outside, closes it again. Roofs and grapple edges stay selectable, and scenery can still move out of the way.
+
+### Tactical controls
+
+Rebind these in **Database › Controls › Tactical Battles**. They apply only while a Tactical battle runs.
+
+| Action | Name in `System.json` | Keyboard | Gamepad |
+| --- | --- | --- | --- |
+| Turn the view left / right | `viewLeft`, `viewRight` | Q / E, Page Up / Page Down | LB / RB |
+| Move the view | `panUp`, `panDown`, `panLeft`, `panRight` | W A S D | |
+| Next level of a cell | `level` | Ctrl, Alt | R3 |
+| Back to the unit | `unit` | Tab | L3 |
+| Next unit or target | `skip` | Shift | X |
+| Grapple | `grapple` | G | |
+
+The wheel zooms, in any phase, from about a third of the usual distance to three and a half times it, and the mouse at the screen's edge pans. While a large unit such as an aircraft acts, the view stands back far enough to show its whole body, until the wheel is turned. A project that walks with W A S D keeps those keys for the cursor. Bindings are stored as `reactorControls.tacticalKeys` (key code to action) and `reactorControls.tacticalButtons` (gamepad button to action).
+
+### Terrain cost
+
+The **Set Terrain Cost** command (plugin command `RPGReactor` / `SetTerrainCost`, arguments `type` (region or terrain), `id`, `cost`) makes a region or terrain tag blocked (0), slow (2 or more) or normal (1).
 
 ## Action and First Person
 
-An Action battle has no turns. The player walks, dashes and jumps as on the map and attacks in real time; everyone else decides for itself. First Person is the same battle seen through the eyes. Left button (F) attacks: a gun fires where the crosshair points while held, a blade chains its combo click by click. Right button (G) aims: less spread, the camera over the shoulder or down the sights. C dodges, V guards, R reloads, Q or the wheel takes the next weapon, Tab locks on, 1-8 use the actor's skills and items. In third and first person the crosshair is the middle of the screen; in isometric, top-down and on 2D maps the weapon points at the pointer. On a gamepad: RT attacks, LT aims, B dodges, RB guards, Y reloads, LB takes the next weapon, R3 locks on.
+An Action battle has no turns. The player walks, dashes and jumps as on the map and attacks in real time; every other unit decides for itself. First Person is the same battle seen through the leader's eyes, with the weapon in view, whatever camera the map has. The map's camera returns when the battle ends.
 
-A First Person battle is seen through the leader's eyes whatever camera the map has, with the weapon in view; the map's camera returns when it ends. In third and first person the mouse is the look: taken when the battle starts, given back for a message, the menu and the end. A guard raised just as a blow lands turns it aside and staggers the attacker. Look speed and direction: `reactorControls.lookSensitivity`, `lookInvert`.
+### Controls
 
-A blow at arm's length lands only on someone within about a tile and a half of the striker's height: nobody is struck through the roof they stand on. A unit that fights hand to hand climbs after a target above it where a ledge, a ladder or a climbable wall is within reach; one that shoots backs off until it can see. Jump against a wall too high to mantle climbs it, up to the climb height. A unit's own fall past the safe fall costs it the same share of max HP as in Tactical (**Long falls in battles**), and nobody else. Lock-on tips the look up or down to a target on another level.
+| Action | Mouse and keyboard | Gamepad |
+| --- | --- | --- |
+| Attack | Left button, or F | RT |
+| Aim (less spread; over the shoulder or down the sights) | Right button, or G | LT |
+| Dodge | C | B |
+| Guard | V | RB |
+| Reload | R | Y |
+| Next weapon | Q, or the wheel | LB |
+| Lock on | Tab | R3 |
+| Skills and items | 1 to 8 | |
+| Menu | Escape | |
 
-If the mouse gets away during a battle (another window, the browser), nothing opens: a line says "Click to take the mouse" and the next click takes it back. Escape opens the menu. The line is `reactorBattle.terms.takeMouse`.
+A gun fires where the crosshair points while the button is held. A blade chains its combo one click at a time. A guard raised just as a blow lands turns it aside and staggers the attacker. Lock-on tips the view up or down to a target on another level.
 
-A weapon is what its type's name says (pistol, rifle, gun, shotgun, cannon, launcher, bow, crossbow shoot; the rest swing) unless it says otherwise itself: `fireRate`, `magazine`, `reload`, `spread`, `projectile`, `combo`; `cooldown` on a skill or item ([A record's battle settings](#a-records-battle-settings)). A shot carries 2.5 times the weapon's tactical range. Every hit is the stock battle math; a gun deals about one attack's damage per second of held fire, a combo's steps 0.5, 0.6 and then a whole attack, and the party takes 0.85 of each blow.
+In third and first person the crosshair is the middle of the screen, and the mouse is the camera: the battle takes it when it starts and gives it back for a message, the menu and the end. If the mouse gets away (another window, the browser), a line says "Click to take the mouse" and the next click takes it back. The line's text is `reactorBattle.terms.takeMouse`. Look speed and direction are `reactorControls.lookSensitivity` and `lookInvert`.
 
-Units notice an opponent in front of them within 9 tiles or beside them within 3, close in or keep their distance by their `ai` preset, flash as they wind up, strike, and rest. The leader opens the fight: the party's other members hold back until the leader attacks or aims a skill or item at the other side; one that is struck fights back at once, and all of them come to a leader under half its HP. At most three wind up on one opponent at a time. A "turn" for hooks, states and a Survive goal passes every 4 seconds. Goals, hooks, sides and the Win / Escape / Lose branches are as in Tactical. A battle that can be escaped is escaped by running: once an enemy has come within 15 tiles, the leader gets further than that from every enemy for a second and a half.
+In isometric and top-down views, and on 2D maps, the weapon points at the mouse pointer.
+
+### Weapons
+
+A weapon's type name decides how it attacks. Pistol, rifle, gun, shotgun, cannon, launcher, bow and crossbow shoot; every other type swings. To change that, or to set attack rate, magazine, reload, spread, combo and projectile, open the weapon's **Action and First Person Battles** group. Skills and items set their hotbar cooldown in the same group. See [A record's battle settings](#a-records-battle-settings).
+
+A shot carries 2.5 times the weapon's Tactical range. Every hit uses the stock battle math:
+
+- A gun deals about one attack's damage per second of held fire.
+- A combo's steps deal 0.5, 0.6 and then a whole attack.
+- The party takes 0.85 of each blow.
+
+### How units fight
+
+Units notice an opponent in front of them within 9 tiles, or beside them within 3. They close in or keep their distance by their `ai` setting, flash as they wind up, strike, and rest. At most three wind up on one opponent at a time.
+
+The leader opens the fight. The party's other members hold back until the leader attacks, or aims a skill or item at the other side. A member that is struck fights back at once, and all of them come to a leader under half its HP.
+
+A blow at arm's length lands only on someone within about a tile and a half of the striker's height, so nobody is struck through the roof they stand on. A unit that fights hand to hand climbs after a target above it where a ledge, a ladder or a climbable wall is within reach. A unit that shoots backs off until it can see its target. Jumping against a wall too high to mantle climbs it, up to the climb height. A unit's own fall past the safe fall costs it the same share of max HP as in Tactical (**Long falls in battles**).
+
+For hooks, states and a Survive goal, a turn passes every 4 seconds. Goals, hooks, sides and the Win / Escape / Lose branches work as in Tactical.
+
+**Escaping.** A battle that can be escaped is escaped by running. Once an enemy has come within 15 tiles, the leader must get more than 15 tiles from every enemy and stay there for a second and a half.
 
 ## Units
 
-The party's battle members are units: the leader is the player, the others the followers, who walk on their own during the fight. An event is a unit by:
+The party's battle members are units. The leader is the player; the others are followers, who move on their own during the fight. An event becomes a unit through its **In battle** row in the event editor: side, Database record and move range. This is stored as `rrUnit` on the event. Battle Setup fills in this row for you.
 
-- its **In battle** row in the event editor (side, Database record, move range), stored as `rrUnit` on the event. This is the way to make one; the Demo's units are all rows;
-- in imported or hand-typed data, a note tag: `<unit: enemy 5>`, `<unit: actor 3>`, `<unit: ally 2>` (actor 2 on the allies' side), `<unit: ally enemy 4>`, `<unit: neutral>`, with `move N` for its move range (default 4);
-- a `<unit: …>` comment on its current page, or a PSYCHRONIC_PTBS comment (`PTBS_Actor: X`, `PTBS_PartyActor: X`, `PTBS_Enemy: Y`).
+Imported or hand-written data can also make a unit, with:
 
-The event editor shows a tag unit in the In battle row like any other; changing the row stores it there and takes the tag out. An event that fights only after a switch is one page with that switch and the row: while it shows no page it is no unit.
+- A note tag on the event: `<unit: enemy 5>`, `<unit: actor 3>`, `<unit: ally 2>` (actor 2 on the allies' side), `<unit: ally enemy 4>`, `<unit: neutral>`. Add `move N` for the move range (default 4).
+- A `<unit: …>` comment on the event's current page.
+- A PSYCHRONIC_PTBS comment: `PTBS_Actor: X`, `PTBS_PartyActor: X`, `PTBS_Enemy: Y`.
 
-A unit event keeps its pages, triggers and move routes; it stops wandering on its own while it fights. Its side is the event's, the same on every page: a page change changes how the event looks and acts, not whose side it is on. **Change Unit Side** changes it. On a 3D map, a unit event with no model of its own wears the model the Database binds to its record.
+The event editor shows a tagged unit in its In battle row like any other. Changing the row stores it there and removes the tag.
 
-**HUD.** A Tactical battle shows the acting unit lower left, the unit under the cursor lower right (with the forecast while aiming) and the turn order across the top. Unit panels retain their configured opacity before and after movement, even with map units or the cursor behind them. The Tactical HUD is its own record, separate from the Classic Battle HUD: change it in Database › User Interfaces with Stock Layout › Tactical Battle, then Use As › Tactical Battle. Action and First Person have their own records the same way (Action Battle, First Person Battle); their HUD leaves the screen while a message or the battle's results are shown. See [DESIGN-USER-INTERFACES.md](DESIGN-USER-INTERFACES.md).
+A unit event keeps its pages, triggers and move routes, but stops wandering on its own while it fights. An event that should fight only after a switch is turned on needs one page with that switch condition and the In battle row: while no page shows, it is not a unit.
 
-**Action Sequences.** Actions on the map play their Action Sequence, the one a Classic battle would play for the same skill, weapon, class or actor. A unit never leaves its cell: moves change where it is drawn and it is back on its cell when the action ends. Distances are read for the grid: a move to the target stops where the unit's reach (its arm, and the weapon in it) meets the target's body, never inside either; two that already stand closer do not close in: the attacker takes half a pace back and strikes from there. Steps forward, back and aside are half length along the line to the target, and a screen position means home. A skill's Repeats land one after another a few frames apart, each with its own number; a sequence set to land its own hits lands one per Apply Action Effect step. On a 3D map a thrown or fired model flies in the scene and a plain shot is a tracer; animations play at the muzzle and where the shot struck. An action with no sequence plays a built-in one by kind: melee, ranged, magic, item, recovery or area. Camera steps go to the battle's cinematic camera. Not played on the map: Set Home, Hold Sprite Pose, Scrolling Plane, and the battle status, log and background steps.
+The side belongs to the event and is the same on every page. A page change changes how the event looks and acts, not whose side it is on; use **Change Unit Side** for that. On a 3D map, a unit event with no model of its own wears the model the Database binds to its record.
 
-**Cinematic camera.** In a Tactical battle the camera moves down from the map view for short shots and back: a sweep at battle start, over the shoulder on an aim, a cut to the target on the hit, the round followed on a long shot, slow motion on a kill. Letterbox bars come in and the HUD fades while a shot plays. Database › System 1 › Battles › Cinematic camera: Off; Some actions (default: long shots, area attacks and kills are filmed, other actions only lean the map view toward them); Every action. Slow motion on kills can be turned off. OK or Cancel skips a shot. On a 2D map the shots are pans and zooms. An Action Sequence with Camera steps uses those in place of the automatic shots. `System.json › reactorBattle.cinematic`: `{ "level": "off" | "some" | "every", "slowMotion": true, "skip": true }`.
+### The fallen
 
-**Weapons in hand.** A unit with a 3D model carries its equipped weapon between actions: a blade low at its side, a pistol lowered, a long gun in both hands at the ready. Taking aim brings a gun onto the line to the target. A sequence's weapon steps (Show, Move, Hide) hold it as the Battle Room does, and Hide eases back to the carry. A unit drawn as a sprite holds nothing.
+A party member who falls lies where it fell until it is revived, and so does an ally an event stands for. An enemy goes as its **Collapse Effect** says:
+
+| Collapse Effect | On the map |
+| --- | --- |
+| Corpse | Falls and stays for the battle. Anyone can walk over it, and it gets up if revived. |
+| No Disappear | Stays standing. |
+| Instant | Gone at once. |
+| Any other | Falls, lies a moment and fades. |
+
+A felled unit falls away from the blow: away from the attacker, or outward from the middle of a blast. With **Physics › Ragdoll** enabled, rigged 3D bodies collapse with loose limbs and stop simulating once settled. Otherwise they lie in a resting pose. Revival restores normal animation and weapon handling. Bodies leave the map when the battle ends.
+
+After a win, the party's fallen get up with 1 HP, unless **The fallen get up after a win** (**Database › System 1 › Battles**) is off.
+
+A party member added during a battle joins it on a cell beside the leader.
+
+## How on-map battles look
+
+**HUD.** A Tactical battle shows the acting unit at the lower left, the unit under the cursor at the lower right (with the forecast while aiming) and the turn order across the top. The Tactical HUD is its own record, separate from the Classic Battle HUD. To change it, choose **Stock Layout › Tactical Battle** in **Database › User Interfaces**, then **Use As › Tactical Battle**. Action and First Person have their own records the same way (**Action Battle**, **First Person Battle**); their HUD hides while a message or the battle's results are shown. See [User interfaces](DESIGN-USER-INTERFACES.md).
+
+**Action Sequences.** Actions on the map play the same Action Sequence a Classic battle would play for that skill, weapon, class or actor. A unit never leaves its cell: moves change where it is drawn, and it is back on its cell when the action ends.
+
+- A move to the target stops where the unit's reach (its arm and the weapon in it) meets the target's body. Two units already closer than that do not close in: the attacker steps half a pace back and strikes from there.
+- Steps forward, back and aside are half length, along the line to the target. A screen position means the unit's own cell.
+- A skill's Repeats land a few frames apart, each with its own damage number. A sequence that lands its own hits lands one per **Apply Action Effect** step.
+- On a 3D map a thrown or fired model flies through the scene, and a plain shot is a tracer. Animations play at the muzzle and where the shot struck.
+- An action with no sequence plays a built-in one by kind: melee, ranged, magic, item, recovery or area.
+- Camera steps drive the battle's cinematic camera.
+
+**Cinematic camera.** In a Tactical battle the camera moves down from the map view for short shots: a sweep at the start, over the shoulder on an aim, a cut to the target on the hit, the round followed on a long shot, slow motion on a kill. Letterbox bars come in and the HUD fades while a shot plays. OK or Cancel skips a shot. On a 2D map the shots are pans and zooms. An Action Sequence with Camera steps uses those instead of the automatic shots. Set it in **Database › System 1 › Battles › Cinematic camera**:
+
+- **Off**.
+- **Some actions** (the default): long shots, area attacks and kills are filmed; other actions only lean the map view toward them.
+- **Every action**.
+
+**Slow motion on kills** can be turned off there too.
+
+**Weapons in hand.** A unit with a 3D model carries its equipped weapon between actions: a blade low at its side, a pistol lowered, a long gun in both hands. Taking aim brings a gun onto the line to the target. A sequence's weapon steps (Show, Move, Hide) hold it as in a Battle Room, and Hide eases back to the carry.
 
 ## Commands
 
-On the event command picker's Reactor tab, under **Battles on the Map**:
+The event command picker's **Reactor** tab has these under **Battles on the Map**. Each is also a plugin command of `RPGReactor`.
 
-| Command | Does |
+| Command | Plugin command | What it does |
+| --- | --- | --- |
+| Change Battle Mode | `ChangeBattleMode` | Sets the mode for the whole game, this map, or the next battle. **As set** clears it. |
+| Start Battle on Map | `StartMapBattle` | Starts a battle here. See below. |
+| Change Battle Goal | `ChangeBattleGoal` | Gives the running battle a new goal, checked at once. |
+| Change Unit Side | `ChangeUnitSide` | Makes an event (0 is the event running the command) fight as an ally, an enemy or a bystander from now on: at once in a running battle, and in later battles on this map. **As set** gives back its own side. A bystander with no Database record cannot be made to fight. |
+| Spawn Unit | `SpawnUnit` | Adds an actor or enemy as a new unit at a cell, next to an event, or at the cell in two variables. It can look like an existing event. **How many** places up to 99, the others on the nearest free tiles. **Stays on the map after the battle** keeps them there, through leaving the map and coming back. |
+| Remove Unit | `RemoveUnit` | Takes a unit out of the battle and off the map, or leaves it as a bystander. No reward. |
+| End Battle on Map | `EndMapBattle` | Ends the battle as a win (with rewards), an escape or a loss. |
+| Set Terrain Cost | `SetTerrainCost` | See [Terrain cost](#terrain-cost). |
+
+**Start Battle on Map** sets:
+
+- **Who fights**: a troop, or the map's units. A troop's members appear around the party when the map has no enemy units of its own.
+- The turn order and the goal.
+- What leaving the map does: end the battle as an escape, or keep it for the party's return.
+- **Pause this event until the battle ends**: holds the event's next commands until the battle is over, and can store the result in a variable (0 win, 1 escape, 2 lose). Without it, the event carries on while the battle runs.
+
+The music is the game's battle BGM; set it with Change Battle BGM.
+
+**Goals.** A goal decides what wins: defeat every enemy, survive N turns, defeat one unit, a switch is ON, or a variable is at least a value. A switch or variable goal is met the moment any event sets it, so your own conditions (reach a place, talk to someone, hold out until a counter fills) can be goals. The party falling loses the battle under every goal.
+
+**Troop pages.** A battle against a troop (from Battle Processing, an encounter, or Start Battle on Map naming a troop) runs that troop's battle event pages between actions, as the battle screen does. The conditions and spans are the same: turn ending, turn A + B * X, an enemy's HP by its place in the troop, an actor's HP, a switch. Turn 0 is the start of the battle and turn 1 its first round. In Action and First Person a turn passes every 4 seconds.
+
+**Battle Processing waits.** A battle started by Battle Processing holds the map's event interpreter, so touch, action and autorun events wait until it ends; parallel events and hooks still run. If events should be able to interrupt a battle, start it with Start Battle on Map, which does not wait unless you ask it to.
+
+## Battle hooks
+
+A battle hook is an event page that runs when something happens in a battle. To make one, set **In a battle, runs when** under the page's **Conditions** in the event page editor. The page runs when its moment comes, if its other conditions hold. Its trigger is not used, and it is never the page the event shows. The battle waits while a hook runs, and for any message, choice or event the map is running.
+
+| Moment | Options |
 | --- | --- |
-| Change Battle Mode | The mode for the whole game, this map, or the next battle; "As set" clears it. |
-| Start Battle on Map | A battle here: a troop (its members appear round the party when the map has no enemy units of its own) or the map's units, the turn order, the goal, and what leaving the map does (end as an escape, or keep the battle for the party's return). The music is the game's battle BGM (Change Battle BGM sets it). **Pause this event until the battle ends** holds the event's next commands until the battle is over and can put the result (0 win, 1 escape, 2 lose) in a variable; without it the event carries on while the battle runs. |
-| Change Battle Goal | A new goal for the battle that is running, judged at once. |
-| Change Unit Side | An event (0 is the one running the command) fights as an ally, an enemy or a bystander from now on: at once in a running battle, and in later battles on this map. "As set" gives it back its own side. A bystander with no Database record cannot be made to fight. |
-| Spawn Unit | An actor or enemy as a new unit, at a cell, next to an event, or at the cell in two variables; it can look like an existing event. |
-| Remove Unit | A unit leaves the battle and the map (or stays as a bystander); no reward. |
-| End Battle on Map | Ends it as a win (with rewards), an escape or a loss. |
+| Battle starts | |
+| Turn starts / Turn ends | A turn number (0 for every turn), and a side |
+| Unit defeated | Any unit, an ally, an enemy, or this event |
+| A unit enters an area | A region |
 
-The goal is what wins: defeat every enemy, survive N turns, defeat one unit, a switch is ON, or a variable is at least a value. A switch or a variable goal is met the moment any event sets it, so a game's own conditions (reach a place, talk to someone, hold out until a counter fills) are goals too. The party falling loses the battle under every goal.
+A hook is stored as `rrFightHook` on the page. It can also be written as a comment on the page's first line:
 
-**Troop pages.** A battle a troop comes to (Battle Processing, an encounter, Start Battle on Map naming a troop) runs that troop's pages as the battle screen does, between actions: the same conditions (turn ending, turn A + B * X, an enemy's HP by its place in the troop, an actor's HP, a switch) and spans. Turn 0 is the battle's start and turn 1 its first round; in Action and First Person a turn passes every 4 seconds.
+```
+<fight hook: turnStart turn=2 team=enemy>
+```
 
-Started by Battle Processing, the battle holds the map's event interpreter, so touch, action and autorun events wait until it ends; parallel events and hooks run. A battle meant to be interrupted by them is started with Start Battle on Map, which does not wait.
-
-## Hooks
-
-A page with **In a battle, runs when** set (Conditions, in the event page editor; a battle hook) runs when its moment comes, if its other conditions hold, and is never the page the event shows: battle starts; turn starts or ends (a turn number, 0 for every turn, and a side); unit defeated (any, an ally, an enemy, this event); a unit enters an area (a region). Stored as `rrFightHook` on the page, or written as a first-line comment such as `<fight hook: turnStart turn=2 team=enemy>`. The battle waits while a hook runs, and for any message, choice or event the map is running.
+| Hook | Keys |
+| --- | --- |
+| `battleStart` | |
+| `turnStart`, `turnEnd` | `turn` (0: every turn), `team` (`any`, `ally`, `enemy`) |
+| `unitDefeated` | `unit`: `any`, `ally`, `enemy`, `this`, or an event ID |
+| `unitEnters` | `team`, and either `region` or a rectangle `x0`, `y0`, `x1`, `y1` |
 
 ## Scripts and plugins
 
-`$gameFight` is the battle: `isActive()`, `turn()`, `units({ team, alive })`, `unitOfEvent(id)`, `spawn({...})`, `objective()`, `setObjective({...})`, `setEventSide(eventId, team)`, `end(result)`, `resultOf(serial)`. `ReactorFight.resolveMode(troopId)` and `ReactorFight.changeMode(mode, scope)` work the mode. The [runtime events](RUNTIME-EVENTS.md) feed reports `mapBattleStart`, `mapBattleTurnStart`, `unitDefeated` and `mapBattleEnd`. Classic battles are untouched: plugins that patch `Scene_Battle` or `BattleManager` never run during an on-map battle.
+`$gameFight` is the battle on the map:
+
+| Method | Returns or does |
+| --- | --- |
+| `isActive()` | Whether a battle is running. |
+| `turn()` | The current turn. |
+| `units({ team, alive })` | The units, filtered by side and by whether they are standing. |
+| `unitOfEvent(id)` | The unit an event is. |
+| `spawn({...})` | Adds a unit, as Spawn Unit does. |
+| `objective()`, `setObjective({...})` | Reads or changes the goal. |
+| `setEventSide(eventId, team)` | Changes an event's side, as Change Unit Side does. |
+| `end(result)` | Ends the battle: 0 win, 1 escape, 2 lose. |
+| `resultOf(serial)` | The result of a battle by its serial number. |
+
+`ReactorFight.resolveMode(troopId)` returns the mode the next battle against a troop would use. `ReactorFight.changeMode(mode, scope)` does what Change Battle Mode does (`scope`: `game`, `map` or `next`).
+
+The [runtime events](RUNTIME-EVENTS.md) feed reports `mapBattleStart`, `mapBattleTurnStart`, `unitDefeated` and `mapBattleEnd`.
+
+Plugins that patch `Scene_Battle` or `BattleManager` keep working in Classic battles (see [Limits](#limits)).
+
+## Reference
+
+### Game settings
+
+**Database › System 1 › Battles** writes `System.json › reactorBattle`. A key is stored only when it differs from the default.
+
+| Key | Field | Values |
+| --- | --- | --- |
+| `mode` | **Battle mode** | `classic` (default), `tactical`, `action`, `firstPerson` |
+| `turns` | **Turn order** | `team` (default) or `initiative` |
+| `view` | **Tactical view** | `map` keeps the map's own camera; isometric when left out |
+| `cinematic` | **Cinematic camera**, **Slow motion on kills** | `{ "level": "some", "slowMotion": true, "skip": true }`; `level` is `off`, `some` or `every` |
+| `pace` | **Enemy turn speed** | `normal` (default), `fast`, `skip` |
+| `heightReach` | **Height reach**, **Most extra reach** | `{ "levels": 2, "most": 3 }`; levels 1 to 10, most 0 to 50 |
+| `reviveAfterBattle` | **The fallen get up after a win** | `false` keeps them down |
+| `terms.takeMouse` | | The "Click to take the mouse" line |
+
+The **Classic battles** rows in the same section (**Screen**, **Turns**) are the stock `optSideView` and `battleSystem`.
+
+### Map tags
+
+| Tag in the map's Note | Sidecar key | Meaning |
+| --- | --- | --- |
+| `<battle mode: x>` | `battle.mode` | The map's own mode. |
+| `<battle trigger: N>`, `<battle trigger: open>`, `<battle trigger: 0>` | `battle.trigger` | When the map starts its battle. See [How a battle starts](#how-a-battle-starts). |
+| `<battle lose: continue>` | | A battle the map starts can be lost without Game Over. |
+
+### Launch options for playtests
+
+These work only in a playtest:
+
+| Option | Does |
+| --- | --- |
+| `playat=<mapId>,<x>,<y>,<direction>` | Starts a new game, title skipped, with the party on that tile. **Play this battle** uses it. |
+| `fight` | Starts a battle on the first map the game opens, in the game's on-map mode (Tactical for a Classic game), against the map's units or the Database's test troop. A map that starts its own battle keeps it. |
+| `fightat=<mapId>,<x>,<y>` | As `fight`, with the title skipped and the party on that tile. |
+| `fightmode=<mode>` | With `fight`: `tactical`, `action` or `firstPerson`. |
+
+## Limits
+
+- First Person needs a 3D map. On a 2D map it plays as Action.
+- Only actors can wear a grapple.
+- A unit drawn as a sprite holds no weapon.
+- These Action Sequence steps do not play on the map: Set Home, Hold Sprite Pose, Scrolling Plane, and the battle status, log and background steps.
+- Plugins that patch `Scene_Battle` or `BattleManager` do not run during an on-map battle.

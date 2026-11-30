@@ -353,8 +353,10 @@
             if(shin){const b=bounds(shin);addSpec(shin.name,CM.frame([s*W*.22*r.stance,b.mid[1],b.hi[2]],[1,0,0],[0,1,0]),W*.12,(b.hi[1]-b.lo[1])*.66,'hazard',H*.15);}
         }
         if(['hover','shuttle'].includes(r.form))for(const s of [-1,1]){
-            const R=H*(r.form==='shuttle'?.18:.17)*r.engineSize,x=s*W*(r.form==='shuttle'?.35:.36)*r.wingSpan;
-            addSpec('Turbine casings',CM.frame([x,H*.45+R,-L*.235],[1,0,0],[0,0,-1]),R*1.45,L*.12,'equipment',R*.7);
+            // On top of this side's engine, where the casing really is: the bodywork moves the engines out to clear the hull.
+            const R=H*(r.form==='shuttle'?.18:.17)*r.engineSize,casing=find('Turbine casings');let x=s*W*(r.form==='shuttle'?.35:.36)*r.wingSpan,y=H*.45+R;
+            if(casing){const P=casing.positions;let top=-Infinity,sum=0,n=0;for(let i=0;i<P.length;i+=3)if(P[i]*s>0&&P[i+1]>top)top=P[i+1];for(let i=0;i<P.length;i+=3)if(P[i]*s>0&&P[i+1]>top-R*.05){sum+=P[i];n++;}if(n){x=sum/n;y=top;}}
+            addSpec('Turbine casings',CM.frame([x,y,-L*.235],[1,0,0],[0,0,-1]),R*1.45,L*.12,'equipment',R*.7);
             const wings=find('Swept airfoil wings');if(wings){const b=bounds(wings);addSpec(wings.name,CM.frame([s*W*.30,H*.49,-L*.06],[1,0,0],[0,0,-1]),W*.12,L*.16,'hazard',H*.12);}
         }
         if(r.form==='scrapBike')for(const side of [-1,1])place('Donor fuel tank',0,side,'side',.65,.65);

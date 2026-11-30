@@ -68,8 +68,8 @@ test('the runtime and the editor draw the Action HUD from one file, byte for byt
     for (const name of ['text', 'roundedPath', 'clippedPath', 'drawGauge', 'drawPortrait']) assert.equal(typeof Tactical[name], 'function', name);
 });
 
-test('two presentations, two roles, two System fields; one set of eight nodes whose settings come back in range', () => {
-    assert.deepEqual(Object.keys(Hud.MODES), ['action', 'firstPerson']);
+test('two battle presentations (and Flight, flight-hud.test.cjs), each with its role and System field; one set of eight nodes whose settings come back in range', () => {
+    assert.deepEqual(Object.keys(Hud.MODES), ['action', 'firstPerson', 'flight']);
     assert.deepEqual([Hud.MODES.action.field, Hud.MODES.firstPerson.field], ['reactorActionInterfaceId', 'reactorFirstPersonInterfaceId']);
     assert.deepEqual([Hud.boundId({ reactorActionInterfaceId: 4 }, 'action'), Hud.boundId({ reactorActionInterfaceId: 4 }, 'firstPerson'), Hud.boundId({ reactorTacticalInterfaceId: 4 }, 'action'),
         Hud.boundId({ reactorFirstPersonInterfaceId: 7 }, 'firstPerson'), Hud.boundId({}, 'tactical')], [4, 0, 0, 7, 0]);

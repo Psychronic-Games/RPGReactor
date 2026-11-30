@@ -139,6 +139,18 @@ class Database3DEditor {
      */
     static THUMBNAIL_CACHE_VERSION = 5;
 
+    /** The Rig bar's Mirror sides for a vehicle's rider: on until unticked, then off for the rest of the session. */
+    static riderMirror = true;
+
+    /** How much of a model's opacity shows while a vehicle's rider is placed through it. */
+    static SEE_THROUGH = 0.35;
+
+    /** A hardpoint's dot colour: none of a rider's (blue left, red right, yellow seat). */
+    static HARDPOINT_COLOR = 0x4de0c8;
+
+    /** How far apart (model units) a new passenger seat starts from the seat before it. */
+    static RIDER_SEAT_STEP = 0.6;
+
     /** `worn` (ModelVariantsPanel.lookStamp): what the use wears; a picture of another look is another entry. */
     static thumbnailCacheName(sourcePath, size, mtimeMs, worn = '') {
         const crypto = require('crypto');
@@ -2250,6 +2262,10 @@ class Database3DEditor {
             ? Reactor3D.cloneModelTemplate(template)
             : template.clone(true);
         object.userData.glbSize = template.userData.glbSize;
+        // The base transform goes on before the carve, as the game builds a model: a pivot is in the space the
+        // transform's wrapper makes, and carved after it, it missed the offset (Shuttle One's fans, moved
+        // 0.148 along the model, turned about a point beside their hubs and wobbled round it).
+        if (Reactor3D.applyModelTransform) Reactor3D.applyModelTransform(object, this._baseShape());
         // A rig replaces the carve: both count meshes and triangles over
         // the uncarved model, so a model carries one or the other.
         const rig = !this._selectMode && this.customRig && Reactor3D.readModelRig
@@ -2840,6 +2856,8 @@ class Database3DEditor {
             const scratch = Reactor3D.cloneModelTemplate
                 ? Reactor3D.cloneModelTemplate(this._template)
                 : this._template.clone(true);
+            // Measured in the space a pivot is in: the base transform's, as on the live model.
+            if (Reactor3D.applyModelTransform) Reactor3D.applyModelTransform(scratch, this._baseShape());
             this._object = scratch;
             bounds = this._selectionBounds();
             this._object = live;
@@ -3725,7 +3743,7 @@ class Database3DEditor {
             const library = this._libraryMotions();
             const libraryOptions = library.length ? `<optgroup label="${escape(this._t('Motion library'))}">` + library.map(pose => {
                 const value = Database3DEditor.LIBRARY_PREFIX + pose.id;
-                return `<option value="${escape(value)}"${value === work.clip ? ' selected' : ''}>${escape(pose.label)}</option>`;
+                return `<option value="${escape(value)}"${value === work.clip ? ' selected' : ''}>${escape(this._t(pose.label))}</option>`;
             }).join('') + '</optgroup>' : '';
             const known = clips.indexOf(work.clip) >= 0 || library.some(pose => Database3DEditor.LIBRARY_PREFIX + pose.id === work.clip);
             const stray = (work.clip && !known
@@ -4259,7 +4277,8 @@ class Database3DEditor {
     // leaving it (another model, another tool, Cancel) asks first.
 
     _rigSnapshot() {
-        return JSON.stringify({ template: this._rigTemplate, markers: this._rigMarkers });
+        const riding = this._rigRiding() && this._riderSeats;
+        return JSON.stringify({ template: this._rigTemplate, markers: riding ? this._riderSeats : this._rigMarkers, hardpoints: riding ? this._hardpoints || [] : undefined });
     }
 
     /** The face points as they are being edited: where the markers are, what each follows, the mouth's lining. */
@@ -5120,6 +5139,15 @@ class Database3DEditor {
             }
         });
         return found;
+    }
+
+    /**
+     * The working (or saved) base transform's place, turn and size alone (no surface or look), for an instance
+     * before it is carved; _applyBaseTransform puts the whole transform on afterwards.
+     */
+    _baseShape() {
+        const transform = Reactor3D.readModelTransform({ transform: this._transformWork || this.rawTransform });
+        return { offset: transform.offset, rotate: transform.rotate, scale: transform.scale };
     }
 
     /** Put the working (or saved) base transform on the placed model. */
@@ -7277,12 +7305,46 @@ class Database3DEditor {
                 event.preventDefault();
                 return;
             }
+            // A rider's arrows move its chosen point along one axis; another seat's dot is a click away from editing it.
+            if (event.button === 0 && !event.ctrlKey && this._rigMode && this._rigRiding()) {
+                const onMarker = this._rigMarkerUnderPointer(event.clientX, event.clientY);
+                const hold = !onMarker && this._pickRiderArrow(event.clientX, event.clientY);
+                if (hold) {
+                    mode = 'riderarrow';
+                    this._riderArrowHold = hold;
+                    canvas.style.cursor = 'grabbing';
+                    event.preventDefault();
+                    return;
+                }
+                // A hardpoint's dot: chosen, and dragged across the view at its own depth.
+                const hardpoint = onMarker ? -1 : this._hardpointUnderPointer(event.clientX, event.clientY);
+                if (hardpoint >= 0) {
+                    if (hardpoint !== (this._hardpointIndex || 0) || this._riderTab !== 'hardpoints') this._chooseHardpoint(hardpoint);
+                    mode = 'hardpointdrag';
+                    canvas.style.cursor = 'move';
+                    event.preventDefault();
+                    return;
+                }
+                const seat = onMarker ? -1 : this._riderSeatUnderPointer(event.clientX, event.clientY);
+                if (seat >= 0) {
+                    this._chooseRiderSeat(seat);
+                    event.preventDefault();
+                    return;
+                }
+            }
             // Rig markers drag the same way, mirrored to their twin.
             if (event.button === 0 && !event.ctrlKey && this._rigMode) {
                 const markerKey = this._rigMarkerUnderPointer(event.clientX, event.clientY);
                 if (markerKey) {
                     mode = 'rigdrag';
                     this._rigDragKey = markerKey;
+                    // A rider's dot pressed is the one its arrows and fields hold.
+                    if (this._rigRiding()) {
+                        this._riderPoint = markerKey;
+                        if (this._riderTab === 'hardpoints') this._setRiderTab('seats');
+                        this._syncRiderFields();
+                        this._syncRiderArrows();
+                    }
                     canvas.style.cursor = 'move';
                     event.preventDefault();
                     return;
@@ -7360,6 +7422,10 @@ class Database3DEditor {
                 this._dragRigMarker(this._rigDragKey, event.clientX, event.clientY, event);
             } else if (mode === 'facearrow') {
                 this._dragFacePointArrow(this._faceArrowHold, event.clientX, event.clientY);
+            } else if (mode === 'riderarrow') {
+                this._dragRiderArrow(this._riderArrowHold, event.clientX, event.clientY, event);
+            } else if (mode === 'hardpointdrag') {
+                this._dragHardpoint(event.clientX, event.clientY);
             } else if (mode === 'fxdrag' && this._fxMarker) {
                 this._slideEffectAnchor(event.clientX, event.clientY);
             } else if (mode === 'fxgizmo' && this._fxGizmoHold) {
@@ -7397,6 +7463,12 @@ class Database3DEditor {
             } else if (mode === 'facearrow') {
                 if (this._faceArrows) RRAxisArrows3D.emphasize(this._faceArrows, null, false);
                 this._faceArrowHold = null;
+                this._refreshUnsaved();
+            } else if (mode === 'hardpointdrag') {
+                this._refreshUnsaved();
+            } else if (mode === 'riderarrow') {
+                if (this._riderArrows) RRAxisArrows3D.emphasize(this._riderArrows, null, false);
+                this._riderArrowHold = null;
                 this._refreshUnsaved();
             } else if (mode === 'fxdrag') {
                 if (!stationary) this._afterEffectEdit(true);
@@ -7919,9 +7991,29 @@ class Database3DEditor {
                 label.position.set(sphere.position.x, sphere.position.y + radius * sphere.scale.x + height * 0.6, sphere.position.z);
             }
         }
+        // The other seats' dots: a fine marker's size, their numbers beside them.
+        for (const { sphere, label } of [...(this._riderSeatDots || []), ...(this._hardpointDots || [])]) {
+            sphere.getWorldPosition(world);
+            const perPixel = (2 * Math.max(1e-4, world.distanceTo(this._camera.position)) * tanHalf) / rect.height / groupScale;
+            const radius = sphere.geometry.parameters.radius || 1;
+            sphere.scale.setScalar((px.fine / 2) * perPixel / radius);
+            const height = px.fineLabel * perPixel;
+            label.scale.set(height * label.userData.__aspect, height, 1);
+            label.position.set(sphere.position.x, sphere.position.y + radius * sphere.scale.x + height * 0.6, sphere.position.z);
+        }
+        // The rider's move arrows: a constant size on screen, a few dots long, as the dots are (sized by the model
+        // they were 12% of its span: on a 5 m shuttle, arrows of 60 cm beside a 10 px dot).
+        if (this._riderArrows && this._riderArrows.root.visible) {
+            this._riderArrows.root.getWorldPosition(world);
+            const perPixelWorld = (2 * Math.max(1e-4, world.distanceTo(this._camera.position)) * tanHalf) / rect.height;
+            this._riderArrows.root.scale.setScalar(Database3DEditor.RIDER_ARROW_PX * perPixelWorld / (this._riderArrows.length || 1));
+        }
         this._rigOverlayScale = 1;
         this._declutterRigLabels(rect);
     }
+
+    /** The rider's move arrows' shaft length on screen, in pixels (the dots are 10 to 14). */
+    static get RIDER_ARROW_PX() { return 44; }
 
     /**
      * Which labels draw this frame: the hovered or dragged marker's always;
@@ -8167,7 +8259,17 @@ class Database3DEditor {
 
     /** Where the markers of the chosen kind start: the model's saved ones, else that kind's first guess. */
     _rigStartMarkers() {
-        if ((ModelRigger.TEMPLATES[this._rigTemplate] || {}).vehicle) return this._riderMarkers(true);
+        if ((ModelRigger.TEMPLATES[this._rigTemplate] || {}).vehicle) {
+            // Every seat the file has; the driver's is edited first.
+            this._riderSeats = this._riderSeatList(true);
+            this._riderSeatIndex = 0;
+            this._riderPoint = 'seat';
+            const sidecar = this._sidecarObject();
+            this._hardpoints = Database3DEditor.readHardpoints(sidecar && sidecar.vehicle);
+            this._hardpointIndex = 0;
+            this._riderTab = 'seats';
+            return this._riderSeats[0].markers;
+        }
         const saved = this.customRig && this.customRig.template === this._rigTemplate ? this.customRig.markers : null;
         const size = this._template.userData.glbSize || { x: 1, y: 1.8, z: 1 };
         const placed = saved && ModelRigger.markersFor(this._rigTemplate).some(marker => Array.isArray(saved[marker.key]) && saved[marker.key].length === 3);
@@ -8281,6 +8383,8 @@ class Database3DEditor {
         const size = this._template.userData.glbSize || { x: 1, y: 1.8, z: 1 };
         const markers = ModelRigger.defaultMarkers(size, 'rider');
         this._riderLeft = null;
+        this._riderBox = null;
+        this._riderForward = null;
         const vehicles = typeof Reactor3D !== 'undefined' ? Reactor3D.Vehicles : null;
         if (!vehicles || typeof vehicles.read !== 'function' || !this._object) return markers;
         // The model alone is measured: the rig's own dots are taken off it for the moment.
@@ -8289,7 +8393,11 @@ class Database3DEditor {
         try {
             const sidecar = fromFile ? this._sidecarObject() : null;
             // (Only the block is handed over, so the guess is the same whatever else the file holds.)
-            const block = vehicles.read(sidecar && sidecar.vehicle ? { vehicle: sidecar.vehicle } : null, vehicles.boxOf(this._object), this._vehicleKind() || 'motorcycle');
+            const box = vehicles.boxOf(this._object);
+            const block = vehicles.read(sidecar && sidecar.vehicle ? { vehicle: sidecar.vehicle } : null, box, this._vehicleKind() || 'motorcycle');
+            // Its box and front, for where a new hardpoint starts.
+            this._riderBox = box && Array.isArray(box.min) && Array.isArray(box.max) ? { min: box.min.slice(), max: box.max.slice() } : null;
+            this._riderForward = block && Array.isArray(block.f) && block.f.length === 3 ? block.f.slice() : null;
             const seat = block && block.seats && block.seats[0];
             for (const marker of ModelRigger.markersFor('rider')) {
                 const at = seat && seat[marker.key] && seat[marker.key].at;
@@ -8335,13 +8443,78 @@ class Database3DEditor {
         return out;
     }
 
+    /**
+     * A `vehicle` block whose seats are `list`, in its order: each `{ from, markers }` keeps everything else the
+     * file's seat `from` says (its posture, the part a grip rides, a point's own keys) and sets the points it has.
+     * A seat left out of the list is gone; one with `from` null is new. The seats are no longer the game's guess.
+     */
+    static withRiderSeats(block, list, hardpoints) {
+        const plain = value => !!value && typeof value === 'object' && !Array.isArray(value);
+        const out = plain(block) ? JSON.parse(JSON.stringify(block)) : {};
+        const before = Array.isArray(out.seats) ? out.seats : [];
+        out.seats = (list || []).map(entry => {
+            const from = entry && Number.isInteger(entry.from) ? before[entry.from] : null;
+            const seat = plain(from) ? JSON.parse(JSON.stringify(from)) : {};
+            for (const key of Database3DEditor.RIDER_POINTS) {
+                const at = entry && entry.markers && entry.markers[key];
+                if (!Array.isArray(at) || at.length !== 3 || !at.every(Number.isFinite)) continue;
+                seat[key] = Object.assign({}, plain(seat[key]) ? seat[key] : {}, { at: at.map(value => Math.round(value * 1000) / 1000) });
+            }
+            return seat;
+        });
+        if (Array.isArray(out.guessed)) {
+            out.guessed = out.guessed.filter(name => name !== 'seats');
+            if (!out.guessed.length) delete out.guessed;
+        }
+        // Hardpoints, when given: `hardpoints` alone is written (the day's `guns` it replaces goes), each entry keeping
+        // the other keys of the one it came from; none leaves no key.
+        if (Array.isArray(hardpoints)) {
+            const source = { hardpoints: Array.isArray(out.hardpoints) ? out.hardpoints : [], guns: Array.isArray(out.guns) ? out.guns : [] };
+            const written = hardpoints.filter(point => point && Array.isArray(point.at) && point.at.length === 3 && point.at.every(Number.isFinite)).map(point => {
+                const from = point.from && source[point.from.key] ? source[point.from.key][point.from.index] : null;
+                const entry = plain(from) ? JSON.parse(JSON.stringify(from)) : {};
+                delete entry.slot;
+                const result = Number.isInteger(point.slot) && point.slot >= 0 ? { slot: point.slot } : {};
+                return Object.assign(result, entry, { at: point.at.map(value => Math.round(value * 1000) / 1000) });
+            });
+            delete out.guns;
+            if (written.length) out.hardpoints = written;
+            else delete out.hardpoints;
+        }
+        return out;
+    }
+
+    /**
+     * A vehicle's hardpoints (model.json › vehicle › hardpoints: `{ slot, at }`, `slot` the index into the vehicle
+     * class's equipment slots, `at` in model space), each `{ from, slot, at }`; a file that has none yet reads the
+     * day's `guns` (`{ at }`) as hardpoints with no slot.
+     */
+    static readHardpoints(block) {
+        const plain = value => !!value && typeof value === 'object' && !Array.isArray(value);
+        if (!plain(block)) return [];
+        const key = Array.isArray(block.hardpoints) ? 'hardpoints' : (Array.isArray(block.guns) ? 'guns' : '');
+        if (!key) return [];
+        const out = [];
+        block[key].forEach((entry, index) => {
+            const at = plain(entry) ? entry.at : null;
+            if (!Array.isArray(at) || at.length !== 3 || !at.map(Number).every(Number.isFinite)) return;
+            const slot = key === 'hardpoints' && Number.isInteger(entry.slot) && entry.slot >= 0 ? entry.slot : null;
+            out.push({ from: { key, index }, slot, at: at.map(Number) });
+        });
+        return out;
+    }
+
     /** The rider's dots written to the model's file (model.json > vehicle > seats), every other key in its place. */
     saveVehicleRider() {
         const fs = require('fs');
         const previous = this._readSidecarForUpdate(fs);
         const sidecar = previous ? JSON.parse(previous) : {};
-        const block = Database3DEditor.withRiderMarkers(sidecar && sidecar.vehicle, this._rigMarkers);
+        const seats = this._riderSeats && this._riderSeats.length ? this._riderSeats : [{ from: 0, markers: this._rigMarkers }];
+        const block = Database3DEditor.withRiderSeats(sidecar && sidecar.vehicle, seats, this._hardpoints || []);
         this._writeFileAtomic(fs, this.rulesPath(), RRVehicles.mergeModel(previous, block));
+        // The file's seats and hardpoints are now these, in this order.
+        seats.forEach((seat, i) => { seat.from = i; });
+        (this._hardpoints || []).forEach((point, i) => { point.from = { key: 'hardpoints', index: i }; });
     }
 
     exitRigMode() {
@@ -8354,6 +8527,7 @@ class Database3DEditor {
     }
 
     _disposeRigVisuals() {
+        this._restoreSeeThrough();
         this._stopMouthPreview();
         if (this._faceArrows) RRAxisArrows3D.dispose(this._faceArrows);
         this._faceArrows = null;
@@ -8363,6 +8537,11 @@ class Database3DEditor {
             if (node.material) { node.material.map?.dispose(); node.material.dispose(); }
         });
         if (this._rigGroup && this._rigGroup.parent) this._rigGroup.parent.remove(this._rigGroup);
+        if (this._riderArrows && typeof RRAxisArrows3D !== 'undefined') RRAxisArrows3D.dispose(this._riderArrows);
+        this._riderArrows = null;
+        this._riderArrowHold = null;
+        this._riderSeatDots = null;
+        this._hardpointDots = null;
         this._rigGroup = null;
         this._rigMarkerMeshes = null;
         this._rigBoneLines = null;
@@ -8440,6 +8619,72 @@ class Database3DEditor {
         this._refreshRigBones();
         this._syncFacePointVisuals();
         this._buildRigSurface();
+        if (this._rigRiding()) {
+            this._buildRiderSeatDots(group, radius);
+            this._buildHardpointDots(group, radius);
+            this._applySeeThrough();
+            this._syncRiderArrows();
+        }
+    }
+
+    /** The seats not being edited: a small dim dot at each one's seat, with its number, a click away from editing it. */
+    _buildRiderSeatDots(group, radius) {
+        this._riderSeatDots = [];
+        (this._riderSeats || []).forEach((entry, index) => {
+            if (index === (this._riderSeatIndex || 0) || !entry || !Array.isArray(entry.markers.seat)) return;
+            const sphere = new THREE.Mesh(new THREE.SphereGeometry(radius * 0.6, 10, 8),
+                new THREE.MeshBasicMaterial({ color: 0xffd15c, depthTest: false, transparent: true, opacity: 0.45 }));
+            sphere.renderOrder = 28;
+            sphere.userData.__reactorOverlay = true;
+            sphere.position.fromArray(entry.markers.seat);
+            group.add(sphere);
+            const label = this._makeMarkerLabel(String(index + 1));
+            label.material.opacity = 0.7;
+            label.position.copy(sphere.position);
+            group.add(label);
+            this._riderSeatDots.push({ index, sphere, label });
+        });
+    }
+
+    /**
+     * A vehicle's rider is placed through the model: its materials are drawn faint (SEE_THROUGH of their opacity,
+     * writing no depth) so a seat, a grip or a footrest inside a closed cabin shows, while the dots draw over
+     * everything (no depth test). Each material's own values are kept and put back exactly by _restoreSeeThrough.
+     */
+    _applySeeThrough() {
+        if (!this._object || this._seeThrough) return;
+        const saved = new Map();
+        const walk = node => {
+            if (node.userData && node.userData.__reactorOverlay) return;
+            if ((node.isMesh || node.isSkinnedMesh) && node.material) {
+                for (const material of Array.isArray(node.material) ? node.material : [node.material]) {
+                    if (!material || saved.has(material)) continue;
+                    saved.set(material, { transparent: material.transparent, opacity: material.opacity, depthWrite: material.depthWrite });
+                    material.transparent = true;
+                    material.opacity = material.opacity * Database3DEditor.SEE_THROUGH;
+                    material.depthWrite = false;
+                    material.needsUpdate = true;
+                }
+            }
+            for (const child of node.children) walk(child);
+        };
+        walk(this._object);
+        this._seeThrough = { object: this._object, saved };
+        this._previewDirty = true;
+    }
+
+    /** The model's materials as they were before _applySeeThrough. */
+    _restoreSeeThrough() {
+        const held = this._seeThrough;
+        if (!held) return;
+        this._seeThrough = null;
+        for (const [material, was] of held.saved) {
+            material.transparent = was.transparent;
+            material.opacity = was.opacity;
+            material.depthWrite = was.depthWrite;
+            material.needsUpdate = true;
+        }
+        this._previewDirty = true;
     }
 
     /** A floating text label for one rig marker. */
@@ -8520,10 +8765,15 @@ class Database3DEditor {
         // so the depth is right from every angle; off the model, across the
         // camera plane as before.
         const placing = this._rigMarkerDefinitions().find(entry => entry.key === key);
-        const snapped = (placing && placing.surface ? null : this._rigHeldMiddlePoint(clientX, clientY)) || this._rigSurfacePoint(clientX, clientY, !!(placing && placing.surface));
+        // A vehicle's rider snaps to nothing: it slides across the view at its own depth (the arrows move it in
+        // depth). Any snap pulled a seat meant for inside a closed cabin out onto its canopy or hull.
+        const riding = this._rigRiding();
+        const snapped = riding ? null
+            : (placing && placing.surface ? null : this._rigHeldMiddlePoint(clientX, clientY)) || this._rigSurfacePoint(clientX, clientY, !!(placing && placing.surface));
         const point = snapped ? null : this._cameraPlanePoint(clientX, clientY, anchor);
         if (!snapped && !point) return;
         const local = snapped || this._rigGroup.worldToLocal(point.clone());
+        if (riding) { this._setRiderPoint(key, [local.x, local.y, local.z], modifiers); return; }
         this._rigMarkers[key] = [local.x, local.y, local.z];
         sphere.position.copy(local);
         this._placeRigLabel(key);
@@ -8534,18 +8784,383 @@ class Database3DEditor {
             const rim = this._rigMarkerMeshes[placed] && this._rigMarkerMeshes[placed].getObjectByName('rig-marker-rim');
             if (rim) rim.material.color.setHex(0x000000);
         }
-        if (marker && marker.mirror) {
+        const twinned = marker && marker.mirror && this._rigMarkerMeshes[marker.mirror];
+        if (twinned) {
             const twin = this._rigMirrorPoint(local);
             this._rigMarkers[marker.mirror] = twin;
             this._rigMarkerMeshes[marker.mirror].position.fromArray(twin);
             this._placeRigLabel(marker.mirror);
         }
-        this._refreshRigMarkerFit(marker && marker.mirror ? [key, marker.mirror] : [key]);
+        this._refreshRigMarkerFit(twinned ? [key, marker.mirror] : [key]);
         this._refreshRigBones();
     }
 
+    /** Whether a rider's dot takes its twin along: Mirror sides on (the bar's box; on until unticked this session) and no Alt held. */
+    _riderMirrors(modifiers) {
+        return Database3DEditor.riderMirror !== false && !(modifiers && modifiers.altKey);
+    }
+
+    /** Whether the Rig tool is placing a vehicle's rider (markers only, its sides mirrored across the vehicle). */
+    _rigRiding() {
+        const rigger = typeof ModelRigger !== 'undefined' ? ModelRigger : null;
+        return !this._rigFaceMode && !!rigger && !!(rigger.TEMPLATES[this._rigTemplate] || {}).vehicle;
+    }
+
+    /** The rider's point the number fields show, and their values: the point last dragged or chosen. */
+    _syncRiderFields() {
+        const bar = this._detail ? this._detail.querySelector('.r3d-rig-bar') : null;
+        const fields = bar ? bar.querySelector('.r3d-rider-fields') : null;
+        if (!fields || !this._rigMarkers) return;
+        const key = this._riderKey();
+        const pick = fields.querySelector('.r3d-rider-point');
+        if (pick && pick.value !== key) pick.value = key;
+        const at = (this._onHardpoint() ? this._hardpoints[this._hardpointIndex || 0].at : this._rigMarkers[key]) || [0, 0, 0];
+        fields.querySelectorAll('.r3d-rider-axis').forEach((input, axis) => {
+            if (input.ownerDocument.activeElement !== input) input.value = (Math.round(at[axis] * 1000) / 1000).toString();
+        });
+    }
+
+    /** The rider's point being moved: the one last chosen, clicked or dragged, else the seat. */
+    _riderKey() {
+        return this._riderPoint && this._rigMarkers && Array.isArray(this._rigMarkers[this._riderPoint]) ? this._riderPoint : 'seat';
+    }
+
+    /**
+     * A rider's point moved (dragged, by its arrows or typed): there, its twin mirrored when Mirror sides is on (and
+     * no Alt held), the fields, the arrows and the stick figure following.
+     */
+    _setRiderPoint(key, at, modifiers) {
+        if (!this._rigRiding() || !this._rigMarkers || !this._rigMarkerMeshes || !this._rigMarkerMeshes[key] || !at.every(Number.isFinite)) return;
+        this._rigMarkers[key] = at.slice();
+        this._rigMarkerMeshes[key].position.fromArray(at);
+        this._placeRigLabel(key);
+        const marker = this._rigMarkerDefinitions().find(entry => entry.key === key);
+        const twinned = !!(marker && marker.mirror && this._rigMarkerMeshes[marker.mirror] && this._riderMirrors(modifiers));
+        const placed = twinned ? [key, marker.mirror] : [key];
+        if (this._rigGuessed) for (const name of placed) {
+            if (!this._rigGuessed.delete(name)) continue;
+            const rim = this._rigMarkerMeshes[name] && this._rigMarkerMeshes[name].getObjectByName('rig-marker-rim');
+            if (rim) rim.material.color.setHex(0x000000);
+        }
+        if (twinned) {
+            const twin = this._rigMirrorPoint(this._rigMarkerMeshes[key].position);
+            this._rigMarkers[marker.mirror] = twin;
+            this._rigMarkerMeshes[marker.mirror].position.fromArray(twin);
+            this._placeRigLabel(marker.mirror);
+        }
+        this._riderPoint = key;
+        this._refreshRigMarkerFit(placed);
+        this._refreshRigBones();
+        this._syncRiderFields();
+        this._syncRiderArrows();
+        this._refreshUnsaved();
+    }
+
+    /**
+     * The app's move arrows (RRAxisArrows3D, as Face points and the map's things have) on the rider's chosen point:
+     * one grabbed moves the point along that axis alone, through the hull, at any depth.
+     */
+    _syncRiderArrows() {
+        const riding = this._rigMode && this._rigRiding() && this._rigMarkerMeshes;
+        const hardpoint = riding && this._onHardpoint() ? (this._hardpointDots || []).find(dot => dot.index === (this._hardpointIndex || 0)) : null;
+        // (On Hardpoints with none yet, no arrows: they would move a rider's point the panel does not show.)
+        const point = !riding ? null : this._riderTab === 'hardpoints' ? (hardpoint ? hardpoint.sphere : null) : this._rigMarkerMeshes[this._riderKey()];
+        if (!point || typeof RRAxisArrows3D === 'undefined' || !this._scene || !this._rigGroup) {
+            if (this._riderArrows) RRAxisArrows3D.dispose(this._riderArrows);
+            this._riderArrows = null;
+            return;
+        }
+        if (!this._riderArrows) {
+            this._riderArrows = RRAxisArrows3D.create(THREE, Math.max(0.04, this._previewSpan() * 0.12), 'rider-point-arrows');
+            this._riderArrows.root.traverse(node => { node.userData.__reactorOverlay = true; });
+            this._scene.add(this._riderArrows.root);
+        }
+        this._rigGroup.updateWorldMatrix(true, false);
+        RRAxisArrows3D.sync(this._riderArrows, this._rigGroup.localToWorld(point.position.clone()), true);
+        this._previewDirty = true;
+    }
+
+    /** The rider's arrow under the pointer, held: what it moves and from where. */
+    _pickRiderArrow(clientX, clientY) {
+        if (!this._riderArrows || !this._riderArrows.root.visible || !this._rigGroup) return null;
+        const rect = this._detail.querySelector('.r3d-db-canvas').getBoundingClientRect();
+        const grab = RRAxisArrows3D.pick(THREE, this._riderArrows, this._camera, rect, clientX, clientY);
+        if (!grab) return null;
+        RRAxisArrows3D.emphasize(this._riderArrows, grab.axis, true);
+        this._rigGroup.updateWorldMatrix(true, false);
+        if (this._onHardpoint()) {
+            const index = this._hardpointIndex || 0;
+            return { grab, hardpoint: index, start: this._rigGroup.localToWorld(new THREE.Vector3().fromArray(this._hardpoints[index].at)) };
+        }
+        const key = this._riderKey();
+        return { grab, key, seat: this._riderSeatIndex || 0, start: this._rigGroup.localToWorld(new THREE.Vector3().fromArray(this._rigMarkers[key])) };
+    }
+
+    /** An arrow dragged: the point moves along that one axis by the pointer's travel along it. */
+    _dragRiderArrow(hold, clientX, clientY, modifiers) {
+        if (hold && Number.isInteger(hold.hardpoint)) {
+            if (!this._rigRiding() || hold.hardpoint !== (this._hardpointIndex || 0)) return;
+            const world = hold.start.clone();
+            world[hold.grab.axis] += hold.grab.travel(clientX, clientY);
+            this._setHardpointPoint(hold.hardpoint, this._rigGroup.worldToLocal(world).toArray());
+            return;
+        }
+        if (!hold || !this._rigRiding() || hold.seat !== (this._riderSeatIndex || 0) || !this._rigMarkerMeshes || !this._rigMarkerMeshes[hold.key]) return;
+        const world = hold.start.clone();
+        world[hold.grab.axis] += hold.grab.travel(clientX, clientY);
+        this._setRiderPoint(hold.key, this._rigGroup.worldToLocal(world).toArray(), modifiers);
+    }
+
+    /** The other seats' small dots (a seat's number on each): the one under the pointer, -1 for none. */
+    _riderSeatUnderPointer(clientX, clientY, reach = 10) {
+        return this._dotUnderPointer(this._riderSeatDots, clientX, clientY, reach);
+    }
+
+    /** Of `dots` ({ index, sphere }), the index of the one nearest the pointer on screen within `reach` px; -1 for none. */
+    _dotUnderPointer(dots, clientX, clientY, reach = 10) {
+        if (!dots || !dots.length || !this._camera) return -1;
+        const rect = this._detail.querySelector('.r3d-db-canvas').getBoundingClientRect();
+        let best = -1, bestDistance = reach;
+        for (const { index, sphere } of dots) {
+            const at = sphere.getWorldPosition(new THREE.Vector3()).project(this._camera);
+            const distance = Math.hypot(clientX - (rect.left + (at.x * 0.5 + 0.5) * rect.width), clientY - (rect.top + (-at.y * 0.5 + 0.5) * rect.height));
+            if (distance < bestDistance) { bestDistance = distance; best = index; }
+        }
+        return best;
+    }
+
+    // ---- A vehicle's seats: the first is the driver's (seat, grips, footrests), the rest a passenger's each ----------
+
+    /** The points a seat in the model's file gives (model.json › vehicle › seats[n]), each `at` that is a place. */
+    static riderSeatPoints(raw) {
+        const out = {};
+        for (const key of Database3DEditor.RIDER_POINTS) {
+            const at = raw && raw[key] && typeof raw[key] === 'object' ? raw[key].at : null;
+            if (Array.isArray(at) && at.length === 3 && at.every(Number.isFinite)) out[key] = at.slice();
+        }
+        return out;
+    }
+
+    static get RIDER_POINTS() { return ['seat', 'handL', 'handR', 'footL', 'footR']; }
+
+    /**
+     * The seats being placed, each `{ from, markers }`: `from` the seat in the file whose other keys it keeps (its
+     * posture, the part a grip rides), null for a new one. The driver's points are where the game seats a driver
+     * (the file's, else its guess); a passenger's are the file's own.
+     */
+    _riderSeatList(fromFile) {
+        const seats = [{ from: 0, markers: this._riderMarkers(fromFile) }];
+        if (!fromFile) return seats;
+        const sidecar = this._sidecarObject();
+        const list = sidecar && sidecar.vehicle && Array.isArray(sidecar.vehicle.seats) ? sidecar.vehicle.seats : [];
+        for (let i = 1; i < list.length; i++) {
+            const markers = Database3DEditor.riderSeatPoints(list[i]);
+            if (!markers.seat) markers.seat = this._riderSeatBeside(seats[seats.length - 1].markers.seat);
+            seats.push({ from: i, markers });
+        }
+        return seats;
+    }
+
+    /** Where a new passenger's seat starts: RIDER_SEAT_STEP model units to the right of `at` (the last seat). */
+    _riderSeatBeside(at) {
+        const left = Array.isArray(this._riderLeft) ? this._riderLeft : [1, 0, 0];
+        const from = Array.isArray(at) ? at : [0, 0, 0];
+        return from.map((value, i) => Math.round((value - left[i] * Database3DEditor.RIDER_SEAT_STEP) * 1000) / 1000);
+    }
+
+    /** Edit the seat at `index`: its points become the dots, its seat the point the arrows hold. */
+    _chooseRiderSeat(index) {
+        if (!this._riderSeats || !this._riderSeats[index]) return;
+        this._riderSeatIndex = index;
+        this._rigMarkers = this._riderSeats[index].markers;
+        this._riderPoint = 'seat';
+        this._buildRigVisuals();
+        this.renderRigBar();
+    }
+
+    /** A passenger seat, beside the last seat: its seat point alone until grips or footrests are added. */
+    _addRiderSeat() {
+        if (!this._riderSeats || !this._riderSeats.length) return;
+        this._riderSeats.push({ from: null, markers: { seat: this._riderSeatBeside(this._riderSeats[this._riderSeats.length - 1].markers.seat) } });
+        this._chooseRiderSeat(this._riderSeats.length - 1);
+        this._refreshUnsaved();
+    }
+
+    /** The chosen passenger seat taken away (the driver's stays). */
+    _removeRiderSeat() {
+        const index = this._riderSeatIndex || 0;
+        if (!this._riderSeats || index < 1 || index >= this._riderSeats.length) return;
+        this._riderSeats.splice(index, 1);
+        this._chooseRiderSeat(index - 1);
+        this._refreshUnsaved();
+    }
+
+    /** A grip or footrest added to a passenger: as far from its seat as the driver's is from the driver's seat. */
+    _addRiderPoint(key) {
+        if (!this._rigMarkers || Array.isArray(this._rigMarkers[key]) || !Database3DEditor.RIDER_POINTS.includes(key)) return;
+        const driver = this._riderSeats && this._riderSeats[0] ? this._riderSeats[0].markers : {};
+        const seat = this._rigMarkers.seat || [0, 0, 0];
+        const step = Array.isArray(driver[key]) && Array.isArray(driver.seat) ? driver[key].map((value, i) => value - driver.seat[i]) : [0, 0.2, 0];
+        this._rigMarkers[key] = seat.map((value, i) => Math.round((value + step[i]) * 1000) / 1000);
+        this._riderPoint = key;
+        this._buildRigVisuals();
+        this.renderRigBar();
+        this._refreshUnsaved();
+    }
+
+    /** Reset: the driver to where the game would seat one; a passenger to its seat alone, beside the seat before it. */
+    _resetRiderSeat() {
+        const index = this._riderSeatIndex || 0;
+        if (!this._riderSeats || !this._riderSeats[index]) return;
+        const markers = index === 0 ? this._riderMarkers(false) : { seat: this._riderSeatBeside(this._riderSeats[index - 1].markers.seat) };
+        this._riderSeats[index].markers = markers;
+        this._rigMarkers = markers;
+        this._riderPoint = 'seat';
+    }
+
+    // ---- A vehicle's hardpoints: where the weapon in an equipment slot is drawn and fires from --------------------
+
+    /** Whether the panel is on the hardpoints (their arrows and fields), with one chosen. */
+    _onHardpoint() {
+        return this._riderTab === 'hardpoints' && !!(this._hardpoints && this._hardpoints[this._hardpointIndex || 0]);
+    }
+
+    /** Seats or Hardpoints: what the panel, the arrows and the fields work on. */
+    _setRiderTab(tab) {
+        this._riderTab = tab === 'hardpoints' ? 'hardpoints' : 'seats';
+        this._refreshHardpointDots();
+        this.renderRigBar();
+        this._syncRiderArrows();
+    }
+
+    /** The hardpoint at `index` chosen: the arrows and fields hold it. */
+    _chooseHardpoint(index) {
+        if (!this._hardpoints || !this._hardpoints[index]) return;
+        this._hardpointIndex = index;
+        this._setRiderTab('hardpoints');
+    }
+
+    /** Where a new hardpoint starts: beside the nose, on alternate sides (1 on the left, 2 on the right, ...), half up. */
+    _hardpointStart(count) {
+        const box = this._riderBox || { min: [-0.5, 0, -0.5], max: [0.5, 1, 0.5] };
+        const forward = Array.isArray(this._riderForward) ? this._riderForward : [0, 0, 1];
+        const left = Array.isArray(this._riderLeft) ? this._riderLeft : [1, 0, 0];
+        const mid = [0, 1, 2].map(i => (box.min[i] + box.max[i]) / 2);
+        const half = [0, 1, 2].map(i => (box.max[i] - box.min[i]) / 2);
+        const along = direction => Math.abs(direction[0] * half[0]) + Math.abs(direction[1] * half[1]) + Math.abs(direction[2] * half[2]);
+        const side = count % 2 === 0 ? 1 : -1;
+        return mid.map((value, i) => Math.round((value + forward[i] * along(forward) * 0.6 + left[i] * side * along(left) * 0.9) * 1000) / 1000);
+    }
+
+    _addHardpoint() {
+        if (!this._hardpoints) this._hardpoints = [];
+        const slots = this._hardpointSlotChoices();
+        this._hardpoints.push({ from: null, slot: slots.length ? slots[0].slot : 0, at: this._hardpointStart(this._hardpoints.length) });
+        this._hardpointIndex = this._hardpoints.length - 1;
+        this._riderTab = 'hardpoints';
+        this._buildRigVisuals();
+        this.renderRigBar();
+        this._refreshUnsaved();
+    }
+
+    _removeHardpoint() {
+        const index = this._hardpointIndex || 0;
+        if (!this._hardpoints || !this._hardpoints[index]) return;
+        this._hardpoints.splice(index, 1);
+        this._hardpointIndex = Math.max(0, index - 1);
+        this._buildRigVisuals();
+        this.renderRigBar();
+        this._refreshUnsaved();
+    }
+
+    _setHardpointSlot(index, slot) {
+        const point = this._hardpoints && this._hardpoints[index];
+        if (!point) return;
+        point.slot = Number.isInteger(slot) && slot >= 0 ? slot : null;
+        this._refreshUnsaved();
+    }
+
+    /** A hardpoint moved (dragged, by its arrows or typed): its dot, the fields and the arrows follow. */
+    _setHardpointPoint(index, at) {
+        const point = this._hardpoints && this._hardpoints[index];
+        if (!point || !Array.isArray(at) || at.length !== 3 || !at.every(Number.isFinite)) return;
+        point.at = at.slice();
+        const dot = (this._hardpointDots || []).find(entry => entry.index === index);
+        if (dot) dot.sphere.position.fromArray(at);
+        this._syncRiderFields();
+        this._syncRiderArrows();
+        this._refreshUnsaved();
+    }
+
+    /**
+     * The choices for a hardpoint's Slot: the equipment slots of the vehicle class this model is used with (the
+     * first Database › Vehicles record wearing it that has a class), each "1: Weapon" by System › equipTypes;
+     * with none, Slot 1 to 6.
+     */
+    _hardpointSlotChoices() {
+        const manager = this.databaseManager;
+        const data = manager && manager.data;
+        const records = data && Array.isArray(data.vehicles) ? data.vehicles : [];
+        const system = manager && typeof manager.getSystem === 'function' ? manager.getSystem() : null;
+        const names = system && Array.isArray(system.equipTypes) ? system.equipTypes : [];
+        for (const record of records) {
+            if (!record || !record.model || record.model.name !== this.selectedName || !record.classId) continue;
+            const etypes = typeof RREquipSlots !== 'undefined' && typeof manager.getClass === 'function' && manager.getClass(record.classId)
+                ? RREquipSlots.resolve(manager, null, record) : null;
+            if (Array.isArray(etypes) && etypes.length) {
+                return etypes.map((etype, slot) => ({ slot, label: `${slot + 1}: ${String(names[etype] || '').trim() || this._t('Slot {n}', { n: slot + 1 })}` }));
+            }
+        }
+        return [0, 1, 2, 3, 4, 5].map(slot => ({ slot, label: this._t('Slot {n}', { n: slot + 1 }) }));
+    }
+
+    /** The hardpoints' dots: an octahedron each (not a rider's sphere or colours), with its number. */
+    _buildHardpointDots(group, radius) {
+        this._hardpointDots = [];
+        (this._hardpoints || []).forEach((point, index) => {
+            const sphere = new THREE.Mesh(new THREE.OctahedronGeometry(radius * 0.9),
+                new THREE.MeshBasicMaterial({ color: Database3DEditor.HARDPOINT_COLOR, depthTest: false, transparent: true, opacity: 0.6 }));
+            sphere.renderOrder = 30;
+            sphere.userData.__reactorOverlay = true;
+            sphere.position.fromArray(point.at);
+            group.add(sphere);
+            const label = this._makeMarkerLabel(String(index + 1));
+            label.position.copy(sphere.position);
+            group.add(label);
+            this._hardpointDots.push({ index, sphere, label });
+        });
+        this._refreshHardpointDots();
+    }
+
+    /** The chosen hardpoint drawn solid while the hardpoints are being placed; the rest faint. */
+    _refreshHardpointDots() {
+        for (const { index, sphere, label } of this._hardpointDots || []) {
+            const chosen = this._riderTab === 'hardpoints' && index === (this._hardpointIndex || 0);
+            sphere.material.opacity = chosen ? 0.95 : 0.6;
+            label.material.opacity = chosen ? 0.95 : 0.7;
+        }
+        this._previewDirty = true;
+    }
+
+    /** The chosen hardpoint's dot dragged: across the view at its own depth, snapping to nothing. */
+    _dragHardpoint(clientX, clientY) {
+        const index = this._hardpointIndex || 0;
+        const dot = (this._hardpointDots || []).find(entry => entry.index === index);
+        if (!dot || !this._rigGroup) return;
+        const point = this._cameraPlanePoint(clientX, clientY, dot.sphere.getWorldPosition(new THREE.Vector3()));
+        if (point) this._setHardpointPoint(index, this._rigGroup.worldToLocal(point.clone()).toArray());
+    }
+
+    /** The hardpoint dot under the pointer, -1 for none. */
+    _hardpointUnderPointer(clientX, clientY, reach = 10) {
+        return this._dotUnderPointer(this._hardpointDots, clientX, clientY, reach);
+    }
+
     _rigMarkerDefinitions() {
-        return this._rigFaceMode ? this._faceMarkerDefinitions() : ModelRigger.markersFor(this._rigTemplate);
+        if (this._rigFaceMode) return this._faceMarkerDefinitions();
+        const all = ModelRigger.markersFor(this._rigTemplate);
+        // A passenger may have its seat alone: only the points a seat has are dots.
+        return this._rigRiding() && this._rigMarkers ? all.filter(marker => Array.isArray(this._rigMarkers[marker.key])) : all;
     }
 
     renderRigBar() {
@@ -8555,10 +9170,11 @@ class Database3DEditor {
             bar.style.display = 'none';
             return;
         }
-        // One panel: the kind beside its title, the marker tools on an even two-column grid,
-        // one line of what to do, and Close | Save at its foot.
+        // The app's banded panel (as Model Specifications and the sections beside it): a header band with the
+        // kind, a body with what to do and the tools, and a foot band with Reset on the left, Close | Save on the right.
         bar.style.display = 'flex';
         bar.innerHTML = '';
+        bar.classList.toggle('is-collapsed', !!this._rigBarCollapsed);
         const riding = !!(ModelRigger.TEMPLATES[this._rigTemplate] || {}).vehicle, carved = this._rigNeedsUncarved();
         const button = (className, text, onClick) => {
             const element = document.createElement('button');
@@ -8569,7 +9185,13 @@ class Database3DEditor {
             return element;
         };
         const head = document.createElement('div');
-        head.className = 'r3d-rig-head';
+        head.className = 'lit-section-header r3d-rig-head';
+        head.setAttribute('role', 'button');
+        head.tabIndex = 0;
+        head.setAttribute('aria-expanded', this._rigBarCollapsed ? 'false' : 'true');
+        const toggle = document.createElement('span');
+        toggle.className = 'r3d-sec-toggle';
+        toggle.textContent = this._rigBarCollapsed ? '▸' : '▾';
         const label = document.createElement('span');
         label.className = 'r3d-rig-title';
         label.textContent = this._t('Rig');
@@ -8589,9 +9211,21 @@ class Database3DEditor {
             this._buildRigVisuals();
             this.renderRigBar();
         });
-        head.append(label, templatePick);
+        // The band folds the body away (the view behind it free); its own list is not a fold.
+        const fold = event => {
+            if (event.target.closest && event.target.closest('.r3d-rig-kind, .rr-shim-wrapper')) return;
+            if (event.type === 'keydown' && event.key !== 'Enter' && event.key !== ' ') return;
+            event.preventDefault();
+            this._rigBarCollapsed = !this._rigBarCollapsed;
+            this.renderRigBar();
+        };
+        head.addEventListener('click', fold);
+        head.addEventListener('keydown', fold);
+        head.append(toggle, label, templatePick);
         bar.appendChild(head);
 
+        const body = document.createElement('div');
+        body.className = 'r3d-rig-body';
         const tools = document.createElement('div');
         tools.className = 'r3d-rig-tools';
         if (this._rigTemplate === 'humanoid' && typeof ModelAutoRig !== 'undefined') {
@@ -8599,34 +9233,210 @@ class Database3DEditor {
             auto.title = this._t('Places the markers from the model\'s own skeleton, or from its shape.');
             tools.appendChild(auto);
         }
-        tools.appendChild(button('rr-btn-secondary', this._t('Reset markers'), () => {
-            this._rigMarkers = this._rigDefaultMarkers();
-            this._rigAutoNote = null;
-            this._rigGuessed = null;
-            this._buildRigVisuals();
-            this.renderRigBar();
-        }));
         if (!riding) tools.appendChild(button('rr-btn-secondary', this._t('Face points'), () => this.requestTool('face')));
         if (this.customRig && !riding) tools.appendChild(button('rr-button-danger', this._t('Remove rig'), () => this.removeRig()));
-        bar.appendChild(tools);
+        if (tools.childElementCount) body.appendChild(tools);
 
-        // One line of what to do; the finer points wait in its tooltip.
+        // A few words of what to do; the finer points wait in its tooltip.
         const hint = document.createElement('div');
         hint.className = 'r3d-rig-hint' + (carved ? ' is-warning' : '');
-        hint.textContent = this._t(carved ? 'This rig type binds a skeleton, which a model with carved parts cannot take. Remove its parts first, or choose a type that only places markers.'
-            : riding ? 'Drag the dots to where a rider sits, holds on and rests its feet; sides mirror.' : 'Drag the markers onto the joints; sides mirror.');
-        hint.title = this._t('Markers snap into the model; a faint one floats outside it.') + ' ' + this._t('Wheel zooms toward the pointer; Shift-drag pans.');
-        bar.appendChild(hint);
+        hint.textContent = this._t(carved ? 'Remove the carved parts first, or choose a marker-only type.'
+            : riding ? 'Drag the arrows to move a point.' : 'Drag the markers onto the joints.');
+        hint.title = riding ? this._t('Wheel zooms toward the pointer; Shift-drag pans.')
+            : this._t('Markers snap into the model; a faint one floats outside it.') + ' ' + this._t('Wheel zooms toward the pointer; Shift-drag pans.');
+        body.appendChild(hint);
+        if (riding && !carved) {
+            const onHardpoints = this._riderTab === 'hardpoints';
+            const iconButton = (className, icon, title, onClick) => {
+                const element = button('r3d-rider-seat-btn ' + className, '', onClick);
+                element.innerHTML = Database3DEditor.icon(icon);
+                element.title = title;
+                element.setAttribute('aria-label', title);
+                return element;
+            };
+            // Seats | Hardpoints: what the arrows and the fields below move.
+            const tabs = document.createElement('div');
+            tabs.className = 'r3d-fseg r3d-rider-tabs';
+            tabs.setAttribute('role', 'group');
+            for (const [tab, text] of [['seats', this._t('Seats')], ['hardpoints', this._t('Hardpoints')]]) {
+                const element = button('r3d-rider-tab', text, () => { if (this._riderTab !== tab) this._setRiderTab(tab); });
+                element.dataset.tab = tab;
+                element.setAttribute('aria-pressed', String(onHardpoints === (tab === 'hardpoints')));
+                tabs.appendChild(element);
+            }
+            body.appendChild(tabs);
+            // X, Y and Z of what is chosen, in the model's own units: for a place the pointer cannot reach.
+            const axisRow = onChange => {
+                const axes = document.createElement('div');
+                axes.className = 'r3d-rider-axes';
+                ['X', 'Y', 'Z'].forEach((name, axis) => {
+                    const label = document.createElement('label');
+                    label.className = 'r3d-rider-axis-label';
+                    const caption = document.createElement('span');
+                    caption.textContent = name;
+                    caption.setAttribute('data-rr-i18n-skip', '1');
+                    const input = document.createElement('input');
+                    input.type = 'number';
+                    input.step = '0.01';
+                    // The Database's own number field, in the app's stepper; wide enough for "-12.345".
+                    input.className = 'database-field-value r3d-rider-axis';
+                    input.style.width = '80px';
+                    input.setAttribute('aria-label', name);
+                    input.addEventListener('change', () => {
+                        const value = Number(input.value);
+                        if (!input.value.trim() || !Number.isFinite(value)) { this._syncRiderFields(); return; }
+                        onChange(axis, value);
+                        this._syncRiderFields();
+                    });
+                    label.append(caption, input);
+                    axes.appendChild(label);
+                });
+                return axes;
+            };
+            if (!onHardpoints) {
+                const seats = this._riderSeats && this._riderSeats.length ? this._riderSeats : [{ from: 0, markers: this._rigMarkers }];
+                const chosen = Math.min(this._riderSeatIndex || 0, seats.length - 1);
+                // The seat being placed (Seat 1 is the driver's), a passenger seat added or taken away.
+                const seatRow = document.createElement('div');
+                seatRow.className = 'r3d-rider-seats';
+                const seatPick = document.createElement('select');
+                seatPick.className = 'r3d-rider-seat';
+                seatPick.setAttribute('aria-label', this._t('Seat'));
+                seats.forEach((entry, index) => {
+                    const option = document.createElement('option');
+                    option.value = String(index);
+                    option.textContent = this._t('Seat {n}', { n: index + 1 });
+                    option.selected = index === chosen;
+                    seatPick.appendChild(option);
+                });
+                seatPick.addEventListener('change', () => this._chooseRiderSeat(Number(seatPick.value)));
+                const addSeat = iconButton('r3d-rider-seat-add', 'add', this._t('Add a passenger seat'), () => this._addRiderSeat());
+                const removeSeat = iconButton('r3d-rider-seat-remove', 'delete', this._t('Remove this seat'), () => this._removeRiderSeat());
+                removeSeat.disabled = chosen < 1;
+                seatRow.append(seatPick, addSeat, removeSeat);
+                body.appendChild(seatRow);
+                // One row: the chosen point, and its place.
+                const fields = document.createElement('div');
+                fields.className = 'r3d-rider-fields';
+                const pick = document.createElement('select');
+                pick.className = 'r3d-rider-point';
+                pick.setAttribute('aria-label', this._t('Vehicle rider'));
+                for (const marker of ModelRigger.markersFor(this._rigTemplate)) {
+                    // A passenger's grips and footrests are its own choice: one it lacks is offered with a "+" and added when chosen.
+                    const has = !!(this._rigMarkers && Array.isArray(this._rigMarkers[marker.key]));
+                    const option = document.createElement('option');
+                    option.value = marker.key;
+                    option.textContent = (has ? '' : '+ ') + this._t(marker.label);
+                    if (!has) option.dataset.add = '1';
+                    pick.appendChild(option);
+                }
+                pick.addEventListener('change', () => {
+                    const option = pick.options[pick.selectedIndex];
+                    if (option && option.dataset.add) { this._addRiderPoint(pick.value); return; }
+                    this._riderPoint = pick.value;
+                    this._syncRiderFields();
+                    this._syncRiderArrows();
+                });
+                fields.appendChild(pick);
+                fields.appendChild(axisRow((axis, value) => {
+                    const key = pick.value, at = (this._rigMarkers && this._rigMarkers[key] || [0, 0, 0]).slice();
+                    at[axis] = value;
+                    this._setRiderPoint(key, at);
+                }));
+                body.appendChild(fields);
+                // Off, every dot moves alone; the choice holds for the rest of the session.
+                const mirror = document.createElement('label');
+                mirror.className = 'r3d-fcheck r3d-rider-mirror';
+                const box = document.createElement('input');
+                box.type = 'checkbox';
+                box.className = 'r3d-rider-mirror-box';
+                box.checked = Database3DEditor.riderMirror !== false;
+                box.addEventListener('change', () => { Database3DEditor.riderMirror = box.checked; });
+                const words = document.createElement('span');
+                words.textContent = this._t('Mirror sides');
+                mirror.append(box, words);
+                body.appendChild(mirror);
+            } else {
+                // The hardpoint being placed, one added or taken away, and the equipment slot whose weapon it carries.
+                const points = this._hardpoints || [];
+                const chosen = Math.min(this._hardpointIndex || 0, Math.max(0, points.length - 1));
+                const row = document.createElement('div');
+                row.className = 'r3d-rider-seats r3d-hardpoint-row';
+                const pointPick = document.createElement('select');
+                pointPick.className = 'r3d-hardpoint-pick';
+                pointPick.setAttribute('aria-label', this._t('Hardpoints'));
+                points.forEach((point, index) => {
+                    const option = document.createElement('option');
+                    option.value = String(index);
+                    option.textContent = this._t('Hardpoint {n}', { n: index + 1 });
+                    option.selected = index === chosen;
+                    pointPick.appendChild(option);
+                });
+                pointPick.disabled = !points.length;
+                pointPick.addEventListener('change', () => this._chooseHardpoint(Number(pointPick.value)));
+                const add = iconButton('r3d-hardpoint-add', 'add', this._t('Add a hardpoint'), () => this._addHardpoint());
+                const remove = iconButton('r3d-hardpoint-remove', 'delete', this._t('Remove this hardpoint'), () => this._removeHardpoint());
+                remove.disabled = !points.length;
+                if (points.length) row.append(pointPick);
+                row.append(add, remove);
+                body.appendChild(row);
+                if (points.length) {
+                    const fields = document.createElement('div');
+                    fields.className = 'r3d-rider-fields';
+                    const slotPick = document.createElement('select');
+                    slotPick.className = 'r3d-hardpoint-slot';
+                    slotPick.setAttribute('aria-label', this._t('Slot'));
+                    const choices = this._hardpointSlotChoices();
+                    const slot = points[chosen].slot;
+                    if (!choices.some(choice => choice.slot === slot)) {
+                        // An old `guns` point has no slot yet; a slot the class no longer has shows its number.
+                        const option = document.createElement('option');
+                        option.value = Number.isInteger(slot) ? String(slot) : '';
+                        option.textContent = Number.isInteger(slot) ? this._t('Slot {n}', { n: slot + 1 }) : '—';
+                        option.selected = true;
+                        slotPick.appendChild(option);
+                    }
+                    for (const choice of choices) {
+                        const option = document.createElement('option');
+                        option.value = String(choice.slot);
+                        option.textContent = choice.label;
+                        option.selected = choice.slot === slot;
+                        option.setAttribute('data-rr-i18n-skip', '1');
+                        slotPick.appendChild(option);
+                    }
+                    slotPick.addEventListener('change', () => this._setHardpointSlot(chosen, slotPick.value === '' ? null : Number(slotPick.value)));
+                    fields.appendChild(slotPick);
+                    fields.appendChild(axisRow((axis, value) => {
+                        const at = points[chosen].at.slice();
+                        at[axis] = value;
+                        this._setHardpointPoint(chosen, at);
+                    }));
+                    body.appendChild(fields);
+                }
+            }
+        }
         const noteText = !carved && !riding ? this._rigAutoNoteText() : '';
         if (noteText) {
             const note = document.createElement('div');
             note.className = 'r3d-rig-hint r3d-rig-auto-note';
             note.textContent = noteText;
-            bar.appendChild(note);
+            body.appendChild(note);
         }
+        bar.appendChild(body);
+        // (Filled once the body is in the bar: the fields are found through it. Before, every rebuild of the bar, as
+        // Save rider's, left them blank.)
+        if (riding && !carved) this._syncRiderFields();
 
         const foot = document.createElement('div');
         foot.className = 'r3d-rig-foot';
+        foot.appendChild(button('rr-btn-secondary r3d-rig-reset', this._t('Reset markers'), () => {
+            if (riding) this._resetRiderSeat();
+            else this._rigMarkers = this._rigDefaultMarkers();
+            this._rigAutoNote = null;
+            this._rigGuessed = null;
+            this._buildRigVisuals();
+            this.renderRigBar();
+        }));
         // The way out of the tool, in the panel that says the tool is on.
         foot.appendChild(button('rr-btn-secondary', this._t('Close'), () => this.requestTool('orbit')));
         // The one button that saves the rig: it writes the markers, and binds the model to the skeleton they make.

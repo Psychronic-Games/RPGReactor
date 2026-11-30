@@ -14,7 +14,7 @@ Everything Steamworks asks for, ready to paste or upload. Release: **Thursday 21
 
 ## Answers (the owner, 2026-11-21)
 
-1. **Platforms:** Windows, macOS and Linux at launch. macOS still needs its NW.js moved to 0.120 (`nwjs-mac` is 0.107) and the editor seen on a Mac before the build review (about 8 January).
+1. **Platforms:** Windows, macOS and Linux at launch. `nwjs-mac` is on NW.js 0.120 since 2026-11-29; the editor still needs to be seen on a Mac before the build review (about 8 January). NW.js 0.120 needs macOS 13 or later, so the macOS minimum below is macOS 13 Ventura. Steamworks still shows macOS 12: update its system requirements and upload the localization files again.
 2. **AI disclosure:** yes, saying where AI was used; the text is under "Content Survey" below.
 3. **Content Survey:** no mature-content flags; the text is below.
 4. **Languages:** only those the editor fully supports: all 18 (the i18n test fails if any of them shows an untranslated English string).
@@ -134,7 +134,7 @@ Measured sizes: the editor with its NW.js runtime and the sample project come to
 - Recommended: Windows 10 or 11 64-bit; quad-core processor; 16 GB RAM; a dedicated graphics card (GTX 1060 / RX 580 or better); 4 GB available space on an SSD.
 
 **macOS**
-- Minimum: macOS 12 Monterey or later; 8 GB RAM; graphics with WebGL 2; 4 GB available space.
+- Minimum: macOS 13 Ventura or later; 8 GB RAM; graphics with WebGL 2; 4 GB available space.
 - Recommended: an Apple Silicon Mac; 16 GB RAM; 4 GB available space.
 
 **Linux** (SteamOS + Linux)

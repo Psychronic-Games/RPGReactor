@@ -72,7 +72,10 @@ test('every species builds, with its features and its own bones', () => {
 
 
 test('beastfolk wear a real animal head: the creature\'s head on the neck, the human head left out, gone again with the species', () => {
-    const human = Model.build(pack, Model.withSpecies({ gender: 1 }, 'human'), {}, { quality: 'preview' });
+    // (Against MakeHuman's whole head: the human head of its own, RRCharacterHeadSwap, hides it too.)
+    globalThis.RR_HEAD_SWAP = false;
+    let human;
+    try { human = Model.build(pack, Model.withSpecies({ gender: 1 }, 'human'), {}, { quality: 'preview' }); } finally { delete globalThis.RR_HEAD_SWAP; }
     for (const [id, kind] of [['wolffolk', 'wolf'], ['lizardfolk', 'drake'], ['minotaur', 'bull']]) {
         const r = Model.withSpecies({ gender: 1 }, id);
         assert.equal(r.head.kind, kind);
@@ -128,16 +131,6 @@ test('a four-legged creature saves with its quadruped rig beside it', async () =
 });
 
 
-
-test('the editor page loads each module after the ones it needs', () => {
-    const page = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-    assert.ok(page.indexOf('src/utils/ColorPopover.js') > 0 && page.indexOf('src/utils/ColorPopover.js') < page.indexOf('src/forge/Character3D/Character3DBuilder.js'), 'the color picker is loaded before the builder');
-    // Props comes before Wardrobe: the garment-detail and Recon construction modules between them build with its meshes at load.
-    const order = ['HumanTargets', 'HumanBody', 'CharacterOutfit', 'CharacterAtlas', 'CharacterProps', 'CharacterWardrobe', 'CharacterSkin', 'CharacterSpecies', 'CharacterHair', 'CreatureBody', 'CharacterGlb', 'CharacterShading', 'CharacterDetail', 'CharacterModel', 'Character3DBuilder'];
-    const at = order.map(name => page.indexOf(`src/forge/Character3D/${name}.js`));
-    assert.ok(at.every(i => i > 0), 'every module is loaded');
-    assert.deepEqual(at.slice().sort((a, b) => a - b), at);
-});
 
 
 

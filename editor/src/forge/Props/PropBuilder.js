@@ -684,17 +684,34 @@ class PropBuilder {
 
     /** Ask for a build off the page: the newest request waits behind a running one, and replaces any before it. */
     _buildOffPage(recipe, textureSize, warm) {
-        const client = this._offPage();
+        let client = this._offPage();
         if (!client) return false;
+        // A whole big picture still being painted is let go for a newer request (a worker cannot be stopped mid-job, so a
+        // fresh one starts): it held Randomize on a 4096 planet behind it for eight seconds before its own began.
+        const running = this._offPageJob;
+        if (!warm && this._offPageBusy && running && running.textureSize >= 1024 && Number(running.recipe && running.recipe.resolution) >= 2048) {
+            this._closeOffPage();
+            client = this._offPage();
+            if (!client) return false;
+        }
         const job = { recipe, textureSize, warm: !!warm, epoch: this._offPageEpoch };
         if (!warm) this._pending = -1;
         if (this._offPageBusy) { if (!warm) this._offPageNext = job; return true; }
+        // A big picture (a planet at 4096 by 2048 took seconds after Randomize, the old one shown meanwhile): a quarter
+        // of its width first, shown at once, and the whole one after it, unless something newer comes first.
+        const big = !warm && textureSize >= 1024 && Number(recipe && recipe.resolution) >= 2048;
+        if (big) {
+            this._offPageNext = job;
+            this._sendOffPage(client, { recipe, textureSize: Math.max(64, Math.round(1024 * 1024 / recipe.resolution)), warm: false, epoch: this._offPageEpoch, first: true });
+            return true;
+        }
         this._sendOffPage(client, job);
         return true;
     }
 
     _sendOffPage(client, job) {
         this._offPageBusy = true;
+        this._offPageJob = job;
         client.syncImages(this._images, this._imageProject);
         client.build(job);
     }
@@ -953,6 +970,14 @@ class PropBuilder {
         // Containers: a glow drawn from its picture (lamps, a display), halos blended by their alpha.
         if (part.emissive && part.emissiveTexture && result.textures[part.emissiveTexture]) m.emissiveMap = this._texture(part.emissiveTexture, result.textures[part.emissiveTexture], true);
         if (part.blend) { m.transparent = true; m.depthWrite = false; }
+        // A cloud bank's soft cards fade as they are seen edge on, as in the game (Reactor3D.injectSurfaceGlow, `rrSoftCard`).
+        if (part.name === 'Cloud' && part.blend) {
+            m.onBeforeCompile = shader => {
+                shader.fragmentShader = shader.fragmentShader.replace('#include <alphamap_fragment>', '#include <alphamap_fragment>\n'
+                    + '\t{ vec3 rrCF = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))); diffuseColor.a *= smoothstep(0.06, 0.42, abs(dot(rrCF, normalize(vViewPosition)))); }');
+            };
+            m.customProgramCacheKey = () => 'rr-soft-card';
+        }
         // Cloth: a soft sheen at grazing angles in its own colors; silk shines more.
         if (cloth && m.isMeshPhysicalMaterial) { m.sheen = part.sheen?.strength ?? (result.recipe.cloth && result.recipe.cloth.fabric === 'silk' ? 0.6 : 0.25); m.sheenRoughness = part.sheen?.roughness ?? 0.5; m.sheenColor = part.sheen?.color ? new THREE.Color(...part.sheen.color) : new THREE.Color(0.85, 0.85, 0.85); if (m.map) m.sheenColorMap = m.map; m.specularIntensity = 0.25; }
         return m;
@@ -1017,6 +1042,9 @@ class PropBuilder {
         view.extent = extent;
         view.minDistance = Math.max(.01, Math.min(.4, extent * .25));
         view.camera.near = Math.max(.0005, Math.min(.05, view.minDistance * .1));
+        // As far as the view can be zoomed out from the prop and past it (a star or planet hundreds of meters across
+        // was cut by the fixed 200 m and vanished as its Diameter grew).
+        view.camera.far = Math.max(200, extent * 8 + 50);
         view.camera.updateProjectionMatrix();
         view.floor.scale.setScalar(Math.max(1.2, extent * 0.45));
         // Walls behind or beside what hangs on them, at most two.
@@ -1428,7 +1456,8 @@ class PropBuilder {
             const kind = RRPropModel.kindOf(recipe);
             await kind.prepare?.();
             const item=recipe.garment||recipe.accessory;
-            const pictures=[item?.pattern==='emblem'?item.emblemPicture:'',item?.mark?.shape==='picture'?item.mark.picture:''].filter(Boolean);
+            // A kind names its own pictures (a planet's custom surface) through `pictures(recipe)`.
+            const pictures=[item?.pattern==='emblem'?item.emblemPicture:'',item?.mark?.shape==='picture'?item.mark.picture:'',...(kind.pictures?.(recipe)||[])].filter(Boolean);
             for(const name of pictures)if(!await this._loadImage(name))throw new Error('Emblem picture could not be loaded.');
             const stillCurrent = this._view && JSON.stringify(this.recipe) === JSON.stringify(recipe);
             // The thumbnail needs the view to be this very recipe, even with a preview on its way.
@@ -1452,7 +1481,17 @@ class PropBuilder {
             try { kept = JSON.parse(fs.readFileSync(sidecarFile, 'utf8')); } catch (_) { kept = {}; }
             const own = RRPropModel.sidecar(result);
             if (!own.animations) delete kept.animations;
-            atomic(fs, sidecarFile, JSON.stringify(Object.assign(kept, own, { transform: Object.assign({}, kept.transform || {}, own.transform) }), null, 2) + '\n');
+            // The vehicle block merges too: seats placed on the 3D Models page stay where the build writes none.
+            const was = kept.vehicle && typeof kept.vehicle === 'object' ? kept.vehicle : {};
+            const vehicle = own.vehicle ? { vehicle: Object.assign({}, was, own.vehicle) } : {};
+            // Seat by seat: one placed on the 3D Models page stays as placed; the build's fill the seats it has none for.
+            if (own.vehicle && Array.isArray(was.seats) && was.seats.length) {
+                const built = Array.isArray(own.vehicle.seats) ? own.vehicle.seats : [];
+                vehicle.vehicle.seats = was.seats.concat(built.slice(was.seats.length));
+            }
+            // Hardpoints placed on the 3D Models page stay as they are; the build's are the first ones.
+            if (own.vehicle && Array.isArray(was.hardpoints) && was.hardpoints.length) vehicle.vehicle.hardpoints = was.hardpoints;
+            atomic(fs, sidecarFile, JSON.stringify(Object.assign(kept, own, { transform: Object.assign({}, kept.transform || {}, own.transform) }, vehicle), null, 2) + '\n');
             this._status(this._t('Saved to 3D Models › Props/{name}.', { name }), 'ok');
             window.RRAchievements?.earn('FORGE_PROP');
             window.dispatchEvent(new CustomEvent('rr-models-changed', { detail: { name: 'Props/' + name } }));

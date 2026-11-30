@@ -3017,12 +3017,24 @@ Game_Player.prototype.reserveTransfer = function(mapId, x, y, d, fadeType) {
 // A step off the map on a side with a neighboring map (the map's Beyond the
 // Border) goes on into that map. The arrival tile is found once that map is
 // loaded: only then is its size known.
+/**
+ * Whether a battle on the map keeps the party from leaving it. Flown out of a battle in the air
+ * (reactor_vehicles_combat.js) over a border or a level, the battle is escaped where it allows that,
+ * and the crossing follows once it has ended.
+ */
+Game_Player.prototype.fightHolds = function() {
+    const fight = typeof $gameFight !== "undefined" ? $gameFight : null;
+    if (!fight || !fight.isHere || !fight.isHere()) return false;
+    if (fight._air && !fight._ending && fight.canRetreat && fight.canRetreat() && fight.commandRetreat) fight.commandRetreat();
+    return true;
+};
+
 Game_Player.prototype.leaveByBorder = function(d, reach) {
     if (this.isTransferring() || this.isMoveRouteForcing()) return false;
     if (typeof Reactor3D === "undefined" || !Reactor3D.neighborExit || typeof $dataMap === "undefined" || !$dataMap) return false;
-    if (typeof $gameFight !== "undefined" && $gameFight && $gameFight.isHere && $gameFight.isHere()) return false;
     const exit = Reactor3D.neighborExit($dataMap, this.x, this.y, d, reach || 0);
     if (!exit || typeof $dataMapInfos === "undefined" || !$dataMapInfos || !$dataMapInfos[exit.mapId]) return false;
+    if (this.fightHolds()) return false;
     if (typeof $gameTemp !== "undefined" && $gameTemp) $gameTemp.clearDestination();
     this.setDirection(d);
     // The map past the border stands built beside this one: it is walked into without a fade. Else as any transfer.
@@ -3049,7 +3061,7 @@ Game_Player.prototype.leaveByLevel = function() {
     if (!Number.isFinite(alt) || Reactor3D.levelsOf($dataMap) === Reactor3D.NO_LEVELS) return false;
     const exit = Reactor3D.levelExit($dataMap, this._realX, this._realY, alt);
     if (!exit || typeof $dataMapInfos === "undefined" || !$dataMapInfos || !$dataMapInfos[exit.mapId]) return false;
-    if (typeof $gameFight !== "undefined" && $gameFight && $gameFight.isHere && $gameFight.isHere()) return false;
+    if (this.fightHolds()) return false;
     if (typeof $gameMap !== "undefined" && $gameMap && $gameMap.isEventRunning && $gameMap.isEventRunning()) return false;
     if (typeof $gameTemp !== "undefined" && $gameTemp) $gameTemp.clearDestination();
     // The map there stands built under (or over) this one: it is passed into without a fade, and nobody is

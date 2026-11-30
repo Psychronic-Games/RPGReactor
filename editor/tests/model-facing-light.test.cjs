@@ -127,6 +127,20 @@ test('hair takes a two-lobe strand sheen along its picture\'s v, from the key li
     assert.match(source, /if \(!studio && \/\^\(Hair\|Beard\)\\b\/\.test\(String\(def\.name \|\| ""\)\)\) mat\.userData\.rrHair = true;/);
 });
 
+test('a cloud bank\'s soft cards fade as they are seen edge on (a Prop Builder material named Cloud)', () => {
+    // The owner, 2026-11-29: a cloud bank showed flat discs of cloud seen along their plane.
+    const card = { __reactorModel: true, map: {}, userData: { rrSoftCard: true } };
+    assert.equal(Reactor3D.glowKey(card), '|soft', 'its own program');
+    const shader = { uniforms: {}, vertexShader: 'void main() {\n#include <project_vertex>\n}', fragmentShader: 'void main() {\n#include <opaque_fragment>\n}' };
+    Reactor3D.injectSurfaceGlow(card, shader);
+    assert.match(shader.fragmentShader, /vec3 rrCF = normalize\(cross\(dFdx\(vRRWorldPos\), dFdy\(vRRWorldPos\)\)\);/, 'the card\'s own face, not its bank-wide normal');
+    assert.match(shader.fragmentShader, /diffuseColor\.a \*= smoothstep\(0\.06, 0\.42, rrCA\);/);
+    assert.ok(shader.fragmentShader.indexOf('rrCA') < shader.fragmentShader.indexOf('#include <opaque_fragment>'), 'before the colour is written');
+    const source = require('./helpers/runtime-3d-source.cjs').source3D();
+    assert.match(source, /if \(fromBuilder && String\(def\.name \|\| ""\) === "Cloud"\) mat\.userData\.rrSoftCard = true;/);
+    assert.equal(Reactor3D.carrySurfaceData({ userData: { rrSoftCard: true } }, { userData: {} }).userData.rrSoftCard, true, 'a clone keeps it');
+});
+
 test('a clone keeps the normal and glow pictures and its own glow', () => {
     const THREEish = { Color: class { constructor(r, g, b) { Object.assign(this, { r, g, b, isColor: true }); } clone() { return new this.constructor(this.r, this.g, this.b); } } };
     const glow = new THREEish.Color(1, 0.5, 0);

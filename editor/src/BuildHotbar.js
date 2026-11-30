@@ -2094,8 +2094,10 @@ class BuildHotbar {
             + `<div class="rr-build-sgrid">${edges.LEVELS.map(side => `<label class="rr-build-field rr-build-sfield"><span>${escape(tt(edges.LEVEL_LABEL[side]))}</span>`
                 + `<select class="database-field-value rr-build-lmap" data-side="${side}">${mapOptions(view.levels[side])}</select></label>`
                 + (!view.levels[side] ? '' : levelNumber(side, 'gap', 'Space between (tiles)', view.levels[side].gap, usualGap.min, usualGap.max)
+                    // Open sky: nothing at all between the two maps (a sky over a landscape, space over the sky); the other map is drawn whole and flown into without a fade.
+                    + `<label class="rr-build-check" title="${escape(tt('Nothing between the two maps: the other map is drawn whole and crossed without a fade.'))}"><input type="checkbox" class="rr-build-lsky" data-side="${side}"${view.levels[side].sky ? ' checked' : ''}> ${escape(tt('Open sky'))}</label>`
                     // What the sides of the openings wear between the lower map's ceiling and the upper map's ground.
-                    + `<label class="rr-build-field rr-build-sfield"><span>${escape(tt('Lining of the openings'))}</span><select class="database-field-value rr-build-llining" data-side="${side}">${[['walls', "The room's walls"], ['ceiling', "The room's ceiling"], ['none', 'None']].map(([value, label]) => `<option value="${value}"${(view.levels[side].lining || 'walls') === value ? ' selected' : ''}>${escape(tt(label))}</option>`).join('')}</select></label>`
+                    + (view.levels[side].sky ? '' : `<label class="rr-build-field rr-build-sfield"><span>${escape(tt('Lining of the openings'))}</span><select class="database-field-value rr-build-llining" data-side="${side}">${[['walls', "The room's walls"], ['ceiling', "The room's ceiling"], ['none', 'None']].map(([value, label]) => `<option value="${value}"${(view.levels[side].lining || 'walls') === value ? ' selected' : ''}>${escape(tt(label))}</option>`).join('')}</select></label>`)
                     // With an opening the maps are placed by where it comes out (below, with the openings); without one, by the tile the other map's corner lies under.
                     + (view.levels[side].openings.length ? '' : levelNumber(side, 'x', 'Across (tiles)', view.levels[side].x, -9999, 9999)
                         + levelNumber(side, 'y', 'Down (tiles)', view.levels[side].y, -9999, 9999)))).join('')}</div>`
@@ -2189,6 +2191,7 @@ class BuildHotbar {
             commit({ levels: { [side]: Object.assign({}, now, { [el.dataset.key]: Number(el.value) }) } });
             setTimeout(() => this.panel.querySelector(`.rr-build-lnum[data-side="${side}"][data-key="${el.dataset.key}"]`)?.focus({ preventScroll: true }), 0);
         }));
+        panel.querySelectorAll('.rr-build-lsky').forEach(el => el.addEventListener('change', () => { const now = levelOf(el.dataset.side); if (now) commit({ levels: { [el.dataset.side]: Object.assign({}, now, { sky: el.checked }) } }); }));
         panel.querySelectorAll('.rr-build-llining').forEach(el => el.addEventListener('change', () => { const now = levelOf(el.dataset.side); if (now) commit({ levels: { [el.dataset.side]: Object.assign({}, now, { lining: el.value }) } }); }));
         // A level's openings: adding one, taking one away and each number entered is a step.
         const openings = (side, change) => { const now = levelOf(side); if (!now) return; const list = now.openings.map(o => Object.assign({}, o)); change(list); commit({ levels: { [side]: Object.assign({}, now, { openings: list }) } }); };

@@ -237,16 +237,10 @@ class EventCommandPicker {
             },
             tab4: {
                 name: 'Reactor',
+                // Two columns of 16 commands under 4 headings each, so the tab fits without a scrollbar like the others.
                 columns: [
                     {
                         sections: [
-                            {
-                                title: 'Vehicles',
-                                commands: [
-                                    { name: 'Get On Reactor Vehicle', code: 357, reactor: 'GetOnVehicle' },
-                                    { name: 'Get Off Reactor Vehicle', code: 357, reactor: 'GetOffVehicle' }
-                                ]
-                            },
                             {
                                 title: '3D',
                                 commands: [
@@ -259,11 +253,16 @@ class EventCommandPicker {
                                 ]
                             },
                             {
-                                title: 'Lighting',
+                                title: 'Party Followers',
                                 commands: [
-                                    { name: 'Switch Light', code: 357, reactor: 'LightSwitch' },
-                                    { name: 'Transform Light', code: 357, reactor: 'TransformLight' },
-                                    { name: 'Change Ambient Light', code: 357, reactor: 'AmbientLight' }
+                                    { name: 'Change Follower Formation', code: 357, reactor: 'ChangeFollowerFormation' },
+                                    { name: 'Follower Orders', code: 357, reactor: 'FollowerOrders' }
+                                ]
+                            },
+                            {
+                                title: 'User Interfaces',
+                                commands: [
+                                    { name: 'Call User Interface', code: 357, reactor: 'CallUserInterface' }
                                 ]
                             },
                             {
@@ -285,16 +284,26 @@ class EventCommandPicker {
                     {
                         sections: [
                             {
-                                title: 'User Interfaces',
+                                title: 'Vehicles',
                                 commands: [
-                                    { name: 'Call User Interface', code: 357, reactor: 'CallUserInterface' }
+                                    { name: 'Get On Reactor Vehicle', code: 357, reactor: 'GetOnVehicle' },
+                                    { name: 'Get Off Reactor Vehicle', code: 357, reactor: 'GetOffVehicle' }
                                 ]
                             },
                             {
-                                title: 'Party Followers',
+                                title: 'Lighting',
                                 commands: [
-                                    { name: 'Change Follower Formation', code: 357, reactor: 'ChangeFollowerFormation' },
-                                    { name: 'Follower Orders', code: 357, reactor: 'FollowerOrders' }
+                                    { name: 'Switch Light', code: 357, reactor: 'LightSwitch' },
+                                    { name: 'Transform Light', code: 357, reactor: 'TransformLight' },
+                                    { name: 'Change Ambient Light', code: 357, reactor: 'AmbientLight' }
+                                ]
+                            },
+                            {
+                                title: 'Media Surfaces',
+                                commands: [
+                                    { name: 'Show Media Surface', code: 357, reactor: 'ShowVideoSurface' },
+                                    { name: 'Transform Media Surface', code: 357, reactor: 'TransformVideoSurface' },
+                                    { name: 'Stop Media Surface', code: 357, reactor: 'StopVideoSurface' }
                                 ]
                             },
                             {
@@ -308,14 +317,6 @@ class EventCommandPicker {
                                     { name: 'Change Battle Goal', code: 357, reactor: 'ChangeBattleGoal' },
                                     { name: 'Change Battle Mode', code: 357, reactor: 'ChangeBattleMode' },
                                     { name: 'Set Terrain Cost', code: 357, reactor: 'SetTerrainCost' }
-                                ]
-                            },
-                            {
-                                title: 'Media Surfaces',
-                                commands: [
-                                    { name: 'Show Media Surface', code: 357, reactor: 'ShowVideoSurface' },
-                                    { name: 'Transform Media Surface', code: 357, reactor: 'TransformVideoSurface' },
-                                    { name: 'Stop Media Surface', code: 357, reactor: 'StopVideoSurface' }
                                 ]
                             }
                         ]
@@ -475,7 +476,12 @@ class EventCommandPicker {
             const first = contentArea.querySelector('[data-command-pick]');
             if (first) { e.preventDefault(); first.click(); }
         });
-        tabBar.appendChild(search);
+        // In a box of its own with a magnifier, set off from the tab bar it sits in.
+        const searchBox = document.createElement('label');
+        searchBox.className = 'ecp-search-box';
+        searchBox.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><line x1="16.5" y1="16.5" x2="21" y2="21"></line></svg>';
+        searchBox.appendChild(search);
+        tabBar.appendChild(searchBox);
 
         container.appendChild(tabBar);
 

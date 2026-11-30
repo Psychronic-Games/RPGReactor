@@ -22,19 +22,32 @@ const webFileIndex = require('./web-file-index.cjs');
 const webPack = require('./web-pack.cjs');
 const unusedAssets = require('./unused-assets.cjs');
 const { copyWebForgeAssets } = require('./web-forge-assets.cjs');
+const { phrase, isPhrase, render, pick } = require('./build-phrases.cjs');
 
 // ── Logging ──────────────────────────────────────────────────────────
-function log(msg, color)  { parentPort.postMessage({ type: 'log', message: msg, color: color || '#cccccc' }); }
-function logInfo(msg)     { log(msg, '#cccccc'); }
-function logGood(msg)     { log(msg, '#00ff00'); }
-function logWarn(msg)     { log(msg, '#ffaa00'); }
-function logError(msg)    { log(msg, '#ff6b6b'); }
-function logDim(msg)      { log(msg, '#999');    }
-function logBlue(msg)     { log(msg, '#007acc'); }
+// A line is plain text (data alone: a path, a URL) or a phrase the editor translates (build-phrases.cjs).
+// `message` and `status` are always the English; `phrase` and `statusPhrase` go with them when there is one.
+// The level helpers also take (english, phrase), the way the modules' callbacks hand a line on.
+function log(msg, color)  {
+    const line = { type: 'log', message: render(msg), color: color || '#cccccc' };
+    if (isPhrase(msg)) line.phrase = msg;
+    parentPort.postMessage(line);
+}
+function logInfo(msg, carried)  { log(pick(msg, carried), '#cccccc'); }
+function logGood(msg, carried)  { log(pick(msg, carried), '#00ff00'); }
+function logWarn(msg, carried)  { log(pick(msg, carried), '#ffaa00'); }
+function logError(msg, carried) { log(pick(msg, carried), '#ff6b6b'); }
+function logDim(msg, carried)   { log(pick(msg, carried), '#999');    }
+function logBlue(msg, carried)  { log(pick(msg, carried), '#007acc'); }
 
 function progress(percent, status) {
-    parentPort.postMessage({ type: 'progress', percent, status });
+    const update = { type: 'progress', percent, status: status == null ? status : render(status) };
+    if (isPhrase(status)) update.statusPhrase = status;
+    parentPort.postMessage(update);
 }
+
+/** A setting's state word in a log line, itself a phrase. */
+const enabledWord = on => phrase(on ? 'enabled' : 'disabled');
 
 function reportDownloadProgress(destPath, downloaded, total, state, attempt) {
     parentPort.postMessage({
@@ -72,7 +85,11 @@ const {
     releaseHashManifestPath,
     nativeSigning = { mode: 'unsigned' },
     allowBundledRuntime = true,
+    includeDemo = true,     // false: the desktop package leaves out the Demo (new projects start blank)
+    downloadNwOnLaunch = true, // Minimal only. false: no NW.js and no download; the user puts NW.js beside the editor
 } = workerData;
+// A package without the Demo says so in its file names.
+const demoSuffix = includeDemo ? '' : '-no-demo';
 let nwVersion = requestedNwVersion;
 let nwVersionResolved = false;
 
@@ -135,7 +152,7 @@ const DOWNLOAD_MAX_ATTEMPTS = 3;
 
 function downloadFile(url, destPath, progressBase, progressSpan, requestOptions = {}) {
     if (nativeDownload.isAvailable()) {
-        logDim('  Using native curl download transport.');
+        logDim(phrase('  Using native curl download transport.'));
         return nativeDownload.download({
             url,
             destPath,
@@ -145,8 +162,8 @@ function downloadFile(url, destPath, progressBase, progressSpan, requestOptions 
             onTelemetry: update => reportDownloadProgress(
                 destPath, update.downloaded, update.total, update.state, update.attempt),
             onRetry: (error, attempt, maxAttempts) => {
-                logWarn(`  Download interrupted (${error.message}). Retrying ${attempt}/${maxAttempts}...`);
-                progress(progressBase, `Download retry ${attempt}/${maxAttempts}...`);
+                logWarn(phrase('  Download interrupted ({error}). Retrying {attempt}/{max}...', { error: error.message, attempt, max: maxAttempts }));
+                progress(progressBase, phrase('Download retry {attempt}/{max}...', { attempt, max: maxAttempts }));
             },
         });
     }
@@ -169,8 +186,8 @@ function downloadFile(url, destPath, progressBase, progressSpan, requestOptions 
                 }
                 if (attempt < DOWNLOAD_MAX_ATTEMPTS) {
                     reportDownloadProgress(destPath, downloaded, total, 'retrying', attempt + 1);
-                    logWarn(`  Download interrupted (${error.message}). Retrying ${attempt + 1}/${DOWNLOAD_MAX_ATTEMPTS}...`);
-                    progress(progressBase, `Download retry ${attempt + 1}/${DOWNLOAD_MAX_ATTEMPTS}...`);
+                    logWarn(phrase('  Download interrupted ({error}). Retrying {attempt}/{max}...', { error: error.message, attempt: attempt + 1, max: DOWNLOAD_MAX_ATTEMPTS }));
+                    progress(progressBase, phrase('Download retry {attempt}/{max}...', { attempt: attempt + 1, max: DOWNLOAD_MAX_ATTEMPTS }));
                     setTimeout(() => attemptDownload(attempt + 1), attempt * 1000);
                 } else {
                     reportDownloadProgress(destPath, downloaded, total, 'failed', attempt);
@@ -214,7 +231,7 @@ function downloadFile(url, destPath, progressBase, progressSpan, requestOptions 
                                 logDim(`  ${pct}% (${(downloaded / 1048576).toFixed(1)} MB)`);
                                 progress(
                                     Math.round(progressBase + (pct / 100) * progressSpan),
-                                    `Downloading... ${pct}%`
+                                    phrase('Downloading... {percent}%', { percent: pct })
                                 );
                                 lastPct = pct;
                             }
@@ -293,13 +310,13 @@ async function ensureNwVersion() {
         onWarning: logWarn,
     });
     nwVersionResolved = true;
-    logInfo(`Resolved NW.js version: ${nwVersion}`);
+    logInfo(phrase('Resolved NW.js version: {version}', { version: nwVersion }));
     return nwVersion;
 }
 
 async function installProprietaryCodec(platform, runtimeRoot, pBase, pSpan) {
     await ensureNwVersion();
-    logInfo(`  Installing third-party FFmpeg codec for NW.js ${nwVersion} (${platform}-x64)...`);
+    logInfo(phrase('  Installing third-party FFmpeg codec for NW.js {version} ({platform}-x64)...', { version: nwVersion, platform }));
     const acquired = await nwCodec.acquireArchive({
         version: nwVersion,
         platform,
@@ -314,7 +331,7 @@ async function installProprietaryCodec(platform, runtimeRoot, pBase, pSpan) {
     try {
         const binary = nwCodec.extractBinary(acquired.archivePath, platform, temp, acquired.expectedHash);
         const destination = nwCodec.installBinary(binary, runtimeRoot, platform, acquired);
-        logGood(`  Proprietary codec installed: ${destination}`);
+        logGood(phrase('  Proprietary codec installed: {path}', { path: destination }));
     } finally {
         fs.rmSync(temp, { recursive: true, force: true });
     }
@@ -381,15 +398,15 @@ async function acquireRuntime(platform, targetDir, pBase, pSpan, flat) {
 
     // Tier 1: matching bundled local runtime
     if (bundledMatches) {
-        logInfo(`  Using bundled runtime: ${dirName}/`);
+        logInfo(phrase('  Using bundled runtime: {folder}', { folder: `${dirName}/` }));
         if (flatBundledDir) nwRuntime.copyPackagedFlatRuntime(flatBundledDir, destDir);
         else copyDirRecursive(bundledDir, destDir);
         nwRuntime.writeRuntimeMarker(destDir, { version: nwVersion, edition, platform, arch: 'x64' });
         return destDir;
     }
     if (bundledDir && fs.existsSync(bundledDir)) {
-        logDim(`  Ignoring bundled ${dirName}/ because its version, edition, or executable architecture does not match ` +
-            `(detected ${bundledArchitecture || 'unknown'}).`);
+        logDim(phrase('  Ignoring bundled {folder} because its version, edition, or executable architecture does not match (detected {arch}).',
+            { folder: `${dirName}/`, arch: bundledArchitecture || phrase('unknown') }));
     }
 
     // Tier 2: cached archive
@@ -401,7 +418,7 @@ async function acquireRuntime(platform, targetDir, pBase, pSpan, flat) {
         ? nwRuntime.findVerifiedCachedFile(cacheCandidates, archiveName, trustedHash, logWarn)
         : nwRuntime.findCachedFile(cacheCandidates, archiveName);
     if (!releaseBuild) {
-        logWarn(`  Developer build: ${archiveName} is not authenticated by a trusted hash manifest.`);
+        logWarn(phrase('  Developer build: {file} is not authenticated by a trusted hash manifest.', { file: archiveName }));
     }
 
     if (!cachedPath) {
@@ -409,7 +426,7 @@ async function acquireRuntime(platform, targetDir, pBase, pSpan, flat) {
         cachedPath = path.join(downloadCacheDir, archiveName);
         // Tier 3: download
         const url = `https://dl.nwjs.io/v${nwVersion}/${archiveName}`;
-        logInfo(`  Downloading NW.js for ${platform}...`);
+        logInfo(phrase('  Downloading NW.js for {platform}...', { platform }));
         logDim(`  ${url}`);
         await downloadFile(url, cachedPath, pBase, pSpan * 0.7);
         if (trustedHash) {
@@ -420,13 +437,13 @@ async function acquireRuntime(platform, targetDir, pBase, pSpan, flat) {
                 throw error;
             }
         }
-        logGood('  Download complete.');
+        logGood(phrase('  Download complete.'));
     } else {
-        logInfo(`  Using cached runtime: ${cachedPath}`);
+        logInfo(phrase('  Using cached runtime: {path}', { path: cachedPath }));
     }
 
     // Extract
-    logInfo('  Extracting...');
+    logInfo(phrase('  Extracting...'));
     const extractDir = path.join(os.tmpdir(), `rpgreactor-nw-extract-${process.pid}-${threadId}-${Date.now()}`);
     fs.mkdirSync(extractDir, { recursive: true });
 
@@ -440,7 +457,7 @@ async function acquireRuntime(platform, targetDir, pBase, pSpan, flat) {
         nwRuntime.assertRuntimeArchitecture(source, platform, 'x64');
         copyDirRecursive(source, destDir);
         nwRuntime.writeRuntimeMarker(destDir, { version: nwVersion, edition, platform, arch: 'x64' });
-        logGood(`  Installed runtime: ${flat ? '(flat)' : dirName + '/'}`);
+        logGood(phrase('  Installed runtime: {folder}', { folder: flat ? phrase('(flat)') : dirName + '/' }));
     } finally {
         fs.rmSync(extractDir, { recursive: true, force: true });
     }
@@ -463,7 +480,7 @@ function normalizeArchiveTimestamps(root) {
 
 function createArchive(archiveName, sourceDir, innerDirName, preserveSymlinks) {
     const outPath = path.join(outputDir, archiveName);
-    logInfo(`Creating archive: ${archiveName}`);
+    logInfo(phrase('Creating archive: {file}', { file: archiveName }));
 
     // zip UPDATES an existing archive in place, so a rebuild into a reused
     // output directory would keep files deleted since the last build (and
@@ -488,7 +505,7 @@ function createArchive(archiveName, sourceDir, innerDirName, preserveSymlinks) {
     const stats = fs.statSync(outPath);
     const sizeMB = (stats.size / 1048576).toFixed(1);
     createdArtifacts.add(outPath);
-    logGood(`Created: ${archiveName} (${sizeMB} MB)`);
+    logGood(phrase('Created: {file} ({mb} MB)', { file: archiveName, mb: sizeMB }));
 }
 
 /**
@@ -665,7 +682,7 @@ function writeWindowsFramelessPackageConfig(stageRoot) {
 
 // ── Bootstrap launchers for minimal packages ────────────────────────
 function writeBootstrapLaunchers(dest) {
-    logInfo('Writing bootstrap launchers (download-on-demand)...');
+    logInfo(phrase('Writing bootstrap launchers (download-on-demand)...'));
     const prefix = edition === 'sdk' ? 'nwjs-sdk' : 'nwjs';
     const hashFor = platform => {
         const name = nwRuntime.archiveName(nwVersion, platform, edition);
@@ -676,7 +693,7 @@ function writeBootstrapLaunchers(dest) {
     const linuxHash = hashFor('linux');
     const winHash = hashFor('win');
     const macHash = hashFor('osx');
-    if (!releaseBuild) logWarn('  Developer minimal package: bootstrap downloads are not authenticated.');
+    if (!releaseBuild) logWarn(phrase('  Developer minimal package: bootstrap downloads are not authenticated.'));
 
     // Linux
     const linuxLauncher = `#!/bin/bash
@@ -838,12 +855,90 @@ fi
     fs.writeFileSync(path.join(dest, 'RPGReactor.command'), macLauncher);
     fs.chmodSync(path.join(dest, 'RPGReactor.command'), '755');
 
-    logGood('Bootstrap launchers written.');
+    logGood(phrase('Bootstrap launchers written.'));
+}
+
+// ── Launchers for a package without NW.js, which the user downloads ─
+/** Each launcher starts the NW.js in its folder beside the editor; without one it says which to get and where. */
+function writeOwnNwLaunchers(dest) {
+    logInfo(phrase('Writing launchers (NW.js not included; nothing is downloaded)...'));
+    const prefix = edition === 'sdk' ? 'nwjs-sdk' : 'nwjs';
+    const archive = platform => `${prefix}-v${nwVersion}-${platform}-x64.${platform === 'linux' ? 'tar.gz' : 'zip'}`;
+    const link = platform => `https://dl.nwjs.io/v${nwVersion}/${archive(platform)}`;
+    fs.writeFileSync(path.join(dest, 'NWJS.txt'), [
+        'RPG Reactor runs on NW.js, which this package does not include.',
+        '',
+        `1. Download NW.js ${nwVersion}${edition === 'sdk' ? ' (SDK)' : ''} for your system (64-bit):`,
+        `     Windows: ${link('win')}`,
+        `     Linux:   ${link('linux')}`,
+        `     macOS:   ${link('osx')}`,
+        '   Other versions may not work: this editor was built and tested with this one.',
+        '2. Unpack it here, beside this file, and rename the folder it makes:',
+        '     Windows: nwjs-win   (nw.exe is then nwjs-win\\nw.exe)',
+        '     Linux:   nwjs-linux (nwjs-linux/nw)',
+        '     macOS:   nwjs-mac   (nwjs-mac/nwjs.app)',
+        '3. Start RPG Reactor with RPGReactor.bat (Windows), RPGReactor.sh (Linux) or RPGReactor.command (macOS).',
+        '',
+    ].join('\n').replace(/\n/g, '\r\n'));
+    const missing = (folder, platform) => [
+        `NW.js was not found in ${folder}.`,
+        `Download NW.js ${nwVersion} from ${link(platform)}`,
+        `and unpack it here as the folder ${folder}. NWJS.txt has the steps.`,
+    ];
+    const shell = (folder, executable, platform, run) => [
+        '#!/bin/bash',
+        '# RPG Reactor launcher: starts the NW.js beside the editor (NWJS.txt says which to get).',
+        'cd "$(dirname "${BASH_SOURCE[0]}")"',
+        `if [ ! -e "${executable}" ]; then`,
+        ...missing(folder, platform).map(line => `    echo "${line}"`),
+        '    exit 1',
+        'fi',
+        run,
+        '',
+    ].join('\n');
+    fs.writeFileSync(path.join(dest, 'RPGReactor.sh'), shell('nwjs-linux', 'nwjs-linux/nw', 'linux',
+        './nwjs-linux/nw . --icon="$PWD/images/icon.png" --class=rpg-reactor'));
+    fs.chmodSync(path.join(dest, 'RPGReactor.sh'), '755');
+    fs.writeFileSync(path.join(dest, 'RPGReactor.command'), shell('nwjs-mac', 'nwjs-mac/nwjs.app', 'osx',
+        './nwjs-mac/nwjs.app/Contents/MacOS/nwjs .'));
+    fs.chmodSync(path.join(dest, 'RPGReactor.command'), '755');
+    fs.writeFileSync(path.join(dest, 'RPGReactor.bat'), [
+        '@echo off',
+        'cd /d "%~dp0"',
+        'if not exist "nwjs-win\\nw.exe" (',
+        ...missing('nwjs-win', 'win').map(line => `    echo ${line}`),
+        '    pause',
+        '    exit /b 1',
+        ')',
+        'start "" "nwjs-win\\nw.exe" .',
+        '',
+    ].join('\r\n'));
+    logGood(phrase('Launchers and NWJS.txt written (NW.js {version}).', { version: nwVersion }));
+}
+
+/**
+ * A package without the Demo still imports RPG Maker MV/MZ projects: the importer takes the system pictures,
+ * fonts and effects skeleton-shared.json names from the Demo (src/legacy/EditorPaths.js). Those alone are
+ * staged as template/ImportFiles (186 files, 5.6 MB in 0.99.8).
+ */
+function stageImportFiles(stageRoot) {
+    const shared = JSON.parse(fs.readFileSync(path.join(appRoot, 'src', 'legacy', 'skeleton-shared.json'), 'utf8'));
+    // From the Demo, or from a package that was itself built without it.
+    const demo = ['Demo', 'ImportFiles'].flatMap(name => [path.join(appRoot, 'template', name), path.join(appRoot, '..', 'template', name)])
+        .find(candidate => fs.existsSync(path.join(candidate, ...shared.demo[0].split('/'))));
+    if (!demo) throw new Error('template/Demo/ is required for the import files.');
+    const destination = path.join(stageRoot, 'template', 'ImportFiles');
+    for (const rel of shared.demo) {
+        const to = path.join(destination, ...rel.split('/'));
+        fs.mkdirSync(path.dirname(to), { recursive: true });
+        fs.copyFileSync(path.join(demo, ...rel.split('/')), to);
+    }
+    logInfo(phrase('Staged {count} files the MV/MZ importer needs from the Demo.', { count: shared.demo.length }));
 }
 
 // ── SHA256 checksums ────────────────────────────────────────────────
 function generateChecksums() {
-    logInfo('Generating checksums...');
+    logInfo(phrase('Generating checksums...'));
     const files = [...createdArtifacts]
         .filter(file => fs.existsSync(file))
         .sort((a, b) => path.basename(a).localeCompare(path.basename(b)));
@@ -856,7 +951,7 @@ function generateChecksums() {
         lines.push(`${hash}  ${path.basename(file)}`);
     }
     fs.writeFileSync(path.join(outputDir, 'SHA256SUMS.txt'), lines.join('\n') + '\n');
-    logGood('SHA256SUMS.txt written.');
+    logGood(phrase('{file} written.', { file: 'SHA256SUMS.txt' }));
 }
 
 function copyWebProject(source, destination, relativePath = '') {
@@ -892,7 +987,7 @@ function trimWebProject(projectRoot, log, leaveOutUnused = true) {
     if (!leaveOutUnused) return;
     const analysis = unusedAssets.analyze(projectRoot);
     const removed = unusedAssets.prune(projectRoot, analysis);
-    log(`Left out ${removed} unused files (${(analysis.unusedBytes / 1048576).toFixed(1)} MB) from the bundled web project.`);
+    log(phrase('Left out {count} unused files ({mb} MB) from the bundled web project.', { count: removed, mb: (analysis.unusedBytes / 1048576).toFixed(1) }));
 }
 
 /** The project's own files among js/reactor_*.js: its game plugin list and its editor plugin list (EditorPlugins.js). */
@@ -1061,9 +1156,9 @@ function buildWeb(stageRoot, stagingDir) {
     }));
     if (packWebFiles) {
         // After the manifest and the file index, which name the files as the editor and the game ask for them.
-        logInfo('Packing the project into archives...');
+        logInfo(phrase('Packing the project into archives...'));
         const packed = webPack.packFolder(projectRoot);
-        if (packed) logGood(webPack.describe(packed));
+        if (packed) logGood(webPack.describePhrase(packed));
         const workerPath = path.join(webRoot, 'service-worker.js');
         fs.writeFileSync(workerPath, `${webPack.readerSource()}\n${fs.readFileSync(workerPath, 'utf8')}`);
     }
@@ -1071,39 +1166,43 @@ function buildWeb(stageRoot, stagingDir) {
     const outputFiles = walkWebFiles(webRoot).filter(entry => entry.type === 'file');
     const archiveName = `RPGReactor-v${appVersion}-web.zip`;
     const outputPath = path.join(outputDir, archiveName);
-    logInfo(`Creating web archive: ${archiveName}`);
+    logInfo(phrase('Creating web archive: {file}', { file: archiveName }));
     createFlatZip(webRoot, outputPath);
     createdArtifacts.add(outputPath);
-    logGood(`Created: ${archiveName} (${(fs.statSync(outputPath).size / 1048576).toFixed(1)} MB, ${outputFiles.length} files)`);
+    logGood(phrase('Created: {file} ({mb} MB, {count} files)', { file: archiveName, mb: (fs.statSync(outputPath).size / 1048576).toFixed(1), count: outputFiles.length }));
     // File count and extracted size are a storefront's rules, not the
     // build's: warn, never block.
     if (outputFiles.length > 1000) {
-        log(`Warning: ${outputFiles.length} files — some browser-game storefronts reject uploads over 1000 files.`, '#ffcc00');
+        log(phrase('Warning: {count} files — some browser-game storefronts reject uploads over 1000 files.', { count: outputFiles.length }), '#ffcc00');
     }
     const extractedBytes = outputFiles.reduce((sum, entry) =>
         sum + fs.statSync(path.join(webRoot, entry.path)).size, 0);
     const extractedMb = extractedBytes / 1048576;
-    logInfo(`Extracted size: ${extractedMb.toFixed(0)} MB`);
+    logInfo(phrase('Extracted size: {mb} MB', { mb: extractedMb.toFixed(0) }));
     if (extractedMb > 500) {
-        log(`Warning: ${extractedMb.toFixed(0)} MB extracted — some browser-game storefronts reject uploads over 500 MB extracted.`, '#ffcc00');
+        log(phrase('Warning: {mb} MB extracted — some browser-game storefronts reject uploads over 500 MB extracted.', { mb: extractedMb.toFixed(0) }), '#ffcc00');
     }
 }
 
 // ── Main build ──────────────────────────────────────────────────────
 (async () => {
     logBlue('========================================');
-    logBlue('RPG Reactor — Editor Distribution');
+    logBlue(phrase('RPG Reactor — Editor Distribution'));
     logBlue('========================================');
-    progress(0, 'Starting...');
+    progress(0, phrase('Starting...'));
 
-    logInfo(`Version: ${appVersion}`);
-    logInfo(`Package type: ${packageType}`);
-    logInfo(`Edition: ${edition}`);
-    logInfo(`NW.js version policy: ${nwVersionPolicy}${nwVersionPolicy === 'exact' ? ` (${requestedNwVersion})` : ''}`);
-    logInfo(`Third-party proprietary codec: ${includeProprietaryCodecs ? 'enabled' : 'disabled'}`);
-    logInfo(`Linux AppImage: ${createLinuxAppImage ? 'enabled' : 'disabled'}`);
-    logInfo(`Platform(s): ${platforms.join(', ')}`);
-    logInfo(`Output: ${outputDir}`);
+    logInfo(phrase('Version: {version}', { version: appVersion }));
+    logInfo(phrase('Package type: {type}', { type: packageType }));
+    logInfo(phrase('Edition: {edition}', { edition }));
+    logInfo(nwVersionPolicy === 'exact'
+        ? phrase('NW.js version policy: {policy} ({version})', { policy: nwVersionPolicy, version: requestedNwVersion })
+        : phrase('NW.js version policy: {policy}', { policy: nwVersionPolicy }));
+    logInfo(phrase('Third-party proprietary codec: {state}', { state: enabledWord(includeProprietaryCodecs) }));
+    logInfo(phrase('Linux AppImage: {state}', { state: enabledWord(createLinuxAppImage) }));
+    logInfo(phrase('Demo project: {state}', { state: phrase(includeDemo ? 'included' : 'left out') }));
+    if (packageType === 'minimal') logInfo(phrase('NW.js: {state}', { state: phrase(downloadNwOnLaunch ? 'downloaded on first launch' : 'not included; the user downloads it') }));
+    logInfo(phrase('Platform(s): {platforms}', { platforms: platforms.join(', ') }));
+    logInfo(phrase('Output: {path}', { path: outputDir }));
     logInfo('');
 
     fs.mkdirSync(outputDir, { recursive: true });
@@ -1119,8 +1218,8 @@ function buildWeb(stageRoot, stagingDir) {
     // run that fails (while staging too), removes it.
     let keepStaging = false;
     try {
-    logInfo('Staging editor files...');
-    progress(2, 'Staging editor files...');
+    logInfo(phrase('Staging editor files...'));
+    progress(2, phrase('Staging editor files...'));
 
     // Copy whitelisted top-level directories
     for (const dir of INCLUDE_DIRS) {
@@ -1131,11 +1230,13 @@ function buildWeb(stageRoot, stagingDir) {
     }
 
     // The repository-scoped authored Demo accompanies every editor package,
-    // including the Web archive.
-    for (const dir of INCLUDE_REPOSITORY_DIRS) {
+    // including the Web archive, unless the package is asked to leave it out.
+    if (!includeDemo && packageType === 'web') throw new Error('The Web package plays the Demo and cannot leave it out.');
+    if (!includeDemo) stageImportFiles(stageRoot);
+    for (const dir of includeDemo ? INCLUDE_REPOSITORY_DIRS : []) {
         const candidates = [path.join(appRoot, dir), path.join(appRoot, '..', dir)];
         const src = candidates.find(candidate => fs.existsSync(candidate));
-        if (!src) throw new Error(`${dir}/ is required for distribution staging.`);
+        if (!src) throw new Error(`${dir}/ is required for distribution staging. This copy of RPG Reactor has no Demo project: untick Include the Demo project.`);
         copyDirRecursive(src, path.join(stageRoot, dir));
         // A project open in the editor at build time leaves a lock file and
         // playtest saves behind; neither belongs in a shipped template.
@@ -1144,7 +1245,8 @@ function buildWeb(stageRoot, stagingDir) {
         if (unusedFiles === 'all') {
             const analysis = unusedAssets.analyze(src);
             const removed = unusedAssets.prune(path.join(stageRoot, dir), analysis);
-            log(`Left out ${removed} unused files (${(analysis.unusedBytes / 1048576).toFixed(1)} MB) from the bundled ${path.basename(dir)} project.`);
+            log(phrase('Left out {count} unused files ({mb} MB) from the bundled {project} project.',
+                { count: removed, mb: (analysis.unusedBytes / 1048576).toFixed(1), project: path.basename(dir) }));
         }
     }
 
@@ -1199,7 +1301,7 @@ function buildWeb(stageRoot, stagingDir) {
         manifest.name = `rpg-reactor-${appVersion}-nw${profileKey}`;
         if (!manifest.name_for_display) manifest.name_for_display = 'RPG Reactor';
         fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
-        logInfo(`Profile-scoped manifest name: ${manifest.name}`);
+        logInfo(phrase('Profile-scoped manifest name: {name}', { name: manifest.name }));
     }
 
     // Full node_modules trees are intentionally excluded from editor
@@ -1239,11 +1341,11 @@ function buildWeb(stageRoot, stagingDir) {
     const runtimeSrc = runtimeCandidates.find(candidate => fs.existsSync(path.join(candidate, 'reactor_main.js')));
     if (runtimeSrc) {
         const requiredRuntimeFiles = [
-            'reactor_main.js', 'reactor_json.js', 'reactor_core.js', 'reactor_core_display.js', 'reactor_core_io.js', 'reactor_features.js', 'reactor_3d.js', 'reactor_3d_lighting.js', 'reactor_3d_models.js', 'reactor_3d_effects.js', 'reactor_3d_world.js', 'reactor_3d_speech.js', 'reactor_3d_foliage.js', 'reactor_3d_doors.js', 'reactor_3d_surround.js', 'reactor_3d_vehicles.js', 'reactor_3d_rider.js', 'reactor_managers.js',
+            'reactor_main.js', 'reactor_json.js', 'reactor_core.js', 'reactor_core_display.js', 'reactor_core_io.js', 'reactor_features.js', 'reactor_3d.js', 'reactor_3d_lighting.js', 'reactor_3d_models.js', 'reactor_3d_effects.js', 'reactor_3d_world.js', 'reactor_3d_speech.js', 'reactor_3d_foliage.js', 'reactor_3d_doors.js', 'reactor_3d_surround.js', 'reactor_3d_vehicles.js', 'reactor_3d_rider.js', 'reactor_managers.js', 'reactor_text.js',
             'reactor_objects.js', 'reactor_objects_actions.js', 'reactor_objects_battlers.js', 'reactor_objects_map.js', 'reactor_objects_interpreter.js', 'reactor_objects_followers.js', 'reactor_objects_legacy.js',
             'reactor_hdr_overlay.js', 'reactor_scenes.js', 'reactor_sprites.js', 'reactor_picture_extensions.js', 'reactor_screen_fx.js',
             'reactor_media_surfaces.js', 'reactor_quests.js', 'reactor_steam.js', 'reactor_image_layers.js', 'reactor_controls.js', 'reactor_physics.js', 'reactor_rig_motions.js',
-            'reactor_battle_data.js', 'reactor_battle_room.js', 'reactor_battle_presentation.js', 'reactor_battle_events.js', 'reactor_fight_look.js', 'reactor_fight.js', 'reactor_fight_flow.js', 'reactor_fight_tactical.js', 'reactor_fight_stage.js', 'reactor_fight_camera.js', 'reactor_fight_action.js', 'reactor_fight_menu.js', 'reactor_fight_classic.js', 'reactor_speaker_face.js', 'reactor_character_creator.js', 'reactor_online.js', 'reactor_online_ui.js', 'reactor_online_voice.js', 'reactor_online_party.js', 'reactor_online_battle.js', 'reactor_online_classic.js', 'reactor_online_action.js', 'reactor_vehicles.js', 'reactor_vehicles_drive.js', 'reactor_vehicles_feel.js', 'reactor_vehicles_mount.js',
+            'reactor_battle_data.js', 'reactor_battle_room.js', 'reactor_battle_presentation.js', 'reactor_battle_events.js', 'reactor_fight_look.js', 'reactor_fight.js', 'reactor_fight_flow.js', 'reactor_fight_tactical.js', 'reactor_fight_stage.js', 'reactor_fight_camera.js', 'reactor_fight_action.js', 'reactor_fight_menu.js', 'reactor_fight_classic.js', 'reactor_speaker_face.js', 'reactor_character_creator.js', 'reactor_online.js', 'reactor_online_ui.js', 'reactor_online_voice.js', 'reactor_online_party.js', 'reactor_online_battle.js', 'reactor_online_classic.js', 'reactor_online_action.js', 'reactor_vehicles.js', 'reactor_vehicles_drive.js', 'reactor_vehicles_feel.js', 'reactor_vehicles_mount.js', 'reactor_vehicles_combat.js',
             'reactor_windows.js', 'reactor_ui_victory.js', 'reactor_ui_fight.js', 'reactor_ui_action.js', 'reactor_ui.js', 'reactor_mv_compat.js', 'reactor_plugins.js',
             path.join('libs', 'pixi.js'), path.join('libs', 'pixi_compat.js'),
             path.join('libs', 'pako.min.js'), path.join('libs', 'lz-string.js'), path.join('libs', 'localforage.min.js'),
@@ -1257,7 +1359,8 @@ function buildWeb(stageRoot, stagingDir) {
         throw new Error('runtime/ not found; editor packages must include the project runtime');
     }
 
-    prepareBundledStarter(stageRoot);
+    if (includeDemo) prepareBundledStarter(stageRoot);
+    else logInfo(phrase('Left out the Demo project: new projects start from the blank project.'));
 
     // Count staged files
     let fileCount = 0;
@@ -1268,8 +1371,8 @@ function buildWeb(stageRoot, stagingDir) {
         }
     }
     countFiles(stageRoot);
-    logGood(`Staged ${fileCount} files.`);
-    progress(10, 'Staging complete');
+    logGood(phrase('Staged {count} files.', { count: fileCount }));
+    progress(10, phrase('Staging complete'));
     logInfo('');
 
     if (stageOnly) {
@@ -1288,35 +1391,35 @@ function buildWeb(stageRoot, stagingDir) {
         }
         if (packageType === 'web' && webRemoteUrl) {
             // One page that shows the editor from where it is hosted, under the Web package's own name.
-            logBlue('--- Building browser editor (played from a server) ---');
-            progress(60, 'Writing the page...');
+            logBlue(phrase('--- Building browser editor (played from a server) ---'));
+            progress(60, phrase('Writing the page...'));
             const archiveName = `RPGReactor-v${appVersion}-web.zip`;
             const made = require('./web-remote.cjs').writeRemoteBuild(path.join(stagingDir, 'web-remote'), { url: webRemoteUrl, title: 'RPG Reactor', zip: path.join(outputDir, archiveName) });
             createdArtifacts.add(made.zip);
-            logGood(`Created: ${archiveName} (one page, ${made.bytes} bytes: it shows the editor from ${made.address})`);
-            if (/^http:\/\//i.test(made.address)) log('Warning: this address is not https. A store page served over https will refuse to show it.', '#ffcc00');
-            progress(90, 'Web build complete');
+            logGood(phrase('Created: {file} (one page, {bytes} bytes: it shows the editor from {address})', { file: archiveName, bytes: made.bytes, address: made.address }));
+            if (/^http:\/\//i.test(made.address)) log(phrase('Warning: this address is not https. A store page served over https will refuse to show it.'), '#ffcc00');
+            progress(90, phrase('Web build complete'));
             logInfo('');
         } else if (packageType === 'web') {
-            logBlue('--- Building browser editor ---');
-            progress(30, 'Bundling browser editor...');
+            logBlue(phrase('--- Building browser editor ---'));
+            progress(30, phrase('Bundling browser editor...'));
             buildWeb(stageRoot, stagingDir);
-            progress(90, 'Web build complete');
+            progress(90, phrase('Web build complete'));
             logInfo('');
         } else if (packageType === 'platform') {
             const share = 80 / platforms.length;
             for (let i = 0; i < platforms.length; i++) {
                 const plat = platforms[i];
                 const pBase = 10 + i * share;
-                const platLabel = plat === 'win' ? 'Windows' : plat === 'osx' ? 'macOS' : 'Linux';
-                logBlue(`--- Building platform package: ${platLabel} ---`);
-                progress(Math.round(pBase), `Building ${platLabel}...`);
+                const platLabel = phrase(plat === 'win' ? 'Windows' : plat === 'osx' ? 'macOS' : 'Linux');
+                logBlue(phrase('--- Building platform package: {platform} ---', { platform: platLabel }));
+                progress(Math.round(pBase), phrase('Building {platform}...', { platform: platLabel }));
 
                 const pkgDir = path.join(stagingDir, `pkg-${plat}`);
                 const appDir = path.join(pkgDir, 'RPGReactor');
 
                 // Copy NW.js runtime flat to the platform package.
-                logInfo('Acquiring NW.js runtime...');
+                logInfo(phrase('Acquiring NW.js runtime...'));
                 const runtimeDir = await acquireRuntime(plat, appDir, pBase, share * 0.6, true);
                 if (includeProprietaryCodecs) {
                     await installProprietaryCodec(plat, runtimeDir, pBase + share * 0.6, 0);
@@ -1326,8 +1429,8 @@ function buildWeb(stageRoot, stagingDir) {
                 }
 
                 // Package editor files for platform-specific launch handling.
-                logInfo('Copying editor files...');
-                progress(Math.round(pBase + share * 0.6), 'Copying editor files...');
+                logInfo(phrase('Copying editor files...'));
+                progress(Math.round(pBase + share * 0.6), phrase('Copying editor files...'));
 
                 const executablePackage = path.join(pkgDir, 'editor-package.nw');
                 if (plat === 'osx') {
@@ -1356,8 +1459,8 @@ function buildWeb(stageRoot, stagingDir) {
                 fs.copyFileSync(path.join(stageRoot, 'LICENSE'), path.join(appDir, 'LICENSE'));
 
                 // Rename executable
-                logInfo('Renaming executable...');
-                progress(Math.round(pBase + share * 0.85), 'Finalizing...');
+                logInfo(phrase('Renaming executable...'));
+                progress(Math.round(pBase + share * 0.85), phrase('Finalizing...'));
 
                 if (plat === 'linux') {
                     const oldExe = path.join(appDir, 'nw');
@@ -1366,8 +1469,8 @@ function buildWeb(stageRoot, stagingDir) {
                         fs.copyFileSync(oldExe, newExe);
                         appendPackageToExecutable(newExe, executablePackage);
                         fs.chmodSync(newExe, '755');
-                        logInfo('  Executable: RPGReactor');
-                        logInfo('  Playtest runtime: nw');
+                        logInfo(phrase('  Executable: {file}', { file: 'RPGReactor' }));
+                        logInfo(phrase('  Playtest runtime: {file}', { file: 'nw' }));
                     }
                     // Simple launcher script
                     fs.writeFileSync(path.join(appDir, 'RPGReactor.sh'), [
@@ -1377,7 +1480,7 @@ function buildWeb(stageRoot, stagingDir) {
                         '',
                     ].join('\n'));
                     fs.chmodSync(path.join(appDir, 'RPGReactor.sh'), '755');
-                    logInfo('  Launcher: RPGReactor.sh');
+                    logInfo(phrase('  Launcher: {file}', { file: 'RPGReactor.sh' }));
                 } else if (plat === 'win') {
                     const oldExe = path.join(appDir, 'nw.exe');
                     const newExe = path.join(appDir, 'RPG Reactor.exe');
@@ -1389,8 +1492,8 @@ function buildWeb(stageRoot, stagingDir) {
                             await nativeRelease.updateWindowsMetadata(newExe, appVersion, reseditPath);
                         }
                         appendPackageToExecutable(newExe, executablePackage);
-                        logInfo('  Executable: RPG Reactor.exe');
-                        logInfo('  Playtest runtime: nw.exe');
+                        logInfo(phrase('  Executable: {file}', { file: 'RPG Reactor.exe' }));
+                        logInfo(phrase('  Playtest runtime: {file}', { file: 'nw.exe' }));
                     }
                     // A silent no-launch on Windows (SmartScreen, Smart App
                     // Control, Defender) is undiagnosable without output.
@@ -1408,7 +1511,7 @@ function buildWeb(stageRoot, stagingDir) {
                         'pause',
                         '',
                     ].join('\r\n'));
-                    logInfo('  Debug launcher: Launch with log.bat');
+                    logInfo(phrase('  Debug launcher: {file}', { file: 'Launch with log.bat' }));
                 } else if (plat === 'osx') {
                     const oldApp = path.join(appDir, 'nwjs.app');
                     const newApp = path.join(appDir, 'RPG Reactor.app');
@@ -1416,8 +1519,8 @@ function buildWeb(stageRoot, stagingDir) {
                         prepareMacAppBundleForEditor(oldApp, stageRoot);
                         installMacPlaytestRuntime(oldApp);
                         fs.renameSync(oldApp, newApp);
-                        logInfo('  App bundle: RPG Reactor.app');
-                        logInfo('  Playtest runtime: RPG Reactor.app/Contents/Resources/playtest-runtime/nwjs.app');
+                        logInfo(phrase('  App bundle: {file}', { file: 'RPG Reactor.app' }));
+                        logInfo(phrase('  Playtest runtime: {file}', { file: 'RPG Reactor.app/Contents/Resources/playtest-runtime/nwjs.app' }));
                     }
                 }
 
@@ -1438,46 +1541,46 @@ function buildWeb(stageRoot, stagingDir) {
                             let icoBuf;
                             if (fs.existsSync(icoPath)) {
                                 icoBuf = fs.readFileSync(icoPath);
-                                logInfo('  [icon] Using existing icon.ico');
+                                logInfo(phrase('  [icon] Using existing icon.ico'));
                             } else {
                                 icoBuf = iconHelpers.createIcoFromPng(iconPng);
-                                logInfo('  [icon] Generated icon.ico from icon.png');
+                                logInfo(phrase('  [icon] Generated icon.ico from icon.png'));
                             }
                             iconHelpers.embedExeIcon(exePath, icoBuf, logInfo);
                         }
                     }
                 } else {
-                    logDim('  No images/icon.png found — using default NW.js icon');
+                    logDim(phrase('  No images/icon.png found — using default NW.js icon'));
                 }
 
                 if (plat === 'win') {
                     const exePath = path.join(appDir, 'RPG Reactor.exe');
                     if (nativeSigning.mode === 'signed') {
-                        logInfo('Signing and verifying Windows executable...');
+                        logInfo(phrase('Signing and verifying Windows executable...'));
                         nativeRelease.signAndVerifyWindows(exePath);
-                        logGood('  Authenticode signature verified.');
+                        logGood(phrase('  Authenticode signature verified.'));
                     } else {
-                        logWarn('  Release candidate is explicitly unsigned (Windows).');
+                        logWarn(phrase('  Release candidate is explicitly unsigned (Windows).'));
                     }
                 } else if (plat === 'osx') {
                     const appBundle = path.join(appDir, 'RPG Reactor.app');
                     if (nativeSigning.mode === 'signed') {
-                        logInfo('Signing, notarizing, stapling, and verifying macOS app...');
+                        logInfo(phrase('Signing, notarizing, stapling, and verifying macOS app...'));
                         nativeRelease.signNotarizeAndVerifyMac(appBundle);
-                        logGood('  macOS signature and notarization ticket verified.');
+                        logGood(phrase('  macOS signature and notarization ticket verified.'));
                     } else {
-                        logWarn('  Release candidate is explicitly unsigned (macOS).');
+                        logWarn(phrase('  Release candidate is explicitly unsigned (macOS).'));
                     }
                 }
 
                 // Archive
                 const archLabel = plat === 'win' ? 'win-x64' : plat === 'osx' ? 'osx-x64' : 'linux-x64';
-                createArchive(`RPGReactor-v${appVersion}-${archLabel}.zip`, pkgDir, 'RPGReactor', plat !== 'win');
+                createArchive(`RPGReactor-v${appVersion}-${archLabel}${demoSuffix}.zip`, pkgDir, 'RPGReactor', plat !== 'win');
 
                 if (plat === 'linux' && createLinuxAppImage) {
-                    const outputPath = path.join(outputDir, `RPGReactor-v${appVersion}-linux-x64.AppImage`);
-                    logInfo('Creating Linux AppImage...');
-                    progress(Math.round(pBase + share * 0.9), 'Creating Linux AppImage...');
+                    const outputPath = path.join(outputDir, `RPGReactor-v${appVersion}-linux-x64${demoSuffix}.AppImage`);
+                    logInfo(phrase('Creating Linux AppImage...'));
+                    progress(Math.round(pBase + share * 0.9), phrase('Creating Linux AppImage...'));
                     const result = await appImage.createAppImage({
                         sourceDir: appDir,
                         outputPath,
@@ -1501,19 +1604,19 @@ function buildWeb(stageRoot, stagingDir) {
                         runtimePath: appImageRuntimePath,
                     });
                     createdArtifacts.add(result.outputPath);
-                    logGood(`Created: ${path.basename(result.outputPath)}`);
+                    logGood(phrase('Created: {file}', { file: path.basename(result.outputPath) }));
                     logDim(`  SHA-256: ${result.sha256}`);
                 }
 
                 // Clean up per-platform dir
                 fs.rmSync(pkgDir, { recursive: true, force: true });
 
-                progress(Math.round(pBase + share), `${platLabel} complete`);
+                progress(Math.round(pBase + share), phrase('{platform} complete', { platform: platLabel }));
                 logInfo('');
             }
 
         } else if (packageType === 'universal') {
-            logBlue('--- Building universal package ---');
+            logBlue(phrase('--- Building universal package ---'));
             assertWindowsSafeNames(stageRoot);
             const pkgDir = path.join(stagingDir, 'pkg-universal');
             const appDir = path.join(pkgDir, 'RPGReactor');
@@ -1521,7 +1624,7 @@ function buildWeb(stageRoot, stagingDir) {
 
             const platList = ['linux', 'win', 'osx'];
             for (let i = 0; i < platList.length; i++) {
-                progress(Math.round(10 + (i / platList.length) * 70), `Acquiring ${platList[i]} runtime...`);
+                progress(Math.round(10 + (i / platList.length) * 70), phrase('Acquiring {platform} runtime...', { platform: platList[i] }));
                 const runtimeDir = await acquireRuntime(platList[i], appDir, 10 + i * 23, 23, false);
                 if (includeProprietaryCodecs) {
                     await installProprietaryCodec(platList[i], runtimeDir, 10 + i * 23 + 16, 0);
@@ -1529,7 +1632,7 @@ function buildWeb(stageRoot, stagingDir) {
             }
 
             // Write clean distribution launchers
-            logInfo('Writing distribution launchers...');
+            logInfo(phrase('Writing distribution launchers...'));
 
             fs.writeFileSync(path.join(appDir, 'RPGReactor.sh'), [
                 '#!/bin/bash',
@@ -1559,37 +1662,38 @@ function buildWeb(stageRoot, stagingDir) {
             fs.chmodSync(path.join(appDir, 'RPGReactor.command'), '755');
             logInfo('  RPGReactor.command');
 
-            createArchive(`RPGReactor-v${appVersion}-universal.zip`, pkgDir, 'RPGReactor');
+            createArchive(`RPGReactor-v${appVersion}-universal${demoSuffix}.zip`, pkgDir, 'RPGReactor');
             fs.rmSync(pkgDir, { recursive: true, force: true });
             logInfo('');
 
         } else if (packageType === 'minimal') {
-            logBlue('--- Building minimal package ---');
+            logBlue(phrase('--- Building minimal package ---'));
             const pkgDir = path.join(stagingDir, 'pkg-minimal');
             copyDirRecursive(stageRoot, path.join(pkgDir, 'RPGReactor'));
 
-            // Replace launchers with bootstrap versions
+            // Launchers that fetch NW.js on first run, or ones that use the NW.js the user put beside the editor.
             await ensureNwVersion();
-            writeBootstrapLaunchers(path.join(pkgDir, 'RPGReactor'));
+            if (downloadNwOnLaunch) writeBootstrapLaunchers(path.join(pkgDir, 'RPGReactor'));
+            else writeOwnNwLaunchers(path.join(pkgDir, 'RPGReactor'));
 
-            createArchive(`RPGReactor-v${appVersion}-minimal.zip`, pkgDir, 'RPGReactor');
+            createArchive(`RPGReactor-v${appVersion}-${downloadNwOnLaunch ? 'minimal' : 'no-nwjs'}${demoSuffix}.zip`, pkgDir, 'RPGReactor');
             fs.rmSync(pkgDir, { recursive: true, force: true });
             logInfo('');
         }
 
         // ── Checksums ───────────────────────────────────────────────
-        progress(92, 'Generating checksums...');
+        progress(92, phrase('Generating checksums...'));
         generateChecksums();
 
-        progress(100, 'Build complete!');
+        progress(100, phrase('Build complete!'));
         logBlue('========================================');
-        logGood('Editor distribution build complete!');
+        logGood(phrase('Editor distribution build complete!'));
         logBlue('========================================');
-        logInfo(`Output: ${outputDir}`);
+        logInfo(phrase('Output: {path}', { path: outputDir }));
 
     } finally {
         if (!keepStaging) {
-            logDim('Cleaning up staging...');
+            logDim(phrase('Cleaning up staging...'));
             try { fs.rmSync(stagingDir, { recursive: true, force: true }); } catch {}
         }
     }
@@ -1599,7 +1703,7 @@ function buildWeb(stageRoot, stagingDir) {
 }).catch((err) => {
     logError('');
     logError('========================================');
-    logError('Build failed!');
+    logError(phrase('Build failed!'));
     logError('========================================');
     logError(String(err.message || err));
     if (err.stack) logError(err.stack);

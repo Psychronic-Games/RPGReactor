@@ -17,6 +17,9 @@
 (function(root) {
     "use strict";
 
+    /** RPG Reactor's stock words in the game's language (reactor_text.js); as written where that file is not loaded. */
+    const stockWord = text => (typeof ReactorText !== "undefined" && ReactorText && typeof ReactorText.word === "function" ? ReactorText.word(text) : text);
+
     const F = root.ReactorFight = root.ReactorFight || {};
 
     F.MODES = ["classic", "tactical", "action", "firstPerson"];
@@ -476,6 +479,9 @@
         this._progress = false;
         // The units spawned for a battle kept on a map the party left, until it is back (`Game_Map.setup`).
         this._spawnedKept = null;
+        // A battle in the air (reactor_vehicles_combat.js): `craft` the party's aircraft's event, `asked` the mode the
+        // project asked for (a Classic or Tactical one is fought as Action until those modes take aircraft).
+        this._air = null;
     };
 
     Game_Fight.prototype.isActive = function() { return this._active; };
@@ -634,6 +640,7 @@
             bgm: options.bgm === "map" ? "map" : "battle",
             objective: F.normalizeObjective(options.objective)
         };
+        this._air = options.air && typeof options.air === "object" ? { craft: Math.floor(Number(options.air.craft)) || 0, asked: String(options.air.asked || "") } : null;
         const o = F.overrides();
         delete o.next;
         // Who is in it: the party, then the map's own units and a troop's members.
@@ -2303,7 +2310,7 @@
     /** The words a battle shows, a project's own (System.json `reactorBattle.terms`) over the stock ones. */
     F.term = function(key) {
         const own = F.systemSettings().terms;
-        return (own && typeof own[key] === "string" && own[key]) || F.TERMS[key] || "";
+        return (own && typeof own[key] === "string" && own[key]) || stockWord(F.TERMS[key] || "");
     };
     F.TERMS = {
         wait: "Wait", endTurn: "End Turn", auto: "Auto", overwatch: "Overwatch",
@@ -2330,7 +2337,7 @@
         // has room for about 34 letters.
         tipPick: "Choose a unit: %1", tipNext: "%1: next unit", tipMenu: "%1: battle menu", tipTurn: "%1 %2: turn the view", tipZoom: "Mouse wheel: zoom",
         tipAuto: "Battle menu: Auto plays the turn",
-        tipMove: "Where to move: %1", tipStay: "%1 on its own tile: stay", tipBack: "%1: back", tipUnit: "%1: back to the unit", tipLevel: "%1: the tile's next level",
+        tipMove: "Where to move: %1", tipStay: "%1 on its own tile: stay", tipBack: "%1: back", tipUnit: "%1: back to the unit", tipLevel: "%1: the tile's next level", tipFly: "%1: fly higher or lower",
         tipThreat: "%1: show enemy reach",
         tipFace: "%1 %2: turn the unit", tipUndo: "%1: undo the move", tipWait: "Wait ends this unit's turn",
         tipTarget: "Choose a target: %1", tipNextTarget: "%1: next target", tipHurry: "Hold %1 to hurry",

@@ -60,6 +60,9 @@ function keepTimes(dir, lastFile) {
     fs.writeFileSync(path.join(dir, 'times.json'), JSON.stringify(Object.assign(times, last), null, 1));
 }
 
+/** The most one test may take, in milliseconds, before it fails as hung. */
+const TEST_TIMEOUT = 240000;
+
 /** What each test file read at its last pass, as { file: { reads, probes, partial, hash } }. */
 function loadInputs(dir = storeDir()) {
     try { return JSON.parse(fs.readFileSync(path.join(dir, 'inputs.json'), 'utf8')); } catch (error) { return {}; }
@@ -86,6 +89,11 @@ function loadPasses(dir = storeDir()) {
             if (row.code === 0 && fingerprints[row.file]) passes[row.file] = fingerprints[row.file]; else delete passes[row.file];
             // What the file read while it passed (helpers/test-inputs.cjs), or nothing for a failure.
             if (row.code === 0 && row.inputs) recorded[row.file] = row.inputs; else delete recorded[row.file];
+            // A test that started worker threads: what their scripts reach now, as they passed (test-graph.cjs, workerPrint).
+            if (row.code === 0 && row.inputs && row.inputs.workers && row.inputs.workers.length) {
+                const print = Graph.workerPrint((loadPasses.nodes = loadPasses.nodes || Graph.buildGraph()), row.inputs.workers);
+                if (print) row.inputs.workerPrint = print; else row.inputs.partial = true;
+            }
         }
         fs.writeFileSync(store, JSON.stringify(passes));
         fs.writeFileSync(inputsStore, JSON.stringify(recorded));
@@ -105,6 +113,8 @@ function owed(whole, files = allTestFiles(), passes = loadPasses(), { nodes, sal
     // One without a whole record (never run under the probe, or it started another process) is judged by the graph.
     const run = facts.filter(fact => {
         const record = passes[fact.file] ? recorded[fact.file] : null;
+        // (Its worker threads, by what their scripts reach: changed there, it is owed whatever it read itself.)
+        if (record && !record.partial && record.workers && record.workers.length && Graph.workerPrint(nodes, record.workers) !== record.workerPrint) return true;
         if (record && !record.partial) return !unchangedSince(record, cache);
         return passes[fact.file] !== fact.fingerprint || (whole && fact.open);
     });
@@ -143,7 +153,10 @@ function main(argv) {
         for (const name of ['memory.high', 'memory.max']) { const v = +fs.readFileSync('/sys/fs/cgroup' + group + '/' + name, 'utf8'); if (v > 0) room = Math.min(room, v); }
     } catch (error) { /* no limit to read */ }
     const workers = Math.max(2, Math.min(16, os.availableParallelism() >> 1, Math.floor(room / 1e9)));
-    const flags = ['--require=' + path.join(here, 'helpers', 'small-pictures.cjs'), '--test', '--test-concurrency=' + (option('concurrency') || workers)];
+    // A test that hangs fails on its own after TEST_TIMEOUT instead of holding the whole run: on 2026-11-28 every owed
+    // file had finished in three minutes and the run still waited 47 more on one test whose save promise never settled.
+    // (The slowest single test is about 76 s.)
+    const flags = ['--require=' + path.join(here, 'helpers', 'small-pictures.cjs'), '--test', '--test-concurrency=' + (option('concurrency') || workers), '--test-timeout=' + TEST_TIMEOUT];
     // Every run records each file's seconds (times-last.json, merged into times.json after): what each file costs on
     // this machine, kept current without a separate measuring run; --measure also writes them where asked.
     const measure = option('measure'), lastTimes = path.join(dir, 'times-last.json');

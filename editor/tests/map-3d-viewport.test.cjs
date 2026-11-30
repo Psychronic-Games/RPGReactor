@@ -526,19 +526,13 @@ test('a small map is not framed from inside itself', () => {
     assert.ok(view.view.distance >= 12);
 });
 
-test('3D preview refuses unsafe allocations before building geometry', () => {
+test('3D preview opens any map the Map Properties allow, however large or full, and refuses only one it cannot read', () => {
+    // (Owner, 2026-11-28: a large 3D map is previewed, culled far off, never refused; map-3d-large-maps.test.cjs.)
     const view = viewport();
-    assert.equal(view.previewBudgetError({
-        width: 200,
-        height: 200,
-        data: new Array(200 * 200 * 6).fill(0)
-    }), '', 'the validated 200x200 production-map size remains available');
-    assert.match(view.previewBudgetError({ width: 201, height: 200, data: [] }), /40,000-cell limit/);
-    assert.match(view.previewBudgetError({
-        width: 200,
-        height: 200,
-        data: new Array(200 * 200 * 4).fill(2048)
-    }), /too much tile geometry/);
+    assert.equal(view.previewBudgetError({ width: 200, height: 200, data: new Array(200 * 200 * 6).fill(0) }), '');
+    assert.equal(view.previewBudgetError({ width: 512, height: 512, data: [] }), '', 'past the old 40,000-cell limit');
+    assert.equal(view.previewBudgetError({ width: 200, height: 200, data: new Array(200 * 200 * 4).fill(2048) }), '', 'full of tile geometry');
+    assert.notEqual(view.previewBudgetError({ width: 0, height: 200, data: [] }), '', 'a map with no size');
 });
 
 test('the editor can inspect ceilings and overhead without crossing the camera poles', () => {

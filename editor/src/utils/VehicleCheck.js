@@ -69,7 +69,7 @@
     const FORMAT = {
         type: {
             id: true, name: true, note: true, startMapId: true, startX: true, startY: true, startDirection: true, copies: true, copyCount: true, classId: true, initialLevel: true, equips: true, traits: true, learnings: true, ridable: true, graphic3d: true, medium: true, passability: true, leans: true, walks: true, turnsInPlace: true, kind: true, prompt: true, rider: true, encounters: true, bgm: true, flight: true,
-            model: ['name', 'file', 'ext', 'size', 'scale', 'variant', 'texture', 'offset'],
+            model: ['name', 'file', 'ext', 'size', 'scale', 'variant', 'texture', 'offset', 'faces'],
             sheet: ['characterName', 'characterIndex'],
             handling: ['speed', 'toTopSpeed', 'turnCircle', 'jump', 'brake', 'coast', 'reverse', 'lean', 'step', 'wade', 'turnInPlace', 'grip', 'turnRate'],
             body: ['height', 'radius'],
@@ -83,7 +83,8 @@
             wheels: ['part', 'with', 'at', 'radius', 'side'],
             controls: ['input', 'shape', 'part', 'at', 'axis', 'degrees', 'degreesAtSpeed'],
             seats: ['posture', 'seat', 'handL', 'handR', 'footL', 'footR'],
-            tracks: ['part', 'side']
+            tracks: ['part', 'side'],
+            hardpoints: ['slot', 'at']
         },
         point: ['at', 'part', 'follows', 'along'],
         row: ['type', 'yaw', 'board', 'key', 'visiting']
@@ -798,7 +799,9 @@
             // The front is a guess where the file names none, where a tool wrote its own guess, and wherever the game says it guessed.
             // A front the game could not read has its own line above.
             const guessedFront = block && isObject(block.guessed) ? !!block.guessed.forward : !raw || raw.forward === undefined;
-            if (!unread.has('forward') && (guessedFront || (raw && Array.isArray(raw.guessed) && raw.guessed.includes('forward')))) {
+            // A front mark set in the model picker on the Vehicles page is the maker's own front, and the game's first.
+            const markedFront = isObject(record.model) && isObject(record.model.faces) && !!frontOf(record.model.faces.front);
+            if (!markedFront && !unread.has('forward') && (guessedFront || (raw && Array.isArray(raw.guessed) && raw.guessed.includes('forward')))) {
                 add('vehicleCheck.frontGuess', 'note', { model: spec.name }, inModel('vehicle.forward'), Object.assign({}, fronted, about));
             }
             if (seat && !(raw && Array.isArray(raw.seats))) add('vehicleCheck.pointsGuess', 'note', { model: spec.name }, inModel('vehicle.seats'), about);

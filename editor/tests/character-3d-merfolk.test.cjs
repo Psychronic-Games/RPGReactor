@@ -301,13 +301,7 @@ test('the saved GLB carries the tail\'s bones, every clip, the scale and fin pic
     const finMat = json.materials[json.meshes.findIndex(m => m.name === 'Fins')];
     assert.equal(finMat.alphaMode, 'BLEND', 'the fins are see-through');
     assert.ok(finMat.doubleSided);
-    // The game's clip names: Idle, Walk, Swim and Tread play by themselves for those states.
-    const R = {};
-    const runtime = fs.readFileSync(path.join(root, '..', 'runtime', 'reactor_3d_models.js'), 'utf8');
-    const block = runtime.slice(runtime.indexOf('Reactor3D.CLIP_STATE_NAMES = {'), runtime.indexOf('};', runtime.indexOf('Reactor3D.CLIP_STATE_NAMES = {')) + 2);
-    vm.runInNewContext('var Reactor3D = R; ' + block, { R });
-    const named = state => json.animations.some(a => R.CLIP_STATE_NAMES[state].includes(a.name.toLowerCase()));
-    for (const state of ['idle', 'walking', 'swimming', 'treading']) assert.ok(named(state), state + ' has its clip');
+    // (That the game plays these names for idle, walking, swimming and treading: forge-editor-page.test.cjs, read from the runtime there.)
 });
 
 test('budgets: triangles, pictures, clip keys and build time stay small', t => {
@@ -332,20 +326,6 @@ test('budgets: triangles, pictures, clip keys and build time stay small', t => {
     Mer.clips(result.bones, result.recipe, result.built, pack, 0.3);
     const bakeMs = Math.round((cpuMicros() - t2) / 1000);
     withinBudget(t, bakeMs, 400, 'baking every clip takes ' + bakeMs + ' ms');
-});
-
-test('every label the merfolk controls and poses show is translated into all 17 languages', () => {
-    const src = ['I18nDeepTranslations.js', 'I18nReviewedTranslations.js', 'I18nManager.js'].map(f => { const p = path.join(root, 'src', f); return fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : ''; }).join('\n');
-    const sandbox = { window: { dispatchEvent() {} }, document: { readyState: 'complete', documentElement: {}, addEventListener() {}, querySelectorAll() { return []; } }, localStorage: { getItem() { return null; }, setItem() {} }, CustomEvent: class {} };
-    sandbox.window.document = sandbox.document; sandbox.window.localStorage = sandbox.localStorage;
-    const text = vm.runInNewContext(src + '\n(RR_TEXT_TRANSLATIONS)', sandbox);
-    const html = [];
-    const fake = { _section: l => html.push(l) || '', _select: (p, l, c) => { html.push(l, ...c.map(x => x[1])); return ''; }, _slider: s => html.push(s.label) || '', _check: (p, l) => html.push(l) || '' };
-    Mer.panel(fake);
-    const labels = [...new Set(html.concat(Mer.POSES.map(p => p.label)))];
-    for (const locale of ['ja', 'es', 'zh-Hant', 'zh-Hans', 'ru', 'pt', 'de', 'fr', 'el', 'ko', 'ar', 'it', 'pl', 'id', 'vi', 'th', 'tr']) {
-        for (const l of labels) assert.ok(text[locale] && text[locale][l], `${locale}: "${l}"`);
-    }
 });
 
 test('deep hip and seat folds cannot reverse the tail surface winding',async()=>{

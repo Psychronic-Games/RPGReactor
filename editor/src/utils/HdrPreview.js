@@ -142,9 +142,10 @@
      * Throws, with `rrHdrRefused`, where the game would not play it.
      * `sceneOwned`: the 3D scene draws it, which no HDR path covers, in the game either.
      * `off`: the viewer has switched HDR off, to see the twin the game falls back to.
+     * `sidecar`: settings not yet saved, in place of the effect's file.
      */
     function choose(gl, effectPath, width, height, options = {}) {
-        const twin = RR_resolveHdrPreviewTwin(effectPath);
+        const twin = RR_resolveHdrPreviewTwin(effectPath, options.sidecar || null);
         if (!twin) return { mode: 'plain' };
         const fallback = reason => {
             console.info(`[HDR preview] ${twin.twinName} stands in for ${effectPath}: ${reason}`);
@@ -204,7 +205,7 @@
                 const ownsCompanion = !!primary?.rrHdr?.companionEffect;
                 if (primary) context.releaseEffect(primary);
                 if (companion && !ownsCompanion) context.releaseEffect(companion);
-                const twin = RR_resolveHdrPreviewTwin(effectPath);
+                const twin = RR_resolveHdrPreviewTwin(effectPath, options.sidecar || null);
                 current = RR_loadEffekseerEffectFromFile(context, twin.twinPath, scale, complete, onError, effectPath);
                 if (current) current.rrHdrTwin = Object.assign({}, twin, { reason: 'companion failed to load' });
                 complete();

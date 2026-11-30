@@ -283,14 +283,41 @@
         for(const seat of mounts.seats||[])for(const key of ['seat','handL','handR','footL','footR'])if(seat[key])seat[key].at[1]-=low;
         for(const c of mounts.controls||[])c.at[1]-=low;
         if(['modern','wasteland'].includes(context.craft?.family)&&context.craft.cabin)for(const key of ['floor','hip','roof'])context.craft.cabin[key]-=low;
-        for(const seat of context.cabinSeats||[])seat.at[1]-=low;
+        // A cabin seat is a point ([x, y, z], the flying cabins') or { at } (the cars'): on an array `at` is Array.prototype.at,
+        // and `seat.at[1]-=low` lifted nothing.
+        // A flying cabin's seat is a seat block ({ posture, seat, handL... }, every point lifted).
+        const seatPoint=seat=>Array.isArray(seat)?seat:seat&&seat.seat&&Array.isArray(seat.seat.at)?seat.seat.at:seat&&Array.isArray(seat.at)?seat.at:null;
+        for(const seat of context.cabinSeats||[]){
+            if(seat&&seat.seat){for(const key of ['seat','handL','handR','footL','footR'])if(seat[key]&&Array.isArray(seat[key].at))seat[key].at[1]-=low;continue;}
+            const p=seatPoint(seat);if(p)p[1]-=low;
+        }
         const textures={};Finish.fittings(parts,r);Finish.apply(parts,textures,r,cache,options);tint(parts,context.tints);Finish.decorate(parts,textures,r,cache,options.images||{});for(const p of parts)delete p.zone;
         const rigged=Rig.pieces(parts,r,context,wheels,low);// tags door, fan and gear pieces; their meshes stay as they were
         const finalParts=consolidate(parts,r,wheels,mounts);
         if(Expansion.HISTORIC.has(r.form)){const Surface=need('RRConstructionSurface','../Character3D/ConstructionSurface.js');for(const p of finalParts)if(['secondary','paint'].includes(p.surfaceRole)){p.metalness=0;CM.mapUv(p,(_,__,v)=>{const n=Array.from(p.normals.subarray(v*3,v*3+3),Math.abs),a=n.indexOf(Math.max(...n)),axes=a===0?[2,1]:a===1?[0,2]:[0,1];return axes.map(k=>p.positions[v*3+k]*3);});delete p.texture;delete p.normalTexture;delete p.metallicRoughnessTexture;}Surface.apply(finalParts,textures,p=>['secondary','paint'].includes(p.surfaceRole)?'wood':null);}
         const team=Expansion.animals(context,low);finalParts.push(...team.parts);Object.assign(textures,team.textures);
         const motion=Rig.finish(finalParts,rigged,r,wheels);
-        const sidecarExtra=GROUND.has(r.form)?{vehicle:{forward:'+z',wheels,...(mounts.seats?{seats:mounts.seats,controls:mounts.controls,...(['motorcycle','scrapBike'].includes(r.form)?{stand:{lean:0,side:'left'}}:{})}:{})}}:{};
+        // Every form is built nose to +z. The flying ones wrote no front, so the game guessed one from the model's box
+        // and could fly a hover transport tail first; they name the front and leave their landing gear off the wheel list.
+        // The cabin's seats follow the driver's as passenger seats, a seat point each (the game sits the party's followers in
+        // them): up to twelve, none where a seat already is. With no driver's seat of its own the first cabin seat is the driver's.
+        const seats=(mounts.seats||[]).slice();
+        for(const cabin of context.cabinSeats||[]){
+            const p=seatPoint(cabin);if(!p||seats.length>=12)continue;
+            if(seats.some(q=>q.seat&&Math.hypot(q.seat.at[0]-p[0],q.seat.at[1]-p[1],q.seat.at[2]-p[2])<.3))continue;
+            const round=at=>at.map(v=>Math.round(v*1e4)/1e4);
+            if(cabin.seat){const block={posture:cabin.posture||'seated'};for(const key of ['seat','handL','handR','footL','footR'])if(cabin[key])block[key]={at:round(cabin[key].at)};seats.push(block);}
+            else seats.push({posture:'seated',seat:{at:round(p)}});
+        }
+        // (A flying cabin's yoke is its steering control; its points are lifted with the seats'.)
+        const controls=mounts.controls||context.flightControls;
+        if(!mounts.controls&&context.flightControls)for(const control of context.flightControls)control.at[1]-=low;
+        const seated=seats.length?{seats,...(controls?{controls}:{})}:{};
+        // Hardpoints (under a flying form's wings), lifted as the seats are: each slot's weapon is mounted there.
+        const hardpoints=(context.hardpoints||[]).map(h=>({slot:h.slot,at:[h.at[0],h.at[1]-low,h.at[2]].map(v=>Math.round(v*1e4)/1e4)}));
+        if(hardpoints.length)seated.hardpoints=hardpoints;
+        const sidecarExtra=GROUND.has(r.form)?{vehicle:{forward:'+z',wheels,...seated,...(mounts.seats&&['motorcycle','scrapBike'].includes(r.form)?{stand:{lean:0,side:'left'}}:{})}}
+            :{vehicle:{forward:'+z',...seated}};
         // Doors, gear and fans: pivots and rules the game plays (Play Model Animation by name), editable on the 3D Models page.
         if(motion.rules.length)Object.assign(sidecarExtra,{parts:motion.regions,animations:motion.rules});
         // The bars' other parts (grips, perches, mirrors) turn with the bars about the steering head.

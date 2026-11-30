@@ -660,7 +660,7 @@ class ModelPropsManager {
                                 <option value="8">${escape(t('props.dirUp'))}</option>
                             </select>
                         </label>
-                        <label class="mp-field">${escape(t('props.lift'))}${stepper('model-props-z',0,512,0.25,0)}</label>
+                        <label class="mp-field">${escape(t('props.lift'))}${stepper('model-props-z',(window.RRMapElevation && this.currentMap ? RRMapElevation.propLeast(this.currentMap) : 0),512,0.25,0)}</label>
                         <label class="mp-check"><input type="checkbox" id="model-props-passable">${escape(t('props.passable'))}</label>
                         <label class="mp-check mp-field-wide"><input type="checkbox" id="model-props-scatter"${this.scatter.on ? ' checked' : ''}>${escape(this._tx('Scatter: drag to lay many'))}</label>
                         <div class="mp-scatter-fields mp-field-wide mp-field-grid"${this.scatter.on ? '' : ' hidden'}>
@@ -719,7 +719,7 @@ class ModelPropsManager {
                 scale: 1,
                 stretch: (this.fields.stretch || [1, 1, 1]).slice(),
                 direction: Number(byId('model-props-direction')?.value) || 2,
-                z: Math.max(0, number('model-props-z', 0)),
+                z: Math.max(window.RRMapElevation && this.currentMap ? RRMapElevation.propLeast(this.currentMap) : 0, number('model-props-z', 0)),
                 passable: !!byId('model-props-passable')?.checked,
                 yaw: this.fields.yaw || 0, pitch: this.fields.pitch || 0, roll: this.fields.roll || 0,
                 animations: this._checkedNames('model-props-animations'),
@@ -1022,6 +1022,7 @@ class ModelPropsManager {
         put('model-props-size', Math.round(this.fields.size * (this.fields.scale || 1) * 100) / 100);
         put('model-props-direction', String(this.fields.direction));
         put('model-props-z', this.fields.z);
+        if (byId('model-props-z') && window.RRMapElevation) byId('model-props-z').min = String(this.currentMap ? RRMapElevation.propLeast(this.currentMap) : 0);
         if (byId('model-props-passable')) byId('model-props-passable').checked = !!this.fields.passable;
         if (byId('model-props-remove')) byId('model-props-remove').disabled = !shown;
         this._syncCard();

@@ -1,0 +1,20 @@
+{
+  "builder": "prop",
+  "version": 1,
+  "recipe": {
+    "kind": "asteroid",
+    "seed": 3,
+    "size": 2,
+    "count": 14,
+    "spread": 10,
+    "elongation": 0.35,
+    "lumpiness": 0.5,
+    "ridges": 0.5,
+    "craters": 0.4,
+    "color": "#7a7068",
+    "variation": 0.35,
+    "veins": "none",
+    "veinAmount": 0.5,
+    "detail": 4
+  }
+}
