@@ -33,7 +33,17 @@ class MapEditor {
         // Undo/Redo system
         this.undoStack = [];
         this.redoStack = [];
-        this.maxUndoSteps = 50; // Maximum number of undo steps to store
+        this.maxUndoSteps = MapEditor.configuredUndoSteps(); // Options › Undo Steps (50 unless changed)
+        if (typeof window !== 'undefined' && window.addEventListener) {
+            window.addEventListener('rr-undo-steps-changed', event => {
+                this.maxUndoSteps = Number(event.detail?.value) || this.maxUndoSteps;
+                this.trimMapHistory(this.undoStack);
+                this.trimMapHistory(this.redoStack);
+                this.notifyUndoStateChange();
+            });
+        }
+        this.randomMode = false; // Random mode: each cell takes one of the picked tiles (see randomTileAt)
+        this._randomSeed = MapEditor.newRandomSeed();
         this.activeEditState = null;
 
         // Callbacks
@@ -131,10 +141,95 @@ class MapEditor {
     /** A signature of what the palette holds, so a new pick starts unturned. */
     brushSignature() {
         const palette = this.tilesetPaletteViewer;
-        const tiles = palette?.selectedTiles;
+        // (While random mode paints one tile of the pick, the pick itself is what was chosen.)
+        const tiles = this._realSelection || palette?.selectedTiles;
         if (!Array.isArray(tiles) || tiles.length === 0) return '';
         const first = tiles[0], last = tiles[tiles.length - 1];
         return `${palette.currentLayer}:${tiles.length}:${first.layer || ''}:${first.x},${first.y}:${last.x},${last.y}`;
+    }
+
+    /** The undo history's length from Options (10 to 500), 50 where there are no options. */
+    static configuredUndoSteps() {
+        const options = typeof window !== 'undefined' ? window.reactor?.optionsManager : null;
+        const value = options?.getUndoSteps ? Number(options.getUndoSteps()) : 50;
+        return Number.isFinite(value) && value >= 1 ? Math.round(value) : 50;
+    }
+
+    static newRandomSeed() {
+        return (Math.random() * 0x7fffffff) >>> 0;
+    }
+
+    /** Random mode on or off. The toolbar button follows. */
+    setRandomMode(on) {
+        this.randomMode = on === true;
+        this._randomSeed = MapEditor.newRandomSeed();
+        if (typeof document !== 'undefined') {
+            const button = document.querySelector('[data-action="random-mode"]');
+            button?.classList.toggle('active', this.randomMode);
+            button?.setAttribute('aria-pressed', String(this.randomMode));
+        }
+        this.lastPreviewTile = { x: -1, y: -1, quadrant: -1 };
+        this.tilemapManager?.requestRender?.();
+    }
+
+    /** Whether this pick is painted at random: random mode on, and more than one tile picked. */
+    paintsAtRandom(selectedTiles = this.tilesetPaletteViewer?.selectedTiles) {
+        return this.randomMode === true && Array.isArray(selectedTiles) && selectedTiles.length > 1;
+    }
+
+    /**
+     * The picked tile cell (x, y) of the map takes in random mode. Drawn from a hash of the cell and a seed
+     * that changes after every stroke, so the hover preview and the stroke agree, and the next stroke differs.
+     */
+    randomTileAt(selectedTiles, x, y) {
+        let h = (this._randomSeed ^ Math.imul(x | 0, 0x9e3779b1) ^ Math.imul(y | 0, 0x85ebca77)) >>> 0;
+        h = Math.imul(h ^ (h >>> 16), 0x7feb352d) >>> 0;
+        h = Math.imul(h ^ (h >>> 15), 0x846ca68b) >>> 0;
+        h = (h ^ (h >>> 16)) >>> 0;
+        return selectedTiles[h % selectedTiles.length];
+    }
+
+    /** The tile a shape lays at cell (x, y): the pick's own pattern, or one of the pick at random. */
+    patternTileAt(selectedTiles, patternMinX, patternMinY, patternX, patternY, x, y) {
+        if (this.paintsAtRandom(selectedTiles)) return this.randomTileAt(selectedTiles, x, y);
+        return selectedTiles.find(t => (t.x - patternMinX) === patternX && (t.y - patternMinY) === patternY);
+    }
+
+    /**
+     * Shift + right-drag: what was just picked up is lifted out of the map. The area's tiles, shadows and
+     * regions are cleared, the autotiles around it reshaped and the wall shadows redone, as one edit.
+     */
+    cutMapArea(start, end) {
+        const map = this.tilemapManager.currentMap;
+        if (!map || !Array.isArray(map.data)) return false;
+        const minX = Math.max(0, Math.min(start.x, end.x)), maxX = Math.min(map.width - 1, Math.max(start.x, end.x));
+        const minY = Math.max(0, Math.min(start.y, end.y)), maxY = Math.min(map.height - 1, Math.max(start.y, end.y));
+        if (minX > maxX || minY > maxY) return false;
+        const { width, height, data } = map, plane = width * height;
+        const cells = [];
+        for (let y = minY; y <= maxY; y++) for (let x = minX; x <= maxX; x++) cells.push({ x, y });
+        this.beginEditState();
+        const wallsBefore = this.captureWallState(cells);
+        const updates = [];
+        let regions = false;
+        for (const { x, y } of cells) {
+            for (let z = 0; z < 6; z++) {
+                const index = z * plane + y * width + x;
+                if (!data[index]) continue;
+                data[index] = 0;
+                if (z === 5) regions = true;
+                else updates.push({ x, y, layer: z });
+            }
+        }
+        for (const update of this.refreshAutoShadow(wallsBefore)) updates.push(update);
+        if (updates.length) this.tilemapManager.updateTiles(updates);
+        // The autotiles bordering the hole join up to it again.
+        for (let y = minY; y <= maxY; y++) for (let x = minX; x <= maxX; x++) {
+            if (x === minX || x === maxX || y === minY || y === maxY) this.updateNeighboringAutotiles(x, y);
+        }
+        if (regions && this.regionManager?.enabled) this.regionManager.renderRegions();
+        this.commitEditState();
+        return true;
     }
 
     /** The orientation the palette brush paints in: 0 once another tile has been picked. */
@@ -556,9 +651,16 @@ class MapEditor {
 
     finishMapSampling() {
         if (!this.mapSampleDrag || !this.tilemapManager.currentMap) return;
-        const { start, current } = this.mapSampleDrag;
+        const { start, current, cut } = this.mapSampleDrag;
         this.mapSampleDrag = null;
         this.clearPreview();
+
+        // Shift + right-drag: copy the area, then lift it out of the map.
+        if (cut) {
+            this.activateMapStamp(this.captureMapStamp(this.tilemapManager.currentMap, start, current));
+            this.cutMapArea(start, current);
+            return;
+        }
 
         // Picking a single autotile takes the kind for ordinary painting, and
         // remembers the exact piece for Shift-painting, as RPG Maker's own
@@ -959,6 +1061,11 @@ class MapEditor {
         }
 
         this.activeEditState = null;
+        // Random mode draws again for the next stroke (and the hover preview shows the new draw).
+        if (this.randomMode) {
+            this._randomSeed = MapEditor.newRandomSeed();
+            this.lastPreviewTile = { x: -1, y: -1, quadrant: -1 };
+        }
     }
 
     /**
@@ -1331,6 +1438,9 @@ class MapEditor {
 
         this._shiftAutotilePaintClaim = event => this.claimsShiftAutotilePaint(event);
         this.tilemapManager.shouldBypassShiftPanning = this._shiftAutotilePaintClaim;
+        // Shift + right-drag is ours (cut while copying), not a pan, while the map is being painted.
+        this._shiftRightClaim = () => this.enabled === true;
+        this.tilemapManager.claimsShiftRightDrag = this._shiftRightClaim;
 
         // Remove only OUR previous listeners. A blanket off('pointerdown')
         // strips EVERY listener for the event — including TilemapManager's
@@ -1375,7 +1485,9 @@ class MapEditor {
             this.hideTilePreview();
             this.mapSampleDrag = {
                 start: { x: tile.x, y: tile.y },
-                current: { x: tile.x, y: tile.y }
+                current: { x: tile.x, y: tile.y },
+                // Shift held: the area is lifted out (cut), not just copied.
+                cut: Boolean(event.data.originalEvent?.shiftKey)
             };
             this.showMapSampleSelection(this.mapSampleDrag.start, this.mapSampleDrag.current);
         });
@@ -2250,10 +2362,7 @@ class MapEditor {
                 const patternY = (y - minY) % patternHeight;
 
                 // Find the tile at this position in the pattern
-                const tile = selectedTiles.find(t =>
-                    (t.x - patternMinX) === patternX &&
-                    (t.y - patternMinY) === patternY
-                );
+                const tile = this.patternTileAt(selectedTiles, patternMinX, patternMinY, patternX, patternY, x, y);
 
                 if (tile) {
                     // PERFORMANCE: Skip autotile updates during batch operation
@@ -2458,10 +2567,7 @@ class MapEditor {
                     const patternY = (y - minY) % patternHeight;
 
                     // Find the tile at this position in the pattern
-                    const tile = selectedTiles.find(t =>
-                        (t.x - patternMinX) === patternX &&
-                        (t.y - patternMinY) === patternY
-                    );
+                    const tile = this.patternTileAt(selectedTiles, patternMinX, patternMinY, patternX, patternY, x, y);
 
                     if (tile) {
                         // PERFORMANCE: Skip autotile updates during batch operation
@@ -2711,8 +2817,13 @@ class MapEditor {
             visited.add(key);
             this.noteWallState(wallsBefore, x, y);
 
+            // Random mode: this cell's tile is one of the pick, drawn for the cell.
+            const pick = !this.eraserMode && this.paintsAtRandom(selectedTiles) ? this.randomTileAt(selectedTiles, x, y) : null;
+            const cellLayer = pick ? (pick.layer || currentLayer) : tileLayer;
+            const cellX = pick ? pick.x : paletteX, cellY = pick ? pick.y : paletteY;
+
             // Get base tile ID first (without shape calculation)
-            const baseTileId = this.eraserMode ? 0 : this.getBaseTileIdFromPalettePosition(paletteX, paletteY, tileLayer);
+            const baseTileId = this.eraserMode ? 0 : this.getBaseTileIdFromPalettePosition(cellX, cellY, cellLayer);
 
             // If tile ID is 0 (transparent) or eraser mode, erase the tile instead of placing
             if (baseTileId === 0 || this.eraserMode) {
@@ -2741,7 +2852,7 @@ class MapEditor {
                     if (actualPlacementLayer === 1) affectedTiles.add(`${x},${y},0`);
                 } else {
                     // For non-autotiles, calculate tile ID normally
-                    const fillTileId = this.getTileIdFromPalettePosition(paletteX, paletteY, tileLayer, x, y);
+                    const fillTileId = this.getTileIdFromPalettePosition(cellX, cellY, cellLayer, x, y);
                     // B-E tiles use the layering system (L1-L4)
                     data[index] = fillTileId;
                     affectedTiles.add(`${x},${y},${layerIndex}`);
@@ -2897,10 +3008,7 @@ class MapEditor {
                             const patternX = (x - minX) % patternWidth;
                             const patternY = (y - minY) % patternHeight;
 
-                            const tile = selectedTiles.find(t =>
-                                (t.x - patternMinX) === patternX &&
-                                (t.y - patternMinY) === patternY
-                            );
+                            const tile = this.patternTileAt(selectedTiles, patternMinX, patternMinY, patternX, patternY, x, y);
 
                             if (tile) {
                                 this.drawPreviewTile(x, y, tile, currentLayer, previewPattern);
@@ -2995,10 +3103,7 @@ class MapEditor {
                                 const patternX = (x - minX) % patternWidth;
                                 const patternY = (y - minY) % patternHeight;
 
-                                const tile = selectedTiles.find(t =>
-                                    (t.x - patternMinX) === patternX &&
-                                    (t.y - patternMinY) === patternY
-                                );
+                                const tile = this.patternTileAt(selectedTiles, patternMinX, patternMinY, patternX, patternY, x, y);
 
                                 if (tile) {
                                     this.drawPreviewTile(x, y, tile, currentLayer, previewPattern);
@@ -4876,8 +4981,38 @@ class MapEditor {
         if (this.tilemapManager?.shouldBypassShiftPanning === this._shiftAutotilePaintClaim) {
             this.tilemapManager.shouldBypassShiftPanning = null;
         }
+        if (this.tilemapManager?.claimsShiftRightDrag === this._shiftRightClaim) {
+            this.tilemapManager.claimsShiftRightDrag = null;
+        }
     }
 }
+
+/*
+ * Random mode for the pencil and its hover preview: with several tiles picked, the cell under the brush
+ * takes one of them (MapEditor.randomTileAt) instead of the whole block. The pick is swapped for that one
+ * tile while the step runs, and put back after.
+ */
+(function () {
+    for (const name of ['paintTile', 'updateTilePreview']) {
+        const original = MapEditor.prototype[name];
+        if (typeof original !== 'function') continue;
+        MapEditor.prototype[name] = function (x, y, ...rest) {
+            const palette = this.tilesetPaletteViewer;
+            const tiles = palette?.selectedTiles;
+            if (!this.paintsAtRandom(tiles) || this.mapStamp || this.eraserMode || this.shadowPenMode || this._realSelection) {
+                return original.call(this, x, y, ...rest);
+            }
+            this._realSelection = tiles;
+            palette.selectedTiles = [this.randomTileAt(tiles, x, y)];
+            try {
+                return original.call(this, x, y, ...rest);
+            } finally {
+                palette.selectedTiles = tiles;
+                this._realSelection = null;
+            }
+        };
+    }
+})();
 
 /*
  * Every paint step ends by settling the orientation table (reconcileFlips). The steps are wrapped
@@ -4887,6 +5022,7 @@ class MapEditor {
     const cellsOfBrush = (editor, x, y) => {
         const tiles = editor.tilesetPaletteViewer?.selectedTiles;
         if (!Array.isArray(tiles) || tiles.length === 0) return null;
+        if (editor.paintsAtRandom(tiles) && !editor.mapStamp) return [`${x},${y}`];
         const minX = Math.min(...tiles.map(t => t.x)), minY = Math.min(...tiles.map(t => t.y));
         return tiles.map(tile => { const o = editor.brushOffset(tile, tiles, minX, minY); return `${x + o.x},${y + o.y}`; });
     };

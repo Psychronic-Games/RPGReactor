@@ -9,7 +9,8 @@
 // eraser, S the shadow pen. Ctrl with +, - and 0 zooms in, out and back to
 // 100%; Ctrl+/ fits the whole map in the panel. The arrows scroll by a tile.
 // X and Y mirror what is in hand left-right and top-bottom, Z turns it a
-// quarter clockwise and Shift+Z back (Tiled's keys for the same).
+// quarter clockwise and Shift+Z back (Tiled's keys for the same). D turns
+// random mode on and off; Ctrl+G asks for a tile to go to.
 //
 // resolve() only names the action. Whether the map has the keys at all (no
 // dialog up, no text field, not the 3D view) is the caller's to decide.
@@ -18,13 +19,13 @@
     'use strict';
 
     const TOOLS = { b: 'pencil', r: 'rectangle', c: 'circle', f: 'fill' };
-    const TOGGLES = { e: 'eraser', s: 'shadow-pen' };
+    const TOGGLES = { e: 'eraser', s: 'shadow-pen', d: 'random-mode' };
     const FLIPS = { x: 'flipH', y: 'flipV', z: 'rotateCW' };
     const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
     /** The key each toolbar button answers to, for its tooltip. */
     const KEY_OF = {
-        pencil: 'B', rectangle: 'R', circle: 'C', fill: 'F', eraser: 'E', 'shadow-pen': 'S'
+        pencil: 'B', rectangle: 'R', circle: 'C', fill: 'F', eraser: 'E', 'shadow-pen': 'S', 'random-mode': 'D'
     };
 
     /**
@@ -34,6 +35,7 @@
      *   { type: 'zoom', to }        'in' | 'out' | 'actual' | 'fit'
      *   { type: 'scroll', dx, dy }  in tiles
      *   { type: 'flip', op }        flipH | flipV | rotateCW | rotateCCW
+     *   { type: 'goto' }            ask for a tile and go there
      */
     function resolve(event) {
         if (!event || typeof event.key !== 'string') return null;
@@ -47,6 +49,7 @@
                 case '-': case '_': return event.shiftKey && event.key === '-' ? null : { type: 'zoom', to: 'out' };
                 case '0': return event.shiftKey ? null : { type: 'zoom', to: 'actual' };
                 case '/': return event.shiftKey ? null : { type: 'zoom', to: 'fit' };
+                case 'g': case 'G': return event.shiftKey || event.repeat ? null : { type: 'goto' };
             }
             return null;
         }
