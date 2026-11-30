@@ -8,6 +8,8 @@
 // (Tiled's Stamp Brush), R the rectangle, C the circle, F the fill, E the
 // eraser, S the shadow pen. Ctrl with +, - and 0 zooms in, out and back to
 // 100%; Ctrl+/ fits the whole map in the panel. The arrows scroll by a tile.
+// X and Y mirror what is in hand left-right and top-bottom, Z turns it a
+// quarter clockwise and Shift+Z back (Tiled's keys for the same).
 //
 // resolve() only names the action. Whether the map has the keys at all (no
 // dialog up, no text field, not the 3D view) is the caller's to decide.
@@ -17,6 +19,7 @@
 
     const TOOLS = { b: 'pencil', r: 'rectangle', c: 'circle', f: 'fill' };
     const TOGGLES = { e: 'eraser', s: 'shadow-pen' };
+    const FLIPS = { x: 'flipH', y: 'flipV', z: 'rotateCW' };
     const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
     /** The key each toolbar button answers to, for its tooltip. */
@@ -30,6 +33,7 @@
      *   { type: 'toggle', action }  eraser | shadow-pen
      *   { type: 'zoom', to }        'in' | 'out' | 'actual' | 'fit'
      *   { type: 'scroll', dx, dy }  in tiles
+     *   { type: 'flip', op }        flipH | flipV | rotateCW | rotateCCW
      */
     function resolve(event) {
         if (!event || typeof event.key !== 'string') return null;
@@ -46,14 +50,18 @@
             }
             return null;
         }
-        if (event.shiftKey) return null;
+        if (event.shiftKey) {
+            // Shift+Z turns back. A held key keeps turning, a quarter a repeat.
+            return event.key.toLowerCase() === 'z' ? { type: 'flip', op: 'rotateCCW' } : null;
+        }
 
         const arrow = ARROWS[event.key];
         if (arrow) return { type: 'scroll', dx: arrow[0], dy: arrow[1] };
 
+        const letter = event.key.toLowerCase();
+        if (FLIPS[letter]) return event.repeat && letter !== 'z' ? null : { type: 'flip', op: FLIPS[letter] };
         // A held letter is one choice, not a stream of them (a held E would flicker the eraser).
         if (event.repeat) return null;
-        const letter = event.key.toLowerCase();
         if (TOOLS[letter]) return { type: 'tool', tool: TOOLS[letter] };
         if (TOGGLES[letter]) return { type: 'toggle', action: TOGGLES[letter] };
         return null;

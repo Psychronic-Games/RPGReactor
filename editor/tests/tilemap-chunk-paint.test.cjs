@@ -603,7 +603,8 @@ test('every stock painting method leaves a clean, repeatable record on the stand
     }
     // The record sees reads, calls with their arguments, and the answer.
     const addSpot = C.trace(C.stock._addSpot, C.PROBES._addSpot[0]);
-    assert.match(addSpot, /call this\._addSpotTile on this \(this\._readMapData\(\)0, 1, 1\)/);
+    // (The last argument is the cell's orientation, for a turned tile: Tilemap.setTileFlips.)
+    assert.match(addSpot, /call this\._addSpotTile on this \(this\._readMapData\(\)0, 1, 1, this\._rrReadTileFlip\(\)0\)/);
     assert.match(C.trace(C.stock._isOverpassPosition, [3, 4]), /^return false$/);
     assert.equal(Tilemap.CombinedLayer.prototype.addRect, C.stock.combinedAddRect, 'layers restored after probing _createLayers');
     const loop = function() { let n = this; while (n.parent) n = n.parent; };

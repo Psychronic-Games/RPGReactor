@@ -647,14 +647,33 @@ Game_Map.prototype.isValid = function(x, y) {
     return x >= 0 && x < this.width() && y >= 0 && y < this.height();
 };
 
+/**
+ * How the map's own tile on layer z of a cell is turned (`$dataMap.rrTileFlips`, see Tilemap.setTileFlips):
+ * 0 as drawn, and 0 for an autotile, which never turns.
+ */
+Game_Map.prototype.rrTileFlipAt = function(x, y, z) {
+    const table = typeof $dataMap !== "undefined" && $dataMap ? $dataMap.rrTileFlips : null;
+    if (!table) return 0;
+    return (Number(table[x + "," + y + "," + z]) || 0) & 7;
+};
+
 Game_Map.prototype.checkPassage = function(x, y, bit) {
     const flags = this.tilesetFlags();
     const tiles = this.allTiles(x, y);
-    for (const tile of tiles) {
+    // A turned tile blocks the sides its picture now shows blocked. (The map's own four tiles are the
+    // last four of the list, top layer first; a tile event's tile is never turned.)
+    const turned = typeof $dataMap !== "undefined" && !!($dataMap && $dataMap.rrTileFlips);
+    const first = tiles.length - 4;
+    for (let index = 0; index < tiles.length; index++) {
+        const tile = tiles[index];
         // Tile 0 is no tile: it never decides passage, whatever a tileset written without the
         // star on it (flags[0] = 0) says. RPG Maker writes 16 there, which reads the same.
         if (tile === 0) continue;
-        const flag = flags[tile];
+        let flag = flags[tile];
+        if (turned && index >= first && tile < Tilemap.TILE_ID_A1 && (flag & 15) !== 0 && (flag & 15) !== 15) {
+            const flip = this.rrTileFlipAt(x, y, tiles.length - 1 - index);
+            if (flip) flag = Tilemap.rrFlipPassage(flag, flip);
+        }
         if ((flag & 0x10) !== 0) {
             // [*] No effect on passage
             continue;

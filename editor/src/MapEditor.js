@@ -27,6 +27,8 @@ class MapEditor {
         this.mapStamp = null; // Six-layer map rectangle sampled with right-drag
         this.mapSampleDrag = null;
         this._mapStampPreviewTexture = null;
+        this.brushFlip = 0; // The palette brush's orientation (RRTileTransforms bits); see transformBrush
+        this._brushFlipFor = '';
 
         // Undo/Redo system
         this.undoStack = [];
@@ -68,7 +70,206 @@ class MapEditor {
             }
         }
 
-        return { width, height, data, tilesetId: map.tilesetId };
+        let flips = null;
+        if (map.rrTileFlips && typeof RRTileTransforms !== 'undefined') {
+            for (let layer = 0; layer < 4; layer++) for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+                const bits = RRTileTransforms.read(map.rrTileFlips, minX + x, minY + y, layer);
+                if (bits) flips = RRTileTransforms.write(flips, x, y, layer, bits);
+            }
+        }
+        return { width, height, data, tilesetId: map.tilesetId, flips };
+    }
+
+    /** The orientation table of the open map (`rrTileFlips`), or null. */
+    mapFlips() {
+        return this.tilemapManager?.currentMap?.rrTileFlips || null;
+    }
+
+    /** Put a table on the open map; an empty one leaves the map without the field. */
+    setMapFlips(flips) {
+        const map = this.tilemapManager?.currentMap;
+        if (!map) return;
+        if (flips && Object.keys(flips).length) map.rrTileFlips = flips;
+        else delete map.rrTileFlips;
+    }
+
+    /** The map's tiles for the undo history: the tile array, with the orientation table riding on it as `rrFlips`. */
+    snapshotTiles() {
+        const map = this.tilemapManager.currentMap;
+        return MapEditor.withFlips(map.data.slice(), map.rrTileFlips ? Object.assign({}, map.rrTileFlips) : null);
+    }
+
+    /** Hang a table on a tile snapshot. Not enumerable (the snapshot still compares as its tiles), and absent when there is none. */
+    static withFlips(snapshot, flips) {
+        if (flips && Object.keys(flips).length) Object.defineProperty(snapshot, 'rrFlips', { value: flips, enumerable: false, writable: true, configurable: true });
+        return snapshot;
+    }
+
+    static sameFlips(a, b) {
+        const ka = a ? Object.keys(a) : [], kb = b ? Object.keys(b) : [];
+        if (ka.length !== kb.length) return false;
+        for (const key of ka) if ((a[key] & 7) !== ((b[key] || 0) & 7)) return false;
+        return true;
+    }
+
+    /** The cells whose orientation differs between two tables, as updateTiles wants them. */
+    static flipDifferences(a, b) {
+        const out = [];
+        const seen = new Set();
+        for (const table of [a, b]) {
+            for (const key of table ? Object.keys(table) : []) {
+                if (seen.has(key)) continue;
+                seen.add(key);
+                if (((a && a[key]) || 0) === ((b && b[key]) || 0)) continue;
+                const [x, y, layer] = key.split(',').map(Number);
+                out.push({ x, y, layer });
+            }
+        }
+        return out;
+    }
+
+    /** A signature of what the palette holds, so a new pick starts unturned. */
+    brushSignature() {
+        const palette = this.tilesetPaletteViewer;
+        const tiles = palette?.selectedTiles;
+        if (!Array.isArray(tiles) || tiles.length === 0) return '';
+        const first = tiles[0], last = tiles[tiles.length - 1];
+        return `${palette.currentLayer}:${tiles.length}:${first.layer || ''}:${first.x},${first.y}:${last.x},${last.y}`;
+    }
+
+    /** The orientation the palette brush paints in: 0 once another tile has been picked. */
+    currentBrushFlip() {
+        if (!this.brushFlip) return 0;
+        if (this._brushFlipFor !== this.brushSignature()) { this.brushFlip = 0; return 0; }
+        return this.brushFlip;
+    }
+
+    /**
+     * Mirror or turn what is in hand (X, Y, Z and Shift+Z): 'flipH', 'flipV', 'rotateCW', 'rotateCCW'.
+     * A copied area turns as one picture. A palette pick turns tile by tile, and a block of them is
+     * also laid out turned by the pencil. Only ordinary tiles turn; autotiles keep joining.
+     * Returns whether anything was in hand to turn.
+     */
+    transformBrush(op) {
+        if (typeof RRTileTransforms === 'undefined' || !this.tilemapManager?.currentMap) return false;
+        if (this.eraserMode || this.shadowPenMode) return false;
+        if (this.mapStamp) {
+            const stamp = RRTileTransforms.transformStamp(this.mapStamp, op);
+            if (this._mapStampPreviewTexture) {
+                try { this._mapStampPreviewTexture.destroy(true); } catch (error) {}
+            }
+            this.mapStamp = stamp;
+            this._mapStampPreviewTexture = this.createMapStampPreviewTexture(stamp);
+        } else {
+            const signature = this.brushSignature();
+            if (!signature || ['R', 'O', 'M', 'T', 'P'].includes(this.tilesetPaletteViewer.currentLayer)) return false;
+            this.brushFlip = RRTileTransforms.apply(this.currentBrushFlip(), op);
+            this._brushFlipFor = signature;
+        }
+        // Redraw the hover preview where it stands.
+        const at = this.lastPreviewTile;
+        if (at && at.x >= 0 && at.y >= 0) {
+            this.lastPreviewTile = { x: -1, y: -1, quadrant: -1 };
+            this.updateTilePreview(at.x, at.y);
+        }
+        this.tilemapManager.requestRender?.();
+        return true;
+    }
+
+    /** Where a palette tile of a turned block lands, as an offset from the block's corner. */
+    brushOffset(tile, selectedTiles, minX, minY) {
+        const ox = tile.x - minX, oy = tile.y - minY;
+        const bits = this.currentBrushFlip();
+        if (!bits || typeof RRTileTransforms === 'undefined' || selectedTiles.length < 2) return { x: ox, y: oy };
+        let maxX = minX, maxY = minY;
+        for (const t of selectedTiles) { if (t.x > maxX) maxX = t.x; if (t.y > maxY) maxY = t.y; }
+        return RRTileTransforms.placeCell(bits, ox, oy, maxX - minX + 1, maxY - minY + 1);
+    }
+
+    /** The ordinary tiles the palette brush holds, and its orientation: what a paint step lays down. */
+    flipBrush() {
+        if (this.eraserMode || this.shadowPenMode || this.mapStamp) return null;
+        const palette = this.tilesetPaletteViewer;
+        const tiles = palette?.selectedTiles;
+        if (!Array.isArray(tiles) || tiles.length === 0) return null;
+        const ids = new Set();
+        for (const tile of tiles) {
+            let id = 0;
+            try { id = this.getBaseTileIdFromPalettePosition(tile.x, tile.y, tile.layer || palette.currentLayer); } catch (error) { id = 0; }
+            if (RRTileTransforms.canTransform(id)) ids.add(id);
+        }
+        return ids.size ? { ids, bits: this.currentBrushFlip() } : null;
+    }
+
+    /**
+     * Bring the orientation table in line with the tiles after a paint step.
+     *
+     * The paint tools write tile ids in a dozen places and none of them knows about orientation, so
+     * it is settled here, from the stroke's own before-and-after: a cell the brush covered shows the
+     * brush's orientation on the tile the brush laid; a tile that only moved to another layer of its
+     * cell keeps the orientation it had; a slot whose tile was replaced or erased loses its entry.
+     * `footprint` is the cells this step covered ("x,y" strings), null for none.
+     */
+    reconcileFlips(footprint = null, brush = null) {
+        if (typeof RRTileTransforms === 'undefined') return;
+        const map = this.tilemapManager?.currentMap, state = this.activeEditState;
+        if (!map || !state || !state.beforeData || !Array.isArray(map.data)) return;
+        const { width, height, data } = map, plane = width * height, before = state.beforeData;
+        if (before.length !== data.length || data.length < plane * 4) return;
+        const beforeFlips = state.beforeFlips || null;
+        const painted = state.flipPainted || (state.flipPainted = new Map());
+        if (footprint && brush) for (const key of footprint) painted.set(key, brush);
+        if (!beforeFlips && !map.rrTileFlips && ![...painted.values()].some(b => b.bits)) return;
+
+        const cells = new Set(painted.keys());
+        for (let z = 0; z < 4; z++) {
+            const base = z * plane;
+            for (let i = 0; i < plane; i++) if (before[base + i] !== data[base + i]) cells.add(`${i % width},${(i - i % width) / width}`);
+        }
+        // Cells that were turned before the stroke are checked too: their tile may be gone.
+        if (beforeFlips) for (const key of Object.keys(beforeFlips)) cells.add(key.slice(0, key.lastIndexOf(',')));
+
+        const TT = RRTileTransforms;
+        let flips = map.rrTileFlips || null;
+        const updates = [];
+        const fixed = state.flipFixed || null;
+        for (const key of cells) {
+            if (fixed && fixed.has(key)) continue;
+            const comma = key.indexOf(','), x = Number(key.slice(0, comma)), y = Number(key.slice(comma + 1));
+            if (!(x >= 0 && y >= 0 && x < width && y < height)) continue;
+            const at = y * width + x;
+            const was = [0, 1, 2, 3].map(z => before[z * plane + at] || 0);
+            const now = [0, 1, 2, 3].map(z => data[z * plane + at] || 0);
+            const wasBits = [0, 1, 2, 3].map(z => TT.read(beforeFlips, x, y, z));
+            const cellBrush = painted.get(key) || null;
+            let brushLayer = -1;
+            if (cellBrush) {
+                const pinned = Number.isInteger(this.layerMode) ? this.layerMode : -1;
+                if (pinned >= 0 && cellBrush.ids.has(now[pinned])) brushLayer = pinned;
+                else for (let z = 3; z >= 0; z--) if (cellBrush.ids.has(now[z])) { brushLayer = z; break; }
+            }
+            const taken = [false, false, false, false];
+            for (let z = 0; z < 4; z++) {
+                let bits = 0;
+                if (!TT.canTransform(now[z])) bits = 0;
+                else if (z === brushLayer) bits = cellBrush.bits;
+                else if (now[z] === was[z]) bits = wasBits[z];
+                else {
+                    // The same tile, turned, on another layer of this cell before the stroke and not there now: it moved.
+                    for (let from = 0; from < 4; from++) {
+                        if (taken[from] || was[from] !== now[z] || !wasBits[from] || now[from] === was[from]) continue;
+                        bits = wasBits[from];
+                        taken[from] = true;
+                        break;
+                    }
+                }
+                if (TT.read(flips, x, y, z) === bits) continue;
+                flips = TT.write(flips, x, y, z, bits);
+                updates.push({ x, y, layer: z });
+            }
+        }
+        this.setMapFlips(flips);
+        if (updates.length && typeof this.tilemapManager.updateTiles === 'function') this.tilemapManager.updateTiles(updates);
     }
 
     applyMapStamp(map, stamp, anchor) {
@@ -91,7 +292,17 @@ class MapEditor {
                     const sourceIndex = layer * stampLayerSize + y * stamp.width + x;
                     const targetIndex = layer * mapLayerSize + targetY * map.width + targetX;
                     const value = stamp.data[sourceIndex] || 0;
-                    if (map.data[targetIndex] === value) continue;
+                    // A tile's orientation travels with it, and a pasted cell never keeps the old tile's.
+                    let turned = false;
+                    if (layer < 4 && typeof RRTileTransforms !== 'undefined' && (stamp.flips || map.rrTileFlips)) {
+                        const bits = RRTileTransforms.canTransform(value) ? RRTileTransforms.read(stamp.flips, x, y, layer) : 0;
+                        if (RRTileTransforms.read(map.rrTileFlips, targetX, targetY, layer) !== bits) {
+                            const table = RRTileTransforms.write(map.rrTileFlips || null, targetX, targetY, layer, bits);
+                            if (table && Object.keys(table).length) map.rrTileFlips = table; else delete map.rrTileFlips;
+                            turned = true;
+                        }
+                    }
+                    if (map.data[targetIndex] === value && !turned) continue;
                     map.data[targetIndex] = value;
                     changed = true;
                     if (layer <= 4) visualUpdates.push({ x: targetX, y: targetY, layer });
@@ -285,7 +496,8 @@ class MapEditor {
                     for (let x = 0; x < stamp.width; x++) {
                         const tileId = stamp.data[layer * layerSize + y * stamp.width + x] || 0;
                         if (!tileId || this.tilemapManager.isHigherTile(tileId) !== higherPass) continue;
-                        this.tilemapManager.drawTileToCanvas(ctx, tileId, x, y, images, tileSize);
+                        const bits = stamp.flips && typeof RRTileTransforms !== 'undefined' ? RRTileTransforms.read(stamp.flips, x, y, layer) : 0;
+                        this.tilemapManager.drawTileToCanvas(ctx, tileId, x, y, images, tileSize, bits);
                     }
                 }
             }
@@ -449,6 +661,11 @@ class MapEditor {
         }
         const wallsBefore = this.captureWallState(stamped);
         const result = this.applyMapStamp(map, this.mapStamp, { x, y });
+        // A pasted cell's orientations are the copy's own: reconcileFlips leaves these cells as written.
+        if (this.activeEditState) {
+            const fixed = this.activeEditState.flipFixed || (this.activeEditState.flipFixed = new Set());
+            for (const cell of stamped) fixed.add(`${cell.x},${cell.y}`);
+        }
         if (!result.changed) return;
         if (!this.preserveAutotileShape) {
             for (const update of this.reshapeStampedAutotiles(map, this.mapStamp, { x, y })) {
@@ -673,7 +890,7 @@ class MapEditor {
 
         // Save a copy of the current map data (flat numeric array — slice is
         // a full snapshot at a fraction of the JSON round-trip cost)
-        const mapData = this.tilemapManager.currentMap.data.slice();
+        const mapData = this.snapshotTiles();
         this.undoStack.push(mapData);
 
         // Clear redo stack on new action
@@ -701,8 +918,10 @@ class MapEditor {
         // Flat numeric array: slice + element compare replaces three
         // whole-map JSON serializations per stroke (tens of ms of jank at
         // pointer-down and pointer-up on a 256×256 map).
+        const flips = this.tilemapManager.currentMap.rrTileFlips;
         this.activeEditState = {
-            beforeData: this.tilemapManager.currentMap.data.slice()
+            beforeData: this.tilemapManager.currentMap.data.slice(),
+            beforeFlips: flips ? Object.assign({}, flips) : null
         };
     }
 
@@ -710,6 +929,7 @@ class MapEditor {
         const before = this.activeEditState.beforeData;
         const now = this.tilemapManager.currentMap.data;
         if (before.length !== now.length) return true;
+        if (!MapEditor.sameFlips(this.activeEditState.beforeFlips || null, this.tilemapManager.currentMap.rrTileFlips || null)) return true;
         for (let i = 0; i < now.length; i++) {
             if (before[i] !== now[i]) return true;
         }
@@ -726,8 +946,10 @@ class MapEditor {
             return;
         }
 
+        // Whatever the stroke did by a path that drew nothing itself (a whole-map redraw) is settled here.
+        this.reconcileFlips();
         if (this._editStateChanged()) {
-            this.undoStack.push(this.activeEditState.beforeData);
+            this.undoStack.push(MapEditor.withFlips(this.activeEditState.beforeData, this.activeEditState.beforeFlips || null));
             this.redoStack = [];
 
             this.trimMapHistory(this.undoStack);
@@ -960,15 +1182,18 @@ class MapEditor {
         }
 
         // Save current state to redo stack
-        this.redoStack.push(this.tilemapManager.currentMap.data.slice());
+        this.redoStack.push(this.snapshotTiles());
         this.trimMapHistory(this.redoStack);
 
         // Restore previous state
         const previousData = this.undoStack.pop();
         const replacedData = this.tilemapManager.currentMap.data;
+        const replacedFlips = this.mapFlips();
         this.tilemapManager.currentMap.data = previousData;
+        // (An entry from before orientations existed has no table: the map then has none either.)
+        this.setMapFlips(previousData.rrFlips ? Object.assign({}, previousData.rrFlips) : null);
 
-        this.redrawTilesChangedFrom(replacedData);
+        this.redrawTilesChangedFrom(replacedData, replacedFlips);
 
         // Refresh region overlay if visible
         if (this.regionManager && this.regionManager.enabled) {
@@ -1019,15 +1244,17 @@ class MapEditor {
         }
 
         // Save current state to undo stack
-        this.undoStack.push(this.tilemapManager.currentMap.data.slice());
+        this.undoStack.push(this.snapshotTiles());
         this.trimMapHistory(this.undoStack);
 
         // Restore next state
         const nextData = this.redoStack.pop();
         const replacedData = this.tilemapManager.currentMap.data;
+        const replacedFlips = this.mapFlips();
         this.tilemapManager.currentMap.data = nextData;
+        this.setMapFlips(nextData.rrFlips ? Object.assign({}, nextData.rrFlips) : null);
 
-        this.redrawTilesChangedFrom(replacedData);
+        this.redrawTilesChangedFrom(replacedData, replacedFlips);
 
         // Refresh region overlay if visible
         if (this.regionManager && this.regionManager.enabled) {
@@ -1045,7 +1272,7 @@ class MapEditor {
      * for one pencil dab restarted the water and the parallax's scrolling.
      * The view stays where it is either way.
      */
-    redrawTilesChangedFrom(before) {
+    redrawTilesChangedFrom(before, beforeFlips = undefined) {
         const tilemap = this.tilemapManager;
         const { width, height, data } = tilemap.currentMap;
         const layerSize = width * height;
@@ -1060,6 +1287,10 @@ class MapEditor {
             for (let i = 0; i < layerSize; i++) {
                 if (before[base + i] !== data[base + i]) changed.push({ x: i % width, y: (i - i % width) / width, layer });
             }
+        }
+        // Cells whose tile stayed and whose orientation did not.
+        if (beforeFlips !== undefined) {
+            for (const cell of MapEditor.flipDifferences(beforeFlips, tilemap.currentMap.rrTileFlips || null)) changed.push(cell);
         }
         // A very large difference goes back to a whole redraw inside updateTiles.
         if (changed.length > 0) tilemap.updateTiles(changed);
@@ -1507,14 +1738,13 @@ class MapEditor {
 
         // Where the walls stand before anything is written, so the shadow pass
         // at the end can tell which of them the brush actually moved.
-        const wallsBefore = this.captureWallState(selectedTiles.map(tile => ({
-            x: x + (tile.x - minX),
-            y: y + (tile.y - minY)
-        })));
+        const wallsBefore = this.captureWallState(selectedTiles.map(tile => {
+            const offset = this.brushOffset(tile, selectedTiles, minX, minY);
+            return { x: x + offset.x, y: y + offset.y };
+        }));
 
         for (const tile of selectedTiles) {
-            const offsetX = tile.x - minX;
-            const offsetY = tile.y - minY;
+            const { x: offsetX, y: offsetY } = this.brushOffset(tile, selectedTiles, minX, minY);
             const targetX = x + offsetX;
             const targetY = y + offsetY;
 
@@ -1650,8 +1880,7 @@ class MapEditor {
         // so early tiles don't see later tiles as neighbors during initial calculation
         let recalcCount = 0;
         for (const tile of selectedTiles) {
-            const offsetX = tile.x - minX;
-            const offsetY = tile.y - minY;
+            const { x: offsetX, y: offsetY } = this.brushOffset(tile, selectedTiles, minX, minY);
             const targetX = x + offsetX;
             const targetY = y + offsetY;
 
@@ -1679,8 +1908,7 @@ class MapEditor {
         // and earlier tiles need to be updated when later tiles are placed
         const neighborsUpdated = new Set();
         for (const tile of selectedTiles) {
-            const offsetX = tile.x - minX;
-            const offsetY = tile.y - minY;
+            const { x: offsetX, y: offsetY } = this.brushOffset(tile, selectedTiles, minX, minY);
             const targetX = x + offsetX;
             const targetY = y + offsetY;
 
@@ -3274,18 +3502,29 @@ class MapEditor {
         // water selection previews with connected inner edges.
         const hoverPattern = new Set();
         for (const t of selectedTiles) {
-            hoverPattern.add(`${tileX + (t.x - minX)},${tileY + (t.y - minY)}`);
+            const offset = this.brushOffset(t, selectedTiles, minX, minY);
+            hoverPattern.add(`${tileX + offset.x},${tileY + offset.y}`);
         }
         const map = this.tilemapManager.currentMap;
+        const hoverFlip = this.currentBrushFlip();
 
         // Create preview for each selected tile
         for (const tile of selectedTiles) {
-            const offsetX = tile.x - minX;
-            const offsetY = tile.y - minY;
+            const { x: offsetX, y: offsetY } = this.brushOffset(tile, selectedTiles, minX, minY);
 
             const container = new PIXI.Container();
             container.x = (tileX + offsetX) * this.tilemapManager.TILE_WIDTH;
             container.y = (tileY + offsetY) * this.tilemapManager.TILE_HEIGHT;
+            // An ordinary tile shows as the brush will lay it: mirrored first, then turned, about its middle.
+            if (hoverFlip && !['A1', 'A2', 'A3', 'A4'].includes(tile.layer || this.tilesetPaletteViewer.currentLayer)) {
+                const { mirror, quarters } = RRTileTransforms.asMirrorAndTurns(hoverFlip);
+                const halfW = this.tilemapManager.TILE_WIDTH / 2, halfH = this.tilemapManager.TILE_HEIGHT / 2;
+                container.pivot.set(halfW, halfH);
+                container.x += halfW;
+                container.y += halfH;
+                container.scale.x = mirror ? -1 : 1;
+                container.rotation = quarters * Math.PI / 2;
+            }
 
             // Draw a background border (add first so it renders behind the sprite)
             const borderGraphics = new PIXI.Graphics();
@@ -4639,6 +4878,69 @@ class MapEditor {
         }
     }
 }
+
+/*
+ * Every paint step ends by settling the orientation table (reconcileFlips). The steps are wrapped
+ * here rather than edited: each has several ways out, and the rule is the same for all of them.
+ */
+(function () {
+    const cellsOfBrush = (editor, x, y) => {
+        const tiles = editor.tilesetPaletteViewer?.selectedTiles;
+        if (!Array.isArray(tiles) || tiles.length === 0) return null;
+        const minX = Math.min(...tiles.map(t => t.x)), minY = Math.min(...tiles.map(t => t.y));
+        return tiles.map(tile => { const o = editor.brushOffset(tile, tiles, minX, minY); return `${x + o.x},${y + o.y}`; });
+    };
+    const footprints = {
+        paintTile: (editor, [x, y]) => cellsOfBrush(editor, x, y),
+        paintRectangle: (editor, [start, end]) => {
+            const out = [];
+            for (let y = Math.min(start.y, end.y); y <= Math.max(start.y, end.y); y++) {
+                for (let x = Math.min(start.x, end.x); x <= Math.max(start.x, end.x); x++) out.push(`${x},${y}`);
+            }
+            return out;
+        },
+        paintCircle: (editor, [start, end]) => {
+            const shape = editor.circleShape(start, end), out = [];
+            for (let y = shape.minY; y <= shape.maxY; y++) for (let x = shape.minX; x <= shape.maxX; x++) if (shape.contains(x, y)) out.push(`${x},${y}`);
+            return out;
+        },
+        // A fill covers what it changed.
+        fillArea: () => null
+    };
+    for (const name of Object.keys(footprints)) {
+        const original = MapEditor.prototype[name];
+        if (typeof original !== 'function') continue;
+        MapEditor.prototype[name] = function (...args) {
+            const map = this.tilemapManager?.currentMap;
+            if (typeof RRTileTransforms === 'undefined' || !map || !Array.isArray(map.data) || typeof this.reconcileFlips !== 'function') {
+                return original.apply(this, args);
+            }
+            const brush = this.flipBrush();
+            // Nothing turned on this map and nothing turned in hand: the step is exactly what it was.
+            if (!map.rrTileFlips && !(brush && brush.bits) && !this.activeEditState?.flipPainted) return original.apply(this, args);
+            const ownState = !this.activeEditState;
+            if (ownState) this.activeEditState = { beforeData: map.data.slice(), beforeFlips: map.rrTileFlips ? Object.assign({}, map.rrTileFlips) : null, flipOnly: true };
+            const stepBefore = name === 'fillArea' && brush ? map.data.slice() : null;
+            let footprint = brush ? footprints[name](this, args) : null;
+            try {
+                return original.apply(this, args);
+            } finally {
+                const now = this.tilemapManager?.currentMap;
+                if (now === map && this.activeEditState) {
+                    if (stepBefore && stepBefore.length === map.data.length) {
+                        footprint = [];
+                        const plane = map.width * map.height;
+                        for (let i = 0; i < plane * 4; i++) {
+                            if (stepBefore[i] !== map.data[i]) { const at = i % plane; footprint.push(`${at % map.width},${(at - at % map.width) / map.width}`); }
+                        }
+                    }
+                    this.reconcileFlips(footprint, brush);
+                }
+                if (ownState && this.activeEditState?.flipOnly) this.activeEditState = null;
+            }
+        };
+    }
+})();
 
 if (typeof module !== 'undefined' && module.exports) {
     module.exports = MapEditor;
