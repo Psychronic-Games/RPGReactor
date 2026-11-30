@@ -1724,6 +1724,10 @@ Object.defineProperty(AudioManager, "seVolume", {
 });
 
 AudioManager.playBgm = function(bgm, pos) {
+    if (bgm && bgm.plan) {
+        this.playBgmPlan(bgm.plan, { volume: bgm.volume });
+        return;
+    }
     if (bgm && bgm.sequence) {
         this.playBgmSequence(bgm);
         return;
@@ -1747,9 +1751,13 @@ AudioManager.replayBgm = function(bgm) {
     if (this.isCurrentBgm(bgm)) {
         this.updateBgmParameters(bgm);
     } else {
+        const plan = this._bgmPlan;
         this.playBgm(bgm, bgm.pos);
         if (this._bgmBuffer) {
             this._bgmBuffer.fadeIn(this._replayFadeTime);
+        } else if (this._bgmPlan) {
+            // Only a plan that starts afresh: one left playing must not dip.
+            if (this._bgmPlan !== plan) this._fadeInBgmPlan(this._replayFadeTime);
         } else if (this._bgmSequence) {
             this.fadeInBgm(this._replayFadeTime);
         }
@@ -1767,6 +1775,7 @@ AudioManager.isCurrentBgm = function(bgm) {
 AudioManager.updateBgmParameters = function(bgm) {
     this.updateBufferParameters(this._bgmBuffer, this._bgmVolume, bgm);
     if (this._bgmSequence) this._refreshBgmSequenceVolumes();
+    if (this._bgmPlan) this._refreshBgmPlanVolume();
 };
 
 AudioManager.updateCurrentBgm = function(bgm, pos) {
@@ -1780,6 +1789,7 @@ AudioManager.updateCurrentBgm = function(bgm, pos) {
 };
 
 AudioManager.stopBgm = function() {
+    this.stopBgmPlan();
     this.stopBgmSequence();
     if (this._bgmBuffer) {
         this._bgmBuffer.destroy();
@@ -1789,6 +1799,7 @@ AudioManager.stopBgm = function() {
 };
 
 AudioManager.fadeOutBgm = function(duration) {
+    if (this._bgmPlan) this._fadeOutBgmPlan(duration);
     if (this._bgmSequence) {
         this._fadeOutBgmSequence(duration);
     }
@@ -1799,6 +1810,7 @@ AudioManager.fadeOutBgm = function(duration) {
 };
 
 AudioManager.fadeInBgm = function(duration) {
+    if (this._bgmPlan) this._fadeInBgmPlan(duration);
     if (this._bgmSequence) {
         for (const buffer of this._bgmSequenceBuffers()) buffer.fadeIn(duration);
     }
@@ -1883,6 +1895,7 @@ AudioManager.playMe = function(me) {
             this._bgmBuffer.stop();
         }
         if (this._bgmSequence) this._duckBgmSequence(this.BGM_SEQUENCE_ME_DUCK);
+        if (this._bgmPlan) this._duckBgmPlan(this.BGM_SEQUENCE_ME_DUCK);
         this._meBuffer = this.createBuffer("me/", me.name);
         this.updateMeParameters(me);
         this._meBuffer.play(false);
@@ -1905,6 +1918,7 @@ AudioManager.stopMe = function() {
         this._meBuffer.destroy();
         this._meBuffer = null;
         if (this._bgmSequence) this._duckBgmSequence(1);
+        if (this._bgmPlan) this._duckBgmPlan(1);
         if (
             this._bgmBuffer &&
             this._currentBgm &&
@@ -2085,6 +2099,10 @@ AudioManager.stopAll = function() {
 };
 
 AudioManager.saveBgm = function() {
+    // A plan saves as itself and plays again from its first frame.
+    if (this._bgmPlan && !this._bgmPlan.stopping) {
+        return { name: "", volume: this._bgmPlan.volume, pitch: 100, pan: 0, pos: 0, plan: this._bgmPlan.key };
+    }
     // A sequence that is fading out is music that was stopped, as a fading track is (fadeOutBgm clears _currentBgm at once).
     const live = this._bgmSequence && !this._bgmSequence.stopping ? this._bgmSequence : null;
     const sequence = live || this._pendingBgmSequence;
@@ -2161,6 +2179,7 @@ AudioManager.checkErrors = function() {
     buffers.push(...this._seBuffers);
     buffers.push(...this._staticBuffers);
     if (this._bgmSequence) buffers.push(...this._bgmSequenceBuffers());
+    if (this._bgmPlan) buffers.push(...this._bgmPlanLoadSources());
     for (const buffer of buffers) {
         if (buffer && buffer.isError() && !buffer._rrSkipped) {
             this.throwLoadError(buffer);
@@ -2819,6 +2838,452 @@ AudioManager._refreshBgmSequenceVolumes = function() {
         buffer._rrBaseVolume = buffer.volume;
         buffer.volume = buffer._rrBaseVolume * state.duck;
     }
+};
+
+//-----------------------------------------------------------------------------
+// BGM plans
+//
+// A plan is music assembled from many short files and played on the audio
+// context's clock: a list of clips, each a stretch of one file with a start,
+// an offset, a length, a release tail and gains, written by a music tool
+// together with the files it names. It plays exactly as written: every clip
+// lands on the frame the plan gives it, whatever the frame rate is doing.
+//
+//   AudioManager.playBgmPlan("plans/forest", { volume: 90, fadeIn: 1 });
+//
+// reads audio/plans/forest/plan.json and plays it. Version 1, every position
+// in frames at `rate`:
+//   { format: "reactor/music-plan", version: 1, rate: 48000, length,
+//     loop: null | { start, end },
+//     files: { <name>: { path, frames, channels, rate, loop: null | [start, end] } },
+//     clips: [{ file, start, offset, logical, tail, tail_full, fade_in,
+//               gains, volume, fade_shape, gain_points }] }
+// A clip sounds from `start` to start + logical + tail and fades out from
+// `logical` over `tail_full` frames, cut short rather than squeezed when
+// `tail` is less; WebAudio.prototype.scheduleClip has the whole envelope.
+// `path` is relative to the plan's folder. Other keys are ignored, and a plan
+// whose `format` names something else is read by its shape.
+//
+// Loop: the plan plays from frame 0 to loop.end, everything cut there. Then it
+// replays its window [loop.start, loop.end) forever: every clip sounding
+// anywhere in it, one that started before loop.start entering part-way,
+// everything cut at loop.end. Without a loop the plan ends at `length`, and
+// with it the music.
+//
+// Every file is decoded before the first clip sounds. From then on each
+// update commits the clips that start within BGM_PLAN_LOOKAHEAD seconds to the
+// audio clock, and the graph does the rest. The update runs from
+// Scene_Base.update, like a sequence's, and from a timer of its own, because
+// scenes stop updating while the game window is not focused and the music
+// must not run out then.
+//
+// Like a sequence the plan lives beside the BGM slot: _bgmBuffer and
+// _currentBgm stay null while it plays, and every BGM entry point checks
+// _bgmPlan. It saves as { name: "", plan: <folder>, volume } and starts again
+// from its first frame wherever a saved BGM is replayed (after a battle,
+// Replay BGM, a save file). An ME ducks it as it ducks a sequence, and the BGM
+// volume option reaches it. A clip list is all the scheduler reads, so code
+// that chooses the next clips as the game goes can feed it the same way.
+
+AudioManager._bgmPlan = null;
+AudioManager.BGM_PLAN_FORMAT = "reactor/music-plan";
+AudioManager.BGM_PLAN_LOOKAHEAD = 2;
+AudioManager.BGM_PLAN_START_LEAD = 0.1;
+AudioManager.BGM_PLAN_TICK_MS = 250;
+
+/**
+ * Plays the plan in audio/<folder>/plan.json.
+ *
+ * @param {string} folder - The plan's folder under audio/.
+ * @param {object} [options]
+ * @param {number} [options.volume=100] - 0 to 100, under the BGM volume option.
+ * @param {number} [options.fadeIn=0] - Seconds to fade in over.
+ * @param {object} [options.data] - The plan itself, when it is already in
+ *     memory; the files are still read from the folder.
+ */
+AudioManager.playBgmPlan = function(folder, options) {
+    options = options || {};
+    const key = String(folder || "").replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+    if (!key) return;
+    const current = this._bgmPlan;
+    if (current && current.key === key && !current.stopping) {
+        if (Number.isFinite(options.volume)) {
+            current.volume = options.volume;
+            this._refreshBgmPlanVolume();
+        }
+        return;
+    }
+    this.stopBgm();
+    const state = {
+        key: key,
+        volume: Number.isFinite(options.volume) ? options.volume : 100,
+        fadeIn: Math.max(0, Number(options.fadeIn) || 0),
+        plan: null,
+        rate: 0,
+        buffers: {},
+        schedule: null,
+        started: false,
+        stopping: false,
+        due: 0,
+        duck: this._meBuffer ? this.BGM_SEQUENCE_ME_DUCK : 1,
+        bus: null,
+        clock: null,
+        epochFrame: 0,
+        pass: 0,
+        index: 0,
+        voices: [],
+        timer: null,
+        error: null
+    };
+    this._bgmPlan = state;
+    if (typeof setInterval === "function") {
+        state.timer = setInterval(() => this.updateBgmPlan(), this.BGM_PLAN_TICK_MS);
+    }
+    if (options.data) {
+        this._onBgmPlanLoad(state, options.data, this._bgmPlanUrl(key, "plan.json"));
+    } else {
+        this._loadBgmPlanFile(state);
+    }
+};
+
+/** Whether a plan is playing (or loading to play), not fading out. */
+AudioManager.isBgmPlanPlaying = function() {
+    return !!(this._bgmPlan && !this._bgmPlan.stopping);
+};
+
+AudioManager._bgmPlanUrl = function(key, file) {
+    return this._path + Utils.encodeURI(key + "/" + file);
+};
+
+AudioManager._loadBgmPlanFile = function(state) {
+    const url = this._bgmPlanUrl(state.key, "plan.json");
+    state.error = null;
+    const xhr = new XMLHttpRequest();
+    xhr.open("GET", url);
+    xhr.overrideMimeType("application/json");
+    xhr.onload = () => {
+        if (this._bgmPlan !== state) return;
+        let plan = null;
+        if (xhr.status < 400) {
+            try {
+                plan = JSON.parse(xhr.responseText);
+            } catch (e) {
+                plan = null;
+            }
+        }
+        this._onBgmPlanLoad(state, plan, url);
+    };
+    xhr.onerror = () => {
+        if (this._bgmPlan === state) this._onBgmPlanLoad(state, null, url);
+    };
+    xhr.send();
+};
+
+/**
+ * What stops `plan` being one this runtime can play, or "" when nothing does.
+ *
+ * @param {object} plan - A parsed plan.json.
+ * @returns {string} The problem, in a few words.
+ */
+AudioManager.bgmPlanProblem = function(plan) {
+    const count = value => Number.isInteger(value) && value >= 0;
+    if (!plan || typeof plan !== "object") return "not a plan";
+    if (plan.version !== 1) return "version " + plan.version + "; this runtime plays version 1";
+    if (!(plan.rate > 0)) return "no rate";
+    if (!(plan.length > 0)) return "no length";
+    if (!plan.files || typeof plan.files !== "object") return "no files";
+    if (!Array.isArray(plan.clips)) return "no clips";
+    if (plan.loop && !(count(plan.loop.start) && plan.loop.end > plan.loop.start)) return "a loop that is not [start, end)";
+    for (const name of Object.keys(plan.files)) {
+        const info = plan.files[name];
+        if (!info || typeof info.path !== "string" || !info.path) return "file " + name + " has no path";
+        const path = info.path.replace(/\\/g, "/");
+        if (/^([a-z][a-z0-9+.-]*:|\/)/i.test(path) || path.split("/").includes("..")) {
+            return "file " + name + " is outside the plan's folder";
+        }
+        if (!(info.frames > 0)) return "file " + name + " has no length";
+        if (info.rate && info.rate !== plan.rate) return "file " + name + " is at " + info.rate + " Hz, the plan at " + plan.rate;
+        if (info.loop && !(Array.isArray(info.loop) && count(info.loop[0]) && info.loop[1] > info.loop[0])) {
+            return "file " + name + " has a loop that is not [start, end)";
+        }
+    }
+    for (let i = 0; i < plan.clips.length; i++) {
+        const clip = plan.clips[i];
+        if (!clip || !plan.files[clip.file]) return "clip " + i + " names no file in the plan";
+        for (const field of ["start", "offset", "logical", "tail"]) {
+            if (!count(clip[field])) return "clip " + i + " has no " + field;
+        }
+    }
+    return "";
+};
+
+AudioManager._onBgmPlanLoad = function(state, plan, url) {
+    const problem = this.bgmPlanProblem(plan);
+    if (problem) {
+        console.error("BGM plan " + url + ": " + problem + ".");
+        state.error = { url: url, retry: () => this._loadBgmPlanFile(state) };
+        return;
+    }
+    if (plan.format && plan.format !== this.BGM_PLAN_FORMAT) {
+        console.warn("BGM plan " + url + ": format \"" + plan.format + "\", read as " + this.BGM_PLAN_FORMAT + " by its shape.");
+    }
+    state.plan = plan;
+    state.rate = plan.rate;
+    state.schedule = this._bgmPlanSchedule(plan);
+    for (const name of Object.keys(plan.files)) {
+        const buffer = new WebAudio(this._bgmPlanUrl(state.key, plan.files[name].path.replace(/\\/g, "/")));
+        buffer.name = name;
+        state.buffers[name] = buffer;
+    }
+    const buffers = Object.values(state.buffers);
+    for (const buffer of buffers) buffer.addDecodeListener(() => this._startBgmPlanIfReady(state));
+    if (!buffers.length) this._startBgmPlanIfReady(state);
+};
+
+/**
+ * The plan as two lists of what to schedule: the first pass, frame 0 to the
+ * loop's end (or the plan's length), and the loop window, replayed after it.
+ * Each item is a clip with the clip frames it is heard over and, `origin`,
+ * where its frame 0 falls in its pass; `at` is where it is first heard.
+ */
+AudioManager._bgmPlanSchedule = function(plan) {
+    const loop = plan.loop && plan.loop.end > plan.loop.start ? plan.loop : null;
+    const span = loop ? loop.end : plan.length;
+    const heard = (clip, limit) => {
+        const info = plan.files[clip.file];
+        if (clip.offset >= info.frames) return 0;
+        let length = Math.min(clip.logical + clip.tail, limit - clip.start);
+        if (!info.loop) length = Math.min(length, info.frames - clip.offset);
+        return Math.max(0, length);
+    };
+    const byStart = (a, b) => a.at - b.at;
+    const first = [];
+    for (const clip of plan.clips) {
+        const cut = heard(clip, span);
+        if (cut > 0) first.push({ clip: clip, origin: clip.start, enter: 0, cut: cut, at: clip.start });
+    }
+    first.sort(byStart);
+    const window = [];
+    if (loop) {
+        for (const clip of plan.clips) {
+            const cut = clip.start < loop.end ? heard(clip, loop.end) : 0;
+            if (!(cut > 0) || clip.start + cut <= loop.start) continue;
+            const enter = Math.max(0, loop.start - clip.start);
+            window.push({ clip: clip, origin: clip.start - loop.start, enter: enter, cut: cut, at: clip.start + enter - loop.start });
+        }
+        window.sort(byStart);
+    }
+    return { first: first, window: window, span: span, windowLength: window.length ? loop.end - loop.start : 0 };
+};
+
+AudioManager._startBgmPlanIfReady = function(state) {
+    const context = WebAudio._context;
+    if (this._bgmPlan !== state || state.started || state.stopping || !state.plan || !context) return;
+    for (const name of Object.keys(state.buffers)) {
+        if (!state.buffers[name].isDecoded()) return;
+    }
+    state.started = true;
+    const fade = context.createGain();
+    const gain = context.createGain();
+    fade.connect(gain);
+    gain.connect(WebAudio._masterGainNode);
+    state.bus = { input: fade, fade: fade, gain: gain };
+    state.epochFrame = Math.ceil((context.currentTime + this.BGM_PLAN_START_LEAD) * context.sampleRate);
+    state.clock = WebAudio.frameClock(state.epochFrame, state.rate);
+    this._refreshBgmPlanVolume();
+    if (state.fadeIn > 0) {
+        const at = state.clock(0);
+        fade.gain.setValueAtTime(0, at);
+        fade.gain.linearRampToValueAtTime(1, at + state.fadeIn);
+    }
+    this._scheduleBgmPlan(state);
+};
+
+/** The item the plan schedules next, and the output frame its pass begins at; null when it has ended. */
+AudioManager._nextBgmPlanItem = function(state) {
+    const schedule = state.schedule;
+    if (state.pass === 0) {
+        if (state.index < schedule.first.length) return { item: schedule.first[state.index], base: 0 };
+        if (!schedule.window.length) return null;
+        state.pass = 1;
+        state.index = 0;
+    }
+    if (state.index >= schedule.window.length) {
+        state.pass++;
+        state.index = 0;
+    }
+    return { item: schedule.window[state.index], base: schedule.span + (state.pass - 1) * schedule.windowLength };
+};
+
+/** Commits what starts before the lookahead's end; lets go of what has played; ends a plan that has. */
+AudioManager._scheduleBgmPlan = function(state) {
+    const now = WebAudio._currentTime();
+    const horizon = (now + this.BGM_PLAN_LOOKAHEAD - state.clock(0)) * state.rate;
+    const plan = state.plan;
+    for (;;) {
+        const next = this._nextBgmPlanItem(state);
+        if (!next) break;
+        const item = next.item;
+        const origin = next.base + item.origin;
+        if (origin + item.enter > horizon) break;
+        const clip = item.clip;
+        const info = plan.files[clip.file];
+        const handle = state.buffers[clip.file].scheduleClip({
+            destination: state.bus.input,
+            clock: state.clock,
+            rate: state.rate,
+            start: origin,
+            enter: item.enter,
+            cut: item.cut,
+            offset: clip.offset,
+            loop: info.loop || null,
+            frames: info.frames,
+            fadeIn: clip.fade_in || 0,
+            logical: clip.logical,
+            tailFull: clip.tail_full || 0,
+            shape: clip.fade_shape || "linear",
+            gains: clip.gains,
+            volume: Number.isFinite(clip.volume) ? clip.volume : 1,
+            gainPoints: clip.gain_points
+        });
+        if (handle) state.voices.push(handle);
+        state.index++;
+    }
+    state.voices = state.voices.filter(voice => {
+        if (voice.end > now - 0.5) return true;
+        voice.disconnect();
+        return false;
+    });
+    if (state.pass === 0 && !state.schedule.window.length && state.index >= state.schedule.first.length &&
+        now >= state.clock(state.schedule.span)) {
+        this.stopBgmPlan();
+    }
+};
+
+/** The per-frame step (also run from the plan's own timer). */
+AudioManager.updateBgmPlan = function() {
+    const state = this._bgmPlan;
+    if (!state) return;
+    if (state.stopping && WebAudio._currentTime() >= state.due) {
+        this.stopBgmPlan();
+        return;
+    }
+    if (state.started) this._scheduleBgmPlan(state);
+};
+
+AudioManager.stopBgmPlan = function() {
+    const state = this._bgmPlan;
+    if (!state) return;
+    this._bgmPlan = null;
+    if (state.timer) clearInterval(state.timer);
+    for (const voice of state.voices) voice.disconnect();
+    state.voices = [];
+    if (state.bus) {
+        state.bus.fade.disconnect();
+        state.bus.gain.disconnect();
+        state.bus = null;
+    }
+    for (const name of Object.keys(state.buffers)) state.buffers[name].destroy();
+    state.buffers = {};
+};
+
+AudioManager._fadeOutBgmPlan = function(duration) {
+    const state = this._bgmPlan;
+    if (!state || state.stopping) return;
+    const now = WebAudio._currentTime();
+    state.stopping = true;
+    state.due = now + Math.max(0, duration || 0);
+    if (state.bus) {
+        // Held, not restarted: a fade-out arriving during the fade-in goes down from where it is.
+        WebAudio._holdGain(state.bus.fade.gain, now);
+        state.bus.fade.gain.linearRampToValueAtTime(0, state.due);
+    }
+};
+
+AudioManager._fadeInBgmPlan = function(duration) {
+    const state = this._bgmPlan;
+    if (!state || state.stopping) return;
+    if (!state.bus) {
+        state.fadeIn = Math.max(state.fadeIn, duration || 0);
+        return;
+    }
+    const gain = state.bus.fade.gain;
+    const now = WebAudio._currentTime();
+    WebAudio._restartGain(gain, 0, now);
+    gain.linearRampToValueAtTime(1, now + duration);
+};
+
+AudioManager._duckBgmPlan = function(factor) {
+    const state = this._bgmPlan;
+    if (!state) return;
+    state.duck = factor;
+    this._refreshBgmPlanVolume();
+};
+
+/** Volume stage = BGM volume option x the plan's volume x the ME duck; fades live on their own stage. */
+AudioManager._refreshBgmPlanVolume = function() {
+    const state = this._bgmPlan;
+    if (!state || !state.bus) return;
+    const level = ((this._bgmVolume * state.volume) / 10000) * state.duck;
+    state.bus.gain.gain.setValueAtTime(level, WebAudio._currentTime());
+};
+
+/** For checkErrors: the plan's files, and the plan itself when it would not load. */
+AudioManager._bgmPlanLoadSources = function() {
+    const state = this._bgmPlan;
+    if (!state) return [];
+    const sources = Object.keys(state.buffers).map(name => state.buffers[name]);
+    const error = state.error;
+    if (error) {
+        sources.push({
+            url: error.url,
+            isError: () => state.error === error,
+            retry: error.retry,
+            get _rrSkipped() { return error.skipped; },
+            set _rrSkipped(value) { error.skipped = value; }
+        });
+    }
+    return sources;
+};
+
+/**
+ * What the playing plan holds, for checking a plan against the engine: the
+ * context's rate, every file's decoded length against the plan's, and the
+ * decoded audio's size in memory (float32, as Web Audio keeps it).
+ *
+ * @returns {?object} The report, or null with no plan.
+ */
+AudioManager.bgmPlanInfo = function() {
+    const state = this._bgmPlan;
+    if (!state || !state.plan) return null;
+    const files = [];
+    let bytes = 0;
+    for (const name of Object.keys(state.plan.files)) {
+        const info = state.plan.files[name];
+        const buffer = state.buffers[name];
+        const decoded = buffer && buffer.isDecoded() ? buffer._buffers : [];
+        const frames = decoded.reduce((sum, chunk) => sum + chunk.length, 0);
+        const rate = decoded.length ? decoded[0].sampleRate : 0;
+        bytes += decoded.reduce((sum, chunk) => sum + chunk.length * chunk.numberOfChannels * 4, 0);
+        files.push({
+            name: name,
+            frames: info.frames,
+            decodedFrames: frames,
+            decodedRate: rate,
+            channels: decoded.length ? decoded[0].numberOfChannels : 0,
+            matches: rate === state.rate ? frames === info.frames : null
+        });
+    }
+    return {
+        key: state.key,
+        started: state.started,
+        rate: state.rate,
+        contextRate: WebAudio._context ? WebAudio._context.sampleRate : 0,
+        decodedBytes: bytes,
+        files: files,
+        pass: state.pass,
+        voices: state.voices.length
+    };
 };
 
 //-----------------------------------------------------------------------------
