@@ -13,6 +13,8 @@ const editorRoot = path.join(__dirname, '..');
 const runtime = path.join(editorRoot, '..', 'runtime');
 const I = require(path.join(editorRoot, 'src', 'legacy', 'LegacyImporter.js'));
 const K = require(path.join(editorRoot, 'src', 'legacy', 'LegacyConvert.js'));
+const RM = require(path.join(editorRoot, 'src', 'legacy', 'RtpManager.js'));
+const { userFoldersIn } = require('./helpers/user-folders.cjs');
 
 function rtpFolder(dir) {
     fs.mkdirSync(path.join(dir, 'CharSet'), { recursive: true });
@@ -22,23 +24,21 @@ function rtpFolder(dir) {
 
 test('an RTP kept beside the game, or in EasyRPG\'s folder, is found without being named', () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rr-rtp-'));
-    const saved = { HOME: process.env.HOME, XDG_DATA_HOME: process.env.XDG_DATA_HOME, RPG2K_RTP_PATH: process.env.RPG2K_RTP_PATH, RPG2K3_RTP_PATH: process.env.RPG2K3_RTP_PATH };
+    const restore = userFoldersIn(root, 'xdg');
     try {
-        process.env.HOME = path.join(root, 'home');
-        process.env.XDG_DATA_HOME = path.join(root, 'xdg');
-        delete process.env.RPG2K_RTP_PATH; delete process.env.RPG2K3_RTP_PATH;
         const game = path.join(root, 'games', 'Some Game');
         fs.mkdirSync(game, { recursive: true });
         assert.equal(I.findRtp('RPG Maker 2000', { source: game }), null);
         const beside = rtpFolder(path.join(root, 'games', 'RTP'));
         assert.equal(I.findRtp('RPG Maker 2000', { source: game }), beside);
         fs.rmSync(beside, { recursive: true });
-        const easyrpg = rtpFolder(path.join(root, 'xdg', 'rtp', '2003'));
+        // EasyRPG's folder on Linux, the RPG Reactor folder in APPDATA on Windows: where a downloaded RTP goes.
+        const easyrpg = rtpFolder(RM.downloadFolder('RPG Maker 2003'));
         assert.equal(I.findRtp('RPG Maker 2003', { source: game }), easyrpg);
         assert.equal(I.findRtp('RPG Maker 2003', { source: game, rtpPath: rtpFolder(path.join(root, 'named')) }), path.join(root, 'named'), 'a named folder comes first');
         assert.ok(I.rtpCandidates('RPG Maker 2000', {}).some(p => /ASCII.RPG2000.RTP$/.test(p)), 'the installers\' own folders are still looked in');
     } finally {
-        for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+        restore();
         fs.rmSync(root, { recursive: true, force: true });
     }
 });
@@ -152,10 +152,8 @@ test('a window with no width or height tiles no back', () => {
 
 test('the RTP is chosen afresh for each game: a folder picked in the dialog is a place to look, and clearing means none', () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rr-known-'));
-    const saved = { HOME: process.env.HOME, XDG_DATA_HOME: process.env.XDG_DATA_HOME, RPG2K_RTP_PATH: process.env.RPG2K_RTP_PATH, RPG2K3_RTP_PATH: process.env.RPG2K3_RTP_PATH };
+    const restore = userFoldersIn(root, 'xdg');
     try {
-        process.env.HOME = path.join(root, 'home'); process.env.XDG_DATA_HOME = path.join(root, 'xdg');
-        delete process.env.RPG2K_RTP_PATH; delete process.env.RPG2K3_RTP_PATH;
         const game = path.join(root, 'games', 'Game');
         fs.mkdirSync(game, { recursive: true });
         const used = rtpFolder(path.join(root, 'elsewhere', 'My RTP'));
@@ -167,7 +165,7 @@ test('the RTP is chosen afresh for each game: a folder picked in the dialog is a
         assert.match(dialog, /rtpMode = 'auto';\n\s+updateRtp\(\);/, 'picking a game finds its RTP afresh');
         assert.match(dialog, /noRtp: rtpMode === 'none'/);
     } finally {
-        for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+        restore();
         fs.rmSync(root, { recursive: true, force: true });
     }
 });
