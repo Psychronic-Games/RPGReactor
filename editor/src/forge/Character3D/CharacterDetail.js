@@ -279,7 +279,9 @@
         const natural = skin.map((c, i) => c * [0.84, 0.5, 0.56][i] * (0.9 + 0.1 * (1 - lum)));
         // (A head's own lips: rose rather than orange, and a man's close to his skin; the form does the rest, not paint.)
         const own = o.fit?.measured, g = o.fit?.gender ?? 0.5, rosy = own ? skin.map((c, i) => c + (c * [0.84, 0.55, 0.62][i] - c) * (1.0 - 0.28 * g)) : natural;
-        const base = o.color ? Outfit.linear(o.color) : rosy;
+        // RR_FACE_LOOK (a test while it is judged): lips near the skin's own color, a little rosier (a man's nearer still), not salmon.
+        const look = !!root.RR_FACE_LOOK, near = skin.map((c, i) => c * [0.86, 0.6, 0.63][i] + (c - c * [0.86, 0.6, 0.63][i]) * 0.35 * g);
+        const base = o.color ? Outfit.linear(o.color) : look ? near : rosy;
         const data = new Uint8Array(W * Ht * 4), relief = o.relief ? new Float32Array(W * Ht) : null;
         const fit = o.fit || patch, upper = fit?.upper ?? 1, lower = fit?.lower ?? 1, bendBy = fit?.bend ?? 0;
         for (let y = 0; y < Ht; y++) for (let x = 0; x < W; x++) {
@@ -289,7 +291,8 @@
             // (Read from the mesh's own outline, so color and shape agree all the way to the corners.)
             const along = (a, s) => { if (!a) return 0; const at = Math.min(0.9999, s) * (a.length - 1), i = Math.floor(at); return a[i] + (a[i + 1] - a[i]) * (at - i); };
             const tall = side >= 1 ? 0 : (t > 0 ? along(fit?.up, side) * bow : along(fit?.low, side)), q = tall > 1e-4 ? Math.abs(t) / tall : 9;
-            const alpha = 1 - (fit?.measured ? smooth(0.8, 1.05, q) : smooth(0.88, 1.03, q));
+            // (RR_FACE_LOOK: fading into the skin over the outer half of the lip, as a lip's color does, not a drawn edge.)
+            const alpha = look ? (1 - smooth(0.7, 1.05, q)) : 1 - (fit?.measured ? smooth(0.8, 1.05, q) : smooth(0.88, 1.03, q));
             // Fine creases fanning out from the mouth's line, deepest mid-lip, each a little unlike the next.
             const fan = u * (1 + 0.22 * Math.abs(t)) * 62 + (noise2(u * 5 + 3, t * 3 + 1) - 0.5) * 6, thin = Math.abs(Math.sin(fan)) ** 0.3;
             const deep = (1 - thin) * smooth(0.02, 0.2, q) * (1 - smooth(0.72, 0.98, q)) * (0.55 + 0.9 * noise2(u * 14, 7.1));

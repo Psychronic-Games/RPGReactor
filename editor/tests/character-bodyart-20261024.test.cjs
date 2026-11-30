@@ -91,10 +91,13 @@ test('piercings sit on the face\'s own landmarks', () => {
     assert.ok(jewelry.length);
     const P = built.built.shaped, ids = [...new Set(pack.body.source)], head = built.bones.findIndex(b => b.name === 'Head');
     let far = 0, total = 0;
+    const ownHead = (built.parts.find(p => p.followSkin && p.name === 'Head') || {}).positions;
     const lift = built.parts[0].positions[1] - P[pack.body.source[0] * 3 + 1];
     for (const part of jewelry) for (let v = 0; v < part.positions.length / 3; v += 7) {
         let best = Infinity;
         for (const q of ids) { const d = Math.hypot(P[q * 3] - part.positions[v * 3], P[q * 3 + 1] + lift - part.positions[v * 3 + 1], P[q * 3 + 2] - part.positions[v * 3 + 2]); if (d < best) best = d; }
+        // (On the human head of its own, RRCharacterHeadSwap's, its skin: MakeHuman's face is hidden under it.)
+        if (ownHead) for (let q = 0; q < ownHead.length; q += 3) { const d = Math.hypot(ownHead[q] - part.positions[v * 3], ownHead[q + 1] - part.positions[v * 3 + 1], ownHead[q + 2] - part.positions[v * 3 + 2]); if (d < best) best = d; }
         total++; if (best > 0.012) far++;
         assert.equal(part.joints[v * 4], head, 'rides the head');
     }

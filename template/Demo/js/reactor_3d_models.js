@@ -4062,6 +4062,7 @@ Reactor3D.carrySurfaceData = function(from, to) {
     for (const key of ["rrSurfaceMap", "rrOcclusionMap"]) if (a[key]?.isTexture) b[key] = a[key];
     if (a.rrEmissive && a.rrEmissive.isColor) b.rrEmissive = a.rrEmissive.clone();
     if (a.rrHair) b.rrHair = true;
+    if (a.rrSoftCard) b.rrSoftCard = true;
     if (a.rrLayers) b.rrLayers = a.rrLayers;
     return to;
 };
@@ -4199,6 +4200,9 @@ Reactor3D.buildGlbTemplate = function(json, bin, baseUrl, bitmaps, options) {
         }
         // Hair, as the Character Builder names it: a strand sheen over the light.
         if (!studio && /^(Hair|Beard)\b/.test(String(def.name || ""))) mat.userData.rrHair = true;
+        // A Prop Builder cloud bank's soft cards: each fades as it is seen edge on (Reactor3D.injectSurfaceGlow), or its
+        // round puff showed as a hard flat disc from its own plane.
+        if (fromBuilder && String(def.name || "") === "Cloud") mat.userData.rrSoftCard = true;
         // A file's own polished metal is remembered as a starting point for its
         // Surface; nothing reflects until the model's surface says so, but a
         // Builder's file, whose metal parts shine as they did there

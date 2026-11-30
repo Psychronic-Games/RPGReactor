@@ -3,11 +3,13 @@
  * giants, stars, moons, asteroids and cloud banks, each from a recipe of
  * sliders, colors and choices, the same model for the same seed.
  *
+ *   Planets, moons, asteroids and cloud banks also carry shine (0..1) and shineColor: the whole body glows, its
+ *   own picture lighting it (a planet's city lights or lava kept on top); a star glows by its brightness.
  *   planet:    { kind: 'planet', type, seed, size (diameter, m), texture ('generated' | 'picture'), picture,
  *                sea, continents, mountains, caps, lakes, craters, craterSize, glow, bands, turbulence, storms,
  *                colors [5], clouds, cloudColor, atmosphere, atmosphereColor,
  *                rings, ringInner, ringOuter, ringColor, ringOpacity, tilt, spin, turn, detail, resolution }
- *   star:      { kind: 'star', seed, size, kelvin, brightness, corona, granulation, sunspots, spin, turn, detail, resolution }
+ *   star:      { kind: 'star', seed, size, texture, picture, kelvin, brightness, corona, granulation, sunspots, spin, turn, detail, resolution }
  *   moon:      { kind: 'moon', seed, size, texture, picture, sea (maria), continents, craters, craterSize, mountains, colors [5],
  *                tilt, spin, turn, detail, resolution }
  *   asteroid:  { kind: 'asteroid', seed, size, count, spread, elongation, lumpiness, ridges, craters, color, variation, veins, veinAmount, detail }
@@ -88,13 +90,15 @@
             rings: flag(r.rings, d.rings), ringInner: num(r.ringInner, 1.05, 3, 1.35), ringOuter: num(r.ringOuter, 1.1, 4, 2.3),
             ringColor: hexOr(r.ringColor, type === 'gas' ? '#d8c4a0' : '#b8b0a4'), ringOpacity: num(r.ringOpacity, 0, 1, 0.8),
             tilt: num(r.tilt, 0, 90, 18), spin: flag(r.spin, false), turn: Math.round(num(r.turn, 10, 600, 120)),
-            detail: even(r.detail, 32, 192, 128), resolution: [2048, 4096].includes(+r.resolution) ? +r.resolution : 1024
+            detail: even(r.detail, 32, 192, 128), resolution: [2048, 4096].includes(+r.resolution) ? +r.resolution : 1024,
+            shine: num(r.shine, 0, 1, 0), shineColor: hexOr(r.shineColor, '#ffffff')
         };
     }
 
     function normalizeStar(r = {}) {
         return {
             kind: 'star', seed: seedOf(r.seed), size: Math.round(num(r.size, 0.5, 400, 12) * 100) / 100,
+            texture: pick(r.texture, TEXTURES, 'generated'), picture: typeof r.picture === 'string' ? r.picture : '',
             kelvin: Math.round(num(r.kelvin, 2000, 30000, 5800) / 50) * 50, brightness: num(r.brightness, 0.5, 8, 1.25),
             corona: num(r.corona, 0, 1, 0.5), granulation: num(r.granulation, 0, 1, 0.6), sunspots: num(r.sunspots, 0, 1, 0.25),
             spin: flag(r.spin, false), turn: Math.round(num(r.turn, 10, 600, 180)), detail: even(r.detail, 32, 192, 96), resolution: [2048, 4096].includes(+r.resolution) ? +r.resolution : 1024
@@ -108,7 +112,8 @@
             texture: pick(r.texture, TEXTURES, 'generated'), picture: typeof r.picture === 'string' ? r.picture : '',
             sea: num(r.sea, 0, 1, 0.25), continents: num(r.continents, 0, 1, 0.45), craters: num(r.craters, 0, 1, 0.75), craterSize: num(r.craterSize, 0, 1, 0.5), mountains: num(r.mountains, 0, 1, 0.15),
             colors: MOON_COLORS.map((c, k) => hexOr(colors[k], c)),
-            tilt: num(r.tilt, 0, 90, 6), spin: flag(r.spin, false), turn: Math.round(num(r.turn, 10, 600, 240)), detail: even(r.detail, 32, 192, 96), resolution: [2048, 4096].includes(+r.resolution) ? +r.resolution : 1024
+            tilt: num(r.tilt, 0, 90, 6), spin: flag(r.spin, false), turn: Math.round(num(r.turn, 10, 600, 240)), detail: even(r.detail, 32, 192, 96), resolution: [2048, 4096].includes(+r.resolution) ? +r.resolution : 1024,
+            shine: num(r.shine, 0, 1, 0), shineColor: hexOr(r.shineColor, '#ffffff')
         };
     }
 
@@ -117,7 +122,8 @@
             kind: 'asteroid', seed: seedOf(r.seed), size: Math.round(num(r.size, 0.1, 100, 2) * 100) / 100,
             count: Math.round(num(r.count, 1, 40, 1)), spread: num(r.spread, 0.5, 12, 4),
             elongation: num(r.elongation, 0, 1, 0.35), lumpiness: num(r.lumpiness, 0, 1, 0.5), ridges: num(r.ridges, 0, 1, 0.5), craters: num(r.craters, 0, 1, 0.4),
-            color: hexOr(r.color, '#7a7068'), variation: num(r.variation, 0, 1, 0.35), veins: pick(r.veins, VEINS, 'none'), veinAmount: num(r.veinAmount, 0, 1, 0.5), detail: Math.round(num(r.detail, 1, 5, 4))
+            color: hexOr(r.color, '#7a7068'), variation: num(r.variation, 0, 1, 0.35), veins: pick(r.veins, VEINS, 'none'), veinAmount: num(r.veinAmount, 0, 1, 0.5), detail: Math.round(num(r.detail, 1, 5, 4)),
+            shine: num(r.shine, 0, 1, 0), shineColor: hexOr(r.shineColor, '#ffffff')
         };
     }
 
@@ -126,14 +132,15 @@
             kind: 'cloudbank', seed: seedOf(r.seed), width: Math.round(num(r.width, 1, 400, 20) * 100) / 100,
             height: num(r.height, 0.1, 1, 0.35), depth: num(r.depth, 0.2, 1, 0.55), puffiness: num(r.puffiness, 0, 1, 0.55),
             flat: num(r.flat, 0, 1, 0.6), opacity: num(r.opacity, 0.1, 1, 1), color: hexOr(r.color, '#ffffff'), shadow: hexOr(r.shadow, '#9aa6b8'),
-            detail: Math.round(num(r.detail, 1000, 12000, 5000) / 500) * 500
+            detail: Math.round(num(r.detail, 1000, 12000, 5000) / 500) * 500,
+            shine: num(r.shine, 0, 1, 0), shineColor: hexOr(r.shineColor, '#ffffff')
         };
     }
 
     /** A planet of `type`, its colors and sliders that type's; `keep` carries the seed, size, picture and motion over. */
     function planetOf(type, keep = {}) {
         const k = keep || {};
-        return normalizePlanet({ type, seed: k.seed, size: k.size, texture: k.texture, picture: k.picture, tilt: k.tilt, spin: k.spin, turn: k.turn, detail: k.detail, resolution: k.resolution });
+        return normalizePlanet({ type, seed: k.seed, size: k.size, texture: k.texture, picture: k.picture, tilt: k.tilt, spin: k.spin, turn: k.turn, detail: k.detail, resolution: k.resolution, shine: k.shine, shineColor: k.shineColor });
     }
 
     // ── geometry ───────────────────────────────────────────────────────────
@@ -262,6 +269,28 @@
         return { name: prefix + '-picture.png', width: img.width, height: img.height, data: img.data };
     }
 
+    // ── glow ───────────────────────────────────────────────────────────────
+    /** The glow a recipe's Glow gives a body's surface: its shine color over its own picture. Null with none. */
+    const SHINE = 2.2;
+    function shineOf(r) { return r.shine > 0.005 ? { emissive: r.shineColor, emissiveIntensity: r.shine * SHINE } : null; }
+    /**
+     * One glow picture from a body's surface picture and the glow it already has (city lights, lava): the larger of
+     * the two over each texel, the surface's taken at `share` (the shine's part of the two strengths) so both keep their
+     * look under one emissive color and strength. At the glow picture's size; kept.
+     */
+    function mergedGlow(cache, albedo, glow, share, key) {
+        return kept(cache, 'shineglow|' + key + '|' + share.toFixed(3), () => {
+            const w = glow.width, h = glow.height, out = { name: glow.name.replace(/\.png$/, '-shine.png'), width: w, height: h, data: new Uint8Array(w * h * 4) };
+            const sx = albedo.width / w, sy = albedo.height / h, A = albedo.data, G = glow.data, O = out.data;
+            for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+                const a = (Math.min(albedo.height - 1, Math.floor(j * sy)) * albedo.width + Math.min(albedo.width - 1, Math.floor(i * sx))) * 4, g = (j * w + i) * 4;
+                for (let c = 0; c < 3; c++) O[g + c] = Math.max(G[g + c], Math.round(A[a + c] * share));
+                O[g + 3] = 255;
+            }
+            return out;
+        });
+    }
+
     // ── the spin ───────────────────────────────────────────────────────────
     /** One turn about `axis` every `seconds`, on bone 1: thirteen keys a turn, so each step is a twelfth of it. */
     function spinClip(seconds, axis) {
@@ -334,8 +363,15 @@
             const lean = pic => (pic && pic.width > 2048 ? kept(cache, 'half|' + pic.name + '|' + W + '|' + r.seed, () => halved(pic)) : pic);
             const surface = lean(pics.surface), glow = lean(pics.glow);
             if (surface) { textures[surface.name] = surface; ground.metallicRoughnessTexture = surface.name; ground.roughness = 1; }
-            if (glow) { textures[glow.name] = glow; Object.assign(ground, { emissive: '#ffffff', emissiveTexture: glow.name, emissiveIntensity: r.type === 'lava' ? 1.6 : 1 }); }
+            const shine = shineOf(r), lights = r.type === 'lava' ? 1.6 : 1;
+            if (glow && shine) {
+                // Both: one picture lights both, each at its own share of the stronger strength.
+                const top = Math.max(lights, shine.emissiveIntensity), both = mergedGlow(cache, pics.albedo, glow, shine.emissiveIntensity / top, [W, r.seed, r.type, r.sea, r.continents, r.colors.join(), r.glow].join('|'));
+                textures[both.name] = both; Object.assign(ground, { emissive: r.shineColor, emissiveTexture: both.name, emissiveIntensity: top });
+            } else if (glow) { textures[glow.name] = glow; Object.assign(ground, { emissive: '#ffffff', emissiveTexture: glow.name, emissiveIntensity: lights }); }
+            else if (shine) Object.assign(ground, shine, { emissiveTexture: pics.albedo.name });
         }
+        if (own && shineOf(r)) Object.assign(ground, shineOf(r), { emissiveTexture: own.name });
         list.push([sphere(seg, R), ground, 1]);
         if (r.clouds > 0.01) {
             const cw = Math.max(64, W >> (W > 2048 ? 1 : 0)), pic = kept(cache, ['clouds', r.seed, cw, r.clouds, r.cloudColor].join('|'), () => Paint.clouds({ seed: r.seed, W: cw, H: cw / 2, cover: r.clouds, color: r.cloudColor, name: 'planet-clouds.png' }));
@@ -364,6 +400,7 @@
             textures[pics.albedo.name] = pics.albedo; textures[pics.normal.name] = pics.normal;
             Object.assign(ground, { texture: pics.albedo.name, normalTexture: pics.normal.name, normalScale: 1 });
         }
+        if (shineOf(r)) Object.assign(ground, shineOf(r), { emissiveTexture: ground.texture });
         const g = sphere(r.detail, R), tilt = r.tilt * Math.PI / 180;
         place(g, tilt, 0);
         return finish('moon', r, [part(g, ground, 1)], textures, { axis: [-Math.sin(tilt), Math.cos(tilt), 0], imageName: r.picture, imageMissing: missing, colliders: [{ at: [0, 0, 0], r: R * 0.995 }] });
@@ -372,7 +409,9 @@
     // ── stars ──────────────────────────────────────────────────────────────
     function buildStar(input, cache = {}, options = {}) {
         const r = normalizeStar(input), R = r.size / 2, W = widthOf(r, options), textures = {};
-        const pics = kept(cache, ['star', r.seed, W, r.kelvin, r.granulation, r.sunspots].join('|'), () => Paint.star({ seed: r.seed, W, H: W / 2, kelvin: r.kelvin, granulation: r.granulation, sunspots: r.sunspots, prefix: 'star' }));
+        // Its own picture, glowing as the painted one does; else the painted photosphere.
+        const own = customPicture(r, options, 'star'), missing = r.texture === 'picture' && !!r.picture && !own;
+        const pics = own ? { albedo: own } : kept(cache, ['star', r.seed, W, r.kelvin, r.granulation, r.sunspots].join('|'), () => Paint.star({ seed: r.seed, W, H: W / 2, kelvin: r.kelvin, granulation: r.granulation, sunspots: r.sunspots, prefix: 'star' }));
         textures[pics.albedo.name] = pics.albedo;
         const list = [[sphere(r.detail, R), { name: 'Photosphere', texture: pics.albedo.name, roughness: 1, emissive: '#ffffff', emissiveTexture: pics.albedo.name, emissiveIntensity: r.brightness }, 1]];
         if (r.corona > 0.01) {
@@ -380,7 +419,7 @@
             for (const [g, m] of shells(R, 0.06 + r.corona * 0.5, Math.max(32, Math.round(r.detail * 0.5 / 8) * 8), hex, 0.07 + r.corona * 0.1, Math.max(1, r.brightness * 0.6), 'Corona', 5)) list.push([g, m, 0]);
         }
         const parts = list.map(([g, m, bone]) => part(g, m, bone));
-        return finish('star', r, parts, textures, { axis: [0, 1, 0], colliders: [{ at: [0, 0, 0], r: R * 0.995 }] });
+        return finish('star', r, parts, textures, { axis: [0, 1, 0], imageName: r.picture, imageMissing: missing, colliders: [{ at: [0, 0, 0], r: R * 0.995 }] });
     }
 
     // ── asteroids ──────────────────────────────────────────────────────────
@@ -491,6 +530,7 @@
         const material = { name: r.count > 1 ? 'Asteroids' : 'Asteroid', roughness: 0.95, texture: pics.albedo.name, normalTexture: pics.normal.name, normalScale: 1 };
         textures[pics.albedo.name] = pics.albedo; textures[pics.normal.name] = pics.normal;
         if (pics.surface) { textures[pics.surface.name] = pics.surface; Object.assign(material, { metallicRoughnessTexture: pics.surface.name, roughness: 1, metalness: r.veins === 'metal' ? 1 : 0 }); }
+        if (shineOf(r)) Object.assign(material, shineOf(r), { emissiveTexture: pics.albedo.name });
         return finish('asteroid', r, [part(g, material)], textures, { colliders });
     }
 
@@ -579,6 +619,8 @@
         }
         const pic = kept(cache, 'cloud-puff', () => puffPicture(128));
         const material = { name: 'Cloud', texture: pic.name, blend: true, roughness: 1, emissive: r.color, emissiveIntensity: 0.45 };
+        // Glow: lit from within in its own color (a nebula, a storm cloud's light), over the soft light it always has.
+        if (r.shine > 0.005) Object.assign(material, { emissive: r.shineColor, emissiveIntensity: 0.45 + r.shine * SHINE });
         if (r.opacity < 1) material.opacity = r.opacity;
         return finish('cloudbank', r, [part(g, material)], { [pic.name]: pic }, {});
     }
@@ -588,7 +630,15 @@
     const jitterHex = (R, hex, amount) => { const c = Kit.shift(Kit.rgb(hex), (R.next() - 0.5) * amount * 0.25, (R.next() - 0.5) * amount, (R.next() - 0.5) * amount * 0.4); return '#' + c.map(v => Math.round(clamp(v, 0, 1) * 255).toString(16).padStart(2, '0')).join(''); };
 
     function randomPlanet(seed, recipe, scope = 'all') {
-        const r = normalizePlanet(recipe), R = Kit.roll(seed), out = Object.assign({}, r);
+        let r = normalizePlanet(recipe);
+        const R = Kit.roll(seed);
+        // Its type (Everything rolls it too): another solid world's, with that type's colors and sliders to start from.
+        // A gas giant stays one (it is its own entry in the catalog).
+        if (covers(scope, 'type') && r.type !== 'gas') {
+            const others = PLANET_TYPES.map(t => t[0]).filter(t => t !== 'gas' && t !== r.type);
+            r = planetOf(R.pick(others), r);
+        }
+        const out = Object.assign({}, r);
         if (covers(scope, 'shape')) {
             out.seed = 1 + Math.floor(R.next() * 99999);
             out.sea = r.type === 'gas' ? r.sea : clamp(TYPE[r.type].sea + (R.next() - 0.5) * 0.3, 0, 1);
@@ -742,7 +792,7 @@
         'City lights', 'Lava glow', 'Bands', 'Turbulence', 'Storms', 'Cloud color', 'Atmosphere color', 'Show rings', 'Inner edge', 'Outer edge',
         'Ring color', 'Ring opacity', 'Diameter', 'Axial tilt', 'Spin', 'Seconds per turn', 'Detail', 'Picture size', 'Choose…', 'None',
         'Temperature (K)', 'Brightness', 'Corona', 'Granulation', 'Sunspots', 'Rocks', 'Spread', 'Size', 'Elongation', 'Lumpiness', 'Ridges', 'Veins', 'Vein amount', 'Lakes & rivers', ...VEINS.map(v => v[1]), 'Rock color', 'Color variation',
-        'Width', 'Height', 'Depth', 'Puffiness', 'Flat bottom', 'Opacity', 'Shadow color', 'Triangles',
+        'Width', 'Height', 'Depth', 'Puffiness', 'Flat bottom', 'Opacity', 'Shadow color', 'Triangles', 'Glow', 'Glow color',
         'The picture wraps the sphere: a 2:1 world map (equirectangular) fits it best.', 'Choose a picture to use it here.'
     ];
 
@@ -756,8 +806,8 @@
     // ── the catalog and the pages ──────────────────────────────────────────
     const Model = need('RRPropModel', './PropModel.js'), Catalog = need('RRPropCatalog', './PropCatalog.js');
     const SCOPES = [['all', 'Everything'], ['shape', 'Shape'], ['colors', 'Colors']];
-    Model.register({ id: 'planet', label: 'Planet', normalize: normalizePlanet, build: buildPlanet, random: randomPlanet, randomScopes: [['all', 'Everything'], ['shape', 'Shape'], ['colors', 'Colors'], ['details', 'Details']], pictures: r => (r.texture === 'picture' && r.picture ? [r.picture] : []) });
-    Model.register({ id: 'star', label: 'Star', normalize: normalizeStar, build: buildStar, random: randomStar, randomScopes: SCOPES });
+    Model.register({ id: 'planet', label: 'Planet', normalize: normalizePlanet, build: buildPlanet, random: randomPlanet, randomScopes: [['all', 'Everything'], ['type', 'Type'], ['shape', 'Shape'], ['colors', 'Colors'], ['details', 'Details']], pictures: r => (r.texture === 'picture' && r.picture ? [r.picture] : []) });
+    Model.register({ id: 'star', label: 'Star', normalize: normalizeStar, build: buildStar, random: randomStar, randomScopes: SCOPES, pictures: r => (r.texture === 'picture' && r.picture ? [r.picture] : []) });
     Model.register({ id: 'moon', label: 'Moon', normalize: normalizeMoon, build: buildMoon, random: randomMoon, randomScopes: SCOPES, pictures: r => (r.texture === 'picture' && r.picture ? [r.picture] : []) });
     Model.register({ id: 'asteroid', label: 'Asteroid', normalize: normalizeAsteroid, build: buildAsteroid, random: randomAsteroid, randomScopes: SCOPES });
     Model.register({ id: 'cloudbank', label: 'Cloud bank', normalize: normalizeCloud, build: buildCloud, random: randomCloud, randomScopes: SCOPES });
@@ -828,6 +878,12 @@
         }
         return false;
     }
+    /** Glow: the whole body lit from within, in a color. */
+    function glowRows(swatches) {
+        const r = this.recipe;
+        return this._section('Glow') + this._slider({ path: 'shine', label: 'Glow', range: [0, 1] })
+            + (r.shine > 0.005 ? this._color('shineColor', 'Glow color', swatches || ['#ffffff', '#9fd8ff', '#ffd27a', '#b48cff', '#7dffb0']) : '');
+    }
     function colorRows(labels, colors, swatches) {
         return labels.map((label, k) => this._color('colors.' + k, label, swatches ? [colors[k]] : [])).join('');
     }
@@ -839,7 +895,8 @@
             const r = this.recipe, fam = familyOf(r.type), gas = r.type === 'gas';
             if (tab === 'sky') {
                 return this._section('Clouds') + this._slider({ path: 'clouds', label: 'Clouds', range: [0, 1] }) + this._color('cloudColor', 'Cloud color', ['#ffffff', '#f3e6d0', '#d8e070', '#5a4a44'])
-                    + this._section('Atmosphere') + this._slider({ path: 'atmosphere', label: 'Atmosphere', range: [0, 1] }) + this._color('atmosphereColor', 'Atmosphere color', ['#6fb4ff', '#ffb070', '#b8e040', '#ff6a30', '#c8a0ff']);
+                    + this._section('Atmosphere') + this._slider({ path: 'atmosphere', label: 'Atmosphere', range: [0, 1] }) + this._color('atmosphereColor', 'Atmosphere color', ['#6fb4ff', '#ffb070', '#b8e040', '#ff6a30', '#c8a0ff'])
+                    + glowRows.call(this);
             }
             if (tab === 'rings') {
                 let html = this._section('Rings') + this._check('rings', 'Show rings');
@@ -883,11 +940,12 @@
         placeholder: 'Star',
         tabs: [['star', 'Star'], ['body', 'Body']],
         panel(tab) {
-            if (tab === 'body') return this._section('Shape') + this._slider({ path: 'size', label: 'Diameter', range: [0.5, 400], step: 0.5, format: 'm' }) + detailRows.call(this, true) + motionRows.call(this, false);
+            if (tab === 'body') return this._section('Shape') + this._slider({ path: 'size', label: 'Diameter', range: [0.5, 400], step: 0.5, format: 'm' }) + detailRows.call(this, this.recipe.texture !== 'picture') + motionRows.call(this, false);
             return this._section('Look') + this._slider({ path: 'kelvin', label: 'Temperature (K)', range: [2000, 30000], step: 50, format: 'int' })
                 + this._slider({ path: 'brightness', label: 'Brightness', range: [0.5, 8], step: 0.1, format: 'x' })
                 + this._slider({ path: 'corona', label: 'Corona', range: [0, 1] })
-                + this._section('Surface') + this._slider({ path: 'granulation', label: 'Granulation', range: [0, 1] }) + this._slider({ path: 'sunspots', label: 'Sunspots', range: [0, 1] }) + seedRow.call(this);
+                + this._section('Surface') + pictureRows.call(this)
+                + (this.recipe.texture === 'picture' ? '' : this._slider({ path: 'granulation', label: 'Granulation', range: [0, 1] }) + this._slider({ path: 'sunspots', label: 'Sunspots', range: [0, 1] }) + seedRow.call(this));
         },
         act(act) { shared.call(this, act); },
         reset: r => normalizeStar({ seed: r.seed }),
@@ -906,7 +964,7 @@
                     + this._slider({ path: 'craterSize', label: 'Crater size', range: [0, 1] }) + this._slider({ path: 'mountains', label: 'Mountains', range: [0, 1] })
                     + this._section('Colors') + colorRows.call(this, COLOR_LABELS.moon, MOON_COLORS, true);
             }
-            return html;
+            return html + glowRows.call(this);
         },
         act(act) { shared.call(this, act); },
         reset: r => normalizeMoon({ seed: r.seed }),
@@ -925,7 +983,7 @@
                 + this._slider({ path: 'craters', label: 'Craters', range: [0, 1] }) + seedRow.call(this)
                 + this._section('Look') + this._color('color', 'Rock color', ROCK_COLORS.slice(0, 5)) + this._slider({ path: 'variation', label: 'Color variation', range: [0, 1] })
                 + this._select('veins', 'Veins', VEINS) + (r.veins !== 'none' ? this._slider({ path: 'veinAmount', label: 'Vein amount', range: [0, 1] }) : '')
-                + this._slider({ path: 'detail', label: 'Detail', range: [1, 5], step: 1, format: 'int' }) + triangles.call(this);
+                + this._slider({ path: 'detail', label: 'Detail', range: [1, 5], step: 1, format: 'int' }) + triangles.call(this) + glowRows.call(this, ['#ffffff', '#7dffb0', '#9fd8ff', '#ff8a4a', '#b48cff']);
             return html;
         },
         act(act) { shared.call(this, act); },
@@ -942,7 +1000,7 @@
                 + this._slider({ path: 'puffiness', label: 'Puffiness', range: [0, 1] }) + this._slider({ path: 'flat', label: 'Flat bottom', range: [0, 1] }) + seedRow.call(this)
                 + this._section('Look') + this._color('color', 'Cloud color', ['#ffffff', '#fff2e6', '#eef0f4', '#f8d8c8']) + this._color('shadow', 'Shadow color', ['#9aa6b8', '#7a8494', '#b0a4a8', '#5a6070'])
                 + this._slider({ path: 'opacity', label: 'Opacity', range: [0.1, 1] })
-                + this._slider({ path: 'detail', label: 'Detail', range: [1000, 12000], step: 500, format: 'int' }) + triangles.call(this);
+                + this._slider({ path: 'detail', label: 'Detail', range: [1000, 12000], step: 500, format: 'int' }) + triangles.call(this) + glowRows.call(this, ['#ffffff', '#ff9ad8', '#9fd8ff', '#b48cff', '#ffd27a']);
         },
         act(act) { shared.call(this, act); },
         reset: r => normalizeCloud({ seed: r.seed }),

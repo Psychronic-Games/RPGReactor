@@ -545,6 +545,12 @@
 
     /** Where a shot leaves a unit: the held weapon's tip, the hand, else beside the body. */
     Stage.launchPoint = function(character, step, out) {
+        // A vehicle with guns fires from its muzzles in turn (reactor_vehicles_combat.js).
+        const Combat = character && character._rrVehicle > 0 && root.ReactorVehicles ? root.ReactorVehicles.Combat : null;
+        if (Combat && Combat.muzzleWorld && Stage.is3D() && Combat.muzzleWorld(character, out)) {
+            out.x += number(step.x); out.y += number(step.y);
+            return out;
+        }
         const R = reactor3d(), holder = Stage.holderOf(character);
         if (holder && Stage.is3D() && ["rightHand", "leftHand"].includes(step.attachment)) {
             let world = !step.bone && R.MapHeld && R.MapHeld.tipPoint ? R.MapHeld.tipPoint(character) : null;
@@ -588,6 +594,12 @@
         for (const unit of fight.units ? fight.units() : []) {
             const battler = fight.battler(unit), character = fight.character(unit);
             if (battler && character) { characters.set(battler, character); units.set(battler, unit); }
+        }
+        // The party's vehicles (reactor_vehicles_mount.js): what a vehicle does is played from the vehicle itself,
+        // and one shot at is where it stands. (Without them a vehicle's own attack had nobody to fly a shot from.)
+        for (const unit of typeof fight.vehicleUnits === "function" ? fight.vehicleUnits() : []) {
+            const battler = fight.vehicleBattler ? fight.vehicleBattler(unit) : null, character = fight.character(unit);
+            if (battler && character && !characters.has(battler)) { characters.set(battler, character); units.set(battler, unit); }
         }
         return { characters, units };
     };

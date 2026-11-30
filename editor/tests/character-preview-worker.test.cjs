@@ -6,7 +6,7 @@ const { createHash } = require('node:crypto');
 const path = require('node:path');
 const vm = require('node:vm');
 const dir = path.join(__dirname, '../src/forge/Character3D');
-const { PreviewWorker, snapshotContext, renderPayload } = require(path.join(dir, 'CharacterPreviewWorker.cjs'));
+const { PreviewWorker, snapshotContext, renderPayload, forkCache } = require(path.join(dir, 'CharacterPreviewWorker.cjs'));
 
 class ControlledWorker extends EventEmitter {
     constructor() { super(); this.messages = []; this.terminated = 0; }
@@ -190,4 +190,13 @@ test('independent shirt and cape picture symbols match the real preview worker a
     for(const name of ['outfit.png','cape-cloth.png'])assert.equal(hash(actual.textures[name].data),hash(expected.textures[name].data),name+' shared mark');
     pool.configure({});const missing=await pool.build({key:'marks-removed',recipe:marked,options});
     for(const name of ['outfit.png','cape-cloth.png'])assert.notEqual(hash(actual.textures[name].data),hash(missing.textures[name].data),name+' drops previous project image');
+});
+
+test('a sprite sheet\'s chibi copy builds on a fork of the view\'s cache: what a build changes in place is its own, the pictures shared', () => {
+    const skin = { width: 1, height: 1, data: new Uint8Array(4) }, atlas = { key: 'a', layout: { texture: 1 } }, shoes = new Map([['boot', 1]]), graft = new Map([[1, 2]]);
+    const live = { skin, skinKey: 'k', graft, wardrobe: { atlas, shoes, emblemPictures: new Map(), anatomy: 0.5 } };
+    const fork = forkCache(live);
+    assert.equal(fork.skin.data, skin.data, 'a picture\'s pixels are shared, not copied');
+    fork.wardrobe.atlas.key = 'b'; fork.wardrobe.atlas.layout = null; fork.wardrobe.shoes.set('shoe', 2); fork.graft.delete(1); fork.skin = null; fork.wardrobe.anatomy = 1;
+    assert.deepEqual([atlas.key, !!atlas.layout, shoes.size, graft.size, live.skin, live.wardrobe.anatomy], ['a', true, 1, 1, skin, 0.5], 'the view\'s cache as it was');
 });

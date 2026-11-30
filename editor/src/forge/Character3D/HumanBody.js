@@ -393,6 +393,7 @@
         const jobs = [];
         if (root.RRCharacterClothes && !pack._clothes) jobs.push(root.RRCharacterClothes.preload(pack, dir));
         if (root.RRCharacterExpressions && !pack._expressionUnits) jobs.push(root.RRCharacterExpressions.preload(pack, dir));
+        if (root.RRCharacterHeadSwap && pack.headSwap === undefined) jobs.push(root.RRCharacterHeadSwap.preload(pack, dir));
         if (root.RRCharacterPoses && !root.RRCharacterPoses.ready()) jobs.push(root.RRCharacterPoses.loadAsync(dir + '/reactor_3d_motions.bin').then(ok => { if (!ok) throw new Error('Character motion data could not be loaded: ' + dir); }));
         await Promise.all(jobs);
         return pack;
@@ -695,6 +696,13 @@
                     }
                 }
                 if (!root.RR_NO_HEAD_MESH) cheekSurface(pack, P, recipe, eye - chin);
+                // An average face (a test while it is judged): RR_FACE_AVG's offsets on MakeHuman's own head, female to
+                // male by gender, a smooth field fitted toward average adult proportions; the sliders work on top of it.
+                const avg = root.RR_NO_HEAD_MESH && root.RR_FACE_AVG;
+                if (avg && avg.female && avg.male) {
+                    const g = Math.max(0, Math.min(1, recipe.gender ?? 0.5)), f = avg.female, m = avg.male, k = avg.strength ?? 1;
+                    for (let i = 0; i < f.ids.length; i++) { const v = f.ids[i]; for (let c = 0; c < 3; c++) P[v * 3 + c] += k * (f.delta[i * 3 + c] * (1 - g) + m.delta[i * 3 + c] * g); }
+                }
                 sealMouth(pack, P, eye - chin);
             }
             return;

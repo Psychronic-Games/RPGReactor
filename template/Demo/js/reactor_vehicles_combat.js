@@ -70,8 +70,8 @@
 // it writes the same drawn fields the ride does (`_rrYaw`, `_rrPitch`,
 // `_rrLean`, `_rrFlyLift`, `_reactorAlt`, `_rrPose`). Bolts, sparks and the
 // HUD are this file's own, made once and used in turn: nothing is created per
-// tick. `Combat.aim` lets the HUD's aim cursor steer the guns a little off
-// the nose (`GIMBAL`).
+// tick. `Combat.aim` lets the aim cursor steer the player's guns off the
+// nose as far as the cursor reaches (`PLAYER_GIMBAL`; an enemy's, `GIMBAL`).
 //=============================================================================
 
 (function(root) {
@@ -148,8 +148,15 @@
      */
     Combat.AI = { turn: 0.85, cruise: 0.9, slow: 0.45, near: 10, breakTicks: 150, rest: 120, clear: 8, margin: 24, spread: 1.2,
         burst: 100, pause: 50, react: 180, bank: 60, gain: 4, ease: 6, bankEase: 4, orbit: 30, avoid: 1.5 };
-    /** An aim point for the player's guns, in world tiles (x east, y up, z south), written by a HUD each frame; `on` false: the nose. */
-    Combat.aim = { on: false, x: 0, y: 0, z: 0 };
+    /**
+     * An aim point for the player's guns, in world tiles (x east, y up, z south), written by the flight camera each
+     * frame; `on` false: the nose. With `ray` the line it lies on is given too (from `ox, oy, oz` along the unit
+     * `dx, dy, dz`: the camera's ray through the aim cursor), and a craft that line passes through is aimed at
+     * where it is, not at the point.
+     */
+    Combat.aim = { on: false, x: 0, y: 0, z: 0, ray: false, ox: 0, oy: 0, oz: 0, dx: 0, dy: 0, dz: -1 };
+    /** How far off the nose the player's guns turn toward the aim cursor, in degrees: past the cursor's own reach. */
+    Combat.PLAYER_GIMBAL = 32;
     /** What the last ticks did, for a test or a harness: read it, do not keep it. */
     Combat.last = { fired: 0, hits: 0, strikes: 0, bolts: 0, awake: 0, destroyed: 0, bumps: 0, rocks: 0 };
     /**
@@ -190,6 +197,8 @@
     // Where the guns aim, and a lead point.
     const AIM = { x: 0, y: 0, z: 0 };
     const LEAD = { x: 0, y: 0, z: 0, dist: 0 };
+    // The point on the aim cursor's ray at a craft it passes through (`underCursor`).
+    const UNDER = { x: 0, y: 0, z: 0, craft: null };
     const ATT = { yaw: 0, pitch: 0, roll: 0 };
     const SE = { name: "", volume: 90, pitch: 100, pan: 0 };
     const PROJ = { x: 0, y: 0, visible: false };
@@ -628,6 +637,32 @@
     /** The rocks of the map (read them, do not keep them): `{ n, x, y, z, r }`. */
     Combat.rocks = () => ROCKS;
 
+    /**
+     * Where a vehicle's next gun fires from, for a battle on the grid that plays its attack (reactor_fight_stage.js):
+     * its muzzles in turn, level along its heading at the height it stands at, into `out` as the stage counts places
+     * (`x` east and `y` south as a character's `_realX`/`_realY`, `z` up). Null for a vehicle with no guns here.
+     */
+    Combat.muzzleWorld = function(event, out) {
+        const map = root.$gameMap;
+        if (!event || !map) return null;
+        gather(map);
+        // (A vehicle put on the map after its craft were gathered is read from its type, as `rebuild` would.)
+        const craft = craftOf(event), type = craft ? craft.type : typeof V.type === "function" ? V.type(event._rrVehicle) : null;
+        if (!type) return null;
+        const size = type.model && type.model.size > 0 ? type.model.size : 4, body = type.body || {};
+        const guns = craft ? craft.guns : muzzlesOf(type, size, body.height > 0 ? body.height / 2 : 1);
+        if (!guns || !(guns.n > 0)) return null;
+        const i = (event._rrStageShot = ((event._rrStageShot || 0) + 1) % guns.n), at = guns.at;
+        const yaw = finite(event._rrYaw) ? event._rrYaw : 0, fx = Math.sin(yaw), fz = -Math.cos(yaw), rx = -fz, rz = fx;
+        const alt = finite(event._reactorAlt) ? event._reactorAlt : finite(event._reactorGround) ? event._reactorGround : 0;
+        const lift = event._rrFlyLift > 0 ? event._rrFlyLift : craft ? craft.lift : body.height > 0 ? body.height / 2 : 1;
+        const ox = at[i * 3], oy = at[i * 3 + 1], oz = at[i * 3 + 2];
+        out.x = event._realX + rx * ox + fx * oz;
+        out.y = event._realY + rz * ox + fz * oz;
+        out.z = alt + lift + oy;
+        return out;
+    };
+
     //-------------------------------------------------------------------------
     // The tick's path. Nothing from here to the end of `Combat.tick` creates an object.
 
@@ -748,11 +783,24 @@
         LEAD.x = lx; LEAD.y = ly; LEAD.z = lz; LEAD.dist = dist;
     }
 
-    /** The point the guns of `sh` aim at: `x, y, z` when it lies within `gimbal` radians of the nose, else ahead where the streams meet. */
+    /**
+     * The point the guns of `sh` aim at: `x, y, z` when it lies within `gimbal` radians of the nose; further off, as
+     * far toward it as the guns turn (on the cone's edge, as far away); with none, ahead where the streams meet.
+     */
     function aimAt(sh, on, x, y, z, gimbal) {
         if (on) {
             const dx = x - sh.mx, dy = y - sh.my, dz = z - sh.mz, n = Math.hypot(dx, dy, dz);
-            if (n > 1e-6 && (dx * sh.fx + dy * sh.fy + dz * sh.fz) / n >= Math.cos(gimbal)) { AIM.x = x; AIM.y = y; AIM.z = z; return AIM; }
+            const along = n > 1e-6 ? (dx * sh.fx + dy * sh.fy + dz * sh.fz) / n : 1;
+            if (n > 1e-6 && along >= Math.cos(gimbal)) { AIM.x = x; AIM.y = y; AIM.z = z; return AIM; }
+            // (Its part square to the nose, made one long: the guns turn that way by the gimbal.)
+            let px = dx / (n || 1) - sh.fx * along, py = dy / (n || 1) - sh.fy * along, pz = dz / (n || 1) - sh.fz * along;
+            const pn = Math.hypot(px, py, pz);
+            if (n > 1e-6 && pn > 1e-6) {
+                const c = Math.cos(gimbal), s = Math.sin(gimbal);
+                px /= pn; py /= pn; pz /= pn;
+                AIM.x = sh.mx + (sh.fx * c + px * s) * n; AIM.y = sh.my + (sh.fy * c + py * s) * n; AIM.z = sh.mz + (sh.fz * c + pz * s) * n;
+                return AIM;
+            }
         }
         AIM.x = sh.mx + sh.fx * Combat.CONVERGE; AIM.y = sh.my + sh.fy * Combat.CONVERGE; AIM.z = sh.mz + sh.fz * Combat.CONVERGE;
         return AIM;
@@ -808,6 +856,13 @@
         const bolt = freeBolt(), speed = gun.speed;
         bolt.x = px; bolt.y = py; bolt.z = pz;
         bolt.vx = dx * speed + sh.vx; bolt.vy = dy * speed + sh.vy; bolt.vz = dz * speed + sh.vz;
+        // The player's bolts fly along the line to the aim point, the craft's own speed given to them along it: added
+        // as it is, a turn of the guns to the side came out bent back toward the nose. (An enemy's keep the craft's
+        // speed as it is: its lead point is worked out so.)
+        if (side === PLAYER) {
+            const along = dx * sh.vx + dy * sh.vy + dz * sh.vz, room = along * along - (sh.vx * sh.vx + sh.vy * sh.vy + sh.vz * sh.vz) + speed * speed;
+            if (room > 0) { const k = along + Math.sqrt(room); bolt.vx = dx * k; bolt.vy = dy * k; bolt.vz = dz * k; }
+        }
         bolt.speed = Math.hypot(bolt.vx, bolt.vy, bolt.vz);
         bolt.left = gun.range; bolt.run = 0; bolt.side = side; bolt.from = craft; bolt.share = gun.share;
         bolt.live = true; liveBolts++;
@@ -892,9 +947,34 @@
         coolDown(craft);
         if (!sceneActive || (fightHere() && !airFight()) || (typeof p.canMove === "function" && !p.canMove()) || !Combat.firing()) return;
         fromDrive(craft, d);
-        const aim = Combat.aim;
-        aimAt(SH, !!aim.on, aim.x, aim.y, aim.z, Combat.GIMBAL * DEG);
+        const aim = Combat.aim, on = !!aim.on, under = on && aim.ray ? underCursor(craft, aim) : null;
+        if (under) aimAt(SH, true, under.x, under.y, under.z, Combat.PLAYER_GIMBAL * DEG);
+        else aimAt(SH, on, aim.x, aim.y, aim.z, Combat.PLAYER_GIMBAL * DEG);
         fireReady(craft, SH, PLAYER, 0);
+    }
+
+    /**
+     * The nearest other craft the aim cursor's ray passes through (within its body's length and girth of its
+     * middle, ahead and within the guns' reach): the ray's point beside its middle, so the guns' streams meet there
+     * and not at the fixed distance past it or short of it. Null: none.
+     */
+    function underCursor(craft, aim) {
+        const range = craft.gun && craft.gun.range > 0 ? craft.gun.range : Combat.RANGE;
+        let best = Infinity, hit = null;
+        for (let j = 0; j < crafts.length; j++) {
+            const c = crafts[j], e = c.event;
+            if (c === craft || e._erased || e._pageIndex < 0 || (e._rrPilot && e._rrPilot.mode === GONE)) continue;
+            const alt = finite(e._reactorAlt) ? e._reactorAlt : c.restY;
+            const cx = e._realX + 0.5 - aim.ox, cy = alt + liftOf(c) - aim.oy, cz = e._realY + 0.5 - aim.oz;
+            const t = cx * aim.dx + cy * aim.dy + cz * aim.dz;
+            if (!(t > 0) || t >= best || t > range * 1.5) continue;
+            const miss = Math.hypot(cx - aim.dx * t, cy - aim.dy * t, cz - aim.dz * t);
+            if (miss > (c.half || 0) + (c.radius || 0.5)) continue;
+            best = t; hit = c;
+        }
+        if (!hit) return null;
+        UNDER.x = aim.ox + aim.dx * best; UNDER.y = aim.oy + aim.dy * best; UNDER.z = aim.oz + aim.dz * best; UNDER.craft = hit;
+        return UNDER;
     }
 
     /** The player's ridden craft as the enemies' target: where its middle is and how it moves. */

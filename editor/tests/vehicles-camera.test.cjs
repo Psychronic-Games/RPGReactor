@@ -1241,7 +1241,8 @@ test('the wrapper asks the world nothing but one aim and what keeps the map\'s o
     // and under the map's top where another map lies over it (2026-11-14).
     // (The ride's own camera asks the first four only: nobody changes map by height while riding.)
     const CLEAR = ['aimCamera', 'clearCameraRoof', 'clearCameraAttic', 'clearCameraPath', 'clearCameraGround'];
-    assert.deepEqual(below.slice(below.lastIndexOf('aimCamera')), CLEAR.concat('clearCameraLevel'), 'the map camera keeps itself clear with these five, in this order');
+    // (Then fits its near and far planes to where it now stands, fitCameraDepth.)
+    assert.deepEqual(below.slice(below.lastIndexOf('aimCamera')), CLEAR.concat('clearCameraLevel', 'fitCameraDepth'), 'the map camera keeps itself clear with these five, in this order, then fits its depth');
     asked.length = 0;
     w.draw();
     assert.deepEqual(names().slice(0, below.length), below, 'first what the wrappers below ask, as without a vehicle');

@@ -350,6 +350,7 @@
         /** Over the shooter's shoulder, the target in frame, pushing in. */
         aim(world, U, T, last) {
             const f = axis(U, T, FACING[U.c && U.c.direction ? U.c.direction() : 2]), h = U.h;
+            if (h >= C.BIG) return C.shots.broadside(world, U, T, last, f);
             const look = chest(T);
             const framings = C.order(["right", "left"], last).map(variant => ({
                 variant,
@@ -368,6 +369,22 @@
             return makeShot("aim", C.choose(world, framings, [look, chest(U)], f),
                 { x: U.x, z: U.z, zoom: 1.25 }, { x: lerp(U.x, T.x, near), z: lerp(U.z, T.z, near), zoom: 1.5 },
                 // The push in is slow and never stops while the shot is up.
+                { frames: 150, frames2: 30, hold: 36, blend: 14, curve: "linear", linger: true, subjects: [U.c, T.c] });
+        },
+
+        /**
+         * A large shooter (a ship, `C.BIG`): from the side, the shooter at one edge and the target at the other, so
+         * its shot crosses the picture. Over its shoulder the eye stood in its hull or above it looking down.
+         */
+        broadside(world, U, T, last, f) {
+            const span = f.dist + U.h, mid = { x: (U.x + T.x) / 2, y: (U.y + T.y) / 2, z: (U.z + T.z) / 2 };
+            const look = { x: mid.x, y: (U.y + U.h * 0.3 + T.y + T.h * 0.5) / 2, z: mid.z };
+            const framings = C.order(["right", "left"], last).map(variant => ({ variant,
+                a: { eye: off(mid, f, -U.h * 0.25, span * 0.95 * sign(variant), U.h * 0.55 + span * 0.18), look, fov: 46 },
+                b: { eye: off(mid, f, -U.h * 0.15, span * 0.85 * sign(variant), U.h * 0.5 + span * 0.16), look, fov: 44 } }));
+            framings.push({ variant: "raised", a: { eye: off(mid, f, -U.h * 0.5, span * 0.5, span * 0.9), look, fov: 46 }, b: { eye: off(mid, f, -U.h * 0.4, span * 0.45, span * 0.85), look, fov: 46 } });
+            return makeShot("aim", C.choose(world, framings, [look, chest(U), chest(T)], f),
+                { x: mid.x, z: mid.z, zoom: 1 }, { x: mid.x, z: mid.z, zoom: 1.1 },
                 { frames: 150, frames2: 30, hold: 36, blend: 14, curve: "linear", linger: true, subjects: [U.c, T.c] });
         },
 
@@ -395,6 +412,7 @@
         /** Down the sight line from behind the shooter, the lens closing on the target. */
         sight(world, U, T, last) {
             const f = axis(U, T), h = U.h;
+            if (h >= C.BIG) return Object.assign(C.shots.broadside(world, U, T, last, f), { name: "sight" });
             const look = chest(T);
             const framings = C.order(["right", "left"], last).map(variant => ({
                 variant,
@@ -616,7 +634,8 @@
                 { frames: 30, blend: 26, linger: true, light: true, bars: false, subjects: [U.c, T.c] });
             shot.lean = base => {
                 const dx = (mid.x - base.look.x) * 0.5, dy = (mid.y - base.look.y) * 0.5, dz = (mid.z - base.look.z) * 0.5;
-                return { eye: { x: base.eye.x + dx, y: base.eye.y + dy, z: base.eye.z + dz }, look: { x: base.look.x + dx, y: base.look.y + dy, z: base.look.z + dz }, fov: base.fov * 0.86 };
+                // (A large shooter's view keeps its width: closing in on a ship left its target out of the picture.)
+                return { eye: { x: base.eye.x + dx, y: base.eye.y + dy, z: base.eye.z + dz }, look: { x: base.look.x + dx, y: base.look.y + dy, z: base.look.z + dz }, fov: U.h >= C.BIG ? base.fov : base.fov * 0.86 };
             };
             return shot;
         },
@@ -854,6 +873,8 @@
 
     /** How far behind the muzzle the camera that rides with a round starts, in the shooter's heights (the shooter stands 0.6 behind it). */
     C.ROUND_START = 0.3;
+    /** A shooter this many tiles tall or half as long (a ship) is filmed side-on (`broadside`), and the camera does not ride its round. */
+    C.BIG = 3;
 
     /** The share of a tall model's height its crown starts at, and how much of its widest reach the crown fills. */
     C.CROWN_FROM = 0.3;
@@ -877,7 +898,15 @@
     function unitPoint(id, world) {
         const unit = $gameFight.unit(id);
         const character = unit && !unit.gone ? $gameFight.character(unit) : null;
-        return character ? C.point(character, world) : null;
+        if (!character) return null;
+        // One who rides is filmed as its vehicle (a rider's shoulder is inside the hull), and a long body is measured by
+        // half its length where that is more than its height: a shot over a Shuttle's shoulder stands behind the Shuttle.
+        const ridden = typeof F.mountOf === "function" ? F.mountOf(unit) : null;
+        const point = C.point(ridden || character, world);
+        const foot = typeof F.footprint === "function" ? F.footprint(unit) : null;
+        const half = foot ? Math.max(foot.w, foot.h) / 2 : 0;
+        if (half > point.h) point.h = half;
+        return point;
     }
     const sidePoints = (team, world) => $gameFight.units({ team, alive: true }).map(unit => unitPoint(unit.id, world)).filter(Boolean);
 
@@ -1292,6 +1321,8 @@
         const U = unitPoint(seq.unitId, world);
         const T = seq.targetIds.map(id => unitPoint(id, world)).find(p => p && (!U || p.c !== U.c));
         if (!U || !T) return;
+        // A large shooter's side-on view already holds the round's whole way: riding it would put the eye along the hull.
+        if (U.h >= C.BIG) return;
         const side = avoid("round", U, T) === "right" ? -1 : 1;
         const slow = D._slow;
         const shot = C.shots.round(world, U, T, 60, 1, () => F.Stage.projectile(), side);
@@ -1642,6 +1673,8 @@
             const floor = world.groundAt ? world.groundAt(pose.eye.x, pose.eye.z) + 0.45 : -Infinity;
             camera.position.set(pose.eye.x, Math.max(pose.eye.y, floor), pose.eye.z);
             if (camera.fov !== pose.fov) { camera.fov = pose.fov; camera.updateProjectionMatrix(); }
+            // Its depth range by how far it stands from what it looks at (the map camera's was for its own distance).
+            if (Reactor3D.fitCameraDepth) Reactor3D.fitCameraDepth(camera, Math.hypot(pose.look.x - camera.position.x, pose.look.y - camera.position.y, pose.look.z - camera.position.z));
             camera.lookAt(pose.look.x, pose.look.y, pose.look.z);
             camera.updateMatrixWorld();
         };

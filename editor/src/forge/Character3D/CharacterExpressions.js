@@ -298,7 +298,10 @@
         const s0 = pack.body.source[0];
         const offset = bodyPart ? [0, 1, 2].map(k => bodyPart.positions[k] - S[s0 * 3 + k]) : [0, 0, 0];
         let eyes = F.eyes;
-        if (eyePart) {
+        // Painted eyes (RRCharacterHeadSwap's head) are a shallow surface, no eyeball to fit: the face that moves is
+        // MakeHuman's under that head, so its own eyes, as shaped, are the measure.
+        if (eyePart && eyePart.stillEyes) eyes = eyeBalls(Body.fit(pack.eyes, S));
+        else if (eyePart) {
             const V = new Float32Array(eyePart.positions.length);
             for (let i = 0; i < V.length; i += 3) for (let k = 0; k < 3; k++) V[i + k] = eyePart.positions[i + k] - offset[k];
             eyes = eyeBalls(V);
@@ -610,6 +613,14 @@
         if (faceFit) { base.line = faceFit.center; base.closedFace = true; base.squeeze *= Math.min(1.2, faceFit.corner / Math.max(1e-6, corner)); }
         base.upperEdge = arch(S, F.upperTeeth, 'upper', teeth, base);
         arch(S, F.lowerTeeth, 'lower', teeth, base);
+        // RR_TEETH_BEHIND_LIPS (a test while a new face is judged): the arches set back behind the face's own lips, its
+        // opening's front (faceFit.front) less 2.5 mm, where a face's lips stand further back than MakeHuman's mouth.
+        let setBack = 0;
+        if (root.RR_TEETH_BEHIND_LIPS && faceFit && Number.isFinite(faceFit.front) && teeth.pos.length) {
+            let front = -Infinity; for (let i = 2; i < teeth.pos.length; i += 3) front = Math.max(front, teeth.pos[i]);
+            setBack = Math.min(0, faceFit.front - 0.0025 - front);
+            for (let i = 2; i < teeth.pos.length; i += 3) teeth.pos[i] += setBack;
+        }
         if (teeth.idx.length) {
             const n = teeth.pos.length / 3;
             parts.push({
@@ -625,7 +636,7 @@
         // At rest its tip lies low behind the lower teeth, under the lip line.
         let tf = -Infinity, tb = Infinity;
         for (let i = 0; i < tpos.length; i += 3) { tf = Math.max(tf, tpos[i + 2]); tb = Math.min(tb, tpos[i + 2]); }
-        for (let i = 0; i < tpos.length; i += 3) { const t = smooth(0.4, 1, (tpos[i + 2] - tb) / Math.max(1e-4, tf - tb)); tpos[i + 1] += lineShift - 0.005 - 0.003 * t; tpos[i + 2] -= 0.0075 * t; }
+        for (let i = 0; i < tpos.length; i += 3) { const t = smooth(0.4, 1, (tpos[i + 2] - tb) / Math.max(1e-4, tf - tb)); tpos[i + 1] += lineShift - 0.005 - 0.003 * t; tpos[i + 2] -= 0.0075 * t - setBack; }
         const tn = tg.source.length, tcol = new Float32Array(tn * 3);
         // Deep in the mouth and in its shadow: a dull, dark red (a glossy one lit up as a pale ball in an open mouth).
         for (let i = 0; i < tn; i++) { tcol[i * 3] = 0.17; tcol[i * 3 + 1] = 0.04; tcol[i * 3 + 2] = 0.045; }
@@ -859,13 +870,15 @@
         const maps = result.parts.map((part, k) => {
             const n = part.positions.length / 3;
             if (k === 0 || part.name === 'Body') return { mode: 'source', map: pack.body.source };
-            if (part.name === 'Eyes') return { mode: 'gaze' };
+            // (Painted eyes, RRCharacterHeadSwap's: the head's own surface, still while the lids move over it.)
+            if (part.name === 'Eyes') return part.stillEyes ? null : { mode: 'gaze' };
             // A grey's almond lenses: the lids close over them as they narrow.
             if (part.kind === 'eye') return { mode: 'lens' };
             if (part.name === 'Lashes' && pack.helpers.lashes && pack.helpers.lashes.source.length === n) return { mode: 'source', map: pack.helpers.lashes.source };
             if (part.name === 'Teeth') return { mode: 'teeth' };
             if (part.name === 'Tongue' && part.source && part.source.length === n) return { mode: 'tongue', map: part.source };
-            if ((part.name === 'Forehead detail' || part.chestDetail || part.headMesh) && part.interpolation) return { mode: 'interpolation', map: part.interpolation };
+            // (`followSkin`: a head of its own, RRCharacterHeadSwap's, following MakeHuman's skin as it moves.)
+            if ((part.name === 'Forehead detail' || part.chestDetail || part.headMesh || part.followSkin) && part.interpolation) return { mode: 'interpolation', map: part.interpolation };
             // Cyberware (RRCharacterCyberGear): per vertex, still, riding the skin under it, or swinging with the jaw.
             if (part.faceFollow && part.faceFollow.mode.length === n) return { mode: 'follow', map: part.faceFollow };
             if (part.source && part.source.length === n && (part.name === 'Tongue' || part.name === 'Brows' || part.name === 'Lashes' || part.decal || part.onSkin)) return { mode: 'source', map: part.source };
@@ -1067,7 +1080,7 @@
                 normals[k] = N;
             });
         }
-        const overlays = overlayParts(pack, result, M, f, positions[0]);
+        const overlays = overlayParts(pack, result, M, f, positions[0], positions);
         return { positions, normals, overlays, gaze: f.gaze, blush: f.blush, tears: f.tears };
     }
 
@@ -1096,11 +1109,16 @@
         return { ids, index: Uint32Array.from(index), alpha: Float32Array.from(ids, v => w[v]) };
     }
 
-    function overlayParts(pack, result, M, f, bodyPositions) {
+    function overlayParts(pack, result, M, f, bodyPositions, partPositions) {
         const out = [];
         if (!(f.blush > 0.01 || f.tears > 0.01)) return out;
-        const S = M.S, body = result.parts[0];
-        const P = bodyPositions || body.positions, N = Body.normals(Float32Array.from(S, (x, i) => x + f.delta[i]), pack.body.source, pack.body.index, pack.vertexCount);
+        const S = M.S;
+        // On a head of its own (RRCharacterHeadSwap's `followSkin` head) the overlays lie on that head: MakeHuman's face,
+        // where they lay, is hidden under it.
+        const hk = result.parts.findIndex(p => p.followSkin && p.name === 'Head');
+        const body = hk >= 0 ? result.parts[hk] : result.parts[0];
+        const P = hk >= 0 ? (partPositions && partPositions[hk]) || body.positions : bodyPositions || body.positions;
+        const N = hk >= 0 ? body.normals : Body.normals(Float32Array.from(S, (x, i) => x + f.delta[i]), pack.body.source, pack.body.index, pack.vertexCount);
         const R = (M.eyes[0].r[0] + M.eyes[1].r[0]) / 2;
         const make = (name, pt, color, lift, extra) => {
             const n = pt.ids.length, positions = new Float32Array(n * 3), normals = new Float32Array(n * 3), colors = new Float32Array(n * 3);
@@ -1112,21 +1130,34 @@
             for (let i = 0; i < n; i++) { joints.set(body.joints.subarray(pt.ids[i] * 4, pt.ids[i] * 4 + 4), i * 4); weights.set(body.weights.subarray(pt.ids[i] * 4, pt.ids[i] * 4 + 4), i * 4); }
             return Object.assign({ name, positions, normals, colors, alpha: pt.alpha, index: pt.index, joints, weights, decal: true, noShade: true, kind: 'overlay', opacity: 0.999 }, extra);
         };
+        // A patch by a weight at each point: MakeHuman's skin (by its points) or the head of its own (by its own).
+        const H0 = hk >= 0 ? body.positions : null;
+        const patchBy = (key, at) => {
+            if (hk < 0) return patch(pack, result, v => M.F.head.w[v] < 0.5 ? 0 : at(S[v * 3], S[v * 3 + 1], S[v * 3 + 2]));
+            const I = body.index, n = H0.length / 3, w = new Float32Array(n);
+            for (let i = 0; i < n; i++) w[i] = at(H0[i * 3], H0[i * 3 + 1], H0[i * 3 + 2]);
+            const keep = new Map(), index = [];
+            for (let t = 0; t < I.length; t += 3) {
+                if (w[I[t]] < 0.01 && w[I[t + 1]] < 0.01 && w[I[t + 2]] < 0.01) continue;
+                for (let j = 0; j < 3; j++) { const v = I[t + j]; if (!keep.has(v)) keep.set(v, keep.size); index.push(keep.get(v)); }
+            }
+            const ids = new Int32Array(keep.size); for (const [v, i] of keep) ids[i] = v;
+            return { ids, index: Uint32Array.from(index), alpha: Float32Array.from(ids, v => w[v]) };
+        };
         if (f.blush > 0.01) {
-            const key = 'blush';
+            const key = 'blush' + (hk >= 0 ? ':head' : '');
             let pt = M.unitCache.get(key);
             if (!pt) {
                 // Over each cheekbone and a little across the nose.
-                pt = patch(pack, result, v => {
-                    if (M.F.head.w[v] < 0.5) return 0;
+                pt = patchBy(key, (X0, Y0, Z0) => {
                     let a = 0;
                     for (const e of M.eyes) {
-                        const x = (S[v * 3] - e.c[0]) * e.side, y = S[v * 3 + 1] - e.c[1], z = S[v * 3 + 2] - e.c[2];
+                        const x = (X0 - e.c[0]) * e.side, y = Y0 - e.c[1], z = Z0 - e.c[2];
                         if (z < -R * 1.4) continue;
                         a = Math.max(a, Math.exp(-((x - R * 0.35) ** 2) / (2 * (R * 1.0) ** 2) - ((y + R * 1.7) ** 2) / (2 * (R * 0.85) ** 2)));
                     }
-                    const nose = Math.exp(-(S[v * 3] ** 2) / (2 * (R * 0.7) ** 2) - ((S[v * 3 + 1] - M.eyes[0].c[1] + R * 1.4) ** 2) / (2 * (R * 0.6) ** 2)) * 0.35;
-                    return Math.min(1, Math.max(a, nose * smooth(M.eyes[0].c[2], M.eyes[0].c[2] + R * 2, S[v * 3 + 2])) * 1.1);
+                    const nose = Math.exp(-(X0 ** 2) / (2 * (R * 0.7) ** 2) - ((Y0 - M.eyes[0].c[1] + R * 1.4) ** 2) / (2 * (R * 0.6) ** 2)) * 0.35;
+                    return Math.min(1, Math.max(a, nose * smooth(M.eyes[0].c[2], M.eyes[0].c[2] + R * 2, Z0)) * 1.1);
                 });
                 M.unitCache.set(key, pt);
             }
@@ -1138,15 +1169,14 @@
             out.push(make('Blush', Object.assign({}, pt, { alpha: pt.alpha.map(a => Math.min(0.9, a * 0.5 * strength)) }), tint, 0.0004, { blend: 'multiply', roughness: 0.6 }));
         }
         if (f.tears > 0.01) {
-            const key = 'tears';
+            const key = 'tears' + (hk >= 0 ? ':head' : '');
             let pt = M.unitCache.get(key);
             if (!pt) {
                 // A wet line along each lower lid, and a trail down the cheek from its inner third.
-                pt = patch(pack, result, v => {
-                    if (M.F.head.w[v] < 0.5) return 0;
+                pt = patchBy(key, (X0, Y0, Z0) => {
                     let a = 0;
                     for (const e of M.eyes) {
-                        const x = (S[v * 3] - e.c[0]) * e.side, y = S[v * 3 + 1] - e.c[1], z = S[v * 3 + 2] - e.c[2];
+                        const x = (X0 - e.c[0]) * e.side, y = Y0 - e.c[1], z = Z0 - e.c[2];
                         if (z < -R * 0.5) continue;
                         const lid = Math.exp(-((y + R * 0.78) ** 2) / (2 * (R * 0.12) ** 2)) * smooth(R * 1.05, R * 0.6, Math.abs(x + R * 0.05));
                         // The trail wanders a little as it runs down.

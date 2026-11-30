@@ -210,7 +210,8 @@ test('the saved GLB carries every expression and viseme as a named, sparse morph
     };
     const plain = await save(FACES.man);
     assert.equal(plain.result.morphs.length, X.MORPH_NAMES.length);
-    assert.ok(plain.bytes > 100000 && plain.bytes < 900000, 'a clean-shaven face\'s morphs: ' + plain.bytes + ' bytes');
+    // (The human head, RRCharacterHeadSwap's, has some 10,800 points moved by the face's shapes: about 1 MB.)
+    assert.ok(plain.bytes > 100000 && plain.bytes < 1300000, 'a clean-shaven face\'s morphs: ' + plain.bytes + ' bytes');
     const { glb, bytes } = await save(FACES.bearded);
     assert.ok(bytes < 5000000, 'with a full beard: ' + bytes + ' bytes');
     const dv = new DataView(glb.buffer, glb.byteOffset);
@@ -220,7 +221,8 @@ test('the saved GLB carries every expression and viseme as a named, sparse morph
     const morphed = json.meshes.filter(m => m.primitives[0].targets);
     assert.ok(morphed.some(m => m.name === 'Teeth') && morphed.some(m => m.name === 'Facial hair') && morphed.some(m => m.name === 'Lashes') && morphed.some(m => m.name === 'Brows'));
     assert.deepEqual([...new Set(morphed.flatMap(m => m.extras.targetNames))].sort(), X.MORPH_NAMES.slice().sort(), 'the visible facial parts carry every target');
-    assert.ok(morphed.find(m => m.name === 'Eyelids').extras.targetNames.includes('blink'), 'the sculpted lids carry the blink');
+    // (The lids are the human head's own: the head carries the blink; RR's head mesh had a part of their own.)
+    assert.ok(morphed.find(m => m.name === 'Head' || m.name === 'Eyelids').extras.targetNames.includes('blink'), 'the lids carry the blink');
     for (const m of morphed) {
         const names = m.extras.targetNames;
         assert.ok(names.length > 0 && names.every(n => X.MORPH_NAMES.includes(n)), m.name);

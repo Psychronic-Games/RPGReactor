@@ -1,13 +1,13 @@
 # Current status
 
-**0.99.8** is open. **0.99.7** is released (2026-11-22): see the [release notes](posts/release-notes-0.99.7.md) and [changelog](../CHANGELOG.md). Signed binaries and itch publication are separate; the last binary release is 0.99.2.
+**0.99.8** is released (2026-11-30): see the [release notes](posts/release-notes-0.99.8.md) and [changelog](../CHANGELOG.md). Signed binaries and itch publication are separate; the last binary release is 0.99.2.
 
 ## Version and validation
 
 Each area keeps its latest check.
 
-- **Release:** [0.99.7](https://github.com/Psychronic-Games/RPGReactor/releases/tag/v0.99.7) is Latest source (2026-11-22). Native binaries: [release checklist](RELEASE-CHECKLIST.md).
-- **Runtime:** development **0.99.8**, revision **20261128.18**, NW.js **0.120.0** (`nwjs-win`, `nwjs-linux` and, since 2026-11-29, `nwjs-mac`), PixiJS **8.22.0**, Three.js **0.187.0**; synced into all 16 bundled projects (2026-11-28).
+- **Release:** [0.99.8](https://github.com/Psychronic-Games/RPGReactor/releases/tag/v0.99.8) is Latest source (2026-11-30). Native binaries: [release checklist](RELEASE-CHECKLIST.md).
+- **Runtime:** **0.99.8**, revision **20261129.7**, NW.js **0.120.0** (`nwjs-win`, `nwjs-linux` and, since 2026-11-29, `nwjs-mac`), PixiJS **8.22.0**, Three.js **0.187.0**; synced into all 16 bundled projects (2026-11-29).
 - **Legacy imports** (2026-10-29): timer/event logic, BMP/XYZ art, RTP discovery, nested assets and repeat imports refined; source gaps are reported. [Audit and limits](IMPORTING-LEGACY-PROJECTS.md#reliability-audit).
 - **Node suites, local** (2026-11-29, before commit 290f2aeb): `test:changed`, which owed 1,037 of 1,038 files: 10,276 passed, 12 skipped, none failed (6.7 minutes at low priority).
 - **Node suites, CI** (2026-11-25): main green on [run 45521139377](https://github.com/Psychronic-Games/RPGReactor/actions/runs/45521139377), the merge of pull request 98. The commits since are not pushed. [Scroll alignment evidence](archive/evidence/event-camera-drift-20261101.json).

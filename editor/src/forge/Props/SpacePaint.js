@@ -39,12 +39,16 @@
         return { cx, sx, sr, cy };
     }
 
-    /** The value under which `share` of the sphere's area lies (rows weighted by the area they cover). */
+    /**
+     * The value under which `share` of the sphere's area lies (rows weighted by the area they cover). None of it
+     * (`share` 0) is -Infinity; all of it is just over the highest value, a finite line everything lies under: an
+     * Infinity there read as no line at all, and an Ocean of 100% painted a world with no sea.
+     */
     function quantile(values, W, H, sr, share) {
         if (share <= 0) return -Infinity;
-        if (share >= 1) return Infinity;
         let lo = Infinity, hi = -Infinity;
         for (let k = 0; k < values.length; k++) { const v = values[k]; if (v < lo) lo = v; if (v > hi) hi = v; }
+        if (share >= 1) return hi + Math.max(1e-6, (hi - lo) * 0.01);
         if (!(hi > lo)) return lo;
         const BINS = 1024, hist = new Float64Array(BINS), span = hi - lo;
         let total = 0;
@@ -137,22 +141,115 @@
      * caps, craters, craterSize, glow (city lights or lava), colors (five
      * hex: deep, shallow, low, high, peak), prefix (picture names) }.
      */
-    function rocky(o) {
-        const W = o.W, H = o.H, g = grid(W, H), N = Kit.noise(o.seed), n3 = N.n3, fbm3 = N.fbm3;
-        const style = o.style, wet = style === 'terran' || style === 'ocean' || style === 'toxic';
-        const oct = W >= 3072 ? 9 : W >= 1536 ? 8 : W >= 768 ? 7 : 6;
-        const freq = lerp(0.7, 3.4, o.continents), mountains = o.mountains;
-        const base = new Float32Array(W * H), ridge = new Float32Array(W * H), wetness = new Float32Array(W * H), fine = new Float32Array(W * H);
-        for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+    /**
+     * A solid world's noise over rows `j0` to `j1` (its first pass, nearly all of the time it takes): the ground's
+     * height (`base`), the ridges, the wetness and the fine grain. On its own so helper threads paint bands of rows
+     * (Rows), each with the same sums as one thread would: the same picture to the bit.
+     */
+    function rockyFields(o, W, H, j0, j1, base, ridge, wetness, fine, grain) {
+        const g = grid(W, H), N = Kit.noise(o.seed), n3 = N.n3, fbm3 = N.fbm3;
+        const oct = W >= 3072 ? 9 : W >= 1536 ? 8 : W >= 768 ? 7 : 6, freq = lerp(0.7, 3.4, o.continents), ridges = W >= 1536 ? 5 : 4;
+        for (let j = j0; j < j1; j++) for (let i = 0; i < W; i++) {
             const s = g.sr[j], x = g.cx[i] * s, y = g.cy[j], z = g.sx[i] * s, k = j * W + i;
             const wx = fbm3(x * 1.3 + 5.1, y * 1.3, z * 1.3, 2) * 0.35, wy = fbm3(x * 1.3 - 9.4, y * 1.3 + 3.3, z * 1.3, 2) * 0.35;
             base[k] = fbm3((x + wx) * freq, (y + wy) * freq, (z - wx) * freq, oct);
             let r = 0, a = 0.5, f = freq * 2.3;
-            for (let q = 0; q < (W >= 1536 ? 5 : 4); q++) { const v = 1 - Math.abs(n3(x * f + 7.7, y * f, z * f - 3.1)); r += a * v * v * v; a *= 0.5; f *= 2.1; }
+            for (let q = 0; q < ridges; q++) { const v = 1 - Math.abs(n3(x * f + 7.7, y * f, z * f - 3.1)); r += a * v * v * v; a *= 0.5; f *= 2.1; }
             ridge[k] = r;
             wetness[k] = fbm3(x * 1.7 + 40, y * 1.7, z * 1.7, 3);
             fine[k] = n3(x * 26 + 11, y * 26, z * 26);
+            // Fine grain, finer than the relief's own noise: what a close look at a big planet shows.
+            grain[k] = n3(x * 110 + 3, y * 110, z * 110) * 0.6 + n3(x * 260, y * 260 + 7, z * 260) * 0.4;
         }
+    }
+
+    /** A cloud layer's noise over rows `j0` to `j1`: its cloud systems (`values`) and its high streaks (`wisp`). */
+    function cloudFields(o, W, H, j0, j1, values, wisp) {
+        const g = grid(W, H), N = Kit.noise(o.seed + 17), fbm3 = N.fbm3, oct = W >= 2048 ? 8 : W >= 1024 ? 7 : 6;
+        for (let j = j0; j < j1; j++) for (let i = 0; i < W; i++) {
+            const s = g.sr[j], x = g.cx[i] * s, y = g.cy[j], z = g.sx[i] * s, k = j * W + i;
+            const w = fbm3(x * 1.4, y * 1.4, z * 1.4, 2) * 0.4;
+            // Cloud systems, broken at their edges by a finer layer; and thin streaks of high cloud stretched east to west.
+            values[k] = fbm3((x + w) * 2.6, (y - w) * 4.2, (z + w) * 2.6, oct) + fbm3(x * 16 + 5, y * 22, z * 16, 3) * 0.12;
+            wisp[k] = fbm3(x * 4 + w * 2, y * 26, z * 4, 3);
+        }
+    }
+
+    /**
+     * Helper threads for big pictures (Node and NW.js, from a thread that may wait: the Prop Builder's preview
+     * worker, Node; never a page's own thread, which may not). A picture of 2048 by 1024 or more is painted in bands
+     * of rows, one per helper, into shared memory, and the caller waits for them all. One less than the processor's
+     * threads, at most six; let go after twenty seconds unused. Anything that goes wrong paints on one thread as before.
+     */
+    const Rows = { LEAST: 2048 * 1024, MOST: 6, IDLE_MS: 20000, TIMEOUT_MS: 60000, _pool: undefined, _idle: null, why: '' };
+    /**
+     * Memory the helpers share, `bytes` long or more. In NW.js a worker thread has no SharedArrayBuffer constructor
+     * (Chromium keeps it from a context that is not cross-origin isolated) while a WebAssembly memory made shared still
+     * is one: its buffer, in 64 KiB pages. Read with views of the length wanted.
+     */
+    Rows.shared = bytes => (typeof SharedArrayBuffer !== 'undefined' ? new SharedArrayBuffer(bytes)
+        : new WebAssembly.Memory({ initial: Math.ceil(bytes / 65536), maximum: Math.ceil(bytes / 65536), shared: true }).buffer);
+    Rows.pool = function() {
+        if (Rows._pool !== undefined) return Rows._pool;
+        Rows._pool = null;
+        try {
+            if (typeof require !== 'function' || typeof __filename === 'undefined' || typeof Atomics === 'undefined') { Rows.why = 'no ' + (typeof require !== 'function' ? 'require' : typeof __filename === 'undefined' ? '__filename' : 'Atomics'); return null; }
+            // Shared memory, on a thread that may wait (a page's own thread throws).
+            try { Atomics.wait(new Int32Array(Rows.shared(8), 0, 2), 0, 1, 0); } catch (e) { Rows.why = 'may not wait: ' + (e && e.message); return null; }
+            const { Worker } = require('worker_threads'), os = require('os');
+            const n = Math.min(Rows.MOST, (os.availableParallelism ? os.availableParallelism() : os.cpus().length) - 1);
+            if (n < 2) return null;
+            const code = "const { parentPort, workerData } = require('worker_threads'); const Paint = require(workerData.paint);"
+                + "parentPort.on('message', m => { try { Paint.rowTasks[m.task](m.o, m.W, m.H, m.j0, m.j1, ...m.fields.map((b, i) => m.wide[i] ? new Float64Array(b, 0, m.W * m.H) : new Float32Array(b, 0, m.W * m.H))); }"
+                + " catch (e) { Atomics.store(m.done, 1, 1); } Atomics.add(m.done, 0, 1); Atomics.notify(m.done, 0); });";
+            Rows._pool = Array.from({ length: n }, () => { const w = new Worker(code, { eval: true, workerData: { paint: __filename } }); w.unref(); w.on('error', () => Rows.close()); return w; });
+        } catch (e) { Rows._pool = null; Rows.why = 'pool: ' + (e && e.message); }
+        return Rows._pool;
+    };
+    Rows.close = function() {
+        if (Rows._pool) for (const w of Rows._pool) w.terminate().catch(() => {});
+        Rows._pool = undefined;
+    };
+    /**
+     * Fields of W by H painted by `task` (a rowTasks name) on the helpers, one per entry of `wide` (true: a
+     * Float64Array, as a field kept at full precision must be; else a Float32Array): the arrays, or null where they can't.
+     */
+    Rows.run = function(task, o, W, H, wide) {
+        if (W * H < Rows.LEAST) return null;
+        const pool = Rows.pool();
+        if (!pool) return null;
+        clearTimeout(Rows._idle);
+        const fields = wide.map(w => Rows.shared(W * H * (w ? 8 : 4))), done = new Int32Array(Rows.shared(8), 0, 2);
+        const band = Math.ceil(H / pool.length);
+        let parts = 0;
+        for (let k = 0; k < pool.length; k++) {
+            const j0 = k * band, j1 = Math.min(H, j0 + band);
+            if (j0 >= j1) break;
+            pool[k].postMessage({ task, o, W, H, j0, j1, fields, wide, done });
+            parts++;
+        }
+        const until = Date.now() + Rows.TIMEOUT_MS;
+        let ok = true;
+        for (let now = Atomics.load(done, 0); now < parts; now = Atomics.load(done, 0)) {
+            if (Date.now() >= until) { ok = false; break; }
+            Atomics.wait(done, 0, now, Math.max(1, until - Date.now()));
+        }
+        if (!ok || Atomics.load(done, 1)) { Rows.why = ok ? 'a helper failed' : 'timed out'; Rows.close(); return null; }
+        Rows._idle = setTimeout(Rows.close, Rows.IDLE_MS);
+        if (Rows._idle && Rows._idle.unref) Rows._idle.unref();
+        return fields.map((b, i) => (wide[i] ? new Float64Array(b, 0, W * H) : new Float32Array(b, 0, W * H)));
+    };
+    const rowTasks = { rockyFields, cloudFields };
+
+    function rocky(o) {
+        const W = o.W, H = o.H, g = grid(W, H), N = Kit.noise(o.seed), n3 = N.n3, fbm3 = N.fbm3;
+        const style = o.style, wet = style === 'terran' || style === 'ocean' || style === 'toxic';
+        const mountains = o.mountains;
+        // (The grain is kept at full precision, as it was worked out in place: the colors are the same to the bit.)
+        const wide = [false, false, false, false, true];
+        let fields = Rows.run('rockyFields', { seed: o.seed, continents: o.continents }, W, H, wide);
+        if (!fields) { fields = wide.map(w => (w ? new Float64Array(W * H) : new Float32Array(W * H))); rockyFields(o, W, H, 0, H, ...fields); }
+        const [base, ridge, wetness, fine, grains] = fields;
         const sea = quantile(base, W, H, g.sr, o.sea);
         let top = -Infinity, bottom = Infinity;
         for (let k = 0; k < base.length; k++) { if (base[k] > top) top = base[k]; if (base[k] < bottom) bottom = base[k]; }
@@ -181,8 +278,7 @@
         for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
             const k = j * W + i, b = base[k], y = g.cy[j], h = heights[k], lat = Math.abs(y);
             const sj = g.sr[j], px = g.cx[i] * sj, pz = g.sx[i] * sj;
-            // Fine grain, finer than the relief's own noise: what a close look at a big planet shows.
-            const grain = n3(px * 110 + 3, y * 110, pz * 110) * 0.6 + n3(px * 260, y * 260 + 7, pz * 260) * 0.4;
+            const grain = grains[k];
             // How much of the texel is land: across the sea line over about a texel and a half (by how fast the
             // height changes here), so a coast is antialiased and the beach and colors follow it, not a stair of texels.
             let share = 1;
@@ -298,15 +394,10 @@
     // ── clouds ─────────────────────────────────────────────────────────────
     /** A cloud layer: white where `cover` of the sky is clouded, clear (alpha 0) between. `o` { seed, W, H, cover, color, name }. */
     function clouds(o) {
-        const W = o.W, H = o.H, g = grid(W, H), N = Kit.noise(o.seed + 17), n3 = N.n3, fbm3 = N.fbm3, values = new Float32Array(W * H), wisp = new Float32Array(W * H);
-        const oct = W >= 2048 ? 8 : W >= 1024 ? 7 : 6;
-        for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
-            const s = g.sr[j], x = g.cx[i] * s, y = g.cy[j], z = g.sx[i] * s, k = j * W + i;
-            const w = fbm3(x * 1.4, y * 1.4, z * 1.4, 2) * 0.4;
-            // Cloud systems, broken at their edges by a finer layer; and thin streaks of high cloud stretched east to west.
-            values[k] = fbm3((x + w) * 2.6, (y - w) * 4.2, (z + w) * 2.6, oct) + fbm3(x * 16 + 5, y * 22, z * 16, 3) * 0.12;
-            wisp[k] = fbm3(x * 4 + w * 2, y * 26, z * 4, 3);
-        }
+        const W = o.W, H = o.H, g = grid(W, H), N = Kit.noise(o.seed + 17), n3 = N.n3, fbm3 = N.fbm3;
+        let fields = Rows.run('cloudFields', { seed: o.seed }, W, H, [false, false]);
+        if (!fields) { fields = [new Float32Array(W * H), new Float32Array(W * H)]; cloudFields(o, W, H, 0, H, ...fields); }
+        const [values, wisp] = fields;
         const th = quantile(values, W, H, g.sr, 1 - o.cover), pic = picture(o.name, W, H), D = pic.data, c = hex(o.color);
         for (let k = 0; k < values.length; k++) {
             const v = values[k];
@@ -411,7 +502,7 @@
         return { albedo, normal: normalMap(o.prefix + '-normal.png', heights, W, H, g, 0.25), surface };
     }
 
-    const api = { dir, grid, quantile, craterList, craterShape, stampCraters, normalMap, rocky, gas, clouds, star, starColor, starTint, starHex, rings, rock };
+    const api = { Rows, rowTasks, rockyFields, dir, grid, quantile, craterList, craterShape, stampCraters, normalMap, rocky, gas, clouds, star, starColor, starTint, starHex, rings, rock };
     root.RRSpacePaint = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -708,6 +708,9 @@
         const dx = vx + qw * tx + (qy * tz - qz * ty), dy = vy + qw * ty + (qz * tx - qx * tz), dz = vz + qw * tz + (qx * ty - qy * tx);
         const p = camera.position;
         aim.on = true; aim.x = p.x + dx * T.gunsAt; aim.y = p.y + dy * T.gunsAt; aim.z = p.z + dz * T.gunsAt;
+        // (The ray itself: a craft it passes through is aimed at where it is.)
+        const n2 = Math.hypot(dx, dy, dz) || 1;
+        aim.ray = true; aim.ox = p.x; aim.oy = p.y; aim.oz = p.z; aim.dx = dx / n2; aim.dy = dy / n2; aim.dz = dz / n2;
     }
 
     // Free flight's sights: a ring in the middle of the view (where the nose leads) and the aim cursor the mouse moves

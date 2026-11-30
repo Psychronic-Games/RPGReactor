@@ -160,7 +160,9 @@ const BUDGET = { total: 60000, outfit: 24000 };
 // Evidence: scratchpad/forge-quality-20261029/{baseline-budgets,preset-budgets}.json.
 // (Raised 2026-10-31 from 83400 and 23 over 60k, at the owner's word that a denser mesh is fine where it looks better: skin now stays at every opening so nothing shows through, and thin tops carry finer cloth over
 // the bust. The owner prefers clearly better looks a little over budget; this is still a ratchet.)
-const RATCHET = { maxTotal: 92000, maxOutfit: 53000, overTotal: 60, overOutfit: 40 };
+// (2026-11-30: the human head of its own, RRCharacterHeadSwap, about 10k more than MakeHuman's head, its neck kept at
+// the scan's detail: the Wasteland scavenger 98,587, the next 92,397; 52 presets over 60k.)
+const RATCHET = { maxTotal: 99000, maxOutfit: 53000, overTotal: 60, overOutfit: 40 };
 const FEMININE = /dress|skirt|gown|bra|bikini|stocking|corset|qipao|ballet|tennis|cropTop|offShoulder|operaGloves|swimsuit|peasant|sundress|carol|vay|tights|leggings/i;
 test('humanoid presets stay within the triangle budget (ratchet)', () => {
     const rows = [];

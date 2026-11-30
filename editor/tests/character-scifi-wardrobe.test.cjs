@@ -27,7 +27,9 @@ test('six sci-fi ensembles retain valid fitted geometry and emissive UV maps acr
             assert.ok(result.parts.some(p => p.emissiveTexture === glow.name));
             assert.ok(glow.data.some((v, i) => i % 4 < 3 && v > 30), 'resolved luminous details: '+id+'/'+gender+'/'+JSON.stringify(shape));
         }
-        assert.ok(result.parts.reduce((sum, p) => sum + p.index.length / 3, 0) < 80000, 'bounded whole-character triangle count');
+        // (90,500 from 80,000 on 2026-11-30: the human head of its own, RRCharacterHeadSwap, 10,130 more than MakeHuman's.)
+        const tris = result.parts.reduce((sum, p) => sum + p.index.length / 3, 0);
+        assert.ok(tris < 90500, 'bounded whole-character triangle count: ' + tris);
     }
 });
 

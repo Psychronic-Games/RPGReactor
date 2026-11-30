@@ -14,8 +14,12 @@
 //     attack it is to be, and its skill list carries the vehicle's after its
 //     own. What the vehicle does is the vehicle's action, made with its
 //     strength and paid for from its MP and TP;
-//   - can Dismount to a free cell beside it, leaving the vehicle parked there,
-//     and a unit on foot beside a free ground vehicle can Mount it.
+//   - can Dismount to a free cell beside it, leaving the vehicle parked there
+//     (an aircraft set down on the ground under it), and a unit on foot beside
+//     a free ground vehicle or a parked aircraft can Mount it, and on an
+//     aircraft flies from then on. (When the battle ends a follower who flies
+//     sets the craft down and gets off: after a battle followers ride only on
+//     land.)
 //
 // The vehicle is drawn where its rider is: nothing drives it. `unit.mount` is
 // the vehicle's event id (plain data, saved with the battle).
@@ -75,12 +79,19 @@
         return !lead || onGround(lead) || inAir(lead);
     };
 
-    /** The vehicle a ground unit could ride: one that stands, is nobody's, is whole, and rides on land. */
-    const rideable = function(event) {
+    /** Whether a vehicle stands free: nobody's, whole, not scenery, not sunk. */
+    const free = function(event) {
         if (!event || !V.isVehicle(event) || event._rrBoarded || event._erased || V.scenery(event) || (V.sunk && V.sunk(event))) return false;
         const battler = V.battler(event);
-        if (battler && battler.isDead()) return false;
-        return onGround(event);
+        return !(battler && battler.isDead());
+    };
+    /** The vehicle a ground unit could ride: one that stands free and rides on land. */
+    const rideable = function(event) {
+        return free(event) && onGround(event);
+    };
+    /** What a unit on foot can get on in a battle on the grid: a free ground vehicle or a free aircraft. */
+    const boardable = function(event) {
+        return free(event) && (onGround(event) || inAir(event));
     };
 
     /** The vehicle event a unit rides, or null. */
@@ -282,6 +293,314 @@
         };
         physics.update.__rrMount = true;
     }
+    //-------------------------------------------------------------------------
+    // Decks: the top of a big vehicle as a place to stand, in a battle on the grid.
+    //
+    // While a Tactical battle is fought here, each vehicle on the map whose body covers at least DECK_LEAST cells
+    // both ways (a Shuttle, a tank; not a motorcycle) has a deck: the cells its model covers, at its top. The world
+    // reads it as a surface there (`Reactor3D.groundDeck` for one at or over it, and a level of its own in
+    // `ReactorPhysics.levelsAt`, the ground under it roofed by its keel), so the grid walks on it, drops off its edge
+    // (a fall), mantles onto it where it is low, and a grapple takes hold of its edge as of a roof's. Whoever stands
+    // on it goes where it goes: carried as it glides, turned about its middle as it turns, raised and lowered with it.
+    // A deck that is gone (its vehicle wrecked) lets them fall to the ground; when the battle ends they are put down.
+
+    /** Cells a vehicle's body covers both ways for it to have a deck. */
+    M.DECK_LEAST = 2;
+    /** How far under a deck's top one may be and still be on it (a step), and over it the deck is still the ground. */
+    M.DECK_STEP = 0.75;
+    const Decks = M.Decks = { list: [], rev: 0, off: 0, stats: { carried: 0, dropped: 0, put: 0, lost: [] } };
+    const deckKey = (x, y) => y * 65536 + x;
+    const deckBase = event => (Number.isFinite(event._reactorAlt) ? event._reactorAlt : Number(event._reactorGround) || 0);
+    // The quarter a vehicle's body lies by: its facing, which its footprint follows (not the drawn heading, which
+    // eases round after it: a rider stepping north turned the deck's cells a few frames before the heading did).
+    const QUARTER = { 8: 0, 6: 1, 2: 2, 4: 3 };
+    const quarter = event => QUARTER[event._direction] || 0;
+    /** The battle on the grid fought here, or null. */
+    const gridFight = function() {
+        const fight = fightNow();
+        return fight && fight._active && fight._mode === "tactical" && typeof fight.isHere === "function" && fight.isHere() ? fight : null;
+    };
+
+    /** The drawn model of a vehicle on the map (its holder's object), or null before it is drawn or with no 3D scene. */
+    const drawnOf = function(event) {
+        const scene = typeof SceneManager !== "undefined" ? SceneManager._scene : null;
+        const live = scene && scene._spriteset && scene._spriteset._reactor3d, map = live && live.scene;
+        const holder = map && map._modelInstances ? map._modelInstances.get("e" + event._eventId) : null;
+        return holder && holder.object ? holder : null;
+    };
+
+    /** Half-tile squares the top of a model is read on, in the vehicle's own frame. */
+    M.DECK_GRID = 0.5;
+    // The top of each model, measured once (by its file and drawn size): `{ step, r0, f0, nr, nf, top }`, `top` the
+    // highest surface over each square in tiles over the vehicle's base (NaN: nothing there), `r` to its right and
+    // `f` ahead of its middle.
+    const tops = new Map();
+    /**
+     * The top of a vehicle's drawn model, from its triangles: each laid onto the squares it covers in the vehicle's
+     * own frame (by its heading as drawn now), the highest kept. Read once per model and size; a ray down per cell
+     * was a quarter of a second for the Shuttle's 105,000 triangles, and a deck is read again at each cell it flies.
+     */
+    M.modelTop = function(event) {
+        const holder = drawnOf(event), THREE = root.THREE;
+        if (!holder || !THREE) return null;
+        const R = root.Reactor3D, key = holder.spec + ":" + (R && R.characterHeightTiles ? R.characterHeightTiles(event).toFixed(3) : "");
+        if (tops.has(key)) return tops.get(key);
+        const object = holder.object;
+        object.updateMatrixWorld(true);
+        const yaw = Number.isFinite(event._rrYaw) ? event._rrYaw : 0, sin = Math.sin(yaw), cos = Math.cos(yaw);
+        const cx = event._realX + 0.5, cz = event._realY + 0.5, base = deckBase(event), step = M.DECK_GRID;
+        const v = new THREE.Vector3(), tris = [];
+        let r0 = Infinity, r1 = -Infinity, f0 = Infinity, f1 = -Infinity;
+        object.traverse(mesh => {
+            if (!mesh.isMesh || !mesh.visible || !mesh.geometry || !mesh.geometry.attributes.position) return;
+            const g = mesh.geometry, index = g.index, count = index ? index.count : g.attributes.position.count;
+            const point = i => {
+                if (typeof mesh.getVertexPosition === "function") mesh.getVertexPosition(i, v); else v.fromBufferAttribute(g.attributes.position, i);
+                v.applyMatrix4(mesh.matrixWorld);
+                const dx = v.x - cx, dz = v.z - cz, r = dx * cos + dz * sin, f = dx * sin - dz * cos;
+                if (r < r0) r0 = r; if (r > r1) r1 = r; if (f < f0) f0 = f; if (f > f1) f1 = f;
+                return [r, f, v.y - base];
+            };
+            for (let i = 0; i + 2 < count; i += 3) {
+                const a = index ? index.getX(i) : i, b = index ? index.getX(i + 1) : i + 1, c = index ? index.getX(i + 2) : i + 2;
+                tris.push(point(a), point(b), point(c));
+            }
+        });
+        if (!tris.length) { tops.set(key, null); return null; }
+        const nr = Math.max(1, Math.ceil((r1 - r0) / step)), nf = Math.max(1, Math.ceil((f1 - f0) / step)), top = new Float32Array(nr * nf).fill(NaN);
+        const lay = (i, j, h) => { if (i >= 0 && j >= 0 && i < nr && j < nf) { const k = j * nr + i; if (!(top[k] >= h)) top[k] = h; } };
+        for (let t = 0; t < tris.length; t += 3) {
+            const A = tris[t], B = tris[t + 1], C = tris[t + 2];
+            for (const P of [A, B, C]) lay(Math.floor((P[0] - r0) / step), Math.floor((P[1] - f0) / step), P[2]);
+            const i0 = Math.floor((Math.min(A[0], B[0], C[0]) - r0) / step), i1 = Math.floor((Math.max(A[0], B[0], C[0]) - r0) / step);
+            const j0 = Math.floor((Math.min(A[1], B[1], C[1]) - f0) / step), j1 = Math.floor((Math.max(A[1], B[1], C[1]) - f0) / step);
+            if (i1 - i0 < 1 && j1 - j0 < 1) continue;
+            // A large triangle: its height at the middle of each square inside it.
+            const d = (B[1] - C[1]) * (A[0] - C[0]) + (C[0] - B[0]) * (A[1] - C[1]);
+            if (Math.abs(d) < 1e-9) continue;
+            for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+                const pr = r0 + (i + 0.5) * step, pf = f0 + (j + 0.5) * step;
+                const w1 = ((B[1] - C[1]) * (pr - C[0]) + (C[0] - B[0]) * (pf - C[1])) / d, w2 = ((C[1] - A[1]) * (pr - C[0]) + (A[0] - C[0]) * (pf - C[1])) / d, w3 = 1 - w1 - w2;
+                if (w1 < -1e-6 || w2 < -1e-6 || w3 < -1e-6) continue;
+                lay(i, j, w1 * A[2] + w2 * B[2] + w3 * C[2]);
+            }
+        }
+        const map = { step, r0, f0, nr, nf, top };
+        tops.set(key, map);
+        return map;
+    };
+    /** The model's top over a world cell, for a vehicle at its cell and facing quarter `q`: the highest of the squares at the cell's middle; NaN where none. */
+    const topOver = function(map, event, q, x, y) {
+        const yaw = q * Math.PI / 2, sin = Math.sin(yaw), cos = Math.cos(yaw);
+        const dx = x + 0.5 - (event._x + 0.5), dz = y + 0.5 - (event._y + 0.5), r = dx * cos + dz * sin, f = dx * sin - dz * cos;
+        let best = NaN;
+        // The middle of the cell, a fifth of a tile each way: where a body's feet are on it.
+        for (const or of [-0.2, 0, 0.2]) for (const of of [-0.2, 0, 0.2]) {
+            const i = Math.floor((r + or - map.r0) / map.step), j = Math.floor((f + of - map.f0) / map.step);
+            if (i < 0 || j < 0 || i >= map.nr || j >= map.nf) continue;
+            const h = map.top[j * map.nr + i];
+            if (h === h && !(best >= h)) best = h;
+        }
+        return best;
+    };
+
+    /**
+     * A vehicle's deck as it stands now: `{ event, cells, top, base, x, y, q, measured }`, `cells` each covered cell's
+     * key to the height of the model's top over it (the drawn hull's surface: from one side of the Shuttle the units
+     * on it seemed to stand on it and from the other to float, at its bounding top), or null when it has none. Before
+     * the model is drawn (and with no 3D scene, as in Node) the deck is flat at the model's height, and read again once it is.
+     */
+    const deckOf = function(event) {
+        const R = root.Reactor3D;
+        if (!R || !R.eventBodyCovers || !R.eventBody || !V.isVehicle(event) || event._erased || event._rrWreck || V.scenery(event) || (V.sunk && V.sunk(event))) return null;
+        const body = R.eventBody(event), reach = body && body.reach > 0 ? Math.ceil(body.reach) : 0;
+        if (reach < 1) return null;
+        const base = deckBase(event), q = quarter(event), map = M.modelTop(event);
+        const flat = base + (R.characterHeightTiles ? R.characterHeightTiles(event) : 2);
+        const cells = new Map();
+        let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, top = -Infinity;
+        for (let y = event._y - reach; y <= event._y + reach; y++) for (let x = event._x - reach; x <= event._x + reach; x++) {
+            if (!R.eventBodyCovers(event, x, y)) continue;
+            const h = map ? base + topOver(map, event, q, x, y) : flat;
+            if (!(h === h)) continue;
+            cells.set(deckKey(x, y), h);
+            if (h > top) top = h;
+            if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+        }
+        if (!(x1 - x0 + 1 >= M.DECK_LEAST && y1 - y0 + 1 >= M.DECK_LEAST)) return null;
+        return { event, cells, base, top, x: event._x, y: event._y, q, rx: event._realX, ry: event._realY, measured: !!map, asked: Graphics.frameCount };
+    };
+    /** The deck's top over a cell at about `near`, or NaN: the highest deck there whose top is no more than a step over `near`. */
+    Decks.at = function(x, y, near) {
+        const key = deckKey(x, y);
+        let best = NaN;
+        if (!Number.isFinite(near)) return best;
+        for (const deck of Decks.list) {
+            const h = deck.cells.get(key);
+            if (h !== undefined && near >= h - M.DECK_STEP && !(best >= h)) best = h;
+        }
+        return best;
+    };
+
+    // The world's own answers, with the decks.
+    const R3 = root.Reactor3D;
+    if (R3 && !R3.groundDeck) {
+        R3.groundDeck = function(mapData, wx, wz, near) {
+            if (!Decks.list.length || Decks.off || typeof $dataMap === "undefined" || mapData !== $dataMap || !Number.isFinite(near)) return null;
+            const top = Decks.at(Math.floor(wx), Math.floor(wz), near);
+            return top === top ? top : null;
+        };
+    }
+    const P = root.ReactorPhysics;
+    if (P && typeof P.levelsAt === "function" && !P.levelsAt.__rrDeck) {
+        const levelsAt = P.levelsAt;
+        P.levelsAt = function(mapData, x, y) {
+            // (The map's own levels are read without the decks: they are kept, and a deck moves.)
+            Decks.off++;
+            let levels;
+            try { levels = levelsAt.apply(this, arguments); } finally { Decks.off--; }
+            if (!Decks.list.length || Decks.off || typeof $dataMap === "undefined" || mapData !== $dataMap) return levels;
+            const key = deckKey(x, y);
+            let out = null;
+            for (const deck of Decks.list) {
+                const top = deck.cells.get(key);
+                if (top === undefined) continue;
+                if (!out) { out = levels.map(level => Object.assign({}, level)); out.feet = (levels.feet || []).slice(); }
+                // What is under its keel is roofed by it; its top is a level of its own, flat and wide.
+                for (const level of out) if (level.top < deck.base && level.ceiling > deck.base) level.ceiling = deck.base;
+                out.push({ top, ceiling: Infinity, slope: 0, kind: "deck", level: true, roof: false, narrow: false, stand: true, deck: deck.event._eventId });
+                out.feet.push(deck.base);
+            }
+            if (!out) return levels;
+            out.sort((a, b) => a.top - b.top);
+            return out;
+        };
+        P.levelsAt.__rrDeck = true;
+    }
+
+    /** Who stands on a deck: the units of the battle there at its top (not its rider). */
+    const standersOf = function(fight, deck) {
+        const out = [];
+        for (const unit of fight._units) {
+            if (unit.gone || unit.mount === deck.event._eventId) continue;
+            const c = fight.character(unit), top = c ? deck.cells.get(deckKey(c.x, c.y)) : undefined;
+            if (top === undefined) continue;
+            const feet = Number.isFinite(c._reactorGround) ? c._reactorGround : 0;
+            if (Math.abs(feet - top) <= M.DECK_STEP) out.push(c);
+        }
+        return out;
+    };
+    const standOn = function(character, top) {
+        character._reactorGround = top; character._reactorAlt = top; character._reactorAir = 0; character._reactorVz = 0;
+    };
+
+    /**
+     * Once a frame of a battle on the grid: each big vehicle's deck as it stands, and whoever stands on one that moved
+     * carried with it (glided, turned about the vehicle's cell by quarter turns, raised or lowered). A deck that is
+     * gone lets its standers down. `F.worldRev` changes whenever a deck does, so the grid asks the world again.
+     */
+    Decks.update = function(fight) {
+        const live = fight && fight._active && fight._mode === "tactical" && fight.isHere && fight.isHere();
+        if (!live) { if (Decks.list.length) { Decks.list = []; Decks.bump(); } return; }
+        const was = new Map();
+        for (const deck of Decks.list) was.set(deck.event, deck);
+        const next = [];
+        let changed = false;
+        for (const event of V.list()) {
+            const old = was.get(event);
+            // Unchanged: the same cell, quarter and height (it may glide within its cell).
+            const unmeasured = old && !old.measured && Graphics.frameCount - old.asked >= 30 && !!drawnOf(event);
+            if (old && !unmeasured && !event._rrWreck && !event._erased && old.x === event._x && old.y === event._y && old.q === quarter(event) && Math.abs(old.base - deckBase(event)) < 1e-3) {
+                carry(fight, old, old, event);
+                next.push(old); was.delete(event); continue;
+            }
+            const deck = deckOf(event);
+            if (old) was.delete(event);
+            if (!deck) { if (old) { Decks.stats.lost.push(event._eventId); drop(fight, old); changed = true; } continue; }
+            if (old) carry(fight, old, deck, event);
+            next.push(deck); changed = true;
+        }
+        for (const old of was.values()) { drop(fight, old); changed = true; }
+        Decks.list = next;
+        if (changed) Decks.bump();
+    };
+    Decks.bump = function() {
+        Decks.rev++;
+        const f = F();
+        if (f) f.worldRev = Decks.rev;
+    };
+    /** Standers of `old` go with the vehicle to `deck`: the glide since last frame, a quarter turn, the new height. */
+    function carry(fight, old, deck, event) {
+        const dx = event._realX - old.rx, dy = event._realY - old.ry, turn = ((deck.q - old.q) % 4 + 4) % 4;
+        const lifted = Math.abs(deck.base - old.base) > 1e-4 || deck !== old;
+        if (!(Math.abs(dx) > 1e-6 || Math.abs(dy) > 1e-6 || turn || lifted)) return;
+        for (const c of standersOf(fight, old)) {
+            let ox = c._realX - old.rx, oy = c._realY - old.ry;
+            // A quarter turn clockwise (north to east) turns (x, y) to (-y, x).
+            for (let i = 0; i < turn; i++) { const t = ox; ox = -oy; oy = t; }
+            let x = event._realX + ox, y = event._realY + oy;
+            // Kept on the deck where the turned body lies a cell otherwise.
+            if (!deck.cells.has(deckKey(Math.round(x), Math.round(y)))) {
+                let best = null, gap = Infinity;
+                for (const key of deck.cells.keys()) { const kx = key % 65536, ky = Math.floor(key / 65536), d = Math.hypot(kx - x, ky - y); if (d < gap) { gap = d; best = [kx, ky]; } }
+                if (best) { x = best[0]; y = best[1]; }
+            }
+            c._realX = x; c._realY = y; c._x = Math.round(x); c._y = Math.round(y);
+            // (Its own glide toward its cell would pull it back each frame: carried, it does not glide itself.)
+            c._rrDeckRide = Graphics.frameCount;
+            if (turn && typeof c.setDirection === "function") {
+                const order = [8, 6, 2, 4], at = order.indexOf(c.direction());
+                if (at >= 0) Game_CharacterBase.prototype.setDirection.call(c, order[(at + turn) % 4]);
+            }
+            standOn(c, deck.cells.get(deckKey(c._x, c._y)));
+            Decks.stats.carried++;
+            if (fight._inside) fight._inside[String((fight._units.find(u => fight.character(u) === c) || {}).id)] = [c._x, c._y];
+        }
+        old.rx = event._realX; old.ry = event._realY;
+        deck.rx = event._realX; deck.ry = event._realY;
+    }
+    /** A deck is gone (its vehicle wrecked or taken off the map): its standers are put on the ground under them, the fall's share of their HP taken. */
+    function drop(fight, old) {
+        const Pm = root.ReactorPhysics, R = root.Reactor3D, settings = Pm && Pm.settings ? Pm.settings() : null;
+        for (const c of standersOf(fight, old)) {
+            const ground = R && R.groundHeightAt && typeof $dataMap !== "undefined" ? (Decks.off++, (() => { try { return R.groundHeightAt($dataMap, c._realX + 0.5, c._realY + 0.5, old.top); } finally { Decks.off--; } })()) : 0;
+            const fell = (old.cells.get(deckKey(c.x, c.y)) || old.top) - ground;
+            standOn(c, ground);
+            Decks.stats.dropped++;
+            const unit = fight._units.find(u => fight.character(u) === c), battler = unit ? fight.battler(unit) : null;
+            if (battler && Pm && Pm.fallShare && settings && settings.battleFall === "hurt" && battler.isAlive()) {
+                const hp = Pm.fallHp(battler.mhp, Pm.fallShare(fell, settings));
+                if (hp > 0) { battler.gainHp(-Math.min(hp, Math.max(0, battler.hp - (settings.lethalFall === "never" ? 1 : 0)))); if (battler.isDead() && fight.defeat) fight.defeat(unit); }
+            }
+        }
+    }
+    // One carried on a deck this frame or the last is moved by the deck, not by its own glide toward its cell.
+    if (typeof Game_CharacterBase !== "undefined" && !Game_CharacterBase.prototype.updateMove.__rrDeck) {
+        const updateMove = Game_CharacterBase.prototype.updateMove;
+        Game_CharacterBase.prototype.updateMove = function() {
+            if (this._rrDeckRide >= Graphics.frameCount - 1 && Decks.list.length) return;
+            return updateMove.apply(this, arguments);
+        };
+        Game_CharacterBase.prototype.updateMove.__rrDeck = true;
+    }
+
+    /** The battle is over: whoever still stands on a deck is put on the ground beside the vehicle. */
+    Decks.end = function(fight) {
+        for (const deck of Decks.list) {
+            for (const c of standersOf(fight, deck)) {
+                const spot = fight.freeSpotNear ? fight.freeSpotNear(c.x, c.y, 1) || (fight.anySpotNear && fight.anySpotNear(c.x, c.y)) : null;
+                Decks.off++;
+                try {
+                    if (spot) Game_CharacterBase.prototype.locate.call(c, spot.x, spot.y);
+                    const R = root.Reactor3D, ground = R && R.groundHeightAt ? R.groundHeightAt($dataMap, c._realX + 0.5, c._realY + 0.5) : 0;
+                    standOn(c, ground);
+                } finally { Decks.off--; }
+            }
+        }
+        Decks.list = [];
+        Decks.bump();
+    };
+
     if (typeof Game_Fight !== "undefined" && !Game_Fight.prototype.addUnit.__rrMount) {
         // An aircraft's own event that is a unit (an enemy craft and its pilot) flies too.
         const addUnit = Game_Fight.prototype.addUnit;
@@ -334,7 +653,7 @@
         if (!character || !unit.party || unit.mount > 0) return null;
         let best = null, gap = M.REACH + 1e-6;
         for (const event of V.list()) {
-            if (!rideable(event) || Math.hypot(event._realX - character._realX, event._realY - character._realY) > M.REACH + 6) continue;
+            if (!boardable(event) || Math.hypot(event._realX - character._realX, event._realY - character._realY) > M.REACH + 6) continue;
             const d = M.gap(event, character._realX, character._realY);
             if (d < gap) { best = event; gap = d; }
         }
@@ -344,19 +663,26 @@
     /** A unit gets on a vehicle, at once. False when it cannot. */
     M.mount = function(fight, unit, event) {
         const p = player(), character = fight.character(unit);
-        if (!character || !rideable(event) || unit.mount > 0) return false;
+        if (!character || !boardable(event) || unit.mount > 0) return false;
+        const height = Number.isFinite(event._reactorAlt) ? event._reactorAlt : Number(event._reactorGround) || 0;
         if (character === p) {
             if (!V.boardInFight(event)) return false;
         } else if (!V.seatFollower(character, event)) return false;
         character._rrFree = 0;
         unit.mount = event._eventId;
+        // On an aircraft the unit flies from here, at the height the craft stood at (`M.fly`), as one aboard when the battle began.
+        if (inAir(event)) M.fly(unit, character, height);
         return true;
     };
 
-    /** A unit gets off its vehicle onto a cell; the vehicle stays where it stood, parked. False when it rides none. */
+    /**
+     * A unit gets off its vehicle onto a cell; the vehicle stays where it stood, parked. False when it rides none.
+     * A flyer comes down first: the craft is set on the ground under it and the unit stands on the ground of its cell.
+     */
     M.dismount = function(fight, unit, x, y) {
         const p = player(), character = fight.character(unit), event = M.of(unit);
         if (!character || !event) return false;
+        const flew = unit.flyer === true, f = F(), grid = f && f.Grid;
         if (character === p) {
             V.park(event);
             V.putOnFoot();
@@ -364,6 +690,17 @@
         unit.mount = 0;
         character._rrFree = 0;
         character._reactorRiding = false;
+        if (flew) {
+            unit.flyer = false;
+            character._rrTacFly = undefined;
+            const height = Number.isFinite(event._reactorAlt) ? event._reactorAlt : Number(event._reactorGround) || 0;
+            const under = grid && grid.groundAt ? grid.groundAt(Math.round(event._realX), Math.round(event._realY), height) : 0;
+            event._reactorGround = under; event._reactorAlt = under; event._reactorAir = 0; event._reactorVz = 0;
+            event._rrPitch = 0; event._rrLean = 0; event._rrFlyLift = 0;
+            event._rrPose = (event._rrPose || 0) + 1;
+            const ground = grid && grid.groundAt ? grid.groundAt(x, y, under) : 0;
+            character._reactorGround = ground; character._reactorAlt = ground; character._reactorAir = 0; character._reactorVz = 0;
+        }
         Game_CharacterBase.prototype.locate.call(character, x, y);
         character.setThrough(false);
         return true;
@@ -383,12 +720,21 @@
         const update = Game_Fight.prototype.update;
         Game_Fight.prototype.update = function() {
             const result = update.apply(this, arguments);
-            if (this._active && this.isTactical && this.isTactical()) M.sync(this);
+            if (this._active && this.isTactical && this.isTactical()) { M.sync(this); Decks.update(this); }
             return result;
         };
 
         const finish = Game_Fight.prototype.finish;
         Game_Fight.prototype.finish = function() {
+            // A follower who flies an aircraft sets it down and gets off beside it: after a battle a follower rides on
+            // only on land (the convoy), and one left aboard would be held in the air or dropped from it.
+            if (this._active && Array.isArray(this._units)) for (const unit of this._units) {
+                const event = unit.party && unit.mount > 0 ? M.of(unit) : null, character = event ? this.character(unit) : null;
+                if (!event || !character || character === player() || !inAir(event)) continue;
+                const spot = this.freeSpotNear(character.x, character.y, 1) || { x: character.x, y: character.y };
+                M.dismount(this, unit, spot.x, spot.y);
+            }
+            if (this._active) Decks.end(this);
             const rode = this._active && Array.isArray(this._units) && (this._units.some(unit => unit.mount > 0) || (player() && player()._vehicleType === "reactor"));
             const result = finish.apply(this, arguments);
             if (rode) M.end();
@@ -667,53 +1013,64 @@
 
         const drawItem = proto.drawItem;
         proto.drawItem = function(index) {
-            const ride = ridden(this), item = ride ? this._data[index] : null;
-            if (!ride) { drawItem.call(this, index); return; }
-            if (!item) return;
-            const rect = this.itemLineRect(index), user = userAt(this, ride, index);
-            if (item.rrWhom) {
-                // One of the two on the cell: its name and its life.
-                const who = item === WHOM_VEHICLE ? ride.vehicle : ride.rider, life = who ? TextManager.hpA + " " + who.hp + "/" + who.mhp : "";
-                const lifeWidth = Math.min(this.textWidth(life) + 8, Math.floor(rect.width * 0.55));
-                this.changePaintOpacity(true);
-                this.resetTextColor();
-                this.drawText(who ? who.name() : "", rect.x, rect.y, rect.width - lifeWidth);
-                this.changeTextColor(ColorManager.systemColor());
-                this.drawText(life, rect.x + rect.width - lifeWidth, rect.y, lifeWidth, "right");
-                this.resetTextColor();
-                return;
-            }
-            if (item.rrRideHeader) {
-                // Its name, and its MP and TP: what its skills are paid from.
-                this.changePaintOpacity(true);
-                const stats = TextManager.mpA + " " + ride.vehicle.mp + "   " + TextManager.tpA + " " + ride.vehicle.tp;
-                if (item === HEADER_NAME) {
-                    this.changeTextColor(ColorManager.systemColor());
-                    const both = this.maxCols() <= 1, statsWidth = both ? this.textWidth(stats) + 8 : 0;
-                    this.drawText(ride.vehicle.name(), rect.x, rect.y, rect.width - statsWidth);
-                    this.resetTextColor();
-                    if (both) this.drawText(stats, rect.x, rect.y, rect.width, "right");
-                } else this.drawText(stats, rect.x, rect.y, rect.width, "right");
-                return;
-            }
-            if (ride.mode === "attack") {
-                // The weapon it is made with (the attack's own name without one), and whose it is.
-                // Whose first, on the left where the eye starts: at the right edge the name was easy to miss, and two rows
-                // both reading "Attack" did not say which was which (the owner, 2026-11-15).
-                const weapon = user.weapons()[0], who = user.name() + ":", whoWidth = Math.min(this.textWidth(who) + 8, Math.floor(rect.width * 0.5));
-                this.changePaintOpacity(M.rowEnabled(this, index));
-                this.changeTextColor(ColorManager.systemColor());
-                this.drawText(who, rect.x, rect.y, whoWidth);
-                this.resetTextColor();
-                this.drawItemName(weapon || item, rect.x + whoWidth, rect.y, rect.width - whoWidth);
-                this.changePaintOpacity(true);
-                return;
-            }
-            // As the stock row, read for the one whose skill it is.
-            const actor = this._actor;
-            this._actor = user;
-            try { drawItem.call(this, index); } finally { this._actor = actor; }
+            if (!M.drawRow(this, index, drawItem)) drawItem.call(this, index);
         };
+    };
+
+    /**
+     * Draws row `index` of a list made for one who rides (whose attack, whom an action is for, the vehicle's own
+     * skills under its name); false for a list that is not one, which the caller draws as it would. `base` draws a
+     * plain skill row (read for the one whose skill it is). Called by the stock list's drawItem and by the battle's
+     * own skill window (reactor_fight_tactical.js), which a plugin that replaces the stock drawItem does not reach.
+     */
+    M.drawRow = function(win, index, base) {
+        const ride = ridden(win), item = ride ? win._data[index] : null;
+        if (!ride) return false;
+        if (!item) return true;
+        const rect = win.itemLineRect(index), user = userAt(win, ride, index);
+        if (item.rrWhom) {
+            // One of the two on the cell: its name and its life.
+            const who = item === WHOM_VEHICLE ? ride.vehicle : ride.rider, life = who ? TextManager.hpA + " " + who.hp + "/" + who.mhp : "";
+            const lifeWidth = Math.min(win.textWidth(life) + 8, Math.floor(rect.width * 0.55));
+            win.changePaintOpacity(true);
+            win.resetTextColor();
+            win.drawText(who ? who.name() : "", rect.x, rect.y, rect.width - lifeWidth);
+            win.changeTextColor(ColorManager.systemColor());
+            win.drawText(life, rect.x + rect.width - lifeWidth, rect.y, lifeWidth, "right");
+            win.resetTextColor();
+            return true;
+        }
+        if (item.rrRideHeader) {
+            // Its name, and its MP and TP: what its skills are paid from.
+            win.changePaintOpacity(true);
+            const stats = TextManager.mpA + " " + ride.vehicle.mp + "   " + TextManager.tpA + " " + ride.vehicle.tp;
+            if (item === HEADER_NAME) {
+                win.changeTextColor(ColorManager.systemColor());
+                const both = win.maxCols() <= 1, statsWidth = both ? win.textWidth(stats) + 8 : 0;
+                win.drawText(ride.vehicle.name(), rect.x, rect.y, rect.width - statsWidth);
+                win.resetTextColor();
+                if (both) win.drawText(stats, rect.x, rect.y, rect.width, "right");
+            } else win.drawText(stats, rect.x, rect.y, rect.width, "right");
+            return true;
+        }
+        if (ride.mode === "attack") {
+            // The weapon it is made with (the attack's own name without one), and whose it is.
+            // Whose first, on the left where the eye starts: at the right edge the name was easy to miss, and two rows
+            // both reading "Attack" did not say which was which (the owner, 2026-11-15 and 2026-11-29).
+            const weapon = user.weapons()[0], who = user.name() + ":", whoWidth = Math.min(win.textWidth(who) + 8, Math.floor(rect.width * 0.5));
+            win.changePaintOpacity(M.rowEnabled(win, index));
+            win.changeTextColor(ColorManager.systemColor());
+            win.drawText(who, rect.x, rect.y, whoWidth);
+            win.resetTextColor();
+            win.drawItemName(weapon || item, rect.x + whoWidth, rect.y, rect.width - whoWidth);
+            win.changePaintOpacity(true);
+            return true;
+        }
+        // As the stock row, read for the one whose skill it is.
+        const actor = win._actor;
+        win._actor = user;
+        try { base.call(win, index); } finally { win._actor = actor; }
+        return true;
     };
 
     //-------------------------------------------------------------------------

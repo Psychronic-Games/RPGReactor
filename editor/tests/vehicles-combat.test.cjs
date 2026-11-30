@@ -112,6 +112,56 @@ test('a bolt strikes the craft in its path through Game_Action, and its HP falls
     assert.equal(w.C.bolts().filter(b => b.live).length, 0, 'and gone');
 });
 
+/** The newest live bolt's flight as a unit direction, and where it is. */
+const newest = w => {
+    const b = w.C.bolts().filter(bolt => bolt.live).sort((m, n) => m.run - n.run)[0];
+    const n = Math.hypot(b.vx, b.vy, b.vz);
+    return { b, dx: b.vx / n, dy: b.vy / n, dz: b.vz / n };
+};
+
+test('the player\'s bolts fly along the line to the aim cursor\'s point, well off the nose, with the craft\'s speed along it', () => {
+    const w = dogfight({ wake: 1 });
+    airborne(w, 30, 25);
+    const p = w.$gamePlayer, mx = p._realX + 0.5, my = 30 + w.craft(PLAYER).lift, mz = p._realY + 0.5;
+    // 25 degrees right of the nose, 60 tiles out: past the old 12 degrees, inside the cursor's reach.
+    const at = { x: mx + Math.sin(25 * DEG) * 60, y: my, z: mz - Math.cos(25 * DEG) * 60 };
+    Object.assign(w.C.aim, { on: true, ray: false }, at);
+    w.pad({ rt: 1 }); w.run(1); w.pad({ rt: 0 });
+    const { b, dx, dy, dz } = newest(w);
+    const tx = at.x - b.x, ty = at.y - b.y, tz = at.z - b.z, tn = Math.hypot(tx, ty, tz);
+    const off = Math.acos(Math.min(1, (dx * tx + dy * ty + dz * tz) / tn)) / DEG;
+    assert.ok(off < 0.3, 'straight at the aim point, not ahead: ' + off.toFixed(2) + ' degrees off');
+    assert.ok(b.speed > 150 && b.speed < 150 + 25, 'its speed the bolt\'s and the craft\'s share along the line: ' + b.speed.toFixed(1));
+});
+
+test('an aim point past the guns\' turn: the bolts go as far toward it as they turn, never back to the nose', () => {
+    const w = dogfight({ wake: 1 });
+    airborne(w, 30, 0);
+    const p = w.$gamePlayer, mx = p._realX + 0.5, my = 30 + w.craft(PLAYER).lift, mz = p._realY + 0.5;
+    Object.assign(w.C.aim, { on: true, ray: false, x: mx + Math.sin(60 * DEG) * 60, y: my, z: mz - Math.cos(60 * DEG) * 60 });
+    w.pad({ rt: 1 }); w.run(1); w.pad({ rt: 0 });
+    const { dx, dz } = newest(w);
+    const turned = Math.atan2(dx, -dz) / DEG;
+    // (The turn is the guns' from the craft's middle; a muzzle beside and ahead of it sees the point a little wider.)
+    assert.ok(turned > w.C.PLAYER_GIMBAL - 1 && turned < w.C.PLAYER_GIMBAL + 4, 'to the edge of the turn, toward it: ' + turned.toFixed(1));
+});
+
+test('a craft on the aim cursor\'s ray is aimed at where it is, not at the fixed point past it', () => {
+    // On the ground, an enemy that sleeps 40 tiles north and 12 east; the camera high behind the craft.
+    const shoot = ray => {
+        const w = dogfight({ enemy: [212, 260], wake: 1 });
+        const e = w.vehicle(ENEMY), c = w.craft(ENEMY), p = w.$gamePlayer;
+        const ex = e._realX + 0.5, ey = (Number.isFinite(e._reactorAlt) ? e._reactorAlt : c.restY) + c.lift, ez = e._realY + 0.5;
+        const ox = p._realX + 0.5, oy = 25, oz = p._realY + 0.5 + 30;
+        let dx = ex - ox, dy = ey - oy, dz = ez - oz; const n = Math.hypot(dx, dy, dz); dx /= n; dy /= n; dz /= n;
+        Object.assign(w.C.aim, { on: true, ray, ox, oy, oz, dx, dy, dz, x: ox + dx * 60, y: oy + dy * 60, z: oz + dz * 60 });
+        w.pad({ rt: 1 }); w.run(1); w.pad({ rt: 0 }); w.run(40);
+        return w.C.last.hits;
+    };
+    assert.equal(shoot(false), 0, 'at the point 60 tiles along the ray the stream passes the craft by');
+    assert.equal(shoot(true), 1, 'at the craft on the ray: struck');
+});
+
 test('a parked craft that is no enemy stops a bolt and takes no damage', () => {
     const w = dogfight({ enemy: [200, 260], pilot: false });
     w.pad({ rt: 1 }); w.run(1); w.pad({ rt: 0 }); w.run(40);
@@ -568,7 +618,7 @@ test('nothing is created per tick: no three.js object, no sprite, and no object,
         assert.equal(hit, null, 'the tick\'s path has ' + what + (hit ? ' near: ' + code.slice(Math.max(0, hit.index - 60), hit.index + 60).replace(/\s+/g, ' ') : ''));
     }
     assert.ok(/Combat\.tick = function tick\(sceneActive\)/.test(code), 'the tick is in the audited part');
-    for (const name of ['gather', 'afterDrive', 'noteTarget', 'pilotTick', 'wreckTick', 'steer', 'writeCraft', 'spawn', 'stepBolts', 'enters', 'spark', 'drawFx', 'drawHud', 'bodyOf', 'shove', 'collide', 'lossTick', 'rocksNear', 'collideRocks']) {
+    for (const name of ['gather', 'afterDrive', 'noteTarget', 'pilotTick', 'wreckTick', 'steer', 'writeCraft', 'spawn', 'stepBolts', 'enters', 'spark', 'drawFx', 'drawHud', 'bodyOf', 'shove', 'collide', 'lossTick', 'rocksNear', 'collideRocks', 'underCursor', 'aimAt']) {
         assert.ok(new RegExp('function ' + name + '\\(').test(code), name + ' is in the audited part');
     }
 });

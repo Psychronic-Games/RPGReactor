@@ -96,6 +96,8 @@ Clothing covers these areas. Four-legged creatures show the anatomy controls tha
 
 ### Face
 
+A human's head is modelled on real average faces, blended from female to male by **Gender**. The sliders below shape it from there, along with **Ancestry**, age and build; hair, brows, lashes, beards and worn items fit whatever shape it takes, and it blinks, talks and makes every expression with its own teeth and tongue.
+
 - **Expression:** preview an expression, click **▶ Talk** to see the mouth move, and set **Expressiveness** (Subtle to Anime), **Blushing** and **Blush color**. Face sheets and the saved model's expressions follow these settings.
 - **Ancestry:** a **Heritage** choice (European, Middle Eastern and North African, Sub-Saharan African, South, Central, East and Southeast Asian, Native American, Latin American, Pacific Islander, Aboriginal Australian, or Mixed) sets the face's blend and a skin tone from that people's range. The **African**, **Asian** and **European** sliders under it fine-tune the face.
 - **Head and neck**, **Head shape**, **Forehead and brows**, **Eyes**, **Nose**, **Mouth and jaw** and **Ears**: groups of shape sliders. **Cheekbones** sets the upper ridge; **Cheeks** sets soft fullness.
@@ -106,7 +108,7 @@ Clothing covers these areas. Four-legged creatures show the anatomy controls tha
 
 There are 52 hairstyles, each with color, tip color, length, volume, curl, bangs, receding hairline, highlights and part. Strand-based styles also have density, frizz and lock thickness. The face-covering side fringe can cover an eye; **Bangs** removes or deepens it and **Part** chooses its side.
 
-**Facial hair** has 20 choices including None. **Brows and lashes** are painted on the brow ridge, so they follow any face shape.
+**Facial hair** has 20 choices including None. **Brows and lashes** grow along the brow ridge and the lids' edges, so they follow any face shape.
 
 ### Colors
 

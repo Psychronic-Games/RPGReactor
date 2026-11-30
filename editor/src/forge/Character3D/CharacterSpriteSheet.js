@@ -1144,13 +1144,11 @@
      * The builder's view showing a chibi copy of the character until the
      * returned function puts the character back; the recipe is untouched.
      */
-    function showChibi(builder) {
+    async function showChibi(builder) {
         const view = builder._view, original = builder._result;
         if (!original || original.plan !== 'human' || !root.RRCharacterModel || !builder.pack) return null;
-        const copy = root.RRCharacterModel.build(builder.pack, chibiRecipe(builder.recipe), builder.cache, {
-            quality: 'preview', eyeSource: builder.eyeSource, bodyArtPictures: builder._artPictures,
-            paintSkin: (key, args) => builder._paintSkin(key, args), hairBudget: builder._weak ? 0.45 : 1
-        });
+        const copy = await chibiCopy(builder);
+        if (builder._view !== view) throw new Error('The sprite sheet preview was closed.');
         builder._result = copy;
         builder._show(copy);
         dropActions(view);
@@ -1159,6 +1157,32 @@
             if (builder._result === copy) builder._result = original;
             if (builder._view === view) { builder._show(builder._result); dropActions(view); }
         };
+    }
+
+    /**
+     * The chibi copy of the builder's character: built in the builder's live worker (the page stood still for the
+     * three or four seconds a dressed character takes, every chibi sheet), and kept for the next sheet of the same
+     * character. On the page where there is no worker, or it fails.
+     */
+    async function chibiCopy(builder) {
+        const recipe = chibiRecipe(builder.recipe), options = builder._buildOptions ? builder._buildOptions() : { quality: 'preview' };
+        const key = JSON.stringify([recipe, options.quality, options.atlasSize, options.hairBudget, builder.eyeSource]);
+        const kept = builder._chibiCopy;
+        if (kept && kept.key === key && kept.pack === builder.pack) return kept.result;
+        let result = null;
+        const pool = builder._livePool ? builder._livePool() : null;
+        if (pool && builder._configurePreview) {
+            try {
+                await builder._configurePreview(pool, recipe, '_liveMarks');
+                result = await pool.build({ key: 'chibi', cacheKey: 'chibi', recipe, options: { live: true, aside: true, ...options, draft: false } });
+            } catch (error) { result = null; if (error?.name !== 'AbortError') console.warn('[CharacterSpriteSheet] chibi copy, building on the page', error); }
+        }
+        if (!result) result = root.RRCharacterModel.build(builder.pack, recipe, builder.cache, {
+            quality: 'preview', eyeSource: builder.eyeSource, bodyArtPictures: builder._artPictures,
+            paintSkin: (k, args) => builder._paintSkin(k, args), hairBudget: builder._weak ? 0.45 : 1
+        });
+        builder._chibiCopy = { key, pack: builder.pack, result };
+        return result;
     }
 
     /** RPG proportions past the sliders' reach: the hands and feet grown on their joints, the head to 2.7 heads tall. */
@@ -1219,7 +1243,7 @@
         const rootElement = builder.root;
         if (!THREE || !view || !view.meshes.length || !view.mixer) throw new Error('The character is not built yet.');
         const l = layout(settings.layout), size = Math.max(16, Math.min(512, Math.round(settings.frame || l.frame)));
-        const restore = settings.style === 'chibi' && settings.layout !== 'face' ? showChibi(builder) : null;
+        const restore = settings.style === 'chibi' && settings.layout !== 'face' ? await showChibi(builder) : null;
         const shrink = restore ? enlarge(view, builder._result) : null;
         const elevation = settings.layout === 'face' ? l.elevation : Math.max(0, Math.min(75, Number.isFinite(settings.elevation) ? settings.elevation : l.elevation));
         const cells = plan(settings.layout, { expressions: settings.expressions, view: settings.view, frames: settings.frames, face: settings.face, only: settings.only });

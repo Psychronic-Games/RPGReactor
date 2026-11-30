@@ -291,7 +291,11 @@ The wearer stows the carried weapon, aims, fires the line, and is pulled up and 
 
 ### Vehicles
 
-A party that rides land vehicles into a Tactical battle fights from them. A mounted unit moves the vehicle's range and has **Dismount** in its menu. **Attack** asks whose attack to use when the vehicle is armed (a weapon, or an attack skill of its own), and **Skills** lists the vehicle's skills after the unit's own. A unit on foot beside a free vehicle has **Mount**. A vehicle can be struck, wrecked and revived. See [Authoring vehicles](AUTHORING.md#authoring-vehicles).
+A party that rides vehicles into a Tactical battle fights from them. A mounted unit moves the vehicle's range and has **Dismount** in its menu. **Attack** lists both attacks, each named by who makes it and with what ("Fleagus: Short Sword", "Shuttle: Railgun Cannons"), when the vehicle is armed (a weapon, or an attack skill of its own), and **Skills** lists the vehicle's skills after the unit's own. A unit on foot beside a free vehicle, a land vehicle or a parked aircraft, has **Mount**. A vehicle can be struck, wrecked and revived. See [Authoring vehicles](AUTHORING.md#authoring-vehicles).
+
+A unit on an aircraft flies. It moves over buildings and walls, and in the move step **Ctrl** (or Ctrl with the mouse wheel) picks the height of the cell it moves to, a few tiles a step. Left and Right turn it in the air. Blows from beside reach it only from about its own height. **Dismount** in the air sets the aircraft down on the ground under it first. A unit other than the leader still flying when the battle ends lands and gets off.
+
+**Standing on a vehicle.** A vehicle whose body covers at least two cells both ways (an aircraft such as the Shuttle, not a motorcycle) has a deck: its top is a place to stand while the battle lasts, whether it is parked or flying. Units reach it with a grapple, which takes hold of its edge as it does a roof's, or climb onto it where it stands low. Whoever stands on it is carried as it moves, turned with it as it turns, and raised and lowered with it, and can fight from up there. Stepping off its edge is a fall. When the vehicle is wrecked, those on it fall to the ground and take a fall's damage; when the battle ends, they are put on the ground beside it.
 
 ### Camera and buildings
 

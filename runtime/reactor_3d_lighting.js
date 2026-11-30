@@ -4658,7 +4658,7 @@ Reactor3D.glowKey = function(material) {
     const data = material && material.userData;
     if (!data) return "";
     const emit = data.rrEmissive && (data.rrEmissive.r > 0 || data.rrEmissive.g > 0 || data.rrEmissive.b > 0);
-    return (emit ? (data.rrEmissiveMap && data.rrEmissiveMap.isTexture && material.map ? "|emit-map" : "|emit") : "") + (data.rrHair && material.map ? "|hair" : "");
+    return (emit ? (data.rrEmissiveMap && data.rrEmissiveMap.isTexture && material.map ? "|emit-map" : "|emit") : "") + (data.rrHair && material.map ? "|hair" : "") + (data.rrSoftCard ? "|soft" : "");
 };
 Reactor3D.injectSurfaceGlow = function(material, shader) {
     const key = this.glowKey(material);
@@ -4715,6 +4715,19 @@ Reactor3D.injectSurfaceGlow = function(material, shader) {
             "\t\t\tfloat rrHNL = clamp(dot(rrHN, rrHL) * 0.5 + 0.5, 0.0, 1.0);",
             "\t\t\toutgoingLight += rrHC * rrHNL * (" + f(h.primary) + " * rrP * mix(vec3(1.0), diffuseColor.rgb, 0.5) + " + f(h.secondary) + " * rrSec * diffuseColor.rgb);",
             "\t\t}",
+            "\t}"
+        );
+    }
+    if (/\|soft/.test(key)) {
+        // A soft card (a cloud bank's): faded as it is seen edge on, by its own face's facing (from the screen
+        // derivatives: its normals are the bank's, for the light). Face on it is whole; past about 25 degrees off its
+        // plane it is fully there, and along it nothing.
+        this.injectWorldNormal(shader);
+        lines.push(
+            "\t{",
+            "\t\tvec3 rrCF = normalize(cross(dFdx(vRRWorldPos), dFdy(vRRWorldPos)));",
+            "\t\tfloat rrCA = abs(dot(rrCF, normalize(cameraPosition - vRRWorldPos)));",
+            "\t\tdiffuseColor.a *= smoothstep(0.06, 0.42, rrCA);",
             "\t}"
         );
     }

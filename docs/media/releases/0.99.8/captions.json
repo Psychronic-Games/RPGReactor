@@ -1,0 +1,42 @@
+[
+  {
+    "file": "01-new-faces.jpg",
+    "title": "New human faces",
+    "caption": "Every human in the Character Builder has a new head made from real average faces. Face sliders, people, age and build still shape it, and hair and beards grow on it."
+  },
+  {
+    "file": "02-prop-builder-space.jpg",
+    "title": "Planets in the Prop Builder",
+    "caption": "Prop Builder › Space makes planets, gas giants, stars, moons, asteroids and cloud banks, each with its own sliders."
+  },
+  {
+    "file": "03-flying-the-shuttle.jpg",
+    "title": "Flying the Shuttle",
+    "caption": "Flying vehicles really fly: lift off from the lake and steer with the mouse, with the new Flight HUD and its 3D radar."
+  },
+  {
+    "file": "04-above-the-clouds.jpg",
+    "title": "Above the clouds",
+    "caption": "The sample project's Shuttle climbs through Sky, a map of clouds, on its way to Orbit, with no fade between the maps."
+  },
+  {
+    "file": "05-dogfight.jpg",
+    "title": "A dogfight in orbit",
+    "caption": "An enemy craft that takes off to fight starts an Action battle: its health over it, your guns and their rounds on the right."
+  },
+  {
+    "file": "06-shot-down.jpg",
+    "title": "Shot down",
+    "caption": "Shoot every enemy craft down to win the battle."
+  },
+  {
+    "file": "07-aircraft-in-tactical.jpg",
+    "title": "Aircraft in Tactical battles",
+    "caption": "The Shuttle fights in a Tactical battle without landing, firing its guns at a target below."
+  },
+  {
+    "file": "08-standing-on-the-shuttle.jpg",
+    "title": "Standing on a big vehicle",
+    "caption": "Grapple up onto a large vehicle in a Tactical battle and ride along on top of it as it flies and turns."
+  }
+]

@@ -72,7 +72,10 @@ test('every species builds, with its features and its own bones', () => {
 
 
 test('beastfolk wear a real animal head: the creature\'s head on the neck, the human head left out, gone again with the species', () => {
-    const human = Model.build(pack, Model.withSpecies({ gender: 1 }, 'human'), {}, { quality: 'preview' });
+    // (Against MakeHuman's whole head: the human head of its own, RRCharacterHeadSwap, hides it too.)
+    globalThis.RR_HEAD_SWAP = false;
+    let human;
+    try { human = Model.build(pack, Model.withSpecies({ gender: 1 }, 'human'), {}, { quality: 'preview' }); } finally { delete globalThis.RR_HEAD_SWAP; }
     for (const [id, kind] of [['wolffolk', 'wolf'], ['lizardfolk', 'drake'], ['minotaur', 'bull']]) {
         const r = Model.withSpecies({ gender: 1 }, id);
         assert.equal(r.head.kind, kind);

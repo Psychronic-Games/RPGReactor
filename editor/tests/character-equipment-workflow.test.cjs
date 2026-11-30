@@ -57,7 +57,9 @@ test('armor presets include the matching helmet and conceal hair and facial hair
         assert.ok(!result.parts.some(p=>/^(Hair|Beard)/.test(p.name)));
         // Ratchet, raised from 40k on 2026-10-31: the Forge helmet fittings and armor panels added 7k visible triangles
         // (Trooper 39,406 to 47,104, Marine 39,069 to 44,596). Spend the rest on detail, not on hidden geometry.
-        assert.ok(result.parts.reduce((n,p)=>n+p.index.length/3,0)<50000);
+        // Raised to 54.5k on 2026-11-30: the human head of its own (RRCharacterHeadSwap) shows its face through the
+        // Marine's visor (53,768; the Trooper 49,822); what a closed helmet hides of it is left out.
+        assert.ok(result.parts.reduce((n,p)=>n+p.index.length/3,0)<54500);
     }
 });
 test('every accessory is searchable in the prop catalog and exports without its fitting body',()=>{

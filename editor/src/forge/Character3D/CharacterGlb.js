@@ -132,6 +132,28 @@
         return { times, tracks };
     }
 
+    /** A part with only the points its triangles use, and the old index of each point to its new one (null: all used). */
+    function usedOnly(part) {
+        const n = part.positions.length / 3, I = part.index, remap = new Int32Array(n).fill(-1);
+        for (let t = 0; t < I.length; t++) remap[I[t]] = 1;
+        let m = 0; for (let v = 0; v < n; v++) if (remap[v] > 0) remap[v] = m++; else remap[v] = -1;
+        if (m === n) return { part, remap: null };
+        const out = Object.assign({}, part, { index: Uint32Array.from(I, v => remap[v]) });
+        for (const key of ['positions', 'normals', 'uvs', 'uvs1', 'joints', 'weights', 'colors']) {
+            const A = part[key]; if (!A || !A.length || A.length % n) continue;
+            const k = A.length / n, B = new A.constructor(m * k);
+            for (let v = 0; v < n; v++) if (remap[v] >= 0) for (let c = 0; c < k; c++) B[remap[v] * k + c] = A[v * k + c];
+            out[key] = B;
+        }
+        return { part: out, remap };
+    }
+    /** A morph entry (sparse: indices, deltas) on the points kept. */
+    function remapEntry(entry, remap) {
+        const idx = [], d = [];
+        for (let i = 0; i < entry.indices.length; i++) { const v = remap[entry.indices[i]]; if (v < 0) continue; idx.push(v); d.push(entry.deltas[i * 3], entry.deltas[i * 3 + 1], entry.deltas[i * 3 + 2]); }
+        return Object.assign({}, entry, { indices: idx, deltas: d });
+    }
+
     function toGlb(built, options) {
         const settings = options || {};
         const images = settings.images || {};
@@ -210,7 +232,11 @@
         };
 
         let quantized = false;
-        for (const part of built.parts) {
+        for (const whole of built.parts) {
+            // Only the points the part's triangles use (a body under a head of its own, RRCharacterHeadSwap, keeps its
+            // hidden face's points, 4,400 of them, each written with its weights and morph deltas), in their order.
+            const partIndex = built.parts.indexOf(whole);
+            const { part, remap } = usedOnly(whole);
             const look = settings.characterMaterials ? materialLook(part) : null;
             const texture = part.texture ? textureFor(part.texture) : null;
             const base = part.texture || part.colors ? [1, 1, 1, 1] : hexColor(part.color);
@@ -291,9 +317,8 @@
             const mesh = { name: part.name, primitives: [primitive] };
             // Expressions hook: the face's named morph targets (built.morphs, RRCharacterExpressions.morphTargets) as
             // sparse position deltas; each mesh carries the targets that move it, named in its extras.targetNames.
-            const partIndex = built.parts.indexOf(part);
             const own = [];
-            for (const t of built.morphs || []) { const entry = t.parts.find(e => e.part === partIndex); if (entry && entry.indices.length) own.push({ name: t.name, entry }); }
+            for (const t of built.morphs || []) { const found = t.parts.find(e => e.part === partIndex); const entry = found && remap ? remapEntry(found, remap) : found; if (entry && entry.indices.length) own.push({ name: t.name, entry }); }
             if (own.length) {
                 const count = part.positions.length / 3;
                 primitive.targets = own.map(({ entry }) => {

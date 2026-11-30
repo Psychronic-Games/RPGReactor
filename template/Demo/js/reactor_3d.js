@@ -12152,6 +12152,25 @@ Reactor3D.defaultCameraDistance = function(camera) {
  * angles HD-2D uses sit around 50-60. Yaw rotates about the focus, which keeps
  * a rotated camera looking at the same cell.
  */
+/** The camera's nearest and farthest planes, tiles; the near one moves out with its distance from what it looks at. */
+Reactor3D.CAMERA_NEAR = 0.1;
+Reactor3D.CAMERA_FAR = 500;
+Reactor3D.CAMERA_NEAR_SHARE = 0.02;
+/**
+ * The depth range for a camera `distance` tiles from what it looks at (0: close, as a shot or a first-person view).
+ * The depth buffer's precision is spent by the ratio of the far plane to the near one: held at 0.1 with the Tactical
+ * view zoomed out some 300 tiles away, a wall's top a hair under its roof fought it and showed through in stripes
+ * (the owner, 2026-11-29). Projection rebuilt only when the range moves by more than a twentieth.
+ */
+Reactor3D.fitCameraDepth = function(camera, distance) {
+    if (!camera || !camera.isPerspectiveCamera) return;
+    const d = Number.isFinite(distance) && distance > 0 ? distance : 0;
+    const near = Math.max(Reactor3D.CAMERA_NEAR, d * Reactor3D.CAMERA_NEAR_SHARE), far = Math.max(Reactor3D.CAMERA_FAR, d * 1.6);
+    if (Math.abs(camera.near - near) <= near * 0.05 && Math.abs(camera.far - far) <= far * 0.05) return;
+    camera.near = near; camera.far = far;
+    camera.updateProjectionMatrix();
+};
+
 Reactor3D.aimCamera = function(camera, focus, settings) {
     if (!camera) return;
     const opts = settings || {};
@@ -12892,6 +12911,7 @@ Reactor3D.renderBlocker = function(mapData) {
             const ey = resolved.y;
             const ez = resolved.z + 0.5;
             camera.position.set(ex, ey, ez);
+            Reactor3D.fitCameraDepth(camera, 0);
             // The same convention `aimCamera` uses: yaw 0 looks north (-z),
             // pitch above the horizon looks down.
             camera.lookAt(
@@ -12913,6 +12933,7 @@ Reactor3D.renderBlocker = function(mapData) {
             const ey = resolved.y;
             const ez = resolved.z + 0.5 + Math.cos(yaw) * distance;
             camera.position.set(ex, ey, ez);
+            Reactor3D.fitCameraDepth(camera, 0);
             camera.lookAt(
                 ex + Math.sin(yaw) * Math.cos(pitch),
                 ey - Math.sin(pitch),
@@ -12927,6 +12948,8 @@ Reactor3D.renderBlocker = function(mapData) {
             aimSettings.pitch = resolved.pitch; aimSettings.yaw = resolved.yaw; aimSettings.distance = resolved.distance / scale;
             Reactor3D.aimCamera(camera, aimFocus, aimSettings);
             keepOutOfWalls(camera, resolved);
+            const p = camera.position;
+            Reactor3D.fitCameraDepth(camera, Math.hypot(p.x - resolved.x - 0.5, p.y - resolved.y, p.z - resolved.z - 0.5));
         }
     }
     // What `place` hands `aimCamera`, kept: it is asked every frame and keeps neither.

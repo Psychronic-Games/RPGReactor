@@ -480,7 +480,7 @@
     F.grappleTargets = function(fight, unit, character, from, grapple) {
         const P = root.ReactorPhysics;
         if (!P || !P.grappleTargets || !G.is3D()) return EMPTY;
-        const key = fight._serial + ":" + fight._turn + ":" + $gameMap.mapId();
+        const key = fight._serial + ":" + fight._turn + ":" + $gameMap.mapId() + ":" + (F.worldRev || 0);
         if (key !== grappleMemoKey) { grappleMemo.clear(); grappleMemoKey = key; }
         const id = character.x + "," + character.y + "," + Math.round(from * 4) + ":" + grapple.range + ":" + grapple.height;
         let list = grappleMemo.get(id);
@@ -579,7 +579,8 @@
         if (G.is3D()) {
             top = Reactor3D.groundHeightAt($dataMap, x + 0.5, y + 0.5, Infinity) || 0;
             const P = root.ReactorPhysics;
-            if (P && P.levelsAt) for (const level of P.levelsAt($dataMap, x, y)) if (level.top > top) top = level.top;
+            // (A vehicle's deck is no ceiling to a flyer: the craft whose deck it is flies with it, and another meets its body.)
+            if (P && P.levelsAt) for (const level of P.levelsAt($dataMap, x, y)) if (level.top > top && level.kind !== "deck") top = level.top;
         }
         gTop[cell] = top;
         return top;
@@ -730,7 +731,7 @@
         if (P && P.tacticalStand) return P.tacticalStand($dataMap, x, y, height) !== false;
         if (!P || !P.levelsAt || !G.is3D()) return true;
         const fight = typeof $gameFight !== "undefined" ? $gameFight : null;
-        const key = (fight ? fight._serial + ":" + fight._turn : "") + ":" + $gameMap.mapId();
+        const key = (fight ? fight._serial + ":" + fight._turn : "") + ":" + $gameMap.mapId() + ":" + (F.worldRev || 0);
         if (key !== standKey) { standKey = key; standMemo.clear(); }
         const id = (y * 4096 + x) * 256 + Math.round(clamp(height, -8, 23.5) * 8 + 64);
         let known = standMemo.get(id);
@@ -810,7 +811,7 @@
     const edgeMemo = new Map();
     let edgeMemoKey = "";
     function waysOn(x, y, d, height, jump) {
-        const key = (typeof $gameFight !== "undefined" && $gameFight ? $gameFight._serial + ":" + $gameFight._turn : "") + ":" + (typeof $gameMap !== "undefined" ? $gameMap.mapId() : 0);
+        const key = (typeof $gameFight !== "undefined" && $gameFight ? $gameFight._serial + ":" + $gameFight._turn : "") + ":" + (typeof $gameMap !== "undefined" ? $gameMap.mapId() : 0) + ":" + (F.worldRev || 0);
         if (key !== edgeMemoKey) { edgeMemo.clear(); edgeMemoKey = key; }
         const id = (((y * gw + x) * 4 + (d / 2 - 1)) * 64 + Math.round(clamp(height, -8, 23.5) * 2 + 16)) * 16 + clamp(Math.round(jump), 0, 15);
         let ways = edgeMemo.get(id);
@@ -1733,6 +1734,15 @@
         standingBegin(fight, unit);
         try {
             bodyAs(entry.tall, entry.hulls);
+            // A flyer turns in the air: its turned body clear of what is built lower and of others at its height
+            // (`flyFits`), not laid on the ground under it, which a body held over the houses never fitted.
+            if (deep && F.isFlyer(unit)) {
+                const h = G.heightOf(character);
+                if (!flyFits(character.x, character.y, rects, to, h)) return false;
+                if (from + to !== 12) return true;
+                for (let side = 0; side < 4; side++) if (side * 4 !== from && side * 4 !== to && flyFits(character.x, character.y, rects, side * 4, h)) return true;
+                return false;
+            }
             return turnFits(fight, rects, character.x, character.y, from / 4, to / 4, deep ? G.heightOf(character) : 0, deep);
         } finally {
             standingEnd();
@@ -2641,6 +2651,10 @@
     function collectTargets(fight, unit, action, tactics, ux, uy, cx, cy, out) {
         out.length = 0;
         const area = tactics.area;
+        // A blow from beside lands only within F.MELEE_HEIGHT of the striker's height (F.withinReach): aimed at one on
+        // the ground, it never takes in a flyer whose body is over that cell, or a flyer's vehicle.
+        const melee = tactics.max < 2 && area.shape !== "all" && G.is3D(), own = melee ? fight.character(unit) : null;
+        const from = own ? (F.isFlyer(unit) ? G.heightOf(own) : G.groundAt(ux, uy, G.heightOf(own))) : 0;
         for (const other of fight._units) {
             if (!affects(fight, unit, action, other)) continue;
             const character = fight.character(other);
@@ -2652,6 +2666,7 @@
             for (let py = y0; py < y0 + h && !hit; py++) {
                 for (let px = x0; px < x0 + w && !hit; px++) hit = G.inArea(area.shape, area.size, ux, uy, cx, cy, px, py);
             }
+            if (hit && melee && other !== unit && (F.isFlyer(other) || F.isFlyer(unit)) && Math.abs(G.heightOf(character) - from) > F.MELEE_HEIGHT) hit = false;
             if (hit) out.push(other);
         }
         // The party's vehicles stand on the map too (reactor_vehicles_mount.js): each is hit on its own cell, which
@@ -2660,6 +2675,7 @@
         for (const other of vehicles) {
             if (!affects(fight, unit, action, other)) continue;
             const character = fight.character(other), own = unit.mount > 0 && other.eventId === unit.mount;
+            if (melee && !own && character && Math.abs(G.heightOf(character) - from) > F.MELEE_HEIGHT) continue;
             if (area.shape === "all" || G.inArea(area.shape, area.size, ux, uy, cx, cy, own ? ux : character.x, own ? uy : character.y)) out.push(other);
         }
         if (area.shape === "single" && out.length > 1) {
@@ -4308,6 +4324,8 @@
         { key: "tipMove", state: "move", keys: ["ok"], click: "orClick", when: fight => !fight._act.grappleOnly },
         { key: "tipStay", state: "move", keys: ["ok"], when: fight => !fight._act.grappleOnly },
         // Where the grapple reaches shows in the move range: said, since nothing else names it.
+        // A flyer's height is chosen with the level key (and the wheel while it is held): first, since nothing else says so.
+        { key: "tipFly", state: "move", keys: ["level"], when: fight => !!fight._act && F.isFlyer(fight.unit(fight._act.unitId)) },
         { key: "tipGrappleMove", state: "move", keys: ["grapple"], when: fight => !fight._act.grappleOnly && fight.moveCells().some(cell => cell.grapple) },
         { key: "tipGrapple", state: "move", keys: ["skip"], when: fight => !!fight._act.grappleOnly },
         // Where to stand is chosen here: what every enemy reaches is worth seeing before it. Once it is shown the
@@ -5901,7 +5919,9 @@
             if (state.mode !== "isometric" || state.focus !== "display") View.apply(fight, 0);
         }
         // The wheel zooms whatever the phase (the enemy's, a blow being dealt), not only while orders are given.
-        if (view && view.own && typeof TouchInput !== "undefined" && TouchInput.wheelY && !(typeof $gameMessage !== "undefined" && $gameMessage.isBusy())) View.zoom(TouchInput.wheelY > 0 ? 1 : -1);
+        // (Not with the level key held: that wheel moves a flyer's cursor up or down, In.update.)
+        if (view && view.own && typeof TouchInput !== "undefined" && TouchInput.wheelY && !(typeof $gameMessage !== "undefined" && $gameMessage.isBusy())
+            && !(typeof Input !== "undefined" && Input.isPressed(F.key("level")))) View.zoom(TouchInput.wheelY > 0 ? 1 : -1);
         const act = fight._act;
         // A large unit acting (an aircraft, a tank): the view stands back far enough to hold its body, from when its turn
         // comes until another unit's does; a turn of the wheel meanwhile is the player's own choice and wins.
@@ -7312,7 +7332,10 @@
         }
         if (Input.isTriggered(F.key("viewLeft"))) { if (!View.rotate(-1)) In.cycle(fight, -1); }
         else if (Input.isTriggered(F.key("viewRight"))) { if (!View.rotate(1)) In.cycle(fight, 1); }
-        if (touch && touch.wheelY) View.zoom(touch.wheelY > 0 ? 1 : -1);
+        // The wheel with the level key held: a flyer's cursor up (away) or down a height; otherwise the wheel zooms.
+        if (touch && touch.wheelY && Input.isPressed(F.key("level")) && act.stage === "move" && F.isFlyer(fight.unit(act.unitId))) {
+            if (cursor.on && fight.cycleCursorLevel(touch.wheelY < 0 ? 1 : -1)) sound("playCursor");
+        } else if (touch && touch.wheelY) View.zoom(touch.wheelY > 0 ? 1 : -1);
         // The view's own keys (W A S D) move it while they are held; the cursor stays where it is.
         const held = control => !!control && Input.isPressed(control);
         // Where the whole map is in view already (a flat map no wider, or no taller, than the screen) the view has
@@ -8835,6 +8858,12 @@
             this.openness = 0;
         };
         Window_FightSkill.prototype.maxCols = function() { return 1; };
+        // One who rides: whose each row is (reactor_vehicles_mount.js), drawn here, since a plugin may replace the
+        // stock list's drawItem and drop the mount file's. Every other row is drawn as the stock list (or the plugin) draws it.
+        Window_FightSkill.prototype.drawItem = function(index) {
+            const Mount = root.ReactorVehicles && root.ReactorVehicles.Mount, base = Window_SkillList.prototype.drawItem;
+            if (!(Mount && Mount.drawRow && Mount.drawRow(this, index, base))) base.call(this, index);
+        };
         // With the battle's own keys in force Page Up and Page Down give the view's actions: the lists page on those.
         const pageOnViewKeys = Base => function() {
             Base.prototype.processCursorMove.call(this);

@@ -350,3 +350,107 @@ test('every word the Space pages show is translated in every language', () => {
     for (const m of source.matchAll(/label: '([^']+)'/g)) assert.ok(Space.STRINGS.includes(m[1]) || ['Everything', 'Details'].includes(m[1]), 'listed: ' + m[1]);
     for (const m of source.matchAll(/this\._(?:section|check)\('([^']+)'(?:, '([^']+)')?/g)) for (const s of [m[1], m[2]].filter(Boolean)) if (!/^[a-z]/.test(s)) assert.ok(Space.STRINGS.includes(s), 'listed: ' + s);
 });
+
+test('Ocean at 100% paints a world all water, and none at 0% (the line under everything is a line, not none)', () => {
+    const W = 64, H = 32, values = new Float32Array(W * H).map((_, k) => Math.sin(k));
+    const sr = new Float32Array(H).fill(1);
+    const all = Paint.quantile(values, W, H, sr, 1);
+    assert.ok(Number.isFinite(all) && values.every(v => v < all), 'everything under it: ' + all);
+    assert.equal(Paint.quantile(values, W, H, sr, 0), -Infinity);
+    const seaColor = (sea) => {
+        const b = Model.build({ kind: 'planet', type: 'ocean', sea, clouds: 0, atmosphere: 0, caps: 0, lakes: 0 }, {}, SMALL), A = b.textures['planet-albedo.png'].data;
+        // The share of texels nearer the deep or shallow water's blue than the land's green.
+        let wet = 0;
+        for (let k = 0; k < A.length; k += 4) if (A[k + 2] > A[k + 1]) wet++;
+        return wet / (A.length / 4);
+    };
+    assert.ok(seaColor(1) > 0.97, 'all water at 100%: ' + seaColor(1));
+    assert.ok(seaColor(0) < 0.2, 'land at 0%: ' + seaColor(0));
+});
+
+test('Randomize rolls a planet\'s type too (Everything, or Type alone); a gas giant stays a gas giant', () => {
+    const kind = Model.kindOf({ kind: 'planet' });
+    assert.ok(kind.randomScopes.some(s => s[0] === 'type'), 'a Type box');
+    const start = Model.normalize({ kind: 'planet', type: 'terran' });
+    const types = new Set();
+    for (let s = 1; s <= 12; s++) types.add(kind.random(s * 7919, start, 'all', true).type);
+    assert.ok(types.size > 2 && !types.has('gas'), 'other solid worlds: ' + [...types]);
+    const typed = kind.random(42, start, 'type');
+    assert.notEqual(typed.type, 'terran');
+    assert.deepEqual(typed.colors, Space.TYPE[typed.type].colors, 'that type\'s own colors to start from');
+    assert.equal(kind.random(5, start, 'shape').type, 'terran', 'Shape alone keeps the type');
+    const gas = Model.normalize({ kind: 'planet', type: 'gas' });
+    for (let s = 1; s <= 6; s++) assert.equal(kind.random(s * 31, gas, 'all', true).type, 'gas');
+});
+
+test('a star takes a custom picture as its glowing photosphere; a missing one is asked for', () => {
+    const img = { width: 64, height: 32, data: new Uint8Array(64 * 32 * 4).fill(180) };
+    const r = { kind: 'star', texture: 'picture', picture: 'sun' };
+    const b = Model.build(r, {}, { ...SMALL, images: { sun: img } }), body = partNamed(b, /^Photosphere$/)[0];
+    assert.equal(b.textures[body.texture].data, img.data);
+    assert.equal(body.emissiveTexture, body.texture, 'it glows with its own picture');
+    const missing = Model.build(r, {}, SMALL);
+    assert.equal(missing.imageMissing, true); assert.equal(missing.imageName, 'sun');
+    assert.deepEqual(Model.kindOf(Model.normalize(r)).pictures(Model.normalize(r)), ['sun']);
+});
+
+test('Glow lights a planet, moon, asteroid or cloud bank in its color; a planet\'s city lights are kept under it', () => {
+    for (const [r, name] of [[{ kind: 'planet', type: 'barren' }, /^Surface$/], [{ kind: 'moon' }, /^Surface$/], [{ kind: 'asteroid' }, /^Asteroid$/], [{ kind: 'cloudbank' }, /^Cloud$/]]) {
+        const off = partNamed(Model.build(r, {}, SMALL), name)[0];
+        const on = partNamed(Model.build({ ...r, shine: 0.8, shineColor: '#7dffb0' }, {}, SMALL), name)[0];
+        assert.equal(on.emissive, '#7dffb0', r.kind + ': its glow color');
+        assert.ok(on.emissiveIntensity > (off.emissiveIntensity || 0), r.kind + ': brighter with Glow');
+    }
+    // City lights and Glow together: one glow picture holding both.
+    const lit = { kind: 'planet', type: 'terran', glow: 0.9, clouds: 0, atmosphere: 0 };
+    const plain = Model.build(lit, {}, SMALL), both = Model.build({ ...lit, shine: 0.5, shineColor: '#ffd27a' }, {}, SMALL);
+    const a = partNamed(plain, /^Surface$/)[0], b = partNamed(both, /^Surface$/)[0];
+    assert.ok(a.emissiveTexture && b.emissiveTexture && b.emissiveTexture !== a.emissiveTexture, 'a merged glow picture');
+    const lights = plain.textures[a.emissiveTexture].data, merged = both.textures[b.emissiveTexture].data;
+    let kept = true;
+    for (let k = 0; k < lights.length; k += 4) if (merged[k] < lights[k]) { kept = false; break; }
+    assert.ok(kept, 'every light is still there');
+});
+
+test('a big picture builds off the page in two passes: a quarter-wide picture first, then the whole one', () => {
+    const src = fs.readFileSync(path.join(props, 'PropBuilder.js'), 'utf8');
+    assert.match(src, /const big = !warm && textureSize >= 1024 && Number\(recipe && recipe\.resolution\) >= 2048/);
+    assert.match(src, /view\.camera\.far = Math\.max\(200, extent \* 8 \+ 50\)/, 'the preview\'s far plane follows the prop\'s size');
+});
+
+test('the noise is the original gradient noise to the bit, only quicker, and helper threads paint the same picture as one thread', () => {
+    // The original n3 (NatureKit before 2026-11-29): a closure per call, nested arrays, a modulo per corner.
+    const Kit = require(path.join(props, 'NatureKit.js'));
+    const reference = seed => {
+        const R = require(path.join(props, 'PropRandom.js')).roll((seed >>> 0) * 2654435761 + 1013904223), perm = new Uint8Array(512), p = [...Array(256).keys()];
+        for (let i = 255; i > 0; i--) { const j = Math.floor(R.next() * (i + 1)); [p[i], p[j]] = [p[j], p[i]]; }
+        for (let i = 0; i < 512; i++) perm[i] = p[i & 255];
+        const G3 = [[1, 1, 0], [-1, 1, 0], [1, -1, 0], [-1, -1, 0], [1, 0, 1], [-1, 0, 1], [1, 0, -1], [-1, 0, -1], [0, 1, 1], [0, -1, 1], [0, 1, -1], [0, -1, -1]];
+        const fade = t => t * t * t * (t * (t * 6 - 15) + 10), lerp = (a, b, t) => a + (b - a) * t;
+        return (x, y, z) => {
+            const X = Math.floor(x), Y = Math.floor(y), Z = Math.floor(z);
+            x -= X; y -= Y; z -= Z;
+            const xi = X & 255, yi = Y & 255, zi = Z & 255, u = fade(x), v = fade(y), w = fade(z);
+            const g = (i, j, k, dx, dy, dz) => { const h = G3[perm[i + perm[j + perm[k]]] % 12]; return h[0] * dx + h[1] * dy + h[2] * dz; };
+            const a = lerp(g(xi, yi, zi, x, y, z), g(xi + 1, yi, zi, x - 1, y, z), u), b = lerp(g(xi, yi + 1, zi, x, y - 1, z), g(xi + 1, yi + 1, zi, x - 1, y - 1, z), u);
+            const c = lerp(g(xi, yi, zi + 1, x, y, z - 1), g(xi + 1, yi, zi + 1, x - 1, y, z - 1), u), d = lerp(g(xi, yi + 1, zi + 1, x, y - 1, z - 1), g(xi + 1, yi + 1, zi + 1, x - 1, y - 1, z - 1), u);
+            return lerp(lerp(a, b, v), lerp(c, d, v), w);
+        };
+    };
+    for (const seed of [1, 77, 4242]) {
+        const ours = Kit.noise(seed).n3, theirs = reference(seed);
+        let s = seed;
+        const r = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+        for (let i = 0; i < 20000; i++) { const x = (r() - 0.5) * 900, y = (r() - 0.5) * 900, z = (r() - 0.5) * 900; assert.equal(ours(x, y, z), theirs(x, y, z)); }
+    }
+    // Helper threads at a small size (the size they start at, lowered): the same pictures to the byte.
+    const pictures = b => Object.keys(b.textures).sort().map(k => Buffer.from(b.textures[k].data).toString('base64')).join('|');
+    const r = { kind: 'planet', type: 'terran', resolution: 1024, seed: 31, clouds: 0.5 };
+    const one = pictures(Model.build(r, {}, { textureSize: 256 }));
+    const least = Paint.Rows.LEAST;
+    try {
+        Paint.Rows.LEAST = 0;
+        const many = pictures(Model.build(r, {}, { textureSize: 256 }));
+        if (Paint.Rows._pool) assert.equal(many, one, 'helpers paint what one thread paints');
+    } finally { Paint.Rows.LEAST = least; Paint.Rows.close(); }
+});

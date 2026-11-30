@@ -249,7 +249,8 @@
         const eyeL = meanOf(14598, 14669), eyeR = meanOf(14670, 14741);
         // (From the rest pose: the head's own seating of the eyeballs and the eye sliders resize them, and this only sizes the skull's zones.)
         const eyeRadius = (() => { const R = pack.positions, c = [0, 0, 0]; for (let v = 14598; v <= 14669; v++) for (let k = 0; k < 3; k++) c[k] += R[v * 3 + k] / 72; let m = 0; for (let v = 14598; v <= 14669; v++) m = Math.max(m, Math.hypot(R[v * 3] - c[0], R[v * 3 + 1] - c[1], R[v * 3 + 2] - c[2])); return m; })();
-        const mouth = lerp(meanOf(15060, 15127), meanOf(14992, 15059), 0.5);
+        // (A head of its own, RRCharacterHeadSwap's stand-in, gives its mouth: MakeHuman's lies under it, hidden.)
+        const mouth = pack.headMouth || lerp(meanOf(15060, 15127), meanOf(14992, 15059), 0.5);
         const eyeY = (eyeL[1] + eyeR[1]) / 2;
 
         // Skull: head vertices above the eyes.
@@ -830,15 +831,29 @@
     }
 
     /** A field over the head's vertices: degrees inside the hairline (positive) and inside `zone`. */
-    function scalpField(H, hair, zone) {
+    function scalpField(H, hair, zone, burns) {
         const noise = rng(hash('hairline'));
         const jitter = new Float32Array(64).map(() => noise() * 2 - 1);
         return v => {
             if (H.earCore[v]) return -12;
             const c = headCoords(H, H.P(v));
-            // A soft irregular edge: real hairlines are not ruled lines.
-            const j = jitter[Math.floor(((c.az + 180) / 360) * 63) % jitter.length] * 1.4;
+            // A soft irregular edge: real hairlines are not ruled lines. (Eased between its 64 values round the head:
+            // taken one per sector it stepped from sector to sector, square notches of skin cut into the hairline.)
+            const at = ((c.az + 180) / 360) * 64, k0 = Math.floor(at), f0 = at - k0, e0 = f0 * f0 * (3 - 2 * f0);
+            const j = (jitter[((k0 % 64) + 64) % 64] * (1 - e0) + jitter[(((k0 + 1) % 64) + 64) % 64] * e0) * 1.4;
             let f = c.el - hairlineAt(c.az, hair.hairline) + j;
+            // The sideburns: a strip of scalp in front of the ear, from the hair over it down toward the ear's middle
+            // (a man's to it, wider; a woman's shorter and fine). Without them the hair stopped over the ear and bare
+            // skin ran down in front of it.
+            // (Only for the scalp's paint, `burns`: long locks rooted there swept back over the ear, and the cap cut it
+            // in chunks.)
+            const p = H.P(v), side = Math.abs(p[0] - H.center[0]);
+            if (burns && side > H.radii[0] * 0.6 && Number.isFinite(H.earFront)) {
+                const g = Math.max(0, Math.min(1, H.gender || 0)), S = H.scale || 1, w = (0.008 + 0.006 * g) * S;
+                const dz = p[2] - H.earFront, low = H.earTop + (((H.earTop + H.earBottom) / 2) - H.earTop) * (0.35 + 0.65 * g);
+                const sb = Math.min(dz, w - dz, p[1] - low) / (0.003 * S) * 3;
+                f = Math.max(f, Math.min(sb, 6));
+            }
             if (zone) f = Math.min(f, zone(c, v));
             return f;
         };
@@ -869,15 +884,39 @@
     }
     /** From a scalp root over the head to `tie`, lying on the scalp. */
     function gather(H, root, tie, layer, steps) {
-        const da = dirOf(H, root), db = dirOf(H, tie);
+        const da = dirOf(H, root), db = dirOf(H, tie), surface = scalpSurface(H);
         const pts = [];
         for (let i = 0; i <= steps; i++) {
             const d = slerpDir(da, db, i / steps);
+            // Rising off the scalp from its root (laid at its full height from the start, a hairline's roots stood off
+            // the skin as a row of points).
+            const lift = layer * (0.3 + 0.7 * smooth(0, 0.3, i / steps));
             let p = add(H.center, [d[0] * H.radii[0], d[1] * H.radii[1], d[2] * H.radii[2]]);
-            for (let k = 0; k < 3; k++) { const s = H.surface(p); if (!Number.isFinite(s.d)) break; p = add(p, mul(s.n, layer - s.d)); }
+            for (let k = 0; k < 3; k++) { const s = surface(p); if (!Number.isFinite(s.d)) break; p = add(p, mul(s.n, lift - s.d)); }
             pts.push(p);
         }
         return pts;
+    }
+
+    /**
+     * The scalp without the ears: like H.surface, the signed distance off the nearest point, but over the head's
+     * points that are not ear. Hair laid over the scalp (swept to a tie) passes behind the ears against the head; over
+     * the nearest point of all it was lifted over each ear, a centimetre off the side of the head.
+     */
+    function scalpSurface(H) {
+        if (H._scalpSurface) return H._scalpSurface;
+        const cell = Math.max(0.012, H.radii[1] * 0.18), grid = new Map(), key = (x, y, z) => ((x + 1024) * 2048 + (y + 1024)) * 2048 + (z + 1024);
+        for (const v of H.headVerts) {
+            if (H.ears[v] || H.earCore[v] || (H.normals[v * 3] === 0 && H.normals[v * 3 + 1] === 0 && H.normals[v * 3 + 2] === 0)) continue;
+            const q = H.P(v), k = key(Math.floor(q[0] / cell), Math.floor(q[1] / cell), Math.floor(q[2] / cell));
+            let l = grid.get(k); if (!l) grid.set(k, l = []); l.push(v);
+        }
+        const nearest = (p, reach) => { const cx = Math.floor(p[0] / cell), cy = Math.floor(p[1] / cell), cz = Math.floor(p[2] / cell); let best = -1, bd = Infinity;
+            for (let a = -reach; a <= reach; a++) for (let b = -reach; b <= reach; b++) for (let c = -reach; c <= reach; c++) { const l = grid.get(key(cx + a, cy + b, cz + c)); if (!l) continue;
+                for (const v of l) { const q = H.P(v), d = (q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2 + (q[2] - p[2]) ** 2; if (d < bd) { bd = d; best = v; } } }
+            return best < 0 && reach < 2 ? nearest(p, reach + 1) : best; };
+        return (H._scalpSurface = p => { const v = nearest(p, 1); if (v < 0) return H.surface(p);
+            const n3 = [H.normals[v * 3], H.normals[v * 3 + 1], H.normals[v * 3 + 2]]; return { d: dot(sub(p, H.P(v)), n3), v, n: n3, p: H.P(v) }; });
     }
 
     // ── comb directions ────────────────────────────────────────────────────
@@ -1024,13 +1063,18 @@
     }
 
     function buildCap(H, hair, m, layer, ramp) {
+        // (No sideburns in the cap itself: cut from the head's triangles, a strip that narrow came out in straight-sided
+        // chunks. They are in the scalp's paint, which can be soft.)
         const surf = cutSurface(H, scalpField(H, hair, layer.zone));
         const soft = 10;
         // Its edge runs out through the strand picture toward the tips, where only scattered strands are
         // left, so the hairline breaks up into single hairs over the scalp painted under it, never a cut
         // edge; its color is the locks' own middle, so no darker scalp shows between them.
         // Light hair shows the cap between its locks: there its shade is the locks' own, so no darker patches show.
-        addShell(m, surf, i => layer.thickness * smooth(0, soft, surf.val[i]), () => ramp(ramp.light > 0.3 ? 0.6 : 0.4, ramp.light > 0.3 ? 1 : 0.97, false),
+        // (Never down onto the skin: thinning to nothing at its edge it lay on the skin there, and the skin showed through
+        // it in squares along the hairline.)
+        const least = 0.0006 * (H.scale || 1);
+        addShell(m, surf, i => Math.max(least, layer.thickness * smooth(0, soft, surf.val[i])), () => ramp(ramp.light > 0.3 ? 0.6 : 0.4, ramp.light > 0.3 ? 1 : 0.97, false),
             i => [0.125 + 0.06 * Math.sin((surf.pos[i][0] + surf.pos[i][2]) * 260), 0.02 + 0.62 * Math.pow(1 - smooth(0, soft * 0.5, surf.val[i]), 2)]);
         return surf;
     }
@@ -1298,9 +1342,12 @@
             // The tail's own line: out from the head, then down.
             // A tie at the back sends its tail out and down; one at the side mostly down.
             const side = Math.abs(tie.n[0]);
-            const out = norm(add(add(mul(tie.n, 0.7 - 0.35 * side), mul(AXIS.down, 0.5 + 0.6 * side)), mul(AXIS.back, 0.2 * side)));
+            // (A tie at the side sent its tail a third outward, two tails splayed off the head: now mostly down.)
+            const out = norm(add(add(mul(tie.n, 0.7 - 0.55 * side), mul(AXIS.down, 0.5 + 0.8 * side)), mul(AXIS.back, 0.15 * side)));
             const steps = 14, seg = layer.length / steps;
-            const spine = [add(tie.p, mul(tie.n, layer.radius * 0.4))];
+            // (Starting within the hair gathered at the tie, so the tail grows out of it: from just off the tie it hung
+            // beside the gathered hair as a separate piece.)
+            const spine = [add(tie.p, mul(tie.n, -layer.radius * 0.15))];
             let d = out;
             for (let i = 1; i <= steps; i++) {
                 const t = i / steps;
@@ -1310,7 +1357,7 @@
                 spine.push(p);
                 d = norm(sub(p, spine[i - 1]));
             }
-            const radius = t => layer.radius * (0.55 + 0.6 * Math.sin(Math.min(1, t * 2.2 + 0.2) * Math.PI * 0.8)) * (1 - 0.7 * t);
+            const radius = t => layer.radius * (0.8 + 0.4 * Math.sin(Math.min(1, t * 2.2 + 0.2) * Math.PI * 0.8)) * (1 - 0.7 * t);
             const count = Math.round(80*H.budget*hair.density);
             for (let k = 0; k < count; k++) {
                 const ang = rand() * Math.PI * 2, f = Math.sqrt(rand());
@@ -1336,7 +1383,7 @@
         const count=Math.round((waving?64:92)*(.65+.35*H.budget)*(.75+.25*hair.density)),guides=[];
         const endY=layer.end==='chin'?H.chin[1]+(layer.wavy?-.035:.01)*S-.045*S*(hair.length-1):layer.short?H.earBottom-.045*S*hair.length:H.shoulderY-.18*S*hair.length;
         const Query=root.RRCharacterOutfitTransfer||(typeof require==='function'?require('./CharacterOutfitTransfer.js'):null);
-        if(Query&&!H.hairSolid)H.hairSolid=Query.triangleGrid(H.S,H.pack.body.index.map(i=>H.pack.body.source[i]),.035*S);
+        if(Query&&!H.hairSolid)H.hairSolid=Query.triangleGrid(H.S,solidFaces(H),.035*S);
         const clear=p=>{
             for(let i=0;i<2;i++){const s=H.surface(p);if(Number.isFinite(s.d)&&s.d<.007*S)p=add(p,mul(s.n,.007*S-s.d));}
             // A very full bust can engulf a whole front guide, beyond the local nearest-vertex query.
@@ -1577,10 +1624,15 @@
     /** `open` false: the zone runs right up to the lips (the skin under a beard), not round an open mouth. */
     function facialField(H, style, open = true) {
         const rx = H.radii[0];
-        const noseBase = mix(H.lipTop, H.noseTip[1], 0.55);
+        // (A head of its own measures where its nose meets the lip, `noseBase`: RRCharacterHeadSwap's stand-in.)
+        const noseBase = H.pack && Number.isFinite(H.pack.noseBase) ? H.pack.noseBase : mix(H.lipTop, H.noseTip[1], 0.55);
         const mouthY = (H.lipTop + H.lipBottom) / 2;
         const lipH = Math.max(0.004, (H.lipTop - H.lipBottom) / 2);
-        const lipW = H.lipHalf * 1.12;
+        // (A head of its own, its lips measured to their corners, a scan's: the moustache's ends at the corners, its
+        // lower edge over the upper lip's red, as MakeHuman's lips' measure put them; at its own width and over the lip's
+        // top a moustache ran on past the mouth and stood clear of the lip, a band.)
+        const ownHead = !!(H.pack && Number.isFinite(H.pack.noseBase));
+        const lipW = H.lipHalf * (ownHead ? 1.0 : 1.12);
         return v => {
             const p = H.P(v);
             if (H.ears[v] || H.earCore[v]) return -10;
@@ -1615,9 +1667,11 @@
             // A mustache's shape: under the nose its top follows the nostrils down toward the mouth's corners,
             // and its ends round off past them, so it is never a rectangle.
             const mx2 = Math.min(1.3, x / (lipW * 1.15));
-            const mustacheTop = noseBase - (noseBase - H.lipTop) * 0.55 * mx2 * mx2, mustacheLow = H.lipTop + lipH * 0.05 - lipH * 0.6 * smooth(0.7, 1.1, mx2);
+            const mustacheTop = noseBase - (noseBase - H.lipTop) * 0.55 * mx2 * mx2, mustacheLow = (ownHead ? H.lipTop - (H.lipTop - mouthY) * 0.35 : H.lipTop + lipH * 0.05) - lipH * 0.6 * smooth(0.7, 1.1, mx2);
             const mustacheBand = Math.min((mustacheTop - p[1]) / H.radii[1] * 60, (p[1] - mustacheLow) / H.radii[1] * 60, (lipW * 1.15 - x) / rx * 60 + (1 - mx2 * mx2) * 2);
-            const chinZone = (lipW * 1.4 - x) / rx * 60;
+            // (On a head of its own, narrower and drawn in toward the chin: at its full width straight down, a goatee
+            // came out a box out to the jaw's corners.)
+            const chinZone = ((ownHead ? lipW * 1.25 * (1 - 0.35 * smooth(mouthY, H.chin[1] - 0.01 * H.scale, p[1])) : lipW * 1.4) - x) / rx * 60;
             switch (style) {
                 case 'soulPatch': f = Math.min(f, (lipW * 0.5 - x) / rx * 60, (H.lipBottom - 0.002 * H.scale - p[1]) / H.radii[1] * 60, (p[1] - (H.chin[1] + 0.012 * H.scale)) / H.radii[1] * 60); break;
                 case 'anchorBeard': f = Math.max(mustacheBand, Math.min(f, (lipW * 1.5 - x) / rx * 60, (H.lipBottom - p[1]) / H.radii[1] * 60, (H.chin[1] + 0.03 * H.scale + x * 0.25 - p[1]) / H.radii[1] * 60)); break;
@@ -1741,7 +1795,18 @@
         // and some catch the light, so the beard is never one flat dark.
         const long = { longBeard: 0.16, wizardBeard: 0.32, braidedBeard: 0.12, fullBeard: 0.05 }[f.style];
         const mustache = ['mustache', 'handlebar', 'walrus', 'horseshoe', 'goatee', 'fullBeard', 'longBeard', 'wizardBeard', 'braidedBeard', 'shortBeard', 'anchorBeard', 'chevron'].includes(f.style);
-        const roots = scatter(surf, Math.round(Math.min(long ? 1500 : 1700, surf.index.length / 3 * 2.2) * H.budget), rand);
+        // (Counted in MakeHuman's own triangles: on a finer head of its own, RRCharacterHeadSwap's stand-in, each of its
+        // triangles by its area against MakeHuman's there, `hairTriArea`; counted one by one a moustache came out a slab.)
+        let tris = surf.index.length / 3;
+        if (H.pack && typeof H.pack.hairTriArea === 'function') {
+            tris = 0;
+            for (let t = 0; t < surf.index.length; t += 3) {
+                const a = surf.pos[surf.index[t]], b = surf.pos[surf.index[t + 1]], c = surf.pos[surf.index[t + 2]];
+                const ar = len(cross(sub(b, a), sub(c, a))) / 2, ref = H.pack.hairTriArea([(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3]);
+                tris += ref > 0 ? Math.min(1, ar / ref) : 1;
+            }
+        }
+        const roots = scatter(surf, Math.round(Math.min(long ? 1500 : 1700, tris * 2.2) * H.budget), rand);
         for (const r of roots) {
             if (r.f < 0.3) continue;
             // Toward the beard's edge the hairs grow sparser, so it thins into the skin.
@@ -1799,7 +1864,12 @@
                     const x = startX + side * (H.lipHalf * 1.6 * t + 0.012 * S * Math.sin(t * Math.PI * 0.9) * t);
                     const y = H.lipTop + 0.003 * S - 0.006 * S * Math.sin(t * Math.PI * 0.6) + 0.02 * S * smooth(0.6, 1, t);
                     const z = H.lipFront + 0.004 * S - 0.012 * S * t * t;
-                    pts.push([x, y, z]);
+                    // Over the skin, a little off it, all the way to the tip: by the curve alone, past the mouth the tips
+                    // left the cheek, which curves back further, and stood out into the air.
+                    const v = H.nearest([x, y, z]);
+                    if (v >= 0) { const q = H.P(v), nv = [H.normals[v * 3], H.normals[v * 3 + 1], H.normals[v * 3 + 2]], off = (0.004 - 0.0015 * t) * S;
+                        pts.push([q[0] + nv[0] * off, y, q[2] + nv[2] * off]); }
+                    else pts.push([x, y, z]);
                 }
                 addTube(m, pts, t => 0.0045 * S * (1 - 0.8 * t) * (0.8 + 0.4 * V), () => ramp(0.4, 0.95, false), 6);
             }
@@ -2024,13 +2094,15 @@
             const nearestSkin = p => { let best = skin[0], d = Infinity; for (const v of near) { const e = (H.S[v * 3] - p[0]) ** 2 + (H.S[v * 3 + 1] - p[1]) ** 2 + (H.S[v * 3 + 2] - p[2]) ** 2; if (e < d) { d = e; best = v; } } return best; };
             // Three segments resolve these short quadratic human lashes to
             // well below a close-up pixel, reducing duplicated blink deltas.
-            const g = H.gender || 0, count = up ? Math.round(own ? 96 - 40 * g : 130) : own ? Math.round(84 - 34 * g) : 22, length = (up ? 0.0048 : own ? 0.0026 : 0.0016) * (1 - 0.22 * g) * (own ? 0.86 - 0.14 * g : 1), width = (up ? 0.00014 : own ? 0.00007 : 0.00008) * (own ? 1 - 0.25 * g : 1), curl = up ? (own ? 0.45 : 0.62) : 0, SEGMENTS = own ? 3 : 4;
+            const g = H.gender || 0, count = up ? Math.round(own ? 96 - 40 * g : 130) : own ? Math.round(84 - 34 * g) : 22, length = (up ? 0.0048 : own ? 0.0034 : 0.0016) * (1 - 0.22 * g) * (own ? 0.86 - 0.14 * g : 1), width = (up ? 0.00014 : own ? 0.00007 : 0.00008) * (own ? 1 - 0.25 * g : 1), curl = up ? (own ? 0.45 : 0.62) : 0, SEGMENTS = own ? 3 : 4;
             // The lash line: where they root they crowd into one soft dark edge along the lid, which is most of what reads at a distance.
             if (up) {
                 const SEG = 22, start = m.pos.length / 3;
                 for (let j = 0; j <= SEG; j++) {
                     const t = j / SEG, p = rootAt(own ? t * 0.93 : t), rl = Math.hypot(p[0] - C[side][0], p[1] - C[side][1]) || 1e-6, o = [(p[0] - C[side][0]) / rl, (p[1] - C[side][1]) / rl, 0], w = 0.00075 * (own ? 1.15 - 0.45 * g : 1) * Math.sin(t * Math.PI) ** 0.5 + 0.00005;
-                    const a = seat([p[0] + o[0] * 0.0002, p[1] + o[1] * 0.0002, p[2]], 0.00018), b = seat([p[0] + o[0] * (0.0002 + w), p[1] + o[1] * (0.0002 + w), p[2]], 0.00018), v0 = nearestSkin(a.p);
+                    // (On a head's own lid the band leans forward with the lid's front, which rises from its edge toward the
+                    // viewer: straight up it ran inside the lid.)
+                    const a = seat([p[0] + o[0] * 0.0002, p[1] + o[1] * 0.0002, p[2]], 0.00018), b = seat([p[0] + o[0] * (0.0002 + w), p[1] + o[1] * (0.0002 + w), p[2] + (own ? w * 1.2 : 0)], 0.00018), v0 = nearestSkin(a.p);
                     pushVert(m, a.p, a.n, col, [0, 0]); pushVert(m, b.p, b.n, col, [1, 1]); source.push(v0, v0);
                     if (j) { const q = start + (j - 1) * 2; m.idx.push(q, q + 1, q + 3, q, q + 3, q + 2); }
                 }
@@ -2046,7 +2118,7 @@
                 const rl = Math.hypot(R[0] - C[side][0], R[1] - C[side][1]) || 1e-6, fan = [(R[0] - C[side][0]) / rl, (R[1] - C[side][1]) / rl, 0];
                 // (On a head's own lid they fan less at the corners: straight out from the eye's middle there, they lie across the eyeball.)
                 const radial = own ? (up ? norm([fan[0] * 0.5, Math.max(0.65, Math.abs(fan[1])), 0]) : norm([fan[0] * 1.1 + side * 0.25, -Math.max(0.5, Math.abs(fan[1])), 0])) : fan;
-                const D = own ? norm(add(outAt(along), mul(radial, 0.32))) : up ? norm([radial[0] * 0.28, radial[1] * 0.28, 0.96]) : norm([radial[0] * 0.9, radial[1] * 0.9, 0.42]), L = length * (0.62 + 0.38 * Math.exp(-(((along - 0.36) / 0.3) ** 2))) * (own && !up ? 0.45 + 0.75 * rnd() : 0.9 + 0.18 * rnd());
+                const D = own ? norm(add(outAt(along), mul(radial, 0.32))) : up ? norm([radial[0] * 0.28, radial[1] * 0.28, 0.96]) : norm([radial[0] * 0.9, radial[1] * 0.9, 0.42]), L = length * (0.62 + 0.38 * Math.exp(-(((along - 0.36) / 0.3) ** 2))) * (own && !up ? 0.6 + 0.5 * rnd() : 0.9 + 0.18 * rnd());
                 const group = rootAt((Math.floor(k / 3) + 0.5) * 3 / count), root = nearestSkin(R), base2 = m.pos.length / 3;
                 for (let j = 0; j <= SEGMENTS; j++) {
                     const t = j / SEGMENTS, w = width * (own ? 1.6 : 1) * (1 - t) ** (own ? 1.1 : 0.7) + 0.00002;
@@ -2054,8 +2126,8 @@
                     // (Never down into the skin: a lash that dips under it reads as a stray dot.)
                     const under = H.surface(c);
                     if (!own && Number.isFinite(under.d) && under.d < 0.0002 && under.d > -0.01) c = add(c, mul(under.n, 0.0002 - under.d));
-                    pushVert(m, [c[0] - T[0] * w, c[1] - T[1] * w, c[2] - T[2] * w], D, up ? col : soft, [0, t]);
-                    pushVert(m, [c[0] + T[0] * w, c[1] + T[1] * w, c[2] + T[2] * w], D, up ? col : soft, [1, t]);
+                    pushVert(m, [c[0] - T[0] * w, c[1] - T[1] * w, c[2] - T[2] * w], D, up || own ? col : soft, [0, t]);
+                    pushVert(m, [c[0] + T[0] * w, c[1] + T[1] * w, c[2] + T[2] * w], D, up || own ? col : soft, [1, t]);
                     source.push(root, root);
                     if (j) { const a = base2 + (j - 1) * 2; m.idx.push(a, a + 1, a + 3, a, a + 3, a + 2); }
                 }
@@ -2278,9 +2350,18 @@
     /** Fit finished card corners to the actual surface, including broad faces
      * whose vertices may be far from the lock. The strand generator's cheaper
      * vertex query still handles its many intermediate path samples. */
+    /**
+     * The body's triangles (by point) that hair is kept out of. A head of its own (RRCharacterHeadSwap's stand-in) gives a
+     * coarser copy of itself for this (`hairSolidFaces`): its fine scan triangles made each test long.
+     */
+    function solidFaces(H) {
+        if (H._solidFaces) return H._solidFaces;
+        return (H._solidFaces = H.pack.hairSolidFaces || H.pack.body.index.map(i => H.pack.body.source[i]));
+    }
+
     function clearBody(H, mesh) {
         const queries = root.RRCharacterOutfitTransfer || (typeof require === 'function' ? require('./CharacterOutfitTransfer.js') : null);
-        const faces = H.pack.body.index.map(i => H.pack.body.source[i]);
+        const faces = solidFaces(H);
         const solid = H.hairSolid || (queries ? queries.triangleGrid(H.S, faces, 0.035 * H.scale) : null);
         const gap = 0.003 * H.scale;
         for (let pass = 0; pass < 2; pass++) for (let i = 0; i < mesh.pos.length; i += 3) {

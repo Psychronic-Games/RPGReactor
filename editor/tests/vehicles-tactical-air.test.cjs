@@ -115,6 +115,52 @@ test('reach to and from a flyer is the distance in three dimensions; a blow from
     assert.ok(across > 12 ? !cells.some(c => c.x === rc.x && c.y === rc.y) : cells.some(c => c.x === rc.x && c.y === rc.y), 'the raider ' + across + ' away');
 });
 
+test('a flyer turns in the air: Left and Right turn its body over the ground below, and the shuttle is drawn that way', () => {
+    // The owner, 2026-11-29: the shuttle always faced the same way. Its turn was asked of the ground under it, which
+    // a body held in the air never fitted.
+    const w = world(), fight = begin(w), p = w.$gamePlayer, e = w.vehicle(31), G = w.G, unit = leadOf(w, fight);
+    const h0 = G.heightOf(p), step = w.F.FLY_STEP;
+    const to = fight.moveCells().find(cell => cell.x === p.x && cell.y === p.y && Math.abs(cell.h - (h0 + step * 2)) < 0.5);
+    assert.ok(to, 'two flying steps up where it is');
+    assert.equal(fight.commandMoveTo(to.x, to.y, to.h, true), true);
+    w.run(600, () => fight._act && fight._act.stage === 'command');
+    for (const d of [2, 4, 8, 6]) {
+        assert.equal(fight.commandFace(d), true, 'turned to ' + d);
+        w.run(40);
+        assert.equal(p.direction(), d);
+        const yaw = { 8: 0, 6: Math.PI / 2, 2: Math.PI, 4: Math.PI * 1.5 }[d];
+        assert.ok(Math.abs(Math.atan2(Math.sin(e._rrYaw - yaw), Math.cos(e._rrYaw - yaw))) < 0.05, 'the shuttle drawn facing ' + d + ': ' + e._rrYaw);
+    }
+});
+
+test('a blow from beside aimed at the ground under a flyer does not reach the flyer or its craft', () => {
+    // The owner, 2026-11-29: enemies struck the shuttle in melee while it flew well off the ground.
+    const w = world(), fight = begin(w), p = w.$gamePlayer, G = w.G, unit = leadOf(w, fight), F = w.F;
+    const raider = fight.units({ team: 'enemy' })[0], rc = fight.character(raider), foot = F.footprint(unit);
+    // Under the hull, beside the rider's own cell (where a vehicle is struck): the ground there is free while it flies.
+    const under = { x: p.x, y: p.y };
+    w.Game_CharacterBase.prototype.locate.call(rc, p.x, p.y + foot.oy + foot.h);
+    const attack = fight.battler(raider).attackSkillId();
+    assert.ok(F.tactics(fight.battler(raider), w.$dataSkills[attack]).max < 2, 'the raider strikes in melee');
+    const hits = () => fight.targetsOf(raider, 'skill', attack, under.x, under.y).filter(t => t === unit || t.vehicle).length;
+    p._rrTacFly = p._reactorGround = G.heightOf(rc);
+    assert.ok(hits() > 0, 'at the raider\'s own height the flyer\'s body is struck');
+    p._rrTacFly = p._reactorGround = G.heightOf(rc) + 6;
+    w.run(2);
+    assert.equal(hits(), 0, 'six up: neither the rider nor the shuttle');
+});
+
+test('the shuttle\'s attack in a battle on the grid is played from its gun muzzles, ahead of its middle, in turn', () => {
+    // The owner, 2026-11-29: no shot was seen leaving the shuttle (the stage had no character for the vehicle's own attack).
+    const w = world(), fight = begin(w), e = w.vehicle(31), C = w.V.Combat;
+    const a = C.muzzleWorld(e, {}), b = C.muzzleWorld(e, {});
+    assert.ok(a && b, 'a point for each muzzle');
+    const yaw = e._rrYaw, ahead = p => (p.x - e._realX) * Math.sin(yaw) - (p.y - e._realY) * Math.cos(yaw);
+    assert.ok(ahead(a) > 0.5 && ahead(b) > 0.5, 'ahead of its middle: ' + ahead(a).toFixed(2));
+    assert.ok(Math.hypot(a.x - b.x, a.y - b.y) > 0.1, 'the two muzzles in turn');
+    assert.ok(a.z > w.G.heightOf(w.$gamePlayer), 'over the ground it flies at');
+});
+
 test('after the battle the craft flies on from the height it was left at', () => {
     const w = world(), fight = begin(w), p = w.$gamePlayer, G = w.G;
     const h0 = G.heightOf(p), step = w.F.FLY_STEP;

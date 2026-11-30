@@ -202,7 +202,15 @@
                 for (const v of ids) if (Math.hypot(S[v * 3] - at[0], S[v * 3 + 1] - at[1], S[v * 3 + 2] - at[2]) < 0.03) outfit.hidden.add(v);
             }
         }
-        const headHidden = HeadMesh?.applies(r) && !r.outfit.some(item => FACE_COVERS.has(item.id)) ? HeadMesh.hidden(r) : null;
+        // The human head (RRCharacterHeadSwap): a whole head of our own in place of MakeHuman's, its data with the body's
+        // (`RR_HEAD_SWAP` false: MakeHuman's head with RR's head mesh, as before; a data object: that data).
+        const swapOn = (() => {
+            if (root.RR_HEAD_SWAP === false) return null;
+            const Swap = root.RRCharacterHeadSwap || (typeof require === 'function' ? (() => { try { return require('./CharacterHeadSwap.js'); } catch (_) { return null; } })() : null);
+            const data = Swap ? (root.RR_HEAD_SWAP || Swap.dataFor(pack)) : null;
+            return data && Swap.active(r, data) ? { Swap, data } : null;
+        })();
+        const headHidden = !swapOn && HeadMesh?.applies(r) && !r.outfit.some(item => FACE_COVERS.has(item.id)) ? HeadMesh.hidden(r) : null;
         if (outfit.hidden.size || mer || cen || headHidden || (modHidden && modHidden.size)) {
             const keep = [];
             const src = pack.body.source, I = body.index;
@@ -232,9 +240,12 @@
         const artPictures = art.some(l => l.motif === 'picture') && o.bodyArtPictures ? o.bodyArtPictures : null;
         const artDetail = art.length && !o.static && skinSize >= 512 ? { size: skinSize } : null;
         const artKey = art.length ? [art, artDetail, art.filter(l => l.motif === 'picture').map(l => l.picture + ':' + !!(artPictures && (artPictures.get ? artPictures.get(l.picture) : artPictures[l.picture])))] : 0;
-        const skinKey = textureKey('skin', [r.skin, r.skinPattern, skinSize, beard, anatomy, bodyHair, earHoles, scalp, Skin.ageStep(r.age), facial, artKey, !!headHidden]);
+        // Photo detail over the painted skin (RRCharacterSkin's maps, on the body's own charts): a test while it is judged,
+        // `photoDetail` or the global RR_SKIN_DETAIL.
+        const photoDetail = (o.photoDetail || root.RR_SKIN_DETAIL) && !o.static ? { age: r.age, gender: r.gender, strength: Number.isFinite(o.photoDetail) ? o.photoDetail : Number.isFinite(root.RR_SKIN_DETAIL) ? root.RR_SKIN_DETAIL : 1 } : null;
+        const skinKey = textureKey('skin', [r.skin, r.skinPattern, skinSize, beard, anatomy, bodyHair, earHoles, scalp, Skin.ageStep(r.age), facial, artKey, !!headHidden, photoDetail]);
         if (cache.skinKey !== skinKey) {
-            const args = { skin: r.skin, pattern: r.skinPattern, options: { size: skinSize, beard, anatomy, bodyHair, earHoles, scalp, age: Skin.ageStep(r.age), facial, noLips: !!headHidden, ...(art.length ? { bodyArt: art, bodyArtPictures: artPictures, detail: artDetail } : {}) } };
+            const args = { skin: r.skin, pattern: r.skinPattern, options: { size: skinSize, beard, anatomy, bodyHair, earHoles, scalp, age: Skin.ageStep(r.age), facial, noLips: !!headHidden, ...(photoDetail ? { photoDetail } : {}), ...(art.length ? { bodyArt: art, bodyArtPictures: artPictures, detail: artDetail } : {}) } };
             // A painter off the page (the builder's worker) answers later; until then the last skin stays.
             const painted = o.paintSkin ? o.paintSkin(skinKey, args) : Skin.paint(pack, args.skin, args.pattern, args.options);
             if (painted) { cache.skin = painted; cache.skinKey = skinKey; }
@@ -310,8 +321,9 @@
         let mouthFit = null;
         if (headSkin && eyes) { HeadMesh.sphereEyes(eyes, headSkin, r, pack, built.shaped); built.parts[1] = eyes; }
         if (headSkin) { parts.push(headSkin, HeadMesh.lidPart(headSkin)); if (headSkin.normalTexture === 'face-detail.png') textures['face-detail.png'] = HeadMesh.detailTexture(); }
-        // The lips: their own patch and picture, for every humanoid. Left out where a mask or a muzzle hides the mouth.
-        if (!Expressions?.mouthCovered?.(pack, outfit.hidden) && !o.noLips) {
+        // The lips: their own patch and picture, for every humanoid. Left out where a mask or a muzzle hides the mouth,
+        // and on a head of its own (RRCharacterHeadSwap), which paints its own.
+        if (!Expressions?.mouthCovered?.(pack, outfit.hidden) && !o.noLips && !swapOn) {
             // (The pictures' default under test, as the outfit's and the skin's: tests/helpers/small-pictures.cjs.)
             const size = o.static ? 256 : globalThis.RR_DEFAULT_PICTURES?.picture || (o.quality === 'save' ? 1024 : 768), lipColor = r.skinPattern?.lips || '';
             const fit = headSkin ? HeadMesh.lipFit(pack, built.shaped, r, headSkin) : Detail.lipFit(pack, built.shaped), lipKey = textureKey('lips', [r.skin, lipColor, size, fit && fit.up.join(), fit && fit.low.join(), fit && fit.bend.toFixed(2)]);
@@ -356,9 +368,19 @@
         // Under a soft cap (a beanie) the hair stays: flatter, pressed under the cap and out below its brim, never through it.
         const capped = !!(outfit.caps && outfit.caps.length) && hairRecipe.style !== 'bald';
         if (capped) hairRecipe = Object.assign({}, hairRecipe, { volume: Math.min(hairRecipe.volume ?? 0.5, 0.3) });
-        const hair = Hair.build(pack, built, hairRecipe, { seed: r.seed, skin: r.skin, budget: o.hairBudget, gender: r.gender, outfitParts: outfit.parts, lashRim: headSkin ? HeadMesh.lashRim(headSkin, r) : null });
-        if (headSkin) { const at = hair.findIndex(p => p.name === 'Brows'); if (at >= 0) hair[at] = HeadMesh.browPart(headSkin, hair[at], r, Hair.BROW_BOX); }
-        if (capped) capHair(built, outfit, hair.filter(p => /^Hair\b/.test(p.name)));
+        // A head of our own (RRCharacterHeadSwap, a test: RR_HEAD_SWAP): placed before the hair, whose lashes grow on its lids.
+        const headSwap = (() => {
+            if (!swapOn) return null;
+            const state = swapOn.Swap.prepare(pack, built, r, Body, swapOn.data);
+            return state ? { Swap: swapOn.Swap, state } : null;
+        })();
+        // (On a swapped head, grown on that head itself: its stand-in, RRCharacterHeadSwap.)
+        const grownOn = headSwap && headSwap.state.stand;
+        const hair = Hair.build(grownOn ? grownOn.pack : pack, grownOn ? grownOn.built : built, hairRecipe, { seed: r.seed, skin: r.skin, budget: o.hairBudget, gender: r.gender, outfitParts: outfit.parts, lashRim: headSwap ? headSwap.state.lashRim : headSkin ? HeadMesh.lashRim(headSkin, r) : null });
+        if (grownOn) for (const p of hair) p.grownOnHead = true;
+        if (headSkin && !grownOn) { const at = hair.findIndex(p => p.name === 'Brows'); if (at >= 0) hair[at] = HeadMesh.browPart(headSkin, hair[at], r, Hair.BROW_BOX); }
+        // (On a head of our own the cap is carried onto it after this, and the hair already grows there: pressed after.)
+        if (capped && !headSwap) capHair(built, outfit, hair.filter(p => /^Hair\b/.test(p.name)));
         if (mer && r.merfolk.wetHair) Merfolk.wetHair(hair);
         if (hair.some(p => p.texture === 'lashes.png')) textures['lashes.png'] = cache.lashes || (cache.lashes = Hair.lashTexture(128));
         if (hair.some(p => p.texture === 'hair.png')) textures['hair.png'] = cache.hairStrands || (cache.hairStrands = Hair.hairTexture(256));
@@ -480,6 +502,15 @@
         }
         Object.assign(textures,props.textures);
         parts.push(...outfit.parts, ...hair, ...props.parts, ...features.parts);
+        // A head of our own from the neck up (RRCharacterHeadSwap, a test while it is judged: RR_HEAD_SWAP holds the head).
+        // (The skin the outfit hides, which hides this head's skin over it too.)
+        if (headSwap) { headSwap.state.hidden = outfit.hidden; headSwap.Swap.finish(headSwap.state, parts, textures, Hair); }
+        // The cap as carried (a carried part is a copy sharing its triangles, `index`, with the one built), the hair under it.
+        if (headSwap && capped) {
+            const carried = q => parts.find(p => p.index === q.index && p.name === q.name) || q;
+            const caps = outfit.caps.map(c => c.part ? Object.assign({}, c, { part: carried(c.part), positions: carried(c.part).positions }) : c);
+            capHair(built, { caps, parts: parts.filter(p => p.fabricRefs || p.sewnRefs) }, parts.filter(p => /^Hair\b/.test(p.name)));
+        }
         const bones = built.bones.concat(features.bones.map(b => ({ ...b })));
         // Merfolk hook: the leg bones carry no skin; what they held, the hips hold.
         // Before the soft tissue: skin and tail then share the same bindings along the cut.
