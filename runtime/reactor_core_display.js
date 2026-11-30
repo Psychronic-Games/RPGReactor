@@ -1741,10 +1741,18 @@ Tilemap.prototype._addSpot = function(startX, startY, x, y) {
     const shadowBits = this._readMapData(mx, my, 4);
     const upperTileId1 = this._readMapData(mx, my - 1, 1);
 
-    // (Turned tiles: the cell's orientations go with its tiles; 0 on a map that has none.)
+    /*
+     * Turned tiles: the tile about to be painted is announced on the tilemap (`_rrSpotFlip`) for
+     * _addNormalTile to read, rather than passed down as an argument. The hooks in between are the
+     * ones plugins wrap (VisuMZ_0_CoreEngine's _addSpotTile passes on three arguments, no more), and
+     * a value on the tilemap reaches _addNormalTile through any wrapper that calls on.
+     */
     const turned = this._rrTileFlips !== null && this._rrTileFlips !== undefined;
-    this._addSpotTile(tileId0, dx, dy, turned ? this._rrReadTileFlip(mx, my, 0) : 0);
-    this._addSpotTile(tileId1, dx, dy, turned ? this._rrReadTileFlip(mx, my, 1) : 0);
+    if (turned) this._rrSpotFlip = this._rrReadTileFlip(mx, my, 0);
+    this._addSpotTile(tileId0, dx, dy);
+    if (turned) this._rrSpotFlip = this._rrReadTileFlip(mx, my, 1);
+    this._addSpotTile(tileId1, dx, dy);
+    if (turned) this._rrSpotFlip = 0;
     this._addShadow(this._lowerLayer, shadowBits, dx, dy);
     if (this._isTableTile(upperTileId1) && !this._isTableTile(tileId1)) {
         if (!Tilemap.isShadowingTile(tileId0)) {
@@ -1752,28 +1760,34 @@ Tilemap.prototype._addSpot = function(startX, startY, x, y) {
         }
     }
     if (this._isOverpassPosition(mx, my)) {
-        this._addTile(this._upperLayer, tileId2, dx, dy, turned ? this._rrReadTileFlip(mx, my, 2) : 0);
-        this._addTile(this._upperLayer, tileId3, dx, dy, turned ? this._rrReadTileFlip(mx, my, 3) : 0);
+        if (turned) this._rrSpotFlip = this._rrReadTileFlip(mx, my, 2);
+        this._addTile(this._upperLayer, tileId2, dx, dy);
+        if (turned) this._rrSpotFlip = this._rrReadTileFlip(mx, my, 3);
+        this._addTile(this._upperLayer, tileId3, dx, dy);
     } else {
-        this._addSpotTile(tileId2, dx, dy, turned ? this._rrReadTileFlip(mx, my, 2) : 0);
-        this._addSpotTile(tileId3, dx, dy, turned ? this._rrReadTileFlip(mx, my, 3) : 0);
+        if (turned) this._rrSpotFlip = this._rrReadTileFlip(mx, my, 2);
+        this._addSpotTile(tileId2, dx, dy);
+        if (turned) this._rrSpotFlip = this._rrReadTileFlip(mx, my, 3);
+        this._addSpotTile(tileId3, dx, dy);
     }
+    // Whatever paints a tile outside this cell paints it as drawn.
+    if (turned) this._rrSpotFlip = 0;
 };
 
-Tilemap.prototype._addSpotTile = function(tileId, dx, dy, flip) {
+Tilemap.prototype._addSpotTile = function(tileId, dx, dy) {
     if (this._isHigherTile(tileId)) {
-        this._addTile(this._upperLayer, tileId, dx, dy, flip);
+        this._addTile(this._upperLayer, tileId, dx, dy);
     } else {
-        this._addTile(this._lowerLayer, tileId, dx, dy, flip);
+        this._addTile(this._lowerLayer, tileId, dx, dy);
     }
 };
 
-Tilemap.prototype._addTile = function(layer, tileId, dx, dy, flip) {
+Tilemap.prototype._addTile = function(layer, tileId, dx, dy) {
     if (Tilemap.isVisibleTile(tileId)) {
         if (Tilemap.isAutotile(tileId)) {
             this._addAutotile(layer, tileId, dx, dy);
         } else {
-            this._addNormalTile(layer, tileId, dx, dy, flip);
+            this._addNormalTile(layer, tileId, dx, dy);
         }
     }
 };
@@ -1798,7 +1812,9 @@ Tilemap.prototype._rrKeepUsedTileFrames = function() {
     this._rrTileFrames = kept.length ? Object.fromEntries(kept) : null;
 };
 
-Tilemap.prototype._addNormalTile = function(layer, tileId, dx, dy, flip) {
+Tilemap.prototype._addNormalTile = function(layer, tileId, dx, dy) {
+    // The orientation _addSpot announced for this tile (see there); 0 everywhere else.
+    const flip = this._rrSpotFlip;
     let setNumber = 0;
     const frames = this._rrTileFrames && this._rrTileFrames[tileId];
     if (frames) tileId = frames[Math.floor(this.animationCount / 6) % frames.length];
