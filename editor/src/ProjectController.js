@@ -4127,6 +4127,11 @@ class ProjectController {
         }
 
         mapData.data = this.resizeMapData(sourceMap.data, oldWidth, oldHeight, newWidth, newHeight, offsetX, offsetY);
+        // Turned tiles (rrTileFlips) move with their cells.
+        if (sourceMap.rrTileFlips && typeof RRTileTransforms !== 'undefined') {
+            const flips = RRTileTransforms.resize(sourceMap.rrTileFlips, newWidth, newHeight, offsetX, offsetY);
+            if (flips) mapData.rrTileFlips = flips; else delete mapData.rrTileFlips;
+        }
         const resized = this.resizeMapEvents(sourceMap.events, newWidth, newHeight, offsetX, offsetY);
         mapData.events = resized.events;
         // The 3D sidecar (heights, terrain, pieces, props, lights, screens, ponds) moves with the tiles.
