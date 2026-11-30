@@ -1875,7 +1875,11 @@ class ProjectController {
             { label: this._t('mapCtx.pasteMap'), action: () => this.pasteMap(mapId), enabled: true },
             { label: this._t('mapCtx.deleteMap'), action: () => this.deleteMap(mapId), enabled: canDeleteMap },
             { separator: true },
-            { label: this._t('mapCtx.saveImage'), action: () => this.saveMapAsImage(mapId), enabled: !!map && typeof nw !== 'undefined' }
+            { label: this._t('mapCtx.saveImage'), action: () => this.saveMapAsImage(mapId), enabled: !!map && typeof nw !== 'undefined' },
+            // Tiled (mapeditor.org): the map out as a .tmj with its tiles' pictures, and back into the open map.
+            { label: this._tt('Export to Tiled…'), action: () => this.exportMapToTiled(mapId), enabled: !!map && typeof nw !== 'undefined' },
+            { label: this._tt('Import from Tiled…'), action: () => this.importMapFromTiled(mapId),
+                enabled: !!map && typeof nw !== 'undefined' && this.tilemapManager?.currentMap?.id === mapId }
         ];
 
         this.showContextMenuItems(x, y, menuItems);
@@ -4630,6 +4634,168 @@ class ProjectController {
         const path = require('path');
         const mapPath = path.join(this.currentProject.path, 'data', `Map${String(mapId).padStart(3, '0')}.json`);
         return fs.existsSync(mapPath);
+    }
+
+    /**
+     * Map list › Export to Tiled: write the map as a Tiled JSON map (.tmj) with the four pictures its
+     * tiles are drawn from beside it (RRTiledMap, RRTiledAtlas). The open map goes out as it stands,
+     * unsaved changes included; any other map from its file.
+     */
+    async exportMapToTiled(mapId) {
+        if (!this.currentProject || !this.tilemapManager || typeof nw === 'undefined') return;
+        const title = this._tt('Export to Tiled…');
+        const mapInfo = this.currentProject.maps?.[mapId];
+        if (!mapInfo) return;
+        try {
+            const fs = require('fs');
+            const path = require('path');
+            const tilemap = this.tilemapManager;
+            let mapData;
+            if (tilemap.currentMap?.id === mapId) {
+                mapData = JSON.parse(JSON.stringify(tilemap.getPersistedMapData()));
+            } else {
+                const mapPath = path.join(this.currentProject.path, 'data', `Map${String(mapId).padStart(3, '0')}.json`);
+                if (!fs.existsSync(mapPath)) {
+                    await RRDialog.alert(this._tt('Map file not found.'), { title: title, kind: 'warning' });
+                    return;
+                }
+                mapData = RRJson.parse(fs.readFileSync(mapPath));
+            }
+            const tileset = this.databaseManager?.getTileset?.(mapData.tilesetId);
+            if (!tileset) {
+                await RRDialog.alert(this._tt('The map could not be exported to Tiled.'), { title: title, kind: 'error' });
+                return;
+            }
+            const tileSize = tilemap.TILE_SIZE || 48;
+            const safeName = (mapInfo.name || `Map${String(mapId).padStart(3, '0')}`)
+                .replace(/[\\/:*?"<>|]/g, '_')
+                .trim() || `Map${String(mapId).padStart(3, '0')}`;
+
+            const input = document.createElement('input');
+            input.type = 'file';
+            input.setAttribute('nwsaveas', `${safeName}.tmj`);
+            input.setAttribute('accept', '.tmj');
+            input.setAttribute('nwworkingdir', this.currentProject.path);
+            input.addEventListener('change', async () => {
+                let outputPath = input.value || input.files?.[0]?.path;
+                if (!outputPath) return;
+                if (!/\.(tmj|json)$/i.test(outputPath)) outputPath += '.tmj';
+                // This listener runs after the function's own try has ended.
+                try {
+                    await this.writeTiledExport(outputPath, mapData, tileset, { tileSize, mapId, name: mapInfo.name });
+                    await RRDialog.alert(
+                        `${this._tt('Exported for Tiled. Open the .tmj file in Tiled, and keep saving it as .tmj to bring it back.')}\n\n${outputPath}`,
+                        { title: title });
+                } catch (error) {
+                    console.error('Error exporting the map to Tiled:', error);
+                    RRDialog.alert(`${this._tt('The map could not be exported to Tiled.')}\n\n${error?.message || error}`, { title: title, kind: 'error' });
+                }
+            });
+            input.click();
+        } catch (error) {
+            console.error('Error exporting the map to Tiled:', error);
+            RRDialog.alert(`${this._tt('The map could not be exported to Tiled.')}\n\n${error?.message || error}`, { title: title, kind: 'error' });
+        }
+    }
+
+    /**
+     * The files of a Tiled export: `<name>.tmj` and, beside it, `<name>-tiles.png`, `-autotiles.png`,
+     * `-shadows.png` and `-regions.png`. Returns the paths written. (Apart from the dialog, so it can be driven.)
+     */
+    async writeTiledExport(outputPath, mapData, tileset, { tileSize, mapId, name } = {}) {
+        const fs = require('fs');
+        const path = require('path');
+        const images = await this.tilemapManager.loadTilesetImagesForPreview(tileset);
+        const regionColors = this.getRegionManager?.()?.regionColors || null;
+        const atlas = RRTiledAtlas.build({
+            tilemap: this.tilemapManager, images, tileSize,
+            regionColor: regionColors ? id => regionColors[id] : null
+        });
+        const base = path.basename(outputPath).replace(/\.(tmj|json)$/i, '');
+        const dir = path.dirname(outputPath);
+        const names = {};
+        const written = [];
+        for (const role of ['tiles', 'autotiles', 'shadows', 'regions']) {
+            names[role] = `${base}-${role}.png`;
+            const file = path.join(dir, names[role]);
+            fs.writeFileSync(file, RRTiledAtlas.toPng(atlas[role]));
+            written.push(file);
+        }
+        const tiled = RRTiledMap.toTiled(mapData, { tileSize, images: names, mapId, name });
+        fs.writeFileSync(outputPath, JSON.stringify(tiled));
+        written.unshift(outputPath);
+        return written;
+    }
+
+    /**
+     * Map list › Import from Tiled: read a .tmj written by Export to Tiled (and edited in Tiled) into
+     * the open map, as one edit that Undo takes back. Nothing is written to disk until the map is saved.
+     */
+    async importMapFromTiled(mapId) {
+        if (!this.currentProject || !this.tilemapManager || typeof nw === 'undefined') return;
+        if (this.tilemapManager.currentMap?.id !== mapId) return;
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.setAttribute('accept', '.tmj,.json');
+        input.setAttribute('nwworkingdir', this.currentProject.path);
+        input.addEventListener('change', () => {
+            const file = input.value || input.files?.[0]?.path;
+            if (file) this.applyTiledImport(mapId, file);
+        });
+        input.click();
+    }
+
+    /** Read `file` into the open map (see importMapFromTiled). Returns whether the map was changed. */
+    async applyTiledImport(mapId, file) {
+        const title = this._tt('Import from Tiled…');
+        const tilemap = this.tilemapManager;
+        const map = tilemap?.currentMap;
+        if (!map || map.id !== mapId) return false;
+        let result;
+        try {
+            const fs = require('fs');
+            const zlib = require('zlib');
+            const inflate = (bytes, compression) => {
+                if (compression === 'zlib') return zlib.inflateSync(bytes);
+                if (compression === 'gzip') return zlib.gunzipSync(bytes);
+                if (compression === 'zstd' && typeof zlib.zstdDecompressSync === 'function') return zlib.zstdDecompressSync(bytes);
+                throw new Error(`Unsupported layer compression: ${compression}`);
+            };
+            result = RRTiledMap.fromTiled(JSON.parse(fs.readFileSync(file, 'utf8')), { tileSize: tilemap.TILE_SIZE || 48, inflate });
+        } catch (error) {
+            console.error('Error reading the Tiled map:', error);
+            await RRDialog.alert(
+                `${this._tt('This file could not be read as a Tiled map exported from RPG Reactor.')}\n\n${error?.message || error}`,
+                { title: title, kind: 'error' });
+            return false;
+        }
+        if (result.width !== map.width || result.height !== map.height) {
+            await RRDialog.alert(
+                `${this._tt('The Tiled map and this map are not the same size. Resize this map first.')}\n\n${result.width} x ${result.height} / ${map.width} x ${map.height}`,
+                { title: title, kind: 'warning' });
+            return false;
+        }
+        // The map may have been left while a question was up.
+        if (this.tilemapManager !== tilemap || tilemap.currentMap !== map) return false;
+
+        const editor = this.mapEditor;
+        if (editor?.saveState) editor.saveState();
+        map.data = result.data;
+        if (result.flips) map.rrTileFlips = result.flips; else delete map.rrTileFlips;
+        tilemap.renderMap({ preserveScroll: true });
+        const regions = this.getRegionManager?.();
+        if (regions?.enabled) regions.renderRegions();
+        editor?.notifyMapEdited?.();
+
+        const lines = [this._tt('Imported from Tiled. Undo brings the map back as it was.')];
+        const ignored = result.warnings.filter(w => w.code === 'layer-ignored' || w.code === 'layer-duplicate').map(w => w.name || w.type);
+        if (result.counts.foreignTiles + result.counts.misplacedTiles > 0) {
+            lines.push(`${this._tt('Tiles from other tilesets were left out:')} ${result.counts.foreignTiles + result.counts.misplacedTiles}`);
+        }
+        if (ignored.length) lines.push(`${this._tt('Layers that were not read:')} ${ignored.join(', ')}`);
+        if (result.counts.autotileFlips) lines.push(`${this._tt('Flips on autotiles were ignored:')} ${result.counts.autotileFlips}`);
+        await RRDialog.alert(lines.join('\n\n'), { title: title, kind: lines.length > 1 ? 'warning' : undefined });
+        return true;
     }
 
     async saveMapAsImage(mapId) {
