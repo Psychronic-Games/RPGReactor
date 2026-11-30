@@ -36,7 +36,20 @@ test('letters with a modifier, and held letters, are left alone', () => {
         assert.equal(shortcuts.resolve(key(letter.toUpperCase(), { shiftKey: true })), null, 'Shift is the pan and exact-autotile key');
     }
     assert.equal(shortcuts.resolve(key('e', { repeat: true })), null, 'a held E does not flicker the eraser');
-    for (const other of ['a', 'z', '1', 'Enter', 'Escape', ' ', 'Delete']) assert.equal(shortcuts.resolve(key(other)), null);
+    for (const other of ['a', 'q', '1', 'Enter', 'Escape', ' ', 'Delete']) assert.equal(shortcuts.resolve(key(other)), null);
+});
+
+test('X, Y and Z mirror and turn what is in hand', () => {
+    assert.deepEqual(shortcuts.resolve(key('x')), { type: 'flip', op: 'flipH' });
+    assert.deepEqual(shortcuts.resolve(key('Y')), { type: 'flip', op: 'flipV' });
+    assert.deepEqual(shortcuts.resolve(key('z')), { type: 'flip', op: 'rotateCW' });
+    assert.deepEqual(shortcuts.resolve(key('Z', { shiftKey: true })), { type: 'flip', op: 'rotateCCW' });
+    assert.deepEqual(shortcuts.resolve(key('z', { repeat: true })), { type: 'flip', op: 'rotateCW' }, 'a held Z keeps turning');
+    assert.equal(shortcuts.resolve(key('x', { repeat: true })), null, 'a held X would flicker between two states');
+    // Ctrl+Z, Ctrl+Y and Ctrl+X are undo, redo and cut.
+    for (const letter of ['x', 'y', 'z']) assert.equal(shortcuts.resolve(key(letter, { ctrlKey: true })), null);
+    assert.equal(shortcuts.resolve(key('Z', { ctrlKey: true, shiftKey: true })), null, 'Ctrl+Shift+Z is redo');
+    assert.equal(shortcuts.resolve(key('X', { shiftKey: true })), null);
 });
 
 test('Ctrl with + - 0 / zooms; the arrows scroll and repeat', () => {
