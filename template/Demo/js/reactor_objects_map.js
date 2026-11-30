@@ -660,20 +660,11 @@ Game_Map.prototype.rrTileFlipAt = function(x, y, z) {
 Game_Map.prototype.checkPassage = function(x, y, bit) {
     const flags = this.tilesetFlags();
     const tiles = this.allTiles(x, y);
-    // A turned tile blocks the sides its picture now shows blocked. (The map's own four tiles are the
-    // last four of the list, top layer first; a tile event's tile is never turned.)
-    const turned = typeof $dataMap !== "undefined" && !!($dataMap && $dataMap.rrTileFlips);
-    const first = tiles.length - 4;
-    for (let index = 0; index < tiles.length; index++) {
-        const tile = tiles[index];
+    for (const tile of tiles) {
         // Tile 0 is no tile: it never decides passage, whatever a tileset written without the
         // star on it (flags[0] = 0) says. RPG Maker writes 16 there, which reads the same.
         if (tile === 0) continue;
-        let flag = flags[tile];
-        if (turned && index >= first && tile < Tilemap.TILE_ID_A1 && (flag & 15) !== 0 && (flag & 15) !== 15) {
-            const flip = this.rrTileFlipAt(x, y, tiles.length - 1 - index);
-            if (flip) flag = Tilemap.rrFlipPassage(flag, flip);
-        }
+        const flag = flags[tile];
         if ((flag & 0x10) !== 0) {
             // [*] No effect on passage
             continue;
@@ -688,6 +679,51 @@ Game_Map.prototype.checkPassage = function(x, y, bit) {
         }
     }
     return false;
+};
+
+/**
+ * A turned tile blocks the sides its picture shows blocked.
+ *
+ * Wraps whichever checkPassage is live once every plugin has loaded (Scene_Boot.start), because
+ * plugins replace it outright: VisuMZ_0_CoreEngine does, without calling the original. On a cell
+ * holding a turned tile the wrapped method is handed tileset flags in which that tile's four
+ * passage bits are turned with its picture; everywhere else it runs exactly as it was. (A tile
+ * event standing on the cell with the very same tile id reads the turned flags too.)
+ */
+Game_Map.installTurnedTileShim = function() {
+    const original = Game_Map.prototype.checkPassage;
+    if (typeof original !== "function" || original._reactorTurnedTiles) return false;
+    const wrapped = function(x, y, bit) {
+        const table = typeof $dataMap !== "undefined" && $dataMap ? $dataMap.rrTileFlips : null;
+        if (!table) return original.call(this, x, y, bit);
+        let shadow = null;
+        let flags = null;
+        for (let z = 0; z < 4; z++) {
+            const turn = (Number(table[x + "," + y + "," + z]) || 0) & 7;
+            if (!turn) continue;
+            const tile = this.tileId(x, y, z);
+            if (!(tile > 0 && tile < Tilemap.TILE_ID_A1)) continue;
+            if (!flags) flags = this.tilesetFlags();
+            const flag = flags[tile];
+            if (typeof flag !== "number" || (flag & 15) === 0 || (flag & 15) === 15) continue;
+            // Reads fall through to the real flags; only the turned tiles' entries differ.
+            if (!shadow) shadow = Object.create(flags);
+            shadow[tile] = Tilemap.rrFlipPassage(flag, turn);
+        }
+        if (!shadow) return original.call(this, x, y, bit);
+        const own = Object.prototype.hasOwnProperty.call(this, "tilesetFlags");
+        const kept = this.tilesetFlags;
+        this.tilesetFlags = function() { return shadow; };
+        try {
+            return original.call(this, x, y, bit);
+        } finally {
+            if (own) this.tilesetFlags = kept;
+            else delete this.tilesetFlags;
+        }
+    };
+    wrapped._reactorTurnedTiles = true;
+    Game_Map.prototype.checkPassage = wrapped;
+    return true;
 };
 
 Game_Map.prototype.tileId = function(x, y, z) {
