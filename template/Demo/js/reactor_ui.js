@@ -9359,6 +9359,7 @@
         // Both branches below skip the stock start, and a preview can still
         // use an item or open a battle. Installing twice is a no-op.
         if (typeof Game_Action === "function") Game_Action.installMultiElementShim();
+        if (typeof Game_Map === "function" && Game_Map.installTurnedTileShim) Game_Map.installTurnedTileShim();
         const request = ReactorUI.captureRequest();
         if (request && !DataManager.isBattleTest() && !DataManager.isEventTest()) {
             Scene_Base.prototype.start.call(this);

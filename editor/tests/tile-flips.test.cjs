@@ -198,31 +198,101 @@ test('the game\'s mesh draws a turned tile by its corners, and the chunk recorde
     assert.match(display, /rects\[at \+ 6\], rects\[at \+ 7\] >> 4\);\s*\n\s*if \(rects\[at \+ 7\] & 15\) animCount\+\+;/);
 });
 
-test('in the game a turned tile blocks the sides its picture shows blocked', () => {
+/**
+ * A Game_Map over one cell (3,4) whose four layers are `cell` (layer 0 first), with the runtime's
+ * stock checkPassage, or one a plugin put in its place, and Reactor's shim installed over it.
+ */
+function passageMap({ replace = null } = {}) {
     const display = read('runtime/reactor_core_display.js'), objects = read('runtime/reactor_objects_map.js');
     const Tilemap = { TILE_ID_A1: 2048 }, Game_Map = function() {};
-    const context = { Tilemap, Game_Map, $dataMap: null, Number };
-    vm.runInNewContext([runtimeFunction(display, 'Tilemap.rrFlipPassage'), runtimeFunction(objects, 'Game_Map.prototype.rrTileFlipAt'),
-        runtimeFunction(objects, 'Game_Map.prototype.checkPassage')].join('\n'), context);
+    const context = { Tilemap, Game_Map, $dataMap: null, Number, Object };
+    vm.runInNewContext([runtimeFunction(display, 'Tilemap.rrFlipPassage'), runtimeFunction(objects, 'Game_Map.prototype.checkPassage'),
+        runtimeFunction(objects, 'Game_Map.installTurnedTileShim')].join('\n'), context);
+    if (replace) Game_Map.prototype.checkPassage = replace;
+    assert.equal(Game_Map.installTurnedTileShim(), true);
+    assert.equal(Game_Map.installTurnedTileShim(), false, 'installed once however often boot runs');
     const flags = []; flags[9] = 2; flags[20] = 0x10 | 2; flags[2048] = 2; flags[1536] = 0;
+    const state = { cell: [1536, 0, 0, 9], eventTiles: [] };
+    Game_Map.prototype.tilesetFlags = () => flags;
+    Game_Map.prototype.tileId = function(x, y, z) { return x === 3 && y === 4 ? state.cell[z] : 0; };
+    Game_Map.prototype.allTiles = function() { const c = state.cell; return state.eventTiles.concat([c[3], c[2], c[1], c[0]]); };
     const map = new Game_Map();
-    map.tilesetFlags = () => flags;
-    let cell = [1536, 0, 0, 9], eventTiles = [];
-    map.allTiles = () => eventTiles.concat([cell[3], cell[2], cell[1], cell[0]]);
     const blocked = () => [1, 2, 4, 8].filter(bit => !map.checkPassage(3, 4, bit));
+    return { context, state, map, blocked, flags };
+}
 
+test('in the game a turned tile blocks the sides its picture shows blocked', () => {
+    const { context, state, map, blocked, flags } = passageMap();
     assert.deepEqual(blocked(), [2], 'no table: the tile as drawn');
     context.$dataMap = { rrTileFlips: { '3,4,3': TT.flipH(0) } };
     assert.deepEqual(blocked(), [4], 'mirrored: the wall is on the right');
     context.$dataMap = { rrTileFlips: { '3,4,3': TT.rotateCW(0) } };
     assert.deepEqual(blocked(), [8]);
+    assert.equal(Object.prototype.hasOwnProperty.call(map, 'tilesetFlags'), false, 'the map is left as it was found');
+    assert.equal(flags[9], 2, 'and the tileset\'s own flags are never written');
     context.$dataMap = { rrTileFlips: { '3,4,0': TT.flipH(0) } };
     assert.deepEqual(blocked(), [2], 'an entry for another layer of the cell is not this tile\'s');
-    cell = [1536, 0, 0, 2048];
+    state.cell = [1536, 0, 0, 2048];
     context.$dataMap = { rrTileFlips: { '3,4,3': TT.flipH(0) } };
     assert.deepEqual(blocked(), [2], 'an autotile never turns');
-    cell = [1536, 0, 0, 0]; eventTiles = [9];
+    state.cell = [1536, 0, 0, 0]; state.eventTiles = [9];
     assert.deepEqual(blocked(), [2], 'a tile event\'s tile is not the map\'s');
+});
+
+test('a plugin that replaces the passage check outright still sees turned tiles turned', () => {
+    // VisuMZ_0_CoreEngine's shape: its own loop over allTiles and tilesetFlags, never calling the original.
+    let calls = 0;
+    const coreEngineLike = function(x, y, bit) {
+        calls++;
+        const flags = this.tilesetFlags();
+        for (const tile of this.allTiles(x, y)) {
+            const flag = flags[tile];
+            if ((flag & 16) !== 0) continue;
+            if ((flag & bit) === 0) return true;
+            if ((flag & bit) === bit) return false;
+        }
+        return false;
+    };
+    const { context, blocked } = passageMap({ replace: coreEngineLike });
+    assert.deepEqual(blocked(), [2]);
+    context.$dataMap = { rrTileFlips: { '3,4,3': TT.flipH(0) } };
+    assert.deepEqual(blocked(), [4], 'the plugin\'s own check, handed the turned flags');
+    assert.equal(calls, 8, 'and it is the plugin\'s check that answers, every time');
+    assert.match(read('runtime/reactor_scenes.js'), /Game_Battler\.installSlipElementShim\(\);\s*\n\s*\/\/[^\n]*\n\s*Game_Map\.installTurnedTileShim\(\);/,
+        'installed in Scene_Boot.start, after every plugin has loaded');
+    for (const file of ['runtime/reactor_fight_flow.js', 'runtime/reactor_ui.js']) {
+        assert.match(read(file), /Game_Map\.installTurnedTileShim\(\)/, `${file}: the boot paths that skip the stock start install it too`);
+    }
+});
+
+test('a plugin that wraps the painting hooks with fewer arguments still paints turned tiles turned', () => {
+    const display = read('runtime/reactor_core_display.js');
+    const Tilemap = function() {};
+    Tilemap.isVisibleTile = id => id > 0;
+    Tilemap.isAutotile = id => id >= 2048;
+    Tilemap.isTileA5 = id => id >= 1536 && id < 2048;
+    vm.runInNewContext('Number.prototype.mod = function(n) { return ((this % n) + n) % n; };\n' + ['Tilemap.prototype.setTileFlips', 'Tilemap.prototype._rrReadTileFlip',
+        'Tilemap.prototype._addSpot', 'Tilemap.prototype._addSpotTile', 'Tilemap.prototype._addTile',
+        'Tilemap.prototype._addNormalTile'].map(n => runtimeFunction(display, n)).join('\n'), { Tilemap });
+    // VisuMZ_0_CoreEngine's shape: three arguments on, nothing more.
+    const stock = Tilemap.prototype._addSpotTile;
+    Tilemap.prototype._addSpotTile = function(tileId, dx, dy) { return stock.call(this, tileId, dx, dy); };
+
+    const rects = [];
+    const layer = { addRect: (...args) => rects.push(args) };
+    const map = new Tilemap();
+    Object.assign(map, { tileWidth: 48, tileHeight: 48, _lowerLayer: layer, _upperLayer: layer, _mapWidth: 4, _mapHeight: 4,
+        _readMapData(x, y, z) { return x === 1 && y === 1 ? [0, 9, 0, 10][z] || 0 : 0; },
+        _addShadow() {}, _isTableTile() { return false; }, _isOverpassPosition() { return false; }, _isHigherTile() { return false; } });
+    map.setTileFlips({ '1,1,1': 5, '1,1,3': 2 });
+    map._addSpot(0, 0, 1, 1);
+    assert.deepEqual(rects.map(r => [r.length, r[7]]), [[7, undefined], [8, 5], [8, 2]].slice(1), 'each tile carries its own orientation through the wrapper');
+    rects.length = 0;
+    map._addNormalTile(layer, 9, 0, 0);
+    assert.deepEqual(rects.map(r => r.length), [7], 'a tile painted outside _addSpot is as drawn');
+    map.setTileFlips(null);
+    map._addSpot(0, 0, 1, 1);
+    assert.deepEqual(rects.slice(1).map(r => r.length), [7, 7], 'a map without the table paints exactly as before');
 });
 
 // ---------------------------------------------------------------------------------------------- the map editor

@@ -653,6 +653,7 @@
             if (typeof Game_Battler === "function") Game_Battler.installBuffRateGate();
             if (typeof Game_Battler === "function") Game_Battler.installSlipElementShim();
             if (typeof Game_Action === "function") Game_Action.installMultiElementShim();
+            if (typeof Game_Map === "function" && Game_Map.installTurnedTileShim) Game_Map.installTurnedTileShim();
             SoundManager.preloadImportantSounds();
             DataManager.setupNewGame();
             $gamePlayer.reserveTransfer(at.mapId, at.x, at.y, play ? play.direction : 2, 0);
