@@ -832,6 +832,10 @@
         .media-surface-actions > button { padding: 3px 8px; font-size: 11px; }
         .media-surfaces-history { display: flex; flex: 0 0 auto; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--color-border); background: var(--color-bg-toolbar); }
         .media-surfaces-history > button { flex: 1; }
+        /* The cursor's tile in the map's info bar is also the way to Go to Tile (Ctrl+G). */
+        .map-goto { background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; cursor: pointer; }
+        .map-goto:hover .map-info-value, .map-goto:focus-visible .map-info-value { text-decoration: underline; }
+
         /* Space held over the map: a left drag scrolls it (TilemapManager.installSpacePan). */
         #canvas-container.rr-space-pan,
         #canvas-container.rr-space-pan canvas { cursor: grab !important; }

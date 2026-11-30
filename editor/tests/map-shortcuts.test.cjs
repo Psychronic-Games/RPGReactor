@@ -199,7 +199,7 @@ test('Space pans only while the pointer is over the map', () => {
 test('a Space drag scrolls instead of painting', () => {
     const tilemapSource = read('src/TilemapManager.js'), editorSource = read('src/MapEditor.js');
     assert.match(tilemapSource, /const spacePan = this\.spacePanHeld === true && event\.data\.button === 0;/);
-    assert.match(tilemapSource, /\(shiftPressed && !shiftClaimedByPainter\) \|\| spacePan\) \{/);
+    assert.match(tilemapSource, /\(\(event\.data\.button === 1 \|\| \(shiftPressed && !shiftClaimedByPainter\)\) && !shiftRightClaimed\) \|\| spacePan\) \{/);
     assert.match(editorSource, /if \(this\.tilemapManager\.spacePanHeld\) return;/, 'the painter stands down for the drag');
 });
 

@@ -1552,6 +1552,12 @@ class UIManager {
             case 'build-tool':
                 window.reactor?.buildHotbar?.toggle();
                 break;
+            // Random mode: a multi-tile pick paints one of its tiles, at random, in each cell (MapEditor.randomTileAt).
+            case 'random-mode': {
+                const mapEditor = this.callbacks.getMapEditor ? this.callbacks.getMapEditor() : null;
+                if (mapEditor?.setRandomMode) mapEditor.setRandomMode(!mapEditor.randomMode);
+                break;
+            }
             case 'shadow-pen':
                 if (this.callbacks.disableEventModeIfActive) {
                     this.callbacks.disableEventModeIfActive();
@@ -1588,7 +1594,7 @@ class UIManager {
         const reactor = window.reactor;
         const tilemap = reactor?.projectController?.getTilemapManager?.();
         if (!tilemap?.currentMap || reactor?.mapEditor3D?.isEnabled?.()) return false;
-        if (action.type !== 'zoom') {
+        if (action.type !== 'zoom' && action.type !== 'goto') {
             if (e.target?.closest?.('#maps-list, #quick-access-list, #events-list, .rr-shim-popup, .html-menu-item')) return false;
             if (document.querySelector('.rr-shim-popup')?.getClientRects().length) return false;
         }
@@ -1598,6 +1604,9 @@ class UIManager {
                 return true;
             case 'scroll':
                 tilemap.scrollByTiles(action.dx, action.dy);
+                return true;
+            case 'goto':
+                reactor?.goToTile?.();
                 return true;
             case 'flip': {
                 const mapEditor = this.callbacks.getMapEditor ? this.callbacks.getMapEditor() : null;
