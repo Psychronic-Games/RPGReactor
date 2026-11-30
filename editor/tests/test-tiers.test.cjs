@@ -102,3 +102,20 @@ test('a test that started a worker is judged by its own reads and by what the wo
     // A script that reads what names can't reach (a folder listed) has no print: such a test always runs.
     assert.equal(Graph.workerPrint(nodes, ['editor/tests/test-tiers.test.cjs']), null);
 });
+
+test('a file list too long for one command line is cut into runs that each fit, in order and losing none', () => {
+    const { commandBatches } = require('./run-tier.cjs');
+    const files = Array.from({ length: 1046 }, (_, i) => `tests/some-fairly-long-test-name-${i}.test.cjs`);
+    const fixed = ['C:\Program Files\nodejs\node.exe', '--test', '--test-concurrency=16'];
+    const batches = commandBatches(fixed, files, 30000);
+    assert.ok(batches.length > 1, 'more than one run');
+    assert.deepEqual(batches.flat(), files, 'every file once, in the order given');
+    for (const batch of batches) assert.ok([...fixed, ...batch].reduce((sum, arg) => sum + arg.length + 3, 0) <= 30000);
+    assert.deepEqual(commandBatches(fixed, files, Infinity), [files], 'one run where there is no limit');
+    assert.deepEqual(commandBatches(fixed, []), [], 'nothing to run, no run');
+});
+
+test('the time reporter is named by a file URL, which Node loads on Windows too', () => {
+    const source = require('node:fs').readFileSync(path.join(__dirname, 'run-tier.cjs'), 'utf8');
+    assert.match(source, /'--test-reporter=' \+ pathToFileURL\(path\.join\(here, 'helpers', 'file-times-reporter\.mjs'\)\)\.href/);
+});

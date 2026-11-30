@@ -14,6 +14,7 @@ const legacy = path.join(__dirname, '..', 'src', 'legacy');
 const Rar = require(path.join(legacy, 'Rar2.js'));
 const RM = require(path.join(legacy, 'RtpManager.js'));
 const I = require(path.join(legacy, 'LegacyImporter.js'));
+const { userFoldersIn } = require('./helpers/user-folders.cjs');
 
 /** Bits, most significant first, as RAR reads them. */
 function BitWriter() { this.bytes = []; this.acc = 0; this.n = 0; }
@@ -79,13 +80,14 @@ test('RAR 3 and RAR 5 are refused with a way forward, not misread', () => {
 test('an RTP is found inside an archive\'s folders, and its fonts come along', () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rr-arch-'));
     try {
-        const env = { HOME: root, XDG_DATA_HOME: path.join(root, 'data') };
-        const saved = { HOME: process.env.HOME, XDG_DATA_HOME: process.env.XDG_DATA_HOME };
-        Object.assign(process.env, env);
+        const restore = userFoldersIn(root);
         try {
+            // Where a download goes on this platform, inside root: XDG_DATA_HOME/rtp/2000, or APPDATA's on Windows.
+            const downloads = RM.downloadFolder('RPG Maker 2000');
+            assert.ok(downloads.startsWith(root), 'the RTP folder is the test\'s own, not the user\'s');
             const buf = rarArchive([['Data/RTP/CharSet/Chara1.png', 'c', 0x35], ['Data/RTP/ChipSet/Basis.png', 'b', 0x35], ['Data/RTP/ChipSet/Inner.png', 'i', 0x35], ['Data/RTP/ChipSet/Outline.png', 'o', 0x35], ['Data/RTP/Readme.txt', 'r', 0x35], ['Data/RM2000.fon', 'f', 0x30], ['Presetup/Gins.ini', 'g', 0x30]]);
             const result = RM.unpack(buf);
-            assert.equal(result.folder, path.join(root, 'data', 'rtp', '2000-donmiguel'), 'Don Miguel\'s RTP beside the official one');
+            assert.equal(result.folder, downloads + '-donmiguel', 'Don Miguel\'s RTP beside the official one');
             assert.deepEqual(fs.readdirSync(result.folder).sort(), ['CharSet', 'ChipSet', 'RM2000.fon', 'rpg-reactor-rtp.json']);
             // a zip with the RTP at its top, and a zip around an installer
             const zip = (entries) => {
@@ -100,9 +102,9 @@ test('an RTP is found inside an archive\'s folders, and its fonts come along', (
                 return Buffer.concat([...locals, central, Buffer.from([0x50, 0x4b, 5, 6, 0, 0, 0, 0]), u16(entries.length), u16(entries.length), u32(central.length), u32(offset), u16(0)]);
             };
             const plain = RM.unpack(zip([['My RTP/CharSet/Actor1.png', 'a'], ['My RTP/ChipSet/World.png', 'w'], ['My RTP/ChipSet/Exterior.png', 'e'], ['My RTP/ChipSet/Interior.png', 'i'], ['My RTP/ChipSet/Dungeon.png', 'd'], ['My RTP/ChipSet/Ship.png', 's']]));
-            assert.equal(plain.folder, path.join(root, 'data', 'rtp', '2000'), 'the official names go where a download goes');
+            assert.equal(plain.folder, downloads, 'the official names go where a download goes');
             assert.throws(() => RM.unpack(zip([['readme.txt', 'nothing here']])), /no RTP inside/);
-        } finally { for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
+        } finally { restore(); }
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 function u32(n) { const b = Buffer.alloc(4); b.writeUInt32LE(n >>> 0); return b; }
@@ -110,8 +112,7 @@ function u16(n) { const b = Buffer.alloc(2); b.writeUInt16LE(n); return b; }
 
 test('a folder leads to its RTP: itself, one inside (not a game\'s), or an installer in it', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rr-pick-'));
-    const saved = process.env.XDG_DATA_HOME;
-    process.env.XDG_DATA_HOME = path.join(root, 'data');
+    const restore = userFoldersIn(root);
     try {
         const mk = (...parts) => fs.mkdirSync(path.join(root, ...parts), { recursive: true });
         mk('RPG Maker 2000', 'Projects', 'Game', 'CharSet'); mk('RPG Maker 2000', 'Projects', 'Game', 'ChipSet');
@@ -127,19 +128,17 @@ test('a folder leads to its RTP: itself, one inside (not a game\'s), or an insta
         mk('Empty');
         await assert.rejects(RM.rtpFrom(path.join(root, 'Empty')), /no CharSet and ChipSet folders/);
     } finally {
-        if (saved === undefined) delete process.env.XDG_DATA_HOME; else process.env.XDG_DATA_HOME = saved;
+        restore();
         fs.rmSync(root, { recursive: true, force: true });
     }
 });
 
 test('of the RTPs on hand, a game gets the one answering to most of its names, and either RTP answers to both', () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rr-rank-'));
-    const saved = { HOME: process.env.HOME, XDG_DATA_HOME: process.env.XDG_DATA_HOME, RPG2K_RTP_PATH: process.env.RPG2K_RTP_PATH, RPG2K3_RTP_PATH: process.env.RPG2K3_RTP_PATH };
-    Object.assign(process.env, { HOME: path.join(root, 'home'), XDG_DATA_HOME: path.join(root, 'data') });
-    delete process.env.RPG2K_RTP_PATH; delete process.env.RPG2K3_RTP_PATH;
+    const restore = userFoldersIn(root);
     try {
         const put = (dir, folder, names) => { fs.mkdirSync(path.join(dir, folder), { recursive: true }); for (const n of names) fs.writeFileSync(path.join(dir, folder, n + '.png'), n); };
-        const official = path.join(root, 'data', 'rtp', '2000'), dm = official + '-donmiguel';
+        const official = RM.downloadFolder('RPG Maker 2000'), dm = official + '-donmiguel';
         put(official, 'ChipSet', ['World', 'Exterior', 'Interior', 'Dungeon', 'Ship']); put(official, 'CharSet', ['Actor1']);
         put(dm, 'ChipSet', ['Basis', 'Outline', 'Inner', 'Dungeon', 'Ship', 'ChipSet1']); put(dm, 'CharSet', ['Chara1', 'Chubby2']);
         const game = { ChipSet: ['Basis', 'ChipSet1'], CharSet: ['Chubby2'] };
@@ -152,7 +151,7 @@ test('of the RTPs on hand, a game gets the one answering to most of its names, a
         assert.equal(fs.readFileSync(path.join(view.folder, 'CharSet', 'Actor1.png'), 'utf8'), 'Chara1');
         view.cleanup();
     } finally {
-        for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+        restore();
         fs.rmSync(root, { recursive: true, force: true });
     }
 });
