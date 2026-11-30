@@ -1191,11 +1191,13 @@ class TilemapManager {
         // #canvas-container is overflow:hidden and the canvas is cropped to
         // the viewport, so DOM scrollLeft/scrollTop are pinned at 0 and
         // panning through them silently did nothing.
+        this.installSpacePan(canvasContainer);
         this.container.on('pointerdown', (event) => {
             const shiftPressed = Boolean(event.data.originalEvent.shiftKey);
             const shiftClaimedByPainter = shiftPressed && event.data.button === 0 &&
                 this.shouldBypassShiftPanning?.(event);
-            if (event.data.button === 1 || (shiftPressed && !shiftClaimedByPainter)) {
+            const spacePan = this.spacePanHeld === true && event.data.button === 0;
+            if (event.data.button === 1 || (shiftPressed && !shiftClaimedByPainter) || spacePan) {
                 if (!isDragging) this.beginViewportGesture();
                 isDragging = true;
                 dragStart = {
@@ -1398,13 +1400,87 @@ class TilemapManager {
         return window.reactor?.structure2DStamp?.start?.(file) || false;
     }
 
+    /**
+     * Space held over the map turns a left drag into a pan, as in Tiled (the middle button and Shift+drag
+     * pan too). The key counts only while the pointer is over the map: anywhere else Space is still the
+     * key that presses a focused button. Listened for once, on the persistent #canvas-container.
+     */
+    installSpacePan(host) {
+        if (!host || host.__rrSpacePan || typeof window === 'undefined') return;
+        host.__rrSpacePan = true;
+        let over = false;
+        const typing = target => !!target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA'
+            || target.tagName === 'SELECT' || target.isContentEditable);
+        const release = () => {
+            if (!this.spacePanHeld) return;
+            this.spacePanHeld = false;
+            host.classList.remove('rr-space-pan');
+        };
+        host.addEventListener('pointerenter', () => { over = true; });
+        host.addEventListener('pointerleave', () => { over = false; });
+        window.addEventListener('keydown', event => {
+            if (event.key !== ' ' || event.ctrlKey || event.altKey || event.metaKey) return;
+            if (!over || !this.currentMap || typing(event.target)) return;
+            // The 3D view has its own camera, and Space there is not ours.
+            if (window.reactor?.mapEditor3D?.isEnabled?.()) return;
+            // Also on repeats: an unhandled Space would press whichever toolbar button was clicked last.
+            event.preventDefault();
+            if (this.spacePanHeld) return;
+            this.spacePanHeld = true;
+            host.classList.add('rr-space-pan');
+        }, true);
+        window.addEventListener('keyup', event => {
+            if (event.key !== ' ') return;
+            if (this.spacePanHeld) event.preventDefault();
+            release();
+        }, true);
+        window.addEventListener('blur', release);
+    }
+
+    /**
+     * Zoom from the keyboard, about the middle of the panel: 'in' and 'out' are one wheel notch each,
+     * 'actual' is 100%, 'fit' shows the whole map. Returns whether the scale changed.
+     */
+    zoomFromKeyboard(to) {
+        if (!this.currentMap || !this.container) return false;
+        const host = typeof document !== 'undefined' ? document.getElementById('canvas-container') : null;
+        if (!host) return false;
+        const rect = host.getBoundingClientRect();
+        const pending = this._pendingWheelZoom || (this._pendingWheelZoom = { steps: [], frame: null });
+        const before = this.container.scale.x;
+        if (to === 'in' || to === 'out') pending.steps.push(to === 'in' ? 1.1 : 0.9);
+        else if (to === 'actual' || to === 'fit') pending.target = to;
+        else return false;
+        pending.clientX = rect.left + rect.width / 2;
+        pending.clientY = rect.top + rect.height / 2;
+        this.beginViewportGesture('wheel');
+        this.applyPendingWheelZoom();
+        return this.container.scale.x !== before;
+    }
+
+    /** Scroll the flat map by whole tiles (the arrow keys). Returns whether the view moved. */
+    scrollByTiles(dx, dy) {
+        if (!this.currentMap || !this.container) return false;
+        const scale = this.container.scale.x || 1;
+        const fromX = this.container.x, fromY = this.container.y;
+        this.setViewportTransform(
+            fromX - dx * this.TILE_WIDTH * scale,
+            fromY - dy * this.TILE_HEIGHT * scale,
+            scale);
+        this.updateScrollbars?.();
+        this.scheduleVirtualViewportRefresh?.();
+        return this.container.x !== fromX || this.container.y !== fromY;
+    }
+
     /** Apply the wheel steps collected since the last frame; see setupPanning. */
     applyPendingWheelZoom() {
         const pending = this._pendingWheelZoom;
         if (!pending) return;
         const steps = pending.steps.splice(0);
+        const target = pending.target || null;
+        pending.target = null;
         pending.frame = null;
-        if (!this.currentMap || !this.container || steps.length === 0) return;
+        if (!this.currentMap || !this.container || (steps.length === 0 && !target)) return;
         const canvasContainer = document.getElementById('canvas-container');
         if (!canvasContainer) return;
         const oldScale = this.container.scale.x;
@@ -1439,6 +1515,9 @@ class TilemapManager {
             if (newScale < minScale) newScale = minScale;
             newScale = Math.min(maxScale, newScale);
         }
+        // A named scale from the keyboard (zoomFromKeyboard), within the same limits.
+        if (target === 'fit') newScale = minScale;
+        else if (target === 'actual') newScale = Math.min(maxScale, Math.max(minScale, this._quantizeScale(1)));
 
         if (newScale === oldScale) return;
         this.pauseLazyLoading();

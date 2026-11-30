@@ -669,6 +669,12 @@ class UIManager {
                 }
             }
 
+            if (!isTextInput && !eventEditorOpen && !objectTool && !building && this.handleMapShortcut(e)) {
+                e.preventDefault();
+                e.stopPropagation();
+                return;
+            }
+
             // Ctrl/Cmd+Z - Undo (only when not in a text input)
             if (commandModifier && e.key.toLowerCase() === 'z' && !e.shiftKey) {
                 const isTextInput = UIManager.isTextEntry(document.activeElement);
@@ -1567,6 +1573,42 @@ class UIManager {
                 }
                 break;
         }
+    }
+
+    /**
+     * The flat map's own keys (RRMapShortcuts): a letter picks a drawing tool, Ctrl with + - 0 / zooms,
+     * the arrows scroll. Returns whether the key was taken. The caller has already ruled out dialogs,
+     * text fields and the Build tools; this rules out the 3D view (its camera flies on the same keys),
+     * an open dropdown or menu, and the sidebar lists, which find a row by its first letter.
+     */
+    handleMapShortcut(e) {
+        if (typeof RRMapShortcuts === 'undefined') return false;
+        const action = RRMapShortcuts.resolve(e);
+        if (!action) return false;
+        const reactor = window.reactor;
+        const tilemap = reactor?.projectController?.getTilemapManager?.();
+        if (!tilemap?.currentMap || reactor?.mapEditor3D?.isEnabled?.()) return false;
+        if (action.type !== 'zoom') {
+            if (e.target?.closest?.('#maps-list, #quick-access-list, #events-list, .rr-shim-popup, .html-menu-item')) return false;
+            if (document.querySelector('.rr-shim-popup')?.getClientRects().length) return false;
+        }
+        switch (action.type) {
+            case 'zoom':
+                tilemap.zoomFromKeyboard(action.to);
+                return true;
+            case 'scroll':
+                tilemap.scrollByTiles(action.dx, action.dy);
+                return true;
+            case 'tool':
+                this.setDrawTool(action.tool);
+                reactor?.syncMapToolButtons?.();
+                return true;
+            case 'toggle':
+                this.handleToolbarAction(action.action);
+                reactor?.syncMapToolButtons?.();
+                return true;
+        }
+        return false;
     }
 
     setDrawTool(tool) {
