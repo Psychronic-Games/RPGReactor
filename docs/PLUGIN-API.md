@@ -86,6 +86,16 @@ Puts a weapon or armor into one equipment slot of one enemy in the current troop
 | `kind` | number | 2 for a weapon, 3 for an armor. |
 | `itemId` | number | The weapon or armor's database number; 0 empties the slot. |
 
+#### Change Enemy Items (`ChangeEnemyItems`)
+
+Adds items to what one enemy in the current troop carries, or takes them away. The party's inventory is not involved.
+
+| Argument | Type | Meaning |
+|---|---|---|
+| `enemyIndex` | number | Which troop member, counted from 0. |
+| `itemId` | number | The item's database number. |
+| `amount` | number | How many to add; negative takes that many away. |
+
 ### Vehicles
 
 #### Get On Reactor Vehicle (`GetOnVehicle`)

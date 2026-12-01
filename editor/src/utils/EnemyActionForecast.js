@@ -166,6 +166,32 @@
         return byId;
     }
 
+    /** The item an action row uses instead of a skill, or 0 (Game_Enemy.rrPatternItem). */
+    function itemIdOf(action) {
+        return action && !(Number(action.skillId) > 0) && Number(action.rrItemId) > 0 ? Number(action.rrItemId) : 0;
+    }
+
+    /**
+     * The index for a project with Enemy Items on: the skills, plus the
+     * items this enemy carries under `item:<id>`. An item it does not carry
+     * is left out, so a row that names one resolves to nothing, as it does
+     * in the game. An item has no MP or TP cost, and its occasion and scope
+     * read as a skill's do. The stock running out during a battle is not
+     * modelled.
+     */
+    function objectIndex(skills, items, carriedIds) {
+        const byId = new Map(skillIndex(skills));
+        const carried = new Set(carriedIds || []);
+        for (const item of items || []) if (item && carried.has(item.id)) byId.set(`item:${item.id}`, item);
+        return byId;
+    }
+
+    /** What a row uses: its skill, or the carried item it names. */
+    function objectOf(byId, action) {
+        const itemId = itemIdOf(action);
+        return itemId ? byId.get(`item:${itemId}`) : byId.get(action.skillId);
+    }
+
     /**
      * Mirrors the part of Game_BattlerBase.canUse an enemy can fail at edit
      * time: an occasion that excludes battle, or a cost it cannot pay. Skill
@@ -215,8 +241,8 @@
             .map((action, index) => ({ action, index }))
             .filter(({ action }) =>
                 conditions(action).every(c => meets(c, state))
-                && canReadTargetState(action, byId.get(action.skillId))
-                && canUse(byId.get(action.skillId), state));
+                && canReadTargetState(action, objectOf(byId, action))
+                && canUse(objectOf(byId, action), state));
     }
 
     /**
@@ -291,7 +317,7 @@
         const all = actions.flatMap(a => conditions(a));
         const byId = skillIndex(skills);
         const used = type => all.some(c => c.type === type);
-        const costs = key => actions.some(a => Number((byId.get(a.skillId) || {})[key] || 0) > 0);
+        const costs = key => actions.some(a => Number((objectOf(byId, a) || {})[key] || 0) > 0);
         const ids = types => [...new Set(all.filter(c => types.includes(c.type)).flatMap(stateIds))]
             .filter(id => Number.isInteger(id) && id > 0)
             .sort((a, b) => a - b);
@@ -369,7 +395,7 @@
         const resource = (key, max, rateType) => {
             const out = new Set([0, max]);
             for (const a of enemy.actions || []) {
-                const cost = Number((byId.get(a.skillId) || {})[key] || 0);
+                const cost = Number((objectOf(byId, a) || {})[key] || 0);
                 if (cost > 0 && cost <= max) { out.add(cost); out.add(Math.max(0, cost - 1)); }
             }
             for (const rate of rates(rateType)) {
@@ -469,6 +495,7 @@
      *
      * Reasons, in the order they are ruled out:
      *   `no-skill`  the skill id points at nothing
+     *   `no-item`   the row names an item this enemy does not carry
      *   `occasion`  the skill is not usable in battle
      *   `cost`      the cost exceeds what this enemy can ever hold
      *   `no-target` a Target State condition on a skill that targets nobody
@@ -493,8 +520,8 @@
         const dead = [];
         actions.forEach((action, index) => {
             if (hit.has(index)) return;
-            const skill = byId.get(action.skillId);
-            if (!skill) { dead.push({ index, action, reason: 'no-skill' }); return; }
+            const skill = objectOf(byId, action);
+            if (!skill) { dead.push({ index, action, reason: itemIdOf(action) ? 'no-item' : 'no-skill' }); return; }
             if (skill.occasion === 2 || skill.occasion === 3) { dead.push({ index, action, reason: 'occasion' }); return; }
             if (Number(skill.mpCost || 0) > maxMp(enemy) || Number(skill.tpCost || 0) > maxTp(enemy)) {
                 dead.push({ index, action, reason: 'cost' }); return;
@@ -520,7 +547,7 @@
             .map((action, index) => ({ action, index }))
             .filter(({ action }) => {
                 if (conditions(action).length > 0) return false;
-                const skill = byId.get(action.skillId);
+                const skill = objectOf(byId, action);
                 if (!skill || skill.occasion === 2 || skill.occasion === 3) return false;
                 return Number(skill.mpCost || 0) === 0 && Number(skill.tpCost || 0) === 0;
             });
@@ -534,9 +561,12 @@
         canUse,
         conditions,
         forecast,
+        itemIdOf,
         maxMp,
         maxTp,
         meets,
+        objectIndex,
+        objectOf,
         pool,
         reachable,
         rules,

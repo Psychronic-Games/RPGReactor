@@ -29,6 +29,29 @@
       ]
     },
     {
+      "name": "ChangeEnemyItems",
+      "label": "Change Enemy Items",
+      "section": "Battle",
+      "summary": "Adds items to what one enemy in the current troop carries, or takes them away. The party's inventory is not involved.",
+      "args": [
+        {
+          "name": "enemyIndex",
+          "type": "number",
+          "meaning": "Which troop member, counted from 0."
+        },
+        {
+          "name": "itemId",
+          "type": "number",
+          "meaning": "The item's database number."
+        },
+        {
+          "name": "amount",
+          "type": "number",
+          "meaning": "How many to add; negative takes that many away."
+        }
+      ]
+    },
+    {
       "name": "GetOnVehicle",
       "label": "Get On Reactor Vehicle",
       "section": "Vehicles",

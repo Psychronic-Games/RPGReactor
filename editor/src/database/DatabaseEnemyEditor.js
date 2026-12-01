@@ -242,7 +242,7 @@ class DatabaseEnemyEditor {
                     <thead>
                         <tr>
                             <th style="width: 3px; padding: 0; border: none; background: transparent;"></th>
-                            <th>${tt('Skill')}</th>
+                            <th>${this.itemsOn() ? tt('Action') : tt('Skill')}</th>
                             <th>${tt('Condition')}</th>
                             <th>${tt('Rating')}</th>
                         </tr>
@@ -255,6 +255,9 @@ class DatabaseEnemyEditor {
                     <button class="action-btn-add rr-btn-chip">${tt('Add')}</button>
                     <button class="action-btn-edit rr-btn-chip" disabled>${tt('Edit')}</button>
                     <button class="action-btn-delete rr-btn-chip" disabled>${tt('Delete')}</button>
+                    ${this.itemsOn() ? `
+                        <button type="button" class="rr-btn-chip enemy-items-open">${tt('Items...')}</button>
+                        <span class="enemy-items-summary">${this.escapeHTML(RREnemyItems.summary(enemy, this.databaseManager))}</span>` : ''}
                 </div>
                 ${this.buildForecastHTML(enemy)}
             </div>
@@ -273,6 +276,7 @@ class DatabaseEnemyEditor {
                 this.updateActionButtonStates(actionsSection, actionsTable);
             }
             this.setupForecast(actionsSection, enemy);
+            this.setupItemsControls(actionsSection, enemy);
         }, 0);
 
         // Passive States row (only when the project's plugins read them)
@@ -434,6 +438,45 @@ class DatabaseEnemyEditor {
     equipmentPreview(enemy) {
         if (typeof RREnemyEquipment === 'undefined' || !RREnemyEquipment.on(this.databaseManager)) return null;
         return RREnemyEquipment.preview(enemy.params, RREnemyEquipment.rows(enemy), this.databaseManager);
+    }
+
+    /**
+     * Enemy Items (Database › Reactor Features). Off, this page shows no
+     * item stock, an action pattern is always a skill, and stored rows stay
+     * unread.
+     */
+    itemsOn() {
+        return typeof RREnemyItems !== 'undefined' && RREnemyItems.on(this.databaseManager);
+    }
+
+    /** The item an action pattern row uses, or 0 for a skill row. */
+    actionItemId(action) {
+        return this.itemsOn() ? RREnemyItems.patternItemId(action) : 0;
+    }
+
+    actionName(action) {
+        const tt = text => window.I18n ? window.I18n.tText(text) : text;
+        const itemId = this.actionItemId(action);
+        if (itemId) return `${tt('Item')}: ${RREnemyItems.itemName(itemId, this.databaseManager)}`;
+        return this.forecastSkillName(action.skillId);
+    }
+
+    setupItemsControls(section, enemy) {
+        section.querySelector('.enemy-items-open')?.addEventListener('click', () => {
+            RREnemyItems.open({
+                enemy,
+                databaseManager: this.databaseManager,
+                onSave: () => this.refreshEnemyDetail(enemy)
+            });
+        });
+    }
+
+    /** What the forecast looks a row's skill or item up in. */
+    forecastObjects(enemy) {
+        const skills = this.databaseManager.getSkills() || [];
+        const api = this.forecastApi();
+        if (!api || !this.itemsOn()) return skills;
+        return api.objectIndex(skills, this.databaseManager.getItems?.() || [], RREnemyItems.stock(enemy).keys());
     }
 
     /** The read-only columns of one row. Max TP is not a parameter and equipment does not touch it. */
@@ -882,15 +925,17 @@ class DatabaseEnemyEditor {
             return `<tr><td colspan="4" style="text-align: center; color: var(--color-text-muted);">${tt('No action patterns (right-click to add)')}</td></tr>`;
         }
 
+        const carried = this.itemsOn() ? RREnemyItems.stock(enemy) : null;
         return enemy.actions.map((action, index) => {
-            const skills = this.databaseManager.getSkills() || [];
-            const skill = skills.find(s => s && s.id === action.skillId);
-            const skillName = skill ? skill.name : `${tt('Skill')} #${action.skillId}`;
+            const itemId = this.actionItemId(action);
+            // An item the enemy does not carry is never chosen in the game.
+            const warning = itemId && !carried.has(itemId)
+                ? ` <span class="enemy-action-warning">⚠ ${tt('Not carried')}</span>` : '';
 
             return `
                 <tr class="action-row" data-action-index="${index}">
                     <td class="action-indicator" style="width: 3px; padding: 0; border: none; background: transparent;"></td>
-                    <td>${this.escapeHTML(skillName)}</td>
+                    <td>${this.escapeHTML(this.actionName(action))}${warning}</td>
                     <td>${this.escapeHTML(this.describeConditions(action))}</td>
                     <td>${action.rating}</td>
                 </tr>
@@ -955,6 +1000,7 @@ class DatabaseEnemyEditor {
         switch (entry.reason) {
             case 'priority': return tt('Battle AI uses gambit order: the first valid action wins.');
             case 'no-skill': return tt('The skill no longer exists.');
+            case 'no-item': return tt('This enemy does not carry the item.');
             case 'occasion': return tt('This skill cannot be used in battle.');
             case 'cost': return tt('The cost is higher than this enemy can hold.');
             case 'condition': return tt('These conditions can never hold together.');
@@ -977,7 +1023,7 @@ class DatabaseEnemyEditor {
         const rules = this.forecastRules();
         if (!api || !rules || !enemy.actions || enemy.actions.length === 0) return '';
 
-        const skills = this.databaseManager.getSkills() || [];
+        const skills = this.forecastObjects(enemy);
         const { dead, truncated } = api.audit(enemy, skills, rules);
         const state = this.forecastState(enemy);
 
@@ -1011,7 +1057,7 @@ class DatabaseEnemyEditor {
     buildForecastControlsHTML(enemy) {
         const tt = text => window.I18n ? window.I18n.tText(text) : text;
         const api = this.forecastApi();
-        const vars = api.variables(enemy, this.databaseManager.getSkills() || []);
+        const vars = api.variables(enemy, this.forecastObjects(enemy));
         const values = this.forecastState(enemy).values;
         const parts = [];
 
@@ -1054,7 +1100,7 @@ class DatabaseEnemyEditor {
         if (truncated || dead.length === 0) return '';
         const rows = dead.map(entry => `
             <li>
-                <span class="enemy-forecast-dead-name">${this.escapeHTML(this.forecastSkillName(entry.action.skillId))}</span>
+                <span class="enemy-forecast-dead-name">${this.escapeHTML(this.actionName(entry.action))}</span>
                 <span class="enemy-forecast-dead-rating">${tt('Rating')} ${entry.action.rating}</span>
                 <span class="enemy-forecast-dead-why">${this.escapeHTML(this.forecastReasonText(entry))}</span>
             </li>`).join('');
@@ -1072,7 +1118,7 @@ class DatabaseEnemyEditor {
         const api = this.forecastApi();
         const rules = this.forecastRules();
         const values = this.forecastState(enemy).values;
-        const result = api.forecast(enemy, this.databaseManager.getSkills() || [], rules, values);
+        const result = api.forecast(enemy, this.forecastObjects(enemy), rules, values);
 
         if (result.entries.length === 0) {
             host.innerHTML = `<p class="enemy-forecast-empty">${tt('No action can be chosen here.')}</p>`;
@@ -1082,7 +1128,7 @@ class DatabaseEnemyEditor {
             const percent = Math.round(entry.chance * 100);
             return `
                 <li>
-                    <span class="enemy-forecast-pool-name">${this.escapeHTML(this.forecastSkillName(entry.action.skillId))}</span>
+                    <span class="enemy-forecast-pool-name">${this.escapeHTML(this.actionName(entry.action))}</span>
                     <span class="enemy-forecast-pool-rating">${tt('Rating')} ${entry.rating}</span>
                     <span class="enemy-forecast-pool-bar"><span style="width:${percent}%"></span></span>
                     <span class="enemy-forecast-pool-share">${result.exact ? '' : '~'}${percent}%</span>
@@ -1487,10 +1533,29 @@ class DatabaseEnemyEditor {
         modal.style.cssText = 'width: min(560px, calc(100vw - 24px));';
 
         const skills = this.databaseManager.getSkills() || [];
-        const skillOptions = skills
+        const itemsOn = this.itemsOn();
+        // A row that uses an item has no skill. With Enemy Items off the row
+        // is kept as it is unless a skill is chosen for it.
+        const heldItemId = typeof RREnemyItems !== 'undefined' ? RREnemyItems.patternItemId(action) : 0;
+        const skillOptions = (heldItemId && !itemsOn
+            ? `<option value="0" selected>${this.escapeHTML(`${tt('Item')} #${heldItemId}`)}</option>` : '')
+            + skills
             .filter(s => s && s.id > 0)
             .map(s => `<option value="${s.id}" ${s.id === draft.skillId ? 'selected' : ''}>#${s.id} ${this.escapeHTML(s.name || '')}</option>`)
             .join('');
+        let itemOptions = '';
+        if (itemsOn) {
+            const carried = RREnemyItems.stock(enemy);
+            const listed = RREnemyItems.choices(this.databaseManager);
+            // What this enemy carries comes first; a saved item that is gone stays listed and kept.
+            const order = listed.filter(item => carried.has(item.id)).concat(listed.filter(item => !carried.has(item.id)));
+            if (heldItemId && !listed.some(item => item.id === heldItemId)) order.unshift({ id: heldItemId, name: tt('Missing') });
+            itemOptions = order.map(item => {
+                const count = carried.get(item.id);
+                const tail = count ? ` ×${count}` : ` (${tt('Not carried')})`;
+                return `<option value="${item.id}" ${item.id === heldItemId ? 'selected' : ''}>#${item.id} ${this.escapeHTML(item.name || '')}${this.escapeHTML(tail)}</option>`;
+            }).join('');
+        }
 
         const inputStyle = 'width: 100%; padding: 6px; background: var(--color-bg-menubar); border: 1px solid var(--color-border-input); color: var(--color-text); border-radius: 3px; font-size: 12px; box-sizing: border-box;';
 
@@ -1500,10 +1565,23 @@ class DatabaseEnemyEditor {
                 <button class="rr-modal-close action-edit-close" type="button">&times;</button>
             </div>
             <div class="rr-modal-body">
+                ${itemsOn ? `
                 <div>
+                    <label class="database-field-label" style="display: block; margin-bottom: 4px;">${tt('Type:')}</label>
+                    <select id="action-edit-kind" style="${inputStyle}">
+                        <option value="skill">${tt('Skill')}</option>
+                        <option value="item" ${heldItemId ? 'selected' : ''} ${itemOptions ? '' : 'disabled'}>${tt('Item')}</option>
+                    </select>
+                </div>` : ''}
+                <div id="action-edit-skill-row">
                     <label class="database-field-label" style="display: block; margin-bottom: 4px;">${tt('Skill:')}</label>
                     <select id="action-edit-skill" style="${inputStyle}">${skillOptions}</select>
                 </div>
+                ${itemsOn ? `
+                <div id="action-edit-item-row">
+                    <label class="database-field-label" style="display: block; margin-bottom: 4px;">${tt('Item:')}</label>
+                    <select id="action-edit-item" style="${inputStyle}">${itemOptions}</select>
+                </div>` : ''}
                 <div>
                     <label class="database-field-label" style="display: block; margin-bottom: 4px;">${tt('Conditions')}</label>
                     <div id="action-edit-conditions" style="display: flex; flex-direction: column; gap: 6px; padding: 8px; background: var(--color-bg-input); border: 1px solid var(--color-border); border-radius: 4px;">
@@ -1527,6 +1605,17 @@ class DatabaseEnemyEditor {
         this.setupConditionStateControls(modal);
         this.syncConditionRowStates(modal);
 
+        const kindSelect = modal.querySelector('#action-edit-kind');
+        const syncKind = () => {
+            const useItem = kindSelect.value === 'item';
+            modal.querySelector('#action-edit-skill-row').style.display = useItem ? 'none' : '';
+            modal.querySelector('#action-edit-item-row').style.display = useItem ? '' : 'none';
+        };
+        if (kindSelect) {
+            kindSelect.addEventListener('change', syncKind);
+            syncKind();
+        }
+
         const btnRow = document.createElement('div');
         btnRow.className = 'rr-modal-footer';
 
@@ -1540,7 +1629,15 @@ class DatabaseEnemyEditor {
         okBtn.textContent = tt('OK');
         okBtn.className = 'rr-button-primary';
         okBtn.addEventListener('click', () => {
-            draft.skillId = parseInt(modal.querySelector('#action-edit-skill').value) || 1;
+            const pickedItem = kindSelect?.value === 'item' ? parseInt(modal.querySelector('#action-edit-item').value) || 0 : 0;
+            const pickedSkill = parseInt(modal.querySelector('#action-edit-skill').value) || 0;
+            if (pickedItem > 0) {
+                draft.skillId = 0;
+                draft.rrItemId = pickedItem;
+            } else if (pickedSkill > 0 || itemsOn || !heldItemId) {
+                draft.skillId = pickedSkill || 1;
+                delete draft.rrItemId;
+            }
             const editedConditions = this.readConditionsFromModal(modal);
             this.setActionConditions(
                 draft,

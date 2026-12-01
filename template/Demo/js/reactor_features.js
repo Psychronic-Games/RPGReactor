@@ -26,6 +26,7 @@
         mapBattles: ["rrFeatures.mapBattles", true],
         equipSlotLayouts: ["rrFeatures.equipSlotLayouts", true],
         enemyEquipment: ["rrFeatures.enemyEquipment", false],
+        enemyItems: ["rrFeatures.enemyItems", false],
         higherLimits: ["rrHigherLimits", false],
         multiFrames: ["rrMultiFrames", true],
         skipTitle: ["rrSkipTitle", false]

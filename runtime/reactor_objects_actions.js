@@ -98,11 +98,19 @@ Game_Action.prototype.opponentsUnit = function() {
 
 Game_Action.prototype.setEnemyAction = function(action) {
     if (action) {
-        this.setSkill(action.skillId);
+        // With Enemy Items on, a row may name an item instead of a skill.
+        const subject = this.subject();
+        const item = subject && subject.rrPatternItem ? subject.rrPatternItem(action) : null;
+        if (item) {
+            this.setItem(item.id);
+        } else {
+            this.setSkill(action.skillId);
+        }
     } else {
         this.clear();
     }
 };
+Game_Action.prototype.setEnemyAction._rrEnemyItems = true;
 
 Game_Action.prototype.setAttack = function() {
     this.setSkill(this.subject().attackSkillId());

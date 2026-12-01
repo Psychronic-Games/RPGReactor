@@ -8684,6 +8684,17 @@ input[type="search"]::-webkit-search-cancel-button:hover { background-color: var
 .rr-enemy-equip .ee-item-traits { margin: 4px 0 0; padding-left: 16px; }
 .rr-enemy-equip .ee-totals th, .rr-enemy-equip .ee-totals td { font-size: 11px; }
 .rr-enemy-equip .ee-note { flex: 0 0 auto; font-size: 11px; color: var(--color-text-muted); }
+.rr-enemy-items { width: min(520px, 94vw); max-height: min(640px, 88vh); display: flex; flex-direction: column; }
+.rr-enemy-items-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; }
+.rr-enemy-items .ei-table select { width: 100%; min-width: 0; box-sizing: border-box; }
+.rr-enemy-items .ei-count-head { width: 96px; }
+.rr-enemy-items .ei-remove-head { width: 1%; }
+.rr-enemy-items .ei-count { width: 72px; box-sizing: border-box; }
+.rr-enemy-items .ei-empty { text-align: center; font-style: italic; color: var(--color-text-muted); }
+.rr-enemy-items .ei-tools { flex: 0 0 auto; display: flex; gap: 4px; }
+.rr-enemy-items .ei-note { flex: 0 0 auto; font-size: 11px; color: var(--color-text-muted); }
+.enemy-items-summary { font-size: 11px; color: var(--color-text-muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.enemy-action-warning { color: var(--color-warning-text); }
 
 /* User Interfaces: pictures and motion (2026-11-11). The Motion button over the canvas while it plays, and the parts of the Motion card. */
 .rr-ui-motion-play[aria-pressed="true"] { border-color: var(--color-accent); background: color-mix(in srgb, var(--color-accent) 22%, var(--color-bg-input)); color: var(--color-text-strong); }

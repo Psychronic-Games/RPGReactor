@@ -219,6 +219,7 @@ class EventCommandPicker {
                                     { name: 'Enemy Appear', code: 335 },
                                     { name: 'Enemy Transform', code: 336 },
                                     { name: 'Change Enemy Equipment', code: 357, reactor: 'ChangeEnemyEquipment', feature: 'enemyEquipment' },
+                                    { name: 'Change Enemy Items', code: 357, reactor: 'ChangeEnemyItems', feature: 'enemyItems' },
                                     { name: 'Show Battle Animation', code: 337 },
                                     { name: 'Force Action', code: 339 },
                                     { name: 'Abort Battle', code: 340 }
