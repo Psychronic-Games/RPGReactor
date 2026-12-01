@@ -1946,6 +1946,11 @@ class DatabaseTroopEditor {
                     .show(null, edited => edited && insertCommands([edited]), command.reactor, this.enemySlotContext());
                 return;
             }
+            if (command.code === 357 && command.reactor === 'ChangeEnemyItems' && typeof EnemyItemsCommandEditor !== 'undefined') {
+                this.getCommandEditor('enemyItems', EnemyItemsCommandEditor)
+                    .show(null, edited => edited && insertCommands([edited]), command.reactor, this.enemySlotContext());
+                return;
+            }
             // Every other Reactor command opens its own dialog, as on a common event's page, not the blank Plugin Command one.
             const reactorEditor = command.code === 357 && command.reactor && this.commandDialogs()._reactorCommandEditor(command.reactor);
             if (reactorEditor) {
@@ -2323,6 +2328,15 @@ class DatabaseTroopEditor {
         if (cmd.code === 357 && cmd.parameters?.[0] === 'RPGReactor'
             && ['ShowVideoSurface', 'TransformVideoSurface'].includes(cmd.parameters?.[1])) {
             this.warnVideoSurfaceMapOnly();
+            return;
+        }
+        if (cmd.code === 357 && cmd.parameters?.[0] === 'RPGReactor'
+            && cmd.parameters?.[1] === 'ChangeEnemyItems' && typeof EnemyItemsCommandEditor !== 'undefined') {
+            this.getCommandEditor('enemyItems', EnemyItemsCommandEditor).show(cmd, edited => {
+                if (!isCurrent() || !edited) return;
+                ECL.replaceContiguousBlock(page.list, idx, edited, 357, 657);
+                refresh();
+            }, undefined, this.enemySlotContext());
             return;
         }
         if (cmd.code === 357 && cmd.parameters?.[0] === 'RPGReactor'

@@ -337,6 +337,9 @@ Scene_Boot.prototype.start = function() {
     Game_Battler.installSlipElementShim();
     // ...and turned tiles block on their turned sides, whoever replaced the passage check.
     Game_Map.installTurnedTileShim();
+    // ...and an enemy's item rows can pass through a plugin's own
+    // action-pattern methods.
+    Game_Enemy.installItemPatternShim();
     SoundManager.preloadImportantSounds();
     if (DataManager.isBattleTest()) {
         DataManager.setupBattleTest();

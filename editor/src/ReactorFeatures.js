@@ -54,6 +54,12 @@
             plugins: []
         },
         {
+            id: 'enemyItems', tier: 'basic', flag: 'rrFeatures.enemyItems', default: false,
+            label: 'Enemy Items',
+            description: 'An item stock for each enemy, and action patterns that use an item from it.',
+            plugins: []
+        },
+        {
             id: 'unsellableItems', tier: 'basic', flag: 'rrFeatures.unsellableItems', default: true,
             label: 'Unsellable Items',
             description: 'Items and equipment marked as not for sale.',
