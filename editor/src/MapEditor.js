@@ -1161,6 +1161,8 @@ class MapEditor {
             if (event.data.button !== 0 || (event.data.originalEvent.shiftKey && !preserveAutotileShape)) {
                 return;
             }
+            // Space held over the map: this drag scrolls it (TilemapManager.installSpacePan).
+            if (this.tilemapManager.spacePanHeld) return;
 
             // Don't process if no tool is selected (neither drawing tool nor shadow pen nor eraser)
             if (!this.currentTool && !this.shadowPenMode && !this.eraserMode) {
