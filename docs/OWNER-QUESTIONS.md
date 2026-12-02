@@ -10,7 +10,7 @@ None open.
 
 ## B. Decisions (recommendation in bold)
 
-1. Pull request 109 (Go to Tile, random mode, cut, major grid lines, undo steps) turns **Shift + right-drag** on the map from a pan into a cut: the area is removed (undo brings it back), and a Shift + right-click without a drag removes one cell. Anyone who pans that way will erase tiles. **Recommended: merge it with the cut on another gesture (Ctrl + right-drag, or Ctrl+X after a right-drag pick), so Shift + right-drag keeps panning.** Or merge it as it is, or wait.
+None open.
 
 ## C. Only the owner can do these
 

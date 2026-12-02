@@ -196,7 +196,7 @@ class MapEditor {
     }
 
     /**
-     * Shift + right-drag: what was just picked up is lifted out of the map. The area's tiles, shadows and
+     * Ctrl+X after a right-drag pick (copyPickedArea): the picked area is lifted out of the map. Its tiles, shadows and
      * regions are cleared, the autotiles around it reshaped and the wall shadows redone, as one edit.
      */
     cutMapArea(start, end) {
@@ -557,6 +557,7 @@ class MapEditor {
 
     clearMapStamp() {
         this.mapStamp = null;
+        this.lastPick = null;
         this.mapSampleDrag = null;
         if (this._mapStampPreviewTexture) {
             try { this._mapStampPreviewTexture.destroy(true); } catch (error) {}
@@ -666,16 +667,9 @@ class MapEditor {
 
     finishMapSampling() {
         if (!this.mapSampleDrag || !this.tilemapManager.currentMap) return;
-        const { start, current, cut } = this.mapSampleDrag;
+        const { start, current } = this.mapSampleDrag;
         this.mapSampleDrag = null;
         this.clearPreview();
-
-        // Shift + right-drag: copy the area, then lift it out of the map.
-        if (cut) {
-            this.activateMapStamp(this.captureMapStamp(this.tilemapManager.currentMap, start, current));
-            this.cutMapArea(start, current);
-            return;
-        }
 
         // Picking a single autotile takes the kind for ordinary painting, and
         // remembers the exact piece for Shift-painting, as RPG Maker's own
@@ -686,8 +680,34 @@ class MapEditor {
             return;
         }
 
-        this.activateMapStamp(this.captureMapStamp(
-            this.tilemapManager.currentMap, start, current));
+        const map = this.tilemapManager.currentMap;
+        this.activateMapStamp(this.captureMapStamp(map, start, current));
+        // Where the area in hand came from, for Ctrl+X (copyPickedArea).
+        if (this.mapStamp) this.lastPick = { map, start, current };
+    }
+
+    /**
+     * Ctrl+C and Ctrl+X on the flat map, with an area in hand from a right-drag pick: it goes on the tile
+     * clipboard, which is kept when other tiles are picked and when another map is opened. Ctrl+X also lifts
+     * the area out of the map (`cutMapArea`, one edit for Undo), once. The area stays in hand to be laid.
+     * Returns whether there was an area in hand.
+     */
+    copyPickedArea(cut = false) {
+        if (!this.mapStamp) return false;
+        MapEditor.tileClipboard = JSON.parse(JSON.stringify(this.mapStamp));
+        const pick = this.lastPick, map = this.tilemapManager?.currentMap;
+        if (cut && pick && map && pick.map === map) {
+            this.lastPick = null;
+            this.cutMapArea(pick.start, pick.current);
+        }
+        return true;
+    }
+
+    /** Ctrl+V on the flat map: the tile clipboard in hand again, shown under the pointer until a click lays it. */
+    pasteTileClipboard() {
+        if (!MapEditor.tileClipboard || !this.tilemapManager?.currentMap) return false;
+        this.activateMapStamp(JSON.parse(JSON.stringify(MapEditor.tileClipboard)));
+        return true;
     }
 
     /**
@@ -1453,9 +1473,6 @@ class MapEditor {
 
         this._shiftAutotilePaintClaim = event => this.claimsShiftAutotilePaint(event);
         this.tilemapManager.shouldBypassShiftPanning = this._shiftAutotilePaintClaim;
-        // Shift + right-drag is ours (cut while copying), not a pan, while the map is being painted.
-        this._shiftRightClaim = () => this.enabled === true;
-        this.tilemapManager.claimsShiftRightDrag = this._shiftRightClaim;
 
         // Remove only OUR previous listeners. A blanket off('pointerdown')
         // strips EVERY listener for the event — including TilemapManager's
@@ -1500,9 +1517,7 @@ class MapEditor {
             this.hideTilePreview();
             this.mapSampleDrag = {
                 start: { x: tile.x, y: tile.y },
-                current: { x: tile.x, y: tile.y },
-                // Shift held: the area is lifted out (cut), not just copied.
-                cut: Boolean(event.data.originalEvent?.shiftKey)
+                current: { x: tile.x, y: tile.y }
             };
             this.showMapSampleSelection(this.mapSampleDrag.start, this.mapSampleDrag.current);
         });
@@ -4988,9 +5003,6 @@ class MapEditor {
         if (this.tilemapManager?.shouldBypassShiftPanning === this._shiftAutotilePaintClaim) {
             this.tilemapManager.shouldBypassShiftPanning = null;
         }
-        if (this.tilemapManager?.claimsShiftRightDrag === this._shiftRightClaim) {
-            this.tilemapManager.claimsShiftRightDrag = null;
-        }
     }
 }
 
@@ -5088,3 +5100,6 @@ class MapEditor {
 if (typeof module !== 'undefined' && module.exports) {
     module.exports = MapEditor;
 }
+
+// The tile clipboard (Ctrl+C / Ctrl+X after a right-drag pick), shared by every map of the session.
+MapEditor.tileClipboard = null;

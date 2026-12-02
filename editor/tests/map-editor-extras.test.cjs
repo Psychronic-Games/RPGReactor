@@ -1,5 +1,5 @@
 /**
- * The 2D map editor's smaller tools: random mode, cutting while picking up an area (Shift + right-drag),
+ * The 2D map editor's smaller tools: random mode, copy, cut and paste of a picked area (Ctrl+C, X, V),
  * Go to Tile, the grid's major lines and the undo history's length. Run from the shipped source.
  */
 const assert = require('node:assert/strict');
@@ -106,7 +106,7 @@ test('random mode reaches every tool: pencil, preview, rectangle, circle and fil
     assert.equal(probe._realSelection, null);
 });
 
-test('Shift + right-drag copies the area and lifts it out, as one edit Undo puts back', () => {
+test('a right-drag pick, then Ctrl+X: the area is copied and lifted out, as one edit Undo puts back', () => {
     const map = makeMap(6, 5);
     const plane = 30;
     const at = (z, x, y) => z * plane + y * 6 + x;
@@ -116,40 +116,58 @@ test('Shift + right-drag copies the area and lifts it out, as one edit Undo puts
     map.rrTileFlips = { '2,2,3': 1, '5,4,3': 2 };
     const before = map.data.slice();
     const { editor, updates } = makeEditor(map);
-    editor.mapSampleDrag = { start: { x: 3, y: 2 }, current: { x: 1, y: 1 }, cut: true };
     editor.activateMapStamp = stamp => { editor.mapStamp = stamp; };
+    editor.mapSampleDrag = { start: { x: 3, y: 2 }, current: { x: 1, y: 1 } };
     editor.finishMapSampling();
+    assert.deepEqual(map.data, before, 'the pick alone takes nothing away');
+    assert.equal(editor.undoStack.length, 0);
 
-    assert.equal(editor.mapStamp.width, 3);
-    assert.equal(editor.mapStamp.height, 2);
-    assert.equal(editor.mapStamp.data[3 * 6 + 0], 9, 'the copy holds what was there');
-    assert.deepEqual(editor.mapStamp.flips, { '1,1,3': 1 }, 'turned tiles too');
+    assert.equal(editor.copyPickedArea(true), true);
+    const clip = editor.constructor.tileClipboard;
+    assert.equal(clip.width, 3);
+    assert.equal(clip.height, 2);
+    assert.equal(clip.data[3 * 6 + 0], 9, 'the clipboard holds what was there');
+    assert.deepEqual(clip.flips, { '1,1,3': 1 }, 'turned tiles too');
+    assert.equal(editor.mapStamp.width, 3, 'and the area stays in hand to be laid');
     for (let y = 1; y <= 2; y++) for (let x = 1; x <= 3; x++) for (let z = 0; z < 6; z++) assert.equal(map.data[at(z, x, y)], 0, `(${x},${y}) plane ${z} is empty`);
     assert.equal(map.data[at(3, 5, 4)], 9, 'outside the area nothing moves');
     assert.deepEqual(map.rrTileFlips, { '5,4,3': 2 }, 'the cut cells lose their orientations');
     assert.ok(updates.some(u => u.x === 2 && u.y === 1 && u.layer === 4), 'shadows are redrawn');
     assert.equal(editor.undoStack.length, 1, 'one edit');
+    editor.copyPickedArea(true);
+    assert.equal(editor.undoStack.length, 1, 'a second Ctrl+X lifts nothing more');
     editor.undo();
     assert.deepEqual(map.data, before);
     assert.deepEqual(map.rrTileFlips, { '2,2,3': 1, '5,4,3': 2 });
-
-    // Without Shift it is the copy it always was.
-    const plain = makeMap(4, 4);
-    plain.data[0] = 9;
-    const second = makeEditor(plain).editor;
-    second.activateMapStamp = stamp => { second.mapStamp = stamp; };
-    second.mapSampleDrag = { start: { x: 0, y: 0 }, current: { x: 1, y: 1 }, cut: false };
-    second.finishMapSampling();
-    assert.equal(plain.data[0], 9);
-    assert.equal(second.undoStack.length, 0);
 });
 
-test('Shift + right-drag is the painter\'s, not a pan', () => {
-    const tilemap = read('src/TilemapManager.js'), editor = read('src/MapEditor.js');
-    assert.match(tilemap, /const shiftRightClaimed = shiftPressed && event\.data\.button === 2 && this\.claimsShiftRightDrag\?\.\(event\) === true;/);
-    assert.match(tilemap, /if \(\(\(event\.data\.button === 1 \|\| \(shiftPressed && !shiftClaimedByPainter\)\) && !shiftRightClaimed\) \|\| spacePan\) \{/);
-    assert.match(editor, /this\._shiftRightClaim = \(\) => this\.enabled === true;\s*\n\s*this\.tilemapManager\.claimsShiftRightDrag = this\._shiftRightClaim;/);
-    assert.match(editor, /cut: Boolean\(event\.data\.originalEvent\?\.shiftKey\)/);
+test('Ctrl+C keeps a picked area on the clipboard, and Ctrl+V puts it in hand again, on any map', () => {
+    const plain = makeMap(4, 4);
+    plain.data[0] = 9;
+    const first = makeEditor(plain).editor;
+    first.activateMapStamp = stamp => { first.mapStamp = stamp; };
+    assert.equal(first.copyPickedArea(false), false, 'nothing in hand, nothing copied');
+    first.mapSampleDrag = { start: { x: 0, y: 0 }, current: { x: 1, y: 1 } };
+    first.finishMapSampling();
+    assert.equal(first.copyPickedArea(false), true);
+    assert.equal(plain.data[0], 9, 'a copy takes nothing away');
+    assert.equal(first.undoStack.length, 0);
+
+    const other = makeEditor(makeMap(5, 5)).editor;
+    let laid = null;
+    other.activateMapStamp = stamp => { laid = stamp; };
+    assert.equal(other.pasteTileClipboard(), true);
+    assert.equal(laid.width, 2);
+    assert.equal(laid.data[0], 9);
+    assert.notEqual(laid, other.constructor.tileClipboard, 'a copy of it: turning what is in hand leaves the clipboard as it was');
+});
+
+test('Shift + right-drag pans again, and the keys reach the tiles only on the flat map outside Event mode', () => {
+    const tilemap = read('src/TilemapManager.js'), editor = read('src/MapEditor.js'), ui = read('src/UIManager.js');
+    assert.doesNotMatch(tilemap + editor, /claimsShiftRightDrag/);
+    assert.match(ui, /tiles\.copyPickedArea\(false\)/);
+    assert.match(ui, /tiles\.copyPickedArea\(true\)/);
+    assert.match(ui, /this\._clipboardKind === 'tiles' \? this\.tileClipboardEditor\(e\)/);
 });
 
 /** A TilemapManager with a map, a panel, and whatever options and system the test gives it. */

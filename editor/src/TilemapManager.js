@@ -1270,10 +1270,8 @@ class TilemapManager {
             const shiftPressed = Boolean(event.data.originalEvent.shiftKey);
             const shiftClaimedByPainter = shiftPressed && event.data.button === 0 &&
                 this.shouldBypassShiftPanning?.(event);
-            // Shift + right-drag lifts an area out of the map (MapEditor's cut), when the painter says so.
-            const shiftRightClaimed = shiftPressed && event.data.button === 2 && this.claimsShiftRightDrag?.(event) === true;
             const spacePan = this.spacePanHeld === true && event.data.button === 0;
-            if (((event.data.button === 1 || (shiftPressed && !shiftClaimedByPainter)) && !shiftRightClaimed) || spacePan) {
+            if (event.data.button === 1 || (shiftPressed && !shiftClaimedByPainter) || spacePan) {
                 if (!isDragging) this.beginViewportGesture();
                 isDragging = true;
                 dragStart = {

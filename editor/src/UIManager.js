@@ -748,10 +748,18 @@ class UIManager {
                 );
 
                 if (!isTextInput) {
+                    // An area picked on the map (right-drag) is what Ctrl+C copies, ahead of the map itself.
+                    const tiles = this.tileClipboardEditor(e);
+                    if (tiles && tiles.copyPickedArea(false)) {
+                        e.preventDefault();
+                        this._clipboardKind = 'tiles';
+                        return;
+                    }
                     const eventManager = this.callbacks.getEventManager ? this.callbacks.getEventManager() : null;
                     const selectedMap = document.querySelector('#maps-list .tree-item.selected[data-map-id]');
                     if ((!eventManager || !eventManager.eventMode) && selectedMap && window.reactor?.projectController?.copyMap) {
                         e.preventDefault();
+                        this._clipboardKind = 'map';
                         window.reactor.projectController.copyMap(parseInt(selectedMap.getAttribute('data-map-id')));
                         return;
                     }
@@ -779,10 +787,18 @@ class UIManager {
                 const eventEditorOpen = this.eventEditorHasKeys();
 
                 if (!isTextInput && !eventEditorOpen) {
+                    // An area picked on the map (right-drag) is cut: copied, and lifted out of the map.
+                    const tiles = this.tileClipboardEditor(e);
+                    if (tiles && tiles.copyPickedArea(true)) {
+                        e.preventDefault();
+                        this._clipboardKind = 'tiles';
+                        return;
+                    }
                     const eventManager = this.callbacks.getEventManager ? this.callbacks.getEventManager() : null;
                     const selectedMap = document.querySelector('#maps-list .tree-item.selected[data-map-id]');
                     if ((!eventManager || !eventManager.eventMode) && selectedMap && window.reactor?.projectController?.copyMap) {
                         e.preventDefault();
+                        this._clipboardKind = 'map';
                         window.reactor.projectController.copyMap(parseInt(selectedMap.getAttribute('data-map-id')));
                         return;
                     }
@@ -826,6 +842,13 @@ class UIManager {
                         }
                         return;
                     }
+                }
+
+                // Tiles copied last come back in hand, to be laid with a click; a map copied last is pasted as a map.
+                const tiles = !isTextInput && !eventEditorOpenForPaste && this._clipboardKind === 'tiles' ? this.tileClipboardEditor(e) : null;
+                if (tiles && tiles.pasteTileClipboard()) {
+                    e.preventDefault();
+                    return;
                 }
 
                 if (!isTextInput && !eventEditorOpenForPaste && window.reactor?.projectController?.pasteMap) {
@@ -1624,6 +1647,21 @@ class UIManager {
                 return true;
         }
         return false;
+    }
+
+    /**
+     * The map editor whose tiles Ctrl+C, Ctrl+X and Ctrl+V act on, or null: the flat map open, not Event mode,
+     * not the 3D view, and the keys not pressed in the map list or another list (those keep their own meaning).
+     */
+    tileClipboardEditor(e) {
+        if (e?.target?.closest?.('#maps-list, #quick-access-list, #events-list')) return null;
+        const reactor = window.reactor;
+        if (reactor?.mapEditor3D?.isEnabled?.()) return null;
+        const eventManager = this.callbacks.getEventManager ? this.callbacks.getEventManager() : null;
+        if (eventManager?.eventMode) return null;
+        const editor = this.callbacks.getMapEditor ? this.callbacks.getMapEditor() : null;
+        if (!editor?.tilemapManager?.currentMap || typeof editor.copyPickedArea !== 'function') return null;
+        return editor;
     }
 
     setDrawTool(tool) {
