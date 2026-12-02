@@ -4679,7 +4679,8 @@ class ProjectController {
             input.addEventListener('change', async () => {
                 let outputPath = input.value || input.files?.[0]?.path;
                 if (!outputPath) return;
-                if (!/\.(tmj|json)$/i.test(outputPath)) outputPath += '.tmj';
+                // Always a .tmj: a name ending in .json beside the game's data could replace a map file.
+                if (!/\.tmj$/i.test(outputPath)) outputPath = outputPath.replace(/\.json$/i, '') + '.tmj';
                 // This listener runs after the function's own try has ended.
                 try {
                     await this.writeTiledExport(outputPath, mapData, tileset, { tileSize, mapId, name: mapInfo.name });
@@ -4793,6 +4794,8 @@ class ProjectController {
             lines.push(`${this._tt('Tiles from other tilesets were left out:')} ${result.counts.foreignTiles + result.counts.misplacedTiles}`);
         }
         if (ignored.length) lines.push(`${this._tt('Layers that were not read:')} ${ignored.join(', ')}`);
+        const missing = result.warnings.filter(w => w.code === 'layer-missing').map(w => w.name);
+        if (missing.length) lines.push(`${this._tt('Layers missing from the file, now empty:')} ${missing.join(', ')}`);
         if (result.counts.autotileFlips) lines.push(`${this._tt('Flips on autotiles were ignored:')} ${result.counts.autotileFlips}`);
         await RRDialog.alert(lines.join('\n\n'), { title: title, kind: lines.length > 1 ? 'warning' : undefined });
         return true;

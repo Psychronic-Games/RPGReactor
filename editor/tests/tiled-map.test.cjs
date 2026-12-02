@@ -157,6 +157,10 @@ test('what cannot come back is counted and named', () => {
         { code: 'autotile-flips', count: 1 }
     ]);
     assert.deepEqual(back.flips, { '2,1,2': 7 }, 'Layer 4 is gone and its turned tiles with it');
+
+    // Shadows deleted too: it is named as well, not emptied without a word.
+    tiled.layers = tiled.layers.filter(layer => layer.name !== 'Shadows');
+    assert.ok(Tiled.fromTiled(tiled, { tileSize: 48 }).warnings.some(w => w.code === 'layer-missing' && w.name === 'Shadows'));
 });
 
 test('a file that is not such a map is refused with the reason', () => {

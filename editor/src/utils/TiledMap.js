@@ -268,7 +268,9 @@
                 }
             }
         }
-        for (let z = 0; z < 4; z++) if (!seen.has(z)) warnings.push({ code: 'layer-missing', name: TILE_LAYERS[z] });
+        // A layer the file no longer has is left empty: each is named, the shadows and regions too.
+        const PLANES = [...TILE_LAYERS, SHADOW_LAYER, REGION_LAYER];
+        for (let z = 0; z < PLANES.length; z++) if (!seen.has(z)) warnings.push({ code: 'layer-missing', name: PLANES[z] });
         if (counts.foreignTiles) warnings.push({ code: 'foreign-tiles', count: counts.foreignTiles });
         if (counts.misplacedTiles) warnings.push({ code: 'misplaced-tiles', count: counts.misplacedTiles });
         if (counts.autotileFlips) warnings.push({ code: 'autotile-flips', count: counts.autotileFlips });
