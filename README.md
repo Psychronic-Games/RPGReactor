@@ -3,7 +3,7 @@
 <p align="center"><img src="docs/media/readme/key-art.jpg" alt="RPG Reactor" width="420"></p>
 
 <p align="center">
-  <a href="https://web.rpgreactor.org/"><img src="docs/media/readme/try-in-browser.gif" alt="The RPG Reactor editor: North Haven, the sample project's village, in the 3D map view" width="720"></a><br>
+  <a href="https://web.rpgreactor.org/"><img src="docs/media/readme/try-in-browser.webp" alt="RPG Reactor: the sample project's village in the 3D map editor, then the Shuttle lifting off and a dogfight in orbit" width="800"></a><br>
   <a href="https://web.rpgreactor.org/"><b>Try RPG Reactor in your browser</b></a>: the editor with the sample project, nothing to install. Your edits are kept in the browser.
 </p>
 
