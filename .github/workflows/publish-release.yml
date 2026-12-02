@@ -14,6 +14,7 @@ on:
   push:
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+.[0-9]+'
   # For a tag pushed before this workflow existed, or one whose run needs
   # repeating. Deleting and re-pushing a tag would also do it, and is a worse
   # thing to reach for.

@@ -464,3 +464,28 @@ test('an image replaced with a symlink during open is never returned', () => {
         assert.equal(h.last().dataUrl, undefined);
     } finally { fs.openSync = open; h.cleanup(); }
 });
+
+test('a tool in the Forge\'s own window is heard on that window, and let go of there', () => {
+    const h = makeHarness();
+    const previousDocument = global.document;
+    const listening = { main: [], forge: [] };
+    const listener = name => ({
+        addEventListener: (type, fn) => type === 'message' && listening[name].push(fn),
+        removeEventListener: (type, fn) => { if (type === 'message') listening[name] = listening[name].filter(f => f !== fn); }
+    });
+    Object.assign(global.window, listener('main'));
+    const forgeDocument = { defaultView: listener('forge') };
+    const element = () => ({ style: {}, setAttribute() {}, addEventListener() {}, appendChild(child) { child.ownerDocument = this.ownerDocument; }, ownerDocument: null });
+    global.document = { createElement: element };
+    try {
+        h.tool.root = { ...element(), ownerDocument: forgeDocument, innerHTML: '' };
+        h.tool._openTool({ name: 'HitboxEditor', relPath: 'utilitis/HitboxEditor.html' });
+        assert.equal(listening.forge.length, 1, 'heard where the frame is');
+        assert.equal(listening.main.length, 0);
+        h.tool._closeTool();
+        assert.equal(listening.forge.length, 0);
+    } finally {
+        if (previousDocument === undefined) delete global.document; else global.document = previousDocument;
+        h.cleanup();
+    }
+});

@@ -28,6 +28,15 @@ class MapEditor3D {
      * casters leave Reactor3D.Shadows in clearScene, which is what held the old copies.
      */
     static SWEEP_MODELS_ON_MAP_CHANGE = true;
+    /**
+     * The project's Database.r3d.json, as the Database holds it, for the runtime's model lookups here: left to itself
+     * Reactor3D reads `data/Database.r3d.json` beside the page, which in the editor is the editor's own folder.
+     */
+    static shareDatabaseBindings(R, database = typeof window !== 'undefined' ? window.reactor?.databaseManager : null) {
+        const bindings = database?.data?.modelBindings;
+        R._databaseSidecar = bindings && typeof bindings === 'object' ? bindings : null;
+        R._databaseSidecarState = 'done';
+    }
     /** How long a playtest has the GPU before this view gives its graphics back (parkForPlaytest); 0 keeps them. */
     static PARK_AFTER_MS = 5000;
     /** Video effect planes of one file share one video and texture in this view (_videoEffectPlane). */
@@ -1206,7 +1215,12 @@ class MapEditor3D {
             if (!this.rebuildIsCurrent(request) || !this._modelSweepOwed) return;
             this._modelSweepOwed = false;
             if (typeof RREventPreviewModels !== 'undefined') RREventPreviewModels.sweep?.();
-            try { if (typeof Reactor3D !== 'undefined') Reactor3D.ModelUse?.sweep?.(mapData); } catch (error) { /* no model cache */ }
+            try {
+                if (typeof Reactor3D !== 'undefined') {
+                    MapEditor3D.shareDatabaseBindings(Reactor3D);
+                    Reactor3D.ModelUse?.sweep?.(mapData);
+                }
+            } catch (error) { /* no model cache */ }
             this.requestRender();
         }, MapEditor3D.MODEL_SWEEP_DELAY_MS);
     }

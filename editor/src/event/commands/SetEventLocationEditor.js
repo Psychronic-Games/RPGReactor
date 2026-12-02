@@ -147,10 +147,13 @@ class SetEventLocationEditor {
         if(room){
             charSelect.querySelector('option[value="-1"]').remove();
             for(const event of room.events.filter(Boolean)){const option=document.createElement('option');option.value=event.id;option.textContent=tt('Event')+' '+event.id+': '+event.name;charSelect.append(option);}
-        }else for (let i = 1; i <= 20; i++) {
-            charSelect.innerHTML += `<option value="${i}">${tt('Event')} ${i.toString().padStart(3, '0')}</option>`;
+        }else for (const event of this.mapEvents()) {
+            const option = document.createElement('option');
+            option.value = event.id;
+            option.textContent = `${tt('Event')} ${String(event.id).padStart(3, '0')}${event.name ? ': ' + event.name : ''}`;
+            charSelect.appendChild(option);
         }
-        // An event the list does not have (past 20, or of another map) is kept and shown.
+        // An event the list does not have (of another map) is kept and shown.
         if (this.characterId > 0 && !Array.from(charSelect.options).some(option => option.value === this.characterId.toString())) {
             const option = document.createElement('option');
             option.value = this.characterId;
@@ -334,11 +337,12 @@ class SetEventLocationEditor {
             flex: 1;
         `;
 
-        // Add first 100 variables
-        for (let i = 1; i <= 100; i++) {
+        // Every variable the project has, by name.
+        const names = this.variableNames();
+        for (let i = 1; i < names.length; i++) {
             const option = document.createElement('option');
             option.value = i;
-            option.textContent = `#${i.toString().padStart(4, '0')}`;
+            option.textContent = `#${i.toString().padStart(4, '0')}${names[i] ? ' ' + names[i] : ''}`;
             select.appendChild(option);
         }
 
@@ -425,6 +429,22 @@ class SetEventLocationEditor {
         if (this.modal) {
             this.modal.style.display = 'none';
         }
+    }
+
+    /** The open map's events, in order ({ id, name }); events 1 to 20 when no map is open. */
+    mapEvents() {
+        const pc = this.projectController;
+        const map = pc && ((pc.tilemapManager && pc.tilemapManager.currentMap) || (pc.eventManager && pc.eventManager.currentMap));
+        if (!map || !Array.isArray(map.events)) return Array.from({ length: 20 }, (_, i) => ({ id: i + 1, name: '' }));
+        return map.events.filter(event => event && Number.isInteger(Number(event.id)) && Number(event.id) > 0)
+            .map(event => ({ id: Number(event.id), name: typeof event.name === 'string' ? event.name.trim() : '' }));
+    }
+
+    /** The project's variable names, index 0 unused; 100 unnamed when there is no System data. */
+    variableNames() {
+        const system = this.databaseManager && this.databaseManager.data && this.databaseManager.data.system;
+        const names = system && Array.isArray(system.variables) && system.variables.length > 1 ? system.variables : null;
+        return names ? names.map(name => (typeof name === 'string' ? name.trim() : '')) : Array.from({ length: 101 }, () => '');
     }
 }
 

@@ -1,16 +1,16 @@
 # Current status
 
-**0.99.8** is released (2026-11-30): see the [release notes](posts/release-notes-0.99.8.md) and [changelog](../CHANGELOG.md). Signed binaries and itch publication are separate; the last binary release is 0.99.2.
+**0.99.8.1** is in development since 2026-12-01. **0.99.8** is released (2026-11-30): see the [release notes](posts/release-notes-0.99.8.md) and [changelog](../CHANGELOG.md). Signed binaries and itch publication are separate; the last binary release is 0.99.2.
 
 ## Version and validation
 
 Each area keeps its latest check.
 
 - **Release:** [0.99.8](https://github.com/Psychronic-Games/RPGReactor/releases/tag/v0.99.8) is Latest source (2026-11-30). Native binaries: [release checklist](RELEASE-CHECKLIST.md).
-- **Runtime:** **0.99.8**, revision **20261129.7**, NW.js **0.120.0** (`nwjs-win`, `nwjs-linux` and, since 2026-11-29, `nwjs-mac`), PixiJS **8.22.0**, Three.js **0.187.0**; synced into all 16 bundled projects (2026-11-29).
+- **Runtime:** **0.99.8.1**, revision **20261201.1**, NW.js **0.120.0** (`nwjs-win`, `nwjs-linux` and, since 2026-11-29, `nwjs-mac`), PixiJS **8.22.0**, Three.js **0.187.0**; synced into all 16 bundled projects (2026-12-01).
 - **Legacy imports** (2026-10-29): timer/event logic, BMP/XYZ art, RTP discovery, nested assets and repeat imports refined; source gaps are reported. [Audit and limits](IMPORTING-LEGACY-PROJECTS.md#reliability-audit).
-- **Node suites, local** (2026-11-29, before commit 290f2aeb): `test:changed`, which owed 1,037 of 1,038 files: 10,276 passed, 12 skipped, none failed (6.7 minutes at low priority).
-- **Node suites, CI** (2026-11-25): main green on [run 45521139377](https://github.com/Psychronic-Games/RPGReactor/actions/runs/45521139377), the merge of pull request 98. The commits since are not pushed. [Scroll alignment evidence](archive/evidence/event-camera-drift-20261101.json).
+- **Node suites, local** (2026-11-30, before the 0.99.8 cut): the whole suite, 10,356 passed, 12 skipped, none failed.
+- **Node suites, CI** (2026-12-01): main red since 11-30 ([46366052103](https://github.com/Psychronic-Games/RPGReactor/actions/runs/46366052103), one test); fixed locally, not pushed. [Scroll alignment evidence](archive/evidence/event-camera-drift-20261101.json).
 - **Editor performance** (2026-10-19): inactive previews pause; thumbnails/skin builds are faster; steady lights/cameras skip repeat work. Streaming grass merges 388→55 times, with identical final geometry. 160 focused tests and native game/map/Forge checks pass. Generic matrix caching was not a consistent win and is removed. Shaders/large jobs/traversal remain; weak-PC/two-monitor checks await owner. [Measurements](PERFORMANCE.md).
 - **CI** (`.github/workflows/ci.yml`, on every push): clean checkout, audit and the eight Node shards. The GUI smokes are a separate workflow started by hand before a release (`gui-smokes.yml`, since 2026-11-21): on GitHub's runners they hung at random. Main's own run is the proof.
 - **Web build:** with Don't bundle unused files ticked, a game deploy of the Demo is 887 files and 271 MB (1,160 and 450 MB shipped whole); played on its first map under NW.js with the playtest record on, 148 assets loaded and none missing (2026-10-26). `release-editor.cjs --target web --pack-web true` packs the project into archives. Forge web authoring now passes packed/trimmed export checks; [details](CHARACTER-BUILDER.md#web-editor).
@@ -24,7 +24,7 @@ Each area keeps its latest check.
 - **User Interfaces in the game** (runtime 20261015.3): a copy of the tester's AbyssGazes with all 17 roles bound, on Linux and under Wine as Windows, 33 of 33 by real keys: every scene replacement used for its job (save, load, buy, rename, equip), the Classic HUD and Victory, the Tactical, Action and First Person HUDs, and custom interfaces in play (a map event's terminal with Text Input, a called interface, an overlay HUD on a switch). Editor: Angle drawn, picked and resized as in the game; the Use as notice binds by a real click. Not checked: touch on a phone, real Windows hardware.
 - **Editor map loading** (2026-10-23): North Haven rebuilds in 0.64 s, down from 1.42, on the i5 and RTX 3060; maps 1 and 5 not yet rechecked on the RTX after the driver fix. [Limits](PERFORMANCE.md).
 
-- **Forge:** Character Preview **98** carries the native side cheek and replacement face together and shares the smoothed body normals across the join. Visual acceptance remains open; face work continues in a separate session with another model. [Current handoff](HUMAN-FACE-HANDOFF.md#current-candidate--preview-98). Props **62**; clothing Preview 61.
+- **Forge:** humans have a new head of their own (`CharacterHeadSwap.js`, since 2026-11-29), on a fixed neck ring since 11-30. Visual acceptance open; faces are worked on in a separate session. Plan: [CHARACTER-ASSEMBLY.md](CHARACTER-ASSEMBLY.md). Props **62**; clothing Preview 61.
 - **0.99.4 presentation:** metal, interpolation, uncapped rendering and F2 checks pass; native controlled clocks at 50/60/144/180 Hz preserve game speed. Auto uses a 60 FPS stability floor. Motorcycle FOV and crossing shadows have native coverage. Border captures bind safe inputs; 85 focused tests and the native westbound reproducer pass without GL warnings. Physical throughput remains unmeasured; evidence is in [PERFORMANCE.md](PERFORMANCE.md).
 
 ## What is built
@@ -74,7 +74,7 @@ Each system has a guide; the guide is the authority on its behaviour and limits.
 
 The standing threads; the release in progress has its own list in [OPEN-ITEMS.md](OPEN-ITEMS.md). Remove an item when it is done; record the doing in the changelog.
 
-- **Builder quality** (2026-11-01, Character Preview 98, Props 62): visual acceptance open. Clothing and named props have native review captures; extreme cloth/armor contact, imported art, hair and save-time budgets still need work. [Characters](CHARACTER-QUALITY.md), [props](PROP-BUILDER.md).
+- **Builder quality** (new head 2026-11-29, Props 62): visual acceptance open. Clothing and named props have native review captures; extreme cloth/armor contact, imported art, hair and save-time budgets still need work. [Characters](CHARACTER-QUALITY.md), [props](PROP-BUILDER.md).
 - **Waiting on the owner:** [OWNER-QUESTIONS.md](OWNER-QUESTIONS.md), the one list, each item with a recommendation.
 - **Neighbors:** a map three maps out still appears at a crossing. The crossing frame still misses about one refresh (25 to 40 ms): the new map scene built on every transfer. Keeping the map scene across a seamless crossing is the next step ([PERFORMANCE.md](PERFORMANCE.md) › Border crossing).
 - **Cutaway look:** the game's cutaway shows the stamped Cottage's cut walls plain grey; the editor's Floors cut shows stone.

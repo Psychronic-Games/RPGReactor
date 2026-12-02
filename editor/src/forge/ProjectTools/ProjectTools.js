@@ -314,14 +314,17 @@ class ProjectTools {
         this.root.appendChild(frame);
         this.frame = frame;
 
+        // The frame posts to the window it is in: the Forge's own window when the Forge has one, not this script's.
         this._messageHandler = (event) => this._onToolMessage(event);
-        window.addEventListener('message', this._messageHandler);
+        this._messageWindow = (frame.ownerDocument && frame.ownerDocument.defaultView) || window;
+        this._messageWindow.addEventListener('message', this._messageHandler);
     }
 
     _closeTool() {
         if (this._messageHandler) {
-            window.removeEventListener('message', this._messageHandler);
+            (this._messageWindow || window).removeEventListener('message', this._messageHandler);
             this._messageHandler = null;
+            this._messageWindow = null;
         }
         if (this.frame && this.frame.parentNode) this.frame.parentNode.removeChild(this.frame);
         this.frame = null;

@@ -4,13 +4,20 @@ Read [STATUS.md](STATUS.md) for open work. Earlier: [archive/handoff](archive/ha
 
 Changes belong in the editor changelog; behavior goes in the commit message and the guides. Size limits and the rollover are in [README.md](README.md#keeping-status-and-handoff-short); `docs-budget.test.cjs` enforces them.
 
-## Where things stand (2026-11-29)
+## Where things stand (2026-12-01)
 
-- **Development:** 0.99.8 open, runtime **20261129.6**, synced into all 16 on the desktop. NW.js **0.120.0** in all three folders (`nwjs-mac` since 11-29). Committed to 290f2aeb, 11 commits not pushed. **Steam:** release 21 January 2027, $9.99; kit in `docs/steam/`; first build in review since 11-22. CI: GUI smokes started by hand since 11-21. 0.99.6 still to see: [OPEN-ITEMS](OPEN-ITEMS.md) 22, 24, 26, 27. The Demo: single player, creator off, its committed Graphics Backend is Auto (`System.json`): say so before a deploy.
-- **Windows machines:** the Iris Xe laptop (i5-1145G7), which holds only the Demo in `template/` (2026-11-18), and an MSI, RTX 3060 Laptop and Intel UHD (i5-10500H), which holds all 16. The Iris Xe's games start on OpenGL by its record; Vulkan shows on both.
-- **Published:** [0.99.7](https://github.com/Psychronic-Games/RPGReactor/releases/tag/v0.99.7) (whole suite 10,076 passed, 11 skipped), Latest. Its itch.io devlog is drafted ([Markdown](posts/itch-devlog-0.99.7.md), [plain text](posts/itch-devlog-0.99.7-plain.txt)); posting it is the owner's.
-- **Verification:** the whole suite on the desktop on 2026-11-29, before 290f2aeb: 10,276 passed, 12 skipped, none failed (6.7 minutes at low priority). Substantial checks go through `codex-check`.
-- **Live demo:** demo.rpgreactor.org is the owner's new VPS since 2026-11-15 (Debian 13, Node and `proxy_wstunnel` on: the live Engine runs), at runtime 20261115.12, a fresh world: the owner's account and one kept test account, `E2EChat1`. Admin: `/reactor-online/admin`, password in the server's `reactor-online/config.php`. Deploy from the desktop: `deploy-vps.cjs`, about a minute.
-- **Forge:** Character Preview **98**, Props **62**, clothing Preview 61. Appearance remains under review. [Face handoff](HUMAN-FACE-HANDOFF.md#current-candidate--preview-98).
+- **Development:** **0.99.8.1** open since 2026-12-01 (0.99.8 released 2026-11-30); a release may come mid-week. Runtime **20261201.1**, synced into all 16 on the desktop. NW.js **0.120.0** in all three folders. **Steam:** release 21 January 2027, $9.99, Coming Soon by 7 January; kit in `docs/steam/`; first build in review since 11-22. The Demo: single player, creator off, Graphics Backend Auto (`System.json`): say so before a deploy.
+- **Not committed:** the neck seam of 2026-11-30 (`CharacterHeadSwap.js`, `CharacterExpressions.js`, `character-3d-expressions.test.cjs`, OPEN-ITEMS 29), the design [CHARACTER-ASSEMBLY.md](CHARACTER-ASSEMBLY.md), and the two CI test fixes of 2026-12-01.
+- **CI:** main red since 11-30, one test in each run: [46366052103](https://github.com/Psychronic-Games/RPGReactor/actions/runs/46366052103) (Release 0.99.8) and [46360790299](https://github.com/Psychronic-Games/RPGReactor/actions/runs/46360790299) (pull request 101). Both fixed locally, not pushed. Last green on main: [46357547526](https://github.com/Psychronic-Games/RPGReactor/actions/runs/46357547526) (pull request 99).
+- **Windows machines:** the Iris Xe laptop (i5-1145G7), which holds only the Demo in `template/`, and an MSI, RTX 3060 Laptop and Intel UHD (i5-10500H), which holds all 16.
+- **Published:** [0.99.8](https://github.com/Psychronic-Games/RPGReactor/releases/tag/v0.99.8), Latest; the whole suite before the cut: 10,356 passed, 12 skipped. Itch devlogs are posted by the owner.
+- **Live demo:** demo.rpgreactor.org, the owner's VPS (Debian 13; the live Engine runs), at runtime 20261115.12: the owner's account and one kept test account, `E2EChat1`. Admin: `/reactor-online/admin`, password in the server's `reactor-online/config.php`. Deploy from the desktop: `deploy-vps.cjs`, about a minute.
+- **Forge:** humans have the new head (`CharacterHeadSwap.js`) since 2026-11-29; Props **62**, clothing Preview 61. Appearance remains under review. The next structural step is [CHARACTER-ASSEMBLY.md](CHARACTER-ASSEMBLY.md) step 1.
 - **Faces:** the owner works on them in a separate session with another model, which may edit this tree. Leave face code alone unless asked, and check `git status` before scripted edits.
-- **Resume:** use [OPEN-ITEMS.md](OPEN-ITEMS.md) and [STATUS.md](STATUS.md#open-work). Preserve fixed gameplay timing. V-Sync is on by default since 2026-11-17, a project setting; F2 still shows what the machine could draw.
+- **Resume:** use [OPEN-ITEMS.md](OPEN-ITEMS.md) and [STATUS.md](STATUS.md#open-work). Preserve fixed gameplay timing. V-Sync is on by default, a project setting; F2 still shows what the machine could draw.
+
+## 2026-12-01 (desktop) — 0.99.8.1 opened, docs brought up to date
+
+- **0.99.8.1** is the version for everything after the 0.99.8 release (owner). The release scripts, `publish-release.yml`'s tag filter and the Mac bundle's short version take a fourth part; `cut-release.cjs 0.99.8.1` is the cut. Runtime 20261201.1 is the version stamp only, synced into all 16.
+- **CI fixes, local:** `character-helper-threads` failed only under `npm test`'s `small-pictures.cjs` preload (a bare `node --test` passed); `online-engine`'s relay test waited for one guest. Run a Forge picture test with `--require=./tests/helpers/small-pictures.cjs` to see what CI sees.
+- **Trap:** the test hook refuses any shell command that names the tier runner's file, a grep or a heredoc included. Read it with the Read tool; write notes with the edit tools.

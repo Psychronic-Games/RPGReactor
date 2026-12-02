@@ -328,11 +328,14 @@ class ChangeItemsEditor {
                 flex: 1;
             `;
 
-            // Add first 100 variables
-            for (let i = 1; i <= 100; i++) {
+            // Every variable the project has, by name (100 unnamed without System data).
+            const system = this.databaseManager && this.databaseManager.data && this.databaseManager.data.system;
+            const names = system && Array.isArray(system.variables) && system.variables.length > 1 ? system.variables : new Array(101).fill('');
+            for (let i = 1; i < names.length; i++) {
                 const option = document.createElement('option');
                 option.value = i;
-                option.textContent = `#${i.toString().padStart(4, '0')}`;
+                const label = typeof names[i] === 'string' ? names[i].trim() : '';
+                option.textContent = `#${i.toString().padStart(4, '0')}${label ? ' ' + label : ''}`;
                 operandSelect.appendChild(option);
             }
 
