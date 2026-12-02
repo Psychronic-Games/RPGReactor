@@ -1,6 +1,6 @@
 # RPG Reactor
 
-<p align="center"><img src="docs/media/readme/key-art.jpg" alt="RPG Reactor" width="420"></p>
+<p align="center"><a href="https://www.youtube.com/watch?v=LVb9InBJG4M"><img src="docs/media/readme/trailer.jpg" alt="Watch the RPG Reactor trailer on YouTube" width="800"></a></p>
 
 <p align="center">
   <a href="https://web.rpgreactor.org/"><img src="docs/media/readme/try-in-browser.webp" alt="RPG Reactor: the sample project's village in the 3D map editor, then the Shuttle lifting off and a dogfight in orbit" width="800"></a><br>
