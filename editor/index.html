@@ -183,6 +183,7 @@
             <button class="tool-button tool-draw-mode" data-tool="rectangle" title="Rectangular Area Tool" data-i18n-title="toolbar.title.rectangle"><img src="images/icon-area.svg" alt=""></button>
             <button class="tool-button tool-draw-mode" data-tool="circle" title="Circular Area Tool (Alt: from the center)" data-i18n-title="toolbar.title.circle"><img src="images/icon-circular-area.svg" alt=""></button>
             <button class="tool-button tool-draw-mode" data-tool="fill" title="Fill Tool" data-i18n-title="toolbar.title.fill"><img src="images/icon-fill.svg" alt=""></button>
+                        <button class="tool-button" data-action="random-mode" title="Random Mode: each tile painted is one of those picked, at random (D)" aria-label="Random Mode: each tile painted is one of those picked, at random (D)" aria-pressed="false"><img src="images/icon-random.svg" alt=""></button>
             <div class="toolbar-separator"></div>
             <button class="tool-button" data-action="shadow-pen" title="Shadow Pen (Toggle shadows on tiles)" data-i18n-title="toolbar.title.shadowPen"><img src="images/icon-shadow-pen.svg" alt="" onerror="this.style.display='none';"></button>
             <button class="tool-button" data-action="eraser" title="Erase Tiles (Layer-Aware)" data-i18n-title="toolbar.title.eraser"><img src="images/icon-erase.svg" alt="" onerror="this.style.display='none';"></button>
@@ -362,7 +363,7 @@
                                     <select id="map-storey-cut" aria-label="Floors"><option value="0">All</option></select>
                                 </label>
                                 <span class="map-info-item"><span data-i18n="workspace.zoom">Zoom:</span> <span class="map-info-value" id="map-zoom">100%</span></span>
-                                <span class="map-info-item">(<span class="map-info-value" id="map-coordinates">--,--</span>)</span>
+                                <button type="button" id="map-goto" class="map-info-item map-goto" title="Go to Tile (Ctrl+G)" aria-label="Go to Tile (Ctrl+G)">(<span class="map-info-value" id="map-coordinates">--,--</span>)</button>
                             </div>
                         </div>
                     </div>

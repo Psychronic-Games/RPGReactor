@@ -77,6 +77,7 @@ class OptionsManager {
             animateAutotiles: true,
             map3DView: false,
             databaseListLabels: 'editorFirst'
+            // (Major Grid Lines and Undo Steps are read with their defaults by their getters, as Show Grid is.)
         };
     }
 
@@ -156,6 +157,34 @@ class OptionsManager {
         window.dispatchEvent(new CustomEvent('rr-database-list-labels-changed', {
             detail: { value: next }
         }));
+    }
+
+    /** How far apart the 2D grid's major lines are: 'screen' (one game screen), 'off', or a number of tiles. */
+    getMajorGrid() {
+        const value = String(this.settings.majorGrid ?? 'screen');
+        return OptionsManager.MAJOR_GRID_CHOICES.includes(value) ? value : 'screen';
+    }
+
+    setMajorGrid(value) {
+        const next = OptionsManager.MAJOR_GRID_CHOICES.includes(String(value)) ? String(value) : 'screen';
+        this.settings.majorGrid = next;
+        this._saveSettings();
+        window.dispatchEvent(new CustomEvent('rr-major-grid-changed', { detail: { value: next } }));
+    }
+
+    /** How many map edits Undo can take back: 10 to 500. */
+    getUndoSteps() {
+        const value = Math.round(Number(this.settings.undoSteps));
+        return Number.isFinite(value) ? Math.min(500, Math.max(10, value)) : 50;
+    }
+
+    setUndoSteps(value) {
+        const number = Math.round(Number(value));
+        const next = Number.isFinite(number) ? Math.min(500, Math.max(10, number)) : 50;
+        this.settings.undoSteps = next;
+        this._saveSettings();
+        window.dispatchEvent(new CustomEvent('rr-undo-steps-changed', { detail: { value: next } }));
+        return next;
     }
 
     /**
@@ -305,7 +334,10 @@ class OptionsManager {
         const { palette: currentPalette, mode: currentMode } = this._parseTheme(this.settings.theme);
         const animateAutotiles = this.getAnimateAutotiles();
         const databaseListLabels = this.getDatabaseListLabels();
+        const majorGrid = this.getMajorGrid();
+        const undoSteps = this.getUndoSteps();
         const t = (key) => window.I18n ? window.I18n.t(key) : key;
+        const majorGridLabel = value => value === 'off' ? tt('Off') : value === 'screen' ? tt('Game screen') : tt('Every {n} tiles').replace('{n}', value);
 
         const swatchesHtml = (palette) => palette.colors.map(color =>
             `<span class="rr-opt-palette-swatch" style="background: ${color};"></span>`
@@ -396,6 +428,16 @@ class OptionsManager {
                             <button type="button" data-value="gameOnly" class="rr-opt-database-list-labels-btn" aria-pressed="${databaseListLabels === 'gameOnly'}" style="padding: 6px 8px; background: ${databaseListLabels === 'gameOnly' ? 'var(--color-bg-button-active)' : 'var(--color-bg-button)'}; color: var(--color-text-strong); border: none; border-left: 1px solid var(--color-border-input); cursor: pointer; font-size: 11px; font-weight: 600; flex: 0 1 auto; min-width: 0; white-space: normal; text-align: center; line-height: 1.25;">${t('options.databaseListLabelsGameOnly')}</button>
                         </div>
                         <div style="grid-column: 2; font-size: 11px; color: var(--color-text-muted); margin-top: -2px;">${t('options.databaseListLabelsNote')}</div>
+
+                        <label for="rr-opt-major-grid" style="font-size: 12px; color: var(--color-text-muted);">${tt('Major Grid Lines')}</label>
+                        <select id="rr-opt-major-grid" class="rr-opt-major-grid database-field-value" style="justify-self: start; font-size: 12px; min-width: 160px;">
+                            ${OptionsManager.MAJOR_GRID_CHOICES.map(value => `<option value="${value}"${value === majorGrid ? ' selected' : ''}>${majorGridLabel(value)}</option>`).join('')}
+                        </select>
+                        <div style="grid-column: 2; font-size: 11px; color: var(--color-text-muted); margin-top: -2px;">${tt('With the grid on, a stronger line every so many tiles. Game screen: as far as one screen of the game shows.')}</div>
+
+                        <label for="rr-opt-undo-steps" style="font-size: 12px; color: var(--color-text-muted);">${tt('Undo Steps')}</label>
+                        <input id="rr-opt-undo-steps" class="rr-opt-undo-steps database-field-value" type="number" min="10" max="500" step="10" value="${undoSteps}" style="justify-self: start; width: 90px; font-size: 12px;">
+                        <div style="grid-column: 2; font-size: 11px; color: var(--color-text-muted); margin-top: -2px;">${tt('How many map edits Undo can take back. A very large map keeps fewer, so the history stays within 64 MB.')}</div>
 ${editorBackendRow}
                     </div>
                 </div>
@@ -513,6 +555,11 @@ ${editorBackendRow}
             this.setAnimateAutotiles(animateAutotilesInput.checked);
         });
 
+        const majorGridSelect = this.modal.querySelector('.rr-opt-major-grid');
+        if (majorGridSelect) majorGridSelect.addEventListener('change', () => this.setMajorGrid(majorGridSelect.value));
+        const undoStepsInput = this.modal.querySelector('.rr-opt-undo-steps');
+        if (undoStepsInput) undoStepsInput.addEventListener('change', () => { undoStepsInput.value = String(this.setUndoSteps(undoStepsInput.value)); });
+
         const editorBackendSelect = this.modal.querySelector('.rr-opt-editor-backend');
         if (editorBackendSelect) editorBackendSelect.addEventListener('change', () => { editorBackendSelect.value = this.setEditorBackend(editorBackendSelect.value); });
 
@@ -528,6 +575,9 @@ ${editorBackendRow}
         });
     }
 }
+
+/** The Major Grid Lines choices, in the order the list shows them. */
+OptionsManager.MAJOR_GRID_CHOICES = ['off', 'screen', '5', '8', '10', '16'];
 
 // Early theme apply — runs at script load, before any view paints.
 // Reads the persisted theme so the user never sees a flash of the wrong theme.

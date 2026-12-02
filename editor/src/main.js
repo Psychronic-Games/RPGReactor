@@ -504,6 +504,10 @@ class RPGReactor {
         });
         const gridCheckbox = document.getElementById('map-grid');
         if (gridCheckbox) gridCheckbox.checked = this.optionsManager.getShowGrid();
+        // Options › Major Grid Lines redraws the 2D grid.
+        window.addEventListener('rr-major-grid-changed', () => this.projectController?.tilemapManager?.drawGrid?.());
+        // The cursor's tile in the info bar: click it to go to a tile (Ctrl+G does the same).
+        document.getElementById('map-goto')?.addEventListener('click', () => this.goToTile());
         document.getElementById('map-passage')?.addEventListener('change', (event) => {
             this.projectController?.tilemapManager?.setPassageVisible?.(event.currentTarget.checked);
             this.mapEditor3D?.setPassageVisible?.(event.currentTarget.checked);
@@ -1499,6 +1503,39 @@ class RPGReactor {
             const zoomPercent = Math.round(scale * 100);
             zoomEl.textContent = `${zoomPercent}%`;
         }
+    }
+
+    /**
+     * Go to Tile (Ctrl+G, or a click on the cursor's tile in the info bar): ask for X, Y and centre the flat
+     * map on that tile. Not in the 3D view, which has its own camera. Returns whether the view moved.
+     */
+    async goToTile() {
+        const tilemap = this.projectController?.getTilemapManager?.();
+        const map = tilemap?.currentMap;
+        if (!map || this.mapEditor3D?.isEnabled?.() || typeof RRDialog === 'undefined' || this._goToTileOpen) return false;
+        const tt = text => (window.I18n && typeof window.I18n.tText === 'function' ? window.I18n.tText(text) : text);
+        const parse = text => {
+            const match = String(text || '').trim().match(/^(\d+)\s*[,;\s]\s*(\d+)$/);
+            if (!match) return null;
+            const x = Number(match[1]), y = Number(match[2]);
+            return x < map.width && y < map.height ? { x, y } : null;
+        };
+        const last = this.lastDisplayedCoords || {};
+        const value = Number.isInteger(last.x) && Number.isInteger(last.y) ? `${last.x}, ${last.y}` : '0, 0';
+        this._goToTileOpen = true;
+        let answer;
+        try {
+            answer = await RRDialog.prompt(`${tt('Go to the tile at X, Y.')} (0-${map.width - 1}, 0-${map.height - 1})`, {
+                title: tt('Go to Tile'),
+                value,
+                validate: text => (parse(text) ? '' : tt('Enter two whole numbers inside the map, as X, Y.'))
+            });
+        } finally {
+            this._goToTileOpen = false;
+        }
+        const at = parse(answer);
+        if (!at || tilemap.currentMap !== map) return false;
+        return tilemap.centerOnTile(at.x, at.y);
     }
 
     // Update map coordinates display (called from EventManager and MapEditor)

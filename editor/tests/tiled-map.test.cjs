@@ -180,10 +180,12 @@ test('a file that is not such a map is refused with the reason', () => {
 
 test('the editor offers it from the map list, in every language', () => {
     const controller = fs.readFileSync(path.join(editorRoot, 'src', 'ProjectController.js'), 'utf8');
-    assert.match(controller, /label: this\._tt\('Export to Tiled…'\), action: \(\) => this\.exportMapToTiled\(mapId\)/);
-    assert.match(controller, /label: this\._tt\('Import from Tiled…'\), action: \(\) => this\.importMapFromTiled\(mapId\),\s*\n\s*enabled: .*this\.tilemapManager\?\.currentMap\?\.id === mapId/,
+    assert.match(controller, /label: this\._tt\('Export to Tiled \(experimental\)…'\), action: \(\) => this\.exportMapToTiled\(mapId\)/);
+    assert.match(controller, /label: this\._tt\('Import from Tiled \(experimental\)…'\), action: \(\) => this\.importMapFromTiled\(mapId\),\s*\n\s*enabled: .*this\.tilemapManager\?\.currentMap\?\.id === mapId/,
         'import goes into the open map only');
     assert.match(controller, /if \(editor\?\.saveState\) editor\.saveState\(\);\s*\n\s*map\.data = result\.data;/, 'an import is one undoable edit');
+    assert.match(controller, /tiledFeedbackNote\(\) \{\s*\n\s*return this\._tt\('Tiled support is experimental, and feedback is welcome/, 'it says it is experimental, and where feedback goes');
+    assert.equal((controller.match(/this\.tiledFeedbackNote\(\)/g) || []).length, 4, 'in every message it shows');
     const html = fs.readFileSync(path.join(editorRoot, 'index.html'), 'utf8');
     for (const script of ['src/utils/TiledMap.js', 'src/utils/TiledAtlas.js']) {
         assert.ok(html.includes(`<script src="${script}"></script>`), `${script} is loaded`);
@@ -191,6 +193,6 @@ test('the editor offers it from the map list, in every language', () => {
     }
     const i18n = fs.readFileSync(path.join(editorRoot, 'src', 'I18nManager.js'), 'utf8');
     for (const locale of ['ar', 'de', 'el', 'es', 'fr', 'id', 'it', 'ja', 'ko', 'pl', 'pt', 'ru', 'th', 'tr', 'vi', 'zh-Hans', 'zh-Hant']) {
-        assert.ok(i18n.includes(`Object.assign(RR_TEXT_TRANSLATIONS[${JSON.stringify(locale)}], {"Export to Tiled…":`), `${locale} has the phrases`);
+        assert.ok(i18n.includes(`Object.assign(RR_TEXT_TRANSLATIONS[${JSON.stringify(locale)}], {"Export to Tiled (experimental)…":`), `${locale} has the phrases`);
     }
 });

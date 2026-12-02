@@ -1877,8 +1877,8 @@ class ProjectController {
             { separator: true },
             { label: this._t('mapCtx.saveImage'), action: () => this.saveMapAsImage(mapId), enabled: !!map && typeof nw !== 'undefined' },
             // Tiled (mapeditor.org): the map out as a .tmj with its tiles' pictures, and back into the open map.
-            { label: this._tt('Export to Tiled…'), action: () => this.exportMapToTiled(mapId), enabled: !!map && typeof nw !== 'undefined' },
-            { label: this._tt('Import from Tiled…'), action: () => this.importMapFromTiled(mapId),
+            { label: this._tt('Export to Tiled (experimental)…'), action: () => this.exportMapToTiled(mapId), enabled: !!map && typeof nw !== 'undefined' },
+            { label: this._tt('Import from Tiled (experimental)…'), action: () => this.importMapFromTiled(mapId),
                 enabled: !!map && typeof nw !== 'undefined' && this.tilemapManager?.currentMap?.id === mapId }
         ];
 
@@ -4636,6 +4636,11 @@ class ProjectController {
         return fs.existsSync(mapPath);
     }
 
+    /** Tiled exchange is experimental: every one of its messages ends by saying so, and where to send what went wrong. */
+    tiledFeedbackNote() {
+        return this._tt('Tiled support is experimental, and feedback is welcome: Help › About RPG Reactor lists where to send it.');
+    }
+
     /**
      * Map list › Export to Tiled: write the map as a Tiled JSON map (.tmj) with the four pictures its
      * tiles are drawn from beside it (RRTiledMap, RRTiledAtlas). The open map goes out as it stands,
@@ -4643,7 +4648,7 @@ class ProjectController {
      */
     async exportMapToTiled(mapId) {
         if (!this.currentProject || !this.tilemapManager || typeof nw === 'undefined') return;
-        const title = this._tt('Export to Tiled…');
+        const title = this._tt('Export to Tiled (experimental)…');
         const mapInfo = this.currentProject.maps?.[mapId];
         if (!mapInfo) return;
         try {
@@ -4685,11 +4690,11 @@ class ProjectController {
                 try {
                     await this.writeTiledExport(outputPath, mapData, tileset, { tileSize, mapId, name: mapInfo.name });
                     await RRDialog.alert(
-                        `${this._tt('Exported for Tiled. Open the .tmj file in Tiled, and keep saving it as .tmj to bring it back.')}\n\n${outputPath}`,
+                        `${this._tt('Exported for Tiled. Open the .tmj file in Tiled, and keep saving it as .tmj to bring it back.')}\n\n${outputPath}\n\n${this.tiledFeedbackNote()}`,
                         { title: title });
                 } catch (error) {
                     console.error('Error exporting the map to Tiled:', error);
-                    RRDialog.alert(`${this._tt('The map could not be exported to Tiled.')}\n\n${error?.message || error}`, { title: title, kind: 'error' });
+                    RRDialog.alert(`${this._tt('The map could not be exported to Tiled.')}\n\n${error?.message || error}\n\n${this.tiledFeedbackNote()}`, { title: title, kind: 'error' });
                 }
             });
             input.click();
@@ -4748,7 +4753,7 @@ class ProjectController {
 
     /** Read `file` into the open map (see importMapFromTiled). Returns whether the map was changed. */
     async applyTiledImport(mapId, file) {
-        const title = this._tt('Import from Tiled…');
+        const title = this._tt('Import from Tiled (experimental)…');
         const tilemap = this.tilemapManager;
         const map = tilemap?.currentMap;
         if (!map || map.id !== mapId) return false;
@@ -4766,7 +4771,7 @@ class ProjectController {
         } catch (error) {
             console.error('Error reading the Tiled map:', error);
             await RRDialog.alert(
-                `${this._tt('This file could not be read as a Tiled map exported from RPG Reactor.')}\n\n${error?.message || error}`,
+                `${this._tt('This file could not be read as a Tiled map exported from RPG Reactor.')}\n\n${error?.message || error}\n\n${this.tiledFeedbackNote()}`,
                 { title: title, kind: 'error' });
             return false;
         }
@@ -4797,7 +4802,8 @@ class ProjectController {
         const missing = result.warnings.filter(w => w.code === 'layer-missing').map(w => w.name);
         if (missing.length) lines.push(`${this._tt('Layers missing from the file, now empty:')} ${missing.join(', ')}`);
         if (result.counts.autotileFlips) lines.push(`${this._tt('Flips on autotiles were ignored:')} ${result.counts.autotileFlips}`);
-        await RRDialog.alert(lines.join('\n\n'), { title: title, kind: lines.length > 1 ? 'warning' : undefined });
+        lines.push(this.tiledFeedbackNote());
+        await RRDialog.alert(lines.join('\n\n'), { title: title, kind: lines.length > 2 ? 'warning' : undefined });
         return true;
     }
 

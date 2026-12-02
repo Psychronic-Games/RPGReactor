@@ -929,11 +929,80 @@ class TilemapManager {
         // width-1 stroke lives in world space: zoomed out it goes sub-pixel
         // and lines alias away, zoomed in it fattens.
         graphics.stroke({ width: 1, color: 0xffffff, alpha: 0.16, pixelLine: true });
+        // Major lines over the minor ones, every so many tiles (Options › Major Grid Lines).
+        const major = this.majorGridSteps();
+        if (major) {
+            for (let x = major.x; x < this.currentMap.width; x += major.x) {
+                const at = x * this.TILE_WIDTH;
+                graphics.moveTo(at, 0).lineTo(at, height);
+            }
+            for (let y = major.y; y < this.currentMap.height; y += major.y) {
+                const at = y * this.TILE_HEIGHT;
+                graphics.moveTo(0, at).lineTo(width, at);
+            }
+            graphics.stroke({ width: 1, color: 0xffffff, alpha: 0.5, pixelLine: true });
+        }
         graphics.eventMode = "none";
         graphics.visible = this.gridVisible === true;
 
         this.gridLayer = graphics;
         this.container.addChild(graphics);
+    }
+
+    /**
+     * How far apart the grid's major lines are, in tiles: { x, y }, or null for none.
+     * 'screen' (the default) is as many whole tiles as one screen of the game shows.
+     */
+    majorGridSteps() {
+        const options = typeof window !== 'undefined' ? window.reactor?.optionsManager : null;
+        const choice = options?.getMajorGrid ? options.getMajorGrid() : 'screen';
+        if (choice === 'off') return null;
+        if (choice === 'screen') {
+            const system = this.databaseManager?.getSystem?.() || null;
+            const advanced = (system && system.advanced) || {};
+            const screenWidth = Number(advanced.screenWidth) || 816, screenHeight = Number(advanced.screenHeight) || 624;
+            return {
+                x: Math.max(1, Math.floor(screenWidth / this.TILE_WIDTH)),
+                y: Math.max(1, Math.floor(screenHeight / this.TILE_HEIGHT))
+            };
+        }
+        const every = Number(choice);
+        return every > 0 ? { x: every, y: every } : null;
+    }
+
+    /**
+     * Put tile (x, y) in the middle of the view, and outline it for a moment so the eye finds it.
+     * Returns whether there was a map to move.
+     */
+    centerOnTile(x, y) {
+        if (!this.currentMap || !this.container) return false;
+        const size = this.viewportSize();
+        if (!size || !(size.width > 0) || !(size.height > 0)) return false;
+        const scale = this.container.scale.x || 1;
+        this.setViewportTransform(
+            size.width / 2 - (x + 0.5) * this.TILE_WIDTH * scale,
+            size.height / 2 - (y + 0.5) * this.TILE_HEIGHT * scale,
+            scale);
+        this.updateScrollbars?.();
+        this.scheduleVirtualViewportRefresh?.();
+        if (typeof PIXI !== 'undefined') {
+            if (this._gotoMarker) { clearTimeout(this._gotoMarker.timer); this._gotoMarker.graphics.destroy(); }
+            const graphics = new PIXI.Graphics();
+            graphics.rect(x * this.TILE_WIDTH, y * this.TILE_HEIGHT, this.TILE_WIDTH, this.TILE_HEIGHT)
+                .stroke({ width: 3, color: 0xffd529, alpha: 1 });
+            graphics.eventMode = 'none';
+            this.container.addChild(graphics);
+            const marker = { graphics, timer: null };
+            marker.timer = setTimeout(() => {
+                if (this._gotoMarker !== marker) return;
+                this._gotoMarker = null;
+                graphics.destroy();
+                this.requestRender();
+            }, 1500);
+            this._gotoMarker = marker;
+        }
+        this.requestRender();
+        return true;
     }
 
     /** Show or hide the tile grid. */
@@ -1201,8 +1270,10 @@ class TilemapManager {
             const shiftPressed = Boolean(event.data.originalEvent.shiftKey);
             const shiftClaimedByPainter = shiftPressed && event.data.button === 0 &&
                 this.shouldBypassShiftPanning?.(event);
+            // Shift + right-drag lifts an area out of the map (MapEditor's cut), when the painter says so.
+            const shiftRightClaimed = shiftPressed && event.data.button === 2 && this.claimsShiftRightDrag?.(event) === true;
             const spacePan = this.spacePanHeld === true && event.data.button === 0;
-            if (event.data.button === 1 || (shiftPressed && !shiftClaimedByPainter) || spacePan) {
+            if (((event.data.button === 1 || (shiftPressed && !shiftClaimedByPainter)) && !shiftRightClaimed) || spacePan) {
                 if (!isDragging) this.beginViewportGesture();
                 isDragging = true;
                 dragStart = {
