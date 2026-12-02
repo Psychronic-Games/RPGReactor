@@ -1923,14 +1923,17 @@
                 const ratingMax = Math.max(...list.map(a => a.rating));
                 const ratingZero = ratingMax - 3;
                 const chosen = battler.selectAction(list.filter(a => a.rating > ratingZero), ratingZero);
-                skill = chosen ? $dataSkills[chosen.skillId] : null;
+                // A row naming an item (Enemy Items) is that item, used from the enemy's own stock.
+                skill = chosen ? (battler.rrPatternObject ? battler.rrPatternObject(chosen) : $dataSkills[chosen.skillId]) : null;
             }
         } else {
             const usable = battler.usableSkills().filter(s => s.id !== battler.attackSkillId() && s.damage && s.damage.type === 1);
             if (usable.length && Math.random() < 0.3) skill = usable[Math.floor(Math.random() * usable.length)];
         }
-        if (skill && battler.canUse(skill)) action.setSkill(skill.id);
-        else action.setAttack();
+        if (skill && battler.canUse(skill)) {
+            if (DataManager.isItem(skill)) action.setItem(skill.id);
+            else action.setSkill(skill.id);
+        } else action.setAttack();
         return action;
     };
 

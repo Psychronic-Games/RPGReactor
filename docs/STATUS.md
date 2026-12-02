@@ -7,7 +7,7 @@
 Each area keeps its latest check.
 
 - **Release:** [0.99.8](https://github.com/Psychronic-Games/RPGReactor/releases/tag/v0.99.8) is Latest source (2026-11-30). Native binaries: [release checklist](RELEASE-CHECKLIST.md).
-- **Runtime:** **0.99.8.1**, revision **20261201.1**, NW.js **0.120.0** (`nwjs-win`, `nwjs-linux` and, since 2026-11-29, `nwjs-mac`), PixiJS **8.22.0**, Three.js **0.187.0**; synced into all 16 bundled projects (2026-12-01).
+- **Runtime:** **0.99.8.1**, revision **20261201.2**, NW.js **0.120.0** (`nwjs-win`, `nwjs-linux` and, since 2026-11-29, `nwjs-mac`), PixiJS **8.22.0**, Three.js **0.187.0**; synced into all 16 bundled projects (2026-12-01).
 - **Legacy imports** (2026-10-29): timer/event logic, BMP/XYZ art, RTP discovery, nested assets and repeat imports refined; source gaps are reported. [Audit and limits](IMPORTING-LEGACY-PROJECTS.md#reliability-audit).
 - **Node suites, local** (2026-11-30, before the 0.99.8 cut): the whole suite, 10,356 passed, 12 skipped, none failed.
 - **Node suites, CI** (2026-12-01): main red since 11-30 ([46366052103](https://github.com/Psychronic-Games/RPGReactor/actions/runs/46366052103), one test); fixed locally, not pushed. [Scroll alignment evidence](archive/evidence/event-camera-drift-20261101.json).
