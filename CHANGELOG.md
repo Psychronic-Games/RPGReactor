@@ -2,7 +2,7 @@
 
 One file per release or labeled development checkpoint, newest first. Each is that release's GitHub release notes; the [editor changelog](editor/CHANGELOG.md) has the full technical list for the same version.
 
-- [0.99.8.1](changelog/0.99.8.1.md) (in development)
+- [0.99.8.1](changelog/0.99.8.1.md) - 2026-12-02
 - [0.99.8](changelog/0.99.8.md) - 2026-11-30
 - [0.99.7](changelog/0.99.7.md) - 2026-11-23
 - [0.99.6](changelog/0.99.6.md) - 2026-11-16
