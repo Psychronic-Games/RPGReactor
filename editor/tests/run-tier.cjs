@@ -16,6 +16,7 @@
  */
 'use strict';
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), crypto = require('node:crypto'), { spawnSync } = require('node:child_process');
+const { pathToFileURL } = require('node:url');
 const Graph = require('./helpers/test-graph.cjs'), Inputs = require('./helpers/test-inputs.cjs');
 
 const here = __dirname, editor = path.dirname(here);
@@ -160,19 +161,50 @@ function main(argv) {
     // Every run records each file's seconds (times-last.json, merged into times.json after): what each file costs on
     // this machine, kept current without a separate measuring run; --measure also writes them where asked.
     const measure = option('measure'), lastTimes = path.join(dir, 'times-last.json');
-    flags.push('--test-reporter=' + path.join(here, 'helpers', 'file-times-reporter.mjs'), '--test-reporter-destination=' + (measure ? path.resolve(measure) : lastTimes), '--test-reporter=spec', '--test-reporter-destination=stdout');
+    // The reporter is loaded as an ES module, so it is named by a file URL: a bare Windows path (`D:\…`) reads as a URL
+    // whose scheme is the drive letter, and Node refuses it (ERR_UNSUPPORTED_ESM_URL_SCHEME).
+    const timesTo = measure ? path.resolve(measure) : lastTimes;
+    flags.push('--test-reporter=' + pathToFileURL(path.join(here, 'helpers', 'file-times-reporter.mjs')).href, '--test-reporter-destination=' + timesTo, '--test-reporter=spec', '--test-reporter-destination=stdout');
     // Each test process reports as it ends, so what passed is kept even if this run never finishes.
     const facts = plan ? plan.facts : (({ nodes, salt }) => allTestFiles().map(file => Graph.describe(nodes, file, salt)))(graphOf());
     fs.writeFileSync(path.join(dir, 'run.json'), JSON.stringify(Object.fromEntries(facts.map(fact => [fact.file, fact.fingerprint]))));
     // How many files run at once, for the tests that hold code to a time budget (`helpers/timing.cjs`).
     const env = { ...process.env, RR_TEST_PEAKS: path.join(dir, 'run.jsonl'), RR_TEST_WORKERS: String(option('concurrency') || workers) };
     flags.unshift('--require=' + path.join(here, 'helpers', 'peak-probe.cjs'));
-    const run = spawnSync(process.execPath, [...flags, ...passed, ...files], { cwd: editor, stdio: 'inherit', env });
-    if (run.error) throw run.error;
+    // One process for the whole list where its command line fits; batches run one after another where it does not
+    // (Windows allows 32,767 characters, which about 700 test files fill). Each batch's passes go to the same journal,
+    // read once at the end; its times are merged as it ends, since the next batch writes over the file.
+    let status = 0;
+    const times = {};
+    for (const batch of commandBatches([process.execPath, ...flags, ...passed], files)) {
+        const run = spawnSync(process.execPath, [...flags, ...passed, ...batch], { cwd: editor, stdio: 'inherit', env });
+        if (run.error) throw run.error;
+        try { Object.assign(times, JSON.parse(fs.readFileSync(timesTo, 'utf8'))); } catch (error) { /* the batch wrote none */ }
+        keepTimes(dir, timesTo);
+        if (!status) status = run.status === null ? 1 : run.status;
+    }
+    if (measure) fs.writeFileSync(timesTo, JSON.stringify(times, null, 1));
     loadPasses(dir);
-    keepTimes(dir, measure ? path.resolve(measure) : lastTimes);
-    return run.status === null ? 1 : run.status;
+    return status;
+}
+
+/** The longest command line a process may be started with: Windows' CreateProcess limit, with room for quoting. */
+const COMMAND_LINE_LIMIT = process.platform === 'win32' ? 30000 : Infinity;
+
+/** `files` cut into runs of one command each, in order, every one fitting COMMAND_LINE_LIMIT with `fixed` before it. */
+function commandBatches(fixed, files, limit = COMMAND_LINE_LIMIT) {
+    const length = args => args.reduce((sum, arg) => sum + arg.length + 3, 0);
+    const room = limit - length(fixed), batches = [];
+    let batch = [], used = 0;
+    for (const file of files) {
+        const cost = file.length + 3;
+        if (batch.length && used + cost > room) { batches.push(batch); batch = []; used = 0; }
+        batch.push(file);
+        used += cost;
+    }
+    if (batch.length) batches.push(batch);
+    return batches;
 }
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
-module.exports = { allTestFiles, heavyList, tier, reaching, owed, unchangedSince, loadInputs };
+module.exports = { allTestFiles, heavyList, tier, reaching, owed, unchangedSince, loadInputs, commandBatches };
