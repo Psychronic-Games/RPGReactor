@@ -2478,8 +2478,11 @@
         L.fade(scene._sky, blend);
     };
 
-    /** How near a crossing under open sky the other map's sky shows behind this one's (tiles from the middle). */
-    L.BLEND = 60;
+    /**
+     * How near a crossing under open sky the other map's sky shows behind this one's (tiles from the middle). At 60 a
+     * dogfight just over the crossing into Orbit was fought under half a blue sky (owner, 2026-12-02).
+     */
+    L.BLEND = 15;
 
     /**
      * The other map's sky under open sky: hidden, or within L.BLEND of the crossing stood round the eye, whole.

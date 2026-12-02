@@ -6,7 +6,7 @@ Changes belong in the editor changelog; behavior goes in the commit message and 
 
 ## Where things stand (2026-12-01)
 
-- **Development:** **0.99.8.1** released 2026-12-02 and pushed; the next version is not opened. Runtime **20261201.2**, synced into all 16 on the desktop. NW.js **0.120.0** in all three folders. **Steam:** release 21 January 2027, $9.99, Coming Soon by 7 January; kit in `docs/steam/`; first build in review since 11-22. The Demo: single player, creator off, Graphics Backend Auto (`System.json`): say so before a deploy.
+- **Development:** **0.99.8.2** open since 2026-12-02 (0.99.8.1 released that day). Runtime **20261202.1**, synced into all 16 on the desktop. NW.js **0.120.0** in all three folders. **Steam:** release 21 January 2027, $9.99, Coming Soon by 7 January; kit in `docs/steam/`; first build in review since 11-22. The Demo: single player, creator off, Graphics Backend Auto (`System.json`): say so before a deploy.
 - **CI:** green on main ([46794505688](https://github.com/Psychronic-Games/RPGReactor/actions/runs/46794505688)). No pull requests open.
 - **Windows machines:** the Iris Xe laptop (i5-1145G7), which holds only the Demo in `template/`, and an MSI, RTX 3060 Laptop and Intel UHD (i5-10500H), which holds all 16.
 - **Published:** [0.99.8.1](https://github.com/Psychronic-Games/RPGReactor/releases/tag/v0.99.8.1), Latest, with seven pictures; the whole suite before the cut: 10,460 passed, 12 skipped. The README opens with Try RPG Reactor in your browser and a montage. Itch devlogs are posted by the owner.
@@ -14,3 +14,8 @@ Changes belong in the editor changelog; behavior goes in the commit message and 
 - **Forge:** humans have the new head (`CharacterHeadSwap.js`) since 2026-11-29; Props **62**, clothing Preview 61. Appearance remains under review. The next structural step is [CHARACTER-ASSEMBLY.md](CHARACTER-ASSEMBLY.md) step 1.
 - **Faces:** the owner works on them in a separate session with another model, which may edit this tree. Leave face code alone unless asked, and check `git status` before scripted edits.
 - **Resume:** use [OPEN-ITEMS.md](OPEN-ITEMS.md) and [STATUS.md](STATUS.md#open-work). Preserve fixed gameplay timing. V-Sync is on by default, a project setting; F2 still shows what the machine could draw.
+
+## 2026-12-02 (desktop) — 0.99.8.2 opened: space looks like space
+
+- **The sky between Sky and Orbit** now blends over 15 tiles each side of the crossing, not 60 (`Reactor3D.Levels.BLEND`, runtime 20261202.1): the Demo's dogfight starts just above the crossing and was fought under a half-blue sky (the owner, seeing the README montage). The montage's flight and dogfight were filmed again with the Shuttle climbing 4 s into Orbit first (`CLIMB=4000`); the fight there is at altitude −43, clear space.
+
