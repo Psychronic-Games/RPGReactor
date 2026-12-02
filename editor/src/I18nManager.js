@@ -10423,7 +10423,7 @@ Object.assign(RR_I18N_STRINGS.en, {
     'mapResize.nothingLost': 'Nothing is lost.',
     'mapResize.cropWarning': 'Resizing this map from {from} to {to} will permanently discard content outside the new bounds.',
     'mapResize.andMore': 'and {count} more',
-    'mapResize.cannotUndo': 'This cannot be undone. Continue?',
+    'mapResize.continue': 'Continue?',
     'mapResize.inboundFound': 'Commands elsewhere that jump to fixed coordinates on this map: {count}',
     'mapResize.inboundUpdate': 'Update them to match so they still arrive in the right place?',
     'mapResize.unreadableMaps': 'These maps could not be read and were not checked:',
@@ -10438,7 +10438,7 @@ Object.assign(RR_I18N_STRINGS.ja, {
     'mapResize.nothingLost': '失われるものはありません。',
     'mapResize.cropWarning': 'このマップを {from} から {to} に変更すると、新しい範囲の外にある内容は完全に破棄されます。',
     'mapResize.andMore': '他 {count} 件',
-    'mapResize.cannotUndo': 'この操作は元に戻せません。続行しますか？',
+    'mapResize.continue': '続行しますか？',
     'mapResize.inboundFound': 'このマップの固定座標へ移動する他の場所のコマンド: {count}',
     'mapResize.inboundUpdate': '正しい位置に移動できるよう、それらも更新しますか？',
     'mapResize.unreadableMaps': '次のマップは読み込めなかったため確認されていません:',
@@ -10453,7 +10453,7 @@ Object.assign(RR_I18N_STRINGS.es, {
     'mapResize.nothingLost': 'No se pierde nada.',
     'mapResize.cropWarning': 'Cambiar el tamaño de este mapa de {from} a {to} descartará permanentemente el contenido fuera de los nuevos límites.',
     'mapResize.andMore': 'y {count} más',
-    'mapResize.cannotUndo': 'Esto no se puede deshacer. ¿Continuar?',
+    'mapResize.continue': '¿Continuar?',
     'mapResize.inboundFound': 'Comandos en otros lugares que saltan a coordenadas fijas de este mapa: {count}',
     'mapResize.inboundUpdate': '¿Actualizarlos para que sigan llegando al lugar correcto?',
     'mapResize.unreadableMaps': 'Estos mapas no se pudieron leer y no fueron revisados:',
@@ -10468,7 +10468,7 @@ Object.assign(RR_I18N_STRINGS['zh-Hant'], {
     'mapResize.nothingLost': '不會遺失任何內容。',
     'mapResize.cropWarning': '將此地圖從 {from} 調整為 {to} 會永久捨棄新範圍之外的內容。',
     'mapResize.andMore': '還有 {count} 個',
-    'mapResize.cannotUndo': '此操作無法復原。要繼續嗎？',
+    'mapResize.continue': '要繼續嗎？',
     'mapResize.inboundFound': '其他位置跳往此地圖固定座標的命令: {count}',
     'mapResize.inboundUpdate': '是否一併更新，讓它們仍抵達正確位置？',
     'mapResize.unreadableMaps': '下列地圖無法讀取，因此未經檢查:',
@@ -10483,7 +10483,7 @@ Object.assign(RR_I18N_STRINGS['zh-Hans'], {
     'mapResize.nothingLost': '不会丢失任何内容。',
     'mapResize.cropWarning': '将此地图从 {from} 调整为 {to} 会永久丢弃新范围之外的内容。',
     'mapResize.andMore': '还有 {count} 个',
-    'mapResize.cannotUndo': '此操作无法撤销。要继续吗？',
+    'mapResize.continue': '要继续吗？',
     'mapResize.inboundFound': '其他位置跳转到此地图固定坐标的命令: {count}',
     'mapResize.inboundUpdate': '是否一并更新，让它们仍到达正确位置？',
     'mapResize.unreadableMaps': '下列地图无法读取，因此未经检查:',
@@ -10498,7 +10498,7 @@ Object.assign(RR_I18N_STRINGS.ru, {
     'mapResize.nothingLost': 'Ничего не будет потеряно.',
     'mapResize.cropWarning': 'Изменение размера этой карты с {from} на {to} безвозвратно удалит содержимое за пределами новых границ.',
     'mapResize.andMore': 'и ещё {count}',
-    'mapResize.cannotUndo': 'Это действие нельзя отменить. Продолжить?',
+    'mapResize.continue': 'Продолжить?',
     'mapResize.inboundFound': 'Команды в других местах, ведущие к фиксированным координатам этой карты: {count}',
     'mapResize.inboundUpdate': 'Обновить их, чтобы они по-прежнему вели в нужное место?',
     'mapResize.unreadableMaps': 'Эти карты не удалось прочитать, они не проверены:',
@@ -10513,7 +10513,7 @@ Object.assign(RR_I18N_STRINGS.pt, {
     'mapResize.nothingLost': 'Nada será perdido.',
     'mapResize.cropWarning': 'Redimensionar este mapa de {from} para {to} descartará permanentemente o conteúdo fora dos novos limites.',
     'mapResize.andMore': 'e mais {count}',
-    'mapResize.cannotUndo': 'Isso não pode ser desfeito. Continuar?',
+    'mapResize.continue': 'Continuar?',
     'mapResize.inboundFound': 'Comandos em outros lugares que saltam para coordenadas fixas deste mapa: {count}',
     'mapResize.inboundUpdate': 'Atualizá-los para que ainda cheguem ao lugar certo?',
     'mapResize.unreadableMaps': 'Estes mapas não puderam ser lidos e não foram verificados:',
@@ -10528,7 +10528,7 @@ Object.assign(RR_I18N_STRINGS.de, {
     'mapResize.nothingLost': 'Es geht nichts verloren.',
     'mapResize.cropWarning': 'Diese Karte von {from} auf {to} zu ändern verwirft dauerhaft alle Inhalte außerhalb der neuen Grenzen.',
     'mapResize.andMore': 'und {count} weitere',
-    'mapResize.cannotUndo': 'Dies kann nicht rückgängig gemacht werden. Fortfahren?',
+    'mapResize.continue': 'Fortfahren?',
     'mapResize.inboundFound': 'Befehle an anderer Stelle, die feste Koordinaten dieser Karte anspringen: {count}',
     'mapResize.inboundUpdate': 'Sollen sie angepasst werden, damit sie weiterhin am richtigen Ort ankommen?',
     'mapResize.unreadableMaps': 'Diese Karten konnten nicht gelesen und daher nicht geprüft werden:',
@@ -10543,7 +10543,7 @@ Object.assign(RR_I18N_STRINGS.fr, {
     'mapResize.nothingLost': 'Rien n\'est perdu.',
     'mapResize.cropWarning': 'Redimensionner cette carte de {from} à {to} supprimera définitivement le contenu situé hors des nouvelles limites.',
     'mapResize.andMore': 'et {count} de plus',
-    'mapResize.cannotUndo': 'Cette action est irréversible. Continuer ?',
+    'mapResize.continue': 'Continuer ?',
     'mapResize.inboundFound': 'Commandes ailleurs qui visent des coordonnées fixes de cette carte : {count}',
     'mapResize.inboundUpdate': 'Les mettre à jour pour qu\'elles arrivent toujours au bon endroit ?',
     'mapResize.unreadableMaps': 'Ces cartes n\'ont pas pu être lues et n\'ont pas été vérifiées :',
@@ -10558,7 +10558,7 @@ Object.assign(RR_I18N_STRINGS.el, {
     'mapResize.nothingLost': 'Δεν χάνεται τίποτα.',
     'mapResize.cropWarning': 'Η αλλαγή μεγέθους αυτού του χάρτη από {from} σε {to} θα απορρίψει οριστικά το περιεχόμενο εκτός των νέων ορίων.',
     'mapResize.andMore': 'και {count} ακόμη',
-    'mapResize.cannotUndo': 'Αυτό δεν αναιρείται. Συνέχεια;',
+    'mapResize.continue': 'Συνέχεια;',
     'mapResize.inboundFound': 'Εντολές αλλού που μεταβαίνουν σε σταθερές συντεταγμένες αυτού του χάρτη: {count}',
     'mapResize.inboundUpdate': 'Να ενημερωθούν ώστε να καταλήγουν ακόμη στο σωστό σημείο;',
     'mapResize.unreadableMaps': 'Αυτοί οι χάρτες δεν ήταν αναγνώσιμοι και δεν ελέγχθηκαν:',
@@ -10573,7 +10573,7 @@ Object.assign(RR_I18N_STRINGS.ko, {
     'mapResize.nothingLost': '손실되는 내용이 없습니다.',
     'mapResize.cropWarning': '이 맵을 {from}에서 {to}(으)로 변경하면 새 범위 밖의 내용이 영구히 삭제됩니다.',
     'mapResize.andMore': '외 {count}개',
-    'mapResize.cannotUndo': '이 작업은 되돌릴 수 없습니다. 계속하시겠습니까?',
+    'mapResize.continue': '계속하시겠습니까?',
     'mapResize.inboundFound': '이 맵의 고정 좌표로 이동하는 다른 위치의 명령: {count}',
     'mapResize.inboundUpdate': '올바른 위치에 도착하도록 함께 업데이트할까요?',
     'mapResize.unreadableMaps': '다음 맵은 읽을 수 없어 확인하지 못했습니다:',
@@ -10588,7 +10588,7 @@ Object.assign(RR_I18N_STRINGS.ar, {
     'mapResize.nothingLost': 'لن يُفقد أي شيء.',
     'mapResize.cropWarning': 'تغيير حجم هذه الخريطة من {from} إلى {to} سيحذف نهائيًا المحتوى خارج الحدود الجديدة.',
     'mapResize.andMore': 'و{count} أخرى',
-    'mapResize.cannotUndo': 'لا يمكن التراجع عن هذا. هل تريد المتابعة؟',
+    'mapResize.continue': 'هل تريد المتابعة؟',
     'mapResize.inboundFound': 'أوامر في أماكن أخرى تنتقل إلى إحداثيات ثابتة على هذه الخريطة: {count}',
     'mapResize.inboundUpdate': 'هل تريد تحديثها لتظل تصل إلى المكان الصحيح؟',
     'mapResize.unreadableMaps': 'تعذّرت قراءة هذه الخرائط ولم يتم فحصها:',
@@ -10603,7 +10603,7 @@ Object.assign(RR_I18N_STRINGS.it, {
     'mapResize.nothingLost': 'Non si perde nulla.',
     'mapResize.cropWarning': 'Ridimensionare questa mappa da {from} a {to} scarterà definitivamente il contenuto fuori dai nuovi limiti.',
     'mapResize.andMore': 'e altri {count}',
-    'mapResize.cannotUndo': 'Questa operazione non è annullabile. Continuare?',
+    'mapResize.continue': 'Continuare?',
     'mapResize.inboundFound': 'Comandi altrove che puntano a coordinate fisse di questa mappa: {count}',
     'mapResize.inboundUpdate': 'Aggiornarli in modo che arrivino ancora nel punto giusto?',
     'mapResize.unreadableMaps': 'Queste mappe non sono leggibili e non sono state controllate:',
@@ -10618,7 +10618,7 @@ Object.assign(RR_I18N_STRINGS.pl, {
     'mapResize.nothingLost': 'Nic nie zostanie utracone.',
     'mapResize.cropWarning': 'Zmiana rozmiaru tej mapy z {from} na {to} trwale usunie zawartość poza nowymi granicami.',
     'mapResize.andMore': 'i {count} więcej',
-    'mapResize.cannotUndo': 'Tej operacji nie można cofnąć. Kontynuować?',
+    'mapResize.continue': 'Kontynuować?',
     'mapResize.inboundFound': 'Polecenia w innych miejscach prowadzące do stałych współrzędnych tej mapy: {count}',
     'mapResize.inboundUpdate': 'Zaktualizować je, aby nadal trafiały we właściwe miejsce?',
     'mapResize.unreadableMaps': 'Tych map nie udało się odczytać i nie zostały sprawdzone:',
@@ -10633,7 +10633,7 @@ Object.assign(RR_I18N_STRINGS.id, {
     'mapResize.nothingLost': 'Tidak ada yang hilang.',
     'mapResize.cropWarning': 'Mengubah ukuran peta ini dari {from} menjadi {to} akan membuang secara permanen konten di luar batas baru.',
     'mapResize.andMore': 'dan {count} lainnya',
-    'mapResize.cannotUndo': 'Tindakan ini tidak dapat dibatalkan. Lanjutkan?',
+    'mapResize.continue': 'Lanjutkan?',
     'mapResize.inboundFound': 'Perintah di tempat lain yang menuju koordinat tetap pada peta ini: {count}',
     'mapResize.inboundUpdate': 'Perbarui juga agar tetap tiba di tempat yang benar?',
     'mapResize.unreadableMaps': 'Peta berikut tidak dapat dibaca dan tidak diperiksa:',
@@ -10648,7 +10648,7 @@ Object.assign(RR_I18N_STRINGS.vi, {
     'mapResize.nothingLost': 'Không mất gì cả.',
     'mapResize.cropWarning': 'Đổi kích thước bản đồ này từ {from} thành {to} sẽ xóa vĩnh viễn nội dung nằm ngoài phạm vi mới.',
     'mapResize.andMore': 'và {count} mục nữa',
-    'mapResize.cannotUndo': 'Thao tác này không thể hoàn tác. Tiếp tục?',
+    'mapResize.continue': 'Tiếp tục?',
     'mapResize.inboundFound': 'Lệnh ở nơi khác nhảy đến tọa độ cố định trên bản đồ này: {count}',
     'mapResize.inboundUpdate': 'Cập nhật chúng để vẫn đến đúng vị trí?',
     'mapResize.unreadableMaps': 'Không đọc được các bản đồ sau nên chưa kiểm tra:',
@@ -10663,7 +10663,7 @@ Object.assign(RR_I18N_STRINGS.th, {
     'mapResize.nothingLost': 'ไม่มีอะไรสูญหาย',
     'mapResize.cropWarning': 'การเปลี่ยนขนาดแผนที่นี้จาก {from} เป็น {to} จะลบเนื้อหานอกขอบเขตใหม่อย่างถาวร',
     'mapResize.andMore': 'และอีก {count} รายการ',
-    'mapResize.cannotUndo': 'การกระทำนี้ย้อนกลับไม่ได้ ดำเนินการต่อหรือไม่?',
+    'mapResize.continue': 'ดำเนินการต่อหรือไม่?',
     'mapResize.inboundFound': 'คำสั่งที่อื่นซึ่งย้ายไปยังพิกัดตายตัวบนแผนที่นี้: {count}',
     'mapResize.inboundUpdate': 'ต้องการอัปเดตให้ยังไปถึงตำแหน่งที่ถูกต้องหรือไม่?',
     'mapResize.unreadableMaps': 'แผนที่ต่อไปนี้อ่านไม่ได้จึงยังไม่ได้ตรวจสอบ:',
@@ -10678,7 +10678,7 @@ Object.assign(RR_I18N_STRINGS.tr, {
     'mapResize.nothingLost': 'Hiçbir şey kaybolmaz.',
     'mapResize.cropWarning': 'Bu haritayı {from} boyutundan {to} boyutuna değiştirmek, yeni sınırların dışındaki içeriği kalıcı olarak siler.',
     'mapResize.andMore': 've {count} tane daha',
-    'mapResize.cannotUndo': 'Bu geri alınamaz. Devam edilsin mi?',
+    'mapResize.continue': 'Devam edilsin mi?',
     'mapResize.inboundFound': 'Bu haritadaki sabit koordinatlara atlayan başka yerlerdeki komutlar: {count}',
     'mapResize.inboundUpdate': 'Doğru yere ulaşmayı sürdürmeleri için güncellensinler mi?',
     'mapResize.unreadableMaps': 'Şu haritalar okunamadı ve denetlenmedi:',
@@ -24861,3 +24861,21 @@ Object.assign(RR_TEXT_TRANSLATIONS["id"], {"Save or close the structure being ed
 Object.assign(RR_TEXT_TRANSLATIONS["vi"], {"Save or close the structure being edited, then choose Save Project As again.":"Hãy lưu hoặc đóng cấu trúc đang sửa, rồi chọn Lưu dự án thành một lần nữa.","The copy was made, but the unsaved changes could not be written into it. They are still open here, not saved.":"Bản sao đã được tạo, nhưng không thể ghi các thay đổi chưa lưu vào đó. Chúng vẫn đang mở ở đây, chưa được lưu."});
 Object.assign(RR_TEXT_TRANSLATIONS["th"], {"Save or close the structure being edited, then choose Save Project As again.":"บันทึกหรือปิดโครงสร้างที่กำลังแก้ไข แล้วเลือก บันทึกโปรเจกต์เป็น อีกครั้ง","The copy was made, but the unsaved changes could not be written into it. They are still open here, not saved.":"สร้างสำเนาแล้ว แต่เขียนการเปลี่ยนแปลงที่ยังไม่บันทึกลงไปไม่ได้ การเปลี่ยนแปลงยังเปิดอยู่ที่นี่และยังไม่ได้บันทึก"});
 Object.assign(RR_TEXT_TRANSLATIONS["tr"], {"Save or close the structure being edited, then choose Save Project As again.":"Düzenlenen yapıyı kaydedin ya da kapatın, sonra Projeyi farklı kaydet'i yeniden seçin.","The copy was made, but the unsaved changes could not be written into it. They are still open here, not saved.":"Kopya oluşturuldu ama kaydedilmemiş değişiklikler ona yazılamadı. Değişiklikler burada açık ve kaydedilmemiş olarak duruyor."});
+// Resize Map as an Undo step (issue 112). Machine-assisted first pass.
+Object.assign(RR_TEXT_TRANSLATIONS["ja"], {"Updating them also clears the Undo history of this map.":"更新すると、このマップの元に戻す履歴も消去されます。","The resize was undone.":"サイズ変更を元に戻しました。","The resize was redone.":"サイズ変更をやり直しました。","The map was changed after the resize was undone: the resize cannot be redone.":"サイズ変更を元に戻した後でマップが変更されたため、サイズ変更はやり直せません。"});
+Object.assign(RR_TEXT_TRANSLATIONS["es"], {"Updating them also clears the Undo history of this map.":"Actualizarlos también borra el historial de deshacer de este mapa.","The resize was undone.":"Se deshizo el cambio de tamaño.","The resize was redone.":"Se rehízo el cambio de tamaño.","The map was changed after the resize was undone: the resize cannot be redone.":"El mapa cambió después de deshacer el cambio de tamaño: no se puede rehacer."});
+Object.assign(RR_TEXT_TRANSLATIONS["zh-Hant"], {"Updating them also clears the Undo history of this map.":"更新它們也會清除此地圖的復原記錄。","The resize was undone.":"已復原調整大小。","The resize was redone.":"已重做調整大小。","The map was changed after the resize was undone: the resize cannot be redone.":"復原調整大小後地圖已有變更：無法重做調整大小。"});
+Object.assign(RR_TEXT_TRANSLATIONS["zh-Hans"], {"Updating them also clears the Undo history of this map.":"更新它们也会清除此地图的撤销历史。","The resize was undone.":"已撤销调整大小。","The resize was redone.":"已重做调整大小。","The map was changed after the resize was undone: the resize cannot be redone.":"撤销调整大小后地图已有更改：无法重做调整大小。"});
+Object.assign(RR_TEXT_TRANSLATIONS["ru"], {"Updating them also clears the Undo history of this map.":"Обновление также очистит историю отмены этой карты.","The resize was undone.":"Изменение размера отменено.","The resize was redone.":"Изменение размера возвращено.","The map was changed after the resize was undone: the resize cannot be redone.":"Карта изменилась после отмены изменения размера: вернуть его нельзя."});
+Object.assign(RR_TEXT_TRANSLATIONS["pt"], {"Updating them also clears the Undo history of this map.":"Atualizá-los também limpa o histórico de desfazer deste mapa.","The resize was undone.":"O redimensionamento foi desfeito.","The resize was redone.":"O redimensionamento foi refeito.","The map was changed after the resize was undone: the resize cannot be redone.":"O mapa mudou depois que o redimensionamento foi desfeito: ele não pode ser refeito."});
+Object.assign(RR_TEXT_TRANSLATIONS["de"], {"Updating them also clears the Undo history of this map.":"Das Aktualisieren löscht auch den Rückgängig-Verlauf dieser Karte.","The resize was undone.":"Die Größenänderung wurde rückgängig gemacht.","The resize was redone.":"Die Größenänderung wurde wiederhergestellt.","The map was changed after the resize was undone: the resize cannot be redone.":"Die Karte wurde nach dem Rückgängigmachen der Größenänderung geändert: Sie kann nicht wiederhergestellt werden."});
+Object.assign(RR_TEXT_TRANSLATIONS["fr"], {"Updating them also clears the Undo history of this map.":"Les mettre à jour efface aussi l’historique d’annulation de cette carte.","The resize was undone.":"Le redimensionnement a été annulé.","The resize was redone.":"Le redimensionnement a été rétabli.","The map was changed after the resize was undone: the resize cannot be redone.":"La carte a changé après l’annulation du redimensionnement : il ne peut pas être rétabli."});
+Object.assign(RR_TEXT_TRANSLATIONS["el"], {"Updating them also clears the Undo history of this map.":"Η ενημέρωσή τους καθαρίζει επίσης το ιστορικό αναίρεσης αυτού του χάρτη.","The resize was undone.":"Η αλλαγή μεγέθους αναιρέθηκε.","The resize was redone.":"Η αλλαγή μεγέθους επαναλήφθηκε.","The map was changed after the resize was undone: the resize cannot be redone.":"Ο χάρτης άλλαξε μετά την αναίρεση της αλλαγής μεγέθους: δεν μπορεί να επαναληφθεί."});
+Object.assign(RR_TEXT_TRANSLATIONS["ko"], {"Updating them also clears the Undo history of this map.":"업데이트하면 이 맵의 실행 취소 기록도 지워집니다.","The resize was undone.":"크기 변경을 실행 취소했습니다.","The resize was redone.":"크기 변경을 다시 실행했습니다.","The map was changed after the resize was undone: the resize cannot be redone.":"크기 변경을 실행 취소한 뒤 맵이 바뀌어 크기 변경을 다시 실행할 수 없습니다."});
+Object.assign(RR_TEXT_TRANSLATIONS["ar"], {"Updating them also clears the Undo history of this map.":"تحديثها يمسح أيضًا سجل التراجع لهذه الخريطة.","The resize was undone.":"تم التراجع عن تغيير الحجم.","The resize was redone.":"تمت إعادة تغيير الحجم.","The map was changed after the resize was undone: the resize cannot be redone.":"تغيّرت الخريطة بعد التراجع عن تغيير الحجم: لا يمكن إعادته."});
+Object.assign(RR_TEXT_TRANSLATIONS["it"], {"Updating them also clears the Undo history of this map.":"Aggiornarli cancella anche la cronologia degli annullamenti di questa mappa.","The resize was undone.":"Il ridimensionamento è stato annullato.","The resize was redone.":"Il ridimensionamento è stato ripristinato.","The map was changed after the resize was undone: the resize cannot be redone.":"La mappa è cambiata dopo l’annullamento del ridimensionamento: non può essere ripristinato."});
+Object.assign(RR_TEXT_TRANSLATIONS["pl"], {"Updating them also clears the Undo history of this map.":"Ich aktualizacja czyści też historię cofania tej mapy.","The resize was undone.":"Zmiana rozmiaru została cofnięta.","The resize was redone.":"Zmiana rozmiaru została ponowiona.","The map was changed after the resize was undone: the resize cannot be redone.":"Mapa zmieniła się po cofnięciu zmiany rozmiaru: nie można jej ponowić."});
+Object.assign(RR_TEXT_TRANSLATIONS["id"], {"Updating them also clears the Undo history of this map.":"Memperbaruinya juga menghapus riwayat batal untuk peta ini.","The resize was undone.":"Perubahan ukuran dibatalkan.","The resize was redone.":"Perubahan ukuran diulang.","The map was changed after the resize was undone: the resize cannot be redone.":"Peta berubah setelah perubahan ukuran dibatalkan: perubahan ukuran tidak dapat diulang."});
+Object.assign(RR_TEXT_TRANSLATIONS["vi"], {"Updating them also clears the Undo history of this map.":"Cập nhật chúng cũng xóa lịch sử hoàn tác của bản đồ này.","The resize was undone.":"Đã hoàn tác thay đổi kích thước.","The resize was redone.":"Đã làm lại thay đổi kích thước.","The map was changed after the resize was undone: the resize cannot be redone.":"Bản đồ đã thay đổi sau khi hoàn tác thay đổi kích thước: không thể làm lại."});
+Object.assign(RR_TEXT_TRANSLATIONS["th"], {"Updating them also clears the Undo history of this map.":"การอัปเดตจะล้างประวัติการเลิกทำของแผนที่นี้ด้วย","The resize was undone.":"เลิกทำการปรับขนาดแล้ว","The resize was redone.":"ทำการปรับขนาดซ้ำแล้ว","The map was changed after the resize was undone: the resize cannot be redone.":"แผนที่ถูกเปลี่ยนหลังจากเลิกทำการปรับขนาด จึงทำการปรับขนาดซ้ำไม่ได้"});
+Object.assign(RR_TEXT_TRANSLATIONS["tr"], {"Updating them also clears the Undo history of this map.":"Bunları güncellemek bu haritanın geri alma geçmişini de temizler.","The resize was undone.":"Yeniden boyutlandırma geri alındı.","The resize was redone.":"Yeniden boyutlandırma yinelendi.","The map was changed after the resize was undone: the resize cannot be redone.":"Yeniden boyutlandırma geri alındıktan sonra harita değişti: yeniden boyutlandırma yinelenemez."});

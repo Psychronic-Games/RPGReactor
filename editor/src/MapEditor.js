@@ -1154,8 +1154,7 @@ class MapEditor {
      * and, once saved, writes a corrupt Map###.json. Discard stale snapshots
      * rather than trusting them.
      */
-    isUndoSnapshotValid(snapshot) {
-        const map = this.tilemapManager && this.tilemapManager.currentMap;
+    isUndoSnapshotValid(snapshot, map = this.tilemapManager && this.tilemapManager.currentMap) {
         if (!map) return false;
         // A props snapshot is the map's own list, any map: it is checked by its map id.
         if (snapshot && snapshot.kind === 'props') return snapshot.mapId === map.id;
@@ -1263,9 +1262,44 @@ class MapEditor {
 
     dropStaleUndoStates() {
         const before = this.undoStack.length + this.redoStack.length;
-        this.undoStack = this.undoStack.filter(state => this.isUndoSnapshotValid(state));
-        this.redoStack = this.redoStack.filter(state => this.isUndoSnapshotValid(state));
+        this.undoStack = this.validUndoStates(this.undoStack);
+        this.redoStack = this.validUndoStates(this.redoStack);
         return before !== this.undoStack.length + this.redoStack.length;
+    }
+
+    /**
+     * The entries of a history that fit the map they would be put back on. A resize step (kind 'resize') is
+     * kept, and the entries beneath it are checked against its `below` size, the size they were made at:
+     * a map resized and the resize undone gets its earlier strokes back.
+     */
+    validUndoStates(stack) {
+        const map = this.tilemapManager && this.tilemapManager.currentMap;
+        if (!map) return [];
+        let size = map;
+        const kept = [];
+        for (let i = stack.length - 1; i >= 0; i--) {
+            const state = stack[i];
+            if (state && state.kind === 'resize') {
+                kept.push(state);
+                size = { id: map.id, width: state.below.width, height: state.below.height };
+            } else if (this.isUndoSnapshotValid(state, size)) {
+                kept.push(state);
+            }
+        }
+        return kept.reverse();
+    }
+
+    /** Who puts a resized map back: the project controller (this editor is made without one). */
+    resizeStepper() {
+        return this.projectController || (typeof window !== 'undefined' ? window.reactor?.projectController : null) || null;
+    }
+
+    /** A Map Properties resize, as one step of this history (see ProjectController.recordMapResizeStep). */
+    pushResizeStep(entry) {
+        this.undoStack.push(entry);
+        this.redoStack = [];
+        this.trimMapHistory(this.undoStack);
+        this.notifyUndoStateChange();
     }
 
     /** The props tab's edits share this history: a snapshot of the map's prop list before a change. */
@@ -1285,6 +1319,13 @@ class MapEditor {
     undo() {
         if (this.dropStaleUndoStates()) this.notifyUndoStateChange();
         if (this.undoStack.length === 0) return;
+
+        // A resize puts the whole map back as it was, events and 3D included.
+        if (this.undoStack[this.undoStack.length - 1]?.kind === 'resize') {
+            const stepper = this.resizeStepper();
+            if (stepper?.stepMapResize) stepper.stepMapResize(this.undoStack.pop(), 'undo', this);
+            return;
+        }
 
         if (this.undoStack[this.undoStack.length - 1]?.kind === 'props') {
             const entry = this.undoStack.pop();
@@ -1349,6 +1390,11 @@ class MapEditor {
 
     redo() {
         if (this.dropStaleUndoStates()) this.notifyUndoStateChange();
+        if (this.redoStack[this.redoStack.length - 1]?.kind === 'resize') {
+            const stepper = this.resizeStepper();
+            if (stepper?.stepMapResize) stepper.stepMapResize(this.redoStack.pop(), 'redo', this);
+            return;
+        }
         if (this.redoStack[this.redoStack.length - 1]?.kind === 'props') {
             const entry = this.redoStack.pop();
             const manager = this.propsManager();

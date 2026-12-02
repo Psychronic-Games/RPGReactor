@@ -225,6 +225,20 @@
             return false;
         }
 
+        /**
+         * The same map opened again at another size (Resize Map, or its undo): the steps of the tools named in
+         * `ids` stay, in their order; every other tool's were taken on the map as it was, and go.
+         */
+        keepOnly(ids) {
+            for (const owner of this.owners.values()) {
+                if (ids.includes(owner.id)) continue;
+                this._empty(owner, 'undo');
+                this._empty(owner, 'redo');
+            }
+            this._sync();
+            this._emit();
+        }
+
         /** Another map: every tool's steps were the last map's. */
         mapChanged() {
             for (const owner of this.owners.values()) { this._empty(owner, 'undo'); this._empty(owner, 'redo'); }
