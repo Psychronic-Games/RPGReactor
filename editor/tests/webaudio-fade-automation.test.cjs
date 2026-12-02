@@ -57,8 +57,12 @@ test('a fade-out clears the timeline before ramping, and never re-raises the lev
     const { param, calls } = recordingParam({ value: 0.25 });
     buffer(WebAudio, param, 1).fadeOut(2);
 
+    // The hold is anchored where the level is: cancelAndHoldAtTime adds no
+    // event when no ramp is under way, and the ramp would then start from the
+    // event before it (Chromium, measured).
     assert.deepEqual(calls, [
         ['cancelAndHold', clock.now],
+        ['setValueAtTime', 0.25, clock.now],
         ['linearRamp', 0, clock.now + 2]
     ]);
     // The old body pinned to _volume here, which is what made the gain jump
@@ -125,6 +129,7 @@ test('the master fades clear the timeline the same way', () => {
     WebAudio._fadeOut(1.5);
     assert.deepEqual(fadeOut.calls, [
         ['cancelAndHold', clock.now],
+        ['setValueAtTime', 0.4, clock.now],
         ['linearRamp', 0, clock.now + 1.5]
     ]);
 
