@@ -3602,6 +3602,32 @@ input[type="number"]::-webkit-outer-spin-button {
 .rr-picker-empty[hidden] {
     display: none;
 }
+.rr-db-switch-variable-names {
+    display: grid;
+    grid-template-rows: auto auto minmax(90px, 1fr) auto;
+    gap: 10px;
+    height: 100%;
+    max-width: 740px;
+}
+.rr-db-names-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.rr-db-names-toolbar button:last-child {
+    margin-inline-start: auto;
+}
+.rr-db-names-toolbar [aria-pressed="true"] {
+    color: var(--color-text-strong);
+    background: var(--color-bg-selected);
+    border-color: var(--color-accent);
+}
+.rr-db-names-field {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 10px;
+    align-items: center;
+}
 .rr-picker-footer-status {
     margin-right: auto;
     color: var(--color-text-muted);

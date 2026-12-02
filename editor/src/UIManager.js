@@ -394,6 +394,10 @@ class UIManager {
             click: () => this.callbacks.openDatabase('commonEvents')
         }));
         databaseMenu.append(new nw.MenuItem({
+            label: 'Switches & Variables',
+            click: () => this.callbacks.openDatabase('switchVariableNames')
+        }));
+        databaseMenu.append(new nw.MenuItem({
             label: 'User Interfaces',
             click: () => this.callbacks.openDatabase('userInterfaces')
         }));

@@ -544,7 +544,7 @@ class DatabaseEditorUI {
         }
 
         if (viewer) {
-            viewer.classList.remove('active');
+            viewer.classList.remove('active', 'rr-database-from-picker');
         }
         if (typeof RRDatabaseWindow !== 'undefined') RRDatabaseWindow.hidePopout();
     }
@@ -836,7 +836,7 @@ class DatabaseEditorUI {
      * Open database viewer for a specific type; `select` is the id of the
      * record a list page opens on instead of the one last selected there.
      */
-    openDatabase(type, { select } = {}) {
+    openDatabase(type, { select, nameKind } = {}) {
         if (this._databaseSaveInFlight) return;
         if (!this.currentProject) {
             RRDialog.alert(this._t('alert.loadProjectFirst'), { title: this._t('menu.database'), kind: 'warning' });
@@ -845,7 +845,7 @@ class DatabaseEditorUI {
         // Leaving the 3D Models page with unsaved work on it asks first, then opens the section.
         const models = this.reactor3dEditor && this.reactor3dEditor._detail ? this.reactor3dEditor : null;
         if (models && models.hasPending && models.hasPending()) {
-            models.settlePending().then(go => { if (go) this.openDatabase(type, { select }); });
+            models.settlePending().then(go => { if (go) this.openDatabase(type, { select, nameKind }); });
             return;
         }
         models?.flushAutosaves?.();
@@ -971,6 +971,16 @@ class DatabaseEditorUI {
                 const { detailEl } = this.prepareDatabaseSection('system1', this._dbTitle('system1', 'System 1'), { showListPanel: false });
 
                 this.system1Editor.showSystem1Detail(detailEl);
+                this.refreshDatabaseSections();
+                return;
+            }
+            case 'switchVariableNames': {
+                const { detailEl, viewer } = this.prepareDatabaseSection(type, this._dbTitle('switchVariableNames', 'Switches & Variables'), { showListPanel: false });
+                if (nameKind) {
+                    viewer?.classList.add('rr-database-from-picker');
+                    window.RRDatabaseWindow?.raise();
+                }
+                DatabaseSwitchVariableNames.show(detailEl, this, nameKind, select);
                 this.refreshDatabaseSections();
                 return;
             }
@@ -2215,7 +2225,7 @@ class DatabaseEditorUI {
                 { name: 'Tilesets', type: 'tilesets' }, { name: '3D Models', type: 'reactor3d' },
                 { name: 'Structures', type: 'structures' }, { name: 'Vehicles', type: 'vehicles' }] },
             { name: 'Events and Interfaces', pages: [
-                { name: 'Common Events', type: 'commonEvents' }, { name: 'Quests', type: 'quests', feature: 'quests' },
+                { name: 'Common Events', type: 'commonEvents' }, { name: 'Switches & Variables', type: 'switchVariableNames' }, { name: 'Quests', type: 'quests', feature: 'quests' },
                 { name: 'User Interfaces', type: 'userInterfaces' }, { name: 'Music Sequences', type: 'musicSequences' }] },
             { name: 'System', pages: [
                 { name: 'System 1', type: 'system1' }, { name: 'System 2', type: 'system2' }, { name: 'Types', type: 'types' },
