@@ -132,6 +132,8 @@ class EventCommandList {
         this.lightCommandEditor = typeof LightCommandEditor !== 'undefined' ? new LightCommandEditor() : null;
         this.enemyEquipmentCommandEditor = typeof EnemyEquipmentCommandEditor !== 'undefined'
             ? new EnemyEquipmentCommandEditor(eventEditor.databaseManager) : null;
+        this.enemyItemsCommandEditor = typeof EnemyItemsCommandEditor !== 'undefined'
+            ? new EnemyItemsCommandEditor(eventEditor.databaseManager) : null;
         this.waitForModel3DEditor = typeof WaitForModel3DEditor !== 'undefined' ? new WaitForModel3DEditor() : null;
         this.playModelEffectEditor = typeof PlayModelEffectEditor !== 'undefined' ? new PlayModelEffectEditor() : null;
         this.speakModel3DEditor = typeof SpeakModel3DEditor !== 'undefined' ? new SpeakModel3DEditor() : null;
@@ -488,6 +490,7 @@ class EventCommandList {
         if (name === 'TransformModel3D') return this.transformModel3DEditor;
         if (typeof LightCommandEditor !== 'undefined' && LightCommandEditor.supports(name)) return this.lightCommandEditor;
         if (typeof EnemyEquipmentCommandEditor !== 'undefined' && EnemyEquipmentCommandEditor.supports(name)) return this.enemyEquipmentCommandEditor;
+        if (typeof EnemyItemsCommandEditor !== 'undefined' && EnemyItemsCommandEditor.supports(name)) return this.enemyItemsCommandEditor;
         if (name === 'WaitForModelAnimation' || name === 'ScopedWait') return this.waitForModel3DEditor;
         if (name === 'PlayModelEffect') return this.playModelEffectEditor;
         if (name === 'SpeakModel3D') return this.speakModel3DEditor;
@@ -2285,6 +2288,10 @@ class EventCommandList {
                     }
                     if (typeof EnemyEquipmentCommandEditor !== 'undefined' && EnemyEquipmentCommandEditor.supports(params[1])) {
                         description = EnemyEquipmentCommandEditor.summary(params[3], this.eventEditor?.databaseManager);
+                        break;
+                    }
+                    if (typeof EnemyItemsCommandEditor !== 'undefined' && EnemyItemsCommandEditor.supports(params[1])) {
+                        description = EnemyItemsCommandEditor.summary(params[3], this.eventEditor?.databaseManager);
                         break;
                     }
                     // So do the on-map battle commands ("Enemy 0002: Bat at (12, 8)").

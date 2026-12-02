@@ -1029,7 +1029,22 @@ Game_BattlerBase.prototype.meetsItemConditions = function(item) {
  * @returns {boolean}
  */
 Game_BattlerBase.prototype.hasItemStock = function(item) {
-    return $gameParty.hasItem(item);
+    const own = this.rrOwnItemCount(item);
+    return own === null ? $gameParty.hasItem(item) : own > 0;
+};
+
+/**
+ * How many of `item` this battler holds itself, or null when it draws on the
+ * party's bag. Null for everyone but an enemy with Enemy Items on. The two
+ * places that ask (hasItemStock, Game_Battler.consumeItem) keep the decision
+ * inside the base methods, so a plugin's wrapper around either still runs
+ * for an enemy.
+ *
+ * @param {object} item
+ * @returns {number|null}
+ */
+Game_BattlerBase.prototype.rrOwnItemCount = function(/*item*/) {
+    return null;
 };
 
 Game_BattlerBase.prototype.canUse = function(item) {
@@ -1684,7 +1699,12 @@ Game_Battler.prototype.useItem = function(item) {
 };
 
 Game_Battler.prototype.consumeItem = function(item) {
-    $gameParty.consumeItem(item);
+    if (this.rrOwnItemCount(item) === null) {
+        $gameParty.consumeItem(item);
+    } else if (DataManager.isItem(item) && item.consumable) {
+        // Its own stock, by the party's rule: only a consumable is used up.
+        this.gainItem(item, -1);
+    }
 };
 
 Game_Battler.prototype.gainHp = function(value) {
@@ -3214,6 +3234,131 @@ if (typeof PluginManager !== "undefined" && PluginManager.registerCommand) {
     });
 }
 
+// Enemy items (Database > Enemies > Items...), off unless Database > Reactor
+// Features turns it on. An enemy carries its own stock, rows of
+// { itemId, count } authored on its database entry, and an action pattern row
+// may name an item instead of a skill: { skillId: 0, rrItemId }. The skill id
+// stays 0 so that code which only knows skills finds no skill there and
+// leaves the row alone, instead of reading the item's id as a skill's. Using
+// the item takes one from this enemy and never from the party; an enemy that
+// has run out no longer chooses it. The counts are kept like the equipment
+// rows: a plain copy tagged with the enemy it was read from, saved with the
+// enemy, read again after a Transform. Off, an enemy holds nothing, an item
+// row is never valid, and items are the party's as before.
+Game_Enemy.prototype.rrItemsOn = function() {
+    return typeof ReactorFeatures !== "undefined" && ReactorFeatures.on("enemyItems");
+};
+
+// Where an enemy's stock comes from the first time it is read. A plugin that
+// stocks enemies from somewhere else replaces this one method and returns
+// { itemId, count } rows; rrItemStock copies them.
+Game_Enemy.prototype.rrItemSource = function() {
+    const enemy = this.enemy();
+    return enemy && Array.isArray(enemy.rrItems) ? enemy.rrItems : [];
+};
+
+// Item id -> how many are left. Rows naming the same item add up.
+Game_Enemy.prototype.rrItemStock = function() {
+    const held = this._rrItems;
+    if (held && held.enemyId === this._enemyId) return held.counts;
+    const counts = {};
+    const source = this.rrItemSource();
+    for (const row of Array.isArray(source) ? source : []) {
+        const itemId = row ? Math.floor(Number(row.itemId)) || 0 : 0;
+        const count = row ? Math.floor(Number(row.count)) || 0 : 0;
+        if (itemId > 0 && count > 0) counts[itemId] = Math.min(Game_Enemy.RR_MAX_ITEMS, (counts[itemId] || 0) + count);
+    }
+    this._rrItems = { enemyId: this._enemyId, counts };
+    return counts;
+};
+
+Game_Enemy.RR_MAX_ITEMS = 9999;
+
+Game_Enemy.prototype.numItems = function(item) {
+    if (!this.rrItemsOn() || !DataManager.isItem(item)) return 0;
+    return this.rrItemStock()[item.id] || 0;
+};
+
+Game_Enemy.prototype.hasItem = function(item) {
+    return this.numItems(item) > 0;
+};
+
+// Adds `amount` of an item to this enemy's stock, or takes it away when
+// negative. Nothing moves to or from the party's bag. Returns how many it
+// holds afterwards.
+Game_Enemy.prototype.gainItem = function(item, amount) {
+    if (!this.rrItemsOn() || !DataManager.isItem(item)) return 0;
+    const counts = this.rrItemStock();
+    const next = Math.min(Game_Enemy.RR_MAX_ITEMS, Math.max(0, (counts[item.id] || 0) + (Math.floor(Number(amount)) || 0)));
+    if (next > 0) counts[item.id] = next;
+    else delete counts[item.id];
+    return next;
+};
+
+Game_Enemy.prototype.rrOwnItemCount = function(item) {
+    return this.rrItemsOn() ? this.numItems(item) : null;
+};
+
+// The item an action pattern row uses, or null when it is a skill row.
+Game_Enemy.prototype.rrPatternItem = function(action) {
+    if (!action || action.skillId > 0 || !(action.rrItemId > 0) || !this.rrItemsOn()) return null;
+    return $dataItems[action.rrItemId] || null;
+};
+
+Game_Enemy.prototype.rrPatternObject = function(action) {
+    return this.rrPatternItem(action) || Game_Battler.prototype.rrPatternObject.call(this, action);
+};
+
+/**
+ * Keeps item rows working under plugins that take over the two methods an
+ * action pattern passes through. A battle plugin commonly replaces
+ * Game_Action.setEnemyAction outright and wraps Game_Enemy.isActionValid
+ * with a lookup in $dataSkills, and either one drops a row that names an
+ * item. Called once every plugin has loaded, this wraps whatever is
+ * outermost by then: an item row is handled here, every other row goes to
+ * the plugin untouched. Nothing is wrapped while the engine's own methods
+ * are still in place; marked so a second boot cannot wrap twice.
+ */
+Game_Enemy.installItemPatternShim = function() {
+    let wrapped = false;
+    const valid = Game_Enemy.prototype.isActionValid;
+    if (typeof valid === "function" && !valid._rrEnemyItems) {
+        const isActionValid = function(action) {
+            const item = this.rrPatternItem(action);
+            if (item) return this.meetsCondition(action) && this.canUse(item);
+            return valid.call(this, action);
+        };
+        isActionValid._rrEnemyItems = true;
+        Game_Enemy.prototype.isActionValid = isActionValid;
+        wrapped = true;
+    }
+    const set = Game_Action.prototype.setEnemyAction;
+    if (typeof set === "function" && !set._rrEnemyItems) {
+        const setEnemyAction = function(action) {
+            const subject = this.subject();
+            const item = subject && subject.rrPatternItem ? subject.rrPatternItem(action) : null;
+            if (item) this.setItem(item.id);
+            else set.call(this, action);
+        };
+        setEnemyAction._rrEnemyItems = true;
+        Game_Action.prototype.setEnemyAction = setEnemyAction;
+        wrapped = true;
+    }
+    return wrapped;
+};
+
+if (typeof PluginManager !== "undefined" && PluginManager.registerCommand) {
+    // Change Enemy Items: adds to (or, negative, takes from) one troop
+    // member's stock. An enemy or item that does not exist does nothing.
+    PluginManager.registerCommand("RPGReactor", "ChangeEnemyItems", function(args) {
+        const enemy = $gameTroop.members()[parseInt(args.enemyIndex, 10)];
+        const item = $dataItems[parseInt(args.itemId, 10)];
+        const amount = parseInt(args.amount, 10);
+        if (!enemy || !item || !Number.isInteger(amount)) return;
+        enemy.gainItem(item, amount);
+    });
+}
+
 Game_Enemy.prototype.isEnemy = function() {
     return true;
 };
@@ -3612,8 +3757,14 @@ Game_Battler.prototype.meetsTargetStateCondition = function(param, action) {
     );
 };
 
+// What an action pattern row uses: a skill. An enemy's row may name an item
+// instead (Game_Enemy.rrPatternObject).
+Game_Battler.prototype.rrPatternObject = function(action) {
+    return action ? $dataSkills[action.skillId] || null : null;
+};
+
 Game_Battler.prototype.actionTargetCandidates = function(action) {
-    const skill = action ? $dataSkills[action.skillId] : null;
+    const skill = this.rrPatternObject(action);
     if (!skill) {
         return [];
     }
@@ -3626,7 +3777,11 @@ Game_Battler.prototype.actionTargetCandidates = function(action) {
     // the catch-all friend check so the unconditional ally scopes still
     // reach the dead.
     const probe = new Game_Action(this);
-    probe.setSkill(action.skillId);
+    if (this.rrPatternItem && this.rrPatternItem(action)) {
+        probe.setItem(skill.id);
+    } else {
+        probe.setSkill(action.skillId);
+    }
     if (probe.isForUser()) {
         return [this];
     }
@@ -3654,9 +3809,10 @@ Game_Battler.prototype.meetsSwitchCondition = function(param) {
 
 Game_Enemy.prototype.isActionValid = function(action) {
     return (
-        this.meetsCondition(action) && this.canUse($dataSkills[action.skillId])
+        this.meetsCondition(action) && this.canUse(this.rrPatternObject(action))
     );
 };
+Game_Enemy.prototype.isActionValid._rrEnemyItems = true;
 
 Game_Enemy.prototype.selectAction = function(actionList, ratingZero) {
     const sum = actionList.reduce((r, a) => r + a.rating - ratingZero, 0);
@@ -3688,7 +3844,8 @@ Game_Enemy.prototype.selectAllActions = function(actionList) {
 // database entry. Every battle mode reads them through here, so a plugin that
 // gives an enemy other patterns replaces this one method. Return a list of
 // { skillId, rating, conditionType, conditionParam1, conditionParam2 } and
-// leave the database entry's own list as it is.
+// leave the database entry's own list as it is. With Enemy Items on, a row
+// with skillId 0 and an rrItemId uses that item (rrPatternItem).
 Game_Enemy.prototype.rrActionPatterns = function() {
     const enemy = this.enemy();
     return enemy && Array.isArray(enemy.actions) ? enemy.actions : [];

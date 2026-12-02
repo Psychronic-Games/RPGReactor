@@ -44,6 +44,8 @@ function battlerFor({ inStock = true, canMove = true, inBattle = true } = {}) {
         methodSource('Game_BattlerBase', 'meetsUsableItemConditions'),
         methodSource('Game_BattlerBase', 'meetsItemConditions'),
         methodSource('Game_BattlerBase', 'hasItemStock'),
+        // What hasItemStock asks first: null means the party's bag (an enemy with Enemy Items on answers for itself).
+        methodSource('Game_BattlerBase', 'rrOwnItemCount'),
         methodSource('Game_BattlerBase', 'canUse'),
         methodSource('Game_Action', 'isValid'),
         'Game_BattlerBase.prototype.canMove = function() { return this._canMove !== false; };',

@@ -157,7 +157,15 @@ class DatabaseReferenceFinder {
 
         this._records('enemies').forEach(enemy => {
             (enemy.actions || []).forEach(action => {
-                emit('enemies', enemy.id, 'skills', Number(action?.skillId), 'Action Patterns');
+                // A row with no skill and an rrItemId uses that item (Enemy Items).
+                if (!(Number(action?.skillId) > 0) && Number(action?.rrItemId) > 0) {
+                    emit('enemies', enemy.id, 'items', Number(action.rrItemId), 'Action Patterns');
+                } else {
+                    emit('enemies', enemy.id, 'skills', Number(action?.skillId), 'Action Patterns');
+                }
+            });
+            (enemy.rrItems || []).forEach(row => {
+                if (Number(row?.itemId) > 0) emit('enemies', enemy.id, 'items', Number(row.itemId), 'Items');
             });
             (enemy.dropItems || []).forEach(drop => {
                 const type = DatabaseReferenceFinder.dropKinds[drop?.kind];
