@@ -3331,6 +3331,45 @@ class EventCommandList {
     }
 
     /**
+     * The branches an edit of the Show Choices at `index` would take with
+     * their commands: choices past the new count (bodies follow choice order)
+     * and When Cancel when `commands` no longer has it.
+     * `[{ code, label, count }]`, `label` the choice's text (402 only).
+     */
+    static lostChoiceBranches(list, index, commands) {
+        if (list?.[index]?.code !== 102) return [];
+        const { branches } = EventCommandList.collectBranchStructure(list, index, [402, 403], 404, false);
+        const block = EventCommandList.commandBlock(commands);
+        const base = block.length ? (block[0].indent || 0) : 0;
+        const choicesNow = block.filter(command => command.code === 402 && (command.indent || 0) === base).length;
+        const cancelNow = block.some(command => command.code === 403 && (command.indent || 0) === base);
+        const lost = [];
+        let choice = 0;
+        for (const branch of branches) {
+            const count = branch.body.filter(command => command.code !== 0).length;
+            if (branch.marker.code === 402) {
+                if (choice++ >= choicesNow && count > 0) lost.push({ code: 402, label: String(branch.marker.parameters?.[1] ?? ''), count });
+            } else if (branch.marker.code === 403 && !cancelNow && count > 0) {
+                lost.push({ code: 403, label: '', count });
+            }
+        }
+        return lost;
+    }
+
+    /** Asked before an edit of the Show Choices at `index` is stored, when a branch it drops holds commands. */
+    confirmLostChoices(list, index, commands) {
+        const lost = EventCommandList.lostChoiceBranches(list, index, commands);
+        if (lost.length === 0) return Promise.resolve(true);
+        if (typeof RRDialog === 'undefined') return Promise.resolve(false);
+        const i18n = typeof window !== 'undefined' ? window.I18n : null;
+        const t = (text, params) => (i18n ? (params ? i18n.formatText(text, params) : i18n.tText(text))
+            : String(text).replace(/\{(\w+)\}/g, (token, key) => (params && key in params ? String(params[key]) : token)));
+        const name = branch => (branch.code === 403 ? this._commandName('When Cancel') : `${this._commandName('When')} [${branch.label}]`);
+        return RRDialog.confirm(t('The commands under {branches} will be deleted.', { branches: lost.map(name).join(', ') }),
+            { title: this._commandName('Show Choices'), ok: t('Delete'), danger: true });
+    }
+
+    /**
      * Replace the battle start at `index`, with its argument rows and
      * its branch rows, by `block`: the command, then the branch rows it has
      * now. A branch that stays keeps its body. A branch `block` no longer has
@@ -4410,7 +4449,7 @@ class EventCommandList {
                     EventCommandList.replaceChoiceStructure(page.list, index, commands);
                     this.refreshCommandList(page, pageIndex);
                 }
-            });
+            }, { beforeStore: commands => this.confirmLostChoices(page.list, index, commands) });
             return;
         }
 
