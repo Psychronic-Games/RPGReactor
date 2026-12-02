@@ -605,6 +605,83 @@ Tilemap.prototype.setData = function(width, height, data) {
     this._mapWidth = width;
     this._mapHeight = height;
     this._mapData = data;
+    this._rrTileFlips = null;
+};
+
+/*
+ * Turned tiles. A map cell can show its tile mirrored or turned a quarter, so one drawing in a sheet
+ * serves for its eight orientations. A map's `rrTileFlips` maps "x,y,z" (z the tile layer, 0 to 3) to
+ * three bits, the three Tiled uses: 1 mirrored left to right, 2 mirrored top to bottom, 4 transposed
+ * (mirrored about the top-left to bottom-right diagonal), read as transpose first, then the mirrors.
+ * The bits sit beside the tile ids and never in them. Only ordinary tiles turn (B to G and A5): an
+ * autotile's piece is chosen by its neighbours.
+ */
+Tilemap.RR_FLIP_H = 1;
+Tilemap.RR_FLIP_V = 2;
+Tilemap.RR_FLIP_D = 4;
+
+/** Give the map's `rrTileFlips` (after setData). Kept as one byte per layer cell; nothing is kept for a map without any. */
+Tilemap.prototype.setTileFlips = function(table) {
+    this._rrTileFlips = null;
+    if (!table || typeof table !== "object") return;
+    const width = this._mapWidth, height = this._mapHeight;
+    let cells = null;
+    for (const key in table) {
+        const bits = (Number(table[key]) || 0) & 7;
+        if (!bits) continue;
+        const parts = key.split(",");
+        const x = Number(parts[0]), y = Number(parts[1]), z = Number(parts[2]);
+        if (!(x >= 0 && x < width && y >= 0 && y < height && z >= 0 && z < 4)) continue;
+        if (!cells) cells = new Uint8Array(width * height * 4);
+        cells[(z * height + y) * width + x] = bits;
+    }
+    this._rrTileFlips = cells;
+    this._needsRepaint = true;
+};
+
+/** How the tile on layer z of a cell is turned, 0 as drawn. Wraps as _readMapData does. */
+Tilemap.prototype._rrReadTileFlip = function(x, y, z) {
+    const cells = this._rrTileFlips;
+    if (!cells) return 0;
+    const width = this._mapWidth, height = this._mapHeight;
+    if (this.horizontalWrap) x = x.mod(width);
+    if (this.verticalWrap) y = y.mod(height);
+    return x >= 0 && x < width && y >= 0 && y < height ? cells[(z * height + y) * width + x] : 0;
+};
+
+/**
+ * The tile's own corner each corner of the cell shows, as eight 0/1 numbers for the top-left, top-right,
+ * bottom-right and bottom-left of the cell: undo the vertical mirror, the horizontal, then the transpose.
+ */
+Tilemap.rrFlipCorners = function(bits) {
+    const out = [0, 0, 1, 0, 1, 1, 0, 1];
+    for (let i = 0; i < 8; i += 2) {
+        let x = out[i], y = out[i + 1];
+        if (bits & 2) y = 1 - y;
+        if (bits & 1) x = 1 - x;
+        if (bits & 4) { const t = x; x = y; y = t; }
+        out[i] = x;
+        out[i + 1] = y;
+    }
+    return out;
+};
+
+/** The same as a sprite takes it: mirrored left to right first (`mirror`), then `quarters` quarter turns clockwise. */
+Tilemap.rrFlipAsSprite = function(bits) {
+    // Indexed by the bits (1 horizontal, 2 vertical, 4 transposed); a quarter turn clockwise is H after D.
+    return [
+        { mirror: false, quarters: 0 }, { mirror: true, quarters: 0 }, { mirror: true, quarters: 2 }, { mirror: false, quarters: 2 },
+        { mirror: true, quarters: 3 }, { mirror: false, quarters: 1 }, { mirror: false, quarters: 3 }, { mirror: true, quarters: 1 }
+    ][bits & 7];
+};
+
+/** A tileset flag's four passage bits (1 down, 2 left, 4 right, 8 up) as the turned tile blocks. */
+Tilemap.rrFlipPassage = function(flag, bits) {
+    let down = flag & 1, left = flag & 2, right = flag & 4, up = flag & 8, t;
+    if (bits & 4) { t = down; down = right; right = t; t = up; up = left; left = t; }
+    if (bits & 1) { t = left; left = right; right = t; }
+    if (bits & 2) { t = up; up = down; down = t; }
+    return (flag & ~15) | (down ? 1 : 0) | (left ? 2 : 0) | (right ? 4 : 0) | (up ? 8 : 0);
 };
 
 /**
@@ -1258,7 +1335,7 @@ Tilemap.ChunkRecorder = function(tilemap) {
     this.count = 0;
 };
 
-Tilemap.ChunkRecorder.prototype.addRect = function(setNumber, sx, sy, dx, dy, w, h) {
+Tilemap.ChunkRecorder.prototype.addRect = function(setNumber, sx, sy, dx, dy, w, h, flip) {
     let rects = this.rects;
     const at = this.count * 8;
     if (at + 8 > rects.length) {
@@ -1273,7 +1350,8 @@ Tilemap.ChunkRecorder.prototype.addRect = function(setNumber, sx, sy, dx, dy, w,
     rects[at + 4] = dy;
     rects[at + 5] = w;
     rects[at + 6] = h;
-    rects[at + 7] = this._tilemap._rrPaintAnim || 0;
+    // The water's movement in the low four bits; a turned tile's orientation (Tilemap.RR_FLIP_*) above them.
+    rects[at + 7] = (this._tilemap._rrPaintAnim || 0) | (flip ? (flip & 7) << 4 : 0);
     this.count++;
 };
 
@@ -1566,8 +1644,8 @@ Tilemap.prototype._rrChunkPart = function(state, part, recorder, root, left, top
     for (let n = 0; n < count; n++) {
         const at = n * 8;
         Tilemap.Layer._writeV8Quad(atlas, quads.positions, quads.uvs, n,
-            rects[at], rects[at + 1], rects[at + 2], rects[at + 3], rects[at + 4], rects[at + 5], rects[at + 6]);
-        if (rects[at + 7]) animCount++;
+            rects[at], rects[at + 1], rects[at + 2], rects[at + 3], rects[at + 4], rects[at + 5], rects[at + 6], rects[at + 7] >> 4);
+        if (rects[at + 7] & 15) animCount++;
     }
     if (animCount) {
         if (!part.anim || part.anim.length < animCount * 2) {
@@ -1576,7 +1654,7 @@ Tilemap.prototype._rrChunkPart = function(state, part, recorder, root, left, top
         }
         const uvs = quads.uvs;
         for (let n = 0, a = 0; n < count; n++) {
-            const kind = rects[n * 8 + 7];
+            const kind = rects[n * 8 + 7] & 15;
             if (!kind) continue;
             const p = n * 8;
             part.anim[a * 2] = n;
@@ -1663,8 +1741,18 @@ Tilemap.prototype._addSpot = function(startX, startY, x, y) {
     const shadowBits = this._readMapData(mx, my, 4);
     const upperTileId1 = this._readMapData(mx, my - 1, 1);
 
+    /*
+     * Turned tiles: the tile about to be painted is announced on the tilemap (`_rrSpotFlip`) for
+     * _addNormalTile to read, rather than passed down as an argument. The hooks in between are the
+     * ones plugins wrap (VisuMZ_0_CoreEngine's _addSpotTile passes on three arguments, no more), and
+     * a value on the tilemap reaches _addNormalTile through any wrapper that calls on.
+     */
+    const turned = this._rrTileFlips !== null && this._rrTileFlips !== undefined;
+    if (turned) this._rrSpotFlip = this._rrReadTileFlip(mx, my, 0);
     this._addSpotTile(tileId0, dx, dy);
+    if (turned) this._rrSpotFlip = this._rrReadTileFlip(mx, my, 1);
     this._addSpotTile(tileId1, dx, dy);
+    if (turned) this._rrSpotFlip = 0;
     this._addShadow(this._lowerLayer, shadowBits, dx, dy);
     if (this._isTableTile(upperTileId1) && !this._isTableTile(tileId1)) {
         if (!Tilemap.isShadowingTile(tileId0)) {
@@ -1672,12 +1760,18 @@ Tilemap.prototype._addSpot = function(startX, startY, x, y) {
         }
     }
     if (this._isOverpassPosition(mx, my)) {
+        if (turned) this._rrSpotFlip = this._rrReadTileFlip(mx, my, 2);
         this._addTile(this._upperLayer, tileId2, dx, dy);
+        if (turned) this._rrSpotFlip = this._rrReadTileFlip(mx, my, 3);
         this._addTile(this._upperLayer, tileId3, dx, dy);
     } else {
+        if (turned) this._rrSpotFlip = this._rrReadTileFlip(mx, my, 2);
         this._addSpotTile(tileId2, dx, dy);
+        if (turned) this._rrSpotFlip = this._rrReadTileFlip(mx, my, 3);
         this._addSpotTile(tileId3, dx, dy);
     }
+    // Whatever paints a tile outside this cell paints it as drawn.
+    if (turned) this._rrSpotFlip = 0;
 };
 
 Tilemap.prototype._addSpotTile = function(tileId, dx, dy) {
@@ -1719,6 +1813,8 @@ Tilemap.prototype._rrKeepUsedTileFrames = function() {
 };
 
 Tilemap.prototype._addNormalTile = function(layer, tileId, dx, dy) {
+    // The orientation _addSpot announced for this tile (see there); 0 everywhere else.
+    const flip = this._rrSpotFlip;
     let setNumber = 0;
     const frames = this._rrTileFrames && this._rrTileFrames[tileId];
     if (frames) tileId = frames[Math.floor(this.animationCount / 6) % frames.length];
@@ -1734,7 +1830,9 @@ Tilemap.prototype._addNormalTile = function(layer, tileId, dx, dy) {
     const sx = ((Math.floor(tileId / 128) % 2) * 8 + (tileId % 8)) * w;
     const sy = (Math.floor((tileId % 256) / 8) % 16) * h;
 
-    layer.addRect(setNumber, sx, sy, dx, dy, w, h);
+    // (The eighth argument only for a turned tile: the layers pass seven on untouched.)
+    if (flip) layer.addRect(setNumber, sx, sy, dx, dy, w, h, flip & 7);
+    else layer.addRect(setNumber, sx, sy, dx, dy, w, h);
 };
 
 Tilemap.prototype._addAutotile = function(layer, tileId, dx, dy) {
@@ -2492,7 +2590,7 @@ Tilemap.Layer._ensureV8Quads = function(quads, count) {
  * part of a rect past its sheet's edge is clipped off, so it draws as the
  * transparent margin around a sheet did; a rect wholly past it is not drawn.
  */
-Tilemap.Layer._writeV8Quad = function(atlas, positions, uvs, n, setNumber, sx, sy, dx, dy, w, h) {
+Tilemap.Layer._writeV8Quad = function(atlas, positions, uvs, n, setNumber, sx, sy, dx, dy, w, h, flip) {
     const p = n * 8;
     let left;
     let top;
@@ -2538,6 +2636,15 @@ Tilemap.Layer._writeV8Quad = function(atlas, positions, uvs, n, setNumber, sx, s
     positions[p + 5] = dy + h;
     positions[p + 6] = dx;
     positions[p + 7] = dy + h;
+    if (flip && setNumber >= 0) {
+        // A turned tile: each corner of the cell shows the tile's corner its orientation puts there.
+        const corners = Tilemap.rrFlipCorners(flip);
+        for (let i = 0; i < 8; i += 2) {
+            uvs[p + i] = corners[i] ? right : left;
+            uvs[p + i + 1] = corners[i + 1] ? bottom : top;
+        }
+        return;
+    }
     uvs[p] = left;
     uvs[p + 1] = top;
     uvs[p + 2] = right;
@@ -2737,11 +2844,12 @@ Tilemap.Layer.prototype.size = function() {
     return this._elements.length;
 };
 
-Tilemap.Layer.prototype.addRect = function(setNumber, sx, sy, dx, dy, w, h) {
-    this._elements.push([setNumber, sx, sy, dx, dy, w, h]);
+Tilemap.Layer.prototype.addRect = function(setNumber, sx, sy, dx, dy, w, h, flip) {
+    // (`flip`: a turned tile's orientation, Tilemap.RR_FLIP_* bits; absent for every other rect.)
+    this._elements.push(flip ? [setNumber, sx, sy, dx, dy, w, h, flip] : [setNumber, sx, sy, dx, dy, w, h]);
     this._v8MeshDirty = true;
     if (PIXI.TextureSource && this._v8Backend !== "mesh") {
-        this._addV8Tile(setNumber, sx, sy, dx, dy, w, h);
+        this._addV8Tile(setNumber, sx, sy, dx, dy, w, h, flip);
     }
 };
 
@@ -2785,7 +2893,7 @@ Tilemap.Layer.prototype._syncV8Backend = function() {
         for (let n = 0; n < count; n++) {
             const item = elements[n];
             Tilemap.Layer._writeV8Quad(atlas, positions, uvs, n,
-                item[0], item[1], item[2], item[3], item[4], item[5], item[6]);
+                item[0], item[1], item[2], item[3], item[4], item[5], item[6], item[7]);
         }
         Tilemap.Layer._publishV8Quads(this._v8Geometry, quads, count, grew);
         this._v8Mesh.visible = count > 0;
@@ -2800,7 +2908,7 @@ Tilemap.Layer.prototype._syncV8Backend = function() {
     }
 };
 
-Tilemap.Layer.prototype._addV8Tile = function(setNumber, sx, sy, dx, dy, w, h) {
+Tilemap.Layer.prototype._addV8Tile = function(setNumber, sx, sy, dx, dy, w, h, flip) {
     const isShadow = setNumber < 0;
     const image = isShadow ? null : this._images[setNumber];
     if (!isShadow && !image) return;
@@ -2874,6 +2982,17 @@ Tilemap.Layer.prototype._addV8Tile = function(setNumber, sx, sy, dx, dy, w, h) {
         sprite.alpha = 1;
         sprite.blendMode = "inherit";
         sprite.position.set(dx, dy);
+        // A pooled sprite may have shown a turned tile last.
+        if (sprite.rotation !== 0) sprite.rotation = 0;
+        if (sprite.anchor.x !== 0 || sprite.anchor.y !== 0) sprite.anchor.set(0, 0);
+        if (flip && !isShadow) {
+            // Turned about its middle: mirrored first, then by quarter turns.
+            const turn = Tilemap.rrFlipAsSprite(flip);
+            sprite.anchor.set(0.5, 0.5);
+            sprite.position.set(dx + w / 2, dy + h / 2);
+            if (turn.mirror) sprite.scale.x = -1;
+            sprite.rotation = turn.quarters * Math.PI / 2;
+        }
         if (isShadow) {
             sprite.tint = 0x000000;
             sprite.alpha = 0.5;

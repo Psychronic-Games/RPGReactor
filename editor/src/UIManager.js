@@ -1599,6 +1599,12 @@ class UIManager {
             case 'scroll':
                 tilemap.scrollByTiles(action.dx, action.dy);
                 return true;
+            case 'flip': {
+                const mapEditor = this.callbacks.getMapEditor ? this.callbacks.getMapEditor() : null;
+                // Only while painting: in Event mode the letters are not the map's.
+                if (!mapEditor || !mapEditor.enabled) return false;
+                return mapEditor.transformBrush(action.op) === true;
+            }
             case 'tool':
                 this.setDrawTool(action.tool);
                 reactor?.syncMapToolButtons?.();

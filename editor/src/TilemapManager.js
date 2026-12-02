@@ -951,7 +951,7 @@ class TilemapManager {
      * Returns the blocked direction bits (0x0f = nothing passes) and
      * whether the cell was empty.
      */
-    static tilePassage(data, width, height, flags, x, y, roomFloor) {
+    static tilePassage(data, width, height, flags, x, y, roomFloor, flips = null) {
         let blocked = 0, decided = false, empty = true;
         for (let z = 3; z >= 0; z--) {
             const tileId = data[(z * height + y) * width + x] || 0;
@@ -960,6 +960,11 @@ class TilemapManager {
             if (flag & 0x10) continue;
             empty = false;
             blocked = flag & 0x0f;
+            // A turned tile (the map's rrTileFlips) blocks the sides its picture shows blocked, as in the game.
+            if (flips && blocked && blocked !== 0x0f && typeof RRTileTransforms !== 'undefined' && RRTileTransforms.canTransform(tileId)) {
+                const bits = RRTileTransforms.read(flips, x, y, z);
+                if (bits) blocked = RRTileTransforms.passageBits(blocked, bits) & 0x0f;
+            }
             decided = true;
             break;
         }
@@ -1003,7 +1008,7 @@ class TilemapManager {
                 if (marked === 1) { open.circle(x * tw + tw / 2, y * th + th / 2, tw / 2 - inset); continue; }
                 // A picture at the characters' depth stops movement where it is solid, as an impassable tile does.
                 const blocked = marked > 16 && marked < 31 ? marked - 16 : marked === 2 || (imageSolid && imageSolid(x, y)) ? 0x0f
-                    : TilemapManager.tilePassage(map.data, map.width, map.height, flags, x, y, roomFloor).blocked;
+                    : TilemapManager.tilePassage(map.data, map.width, map.height, flags, x, y, roomFloor, map.rrTileFlips || null).blocked;
                 if (!blocked) continue;
                 const px = x * tw, py = y * th;
                 if (blocked === 0x0f) {
@@ -2105,7 +2110,7 @@ class TilemapManager {
             const tileId = data[layerIdx * layerSize + y * width + x];
             if (tileId <= 0) continue;
             const target = this.virtualTileLayer(this.tileTargetLayer(layerIdx, tileId), x, y);
-            this.renderTile(tileId, x, y, target);
+            this.renderTile(tileId, x, y, target, this.tileFlipAt(x, y, layerIdx));
             if (this.isTileA1(tileId)) {
                 const layerName = this._layerNameMap.get(target) || 'unknown';
                 if (this.tileSprites[`${layerName}_${x}_${y}`]) {
@@ -2411,7 +2416,7 @@ class TilemapManager {
                 // Tile layers 0-3
                 if (tileValue > 0) {
                     const target = this.virtualTileLayer(this.tileTargetLayer(layerIdx, tileValue), x, y);
-                    this.renderTile(tileValue, x, y, target);
+                    this.renderTile(tileValue, x, y, target, this.tileFlipAt(x, y, layerIdx));
 
                     // Track A1 tiles for animation (old tracking for the
                     // slot is dropped in one batch pass below)
@@ -2585,7 +2590,7 @@ class TilemapManager {
                     const layerName = this._layerNameMap.get(target) || 'unknown';
                     if (!this.tileSprites[`${layerName}_${tile.x}_${tile.y}`]) {
                         const holder = holderFor(target);
-                        this.renderTile(tileValue, tile.x, tile.y, holder);
+                        this.renderTile(tileValue, tile.x, tile.y, holder, this.tileFlipAt(tile.x, tile.y, tile.layerIdx));
 
                         // Track A1 tiles for animation
                         if (this.isTileA1(tileValue)) {
@@ -3373,7 +3378,16 @@ class TilemapManager {
         }));
     }
 
-    rectUvs(rect, sourceWidth, sourceHeight) {
+    rectUvs(rect, sourceWidth, sourceHeight, flip = 0) {
+        if (flip && typeof RRTileTransforms !== 'undefined') {
+            // A turned tile: each corner of the cell shows the corner of the tile the orientation puts there.
+            const corners = RRTileTransforms.sourceCorners(flip), out = new Array(8);
+            for (let i = 0; i < 8; i += 2) {
+                out[i] = (rect.sx + corners[i] * rect.w) / sourceWidth;
+                out[i + 1] = (rect.sy + corners[i + 1] * rect.h) / sourceHeight;
+            }
+            return out;
+        }
         return [
             rect.sx / sourceWidth, rect.sy / sourceHeight,
             (rect.sx + rect.w) / sourceWidth, rect.sy / sourceHeight,
@@ -3382,7 +3396,18 @@ class TilemapManager {
         ];
     }
 
-    appendVirtualMeshTile(tileId, x, y, holder) {
+    /**
+     * How the tile on layer z of a cell is turned (`rrTileFlips`, RRTileTransforms bits): 0 as drawn.
+     * Only ordinary tiles turn, so an entry left under an autotile counts for nothing.
+     */
+    tileFlipAt(x, y, z) {
+        const flips = this.currentMap && this.currentMap.rrTileFlips;
+        if (!flips) return 0;
+        return (Number(flips[`${x},${y},${z}`]) || 0) & 7;
+    }
+
+    appendVirtualMeshTile(tileId, x, y, holder, flip = 0) {
+        if (flip && this.isAutotile(tileId)) flip = 0;
         const rects = this.meshTileRects(tileId, x, y);
         let a1Entry = null;
         for (const rect of rects) {
@@ -3406,7 +3431,7 @@ class TilemapManager {
                 rect.dx + rect.w, rect.dy + rect.h,
                 rect.dx, rect.dy + rect.h
             );
-            group.uvs.push(...this.rectUvs(rect, sourceWidth, sourceHeight));
+            group.uvs.push(...this.rectUvs(rect, sourceWidth, sourceHeight, flip));
             group.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
             holder._rrMeshDirty = true;
         }
@@ -3477,11 +3502,11 @@ class TilemapManager {
         this.flushVirtualChunkMeshes();
     }
 
-    renderTile(tileId, x, y, layer) {
+    renderTile(tileId, x, y, layer, flip = 0) {
         if (tileId <= 0) return;
 
         if (layer?._rrVirtualChunk) {
-            this.appendVirtualMeshTile(tileId, x, y, layer);
+            this.appendVirtualMeshTile(tileId, x, y, layer, flip);
             return;
         }
 
@@ -3493,11 +3518,11 @@ class TilemapManager {
         if (this.isAutotile(tileId)) {
             this.renderAutotile(tileId, x, y, layer);
         } else {
-            this.renderNormalTile(tileId, x, y, layer);
+            this.renderNormalTile(tileId, x, y, layer, flip);
         }
     }
 
-    renderNormalTile(tileId, x, y, layer) {
+    renderNormalTile(tileId, x, y, layer, flip = 0) {
         // TileId 0 is always empty/transparent in RPG Maker
         if (tileId === 0) {
             return;
@@ -3586,6 +3611,15 @@ class TilemapManager {
         sprite.width = w;
         sprite.height = h;
         sprite.roundPixels = true;
+        if (flip && typeof RRTileTransforms !== 'undefined') {
+            // Turned about its middle: mirrored left to right first, then by quarter turns.
+            const { mirror, quarters } = RRTileTransforms.asMirrorAndTurns(flip);
+            sprite.anchor.set(0.5, 0.5);
+            sprite.x += w / 2;
+            sprite.y += h / 2;
+            if (mirror) sprite.scale.x = -sprite.scale.x;
+            sprite.rotation = quarters * Math.PI / 2;
+        }
 
         // PERFORMANCE: Disable interactivity for tiles
         sprite.eventMode = 'none';
@@ -3937,6 +3971,11 @@ class TilemapManager {
         // them back here would put fields RPG Maker does not know into a file
         // that has to stay ordinary RPG Maker data.
         delete data.reactor3d;
+        // Orientations (rrTileFlips) are written only for cells that still hold a tile that can turn.
+        if (data.rrTileFlips && typeof RRTileTransforms !== 'undefined') {
+            const flips = RRTileTransforms.prune(data.rrTileFlips, data.data || [], data.width, data.height);
+            if (flips) data.rrTileFlips = flips; else delete data.rrTileFlips;
+        }
         return data;
     }
 
@@ -4204,6 +4243,7 @@ class TilemapManager {
             // routing as the live tilemap (rmmz _addSpotTile).
             const tsFlags = tileset && tileset.flags;
             const isHigher = (tileId) => !!(tsFlags && (tsFlags[tileId] & 0x10));
+            const flips = mapData && mapData.rrTileFlips && typeof mapData.rrTileFlips === 'object' ? mapData.rrTileFlips : null;
             const drawTileLayer = (layerIndex, higherPass) => {
                 for (let y = 0; y < height; y++) {
                     for (let x = 0; x < width; x++) {
@@ -4211,7 +4251,8 @@ class TilemapManager {
                         const tileId = data[index];
 
                         if (tileId > 0 && isHigher(tileId) === higherPass) {
-                            this.drawTileToCanvas(ctx, tileId, x, y, tilesetImages, tileSize);
+                            const flip = flips ? (Number(flips[`${x},${y},${layerIndex}`]) || 0) & 7 : 0;
+                            this.drawTileToCanvas(ctx, tileId, x, y, tilesetImages, tileSize, flip);
                         }
                     }
                 }
@@ -4375,7 +4416,7 @@ class TilemapManager {
      * Draw a single tile to canvas context (for preview rendering)
      * Handles both normal tiles and autotiles
      */
-    drawTileToCanvas(ctx, tileId, x, y, tilesetImages, tileSize) {
+    drawTileToCanvas(ctx, tileId, x, y, tilesetImages, tileSize, flip = 0) {
         if (tileId === 0) return;
 
         const w = tileSize;
@@ -4419,7 +4460,17 @@ class TilemapManager {
         }
 
         try {
-            ctx.drawImage(img, sx, sy, w, h, x * w, y * h, w, h);
+            if (flip && typeof RRTileTransforms !== 'undefined') {
+                const { mirror, quarters } = RRTileTransforms.asMirrorAndTurns(flip);
+                ctx.save();
+                ctx.translate(x * w + w / 2, y * h + h / 2);
+                ctx.rotate(quarters * Math.PI / 2);
+                if (mirror) ctx.scale(-1, 1);
+                ctx.drawImage(img, sx, sy, w, h, -w / 2, -h / 2, w, h);
+                ctx.restore();
+            } else {
+                ctx.drawImage(img, sx, sy, w, h, x * w, y * h, w, h);
+            }
         } catch (e) {
             // Failed to draw tile
         }
