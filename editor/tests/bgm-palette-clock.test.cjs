@@ -322,3 +322,13 @@ test('the clock path leaves no timer, listener or buffer behind once the sequenc
     }
     assert.equal(rt.loads.pending.filter(load => load.generation === load.audio._loadGeneration).length, 0, 'no decode is waited for');
 });
+
+test('a Fade Out BGM that runs past a stem\'s end replaces the palette\'s earlier stop', () => {
+    const AudioManager = {};
+    new Function('AudioManager', slice(managers, 'AudioManager._releaseBgmSequenceBuffer = function', 'AudioManager._sweepBgmSequenceRetiring'))(AudioManager);
+    const stops = [];
+    const buffer = { _rrStartAt: 0, _totalTime: 24, _pitch: 1, fadeOutAt() {}, stopAt: time => stops.push(time) };
+    AudioManager._releaseBgmSequenceBuffer(buffer, 20, 2);    // the palette's end: faded out by 22
+    AudioManager._releaseBgmSequenceBuffer(buffer, 19, 5);    // Fade Out BGM over 5 s: it would end past the file's 24
+    assert.deepEqual(stops, [22, 24], 'the fade plays to the file\'s end, not cut at 22');
+});
