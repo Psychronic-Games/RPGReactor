@@ -339,10 +339,67 @@ test('Save As copies the project under a new name, leaves its lock behind, and r
         fs.rmSync(root, { recursive: true, force: true });
     }
     const controller = read('src/ProjectController.js');
-    assert.match(controller, /async saveProjectAs\(\) \{[\s\S]{0,300}if \(!await this\.confirmUnsavedChanges\(\)\) return;/);
-    assert.match(controller, /await this\.projectManager\.copyProjectTo\(sourcePath, targetPath, choice\.name\);[\s\S]{0,500}await this\.openProjectAtPath\(targetPath\);/);
+    assert.match(controller, /await this\.projectManager\.copyProjectTo\(sourcePath, targetPath, choice\.name\);[\s\S]{0,1200}await this\.openProjectAtPath\(targetPath\);/);
     assert.match(read('index.html'), /data-action="save-project-as"[^>]*><span data-i18n-text-source="Save Project As…">Save Project As…<\/span>/);
     assert.match(read('src/UIManager.js'), /case 'save-project-as':\s*if \(this\.callbacks\.saveProjectAs\) this\.callbacks\.saveProjectAs\(\);/);
+});
+
+test('Save As asks the place first, writes the unsaved changes into the copy and never into the original (issue 112)', async () => {
+    const run = async ({ place = 'Quest Copy', databaseSaves = true } = {}) => {
+        const steps = [], alerts = [], written = [];
+        const ProjectController = vm.runInNewContext(`${read('src/ProjectController.js')}\nProjectController`, {
+            console: quiet, nw: {}, require, window: {}, document: undefined,
+            RRDialog: { alert: async message => { alerts.push(message); } },
+            RRFolderPicker: { pick: async () => { steps.push('place'); return '/games'; } }
+        });
+        const controller = Object.create(ProjectController.prototype);
+        const tilemap = {
+            projectPath: '/games/Quest', currentMap: { id: 3 }, savedMapState: 'map before', savedSidecarState: 'sidecar before',
+            isMapDirty: () => true,
+            saveMap() { written.push(['map', this.projectPath]); this.savedMapState = 'map after'; return true; }
+        };
+        const database = {
+            savedState: { system: 'before' }, isDirty: () => true,
+            async saveAllData(at) { written.push(['database', at]); this.savedState = { system: 'after' }; return databaseSaves; }
+        };
+        Object.assign(controller, {
+            projectLoaded: true, currentProject: { path: '/games/Quest', name: 'Quest', maps: [] },
+            savedProjectState: 'project before', savedMapInfosState: '[]',
+            tilemapManager: tilemap, databaseManager: database, _tt: text => text,
+            isProjectDirty: () => true,
+            confirmUnsavedChanges: async () => { throw new Error('the original is not offered for saving'); },
+            projectManager: {
+                isSafeProjectName: () => true,
+                async copyProjectTo(from, to, name) { steps.push('copy'); written.push(['copy', from, to, name]); return to; },
+                async saveProject(project) { written.push(['project', project.path, project.name]); return true; }
+            },
+            uiManager: { showNewProjectDialog: async () => { steps.push('name'); return place ? { name: place } : null; } },
+            openProjectAtPath: async at => { steps.push('open'); written.push(['open', at]); }
+        });
+        await controller.saveProjectAs();
+        return { steps, alerts, written, controller, tilemap, database };
+    };
+
+    const cancelled = await run({ place: null });
+    assert.deepEqual(cancelled.steps, ['name'], 'the place is asked before anything is written');
+    assert.deepEqual(cancelled.written, []);
+
+    const copied = await run();
+    assert.deepEqual(copied.steps, ['name', 'place', 'copy', 'open']);
+    assert.deepEqual(copied.written, [
+        ['copy', '/games/Quest', '/games/Quest Copy', 'Quest Copy'],
+        ['map', '/games/Quest Copy'], ['database', '/games/Quest Copy'], ['project', '/games/Quest Copy', 'Quest Copy'],
+        ['open', '/games/Quest Copy']
+    ], 'every write goes into the copy');
+    assert.equal(copied.tilemap.projectPath, '/games/Quest', 'the map writer is pointed back at this project');
+    assert.equal(copied.tilemap.savedMapState, 'map before', 'this project still has its changes unsaved');
+    assert.equal(JSON.stringify(copied.database.savedState), '{"system":"before"}');
+    assert.equal(copied.controller.savedProjectState, 'project before');
+
+    const failed = await run({ databaseSaves: false });
+    assert.equal(failed.written.some(entry => entry[0] === 'open'), false, 'the copy is not opened');
+    assert.match(failed.alerts[0], /could not be written into it/);
+    assert.equal(JSON.stringify(failed.database.savedState), '{"system":"before"}', 'the changes still show as unsaved here');
 });
 
 //-----------------------------------------------------------------------------

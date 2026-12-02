@@ -536,10 +536,10 @@ class TilemapManager {
         this.container.x = 0;
         this.container.y = 0;
 
-        // Fit-to-viewport on map load: if this map is smaller than the viewport
-        // at scale 1.0, upscale so it fills the viewport instead of leaving
-        // empty space around it. Larger maps stay at scale 1.0.
-        this.applyMinScaleClamp();
+        // A map smaller than the viewport at scale 1.0 opens fitted to it.
+        // Larger maps open at 1.0. Only opening a map does this: the zoom is
+        // the author's after that, and a window resize leaves it alone.
+        this.fitSmallMap();
 
         // Shrink the PIXI canvas to the map's scaled dimensions so the
         // parallax doesn't render outside the actual map area.
@@ -1377,11 +1377,7 @@ class TilemapManager {
         const onResize = () => {
             resizeFrame = null;
             if (!this.currentMap || !this.container) return;
-            if (this.applyMinScaleClamp()) {
-                // Container scale changed; reset position so the map stays anchored.
-                this.container.x = 0;
-                this.container.y = 0;
-            }
+            // The zoom is kept: a larger window shows more around the map, not a larger map (issue 112).
             this.updateCanvasSize();
             this.ensureVirtualViewportCoverage();
             // After ProjectController's resize handler has sized the renderer.
@@ -1565,13 +1561,13 @@ class TilemapManager {
         const viewportWidth = viewport.width;
         const viewportHeight = viewport.height;
 
-        // Minimum zoom = contain-fit (the entire map can fit in the viewport).
-        // Beyond this, the map would shrink inside the canvas — but since
-        // applyViewportCrop() shrinks the canvas itself to match map dimensions,
-        // there's no parallax bleed at any zoom level >= floor.
+        // Out as far as the whole map in the panel, and at least to a quarter;
+        // applyViewportCrop() crops the canvas at the map's edges, so the panel
+        // background shows round a map smaller than the panel.
         const minScale = this.minimumZoomScale(viewportWidth, viewportHeight);
-        // A map so small its fit-to-panel scale is over 5 keeps that scale as the most (a notch shrank it below the panel).
-        const maxScale = Math.max(5, minScale);
+        const fitScale = this.fitZoomScale(viewportWidth, viewportHeight);
+        // A map so small its fit-to-panel scale is over 5 can still be fitted.
+        const maxScale = Math.max(5, fitScale);
 
         let newScale = oldScale;
         for (const scaleFactor of steps) {
@@ -1590,9 +1586,21 @@ class TilemapManager {
             newScale = Math.min(maxScale, newScale);
         }
         // A named scale from the keyboard (zoomFromKeyboard), within the same limits.
-        if (target === 'fit') newScale = minScale;
+        if (target === 'fit') newScale = fitScale;
         else if (target === 'actual') newScale = Math.min(maxScale, Math.max(minScale, this._quantizeScale(1)));
 
+        // Fit shows the whole map from its top-left corner, as a map opens: the margin a cursor-anchored zoom left goes.
+        if (target === 'fit') {
+            if (newScale === oldScale && this.container.x === 0 && this.container.y === 0) return;
+            this.pauseLazyLoading();
+            this._zoomPadding = null;
+            this.setViewportTransform(0, 0, newScale);
+            this.updateScrollbars();
+            this.applyViewportCrop();
+            if (this.onZoomChange) this.onZoomChange(newScale);
+            setTimeout(() => this.resumeLazyLoading(), 150);
+            return;
+        }
         if (newScale === oldScale) return;
         this.pauseLazyLoading();
 
@@ -1640,12 +1648,10 @@ class TilemapManager {
     }
 
     /**
-     * Compute the min scale at which the current map fully fills the viewport,
-     * and upscale the container if it's currently below that. Returns true if
-     * scale was changed. Called on map load and on window resize so a small map
-     * never renders with empty space around it.
+     * On opening a map: one smaller than the viewport at its current scale is
+     * scaled up to fit it. Returns true if the scale changed.
      */
-    applyMinScaleClamp() {
+    fitSmallMap() {
         if (!this.currentMap || !this.container) return false;
         const containerRect = this.viewportSize();
         if (!containerRect) return false;
@@ -1655,18 +1661,27 @@ class TilemapManager {
         const mapHeightPx = this.currentMap.height * this.TILE_SIZE;
         if (viewportWidth <= 0 || viewportHeight <= 0 || mapWidthPx <= 0 || mapHeightPx <= 0) return false;
 
-        const minScale = this.minimumZoomScale(viewportWidth, viewportHeight);
+        const fitScale = this.fitZoomScale(viewportWidth, viewportHeight);
 
         const currentScale = this.container.scale.x;
-        if (currentScale < minScale) {
-            this.container.scale.set(minScale, minScale);
-            if (this.onZoomChange) this.onZoomChange(minScale);
+        if (currentScale < fitScale) {
+            this.container.scale.set(fitScale, fitScale);
+            if (this.onZoomChange) this.onZoomChange(fitScale);
             return true;
         }
         return false;
     }
 
+    /** The least zoom: the whole map in the viewport, or a quarter, whichever is less. The window's size never raises it past 25%. */
     minimumZoomScale(viewportWidth, viewportHeight) {
+        const dpr = typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1;
+        const unit = this.TILE_SIZE * dpr;
+        const quarter = Math.max(1, Math.floor(0.25 * unit)) / unit;
+        return Math.min(this.fitZoomScale(viewportWidth, viewportHeight), quarter);
+    }
+
+    /** The zoom at which the whole map just fits the viewport (Fit, and a small map as it opens). */
+    fitZoomScale(viewportWidth, viewportHeight) {
         if (!this.currentMap || viewportWidth <= 0 || viewportHeight <= 0) return 0.1;
         const mapWidthPx = this.currentMap.width * this.TILE_SIZE;
         const mapHeightPx = this.currentMap.height * this.TILE_SIZE;

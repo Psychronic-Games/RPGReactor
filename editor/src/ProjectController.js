@@ -700,10 +700,23 @@ class ProjectController {
      * new name into a folder the author picks, and the copy opens in its
      * place (its lock taken, this one's released).
      */
+    /**
+     * File › Save Project As…: the name and place are asked first; the project is copied as it was last saved,
+     * the unsaved changes are written into the copy, and the copy opens. The original is never written: it
+     * stays as it was last saved (issue 112; before, a Save at the start wrote it, even when the place was then
+     * cancelled).
+     */
     async saveProjectAs() {
         if (!this.projectLoaded || !this.currentProject?.path || typeof nw === 'undefined' || this._savingProjectAs) return;
-        if (!await this.confirmUnsavedChanges()) return;
         const title = this._tt('Save Project As');
+        // The event window's edits not yet applied are asked about first: Apply puts them in the map, and so in the copy.
+        const eventEditor = this.eventManager?.eventEditor;
+        if (eventEditor?.closeForMapChange && !await eventEditor.closeForMapChange({ ask: true })) return;
+        // A structure open in its workshop saves into this project's records, not into a copy.
+        if (this.tilemapManager?.currentMap?.rrWorkshop && this.hasUnsavedChanges('map')) {
+            await RRDialog.alert(this._tt('Save or close the structure being edited, then choose Save Project As again.'), { title: title, kind: 'warning' });
+            return;
+        }
         const path = require('path');
         const sourcePath = this.currentProject.path;
         const choice = await this.uiManager.showNewProjectDialog({
@@ -722,8 +735,10 @@ class ProjectController {
         this._savingProjectAs = true;
         const body = typeof document !== 'undefined' ? document.body : null;
         if (body) body.style.cursor = 'progress';
+        let carried = true;
         try {
             await this.projectManager.copyProjectTo(sourcePath, targetPath, choice.name);
+            if (this.hasUnsavedChanges()) carried = await this.writeUnsavedChangesInto(targetPath, choice.name);
         } catch (error) {
             console.error('Save As failed:', error);
             await RRDialog.alert(`${this._tt('The project could not be copied.')}\n\n${error.message || error}`, { title: title, kind: 'error' });
@@ -732,7 +747,55 @@ class ProjectController {
             this._savingProjectAs = false;
             if (body) body.style.cursor = '';
         }
+        if (!carried) {
+            // The copy holds the project as last saved; the changes are still here, unsaved, and this project stays open.
+            await RRDialog.alert(`${this._tt('The copy was made, but the unsaved changes could not be written into it. They are still open here, not saved.')}\n\n${targetPath}`, { title: title, kind: 'error' });
+            return;
+        }
         await this.openProjectAtPath(targetPath);
+    }
+
+    /**
+     * Save As: what is not yet saved (the open map, the database, the project and its map list, the plugin
+     * list) is written into the copy at `targetPath`, never into this project. Every saved-state baseline is
+     * put back afterwards, so if the copy is not opened this project still shows its changes as unsaved.
+     * Resolves true when all of it was written.
+     */
+    async writeUnsavedChangesInto(targetPath, name) {
+        const tilemap = this.tilemapManager;
+        const plugins = typeof window !== 'undefined' ? window.reactor?.pluginManager : null;
+        const before = {
+            project: this.savedProjectState, mapInfos: this.savedMapInfosState,
+            database: this.databaseManager?.savedState ? { ...this.databaseManager.savedState } : null,
+            map: tilemap?.savedMapState, mapSidecar: tilemap?.savedSidecarState,
+            plugins: plugins ? plugins._pluginsBaseline : undefined
+        };
+        try {
+            if (tilemap?.currentMap && tilemap.isMapDirty?.()) {
+                // The map writer is synchronous: its project folder is the copy's for this one call.
+                const own = tilemap.projectPath;
+                let saved = false;
+                tilemap.projectPath = targetPath;
+                try { saved = tilemap.saveMap() === true; } finally { tilemap.projectPath = own; }
+                if (!saved) return false;
+            }
+            if (this.databaseManager?.isDirty?.() && !await this.databaseManager.saveAllData(targetPath)) return false;
+            if (this.isProjectDirty() && !await this.projectManager.saveProject({ ...this.currentProject, path: targetPath, name })) return false;
+            if (plugins?.isDirty?.() && !plugins.writeListInto?.(targetPath)) return false;
+            return true;
+        } catch (error) {
+            console.error('Save As could not write the unsaved changes into the copy:', error);
+            return false;
+        } finally {
+            this.savedProjectState = before.project;
+            this.savedMapInfosState = before.mapInfos;
+            if (before.database) this.databaseManager.savedState = before.database;
+            if (tilemap) {
+                tilemap.savedMapState = before.map;
+                tilemap.savedSidecarState = before.mapSidecar;
+            }
+            if (plugins && before.plugins !== undefined) plugins._pluginsBaseline = before.plugins;
+        }
     }
 
     /** File › Import Project…: an RPG Maker 2000/2003 project becomes a new Reactor project, then opens. */
