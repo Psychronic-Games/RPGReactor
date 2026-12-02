@@ -1,16 +1,16 @@
 # Current status
 
-**0.99.8.1** is in development since 2026-12-01. **0.99.8** is released (2026-11-30): see the [release notes](posts/release-notes-0.99.8.md) and [changelog](../CHANGELOG.md). Signed binaries and itch publication are separate; the last binary release is 0.99.2.
+**0.99.8.1** is released (2026-12-02): see the [release notes](posts/release-notes-0.99.8.1.md) and [changelog](../CHANGELOG.md). Signed binaries and itch publication are separate; the last binary release is 0.99.2.
 
 ## Version and validation
 
 Each area keeps its latest check.
 
-- **Release:** [0.99.8](https://github.com/Psychronic-Games/RPGReactor/releases/tag/v0.99.8) is Latest source (2026-11-30). Native binaries: [release checklist](RELEASE-CHECKLIST.md).
+- **Release:** [0.99.8.1](https://github.com/Psychronic-Games/RPGReactor/releases/tag/v0.99.8.1) is Latest source (2026-12-02). Native binaries: [release checklist](RELEASE-CHECKLIST.md).
 - **Runtime:** **0.99.8.1**, revision **20261201.2**, NW.js **0.120.0** (`nwjs-win`, `nwjs-linux` and, since 2026-11-29, `nwjs-mac`), PixiJS **8.22.0**, Three.js **0.187.0**; synced into all 16 bundled projects (2026-12-01).
 - **Legacy imports** (2026-10-29): timer/event logic, BMP/XYZ art, RTP discovery, nested assets and repeat imports refined; source gaps are reported. [Audit and limits](IMPORTING-LEGACY-PROJECTS.md#reliability-audit).
-- **Node suites, local** (2026-11-30, before the 0.99.8 cut): the whole suite, 10,356 passed, 12 skipped, none failed.
-- **Node suites, CI** (2026-12-01): main red since 11-30 ([46366052103](https://github.com/Psychronic-Games/RPGReactor/actions/runs/46366052103), one test); fixed locally, not pushed. [Scroll alignment evidence](archive/evidence/event-camera-drift-20261101.json).
+- **Node suites, local** (2026-12-02, before the 0.99.8.1 cut): the whole suite, 10,460 passed, 12 skipped, none failed.
+- **Node suites, CI** (2026-12-02): main green on [run 46794505688](https://github.com/Psychronic-Games/RPGReactor/actions/runs/46794505688), the commit 0.99.8.1 was cut from. [Scroll alignment evidence](archive/evidence/event-camera-drift-20261101.json).
 - **Editor performance** (2026-10-19): inactive previews pause; thumbnails/skin builds are faster; steady lights/cameras skip repeat work. Streaming grass merges 388→55 times, with identical final geometry. 160 focused tests and native game/map/Forge checks pass. Generic matrix caching was not a consistent win and is removed. Shaders/large jobs/traversal remain; weak-PC/two-monitor checks await owner. [Measurements](PERFORMANCE.md).
 - **CI** (`.github/workflows/ci.yml`, on every push): clean checkout, audit and the eight Node shards. The GUI smokes are a separate workflow started by hand before a release (`gui-smokes.yml`, since 2026-11-21): on GitHub's runners they hung at random. Main's own run is the proof.
 - **Web build:** with Don't bundle unused files ticked, a game deploy of the Demo is 887 files and 271 MB (1,160 and 450 MB shipped whole); played on its first map under NW.js with the playtest record on, 148 assets loaded and none missing (2026-10-26). `release-editor.cjs --target web --pack-web true` packs the project into archives. Forge web authoring now passes packed/trimmed export checks; [details](CHARACTER-BUILDER.md#web-editor).

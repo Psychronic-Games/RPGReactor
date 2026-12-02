@@ -1,6 +1,6 @@
 # Open items (2026-12-01)
 
-Open in 0.99.8.1 (opened after the 0.99.8 release of 2026-11-30), runtime 20261201.2. This is the working list; [STATUS.md](STATUS.md#open-work) holds the standing threads and [OWNER-QUESTIONS.md](OWNER-QUESTIONS.md) the questions for the owner. Items 1 to 28 were opened before 0.99.8 and are still open.
+Open after the 0.99.8.1 release of 2026-12-02, runtime 20261201.2. This is the working list; [STATUS.md](STATUS.md#open-work) holds the standing threads and [OWNER-QUESTIONS.md](OWNER-QUESTIONS.md) the questions for the owner. Items 1 to 28 were opened before 0.99.8 and are still open.
 
 1. **CI.** Main is red since the 0.99.8 release: [46366052103](https://github.com/Psychronic-Games/RPGReactor/actions/runs/46366052103) failed `character-helper-threads` (the suite's small default pictures are painted without helpers) and [46360790299](https://github.com/Psychronic-Games/RPGReactor/actions/runs/46360790299) failed `online-engine`'s relay test (it waited for the last guest only). Both fixed locally on 2026-12-01; main's run after the next push is the proof. Last green on main: [46357547526](https://github.com/Psychronic-Games/RPGReactor/actions/runs/46357547526). Left from earlier: Exercise and floor poses go through `limitLegs`, which moves feet 1.7 to 6 cm in 10 poses, not yet looked at by the owner; a real `nwbuild` has not run on the `glob` and `minimatch` overrides under nw-builder.
 
