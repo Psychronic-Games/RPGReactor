@@ -125,7 +125,7 @@ class DatabaseSwitchVariableNames {
             if (next === null || next === current || !canResize()) return;
             if (next < current && !await RRDialog.confirm(
                 tt('This will remove names above the new maximum.'),
-                { title: tt('Set Maximum'), danger: true }
+                { title: tt('Set Maximum'), ok: tt('Remove Names'), danger: true }
             )) return;
             if (!canResize()) return;
             system[target] = SwitchVariablePicker.resizeNames(system[target] || [], next);

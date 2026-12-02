@@ -793,9 +793,9 @@ test('Set Maximum asks in a prompt that refuses a number out of range, and chang
     assert.equal(asked[0].message, 'Maximum number of switches', 'one phrase, so every language words it whole');
     assert.equal(asked[0].options.title, 'Set Maximum', 'the words of the button that asks');
     assert.equal(asked[0].options.value, '20', 'the field starts on the current maximum');
-    assert.equal(asked[0].options.validate('abc'), 'Please enter a valid number between 1 and 5000.');
-    assert.equal(asked[0].options.validate('0'), 'Please enter a valid number between 1 and 5000.');
-    assert.equal(asked[0].options.validate('5001'), 'Please enter a valid number between 1 and 5000.');
+    assert.equal(asked[0].options.validate('abc'), 'Enter a whole number from 1 to 5000.');
+    assert.equal(asked[0].options.validate('0'), 'Enter a whole number from 1 to 5000.');
+    assert.equal(asked[0].options.validate('5001'), 'Enter a whole number from 1 to 5000.');
     assert.equal(asked[0].options.validate('5000'), '');
     assert.deepEqual(picker.set, [40]);
 

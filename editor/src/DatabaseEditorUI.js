@@ -975,7 +975,7 @@ class DatabaseEditorUI {
                 return;
             }
             case 'switchVariableNames': {
-                const { detailEl, viewer } = this.prepareDatabaseSection(type, this._tt('Switches & Variables'), { showListPanel: false });
+                const { detailEl, viewer } = this.prepareDatabaseSection(type, this._dbTitle('switchVariableNames', 'Switches & Variables'), { showListPanel: false });
                 if (nameKind) {
                     viewer?.classList.add('rr-database-from-picker');
                     window.RRDatabaseWindow?.raise();
