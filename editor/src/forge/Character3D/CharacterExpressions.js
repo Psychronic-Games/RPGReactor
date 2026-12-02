@@ -179,8 +179,10 @@
 
     /** The units of an expression at a character's strength: the jaw and the lips' opening grow half as fast, a lid never past shut. */
     const SLOW = new Set(['jawDrop', 'stretchOpen', 'funnel', 'pucker', 'lipsPart', 'neckTense']);
-    /** Past these a unit folds the face instead of moving it further: weights beyond them grow at a third of the rate. */
-    const KNEE = { browDown: 1.5, browInnerUp: 1.9, browOuterUp: 1.2, browUp: 1.7, pout: 0.35, frown: 1.1, sneer: 1, lipPress: 1, noseCompress: 1, upperLipRaise: 0.8, eyeWide: 1.3, eyeSquint: 0.9, smile: 1.6, grin: 0.5, cheekRaise: 1.3, stretch: 0.8, grimaceOpen: 0.5 };
+    /** Past these a unit folds the face instead of moving it further: weights beyond them grow at a third of the rate.
+     * (The jaw, the stretched-open mouth, the sneer and the raised upper lip held lower: at the strongest setting a shout
+     * folded the chin into the throat and bared the gums, a snarl more than a shout.) */
+    const KNEE = { browDown: 1.3, browInnerUp: 1.9, browOuterUp: 1.2, browUp: 1.7, pout: 0.35, frown: 1.1, sneer: 0.6, lipPress: 1, noseCompress: 0.7, upperLipRaise: 0.5, eyeWide: 1.1, jawDrop: 0.55, stretchOpen: 0.45, eyeSquint: 0.9, smile: 1.6, grin: 0.5, cheekRaise: 1.3, stretch: 0.8, grimaceOpen: 0.5 };
     function strengthen(b, emotion) {
         const e = normalizeEmotion(emotion), s = e.strength;
         const units = {};
@@ -957,6 +959,8 @@
         return out;
     }
 
+    const restNormals = new WeakMap(), evenNeighbours = new WeakMap();
+
     function posePartsWith(pack, result, M, f) {
         const D = f.delta, b = bind(pack, result);
         const Head = root.RRHeadMesh || (typeof require === 'function' ? require('./CharacterHeadMesh.js') : null);
@@ -979,7 +983,46 @@
                     const v = bind.vertices[j], w = bind.weights[j];
                     for (let c = 0; c < 3; c++) P[i * 3 + c] += delta[v * 3 + c] * w;
                 }
-                positions.push(P); normals.push(Head && part.headMesh ? Head.posedNormals(part, P) : Body.normals(P, Uint32Array.from({ length: n }, (_, i) => i), part.index, n));
+                // Where the part asks (`evenMove`, a head of its own: under the jaw), the move itself evened over the
+                // surface, ten passes each half its own and half its neighbours': the jaw's move fades into the throat's
+                // smoothly. (Each point by its own links, the skin just under the chin, moving with the jaw, closed on the
+                // throat's as the mouth opened and buckled into a fringe.)
+                if (part.evenMove && part.evenMove.length === n) {
+                    let nb = evenNeighbours.get(part);
+                    if (!nb) {
+                        const at = new Map(), same = new Int32Array(n);
+                        for (let i = 0; i < n; i++) { const k = base[i * 3].toFixed(5) + ',' + base[i * 3 + 1].toFixed(5) + ',' + base[i * 3 + 2].toFixed(5); const o = at.get(k); same[i] = o === undefined ? (at.set(k, i), i) : o; }
+                        const sets = new Map(); for (let t = 0; t < part.index.length; t += 3) for (let j = 0; j < 3; j++) { const a = same[part.index[t + j]]; let l = sets.get(a); if (!l) sets.set(a, l = new Set()); l.add(same[part.index[t + (j + 1) % 3]]); l.add(same[part.index[t + (j + 2) % 3]]); }
+                        nb = { same, sets }; evenNeighbours.set(part, nb);
+                    }
+                    let d = new Float32Array(n * 3); for (let i = 0; i < n * 3; i++) d[i] = P[i] - base[i];
+                    for (let pass = 0; pass < 10; pass++) {
+                        const nx = Float32Array.from(d);
+                        for (let i = 0; i < n; i++) { const a = part.evenMove[i]; if (a <= 0) continue; const l = nb.sets.get(nb.same[i]); if (!l || !l.size) continue;
+                            for (let c = 0; c < 3; c++) { let m = 0; for (const j of l) m += d[j * 3 + c]; nx[i * 3 + c] = d[i * 3 + c] * (1 - 0.5 * a) + m / l.size * 0.5 * a; } }
+                        d = nx;
+                    }
+                    for (let i = 0; i < n * 3; i++) P[i] = base[i] + d[i];
+                }
+                const ids = Uint32Array.from({ length: n }, (_, i) => i);
+                let N = Head && part.headMesh ? Head.posedNormals(part, P) : Body.normals(P, ids, part.index, n);
+                // (A head of its own keeps the shading it was built with, turned by how far the face's shape turned it:
+                // worked out afresh from its shape, the scan's own lumps and the line where its neck lies on the body's
+                // showed with every expression, the more the stronger.)
+                if (part.followSkin && part.normals && part.normals.length === n * 3) {
+                    let G0 = restNormals.get(part); if (!G0) restNormals.set(part, G0 = Body.normals(base, ids, part.index, n));
+                    const out = new Float32Array(n * 3);
+                    // (Where the part keeps its shading as built, `keepShade`, a head's lowest band: the body under it keeps
+                    // its own, and turned there the join showed as a line.)
+                    const K = part.keepShade && part.keepShade.length === n ? part.keepShade : null;
+                    for (let i = 0; i < n; i++) {
+                        const f = K ? 1 - K[i] : 1;
+                        const x = part.normals[i * 3] + (N[i * 3] - G0[i * 3]) * f, y = part.normals[i * 3 + 1] + (N[i * 3 + 1] - G0[i * 3 + 1]) * f, z = part.normals[i * 3 + 2] + (N[i * 3 + 2] - G0[i * 3 + 2]) * f, l = Math.hypot(x, y, z) || 1;
+                        out[i * 3] = x / l; out[i * 3 + 1] = y / l; out[i * 3 + 2] = z / l;
+                    }
+                    N = out;
+                }
+                positions.push(P); normals.push(N);
             } else if (m.mode === 'source') {
                 const P = Float32Array.from(base), map = m.map;
                 const delta = part.name === 'Lashes' && head ? headDelta : D;

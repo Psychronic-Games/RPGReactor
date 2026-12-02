@@ -2,37 +2,42 @@
 
 <p align="center"><img src="docs/media/readme/key-art.jpg" alt="RPG Reactor" width="420"></p>
 
+<p align="center">
+  <a href="https://web.rpgreactor.org/"><img src="docs/media/readme/try-in-browser.gif" alt="The RPG Reactor editor: North Haven, the sample project's village, in the 3D map view" width="720"></a><br>
+  <a href="https://web.rpgreactor.org/"><b>Try RPG Reactor in your browser</b></a>: the editor with the sample project, nothing to install. Your edits are kept in the browser.
+</p>
+
 RPG Reactor is an open-source, cross-platform RPG game editor and runtime for RPG Maker MV/MZ-compatible projects. RPG Reactor provides its own modern runtime, PixiJS 8 for 2D and Three.js for HD-2D/3D maps, while preserving compatibility with RPG Maker project data and targeting backwards compatibility with both RPG Maker MZ and MV plugins, including mixing plugins from both engines within a single project through complementary MZ and MV compatibility layers.
 
 Use RPG Reactor to create, edit, playtest, and package 2D RPGs with familiar RPG Maker-style maps, events, database records, plugins, and deployment workflows, without depending on the original RPG Maker runtime or editor.
 
-The latest stable source release is [0.99.8](https://github.com/Psychronic-Games/RPGReactor/releases/tag/v0.99.8). Read the [release notes](docs/posts/release-notes-0.99.8.md) for the changes. Pre-built downloads are published separately at <https://psychronic.itch.io/rpg-reactor>.
+The latest stable source release is [0.99.8](https://github.com/Psychronic-Games/RPGReactor/releases/tag/v0.99.8). Read the [release notes](docs/posts/release-notes-0.99.8.1.md) for the changes. Pre-built downloads are published separately at <https://psychronic.itch.io/rpg-reactor>.
 
 <table>
 <tr>
-<td width="50%" align="center"><img src="docs/media/releases/0.99.8/01-new-faces.jpg" alt="New human faces"><br><sub>Every human in the Character Builder has a new head made from real average faces. Face sliders, people, age and build still shape it, and hair and beards grow on it.</sub></td>
-<td width="50%" align="center"><img src="docs/media/releases/0.99.8/02-prop-builder-space.jpg" alt="Planets in the Prop Builder"><br><sub>Prop Builder › Space makes planets, gas giants, stars, moons, asteroids and cloud banks, each with its own sliders.</sub></td>
+<td width="50%" align="center"><img src="docs/media/releases/0.99.8.1/01-copy-cut-paste.jpg" alt="Copy, cut and paste on the map"><br><sub>Right-drag over an area to pick it up, then Ctrl+X to cut it: it follows the pointer, ready to place here or on another map.</sub></td>
+<td width="50%" align="center"><img src="docs/media/releases/0.99.8.1/02-turned-tiles.jpg" alt="Mirror and turn tiles"><br><sub>X, Y and Z mirror and turn what you are painting: one drawing of the ship, laid four ways.</sub></td>
 </tr>
 <tr>
-<td width="50%" align="center"><img src="docs/media/releases/0.99.8/03-flying-the-shuttle.jpg" alt="Flying the Shuttle"><br><sub>Flying vehicles really fly: lift off from the lake and steer with the mouse, with the new Flight HUD and its 3D radar.</sub></td>
-<td width="50%" align="center"><img src="docs/media/releases/0.99.8/05-dogfight.jpg" alt="A dogfight in orbit"><br><sub>An enemy craft that takes off to fight starts an Action battle: its health over it, your guns and their rounds on the right.</sub></td>
+<td width="50%" align="center"><img src="docs/media/releases/0.99.8.1/03-random-mode.jpg" alt="Random mode"><br><sub>Pick a few tiles, turn on the dice and paint: each cell gets one of them at random, shown before you click.</sub></td>
+<td width="50%" align="center"><img src="docs/media/releases/0.99.8.1/05-tiled-exchange.jpg" alt="Export to Tiled"><br><sub>Right-click a map to export it to Tiled and bring it back again (experimental).</sub></td>
 </tr>
 <tr>
-<td width="50%" align="center"><img src="docs/media/releases/0.99.8/07-aircraft-in-tactical.jpg" alt="Aircraft in Tactical battles"><br><sub>The Shuttle fights in a Tactical battle without landing, firing its guns at a target below.</sub></td>
-<td width="50%" align="center"><img src="docs/media/releases/0.99.8/08-standing-on-the-shuttle.jpg" alt="Standing on a big vehicle"><br><sub>Grapple up onto a large vehicle in a Tactical battle and ride along on top of it as it flies and turns.</sub></td>
+<td width="50%" align="center"><img src="docs/media/releases/0.99.8.1/06-enemy-items.jpg" alt="Enemies carry items"><br><sub>An enemy can carry its own grenades and stim packs and use them from its action patterns, without touching the party's.</sub></td>
+<td width="50%" align="center"><img src="docs/media/releases/0.99.8.1/07-music-palettes.jpg" alt="Music palettes"><br><sub>Each track in a palette sets how long it overlaps the next and how often it is drawn; layers start together and stay in time.</sub></td>
 </tr>
 </table>
 
-## What's new in 0.99.8
+## What's new in 0.99.8.1
 
-- **New human faces:** every human in the Character Builder has a new head made from real average faces; the face sliders, people, age and build still shape it, and it blinks, talks and makes every expression.
-- **Flying vehicles and space:** fly the Shuttle off the lake, through the clouds and into orbit, with a Flight HUD and a 3D radar; enemy craft fight you in dogfights that are real battles.
-- **Aircraft and big vehicles in Tactical battles:** the Shuttle fights without landing, and your party can grapple up and ride on top of it.
-- **Planets in the Prop Builder:** a Space section for planets, stars, moons, asteroids and cloud banks.
-- **Your game in its own language:** RPG Reactor's own screens in your game follow a Game Language set in Database › Terms.
-- **Contributed:** damage over time with an element, music played from a plan, and HDR effect companions (Xehanort88); a getting-started tutorial (avaldivieso-meraki).
+- **Copy, cut and paste on the map:** pick up an area with a right-drag, then Ctrl+C, Ctrl+X and Ctrl+V, across maps.
+- **Mirror and turn tiles:** X, Y and Z as you paint, in the editor and in the game.
+- **More map tools:** keyboard shortcuts, random mode, Go to Tile, major grid lines, and export to Tiled and back (experimental).
+- **Enemies carry items** and use them from their action patterns, from their own stock.
+- **Music palettes** hand over between tracks on time, with an overlap and a draw weight per track.
+- **Contributed** by Xehanort88: turned tiles, Tiled exchange, the map tools, enemy items and the audio changes.
 
-See the [0.99.8 notes](docs/posts/release-notes-0.99.8.md), the [plugin guide](docs/PLUGIN-DEVELOPMENT.md) and [open items](docs/OPEN-ITEMS.md).
+See the [0.99.8.1 notes](docs/posts/release-notes-0.99.8.1.md), the [plugin guide](docs/PLUGIN-DEVELOPMENT.md) and [open items](docs/OPEN-ITEMS.md).
 
 ## Repository Layout
 
@@ -51,7 +56,7 @@ RPGReactor/
 ## Documentation
 
 - [Editor README](editor/README.md): detailed feature list, source launch steps, project structure, shortcuts, and technical notes.
-- [Latest release notes](docs/posts/release-notes-0.99.8.md): features and screenshots for 0.99.8.
+- [Latest release notes](docs/posts/release-notes-0.99.8.1.md): features and screenshots for 0.99.8.1.
 - [Previous release notes](docs/posts/release-notes-0.99.7.md): features and fixes in 0.99.7.
 - [Changelog](CHANGELOG.md): upcoming development and previous releases.
 - [Current status](docs/STATUS.md): the verified state of the tree, runtime defaults, test results, and open work.

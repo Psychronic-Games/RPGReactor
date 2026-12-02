@@ -1,0 +1,37 @@
+[
+  {
+    "file": "01-copy-cut-paste.jpg",
+    "title": "Copy, cut and paste on the map",
+    "caption": "Right-drag over an area to pick it up, then Ctrl+X to cut it: it follows the pointer, ready to place here or on another map."
+  },
+  {
+    "file": "02-turned-tiles.jpg",
+    "title": "Mirror and turn tiles",
+    "caption": "X, Y and Z mirror and turn what you are painting: one drawing of the ship, laid four ways."
+  },
+  {
+    "file": "03-random-mode.jpg",
+    "title": "Random mode",
+    "caption": "Pick a few tiles, turn on the dice and paint: each cell gets one of them at random, shown before you click."
+  },
+  {
+    "file": "04-go-to-tile.jpg",
+    "title": "Go to Tile",
+    "caption": "Ctrl+G jumps to any tile by its X and Y."
+  },
+  {
+    "file": "05-tiled-exchange.jpg",
+    "title": "Export to Tiled",
+    "caption": "Right-click a map to export it to Tiled and bring it back again (experimental)."
+  },
+  {
+    "file": "06-enemy-items.jpg",
+    "title": "Enemies carry items",
+    "caption": "An enemy can carry its own grenades and stim packs and use them from its action patterns, without touching the party's."
+  },
+  {
+    "file": "07-music-palettes.jpg",
+    "title": "Music palettes",
+    "caption": "Each track in a palette sets how long it overlaps the next and how often it is drawn; layers start together and stay in time."
+  }
+]

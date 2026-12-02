@@ -146,37 +146,41 @@
      * height from the neck's own axis and size, and everything higher up. (A fixed column cut into the shoulders where
      * they rise beside the neck, square notches in a broad man's outline.)
      */
-    function coveredBy(S, pos, n, origin, E, cutY, lift = 0, headW = null) {
-        const rings = new Map(), RB = 0.003;
-        for (let i = 0; i < n; i++) { const y = pos[i * 3 + 1]; if (y > origin[1] - 0.9 * E || y < origin[1] - 1.5 * E) continue; const k = Math.round(y / RB); let r2 = rings.get(k); if (!r2) rings.set(k, r2 = { x: 0, z: 0, c: 0, pts: [] }); r2.x += pos[i * 3]; r2.z += pos[i * 3 + 2]; r2.c++; r2.pts.push(i); }
-        // This neck's reach in each direction from its middle (24 sectors, each the widest of itself and its neighbours):
-        // by its widest reach all round, front to back, the body's shoulders beside a thick neck were cut away in steps
-        // with nothing over them.
-        const SEC = 24, secOf = (dx, dz) => ((Math.round(Math.atan2(dz, dx) / (2 * Math.PI) * SEC) % SEC) + SEC) % SEC;
-        for (const r2 of rings.values()) { r2.x /= r2.c; r2.z /= r2.c; r2.r = 0; const sec = new Float32Array(SEC);
-            for (const i of r2.pts) { const dx = pos[i * 3] - r2.x, dz = pos[i * 3 + 2] - r2.z, d = Math.hypot(dx, dz); r2.r = Math.max(r2.r, d); const k = secOf(dx, dz); sec[k] = Math.max(sec[k], d); }
-            // (A direction with none of this neck's points, nor beside it, covers nothing: by the row's widest reach there,
-            // a heavy body's upper back behind the neck was hidden with no head over it, a notch out of the shoulder.)
-            r2.sec = Float32Array.from(sec, (_, k) => Math.max(sec[k], sec[(k + 1) % SEC], sec[(k + SEC - 1) % SEC])); }
-        // Up to 0.9 eye-to-chin under the eyes by that reach (6 mm over it above the neck, where MakeHuman's jaw lies
-        // within it): a heavy body's shoulders and upper back rise that high beside and behind the neck, and by the
-        // head's width and depth there, a box round a round neck, they lost their tops. Above that, by this head's own
-        // width (and 4 mm): no shoulder rises there, and MakeHuman's head lies within it.
-        const wide = new Map(); for (let i = 0; i < n; i++) { const k = Math.round(pos[i * 3 + 1] / RB), w = Math.abs(pos[i * 3] - origin[0]), z = pos[i * 3 + 2]; const m = wide.get(k); if (!m) wide.set(k, [w, z, z]); else { m[0] = Math.max(m[0], w); m[1] = Math.min(m[1], z); m[2] = Math.max(m[2], z); } }
-        const widthAt = y => { const k = Math.round(y / RB); let w = -1, z0 = Infinity, z1 = -Infinity; for (let d = -2; d <= 2; d++) { const m = wide.get(k + d); if (m) { w = Math.max(w, m[0]); z0 = Math.min(z0, m[1]); z1 = Math.max(z1, m[2]); } } return [w, z0, z1]; };
-        // (The body's own skin, its shoulders and back, not MakeHuman's head and neck, `headW`: hidden only where this
-        // neck reaches over it, and never above the neck. On a heavy body the shoulders rise nearly to the ears behind
-        // the neck, and by the head's width there a hand's breadth of shoulder was gone.)
-        return v => { const y = S[v * 3 + 1]; if (y <= cutY) return false;
-            const r2 = rings.get(Math.round(y / RB));
-            // (The shoulder itself, hardly the head's at all: MakeHuman's nape, part head, lies a little behind this one
-            // and is hidden as the head's.)
-            if (headW && headW[v] < 0.1 && (!r2 || y > origin[1] - (1.1 - lift) * E)) { if (!r2) return false; const dx = S[v * 3] - r2.x, dz = S[v * 3 + 2] - r2.z; return Math.hypot(dx, dz) < r2.sec[secOf(dx, dz)] + 0.0015; }
-            if (!r2) { const [w] = widthAt(y); return w < 0 ? y > origin[1] && Math.abs(S[v * 3] - origin[0]) < 0.62 * E : Math.abs(S[v * 3] - origin[0]) < w + 0.004; }
-            // (Within 1.5 mm of this neck's surface that way (it lies 0.4 mm outside the body's): a thick-necked body's own neck lies a little outside it, and
-            // kept, it stood up past the shoulders in spikes; the shoulders lie further out.)
-            const dx = S[v * 3] - r2.x, dz = S[v * 3 + 2] - r2.z;
-            return Math.hypot(dx, dz) < r2.sec[secOf(dx, dz)] + (y > origin[1] - (1.1 - lift) * E ? 0.006 : 0.0015); };
+    /** The point of triangle abc nearest p (Ericson, Real-Time Collision Detection 5.1.5). */
+    function closestOnTri(p, a, b, c) {
+        const sub = (u, v) => [u[0] - v[0], u[1] - v[1], u[2] - v[2]], dot = (u, v) => u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+        const at = (u, f, v, g) => [u[0] + f * v[0] + (g ? g[0] : 0), u[1] + f * v[1] + (g ? g[1] : 0), u[2] + f * v[2] + (g ? g[2] : 0)];
+        const ab = sub(b, a), ac = sub(c, a), ap = sub(p, a), d1 = dot(ab, ap), d2 = dot(ac, ap); if (d1 <= 0 && d2 <= 0) return a;
+        const bp = sub(p, b), d3 = dot(ab, bp), d4 = dot(ac, bp); if (d3 >= 0 && d4 <= d3) return b;
+        const vc = d1 * d4 - d3 * d2; if (vc <= 0 && d1 >= 0 && d3 <= 0) return at(a, d1 / (d1 - d3), ab);
+        const cp = sub(p, c), d5 = dot(ab, cp), d6 = dot(ac, cp); if (d6 >= 0 && d5 <= d6) return c;
+        const vb = d5 * d2 - d1 * d6; if (vb <= 0 && d2 >= 0 && d6 <= 0) return at(a, d2 / (d2 - d6), ac);
+        const va = d3 * d6 - d5 * d4; if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) return at(b, (d4 - d3) / ((d4 - d3) + (d5 - d6)), sub(c, b));
+        const den = 1 / (va + vb + vc), v = vb * den, w = vc * den; return at(a, v, ab, [ac[0] * w, ac[1] * w, ac[2] * w]);
+    }
+
+    /**
+     * Where the body ends under this head, the same for every character: MakeHuman's points connected to its head
+     * above a level on the neck of its base mesh (1.38 eye-to-chin under the eyes there), `removed`, and the ring of
+     * points just under them, `ring`, where the body's skin now ends. Its layout never changes, so neither does this.
+     */
+    function neckSeam(pack, F, level = 1.38) {
+        const key = '_neckSeam' + level; if (pack[key]) return pack[key];
+        const B = pack.positions, nv = pack.vertexCount, src = pack.body.source, I = pack.body.index;
+        const eyeC = [1, -1].map(side => { const own = F.eyeIds.filter(v => Math.sign(B[v * 3]) === side), c = [0, 0, 0]; for (const v of own) for (let k = 0; k < 3; k++) c[k] += B[v * 3 + k] / own.length; return c; });
+        const o = [0, 1, 2].map(k => (eyeC[0][k] + eyeC[1][k]) / 2);
+        let chin = Infinity; for (const v of src) if (F.w[v] > 0.3 && Math.abs(B[v * 3]) < 0.012 && B[v * 3 + 2] > o[2]) chin = Math.min(chin, B[v * 3 + 1]);
+        const E = o[1] - chin, Y0 = o[1] - level * E;
+        const nb = new Map(); for (let t = 0; t < I.length; t += 3) for (let j = 0; j < 3; j++) { const a = src[I[t + j]]; let l = nb.get(a); if (!l) nb.set(a, l = new Set()); l.add(src[I[t + (j + 1) % 3]]); l.add(src[I[t + (j + 2) % 3]]); }
+        const removed = new Uint8Array(nv), q = [];
+        for (const v of nb.keys()) if (B[v * 3 + 1] > o[1] && Math.abs(B[v * 3] - o[0]) < 0.3 * E) { removed[v] = 1; q.push(v); }
+        // (Below the jaw only within 0.52 eye-to-chin to either side of the neck's middle, front and back as they come: the
+        // tops of the shoulders rise above that level beside the neck, and taken with it they left pockets the head's edge did not cover, holes by the neck.)
+        let cx = 0, cz = 0, cc = 0; for (const v of nb.keys()) if (Math.abs(B[v * 3 + 1] - Y0) < 0.03 * E && Math.abs(B[v * 3] - o[0]) < 0.45 * E) { cx += B[v * 3]; cz += B[v * 3 + 2]; cc++; } cx = cc ? cx / cc : o[0]; cz = cc ? cz / cc : o[2] - 0.4 * E;
+        const inNeck = b => B[b * 3 + 1] > o[1] - 1.1 * E || Math.abs(B[b * 3] - cx) < 0.52 * E;
+        for (let k = 0; k < q.length; k++) for (const b of nb.get(q[k]) || []) if (!removed[b] && B[b * 3 + 1] > Y0 && inNeck(b)) { removed[b] = 1; q.push(b); }
+        const ring = new Uint8Array(nv); for (const v of q) for (const b of nb.get(v) || []) if (!removed[b]) ring[b] = 1;
+        return (pack[key] = { removed, ring, o, E });
     }
 
     /**
@@ -186,13 +190,13 @@
      * for the ears, the lips and the chin made from this head's (the ears marked in the head's data, the lips found
      * from where they meet, the chin under the mouth); its bone weights; its mouth for the builder's `mouth`.
      */
-    function standIn(pack, built, data, S, origin, E, pos, n, bind, lift = 0, headW = null) {
+    function standIn(pack, built, data, S, origin, E, pos, n, bind, lift = 0, F = null) {
         const NM = pack.vertexCount, cutY = origin[1] - (1.36 - lift) * E, src = pack.body.source, I0 = pack.body.index;
         const shaped = new Float32Array(NM * 3 + n * 3); shaped.set(built.shaped); shaped.set(pos, NM * 3);
         const J = new Uint8Array((NM + n) * 4); J.set(pack.skinJoints); J.set(bind.joints, NM * 4);
         const W = new Float32Array((NM + n) * 4); W.set(pack.skinWeights); W.set(bind.weights, NM * 4);
-        const covered = coveredBy(S, pos, n, origin, E, cutY, lift, headW);
-        const keep = []; for (let t = 0; t < I0.length; t += 3) { const a = src[I0[t]], b = src[I0[t + 1]], c = src[I0[t + 2]]; if (covered(a) && covered(b) && covered(c)) continue; keep.push(I0[t], I0[t + 1], I0[t + 2]); }
+        const seam = neckSeam(pack, F), hid = (a, b, c) => !!(seam.removed[a] || seam.removed[b] || seam.removed[c]);
+        const keep = []; for (let t = 0; t < I0.length; t += 3) { const a = src[I0[t]], b = src[I0[t + 1]], c = src[I0[t + 2]]; if (hid(a, b, c)) continue; keep.push(I0[t], I0[t + 1], I0[t + 2]); }
         const slot = src.length, source = new Int32Array(slot + n), index = new Uint32Array(keep.length + data.index.length);
         source.set(src); for (let i = 0; i < n; i++) source[slot + i] = NM + i;
         index.set(keep); for (let t = 0; t < data.index.length; t++) index[keep.length + t] = slot + data.index[t];
@@ -237,7 +241,7 @@
         // MakeHuman's own triangle size about each place of the face (its hidden triangles, by 15 mm cells): the hair
         // builder counts its hairs by triangles, and this head's, finer, gave a moustache twice the hairs, a slab.
         const TC = 0.015, triArea = new Map(); let areaSum = 0, areaN = 0;
-        for (let t = 0; t < I0.length; t += 3) { const a = src[I0[t]], b = src[I0[t + 1]], c = src[I0[t + 2]]; if (!(covered(a) && covered(b) && covered(c))) continue;
+        for (let t = 0; t < I0.length; t += 3) { const a = src[I0[t]], b = src[I0[t + 1]], c = src[I0[t + 2]]; if (!(hid(a, b, c))) continue;
             const e1 = [0, 1, 2].map(k => S[b * 3 + k] - S[a * 3 + k]), e2 = [0, 1, 2].map(k => S[c * 3 + k] - S[a * 3 + k]);
             const ar = Math.hypot(e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]) / 2;
             const key = [0, 1, 2].map(k => Math.floor((S[a * 3 + k] + S[b * 3 + k] + S[c * 3 + k]) / 3 / TC)).join(); const m = triArea.get(key) || [0, 0]; m[0] += ar; m[1]++; triArea.set(key, m); areaSum += ar; areaN++; }
@@ -317,9 +321,66 @@
         }
         const nbs = Array.from({ length: n }, () => []);
         for (let t = 0; t < data.index.length; t += 3) for (let j = 0; j < 3; j++) { const a = data.index[t + j], b = data.index[t + (j + 1) % 3]; nbs[a].push(b); nbs[b].push(a); }
+        // Where the lips meet they stay met: a point at that line moves neither up nor down, more so the nearer it is (over
+        // 4 mm), so fuller lips grow away from it (before the moves are eased, and fading out past the corners, so the corners do
+        // not crease). (Moved as MakeHuman's lips move, the upper lip's edge rose and the
+        // lower's fell, and fuller lips stood apart at rest with the teeth showing between them.)
+        if (nwMouth) for (let i = 0; i < n; i++) { const dx = pos[i * 3] - origin[0], u = Math.abs(dx) / nwMouth.half; if (u > 1.5) continue;
+            const dy = Math.abs(pos[i * 3 + 1] - (nwMouth.y0 + nwMouth.c * dx * dx)); D[i * 3 + 1] *= smooth(0, 0.004, dy) + (1 - smooth(0, 0.004, dy)) * smooth(1.1, 1.5, u); }
         for (let pass = 0; pass < 4; pass++) { const nx = new Float32Array(n * 3); for (let i = 0; i < n; i++) { const l = nbs[i]; for (let k = 0; k < 3; k++) { let m = D[i * 3 + k]; for (const w of l) m += D[w * 3 + k]; nx[i * 3 + k] = m / (l.length + 1); } } D = nx; }
+        // And twelve passes more round the mouth's corners (each half its own and half its neighbours'), where the two
+        // lips join: there neighbouring points took very different moves, and fuller lips opened the corner in a jagged
+        // gash with a tooth showing.
+        if (nwMouth) { const cw = new Float32Array(n); for (let i = 0; i < n; i++) { const dx = pos[i * 3] - origin[0], u = Math.abs(dx) / nwMouth.half, dy = Math.abs(pos[i * 3 + 1] - (nwMouth.y0 + nwMouth.c * dx * dx)); cw[i] = smooth(0.8, 1.0, u) * (1 - smooth(1.35, 1.6, u)) * (1 - smooth(0.1 * E, 0.2 * E, dy)); }
+            for (let pass = 0; pass < 12; pass++) { const nx = Float32Array.from(D); for (let i = 0; i < n; i++) { const a = cw[i], l = nbs[i]; if (a <= 0 || !l.length) continue; for (let k = 0; k < 3; k++) { let m = 0; for (const w of l) m += D[w * 3 + k]; nx[i * 3 + k] = D[i * 3 + k] * (1 - 0.5 * a) + m / l.length * 0.5 * a; } } D = nx; } }
+        // Where the lips touch at rest they stay touching: each point of the upper lip within 2 mm of the lower lip moves
+        // as its nearest lower-lip point does, both by their mean (which lip a point is on: which side of the line where
+        // they meet it connects to over this head's surface, within 15 mm). (Moved each by its own lip, an East Asian
+        // face's thinner lips stood apart at rest with the teeth showing.)
+        if (data.lipSide) {
+            const side = new Int8Array(n), nb = Array.from({ length: n }, () => []);
+            for (let t = 0; t < data.index.length; t += 3) for (let j = 0; j < 3; j++) { const a = data.index[t + j], b = data.index[t + (j + 1) % 3]; nb[a].push(b); nb[b].push(a); }
+            for (const sd of [1, -1]) { const seen = new Map(), q = []; for (let i = 0; i < n; i++) if (data.lipSide[i] === sd) { seen.set(i, i); q.push(i); }
+                for (let k = 0; k < q.length; k++) { const a = q[k], o = seen.get(a); for (const b of nb[a]) { if (seen.has(b) || (data.lipSide[b] && data.lipSide[b] !== sd)) continue; if (Math.hypot(pos[b * 3] - pos[o * 3], pos[b * 3 + 1] - pos[o * 3 + 1], pos[b * 3 + 2] - pos[o * 3 + 2]) > 0.015) continue; seen.set(b, o); q.push(b); } }
+                for (const i of seen.keys()) side[i] = side[i] && side[i] !== sd ? 2 : sd; }
+            const lows = []; for (let i = 0; i < n; i++) if (side[i] === -1) lows.push(i);
+            for (let i = 0; i < n; i++) { if (side[i] !== 1) continue; let best = -1, bd = 0.002 * 0.002;
+                for (const j of lows) { const d = (pos[i * 3] - pos[j * 3]) ** 2 + (pos[i * 3 + 1] - pos[j * 3 + 1]) ** 2 + (pos[i * 3 + 2] - pos[j * 3 + 2]) ** 2; if (d < bd) { bd = d; best = j; } }
+                if (best >= 0) for (let k = 0; k < 3; k++) { const m = (D[i * 3 + k] + D[best * 3 + k]) / 2; D[i * 3 + k] = m; D[best * 3 + k] = m; } }
+        }
+        // Points at one place (the copies along the line where the lips meet, one each lip's) move as one, by their mean:
+        // each by its own lip, fuller lips (a people's, the lip sliders) parted at rest, a jagged slit with the teeth in it.
+        { const at = new Map(); for (let i = 0; i < n; i++) { const k = pos[i * 3].toFixed(5) + ',' + pos[i * 3 + 1].toFixed(5) + ',' + pos[i * 3 + 2].toFixed(5); const l = at.get(k); if (l) l.push(i); else at.set(k, [i]); }
+            for (const l of at.values()) if (l.length > 1) for (let k = 0; k < 3; k++) { let m = 0; for (const i of l) m += D[i * 3 + k]; m /= l.length; for (const i of l) D[i * 3 + k] = m; } }
         let most = 0; for (let i = 0; i < n * 3; i++) { pos[i] += D[i]; most = Math.max(most, Math.abs(D[i])); }
         return most;
+    }
+
+    /** The lips closed at rest (`prepare`): see there. `pos` changed in place. */
+    function closeLips(pos, n, data, origin, E) {
+        const T = landmarkTools(origin, E), at = i => [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]], nw = T.profile(n, at);
+        const mouth = nw ? T.findMouth(nw[0], at, eachHeadEdge(data.index)) : null; if (!mouth) return;
+        const I = data.index, C = 0.002, cells = new Map();
+        for (let t = 0; t < I.length; t += 3) { const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3;
+            if (Math.min(pos[a + 1], pos[b + 1], pos[c + 1]) > mouth.y0 + 0.12 * E || Math.max(pos[a + 1], pos[b + 1], pos[c + 1]) < mouth.y0 - 0.15 * E) continue;
+            const x0 = Math.floor(Math.min(pos[a], pos[b], pos[c]) / C), x1 = Math.floor(Math.max(pos[a], pos[b], pos[c]) / C), y0 = Math.floor(Math.min(pos[a + 1], pos[b + 1], pos[c + 1]) / C), y1 = Math.floor(Math.max(pos[a + 1], pos[b + 1], pos[c + 1]) / C);
+            if (x1 - x0 > 8 || y1 - y0 > 8) continue;
+            for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) { const k = x * 100003 + y; let l = cells.get(k); if (!l) cells.set(k, l = []); l.push(t); } }
+        const depth = (x, y) => { let z = -Infinity; for (const t of cells.get(Math.floor(x / C) * 100003 + Math.floor(y / C)) || []) {
+            const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3, den = (pos[b + 1] - pos[c + 1]) * (pos[a] - pos[c]) + (pos[c] - pos[b]) * (pos[a + 1] - pos[c + 1]); if (Math.abs(den) < 1e-14) continue;
+            const w0 = ((pos[b + 1] - pos[c + 1]) * (x - pos[c]) + (pos[c] - pos[b]) * (y - pos[c + 1])) / den, w1 = ((pos[c + 1] - pos[a + 1]) * (x - pos[c]) + (pos[a] - pos[c]) * (y - pos[c + 1])) / den, w2 = 1 - w0 - w1;
+            if (w0 < 0 || w1 < 0 || w2 < 0) continue; z = Math.max(z, w0 * pos[a + 2] + w1 * pos[b + 2] + w2 * pos[c + 2]); } return z; };
+        const down = new Float32Array(n), up = new Float32Array(n), STEP = 0.0002;
+        for (let x = origin[0] - mouth.half * 0.95; x <= origin[0] + mouth.half * 0.95; x += 0.001) {
+            const ym = mouth.y0 + mouth.c * (x - origin[0]) ** 2; let front = -Infinity; const col = [];
+            for (let y = ym - 0.006; y <= ym + 0.006; y += STEP) { const z = depth(x, y); col.push([y, z]); front = Math.max(front, z); }
+            let top = null, bot = null; for (let k = 0; k < col.length; k++) { if (front - col[k][1] > 0.006) { if (bot === null) bot = col[Math.max(0, k - 1)][0]; top = col[Math.min(col.length - 1, k + 1)][0]; } }
+            if (bot === null) continue; const mid = (top + bot) / 2, g = top - bot;
+            for (let i = 0; i < n; i++) { if (Math.abs(pos[i * 3] - x) > 0.0012 || pos[i * 3 + 2] < front - 0.006) continue; const y = pos[i * 3 + 1];
+                if (y >= mid && y < top + 0.003) down[i] = Math.max(down[i], (y - mid + 0.0002) * (1 - Math.max(0, y - top) / 0.003));
+                else if (y < mid && y > bot - 0.003) up[i] = Math.max(up[i], (mid - y + 0.0002) * (1 - Math.max(0, bot - y) / 0.003)); }
+        }
+        for (let i = 0; i < n; i++) pos[i * 3 + 1] += up[i] - down[i];
     }
 
     /**
@@ -446,61 +507,110 @@
             const rN = Object.assign({}, rB, { ancestry: Object.assign({}, NEUTRAL, { people: '' }), age: 25, weight: 0.5, muscle: 0.5 });
             const SP = Body.build(pack, rN).shaped, fN = frameOf(SP);
             if (!DM) DM = new Float32Array(S.length);
+            // (Round the lips, 25 % of it, for every people alike: MakeHuman's ancestry blends overdraw the lips, and on
+            // this head's own, already a real mouth's, a Sub-Saharan African face came out with an upper lip twice as
+            // thick as any other people's. The lips' area: MakeHuman's own lip shape targets.)
+            const lipMask = new Float32Array(pack.vertexCount);
+            for (const name of ['shape/upperLip-incr', 'shape/lowerLip-incr']) { const t = pack.targets && pack.targets.get(name); if (!t) continue; let max = 0; for (let i = 0; i < t.index.length; i++) max = Math.max(max, Math.hypot(t.delta[i * 3], t.delta[i * 3 + 1], t.delta[i * 3 + 2]));
+                for (let i = 0; i < t.index.length; i++) lipMask[t.index[i]] = Math.max(lipMask[t.index[i]], smooth(0, 0.35, Math.hypot(t.delta[i * 3], t.delta[i * 3 + 1], t.delta[i * 3 + 2]) / (max || 1))); }
             for (const v of pack.body.source) if (F.w[v] > 0.3) for (let k = 0; k < 3; k++) {
                 const own = (SB[v * 3 + k] - origin[k]) / E, neutral = (SP[v * 3 + k] - fN.o[k]) / fN.E;
-                DM[v * 3 + k] += (own - neutral) * E;
+                DM[v * 3 + k] += (own - neutral) * E * (1 - 0.75 * lipMask[v]);
             }
         }
         const faceMoved = DM ? faceMove(pack, F, DM, SB, origin, E, pos, n, data) : 0;
+        // The mouth shut at rest: looking straight in at the lips in 1 mm columns across the mouth, where a gap opens
+        // between them (a ray passing more than 6 mm in between the upper lip's front and the lower's), both edges are
+        // brought to meet in the middle of it (0.2 mm past), easing out over 3 mm. (The scan's lips part a hair at their
+        // middle; thinner lips, an East or Southeast Asian face's, opened it into a slit with the teeth showing.)
+        closeLips(pos, n, data, origin, E);
         if (typeof process !== 'undefined' && process.env && process.env.RR_EYE_DEBUG) console.log('face sliders: largest move mm', (faceMoved * 1000).toFixed(1));
 
-        // The neck: from under the chin it blends onto the body's own neck, its distance from the neck's axis at each
-        // height and angle that of the body's surface there (cast out from the axis onto the body's triangles: from the
-        // nearest single point the neck came out rippled). Down to 1.37 eye-to-chin it ends 0.4 mm outside the body's
-        // neck, over the body's cut edge; from 1.445 down 0.4 mm inside it (crossing more steeply, the bend caught the light), its own cut edge hidden under the body's
-        // skin; the two smooth surfaces cross in one even line between.
-        const ids = [...new Set(pack.body.source)];
-        const BI = pack.body.index, bsrc = pack.body.source, ntri = [];
-        for (let t = 0; t < BI.length; t += 3) {
-            const a = bsrc[BI[t]], b = bsrc[BI[t + 1]], c = bsrc[BI[t + 2]], ys = [a, b, c].map(v => S[v * 3 + 1]);
-            if (Math.max(...ys) < origin[1] - 1.6 * E || Math.min(...ys) > origin[1] - 1.0 * E) continue;
-            if ([a, b, c].some(v => Math.abs(S[v * 3]) > 0.9 * E)) continue;
-            ntri.push(a, b, c);
-        }
-        const ring = y => { let ax = 0, az = 0, k = 0; for (const v of ids) if (Math.abs(S[v * 3 + 1] - y) < 0.004 && Math.abs(S[v * 3]) < 0.9 * E && S[v * 3 + 1] < origin[1] - 0.85 * E) { ax += S[v * 3]; az += S[v * 3 + 2]; k++; } return k >= 8 ? [ax / k, az / k] : null; };
-        const axes = new Map(), neckMiss = new Uint8Array(n);
-        // The body's surface out from the axis (ax, y, az) at angle `ang` (y level): the nearest hit, or null.
-        const outTo = (ax, y, az, ang) => { const d = [Math.cos(ang), 0, Math.sin(ang)]; let best = null;
-            for (let t = 0; t < ntri.length; t += 3) {
-                const A = ntri[t] * 3, B = ntri[t + 1] * 3, C = ntri[t + 2] * 3;
-                if (Math.min(S[A + 1], S[B + 1], S[C + 1]) > y || Math.max(S[A + 1], S[B + 1], S[C + 1]) < y) continue;
-                const e1 = [S[B] - S[A], S[B + 1] - S[A + 1], S[B + 2] - S[A + 2]], e2 = [S[C] - S[A], S[C + 1] - S[A + 1], S[C + 2] - S[A + 2]];
-                const pv = [d[1] * e2[2] - d[2] * e2[1], d[2] * e2[0] - d[0] * e2[2], d[0] * e2[1] - d[1] * e2[0]], det = e1[0] * pv[0] + e1[1] * pv[1] + e1[2] * pv[2]; if (Math.abs(det) < 1e-14) continue;
-                const tv = [ax - S[A], y - S[A + 1], az - S[A + 2]], u = (tv[0] * pv[0] + tv[1] * pv[1] + tv[2] * pv[2]) / det; if (u < 0 || u > 1) continue;
-                const qv = [tv[1] * e1[2] - tv[2] * e1[1], tv[2] * e1[0] - tv[0] * e1[2], tv[0] * e1[1] - tv[1] * e1[0]], w = (d[0] * qv[0] + d[1] * qv[1] + d[2] * qv[2]) / det; if (w < 0 || u + w > 1) continue;
-                const s1 = (e2[0] * qv[0] + e2[1] * qv[1] + e2[2] * qv[2]) / det; if (s1 > 0 && (best === null || s1 < best)) best = s1;
+        // The neck joined to the body on one line: the body ends at a fixed ring of its own points (`neckSeam`), and this
+        // head's open bottom edge is laid exactly on that ring, each of the ring's points taken by the edge point nearest
+        // it round the neck and the rest set along the ring's edges between them; the head above follows that move,
+        // fading out over 0.3 eye-to-chin up the neck. No overlap, no gap: the two meet edge to edge. (Laid over one
+        // another, the body's skin hidden by rules and the two surfaces crossing, the join showed as lumps and lines.)
+        const seam = neckSeam(pack, F), BI = pack.body.index, bsrc = pack.body.source, hid = (a, b, c) => !!(seam.removed[a] || seam.removed[b] || seam.removed[c]);
+        const seamOn = [];   // per head edge point: [i, ring point a, ring point b, s]
+        {
+            // The ring in order: the body's kept triangles' edges along it.
+            const edgeCount = new Map(), ek = (a, b) => a < b ? a + ',' + b : b + ',' + a;
+            for (let t = 0; t < BI.length; t += 3) { const tri = [bsrc[BI[t]], bsrc[BI[t + 1]], bsrc[BI[t + 2]]]; if (hid(...tri)) continue;
+                for (let j = 0; j < 3; j++) { const a = tri[j], b = tri[(j + 1) % 3]; if (seam.ring[a] && seam.ring[b]) edgeCount.set(ek(a, b), (edgeCount.get(ek(a, b)) || 0) + 1); } }
+            const nb = new Map(); for (const [k, c] of edgeCount) { if (c !== 1) continue; const [a, b] = k.split(',').map(Number); (nb.get(a) || nb.set(a, []).get(a)).push(b); (nb.get(b) || nb.set(b, []).get(b)).push(a); }
+            let loop = []; for (const start of nb.keys()) { const l = [start]; let prev = -1, cur = start; for (;;) { const next = (nb.get(cur) || []).find(x => x !== prev); if (next === undefined || next === start) break; if (l.includes(next)) break; l.push(next); prev = cur; cur = next; } if (l.length > loop.length) loop = l; }
+            let ax = 0, az = 0; for (const v of loop) { ax += S[v * 3]; az += S[v * 3 + 2]; } ax /= loop.length || 1; az /= loop.length || 1;
+            const angOf = (x, z) => Math.atan2(z - az, x - ax), ringAng = loop.map(v => angOf(S[v * 3], S[v * 3 + 2]));
+            // The head's open bottom edge: its edges used by one triangle, below 1.15 eye-to-chin.
+            const hc = new Map(); const DI = data.index; for (let t = 0; t < DI.length; t += 3) for (let j = 0; j < 3; j++) { const k = ek(DI[t + j], DI[t + (j + 1) % 3]); hc.set(k, (hc.get(k) || 0) + 1); }
+            const edge = new Set(); for (const [k, c] of hc) { if (c !== 1) continue; const [a, b] = k.split(',').map(Number); if (pos[a * 3 + 1] < origin[1] - 1.15 * E && pos[b * 3 + 1] < origin[1] - 1.15 * E) { edge.add(a); edge.add(b); } }
+            if (loop.length >= 8 && edge.size >= loop.length) {
+                const L = loop.length, onRing = ang => { // the ring's point at angle `ang`: [a, b, s]
+                    for (let k = 0; k < L; k++) { const a0 = ringAng[k], a1 = ringAng[(k + 1) % L]; let d = a1 - a0; if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; let e = ang - a0; if (e > Math.PI) e -= 2 * Math.PI; if (e < -Math.PI) e += 2 * Math.PI;
+                        if (Math.abs(d) > 1e-9 && e / d >= 0 && e / d <= 1) return [loop[k], loop[(k + 1) % L], e / d]; }
+                    let best = 0, bd = Infinity; for (let k = 0; k < L; k++) { let e = Math.abs(ang - ringAng[k]); if (e > Math.PI) e = 2 * Math.PI - e; if (e < bd) { bd = e; best = k; } } return [loop[best], loop[best], 0]; };
+                // (The edge walked in its own order and laid along the ring by the distance walked, its start where it
+                // lies round the neck: matched point by point by angle, its ragged run came out of order and folded.)
+                const enb = new Map(); for (const [k, c] of hc) { if (c !== 1) continue; const [a, b] = k.split(',').map(Number); if (!edge.has(a) || !edge.has(b)) continue; (enb.get(a) || enb.set(a, []).get(a)).push(b); (enb.get(b) || enb.set(b, []).get(b)).push(a); }
+                let walk = []; for (const st0 of enb.keys()) { const l = [st0]; let prev = -1, cur = st0; for (;;) { const nx = (enb.get(cur) || []).find(x => x !== prev && !l.includes(x)); if (nx === undefined) break; l.push(nx); prev = cur; cur = nx; } if (l.length > walk.length) walk = l; }
+                const E2 = walk.length >= L ? walk : [...edge], eAng = E2.map(i => angOf(pos[i * 3], pos[i * 3 + 2])), place = new Map();
+                if (E2 === walk) {
+                    // Both loops the same way round; each edge point by how far round the neck it has come along the edge,
+                    // never back (a ragged run's ups and downs land on one place), and each of the ring's points taken by
+                    // the edge point that comes nearest to it that way: so the edge keeps its order on the ring.
+                    const wrap = d => d > Math.PI ? d - 2 * Math.PI : d < -Math.PI ? d + 2 * Math.PI : d;
+                    let tr = 0; for (let k = 0; k < L; k++) tr += wrap(ringAng[(k + 1) % L] - ringAng[k]); const dir = Math.sign(tr) || 1;
+                    let te = 0; for (let j = 0; j < E2.length; j++) te += wrap(eAng[(j + 1) % E2.length] - eAng[j]);
+                    if (Math.sign(te) !== dir) { E2.reverse(); eAng.reverse(); }
+                    const prog = [0]; for (let j = 1; j < E2.length; j++) prog.push(Math.max(prog[j - 1], prog[j - 1] + wrap(eAng[j] - eAng[j - 1]) * dir));
+                    const full = prog[E2.length - 1] + Math.max(0, wrap(eAng[0] - eAng[E2.length - 1]) * dir) || 2 * Math.PI;
+                    const angAt = j => eAng[0] + dir * prog[j] / full * 2 * Math.PI;
+                    // Each of the ring's points, in order round the neck, given an edge point further along the edge than
+                    // the last one's, the nearest round the neck that way (the least mismatch over the whole ring, worked
+                    // out in one pass); the edge points between two of them spread evenly along the ring between those two
+                    // (by how far round they had come, a ragged run's points piled onto one place and pinched a dimple). Nothing can cross or skip. (By each ring point's nearest free edge point
+                    // alone, the edge ran backwards in places and jumped a segment in others: folds and holes by the neck.)
+                    // (The ring in its own order, not by angle: where it hooks round by the shoulders the two differ.)
+                    let k0 = 0, b0 = Infinity; for (let k = 0; k < L; k++) { const e = Math.abs(wrap(ringAng[k] - eAng[0])); if (e < b0) { b0 = e; k0 = k; } }
+                    const M = E2.length, ringSeq = Array.from({ length: L }, (_, k) => dir * tr > 0 ? (k0 + k) % L : (k0 - k + L) % L);
+                    const cost = (k, j) => Math.abs(wrap(angAt(j) - ringAng[ringSeq[k]]));
+                    const best = Array.from({ length: L }, () => new Float64Array(M).fill(Infinity)), from = Array.from({ length: L }, () => new Int32Array(M).fill(-1));
+                    for (let j = 0; j < M; j++) best[0][j] = cost(0, j);
+                    for (let k = 1; k < L; k++) { let m = Infinity, mj = -1; for (let j = 0; j < M; j++) { if (j > 0 && best[k - 1][j - 1] < m) { m = best[k - 1][j - 1]; mj = j - 1; } if (mj >= 0) { best[k][j] = m + cost(k, j); from[k][j] = mj; } } }
+                    let jEnd = -1, bEnd = Infinity; for (let j = 0; j < M; j++) if (best[L - 1][j] < bEnd) { bEnd = best[L - 1][j]; jEnd = j; }
+                    const pick = new Int32Array(L); for (let k = L - 1, j = jEnd; k >= 0; k--) { pick[k] = j; j = from[k][j]; }
+                    for (let k = 0; k < L; k++) {
+                        const j0 = pick[k], j1 = k + 1 < L ? pick[k + 1] : pick[0] + M, ra = loop[ringSeq[k]], rb = loop[ringSeq[(k + 1) % L]];
+                        const p0 = prog[j0], p1 = j1 < M ? prog[j1] : prog[j1 - M] + full;
+                        for (let j = j0; j < j1; j++) { const jj = j % M, sv = (j - j0) / ((j1 - j0) || 1); place.set(E2[jj], [ra, rb, sv]); }
+                    }
+                } else {
+                    for (let j = 0; j < E2.length; j++) place.set(E2[j], onRing(eAng[j]));
+                    for (let k = 0; k < L; k++) { let best = -1, bd = Infinity; for (let j = 0; j < E2.length; j++) { let e = Math.abs(eAng[j] - ringAng[k]); if (e > Math.PI) e = 2 * Math.PI - e; if (e < bd) { bd = e; best = j; } } if (best >= 0) place.set(E2[best], [loop[k], loop[k], 0]); }
+                }
+                const move = new Map(); for (const [i, [a, b, sv]] of place) { const t3 = [0, 1, 2].map(k => S[a * 3 + k] + (S[b * 3 + k] - S[a * 3 + k]) * sv); move.set(i, t3.map((v, k) => v - pos[i * 3 + k])); seamOn.push([i, a, b, sv]); }
+                // The head above follows by its angle round the neck, fading over 0.3 eye-to-chin above the edge there.
+                const order = E2.map((i, j) => [eAng[j], i]).sort((p, q) => p[0] - q[0]);
+                // (For the head above the edge, the edge's moves evened round the neck, five points either side: by each
+                // edge point's own, a ragged run of the edge dented the skin above it in a dimple.)
+                const soft = new Map(); for (let k = 0; k < order.length; k++) { const m = [0, 0, 0]; let c = 0; for (let d = -5; d <= 5; d++) { const mv = move.get(order[(k + d + order.length) % order.length][1]); for (let a = 0; a < 3; a++) m[a] += mv[a]; c++; } soft.set(order[k][1], m.map(x => x / c)); }
+                const at = ang => { let k = order.findIndex(e => e[0] >= ang); if (k < 0) k = 0; const j = (k + order.length - 1) % order.length, [a0, i0] = order[j], [a1, i1] = order[k]; let span = a1 - a0; if (span <= 0) span += 2 * Math.PI; let e = ang - a0; if (e < 0) e += 2 * Math.PI; const f = Math.min(1, e / span), m0 = soft.get(i0), m1 = soft.get(i1);
+                    return { d: [0, 1, 2].map(c => m0[c] + (m1[c] - m0[c]) * f), y: pos[i0 * 3 + 1] + (pos[i1 * 3 + 1] - pos[i0 * 3 + 1]) * f }; };
+                const shift = new Float32Array(n * 3), band = new Float32Array(n);
+                for (let i = 0; i < n; i++) { if (move.has(i)) { const m = move.get(i); for (let c = 0; c < 3; c++) shift[i * 3 + c] = m[c]; continue; } if (pos[i * 3 + 1] > origin[1] - 0.9 * E) continue;
+                    const r = at(angOf(pos[i * 3], pos[i * 3 + 2])), f = 1 - smooth(0, 0.3 * E, pos[i * 3 + 1] - r.y); if (f <= 0) continue; for (let c = 0; c < 3; c++) shift[i * 3 + c] = r.d[c] * f; band[i] = f; }
+                for (let i = 0; i < n * 3; i++) pos[i] += shift[i];
+                // The stretched band eased over its own surface, by how far it was stretched, its edge on the ring left
+                // as it is: twelve rounds, each a step in and a step back out (so the neck keeps its size). (Stretched down
+                // to the ring, the cords at the sides of the scan's neck came out as long pale streaks, and on a heavy
+                // body the neck folded where it comes into the shoulders.)
+                { const nb = Array.from({ length: n }, () => new Set()); const DI = data.index;
+                  for (let t = 0; t < DI.length; t += 3) for (let j = 0; j < 3; j++) { nb[DI[t + j]].add(DI[t + (j + 1) % 3]); nb[DI[t + j]].add(DI[t + (j + 2) % 3]); }
+                  const step = k => { const nx = Float32Array.from(pos); for (let i = 0; i < n; i++) { const w = band[i]; if (w <= 0 || move.has(i) || !nb[i].size) continue;
+                      for (let c = 0; c < 3; c++) { let m = 0; for (const j of nb[i]) m += pos[j * 3 + c]; nx[i * 3 + c] = pos[i * 3 + c] + (m / nb[i].size - pos[i * 3 + c]) * k * w; } } pos.set(nx); };
+                  for (let round = 0; round < 12; round++) { step(0.5); step(-0.53); } }
             }
-            return best; };
-        // The rays' middle: this neck's own, from the top of the band, where its rings are whole. (By the body's points
-        // at each height, which on a heavy body take in the shoulders, the back and MakeHuman's jaw, the middle wandered
-        // centimetres from row to row, and the neck came out in streaks.)
-        let mx = 0, mz = 0, mc = 0; for (let i = 0; i < n; i++) { const q = head.P[i * 3 + 1]; if (q > -1.2 && q < -1.15) { mx += pos[i * 3]; mz += pos[i * 3 + 2]; mc++; } }
-        for (let i = 0; i < n; i++) {
-            const q = head.P[i * 3 + 1], t = smooth(-1.03 + lift * 0.3, -1.36 + lift, q);   // (from just under the chin: over 0.24 eye-to-chin the bend from this neck's own shape onto the body's made a fold that shaded dark)
-            if (t <= 0) continue;
-            const y = pos[i * 3 + 1], ky = Math.round(y / 0.002);
-            let axis = mc >= 8 ? [mx / mc, mz / mc] : axes.get(ky); if (axis === undefined) axes.set(ky, axis = ring(ky * 0.002));
-            if (!axis) { if (q < -1.3 + lift) neckMiss[i] = 1; continue; }
-            const [ax, az] = axis, ang = Math.atan2(pos[i * 3 + 2] - az, pos[i * 3] - ax), r0 = Math.hypot(pos[i * 3] - ax, pos[i * 3 + 2] - az);
-            // (Not a surface far past this neck: low at the sides a ray ran on to the shoulder, the neck spread out under
-            // the skin there in a skirt, and the body's shoulder over it was hidden, a notch out of its top.)
-            let hit = outTo(ax, y, az, ang); if (hit !== null && hit > Math.max(r0 * 1.35, r0 + 0.015)) hit = null;
-            // (Where no body surface is found, low on the neck, the point goes a little in, under the body's skin: left
-            // as it was it stuck out at the shoulder line as a point, and left out of the drawn head it opened a hole.)
-            if (hit === null) { if (q < -1.3 + lift) { const k = 1 - 0.2 * t; pos[i * 3] = ax + (pos[i * 3] - ax) * k; pos[i * 3 + 2] = az + (pos[i * 3 + 2] - az) * k; } continue; }
-            const rad = hit + 0.0004 - 0.0008 * smooth(-1.37 + lift, -1.445 + lift, q);
-            pos[i * 3] += (ax + Math.cos(ang) * rad - pos[i * 3]) * t;
-            pos[i * 3 + 2] += (az + Math.sin(ang) * rad - pos[i * 3 + 2]) * t;
         }
         // The eyes fitted to their openings and the lids folded over them (before the lashes, which grow on the lids).
         // (Painted eyes, `data.eyeIndex`: the eye is the head's own closed surface, nothing to fit or fold.)
@@ -531,8 +641,12 @@
             lashRim[lid.side] = edge(lid.upper, true); lashRim.low[lid.side] = edge(lid.lower, false);
         }
         const bind = bindToBody(pack, S, F, origin, E, pos, n);
-        const stand = data.eyeIndex ? standIn(pack, built, data, S, origin, E, pos, n, bind, lift, F.w) : null;
-        return { pack, built, r, Body, data, S, F, origin, E, lift, head, n, pos, eyeFits, bind, stand, neckMiss, lashRim: data.lids ? lashRim : null };
+        // The edge laid on the ring moves with it: its bone weights the ring's, between its two points by where it lies.
+        for (const [i, a, b, sv] of seamOn) { const w = new Map(); for (const [v, f] of [[a, 1 - sv], [b, sv]]) for (let k = 0; k < 4; k++) { const j = pack.skinJoints[v * 4 + k], x = pack.skinWeights[v * 4 + k] * f; if (x > 0) w.set(j, (w.get(j) || 0) + x); }
+            const top = [...w].sort((p, q) => q[1] - p[1]).slice(0, 4), sum = top.reduce((m, e) => m + e[1], 0) || 1;
+            for (let k = 0; k < 4; k++) { bind.joints[i * 4 + k] = top[k] ? top[k][0] : 0; bind.weights[i * 4 + k] = top[k] ? top[k][1] / sum : 0; } }
+        const stand = data.eyeIndex ? standIn(pack, built, data, S, origin, E, pos, n, bind, lift, F) : null;
+        return { pack, built, r, Body, data, S, F, origin, E, lift, head, n, pos, eyeFits, bind, stand, seamOn, lashRim: data.lids ? lashRim : null };
     }
 
     /** The swap's second half, once every part is made: `parts` (the body first and the eyes second) changed in place. */
@@ -545,10 +659,10 @@
         // The body's skin above the blend is hidden (its cut edge lies where the head's neck is just outside it).
         const cutY = origin[1] - (1.36 - lift) * E;
         const body = parts[0], src = pack.body.source, I = body.index, keep = [];
-        const covered = coveredBy(S, pos, n, origin, E, cutY, lift, F && F.w);
+        const seam = neckSeam(pack, F), hid = (a, b, c) => !!(seam.removed[a] || seam.removed[b] || seam.removed[c]);   // (the body ends at its fixed ring: `neckSeam`)
         for (let t = 0; t < I.length; t += 3) {
             const a = src[I[t]], b = src[I[t + 1]], c = src[I[t + 2]];
-            if (covered(a) && covered(b) && covered(c)) continue;
+            if (hid(a, b, c)) continue;
             keep.push(I[t], I[t + 1], I[t + 2]);
         }
         parts[0] = Object.assign({}, body, { index: Uint32Array.from(keep) });
@@ -556,7 +670,7 @@
         for (let k = 1; k < parts.length; k++) {
             const p = parts[k]; if (!p.artDetail || !p.source || !p.index) continue;
             const J = p.index, S2 = p.source, kept = [];
-            for (let t = 0; t < J.length; t += 3) { if (covered(S2[J[t]]) && covered(S2[J[t + 1]]) && covered(S2[J[t + 2]])) continue; kept.push(J[t], J[t + 1], J[t + 2]); }
+            for (let t = 0; t < J.length; t += 3) { if (hid(S2[J[t]], S2[J[t + 1]], S2[J[t + 2]])) continue; kept.push(J[t], J[t + 1], J[t + 2]); }
             if (kept.length < J.length) parts[k] = Object.assign({}, p, { index: Uint32Array.from(kept) });
         }
 
@@ -572,31 +686,20 @@
             for (const v of [a, b, c]) for (let k = 0; k < 3; k++) N[v * 3 + k] += f[k];
         }
         for (let i = 0; i < n; i++) { const l = Math.hypot(N[i * 3], N[i * 3 + 1], N[i * 3 + 2]) || 1; for (let k = 0; k < 3; k++) N[i * 3 + k] /= l; }
-        // Near the join the neck shades as the body's skin there (its nearest point's normal), so no line shows where
-        // the two surfaces cross.
-        {
-            const BN = new Map(), I0 = pack.body.index;
-            // (The body's skin that is drawn: its hidden neck and MakeHuman's double chin under this head face otherwise.)
-            for (let t = 0; t < I0.length; t += 3) { const tri = [src[I0[t]], src[I0[t + 1]], src[I0[t + 2]]]; if (tri.some(v => S[v * 3 + 1] > origin[1] - (1.25 - lift) * E || S[v * 3 + 1] < origin[1] - 1.6 * E)) continue; if (tri.every(v => covered(v))) continue;
-                const e1 = [0, 1, 2].map(k => S[tri[1] * 3 + k] - S[tri[0] * 3 + k]), e2 = [0, 1, 2].map(k => S[tri[2] * 3 + k] - S[tri[0] * 3 + k]);
-                const f = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
-                for (const v of tri) { let m = BN.get(v); if (!m) BN.set(v, m = [0, 0, 0]); for (let k = 0; k < 3; k++) m[k] += f[k]; } }
-            const bv = [...BN.keys()];
-            for (let i = 0; i < n; i++) {
-                const q = (pos[i * 3 + 1] - origin[1]) / E, w = smooth(-1.28 + lift, -1.37 + lift, q); if (w <= 0) continue;
-                // (The drawn body's normals round it, within 12 mm, by nearness: by its single nearest point, on a muscular
-                // neck neighbouring points took the normals of different cords, dark spikes up the neck.)
-                let best = -1, bd = Infinity; const m = [0, 0, 0];
-                for (const v of bv) { const d = (S[v * 3] - pos[i * 3]) ** 2 + (S[v * 3 + 1] - pos[i * 3 + 1]) ** 2 + (S[v * 3 + 2] - pos[i * 3 + 2]) ** 2; if (d < bd) { bd = d; best = v; }
-                    if (d < 0.012 * 0.012) { const b = BN.get(v), lb = Math.hypot(...b) || 1, g = Math.exp(-d / (2 * 0.006 * 0.006)); for (let k = 0; k < 3; k++) m[k] += b[k] / lb * g; } }
-                if (best < 0) continue;
-                if (!(Math.hypot(...m) > 1e-9)) { const b = BN.get(best); for (let k = 0; k < 3; k++) m[k] = b[k]; }
-                const l = Math.hypot(...m) || 1, sg = (m[0] * N[i * 3] + m[1] * N[i * 3 + 1] + m[2] * N[i * 3 + 2]) < 0 ? -1 : 1;
-                const v3 = [0, 1, 2].map(k => N[i * 3 + k] * (1 - w) + sg * m[k] / l * w), l2 = Math.hypot(...v3) || 1;
-                for (let k = 0; k < 3; k++) N[i * 3 + k] = v3[k] / l2;
-            }
+        // At the join it shades as the body does there: on the ring, the ring's own normal (between its two points by
+        // where it lies), fading to its own over 20 % eye-to-chin up the neck, by its angle round the neck. (Over 8 %, the
+        // neck turned from the body's shading to its own so soon that the join showed as a dark curve.)
+        if (st.seamOn && st.seamOn.length && body.normals) {
+            const partOf = new Map(); for (let i = 0; i < src.length; i++) if (!partOf.has(src[i])) partOf.set(src[i], i);
+            const nOf = v => { const i = partOf.get(v); return i === undefined ? [0, 0, 1] : [body.normals[i * 3], body.normals[i * 3 + 1], body.normals[i * 3 + 2]]; };
+            let ax = 0, az = 0; for (const [i] of st.seamOn) { ax += pos[i * 3]; az += pos[i * 3 + 2]; } ax /= st.seamOn.length; az /= st.seamOn.length;
+            const ring = st.seamOn.map(([i, a, b, sv]) => { const na = nOf(a), nb = nOf(b), m = [0, 1, 2].map(k => na[k] + (nb[k] - na[k]) * sv), l = Math.hypot(...m) || 1; return [Math.atan2(pos[i * 3 + 2] - az, pos[i * 3] - ax), pos[i * 3 + 1], m.map(x => x / l)]; }).sort((p, q) => p[0] - q[0]);
+            const at = ang => { let k = ring.findIndex(e => e[0] >= ang); if (k < 0) k = 0; const j = (k + ring.length - 1) % ring.length, r0 = ring[j], r1 = ring[k]; let span = r1[0] - r0[0]; if (span <= 0) span += 2 * Math.PI; let e = ang - r0[0]; if (e < 0) e += 2 * Math.PI; const f = Math.min(1, e / span);
+                return { y: r0[1] + (r1[1] - r0[1]) * f, n: [0, 1, 2].map(c => r0[2][c] + (r1[2][c] - r0[2][c]) * f) }; };
+            for (let i = 0; i < n; i++) { if (pos[i * 3 + 1] > origin[1] - 1.0 * E) continue; const r2 = at(Math.atan2(pos[i * 3 + 2] - az, pos[i * 3] - ax)), w = 1 - smooth(0, 0.2 * E, pos[i * 3 + 1] - r2.y); if (w <= 0) continue;
+                const v3 = [0, 1, 2].map(k => N[i * 3 + k] * (1 - w) + r2.n[k] * w), l = Math.hypot(...v3) || 1; for (let k = 0; k < 3; k++) N[i * 3 + k] = v3[k] / l; }
         }
-        const swap = { name: 'Head', positions: pos, normals: N, index, joints, weights, color: r.skin || '#c69c7f', roughness: 0.55, kind: 'skin', headSwap: true };
+        const swap = { name: 'Head', positions: pos, normals: N, index, joints, weights, color: r.skin || '#c69c7f', roughness: Number.isFinite(body.roughness) ? body.roughness : 0.55, kind: 'skin', headSwap: true };   // (the body's own finish: glossier than it, the head's edge showed where they cross)
 
         // The eyes, fitted to the lids as they stand on this character (whatever shapes them): each a smooth, slightly
         // flattened ball sized to its opening, set so the lid's whole edge lies just in front of it, on a regular grid
@@ -678,17 +781,90 @@
         }
         // MakeHuman's teeth, tongue and mouth's inside, moved whole (without bending: carried point by point they came out
         // as shards between the lips) so its mouth comes to this head's: its lips' meeting at their front to this head's,
-        // scaled by the two mouths' widths. They move with the jaw as before (RRCharacterExpressions).
+        // scaled by the two mouths' widths. (Scaled no more than 0.9 to 1.08: teeth hardly differ with the lips' width, and
+        // by a wide mouth's 1.2 they came out a size too big, past its corners.) They move with the jaw as before (RRCharacterExpressions).
         if (mouth && lipsMeet !== null) {
             const tl = pack.targets && pack.targets.get('shape/upperLip-incr'), bl = pack.targets && pack.targets.get('shape/lowerLip-incr');
             let mhHalf = 0, mhFront = -Infinity;
             for (const t of [tl, bl]) if (t) for (let i = 0; i < t.index.length; i++) { const v = t.index[i]; mhHalf = Math.max(mhHalf, Math.abs(S[v * 3] - origin[0])); if (Math.abs(S[v * 3] - origin[0]) < 0.004) mhFront = Math.max(mhFront, S[v * 3 + 2]); }
             let nwFront = -Infinity; for (let i = 0; i < n; i++) if (Math.abs(pos[i * 3] - origin[0]) < 0.004 && Math.abs(pos[i * 3 + 1] - mouth.y0) < 0.012 * E) nwFront = Math.max(nwFront, pos[i * 3 + 2]);
             if (mhHalf > 0 && Number.isFinite(mhFront) && Number.isFinite(nwFront)) {
-                const k = Math.max(0.7, Math.min(1.4, mouth.half / mhHalf)), from = [origin[0], origin[1] + lipsMeet, mhFront], to = [origin[0], mouth.y0, nwFront];
+                const k = Math.max(0.9, Math.min(1.08, mouth.half / mhHalf)), from = [origin[0], origin[1] + lipsMeet, mhFront], to = [origin[0], mouth.y0, nwFront];
                 for (let j = 2; j < parts.length; j++) { const part = parts[j]; if (!MOUTH_PARTS.has(part.name) || !part.positions) continue;
                     const P = Float32Array.from(part.positions); for (let i = 0; i < P.length; i += 3) for (let c = 0; c < 3; c++) P[i + c] = to[c] + (P[i + c] - from[c]) * k;
                     parts[j] = Object.assign({}, part, { positions: P, headSwap: true }); }
+                // The arch wider at the side teeth (by 5 % from 6 to 20 mm behind the front teeth, easing back by 30 mm, so
+                // the back teeth stay inside the cheeks; by 10 %, a laughing mouth's corner showed a tooth's tip over the lip), the front teeth as they are: so the side teeth stand just behind the corners of the mouth. (Narrow at the back, the open mouth
+                // showed a dark gap between the front teeth and its corners from any angle but the front.)
+                { let front = -Infinity; for (const part of parts) if (part.name === 'Teeth' && part.positions && part.headSwap) for (let i = 2; i < part.positions.length; i += 3) front = Math.max(front, part.positions[i]);
+                  if (Number.isFinite(front)) for (let j = 2; j < parts.length; j++) { const part = parts[j]; if (!MOUTH_PARTS.has(part.name) || !part.positions || !part.headSwap) continue;
+                      const P = Float32Array.from(part.positions); for (let i = 0; i < P.length; i += 3) P[i] = origin[0] + (P[i] - origin[0]) * (1 + 0.05 * smooth(0.006, 0.014, front - P[i + 2]) * (1 - smooth(0.02, 0.03, front - P[i + 2])));
+                      parts[j] = Object.assign({}, part, { positions: P }); } }
+                // Then kept behind this head's skin: looking straight forward from each tooth, this head's surface (its lips,
+                // its mouth's lining) at least 1.5 mm in front, the teeth pushed back where it is nearer, by a smooth push
+                // across the mouth's width (2 mm strips, evened with their neighbours), so the arch bends and never breaks.
+                // (Placed by the lips' front alone, the teeth came through the corners of the mouth as it opened, and
+                // between fuller lips at rest, a white line.)
+                const ti = parts.findIndex((p, j) => j >= 2 && p.name === 'Teeth' && p.positions);
+                if (ti >= 0) {
+                    // (The arch's corners a little further back too, up to 1.5 mm from halfway out: a mouth's corner can stand a
+                    // hair open, and the canine showed white in it.)
+                    { const P3 = Float32Array.from(parts[ti].positions); for (let i = 0; i < P3.length; i += 3) P3[i + 2] -= 0.0015 * smooth(0.55, 0.9, Math.abs(P3[i] - origin[0]) / mouth.half); parts[ti] = Object.assign({}, parts[ti], { positions: P3 }); }
+                    const T = parts[ti].positions, HI = data.index, C2 = 0.004, cells = new Map();
+                    for (let t = 0; t < HI.length; t += 3) { const a = HI[t] * 3, b = HI[t + 1] * 3, c = HI[t + 2] * 3;
+                        const x0 = Math.floor(Math.min(pos[a], pos[b], pos[c]) / C2), x1 = Math.floor(Math.max(pos[a], pos[b], pos[c]) / C2), y0 = Math.floor(Math.min(pos[a + 1], pos[b + 1], pos[c + 1]) / C2), y1 = Math.floor(Math.max(pos[a + 1], pos[b + 1], pos[c + 1]) / C2);
+                        if (x1 - x0 > 6 || y1 - y0 > 6) continue;
+                        for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) { const k2 = x * 100003 + y; let l = cells.get(k2); if (!l) cells.set(k2, l = []); l.push(t); } }
+                    // The nearest surface straight in front (+z) of (x, y, z), or Infinity.
+                    const ahead = (x, y, z) => { let best = Infinity; for (const t of cells.get(Math.floor(x / C2) * 100003 + Math.floor(y / C2)) || []) {
+                        const a = HI[t] * 3, b = HI[t + 1] * 3, c = HI[t + 2] * 3, ax = pos[a], ay = pos[a + 1], bx = pos[b], by = pos[b + 1], cx = pos[c], cy = pos[c + 1];
+                        const den = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy); if (Math.abs(den) < 1e-14) continue;
+                        const w0 = ((by - cy) * (x - cx) + (cx - bx) * (y - cy)) / den, w1 = ((cy - ay) * (x - cx) + (ax - cx) * (y - cy)) / den, w2 = 1 - w0 - w1;
+                        if (w0 < 0 || w1 < 0 || w2 < 0) continue;
+                        const zz = w0 * pos[a + 2] + w1 * pos[b + 2] + w2 * pos[c + 2]; if (zz > z && zz - z < best) best = zz - z; }
+                        return best; };
+                    const BW = 0.002, push = new Map();
+                    for (let i = 0; i < T.length; i += 3) { const d = ahead(T[i], T[i + 1], T[i + 2]); if (!(d < 0.0015)) continue; const kx = Math.round((T[i] - origin[0]) / BW); push.set(kx, Math.max(push.get(kx) || 0, 0.0015 - d)); }
+                    if (push.size) {
+                        const keys = [...push.keys()], lo = Math.min(...keys) - 4, hi = Math.max(...keys) + 4, even = new Map();
+                        for (let kx = lo; kx <= hi; kx++) { let m = 0; for (let j = -3; j <= 3; j++) m = Math.max(m, (push.get(kx + j) || 0) * (1 - Math.abs(j) / 4)); even.set(kx, m); }
+                        const P2 = Float32Array.from(T); for (let i = 0; i < P2.length; i += 3) P2[i + 2] -= even.get(Math.round((P2[i] - origin[0]) / BW)) || 0;
+                        parts[ti] = Object.assign({}, parts[ti], { positions: P2 });
+                        if (typeof process !== 'undefined' && process.env && process.env.RR_EYE_DEBUG) console.log('teeth pushed back, most mm', (Math.max(...even.values()) * 1000).toFixed(1));
+                    }
+                }
+                // Further back, darker (from 12 mm behind the teeth's front to 40 % darker at 35 mm; darker sooner, the side teeth
+                // went black against the mouth's inside and the open mouth looked empty beside the front teeth); and toward the
+                // mouth's sides, by up to 45 % from 45 % of the way out, as a mouth's corners are in its own shadow (lit as the front teeth, a
+                // canine in a laughing mouth's corner showed as a white wedge): nothing shades the inside of a mouth here,
+                // and the back teeth and the tongue's root came out as bright as the front teeth, white through the corners.
+                { let front = -Infinity; for (const part of parts) if (part.name === 'Teeth' && part.positions) for (let i = 2; i < part.positions.length; i += 3) front = Math.max(front, part.positions[i]);
+                  if (Number.isFinite(front)) for (let j = 2; j < parts.length; j++) { const part = parts[j]; if ((part.name !== 'Teeth' && part.name !== 'Tongue') || !part.colors || !part.positions) continue;
+                      const C = Float32Array.from(part.colors), cn = C.length / (part.positions.length / 3);
+                      for (let i = 0; i < part.positions.length / 3; i++) { const f = (1 - 0.4 * smooth(0.012, 0.035, front - part.positions[i * 3 + 2])) * (1 - 0.45 * smooth(0.45, 0.8, Math.abs(part.positions[i * 3] - origin[0]) / mouth.half)); for (let c = 0; c < Math.min(3, cn); c++) C[i * cn + c] *= f; }
+                      parts[j] = Object.assign({}, part, { colors: C }); } }
+                // A mouth of its own behind the teeth: the back half of a dark ellipsoid, open toward the lips, as wide as the
+                // teeth and 2 mm more each side or the mouth's own width, the wider (narrower than the mouth, its corners
+                // showed through to the background), from a little over the upper teeth to well under the lower (the jaw drops),
+                // 42 mm deep, fixed to the head
+                // (hidden by the face while the mouth is shut). The scan's own mouth, a closed pocket, is cut back to its
+                // first 8 mm behind the lips below. (Its deep lining joined the upper lip to the lower at the back and
+                // stretched across the open mouth like a curtain, dark shards over the side teeth.)
+                { const TT = parts.find((p, j) => j >= 2 && p.name === 'Teeth' && p.positions);
+                  if (TT) { let half = 0, tf = -Infinity, ty0 = Infinity, ty1 = -Infinity; const T = TT.positions;
+                      for (let i = 0; i < T.length; i += 3) { half = Math.max(half, Math.abs(T[i] - origin[0])); tf = Math.max(tf, T[i + 2]); ty0 = Math.min(ty0, T[i + 1]); ty1 = Math.max(ty1, T[i + 1]); }
+                      const cx = origin[0], cy = (ty0 + ty1) / 2, cz = tf - 0.006, rx = Math.max(half + 0.002, mouth.half), ryUp = (ty1 - cy) + 0.03 * E, ryDown = (cy - ty0) + 0.16 * E, rz = 0.042, NU = 24, NV = 14;
+                      const BP = [], BN = [], BI = [], BJ = [], BW = [], BC = [];
+                      for (let a = 0; a <= NV; a++) for (let b = 0; b <= NU; b++) {
+                          const th = Math.PI * a / NV, ph = Math.PI * b / NU, d = [Math.cos(ph) * Math.sin(th), Math.cos(th), -Math.sin(ph) * Math.sin(th)];
+                          const ry = d[1] > 0 ? ryUp : ryDown, x = cx + rx * d[0], y = cy + ry * d[1], z = cz + rz * d[2] - 0.012 * d[0] * d[0]; BP.push(x, y, z);   // (its sides 12 mm further back: level with its front at the mouth's corners, it came through the cheeks there as a smile drew them back, a dark line from each corner)
+                          const nn = [-d[0] / rx, -d[1] / ry, -d[2] / rz], l = Math.hypot(...nn) || 1; BN.push(nn[0] / l, nn[1] / l, nn[2] / l);
+                          BC.push(0.09, 0.022, 0.025);
+                          let best = 0, bd = Infinity; for (let i = 0; i < n; i++) { const dd = (pos[i * 3] - x) ** 2 + (pos[i * 3 + 1] - y) ** 2 + (pos[i * 3 + 2] - z) ** 2; if (dd < bd) { bd = dd; best = i; } }
+                          for (let k2 = 0; k2 < 4; k2++) { BJ.push(st.bind.joints[best * 4 + k2]); BW.push(st.bind.weights[best * 4 + k2]); } }
+                      for (let a = 0; a < NV; a++) for (let b = 0; b < NU; b++) { const i0 = a * (NU + 1) + b, i1 = i0 + 1, i2 = i0 + NU + 1, i3 = i2 + 1; BI.push(i0, i2, i1, i1, i2, i3); }
+                      parts.push({ name: 'Mouth', positions: Float32Array.from(BP), normals: Float32Array.from(BN), index: Uint32Array.from(BI), colors: Float32Array.from(BC), keepColors: true, joints: Uint8Array.from(BJ), weights: Float32Array.from(BW), roughness: 1, envMapIntensity: 0.15, kind: 'teeth', mouth: true, doubleSided: true, noShade: true, headSwap: true });
+                  } }
                 if (typeof process !== 'undefined' && process.env && process.env.RR_EYE_DEBUG) console.log('mouth parts moved: scale', k.toFixed(2), 'by mm', [0, 1, 2].map(c => ((to[c] - from[c]) * 1000).toFixed(1)).join(','));
             }
         }
@@ -831,7 +1007,7 @@
               for (let t = 0; t < I2.length; t += 3) for (let j = 0; j < 3; j++) { const a = I2[t + j], b = I2[t + (j + 1) % 3]; nbs[a].push(b); nbs[b].push(a); }
               const ease = A => { for (let pass = 0; pass < 3; pass++) { const nx = new Float32Array(n); for (let i = 0; i < n; i++) { let m = A[i]; for (const w of nbs[i]) m += A[w]; nx[i] = m / (nbs[i].length + 1); } A = nx; } return A; };
               UPW = ease(UPW); DNW = ease(DNW); }
-            const UV = new Float32Array(n * 2), INSIDE = new Float32Array(n), BEH = new Float32Array(n);
+            const UV = new Float32Array(n * 2), INSIDE = new Float32Array(n), BEH = new Float32Array(n), LIN = new Float32Array(n);   // (LIN: inside the lips' outline only, for how the lining moves)
             for (let i = 0; i < n; i++) {
                 const dx = pos[i * 3] - origin[0];
                 let u = dx / HALF, y = pos[i * 3 + 1] - my(dx), v = y > 0 ? y / HU : y / HL;
@@ -849,7 +1025,12 @@
                     // (And no deeper than a mouth, 0.45 eye-to-chin behind the front round it: the back of the neck lies within
                     // that outline too, its own square nothing in front of it, and came out dark marks at the nape.)
                     const deep = Math.max(behind, frontWide(pos[i * 3], pos[i * 3 + 1]) - pos[i * 3 + 2]);
-                    if (deep < 0.45 * E && inLips(u * 0.97, v * 0.95)) INSIDE[i] = Math.max(smooth(0.001, 0.0035, behind), smooth(0.004, 0.007, frontWide(pos[i * 3], pos[i * 3 + 1]) - pos[i * 3 + 2]));
+                    if (deep < 0.45 * E && inLips(u * 0.97, v * 0.95)) LIN[i] = INSIDE[i] = Math.max(smooth(0.001, 0.0035, behind), smooth(0.004, 0.007, frontWide(pos[i * 3], pos[i * 3 + 1]) - pos[i * 3 + 2]));
+                    // (And outside the lips' outline: near the line where they meet, well behind the face's front, and within
+                    // the mouth's width a centimetre or more behind it (no outside skin there lies that deep; out past it the
+                    // face's sides do): the mouth's floor and the
+                    // inside of the cheeks, below the lower lip's outline and past the corners, came out lit skin behind the teeth as the mouth opened.)
+                    else if (deep < 0.45 * E && Math.abs(u) < (Math.abs(v) < 0.9 ? 1.08 : 1.2) && v < 1.2 && v > -2.8) INSIDE[i] = Math.abs(v) < 0.9 ? smooth(0.003, 0.006, behind) : smooth(0.006, 0.01, deep);
                     // Inside the mouth: toward where the lips meet, over 3 to 6 mm behind, only within the lips' outline
                     // (the nostrils and the fold under the lower lip lie behind the face's front too); well behind (more
                     // than 30 mm), toward the margin's top.
@@ -869,6 +1050,22 @@
                 u = Math.max(-LIP.U, Math.min(LIP.U, u)); v = Math.max(-LIP.V, Math.min(LIP.V, v));
                 UV[i * 2] = (u / LIP.U + 1) / 2; UV[i * 2 + 1] = (LIP.V - v) / (2 * LIP.V);
             }
+            // The mouth's inside widened to the teeth: a point of its lining that lies nearer the middle than the teeth at
+            // its height and depth (their outline in 2 mm rows of depth and 4 mm of height) goes out to 1 mm beyond them,
+            // by no more than 5 mm. (The scan's mouth is narrower than any teeth: its walls ran inside them, and from the
+            // side the open mouth showed its dark wall where the side teeth should be.)
+            {
+                const TP = parts.filter((p, j) => j >= 2 && p.name === 'Teeth' && p.positions).map(p => p.positions)[0];
+                if (TP) {
+                    const out = new Map(), RZ = 0.002, RY = 0.004, key2 = (y, z) => Math.round(y / RY) * 100003 + Math.round(z / RZ);
+                    for (let i = 0; i < TP.length; i += 3) { const k = key2(TP[i + 1], TP[i + 2]); out.set(k, Math.max(out.get(k) || 0, Math.abs(TP[i] - origin[0]))); }
+                    const archAt = (y, z) => { let w = 0; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) w = Math.max(w, out.get(key2(y + a * RY, z + b * RZ)) || 0); return w; };
+                    for (let i = 0; i < n; i++) { if (INSIDE[i] < 0.3) continue;
+                        const dx = pos[i * 3] - origin[0], w = archAt(pos[i * 3 + 1], pos[i * 3 + 2]); if (!w || Math.abs(dx) > w + 0.001 || Math.abs(dx) < 0.004) continue;
+                        const to = Math.min(w + 0.001, Math.abs(dx) + 0.005) * Math.sign(dx);
+                        pos[i * 3] += (origin[0] + to - pos[i * 3]) * smooth(0.3, 0.6, INSIDE[i]); }
+                }
+            }
             // (The skin's color from the body's own picture just under the join, so the neck shows no line where they
             // meet: the painted skin there is a shade off the plain color.)
             let tone = r.skin;
@@ -877,10 +1074,10 @@
                 // (The neck's own skin, not the band's whole width, and its lighter middle: on a heavy body the band took in
                 // the shoulders and the folds beside the neck, and the head came out a shade darker than the body.)
                 const got = [];
-                for (let i = 0; i < src.length; i++) { const v = src[i], y = S[v * 3 + 1]; if (y > cutY - 0.02 && y < cutY - 0.005 && Math.abs(S[v * 3] - origin[0]) < 0.55 * E) {
+                for (let i = 0; i < src.length; i++) { const v = src[i]; if (seam.ring[v]) {   // (on the ring, where this head meets the body)
                     const x0 = Math.min(bt.width - 1, Math.max(0, Math.floor(buv[i * 2] * bt.width))), y0 = Math.min(bt.height - 1, Math.max(0, Math.floor(buv[i * 2 + 1] * bt.height))), o = (y0 * bt.width + x0) * 4;
                     got.push([bt.data[o], bt.data[o + 1], bt.data[o + 2]]); } }
-                if (got.length > 20) {
+                if (got.length > 12) {
                     got.sort((a, b) => (a[0] + a[1] + a[2]) - (b[0] + b[1] + b[2]));
                     const part = got.slice(Math.floor(got.length * 0.4), Math.ceil(got.length * 0.9)), sum = [0, 0, 0];
                     for (const g of part) for (let c = 0; c < 3; c++) sum[c] += g[c];
@@ -974,6 +1171,8 @@
                 for (let i = 0; i < src.length; i++) { const v = src[i]; if (mhUV[v * 2] < 0) { mhUV[v * 2] = body.uvs[i * 2]; mhUV[v * 2 + 1] = body.uvs[i * 2 + 1]; } }
                 const inv = knots.map(([a, b]) => [b, a]);
                 const toMH = y => { const d = y - origin[1]; if (d >= 0) return y; for (let k = 1; k < inv.length; k++) if (d >= inv[k][0]) { const [a0, b0] = inv[k - 1], [a1, b1] = inv[k]; return origin[1] + b0 + (b1 - b0) * (d - a0) / ((a1 - a0) || 1e-9); } return y; };
+                // (Down the neck, from 1.1 eye-to-chin to the join, by its place as it stands, so the join takes the body's
+                // picture just where the body shows it: by MakeHuman's head's proportions all the way, it came out a shade off.)
                 // (The place on MakeHuman's nearest triangle, not its nearest point: taken point by point, the head's points
                 // shared places and freckles came out as little blocks.)
                 const BI0 = pack.body.index, triOf = new Map();
@@ -992,7 +1191,7 @@
                     const den = 1 / (va + vb + vc), v3 = vb * den, w3 = vc * den; return [1 - v3 - w3, v3, w3]; };
                 hUV = new Float32Array(n * 2).fill(-1);
                 for (let i = 0; i < n; i++) {
-                    const x = pos[i * 3], y = toMH(pos[i * 3 + 1]), z = pos[i * 3 + 2], gx = Math.floor(x / cell), gy = Math.floor(y / cell), gz = Math.floor(z / cell);
+                    const x = pos[i * 3], y0 = pos[i * 3 + 1], y = y0 + (toMH(y0) - y0) * smooth(origin[1] - (1.42 - lift) * E, origin[1] - (1.1 - lift) * E, y0), z = pos[i * 3 + 2], gx = Math.floor(x / cell), gy = Math.floor(y / cell), gz = Math.floor(z / cell);
                     let best = -1, bd = Infinity;
                     for (let rr = 1; rr <= 3 && best < 0; rr++) for (let a = -rr; a <= rr; a++) for (let b = -rr; b <= rr; b++) for (let c = -rr; c <= rr; c++) { const l = sg.get(key(gx + a, gy + b, gz + c)); if (!l) continue; for (const v of l) { const d = (S[v * 3] - x) ** 2 + (S[v * 3 + 1] - y) ** 2 + (S[v * 3 + 2] - z) ** 2; if (d < bd && mhUV[v * 2] >= 0) { bd = d; best = v; } } }
                     if (best < 0) continue;
@@ -1023,6 +1222,7 @@
                     if (Math.abs(area) < 1e-9) continue;
                     const x0 = Math.max(0, Math.floor(Math.min(px0, px1, px2)) - 1), x1 = Math.min(W - 1, Math.ceil(Math.max(px0, px1, px2)) + 1), y0 = Math.max(0, Math.floor(Math.min(py0, py1, py2)) - 1), y1 = Math.min(Hh - 1, Math.ceil(Math.max(py0, py1, py2)) + 1);
                     const onLipsTri = lipFront[v0] && lipFront[v1] && lipFront[v2];
+                    const lipFrontTri = lipFront[v0] || lipFront[v1] || lipFront[v2];
                     const lu0 = UV[v0 * 2], lu1 = UV[v1 * 2], lu2 = UV[v2 * 2], lv0 = UV[v0 * 2 + 1], lv1 = UV[v1 * 2 + 1], lv2 = UV[v2 * 2 + 1];
                     const hasH = hUV && hUV[v0 * 2] >= 0 && hUV[v1 * 2] >= 0 && hUV[v2 * 2] >= 0;
                     const hu0 = hasH ? hUV[v0 * 2] : 0, hu1 = hasH ? hUV[v1 * 2] : 0, hu2 = hasH ? hUV[v2 * 2] : 0, hv0 = hasH ? hUV[v0 * 2 + 1] : 0, hv1 = hasH ? hUV[v1 * 2 + 1] : 0, hv2 = hasH ? hUV[v2 * 2 + 1] : 0;
@@ -1056,7 +1256,16 @@
                             const sx = Math.min(SW - 1, Math.max(0, Math.floor(mu * SW))), sy = Math.min(SH - 1, Math.max(0, Math.floor(mv * SH))), so = (sy * SW + sx) * 4;
                             // (Not from the empty space between that picture's charts, black: where this head's points fell on a
                             // chart's edge, behind the ears, it painted dark marks.)
-                            const keep = SD[so + 3] < 128 || SD[so] + SD[so + 1] + SD[so + 2] < 24 ? 0 : 1 - Math.min(1, (1 - fMin) * 12);
+                            let keep = SD[so + 3] < 128 || SD[so] + SD[so + 1] + SD[so + 2] < 24 ? 0 : 1 - Math.min(1, (1 - fMin) * 12);
+                            // (Not round the mouth, on the face's front: MakeHuman's picture has its own lips painted, and where they
+                            // fell off this head's, the upper lip's edge came out mottled, pink patches over it. This head's own
+                            // lips' picture alone draws them there.)
+                            // (Not below the jaw: the neck in the plain skin tone, measured at the ring. MakeHuman's picture
+                            // there has its own neck's and collarbone's painted shading, which on this neck, stretched down to
+                            // the ring, came out in pale streaks.)
+                            if (keep > 0) keep *= smooth(origin[1] - 1.12 * E, origin[1] - 1.0 * E, Y0 * w0 + Y1 * w1 + Y2 * w2);
+                            if (keep > 0 && lipFrontTri) { const u = Math.abs(((lu0 * w0 + lu1 * w1 + lu2 * w2) * 2 - 1) * LIP.U), v = Math.abs(LIP.V - (lv0 * w0 + lv1 * w1 + lv2 * w2) * 2 * LIP.V);
+                                keep *= 1 - (1 - smooth(1.15, 1.5, u)) * (1 - smooth(1.3, 1.8, v)); }
                             if (keep > 0) {
                                 r0 *= 1 + (Math.max(0.35, Math.min(1.6, SD[so] / 255 * sInv[0])) - 1) * keep;
                                 r1 *= 1 + (Math.max(0.35, Math.min(1.6, SD[so + 1] / 255 * sInv[1])) - 1) * keep;
@@ -1078,7 +1287,8 @@
                             }
                         }
                         // (A deep, fixed dark: scaled to the skin, folds inside the mouth facing the light read as copper.)
-                        if (anyIn) { const ins = (I0 * w0 + I1 * w1 + I2 * w2) * 0.97; if (ins > 0) { r0 += (DK0 - r0) * ins; r1 += (DK1 - r1) * ins; r2 += (DK2 - r2) * ins; } }
+                        if (anyIn) { const ins = smooth(0.1, 0.55, I0 * w0 + I1 * w1 + I2 * w2) * 0.97;   // (darker sooner: the lips' inner faces lip-colored up to where the mouth's inside is cut off, its edge showed in steps)
+                           if (ins > 0) { r0 += (DK0 - r0) * ins; r1 += (DK1 - r1) * ins; r2 += (DK2 - r2) * ins; } }
                         if (anyCav) { const cv = K0 * w0 + K1 * w1 + K2 * w2; if (cv > 0) { const k2 = 1 - 0.5 * cv; r0 *= k2; r1 *= k2; r2 *= k2; } }
                         if (anyUnder) { const u2 = U0 * w0 + U1 * w1 + U2 * w2; if (u2 > 0) { const m = u2 * 0.85; r0 += (hc[0] * 0.62 - r0) * m; r1 += (hc[1] * 0.62 - r1) * m; r2 += (hc[2] * 0.62 - r2) * m; } }
                         const ob = o * 4;
@@ -1101,18 +1311,34 @@
                 // The head drawn with its own layout: a point on a seam of the picture once for each side of it (and which
                 // lip each point belongs to, `data.lipSide`, for the expressions).
         if (TM) TM('pad + texture');
-                // The mouth's inside in front of the teeth is left out: the scan's mouth has folds there, where a mouth has
-                // none, and they stood in front of the teeth as it opened.
-                let teethFront = -Infinity;
-                for (const part of parts) if (part.name === 'Teeth' && part.positions) { const T = part.positions; for (let i = 0; i < T.length; i += 3) if (Math.abs(T[i] - origin[0]) < 0.012) teethFront = Math.max(teethFront, T[i + 2]); }
+                // The mouth's inside in front of the teeth is left out (the scan's mouth has folds there, where a mouth has
+                // none, and they stood in front of the teeth as it opened), at each place across the mouth by the teeth's
+                // front there (2 mm strips), and its deep pocket past 8 mm (the mouth of its own behind the teeth stands in).
+                const frontAt = new Map(), TB = 0.002;
+                for (const part of parts) if (part.name === 'Teeth' && part.positions) { const T = part.positions; for (let i = 0; i < T.length; i += 3) { const k = Math.round((T[i] - origin[0]) / TB); frontAt.set(k, Math.max(frontAt.get(k) ?? -Infinity, T[i + 2])); } }
+                const teethAt = x => { const k = Math.round((x - origin[0]) / TB); let f = -Infinity; for (let j = -1; j <= 1; j++) f = Math.max(f, frontAt.get(k + j) ?? -Infinity); return f; };
                 // (Only what is hidden while the mouth is shut: left out where seen, a fleck of tooth showed through the lips.)
-                const beforeTeeth = v => INSIDE[v] > 0.6 && BEH[v] > 0.001 && pos[v * 3 + 2] > teethFront - 0.003;
+                const deepIn = v => INSIDE[v] > 0.6 && BEH[v] > 0.008;
+                const beforeTeeth = v => INSIDE[v] > 0.6 && BEH[v] > 0.001 && pos[v * 3 + 2] > teethAt(pos[v * 3]) - 0.003;
+                // (Never what shows from the front with the mouth shut, looking straight in: the scan's lips barely part at
+                // the middle, and with thinner lips, an East Asian face's, the slit showed straight through where the
+                // lining behind it was left out.)
+                const SC = 0.002, front2 = new Map();
+                for (let t = 0; t < index.length; t += 3) { const a = index[t] * 3, b = index[t + 1] * 3, c = index[t + 2] * 3; if (Math.min(pos[a + 1], pos[b + 1], pos[c + 1]) > mouth.y0 + 0.1 * E || Math.max(pos[a + 1], pos[b + 1], pos[c + 1]) < mouth.y0 - 0.12 * E) continue;
+                    const x0 = Math.floor(Math.min(pos[a], pos[b], pos[c]) / SC), x1 = Math.floor(Math.max(pos[a], pos[b], pos[c]) / SC), y0 = Math.floor(Math.min(pos[a + 1], pos[b + 1], pos[c + 1]) / SC), y1 = Math.floor(Math.max(pos[a + 1], pos[b + 1], pos[c + 1]) / SC);
+                    if (x1 - x0 > 8 || y1 - y0 > 8) continue;
+                    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) { const k = x * 100003 + y; let l = front2.get(k); if (!l) front2.set(k, l = []); l.push(t); } }
+                const firstHit = (x, y) => { let best = -1, bz = -Infinity; for (const t of front2.get(Math.floor(x / SC) * 100003 + Math.floor(y / SC)) || []) {
+                    const a = index[t] * 3, b = index[t + 1] * 3, c = index[t + 2] * 3, den = (pos[b + 1] - pos[c + 1]) * (pos[a] - pos[c]) + (pos[c] - pos[b]) * (pos[a + 1] - pos[c + 1]); if (Math.abs(den) < 1e-14) continue;
+                    const w0 = ((pos[b + 1] - pos[c + 1]) * (x - pos[c]) + (pos[c] - pos[b]) * (y - pos[c + 1])) / den, w1 = ((pos[c + 1] - pos[a + 1]) * (x - pos[c]) + (pos[a] - pos[c]) * (y - pos[c + 1])) / den, w2 = 1 - w0 - w1;
+                    if (w0 < -1e-6 || w1 < -1e-6 || w2 < -1e-6) continue; const z = w0 * pos[a + 2] + w1 * pos[b + 2] + w2 * pos[c + 2]; if (z > bz) { bz = z; best = t; } } return best; };
+                const seenShut = t => { const a = index[t] * 3, b = index[t + 1] * 3, c = index[t + 2] * 3;
+                    for (const [wa, wb, wc] of [[1 / 3, 1 / 3, 1 / 3], [0.6, 0.2, 0.2], [0.2, 0.6, 0.2], [0.2, 0.2, 0.6]]) if (firstHit(pos[a] * wa + pos[b] * wb + pos[c] * wc, pos[a + 1] * wa + pos[b + 1] * wb + pos[c + 1] * wc) === t) return true;
+                    return false; };
                 const corner = new Map(), cP = [], cN = [], cU = [], cJ = [], cW = [], cI = [], cS = [];
                 for (let t = 0; t < index.length; t += 3) {
                     // (All three corners: by two, triangles where the closed lips meet went, and tooth tips showed through.)
-                    if (Number.isFinite(teethFront) && beforeTeeth(index[t]) && beforeTeeth(index[t + 1]) && beforeTeeth(index[t + 2])) continue;
-                    if ([index[t], index[t + 1], index[t + 2]].every(v => pos[v * 3 + 1] < origin[1] - (1.42 - lift) * E)) continue;
-                    if (st.neckMiss && (st.neckMiss[index[t]] || st.neckMiss[index[t + 1]] || st.neckMiss[index[t + 2]])) continue;   // (below where the necks cross, inside the body's: its ragged edge stuck out at the sides)
+                    if (((beforeTeeth(index[t]) && beforeTeeth(index[t + 1]) && beforeTeeth(index[t + 2])) || (deepIn(index[t]) && deepIn(index[t + 1]) && deepIn(index[t + 2]))) && !seenShut(t)) continue;
                     for (let j = 0; j < 3; j++) {
                         const v = index[t + j], c = UI[t + j], key = v * 65536 + c;
                         let at = corner.get(key);
@@ -1123,7 +1349,26 @@
                 }
                 Object.assign(swap, { positions: Float32Array.from(cP), normals: Float32Array.from(cN), uvs: Float32Array.from(cU), joints: Uint8Array.from(cJ), weights: Float32Array.from(cW), index: Uint32Array.from(cI), texture: 'head.png', colors: undefined, keepColors: false });
                 // Expressions, talking and blinking (RRCharacterExpressions): `followMap`.
-                swap.interpolation = followMap(swap.positions, data.lipSide ? cS : null); swap.followSkin = true;
+                // Which lip each point near the mouth follows: the lip whose copy of the line where they meet it reaches over
+                // this head's own surface (within 1 cm), never across that line; reached from both (round the corners), or
+                // from neither, as before. (By a curve fitted to that line, points of the lower lip near the corners fell on
+                // the upper lip's side, rose with it as the face smiled, and the lower lip's inner edge folded into steps.)
+                let lipSides = data.lipSide ? Int8Array.from(cS) : null;
+                if (lipSides) {
+                    const m = cP.length / 3, at = new Map(), same = new Int32Array(m);
+                    for (let i = 0; i < m; i++) { const k = cP[i * 3].toFixed(5) + ',' + cP[i * 3 + 1].toFixed(5) + ',' + cP[i * 3 + 2].toFixed(5) + ',' + (cS[i] || 0); const o = at.get(k); same[i] = o === undefined ? (at.set(k, i), i) : o; }
+                    const nb = new Map(); for (let t = 0; t < cI.length; t += 3) for (let j = 0; j < 3; j++) { const a = same[cI[t + j]]; let l = nb.get(a); if (!l) nb.set(a, l = new Set()); l.add(same[cI[t + (j + 1) % 3]]); l.add(same[cI[t + (j + 2) % 3]]); }
+                    const reach = sd => { const seen = new Map(), queue = []; for (let i = 0; i < m; i++) if (cS[i] === sd && same[i] === i) { seen.set(i, i); queue.push(i); }
+                        for (let qi = 0; qi < queue.length; qi++) { const a = queue[qi], o = seen.get(a); for (const b of nb.get(a) || []) { if (seen.has(b) || (cS[b] && cS[b] !== sd)) continue;
+                            if (Math.hypot(cP[b * 3] - cP[o * 3], cP[b * 3 + 1] - cP[o * 3 + 1], cP[b * 3 + 2] - cP[o * 3 + 2]) > 0.01) continue; seen.set(b, o); queue.push(b); } }
+                        return seen; };
+                    const up = reach(1), low = reach(-1);
+                    for (let i = 0; i < m; i++) { if (cS[i]) continue; const r = same[i], a = up.has(r), b = low.has(r); lipSides[i] = a && !b ? 1 : b && !a ? -1 : 0; }
+                }
+                swap.interpolation = followMap(swap.positions, lipSides); swap.followSkin = true;
+                // Where expressions even its move over the surface (RRCharacterExpressions' `evenMove`): under the jaw, down
+                // to well above the join; and where they keep its shading as built (`keepShade`): its lowest band, by the join (evened at the join, it parted from the body's skin there in a line).
+                { const m = cP.length / 3, em = new Float32Array(m); const ks = new Float32Array(m); for (let i = 0; i < m; i++) { const q = (cP[i * 3 + 1] - origin[1]) / E; em[i] = smooth(-0.88, -0.98, q) * (1 - smooth(-1.16 + lift, -1.24 + lift, q)); ks[i] = smooth(-1.18 + lift, -1.3 + lift, q); } swap.evenMove = em; swap.keepShade = ks; }
                 // The mouth's lining moves with its own lip: each point inside the mouth (the lips' cut through it too)
                 // follows what the nearest point of its lip's cut at the front follows, more so further in. (By the
                 // MakeHuman points nearest it, its mouth's lining shaped otherwise, the cut inside the lower lip spiked up
@@ -1132,11 +1377,11 @@
                     const m = cP.length / 3, dataOf = new Int32Array(m);
                     for (const [k, at] of corner) dataOf[at] = Math.floor(k / 65536);
                     const edge = [[], []];
-                    for (let i = 0; i < m; i++) if (cS[i] && INSIDE[dataOf[i]] < 0.05) edge[cS[i] > 0 ? 0 : 1].push(i);
+                    for (let i = 0; i < m; i++) if (cS[i] && LIN[dataOf[i]] < 0.05) edge[cS[i] > 0 ? 0 : 1].push(i);
                     const Fm = swap.interpolation, offs = [0], vs = [], ws = [];
                     for (let i = 0; i < m; i++) {
                         const own = []; for (let j = Fm.offsets[i]; j < Fm.offsets[i + 1]; j++) own.push([Fm.vertices[j], Fm.weights[j]]);
-                        const t = smooth(0.05, 0.4, INSIDE[dataOf[i]]);
+                        const t = smooth(0.05, 0.4, LIN[dataOf[i]]);   // (by the lips' outline alone: by the wider darkening round it, the lower lip's inner edge followed the lips' line point by point and folded into steps)
                         let out = own;
                         if (t > 0) {
                             const dx = cP[i * 3] - origin[0], side = cS[i] ? (cS[i] > 0 ? 0 : 1) : cP[i * 3 + 1] >= mouth.y0 + mouth.c * dx * dx ? 0 : 1;
@@ -1149,12 +1394,92 @@
                     }
                     swap.interpolation = { offsets: Uint32Array.from(offs), vertices: Int32Array.from(vs), weights: Float32Array.from(ws) };
                 }
+                // Down the neck it moves as the body's skin under it moves: from 1.05 eye-to-chin under the eyes to the join
+                // each point follows more of the body's points at its nearest place on the drawn body (their triangle,
+                // by its place in it), wholly at the join. (By MakeHuman's head skin alone, the neck under the jaw went
+                // with the jaw as the mouth opened while the body's neck stayed, and a ragged step opened between them.)
+                {
+                    const m = cP.length / 3, BI0 = pack.body.index, G = 0.01, grid = new Map(), gk = (x, y, z) => x * 73856093 ^ y * 19349663 ^ z * 83492791;
+                    const top = origin[1] - (1.05 - lift * 0.3) * E, low = origin[1] - (1.3 - lift) * E;
+                    for (let t = 0; t < BI0.length; t += 3) { const a = src[BI0[t]], b = src[BI0[t + 1]], c = src[BI0[t + 2]];
+                        if (Math.max(S[a * 3 + 1], S[b * 3 + 1], S[c * 3 + 1]) < origin[1] - 1.7 * E || Math.min(S[a * 3 + 1], S[b * 3 + 1], S[c * 3 + 1]) > top + 0.03) continue;
+                        if (hid(a, b, c)) continue;
+                        const k = gk(Math.floor((S[a * 3] + S[b * 3] + S[c * 3]) / 3 / G), Math.floor((S[a * 3 + 1] + S[b * 3 + 1] + S[c * 3 + 1]) / 3 / G), Math.floor((S[a * 3 + 2] + S[b * 3 + 2] + S[c * 3 + 2]) / 3 / G));
+                        let l = grid.get(k); if (!l) grid.set(k, l = []); l.push([a, b, c]); }
+                    const ar = (u, v, w) => Math.hypot((v[1] - u[1]) * (w[2] - u[2]) - (v[2] - u[2]) * (w[1] - u[1]), (v[2] - u[2]) * (w[0] - u[0]) - (v[0] - u[0]) * (w[2] - u[2]), (v[0] - u[0]) * (w[1] - u[1]) - (v[1] - u[1]) * (w[0] - u[0]));
+                    const Fm = swap.interpolation, offs = [0], vs = [], ws = [];
+                    for (let i = 0; i < m; i++) {
+                        const own = []; for (let j = Fm.offsets[i]; j < Fm.offsets[i + 1]; j++) own.push([Fm.vertices[j], Fm.weights[j]]);
+                        const px = cP[i * 3], py = cP[i * 3 + 1], pz = cP[i * 3 + 2], t = smooth(top, low, py);
+                        let out = own;
+                        if (t > 0) {
+                            let best = null, bd = Infinity, bq = null;
+                            const gx = Math.floor(px / G), gy = Math.floor(py / G), gz = Math.floor(pz / G);
+                            for (let rr = 1; rr <= 3 && !best; rr++) for (let a = -rr; a <= rr; a++) for (let b = -rr; b <= rr; b++) for (let c = -rr; c <= rr; c++) for (const tri of grid.get(gk(gx + a, gy + b, gz + c)) || []) {
+                                const A = tri.map(v => [S[v * 3], S[v * 3 + 1], S[v * 3 + 2]]), q = closestOnTri([px, py, pz], A[0], A[1], A[2]), d = (q[0] - px) ** 2 + (q[1] - py) ** 2 + (q[2] - pz) ** 2;
+                                if (d < bd) { bd = d; best = tri; bq = q; } }
+                            if (best) {
+                                const A = best.map(v => [S[v * 3], S[v * 3 + 1], S[v * 3 + 2]]), tot = ar(A[0], A[1], A[2]) || 1e-12;
+                                const w = [ar(bq, A[1], A[2]) / tot, ar(A[0], bq, A[2]) / tot, ar(A[0], A[1], bq) / tot], wsum = w[0] + w[1] + w[2] || 1;
+                                out = own.map(([v, x]) => [v, x * (1 - t)]); for (let j = 0; j < 3; j++) out.push([best[j], w[j] / wsum * t]);
+                            }
+                        }
+                        for (const [v, x] of out) { vs.push(v); ws.push(x); }
+                        offs.push(vs.length);
+                    }
+                    swap.interpolation = { offsets: Uint32Array.from(offs), vertices: Int32Array.from(vs), weights: Float32Array.from(ws) };
+                }
+                // Each point's following evened with its neighbours' (eight passes, each half its own and half theirs, the
+                // eight strongest kept), where `band` says: under the jaw and down the neck, so the throat stretches evenly
+                // from the jaw that moves to the neck that stays; the lips themselves, each
+                // on its own side of the line where they meet (along the lower lip's inner edge neighbouring points 2 mm
+                // apart moved 4 and 8 mm, a sawtooth of folds as the face laughed); at the corners of the mouth near where
+                // the lips meet, and up and down the mouth's inside walls toward the corners, so they stretch smoothly as the mouth opens. (Each by its own four nearest points, the skin under
+                // the chin bunched in lumps, and points at the corners, some following the upper lip and some the lower,
+                // tore the corners into a sawtooth.)
+                {
+                    const m = cP.length / 3, I = Uint32Array.from(cI), nb = Array.from({ length: m }, () => new Set());
+                    for (let t = 0; t < I.length; t += 3) for (let j = 0; j < 3; j++) { nb[I[t + j]].add(I[t + (j + 1) % 3]); nb[I[t + j]].add(I[t + (j + 2) % 3]); }
+                    // (Copies of one point, split for the picture, as one.)
+                    const at = new Map(); for (let i = 0; i < m; i++) { const k = cP[i * 3].toFixed(5) + ',' + cP[i * 3 + 1].toFixed(5) + ',' + cP[i * 3 + 2].toFixed(5) + ',' + (cS[i] || 0); const o = at.get(k); if (o === undefined) at.set(k, i); else { for (const x of nb[i]) nb[o].add(x); nb[i] = nb[o]; } }   // (never the two lips' copies of the line where they meet as one: evened across it, the lips would close)
+                    const dataOfC = new Int32Array(m); for (const [k, at] of corner) dataOfC[at] = Math.floor(k / 65536);
+                    const band = new Float32Array(m); for (let i = 0; i < m; i++) { const q = (cP[i * 3 + 1] - origin[1]) / E; band[i] = smooth(-0.85, -1.0, q) * (1 - smooth(-1.2 + lift, -1.3 + lift, q));
+                        if (mouth) { const dx = cP[i * 3] - origin[0], u = Math.abs(dx) / mouth.half, dy = Math.abs(cP[i * 3 + 1] - (mouth.y0 + mouth.c * dx * dx)) / (0.08 * E); band[i] = Math.max(band[i], (1 - smooth(1.0, 1.25, u)) * (1 - smooth(1.5, 2.5, dy)) * 0.8, smooth(0.75, 0.95, u) * (1 - smooth(1.3, 1.6, u)) * (1 - smooth(0.5, 1, dy)), INSIDE[dataOfC[i]] > 0.5 ? smooth(0.55, 0.8, u) * (1 - smooth(1.5, 2.5, dy)) : 0); } }
+                    let maps = Array.from({ length: m }, (_, i) => { const o = new Map(); for (let j = swap.interpolation.offsets[i]; j < swap.interpolation.offsets[i + 1]; j++) o.set(swap.interpolation.vertices[j], (o.get(swap.interpolation.vertices[j]) || 0) + swap.interpolation.weights[j]); return o; });
+                    for (let pass = 0; pass < 8; pass++) {
+                        maps = maps.map((own, i) => {
+                            const a = band[i]; if (a <= 0 || !nb[i].size) return own;
+                            const o = new Map(); for (const [v, w] of own) o.set(v, w * (1 - 0.5 * a));
+                            const k = 0.5 * a / nb[i].size; for (const j of nb[i]) for (const [v, w] of maps[j]) o.set(v, (o.get(v) || 0) + w * k);
+                            const top = [...o].sort((p, q) => q[1] - p[1]).slice(0, 8), sum = top.reduce((x, e) => x + e[1], 0) || 1;
+                            return new Map(top.map(([v, w]) => [v, w / sum]));
+                        });
+                    }
+                    const offs = [0], vs = [], ws = []; for (const o of maps) { for (const [v, w] of o) { vs.push(v); ws.push(w); } offs.push(vs.length); }
+                    swap.interpolation = { offsets: Uint32Array.from(offs), vertices: Int32Array.from(vs), weights: Float32Array.from(ws) };
+                }
                 // Under a garment that hides the skin (a closed helmet, a mask), this head's skin there too: a triangle whose
                 // corners follow only hidden MakeHuman points is left out (the whole head was drawn inside a power
                 // helmet), and the painted eyes when all of theirs are.
                 if (st.hidden && st.hidden.size) {
                     const goneBy = Fm => { const g = new Uint8Array(Fm.offsets.length - 1); for (let i = 0; i < g.length; i++) { let all = Fm.offsets[i + 1] > Fm.offsets[i]; for (let j = Fm.offsets[i]; j < Fm.offsets[i + 1] && all; j++) if (!st.hidden.has(Fm.vertices[j])) all = false; g[i] = all ? 1 : 0; } return g; };
                     const g = goneBy(swap.interpolation), J = swap.index, kept = [];
+                    // (Not an ear that can be seen: MakeHuman's are smaller and flatter, hidden under a hood that leaves
+                    // these in its opening, and left out they showed the hood's inside through holes. Seen: from some of
+                    // its points a line forward, outward or between escapes the garments worn; a closed helmet's ears,
+                    // sealed in, still go.)
+                    if (data.ears && data.ears.length) {
+                        const G = []; for (let k = 2; k < parts.length; k++) { const p = parts[k]; if (!p.positions || !p.index || p.headSwap || p.grownOnHead || p.kind === 'teeth' || p.kind === 'eye') continue; G.push(p); }
+                        const blocked = (o, d) => { for (const p of G) { const P = p.positions, I = p.index; for (let t = 0; t < I.length; t += 3) { const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3;
+                            const e1 = [P[b] - P[a], P[b + 1] - P[a + 1], P[b + 2] - P[a + 2]], e2 = [P[c] - P[a], P[c + 1] - P[a + 1], P[c + 2] - P[a + 2]], pv = [d[1] * e2[2] - d[2] * e2[1], d[2] * e2[0] - d[0] * e2[2], d[0] * e2[1] - d[1] * e2[0]], det = e1[0] * pv[0] + e1[1] * pv[1] + e1[2] * pv[2]; if (Math.abs(det) < 1e-12) continue;
+                            const tv = [o[0] - P[a], o[1] - P[a + 1], o[2] - P[a + 2]], u = (tv[0] * pv[0] + tv[1] * pv[1] + tv[2] * pv[2]) / det; if (u < 0 || u > 1) continue;
+                            const qv = [tv[1] * e1[2] - tv[2] * e1[1], tv[2] * e1[0] - tv[0] * e1[2], tv[0] * e1[1] - tv[1] * e1[0]], w = (d[0] * qv[0] + d[1] * qv[1] + d[2] * qv[2]) / det; if (w < 0 || u + w > 1) continue;
+                            if ((e2[0] * qv[0] + e2[1] * qv[1] + e2[2] * qv[2]) / det > 0.001) return true; } } return false; };
+                        const earSet = new Set(data.ears), seen = { 1: false, '-1': false };
+                        for (const sd of [1, -1]) { const pts = data.ears.filter(v => Math.sign(pos[v * 3] - origin[0]) === sd); for (let j = 0; j < pts.length && !seen[sd]; j += 6) { const v = pts[j], o = [pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]];
+                            for (const d of [[0, 0, 1], [sd, 0, 0], [sd * 0.7071, 0, 0.7071]]) if (!blocked(o, d)) { seen[sd] = true; break; } } }
+                        for (const [k, at] of corner) { const v = Math.floor(k / 65536); if (earSet.has(v) && seen[Math.sign(pos[v * 3] - origin[0])]) g[at] = 0; }
+                    }
                     for (let t = 0; t < J.length; t += 3) if (!(g[J[t]] && g[J[t + 1]] && g[J[t + 2]])) kept.push(J[t], J[t + 1], J[t + 2]);
                     if (kept.length < J.length) swap.index = Uint32Array.from(kept);
                     const eyesPart = parts[1];
@@ -1212,6 +1537,12 @@
                 const fade = smooth(origin[1] - 1.2 * E, origin[1] - 1.0 * E, y), q = carry(P[i], y, P[i + 2]); if (!q) continue;
                 P[i] += (q[0] - P[i]) * fade; P[i + 1] += (q[1] - y) * fade; P[i + 2] += (q[2] - P[i + 2]) * fade; moved++;
             }
+            // Over the ears, never through them, as for the hair above: a worn point within an ear's outline seen from the
+            // side, between the ear's outer face and 25 mm inside it, goes out to 3 mm over that face. (Made over
+            // MakeHuman's flatter ears, a hood's sides passed through these, an ear showing in its opening with the cloth
+            // coming through it.)
+            if (earOut) for (let i = 0; i < P.length; i += 3) { const dx = P[i] - origin[0], o = earOut.get(earKey(Math.sign(dx), P[i + 1], P[i + 2])); if (o === undefined) continue;
+                const ax = Math.abs(dx); if (ax < o + 0.003 && ax > o - 0.025) { P[i] = origin[0] + Math.sign(dx) * (o + 0.003); moved++; } }
             // (The brows' and the facial hair's coarse cards span the skin between their points, which curves more on
             // this head: 0.7 mm.)
             const least = part.name === 'Brows' || part.name === 'Facial hair' || part.name === 'Facial hair soft' ? 0.0007 : 0;
@@ -1257,6 +1588,7 @@
     }
 
     const api = { apply, prepare, finish, active, dataFor, preload };
+    api._neckSeam = neckSeam;
     root.RRCharacterHeadSwap = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
