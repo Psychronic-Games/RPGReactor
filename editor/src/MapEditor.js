@@ -186,6 +186,21 @@ class MapEditor {
         return RRTileTransforms.placeCell(bits, ox, oy, maxX - minX + 1, maxY - minY + 1);
     }
 
+    /** The palette pick as the brush lays it, turned or not: its size and the pick's tile at each cell (or none). */
+    brushPattern(selectedTiles) {
+        let minX = Infinity, minY = Infinity;
+        for (const t of selectedTiles) { if (t.x < minX) minX = t.x; if (t.y < minY) minY = t.y; }
+        const cells = new Map();
+        let width = 0, height = 0;
+        for (const t of selectedTiles) {
+            const o = this.brushOffset(t, selectedTiles, minX, minY);
+            cells.set(o.x + ',' + o.y, t);
+            if (o.x + 1 > width) width = o.x + 1;
+            if (o.y + 1 > height) height = o.y + 1;
+        }
+        return { width, height, at: (x, y) => cells.get(x + ',' + y) };
+    }
+
     /** The ordinary tiles the palette brush holds, and its orientation: what a paint step lays down. */
     flipBrush() {
         if (this.eraserMode || this.shadowPenMode || this.mapStamp) return null;
@@ -2219,12 +2234,10 @@ class MapEditor {
         }
 
         // Calculate the pattern dimensions
-        const patternMinX = Math.min(...selectedTiles.map(t => t.x));
-        const patternMaxX = Math.max(...selectedTiles.map(t => t.x));
-        const patternMinY = Math.min(...selectedTiles.map(t => t.y));
-        const patternMaxY = Math.max(...selectedTiles.map(t => t.y));
-        const patternWidth = patternMaxX - patternMinX + 1;
-        const patternHeight = patternMaxY - patternMinY + 1;
+        // The pick laid out as the brush is turned (X, Y, Z), as the pencil lays it.
+        const pattern = this.brushPattern(selectedTiles);
+        const patternWidth = pattern.width;
+        const patternHeight = pattern.height;
 
         // PERFORMANCE: Track all painted positions for batch autotile update and incremental rendering
         const paintedPositions = [];
@@ -2250,10 +2263,7 @@ class MapEditor {
                 const patternY = (y - minY) % patternHeight;
 
                 // Find the tile at this position in the pattern
-                const tile = selectedTiles.find(t =>
-                    (t.x - patternMinX) === patternX &&
-                    (t.y - patternMinY) === patternY
-                );
+                const tile = pattern.at(patternX, patternY);
 
                 if (tile) {
                     // PERFORMANCE: Skip autotile updates during batch operation
@@ -2427,12 +2437,10 @@ class MapEditor {
         }
 
         // Calculate the pattern dimensions
-        const patternMinX = Math.min(...selectedTiles.map(t => t.x));
-        const patternMaxX = Math.max(...selectedTiles.map(t => t.x));
-        const patternMinY = Math.min(...selectedTiles.map(t => t.y));
-        const patternMaxY = Math.max(...selectedTiles.map(t => t.y));
-        const patternWidth = patternMaxX - patternMinX + 1;
-        const patternHeight = patternMaxY - patternMinY + 1;
+        // The pick laid out as the brush is turned (X, Y, Z), as the pencil lays it.
+        const pattern = this.brushPattern(selectedTiles);
+        const patternWidth = pattern.width;
+        const patternHeight = pattern.height;
 
         // PERFORMANCE: Track all painted positions for batch autotile update and incremental rendering
         const paintedPositions = [];
@@ -2458,10 +2466,7 @@ class MapEditor {
                     const patternY = (y - minY) % patternHeight;
 
                     // Find the tile at this position in the pattern
-                    const tile = selectedTiles.find(t =>
-                        (t.x - patternMinX) === patternX &&
-                        (t.y - patternMinY) === patternY
-                    );
+                    const tile = pattern.at(patternX, patternY);
 
                     if (tile) {
                         // PERFORMANCE: Skip autotile updates during batch operation
@@ -2875,12 +2880,10 @@ class MapEditor {
             try {
                 const selectedTiles = this.tilesetPaletteViewer.selectedTiles;
                 if (selectedTiles && selectedTiles.length > 0) {
-                    const patternMinX = Math.min(...selectedTiles.map(t => t.x));
-                    const patternMaxX = Math.max(...selectedTiles.map(t => t.x));
-                    const patternMinY = Math.min(...selectedTiles.map(t => t.y));
-                    const patternMaxY = Math.max(...selectedTiles.map(t => t.y));
-                    const patternWidth = patternMaxX - patternMinX + 1;
-                    const patternHeight = patternMaxY - patternMinY + 1;
+                    // The pick laid out as the brush is turned (X, Y, Z), as the pencil lays it.
+                    const pattern = this.brushPattern(selectedTiles);
+                    const patternWidth = pattern.width;
+                    const patternHeight = pattern.height;
                     const currentLayer = this.tilesetPaletteViewer.currentLayer;
 
                     // Build preview pattern map for autotile shape calculation
@@ -2897,10 +2900,7 @@ class MapEditor {
                             const patternX = (x - minX) % patternWidth;
                             const patternY = (y - minY) % patternHeight;
 
-                            const tile = selectedTiles.find(t =>
-                                (t.x - patternMinX) === patternX &&
-                                (t.y - patternMinY) === patternY
-                            );
+                            const tile = pattern.at(patternX, patternY);
 
                             if (tile) {
                                 this.drawPreviewTile(x, y, tile, currentLayer, previewPattern);
@@ -2967,12 +2967,10 @@ class MapEditor {
             try {
                 const selectedTiles = this.tilesetPaletteViewer.selectedTiles;
                 if (selectedTiles && selectedTiles.length > 0) {
-                    const patternMinX = Math.min(...selectedTiles.map(t => t.x));
-                    const patternMaxX = Math.max(...selectedTiles.map(t => t.x));
-                    const patternMinY = Math.min(...selectedTiles.map(t => t.y));
-                    const patternMaxY = Math.max(...selectedTiles.map(t => t.y));
-                    const patternWidth = patternMaxX - patternMinX + 1;
-                    const patternHeight = patternMaxY - patternMinY + 1;
+                    // The pick laid out as the brush is turned (X, Y, Z), as the pencil lays it.
+                    const pattern = this.brushPattern(selectedTiles);
+                    const patternWidth = pattern.width;
+                    const patternHeight = pattern.height;
                     const currentLayer = this.tilesetPaletteViewer.currentLayer;
 
                     const { minX, maxX, minY, maxY } = shape;
@@ -2995,10 +2993,7 @@ class MapEditor {
                                 const patternX = (x - minX) % patternWidth;
                                 const patternY = (y - minY) % patternHeight;
 
-                                const tile = selectedTiles.find(t =>
-                                    (t.x - patternMinX) === patternX &&
-                                    (t.y - patternMinY) === patternY
-                                );
+                                const tile = pattern.at(patternX, patternY);
 
                                 if (tile) {
                                     this.drawPreviewTile(x, y, tile, currentLayer, previewPattern);
