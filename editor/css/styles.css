@@ -7630,6 +7630,10 @@ html.rr-detached-window .rr-window-controls { display: inline-flex; }
     background: transparent;
     pointer-events: none;
 }
+/* Edit Names opens from an event command that stays open underneath. */
+#database-viewer.rr-database-from-picker {
+    z-index: 10550;
+}
 #database-viewer.rr-database-floating > .database-window {
     pointer-events: auto;
     position: fixed;
