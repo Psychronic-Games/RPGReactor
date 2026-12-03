@@ -36,7 +36,7 @@ function fakeDocument(name, ids) {
     return { doc, ids };
 }
 
-function bridgeWorld() {
+function bridgeWorld(before = () => {}) {
     const main = fakeDocument('main', { mainOnly: { id: 'mainOnly' } });
     const child = fakeDocument('child', { 'event-editor-modal': { id: 'event-editor-modal' } });
     class Document {}
@@ -57,6 +57,7 @@ function bridgeWorld() {
     const window = fakeTarget();
     const context = { window, document: main.doc, Document, console };
     window.window = window;
+    before({ window, main: main.doc, child: child.doc });
     vm.createContext(context);
     vm.runInContext(source, context);
     const childWindow = fakeTarget();
@@ -279,4 +280,70 @@ test('a dialog closes itself wherever it went: nothing takes it off the main bod
     };
     walk(src);
     assert.deepEqual(offenders, []);
+});
+
+/** Frames as a browser window hands them out: ids, callbacks, a clock of its own. */
+function frameClock(timeOrigin) {
+    const pending = new Map();
+    let next = 0;
+    return {
+        pending, performance: { timeOrigin },
+        requestAnimationFrame(callback) { pending.set(++next, callback); return next; },
+        cancelAnimationFrame(id) { pending.delete(id); },
+        frame(time) { const due = [...pending.values()]; pending.clear(); for (const callback of due) callback(time); }
+    };
+}
+function framesWorld() {
+    const own = frameClock(1000), theirs = frameClock(1250);
+    const world = bridgeWorld(({ window, main, child }) => {
+        Object.assign(window, { requestAnimationFrame: own.requestAnimationFrame, cancelAnimationFrame: own.cancelAnimationFrame, performance: own.performance });
+        main.visibilityState = 'visible';
+        child.visibilityState = 'visible';
+    });
+    Object.assign(world.childWindow, { requestAnimationFrame: theirs.requestAnimationFrame, cancelAnimationFrame: theirs.cancelAnimationFrame, performance: theirs.performance });
+    return { ...world, own, theirs };
+}
+
+test("the editor window covered or minimized, frames come from a pop-out on screen, on the editor window's clock", () => {
+    // The Database's Effekseer preview draws in the pop-out on frames asked of the editor window, and
+    // the desktop gives a hidden window none: it stood still in full view until the editor showed again.
+    const { bridge, window, main, childWindow, own, theirs } = framesWorld();
+    bridge.attach(childWindow);
+    const times = [];
+    window.requestAnimationFrame(time => times.push(['own', time]));
+    assert.equal(own.pending.size, 1, 'the editor window drawn: its own frames, as before');
+    main.visibilityState = 'hidden';
+    assert.equal(bridge.frameSource(), childWindow);
+    const id = window.requestAnimationFrame(time => times.push(['borrowed', time]));
+    assert.equal(theirs.pending.size, 1);
+    theirs.frame(16);
+    assert.deepEqual(times, [['borrowed', 266]], "the pop-out's time, moved onto the editor window's clock");
+    assert.ok(id >= 0x40000000, 'an id of its own range');
+    const cancelled = window.requestAnimationFrame(() => times.push(['cancelled']));
+    window.cancelAnimationFrame(cancelled);
+    assert.equal(theirs.pending.size, 0, 'cancelled in the window that held it');
+    own.frame(5);
+    assert.deepEqual(times, [['borrowed', 266], ['own', 5]]);
+});
+
+test('no frames are borrowed from a hidden or minimized pop-out, or after it detaches', () => {
+    const { bridge, window, main, child, childWindow, own, theirs } = framesWorld();
+    main.visibilityState = 'hidden';
+    window.requestAnimationFrame(() => {});
+    assert.equal(own.pending.size, 1, "no pop-out: the editor window's own, which wait for it");
+    bridge.attach(childWindow);
+    child.visibilityState = 'hidden';
+    window.requestAnimationFrame(() => {});
+    assert.equal(theirs.pending.size, 0, 'the pop-out minimized or covered too');
+    child.visibilityState = 'visible';
+    bridge.setAsleep(childWindow, true);
+    window.requestAnimationFrame(() => {});
+    assert.equal(theirs.pending.size, 0, "a closed dialog's hidden window");
+    bridge.setAsleep(childWindow, false);
+    bridge.detach(childWindow);
+    window.requestAnimationFrame(() => {});
+    assert.equal(theirs.pending.size, 0);
+    assert.equal(own.pending.size, 4);
+    window.cancelAnimationFrame(1);
+    assert.equal(own.pending.size, 3, "the editor window's own ids still cancel");
 });
