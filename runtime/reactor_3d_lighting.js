@@ -941,7 +941,26 @@ Reactor3D.lazyUniformArrays = true;
  * microseconds; 2026-11-08). Held at fixed units they stay bound from one program to the next; only a program's
  * own textures (its map, bones, layers, mirrors) move. A program with more samplers than fit below the eight
  * keeps three's units. `enabled = false` goes back to three's units everywhere, from the next bind.
+ *
+ * The eight sit at the top of the context's units, which number MAX_COMBINED_TEXTURE_IMAGE_UNITS (32 on most
+ * desktops), not three's `capabilities.maxTextures`: that is the fragment stage's own limit (16), a count of
+ * the samplers one stage may read, not a bound on unit numbers. Placed under 16, the eight left a skinned body
+ * (bones, environment, four mirrors, surface, normal and its map: nine of its own) no room, so its program
+ * kept three's units, bound the eight afresh at each draw, and had three warn "Trying to use 17 texture units"
+ * at every draw of it: legal, since its fragment stage reads 16 and the vertex stage the bones.
  */
+Reactor3D.textureUnitCount = function(renderer) {
+    if (!renderer) return 0;
+    if (renderer.__rrTextureUnits) return renderer.__rrTextureUnits;
+    let units = 0;
+    try {
+        const gl = typeof renderer.getContext === "function" ? renderer.getContext() : null;
+        units = gl ? Number(gl.getParameter(gl.MAX_COMBINED_TEXTURE_IMAGE_UNITS)) || 0 : 0;
+    } catch (error) { units = 0; }
+    if (!units) units = renderer.capabilities ? Number(renderer.capabilities.maxTextures) || 0 : 0;
+    if (units) renderer.__rrTextureUnits = units;
+    return units;
+};
 Reactor3D.PinnedSamplers = {
     enabled: true,
     NAMES: ["rrShadowAtlas", "rrShadowDynAtlas", "rrLightGrid", "rrVolumeStatic", "rrVolumeFlicker", "rrVolumePulse", "rrDynAtlas", "rrWaterFar"],
@@ -950,7 +969,7 @@ Reactor3D.PinnedSamplers = {
     apply(uniforms, renderer) {
         if (!this.enabled || !uniforms || !Array.isArray(uniforms.seq) || uniforms.__rrPinned !== undefined) return false;
         uniforms.__rrPinned = false;
-        const max = renderer && renderer.capabilities ? renderer.capabilities.maxTextures : 0;
+        const max = Reactor3D.textureUnitCount(renderer);
         if (!(max >= this.NAMES.length * 2)) return false;
         const base = max - this.NAMES.length, pins = [];
         let units = 0;
@@ -7930,12 +7949,13 @@ Reactor3D.Shadows = {
     /**
      * Take the atlases off every 2D texture unit of a context another
      * library is about to draw through (see `Viewport._resetPixi`). Nothing
-     * to do while no atlas exists.
+     * to do while no atlas exists. Every unit of the context, as far up as
+     * `PinnedSamplers` places them.
      */
     unbindFrom(renderer) {
         if (!this._atlas || !renderer || this._renderer !== renderer || typeof renderer.getContext !== "function") return;
         const gl = renderer.getContext();
-        const units = (renderer.capabilities && renderer.capabilities.maxTextures) || 16;
+        const units = Reactor3D.textureUnitCount(renderer) || 16;
         for (let unit = 0; unit < units; unit++) {
             gl.activeTexture(gl.TEXTURE0 + unit);
             gl.bindTexture(gl.TEXTURE_2D, null);
