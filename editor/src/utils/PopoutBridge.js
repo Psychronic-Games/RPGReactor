@@ -103,6 +103,7 @@
 
     function setAsleep(childWindow, on) {
         if (on) asleep.add(childWindow); else asleep.delete(childWindow);
+        if (on) rehome();
     }
 
     /**
@@ -225,6 +226,7 @@
         } catch (error) { /* the window is already gone */ }
         children.delete(childWindow);
         asleep.delete(childWindow);
+        rehome();
         if (!children.size) unpatchDocument();
     }
 
@@ -307,15 +309,52 @@
                 borrowed.delete(id);
                 callback(time + offset);
             });
-            borrowed.set(id, { child, childId });
+            borrowed.set(id, { child, childId, callback, native: null });
+            watch(child);
             return id;
         };
         root.cancelAnimationFrame = function(id) {
             const request = borrowed.get(id);
             if (!request) return nativeFrames.cancel.call(root, id);
             borrowed.delete(id);
+            if (request.native !== null) { nativeFrames.cancel.call(root, request.native); return; }
             try { request.child.cancelAnimationFrame(request.childId); } catch (error) { /* closed */ }
         };
+        // This window drawn again: what waits on a pop-out's frames comes back to its own.
+        if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('visibilitychange', () => rehome());
+    }
+
+    /** A pop-out frames are borrowed from: told when it stops being drawn (hidden, minimized) or starts again. */
+    function watch(child) {
+        try {
+            if (child.__rrFrameWatch) return;
+            child.__rrFrameWatch = true;
+            child.document.addEventListener('visibilitychange', () => rehome());
+        } catch (error) { /* closed */ }
+    }
+
+    /**
+     * A frame request waiting on a pop-out that will not draw (hidden, minimized, asleep or detached), or one
+     * this window can answer itself again, goes to a window that will: another pop-out on screen while this one
+     * is still hidden, else this window. A request left where it was never came back, and its loop stood still:
+     * the map's ticker after the Database, covering the editor, was closed.
+     */
+    function rehome() {
+        if (!nativeFrames || !borrowed.size) return;
+        const source = frameSource();
+        for (const [id, request] of borrowed) {
+            if (request.native !== null) continue;
+            if (request.child === source) continue;
+            try { request.child.cancelAnimationFrame(request.childId); } catch (error) { /* closed */ }
+            if (source) {
+                const offset = clockOffset(source);
+                request.child = source;
+                request.childId = source.requestAnimationFrame(time => { borrowed.delete(id); request.callback(time + offset); });
+                watch(source);
+            } else {
+                request.native = nativeFrames.request.call(root, time => { borrowed.delete(id); request.callback(time); });
+            }
+        }
     }
 
     root.RRPopoutBridge = { attach, detach, dressLike, inPopout, onAttach, active, setAsleep, bringToWindowInUse, frameSource, windows: () => Array.from(children.keys()), recordedCount: () => recorded.document.length + recorded.window.length };
