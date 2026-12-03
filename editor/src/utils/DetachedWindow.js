@@ -557,13 +557,22 @@
          * must not bury it), behind other apps when Reactor is not.
          */
         function stayInFrontOfEditor(main, win, state) {
-            const focus = { main: true, own: true };
-            let settle = null;
+            // What the focus events last said, for where a document cannot be asked (hasFocus). They are
+            // not assumed: a window that never received the focus (the desktop may refuse it to an app
+            // in the background) heard no blur either, and was kept above every app from then on.
+            const focus = { main: false, own: false };
+            let settle = null, settleView = null;
+            // On the pop-out's own clock: this window's timers slow to about one a second while it is
+            // covered, which is just when the pop-out is in use.
+            const timers = () => (state.child && typeof state.child.setTimeout === 'function' ? state.child : null);
             const decide = () => {
-                clearTimeout(settle);
-                settle = setTimeout(() => {
+                if (settle !== null) { try { (settleView || root).clearTimeout(settle); } catch (error) { /* closed */ } }
+                settleView = timers();
+                settle = (settleView || root).setTimeout(() => {
+                    settle = null;
                     if (popped !== state) return;
-                    try { win.setAlwaysOnTop(pinned() || focus.main || focus.own || RRDetachedWindow.anyFocused()); } catch (error) { /* closed */ }
+                    const inUse = pinned() || hasFocus(root.document, focus.main) || RRDetachedWindow.anyFocused();
+                    try { win.setAlwaysOnTop(inUse); } catch (error) { /* closed */ }
                 }, 120);
             };
             const on = (target, name, handler) => { target.on(name, handler); state.unhook.push(() => target.removeListener(name, handler)); };
@@ -572,8 +581,28 @@
             on(main, 'blur', () => { focus.main = false; if (!previewWindow) activatePreview(null, false); RRDetachedWindow.decideAll(); });
             on(win, 'focus', () => { focus.own = true; state.focused = true; activatePreview(api); RRDetachedWindow.decideAll(); });
             on(win, 'blur', () => { focus.own = false; state.focused = false; if (previewWindow === api) activatePreview(api, false); RRDetachedWindow.decideAll(); });
+            // Minimized with the editor, and back with it: a window of the editor's, not of its own. Only where
+            // the desktop tells the truth about minimizing (not a Wayland window, see the window's own handlers).
+            on(main, 'minimize', () => {
+                if (!placesItself() || popped !== state || !isShown() || state.minimized) return;
+                state.minimizedWithEditor = true;
+                minimize(state);
+            });
+            on(main, 'restore', () => {
+                if (!state.minimizedWithEditor) return;
+                state.minimizedWithEditor = false;
+                // Its own 'restore' handler marks it up again, and keeps a maximized one maximized.
+                if (popped !== state || !state.minimized || !state.wantsVisible) return;
+                try { win.restore(); } catch (error) { /* closed */ }
+            });
             state.decide = decide;
             decide();
+        }
+
+        /** Whether `doc`'s window has the focus now, asked of the document; `fallback` where it cannot say. */
+        function hasFocus(doc, fallback) {
+            try { if (doc && typeof doc.hasFocus === 'function') return !!doc.hasFocus(); } catch (error) { /* closed */ }
+            return !!fallback;
         }
 
         /** Open the dialog in its window, made the first time; afterwards it only shows again. */
@@ -827,9 +856,12 @@
             return isOpen() && owns(lastWorked());
         }
 
-        /** Whether its own window has the focus. */
+        /** Whether its own window has the focus: asked of its document, else as its focus events last said. */
         function focused() {
-            return !!(popped && popped.focused);
+            if (!popped) return false;
+            let doc = null;
+            try { doc = popped.child && popped.child.document; } catch (error) { /* closed */ }
+            return hasFocus(doc, popped.focused);
         }
 
         function decideInFront() {
