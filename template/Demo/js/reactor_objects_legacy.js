@@ -488,27 +488,46 @@
     const RR_OPERATORS = ["rrPlus", "rrMinus", "rrMultiply", "rrDivide", "rrPeriod"];
     Game_Interpreter.prototype.rrKeyInputCheck = function(keys, held) {
         const check = name => (held ? Input.isPressed(name) : Input.isTriggered(name));
-        if (keys.includes(20)) for (let i = 4; i >= 0; i--) if (check(RR_OPERATORS[i])) return 20 + i;
-        if (keys.includes(10)) for (let i = 9; i >= 0; i--) if (check("rrDigit" + i)) return 10 + i;
+        const extra = name => (held ? Input.rrExtraPressed(name) : Input.rrExtraTriggered(name));
+        if (keys.includes(20)) for (let i = 4; i >= 0; i--) if (extra(RR_OPERATORS[i])) return 20 + i;
+        if (keys.includes(10)) for (let i = 9; i >= 0; i--) if (extra("rrDigit" + i)) return 10 + i;
         for (const [code, name] of RR_KEYS) if (keys.includes(code) && check(name)) return code;
         return 0;
     };
 
     // The number and operator keys, main row and keypad, tracked beside Input's own mapping so a keypad
-    // arrow keeps moving the player. Only rrKeyInput asks for them.
+    // arrow keeps moving the player. Only rrKeyInput asks for them, and they are kept apart from Input's own
+    // state: in `_currentState` the second name a key turned on was the newest button of its frame, so
+    // Input.isTriggered of the game's own name for it never came true (an MZ plugin's '9' and '1' keys, Hendrix
+    // Action Combat's debug view and its skill slots, did nothing).
     const RR_EXTRA_KEYS = { 107: "rrPlus", 187: "rrPlus", 221: "rrPlus", 109: "rrMinus", 189: "rrMinus", 106: "rrMultiply", 111: "rrDivide", 110: "rrPeriod", 190: "rrPeriod" };
     for (let i = 0; i <= 9; i++) { RR_EXTRA_KEYS[48 + i] = "rrDigit" + i; RR_EXTRA_KEYS[96 + i] = "rrDigit" + i; }
+    const rrExtra = { held: {}, before: {}, fresh: {} };
+    Input.rrExtraPressed = name => !!rrExtra.held[name];
+    Input.rrExtraTriggered = name => !!rrExtra.fresh[name];
     const _Input_onKeyDown = Input._onKeyDown;
     Input._onKeyDown = function(event) {
         _Input_onKeyDown.call(this, event);
         const name = RR_EXTRA_KEYS[event.keyCode];
-        if (name) this._currentState[name] = true;
+        if (name) rrExtra.held[name] = true;
     };
     const _Input_onKeyUp = Input._onKeyUp;
     Input._onKeyUp = function(event) {
         _Input_onKeyUp.call(this, event);
         const name = RR_EXTRA_KEYS[event.keyCode];
-        if (name) this._currentState[name] = false;
+        if (name) rrExtra.held[name] = false;
+    };
+    // Pressed this frame: worked out once a frame, with Input's own.
+    const _Input_update = Input.update;
+    Input.update = function() {
+        _Input_update.call(this);
+        for (const name in rrExtra.fresh) rrExtra.fresh[name] = false;
+        for (const name in rrExtra.held) { if (rrExtra.held[name] && !rrExtra.before[name]) rrExtra.fresh[name] = true; rrExtra.before[name] = rrExtra.held[name]; }
+    };
+    const _Input_clear = Input.clear;
+    Input.clear = function() {
+        _Input_clear.call(this);
+        rrExtra.held = {}; rrExtra.before = {}; rrExtra.fresh = {};
     };
     Game_Interpreter.prototype.rrKeyInput = function(variableId, keys, wait, timeVariableId) {
         if (wait) {

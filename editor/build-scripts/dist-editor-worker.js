@@ -465,8 +465,8 @@ async function acquireRuntime(platform, targetDir, pBase, pSpan, flat) {
 }
 
 // ── Archive creation ────────────────────────────────────────────────
-function normalizeArchiveTimestamps(root) {
-    const timestamp = new Date('2000-01-01T00:00:00.000Z');
+function normalizeArchiveTimestamps(root, when = new Date('2000-01-01T00:00:00.000Z')) {
+    const timestamp = when;
     const visit = target => {
         const stats = fs.lstatSync(target);
         if (stats.isDirectory()) {
@@ -550,22 +550,50 @@ function createNwPackage(sourceDir, destPath) {
  * A zip of `sourceDir` holding only its files: no entry per folder. Browser
  * storefronts count every entry against their cap (itch: 1000), folders
  * included, and unzipping makes the folders from the files' paths anyway.
+ *
+ * The editor's own files come first and the bundled project's last
+ * (`flatZipOrder`): a web panel's Extract that stops partway through a large
+ * archive (Virtualmin's, on the 720 MB 0.99.8.2 web zip) then leaves out some
+ * of the sample project, not the page's own css/, images/ and libs/, which
+ * the folder's order had put after the project.
  */
+/**
+ * When the web package's files say they last changed: the time of the commit it is built from. A web server sends
+ * that as Last-Modified (and builds its ETag on it); at one fixed date, 2000-01-01, every version's files looked
+ * decades old and unchanged, a browser that had been there kept serving its old copies (the 0.99.8.2 Shuttle
+ * missing from Open Road: Lake in a browser that had opened 0.99.7), and a changed file of the same size kept its
+ * ETag. Two builds of one commit still agree byte for byte.
+ */
+function webPackageTime() {
+    try {
+        const seconds = Number(execFileSync('git', ['log', '-1', '--format=%ct'], { cwd: appRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim());
+        if (seconds > 0) return new Date(seconds * 1000);
+    } catch (error) { /* not a checkout: the fixed date */ }
+    return new Date('2000-01-01T00:00:00.000Z');
+}
+
+function flatZipOrder(sourceDir) {
+    const files = walkWebFiles(sourceDir).filter(entry => entry.type === 'file').map(entry => entry.path);
+    const project = path => path === 'project' || path.startsWith('project/');
+    return files.filter(file => !project(file)).concat(files.filter(project));
+}
+
 function createFlatZip(sourceDir, destPath) {
     assertWindowsSafeNames(sourceDir);
     if (fs.existsSync(destPath)) fs.rmSync(destPath, { force: true });
-    normalizeArchiveTimestamps(sourceDir);
+    normalizeArchiveTimestamps(sourceDir, webPackageTime());
+    const order = flatZipOrder(sourceDir);
     if (process.platform === 'win32') {
         const list = destPath + '.files';
-        fs.writeFileSync(list, walkWebFiles(sourceDir).filter(entry => entry.type === 'file').map(entry => entry.path).join('\n') + '\n');
+        fs.writeFileSync(list, order.join('\n') + '\n');
         try {
             execFileSync('tar', ['-a', '-c', '-f', destPath, '-C', sourceDir, '--no-recursion', '-T', list], {
                 env: { ...process.env, TZ: 'UTC' }, stdio: 'pipe'
             });
         } finally { fs.rmSync(list, { force: true }); }
     } else {
-        execFileSync('zip', ['-qrXD', destPath, '.'], {
-            cwd: sourceDir, env: { ...process.env, TZ: 'UTC' }, stdio: 'pipe'
+        execFileSync('zip', ['-qXD', destPath, '-@'], {
+            cwd: sourceDir, env: { ...process.env, TZ: 'UTC' }, input: order.join('\n') + '\n', stdio: ['pipe', 'pipe', 'pipe']
         });
     }
 }
@@ -1114,6 +1142,16 @@ function buildWeb(stageRoot, stagingDir) {
         fs.copyFileSync(path.join(stageRoot, 'src', 'web', file), path.join(webRoot, 'web', file));
     }
     fs.copyFileSync(path.join(stageRoot, 'src', 'web', 'service-worker.js'), path.join(webRoot, 'service-worker.js'));
+    // An Apache host (the editor's own VPS) asks the browser to check every file with it on each visit: a new upload
+    // is seen at once, and an unchanged file answers 304 and is not downloaded again. Other hosts ignore the file;
+    // the service worker asks the same (service-worker.js).
+    fs.writeFileSync(path.join(webRoot, '.htaccess'), [
+        '# RPG Reactor Web: the browser checks each file with this server on every visit, so a new version is used at once.',
+        '<IfModule mod_headers.c>',
+        '    Header set Cache-Control "no-cache"',
+        '</IfModule>',
+        ''
+    ].join('\n'));
 
     let webHtml = sourceHtml.replace(scriptPattern, '');
     // Browsers cannot list the images directory; bake the available splash art into the page.

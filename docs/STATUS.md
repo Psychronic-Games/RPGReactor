@@ -1,13 +1,13 @@
 # Current status
 
-**0.99.8.2** is released (2026-12-03): see the [release notes](posts/release-notes-0.99.8.2.md) and [changelog](../CHANGELOG.md). Signed binaries and itch publication are separate; the last binary release is 0.99.2.
+**0.99.8.3** is in development since 2026-12-02. **0.99.8.2** is released (2026-12-03): see the [release notes](posts/release-notes-0.99.8.2.md) and [changelog](../CHANGELOG.md). Signed binaries and itch publication are separate; the last binary release is 0.99.2.
 
 ## Version and validation
 
 Each area keeps its latest check.
 
 - **Release:** [0.99.8.2](https://github.com/Psychronic-Games/RPGReactor/releases/tag/v0.99.8.2) is Latest source (2026-12-03). Native binaries: [release checklist](RELEASE-CHECKLIST.md).
-- **Runtime:** **0.99.8.2**, revision **20261202.3**, NW.js **0.120.0** (`nwjs-win`, `nwjs-linux` and, since 2026-11-29, `nwjs-mac`), PixiJS **8.22.0**, Three.js **0.187.0**; synced into all 16 bundled projects (2026-12-02).
+- **Runtime:** **0.99.8.3**, revision **20261202.4**, NW.js **0.120.0** (`nwjs-win`, `nwjs-linux` and, since 2026-11-29, `nwjs-mac`), PixiJS **8.22.0**, Three.js **0.187.0**; synced into all 17 bundled projects (2026-12-02).
 - **Legacy imports** (2026-10-29): timer/event logic, BMP/XYZ art, RTP discovery, nested assets and repeat imports refined; source gaps are reported. [Audit and limits](IMPORTING-LEGACY-PROJECTS.md#reliability-audit).
 - **Node suites, local** (2026-12-02, before the 0.99.8.2 cut): the whole suite, 10,479 passed, 12 skipped, none failed.
 - **Node suites, CI** (2026-12-03): main green on [run 47017617891](https://github.com/Psychronic-Games/RPGReactor/actions/runs/47017617891), the commit 0.99.8.2 was cut from.
