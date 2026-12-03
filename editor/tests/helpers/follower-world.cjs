@@ -71,6 +71,8 @@ function followerWorld({ runtime = runtimeRoot, without = [], width = 40, height
     for (const file of ['reactor_controls.js', 'reactor_physics.js', 'reactor_fight.js', 'reactor_fight_flow.js', 'reactor_fight_tactical.js']) {
         if (fs.existsSync(path.join(runtime, file))) vm.runInContext(read(file), ctx, { filename: file });
     }
+    // (As in fight-world.cjs: Wait ends a turn of the player's here; the facing step has tests of its own.)
+    if (ctx.ReactorFight) ctx.ReactorFight.CHOOSE_FACING = false;
     if (data) {
         const json = name => JSON.parse(fs.readFileSync(path.join(data, name), 'utf8'));
         for (const [name, file] of [['$dataActors', 'Actors.json'], ['$dataClasses', 'Classes.json'], ['$dataSkills', 'Skills.json'], ['$dataItems', 'Items.json'], ['$dataWeapons', 'Weapons.json'],

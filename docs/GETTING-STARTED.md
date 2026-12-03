@@ -50,6 +50,8 @@ Save as you go with **File > Save** (`Ctrl+S`).
 
 Double-click the event again to edit it; `Delete` removes a selected event.
 
+Events remember things in **switches** (on or off) and **variables** (numbers). Name them in **Database › Switches & Variables**: search by name or number, show only the named or the unused ones, and see every event, common event and troop that uses the one you pick, each a click away. Right-click an event command that names a switch or variable and choose **Go to Switch** or **Go to Variable** to open it there.
+
 ## 4. Set the starting position and playtest
 
 1. Open **Database > System 1**. For the **Player** start location, click the

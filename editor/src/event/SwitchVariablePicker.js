@@ -410,6 +410,19 @@ class SwitchVariablePicker {
         setMaxButton.className = 'set-max-btn rr-btn-secondary';
         setMaxButton.textContent = tt('Set Maximum...');
         footer.appendChild(status);
+        const app = window.reactor;
+        if (app?.databaseManager === this.databaseManager && typeof app.openDatabase === 'function') {
+            const editNames = document.createElement('button');
+            editNames.type = 'button';
+            editNames.className = 'rr-btn-secondary';
+            editNames.textContent = tt('Edit Names...');
+            editNames.addEventListener('click', () => {
+                const id = Number(listContainer.querySelector('.is-selected')?.dataset.id) || selectedId;
+                this.close();
+                app.openDatabase('switchVariableNames', { nameKind: this.type, select: id });
+            });
+            footer.appendChild(editNames);
+        }
         footer.appendChild(setMaxButton);
         container.appendChild(footer);
 
@@ -487,30 +500,29 @@ class SwitchVariablePicker {
         if (active && active.scrollIntoView) active.scrollIntoView({ block: 'nearest' });
     }
 
-    /**
-     * Show dialog to set maximum count
-     */
+    static async promptMaximum(type, currentMax, tt) {
+        const maximum = Math.max(5000, currentMax);
+        const valid = text => /^\d+$/.test(String(text).trim()) && Number(text) >= 1 && Number(text) <= maximum;
+        const input = await RRDialog.prompt(type === 'switch' ? tt('Maximum number of switches') : tt('Maximum number of variables'), {
+            title: tt('Set Maximum'),
+            value: String(currentMax),
+            validate: text => valid(text) ? '' : tt('Enter a whole number from 1 to {max}.').replace('{max}', maximum)
+        });
+        return valid(input) ? Number(input) : null;
+    }
+
+    static resizeNames(names, count) {
+        // Index zero is reserved; each retained name stays at its original ID.
+        return Array.from({ length: count + 1 }, (_, id) => names[id] || '');
+    }
+
     async showSetMaxDialog() {
         const tt = (text) => (typeof window !== 'undefined' && window.I18n) ? window.I18n.tText(text) : text;
         const systemData = this.databaseManager.getSystem() || {};
         const dataArray = this.type === 'switch' ? (systemData.switches || []) : (systemData.variables || []);
-        const currentMax = dataArray.length - 1;
         const renderedModal = this.modal;
-        const valid = text => {
-            const maxNum = parseInt(text);
-            return !isNaN(maxNum) && maxNum > 0 && maxNum <= 5000;
-        };
-
-        // The field starts on the current maximum.
-        const newMax = await RRDialog.prompt(this.type === 'switch' ? tt('Maximum number of switches') : tt('Maximum number of variables'), {
-            title: tt('Set Maximum'),
-            value: String(currentMax),
-            validate: text => (valid(text) ? '' : tt('Please enter a valid number between 1 and 5000.'))
-        });
-
-        // The answer is for the picker that asked.
-        if (newMax === null || this.modal !== renderedModal || !valid(newMax)) return;
-        this.setMaxCount(parseInt(newMax));
+        const newMax = await SwitchVariablePicker.promptMaximum(this.type, Math.max(0, dataArray.length - 1), tt);
+        if (newMax !== null && this.modal === renderedModal) await this.setMaxCount(newMax);
     }
 
     /**
@@ -526,29 +538,30 @@ class SwitchVariablePicker {
         if (!currentProject || !currentProject.path) return;
 
         const arrayKey = this.type === 'switch' ? 'switches' : 'variables';
-        const currentArray = systemData[arrayKey] || [];
-        const previousArray = currentArray.slice();
-        const newArray = new Array(maxCount + 1); // +1 because index 0 is unused
-
-        // Copy existing values
-        for (let i = 0; i < Math.min(currentArray.length, newArray.length); i++) {
-            newArray[i] = currentArray[i] || '';
+        const previousArray = systemData[arrayKey];
+        const newArray = SwitchVariablePicker.resizeNames(previousArray || [], maxCount);
+        const database = window.reactor?.databaseEditorUI;
+        if (database?.databaseManager === this.databaseManager) {
+            if (database._databaseSaveInFlight) return;
+            if (database._dataSnapshot) {
+                systemData[arrayKey] = newArray;
+                database._markDatabaseMutation();
+                window.dispatchEvent(new CustomEvent('rr-switch-variable-names-resized', { detail: arrayKey }));
+                this.updateModalContent(this.shownId || 1);
+                return;
+            }
         }
-
-        // Fill remaining with empty strings
-        for (let i = currentArray.length; i < newArray.length; i++) {
-            newArray[i] = '';
-        }
-
-        systemData[arrayKey] = newArray;
 
         // Save to System.json
+        systemData[arrayKey] = newArray;
         try {
-            await this.databaseManager.saveJSON(currentProject.path, 'System.json', systemData);
+            if (!await this.databaseManager.saveJSON(currentProject.path, 'System.json', systemData)) {
+                throw new Error('System.json');
+            }
             console.log(`Saved ${arrayKey} max count (${maxCount}) to System.json`);
         } catch (error) {
             const tt = (text) => (typeof window !== 'undefined' && window.I18n) ? window.I18n.tText(text) : text;
-            systemData[arrayKey] = previousArray;
+            if (systemData[arrayKey] === newArray) systemData[arrayKey] = previousArray;
             console.error(`Error saving System.json:`, error);
             await RRDialog.alert(`${tt('Failed to save changes to System.json:')} ${tt(error.message)}`, { title: tt('Set Maximum'), kind: 'error' });
         }

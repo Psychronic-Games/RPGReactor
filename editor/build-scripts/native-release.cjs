@@ -30,7 +30,8 @@ function updateMacMetadata(appBundle, version, bundleId = MACOS_BUNDLE_ID, displ
         ['CFBundleIdentifier', bundleId],
         ['CFBundleName', displayName],
         ['CFBundleDisplayName', displayName],
-        ['CFBundleShortVersionString', version],
+        // (Three numbers at most in the short version: a fourth, 0.99.8.1, is in the bundle version.)
+        ['CFBundleShortVersionString', String(version).split('.').slice(0, 3).join('.')],
         ['CFBundleVersion', version],
     ]) {
         plist = upsertPlistString(plist, key, value);

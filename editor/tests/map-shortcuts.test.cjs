@@ -127,23 +127,41 @@ test('keyboard zoom steps like the wheel, about the middle of the panel', () => 
     assert.equal(manager.zoomFromKeyboard('out'), true);
     assert.equal(manager.container.scale.x, 1);
     assert.equal(manager.zoomFromKeyboard('fit'), true);
-    assert.equal(manager.container.scale.x, manager.minimumZoomScale(800, 600), 'the whole map is in the panel');
+    assert.equal(manager.container.scale.x, manager.fitZoomScale(800, 600), 'the whole map is in the panel');
     assert.ok(25 * 48 * manager.container.scale.x <= 600);
+    assert.deepEqual([manager.container.x, manager.container.y], [0, 0], 'from the top-left corner');
     assert.equal(manager.zoomFromKeyboard('fit'), false, 'already there');
-    assert.equal(manager.zoomFromKeyboard('out'), false, 'never smaller than the whole map');
+    let outs = 0;
+    while (manager.zoomFromKeyboard('out')) outs++;
+    assert.ok(outs > 0, 'smaller than the whole map, with the panel round it');
+    assert.equal(manager.container.scale.x, 0.25, 'as far as a quarter');
     assert.equal(manager.zoomFromKeyboard('actual'), true);
     assert.equal(manager.container.scale.x, 1);
     assert.equal(manager.zoomFromKeyboard('sideways'), false);
-    assert.equal(zooms.length, 4, 'the zoom readout is told each time the scale changes');
+    assert.equal(zooms.length, 4 + outs, 'the zoom readout is told each time the scale changes');
 });
 
-test('100% on a map smaller than the panel stays at its fitted scale', () => {
+test('a small map opens fitted, and then its zoom is the author\'s: 100%, out past fit, kept when the window grows (issue 112)', () => {
     const { manager } = tilemap({ mapWidth: 5, mapHeight: 5 });
-    const fitted = manager.minimumZoomScale(800, 600);
-    manager.container.scale.set(fitted, fitted);
+    const fitted = manager.fitZoomScale(800, 600);
     assert.ok(fitted > 1);
+    assert.equal(manager.fitSmallMap(), true);
+    assert.equal(manager.container.scale.x, fitted, 'opens filling the panel');
     manager.zoomFromKeyboard('actual');
-    assert.equal(manager.container.scale.x, fitted, 'a small map never shrinks inside the panel');
+    assert.equal(manager.container.scale.x, 1, '100% is 100%');
+    manager.zoomFromKeyboard('out');
+    assert.ok(manager.container.scale.x < 1);
+    // The issue's example: a 12 by 10 map of 32-pixel tiles may be shown at 25% whatever the window's size.
+    manager.currentMap = { width: 12, height: 10 };
+    manager.TILE_SIZE = manager.TILE_WIDTH = manager.TILE_HEIGHT = 32;
+    for (const [width, height] of [[640, 320], [860, 400], [1200, 800], [1920, 1040]]) {
+        assert.equal(manager.minimumZoomScale(width, height), 0.25, `${width}x${height}`);
+    }
+    // A window resize leaves the zoom alone; only opening a map fits it.
+    const source = read('src/TilemapManager.js');
+    const resize = source.slice(source.indexOf('const onResize = () => {'), source.indexOf('window.__rrTilemapResizeHandler = () => {'));
+    assert.ok(resize.length > 0);
+    assert.doesNotMatch(resize, /fitSmallMap|scale\.set|container\.x = 0/);
 });
 
 test('the arrows scroll a tile at a time and stop at the map edge', () => {
@@ -199,7 +217,7 @@ test('Space pans only while the pointer is over the map', () => {
 test('a Space drag scrolls instead of painting', () => {
     const tilemapSource = read('src/TilemapManager.js'), editorSource = read('src/MapEditor.js');
     assert.match(tilemapSource, /const spacePan = this\.spacePanHeld === true && event\.data\.button === 0;/);
-    assert.match(tilemapSource, /\(\(event\.data\.button === 1 \|\| \(shiftPressed && !shiftClaimedByPainter\)\) && !shiftRightClaimed\) \|\| spacePan\) \{/);
+    assert.match(tilemapSource, /\(shiftPressed && !shiftClaimedByPainter\) \|\| spacePan\) \{/);
     assert.match(editorSource, /if \(this\.tilemapManager\.spacePanHeld\) return;/, 'the painter stands down for the drag');
 });
 

@@ -293,5 +293,24 @@ test('the land past the border and the steep ground are steps of the one history
 test('the editor loads the history and starts it again with each map', () => {
     const html = read('index.html'), main = read('src/main.js');
     assert.ok(html.indexOf('src/utils/MapHistory.js') > 0 && html.indexOf('src/utils/MapHistory.js') < html.indexOf('src/main.js'));
-    assert.match(main, /this\.registerMapHistory\(\);\n\s+this\.mapHistory\?\.mapChanged\(\);/);
+    assert.match(main, /this\.registerMapHistory\(\);[\s\S]{0,200}if \(this\.projectController\._keepMapHistory\) this\.mapHistory\?\.keepOnly\(\['tiles', 'events'\]\);\n\s+else this\.mapHistory\?\.mapChanged\(\);/,
+        'another map starts it empty; the same map opened again by a resize keeps the tiles\' and events\' steps');
+});
+
+test('a resize keeps the tiles\' and events\' steps in their order and drops every other tool\'s (issue 112)', () => {
+    const MapHistory = require(path.join(__dirname, '..', 'src', 'utils', 'MapHistory.js'));
+    const history = new MapHistory();
+    const tool = () => ({ undoStack: [], redoStack: [], undo() { this.redoStack.push(this.undoStack.pop()); }, redo() { this.undoStack.push(this.redoStack.pop()); } });
+    const tiles = tool(), events = tool(), builder = tool();
+    history.register('tiles', { object: tiles });
+    history.register('events', { object: events });
+    history.register('builder', { object: builder });
+    tiles.undoStack.push('t1'); builder.undoStack.push('b1'); events.undoStack.push('e1'); events.undoStack.push('e2');
+    history.undo();
+    history.keepOnly(['tiles', 'events']);
+    assert.deepEqual([...history.undoList], ['tiles', 'events']);
+    assert.deepEqual([...history.redoList], ['events']);
+    assert.deepEqual([builder.undoStack.length, builder.redoStack.length], [0, 0]);
+    assert.equal(history.undo(), true);
+    assert.equal(events.undoStack.length, 0, 'the event step taken last is undone first');
 });

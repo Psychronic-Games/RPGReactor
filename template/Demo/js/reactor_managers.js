@@ -2536,7 +2536,8 @@ AudioManager._releaseBgmSequenceBuffer = function(buffer, at, fade) {
     const natural = buffer._rrStartAt + (buffer._totalTime || 0) / (buffer._pitch || 1);
     if (span > 0 && at < natural) buffer.fadeOutAt(at, span);
     const cut = at + span;
-    if (cut < natural) buffer.stopAt(cut);
+    // A release written before (the palette's end) is replaced, whichever stops later: the last stop written wins.
+    if (cut < natural || buffer._rrReleaseAt !== undefined) buffer.stopAt(Math.min(cut, natural));
     buffer._rrReleaseAt = at;
     buffer._rrReleaseFade = span;
     buffer._rrReleaseEnd = Math.min(cut, natural);

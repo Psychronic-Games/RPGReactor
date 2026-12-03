@@ -2,6 +2,8 @@
 
 The full technical list, one file per release or labeled development checkpoint, newest first. The short version of each release is in the [root changelog](../CHANGELOG.md).
 
+- [0.99.8.2](changelog/0.99.8.2.md) - 2026-12-03
+- [0.99.8.1](changelog/0.99.8.1.md) - 2026-12-02
 - [0.99.8](changelog/0.99.8.md) - 2026-11-30
 - [0.99.7](changelog/0.99.7.md) - 2026-11-23
 - [0.99.6](changelog/0.99.6.md) - 2026-11-16

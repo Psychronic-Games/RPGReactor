@@ -3320,6 +3320,8 @@ Game_Enemy.prototype.rrPatternObject = function(action) {
  * are still in place; marked so a second boot cannot wrap twice.
  */
 Game_Enemy.installItemPatternShim = function() {
+    // With the feature off a plugin's methods stay exactly as it left them.
+    if (!Game_Enemy.prototype.rrItemsOn()) return false;
     let wrapped = false;
     const valid = Game_Enemy.prototype.isActionValid;
     if (typeof valid === "function" && !valid._rrEnemyItems) {

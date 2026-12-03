@@ -186,6 +186,7 @@
 
     /** The head's mask: toward its edge, the occlusion of the skin it lies on, so the baked shade carries across where the two meet. */
     function headFromBody(parts, ao, pack) {
+        swappedHeadFromBody(parts, ao, pack);
         const bodyAt = parts.findIndex(p => p.name === 'Body'), headAt = parts.findIndex(p => p.name === 'Head skin');
         if (!pack || bodyAt < 0 || headAt < 0 || !ao[bodyAt] || !ao[headAt] || !parts[headAt].edge) return;
         const at = new Map(), { offsets, vertices, weights } = parts[headAt].interpolation, under = ao[bodyAt], edge = parts[headAt].edge;
@@ -200,6 +201,24 @@
             if (parts[headAt].tone) ao[headAt][i] *= parts[headAt].tone[i];
             const inner = parts[headAt].lidWall ? parts[headAt].lidWall[i] : 0;
             if (inner) ao[headAt][i] *= inner === 2 ? 0.45 : 0.42;     // the lid's wall, and a nostril's dark
+        }
+    }
+
+    /**
+     * A head of its own (RRCharacterHeadSwap's, `seamShade`): near its edge, the shade of the body's skin at the ring it
+     * meets, fading to its own up the neck, so the join shows no step in the shade.
+     */
+    function swappedHeadFromBody(parts, ao, pack) {
+        const bodyAt = parts.findIndex(p => p.name === 'Body'), headAt = parts.findIndex(p => p.name === 'Head' && p.seamShade);
+        if (!pack || bodyAt < 0 || headAt < 0 || !ao[bodyAt] || !ao[headAt]) return;
+        const { offsets, vertices, weights, fade } = parts[headAt].seamShade, under = ao[bodyAt], own = ao[headAt], at = new Map();
+        if (offsets.length !== own.length + 1) return;
+        pack.body.source.forEach((v, i) => { if (!at.has(v)) at.set(v, i); });
+        for (let i = 0; i < own.length; i++) {
+            if (!(fade[i] > 0)) continue;
+            let sum = 0, weight = 0;
+            for (let j = offsets[i]; j < offsets[i + 1]; j++) { const k = at.get(vertices[j]); if (k !== undefined && k < under.length && weights[j] > 0) { sum += under[k] * weights[j]; weight += weights[j]; } }
+            if (weight > 0) own[i] += (sum / weight - own[i]) * fade[i];
         }
     }
 

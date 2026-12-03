@@ -235,8 +235,9 @@ class RPGReactor {
             if (this.mapEditor) {
                 this.mapEditor.setupMapInteraction();
 
-                // Clear undo history when loading a new map
-                this.mapEditor.clearUndoHistory();
+                // Clear undo history when loading a new map (not when a resize of this map, or its undo, reopens it:
+                // the resize is a step of the history then, ProjectController.recordMapResizeStep).
+                if (!this.projectController._keepMapHistory) this.mapEditor.clearUndoHistory();
             }
 
             // Initialize event manager
@@ -312,7 +313,9 @@ class RPGReactor {
 
             // One undo history across the map's tools; another map starts it empty.
             this.registerMapHistory();
-            this.mapHistory?.mapChanged();
+            // A resize of this map, or its undo, opens it again: the tiles' and events' steps stay (the resize is one of them).
+            if (this.projectController._keepMapHistory) this.mapHistory?.keepOnly(['tiles', 'events']);
+            else this.mapHistory?.mapChanged();
 
             // The card that edits a selected event's 3D model in place.
             if (!this.eventModelPanel && typeof EventModelPanel !== 'undefined') {
@@ -338,8 +341,8 @@ class RPGReactor {
                     this.uiManager.updateUndoRedoButtons(canUndo, canRedo);
                 };
 
-                // Clear undo history when loading a new map
-                this.eventManager.clearUndoHistory();
+                // Clear undo history when loading a new map (as for the map editor's, above)
+                if (!this.projectController._keepMapHistory) this.eventManager.clearUndoHistory();
             }
 
             // Set up zoom change callback

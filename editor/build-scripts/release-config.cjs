@@ -14,7 +14,7 @@ const TARGETS = Object.freeze({
 
 function normalizeVersion(value) {
     const version = String(value || '').replace(/^v/, '');
-    if (!/^\d+\.\d+\.\d+$/.test(version)) {
+    if (!/^\d+\.\d+\.\d+(?:\.\d+)?$/.test(version)) {
         throw new Error(`Invalid release version: ${value || '(missing)'}`);
     }
     return version;

@@ -735,7 +735,7 @@ class DatabaseCommonEventEditor {
                     ECL.replaceChoiceStructure(event.list, idx, commands);
                     refreshList();
                 }
-            });
+            }, { beforeStore: commands => (isCurrent() ? this._getFormatter().confirmLostChoices(event.list, idx, commands) : true) });
             return;
         }
 

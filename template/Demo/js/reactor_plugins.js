@@ -5,7 +5,7 @@ var $plugins =
 [
     {
         "name": "GALV_CharacterFramesMZ",
-        "status": true,
+        "status": false,
         "description": "Enables map character sheets to have more frames per character.",
         "parameters": {
             "fSpeedMod": "f * 0.8",

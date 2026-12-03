@@ -18,9 +18,11 @@ class ShowChoicesCommandEditor {
      * Show editor for a choices command
      * @param {object} command - The command to edit (or null for new)
      * @param {function} callback - Callback when done editing
+     * @param {{ beforeStore?: function }} [options] - `beforeStore(commands)` resolves false to keep the dialog open
      */
-    show(command, callback) {
+    show(command, callback, options = {}) {
         this.callback = callback;
+        this.beforeStore = typeof options.beforeStore === 'function' ? options.beforeStore : null;
 
         if (command && command.code === 102) {
             this.parseCommand(command);
@@ -379,11 +381,20 @@ class ShowChoicesCommandEditor {
             return null;
         }
 
-        // -2 is Branch and -1 Disallow. The interpreter reads a cancel past the
-        // last choice as Branch, so one pointing at a dropped choice becomes
-        // Disallow; a default past the end becomes Choice 1.
-        const cancelType = this.cancelType >= filteredChoices.length ? -1 : this.cancelType;
-        const defaultType = this.defaultType >= filteredChoices.length ? 0 : this.defaultType;
+        // -2 is Branch and -1 Disallow. A cancel or default naming a choice past
+        // the last one with text is refused with the reason, never changed to
+        // something the author did not pick (the interpreter would read such a
+        // cancel as Branch).
+        const past = [];
+        if (this.cancelType >= filteredChoices.length) past.push('When Cancel names a choice that has no text.');
+        if (this.defaultType >= filteredChoices.length) past.push('Default names a choice that has no text.');
+        if (past.length) {
+            const tt = text => window.I18n ? window.I18n.tText(text) : text;
+            RRDialog.alert(past.map(tt).join('\n'), { title: tt('Show Choices'), kind: 'warning' });
+            return null;
+        }
+        const cancelType = this.cancelType;
+        const defaultType = this.defaultType;
         const branchOnCancel = cancelType === -2;
 
         // Every branch marker sits at the header's indent (the interpreter
@@ -411,11 +422,19 @@ class ShowChoicesCommandEditor {
     /**
      * Save and return commands
      */
-    save() {
+    async save() {
+        if (this._storing) return;
         if (this.callback) {
             const commands = this.buildCommands();
             // Refused (no choice with text, after the warning): the dialog stays open with what was typed.
             if (!commands) return;
+            // Asked first (a branch that goes would take its commands): no keeps the dialog open.
+            if (this.beforeStore) {
+                this._storing = true;
+                let go;
+                try { go = await this.beforeStore(commands); } finally { this._storing = false; }
+                if (!go) return;
+            }
             this.callback(commands);
         }
         this.close();

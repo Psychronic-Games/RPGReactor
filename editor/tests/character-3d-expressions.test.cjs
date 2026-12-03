@@ -262,8 +262,11 @@ test('the saved GLB carries every expression and viseme as a named, sparse morph
     delete split.json.images; delete split.json.textures;
     const again = R.buildGlbTemplate(split.json, new Uint8Array(packed), '');
     let a = null, b = null;
-    object.traverse(o => { if (!a && o.isMesh && o.morphTargetInfluences) a = o; });
-    again.traverse(o => { if (!b && o.isMesh && o.morphTargetInfluences) b = o; });
+    // (The first mesh with at least four shapes, and the same one, by its place among the meshes with shapes, in the
+    // packed copy.)
+    const shaped = root => { const l = []; root.traverse(o => { if (o.isMesh && o.morphTargetInfluences) l.push(o); }); return l; };
+    const A = shaped(object), Bm = shaped(again), at = A.findIndex(o => (o.geometry.morphAttributes.position || []).length > 3);
+    a = A[at]; b = Bm[at];
     const unpacked = b.geometry.morphAttributes.position[3].array, original = a.geometry.morphAttributes.position[3].array;
     assert.equal(unpacked.length, original.length);
     assert.equal(original.findIndex((value, i) => unpacked[i] !== value), -1, 'the packed worker copy preserves morph bytes');

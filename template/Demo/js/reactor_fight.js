@@ -1923,14 +1923,17 @@
                 const ratingMax = Math.max(...list.map(a => a.rating));
                 const ratingZero = ratingMax - 3;
                 const chosen = battler.selectAction(list.filter(a => a.rating > ratingZero), ratingZero);
-                skill = chosen ? $dataSkills[chosen.skillId] : null;
+                // A row naming an item (Enemy Items) is that item, used from the enemy's own stock.
+                skill = chosen ? (battler.rrPatternObject ? battler.rrPatternObject(chosen) : $dataSkills[chosen.skillId]) : null;
             }
         } else {
             const usable = battler.usableSkills().filter(s => s.id !== battler.attackSkillId() && s.damage && s.damage.type === 1);
             if (usable.length && Math.random() < 0.3) skill = usable[Math.floor(Math.random() * usable.length)];
         }
-        if (skill && battler.canUse(skill)) action.setSkill(skill.id);
-        else action.setAttack();
+        if (skill && battler.canUse(skill)) {
+            if (DataManager.isItem(skill)) action.setItem(skill.id);
+            else action.setSkill(skill.id);
+        } else action.setAttack();
         return action;
     };
 
@@ -2315,7 +2318,7 @@
     F.TERMS = {
         wait: "Wait", endTurn: "End Turn", auto: "Auto", overwatch: "Overwatch",
         // A unit and a vehicle: getting on one beside it, and getting off.
-        mount: "Mount", dismount: "Dismount", whyNoRoom: "No room to get off here",
+        mount: "Mount", dismount: "Dismount", whyNoRoom: "No room to get off here", whyNoTurn: "No room to turn that way",
         // The grapple, as a command, and what the hint line says of it.
         grapple: "Grapple", tipGrapple: "%1: next place to grapple to", tipGrappleMove: "%1 or a teal tile: grapple",
         // The goal in full (the battle menu, a change of goal), and as the HUD's line counts it down.
@@ -2339,7 +2342,7 @@
         tipAuto: "Battle menu: Auto plays the turn",
         tipMove: "Where to move: %1", tipStay: "%1 on its own tile: stay", tipBack: "%1: back", tipUnit: "%1: back to the unit", tipLevel: "%1: the tile's next level", tipFly: "%1: fly higher or lower",
         tipThreat: "%1: show enemy reach",
-        tipFace: "%1 %2: turn the unit", tipUndo: "%1: undo the move", tipWait: "Wait ends this unit's turn",
+        tipFace: "%1 %2: turn the unit", tipFaceEnd: "Pick a facing, then %1", tipUndo: "%1: undo the move", tipWait: "Wait ends this unit's turn",
         tipTarget: "Choose a target: %1", tipNextTarget: "%1: next target", tipHurry: "Hold %1 to hurry",
         orClick: "%1 or click", orRightClick: "%1 or right-click",
         // Why a command is grayed (commandReason): a HUD writes these words unless its own node has others.

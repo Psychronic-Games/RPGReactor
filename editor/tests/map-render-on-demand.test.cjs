@@ -397,7 +397,7 @@ test('the flat prop preview idles while its props and the lights on them are sti
         const Preview = require('../src/utils/ModelPropsPreview2D.js');
         global.document = { hidden: false };
         let poses = 0;
-        global.MapEditor3D = class { animateModels() { poses++; } };
+        global.MapEditor3D = class { poseModels() { poses++; } };
         global.THREE = { Vector3: class { project() { return this; } } };
         global.RREventPreviewModels = { texturesDecoded: () => true, revision: 0 };
         global.Reactor3D = {};

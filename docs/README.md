@@ -6,6 +6,9 @@ Guides for authoring with the engine, the current verified state, and maintainer
 
 - [Getting started](GETTING-STARTED.md): a first map, a talking character and a playtest, in short steps.
 - [0.99.4 itch.io devlog](https://psychronic.itch.io/rpg-reactor/devlog/1746509/rpg-reactor-0994-released): published announcement; [Markdown copy](posts/itch-devlog-0.99.4.md) and [plain text](posts/itch-devlog-0.99.4-plain.txt).
+- 0.99.8.2 itch.io devlog (0.99.8 to 0.99.8.2), drafted and not posted: [Markdown](posts/itch-devlog-0.99.8.2.md) and [plain text](posts/itch-devlog-0.99.8.2-plain.txt).
+- [0.99.8.2 release notes](posts/release-notes-0.99.8.2.md): a facing step and side and back damage in Tactical battles, Switches & Variables in the Database, long curly hair, battles begun aboard the Shuttle.
+- [0.99.8.1 release notes](posts/release-notes-0.99.8.1.md): copy, cut and paste on the map, turned tiles, random mode, Tiled exchange, enemies carrying items, music palettes.
 - [0.99.8 release notes](posts/release-notes-0.99.8.md): new human faces, flying vehicles and space, dogfights, aircraft and decks in Tactical battles, planets in the Prop Builder.
 - [0.99.7 release notes](posts/release-notes-0.99.7.md): 2D structures, the Steam Workshop in the Forge, Steam achievements, editor plugins.
 - 0.99.6 itch.io devlog, drafted and not posted: [Markdown](posts/itch-devlog-0.99.6.md) and [plain text](posts/itch-devlog-0.99.6-plain.txt).
@@ -27,6 +30,7 @@ Guides for authoring with the engine, the current verified state, and maintainer
 - [Vehicles](AUTHORING.md#authoring-vehicles): database types, event setup, classes and equipment, map travel and engine sound; [ride the Demo motorcycle](AUTHORING.md#riding-the-demo-motorcycle).
 - [Rigging a 3D model](RIGGING-MODELS.md): templates, hand markers, placing markers precisely, what the runtime reads.
 - [3D Character Builder](CHARACTER-BUILDER.md): shaping a human with sliders in the Forge and saving it as a rigged model.
+- [How a Forge character is put together](CHARACTER-ASSEMBLY.md): the body as a fixed map; replacements, attachments and rigid pieces.
 - [Character quality coverage](CHARACTER-QUALITY.md) and [Claude continuation tracker](CLAUDE-QUALITY-TRACKER.md): catalog/slider sweeps, inherited agent issues, reproduced fixes, validation evidence and remaining appearance limits.
 - [3D Prop Builder](PROP-BUILDER.md): flags and hanging banners in the wind, props made from a picture, frames, swords, firearms and wearables, saved as models.
 - [Human face handoff](HUMAN-FACE-HANDOFF.md): the unfinished default human faces, how they are built and what remains.

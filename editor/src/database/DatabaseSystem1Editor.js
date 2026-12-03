@@ -559,6 +559,11 @@ class DatabaseSystem1Editor {
         'db.battles.heightMost': 'Most extra reach',
         'db.battles.heightTiles': 'tiles',
         'db.battles.heightHint': 'A shot from higher ground reaches further. A weapon or skill can set its own in its Combat card.',
+        'db.battles.flankSide': 'Hit from the side',
+        'db.battles.flankBack': 'Hit from behind',
+        'db.battles.flankUnit': '% of the damage',
+        'db.battles.flankHint': 'A blow on a unit\'s side or back deals this much. A unit faces the way it last moved or was turned.',
+        'db.battles.chooseFacing': 'Choose which way a unit faces as its turn ends',
         'db.battles.revive': 'The fallen get up after a win',
         'db.battles.setup': 'Save and open Battle Setup',
         'db.battles.setupNoMap': 'Open a map first.'
@@ -762,6 +767,19 @@ class DatabaseSystem1Editor {
         return { levels: Math.max(1, Math.min(10, levels)), most: Math.max(0, Math.min(50, most)) };
     }
 
+    /**
+     * What a blow from the side and from behind deals, in percent of its damage: the stored `reactorBattle.flank`
+     * (`{ side, back }`, times the damage) as the game reads it (0.5 to 5), else the game's own (120 % and 150 %).
+     */
+    static flank(battle) {
+        const held = battle && typeof battle === 'object' && battle.flank && typeof battle.flank === 'object' ? battle.flank : {};
+        const percent = (value, fallback) => {
+            const number = Number(value);
+            return Number.isFinite(number) ? Math.round(Math.max(0.5, Math.min(5, number)) * 100) : fallback;
+        };
+        return { side: percent(held.side, 120), back: percent(held.back, 150) };
+    }
+
     /** A stored `reactorBattle.partySize` as the game reads it: 1 to 99, or 0 for none. */
     static storedPartySize(system) {
         const size = Math.floor(Number(system && system.reactorBattle && system.reactorBattle.partySize) || 0);
@@ -903,6 +921,7 @@ class DatabaseSystem1Editor {
         const word = source => (Object.hasOwn(E.TEXT, source) ? keyed(source) : lit(source));
         const battle = system.reactorBattle || {};
         const height = E.heightReach(battle);
+        const flank = E.flank(battle);
         const mode = E.modeName(battle.mode) || 'classic';
         const used = this.battleModesInUse(mode);
         const tactical = used.has('tactical') ? '' : ' hidden', onMap = used.size ? '' : ' hidden';
@@ -960,6 +979,22 @@ class DatabaseSystem1Editor {
                     <span${keyed('db.battles.heightTiles')}</span>
                 </span>
                 <div class="system-battle-mode-hint" data-tactical${tactical}${keyed('db.battles.heightHint')}</div>
+                <label for="system-battle-flank-side" data-tactical${tactical}${keyed('db.battles.flankSide')}</label>
+                <span class="system-battle-inline" data-tactical${tactical}>
+                    <input type="number" id="system-battle-flank-side" class="database-field-value system-battle-flank-side" min="50" max="500" step="5" value="${flank.side}">
+                    <span${keyed('db.battles.flankUnit')}</span>
+                </span>
+                <label for="system-battle-flank-back" data-tactical${tactical}${keyed('db.battles.flankBack')}</label>
+                <span class="system-battle-inline" data-tactical${tactical}>
+                    <input type="number" id="system-battle-flank-back" class="database-field-value system-battle-flank-back" min="50" max="500" step="5" value="${flank.back}">
+                    <span${keyed('db.battles.flankUnit')}</span>
+                </span>
+                <div class="system-battle-mode-hint" data-tactical${tactical}${keyed('db.battles.flankHint')}</div>
+                <span data-tactical${tactical}></span>
+                <label class="system-battle-check" data-tactical${tactical}>
+                    <input type="checkbox" class="system-battle-facing" ${battle.chooseFacing !== false ? 'checked' : ''}>
+                    <span${keyed('db.battles.chooseFacing')}</span>
+                </label>
                 <div class="system-battle-group" data-on-map${onMap}${lit('Battles on the Map')}</div>
                 <span data-on-map${onMap}></span>
                 <label class="system-battle-check" data-on-map${onMap}>
@@ -990,7 +1025,7 @@ class DatabaseSystem1Editor {
             touched();
         });
         for (const selector of ['.system-battle-mode', '.system-battle-turns', '.system-battle-view', '.system-battle-cinematic', '.system-battle-slowmo', '.system-battle-pace', '.system-battle-revive',
-            '.system-battle-height-levels', '.system-battle-height-most']) {
+            '.system-battle-height-levels', '.system-battle-height-most', '.system-battle-flank-side', '.system-battle-flank-back', '.system-battle-facing']) {
             find(selector)?.addEventListener('change', () => {
                 this.writeBattleMode(container, system);
                 if (selector === '.system-battle-mode') this.refreshBattleRows(container);
@@ -1068,14 +1103,21 @@ class DatabaseSystem1Editor {
         };
         const height = { levels: number('.system-battle-height-levels', 1, 10, 2), most: number('.system-battle-height-most', 0, 50, 3) };
         const ownHeight = height.levels !== 2 || height.most !== 3;
+        // A blow from the side and from behind, in percent: stored (times the damage) only when not the game's own 120 and 150.
+        const flank = { side: number('.system-battle-flank-side', 50, 500, 120), back: number('.system-battle-flank-back', 50, 500, 150) };
+        const ownFlank = flank.side !== 120 || flank.back !== 150;
+        // Choosing which way a unit faces as its turn ends: stored only when the project turns it off.
+        const chooseFacing = container.querySelector('.system-battle-facing')?.checked !== false;
         // Those who fell in a battle won on the map get up unless the game keeps them down.
         const revive = container.querySelector('.system-battle-revive')?.checked !== false;
-        // The card owns mode, turns, view, cinematic, pace, heightReach and reviveAfterBattle; whatever else is there (terms, a stored partySize, hand-written keys) is kept.
+        // The card owns mode, turns, view, cinematic, pace, heightReach, flank, chooseFacing and reviveAfterBattle; whatever else is there (terms, a stored partySize, hand-written keys) is kept.
         const battle = Object.assign({}, system.reactorBattle || {}, { mode, turns });
         if (view) battle.view = view; else delete battle.view;
         if (cinematic) battle.cinematic = cinematic; else delete battle.cinematic;
         if (pace) battle.pace = pace; else delete battle.pace;
         if (ownHeight) battle.heightReach = height; else delete battle.heightReach;
+        if (ownFlank) battle.flank = { side: flank.side / 100, back: flank.back / 100 }; else delete battle.flank;
+        if (chooseFacing) delete battle.chooseFacing; else battle.chooseFacing = false;
         if (revive) delete battle.reviveAfterBattle; else battle.reviveAfterBattle = false;
         const plain = mode === 'classic' && turns === 'team' && Object.keys(battle).every(key => key === 'mode' || key === 'turns');
         if (plain) delete system.reactorBattle; else system.reactorBattle = battle;

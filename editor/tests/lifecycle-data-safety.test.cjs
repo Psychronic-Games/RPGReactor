@@ -380,7 +380,7 @@ test('TilemapManager ignores a stale map load that completes after a newer map',
     const rendered = [];
     manager.createTilemapContainer = () => { manager.container = { x: 0, y: 0 }; };
     manager.renderMap = () => rendered.push(manager.currentMap.id);
-    manager.applyMinScaleClamp = () => {};
+    manager.fitSmallMap = () => {};
     manager.applyViewportCrop = () => {};
     manager.updateCanvasWrapperSize = () => {};
     manager.updateScrollbars = () => {};

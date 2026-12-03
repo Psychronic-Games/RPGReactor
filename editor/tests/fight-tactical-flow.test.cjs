@@ -486,6 +486,8 @@ function windowed(options = {}) {
         Scene_Options = function Scene_Options() {};
     `, w);
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../../runtime/reactor_fight_tactical.js'), 'utf8'), w, { filename: 'reactor_fight_tactical.js' });
+    // (As in fight-world.cjs: Wait ends the turn here; the facing step has its own test.)
+    w.ReactorFight.CHOOSE_FACING = false;
     // The battle menu is its own file, loaded after the driver it stands on.
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../../runtime/reactor_fight_menu.js'), 'utf8'), w, { filename: 'reactor_fight_menu.js' });
     w.ConfigManager.save = () => {};

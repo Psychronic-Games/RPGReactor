@@ -1,4 +1,5 @@
 'use strict';
+delete globalThis.RR_DEFAULT_PICTURES;   // full-size pictures: smaller ones are painted without helpers
 // Forge › 3D Character Builder: the outfit's picture and the shoes' are painted on helper threads where a build may wait
 // for them (src/forge/HelperThreads.js; the live build's worker): the outfit chart by chart, the shoes in bands of rows.
 // They are the same pictures, to the byte, as one thread paints. (Helpers are off under node --test: turned on here, two.)

@@ -2980,6 +2980,13 @@ class EventCommandList {
             { label: 'Copy As Text', action: () => this.copyAsText(page) },
             { label: 'Copy As HTML', action: () => this.copyAsHTML(page) }
         ];
+        // The switches and variables the command names: each opens the Database's Switches & Variables page on it
+        // (its name, and every other place it is used).
+        const goTo = this.selectedIndices.length === 1 ? EventCommandList.switchVariableLinks(page?.list?.[this.selectedIndices[0]]) : [];
+        if (goTo.length) {
+            menuItems.push({ label: '—', divider: true });
+            for (const link of goTo) menuItems.push({ label: link.label, raw: true, action: () => window.reactor?.openDatabase?.('switchVariableNames', { select: link.id, nameKind: link.kind }) });
+        }
 
         menuItems.forEach(item => {
             if (item.divider) {
@@ -2988,7 +2995,7 @@ class EventCommandList {
                 menu.appendChild(divider);
             } else {
                 const menuItem = document.createElement('div');
-                menuItem.textContent = window.I18n ? window.I18n.tText(item.label) : item.label;
+                menuItem.textContent = item.raw || !window.I18n ? item.label : window.I18n.tText(item.label);
                 menuItem.style.cssText = `
                     padding: 6px 12px;
                     cursor: ${item.disabled ? 'not-allowed' : 'pointer'};
@@ -3028,6 +3035,33 @@ class EventCommandList {
             }
         };
         setTimeout(() => document.addEventListener('click', closeMenu), 100);
+    }
+
+    /**
+     * "Go to Switch 0001: Door Open" for each switch and variable one command names (RRSwitchVariableUses.commandRefs),
+     * the first six; a Control Switches range names its first and last.
+     */
+    static switchVariableLinks(command) {
+        const uses = typeof window !== 'undefined' ? window.RRSwitchVariableUses : null;
+        if (!command || !uses) return [];
+        const p = command.parameters || [];
+        let refs = uses.commandRefs(command.code, p);
+        if ((command.code === 121 || command.code === 122) && p[0] !== p[1]) {
+            const kind = command.code === 121 ? 'switch' : 'variable';
+            refs = [[kind, Math.min(p[0], p[1])], [kind, Math.max(p[0], p[1])]];
+            if (command.code === 122 && p[3] === 1) refs.push(['variable', p[4]]);
+            refs = refs.filter(([, id]) => Number.isInteger(id) && id > 0);
+        }
+        const system = window.reactor?.databaseManager?.getSystem?.() || {};
+        const tt = text => (window.I18n ? window.I18n.tText(text) : text);
+        const seen = new Set(), out = [];
+        for (const [kind, id] of refs) {
+            if (seen.has(`${kind}${id}`) || out.length >= 6) continue;
+            seen.add(`${kind}${id}`);
+            const name = (kind === 'switch' ? system.switches : system.variables)?.[id] || '';
+            out.push({ kind, id, label: `${tt(kind === 'switch' ? 'Go to Switch' : 'Go to Variable')} ${String(id).padStart(4, '0')}${name ? `: ${name}` : ''}` });
+        }
+        return out;
     }
 
     /** At the pointer, kept inside the window: a row near the bottom still reaches Paste and Delete. */
@@ -3328,6 +3362,45 @@ class EventCommandList {
         const rows = { 601: 'If Win', 602: 'If Escape', 603: 'If Lose' };
         return RRDialog.confirm(EventCommandList.lostBranchWords(lost, code => this._commandName(rows[code]), t),
             { title: this._commandName(list[index].code === 301 ? 'Battle Processing' : 'Start Battle on Map'), ok: t('Delete'), danger: true });
+    }
+
+    /**
+     * The branches an edit of the Show Choices at `index` would take with
+     * their commands: choices past the new count (bodies follow choice order)
+     * and When Cancel when `commands` no longer has it.
+     * `[{ code, label, count }]`, `label` the choice's text (402 only).
+     */
+    static lostChoiceBranches(list, index, commands) {
+        if (list?.[index]?.code !== 102) return [];
+        const { branches } = EventCommandList.collectBranchStructure(list, index, [402, 403], 404, false);
+        const block = EventCommandList.commandBlock(commands);
+        const base = block.length ? (block[0].indent || 0) : 0;
+        const choicesNow = block.filter(command => command.code === 402 && (command.indent || 0) === base).length;
+        const cancelNow = block.some(command => command.code === 403 && (command.indent || 0) === base);
+        const lost = [];
+        let choice = 0;
+        for (const branch of branches) {
+            const count = branch.body.filter(command => command.code !== 0).length;
+            if (branch.marker.code === 402) {
+                if (choice++ >= choicesNow && count > 0) lost.push({ code: 402, label: String(branch.marker.parameters?.[1] ?? ''), count });
+            } else if (branch.marker.code === 403 && !cancelNow && count > 0) {
+                lost.push({ code: 403, label: '', count });
+            }
+        }
+        return lost;
+    }
+
+    /** Asked before an edit of the Show Choices at `index` is stored, when a branch it drops holds commands. */
+    confirmLostChoices(list, index, commands) {
+        const lost = EventCommandList.lostChoiceBranches(list, index, commands);
+        if (lost.length === 0) return Promise.resolve(true);
+        if (typeof RRDialog === 'undefined') return Promise.resolve(false);
+        const i18n = typeof window !== 'undefined' ? window.I18n : null;
+        const t = (text, params) => (i18n ? (params ? i18n.formatText(text, params) : i18n.tText(text))
+            : String(text).replace(/\{(\w+)\}/g, (token, key) => (params && key in params ? String(params[key]) : token)));
+        const name = branch => (branch.code === 403 ? this._commandName('When Cancel') : `${this._commandName('When')} [${branch.label}]`);
+        return RRDialog.confirm(t('The commands under {branches} will be deleted.', { branches: lost.map(name).join(', ') }),
+            { title: this._commandName('Show Choices'), ok: t('Delete'), danger: true });
     }
 
     /**
@@ -4410,7 +4483,7 @@ class EventCommandList {
                     EventCommandList.replaceChoiceStructure(page.list, index, commands);
                     this.refreshCommandList(page, pageIndex);
                 }
-            });
+            }, { beforeStore: commands => this.confirmLostChoices(page.list, index, commands) });
             return;
         }
 

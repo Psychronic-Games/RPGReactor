@@ -84,7 +84,7 @@ test('lights on a stationary model keep flickering without repainting its textur
     const saved = keys.map(key => global[key]);
     try {
         global.document = { hidden: false };
-        global.MapEditor3D = class { animateModels() {} };
+        global.MapEditor3D = class { poseModels() {} };
         global.THREE = { Vector3: class { constructor() { this.x = this.y = 0; } project() { return this; } } };
         global.RREventPreviewModels = { texturesDecoded: () => true };
         const frames = [];
@@ -362,4 +362,17 @@ test('a prop painted while a part sat out the draw is painted again until nothin
     } finally {
         if (hadReactor) global.Reactor3D = previous; else delete global.Reactor3D;
     }
+});
+
+test('the 2D preview borrows only the 3D view\'s posing, which calls no other method of its own', () => {
+    // (2026-12-02: it borrowed animateModels, which calls this.poseModels and this.updateEffectPlays; on the preview
+    // they do not exist, it threw on every frame, the map's ticker stopped and a zoom left the canvas unpainted.)
+    const fsLocal = require('node:fs'), pathLocal = require('node:path');
+    const preview = fsLocal.readFileSync(pathLocal.join(__dirname, '../src/utils/ModelPropsPreview2D.js'), 'utf8');
+    const view = fsLocal.readFileSync(pathLocal.join(__dirname, '../src/MapEditor3D.js'), 'utf8');
+    assert.match(preview, /MapEditor3D\.prototype\.poseModels\.call\(this, now\)/);
+    assert.doesNotMatch(preview, /MapEditor3D\.prototype\.animateModels/);
+    const start = view.indexOf('\n    poseModels(now) {'), end = view.indexOf('\n    }\n', start);
+    assert.ok(start > 0 && end > start);
+    assert.doesNotMatch(view.slice(start, end), /this\.\w+\(/, 'poseModels calls nothing of this');
 });

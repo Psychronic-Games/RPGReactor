@@ -189,14 +189,14 @@ class MapEditor {
         return selectedTiles[h % selectedTiles.length];
     }
 
-    /** The tile a shape lays at cell (x, y): the pick's own pattern, or one of the pick at random. */
-    patternTileAt(selectedTiles, patternMinX, patternMinY, patternX, patternY, x, y) {
+    /** The tile a shape lays at cell (x, y): the pick's own pattern (`brushPattern`, turned as the brush is), or one of the pick at random. */
+    patternTileAt(selectedTiles, pattern, patternX, patternY, x, y) {
         if (this.paintsAtRandom(selectedTiles)) return this.randomTileAt(selectedTiles, x, y);
-        return selectedTiles.find(t => (t.x - patternMinX) === patternX && (t.y - patternMinY) === patternY);
+        return pattern.at(patternX, patternY);
     }
 
     /**
-     * Shift + right-drag: what was just picked up is lifted out of the map. The area's tiles, shadows and
+     * Ctrl+X after a right-drag pick (copyPickedArea): the picked area is lifted out of the map. Its tiles, shadows and
      * regions are cleared, the autotiles around it reshaped and the wall shadows redone, as one edit.
      */
     cutMapArea(start, end) {
@@ -279,6 +279,21 @@ class MapEditor {
         let maxX = minX, maxY = minY;
         for (const t of selectedTiles) { if (t.x > maxX) maxX = t.x; if (t.y > maxY) maxY = t.y; }
         return RRTileTransforms.placeCell(bits, ox, oy, maxX - minX + 1, maxY - minY + 1);
+    }
+
+    /** The palette pick as the brush lays it, turned or not: its size and the pick's tile at each cell (or none). */
+    brushPattern(selectedTiles) {
+        let minX = Infinity, minY = Infinity;
+        for (const t of selectedTiles) { if (t.x < minX) minX = t.x; if (t.y < minY) minY = t.y; }
+        const cells = new Map();
+        let width = 0, height = 0;
+        for (const t of selectedTiles) {
+            const o = this.brushOffset(t, selectedTiles, minX, minY);
+            cells.set(o.x + ',' + o.y, t);
+            if (o.x + 1 > width) width = o.x + 1;
+            if (o.y + 1 > height) height = o.y + 1;
+        }
+        return { width, height, at: (x, y) => cells.get(x + ',' + y) };
     }
 
     /** The ordinary tiles the palette brush holds, and its orientation: what a paint step lays down. */
@@ -542,6 +557,7 @@ class MapEditor {
 
     clearMapStamp() {
         this.mapStamp = null;
+        this.lastPick = null;
         this.mapSampleDrag = null;
         if (this._mapStampPreviewTexture) {
             try { this._mapStampPreviewTexture.destroy(true); } catch (error) {}
@@ -651,16 +667,9 @@ class MapEditor {
 
     finishMapSampling() {
         if (!this.mapSampleDrag || !this.tilemapManager.currentMap) return;
-        const { start, current, cut } = this.mapSampleDrag;
+        const { start, current } = this.mapSampleDrag;
         this.mapSampleDrag = null;
         this.clearPreview();
-
-        // Shift + right-drag: copy the area, then lift it out of the map.
-        if (cut) {
-            this.activateMapStamp(this.captureMapStamp(this.tilemapManager.currentMap, start, current));
-            this.cutMapArea(start, current);
-            return;
-        }
 
         // Picking a single autotile takes the kind for ordinary painting, and
         // remembers the exact piece for Shift-painting, as RPG Maker's own
@@ -671,8 +680,34 @@ class MapEditor {
             return;
         }
 
-        this.activateMapStamp(this.captureMapStamp(
-            this.tilemapManager.currentMap, start, current));
+        const map = this.tilemapManager.currentMap;
+        this.activateMapStamp(this.captureMapStamp(map, start, current));
+        // Where the area in hand came from, for Ctrl+X (copyPickedArea).
+        if (this.mapStamp) this.lastPick = { map, start, current };
+    }
+
+    /**
+     * Ctrl+C and Ctrl+X on the flat map, with an area in hand from a right-drag pick: it goes on the tile
+     * clipboard, which is kept when other tiles are picked and when another map is opened. Ctrl+X also lifts
+     * the area out of the map (`cutMapArea`, one edit for Undo), once. The area stays in hand to be laid.
+     * Returns whether there was an area in hand.
+     */
+    copyPickedArea(cut = false) {
+        if (!this.mapStamp) return false;
+        MapEditor.tileClipboard = JSON.parse(JSON.stringify(this.mapStamp));
+        const pick = this.lastPick, map = this.tilemapManager?.currentMap;
+        if (cut && pick && map && pick.map === map) {
+            this.lastPick = null;
+            this.cutMapArea(pick.start, pick.current);
+        }
+        return true;
+    }
+
+    /** Ctrl+V on the flat map: the tile clipboard in hand again, shown under the pointer until a click lays it. */
+    pasteTileClipboard() {
+        if (!MapEditor.tileClipboard || !this.tilemapManager?.currentMap) return false;
+        this.activateMapStamp(JSON.parse(JSON.stringify(MapEditor.tileClipboard)));
+        return true;
     }
 
     /**
@@ -1119,8 +1154,7 @@ class MapEditor {
      * and, once saved, writes a corrupt Map###.json. Discard stale snapshots
      * rather than trusting them.
      */
-    isUndoSnapshotValid(snapshot) {
-        const map = this.tilemapManager && this.tilemapManager.currentMap;
+    isUndoSnapshotValid(snapshot, map = this.tilemapManager && this.tilemapManager.currentMap) {
         if (!map) return false;
         // A props snapshot is the map's own list, any map: it is checked by its map id.
         if (snapshot && snapshot.kind === 'props') return snapshot.mapId === map.id;
@@ -1228,9 +1262,44 @@ class MapEditor {
 
     dropStaleUndoStates() {
         const before = this.undoStack.length + this.redoStack.length;
-        this.undoStack = this.undoStack.filter(state => this.isUndoSnapshotValid(state));
-        this.redoStack = this.redoStack.filter(state => this.isUndoSnapshotValid(state));
+        this.undoStack = this.validUndoStates(this.undoStack);
+        this.redoStack = this.validUndoStates(this.redoStack);
         return before !== this.undoStack.length + this.redoStack.length;
+    }
+
+    /**
+     * The entries of a history that fit the map they would be put back on. A resize step (kind 'resize') is
+     * kept, and the entries beneath it are checked against its `below` size, the size they were made at:
+     * a map resized and the resize undone gets its earlier strokes back.
+     */
+    validUndoStates(stack) {
+        const map = this.tilemapManager && this.tilemapManager.currentMap;
+        if (!map) return [];
+        let size = map;
+        const kept = [];
+        for (let i = stack.length - 1; i >= 0; i--) {
+            const state = stack[i];
+            if (state && state.kind === 'resize') {
+                kept.push(state);
+                size = { id: map.id, width: state.below.width, height: state.below.height };
+            } else if (this.isUndoSnapshotValid(state, size)) {
+                kept.push(state);
+            }
+        }
+        return kept.reverse();
+    }
+
+    /** Who puts a resized map back: the project controller (this editor is made without one). */
+    resizeStepper() {
+        return this.projectController || (typeof window !== 'undefined' ? window.reactor?.projectController : null) || null;
+    }
+
+    /** A Map Properties resize, as one step of this history (see ProjectController.recordMapResizeStep). */
+    pushResizeStep(entry) {
+        this.undoStack.push(entry);
+        this.redoStack = [];
+        this.trimMapHistory(this.undoStack);
+        this.notifyUndoStateChange();
     }
 
     /** The props tab's edits share this history: a snapshot of the map's prop list before a change. */
@@ -1250,6 +1319,13 @@ class MapEditor {
     undo() {
         if (this.dropStaleUndoStates()) this.notifyUndoStateChange();
         if (this.undoStack.length === 0) return;
+
+        // A resize puts the whole map back as it was, events and 3D included.
+        if (this.undoStack[this.undoStack.length - 1]?.kind === 'resize') {
+            const stepper = this.resizeStepper();
+            if (stepper?.stepMapResize) stepper.stepMapResize(this.undoStack.pop(), 'undo', this);
+            return;
+        }
 
         if (this.undoStack[this.undoStack.length - 1]?.kind === 'props') {
             const entry = this.undoStack.pop();
@@ -1314,6 +1390,11 @@ class MapEditor {
 
     redo() {
         if (this.dropStaleUndoStates()) this.notifyUndoStateChange();
+        if (this.redoStack[this.redoStack.length - 1]?.kind === 'resize') {
+            const stepper = this.resizeStepper();
+            if (stepper?.stepMapResize) stepper.stepMapResize(this.redoStack.pop(), 'redo', this);
+            return;
+        }
         if (this.redoStack[this.redoStack.length - 1]?.kind === 'props') {
             const entry = this.redoStack.pop();
             const manager = this.propsManager();
@@ -1438,9 +1519,6 @@ class MapEditor {
 
         this._shiftAutotilePaintClaim = event => this.claimsShiftAutotilePaint(event);
         this.tilemapManager.shouldBypassShiftPanning = this._shiftAutotilePaintClaim;
-        // Shift + right-drag is ours (cut while copying), not a pan, while the map is being painted.
-        this._shiftRightClaim = () => this.enabled === true;
-        this.tilemapManager.claimsShiftRightDrag = this._shiftRightClaim;
 
         // Remove only OUR previous listeners. A blanket off('pointerdown')
         // strips EVERY listener for the event — including TilemapManager's
@@ -1485,9 +1563,7 @@ class MapEditor {
             this.hideTilePreview();
             this.mapSampleDrag = {
                 start: { x: tile.x, y: tile.y },
-                current: { x: tile.x, y: tile.y },
-                // Shift held: the area is lifted out (cut), not just copied.
-                cut: Boolean(event.data.originalEvent?.shiftKey)
+                current: { x: tile.x, y: tile.y }
             };
             this.showMapSampleSelection(this.mapSampleDrag.start, this.mapSampleDrag.current);
         });
@@ -2331,12 +2407,10 @@ class MapEditor {
         }
 
         // Calculate the pattern dimensions
-        const patternMinX = Math.min(...selectedTiles.map(t => t.x));
-        const patternMaxX = Math.max(...selectedTiles.map(t => t.x));
-        const patternMinY = Math.min(...selectedTiles.map(t => t.y));
-        const patternMaxY = Math.max(...selectedTiles.map(t => t.y));
-        const patternWidth = patternMaxX - patternMinX + 1;
-        const patternHeight = patternMaxY - patternMinY + 1;
+        // The pick laid out as the brush is turned (X, Y, Z), as the pencil lays it.
+        const pattern = this.brushPattern(selectedTiles);
+        const patternWidth = pattern.width;
+        const patternHeight = pattern.height;
 
         // PERFORMANCE: Track all painted positions for batch autotile update and incremental rendering
         const paintedPositions = [];
@@ -2362,7 +2436,7 @@ class MapEditor {
                 const patternY = (y - minY) % patternHeight;
 
                 // Find the tile at this position in the pattern
-                const tile = this.patternTileAt(selectedTiles, patternMinX, patternMinY, patternX, patternY, x, y);
+                const tile = this.patternTileAt(selectedTiles, pattern, patternX, patternY, x, y);
 
                 if (tile) {
                     // PERFORMANCE: Skip autotile updates during batch operation
@@ -2536,12 +2610,10 @@ class MapEditor {
         }
 
         // Calculate the pattern dimensions
-        const patternMinX = Math.min(...selectedTiles.map(t => t.x));
-        const patternMaxX = Math.max(...selectedTiles.map(t => t.x));
-        const patternMinY = Math.min(...selectedTiles.map(t => t.y));
-        const patternMaxY = Math.max(...selectedTiles.map(t => t.y));
-        const patternWidth = patternMaxX - patternMinX + 1;
-        const patternHeight = patternMaxY - patternMinY + 1;
+        // The pick laid out as the brush is turned (X, Y, Z), as the pencil lays it.
+        const pattern = this.brushPattern(selectedTiles);
+        const patternWidth = pattern.width;
+        const patternHeight = pattern.height;
 
         // PERFORMANCE: Track all painted positions for batch autotile update and incremental rendering
         const paintedPositions = [];
@@ -2567,7 +2639,7 @@ class MapEditor {
                     const patternY = (y - minY) % patternHeight;
 
                     // Find the tile at this position in the pattern
-                    const tile = this.patternTileAt(selectedTiles, patternMinX, patternMinY, patternX, patternY, x, y);
+                    const tile = this.patternTileAt(selectedTiles, pattern, patternX, patternY, x, y);
 
                     if (tile) {
                         // PERFORMANCE: Skip autotile updates during batch operation
@@ -2986,12 +3058,10 @@ class MapEditor {
             try {
                 const selectedTiles = this.tilesetPaletteViewer.selectedTiles;
                 if (selectedTiles && selectedTiles.length > 0) {
-                    const patternMinX = Math.min(...selectedTiles.map(t => t.x));
-                    const patternMaxX = Math.max(...selectedTiles.map(t => t.x));
-                    const patternMinY = Math.min(...selectedTiles.map(t => t.y));
-                    const patternMaxY = Math.max(...selectedTiles.map(t => t.y));
-                    const patternWidth = patternMaxX - patternMinX + 1;
-                    const patternHeight = patternMaxY - patternMinY + 1;
+                    // The pick laid out as the brush is turned (X, Y, Z), as the pencil lays it.
+                    const pattern = this.brushPattern(selectedTiles);
+                    const patternWidth = pattern.width;
+                    const patternHeight = pattern.height;
                     const currentLayer = this.tilesetPaletteViewer.currentLayer;
 
                     // Build preview pattern map for autotile shape calculation
@@ -3008,7 +3078,7 @@ class MapEditor {
                             const patternX = (x - minX) % patternWidth;
                             const patternY = (y - minY) % patternHeight;
 
-                            const tile = this.patternTileAt(selectedTiles, patternMinX, patternMinY, patternX, patternY, x, y);
+                            const tile = this.patternTileAt(selectedTiles, pattern, patternX, patternY, x, y);
 
                             if (tile) {
                                 this.drawPreviewTile(x, y, tile, currentLayer, previewPattern);
@@ -3075,12 +3145,10 @@ class MapEditor {
             try {
                 const selectedTiles = this.tilesetPaletteViewer.selectedTiles;
                 if (selectedTiles && selectedTiles.length > 0) {
-                    const patternMinX = Math.min(...selectedTiles.map(t => t.x));
-                    const patternMaxX = Math.max(...selectedTiles.map(t => t.x));
-                    const patternMinY = Math.min(...selectedTiles.map(t => t.y));
-                    const patternMaxY = Math.max(...selectedTiles.map(t => t.y));
-                    const patternWidth = patternMaxX - patternMinX + 1;
-                    const patternHeight = patternMaxY - patternMinY + 1;
+                    // The pick laid out as the brush is turned (X, Y, Z), as the pencil lays it.
+                    const pattern = this.brushPattern(selectedTiles);
+                    const patternWidth = pattern.width;
+                    const patternHeight = pattern.height;
                     const currentLayer = this.tilesetPaletteViewer.currentLayer;
 
                     const { minX, maxX, minY, maxY } = shape;
@@ -3103,7 +3171,7 @@ class MapEditor {
                                 const patternX = (x - minX) % patternWidth;
                                 const patternY = (y - minY) % patternHeight;
 
-                                const tile = this.patternTileAt(selectedTiles, patternMinX, patternMinY, patternX, patternY, x, y);
+                                const tile = this.patternTileAt(selectedTiles, pattern, patternX, patternY, x, y);
 
                                 if (tile) {
                                     this.drawPreviewTile(x, y, tile, currentLayer, previewPattern);
@@ -4981,9 +5049,6 @@ class MapEditor {
         if (this.tilemapManager?.shouldBypassShiftPanning === this._shiftAutotilePaintClaim) {
             this.tilemapManager.shouldBypassShiftPanning = null;
         }
-        if (this.tilemapManager?.claimsShiftRightDrag === this._shiftRightClaim) {
-            this.tilemapManager.claimsShiftRightDrag = null;
-        }
     }
 }
 
@@ -5081,3 +5146,6 @@ class MapEditor {
 if (typeof module !== 'undefined' && module.exports) {
     module.exports = MapEditor;
 }
+
+// The tile clipboard (Ctrl+C / Ctrl+X after a right-drag pick), shared by every map of the session.
+MapEditor.tileClipboard = null;

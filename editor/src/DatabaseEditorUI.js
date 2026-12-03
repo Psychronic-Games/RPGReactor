@@ -544,7 +544,7 @@ class DatabaseEditorUI {
         }
 
         if (viewer) {
-            viewer.classList.remove('active');
+            viewer.classList.remove('active', 'rr-database-from-picker');
         }
         if (typeof RRDatabaseWindow !== 'undefined') RRDatabaseWindow.hidePopout();
     }
@@ -836,7 +836,7 @@ class DatabaseEditorUI {
      * Open database viewer for a specific type; `select` is the id of the
      * record a list page opens on instead of the one last selected there.
      */
-    openDatabase(type, { select } = {}) {
+    openDatabase(type, { select, nameKind, kind } = {}) {
         if (this._databaseSaveInFlight) return;
         if (!this.currentProject) {
             RRDialog.alert(this._t('alert.loadProjectFirst'), { title: this._t('menu.database'), kind: 'warning' });
@@ -845,7 +845,7 @@ class DatabaseEditorUI {
         // Leaving the 3D Models page with unsaved work on it asks first, then opens the section.
         const models = this.reactor3dEditor && this.reactor3dEditor._detail ? this.reactor3dEditor : null;
         if (models && models.hasPending && models.hasPending()) {
-            models.settlePending().then(go => { if (go) this.openDatabase(type, { select }); });
+            models.settlePending().then(go => { if (go) this.openDatabase(type, { select, nameKind, kind }); });
             return;
         }
         models?.flushAutosaves?.();
@@ -971,6 +971,17 @@ class DatabaseEditorUI {
                 const { detailEl } = this.prepareDatabaseSection('system1', this._dbTitle('system1', 'System 1'), { showListPanel: false });
 
                 this.system1Editor.showSystem1Detail(detailEl);
+                this.refreshDatabaseSections();
+                return;
+            }
+            case 'switchVariableNames': {
+                const { detailEl, viewer } = this.prepareDatabaseSection(type, this._dbTitle('switchVariableNames', 'Switches & Variables'), { showListPanel: false });
+                if (nameKind) {
+                    viewer?.classList.add('rr-database-from-picker');
+                    window.RRDatabaseWindow?.raise();
+                }
+                // (`kind` opens a tab without the picker's raise: Global Search's switch and variable results.)
+                DatabaseSwitchVariableNames.show(detailEl, this, nameKind || kind, select);
                 this.refreshDatabaseSections();
                 return;
             }
@@ -2215,7 +2226,7 @@ class DatabaseEditorUI {
                 { name: 'Tilesets', type: 'tilesets' }, { name: '3D Models', type: 'reactor3d' },
                 { name: 'Structures', type: 'structures' }, { name: 'Vehicles', type: 'vehicles' }] },
             { name: 'Events and Interfaces', pages: [
-                { name: 'Common Events', type: 'commonEvents' }, { name: 'Quests', type: 'quests', feature: 'quests' },
+                { name: 'Common Events', type: 'commonEvents' }, { name: 'Switches & Variables', type: 'switchVariableNames' }, { name: 'Quests', type: 'quests', feature: 'quests' },
                 { name: 'User Interfaces', type: 'userInterfaces' }, { name: 'Music Sequences', type: 'musicSequences' }] },
             { name: 'System', pages: [
                 { name: 'System 1', type: 'system1' }, { name: 'System 2', type: 'system2' }, { name: 'Types', type: 'types' },
@@ -4251,7 +4262,7 @@ class DatabaseEditorUI {
      */
     static BATTLE_WORDS = {
         wait: 'Wait', endTurn: 'End Turn', auto: 'Auto', overwatch: 'Overwatch',
-        mount: 'Mount', dismount: 'Dismount', whyNoRoom: 'No room to get off here',
+        mount: 'Mount', dismount: 'Dismount', whyNoRoom: 'No room to get off here', whyNoTurn: 'No room to turn that way',
         grapple: 'Grapple', tipGrapple: '%1: next place to grapple to', tipGrappleMove: '%1 or a teal tile: grapple',
         goalDefeatAll: 'Defeat all enemies', goalSurvive: 'Survive %1 turns', goalDefeatUnit: 'Defeat %1', goal: 'Complete the objective',
         goalEnemiesLeft: 'Enemies left: %1', goalSurviveLeft: 'Survive: %1 turns left', goalSurviveLast: 'Survive: last turn', goalChanged: 'New goal: %1',
@@ -4268,7 +4279,7 @@ class DatabaseEditorUI {
         tipAuto: 'Battle menu: Auto plays the turn',
         tipMove: 'Where to move: %1', tipStay: '%1 on its own tile: stay', tipBack: '%1: back', tipUnit: '%1: back to the unit', tipLevel: "%1: the tile's next level", tipFly: '%1: fly higher or lower',
         tipThreat: '%1: show enemy reach',
-        tipFace: '%1 %2: turn the unit', tipUndo: '%1: undo the move', tipWait: "Wait ends this unit's turn",
+        tipFace: '%1 %2: turn the unit', tipFaceEnd: 'Pick a facing, then %1', tipUndo: '%1: undo the move', tipWait: "Wait ends this unit's turn",
         tipTarget: 'Choose a target: %1', tipNextTarget: '%1: next target', tipHurry: 'Hold %1 to hurry',
         orClick: '%1 or click', orRightClick: '%1 or right-click',
         whyNoReach: 'Nobody in reach', whyAttack: 'Cannot attack', whySkill: 'No skill to use', whyItem: 'No item to use', whyCost: 'Not enough %1',

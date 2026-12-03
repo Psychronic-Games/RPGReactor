@@ -354,6 +354,46 @@ test('an event clone carries its 3D model sidecar entry through every operation'
     assert.equal(manager.currentMap.reactor3d, undefined, 'no sidecar appears from nowhere');
 });
 
+test('a cut event pasted back on its own map keeps its number, so commands that name it still find it', async () => {
+    const EventManager = loadEventManager();
+    const fresh = (mapId, events) => {
+        const manager = Object.create(EventManager.prototype);
+        manager.currentMap = { id: mapId, width: 20, height: 15, events };
+        manager.undoStack = []; manager.redoStack = []; manager.maxUndoSteps = 50;
+        manager.notifyUndoStateChange = () => {}; manager.renderEvents = () => {};
+        manager.selectEvent = event => { manager.selectedEvent = event; };
+        return manager;
+    };
+    const route = { code: 205, indent: 0, parameters: [5, { list: [{ code: 0, parameters: [] }] }] };
+    const caller = { id: 1, name: 'Caller', x: 1, y: 1, pages: [{ list: [route] }] };
+    const door = { id: 5, name: 'Door', x: 5, y: 5, pages: [{}] };
+    const manager = fresh(3, [null, caller, null, null, null, door]);
+
+    manager.cutEvent(door);
+    await manager.pasteEvent(7, 7);
+    assert.equal(manager.selectedEvent.id, 5, 'a move, not a clone: #2 to #4 are free and not taken');
+    assert.equal(manager.currentMap.events[5].x, 7);
+    assert.equal(manager.currentMap.events[route.parameters[0]].name, 'Door', 'the route still names the door');
+
+    // A copy is a new event: the lowest free number.
+    manager.copyEvent(manager.currentMap.events[5]);
+    await manager.pasteEvent(9, 9);
+    assert.equal(manager.selectedEvent.id, 2);
+
+    // Its number taken in the meantime: the cut takes the next free one.
+    manager.cutEvent(manager.currentMap.events[5]);
+    manager.currentMap.events[5] = { id: 5, name: 'Newer', x: 3, y: 3, pages: [{}] };
+    await manager.pasteEvent(11, 11);
+    assert.equal(manager.selectedEvent.id, 3);
+
+    // Pasted on another map, a cut is a new event there.
+    const other = fresh(4, [null, { id: 1, name: 'A', x: 0, y: 0, pages: [{}] }]);
+    manager.cutEvent(manager.currentMap.events[3]);
+    other.clipboard = manager.clipboard; other.clipboardFrom = manager.clipboardFrom;
+    await other.pasteEvent(2, 2);
+    assert.equal(other.selectedEvent.id, 2);
+});
+
 test('entering Event mode closes map media editing before installing event pointer handlers', () => {
     const calls=[], EventManager=loadEventManager();
     EventManager.prototype.setupEventEditorModal=()=>{};

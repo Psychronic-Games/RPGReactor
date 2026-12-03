@@ -258,7 +258,7 @@ test('a plugin that replaces the passage check outright still sees turned tiles 
     context.$dataMap = { rrTileFlips: { '3,4,3': TT.flipH(0) } };
     assert.deepEqual(blocked(), [4], 'the plugin\'s own check, handed the turned flags');
     assert.equal(calls, 8, 'and it is the plugin\'s check that answers, every time');
-    assert.match(read('runtime/reactor_scenes.js'), /Game_Battler\.installSlipElementShim\(\);\s*\n\s*\/\/[^\n]*\n\s*Game_Map\.installTurnedTileShim\(\);/,
+    assert.match(read('runtime/reactor_scenes.js'), /Game_Battler\.installSlipElementShim\(\);[\s\S]{0,400}?Game_Map\.installTurnedTileShim\(\);/,
         'installed in Scene_Boot.start, after every plugin has loaded');
     for (const file of ['runtime/reactor_fight_flow.js', 'runtime/reactor_ui.js']) {
         assert.match(read(file), /Game_Map\.installTurnedTileShim\(\)/, `${file}: the boot paths that skip the stock start install it too`);
@@ -352,6 +352,18 @@ test('a turned block of palette tiles is laid out turned', () => {
     editor.transformBrush('flipH');
     editor.transformBrush('rotateCW');
     assert.deepEqual(offsets(), ['0,0', '0,1', '0,2'], 'turned clockwise: the row runs down');
+});
+
+test('the rectangle, circle and fill tools lay a turned block as the pencil does', () => {
+    const map = makeMap(6, 6);
+    const { editor, palette } = makeEditor(map, [9, 10, 11]);
+    const laid = () => { const p = editor.brushPattern(palette.selectedTiles); return { size: [p.width, p.height], cells: [0, 1, 2].map(i => palette.selectedTiles.indexOf(p.at(...(p.width > 1 ? [i, 0] : [0, i])))) }; };
+    assert.deepEqual(laid(), { size: [3, 1], cells: [0, 1, 2] });
+    editor.transformBrush('flipH');
+    assert.deepEqual(laid(), { size: [3, 1], cells: [2, 1, 0] }, 'mirrored');
+    editor.transformBrush('flipH');
+    editor.transformBrush('rotateCW');
+    assert.deepEqual(laid(), { size: [1, 3], cells: [0, 1, 2] }, 'turned: one column, three rows');
 });
 
 test('a paint step gives the brush\'s orientation to the tile it laid, and only to it', () => {

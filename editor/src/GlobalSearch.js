@@ -896,12 +896,10 @@
                 return true;
             }
             case 'switch':
-            case 'variable': {
-                if (typeof SwitchVariablePicker === 'undefined') return false;
-                const picker = new SwitchVariablePicker(search.db(), search.pc());
-                picker.show(target.kind, target.id, () => {});
+            case 'variable':
+                // The Database's Switches & Variables page, on that number: its name and where it is used.
+                app.openDatabase('switchVariableNames', { select: target.id, kind: target.kind });
                 return true;
-            }
             case 'plugin': {
                 if (!app.showPluginManager) return false;
                 app.showPluginManager();

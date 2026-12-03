@@ -38,7 +38,7 @@ const STANDING = /^## Where things stand/;
 /** The newest released version and its date, from the root changelog index. */
 function latestRelease(root = repoRoot) {
     const index = fs.readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8');
-    const match = index.match(/^- \[(\d+\.\d+\.\d+)\]\([^)]+\) - (\d{4}-\d{2}-\d{2})$/m);
+    const match = index.match(/^- \[(\d+\.\d+\.\d+(?:\.\d+)?)\]\([^)]+\) - (\d{4}-\d{2}-\d{2})$/m);
     if (!match) throw new Error('CHANGELOG.md names no released version');
     return { version: match[1], date: match[2] };
 }

@@ -216,7 +216,7 @@ test('navigation: each kind of result goes where the editor already opens it', a
     };
     const commonEditor = { currentEvent: { id: 3 }, selectedCommandIndices: [], renderCommandList() { calls.push(['renderCommon']); } };
     const app = {
-        openDatabase(type, options) { calls.push(['openDatabase', type, options && options.select]); },
+        openDatabase(type, options) { calls.push(options && options.kind ? ['openDatabase', type, options.select, options.kind] : ['openDatabase', type, options && options.select]); },
         databaseEditorUI: { commonEventEditor: commonEditor },
         forgeManager: { openTool(id) { calls.push(['forge', id]); } },
         pluginManager: { plugins: [{ name: 'A' }, { name: 'RR_Quest' }], selectPluginFromEvent(i) { calls.push(['plugin', i]); } },
@@ -259,7 +259,8 @@ test('navigation: each kind of result goes where the editor already opens it', a
     await navigate(search, { kind: 'plugin', name: 'RR_Quest' });
     await navigate(search, { kind: 'forge', id: 'prop-builder' });
     await navigate(search, { kind: 'databasePage', type: 'system1' });
-    assert.deepEqual(calls, [['picker', 'switch', 12], ['picker', 'variable', 3], ['showPlugins'], ['plugin', 1],
+    // A switch or a variable opens the Database's Switches & Variables page on it (its name and where it is used).
+    assert.deepEqual(calls, [['openDatabase', 'switchVariableNames', 12, 'switch'], ['openDatabase', 'switchVariableNames', 3, 'variable'], ['showPlugins'], ['plugin', 1],
         ['forge', 'prop-builder'], ['openDatabase', 'system1', undefined]]);
 
     // A 3D model: the page is told the model, then opened.

@@ -700,10 +700,23 @@ class ProjectController {
      * new name into a folder the author picks, and the copy opens in its
      * place (its lock taken, this one's released).
      */
+    /**
+     * File › Save Project As…: the name and place are asked first; the project is copied as it was last saved,
+     * the unsaved changes are written into the copy, and the copy opens. The original is never written: it
+     * stays as it was last saved (issue 112; before, a Save at the start wrote it, even when the place was then
+     * cancelled).
+     */
     async saveProjectAs() {
         if (!this.projectLoaded || !this.currentProject?.path || typeof nw === 'undefined' || this._savingProjectAs) return;
-        if (!await this.confirmUnsavedChanges()) return;
         const title = this._tt('Save Project As');
+        // The event window's edits not yet applied are asked about first: Apply puts them in the map, and so in the copy.
+        const eventEditor = this.eventManager?.eventEditor;
+        if (eventEditor?.closeForMapChange && !await eventEditor.closeForMapChange({ ask: true })) return;
+        // A structure open in its workshop saves into this project's records, not into a copy.
+        if (this.tilemapManager?.currentMap?.rrWorkshop && this.hasUnsavedChanges('map')) {
+            await RRDialog.alert(this._tt('Save or close the structure being edited, then choose Save Project As again.'), { title: title, kind: 'warning' });
+            return;
+        }
         const path = require('path');
         const sourcePath = this.currentProject.path;
         const choice = await this.uiManager.showNewProjectDialog({
@@ -722,8 +735,10 @@ class ProjectController {
         this._savingProjectAs = true;
         const body = typeof document !== 'undefined' ? document.body : null;
         if (body) body.style.cursor = 'progress';
+        let carried = true;
         try {
             await this.projectManager.copyProjectTo(sourcePath, targetPath, choice.name);
+            if (this.hasUnsavedChanges()) carried = await this.writeUnsavedChangesInto(targetPath, choice.name);
         } catch (error) {
             console.error('Save As failed:', error);
             await RRDialog.alert(`${this._tt('The project could not be copied.')}\n\n${error.message || error}`, { title: title, kind: 'error' });
@@ -732,7 +747,55 @@ class ProjectController {
             this._savingProjectAs = false;
             if (body) body.style.cursor = '';
         }
+        if (!carried) {
+            // The copy holds the project as last saved; the changes are still here, unsaved, and this project stays open.
+            await RRDialog.alert(`${this._tt('The copy was made, but the unsaved changes could not be written into it. They are still open here, not saved.')}\n\n${targetPath}`, { title: title, kind: 'error' });
+            return;
+        }
         await this.openProjectAtPath(targetPath);
+    }
+
+    /**
+     * Save As: what is not yet saved (the open map, the database, the project and its map list, the plugin
+     * list) is written into the copy at `targetPath`, never into this project. Every saved-state baseline is
+     * put back afterwards, so if the copy is not opened this project still shows its changes as unsaved.
+     * Resolves true when all of it was written.
+     */
+    async writeUnsavedChangesInto(targetPath, name) {
+        const tilemap = this.tilemapManager;
+        const plugins = typeof window !== 'undefined' ? window.reactor?.pluginManager : null;
+        const before = {
+            project: this.savedProjectState, mapInfos: this.savedMapInfosState,
+            database: this.databaseManager?.savedState ? { ...this.databaseManager.savedState } : null,
+            map: tilemap?.savedMapState, mapSidecar: tilemap?.savedSidecarState,
+            plugins: plugins ? plugins._pluginsBaseline : undefined
+        };
+        try {
+            if (tilemap?.currentMap && tilemap.isMapDirty?.()) {
+                // The map writer is synchronous: its project folder is the copy's for this one call.
+                const own = tilemap.projectPath;
+                let saved = false;
+                tilemap.projectPath = targetPath;
+                try { saved = tilemap.saveMap() === true; } finally { tilemap.projectPath = own; }
+                if (!saved) return false;
+            }
+            if (this.databaseManager?.isDirty?.() && !await this.databaseManager.saveAllData(targetPath)) return false;
+            if (this.isProjectDirty() && !await this.projectManager.saveProject({ ...this.currentProject, path: targetPath, name })) return false;
+            if (plugins?.isDirty?.() && !plugins.writeListInto?.(targetPath)) return false;
+            return true;
+        } catch (error) {
+            console.error('Save As could not write the unsaved changes into the copy:', error);
+            return false;
+        } finally {
+            this.savedProjectState = before.project;
+            this.savedMapInfosState = before.mapInfos;
+            if (before.database) this.databaseManager.savedState = before.database;
+            if (tilemap) {
+                tilemap.savedMapState = before.map;
+                tilemap.savedSidecarState = before.mapSidecar;
+            }
+            if (plugins && before.plugins !== undefined) plugins._pluginsBaseline = before.plugins;
+        }
     }
 
     /** File › Import Project…: an RPG Maker 2000/2003 project becomes a new Reactor project, then opens. */
@@ -3566,7 +3629,13 @@ class ProjectController {
             if (this.tilemapManager && this.tilemapManager.currentMap && this.tilemapManager.currentMap.id === mapData.id) {
 
                 if (dimensionsChanged || tilesetChanged) {
-                    await this.loadMap(mapData.id, { forceReload: true, skipDirtyCheck: true });
+                    const resizeStep = dimensionsChanged ? this._pendingResizeStep : null;
+                    this._pendingResizeStep = null;
+                    this._keepMapHistory = !!resizeStep;
+                    let reloaded = false;
+                    try { reloaded = await this.loadMap(mapData.id, { forceReload: true, skipDirtyCheck: true }); } finally { this._keepMapHistory = false; }
+                    if (resizeStep && reloaded) this.recordMapResizeStep(resizeStep);
+                    else if (resizeStep) { this.mapEditor?.clearUndoHistory?.(); this.eventManager?.clearUndoHistory?.(); }
                 } else {
                     // Just re-render parallax to reflect changes
                     await this.tilemapManager.renderParallax();
@@ -4039,7 +4108,8 @@ class ProjectController {
                 lines.push(`  - ${this._t('mapResize.andMore', { count: analysis.eventsLost.length - 10 })}`);
             }
         }
-        lines.push('', this._t('mapResize.cannotUndo'));
+        // Not "cannot be undone": the resize is an Undo step of the open map (recordMapResizeStep).
+        lines.push('', this._t('mapResize.continue'));
         return lines.join('\n');
     }
 
@@ -4085,6 +4155,10 @@ class ProjectController {
         const anchor = this.getSelectedMapResizeAnchor();
         const analysis = this.analyzeMapResize(sourceMap, newWidth, newHeight, anchor);
         const { offsetX, offsetY } = analysis;
+        this._pendingResizeStep = null;
+        // The histories belong to the open map: resizing another map from the tree leaves them alone.
+        const openMapId = this.tilemapManager?.currentMap?.id;
+        const anotherMapIsOpen = openMapId != null && openMapId !== sourceMap.id;
 
         if (analysis.tilesLost > 0 || analysis.eventsLost.length > 0) {
             if (!(await RRDialog.confirm(this.describeMapResizeLoss(analysis, oldWidth, oldHeight, newWidth, newHeight), {
@@ -4101,8 +4175,10 @@ class ProjectController {
             const report = this.scanProjectForMapReferences(sourceMap.id);
             // Unsaved transfers in the open map are asked about too: nothing on disk names them, but its next save would.
             if (report.references.length > 0 || this._openMapOnlyReferences(report).length > 0) {
-                // Either answer resizes the map: the buttons say what becomes of the commands.
-                if (await RRDialog.confirm(this.describeMapReferenceUpdate(report, offsetX, offsetY), {
+                // Either answer resizes the map: the buttons say what becomes of the commands. Updating them
+                // writes other files, which Undo cannot take back: the open map's Undo history goes then.
+                const historyNote = anotherMapIsOpen ? '' : `\n\n${this._tt('Updating them also clears the Undo history of this map.')}`;
+                if (await RRDialog.confirm(this.describeMapReferenceUpdate(report, offsetX, offsetY) + historyNote, {
                     title: this._tt('Resize Map'), ok: this._tt('Update Commands'), cancel: this._tt('Leave Unchanged')
                 })) {
                     inbound = report;
@@ -4113,22 +4189,13 @@ class ProjectController {
             }
         }
 
-        // Paint snapshots taken at the old size cannot be replayed onto the new
-        // one; keeping them would let a later undo restore a wrong-length array.
-        // The histories belong to the open map: resizing another map from the
-        // tree leaves them alone.
-        const openMapId = this.tilemapManager?.currentMap?.id;
-        const anotherMapIsOpen = openMapId != null && openMapId !== sourceMap.id;
-        if (!anotherMapIsOpen && this.mapEditor && this.mapEditor.clearUndoHistory) {
-            this.mapEditor.clearUndoHistory();
-        }
-        // Event history is equally stale: a resize moves events and deletes any
-        // the new bounds exclude, so undoing afterwards would put them back at
-        // coordinates the map no longer has. The open map's goes too when its
-        // commands that point into the resized map are about to be shifted.
-        if ((!anotherMapIsOpen || inbound?.openMapReferences?.length) && this.eventManager && this.eventManager.clearUndoHistory) {
-            this.eventManager.clearUndoHistory();
-        }
+        // The open map resized: the resize becomes one Undo step for its tiles, events, 3D data and size
+        // (recordMapResizeStep, once the map is open again), and the map as it is now is what Undo puts back.
+        // Commands in other maps or common events updated on disk cannot be taken back that way: then the
+        // histories go, as the question said. The open map's event history goes too when its own commands
+        // that point into another, resized map are shifted.
+        const beforeResize = !anotherMapIsOpen && this.tilemapManager?.currentMap ? JSON.stringify(this.tilemapManager.currentMap) : null;
+        if (anotherMapIsOpen && inbound?.openMapReferences?.length) this.eventManager?.clearUndoHistory?.();
 
         mapData.data = this.resizeMapData(sourceMap.data, oldWidth, oldHeight, newWidth, newHeight, offsetX, offsetY);
         // Turned tiles (rrTileFlips) move with their cells.
@@ -4141,6 +4208,7 @@ class ProjectController {
         // The 3D sidecar (heights, terrain, pieces, props, lights, screens, ponds) moves with the tiles.
         this.mapElevation()?.resizeSidecar?.(mapData, oldWidth, oldHeight, offsetX, offsetY);
 
+        let systemStarts = [];
         if (analysis.shifts) {
             this.shiftEventLocationCommands(mapData.events, offsetX, offsetY);
             // A map can transfer into itself; those coordinates move too.
@@ -4148,7 +4216,7 @@ class ProjectController {
                 this.collectMapReferencesInEvents(mapData.events, sourceMap.id), offsetX, offsetY);
 
             const system = this.databaseManager?.data?.system;
-            const systemStarts = this.collectSystemStartReferences(system, sourceMap.id);
+            systemStarts = this.collectSystemStartReferences(system, sourceMap.id);
             if (systemStarts.length > 0) {
                 this.applyMapReferenceOffsets(systemStarts, offsetX, offsetY);
                 this.databaseManager.mutationGeneration = (this.databaseManager.mutationGeneration || 0) + 1;
@@ -4186,6 +4254,108 @@ class ProjectController {
             }
         }
 
+        if (!anotherMapIsOpen) {
+            if (inbound || !beforeResize) {
+                this.mapEditor?.clearUndoHistory?.();
+                this.eventManager?.clearUndoHistory?.();
+            } else {
+                this._pendingResizeStep = {
+                    before: beforeResize, below: { width: oldWidth, height: oldHeight },
+                    starts: systemStarts, offsetX, offsetY
+                };
+            }
+        }
+        return true;
+    }
+
+    /**
+     * After a resize of the open map, once the map is open again: one step of the map's history (the tiles'
+     * tool holds it; RRMapHistory keeps it in order with every other tool's steps), so Ctrl+Z takes the resize
+     * back whatever tool is in hand. Without that shared history the events' own history, at the old
+     * coordinates, cannot be kept.
+     */
+    recordMapResizeStep(step) {
+        if (!step || !this.mapEditor?.pushResizeStep) return;
+        if (!(typeof window !== 'undefined' && window.reactor?.mapHistory)) this.eventManager?.clearUndoHistory?.();
+        this.mapEditor.pushResizeStep({ kind: 'resize', before: step.before, below: step.below, starts: step.starts || [], offsetX: step.offsetX, offsetY: step.offsetY });
+    }
+
+    /**
+     * Undo or redo a resize step that `history` (the map editor) has just taken off its stack. The map is put
+     * back whole from its snapshot, unsaved (the file holds the other size), and the player's start positions
+     * the resize moved move back. The opposite step goes on at once, before the map is drawn: the shared
+     * history counts the stacks as this returns. A redo is refused when the map was changed since the undo.
+     */
+    stepMapResize(entry, direction, history) {
+        const tilemap = this.tilemapManager, map = tilemap?.currentMap;
+        const from = direction === 'undo' ? history.undoStack : history.redoStack;
+        const to = direction === 'undo' ? history.redoStack : history.undoStack;
+        const target = direction === 'undo' ? entry?.before : entry?.after;
+        const stale = direction === 'redo' && !!map && JSON.stringify(map) !== entry?.expect;
+        if (!entry || !map || !target || this._steppingResize || stale) {
+            // The step stays where it was.
+            if (entry) from.push(entry);
+            if (stale) this.uiManager?.showMapNote?.(this._tt('The map was changed after the resize was undone: the resize cannot be redone.'));
+            return Promise.resolve(false);
+        }
+        const size = { width: map.width, height: map.height }, now = JSON.stringify(map);
+        const opposite = direction === 'undo'
+            ? { ...entry, below: size, after: now, expect: null }
+            : { ...entry, below: size, before: now, after: undefined, expect: undefined };
+        to.push(opposite);
+        this._steppingResize = true;
+        return this._openResizeStep(entry, direction, history, target, opposite);
+    }
+
+    async _openResizeStep(entry, direction, history, target, opposite) {
+        const tilemap = this.tilemapManager;
+        try {
+            const saved = { map: tilemap.savedMapState, sidecar: tilemap.savedSidecarState };
+            this._keepMapHistory = true;
+            let opened = false;
+            try { opened = await this.openMapObject(JSON.parse(target)); } finally { this._keepMapHistory = false; }
+            if (!opened) {
+                const to = direction === 'undo' ? history.redoStack : history.undoStack;
+                const at = to.indexOf(opposite);
+                if (at >= 0) to.splice(at, 1);
+                (direction === 'undo' ? history.undoStack : history.redoStack).push(entry);
+                return false;
+            }
+            // The file on disk is the map as it was saved: what is open now differs from it.
+            tilemap.savedMapState = saved.map;
+            tilemap.savedSidecarState = saved.sidecar;
+            if (entry.starts?.length) {
+                const sign = direction === 'undo' ? -1 : 1;
+                this.applyMapReferenceOffsets(entry.starts, sign * entry.offsetX, sign * entry.offsetY);
+                if (this.databaseManager) this.databaseManager.mutationGeneration = (this.databaseManager.mutationGeneration || 0) + 1;
+            }
+            if (direction === 'undo') opposite.expect = JSON.stringify(tilemap.currentMap);
+            history.notifyUndoStateChange?.();
+            this.uiManager?.updateStatus?.(this._tt(direction === 'undo' ? 'The resize was undone.' : 'The resize was redone.'));
+            return true;
+        } catch (error) {
+            console.error('The resize could not be stepped:', error);
+            return false;
+        } finally {
+            this._steppingResize = false;
+        }
+    }
+
+    /** Put a map held in memory on the canvas as the open map, as loadMap does for one read from its file. */
+    async openMapObject(mapData) {
+        const tilemapManager = this.tilemapManager;
+        if (!tilemapManager?.loadMapObject) return false;
+        const request = ++this._mapLoadRequest;
+        tilemapManager.cancelPendingMapLoad?.();
+        this.mediaSurfacePreviewManager?.beforeMapChange?.();
+        const success = await tilemapManager.loadMapObject(mapData);
+        if (request !== this._mapLoadRequest || tilemapManager !== this.tilemapManager || !success) return false;
+        this.highlightCurrentMap(mapData.id);
+        if (this.onMapLoaded) this.onMapLoaded();
+        this.refreshMap3DView();
+        this.structureWorkshop?.mapChanged?.();
+        this.structure2DWorkshop?.mapChanged?.();
+        this.structure2DStamp?.mapChanged?.();
         return true;
     }
 
@@ -4684,7 +4854,8 @@ class ProjectController {
             input.addEventListener('change', async () => {
                 let outputPath = input.value || input.files?.[0]?.path;
                 if (!outputPath) return;
-                if (!/\.(tmj|json)$/i.test(outputPath)) outputPath += '.tmj';
+                // Always a .tmj: a name ending in .json beside the game's data could replace a map file.
+                if (!/\.tmj$/i.test(outputPath)) outputPath = outputPath.replace(/\.json$/i, '') + '.tmj';
                 // This listener runs after the function's own try has ended.
                 try {
                     await this.writeTiledExport(outputPath, mapData, tileset, { tileSize, mapId, name: mapInfo.name });
@@ -4798,6 +4969,8 @@ class ProjectController {
             lines.push(`${this._tt('Tiles from other tilesets were left out:')} ${result.counts.foreignTiles + result.counts.misplacedTiles}`);
         }
         if (ignored.length) lines.push(`${this._tt('Layers that were not read:')} ${ignored.join(', ')}`);
+        const missing = result.warnings.filter(w => w.code === 'layer-missing').map(w => w.name);
+        if (missing.length) lines.push(`${this._tt('Layers missing from the file, now empty:')} ${missing.join(', ')}`);
         if (result.counts.autotileFlips) lines.push(`${this._tt('Flips on autotiles were ignored:')} ${result.counts.autotileFlips}`);
         lines.push(this.tiledFeedbackNote());
         await RRDialog.alert(lines.join('\n\n'), { title: title, kind: lines.length > 2 ? 'warning' : undefined });

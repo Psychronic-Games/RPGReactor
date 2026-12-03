@@ -385,7 +385,7 @@ test('Resize Map: a size that loses tiles or events is a danger question; the ma
     let { controller, source, mapData } = resizeFixture(RRDialog);
     assert.equal(await controller.applyMapResize(mapData, source, 2, 2), false);
     assert.equal(RRDialog.asked.length, 1);
-    assert.match(RRDialog.asked[0].message, /mapResize\.cropWarning[\s\S]*mapResize\.tilesRemoved[\s\S]*mapResize\.eventsDeleted[\s\S]*#1 Chest \(2, 2\)[\s\S]*mapResize\.cannotUndo$/);
+    assert.match(RRDialog.asked[0].message, /mapResize\.cropWarning[\s\S]*mapResize\.tilesRemoved[\s\S]*mapResize\.eventsDeleted[\s\S]*#1 Chest \(2, 2\)[\s\S]*mapResize\.continue$/);
     assert.deepEqual(RRDialog.asked[0].options, { title: 'Resize Map', ok: 'Resize Map', danger: true });
     assert.equal(mapData.data.length, 3 * 3 * 6, 'Cancel leaves the tiles');
     assert.equal(mapData.events.length, 2, 'and the events');
@@ -425,7 +425,7 @@ test('Resize Map: commands elsewhere are updated only on Update Commands, and th
     let report = found();
     let result = await run([true], report);
     assert.equal(result.RRDialog.asked.length, 1);
-    assert.match(result.RRDialog.asked[0].message, /mapResize\.contentMovesBy[\s\S]*mapResize\.inboundFound[\s\S]*- Cave: 1[\s\S]*mapResize\.inboundUpdate$/);
+    assert.match(result.RRDialog.asked[0].message, /mapResize\.contentMovesBy[\s\S]*mapResize\.inboundFound[\s\S]*- Cave: 1[\s\S]*mapResize\.inboundUpdate\n\nUpdating them also clears the Undo history of this map\.$/);
     assert.deepEqual(result.RRDialog.asked[0].options, { title: 'Resize Map', ok: 'Update Commands', cancel: 'Leave Unchanged' },
         'both buttons say what becomes of the commands: neither cancels the resize');
     assert.deepEqual([result.resized, result.updated, result.persisted], [true, true, 1]);

@@ -314,3 +314,19 @@ test('a park after the takeover release does not draw the 2D map again', () => {
     assert.ok(!calls.includes('render2d'), 'it would only upload the map again');
     assert.ok(calls.includes('clear'), 'the parked view still shows its clear color');
 });
+
+test('the editor\'s model sweep reads the project\'s Database bindings, not a file beside the editor\'s page', async () => {
+    const bindings = { enemies: { 3: { name: 'Raider' } } };
+    let seen = null;
+    const R = { ModelUse: { sweep() { seen = { sidecar: R._databaseSidecar, state: R._databaseSidecarState }; } } };
+    const MapEditor3D = mapEditorClass({ Reactor3D: R, window: { reactor: { databaseManager: { data: { modelBindings: bindings } } } } });
+    MapEditor3D.MODEL_SWEEP_DELAY_MS = 0;
+    const view = Object.create(MapEditor3D.prototype);
+    view._modelSweepOwed = true;
+    view.rebuildIsCurrent = () => true;
+    view.requestRender = () => {};
+    view.sweepModelUse({ id: 5 }, 1);
+    await new Promise(done => setTimeout(done, 5));
+    assert.equal(seen.sidecar, bindings);
+    assert.equal(seen.state, 'done', 'Reactor3D.loadDatabaseSidecar asks nothing more');
+});

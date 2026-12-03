@@ -53,6 +53,8 @@
     const MAX_SPEED = 6;
     /** Passes of easing the cloth's turns over time. */
     const SMOOTH = 3;
+    /** A point further under the floor than this (meters) outweighs any number of shallow misses when a frame's fixes are compared. */
+    const DEEP_MISS = 0.03;
 
     // ── math ──────────────────────────────────────────────────────────────
     const qmul = (a, b) => [
@@ -1972,7 +1974,7 @@
                 if (sim.under) sim.under.at(f);
                 if (sim.shell) sim.shell.set(f, f, 0);
                 want.fill(0); most.fill(0);
-                let bad = 0;
+                let bad = 0, deepest = 0;
                 // (Held in locals: the loop below reads them for every vertex against every collider.)
                 const C = sim.C, mids = sim.mids, reach = sim.reach, floorAt = floors[f] + 0.035, gap = sim.gap * 0.6;
                 // Each collider's base and its axis times its middle, once a pass (the same products, taken once each).
@@ -2004,7 +2006,7 @@
                             if (d < sim.gap * 0.4 && d > -0.05) { const k = sim.gap - d; dx += q[3] * k; dy += q[4] * k; dz += q[5] * k; hit = true; }
                         }
                     }
-                    if (py + dy < floors[f] + sim.gap * 0.5) { dy = floors[f] + sim.gap * 0.5 - py; hit = true; }
+                    if (py + dy < floors[f] + sim.gap * 0.5) { const under = floors[f] + sim.gap * 0.5 - py - dy; if (under > deepest) deepest = under; dy = floors[f] + sim.gap * 0.5 - py; hit = true; }
                     now[i * 3] = px + dx; now[i * 3 + 1] = py + dy; now[i * 3 + 2] = pz + dz;
                     if (!hit) continue;
                     bad++;
@@ -2023,7 +2025,10 @@
                         }
                     }
                 }
-                if (bad < fewest) { fewest = bad; best.set(X); }
+                // How many miss, unless one lies more than DEEP_MISS under the floor: then the deepest first (one
+                // point a hand under the floor is worse than three a few millimetres into a sleeve).
+                const score = (deepest > DEEP_MISS ? Math.round(deepest * 100) : 0) * 1e6 + bad;
+                if (score < fewest) { fewest = score; best.set(X); }
                 if (!bad || pass === passes) break;
                 at(f, f, 0);
                 for (let i = 0; i < n * 3; i++) x[i] = sim.inv[Math.floor(i / 3)] ? X[i] + want[i] * (1.2 + pass * 0.15) : x[i];

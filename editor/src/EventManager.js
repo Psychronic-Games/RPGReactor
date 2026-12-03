@@ -2226,8 +2226,11 @@ class EventManager {
         this.clipboardModels = this._eventModels(event.id);
         this.clipboardPlacement = this._eventPlacement(event.id);
         this._clipboardPlacementSource = this.clipboard;
+        // Where it was cut from: pasted back on that map, it is a move and keeps its number,
+        // so the commands that name it (Set Movement Route, Self Switch...) still find it.
+        this.clipboardFrom = { mapId: this.currentMap?.id ?? null, id: event.id };
         if (typeof ReactorClipboard !== 'undefined') {
-            ReactorClipboard.write('event', { event: this.clipboard, cut: true, models: this.clipboardModels, placement: this.clipboardPlacement });
+            ReactorClipboard.write('event', { event: this.clipboard, cut: true, from: this.clipboardFrom, models: this.clipboardModels, placement: this.clipboardPlacement });
         }
         this.deleteEvent(event);
         console.debug('Event cut to clipboard');
@@ -2259,15 +2262,18 @@ class EventManager {
         let eventData = null;
         let eventModels = null;
         let eventPlacement = null;
+        let cutFrom = null;
         if (typeof ReactorClipboard !== 'undefined') {
             const clipboardData = await ReactorClipboard.read('event');
             eventData = clipboardData?.payload?.event || null;
             eventModels = clipboardData?.payload?.models || null;
             eventPlacement = clipboardData?.payload?.placement || null;
+            cutFrom = clipboardData?.payload?.cut ? clipboardData.payload.from || null : null;
         } else {
             eventData = this.clipboard;
             eventModels = this.clipboardModels || null;
             eventPlacement = this._clipboardPlacementSource === this.clipboard ? this.clipboardPlacement : null;
+            cutFrom = eventData?.cut ? this.clipboardFrom || null : null;
         }
         if (this.currentMap !== targetMap) return;
 
@@ -2286,7 +2292,14 @@ class EventManager {
         // Save state for undo
         this.saveState();
 
-        const nextId = this.getNextEventId();
+        // A cut pasted back on its own map is a move: it keeps its number while that number is free.
+        // A copy, a paste on another map, or a second paste of the same cut takes the next free one.
+        const events = this.currentMap.events || (this.currentMap.events = []);
+        const keptId = Number(cutFrom?.id);
+        const keepsId = cutFrom && cutFrom.mapId != null && cutFrom.mapId === this.currentMap.id
+            && Number.isInteger(keptId) && keptId > 0
+            && !events[keptId] && !events.some(entry => entry && Number(entry.id) === keptId);
+        const nextId = keepsId ? keptId : this.getNextEventId();
 
         // Create new event from clipboard
         const newEvent = JSON.parse(JSON.stringify(eventData));

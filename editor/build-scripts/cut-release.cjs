@@ -37,8 +37,8 @@ const say = message => console.log(message);
 
 function parseArguments(argv) {
     const version = argv.find(argument => !argument.startsWith('-'));
-    if (!version || !/^\d+\.\d+\.\d+$/.test(version)) {
-        throw new Error('usage: cut-release.cjs <x.y.z> '
+    if (!version || !/^\d+\.\d+\.\d+(?:\.\d+)?$/.test(version)) {
+        throw new Error('usage: cut-release.cjs <x.y.z or x.y.z.w> '
             + '[--dry-run] [--no-push] [--publish-only] [--print-notes]');
     }
     return {

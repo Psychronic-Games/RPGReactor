@@ -99,20 +99,20 @@ Clothing covers these areas. Four-legged creatures show the anatomy controls tha
 A human's head is modelled on real average faces, blended from female to male by **Gender**. The sliders below shape it from there, along with **Ancestry**, age and build; hair, brows, lashes, beards and worn items fit whatever shape it takes, and it blinks, talks and makes every expression with its own teeth and tongue.
 
 - **Expression:** preview an expression, click **▶ Talk** to see the mouth move, and set **Expressiveness** (Subtle to Anime), **Blushing** and **Blush color**. Face sheets and the saved model's expressions follow these settings.
-- **Ancestry:** a **Heritage** choice (European, Middle Eastern and North African, Sub-Saharan African, South, Central, East and Southeast Asian, Native American, Latin American, Pacific Islander, Aboriginal Australian, or Mixed) sets the face's blend and a skin tone from that people's range. The **African**, **Asian** and **European** sliders under it fine-tune the face.
+- **Ancestry:** a **Heritage** choice (European, Middle Eastern and North African, Sub-Saharan African, South, Central, East and Southeast Asian, Native American, Latin American, Pacific Islander, Aboriginal Australian, or Mixed) sets the face's blend; the skin color stays as you chose it (**Randomize › Colors** picks a tone from that people's range). The **African**, **Asian** and **European** sliders under it fine-tune the face.
 - **Head and neck**, **Head shape**, **Forehead and brows**, **Eyes**, **Nose**, **Mouth and jaw** and **Ears**: groups of shape sliders. **Cheekbones** sets the upper ridge; **Cheeks** sets soft fullness.
 - **Eye style:** Natural, Anime or Small, plus **Eye width** and **Eye tallness**.
 - **Muzzle and face:** **Cranial ridges**, **Nose folds**, **Cranial lobes**, **Ear bowls**, **Forehead spoon**, **Facial ridges**, **Neck webbing**, **Snout**, **Muzzle narrow**, **Flat face** (for a beak) and **Hide ears** (with **Ear holes**). Combine these to make your own species.
 
 ### Hair
 
-There are 52 hairstyles, each with color, tip color, length, volume, curl, bangs, receding hairline, highlights and part. Strand-based styles also have density, frizz and lock thickness. The face-covering side fringe can cover an eye; **Bangs** removes or deepens it and **Part** chooses its side.
+There are 54 hairstyles, among them Long curly and Very long curly, each with color, tip color, length, volume, curl, bangs, receding hairline, highlights and part. Strand-based styles also have density, frizz and lock thickness. The face-covering side fringe can cover an eye; **Bangs** removes or deepens it and **Part** chooses its side.
 
 **Facial hair** has 20 choices including None. **Brows and lashes** grow along the brow ridge and the lids' edges, so they follow any face shape.
 
 ### Colors
 
-- **Skin:** **Apply skin look** (Freckled, Beauty marks, Scarred, Stone, Marble, Volcanic, Frost, Moss) sets several skin settings at once; each stays editable. Then **Skin color**, **Markings** (freckles, scales, stripes, spots, fur, feathers, decay, panels, chitin plates, tribal marks, patches, moles, scars, veins, stone, marble, lava cracks) with their color, strength and scale, and **Belly color**.
+- **Skin:** **Fantasy skin** (Stone, Marble, Volcanic, Frost, Moss) sets several skin settings at once and shows the one the character has; **None** takes it off. Then **Skin color**, **Markings** (freckles, scales, stripes, spots, fur, feathers, decay, panels, chitin plates, tribal marks, patches, moles, scars, veins, stone, marble, lava cracks) with their color, strength and scale (freckles, beauty marks and scars are here), and **Belly color**.
 - **Skin surface:** **Finish** (Natural, Matte, Satin, Oily, Wet) with **Finish strength**, and **Texture** (Natural, Smooth, Fine pores, Pronounced pores, Weathered) with **Pore detail** and **Pore size**. These are saved in the model's materials.
 - **Makeup:** lips, blush and eye shadow.
 - **Eyes:** iris color and size, pupil shape (Round, Slit, Bar, None) and size, catchlights and the whites of the eyes.

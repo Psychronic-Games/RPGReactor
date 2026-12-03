@@ -185,6 +185,29 @@ test('Set Maximum draws the window again with every row, whatever the field held
     picker.close();
 });
 
+test('Edit Names opens the highlighted ID without changing the event command', () => {
+    const page = makePage();
+    const opened = [];
+    window.reactor = {
+        databaseManager: page.picker.databaseManager,
+        openDatabase: (...args) => opened.push(args)
+    };
+    const modal = page.open('variable', 2);
+    page.type('0007');
+    modal.querySelectorAll('button').find(button => button.textContent === 'Edit Names...').fire('click');
+    assert.deepEqual(opened, [['switchVariableNames', { nameKind: 'variable', select: 7 }]]);
+    assert.deepEqual(page.picked, []);
+    assert.equal(page.picker.modal, null);
+});
+
+test('maximum changes keep existing Unicode names at their original IDs', () => {
+    const names = ['', '🎣 Tide :)', '', '🧙🏾‍♀️ Mage'];
+    const grown = Picker.resizeNames(names, 5);
+    assert.deepEqual(grown, [...names, '', '']);
+    assert.deepEqual(Picker.resizeNames(grown, 2), names.slice(0, 3));
+    assert.equal(Picker.matches(3, names[3], '🧙🏾‍♀️'), true);
+});
+
 test('the field finds a row: a number jumps to that ID, words find a name, Enter picks what is marked', () => {
     assert.deepEqual([Picker.matches(12, 'Chapter', '12'), Picker.matches(120, 'x', '12'), Picker.matches(3, 'Year 12', '12'), Picker.matches(13, 'x', '12')], [true, true, true, false]);
     assert.deepEqual([Picker.matches(40, 'Épée drawn', 'epee'), Picker.matches(3, 'Militia gear issued', 'GEAR'), Picker.matches(3, 'abc', ''), Picker.matches(3, 'abc', '  '), Picker.matches(3, 'abc', 'zz')], [true, true, true, true, false]);

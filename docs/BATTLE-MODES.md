@@ -198,12 +198,15 @@ In a Tactical battle the player orders the party's actors; every other unit deci
 2. Press OK on a cell to walk there, or on the unit's own cell to stay.
 3. Choose **Attack**, **Skills**, **Items** or **Wait** (or **End Turn**). The action shows its range, and the cursor shows where it lands with a forecast. A valid target under the cursor shows the hit chance above its head.
 4. Press OK to confirm.
+5. Choose which way the unit faces: the arrow keys turn it, or point the mouse where it should look. A yellow row marks the side it faces. Press OK or click to end its turn. A long vehicle turns only where it has room; when it has none, the banner says so.
 
-Cancel steps back one level and undoes the move until the unit acts. Shift goes to the next unit or target. Left and Right on the command menu turn the unit before it acts; otherwise it ends its turn facing the nearest enemy. The mouse hovers and clicks; on touch, tap and then tap again.
+Cancel steps back one level and undoes the move until the unit acts; while choosing a facing after Wait, it goes back to the menu. Shift goes to the next unit or target. Left and Right on the command menu turn the unit before it acts. The mouse hovers and clicks; on touch, tap and then tap again.
+
+A unit that covers several tiles (a vehicle, a large monster) moves by the tile under its middle: the cursor shows every tile its body will cover there. Point anywhere its body could go and the cursor takes the nearest place it can stop.
 
 ### Damage, height and cover
 
-- A blow from the side deals 1.2 times the damage; from behind, 1.5 times.
+- A blow from the side deals 120% of the damage; from behind, 150%. Change both in **Database › System 1 › Battles**: **Hit from the side** and **Hit from behind**. Which way a unit faces is chosen as its turn ends; turn that off with **Choose which way a unit faces as its turn ends**, and units then face the nearest enemy.
 - Each level of height between attacker and target adds or takes 10%, up to 30%.
 - Half cover (a counter, a low wall, a bush) leaves 75% of the hit chance; full cover 50%. Cover counts from two tiles away, and not for an action that needs no line of sight. From two levels up, half cover does not count.
 - A blow from beside the target lands only within 2 levels of height.

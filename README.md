@@ -1,38 +1,39 @@
 # RPG Reactor
 
-<p align="center"><img src="docs/media/readme/key-art.jpg" alt="RPG Reactor" width="420"></p>
+<p align="center"><a href="https://www.youtube.com/watch?v=LVb9InBJG4M"><img src="docs/media/readme/trailer.jpg" alt="Watch the RPG Reactor trailer on YouTube" width="800"></a></p>
+
+<p align="center">
+  <a href="https://web.rpgreactor.org/"><img src="docs/media/readme/try-in-browser.webp" alt="RPG Reactor: the sample project's village in the 3D map editor, then the Shuttle lifting off and a dogfight in orbit" width="800"></a><br>
+  <a href="https://web.rpgreactor.org/"><b>Try RPG Reactor in your browser</b></a>: the editor with the sample project, nothing to install. Your edits are kept in the browser.
+</p>
 
 RPG Reactor is an open-source, cross-platform RPG game editor and runtime for RPG Maker MV/MZ-compatible projects. RPG Reactor provides its own modern runtime, PixiJS 8 for 2D and Three.js for HD-2D/3D maps, while preserving compatibility with RPG Maker project data and targeting backwards compatibility with both RPG Maker MZ and MV plugins, including mixing plugins from both engines within a single project through complementary MZ and MV compatibility layers.
 
 Use RPG Reactor to create, edit, playtest, and package 2D RPGs with familiar RPG Maker-style maps, events, database records, plugins, and deployment workflows, without depending on the original RPG Maker runtime or editor.
 
-The latest stable source release is [0.99.8](https://github.com/Psychronic-Games/RPGReactor/releases/tag/v0.99.8). Read the [release notes](docs/posts/release-notes-0.99.8.md) for the changes. Pre-built downloads are published separately at <https://psychronic.itch.io/rpg-reactor>.
+The latest stable source release is [0.99.8.2](https://github.com/Psychronic-Games/RPGReactor/releases/tag/v0.99.8.2). Read the [release notes](docs/posts/release-notes-0.99.8.2.md) for the changes. Pre-built downloads are published separately at <https://psychronic.itch.io/rpg-reactor>.
 
 <table>
 <tr>
-<td width="50%" align="center"><img src="docs/media/releases/0.99.8/01-new-faces.jpg" alt="New human faces"><br><sub>Every human in the Character Builder has a new head made from real average faces. Face sliders, people, age and build still shape it, and hair and beards grow on it.</sub></td>
-<td width="50%" align="center"><img src="docs/media/releases/0.99.8/02-prop-builder-space.jpg" alt="Planets in the Prop Builder"><br><sub>Prop Builder › Space makes planets, gas giants, stars, moons, asteroids and cloud banks, each with its own sliders.</sub></td>
+<td width="50%" align="center"><img src="docs/media/releases/0.99.8.2/02-choose-facing.jpg" alt="Choose a facing"><br><sub>At the end of a turn, turn the unit with the arrow keys or the mouse: the yellow tile marks the way it faces.</sub></td>
+<td width="50%" align="center"><img src="docs/media/releases/0.99.8.2/01-switches-variables.jpg" alt="Switches & Variables"><br><sub>Name switches and variables on a page of their own, search them, and see every event, common event and troop that uses each one.</sub></td>
 </tr>
 <tr>
-<td width="50%" align="center"><img src="docs/media/releases/0.99.8/03-flying-the-shuttle.jpg" alt="Flying the Shuttle"><br><sub>Flying vehicles really fly: lift off from the lake and steer with the mouse, with the new Flight HUD and its 3D radar.</sub></td>
-<td width="50%" align="center"><img src="docs/media/releases/0.99.8/05-dogfight.jpg" alt="A dogfight in orbit"><br><sub>An enemy craft that takes off to fight starts an Action battle: its health over it, your guns and their rounds on the right.</sub></td>
-</tr>
-<tr>
-<td width="50%" align="center"><img src="docs/media/releases/0.99.8/07-aircraft-in-tactical.jpg" alt="Aircraft in Tactical battles"><br><sub>The Shuttle fights in a Tactical battle without landing, firing its guns at a target below.</sub></td>
-<td width="50%" align="center"><img src="docs/media/releases/0.99.8/08-standing-on-the-shuttle.jpg" alt="Standing on a big vehicle"><br><sub>Grapple up onto a large vehicle in a Tactical battle and ride along on top of it as it flies and turns.</sub></td>
+<td width="50%" align="center"><img src="docs/media/releases/0.99.8.2/04-curly-hair.jpg" alt="Long curly hair"><br><sub>Long curly and very long curly hair in the Character Builder, with fuller lips for every heritage.</sub></td>
+<td width="50%" align="center"><img src="docs/media/releases/0.99.8.2/05-shuttle-party.jpg" alt="A battle aboard the Shuttle"><br><sub>Begin a Tactical battle aboard the Shuttle and your party stands beside it, ready to fight.</sub></td>
 </tr>
 </table>
 
-## What's new in 0.99.8
+## What's new in 0.99.8.2
 
-- **New human faces:** every human in the Character Builder has a new head made from real average faces; the face sliders, people, age and build still shape it, and it blinks, talks and makes every expression.
-- **Flying vehicles and space:** fly the Shuttle off the lake, through the clouds and into orbit, with a Flight HUD and a 3D radar; enemy craft fight you in dogfights that are real battles.
-- **Aircraft and big vehicles in Tactical battles:** the Shuttle fights without landing, and your party can grapple up and ride on top of it.
-- **Planets in the Prop Builder:** a Space section for planets, stars, moons, asteroids and cloud banks.
-- **Your game in its own language:** RPG Reactor's own screens in your game follow a Game Language set in Database › Terms.
-- **Contributed:** damage over time with an element, music played from a plan, and HDR effect companions (Xehanort88); a getting-started tutorial (avaldivieso-meraki).
+- **Choose which way a unit faces** at the end of each turn in a Tactical battle; blows from the side and from behind hit harder, by as much as you set in **Database › System 1 › Battles**.
+- **Switches & Variables** in the Database: search, filters for named and unused ones, and every event that uses each, a click away; **Go to Switch / Variable** from any event command.
+- **Character Builder:** long curly and very long curly hair, fuller lips for every heritage, and a clean neck on every build.
+- **Battles aboard the Shuttle:** your party stands beside it and fights, and it no longer flies its nose through buildings.
+- **Map editor:** zoom stays where you put it, Save As leaves the original alone, and Resize Map can be undone.
+- **Contributed** by Xehanort88: the Switches & Variables page.
 
-See the [0.99.8 notes](docs/posts/release-notes-0.99.8.md), the [plugin guide](docs/PLUGIN-DEVELOPMENT.md) and [open items](docs/OPEN-ITEMS.md).
+See the [0.99.8.2 notes](docs/posts/release-notes-0.99.8.2.md), the [plugin guide](docs/PLUGIN-DEVELOPMENT.md) and [open items](docs/OPEN-ITEMS.md).
 
 ## Repository Layout
 
@@ -51,7 +52,7 @@ RPGReactor/
 ## Documentation
 
 - [Editor README](editor/README.md): detailed feature list, source launch steps, project structure, shortcuts, and technical notes.
-- [Latest release notes](docs/posts/release-notes-0.99.8.md): features and screenshots for 0.99.8.
+- [Latest release notes](docs/posts/release-notes-0.99.8.2.md): features and screenshots for 0.99.8.2.
 - [Previous release notes](docs/posts/release-notes-0.99.7.md): features and fixes in 0.99.7.
 - [Changelog](CHANGELOG.md): upcoming development and previous releases.
 - [Current status](docs/STATUS.md): the verified state of the tree, runtime defaults, test results, and open work.
@@ -180,7 +181,7 @@ npm test               # every test, as CI runs it
 
 Every run keeps each pass as it happens, so an interrupted `test:changed` or `test:whole` resumes where it stopped. The same tests run on a working machine and on CI. Tests use small default pictures (`tests/helpers/small-pictures.cjs`, which the npm scripts load and a bare `node --test` run does not); a test that judges pixels asks for its size explicitly. Sweeps use `tests/helpers/coverage.cjs`: every value, paired rather than multiplied; `RR_TEST_EXHAUSTIVE=1` walks every combination.
 
-GitHub Actions runs syntax checks, the full Node suite, dependency audit, patch hygiene, and clean-checkout checks. The suite covers editor data round trips, runtime compatibility, rendering contracts, save safety, localization, generators, deployment, and release infrastructure. On 2026-11-30, before the 0.99.8 cut, local validation completed with **10356 passing tests**, 12 skipped and no failures. A separate CI GUI job runs the Web persistence smoke and five NW.js smokes (save, interaction order, keyboard, menus, event double-click); the other smokes in `editor/tests/smoke` are local gates. See [current status](docs/STATUS.md) for verification limits and [the release checklist](docs/RELEASE-CHECKLIST.md) for the release steps.
+GitHub Actions runs syntax checks, the full Node suite, dependency audit, patch hygiene, and clean-checkout checks. The suite covers editor data round trips, runtime compatibility, rendering contracts, save safety, localization, generators, deployment, and release infrastructure. On 2026-12-03, before the 0.99.8.2 cut, local validation completed with **10479 passing tests**, 12 skipped and no failures. A separate CI GUI job runs the Web persistence smoke and five NW.js smokes (save, interaction order, keyboard, menus, event double-click); the other smokes in `editor/tests/smoke` are local gates. See [current status](docs/STATUS.md) for verification limits and [the release checklist](docs/RELEASE-CHECKLIST.md) for the release steps.
 
 ## Trusted Projects
 

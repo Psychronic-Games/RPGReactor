@@ -162,8 +162,10 @@ class NameInputProcessingEditor {
             width: 80px;
         `;
         maxCharsInput.addEventListener('input', (e) => {
-            this.maxChars = parseInt(e.target.value) || 8;
+            this.maxChars = NameInputProcessingEditor.clampChars(e.target.value);
         });
+        // A typed 40 shows as 16 once the field is left: the name window holds 16 at most.
+        maxCharsInput.addEventListener('change', (e) => { e.target.value = this.maxChars; });
 
         maxCharsRow.appendChild(maxCharsLabel);
         maxCharsRow.appendChild(maxCharsInput);
@@ -197,7 +199,7 @@ class NameInputProcessingEditor {
         return {
             code: 303,
             indent: 0,
-            parameters: [this.actorId, this.maxChars]
+            parameters: [this.actorId, NameInputProcessingEditor.clampChars(this.maxChars)]
         };
     }
 
@@ -219,6 +221,12 @@ class NameInputProcessingEditor {
         if (this.modal) {
             this.modal.style.display = 'none';
         }
+    }
+
+    /** The name window's limit: 1 to 16 characters, 8 for anything not a number. */
+    static clampChars(value) {
+        const n = parseInt(value, 10);
+        return Number.isFinite(n) ? Math.min(16, Math.max(1, n)) : 8;
     }
 }
 

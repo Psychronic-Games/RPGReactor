@@ -337,3 +337,16 @@ test('the boot installs the shim after every plugin has loaded', () => {
     const start = scenes.indexOf('Scene_Boot.prototype.start = function');
     assert.match(scenes.slice(start, start + 800), /Game_Enemy\.installItemPatternShim\(\);/);
 });
+
+test('a battle on the map uses an item row\'s item, not an attack in its place', () => {
+    const w = world();
+    w.$dataEnemies[1].actions = [row({ rrItemId: 1, rating: 9 })];
+    const enemy = fielded(w);
+    const action = w.Game_Fight.prototype.chooseAction.call({}, enemy);
+    assert.equal(action.item(), POTION, 'the potion, from its own stock');
+
+    const off = world({ on: false });
+    off.$dataEnemies[1].actions = [row({ rrItemId: 1, rating: 9 })];
+    const plain = off.Game_Fight.prototype.chooseAction.call({}, fielded(off));
+    assert.equal(plain.isAttack(), true, 'off, a row with no skill leaves the attack, as before');
+});

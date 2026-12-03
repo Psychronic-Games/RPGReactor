@@ -62,9 +62,67 @@ test('a blank choice before the last keeps its place and its branch; blanks afte
     const commands = plain(choices(['Go', '', 'Stay', '', '', ''], 2, 2).buildCommands());
     assert.deepEqual(commands[0].parameters, [['Go', '', 'Stay'], 2, 2, 2, 0]);
     assert.deepEqual(commands.filter(command => command.code === 402).map(command => command.parameters), [[0, 'Go'], [1, ''], [2, 'Stay']]);
-    // A cancel or default naming a dropped choice: Disallow and Choice 1, never the interpreter's Branch.
-    const past = plain(choices(['Go', 'Stay', '', ''], 3, 3).buildCommands());
-    assert.deepEqual(past[0].parameters.slice(1, 3), [-1, 0]);
+    // A cancel or default naming a dropped choice is refused with the reason (issue 112), never changed to
+    // Disallow or Choice 1 behind the author's back, nor left for the interpreter to read as Branch.
+    const notices = [];
+    global.RRDialog = { alert: async (message, options) => notices.push({ message, options }) };
+    try {
+        assert.equal(choices(['Go', 'Stay', '', ''], 3, 3).buildCommands(), null);
+        assert.deepEqual(notices.map(notice => notice.message), ['When Cancel names a choice that has no text.\nDefault names a choice that has no text.']);
+        assert.equal(notices[0].options.kind, 'warning');
+        assert.equal(choices(['Go', 'Stay', '', ''], -2, 3).buildCommands(), null);
+        assert.equal(notices[1].message, 'Default names a choice that has no text.');
+        assert.ok(choices(['Go', 'Stay', '', ''], 1, 1).buildCommands(), 'the last choice with text may be named');
+        assert.equal(notices.length, 2);
+    } finally { delete global.RRDialog; }
+});
+
+test('an edit of Show Choices asks before a branch it drops takes its commands (issue 112)', async () => {
+    const authored = () => plain([
+        cmd(102, 0, [['Accept', 'Refuse', 'Ask'], -2, 0, 2, 0]),
+        cmd(402, 0, [0, 'Accept']), cmd(108, 1, ['Accept body']), cmd(0, 1),
+        cmd(402, 0, [1, 'Refuse']), cmd(0, 1),
+        cmd(402, 0, [2, 'Ask']), cmd(108, 1, ['Ask scene']), cmd(0, 1),
+        cmd(403, 0, [6, null]), cmd(108, 1, ['Cancel body']), cmd(0, 1),
+        cmd(404, 0), cmd(0, 0)
+    ]);
+    const lost = (values, cancel) => EventCommandList.lostChoiceBranches(authored(), 0, choices(values, cancel).buildCommands())
+        .map(branch => [branch.code, branch.label, branch.count]);
+    assert.deepEqual(lost(['Accept', 'Refuse', 'Ask'], -2), [], 'nothing goes');
+    assert.deepEqual(lost(['Accept', 'Refuse', 'Ask', 'More'], -2), []);
+    assert.deepEqual(lost(['Accept', 'Refuse'], -2), [[402, 'Ask', 1]]);
+    assert.deepEqual(lost(['Accept'], -2), [[402, 'Ask', 1]], 'an empty branch goes without a question');
+    assert.deepEqual(lost(['Accept', 'Refuse', 'Ask'], -1), [[403, '', 1]], 'Disallow drops When Cancel and its commands');
+
+    // The question, and its answer: no keeps the list as it was and the dialog open.
+    const asked = [];
+    let answer = false;
+    global.RRDialog = { confirm: async (message, options) => { asked.push({ message, options }); return answer; } };
+    try {
+        const list = Object.create(EventCommandList.prototype);
+        list._commandName = name => name;
+        const page = authored();
+        const edited = choices(['Accept', 'Refuse'], -2).buildCommands();
+        assert.equal(await list.confirmLostChoices(page, 0, edited), false);
+        assert.equal(asked[0].message, 'The commands under When [Ask] will be deleted.');
+        assert.deepEqual([asked[0].options.title, asked[0].options.ok, asked[0].options.danger], ['Show Choices', 'Delete', true]);
+        answer = true;
+        assert.equal(await list.confirmLostChoices(page, 0, edited), true);
+        assert.equal(await list.confirmLostChoices(page, 0, choices(['Accept', 'Refuse', 'Ask'], -2).buildCommands()), true);
+        assert.equal(asked.length, 2, 'nothing to lose: no question');
+
+        // The dialog keeps itself open on a no.
+        const dialog = choices(['Accept', 'Refuse'], -2);
+        const stored = [];
+        dialog.callback = commands => stored.push(commands);
+        dialog.modal = { style: {} };
+        dialog.beforeStore = async () => false;
+        await dialog.save();
+        assert.deepEqual([stored.length, dialog.modal.style.display], [0, undefined]);
+        dialog.beforeStore = async () => true;
+        await dialog.save();
+        assert.deepEqual([stored.length, dialog.modal.style.display], [1, 'none']);
+    } finally { delete global.RRDialog; }
 });
 
 test('editing a choice keeps each body and its own end row, adding one where a body had none', () => {
@@ -281,10 +339,67 @@ test('Save As copies the project under a new name, leaves its lock behind, and r
         fs.rmSync(root, { recursive: true, force: true });
     }
     const controller = read('src/ProjectController.js');
-    assert.match(controller, /async saveProjectAs\(\) \{[\s\S]{0,300}if \(!await this\.confirmUnsavedChanges\(\)\) return;/);
-    assert.match(controller, /await this\.projectManager\.copyProjectTo\(sourcePath, targetPath, choice\.name\);[\s\S]{0,500}await this\.openProjectAtPath\(targetPath\);/);
+    assert.match(controller, /await this\.projectManager\.copyProjectTo\(sourcePath, targetPath, choice\.name\);[\s\S]{0,1200}await this\.openProjectAtPath\(targetPath\);/);
     assert.match(read('index.html'), /data-action="save-project-as"[^>]*><span data-i18n-text-source="Save Project As…">Save Project As…<\/span>/);
     assert.match(read('src/UIManager.js'), /case 'save-project-as':\s*if \(this\.callbacks\.saveProjectAs\) this\.callbacks\.saveProjectAs\(\);/);
+});
+
+test('Save As asks the place first, writes the unsaved changes into the copy and never into the original (issue 112)', async () => {
+    const run = async ({ place = 'Quest Copy', databaseSaves = true } = {}) => {
+        const steps = [], alerts = [], written = [];
+        const ProjectController = vm.runInNewContext(`${read('src/ProjectController.js')}\nProjectController`, {
+            console: quiet, nw: {}, require, window: {}, document: undefined,
+            RRDialog: { alert: async message => { alerts.push(message); } },
+            RRFolderPicker: { pick: async () => { steps.push('place'); return '/games'; } }
+        });
+        const controller = Object.create(ProjectController.prototype);
+        const tilemap = {
+            projectPath: '/games/Quest', currentMap: { id: 3 }, savedMapState: 'map before', savedSidecarState: 'sidecar before',
+            isMapDirty: () => true,
+            saveMap() { written.push(['map', this.projectPath]); this.savedMapState = 'map after'; return true; }
+        };
+        const database = {
+            savedState: { system: 'before' }, isDirty: () => true,
+            async saveAllData(at) { written.push(['database', at]); this.savedState = { system: 'after' }; return databaseSaves; }
+        };
+        Object.assign(controller, {
+            projectLoaded: true, currentProject: { path: '/games/Quest', name: 'Quest', maps: [] },
+            savedProjectState: 'project before', savedMapInfosState: '[]',
+            tilemapManager: tilemap, databaseManager: database, _tt: text => text,
+            isProjectDirty: () => true,
+            confirmUnsavedChanges: async () => { throw new Error('the original is not offered for saving'); },
+            projectManager: {
+                isSafeProjectName: () => true,
+                async copyProjectTo(from, to, name) { steps.push('copy'); written.push(['copy', from, to, name]); return to; },
+                async saveProject(project) { written.push(['project', project.path, project.name]); return true; }
+            },
+            uiManager: { showNewProjectDialog: async () => { steps.push('name'); return place ? { name: place } : null; } },
+            openProjectAtPath: async at => { steps.push('open'); written.push(['open', at]); }
+        });
+        await controller.saveProjectAs();
+        return { steps, alerts, written, controller, tilemap, database };
+    };
+
+    const cancelled = await run({ place: null });
+    assert.deepEqual(cancelled.steps, ['name'], 'the place is asked before anything is written');
+    assert.deepEqual(cancelled.written, []);
+
+    const copied = await run();
+    assert.deepEqual(copied.steps, ['name', 'place', 'copy', 'open']);
+    assert.deepEqual(copied.written, [
+        ['copy', '/games/Quest', '/games/Quest Copy', 'Quest Copy'],
+        ['map', '/games/Quest Copy'], ['database', '/games/Quest Copy'], ['project', '/games/Quest Copy', 'Quest Copy'],
+        ['open', '/games/Quest Copy']
+    ], 'every write goes into the copy');
+    assert.equal(copied.tilemap.projectPath, '/games/Quest', 'the map writer is pointed back at this project');
+    assert.equal(copied.tilemap.savedMapState, 'map before', 'this project still has its changes unsaved');
+    assert.equal(JSON.stringify(copied.database.savedState), '{"system":"before"}');
+    assert.equal(copied.controller.savedProjectState, 'project before');
+
+    const failed = await run({ databaseSaves: false });
+    assert.equal(failed.written.some(entry => entry[0] === 'open'), false, 'the copy is not opened');
+    assert.match(failed.alerts[0], /could not be written into it/);
+    assert.equal(JSON.stringify(failed.database.savedState), '{"system":"before"}', 'the changes still show as unsaved here');
 });
 
 //-----------------------------------------------------------------------------
