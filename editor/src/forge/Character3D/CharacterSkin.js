@@ -73,16 +73,28 @@
     }
 
     const PATTERNS = [['none', 'None'], ['freckles', 'Freckles'], ['scales', 'Scales'], ['stripes', 'Stripes'], ['spots', 'Spots'], ['fur', 'Fur'], ['feathers', 'Feathers'], ['decay', 'Decay'], ['panels', 'Panels'], ['chitin', 'Chitin plates'], ['tribal', 'Tribal marks'], ['vitiligo', 'Patches'], ['moles', 'Moles'], ['scars', 'Scars'], ['veins', 'Veins'], ['stone', 'Stone'], ['marble', 'Marble'], ['lava', 'Lava cracks']];
+    /**
+     * Fantasy skins: a skin color and the pattern that belongs with it, set together (the builder's Fantasy skin). Plain
+     * markings on any skin (freckles, moles, scars) are the Markings list's, each with its own color (`PATTERN_DEFAULTS`).
+     */
     const LOOKS = [
-        { id: 'freckled', label: 'Freckled', skin: '#d9ad91', settings: { type: 'freckles', color: '#8e5032', amount: 0.7 } },
-        { id: 'moles', label: 'Beauty marks', skin: '#a8795a', settings: { type: 'moles', color: '#4b2c24', amount: 0.8 } },
-        { id: 'scarred', label: 'Scarred', skin: '#bb9176', settings: { type: 'scars', color: '#dfb6aa', amount: 0.7 } },
         { id: 'stone', label: 'Stone', skin: '#84827a', settings: { type: 'stone', color: '#353b3a', scale: 1.2 } },
         { id: 'marble', label: 'Marble', skin: '#e0e2dd', settings: { type: 'marble', color: '#52616e', amount: 0.8 } },
         { id: 'lava', label: 'Volcanic', skin: '#292327', settings: { type: 'lava', color: '#ed682a', amount: 1 } },
         { id: 'frost', label: 'Frost', skin: '#8abacc', settings: { type: 'veins', color: '#e7f5fa', amount: 0.85 } },
         { id: 'moss', label: 'Moss', skin: '#65744b', settings: { type: 'stone', color: '#aeb97a', amount: 0.6, scale: 0.6 } }
     ];
+    /** Each marking's own color and strength, taken when it is chosen and its color is still a marking's default. */
+    const PATTERN_DEFAULTS = {
+        freckles: { color: '#8e5032', amount: 0.7 }, moles: { color: '#4b2c24', amount: 0.8 }, scars: { color: '#dfb6aa', amount: 0.7 },
+        stone: { color: '#353b3a', scale: 1.2 }, marble: { color: '#52616e', amount: 0.8 }, lava: { color: '#ed682a', amount: 1 }, veins: { color: '#3d4f7a', amount: 0.6 }
+    };
+    /** The fantasy skin a recipe wears (its skin color and marking as the look sets them), or ''. */
+    function lookOf(recipe) {
+        const p = (recipe && recipe.skinPattern) || {}, skin = String((recipe && recipe.skin) || '').toLowerCase();
+        const look = LOOKS.find(l => l.skin === skin && l.settings.type === p.type && l.settings.color === String(p.color || '').toLowerCase());
+        return look ? look.id : '';
+    }
 
     const DEFAULT_SKIN = Object.freeze({ type: 'none', color: '#5a4030', belly: '', amount: 1, scale: 1, lips: '', nose: '', blush: 0, eyeshadow: '', shadowAmount: 0.7 });
 
@@ -1381,7 +1393,7 @@
         return out;
     }
 
-    const api = { loadDetailMaps, setDetailMaps, detailWeights, ageStep, wrinkles, fieldsOf: fields, HAIR_REGIONS, HAIR_PRESETS, BODY_HAIR_PATTERNS, DEFAULT_BODY_HAIR, normalizeBodyHair, hairDensity, hairField, hairCover, paintFur, PATTERNS, LOOKS, PUPILS, DEFAULT_SKIN, DEFAULT_EYES, normalizeSkin, normalizeEyes, paint, paintEyes, shadeSkin, genitalProfile, regionOf };
+    const api = { loadDetailMaps, setDetailMaps, detailWeights, ageStep, wrinkles, fieldsOf: fields, HAIR_REGIONS, HAIR_PRESETS, BODY_HAIR_PATTERNS, DEFAULT_BODY_HAIR, normalizeBodyHair, hairDensity, hairField, hairCover, paintFur, PATTERNS, LOOKS, PATTERN_DEFAULTS, lookOf, PUPILS, DEFAULT_SKIN, DEFAULT_EYES, normalizeSkin, normalizeEyes, paint, paintEyes, shadeSkin, genitalProfile, regionOf };
     Object.assign(api, { FINISHES, SURFACE_TEXTURES, normalizeSurface, surfaceTexture, applySurface });
     root.RRCharacterSkin = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

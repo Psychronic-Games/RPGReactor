@@ -1583,6 +1583,8 @@ class UIManager {
             case 'random-mode': {
                 const mapEditor = this.callbacks.getMapEditor ? this.callbacks.getMapEditor() : null;
                 if (mapEditor?.setRandomMode) mapEditor.setRandomMode(!mapEditor.randomMode);
+                // (Turned on with one tile picked it changes nothing, and nothing said so: the note says what it needs.)
+                if (mapEditor?.randomMode && !mapEditor.paintsAtRandom?.()) this.showMapNote(window.I18n ? window.I18n.tText('Random mode: drag across two or more tiles in the palette, then paint. Each cell takes one of them.') : 'Random mode: drag across two or more tiles in the palette, then paint. Each cell takes one of them.', 5000);
                 break;
             }
             case 'shadow-pen':

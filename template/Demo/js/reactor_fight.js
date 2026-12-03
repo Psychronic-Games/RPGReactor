@@ -2342,7 +2342,7 @@
         tipAuto: "Battle menu: Auto plays the turn",
         tipMove: "Where to move: %1", tipStay: "%1 on its own tile: stay", tipBack: "%1: back", tipUnit: "%1: back to the unit", tipLevel: "%1: the tile's next level", tipFly: "%1: fly higher or lower",
         tipThreat: "%1: show enemy reach",
-        tipFace: "%1 %2: turn the unit", tipUndo: "%1: undo the move", tipWait: "Wait ends this unit's turn",
+        tipFace: "%1 %2: turn the unit", tipFaceEnd: "Pick a facing, then %1", tipUndo: "%1: undo the move", tipWait: "Wait ends this unit's turn",
         tipTarget: "Choose a target: %1", tipNextTarget: "%1: next target", tipHurry: "Hold %1 to hurry",
         orClick: "%1 or click", orRightClick: "%1 or right-click",
         // Why a command is grayed (commandReason): a HUD writes these words unless its own node has others.

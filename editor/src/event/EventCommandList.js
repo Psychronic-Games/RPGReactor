@@ -2980,6 +2980,13 @@ class EventCommandList {
             { label: 'Copy As Text', action: () => this.copyAsText(page) },
             { label: 'Copy As HTML', action: () => this.copyAsHTML(page) }
         ];
+        // The switches and variables the command names: each opens the Database's Switches & Variables page on it
+        // (its name, and every other place it is used).
+        const goTo = this.selectedIndices.length === 1 ? EventCommandList.switchVariableLinks(page?.list?.[this.selectedIndices[0]]) : [];
+        if (goTo.length) {
+            menuItems.push({ label: '—', divider: true });
+            for (const link of goTo) menuItems.push({ label: link.label, raw: true, action: () => window.reactor?.openDatabase?.('switchVariableNames', { select: link.id, nameKind: link.kind }) });
+        }
 
         menuItems.forEach(item => {
             if (item.divider) {
@@ -2988,7 +2995,7 @@ class EventCommandList {
                 menu.appendChild(divider);
             } else {
                 const menuItem = document.createElement('div');
-                menuItem.textContent = window.I18n ? window.I18n.tText(item.label) : item.label;
+                menuItem.textContent = item.raw || !window.I18n ? item.label : window.I18n.tText(item.label);
                 menuItem.style.cssText = `
                     padding: 6px 12px;
                     cursor: ${item.disabled ? 'not-allowed' : 'pointer'};
@@ -3028,6 +3035,33 @@ class EventCommandList {
             }
         };
         setTimeout(() => document.addEventListener('click', closeMenu), 100);
+    }
+
+    /**
+     * "Go to Switch 0001: Door Open" for each switch and variable one command names (RRSwitchVariableUses.commandRefs),
+     * the first six; a Control Switches range names its first and last.
+     */
+    static switchVariableLinks(command) {
+        const uses = typeof window !== 'undefined' ? window.RRSwitchVariableUses : null;
+        if (!command || !uses) return [];
+        const p = command.parameters || [];
+        let refs = uses.commandRefs(command.code, p);
+        if ((command.code === 121 || command.code === 122) && p[0] !== p[1]) {
+            const kind = command.code === 121 ? 'switch' : 'variable';
+            refs = [[kind, Math.min(p[0], p[1])], [kind, Math.max(p[0], p[1])]];
+            if (command.code === 122 && p[3] === 1) refs.push(['variable', p[4]]);
+            refs = refs.filter(([, id]) => Number.isInteger(id) && id > 0);
+        }
+        const system = window.reactor?.databaseManager?.getSystem?.() || {};
+        const tt = text => (window.I18n ? window.I18n.tText(text) : text);
+        const seen = new Set(), out = [];
+        for (const [kind, id] of refs) {
+            if (seen.has(`${kind}${id}`) || out.length >= 6) continue;
+            seen.add(`${kind}${id}`);
+            const name = (kind === 'switch' ? system.switches : system.variables)?.[id] || '';
+            out.push({ kind, id, label: `${tt(kind === 'switch' ? 'Go to Switch' : 'Go to Variable')} ${String(id).padStart(4, '0')}${name ? `: ${name}` : ''}` });
+        }
+        return out;
     }
 
     /** At the pointer, kept inside the window: a row near the bottom still reaches Paste and Delete. */

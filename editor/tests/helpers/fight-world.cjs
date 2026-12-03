@@ -163,6 +163,9 @@ function fightWorld({ events = [], system = {}, mapNote = '', mapSidecar = null,
     load('reactor_fight_flow.js');
     // The tactical driver (the player's controls, ranges, AI) for the tests that ask for it.
     if (tactical) load('reactor_fight_tactical.js');
+    // A turn of the player's ends at Wait or after its action, as the tests of the flow were written: the facing step
+    // (`ReactorFight.CHOOSE_FACING`, on in the game) is asked for by the tests that try it (`reactorBattle.chooseFacing: true`).
+    if (tactical && ctx.ReactorFight) ctx.ReactorFight.CHOOSE_FACING = false;
     // The action driver (real-time battles) likewise.
     if (action) load('reactor_fight_action.js');
     // The battle menu stands on the tactical driver.

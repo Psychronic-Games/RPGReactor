@@ -1600,3 +1600,24 @@ test('the card holds how height adds to a shot\'s reach: stored only when it is 
     assert.equal(shown.field('.system-battle-height-levels').value, '3');
     assert.equal(shown.field('.system-battle-height-most').value, '0');
 });
+
+test('Tactical: a blow from the side and from behind, in percent, and whether a unit\'s facing is chosen as its turn ends', () => {
+    const system = { reactorBattle: { mode: 'tactical' } };
+    const { field, Editor } = battles(system);
+    assert.deepEqual([field('.system-battle-flank-side').value, field('.system-battle-flank-back').value], ['120', '150'], 'the game\'s own: 120 % and 150 %');
+    assert.equal(field('.system-battle-facing').checked, true, 'chosen unless the project says not');
+    field('.system-battle-flank-side').choose('130');
+    field('.system-battle-flank-back').choose('200');
+    assert.deepEqual(JSON.parse(JSON.stringify(system.reactorBattle.flank)), { side: 1.3, back: 2 }, 'stored times the damage, as the game reads it');
+    field('.system-battle-flank-side').choose('120');
+    field('.system-battle-flank-back').choose('150');
+    assert.equal('flank' in system.reactorBattle, false, 'the game\'s own is not stored');
+    field('.system-battle-flank-back').choose('9000');
+    assert.equal(system.reactorBattle.flank.back, 5, 'five times the damage at most');
+    field('.system-battle-facing').choose(false);
+    assert.equal(system.reactorBattle.chooseFacing, false);
+    field('.system-battle-facing').choose(true);
+    assert.equal('chooseFacing' in system.reactorBattle, false);
+    // A stored rule reads back as the card shows it.
+    assert.deepEqual(JSON.parse(JSON.stringify(Editor.flank({ flank: { side: 1.25, back: 0.1 } }))), { side: 125, back: 50 });
+});

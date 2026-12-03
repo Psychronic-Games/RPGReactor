@@ -1,9 +1,9 @@
 {
   "name": "Reactor One",
-  "version": "0.99.8.1",
+  "version": "0.99.8.2",
   "engine": "RPG Reactor",
-  "engineVersion": "0.99.8.1",
+  "engineVersion": "0.99.8.2",
   "imported": true,
   "importedFrom": "RPG Maker MZ",
-  "modified": "2026-12-02T01:08:49.501Z"
+  "modified": "2026-12-02T23:28:07.739Z"
 }

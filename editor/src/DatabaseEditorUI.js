@@ -836,7 +836,7 @@ class DatabaseEditorUI {
      * Open database viewer for a specific type; `select` is the id of the
      * record a list page opens on instead of the one last selected there.
      */
-    openDatabase(type, { select, nameKind } = {}) {
+    openDatabase(type, { select, nameKind, kind } = {}) {
         if (this._databaseSaveInFlight) return;
         if (!this.currentProject) {
             RRDialog.alert(this._t('alert.loadProjectFirst'), { title: this._t('menu.database'), kind: 'warning' });
@@ -845,7 +845,7 @@ class DatabaseEditorUI {
         // Leaving the 3D Models page with unsaved work on it asks first, then opens the section.
         const models = this.reactor3dEditor && this.reactor3dEditor._detail ? this.reactor3dEditor : null;
         if (models && models.hasPending && models.hasPending()) {
-            models.settlePending().then(go => { if (go) this.openDatabase(type, { select, nameKind }); });
+            models.settlePending().then(go => { if (go) this.openDatabase(type, { select, nameKind, kind }); });
             return;
         }
         models?.flushAutosaves?.();
@@ -980,7 +980,8 @@ class DatabaseEditorUI {
                     viewer?.classList.add('rr-database-from-picker');
                     window.RRDatabaseWindow?.raise();
                 }
-                DatabaseSwitchVariableNames.show(detailEl, this, nameKind, select);
+                // (`kind` opens a tab without the picker's raise: Global Search's switch and variable results.)
+                DatabaseSwitchVariableNames.show(detailEl, this, nameKind || kind, select);
                 this.refreshDatabaseSections();
                 return;
             }
@@ -4278,7 +4279,7 @@ class DatabaseEditorUI {
         tipAuto: 'Battle menu: Auto plays the turn',
         tipMove: 'Where to move: %1', tipStay: '%1 on its own tile: stay', tipBack: '%1: back', tipUnit: '%1: back to the unit', tipLevel: "%1: the tile's next level", tipFly: '%1: fly higher or lower',
         tipThreat: '%1: show enemy reach',
-        tipFace: '%1 %2: turn the unit', tipUndo: '%1: undo the move', tipWait: "Wait ends this unit's turn",
+        tipFace: '%1 %2: turn the unit', tipFaceEnd: 'Pick a facing, then %1', tipUndo: '%1: undo the move', tipWait: "Wait ends this unit's turn",
         tipTarget: 'Choose a target: %1', tipNextTarget: '%1: next target', tipHurry: 'Hold %1 to hurry',
         orClick: '%1 or click', orRightClick: '%1 or right-click',
         whyNoReach: 'Nobody in reach', whyAttack: 'Cannot attack', whySkill: 'No skill to use', whyItem: 'No item to use', whyCost: 'Not enough %1',

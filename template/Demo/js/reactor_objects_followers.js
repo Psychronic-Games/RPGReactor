@@ -1932,6 +1932,9 @@
         // One that rides a vehicle of its own is seen on it, whatever hides the leader inside the leader's: only
         // what hid the party before the ride began hides it.
         if (this._rrSeated && this._rrRide) return unseen(this) || !!($gamePlayer._rrWas && $gamePlayer._rrWas.transparent);
+        // In a battle on the map a follower is a unit with a body of its own: the leader hidden inside its vehicle
+        // (`_rrWas`, kept while it rides) hides nobody else (a battle begun aboard the Shuttle left the party unseen).
+        if ($gamePlayer._rrWas && fightHere()) return unseen(this) || !!$gamePlayer._rrWas.transparent;
         return stockTransparent.call(this) || unseen(this);
     };
 

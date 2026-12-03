@@ -59,6 +59,8 @@
         { id: 'centerPartLong', label: 'Center part — long', group: 'Long hair' },
         { id: 'longWavy', label: 'Long wavy', group: 'Long hair' },
         { id: 'veryLong', label: 'Very long', group: 'Long hair' },
+        { id: 'longCurly', label: 'Long curly', group: 'Long hair' },
+        { id: 'veryLongCurly', label: 'Very long curly', group: 'Long hair' },
         { id: 'hime', label: 'Hime cut', group: 'Long hair' },
         { id: 'dreadlocks', label: 'Dreadlocks', group: 'Long hair' },
         { id: 'ponytail', label: 'Ponytail', group: 'Tied hair' },
@@ -763,6 +765,14 @@
         return [H.center[0] + side * halfW, p[1], Math.min(p[2], front + (halfW - Math.abs(dx)) * 0.15)];
     }
 
+    /** A strand's points again, `spacing` apart along it (so a curl laid over it is round, not a zigzag of its few points). */
+    function resample(pts, spacing) {
+        if (pts.length < 2 || !(spacing > 0)) return pts;
+        const out = [pts[0]];
+        for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], b = pts[i], n = Math.max(1, Math.ceil(len(sub(b, a)) / spacing)); for (let j = 1; j <= n; j++) out.push(lerp(a, b, j / n)); }
+        return out;
+    }
+
     /** Waves or curls laid over a strand: offsets across it, growing from the root. */
     function curlStrand(H, pts, amount, period, helix, phase) {
         if (amount <= 0) return pts;
@@ -1014,6 +1024,14 @@
             case 'long': return withFringe([cap(0.007), strands({ sheet: true, count: 320, comb: partComb, length: () => 0.5 * L, width: 0.028 * S, hug: 0.85, gravity: 0.65, steps: 12, drape: 'split' })]);
             // Waves in many narrow single locks: wide waving cards read as shingles.
             case 'longWavy': return withFringe([cap(.006),{type:'curtain',wavy:true}]);
+            // Long curls, and very long: the curly pile of coils at the scalp, and many narrow locks curling each in its own
+            // plane down past the shoulders, parted over them as long hair is (some in front, most behind).
+            case 'longCurly': return withFringe([cap(0.012 + 0.008 * V), { type: 'coils', count: 300, length: () => (0.02 + 0.012 * V) * L, width: 0.006 * S, coil: 0.004 * S, comb: (p, n, c) => combDown(n, c), stand: 0.6 },
+                { type: 'curtain', curly: true },
+                strands({ count: 85, single: true, comb: partComb, length: () => 0.5 * L, width: 0.012 * S, hug: 0.6, lift: 0.3 + 0.3 * V, gravity: 0.65, steps: 14, drape: 'split', curl: { amount: (0.012 + 0.005 * V) * S, period: 0.065 * S, helix: true } })]);
+            case 'veryLongCurly': return withFringe([cap(0.012 + 0.008 * V), { type: 'coils', count: 300, length: () => (0.02 + 0.012 * V) * L, width: 0.006 * S, coil: 0.004 * S, comb: (p, n, c) => combDown(n, c), stand: 0.6 },
+                { type: 'curtain', curly: true, drop: 0.5 },
+                strands({ count: 70, single: true, comb: partComb, length: () => 0.85 * L, width: 0.012 * S, hug: 0.6, lift: 0.3 + 0.3 * V, gravity: 0.7, steps: 18, drape: 'split', curl: { amount: (0.012 + 0.005 * V) * S, period: 0.075 * S, helix: true } })]);
             case 'veryLong': return withFringe([cap(0.007), strands({ sheet: true, count: 330, comb: partComb, length: () => 0.85 * L, width: 0.028 * S, drape: 'split', hug: 0.85, gravity: 0.7, steps: 16 })]);
             case 'hime': return [cap(0.007), frontBangs(0.13 * S, 0), strands({ count: 70, zone: c => (Math.abs(c.az) > 45 && Math.abs(c.az) < 100 ? 1 : -1) * 20, comb: (p, n, c) => combDown(n, c), length: () => 0.3 * L, width: 0.02 * S, hug: 0.9, gravity: 0.8, steps: 10, stopY: () => chinY - 0.01 * S, frontDrape: true }), strands({ sheet: true, count: 320, comb: partComb, length: () => 0.6 * L, width: 0.026 * S, hug: 0.85, gravity: 0.7, steps: 14 })];
             case 'dreadlocks': return [cap(0.01), { type: 'locks', count: 64, length: 0.4 * L, radius: (0.009 + 0.004 * V) * S }];
@@ -1116,7 +1134,10 @@
             if (layer.waves) pts = curlStrand(H, pts, layer.waves * H.scale * hair.length, (layer.wavePeriod || 0.08) * H.scale * (0.85 + 0.3 * rand()), false, rand() * 6.28);
             // Curl waves each lock in its own plane: twisted round a helix, a flat card reads as a row of tiles.
             const curlAmt = (layer.curl ? layer.curl.amount : 0) + hair.curl * 0.01 * H.scale;
-            if (curlAmt > 0) pts = curlStrand(H, pts, curlAmt, (layer.curl ? layer.curl.period : 0.04 * H.scale) * (0.85 + 0.3 * rand()), false, rand() * 6.28);
+            if (curlAmt > 0) { const period = (layer.curl ? layer.curl.period : 0.04 * H.scale) * (0.85 + 0.3 * rand());
+                // (A lock's own curls, `curl.helix`: round a helix, a corkscrew, its points first set six to a turn.)
+                if (layer.curl && layer.curl.helix) pts = resample(pts, period / 6);
+                pts = curlStrand(H, pts, curlAmt, period, !!(layer.curl && layer.curl.helix), rand() * 6.28); }
             if (hair.frizz > 0) pts = curlStrand(H, pts, hair.frizz * 0.006 * H.scale, 0.018 * H.scale, true, rand() * 6.28);
             // Lock-to-lock lightness: light hair shows every difference, so it varies less.
             const variance = 1 + (rand() - 0.5) * (layer.toneVariation??(ramp.light > 0.3 ? 0.14 : 0.3));
@@ -1131,7 +1152,8 @@
             if (owed >= 1) { owed -= 1; addClump(m, pts, lockOpts); }
             // Flyaways: here and there at the hairline, and now and then over the head, a few stray hairs
             // lift off the lock and wander, so the edge of the hair is never a clean line.
-            if (layer.roll==null&&rand() < (edge < 0.7 ? 0.22 : 0.05) && pts.length > 2) {
+            // (Not off curled locks, `curl.helix`: their curls are loose enough, and the strays doubled their cost.)
+            if (layer.roll==null&&!(layer.curl&&layer.curl.helix)&&rand() < (edge < 0.7 ? 0.22 : 0.05) && pts.length > 2) {
                 const flyLength = Math.min(length, (0.025 + 0.04 * rand()) * H.scale);
                 const stray = grow(H, r.p, r.n, norm(add(dir, mul(norm([rand() - 0.5, rand() * 0.6, rand() - 0.5]), 0.9))), {
                     steps: 4, length: flyLength, layer: layer.layer * 1.6, lift: 0.45, gravity: 0.1, stiff: 0.5, hug: 0.2, release: H.earBottom, fringe: true, front: false
@@ -1379,9 +1401,9 @@
 
     /** Ordered guides form a continuous haircut; fine locks soften its surface and hem. */
     function buildCurtain(H,hair,m,layer,ramp,rand) {
-        const S=H.scale,waving=layer.wavy||hair.curl>.01,steps=waving?64:24;
+        const S=H.scale,waving=layer.wavy||layer.curly||hair.curl>.01,steps=layer.curly?((layer.drop||.18)>.3?48:40):waving?64:24;
         const count=Math.round((waving?64:92)*(.65+.35*H.budget)*(.75+.25*hair.density)),guides=[];
-        const endY=layer.end==='chin'?H.chin[1]+(layer.wavy?-.035:.01)*S-.045*S*(hair.length-1):layer.short?H.earBottom-.045*S*hair.length:H.shoulderY-.18*S*hair.length;
+        const endY=layer.end==='chin'?H.chin[1]+(layer.wavy?-.035:.01)*S-.045*S*(hair.length-1):layer.short?H.earBottom-.045*S*hair.length:H.shoulderY-(layer.drop||.18)*S*hair.length;
         const Query=root.RRCharacterOutfitTransfer||(typeof require==='function'?require('./CharacterOutfitTransfer.js'):null);
         if(Query&&!H.hairSolid)H.hairSolid=Query.triangleGrid(H.S,solidFaces(H),.035*S);
         const clear=p=>{
@@ -1400,7 +1422,9 @@
             return p;
         };
         for(let k=0;k<=count;k++) {
-            const signed=54+(360-108)*k/count,az=signed>180?signed-360:signed,angle=az*Math.PI/180;
+            // (Under curly locks, `curly`, the back half only: the locks fill the sides and the front, and a sheet hung there
+            // in front of a broad shoulder showed as a flat striped slab.)
+            const from=layer.curly?100:54,signed=from+(360-2*from)*k/count,az=signed>180?signed-360:signed,angle=az*Math.PI/180;
             const outer=Math.sign(az)*Math.max(62+(1-hair.fringe)*16,Math.abs(az)),low=hairlineAt(outer,hair.hairline)+3,pts=[];
             const phi=(50+(Math.abs(az)-54)/126*80)*Math.PI/180;
             const start=norm([hair.part==='left'?.16:hair.part==='right'?-.16:0,Math.sin(phi),Math.cos(phi)]);
@@ -1424,8 +1448,10 @@
                     }
                     p=clear(p);
                 }
-                if((layer.wavy||hair.curl>.01)&&t>.52) {
-                    const wave=Math.sin((p[1]-H.chin[1])/((.16-.04*hair.curl)*S)*Math.PI*2+angle*.8)*((layer.wavy?.008+.012*hair.volume:0)+.014*hair.curl)*S*smooth(.52,.75,t);
+                if((layer.wavy||layer.curly||hair.curl>.01)&&t>.52) {
+                    // (`curly`: the soft waves under long curly hair's locks, which carry its curls: as deep and tight as theirs,
+                    // its few points drew them as a sawtooth down its edge.)
+                    const wave=Math.sin((p[1]-H.chin[1])/((layer.curly?.13:.16-.04*hair.curl)*S)*Math.PI*2+angle*(layer.curly?2.6:.8))*((layer.wavy?.008+.012*hair.volume:0)+(layer.curly?.006+.004*hair.volume:0)+.014*hair.curl)*S*smooth(.52,.75,t);
                     p=clear([p[0]+Math.sin(angle)*wave,p[1],p[2]+Math.cos(angle)*wave]);
                 }
                 pts.push(p);
@@ -2522,7 +2548,7 @@
         const g = opts && opts.gender, male = g === 'male' ? true : g === 'female' ? false : (g != null ? g : rand()) >= 0.5;
         const pick = list => list[Math.floor(rand() * list.length)];
         const short = ['buzz', 'crew', 'sidePart', 'undercut', 'quiff', 'slickBack', 'messy', 'curlyShort', 'spiky', 'mullet', 'pompadour', 'centerPartShort', 'combedBack', 'balding'];
-        const long = ['bob', 'shoulder', 'long', 'longWavy', 'ponytail', 'bun', 'braid', 'pigtails', 'hime', 'curly', 'sweptBangs', 'pixie', 'twinBraids', 'bunLow', 'ponytailLow', 'centerPartLong', 'faceSweep', 'wavyBob', 'beehive'];
+        const long = ['bob', 'shoulder', 'long', 'longWavy', 'longCurly', 'veryLongCurly', 'ponytail', 'bun', 'braid', 'pigtails', 'hime', 'curly', 'sweptBangs', 'pixie', 'twinBraids', 'bunLow', 'ponytailLow', 'centerPartLong', 'faceSweep', 'wavyBob', 'beehive'];
         const any = ['afro', 'dreadlocks', 'shag', 'mohawk', 'topKnot', 'bald'];
         const style = rand() < 0.12 ? pick(any) : pick(male ? (rand() < 0.8 ? short : long) : (rand() < 0.8 ? long : short));
         // Natural colors as they occur among the people (`opts.people`, RRHumanBody's): blond and red mostly

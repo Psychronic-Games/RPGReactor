@@ -159,16 +159,31 @@
                 M.fly(unit, character, height);
             }
         }
-        // Those who rode unseen with the leader stand beside it, on foot.
+        // Who rides what is known now: the riders' bodies are their vehicles' from here (a shuttle's fifteen tiles),
+        // so the cells beside the leader below are counted round the whole craft.
+        if (f.forgetFootprints) f.forgetFootprints();
+        // Those who rode unseen with the leader stand beside it, on foot: on the ground under the vehicle, outside its
+        // body (they were put on the cells round the leader's own, at the craft's height: inside its hull, on its deck).
         const followers = p._followers;
         if (followers) followers._rrAboard = false;
+        const ridden = lead || null;
+        // (The ground: a ground vehicle's own; under an aircraft the lowest ground there, as a flyer's ceiling counts from.)
+        const ground = ridden && !inAir(ridden) && Number.isFinite(Number(ridden._reactorGround)) ? Number(ridden._reactorGround)
+            : f.Grid && f.Grid.groundAt ? f.Grid.groundAt(p.x, p.y, -1000) : NaN;
         for (const follower of followersOf(p)) {
             if (!follower._rrAboard) continue;
             follower._rrAboard = false;
             follower._rrLeave = 0; follower._rrAppear = 0;
             if (follower._rrSeated || !(follower.actor && follower.actor())) continue;
-            const spot = fight.freeSpotNear(p.x, p.y, 1) || (fight.anySpotNear && fight.anySpotNear(p.x, p.y));
+            const spot = fight.freeSpotNear(p.x, p.y, 1, Number.isFinite(ground) ? ground : undefined) || (fight.anySpotNear && fight.anySpotNear(p.x, p.y));
             if (spot) Game_CharacterBase.prototype.locate.call(follower, spot.x, spot.y);
+            // Off its passenger seat, and at the height of the ground it stands on (a seat kept the craft's: on an
+            // aircraft its health bar hung in the air and its body was nowhere to be seen).
+            follower._rrPassenger = 0;
+            const at = spot && Number.isFinite(spot.height) ? spot.height : ground;
+            if (Number.isFinite(at)) { follower._reactorGround = at; follower._reactorAlt = at; }
+            else { follower._reactorGround = undefined; follower._reactorAlt = undefined; }
+            follower._reactorAir = 0; follower._reactorVz = 0;
             follower.setOpacity(255);
             follower.setThrough(false);
         }

@@ -566,20 +566,38 @@ class Character3DBuilder {
             if (!this.human && RRCreatureBody.variantsFor(this.recipe).some(v => v.key === path)) { this._selectPreset(RRCreatureBody.withVariant(RRCreatureBody.kindRecipe(this.recipe.kind), path, value)); return; }
             if (path === 'previewWeapon') { this._heldName = value; this._heldCatalog = null; this._syncHeldPreview(); return; }
             if (path === 'eyeStyle') { this._applyEyeStyle(value); return; }
+            // Fantasy skin: a skin color and its pattern together. None takes the one worn off again: no marking, and the
+            // skin of the character's own people (or species).
             if (path === 'skinLook') {
-                const look = RRCharacterSkin.LOOKS.find(p => p.id === value);
+                const S = RRCharacterSkin, look = S.LOOKS.find(p => p.id === value), recipe = JSON.parse(JSON.stringify(this.recipe));
                 if (look) {
-                    const recipe = JSON.parse(JSON.stringify(this.recipe));
                     recipe.skin = look.skin;
-                    recipe.skinPattern = Object.assign({}, recipe.skinPattern, { type: 'none', color: RRCharacterSkin.DEFAULT_SKIN.color, amount: 1, scale: 1, belly: '' }, look.settings);
+                    recipe.skinPattern = Object.assign({}, recipe.skinPattern, { type: 'none', color: S.DEFAULT_SKIN.color, amount: 1, scale: 1, belly: '' }, look.settings);
+                    this._replace(recipe);
+                } else if (S.lookOf(this.recipe)) {
+                    const own = (RRCharacterSpecies.BY_ID.get(recipe.species)?.recipe || {}).skin;
+                    const people = RRHumanBody.withPeople(recipe, recipe.ancestry?.people || '', false).skin;
+                    recipe.skin = own || (people && people !== this.recipe.skin ? people : RRHumanBody.normalizeRecipe({ gender: recipe.gender }).skin);
+                    recipe.skinPattern = Object.assign({}, recipe.skinPattern, { type: 'none', color: S.DEFAULT_SKIN.color, amount: 1, scale: 1 });
                     this._replace(recipe);
                 }
                 return;
             }
+            // A marking chosen takes its own color and strength (freckles brown, scars pale), unless a color of one's own
+            // was set: the marking color is still the default or the last marking's own.
+            if (path === 'skinPattern.type') {
+                const S = RRCharacterSkin, sp = this.recipe.skinPattern || {}, own = S.PATTERN_DEFAULTS[value], was = S.PATTERN_DEFAULTS[sp.type];
+                const color = String(sp.color || '').toLowerCase(), stock = !color || color === S.DEFAULT_SKIN.color || (was && color === was.color);
+                const recipe = JSON.parse(JSON.stringify(this.recipe));
+                recipe.skinPattern = Object.assign({}, recipe.skinPattern, { type: value }, stock ? Object.assign({ color: S.DEFAULT_SKIN.color, amount: 1, scale: 1 }, own || {}) : {});
+                this._replace(recipe);
+                return;
+            }
             // Expressions hook: the face shown (a view choice, not part of the recipe).
             if (path === 'view.expression') { this.expression = value; this._showExpression(); return; }
-            // A people sets the blend and, on a species with skin of its own color, keeps that skin.
-            if (path === 'ancestry.people') { this._replace(RRHumanBody.withPeople(this.recipe, value, !!(RRCharacterSpecies.BY_ID.get(this.recipe.species)?.recipe || {}).skin)); return; }
+            // A people sets the face's blend and nothing else: the skin color stays as chosen (owner, 2026-12-02: a heritage
+            // repainting the whole character's skin was unwanted; Randomize › Colors still takes a tone from the people's range).
+            if (path === 'ancestry.people') { this._replace(RRHumanBody.withPeople(this.recipe, value, true)); return; }
             // A body hair pattern sets every region to its own values.
             // On a woman, Natural and Light are a woman's own patterns.
             if (/^features\.\w+\.type$/.test(path) && /^cyber/.test(value) && !/^cyber/.test(this._get(path) || '')) { const key = path.split('.')[1]; this._set(`features.${key}.color`, ''); this._set(`features.${key}.color2`, ''); }
@@ -1214,7 +1232,7 @@ class Character3DBuilder {
         const S = RRCharacterSkin;
         const tones = [...RRCharacterSpecies.skinTones(this.recipe.species), '#f6e0d0', '#f1d3bd', '#e5b897', '#c69c7f', '#a8795a', '#8a5a3c', '#5e3b26', '#3f2618', '#6a8a4a', '#7a9a3a', '#b0463e', '#5e5470', '#9aa4a2', '#d8dce2'];
         const sp = this.recipe.skinPattern;
-        let out = this._section('Skin') + this._select('skinLook', 'Apply skin look', [['', 'Choose…'], ...S.LOOKS.map(p => [p.id, p.label])])
+        let out = this._section('Skin') + this._select('skinLook', 'Fantasy skin', [['', 'None'], ...S.LOOKS.map(p => [p.id, p.label])], S.lookOf(this.recipe))
             + this._color('skin', 'Skin color', tones) + this._select('skinPattern.type', 'Markings', S.PATTERNS);
         if (sp.type !== 'none') out += this._color('skinPattern.color', 'Marking color', []) + this._slider({ path: 'skinPattern.amount', label: 'Strength', natural: [0, 1] }) + this._slider({ path: 'skinPattern.scale', label: 'Scale', natural: [0.3, 3], format: 'x' });
         out += this._color('skinPattern.belly', 'Belly color', [], true);

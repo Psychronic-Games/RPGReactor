@@ -141,7 +141,7 @@ test('unsaved is what a Save button has not written yet', () => {
     assert.equal((ui.match(/if \(\(models\(\) \|\| hdr\(\)\) && !\(await saveFiles\(\)\)\) return;/g) || []).length, 2, 'OK and Apply save the page first');
     assert.match(ui, /const saveFiles = async \(\) => \{\n\s*if \(models\(\) && !\(await models\(\)\.savePending\(\)\)\) return false;/, 'the 3D Models page among them');
     assert.match(ui, /const cancelAsked = \(\) => afterModels\(\(\) => this\.requestCloseDatabase\(cancelAndClose\)\);/);
-    assert.match(ui, /models\.settlePending\(\)\.then\(go => \{ if \(go\) this\.openDatabase\(type, \{ select, nameKind \}\); \}\);/, 'another section waits for the answer');
+    assert.match(ui, /models\.settlePending\(\)\.then\(go => \{ if \(go\) this\.openDatabase\(type, \{ select, nameKind, kind \}\); \}\);/, 'another section waits for the answer');
 });
 
 // ---- Which variants wear an effect: the editor's side of `variants` on an effect ----

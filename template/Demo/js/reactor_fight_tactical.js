@@ -32,8 +32,12 @@
 
     F.AI_PRESETS = ["aggressive", "ranged", "support"];
     F.DEFAULT_JUMP = 1;
-    // A blow from the side or from behind (the way the target faces).
+    // A blow from the side or from behind (the way the target faces): the game's own. A project sets its own
+    // (System.json `reactorBattle.flank: { side, back }`, the Database's Battles card), each within F.FLANK_LIMITS.
     F.FLANK = { front: 1, side: 1.2, back: 1.5 };
+    F.FLANK_LIMITS = [0.5, 5];
+    // At the end of a turn of the player's a unit is turned the way the player chooses ("face" stage), unless the
+    // project says not (System.json `reactorBattle.chooseFacing: false`): then it faces the nearest enemy, as before.
     // The chance a ranged blow lands on a target behind half cover, and behind full cover.
     F.COVER_HIT = [1, 0.75, 0.5];
     // Damage per level the attacker stands above (or below) its target, and its limit either way.
@@ -117,6 +121,20 @@
         const levels = Math.trunc(Number(value.levels)), most = Math.trunc(Number(value.most)), limits = F.HEIGHT_REACH_LIMITS;
         if (!Number.isFinite(levels) || !Number.isFinite(most)) return null;
         return { levels: clamp(levels, limits.levels[0], limits.levels[1]), most: clamp(most, limits.most[0], limits.most[1]) };
+    };
+
+    /** What a blow from that side ("front", "side", "back") deals, times its damage: the project's rule (F.FLANK_LIMITS), else the game's own. */
+    F.flankRate = function(side) {
+        if (side !== "side" && side !== "back") return F.FLANK.front;
+        const own = typeof F.systemSettings === "function" ? F.systemSettings().flank : null, value = own && typeof own === "object" ? Number(own[side]) : NaN;
+        return Number.isFinite(value) ? clamp(value, F.FLANK_LIMITS[0], F.FLANK_LIMITS[1]) : F.FLANK[side];
+    };
+
+    /** Whether a unit of the player's chooses which way it faces as its turn ends (the "face" stage). */
+    F.CHOOSE_FACING = true;
+    F.choosesFacing = function() {
+        const own = typeof F.systemSettings === "function" ? F.systemSettings().chooseFacing : undefined;
+        return typeof own === "boolean" ? own : F.CHOOSE_FACING !== false;
     };
 
     /** How height adds to an action's reach: its own rule (F.tactics), else the project's, else every two levels a tile, up to three. */
@@ -589,12 +607,18 @@
     function flyOpen(x, y, h) {
         return x >= 0 && y >= 0 && x < gw && y < gh && flyTop(x, y) <= h + 0.25 && occAt(y * gw + x, h) !== 2;
     }
-    /** The same for a big flyer's body, facing as `rects[at]` says, with the unit on (ax, ay). */
+    /**
+     * The same for a big flyer's body, facing as `rects[at]` says, with the unit on (ax, ay); what sticks out of the
+     * rectangle (a craft's nose or wings: the hull's `over`, `bodyAs`) has room at that height too, or a shuttle's
+     * nose went into the houses its rectangle passed beside.
+     */
     function flyFits(ax, ay, rects, at, h) {
         if (!rects) return flyOpen(ax, ay, h);
         const x0 = ax + rects[at], y0 = ay + rects[at + 1], w = rects[at + 2], hh = rects[at + 3];
         if (x0 < 0 || y0 < 0 || x0 + w > gw || y0 + hh > gh) return false;
         for (let y = y0; y < y0 + hh; y++) for (let x = x0; x < x0 + w; x++) if (!flyOpen(x, y, h)) return false;
+        const hull = bodyHulls ? bodyHulls[at >> 2] : null, over = hull ? hull.over : null;
+        if (over) for (let i = 0; i < over.length; i += 2) if (!flyOpen(ax + over[i], ay + over[i + 1], h)) return false;
         return true;
     }
     /** The top of everything under a flyer's body on (ax, ay); Infinity where any of it is off the map. */
@@ -1963,6 +1987,8 @@
         const h0 = G.heightOf(character), at = facingIndex(character.direction()) * 4;
         standingBegin(fight, unit, !!asPut);
         try {
+            // (Its own hulls: what sticks out of its rectangle needs room too, `flyFits`.)
+            bodyAs(entry.tall, entry.hulls);
             gTop.fill(NaN);
             if (flyFits(character.x, character.y, entry.rects, at, h0)) return;
             const ceiling = G.groundAt(character.x, character.y, -1000) + F.FLY_CEILING;
@@ -2511,7 +2537,7 @@
         strike.cover = tactics.los ? G.cover(ax, ay, near.x, near.y, th) : 0;
         strike.height = Math.round(ah - th);
         if (strike.cover === 1 && strike.height >= F.HEIGHT_OVER_COVER) strike.cover = 0;
-        strike.damageRate = F.FLANK[strike.flank] * (1 + clamp(strike.height * F.HEIGHT_BONUS, -F.HEIGHT_LIMIT, F.HEIGHT_LIMIT));
+        strike.damageRate = F.flankRate(strike.flank) * (1 + clamp(strike.height * F.HEIGHT_BONUS, -F.HEIGHT_LIMIT, F.HEIGHT_LIMIT));
         strike.hitRate = F.COVER_HIT[strike.cover];
         return strike;
     }
@@ -2708,8 +2734,8 @@
     // All of it is plain data, so a save made at any of them loads.
 
     const STATES = { pick: "unit", move: "move", walk: "moving", command: "command", skill: "skill", item: "item", target: "target", aim: "acting", perform: "acting", done: "acting", ai: "enemy",
-        reactAim: "acting", react: "acting" };
-    const PLAYER_STAGES = ["pick", "move", "command", "skill", "item", "target"];
+        reactAim: "acting", react: "acting", face: "facing" };
+    const PLAYER_STAGES = ["pick", "move", "command", "skill", "item", "target", "face"];
     // A list with nothing in it, shared (never written to); reactor_fight_menu.js takes it too.
     const EMPTY = F.EMPTY = [];
     const scratchTargets = [];
@@ -3062,6 +3088,8 @@
                 if (this.updateRun()) return;
                 F.heldItem(character, "aim", null);
                 if (F.feed()) ReactorEvents.emit("fightActionEnd", { unitId: unit.id });
+                // The player's unit is turned the way the player chooses before its turn ends (`beginFacing`).
+                if (act.player && this.beginFacing(unit, "action")) break;
                 // At the normal pace the result of a unit's own action is read before the next unit begins.
                 if (act.watched) this.restAfter(F.BEAT_REST);
                 else this.finishAct();
@@ -3572,8 +3600,8 @@
         act.path = null;
         act.moved = true;
         if (F.feed()) ReactorEvents.emit("fightMoveEnd", { unitId: unit.id, x: character.x, y: character.y });
-        // A grapple that took the action: the turn ends where it arrived.
-        if (act.spent) { act.plan = null; this.faceNearest(unit); act.stage = "done"; }
+        // A grapple that took the action: the turn ends where it arrived (the player's unit turned as the player chooses).
+        if (act.spent) { act.plan = null; this.faceNearest(unit); if (!(act.player && this.beginFacing(unit, "action"))) act.stage = "done"; }
         else if (act.player) act.stage = "command";
         else this.actOnPlan(unit);
         this.touch();
@@ -4337,6 +4365,7 @@
         { key: "tipFace", state: "command", keys: ["left", "right"] },
         { key: "tipUndo", state: "command", keys: ["cancel"], click: "orRightClick", when: fight => fight.canUndoMove() },
         { key: "tipWait", state: "command", keys: [] },
+        { key: "tipFaceEnd", state: "facing", keys: ["ok"], click: "orClick" },
         { key: "tipTarget", state: "target", keys: ["ok"], click: "orClick" },
         { key: "tipNextTarget", state: "target", keys: ["skip"] },
         { key: "tipBack", state: "target", keys: ["cancel"], click: "orRightClick" },
@@ -4778,9 +4807,50 @@
     Game_Fight.prototype.commandWait = function() {
         if (!(this.playerStage("move") || this.playerStage("command")) || !this.awaitsPlayer()) return false;
         F.Input.used();
-        if (!this._act.faced) this.faceNearest(this.unit(this._act.unitId));
+        const unit = this.unit(this._act.unitId);
+        if (!this._act.faced) this.faceNearest(unit);
+        // Turned the way the player chooses first; Cancel there is back to the menu.
+        if (this.beginFacing(unit, this._act.stage)) return true;
         this.finishAct();
         return true;
+    };
+
+    /**
+     * The "face" stage: the turn of the player's unit ends with the player turning it (the arrows, the pointer) and
+     * OK. `from`: "command" or "move" when Wait began it (Cancel goes back there), "action" after an action. False,
+     * and nothing changed, where the project does not ask (`F.choosesFacing`) or the unit is down.
+     */
+    Game_Fight.prototype.beginFacing = function(unit, from) {
+        const act = this._act;
+        if (!F.choosesFacing() || !act || !act.player || this._ending || !unit || !this.isAlive(unit) || !this.isPlayerUnit(unit)) return false;
+        const character = this.character(unit);
+        if (!character) return false;
+        act.stage = "face";
+        act.faceFrom = from || "action";
+        act.faceStart = character.direction();
+        this.setCursor(character.x, character.y, G.heightOf(character));
+        this.focusOn(character.x, character.y);
+        this.touch();
+        return true;
+    };
+
+    /** The facing chosen: the unit's turn ends. */
+    Game_Fight.prototype.commandFaceDone = function() {
+        if (!this.playerStage("face") || !this.awaitsPlayer()) return false;
+        F.Input.used();
+        this._act.faced = true;
+        this.finishAct();
+        return true;
+    };
+
+    /** The facing toward a cell: the way from the unit's nearest cell to it (the longer of the two steps). 0 on its own body. */
+    Game_Fight.prototype.facingToward = function(x, y) {
+        const act = this._act, unit = act ? this.unit(act.unitId) : null, character = unit ? this.character(unit) : null;
+        if (!character) return 0;
+        const f = F.footprint(unit), x0 = character.x + f.ox, y0 = character.y + f.oy, x1 = x0 + f.w - 1, y1 = y0 + f.h - 1;
+        const dx = x < x0 ? x - x0 : x > x1 ? x - x1 : 0, dy = y < y0 ? y - y0 : y > y1 ? y - y1 : 0;
+        if (!dx && !dy) return 0;
+        return Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 6 : 4) : (dy > 0 ? 2 : 8);
     };
 
     /**
@@ -4789,7 +4859,7 @@
      */
     Game_Fight.prototype.commandFace = function(direction) {
         const act = this._act;
-        if (!(this.playerStage("command") || this.playerStage("move")) || !this.awaitsPlayer() || !DIRS.includes(direction)) return false;
+        if (!(this.playerStage("command") || this.playerStage("move") || this.playerStage("face")) || !this.awaitsPlayer() || !DIRS.includes(direction)) return false;
         const character = this.character(this.unit(act.unitId));
         character.setDirection(direction);
         if (character.direction() !== direction) return false;
@@ -4805,6 +4875,7 @@
         if (!this.armOverwatch(unit)) return false;
         F.Input.used();
         if (!this._act.faced) this.faceNearest(unit);
+        if (this.beginFacing(unit, "action")) return true;
         this.finishAct();
         return true;
     };
@@ -4872,6 +4943,12 @@
             // Back where it came from: the menu, or the whole move range.
             act.stage = act.grappleFrom === "move" ? "move" : "command";
             delete act.grappleOnly; delete act.grappleFrom;
+        } else if (act.stage === "face") {
+            // Back to the way it faced when the step began; from Wait, back to the menu (the turn is not over yet).
+            const character = this.character(this.unit(act.unitId));
+            if (character && act.faceStart) character.setDirection(act.faceStart);
+            if (act.faceFrom === "command" || act.faceFrom === "move") { act.stage = "command"; act.faced = false; }
+            else return false;
         } else if (act.stage === "command") {
             if (act.moved) return this.commandUndoMove();
             act.stage = "move";
@@ -7367,6 +7444,7 @@
                 if (touch.y < edge) View.pan(fight, 8, 0.3); else if (touch.y > height - edge) View.pan(fight, 2, 0.3);
             }
         }
+        if (act.stage === "face") { In.updateFace(fight, touch, locked); return; }
         const again = control => !!control && Input.isRepeated(control);
         const d = Input.isRepeated("down") ? 2 : Input.isRepeated("left") ? 4 : Input.isRepeated("right") ? 6 : Input.isRepeated("up") ? 8
             : !fits ? 0 : fits.y && again(F.key("panDown")) ? 2 : fits.x && again(F.key("panLeft")) ? 4 : fits.x && again(F.key("panRight")) ? 6 : fits.y && again(F.key("panUp")) ? 8 : 0;
@@ -7420,6 +7498,35 @@
             if (act.stage === "move" && !act.grappleOnly) { if (fight.commandNextUnit) sound(fight.commandNextUnit() ? "playCursor" : "playBuzzer"); }
             else In.cycle(fight, 1);
         }
+    };
+
+    /**
+     * The facing step: the arrows turn the unit (as the view shows the map: up is away), the pointer turns it toward
+     * where it points, OK or a click ends the turn facing so, Cancel goes back (`commandCancel`).
+     */
+    In.updateFace = function(fight, touch, locked) {
+        const turn = d => {
+            if (!d) return;
+            const step = View.cursorStep(d), way = step.x > 0 ? 6 : step.x < 0 ? 4 : step.y > 0 ? 2 : step.y < 0 ? 8 : 0;
+            const character = fight.character(fight.unit(fight._act.unitId));
+            if (!way || !character || character.direction() === way) return;
+            sound(fight.commandFace(way) ? "playCursor" : "playBuzzer");
+        };
+        turn(Input.isRepeated("down") ? 2 : Input.isRepeated("left") ? 4 : Input.isRepeated("right") ? 6 : Input.isRepeated("up") ? 8 : 0);
+        if (touch && !locked) {
+            const pressed = touch.isTriggered();
+            if (pressed || touch.x !== In._px || touch.y !== In._py) {
+                In._px = touch.x; In._py = touch.y;
+                const cell = In.pick(touch.x, touch.y);
+                const way = cell ? fight.facingToward(cell.x, cell.y) : 0;
+                const character = fight.character(fight.unit(fight._act.unitId));
+                if (way && character && character.direction() !== way && fight.commandFace(way)) sound("playCursor");
+                if (pressed) { sound(fight.commandFaceDone() ? "playOk" : "playBuzzer"); return; }
+            }
+            if (touch.isCancelled()) { In.cancel(fight); return; }
+        }
+        if (Input.isTriggered("ok")) sound(fight.commandFaceDone() ? "playOk" : "playBuzzer");
+        else if (Input.isTriggered("cancel")) In.cancel(fight);
     };
 
     In.confirm = function(fight) {
@@ -7584,6 +7691,20 @@
             }
         }
         const cursor = fight.cursor();
+        // The facing step: the row of cells along the side the unit faces, and the unit's own cells.
+        if (act.stage === "face" && act.player) {
+            const unit = fight.unit(act.unitId), character = unit ? fight.character(unit) : null;
+            if (character) {
+                const f = F.footprint(unit), x0 = character.x + f.ox, y0 = character.y + f.oy, x1 = x0 + f.w - 1, y1 = y0 + f.h - 1, d = character.direction();
+                // (A flyer's are on the ground under it, where its range is shown.)
+                const h = F.isFlyer(unit) ? NaN : G.heightOf(character), level = Number.isFinite(h) ? h : NaN;
+                const mark = (x, y, kind) => { if (!$gameMap.isValid(x, y) || M.count >= M.CAPACITY) return; markX[M.count] = x; markY[M.count] = y; markKind[M.count] = kind; markH[M.count] = level; M.count++; };
+                for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) mark(x, y, K.cursor);
+                if (d === 2 || d === 8) { const y = d === 2 ? y1 + 1 : y0 - 1; for (let x = x0; x <= x1; x++) mark(x, y, K.area); }
+                else { const x = d === 6 ? x1 + 1 : x0 - 1; for (let y = y0; y <= y1; y++) mark(x, y, K.area); }
+            }
+            return;
+        }
         if (cursor && PLAYER_STAGES.includes(act.stage) && act.stage !== "command" && act.stage !== "skill" && act.stage !== "item") {
             markX[M.count] = cursor.x; markY[M.count] = cursor.y; markKind[M.count] = K.cursor; markH[M.count] = Number.isFinite(cursor.h) ? cursor.h : NaN;
             M.count++;

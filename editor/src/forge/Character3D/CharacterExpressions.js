@@ -979,10 +979,14 @@
             if (m.mode === 'interpolation') {
                 const P = Float32Array.from(base), bind = m.map;
                 const delta = part.headMesh ? headDelta : D;
+                let moved = false;
                 for (let i = 0; i < n; i++) for (let j = bind.offsets[i]; j < bind.offsets[i + 1]; j++) {
                     const v = bind.vertices[j], w = bind.weights[j];
-                    for (let c = 0; c < 3; c++) P[i * 3 + c] += delta[v * 3 + c] * w;
+                    for (let c = 0; c < 3; c++) { const d = delta[v * 3 + c] * w; if (d) { P[i * 3 + c] += d; moved = true; } }
                 }
+                // A part the expression does not move (the chest's detail under a face's expression) stays as built, its
+                // shading too. (Worked out again from its own triangles, a full bust's smooth shading turned lumpy.)
+                if (!moved) { positions.push(null); normals.push(null); return; }
                 // Where the part asks (`evenMove`, a head of its own: under the jaw), the move itself evened over the
                 // surface, ten passes each half its own and half its neighbours': the jaw's move fades into the throat's
                 // smoothly. (Each point by its own links, the skin just under the chin, moving with the jaw, closed on the
@@ -1009,7 +1013,9 @@
                 // (A head of its own keeps the shading it was built with, turned by how far the face's shape turned it:
                 // worked out afresh from its shape, the scan's own lumps and the line where its neck lies on the body's
                 // showed with every expression, the more the stronger.)
-                if (part.followSkin && part.normals && part.normals.length === n * 3) {
+                // (And any other part that follows the skin with shading of its own, the chest's detail: that shading as built,
+                // turned as its shape turns.)
+                if ((part.followSkin || !part.headMesh) && part.normals && part.normals.length === n * 3) {
                     let G0 = restNormals.get(part); if (!G0) restNormals.set(part, G0 = Body.normals(base, ids, part.index, n));
                     const out = new Float32Array(n * 3);
                     // (Where the part keeps its shading as built, `keepShade`, a head's lowest band: the body under it keeps

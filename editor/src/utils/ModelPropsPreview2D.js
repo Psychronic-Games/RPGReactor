@@ -415,7 +415,9 @@ class ModelPropsPreview2D {
         } else {
             this._idleKey = null;
         }
-        MapEditor3D.prototype.animateModels.call(this, now);
+        // The models' poses alone (MapEditor3D.animateModels also steps the 3D view's own effect planes, which this
+        // preview has none of: called whole, it threw on every frame and stopped the map's ticker).
+        MapEditor3D.prototype.poseModels.call(this, now);
         const lights = [];
         const point = this._point || (this._point = typeof THREE !== 'undefined' ? new THREE.Vector3() : null);
         for (const entry of this.entries.values()) {

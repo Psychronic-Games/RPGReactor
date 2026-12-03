@@ -60,6 +60,9 @@ function realWorld({ events = [], data = null, mapId = 1, width = 40, height = 3
     // How a battle begins by itself (reactor_fight_flow.js), where the files are this runtime's own.
     if (!fightFile && !tactical) vm.runInContext(read('reactor_fight_flow.js'), ctx, { filename: 'reactor_fight_flow.js' });
     vm.runInContext(tactical ? fs.readFileSync(tactical, 'utf8') : read('reactor_fight_tactical.js'), ctx, { filename: 'reactor_fight_tactical.js' });
+    // A turn of the player's ends at Wait or after its action, as these tests were written: the facing step
+    // (`ReactorFight.CHOOSE_FACING`, on in the game) is asked for by a test that tries it (`reactorBattle.chooseFacing: true`).
+    if (ctx.ReactorFight) ctx.ReactorFight.CHOOSE_FACING = false;
     // The physics gives the Tactical grid its climbs as the map scene's first frame does in the game (`seams: false` leaves the grid's own rule).
     if (physics && seams && ctx.ReactorPhysics && ctx.ReactorPhysics.installFightSeams) ctx.ReactorPhysics.installFightSeams();
     if (data) {
