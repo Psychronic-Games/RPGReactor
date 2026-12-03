@@ -6,7 +6,7 @@ Changes belong in the editor changelog; behavior goes in the commit message and 
 
 ## Where things stand (2026-12-01)
 
-- **Development:** **0.99.8.2** open since 2026-12-02 (0.99.8.1 released that day). Runtime **20261202.2**, synced into all 16 on the desktop. NW.js **0.120.0** in all three folders. **Steam:** release 21 January 2027, $9.99, Coming Soon by 7 January; kit in `docs/steam/`; first build in review since 11-22. The Demo: single player, creator off, Graphics Backend Auto (`System.json`): say so before a deploy.
+- **Development:** **0.99.8.2** open since 2026-12-02 (0.99.8.1 released that day). Runtime **20261202.3**, synced into all 16 on the desktop. NW.js **0.120.0** in all three folders. **Steam:** release 21 January 2027, $9.99, Coming Soon by 7 January; kit in `docs/steam/`; first build in review since 11-22. The Demo: single player, creator off, Graphics Backend Auto (`System.json`): say so before a deploy.
 - **CI:** green on main ([46925600129](https://github.com/Psychronic-Games/RPGReactor/actions/runs/46925600129), the merge of pull request 113). No pull requests open; issue 112 open (fixes pushed, reply pending).
 - **Windows machines:** the Iris Xe laptop (i5-1145G7), which holds only the Demo in `template/`, and an MSI, RTX 3060 Laptop and Intel UHD (i5-10500H), which holds all 16.
 - **Published:** [0.99.8.1](https://github.com/Psychronic-Games/RPGReactor/releases/tag/v0.99.8.1), Latest, with seven pictures; the whole suite before the cut: 10,460 passed, 12 skipped. The README opens with the YouTube trailer's picture, then Try RPG Reactor in your browser and a montage. Itch devlogs are posted by the owner.
@@ -18,7 +18,8 @@ Changes belong in the editor changelog; behavior goes in the commit message and 
 ## 2026-12-02 (desktop, evening) — Forge heads, Database, Tactical facing
 
 - **Done:** the neck join, Sub-Saharan and other lips, curly hair, Fantasy skin, a 2D map that stopped redrawing (zoom, Random mode), the Switches & Variables page redone with where each is used, a battle begun aboard the Shuttle, and the Tactical facing step with flank damage in System 1 › Battles. Details in the 0.99.8.2 changelogs.
-- **Open:** `character-3d-cloth.test.cjs` › "a long cape over a robe on a very heavy, tall, strong body" fails when the file runs whole (passes alone): in `sitUp` a cape hem point is 15 cm under the floor at frame 157. It dipped before today too (7.7 cm at worst, 329 points) and today's neck colliders nudged it over the 14 cm line; the fix belongs in the cloth's hem over the floor, not in the test.
+- **Release 0.99.8.2 prepared:** the whole suite 10,479 passed, 12 skipped, none failed; pictures in `docs/media/releases/0.99.8.2/`; release notes, README What's new and an itch devlog covering 0.99.8 to 0.99.8.2 (drafted, not posted: `docs/posts/itch-devlog-0.99.8.2*`).
+- **Later the same day:** the cape hem through the floor fixed in the cloth's own floor pass (`character-3d-cloth` 7 of 7); a big unit aimed with its body; a refused turn said. Then dark hair's slivers (a lower highlight on both hair passes), curly crowns and full lips' grey notches fixed. **Open:** a faint grey patch on dark hair's crown seen from below; the ragged line where the lips meet on default faces comes from the head mesh (the face work).
 
 ## 2026-12-02 (desktop, later) — pull request 113 and issue 112
 

@@ -44,6 +44,26 @@ test('Wait: the player turns the unit, Cancel is back to the menu, OK ends the t
     assert.notEqual(fight._act && fight._act.unitId === me.id && fight._act.stage, 'face');
 });
 
+test('after an attack the facing step comes once the blow has landed; Cancel there does not take the turn back', () => {
+    const w = fightWorld({ tactical: true, events: [unit(1, 6, 2, 'enemy 1')], system: { reactorBattle: { hints: false, chooseFacing: true } } });
+    w.$dataEnemies[1].params[0] = 500;
+    const fight = begin(w), me = hero(w), c = fight.character(me);
+    assert.ok(fight.commandSelectUnit(me.id));
+    assert.ok(fight.commandMoveTo(5, 2));
+    w.run(200, () => fight.tacticalState() === 'command');
+    assert.ok(fight.commandAttack());
+    assert.ok(fight.commandTarget(6, 2));
+    assert.equal(fight.tacticalState(), 'acting');
+    w.run(400, () => fight.tacticalState() === 'facing');
+    assert.deepEqual([fight._act.stage, fight._act.unitId, c.direction()], ['face', me.id, 6], 'the blow played; it still faces its target');
+    assert.equal(fight.commandCancel(), false, 'nothing to go back to after an action');
+    assert.equal(fight._act.stage, 'face');
+    assert.ok(fight.commandFace(8));
+    assert.ok(fight.commandFaceDone());
+    assert.equal(c.direction(), 8);
+    assert.equal(fight.unitInfo(me).acted, true);
+});
+
 test('a project that turns it off: Wait ends the turn at once, facing the nearest enemy', () => {
     const w = world({ chooseFacing: false }), fight = begin(w), me = hero(w), c = fight.character(me);
     assert.equal(w.ReactorFight.choosesFacing(), false);
@@ -79,4 +99,14 @@ test('a big flyer\'s body fits only where what sticks out of it has room too; a 
     assert.match(begin, /follower\._rrPassenger = 0;/, 'off its passenger seat');
     const followers = runtime('reactor_objects_followers.js');
     assert.match(followers, /if \(\$gamePlayer\._rrWas && fightHere\(\)\) return unseen\(this\) \|\| !!\$gamePlayer\._rrWas\.transparent;/, 'a leader hidden in its vehicle hides no follower in a battle');
+});
+
+test('a big unit is aimed with its body; a one-tile unit is not snapped; a refused turn is said', () => {
+    const w = world({ chooseFacing: true }), fight = begin(w), me = hero(w), c = fight.character(me);
+    fight.commandSelectUnit(me.id);
+    assert.equal(w.ReactorFight.Input.bigStop(fight, c.x + 9, c.y + 9), null, 'one tile: the cursor goes where it is pointed');
+    assert.equal(w.ReactorFight.term('whyNoTurn'), 'No room to turn that way');
+    const source = fs.readFileSync(path.join(__dirname, '../../runtime/reactor_fight_tactical.js'), 'utf8');
+    assert.match(source, /const snap = act\.stage === "move" \? In\.bigStop\(fight, cell\.x, cell\.y\) : null;/);
+    assert.match(source, /if \(fight\.announce\) fight\.announce\(F\.term \? F\.term\("whyNoTurn"\) : ""\);/);
 });

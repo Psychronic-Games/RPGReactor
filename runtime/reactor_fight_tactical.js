@@ -7476,7 +7476,14 @@
                     // A unit the pointer is on is pointed at where it stands (`cell.unit`: its own level, so the one meant
                     // of two on a cell); a unit on the ground cell met likewise; otherwise the level the ray met.
                     In._pointing = true;
-                    try { fight.setCursor(cell.x, cell.y, !cell.unit && fight.unitAt(cell.x, cell.y) && act.stage !== "move" ? undefined : cell.h); } finally { In._pointing = false; }
+                    // A big unit being moved is aimed with its body: a tile it cannot stop on takes the cursor to the
+                    // nearest place it can, within half its length (it moves by its middle tile; pointing exactly there
+                    // with a shuttle fifteen tiles long was hard to do).
+                    const snap = act.stage === "move" ? In.bigStop(fight, cell.x, cell.y) : null;
+                    try {
+                        if (snap) fight.setCursor(snap.x, snap.y, snap.h);
+                        else fight.setCursor(cell.x, cell.y, !cell.unit && fight.unitAt(cell.x, cell.y) && act.stage !== "move" ? undefined : cell.h);
+                    } finally { In._pointing = false; }
                     // The player points somewhere: the view stops showing whoever it went to.
                     View.endVisit();
                     if (pressed && (mouse || (wasOn && wasX === cell.x && wasY === cell.y))) { In.confirm(fight); return; }
@@ -7510,7 +7517,10 @@
             const step = View.cursorStep(d), way = step.x > 0 ? 6 : step.x < 0 ? 4 : step.y > 0 ? 2 : step.y < 0 ? 8 : 0;
             const character = fight.character(fight.unit(fight._act.unitId));
             if (!way || !character || character.direction() === way) return;
-            sound(fight.commandFace(way) ? "playCursor" : "playBuzzer");
+            if (fight.commandFace(way)) { sound("playCursor"); return; }
+            // A long body with no room for its turned self: said, not only buzzed.
+            sound("playBuzzer");
+            if (fight.announce) fight.announce(F.term ? F.term("whyNoTurn") : "");
         };
         turn(Input.isRepeated("down") ? 2 : Input.isRepeated("left") ? 4 : Input.isRepeated("right") ? 6 : Input.isRepeated("up") ? 8 : 0);
         if (touch && !locked) {
@@ -7527,6 +7537,24 @@
         }
         if (Input.isTriggered("ok")) sound(fight.commandFaceDone() ? "playOk" : "playBuzzer");
         else if (Input.isTriggered("cancel")) In.cancel(fight);
+    };
+
+    /**
+     * Moving a big unit: the place it can stop on nearest (x, y), when (x, y) itself is none and one lies within
+     * half the unit's length (its body would cover the tile pointed at, or nearly). Null otherwise, and for a unit of one tile.
+     */
+    In.bigStop = function(fight, x, y) {
+        const act = fight._act, unit = act && act.unitId ? fight.unit(act.unitId) : null;
+        if (!unit || !F.isBig(unit) || act.grappleOnly) return null;
+        const cells = fight.moveCells();
+        let best = null, least = Infinity;
+        for (const cell of cells) {
+            if (cell.x === x && cell.y === y) return null;
+            const d = Math.hypot(cell.x - x, cell.y - y);
+            if (d < least) { least = d; best = cell; }
+        }
+        const f = F.footprint(unit), reach = Math.max(f.w, f.h) / 2;
+        return best && least <= reach ? best : null;
     };
 
     In.confirm = function(fight) {

@@ -1026,10 +1026,10 @@
             case 'longWavy': return withFringe([cap(.006),{type:'curtain',wavy:true}]);
             // Long curls, and very long: the curly pile of coils at the scalp, and many narrow locks curling each in its own
             // plane down past the shoulders, parted over them as long hair is (some in front, most behind).
-            case 'longCurly': return withFringe([cap(0.012 + 0.008 * V), { type: 'coils', count: 300, length: () => (0.02 + 0.012 * V) * L, width: 0.006 * S, coil: 0.004 * S, comb: (p, n, c) => combDown(n, c), stand: 0.6 },
+            case 'longCurly': return withFringe([cap(0.012 + 0.008 * V), { type: 'coils', count: 300, length: () => (0.02 + 0.012 * V) * L, width: 0.006 * S, coil: 0.004 * S, comb: (p, n, c) => combDown(n, c), stand: 0.25 },
                 { type: 'curtain', curly: true },
                 strands({ count: 85, single: true, comb: partComb, length: () => 0.5 * L, width: 0.012 * S, hug: 0.6, lift: 0.3 + 0.3 * V, gravity: 0.65, steps: 14, drape: 'split', curl: { amount: (0.012 + 0.005 * V) * S, period: 0.065 * S, helix: true } })]);
-            case 'veryLongCurly': return withFringe([cap(0.012 + 0.008 * V), { type: 'coils', count: 300, length: () => (0.02 + 0.012 * V) * L, width: 0.006 * S, coil: 0.004 * S, comb: (p, n, c) => combDown(n, c), stand: 0.6 },
+            case 'veryLongCurly': return withFringe([cap(0.012 + 0.008 * V), { type: 'coils', count: 300, length: () => (0.02 + 0.012 * V) * L, width: 0.006 * S, coil: 0.004 * S, comb: (p, n, c) => combDown(n, c), stand: 0.25 },
                 { type: 'curtain', curly: true, drop: 0.5 },
                 strands({ count: 70, single: true, comb: partComb, length: () => 0.85 * L, width: 0.012 * S, hug: 0.6, lift: 0.3 + 0.3 * V, gravity: 0.7, steps: 18, drape: 'split', curl: { amount: (0.012 + 0.005 * V) * S, period: 0.075 * S, helix: true } })]);
             case 'veryLong': return withFringe([cap(0.007), strands({ sheet: true, count: 330, comb: partComb, length: () => 0.85 * L, width: 0.028 * S, drape: 'split', hug: 0.85, gravity: 0.7, steps: 16 })]);

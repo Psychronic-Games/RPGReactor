@@ -66,8 +66,11 @@
             Object.assign(look, { metalness: Math.max(0.85, look.metalness), roughness: Math.min(0.4, look.roughness), clearcoat: 0.3 });
         } else if (kind === 'hair') {
             const own = part.colors ? Array.from(part.colors.slice(0, 3)) : hexColor('#444444').slice(0, 3);
-            const head = !part.onSkin && part.name === 'Hair', white = head ? 0.25 : 0.35;
-            look.specularIntensity = part.envMapIntensity < 0.2 ? 0.025 : head ? 0.32 : 0.2;
+            // A head of hair is drawn twice ('Hair' cut out, 'Hair soft' its edges): both shine alike, and little. Its
+            // cards are flat, and a card seen edge-on catches a strong highlight: at 0.32 (and 0.2 on the soft pass)
+            // dark hair showed silver slivers along every lock (owner, 2026-12-02).
+            const head = !part.onSkin && (part.name === 'Hair' || part.name === 'Hair soft'), white = head ? 0.25 : 0.35;
+            look.specularIntensity = part.envMapIntensity < 0.2 ? 0.025 : head ? 0.1 : 0.2;
             look.specularColor = own.map(c => c + (1 - c) * white);
             if (head) look.roughness = 0.62;
         } else if (kind === 'eye' && part.facetSurface) {

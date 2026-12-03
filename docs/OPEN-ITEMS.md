@@ -1,6 +1,6 @@
 # Open items (2026-12-01)
 
-Open in 0.99.8.2 (opened after the 0.99.8.1 release of 2026-12-02), runtime 20261202.1. This is the working list; [STATUS.md](STATUS.md#open-work) holds the standing threads and [OWNER-QUESTIONS.md](OWNER-QUESTIONS.md) the questions for the owner. Items 1 to 28 were opened before 0.99.8 and are still open.
+Carried past the 0.99.8.2 release of 2026-12-03, runtime 20261202.3. This is the working list; [STATUS.md](STATUS.md#open-work) holds the standing threads and [OWNER-QUESTIONS.md](OWNER-QUESTIONS.md) the questions for the owner. Items 1 to 28 were opened before 0.99.8 and are still open.
 
 1. **CI.** Main is green ([46925600129](https://github.com/Psychronic-Games/RPGReactor/actions/runs/46925600129), 2026-12-02). Left from earlier: Exercise and floor poses go through `limitLegs`, which moves feet 1.7 to 6 cm in 10 poses, not yet looked at by the owner; a real `nwbuild` has not run on the `glob` and `minimatch` overrides under nw-builder.
 

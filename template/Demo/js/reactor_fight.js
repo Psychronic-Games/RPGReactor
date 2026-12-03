@@ -2318,7 +2318,7 @@
     F.TERMS = {
         wait: "Wait", endTurn: "End Turn", auto: "Auto", overwatch: "Overwatch",
         // A unit and a vehicle: getting on one beside it, and getting off.
-        mount: "Mount", dismount: "Dismount", whyNoRoom: "No room to get off here",
+        mount: "Mount", dismount: "Dismount", whyNoRoom: "No room to get off here", whyNoTurn: "No room to turn that way",
         // The grapple, as a command, and what the hint line says of it.
         grapple: "Grapple", tipGrapple: "%1: next place to grapple to", tipGrappleMove: "%1 or a teal tile: grapple",
         // The goal in full (the battle menu, a change of goal), and as the HUD's line counts it down.

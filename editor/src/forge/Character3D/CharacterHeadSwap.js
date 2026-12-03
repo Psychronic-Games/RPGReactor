@@ -1332,12 +1332,18 @@
             // smoothly, never in one jump (a triangle across a jump smeared the whole picture over it).
             const SQ = 0.0015, frontAt = new Map(), sq = (x, y) => Math.floor(x / SQ) * 100003 + Math.floor(y / SQ);
             for (let i = 0; i < n; i++) { const k = sq(pos[i * 3], pos[i * 3 + 1]), z = pos[i * 3 + 2], f = frontAt.get(k); if (f === undefined || z > f) frontAt.set(k, z); }
+            // The same for the points below the line where the lips meet alone: a point of the lower lip is measured from
+            // the lower lip's own front. (Under a full upper lip jutting over it, the lower lip's top shared a square
+            // with the upper lip's front, lay a few millimetres 'behind' it and came out in grey notches along the
+            // line, one a square.)
+            const lowAt = new Map();
+            for (let i = 0; i < n; i++) { if (pos[i * 3 + 1] >= my(pos[i * 3] - origin[0])) continue; const k = sq(pos[i * 3], pos[i * 3 + 1]), z = pos[i * 3 + 2], f = lowAt.get(k); if (f === undefined || z > f) lowAt.set(k, z); }
             // (Its own square only: over the neighbours' the upper lip, which juts out further, put the lower lip's top
             // 'inside the mouth', a dark strip across it.)
-            const front = (x, y) => frontAt.get(sq(x, y));
+            const front = (x, y) => (y < my(x - origin[0]) ? lowAt.get(sq(x, y)) : undefined) ?? frontAt.get(sq(x, y));
             // (For the mouth's inside, the squares round it too: in its own square a fold at the middle of the mouth had
             // no point of the lips in front of it and counted as front, light and lip-colored.)
-            const frontWide = (x, y) => { let f = -Infinity; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const z = frontAt.get(sq(x + a * SQ, y + b * SQ)); if (z !== undefined && z > f) f = z; } return f; };
+            const frontWide = (x, y) => { const low = y < my(x - origin[0]); let f = -Infinity; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const k = sq(x + a * SQ, y + b * SQ), z = (low ? lowAt.get(k) : undefined) ?? frontAt.get(k); if (z !== undefined && z > f) f = z; } return f; };
             // How much each point faces up, eased over its neighbours (point by point the lip's top came out scalloped).
             let UPW = new Float32Array(n), DNW = new Float32Array(n); for (let i = 0; i < n; i++) { UPW[i] = smooth(0.3, 0.65, N[i * 3 + 1]); DNW[i] = smooth(0.45, 0.8, -N[i * 3 + 1]); }
             { const I2 = swap.index, nbs = Array.from({ length: n }, () => []);

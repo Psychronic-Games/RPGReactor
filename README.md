@@ -11,33 +11,29 @@ RPG Reactor is an open-source, cross-platform RPG game editor and runtime for RP
 
 Use RPG Reactor to create, edit, playtest, and package 2D RPGs with familiar RPG Maker-style maps, events, database records, plugins, and deployment workflows, without depending on the original RPG Maker runtime or editor.
 
-The latest stable source release is [0.99.8.1](https://github.com/Psychronic-Games/RPGReactor/releases/tag/v0.99.8.1). Read the [release notes](docs/posts/release-notes-0.99.8.1.md) for the changes. Pre-built downloads are published separately at <https://psychronic.itch.io/rpg-reactor>.
+The latest stable source release is [0.99.8.1](https://github.com/Psychronic-Games/RPGReactor/releases/tag/v0.99.8.1). Read the [release notes](docs/posts/release-notes-0.99.8.2.md) for the changes. Pre-built downloads are published separately at <https://psychronic.itch.io/rpg-reactor>.
 
 <table>
 <tr>
-<td width="50%" align="center"><img src="docs/media/releases/0.99.8.1/01-copy-cut-paste.jpg" alt="Copy, cut and paste on the map"><br><sub>Right-drag over an area to pick it up, then Ctrl+X to cut it: it follows the pointer, ready to place here or on another map.</sub></td>
-<td width="50%" align="center"><img src="docs/media/releases/0.99.8.1/02-turned-tiles.jpg" alt="Mirror and turn tiles"><br><sub>X, Y and Z mirror and turn what you are painting: one drawing of the ship, laid four ways.</sub></td>
+<td width="50%" align="center"><img src="docs/media/releases/0.99.8.2/02-choose-facing.jpg" alt="Choose a facing"><br><sub>At the end of a turn, turn the unit with the arrow keys or the mouse: the yellow tile marks the way it faces.</sub></td>
+<td width="50%" align="center"><img src="docs/media/releases/0.99.8.2/01-switches-variables.jpg" alt="Switches & Variables"><br><sub>Name switches and variables on a page of their own, search them, and see every event, common event and troop that uses each one.</sub></td>
 </tr>
 <tr>
-<td width="50%" align="center"><img src="docs/media/releases/0.99.8.1/03-random-mode.jpg" alt="Random mode"><br><sub>Pick a few tiles, turn on the dice and paint: each cell gets one of them at random, shown before you click.</sub></td>
-<td width="50%" align="center"><img src="docs/media/releases/0.99.8.1/05-tiled-exchange.jpg" alt="Export to Tiled"><br><sub>Right-click a map to export it to Tiled and bring it back again (experimental).</sub></td>
-</tr>
-<tr>
-<td width="50%" align="center"><img src="docs/media/releases/0.99.8.1/06-enemy-items.jpg" alt="Enemies carry items"><br><sub>An enemy can carry its own grenades and stim packs and use them from its action patterns, without touching the party's.</sub></td>
-<td width="50%" align="center"><img src="docs/media/releases/0.99.8.1/07-music-palettes.jpg" alt="Music palettes"><br><sub>Each track in a palette sets how long it overlaps the next and how often it is drawn; layers start together and stay in time.</sub></td>
+<td width="50%" align="center"><img src="docs/media/releases/0.99.8.2/04-curly-hair.jpg" alt="Long curly hair"><br><sub>Long curly and very long curly hair in the Character Builder, with fuller lips for every heritage.</sub></td>
+<td width="50%" align="center"><img src="docs/media/releases/0.99.8.2/05-shuttle-party.jpg" alt="A battle aboard the Shuttle"><br><sub>Begin a Tactical battle aboard the Shuttle and your party stands beside it, ready to fight.</sub></td>
 </tr>
 </table>
 
-## What's new in 0.99.8.1
+## What's new in 0.99.8.2
 
-- **Copy, cut and paste on the map:** pick up an area with a right-drag, then Ctrl+C, Ctrl+X and Ctrl+V, across maps.
-- **Mirror and turn tiles:** X, Y and Z as you paint, in the editor and in the game.
-- **More map tools:** keyboard shortcuts, random mode, Go to Tile, major grid lines, and export to Tiled and back (experimental).
-- **Enemies carry items** and use them from their action patterns, from their own stock.
-- **Music palettes** hand over between tracks on time, with an overlap and a draw weight per track.
-- **Contributed** by Xehanort88: turned tiles, Tiled exchange, the map tools, enemy items and the audio changes.
+- **Choose which way a unit faces** at the end of each turn in a Tactical battle; blows from the side and from behind hit harder, by as much as you set in **Database › System 1 › Battles**.
+- **Switches & Variables** in the Database: search, filters for named and unused ones, and every event that uses each, a click away; **Go to Switch / Variable** from any event command.
+- **Character Builder:** long curly and very long curly hair, fuller lips for every heritage, and a clean neck on every build.
+- **Battles aboard the Shuttle:** your party stands beside it and fights, and it no longer flies its nose through buildings.
+- **Map editor:** zoom stays where you put it, Save As leaves the original alone, and Resize Map can be undone.
+- **Contributed** by Xehanort88: the Switches & Variables page.
 
-See the [0.99.8.1 notes](docs/posts/release-notes-0.99.8.1.md), the [plugin guide](docs/PLUGIN-DEVELOPMENT.md) and [open items](docs/OPEN-ITEMS.md).
+See the [0.99.8.2 notes](docs/posts/release-notes-0.99.8.2.md), the [plugin guide](docs/PLUGIN-DEVELOPMENT.md) and [open items](docs/OPEN-ITEMS.md).
 
 ## Repository Layout
 
@@ -56,7 +52,7 @@ RPGReactor/
 ## Documentation
 
 - [Editor README](editor/README.md): detailed feature list, source launch steps, project structure, shortcuts, and technical notes.
-- [Latest release notes](docs/posts/release-notes-0.99.8.1.md): features and screenshots for 0.99.8.1.
+- [Latest release notes](docs/posts/release-notes-0.99.8.2.md): features and screenshots for 0.99.8.2.
 - [Previous release notes](docs/posts/release-notes-0.99.7.md): features and fixes in 0.99.7.
 - [Changelog](CHANGELOG.md): upcoming development and previous releases.
 - [Current status](docs/STATUS.md): the verified state of the tree, runtime defaults, test results, and open work.
