@@ -21,6 +21,10 @@
  *   RRPopoutBridge.windows()                  every attached window
  *   RRPopoutBridge.setAsleep(childWindow, on) hidden: it is never the window in use
  *   RRPopoutBridge.bringToWindowInUse(el)     move a dialog kept in index.html to the window in use
+ *   RRPopoutBridge.frameSource()              the pop-out whose frames requestAnimationFrame borrows now, or null
+ *
+ * And window.requestAnimationFrame keeps running while this window is hidden (covered, or
+ * minimized) and a pop-out is on screen: it takes the pop-out's frames then (see Frames, below).
  */
 (function(root) {
     'use strict';
@@ -261,5 +265,58 @@
         return Promise.all(loading);
     }
 
-    root.RRPopoutBridge = { attach, detach, dressLike, inPopout, onAttach, active, setAsleep, bringToWindowInUse, windows: () => Array.from(children.keys()), recordedCount: () => recorded.document.length + recorded.window.length };
+    // Frames. Every canvas in a pop-out is drawn by editor code running in this window, on this
+    // window's animation frames, and the desktop gives a window it counts as hidden no frames at all:
+    // covered by its own pop-out or by another app, or minimized. The Database's Effekseer preview
+    // stood still there in full view. While this window is hidden and a pop-out is on screen, the
+    // frames come from the pop-out. Their ids are a range of their own, so a cancel reaches the
+    // window that holds the request, and their times are on this window's clock.
+    const nativeFrames = typeof root.requestAnimationFrame === 'function' && typeof root.cancelAnimationFrame === 'function'
+        ? { request: root.requestAnimationFrame, cancel: root.cancelAnimationFrame } : null;
+    const BORROWED_FRAME_IDS = 0x40000000;
+    const borrowed = new Map();
+    let borrowedSerial = 0;
+
+    /** The pop-out to take frames from: none while this window is drawn, else one on screen, the focused one first. */
+    function frameSource() {
+        if (!children.size || document.visibilityState !== 'hidden') return null;
+        const first = focusedChild();
+        for (const child of first ? [first, ...children.keys()] : children.keys()) {
+            if (asleep.has(child)) continue;
+            try {
+                if (child.document.visibilityState === 'visible' && typeof child.requestAnimationFrame === 'function') return child;
+            } catch (error) { /* closed */ }
+        }
+        return null;
+    }
+
+    function clockOffset(child) {
+        try {
+            const own = root.performance && root.performance.timeOrigin, theirs = child.performance && child.performance.timeOrigin;
+            return Number.isFinite(own) && Number.isFinite(theirs) ? theirs - own : 0;
+        } catch (error) { return 0; }
+    }
+
+    if (nativeFrames) {
+        root.requestAnimationFrame = function(callback) {
+            const child = frameSource();
+            if (!child) return nativeFrames.request.call(root, callback);
+            const id = BORROWED_FRAME_IDS + (++borrowedSerial % BORROWED_FRAME_IDS);
+            const offset = clockOffset(child);
+            const childId = child.requestAnimationFrame(time => {
+                borrowed.delete(id);
+                callback(time + offset);
+            });
+            borrowed.set(id, { child, childId });
+            return id;
+        };
+        root.cancelAnimationFrame = function(id) {
+            const request = borrowed.get(id);
+            if (!request) return nativeFrames.cancel.call(root, id);
+            borrowed.delete(id);
+            try { request.child.cancelAnimationFrame(request.childId); } catch (error) { /* closed */ }
+        };
+    }
+
+    root.RRPopoutBridge = { attach, detach, dressLike, inPopout, onAttach, active, setAsleep, bringToWindowInUse, frameSource, windows: () => Array.from(children.keys()), recordedCount: () => recorded.document.length + recorded.window.length };
 })(typeof window !== 'undefined' ? window : globalThis);
