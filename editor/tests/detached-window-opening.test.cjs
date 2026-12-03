@@ -348,3 +348,74 @@ test('rounded clipping covers the native document and every floating frame', () 
     }
     assert.match(clipped, /clip-path: inset\(0 round var\(--radius-lg\)\)/);
 });
+
+test('a window that never received the focus drops behind other apps once Reactor is not in use', async () => {
+    // The focus was assumed at first, and a window the desktop never gave the focus heard no blur
+    // either: it stayed above every app, the editor minimized or not.
+    const f = await shownWindow(), top = [];
+    f.win.setAlwaysOnTop = on => top.push(on);
+    f.tick(200);
+    assert.equal(top.at(-1), false, 'no focus event has come: not on top');
+    const main = f.world.nw.Window.get();
+    main.emit('focus'); f.tick(200);
+    assert.equal(top.at(-1), true, 'the editor in use: in front of it');
+    main.emit('blur'); f.tick(200);
+    assert.equal(top.at(-1), false, 'another app in use: behind it');
+});
+
+test('in front or not is asked of the windows themselves, where their documents can say', async () => {
+    const f = await shownWindow(), top = [];
+    f.win.setAlwaysOnTop = on => top.push(on);
+    const main = f.world.nw.Window.get();
+    f.doc.hasFocus = () => true;
+    main.emit('blur'); f.tick(200);
+    assert.equal(top.at(-1), true, 'its own window has the focus, whatever the events said');
+    f.doc.hasFocus = () => false;
+    f.win.emit('focus'); f.tick(200);
+    assert.equal(top.at(-1), false, 'a focus event its document does not bear out');
+    f.world.document.hasFocus = () => true;
+    main.emit('blur'); f.tick(200);
+    assert.equal(top.at(-1), true, 'the editor window has the focus');
+});
+
+test('the delayed decision runs on the pop-out\'s own timers, which keep time while the editor is covered', async () => {
+    const f = opening(), childTimers = [], top = [];
+    f.win.setAlwaysOnTop = on => top.push(on);
+    f.win.window.setTimeout = fn => { childTimers.push(fn); return childTimers.length; };
+    f.win.window.clearTimeout = id => { childTimers[id - 1] = null; };
+    f.api.open(f.overlay); f.created(); f.loaded(); await f.styled(); f.tick(50);
+    f.world.nw.Window.get().emit('focus');
+    f.tick(1000);
+    assert.equal(top.length, 0, 'nothing on the editor window\'s clock');
+    childTimers.filter(Boolean).forEach(fn => fn());
+    assert.equal(top.at(-1), true);
+});
+
+test('pop-outs minimize with the editor and come back with it', async () => {
+    const f = await shownWindow(), seen = [];
+    f.win.minimize = () => { seen.push('minimize'); f.win.emit('minimize'); };
+    f.win.restore = () => { seen.push('restore'); f.win.emit('restore'); };
+    const main = f.world.nw.Window.get();
+    main.emit('minimize');
+    assert.deepEqual(seen, ['minimize']);
+    assert.equal(f.api.isMinimized(), true);
+    main.emit('restore');
+    assert.deepEqual(seen, ['minimize', 'restore']);
+    assert.equal(f.api.isMinimized(), false);
+    main.emit('restore');
+    assert.deepEqual(seen, ['minimize', 'restore'], 'the editor un-maximized: nothing to bring back');
+});
+
+test('a pop-out minimized on its own, or closed, is left as it is when the editor comes back', async () => {
+    const f = await shownWindow(), seen = [];
+    f.win.minimize = () => { seen.push('minimize'); f.win.emit('minimize'); };
+    f.win.restore = () => { seen.push('restore'); f.win.emit('restore'); };
+    const main = f.world.nw.Window.get();
+    f.api.minimize();
+    main.emit('minimize'); main.emit('restore');
+    assert.deepEqual(seen, ['minimize'], 'minimized before the editor was: stays minimized');
+    f.win.emit('restore');
+    f.api.hidePopout();
+    main.emit('minimize'); main.emit('restore');
+    assert.deepEqual(seen, ['minimize'], 'a closed dialog\'s hidden window is not shown');
+});
