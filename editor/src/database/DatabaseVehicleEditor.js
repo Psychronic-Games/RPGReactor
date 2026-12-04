@@ -99,17 +99,17 @@ class DatabaseVehicleEditor {
         container.innerHTML = `<div class="database-detail-wrapper db-page vehicle-detail">
           <div class="database-sections-grid database-item-columns vehicle-columns">
             <div class="database-item-column vehicle-main-column">
-              ${section('general',tt('General'), `<div class="vehicle-fields">${field(tt('Name'),`<input class="database-field-value vehicle-name" data-field="name" value="${rrEscapeHtml(live.name || '')}">`)}${field(t('vehicle.kind'),`<select class="vehicle-kind" ${options.stockKey ? 'disabled' : ''}>${Object.entries(kinds).map(([kind,label]) => `<option value="${kind}" ${kind === (live.kind || 'motorcycle') ? 'selected' : ''}>${rrEscapeHtml(label)}</option>`).join('')}</select>`)}${options.stockKey ? '' : field(tt('Rider'),`<select class="vehicle-rider">${[['', 'Automatic'], ['seat', 'On the seat'], ['inside', 'Inside the vehicle']].map(([value, label]) => `<option value="${value}" ${value === (live.rider === 'seat' || live.rider === 'inside' ? live.rider : '') ? 'selected' : ''}>${tt(label)}</option>`).join('')}</select>`)}${field(tt('Class'),`<select class="vehicle-class"><option value="0">${t('vehicle.noClass')}</option>${classOptions}</select>`)}${field(tt('Level'),`<input class="database-field-value vehicle-level" type="number" min="1" max="999" value="${Number(live.initialLevel) || 1}">`)}</div><label class="vehicle-check"><input class="vehicle-ridable" type="checkbox" ${live.ridable !== false ? 'checked' : ''}> ${t('vehicle.ridable')}</label>`)}
+              ${section('general',tt('General'), `<div class="vehicle-fields">${field(tt('Name'),`<input class="database-field-value vehicle-name" data-field="name" value="${rrEscapeHtml(live.name || '')}">`)}${field(t('vehicle.kind'),`<select class="vehicle-kind" ${options.stockKey ? 'disabled' : ''}>${Object.entries(kinds).map(([kind,label]) => `<option value="${kind}" ${kind === (live.kind || 'motorcycle') ? 'selected' : ''}>${rrEscapeHtml(label)}</option>`).join('')}</select>`)}${options.stockKey ? '' : field(tt('Rider'),`<select class="vehicle-rider">${[['', 'Automatic'], ['seat', 'On the seat'], ['inside', 'Inside the vehicle']].map(([value, label]) => `<option value="${value}" ${value === (live.rider === 'seat' || live.rider === 'inside' ? live.rider : '') ? 'selected' : ''}>${tt(label)}</option>`).join('')}</select>`)}${options.stockKey ? '' : field(tt('Class'),`<select class="vehicle-class"><option value="0">${t('vehicle.noClass')}</option>${classOptions}</select>`)+field(tt('Level'),`<input class="database-field-value vehicle-level" type="number" min="1" max="999" value="${Number(live.initialLevel) || 1}">`)}</div><label class="vehicle-check"><input class="vehicle-ridable" type="checkbox" ${live.ridable !== false ? 'checked' : ''}> ${t('vehicle.ridable')}</label>`)}
               ${section('appearance',tt('Image'), `<div class="graphic-preview-box vehicle-graphic-slot"><div class="graphic-preview-label">${t('vehicle.sprite')}</div><div class="graphic-canvas-container"><canvas class="vehicle-sprite-preview" width="64" height="64"></canvas></div><div class="graphic-preview-name" data-rr-i18n-skip>${rrEscapeHtml(live.sheet?.characterName || '')}</div><button class="graphic-selector-button vehicle-image-browse rr-btn-browse" type="button">${tt('Change Image')}</button></div><div class="vehicle-model-settings">${field(t('vehicle.size'),`<input class="database-field-value vehicle-size" type="number" min="0.1" max="100" step="0.1" value="${Number(live.model?.size) || engine.KINDS[live.kind || 'motorcycle']?.size || 3.5}">`)}</div>`)}
               ${!options.stockKey ? section('location',tt('Starting Position'), `<div class="vehicle-starts"></div><button type="button" class="rr-btn-secondary vehicle-start-add">+ ${tt('Add Another')}</button>`) : ''}
-              ${options.stockKey ? '' : section('movement',tt('Movement'),`${field(t('vehicle.medium'),`<select class="vehicle-medium">${['ground','water','air'].map(medium => `<option value="${medium}" ${typed().medium === medium ? 'selected' : ''}>${t('vehicle.'+medium)}</option>`).join('')}</select>`)}<div class="vehicle-medium-settings"></div><details class="vehicle-handling-details"><summary>${t('vehicle.handling')}</summary><div class="vehicle-handling vehicle-fields"></div></details>`)}
+              ${options.stockKey ? '' : section('movement',tt('Movement'),`${field(t('vehicle.medium'),`<select class="vehicle-medium">${['ground','water','air'].map(medium => `<option value="${medium}" ${typed().medium === medium ? 'selected' : ''}>${t('vehicle.'+medium)}</option>`).join('')}</select>`)}<div class="vehicle-medium-settings"></div><details class="vehicle-handling-details"><summary>${t('vehicle.handling')}</summary><div class="vehicle-handling vehicle-fields"></div><div class="vehicle-hint vehicle-handling-note" hidden></div></details>`)}
               ${section('sound',t('vehicle.sound'),'<div class="vehicle-sound-rows"></div><details class="vehicle-effects-details"><summary>'+t('vehicle.effects')+'</summary><div class="vehicle-effect-rows"></div></details>')}
               ${section('note',tt('Note'),`<textarea class="vehicle-note database-field-value" rows="3">${rrEscapeHtml(live.note || '')}</textarea>`)}
             </div>
             <div class="database-item-column vehicle-rules-column">
-              ${section('equipment',tt('Equipment'),'<div class="vehicle-equipment-rows"></div>')}
+              ${options.stockKey ? `<div class="vehicle-hint vehicle-no-battle">${tt('The boat, ship and airship do not fight: the party fights on foot.')}</div>` : `${section('equipment',tt('Equipment'),'<div class="vehicle-equipment-rows"></div>')}
               <div class="vehicle-traits-host"></div><div class="vehicle-skills-host"></div>
-              ${section('parameters',tt('Parameters'),'<div class="vehicle-base-stats"></div>')}
+              ${section('parameters',tt('Parameters'),'<div class="vehicle-base-stats"></div>')}`}
             </div>
           </div>
         </div>`;
@@ -122,8 +122,10 @@ class DatabaseVehicleEditor {
         find('.vehicle-ridable').onchange = event => { live.ridable = event.target.checked; save(); };
         // Automatic: on the seat where the model places one (3D Models › Rig › Vehicle rider), else as the type keeps its rider.
         if (find('.vehicle-rider')) find('.vehicle-rider').onchange = event => { if (event.target.value) live.rider = event.target.value; else delete live.rider; save(); };
-        find('.vehicle-class').onchange = event => { live.classId = Number(event.target.value); save(); refresh(); };
-        find('.vehicle-level').onchange = event => {
+        // The boat, the ship and the airship have no battler in any battle: their rows show no Class, Level, Equipment,
+        // Traits, Skills or Parameters. What an earlier version stored of those stays in the file as it is.
+        if (!options.stockKey) find('.vehicle-class').onchange = event => { live.classId = Number(event.target.value); save(); refresh(); };
+        if (!options.stockKey) find('.vehicle-level').onchange = event => {
             const level = Number(event.target.value);
             if (!event.target.value.trim() || !Number.isInteger(level) || level < 1 || level > 999) { event.target.value = live.initialLevel || 1; return; }
             live.initialLevel = level; save(); fillEquipment();
@@ -269,16 +271,22 @@ class DatabaseVehicleEditor {
                 live.flight={...live.flight,[key]:value}; save();
             });
             const free = host.querySelector('.vehicle-flight-free');
-            if (free) free.onchange = event => { live.flight={...live.flight,free:event.target.checked}; save(); };
+            if (free) free.onchange = event => { live.flight={...live.flight,free:event.target.checked}; save(); fillMovement(); };
             const invert = host.querySelector('.vehicle-flight-invert');
             if (invert) invert.onchange = event => { live.flight={...live.flight,invertPitch:event.target.checked}; save(); };
             const passability = host.querySelector('select');
             if (passability) passability.onchange = event => { live.passability=event.target.value; save(); };
             const handling = find('.vehicle-handling'); handling.innerHTML='';
+            // Free flight (a flying type that allows it, the camera behind it) reads the top speed, the time to it, the
+            // brake and the reverse only. The other four still steer it under a camera that looks down: greyed, not locked.
+            const flies = type.medium === 'air' && !!fl.free, unused = ['turnCircle','coast','lean','jump'];
+            const note = find('.vehicle-handling-note');
+            if (note) { note.hidden = !flies; note.textContent = flies ? this.tt('Not used while flying freely.') : ''; }
             for (const [key,label] of Object.entries({speed:'vehicle.speed',toTopSpeed:'vehicle.acceleration',turnCircle:'vehicle.turn',brake:'vehicle.brake',coast:'vehicle.coast',reverse:'vehicle.reverse',lean:'vehicle.lean',jump:'vehicle.jump'})) {
                 const [min,max]=engine.RANGES.handling[key];
                 const row=document.createElement('div'); row.innerHTML=field(t(label),`<input class="database-field-value vehicle-handling-input" data-handling="${key}" type="number" min="${min}" max="${max}" step="0.01" value="${type.handling[key]}">`);
                 row.querySelector('input').onchange=event => { const value=Number(event.target.value); if (!event.target.value.trim() || !Number.isFinite(value) || value<min || value>max) { event.target.value=typed().handling[key]; return; } live.handling={...live.handling,[key]:value}; save(); };
+                if (flies && unused.includes(key)) { const label=row.querySelector('.vehicle-field'); label.classList.add('vehicle-field-unused'); label.style.opacity='0.45'; label.title=this.tt('Not used while flying freely.'); }
                 handling.appendChild(row);
             }
             // How far behind it the camera rides (`camera.minDistance`, tiles; a flying vehicle at least half again its length).
@@ -289,6 +297,7 @@ class DatabaseVehicleEditor {
         };
         if (!options.stockKey) find('.vehicle-medium').onchange = event => { live.medium=event.target.value; save(); fillMovement(); };
         const fillEquipment = () => {
+            if (options.stockKey) return;
             const system=this.databaseManager.getSystem(), selected=this.databaseManager.getClass(live.classId);
             const slots=traits.getActorEquipSlotBindings(live), combinedTraits=[...(selected?.traits || []),...(live.traits || [])];
             const allowedWeapons=traits.getActorAllowedWtypeIds(live), allowedArmors=traits.getActorAllowedAtypeIds(live), sealed=traits.getActorSealedEtypeIds(live);
@@ -318,6 +327,7 @@ class DatabaseVehicleEditor {
                 const row=document.createElement('div'); row.innerHTML=`<span>${rrEscapeHtml(names[param])}</span><strong>${value}</strong>`; stats.appendChild(row);
             });
         };
+        if (options.stockKey) { fillSounds(); return; }
         const common = this.parentEditor.commonUI;
         const traits = new DatabaseActorEditor(this.databaseManager,this.projectManager,common,this.parentEditor);
         const traitView={...live,traits:structuredClone(live.traits || [])}; traits.currentActor=traitView;

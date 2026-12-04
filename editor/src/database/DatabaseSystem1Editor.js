@@ -1026,17 +1026,17 @@ class DatabaseSystem1Editor {
                 <select id="system-battle-view" class="database-field-value system-battle-view" data-tactical${tactical}>
                     ${options([['isometric', 'Isometric'], ['map', "The map's own camera"]], battle.view === 'map' ? 'map' : 'isometric')}
                 </select>
-                <label for="system-battle-cinematic" data-tactical${tactical}${lit('Cinematic camera')}</label>
-                <select id="system-battle-cinematic" class="database-field-value system-battle-cinematic" data-tactical${tactical}>
+                <label for="system-battle-cinematic" data-cinematic${lit('Cinematic camera')}</label>
+                <select id="system-battle-cinematic" class="database-field-value system-battle-cinematic" data-cinematic>
                     ${options([['off', 'Off'], ['some', 'Some actions'], ['every', 'Every action']], ['off', 'every'].includes(battle.cinematic?.level) ? battle.cinematic.level : 'some')}
                 </select>
-                <span data-tactical${tactical}></span>
-                <label class="system-battle-check" data-tactical${tactical}>
+                <span data-cinematic></span>
+                <label class="system-battle-check" data-cinematic>
                     <input type="checkbox" class="system-battle-slowmo" ${battle.cinematic?.slowMotion !== false ? 'checked' : ''}>
                     <span${lit('Slow motion on kills')}</span>
                 </label>
-                <span data-tactical${tactical}></span>
-                <label class="system-battle-check" data-tactical${tactical}>
+                <span data-cinematic></span>
+                <label class="system-battle-check" data-cinematic>
                     <input type="checkbox" class="system-battle-cineskip" ${battle.cinematic?.skip !== false ? 'checked' : ''}>
                     <span${lit('Cinematics can be skipped')}</span>
                 </label>
@@ -1125,6 +1125,8 @@ class DatabaseSystem1Editor {
      * controls disabled, like the mode choice above them: they stay readable
      * where a map or a command still names a mode, and change nothing.
      */
+    // (The cinematic camera's three rows are marked `data-cinematic`, not `data-tactical`: a Battle Room on
+    // Cinematic Cuts reads them too, so they show and stay usable whatever modes the game uses.)
     lockMapBattleRows(container, system) {
         if (!DatabaseSystem1Editor.mapBattlesOff(system)) return;
         container.querySelectorAll('.system-battle-mode-grid [data-tactical], .system-battle-mode-grid [data-on-map]').forEach(row => {

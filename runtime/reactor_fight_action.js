@@ -52,8 +52,11 @@
     A.PERFECT_GUARD = 8;
     /** Frames the battle holds its breath when the player's blade lands (a chain's last step a little longer). */
     A.HIT_STOP = 3;
-    /** A fallen unit lies this long before it fades. */
-    A.FALL_REST = F.FALL_REST;
+    /** A party member with nobody to fight walks after the leader from further off than FOLLOW_FAR tiles, until within FOLLOW_NEAR. */
+    A.FOLLOW_FAR = 6;
+    A.FOLLOW_NEAR = 3;
+    /** A member set to Support mends a friend under this share of its HP. */
+    A.MEND_UNDER = 0.7;
     // A blow struck at arm's length (a swing, a melee skill) lands only on who stands within this many tiles of its
     // height: nobody is struck through the roof they stand on, or from it.
     A.LEVEL_REACH = 1.6;
@@ -253,7 +256,7 @@
                 rev: 1, clock: 0, defeats: 0, judged: 0, nextShot: 1,
                 player: { cooldown: 0, mags: {}, reload: 0, reloadTotal: 0, combo: 0, comboTimer: 0, swing: null, buffered: false,
                     dodge: 0, safe: 0, rest: 0, guard: false, aim: false, lock: 0, hot: {}, pulse: 0, pulseAngle: null, hitMark: 0, killMark: 0,
-                    recoil: 0, auto: false, shake: 0, guardAt: 0 },
+                    recoil: 0, shake: 0, guardAt: 0 },
                 ai: {}, shots: [], runs: [], stop: 0
             };
         }
@@ -478,9 +481,13 @@
         // The party's own order is kept (in the battle's saved state) and given back when the battle ends.
         if (!st.order) st.order = $gameParty._actors.slice();
         st.led = true;
+        const p = st.player;
+        A.ownHot(st, $gameParty.leader());
         A.reseat(() => $gameParty.swapOrder(0, index));
-        const p = st.player, leader = $gameParty.leader();
-        p.swing = null; p.buffered = false; p.combo = 0; p.comboTimer = 0; p.aim = false; p.guard = false; p.reload = 0; p.dodge = 0; p.lock = 0;
+        const leader = $gameParty.leader();
+        // The fallen one's cooldowns and magazines stay its own; the new leader has its own.
+        A.ownHot(st, leader);
+        p.swing = null; p.buffered = false; p.combo = 0; p.comboTimer = 0; p.aim = false; p.guard = false; p.reload = 0; p.dodge = 0; p.lock = 0; p.hop = 0;
         p.cooldown = Math.max(p.cooldown, 20);
         p.safe = Math.max(p.safe, A.LEAD_SAFE);
         st.rev++;
@@ -491,6 +498,29 @@
         const S = stage();
         if (S && S.flash) S.flash($gamePlayer, [255, 255, 255, 170], 20);
         if (typeof SoundManager !== "undefined" && SoundManager.playActorCollapse) SoundManager.playActorCollapse();
+    };
+
+    /**
+     * The hotbar's cooldowns and the magazines are the actor's, not the leader's seat's: when the lead passes (the
+     * leader fell, Formation) the one who led keeps its own (`player.kept`, by actor id, with the frame they were
+     * put by) and the one who leads now takes back what it had, less the time that has gone by.
+     */
+    A.ownHot = function(st, battler) {
+        const p = st.player, id = battler && battler.isActor && battler.isActor() ? battler.actorId() : 0;
+        if (p.actorId === id) return;
+        // (A battle saved before this has no owner noted: what is there is the leader's.)
+        if (p.actorId !== undefined) {
+            const kept = p.kept || (p.kept = {}), own = kept[id];
+            kept[p.actorId] = { hot: p.hot, hotTotal: p.hotTotal || {}, mags: p.mags, at: st.clock };
+            delete kept[id];
+            p.hot = {}; p.hotTotal = {}; p.mags = own ? own.mags : {};
+            if (own) for (const key of Object.keys(own.hot)) {
+                const left = own.hot[key] - (st.clock - own.at);
+                if (left > 0) { p.hot[key] = left; p.hotTotal[key] = own.hotTotal[key] || left; }
+            }
+            st.rev++;
+        }
+        p.actorId = id;
     };
 
     /** A line for the player, shown for a while whichever HUD is drawn (see Notice below); a later one replaces it. */
@@ -604,12 +634,13 @@
         const st = this.act(), player = this.playerUnit();
         let kept = targets;
         const subject = this.unit(run.subjectId), from = subject && this.character(subject);
-        const hostile = !!subject && targets.some(target => target.team !== subject.team);
+        // (One turned on its own side by a state that confuses, `run.turned`, is a blow like any other.)
+        const hostile = !!subject && (!!run.turned || targets.some(target => target.team !== subject.team));
         if (hostile && from) {
             kept = [];
             for (let i = 0; i < targets.length; i++) {
                 const target = targets[i], to = this.character(target);
-                if (!to || target.team === subject.team) { kept.push(target); continue; }
+                if (!to || (target.team === subject.team && !run.turned)) { kept.push(target); continue; }
                 let dodged = target === player && st.player.safe > 0;
                 if (!dodged && run.reach > 0) dodged = A.gap(this, from, to) > run.reach || A.levelGap(from, to) > A.LEVEL_REACH;
                 if (!dodged && run.aimed && run.aimed[i]) dodged = Math.hypot(to._realX - run.aimed[i][0], to._realY - run.aimed[i][1]) > 1.5;
@@ -686,8 +717,6 @@
             }
         }
     };
-    /** How far over a falling body is (0 upright, 1 flat), `t` 0-1 through the fall: slow to tip, quick to land. */
-    A.fallPitch = F.fallPitch;
 
     for (const name of ["removeUnit", "setEventSide", "setObjective", "spawn"]) {
         const original = Game_Fight.prototype[name];
@@ -1920,7 +1949,8 @@
      * (the player's shot is traced along the eye's own line and drawn from the muzzle), else from where it is traced.
      */
     A.fire = function(fight, unit, profile, skillId, ox, oy, oz, dx, dy, dz, flat, spreadDegrees, mx, my, mz) {
-        const st = fight.act(), team = F.oppose(unit.team), drawn = mx !== undefined;
+        // (`profile.side`: the side it lands on when that is not the other one, a confused shooter's.)
+        const st = fight.act(), team = profile.side || F.oppose(unit.team), drawn = mx !== undefined;
         const fx = drawn ? mx : ox, fy = drawn ? my : oy, fz = drawn ? mz : oz;
         for (let pellet = 0; pellet < profile.pellets; pellet++) {
             // Stray within the spread: a turn about the vertical, and up or down.
@@ -1934,6 +1964,7 @@
                     skillId, rate: profile.damage, blast: profile.blast, flat: !!flat, kind: profile.projectile };
                 const R = world3();
                 if (flat && A.is3D() && R.pieceBaseAt) shot.over = oy - R.pieceBaseAt($dataMap, Math.floor(ox), Math.floor(oz));
+                if (profile.side) shot.side = profile.side;
                 st.shots.push(shot);
                 if (feed()) ReactorEvents.emit("fightShot", { unitId: unit.id, weaponId: profile.weaponId, projectile: profile.projectile,
                     from: { x: ox, y: oy, z: oz }, to: { x: ox + sx * profile.range, y: oy + sy * profile.range, z: oz + sz * profile.range }, targetId: 0 });
@@ -1963,7 +1994,8 @@
             if (shot.flat && shot.over !== undefined && A.is3D()) shot.y = world3().pieceBaseAt($dataMap, Math.floor(shot.x), Math.floor(shot.z)) + shot.over;
             const reach = A.rayWorld(shot.x, shot.y, shot.z, shot.dx, shot.dy, shot.dz, step + 0.01, shot.flat);
             const met = A.rayMet;
-            const hit = A.rayUnits(fight, shot.x, shot.y, shot.z, shot.dx, shot.dy, shot.dz, Math.min(reach, step), F.oppose(owner.team), shot.flat, owner);
+            const side = shot.side || F.oppose(owner.team);
+            const hit = A.rayUnits(fight, shot.x, shot.y, shot.z, shot.dx, shot.dy, shot.dz, Math.min(reach, step), side, shot.flat, owner);
             const t = hit ? A.rayT : Math.min(reach, step);
             shot.x += shot.dx * t; shot.y += shot.dy * t; shot.z += shot.dz * t;
             shot.left -= step;
@@ -1977,7 +2009,7 @@
                 // The burst's own lines start a little back from what it struck, in the open.
                 const bx = shot.x - shot.dx * 0.25, by = shot.y - shot.dy * 0.25 + (shot.flat ? 0 : 0.15), bz = shot.z - shot.dz * 0.25;
                 for (const unit of fight._units) {
-                    if (unit.gone || !F.isSide(unit.team, F.oppose(owner.team)) || !fight.isAlive(unit)) continue;
+                    if (unit === owner || unit.gone || !F.isSide(unit.team, side) || !fight.isAlive(unit)) continue;
                     const character = fight.character(unit);
                     if (A.reachTo(fight, shot.x, shot.z, character) > shot.blast) continue;
                     if (!shot.flat || A.deep()) {
@@ -2015,6 +2047,7 @@
         run.reach = options && options.reach || 0;
         // One that needs no line to its target (its note says `<los: no>`): thrown over what stands between.
         run.lobbed = !!(options && options.lobbed);
+        if (options && options.turned) run.turned = true;
         if (options && options.aimed) run.aimed = targets.map(target => { const c = fight.character(target); return c ? [c._realX, c._realY] : null; });
         const entry = { run, frames: 0 };
         fight.act().runs.push(entry);
@@ -2139,6 +2172,8 @@
         let unit = fight.playerUnit();
         if (!unit) return;
         let battler = fight.battler(unit);
+        // Whoever leads now (Formation changes it as a fall does) has its own cooldowns and magazines.
+        A.ownHot(st, battler);
         if (!battler.isAlive()) {
             // The leader fell: the next member still standing takes the lead, where that member stands.
             const members = $gameParty.battleMembers(), next = members.findIndex(member => member.isAlive());
@@ -2147,6 +2182,21 @@
         }
         const character = $gamePlayer, profile = A.profile(battler);
         const busy = !battler.canMove() || A.bodyBusy(character) || A.isActing(fight, unit.id);
+        // A leader who is confused, or who fights by itself (Auto Battle), is played as a party member is for as
+        // long as that lasts (A.update): what the player had it doing is let go, and it starts from standing.
+        const driven = A.selfRun(battler);
+        if (driven !== !!p.driven) {
+            p.driven = driven; st.rev++;
+            if (driven) {
+                p.swing = null; p.buffered = false; p.combo = 0; p.comboTimer = 0; p.reload = 0; p.hop = 0;
+                if (p.aim) { p.aim = false; A.holdAim(fight, character, false); }
+                if (p.guard) { p.guard = false; fight.playMotion(character, "Lower Arms"); }
+                const ai = A.aiOf(fight, st, unit, character);
+                ai.state = "idle"; ai.timer = 0; ai.targetId = 0; ai.walk = false; ai.route = null; ai.alert = true;
+            }
+        }
+        // (It opens the fight itself, as an attack of the player's does.)
+        if (driven) st.led = true;
         // The lock: Tab takes the opponent nearest the crosshair's line, again the next one; it lets go of one that fell.
         const held = p.lock ? fight.unit(p.lock) : null;
         if (p.lock && (!fight.isAlive(held) || !F.isSide(held.team, F.oppose(unit.team)))) { p.lock = 0; st.rev++; }
@@ -2172,6 +2222,7 @@
             }
         }
         A.takeAim(fight, unit, profile.ranged ? profile.range : 12);
+        if (driven) return;
         // Aiming: held, with a weapon that shoots, hands free.
         const wantAim = profile.ranged && In.pressed("aim") && !busy && p.reload <= 0 && p.dodge <= 0;
         if (wantAim !== p.aim) {
@@ -2198,7 +2249,10 @@
         if (p.reload > 0) {
             if (--p.reload <= 0) { p.mags[profile.weaponId] = profile.magazine; st.rev++; }
         } else if (In.triggered("reload")) fight.actionReload();
-        if (In.triggered("dodge")) fight.actionDodge();
+        // A dodge asked for in the middle of a step is taken as the step ends (not while the stage holds the body,
+        // which then answers "not moving" in the middle of one).
+        if (p.hop) { if (!character._rrStage && !character.isMoving()) { const held = p.hop; p.hop = 0; fight.actionDodge(held); } }
+        else if (In.triggered("dodge")) fight.actionDodge();
         if (In.wheel || In.triggered("weapon")) fight.actionNextWeapon(In.wheel < 0 ? -1 : 1);
         for (let slot = 1; slot <= 8; slot++) if (In.slot(slot)) fight.actionUse(slot);
         // The swing in hand.
@@ -2258,8 +2312,11 @@
         if (swing.frame < length) return;
         p.swing = null;
         p.combo = swing.step;
-        if (p.buffered && swing.step < profile.combo) { p.buffered = false; A.swing(fight, st, unit, battler, character, profile, swing.step + 1); }
-        else { p.buffered = false; p.comboTimer = swing.step >= profile.combo ? 1 : A.COMBO_GRACE; }
+        // (Each step of a chain is a swing of its own: one the attack's cost cannot be paid for is not taken.)
+        const more = p.buffered && swing.step < profile.combo;
+        p.buffered = false;
+        if (more && A.attackOk(battler)) A.swing(fight, st, unit, battler, character, profile, swing.step + 1);
+        else { if (more) A.refuse(); p.comboTimer = swing.step >= profile.combo ? 1 : A.COMBO_GRACE; }
         st.rev++;
     };
 
@@ -2293,8 +2350,32 @@
         }
     };
 
+    /** Whether the leader's attack can be used now: not sealed, its cost in hand (an Attack Skill trait may name a skill with one). */
+    A.attackOk = function(battler) {
+        const skill = typeof $dataSkills !== "undefined" && $dataSkills ? $dataSkills[battler.attackSkillId()] : null;
+        return !skill || battler.canUse(skill);
+    };
+
+    /** The attack's cost, paid as a swing or a shot starts: once for it, however many it lands on. */
+    A.payAttack = function(battler) {
+        const skill = typeof $dataSkills !== "undefined" && $dataSkills ? $dataSkills[battler.attackSkillId()] : null;
+        if (skill) battler.useItem(skill);
+    };
+
+    /** A press that cannot be acted on is heard (the buzzer), once for the press: not on every frame fire is held. */
+    A.refuse = function() {
+        if ((!In.pressed("attack") || In.triggered("attack")) && typeof SoundManager !== "undefined" && SoundManager.playBuzzer) SoundManager.playBuzzer();
+        return false;
+    };
+
+    /** Whether the battle plays the unit itself: it is confused, or set to fight by itself (Auto Battle). */
+    A.selfRun = function(battler) {
+        return !!battler && !!((battler.isConfused && battler.isConfused()) || (battler.isAutoBattle && battler.isAutoBattle()));
+    };
+
     A.swing = function(fight, st, unit, battler, character, profile, step) {
         const p = st.player;
+        A.payAttack(battler);
         p.swing = { step, frame: 0, hit: [] };
         p.combo = step;
         p.comboTimer = 0;
@@ -2335,20 +2416,24 @@
         if (!this.isAction()) return false;
         const st = this.act(), p = st.player, unit = this.playerUnit();
         const battler = unit && this.battler(unit);
-        if (!battler || !battler.isAlive() || !battler.canMove() || p.guard || A.bodyBusy($gamePlayer) || A.isActing(this, unit.id)) return false;
+        if (!battler || !battler.isAlive() || !battler.canMove() || p.guard || p.driven || A.bodyBusy($gamePlayer) || A.isActing(this, unit.id)) return false;
         const profile = A.profile(battler), character = $gamePlayer;
         // (Not for a ranged weapon that cannot fire this frame: the frame's aim is already taken, and with fire held
         // the world, the props and the units were traced a second time every frame for a shot that was not leaving.)
         if (!(profile.ranged && (p.cooldown > 0 || p.reload > 0 || p.dodge > 0))) A.takeAim(this, unit, profile.ranged ? profile.range : 12);
+        // A sealed attack, or one whose cost cannot be paid, is refused aloud, as a party member's and an enemy's is not made.
+        const usable = A.attackOk(battler);
         // The leader has opened the fight: the rest of the party joins in (A.waitsForLead).
-        st.led = true;
+        if (usable) st.led = true;
         if (!profile.ranged) {
             if (p.swing) { p.buffered = true; return true; }
             if (p.cooldown > 0) return false;
+            if (!usable) return A.refuse();
             A.swing(this, st, unit, battler, character, profile, p.comboTimer > 0 && p.combo < profile.combo ? p.combo + 1 : 1);
             return true;
         }
         if (p.cooldown > 0 || p.reload > 0 || p.dodge > 0) return false;
+        if (!usable) return A.refuse();
         if (profile.magazine > 0) {
             if (p.mags[profile.weaponId] === undefined) p.mags[profile.weaponId] = profile.magazine;
             if (p.mags[profile.weaponId] <= 0) { this.actionReload(); return false; }
@@ -2356,6 +2441,8 @@
         }
         p.cooldown = profile.rate;
         st.rev++;
+        // (Paid for the shot, not for each pellet of it.)
+        A.payAttack(battler);
         // Hip fire strays; an aimed shot holds to the line. Moving opens it a little.
         const spread = (p.aim ? profile.aimSpread : profile.spread) * (character.isMoving() ? 1.4 : 1);
         if (!character.isMoving()) character.setDirection(A.facing(aim.yaw));
@@ -2405,24 +2492,29 @@
         return true;
     };
 
-    Game_Fight.prototype.actionDodge = function() {
+    /** The dodge. `held`: the one remembered from a press in the middle of a step, taken now the way that was held then. */
+    Game_Fight.prototype.actionDodge = function(held) {
         if (!this.isAction()) return false;
         const st = this.act(), p = st.player, unit = this.playerUnit(), battler = unit && this.battler(unit), character = $gamePlayer;
-        if (!battler || !battler.isAlive() || !battler.canMove() || p.rest > 0 || A.bodyBusy(character) || A.isActing(this, unit.id)) return false;
+        if (!battler || !battler.isAlive() || !battler.canMove() || p.rest > 0 || p.hop || p.driven || A.bodyBusy(character) || A.isActing(this, unit.id)) return false;
         if (character.isJumping && character.isJumping()) return false;
         // A swing is committed to until its blow has had its chance.
         if (p.swing && p.swing.frame <= Math.round(A.profile(battler).rate * 0.6)) return false;
+        // Two tiles the way the keys ask (or back from where the weapon points), as far as the way is clear, to the
+        // furthest cell on it where the body has room (never onto another body, nor into one or into a post).
+        let direction = held > 0 ? held : typeof Input !== "undefined" && Input.dir4 ? Input.dir4 : 0;
+        const R = world3();
+        if (!(held > 0) && R && R.Camera && R.Camera.relativeMove && A.relative()) { const move = R.Camera.relativeMove(); direction = move ? move.horz || move.vert : 0; }
+        if (!direction) direction = character.reverseDir(A.facing(aim.yaw));
+        // Between two cells there is nowhere to hop from: the dodge is remembered, the step in hand is finished (no
+        // other is begun: Game_Player.canMove), and the hop is taken from the cell it ends on, the way held now.
+        // The safe frames begin with the hop.
+        if (!(held > 0) && character.isMoving()) { p.hop = direction; return true; }
         const S = stage();
         if (S && S.flash) S.flash(character, [150, 210, 255, 160], 14);
         p.dodge = A.DODGE_FRAMES; p.safe = A.DODGE_SAFE; p.rest = A.DODGE_REST;
         p.swing = null; p.buffered = false;
         st.rev++;
-        // Two tiles the way the keys ask (or back from where the weapon points), as far as the way is clear, to the
-        // furthest cell on it where the body has room (never onto another body, nor into one or into a post).
-        let direction = typeof Input !== "undefined" && Input.dir4 ? Input.dir4 : 0;
-        const R = world3();
-        if (R && R.Camera && R.Camera.relativeMove && A.relative()) { const move = R.Camera.relativeMove(); direction = move ? move.horz || move.vert : 0; }
-        if (!direction) direction = character.reverseDir(A.facing(aim.yaw));
         let x = character.x, y = character.y, landX = x, landY = y;
         for (let i = 0; i < 2; i++) {
             if (!character.canPass(x, y, direction)) break;
@@ -2498,7 +2590,7 @@
     Game_Fight.prototype.actionUse = function(slot) {
         if (!this.isAction()) return false;
         const st = this.act(), p = st.player, unit = this.playerUnit(), battler = unit && this.battler(unit);
-        if (!battler || !battler.isAlive() || !battler.canMove() || p.swing || A.bodyBusy($gamePlayer) || A.isActing(this, unit.id)) return false;
+        if (!battler || !battler.isAlive() || !battler.canMove() || p.swing || p.driven || A.bodyBusy($gamePlayer) || A.isActing(this, unit.id)) return false;
         const item = A.hotbarOf(battler)[slot - 1];
         if (!item) return false;
         const skill = DataManager.isSkill(item), key = (skill ? "s" : "i") + item.id;
@@ -2612,7 +2704,7 @@
     A.nearest = function(fight, unit, character, team, far) {
         let best = null, bestDistance = far;
         for (const other of fight._units) {
-            if (other.gone || !F.isSide(other.team, team) || !fight.isAlive(other)) continue;
+            if (other === unit || other.gone || !F.isSide(other.team, team) || !fight.isAlive(other)) continue;
             const target = fight.character(other);
             const distance = Math.hypot(target._realX - character._realX, target._realY - character._realY);
             if (distance < bestDistance) { best = other; bestDistance = distance; }
@@ -2760,9 +2852,60 @@
         return character.isMovementSucceeded();
     };
 
+    /**
+     * The side a unit strikes at: the other one, or with a state that confuses it the side the state names (its
+     * Restriction: attack an enemy, anyone, an ally). Read as `F.oppose`'s answer is (`F.isSide`); never the unit itself.
+     */
+    A.foesOf = function(unit, battler) {
+        const level = battler && battler.confusionLevel ? battler.confusionLevel() : 0;
+        return level === 3 ? unit.team : level === 2 ? "!" : F.oppose(unit.team);
+    };
+
+    /**
+     * What an actor set to Support (`ai: support`) does for a friend, of what it can use right now (its skills,
+     * then for the party's side the party's items, as in a Tactical battle): one that revives when a friend lies
+     * fallen within its reach, else one that mends when a friend there is under MEND_UNDER of its HP. Null: it fights.
+     */
+    A.supportAction = function(fight, unit, battler) {
+        if (!battler.isActor() || presetOf(battler) !== "support") return null;
+        const list = battler.usableSkills().filter(skill => skill.id !== battler.attackSkillId() && skill.id !== battler.guardSkillId());
+        if (unit.team === "ally" && typeof $gameParty !== "undefined" && $gameParty) for (const item of $gameParty.items()) if (battler.canUse(item)) list.push(item);
+        let mend = null;
+        for (const item of list) {
+            const action = new Game_Action(battler);
+            if (DataManager.isItem(item)) action.setItem(item.id); else action.setSkill(item.id);
+            if (action.isForDeadFriend()) { if (A.fallenNear(fight, unit, action).length) return action; continue; }
+            if (mend || !action.isForFriend() || !F.mends(action)) continue;
+            if (fight.actionTargets(unit, action, unit).some(friend => fight.battler(friend).hpRate() < A.MEND_UNDER)) mend = action;
+        }
+        return mend;
+    };
+
+    /**
+     * A party member with nobody to fight keeps up with the leader: from further off than FOLLOW_FAR it walks after
+     * the player, until it is within FOLLOW_NEAR (outside the room the party gives the player, so the two do not pull
+     * against each other). Asked only of one standing idle: never in the middle of its own blow, nor of one down.
+     */
+    A.follow = function(fight, unit, character, ai, player) {
+        if (!unit.party || !player || character === player) return false;
+        const gap = Math.hypot(player._realX - character._realX, player._realY - character._realY);
+        if (gap <= A.FOLLOW_NEAR) ai.follow = false; else if (gap > A.FOLLOW_FAR) ai.follow = true;
+        ai.walk = !!ai.follow; ai.walkAway = false; ai.heading = 0;
+        if (!ai.follow) return false;
+        const moved = A.step(fight, unit, character, player.x, player.y, false);
+        // Between thoughts it keeps on the way it was going, as one closing in does.
+        if (moved && !ai.route) ai.heading = character.direction();
+        return moved;
+    };
+
     /** What the unit will do next and how near it must stand: its action patterns (an actor its skills) decide. */
     A.choose = function(fight, unit, battler, ai) {
-        const action = fight.chooseAction(battler), item = action.item();
+        // Confused, it only swings: its plain attack, at the side its state names (A.foesOf). An actor that supports
+        // looks to its friends first.
+        let action = null;
+        if (battler.isConfused && battler.isConfused()) { action = new Game_Action(battler); action.setAttack(); }
+        else action = A.supportAction(fight, unit, battler) || fight.chooseAction(battler);
+        const item = action.item();
         ai.skillId = item ? item.id : battler.attackSkillId();
         // A row naming an item (Enemy Items) is that item: kept with its number, or the strike played the
         // skill of the same number, paid that skill's cost and never spent the item.
@@ -2818,7 +2961,7 @@
         if (ai.cool > 0) ai.cool--;
         if (ai.state === "stagger") { if (--ai.timer <= 0) ai.state = ai.alert ? "chase" : "idle"; return; }
         if (!battler.canMove() || A.isActing(fight, unit.id) || A.bodyBusy(character)) return;
-        const foes = F.oppose(unit.team);
+        const foes = A.foesOf(unit, battler);
         if (ai.state === "windup") {
             const target = fight.unit(ai.targetId);
             if (target && fight.isAlive(target)) character.turnTowardCharacter(fight.character(target));
@@ -2827,7 +2970,8 @@
         }
         if (ai.state === "recover") { if (--ai.timer <= 0) ai.state = "chase"; return; }
         // The player's own party gives the player room: nobody stands on the heels of who holds the camera.
-        if (unit.party && player && !character.isMoving()) {
+        // (Not one a state has turned on its own side: it closes in on whoever it strikes at.)
+        if (unit.party && player && !character.isMoving() && foes === F.oppose(unit.team)) {
             const ox = character._realX - player._realX, oy = character._realY - player._realY;
             // Nor in the way of the weapon: within a tile of its line, up to eight tiles out, it steps off to the side.
             const along = ox * aim.dx + oy * aim.dz, off = ox * aim.dz - oy * aim.dx;
@@ -2840,7 +2984,7 @@
         if (!ai.late && (st.clock + unit.id * 3) % (far ? A.THINK * 4 : A.THINK) !== 0) {
             // Between thoughts a unit on its way keeps walking: the next step of a way round it was given, else the way
             // it was going (finding a way is for when it thinks).
-            if (ai.state === "chase" && ai.walk && !character.isMoving() && !(character.isJumping && character.isJumping())) {
+            if ((ai.state === "chase" || ai.follow) && ai.walk && !character.isMoving() && !(character.isJumping && character.isJumping())) {
                 const routed = !!ai.route && !ai.walkAway && ai.routeAt < ai.route.length, d = routed ? ai.route[ai.routeAt] : ai.heading;
                 if (d && character.canPass(character.x, character.y, d)) {
                     const nx = $gameMap.roundXWithDirection(character.x, d), ny = $gameMap.roundYWithDirection(character.y, d);
@@ -2857,13 +3001,14 @@
         A._thinks++;
         ai.late = false;
         let target = ai.targetId ? fight.unit(ai.targetId) : null;
-        if (!target || !fight.isAlive(target) || !F.isSide(target.team, foes)) { target = null; ai.targetId = 0; }
-        if ((ai.state === "idle" || ai.state === "return") && A.waitsForLead(fight, st, unit, character, ai, player)) return;
+        if (!target || target === unit || !fight.isAlive(target) || !F.isSide(target.team, foes)) { target = null; ai.targetId = 0; }
+        // (One that holds back until the leader opens the fight still keeps up with the leader.)
+        if ((ai.state === "idle" || ai.state === "return") && A.waitsForLead(fight, st, unit, character, ai, player)) { A.follow(fight, unit, character, ai, player); return; }
         if (ai.state === "idle" || ai.state === "return") {
             let seen = null;
             if (ai.alert) seen = A.nearest(fight, unit, character, foes, 30);
             else for (const other of fight._units) {
-                if (other.gone || !F.isSide(other.team, foes) || !fight.isAlive(other)) continue;
+                if (other === unit || other.gone || !F.isSide(other.team, foes) || !fight.isAlive(other)) continue;
                 if (A.notices(fight, unit, character, other)) { seen = other; break; }
             }
             if (seen) {
@@ -2877,7 +3022,7 @@
                         if (mate && record && Math.hypot(mate._realX - character._realX, mate._realY - character._realY) <= 6) record.alert = true;
                     }
                 }
-                ai.alert = true; ai.targetId = seen.id; ai.state = "chase"; ai.lost = 0;
+                ai.alert = true; ai.targetId = seen.id; ai.state = "chase"; ai.lost = 0; ai.follow = false;
                 // It does not strike the instant it notices.
                 ai.cool = Math.max(ai.cool, 40 + (unit.id * 17) % 40);
                 st.rev++;
@@ -2885,6 +3030,8 @@
                 if (character.x === ai.postX && character.y === ai.postY) ai.state = "idle";
                 else A.step(fight, unit, character, ai.postX, ai.postY, false);
             }
+            // Nobody to fight: a party member walks after a leader who has gone on.
+            else A.follow(fight, unit, character, ai, player);
             return;
         }
         // Chasing: someone to fight, or back to the post after a while with nobody in sight.
@@ -2911,8 +3058,10 @@
         if (ai.cool <= 0) {
             const action = A.choose(fight, unit, battler, ai);
             if (ai.kind === "support") {
-                const friends = fight.actionTargets(unit, action, unit);
-                if (friends.length && friends.some(friend => fight.battler(friend).hpRate() < 0.7) && battler.canUse(action.item())) {
+                // (An actor's that revives goes to the fallen lying near, as the hotbar's does.)
+                const revives = battler.isActor() && action.isForDeadFriend();
+                const friends = revives ? A.fallenNear(fight, unit, action) : fight.actionTargets(unit, action, unit);
+                if (friends.length && (revives || friends.some(friend => fight.battler(friend).hpRate() < A.MEND_UNDER)) && battler.canUse(action.item())) {
                     battler.useItem(action.item());
                     A.startRun(fight, unit, action, friends, null);
                     ai.cool = 150;
@@ -3061,8 +3210,9 @@
         ai.state = "recover";
         ai.timer = 24;
         ai.cool = Math.max(80, 170 - Math.round(battler.agi / 3)) + Math.floor(Math.random() * 50);
-        // (Nor at one who came over to its side while it wound up.)
-        if (!target || !fight.isAlive(target) || target.team === unit.team) return;
+        // (Nor at one who came over to its side while it wound up; one confused strikes at the side its state names.)
+        const side = A.foesOf(unit, battler), turned = !!target && target.team === unit.team;
+        if (!target || target === unit || !fight.isAlive(target) || !F.isSide(target.team, side)) return;
         const to = fight.character(target);
         const item = (ai.isItem && typeof $dataItems !== "undefined" && $dataItems[ai.skillId])
             || (typeof $dataSkills !== "undefined" && $dataSkills[ai.skillId]) || $dataSkills[battler.attackSkillId()];
@@ -3080,13 +3230,13 @@
             const length = Math.hypot(dx, dy, dz) || 1;
             const flying = profile.speed > 0 ? profile : Object.assign({}, profile, { speed: A.PROJECTILES.bolt, projectile: "bolt" });
             // One attack's worth the shot: of a weapon that fires several at once (a shotgun), a pellet lands its share.
-            A.fire(fight, unit, Object.assign({}, flying, { range: Math.max(flying.range, ai.reach + 3), damage: 1 / Math.max(1, flying.pellets || 1) }), item.id, m.ox, m.oy, m.oz, dx / length, dy / length, dz / length, flat, 2);
+            A.fire(fight, unit, Object.assign({}, flying, { range: Math.max(flying.range, ai.reach + 3), damage: 1 / Math.max(1, flying.pellets || 1), side: turned ? side : "" }), item.id, m.ox, m.oy, m.oz, dx / length, dy / length, dz / length, flat, 2);
             fight.playMotion(character, "attack");
             if (typeof SoundManager !== "undefined" && SoundManager.playEnemyAttack) SoundManager.playEnemyAttack();
             return;
         }
         const targets = fight.actionTargets(unit, action, target);
-        A.startRun(fight, unit, action, targets, ai.kind === "melee" ? { reach: ai.reach + 0.1 } : { aimed: true, lobbed: !!ai.lobbed });
+        A.startRun(fight, unit, action, targets, ai.kind === "melee" ? { reach: ai.reach + 0.1, turned } : { aimed: true, lobbed: !!ai.lobbed, turned });
     };
 
     /**
@@ -3170,8 +3320,10 @@
             const character = fight.character(unit), battler = fight.battler(unit);
             // Whoever has come onto another cell, the player too: the pages that run when a unit enters an area.
             if (enters[unit.team] || (enters.any && unit.team !== "ally" && unit.team !== "enemy")) fight.checkEnterHooks(unit, character);
-            if (unit === playerUnit) continue;
-            A.updateUnit(fight, st, unit, character, battler, A.aiOf(fight, st, unit, character), player);
+            // The leader is the player's, unless the battle plays it for now (confused, Auto Battle: A.updatePlayer);
+            // then it thinks as a member does, and gives itself no room.
+            if (unit === playerUnit && !st.player.driven) continue;
+            A.updateUnit(fight, st, unit, character, battler, A.aiOf(fight, st, unit, character), unit === playerUnit ? null : player);
         }
         for (let i = st.runs.length - 1; i >= 0; i--) {
             const entry = st.runs[i];
@@ -3711,6 +3863,9 @@
             if (this._rrStage) return false;
             // A swing is stood for: the feet stay planted until it is through.
             if (fight._action && fight._action.player.swing) return false;
+            // A dodge waits for the step in hand to end: no other is begun. Nor does the player walk a leader the
+            // battle plays (confused, or fighting by itself).
+            if (fight._action && (fight._action.player.hop || fight._action.player.driven)) return false;
             return !A.isActing(fight, unit.id);
         };
     }

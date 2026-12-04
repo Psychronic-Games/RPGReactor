@@ -1531,13 +1531,14 @@ test('the stand-side foot: down under a crawl, and up again only above a tile an
     assert.equal(d.foot, 0, 'above 1.5 it comes up');
 });
 
-test('a type record with no step of its own rolls the default step', () => {
+test('a type record with a step of 0 climbs no step (it rolled the default step: the battles audit, decision 18)', () => {
     const w = driveWorld(Object.assign(floor({ width: 120, height: 20, ground: x => (x >= 30 ? 0.5 : 0) }), { at: [10, 10], yaw: 90, type: { handling: { step: 0 } } }));
     assert.equal(w.type().handling.step, 0);
     w.keys.up = true;
     const log = ride(w, 150);
-    assert.equal(log.stops, 0, JSON.stringify(log.refused));
-    assert.equal(w.drive().alt, 0.5, 'up a curb of half a tile');
+    assert.ok(log.refused.rise > 0, 'stopped by the rise: ' + JSON.stringify(log.refused));
+    assert.equal(w.drive().alt, 0, 'not up a curb of half a tile');
+    assert.ok(w.where().x < 30, 'short of it: ' + w.where().x);
 });
 
 test('a travel longer than 0.4 tile in a tick is cut into steps: every tile on the way is entered', () => {

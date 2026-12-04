@@ -127,7 +127,7 @@
     Combat.ROCK_CELL = 16;
     Combat.ROCK_LOOKS = 120;
     /** The player's craft shot down: the tick of the second blast, after which the wreck is gone. The screen shakes `SHAKE` (power, speed, ticks). */
-    Combat.LOSS = { boom: 45 };
+    Combat.LOSS = { boom: 45, over: 150 };
     /** Out of every enemy's reach by this many tiles for this many ticks, the party has escaped a battle it can escape. */
     Combat.ESCAPE_RANGE = 150;
     Combat.ESCAPE_TICKS = 180;
@@ -207,7 +207,7 @@
     // The closest points of two lines (`closest`): the share along each, and how far apart.
     const CP = { s: 0, t: 0, d2: 0, ax: 0, ay: 0, az: 0, bx: 0, by: 0, bz: 0 };
     // The player's craft shot down: its tumbling wreck (a nose and a top), the ticks since, what follows.
-    const LOSS = { on: false, t: 0, craft: null, event: null, fx: 0, fy: 0, fz: -1, ux: 0, uy: 1, uz: 0, was: false, boomed: false, rider: false };
+    const LOSS = { on: false, t: 0, craft: null, event: null, fx: 0, fy: 0, fz: -1, ux: 0, uy: 1, uz: 0, was: false, boomed: false, rider: false, over: false };
     // The battle the map's craft were last matched to its units for (`linkUnits`), and the leader's unit.
     const LINK = { serial: -1, count: -1, map: -1, leader: null };
     // The 3D bodies (per scene) and the HUD (per map scene); null until a scene is there to hold them.
@@ -474,7 +474,7 @@
     function rebuild(map) {
         known.events = map._events; known.count = map._events ? map._events.length : 0; known.mapId = map._mapId;
         crafts.length = 0; hostiles = 0;
-        LOSS.on = false; LOSS.craft = null; LOSS.event = null; LINK.serial = -1;
+        LOSS.on = false; LOSS.craft = null; LOSS.event = null; LOSS.over = false; LINK.serial = -1;
         rocksReset(map);
         for (const bolt of bolts) { bolt.live = false; bolt.from = null; }
         liveBolts = 0;
@@ -519,9 +519,13 @@
 
     /** A craft's vehicle battler (V.battler), asked once, and its guns, which its weapon may set. */
     function battlerOf(craft) {
+        const had = !!craft.battler;
         craft.asked = true;
         try { craft.battler = typeof V.battler === "function" ? V.battler(craft.event) || null : null; } catch (error) { craft.battler = null; }
         gunOf(craft);
+        // Its model was looked at while it had no battler (parked, seen before anyone boarded it): no weapon was
+        // put on it then, and it was marked as done. Its weapons are mounted now.
+        if (!had && craft.battler && craft.mounted && !craft.mounts.length) { craft.mounted = false; craft.mountedOn = null; Combat.remount(craft); }
         return craft.battler;
     }
 
@@ -1049,21 +1053,26 @@
             // One the battle in the air has as a unit takes off wherever it is; another, when the player comes near.
             if (!craft.unit) {
                 const gx = e._realX + 0.5 - TGT.x, gy = craft.restY + craft.lift - TGT.y, gz = e._realY + 0.5 - TGT.z;
-                if (gx * gx + gy * gy + gz * gz > craft.wake * craft.wake) return;
+                if (gx * gx + gy * gy + gz * gz > craft.wake * craft.wake) { P.held = false; return; }
+                if (P.held) return;
             }
             // Waking is the battle: it starts one, or joins the one in the air; where neither can be, it sleeps on.
             if (!engage(craft)) return;
             wakeUp(craft);
         }
         P.age++;
-        // Awake with no battle (one escaped from, one that ended): near the player again, it starts one.
+        // Awake with no battle (one escaped from, one that ended): near the player again, it starts one. One held
+        // (it flew on as its battle ended: `finish`) starts none until the player has been out of its wake once,
+        // as the units of a battle on the ground wait for the leader to be out of their reach.
         if (on && !craft.unit && P.age % 60 === 0) {
             const gx = P.x - TGT.x, gy = P.alt + craft.lift - TGT.y, gz = P.z - TGT.z;
-            if (gx * gx + gy * gy + gz * gz <= craft.wake * craft.wake) engage(craft);
+            if (gx * gx + gy * gy + gz * gz > craft.wake * craft.wake) P.held = false;
+            else if (!P.held) engage(craft);
         }
         Combat.last.awake++;
         coolDown(craft);
-        if (!TGT.on) P.mode = PATROL;
+        // (One held neither chases nor fires: it circles where it woke, as with nobody to fight.)
+        if (!TGT.on || P.held) P.mode = PATROL;
         else if (P.mode === PATROL) { P.mode = FIGHT; P.t = 0; }
         const top = craft.top, mx = P.x, my = P.alt + craft.lift, mz = P.z;
         let dx = 0, dy = 0, dz = 0, want = top * AI.cruise, dist = Infinity;
@@ -1349,7 +1358,14 @@
         if (LOSS.t === Combat.LOSS.boom) lossBoom();
         // Mended (a battle lost that can be lost gets its fallen up), or off it: the wreck is over.
         const battler = LOSS.craft ? LOSS.craft.battler : null;
-        if ((battler && battler.isAlive()) || !d || p._vehicleType !== "reactor") lossOver();
+        if ((battler && battler.isAlive()) || !d || p._vehicleType !== "reactor") { lossOver(); return; }
+        // No battle here to decide what follows (flown into a rock, rammed): the party went with its craft, and the
+        // game is over as when the party falls on the map, once the blast has had its moment. (A battle lost ends
+        // the game itself, or mends the craft where the map lets play go on; the map's Note has no say outside one.)
+        if (LOSS.boomed && !LOSS.over && LOSS.t >= Combat.LOSS.over && !fightHere()) {
+            LOSS.over = true;
+            if (root.SceneManager && typeof root.SceneManager.goto === "function" && typeof root.Scene_Gameover !== "undefined") root.SceneManager.goto(root.Scene_Gameover);
+        }
     }
 
     /**
@@ -1756,7 +1772,7 @@
         if (LOSS.on) return;
         const p = root.$gamePlayer, d = p ? p._rrDrive : null, e = craft.event;
         Combat.last.destroyed++;
-        LOSS.on = true; LOSS.t = 0; LOSS.craft = craft; LOSS.event = e; LOSS.was = !!e._transparent;
+        LOSS.on = true; LOSS.t = 0; LOSS.craft = craft; LOSS.event = e; LOSS.was = !!e._transparent; LOSS.over = false;
         LOSS.fx = d && finite(d.fx) ? d.fx : 0; LOSS.fy = d && finite(d.fy) ? d.fy : 0; LOSS.fz = d && finite(d.fz) ? d.fz : -1;
         LOSS.ux = d && finite(d.ux) ? d.ux : 0; LOSS.uy = d && finite(d.uy) ? d.uy : 1; LOSS.uz = d && finite(d.uz) ? d.uz : 0;
         square(LOSS);
@@ -2043,6 +2059,9 @@
         const finish = proto.finish;
         proto.finish = function() {
             if (!this._air) return finish.apply(this, arguments);
+            // An enemy craft still flying as the battle ends (escaped from, or lost where play goes on) is held: it
+            // starts no other until the player has been out of its wake once (`pilotTick`). Saved with its event.
+            if (this.isHere()) for (const craft of crafts) { const P = craft.event._rrPilot; if (craft.hostile && craft.unit && P && P.mode !== WRECK && P.mode !== GONE) P.held = true; }
             const p = root.$gamePlayer, type = p ? p._vehicleType : "";
             if (p && type === "reactor") p._vehicleType = "rrAir";
             try { return finish.apply(this, arguments); } finally {

@@ -1799,6 +1799,12 @@ Game_Interpreter.prototype.command334 = function(params) {
 
 // Enemy Appear
 Game_Interpreter.prototype.command335 = function(params) {
+    // In a battle on the map a member marked Appear Halfway was never put on the
+    // map: while its troop's page runs, the battle brings it in now, into its
+    // own place in the troop.
+    if (typeof $gameFight !== "undefined" && $gameFight && typeof $gameFight.troopMemberAppears === "function") {
+        $gameFight.troopMemberAppears(params[0]);
+    }
     this.iterateEnemyIndex(params[0], enemy => {
         enemy.appear();
         $gameTroop.makeUniqueNames();

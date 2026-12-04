@@ -54,7 +54,25 @@ Nothing here was tried in the running game. The fixes are in runtime 20261203.11
 - **A game loaded and the battle retried** no longer treats the vehicle as already wrecked.
 - **Riding over an open map border** is not refused at rows where the far edge has a blocked tile.
 
-## For you to decide
+## Decided by the owner, 2026-12-03 (runtime 20261203.12)
+
+Decisions 1 to 21 below were approved as recommended and are built. Decision 22 was approved after (enemies brought in for a battle leave the map when it ends, unless made to stay). Where what was built differs from the recommendation:
+
+- **3.** In Action a confused or Auto Battle leader is played by the game until the state ends; no message says why. An actor with a permanent Auto Battle trait who leads is never controllable there, as in Tactical.
+- **4.** A side's turn-end happens as its next turn begins, and a state put on a unit outside its own side's turn is not counted down the first time. So a one-turn stun costs one turn whichever side applies it. A three-turn poison put on your unit in the enemy's turn ticks four times. Initiative order is unchanged.
+- **2.** Healing spells reflect too, as on the battle screen. A counter needs Attack not sealed, and the counterer turns to face the attacker. Substitute stays battle screen only; the Traits help now says where each works.
+- **6.** A Support member helps friends within 2 tiles and does not walk to them; it revives and heals, no buffs. Following starts past 6 tiles and stops within 3.
+- **8.** The D-pad cannot carry hotbar slots (the left stick reads as the same buttons). Default: Back is slot 1; L3 left unbound (owner: too easy to click); 2 to 8 bindable.
+- **12.** Game Over comes about 2.5 seconds after the first explosion.
+- **13.** With controls off a flying craft levels and eases to a hover, not a cruise: a cruise through a long message would fly into something.
+- **14.** A craft with Step 0 still skims rises up to 0.75 while flying. A large craft lowered to the ground cannot taxi up a slope. It can still set down on a roof under its middle.
+- **16.** A held enemy craft also neither chases nor shoots until the player has left its wake distance once.
+- **17.** Parameters is hidden on the stock rows too.
+- **19.** An old save's entry is dropped only when the record still starts on the same map.
+
+Not seen in a running game yet: all of it. Tests: `battle-decisions-{action,core,flight,vehicles}.test.cjs`.
+
+## The decisions
 
 Written as what you would see, with my recommendation.
 
@@ -84,10 +102,11 @@ Written as what you would see, with my recommendation.
 
 ## Left to do, no decision needed
 
-- **Hardpoint weapon models** do not appear on a craft that was looked at before anyone boarded it, for that visit.
-- **Hotbar cooldowns and magazines** pass to whoever takes the lead in Action.
+- Done with the decisions: hardpoint weapon models on a craft seen before boarding; hotbar cooldowns and magazines per actor.
+- **Initiative order:** a one-turn state on a unit that has already acted still ends at the round's end.
+- **Online:** a craft destroyed outside a battle respawns the party aboard a destroyed craft.
 - **Other players online** do not see a boat, ship or airship ride, and see a flown craft on the ground turned to four directions (for the online area of the audit).
-- **Dead code:** `BattleRoomView.holdBoth`, an unreachable branch of the sequence adapter, `A.FALL_REST`, `A.fallPitch`, a turn-order override nothing sets.
+- **Dead code:** `BattleRoomView.holdBoth`, an unreachable branch of the sequence adapter, a turn-order override nothing sets.
 
 ## Reported but not confirmed
 

@@ -2706,6 +2706,17 @@
         return !action.isForOpponent() || action.isForAnyoneFocusFriends();
     }
 
+    /**
+     * Whom a confused battler's attack may land on besides the other side, as the battle screen has it
+     * (`Game_Action.confusionTarget`): 2 anyone but itself, 3 its own side only; 0 for anyone not confused, for
+     * "attack an enemy" (level 1: its attack lands where it always does) and for anything that is not its attack.
+     */
+    function wildLevel(battler, action) {
+        if (!battler || !battler.isConfused() || !action.isAttack()) return 0;
+        const level = battler.confusionLevel();
+        return level >= 2 ? level : 0;
+    }
+
     /** Whether an action by `unit` lands on `other` at all: the side its Scope aims at, alive or fallen as it asks. */
     function affects(fight, unit, action, other) {
         if (other.gone || other.team === "neutral") return false;
@@ -2713,6 +2724,12 @@
         if (!battler || !fight.character(other)) return false;
         // (Its own: the one that acts, which for a vehicle's action is the vehicle.)
         if (action.isForUser()) return battler === action.subject();
+        // A confused unit's attack lands on whoever its state names, friend or not (`wildLevel`).
+        const wild = wildLevel(action.subject(), action);
+        if (wild) {
+            if (other === unit || other.vehicle || !battler.isAlive()) return false;
+            return other.team === unit.team || (wild === 2 && !(typeof fight.isShielded === "function" && fight.isShielded(other)));
+        }
         const friend = other.team === unit.team, scope = action.item().scope;
         if (scope === 14) return battler.isAlive();
         // Reactor's scopes past 14, as the battle screen resolves them (Game_Action.makeTargets). All allies but the user:
@@ -3697,7 +3714,8 @@
         act.moved = true;
         if (F.feed()) ReactorEvents.emit("fightMoveEnd", { unitId: unit.id, x: character.x, y: character.y });
         // A grapple that took the action: the turn ends where it arrived (the player's unit turned as the player chooses).
-        if (act.spent) { act.plan = null; this.faceNearest(unit); if (!(act.player && this.beginFacing(unit, "action"))) act.stage = "done"; }
+        // (A battle the arrival decided ends at once, as after an action: nobody is asked which way to face on an empty field.)
+        if (act.spent) { act.plan = null; this.checkOutcome(); this.faceNearest(unit); if (this._ending || !(act.player && this.beginFacing(unit, "action"))) act.stage = "done"; }
         else if (act.player) act.stage = "command";
         else this.actOnPlan(unit);
         this.touch();
@@ -4620,6 +4638,53 @@
         return blow;
     };
 
+    /**
+     * Counter Attack, asked by the base for each hit before it lands: whether `target` takes this blow of `run`'s
+     * and strikes back instead. As on the battle screen it is rolled for a physical action against one who can
+     * move (`Game_Action.itemCnt`). Here the attacker must also stand beside the target, where the target's own
+     * attack reaches it (its height too), and the target must be able to attack: a shot from afar is never
+     * countered. Nor is a counter itself, a shot from Overwatch (the walk it interrupts goes on), a blow from
+     * the target's own side, or what a unit does through the vehicle it rides.
+     */
+    Game_Fight.prototype.countersBlow = function(run, action, target) {
+        if (!this.isTactical() || run.counter || run.overwatch || run.via || target.vehicle || !action.isPhysical() || !action.isForOpponent()) return false;
+        const subject = this.unit(run.subjectId), from = this.character(subject), own = this.character(target), battler = this.battler(target);
+        if (!subject || subject === target || subject.team === target.team || target.team === "neutral" || !from || !own || !battler) return false;
+        if (!this.isAlive(subject) || !battler.isAlive() || !battler.canAttack()) return false;
+        const tactics = F.tactics(battler, $dataSkills[battler.attackSkillId()]);
+        const near = F.nearestCell(subject, from.x, from.y, own.x, own.y);
+        const distance = F.stepsTo(target, own.x, own.y, near.x, near.y), flying = F.isFlyer(target) || F.isFlyer(subject);
+        if (distance !== 1 || distance < tactics.min || !F.withinReach(tactics, distance, G.heightOf(own), G.heightOf(from), flying)) return false;
+        if (!flying && !F.heightInReach(tactics, G.heightOf(own), G.heightOf(from))) return false;
+        return Math.random() < action.itemCnt(battler);
+    };
+
+    /**
+     * The counters the base's hits drew (`countersBlow`), one for each blow taken: the unit turns to the attacker
+     * and lands its own attack on it at once, through the base's own landing (the number over the attacker, its
+     * fall and the "unit defeated" pages). An attacker felled in the middle of its own turn is no longer alive:
+     * its action and its turn end by themselves on the next frame (`updateRun`, `updateAct`).
+     */
+    Game_Fight.prototype.strikeBack = function(run, units) {
+        const subject = this.unit(run.subjectId);
+        for (const unit of units) {
+            const battler = this.battler(unit), own = this.character(unit), to = this.character(subject);
+            if (!battler || !own || !to || !battler.isAlive() || !this.isAlive(subject)) continue;
+            const action = new Game_Action(battler);
+            action.setAttack();
+            const dx = to.x - own.x, dy = to.y - own.y;
+            if (dx || dy) own.setDirection(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 6 : 4) : (dy > 0 ? 2 : 8));
+            battler.performCounter();
+            this.playMotion(own, "attack");
+            this.playAnimation(action, [subject]);
+            const back = F.makeRun(this, unit, action, [subject]);
+            back.cell = { x: to.x, y: to.y };
+            back.counter = true;
+            this.landHits(back, action, [subject], 1, 1, 1);
+        }
+        this.touch();
+    };
+
     /** After hits land (the base calls this): a fallen party member brought back stands again, and the HUD redraws. */
     Game_Fight.prototype.afterHit = function(run, targets) {
         if (!this._tac) return;
@@ -5186,7 +5251,7 @@
         serial: -1, unitId: 0, turn: -1, ready: false, preset: "aggressive", move: 0, count: 0, index: 0,
         x: new Int16Array(AI_CELLS), y: new Int16Array(AI_CELLS), cost: new Float32Array(AI_CELLS), height: new Float32Array(AI_CELLS),
         loss: new Float32Array(AI_CELLS), spent: new Uint8Array(AI_CELLS), mhp: 1,
-        actions: [], foes: [], friends: [], threat: [], front: [], closers: [], shoots: false,
+        actions: [], foes: [], friends: [], threat: [], front: [], closers: [], shoots: false, wild: 0,
         bestScore: -Infinity, bestX: 0, bestY: 0, bestKind: "", bestId: 0, bestCx: 0, bestCy: 0
     };
     // What a cell in an opponent's reach costs the unit, by how it fights.
@@ -5270,6 +5335,17 @@
         ai.move = fight._act.steps;
         ai.mhp = Math.max(1, battler.mhp);
         aiActions(battler, ai.actions, unit.team === "ally" && ai.preset === "support");
+        // Confused (Confusion, Charm, Rage), one of the player's or not: it has its attack and nothing else, it
+        // closes in to use it, and those it may strike are who its state names: 1 the other side, 2 anyone but
+        // itself, 3 its own side. They are its "foes" for everything below.
+        ai.wild = battler.isConfused() ? battler.confusionLevel() : 0;
+        if (ai.wild) {
+            const attack = ai.actions.find(entry => entry.kind === "skill" && entry.id === battler.attackSkillId());
+            ai.actions.length = 0;
+            if (attack) ai.actions.push(attack);
+            ai.preset = "aggressive";
+        }
+        const strikes = other => (ai.wild === 2 ? other !== unit : ai.wild === 3 ? other !== unit && other.team === unit.team : other.team !== unit.team);
         ai.foes.length = 0; ai.friends.length = 0; ai.threat.length = 0;
         // Someone the battle's own events may bring over to this unit's side is left alone while anyone else is there to fight.
         const joins = AI.turncoats(fight);
@@ -5277,7 +5353,7 @@
         for (let pass = 0; pass < 2; pass++) {
             for (const other of pass ? spared || EMPTY : fight._units) {
                 if (other.team === "neutral" || !AI.at(fight, other)) continue;
-                if (other.team === unit.team) { if (other !== unit) ai.friends.push(other); continue; }
+                if (!strikes(other)) { if (other !== unit && other.team === unit.team) ai.friends.push(other); continue; }
                 if (!fight.isAlive(other)) continue;
                 if (!pass && joins && other.eventId && joins.get(other.eventId) === unit.team) { (spared || (spared = [])).push(other); continue; }
                 ai.foes.push(other);
@@ -5363,7 +5439,8 @@
 
     /** What an action is worth on one target, from a cell. */
     function targetValue(fight, unit, entry, target, x, y, height) {
-        const battler = fight.battler(target), friend = target.team === unit.team, action = entry.action;
+        // (Whoever a confused unit's attack lands on is one it means to strike, its own side's or not.)
+        const battler = fight.battler(target), friend = !(ai.wild >= 2) && target.team === unit.team, action = entry.action;
         F._strike = setStrike(fight, action, entry.tactics, unit.team, x, y, height, target);
         try { estimateAction(action, battler); } finally { F._strike = null; }
         const amount = (estimate.min + estimate.max) / 2;
@@ -5541,7 +5618,7 @@
         for (const goal of goals) {
             const c = AI.at(fight, goal);
             if (!c) continue;
-            const goalHeight = G.heightOf(c), blade = far < 2 && goal.team !== unit.team;
+            const goalHeight = G.heightOf(c), blade = far < 2 && (ai.wild >= 2 || goal.team !== unit.team);
             for (let y = y0; y <= y1; y++) {
                 for (let x = x0; x <= x1; x++) {
                     const base = (y * gw + x) * LEVELS;
@@ -5648,7 +5725,7 @@
         if (steps === null) return null;
         ai.waits = 0;
         ai.ready = false;
-        return { steps, kind: fight.canOverwatch(unit) ? "watch" : "", id: 0, cx: 0, cy: 0 };
+        return { steps, kind: !ai.wild && fight.canOverwatch(unit) ? "watch" : "", id: 0, cx: 0, cy: 0 };
     };
 
     Game_Fight.prototype.updateAi = function(unit, character) {

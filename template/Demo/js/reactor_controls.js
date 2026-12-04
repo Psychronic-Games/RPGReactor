@@ -95,7 +95,10 @@
         "hotbar1", "hotbar2", "hotbar3", "hotbar4", "hotbar5", "hotbar6", "hotbar7", "hotbar8"];
     ReactorControls.DEFAULT_ACTION_KEYS = { 70: "attack", 71: "aim", 67: "dodge", 86: "guard", 82: "reload", 81: "weapon", 9: "lock",
         49: "hotbar1", 50: "hotbar2", 51: "hotbar3", 52: "hotbar4", 53: "hotbar5", 54: "hotbar6", 55: "hotbar7", 56: "hotbar8" };
-    ReactorControls.DEFAULT_ACTION_BUTTONS = { 7: "attack", 6: "aim", 1: "dodge", 5: "guard", 3: "reload", 4: "weapon", 11: "lock", 9: "menu" };
+    // The hotbar's first slot stands on Back, the one button a battle leaves free but L3 (clicked by accident too easily: owner, 2026-12-03); the rest are a
+    // project's to bind (`actionButtons`). Not the D-pad: the left stick comes in as its four buttons (12-15,
+    // reactor_core_io.js), so a slot there would be used by every push of the stick, and the walk would stop.
+    ReactorControls.DEFAULT_ACTION_BUTTONS = { 7: "attack", 6: "aim", 1: "dodge", 5: "guard", 3: "reload", 4: "weapon", 11: "lock", 9: "menu", 8: "hotbar1" };
 
     /**
      * While an action battle runs its keys and buttons do what the battle needs; when it ends they go back
