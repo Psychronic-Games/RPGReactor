@@ -1379,6 +1379,9 @@ Reactor3D.eventModelOccupies = function(character, x, y) {
 /** The body of anyone who stands on one tile. Shared and read-only, like every shape. */
 Reactor3D.BODY_TILE = Object.freeze({ ox: 0, oy: 0, w: 1, h: 1, cells: null, count: 1, reach: 0, model: false, sweep: 0, depth: Uint8Array.of(1) });
 
+/** The body of what stands in nobody's way and on no tile: a prop whose model could not be loaded. Shared and read-only. */
+Reactor3D.BODY_NONE = Object.freeze({ ox: 0, oy: 0, w: 0, h: 0, cells: null, count: 0, reach: 0, model: false, sweep: 0, depth: new Uint8Array(0) });
+
 /** Whether a shape covers the tile (dx, dy) away from the character's own. */
 Reactor3D.bodyHas = function(shape, dx, dy) {
     const i = dx - shape.ox, j = dy - shape.oy;
@@ -1599,6 +1602,15 @@ Reactor3D._bodyOf = function(character, frame, map) {
     const keys = this.collisionKeysFor(spec);
     const entry = this._glbCache ? this._glbCache[keys.model] : null;
     const template = (entry && entry.template) || null;
+    // A prop whose model could not be loaded (`failed`: every file was asked for and none could be read or
+    // built) is not drawn, and a square of nothing is not left in the way. One still on its way in (asked for,
+    // not failed, no template yet) keeps the square its size gives it: a house is not walked into as it loads.
+    if (entry && entry.failed && !template && this.propOf(character)) {
+        held.model = false; held.moving = false; held.spec = null;
+        held.shape = this.BODY_NONE;
+        held.far = 0;
+        return held.shape;
+    }
     const unit = this.eventIsUnit(character);
     const mask = this.modelCollisionMask(spec, unit);
     const moving = offGrid && (typeof character.isMoving !== "function" || character.isMoving());
@@ -15782,10 +15794,81 @@ Reactor3D.installRoomFloorPassage = function() {
     Game_Map.prototype.checkPassage.__reactorRoom = true;
 };
 
+/** The prop a character stands in the map for, or null: read from the map's data, so it holds after a load. */
+Reactor3D.propOf = function(character) {
+    if (!character || !(character._eventId >= this.PROP_EVENT_BASE)) return null;
+    const events = typeof $dataMap !== "undefined" && $dataMap ? $dataMap.events : null;
+    const data = events ? events[character._eventId] : null;
+    return (data && data.reactorProp) || null;
+};
+
+/**
+ * The props of the map being played, stood where they were placed and started on the animations and effects
+ * their placement names. Asked each time the map scene has its map (`Scene_Map.onMapLoaded`), and done once
+ * for each set of events: a map just set up, or one a save brought back. A save holds the events but not the
+ * tables the plays wait in, and the map is not set up again on a load, so a loaded map's props stood still.
+ * Events that are the same as last time (back from the menu or a battle) are left playing what they play.
+ * A prop on its own cell but off its place is one a save made before props stood by rule: it is put back.
+ */
+Reactor3D._propPlaysStarted = new WeakSet();
+Reactor3D.startProps = function(gameMap, loaded) {
+    const events = gameMap && Array.isArray(gameMap._events) ? gameMap._events : null;
+    if (!events) return 0;
+    const fresh = !this._propPlaysStarted.has(events);
+    if (fresh) this._propPlaysStarted.add(events);
+    if (fresh && loaded) {
+        // Not set up here (`loaded`), so nothing let these go: what waits for the events of the game played
+        // before the load is not for the loaded game's, which have the same numbers.
+        for (const table of [this._modelActions, this._modelEffectQueue]) {
+            if (!table) continue;
+            for (const key of Object.keys(table)) if (key[0] === "e") delete table[key];
+        }
+    }
+    let started = 0;
+    for (let i = this.PROP_EVENT_BASE; i < events.length; i++) {
+        const event = events[i], prop = event ? this.propOf(event) : null;
+        if (!prop) continue;
+        if (event._x === Math.round(prop.x) && event._y === Math.round(prop.y)) {
+            event._realX = prop.x;
+            event._realY = prop.y;
+        }
+        if (!fresh) continue;
+        const animations = Reactor3D.propAnimationList(prop);
+        if (animations.length) Reactor3D.playModelSequence(event, animations, !!prop.repeat);
+        for (const name of Reactor3D.propEffectList(prop)) Reactor3D.playModelEffect(event, name);
+        started++;
+    }
+    return started;
+};
+
 Reactor3D.installPropHooks = function() {
     Reactor3D.installEventFootprints();
     Reactor3D.installRoomFloorPassage();
     Reactor3D.installVerticalMotion();
+    // A character whose real position differs from its cell is one mid-step, and the stock update slides it
+    // home every frame. A prop placed between tiles is not mid-step: it stands there. On the class and read
+    // from the map's data, not set on each event: a save keeps no functions, and a loaded game's props slid
+    // to their cells. The base methods are looked up as they are called, so what wraps them later still runs.
+    if (typeof Game_Event !== "undefined" && !Game_Event.prototype.__reactorPropStands) {
+        Game_Event.prototype.__reactorPropStands = true;
+        Game_Event.prototype.isMoving = function() {
+            return Reactor3D.propOf(this) ? false : Game_Character.prototype.isMoving.call(this);
+        };
+        Game_Event.prototype.updateMove = function() {
+            if (!Reactor3D.propOf(this)) Game_Character.prototype.updateMove.call(this);
+        };
+    }
+    // After the map is set up (a transfer) and its plays for events let go (Game_Map.setup, reactor_3d_effects.js).
+    if (typeof Scene_Map !== "undefined" && Scene_Map.prototype.onMapLoaded && !Scene_Map.prototype.onMapLoaded.__reactorProps) {
+        const baseOnMapLoaded = Scene_Map.prototype.onMapLoaded;
+        Scene_Map.prototype.onMapLoaded = function() {
+            const loaded = !this._transfer;
+            const result = baseOnMapLoaded.apply(this, arguments);
+            if (typeof $gameMap !== "undefined" && $gameMap) Reactor3D.startProps($gameMap, loaded);
+            return result;
+        };
+        Scene_Map.prototype.onMapLoaded.__reactorProps = true;
+    }
     if (typeof Game_Map === "undefined" || !Game_Map.prototype.setupEvents
         || Game_Map.prototype.setupEvents.__reactorProps) return;
     const baseSetupEvents = Game_Map.prototype.setupEvents;
@@ -15813,14 +15896,7 @@ Reactor3D.installPropHooks = function() {
             // over whatever the page dance left behind.
             event.setDirection(prop.direction);
             event._direction = prop.direction;
-            const animations = Reactor3D.propAnimationList(prop);
-            if (animations.length) Reactor3D.playModelSequence(event, animations, !!prop.repeat);
-            for (const name of Reactor3D.propEffectList(prop)) Reactor3D.playModelEffect(event, name);
-            // A character whose real position differs from its cell is one
-            // mid-step, and the stock update slides it home every frame. A
-            // prop placed between tiles is not mid-step: it stands there.
-            event.isMoving = function() { return false; };
-            event.updateMove = function() {};
+            // That it stands there, not mid-step, and the plays its placement names: Reactor3D.startProps.
         }
         return result;
     };

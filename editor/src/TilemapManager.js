@@ -1148,6 +1148,8 @@ class TilemapManager {
         const elevation = typeof window !== "undefined" ? window.RRMapElevation : null;
         if (elevation && typeof ModelPropsManager !== "undefined") {
             for (const prop of elevation.props(mapData)) {
+                // One set to be walked through blocks nothing in the game.
+                if (prop.passable) continue;
                 const spec = Reactor3D.normalizeModelSpec(ModelPropsManager.specOf(prop));
                 if (spec) out.push({ spec, direction: prop.direction, x: prop.x, y: prop.y, z: prop.z || 0, prop });
             }
@@ -1169,6 +1171,25 @@ class TilemapManager {
         return out;
     }
 
+    /**
+     * Whether a model lifted `z` tiles off the ground is in the way of someone walking on it, by the game's
+     * rule (`Reactor3D.charactersOverlapVertically`): a walker is 1.5 tiles tall, and the model as tall as
+     * its mesh at this size (its size, until the mesh is in).
+     */
+    static modelBlocksWalker(z, spec, template = null) {
+        const lift = Number(z) || 0;
+        if (lift >= 1.5 - 1e-6) return false;
+        if (lift >= 0) return true;
+        const size = spec && spec.size > 0 ? spec.size : 2;
+        const extent = template && template.userData && template.userData.glbSize;
+        let tall = Math.max(0.25, size);
+        if (extent) {
+            const span = Math.max(extent.x, extent.y, extent.z, 0.0001), stretch = (spec && spec.stretch) || [1, 1, 1];
+            tall = Math.max(0.25, extent.y / span * size * (spec && spec.scale > 0 ? spec.scale : 1) * stretch[1]);
+        }
+        return lift + tall > 1e-6;
+    }
+
     /** The tiles placed 3D models (props and model events) block, in red, once their templates are in. */
     _drawModelPassage(layer, tw, th) {
         const placements = TilemapManager.modelPlacements(this.currentMap);
@@ -1178,11 +1199,12 @@ class TilemapManager {
             ? this.projectController.getCurrentProject() : this.projectController?.currentProject;
         const map3d = this.projectController?.mapEditor3D || null;
         for (const placed of placements) {
-            // A model in the air blocks nothing on the ground.
-            if (placed.z > 0.5) continue;
+            // A model in the air blocks nothing on the ground: one a walker's height up, as the game has it.
             const { spec } = placed;
+            if (!TilemapManager.modelBlocksWalker(placed.z, spec)) continue;
             RREventPreviewModels.templateFor(project, spec, map3d).then(template => {
                 if (!template || generation !== this._passageGeneration || !layer.parent) return;
+                if (!TilemapManager.modelBlocksWalker(placed.z, spec, template)) return;
                 const tiles = Reactor3D.blockedTilesFor(template, template.userData.reactorSidecar, spec, placed.direction, placed.x, placed.y);
                 if (!tiles.length) return;
                 const fill = new PIXI.Graphics();

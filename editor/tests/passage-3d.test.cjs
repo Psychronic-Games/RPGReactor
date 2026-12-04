@@ -385,7 +385,7 @@ test('a map the physics does not walk is read by its tiles, as the flat view rea
     assert.equal(field.sideAt(0, 0, 0, 4).reason, 'offmap');
     // The 3D view hands the field that same reader.
     const view = read('editor/src/MapEditor3D.js');
-    assert.match(view, /passageTiles\(mapData\) \{[\s\S]*?read: \(x, y\) => \{[\s\S]*?return imageSolid && imageSolid\(x, y\) \? 0x0f\s*: TilemapManager\.tilePassage\(mapData\.data, mapData\.width, mapData\.height, flags, x, y, roomFloor\)\.blocked;/);
+    assert.match(view, /passageTiles\(mapData\) \{[\s\S]*?read: \(x, y\) => \{[\s\S]*?return imageSolid && imageSolid\(x, y\) \? 0x0f\s*: TilemapManager\.tilePassage\(mapData\.data, mapData\.width, mapData\.height, flags, x, y, roomFloor, flips\)\.blocked;/);
     // A picture at the characters' depth shuts its solid tiles in both views: the same test the flat marks ask.
     assert.match(view, /passageTiles\(mapData\) \{[\s\S]*?const imageSolid = \(typeof window !== 'undefined' && window\.reactor\?\.mapImageLayersManager\?\.solidTest\?\.\(mapData\)\) \|\| null;/);
     assert.match(read('editor/src/TilemapManager.js'), /const imageSolid = \(typeof window !== "undefined" && window\.reactor\?\.mapImageLayersManager\?\.solidTest\(map\)\) \|\| null;/);

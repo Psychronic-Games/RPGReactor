@@ -2299,7 +2299,7 @@ class BuildHotbar {
         const chip = (cls, data, label, on) => `<button type="button" class="rr-build-chip ${cls}" data-value="${data}" aria-pressed="${on}"><span>${label}</span></button>`;
         const note = text => `<div class="rr-build-note rr-build-wrap">${text}</div>`;
         const pct = v => Math.round(v * 100) + '%';
-        const map = this.currentMap(), wind = map && typeof RRMapFoliage !== 'undefined' ? RRMapFoliage.wind(map) : { dir: 30, strength: 0.6 };
+        const map = this.currentMap(), wind = map && typeof RRMapFoliage !== 'undefined' ? RRMapFoliage.wind(map) : { dir: 30, strength: 0.6, gust: 1 };
         const action = terrain.foliageAction || 'paint';
         const ACTION_HINT = {
             paint: bush ? t('foliage.hint.bush') : t('foliage.hint.paint'),
@@ -2355,7 +2355,8 @@ class BuildHotbar {
         const palettes = note(tt('Recolors every plant already on the map, and what you paint next.'))
             + `<div class="rr-build-finishes rr-build-pair">${Object.keys(TerrainManager.FOLIAGE_PALETTES).map(key => `<button type="button" class="rr-build-chip rr-build-fpalette" data-value="${key}"><i class="rr-build-gdot" style="background:${TerrainManager.FOLIAGE_PALETTES[key].grass[1]}"></i><span>${tt(paletteNames[key])}</span></button>`).join('')}</div>`;
         const windRows = range('rr-build-fwinddir', t('foliage.windDir'), wind.dir, 0, 359, 1, Math.round(wind.dir) + '°')
-            + range('rr-build-fwindstr', t('foliage.windStrength'), wind.strength, 0, 2, 0.05, pct(wind.strength));
+            + range('rr-build-fwindstr', t('foliage.windStrength'), wind.strength, 0, 2, 0.05, pct(wind.strength))
+            + range('rr-build-fwindgust', tt('Wind Gust'), wind.gust, 0, 2, 0.05, pct(wind.gust));
         body += section(tt('Color'), colourCard, naturalOn ? t('foliage.natural') : '')
             + section(tt('Shape'), shapeCard)
             + section(t('terrain.brush'), brush)
@@ -2419,6 +2420,7 @@ class BuildHotbar {
         };
         windRange('rr-build-fwinddir', 'dir', v => Math.round(v) + '°');
         windRange('rr-build-fwindstr', 'strength', pct);
+        windRange('rr-build-fwindgust', 'gust', pct);
         panel.querySelector('.rr-build-tundo')?.addEventListener('click', () => { terrain.undo(); this.renderFoliagePanel(); });
         panel.querySelector('.rr-build-tredo')?.addEventListener('click', () => { terrain.redo(); this.renderFoliagePanel(); });
     }

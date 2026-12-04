@@ -573,7 +573,7 @@ test('Preview Event draws a page graphic in place and is remembered in the map s
     assert.match(events, /'eventCtx\.previewEvent'\), enabled: !!eventAtPos, submenu: this\._eventPreviewMenu\(eventAtPos\)/);
     assert.match(events, /map\.reactor3d\.eventPreviews\[String\(event\.id\)\] = pageIndex;/);
     assert.match(events, /sprite\.anchor\.set\(0\.5, 1\);/, 'feet at the tile bottom like Sprite_Character');
-    assert.match(events, /const shift = \/\^!\/\.test\(image\.characterName\) \? 0 : 6;/);
+    assert.match(events, /const shift = EventManager\.characterShiftY\(image\.characterName, /);
     assert.match(events, /this\.renderEventPreviews\(\);\n/);
     for (const locale of ['en', 'ja', 'ko', 'tr', 'th']) {
         const I18n = read('src/I18nManager.js');

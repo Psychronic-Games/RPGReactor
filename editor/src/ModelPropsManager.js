@@ -20,7 +20,6 @@ class ModelPropsManager {
         this.selectedId = null;
         this.model = null;              // the list entry a new prop is placed from
         this.tool = 'place';            // what a click on the map does: 'select', 'place' or 'erase'
-        this.recent = [];               // models chosen this session, newest first (the Build bar's slots)
         this.fields = { size: 2, scale: 1, direction: 2, z: 0, passable: false, yaw: 0, pitch: 0, roll: 0, animations: [], repeat: false, effects: [] };
         // How a click lays the model in hand: one, or (scatter) many along a drag, each varied.
         this.scatter = { on: false, spacing: 3, turn: true, size: 20 };
@@ -60,15 +59,6 @@ class ModelPropsManager {
         return !!this.model && this.tool === 'place';
     }
 
-    /** The models the Build bar offers: chosen this session, then the ones on this map. */
-    libraryModels(limit = 8) {
-        const out = [];
-        const add = entry => { if (entry && entry.name && out.length < limit && !out.some(m => m.name === entry.name)) out.push({ name: entry.name, ext: entry.ext, file: entry.file, texture: entry.texture || '', variant: entry.variant || '' }); };
-        this.recent.forEach(add);
-        this.props().forEach(add);
-        return out;
-    }
-
     prop(id) {
         const elevation = this.elevation();
         return elevation && this.currentMap ? elevation.propById(this.currentMap, id) : null;
@@ -100,10 +90,10 @@ class ModelPropsManager {
         if (this.active) this._bindPointer();
     }
 
-    /** Another project: the models chosen so far (the Build bar's slots, the one in hand) were the last project's files. */
+    /** Another project: the model in hand and the one copied were the last project's files. */
     onProjectChanged() {
-        this.recent = [];
         this.model = null;
+        ModelPropsManager.clipboard = null;
     }
 
     _ensureContainer() {
@@ -178,7 +168,8 @@ class ModelPropsManager {
      */
     _drawFootprint(container, tw, th) {
         const prop = this.prop(this.selectedId);
-        if (!prop || typeof RREventPreviewModels === 'undefined' || typeof Reactor3D === 'undefined'
+        // One set to be walked through blocks nothing.
+        if (!prop || prop.passable || typeof RREventPreviewModels === 'undefined' || typeof Reactor3D === 'undefined'
             || !Reactor3D.blockedTilesFor || !Reactor3D.normalizeModelSpec || typeof PIXI === 'undefined') return;
         const spec = Reactor3D.normalizeModelSpec(ModelPropsManager.specOf(prop));
         if (!spec) return;
@@ -528,8 +519,8 @@ class ModelPropsManager {
         if (hit && this.tool === 'erase') { this.remove(hit.id); return; }
         if (hit) {
             this.select(hit.id);
-            this.pushUndo();
-            this.drag = { id: hit.id, offsetX: pos.x / tw - 0.5 - hit.x, offsetY: pos.y / th - 0.5 - hit.y, moved: false };
+            // Where the prop stood and where the pointer went down: a drag moves it whole tiles from there.
+            this.drag = { id: hit.id, startX: hit.x, startY: hit.y, downX: pos.x / tw, downY: pos.y / th, moved: false };
             if (container) container.cursor = 'grabbing';
             return;
         }
@@ -559,11 +550,15 @@ class ModelPropsManager {
         }
         const pos = event.data.getLocalPosition(container);
         const tw = this.tilemapManager.TILE_WIDTH, th = this.tilemapManager.TILE_HEIGHT;
-        // The flat map moves props a tile at a time; free placement is the 3D view's.
-        const x = Math.round(pos.x / tw - 0.5 - this.drag.offsetX);
-        const y = Math.round(pos.y / th - 0.5 - this.drag.offsetY);
+        // The flat map moves props a tile at a time; free placement is the 3D view's. The steps are counted from
+        // where the prop stood, so one placed off the grid keeps its place within the tile, and a click with a
+        // pixel of movement in it moves nothing.
+        const x = Math.round((this.drag.startX + Math.round(pos.x / tw - this.drag.downX)) * 100) / 100;
+        const y = Math.round((this.drag.startY + Math.round(pos.y / th - this.drag.downY)) * 100) / 100;
         const prop = this.prop(this.drag.id);
         if (!prop || (prop.x === x && prop.y === y)) return;
+        // The step is kept at the first move: a click that only selects is not one.
+        if (!this.drag.moved) this.pushUndo();
         this.drag.moved = true;
         this.update(this.drag.id, { x, y }, { silent: true });
     }
@@ -786,7 +781,11 @@ class ModelPropsManager {
                     size: this.fields.size, yaw: this.fields.yaw, pitch: this.fields.pitch, roll: this.fields.roll
                 }));
             } else {
+                // The picker's own size and turn are part of the choice: a new model otherwise starts from the defaults.
+                const picked = { size: this.fields.size, yaw: this.fields.yaw, pitch: this.fields.pitch, roll: this.fields.roll };
                 this.chooseModel(model);
+                Object.assign(this.fields, picked);
+                this._syncPanel();
             }
         }, {});
     }
@@ -957,10 +956,7 @@ class ModelPropsManager {
         // with none, since its names are different.
         const same = this.model && model && this.model.name === model.name && this.model.file === model.file;
         this.model = model;
-        if (model && model.name) {
-            this.tool = 'place';
-            this.recent = [model].concat(this.recent.filter(entry => entry.name !== model.name)).slice(0, 8);
-        }
+        if (model && model.name) this.tool = 'place';
         // A new model means a new placement, not a swap of the selected one.
         this.selectedId = null;
         if (!same) {

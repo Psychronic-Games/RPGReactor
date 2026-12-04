@@ -21,12 +21,12 @@ test('the models picked in one project are not offered in the next', () => {
     vm.runInContext(read('src/ModelPropsManager.js') + '\nwindow.ModelPropsManager = ModelPropsManager;', context);
     const props = new context.ModelPropsManager(null);
     props.props = () => [];
-    props.recent = [{ name: 'Map-Objects/Tree-01', ext: '.glb', file: 'Map-Objects/Tree-01.glb' }];
-    props.model = props.recent[0];
-    assert.equal(props.libraryModels().length, 1);
+    props.model = { name: 'Map-Objects/Tree-01', ext: '.glb', file: 'Map-Objects/Tree-01.glb' };
+    context.ModelPropsManager.clipboard = Object.assign({ size: 2 }, props.model);
+    assert.equal(props.placing(), true);
     props.onProjectChanged();
-    assert.equal(props.libraryModels().length, 0, 'no slot for a file of the last project');
-    assert.equal(props.placing(), false, 'and nothing in hand to place');
+    assert.equal(props.placing(), false, 'nothing in hand to place');
+    assert.equal(context.ModelPropsManager.clipboard, null, 'and nothing of the last project to paste');
     assert.match(read('src/ProjectController.js'), /_notifyProjectChanged\(\) \{[\s\S]{0,600}this\.modelPropsManager\?\.onProjectChanged\?\.\(\);/);
 });
 

@@ -79,7 +79,9 @@ test('the runtime stands each prop in the map as a model-bound event', () => {
 
 test('runtime hooks lift props and read their free position after the events are set up', () => {
     const runtime = source3D();
-    assert.match(runtime, /Game_Map\.prototype\.setupEvents = function\(\) \{[\s\S]*?event\._realX = prop\.x;[\s\S]*?event\._reactorLift = prop\.z;[\s\S]*?event\.isMoving = function\(\) \{ return false; \};/,
+    assert.match(runtime, /Game_Map\.prototype\.setupEvents = function\(\) \{[\s\S]*?event\._realX = prop\.x;[\s\S]*?event\._reactorLift = prop\.z;/);
+    // On the class and from the map's data (a save keeps no functions): map-audit-runtime.test.cjs plays it.
+    assert.match(runtime, /Game_Event\.prototype\.isMoving = function\(\) \{\s*return Reactor3D\.propOf\(this\) \? false : Game_Character\.prototype\.isMoving\.call\(this\);/,
         'a prop between tiles is not a character mid-step');
     assert.match(runtime, /ground \+ \(character\._reactorLift \|\| 0\)/);
     const managers = read('runtime/reactor_managers.js');

@@ -408,14 +408,17 @@ class DatabaseManager {
                 this._writeFileAtomic(this.fs, target, (typeof RRMapElevation !== 'undefined' && RRMapElevation.stringifySidecar ? RRMapElevation.stringifySidecar(trim(plan)) : JSON.stringify(trim(plan), null, 2)) + '\n');
                 if (plan.dimension === '2d') written2D.push(entry);
             }
+            // The files of the records deleted: a 2D structure among them leaves the maps it stood on.
+            const gone = [];
             for (const file of seen) {
                 if (keep.has(file)) continue;
                 const stale = this.path.join(directory, file);
                 if (this.fs.existsSync(stale)) this.fs.unlinkSync(stale);
+                gone.push(file);
             }
             this._structureFiles = keep;
             this.captureSavedState('structures');
-            if (written2D.length) this.follow2DStructures(projectPath, written2D, directory, trim);
+            if (written2D.length || gone.length) this.follow2DStructures(projectPath, written2D, directory, trim, gone);
             return true;
         } catch (error) {
             console.error('The structure plans could not be saved:', error);
@@ -427,7 +430,7 @@ class DatabaseManager {
      * 2D structures just saved (docs/DESIGN-2D-STRUCTURES.md): one whose passability or layers changed on its
      * Database page is drawn again (its pictures and cells), and every map it stands on follows it.
      */
-    async follow2DStructures(projectPath, entries, directory, trim) {
+    async follow2DStructures(projectPath, entries, directory, trim, gone = null) {
         if (typeof Structure2DWorkshop === 'undefined' || typeof RRStructure2D === 'undefined') return;
         const reactor = typeof window !== 'undefined' ? window.reactor : null, tilemap = reactor?.tilemapManager || null;
         try {
@@ -438,7 +441,7 @@ class DatabaseManager {
                 this._writeFileAtomic(this.fs, this.path.join(directory, entry.file), (typeof RRMapElevation !== 'undefined' && RRMapElevation.stringifySidecar ? RRMapElevation.stringifySidecar(trim(entry.plan)) : JSON.stringify(trim(entry.plan), null, 2)) + '\n');
             }
             this.captureSavedState('structures');
-            Structure2DWorkshop.updateMaps(projectPath, null, Structure2DWorkshop.planOfFrom(this), tilemap);
+            Structure2DWorkshop.updateMaps(projectPath, null, Structure2DWorkshop.planOfFrom(this), tilemap, gone);
         } catch (error) {
             console.error('2D structures could not be brought onto their maps:', error);
         }

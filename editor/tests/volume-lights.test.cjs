@@ -53,7 +53,7 @@ test('a spot carries a pitch: read from the sidecar, bounded, resolved per frame
     const manager = read('editor/src/LightingManager.js');
     assert.match(manager, /yaw: light\.yaw, pitch: light\.pitch,/, 'resolvedLights carries it');
     assert.match(manager, /yaw: -light\.yaw, pitch: light\.pitch, occlude: light\.occlude/, 'feed3D hands it to the compositor');
-    assert.match(manager, /this\._slider\('pitch', light\.pitch, -90, 90, 1\)/, 'the panel edits it for anything aimed');
+    assert.match(manager, /this\._slider\('pitch', light\.pitch, -90, sun \? -1 : 90, 1\)/, 'the panel edits it for anything aimed');
     const i18n = read('editor/src/I18nManager.js');
     assert.equal((i18n.match(/"lit\.pitch": "/g) || []).length, 18, 'named in every locale');
 });

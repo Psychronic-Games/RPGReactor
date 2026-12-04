@@ -31,7 +31,7 @@ class Structure2DStamp {
     applyToMap() {
         const map = this.map();
         if (!map || typeof RRStructure2D === 'undefined') return false;
-        if (!RRStructure2D.apply(map, this.planOf())) return false;
+        if (!RRStructure2D.apply(map, this.planOf(), id => this.db()?.getTileset?.(id)?.flags || null)) return false;
         this.refreshView();
         return true;
     }
@@ -319,7 +319,7 @@ class Structure2DStamp {
         const map = this.map();
         if (!map) return;
         if (list.length) map.rrStructures2D = JSON.parse(JSON.stringify(list)); else delete map.rrStructures2D;
-        RRStructure2D.apply(map, this.planOf());
+        RRStructure2D.apply(map, this.planOf(), id => this.db()?.getTileset?.(id)?.flags || null);
         this.refreshView();
     }
 

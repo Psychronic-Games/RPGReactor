@@ -84,10 +84,6 @@ class ReactorClipboard {
         }
     }
 
-    static readSharedFile(expectedType = null) {
-        return ReactorClipboard.readSharedFileDetailed(expectedType).envelope;
-    }
-
     static readSharedFileDetailed(expectedType = null) {
         const filePath = ReactorClipboard.getClipboardFilePath();
         if (!filePath) return { available: false, envelope: null };

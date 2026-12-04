@@ -136,15 +136,18 @@ class Structure2DWorkshop {
         const names = S.pictureNames(file || plan.name, drawn.drewBelow ? Structure2DWorkshop.hashOf(drawn.below) : '', drawn.drewOver ? Structure2DWorkshop.hashOf(drawn.over) : '');
         if (names.below) Structure2DWorkshop.writePicture(ctx.projectPath, names.below, drawn.below);
         if (names.over) Structure2DWorkshop.writePicture(ctx.projectPath, names.over, drawn.over);
-        plan.baked = { below: names.below, over: names.over, cells: S.cells(plan, id => ctx.db?.getTileset?.(id)?.flags || null) };
+        // (`flags`: counter, ladder, bush and damage floor per cell, which the game reads beside the passage cells.)
+        const flagsOf = id => ctx.db?.getTileset?.(id)?.flags || null;
+        plan.baked = { below: names.below, over: names.over, cells: S.cells(plan, flagsOf), flags: S.tileFlags(plan, flagsOf) };
         return plan.baked;
     }
 
     /**
      * Every map a structure stands on, brought up to date with it (RRStructure2D.apply): the map files, and the map
      * open in the editor (in memory, so its unsaved work stays its own and saves with it). Answers how many changed.
+     * `gone`: the files of structures deleted in the Database, whose placements leave every map's list.
      */
-    static updateMaps(projectPath, file, planOf, tilemap) {
+    static updateMaps(projectPath, file, planOf, tilemap, gone = null) {
         if (!projectPath || typeof require !== 'function') return 0;
         const fs = require('fs'), path = require('path'), S = RRStructure2D;
         const dataDir = path.join(projectPath, 'data');
@@ -160,13 +163,15 @@ class Structure2DWorkshop {
             if (!text.includes('rrStructures2D') || (file && !text.includes(JSON.stringify(file).slice(1, -1)))) continue;
             let map;
             try { map = JSON.parse(text); } catch (error) { continue; }
-            if (!S.apply(map, planOf)) continue;
+            const forgot = gone && gone.length ? S.forget(map, gone) : 0;
+            if (!S.apply(map, planOf) && !forgot) continue;
             const json = typeof RRMapJson !== 'undefined' && RRMapJson.stringify ? RRMapJson.stringify(map) : JSON.stringify(map, null, 2);
             fs.writeFileSync(target + '.tmp-rr-structure', json, 'utf8');
             fs.renameSync(target + '.tmp-rr-structure', target);
             changed++;
         }
-        if (open && (open.rrStructures2D || []).some(row => !file || row.file === file) && S.apply(open, planOf)) {
+        const forgot = open && gone && gone.length ? S.forget(open, gone) : 0;
+        if (open && (forgot || (open.rrStructures2D || []).some(row => !file || row.file === file)) && (S.apply(open, planOf) || forgot)) {
             changed++;
             tilemap.refreshPassage?.();
             window.reactor?.mapImageLayersManager?.drawFlat?.();

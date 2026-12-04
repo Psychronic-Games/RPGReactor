@@ -246,13 +246,13 @@ DataManager.loadMapData = function(mapId) {
 };
 
 /**
- * Fetch a 3D map's sidecar, if it declares itself one.
+ * Fetch a map's sidecar, if it has one.
  *
- * The map note is the switch and the sidecar is the data: only a map carrying
- * <3d> is asked for one, so a project with no 3D maps issues no extra requests
- * and pays nothing for the feature. A missing or unreadable sidecar is not an
- * error — the map renders flat at elevation 0, which is exactly the state an
- * existing 2D map is in before any elevation has been painted.
+ * Every map is asked for its own, 2D or 3D (why is below): the <3d> note
+ * decides how the map is drawn, not whether its sidecar is read. A missing
+ * or unreadable sidecar is not an error — the map renders flat at elevation
+ * 0, which is exactly the state an existing 2D map is in before any
+ * elevation has been painted.
  */
 DataManager.loadMapSidecar = function(mapData) {
     this._mapSidecarPending = false;

@@ -1862,6 +1862,8 @@ class ProjectController {
         if (tileset && this.tilemapManager) this.tilemapManager.currentTileset = tileset;
         this.tilemapManager?.refreshPassage?.();
         this.mapEditor3D?.refreshPassage?.();
+        // The 3D view was built from the tileset as it was (its sheets, its flags): it builds again from this one.
+        if (this.mapEditor3D?.isEnabled?.()) this.refreshMap3DView();
         return true;
     }
 
@@ -2269,7 +2271,8 @@ class ProjectController {
 
         // Populate tileset dropdown
         this.populateTilesetDropdown();
-        this.selectTilesetOption(document.getElementById('map-tileset-select'), mapData.tilesetId || 1);
+        // A map whose tileset is no longer in the database keeps naming it: OK must not hand it another one.
+        this.selectTilesetOption(document.getElementById('map-tileset-select'), mapData.tilesetId || 1, !this.isCreatingNewMap);
 
         // BGM / BGS: the track and its levels are chosen in the audio
         // picker, which is also where it plays; the form shows the choice.
@@ -2375,9 +2378,19 @@ class ProjectController {
      * from the database, or when a new map defaults to id 1 in a project whose
      * tilesets start higher up.
      */
-    selectTilesetOption(select, tilesetId) {
+    selectTilesetOption(select, tilesetId, keepMissing = false) {
         if (!select) return '';
         select.value = String(tilesetId ?? '');
+        // `keepMissing`: an id the database no longer has is listed as missing and stays the choice, as a
+        // missing parallax is, so OK writes the map's own tileset back and not the first one in the list.
+        if (keepMissing && Number(tilesetId) > 0 && select.value !== String(tilesetId) && typeof document !== 'undefined') {
+            const option = document.createElement('option');
+            option.value = String(tilesetId);
+            option.textContent = `${String(tilesetId).padStart(4, '0')}: ${this._tt('(missing)')}`;
+            option.style.color = 'var(--color-danger-bright)';
+            select.appendChild(option);
+            select.value = String(tilesetId);
+        }
         if (select.selectedIndex < 0) {
             select.selectedIndex = select.options.length > 0 ? 0 : -1;
         }
@@ -2810,7 +2823,11 @@ class ProjectController {
         // Its height alone is asked here (Height (Z)): a whole number of tiles in the allowed range, else what the map has.
         const typed = Number(document.getElementById('map-3d-room-height')?.value);
         const height = Number.isFinite(typed) && typed >= 1 ? Math.min(512, Math.round(typed)) : room.height;
-        return { height, floor: room.floor, walls: room.walls, ceiling: room.ceiling, sky: room.sky, skyScrollX: room.skyScrollX, skyScrollY: room.skyScrollY };
+        const form = { height, floor: room.floor, walls: room.walls, ceiling: room.ceiling, sky: room.sky, skyScrollX: room.skyScrollX, skyScrollY: room.skyScrollY };
+        // The floor's tint and scale are the room's too (the game reads them): without them OK reset both.
+        if (room.floorTint !== undefined) form.floorTint = room.floorTint;
+        if (room.floorScale !== undefined) form.floorScale = room.floorScale;
+        return form;
     }
 
     /**
@@ -2865,7 +2882,10 @@ class ProjectController {
             changed = true;
         }
         const sidecar = target.reactor3d;
-        if (wants3D && sidecar && typeof sidecar === 'object' && sidecar.mode !== elevation.MODE_3D) {
+        // A map made 3D here is 3D in its sidecar too. One that already was keeps a mode its sidecar spells out
+        // (a hand-written "2d" holds a noted map flat in the game): only a missing mode is filled in.
+        if (wants3D && sidecar && typeof sidecar === 'object' && sidecar.mode !== elevation.MODE_3D
+            && (madeThreeD || typeof sidecar.mode !== 'string')) {
             sidecar.mode = elevation.MODE_3D;
             changed = true;
         }
@@ -2891,7 +2911,10 @@ class ProjectController {
             return true;
         }
         try {
+            // `linkBack`: the maps this one names past its border, over and under it keep their way back in step
+            // (a resize moved where they stand), as a save of the open map does.
             elevation.save(fs, path, this.currentProject.path, target, {
+                linkBack: true,
                 writeFileAtomicSync: (fsModule, file, data, encoding) =>
                     this._writeFileAtomic(fsModule, file, data, encoding)
             });
@@ -3015,6 +3038,15 @@ class ProjectController {
 
         if (encounter && encounter.troopId) {
             troopSelect.value = encounter.troopId;
+            // A troop the database no longer has stays in the list as missing, so OK keeps the encounter as written.
+            if (troopSelect.value !== String(encounter.troopId) && Number(encounter.troopId) > 0) {
+                const option = document.createElement('option');
+                option.value = encounter.troopId;
+                option.textContent = `${this._tt('Troop')} ${encounter.troopId} ${this._tt('(missing)')}`;
+                option.style.color = 'var(--color-danger-bright)';
+                troopSelect.appendChild(option);
+                troopSelect.value = encounter.troopId;
+            }
         }
 
         // Weight input
@@ -3838,19 +3870,21 @@ class ProjectController {
         return { events: resized, lost };
     }
 
-    // Set Event Location with direct designation stores coordinates on this
-    // map, so it travels with the map's contents.
+    // Set Event Location and Get Location Info with direct designation store
+    // coordinates on this map, so they travel with the map's contents.
     shiftEventLocationCommands(events, offsetX, offsetY) {
         let shifted = 0;
         if ((!offsetX && !offsetY) || !Array.isArray(events)) return shifted;
         for (const event of events) {
             for (const page of (event && event.pages) || []) {
                 for (const command of (page && page.list) || []) {
-                    if (!command || command.code !== 203) continue;
+                    if (!command || (command.code !== 203 && command.code !== 285)) continue;
                     const params = command.parameters;
-                    if (!Array.isArray(params) || params[1] !== 0) continue;
-                    params[2] = (Number(params[2]) || 0) + offsetX;
-                    params[3] = (Number(params[3]) || 0) + offsetY;
+                    // Get Location Info names its tile one place further on: [variable, info, designation, x, y].
+                    const at = command.code === 285 ? 2 : 1;
+                    if (!Array.isArray(params) || params[at] !== 0) continue;
+                    params[at + 1] = (Number(params[at + 1]) || 0) + offsetX;
+                    params[at + 2] = (Number(params[at + 2]) || 0) + offsetY;
                     shifted++;
                 }
             }
@@ -3987,6 +4021,17 @@ class ProjectController {
         }
         if (commonCount) report.sources.push({ kind: 'commonEvents', count: commonCount });
 
+        // A troop's battle event pages can send the party to a map as well.
+        let troopCount = 0;
+        for (const troop of this.databaseManager?.data?.troops || []) {
+            for (const page of (troop && troop.pages) || []) {
+                const found = this.collectMapReferencesInList(page && page.list, targetMapId);
+                report.references.push(...found);
+                troopCount += found.length;
+            }
+        }
+        if (troopCount) report.sources.push({ kind: 'troops', count: troopCount });
+
         return report;
     }
 
@@ -4094,12 +4139,13 @@ class ProjectController {
     }
 
     describeMapResizeLoss(analysis, oldWidth, oldHeight, newWidth, newHeight) {
-        const lines = [
+        // Starts left outside alone discard nothing: the warning of lost content is for tiles and events.
+        const lines = analysis.tilesLost > 0 || analysis.eventsLost.length > 0 ? [
             this._t('mapResize.cropWarning', {
                 from: `${oldWidth}x${oldHeight}`, to: `${newWidth}x${newHeight}`
             }),
             ''
-        ];
+        ] : [];
         if (analysis.tilesLost > 0) {
             lines.push(this._t('mapResize.tilesRemoved', { count: analysis.tilesLost }));
         }
@@ -4111,6 +4157,13 @@ class ProjectController {
             if (analysis.eventsLost.length > 10) {
                 lines.push(`  - ${this._t('mapResize.andMore', { count: analysis.eventsLost.length - 10 })}`);
             }
+        }
+        // Starting positions are not moved onto the map: they are named, for the author to set again.
+        const starts = analysis.startsOutside || [];
+        if (starts.length > 0) {
+            lines.push(this._tt('Starting positions left outside the map: {count}').replace('{count}', String(starts.length)));
+            for (const start of starts.slice(0, 10)) lines.push(`  - ${start.name} (${start.x}, ${start.y})`);
+            if (starts.length > 10) lines.push(`  - ${this._t('mapResize.andMore', { count: starts.length - 10 })}`);
         }
         // Not "cannot be undone": the resize is an Undo step of the open map (recordMapResizeStep).
         lines.push('', this._t('mapResize.continue'));
@@ -4136,6 +4189,7 @@ class ProjectController {
             for (const source of report.sources) {
                 lines.push(source.kind === 'commonEvents'
                     ? `  - ${this._t('menu.commonEvents')}: ${source.count}`
+                    : source.kind === 'troops' ? `  - ${this._tt('Troops')}: ${source.count}`
                     : `  - ${source.name}: ${source.count}`);
             }
             if (open.length) {
@@ -4164,7 +4218,7 @@ class ProjectController {
         const openMapId = this.tilemapManager?.currentMap?.id;
         const anotherMapIsOpen = openMapId != null && openMapId !== sourceMap.id;
 
-        if (analysis.tilesLost > 0 || analysis.eventsLost.length > 0) {
+        if (analysis.tilesLost > 0 || analysis.eventsLost.length > 0 || analysis.startsOutside.length > 0) {
             if (!(await RRDialog.confirm(this.describeMapResizeLoss(analysis, oldWidth, oldHeight, newWidth, newHeight), {
                 title: this._tt('Resize Map'), ok: this._tt('Resize Map'), danger: true
             }))) {
@@ -4211,6 +4265,11 @@ class ProjectController {
         mapData.events = resized.events;
         // The 3D sidecar (heights, terrain, pieces, props, lights, screens, ponds) moves with the tiles.
         this.mapElevation()?.resizeSidecar?.(mapData, oldWidth, oldHeight, offsetX, offsetY);
+        // What the sidecar kept for the events that went (their models, heights, sizes, lights) goes with them:
+        // the next event made takes the same id, and would wear it.
+        this.dropLostEventData(mapData, resized.lost);
+        // Placed 2D structures, the pictures placed at a tile and the passability they set move with the tiles too.
+        this.resizeMapStructures2D(mapData, newWidth, newHeight, offsetX, offsetY);
 
         let systemStarts = [];
         if (analysis.shifts) {
@@ -4243,12 +4302,12 @@ class ProjectController {
                 if (!persisted) {
                     await RRDialog.alert(this._t('mapResize.updateFailed'), { title: this._tt('Resize Map'), kind: 'error' });
                 }
-                if (inbound.sources.some(source => source.kind === 'commonEvents')) {
+                if (inbound.sources.some(source => source.kind === 'commonEvents' || source.kind === 'troops')) {
                     this.databaseManager.mutationGeneration = (this.databaseManager.mutationGeneration || 0) + 1;
                 }
             }
 
-            if ((systemStarts.length > 0 || inbound?.sources.some(s => s.kind === 'commonEvents'))
+            if ((systemStarts.length > 0 || inbound?.sources.some(s => s.kind === 'commonEvents' || s.kind === 'troops'))
                 && this.databaseManager?.saveAllData && this.currentProject?.path) {
                 const databaseSaved = await this.databaseManager.saveAllData(this.currentProject.path);
                 // The whole database is on disk now: an open Database's Cancel goes back to it as saved,
@@ -4311,13 +4370,43 @@ class ProjectController {
         return this._openResizeStep(entry, direction, history, target, opposite);
     }
 
+    /**
+     * The map a resize step puts back (`target`, its snapshot as text), with what Map Properties has set on the
+     * open map since (`now`) kept: its name, tileset, music, note and every other field that is not the map's
+     * size or laid out by it, and in the 3D sidecar the room, the camera, the physics and the mode. Those are
+     * not steps of the history (and are already in the map's file): only the resize goes back.
+     */
+    resizeStepMap(target, now) {
+        const map = JSON.parse(target);
+        if (!now || typeof now !== 'object') return map;
+        const sized = ProjectController.MAP_RESIZE_FIELDS;
+        for (const key of Object.keys(map)) if (!sized.includes(key) && !key.startsWith('_') && !(key in now)) delete map[key];
+        for (const [key, value] of Object.entries(now)) {
+            if (!sized.includes(key) && !key.startsWith('_')) map[key] = value === undefined ? value : JSON.parse(JSON.stringify(value));
+        }
+        const sidecar = now.reactor3d;
+        if (sidecar && typeof sidecar === 'object') {
+            for (const key of ['room', 'camera', 'physics', 'mode']) {
+                if (!(key in sidecar)) { if (map.reactor3d) delete map.reactor3d[key]; continue; }
+                map.reactor3d = map.reactor3d && typeof map.reactor3d === 'object' ? map.reactor3d : { version: 1 };
+                map.reactor3d[key] = JSON.parse(JSON.stringify(sidecar[key]));
+            }
+        }
+        return map;
+    }
+
+    /** The map's fields a resize rewrites: its size and what is laid out by it. Everything else is a property. */
+    static get MAP_RESIZE_FIELDS() {
+        return ['id', 'width', 'height', 'data', 'events', 'rrTileFlips', 'rrStructures2D', 'rrImageLayers', 'rrPassage', 'rrTileFlags', 'reactor3d'];
+    }
+
     async _openResizeStep(entry, direction, history, target, opposite) {
         const tilemap = this.tilemapManager;
         try {
             const saved = { map: tilemap.savedMapState, sidecar: tilemap.savedSidecarState };
             this._keepMapHistory = true;
             let opened = false;
-            try { opened = await this.openMapObject(JSON.parse(target)); } finally { this._keepMapHistory = false; }
+            try { opened = await this.openMapObject(this.resizeStepMap(target, tilemap.currentMap)); } finally { this._keepMapHistory = false; }
             if (!opened) {
                 const to = direction === 'undo' ? history.redoStack : history.undoStack;
                 const at = to.indexOf(opposite);
@@ -4376,8 +4465,119 @@ class ProjectController {
             shifts: offsetX !== 0 || offsetY !== 0,
             resized: oldWidth !== newWidth || oldHeight !== newHeight,
             tilesLost,
-            eventsLost
+            eventsLost,
+            startsOutside: this.startsLeftOutside(map?.id, newWidth, newHeight, offsetX, offsetY)
         };
+    }
+
+    /**
+     * The starting positions on map `mapId` that a resize leaves outside it (the player's, the boat's, ship's and
+     * airship's, each Database vehicle's): `[{ name, x, y }]`, where each stands now. They move with the content
+     * (`offsetX`, `offsetY`); one that then falls past the new edge stays where it is and is named to the author.
+     */
+    startsLeftOutside(mapId, newWidth, newHeight, offsetX = 0, offsetY = 0) {
+        const out = [];
+        if (mapId == null) return out;
+        const words = ['Player', 'Boat', 'Ship', 'Airship'];
+        for (const start of this.collectSystemStartReferences(this.databaseManager?.data?.system, mapId)) {
+            const x = Number(start.parameters[start.xIndex]) || 0, y = Number(start.parameters[start.yIndex]) || 0;
+            if (x + offsetX >= 0 && y + offsetY >= 0 && x + offsetX < newWidth && y + offsetY < newHeight) continue;
+            const plain = String(start.label).replace(/ start$/, ''), word = plain.charAt(0).toUpperCase() + plain.slice(1);
+            out.push({ name: words.includes(word) ? this._tt(word) : plain, x, y });
+        }
+        return out;
+    }
+
+    /**
+     * A resize dropped these events (`lost`: `[{ id }]`): what the map's 3D sidecar keeps by event id goes too
+     * (model, height, size, the size's own record, preview), and a light carried by one of them (its place is an
+     * offset from the event, so it has nowhere to stand). Answers whether anything went.
+     */
+    dropLostEventData(mapData, lost) {
+        const sidecar = mapData && mapData.reactor3d;
+        if (!sidecar || typeof sidecar !== 'object' || !Array.isArray(lost) || !lost.length) return false;
+        const ids = new Set(lost.map(event => Number(event && event.id)).filter(id => id > 0));
+        let changed = false;
+        for (const field of ['events', 'eventZ', 'eventSize', 'eventSizeAuto', 'eventPreviews']) {
+            const store = sidecar[field];
+            if (!store || typeof store !== 'object') continue;
+            for (const id of ids) if (id in store) { delete store[id]; changed = true; }
+            if (!Array.isArray(store) && !Object.keys(store).length) delete sidecar[field];
+        }
+        if (Array.isArray(sidecar.lights)) {
+            const kept = sidecar.lights.filter(light => !(light && light.attach && ids.has(Number(light.attach.event))));
+            if (kept.length !== sidecar.lights.length) {
+                changed = true;
+                if (kept.length) sidecar.lights = kept; else delete sidecar.lights;
+            }
+        }
+        return changed;
+    }
+
+    /**
+     * A resize moved the map's content by `offsetX`, `offsetY`: its placed 2D structures (`rrStructures2D`, each
+     * `at` a tile), the pictures placed at a tile (image layers with fit "place") and the passability the
+     * structures set (`rrPassage`, keyed "x,y") move with it. A structure left wholly outside the map goes, with
+     * its pictures and its screens; cells outside go. Then what the game reads is made again from the structures
+     * as they are now (RRStructure2D.apply), when each one's plan is at hand.
+     */
+    resizeMapStructures2D(mapData, newWidth, newHeight, offsetX = 0, offsetY = 0) {
+        if (!mapData) return false;
+        const S = typeof RRStructure2D !== 'undefined' ? RRStructure2D : null;
+        const planOf = typeof Structure2DWorkshop !== 'undefined' && Structure2DWorkshop.planOfFrom
+            ? Structure2DWorkshop.planOfFrom(this.databaseManager) : () => null;
+        const planFor = row => { const plan = planOf(row.file); return plan && (!S || S.is2D(plan)) && Array.isArray(plan.size) ? plan : null; };
+        const before = JSON.stringify([mapData.rrStructures2D || null, mapData.rrImageLayers || null, mapData.rrPassage || null, mapData.rrTileFlags || null]);
+        const gone = new Set();
+        if (Array.isArray(mapData.rrStructures2D)) {
+            const rows = [];
+            for (const row of mapData.rrStructures2D) {
+                if (!row || !Array.isArray(row.at)) { rows.push(row); continue; }
+                const x = (Number(row.at[0]) || 0) + offsetX, y = (Number(row.at[1]) || 0) + offsetY;
+                // Its footprint, one tile when the structure itself is not at hand.
+                const plan = planFor(row), w = plan ? plan.size[0] : 1, h = plan ? plan.size[1] : 1;
+                if (x + w <= 0 || y + h <= 0 || x >= newWidth || y >= newHeight) { gone.add(row.id); continue; }
+                rows.push(Object.assign({}, row, { at: [x, y] }));
+            }
+            if (rows.length) mapData.rrStructures2D = rows; else delete mapData.rrStructures2D;
+        }
+        if (Array.isArray(mapData.rrImageLayers)) {
+            const layers = mapData.rrImageLayers.filter(layer => !(layer && layer.structure2d && gone.has(layer.structure2d)))
+                .map(layer => layer && layer.fit === 'place' && (offsetX || offsetY)
+                    ? Object.assign({}, layer, { at: [(Number(layer.at && layer.at[0]) || 0) + offsetX, (Number(layer.at && layer.at[1]) || 0) + offsetY] }) : layer);
+            if (layers.length) mapData.rrImageLayers = layers; else delete mapData.rrImageLayers;
+        }
+        if (mapData.rrPassage && typeof mapData.rrPassage === 'object') {
+            const passage = {};
+            for (const [cell, value] of Object.entries(mapData.rrPassage)) {
+                const at = /^(-?\d+),(-?\d+)$/.exec(cell);
+                if (!at) continue;
+                const x = Number(at[1]) + offsetX, y = Number(at[2]) + offsetY;
+                if (x >= 0 && y >= 0 && x < newWidth && y < newHeight) passage[`${x},${y}`] = value;
+            }
+            if (Object.keys(passage).length) mapData.rrPassage = passage; else delete mapData.rrPassage;
+        }
+        // Counter, ladder, bush and damage-floor cells of placed structures, keyed the same way.
+        if (mapData.rrTileFlags && typeof mapData.rrTileFlags === 'object') {
+            const tileFlags = {};
+            for (const [cell, value] of Object.entries(mapData.rrTileFlags)) {
+                const at = /^(-?\d+),(-?\d+)$/.exec(cell);
+                if (!at) continue;
+                const x = Number(at[1]) + offsetX, y = Number(at[2]) + offsetY;
+                if (x >= 0 && y >= 0 && x < newWidth && y < newHeight) tileFlags[`${x},${y}`] = value;
+            }
+            if (Object.keys(tileFlags).length) mapData.rrTileFlags = tileFlags; else delete mapData.rrTileFlags;
+        }
+        const surfaces = mapData.reactor3d && mapData.reactor3d.mediaSurfaces;
+        if (gone.size && Array.isArray(surfaces)) {
+            const kept = surfaces.filter(row => !(row && row.structure2d && gone.has(row.structure2d)));
+            if (kept.length) mapData.reactor3d.mediaSurfaces = kept; else delete mapData.reactor3d.mediaSurfaces;
+        }
+        // Made again from the structures themselves (a cell of one standing half off the map is cut there), only
+        // when every one left is at hand with its pictures: a structure not read would lose what it placed.
+        const rows = Array.isArray(mapData.rrStructures2D) ? mapData.rrStructures2D.filter(row => row && row.file && Array.isArray(row.at)) : [];
+        if (S && rows.length && rows.every(row => { const plan = planFor(row); return plan && plan.baked; })) S.apply(mapData, planOf, id => this.databaseManager?.getTileset?.(id)?.flags || null);
+        return JSON.stringify([mapData.rrStructures2D || null, mapData.rrImageLayers || null, mapData.rrPassage || null, mapData.rrTileFlags || null]) !== before;
     }
 
     async copyMap(mapId) {
@@ -4670,6 +4870,11 @@ class ProjectController {
             if (this.databaseManager?.data) {
                 this.databaseManager.data.mapInfos = this.currentProject.maps;
             }
+            // A deleted map's number is given to the next new map: nothing may still name it as the map past a
+            // border, over or under another, or as a map last shown in 3D.
+            try {
+                this.unlinkDeletedMaps(mapIdsToDelete);
+            } catch (error) { console.warn('The deleted maps could not be taken out of the other maps\' surroundings:', error); }
             await this.clearVehicleStartsOn(mapIdsToDelete);
 
             const lastMapId = localStorage.getItem(this.getLastMapStorageKey());
@@ -4699,6 +4904,72 @@ class ProjectController {
             console.error('Error deleting map:', error);
             if (this.currentProject === targetProject) await RRDialog.alert(this._tt('Failed to delete map. Check console for details.'), { title: this._t('mapCtx.deleteMap'), kind: 'error' });
         }
+    }
+
+    /** The sides of a sidecar's surroundings (`neighbors`, `levels`) that name one of `deletedIds` taken out; answers whether any was. */
+    static unlinkSurroundMaps(sidecar, deletedIds) {
+        const surround = sidecar && sidecar.surround;
+        if (!surround || typeof surround !== 'object') return false;
+        let changed = false;
+        for (const field of ['neighbors', 'levels']) {
+            const store = surround[field];
+            if (!store || typeof store !== 'object') continue;
+            for (const side of Object.keys(store)) {
+                // A side names its map as `{ map }` or as the bare id.
+                const entry = store[side], id = Math.round(Number(entry && typeof entry === 'object' ? entry.map : entry));
+                if (deletedIds.includes(id)) { delete store[side]; changed = true; }
+            }
+            if (changed && !Object.keys(store).length) delete surround[field];
+        }
+        return changed;
+    }
+
+    /**
+     * After maps are deleted: every other map that named one of them past a border, over or under it no longer
+     * does (its sidecar file, and the open map in memory), and the 3D-view memory forgets them. Answers the ids
+     * of the maps changed.
+     */
+    unlinkDeletedMaps(deletedIds) {
+        const changed = [];
+        if (!Array.isArray(deletedIds) || !deletedIds.length) return changed;
+        const key = this.map3DViewMemoryKey();
+        if (key && typeof localStorage !== 'undefined') {
+            const memory = this._map3DViewMemory();
+            let forgot = false;
+            for (const id of deletedIds) if (String(id) in memory) { delete memory[String(id)]; forgot = true; }
+            if (forgot) { try { localStorage.setItem(key, JSON.stringify(memory)); } catch (error) { /* a preference only */ } }
+        }
+        const tilemap = this.tilemapManager, open = tilemap?.currentMap;
+        if (open && !deletedIds.includes(open.id) && open.reactor3d) {
+            const wasSaved = typeof tilemap.sidecarState === 'function' && tilemap.sidecarState() === tilemap.savedSidecarState;
+            if (ProjectController.unlinkSurroundMaps(open.reactor3d, deletedIds)) {
+                changed.push(open.id);
+                // Its file gets the same change below: a map with nothing else unsaved stays saved.
+                this._openMapUnlinked = wasSaved;
+            }
+        }
+        if (!this.currentProject?.path || typeof require !== 'function') return changed;
+        const fs = require('fs'), path = require('path');
+        const elevation = this.mapElevation();
+        for (const info of this.currentProject.maps || []) {
+            if (!info || !info.id || deletedIds.includes(info.id)) continue;
+            const file = path.join(this.currentProject.path, 'data', `Map${String(info.id).padStart(3, '0')}.r3d.json`);
+            if (!fs.existsSync(file)) continue;
+            let sidecar = null;
+            try {
+                const raw = fs.readFileSync(file);
+                sidecar = typeof RRJson !== 'undefined' ? RRJson.parse(raw) : JSON.parse(raw.toString('utf8'));
+            } catch (error) { continue; }
+            if (!sidecar || typeof sidecar !== 'object' || Array.isArray(sidecar) || !ProjectController.unlinkSurroundMaps(sidecar, deletedIds)) continue;
+            const text = elevation?.stringifySidecar ? elevation.stringifySidecar(sidecar) : JSON.stringify(sidecar);
+            if (typeof this._writeFileAtomic === 'function') this._writeFileAtomic(fs, file, text, 'utf8'); else fs.writeFileSync(file, text, 'utf8');
+            if (!changed.includes(info.id)) changed.push(info.id);
+            if (open && info.id === open.id && this._openMapUnlinked) tilemap.savedSidecarState = tilemap.sidecarState();
+        }
+        this._openMapUnlinked = false;
+        // The open map's view stops showing a map that is gone.
+        if (open && changed.includes(open.id)) this.refreshMap3DView?.();
+        return changed;
     }
 
     getMapAndDescendantIds(mapId) {

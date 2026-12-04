@@ -9348,8 +9348,14 @@ Reactor3D.nativeLights = function(mapData) {
                 carrier = $gameMap.event(light.attach.event);
             }
             if (!carrier) continue;
-            x += carrier._realX + 0.5;
-            y += carrier._realY + 0.5;
+            // Offset 0,0 is the carrier's own place: the middle of its tile. The flat renderer draws a
+            // light at its position, so there that is half a tile in on each axis. The 3D world stands a
+            // light at x + 0.5, y + 1 of its position and a character at the middle of its tile, so there
+            // it is the tile's own x and half a tile north: the flat half added to both put a torch half
+            // a tile east and a whole tile south of whoever carried it.
+            const world = !!this.shouldRender3D && this.shouldRender3D(map);
+            x += carrier._realX + (world ? 0 : 0.5);
+            y += carrier._realY + (world ? -0.5 : 0.5);
             // A cone carried by a character points where that character is
             // looking. Attachment moved the light and stopped there, so a
             // torch on the player lit one fixed compass bearing however they

@@ -793,7 +793,11 @@ Game_Map.prototype.isAirshipLandOk = function(x, y) {
 
 Game_Map.prototype.checkLayeredTilesFlags = function(x, y, bit) {
     const flags = this.tilesetFlags();
-    return this.layeredTiles(x, y).some(tileId => (flags[tileId] & bit) !== 0);
+    if (this.layeredTiles(x, y).some(tileId => (flags[tileId] & bit) !== 0)) return true;
+    // A placed 2D structure is pictures, not tiles: what its tiles were (ladder, bush,
+    // counter, damage floor) is kept per cell on the map (`rrTileFlags`, keys "x,y").
+    const cells = $dataMap && $dataMap.rrTileFlags;
+    return !!cells && (Number(cells[x + "," + y]) & bit) !== 0;
 };
 
 Game_Map.prototype.isLadder = function(x, y) {

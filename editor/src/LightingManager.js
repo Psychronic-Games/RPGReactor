@@ -24,6 +24,7 @@ class LightingManager {
         this._listeners = [];
         this._overlay = null;
         this._glowSprites = [];
+        this._flatSprites = [];
         this._propGlowGroups = new Map();
         this._markers = null;
         this._panel = null;
@@ -127,6 +128,14 @@ class LightingManager {
         if (!this._noticeHost) return;
         this._noticeHost.replaceChildren();
         this._noticeHost.style.display = 'none';
+        // Lights changed here since the map was loaded or saved are the author's: with some deleted and not yet
+        // saved, the file has more, and loading it would bring the deleted ones back.
+        const saved = this.tilemapManager?.savedSidecarState;
+        if (saved !== undefined) {
+            let before = [];
+            try { before = (saved && JSON.parse(saved).lights) || []; } catch (error) { before = []; }
+            if (JSON.stringify(before) !== JSON.stringify(this.lights())) return;
+        }
         const disk = this._diskLights();
         if (!disk || disk.lights.length <= this.lights().length) return;
         const note = this._el('div', '', this._k('lit.diskNewer'));
@@ -206,11 +215,32 @@ class LightingManager {
         // A drag in progress ends here, or it would keep moving the restored light.
         this.drag = null;
         this._end3DDrag();
-        to.push(RRMapLights.snapshot(map));
+        // A rename also rewrote the map's event commands that named the light: the step carries the pair of ids,
+        // and going back (or forward again) rewrites them the other way.
+        const renamed = this._renamedIn(from[from.length - 1]);
+        to.push(renamed ? this._withRename(RRMapLights.snapshot(map), renamed[1], renamed[0]) : RRMapLights.snapshot(map));
         RRMapLights.restore(map, from.pop());
+        if (renamed && RRMapLights.renameInCommands(map, renamed[0], renamed[1])) this._eventCommandsChanged();
         if (this.selectedId && !RRMapLights.get(map, this.selectedId)) this.selectedId = null;
         this._changed();
         this.syncHistoryButtons();
+    }
+
+    /** An undo entry that, when restored, rewrites the event commands naming light `from` to name `to`. */
+    _withRename(snapshot, from, to) {
+        try { return JSON.stringify(Object.assign(JSON.parse(snapshot), { commands: [from, to] })); } catch (error) { return snapshot; }
+    }
+
+    _renamedIn(snapshot) {
+        // (Looked for before parsing: every other step is a plain snapshot.)
+        if (typeof snapshot !== 'string' || snapshot.indexOf('"commands":[') < 0) return null;
+        try { const pair = JSON.parse(snapshot).commands; return Array.isArray(pair) && pair.length === 2 ? pair : null; } catch (error) { return null; }
+    }
+
+    /** The map's events were rewritten under an open event list: it is drawn again. */
+    _eventCommandsChanged() {
+        const manager = typeof window !== 'undefined' ? window.reactor?.eventManager : null;
+        if (manager?.currentMap === this.map()) manager.renderEvents?.();
     }
 
     //-------------------------------------------------------------------------
@@ -300,7 +330,8 @@ class LightingManager {
         if (m3d?.isEnabled?.() && m3d.groundPointAt) {
             const surface = m3d.inputSurface || m3d.canvas;
             if (!surface?.contains(hit) && !m3d.canvas?.contains(hit)) return null;
-            at = m3d.groundPointAt(clientX, clientY);
+            // A light stands a whole tile south of its position in the 3D world (`_lightWorld`).
+            at = m3d.groundPointAt(clientX, clientY, 1);
         } else {
             const app = this.tilemapManager?.app;
             const canvas = app && (app.canvas || app.view);
@@ -392,8 +423,9 @@ class LightingManager {
                 if (!light.attach.event) continue;
                 const event = (map.events || [])[light.attach.event];
                 if (!event) continue;
-                x += event.x + 0.5;
-                y += event.y + 0.5;
+                const base = this._carrierBase(light);
+                x += base.x;
+                y += base.y;
             }
             let radius = light.radius;
             let intensity = light.intensity;
@@ -523,6 +555,7 @@ class LightingManager {
         container.addChild(overlay);
         this._overlay = { root: overlay, darkness, glow, markers };
         this._glowSprites = [];
+        this._flatSprites = [];
     }
 
     _destroyOverlay() {
@@ -541,6 +574,7 @@ class LightingManager {
         if (!root.destroyed) root.destroy({ children: true, texture: false, textureSource: false });
         this._overlay = null;
         this._glowSprites = [];
+        this._flatSprites = [];
         this._ghost = null;
     }
 
@@ -645,8 +679,25 @@ class LightingManager {
         // Props/event layers may finish loading after the overlay was built.
         const parent = state.root.parent;
         if (parent && parent.children[parent.children.length - 1] !== state.root) parent.setChildIndex(state.root, parent.children.length - 1);
-        let used = 0;
+        // A 2D map's lights are drawn as its game draws them (`syncReactorFlatLights`): a round, cone or beam
+        // glow of the light's whole reach at its position, raised by its height, with no tilt and no prop
+        // shadows. The ground field below is the flat view of a 3D map, whose game lights its ground that way.
+        const flat = !Reactor3D.isMap3D?.(map);
+        let used = 0, usedFlat = 0;
         for (const light of lights) {
+            if (flat) {
+                let sprite = this._flatSprites[usedFlat];
+                if (!sprite || sprite.destroyed) {
+                    sprite = new PIXI.Sprite();
+                    sprite.blendMode = 'add';
+                    this._flatSprites[usedFlat] = sprite;
+                }
+                if (sprite.parent !== state.glow) state.glow.addChild(sprite);
+                this._placeFlatLight(sprite, light, tw);
+                sprite.visible = !!enabled;
+                usedFlat++;
+                continue;
+            }
             const bounds = FlatLightField2D.bounds(light, map);
             if (!bounds) continue;
             const shadow = light.shadow && props?.preview2D?.shadows?.states.get(light.id);
@@ -667,10 +718,36 @@ class LightingManager {
             used++;
         }
         for (let i = used; i < this._glowSprites.length; i++) this._glowSprites[i].visible = false;
+        for (let i = usedFlat; i < this._flatSprites.length; i++) this._flatSprites[i].visible = false;
 
         state.markers.clear();
         if (this.active) this._renderMarkers(state.markers, tw);
         this.tilemapManager?.app?.requestRender?.();
+    }
+
+    /**
+     * One light as the game's flat renderer places it, `yaw` as the map file holds it (clockwise from south):
+     * the same sizes, anchor and turn as `Spriteset_Map.syncReactorFlatLights`.
+     */
+    _placeFlatLight(sprite, light, tw) {
+        const beam = light.type === 'beam', spot = light.type === 'spot' || beam;
+        const reach = Math.max(1, (light.radius || 0) * tw);
+        sprite.texture = this._lightTexture(beam ? 'beam' : spot ? 'cone' : 'round');
+        if (spot) {
+            sprite.anchor.set(0.5, 1);
+            const spread = ((light.angle || RRMapLights.DEFAULT_CONE_ANGLE) * Math.PI) / 360;
+            const width = light.width === undefined ? RRMapLights.DEFAULT_BEAM_WIDTH : light.width;
+            sprite.width = Math.max(2, beam ? width * tw : 2 * Math.tan(spread) * reach);
+            sprite.height = Math.max(2, reach);
+            sprite.rotation = Math.PI + ((light.yaw || 0) * Math.PI) / 180;
+        } else {
+            sprite.anchor.set(0.5, 0.5);
+            sprite.rotation = 0;
+            sprite.width = sprite.height = Math.max(2, reach * 2);
+        }
+        sprite.position.set(light.x * tw, (light.y - (light.height || 0)) * tw);
+        sprite.tint = light.colour !== undefined ? light.colour : 0xffffff;
+        sprite.alpha = Reactor3D.flatLightOpacity(light);
     }
 
     /** Handles: a dot per light, reach and aim handles on the selection. */
@@ -733,7 +810,8 @@ class LightingManager {
             if (!light.attach.event) return null;
             const event = (this.map()?.events || [])[light.attach.event];
             if (!event) return null;
-            return { x: light.x + event.x + 0.5, y: light.y + event.y + 0.5 };
+            const base = this._carrierBase(light);
+            return { x: light.x + base.x, y: light.y + base.y };
         }
         return { x: light.x, y: light.y };
     }
@@ -870,7 +948,7 @@ class LightingManager {
             this._dragGizmo3D(drag.gizmo, event.clientX, event.clientY);
             return;
         }
-        const at = m3d.groundPointAt(event.clientX, event.clientY);
+        const at = m3d.groundPointAt(event.clientX, event.clientY, 1);
         if (!at) return;
         const light = RRMapLights.get(map, drag.id);
         if (!light) return;
@@ -970,7 +1048,7 @@ class LightingManager {
                 { yaw: -light.yaw, pitch: -light.pitch, roll: 0 });
             if (ring) {
                 RRPoseRings3D.emphasize(this._rings3d, ring.axis, true);
-                return { kind: 'ring', grab: ring, id: light.id };
+                return { kind: 'ring', grab: ring, id: light.id, sun: light.type === 'sun' };
             }
         }
         return null;
@@ -993,7 +1071,7 @@ class LightingManager {
             if (value === null) return;
             patch = hold.grab.axis === 'yaw'
                 ? { yaw: Math.round(-value) }
-                : { pitch: Math.max(-90, Math.min(90, Math.round(-value))) };
+                : { pitch: Math.max(-90, Math.min(hold.sun ? -1 : 90, Math.round(-value))) };
         }
         if (hold.kind === 'arrow') RRMapLights.moveFixture(map, hold.id, patch);
         else RRMapLights.update(map, hold.id, patch);
@@ -1135,9 +1213,17 @@ class LightingManager {
         this._changed();
     }
 
+    /**
+     * The light position that is the carrier itself, the middle of its tile, as the game has it
+     * (`Reactor3D.nativeLights`). A 2D map's game draws a light at its position, so there it is half a tile
+     * in on each axis. The 3D world stands a light at x + 0.5, y + 1 of its position, so in the 3D view and
+     * on a 3D map it is the tile's own x and half a tile north.
+     */
     _carrierBase(light) {
         const event = (this.map()?.events || [])[light.attach.event];
-        return event ? { x: event.x + 0.5, y: event.y + 0.5 } : { x: 0, y: 0 };
+        const world = this.mapEditor3D()?.isEnabled?.()
+            || (typeof Reactor3D !== 'undefined' && !!Reactor3D.isMap3D?.(this.map()));
+        return event ? { x: event.x + (world ? 0 : 0.5), y: event.y + (world ? -0.5 : 0.5) } : { x: 0, y: 0 };
     }
 
     /** The glow that follows the cursor while placement is armed. */
@@ -1826,7 +1912,16 @@ class LightingManager {
             return;
         }
         this.pushUndo();
-        if (RRMapLights.rename(map, this.selectedId, next)) this.selectedId = next;
+        const previous = this.selectedId;
+        if (RRMapLights.rename(map, previous, next)) {
+            this.selectedId = next;
+            // Switch Light and Transform Light commands on this map that named the old id follow the light,
+            // in this same undo step. (Commands on other maps and in common events are not searched.)
+            if (RRMapLights.renameInCommands(map, previous, next)) {
+                this._undo[this._undo.length - 1] = this._withRename(this._undo[this._undo.length - 1], next, previous);
+                this._eventCommandsChanged();
+            }
+        }
         this._changed();
     }
 
@@ -2310,7 +2405,8 @@ class LightingManager {
         if (aimed) {
             const rotation = this._group(body, this._k('lit.rotation'), 'rotation');
             rotation.appendChild(this._row(this._k('lit.yaw'), this._slider('yaw', light.yaw, -180, 180, 1, { numberMin: -100000, numberMax: 100000 })));
-            rotation.appendChild(this._row(this._k('lit.pitch'), this._slider('pitch', light.pitch, -90, 90, 1)));
+            // A sun shines from above only: the game reads level or higher as its default height, so the slider stops short of level.
+            rotation.appendChild(this._row(this._k('lit.pitch'), this._slider('pitch', light.pitch, -90, sun ? -1 : 90, 1)));
         }
 
         // Motion in the light.
@@ -2358,12 +2454,32 @@ class LightingManager {
             });
         })));
         const flags = this._el('div', 'lit-flags');
-        for (const [key, label] of [['on', 'lit.on'], ['occlude', 'lit.occlude'], ['shadow', 'lit.shadow']]) {
+        // No "Blocked by walls" tick: the game's lighting never read it apart from "Casts shadows".
+        // A file's `occlude` stays as it is.
+        for (const [key, label] of [['on', 'lit.on'], ['shadow', 'lit.shadow']]) {
             const wrap = this._el('label');
             const input = this._input('checkbox', '', field => commit({ [key]: field.checked }));
             input.checked = !!light[key];
             wrap.append(input, this._el('span', '', this._k(label)));
             flags.appendChild(wrap);
+        }
+        // Two things the game reads that had no control. Each is written only when it differs from the
+        // game's own default: a source is drawn unless the light is carried, and a carried cone or beam
+        // turns with its carrier.
+        const phrase = text => (typeof window !== 'undefined' && window.I18n?.tText ? window.I18n.tText(text) : text);
+        const tick = (text, checked, onChange) => {
+            const wrap = this._el('label');
+            const input = this._input('checkbox', '', field => onChange(field.checked));
+            input.checked = checked;
+            wrap.append(input, this._el('span', '', phrase(text)));
+            flags.appendChild(wrap);
+        };
+        const bodyDefault = !attached;
+        tick('Show the source', light.body !== undefined ? light.body : bodyDefault,
+            checked => commit({ body: checked === bodyDefault ? undefined : checked }));
+        if (attached && (light.type === 'spot' || light.type === 'beam')) {
+            tick('Turn with the carrier', light.followFacing !== false,
+                checked => commit({ followFacing: checked ? undefined : false }));
         }
         group.appendChild(flags);
 

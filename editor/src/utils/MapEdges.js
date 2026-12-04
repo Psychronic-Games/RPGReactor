@@ -172,8 +172,9 @@
 
         /**
          * The way back, written as a map is saved: each neighbor whose facing side names no map gets this
-         * map there, so a border crossed one way is crossed back the other. A neighbor that already names
-         * a map there, this map itself, or a neighbor whose file cannot be read is left alone. `write`
+         * map there, so a border crossed one way is crossed back the other, and one that names this map
+         * there follows a Shift changed here. A neighbor that names another map there, this map itself,
+         * or a neighbor whose file cannot be read is left alone. `write`
          * (filePath, text) writes a file. Answers the ids of the maps written.
          */
         //---------------------------------------------------------------------
@@ -277,7 +278,8 @@
                 } catch (error) { continue; }
                 if (!sidecar || typeof sidecar !== 'object' || Array.isArray(sidecar)) continue;
                 const theirs = R().normalizeNeighbors(sidecar.surround && sidecar.surround.neighbors), back = OPPOSITE[side];
-                if (theirs[back]) continue;
+                // A map there that is another map's is left alone; this map's own entry there is kept in step (a Shift changed since).
+                if (theirs[back] && (theirs[back].map !== id || (theirs[back].shift || 0) === -(neighbor.shift || 0))) continue;
                 const surround = sidecar.surround && typeof sidecar.surround === 'object' ? sidecar.surround : { style: 'none' };
                 surround.neighbors = Object.assign({}, theirs, { [back]: neighbor.shift ? { map: id, shift: -neighbor.shift } : { map: id } });
                 sidecar.surround = surround;

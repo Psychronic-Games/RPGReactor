@@ -1,6 +1,6 @@
 /**
  * TilesetPicker - choose a tileset the way a picture is chosen: a searchable list on the left (each tileset with a
- * small picture of its sheets), every sheet of the one selected on the right (A1 to E), Choose to take it.
+ * small picture of its sheets), every sheet of the one selected on the right (A1 to G), Choose to take it.
  *
  *   TilesetPicker.open({ db, projectPath, current, title, onPick(id) })
  *
@@ -8,7 +8,11 @@
  * layers (Structure2DWorkshop.js): a new tile layer opens it, and a layer's tileset is changed with it.
  */
 class TilesetPicker {
-    static SHEETS = ['A1', 'A2', 'A3', 'A4', 'A5', 'B', 'C', 'D', 'E'];
+    /** Every sheet a tileset can hold, in the order of its `tilesetNames` (F and G are this editor's own). */
+    static get SHEETS() {
+        return typeof RRTilesetSheets !== 'undefined' && Array.isArray(RRTilesetSheets.SHEET_KEYS)
+            ? RRTilesetSheets.SHEET_KEYS : ['A1', 'A2', 'A3', 'A4', 'A5', 'B', 'C', 'D', 'E', 'F', 'G'];
+    }
 
     static _t(text) { return typeof window !== 'undefined' && window.I18n ? window.I18n.tText(text) : text; }
 
@@ -22,7 +26,7 @@ class TilesetPicker {
     /** The sheet that best shows what a tileset is: its B sheet (objects), else its ground, else whatever it has. */
     static coverSheet(tileset) {
         const names = tileset.tilesetNames || [];
-        for (const index of [5, 1, 0, 4, 3, 2, 6, 7, 8]) if (names[index]) return names[index];
+        for (const index of [5, 1, 0, 4, 3, 2, 6, 7, 8, 9, 10]) if (names[index]) return names[index];
         return '';
     }
 

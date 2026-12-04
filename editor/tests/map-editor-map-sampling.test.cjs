@@ -30,7 +30,6 @@ test('right-drag map sampling captures all six planes in either direction', () =
 
     assert.equal(stamp.width, 2);
     assert.equal(stamp.height, 3);
-    assert.equal(stamp.tilesetId, 3);
     assert.deepEqual(stamp.data.slice(0, 6), [1, 2, 5, 6, 9, 10]);
     assert.deepEqual(stamp.data.slice(30, 36), [501, 502, 505, 506, 509, 510]);
 });

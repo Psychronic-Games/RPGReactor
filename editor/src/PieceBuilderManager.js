@@ -1598,9 +1598,13 @@ class PieceBuilderManager {
         this._laid = { x0: X0, y0: Y0, x1: X0 + W - 1, y1: Y0 + H - 1 };
         this._levelPad(map, X0, Y0, W, H);
         elevation.relocatePropsOff(map, X0, Y0, W, H, record.group);
-        const kept = elevation.pieces(map).filter(piece => piece.group !== record.group && !(piece.x >= X0 && piece.x < X0 + W && piece.y >= Y0 && piece.y < Y0 + H));
-        const firstId = kept.reduce((max, piece) => Math.max(max, piece.id), 0) + 1;
-        elevation.restorePieces(map, kept.concat(SP.build(shaped, X0, Y0, firstId, record.group, name => this.resolvePlan(name))));
+        const all = elevation.pieces(map);
+        const kept = all.filter(piece => piece.group !== record.group && !(piece.x >= X0 && piece.x < X0 + W && piece.y >= Y0 && piece.y < Y0 + H));
+        // A building laid again keeps its pieces' numbers (a door's lock and what a script said of it are kept by
+        // them): the new ones are numbered above every piece there was, then given the old numbers back, kind by kind.
+        const had = all.filter(piece => piece.group === record.group);
+        const firstId = all.reduce((max, piece) => Math.max(max, piece.id), 0) + 1;
+        elevation.restorePieces(map, kept.concat(SP.keepPieceIds(SP.build(shaped, X0, Y0, firstId, record.group, name => this.resolvePlan(name)), had)));
         record.spots = SP.spots(shaped, X0, Y0, name => this.resolvePlan(name));
         elevation.setStructure(map, record);
         // The building's people: events at its spots, moved with it, kept when edited.
@@ -1742,14 +1746,18 @@ class PieceBuilderManager {
         if (!map || !elevation || !this.selectedGroup) return false;
         const bounds = elevation.pieceGroupBounds(map, this.selectedGroup);
         if (!bounds) { this.selectedGroup = 0; return false; }
-        // A stamped building is built again at the new place; a hand-built group slides.
-        if (elevation.structureOf(map, this.selectedGroup)) return this._restamp(map, { x: Math.floor(x), y: Math.floor(y) });
+        // A stamped building is built again at the new place; a hand-built group slides, and so does a
+        // building whose plan is gone (deleted from the Database): as it stands, with what it brought.
+        const record = elevation.structureOf(map, this.selectedGroup);
+        const orphan = record && !this.structures().some(entry => entry.file === record.plan && entry.plan) ? record : null;
+        if (record && !orphan) return this._restamp(map, { x: Math.floor(x), y: Math.floor(y) });
         const W = bounds.x1 - bounds.x0 + 1, H = bounds.y1 - bounds.y0 + 1;
         const X0 = Math.max(0, Math.min(map.width - W, Math.floor(x))), Y0 = Math.max(0, Math.min(map.height - H, Math.floor(y)));
-        const saved = this._snapshot(map, { ground: true });
+        const saved = this._snapshot(map, orphan ? { ground: true, effects: true, events: true, props: true } : { ground: true });
         const places = this._propPlaces(map);
         if (!elevation.movePieceGroup(map, this.selectedGroup, X0, Y0)) return false;
-        elevation.relocatePropsOff(map, X0, Y0, W, H);
+        if (orphan) this._slideStructure(map, orphan, X0 - bounds.x0, Y0 - bounds.y0);
+        elevation.relocatePropsOff(map, X0, Y0, W, H, orphan ? orphan.group : 0);
         saved.propMoves = this._propMoves(map, places);
         this._warnPropMoves(map, saved.propMoves, this.selectedGroup);
         // What grew where it now stands goes; where it stood stays bare (nothing regrows).
@@ -1763,6 +1771,35 @@ class PieceBuilderManager {
         this.refreshStatus();
         this._ghostChanged();
         return true;
+    }
+
+    /**
+     * What a stamped building brought (its record and named spots, its people, lights, screens, models and
+     * water) moved with its pieces by (dx, dy): for a building that cannot be laid again from a plan.
+     */
+    _slideStructure(map, record, dx, dy) {
+        const group = record.group, sidecar = map.reactor3d || {};
+        const spots = {};
+        for (const [name, at] of Object.entries(record.spots || {})) spots[name] = Array.isArray(at) ? [at[0] + dx, at[1] + dy] : at;
+        this.elevation().setStructure(map, Object.assign({}, record, { x: record.x + dx, y: record.y + dy, spots }));
+        for (const [, event] of this._structureEvents(map)) {
+            const tag = PieceBuilderManager.STRUCTURE_EVENT.exec(event.note);
+            if (!tag || !tag[0].startsWith(`<structure:${group}>`)) continue;
+            event.x += dx; event.y += dy;
+            this._eventsChanged = true;
+        }
+        const mine = row => !!row && Number(row.structure) === group;
+        for (const light of Array.isArray(sidecar.lights) ? sidecar.lights : []) if (mine(light) || (light && light.tag === 'structure:' + group)) { light.x = Number(light.x) + dx; light.y = Number(light.y) + dy; }
+        for (const key of ['mediaSurfaces', 'props']) for (const row of Array.isArray(sidecar[key]) ? sidecar[key] : []) if (mine(row)) { row.x = Number(row.x) + dx; row.y = Number(row.y) + dy; }
+        for (const sheet of Array.isArray(sidecar.water) ? sidecar.water : []) {
+            if (!mine(sheet)) continue;
+            sheet.x0 = Number(sheet.x0) + dx; sheet.x1 = Number(sheet.x1) + dx; sheet.y0 = Number(sheet.y0) + dy; sheet.y1 = Number(sheet.y1) + dy;
+            if (Array.isArray(sheet.path)) sheet.path = sheet.path.map(p => [Number(p[0]) + dx, Number(p[1]) + dy, p[2]]);
+        }
+        window.reactor?.lightingManager?.render?.();
+        window.reactor?.mediaSurfaceManager?.render?.();
+        this.projectController?.mediaSurfacePreviewManager?.rescan?.();
+        window.reactor?.modelPropsManager?.render?.();
     }
 
     /** Models a building's footprint pushed off are said, not moved silently. */
@@ -1824,21 +1861,28 @@ class PieceBuilderManager {
         return out;
     }
 
-    /** The events a stamped building placed (`<structure:n><spot:…>` in the note), as [index, event]. */
+    /**
+     * The events a stamped building placed (`<structure:n><spot:…>` in the note), as [index, event, records]:
+     * `records` what the map's sidecar keeps for the event (its model, height and size), which come and go with it.
+     */
     _structureEvents(map) {
+        const SP = typeof RRStructurePlan !== 'undefined' ? RRStructurePlan : null;
         return (Array.isArray(map.events) ? map.events : []).map((event, index) => [index, event])
-            .filter(([, event]) => event && typeof event.note === 'string' && PieceBuilderManager.STRUCTURE_EVENT.test(event.note));
+            .filter(([, event]) => event && typeof event.note === 'string' && PieceBuilderManager.STRUCTURE_EVENT.test(event.note))
+            .map(([index, event]) => [index, event, SP && SP.eventRecords ? SP.eventRecords(map, event.id) : null]);
     }
 
     /** Put a snapshot's building events back in place of the ones there now; a slot taken since by another event gives a new id. */
     _restoreStructureEvents(map, saved) {
         if (!Array.isArray(map.events)) return;
-        for (const [index] of this._structureEvents(map)) map.events[index] = null;
-        for (const [index, event] of saved) {
+        const SP = typeof RRStructurePlan !== 'undefined' && RRStructurePlan.setEventRecords ? RRStructurePlan : null;
+        for (const [index, event] of this._structureEvents(map)) { map.events[index] = null; if (SP) SP.setEventRecords(map, event.id, null); }
+        for (const [index, event, records] of saved) {
             let id = index;
             if (map.events[id]) id = map.events.reduce((max, e) => Math.max(max, e && e.id ? e.id : 0), 0) + 1;
             while (map.events.length <= id) map.events.push(null);
             map.events[id] = Object.assign(event, { id });
+            if (SP) SP.setEventRecords(map, id, records || null);
         }
         while (map.events.length > 1 && map.events[map.events.length - 1] == null) map.events.pop();
         this._eventsChanged = true;

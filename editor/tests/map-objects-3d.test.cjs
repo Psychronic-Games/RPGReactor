@@ -371,7 +371,7 @@ test('a flat map that has been grouped still keeps its sidecar', () => {
     const elevation = fs.readFileSync(
         path.join(editorRoot, 'src', 'utils', 'MapElevation.js'), 'utf8');
     assert.match(elevation, /const grouped = !!\(sidecar3d && sidecar3d\.objects/);
-    assert.match(elevation, /if \(isFlat\(mapData\) && !grouped/);
+    assert.match(elevation, /if \(isFlat\(mapData\) && (?:!said && )?!grouped/);
 });
 
 test('the editor loads both new files', () => {

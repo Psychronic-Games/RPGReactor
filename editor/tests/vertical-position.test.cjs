@@ -138,7 +138,7 @@ test('the editor carries height: position fields, 3D placement, arrows, overlays
     assert.match(map3d, /dragEventAlongAxis\(state, clientX, clientY\)/);
     assert.match(map3d, /syncGridLevel\(\)/, 'the grid shows the level in use');
     const tilemap = fs.readFileSync(path.join(editorRoot, 'src', 'TilemapManager.js'), 'utf8');
-    assert.match(tilemap, /if \(placed\.z > 0\.5\) continue;/, 'a raised model has no ground footprint');
+    assert.match(tilemap, /modelBlocksWalker\(/, 'a model raised over a walker\'s head has no ground footprint (the game\'s rule, 2026-12-03)');
     const sprites = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_sprites.js'), 'utf8');
     assert.match(sprites, /Reactor3D\.isEventProp\(this\._character\.eventId\(\)\)/, 'a flat map ignores an event\'s height');
 });

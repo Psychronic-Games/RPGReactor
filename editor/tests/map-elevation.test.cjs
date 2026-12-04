@@ -186,7 +186,6 @@ function editorWithMap(width, height) {
     editor.undoStack = [];
     editor.redoStack = [];
     editor.maxUndoSteps = 50;
-    editor.activeElevationState = null;
     editor.onElevationChanged = null;
     editor.notifyUndoStateChange = () => {};
     editor.notifyMapEdited = () => {};
