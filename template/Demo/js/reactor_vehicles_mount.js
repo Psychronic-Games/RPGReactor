@@ -797,6 +797,17 @@
         // no turn and holds no cell), under the id -(its event's).
 
         const units = { serial: -1, map: 0, count: -1, list: [], byEvent: new Map() };
+        // A loaded game has the battle's number it was saved with: what was kept for that number in this
+        // session (a vehicle wrecked before the load) is not its state, and is let go.
+        if (typeof DataManager !== "undefined" && DataManager.extractSaveContents && !DataManager.extractSaveContents.__rrVehicleUnits) {
+            const extract = DataManager.extractSaveContents;
+            DataManager.extractSaveContents = function() {
+                const out = extract.apply(this, arguments);
+                units.serial = -1; units.byEvent.clear(); units.list = [];
+                return out;
+            };
+            DataManager.extractSaveContents.__rrVehicleUnits = true;
+        }
         /** The party's vehicles on this map that have battlers, as `{ id, vehicle: true, eventId, team: "ally" }`. The same objects for the battle's length. */
         Game_Fight.prototype.vehicleUnits = function() {
             const events = V.list(), map = $gameMap ? $gameMap._mapId : 0;
@@ -1344,7 +1355,8 @@
         const endBattle = BattleManager.endBattle;
         BattleManager.endBattle = function(result) {
             const out = endBattle.apply(this, arguments);
-            M.afterClassic(result === 0);
+            // A battle that was lost but goes on mends the vehicle as it gets the party up, as the same loss on the map does.
+            M.afterClassic(result === 0 || (result === 2 && !!this._canLose));
             return out;
         };
 

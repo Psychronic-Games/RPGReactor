@@ -37,7 +37,8 @@ class WaitForModel3DEditor {
 
     show(command, callback) {
         const args = (command && command.parameters && command.parameters[3]) || {};
-        const target = String(args.target != null ? args.target : '0');
+        // A stored command with no target waits on everything in the game; a new one starts on this event.
+        const target = String(args.target != null ? args.target : (command ? 'all' : '0'));
         const mode = ['duration', 'switch', 'variable'].indexOf(String(args.mode)) >= 0 ? String(args.mode) : 'actions';
         const duration = Math.max(0, Math.round(Number(args.duration) || 60));
         let switchId = Math.max(1, Math.round(Number(args.switchId) || 1));
@@ -51,8 +52,10 @@ class WaitForModel3DEditor {
             ['0', this._t('This Event')],
             ['-1', this._t('Player')],
             ['all', this._t('Everything')]
-        ].concat(this.mapEvents().map(event => [String(event.id),
-            String(event.id).padStart(3, '0') + (event.name ? ': ' + event.name : '')]));
+        ].concat((typeof PlayModelEffectEditor !== 'undefined' ? PlayModelEffectEditor.extraTargets() : { followers: [], props: [] }).followers).concat(this.mapEvents().map(event => [String(event.id),
+            String(event.id).padStart(3, '0') + (event.name ? ': ' + event.name : '')]))
+            // Followers and the map's props too, as every 3D command offers them.
+            .concat((typeof PlayModelEffectEditor !== 'undefined' ? PlayModelEffectEditor.extraTargets() : { followers: [], props: [] }).props);
         // A target this map does not list (another map's event, from a common event; a deleted one) stays as it was saved.
         if (!options.some(([id]) => id === target)) options.push([target, `${this._t('Target')} ${target}`]);
         // One shared grid: a label / radio column, then the controls, so

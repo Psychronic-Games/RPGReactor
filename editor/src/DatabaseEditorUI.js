@@ -550,6 +550,13 @@ class DatabaseEditorUI {
     }
 
     revertDatabaseSnapshot() {
+        // A copy taken before the data was loaded again (another project, a reload) is of other data:
+        // it is dropped, never put back over what is loaded now.
+        if (this._dataSnapshot && this._dataSnapshotGeneration !== undefined
+            && this._dataSnapshotGeneration !== this.databaseManager.dataGeneration) {
+            this._dataSnapshot = null;
+            return;
+        }
         if (this._dataSnapshot) {
             Object.assign(this.databaseManager.data, DatabaseEditorUI.carryStructureMemory('structures', this.databaseManager.data.structures, JSON.parse(this._dataSnapshot), 'structures'));
             if (this.currentProject?.maps) {
@@ -562,6 +569,8 @@ class DatabaseEditorUI {
             // that record: it takes the one put back.
             if (typeof document !== 'undefined' && typeof CustomEvent === 'function') {
                 document.dispatchEvent(new CustomEvent('rr-tileset-saved', { detail: { tilesetId: null } }));
+                // 3D shapes are previewed on the open map before they are saved: Cancel takes them back off it.
+                document.dispatchEvent(new CustomEvent('rr-tileset-3d-saved', { detail: { tilesetId: null } }));
             }
         }
     }
@@ -578,6 +587,7 @@ class DatabaseEditorUI {
         // especially important for Tilesets, where every entry has 8,192 flags.
         if (this._dataSnapshot && !force) return;
         this._dataSnapshot = JSON.stringify(this.databaseManager.data);
+        this._dataSnapshotGeneration = this.databaseManager.dataGeneration;
         this._snapshotTakes = (this._snapshotTakes || 0) + 1;
     }
 
@@ -1299,7 +1309,7 @@ class DatabaseEditorUI {
         };
 
         const undoStack = [];
-        const snapshotForUndo = () => undoStack.push({
+        const snapshotForUndo = () => { undoStack.push({
             entries: DatabaseEditorUI.carryStructureMemory(type, this.databaseManager.data[type], JSON.parse(JSON.stringify(this.databaseManager.data[type]))),
             editorNames: JSON.parse(JSON.stringify(this.databaseManager.data.editorNames)),
             battlePresentation: JSON.parse(JSON.stringify(this.databaseManager.data.battlePresentation||null)),
@@ -1309,8 +1319,28 @@ class DatabaseEditorUI {
             // Records with 3D models carry their bindings (Database.r3d.json).
             modelBindings: DatabaseEditorUI.MODEL_BINDING_TYPES.includes(type) ? JSON.parse(JSON.stringify(this.databaseManager.data.modelBindings ?? null)) : undefined
         });
-        const performUndo = () => {
+            // What the list is once the operation this copy was taken for has run (it runs at once, after
+            // the copy): undo compares with it to tell whether records were edited since.
+            const taken = undoStack[undoStack.length - 1];
+            setTimeout(() => { try { taken.after = JSON.stringify(this.databaseManager.data[type]); } catch (_error) { taken.after = null; } }, 0);
+        };
+        const performUndo = async () => {
             if (undoStack.length === 0) return;
+            // Undo puts the whole list back as it was before the last New, Delete, Paste or Change Maximum.
+            // Fields edited on this page since then go with it, so that is asked first: it took them silently.
+            const pending = undoStack[undoStack.length - 1];
+            if (typeof pending.after === 'string' && typeof RRDialog !== 'undefined') {
+                let now = null;
+                try { now = JSON.stringify(this.databaseManager.data[type]); } catch (_error) { now = null; }
+                if (now !== pending.after) {
+                    const askedAt = listSession.mutationGeneration;
+                    const tt = text => (typeof window !== 'undefined' && window.I18n ? window.I18n.tText(text) : text);
+                    if (!(await RRDialog.confirm(tt('Records on this page were edited after the step being undone. Undo discards those edits too.'),
+                        { title: tt('Undo'), ok: tt('Undo'), danger: true }))) return;
+                    if (this._activeDatabaseList !== listSession || listSession.mutationGeneration !== askedAt
+                        || undoStack[undoStack.length - 1] !== pending) return;
+                }
+            }
             listSession.mutationGeneration++;
             const snapshot = undoStack.pop();
             this.databaseManager.data[type] = snapshot.entries;
@@ -1323,6 +1353,8 @@ class DatabaseEditorUI {
             // The open map holds the tileset record this replaced: it takes the one put back.
             if (type === 'tilesets' && typeof document !== 'undefined' && typeof CustomEvent === 'function') {
                 document.dispatchEvent(new CustomEvent('rr-tileset-saved', { detail: { tilesetId: null } }));
+                // Its 3D shapes went back with it: the 3D view builds from them again.
+                document.dispatchEvent(new CustomEvent('rr-tileset-3d-saved', { detail: { tilesetId: null } }));
             }
             refreshData();
             selectedIds.clear();
@@ -1397,8 +1429,13 @@ class DatabaseEditorUI {
         changeMaxBtn.style.cssText = 'width:100%;padding:6px 8px;background-color:var(--color-bg-panel);color:var(--color-text);border:1px solid var(--color-border-input);border-top:none;cursor:pointer;font-size:11px;flex-shrink:0;';
         changeMaxBtn.onclick = () => {
             this.showChangeMaximumModal(title, type, this.databaseManager.getMaxEntries(type), async newMax => {
-                const template = this.getDefaultTemplates()[type];
+                let template = this.getDefaultTemplates()[type];
                 if (!template) return;
+                // A class grown here has the standard slots a new or cleared class has: with no list at
+                // all the game gave it a slot for every equipment type.
+                if (type === 'classes' && typeof RREquipSlots !== 'undefined') {
+                    template = Object.assign({}, template, { rrEquipSlots: RREquipSlots.standard(this.databaseManager.getSystem()) });
+                }
                 const currentMax = this.databaseManager.getMaxEntries(type);
                 if (newMax === currentMax) return;
                 if (newMax < currentMax) {
@@ -1500,14 +1537,9 @@ class DatabaseEditorUI {
                 const entries = getSelectedEntries();
                 if (entries.length === 0) return;
                 event.preventDefault();
-                snapshotForUndo();
-                listSession.mutationGeneration++;
-                entries.forEach(entry => this.clearDatabaseEntry(type, entry.id));
-                refreshData();
-                refreshList();
-                this.cleanupDatabaseDetail();
-                detailEl.innerHTML = this._selectEntryMarkup();
-                this.updateStatus(this._t('db.entryCleared'));
+                // The key asks as the Delete button asks: it cleared the selection outright, a whole
+                // list after Select All.
+                deleteBtn.onclick();
                 return;
             }
             if (!event.ctrlKey && !event.metaKey) return;
@@ -2109,9 +2141,24 @@ class DatabaseEditorUI {
         }
         const copiedEntries = clipboard.entries || (clipboard.entry ? [clipboard.entry] : []);
         const lastId = targetId + copiedEntries.length - 1;
+        const words = (text, params) => (typeof window !== 'undefined' && window.I18n ? window.I18n.formatText(text, params)
+            : text.replace(/\{(\w+)\}/g, (_token, key) => String(params[key])));
         if (lastId >= targetArray.length) {
-            RRDialog.alert(this._t('db.noCompatibleClipboard'), { title: this._t('common.paste'), kind: 'warning' });
+            // Its own reason: the clipboard is fine, the list is too short for it.
+            RRDialog.alert(words('There is not room after this row for the {count} copied records. Raise the maximum first.', { count: copiedEntries.length }),
+                { title: this._t('common.paste'), kind: 'warning' });
             return;
+        }
+        // Several rows land on the rows that follow by number, whatever the search is showing: with the
+        // list narrowed, records it hides were replaced unseen. They are named and asked about first.
+        if (copiedEntries.length > 1 && String(searchInput?.value || '').trim()) {
+            const pad = id => String(id).padStart(4, '0');
+            if (!(await RRDialog.confirm(words('The {count} copied records replace {first} to {last}, including any the search is hiding.',
+                { count: copiedEntries.length, first: pad(targetId), last: pad(lastId) }),
+            { title: this._t('common.paste'), ok: this._t('common.paste'), danger: true }))) return;
+            if (this._listGeneration !== listGeneration || this.currentProject !== project
+                || this.databaseManager.data[type] !== targetArray || targetArray[targetId] !== targetSlot
+                || (session && (this._activeDatabaseList !== session || session.mutationGeneration !== mutationGeneration))) return;
         }
         if (this._snapshotForUndo) this._snapshotForUndo();
         if (session) session.mutationGeneration++;
@@ -2120,6 +2167,8 @@ class DatabaseEditorUI {
             const pasted = DatabaseEditorUI.carryStructureMemory(type, sourceEntry, JSON.parse(JSON.stringify(sourceEntry)));
             pasted.id = targetId + index;
             this.releaseSharedIdentity(type, pasted, targetArray);
+            // An interface pasted over a number System uses for a screen takes that screen's role, or the game would show its own.
+            if (type === 'userInterfaces' && typeof DatabaseUserInterfaceEditor !== 'undefined') DatabaseUserInterfaceEditor.carryBoundRoles(pasted, this.databaseManager.data.system);
             targetArray[pasted.id] = pasted;
             const section=this.databaseManager.data.battlePresentation?.[type];if(section){const binding=clipboard.presentation?.[index];if(binding)section[pasted.id]=JSON.parse(JSON.stringify(binding));else delete section[pasted.id];}
             if(Array.isArray(clipboard.bindings))this.writeModelBinding(type,pasted.id,clipboard.bindings[index]||null);
@@ -2630,20 +2679,41 @@ class DatabaseEditorUI {
         return blank;
     }
 
-    /** A copy of one tileset's 3D tile classes ({ tileId: class }), or null when it has none. */
+    /**
+     * A copy of everything the 3D sidecar holds for one tileset, or null when it holds nothing: its per-tile
+     * classes, stand-ins, declared objects and materials (`{ rr3d: 1, tilesets, standIns, objects, materials }`).
+     * Copy, paste, duplicate and clear carried the classes alone, so a duplicate lost its objects and roofs
+     * and a cleared number kept them for whatever was built there next.
+     */
     tileset3DClasses(id) {
-        const tiles = this.databaseManager?.data?.tileset3d?.tilesets?.[String(id)];
-        return tiles && typeof tiles === 'object' ? JSON.parse(JSON.stringify(tiles)) : null;
+        const store = this.databaseManager?.data?.tileset3d, out = { rr3d: 1 };
+        let any = false;
+        for (const section of DatabaseEditorUI.TILESET_3D_SECTIONS) {
+            const held = store?.[section]?.[String(id)];
+            if (held && typeof held === 'object') { out[section] = JSON.parse(JSON.stringify(held)); any = true; }
+        }
+        return any ? out : null;
     }
 
-    /** Give a tileset these 3D tile classes; null takes away whatever it had. */
-    setTileset3DClasses(id, tiles) {
-        const store = this.databaseManager?.data?.tileset3d || (tiles && this.databaseManager?.getTileset3D?.());
+    /** Give a tileset this 3D data (as `tileset3DClasses` copies it; a bare `{ tileId: class }` from an older copy too); null takes away whatever it had. */
+    setTileset3DClasses(id, held) {
+        const store = this.databaseManager?.data?.tileset3d || (held && this.databaseManager?.getTileset3D?.());
         if (!store || typeof store !== 'object') return;
-        if (!store.tilesets || typeof store.tilesets !== 'object') store.tilesets = {};
-        if (tiles && Object.keys(tiles).length) store.tilesets[String(id)] = JSON.parse(JSON.stringify(tiles));
-        else delete store.tilesets[String(id)];
+        const bundle = held && held.rr3d === 1 ? held : held ? { tilesets: held } : {};
+        for (const section of DatabaseEditorUI.TILESET_3D_SECTIONS) {
+            const value = bundle[section];
+            const filled = value && typeof value === 'object' && (Array.isArray(value) ? value.length : Object.keys(value).length);
+            if (filled) {
+                if (!store[section] || typeof store[section] !== 'object') store[section] = {};
+                store[section][String(id)] = JSON.parse(JSON.stringify(value));
+            } else if (store[section] && typeof store[section] === 'object') {
+                delete store[section][String(id)];
+            }
+        }
     }
+
+    /** The parts of the 3D sidecar that are kept by tileset number. */
+    static get TILESET_3D_SECTIONS() { return ['tilesets', 'standIns', 'objects', 'materials']; }
 
     /** System's scene assignments to User Interfaces records ({ reactorMenuInterfaceId: 3, ... }). */
     interfaceAssignments() {
@@ -4558,19 +4628,35 @@ class DatabaseEditorUI {
         });
         if (!terms.messages || typeof terms.messages !== 'object') terms.messages = {};
 
-        const renderArrayFields = (category, labels, className = '') => labels.map((label, index) => `
-            <label class="rr-term-field ${className}" title="${rrEscapeHtml(tt(label))}">
+        // A title screen or main menu handed to a User Interface keeps the words it was built with (the stock
+        // interfaces copy them once, StockInterfaces.term). A command word that only those screens show is greyed
+        // while every screen that shows it is an interface; Item, Skill and Game End stay, since battles read them.
+        const S1 = typeof DatabaseSystem1Editor !== 'undefined' ? DatabaseSystem1Editor : null;
+        const interfaces = this.databaseManager.data?.userInterfaces;
+        const boundScenes = {};
+        for (const role of ['title', 'menu']) boundScenes[role] = S1 ? S1.boundInterface(system, interfaces, role) : null;
+        const boundRoles = Object.keys(boundScenes).filter(role => boundScenes[role]);
+        const lockedCommand = index => {
+            const shownBy = DatabaseEditorUI.SCENE_ONLY_COMMAND_WORDS[index];
+            return shownBy && shownBy.every(role => boundScenes[role]) ? shownBy.map(role => S1.boundLine(role, boundScenes[role])).join(' ') : '';
+        };
+        const commandNotes = boundRoles.map(role => S1.boundNote(role, boundScenes[role], ' grid-column: 1 / -1;')).join('');
+
+        const renderArrayFields = (category, labels, className = '') => labels.map((label, index) => {
+            const locked = category === 'commands' ? lockedCommand(index) : '';
+            return `
+            <label class="rr-term-field ${className}" title="${rrEscapeHtml(locked || tt(label))}"${locked ? ' style="opacity: 0.5;"' : ''}>
                 <span>${tt(label)}</span>
-                <input type="text" class="database-field-value rr-term-input" data-category="${category}" data-index="${index}" value="${rrEscapeHtml(terms[category][index] || '')}" placeholder="${tt('(default)')}">
+                <input type="text" class="database-field-value rr-term-input" data-category="${category}" data-index="${index}" value="${rrEscapeHtml(terms[category][index] || '')}" placeholder="${tt('(empty)')}"${locked ? ' disabled' : ''}>
             </label>
-        `).join('');
+        `; }).join('');
 
         const messagesHtml = messageGroups.map(group => `
             <div class="rr-terms-message-group">${tt(group.label)}</div>
             ${group.fields.map(([key, label]) => `
                 <label class="rr-terms-message-row" title="${rrEscapeHtml(tt(label))}">
                     <span>${tt(label)}</span>
-                    <input type="text" class="rr-term-message-input" data-key="${key}" value="${rrEscapeHtml(terms.messages[key] || '')}" placeholder="${tt('(default)')}">
+                    <input type="text" class="rr-term-message-input" data-key="${key}" value="${rrEscapeHtml(terms.messages[key] || '')}" placeholder="${tt('(empty)')}">
                 </label>
             `).join('')}
         `).join('');
@@ -4590,7 +4676,7 @@ class DatabaseEditorUI {
                     </div>
                     <section class="rr-terms-panel rr-terms-commands-panel database-section rr-db-fold" data-section-key="commands">
                         <header class="database-section-header rr-db-fold-header">${tt('Commands')}</header>
-                        <div class="database-section-content rr-terms-fields rr-terms-fields-four">${renderArrayFields('commands', arrays.commands)}</div>
+                        <div class="database-section-content rr-terms-fields rr-terms-fields-four">${commandNotes}${renderArrayFields('commands', arrays.commands)}</div>
                     </section>
                     ${this.battleWordsPanel(system)}
                     ${this.reactorWordsPanel(system)}
@@ -4617,10 +4703,18 @@ class DatabaseEditorUI {
         });
         this.wireBattleWords(detailEl, system);
         this.wireReactorWords(detailEl, system);
+        S1?.wireBoundNotes(detailEl, this);
         this.refreshDatabaseSections();
     }
 
 }
+
+/**
+ * The command words (by their place in System.json terms.commands) that only the stock title screen and main
+ * menu show, and which of the two: Equip, Status, Formation, Save, Options, New Game, Continue. Item, Skill and
+ * Game End are not here: the battle commands read them too.
+ */
+DatabaseEditorUI.SCENE_ONLY_COMMAND_WORDS = { 6: ['menu'], 7: ['menu'], 8: ['menu'], 9: ['menu'], 11: ['title', 'menu'], 18: ['title'], 19: ['title'] };
 
 /** Database sections whose records can bind a 3D model (Database.r3d.json). */
 DatabaseEditorUI.MODEL_BINDING_TYPES = ['actors', 'enemies', 'weapons', 'armors', 'items'];

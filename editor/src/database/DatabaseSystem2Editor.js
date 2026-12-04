@@ -102,11 +102,16 @@ class DatabaseSystem2Editor {
         const tt = text => window.I18n ? window.I18n.tText(text) : text;
         if (!system.menuCommands) system.menuCommands = [true, true, true, true, true, true];
         const menuLabels = ['Item', 'Skill', 'Equip', 'Status', 'Formation', 'Save'];
-        let html = '<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;">';
+        // A main menu handed to a User Interface lists the commands it was built with: the game never opens
+        // Scene_Menu, so these ticks reach nothing. The card says so and the ticks stand down.
+        const bound = typeof DatabaseSystem1Editor !== 'undefined'
+            ? DatabaseSystem1Editor.boundInterface(system, this.databaseManager.data?.userInterfaces, 'menu') : null;
+        let html = bound ? DatabaseSystem1Editor.boundNote('menu', bound) : '';
+        html += `<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;${bound ? ' opacity: 0.5;' : ''}">`;
         menuLabels.forEach((label, idx) => {
             html += `
-                <label style="display: flex; align-items: center; gap: 8px; color: var(--color-text); font-size: 12px; cursor: pointer;">
-                    <input type="checkbox" class="system-checkbox sys2-menu-cmd" data-idx="${idx}" ${system.menuCommands[idx] ? 'checked' : ''}>
+                <label style="display: flex; align-items: center; gap: 8px; color: var(--color-text); font-size: 12px; cursor: ${bound ? 'default' : 'pointer'};">
+                    <input type="checkbox" class="system-checkbox sys2-menu-cmd" data-idx="${idx}" ${system.menuCommands[idx] ? 'checked' : ''}${bound ? ' disabled' : ''}>
                     ${tt(label)}
                 </label>`;
         });
@@ -406,6 +411,7 @@ class DatabaseSystem2Editor {
     }
 
     wireEventListeners(container, system) {
+        if (typeof DatabaseSystem1Editor !== 'undefined') DatabaseSystem1Editor.wireBoundNotes(container, this.parentEditor);
         // Menu Commands checkboxes
         container.querySelectorAll('.sys2-menu-cmd').forEach(cb => {
             cb.addEventListener('change', (e) => {

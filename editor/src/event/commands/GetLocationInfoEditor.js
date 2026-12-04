@@ -9,9 +9,13 @@ class GetLocationInfoEditor {
         this.callback = null;
         this.variableId = 1;
         this.infoType = 0;
+        // 0 = the tile given here, 1 = the tile two variables hold, 2 = the tile a character stands on
         this.designType = 0;
+        // The two numbers of the designation in use: a tile (0) or two variable ids (1)
         this.x = 0;
         this.y = 0;
+        this.characterId = -1; // -1=Player, 0=This Event, 1+=Event ID
+        this.kept = {}; // the two numbers of the designation not in use, by designation
     }
 
     /**
@@ -22,20 +26,7 @@ class GetLocationInfoEditor {
     show(command, callback) {
         this.callback = callback;
 
-        if (command && command.code === 285) {
-            const params = command.parameters;
-            this.variableId = params[0] || 1;
-            this.infoType = params[1] || 0;
-            this.designType = params[2] || 0;
-            this.x = params[3] || 0;
-            this.y = params[4] || 0;
-        } else {
-            this.variableId = 1;
-            this.infoType = 0;
-            this.designType = 0;
-            this.x = 0;
-            this.y = 0;
-        }
+        this.load(command);
 
         if (!this.modal) {
             this.createModal();
@@ -43,6 +34,77 @@ class GetLocationInfoEditor {
 
         this.renderContent();
         this.modal.style.display = 'flex';
+    }
+
+    /**
+     * Takes the dialog's values from a command (null, or another command, for a new one).
+     * Parameters: [variableId, infoType, designation, x|variable|characterId, y|variable]
+     */
+    load(command) {
+        const params = command && command.code === 285 && Array.isArray(command.parameters) ? command.parameters : null;
+        this.variableId = 1;
+        this.infoType = 0;
+        this.designType = 0;
+        this.x = 0;
+        this.y = 0;
+        this.characterId = -1;
+        this.kept = {};
+        if (!params) return;
+        this.variableId = params[0] || 1;
+        this.infoType = params[1] || 0;
+        this.designType = params[2] || 0;
+        if (this.designType === 2) {
+            // The first number is a character, not a tile or a variable.
+            const id = Math.trunc(Number(params[3]));
+            this.characterId = Number.isFinite(id) ? Math.max(-1, id) : -1;
+        } else {
+            this.x = params[3] || 0;
+            this.y = params[4] || 0;
+        }
+    }
+
+    /**
+     * Changes the designation. A tile, two variables and a character each keep
+     * their own numbers: a tile's X is never read as a variable's id or as an
+     * event's, and what was set comes back when its designation is chosen again.
+     */
+    setDesignation(type) {
+        if (type === this.designType) return;
+        if (this.designType !== 2) this.kept[this.designType] = [this.x, this.y];
+        this.designType = type;
+        if (type === 2) return;
+        [this.x, this.y] = this.kept[type] || [0, 0];
+        if (type === 1) {
+            // The two numbers are variables now: one left at 0 would read tile (0, 0) in the game.
+            if (!(this.x > 0)) this.x = 1;
+            if (!(this.y > 0)) this.y = 1;
+        }
+    }
+
+    /** The open map's events, in order ({ id, name }); events 1 to 20 when no map is open. */
+    mapEvents() {
+        const pc = this.projectController;
+        const map = pc && ((pc.tilemapManager && pc.tilemapManager.currentMap) || (pc.eventManager && pc.eventManager.currentMap));
+        if (!map || !Array.isArray(map.events)) return Array.from({ length: 20 }, (_, i) => ({ id: i + 1, name: '' }));
+        return map.events.filter(event => event && Number.isInteger(Number(event.id)) && Number(event.id) > 0)
+            .map(event => ({ id: Number(event.id), name: typeof event.name === 'string' ? event.name.trim() : '' }));
+    }
+
+    /**
+     * The characters the list offers, `[{ id, name }]`: the player (-1), this
+     * event (0), then the open map's events. `name` is '' for the first two
+     * (the dialog names them in the editor's language) and "EV003: Name" for
+     * an event. An event the map does not have (of another map) is kept and
+     * shown as its own entry.
+     */
+    characterChoices() {
+        const label = event => `EV${String(event.id).padStart(3, '0')}${event.name ? ': ' + event.name : ''}`;
+        const choices = [{ id: -1, name: '' }, { id: 0, name: '' }];
+        for (const event of this.mapEvents()) choices.push({ id: event.id, name: label(event) });
+        if (this.characterId > 0 && !choices.some(choice => choice.id === this.characterId)) {
+            choices.push({ id: this.characterId, name: label({ id: this.characterId, name: '' }) });
+        }
+        return choices;
     }
 
     /**
@@ -166,43 +228,53 @@ class GetLocationInfoEditor {
         designLabel.style.cssText = 'color: var(--color-text); font-size: 13px; min-width: 120px;';
         designRow.appendChild(designLabel);
 
-        const directRadio = document.createElement('input');
-        directRadio.type = 'radio';
-        directRadio.name = 'location-info-design';
-        directRadio.value = '0';
-        directRadio.checked = this.designType === 0;
-        directRadio.addEventListener('change', () => {
-            this.designType = 0;
-            this.renderContent();
-        });
+        for (const [type, label] of [[0, 'Direct'], [1, 'Variable'], [2, 'Character']]) {
+            const radio = document.createElement('input');
+            radio.type = 'radio';
+            radio.name = 'location-info-design';
+            radio.value = String(type);
+            radio.checked = this.designType === type;
+            radio.addEventListener('change', () => {
+                this.setDesignation(type);
+                this.renderContent();
+            });
 
-        const directLabel = document.createElement('label');
-        directLabel.textContent = tt('Direct');
-        directLabel.style.cssText = 'color: var(--color-text); font-size: 13px; cursor: pointer;';
-        directLabel.addEventListener('click', () => { directRadio.checked = true; directRadio.dispatchEvent(new Event('change')); });
+            const radioLabel = document.createElement('label');
+            radioLabel.textContent = tt(label);
+            radioLabel.style.cssText = 'color: var(--color-text); font-size: 13px; cursor: pointer;';
+            radioLabel.addEventListener('click', () => { radio.checked = true; radio.dispatchEvent(new Event('change')); });
 
-        const varRadio = document.createElement('input');
-        varRadio.type = 'radio';
-        varRadio.name = 'location-info-design';
-        varRadio.value = '1';
-        varRadio.checked = this.designType === 1;
-        varRadio.addEventListener('change', () => {
-            this.designType = 1;
-            this.renderContent();
-        });
-
-        const varRadioLabel = document.createElement('label');
-        varRadioLabel.textContent = tt('Variable');
-        varRadioLabel.style.cssText = 'color: var(--color-text); font-size: 13px; cursor: pointer;';
-        varRadioLabel.addEventListener('click', () => { varRadio.checked = true; varRadio.dispatchEvent(new Event('change')); });
-
-        designRow.appendChild(directRadio);
-        designRow.appendChild(directLabel);
-        designRow.appendChild(varRadio);
-        designRow.appendChild(varRadioLabel);
+            designRow.appendChild(radio);
+            designRow.appendChild(radioLabel);
+        }
         content.appendChild(designRow);
 
-        if (this.designType === 0) {
+        if (this.designType === 2) {
+            // Character mode - the tile the player or an event stands on when the command runs
+            const charRow = document.createElement('div');
+            charRow.style.cssText = 'display: flex; align-items: center; gap: 8px;';
+
+            const charLabel = document.createElement('span');
+            charLabel.textContent = tt('Character:');
+            charLabel.style.cssText = 'color: var(--color-text); font-size: 13px; min-width: 120px;';
+
+            const charSelect = document.createElement('select');
+            charSelect.style.cssText = 'padding: 6px 10px; background-color: var(--color-bg-input); color: var(--color-text); border: 1px solid var(--color-border-input); border-radius: 3px; font-size: 12px; flex: 1;';
+            for (const choice of this.characterChoices()) {
+                const option = document.createElement('option');
+                option.value = choice.id;
+                option.textContent = choice.id === -1 ? tt('Player') : choice.id === 0 ? tt('This Event') : choice.name;
+                charSelect.appendChild(option);
+            }
+            charSelect.value = this.characterId.toString();
+            charSelect.addEventListener('change', (e) => {
+                this.characterId = parseInt(e.target.value);
+            });
+
+            charRow.appendChild(charLabel);
+            charRow.appendChild(charSelect);
+            content.appendChild(charRow);
+        } else if (this.designType === 0) {
             // Direct mode - X, Y number inputs
             const xRow = document.createElement('div');
             xRow.style.cssText = 'display: flex; align-items: center; gap: 8px;';
@@ -260,7 +332,7 @@ class GetLocationInfoEditor {
             xVarInput.value = this.x;
             xVarInput.style.cssText = 'padding: 6px 10px; background-color: var(--color-bg-input); color: var(--color-text); border: 1px solid var(--color-border-input); border-radius: 3px; font-size: 12px; width: 80px;';
             xVarInput.addEventListener('input', (e) => {
-                this.x = parseInt(e.target.value) || 0;
+                this.x = parseInt(e.target.value) || 1;
             });
 
             const xVarBrowse = document.createElement('button');
@@ -286,7 +358,7 @@ class GetLocationInfoEditor {
             yVarInput.value = this.y;
             yVarInput.style.cssText = 'padding: 6px 10px; background-color: var(--color-bg-input); color: var(--color-text); border: 1px solid var(--color-border-input); border-radius: 3px; font-size: 12px; width: 80px;';
             yVarInput.addEventListener('input', (e) => {
-                this.y = parseInt(e.target.value) || 0;
+                this.y = parseInt(e.target.value) || 1;
             });
 
             const yVarBrowse = document.createElement('button');
@@ -325,10 +397,15 @@ class GetLocationInfoEditor {
      * Build command from current data
      */
     buildCommand() {
+        // By character: the game reads the character's own tile, the last number is unused.
+        const place = this.designType === 2 ? [this.characterId, 0]
+            // By variables: variable ids, never 0 (the game has no variable 0).
+            : this.designType === 1 ? [Math.max(1, this.x || 1), Math.max(1, this.y || 1)]
+            : [this.x, this.y];
         return {
             code: 285,
             indent: 0,
-            parameters: [this.variableId, this.infoType, this.designType, this.x, this.y]
+            parameters: [this.variableId, this.infoType, this.designType, place[0], place[1]]
         };
     }
 

@@ -349,3 +349,25 @@ test('over a map with no ground it flies below where a ground would be, still un
     sky.w.$gamePlayer._rrDrive.leave = 'ok'; sky.w.run(2);
     assert.equal(sky.d.leave, '', 'no getting off with no ground');
 });
+
+test('a long craft flies its whole body, not its middle: its side stops at a tower its middle passes beside, and it backs away', () => {
+    // The owner, 2026-12-03: the Shuttle (fifteen tiles by nine) flew its nose and sides through North Haven's houses
+    // and its fountain; only the tile under its middle was asked.
+    const tower = (x, y) => (x >= 203 && x <= 204 && y >= 186 && y <= 190 ? 8 : 0);
+    const flyBy = long => {
+        const w = fly(floor({ width: 400, height: 400, ground: tower }));
+        if (long) { const e = w.vehicle(); e._rrBodyL = 5; e._rrBodyW = 3; }
+        keys(w, { jump: true }); w.run(20); keys(w, {}); w.run(20);
+        const d = w.drive();
+        keys(w, { up: true }); w.run(120); keys(w, {}); w.run(60);
+        return { w, d, y: w.where().y };
+    };
+    const narrow = flyBy(false);
+    assert.ok(narrow.y < 180, 'its middle a tile and more off the tower, a narrow body passes it: ' + narrow.y);
+    const long = flyBy(true);
+    assert.ok(long.y > 186 + 5 - 0.5, 'three tiles to each side, it stops with its side short of the tower: ' + long.y);
+    // Backing away from it is never refused.
+    const before = long.y;
+    keys(long.w, { down: true }); long.w.run(180); keys(long.w, {});
+    assert.ok(long.w.where().y > before + 0.5, 'it backs away: ' + before + ' to ' + long.w.where().y);
+});

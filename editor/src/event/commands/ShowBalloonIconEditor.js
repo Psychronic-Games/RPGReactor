@@ -41,7 +41,7 @@ class ShowBalloonIconEditor {
             const params = command.parameters;
             this.characterId = params[0] !== undefined ? params[0] : -1;
             this.balloonId = params[1] || 1;
-            this.waitForCompletion = params[2] !== undefined ? params[2] : true;
+            this.waitForCompletion = !!params[2];
         } else {
             this.characterId = -1;
             this.balloonId = 1;

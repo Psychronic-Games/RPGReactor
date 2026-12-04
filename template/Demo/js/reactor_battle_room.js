@@ -1652,19 +1652,17 @@
                 for(const play of this.effectPlays.values()) {
                     if(play.failed || play.pending && Date.now()-play.createdAt>15000){this.stopEffect(play);this.effectPlays.delete(play.id);continue;}
                     if(play.pending)continue;
-                    if(play.transient&&!this.effectsPaused){
-                        const next=(play.age??0)+(this.effectsDelta??1);
-                        for(const timing of play.animation.soundTimings||[])if(timing.frame>=(play.age??0)&&timing.frame<next&&timing.se?.name)this.assets.playSe?.(timing.se);
-                        play.age=next;
-                    }
+                    if(play.transient&&!this.effectsPaused)this.advanceCue(play,this.effectsDelta??1);
                     if(!play.handle?.exists) {
-                        if(play.started&&!play.effect.loop){if(play.transient){if(play.age>Math.max(0,...(play.animation.soundTimings||[]).map(t=>t.frame))){this.stopEffect(play);this.effectPlays.delete(play.id);}else if(play.quad)play.quad.mesh.visible=false;}else if(play.quad)play.quad.mesh.visible=false;continue;}
+                        if(play.started&&!play.effect.loop){if(play.transient){if(this.cueOver(play)){this.stopEffect(play);this.effectPlays.delete(play.id);}else if(play.quad)play.quad.mesh.visible=false;}else if(play.quad)play.quad.mesh.visible=false;continue;}
                         play.handle=entry.context.play(play.native,0,0,0);play.started=true;
                     }
                     const h=play.handle;if(!h)continue;
                     const e=play.effect,a=play.animation,o=play.owner.object;
                     if(!R.effectAnchorWorld(o,e,play.world))continue;
+                    if(play.group)this.cueCentre(play);
                     if(play.offset){play.world.x+=play.offset.x||0;play.world.y+=play.offset.z||0;play.world.z+=play.offset.y||0;}
+                    if(play.transient&&(a.offsetX||a.offsetY))this.cueShift(play.world,a.offsetX||0,a.offsetY||0);
                     // A battle animation is the size it is on the battle screen, worked out once where it starts (cueUnit). An
                     // effect a model carries, or one a sequence gives a span, is sized to what it rides: a model's span, or two
                     // tiles (a battler's height) for a billboard such as a sprite or a projectile's carrier.
@@ -1717,8 +1715,68 @@
             return {isPlaying:()=>!this.disposed&&this.effectPlays.has(id)&&!play.failed&&(!play.pending||Date.now()-play.createdAt<15000),
                 cancel:()=>{if(this.effectPlays.has(id)){this.stopEffect(play);this.effectPlays.delete(id);}}};
         }
+        /**
+         * One frame of a battle animation's timings, as the battle screen plays them (Sprite_Animation): its sounds, and
+         * its flash timings on the frame each is set for. A flash on the target fades on the sprites the room's figures
+         * take their look from, a flash of the screen is the game's own, Hide Target hides them for as long as it says.
+         */
+        advanceCue(play,delta) {
+            const a=play.animation,from=play.age??0,next=from+delta,due=timing=>timing.frame>=from&&timing.frame<next,targets=play.targets||[];
+            for(const timing of a.soundTimings||[])if(due(timing)&&timing.se?.name)this.assets.playSe?.(timing.se);
+            for(const timing of a.flashTimings||[])if(due(timing)){
+                if(timing.scope===2)root.$gameScreen?.startFlash?.([...timing.color],timing.duration);
+                else if(timing.scope===3)play.hide=Math.max(play.hide||0,timing.duration);
+                else play.flash={color:[...timing.color],duration:timing.duration};
+            }
+            if(play.flash?.duration>0){const d=play.flash.duration--;play.flash.color[3]*=(d-1)/d;for(const target of targets)target.setBlendColor?.(play.flash.color);}
+            if(play.hide>0){play.hide--;for(const target of targets)(play.hide>0?target.hide:target.show)?.call(target);}
+            play.age=next;
+        }
+        /** A battle animation is over once its effect has ended (asked by the caller), its last timing has passed and no flash or hiding is left. */
+        cueOver(play) {
+            const a=play.animation;
+            return play.age>Math.max(0,...(a.soundTimings||[]).concat(a.flashTimings||[]).map(t=>t.frame))&&!(play.flash?.duration>0)&&!(play.hide>0);
+        }
+        /**
+         * Where one effect for several targets plays: the centre of them, or, for an animation set to the centre of
+         * the screen, the point in the middle of the view as deep in the room as that centre.
+         */
+        cueCentre(play) {
+            const R=root.Reactor3D,T=root.THREE,sum=new T.Vector3(),at=new T.Vector3();let count=0;
+            for(const member of play.group)if(member.owner.object&&R.effectAnchorWorld(member.owner.object,member.effect,at)){sum.add(at);count++;}
+            if(!count)return;
+            play.world.copy(sum.multiplyScalar(1/count));
+            if(play.centre==='view'){this.camera.updateMatrixWorld?.();play.world.project(this.camera);play.world.x=0;play.world.y=0;play.world.unproject(this.camera);}
+        }
+        /** An animation's Offset X and Y are pixels of the screen, Y down: the point moves that far as the room's camera sees it, no nearer and no farther. */
+        cueShift(world,x,y) {
+            this.camera.updateMatrixWorld?.();
+            world.project(this.camera);world.x+=x*2/(this.width||1);world.y-=y*2/(this.height||1);world.unproject(this.camera);
+        }
+        /**
+         * A battle animation with what the battle screen gives it besides the effect. `targets` are what its flashes and
+         * Hide Target act on (setBlendColor, hide, show), one for each key. An animation set to each target is played
+         * once for each by the caller; one set to the centre of the targets or of the screen is played once here, for
+         * them all, with one set of sounds.
+         */
+        playAnimationOn(keys,animationId,transform={},targets=[]) {
+            const record=this.assets.animation?.(animationId),ticket=this.playAnimation(keys[0],animationId,transform);if(!ticket)return false;
+            const play=this.effectPlays.get('cue:'+this.cueId);
+            play.targets=targets.filter(Boolean);
+            if(record?.displayType>0){
+                const bottom=!!record.alignBottom;
+                play.centre=record.displayType===2?'view':'targets';
+                // Each on its middle, or its feet with Align Bottom, as playAnimation places the one.
+                play.group=keys.map(key=>this.models.get(key)||this.billboards.get(key)).filter(owner=>owner?.object).map(owner=>{const size=owner.object.userData?.glbSize;
+                    return {owner,effect:{anchor:{part:'',offset:[0,owner.billboard?(bottom?-.5:0):bottom?0:size&&size.y>0?size.y/2:.5,0]}}};});
+            }
+            return ticket;
+        }
         stopEffect(play) {
             const R=root.Reactor3D;
+            // Cut short (a sequence skipped, the battle over): nobody is left hidden or flashing.
+            if(play.hide>0){play.hide=0;for(const target of play.targets||[])target.show?.();}
+            if(play.flash?.duration>0){play.flash.duration=0;for(const target of play.targets||[])target.setBlendColor?.([0,0,0,0]);}
             try {if(play.handle&&this.effectContext&&!this.effectContext.disposed){this.effectContext.context._makeContextCurrent();play.handle.stop();}}
             finally {R.GpuEffects.restoreDefault();}
             if(play.quad){play.quad.mesh.removeFromParent();play.quad.mesh.geometry.dispose();play.quad.material.dispose();play.quad.texture.dispose();}

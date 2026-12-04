@@ -5083,6 +5083,12 @@ Window_Message.prototype.terminateMessage = function() {
 
 Window_Message.prototype.updateWait = function() {
     if (this._waitCount > 0) {
+        // System 1's "Enable Message Skip": a press ends a wait written into the text (\. and \|) at once.
+        // The option was saved and read by nothing.
+        if (typeof $dataSystem !== "undefined" && $dataSystem && $dataSystem.optMessageSkip && this.isTriggered()) {
+            this._waitCount = 0;
+            return false;
+        }
         this._waitCount--;
         return true;
     } else {

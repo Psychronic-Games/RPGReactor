@@ -2,6 +2,12 @@
 // Handles loading and managing all database JSON files
 
 class DatabaseManager {
+    /** The stock files that hold a list of records numbered from 1. */
+    static get RECORD_LISTS() {
+        return ['Actors.json', 'Classes.json', 'Skills.json', 'Items.json', 'Weapons.json', 'Armors.json', 'Enemies.json',
+            'Troops.json', 'States.json', 'Animations.json', 'Tilesets.json', 'CommonEvents.json'];
+    }
+
     static maximumEntries(dataKey) {
         const limits = globalThis.RR_LIMITS?.DATABASE_ENTRIES || {
             actors: 9999,
@@ -214,6 +220,9 @@ class DatabaseManager {
         const filePath = this.path.join(basePath, filename);
 
         if (!this.fs.existsSync(filePath)) {
+            // A record list starts at 1: slot 0 is the empty one. Without it, New on a list whose file
+            // was missing made record 0, which the game can never reach.
+            if (DatabaseManager.RECORD_LISTS.includes(filename)) return [null];
             return filename === 'System.json' ? {} : [];
         }
 
@@ -519,6 +528,11 @@ class DatabaseManager {
         try {
             this._writeFileAtomic(this.fs, filePath, JSON.stringify(classes.normalize(store)));
             this.captureSavedState('tileset3d');
+            // The open 3D map builds its shapes from this file: it is told when the file changes
+            // (OK, Apply, the save before a playtest), now that an edit no longer writes it at once.
+            if (typeof document !== 'undefined' && typeof CustomEvent === 'function') {
+                document.dispatchEvent(new CustomEvent('rr-tileset-3d-saved', { detail: { tilesetId: null } }));
+            }
             return true;
         } catch (error) {
             console.error(`Error saving ${classes.FILENAME}:`, error);
@@ -684,15 +698,42 @@ class DatabaseManager {
             if (filename === 'System.json' && data) {
                 data.versionId = DatabaseManager.newVersionId();
             }
+            const text = (name, value) => (typeof RRJson !== 'undefined' && RRJson.stringify
+                ? RRJson.stringify(this.fileContent(name, value)) : JSON.stringify(this.fileContent(name, value), null, 2));
+            const systemPath = this.path.join(dataPath, 'System.json');
+            // A Database window with edits not yet applied holds them in this same System object. A save
+            // from outside it (a start position set on the map, another file's version stamp) writes the
+            // System the Database opened on with only what that save is for, not the unapplied edits:
+            // they were written with it, and the Database's Cancel could no longer take them back.
+            const draft = options.wholeSave ? null : this.openDraftSystem();
+            const systemUnderDraft = (keys) => {
+                const onDisk = Object.assign({}, draft.system);
+                for (const key of keys) {
+                    if (this.data.system[key] === undefined) delete onDisk[key];
+                    else onDisk[key] = JSON.parse(JSON.stringify(this.data.system[key]));
+                }
+                this._writeFileAtomic(this.fs, systemPath, text('System.json', onDisk));
+                this.savedState.system = this.serialize(onDisk);
+                draft.keep(onDisk);
+            };
 
-            this._writeFileAtomic(this.fs, filePath, (typeof RRJson !== 'undefined' && RRJson.stringify ? RRJson.stringify(this.fileContent(filename, data)) : JSON.stringify(this.fileContent(filename, data), null, 2)));
+            if (filename === 'System.json' && draft && data === this.data.system && Array.isArray(options.only)) {
+                systemUnderDraft(['versionId', ...options.only]);
+                return true;
+            }
+
+            this._writeFileAtomic(this.fs, filePath, text(filename, data));
             const entry = this.dataFiles.find(([, file]) => file === filename);
             if (entry) this.captureSavedState(entry[0]);
 
             if (filename !== 'System.json' && !options.skipVersionBump && this.data && this.data.system) {
                 this.data.system.versionId = DatabaseManager.newVersionId();
-                const systemPath = this.path.join(dataPath, 'System.json');
-                this._writeFileAtomic(this.fs, systemPath, (typeof RRJson !== 'undefined' && RRJson.stringify ? RRJson.stringify(this.fileContent('System.json', this.data.system)) : JSON.stringify(this.fileContent('System.json', this.data.system), null, 2)));
+                if (draft) {
+                    systemUnderDraft(['versionId']);
+                    this.adoptSavedState([entry && entry[0]]);
+                    return true;
+                }
+                this._writeFileAtomic(this.fs, systemPath, text('System.json', this.data.system));
                 const systemEntry = this.dataFiles.find(([, file]) => file === 'System.json');
                 if (systemEntry) this.captureSavedState(systemEntry[0]);
             }
@@ -702,6 +743,23 @@ class DatabaseManager {
         } catch (error) {
             console.error(`Error saving ${filename}:`, error);
             return false;
+        }
+    }
+
+    /**
+     * The System the open Database window would go back to on Cancel, when it has a copy to go back to:
+     * `{ system, keep(onDisk) }`, `keep` making `onDisk` what Cancel goes back to. Null with no such window.
+     */
+    openDraftSystem() {
+        try {
+            const ui = typeof window !== 'undefined' ? window.reactor?.databaseEditorUI : null;
+            if (!ui || ui.databaseManager !== this || typeof ui._dataSnapshot !== 'string') return null;
+            const snapshot = JSON.parse(ui._dataSnapshot);
+            if (!snapshot || !snapshot.system || typeof snapshot.system !== 'object') return null;
+            return { system: snapshot.system, keep: onDisk => { snapshot.system = onDisk; ui._dataSnapshot = JSON.stringify(snapshot); } };
+        } catch (error) {
+            console.warn('The Database draft could not be read:', error);
+            return null;
         }
     }
 
@@ -1089,6 +1147,14 @@ class DatabaseManager {
             // A record grown back later must not inherit the removed one's model.
             const bindings = this.bindingsModule();
             if (bindings && this.data.modelBindings) bindings.prune(this.data.modelBindings, dataKey, newMax);
+            // Nor a tileset its 3D classes, objects, roofs and stand-ins.
+            if (dataKey === 'tilesets' && this.data.tileset3d && typeof this.data.tileset3d === 'object') {
+                for (const section of ['tilesets', 'standIns', 'objects', 'materials']) {
+                    const held = this.data.tileset3d[section];
+                    if (!held || typeof held !== 'object') continue;
+                    for (const id of Object.keys(held)) if (Number(id) > newMax) delete held[id];
+                }
+            }
         }
 
         if (newMax !== currentMax) this.mutationGeneration++;

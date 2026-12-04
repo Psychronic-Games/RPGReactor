@@ -13185,6 +13185,9 @@ Reactor3D.renderBlocker = function(mapData) {
             const parsed = normalizeArgs(args, {
                 eventId: () => (interpreter.eventId ? interpreter.eventId() : 0)
             });
+            // A pitch the command gives is the view's pitch: the angle the mouse left the look at no
+            // longer stands in for it (it did from the first mouse move on, in first and third person).
+            if (parsed.state && parsed.state.pitch !== null && parsed.state.pitch !== undefined) look.pitch = null;
             change(parsed.state, parsed.duration, parsed.keep);
             if (parsed.wait && parsed.duration > 0 && interpreter.setWaitMode) {
                 interpreter.setWaitMode(WAIT_MODE);

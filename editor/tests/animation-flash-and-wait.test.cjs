@@ -37,7 +37,7 @@ test('plays queue: a row of commands runs one after another, hostage-free', () =
         R._modelActions = {};
     }
     assert.match(three, /unless something is\n\s*\/\/ queued behind it, which takes the stage after this cycle\./, 'a repeat yields to the queue');
-    assert.match(three, /\} else if \(!holder\.action\) \{\n\s*queue\.shift\(\);/, 'the next play starts when the stage is free');
+    assert.match(three, /\} else if \(!holder\.action \|\| !Number\.isFinite\(holder\.action\.until\)\) \{\n[^\n]*\n\s*queue\.shift\(\);/, 'the next play starts when the stage is free, or held only by a pose that stays');
 });
 
 test('a second interaction parks the waiting script instead of queueing behind it', () => {

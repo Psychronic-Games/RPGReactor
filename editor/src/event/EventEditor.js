@@ -270,9 +270,11 @@ class EventEditor {
                 ext: spec.ext || '',
                 size: spec.size,
                 scale: spec.scale,
-                yaw: Math.round(spec.yaw * 180 / Math.PI),
-                pitch: Math.round((spec.pitch || 0) * 180 / Math.PI),
-                roll: Math.round((spec.roll || 0) * 180 / Math.PI),
+                // To two decimals, as the Event Model card keeps them: whole degrees turned 22.5 into 23
+                // the next time the event was saved.
+                yaw: Math.round(spec.yaw * 18000 / Math.PI) / 100,
+                pitch: Math.round((spec.pitch || 0) * 18000 / Math.PI) / 100,
+                roll: Math.round((spec.roll || 0) * 18000 / Math.PI) / 100,
                 faces: spec.faces ? JSON.parse(JSON.stringify(spec.faces)) : {},
                 texture: spec.texture || '',
                 ...(spec.variant ? { variant: spec.variant } : {}),
@@ -477,6 +479,12 @@ class EventEditor {
             (this.pendingModels || []).forEach((spec, index) => {
                 // A page with no model clears only a model the sidecar holds: a map with no sidecar gains none.
                 if ((!spec || !spec.name) && !(store && store[String(index)])) return;
+                // A page whose model this window did not change is left as the map holds it now: the
+                // Event Model card may have moved it while the window was open, and writing back the
+                // copy read when the window opened put the model where it had been.
+                const opened = this.pendingModelsBaseline && this.pendingModelsBaseline[index];
+                if (this.pendingModelsBaseline && index < this.pendingModelsBaseline.length
+                    && JSON.stringify(spec || null) === JSON.stringify(opened || null)) return;
                 Reactor3D.setEventModelSpec(map, event.id, index, spec);
             });
             return;
@@ -522,6 +530,51 @@ class EventEditor {
         map.reactor3d.events[key] = pages;
     }
 
+    /**
+     * The highest switch and variable number an event names, in its page conditions and its commands
+     * (`RRSwitchVariableUses.commandRefs`): `{ switch, variable }`.
+     */
+    static highestNumbers(event, uses) {
+        const top = { switch: 0, variable: 0 };
+        const see = (kind, id) => { if (Number.isInteger(id) && id > top[kind]) top[kind] = id; };
+        for (const page of (event && event.pages) || []) {
+            if (!page) continue;
+            const c = page.conditions || {};
+            if (c.switch1Valid) see('switch', c.switch1Id);
+            if (c.switch2Valid) see('switch', c.switch2Id);
+            if (c.variableValid) see('variable', c.variableId);
+            for (const command of page.list || []) {
+                if (!command || !uses) continue;
+                for (const [kind, id] of uses.commandRefs(command.code, command.parameters)) see(kind, id);
+            }
+        }
+        return top;
+    }
+
+    /**
+     * After an event is stored: a switch or variable number typed past the project's maximum is one the
+     * game ignores (a loop counting in it never ends), so the author is offered the higher maximum.
+     */
+    async _offerMaximums(event) {
+        const uses = typeof window !== 'undefined' ? window.RRSwitchVariableUses : null;
+        const system = this.databaseManager && this.databaseManager.getSystem ? this.databaseManager.getSystem() : null;
+        if (!uses || !system || typeof RRDialog === 'undefined' || typeof SwitchVariablePicker === 'undefined') return;
+        const i18n = window.I18n;
+        const t = (text, params) => (i18n ? i18n.formatText(text, params) : text.replace(/\{(\w+)\}/g, (_token, key) => String(params[key])));
+        const top = EventEditor.highestNumbers(event, uses);
+        for (const kind of ['switch', 'variable']) {
+            const names = system[kind === 'switch' ? 'switches' : 'variables'];
+            const max = Array.isArray(names) ? names.length - 1 : 0;
+            // A range past the scanner's own limit is a slip of the number, not something to raise to.
+            if (!(top[kind] > max) || top[kind] > max + uses.RANGE_LIMIT) continue;
+            const agreed = await RRDialog.confirm(t(kind === 'switch'
+                ? 'This event uses switch {id}, but the project has {max} switches. The game ignores a switch past the maximum. Raise the maximum to {id}?'
+                : 'This event uses variable {id}, but the project has {max} variables. The game ignores a variable past the maximum. Raise the maximum to {id}?',
+            { id: top[kind], max }), { title: i18n ? i18n.tText('Set Maximum') : 'Set Maximum', ok: i18n ? i18n.tText('Set Maximum') : 'Set Maximum' });
+            if (agreed) await SwitchVariablePicker.applyMaximum(kind, top[kind], this.databaseManager, window.reactor?.projectController);
+        }
+    }
+
     _commitChanges() {
         if (!this.currentEvent || !this.sourceEvent) return false;
         this._readPositionFields();
@@ -540,6 +593,7 @@ class EventEditor {
             }
         }
         if (changed) this._writePendingModels();
+        if (changed) this._offerMaximums(committed);
         this.needsInitialCommit = false;
         this.pendingZBaseline = this.pendingZ;
         this.pendingSizeBaseline = this._sizeState();
@@ -1243,6 +1297,16 @@ class EventEditor {
         // The copy takes the place of the page in view; New Page is how a page is added.
         const pastedPage = JSON.parse(JSON.stringify(pageData)); // Deep clone
         const index = Math.max(0, Math.min(this.currentPageIndex || 0, this.currentEvent.pages.length));
+        // A page that holds commands is asked about first, as Clear Page and Delete Page ask: there is
+        // no undo for a page, only Cancel on the whole event.
+        const inView = this.currentEvent.pages[index];
+        if (inView && Array.isArray(inView.list) && inView.list.some(command => command && command.code !== 0)) {
+            const tt = text => (typeof window !== 'undefined' && window.I18n ? window.I18n.tText(text) : text);
+            const agreed = await RRDialog.confirm(tt('Paste over this page? The copied page takes the place of its conditions and commands.'), {
+                title: this._t('event.pastePage'), ok: this._t('event.pastePage'), danger: true
+            });
+            if (!agreed || this.currentEvent !== targetEvent) return;
+        }
         this.currentEvent.pages[index] = pastedPage;
         if (!this.pendingModels) this.pendingModels = [];
         this.pendingModels[index] = modelData && modelData.name ? this._clone(modelData) : null;

@@ -437,7 +437,8 @@ test('Pick on the map: one click answers with the tile and the facing, a refused
             // R turns it; the click answers; no event is made.
             keyDown('r');
             assert.equal(B.placeAt(manager, 7, 7), true);
-            assert.deepEqual(await asked, { x: 7, y: 7, direction: 8 });
+            // The pick says the floor too (Spawn Unit stores it): the height to stand at, and how far over the tile's own ground.
+            assert.deepEqual(await asked, { x: 7, y: 7, direction: 8, height: 0, z: 0 });
             assert.deepEqual([map.events.filter(Boolean).length, banners[0].removed, state.pick], [1, true, null]);
             // Esc gives up; a second pick ends the first.
             const dropped = B.pickTile({ unit: { team: 'ally', record: 'actor', id: 1 }, x: 3, y: 3, direction: 2 });
@@ -446,7 +447,7 @@ test('Pick on the map: one click answers with the tile and the facing, a refused
             const first = B.pickTile({ unit: RAIDER }), second = B.pickTile({ unit: RAIDER });
             assert.equal(await first, null);
             assert.equal(B.placeAt(manager, 6, 6), true);
-            assert.deepEqual(await second, { x: 6, y: 6, direction: 2 });
+            assert.deepEqual(await second, { x: 6, y: 6, direction: 2, height: 0, z: 0 });
         } finally { state.listening = false; state.pick = null; }
     });
 });

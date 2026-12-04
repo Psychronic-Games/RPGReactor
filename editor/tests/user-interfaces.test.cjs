@@ -727,7 +727,10 @@ test('Use As holds every bounded replacement role; the System pages hold none', 
         'reactorFlightInterfaceId', 'reactorVictoryInterfaceId']);
     for (const page of ['DatabaseSystem1Editor.js', 'DatabaseSystem2Editor.js']) {
         const source = read('editor/src/database/' + page);
-        assert.doesNotMatch(source, /reactor[A-Za-z]+InterfaceId/, page + ' neither reads nor writes a binding');
+        // System 1 names the title and menu bindings once, to say on their old cards that an interface has the
+        // screen (Database audit 2026-12-03, decision 1); it reads them and writes none.
+        const named = page === 'DatabaseSystem1Editor.js' ? source.replace(/field: 'reactor(Title|Menu)InterfaceId', line:/g, '') : source;
+        assert.doesNotMatch(named, /reactor[A-Za-z]+InterfaceId/, page + ' writes no binding');
         assert.doesNotMatch(source, /Stock \(default\)/, page);
     }
     assert.match(read('runtime/reactor_ui.js'), /this\.storedMode\(raw\) === "scene" && roles\.includes\(role\)/);
@@ -1088,7 +1091,9 @@ test('System 1 and System 2 offer no interface pickers, and their pages leave th
 
     const read = file => fs.readFileSync(path.join(editorRoot, 'src', 'database', file), 'utf8');
     for (const gone of ['createCustomInterfacesSection', 'userInterfaceOptions', 'bindUserInterface', 'sys2-interface', 'InterfaceId']) assert.ok(!read('DatabaseSystem2Editor.js').includes(gone), gone);
-    for (const gone of ['system-title-interface', 'userInterfaceOptions', 'InterfaceId']) assert.ok(!read('DatabaseSystem1Editor.js').includes(gone), gone);
+    for (const gone of ['system-title-interface', 'userInterfaceOptions']) assert.ok(!read('DatabaseSystem1Editor.js').includes(gone), gone);
+    // The two bindings System 1 reads, to say which interface has the title screen or the main menu; it sets neither.
+    assert.equal((read('DatabaseSystem1Editor.js').match(/InterfaceId/g) || []).length, 2);
 });
 
 test('resume snapshots preserve role, focus, List identity/top row, and contexts in one stack', () => {

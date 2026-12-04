@@ -3456,31 +3456,15 @@
             width: 100px;
         }
 
-        .audio-tab {
-            background: var(--color-bg-panel);
-            color: var(--color-text-muted);
-            border: 1px solid var(--color-border);
-            border-bottom: none;
-            padding: 8px 16px;
-            cursor: pointer;
-            font-size: 13px;
-            border-top-left-radius: 4px;
-            border-top-right-radius: 4px;
-            transition: background 0.2s, color 0.2s, border-color 0.2s;
-        }
-
-        .audio-tab:hover {
-            background: var(--color-accent-shadow);
-            color: var(--color-accent-hover);
-            border-color: var(--color-accent-tint-25);
-        }
-
-        .audio-tab.active {
-            background: var(--color-accent-hover);
-            color: var(--color-accent-hover-on);
-            border-color: var(--color-accent-hover);
-            font-weight: bold;
-        }
+        /* The Audio Player's tabs are the app's tabs (.rr-plugin-tab), with the track search to their right. */
+        .rr-plugin-tabs.rr-audio-tabs { flex-wrap: wrap; align-items: flex-end; margin-bottom: 16px; padding: 6px 8px 0; border: 1px solid var(--color-border-subtle); border-radius: 8px; overflow: hidden; }
+        /* The tabs stand on the strip's bottom edge, not over it. */
+        .rr-audio-tabs .rr-plugin-tab { padding: 7px 14px 6px; margin-bottom: 0; }
+        .rr-audio-tabs-gap { flex: 1 1 8px; }
+        /* The same room under the search as the strip's padding leaves over it. */
+        .rr-audio-search { flex: 0 1 260px; min-width: 150px; align-self: center; margin-bottom: 6px; }
+        .rr-audio-search input { height: 28px; border-radius: 14px; }
+        .audio-search-empty { color: var(--color-text-muted); padding: 20px; text-align: center; }
 
         .audio-control-slider {
             -webkit-appearance: none;
@@ -7749,6 +7733,15 @@ html.rr-web #database-viewer.rr-database-floating {
 }
 .rr-plugin-header { border-left: 3px solid var(--color-accent); }
 #plugin-manager-modal.rr-plugin-popped { pointer-events: auto; }
+/* In a window of its own the × is one of the window's buttons: the same box, weight and spacing as pin, minimize and fill. */
+html.rr-detached-window .rr-plugin-header-buttons { gap: 2px !important; }
+html.rr-detached-window .rr-plugin-header-buttons > .rr-window-controls { margin-inline-end: 0; }
+html.rr-detached-window .rr-plugin-close {
+    display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
+    width: 24px !important; height: 22px !important; border: 1px solid transparent !important; border-radius: var(--radius-sm, 3px);
+    font-size: 17px !important; font-weight: 400;
+}
+html.rr-detached-window .rr-plugin-close:hover { background: var(--color-bg-hover, rgba(255, 255, 255, 0.08)) !important; }
 #plugin-manager-modal.rr-plugin-popped > .rr-plugin-window {
     position: static; width: 100% !important; height: 100% !important;
     min-width: 0; min-height: 0; resize: none; box-shadow: none;
@@ -9219,3 +9212,112 @@ body.rr-workshop-open .html-menu-option:is([data-action="terrain-tool"], [data-a
 .rr-map-picker-zoom { min-width: 30px; padding: 4px 10px; font-weight: 700; }
 .rr-map-picker-zoom:hover { color: var(--color-accent-bright); border-color: var(--color-accent-bright); }
 .rr-map-picker-zoom-value { min-width: 50px; text-align: center; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--color-accent-bright); }
+
+/* The Forge's Sound Effect Generator (owner, 2026-12-03): the Forge generators' theme (.rr-gen: the app's section
+   header with its accent strip, accent fields, typed slider values) on a page of its own shape: a searchable list of
+   sounds, the pictures of the sound with dots to drag, and the parameters under headers that fold. */
+.rr-gen-sfx { display: flex; flex-direction: column; height: 100%; min-height: 0; outline: none; }
+.rr-sfx-toolbar { padding: 8px 14px; background: var(--color-bg-panel); border-bottom: 1px solid var(--color-border-subtle); display: flex; gap: 8px; align-items: center; flex: 0 0 auto; flex-wrap: wrap; }
+.rr-sfx-toolbar .rr-btn-chip, .rr-sfx-footer .rr-btn-chip, .rr-sfx-layers .rr-btn-chip, .rr-sfx-card .rr-gen-head .rr-btn-chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; }
+.rr-sfx-toolbar .rr-btn-chip:disabled, .rr-sfx-layers .rr-btn-chip:disabled { opacity: 0.4; cursor: default; }
+.rr-sfx-primary { color: var(--color-accent-bright) !important; border-color: var(--color-accent-border-strong) !important; font-weight: 700; }
+.rr-sfx-seg { display: inline-flex; border: 1px solid var(--color-border-input); border-radius: 4px; overflow: hidden; }
+.rr-sfx-seg button { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; background: var(--color-bg-button); color: var(--color-text-strong); border: 0; border-left: 1px solid var(--color-border-input); cursor: pointer; font-size: 11px; font-weight: 600; }
+.rr-sfx-seg button:first-child { border-left: 0; }
+.rr-sfx-seg button:hover { background: var(--color-bg-hover); }
+.rr-sfx-seg button.is-on { background: var(--color-bg-button-active); color: var(--color-accent-bright); }
+.rr-sfx-check { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; color: var(--color-text); cursor: pointer; white-space: nowrap; }
+.rr-sfx-rev-val { min-width: 38px; font-variant-numeric: tabular-nums; color: var(--color-accent-bright); }
+.rr-sfx-info { margin-left: auto; display: flex; gap: 12px; font-size: 11px; color: var(--color-text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rr-sfx-body { position: relative; display: grid; grid-template-columns: 230px minmax(0, 1fr) 330px; flex: 1; min-height: 0; }
+.rr-sfx-archetypes { background: var(--color-bg-panel); border-right: 1px solid var(--color-border); overflow-y: auto; padding-bottom: 8px; }
+.rr-sfx-search-box { position: sticky; top: 0; z-index: 1; padding: 8px 10px 2px; background: var(--color-bg-panel); }
+.rr-sfx-search-box input { width: 100%; box-sizing: border-box; }
+.rr-sfx-arch { display: grid; grid-template-columns: minmax(0, 1fr) 22px; align-items: center; gap: 6px; min-height: 24px; padding: 2px 8px 2px 12px; cursor: pointer; font-size: 12px; color: var(--color-text); border-left: 3px solid transparent; }
+.rr-sfx-arch:hover { background: var(--color-bg-hover); }
+.rr-sfx-arch.is-active { background: var(--color-bg-hover); border-left-color: var(--color-accent-bright); color: var(--color-text-strong); font-weight: 600; }
+.rr-sfx-arch-name { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.rr-sfx-arch-mark { display: inline-flex; align-items: center; justify-content: center; min-width: 14px; height: 14px; padding: 0 3px; box-sizing: border-box; border-radius: 3px; font-size: 9px; font-weight: 700; color: var(--color-accent-bright); background: var(--color-accent-tint-15); }
+.rr-sfx-arch-mark svg { width: 9px; height: 9px; }
+.rr-sfx-arch-add { width: 22px; height: 20px; padding: 0 !important; justify-content: center; font-size: 13px; line-height: 1; opacity: 0; }
+.rr-sfx-arch:hover .rr-sfx-arch-add, .rr-sfx-arch-add:focus-visible { opacity: 1; }
+.rr-sfx-none { padding: 14px; font-size: 12px; color: var(--color-text-muted); }
+.rr-sfx-center { display: flex; flex-direction: column; gap: 12px; padding: 12px 14px 16px; overflow-y: auto; min-width: 0; }
+.rr-sfx-card { flex: 0 0 auto; border: 1px solid var(--color-border-subtle); border-radius: 4px; background: var(--color-bg-deep); overflow: hidden; }
+.rr-sfx-card canvas { display: block; width: 100%; }
+.rr-sfx-card .rr-gen-head .rr-btn-chip { padding: 2px 10px; font-size: 11px; }
+.rr-sfx-wrap { position: relative; cursor: pointer; }
+.rr-sfx-playhead { position: absolute; top: 0; bottom: 0; left: 0; width: 2px; margin-left: -1px; background: var(--color-text-strong); opacity: 0; pointer-events: none; }
+.rr-sfx-graphs { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; flex: 0 0 auto; }
+.rr-sfx-drag { touch-action: none; }
+.rr-sfx-hint { font-size: 11px; color: var(--color-text-muted); }
+.rr-sfx-layers { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 0 0 auto; }
+.rr-sfx-layers-label { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--color-text-strong); }
+.rr-sfx-layers .rr-btn-chip { padding: 4px 10px; font-size: 11px; }
+.rr-sfx-layer { display: inline-flex; align-items: stretch; border: 1px solid var(--color-border-input); border-radius: 4px; overflow: hidden; background: var(--color-bg-button); }
+.rr-sfx-layer button { display: inline-flex; align-items: center; border: 0; background: transparent; color: var(--color-text); cursor: pointer; padding: 4px 8px; font-size: 11px; font-weight: 600; }
+.rr-sfx-layer button + button { border-left: 1px solid var(--color-border-input); padding: 4px 6px; }
+.rr-sfx-layer button:hover { background: var(--color-bg-hover); }
+.rr-sfx-layer.is-active { border-color: var(--color-accent-bright); }
+.rr-sfx-layer.is-active .rr-sfx-layer-pick { color: var(--color-accent-bright); }
+.rr-sfx-layer.is-muted .rr-sfx-layer-pick { text-decoration: line-through; opacity: 0.6; }
+.rr-sfx-vars { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; padding: 10px; }
+.rr-sfx-vars > .rr-sfx-hint { grid-column: 1 / -1; }
+.rr-sfx-var { position: relative; border: 1px solid var(--color-border-input); border-radius: 4px; overflow: hidden; cursor: pointer; }
+.rr-sfx-var:hover { border-color: var(--color-accent-bright); }
+.rr-sfx-var canvas { height: 46px; }
+.rr-sfx-var-use { position: absolute; right: 4px; bottom: 4px; padding: 1px 8px !important; font-size: 10px; opacity: 0; }
+.rr-sfx-var:hover .rr-sfx-var-use, .rr-sfx-var-use:focus-visible { opacity: 1; }
+.rr-sfx-params { background: var(--color-bg-panel); border-left: 1px solid var(--color-border); overflow-y: auto; padding: 0 12px 14px; }
+.rr-sfx-params .rr-sfx-head { margin: 10px -12px 8px; cursor: pointer; }
+.rr-sfx-params .rr-sfx-head:first-child { margin-top: 0; }
+.rr-sfx-params .rr-sfx-head:focus-visible { outline: 2px solid var(--color-accent-bright); outline-offset: -2px; }
+.rr-sfx-params .rr-sfx-head.is-collapsed { margin-bottom: 0; }
+.rr-sfx-caret { display: inline-flex; transition: transform 0.12s; }
+.rr-sfx-head.is-collapsed .rr-sfx-caret { transform: rotate(-90deg); }
+.rr-sfx-group.is-collapsed { display: none; }
+.rr-sfx-quick { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr); gap: 5px 6px; align-items: center; }
+.rr-sfx-quick > span { font-size: 12px; font-weight: 600; color: var(--color-text-strong); padding-right: 4px; }
+.rr-sfx-quick .rr-btn-chip { justify-content: center; text-align: center; padding: 4px 6px; font-size: 11px; }
+.rr-gen .rr-sfx-p { transition: opacity 0.15s; margin-bottom: 6px; padding: 6px 9px 5px; }
+.rr-sfx-p.is-off { opacity: 0.42; }
+.rr-sfx-p input[type="range"] { display: block; width: 100%; margin: 0; }
+.rr-sfx-p select.rr-select { width: 56%; font-size: 12px; padding: 3px 6px; }
+.rr-sfx-num { display: inline-flex; align-items: center; gap: 4px; }
+.rr-gen-sfx input.rr-slider-num.rr-sfx-val { width: 70px; font-size: 12px !important; padding: 2px 6px; }
+.rr-sfx-unit { min-width: 16px; font-size: 11px; color: var(--color-text-muted); }
+.rr-sfx-ends { display: flex; justify-content: space-between; gap: 8px; margin-top: 1px; font-size: 10px; line-height: 1.2; color: var(--color-text-muted); }
+.rr-sfx-footer { padding: 10px 16px; border-top: 1px solid var(--color-border-subtle); background: var(--color-bg-panel); display: flex; align-items: center; gap: 10px; flex: 0 0 auto; flex-wrap: wrap; font-size: 12px; color: var(--color-text-muted); }
+.rr-sfx-save-status { font-size: 11px; color: var(--color-accent-bright); opacity: 0; transition: opacity 0.3s; margin-left: 8px; }
+
+/* Psychronic Links (Help › About, and the welcome screen): each link is a card with the theme's colour strip
+   on its leading edge, as the app's section cards have. */
+:is(.rr-about-link-grid, .welcome-links) a.external-link {
+    position: relative; min-height: 42px; padding: 9px 12px 9px 15px;
+    background: var(--color-bg-panel); color: var(--color-text-strong);
+    border: 1px solid var(--color-border); border-inline-start: 3px solid var(--color-accent);
+    border-radius: var(--radius-md); font-weight: 600; text-decoration: none;
+    box-shadow: var(--shadow-inset);
+    transition: background var(--ease-fast), border-color var(--ease-fast), color var(--ease-fast), transform var(--ease-fast);
+}
+:is(.rr-about-link-grid, .welcome-links) a.external-link:visited { color: var(--color-text-strong); }
+:is(.rr-about-link-grid, .welcome-links) a.external-link:hover {
+    background: var(--color-accent-tint-10); color: var(--color-accent-bright);
+    border-color: var(--color-accent-border-strong); border-inline-start-color: var(--color-accent-bright);
+    text-decoration: none; transform: translateX(2px);
+}
+
+/* Plugin Manager footer: Remove Plugin and Save Changes are one pair: the same size, type and weight,
+   and each answers the pointer plainly (Remove fills red, Save brightens; both lift). */
+.plugin-manager-action-footer .rr-plugin-action {
+    display: inline-flex; align-items: center; justify-content: center; min-width: 132px; min-height: 34px; padding: 7px 20px;
+    font-family: inherit; font-size: 14px; font-weight: 700; letter-spacing: 0.2px; line-height: 1.2;
+    border-radius: var(--radius-md); cursor: pointer;
+    transition: background var(--ease-fast), border-color var(--ease-fast), color var(--ease-fast), box-shadow var(--ease-fast), transform var(--ease-fast);
+}
+.plugin-manager-action-footer .rr-plugin-action:not(:disabled):hover { transform: translateY(-1px); box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35); }
+.plugin-manager-action-footer .rr-plugin-action:not(:disabled):active { transform: none; box-shadow: none; }
+.plugin-manager-action-footer .rr-button-primary.rr-plugin-action:hover { background: var(--color-accent-bright); border-color: var(--color-accent-bright); }
+.plugin-manager-action-footer .rr-button-danger.rr-plugin-action:not(:disabled):hover { background: var(--color-danger); border-color: var(--color-danger-bright); color: #fff; }
+.plugin-manager-action-footer .rr-plugin-action:focus-visible { outline: 2px solid var(--color-accent-bright); outline-offset: 2px; }
+.plugin-manager-action-footer .rr-plugin-action:disabled { opacity: 0.45; cursor: default; }

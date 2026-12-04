@@ -293,6 +293,18 @@
         proto.isMoving = function() {
             return this._rrStage ? false : isMoving.call(this);
         };
+        // A character the stage holds takes no step of its own. It answers "not moving" for as long as it
+        // is held (above), so whatever steps a character that stands still (a held direction, a unit
+        // walking between its thoughts) stepped it once a frame: the player crossed the map during the
+        // blow that played on them, and slid there when the stage let go.
+        for (const name of ["moveStraight", "moveDiagonally"]) {
+            const step = proto[name];
+            if (typeof step !== "function") continue;
+            proto[name] = function() {
+                if (this._rrStage) { if (this.setMovementSuccess) this.setMovementSuccess(false); return; }
+                return step.apply(this, arguments);
+            };
+        }
         // On a flat map the lift is drawn here; a 3D map has the character's own height.
         const screenY = proto.screenY;
         proto.screenY = function() {
@@ -919,9 +931,12 @@
                         }
                         if (!(id > 0) || !$dataAnimations[id] || !characters.length) return;
                         // On the body, not at the feet: the muzzle of what the user holds, where a shot of this run struck, else mid-body.
-                        const played = characters.map(character => Stage.animate(character, id, character === ctx.character && !chosen.includes(battlers[0]) ? "tip" : "body", state.struck.get(character)));
+                        // One for each of them, or, set to the centre of the targets or of the screen, one for them all (and one set of its sounds), as on the battle screen.
+                        const each = Stage.animationForEach($dataAnimations[id]), whereOf = character => character === ctx.character && !chosen.includes(battlers[0]) ? "tip" : "body";
+                        const played = each ? characters.map(character => Stage.animate(character, id, whereOf(character), state.struck.get(character)))
+                            : [Stage.animate(characters[0], id, whereOf(characters[0]), state.struck.get(characters[0]), characters.slice(1))];
                         if (played.every(Boolean)) { let held = 0; return media({ isPlaying: () => ++held < 600 && played.some(entry => entry.playing()), cancel() { for (const entry of played) entry.stop(); } }); }
-                        $gameTemp.requestAnimation(characters.filter((character, i) => !played[i]), id);
+                        $gameTemp.requestAnimation(each ? characters.filter((character, i) => !played[i]) : characters, id);
                         let waited = 0;
                         return media({ isPlaying: () => ++waited < 600 && (characters.some(c => c.isAnimationPlaying && c.isAnimationPlaying()) || played.some(entry => entry && entry.playing())), cancel() {} });
                     }
@@ -1157,24 +1172,74 @@
     // follows that point for as long as it plays.
 
     Stage._anchors = [];
-    Stage.animate = function(character, id, where, struck) {
+    /** Whether an animation plays once on each target: not one set to the centre of the targets or of the screen (Spriteset_Base.isAnimationForEach). */
+    Stage.animationForEach = function(data) {
+        return !!data && (data.frames ? data.position !== 3 : !(data.displayType > 0));
+    };
+
+    /**
+     * The unseen sprite an animation takes for its target. It stands where the animation plays; what the animation
+     * does to its target (a flash, Hide Target) it passes on to the character, whose own picture it is done to.
+     */
+    Stage.anchorFor = function(character, where, struck, sprite, ss) {
+        const anchor = new Sprite();
+        anchor.visible = false;
+        ss._effectsContainer.addChild(anchor);
+        const entry = { character, where, anchor, sprite, ss, height: struck === undefined ? null : struck, tall: 0,
+            playing() { return !!entry.sprite && ss._animationSprites.includes(entry.sprite) && entry.sprite.isPlaying(); },
+            stop() { if (entry.sprite && ss._animationSprites.includes(entry.sprite)) ss.removeAnimation(entry.sprite); entry.sprite = null; } };
+        // As tall as the body it stands for is drawn (placeAnchor), which is what Align Bottom and Head / Center / Feet measure by.
+        Object.defineProperty(anchor, "height", { configurable: true, get: () => entry.tall, set() {} });
+        anchor.setBlendColor = color => Stage.anchorFlash(entry, color);
+        anchor.hide = () => Stage.anchorHide(entry, true);
+        anchor.show = () => Stage.anchorHide(entry, false);
+        return entry;
+    };
+
+    /** An animation's flash on its target, a frame of it at a time (the animation fades it): on the unit's model, or its sprite's blend colour, as Stage.flash. */
+    Stage.anchorFlash = function(entry, color) {
+        const holder = Stage.holderOf(entry.character);
+        if (holder) { if (color[3] > 0 || holder.flash) holder.flash = { color: color.slice(), duration: 1, t: 0 }; return; }
+        const sprite = entry.ss.findTargetSprite ? entry.ss.findTargetSprite(entry.character) : null;
+        if (sprite && sprite.setBlendColor) sprite.setBlendColor(color);
+    };
+
+    /**
+     * Hide Target, and the target back. The character's sprite is hidden as on any map; a model, or a character a 3D
+     * map draws itself, is only hidden while its character is transparent, so it is that for as long, and what it was after.
+     */
+    Stage._hidden = new Map();
+    Stage.anchorHide = function(entry, hidden) {
+        if (!!entry.hidden === hidden) return;
+        entry.hidden = hidden;
+        const character = entry.character, sprite = entry.ss.findTargetSprite ? entry.ss.findTargetSprite(character) : null;
+        let held = Stage._hidden.get(character);
+        if (hidden) {
+            if (!held) Stage._hidden.set(character, held = { count: 0, transparent: !!(character.isTransparent && character.isTransparent()) });
+            held.count++;
+            if (character.setTransparent) character.setTransparent(true);
+            if (sprite && sprite.hide) sprite.hide();
+        } else if (held && --held.count <= 0) {
+            Stage._hidden.delete(character);
+            if (character.setTransparent) character.setTransparent(held.transparent);
+            if (sprite && sprite.show) sprite.show();
+        }
+    };
+
+    /** `others`: more characters the one animation plays on (one set to the centre of its targets or of the screen). */
+    Stage.animate = function(character, id, where, struck, others) {
         const data = typeof $dataAnimations !== "undefined" ? $dataAnimations[id] : null;
         const scene = typeof SceneManager !== "undefined" ? SceneManager._scene : null, ss = scene && scene._spriteset;
         if (!data || !ss || !ss._effectsContainer || !ss._animationSprites || typeof Sprite === "undefined" || typeof Sprite_Animation === "undefined") return null;
         const Kind = data.frames && typeof Sprite_AnimationMV !== "undefined" ? Sprite_AnimationMV : Sprite_Animation;
-        const anchor = new Sprite();
-        anchor.visible = false;
-        ss._effectsContainer.addChild(anchor);
         const sprite = new Kind();
         sprite.targetObjects = [];
-        sprite.setup([anchor], data, false, 0, null);
+        const entry = Stage.anchorFor(character, where, struck, sprite, ss), entries = [entry];
+        for (const other of others || []) entries.push(Stage.anchorFor(other, "body", undefined, sprite, ss));
+        sprite.setup(entries.map(one => one.anchor), data, false, 0, null);
         ss._effectsContainer.addChild(sprite);
         ss._animationSprites.push(sprite);
-        const entry = { character, where, anchor, sprite, ss, height: struck === undefined ? null : struck,
-            playing() { return !!entry.sprite && ss._animationSprites.includes(entry.sprite) && entry.sprite.isPlaying(); },
-            stop() { if (entry.sprite && ss._animationSprites.includes(entry.sprite)) ss.removeAnimation(entry.sprite); entry.sprite = null; } };
-        Stage._anchors.push(entry);
-        Stage.placeAnchor(entry);
+        for (const one of entries) { Stage._anchors.push(one); Stage.placeAnchor(one); }
         return entry;
     };
 
@@ -1212,6 +1277,16 @@
         const parent = entry.anchor.parent, inverse = parent && parent.worldTransform && parent.worldTransform.applyInverse;
         if (inverse) { const local = parent.worldTransform.applyInverse(screen, Stage._anchorLocal || (Stage._anchorLocal = { x: 0, y: 0 })); entry.anchor.x = local.x; entry.anchor.y = local.y; }
         else { entry.anchor.x = screen.x; entry.anchor.y = screen.y; }
+        // An anchor on a whole body (not the tip of what is held, not where a shot struck) is as tall as the body is
+        // drawn and stands on its feet, its middle where the point is: Align Bottom then plays at the feet, and a sheet
+        // animation's Head, Center and Feet are three places, as on a battler.
+        if (entry.tall === undefined) return;
+        entry.tall = 0;
+        if (tip || entry.height !== null || entry.where === "tip") return;
+        const half = Stage.heightOf(character) / 2, ends = Stage._anchorEnds || (Stage._anchorEnds = [{}, {}, { x: 0, y: 0 }]);
+        const localY = at => inverse ? parent.worldTransform.applyInverse(at, ends[2]).y : at.y;
+        const feet = localY(Stage.screenOf(point.x, point.y, point.z - half, ends[0])), head = localY(Stage.screenOf(point.x, point.y, point.z + half, ends[1]));
+        if (Number.isFinite(feet - head) && feet > head) { entry.tall = feet - head; entry.anchor.y += entry.tall / 2; }
     };
 
     /** Whether a battle is seen through this character's own eyes (an Action or First Person battle, the camera in the player's head). */
@@ -1225,6 +1300,8 @@
             const entry = anchors[i];
             if (entry.playing() && entry.anchor.parent) { Stage.placeAnchor(entry); continue; }
             anchors.splice(i, 1);
+            // Cut short while it hid its target: the target is back.
+            if (entry.hidden) Stage.anchorHide(entry, false);
             if (entry.anchor.parent) entry.anchor.parent.removeChild(entry.anchor);
             entry.anchor.destroy();
         }

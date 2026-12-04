@@ -50,7 +50,7 @@ test('Save Design writes { builder: sound, version: 1, recipe } with every param
     assert.equal(record.builder, 'sound');
     assert.equal(record.version, 1);
     assert.ok(record.recipe && typeof record.recipe === 'object' && !Array.isArray(record.recipe));
-    assert.deepEqual(Object.keys(record.recipe).sort(), ['archetype', 'bpm', 'mode', 'params', 'pattern', 'seed']);
+    assert.deepEqual(Object.keys(record.recipe).sort(), ['archetype', 'bpm', 'layers', 'loop', 'mode', 'params', 'pattern', 'seed']);
     assert.deepEqual(Object.keys(record.recipe.params).sort(), M.PARAM_SCHEMA.map(p => p.key).sort());
     assert.ok(Number.isInteger(record.recipe.seed) && record.recipe.seed >= 0 && record.recipe.seed < 2 ** 32);
     assert.ok(fs.existsSync(path.join(designsDir(project), 'Coin.png')));
@@ -135,7 +135,7 @@ test('a hostile or odd recipe is cleaned: unknown fields dropped, numbers clampe
             "release": null, "lowpassQ": 1e-9, "extra": 3, "ksDampening": 2 },
         "pattern": ["0,0", "99,1", "a,b", {}, "0,0", "11,15", "1,16", "05,3", 7] }`);
     const r = M.sfxCleanRecipe(hostile);
-    assert.deepEqual(Object.keys(r).sort(), ['archetype', 'bpm', 'mode', 'params', 'pattern', 'seed']);
+    assert.deepEqual(Object.keys(r).sort(), ['archetype', 'bpm', 'layers', 'loop', 'mode', 'params', 'pattern', 'seed']);
     assert.equal(r.archetype, 'custom');
     assert.equal(r.mode, 'sound');
     assert.equal(r.bpm, 300);
@@ -212,9 +212,11 @@ test('the waveform picture stays inside its square, with nothing to draw or a cl
 
 test('the toolbar has Open, Group and Save Design, and play and bake use the sound\'s seed', () => {
     for (const cls of ['rr-sfx-open', 'rr-sfx-design-group', 'rr-sfx-keep', 'rr-c3d-gallery']) assert.match(source, new RegExp(cls));
-    assert.match(source, /this\.synth\.play\(this\.params, this\.seed\)/);
-    assert.match(source, /renderOffline\(this\.params, this\.seed\)/);
-    assert.match(source, /renderPatternOffline\(this\.pattern, this\.params, this\.bpm, this\.seed\)/);
+    // Play and Bake & Save take one render of the layers, each from its own seed.
+    assert.match(source, /this\.synth\.renderOffline\(this\.layers\)/);
+    assert.match(source, /renderPatternOffline\(this\.pattern, this\.layers, this\.bpm\)/);
+    assert.match(source, /this\._buildGraph\(offline, layer\.params, start, offline\.destination, this\._rand\(layer\.seed\)\)/);
+    assert.match(source, /this\.synth\.playBuffer\(sound\.buffer/);
     assert.doesNotMatch(source.replace(/function sfxNewSeed[^\n]*\n/, '').replace(/rand = Math\.random/g, '').replace(/: Math\.random; \}/, ''),
         /Math\.random\(\) \* 2 - 1/, 'no unseeded noise left');
 });

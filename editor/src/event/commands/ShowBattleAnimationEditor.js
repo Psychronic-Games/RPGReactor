@@ -116,6 +116,7 @@ class ShowBattleAnimationEditor {
         troopCheckbox.checked = this.targetAll;
         troopCheckbox.addEventListener('change', (e) => {
             this.targetAll = e.target.checked;
+            if (this._enemySelect) this._enemySelect.disabled = this.targetAll;
         });
 
         const troopLabel = document.createElement('label');
@@ -161,6 +162,9 @@ class ShowBattleAnimationEditor {
         // the number is the whole answer. RREnemySlotOptions owns both.
         RREnemySlotOptions.fill(select, this.enemyIndex, this.enemyContext, this.databaseManager);
         select.addEventListener('change', (e) => { this.enemyIndex = parseInt(e.target.value); });
+        // With Entire Troop ticked the one enemy is not used.
+        select.disabled = !!this.targetAll;
+        this._enemySelect = select;
         section.appendChild(label);
         section.appendChild(select);
         return section;

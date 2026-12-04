@@ -9067,6 +9067,11 @@ Reactor3D.setLightOn = function(key, on) {
     const mapId = this.currentLightMapId();
     if (!all[mapId]) all[mapId] = {};
     all[mapId][String(key)] = !!on;
+    // The last command wins: a tag switched after one of its lights was switched by name takes that
+    // light with it, where the light kept its own state and stayed deaf to its tag.
+    if (String(key).charAt(0) === "#") {
+        for (const light of this.lightsTargeted(key)) delete all[mapId][light.id];
+    }
 };
 
 /**
@@ -9219,6 +9224,23 @@ Reactor3D.transformLight = function(target, values, duration) {
         }
     }
     if (!Object.keys(to).length) return;
+    // A field this command leaves out is left alone, and that includes what an earlier command set it
+    // to: it goes on from where it has got to towards the same value, rather than back to the map's own.
+    if (previous && previous.to) {
+        const t = this.overrideProgress(previous, frame);
+        for (const field of this.LIGHT_OVERRIDE_FIELDS) {
+            if (to[field] !== undefined || previous.to[field] === undefined) continue;
+            to[field] = previous.to[field];
+            const start = previous.from && previous.from[field] !== undefined ? previous.from[field] : undefined;
+            if (live && live[field] !== undefined) from[field] = live[field];
+            else if (t >= 1) from[field] = previous.to[field];
+            else if (start !== undefined) {
+                from[field] = field === "color"
+                    ? this.mixColour(start, previous.to[field], t)
+                    : start + (previous.to[field] - start) * t;
+            }
+        }
+    }
     overrides[key] = {
         mapId: this.currentLightMapId(),
         from, to, start: frame,

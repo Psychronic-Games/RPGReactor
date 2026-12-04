@@ -154,8 +154,9 @@ class DatabaseSkillEditor {
                 <div class="db-form">
                     ${DatabaseSkillEditor.poolRowsHTML(this.databaseManager.getSystem(), skill, tt, [
                         ['mp', 'mpCost', 'MP Cost'], ['tp', 'tpCost', 'TP Cost'], ['tp', 'tpGain', 'TP Gain'],
-                        `<label>${tt('Speed')}</label>
-                        <input type="number" class="database-field-value" value="${rrEscapeHtml(skill.speed || 0)}" data-field="speed" data-skill-id="${skill.id}">`])}
+                        // (Speed is read by the battle screen's turn order only: the tooltip says so.)
+                        `<label title="${rrEscapeHtml(tt('Turn order on the battle screen. Battles on the map go by Agility alone.'))}">${tt('Speed')}</label>
+                        <input type="number" class="database-field-value" title="${rrEscapeHtml(tt('Turn order on the battle screen. Battles on the map go by Agility alone.'))}" value="${rrEscapeHtml(skill.speed || 0)}" data-field="speed" data-skill-id="${skill.id}">`])}
                     <div class="db-row-pair">
                         <label>${tt('Success %')}</label>
                         <input type="number" class="database-field-value" value="${rrEscapeHtml(skill.successRate != null ? skill.successRate : 100)}" data-field="successRate" data-skill-id="${skill.id}">
@@ -222,7 +223,8 @@ class DatabaseSkillEditor {
         // ── Damage Section ──
         const damage = skill.damage || { type: 0, elementId: -1, formula: '', variance: 20, critical: false };
         // Built outside the template: the note is read to find its element tag, and the field escapes what it shows.
-        const elementField = ActionElements.fieldHtml('skill', skill.id, elementNames, damage, skill.note);
+        const tagsCount = ActionElements.noteTagsCount(this.projectManager);
+        const elementField = ActionElements.fieldHtml('skill', skill.id, elementNames, damage, tagsCount ? skill.note : '');
         const damageSection = document.createElement('div');
         damageSection.className = 'database-section';
         damageSection.innerHTML = `
@@ -344,7 +346,7 @@ class DatabaseSkillEditor {
             AnimationPickerModal.bindTriggers(container, this.databaseManager, this.projectManager);
             ActionElements.bindTriggers(container, {
                 names: elementNames,
-                record: id => { const record = this.databaseManager.getSkill(parseInt(id)); return record ? { damage: record.damage, note: record.note } : {}; },
+                record: id => { const record = this.databaseManager.getSkill(parseInt(id)); return record ? { damage: record.damage, note: tagsCount ? record.note : '' } : {}; },
                 onChange: (id, ids) => this.updateSkillField(parseInt(id), 'damage.elementIds', ids)
             });
             const editableFields = container.querySelectorAll('[data-skill-id]');

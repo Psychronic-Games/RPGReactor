@@ -560,6 +560,10 @@ class ProjectController {
             if (resources && typeof resources.onProjectChanged === 'function') resources.onProjectChanged();
             this.mediaSurfacePreviewManager?.onProjectChanged?.();
             this.modelPropsManager?.onProjectChanged?.();
+            // The Database window belongs to the project it opened on: left open across a change of
+            // project, its Cancel put the first project's data back over the second's, and the next
+            // save wrote it into the second project's files.
+            reactor?.databaseEditorUI?.setCurrentProject?.(this.currentProject || null);
             // Event model previews cache by model name alone; two projects
             // sharing a model name would show the first one's mesh (or its
             // cached load failure) on the second.

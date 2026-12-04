@@ -491,7 +491,8 @@ test('the 3D section carries the tool strip, part picking, and the edit card', (
     // Duration is a slider with a seconds readout; the trigger reads as
     // "Play when"; Preview plays the work exactly as its trigger would.
     assert.match(source, /r3d-card-speed/);
-    assert.match(source, /_durationLabel\(work\.period\)/);
+    // (The card shows the real length since the Database audit's decision 29, not the period.)
+    assert.match(source, /_durationLabel\(this\._shownFrames\(\)\)/);
     assert.match(source, /previewPose\(\)/);
     assert.match(source, /previewValues\.name = '__preview'/);
     // Selection is drawn against the uncarved mesh so triangle indices
@@ -572,7 +573,7 @@ test('the 3D section carries the tool strip, part picking, and the edit card', (
     // Applying a carve flows straight into posing the new part.
     assert.match(source, /this\.selectPartByName\(part\.name\)/);
     // Renaming a part carries its rules along.
-    assert.match(source, /if \(raw\.part === oldName\) raw\.part = name;/);
+    assert.match(source, /if \(raw\.part !== oldName\) continue;\n\s*raw\.part = name;/);
     // Working edits persist per target and reselecting resumes them; a
     // part with exactly one animation opens it for editing.
     assert.match(source, /const saved = this\._poses\[name\]/);

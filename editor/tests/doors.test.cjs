@@ -385,6 +385,35 @@ test('the game opens an automatic door for whoever walks up, shuts it behind the
     R._doorStates = null; R._doorScene = null;
 });
 
+test('an automatic door does not open for someone with a wall between them: an inner door behind the outer wall', () => {
+    // The owner, 2026-12-03: walking by the outside of a house opened its inner doors.
+    const THREE = loadThree();
+    const walker = { x: 6, y: 8, _realX: 6, _realY: 8, direction: () => 8, isMoving: () => true, distancePerFrame: () => 0.125, isTransparent: () => false };
+    const scenes = {};
+    for (const walled of [false, true]) {
+        // The outer wall a tile and a half out from the inner door's wall, along y = 7 (no wall: the control).
+        const outer = walled ? [4, 5, 6, 7, 8].map((x, i) => ({ id: 200 + i, kind: 'wall', x, y: 7, z: 0, rot: 0, material: 'Stone' })) : [];
+        const map = doorMap({ opens: 'auto' }, outer);
+        global.$gamePlayer = walker;
+        global.$gameMap = { mapId: () => 3, roundXWithDirection: (x, d) => x, roundYWithDirection: (y, d) => y };
+        global.$dataMap = map;
+        global.AudioManager = { playSe: () => {} };
+        global.ReactorEvents = { emit: () => {} };
+        R._doorStates = null; R._doorScene = null;
+        const scene = Object.create(R.MapScene.prototype), group = new THREE.Group();
+        scene.piecesGroup = () => group;
+        scene.pieceMaterial = () => new THREE.MeshBasicMaterial();
+        scene.addDoors(map, () => null);
+        walker._realY = walker.y = 8;
+        scene.updateDoorsFrame([walker]);
+        scenes[walled] = R._doorStates.get(50).open;
+    }
+    assert.equal(scenes[false], true, 'nothing between: it opens as they come');
+    assert.equal(scenes[true], false, 'the outer wall between: it stays shut');
+    for (const name of ['$gamePlayer', '$gameMap', '$dataMap', 'AudioManager', 'ReactorEvents']) delete global[name];
+    R._doorStates = null; R._doorScene = null;
+});
+
 test('an automatic door swings away from whoever opens it, clear of the walkers, and never through anyone', () => {
     const THREE = loadThree();
     // The door hangs across (5..7, 5) facing south: the street is south (y > 5), the room north.

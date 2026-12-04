@@ -128,6 +128,9 @@ class QuestCommandEditor {
             const entries = record ? (name === 'QuestObjective' ? record.objectives : record.rewards) || [] : [];
             const current = String(args[name === 'QuestObjective' ? 'objective' : 'reward'] || 'all');
             const list = [['all', this._t('All')]].concat(entries.map((entry, index) => [String(index + 1), `${index + 1}: ${(name === 'QuestReward' ? this.rewardLabel(entry) : (entry && entry.text ? String(entry.text) : '').replace(/\\[A-Za-z]+\[\d*\]/g, '')).slice(0, 48)}`]));
+            // A stored number the quest no longer has stays its own choice, for the quest it was stored with:
+            // falling back to All would turn a command that does nothing into one that changes every entry.
+            if (!list.some(([value]) => value === current) && questSelect.value === String(currentQuest)) list.push([current, `${current}: ${this._t('(Missing)')}`]);
             indexSelect.innerHTML = options(list, list.some(([value]) => value === current) ? current : 'all');
         };
         fillIndexes();

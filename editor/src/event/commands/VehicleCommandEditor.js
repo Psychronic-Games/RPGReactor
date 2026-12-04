@@ -81,6 +81,17 @@ class VehicleCommandEditor {
             if (name === 'GetOnVehicle') built.vehicle = modal.querySelector('.vc-target').value || VehicleCommandEditor.NEAREST;
             close(); callback(VehicleCommandEditor.build(name, built, command?.indent || 0));
         });
+        // The boat, the ship and the airship board the way RPG Maker's own command does: at once, with no wait to choose.
+        const target = modal.querySelector('.vc-target');
+        const syncStock = () => {
+            const stock = !!target && VehicleCommandEditor.STOCK.some(([value]) => value === target.value);
+            for (const box of [modal.querySelector('.vc-instant'), modal.querySelector('.vc-wait')]) {
+                box.disabled = stock;
+                box.closest('label').style.opacity = stock ? '0.5' : '';
+            }
+        };
+        if (target) target.addEventListener('change', syncStock);
+        syncStock();
         (modal.querySelector('.vc-target') || modal.querySelector('.vc-ok')).focus();
     }
 }

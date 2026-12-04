@@ -273,7 +273,14 @@
         out.every = Math.max(1, Math.round(60 / rate));
         out.rate = 60 / out.every;
         out.speed = Combat.BOLT_SPEEDS[own.projectile] || Combat.BOLT_SPEEDS.bolt;
-        const range = weapon && weapon.rrBattle && weapon.rrBattle.range && typeof weapon.rrBattle.range === "object" ? Number(weapon.rrBattle.range.max) : NaN;
+        // The weapon's range wherever it is written (its Targeting card, or a <range:> tag in its note,
+        // which the card shows as its range too).
+        let range = weapon && weapon.rrBattle && weapon.rrBattle.range && typeof weapon.rrBattle.range === "object" ? Number(weapon.rrBattle.range.max) : NaN;
+        if (!(range > 0) && weapon && typeof ReactorFight !== "undefined" && ReactorFight.recordTactics) {
+            let written = null;
+            try { written = ReactorFight.recordTactics(weapon); } catch (error) { written = null; }
+            if (written && written.range && written.range.max > 0) range = written.range.max;
+        }
         out.range = range > 0 ? Math.max(10, range * Combat.RANGE_SCALE) : Combat.RANGE;
         out.spread = own.spread >= 0 ? own.spread : 0;
         out.magazine = own.magazine > 0 ? Math.floor(own.magazine) : 0;

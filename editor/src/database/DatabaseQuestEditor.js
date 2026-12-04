@@ -8,6 +8,29 @@
  */
 class DatabaseQuestEditor {
     /**
+     * How many Quest Objective / Quest Reward commands name one of `places` (1-based rows of `list`:
+     * 'objectives' or 'rewards') of quest `questId`: in the Database's common events and troops, and in
+     * `map` (the open map) when given. Commands that say "All" are not counted.
+     */
+    static rowReferences(databaseManager, map, questId, list, places) {
+        const name = list === 'rewards' ? 'QuestReward' : 'QuestObjective', key = list === 'rewards' ? 'reward' : 'objective';
+        const wanted = new Set(places.map(Number));
+        let count = 0;
+        const scan = commands => {
+            for (const command of Array.isArray(commands) ? commands : []) {
+                if (!command || command.code !== 357) continue;
+                const p = command.parameters || [], args = p[3] && typeof p[3] === 'object' ? p[3] : {};
+                if (p[0] === 'RPGReactor' && p[1] === name && String(args.questId) === String(questId) && wanted.has(Number(args[key]))) count++;
+            }
+        };
+        const data = databaseManager && databaseManager.data ? databaseManager.data : {};
+        for (const event of data.commonEvents || []) if (event) scan(event.list);
+        for (const troop of data.troops || []) for (const page of (troop && troop.pages) || []) scan(page && page.list);
+        for (const event of (map && map.events) || []) for (const page of (event && event.pages) || []) scan(page && page.list);
+        return count;
+    }
+
+    /**
      * The attribute that hides a form column. .db-col sets its own display, which
      * outranks the [hidden] attribute, so a bare `hidden` left the column showing.
      */
@@ -534,18 +557,31 @@ class DatabaseQuestEditor {
             const last = container.querySelector(`[data-list="${kind}"][data-prop="text"][data-index="${quest[kind].length - 1}"]`);
             if (last) last.focus();
         }));
-        container.querySelectorAll('.quest-remove').forEach(button => button.addEventListener('click', () => {
+        // Event commands name an objective or a reward by its place in the list. Before a row that some
+        // command names is moved or removed, the author is told: the command would point at another row.
+        const rowStillFree = async (list, places) => {
+            const found = DatabaseQuestEditor.rowReferences(this.databaseManager, window.reactor?.eventManager?.currentMap, quest.id, list, places);
+            if (!found || typeof RRDialog === 'undefined') return true;
+            const text = window.I18n ? window.I18n.formatText('{count} event commands name this row by its place in the list (in common events, troops and the open map; other maps are not searched). Moved or removed, they point at a different row.', { count: found })
+                : `${found} event commands name this row by its place in the list.`;
+            return RRDialog.confirm(text, { title: this._t('Quests'), ok: window.I18n ? window.I18n.t('common.ok') : 'OK', danger: true });
+        };
+        container.querySelectorAll('.quest-remove').forEach(button => button.addEventListener('click', async () => {
             const { list, index } = button.dataset;
+            const places = [];
+            for (let place = Number(index) + 1; place <= (quest[list] || []).length; place++) places.push(place);
+            if (!(await rowStillFree(list, places)) || !button.isConnected) return;
             (quest[list] || []).splice(Number(index), 1);
             this.databaseManager.updateQuest(quest.id, quest);
             rerender();
         }));
-        container.querySelectorAll('.quest-move').forEach(button => button.addEventListener('click', () => {
+        container.querySelectorAll('.quest-move').forEach(button => button.addEventListener('click', async () => {
             const { list, index, dir } = button.dataset;
             const entries = quest[list] || [];
             const from = Number(index);
             const to = from + Number(dir);
             if (to < 0 || to >= entries.length) return;
+            if (!(await rowStillFree(list, [from + 1, to + 1])) || !button.isConnected) return;
             [entries[from], entries[to]] = [entries[to], entries[from]];
             this.databaseManager.updateQuest(quest.id, quest);
             rerender();

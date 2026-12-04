@@ -224,6 +224,19 @@ class ActionElements {
      * the record id the editors already key their fields on. `title` is the
      * tooltip, when the field is not an action's.
      */
+    /**
+     * Whether a `<Multi-Element: …>` tag in a note adds elements in this project: only with
+     * VisuMZ_1_ElementStatusCore enabled, the plugin that reads the tag. Without it the game uses the stored
+     * elements alone, so the field must not count the tag (it showed "Fire, Ice" for a skill that dealt Fire).
+     */
+    static noteTagsCount(projectManager) {
+        const project = projectManager?.getCurrentProject?.();
+        const reader = typeof window !== 'undefined' ? window.RRTextCodes?.readManifest : null;
+        if (!project?.path || typeof reader !== 'function') return false;
+        const plugins = reader(project.path);
+        return Array.isArray(plugins) && plugins.some(plugin => plugin && plugin.name === 'VisuMZ_1_ElementStatusCore' && plugin.status === true);
+    }
+
     static fieldHtml(kind, id, names, damage, note, title) {
         const escape = value => (typeof globalThis.rrEscapeHtml === 'function'
             ? globalThis.rrEscapeHtml(value)

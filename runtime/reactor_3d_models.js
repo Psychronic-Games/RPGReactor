@@ -5699,7 +5699,8 @@ Reactor3D.readModelAnimationRules = function(json, clips) {
             axis: raw.axis === "x" || raw.axis === "z" ? raw.axis : "y",
             trigger: ["idle", "moving", "walking", "dashing", "jumping", "swimming", "treading", "climbing", "riding", "action"].indexOf(raw.trigger) >= 0
                 ? raw.trigger : "always",
-            speed: Number(raw.speed) > 0 ? Number(raw.speed) : 90,
+            // (A spin by the tile with no speed of its own has none: the two add, and a wheel must not turn standing.)
+            speed: Number(raw.speed) > 0 ? Number(raw.speed) : (Number(raw.perTile) > 0 ? 0 : 90),
             perTile: Number(raw.perTile) > 0 ? Number(raw.perTile) : 0,
             // A drive rule's turn at full input is signed, and may be none; every other rule's is a size.
             degrees: type === "drive" && raw.degrees !== undefined && raw.degrees !== null && Number.isFinite(Number(raw.degrees))
@@ -10775,13 +10776,16 @@ Reactor3D.applyModelAnimation = function(binding, rules, state) {
                 // The road rolled under it in this call: a ridden vehicle's state says how far, signed along
                 // its heading (`travel`, so a wheel rolls back in reverse); anything else rolls by the
                 // distance it covered. A wheel that knows its radius (model units) turns exactly with the
-                // road at any bound size; one with `perTile` turns that many degrees a tile.
+                // road at any bound size; one with `perTile` turns that many degrees a tile, on top of its
+                // own `speed` when it has one: a fan always turns, and turns faster while its model moves.
+                // (The speed's share is none while the rule's state is not the model's.)
                 const travel = Number.isFinite(state.travel) ? state.travel : state.distance;
+                const turned = gate === false ? 0 : rule.speed / 60;
                 const gain = rule.radius
                     ? travel / (rule.radius * (state.scale || 1)) * (180 / Math.PI)
                     : rule.perTile
-                        ? travel * rule.perTile
-                        : (gate === false ? 0 : rule.speed / 60);
+                        ? travel * rule.perTile + turned
+                        : turned;
                 // The angle stays one a part can be drawn at. A gain that is no such number adds nothing:
                 // a caller that says neither how far it rolled nor how far it went (a preview posing the
                 // model at one frame), or a radius, a scale or a travel at the edge of what a number
@@ -11899,6 +11903,31 @@ Reactor3D.updateMapModelSprite = function(sprite) {
         state.shownYaw = state.smoothYaw;
         state.dirty = true;
     }
+    // Transform 3D Model reaches a model drawn flat too (it did nothing here, and the event still
+    // waited): the same eased move, turn and size the 3D scene gives it, on the model the picture is
+    // drawn from. The turn is set afresh each frame above; place and size are kept beside their own.
+    if (character._reactorTransform || state.liveBase) {
+        const frame = typeof Graphics !== "undefined" ? Graphics.frameCount : 0;
+        const live = character._reactorTransform ? this._liveTransformInto(character._reactorTransform, frame, this._liveScratch
+            || (this._liveScratch = { offset: [0, 0, 0], rotate: [0, 0, 0], scale: [0, 0, 0], done: false })) : null;
+        const object = state.object;
+        if (!state.liveBase) state.liveBase = { position: object.position.clone(), scale: object.scale.clone(), key: "" };
+        const base = state.liveBase;
+        const key = live ? live.offset.join(",") + "|" + live.rotate.join(",") + "|" + live.scale.join(",") : "";
+        if (live) {
+            const r = Math.PI / 180;
+            object.position.set(base.position.x + live.offset[0], base.position.y + live.offset[1], base.position.z + live.offset[2]);
+            object.rotation.y += live.rotate[0] * r;
+            object.rotation.x += live.rotate[1] * r;
+            object.rotation.z += live.rotate[2] * r;
+            object.scale.set(base.scale.x * live.scale[0], base.scale.y * live.scale[1], base.scale.z * live.scale[2]);
+        } else {
+            object.position.copy(base.position);
+            object.scale.copy(base.scale);
+        }
+        if (base.key !== key) { base.key = key; state.dirty = true; }
+        if (!live) state.liveBase = null;
+    }
     // Same as the 3D path: a carried light follows the drawn heading.
     this.noteModelFacing(character, state.smoothYaw - (spec.yaw || 0));
     // Same animation driver as the scene: walk/idle by movement, actions
@@ -12609,7 +12638,8 @@ Reactor3D.advanceModelAction = function(holder, character, frame) {
             // A stop: ends the play and everything queued behind it.
             queue.length = 0;
             holder.action = null;
-        } else if (!holder.action) {
+        } else if (!holder.action || !Number.isFinite(holder.action.until)) {
+            // A pose that stays is never over on its own: the next play is what ends it.
             queue.shift();
             // The placement chose this animation: it plays on demand
             // for this instance whatever trigger it was authored
@@ -12622,7 +12652,7 @@ Reactor3D.advanceModelAction = function(holder, character, frame) {
                     frame + Reactor3D.modelRuleDuration(rule, holder.binding.clips));
             }
             holder.action = until > frame
-                ? { name: pending.name, frame, until, repeat: !!pending.repeat, sequence: pending.sequence || null }
+                ? { name: pending.name, frame, until, repeat: !!pending.repeat, loops: !!pending.loops, sequence: pending.sequence || null }
                 : null;
         }
         if (!queue.length) delete Reactor3D._modelActions[key];
@@ -12701,6 +12731,8 @@ Reactor3D.playModelAnimation = function(character, name, options) {
     const key = this.modelInstanceKey(character);
     const frame = typeof Graphics !== "undefined" ? Graphics.frameCount : 0;
     const entry = { name: String(name), frame, repeat: !!(options && options.repeat),
+        // One play of a list that goes round for ever: nothing waits for it to be over.
+        loops: !!(options && options.loops),
         // The whole list this play belongs to, on its last entry, when the
         // list loops: the end of this play starts the list again.
         sequence: options && Array.isArray(options.sequence) ? options.sequence.slice() : null };
@@ -12730,7 +12762,7 @@ Reactor3D.playModelSequence = function(character, names, repeat) {
         return;
     }
     for (let i = 0; i < list.length; i++) {
-        this.playModelAnimation(character, list[i], { sequence: repeat && i === list.length - 1 ? list : null });
+        this.playModelAnimation(character, list[i], { sequence: repeat && i === list.length - 1 ? list : null, loops: !!repeat });
     }
 };
 

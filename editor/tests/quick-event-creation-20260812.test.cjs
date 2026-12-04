@@ -113,8 +113,9 @@ test('Inn quick event branches on gold, charges, fades, and recovers the party',
     assert.deepEqual(plain(list.find(command => command.code === 314).parameters), [0, 0]);
     assert.deepEqual(codes(event), [
         [101, 0], [401, 0], [102, 0], [402, 0], [111, 1], [125, 2],
-        [221, 2], [230, 2], [314, 2], [222, 2], [411, 1], [101, 2],
-        [401, 2], [412, 1], [402, 0], [404, 0], [0, 0]
+        // Each body ends on its own empty row, as the dialogs write them (2026-12-03).
+        [221, 2], [230, 2], [314, 2], [222, 2], [0, 2], [411, 1], [101, 2],
+        [401, 2], [0, 2], [412, 1], [0, 1], [402, 0], [0, 1], [404, 0], [0, 0]
     ]);
 });
 

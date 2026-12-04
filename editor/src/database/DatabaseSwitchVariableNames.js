@@ -149,6 +149,7 @@ class DatabaseSwitchVariableNames {
             let what;
             if (use.what === 'condition') what = tt('Page condition') + page;
             else if (use.what === 'trigger') what = tt('Trigger switch');
+            else if (use.what === 'route') what = tt('Move Route') + page;
             else what = `${commandName(use.code)}${page} · ${tt('Line')} ${use.command + 1}`;
             return { place: place.trim(), what };
         };
@@ -339,8 +340,15 @@ class DatabaseSwitchVariableNames {
             const canResize = () => isCurrent() && root.isConnected && !editor._databaseSaveInFlight && count() === current;
             const next = await SwitchVariablePicker.promptMaximum(kind, current, tt);
             if (next === null || next === current || !canResize()) return;
+            // The numbers above the new maximum that events still use are counted: the game ignores a
+            // switch or variable past the maximum, so those events would quietly stop working.
+            let inUse = 0;
+            if (next < current && index) for (let id = next + 1; id <= current; id++) if (index.uses(kind, id).length) inUse++;
             if (next < current && !await RRDialog.confirm(
-                tt('This will remove names above the new maximum.'),
+                tt('This will remove names above the new maximum.') + (inUse
+                    ? '\n\n' + (window.I18n ? window.I18n.formatText('{count} of the numbers above it are used in events. The game ignores a number past the maximum.', { count: inUse })
+                        : `${inUse} of the numbers above it are used in events. The game ignores a number past the maximum.`)
+                    : ''),
                 { title: tt('Set Maximum'), ok: tt('Remove Names'), danger: true }
             )) return;
             if (!canResize()) return;

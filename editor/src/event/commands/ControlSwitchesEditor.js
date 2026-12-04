@@ -239,7 +239,11 @@ class ControlSwitchesEditor {
         start.value = this.startId;
         start.disabled = !enabled;
         start.setAttribute('aria-label', `${tt('Switch')} 1`);
-        start.addEventListener('input', event => {
+        // Typing is only read; the fields are put right when one is left. Rewriting on every key made
+        // "35" after a start of 20 come out as 205.
+        const typed = (event, set) => { const n = parseInt(event.target.value, 10); if (n >= 1) set(Math.min(9999, n)); };
+        start.addEventListener('input', event => typed(event, n => { this.startId = n; }));
+        start.addEventListener('change', event => {
             this.startId = Math.min(9999, Math.max(1, parseInt(event.target.value, 10) || 1));
             event.target.value = this.startId;
             if (this.endId < this.startId) {
@@ -257,7 +261,8 @@ class ControlSwitchesEditor {
         end.value = this.endId;
         end.disabled = !enabled;
         end.setAttribute('aria-label', `${tt('Switch')} 2`);
-        end.addEventListener('input', event => {
+        end.addEventListener('input', event => typed(event, n => { this.endId = n; }));
+        end.addEventListener('change', event => {
             this.endId = Math.min(9999, Math.max(
                 this.startId,
                 parseInt(event.target.value, 10) || this.startId

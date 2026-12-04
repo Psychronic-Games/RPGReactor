@@ -172,7 +172,7 @@ test('a humanoid adds motion capture first; a state\'s motion replaces what play
     assert.equal(D.libraryTrigger('jump'), 'jumping');
     assert.equal(D.libraryTrigger('wave'), 'action');
     assert.match(src, /if \(this\._libraryMotions\(\)\.length\) \{ this\.showMotionPicker\(\); return; \}/);
-    assert.match(src, /if \(replaced\.length\) this\.rawAnimations = this\.rawAnimations\.filter\(raw => !\(raw && raw\.trigger === trigger\)\);/);
+    assert.match(src, /if \(replaced\.length\) \{\n\s*this\.rawAnimations = this\.rawAnimations\.filter\(raw => !\(raw && raw\.trigger === trigger\)\);\n\s*this\._followRuleIndexes\(before\);/);
     assert.match(src, /this\.rawAnimations\.push\(\{ name, type: 'clip', trigger, library: id \}\);/);
     assert.match(src, /if \(trigger !== 'action' && trigger !== 'always' && this\.previewStates\(\)\.includes\(trigger\)\) this\.setPreviewState\(trigger\);/);
     // A state button with a motion open: its own state plays it through, another closes it and shows that state.

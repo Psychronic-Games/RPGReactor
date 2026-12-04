@@ -184,13 +184,13 @@ test('capture: the editor turns windows and their elements into a Box per window
     assert.deepEqual([menu.name, menu.x, menu.y, menu.width, menu.height, menu.fill, menu.fillOpacity], ['Window_MenuCommand', 576, 0, 240, 300, 'window', 192]);
     assert.deepEqual([item.parent, item.x, item.y, item.fill, item.action.type, item.action.scene, item.enabled.type], [6, 16, 16, 'none', 'scene', 'item', 'always']);
     assert.deepEqual([save.action.scene, save.enabled.type], ['save', 'never']);
-    assert.equal(formation.action.type, 'none');
+    assert.equal(formation.action.type, 'formation', 'a command with an action of its own keeps it (it was a button that did nothing)');
     assert.deepEqual([gold.fill, gold.opacity], ['none', 255], 'a transparent window becomes an unfilled box, not a faded one');
     assert.deepEqual([goldText.parent, goldText.text, goldText.align, goldText.width, goldText.height], [10, '\\GOLD', 'right', 150, 0]);
     assert.deepEqual([gauge.parent, gauge.gauge, gauge.index, gauge.width, gauge.height], [10, 'hp', 1, 128, 24]);
     const one = Editor.nodesFromCapture(data, { which: [1], includeScene: false, nextId: 1 });
     assert.deepEqual(one.map(n => n.type), ['box', 'text', 'gauge']);
-    assert.equal(Editor.actionForSymbol('continue').scene, 'load');
+    assert.equal(Editor.actionForSymbol('continue').type, 'titleContinue', 'Continue keeps the stock command\'s own action');
     assert.equal(Editor.actionForSymbol('cancel').type, 'close');
 });
 

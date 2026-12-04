@@ -502,6 +502,12 @@
         return !!deep && !!type && type.medium === "air" && flightOf(type).free && Drive.scheme() === "third";
     };
 
+    // A flying body's half length (along its nose) and half width, in tiles: its model's collision outline, the one
+    // a Tactical battle measures its cells by, its longer side along the nose. The axles (a wheeled vehicle's) where
+    // it has none; a craft with no wheels had the stock 3.4 tiles by 0.9 (the Shuttle is fifteen by nine).
+    // (Made once, here above the tick's path, which creates nothing; `bodyOf` fills it.)
+    const BODY = { length: 0, width: 0 };
+
     //-------------------------------------------------------------------------
     // The tick's path. Nothing from here to the end of `Drive.tick` creates an object.
 
@@ -515,6 +521,9 @@
     function tilesPass(ax, ay, bx, by) {
         const map = root.$gameMap;
         if (!map || typeof map.isPassable !== "function") return true;
+        // A cell past the map's edge has no tiles to ask (an open border: the ride goes on into the next
+        // map): the passage read there was of other cells of this map, and refused the crossing at some rows.
+        if (typeof map.isValid === "function" && (!map.isValid(ax, ay) || !map.isValid(bx, by))) return true;
         const horz = bx > ax ? 6 : bx < ax ? 4 : 0, vert = by > ay ? 2 : by < ay ? 8 : 0;
         if (horz && vert) {
             return (map.isPassable(ax, ay, vert) && map.isPassable(ax, by, 10 - vert) && map.isPassable(ax, by, horz) && map.isPassable(bx, by, 10 - horz))
@@ -1169,6 +1178,53 @@
         return FIN;
     }
 
+    /**
+     * How many points of a flying body's outline are inside what is built: its rectangle (the axles' length and
+     * twice their radius across) about (cx, cz) heading (hx, hz), points no more than BODY_GAP apart along each
+     * side and end, each one inside where the ground there stands over a step above its keel at `keel`. The
+     * middle alone was asked before: a shuttle fifteen tiles long flew its nose and its sides through houses and
+     * a fountain (the owner, 2026-12-03).
+     */
+    function bodyInside(R, data, cx, cz, hx, hz, keel) {
+        const front = BODY.length > 0 ? BODY.length : SHAPE.front + SHAPE.radius, rear = BODY.length > 0 ? BODY.length : SHAPE.rear + SHAPE.radius;
+        const r = BODY.width > 0 ? BODY.width : SHAPE.radius, top = keel + S_step;
+        const along = Math.max(1, Math.ceil((front + rear) / BODY_GAP)), across = Math.max(1, Math.ceil(2 * r / BODY_GAP));
+        // (No closure: nothing on the tick's path creates an object.)
+        let n = 0;
+        const count = along + 1 + across - 1;
+        for (let k = 0; k < count; k++) {
+            for (let side = 0; side < 2; side++) {
+                let t, u;
+                if (k <= along) { t = -rear + (front + rear) * k / along; u = side ? r : -r; }
+                else { const j = k - along; u = -r + 2 * r * j / across; t = side ? front : -rear; }
+                if (R.groundHeightAt(data, cx + hx * t - hz * u, cz + hz * t + hx * u, keel) > top) n++;
+            }
+        }
+        return n;
+    }
+    /** The most a flying body's outline points are apart, in tiles: less than the narrowest thing it should not pass through. */
+    const BODY_GAP = 0.9;
+    function bodyOf(R, event) {
+        if (event._rrBodyL === undefined) {
+            event._rrBodyL = event._rrBodyW = 0;
+            let spec = null, shape = null, arrived = false;
+            try {
+                spec = R.characterModelSpec ? R.characterModelSpec(event) : null;
+                const entry = spec && R._glbCache && R.collisionKeysFor ? R._glbCache[R.collisionKeysFor(spec).model] : null;
+                arrived = !!(entry && entry.template);
+                // The mesh's own outline where it has one, else its box (`collision: "box"`): the rectangle unturned.
+                shape = arrived && R.eventModelFootprint ? R.eventModelFootprint(event, spec, 0) : null;
+            } catch (error) { shape = null; }
+            if (shape && shape.rawX > 0 && shape.rawZ > 0) {
+                const pad = R.COLLISION_BODY_RADIUS > 0 ? R.COLLISION_BODY_RADIUS : 0;
+                const a = Math.max(0.3, shape.rawX - pad), b = Math.max(0.3, shape.rawZ - pad);
+                event._rrBodyL = a > b ? a : b; event._rrBodyW = a > b ? b : a;
+            } else if (spec && !arrived) event._rrBodyL = undefined; // its model has not arrived: asked again next tick
+        }
+        BODY.length = event._rrBodyL > 0 ? event._rrBodyL : 0;
+        BODY.width = event._rrBodyW > 0 ? event._rrBodyW : 0;
+    }
+
     function flightTick(player, event, d, type, R, data, V, sceneActive) {
         const map = root.$gameMap, last = Drive.last, F = feel(), FLY = Drive.FLY, fl = flightOf(type);
         if (d.leave === "transfer") { d.v = 0; return; }
@@ -1177,6 +1233,7 @@
         // A move route's tile steps, and the first tick of a flight, start from the attitude and height as they are.
         if (d.grid) { d.fh = Math.max(0, d.alt - ground0); surfaceTick(player, event, d, type, R, data, V, sceneActive, true); return; }
         shapeFor(event, type);
+        bodyOf(R, event);
         if (!d.fly) {
             attitudeAxes(d); squareAxes(d); d.fly = 1;
             if (!finite(d.alt)) d.alt = ground0;
@@ -1184,6 +1241,12 @@
             mouseYaw = NaN; mousePitch = NaN; AIM.x = 0; AIM.y = 0; d.wp = 0; d.wy = 0; d.wr = 0; d.rollHold = 0;
         }
         USED.gas = USED.brake = USED.steer = 0; USED.jump = false; USED.analog = false;
+        // Its attitude as the tick finds it, and how much of its body is inside what is built: a turn or a move that
+        // takes more of it in is refused (below); one that takes as much or less, to get out, never is.
+        const f0x = d.fx, f0y = d.fy, f0z = d.fz, u0x = d.ux, u0y = d.uy, u0z = d.uz;
+        const h0n = Math.hypot(d.fx, d.fz), h0x = h0n > 1e-6 ? d.fx / h0n : Math.sin(d.yaw), h0z = h0n > 1e-6 ? d.fz / h0n : -Math.cos(d.yaw);
+        const space0 = !!(data && data.reactor3d && (data.reactor3d.space || data.reactor3d.noGround));
+        const inside0 = space0 || !R.groundHeightAt ? 0 : bodyInside(R, data, player._realX + 0.5, player._realY + 0.5, h0x, h0z, d.alt);
         const controls = !!sceneActive && player.canMove();
         let pitchIn = 0, rollIn = 0, thrIn = 0, yawIn = 0, riseIn = 0, aimYaw = 0, aimPitch = 0;
         // A map set in space (`reactor3d.space`): no gravity, no ground to meet, no ceiling.
@@ -1302,7 +1365,7 @@
         const sx = vx * DT / parts, sy = vz * DT / parts, sa = resting ? 0 : vy * DT / parts;
         const debug = controls && player.isDebugThrough && player.isDebugThrough();
         const maxX = map.isLoopHorizontal() ? Infinity : map.width() - 1, maxY = map.isLoopVertical() ? Infinity : map.height() - 1;
-        let ground = ground0, hit = 0, held = 0;
+        let ground = ground0, hit = 0, held = 0, walled = false;
         // A side whose neighboring map stands built past it (Reactor3D.Neighbors) is open: it flies on over the border
         // and crosses into that map as its middle does. Any other side holds it at the map's edge.
         const N = R.Neighbors, open = N && typeof N.stands === "function";
@@ -1316,6 +1379,10 @@
                 // Something stands higher than it flies (a wall, a cliff, a tower): it stops against it.
                 hit = Math.abs(d.v); break;
             }
+            // Its body, not only its middle: nose, tail and sides against a house, a fountain, a tower.
+            if (!debug && !groundless && R.groundHeightAt && bodyInside(R, data, nx + 0.5, ny + 0.5, hx, hz, Math.max(na, g)) > inside0) {
+                walled = true; hit = Math.max(hit, Math.abs(d.v)); break;
+            }
             if (na < g) {
                 // It meets the ground: set down where it comes in level and slow enough, a crash where not.
                 // (Over a quarter turn of pitch, banked past about 30 degrees or upside down, or diving in fast.)
@@ -1325,6 +1392,15 @@
             }
             x = nx; y = ny; alt = na; ground = g;
             if (hit) break;
+        }
+        // Turned where it stands with no move to make (hovering), its turn is still asked of its body.
+        if (!walled && !debug && !groundless && R.groundHeightAt && x === player._realX && y === player._realY
+            && (Math.abs(hx - h0x) > 1e-6 || Math.abs(hz - h0z) > 1e-6) && bodyInside(R, data, x + 0.5, y + 0.5, hx, hz, alt) > inside0) walled = true;
+        // Refused by its body: it keeps the attitude it had (a turn into a wall is not made) and stays where it was.
+        if (walled) {
+            d.fx = f0x; d.fy = f0y; d.fz = f0z; d.ux = u0x; d.uy = u0y; d.uz = u0z;
+            d.wy = 0; d.wp = 0; d.wr = 0;
+            if (x !== player._realX || y !== player._realY) { last.stopped = 1; last.refused = 7; }
         }
         const tx = map.roundX(Math.round(x)), ty = map.roundY(Math.round(y));
         last.moved += Math.hypot(x - player._realX, y - player._realY);

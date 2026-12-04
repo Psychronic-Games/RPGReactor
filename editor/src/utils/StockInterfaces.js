@@ -144,22 +144,76 @@
             };
         },
 
+        // What the Quests button's Visible condition asks: the rule the stock menu's own Quests command follows.
+        QUESTS_SHOWN: 'typeof ReactorQuests !== "undefined" && ReactorQuests.menuEnabled()',
+        // The Quests button's label: the Quests page's menu command name, read when it is drawn.
+        QUESTS_LABEL: '\\TERM[quests]',
+
+        /**
+         * A label is written as a Terms code (\TERM[command,n], \TERM[basic,n]), which the game and the
+         * editor's preview resolve to the project's word when they draw it: a word renamed on Terms is the
+         * word every stock interface shows. The records used to copy the word once, when they were built.
+         */
         term(system, key) {
+            return this._literal ? this.termWord(system, key) : '\\TERM[command,' + COMMANDS[key] + ']';
+        },
+
+        basic(system, index) {
+            return this._literal ? this.basicWord(system, index) : '\\TERM[basic,' + index + ']';
+        },
+
+        /** The word itself, for a name the editor lists (never drawn in the game) and for telling a copied word apart. */
+        termWord(system, key) {
             const commands = system && system.terms && Array.isArray(system.terms.commands) ? system.terms.commands : [];
             const value = commands[COMMANDS[key]];
             return typeof value === 'string' && value.trim() ? value : DEFAULT_COMMANDS[key];
         },
 
-        basic(system, index) {
+        basicWord(system, index) {
             const basic = system && system.terms && Array.isArray(system.terms.basic) ? system.terms.basic : [];
             const value = basic[index];
             return typeof value === 'string' && value.trim() ? value.trim() : DEFAULT_BASIC[index];
         },
 
+        /**
+         * Whether the stock main menu shows its Quests command for this data, as the game decides it
+         * (reactor_quests.js `menuEnabled`): Reactor's quests are on and are the game's log, "Show in the
+         * main menu" is ticked and there is a quest.
+         */
+        questsShown(data) {
+            const system = (data && data.system) || {};
+            const settings = system.reactorQuests || {};
+            if (system.rrFeatures && system.rrFeatures.quests === false) return false;
+            if (settings.log === 'visustella' || settings.menuCommand === false) return false;
+            return Array.isArray(data && data.quests) && data.quests.some(quest => quest && quest.id > 0);
+        },
+
+        /**
+         * For a record of this kind made when labels were copied words: each label that is still the word
+         * it was built with, and the code that replaces it, as [type, word, code]. Built from the same
+         * layout twice (words, then codes), so nothing here can drift from the builders.
+         */
+        termLabels(kind, data) {
+            if (!this.KINDS.includes(kind)) return [];
+            const source = data && typeof data === 'object' ? data : {};
+            let words, codes;
+            this._literal = true;
+            // (A HUD kind is built by a shared file that may not be loaded; it has no Terms labels anyway.)
+            try { words = this[kind](source).nodes; } catch (error) { return []; } finally { this._literal = false; }
+            try { codes = this[kind](source).nodes; } catch (error) { return []; }
+            const pairs = [];
+            words.forEach((node, index) => {
+                const code = codes[index];
+                if (code && code.type === node.type && typeof node.text === 'string' && node.text !== code.text
+                    && !pairs.some(pair => pair[0] === node.type && pair[1] === node.text)) pairs.push([node.type, node.text, code.text]);
+            });
+            return pairs;
+        },
+
         record(kind, name, builder, extra) {
             return Object.assign({
                 name, mode: 'scene', background: 'blur', cancel: action('close'), firstFocus: 0,
-                coordinateSpace: 'screen', nodes: builder.nodes, note: '', stock: kind, roles: [kind]
+                coordinateSpace: 'screen', nodes: builder.nodes, note: '', stock: kind, roles: [kind], termsVersion: 1
             }, extra || {});
         },
 
@@ -216,13 +270,17 @@
             if (on(2)) entries.push(['equip', action('personalEquip', { contextName: 'selectedActor' }), actorEnabled()]);
             if (on(3)) entries.push(['status', action('personalStatus', { contextName: 'selectedActor' }), actorEnabled()]);
             if (on(4)) entries.push(['formation', action('formation', { contextName: 'selectedActor' }), condition('script', { script: '$gameParty.size() > 1 && $gameSystem.isFormationEnabled()' })]);
+            // The Quests command stands where the stock menu puts it (after Formation). It is hidden by the game's own rule,
+            // and built only while that rule holds, so a project with no quests has no empty row in its menu.
+            const quests = this.questsShown(data);
+            if (quests) entries.push(['quests', action('scene', { scene: 'quest' }), null, condition('script', { script: this.QUESTS_SHOWN })]);
             entries.push(['options', action('scene', { scene: 'options' })]);
             if (on(5)) entries.push(['save', action('scene', { scene: 'save' }), condition('script', { script: '!DataManager.isEventTest() && $gameSystem.isSaveEnabled()' })]);
             entries.push(['gameEnd', action('scene', { scene: 'gameEnd' })]);
             let firstFocus = 0;
-            entries.forEach(([key, act, enabled], index) => {
-                const button = b.button(commands.id, this.term(system, key), PADDING, PADDING + LINE * index, inner, act,
-                    enabled ? { enabled } : {});
+            entries.forEach(([key, act, enabled, visible], index) => {
+                const button = b.button(commands.id, key === 'quests' ? this.QUESTS_LABEL : this.term(system, key), PADDING, PADDING + LINE * index, inner, act,
+                    Object.assign(enabled ? { enabled } : {}, visible ? { name: 'Quests', visible } : {}));
                 if (!firstFocus) firstFocus = button.id;
             });
             const gold = b.box('Gold', commandX, m.boxY + m.mainAreaTop + m.mainAreaHeight - goldHeight, COMMAND, goldHeight);
@@ -233,7 +291,8 @@
                 actorFields: ['portrait', 'name', 'class', 'level', 'hp', 'mp', 'exp', 'states']
             });
             const record = this.record('menu', 'Main Menu', b, { firstFocus });
-            record.menuCommandVersion = 2;
+            // 3 once the record has had its Quests button; at 2 it is added when the project first shows the command.
+            record.menuCommandVersion = quests ? 3 : 2;
             record.note = 'Baseline of the stock main menu. Bind it in Use As to replace the main / pause menu; the stock menu stays in use until this one is called or bound.';
             return record;
         },
@@ -338,7 +397,7 @@
                 action('close'), { name: 'Cancel' });
             const slots = b.list(mode === 'save' ? 'Save slots' : 'Load slots', 0, 'saveSlots', m.boxX, top,
                 listWidth, m.mainAreaHeight, {
-                    includeAutosave: mode === 'load' && system.optAutosave !== false,
+                    includeAutosave: mode === 'load',
                     rowText: '{name}  {playtime}', rowHeight: 72, contextName: 'selectedSave',
                     action: action(mode === 'save' ? 'saveSlot' : 'loadSlot')
                 });
@@ -504,7 +563,7 @@
             b.text(gold.id, '\\GOLD \\G', PADDING, PADDING, goldWidth - PADDING * 2, { name: 'Gold', align: 'right' });
             const bottom = m.boxY + m.boxHeight;
             const half = Math.floor(m.boxWidth / 2);
-            const goods = b.list(this.term(system, 'buy'), 0, 'shopGoods', m.boxX, help.bottom, half, bottom - help.bottom, {
+            const goods = b.list(this.termWord(system, 'buy'), 0, 'shopGoods', m.boxX, help.bottom, half, bottom - help.bottom, {
                 contextName: 'selectedGood', rowText: '\\I[{icon}]{name}  {price}', action: action('shopBuy')
             });
             const sellable = condition('script', { script: '!scene.isPurchaseOnly()' });
@@ -512,7 +571,7 @@
             const categories = b.list('Sell Categories', 0, 'itemCategories', m.boxX + half, help.bottom, m.boxWidth - half, categoryHeight, {
                 columns: 2, align: 'center', contextName: 'sellCategory', backFocus: goods.id, visible: sellable
             });
-            const sell = b.list(this.term(system, 'sell'), 0, 'shopSell', m.boxX + half, help.bottom + categoryHeight, m.boxWidth - half, bottom - help.bottom - categoryHeight, {
+            const sell = b.list(this.termWord(system, 'sell'), 0, 'shopSell', m.boxX + half, help.bottom + categoryHeight, m.boxWidth - half, bottom - help.bottom - categoryHeight, {
                 filterContext: 'sellCategory', contextName: 'selectedSell', backFocus: categories.id, visible: sellable, action: action('shopSell')
             });
             categories.action = action('focusNode', { id: sell.id });

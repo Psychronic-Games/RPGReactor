@@ -579,9 +579,10 @@
         // A guard raised just as the blow lands turns it aside whole.
         // (Kept for the whole blow once any target turned it aside: set anew for each target, a later one that did
         // not guard cleared it, and the attacker of an all-party skill never reeled.)
+        // A guarded blow is cut to GUARD_RATE, and further by the guard's own Guard Effect (armor that doubles it), as on the battle screen.
         const perfect = !!guarded && st.clock - st.player.guardAt <= A.PERFECT_GUARD && !!subject && subject.team !== target.team;
         if (perfect) A._perfect = true;
-        A._strike.damageRate = perfect ? 0.0001 : (run.rate > 0 ? run.rate : 1) * (guarded ? A.GUARD_RATE : 1) * taken;
+        A._strike.damageRate = perfect ? 0.0001 : (run.rate > 0 ? run.rate : 1) * (guarded ? A.GUARD_RATE / Math.max(0.01, (target && this.battler(target) && this.battler(target).grd) || 1) : 1) * taken;
         return A._strike;
     };
     A._strike = { damageRate: 1, hitRate: 1 };
@@ -1377,7 +1378,10 @@
         for (let i = 0; i < events.length; i++) {
             const event = events[i];
             if (!event || event._erased || (event.isThrough && event.isThrough()) || (event.isNormalPriority && !event.isNormalPriority())) continue;
-            if (fight && fight._active && fight.unitOfEvent(event.eventId())) continue;
+            // A unit is among the bodies already; a bystander is not (shots pass no test against it there), so
+            // it stands in the way here as any other event's model does.
+            const standing = fight && fight._active ? fight.unitOfEvent(event.eventId()) : null;
+            if (standing && standing.team !== "neutral") continue;
             const body = kept.list[kept.count] || (kept.list[kept.count] = { unit: null, character: null, at: 0, x: 0, z: 0, ground: 0, top: 0, tall: 0, wide: 0, round: false, r: 0,
                 halfX: 0, halfZ: 0, pad: 0, cos: 1, sin: 0, mask: null, hull: null, only: null, spec: null, dir: 0, reach: 0, base: 0 });
             body.tall = R.characterHeightTiles ? R.characterHeightTiles(event) || 1.6 : 1.6;
@@ -2501,11 +2505,27 @@
         if (p.hot[key] > 0 || !battler.canUse(item)) return false;
         const action = new Game_Action(battler);
         if (skill) action.setSkill(item.id); else action.setItem(item.id);
-        let targets, lobbed = false;
+        let targets, lobbed = false, aimed = false;
+        // No Scope: it lands on nobody and is used all the same, as in a Tactical battle; what it does is
+        // its common event. It needed an enemy in reach, and then landed on that enemy.
+        if (item.scope === 0) {
+            battler.useItem(item);
+            p.hot[key] = A.cooldownOf(item);
+            p.hotTotal = p.hotTotal || {};
+            p.hotTotal[key] = p.hot[key];
+            st.rev++;
+            action.applyGlobal();
+            return true;
+        }
         if (action.isForUser()) targets = [unit];
         else if (action.isForDeadFriend()) targets = A.fallenNear(this, unit, action);
-        else if (action.isForFriend()) targets = this.actionTargets(unit, action, unit);
+        else if (action.isForFriend() && !action.isForOpponent()) targets = this.actionTargets(unit, action, unit);
         else {
+            // A scope that reaches both sides (everyone, and Reactor's 15-22) goes to the opponent locked or under
+            // the crosshair when it is in reach. With none: one that mends goes to the unit's own side; any other to
+            // the nearest opponent in reach, as an attack does, and with none of those to its own side too, unless
+            // it names the enemies first ("One Enemy or Ally", "All Allies or All Enemies"), which then is not used.
+            const both = action.isForFriend(), mends = both && F.mends(action);
             let tactics = null;
             try { tactics = F.tactics ? F.tactics(battler, item) : null; } catch (error) { tactics = null; }
             const reach = Math.max(1.6, (tactics ? tactics.max : 4) * A.RANGE_SCALE);
@@ -2518,17 +2538,20 @@
             if (!within(target)) {
                 target = null;
                 let least = Infinity;
-                for (const other of this._units) {
+                if (!mends) for (const other of this._units) {
                     if (other.gone || !F.isSide(other.team, F.oppose(unit.team)) || !within(other)) continue;
                     const gap = A.gap(this, $gamePlayer, this.character(other));
                     if (gap < least) { least = gap; target = other; }
                 }
             }
-            if (!target) return false;
-            st.led = true;
-            $gamePlayer.turnTowardCharacter(this.character(target));
+            if (!target && (!both || !mends && action.isForAnyoneFocusOpponents())) return false;
+            if (target) {
+                st.led = true;
+                $gamePlayer.turnTowardCharacter(this.character(target));
+                aimed = true;
+            }
             // Of everyone it would land on, those it has a clear way to.
-            targets = this.actionTargets(unit, action, target).filter(other => other.team === unit.team || lobbed || A.blowClear(this, $gamePlayer, this.character(other)));
+            targets = this.actionTargets(unit, action, target || unit).filter(other => other.team === unit.team || lobbed || A.blowClear(this, $gamePlayer, this.character(other)));
         }
         if (!targets.length) return false;
         battler.useItem(item);
@@ -2536,7 +2559,7 @@
         p.hotTotal = p.hotTotal || {};
         p.hotTotal[key] = p.hot[key];
         st.rev++;
-        A.startRun(this, unit, action, targets, { aimed: !action.isForFriend() && !action.isForUser(), lobbed });
+        A.startRun(this, unit, action, targets, { aimed, lobbed });
         return true;
     };
 
@@ -2741,13 +2764,17 @@
     A.choose = function(fight, unit, battler, ai) {
         const action = fight.chooseAction(battler), item = action.item();
         ai.skillId = item ? item.id : battler.attackSkillId();
+        // A row naming an item (Enemy Items) is that item: kept with its number, or the strike played the
+        // skill of the same number, paid that skill's cost and never spent the item.
+        ai.isItem = !!item && typeof DataManager !== "undefined" && DataManager.isItem(item);
         let reach = 1;
         ai.lobbed = false;
         try {
             const tactics = F.tactics && item ? F.tactics(battler, item) : null;
             if (tactics) { reach = tactics.max || 1; ai.lobbed = tactics.los === false; }
         } catch (error) { reach = 1; }
-        const friendly = action.isForFriend() || action.isForUser();
+        // (A scope that reaches both sides is a friendly one when what it does is mend, and a blow otherwise.)
+        const friendly = action.isForUser() || (action.isForOpponent() ? action.isForFriend() && F.mends(action) : action.isForFriend());
         if (battler.isActor() && action.isAttack()) {
             const profile = A.profile(battler);
             ai.kind = profile.ranged ? "shot" : "melee";
@@ -2892,7 +2919,7 @@
                     return;
                 }
                 // Nobody to mend: it fights with its attack.
-                ai.skillId = battler.attackSkillId(); ai.kind = "melee"; ai.reach = 1.5;
+                ai.skillId = battler.attackSkillId(); ai.isItem = false; ai.kind = "melee"; ai.reach = 1.5;
             }
             const near = gap <= ai.reach && (ai.kind === "melee" ? A.levelGap(character, to) <= A.LEVEL_REACH : sees || !!ai.lobbed);
             walled = near && !A.wayClear(fight, ai, character, to);
@@ -2903,7 +2930,7 @@
                 ai.timer = ai.kind === "melee" ? 22 : 28;
                 const S = stage();
                 if (S && S.flash) S.flash(character, ai.kind === "melee" ? [255, 80, 60, 150] : [255, 200, 80, 150], ai.timer);
-                A.windupShow(fight, battler, character, ai.skillId, ai.timer);
+                if (!ai.isItem) A.windupShow(fight, battler, character, ai.skillId, ai.timer);
                 if (feed()) ReactorEvents.emit("fightWindup", { unitId: unit.id, targetId: target.id, frames: ai.timer });
                 return;
             }
@@ -3037,10 +3064,11 @@
         // (Nor at one who came over to its side while it wound up.)
         if (!target || !fight.isAlive(target) || target.team === unit.team) return;
         const to = fight.character(target);
-        const item = (typeof $dataSkills !== "undefined" && $dataSkills[ai.skillId]) || $dataSkills[battler.attackSkillId()];
+        const item = (ai.isItem && typeof $dataItems !== "undefined" && $dataItems[ai.skillId])
+            || (typeof $dataSkills !== "undefined" && $dataSkills[ai.skillId]) || $dataSkills[battler.attackSkillId()];
         if (!item || !battler.canUse(item)) return;
         const action = new Game_Action(battler);
-        action.setSkill(item.id);
+        if (DataManager.isItem(item)) action.setItem(item.id); else action.setSkill(item.id);
         battler.useItem(item);
         if (ai.kind === "shot") {
             // A bolt that flies toward where the target stands now: step aside and it passes.
@@ -3679,10 +3707,30 @@
             if (this.isInVehicle() && !this.vehicle().canMove()) return false;
             const unit = fight.playerUnit(), battler = unit && fight.battler(unit);
             if (!battler || !battler.isAlive() || !battler.canMove()) return false;
+            // Held by the stage (a blow playing on the player, the end of a swing's pose): no step is taken.
+            if (this._rrStage) return false;
             // A swing is stood for: the feet stay planted until it is through.
             if (fight._action && fight._action.player.swing) return false;
             return !A.isActing(fight, unit.id);
         };
+    }
+
+    // Formation from the pause menu changes who leads as the battle's own handover does: each actor keeps
+    // its own body, place and fall (`A.reseat`). The bare swap moved the living leader to where a fallen
+    // member lay and stood that member up, whole, where the leader had been.
+    if (typeof Game_Party !== "undefined" && Game_Party.prototype.swapOrder && !Game_Party.prototype.swapOrder.__rrAction) {
+        const reseat = A.reseat;
+        A.reseat = function(change) {
+            const was = A._reseating;
+            A._reseating = true;
+            try { return reseat.call(this, change); } finally { A._reseating = was; }
+        };
+        const swapOrder = Game_Party.prototype.swapOrder;
+        Game_Party.prototype.swapOrder = function(index1, index2) {
+            if (!A._reseating && live()) { A.reseat(() => swapOrder.call(this, index1, index2)); return; }
+            return swapOrder.call(this, index1, index2);
+        };
+        Game_Party.prototype.swapOrder.__rrAction = true;
     }
 
     if (typeof Scene_Map !== "undefined") {
@@ -3691,6 +3739,14 @@
         Scene_Map.prototype.isMapTouchOk = function() {
             if (live()) return false;
             return isMapTouchOk.call(this);
+        };
+        // Holding OK or the fire button is how the player fights, not a wish to hurry an event along: in a
+        // battle an event waits for (Battle Processing, a waiting Start Battle on Map) it ran the whole
+        // battle twice a frame.
+        const isFastForward = Scene_Map.prototype.isFastForward;
+        Scene_Map.prototype.isFastForward = function() {
+            if (live()) return false;
+            return isFastForward.call(this);
         };
         const isMenuCalled = Scene_Map.prototype.isMenuCalled;
         Scene_Map.prototype.isMenuCalled = function() {

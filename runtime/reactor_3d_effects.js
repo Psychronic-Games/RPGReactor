@@ -444,17 +444,25 @@ Reactor3D.playModelEffect = function(character, name) {
  * Wait for 3D command holds on this.
  */
 Reactor3D.modelAnimationsBusy = function(character) {
+    // A play that never ends on its own is not one to wait for: an animation that repeats (a fan, a
+    // monitor), a list that goes round, a pose that stays. Waiting on those held the full time limit.
+    const ends = entry => !!(entry && entry.name && !entry.repeat && !entry.loops && !entry.sequence);
+    const playing = holder => {
+        const action = holder && holder.action;
+        if (!action || !ends(action) || action.until === Infinity) return false;
+        const rule = (holder.rules || []).find(entry => entry.trigger === "action" && entry.name === action.name);
+        return !(rule && rule.repeat);
+    };
     if (character) {
         const key = this.modelInstanceKey(character);
         const queue = this._modelActions && this._modelActions[key];
-        if (Array.isArray(queue) && queue.some(entry => entry && entry.name)) return true;
-        const holder = this.modelHolderFor ? this.modelHolderFor(character) : null;
-        return !!(holder && holder.action);
+        if (Array.isArray(queue) && queue.some(ends)) return true;
+        return playing(this.modelHolderFor ? this.modelHolderFor(character) : null);
     }
     if (this._modelActions) {
         for (const key of Object.keys(this._modelActions)) {
             const queue = this._modelActions[key];
-            if (Array.isArray(queue) ? queue.some(entry => entry && entry.name) : !!queue) return true;
+            if (Array.isArray(queue) ? queue.some(ends) : !!queue) return true;
         }
     }
     const spriteset = typeof SceneManager !== "undefined" && SceneManager._scene
@@ -462,7 +470,7 @@ Reactor3D.modelAnimationsBusy = function(character) {
     const scene = spriteset && spriteset._reactor3d && spriteset._reactor3d.scene;
     if (scene && scene._modelInstances) {
         for (const holder of scene._modelInstances.values()) {
-            if (holder && holder.action) return true;
+            if (playing(holder)) return true;
         }
     }
     return false;
@@ -2184,6 +2192,11 @@ Reactor3D.registerPluginCommands = function() {
         const character = this.character ? this.character(target) : null;
         if (!character) return;
         const name = String((args && args.animation) || "");
+        // Nothing to animate (an event that shows no model, a character on a map drawn without
+        // one): the play would stay queued for ever and hold this wait, and every "last action"
+        // wait after it, to its time limit.
+        if (!Reactor3D.modelHolderFor(character)
+            && !(Reactor3D.characterModelSpec && Reactor3D.characterModelSpec(character))) return;
         Reactor3D.playModelAnimation(character, name);
         if (args && String(args.wait) === "true" && name && this.setWaitMode) {
             // The wait outlives the model's own async load: while the queued
@@ -2226,6 +2239,9 @@ Reactor3D.registerPluginCommands = function() {
                     if (key[0] === "e") delete Reactor3D._modelActions[key];
                 }
             }
+            // An effect asked for where no model could fire it (a 2D map, an event with no model) is
+            // not kept for the next map, where it would go off late and on another model.
+            Reactor3D._modelEffectQueue = {};
             return result;
         };
         Game_Map.prototype.setup.__reactorModelActions = true;

@@ -25,7 +25,7 @@
         125: 'Change Gold', 126: 'Change Items', 127: 'Change Weapons', 128: 'Change Armors', 201: 'Transfer Player',
         202: 'Set Vehicle Location', 203: 'Set Event Location', 231: 'Show Picture', 232: 'Move Picture', 285: 'Get Location Info',
         311: 'Change HP', 312: 'Change MP', 313: 'Change State', 314: 'Recover All', 315: 'Change EXP', 316: 'Change Level',
-        317: 'Change Parameter', 318: 'Change Skill', 326: 'Change TP', 331: 'Change Enemy HP', 332: 'Change Enemy MP',
+        205: 'Set Movement Route', 301: 'Battle Processing', 357: 'Plugin Command', 317: 'Change Parameter', 318: 'Change Skill', 326: 'Change TP', 331: 'Change Enemy HP', 332: 'Change Enemy MP',
         342: 'Change Enemy TP', 355: 'Script', 655: 'Script'
     };
 
@@ -40,6 +40,35 @@
     }
 
     /** The switches and variables one event command reads or sets: [[kind, id], ...]. */
+    /** A movement route's uses: Switch ON (27) and Switch OFF (28) by number, and what its Script steps (45) name. */
+    function routeRefs(route, out = []) {
+        for (const step of (route && Array.isArray(route.list) ? route.list : [])) {
+            if (!step) continue;
+            if (step.code === 27 || step.code === 28) out.push(['switch', Number(step.parameters && step.parameters[0])]);
+            else if (step.code === 45) scriptRefs(step.parameters && step.parameters[0], out);
+        }
+        return out;
+    }
+
+    /** The switches and variables Reactor's own commands name in their settings. */
+    function reactorRefs(name, args, out = []) {
+        const a = args && typeof args === 'object' ? args : {};
+        const id = value => Math.round(Number(value));
+        if (name === 'StartMapBattle' || name === 'ChangeBattleGoal') {
+            if (a.objective === 'switch') out.push(['switch', id(a.goalSwitchId)]);
+            if (a.objective === 'variable') out.push(['variable', id(a.goalVariableId)]);
+            if (name === 'StartMapBattle') out.push(['variable', id(a.resultVariable)]);
+        } else if (name === 'SpawnUnit') {
+            if (a.at === 'variables') { out.push(['variable', id(a.x)]); out.push(['variable', id(a.y)]); }
+        } else if (name === 'ScopedWait' || name === 'WaitForModelAnimation') {
+            if (a.mode === 'switch') out.push(['switch', id(a.switchId)]);
+            if (a.mode === 'variable') out.push(['variable', id(a.variableId)]);
+        } else if (name === 'CharacterCreation') {
+            out.push(['switch', id(a.switchId)]);
+        }
+        return out;
+    }
+
     function commandRefs(code, params) {
         const p = Array.isArray(params) ? params : [];
         const out = [];
@@ -56,14 +85,18 @@
                 else if (p[0] === 12) scriptRefs(p[1], out);
                 break;
             case 121: range('switch', p[0], p[1]); break;
-            case 122: range('variable', p[0], p[1]); if (p[3] === 1) v(p[4]); break;
+            case 122: range('variable', p[0], p[1]); if (p[3] === 1) v(p[4]); else if (p[3] === 4) scriptRefs(p[4], out); break;
             case 125: if (p[1] === 1) v(p[2]); break;
             case 126: case 127: case 128: if (p[2] === 1) v(p[3]); break;
             case 201: if (p[0] === 1) { v(p[1]); v(p[2]); v(p[3]); } break;
             case 202: if (p[1] === 1) { v(p[2]); v(p[3]); v(p[4]); } break;
             case 203: if (p[1] === 1) { v(p[2]); v(p[3]); } break;
+            // A movement route's Switch ON / OFF steps and its scripts (the game reads the route on the 205;
+            // its 505 rows only show it in the list).
+            case 205: routeRefs(p[1], out); break;
             case 231: case 232: if (p[3] === 1) { v(p[4]); v(p[5]); } break;
             case 285: v(p[0]); if (p[2] === 1) { v(p[3]); v(p[4]); } break;
+            case 301: if (p[0] === 1) v(p[1]); break;
             case 311: case 312: case 315: case 316: case 326:
                 if (p[0] === 1) v(p[1]);
                 if (p[3] === 1) v(p[4]);
@@ -72,6 +105,7 @@
             case 317: if (p[0] === 1) v(p[1]); if (p[4] === 1) v(p[5]); break;
             case 331: case 332: case 342: if (p[2] === 1) v(p[3]); break;
             case 355: case 655: scriptRefs(p[0], out); break;
+            case 357: if (p[0] === 'RPGReactor') reactorRefs(p[1], p[3], out); break;
         }
         return out.filter(([, id]) => Number.isInteger(id) && id > 0);
     }
@@ -133,6 +167,9 @@
                 if (c.switch1Valid) condition('switch', c.switch1Id);
                 if (c.switch2Valid) condition('switch', c.switch2Id);
                 if (c.variableValid) condition('variable', c.variableId);
+                // The page's own route (Autonomous Movement: Custom).
+                routeRefs(page.moveRoute).filter(([, id]) => Number.isInteger(id) && id > 0).forEach(([kind, id]) => index.add(kind, id,
+                    Object.assign({}, base, { what: 'route', key: `${source}|${event.id}|${pageIndex}|route${kind}${id}` })));
                 scanCommands(index, page.list, base);
             });
         }
@@ -210,7 +247,7 @@
         });
     }
 
-    const api = { commandRefs, scriptRefs, scan, collect, Index, COMMAND_NAMES, RANGE_LIMIT };
+    const api = { commandRefs, scriptRefs, routeRefs, reactorRefs, scan, collect, Index, COMMAND_NAMES, RANGE_LIMIT };
     root.RRSwitchVariableUses = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

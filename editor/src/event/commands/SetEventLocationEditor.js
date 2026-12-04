@@ -25,6 +25,14 @@ class SetEventLocationEditor {
     show(command, callback) {
         this.callback = callback;
 
+        // Every field starts from its default: the ones this command's own kind does not use kept
+        // the last edited command's values, and showed them when the kind was switched.
+        this.x = 0;
+        this.y = 0;
+        this.xVariable = 1;
+        this.yVariable = 1;
+        this.exchangeCharacterId = 1;
+        this.direction = 0;
         if (command && command.code === 203) {
             const params = command.parameters;
             this.characterId = params[0] !== undefined ? params[0] : -1;

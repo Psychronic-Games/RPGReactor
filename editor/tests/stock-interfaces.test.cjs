@@ -60,11 +60,15 @@ test('buttons carry the project terms and the stock command actions', () => {
     system.menuCommands = [true, false, true, true, true, true];
     const [title, menu, gameEnd] = Stock.build({ system });
     const buttons = record => record.nodes.filter(n => n.type === 'button');
-    assert.deepStrictEqual(buttons(menu).map(b => b.text), ['Inventory', 'Equip', 'Status', 'Formation', 'Options', 'Save', 'Game End']);
+    // Labels are Terms codes (the game and the preview resolve them when they draw), not words copied once.
+    const code = n => '\\TERM[command,' + n + ']';
+    const Editor = require('../src/database/DatabaseUserInterfaceEditor.js');
+    assert.deepStrictEqual(buttons(menu).map(b => b.text), [4, 6, 7, 8, 11, 9, 10].map(code));
+    assert.strictEqual(Editor.resolveTermCodes(buttons(menu)[0].text, system), 'Inventory');
     assert.deepStrictEqual(buttons(menu).map(b => b.action.type === 'scene' ? b.action.scene : b.action.type), ['item', 'personalEquip', 'personalStatus', 'formation', 'options', 'save', 'gameEnd']);
-    assert.strictEqual(buttons(menu).find(b => b.text === 'Inventory').enabled.script, '$gameParty.exists()');
-    assert.strictEqual(buttons(menu).find(b => b.text === 'Formation').enabled.script, '$gameParty.size() > 1 && $gameSystem.isFormationEnabled()');
-    assert.strictEqual(buttons(menu).find(b => b.text === 'Save').enabled.script, '!DataManager.isEventTest() && $gameSystem.isSaveEnabled()');
+    assert.strictEqual(buttons(menu).find(b => b.text === code(4)).enabled.script, '$gameParty.exists()');
+    assert.strictEqual(buttons(menu).find(b => b.text === code(8)).enabled.script, '$gameParty.size() > 1 && $gameSystem.isFormationEnabled()');
+    assert.strictEqual(buttons(menu).find(b => b.text === code(9)).enabled.script, '!DataManager.isEventTest() && $gameSystem.isSaveEnabled()');
     assert.strictEqual(menu.firstFocus, buttons(menu)[0].id);
     for (const button of buttons(menu)) assert.strictEqual(button.parent, menu.nodes.find(n => n.name === 'Commands').id);
     const [newGame, cont, options] = buttons(title);
@@ -76,7 +80,7 @@ test('buttons carry the project terms and the stock command actions', () => {
         [['title1', system.title1Name], ['title2', system.title2Name]].filter(([, file]) => file), 'the bindable title baseline carries the project title art');
     assert.strictEqual(title.cancel.type, 'none');
     assert.strictEqual(title.firstFocus, newGame.id, 'title focus follows the generated New Game id after optional art/title nodes');
-    assert.deepStrictEqual(buttons(gameEnd).map(b => [b.text, b.action.type]), [['To Title', 'gameEndToTitle'], ['Cancel', 'close']]);
+    assert.deepStrictEqual(buttons(gameEnd).map(b => [b.text, b.action.type]), [[code(21), 'gameEndToTitle'], [code(22), 'close']]);
 });
 
 test('Title baseline follows optDrawTitle and the stock 48px title draw baseline', () => {
@@ -88,7 +92,7 @@ test('Title baseline follows optDrawTitle and the stock 48px title draw baseline
     system.optDrawTitle = false;
     const hidden = Stock.build({ system })[0];
     assert.strictEqual(hidden.nodes.some(node => node.name === 'Game title'), false);
-    assert.strictEqual(hidden.firstFocus, hidden.nodes.find(node => node.type === 'button' && /New Game/i.test(node.text)).id);
+    assert.strictEqual(hidden.firstFocus, hidden.nodes.find(node => node.type === 'button' && node.text === '\\TERM[command,18]').id);
 });
 
 test('the Main Menu selects actors directly in a portrait-and-stats panel', () => {
@@ -154,7 +158,7 @@ test('missing system data falls back to MZ defaults without throwing', () => {
     assert.strictEqual(records.length, 18);
     const box = records[0].nodes.find(n => n.type === 'box');
     assert.deepStrictEqual([box.x, box.y], [(816 - 240) / 2, 624 - 132 - 96]);
-    assert.strictEqual(records[1].nodes.filter(n => n.type === 'button').map(b => b.text)[0], 'Item');
+    assert.strictEqual(records[1].nodes.filter(n => n.type === 'button').map(b => b.text)[0], '\\TERM[command,4]');
 });
 
 test('database seeds missing interfaces and preserves authored records on reload', async t => {

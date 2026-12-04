@@ -1972,6 +1972,9 @@
     const leave = function() {
         const p = player(), event = V.ridden();
         if (!event) return false;
+        // Not out of the craft in the middle of a dogfight: on foot the leader could not fight it, the rest of
+        // the party stayed aboard, and boarding again was refused, so the battle could not be won or left.
+        if (fightHere() && $gameFight._air) return false;
         const mount = p._rrMount;
         if (mount) return !mount.on;
         if (!p._rrDrive) p._rrDrive = { v: 0, steer: 0, yaw: event._rrYaw, vz: 0, pitch: 0, roll: 0, travel: 0, leave: "", rest: 0, foot: 0, grid: 0, dry: null };
@@ -2039,6 +2042,10 @@
         const p = player();
         if (!p || p._vehicleType !== "reactor") return false;
         if (!(options && options.instant)) return leave();
+        if (fightHere() && $gameFight._air) return false;
+        // Not at once from the air: the party and the craft were put straight on the ground below, on a roof
+        // or inside a building if that was under them. It lands first (the same command without "instant").
+        if (p._rrDrive && p._rrDrive.air > 0) return false;
         V.settle();
         if (p._vehicleType !== "reactor") return true;
         const event = V.ridden();
@@ -2734,6 +2741,9 @@
         });
         PluginManager.registerCommand("RPGReactor", "GetOffVehicle", function(args) {
             args = args || {};
+            // Aboard the boat, the ship or the airship (Get On boards those too): left as RPG Maker's own command leaves them.
+            const riding = player() && player()._vehicleType;
+            if (riding === "boat" || riding === "ship" || riding === "airship") { player().getOffVehicle(); return; }
             if (!V.getOff({ instant: flag(args.instant, false) })) return;
             if (flag(args.wait, true) && V.isBusy()) this.setWaitMode("reactorVehicle");
         });

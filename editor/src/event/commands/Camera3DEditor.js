@@ -111,9 +111,12 @@ class Camera3DEditor {
             ['player', this._t('cam3d.focus.player')],
             ['event', this._t('cam3d.focus.event')]
         ].map(([name, label]) => `<option value="${name}"${name === focus ? ' selected' : ''}>${escape(label)}</option>`).join('');
+        // A stored event this map does not have (a common event edited with another map open) stays
+        // its own choice: with no option for it, OK turned it into "This event".
         const eventOptions = [['0', this._t('cam3d.thisEvent')]]
             .concat(events.map(event => [String(event.id),
                 String(event.id).padStart(3, '0') + (event.name ? ': ' + event.name : '')]))
+            .concat(eventId !== '0' && !events.some(event => String(event.id) === eventId) ? [[eventId, String(eventId).padStart(3, '0')]] : [])
             .map(([id, label]) => `<option value="${id}"${id === eventId ? ' selected' : ''}>${escape(label)}</option>`).join('');
         modal.innerHTML = `
             <div class="rr-modal" style="width:min(460px,92vw);display:flex;flex-direction:column;">

@@ -269,6 +269,15 @@ Game_Interpreter.prototype.iterateActorIndex = function(param, callback) {
 };
 
 Game_Interpreter.prototype.iterateEnemyIndex = function(param, callback) {
+    // In a battle on the map $gameTroop holds every enemy of the battle, so a
+    // troop page's "#2" would be whoever is second among them all. While such
+    // a page runs, the battle answers with that troop's own member instead.
+    const own = typeof $gameFight !== "undefined" && $gameFight && typeof $gameFight.troopPageEnemies === "function"
+        ? $gameFight.troopPageEnemies(param) : null;
+    if (own) {
+        own.forEach(callback);
+        return;
+    }
     if (param < 0) {
         $gameTroop.members().forEach(callback);
     } else {
@@ -1434,6 +1443,8 @@ Game_Interpreter.prototype.command281 = function(params) {
 // Change Tileset
 Game_Interpreter.prototype.command282 = function(params) {
     const tileset = $dataTilesets[params[0]];
+    // A tileset since deleted from the Database: the command does nothing, where it stopped the game.
+    if (!tileset) return true;
     const allReady = tileset.tilesetNames
         .map(tilesetName => ImageManager.loadTileset(tilesetName))
         .every(bitmap => bitmap.isReady());

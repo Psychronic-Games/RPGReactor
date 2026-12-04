@@ -1888,6 +1888,8 @@ class DatabaseTroopEditor {
             this.commandPicker = new EventCommandPicker();
         }
 
+        // A troop's page: the commands that only act on the map are left out of the picker.
+        this.commandPicker.fixedContext = 'troop';
         this.commandPicker.show((command) => {
             if (!isCurrent()) return;
             const ECL = this._eventCommandListClass();
@@ -2267,23 +2269,17 @@ class DatabaseTroopEditor {
         }
 
         if (cmd.code === 111) {
-            const { branches, endIndex } = ECL.collectBranchStructure(page.list, idx, [411], 412, true);
-            const thenBody = branches[0].body;
+            // The exit check of a made loop belongs to its loop: opened as a condition, an edit broke the loop.
+            if (ECL.isMadeLoopCheck(page.list, idx)) return;
+            const { branches } = ECL.collectBranchStructure(page.list, idx, [411], 412, true);
             const elseBranch = branches.find(branch => branch.marker?.code === 411);
-            const elseBody = elseBranch ? elseBranch.body : null;
             this.getCommandEditor('conditionalBranch', ConditionalBranchEditor).show(cmd, commands => {
                 if (!isCurrent()) return;
                 if (!commands?.length) return;
-                page.list.splice(idx, endIndex - idx + 1);
-                ECL.rebaseInsertIndent(commands, cmd.indent || 0);
-                let insertAt = idx;
-                for (const command of commands) {
-                    page.list.splice(insertAt++, 0, command);
-                    const body = command.code === 111 ? thenBody : command.code === 411 ? elseBody : null;
-                    if (body) for (const nested of body) page.list.splice(insertAt++, 0, nested);
-                }
+                // The map editor's own replace: bodies kept under their markers, an added Else given its empty row.
+                ECL.replaceConditionalBranch(page.list, idx, commands);
                 refresh();
-            }, { hasElse: !!elseBranch, troop: this.currentTroop });
+            }, { hasElse: !!elseBranch, troop: this.currentTroop, beforeStore: commands => ECL.confirmLostElse(page.list, idx, commands) });
             return;
         }
 
@@ -2770,12 +2766,18 @@ class DatabaseTroopEditor {
         const enemies = this.databaseManager.getEnemies();
         const actors = this.databaseManager.getActors();
 
-        const memberOpts = members.map((m, i) => {
+        // An enemy place the troop no longer has, or an actor no longer in the Database, stays its own
+        // choice: with none for it, OK on any other change moved the condition to the first one.
+        const missing = tt('Missing');
+        const enemyAt = Number.isInteger(c.enemyIndex) ? c.enemyIndex : 0;
+        const memberOpts = (enemyAt >= 0 && enemyAt < members.length ? ''
+            : `<option value="${enemyAt}" selected>#${enemyAt + 1} (${this.escapeHTML(missing)})</option>`) + members.map((m, i) => {
             const en = enemies.find(e => e && e.id === m.enemyId);
             return `<option value="${i}" ${i === c.enemyIndex ? 'selected' : ''}>#${i + 1} ${this.escapeHTML(en ? en.name : '?')}</option>`;
         }).join('');
 
-        const actorOpts = actors.map(a =>
+        const actorOpts = (!(c.actorId > 0) || actors.some(a => a && a.id === c.actorId) ? ''
+            : `<option value="${c.actorId}" selected>#${c.actorId} (${this.escapeHTML(missing)})</option>`) + actors.map(a =>
             `<option value="${a.id}" ${a.id === c.actorId ? 'selected' : ''}>#${a.id} ${this.escapeHTML(a.name)}</option>`
         ).join('');
 
@@ -2876,6 +2878,10 @@ class DatabaseTroopEditor {
                 switchId: parseInt(document.getElementById('cond-switchId').value) || 1
             };
             this.persistTroop();
+            // A switch past the maximum never turns on in the game: the higher maximum is offered.
+            if (page.conditions.switchValid && typeof SwitchVariablePicker !== 'undefined') {
+                SwitchVariablePicker.offerMaximum('switch', page.conditions.switchId, this.databaseManager, this.projectManager);
+            }
             this.renderBattlePageContent();
             close();
         }));

@@ -427,7 +427,15 @@ class RRMotionEditor {
     /** The motion as the pose rules it saves as, one per part. */
     rulesOf(motion, name = motion.name, trigger = motion.trigger) {
         const period = Math.max(1, Math.round(motion.frames / 2));
-        return motion.tracks.map(track => {
+        // A rule reaches its part by its whole name where another part's name starts the same way (the page's
+        // needsExact: "part-1" beside "part-10"), and by the start of the name otherwise, as the card saves it.
+        const host = this.host;
+        const reach = rule => {
+            if (!host || typeof host._exactFor !== 'function') return rule;
+            if (host._exactFor(rule.part)) rule.exact = true; else delete rule.exact;
+            return rule;
+        };
+        return motion.tracks.map(track => reach((() => {
             if (track.other) return Object.assign(JSON.parse(JSON.stringify(track.other)), { name, trigger });
             const rule = Object.assign(JSON.parse(JSON.stringify(track.extra || {})), { name, part: track.part, type: 'pose', trigger, period });
             const size = k => { const resize = RRMotionEditor.size((RRMotionEditor.size(k.resize) || []).map(v => Math.round(v * 1000) / 1000)); return resize ? { resize } : {}; };
@@ -436,7 +444,7 @@ class RRMotionEditor {
             // An on-demand motion repeats until stopped; a jump's replays through a long fall instead of holding.
             if (motion.repeat && (trigger === 'action' || trigger === 'jumping')) rule.repeat = true;
             return rule;
-        });
+        })()));
     }
 
     /** Write the motion back into the model's rules and save. */

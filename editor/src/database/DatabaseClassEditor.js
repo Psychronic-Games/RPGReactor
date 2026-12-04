@@ -76,6 +76,14 @@ class DatabaseClassEditor {
                 <div class="form-row">
                     <label class="database-field-label">${tt('EXP Curve:')}</label>
                 </div>
+                ${DatabaseClassEditor.hasExpTable(classEntry) ? `
+                <div class="form-row exp-curve-trigger database-class-exp-table" data-class-id="${classEntry.id}"
+                     style="cursor: pointer; padding: 8px; border: 1px solid transparent; border-radius: 4px;"
+                     onmouseover="this.style.borderColor='var(--color-accent-bright)'; this.style.background='var(--color-bg-base)';"
+                     onmouseout="this.style.borderColor='transparent'; this.style.background='transparent';"
+                     title="${tt('Click to edit EXP curve')}">
+                    <div class="database-field-value" style="width: 100%; padding: 6px;">${tt('This class uses its own EXP table, brought in with the imported project.')}</div>
+                </div>` : `
                 <div class="form-row exp-curve-trigger database-class-exp-grid" data-class-id="${classEntry.id}"
                      style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; cursor: pointer; padding: 8px; border: 1px solid transparent; border-radius: 4px;"
                      onmouseover="this.style.borderColor='var(--color-accent-bright)'; this.style.background='var(--color-bg-base)';"
@@ -101,7 +109,7 @@ class DatabaseClassEditor {
                         <div class="database-field-value database-field-value-small exp-accelB-display"
                              style="width: 100%; text-align: center; padding: 6px;">${classEntry.expParams ? classEntry.expParams[3] : 30}</div>
                     </div>
-                </div>
+                </div>`}
             </div>
         `;
         return section;
@@ -1147,7 +1155,11 @@ class DatabaseClassEditor {
             ? { level: existing.level, skillId: existing.skillId, note: existing.note || '' }
             : { level: 1, skillId: firstSkill?.id || 1, note: '' };
         const skills = this.databaseManager.getSkills() || [];
-        const skillOptions = skills.filter(skill => skill && skill.id > 0).map(skill =>
+        // A skill that is no longer in the list is shown as missing: with no choice for it, OK changed
+        // the row to the first skill even when only the level was edited.
+        const skillOptions = (skills.some(skill => skill && skill.id === draft.skillId) ? ''
+            : `<option value="${Number(draft.skillId) || 0}" selected>#${Number(draft.skillId) || 0} (${tt('Missing')})</option>`)
+            + skills.filter(skill => skill && skill.id > 0).map(skill =>
             `<option value="${skill.id}" ${skill.id === draft.skillId ? 'selected' : ''}>#${skill.id} ${rrEscapeHtml(skill.name || '')}</option>`
         ).join('');
 
@@ -1568,7 +1580,7 @@ class DatabaseClassEditor {
         const newTrait = result.row;
 
         // After the selected row, or at the end with none selected: the same on every page with a trait table.
-        DatabaseRowClipboard.insertPasted(classEntry.traits, traitIndex, newTrait);
+        this._changeTraits(newTrait, () => DatabaseRowClipboard.insertPasted(classEntry.traits, traitIndex, newTrait));
 
         this.databaseManager.updateClass(classEntry.id, classEntry);
         this.refreshClassDetail(classEntry);
@@ -1577,9 +1589,19 @@ class DatabaseClassEditor {
     deleteTrait(classEntry, traitIndex) {
         if (traitIndex === null) return;
 
-        classEntry.traits.splice(traitIndex, 1);
+        this._changeTraits(classEntry.traits[traitIndex], () => classEntry.traits.splice(traitIndex, 1));
         this.databaseManager.updateClass(classEntry.id, classEntry);
         this.refreshClassDetail(classEntry);
+    }
+
+    /**
+     * Change the class's traits. A Slot Type pasted or deleted can give every actor and vehicle of the
+     * class other slots: their starting equipment (kept by slot position) moves with them in the same edit.
+     */
+    _changeTraits(trait, change) {
+        const slots = typeof RREquipSlots !== 'undefined' ? RREquipSlots : null, data = this.databaseManager?.data;
+        if (trait?.code === 55 && slots?.changeSlots && data) slots.changeSlots(data, change);
+        else change();
     }
 
 
@@ -1638,6 +1660,9 @@ class DatabaseClassEditor {
         }
 
         let params = [...classEntry.expParams];
+        // An imported class (RPG Maker 2000, 2003, XP, VX) levels by its own table, which the game reads in
+        // place of the formula. The dialog's copy: "Use the formula instead" drops it here, OK on the class.
+        let table = DatabaseClassEditor.hasExpTable(classEntry) ? classEntry.expTable : null;
         let activeTab = 'nextLevel';
         const targetLevel = this._targetLevelFor(classEntry);
 
@@ -1751,7 +1776,32 @@ class DatabaseClassEditor {
         controls.appendChild(createSliderControl(tt('Base Value'), params[0], 0, 5, 100));
         controls.appendChild(createSliderControl(tt('Extra Value'), params[1], 1, 0, 100));
         controls.appendChild(createSliderControl(tt('Acceleration A'), params[2], 2, 0, 100));
-        controls.appendChild(createSliderControl(tt('Acceleration B'), params[3], 3, 0, 100));
+        controls.appendChild(createSliderControl(tt('Acceleration B'), params[3], 3, 1, 100));
+
+        // With a table the four numbers are not what the game uses: greyed, with the reason above them.
+        const tableNote = document.createElement('div');
+        tableNote.className = 'exp-table-note';
+        tableNote.style.cssText = 'display: flex; align-items: center; gap: 12px; margin-bottom: 12px;';
+        tableNote.innerHTML = `
+            <span style="flex: 1; min-width: 0; color: var(--color-text-strong); font-size: 13px;">${tt('This class uses its own EXP table, brought in with the imported project.')}</span>
+            <button type="button" class="rr-btn-chip exp-use-formula" style="flex: 0 0 auto; white-space: nowrap;">${tt('Use the formula instead')}</button>
+        `;
+        controls.insertBefore(tableNote, controls.firstChild);
+        const syncTableState = () => {
+            tableNote.style.display = table ? 'flex' : 'none';
+            controls.querySelectorAll('.exp-slider, .exp-number').forEach(input => {
+                input.disabled = !!table;
+                input.style.opacity = table ? '0.45' : '';
+                input.style.cursor = table ? 'not-allowed' : (input.type === 'range' ? 'pointer' : '');
+                input.title = table ? tt('This class uses its own EXP table, brought in with the imported project.') : '';
+            });
+        };
+        tableNote.querySelector('.exp-use-formula').addEventListener('click', () => {
+            table = null;
+            syncTableState();
+            scheduleTabDisplay();
+        });
+        syncTableState();
 
         // Footer with buttons
         const footer = document.createElement('div');
@@ -1762,7 +1812,7 @@ class DatabaseClassEditor {
         `;
 
         const calculateTotalExp = (level, basis, extra, accelA, accelB) => {
-            return globalThis.rrExpForLevel([basis, extra, accelA, accelB], level);
+            return DatabaseClassEditor.expTotalFor([basis, extra, accelA, accelB], table, level);
         };
 
         // Update table and graph display
@@ -1991,7 +2041,7 @@ class DatabaseClassEditor {
         header.querySelector('.close-btn').addEventListener('click', closeExpModal);
         footer.querySelector('.cancel-btn').addEventListener('click', closeExpModal);
         footer.querySelector('.ok-btn').addEventListener('click', () => {
-            classEntry.expParams = [...params];
+            DatabaseClassEditor.storeExpCurve(classEntry, params, table);
             this.databaseManager.updateClass(classEntry.id, classEntry);
             this.refreshClassDetail(classEntry);
             closeExpModal();
@@ -2010,6 +2060,27 @@ class DatabaseClassEditor {
         syncInputs();
     }
 }
+
+/**
+ * Whether the class levels by a table of its own (classes imported from RPG Maker 2000, 2003, XP and VX).
+ * The page then says so where it shows the four formula numbers, which the game does not use for it.
+ */
+DatabaseClassEditor.hasExpTable = classEntry => !!classEntry && Array.isArray(classEntry.expTable);
+
+/**
+ * The total EXP that reaches `level`, as the game answers it (Game_Actor.expForLevel): the table's
+ * number where the table has one for that level, the formula's otherwise. `table` null: the formula.
+ */
+DatabaseClassEditor.expTotalFor = (params, table, level) => (Array.isArray(table) && table[level] !== undefined
+    ? Number(table[level]) || 0
+    : globalThis.rrExpForLevel(params, level));
+
+/** OK in the EXP Curve dialog: the four numbers, and the table only while the dialog still had one. */
+DatabaseClassEditor.storeExpCurve = (classEntry, params, table) => {
+    classEntry.expParams = [...params];
+    if (!Array.isArray(table)) delete classEntry.expTable;
+    return classEntry;
+};
 
 // The editor's ceiling for a parameter curve value (see _paramValueLimit).
 DatabaseClassEditor.PARAM_VALUE_LIMIT = 9999999;

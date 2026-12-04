@@ -123,6 +123,18 @@
     ReactorSteam.load = function() {
         if (ReactorSteam._loading) return;
         ReactorSteam._loading = true;
+        // Under NW.js the file is looked for first: a project that never set up Steam has none, and a
+        // request for it put a red "Failed to load resource" in the console of every playtest.
+        if (typeof Utils !== "undefined" && Utils.isNwjs && Utils.isNwjs() && typeof require === "function") {
+            let raw = null;
+            try {
+                const fs = require("fs"), path = require("path");
+                const file = path.join(path.dirname(process.mainModule.filename), ReactorSteam.DATA_URL);
+                if (fs.existsSync(file)) raw = JSON.parse(fs.readFileSync(file, "utf8"));
+            } catch (error) { raw = null; }
+            ReactorSteam.start(ReactorSteam.settings(raw));
+            return;
+        }
         const xhr = new XMLHttpRequest();
         xhr.open("GET", ReactorSteam.DATA_URL);
         xhr.overrideMimeType("application/json");

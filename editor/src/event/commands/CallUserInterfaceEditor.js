@@ -13,30 +13,47 @@ class CallUserInterfaceEditor {
         return window.I18n ? window.I18n.tText(text) : text;
     }
 
-    /** Every authored interface as [id, label]. */
-    interfaces() {
+    /**
+     * Whether the game can open a record as a screen: a full-screen scene, or a
+     * map overlay. A battle HUD, a Flight HUD or a Victory record is pushed as
+     * a scene all the same and shows an empty blurred screen, or closes at once.
+     */
+    static isCallable(entry) {
+        const mode = entry && entry.mode === 'fight' ? 'tactical' : entry && entry.mode;
+        return !['battle', 'tactical', 'action', 'firstPerson', 'flight', 'victory'].includes(mode);
+    }
+
+    /**
+     * The interfaces the command can open as [id, label]. The one a command
+     * already names is kept as its own choice when it is something else (in
+     * brackets) or gone (Missing), so opening the dialog changes nothing.
+     */
+    static options(list, current, missing = '(Missing)') {
+        const options = [];
+        const label = entry => String(entry.id).padStart(4, '0') + (entry.name ? ': ' + entry.name : '');
+        const entries = (Array.isArray(list) ? list : []).filter(entry => entry && typeof entry === 'object' && Number(entry.id) > 0);
+        for (const entry of entries) {
+            if (CallUserInterfaceEditor.isCallable(entry)) options.push([String(Number(entry.id)), label(entry)]);
+        }
+        if (current && !options.some(([value]) => value === current)) {
+            const entry = entries.find(other => String(Number(other.id)) === current);
+            options.unshift([current, entry ? '(' + label(entry) + ')' : String(current).padStart(4, '0') + ': ' + missing]);
+        }
+        return options;
+    }
+
+    /** The interfaces offered, with the command's own (`current`) kept. */
+    interfaces(current = '') {
         const manager = this.databaseManager
             || (window.reactor && window.reactor.databaseManager) || null;
         const list = manager && manager.getUserInterfaces ? manager.getUserInterfaces() : [];
-        const options = [];
-        for (const entry of Array.isArray(list) ? list : []) {
-            if (!entry || typeof entry !== 'object') continue;
-            const id = Number(entry.id) || 0;
-            if (id <= 0) continue;
-            options.push([String(id), String(id).padStart(4, '0') + (entry.name ? ': ' + entry.name : '')]);
-        }
-        return options;
+        return CallUserInterfaceEditor.options(list, current, this._t('(Missing)'));
     }
 
     show(command, callback) {
         const args = (command && command.parameters && command.parameters[3]) || {};
         const current = String(args.interfaceId != null ? args.interfaceId : '');
-        const options = this.interfaces();
-        if (current && !options.some(([value]) => value === current)) {
-            // Keep a reference to a deleted record visible rather than
-            // silently retargeting the command.
-            options.unshift([current, String(current).padStart(4, '0') + ': ' + this._t('(Missing)')]);
-        }
+        const options = this.interfaces(current);
         const selected = current || (options.length ? options[0][0] : '');
 
         const modal = document.createElement('div');

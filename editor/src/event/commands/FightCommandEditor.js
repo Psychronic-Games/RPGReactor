@@ -371,6 +371,7 @@ class FightCommandEditor {
                 team: FightCommandEditor.SIDES.some(([side]) => side === args.team) ? args.team : (record === 'actor' ? 'ally' : 'enemy'),
                 at,
                 tileX: tile ? Math.max(0, int(args.x)) : null, tileY: tile ? Math.max(0, int(args.y)) : null,
+                height: at === 'cell' && !fresh ? FightCommandEditor.heightOf(args.height) : '',
                 varX: at === 'variables' ? Math.max(0, int(args.x)) : 0, varY: at === 'variables' ? Math.max(0, int(args.y)) : 0,
                 eventId: int(args.eventId) < 0 ? -1 : Math.max(0, int(args.eventId)),
                 direction,
@@ -497,11 +498,31 @@ class FightCommandEditor {
         return form;
     }
 
-    /** A tile picked on the map, written into a Spawn Unit form: the tile, and the facing when the pick turned the unit. */
+    /**
+     * The floor a Spawn Unit stands on, as the game reads it (`height`): the
+     * height of the place to stand, in tiles over the map's zero, to two
+     * decimals; '' for none, which is the tile's own ground.
+     */
+    static heightOf(value) {
+        if (value === undefined || value === null || String(value).trim() === '') return '';
+        const height = Number(value);
+        return Number.isFinite(height) ? Math.round(height * 100) / 100 : '';
+    }
+
+    /**
+     * A tile picked on the map, written into a Spawn Unit form: the tile, and
+     * the facing when the pick turned the unit. A pick that names a floor
+     * (`height`; `z` 0 says it is the tile's own ground) sets the height; one
+     * that names none keeps the height typed for that same tile and clears it
+     * on another tile.
+     */
     static picked(form, tile) {
         if (!tile) return form;
-        form.tileX = Math.max(0, Math.floor(Number(tile.x) || 0));
-        form.tileY = Math.max(0, Math.floor(Number(tile.y) || 0));
+        const x = Math.max(0, Math.floor(Number(tile.x) || 0)), y = Math.max(0, Math.floor(Number(tile.y) || 0));
+        if (tile.height !== undefined && tile.height !== null) form.height = Number(tile.z) === 0 ? '' : FightCommandEditor.heightOf(tile.height);
+        else if (x !== form.tileX || y !== form.tileY) form.height = '';
+        form.tileX = x;
+        form.tileY = y;
         if ([2, 4, 6, 8].includes(Number(tile.direction))) form.direction = Number(tile.direction);
         return form;
     }
@@ -590,6 +611,10 @@ class FightCommandEditor {
             if (form.at === 'event') built.eventId = int(form.eventId);
             else if (form.at === 'variables') { built.x = Math.max(0, int(form.varX)); built.y = Math.max(0, int(form.varY)); }
             else { built.x = Math.max(0, int(form.tileX)); built.y = Math.max(0, int(form.tileY)); }
+            // The floor is a tile's: written when one is set, left out on the ground and for the other places.
+            const height = form.at === 'cell' ? FightCommandEditor.heightOf(form.height) : '';
+            if (height !== '') built.height = height;
+            else delete built.height;
             // A facing is written when one is chosen; with none, what was stored (or nothing) stays.
             if ([2, 4, 6, 8].includes(int(form.direction))) built.direction = int(form.direction);
             else if ([2, 4, 6, 8].includes(int(before.direction))) delete built.direction;
@@ -713,6 +738,7 @@ class FightCommandEditor {
             } else {
                 const facing = F.FACING_LINES.find(([direction]) => direction === int(args.direction));
                 line = facing ? t(facing[1], { unit, x: int(args.x), y: int(args.y) }) : t('{unit} at ({x}, {y})', { unit, x: int(args.x), y: int(args.y) });
+                if (F.heightOf(args.height) !== '') line += ' · ' + t('Height') + ': ' + F.heightOf(args.height);
             }
             return bool(args.stay) ? line + ' · ' + t('stays after the battle') : line;
         }
@@ -723,7 +749,7 @@ class FightCommandEditor {
         if (name === 'ChangeBattleMode') {
             const scope = args.scope === 'map' || args.scope === 'next' ? args.scope : 'game';
             if (!F.isMode(args.mode)) {
-                return t(scope === 'map' ? "This map goes back to the game's own mode" : scope === 'next' ? 'The next battle goes back to its own mode' : 'The game goes back to its own mode');
+                return t(scope === 'map' ? 'This map goes back to its own mode' : scope === 'next' ? 'The next battle goes back to its own mode' : 'The game goes back to its own mode');
             }
             const mode = modeName(args.mode);
             return t(scope === 'map' ? '{mode} for this map' : scope === 'next' ? '{mode} for the next battle' : '{mode} for the whole game', { mode });
@@ -826,7 +852,8 @@ class FightCommandEditor {
             body += row(t('Who'), `<select class="fc-who database-field-value">${records()}</select>`);
             body += row(t('Side'), select('team', tr([['enemy', 'Enemy'], ['ally', 'Ally'], ['neutral', 'Bystander']]), form.team));
             body += row(t('Where'), `<div class="fc-stack">`
-                + where('cell', t('On a tile'), `<span class="fc-tile"></span><button type="button" class="fc-pick-tile rr-btn-browse">${esc(t('Pick on the map…'))}</button>`)
+                + where('cell', t('On a tile'), `<span class="fc-tile"></span><button type="button" class="fc-pick-tile rr-btn-browse">${esc(t('Pick on the map…'))}</button>`
+                    + `<span class="fc-words">${esc(t('Height (tiles):'))}</span><input type="text" inputmode="decimal" class="fc-height fc-number database-field-value" value="${esc(form.height)}" maxlength="8">`)
                 + where('event', t('Next to'), select('eventId', F.eventChoices(context, { self: true, player: true, stored: form.eventId }), form.eventId))
                 + where('variables', t('At the tile in variables'), `<span class="fc-words">X</span>${picker('varX', 'variable', form.varX)}<span class="fc-words">Y</span>${picker('varY', 'variable', form.varY)}`)
                 + '</div>');
@@ -975,6 +1002,8 @@ class FightCommandEditor {
                 const [record, id] = String($('who').value).split(':');
                 const picked = await this.pickTile(modal, { unit: { team: $('team').value, record, id: Number(id) || 0 }, x: form.tileX, y: form.tileY, direction: form.direction }, context);
                 F.picked(form, picked);
+                // The form follows its controls: the height the pick left is written into its field.
+                $('height').value = form.height;
                 refresh();
             });
         }

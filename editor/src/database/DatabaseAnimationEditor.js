@@ -1961,7 +1961,9 @@ class DatabaseAnimationEditor {
             if (timing.se) {
                 animation.soundTimings.push({ frame: timing.frame, se: timing.se });
             }
-            if (timing.flashColor) {
+            // A timing whose flash is "None" carries a colour all the same (the older format stores white):
+            // it adds no flash here, where it became a flash of the target.
+            if (timing.flashColor && timing.flashScope !== 0) {
                 const entry = { frame: timing.frame, color: timing.flashColor, duration: timing.flashDuration || 0 };
                 // Target is the stock meaning; Screen and Hide Target ride
                 // along as a scope the runtime honours.
@@ -2664,7 +2666,7 @@ class DatabaseAnimationEditor {
             const newPattern = clamp(intOr('cell-pattern', pattern), -1, 199);
             const newX = intOr('cell-x', 0);
             const newY = intOr('cell-y', 0);
-            const newScale = clamp(intOr('cell-scale', 100), 1, 1000);
+            const newScale = clamp(intOr('cell-scale', 100), 0, 1000); // 0 is a hidden cell
             const newRotation = clamp(intOr('cell-rotation', 0), -360, 360);
             const newMirror = parseInt(document.querySelector('input[name="cell-mirror"]:checked').value);
             const newOpacity = clamp(intOr('cell-opacity', 255), 0, 255);
@@ -4452,7 +4454,8 @@ class DatabaseAnimationEditor {
             for (const timing of animation.flashTimings || []) {
                 if (timing?.frame === currentFrame) {
                     editorSelf._firePreviewFlashTiming({
-                        flashScope: 1,
+                        // Screen (2) and Hide Target (3) as the game plays them; anything else is the target.
+                        flashScope: timing.scope === 2 || timing.scope === 3 ? timing.scope : 1,
                         flashColor: timing.color,
                         flashDuration: timing.duration
                     }, 1);

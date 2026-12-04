@@ -26,7 +26,7 @@ class SetWeatherEffectEditor {
             this.weatherType = params[0] !== undefined ? params[0] : 'none';
             this.power = params[1] !== undefined ? params[1] : 5;
             this.duration = params[2] !== undefined ? params[2] : 60;
-            this.wait = params[3] !== undefined ? params[3] : true;
+            this.wait = !!params[3];
         } else {
             this.weatherType = 'none';
             this.power = 5;

@@ -1079,6 +1079,17 @@ class SetMovementRouteEditor {
             return;
         }
 
+        if (step && step.op === 'height') {
+            this._dlgHeight(step, (z) => {
+                this.moveRoute.list[index].parameters = SetMovementRouteEditor.routeCommand('height', z).parameters;
+                this.refreshCommandList();
+            });
+            return;
+        }
+        // Any other step the editor made (Rise, Descend, Mirror ON and the like) has nothing to set:
+        // the Script box showed its generated text, and an edit there turned the step into a script.
+        if (step) return;
+
         this._openParamDialog(cmd.code, cmd.parameters, (params) => {
             this.moveRoute.list[index].parameters = params;
             this.refreshCommandList();

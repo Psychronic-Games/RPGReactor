@@ -108,8 +108,11 @@ class DatabaseCommonEventEditor {
         switchInput.id = 'common-event-switch-input';
         switchInput.className = 'database-field-value';
         switchInput.setAttribute('data-field', 'switchId');
-        switchInput.min = 1;
-        switchInput.value = this.currentEvent.switchId || 1;
+        // 0 is "no switch": the game runs such an event whatever the switches say (imported projects have
+        // them). It was shown as switch 1, and could not be chosen.
+        switchInput.min = 0;
+        switchInput.value = Number.isInteger(this.currentEvent.switchId) ? this.currentEvent.switchId : 1;
+        switchInput.title = tt('0: no switch, the event always runs.');
         switchInput.style.cssText = `width: 80px; ${this.currentEvent.trigger > 0 ? '' : 'display: none;'}`;
         triggerRow.appendChild(switchInput);
 
@@ -592,6 +595,17 @@ class DatabaseCommonEventEditor {
                 357: ['pluginCommand', PluginCommandEditor],
             };
 
+            // Set Movement Route goes in with a row for each step, as the map editor and this page's own
+            // edit write them: alone, the route had no step rows in the list until it was edited once.
+            if (code === 205) {
+                this.getEditor('setMovementRoute', SetMovementRouteEditor).show(null, (route) => {
+                    if (!isCurrent() || !route) return;
+                    const steps = (route.parameters?.[1]?.list || []).filter(step => step && step.code !== 0);
+                    insertAndRefresh([route, ...steps.map(step => ({ code: 505, indent: route.indent || 0, parameters: [step] }))]);
+                });
+                return;
+            }
+
             if (simpleEditorMap[code]) {
                 const [name, EditorClass] = simpleEditorMap[code];
                 const editor = this.getEditor(name, EditorClass);
@@ -712,12 +726,14 @@ class DatabaseCommonEventEditor {
             // the map, and nothing here says which. Offer the battle codes: one
             // that resolves to nothing outside battle costs less than one an
             // author needs and cannot find.
-            editor.show({ boxes: run.boxes, inBattle: true }, (commands) => {
+            // The run is replaced from its first box, whichever box was opened (collectRun walks back to
+            // it): from the opened one, a later box doubled the first and took the commands after the run.
+            editor.show({ boxes: run.boxes, inBattle: true, activeIndex: run.activeIndex }, (commands) => {
                 if (!isCurrent()) return;
                 if (commands && commands.length > 0) {
-                    event.list.splice(idx, run.count);
+                    event.list.splice(run.startIndex, run.count);
                     ECL.rebaseInsertIndent(commands, command.indent || 0);
-                    commands.forEach((cmd, i) => event.list.splice(idx + i, 0, cmd));
+                    commands.forEach((cmd, i) => event.list.splice(run.startIndex + i, 0, cmd));
                     refreshList();
                 }
             });
@@ -797,32 +813,20 @@ class DatabaseCommonEventEditor {
             // "else" body stays bound to its 411 marker, and the editor's
             // Else checkbox mirrors the current shape. The modal is
             // app-modal, so the list can't change underneath it.
-            const { branches, endIndex } = ECL.collectBranchStructure(
-                event.list, idx, [411], 412, true);
-            const thenBody = branches[0].body;
+            // The exit check of a made loop belongs to its loop: opened as a condition, an edit broke the loop.
+            if (ECL.isMadeLoopCheck(event.list, idx)) return;
+            const { branches } = ECL.collectBranchStructure(event.list, idx, [411], 412, true);
             const elseBranch = branches.find(b => b.marker && b.marker.code === 411);
-            const elseBody = elseBranch ? elseBranch.body : null;
 
             const editor = this.getEditor('conditionalBranch', ConditionalBranchEditor);
             editor.show(command, (commands) => {
                 if (!isCurrent()) return;
                 if (commands && commands.length > 0) {
-                    event.list.splice(idx, endIndex - idx + 1);
-                    ECL.rebaseInsertIndent(commands, command.indent || 0);
-
-                    let insertPos = idx;
-                    for (const cmd of commands) {
-                        event.list.splice(insertPos++, 0, cmd);
-                        let body = null;
-                        if (cmd.code === 111) body = thenBody;
-                        else if (cmd.code === 411) body = elseBody;
-                        if (body) {
-                            for (const nc of body) event.list.splice(insertPos++, 0, nc);
-                        }
-                    }
+                    // The map editor's own replace: bodies kept under their markers, an added Else given its empty row.
+                    ECL.replaceConditionalBranch(event.list, idx, commands);
                     refreshList();
                 }
-            }, { hasElse: !!elseBranch });
+            }, { hasElse: !!elseBranch, beforeStore: commands => ECL.confirmLostElse(event.list, idx, commands) });
             return;
         }
 
@@ -1587,8 +1591,12 @@ class DatabaseCommonEventEditor {
         if (switchInput) {
             switchInput.addEventListener('change', (e) => {
                 if (!isCurrent()) return;
-                this.currentEvent.switchId = parseInt(e.target.value) || 1;
+                const typed = parseInt(e.target.value, 10);
+                this.currentEvent.switchId = Number.isInteger(typed) && typed >= 0 ? typed : 1;
+                e.target.value = this.currentEvent.switchId;
                 this.persistEvent();
+                // A number past the maximum never turns on in the game: the higher maximum is offered.
+                if (typeof SwitchVariablePicker !== 'undefined') SwitchVariablePicker.offerMaximum('switch', this.currentEvent.switchId, this.databaseManager, this.projectManager);
             });
         }
     }

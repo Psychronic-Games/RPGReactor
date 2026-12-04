@@ -100,7 +100,7 @@ test('Sound Effect Generator: another project starts from the defaults', () => {
     gen.renderInto({ innerHTML: '' }, controller);
     assert.equal(gen.bpm, 120);
     assert.equal(gen.pattern.size, 0);
-    assert.equal(gen.saveFormat, 'wav');
+    assert.equal(gen.saveFormat, 'ogg', 'OGG unless a format was chosen');
 });
 
 test('Black Hole with no particles draws no jets instead of NaN arcs', () => {

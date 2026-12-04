@@ -1253,7 +1253,13 @@
         const verdict = judge(manager, x, y, where || null);
         if (!verdict) return false;
         if (!verdict.ok) { drawHint(); return true; }
-        if (state.pick) { endPick({ x, y, direction: state.pick.direction }); return true; }
+        // The pick says which floor was clicked too (Spawn Unit stores it): the height to stand at, and how
+        // far that is over the tile's own ground (0 on the ground).
+        if (state.pick) {
+            endPick(Object.assign({ x, y, direction: state.pick.direction },
+                Number.isFinite(verdict.height) ? { height: verdict.height, z: verdict.z } : {}));
+            return true;
+        }
         const data = dataOf(), brush = state.brush;
         const made = unitEvent(manager, brush, x, y, { actors: data.actors, enemies: data.enemies, direction: brush.direction });
         const small = where && where.editor ? tileOnScreen(where.editor, x, y, verdict.height) < TILE_SMALL : !where && tileOnMap(manager) < TILE_SMALL;

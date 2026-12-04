@@ -419,6 +419,32 @@ class AudioPlayer {
             });
         });
 
+        // Track search: the list narrows to the names that match, in every tab.
+        const search = document.getElementById('audio-track-search');
+        const searchClear = document.getElementById('audio-track-search-clear');
+        if (search) {
+            const apply = () => {
+                this._audioSearch = search.value;
+                if (searchClear) searchClear.hidden = !search.value;
+                const type = this.audioPlayer.currentType;
+                if (this.audioPlayer.tracks[type]) this.renderAudioTrackList(type);
+            };
+            search.addEventListener('input', apply);
+            search.addEventListener('keydown', event => {
+                if (event.key !== 'Escape' || !search.value) return;
+                event.preventDefault();
+                event.stopPropagation();
+                search.value = '';
+                apply();
+            });
+            if (searchClear) searchClear.addEventListener('click', () => {
+                search.value = '';
+                apply();
+                search.focus();
+            });
+            this.labelTrackSearch();
+        }
+
         // Seek slider
         const seekSlider = document.getElementById('seek-slider');
         seekSlider.addEventListener('mousedown', () => {
@@ -628,18 +654,37 @@ class AudioPlayer {
         }
     }
 
+    /** The search field's hint and its clear button's name, in the editor's language. */
+    labelTrackSearch() {
+        const tt = (text) => (typeof window !== 'undefined' && window.I18n) ? window.I18n.tText(text) : text;
+        const search = document.getElementById('audio-track-search');
+        if (search) {
+            search.placeholder = tt('Search tracks by name');
+            search.setAttribute('aria-label', search.placeholder);
+        }
+        const clear = document.getElementById('audio-track-search-clear');
+        if (clear) {
+            clear.title = tt('Clear search');
+            clear.setAttribute('aria-label', clear.title);
+        }
+    }
+
+    /** The words typed in the search field, lower case; none when it is empty. */
+    audioSearchWords() {
+        return String(this._audioSearch || '').toLowerCase().split(/\s+/).filter(Boolean);
+    }
+
     switchAudioType(type) {
         this.audioPlayer.currentType = type;
 
         // Update tab UI
         const tabs = document.querySelectorAll('.audio-tab');
         tabs.forEach(tab => {
-            if (tab.dataset.type === type) {
-                tab.classList.add('active');
-            } else {
-                tab.classList.remove('active');
-            }
+            const shown = tab.dataset.type === type;
+            tab.classList.toggle('active', shown);
+            tab.classList.toggle('is-active', shown);
         });
+        this.labelTrackSearch();
 
         // Update loop default based on type (SE should default to no loop)
         if (type === 'se') {
@@ -794,6 +839,30 @@ class AudioPlayer {
             });
             return trackItem;
         };
+
+        // A search shows the matching tracks from every folder as one flat
+        // list, each under its whole path; the rail has nothing to jump to.
+        const words = this.audioSearchWords();
+        tabBar.style.display = words.length ? 'none' : 'flex';
+        if (words.length) {
+            if (this._trackListScrollHandler) {
+                trackListEl.removeEventListener('scroll', this._trackListScrollHandler);
+                this._trackListScrollHandler = null;
+            }
+            const found = tracks.filter(track => {
+                const name = track.name.toLowerCase();
+                return words.every(word => name.includes(word));
+            });
+            for (const track of found) trackListEl.appendChild(makeRow(track, track.name, 0));
+            if (!found.length) {
+                const tt = (text) => (typeof window !== 'undefined' && window.I18n) ? window.I18n.tText(text) : text;
+                const empty = document.createElement('p');
+                empty.className = 'audio-search-empty';
+                empty.textContent = tt('No tracks match your search');
+                trackListEl.appendChild(empty);
+            }
+            return;
+        }
 
         const setFolderOpen = (folderPath, open) => {
             if (open) openFolders.add(folderPath);

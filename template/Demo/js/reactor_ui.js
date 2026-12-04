@@ -432,7 +432,18 @@
         item: "Scene_Item", skill: "Scene_Skill", equip: "Scene_Equip",
         status: "Scene_Status", save: "Scene_Save", load: "Scene_Load",
         options: "Scene_Options", gameEnd: "Scene_GameEnd", menu: "Scene_Menu",
-        title: "Scene_Title"
+        title: "Scene_Title", quest: "Scene_Quest"
+    };
+
+    /**
+     * The class an Open scene action pushes. The quest log is whichever log the
+     * game uses, found as the Open Quest Log command finds it (reactor_quests.js
+     * `logScene`): none while Reactor's quests are off, so the button buzzes.
+     */
+    ReactorUI.sceneClass = function(scene) {
+        if (scene === "quest") return window.ReactorQuests && window.ReactorQuests.logScene ? window.ReactorQuests.logScene() : null;
+        const name = this.SCENES[scene];
+        return name ? window[name] : null;
     };
 
     //-------------------------------------------------------------------------
@@ -1076,11 +1087,40 @@
         return nodes.flatMap(n=>n===status?[n,button]:[{...n,...(n.parent===parent.id && n.y>=button.y?{y:n.y+button.height}:{})}]);
     };
 
+    // What shows the stock menu's Quests button: the rule the stock menu's own command follows.
+    ReactorUI.QUESTS_SHOWN = 'typeof ReactorQuests !== "undefined" && ReactorQuests.menuEnabled()';
+
+    /**
+     * A stored stock menu that never had the Quests button (menuCommandVersion under 3) gets it while the
+     * stock menu would show the command, where that menu puts it: after Formation, else before Options.
+     * A menu with neither button in its Commands box was rebuilt by its author and is left alone. The
+     * editor does the same and then stores version 3, so a button the author deleted stays deleted.
+     */
+    ReactorUI.upgradeMenuQuests = function(entry, shown) {
+        const nodes = Array.isArray(entry.nodes) ? entry.nodes : [];
+        if (entry.stock !== 'menu' || entry.menuCommandVersion >= 3 || !shown
+            || nodes.some(n => n.action?.type === 'scene' && n.action.scene === 'quest')) return nodes;
+        const command = n => n.type === 'button' && nodes.some(parent => parent.id === n.parent && parent.name === 'Commands');
+        const formation = nodes.find(n => command(n) && n.action?.type === 'formation');
+        const anchor = formation || nodes.find(n => command(n) && n.action?.type === 'scene' && n.action.scene === 'options');
+        if (!anchor) return nodes;
+        const id = Math.max(0, ...nodes.map(n => n.id)) + 1;
+        const y = formation ? formation.y + formation.height : anchor.y;
+        const button = { ...anchor, id, name: 'Quests', text: '\\TERM[quests]', labelScript: '', y,
+            action: { type: 'scene', scene: 'quest' }, enabled: { type: 'always' },
+            visible: { type: 'script', script: this.QUESTS_SHOWN },
+            focusUp: 0, focusDown: 0, focusLeft: 0, focusRight: 0 };
+        const lowered = n => n.parent === anchor.parent && n.y >= y ? { ...n, y: n.y + button.height } : n;
+        return nodes.flatMap(n => n !== anchor ? [lowered(n)] : formation ? [n, button] : [button, lowered(n)]);
+    };
+
     ReactorUI.normalizeInterface = function(raw) {
         const source = raw && typeof raw === "object" ? raw : {};
         const system=typeof $dataSystem!=='undefined' && $dataSystem || {};
         const upgraded={...source,nodes:this.upgradeMenuActorPanel(source)};
-        const nodes = this.upgradeMenuFormation(upgraded,system.menuCommands?.[4]!==false,system.terms?.commands?.[8]).map(node => this.normalizeNode(node));
+        upgraded.nodes = this.upgradeMenuFormation(upgraded,system.menuCommands?.[4]!==false,system.terms?.commands?.[8]);
+        const questsShown = !!(window.ReactorQuests && window.ReactorQuests.menuEnabled && window.ReactorQuests.menuEnabled());
+        const nodes = this.upgradeMenuQuests(upgraded, questsShown).map(node => this.normalizeNode(node));
         const ids = new Set();
         const unique = [];
         for (const node of nodes) {
@@ -2159,7 +2199,8 @@
         this._uiBitmap = null;
         this._uiFontScale = 1;
         // A label with no token ({...}), no escape code and no expression reads the same on every frame.
-        this._uiDynamicText = !!node.labelScript || /[\\{\x1b]/.test(String(node.text == null ? "" : node.text));
+        // (A Terms word, \TERM[...], is the same for the whole game: it alone does not make a label change.)
+        this._uiDynamicText = !!node.labelScript || /[\\{\x1b]/.test(String(node.text == null ? "" : node.text).replace(/\\TERM\[[^\]]*\]/gi, ""));
         // Null for a node that does not move: every motion path below is behind this one field.
         this._uiMotion = node.motion ? ReactorUI.motionState(node) : null;
         // Placed by a pose: its own motion, or (set when the scene links its windows) an ancestor's motion or Angle.
@@ -2616,10 +2657,39 @@
         PMMP: actor => actor.mmp, PTP: actor => actor.tp
     };
 
+    /**
+     * The project's word for a Terms code, as the stock windows read it (TextManager's getters, which
+     * read System.json `terms`), or "" where the term is blank:
+     *   \TERM[basic,n]     Level, Lv, HP ... (terms.basic[n])
+     *   \TERM[command,n]   Item, Skill, Cancel ... (terms.commands[n])
+     *   \TERM[param,n]     Max HP ... (terms.params[n])
+     *   \TERM[message,key] a message by its key (terms.messages[key])
+     *   \TERM[quests]      the Quests page's menu command name
+     * The stock interfaces write their labels with these, so a word renamed on Terms is the word they show.
+     */
+    ReactorUI.termText = function(group, key) {
+        const manager = typeof TextManager !== "undefined" ? TextManager : null;
+        const terms = typeof $dataSystem !== "undefined" && $dataSystem && $dataSystem.terms || {};
+        const kind = String(group || "").toLowerCase();
+        const list = { basic: "basic", command: "commands", param: "params" }[kind];
+        let word = "";
+        if (list) {
+            const index = Number(key);
+            if (!(index >= 0) || !Number.isInteger(index)) return "";
+            word = manager && typeof manager[kind] === "function" ? manager[kind](index) : (terms[list] || [])[index];
+        } else if (kind === "message") {
+            word = manager && typeof manager.message === "function" ? manager.message(key) : (terms.messages || {})[key];
+        } else if (kind === "quests") {
+            word = window.ReactorQuests && window.ReactorQuests.settings ? window.ReactorQuests.settings().commandName : "";
+        }
+        return word == null ? "" : String(word);
+    };
+
     ReactorUI.convertPartyCodes = function(text) {
         let out = String(text == null ? "" : text);
         if (out.indexOf("\\") < 0) return out;
         out = out.replace(/\\\\/g, "\u0000");
+        out = out.replace(/\\TERM\[\s*(\w+)\s*(?:,\s*(\w+)\s*)?\]/gi, (match, group, key) => this.termText(group, key));
         out = out.replace(/\\GOLD/gi, () => typeof $gameParty !== "undefined" && $gameParty ? String($gameParty.gold()) : "0");
         out = out.replace(/\\(PLV|PCLASS|PHP|PMHP|PMP|PMMP|PTP)\[(\d+)\]/gi, (match, code, n) => {
             const member = this.partyMember(Number(n) - 1);
@@ -2662,7 +2732,9 @@
 
     ReactorUI.inCategory = function(item, category) {
         if (!item || category === "none") return false;
-        if (category === "all") return true;
+        // Everything the party carries that a player is shown: not Hidden Item A or B, which the stock
+        // item window never lists.
+        if (category === "all") return !(typeof DataManager !== "undefined" && DataManager.isItem && DataManager.isItem(item) && item.itypeId > 2);
         if (typeof DataManager === "undefined") return false;
         if (category === "weapon") return DataManager.isWeapon(item);
         if (category === "armor") return DataManager.isArmor(item);
@@ -2947,7 +3019,11 @@
                 break;
             }
             case "saveSlots": {
-                const first = node.includeAutosave ? 0 : 1;
+                // The autosave row follows the game's own setting, as the stock Load screen does: the
+                // record kept the setting as it stood when the record was made.
+                const autosave = typeof $gameSystem !== "undefined" && $gameSystem && $gameSystem.isAutosaveEnabled
+                    ? $gameSystem.isAutosaveEnabled() : true;
+                const first = node.includeAutosave && autosave ? 0 : 1;
                 const max = typeof DataManager !== "undefined" && DataManager.maxSavefiles ? DataManager.maxSavefiles() : 20;
                 for (let id = first; id < max; id++) {
                     const info = typeof DataManager !== "undefined" && DataManager.savefileInfo ? DataManager.savefileInfo(id) : null;
@@ -4668,6 +4744,15 @@
             return;
         }
         const background = this._interface ? this._interface.background : "blur";
+        // A title has nothing behind it: back from the game, the picture of the last map or menu showed
+        // through wherever the interface had no picture of its own.
+        if (this._role === "title") {
+            const black = new ScreenSprite();
+            black.setBlack();
+            black.opacity = 255;
+            this.addChild(black);
+            return;
+        }
         if (background === "blur") {
             Scene_MenuBase.prototype.createBackground.call(this);
             return;
@@ -4831,6 +4916,13 @@
 
     Scene_ReactorUI.prototype.start = function() {
         Scene_MenuBase.prototype.start.call(this);
+        // Skip Title Screen holds on the way back to the title too (Game End, a game over), as it does
+        // where the title is the stock one: the game has no title screen.
+        if (this._role === "title" && !ReactorUI.isPreview() && typeof $dataSystem !== "undefined" && $dataSystem && $dataSystem.rrSkipTitle) {
+            DataManager.setupNewGame();
+            SceneManager.goto(Scene_Map);
+            return;
+        }
         if (!this._interface) {
             console.warn("ReactorUI: user interface " + this._interfaceId + " does not exist");
             if (this._role) ReactorUI.gotoStockRole(this._role);
@@ -4899,7 +4991,15 @@
 
     Scene_ReactorUI.prototype.focusInitial = function() {
         const first = this._interface.firstFocus;
-        let index = this._nodeWindows.findIndex(window => window.node().id === first && this.canFocus(window));
+        let index = -1;
+        // A title opens on Continue when there is a save to continue, as the stock title does.
+        if (this._role === "title" && typeof DataManager !== "undefined" && DataManager.isAnySavefileExists && DataManager.isAnySavefileExists()) {
+            index = this._nodeWindows.findIndex(window => {
+                const action = window.node().action;
+                return !!action && action.type === "titleContinue" && this.canFocus(window);
+            });
+        }
+        if (index < 0) index = this._nodeWindows.findIndex(window => window.node().id === first && this.canFocus(window));
         if (index < 0) index = this._nodeWindows.findIndex(window => this.canFocus(window));
         this.setFocus(index);
     };
@@ -5258,6 +5358,12 @@
             return;
         }
         if (this._role === "title" && SceneManager._stack.length === 0) {
+            // A title is not closed onto the stock title while it has a control to use (a blank record's
+            // On Cancel is Close: Esc swapped the game's title for the plain one). With none, that is the way out.
+            if (this._nodeWindows && this._nodeWindows.some(window => this.canFocus(window))) {
+                this.cancelClose();
+                return;
+            }
             ReactorUI._resumeStates.length = 0;
             ReactorUI.gotoStockTitle();
             return;
@@ -5425,8 +5531,7 @@
                 }
                 break;
             case "scene": {
-                const name = ReactorUI.SCENES[action.scene];
-                const sceneClass = name ? window[name] : null;
+                const sceneClass = ReactorUI.sceneClass(action.scene);
                 if (typeof sceneClass === "function") {
                     if (action.scene === "menu") Window_MenuCommand.initCommandPosition();
                     if (action.scene === "title") {
@@ -5573,7 +5678,9 @@
         const user = use.user;
         const action = new Game_Action(user);
         action.setItemObject(item);
-        const targets = !action.isForFriend() ? [] : use.all ? $gameParty.members() : use.forUser ? [user] : actor ? [actor] : [];
+        let targets = !action.isForFriend() ? [] : use.all ? $gameParty.members() : use.forUser ? [user] : actor ? [actor] : [];
+        // "All Allies but User" leaves its user out, as the stock menu does.
+        if (use.all && action.isForAllAlliesButUser && action.isForAllAlliesButUser() && DataManager.isSkill(item)) targets = targets.filter(member => member !== user);
         if (!ReactorUI.canUseOn(user, item, targets)) {
             SoundManager.playBuzzer();
             if (window) window.activate();
@@ -5848,11 +5955,25 @@
                 this.fadeOutAll();
                 this.reloadMapIfUpdated();
                 ReactorUI._resumeStates.length = 0;
+                // What the stock Load screen does on a load: an online game goes online, and the map fades in.
+                if (typeof ReactorOnline !== "undefined" && ReactorOnline && ReactorOnline.onGameStarted) ReactorOnline.onGameStarted();
+                ReactorUI._loadedGame = true;
                 SceneManager.goto(Scene_Map);
                 this._loadSuccess = true;
             }
         }).catch(error => this.onFileFailure(type, window, error));
     };
+
+    // The map fades in after a load made through a Load interface, as after the stock Load screen.
+    if (typeof Scene_Map !== "undefined" && Scene_Map.prototype.needsFadeIn && !Scene_Map.prototype.needsFadeIn.__reactorUiLoad) {
+        const baseNeedsFadeIn = Scene_Map.prototype.needsFadeIn;
+        Scene_Map.prototype.needsFadeIn = function() {
+            const loaded = !!ReactorUI._loadedGame;
+            ReactorUI._loadedGame = false;
+            return loaded || baseNeedsFadeIn.apply(this, arguments);
+        };
+        Scene_Map.prototype.needsFadeIn.__reactorUiLoad = true;
+    }
 
     Scene_ReactorUI.prototype.onFileFailure = function(type, window, error) {
         this._filePending = false;

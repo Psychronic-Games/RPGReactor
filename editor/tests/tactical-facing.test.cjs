@@ -92,6 +92,8 @@ test('a big flyer\'s body fits only where what sticks out of it has room too; a 
     assert.match(fits, /bodyHulls\[at >> 2\][\s\S]*hull\.over[\s\S]*flyOpen\(ax \+ over\[i\], ay \+ over\[i \+ 1\], h\)/, 'the hull\'s overhang is asked at the flight\'s height');
     const settle = tactical.slice(tactical.indexOf('    function settleFlyer('), tactical.indexOf('F.settleOut = function'));
     assert.match(settle, /bodyAs\(entry\.tall, entry\.hulls\)/, 'a flyer settled at the start is measured with its own hulls');
+    // Begun in the air with its body in a house taller than it may fly: put beside it, not left in the wall (the owner, 2026-12-03).
+    assert.match(settle, /const room = flyRoom\(x, y, rects, i \* 4, h0, ceilingAt\(x, y\)\);[\s\S]*placeUnit\(fight, unit, character, put\.x, put\.y, put\.d, put\.h\)/, 'no height has room where it is: the nearest place that does');
     const mount = runtime('reactor_vehicles_mount.js');
     const begin = mount.slice(mount.indexOf('M.begin = function'), mount.indexOf('const follow = function'));
     assert.ok(begin.indexOf('forgetFootprints') < begin.indexOf('freeSpotNear'), 'the riders\' bodies are known before anyone is set down beside them');
@@ -109,4 +111,34 @@ test('a big unit is aimed with its body; a one-tile unit is not snapped; a refus
     const source = fs.readFileSync(path.join(__dirname, '../../runtime/reactor_fight_tactical.js'), 'utf8');
     assert.match(source, /const snap = act\.stage === "move" \? In\.bigStop\(fight, cell\.x, cell\.y\) : null;/);
     assert.match(source, /if \(fight\.announce\) fight\.announce\(F\.term \? F\.term\("whyNoTurn"\) : ""\);/);
+});
+
+test('the facing step reads the keys as the battle runs: the arrows turn the unit, OK ends its turn; an arrow shows the way', () => {
+    // The battle's update had no branch for the facing step: the keys and the pointer were never read there, and the
+    // turn waited for ever (the owner, 2026-12-03: Overwatch on the Shuttle's roof, "a soft lock").
+    const w = world({ chooseFacing: true }), fight = begin(w), me = hero(w), c = fight.character(me);
+    fight.commandSelectUnit(me.id);
+    fight.commandMoveTo(c.x, c.y);
+    assert.equal(fight.commandWait(), true);
+    assert.equal(fight._act.stage, 'face');
+    let held = '';
+    w.Input.isRepeated = name => name === held;
+    w.Input.isTriggered = name => name === held;
+    w.Graphics.frameCount += 5;
+    const press = (name, d) => { held = name; w.Graphics.frameCount++; w.run(1); held = ''; w.Graphics.frameCount++; w.run(1); if (d) assert.equal(c.direction(), d, name); };
+    press('left', 4);
+    press('up', 8);
+    press('right', 6);
+    const M = w.ReactorFight.Marks;
+    M.collect(fight);
+    assert.equal(M.facing && M.facing.d, 6, 'the arrow points the way the unit faces');
+    assert.ok(M.facing.x > c.x + 1 && Math.abs(M.facing.y - (c.y + 0.5)) < 1e-9, 'just past the side it faces');
+    press('ok');
+    assert.notEqual(fight._act && fight._act.unitId === me.id && fight._act.stage, 'face', 'OK ended the turn');
+    assert.equal(c.direction(), 6);
+    M.collect(fight);
+    assert.equal(M.facing, null, 'no arrow outside the facing step');
+    const source = fs.readFileSync(path.join(__dirname, '../../runtime/reactor_fight_tactical.js'), 'utf8');
+    assert.match(source, /again\("left"\) \|\| again\(F\.key\("panLeft"\)\) \? 4/, 'the view\'s keys (W A S D) turn it too');
+    assert.match(source, /const slideX = facing \|\|/, 'and do not slide the view meanwhile');
 });

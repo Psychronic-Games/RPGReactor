@@ -120,7 +120,8 @@ class LightCommandEditor {
     static summary(name, args) {
         const a = args || {};
         const t = LightCommandEditor._t;
-        const over = a.duration && Number(a.duration) > 0 ? ' · ' + Number(a.duration) + 'f' : '';
+        // A reset is at once in the game: no frames to show for it.
+        const over = String(a.reset) !== 'true' && a.duration && Number(a.duration) > 0 ? ' · ' + Number(a.duration) + 'f' : '';
         if (name === 'LightSwitch') {
             const state = { on: t('lightcmd.on'), off: t('lightcmd.off'), toggle: t('lightcmd.toggle') }[a.state] || a.state || '';
             return `${a.target || '?'} → ${state}`;
@@ -274,6 +275,13 @@ class LightCommandEditor {
                 row.querySelectorAll('.lc-slider, .lc-num, .lc-color').forEach(input => { input.disabled = !on; });
                 row.style.opacity = resetting ? '0.45' : '1';
             });
+            // The game resets at once and does not wait: the two are not on offer with Reset ticked.
+            for (const input of [q('.lc-duration'), q('.lc-wait')]) {
+                if (!input) continue;
+                input.disabled = resetting;
+                const holder = input.closest('label') || input.parentElement;
+                if (holder) holder.style.opacity = resetting ? '0.45' : '1';
+            }
         };
         modal.querySelectorAll('.lc-set').forEach(box => box.addEventListener('change', syncRows));
         if (reset) reset.addEventListener('change', syncRows);

@@ -526,45 +526,73 @@ class SwitchVariablePicker {
     }
 
     /**
-     * Set the maximum count for switches/variables
+     * A switch or variable number typed past the project's maximum is one the game ignores: the author is
+     * offered the higher maximum. Resolves once answered (and applied, when agreed).
      */
-    async setMaxCount(maxCount) {
-        const systemData = this.databaseManager.getSystem();
-        if (!systemData) return;
-        const renderedModal = this.modal;
-        const currentProject = this.projectController.getCurrentProject
-            ? this.projectController.getCurrentProject()
-            : this.projectController.currentProject;
-        if (!currentProject || !currentProject.path) return;
+    static async offerMaximum(kind, id, databaseManager, projectController) {
+        const system = databaseManager && databaseManager.getSystem ? databaseManager.getSystem() : null;
+        const names = system && system[kind === 'switch' ? 'switches' : 'variables'];
+        const max = Array.isArray(names) ? names.length - 1 : 0;
+        if (!system || !Number.isInteger(id) || !(id > max) || typeof RRDialog === 'undefined') return;
+        const i18n = typeof window !== 'undefined' ? window.I18n : null;
+        const text = kind === 'switch'
+            ? 'This event uses switch {id}, but the project has {max} switches. The game ignores a switch past the maximum. Raise the maximum to {id}?'
+            : 'This event uses variable {id}, but the project has {max} variables. The game ignores a variable past the maximum. Raise the maximum to {id}?';
+        const words = i18n ? i18n.formatText(text, { id, max }) : text.replace(/\{(\w+)\}/g, (_token, key) => String({ id, max }[key]));
+        const label = i18n ? i18n.tText('Set Maximum') : 'Set Maximum';
+        if (await RRDialog.confirm(words, { title: label, ok: label })) await SwitchVariablePicker.applyMaximum(kind, id, databaseManager, projectController);
+    }
 
-        const arrayKey = this.type === 'switch' ? 'switches' : 'variables';
+    /**
+     * Give the project `maxCount` switches or variables, each kept name at its own number. In the open
+     * Database the change joins its unsaved edits ('draft'); otherwise System.json is saved (true, or false
+     * with the error shown). Null when there is nothing to change it in.
+     */
+    static async applyMaximum(type, maxCount, databaseManager, projectController) {
+        const systemData = databaseManager && databaseManager.getSystem ? databaseManager.getSystem() : null;
+        if (!systemData || !projectController) return null;
+        const currentProject = projectController.getCurrentProject
+            ? projectController.getCurrentProject()
+            : projectController.currentProject;
+        if (!currentProject || !currentProject.path) return null;
+
+        const arrayKey = type === 'switch' ? 'switches' : 'variables';
         const previousArray = systemData[arrayKey];
         const newArray = SwitchVariablePicker.resizeNames(previousArray || [], maxCount);
-        const database = window.reactor?.databaseEditorUI;
-        if (database?.databaseManager === this.databaseManager) {
-            if (database._databaseSaveInFlight) return;
+        const database = typeof window !== 'undefined' ? window.reactor?.databaseEditorUI : null;
+        if (database?.databaseManager === databaseManager) {
+            if (database._databaseSaveInFlight) return null;
             if (database._dataSnapshot) {
                 systemData[arrayKey] = newArray;
                 database._markDatabaseMutation();
                 window.dispatchEvent(new CustomEvent('rr-switch-variable-names-resized', { detail: arrayKey }));
-                this.updateModalContent(this.shownId || 1);
-                return;
+                return 'draft';
             }
         }
 
-        // Save to System.json
         systemData[arrayKey] = newArray;
         try {
-            if (!await this.databaseManager.saveJSON(currentProject.path, 'System.json', systemData)) {
+            if (!await databaseManager.saveJSON(currentProject.path, 'System.json', systemData)) {
                 throw new Error('System.json');
             }
-            console.log(`Saved ${arrayKey} max count (${maxCount}) to System.json`);
+            return true;
         } catch (error) {
             const tt = (text) => (typeof window !== 'undefined' && window.I18n) ? window.I18n.tText(text) : text;
             if (systemData[arrayKey] === newArray) systemData[arrayKey] = previousArray;
             console.error(`Error saving System.json:`, error);
             await RRDialog.alert(`${tt('Failed to save changes to System.json:')} ${tt(error.message)}`, { title: tt('Set Maximum'), kind: 'error' });
+            return false;
         }
+    }
+
+    /**
+     * Set the maximum count for switches/variables
+     */
+    async setMaxCount(maxCount) {
+        const renderedModal = this.modal;
+        const done = await SwitchVariablePicker.applyMaximum(this.type, maxCount, this.databaseManager, this.projectController);
+        if (done === null) return;
+        if (done === 'draft') { this.updateModalContent(this.shownId || 1); return; }
 
         // Refresh the modal
         if (this.modal === renderedModal) this.updateModalContent(this.shownId || 1);

@@ -746,6 +746,29 @@
         return reach;
     };
 
+    /**
+     * Whether nothing stands between a character and a door's doorway: a level line at waist height, square to the
+     * door from where the character is, up to just short of the door's own cell. An inner door was opened through
+     * the house's outer wall by whoever walked toward the house outside it (the owner, 2026-12-03). With no world to
+     * ask (the editor, Node), it is in sight.
+     */
+    R.DOOR_SIGHT_HEIGHT = 1.2;
+    const doorInSight = (door, character) => {
+        if (typeof R.worldRay !== "function" || typeof $dataMap === "undefined" || !$dataMap) return true;
+        const piece = door.piece, r = ((piece.rot | 0) % 4 + 4) % 4, U = ACROSS[r], V = FRONT[r], W = piece.width || 1;
+        const ox = piece.x + 0.5 - 0.5 * U[0], oz = piece.y + 0.5 - 0.5 * U[1];
+        const px = character._realX + 0.5 - ox, pz = character._realY + 0.5 - oz;
+        const along = clamp(px * U[0] + pz * U[1], 0, W), away = px * V[0] + pz * V[1];
+        // (Up to the doorway's own cell, whose frame and leaf are the door's.)
+        const far = Math.abs(away) - 0.55;
+        if (!(far > 0.05)) return true;
+        const sign = away > 0 ? -1 : 1, feet = Number.isFinite(door.base) ? door.base
+            : Number.isFinite(character._reactorAlt) ? character._reactorAlt : Number(character._reactorGround) || 0;
+        const met = R.worldRay($dataMap, ox + U[0] * along + V[0] * away, feet + R.DOOR_SIGHT_HEIGHT, oz + U[1] * along + V[1] * away,
+            V[0] * sign, 0, V[1] * sign, far);
+        return !(met < far - 1e-6);
+    };
+
     /** How far above or below a door's floor a character's feet may be and still be at the door (a step, a slope), tiles. */
     R.DOOR_LEVEL_REACH = 1.5;
     /**
@@ -935,7 +958,7 @@
                 const moving = c.isMoving && c.isMoving();
                 const pace = moving && c.distancePerFrame ? c.distancePerFrame() : 0.0625;
                 if (!(away < 1.2 + pace * R.DOOR_SWING_FRAMES * 1.3)) continue;
-                if ((moving && facesDoor(door, c)) || (c === player && away < 2.1 && facesDoor(door, c))) near = c;
+                if (((moving && facesDoor(door, c)) || (c === player && away < 2.1 && facesDoor(door, c))) && doorInSight(door, c)) near = c;
             }
             if (piece.opens === "auto" || (piece.opens === "locked" && !R.doorLocked(piece, state))) {
                 if (near && !state.open && state.t === 0 && !R.doorLocked(piece, state)) state.dir = R.doorOpenSide(door, near, characters);

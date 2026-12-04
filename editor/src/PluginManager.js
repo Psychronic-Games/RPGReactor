@@ -1883,9 +1883,11 @@ class PluginManager {
         header.appendChild(title);
 
         const buttonContainer = document.createElement('div');
+        buttonContainer.className = 'rr-plugin-header-buttons';
         buttonContainer.style.cssText = 'display: flex; gap: 8px; align-items: center;';
 
         const closeBtn = document.createElement('button');
+        closeBtn.className = 'rr-plugin-close';
         closeBtn.textContent = '×';
         closeBtn.style.cssText = `
             background: none;
@@ -2082,15 +2084,7 @@ class PluginManager {
         const removePluginBtn = document.createElement('button');
         removePluginBtn.type = 'button';
         removePluginBtn.textContent = this._tt('Remove Plugin');
-        removePluginBtn.style.cssText = `
-            padding: 6px 16px;
-            background-color: var(--color-danger-soft);
-            color: var(--color-text-strong);
-            border: 1px solid var(--color-danger-soft);
-            border-radius: 3px;
-            cursor: pointer;
-            font-size: 13px;
-        `;
+        removePluginBtn.className = 'rr-button-danger rr-plugin-action';
         removePluginBtn.addEventListener('click', () => this._removeSelectedPlugins());
         actionFooter.appendChild(removePluginBtn);
         this._removePluginBtn = removePluginBtn;
@@ -2098,9 +2092,7 @@ class PluginManager {
         const saveChangesBtn = document.createElement('button');
         saveChangesBtn.type = 'button';
         saveChangesBtn.textContent = this._tt('Save Changes');
-        saveChangesBtn.className = 'rr-button-primary';
-        saveChangesBtn.addEventListener('mouseenter', () => { saveChangesBtn.style.backgroundColor = 'var(--color-accent-muted)'; });
-        saveChangesBtn.addEventListener('mouseleave', () => { saveChangesBtn.style.backgroundColor = 'var(--color-accent)'; });
+        saveChangesBtn.className = 'rr-button-primary rr-plugin-action';
         saveChangesBtn.addEventListener('click', () => this.savePlugins());
         actionFooter.appendChild(saveChangesBtn);
 
@@ -2357,8 +2349,6 @@ class PluginManager {
         if (!this._removePluginBtn) return;
         const hasSelection = this.getSelectedPluginIndices().length > 0;
         this._removePluginBtn.disabled = !hasSelection;
-        this._removePluginBtn.style.opacity = hasSelection ? '1' : '0.5';
-        this._removePluginBtn.style.cursor = hasSelection ? 'pointer' : 'default';
     }
 
     selectPluginFromEvent(index, event = null) {

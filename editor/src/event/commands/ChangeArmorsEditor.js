@@ -27,10 +27,10 @@ class ChangeArmorsEditor {
             this.armorId = params[0] || 1;
             this.operation = params[1] || 0;
             this.operandType = params[2] || 0;
-            this.operand = params[3] || 1;
+            this.operand = params[3] ?? 1;
             // Random (operand type 2): params[5] is the top of the range.
             this.operandMax = params[5] ?? this.operand;
-            this.includeEquipment = params[4] !== undefined ? params[4] : true;
+            this.includeEquipment = !!params[4];
         } else {
             this.armorId = 1;
             this.operation = 0;

@@ -70,23 +70,27 @@
             changed();
         };
         const slotsOf = index => layouts[index].slots;
+        // Starting equipment is kept by slot position: whoever has a layout's slots (every actor and vehicle
+        // whose Slot Type picks it, opened or not) has its equipment moved with them, in the same edit.
+        const data = options.data || { system };
+        const edit = change => (S && S.changeSlots ? S.changeSlots(data, change) : change());
 
         host.querySelectorAll('.rr-slot-layout-name').forEach(input => input.addEventListener('input', () => {
             layouts[Number(input.dataset.layout)].name = input.value;
             changed();
         }));
         host.querySelectorAll('.rr-slot-type').forEach(select => select.addEventListener('change', () => {
-            slotsOf(Number(select.dataset.layout))[Number(select.dataset.index)] = Number(select.value);
+            edit(() => { slotsOf(Number(select.dataset.layout))[Number(select.dataset.index)] = Number(select.value); });
             changed();
         }));
         host.querySelectorAll('.rr-slot-remove').forEach(button => button.addEventListener('click', () => {
-            slotsOf(Number(button.dataset.layout)).splice(Number(button.dataset.index), 1);
+            edit(() => { slotsOf(Number(button.dataset.layout)).splice(Number(button.dataset.index), 1); });
             redraw();
         }));
         // A new slot is of the type of the last one: a second Accessory under the first, ready to be changed.
         host.querySelectorAll('.rr-slot-add').forEach(button => button.addEventListener('click', () => {
             const index = Number(button.dataset.layout), slots = slotsOf(index);
-            slots.push(slots.length ? slots[slots.length - 1] : (named[0] || 1));
+            edit(() => { slots.push(slots.length ? slots[slots.length - 1] : (named[0] || 1)); });
             redraw(`.rr-slot-add[data-layout="${index}"]`);
         }));
         host.querySelector('.rr-slot-layout-add').addEventListener('click', () => {
@@ -106,9 +110,12 @@
             if (options.confirm && !(await options.confirm(message))) return;
             // The answer can come after the list changed.
             if (layouts[index] !== layout) return;
-            if (S) S.removeLayout(options.data || { system }, index);
-            else layouts.splice(index, 1);
-            if (!layouts.length) delete system.rrSlotLayouts;
+            // (Its traits go back to Normal: those who had its slots get their class's, or the stock ones.)
+            edit(() => {
+                if (S) S.removeLayout(data, index);
+                else layouts.splice(index, 1);
+                if (!layouts.length) delete system.rrSlotLayouts;
+            });
             redraw();
         }));
 
@@ -117,7 +124,7 @@
         const move = (index, from, to, focus) => {
             const slots = slotsOf(index), next = S ? S.moveSlot(slots, from, to) : slots;
             if (next === slots) return;
-            layouts[index].slots = next;
+            edit(() => { layouts[index].slots = next; });
             redraw(focus ? `.rr-slot-grip[data-layout="${index}"][data-index="${Math.max(0, Math.min(next.length - 1, to))}"]` : null);
         };
         host.querySelectorAll('.rr-slot-grip').forEach(grip => {

@@ -58,7 +58,7 @@ class MovePictureEditor {
             this.opacity = params[8] !== undefined ? params[8] : 255;
             this.blendMode = params[9] !== undefined ? params[9] : 0;
             this.duration = params[10] !== undefined ? params[10] : 60;
-            this.wait = params[11] !== undefined ? params[11] : true;
+            this.wait = !!params[11];
             this.easing = params[12] !== undefined ? params[12] : 0;
             this.resetExtensions();
         } else if (this.loadExtendedCommand(command)) {

@@ -1679,11 +1679,16 @@ class EventManager {
                 { code: 230, indent: 2, parameters: [30] },
                 { code: 314, indent: 2, parameters: [0, 0] },
                 { code: 222, indent: 2, parameters: [] },
+                // Each body ends on its own empty row, as the dialogs write them: the row to double-click to add to it.
+                { code: 0, indent: 2, parameters: [] },
                 { code: 411, indent: 1, parameters: [] },
                 { code: 101, indent: 2, parameters: ['', 0, 0, 2, ''] },
                 { code: 401, indent: 2, parameters: [config.failureMessage || `You do not have enough ${currency}.`] },
+                { code: 0, indent: 2, parameters: [] },
                 { code: 412, indent: 1, parameters: [] },
+                { code: 0, indent: 1, parameters: [] },
                 { code: 402, indent: 0, parameters: [1, 'No'] },
+                { code: 0, indent: 1, parameters: [] },
                 { code: 404, indent: 0, parameters: [] }, end
             ] });
             return this.makeQuickEvent(x, y, 'Inn', [page]);
@@ -2544,7 +2549,7 @@ class EventManager {
         if (!currentProject || !systemData) return;
         systemData.startDirection = EventManager.DIRECTIONS.some(([value]) => value === direction) ? direction : 2;
         try {
-            await this.databaseManager.saveJSON(currentProject.path, 'System.json', systemData);
+            await this.databaseManager.saveJSON(currentProject.path, 'System.json', systemData, { only: ['startDirection'] });
         } catch (error) {
             console.error('Error saving System.json:', error);
             RRDialog.alert(tt('Error saving starting position. Check console for details.'), { title: this._t('eventCtx.setStart'), kind: 'error' });
@@ -2635,7 +2640,7 @@ class EventManager {
         // Save the System.json file
         try {
             const projectPath = currentProject.path;
-            await this.databaseManager.saveJSON(projectPath, 'System.json', systemData);
+            await this.databaseManager.saveJSON(projectPath, 'System.json', systemData, { only: ['startMapId', 'startX', 'startY', 'boat', 'ship', 'airship'] });
             console.debug('System.json saved with new starting position');
         } catch (error) {
             console.error('Error saving System.json:', error);

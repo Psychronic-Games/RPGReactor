@@ -1316,6 +1316,19 @@ class MapEditor3D {
         const projectPath = this.projectPath();
         if (!projectPath) return;
 
+        // The Database holds the tilesets' 3D data in memory while it is edited (its Tilesets page writes
+        // the file on OK and Apply only): the open map draws from that copy, so it follows each edit there,
+        // and a Cancel or an undo, without waiting for the file.
+        const manager = typeof window !== 'undefined' ? window.reactor?.databaseManager : null;
+        const held = manager && manager.projectPath === projectPath ? manager.data?.tileset3d : null;
+        if (held && typeof held === 'object') {
+            try {
+                Reactor3D.setClassification(JSON.parse(JSON.stringify(held)));
+                return;
+            } catch (error) {
+                console.warn('The tilesets\' 3D data in memory could not be read; the file is used.', error);
+            }
+        }
         const filePath = this.path.join(projectPath, 'data', Reactor3D.CLASSIFICATION_FILE);
         if (!this.fs.existsSync(filePath)) {
             Reactor3D.setClassification(null);

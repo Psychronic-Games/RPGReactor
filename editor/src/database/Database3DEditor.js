@@ -216,7 +216,7 @@ class Database3DEditor {
         return {
             name: '', motion: 'pose', axis: 'z',
             rotate: [0, 0, 0], move: [0, 0, 0], resize: [1, 1, 1],
-            degrees: 15, speed: 90, perTile: 0, amount: 0.1, clip: '', rate: 1,
+            degrees: 15, speed: 90, perTile: 0, amount: 0.1, clip: '', rate: 1, phase: 0,
             period: 30, trigger: 'action', hold: false, repeat: false, effects: [], keys: []
         };
     }
@@ -545,11 +545,16 @@ class Database3DEditor {
         if (!raw) return null;
         let record = raw;
         if (kind === 'effect' && this._effectWork && this._cardMode === 'effect') record = this._effectWork;
-        if (kind === 'animation' && this._editingRule === index && this._cardMode !== 'effect') {
-            record = { ...raw, ...this._workValues(), name: this._work.name || raw.name };
-        }
-        const names = new Set((kind === 'animation' ? record.effects || [] : []).map(step => step?.effect).filter(Boolean));
-        return JSON.parse(JSON.stringify({ version: 1, kind, record,
+        // The rule open on the card travels as the card has it. (A type the card cannot make is not the card's to rewrite.)
+        const carded = at => kind === 'animation' && this._editingRule === at && this._cardMode !== 'effect' && this._cardCanSave()
+            ? { ...this.rawAnimations[at], ...this._workValues(), name: this._work.name || this.rawAnimations[at].name } : null;
+        record = carded(index) || record;
+        // A motion is every rule of its name (the list shows them as one row and the game plays them together):
+        // the whole of it travels, each rule with its own part, in the list's order.
+        const group = kind === 'animation' ? this.motionGroup(index) : null;
+        const records = group && group.length > 1 ? group.map(at => carded(at) || this.rawAnimations[at]) : null;
+        const names = new Set((kind === 'animation' ? (records || [record]).flatMap(rule => rule.effects || []) : []).map(step => step?.effect).filter(Boolean));
+        return JSON.parse(JSON.stringify({ version: 1, kind, record, ...(records ? { records } : {}),
             effects: this.rawEffects.filter(effect => names.has(effect.name)) }));
     }
 
@@ -594,20 +599,27 @@ class Database3DEditor {
         }
         const record = JSON.parse(JSON.stringify(payload.record));
         const records = kind === 'effect' ? this.rawEffects : this.rawAnimations;
+        // A motion copied whole (`records`) is pasted whole, under one new name; a payload from before
+        // motions travelled whole, or a single rule, carries `record` alone.
+        const whole = kind === 'animation' && Array.isArray(payload.records)
+            ? payload.records.filter(rule => rule && typeof rule === 'object' && !Array.isArray(rule)) : [];
+        const pasted = whole.length > 1 ? JSON.parse(JSON.stringify(whole)) : [record];
         const uniqueName = (name, entries) => {
             const base = typeof name === 'string' && name.trim() ? name.trim() : kind;
             let result = base, n = 2;
             while (entries.some(entry => entry.name === result)) result = `${base} (${n++})`;
             return result;
         };
-        record.name = uniqueName(record.name, records);
+        const pastedName = uniqueName(pasted[0].name, records);
+        for (const rule of pasted) rule.name = pastedName;
         // Named effects used by an animation travel with it. Reuse identical
         // definitions; rename conflicting ones and retarget only the pasted rule.
-        if (kind === 'animation' && Array.isArray(record.effects) && Array.isArray(payload.effects)) {
+        const steps = pasted.flatMap(rule => Array.isArray(rule.effects) ? rule.effects : []);
+        if (kind === 'animation' && steps.length && Array.isArray(payload.effects)) {
             const renamed = new Map();
             for (const source of payload.effects) {
                 if (!source || typeof source.name !== 'string' || renamed.has(source.name)
-                    || !record.effects.some(step => step?.effect === source.name)) continue;
+                    || !steps.some(step => step?.effect === source.name)) continue;
                 const same = this.rawEffects.find(effect => effect.name === source.name);
                 if (same && JSON.stringify(same) === JSON.stringify(source)) {
                     renamed.set(source.name, source.name);
@@ -618,13 +630,20 @@ class Database3DEditor {
                 this.rawEffects.push(effect);
                 renamed.set(source.name, effect.name);
             }
-            for (const step of record.effects) if (renamed.has(step?.effect)) step.effect = renamed.get(step.effect);
+            for (const step of steps) if (renamed.has(step?.effect)) step.effect = renamed.get(step.effect);
         }
         if (kind === 'effect') this._tidyWorn(record);
-        records.push(record);
+        const first = records.length;
+        records.push(...pasted);
         this.saveRules();
         if (kind === 'effect') this.selectEffect(records.length - 1);
-        else this.editRule(records.length - 1);
+        else if (pasted.length > 1) {
+            // A motion of several parts opens as its row does when clicked: in the Motion editor, as one.
+            if (this.motionEditor) this.deselectPart();
+            this.selectedRule = first;
+            if (this.motionEditor) this.motionEditor.open(pastedName);
+            this.renderRuleList();
+        } else this.editRule(records.length - 1);
         this._detail?.querySelector(kind === 'effect' ? '.r3d-effect-list' : '.r3d-rule-list')?.focus({ preventScroll: true });
         return true;
     }
@@ -1872,8 +1891,36 @@ class Database3DEditor {
         if (!this._binding) return [];
         if (!part) return this._binding.meshes.slice();
         const partLower = part.toLowerCase();
+        // A name a rule is saved to reach whole (see needsExact) is shown whole here too: part-1 without part-10.
+        const exact = this._exactFor(part);
         return this._binding.meshes.filter(entry =>
-            entry.parts.some(p => p.name.toLowerCase().indexOf(partLower) === 0));
+            entry.parts.some(p => exact ? p.name.toLowerCase() === partLower : p.name.toLowerCase().indexOf(partLower) === 0));
+    }
+
+    /**
+     * Whether a rule on `part` must reach it by its whole name (`exact`): the game matches a rule's part
+     * by the start of the name, so a rule on "part-1" also moved "part-10" to "part-19". Only a name that
+     * is itself a part, with another part's name starting the same way, needs it: a broad name that is no
+     * part ("Wheel" for Wheel1 to Wheel4) stays a prefix. Names compare without case, as the game's do.
+     */
+    static needsExact(part, names) {
+        const want = String(part || '').toLowerCase();
+        if (!want) return false;
+        const known = (names || []).map(name => String(name || '').toLowerCase());
+        return known.includes(want) && known.some(name => name !== want && name.indexOf(want) === 0);
+    }
+
+    /** Every part name the game can match on this model: the file's (bones too) and the carved ones. */
+    _knownPartNames() {
+        const names = new Set();
+        for (const entry of (this._binding && this._binding.meshes) || []) for (const part of entry.parts || []) if (part && part.name) names.add(part.name);
+        for (const name of this.partNames || []) if (name) names.add(name);
+        for (const part of this.customParts || []) if (part && part.name) names.add(part.name);
+        return [...names];
+    }
+
+    _exactFor(part) {
+        return Database3DEditor.needsExact(part, this._knownPartNames());
     }
 
     /**
@@ -2629,6 +2676,14 @@ class Database3DEditor {
                 if (saved && saved.anchor) this._effectWork.anchor = JSON.parse(JSON.stringify(saved.anchor));
             }
         }
+        // What was authored for the part goes with it (its pivot, the animations on it): the next part
+        // made takes the same name, and inherited them.
+        if (removed) {
+            if (this.customPivots) delete this.customPivots[removed.name];
+            const before = this.rawAnimations;
+            this.rawAnimations = before.filter(raw => !(raw && raw.part === removed.name));
+            if (this.rawAnimations.length !== before.length) { this._followRuleIndexes(before); this.renderRuleList(); }
+        }
         this.customParts.splice(this.selectedPart, 1);
         this.selectedPart = Math.min(this.selectedPart, this.customParts.length - 1);
         if (removed && this.selectedPartName === removed.name) this.deselectPart();
@@ -3143,8 +3198,13 @@ class Database3DEditor {
         // Rules aimed at the old name follow the rename — and so do
         // effect anchors, or a renamed screen's video falls back to the
         // model origin and stops tracking without a word of warning.
+        // (The rule keeps reaching this one part: whether it needs its whole name is asked again of the
+        // new name, among the parts as they are now called.)
+        const known = this._knownPartNames().filter(other => other !== oldName).concat(name);
         for (const raw of this.rawAnimations) {
-            if (raw.part === oldName) raw.part = name;
+            if (raw.part !== oldName) continue;
+            raw.part = name;
+            if (Database3DEditor.needsExact(name, known)) raw.exact = true; else delete raw.exact;
         }
         for (const raw of this.rawEffects) {
             if (raw && raw.anchor && raw.anchor.part === oldName) raw.anchor.part = name;
@@ -3268,9 +3328,14 @@ class Database3DEditor {
             amount: this._work.amount,
             clip: this._work.clip,
             rate: this._work.rate,
+            phase: this._work.phase || 0,
             period: this._work.period,
             trigger: this._work.trigger,
             hold: this._work.hold,
+            // A pose's keyframes and its Repeat belong to the work too: left out, an undo or a click to
+            // another part and back emptied them, and the next save took them out of the file.
+            repeat: !!this._work.repeat,
+            keys: JSON.parse(JSON.stringify(this._work.keys || [])),
             effects: JSON.parse(JSON.stringify(this._work.effects || [])),
             editingRule: this._editingRule
         };
@@ -3290,9 +3355,12 @@ class Database3DEditor {
             amount: snapshot.amount,
             clip: snapshot.clip,
             rate: snapshot.rate || 1,
+            phase: snapshot.phase || 0,
             period: snapshot.period,
             trigger: snapshot.trigger,
             hold: snapshot.hold,
+            repeat: !!snapshot.repeat,
+            keys: JSON.parse(JSON.stringify(snapshot.keys || [])),
             effects: JSON.parse(JSON.stringify(snapshot.effects || []))
         };
         this._pendingUndo = null;
@@ -3362,13 +3430,14 @@ class Database3DEditor {
     }
 
     /** The card's work as a sidecar animation entry for a given trigger. */
-    _workValues(triggerOverride) {
-        const work = this._work;
+    _workValues(triggerOverride, work = this._work, part = this.selectedPartName) {
         const values = {
-            part: this.selectedPartName || '',
+            part: part || '',
             type: work.motion,
             trigger: triggerOverride || work.trigger
         };
+        // Its part by its whole name where another part's name starts the same way (needsExact).
+        if (this._exactFor(values.part)) values.exact = true;
         if (work.motion === 'pose') {
             values.rotate = work.rotate.slice();
             values.move = work.move.slice();
@@ -3388,6 +3457,7 @@ class Database3DEditor {
             values.axis = work.axis;
             values.degrees = work.degrees;
             values.period = work.period;
+            if (work.phase > 0) values.phase = work.phase;
         } else if (work.motion === 'spin') {
             values.axis = work.axis;
             values.speed = work.speed;
@@ -3396,12 +3466,18 @@ class Database3DEditor {
             values.axis = work.axis;
             values.amount = work.amount;
             values.period = work.period;
+            if (work.phase > 0) values.phase = work.phase;
         } else if (work.motion === 'clip') {
             const library = Database3DEditor.libraryIdOf(work.clip);
             if (library) values.library = library;
             else values.clip = work.clip;
             if (work.rate && work.rate !== 1) values.rate = work.rate;
         }
+        // Repeat is every motion's, where the card offers it (played on demand; a clip while jumping): it
+        // was written for a pose alone, so a clip set to repeat looped in the preview and played once in
+        // the game, and a stored Repeat could not be unticked.
+        if (work.motion !== 'pose' && !!work.repeat
+            && (values.trigger === 'action' || (values.trigger === 'jumping' && work.motion === 'clip'))) values.repeat = true;
         if (values.trigger === 'action' && (work.effects || []).length) {
             values.effects = JSON.parse(JSON.stringify(work.effects));
         }
@@ -3492,14 +3568,130 @@ class Database3DEditor {
         };
     }
 
+    /** The types the card makes and edits. A rule of another (a glow, a drive) is shown, never rewritten. */
+    _cardCanSave(work = this._work) {
+        return ['pose', 'swing', 'spin', 'bob', 'clip'].includes(work.motion);
+    }
+
+    /** A copy of a stored rule as Update would leave it (savePose's own steps, on the copy): what the Duration is read from. */
+    _mergeWorkValues(rule, values) {
+        if (!values.effects) delete rule.effects;
+        if (!values.keys) delete rule.keys;
+        if (!values.rate) delete rule.rate;
+        if (!values.repeat) delete rule.repeat;
+        if (values.clip !== undefined) delete rule.library;
+        if (values.library !== undefined) delete rule.clip;
+        if (!values.exact) delete rule.exact;
+        if (!values.phase) delete rule.phase;
+        return Object.assign(rule, values);
+    }
+
+    /** The card's work as a rule's values, as editRule loads them: null when the game cannot read the rule. */
+    _workOfRule(raw) {
+        const rule = raw && typeof Reactor3D !== 'undefined'
+            ? Reactor3D.readModelAnimationRules({ animations: [raw] })[0]
+            : null;
+        if (!rule) return null;
+        return {
+            rule,
+            work: {
+                name: rule.name,
+                motion: rule.type,
+                axis: rule.axis,
+                rotate: rule.rotate.slice(),
+                move: rule.move.slice(),
+                resize: rule.resize.slice(),
+                degrees: rule.degrees,
+                speed: rule.speed,
+                perTile: rule.perTile,
+                amount: rule.amount,
+                clip: rule.clip,
+                rate: rule.rate || 1,
+                phase: rule.phase || 0,
+                period: rule.period,
+                trigger: rule.trigger,
+                hold: rule.hold,
+                repeat: !!rule.repeat,
+                effects: JSON.parse(JSON.stringify(raw.effects || [])),
+                keys: JSON.parse(JSON.stringify(raw.keys || []))
+            }
+        };
+    }
+
+    /**
+     * Whether the rule open on the card would be changed by Update: the card's values against the values
+     * the stored rule opens with (so a rule merely opened is never unsaved, however its file spells it).
+     * Only what Update can write counts: a card with nothing to play, or a type it cannot make, saves nothing.
+     */
+    _animationPending() {
+        const raw = this._editingRule >= 0 ? this.rawAnimations[this._editingRule] : null;
+        if (!raw || this.selectedPartName === null || !this._cardCanSave() || !this._workIsLive()) return false;
+        const stored = this._workOfRule(raw);
+        if (!stored) return false;
+        const written = (work, part) => JSON.stringify(Object.assign(this._workValues(undefined, work, part), { name: work.name.trim() || stored.work.name }));
+        return written(this._work, this.selectedPartName) !== written(stored.work, stored.rule.part);
+    }
+
+    /** Put the card back to the rule it has open, as stored: its unsaved slider work let go. */
+    _revertWorkToRule() {
+        const stored = this._workOfRule(this.rawAnimations[this._editingRule]);
+        if (!stored) return;
+        this._work = stored.work;
+        this._pendingUndo = null;
+        this._rememberPose();
+        this._syncWorkRule();
+    }
+
+    /**
+     * How long the card's animation really takes, in frames: the game's own length for the rule as it
+     * would be saved (a pose goes there and back, a keyed one runs its whole timeline), not its `period`.
+     * A pose that stays posed, or one that plays while a state lasts, shows its way in; a swing or a bob
+     * that plays while a state lasts shows one swing.
+     */
+    _shownFrames(period = this._work.period) {
+        const stored = this._editingRule >= 0 ? this.rawAnimations[this._editingRule] : null;
+        const values = this._workValues();
+        if (values.period !== undefined) values.period = period;
+        const raw = this._mergeWorkValues(stored ? JSON.parse(JSON.stringify(stored)) : {}, values);
+        return Database3DEditor.ruleFrames(raw, this._binding ? this._binding.clips : null);
+    }
+
+    static ruleFrames(raw, clips) {
+        const rule = typeof Reactor3D !== 'undefined' ? Reactor3D.readModelAnimationRules({ animations: [raw] })[0] : null;
+        if (!rule) return Number(raw.period) > 0 ? Number(raw.period) : 60;
+        if (rule.type === 'pose' && !rule.keys.length && (rule.hold || rule.trigger !== 'action')) return rule.period;
+        // (A stance that is kept never ends: its timeline is its way in.)
+        if (rule.type === 'pose' && rule.stay) return Math.max(1, rule.period * 2 * rule.cycles);
+        if ((rule.type === 'swing' || rule.type === 'bob') && rule.trigger !== 'action') return rule.period;
+        return Reactor3D.modelRuleDuration(rule, clips);
+    }
+
+    /** The `period` that gives the card's animation a length of `frames` (the Duration slider's choice). */
+    _periodForFrames(frames) {
+        // The length is the period times a whole number (two for there and back, the rule's cycles),
+        // plus, for a keyed pose that ends away from rest, the frames it takes to settle.
+        const one = this._shownFrames(1), two = this._shownFrames(2);
+        const each = two - one;
+        if (!(each > 0)) return this._work.period;
+        return Math.max(1, Math.round((frames - (one - each)) / each));
+    }
+
     savePose() {
-        if (this.selectedPartName === null || !this._workIsLive()) return;
+        if (this.selectedPartName === null || !this._workIsLive() || !this._cardCanSave()) return;
         const values = this._workValues();
         if (this._editingRule >= 0 && this.rawAnimations[this._editingRule]) {
             if (this._work.name.trim()) values.name = this._work.name.trim();
             if (!values.effects) delete this.rawAnimations[this._editingRule].effects;
             if (!values.keys) delete this.rawAnimations[this._editingRule].keys;
             if (!values.rate) delete this.rawAnimations[this._editingRule].rate;
+            // A clip is the file's own or one from the Motion library, never both: the game reads
+            // `library` first, so the old key kept a switch to the file's clip from taking.
+            if (!values.repeat) delete this.rawAnimations[this._editingRule].repeat;
+            if (values.clip !== undefined) delete this.rawAnimations[this._editingRule].library;
+            if (values.library !== undefined) delete this.rawAnimations[this._editingRule].clip;
+            // Its part by its whole name, and where in its swing it starts, only while the card says so.
+            if (!values.exact) delete this.rawAnimations[this._editingRule].exact;
+            if (!values.phase) delete this.rawAnimations[this._editingRule].phase;
             Object.assign(this.rawAnimations[this._editingRule], values);
             this.selectedRule = this._editingRule;
         } else {
@@ -3519,16 +3711,16 @@ class Database3DEditor {
         this.saveRules();
         this.renderRuleList();
         this.renderEditCard();
+        this._refreshUnsaved();
     }
 
     /** Load an existing animation into the card for slider editing. */
     editRule(index) {
         const raw = this.rawAnimations[index];
         if (!raw) return;
-        const rule = typeof Reactor3D !== 'undefined'
-            ? Reactor3D.readModelAnimationRules({ animations: [raw] })[0]
-            : null;
-        if (!rule) return;
+        const stored = this._workOfRule(raw);
+        if (!stored) return;
+        const rule = stored.rule;
         if (this._cardMode === 'look') this.variantsPanel.closeCard();
         this._editingRule = index;
         this.selectedRule = index;
@@ -3536,26 +3728,7 @@ class Database3DEditor {
         this._cardMode = 'part';
         this._modelTab = 'animation';
         this.selectedPartName = rule.part;
-        this._work = {
-            name: rule.name,
-            motion: rule.type,
-            axis: rule.axis,
-            rotate: rule.rotate.slice(),
-            move: rule.move.slice(),
-            resize: rule.resize.slice(),
-            degrees: rule.degrees,
-            speed: rule.speed,
-            perTile: rule.perTile,
-            amount: rule.amount,
-            clip: rule.clip,
-            rate: rule.rate || 1,
-            period: rule.period,
-            trigger: rule.trigger,
-            hold: rule.hold,
-            repeat: !!rule.repeat,
-            effects: JSON.parse(JSON.stringify(raw.effects || [])),
-            keys: JSON.parse(JSON.stringify(raw.keys || []))
-        };
+        this._work = stored.work;
         this._pendingUndo = null;
         const custom = this.customParts.findIndex(part => part.name === rule.part);
         if (custom >= 0) {
@@ -3568,6 +3741,7 @@ class Database3DEditor {
         this.renderEditCard();
         this._refreshPartVisuals();
         this._refreshHint();
+        this._refreshUnsaved();
     }
 
     /** The Duration slider is logarithmic: 0.1 s up close, 10 s out wide. */
@@ -3670,6 +3844,21 @@ class Database3DEditor {
             return;
         }
         const work = this._work;
+        if (!this._cardCanSave()) {
+            // A type the page does not make (a glow, a drive: a vehicle's rules): named, and left as it is.
+            card.innerHTML = header
+                + `<div style="font-size:12px;color:var(--color-text);margin-bottom:6px;">${escape(work.name)} — ${escape(work.motion)}</div>
+                <div style="font-size:11px;color:var(--color-text-muted);">${this._t('This type of animation is not edited here.')}</div>`;
+            this._mountCardChooser(card);
+            card.querySelector('.r3d-card-close').addEventListener('click', () => {
+                this._cardCollapsed = true;
+                this.deselectPart();
+                this.renderEditCard();
+            });
+            card.querySelector('.r3d-card-undo').style.opacity = '0.35';
+            card.querySelector('.r3d-card-redo').style.opacity = '0.35';
+            return;
+        }
         const axes = [
             { label: 'X', color: '#e5484d' },
             { label: 'Y', color: '#46a758' },
@@ -3725,8 +3914,11 @@ class Database3DEditor {
                     <span class="r3d-card-val" data-i="${i}" style="flex:0 0 44px;text-align:right;font-size:11px;color:var(--color-text);">${spec.show(spec.value(i))}</span>
                 </div>`).join('');
         } else if (work.motion === 'swing') {
+            // Phase is where in its swing it starts: two legs at 0 and 0.50 alternate.
             body = axisChips + sliderRow('r3d-card-degrees', '', this._t('Degrees'),
-                1, 90, 1, work.degrees, Math.round(work.degrees) + '°');
+                1, 90, 1, work.degrees, Math.round(work.degrees) + '°')
+                + sliderRow('r3d-card-phase', '', this._t('Phase'),
+                    0, 1, 0.05, work.phase || 0, (work.phase || 0).toFixed(2));
         } else if (work.motion === 'spin') {
             body = axisChips
                 + sliderRow('r3d-card-spinspeed', '', this._t('Speed'),
@@ -3735,7 +3927,9 @@ class Database3DEditor {
                     0, 720, 5, work.perTile, Math.round(work.perTile) + '°');
         } else if (work.motion === 'bob') {
             body = axisChips + sliderRow('r3d-card-amount', '', this._t('Amount (tiles)'),
-                0, 0.5, 0.005, work.amount, work.amount.toFixed(2));
+                0, 0.5, 0.005, work.amount, work.amount.toFixed(2))
+                + sliderRow('r3d-card-phase', '', this._t('Phase'),
+                    0, 1, 0.05, work.phase || 0, (work.phase || 0).toFixed(2));
         } else {
             const clips = this.embeddedClips || [];
             const clipOptions = clips.map(name =>
@@ -3765,9 +3959,9 @@ class Database3DEditor {
             + body
             + '<div style="border-top:1px solid var(--color-border);margin:8px 0;"></div>'
             + (showDuration ? row(this._t('Duration'),
-                `<input type="range" class="r3d-card-speed" min="0" max="100" step="1" value="${this._durationToRaw(work.period)}"
+                `<input type="range" class="r3d-card-speed" min="0" max="100" step="1" value="${this._durationToRaw(this._shownFrames())}"
                     style="flex:1;min-width:0;accent-color:var(--color-accent);">
-                <span class="r3d-card-seconds" style="flex:0 0 44px;text-align:right;font-size:11px;color:var(--color-text);">${this._durationLabel(work.period)}</span>`) : '')
+                <span class="r3d-card-seconds" style="flex:0 0 44px;text-align:right;font-size:11px;color:var(--color-text);">${this._durationLabel(this._shownFrames())}</span>`) : '')
             + row(this._t('Play when'),
                 `<select class="r3d-card-trigger" ${selectStyle}>
                     <option value="action"${work.trigger === 'action' ? ' selected' : ''}>${this._t('On demand')}</option>
@@ -3783,7 +3977,7 @@ class Database3DEditor {
                     <option value="always"${work.trigger === 'always' ? ' selected' : ''}>${this._t('Always')}</option>
                 </select>`)
             // A jump clip plays once and holds through the fall unless it repeats.
-            + (work.trigger === 'action' || (work.trigger === 'jumping' && work.type === 'clip') ? row(this._k('r3dcard.repeat'),
+            + (work.trigger === 'action' || (work.trigger === 'jumping' && work.motion === 'clip') ? row(this._k('r3dcard.repeat'),
                 `<label style="display:flex;align-items:center;gap:6px;font-size:11px;color:var(--color-text);cursor:pointer;">
                     <input type="checkbox" class="r3d-card-repeat"${work.repeat ? ' checked' : ''}> ${this._k('r3dcard.repeatHint')}</label>`) : '')
             // A bone hinges about its own head; pivot presets act on
@@ -3815,7 +4009,7 @@ class Database3DEditor {
                 <button type="button" class="rr-btn-secondary r3d-card-reset" style="flex:1;" title="${this._t('Zero the sliders (undoable)')}">${this._t('Clear')}</button>
             </div>
             <div style="display:flex;gap:6px;margin-top:6px;">
-                <button type="button" class="rr-button-primary r3d-card-save" style="flex:1;">
+                <button type="button" class="rr-button-primary r3d-card-save r3d-save" data-kind="animation" style="flex:1;">
                     ${this._editingRule >= 0 ? this._t('Update animation') : this._t('Save as animation')}</button>
                 ${this._editingRule >= 0 ? `<button type="button" class="rr-btn-secondary r3d-card-new"
                     title="${this._t('New animation for this part (keeps the sliders)')}"
@@ -4046,6 +4240,7 @@ class Database3DEditor {
         bindSlider('r3d-card-spinspeed', v => { this._work.speed = v; }, v => Math.round(v) + '°/s');
         bindSlider('r3d-card-pertile', v => { this._work.perTile = v; }, v => Math.round(v) + '°');
         bindSlider('r3d-card-amount', v => { this._work.amount = v; }, v => v.toFixed(2));
+        bindSlider('r3d-card-phase', v => { this._work.phase = v; }, v => v.toFixed(2));
         bindSlider('r3d-card-rate', v => { this._work.rate = v / 100; }, v => Math.round(v) + '%');
         const clip = card.querySelector('.r3d-card-clip');
         if (clip) {
@@ -4060,10 +4255,11 @@ class Database3DEditor {
         if (speed) {
             speed.addEventListener('input', () => {
                 this._stashUndo();
-                this._work.period = this._rawToDuration(Number(speed.value));
+                // The slider chooses the real length; the rule keeps the period that plays that long.
+                this._work.period = this._periodForFrames(this._rawToDuration(Number(speed.value)));
                 this._syncWorkRule();
                 const label = card.querySelector('.r3d-card-seconds');
-                if (label) label.textContent = this._durationLabel(this._work.period);
+                if (label) label.textContent = this._durationLabel(this._shownFrames());
             });
             speed.addEventListener('change', () => this._commitUndo());
         }
@@ -4079,6 +4275,8 @@ class Database3DEditor {
                 this._stashUndo();
                 this._work.hold = event.target.value === 'hold';
                 this._commitUndo();
+                // There and back is twice the way in: the Duration shown follows the choice.
+                this.renderEditCard();
             });
         }
         const pivotPreset = card.querySelector('.r3d-card-pivot');
@@ -4129,6 +4327,7 @@ class Database3DEditor {
             });
         }
         this._refreshUndoButtons();
+        this._refreshUnsaved();
     }
 
     /**
@@ -4286,7 +4485,7 @@ class Database3DEditor {
         return JSON.stringify({ markers: this._rigMarkers, follows: this._faceBindings, interior: this._faceInterior, color: this._faceInteriorColor, open: this._faceMouthOpen });
     }
 
-    /** What has changed since it was last saved: 'rig', 'face', 'effect', 'transform'. */
+    /** What has changed since it was last saved: 'rig', 'face', 'effect', 'transform', 'animation'. */
     pendingKinds() {
         const kinds = [];
         if (!this._detail || !this.selectedName) return kinds;
@@ -4297,6 +4496,8 @@ class Database3DEditor {
             const saved = Reactor3D.readModelTransform({ transform: this.rawTransform });
             if (['offset', 'rotate', 'scale'].some(key => JSON.stringify(this._transformWork[key]) !== JSON.stringify(saved[key]))) kinds.push('transform');
         }
+        // The animation open on the card, its sliders moved and Update not pressed.
+        if (this._animationPending()) kinds.push('animation');
         return kinds;
     }
 
@@ -4309,6 +4510,7 @@ class Database3DEditor {
         if (kind === 'rig') return this._t('Rig');
         if (kind === 'face') return this._t('Face points');
         if (kind === 'effect') return this._k('r3dfx.named');
+        if (kind === 'animation') return this._t('Animation');
         return this._k('r3dcard.transform');
     }
 
@@ -4363,6 +4565,7 @@ class Database3DEditor {
         try {
             if (kinds.includes('effect')) this._saveEffectWork();
             if (kinds.includes('transform')) this.saveTransform();
+            if (kinds.includes('animation')) this.savePose();
             if (kinds.includes('face')) this.saveFacePoints();
             if (kinds.includes('rig')) await this.saveRigFromBar();
         } catch (error) {
@@ -4379,6 +4582,7 @@ class Database3DEditor {
         const kinds = this.pendingKinds().filter(kind => !only || only.includes(kind));
         if (kinds.includes('effect')) { this._leaveEffectMode(); this.renderEditCard(); }
         if (kinds.includes('transform')) { this._transformWork = null; this._applyBaseTransform(); this.renderEditCard(); }
+        if (kinds.includes('animation')) { this._revertWorkToRule(); this.renderEditCard(); }
         if (kinds.includes('rig') || kinds.includes('face')) this.setTool('orbit');
         this._refreshUnsaved();
     }
@@ -4759,7 +4963,7 @@ class Database3DEditor {
         if (!Array.isArray(work.anchor.offset)) work.anchor.offset = [0, 0, 0];
         if (!Array.isArray(work.rotate)) work.rotate = [0, 0, 0];
         if (work.type === 'light') this._ensureLightWork(work);
-        if (!work.video) work.video = { file: '', width: 0.3, height: 0.2, loop: true, audio: false, volume: 100 };
+        if (!work.video) work.video = { file: '', width: 0.3, height: 0.2, loop: true, audio: false };
         // Fractions of the model's size; pixel-era numbers convert on sight.
         if (typeof Reactor3D !== 'undefined' && Reactor3D.videoEffectFraction) {
             work.video.width = Reactor3D.videoEffectFraction(work.video.width, 0.3);
@@ -5246,6 +5450,12 @@ class Database3DEditor {
         return names;
     }
 
+    /** A video effect's volume as the game reads it: 0 to 100, full when the effect names none. */
+    static videoVolume(video) {
+        const value = video ? Number(video.volume) : NaN;
+        return video && video.volume !== undefined && video.volume !== null && Number.isFinite(value) ? Math.min(100, Math.max(0, Math.round(value))) : 100;
+    }
+
     renderEffectForm() {
         const form = this._detail ? this._detail.querySelector('.r3d-effect-form') : null;
         if (!form) return;
@@ -5288,6 +5498,7 @@ class Database3DEditor {
                 ${looks.map(name => `<button type="button" class="r3d-fchip r3d-fx-worn" data-variant="${escape(name)}" aria-pressed="${!everyLook && wornBy.includes(name)}"${name ? ' data-rr-i18n-skip="1"' : ''}>${escape(name || this._t("Model's own"))}</button>`).join('')}
             </div>`;
         const silent = !safeSound || !(work.se instanceof Object) || !work.se.name;
+        const videoVolume = Database3DEditor.videoVolume(work.video);
         // What it is; what it shows; what it follows; when it plays; its sound.
         form.innerHTML = `
             ${row(this._k('r3dfx.type'), `<select class="r3d-fx-type">
@@ -5299,7 +5510,13 @@ class Database3DEditor {
               : isVideo ? row(this._t('Media'), `<button type="button" class="r3d-fbtn r3d-fx-video" title="${escape(this._k('r3dfx.chooseVideo'))}" data-rr-i18n-skip="1">${safeVideo}</button>`)
                 + row('', `<label class="r3d-fcheck"><input type="checkbox" class="r3d-fx-vloop"${work.video.loop !== false ? ' checked' : ''}> ${escape(this._k('r3dfx.loop'))}</label>
                     <label class="r3d-fcheck"><input type="checkbox" class="r3d-fx-vaudio"${work.video.audio ? ' checked' : ''}> ${escape(this._k('r3dfx.audio'))}</label>`)
-              : row(this._k('r3dfx.animation'), `<button type="button" class="r3d-fbtn r3d-fx-pick" data-rr-i18n-skip="1">${safeAnimation}</button>`)}
+                // The movie's own sound level, 0 to 100 as the game reads it: there is none to set while Audio is off.
+                + this._cardRow(escape(this._t('Volume')), `<input type="range" class="r3d-fx-vvolume" min="0" max="100" step="1" value="${videoVolume}"${work.video.audio ? '' : ' disabled'}
+                        title="${escape(work.video.audio ? this._t('Double-click to reset') : this._t('Turn on Audio to set the volume.'))}">
+                    <span class="r3d-fx-vvolume-val r3d-fvalue">${videoVolume}%</span>`, work.video.audio ? '' : 'is-dimmed')
+              : row(this._k('r3dfx.animation'), `<button type="button" class="r3d-fbtn r3d-fx-pick" data-rr-i18n-skip="1">${safeAnimation}</button>`)
+                // The game hides an animation placed on one face of the model while that face is turned away; unticked, it shows from every side.
+                + row('', `<label class="r3d-fcheck"><input type="checkbox" class="r3d-fx-occlude"${work.occlude !== false ? ' checked' : ''}> ${escape(this._t('Hide when seen from behind'))}</label>`)}
             ${row(this._t('Follows'), `<select class="r3d-fx-part">
                 <option value="">${escape(this._k('r3dfx.origin'))}</option>
                 ${choices.map(name => `<option value="${escape(name)}"${name === anchor.part ? ' selected' : ''} data-rr-i18n-skip="1">${escape(name)}</option>`).join('')}
@@ -5355,7 +5572,21 @@ class Database3DEditor {
         q('.r3d-fx-video')?.addEventListener('click', () => this._pickEffectVideo());
         const videoField = (selector, apply) => q(selector)?.addEventListener('change', event => { apply(event.target); this._syncEffectAnchorMarker(); });
         videoField('.r3d-fx-vloop', el => { work.video.loop = el.checked; });
-        videoField('.r3d-fx-vaudio', el => { work.video.audio = el.checked; });
+        // (The Volume row is live only with Audio on: the form is drawn again.)
+        videoField('.r3d-fx-vaudio', el => { work.video.audio = el.checked; this.renderEffectForm(); });
+        const volume = q('.r3d-fx-vvolume');
+        if (volume) {
+            const setVolume = value => {
+                // Written only when it is not the full volume the game assumes.
+                if (value === 100) delete work.video.volume; else work.video.volume = value;
+                q('.r3d-fx-vvolume-val').textContent = value + '%';
+                if (this._fxVideo && this._fxVideo.video && 'volume' in this._fxVideo.video) this._fxVideo.video.volume = value / 100;
+            };
+            volume.addEventListener('input', () => setVolume(Math.min(100, Math.max(0, Math.round(Number(volume.value)) || 0))));
+            volume.addEventListener('dblclick', () => { if (volume.disabled) return; volume.value = '100'; setVolume(100); this._fxCheckpoint(); });
+        }
+        // Stored only when off: an effect with no `occlude` hides behind the model, as the game reads it.
+        q('.r3d-fx-occlude')?.addEventListener('change', event => { if (event.target.checked) delete work.occlude; else work.occlude = false; });
         q('.r3d-fx-pick')?.addEventListener('click', () => {
             if (typeof AnimationPickerModal === 'undefined') return;
             AnimationPickerModal.open({
@@ -6484,6 +6715,7 @@ class Database3DEditor {
         } else {
             video = document.createElement('video');
             video.muted = !raw.video.audio;
+            video.volume = Database3DEditor.videoVolume(raw.video) / 100;
             video.loop = raw.video.loop !== false;
             video.playsInline = true;
             video.src = url;
@@ -10444,10 +10676,12 @@ class Database3DEditor {
     }
 
     ruleSummary(raw) {
-        const type = ['swing', 'bob', 'clip', 'pose'].indexOf(raw.type) >= 0 ? raw.type : 'spin';
+        // A type the game knows and the page does not make (a glow, a drive) goes by its own name; one the
+        // game does not know plays as a spin, and is called one.
+        const type = ['swing', 'bob', 'clip', 'pose', 'glow', 'drive'].indexOf(raw.type) >= 0 ? raw.type : 'spin';
         const label = type === 'clip' ? this._t('Clip')
             : type === 'pose' ? this._t('Pose')
-            : type === 'swing' ? this._t('Swing') : type === 'bob' ? this._t('Bob') : this._t('Spin');
+            : type === 'swing' ? this._t('Swing') : type === 'bob' ? this._t('Bob') : type === 'spin' ? this._t('Spin') : type;
         const trigger = raw.trigger === 'idle' ? this._t('While idle')
             : raw.trigger === 'moving' ? this._t('While moving')
             : raw.trigger === 'walking' ? this._t('While walking')
@@ -10695,7 +10929,13 @@ class Database3DEditor {
         if (!pose) return null;
         const replaced = this._motionsIn(trigger);
         if (this.motionEditor && this.motionEditor.active) this.motionEditor.close();
-        if (replaced.length) this.rawAnimations = this.rawAnimations.filter(raw => !(raw && raw.trigger === trigger));
+        // The card and each part's remembered work follow their rules through the removal: left on the
+        // old numbers, Update animation wrote the open rule over a different one.
+        const before = this.rawAnimations;
+        if (replaced.length) {
+            this.rawAnimations = this.rawAnimations.filter(raw => !(raw && raw.trigger === trigger));
+            this._followRuleIndexes(before);
+        }
         // A name of its own: the library's label, numbered when another animation has it.
         const taken = new Set(this.rawAnimations.map(raw => raw && raw.name));
         let name = this._t(pose.label);

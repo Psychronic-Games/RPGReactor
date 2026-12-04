@@ -39,8 +39,11 @@ class PlayModelEffectEditor {
         try {
             const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
             const names = [];
+            // Only the effects the game fires by name: one that plays by itself (always, moving, idle
+            // and the like) is not also played by the command.
+            const own = ['always', 'moving', 'walking', 'dashing', 'jumping', 'swimming', 'treading', 'climbing', 'idle'];
             for (const effect of parsed.effects || []) {
-                if (effect && effect.name && names.indexOf(String(effect.name)) < 0) names.push(String(effect.name));
+                if (effect && effect.name && own.indexOf(effect.trigger) < 0 && names.indexOf(String(effect.name)) < 0) names.push(String(effect.name));
             }
             return names;
         } catch (error) {
@@ -150,6 +153,24 @@ class PlayModelEffectEditor {
         return { names: this.actionNames(), models, all: true };
     }
 
+    /**
+     * The targets every 3D command offers besides this event, the player and the map's events: the party's
+     * followers and the map's placed props, as `{ followers, props }`, each a list of `[value, label]`. The
+     * game takes all of them in every one of these commands; the dialogs each offered their own few.
+     */
+    static extraTargets() {
+        const tt = text => (typeof window !== 'undefined' && window.I18n ? window.I18n.tText(text) : text);
+        const reactor = typeof window !== 'undefined' ? window.reactor : null;
+        const count = Math.max(3, (reactor?.databaseManager?.data?.system?.partyMembers?.length || 1) - 1);
+        const followers = [];
+        for (let i = 0; i < count; i++) followers.push([String(-2 - i), tt('Follower') + ' ' + (i + 1)]);
+        const map = reactor?.eventManager?.currentMap;
+        const base = typeof Reactor3D !== 'undefined' && Reactor3D.PROP_EVENT_BASE ? Reactor3D.PROP_EVENT_BASE : 10000;
+        const props = (map?.reactor3d && Array.isArray(map.reactor3d.props) ? map.reactor3d.props : [])
+            .map(prop => [String(base + prop.id), tt('Prop {id}: {name}').replace('{id}', prop.id).replace('{name}', String(prop.name || '').split('/').pop())]);
+        return { followers, props };
+    }
+
     show(command, callback) {
         const args = (command && command.parameters && command.parameters[3]) || {};
         const target = String(args.target != null ? args.target : '0');
@@ -160,11 +181,12 @@ class PlayModelEffectEditor {
         modal.className = 'rr-modal-overlay rr-command-editor-modal';
         modal.style.zIndex = '21000';
         const events = this.mapEvents();
+        const extra = PlayModelEffectEditor.extraTargets();
         const targetOptions = [
             ['0', this._t('This Event')],
             ['-1', this._t('Player')]
-        ].concat(events.map(event => [String(event.id),
-            String(event.id).padStart(3, '0') + (event.name ? ': ' + event.name : '')]));
+        ].concat(extra.followers).concat(events.map(event => [String(event.id),
+            String(event.id).padStart(3, '0') + (event.name ? ': ' + event.name : '')])).concat(extra.props);
         // A target this map does not list (another map's event, from a common event; a deleted one) stays as it was saved.
         if (!targetOptions.some(([id]) => id === target)) targetOptions.push([target, `${this._t('Target')} ${target}`]);
         const control = 'flex:1;min-width:0;padding:4px 6px;background:var(--color-bg-surface);color:var(--color-text);border:1px solid var(--color-border-input);';

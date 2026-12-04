@@ -198,7 +198,7 @@ In a Tactical battle the player orders the party's actors; every other unit deci
 2. Press OK on a cell to walk there, or on the unit's own cell to stay.
 3. Choose **Attack**, **Skills**, **Items** or **Wait** (or **End Turn**). The action shows its range, and the cursor shows where it lands with a forecast. A valid target under the cursor shows the hit chance above its head.
 4. Press OK to confirm.
-5. Choose which way the unit faces: the arrow keys turn it, or point the mouse where it should look. A yellow row marks the side it faces. Press OK or click to end its turn. A long vehicle turns only where it has room; when it has none, the banner says so.
+5. Choose which way the unit faces: the arrow keys or W A S D turn it (hold one to keep turning), or point the mouse where it should look. A gold arrow points the way it faces, and a yellow row marks that side. Press OK or click to end its turn. A long vehicle turns only where it has room; when it has none, the banner says so.
 
 Cancel steps back one level and undoes the move until the unit acts; while choosing a facing after Wait, it goes back to the menu. Shift goes to the next unit or target. Left and Right on the command menu turn the unit before it acts. The mouse hovers and clicks; on touch, tap and then tap again.
 

@@ -194,7 +194,7 @@ test('the tileset editor keeps tile 0 a star whatever passage is painted on it',
     const Editor = vm.runInNewContext(`${source}\nDatabaseTilesetEditor;`, { console, window: {}, document: {} });
     assert.equal(Editor.keepEmptyTileStar(0, 0x00), 0x10, 'O');
     assert.equal(Editor.keepEmptyTileStar(0, 0x0F), 0x10, 'X');
-    assert.equal(Editor.keepEmptyTileStar(0, 0x40 | 0x0F | (3 << 12)), 0x10 | 0x40 | (3 << 12), 'bush and terrain stay');
+    assert.equal(Editor.keepEmptyTileStar(0, 0x40 | 0x0F | (3 << 12)), 0x10, 'bush and terrain go: the empty tile takes no flags');
     assert.equal(Editor.keepEmptyTileStar(1, 0x0F), 0x0F, 'every other tile is free');
     assert.match(source, /currentFlag = DatabaseTilesetEditor\.keepEmptyTileStar\(tileIndex, currentFlag\);/);
     assert.match(source, /newFlag = DatabaseTilesetEditor\.keepEmptyTileStar\(tileIndex, newFlag\);/);

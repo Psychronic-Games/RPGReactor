@@ -142,7 +142,15 @@
                 else if(step.type==='animation'&&step.animationId>0){
                     if(root.$dataAnimations&&!root.$dataAnimations[step.animationId]){const ticket={kind:'animation',targets:[],isPlaying:()=>false,cancel(){}};media.push(ticket);return ticket;}
                     const targetsList=chosen.filter(Boolean),tickets=[],flat=[];
-                    for(const battler of targetsList){const ticket=room?.playAnimation(ss?.findTargetSprite(battler)?._reactorRoomKey,step.animationId,step.animationTransform);if(ticket){ticket.kind='animation';ticket.targets=[battler];tickets.push(ticket);}else flat.push(battler);}
+                    // As on the battle screen: one effect a target, or one for them all when the animation is set to the centre of the targets
+                    // or of the screen. Its flashes and Hide Target act on the sprites the room's figures take their look from (P.mirrorSpriteLook).
+                    const record=root.$dataAnimations?.[step.animationId],groups=record&&!record.frames&&record.displayType>0?[targetsList]:targetsList.map(battler=>[battler]);
+                    for(const group of groups){
+                        const sprites=group.map(battler=>ss?.findTargetSprite(battler)),keys=sprites.map(sprite=>sprite?._reactorRoomKey);
+                        const looks=sprites.map(sprite=>{const main=sprite?._mainSprite||sprite;return sprite&&{setBlendColor:color=>main.setBlendColor?.(color),hide:()=>sprite.hide?.(),show:()=>sprite.show?.()};});
+                        const ticket=room&&keys.length&&keys.every(Boolean)?room.playAnimationOn(keys,step.animationId,step.animationTransform,looks):null;
+                        if(ticket){ticket.kind='animation';ticket.targets=group;tickets.push(ticket);}else flat.push(...group);
+                    }
                     if(flat.length&&root.$gameTemp?.requestAnimation){
                         const before=new Set($gameTemp._animationQueue||[]);$gameTemp.requestAnimation(flat,step.animationId);
                         for(const request of ($gameTemp._animationQueue||[]).filter(r=>!before.has(r))){
@@ -337,16 +345,24 @@
     P.gameCue=function(step,env){
         const {chosen,subject,number,audioSaved}=env;
         if(step.type==='event'){
-            const event=root.$dataCommonEvents?.[step.eventId];if(!event)throw Error('Missing common event #'+step.eventId);
+            // A common event since removed from the Database: the step is passed over (the throw cancelled the whole action, and its hit never landed).
+            const event=root.$dataCommonEvents?.[step.eventId];if(!event){console.warn('Action sequence: common event #'+step.eventId+' does not exist; the step is skipped.');return {};}
             const interpreter=new Game_Interpreter();interpreter.setup(event.list);let ticks=0;
             return {ticket:{blocking:true,isPlaying(){if(++ticks>18000)throw Error('Sequence common event exceeded five minutes.');interpreter.update();return interpreter.isRunning();},cancel(){interpreter.clear();}}};
         }
         if(['hp','mp','tp','buff','state','kill'].includes(step.type)){
             for(const battler of chosen){battler.clearResult?.();
+                // The fallen are left as they are unless the step asks for them (its filter): a Change HP that mends, aimed at
+                // a whole side, brought the dead back, where the event command refuses a dead target.
+                const fallen=!!battler.isDead?.();
+                if(fallen&&['hp','mp','tp'].includes(step.type)&&step.filter!=='dead')continue;
                 if(['hp','mp','tp'].includes(step.type)){const max=step.type==='hp'?battler.mhp:step.type==='mp'?battler.mmp:battler.maxTp();const value=number(step.amount,battler)*(step.percent==='percent'?max/100:1);battler['gain'+step.type.toUpperCase().replace('HP','Hp').replace('MP','Mp').replace('TP','Tp')](Math.round(value));}
                 if(step.type==='state')battler[step.operation==='remove'?'removeState':'addState'](step.stateId);
                 if(step.type==='buff'){const id=['mhp','mmp','atk','def','mat','mdf','agi','luk'].indexOf(step.param);battler[step.operation==='increase'?'addBuff':step.operation==='decrease'?'addDebuff':'removeBuff'](id,step.turns);}
                 if(step.type==='kill')battler.addState(battler.deathStateId());
+                // One the step felled falls as one felled by a blow does, on the battle screen: it was dead (the battle was
+                // won, the rewards counted it) and still stood there, with no collapse and no sound.
+                if(!fallen&&battler.isDead?.()&&root.$gameParty?.inBattle?.())battler.performCollapse?.();
                 if(step.show==='show')env.feedback?.(battler);
             }return {};
         }
@@ -449,7 +465,9 @@
             if(step.type==='battlestatus'||step.type==='battlelog'){
                 const window=step.type==='battlelog'?log:SceneManager._scene?._statusWindow;if(!window)return;
                 const visible=window.visible;restore.push(()=>window.visible=visible);
-                if(step.operation==='text')window.addText?.(step.text);else if(step.operation==='clear')window.clear?.();else window.visible=step.operation==='show';return;
+                if(step.operation==='text')window.addText?.(step.text);else if(step.operation==='clear')window.clear?.();else {window.visible=step.operation==='show';
+                    // The scene sets the log's visibility afresh every frame: the step's choice is kept on the scene for it to honour (a hidden log was back the next frame).
+                    const scene=SceneManager._scene;if(step.type==='battlelog'&&scene){const held=scene._rrLogHidden;restore.push(()=>{scene._rrLogHidden=held;});scene._rrLogHidden=step.operation!=='show';}}return;
             }
             if(step.type==='battleback'){
                 const a=ss._back1Sprite,b=ss._back2Sprite;if(!a||!b)return;
@@ -1053,7 +1071,10 @@
         BattleManager.updateAction=function(){
             const player=this._reactorSequence;
             if(!player)return update.call(this);
-            try{if(player.adapter.pendingImpact){player.adapter.resolveNext();return;}player.update(1);}catch(error){P.warn(error);player.cancel();}
+            // A step that throws (a typo in Run Script, a number that is not one) ends the sequence, and the action goes on
+            // as one with no sequence does: its targets still take it. It ended the action there, so the skill cost its MP
+            // and did nothing, each time it was used.
+            try{if(player.adapter.pendingImpact){player.adapter.resolveNext();return;}player.update(1);}catch(error){P.warn(error);player.cancel();this._reactorSequence=null;return;}
             if(player.done&&!player.adapter.pendingImpact){this._reactorSequence=null;this.endAction();}
         };
         BattleManager.endBattle=function(...args){P.cancelStates(this._spriteset);this._spriteset?._reactorRoom?.endCinematicAction?.();this._reactorSequence?.cancel();this._reactorSequence=null;return end.apply(this,args);};
@@ -1076,7 +1097,8 @@
         };
         Scene_Battle.prototype.create=function(){
             const config=P.settings.troops?.[$gameTroop._troopId];
-            this._reactorUsesBattleRoom=config?.type==='room';
+            // A room with no map chosen yet is no room: the battle keeps its battleback.
+            this._reactorUsesBattleRoom=config?.type==='room'&&config.mapId>0;
             const previous=P._creatingBattleRoom;P._creatingBattleRoom=this._reactorUsesBattleRoom;
             try{create.call(this);}finally{P._creatingBattleRoom=previous;}
             this._reactorRoomLoading=false;
@@ -1201,6 +1223,8 @@
             const p=sprite._reactorRoomPosition;
             const spec=actor?Reactor3D.actorSlotSpec(battler.actorId(),'battler'):Reactor3D.databaseModelSpec('enemies',battler.enemyId());
             const main=sprite._mainSprite||sprite;
+            // One that dissolved as it fell (Ash, Ember, Wisp, Shatter) and is alive again is built anew: its model stayed hidden for the rest of the battle.
+            if(spec&&room.models.get(key)?.dissolve&&battler.isAlive?.())room.remove(key);
             if(spec){if(room.billboards.has(key))room.remove(key);room.addModel(key,spec,p);room.place(key,p);if(actor)P.fallPose(room,key,battler);else P.liePose(room,key,sprite._corpse);}
             else {if(room.models.has(key))room.remove(key);}
             // A battler's Scale and Mirror (Battler Options) hold in a room as in a flat battle; the editor's sequence preview draws them the same way.

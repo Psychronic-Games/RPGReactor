@@ -25,7 +25,7 @@ class ChangeItemsEditor {
             this.itemId = params[0] || 1;
             this.operation = params[1] || 0;
             this.operandType = params[2] || 0;
-            this.operand = params[3] || 1;
+            this.operand = params[3] ?? 1;
             // Random (operand type 2): params[4] is the top of the range.
             this.operandMax = params[4] ?? this.operand;
         } else {
