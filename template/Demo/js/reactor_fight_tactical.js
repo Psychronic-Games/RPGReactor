@@ -7934,6 +7934,17 @@
             }
         }
         const cursor = fight.cursor();
+        // The command menu: Left and Right turn the unit there (`turnUnit`), so the arrow shows the way it faces
+        // (owner, 2026-12-04: it turned with nothing on the map to say so until Wait asked for the facing).
+        if (act.stage === "command" && act.player) {
+            const unit = fight.unit(act.unitId), character = unit ? fight.character(unit) : null;
+            if (character) {
+                const f = F.footprint(unit), x0 = character.x + f.ox, y0 = character.y + f.oy, x1 = x0 + f.w - 1, y1 = y0 + f.h - 1, d = character.direction();
+                const cx = (x0 + x1 + 1) / 2, cy = (y0 + y1 + 1) / 2, reach = d === 2 || d === 8 ? f.h / 2 + 0.5 : f.w / 2 + 0.5;
+                const step = d === 2 ? [0, 1] : d === 4 ? [-1, 0] : d === 6 ? [1, 0] : [0, -1];
+                M.facing = { x: cx + step[0] * reach, y: cy + step[1] * reach, d, h: G.heightOf(character) };
+            }
+        }
         // The facing step: the row of cells along the side the unit faces, and the unit's own cells.
         if (act.stage === "face" && act.player) {
             const unit = fight.unit(act.unitId), character = unit ? fight.character(unit) : null;

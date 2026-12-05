@@ -99,7 +99,12 @@
      * Decimate. `mesh` = { positions, normals?, uvs?, joints?, weights?,
      * indices } (typed arrays, triangle list); `target` = triangle count to
      * stop at. Options: `boundaryWeight` (penalty on boundary/seam planes,
-     * default 100), `maxIterations` (safety). Returns { positions, normals,
+     * default 100), `maxIterations` (safety), `keepFacing` (a cosine: no face
+     * may come to look further than that from the way it looked at the start.
+     * Each collapse is already refused when it turns a face more than 78 degrees,
+     * but collapse after collapse a face can still turn right over: a ball of
+     * 6,240 faces taken to 400 came out with 11 of them facing inwards. Off by
+     * default, as the callers before it had it). Returns { positions, normals,
      * uvs, joints, weights, indices, triangles, collapsed } with compacted
      * vertices; `indices` is Uint16Array when it fits, Uint32Array otherwise.
      * Empty or already-small input comes back as fresh copies.
@@ -166,8 +171,11 @@
             return len * 0.5;   // area
         };
         const n = [0, 0, 0];
+        const keepFacing = typeof settings.keepFacing === 'number' ? settings.keepFacing : null;
+        const first = keepFacing !== null ? new Float32Array(triCount * 3) : null;
         for (let t = 0; t < triCount; t++) {
             const area = faceNormal(t, n);
+            if (first) { first[t * 3] = n[0]; first[t * 3 + 1] = n[1]; first[t * 3 + 2] = n[2]; }
             if (!area) continue;
             const a = tri[t * 3] * 3;
             const d = -(n[0] * pos[a] + n[1] * pos[a + 1] + n[2] * pos[a + 2]);
@@ -321,6 +329,7 @@
                     const area = faceNormal(t, after);
                     pos[v * 3] = v === a ? oax : obx; pos[v * 3 + 1] = v === a ? oay : oby; pos[v * 3 + 2] = v === a ? oaz : obz;
                     if (!area || before[0] * after[0] + before[1] * after[1] + before[2] * after[2] < 0.2) flips = true;
+                    else if (first && first[t * 3] * after[0] + first[t * 3 + 1] * after[1] + first[t * 3 + 2] * after[2] < keepFacing) flips = true;
                 }
             };
             check(a, b);

@@ -1261,7 +1261,7 @@ class UIManager {
     }
 
     /**
-     * GLB shrink choices. Resolves to 'keep' | 'optimize' | 'aggressive', or
+     * GLB shrink choices. Resolves to 'keep' | 'optimize' | 'aggressive' | 'rebuild', or
      * null when the user cancels outright. `analysis` comes from
      * RRGlbOptimizer.analyze. The wording is overridable because the same
      * choices are offered twice: once for a file arriving at import, and once
@@ -1346,6 +1346,9 @@ class UIManager {
             tt('Resize textures to 2K, compact skin weights, drop unused data, and cut the mesh to about 60% of its triangles by collapsing the edges that change the shape least. Seams and silhouette are held.'), true);
         addChoice('aggressive', tt('Optimize aggressively'),
             tt('Everything above, cut to about a quarter of the triangles. May soften very fine detail.'), false);
+        // The way down for a model the two above cannot reduce: its texture seams hold them (GlbOptimizer's `rebuild`).
+        addChoice('rebuild', tt('Rebuild with a new texture'),
+            tt('For a heavy model the choices above barely reduce: cut to about a tenth of its triangles, with its picture painted again onto a new texture layout. Solid, rigid parts only; small raised detail becomes part of the picture.'), false);
         addChoice('keep', tt(keepLabel), tt(keepDetail), false);
         body.append(summary, choices);
         // Off by default: a compressed copy of each texture, made in a worker after the choice above.

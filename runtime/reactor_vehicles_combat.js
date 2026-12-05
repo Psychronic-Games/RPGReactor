@@ -472,7 +472,7 @@
 
     /** The map's vehicle events as craft, made again when its event list is another. */
     function rebuild(map) {
-        known.events = map._events; known.count = map._events ? map._events.length : 0; known.mapId = map._mapId;
+        known.events = map._events; known.count = map._events ? map._events.length : 0; known.mapId = map._mapId; known.placed = V.placed || 0;
         crafts.length = 0; hostiles = 0;
         LOSS.on = false; LOSS.craft = null; LOSS.event = null; LOSS.over = false; LINK.serial = -1;
         rocksReset(map);
@@ -679,7 +679,8 @@
 
     /** The map's craft are this map's (the event list is the one they were gathered from). */
     function gather(map) {
-        if (map._events !== known.events || map._events.length !== known.count || map._mapId !== known.mapId) rebuild(map);
+        // (`V.placed`: a vehicle put on this map in play takes a free number, and the list's length stays as it was.)
+        if (map._events !== known.events || map._events.length !== known.count || map._mapId !== known.mapId || (V.placed || 0) !== known.placed) rebuild(map);
     }
 
     function craftOf(event) {

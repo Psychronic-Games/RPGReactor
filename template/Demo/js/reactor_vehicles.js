@@ -1176,6 +1176,8 @@
             data.events[id] = authored;
             const event = map._events[id] = new Game_Event(map._mapId, id);
             if (!mark(event, authored)) { map._events[id] = null; data.events[id] = null; return false; }
+            // (Told to whoever keeps a list of the map's vehicles: the event took a free number, so the list is no longer.)
+            V.placed = (V.placed || 0) + 1;
             // Its home is where it was placed first, wherever it is put now (as when it arrives with a rider).
             if (entry && entry.home) event._rrHome = [entry.home[0], entry.home[1], Number.isFinite(entry.yaw) ? entry.yaw : V.degrees(event._rrYaw)];
             event.refresh();
@@ -2760,6 +2762,34 @@
             };
         }
 
+        // The label: made with the scene's pictures and put under its windows, out of the picture the menu takes of the map, freed with the scene.
+        if (typeof Scene_Map !== "undefined" && typeof Scene_Map.prototype.createDisplayObjects === "function" && !Scene_Map.prototype.createDisplayObjects.__rrVehicles) {
+            const createDisplayObjects = Scene_Map.prototype.createDisplayObjects;
+            Scene_Map.prototype.createDisplayObjects = function() {
+                createDisplayObjects.apply(this, arguments);
+                try {
+                    const sprite = this._rrVehicleLabel = Label.create(this);
+                    const at = sprite && this._windowLayer ? this.children.indexOf(this._windowLayer) : -1;
+                    if (sprite && at >= 0) this.addChildAt(sprite, at);
+                    else if (sprite) this.addChild(sprite);
+                } catch (error) { this._rrVehicleLabel = null; }
+            };
+            Scene_Map.prototype.createDisplayObjects.__rrVehicles = true;
+            const update = Scene_Map.prototype.update;
+            Scene_Map.prototype.update = function() {
+                update.apply(this, arguments);
+                if (this._rrVehicleLabel) Label.update(this._rrVehicleLabel, this);
+            };
+            const terminate = Scene_Map.prototype.terminate;
+            Scene_Map.prototype.terminate = function() {
+                const sprite = this._rrVehicleLabel;
+                if (sprite) sprite.visible = false;
+                const result = terminate.apply(this, arguments);
+                if (sprite && sprite.bitmap && sprite.bitmap.destroy) { this._rrVehicleLabel = null; sprite.bitmap.destroy(); sprite.bitmap = null; }
+                return result;
+            };
+        }
+
         if (typeof Scene_Map !== "undefined" && typeof Scene_Map.prototype.updateCallMenu === "function" && !Scene_Map.prototype.updateCallMenu.__rrVehicles) {
             const updateCallMenu = Scene_Map.prototype.updateCallMenu;
             Scene_Map.prototype.updateCallMenu = function() {
@@ -2786,6 +2816,102 @@
             };
             Scene_Boot.prototype.isReady.__rrVehicles = true;
         }
+    };
+
+    //-------------------------------------------------------------------------
+    // The label: the key and the word of `V.prompt()`, in the game's own HUD text (its font and outline, the key in
+    // the system color as a HUD's captions are), centred low on the map scene, above where the message window
+    // opens. One sprite a map scene, over the map and under the windows; drawn again only when its text changes.
+
+    const Label = V.Label = { key: "", word: "" };
+    // The key's name is looked up when the action or the device changes, and again in each map scene (the keys may have been set anew).
+    let labelAction = "", labelDevice = "", labelKey = "";
+
+    const labelKeyFor = function(action) {
+        const controls = typeof ReactorControls !== "undefined" && ReactorControls && ReactorControls.labelFor ? ReactorControls : null;
+        if (!controls) return "";
+        const device = controls.device();
+        if (action !== labelAction || device !== labelDevice) {
+            labelAction = action; labelDevice = device;
+            labelKey = controls.labelFor(action, device);
+        }
+        return labelKey;
+    };
+
+    /**
+     * Whether the label shows now; then `Label.key` (the key or button, "" where no press answers) and `Label.word`
+     * are what it says. Not while a message is up, an event runs, a battle is on the map, the scene fades or is
+     * leaving, the screen is faded out, or the project has the new vehicles off.
+     */
+    Label.read = function(scene) {
+        if (!V.free() || fightHere()) return false;
+        if (typeof $gameMessage !== "undefined" && $gameMessage && $gameMessage.isBusy()) return false;
+        const map = typeof $gameMap !== "undefined" ? $gameMap : null, interpreter = map && map._interpreter;
+        if (interpreter && interpreter.isRunning()) return false;
+        if (scene) {
+            if (typeof scene.isFading === "function" && scene.isFading()) return false;
+            if (typeof scene.isActive === "function" && !scene.isActive()) return false;
+            if (scene.menuCalling) return false;
+        }
+        if (typeof SceneManager !== "undefined" && SceneManager && typeof SceneManager.isSceneChanging === "function" && SceneManager.isSceneChanging()) return false;
+        if (typeof $gameScreen !== "undefined" && $gameScreen && typeof $gameScreen.brightness === "function" && $gameScreen.brightness() < 255) return false;
+        const prompt = V.prompt();
+        if (!prompt || !prompt.word) return false;
+        Label.word = prompt.word;
+        Label.key = prompt.action ? labelKeyFor(prompt.action) : "";
+        return true;
+    };
+
+    /** The label's sprite for a map scene, hidden until there is something to say; null where the game has no sprites. */
+    Label.create = function(scene) {
+        if (typeof Sprite === "undefined" || typeof Bitmap === "undefined" || typeof Graphics === "undefined") return null;
+        const system = typeof $gameSystem !== "undefined" ? $gameSystem : null;
+        const size = Math.max(14, (system && typeof system.mainFontSize === "function" ? system.mainFontSize() : 26));
+        const bitmap = new Bitmap(Math.max(64, Math.min(Graphics.width - 24, 720)), size + 14);
+        if (system && typeof system.mainFontFace === "function") bitmap.fontFace = system.mainFontFace();
+        bitmap.fontSize = size;
+        bitmap.outlineColor = ColorManager.outlineColor();
+        bitmap.outlineWidth = 3;
+        const sprite = new Sprite(bitmap);
+        sprite.anchor.x = 0.5;
+        sprite.anchor.y = 1;
+        // Its foot stands a little over the message window's top, where that window opens at the bottom of the screen.
+        const rect = scene && typeof scene.messageWindowRect === "function" ? scene.messageWindowRect() : null;
+        const box = Graphics.boxHeight > 0 ? Graphics.boxHeight : Graphics.height;
+        const message = rect && rect.height > 0 ? rect.height : Math.round(box * 0.27);
+        sprite.x = Math.round(Graphics.width / 2);
+        sprite.y = Math.max(Math.round(Graphics.height / 2) + bitmap.height, Math.round((Graphics.height + box) / 2 - message - 8));
+        sprite.visible = false;
+        sprite._rrKey = null;
+        sprite._rrWord = null;
+        labelAction = "";
+        return sprite;
+    };
+
+    /** The key, a gap, the word: one line centred on the bitmap, the word squeezed where the line is too long. */
+    Label.draw = function(sprite) {
+        const bitmap = sprite.bitmap, key = Label.key, word = Label.word, pad = 4;
+        bitmap.clear();
+        const keyWidth = key ? Math.ceil(bitmap.measureTextWidth(key)) : 0, gap = key ? Math.round(bitmap.fontSize * 0.6) : 0;
+        const wordWidth = Math.max(1, Math.min(Math.ceil(bitmap.measureTextWidth(word)), bitmap.width - pad * 2 - keyWidth - gap));
+        let x = Math.floor((bitmap.width - keyWidth - gap - wordWidth) / 2);
+        if (key) {
+            bitmap.textColor = ColorManager.systemColor();
+            bitmap.drawText(key, x, 0, keyWidth, bitmap.height, "left");
+            x += keyWidth + gap;
+        }
+        bitmap.textColor = ColorManager.normalColor();
+        bitmap.drawText(word, x, 0, wordWidth, bitmap.height, "left");
+        sprite._rrKey = key;
+        sprite._rrWord = word;
+    };
+
+    /** One frame of a map scene's label: shown or hidden, and drawn when what it says is new. */
+    Label.update = function(sprite, scene) {
+        if (!sprite) return;
+        if (!Label.read(scene)) { sprite.visible = false; return; }
+        if (sprite._rrKey !== Label.key || sprite._rrWord !== Label.word) Label.draw(sprite);
+        sprite.visible = true;
     };
 
     //-------------------------------------------------------------------------

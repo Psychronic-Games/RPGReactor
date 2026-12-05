@@ -2892,10 +2892,32 @@
         if (gap <= A.FOLLOW_NEAR) ai.follow = false; else if (gap > A.FOLLOW_FAR) ai.follow = true;
         ai.walk = !!ai.follow; ai.walkAway = false; ai.heading = 0;
         if (!ai.follow) return false;
-        const moved = A.step(fight, unit, character, player.x, player.y, false);
+        let moved = A.step(fight, unit, character, player.x, player.y, false);
+        // Someone stands in the way (another member, on the tile ahead): it steps round, to one side or the other.
+        if (!moved && !character.isMoving()) {
+            const dx = Math.sign(player.x - character.x), dy = Math.sign(player.y - character.y);
+            const sx = dy !== 0 ? 1 : 0, sy = dy !== 0 ? 0 : 1, side = unit.id % 2 ? 1 : -1;
+            moved = A.step(fight, unit, character, character.x + dx + sx * side, character.y + dy + sy * side, false)
+                || A.step(fight, unit, character, character.x + dx - sx * side, character.y + dy - sy * side, false);
+        }
         // Between thoughts it keeps on the way it was going, as one closing in does.
         if (moved && !ai.route) ai.heading = character.direction();
         return moved;
+    };
+
+    /**
+     * A member set to Support helps a friend who needs it now, whether or not the fight is open and with nobody
+     * to fight in sight: holding back until the leader strikes is for blows, not for mending (owner, 2026-12-04).
+     */
+    A.mend = function(fight, unit, battler, ai) {
+        const action = A.supportAction(fight, unit, battler);
+        if (!action || !battler.canUse(action.item())) return false;
+        const friends = action.isForDeadFriend() ? A.fallenNear(fight, unit, action) : fight.actionTargets(unit, action, unit);
+        if (!friends.length) return false;
+        battler.useItem(action.item());
+        A.startRun(fight, unit, action, friends, null);
+        ai.cool = 150;
+        return true;
     };
 
     /** What the unit will do next and how near it must stand: its action patterns (an actor its skills) decide. */
@@ -3002,6 +3024,7 @@
         ai.late = false;
         let target = ai.targetId ? fight.unit(ai.targetId) : null;
         if (!target || target === unit || !fight.isAlive(target) || !F.isSide(target.team, foes)) { target = null; ai.targetId = 0; }
+        if ((ai.state === "idle" || ai.state === "return") && ai.cool <= 0 && unit.party && A.mend(fight, unit, battler, ai)) return;
         // (One that holds back until the leader opens the fight still keeps up with the leader.)
         if ((ai.state === "idle" || ai.state === "return") && A.waitsForLead(fight, st, unit, character, ai, player)) { A.follow(fight, unit, character, ai, player); return; }
         if (ai.state === "idle" || ai.state === "return") {

@@ -24,8 +24,14 @@
  * so it is injected: pass `encodeImage` (see `canvasEncoder`) or textures are
  * left alone.
  *
+ *   - Triangles a texture's seams hold. A model cut into thousands of texture
+ *     islands cannot be reduced while its picture is kept, so a part can be
+ *     rebuilt instead: reduced freely, with its picture painted again on a
+ *     new layout (the `rebuild` preset, SurfaceRebake.js).
+ *
  * Structural invariant: bufferView and accessor INDICES are preserved - data
- * and definitions are substituted in place - except in the tangent-drop pass,
+ * and definitions are substituted in place (a rebuild adds views, a picture, a
+ * texture and a material at the end) - except in the tangent-drop pass,
  * which garbage-collects and remaps every reference (primitives, morph
  * targets, animation samplers, skin bind matrices, images). Animations and
  * skins therefore survive untouched by construction everywhere else.
@@ -70,8 +76,18 @@
      */
     const PRESETS = {
         optimize: { textureSize: 2048, textureQuality: 0.85, dropTangents: true, dropUnsampledImages: true, quantizeWeights: true, meshRatio: 0.6, meshCells: 1600, cacheOrder: true, buildLods: false, weldTolerance: DEFAULT_WELD_TOLERANCE },
-        aggressive: { textureSize: 2048, textureQuality: 0.85, dropTangents: true, dropUnsampledImages: true, quantizeWeights: true, meshRatio: 0.25, meshCells: 700, cacheOrder: true, buildLods: false, weldTolerance: DEFAULT_WELD_TOLERANCE }
+        aggressive: { textureSize: 2048, textureQuality: 0.85, dropTangents: true, dropUnsampledImages: true, quantizeWeights: true, meshRatio: 0.25, meshCells: 700, cacheOrder: true, buildLods: false, weldTolerance: DEFAULT_WELD_TOLERANCE },
+        // `rebuild`: each opaque, rigid, textured part is reduced freely and its picture painted again on a new
+        // layout (SurfaceRebake.js): the way down for a model whose texture seams hold the collapse (a generated prop of
+        // 488,186 triangles stops at 347,945 under "aggressive" and reaches any target here). The model is taken to
+        // `rebuildShare` of its triangles, no lower than `rebuildMin` and no higher than `rebuildMax`; parts it
+        // cannot take (cut-outs, skins, shape keys, a normal or glow map) are reduced as "aggressive" reduces them.
+        rebuild: { textureSize: 2048, textureQuality: 0.85, dropTangents: true, dropUnsampledImages: true, quantizeWeights: true, meshRatio: 0.25, meshCells: 700, cacheOrder: true, buildLods: false, weldTolerance: DEFAULT_WELD_TOLERANCE,
+            rebuild: true, rebuildShare: 0.1, rebuildMin: 12000, rebuildMax: 60000, rebuildTextureSize: 2048 }
     };
+
+    /** A part under this many triangles is not rebuilt: there is nothing worth a new picture in it. */
+    const REBUILD_MIN_PART = 2000;
 
     /**
      * Distance levels generated beside an imported model: geometry-only GLBs
@@ -98,6 +114,14 @@
         if (root.RRQuadricDecimator) return root.RRQuadricDecimator;
         if (typeof require === 'function') {
             try { return require('./QuadricDecimator.js'); } catch (error) { return null; }
+        }
+        return null;
+    }
+
+    function surfaceRebake() {
+        if (root.RRSurfaceRebake) return root.RRSurfaceRebake;
+        if (typeof require === 'function') {
+            try { return require('./SurfaceRebake.js'); } catch (error) { return null; }
         }
         return null;
     }
@@ -956,6 +980,125 @@
         return true;
     }
 
+    /** A new buffer view holding `bytes`; its number. */
+    function addView(json, replacements, bytes) {
+        json.bufferViews = json.bufferViews || [];
+        json.bufferViews.push({ buffer: 0, byteOffset: 0, byteLength: bytes.byteLength });
+        replacements.set(json.bufferViews.length - 1, new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+        return json.bufferViews.length - 1;
+    }
+
+    /** Why a part cannot be rebuilt with a new picture, or '' when it can. */
+    function rebuildRefusal(json, prim) {
+        const attrs = prim.attributes || {};
+        if (prim.indices == null || attrs.POSITION == null) return 'no triangle list';
+        if (prim.mode != null && prim.mode !== 4) return 'not a triangle list';
+        if (attrs.TEXCOORD_0 == null) return 'no texture coordinates';
+        if (attrs.JOINTS_0 != null || attrs.WEIGHTS_0 != null) return 'skinned';
+        if (prim.targets && prim.targets.length) return 'has shape keys';
+        if (Object.keys(attrs).some(name => ['POSITION', 'NORMAL', 'TEXCOORD_0'].indexOf(name) < 0)) return 'extra vertex attributes';
+        const material = prim.material != null && json.materials ? json.materials[prim.material] : null;
+        if (!material) return 'no material';
+        // A cut-out or see-through part is its picture's alpha on flat triangles: reduced freely it is gone.
+        if (material.alphaMode && material.alphaMode !== 'OPAQUE') return 'cut-out or see-through';
+        const pbr = material.pbrMetallicRoughness || {};
+        const base = pbr.baseColorTexture;
+        if (!base) return 'no colour picture';
+        if (base.texCoord > 0 || (base.extensions && base.extensions.KHR_texture_transform)) return 'its picture is placed by a transform';
+        if (Array.isArray(pbr.baseColorFactor) && pbr.baseColorFactor[3] < 1) return 'see-through';
+        // These ride the old layout; a normal map is in the old triangles' own frame and cannot be painted across.
+        if (keepsBeside(material, 'normalTexture')) return 'has a normal map';
+        if (keepsBeside(material, 'emissiveTexture')) return 'has a glow map';
+        const texture = json.textures ? json.textures[base.index] : null;
+        const image = texture && texture.source != null && json.images ? json.images[texture.source] : null;
+        if (!image || image.bufferView == null || !/^image\/(png|jpeg|webp)$/.test(image.mimeType || '')) return 'its picture is not inside the file';
+        const owned = [attrs.POSITION, attrs.TEXCOORD_0, prim.indices].concat(attrs.NORMAL != null ? [attrs.NORMAL] : []);
+        if (owned.some(index => !ownsView(json, index))) return 'mesh attributes share buffer views';
+        return '';
+    }
+
+    /**
+     * One part reduced to `target` triangles with a new picture of `size` texels a side (SurfaceRebake.js).
+     * `pictures` keeps each decoded picture for the parts that share it. Resolves to true when the part was rewritten.
+     */
+    async function rebuildPrimitive(json, bin, replacements, prim, target, size, settings, notes, pictures) {
+        const rebaker = surfaceRebake();
+        if (!rebaker || typeof settings.decodeImage !== 'function' || typeof settings.encodePixels !== 'function') return false;
+        const refusal = rebuildRefusal(json, prim);
+        if (refusal) { notes.push('a part is not rebuilt (' + refusal + ')'); return false; }
+        const attrs = prim.attributes;
+        const material = json.materials[prim.material];
+        const base = material.pbrMetallicRoughness.baseColorTexture;
+        const texture = json.textures[base.index];
+        let picture = pictures.get(texture.source);
+        if (picture === undefined) {
+            const image = json.images[texture.source];
+            try { picture = await settings.decodeImage(imageData(json, bin, image), image.mimeType); } catch (error) { picture = null; }
+            pictures.set(texture.source, picture || null);
+        }
+        if (!picture || !picture.data || !picture.width) { notes.push('a part is not rebuilt (its picture could not be read)'); return false; }
+        const positions = Float32Array.from(accessorArray(json, bin, replacements, attrs.POSITION));
+        const before = Math.floor(json.accessors[prim.indices].count / 3);
+        const weldTolerance = settings.weldTolerance === undefined ? DEFAULT_WELD_TOLERANCE : settings.weldTolerance;
+        // Cracks are closed first, as for the collapse: the welded shape then has no false borders.
+        if (weldTolerance > 0) weldNearby(positions, positions.length / 3, weldTolerance * positionExtent(positions, positions.length / 3));
+        const mesh = {
+            positions,
+            uvs: Float32Array.from(accessorArray(json, bin, replacements, attrs.TEXCOORD_0)),
+            normals: attrs.NORMAL != null ? Float32Array.from(accessorArray(json, bin, replacements, attrs.NORMAL)) : null,
+            indices: Uint32Array.from(accessorArray(json, bin, replacements, prim.indices))
+        };
+        const options = { triangles: target, textureSize: size, onProgress: settings.onProgress };
+        let result = null;
+        try { result = await (typeof settings.rebake === 'function' ? settings.rebake(mesh, picture, options) : rebaker.rebake(mesh, picture, options)); }
+        catch (error) { notes.push('a part could not be rebuilt: ' + (error && error.message || error)); return false; }
+        if (!result || !result.triangles || result.triangles >= before * 0.9) return false;
+        let encoded = null;
+        try { encoded = await settings.encodePixels(result.image.data, result.image.width, result.image.height, settings.textureQuality || 0.85); } catch (error) { encoded = null; }
+        if (!encoded || !encoded.data || !encoded.data.length) { notes.push('a part is not rebuilt (its new picture could not be written)'); return false; }
+
+        substitute(json, replacements, attrs.POSITION, result.positions, 'VEC3', 5126);
+        setPositionBounds(json, attrs.POSITION, result.positions);
+        substitute(json, replacements, attrs.TEXCOORD_0, result.uvs, 'VEC2', 5126);
+        if (attrs.NORMAL != null) substitute(json, replacements, attrs.NORMAL, result.normals, 'VEC3', 5126);
+        else {
+            json.accessors.push({ bufferView: addView(json, replacements, result.normals), componentType: 5126, count: result.normals.length / 3, type: 'VEC3' });
+            attrs.NORMAL = json.accessors.length - 1;
+        }
+        substitute(json, replacements, prim.indices, result.indices, 'SCALAR', result.indices instanceof Uint16Array ? 5123 : 5125);
+        // Its own picture, texture and material: another part may still wear the old ones.
+        const data = encoded.data instanceof Uint8Array ? encoded.data : new Uint8Array(encoded.data);
+        json.images.push({ mimeType: encoded.mimeType || 'image/png', bufferView: addView(json, replacements, data) });
+        const fresh = { source: json.images.length - 1 };
+        if (texture.sampler != null) fresh.sampler = texture.sampler;
+        json.textures.push(fresh);
+        const copy = JSON.parse(JSON.stringify(material));
+        copy.pbrMetallicRoughness.baseColorTexture = { index: json.textures.length - 1 };
+        json.materials.push(copy);
+        prim.material = json.materials.length - 1;
+        notes.push(`mesh ${before} -> ${result.triangles} triangles, rebuilt with a new ${result.image.width}x${result.image.height} picture (${result.charts} charts)`);
+        return true;
+    }
+
+    /** Materials no part wears any more go, and the parts' numbers follow. */
+    function dropUnusedMaterials(json) {
+        const used = new Set();
+        for (const mesh of json.meshes || []) for (const prim of mesh.primitives || []) if (prim.material != null) used.add(prim.material);
+        const remap = new Map();
+        const kept = (json.materials || []).filter((material, index) => { if (!used.has(index)) return false; remap.set(index, remap.size); return true; });
+        if (kept.length === (json.materials || []).length) return;
+        for (const mesh of json.meshes || []) for (const prim of mesh.primitives || []) if (prim.material != null) prim.material = remap.get(prim.material);
+        json.materials = kept;
+    }
+
+    /** The triangles a rebuild takes a model of `total` to, or 0 when it is too light to be worth one. */
+    function rebuildTarget(total, settings) {
+        const share = settings.rebuildShare > 0 ? settings.rebuildShare : 0.1;
+        const least = settings.rebuildMin > 0 ? settings.rebuildMin : 12000, most = settings.rebuildMax > 0 ? settings.rebuildMax : 60000;
+        const target = settings.rebuildTriangles > 0 ? Math.round(settings.rebuildTriangles) : Math.max(least, Math.min(most, Math.round(total * share)));
+        return total > target * 1.5 ? target : 0;
+    }
+
     /**
      * Geometry-only copies at reduced detail, for distance swapping. Each
      * level keeps the node hierarchy, mesh order and primitive count of the
@@ -1188,11 +1331,43 @@
         // connectivity, so it tears the surface into pinholes. The weld stays
         // as the fallback for primitives the collapse refuses (a shared buffer
         // view, morph targets, an attribute set it does not rewrite).
+        // Parts rebuilt with a new picture first; what that leaves is reduced by the collapse below.
+        const rebuilt = new Set();
+        if (settings.rebuild) {
+            // In the editor page the pictures go through a canvas and the work through a worker, unless the caller says otherwise.
+            if (typeof document !== 'undefined') {
+                const pixels = canvasPixels();
+                if (typeof settings.decodeImage !== 'function') settings.decodeImage = pixels.decode;
+                if (typeof settings.encodePixels !== 'function') settings.encodePixels = pixels.encode;
+                if (typeof settings.rebake !== 'function') settings.rebake = rebakeAsync;
+            }
+            const total = triangleCount(json), target = rebuildTarget(total, settings);
+            if (target > 0) {
+                const pictures = new Map();
+                const parts = flatPrimitives(json).filter(prim => prim.indices != null && json.accessors[prim.indices].count / 3 >= REBUILD_MIN_PART);
+                const large = parts.reduce((most, prim) => Math.max(most, json.accessors[prim.indices].count), 1);
+                const side = settings.rebuildTextureSize > 0 ? settings.rebuildTextureSize : 2048;
+                for (const prim of parts) {
+                    const own = json.accessors[prim.indices].count / 3;
+                    const goal = Math.max(64, Math.round(target * own / total));
+                    if (goal >= own * 0.8) continue;
+                    // The largest part takes the whole size; a smaller one a power of two by its share of the surface.
+                    const size = Math.max(256, Math.min(side, Math.pow(2, Math.round(Math.log2(side * Math.sqrt(json.accessors[prim.indices].count / large))))));
+                    if (await rebuildPrimitive(json, bin, replacements, prim, goal, size, settings, notes, pictures)) rebuilt.add(prim);
+                }
+                if (rebuilt.size) {
+                    dropUnusedMaterials(json);
+                    // The pictures the rebuilt parts wore, where no other part wears them.
+                    dropUnsampledImages(json, replacements, notes);
+                }
+            }
+        }
         if (settings.meshRatio > 0 || settings.meshCells > 0) {
             const baseTriangles = triangleCount(json);
             const budget = settings.meshRatio > 0 ? Math.max(4, Math.round(baseTriangles * settings.meshRatio)) : 0;
             for (const mesh of json.meshes || []) {
                 for (const prim of mesh.primitives || []) {
+                    if (rebuilt.has(prim)) continue;
                     let done = false;
                     if (budget > 0 && prim.indices != null) {
                         const share = json.accessors[prim.indices].count / 3 / Math.max(1, baseTriangles);
@@ -1333,6 +1508,88 @@
     }
 
     /**
+     * Browser-side hooks for a rebuild: `decode(bytes, mimeType)` gives a picture's pixels ({data, width, height},
+     * RGBA, row 0 at the top) and `encode(pixels, width, height, quality)` writes pixels as a JPEG.
+     */
+    function canvasPixels() {
+        return {
+            decode: async (data, mimeType) => {
+                const copy = new Uint8Array(data.length);
+                copy.set(data);
+                const url = URL.createObjectURL(new Blob([copy.buffer], { type: mimeType }));
+                let element;
+                try {
+                    element = await new Promise((accept, reject) => {
+                        const img = new Image();
+                        img.onload = () => accept(img);
+                        img.onerror = () => reject(new Error('image decode failed'));
+                        img.src = url;
+                    });
+                } finally { URL.revokeObjectURL(url); }
+                const canvas = document.createElement('canvas');
+                canvas.width = element.width; canvas.height = element.height;
+                const context = canvas.getContext('2d', { willReadFrequently: true });
+                context.drawImage(element, 0, 0);
+                const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
+                return { data: pixels.data, width: pixels.width, height: pixels.height };
+            },
+            encode: async (pixels, width, height, quality) => {
+                const canvas = document.createElement('canvas');
+                canvas.width = width; canvas.height = height;
+                const clamped = pixels instanceof Uint8ClampedArray ? pixels : new Uint8ClampedArray(pixels.buffer, pixels.byteOffset, pixels.byteLength);
+                canvas.getContext('2d').putImageData(new ImageData(clamped, width, height), 0, 0);
+                const out = await new Promise(accept => canvas.toBlob(accept, 'image/jpeg', quality || 0.85));
+                return out ? { data: new Uint8Array(await out.arrayBuffer()), mimeType: 'image/jpeg' } : null;
+            }
+        };
+    }
+
+    /**
+     * RRSurfaceRebake.rebake off the main thread when the page can spawn a worker (several seconds on a
+     * half-million-triangle part), assembled from the script files this page loaded, as `lodsAsync` is. Falls back
+     * to the main thread when a worker cannot be built.
+     */
+    function rebakeAsync(mesh, picture, options) {
+        const rebaker = surfaceRebake();
+        const plain = () => rebaker.rebake(mesh, picture, options);
+        const canWorker = typeof Worker !== 'undefined' && typeof Blob !== 'undefined' && typeof URL !== 'undefined'
+            && typeof document !== 'undefined' && typeof fetch === 'function';
+        if (!canWorker) return Promise.resolve(plain());
+        const urls = ['QuadricDecimator.js', 'SurfaceRebake.js'].map(name => {
+            const tag = Array.from(document.scripts).find(script => script.src && script.src.endsWith('/' + name));
+            return tag ? tag.src : null;
+        });
+        if (urls.some(url => !url)) return Promise.resolve(plain());
+        const onProgress = options && typeof options.onProgress === 'function' ? options.onProgress : null;
+        const sent = Object.assign({}, options); delete sent.onProgress;
+        return Promise.all(urls.map(url => fetch(url).then(response => (response.ok ? response.text() : Promise.reject(new Error(url))))))
+            .then(sources => new Promise((resolve, reject) => {
+                const body = sources.join('\n;\n') + '\nself.onmessage = function(event) {\n'
+                    + '\ttry {\n'
+                    + '\t\tvar options = event.data.options || {};\n'
+                    + '\t\toptions.onProgress = function(share, stage) { self.postMessage({ progress: share, stage: stage }); };\n'
+                    + '\t\tvar result = RRSurfaceRebake.rebake(event.data.mesh, event.data.picture, options);\n'
+                    + '\t\tself.postMessage({ result: result });\n'
+                    + '\t} catch (error) { self.postMessage({ error: String(error && error.message || error) }); }\n'
+                    + '};\n';
+                const blobUrl = URL.createObjectURL(new Blob([body], { type: 'text/javascript' }));
+                let worker;
+                try { worker = new Worker(blobUrl); } catch (error) { URL.revokeObjectURL(blobUrl); reject(error); return; }
+                const finish = () => { worker.terminate(); URL.revokeObjectURL(blobUrl); };
+                worker.onmessage = event => {
+                    const message = event.data || {};
+                    if (message.progress !== undefined) { if (onProgress) onProgress(message.progress, message.stage); return; }
+                    finish();
+                    if (message.error) reject(new Error(message.error)); else resolve(message.result || null);
+                };
+                worker.onerror = event => { finish(); reject(new Error(event.message || 'rebuild worker failed')); };
+                // Copies: the caller's arrays stay its own.
+                worker.postMessage({ mesh, picture: { data: picture.data, width: picture.width, height: picture.height }, options: sent });
+            }))
+            .catch(() => plain());
+    }
+
+    /**
      * `lods` off the main thread when the page can spawn a worker: the
      * quadric collapse takes ten seconds and more on a million-triangle
      * model, which is not a freeze an import dialog should own. The worker
@@ -1385,7 +1642,7 @@
         return { before, after, percent: Math.round(after / before * 100) };
     }
 
-    const api = { PRESETS, LOD_LEVELS, LOD_MIN_TRIANGLES, analyze, optimize, triangleResult, dropUnsampledImages, compressTextures, lods, lodsAsync, canvasEncoder, parseGlb, remapParts, imageDimensions, fromMesh };
+    const api = { PRESETS, LOD_LEVELS, LOD_MIN_TRIANGLES, REBUILD_MIN_PART, analyze, optimize, triangleResult, rebuildTarget, rebuildRefusal, canvasPixels, rebakeAsync, dropUnsampledImages, compressTextures, lods, lodsAsync, canvasEncoder, parseGlb, remapParts, imageDimensions, fromMesh };
 
     root.RRGlbOptimizer = api;
 

@@ -1330,6 +1330,11 @@ class Database3DEditor {
         } else if (triangles >= 150000) {
             notes.push(this._t('Heavy at every distance. Optimize cuts triangles.'));
         }
+        // What that is of a frame: with a room's props in and out of view by turns, a laptop's integrated graphics
+        // (Iris Xe, the lowest quality) drew a picture 4.4 ms sooner without their 769,000 triangles (2026-12-04).
+        if (!a.skinned && triangles >= 50000) {
+            notes.push(this._t('About {ms} ms of a 16.7 ms frame on integrated graphics for each copy in view.', { ms: (triangles / 100000 * 0.57).toFixed(1) }));
+        }
         if (stats.levels.length) {
             notes.push(this._t('Has separate distance-level files. Optimize clears them.'));
         }
@@ -1572,6 +1577,7 @@ class Database3DEditor {
                     settings.meshRatio = 0;
                     settings.meshCells = 0;
                     settings.cacheOrder = false;
+                    settings.rebuild = false;
                     partsNote = ' ' + this._t('Textures only: its rig is bound to the mesh as it is. To reduce the mesh, remove the rig, optimize, then rig the model again.');
                 }
 
@@ -1598,6 +1604,7 @@ class Database3DEditor {
                         settings.meshRatio = 0;
                         settings.meshCells = 0;
                         settings.cacheOrder = false;
+                        settings.rebuild = false;
                         say(this._t('Re-running without geometry changes to keep this model’s parts…'));
                         optimized = await window.RRGlbOptimizer.optimize(original, settings);
                         partsNote = ' ' + this._t('Textures only: its carved parts could not be re-derived.');

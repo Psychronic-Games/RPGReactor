@@ -284,9 +284,12 @@ class DatabaseSystem2Editor {
             const inputClass = f.type === 'checkbox' ? 'system-checkbox' : 'database-field-value';
             const inputStyle = f.type === 'checkbox' ? '' : 'width: 100%; font-size: 12px; box-sizing: border-box;';
             if (f.type === 'select') {
+                // The editor's dropdowns are as wide as the choice they show, and this table's Value column took its width
+                // from that: every field above changed width with each choice (Auto's name is the longest). Held in a box
+                // that gives the column no width of its own, the dropdown fills the column the fields make.
                 rows += `<tr>
                 <td style="color: var(--color-text); font-size: 12px; white-space: nowrap;">${tt(f.label)}</td>
-                <td><select class="database-field-value sys2-advanced-field" aria-label="${rrEscapeHtml(tt(f.label))}" data-advanced-field="${f.field}" title="${rrEscapeHtml(tt(f.title || ''))}" style="${inputStyle}">${f.options.map(([value, label]) => `<option value="${rrEscapeHtml(value)}"${value === f.value ? ' selected' : ''}>${rrEscapeHtml(tt(label))}</option>`).join('')}</select></td>
+                <td><div style="contain: inline-size;"><select class="database-field-value sys2-advanced-field" aria-label="${rrEscapeHtml(tt(f.label))}" data-advanced-field="${f.field}" title="${rrEscapeHtml(tt(f.title || ''))}" style="${inputStyle}">${f.options.map(([value, label]) => `<option value="${rrEscapeHtml(value)}"${value === f.value ? ' selected' : ''}>${rrEscapeHtml(tt(label))}</option>`).join('')}</select></div></td>
             </tr>`;
                 continue;
             }

@@ -1321,6 +1321,18 @@ Reactor3D.EffekseerScene = {
     _live: [],
     _pass: "all",
     scissorEnabled: true,
+    /**
+     * A quad's picture is laid over the screen by the size of the pass that draws it (`resolution`), set when the
+     * picture was made. The same view is sometimes drawn at another size before the next picture: Auto changed the
+     * world's size (Reactor3D.Quality) between the effect's draw and this pass, or this is a refresh between two
+     * updates. With the old size the picture was read a tenth of the screen off (1195 wide against 1080; a third
+     * when Auto leapt two levels): the effect flashed beside its anchor for a few frames and snapped back, on a
+     * machine whose Auto moves often (the Iris Xe laptop: 10 of 5,734 draws in 40 s). The box is in screen
+     * fractions, so the pass's own size is the right one whenever the pass has the picture's shape.
+     * False: the size the picture was made at, as before.
+     */
+    followPassSize: true,
+    EARLY_LOOK_SETTLED: false,
     reuseQuads: true,
     _quadPools: new WeakMap(),
 
@@ -1403,9 +1415,12 @@ Reactor3D.EffekseerScene = {
         const mesh = quad.mesh, saved = new THREE.Vector4(), crop = new THREE.Vector4();
         mesh.onBeforeRender = function(renderer) {
             this._effectScissorActive = false;
-            if (!Reactor3D.EffekseerScene.scissorEnabled || !renderer.state?.scissor) return;
             const target = renderer.getRenderTarget(), uniforms = quad.material.uniforms, size = uniforms.resolution.value;
             const width = target?.width || renderer.domElement.width, height = target?.height || renderer.domElement.height;
+            // The same view at another size (`followPassSize`): a pass of another shape is another view, and keeps out as before.
+            if (Reactor3D.EffekseerScene.followPassSize && size.x > 1 && (width !== size.x || height !== size.y)
+                && Math.abs(width * size.y - height * size.x) <= Math.max(width, size.x)) size.set(width, height);
+            if (!Reactor3D.EffekseerScene.scissorEnabled || !renderer.state?.scissor) return;
             // Leave custom scissors and other passes (including shadows) to their owners.
             if (width !== size.x || height !== size.y || target?.scissorTest || renderer.getScissorTest()) return;
             if (target) saved.copy(target.scissor);
@@ -1721,8 +1736,13 @@ Reactor3D.EffekseerScene = {
      * stalls the GPU, and a settled reach only needs the odd check.
      */
     shouldMeasure(frames, track) {
-        if (frames === 3) return true;
         const settled = track && track.history && track.history.length >= this.historyWanted();
+        // The early look is for a reach not yet learned. An Always effect starts over as a new play every few
+        // seconds and keeps its tracker (spawnAnchoredAnimation), so the look at its third frame came with every
+        // loop for as long as the map was open: a readback a second from the Demo's reactor core's two plays, each
+        // a stall of the graphics card (17.6 ms of every second in `getBufferSubData` on the Iris Xe laptop,
+        // standing still in the first room). `EARLY_LOOK_SETTLED` true: with every loop, as before.
+        if (frames === 3) return !settled || this.EARLY_LOOK_SETTLED === true;
         // An effect whose box comes back empty never remembers a reach, so
         // it never settles either — and without a backoff it pays the
         // readback every `MEASURE_EVERY` frames for as long as it lives.

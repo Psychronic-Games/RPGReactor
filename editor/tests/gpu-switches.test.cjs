@@ -305,6 +305,8 @@ test('the manifest follows the project\'s System.json, and a playtest and the ga
     assert.ok(playtest.indexOf('this.projectManager.ensureGpuChromiumArgs(projectPath)') < playtest.indexOf("packageData = JSON.parse(fs.readFileSync(path.join(projectPath, 'package.json'), 'utf8'))"));
     const system2 = fs.readFileSync(path.join(editorRoot, 'src', 'database', 'DatabaseSystem2Editor.js'), 'utf8');
     assert.match(system2, /label: 'Graphics Backend \(Windows\)', field: 'graphicsBackend', type: 'select'/);
+    // The dropdown is as wide as the choice it shows: held so that the fields above it keep their width whatever is chosen.
+    assert.match(system2, /<td><div style="contain: inline-size;"><select class="database-field-value sys2-advanced-field"/);
     assert.match(system2, /\['auto', 'Auto \(best for each machine\)'\], \['d3d11', 'Direct3D 11'\], \['d3d11on12', 'Direct3D 11 on 12'\], \['gl', 'OpenGL'\], \['vulkan', 'Vulkan'\]/);
 });
 

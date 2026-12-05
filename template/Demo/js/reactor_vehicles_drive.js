@@ -251,7 +251,7 @@
         // A state the tick has not met (a new ride, a loaded save): the aim cursor is not the last flight's, nor
         // the mouse's place, nor what was asked of the body.
         AIM.x = 0; AIM.y = 0; mouseYaw = NaN; mousePitch = NaN;
-        ASKED.at = NaN; ROOF.at = NaN; landAsked = false; downTold = false;
+        ASKED.at = NaN; ROOF.at = NaN; MODELS.at = NaN; landAsked = false; downTold = false;
     }
 
     /**
@@ -528,6 +528,69 @@
     const ROOF = { data: null, x: NaN, z: NaN, hx: NaN, hz: NaN, from: NaN, roof: Infinity, length: 0, width: 0, at: NaN };
     /** Ticks an answer about a flying body is kept while nothing of the question changes (a door, a piece an event moves). */
     const BODY_KEEP = 20;
+    // The event whose body is being asked about (`bodyOf`): the craft itself, never in its own way.
+    let bodyEvent = null;
+    // The solid models near a flying craft (`modelsNear`): placed props (trees, rocks, statues) and events that
+    // stand as a model or have a typed size, each one the tiles of its body (`Reactor3D.eventBody`, what a walker
+    // is stopped by) from its base to its top. Listed about where the craft was (`x`, `z`) out to its `reach` and
+    // MODELS_MARGIN tiles more, and listed again when it has gone further than that, every MODELS_KEEP ticks,
+    // and when one of them has moved, changed page or gone. Each takes M_STRIDE numbers of `M_box`: its
+    // rectangle's first tile and size, its base and top, and its event's tile and page as they were read.
+    const MODELS = { events: null, data: null, own: null, x: NaN, z: NaN, reach: 0, at: NaN, n: 0 };
+    const M_STRIDE = 9, M_event = [], M_cells = [];
+    let M_box = new Float64Array(32 * M_STRIDE);
+    const MODELS_KEEP = 30, MODELS_MARGIN = 6;
+    // A flying body's four corners, and the two rings it is cut to a tile's square in (`tileShare`).
+    const M_rect = new Float64Array(8), M_ringA = new Float64Array(20), M_ringB = new Float64Array(20);
+    function modelsNear(R, data, map, cx, cz, reach) {
+        const M = MODELS, events = map._events;
+        for (let i = 0; i < M.n; i++) { M_event[i] = null; M_cells[i] = null; }
+        M.events = events; M.data = data; M.own = bodyEvent; M.x = cx; M.z = cz; M.reach = reach; M.at = tickNo; M.n = 0;
+        if (typeof R.eventBody !== "function") return;
+        // Where there is no ground (space, a sky map) what a craft meets are the rocks' own spheres, which push it
+        // out and hurt it (reactor_vehicles_combat.js): the tile bodies of those props would stop it short of them.
+        const r3d = data && data.reactor3d;
+        if (r3d && (r3d.space === true || r3d.noGround === true)) return;
+        const span = reach + MODELS_MARGIN + 1;
+        for (let i = 1; i < events.length; i++) {
+            const e = events[i];
+            // What a walker passes is passed: walk-through props, erased events, what is under or over the characters.
+            if (!e || e === bodyEvent || e._erased || e._through || e.isThrough() || !e.isNormalPriority()) continue;
+            // Nor someone who walks about (a townsperson with a model): only what stands where it was put blocks a
+            // craft, or landing in a town would be refused by whoever happened to pass under the hull.
+            if (e._moveType > 0 && !(e._rrVehicle > 0)) continue;
+            // Nor a prop whose model names its own colliders (a rock in space): the craft meets those spheres,
+            // which push it out and hurt it (reactor_vehicles_combat.js); its tile body would stop it short of them.
+            const made = e._eventId >= 10000 && typeof e.event === "function" ? e.event() : null, prop = made ? made.reactorProp : null;
+            const json = prop && R._sidecarJson ? R._sidecarJson[prop.name] : null;
+            if (json && json.colliders && json.colliders.length) continue;
+            // (An event's reach is kept beside it once its body has been asked for: far ones cost two comparisons.)
+            if (!e._reactorBody) R.eventBody(e);
+            const far = span + (e._reactorBody ? e._reactorBody.far : 0);
+            const dx = e._x + 0.5 - cx, dz = e._y + 0.5 - cz;
+            if (dx > far || dx < -far || dz > far || dz < -far) continue;
+            // A model, or a typed size: an event drawn from a sheet on its one tile is nothing a craft flies into.
+            // A prop whose model failed to load has no body (`BODY_NONE`: no tiles).
+            const shape = R.eventBody(e);
+            if (!shape || shape.count < 1 || !(shape.model || shape.count > 1)) continue;
+            if (R.eventIsFallen && R.eventIsFallen(e)) continue;
+            // Its base as the height rule for walkers has it (`charactersOverlapVertically`): its own altitude,
+            // and at least the ground of its tile and its lift.
+            const lift = e._reactorLift || 0;
+            let base = R.characterFeet ? R.characterFeet(e) : lift;
+            const under = R.groundHeightAt ? R.groundHeightAt(data, e._x + 0.5, e._y + 0.5, base) : 0;
+            if (finite(under) && under + lift > base) base = under + lift;
+            const tall = R.characterHeightTiles ? R.characterHeightTiles(e) : 1.5;
+            if ((M.n + 1) * M_STRIDE > M_box.length) { const more = new Float64Array(M_box.length * 2); more.set(M_box); M_box = more; }
+            const o = M.n * M_STRIDE;
+            M_box[o] = e._x + shape.ox; M_box[o + 1] = e._y + shape.oy; M_box[o + 2] = shape.w; M_box[o + 3] = shape.h;
+            M_box[o + 4] = base; M_box[o + 5] = base + tall; M_box[o + 6] = e._x; M_box[o + 7] = e._y; M_box[o + 8] = e._pageIndex;
+            M_event[M.n] = e; M_cells[M.n] = shape.cells;
+            M.n++;
+        }
+    }
+    /** How many solid models the last question about a flying body was measured against (for a tool or a test). */
+    Drive.modelsNear = function() { return MODELS.n; };
     // A press to get off in the air has been answered (it may land here, or not); a refused descent has been said.
     let landAsked = false, downTold = false;
     /** A landing was refused for want of a place to rest: the world's file says so (the buzzer, the word) and puts it back to 0. */
@@ -1053,7 +1116,8 @@
         const yaw0=d.yaw;
         d.yaw=turnOf(d.yaw+d.turn); last.turned=d.turn;
         let x=player._realX, y=player._realY;
-        const debug=controls && player.isDebugThrough && player.isDebugThrough();
+        // (Not a flyer: Ctrl, the playtest's walk-through key, is the key that brings a craft down.)
+        const debug=controls && type.medium !== "air" && player.isDebugThrough && player.isDebugThrough();
         // A flying body is its whole rectangle, as in free flight (`bodyInside`), at the height it is at: a turn
         // or a move that takes more of it into what is built is refused, in the air and lowered to the ground.
         // (Its middle alone was asked, and nothing once it was down: a long airship flew its sides through
@@ -1288,9 +1352,101 @@
                 }
             }
         }
+        n += modelsInside(R, data, cx, cz, hx, hz, front, rear, r, keel);
         A.data = data; A.whole = whole; A.x = cx; A.z = cz; A.hx = hx; A.hz = hz; A.keel = keel; A.length = BODY.length; A.width = BODY.width;
         A.n = n; A.at = tickNo;
         return n;
+    }
+    /**
+     * How much of the same rectangle lies on solid models' bodies, with its keel at `keel`, in tiles of area: a
+     * placed tree, rock or statue and an event that stands as a model are in a craft's way as a building is (the
+     * Shuttle came down into the trunk of a tree in North Haven: the owner, 2026-12-04). A model counts from a
+     * step over the keel (as the ground does) up to its top, so a craft flies over one it clears and hovers over
+     * small things; its base counts against the craft's own top. The whole rectangle against each tile's square,
+     * exactly (no points to slip between), for the few models near (`modelsNear`). Added to the points in the
+     * ground, so the one rule holds: a move that puts no more of it inside than is now is never refused, and a
+     * craft that is in a tree (an old save, an event's doing) flies out. The area, not a count of tiles: a
+     * rectangle wholly inside a wide body lies on three columns of tiles or four as it moves, and on the same
+     * area throughout.
+     */
+    function modelsInside(R, data, cx, cz, hx, hz, front, rear, r, keel) {
+        const map = root.$gameMap, M = MODELS;
+        if (!map || !map._events) return 0;
+        const half = (front + rear) / 2, off = (front - rear) / 2, mx = cx + hx * off, mz = cz + hz * off;
+        const reach = half + r + (off < 0 ? -off : off);
+        const gx = cx - M.x, gz = cz - M.z;
+        let stale = !(tickNo - M.at < MODELS_KEEP) || M.data !== data || M.events !== map._events || M.own !== bodyEvent || reach > M.reach
+            || gx > MODELS_MARGIN || gx < -MODELS_MARGIN || gz > MODELS_MARGIN || gz < -MODELS_MARGIN;
+        const ax = hx < 0 ? -hx : hx, az = hz < 0 ? -hz : hz;
+        // Half the rectangle's own box along the map's axes, and half a tile's square along the rectangle's.
+        const ex = ax * half + az * r, ez = az * half + ax * r, tile = (ax + az) / 2, top = keel + S_skim, head = keel + SHAPE.height;
+        const Q = M_rect;
+        Q[0] = mx + hx * half - hz * r; Q[1] = mz + hz * half + hx * r; Q[2] = mx + hx * half + hz * r; Q[3] = mz + hz * half - hx * r;
+        Q[4] = mx - hx * half + hz * r; Q[5] = mz - hz * half - hx * r; Q[6] = mx - hx * half - hz * r; Q[7] = mz - hz * half + hx * r;
+        let n = 0;
+        for (let pass = 0; pass < 2; pass++) {
+            if (stale) modelsNear(R, data, map, cx, cz, reach);
+            stale = false; n = 0;
+            const B = M_box;
+            for (let k = 0; k < M.n; k++) {
+                const o = k * M_STRIDE, e = M_event[k];
+                // One of them has moved, changed page or gone since they were listed: listed again, once.
+                if (e._x !== B[o + 6] || e._y !== B[o + 7] || e._erased || e._through || e._pageIndex !== B[o + 8]) { stale = true; break; }
+                if (!(B[o + 5] > top && B[o + 4] < head)) continue;
+                const x0 = B[o], z0 = B[o + 1], w = B[o + 2], h = B[o + 3];
+                // Its tiles under the rectangle's own box, and of those the ones the rectangle itself is on.
+                let i0 = Math.floor(mx - ex - x0), i1 = Math.floor(mx + ex - x0), j0 = Math.floor(mz - ez - z0), j1 = Math.floor(mz + ez - z0);
+                if (i0 < 0) i0 = 0;
+                if (j0 < 0) j0 = 0;
+                if (i1 > w - 1) i1 = w - 1;
+                if (j1 > h - 1) j1 = h - 1;
+                const cells = M_cells[k];
+                for (let j = j0; j <= j1; j++) {
+                    for (let i = i0; i <= i1; i++) {
+                        if (cells !== null && cells[j * w + i] !== 1) continue;
+                        const dx = x0 + i + 0.5 - mx, dz = z0 + j + 0.5 - mz;
+                        const t = dx * hx + dz * hz, u = dz * hx - dx * hz;
+                        // Apart (touching is not inside: a craft set down beside a trunk is not in it); the
+                        // tile wholly under the rectangle; else the part of it that is.
+                        if (!(dx < ex + 0.5 && -dx < ex + 0.5 && dz < ez + 0.5 && -dz < ez + 0.5
+                            && t < half + tile && -t < half + tile && u < r + tile && -u < r + tile)) continue;
+                        if (t <= half - tile && -t <= half - tile && u <= r - tile && -u <= r - tile) n += 1;
+                        else n += tileShare(x0 + i, z0 + j);
+                    }
+                }
+            }
+            // (To a thousandth of a tile: the same place asked twice is the same answer to the last digit.)
+            if (!stale) return Math.round(n * 1024) / 1024;
+        }
+        return 0;
+    }
+    /** The area of tile (x, z)'s square under the rectangle of `M_rect`: the rectangle cut to the square's four sides. */
+    function tileShare(x, z) {
+        let n = cutRing(M_rect, 4, M_ringA, 0, x, 1);
+        n = cutRing(M_ringA, n, M_ringB, 0, x + 1, -1);
+        n = cutRing(M_ringB, n, M_ringA, 1, z, 1);
+        n = cutRing(M_ringA, n, M_ringB, 1, z + 1, -1);
+        let twice = 0;
+        for (let i = 0; i < n; i++) {
+            const j = i + 1 === n ? 0 : i + 1;
+            twice += M_ringB[i * 2] * M_ringB[j * 2 + 1] - M_ringB[j * 2] * M_ringB[i * 2 + 1];
+        }
+        return (twice < 0 ? -twice : twice) / 2;
+    }
+    /** The ring of `count` corners in `from` cut to one side of a line (x, or z with `axis` 1, at `bound`; `sign` 1 keeps what is past it), into `to`: how many corners are left. */
+    function cutRing(from, count, to, axis, bound, sign) {
+        let m = 0;
+        for (let i = 0; i < count; i++) {
+            const j = i + 1 === count ? 0 : i + 1;
+            const px = from[i * 2], pz = from[i * 2 + 1], qx = from[j * 2], qz = from[j * 2 + 1];
+            const a = sign * ((axis ? pz : px) - bound), b = sign * ((axis ? qz : qx) - bound);
+            if (a >= 0) { to[m * 2] = px; to[m * 2 + 1] = pz; m++; }
+            if ((a > 0 && b < 0) || (a < 0 && b > 0)) {
+                const k = a / (a - b);
+                to[m * 2] = px + (qx - px) * k; to[m * 2 + 1] = pz + (qz - pz) * k; m++;
+            }
+        }
+        return m;
     }
     /** Two numbers of a question about the body that are the same one (a heading made unit again differs in its last digits). */
     function same(a, b) {
@@ -1345,6 +1501,7 @@
     /** The most a flying body's outline points are apart, in tiles: less than the narrowest thing it should not pass through. */
     const BODY_GAP = 0.9;
     function bodyOf(R, event) {
+        bodyEvent = event;
         if (event._rrBodyL === undefined) {
             event._rrBodyL = event._rrBodyW = 0;
             let spec = null, shape = null, arrived = false;
@@ -1538,7 +1695,8 @@
         let x = player._realX, y = player._realY, alt = d.alt;
         const go = Math.hypot(vx, vz) * DT, parts = Math.max(1, Math.ceil(go / 0.2));
         const sx = vx * DT / parts, sy = vz * DT / parts, sa = resting ? 0 : vy * DT / parts;
-        const debug = controls && player.isDebugThrough && player.isDebugThrough();
+        // (No walk-through in the air: Ctrl, the playtest's key for it, is the key that brings a craft down.)
+        const debug = false;
         // How much of its body is inside what is built, where the tick finds it: its outline, and coming down the
         // inside of it too. Asked only where the ground is, and kept from the last tick while nothing changed.
         const whole = sa < 0, bodied = !debug && !groundless && !!R.groundHeightAt;

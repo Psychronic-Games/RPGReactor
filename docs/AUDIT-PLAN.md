@@ -64,6 +64,14 @@ Start from the lists already collected:
 
 Measure before changing anything (F2 in the game; compare within one session; both machines before a fix counts). The low-end PC is the target.
 
+Ideas from the owner's video (Vercidium, "I Optimised My Game Engine Up To 12000 FPS", 2026-12-04), set against what the game does:
+
+- Already done: map geometry in chunks, faces nobody can see left out, distance levels for dense models, draws sorted by shader.
+- To measure, laptop first (`docs/perf-round2/prop-batching.md` has the steps ready for a laptop session): placed models are drawn one by one. Many copies of one model (trees, lamps, benches) could share one instanced draw, and props that never move could be merged per chunk. `PERFORMANCE.md` has walking the scene's tree at 24% of the main thread on the weak laptop; fewer objects cuts that too.
+- To measure: floors and walls built from tiles are one quad a tile. Runs of the same tile could be one stretched quad (the video's "greedy meshing"), where the texture can repeat.
+- Small: smaller vertex data for map chunks (positions on a grid fit in bytes). Saves memory and upload time more than frame time.
+- Not available: one draw for the whole world needs indirect draws and storage buffers, which WebGL 2 lacks. `WEBGL_multi_draw` is the nearest thing and is worth a test on the Intel laptops.
+
 ## Open from finished areas
 
 - BATTLES: Initiative order still ends a one-turn state early for a unit that has already acted.

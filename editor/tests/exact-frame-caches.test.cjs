@@ -65,3 +65,34 @@ test('effect scissors round outward and restore the caller target state',()=>{
  target.scissorTest=true;q.mesh.onBeforeRender(renderer);q.mesh.onAfterRender(renderer);assert.equal(rects.length,2);
  target.scissorTest=false;target.width=50;q.mesh.onBeforeRender(renderer);q.mesh.onAfterRender(renderer);assert.equal(rects.length,2,'a different pass keeps its own state');
 });
+
+test('an effect quad drawn by the same view at another size reads its box at that size',()=>{
+ const T=global.THREE,S=R.EffekseerScene,q=S.quadFor({}),u=q.material.uniforms;
+ u.resolution.value.set(1195,672);u.rectMin.value.set(.25,.5);u.rectSize.value.set(.5,.25);
+ // Auto took the world from 1195 wide to 1080 between the effect's picture and this pass: the same shape.
+ const target={width:1080,height:608,scissorTest:false,scissor:new T.Vector4(0,0,1080,608)},rects=[];
+ const renderer={getRenderTarget:()=>target,getScissorTest:()=>false,state:{scissor:r=>rects.push(r.toArray()),setScissorTest(){}}};
+ q.mesh.onBeforeRender(renderer);q.mesh.onAfterRender(renderer);
+ assert.deepEqual(u.resolution.value.toArray(),[1080,608],'the pass\'s own size');
+ assert.deepEqual(rects[0],[270,304,540,152],'and the box cropped at that size');
+ // A pass of another shape is another view: left as it was.
+ target.width=608;q.mesh.onBeforeRender(renderer);q.mesh.onAfterRender(renderer);
+ assert.deepEqual(u.resolution.value.toArray(),[1080,608]);
+ // A quad not yet given a picture (1 by 1) is not sized by a pass.
+ const fresh=S.quadFor({});fresh.mesh.onBeforeRender(renderer);
+ assert.deepEqual(fresh.material.uniforms.resolution.value.toArray(),[1,1]);
+ // The switch: the size the picture was made at, as before.
+ S.followPassSize=false;
+ try{u.resolution.value.set(1195,672);target.width=1080;q.mesh.onBeforeRender(renderer);q.mesh.onAfterRender(renderer);assert.deepEqual(u.resolution.value.toArray(),[1195,672]);}
+ finally{S.followPassSize=true;}
+});
+
+test('an effect that starts over with its reach learned is not looked at again on its third frame',()=>{
+ const S=R.EffekseerScene,track=S.boxTracker();
+ assert.equal(S.shouldMeasure(3,track),true,'a reach not learned yet: the early look');
+ assert.equal(S.shouldMeasure(3),true);
+ for(let i=0;i<S.historyWanted();i++)S.remember(track,{radius:2,below:-1,above:3});
+ assert.equal(S.shouldMeasure(3,track),false,'learned: a new play of the same effect asks for no readback');
+ S.EARLY_LOOK_SETTLED=true;
+ try{assert.equal(S.shouldMeasure(3,track),true);}finally{S.EARLY_LOOK_SETTLED=false;}
+});
