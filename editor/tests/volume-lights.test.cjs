@@ -299,7 +299,7 @@ test('TransformLight eases a light, by id over its tag, and resets', () => {
     ] } };
     withLightWorld(map, 100, () => {
         Reactor3D.transformLight('#row', { yaw: 90, intensity: '', color: '#ffffff' }, 100);
-        const block = global.$gameMap._reactorLightOverrides['#row'];
+        const block = global.$gameMap._reactorLightOverridesByMap[7]['#row'];
         assert.equal(block.mapId, 7);
         assert.deepEqual(block.to, { yaw: 90, color: 0xffffff }, 'an empty field is left alone');
         assert.equal(block.duration, 100);
@@ -311,7 +311,7 @@ test('TransformLight eases a light, by id over its tag, and resets', () => {
         assert.equal(lights[1].radius, 6, 'an untouched field stays authored');
         // The light's own override wins per field and starts from what it shows now.
         Reactor3D.transformLight('a', { yaw: 0, radius: 2 }, 0);
-        const own = global.$gameMap._reactorLightOverrides.a;
+        const own = global.$gameMap._reactorLightOverridesByMap[7].a;
         assert.equal(own.from.yaw, 45, 'from where the tag ease had reached');
         lights = Reactor3D.nativeLights(map);
         assert.equal(lights[0].yaw, -0, 'immediate');
@@ -323,11 +323,16 @@ test('TransformLight eases a light, by id over its tag, and resets', () => {
         lights = Reactor3D.nativeLights(map);
         assert.equal(lights[1].x, 9);
         assert.equal(lights[1].height, 3);
-        // A block from another map is ignored; a reset clears the key.
-        global.$gameMap._reactorLightOverrides.b.mapId = 99;
-        assert.equal(Reactor3D.nativeLights(map)[1].x, 5);
+        // Another map's lights of the same ids are its own, and this map's are kept while it is away (since
+        // 2026-12-06: one set for the game lost them to the next map's command); a reset clears the key.
+        global.$gameMap.mapId = () => 8;
+        assert.equal(Reactor3D.nativeLights(map)[1].x, 5, 'map 8 shows its own');
+        Reactor3D.transformLight('b', { x: 2 }, 0);
         Reactor3D.transformLight('#row', null);
-        assert.equal(global.$gameMap._reactorLightOverrides['#row'], undefined);
+        global.$gameMap.mapId = () => 7;
+        assert.equal(Reactor3D.nativeLights(map)[1].x, 9, 'map 7 kept its own through map 8\'s commands');
+        Reactor3D.transformLight('#row', null);
+        assert.equal(global.$gameMap._reactorLightOverridesByMap[7]['#row'], undefined);
         assert.equal(Reactor3D.nativeLights(map)[1].yaw, -0);
     });
 });
@@ -345,10 +350,20 @@ test('AmbientLight eases the map ambient through ambientFor, and the 3D path re-
         assert.deepEqual(Reactor3D.ambientFor(map), { intensity: 1, colour: 0xffffff });
         Reactor3D.setMapAmbient({ intensity: 0.5 }, 0);
         assert.deepEqual(Reactor3D.ambientFor(map), { intensity: 0.5, colour: 0xffffff }, 'colour carried from where it was');
-        global.$gameMap._reactorAmbientOverride.mapId = 3;
-        assert.deepEqual(Reactor3D.ambientFor(map), { intensity: 0.2, colour: 0 }, 'another map\'s block is ignored');
+        const here = global.$gameMap.mapId;
+        global.$gameMap.mapId = () => 3;
+        assert.deepEqual(Reactor3D.ambientFor(map), { intensity: 0.2, colour: 0 }, 'another map has its own ambient');
+        Reactor3D.setMapAmbient({ intensity: 0.1 }, 0);
+        global.$gameMap.mapId = here;
+        assert.deepEqual(Reactor3D.ambientFor(map), { intensity: 0.5, colour: 0xffffff }, 'and this map keeps its own through it (2026-12-06)');
         Reactor3D.setMapAmbient(null);
+        assert.equal(global.$gameMap._reactorAmbientByMap[here()], undefined);
+        // A save from before, one flat record of each: filed under the map that set it.
+        global.$gameMap._reactorAmbientOverride = { mapId: here(), from: { intensity: 0.2, colour: 0 }, to: { intensity: 0.9 }, start: 0, duration: 0 };
+        global.$gameMap._reactorLightOverrides = { a: { mapId: 44, from: {}, to: { yaw: 90 }, start: 0, duration: 0 } };
+        assert.ok(Math.abs(Reactor3D.ambientFor(map).intensity - 0.9) < 1e-9);
         assert.equal(global.$gameMap._reactorAmbientOverride, undefined);
+        assert.equal(global.$gameMap._reactorLightOverridesByMap[44].a.to.yaw, 90);
     });
     const sprites = read('runtime/reactor_sprites.js');
     assert.match(sprites, /const key = ambient\.intensity \* 16777216 \+ ambient\.colour;\n\s*if \(key !== this\._reactor3dAmbientKey\)/);

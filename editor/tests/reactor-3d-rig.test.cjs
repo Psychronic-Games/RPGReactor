@@ -12,7 +12,7 @@ const repoRoot = path.resolve(__dirname, '..', '..');
 const ModelRigger = require(path.join(repoRoot, 'editor', 'src', 'database', 'ModelRigger.js'));
 const Reactor3D = require(path.join(repoRoot, 'runtime', 'reactor_3d.js'));
 
-test('the humanoid template derives a 17-bone skeleton from its markers', () => {
+test('the humanoid template derives a 19-bone skeleton from its markers: each foot runs to the ball, the toes past it', () => {
     const markers = ModelRigger.defaultMarkers({ x: 0.6, y: 1.8, z: 0.3 });
     for (const marker of ModelRigger.MARKERS) {
         assert.ok(Array.isArray(markers[marker.key]), `marker ${marker.key} exists`);
@@ -22,8 +22,15 @@ test('the humanoid template derives a 17-bone skeleton from its markers', () => 
         }
     }
     const bones = ModelRigger.bonesFromMarkers(markers);
-    assert.equal(bones.length, 17);
+    assert.equal(bones.length, 19);
     const byName = Object.fromEntries(bones.map((bone, i) => [bone.name, { ...bone, index: i }]));
+    assert.deepEqual([byName.LeftFoot.head, byName.LeftFoot.tail], [markers.ankleL, markers.toeL], 'the foot points where the model\'s does (owner, 2026-12-05: feet turned)');
+    assert.equal(bones[byName.RightToes.parent].name, 'RightFoot');
+    assert.ok(byName.LeftToes.tail[2] > byName.LeftToes.head[2], 'the toes reach on past the ball');
+    const old = Object.assign({}, markers); delete old.toeL; delete old.toeR;
+    const saved = ModelRigger.bonesFromMarkers(old);
+    assert.equal(saved.length, 17, 'a rig saved without toe markers keeps its skeleton');
+    assert.equal(saved.find(b => b.name === 'LeftFoot').tail[1], 0, 'and its foot bone down to the floor');
     assert.equal(byName.Hips.parent, -1, 'Hips is the root');
     assert.equal(bones[byName.Head.parent].name, 'Neck');
     assert.equal(bones[byName.LeftHand.parent].name, 'LeftLowerArm');
@@ -476,7 +483,7 @@ test('a pose on a mapped joint is read in the model frame however the file skele
 
 test('the rig preview draws a chain through the markers, ending at the joints', () => {
     const size = { x: 1, y: 1.8, z: 0.5 };
-    for (const [template, expected] of [['humanoid', 35], ['quadruped', 15]]) {
+    for (const [template, expected] of [['humanoid', 37], ['quadruped', 15]]) {
         const markers = ModelRigger.defaultMarkers(size, template);
         const links = ModelRigger.previewLinks(markers, template);
         assert.equal(links.length, expected, template + ' link count');
@@ -509,7 +516,7 @@ test('the humanoid template carries a palm and five fingers per hand, the hand b
     assert.ok(defs.find(d => d.key === 'thumbTipR').fine && !defs.find(d => d.key === 'wristR').fine, 'finger markers are the fine ones');
     const bones = ModelRigger.bonesFromMarkers(markers), hand = bones.find(b => b.name === 'RightHand');
     assert.deepEqual(hand.tail, markers.middleTipR, 'the hand bone ends at the middle fingertip');
-    assert.equal(bones.length, 17, 'no new bones');
+    assert.equal(bones.length, 19, 'no new bones beyond the feet\'s toes');
     // A rig saved before the markers existed keeps every placed marker; the new ones come from its own wrist and elbow.
     const saved = ModelRigger.defaultMarkers(size); delete saved.palmL; delete saved.palmR; for (const key of fingerKeys) delete saved[key]; saved.wristR = [-0.5, 0.9, 0.1]; saved.elbowR = [-0.4, 1.1, 0.1];
     const done = ModelRigger.completeMarkers(saved, 'humanoid', size);

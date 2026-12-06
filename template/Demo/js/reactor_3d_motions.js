@@ -6,7 +6,7 @@
  *
  *   RRMotionLibrary.POSES             [{ id, label, group }], in the panel's order (GROUPS)
  *   RRMotionLibrary.clip(bones, id, body, options)   { name, times, tracks: [{ bone, values }], heights, lift, skin, once } or null
- *   RRMotionLibrary.stateClip(bones, id)   one of STATE_MOTIONS as the game plays it
+ *   RRMotionLibrary.stateClip(bones, id)   one of STATE_MOTIONS as the game plays it (Idle: standPose)
  *   RRMotionLibrary.gameClips(bones, body, set)   the clips a saved character carries (GAME_CLIPS)
  *   RRMotionLibrary.load() / loadAsync(url)   reads the data (reactor_3d_motions.bin beside this file)
  *
@@ -1892,6 +1892,13 @@
         if (stretch) {
             const flat = new Map(handTracks(F, both('flat'), Float32Array.of(0)).map(t => [t.bone, Array.from(t.values)]));
             for (const S of ['Left', 'Right']) {
+                // A rig with no finger joints (a rigged model's fingers are the game's, not the library's): the fingertip
+                // a hand's length on from the wrist along the forearm (owner, 2026-12-05: the stretch did nothing on Carol).
+                if (!['1', '2', '3'].every(k => index.has(S + 'HandMiddle' + k))) {
+                    const line = sub(at(S + 'Hand'), at(S + 'ForeArm')), length = Math.hypot(...line) || 1;
+                    fingerTips[S] = line.map(v => v / length * 0.18 * scale);
+                    continue;
+                }
                 let point = [0, 0, 0], q = [0, 0, 0, 1], parent = at(S + 'Hand');
                 for (const k of [1, 2, 3]) {
                     const i = index.get(S + 'HandMiddle' + k), b = bones[i];
@@ -2246,6 +2253,7 @@
      * name it shows by.
      */
     const STATE_MOTIONS = [
+        { state: 'idle', id: 'stand', name: 'Idle' },
         { state: 'walking', id: 'walk', name: 'Walk' }, { state: 'dashing', id: 'run', name: 'Run' }, { state: 'jumping', id: 'jump', name: 'Jump' },
         { state: 'swimming', id: 'swim', name: 'Swim' }, { state: 'treading', id: 'tread', name: 'Tread Water' }, { state: 'climbing', id: 'climbLadder', name: 'Climb' }
     ];
@@ -2256,9 +2264,58 @@
      * its time in the air, from just before the feet leave the floor to the
      * landing, and leaves the flight's height to the game.
      */
+    /**
+     * Standing at rest, breathing: the idle of a rigged model that has none
+     * of its own (a model's own Idle, or a rule for the idle state, comes
+     * first). The arms come down from the model's bind pose to hang a little
+     * out from the sides, about half the bind pose's spread, 8 to 20 degrees,
+     * so a broad or armoured body keeps them clear; the elbows bend a little
+     * and the chest rises and falls once in four seconds. Not one of POSES:
+     * the builder makes its characters' Idle itself (CharacterGlb.idleClip).
+     */
+    function standPose(bones) {
+        const index = new Map(bones.map((b, i) => [b.name, i])), hips = bones.findIndex(b => b.parent < 0);
+        if (hips < 0 || !['Left', 'Right'].every(S => index.has(S + 'Arm') && index.has(S + 'ForeArm'))) return null;
+        const steps = 17, duration = 4, times = Float32Array.from({ length: steps }, (_, f) => duration * f / (steps - 1));
+        const local = new Map();
+        const turn = (bone, f, q) => { if (!local.has(bone)) local.set(bone, Array.from({ length: steps }, () => [0, 0, 0, 1])); local.get(bone)[f] = q; };
+        const worldAt = (bone, f) => {
+            const chain = [];
+            for (let b = bone; b >= 0; b = bones[b].parent) chain.unshift(b);
+            return chain.reduce((q, b) => (local.has(b) ? mul(q, local.get(b)[f]) : q), [0, 0, 0, 1]);
+        };
+        const head = name => bones[index.get(name)].head;
+        for (let f = 0; f < steps; f++) {
+            const breath = Math.sin(2 * Math.PI * f / (steps - 1));
+            // The chest leans back a little on the breath in; the head keeps nearly level.
+            for (const [name, pitch] of [['Spine1', -0.012], ['Spine2', -0.018], ['Head', 0.012]]) if (index.has(name)) turn(index.get(name), f, quat(1, 0, 0, pitch * breath));
+            for (const S of ['Left', 'Right']) {
+                const sign = S === 'Left' ? 1 : -1, arm = index.get(S + 'Arm'), fore = index.get(S + 'ForeArm');
+                const upper = unit(sub(head(S + 'ForeArm'), head(S + 'Arm')));
+                const lower = index.has(S + 'Hand') ? unit(sub(head(S + 'Hand'), head(S + 'ForeArm'))) : upper;
+                const spread = Math.atan2(Math.abs(upper[0]), Math.max(1e-6, -upper[1]));
+                const out = Math.max(8 * DEG, Math.min(20 * DEG, spread / 2)) + 0.6 * DEG * breath, below = out + 3 * DEG;
+                const top = fromTo(upper, unit([sign * Math.sin(out), -Math.cos(out), Math.sin(4 * DEG)]));
+                const forearm = mul(fromTo(unit(rotate(top, lower)), unit([sign * Math.sin(below), -Math.cos(below), Math.tan(14 * DEG)])), top);
+                turn(arm, f, mul(conj(worldAt(bones[arm].parent, f)), top));
+                turn(fore, f, mul(conj(worldAt(bones[fore].parent, f)), forearm));
+            }
+        }
+        const tracks = Array.from(local, ([bone, keys]) => {
+            const values = new Float32Array(steps * 4);
+            let previous;
+            keys.forEach((q, f) => { q = unit4(q); if (previous && dot4(previous, q) < 0) q = q.map(v => -v); values.set(q, f * 4); previous = q; });
+            return { bone, values };
+        });
+        const roots = new Float32Array(steps * 3);
+        for (let f = 0; f < steps; f++) roots.set(bones[hips].head, f * 3);
+        tracks.push(...handTracks(handFrames(bones, index), both('relaxed'), times), { bone: hips, path: 'translation', values: roots });
+        return { name: 'stand', times, tracks, heights: new Float32Array(steps), skin: false, once: false, lift: () => 0 };
+    }
+
     function stateClip(bones, id) {
         const flight = id === 'jump';
-        const c = clip(bones, id, null, { inPlace: flight });
+        const c = id === 'stand' ? standPose(bones) : clip(bones, id, null, { inPlace: flight });
         if (!c) return null;
         let from = 0, to = c.times.length - 1;
         if (flight) {

@@ -534,6 +534,28 @@ async function ensureNwVersion() {
     return nwVersion;
 }
 
+/**
+ * Where a build stages its copy of the project and unpacks NW.js: beside its output, not the system's temp folder,
+ * which on many Linux systems is memory (a large game's whole copy held in RAM), and where a cancelled build's copy
+ * stayed until a restart. Cleared when a build starts (one build runs at a time) and by each build's own cleanup. An
+ * output folder inside the project keeps the system's temp folder: the project is copied, and must not copy its own
+ * staging (audit, 2026-12-06).
+ */
+let workRoot = null;
+function buildWorkRoot() {
+    if (workRoot) return workRoot;
+    const out = path.resolve(outputDir), project = path.resolve(projectPath);
+    const inside = out === project || out.startsWith(project + path.sep);
+    if (inside) return (workRoot = os.tmpdir());
+    workRoot = path.join(out, '.rpgreactor-build');
+    try { fs.rmSync(workRoot, { recursive: true, force: true }); } catch {}
+    fs.mkdirSync(workRoot, { recursive: true });
+    return workRoot;
+}
+function removeBuildWorkRoot() {
+    if (workRoot && workRoot !== os.tmpdir()) { try { fs.rmSync(workRoot, { recursive: true, force: true }); } catch {} }
+}
+
 async function installProprietaryCodec(platform, runtimeRoot, runtimeVersion, progressBase, progressSpan) {
     logInfo(phrase('Installing third-party FFmpeg codec for NW.js {version} ({platform}-x64)...', { version: runtimeVersion, platform }));
     const acquired = await nwCodec.acquireArchive({
@@ -546,7 +568,7 @@ async function installProprietaryCodec(platform, runtimeRoot, runtimeVersion, pr
         releaseBuild: true,
         hashManifest: getReleaseHashManifest(true),
     });
-    const temp = path.join(os.tmpdir(), `rpgreactor-codec-${process.pid}-${threadId}-${Date.now()}`);
+    const temp = path.join(buildWorkRoot(), `rpgreactor-codec-${process.pid}-${threadId}-${Date.now()}`);
     try {
         const binary = nwCodec.extractBinary(acquired.archivePath, platform, temp, acquired.expectedHash);
         const destination = nwCodec.installBinary(binary, runtimeRoot, platform, acquired);
@@ -614,7 +636,7 @@ async function installProprietaryCodec(platform, runtimeRoot, runtimeVersion, pr
 
     // ── Stage project files ─────────────────────────────────────────
     const stagingNonce = `${process.pid}-${threadId}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-    const stagingDir = path.join(os.tmpdir(), `rpgreactor-build-${stagingNonce}`);
+    const stagingDir = path.join(buildWorkRoot(), `rpgreactor-build-${stagingNonce}`);
     try {
     logInfo(phrase('Staging game files...'));
     progress(2, phrase('Staging game files...'));
@@ -861,7 +883,7 @@ async function installProprietaryCodec(platform, runtimeRoot, runtimeVersion, pr
                     // Extract
                     logInfo(phrase('Extracting NW.js...'));
                     progress(Math.round(pRuntime + platformShare * 0.5), phrase('Extracting NW.js...'));
-                    const extractDir = path.join(os.tmpdir(), `rpgreactor-nw-extract-${process.pid}-${threadId}-${Date.now()}`);
+                    const extractDir = path.join(buildWorkRoot(), `rpgreactor-nw-extract-${process.pid}-${threadId}-${Date.now()}`);
                     fs.mkdirSync(extractDir, { recursive: true });
 
                     try {
@@ -1036,6 +1058,7 @@ async function installProprietaryCodec(platform, runtimeRoot, runtimeVersion, pr
         // Clean up staging
         logDim(phrase('Cleaning up staging...'));
         try { fs.rmSync(stagingDir, { recursive: true, force: true }); } catch {}
+        removeBuildWorkRoot();
         logDim(phrase('Done.'));
     }
 

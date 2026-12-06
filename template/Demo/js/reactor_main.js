@@ -1,10 +1,10 @@
 //=============================================================================
 // reactor_main.js — RPG Reactor runtime entry point
 // RPG Reactor runtime version: 0.99.8.3
-// RPG Reactor runtime revision: 20261204.5
+// RPG Reactor runtime revision: 20261206.8
 // The same stamp, reachable from the F12 console: which engine is this
 // window actually running? Type RPG_REACTOR_RUNTIME_REVISION to see.
-globalThis.RPG_REACTOR_RUNTIME_REVISION = "20261204.5";
+globalThis.RPG_REACTOR_RUNTIME_REVISION = "20261206.8";
 //=============================================================================
 
 const scriptUrls = [
@@ -905,7 +905,20 @@ class Main {
 
     onWindowError(event) {
         if (!this.error) {
-            this.error = event.error;
+            // The file and line that threw, by name: a plugin that stops the game while it loads is the one to
+            // look at, and the screen said only "TypeError: ..." (or "undefined" for a thrown string; audit,
+            // 2026-12-06).
+            const error = event.error instanceof Error ? event.error
+                : new Error(event.error !== undefined ? String(event.error) : String(event.message || "Unknown error"));
+            const file = event.filename ? String(event.filename).replace(/^.*?\/(js\/)/, "$1") : "";
+            if (file && !String(error.message).includes(file)) {
+                try {
+                    error.message = error.message + " (" + file + (event.lineno ? ":" + event.lineno : "") + ")";
+                } catch (e) {
+                    // A message that cannot be written keeps its own words.
+                }
+            }
+            this.error = error;
         }
     }
 

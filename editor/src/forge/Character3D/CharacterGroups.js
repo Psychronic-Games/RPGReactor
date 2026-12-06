@@ -697,7 +697,7 @@
             const presets = Sheet.facePresets(), expressions = (presets.find(p => p.id === state.facePreset) || presets[0]).expressions.slice();
             const designDir = builder._designsDir(state.name);
             // A 3D model of each, where Export Model To Project puts one.
-            const modelName = m => builder._folderName(m.name), modelFile = m => path.join(builder._charactersDir(), modelName(m), 'source', modelName(m) + '.glb');
+            const modelName = m => builder._folderName(m.name), modelFile = m => [path.join(builder._charactersDir(), modelName(m), modelName(m) + '.glb'), path.join(builder._charactersDir(), modelName(m), 'source', modelName(m) + '.glb')].find(at => fs.existsSync(at)) || path.join(builder._charactersDir(), modelName(m), modelName(m) + '.glb');
             const existing = [];
             for (const m of list) { if (state.models && fs.existsSync(modelFile(m))) existing.push(modelFile(m)); if (state.walk && fs.existsSync(walkFile(m))) existing.push(walkFile(m)); if (state.sv && fs.existsSync(svFile(m))) existing.push(svFile(m)); if (state.designs && fs.existsSync(path.join(designDir, m.name + '.json'))) existing.push(m.name); if (state.faces && ownFaces && fs.existsSync(setFile(m))) existing.push(setFile(m)); }
             if (state.faces && !ownFaces) for (const s of sheets) if (fs.existsSync(faceAt(s.sheet))) existing.push(faceAt(s.sheet));

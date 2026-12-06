@@ -66,3 +66,59 @@ test('an anchor the author set to follow the whole model is left where it is', (
     e._healAllAnchorBindings();
     assert.equal(work.anchor.part, '');
 });
+
+/** A base with an arm on it, the arm turned, and a screen at the arm's tip: each its own carved part. */
+function armFixture() {
+    const e = new Editor({}, { currentProject: {} });
+    const object = new THREE.Group();
+    const piece = (name, size, at) => {
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), new THREE.MeshBasicMaterial());
+        mesh.name = name;
+        mesh.position.set(...at);
+        mesh.userData.parts = [{ name, pivot: at }];
+        object.add(mesh);
+        return mesh;
+    };
+    piece('Base', [4, 1, 4], [0, 0.5, 0]);
+    const arm = piece('Arm', [0.5, 3, 0.5], [0, 2.5, 0]);
+    arm.rotation.z = 0.3;
+    e._object = object;
+    e._anchorNode = name => object.getObjectByName(name);
+    return { e, object, arm };
+}
+const where = (e, anchor) => {
+    const frame = (anchor.part && e._anchorNode(anchor.part)) || e._object;
+    frame.updateWorldMatrix(true, false);
+    return frame.localToWorld(new THREE.Vector3(...anchor.offset));
+};
+
+test('Follows ticked: an effect rides the part it sits on, and stays exactly where it is', () => {
+    const { e } = armFixture();
+    // Placed on the whole model (as an effect placed before the arm was carved), up on the arm.
+    const work = { anchor: { part: '', offset: [0.1, 3.2, 0.1] } };
+    const before = where(e, work.anchor);
+    e._rebindEffect(work, false);
+    assert.equal(work.anchor.part, 'Arm', 'the arm, the smallest part that holds it');
+    assert.ok(where(e, work.anchor).distanceTo(before) < 0.002, 'not moved');
+    // Just off the arm's side (a light in front of a screen): the nearest part within reach.
+    const light = { anchor: { part: '', offset: [0.7, 3, 0] } };
+    e._rebindEffect(light, false);
+    assert.equal(light.anchor.part, 'Arm');
+    // Unticked: the whole model, marked so, still where it was.
+    e._rebindEffect(work, true);
+    assert.deepEqual([work.anchor.part, work.anchor.wholeModel], ['', true]);
+    assert.ok(where(e, work.anchor).distanceTo(before) < 0.002);
+    // Far from every part: nothing to ride.
+    assert.equal(e._partUnder(new THREE.Vector3(30, 0, 0)), '');
+});
+
+test('the Follows row is a checkbox, and a move of the effect rides what it is moved onto', () => {
+    const source = fs.readFileSync(path.join(repoRoot, 'editor', 'src', 'database', 'Database3DEditor.js'), 'utf8');
+    assert.doesNotMatch(source, /class="r3d-fx-part"/, 'no list of part names to choose from');
+    assert.match(source, /<input type="checkbox" class="r3d-fx-ride"\$\{riding \? ' checked' : ''\}>/);
+    assert.match(source, /q\('\.r3d-fx-ride'\)\.addEventListener\('change', event => \{\n\s*this\._rebindEffect\(work, !event\.target\.checked\);/);
+    assert.match(source, /if \(!Database3DEditor\.followsWholeModel\(work\.anchor\)\) this\._rebindEffect\(work, false\);/, 'a drag of the dot');
+    assert.match(source, /if \(moved && this\._effectWork && !Database3DEditor\.followsWholeModel\(this\._effectWork\.anchor\)\) this\._rebindEffect\(this\._effectWork, false\);/, 'a drag of its arrows');
+    assert.match(source, /if \(whole\) work\.anchor\.wholeModel = true;\n\s*return true;/, 'placed on the model, an effect left with the whole model stays so');
+    assert.match(source, /const anchor = this\._newEffectAnchor\(\) \|\| \{ part: '', offset: \[0, 0, 0\] \};/, 'a new effect starts on the model in view');
+});

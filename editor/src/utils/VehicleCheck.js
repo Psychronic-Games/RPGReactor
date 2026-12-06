@@ -631,9 +631,11 @@
                 if (!record.sheet?.characterName && !ownImage && record.ridable!==false) add('vehicleCheck.noModel', 'fix', { name }, where('model'), more);
                 continue;
             }
-            const url = R3 && typeof R3.modelUrl === 'function' ? R3.modelUrl(spec.name, spec.ext, spec.file) : `3d/${spec.name}/source/${spec.file}${spec.ext}`;
+            // Every place the game looks for the file (the model's folder, or its source/ in an older project).
+            const urls = R3 && typeof R3.modelUrls === 'function' ? R3.modelUrls(spec.name, spec.ext, spec.file) : [`3d/${spec.name}/${spec.file}${spec.ext}`, `3d/${spec.name}/source/${spec.file}${spec.ext}`];
+            const url = urls[0];
             const modelFile = `3d/${spec.name}/model.json`;
-            if (typeof lookups.exists === 'function' && !lookups.exists(url)) { add('vehicleCheck.modelMissing', 'fix', { name, path: url }, where('model.name'), more); continue; }
+            if (typeof lookups.exists === 'function' && !urls.some(candidate => lookups.exists(candidate))) { add('vehicleCheck.modelMissing', 'fix', { name, path: url }, where('model.name'), more); continue; }
             if (!(Number(record.model.size) > 0)) add('vehicleCheck.noSize', 'note', { name, n: kind.size }, where('model.size'), Object.assign({ value: kind.size }, more));
 
             // The model's own file.

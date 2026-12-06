@@ -24,6 +24,14 @@
  * and prints what it returns (`globalThis.__probeArgs` is the json): the same launch, copy and cleanup for a one-off
  * measurement.
  *
+ * --crowd[=<json>]: villagers in view first (probes/crowd-setup.js): a Character Builder crowd and a light one on the
+ * same cells ({"forge":"Actors/Conscript","light":"Actors/Captain_Carol_Everson_Reduced","count":12,"walk":false}),
+ * one shown at a time: with --toggle=BenchCrowd.forge the two are measured against each other in one session.
+ * --crowd=street spreads them 6 to 16 tiles out, --crowd=huddle 2 to 7 (the default). --toggle=BenchCrowd.levels
+ * turns the character distance levels of 2026-12-06 (bodies with face shapes, cut-out hair, far soft hair) off and on.
+ * --cpuprofile[=<seconds>] with --crowd: the browser's CPU sampler, crowd shown and hidden by turns, at the first of
+ * --settings: the functions whose time a crowd adds, in ms of the main thread a second (`--light`: Carol's crowd).
+ *
  * --toggle=<switch>: the switch is set true and false by turns at each quality, in one session. This is how a change
  * with a switch is measured (--values=a,b: two values of a setting that is a number, in place of true and false): two sessions differ by up to a third on the same scene, two turns of one session do not.
  *
@@ -147,6 +155,19 @@ async function runMap(map, angle) {
         const probe = option("probe", ""), shot = option("shot", "");
         // --shot=<file.png>: the page's picture once the probe has run (the map's number is added to the name).
         const picture = async () => { if (!shot) return; const r = await p.send("Page.captureScreenshot", { format: "png" }); const file = path.resolve(shot.replace(/\.png$/i, "") + "-map" + map[0] + ".png"); fs.writeFileSync(file, Buffer.from(r.data, "base64")); console.log("picture " + file); };
+        // --crowd[=<json>]: villagers placed in view first (probes/crowd-setup.js), a Builder crowd and a light one
+        // on the same cells; measure them against each other with --toggle=BenchCrowd.forge.
+        let crowd = null;
+        if (option("crowd", "") || flag("crowd")) {
+            // Presets that need no JSON on a command line: "street" (spread 6 to 16 tiles out), "huddle" (2 to 7).
+            const presets = { street: '{"from":6,"radius":16,"count":12}', huddle: '{"from":2,"radius":7,"count":12}' };
+            const given = option("crowd", "");
+            crowd = await evaluate(p, `globalThis.__crowdArgs = ${presets[given] || given || "{}"};\n` + fs.readFileSync(path.join(__dirname, "probes", "crowd-setup.js"), "utf8"));
+            console.log("crowd " + JSON.stringify(crowd));
+        }
+        // --cpuprofile[=<seconds>] (after --crowd): the browser's CPU sampler with the crowd shown and hidden, turn
+        // about at --settings' first quality, and the functions whose time the crowd adds, ms of main thread a second.
+        if (option("cpuprofile", "") || flag("cpuprofile")) return { probe: "cpuprofile", value: await cpuCompare(p, Number(option("cpuprofile", "")) || 5) };
         if (probe) { const value = await evaluate(p, `globalThis.__probeArgs = ${option("probe-args", "{}")};\n` + fs.readFileSync(path.join(__dirname, "probes", probe + ".js"), "utf8")); await picture(); return { probe, value }; }
         if (shot) { await picture(); }
         if (false) return { probe, value: await evaluate(p, `globalThis.__probeArgs = ${option("probe-args", "{}")};\n` + fs.readFileSync(path.join(__dirname, "probes", probe + ".js"), "utf8")) };
@@ -157,6 +178,41 @@ async function runMap(map, angle) {
         await sleep(2500); killProfile(profile); await sleep(800);
         try { fs.rmSync(profile, { recursive: true, force: true }); } catch (error) { console.log("profile not removed: " + error.message); }
     }
+}
+
+/** Self time by function, per world picture, crowd shown against hidden (BenchCrowd.shown), two turns each. */
+async function cpuCompare(p, seconds) {
+    // --light: Carol's crowd (the light one) in place of the Builder's.
+    await evaluate(p, `(() => { ConfigManager.graphicsQuality = ${JSON.stringify(ARGS.settings[0] || "low")}; BenchCrowd.forge = ${!flag("light")}; return true; })()`);
+    await p.send("Profiler.enable");
+    await p.send("Profiler.setSamplingInterval", { interval: 250 });
+    const totals = { true: new Map(), false: new Map() }, frames = { true: 0, false: 0 };
+    for (const shown of [true, false, true, false]) {
+        await evaluate(p, `(() => { BenchCrowd.shown = ${shown}; return true; })()`);
+        await sleep(3000);
+        const before = await evaluate(p, "Graphics.worldFrameCount || 0");
+        await p.send("Profiler.start");
+        await sleep(seconds * 1000);
+        const { profile } = await p.send("Profiler.stop");
+        frames[shown] += (await evaluate(p, "Graphics.worldFrameCount || 0")) - before;
+        // Self time of each node: its samples times the interval.
+        const dt = new Map(); for (let i = 0; i < profile.samples.length; i++) dt.set(profile.samples[i], (dt.get(profile.samples[i]) || 0) + (profile.timeDeltas[i] || 0));
+        for (const node of profile.nodes) {
+            const f = node.callFrame, key = (f.functionName || "(anonymous)") + " " + (f.url || "").split("/").pop() + ":" + (f.lineNumber + 1);
+            const us = dt.get(node.id) || 0; if (!us || f.functionName === "(idle)") continue;
+            totals[shown].set(key, (totals[shown].get(key) || 0) + us);
+        }
+    }
+    await evaluate(p, "(() => { BenchCrowd.shown = true; return true; })()");
+    // Per second of play (main-thread ms each second): a crowd's work is mostly per game update (60 a second), which an
+    // uncapped fast machine spreads over many pictures. `pictures` says how many were drawn.
+    const span = seconds * 2;
+    const per = (shown, key) => (totals[shown].get(key) || 0) / 1000 / span;
+    const keys = new Set([...totals.true.keys(), ...totals.false.keys()]);
+    const rows = [...keys].map(key => ({ fn: key, shownMs: +per(true, key).toFixed(3), hiddenMs: +per(false, key).toFixed(3), addedMs: +(per(true, key) - per(false, key)).toFixed(3) }))
+        .sort((a, b) => b.addedMs - a.addedMs);
+    const sum = shown => [...totals[shown].values()].reduce((a, b) => a + b, 0) / 1000 / span;
+    return { quality: ARGS.settings[0] || "low", unit: "ms of main thread a second", pictures: frames, totalShownMs: +sum(true).toFixed(1), totalHiddenMs: +sum(false).toFixed(1), top: rows.slice(0, 30) };
 }
 
 const cell = (v, n) => String(v === null || v === undefined ? "-" : v).padStart(n);

@@ -140,8 +140,8 @@ test('a big body never lies on a cell that is no place to stand, wherever the un
 //-----------------------------------------------------------------------------
 // A figure a little larger than a tile.
 
-const eagleFile = path.join(repo, 'template/Demo/3d/Actors/Jolt Eagle/source/Jolt Eagle.glb');
-const tankFile = path.join(repo, 'template/Demo/3d/Vehicles/Oth97_CNO_Consul/source/Oth97_CNO_Consul.glb');
+const eagleFile = path.join(repo, 'template/Demo/3d/Actors/Jolt Eagle/Jolt Eagle.glb');
+const tankFile = path.join(repo, 'template/Demo/3d/Vehicles/Oth97_CNO_Consul/Oth97_CNO_Consul.glb');
 
 test('a figure a little larger than a tile stands on one cell whichever way it faces; a model wider than two tiles takes the cells under it', t => {
     // A box model as wide as given, one deep: 1.8 tiles is a figure, 2.6 a body.

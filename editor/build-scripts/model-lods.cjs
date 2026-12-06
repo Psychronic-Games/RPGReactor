@@ -27,15 +27,17 @@ if (!positional.length) {
 const projectRoot = path.resolve(positional[0]);
 const modelsRoot = path.join(projectRoot, '3d');
 
+const ModelFolders = require('../src/utils/ModelFolders.js');
+
 function findModelFolders(dir, out) {
     if (!fs.existsSync(dir)) return out;
-    const source = path.join(dir, 'source');
-    if (fs.existsSync(source) && fs.statSync(source).isDirectory()) {
+    // A model's folder holds its file (or, in a project made before 2026-12-05, a source/ folder holding it).
+    if (ModelFolders.isModelFolder(dir)) {
         out.push(dir);
         return out;
     }
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-        if (entry.isDirectory() && entry.name !== 'textures') findModelFolders(path.join(dir, entry.name), out);
+        if (entry.isDirectory() && entry.name !== 'textures' && entry.name !== 'source') findModelFolders(path.join(dir, entry.name), out);
     }
     return out;
 }
@@ -45,8 +47,8 @@ async function main() {
         ? positional.slice(1).map(name => path.join(modelsRoot, name))
         : findModelFolders(modelsRoot, []);
     for (const folder of folders) {
-        const source = path.join(folder, 'source');
-        if (!fs.existsSync(source)) { console.log(`skip ${path.relative(projectRoot, folder)}: no source/`); continue; }
+        const source = ModelFolders.sourceDirOf(folder);
+        if (!fs.existsSync(source)) { console.log(`skip ${path.relative(projectRoot, folder)}: no model folder`); continue; }
         const glb = fs.readdirSync(source).find(f => /\.glb$/i.test(f) && !/\.lod\d+\.glb$/i.test(f));
         if (!glb) { console.log(`skip ${path.relative(projectRoot, folder)}: no GLB`); continue; }
         const bytes = new Uint8Array(fs.readFileSync(path.join(source, glb)));

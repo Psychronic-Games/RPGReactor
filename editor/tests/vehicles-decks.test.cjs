@@ -141,3 +141,24 @@ test('the battle\'s end puts whoever stands on a deck on the ground beside the v
     assert.ok(c._reactorGround < 1, 'on the ground: ' + c._reactorGround);
     assert.equal(w.D.list.length, 0);
 });
+
+test('a vehicle wrecked in a battle is mended when it is won though a load or a return lost the session\'s units; a wreck lies wrecked on the map again (audit 2026-12-06)', () => {
+    const w = world(), fight = w.fight;
+    const unit = fight.vehicleUnits().find(u => u.eventId === 31), battler = w.V.battler(w.vehicle(31));
+    battler.setHp(0);
+    fight.wreckVehicle(unit);
+    assert.deepEqual(JSON.parse(JSON.stringify(fight._rrWrecked.events)), { [w.$gameMap.mapId() + ':31']: true }, 'kept on the battle, which a save keeps');
+    // What a load or a map change does to the session's units: made again, knowing nothing of the wreck.
+    unit.defeated = false;
+    fight.end(0);
+    w.run(300, () => !fight.isActive());
+    assert.equal(battler.hp, 1, 'got up as far as the fallen');
+    assert.equal(w.vehicle(31)._rrWreck, false);
+    assert.equal(fight._rrWrecked, null);
+    // Down outside a battle and the map set up again: its event is made anew, and lies wrecked.
+    battler.setHp(0);
+    const event = w.vehicle(31);
+    event._rrWreck = false;
+    w.V.refresh();
+    assert.equal(event._rrWreck, true);
+});

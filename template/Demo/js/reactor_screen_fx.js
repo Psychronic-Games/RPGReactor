@@ -879,13 +879,16 @@ void main() {
             return _Game_Interpreter_command284.call(this, params);
         }
         let request = this._rrPendingParallax;
-        if (request && (request.map !== $gameMap || request.mapId !== $gameMap.mapId())) {
+        if (request && request.mapId !== $gameMap.mapId()) {
             this._rrPendingParallax = null;
             return true;
         }
-        if (!request || request.name !== params[0]) {
-            request = this._rrPendingParallax = { map: $gameMap, mapId: $gameMap.mapId(),
-                name: params[0], bitmap: ImageManager.loadParallax(params[0]) };
+        // The map by its id only, and the picture out of what a save writes: the interpreter is saved inside
+        // $gameMap, and a request holding $gameMap made every save while a picture loaded fail ("Object too
+        // deep"; audit, 2026-12-06). A request a load brought back asks for its picture again.
+        if (!request || request.name !== params[0] || !request.bitmap) {
+            request = this._rrPendingParallax = { mapId: $gameMap.mapId(), name: params[0] };
+            Object.defineProperty(request, "bitmap", { value: ImageManager.loadParallax(params[0]), enumerable: false, writable: true, configurable: true });
         }
         if (!legacyBitmapReady(request.bitmap)) return false;
         this._rrPendingParallax = null;

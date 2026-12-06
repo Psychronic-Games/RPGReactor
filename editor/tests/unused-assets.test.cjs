@@ -50,6 +50,8 @@ function project(t) {
     const utf16 = text => Buffer.from(text, 'utf16le');
     put('effects/Fire.efkefc', Buffer.concat([Buffer.from('EFKE\0\0\0\0'), utf16('Texture/Flame.png'), Buffer.alloc(4)]));
     put('effects/Ice.efkefc', Buffer.concat([Buffer.from('EFKE\0\0\0\0'), utf16('Texture/Frost.png'), Buffer.alloc(4)]));
+    put('effects/Fire.hdr.json', '{}');
+    put('effects/Ice.hdr.json', '{}');
     put('effects/Texture/Flame.png');
     put('effects/Texture/Frost.png');
     put('3d/Props/Tree/source/tree.glb');
@@ -108,6 +110,8 @@ test('a model ships whole when it is placed, without its working files; an effec
     assert.equal(used(a, 'effects/Texture/Flame.png'), true);
     assert.equal(used(a, 'effects/Ice.efkefc'), false);
     assert.equal(used(a, 'effects/Texture/Frost.png'), false, 'only an effect that does not ship loads it');
+    assert.equal(used(a, 'effects/Fire.hdr.json'), true, 'an effect ships with its HDR look (audit 2026-12-06)');
+    assert.equal(used(a, 'effects/Ice.hdr.json'), false);
     assert.equal(used(a, 'img/materials/stone.png'), true);
     assert.equal(used(a, 'img/materials/stone_normal.png'), true, 'a material keeps its companions');
     assert.equal(used(a, 'img/materials/marble.png'), false);

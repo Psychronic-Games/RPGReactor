@@ -154,6 +154,14 @@ test('analyze declines non-GLB bytes and required extensions', () => {
         rest: { extensionsRequired: ['KHR_draco_mesh_compression'] }
     });
     assert.equal(Optimizer.analyze(exotic), null);
+    // Quantized vertices (the Character Builder's, with sparse morphs) are counted, marked as not rewritten (2026-12-06).
+    const quantized = buildGlb({
+        accessors: [{ type: 'SCALAR', componentType: 5126, data: new Float32Array([0]) }],
+        rest: { extensionsRequired: ['KHR_mesh_quantization'] }
+    });
+    const counted = Optimizer.analyze(quantized);
+    assert.ok(counted);
+    assert.equal(counted.rewritable, false);
 });
 
 // ---------------------------------------------------------------------------
@@ -563,8 +571,9 @@ test('Optimize reports the triangles kept in its status line, on import and from
     assert.match(resourceManager, phrase);
     const editor = fs.readFileSync(path.join(srcRoot, 'database', 'Database3DEditor.js'), 'utf8');
     assert.match(editor, /RRGlbOptimizer\.triangleResult\(original, bytes\)/);
-    assert.match(editor, phrase);
-    assert.match(editor, /\$\{after\}MB\$\{triangleNote\}/, 'the note is part of the summary line');
+    // The 3D database's activity log gives the triangles a line of their own, under the result.
+    assert.match(editor, /detail\(this\._t\('Triangles'\), `\$\{triangles\.before\.toLocaleString\(\)\} → \$\{triangles\.after\.toLocaleString\(\)\} \(`/);
+    assert.match(editor, /: `\$\{triangles\.percent\}%\)`/, 'a reduction as the share kept');
 });
 
 test('the import flow offers the optimizer and imports the chosen bytes', () => {
@@ -595,7 +604,7 @@ test('the 3D database can optimize a model already in the project', () => {
     assert.match(editor, /async optimizeSelectedModel\(\)/);
     assert.match(editor, /showModelOptimizeDialog\(\{/, 'the same choices the import offers');
     assert.match(editor, /PRESETS\[mode\]/);
-    assert.match(editor, /if \(mode === null \|\| \(mode === 'keep' && !compress\)\) return;/, 'declining changes nothing');
+    assert.match(editor, /if \(mode === null \|\| \(mode === 'keep' && !compress && !fill && !conversion\)\) return;/, 'declining changes nothing');
     // Reversible, and never clobbering an older backup.
     assert.match(editor, /filePath \+ '\.orig'/);
     assert.match(editor, /if \(!fs\.existsSync\(backup\)\) fs\.copyFileSync\(filePath, backup\);/);
@@ -667,4 +676,34 @@ test('fromMesh builds a self-contained GLB: welded parts per material, pictures 
     const view = json.bufferViews[uv.bufferView];
     const values = new Float32Array(parsed.bin.buffer, parsed.bin.byteOffset + (view.byteOffset || 0), uv.count * 2);
     assert.deepEqual(Array.from(values), [0, 1, 1, 1, 1, 0], 'V runs top-down in glTF');
+});
+
+test('a converted FBX or OBJ keeps its own normals, its normal map and its packed roughness and metal (owner, 2026-12-05)', () => {
+    const Optimizer = require('../src/utils/GlbOptimizer.js');
+    const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+    const glb = Optimizer.fromMesh({
+        positions: Float32Array.from([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0]), uvs: Float32Array.from([0, 0, 1, 0, 0, 1, 0, 0]),
+        normals: Float32Array.from([0, 0, 2, 0, 0, 1, 0, 0, 1, 1, 0, 0]), indices: Uint32Array.from([0, 1, 2, 3, 1, 2]),
+        groups: [{ name: 'Coat', material: 0, start: 0, count: 6 }],
+        materials: [{ name: 'Coat', color: [1, 1, 1], opacity: 1, texture: 'coat.png', alpha: '', embedded: png, normal: { file: 'n.png', embedded: png.slice() }, metalness: { file: 'm.png' }, surface: 'packed.png' }]
+    }, { 'packed.png': { bytes: png.slice(), mimeType: 'image/png' } }, { name: 'coat' });
+    const { json } = Optimizer.parseGlb(glb);
+    const primitive = json.meshes[0].primitives[0], material = json.materials[0];
+    assert.ok(primitive.attributes.NORMAL !== undefined, 'the file\'s normals');
+    assert.equal(json.accessors[primitive.attributes.POSITION].count, 4, 'a corner with two normals (a hard edge) stays two vertices');
+    assert.equal(material.normalTexture.index !== undefined, true, 'its normal map');
+    assert.ok(material.pbrMetallicRoughness.metallicRoughnessTexture, 'its roughness and metal, one picture');
+    assert.equal(material.pbrMetallicRoughness.metallicFactor, 1, 'metal read from the picture');
+    assert.equal(json.images.length, 3, 'colour, normal and the packed picture');
+    const source = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'src', 'database', 'Database3DEditor.js'), 'utf8');
+    assert.match(source, /if \(mode === null \|\| \(mode === 'keep' && !compress && !fill && !conversion\)\) return;/, '"Do not reduce" alone still converts');
+    assert.match(source, /const rebind = rigBound && conversion \? JSON\.parse\(JSON\.stringify\(previous\.rig\)\) : null;/, 'a bound rig is bound again to the GLB, not refused');
+    assert.match(source, /conversion = await this\._convertModelToGlb\(/);
+});
+
+test('a model converted to GLB is read as one at once: by its file, and the list knows it (owner, 2026-12-05: it did not show until a restart)', () => {
+    const source = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'src', 'database', 'Database3DEditor.js'), 'utf8');
+    assert.match(source, /const format = path\.extname\(filePath\)\.toLowerCase\(\) \|\| entry\.ext \|\| '\.glb';/, 'the preview reads the file found in its own format');
+    assert.match(source, /const sourceExt = \(path\.extname\(filePath\) \|\| entry\.ext \|\| '\.glb'\)\.toLowerCase\(\);/, 'Optimize too');
+    assert.match(source, /if \(conversion\) this\.renderModelList\(\);/, 'the list\'s rows carry the GLB after a conversion');
 });

@@ -78,7 +78,7 @@ test('compaction preserves every embedded texture named by a material, with orig
 });
 
 test('Rhea Voss keeps her actual normal and glow images through the game loader compaction', async () => {
-    const file = path.resolve(__dirname, '../../template/Demo/3d/Actors/Rhea Voss/source/Rhea Voss.glb');
+    const file = path.resolve(__dirname, '../../template/Demo/3d/Actors/Rhea Voss/Rhea Voss.glb');
     const { json, bin } = parseGlb(fs.readFileSync(file));
     const wanted = new Map();
     for (const mat of json.materials) for (const field of ['normalTexture', 'emissiveTexture']) {

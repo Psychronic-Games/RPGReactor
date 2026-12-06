@@ -260,31 +260,35 @@ test('30: an open animation is unsaved once changed, never when merely opened, a
     assert.deepEqual(e.pendingKinds(), []);
     assert.deepEqual([e._work.name, e._work.speed, e.rawAnimations[0].name, e.saved], ['Fan', 300, 'Fan', 1]);
 
-    // Leaving asks: "save" writes it, and only the kinds asked about are touched.
+    // Leaving saves what is waiting (an animation is saved as it is changed, owner 2026-12-05): nothing is asked.
     e._work.speed = 45;
-    assert.equal(await e.settlePending(['effect']), true, 'a question about the effect alone is not about the animation');
-    assert.equal(e.rawAnimations[0].speed, 300);
-    assert.equal(await e.settlePending(), true);
-    assert.equal(e.rawAnimations[0].speed, 45);
+    assert.equal(await e.settlePending(['effect']), true);
+    assert.equal(e.rawAnimations[0].speed, 45, 'saved, not asked about');
+    assert.deepEqual(e.pendingKinds(), []);
 
-    // A new animation not yet saved is not this kind, and a card with nothing to play saves nothing.
+    // A new animation not yet saved is not this kind; an animation that exists is saved whatever its values, a spin
+    // stood still included (owner, 2026-12-05: a swing turned into a pose not yet bent came back a swing).
     e._editingRule = -1;
     e._work.speed = 10;
     assert.deepEqual(e.pendingKinds(), []);
     e.editRule(0);
     e._work.speed = 0;
-    assert.deepEqual(e.pendingKinds(), []);
+    assert.deepEqual(e.pendingKinds(), ['animation']);
+    e.savePose({ quiet: true });
+    assert.equal(e.rawAnimations[0].speed, 0);
 });
 
 test('30: the animation card is one of the page\'s kinds wherever they are consulted', () => {
     assert.match(source, /if \(this\._animationPending\(\)\) kinds\.push\('animation'\)/);
     assert.match(source, /if \(kinds\.includes\('animation'\)\) this\.savePose\(\)/);
     assert.match(source, /if \(kinds\.includes\('animation'\)\) \{ this\._revertWorkToRule\(\)/);
-    assert.match(source, /r3d-card-save r3d-save" data-kind="animation"/, 'its Update button wears the unsaved mark');
-    // The Database's OK, Apply and Cancel ask the page as a whole: no list of kinds to fall out of.
+    assert.doesNotMatch(source, /r3d-card-save/, 'no Update button: it is saved a moment after each change (_liveSave)');
+    assert.match(source, /if \(kinds\.includes\('animation'\)\) this\.savePose\(\{ quiet: true \}\);/);
+    // The Database's OK and Apply save the page as a whole, and Cancel's question counts it as a whole: no list of kinds to fall out of.
     const ui = fs.readFileSync(path.join(root, 'editor', 'src', 'DatabaseEditorUI.js'), 'utf8');
-    assert.match(ui, /page && !\(await page\.settlePending\(\)\)/);
-    assert.match(ui, /models\(\) && !\(await models\(\)\.savePending\(\)\)/);
+    assert.match(ui, /models\._detail && models\.hasPending && models\.hasPending\(\)/);
+    // (Through `savePendingPageWork`, which Ctrl+S and Playtest use too since 2026-12-06.)
+    assert.match(ui, /if \(models && !\(await models\.savePending\(\)\)\) return false;/);
 });
 
 // ---- 31: a spin's Speed and Per tile add ----

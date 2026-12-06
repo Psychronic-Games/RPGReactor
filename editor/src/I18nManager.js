@@ -17091,7 +17091,7 @@ Object.assign(RR_I18N_STRINGS.tr, {
 Object.assign(RR_I18N_STRINGS.en, {
     'props.repeat': 'Repeat',
     'r3dfx.type': 'Type',
-    'r3dfx.typeAnimation': 'Animation',
+    'r3dfx.typeAnimation': 'Particle effect',
     'r3dfx.typeVideo': 'Media Surface',
     'r3dfx.video': 'Video',
     'r3dfx.chooseVideo': 'Choose a video or image…',
@@ -17105,7 +17105,7 @@ Object.assign(RR_I18N_STRINGS.en, {
 Object.assign(RR_I18N_STRINGS.ja, {
     'props.repeat': 'リピート',
     'r3dfx.type': '種類',
-    'r3dfx.typeAnimation': 'アニメーション',
+    'r3dfx.typeAnimation': 'パーティクルエフェクト',
     'r3dfx.typeVideo': 'メディアサーフェス',
     'r3dfx.video': 'ビデオ',
     'r3dfx.chooseVideo': 'ビデオまたは画像を選択…',
@@ -17119,7 +17119,7 @@ Object.assign(RR_I18N_STRINGS.ja, {
 Object.assign(RR_I18N_STRINGS.es, {
     'props.repeat': 'Repetir',
     'r3dfx.type': 'Tipo',
-    'r3dfx.typeAnimation': 'Animación',
+    'r3dfx.typeAnimation': 'Efecto de partículas',
     'r3dfx.typeVideo': 'Superficie multimedia',
     'r3dfx.video': 'Vídeo',
     'r3dfx.chooseVideo': 'Elegir un vídeo o imagen…',
@@ -17133,7 +17133,7 @@ Object.assign(RR_I18N_STRINGS.es, {
 Object.assign(RR_I18N_STRINGS['zh-Hant'], {
     'props.repeat': '重複',
     'r3dfx.type': '類型',
-    'r3dfx.typeAnimation': '動畫',
+    'r3dfx.typeAnimation': '粒子特效',
     'r3dfx.typeVideo': '媒體表面',
     'r3dfx.video': '影片',
     'r3dfx.chooseVideo': '選擇影片或圖片…',
@@ -17147,7 +17147,7 @@ Object.assign(RR_I18N_STRINGS['zh-Hant'], {
 Object.assign(RR_I18N_STRINGS['zh-Hans'], {
     'props.repeat': '重复',
     'r3dfx.type': '类型',
-    'r3dfx.typeAnimation': '动画',
+    'r3dfx.typeAnimation': '粒子特效',
     'r3dfx.typeVideo': '媒体表面',
     'r3dfx.video': '视频',
     'r3dfx.chooseVideo': '选择视频或图片…',
@@ -17161,7 +17161,7 @@ Object.assign(RR_I18N_STRINGS['zh-Hans'], {
 Object.assign(RR_I18N_STRINGS.ru, {
     'props.repeat': 'Повтор',
     'r3dfx.type': 'Тип',
-    'r3dfx.typeAnimation': 'Анимация',
+    'r3dfx.typeAnimation': 'Эффект частиц',
     'r3dfx.typeVideo': 'Медиаповерхность',
     'r3dfx.video': 'Видео',
     'r3dfx.chooseVideo': 'Выбрать видео или изображение…',
@@ -17175,7 +17175,7 @@ Object.assign(RR_I18N_STRINGS.ru, {
 Object.assign(RR_I18N_STRINGS.pt, {
     'props.repeat': 'Repetir',
     'r3dfx.type': 'Tipo',
-    'r3dfx.typeAnimation': 'Animação',
+    'r3dfx.typeAnimation': 'Efeito de partículas',
     'r3dfx.typeVideo': 'Superfície de mídia',
     'r3dfx.video': 'Vídeo',
     'r3dfx.chooseVideo': 'Escolher um vídeo ou imagem…',
@@ -17189,7 +17189,7 @@ Object.assign(RR_I18N_STRINGS.pt, {
 Object.assign(RR_I18N_STRINGS.de, {
     'props.repeat': 'Wiederholen',
     'r3dfx.type': 'Typ',
-    'r3dfx.typeAnimation': 'Animation',
+    'r3dfx.typeAnimation': 'Partikeleffekt',
     'r3dfx.typeVideo': 'Medienfläche',
     'r3dfx.video': 'Video',
     'r3dfx.chooseVideo': 'Video oder Bild wählen…',
@@ -17203,7 +17203,7 @@ Object.assign(RR_I18N_STRINGS.de, {
 Object.assign(RR_I18N_STRINGS.fr, {
     'props.repeat': 'Répéter',
     'r3dfx.type': 'Type',
-    'r3dfx.typeAnimation': 'Animation',
+    'r3dfx.typeAnimation': 'Effet de particules',
     'r3dfx.typeVideo': 'Surface média',
     'r3dfx.video': 'Vidéo',
     'r3dfx.chooseVideo': 'Choisir une vidéo ou une image…',
@@ -17217,7 +17217,7 @@ Object.assign(RR_I18N_STRINGS.fr, {
 Object.assign(RR_I18N_STRINGS.el, {
     'props.repeat': 'Επανάληψη',
     'r3dfx.type': 'Τύπος',
-    'r3dfx.typeAnimation': 'Κίνηση',
+    'r3dfx.typeAnimation': 'Εφέ σωματιδίων',
     'r3dfx.typeVideo': 'Επιφάνεια πολυμέσων',
     'r3dfx.video': 'Βίντεο',
     'r3dfx.chooseVideo': 'Επιλέξτε βίντεο ή εικόνα…',
@@ -17231,7 +17231,7 @@ Object.assign(RR_I18N_STRINGS.el, {
 Object.assign(RR_I18N_STRINGS.ko, {
     'props.repeat': '반복',
     'r3dfx.type': '종류',
-    'r3dfx.typeAnimation': '애니메이션',
+    'r3dfx.typeAnimation': '파티클 효과',
     'r3dfx.typeVideo': '미디어 서피스',
     'r3dfx.video': '비디오',
     'r3dfx.chooseVideo': '비디오 또는 이미지 선택…',
@@ -17245,7 +17245,7 @@ Object.assign(RR_I18N_STRINGS.ko, {
 Object.assign(RR_I18N_STRINGS.ar, {
     'props.repeat': 'تكرار',
     'r3dfx.type': 'النوع',
-    'r3dfx.typeAnimation': 'حركة',
+    'r3dfx.typeAnimation': 'تأثير جسيمات',
     'r3dfx.typeVideo': 'سطح وسائط',
     'r3dfx.video': 'فيديو',
     'r3dfx.chooseVideo': 'اختر فيديو أو صورة…',
@@ -17259,7 +17259,7 @@ Object.assign(RR_I18N_STRINGS.ar, {
 Object.assign(RR_I18N_STRINGS.it, {
     'props.repeat': 'Ripeti',
     'r3dfx.type': 'Tipo',
-    'r3dfx.typeAnimation': 'Animazione',
+    'r3dfx.typeAnimation': 'Effetto particellare',
     'r3dfx.typeVideo': 'Superficie multimediale',
     'r3dfx.video': 'Video',
     'r3dfx.chooseVideo': 'Scegli un video o un\'immagine…',
@@ -17273,7 +17273,7 @@ Object.assign(RR_I18N_STRINGS.it, {
 Object.assign(RR_I18N_STRINGS.pl, {
     'props.repeat': 'Powtarzaj',
     'r3dfx.type': 'Typ',
-    'r3dfx.typeAnimation': 'Animacja',
+    'r3dfx.typeAnimation': 'Efekt cząsteczek',
     'r3dfx.typeVideo': 'Powierzchnia multimedialna',
     'r3dfx.video': 'Wideo',
     'r3dfx.chooseVideo': 'Wybierz wideo lub obraz…',
@@ -17287,7 +17287,7 @@ Object.assign(RR_I18N_STRINGS.pl, {
 Object.assign(RR_I18N_STRINGS.id, {
     'props.repeat': 'Ulangi',
     'r3dfx.type': 'Tipe',
-    'r3dfx.typeAnimation': 'Animasi',
+    'r3dfx.typeAnimation': 'Efek partikel',
     'r3dfx.typeVideo': 'Permukaan media',
     'r3dfx.video': 'Video',
     'r3dfx.chooseVideo': 'Pilih video atau gambar…',
@@ -17301,7 +17301,7 @@ Object.assign(RR_I18N_STRINGS.id, {
 Object.assign(RR_I18N_STRINGS.vi, {
     'props.repeat': 'Lặp lại',
     'r3dfx.type': 'Loại',
-    'r3dfx.typeAnimation': 'Hoạt ảnh',
+    'r3dfx.typeAnimation': 'Hiệu ứng hạt',
     'r3dfx.typeVideo': 'Bề mặt đa phương tiện',
     'r3dfx.video': 'Video',
     'r3dfx.chooseVideo': 'Chọn video hoặc hình ảnh…',
@@ -17315,7 +17315,7 @@ Object.assign(RR_I18N_STRINGS.vi, {
 Object.assign(RR_I18N_STRINGS.th, {
     'props.repeat': 'ทำซ้ำ',
     'r3dfx.type': 'ประเภท',
-    'r3dfx.typeAnimation': 'แอนิเมชัน',
+    'r3dfx.typeAnimation': 'เอฟเฟกต์อนุภาค',
     'r3dfx.typeVideo': 'พื้นผิวสื่อ',
     'r3dfx.video': 'วิดีโอ',
     'r3dfx.chooseVideo': 'เลือกวิดีโอหรือรูปภาพ…',
@@ -17329,7 +17329,7 @@ Object.assign(RR_I18N_STRINGS.th, {
 Object.assign(RR_I18N_STRINGS.tr, {
     'props.repeat': 'Tekrarla',
     'r3dfx.type': 'Tür',
-    'r3dfx.typeAnimation': 'Animasyon',
+    'r3dfx.typeAnimation': 'Parçacık efekti',
     'r3dfx.typeVideo': 'Medya yüzeyi',
     'r3dfx.video': 'Video',
     'r3dfx.chooseVideo': 'Video veya görsel seç…',

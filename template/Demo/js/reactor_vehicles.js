@@ -655,6 +655,7 @@
                 }
             }
         }
+        wreckFallen(map);
         rebuild(map);
         offer.event = null; offer.stamp = -1;
         if (V.bind && !transfer) V.bind();
@@ -663,6 +664,24 @@
             if (transfer.shift) V.Convoy.shift(transfer.shift[0], transfer.shift[1], map._mapId);
             V.Convoy.resume(transfer.convoy);
         } else if (!transfer) V.Convoy.resume(null);
+    };
+
+    /**
+     * Each vehicle of the map whose battler is down lies wrecked. The look is a field of the map's event, made
+     * anew when the map is entered, and a wreck stood whole after the party left and came back, and would not
+     * be boarded with no reason shown (audit, 2026-12-06).
+     */
+    const wreckFallen = function(map) {
+        if (!map || !V.Mount || !V.Mount.wreck) return;
+        // Only a battler the vehicle already has: asking V.battler makes one, and a vehicle that never had one (never
+        // fought, never hurt) is not wrecked, and must not be given one just by entering its map.
+        const store = registry(false), battlers = store && store.battlers;
+        if (!battlers) return;
+        for (const event of map.events()) {
+            if (!event || !(event._rrVehicle > 0) || event._erased || event._rrWreck) continue;
+            const battler = battlers[V.idOf(event)];
+            if (battler && battler._rrVehicleType === event._rrVehicle && battler.isDead && battler.isDead()) V.Mount.wreck(event, true);
+        }
     };
 
     /** Before another map is set up: where each vehicle of this one stands, unless it is at its home (or, one of the Vehicles page, as its start put it). */
@@ -719,6 +738,7 @@
                 if (event._rrFree) { event._rrFree = 0; event._realX = event._x; event._realY = event._y; }
             }
         }
+        wreckFallen(map);
         rebuild(map);
     };
 

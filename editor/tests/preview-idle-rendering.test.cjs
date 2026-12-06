@@ -231,8 +231,9 @@ test('the event page shows its 3D model once the shaders are ready', async t => 
     const os = require('node:os');
     const project = fs.mkdtempSync(path.join(os.tmpdir(), 'rr-event-model-'));
     t.after(() => fs.rmSync(project, { recursive: true, force: true }));
-    fs.mkdirSync(path.join(project, '3d', 'Actors', 'Guard', 'source'), { recursive: true });
-    fs.writeFileSync(path.join(project, '3d', 'Actors', 'Guard', 'source', 'Guard.glb'), 'glb');
+    // One folder a model, its file in it (2026-12-05: no source/ folder).
+    fs.mkdirSync(path.join(project, '3d', 'Actors', 'Guard'), { recursive: true });
+    fs.writeFileSync(path.join(project, '3d', 'Actors', 'Guard', 'Guard.glb'), 'glb');
 
     const frames = [], renders = [];
     const draws = warmupDraws(renders);

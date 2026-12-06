@@ -1801,6 +1801,28 @@ Reactor3D.GeometryDetail = {
         // Or once a Quality level allows more error than the levels' own pixel.
         return Reactor3D.tier() === 'weak' || (scene?.userData?.rrDrawnTriangles || 0) > this.HEAVY_TRIANGLES || Reactor3D.Quality.detail() > 1;
     },
+    /**
+     * A skinned body with shapes (a built character's face and body, 20 to 30k triangles with 24 to 28 shapes) takes
+     * levels while its shapes are at rest: a level is an index list over the same vertices without the shapes, which
+     * is the mesh's own rest. Any shape in use (a word, a smile, a blink) and it is drawn whole for as long (`begin`).
+     * A level carries no shapes: three keeps a texture of a geometry's shapes per geometry, 13 MB for a 15k-vertex
+     * body with 28 shapes, once more for every level drawn. Picked by the same pixel error as any level: a face near
+     * the camera is drawn whole. False: shaped meshes are only put in cache order (`orderable`), as before.
+     * (Owner, 2026-12-06: a street of built villagers on the Iris Xe; each drew 87k triangles, 22k of them its body.)
+     */
+    SHAPED_LEVELS: true,
+    /** Whether a mesh's shapes are all at rest (or it has none): a level, which has none, then draws it as it is. */
+    shapesAtRest(object) {
+        const influences = object.morphTargetInfluences;
+        if (!influences) return true;
+        for (let i = 0; i < influences.length; i++) if (influences[i] !== 0) return false;
+        return true;
+    },
+    /**
+     * Cut-out hair on a skinned body (a built character's cards, 10-18k triangles) takes levels: the levels keep the
+     * picture's seams, and the cards' rows of segments are what goes. Other cut-out meshes (leaves, lace) stay whole.
+     */
+    CUTOUT_LEVELS: true,
     eligible(object) {
         const g = object.geometry, m = object.material;
         const skinned = !!object.isSkinnedMesh;
@@ -1808,12 +1830,12 @@ Reactor3D.GeometryDetail = {
         if (!(object.isMesh && !object.isInstancedMesh
             && g?.index?.count >= (skinned ? this.SKINNED_MIN_INDICES : this.MIN_INDICES) && !g.groups.length
             && g.drawRange.start === 0 && g.drawRange.count >= g.index.count
-            && m?.isMeshBasicMaterial && m.__reactorModel && !m.transparent && !m.alphaTest && !m.envMap
+            && m?.isMeshBasicMaterial && m.__reactorModel && !m.transparent && (!m.alphaTest || (skinned && this.CUTOUT_LEVELS)) && !m.envMap
             && !m.__reactorBillboard && !g.attributes.position.isInterleavedBufferAttribute
             && g.attributes.position.array instanceof Float32Array)) return false;
         // Asked of every mesh each draw: the attribute names are read in place, nothing is made.
         const morphs = g.morphAttributes;
-        if (morphs) for (const k in morphs) if (morphs[k] && morphs[k].length) return false;
+        if (morphs && !(skinned && this.SHAPED_LEVELS)) for (const k in morphs) if (morphs[k] && morphs[k].length) return false;
         for (const k in g.attributes) if (!this.detailAttribute(k, skinned)) return false;
         return true;
     },
@@ -1824,7 +1846,8 @@ Reactor3D.GeometryDetail = {
      */
     detailAttribute(k, skinned) {
         if (k === "position" || k === "normal" || k === "tangent" || k === "color" || k === "uv" || k === "rrLayer") return true;
-        if (skinned && (k === "skinIndex" || k === "skinWeight")) return true;
+        // (A hair card's direction, per vertex, for its sheen: carried as the other vertex data is.)
+        if (skinned && (k === "skinIndex" || k === "skinWeight" || k === "rrHairDir")) return true;
         if (k.length < 3 || k.charCodeAt(0) !== 117 || k.charCodeAt(1) !== 118) return false;
         for (let i = 2; i < k.length; i++) { const c = k.charCodeAt(i); if (c < 48 || c > 57) return false; }
         return true;
@@ -2279,7 +2302,7 @@ Reactor3D.GeometryDetail = {
                 for (let i = 0; i < picks.length; i += 4) {
                     const object = picks[i];
                     // Another geometry since, or its levels released: drawn as it is.
-                    if (object.geometry !== picks[i + 1] || picks[i + 3].dead || !picks[i + 3].levels.length) continue;
+                    if (object.geometry !== picks[i + 1] || picks[i + 3].dead || !picks[i + 3].levels.length || !this.shapesAtRest(object)) continue;
                     swapped.push([object, picks[i + 1]]);
                     object.geometry = picks[i + 2];
                 }
@@ -2290,7 +2313,7 @@ Reactor3D.GeometryDetail = {
         Reactor3D.SceneWalk.each(scene, object => {
             if (!this.eligible(object)) { if (object.isMesh && object.geometry && !object.geometry.userData.rrOrderAsked && this.orderable(object)) this.askOrder(object); return; }
             const state = this.state(object.geometry);
-            if (!state.levels.length) return;
+            if (!state.levels.length || !this.shapesAtRest(object)) return;
             const pixels = this.pixelsPerUnit(object, camera, height);
             let pick = null;
             for (const level of state.levels) if (level.error * pixels <= (level.loose ? looseAllowed : allowed)) pick = level;

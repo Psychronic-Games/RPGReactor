@@ -441,7 +441,8 @@ class ProjectController {
         const mapDirty = !!this.tilemapManager?.isMapDirty?.();
         if (scope === 'map') return mapDirty;
         if (!this.currentProject) return false;
-        return mapDirty || this.isProjectDirty() || !!this.databaseManager?.isDirty?.() || this._pluginsDirty();
+        return mapDirty || this.isProjectDirty() || !!this.databaseManager?.isDirty?.() || this._pluginsDirty()
+            || !!(typeof window !== 'undefined' && window.reactor?.databaseEditorUI?.hasPendingPageWork?.());
     }
 
     /** The Plugin Manager's list edited and not yet saved (it keeps its own Save Changes). */
@@ -493,10 +494,8 @@ class ProjectController {
                 if (!saved) await this._alertSaveProblem('The map could not be saved. The current view will remain open.');
                 return saved;
             }
-            if (!await this.saveAll()) return false;
-            // The Plugin Manager's edits are part of "the project" asked about here.
-            if (this._pluginsDirty()) return await window.reactor.pluginManager.savePlugins({ quiet: true });
-            return true;
+            // (The Plugin Manager's edits and the Database page's own work are part of the whole save.)
+            return await this.saveAll();
         }
         return decision === 'discard';
     }
@@ -844,7 +843,9 @@ class ProjectController {
             this._notifyProjectChanged();
             await this.uiManager.showWelcomeScreen();
             this.updateWindowTitle();
-            RRDialog.alert(this._tt('The project database could not be loaded. Check the JSON files for parse errors.'), { title: this._t('menu.openProject'), kind: 'error' });
+            // The file at fault, by name (its error was only in the console).
+            const cause = this.databaseManager?.lastLoadError?.message;
+            RRDialog.alert(this._tt('The project database could not be loaded. Check the JSON files for parse errors.') + (cause ? `\n\n${cause}` : ''), { title: this._t('menu.openProject'), kind: 'error' });
             return;
         }
 
@@ -1535,6 +1536,17 @@ class ProjectController {
             document.activeElement.blur();
         }
 
+        // The open Database page's own files (the 3D Models card's work, HDR settings) and the Plugin Manager's
+        // list are part of the project as the exit prompt counts it: Ctrl+S and Playtest wrote neither, and a
+        // playtest ran the plugin list on disk (owner's audit, 2026-12-06).
+        const databaseUI = typeof window !== 'undefined' ? window.reactor?.databaseEditorUI : null;
+        if (databaseUI?.hasPendingPageWork?.() && !await databaseUI.savePendingPageWork()) {
+            await this._alertSaveProblem('One or more database files could not be saved.');
+            return false;
+        }
+        // (savePlugins says what went wrong itself.)
+        if (this._pluginsDirty() && !await window.reactor.pluginManager.savePlugins({ quiet: true })) return false;
+
         // Event drafts commit through Apply/OK. The inspector can outlive its
         // modal (and map), so flushing it here would overwrite later map drags
         // with cached model/elevation values from an earlier editing session.
@@ -1543,9 +1555,16 @@ class ProjectController {
         const tilemap = this.tilemapManager;
         const mapNeedsSave = !!tilemap?.currentMap
             && (tilemap.savedMapState == null || typeof tilemap.isMapDirty !== 'function' || tilemap.isMapDirty());
-        if (mapNeedsSave && tilemap.saveMap() !== true) {
+        // A map whose file was written but whose 3D sidecar was not (unreadable since it opened, or held) no
+        // longer stops the Database and the map list being saved: they go on, the map stays unsaved, and the
+        // message names the file (owner's audit, 2026-12-06: one damaged sidecar failed every save of the
+        // project). A map file that could not be written still stops the save: the map list must not name a
+        // new map that has no file.
+        const mapFailed = mapNeedsSave && tilemap.saveMap() !== true;
+        const problemFile = mapFailed ? tilemap.lastSaveProblemFile : null;
+        if (mapFailed && !/\.r3d\.json$/i.test(problemFile || '')) {
             restoreSavedState();
-            await this._alertSaveProblem('The current map could not be saved.');
+            await this._alertSaveProblem(this._tt('The current map could not be saved.') + (problemFile ? `\n\n${problemFile}` : ''));
             return false;
         }
 
@@ -1577,9 +1596,17 @@ class ProjectController {
         const databaseViewer = typeof document !== 'undefined' ? document.getElementById('database-viewer') : null;
         if (databaseEditor && databaseViewer?.classList.contains('active')) {
             databaseEditor.takeDatabaseSnapshot(true);
+            databaseEditor.keepSavedPageFiles?.();
         }
 
         this.captureProjectSavedState();
+        if (mapFailed) {
+            tilemap.savedMapState = savedStateBefore.map;
+            tilemap.savedSidecarState = savedStateBefore.mapSidecar;
+            this.updateWindowTitle();
+            await this._alertSaveProblem(this._tt('The current map could not be saved.') + `\n\n${problemFile}`);
+            return false;
+        }
         this.updateWindowTitle();
         if (typeof window !== 'undefined') window.RREditorPlugins?.emit?.('saved', { path: this.currentProject.path });
         return true;

@@ -873,6 +873,11 @@
                 if (act && act.unitId === rider.id && act.player) { act.moved = true; act.locked = true; act.steps = 0; }
             }
             M.wreck(event, true);
+            // Kept on the battle, which a save keeps: the units above are this session's and are let go by a load
+            // or a map change, and a vehicle wrecked before either was never mended when the battle was won
+            // (audit, 2026-12-06).
+            if (!this._rrWrecked || this._rrWrecked.serial !== this._serial) this._rrWrecked = { serial: this._serial, events: {} };
+            this._rrWrecked.events[$gameMap.mapId() + ":" + unit.eventId] = true;
             if (typeof SoundManager !== "undefined" && SoundManager.playActorCollapse) SoundManager.playActorCollapse();
             if (f.forgetFootprints) f.forgetFootprints();
             this.touch();
@@ -880,17 +885,29 @@
         /** A wreck brought back stands again. */
         Game_Fight.prototype.mendVehicle = function(unit) {
             M.wreck($gameMap.event(unit.eventId), false);
+            if (this._rrWrecked && this._rrWrecked.events) delete this._rrWrecked.events[$gameMap.mapId() + ":" + unit.eventId];
             this.touch();
         };
         /** The battle is over and the fallen get up: so do the vehicles wrecked in it, as far. */
         Game_Fight.prototype.reviveVehicles = function() {
+            const wrecked = this._rrWrecked && this._rrWrecked.serial === this._serial ? this._rrWrecked.events : {};
+            const mapId = $gameMap.mapId();
             for (const unit of units.serial === this._serial ? units.list : []) {
                 const battler = this.battler(unit);
-                if (!unit.defeated || !battler || !battler.isDead()) continue;
+                if (!(unit.defeated || wrecked[mapId + ":" + unit.eventId]) || !battler || !battler.isDead()) continue;
                 battler.setHp(1);
                 unit.defeated = false;
                 M.wreck($gameMap.event(unit.eventId), false);
             }
+            // Wrecked in this battle on this map, with no unit made for them in this session (a load, a return):
+            for (const key of Object.keys(wrecked)) {
+                const [map, eventId] = key.split(":").map(Number), event = map === mapId ? $gameMap.event(eventId) : null;
+                const battler = event ? V.battler(event) : null;
+                if (!battler || !battler.isDead()) continue;
+                battler.setHp(1);
+                M.wreck(event, false);
+            }
+            this._rrWrecked = null;
         };
 
         /** The vehicle's own attack, aimed at once (a HUD with its own lists; a script). */

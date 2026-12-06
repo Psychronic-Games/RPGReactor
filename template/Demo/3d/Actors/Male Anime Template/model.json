@@ -1,0 +1,734 @@
+{
+  "rig": {
+    "template": "humanoid",
+    "markers": {
+      "headTop": [
+        0.5904319930066916,
+        98.51723891947658,
+        -1.493797062229858
+      ],
+      "chin": [
+        0.05538437216540752,
+        87.36739012897114,
+        4.365300586411615
+      ],
+      "hips": [
+        0,
+        60.26745,
+        0.72554
+      ],
+      "shoulderL": [
+        12.50993,
+        81.76134,
+        -1.64004
+      ],
+      "shoulderR": [
+        -12.27238,
+        81.74764,
+        -1.57154
+      ],
+      "elbowL": [
+        15.520855563117054,
+        68.13926096413694,
+        -0.9035723961320026
+      ],
+      "elbowR": [
+        -15.520855563117054,
+        68.13926096413694,
+        -0.9035723961320026
+      ],
+      "wristL": [
+        18.36595853283928,
+        53.66493949737714,
+        2.8218881794279422
+      ],
+      "wristR": [
+        -18.36595853283928,
+        53.66493949737714,
+        2.8218881794279422
+      ],
+      "palmL": [
+        18.21004,
+        50.16262,
+        3.63532
+      ],
+      "palmR": [
+        -18.09829,
+        49.1046,
+        3.98161
+      ],
+      "thumbBaseL": [
+        15.57901,
+        50.50105,
+        6.0767
+      ],
+      "thumbTipL": [
+        15.07197,
+        47.64319,
+        6.71544
+      ],
+      "thumbBaseR": [
+        -15.76943,
+        50.56482,
+        6.12526
+      ],
+      "thumbTipR": [
+        -15.20854,
+        47.79955,
+        6.64964
+      ],
+      "indexBaseL": [
+        18.1927,
+        49.28204,
+        6.43209
+      ],
+      "indexTipL": [
+        16.2018,
+        45.13225,
+        6.71891
+      ],
+      "indexBaseR": [
+        -18.30555,
+        48.36237,
+        6.68672
+      ],
+      "indexTipR": [
+        -16.36284,
+        44.97521,
+        6.60052
+      ],
+      "middleBaseL": [
+        18.97793,
+        48.63555,
+        4.61122
+      ],
+      "middleTipL": [
+        16.07767,
+        44.58718,
+        4.6382
+      ],
+      "middleBaseR": [
+        -18.45819,
+        47.17085,
+        4.87737
+      ],
+      "middleTipR": [
+        -15.72429,
+        44.90153,
+        4.55389
+      ],
+      "ringBaseL": [
+        18.49073,
+        47.50185,
+        2.88129
+      ],
+      "ringTipL": [
+        15.98189,
+        45.26962,
+        2.974
+      ],
+      "ringBaseR": [
+        -17.29093,
+        46.36979,
+        2.83177
+      ],
+      "ringTipR": [
+        -15.86031,
+        45.38894,
+        2.7579
+      ],
+      "pinkyBaseL": [
+        18.37125,
+        47.21207,
+        1.35124
+      ],
+      "pinkyTipL": [
+        17.63754,
+        44.17999,
+        1.82585
+      ],
+      "pinkyBaseR": [
+        -18.25745,
+        46.82984,
+        1.55048
+      ],
+      "pinkyTipR": [
+        -17.29975,
+        44.38006,
+        1.78138
+      ],
+      "kneeL": [
+        10.606062444967495,
+        32.80984959316361,
+        -0.5661674306822898
+      ],
+      "kneeR": [
+        -10.606062444967495,
+        32.80984959316361,
+        -0.5661674306822898
+      ],
+      "ankleL": [
+        13.71898,
+        9.49536,
+        -4.01398
+      ],
+      "ankleR": [
+        -14.57817,
+        9.49536,
+        -4.13633
+      ],
+      "toeL": [
+        14.93724,
+        2.49878,
+        4.12633
+      ],
+      "toeR": [
+        -16.00764,
+        2.49878,
+        4.6543
+      ]
+    },
+    "bones": [
+      {
+        "name": "Hips",
+        "parent": -1,
+        "head": [
+          0,
+          60.26745,
+          0.72554
+        ],
+        "tail": [
+          0.03919574999999981,
+          67.3581732,
+          -0.043798900000000085
+        ]
+      },
+      {
+        "name": "Spine",
+        "parent": 0,
+        "head": [
+          0.03919574999999981,
+          67.3581732,
+          -0.043798900000000085
+        ],
+        "tail": [
+          0.07839149999999961,
+          74.4488964,
+          -0.8131378000000001
+        ]
+      },
+      {
+        "name": "Chest",
+        "parent": 1,
+        "head": [
+          0.07839149999999961,
+          74.4488964,
+          -0.8131378000000001
+        ],
+        "tail": [
+          0.11877499999999941,
+          81.75449,
+          -1.6057899999999998
+        ]
+      },
+      {
+        "name": "Neck",
+        "parent": 2,
+        "head": [
+          0.11877499999999941,
+          81.75449,
+          -1.6057899999999998
+        ],
+        "tail": [
+          0.05538437216540752,
+          87.36739012897114,
+          4.365300586411615
+        ]
+      },
+      {
+        "name": "Head",
+        "parent": 3,
+        "head": [
+          0.05538437216540752,
+          87.36739012897114,
+          4.365300586411615
+        ],
+        "tail": [
+          0.5904319930066916,
+          98.51723891947658,
+          -1.493797062229858
+        ]
+      },
+      {
+        "name": "LeftUpperArm",
+        "parent": 2,
+        "head": [
+          12.50993,
+          81.76134,
+          -1.64004
+        ],
+        "tail": [
+          15.520855563117054,
+          68.13926096413694,
+          -0.9035723961320026
+        ]
+      },
+      {
+        "name": "LeftLowerArm",
+        "parent": 5,
+        "head": [
+          15.520855563117054,
+          68.13926096413694,
+          -0.9035723961320026
+        ],
+        "tail": [
+          18.36595853283928,
+          53.66493949737714,
+          2.8218881794279422
+        ]
+      },
+      {
+        "name": "LeftHand",
+        "parent": 6,
+        "head": [
+          18.36595853283928,
+          53.66493949737714,
+          2.8218881794279422
+        ],
+        "tail": [
+          16.07767,
+          44.58718,
+          4.6382
+        ]
+      },
+      {
+        "name": "LeftUpperLeg",
+        "parent": 0,
+        "head": [
+          10.606062444967495,
+          60.26745,
+          -0.5661674306822898
+        ],
+        "tail": [
+          10.606062444967495,
+          32.80984959316361,
+          -0.5661674306822898
+        ]
+      },
+      {
+        "name": "LeftLowerLeg",
+        "parent": 8,
+        "head": [
+          10.606062444967495,
+          32.80984959316361,
+          -0.5661674306822898
+        ],
+        "tail": [
+          13.71898,
+          9.49536,
+          -4.01398
+        ]
+      },
+      {
+        "name": "LeftFoot",
+        "parent": 9,
+        "head": [
+          13.71898,
+          9.49536,
+          -4.01398
+        ],
+        "tail": [
+          14.93724,
+          2.49878,
+          4.12633
+        ]
+      },
+      {
+        "name": "LeftToes",
+        "parent": 10,
+        "head": [
+          14.93724,
+          2.49878,
+          4.12633
+        ],
+        "tail": [
+          15.485456999999998,
+          2.49878,
+          7.7894695
+        ]
+      },
+      {
+        "name": "RightUpperArm",
+        "parent": 2,
+        "head": [
+          -12.27238,
+          81.74764,
+          -1.57154
+        ],
+        "tail": [
+          -15.520855563117054,
+          68.13926096413694,
+          -0.9035723961320026
+        ]
+      },
+      {
+        "name": "RightLowerArm",
+        "parent": 12,
+        "head": [
+          -15.520855563117054,
+          68.13926096413694,
+          -0.9035723961320026
+        ],
+        "tail": [
+          -18.36595853283928,
+          53.66493949737714,
+          2.8218881794279422
+        ]
+      },
+      {
+        "name": "RightHand",
+        "parent": 13,
+        "head": [
+          -18.36595853283928,
+          53.66493949737714,
+          2.8218881794279422
+        ],
+        "tail": [
+          -15.72429,
+          44.90153,
+          4.55389
+        ]
+      },
+      {
+        "name": "RightUpperLeg",
+        "parent": 0,
+        "head": [
+          -10.606062444967495,
+          60.26745,
+          -0.5661674306822898
+        ],
+        "tail": [
+          -10.606062444967495,
+          32.80984959316361,
+          -0.5661674306822898
+        ]
+      },
+      {
+        "name": "RightLowerLeg",
+        "parent": 15,
+        "head": [
+          -10.606062444967495,
+          32.80984959316361,
+          -0.5661674306822898
+        ],
+        "tail": [
+          -14.57817,
+          9.49536,
+          -4.13633
+        ]
+      },
+      {
+        "name": "RightFoot",
+        "parent": 16,
+        "head": [
+          -14.57817,
+          9.49536,
+          -4.13633
+        ],
+        "tail": [
+          -16.00764,
+          2.49878,
+          4.6543
+        ]
+      },
+      {
+        "name": "RightToes",
+        "parent": 17,
+        "head": [
+          -16.00764,
+          2.49878,
+          4.6543
+        ],
+        "tail": [
+          -16.650901499999996,
+          2.49878,
+          8.6100835
+        ]
+      }
+    ],
+    "weightsFile": "model.rig.bin",
+    "clothOff": true
+  },
+  "animations": [
+    {
+      "name": "Crouch Walk",
+      "type": "clip",
+      "trigger": "action",
+      "library": "crouchWalk"
+    },
+    {
+      "name": "Crawl",
+      "type": "clip",
+      "trigger": "action",
+      "library": "crawl"
+    },
+    {
+      "name": "Fall",
+      "type": "clip",
+      "trigger": "action",
+      "library": "fall"
+    },
+    {
+      "name": "Roll",
+      "type": "clip",
+      "trigger": "action",
+      "library": "roll"
+    },
+    {
+      "name": "Front Flip",
+      "type": "clip",
+      "trigger": "action",
+      "library": "frontFlip"
+    },
+    {
+      "name": "Back Flip",
+      "type": "clip",
+      "trigger": "action",
+      "library": "backFlip"
+    },
+    {
+      "name": "Climb Wall",
+      "type": "clip",
+      "trigger": "action",
+      "library": "climbWall"
+    },
+    {
+      "name": "Fight Stance",
+      "type": "clip",
+      "trigger": "action",
+      "library": "fight"
+    },
+    {
+      "name": "Guard",
+      "type": "clip",
+      "trigger": "action",
+      "library": "defend"
+    },
+    {
+      "name": "Sword Swing",
+      "type": "clip",
+      "trigger": "action",
+      "library": "sword"
+    },
+    {
+      "name": "Thrust",
+      "type": "clip",
+      "trigger": "action",
+      "library": "swordThrust"
+    },
+    {
+      "name": "Bow",
+      "type": "clip",
+      "trigger": "action",
+      "library": "bow"
+    },
+    {
+      "name": "Pistol Aim",
+      "type": "clip",
+      "trigger": "action",
+      "library": "pistol"
+    },
+    {
+      "name": "Pistol Aim Two Hands",
+      "type": "clip",
+      "trigger": "action",
+      "library": "pistolTwo"
+    },
+    {
+      "name": "Rifle Aim",
+      "type": "clip",
+      "trigger": "action",
+      "library": "rifle"
+    },
+    {
+      "name": "Kneel Aim",
+      "type": "clip",
+      "trigger": "action",
+      "library": "kneelAim"
+    },
+    {
+      "name": "Prone Aim",
+      "type": "clip",
+      "trigger": "action",
+      "library": "proneAim"
+    },
+    {
+      "name": "Throw",
+      "type": "clip",
+      "trigger": "action",
+      "library": "throw"
+    },
+    {
+      "name": "Cast Spell",
+      "type": "clip",
+      "trigger": "action",
+      "library": "cast"
+    },
+    {
+      "name": "Dodge",
+      "type": "clip",
+      "trigger": "action",
+      "library": "dodge"
+    },
+    {
+      "name": "Hit",
+      "type": "clip",
+      "trigger": "action",
+      "library": "hit"
+    },
+    {
+      "name": "Death",
+      "type": "clip",
+      "trigger": "action",
+      "library": "death"
+    },
+    {
+      "name": "Crouch",
+      "type": "clip",
+      "trigger": "action",
+      "library": "crouch"
+    },
+    {
+      "name": "Kneel",
+      "type": "clip",
+      "trigger": "action",
+      "library": "kneel"
+    },
+    {
+      "name": "Sit",
+      "type": "clip",
+      "trigger": "action",
+      "library": "sit"
+    },
+    {
+      "name": "Sit Legs Apart",
+      "type": "clip",
+      "trigger": "action",
+      "library": "sitWide"
+    },
+    {
+      "name": "Sit Knees Up",
+      "type": "clip",
+      "trigger": "action",
+      "library": "sitKneesUp"
+    },
+    {
+      "name": "Hands and Knees",
+      "type": "clip",
+      "trigger": "action",
+      "library": "handsKnees"
+    },
+    {
+      "name": "Lie Back",
+      "type": "clip",
+      "trigger": "action",
+      "library": "lieBack"
+    },
+    {
+      "name": "Lie Back Knees Apart",
+      "type": "clip",
+      "trigger": "action",
+      "library": "lieBackBentWide"
+    },
+    {
+      "name": "Lie Side",
+      "type": "clip",
+      "trigger": "action",
+      "library": "lieSide"
+    },
+    {
+      "name": "Prone",
+      "type": "clip",
+      "trigger": "action",
+      "library": "prone"
+    },
+    {
+      "name": "Wave",
+      "type": "clip",
+      "trigger": "action",
+      "library": "wave"
+    },
+    {
+      "name": "Victory",
+      "type": "clip",
+      "trigger": "action",
+      "library": "armsUp"
+    },
+    {
+      "name": "Hip Bridge",
+      "type": "clip",
+      "trigger": "action",
+      "library": "hipBridge"
+    },
+    {
+      "name": "Kneeling Back Stretch",
+      "type": "clip",
+      "trigger": "action",
+      "library": "kneelingBackStretch"
+    },
+    {
+      "name": "Fast Kneeling Back Stretch",
+      "type": "clip",
+      "trigger": "action",
+      "library": "fastKneelingBackStretch"
+    },
+    {
+      "name": "Straddle",
+      "type": "clip",
+      "trigger": "action",
+      "library": "straddle"
+    },
+    {
+      "name": "Upright Straddle",
+      "type": "clip",
+      "trigger": "action",
+      "library": "straddleUpright"
+    },
+    {
+      "name": "Squat",
+      "type": "clip",
+      "trigger": "action",
+      "library": "squat"
+    },
+    {
+      "name": "Jumping Jacks",
+      "type": "clip",
+      "trigger": "action",
+      "library": "jumpingJacks"
+    },
+    {
+      "name": "Hamstring Stretch",
+      "type": "clip",
+      "trigger": "action",
+      "library": "hamstringStretch"
+    },
+    {
+      "name": "Sit Up",
+      "type": "clip",
+      "trigger": "action",
+      "library": "sitUp"
+    },
+    {
+      "name": "Pull Up",
+      "type": "clip",
+      "trigger": "action",
+      "library": "pullUp"
+    },
+    {
+      "name": "Push Up",
+      "type": "clip",
+      "trigger": "action",
+      "library": "pushUp"
+    }
+  ]
+}

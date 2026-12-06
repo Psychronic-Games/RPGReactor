@@ -22,6 +22,80 @@ node editor/tests/perf/bench.cjs --maps=5,81,57 --settings=low --toggle=Reactor3
 
 The places are the Demo's: North Haven (map 5 at 81,57, the party of seven in a village), Forest Road (map 8 at 60,60, 60 trees, the next map in view) and the Reactor Room (map 1 at 22,25, 1.95 million triangles of props). The player stands still.
 
+## A crowd of villagers
+
+`--crowd` places twelve villagers in view before measuring: a Character Builder crowd (Conscript, 87,000 triangles) and a light one (Carol, 7,900) on the same cells, one shown at a time. `--crowd=street` spreads them 6 to 16 tiles out, `--crowd=huddle` (the default) 2 to 7. Two comparisons, each within one session:
+
+```
+node editor/tests/perf/bench.cjs --maps=5,81,57 --crowd=street --toggle=BenchCrowd.forge
+node editor/tests/perf/bench.cjs --maps=5,81,57 --crowd=street --toggle=BenchCrowd.levels
+```
+
+- `BenchCrowd.forge`: on is the Builder crowd, off Carol's. What a street of built villagers costs beside light ones.
+- `BenchCrowd.levels`: the Builder crowd with the character distance levels of runtime 20261206.2 on and off (a body with face shapes and cut-out hair take levels; a far body leaves out its soft hair). What they save.
+- The probes `detail-why` (why each mesh of a villager takes levels or not) and `crowd-tris` (the characters' triangles per pass, levels off and on, `--probe-args={"quality":"low"}`) run with `--crowd` too.
+
+Desktop (RTX 5070), 2026-12-06, runtime 20261206.2, North Haven:
+
+- The game merges a built character's parts into about six meshes: twelve Builder villagers add 36 to 61 draws a picture over twelve Carols. Their cost is triangles: the whole picture drew 1.17 million of characters with the huddle.
+- Of a villager's 87,000 triangles before the change, only the merged clothes (41,000) took levels; the body with its face shapes (22,000) and both hair passes (11,000 each) did not.
+- Levels on, the street at Low: the characters' triangles 689,000 a picture to 363,000. Pictures taken off and on side by side read the same (the near party's hair included).
+- Timed: the Builder crowd against Carol's at most 0.2 ms more of the card; the levels on against off 6 to 8% less of the card, the main thread the same. This card is never the limit here: the Iris Xe figures are the ones that count.
+
+Iris Xe laptop (i5-1145G7, OpenGL), 2026-12-06, runtime 20261206.2, North Haven, the street, uncapped, 3 rounds of 4 seconds. Which crowd each state shows was checked first (`--probe=crowd-check`): off, twelve Carols (95,052 triangles together); on, twelve Conscripts (1,041,192). The setup line's `lightLoaded: 0` only says the hidden crowd holds no models.
+
+`--toggle=BenchCrowd.forge`, the Builder crowd (on) against Carol's (off):
+
+| Quality | Card ms, on / off (ranges) | Main ms, on / off | Allows | Pictures | Draws |
+|---|---|---|---|---|---|
+| Low | 16.0 / 12.0 (13.4-16.2 / 9.7-21.5) | 16.9 / 15.4 | 59 / 65 | 50.4 / 55.6 | 179 / 146 |
+| Medium | 32.8 / 28.4 (30.7-34.1 / 27.0-29.8) | 29.8 / 32.3 | 31 / 31 | 38.3 / 38.6 | 231 / 176 |
+| High | 70.5 / 66.6 (66.0-70.6 / 66.0-76.7) | 42.9 / 47.4 | 14 / 15 | 29.0 / 29.7 | 232 / 177 |
+
+`--toggle=BenchCrowd.levels`, the Builder crowd with the levels of 20261206.2 on and off:
+
+| Quality | Card ms, on / off (ranges) | Main ms, on / off (ranges) | Allows | Pictures |
+|---|---|---|---|---|
+| Low | 12.0 / 13.3 (11.3-16.5 / 13.0-14.9) | 18.6 / 17.8 (18.3-18.8 / 17.5-18.1) | 54 / 56 | 52.4 / 51.6 |
+| Medium | 29.8 / 35.9 (29.7-36.2 / 35.1-39.9) | 32.6 / 33.6 | 31 / 28 | 38.3 / 36.9 |
+| High | 38.0 / 35.2 (27.9-49.1 / 31.7-35.4) | 36.1 / 35.7 | 26 / 28 | 36.0 / 35.4 |
+
+What it says on this laptop:
+
+- **Twelve built villagers cost the card about 4 ms a picture more than twelve Carols, at every quality** (4.0, 4.3 and 3.9 ms), and 33 to 55 draws. At Low that is 5 pictures a second (50.4 against 55.6); at Medium and High the picture rate does not move, because the card is far behind there either way.
+- **The levels help the card at Medium: 35.9 to 29.8 ms, a sixth, and 1.4 pictures a second.** At Low the card's 1.2 ms is inside the turns' spread, and the main thread, which is the limit there, is 0.9 ms slower with the levels on (its two ranges do not overlap): `allows` 54 against 56. At High nothing can be told (the on turns ranged 27.9 to 49.1 ms).
+- **At Low a crowd is a main-thread cost before it is a triangle cost.** Twelve Carols, light as they are, put the main thread at 15.4 ms a picture where the party alone stood at 10.8 on 2026-12-04 (two runs): about 0.4 ms a villager. The levels do not touch that.
+- The two runs' High figures differ by half (card 70.5 and 38.0 with the same crowd): two sessions, as warned below. Each table is to be read across, not against the other.
+
+### The crowd's main-thread cost (desktop, 2026-12-06)
+
+`--cpuprofile[=<seconds>]` with `--crowd`: the browser's CPU sampler with the crowd shown and hidden by turns, at the first of `--settings`, and the functions whose time it adds, in ms of the main thread a second (`--light`: Carol's crowd). Run capped: uncapped, a fast machine spreads a crowd's per-update work over many pictures.
+
+```
+node editor/tests/perf/bench.cjs --maps=5,81,57 --crowd=street --settings=low --cpuprofile=6 --capped --light
+```
+
+On the desktop at Low, capped, the street:
+
+- **Carol's crowd added 42 ms a second, and a fifth of it was her coat**: her long clothing's chains (rigged 2026-12-05) stepped as many times as the frames between samples, up to six, for every body at any distance, and the test against the legs was the costliest function of the crowd. Runtime 20261206.3 gives a far body's clothing one step a sample (`ClothChains.FAR_ONE_STEP`): the coats' test 8.3 to 1.2 ms a second, the crowd 42 to 34.
+- **The Builder crowd added 26 ms a second**, all but 1 or 2 of it native (`(program)`: the GL calls and the browser's own work for its draws). Twelve Builder villagers draw 60 times a picture at Low (four or five each: clothes, body, hair, a few small parts), Carol's 16 for the whole crowd. No JavaScript of its own stands out.
+- So on the main thread a built villager costs its draws more than its triangles: fewer parts a body (hair into its body's draw, the small parts left out at a distance) is the next thing worth measuring, not lighter meshes.
+- The laptop's Low main thread 0.9 ms higher with the levels on was not seen here (program changes and the levels' choice the same either way, 2026-12-06 `levels-main` probe). A guess not yet measured: the levels' own vertex buffers being made a slice a frame (`GeometryDetail.pumpCompact`, up to 1.5 ms a frame) while the turns change quality.
+
+### The crowd's main-thread cost (Iris Xe laptop, 2026-12-06, runtime 20261206.3)
+
+The same two profiles at Low, capped, the street (`--cpuprofile=6`, with and without `--light`):
+
+| Crowd | Main thread a second, shown / hidden | Pictures in 12 s, shown / hidden | Main ms a picture, shown / hidden | `(program)` added a second |
+|---|---|---|---|---|
+| Carol's | 924.6 / 952.2 ms | 643 / 716 | 17.3 / 16.0 | 49.1 ms |
+| the Builder's | 942.9 / 978.7 ms | 630 / 707 | 18.0 / 16.6 | 33.6 ms |
+
+- **"Added ms a second" cannot be read on this machine.** Under the sampler the main thread is busy 92 to 98% of every second with the crowd or without it, so a crowd cannot add time: it takes pictures instead (about 6 a second of 59). Per picture (the busy time over the pictures drawn, which is not what the option prints) either crowd adds about 1.3 ms, 0.11 ms a villager. The option should print that figure.
+- Of what is listed, `(program)` is the only large line for both crowds (49 and 34 ms a second), as on the desktop; no function of the game adds more than 6 ms a second. Carol's coat is no longer among them (`step reactor_3d_models.js` 1.8 ms a second).
+- **The two profiles do not separate the crowds; the direct comparison does.** `--toggle=BenchCrowd.forge --settings=low --capped --rounds=5`, one session, no sampler: the Builder crowd 13.3 ms of main thread a picture (12.0-13.8), Carol's 11.8 (11.3-13.9); 179 draws against 146; 58.9 and 59.5 pictures a second; the card 9.8 ms for both. So a built crowd costs this main thread 1.5 ms a picture more than Carol's, for 33 more draws: about 45 µs a draw, the figure the 2026-12-04 runs gave for this laptop (uncapped the day before: 16.9 against 15.4, the same 1.5). That supports fewer parts a villager as the next thing to try, and puts its most at about 1.5 ms a picture for twelve villagers.
+- Both crowds held 59 pictures a second at Low, capped, without the sampler.
+
 ## Reading it
 
 | Column | What it is |

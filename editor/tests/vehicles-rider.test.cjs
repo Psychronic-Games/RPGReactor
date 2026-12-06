@@ -37,7 +37,7 @@ const BLOCK = fs.existsSync(fixture) ? JSON.parse(fs.readFileSync(fixture, 'utf8
 };
 const HERO = ['Actors/Fleagus', 'Fleagus'], CAROL = ['Actors/Captain_Carol_Everson_Reduced', 'Captain_Carol_Everson_Reduced'], JOLT = ['Actors/Jolt Eagle', 'Jolt Eagle'];
 const BIKE = ['Vehicles/kawashaki_ninja_h2', 'kawashaki_ninja_h2'];
-const fileOf = ([folder, file]) => path.join(demo, folder, 'source', file + '.glb');
+const fileOf = ([folder, file, base = demo]) => path.join(base, folder, file + '.glb');
 const have = (...models) => models.every(model => fs.existsSync(fileOf(model)));
 
 function glbParts(bytes) {
@@ -54,7 +54,7 @@ function glbParts(bytes) {
 const templates = new Map();
 /** A model instance as `syncCharacterModels` builds one: cloned, rigged or carved, prepared, at a bound size. */
 function build(model, size) {
-    const [folder] = model, dir = path.join(demo, folder);
+    const [folder, , base = demo] = model, dir = path.join(base, folder);
     const sidecar = fs.existsSync(path.join(dir, 'model.json')) ? JSON.parse(fs.readFileSync(path.join(dir, 'model.json'), 'utf8')) : null;
     let template = templates.get(folder);
     if (!template) {
@@ -76,7 +76,7 @@ function build(model, size) {
 }
 
 /** The hero seated on the motorcycle at a size: both in one scene, the bike somewhere on a map at an attitude. */
-function ride({ size = 3.5, rider = HERO, block = BLOCK, yaw = 0.6, pitch = 0, roll = 0, at = [10.5, 2, 7.5] } = {}) {
+function ride({ size = FIT(), rider = HERO, block = BLOCK, yaw = 0.6, pitch = 0, roll = 0, at = [10.5, 2, 7.5] } = {}) {
     const hero = build(rider, 3), bike = build(BIKE, size), scene = new THREE.Group();
     scene.add(hero.object, bike.object);
     bike.vehicleBlock = block;
@@ -93,6 +93,14 @@ function ride({ size = 3.5, rider = HERO, block = BLOCK, yaw = 0.6, pitch = 0, r
     };
     return { hero, bike, scene, block, frame, get state() { return hero.rider; } };
 }
+
+/**
+ * The bike's size for the hero: the largest at which the rider code fits him (Rider.fitSize), worked out once. The
+ * tests ride at it rather than at a size fitted by hand to one model: the Demo's Fleagus was made again (2026-12-06,
+ * shorter in the arm, fitted at 2.7 where the earlier one rode 3.5), and they hold for the model the Demo has.
+ */
+let fittedBike = null;
+const FIT = () => fittedBike || (fittedBike = Rider.fitSize([build(HERO, 3)], build(BIKE, 3.5).object, BLOCK, 'motorcycle').size);
 
 const place = joint => new THREE.Vector3().setFromMatrixPosition(joint.matrixWorld);
 /** Two turns that are one turn: their four parts, as unit turns, differ by less than `within` in all. */
@@ -343,19 +351,21 @@ test('the arms follow the bars: to the right the left arm pushes and the right p
     const [left, right] = r.state.arms, at0 = { l: along(left.hand), r: along(right.hand), sl: along(left.upper), sr: along(right.upper) };
     r.bike.character._rrSteer = 1;
     r.frame();
-    assert.ok(along(left.hand) > at0.l + 0.15, 'the left hand has gone ahead');
-    assert.ok(along(right.hand) < at0.r - 0.15, 'the right hand has come back');
+    // The bars swing with the bike's size: 0.15 tile at 3.5.
+    const swing = 0.15 * FIT() / 3.5;
+    assert.ok(along(left.hand) > at0.l + swing, 'the left hand has gone ahead');
+    assert.ok(along(right.hand) < at0.r - swing, 'the right hand has come back');
     // The chest turns toward the hand that goes forward: the left shoulder ahead, the right back.
     assert.ok(along(left.upper) > at0.sl + 0.02 && along(right.upper) < at0.sr - 0.02, 'the shoulders turn with the bars');
     r.bike.character._rrSteer = -1;
     r.frame();
-    assert.ok(along(left.hand) < at0.l - 0.15 && along(right.hand) > at0.r + 0.15);
+    assert.ok(along(left.hand) < at0.l - swing && along(right.hand) > at0.r + swing);
     assert.ok(along(left.upper) < at0.sl - 0.02 && along(right.upper) > at0.sr + 0.02);
 });
 
 test('the torso leans as little as brings the grips within reach, and never past 50 degrees', { skip: !have(HERO, BIKE) }, () => {
     const seat = size => { const r = ride({ size }); r.frame(); return r; };
-    const small = seat(2.5), fitted = seat(3.2), big = seat(6);
+    const small = seat(FIT() - 0.7), fitted = seat(FIT()), big = seat(6);
     assert.ok(small.state.leanNow > 20 && small.state.leanNow < fitted.state.leanNow - 3, 'a nearer grip asks for less lean: ' + small.state.leanNow + ' against ' + fitted.state.leanNow);
     assert.ok(fitted.state.leanNow < 50);
     assert.ok(Math.abs(big.state.leanNow - 50) < 1e-6, 'out of reach it stops at 50 degrees: ' + big.state.leanNow);
@@ -721,10 +731,10 @@ test('boarded again by itself when the rider, the vehicle or its size changes', 
 });
 
 test('the fit: reach as a share of the limb, at full lock, the surface, how far short, the lean, the foot', { skip: !have(HERO, BIKE) }, () => {
-    const hero = build(HERO, 3), bike = build(BIKE, 3.5);
-    const report = Rider.fit(hero, bike.object, BLOCK, 3.5);
+    const hero = build(HERO, 3), bike = build(BIKE, FIT());
+    const report = Rider.fit(hero, bike.object, BLOCK, FIT());
     assert.equal(report.seated, true);
-    assert.equal(report.size, 3.5);
+    assert.equal(report.size, FIT());
     assert.ok(report.lean >= 30 && report.lean <= 50);
     assert.ok(Math.abs(report.hips.over - 0.18) < 0.001, 'the hips sit 6% of 3 tiles over the seat');
     for (const name of ['handL', 'handR']) {
@@ -747,11 +757,11 @@ test('the fit: reach as a share of the limb, at full lock, the surface, how far 
     assert.deepEqual(report.foot, { side: 'left', reachesGround: true, short: 0 });
     assert.equal(report.ok, true);
     // The same numbers from a holder and from the bare instance; a box in place of the vehicle reads no surface.
-    const boxed = Rider.fit(hero.object, { size: [2.573, 1.406, 1.037] }, BLOCK, 3.5);
+    const boxed = Rider.fit(hero.object, { size: [2.573, 1.406, 1.037] }, BLOCK, FIT());
     assert.equal(boxed.points.handL.reach, report.points.handL.reach);
     assert.equal(boxed.points.handL.surface, null);
     // The game seats him with the same arithmetic: the lean it reports is the lean he is drawn at.
-    const r = ride({ size: 3.5 });
+    const r = ride({ size: FIT() });
     r.frame();
     assert.ok(Math.abs(r.state.leanNow - report.lean) <= 1, 'drawn at ' + r.state.leanNow + ', reported ' + report.lean);
     // A point off the model reads far from the surface (what the checker calls "holds nothing").
@@ -770,8 +780,8 @@ test('the fit: reach as a share of the limb, at full lock, the surface, how far 
 test('the fitted size: the largest, to a tenth, at which every rider reaches both grips and the foot reaches the ground', { skip: !have(HERO, CAROL, JOLT, BIKE) }, () => {
     const riders = [HERO, CAROL, JOLT].map(model => build(model, 3)), bike = build(BIKE, 3.5);
     const fitted = Rider.fitSize(riders, bike.object, BLOCK, 'motorcycle');
-    // The Demo's party on the Demo's motorcycle: a little under three tiles (Carol Everson's reach sets it).
-    assert.ok(fitted.size >= 2.7 && fitted.size <= 3.1, 'fitted at ' + fitted.size);
+    // The Demo's party on the Demo's motorcycle: under three tiles (the shortest reach sets it: Fleagus's since 2026-12-06).
+    assert.ok(fitted.size >= 2.4 && fitted.size <= 3.1, 'fitted at ' + fitted.size);
     assert.ok(Math.abs(fitted.size * 10 - Math.round(fitted.size * 10)) < 1e-9, 'to a tenth of a tile');
     assert.ok(fitted.limitedBy >= 0 && fitted.limitedBy < 3);
     assert.ok(fitted.reason === 'reach' || fitted.reason === 'foot');
@@ -1146,7 +1156,7 @@ test('at a stop the foot goes to the ground under its own place, across a slope 
         assert.ok(Math.abs(pitched.over) < 0.01, 'pitched ' + degrees + ': the sole is ' + pitched.over + ' over the ground under it');
     }
     // Pitched further than the leg allows at this size, the foot keeps its rest.
-    const steep = stopOn((out, ahead) => -Math.tan(14 * DEG) * ahead, { nose: 14 * DEG, size: 3.5 });
+    const steep = stopOn((out, ahead) => -Math.tan(14 * DEG) * ahead, { nose: 14 * DEG, size: 4 });
     assert.equal(steep.r.state.footDown, 0);
     assert.ok(steep.rest < 0.02);
 });

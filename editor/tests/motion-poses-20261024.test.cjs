@@ -171,7 +171,8 @@ test('a humanoid adds motion capture first; a state\'s motion replaces what play
     assert.match(src, /static libraryTrigger\(id\) \{\n\s*return \{ walk: 'walking', run: 'dashing', jump: 'jumping', fall: 'jumping', swim: 'swimming', tread: 'treading', climbLadder: 'climbing', climbWall: 'climbing' \}\[id\] \|\| 'action';/);
     assert.equal(D.libraryTrigger('jump'), 'jumping');
     assert.equal(D.libraryTrigger('wave'), 'action');
-    assert.match(src, /if \(this\._libraryMotions\(\)\.length\) \{ this\.showMotionPicker\(\); return; \}/);
+    // + asks what it should do first (owner, 2026-12-05); a model with motion capture has Ready-made motions… there, its library.
+    assert.match(src, /card\.querySelector\('\.r3d-choose-ready'\)\?\.addEventListener\('click', \(\) => \(this\._libraryMotions\(\)\.length \? this\.showMotionPicker\(\) : this\.showMotionPresets\(\)\)\);/);
     assert.match(src, /if \(replaced\.length\) \{\n\s*this\.rawAnimations = this\.rawAnimations\.filter\(raw => !\(raw && raw\.trigger === trigger\)\);\n\s*this\._followRuleIndexes\(before\);/);
     assert.match(src, /this\.rawAnimations\.push\(\{ name, type: 'clip', trigger, library: id \}\);/);
     assert.match(src, /if \(trigger !== 'action' && trigger !== 'always' && this\.previewStates\(\)\.includes\(trigger\)\) this\.setPreviewState\(trigger\);/);

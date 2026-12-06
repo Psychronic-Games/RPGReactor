@@ -36,7 +36,7 @@ test('a model note reads name, size, scale and yaw', () => {
     assert.equal(spec.size, 3);
     assert.equal(spec.scale, 0.5);
     assert.equal(spec.yaw, Math.PI / 2);
-    assert.equal(Reactor3D.modelUrl(spec.name), '3d/Hero/source/Hero.glb');
+    assert.equal(Reactor3D.modelUrl(spec.name), '3d/Hero/Hero.glb');
 });
 
 test('a compact model note also works', () => {
@@ -104,14 +104,12 @@ test('a model footprint occupies every tile it covers', () => {
 });
 
 function firstDemoGlb() {
-    const root = path.join(repoRoot, 'template', 'Demo', '3d');
-    if (!fs.existsSync(root)) return '';
-    for (const folder of fs.readdirSync(root, { withFileTypes: true })) {
-        if (!folder.isDirectory()) continue;
-        const source = path.join(root, folder.name, 'source');
-        if (!fs.existsSync(source)) continue;
-        const glb = fs.readdirSync(source).find(name => name.toLowerCase().endsWith('.glb'));
-        if (glb) return path.join(source, glb);
+    const demo = path.join(repoRoot, 'template', 'Demo');
+    if (!fs.existsSync(path.join(demo, '3d'))) return '';
+    const Folders = require(path.join(repoRoot, 'editor', 'src', 'utils', 'ModelFolders.js'));
+    for (const folder of Folders.modelFolders(demo)) {
+        const glb = fs.readdirSync(folder).find(name => name.toLowerCase().endsWith('.glb'));
+        if (glb) return path.join(folder, glb);
     }
     return '';
 }
@@ -253,7 +251,7 @@ test('model notes keep a non-GLB extension', () => {
     const spec = Reactor3D.modelSpecFromNote('<r3d>model(crate.obj)</r3d>');
     assert.equal(spec.name, 'crate');
     assert.equal(spec.ext, '.obj');
-    assert.equal(Reactor3D.modelUrl(spec.name, spec.ext), '3d/crate/source/crate.obj');
+    assert.equal(Reactor3D.modelUrl(spec.name, spec.ext), '3d/crate/crate.obj');
 });
 
 test('OBJ, STL and DXF meshes parse into triangles', () => {
@@ -308,11 +306,12 @@ test('the model picker lists every supported type', () => {
     assert.match(picker, /_beginPlaceFace/);
     assert.match(picker, /_rebuildFaceMarkers/);
     assert.match(picker, /faceMarker/);
-    assert.match(picker, /3d\/.*\/source/);
+    assert.match(picker, /RRModelFolders\.sourceDirOf/);
     assert.doesNotMatch(picker, /model-type-filter/);
     assert.doesNotMatch(picker, /model-picker-clear/);
     assert.deepEqual(Reactor3D.MODEL_EXTS, ['.glb', '.obj', '.fbx', '.stl', '.usdz', '.3mf', '.dxf', '.blend']);
     assert.deepEqual(Reactor3D.modelUrls('Prop', '.glb', 'mesh'), [
+        '3d/Prop/mesh.glb',
         '3d/Prop/source/mesh.glb',
         '3d/source/mesh.glb'
     ]);
@@ -717,7 +716,7 @@ test('an OBJ with texture coordinates keeps them, and the spec its texture', () 
         // sidecar carried one.
         const pageEditor = fs.readFileSync(
             path.join(repoRoot, 'editor', 'src', 'event', 'EventPageEditor.js'), 'utf8');
-        assert.match(pageEditor, /readModel\(buffer, model\.ext \|\| '\.glb', baseUrl, texture\)/);
+        assert.match(pageEditor, /readModel\(buffer, modelExt, baseUrl, texture\)/);
         assert.match(pageEditor, /ModelGraphicPicker\.colorTextureIn/);
 
         const mapData = { reactor3d: { events: {} } };
@@ -1191,4 +1190,192 @@ test('a binary FBX scene keeps each part, its UVs and its material with the text
     assert.equal(mesh.materials[0].texture, 'wood.png', 'the texture is named by its file, not the exporter\'s path');
     assert.equal(mesh.materials[0].opacity, 0.75);
     assert.deepEqual(Array.from(mesh.indices), [0, 1, 2, 3, 4, 5]);
+});
+
+test('an FBX colour map embedded in the file is found whichever order its links are listed in', () => {
+    // Meshy's exports link the texture to its material before the embedded picture to the texture.
+    global.self = global;
+    global.window = global;
+    require(path.join(repoRoot, 'runtime', 'libs', 'three.js'));
+    const P = (name, value) => ({ name: 'P', props: [name, '', '', '', ...value], children: [] });
+    const node = (name, props, children = []) => ({ name, props, children });
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+    const tree = (links) => [
+        node('Objects', [], [
+            node('Geometry', ['11', 'Quad::Geometry', 'Mesh'], [
+                node('Vertices', [new Float64Array([0, 0, 0, 1, 0, 0, 1, 1, 0])]),
+                node('PolygonVertexIndex', [new Int32Array([0, 1, -3])]),
+                node('LayerElementUV', [0], [node('MappingInformationType', ['ByPolygonVertex']), node('ReferenceInformationType', ['Direct']), node('UV', [new Float64Array([0, 0, 1, 0, 1, 1])])])
+            ]),
+            node('Model', ['21', 'Spire::Model', 'Mesh'], [node('Properties70', [], [])]),
+            node('Material', ['31', 'Material.001::Material', ''], [node('Properties70', [], [P('DiffuseColor', [1, 1, 1])])]),
+            node('Texture', ['41', 'base_color_texture::Texture', ''], [node('RelativeFilename', ['model.fbm/texture_0.png'])]),
+            node('Texture', ['42', 'normalmap_texture::Texture', ''], [node('RelativeFilename', ['model.fbm/texture_0_normal.png'])]),
+            node('Video', ['51', 'texture_0.png::Video', 'Clip'], [node('Content', [png])]),
+            node('Video', ['52', 'texture_0_normal.png::Video', 'Clip'], [node('Content', [new Uint8Array([9, 9])])])
+        ]),
+        node('Connections', [], links.map(props => node('C', props)))
+    ];
+    const base = [['OO', '11', '21'], ['OO', '31', '21']];
+    const material = [['OP', '41', '31', 'DiffuseColor'], ['OP', '42', '31', 'NormalMap']];
+    const pictures = [['OO', '51', '41'], ['OO', '52', '42']];
+    for (const links of [base.concat(material, pictures), base.concat(pictures, material)]) {
+        const mesh = Reactor3D._fbxScene(tree(links));
+        assert.equal(mesh.materials[0].texture, 'texture_0.png');
+        assert.equal(mesh.materials[0].embedded, png, 'the base colour picture, not the normal map, from inside the file');
+        assert.deepEqual(mesh.materials[0].normal, { file: 'texture_0_normal.png', embedded: mesh.materials[0].normal.embedded });
+        assert.equal(mesh.materials[0].normal.embedded.length, 2, 'the normal map from inside the file too');
+    }
+});
+
+test('an FBX keeps its own normals and its normal, roughness and metal maps (Blender\'s slots)', async () => {
+    global.self = global;
+    global.window = global;
+    require(path.join(repoRoot, 'runtime', 'libs', 'three.js'));
+    const P = (name, value) => ({ name: 'P', props: [name, '', '', '', ...value], children: [] });
+    const node = (name, props, children = []) => ({ name, props, children });
+    const bytes = n => new Uint8Array([0x89, 0x50, 0x4e, 0x47, n]);
+    const tree = [
+        node('GlobalSettings', [], [node('Properties70', [], [P('UpAxis', [2])])]),
+        node('Objects', [], [
+            node('Geometry', ['11', 'Tri::Geometry', 'Mesh'], [
+                node('Vertices', [new Float64Array([0, 0, 0, 1, 0, 0, 0, 1, 0])]),
+                node('PolygonVertexIndex', [new Int32Array([0, 1, -3])]),
+                node('LayerElementNormal', [0], [node('MappingInformationType', ['ByPolygonVertex']), node('ReferenceInformationType', ['IndexToDirect']),
+                    node('Normals', [new Float64Array([0, 0, 1, 1, 0, 0])]), node('NormalsIndex', [new Int32Array([0, 0, 1])])]),
+                node('LayerElementUV', [0], [node('MappingInformationType', ['ByPolygonVertex']), node('ReferenceInformationType', ['Direct']), node('UV', [new Float64Array([0, 0, 1, 0, 0, 1])])])
+            ]),
+            node('Model', ['21', 'Spire::Model', 'Mesh'], [node('Properties70', [], [])]),
+            node('Material', ['31', 'Material.001::Material', ''], [node('Properties70', [], [P('DiffuseColor', [1, 1, 1])])]),
+            ...['base_color', 'normalmap', 'roughness', 'metallic'].map((name, i) => node('Texture', [String(41 + i), name + '_texture::Texture', ''], [node('RelativeFilename', ['model.fbm/' + name + '.png'])])),
+            ...[0, 1, 2, 3].map(i => node('Video', [String(51 + i), 'v::Video', 'Clip'], [node('Content', [bytes(i)])]))
+        ]),
+        node('Connections', [], [
+            ['OO', '11', '21'], ['OO', '31', '21'],
+            ['OP', '41', '31', 'DiffuseColor'], ['OP', '42', '31', 'NormalMap'], ['OP', '43', '31', 'ShininessExponent'], ['OP', '44', '31', 'ReflectionFactor'],
+            ['OO', '51', '41'], ['OO', '52', '42'], ['OO', '53', '43'], ['OO', '54', '44']
+        ].map(props => node('C', props)))
+    ];
+    const mesh = Reactor3D._fbxScene(tree);
+    // Z up turns to Y up: the file's +Z normal is +Y, its +X stays +X.
+    const normals = Array.from(mesh.normals).map(v => Math.round(v * 1000) / 1000 + 0);
+    assert.deepEqual(normals, [0, 1, 0, 0, 1, 0, 1, 0, 0], 'each corner takes its normal through the index, turned as the part is');
+    const m = mesh.materials[0];
+    assert.deepEqual([m.normal.file, m.roughness.file, m.metalness.file], ['normalmap.png', 'roughness.png', 'metallic.png']);
+    assert.deepEqual([m.normal.embedded[4], m.roughness.embedded[4], m.metalness.embedded[4]], [1, 2, 3]);
+
+    // The template: the file's normals, the normal map as data, roughness and metal packed green and blue.
+    const saved = { Image: global.Image, document: global.document };
+    const loaded = [];
+    global.Image = class { set src(url) { this.naturalWidth = this.width = 4; this.naturalHeight = this.height = 2; loaded.push(this); queueMicrotask(() => this.onload()); } };
+    const ops = [];
+    const canvas = () => {
+        const c = { width: 0, height: 0 };
+        c.getContext = () => new Proxy({}, {
+            set(target, key, value) { ops.push([c, key, value]); target[key] = value; return true; },
+            get(target, key) { return key in target ? target[key] : (...args) => ops.push([c, key, args.length]); }
+        });
+        return c;
+    };
+    global.document = { createElement: () => canvas() };
+    try {
+        const template = Reactor3D.buildMeshTemplate(mesh, 'file:///p/3d/Spire/source/', '');
+        const piece = template.children[0];
+        assert.deepEqual(Array.from(piece.geometry.getAttribute('normal').array), Array.from(mesh.normals), 'the file\'s normals, not ones worked out per face');
+        const d = piece.material.userData;
+        assert.ok(d.rrNormalMap && d.rrNormalMap.isTexture, 'the normal map reaches the lighting');
+        assert.equal(d.rrNormalMap.colorSpace, THREE.NoColorSpace, 'read as data');
+        assert.ok(d.rrSurfaceMap && d.rrSurfaceMap.isTexture, 'roughness and metal reach the reflection');
+        await new Promise(resolve => setTimeout(resolve, 0));
+        assert.equal(loaded.length, 4, 'colour, normal, roughness and metal pictures loaded');
+        assert.equal(d.rrSurfaceMap.image.width, 4);
+        const fills = ops.filter(([, key]) => key === 'fillStyle').map(([, , value]) => value);
+        assert.deepEqual(fills, ['#00ff00', '#0000ff'], 'roughness kept in green, metal in blue');
+        assert.ok(ops.some(([, key, value]) => key === 'globalCompositeOperation' && value === 'lighter'), 'the two channels added together');
+    } finally {
+        global.Image = saved.Image;
+        global.document = saved.document;
+    }
+});
+
+test('a model is its folder: a placement whose file was replaced loads the folder\'s own model, in the game and the editor alike (owner, 2026-12-05)', () => {
+    global.self = global;
+    global.window = global;
+    require(path.join(repoRoot, 'runtime', 'libs', 'three.js'));
+    const cases = [
+        // [files in the folder, model name, file asked for, file to load]
+        [['Meshy_AI_Aether_Core_Tower_0829202342_texture.glb.old', 'Meshy_AI_Arc_Reactor_Spire_20261205_texture.glb'], 'Map-Objects/RPGReactor', 'Meshy_AI_Aether_Core_Tower_0829202342_texture.glb', 'Meshy_AI_Arc_Reactor_Spire_20261205_texture.glb'],
+        [['RPGReactor-MonitorArm.fbx', 'RPGReactor-MonitorArm.glb.old'], 'Map-Objects/RPGReactor-MonitorArm', 'RPGReactor-MonitorArm.glb', 'RPGReactor-MonitorArm.fbx'],
+        [['Console_texture.glb'], 'Map-Objects/RPGReactor-Computer-01', 'RPGReactor-Computer-01.glb', 'Console_texture.glb'],
+        [['Hero.GLB'], 'Hero', 'hero.glb', 'Hero.GLB'],
+        [['b.glb', 'Crate.fbx', 'a.glb'], 'Props/Crate', 'gone.glb', 'Crate.fbx'],
+        [['b.glb', 'a.obj', 'a.glb', 'a.lod1.glb', 'z.glb.orig'], 'Props/Box', 'gone.glb', 'a.glb'],
+        [['only.blend', 'notes.txt'], 'Props/Box', 'x.glb', null],
+        [[], 'Props/Box', 'x.glb', null]
+    ];
+    const ModelGraphicPicker = require(path.join(repoRoot, 'editor', 'src', 'event', 'ModelGraphicPicker.js'));
+    for (const [files, name, wanted, expected] of cases) {
+        assert.equal(Reactor3D.pickModelSource(files, name, wanted), expected, `game: ${name} asking ${wanted}`);
+        assert.equal(ModelGraphicPicker.pickModelSource(files, name, wanted), expected, `editor: ${name} asking ${wanted}`);
+    }
+    // The editor's readers resolve a spec on disk by it.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rr-model-folder-'));
+    try {
+        fs.mkdirSync(path.join(dir, '3d', 'Map-Objects', 'Arm', 'source'), { recursive: true });
+        fs.writeFileSync(path.join(dir, '3d', 'Map-Objects', 'Arm', 'source', 'Arm.fbx'), 'x');
+        fs.writeFileSync(path.join(dir, '3d', 'Map-Objects', 'Arm', 'source', 'Arm.glb.old'), 'x');
+        const found = ModelGraphicPicker.resolveModelFile(dir, { name: 'Map-Objects/Arm', file: 'Arm', ext: '.glb' });
+        assert.deepEqual([path.basename(found.filePath), found.file, found.ext], ['Arm.fbx', 'Arm', '.fbx']);
+        assert.equal(ModelGraphicPicker.resolveModelFile(dir, { name: 'Map-Objects/None', file: 'x', ext: '.glb' }), null);
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+    const runtime = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_3d_models.js'), 'utf8');
+    assert.match(runtime, /if \(!folderTried\) \{\n\s*folderTried = true;\n\s*this\.modelFolderFiles\(name\)/, 'the game tries the folder\'s own model before giving up');
+    for (const reader of ['editor/src/utils/EventPreviewModels.js', 'editor/src/event/EventPageEditor.js']) {
+        assert.match(fs.readFileSync(path.join(repoRoot, reader), 'utf8'), /ModelGraphicPicker\.resolveModelFile\(project\.path, /, reader);
+    }
+});
+
+test('FBX, OBJ and the other formats draw both sides, as a GLB marked two-sided does; Optimize keeps it (owner, 2026-12-05: Fleagus\'s coat)', () => {
+    const runtime = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_3d_models.js'), 'utf8');
+    const make = runtime.slice(runtime.indexOf('const makeMaterial = def => {'), runtime.indexOf('return material;\n    };', runtime.indexOf('const makeMaterial = def => {')));
+    assert.equal((make.match(/side: THREE\.DoubleSide/g) || []).length, 2, 'with a colour map and without');
+    assert.doesNotMatch(make, /FrontSide/);
+    const Optimizer = require(path.join(repoRoot, 'editor', 'src', 'utils', 'GlbOptimizer.js'));
+    const glb = Optimizer.fromMesh({ positions: Float32Array.from([0, 0, 0, 1, 0, 0, 0, 1, 0]), indices: Uint32Array.from([0, 1, 2]),
+        groups: [{ name: 'Coat', material: 0, start: 0, count: 3 }], materials: [{ name: 'Coat', color: [1, 1, 1], opacity: 1, texture: '', alpha: '', embedded: null }] }, {}, { name: 'coat' });
+    assert.equal(Optimizer.parseGlb(glb).json.materials[0].doubleSided, true, 'a converted model is two-sided as the file it came from was drawn');
+});
+
+test('the 3D Models page lists the whole motion library: each motion adds under its own name, state motions play by themselves', () => {
+    global.self = global;
+    global.window = global;
+    const Library = require(path.join(repoRoot, 'runtime', 'reactor_3d_motions.js'));
+    const Editor = require(path.join(repoRoot, 'editor', 'src', 'database', 'Database3DEditor.js'));
+    const previous = global.Reactor3D;
+    global.Reactor3D = Object.assign(Object.create(previous || {}), { motionLibrary: () => Library });
+    try {
+        const e = Object.create(Editor.prototype);
+        Object.assign(e, { customRig: { template: 'humanoid' }, defaultMotions: true, rawAnimations: [{ name: 'Wave', type: 'clip', trigger: 'action', library: 'wave' }],
+            saveRules() { this.saved = (this.saved || 0) + 1; }, rebuildPlayback() {}, renderRuleList() {} });
+        const all = e._libraryAll();
+        assert.equal(all.length, Library.POSES.length, 'every motion of the library');
+        assert.deepEqual([...new Set(all.map(m => m.group))], Library.GROUPS.map(g => g.id));
+        assert.equal(all.find(m => m.id === 'wave').has, true, 'a motion the model has is marked');
+        // (Idle, the standing pose a rigged model plays with none of its own, is a state motion and not a pose to add.)
+        const listed = Library.STATE_MOTIONS.filter(m => Library.POSES.some(p => p.id === m.id));
+        assert.deepEqual(Library.STATE_MOTIONS.filter(m => !listed.includes(m)).map(m => m.id), ['stand']);
+        assert.deepEqual(all.filter(m => m.automatic).map(m => m.name).sort(), listed.map(m => m.name).sort(), 'Walk, Run... play by themselves while the rig defaults are on');
+        e.addLibraryMotions(all.filter(m => !m.has && !m.automatic));
+        assert.equal(e.saved, 1, 'one save for the lot');
+        assert.equal(e.rawAnimations.length, Library.POSES.length - listed.length);
+        assert.deepEqual(e.rawAnimations.find(r => r.name === 'Hamstring Stretch'), { name: 'Hamstring Stretch', type: 'clip', trigger: 'action', library: 'hamstringStretch' });
+        e.addLibraryMotions([all.find(m => m.id === 'wave')]);
+        assert.equal(e.saved, 1, 'a motion the model has is not added again');
+        e.defaultMotions = false;
+        assert.equal(e._libraryAll().filter(m => m.automatic).length, 0, 'with the defaults off, Walk and the rest can be added');
+    } finally {
+        global.Reactor3D = previous;
+    }
 });

@@ -188,7 +188,7 @@ test('the import writes the levels beside the source, lists them in model.json, 
     assert.match(manager, /sidecar = \{ lods: extraSourceFiles\.map\(extra => extra\.name\) \};/);
     assert.match(manager, /extraSourceFiles,\n\s*sidecar,\n\s*reactor3D: window\.Reactor3D,/);
     assert.match(manager, /for \(const extra of options\.extraSourceFiles \|\| \[\]\) \{/);
-    assert.match(manager, /if \(!extraName \|\| extraName !== path\.basename\(extraName\) \|\| extraName === sourceName\) \{/);
+    assert.match(manager, /if \(!extraName \|\| extraName !== path\.basename\(extraName\) \|\| extraName === sourceName\n\s*\|\| \/\^\(\?:model\\\.json\|thumbnail\\\.png\)\$\/i\.test\(extraName\)\) \{/, 'a level never takes the name of the model\'s settings or thumbnail');
     assert.match(manager, /stagedSidecar = path\.join\(stagingDirectory, 'model\.json'\);/);
     assert.match(manager, /for \(const staged of \[stagedMesh, stagedSidecar\]\.concat\(stagedExtras\)\) \{/);
     // Import as-is writes no levels: the dialog promised every byte unchanged and nothing else.

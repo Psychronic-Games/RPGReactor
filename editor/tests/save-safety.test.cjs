@@ -416,6 +416,30 @@ test('ProjectController saveAll stops immediately when map or database persisten
     assert.equal(alerts.length, 2);
 });
 
+test('a map whose 3D sidecar cannot be written no longer stops the Database and the map list saving; the message names the file (audit 2026-12-06)', async () => {
+    const alerts = [];
+    const ProjectController = loadBrowserClass('ProjectController.js', 'ProjectController', { alert: message => alerts.push(message) });
+    const calls = [];
+    const databaseManager = { data: { system: {} }, isDirty: () => true, saveAllData: async () => { calls.push('database'); return true; } };
+    const projectManager = { saveProject: async () => { calls.push('project'); return true; } };
+    const controller = new ProjectController(projectManager, databaseManager, { updateStatus() {}, showAlert: async (title, text) => alerts.push(text) });
+    controller.projectLoaded = true;
+    controller.currentProject = { path: '/project', name: 'Safety Test', maps: [] };
+    controller.updateWindowTitle = () => {};
+    controller.tilemapManager = { currentMap: { id: 5 }, savedMapState: 'before', isMapDirty: () => true,
+        saveMap() { calls.push('map'); this.lastSaveProblemFile = 'Map005.r3d.json'; this.savedMapState = 'written'; return false; } };
+    assert.equal(await controller.saveAll(), false, 'the save is still reported as not whole');
+    assert.deepEqual(calls, ['map', 'database', 'project']);
+    assert.equal(controller.tilemapManager.savedMapState, 'before', 'the map stays unsaved');
+    assert.match(alerts.join('\n'), /Map005\.r3d\.json/);
+    // The map file itself not written: nothing else is saved (the map list must not name a map with no file).
+    calls.length = 0; alerts.length = 0;
+    controller.tilemapManager.saveMap = function() { calls.push('map'); this.lastSaveProblemFile = 'Map005.json'; return false; };
+    assert.equal(await controller.saveAll(), false);
+    assert.deepEqual(calls, ['map']);
+    assert.match(alerts.join('\n'), /Map005\.json/);
+});
+
 test('browser Save awaits the host flush before reporting success', async () => {
     let releaseFlush;
     const flushGate = new Promise(resolve => { releaseFlush = resolve; });
@@ -738,7 +762,8 @@ for (const sidecar of ['{ broken', 'null', '[]']) {
         });
         await editor.optimizeSelectedModel();
         assert.equal(optimizations, 0);
-        assert.match(status.textContent, /Could not optimize this model/);
+        // Said in the page's activity log (Database3DEditor._log).
+        assert.match((editor._logLines || []).map(line => line.text).join('\n'), /Could not optimize this model/);
         assert.equal(fs.readFileSync(model, 'utf8'), 'original model bytes');
         assert.equal(fs.readFileSync(settings, 'utf8'), sidecar);
         assert.ok(!fs.existsSync(model + '.orig'));
@@ -762,7 +787,8 @@ test('model animation and effect saves report corrupt settings and preserve the 
     });
     assert.throws(() => editor.saveRules(), /JSON/);
     assert.equal(alerts.length, 1);assert.match(alerts[0], /Save failed:/);
-    assert.equal(status.textContent, alerts[0]);
+    assert.equal(editor._logLines.at(-1).text, alerts[0], 'the activity log says what the notice says');
+    assert.equal(editor._logLines.at(-1).kind, 'error');
     assert.equal(fs.readFileSync(file, 'utf8'), '{ broken');
     assert.equal(editor.rawAnimations[0].name, 'Draft');
 });

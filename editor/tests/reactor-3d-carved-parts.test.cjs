@@ -423,17 +423,16 @@ test('model sidecar and rig writes are atomic and preserve malformed model.json'
     }
 });
 
-test('the pivot is a movable fulcrum on the card and in the viewport', () => {
+test('the pivot is a movable fulcrum in the viewport, snapping to its part\'s box', () => {
     const editor = fs.readFileSync(
         path.join(repoRoot, 'editor', 'src', 'database', 'Database3DEditor.js'), 'utf8');
     // One write path re-hinges live for any part, named or carved.
     assert.match(editor, /_setPivot\(name, pivot\)/);
-    assert.match(editor, /r3d-card-pivot\b/);
-    assert.match(editor, /r3d-card-pivot-place/);
-    // The axes gizmo is grabbable: near it the Pivot tool slides the point
-    // in the camera plane; elsewhere a click places it on the surface.
+    // The dot is dragged in the camera plane, and snaps to the centre, top, bottom and each side shown as small dots (owner, 2026-12-05).
     assert.match(editor, /mode = 'pivotdrag';/);
-    assert.match(editor, /_pivotPlanePoint\(/);
+    assert.match(editor, /const point = this\._pivotSnapAt\(event\.clientX, event\.clientY\) \|\| this\._pivotPlanePoint\(event\.clientX, event\.clientY\);/);
+    assert.match(editor, /dots\.name = 'pivot-snaps';/);
+    assert.doesNotMatch(editor, /r3d-card-pivot|Place pivot \(click the model\)/, 'no preset list and no second tool for it');
     // The card's target dropdown retargets the animation being edited —
     // values intact — and shows a deleted target marked for re-aiming.
     assert.match(editor, /this\.retargetWork\(id\)/);
@@ -460,12 +459,12 @@ test('the game sync carves the clone before binding and reads rules from one sid
 test('the 3D section carries the tool strip, part picking, and the edit card', () => {
     const source = fs.readFileSync(
         path.join(repoRoot, 'editor', 'src', 'database', 'Database3DEditor.js'), 'utf8');
-    // The tool strip stands over the preview: orbit, box select, pivot.
-    for (const tool of ['orbit', 'select', 'pivot']) {
+    // The tool strip stands over the preview: orbit and box select (the pivot is its own dot, dragged).
+    for (const tool of ['orbit', 'select']) {
         assert.match(source, new RegExp(`id: '${tool}'`), `the ${tool} tool exists`);
     }
     // Parts are picked directly in the viewport: a stationary orbit click
-    // selects the part under the pointer, hover highlights it.
+    // picks the part under the pointer (and asks what it should do), hover highlights it.
     assert.match(source, /_pickPart\(event\)/);
     assert.match(source, /_partUnderPointer\(/);
     assert.match(source, /_updateHover\(\)/);
@@ -550,18 +549,19 @@ test('the 3D section carries the tool strip, part picking, and the edit card', (
     assert.match(source, /this\._workSuppressed \? null : this\._workRule/);
     assert.match(source, /this\._workSuppressed = this\._work\.motion === 'pose' && !this\._work\.hold;/);
     assert.match(source, /_syncWorkRule\(\) \{\s*\n\s*\/\/ Any edit puts the working pose back on stage\.\s*\n\s*this\._workSuppressed = false;/);
-    // A part with a saved animation opens it for editing; the + button is
-    // the way to give the same part a SECOND animation.
-    assert.match(source, /r3d-card-new/);
-    assert.match(source, /this\._editingRule = -1;\s*\n\s*this\.selectedRule = -1;\s*\n\s*this\._work\.name = '';/);
+    // A part picked (in the preview or its row) asks what it should do: four pictures, and its own animations to open,
+    // so a SECOND animation for a part is one more choice there (owner, 2026-12-05: no + New on the card).
+    assert.doesNotMatch(source, /r3d-card-new/);
+    assert.match(source, /if \(found\) \{\n\s*this\.openAnimateChooser\(found\.name\);/);
+    assert.match(source, /class="r3d-fchip r3d-choose-open" data-index=/);
     // The Animations list highlight mirrors the card, and anything that
     // puts work on the card un-collapses it; Add starts motionless.
     assert.match(source, /this\.selectedRule = index;\s*\n\s*this\._cardCollapsed = false;/);
     assert.match(source, /this\.selectedRule = this\._editingRule;\s*\n\s*this\.renderRuleList\(\);/);
-    // Add: a rigged humanoid picks from the motion capture first; otherwise a fresh motion, or the card (addSingleRule) opened.
-    assert.match(source, /addRule\(\) \{\n\s*if \(this\._libraryMotions\(\)\.length\) \{ this\.showMotionPicker\(\); return; \}/);
+    // Add asks what it should do (Swing, Spin, Bob, Poses), with the ready-made motions beside them where the model has them.
+    assert.match(source, /addRule\(\) \{\n\s*this\.openAnimateChooser\(this\.selectedPartName\);/);
     assert.match(source, /addSingleRule\(\) \{[\s\S]{0,400}this\._cardCollapsed = false;/);
-    assert.doesNotMatch(source, /_work\.motion = 'swing';/, 'Add no longer starts a surprise swing');
+    assert.match(source, /this\._work\.motion = kind;/, 'a picture picked starts that kind, never a surprise swing');
     // Releasing a hold also cancels its in-flight action — a long action
     // window otherwise re-latched the pose on the very next frame.
     assert.match(source, /if \(this\._sim\.action && this\._sim\.action\.name === rule\.name\) \{\s*\n\s*this\._sim\.action = null;/);
@@ -831,4 +831,21 @@ test('model instances share surface textures without serialising them and retain
     assert.equal(material.userData, data);
     assert.equal(data.rrNormalMap, normal);
     assert.equal(data.rrEmissiveMap, emissive);
+});
+
+test('a part\'s triangles are chosen by box, circle or lasso (owner, 2026-12-05: the box alone was hard to be exact with)', () => {
+    const Editor = require(path.join(repoRoot, 'editor', 'src', 'database', 'Database3DEditor.js'));
+    // A circle takes what it touches: a corner inside, its middle inside the triangle, or an edge within reach.
+    assert.equal(Editor.triangleTouchesCircle(0, 0, 10, 0, 0, 10, 2, 2, 1), true, 'middle inside the triangle');
+    assert.equal(Editor.triangleTouchesCircle(0, 0, 10, 0, 0, 10, 12, 0, 2.5), true, 'a corner within reach');
+    assert.equal(Editor.triangleTouchesCircle(0, 0, 10, 0, 0, 10, 5, -2, 2.5), true, 'an edge within reach');
+    assert.equal(Editor.triangleTouchesCircle(0, 0, 10, 0, 0, 10, 20, 20, 3), false);
+    // An outline holds a point by the even-odd rule: an L shape's corner notch is outside.
+    const l = [[0, 0], [10, 0], [10, 4], [4, 4], [4, 10], [0, 10]];
+    assert.equal(Editor.pointInPolygon(2, 8, l), true);
+    assert.equal(Editor.pointInPolygon(8, 8, l), false, 'in the notch');
+    assert.equal(Editor.pointInPolygon(8, 2, l), true);
+    const source = fs.readFileSync(path.join(repoRoot, 'editor', 'src', 'database', 'Database3DEditor.js'), 'utf8');
+    assert.match(source, /shape && shape\.kind === 'lasso' && !Database3DEditor\.pointInPolygon\(\n\s*\(data\[at\] \+ data\[at \+ 3\] \+ data\[at \+ 6\]\) \/ 3/, 'a lasso takes a triangle by its middle');
+    assert.match(source, /data-shape="\$\{id\}"/, 'the select bar offers the three');
 });

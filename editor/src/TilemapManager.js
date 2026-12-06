@@ -4158,6 +4158,7 @@ class TilemapManager {
             `Map${String(this.currentMap.id).padStart(3, '0')}${elevation.SUFFIX}`);
         if (this.unreadableMapSidecars.has(filePath)) {
             console.error(`Refusing to overwrite unreadable ${this.path.basename(filePath)}.`);
+            this.lastSaveProblemFile = this.path.basename(filePath);
             return false;
         }
         try {
@@ -4177,6 +4178,7 @@ class TilemapManager {
             return saved;
         } catch (error) {
             console.error('Error saving the map 3D sidecar:', error);
+            this.lastSaveProblemFile = this.path.basename(filePath);
             return false;
         }
     }
@@ -4228,9 +4230,12 @@ class TilemapManager {
             return saved;
         }
 
+        // The file a failed save could not write, for the message (saveAll).
+        this.lastSaveProblemFile = null;
         try {
             const mapId = this.currentMap.id;
             const mapFile = `Map${String(mapId).padStart(3, '0')}.json`;
+            this.lastSaveProblemFile = mapFile;
             const mapPath = this.path.join(this.projectPath, 'data', mapFile);
 
             const mapDataToSave = this.getPersistedMapData();
@@ -4240,6 +4245,7 @@ class TilemapManager {
                 ? RRMapJson.stringify(mapDataToSave)
                 : JSON.stringify(mapDataToSave, null, 2);
             this._writeFileAtomic(this.fs, mapPath, json, 'utf8');
+            this.lastSaveProblemFile = null;
             if (!this.saveMapSidecar()) return false;
             this.captureSavedMapState();
             this.bumpVersionId();

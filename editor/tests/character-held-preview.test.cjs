@@ -44,14 +44,18 @@ test('a weapon finishing after the selection is cleared is disposed and never at
     let finish, opened;
     const pending = new Promise(resolve => { finish = resolve; });
     const R = { readModelAsync: () => { opened = true; return pending; } };
-    const Builder = builder({ window: { Reactor3D: R }, Reactor3D: R, require: name => name === 'fs' ? { promises: { readFile: async () => Buffer.alloc(4) } } : require(name) });
+    // The weapon's file found as the Database finds a model's (one folder a model, 2026-12-05: ModelGraphicPicker.resolveModelFile).
+    const Picker = { resolveModelFile: () => ({ filePath: '/isolated-project/3d/Weapons/Sword/Sword.glb' }) };
+    const Builder = builder({ window: { Reactor3D: R }, Reactor3D: R, ModelGraphicPicker: Picker, require: name => name === 'fs' ? { promises: { readFile: async () => Buffer.alloc(4) } } : require(name) });
     const b = Object.create(Builder.prototype);
     b._view = { heldRequest: 0 }; b.root = {}; b._heldName = 'Sword';
     b.recipe = { plan: 'human' }; b._project = () => ({ path: '/isolated-project' });
     b._heldModels = () => [{ name: 'Sword', file: 'Sword', ext: '.glb', sidecar: {} }];
     b._draw = () => {}; b._attachHeldPreview = () => assert.fail('stale weapon attached');
     const load = b._syncHeldPreview();
-    while (!opened) await new Promise(resolve => setImmediate(resolve));
+    // (Bounded: a load that never starts fails here instead of holding the test run.)
+    for (let i = 0; i < 2000 && !opened; i++) await new Promise(resolve => setImmediate(resolve));
+    assert.ok(opened, 'the weapon load started');
     b._heldName = ''; await b._syncHeldPreview();
     const object = new T.Group(), geometry = new T.BoxGeometry(), material = new T.MeshStandardMaterial();
     let disposed = 0;

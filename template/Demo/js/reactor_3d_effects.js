@@ -608,6 +608,15 @@ Reactor3D.setEffectLight = function(holder, effect, on, until) {
     if (!holder.lights) holder.lights = {};
     if (on) holder.lights[effect.name] = { effect, until: until || 0 };
     else delete holder.lights[effect.name];
+    // A light switched on until something switches it off is noted on the character, which a save keeps: a
+    // model built again (a load) lights it again (restoreModelState). Lit for a time, it is not.
+    const character = holder.character;
+    if (character && typeof character === "object") {
+        const lit = character._reactorEffectLights && typeof character._reactorEffectLights === "object" ? character._reactorEffectLights : {};
+        if (on && !(until > 0)) lit[effect.name] = true;
+        else delete lit[effect.name];
+        character._reactorEffectLights = Object.keys(lit).length ? lit : null;
+    }
 };
 
 /**

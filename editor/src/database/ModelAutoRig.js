@@ -165,6 +165,7 @@
             place('wrist' + side, at('hand' + side));
             place('knee' + side, at('lowerLeg' + side));
             place('ankle' + side, at('foot' + side));
+            place('toe' + side, at('toe' + side));
             for (const finger of FINGERS) {
                 let chain = (fingers[side + finger] || []).slice().sort((a, b) => a.depth - b.depth || (a.read.segment || 0) - (b.read.segment || 0));
                 // A finger's base is its knuckle: a metacarpal before it is not (a thumb's first bone is its base).
@@ -553,6 +554,16 @@
             if (!shin) continue;
             out.legs[side] = info;
             out.markers['ankle' + side] = [shin[0], ankleY, shin[2]];
+            // The ball of the foot: about three quarters of the way from the ankle to the foot's front, low on the sole.
+            let reach = -Infinity, xs = 0, k = 0;
+            for (let c = 0; c < info.end.cells.length; c++) {
+                const p = centerOf(grid, info.end.cells[c]);
+                if (p[1] > Y(0.05)) continue;
+                const ahead = (p[2] - shin[2]) * out.front;
+                if (ahead > reach) reach = ahead;
+                if (ahead > 0) { xs += p[0]; k++; }
+            }
+            if (reach > height * 0.02 && k) out.markers['toe' + side] = [xs / k, Y(0.025), shin[2] + out.front * reach * 0.72];
             const knee = info.slab(kneeY - grid.v * 1.5, kneeY + grid.v * 1.5);
             if (knee && crotch) out.markers['knee' + side] = [knee[0], kneeY, knee[2]];
         }

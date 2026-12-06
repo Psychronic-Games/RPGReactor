@@ -752,7 +752,7 @@
 
     /**
      * A recipe saved into a project as Save does in the editor (Node only):
-     * <project>/3d/Props/<name>/source/<name>.glb, prop.json (the recipe),
+     * <project>/3d/Props/<name>/<name>.glb, prop.json (the recipe),
      * model.json (merged with what is there) and thumbnail.png. Works for any
      * Prop Builder recipe; `options.images` ({ name: { width, height, data } })
      * holds pictures a recipe names, `options.encode(picture)` gives PNG bytes
@@ -767,7 +767,9 @@
         if (kind.prepare) await kind.prepare();
         let result = Model.build(normalized, {}, { textureSize: options.textureSize || 1024, images: options.images || {} });
         if (Model.moves(result)) throw new Error('A prop whose cloth or rope moves is saved from the editor (its loop is baked there).');
-        const folder = path.join(projectDir, '3d', 'Props', clean), file = path.join(folder, 'source', clean + '.glb');
+        // A model is its folder: the GLB beside its recipe, thumbnail and settings (an old source/ folder moved over first).
+        const folder = path.join(projectDir, '3d', 'Props', clean), file = path.join(folder, clean + '.glb');
+        if (typeof RRModelFolders !== 'undefined' && fs.existsSync(path.join(folder, 'source'))) RRModelFolders.flatten(folder);
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(file, Buffer.from(await Model.toGlb(result, clean, encode)));
         fs.writeFileSync(path.join(folder, 'prop.json'), JSON.stringify({ builder: 'prop', version: 1, recipe: normalized }, null, 2) + '\n');

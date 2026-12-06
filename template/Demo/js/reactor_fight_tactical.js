@@ -5584,6 +5584,21 @@
     /** The next think starts over (the field changed under the plan). */
     AI.forget = function() { ai.ready = false; ai.entryCell = -1; ai.entryAt = 0; };
 
+    // A load brings back a battle under the number it was saved with, and a change count that climbs again: what was
+    // worked out here before the load (the aim and turn lists, an enemy's plan, who changed sides) would be taken
+    // for the loaded battle's once the count came back round to it (audit, 2026-12-06). Let go on every load.
+    if (typeof DataManager !== "undefined" && DataManager.extractSaveContents && !DataManager.extractSaveContents.__rrTacticalCaches) {
+        const extract = DataManager.extractSaveContents;
+        DataManager.extractSaveContents = function() {
+            const out = extract.apply(this, arguments);
+            cache.serial = -1; cache.rev = -1; cache.orderRev = -1;
+            turncoats.serial = -1; turncoats.list = null;
+            AI.forget();
+            return out;
+        };
+        DataManager.extractSaveContents.__rrTacticalCaches = true;
+    }
+
     /** With nothing to use from anywhere in reach: the way toward the fight (a healer toward whoever is hurt most). */
     AI.approach = function(fight, unit, character, deadline) {
         if (ai.move <= 0 || !ai.foes.length) return [];
@@ -7343,6 +7358,9 @@
     Game_Player.prototype.performTransfer = function() {
         const transferring = this.isTransferring();
         const fight = typeof $gameFight !== "undefined" ? $gameFight : null;
+        // The map set up again where the leader stands (a save loaded after the game's data changed): each of the
+        // party goes back to the cell it stood on, not round the leader (audit, 2026-12-06).
+        const reload = transferring && !!this._needsMapReload && this.newMapId() === $gameMap.mapId() && this._newX === this.x && this._newY === this.y;
         // The party leaves the map of a battle kept for its return: whoever of it was walking a way there is
         // solid and at its own pace on the map it goes to.
         if (transferring && fight && fight.isTactical() && fight.isHere() && this.newMapId() !== $gameMap.mapId()) {
@@ -7361,7 +7379,8 @@
             const character = fight.character(unit);
             if (!character) continue;
             if (character !== this) {
-                const spot = fight.freeSpotNear(this.x, this.y, 1);
+                const cell = reload ? fight._inside[String(unit.id)] : null;
+                const spot = cell ? { x: cell[0], y: cell[1] } : fight.freeSpotNear(this.x, this.y, 1);
                 if (spot) Game_CharacterBase.prototype.locate.call(character, spot.x, spot.y);
             }
             fight._inside[String(unit.id)] = [character.x, character.y];

@@ -468,8 +468,6 @@ class ResourceManager {
         let stagingDirectory = null;
         let stagingIdentity = null;
         let stagingOwned = false;
-        let sourceIdentity = null;
-        let texturesIdentity = null;
         let stagedMesh = null;
         const stagedExtras = [];
         let stagedSidecar = null;
@@ -531,16 +529,10 @@ class ResourceManager {
             fs.mkdirSync(stagingDirectory);
             stagingIdentity = identity(fs.lstatSync(stagingDirectory));
             stagingOwned = true;
-            const sourceDirectory = path.join(stagingDirectory, 'source');
-            const texturesDirectory = path.join(stagingDirectory, 'textures');
-            fs.mkdirSync(sourceDirectory);
-            fs.mkdirSync(texturesDirectory);
-            sourceIdentity = identity(fs.lstatSync(sourceDirectory));
-            texturesIdentity = identity(fs.lstatSync(texturesDirectory));
+            // A model is its folder: the mesh, its distance levels and model.json side by side (RRModelFolders).
+            const sourceDirectory = stagingDirectory;
             requireDirectoryIdentity(stagingDirectory, stagingIdentity,
                 'The model staging directory changed before the mesh was written.');
-            requireDirectoryIdentity(sourceDirectory, sourceIdentity,
-                'The model source staging directory changed before the mesh was written.');
             stagedMesh = path.join(sourceDirectory, sourceName);
             options.writeAtomic(fs, stagedMesh, Buffer.from(sourceBytes));
             const meshStat = fs.lstatSync(stagedMesh);
@@ -551,7 +543,8 @@ class ResourceManager {
             // beside the source, and a sidecar naming them at the root.
             for (const extra of options.extraSourceFiles || []) {
                 const extraName = String(extra.name || '');
-                if (!extraName || extraName !== path.basename(extraName) || extraName === sourceName) {
+                if (!extraName || extraName !== path.basename(extraName) || extraName === sourceName
+                    || /^(?:model\.json|thumbnail\.png)$/i.test(extraName)) {
                     throw new Error('A companion model file has an invalid name.');
                 }
                 const stagedExtra = path.join(sourceDirectory, extraName);
@@ -572,10 +565,6 @@ class ResourceManager {
                 'The model destination changed while the import was in progress.');
             requireDirectoryIdentity(stagingDirectory, stagingIdentity,
                 'The model staging directory changed while the import was in progress.');
-            requireDirectoryIdentity(sourceDirectory, sourceIdentity,
-                'The model source staging directory changed while the import was in progress.');
-            requireDirectoryIdentity(texturesDirectory, texturesIdentity,
-                'The model texture staging directory changed while the import was in progress.');
             const destination = path.join(parentDirectory, leaf);
             try {
                 fs.mkdirSync(destination);
@@ -607,7 +596,7 @@ class ResourceManager {
             const lockCleanupError = releaseDestinationLock(false);
             return {
                 destination,
-                mesh: path.join(destination, 'source', sourceName),
+                mesh: path.join(destination, sourceName),
                 modelName,
                 cleanupErrors: lockCleanupError ? [lockCleanupError.message] : []
             };
@@ -618,24 +607,10 @@ class ResourceManager {
                 try {
                     requireDirectoryIdentity(stagingDirectory, stagingIdentity,
                         'The model staging directory changed before rollback.');
-                    if (sourceIdentity) {
-                        requireDirectoryIdentity(path.join(stagingDirectory, 'source'), sourceIdentity,
-                            'The model source staging directory changed before rollback.');
-                    }
-                    if (texturesIdentity) {
-                        requireDirectoryIdentity(path.join(stagingDirectory, 'textures'), texturesIdentity,
-                            'The model texture staging directory changed before rollback.');
-                    }
                     for (const staged of [stagedMesh, stagedSidecar].concat(stagedExtras)) {
                         if (!staged) continue;
                         try { fs.unlinkSync(staged); } catch (unlinkError) {
                             if (unlinkError?.code !== 'ENOENT') throw unlinkError;
-                        }
-                    }
-                    for (const [name, expected] of [['source', sourceIdentity], ['textures', texturesIdentity]]) {
-                        if (!expected) continue;
-                        try { fs.rmdirSync(path.join(stagingDirectory, name)); } catch (removeError) {
-                            if (removeError?.code !== 'ENOENT') throw removeError;
                         }
                     }
                     cleanupDirectory(stagingDirectory, stagingIdentity);
@@ -1312,16 +1287,19 @@ class ResourceManager {
                 const fileUrl = this.assetFiles.toUrl(record.physicalAbsolutePath);
                 let baseUrl = new URL('.', fileUrl || document.baseURI).href;
                 let texture = '';
+                // The model's folder (the file's own, or the one above an old source/), where its pictures lie.
                 const sourceDirectory = this.path.dirname(record.physicalAbsolutePath);
-                if (this.path.basename(sourceDirectory).toLowerCase() === 'source') {
-                    const textureDirectory = this.path.join(this.path.dirname(sourceDirectory), 'textures');
-                    const relativeTextures = this.path.relative(this.project().path, textureDirectory).replace(/\\/g, '/');
+                const modelDirectory = this.path.basename(sourceDirectory).toLowerCase() === 'source'
+                    ? this.path.dirname(sourceDirectory) : sourceDirectory;
+                if (typeof RRModelFolders !== 'undefined' && RRModelFolders.isModelFolder(modelDirectory)) {
+                    const relativeModel = this.path.relative(this.project().path, modelDirectory).replace(/\\/g, '/');
                     try {
-                        ResourceManager.safeDirectory(this.fs, this.path, this.project().path, relativeTextures, false);
+                        ResourceManager.safeDirectory(this.fs, this.path, this.project().path, relativeModel, false);
                         texture = typeof ModelGraphicPicker !== 'undefined'
-                            ? ModelGraphicPicker.colorTextureIn(textureDirectory) : '';
+                            ? ModelGraphicPicker.colorTextureIn(modelDirectory) : '';
                         if (texture) {
-                            const texturePath = this.path.join(textureDirectory, texture);
+                            const texturePath = [this.path.join(modelDirectory, texture), this.path.join(modelDirectory, 'textures', texture)]
+                                .find(candidate => this.fs.existsSync(candidate)) || this.path.join(modelDirectory, texture);
                             const textureUrl = await this.encryptedAssets.resolvePhysicalAssetUrlAsync(
                                 texturePath, this.path.extname(texturePath), false) || '';
                             if (generation !== this.previewGeneration) {
@@ -1711,13 +1689,23 @@ class ResourceManager {
                         const analysis = window.RRGlbOptimizer.analyze(bytes);
                         if (analysis) {
                             const compression = { compress: false };
+                            // Holes filled (off by default), counted for the dialog to say.
+                            const repair = typeof window.RRGlbOptimizer.repairHoles === 'function'
+                                ? { fill: false, holes: window.RRGlbOptimizer.holeCount(bytes) } : null;
                             const mode = await this.uiManager.showModelOptimizeDialog({
-                                fileName: file.name, analysis, compression });
+                                fileName: file.name, analysis, compression, repair });
                             if (mode === null || generation !== this.operationGeneration) return;
+                            if (mode === 'keep' && repair && repair.fill) {
+                                const repaired = window.RRGlbOptimizer.repairHoles(bytes);
+                                if (repaired.bytes !== bytes) {
+                                    importBytes = repaired.bytes;
+                                    shrunkNote = ' ' + this.text('({filled} of {holes} holes filled)', { filled: repaired.repair.filled, holes: repaired.repair.holes });
+                                }
+                            }
                             if (mode !== 'keep') {
                                 const optimized = await window.RRGlbOptimizer.optimize(bytes, Object.assign({
                                     encodeImage: window.RRGlbOptimizer.canvasEncoder()
-                                }, window.RRGlbOptimizer.PRESETS[mode]));
+                                }, window.RRGlbOptimizer.PRESETS[mode], { repairHoles: !!(repair && repair.fill) }));
                                 if (generation !== this.operationGeneration) return;
                                 if (optimized.bytes !== bytes) {
                                     importBytes = optimized.bytes;

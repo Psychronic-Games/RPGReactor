@@ -184,3 +184,95 @@ test('raised monitor props sort in front of a ground-level vehicle instead of so
     sort.call(tilemap);assert.deepEqual(tilemap.children,[b,a],'a plugin comparator cannot discard model depth');
 
 });
+
+// The pre-release audit of saving (2026-12-06): a model's state the scene held alone is kept on the character.
+test('a held pose is latched again on a model built anew (after the menu, a battle screen, a load); another held pose on its part lets it go', t => {
+    const { character, holder } = setup(t);
+    holder.rules = [
+        { name: 'raise', type: 'pose', hold: true, trigger: 'action', part: 'cannon', period: 10 },
+        { name: 'lower', type: 'pose', hold: true, trigger: 'action', part: 'cannon', period: 10 },
+        { name: 'lid', type: 'pose', hold: true, trigger: 'action', part: 'hatch', period: 10 }
+    ];
+    R.playModelAnimation(character, 'raise'); R.advanceModelAction(holder, character, 1);
+    R.playModelAnimation(character, 'lid'); R.advanceModelAction(holder, character, 30); R.advanceModelAction(holder, character, 31);
+    assert.deepEqual(character._reactorHeld, ['raise', 'lid']);
+    const rebuilt = { character, spec: 'prop', object: {}, binding: { clips: [] }, rules: holder.rules };
+    R.advanceModelAction(rebuilt, character, 500);
+    assert.equal(rebuilt.binding.latch[0], true); assert.equal(rebuilt.binding.angles[0], 1, 'raised at once, not eased up again');
+    assert.equal(rebuilt.binding.latch[2], true);
+    R.playModelAnimation(character, 'lower'); R.advanceModelAction(rebuilt, character, 520); R.advanceModelAction(rebuilt, character, 521);
+    assert.deepEqual(character._reactorHeld, ['lid', 'lower'], 'lower took the cannon from raise');
+    assert.equal(JSON.parse(JSON.stringify(character))._reactorHeld.length, 2, 'kept in what a save writes');
+});
+
+test('after a load the play a command last set going comes back if it lasts; a one-off that had ended does not', t => {
+    const { character } = setup(t);
+    const rules = [{ name: 'spin', type: 'rotate', trigger: 'action', period: 10, cycles: 1 }, { name: 'open', type: 'rotate', trigger: 'action', period: 10, cycles: 1 }];
+    R.playModelAnimation(character, 'spin', { repeat: true });
+    const saved = JSON.parse(JSON.stringify(character));
+    assert.deepEqual(saved._reactorPlay, { name: 'spin', repeat: true, loops: false, sequence: null });
+    R._modelActions = {};
+    R.restoreModelPlay(saved);
+    const loaded = { character: saved, spec: 'prop', object: {}, binding: { clips: [] }, rules };
+    R.advanceModelAction(loaded, saved, 100);
+    assert.equal(loaded.action.name, 'spin'); assert.equal(loaded.action.repeat, true);
+    // A one-off.
+    R.playModelAnimation(character, 'open');
+    const once = JSON.parse(JSON.stringify(character));
+    R._modelActions = {};
+    R.restoreModelPlay(once);
+    const again = { character: once, spec: 'prop', object: {}, binding: { clips: [] }, rules };
+    R.advanceModelAction(again, once, 100);
+    assert.equal(again.action, null, 'the chest is not opened a second time');
+    assert.equal(once._reactorPlay.name, 'open', 'and a restore does not rewrite what was asked');
+    // A stop clears it.
+    R.playModelAnimation(character, '');
+    assert.equal(character._reactorPlay, null);
+    // After a load every character's lasting play is queued again, a prop's own placement animation aside (it is queued with its placement).
+    const source = runtimeSource('reactor_3d_models.js');
+    assert.match(source, /if \(fresh && loaded\) \{\n\s*for \(const event of events\) \{/);
+    assert.match(source, /if \(prop && Reactor3D\.propAnimationList\(prop\)\.includes\(event\._reactorPlay\.name\)\) continue;\n\s*Reactor3D\.restoreModelPlay\(event\);/);
+});
+
+test('a light effect switched on until switched off is lit again on a model built anew; a timed one is not kept', t => {
+    const { character, holder } = setup(t);
+    const lamp = { name: 'lamp', type: 'light', light: { radius: 2 } }, flash = { name: 'flash', type: 'light', light: { radius: 1, duration: 20 } };
+    holder.effects = [lamp, flash];
+    R.setEffectLight(holder, lamp, true, 0);
+    R.setEffectLight(holder, flash, true, 40);
+    assert.deepEqual(character._reactorEffectLights, { lamp: true });
+    const loaded = JSON.parse(JSON.stringify(character));
+    const rebuilt = { character: loaded, spec: 'prop', object: {}, binding: { clips: [] }, rules: [], effects: [lamp, flash] };
+    R.advanceModelAction(rebuilt, loaded, 100);
+    assert.ok(rebuilt.lights.lamp); assert.equal(rebuilt.lights.flash, undefined);
+    R.setEffectLight(rebuilt, lamp, false);
+    assert.equal(loaded._reactorEffectLights, null, 'switched off, forgotten');
+});
+
+test('a placement\'s Repeat plays a pose authored to stay there and back, again and again (owner, 2026-12-06: the monitor arms)', t => {
+    const { character } = setup(t);
+    const rules = [{ name: 'extend', type: 'pose', trigger: 'action', part: 'arm', period: 10, cycles: 1, stay: true, keys: [{ at: 0.95, rotate: [-35, 0, 0] }] }];
+    assert.equal(R.rulesForPlacement(rules, 'extend', false)[0].stay, true, 'played once, it stays at its end as authored');
+    const holder = { character, spec: 'prop', object: {}, binding: { clips: [] }, rules };
+    R.playModelSequence(character, ['extend'], true);
+    const starts = [];
+    for (let frame = 1; frame < 80; frame++) { R.advanceModelAction(holder, character, frame); if (holder.action && starts.at(-1) !== holder.action.frame) starts.push(holder.action.frame); }
+    assert.ok(starts.length >= 3, 'it starts again: ' + starts.join(','));
+    assert.ok(Number.isFinite(holder.action.until));
+    // Back at the speed it went out: the keyed timeline (20 frames, its last key at 0.95) forward over 19 frames, then the
+    // same path back over 19, mirrored frame for frame (owner: "play the animation in reverse").
+    const placed = R.rulesForPlacement(rules, 'extend', true)[0];
+    assert.equal(placed.pingPong, true); assert.equal(placed.stay, true, 'it still holds no rest stop past its last key');
+    assert.equal(R.modelRuleDuration(placed, []), 38);
+    const turn = t => { const binding = { angles: {}, latch: {} }; const pool = {}; return { t, binding, pool }; };
+    const at = t => {
+        const out = { rotate: [0, 0, 0], move: [0, 0, 0], resize: [1, 1, 1] };
+        const duration = placed.period * 2 * placed.cycles, ends = duration * R.lastKeyAt(placed), u = t % (2 * ends);
+        R._sampleModelKeysInto(placed, (u < ends ? u : 2 * ends - u) / duration, out);
+        return out.rotate[0];
+    };
+    for (const t of [3, 8, 14]) assert.ok(Math.abs(at(t) - at(38 - t)) < 1e-9, 'frame ' + t + ' out matches frame ' + (38 - t) + ' back');
+    assert.ok(Math.abs(at(19) + 35) < 1e-6, 'all the way out at the turn');
+    assert.match(require('node:fs').readFileSync(require('node:path').join(__dirname, '..', '..', 'runtime', 'reactor_3d_models.js'), 'utf8'),
+        /if \(rule\.pingPong && ends > 0\) \{ const u = t % \(2 \* ends\); progress = \(u < ends \? u : 2 \* ends - u\) \/ duration; \}/);
+});

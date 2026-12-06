@@ -3542,8 +3542,23 @@
         // The same map set up again (a load after the project changed reloads it), or the map of a battle that was
         // kept: units still standing come back, and those that fell in the battle do not.
         if ((same || back) && this._rrSpawned) F.reinstateSpawned(this);
+        // And every unit of the battle standing on an event is put back on the cell it last stood on: the events
+        // are made anew at their editor tiles (spawned ones at their spawn), and a battle went on with its
+        // enemies back where they began (audit, 2026-12-06).
+        if ((same || back) && fight) F.returnUnitsToCells(fight);
         if (fight && fight._mapId === mapId) fight.eraseFallen();
         if (typeof $gameFight !== "undefined" && $gameFight) $gameFight.eraseDefeated(this);
+    };
+
+    /** A battle's map set up again: each standing unit of an event on the cell it last stood on (`_inside`). */
+    F.returnUnitsToCells = function(fight) {
+        if (!fight || !fight._inside || !Array.isArray(fight._units) || fight._mapId !== $gameMap.mapId()) return;
+        for (const unit of fight._units) {
+            if (!unit || unit.gone || unit.defeated || !unit.eventId) continue;
+            const cell = fight._inside[String(unit.id)], event = $gameMap.event(unit.eventId);
+            if (!cell || !event || event._erased || (event.x === cell[0] && event.y === cell[1])) continue;
+            Game_CharacterBase.prototype.locate.call(event, cell[0], cell[1]);
+        }
     };
 
     /** The spawned units kept on map `mapId` (`$gameSystem`, so saved with the game); made when `make`, else null. */

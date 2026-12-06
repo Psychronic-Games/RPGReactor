@@ -146,7 +146,7 @@ test('saving equipment keeps its captured recipe when the user switches props du
         const saving=b.save();b.recipe=Model.normalize({kind:'flag'});await saving;
         const saved=JSON.parse(fs.readFileSync(path.join(folder,'3d/Props/Dagger/prop.json'),'utf8'));
         assert.deepEqual(saved.recipe,recipe);
-        const glb=fs.readFileSync(path.join(folder,'3d/Props/Dagger/source/Dagger.glb'));
+        const glb=fs.readFileSync(path.join(folder,'3d/Props/Dagger/Dagger.glb'));
         const json=JSON.parse(glb.toString('utf8',20,20+glb.readUInt32LE(12)));
         assert.equal(json.skins[0].joints.length,1);
         assert.ok(fs.existsSync(path.join(folder,'3d/Props/Dagger/model.json')));

@@ -169,6 +169,14 @@ class DatabaseManager {
             this.recoverBattlePresentation(projectPath);
             const dataPath = this.path.join(projectPath, 'data');
             const loaded = {};
+            this.lastLoadError = null;
+            // The game's own files that were not there when the project opened (a sync still arriving, a partial
+            // copy): read as empty, and not written as empty by a save unless edited (saveAllData). A data folder
+            // with none of them is a new project's, written whole as before.
+            const standard = ['System.json', ...DatabaseManager.RECORD_LISTS];
+            const absent = standard.filter(name => !this.fs.existsSync(this.path.join(dataPath, name)));
+            this.missingAtLoad = new Set(absent.length < standard.length ? this.dataFiles.filter(([, name]) => absent.includes(name)).map(([key]) => key) : []);
+            if (this.missingAtLoad.size) console.warn('Database files missing when the project opened; they are not written until edited:', absent.join(', '));
             for (const [key, filename] of this.dataFiles) {
                 loaded[key] = await this.loadJSON(dataPath, filename);
             }
@@ -212,6 +220,8 @@ class DatabaseManager {
             return true;
         } catch (error) {
             console.error('Error loading database:', error);
+            // Its message names the file (loadJSON's "Could not parse Troops.json: ..."): said when the project fails to open.
+            this.lastLoadError = error;
             return false;
         }
     }
@@ -1220,15 +1230,16 @@ class DatabaseManager {
         // of untouched files (Tilesets.json alone is megabytes). A file with
         // no baseline, or missing on disk, is always written.
         const dirty = new Set(this.getDirtyKeys());
+        const missing = this.missingAtLoad || new Set();
         const unchanged = (key, filePath) => !dirty.has(key)
             && this.savedState[key] !== undefined
-            && (!filePath || this.fs.existsSync(filePath));
+            && (!filePath || this.fs.existsSync(filePath) || missing.has(key));
         let wroteData = false;
         for (const [key, filename] of this.dataFiles) {
             if (key === 'actionSequences' || key === 'battlePresentation') continue;
             // System.json carries the versionId the runtime compares against
             // save files, so it is rewritten whenever any other file was.
-            if (key !== 'system' || !wroteData) {
+            if (key !== 'system' || !wroteData || (missing.has(key) && !dirty.has(key))) {
                 if (unchanged(key, this.path.join(projectPath, 'data', filename))) continue;
             }
             // A project that never authored an interface gains no file.

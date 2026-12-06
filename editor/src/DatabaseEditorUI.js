@@ -586,6 +586,8 @@ class DatabaseEditorUI {
         // It is stored as compact JSON rather than a second live object graph. This is
         // especially important for Tilesets, where every entry has 8,192 flags.
         if (this._dataSnapshot && !force) return;
+        // A new session (not a baseline retaken after a save): the 3D Models page's files start a journal of their own.
+        if (!this._dataSnapshot) this.reactor3dEditor?.beginFileSession?.();
         this._dataSnapshot = JSON.stringify(this.databaseManager.data);
         this._dataSnapshotGeneration = this.databaseManager.dataGeneration;
         this._snapshotTakes = (this._snapshotTakes || 0) + 1;
@@ -650,6 +652,29 @@ class DatabaseEditorUI {
         return result;
     }
 
+    /**
+     * Work on the open Database page that lives outside its data: the 3D Models card's unsaved rig, face points,
+     * effect, transform or pose, and Animations' edited HDR settings. Ctrl+S, Playtest and the editor's exit ask
+     * after it as OK and Apply do (it was left out of them: owner's audit, 2026-12-06).
+     */
+    hasPendingPageWork() {
+        const models = this.reactor3dEditor && this.reactor3dEditor._detail ? this.reactor3dEditor : null;
+        return !!((models && models.hasPending && models.hasPending()) || (this.animationEditor && this.animationEditor.hasPendingHdr && this.animationEditor.hasPendingHdr()));
+    }
+
+    /** Write that work; false when some of it could not be written. */
+    async savePendingPageWork() {
+        const models = this.reactor3dEditor && this.reactor3dEditor._detail ? this.reactor3dEditor : null;
+        if (models && !(await models.savePending())) return false;
+        const hdr = this.animationEditor && this.animationEditor.hasPendingHdr && this.animationEditor.hasPendingHdr() ? this.animationEditor : null;
+        return !hdr || await hdr.savePendingHdr();
+    }
+
+    /** After a whole save (Ctrl+S, Playtest): what the 3D Models page wrote this session is kept, as OK and Apply keep it. */
+    keepSavedPageFiles() {
+        this.reactor3dEditor?.commitFileSession?.();
+    }
+
     /** Close through Cancel; confirm first when the data differs from the snapshot. */
     async requestCloseDatabase(cancelAndClose) {
         if (this._databaseSaveInFlight) return;
@@ -660,6 +685,9 @@ class DatabaseEditorUI {
         } catch (error) {
             dirty = true;
         }
+        // The 3D Models page's own files (each model's settings) and its unsaved card work count as changes too.
+        const models = this.reactor3dEditor;
+        if (!dirty && models && ((models.hasFileChanges && models.hasFileChanges()) || (models._detail && models.hasPending && models.hasPending()))) dirty = true;
         // Nothing to put back: closing must not parse the whole database and replace every record
         // with a copy (the open map and others hold some of them).
         if (!dirty) { this._dataSnapshot = null; cancelAndClose(); return; }
@@ -687,36 +715,29 @@ class DatabaseEditorUI {
 
         const cancelAndClose = () => {
             if (this._databaseSaveInFlight) return;
+            // The 3D Models page's files go back to how they were when the Database opened (its card work is dropped).
+            this.reactor3dEditor?.revertFileSession?.().catch(error => console.warn('3D model files could not all be put back:', error));
             this.revertDatabaseSnapshot();
             this.closeDatabaseViewer();
         };
 
-        // The 3D Models page writes each model's own file with its own Save
-        // buttons. What one of them has not yet written is asked about before
-        // Cancel closes the page, and saved by OK and Apply before the rest.
-        // Database › Animations' HDR settings write their effect's own file
-        // the same way, and their edits outlast a switch to another page.
+        // The 3D Models page writes each model's own file as it goes, and keeps them as they were when the
+        // Database opened: OK and Apply save its unsaved card work and keep the files, Cancel puts them back
+        // (Database3DEditor's file history). Database › Animations' HDR settings write their effect's own
+        // file and are asked about before Cancel; their edits outlast a switch to another page.
         const models = () => this.reactor3dEditor && this.reactor3dEditor._detail ? this.reactor3dEditor : null;
         const hdr = () => this.animationEditor && this.animationEditor.hasPendingHdr?.() ? this.animationEditor : null;
-        const settleFiles = async () => {
-            const page = models();
-            if (page && !(await page.settlePending())) return false;
-            return !hdr() || hdr().settlePendingHdr();
+        const saveFiles = () => this.savePendingPageWork();
+        // Cancel, × and Escape all ask the same question before unsaved edits are dropped. The 3D Models page's
+        // card work is part of what Cancel drops (and its written files are put back), so only HDR settings ask first.
+        const afterHdr = then => {
+            if (!hdr()) return then();
+            Promise.resolve(hdr().settlePendingHdr()).then(go => { if (go) then(); });
         };
-        const saveFiles = async () => {
-            if (models() && !(await models().savePending())) return false;
-            return !hdr() || hdr().savePendingHdr();
-        };
-        // Every other page closes at once, as before: only these wait for an answer.
-        const afterModels = then => {
-            if (!models() && !hdr()) return then();
-            settleFiles().then(go => { if (go) then(); });
-        };
-        // Cancel, × and Escape all ask the same question before unsaved edits are dropped.
-        const cancelAsked = () => afterModels(() => this.requestCloseDatabase(cancelAndClose));
+        const cancelAsked = () => afterHdr(() => this.requestCloseDatabase(cancelAndClose));
         // Its window closed by Alt+F4 or the taskbar: as Escape, asking first; resolves once answered.
         this.askToCloseDatabase = async () => {
-            if (!(await settleFiles())) return;
+            if (hdr() && !(await hdr().settlePendingHdr())) return;
             await this.requestCloseDatabase(cancelAndClose);
         };
 
@@ -733,7 +754,7 @@ class DatabaseEditorUI {
                     const rowMenu = document.getElementById('database-list-context-menu');
                     if (rowMenu) { rowMenu.remove(); return; }
                     if (this._databaseActionMenu) { this.closeDatabaseActionMenu(); return; }
-                    afterModels(() => this.requestCloseDatabase(cancelAndClose));
+                    afterHdr(() => this.requestCloseDatabase(cancelAndClose));
                 },
                 initialFocus: () => viewer.querySelector('.database-nav-item.active')
             });
@@ -778,6 +799,8 @@ class DatabaseEditorUI {
                     }
                     this.updateStatus(this._t('db.saved'));
                 }
+                // What the 3D Models page wrote is kept.
+                this.reactor3dEditor?.commitFileSession?.();
                 this._dataSnapshot = null;
                 this.closeDatabaseViewer();
             };
@@ -818,6 +841,7 @@ class DatabaseEditorUI {
                         return;
                     }
                     this.updateStatus(this._t('db.saved'));
+                    this.reactor3dEditor?.commitFileSession?.();
                     // The project's save retakes the baseline when it is done; the whole database is
                     // made into text again here only when the save did not.
                     if (this._snapshotTakes === takesBefore) this._dataSnapshot = JSON.stringify(this.databaseManager.data);

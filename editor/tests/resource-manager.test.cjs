@@ -84,10 +84,9 @@ test('model import publishes one complete user-named folder atomically', () => {
             verifyOwnership: () => ownershipChecks++
         });
         assert.equal(result.destination, path.join(root, '3d', 'Vehicles', 'Roadster'));
-        assert.equal(result.mesh, path.join(result.destination, 'source', 'Body.OBJ'));
-        assert.deepEqual(fs.readdirSync(result.destination).sort(), ['source', 'textures']);
+        assert.equal(result.mesh, path.join(result.destination, 'Body.OBJ'), 'a model is its folder: the mesh in it, no source/ or textures/');
+        assert.deepEqual(fs.readdirSync(result.destination).sort(), ['Body.OBJ']);
         assert.deepEqual(fs.readFileSync(result.mesh), TINY_OBJ);
-        assert.deepEqual(fs.readdirSync(path.join(result.destination, 'textures')), []);
         assert.equal(fs.readdirSync(path.dirname(result.destination))
             .some(name => name.startsWith('.rr-model-import-')), false);
         assert.equal(ownershipChecks, 2);

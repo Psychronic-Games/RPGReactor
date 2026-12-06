@@ -33,7 +33,55 @@ test('a built character\'s parts of 10,000 triangles and up take levels, their p
     assert.equal(D.eligible(part(15000, true)), false);
     assert.equal(D.eligible(part(15000, false)), false);
     assert.equal(D.detailAttribute('rrLayer', true), true);
-    assert.equal(D.detailAttribute('rrHairDir', true), false);
+    // A hair card's direction is carried on a skinned body (2026-12-06), as other vertex data is; not on a rigid model.
+    assert.equal(D.detailAttribute('rrHairDir', true), true);
+    assert.equal(D.detailAttribute('rrHairDir', false), false);
+});
+
+test('a built character\'s body with face shapes and its cut-out hair take levels; a face in use is drawn whole (owner, 2026-12-06: villagers on the Iris Xe)', () => {
+    const D = R.GeometryDetail;
+    const body = part(45000, true);
+    body.geometry.morphAttributes.position = [new T.Float32BufferAttribute(new Float32Array(9), 3)];
+    body.updateMorphTargets();
+    assert.equal(D.eligible(body), true, 'shapes no longer keep a skinned body whole');
+    assert.equal(D.shapesAtRest(body), true);
+    body.morphTargetInfluences[0] = 0.4;
+    assert.equal(D.shapesAtRest(body), false, 'a word or a smile: drawn whole while it lasts');
+    const rigid = part(45000, false);
+    rigid.geometry.morphAttributes.position = [new T.Float32BufferAttribute(new Float32Array(9), 3)];
+    assert.equal(D.eligible(rigid), false, 'a rigid model with shapes stays as before');
+    const hair = part(45000, true);
+    hair.geometry.setAttribute('rrHairDir', new T.Float32BufferAttribute(new Float32Array(9), 3));
+    hair.material.alphaTest = 0.5;
+    assert.equal(D.eligible(hair), true, 'cut-out hair cards on a body');
+    const leaves = part(45000, false); leaves.material.alphaTest = 0.5;
+    assert.equal(D.eligible(leaves), false, 'other cut-out meshes stay whole');
+    hair.material.transparent = true;
+    assert.equal(D.eligible(hair), false, 'the soft, blended pass stays whole');
+    D.SHAPED_LEVELS = false; D.CUTOUT_LEVELS = false;
+    try {
+        assert.equal(D.eligible(body), false);
+        hair.material.transparent = false;
+        assert.equal(D.eligible(hair), false);
+    } finally { D.SHAPED_LEVELS = true; D.CUTOUT_LEVELS = true; }
+    // A level is the same vertices without the shapes (three keeps a shape texture per geometry).
+    const source = require('node:fs').readFileSync(path.join(repoRoot, 'runtime', 'reactor_3d.js'), 'utf8');
+    assert.doesNotMatch(source.slice(source.indexOf('    lay(state, levels) {'), source.indexOf('    ORDER_SHAPED: true,')), /morphAttributes\[/);
+});
+
+test('a far body leaves out its soft hair pass at any Quality (2026-12-06)', () => {
+    const body = new T.Group(), soft = new T.Group();
+    soft.name = 'Hair_soft';
+    const softMesh = new T.SkinnedMesh(new T.BoxGeometry(), new T.MeshBasicMaterial());
+    soft.add(softMesh); body.add(soft);
+    const holder = {};
+    R.FarParts.apply(holder, body, true, false);
+    assert.equal(softMesh.layers.mask & 1, 0, 'far: out');
+    R.FarParts.apply(holder, body, false, false);
+    assert.equal(softMesh.layers.mask & 1, 1, 'near: back');
+    R.FarParts.SOFT_FAR = false;
+    try { R.FarParts.apply(holder, body, true, false); assert.equal(softMesh.layers.mask & 1, 1, 'switched off: kept far'); }
+    finally { R.FarParts.SOFT_FAR = true; }
 });
 
 test('the simplifier weighs the part rows, so no edge collapses from one part into another', () => {

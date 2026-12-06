@@ -4272,6 +4272,7 @@
         :root[data-theme$="light"] .rr-structures-floor.active { background: var(--color-accent); border-color: var(--color-accent); color: var(--color-accent-on); }
         .rr-structures-above { margin-bottom: 4px; }
         .r3d-preview-states { position: absolute; right: 10px; bottom: 10px; display: none; gap: 2px; padding: 3px; background: color-mix(in srgb, var(--color-bg-panel) 88%, transparent); border: 1px solid var(--color-border); border-radius: 6px; box-shadow: 0 4px 14px rgba(0,0,0,0.3); z-index: 2; }
+        .r3d-preview-label { align-self: center; padding: 0 6px 0 7px; font-size: 10px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--color-text-muted); border-right: 1px solid var(--color-border); margin-right: 2px; }
         .r3d-preview-state { border: none; background: none; color: var(--color-text-muted); font-size: 12px; padding: 4px 10px; border-radius: 4px; cursor: pointer; }
         .r3d-preview-state:hover { color: var(--color-text); background: var(--color-bg-hover); }
         .r3d-preview-state.active { color: var(--color-text-strong, var(--color-text)); background: var(--color-bg-deep); box-shadow: inset 3px 0 0 var(--color-accent); }
@@ -5884,7 +5885,7 @@
 /* Rig panel over the preview, banded as the page's other panels (Model Specifications, Parts): a header band
    (accent strip, fold, title, the kind), a body (tools, one paragraph of help, a rider's fields) and a foot band
    with Reset on the left and Close | Save on the right. */
-.r3d-rig-bar { position:absolute; top:8px; left:50%; transform:translateX(-50%); width:min(420px, calc(100% - 140px)); box-sizing:border-box;
+.r3d-rig-bar { position:absolute; top:8px; left:80px; width:min(300px, calc(100% - 96px)); max-height:calc(100% - 16px); box-sizing:border-box;
     flex-direction:column; overflow:hidden; background:var(--color-bg-input); border:1px solid var(--color-border); border-radius:6px;
     box-shadow:0 4px 18px rgba(0,0,0,0.35); font-size:12px; color:var(--color-text); }
 .r3d-rig-head.lit-section-header { gap:6px; min-height:32px; box-sizing:border-box; padding:3px 6px 3px 7px; cursor:pointer; }
@@ -5894,10 +5895,21 @@
 .r3d-rig-head > .rr-shim-wrapper, .r3d-rig-head > select { flex:0 0 auto; text-transform:none; letter-spacing:0; }
 .r3d-rig-kind { height:26px; min-width:0; box-sizing:border-box; padding:0 6px; background:var(--color-bg-surface); color:var(--color-text);
     border:1px solid var(--color-border-input); border-radius:3px; font-size:12px; }
-.r3d-rig-body { display:flex; flex-direction:column; gap:8px; padding:8px 10px 10px; }
+.r3d-rig-body { display:flex; flex-direction:column; gap:8px; padding:8px 10px 10px; min-height:0; overflow-y:auto; }
 .r3d-rig-bar.is-collapsed .r3d-rig-body { display:none; }
-.r3d-rig-tools { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:6px; }
-.r3d-rig-tools > button, .r3d-rig-foot > button { min-width:0; min-height:26px; box-sizing:border-box; padding:3px 10px; font-size:12px; line-height:1.2; text-transform:none; }
+/* The panel's actions: rows as the page's lists have them, an icon and a label, lit under the pointer. */
+.r3d-rig-tools { display:flex; flex-direction:column; gap:2px; margin:0 -4px; }
+.r3d-rig-action { display:flex; align-items:center; gap:8px; width:100%; min-height:28px; padding:4px 6px; box-sizing:border-box;
+    background:transparent; border:1px solid transparent; border-radius:4px; color:var(--color-text); font-size:12px; text-align:left; text-transform:none; cursor:pointer; }
+.r3d-rig-action > svg { flex:0 0 16px; width:16px; height:16px; color:var(--color-text-muted); }
+.r3d-rig-action:hover:not(:disabled), .r3d-rig-action:focus-visible { background:var(--color-bg-hover, rgba(255,255,255,0.06)); border-color:var(--color-border); outline:none; }
+.r3d-rig-action:hover:not(:disabled) > svg { color:var(--color-accent-bright); }
+.r3d-rig-foot > button { min-width:0; min-height:26px; box-sizing:border-box; padding:3px 10px; font-size:12px; line-height:1.2; text-transform:none; }
+.r3d-rig-cloth { display:flex; align-items:center; gap:8px; min-height:28px; padding:4px 6px; font-size:12px; cursor:pointer; }
+.r3d-rig-cloth > input { margin:0; width:16px; height:16px; }
+/* Remove rig: quiet until meant, on the far side from Save. */
+.r3d-rig-remove { margin-right:auto; background:transparent; border:1px solid transparent; border-radius:4px; color:var(--color-danger-light); cursor:pointer; }
+.r3d-rig-remove:hover, .r3d-rig-remove:focus-visible { border-color:currentColor; outline:none; }
 .r3d-rig-bar button:disabled { opacity:0.5; cursor:not-allowed; }
 .r3d-rig-hint { color:var(--color-text-muted); line-height:1.4; }
 .r3d-rig-hint.is-warning { color:var(--color-warning-text, var(--color-text)); }
@@ -5925,8 +5937,8 @@
 .r3d-rider-seat-btn:hover:not(:disabled), .r3d-rider-seat-btn:focus-visible { border-color:var(--color-accent); color:var(--color-accent-bright); outline:none; }
 .r3d-rig-foot { display:flex; align-items:center; gap:6px; padding:7px 10px; border-top:1px solid var(--color-border);
     background:color-mix(in srgb, var(--color-bg-panel) 60%, var(--color-bg-input)); }
-.r3d-rig-foot > .r3d-rig-reset { margin-right:auto; }
-.r3d-rig-foot > button:not(.r3d-rig-reset) { min-width:84px; }
+.r3d-rig-foot { justify-content:flex-end; }
+.r3d-rig-foot > button:not(.r3d-rig-remove) { min-width:76px; }
 /* The specifications card's header: one line of title, one header-sized action. */
 .r3d-stats-title { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .r3d-stats-card .r3d-optimize { flex:0 0 auto; height:22px; box-sizing:border-box; padding:0 10px; font-size:11px; line-height:1; text-transform:none; }
@@ -6150,7 +6162,7 @@ details.mp-section:not([open]) > .mp-section-body { display:none; }
 /* Keep the model viewport usable alongside its two inspectors. */
 @container database-detail (max-width: 900px) {
     .r3d-browser-column { width: 170px !important; flex-basis: 170px !important; }
-    .r3d-record-column { width: 280px !important; flex-basis: 280px !important; }
+    .r3d-record-column { width: 305px !important; flex-basis: 305px !important; }
 }
 /* Database > 3D Models: the record column. Every section is one dock card
    (title, count, one Add), its rows one height, and the column scrolls as one. */
@@ -6198,13 +6210,52 @@ details.mp-section:not([open]) > .mp-section-body { display:none; }
 .r3d-row.is-plain:hover { background: none; }
 .r3d-row.is-plain .r3d-row-actions { opacity: 1; }
 /* The page's one status line stays in sight at the foot of the column. */
-.r3d-status { flex: 0 0 auto; position: sticky; bottom: -6px; z-index: 1; margin: auto -6px -6px; min-height: 16px; padding: 5px 10px; border-top: 1px solid var(--color-border);
-    background: var(--color-bg-panel); font-size: 11px; line-height: 1.35; color: var(--color-text-muted); overflow-wrap: anywhere; }
+/* Database › 3D Models: the activity log at the foot of the right column, drawn as a terminal (dark in every theme,
+   as the build log's console is meant to read). Database3DEditor._log / _renderLog. */
+.r3d-console { flex: 0 0 auto; position: sticky; bottom: -6px; z-index: 1; margin: auto -6px -6px; display: flex; flex-direction: column;
+    border-top: 1px solid var(--color-border); background: #07090c; box-shadow: 0 -6px 14px rgba(0, 0, 0, 0.25); }
+.r3d-console-head { display: flex; align-items: center; gap: 8px; min-height: 26px; padding: 3px 8px 3px 10px; box-sizing: border-box;
+    background: #0e1217; border-bottom: 1px solid #1c232c; font: 700 10px/16px var(--font-mono, 'Consolas', 'Monaco', monospace);
+    letter-spacing: 1px; text-transform: uppercase; color: #74828f; }
+.r3d-console-title { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 7px; }
+.r3d-console-title::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--color-accent); box-shadow: 0 0 6px var(--color-accent); }
+.r3d-status { flex: 1 1 auto; min-width: 0; text-align: right; font-weight: 600; letter-spacing: 0.2px; text-transform: none; color: var(--color-accent-bright); overflow-wrap: anywhere; }
 .r3d-status:empty { visibility: hidden; }
+/* An effect card's Follows row: its box on a line of its own, then the part it rides and the place button. */
+.r3d-ffield:has(> .r3d-fx-ride-row) { flex-wrap: wrap; row-gap: 4px; padding: 3px 0; }
+.r3d-fx-ride-row { flex: 1 0 100%; }
+.r3d-fx-ride-part { flex: 1 1 auto; min-width: 0; padding-left: 21px; color: var(--color-text-muted); font-size: 11px; overflow-wrap: anywhere; }
+.r3d-console-btn { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 20px; padding: 0; border: 1px solid #26303b; border-radius: 3px; background: none; color: #a9b7c4; cursor: pointer; }
+.r3d-console-btn:hover:not(:disabled), .r3d-console-btn:focus-visible { color: #ffffff; border-color: #3f4d5c; outline: none; }
+.r3d-console-btn:disabled { opacity: 0.35; cursor: default; }
+.r3d-console-clear { flex: 0 0 auto; padding: 1px 8px; border: 1px solid #26303b; border-radius: 3px; background: none; color: #8796a5; font: inherit; letter-spacing: 0.6px; cursor: pointer; }
+.r3d-console-clear:hover, .r3d-console-clear:focus-visible { color: #dfe8f0; border-color: #3f4d5c; outline: none; }
+.r3d-console-log { height: 176px; overflow-y: auto; padding: 6px 0 8px; box-sizing: border-box; font: 11px/1.6 var(--font-mono, 'Consolas', 'Monaco', monospace);
+    color: #b9c6d2; background-image: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.018) 0 1px, transparent 1px 3px); outline: none; }
+.r3d-console-log::-webkit-scrollbar { width: 8px; }
+.r3d-console-log::-webkit-scrollbar-thumb { background: #232b35; border-radius: 4px; }
+.r3d-log-line { display: grid; grid-template-columns: 60px 14px minmax(0, 1fr); padding: 0 10px; }
+.r3d-log-time { color: #4b5764; }
+.r3d-log-mark { color: #5f9dd6; }
+.r3d-log-text { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.r3d-log-text.has-label { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 1ch; }
+.r3d-log-label { min-width: 10ch; color: #6f7d8b; }
+.r3d-log-repeat { color: #6f7d8b; }
+.r3d-log-line.is-ok .r3d-log-mark, .r3d-log-line.is-ok .r3d-log-text { color: #7fdc8c; }
+.r3d-log-line.is-warn .r3d-log-mark, .r3d-log-line.is-warn .r3d-log-text { color: #f0b94a; }
+.r3d-log-line.is-error .r3d-log-mark, .r3d-log-line.is-error .r3d-log-text { color: #ff7070; }
+.r3d-log-line.is-progress .r3d-log-text { color: #93a8bd; }
+.r3d-log-line.is-live .r3d-log-text::after { content: '▋'; margin-left: 3px; color: var(--color-accent-bright); animation: r3d-log-cursor 1s steps(1) infinite; }
+.r3d-log-line.is-detail .r3d-log-text { color: #cdd8e2; }
+.r3d-log-line.is-model { display: block; margin-top: 4px; padding: 3px 10px 1px; color: var(--color-accent-bright); font-weight: 700; letter-spacing: 0.3px; }
+.r3d-log-line.is-model::before { content: '▸ '; color: #3f4d5c; }
+.r3d-log-line.is-model:first-child { margin-top: 0; }
+.r3d-log-line.is-empty { display: block; color: #4b5764; }
+.r3d-log-line.is-empty::after { content: ' ▋'; color: var(--color-accent-bright); animation: r3d-log-cursor 1s steps(1) infinite; }
+@keyframes r3d-log-cursor { 50% { opacity: 0; } }
 .r3d-toolbar { align-items: flex-start; }
 /* A model with states to play has their bar along the bottom: the cost card sits above it, not under it. */
 .r3d-canvas-wrap:has(> .r3d-preview-states[style*="flex"]) .r3d-stats-card { bottom: 48px !important; }
-.r3d-status.is-unsaved { color: var(--color-accent-bright); }
 .r3d-status.is-unsaved::before { content: '●'; margin-right: 5px; font-size: 9px; }
 
 /* The floating card of an effect or a look: a title that renames, tabs,
@@ -6221,11 +6272,11 @@ details.mp-section:not([open]) > .mp-section-body { display:none; }
     color: var(--color-text-muted); cursor: pointer; font-size: 15px; line-height: 1; }
 .r3d-fcard-head > button:hover:not(:disabled), .r3d-fcard-head > button:focus-visible { background: color-mix(in srgb, var(--color-text) 14%, transparent); color: var(--color-text); outline: none; }
 .r3d-fcard-head > button:disabled { opacity: 0.35; cursor: default; }
-.r3d-fcard-tabs { display: flex; gap: 0; padding: 0 8px; border-bottom: 1px solid var(--color-border); }
-.r3d-fcard-tab { flex: 1 1 0; min-width: 0; height: 28px; padding: 0 4px; border: 0; border-bottom: 2px solid transparent; background: none;
-    color: var(--color-text-muted); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.r3d-fcard-tab:hover, .r3d-fcard-tab:focus-visible { color: var(--color-text); outline: none; }
-.r3d-fcard-tab.is-on { color: var(--color-accent-bright); border-bottom-color: var(--color-accent); }
+/* A card's tabs are the app's (.rr-plugin-tab), sharing the card's width by the length of their words. A language whose
+   words do not fit in capitals (Desplazamiento) gets them in their own case, closer set (Database3DEditor._fitCardTabs). */
+.r3d-fcard-tabs.rr-plugin-tabs { gap: 3px; padding: 6px 6px 0; border-bottom-color: var(--color-border); }
+.r3d-fcard-tabs .rr-plugin-tab { flex: 1 1 auto; text-align: center; padding: 6px 6px 5px; font-size: 11px; font-family: inherit; overflow: hidden; }
+.r3d-fcard-tabs.is-tight .rr-plugin-tab { padding: 6px 3px 5px; letter-spacing: 0; text-transform: none; }
 .r3d-fcard-hint { padding: 7px 12px 0; font-size: 11px; line-height: 1.35; color: var(--color-text-muted); }
 .r3d-fgrid { display: grid; grid-template-columns: 82px minmax(0, 1fr); column-gap: 8px; row-gap: 6px; align-items: center; padding: 9px 12px 11px; }
 .r3d-flabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--color-text-muted); }
@@ -6705,7 +6756,7 @@ details.mp-section:not([open]) > .mp-section-body { display:none; }
 .r3d-motion-pose-actions > button { flex: 1; font-size: 11px; padding: 3px 6px; }
 @container model-workspace (max-width: 1000px) {
     .r3d-browser-column { width: 170px !important; flex-basis: 170px !important; }
-    .r3d-record-column { width: 250px !important; flex-basis: 250px !important; }
+    .r3d-record-column { width: 275px !important; flex-basis: 275px !important; }
     .r3d-motion-tracks { flex-basis: 120px; }
     .r3d-motion-pose { flex-basis: 200px; min-width: 0; box-sizing: border-box; }
 }
@@ -8107,7 +8158,9 @@ html.rr-detached-window.rr-repaint { clip-path: inset(0 round calc(var(--radius-
 .rr-c3d-import-delete { position: absolute; top: 2px; right: 2px; width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 1px solid var(--color-border-input); color: var(--color-text); background: var(--color-bg-panel); cursor: pointer; }
 .rr-c3d-import-add { min-width: 0; }
 .rr-c3d-import-add .rr-c3d-nothumb { aspect-ratio: auto; height: 44px; }
-.rr-c3d-import-search { width: 100%; min-width: 0; margin-bottom: 8px; }
+.rr-c3d-import-search { width: 100%; min-width: 0; margin-bottom: 8px; box-sizing: border-box; padding: 5px 8px; font: inherit; font-size: 12px; background: var(--color-bg-input); color: var(--color-text); border: 1px solid var(--color-border-input); border-radius: 4px; }
+.rr-c3d-import-search::placeholder { color: var(--color-text-muted); }
+.rr-c3d-import-search:focus { outline: none; border-color: var(--color-accent); }
 .rr-c3d-import-parts { display: flex; flex-wrap: wrap; gap: 4px 12px; border: 1px solid var(--color-border-subtle); margin: 0 0 8px; padding: 4px 8px 8px; font-size: 11px; }
 .rr-c3d-import-parts label { display: flex; align-items: center; gap: 4px; }
 .rr-c3d-import-model { min-width: 0; }
@@ -8354,6 +8407,16 @@ html.rr-detached-window.rr-repaint { clip-path: inset(0 round calc(var(--radius-
 .r3d-motion-step:hover { border-color: var(--color-accent-bright); color: var(--color-accent-bright); }
 .r3d-motion-step.on { border-color: var(--color-accent); background: var(--color-accent-tint-25); color: var(--color-accent-bright); }
 .r3d-motion-step.r3d-motion-tail { margin-left: 4px; border-style: dashed; }
+/* A step's seconds, typed on the card; the motion's Rest card (where a motion played once starts). */
+.r3d-motion-step { width: 72px; height: 56px; }
+.r3d-motion-step:focus-visible { outline: 2px solid var(--color-accent-bright); outline-offset: 1px; }
+.r3d-motion-step-sec { display: inline-flex; align-items: baseline; gap: 1px; font-size: 11px; color: var(--color-text-muted); cursor: text; }
+.r3d-motion-step-sec > input { width: 40px; height: 18px; padding: 0 2px; box-sizing: border-box; border: 1px solid var(--color-border-input); border-radius: 3px;
+    background: var(--color-bg-input); color: var(--color-text-strong, var(--color-text)); font: inherit; font-size: 11px; font-weight: 700; text-align: center; -moz-appearance: textfield; }
+.r3d-motion-step-sec > input::-webkit-inner-spin-button, .r3d-motion-step-sec > input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.r3d-motion-step-sec > input:focus { border-color: var(--color-accent); outline: none; }
+.r3d-motion-rest { border-style: dashed; }
+.r3d-motion-rest > b { color: var(--color-text-muted); }
 .r3d-motion-curve { width: 30px; height: 16px; flex: 0 0 auto; }
 .r3d-motion-curve path { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .r3d-motion-timing { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 0 10px; }
@@ -9321,3 +9384,40 @@ body.rr-workshop-open .html-menu-option:is([data-action="terrain-tool"], [data-a
 .plugin-manager-action-footer .rr-button-danger.rr-plugin-action:not(:disabled):hover { background: var(--color-danger); border-color: var(--color-danger-bright); color: #fff; }
 .plugin-manager-action-footer .rr-plugin-action:focus-visible { outline: 2px solid var(--color-accent-bright); outline-offset: 2px; }
 .plugin-manager-action-footer .rr-plugin-action:disabled { opacity: 0.45; cursor: default; }
+
+/* Database › 3D Models: the "Animate <part>" chooser card (Database3DEditor._renderChooserCard). Four pictures, each a kind of
+   animation, then the part's own animations and the ready-made motions. */
+.r3d-choose-title { flex: 1 1 auto; min-width: 0; font-size: 12px; font-weight: 700; color: var(--color-text-strong, var(--color-text)); overflow-wrap: anywhere; }
+.r3d-choose-note { padding: 8px 12px 0; font-size: 11px; line-height: 1.4; color: var(--color-text-muted); }
+.r3d-choose-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 10px 12px; }
+.r3d-choose-tile { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; padding: 10px 8px 9px; border: 1px solid var(--color-border);
+    border-radius: 6px; background: var(--color-bg-deep); color: var(--color-text); font: inherit; text-align: center; cursor: pointer; }
+.r3d-choose-tile:hover, .r3d-choose-tile:focus-visible { border-color: var(--color-accent); background: color-mix(in srgb, var(--color-accent) 10%, var(--color-bg-deep)); outline: none; }
+.r3d-choose-picture { display: flex; color: var(--color-accent-bright); }
+.r3d-choose-name { font-size: 12px; font-weight: 700; }
+.r3d-choose-about { font-size: 10.5px; line-height: 1.3; color: var(--color-text-muted); }
+.r3d-choose-own { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding: 0 12px 10px; }
+.r3d-choose-own-label { flex: 0 0 100%; font-size: 11px; color: var(--color-text-muted); }
+.r3d-choose-foot { padding: 0 12px 12px; }
+.r3d-choose-foot .rr-btn-secondary { width: 100%; }
+
+/* Database › 3D Models › Select part: the shape buttons on the select bar, and the outline a Lasso draws. The bar's
+   buttons are one row; what to do with the shape is a line of its own under them. */
+.r3d-select-bar { grid-template-columns: repeat(6, auto); justify-items: stretch; row-gap: 6px; max-width: calc(100% - 140px); }
+.r3d-select-hint { grid-row: 2; grid-column: 1 / -1; text-align: center; color: var(--color-text-muted); font-size: 11px; }
+.r3d-select-shapes { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--color-border); border-radius: 4px; background: var(--color-bg-deep); }
+.r3d-select-shape { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 22px; padding: 0; border: 0; border-radius: 3px;
+    background: none; color: var(--color-text-muted); cursor: pointer; }
+.r3d-select-shape:hover, .r3d-select-shape:focus-visible { color: var(--color-text); outline: none; }
+.r3d-select-shape.is-on { background: var(--color-accent); color: var(--color-accent-on); }
+.r3d-lasso-shape { fill: color-mix(in srgb, var(--color-accent) 15%, transparent); stroke: var(--color-accent); stroke-width: 1; stroke-dasharray: 4 3; }
+.r3d-lasso-rubber { fill: none; stroke: var(--color-accent); stroke-width: 1; stroke-dasharray: 2 3; opacity: 0.8; }
+/* Motion editor: a one-way motion's end on the storyboard (Then: Stay in the last pose), in place of the time back to rest. */
+.r3d-motion-stays { flex: 0 0 auto; align-self: center; margin-left: 4px; padding: 3px 8px; border: 1px dashed var(--color-accent-tint-35); border-radius: var(--radius-md);
+    color: var(--color-text-muted); font-size: 10.5px; white-space: nowrap; }
+/* Database › 3D Models: the motion library folds away under its header. */
+.r3d-library-head { cursor: pointer; user-select: none; }
+.r3d-library-head:hover { color: var(--color-text); }
+.r3d-library-chevron { flex: none; transition: transform 0.12s ease; }
+.r3d-library-chevron.is-open { transform: rotate(90deg); }
+.r3d-library-group { border-top: none; padding-top: 7px; font-weight: 500; }

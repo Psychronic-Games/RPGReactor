@@ -192,3 +192,73 @@ test('Escape on the 3D Models page closes the Motion editor or a dialog over it,
 test('the play button keeps its pause glyph while playing: the language pass leaves it alone', () => {
     assert.match(read('src/database/MotionEditor.js'), /<button type="button" class="rr-btn-chip r3d-motion-play" data-rr-i18n-skip="1"><\/button>/);
 });
+
+test('a motion played once starts at rest: its lead-in to pose 1 is a step with its own seconds (owner, 2026-12-05)', () => {
+    const fs = require('fs'), path = require('path');
+    const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'database', 'MotionEditor.js'), 'utf8');
+    const Editor = new Function(source + '\nreturn RRMotionEditor;')();
+    const e = Object.create(Editor.prototype);
+    // One part, one pose at the very start of 0.3 s (the MonitorArm's Motion 1, made before the Rest card): no lead-in.
+    e.motion = { name: 'Swing out', trigger: 'action', repeat: false, hold: false, frames: 18, tracks: [{ part: 'arm', keys: [{ at: 0, rotate: [0, 0, 40], move: [0, 0, 0] }] }] };
+    assert.equal(e.startsAtRest(), true);
+    assert.equal(e.gapAfter(-1), 0, 'pose 1 at the start: it begins bent');
+    assert.equal(e.setGap(-1, 0.5), true);
+    assert.equal(e.gapAfter(-1), 0.5, 'half a second from rest to pose 1');
+    assert.equal(Math.round(e.seconds() * 100) / 100, 0.8, 'the motion grows by the lead-in');
+    assert.equal(e.gapAfter(0), 0.3, 'the time after pose 1 is kept');
+    e.setGap(-1, 0);
+    assert.equal(e.gapAfter(-1), 0);
+    // A held stance and a looping motion have no Rest card.
+    e.motion.hold = true;
+    assert.equal(e.startsAtRest(), false);
+    e.motion.hold = false; e.motion.repeat = true;
+    assert.equal(e.startsAtRest(), false);
+    // The storyboard: Rest first, every step's seconds typed on its card, Play from rest, nothing bent at rest.
+    assert.match(source, /class="r3d-motion-card r3d-motion-rest/);
+    assert.match(source, /<input type="number" class="r3d-motion-step-input" data-no-stepper data-step="\$\{i\}"/);
+    assert.match(source, /this\.playhead = this\.perPart \|\| this\.startsAtRest\(\) \? 0 :/);
+    assert.match(source, /bending\(\) \{ return !!this\.motion && \(this\.perPart \|\| \(this\.step === null && !this\.restShown\)\); \}/);
+    assert.match(source, /this\.playhead = this\.poseTimes\(\)\[0\] \?\? \(this\.startsAtRest\(\) \? 1 : 0\);/, 'a new motion bends its first pose 0.3 s after rest');
+});
+
+test('a motion played once ends back at rest or stays in its last pose, as chosen; Rest shows the motion off', () => {
+    const fs = require('fs'), path = require('path');
+    const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'database', 'MotionEditor.js'), 'utf8');
+    const Editor = new Function(source + '\nreturn RRMotionEditor;')();
+    const e = Object.create(Editor.prototype);
+    const motion = stay => ({ name: 'Extend', trigger: 'action', repeat: false, hold: false, stay, frames: 30, tracks: [{ part: 'arm', keys: [{ at: 1, rotate: [0, 0, 40], move: [0, 0, 0] }] }] });
+    assert.equal(e.rulesOf(motion(true))[0].stay, true, 'one-way: written as the runtime\'s stay');
+    assert.equal('stay' in e.rulesOf(motion(false))[0], false, 'back to rest: no stay');
+    assert.equal('stay' in e.rulesOf(Object.assign(motion(true), { repeat: true }))[0], false, 'a repeating motion never stays');
+    assert.ok(Editor.MANAGED.includes('stay'), 'the editor owns it, so a file\'s own stay is read and written back');
+    // Rest: the motion's action let go, whatever pose 1's time.
+    e.motion = motion(false);
+    e.host = { _sim: { action: { name: '__motion' } } };
+    e.restShown = true;
+    e.playing = false;
+    e._previewBuilt = null;
+    e._previewStamp = () => 1;
+    e.previewRules([], 100);
+    assert.equal(e.host._sim.action, null);
+    assert.match(source, /if \(this\.startsAtRest\(\) && !motion\.stay\) this\.restShown = true;/, 'played to its end, a motion that goes back shows Rest');
+});
+
+test('a motion that stays holds its last pose through any time after it, in the game and the editor (owner, 2026-12-05: it snapped back, then to the pose)', () => {
+    const path = require('path'), fs = require('fs');
+    global.self = global; global.window = global;
+    require(path.join(__dirname, '..', '..', 'runtime', 'libs', 'three.js'));
+    const R = require(path.join(__dirname, '..', '..', 'runtime', 'reactor_3d.js'));
+    // The MonitorArm's Motion 1: rest, pose 1 two thirds in, then a tenth of a second left.
+    const keys = [{ at: 0.667, rotate: [0, 0, 40], move: [0, 0, 0] }];
+    const at = (stay, p) => R.sampleModelKeys({ keys, trigger: 'action', stay }, p).rotate[2];
+    assert.ok(Math.abs(at(false, 1)) < 1e-6, 'without stay, the time after the last pose goes back to rest');
+    assert.equal(at(true, 0.9), 40, 'staying: held through it');
+    assert.equal(at(true, 1), 40);
+    const out = { rotate: [0, 0, 0], move: [0, 0, 0], resize: [1, 1, 1] };
+    R._sampleModelKeysInto({ keys, trigger: 'action', stay: true }, 0.95, out);
+    assert.equal(out.rotate[2], 40, 'the game\'s own sampler agrees');
+    R._sampleModelKeysInto({ keys, trigger: 'action', stay: false }, 1, out);
+    assert.ok(Math.abs(out.rotate[2]) < 1e-6);
+    const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'database', 'MotionEditor.js'), 'utf8');
+    assert.match(source, /if \(m\.stay && times\.length && this\.gapAfter\(times\.length - 1\) > 0\) this\.setGap\(times\.length - 1, 0\);/, 'choosing Stay leaves no time after the last pose');
+});

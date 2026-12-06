@@ -89,7 +89,7 @@ test('a long gun\'s stance turns the chest once a frame, however often the hold 
 
 // The Demo's Fleagus holding the Brass Marksman Rifle (weapon 62, the Railgun Rifle model) through Sniper Shot (#35).
 const demo = path.join(repoRoot, 'template', 'Demo');
-const fleagus = path.join(demo, '3d', 'Actors', 'Fleagus', 'source', 'Fleagus.glb'), railgun = path.join(demo, '3d', 'Weapons', 'Railgun Rifle', 'source', 'Railgun-Rifle.glb');
+const fleagus = path.join(demo, '3d', 'Actors', 'Fleagus', 'Fleagus.glb'), railgun = path.join(demo, '3d', 'Weapons', 'Railgun Rifle', 'Railgun-Rifle.glb');
 test('Sniper Shot on the Demo\'s Fleagus: the rifle stays on the target every frame of every play, and he stands square again after', { skip: !(fs.existsSync(fleagus) && fs.existsSync(railgun)) && 'the Demo models are not in this tree' }, async () => {
     const glbParts = bytes => {
         const buffer = new Uint8Array(bytes).buffer, data = new DataView(buffer);
@@ -104,7 +104,7 @@ test('Sniper Shot on the Demo\'s Fleagus: the rifle stays on the target every fr
     };
     const assets = { async model(spec) {
         const dir = path.join(demo, '3d', spec.name), file = path.join(dir, 'model.json'), sidecar = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
-        const parts = glbParts(fs.readFileSync(path.join(dir, 'source', spec.file + spec.ext))), template = Reactor3D.buildGlbTemplate(parts.json, parts.bin, '', null);
+        const parts = glbParts(fs.readFileSync(path.join(dir, spec.file + spec.ext))), template = Reactor3D.buildGlbTemplate(parts.json, parts.bin, '', null);
         Reactor3D.groundAnimatedTemplate(template, sidecar);
         return { template, sidecar };
     } };

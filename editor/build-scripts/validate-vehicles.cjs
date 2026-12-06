@@ -149,9 +149,10 @@ function readPlugins(project) {
 
 /**
  * Where a model's files are: `{ name, file, ext, glb, relative, sidecar,
- * sidecarRelative, outside }`. The model file is `source/<file><ext>`
- * (`file` the last part of the name when not given), else the one `.glb`
- * in `source/` that is not a distance level; `glb` is null when there is
+ * sidecarRelative, outside }`. The model file is `<file><ext>` in the
+ * model's folder (or its `source/`, made before 2026-12-05; `file` the last
+ * part of the name when not given), else the one `.glb` there that is not a
+ * distance level; `glb` is null when there is
  * none. A name or a file that would lead out of the project's `3d` folder
  * (a `..`, a path in the file's name) is `outside`: it has no model file,
  * and no tool reads or writes there.
@@ -162,15 +163,19 @@ function modelFile(project, name, file, ext) {
     const out = { name: clean, file: String(file || '') || clean.split('/').pop() || '', ext: String(ext || '') || '.glb', glb: null, relative: '',
         sidecar: path.join(folder, 'model.json'), sidecarRelative: rel('3d', clean, 'model.json'), outside: false };
     out.outside = !clean || clean.split('/').some(part => part === '' || part === '.' || part === '..') || /[\\/]|^\.\.?$/.test(out.file) || /[\\/]/.test(out.ext);
-    out.relative = rel('3d', clean, 'source', out.file + out.ext);
+    out.relative = rel('3d', clean, out.file + out.ext);
     if (out.outside) return out;
-    const direct = path.join(folder, 'source', out.file + out.ext);
-    if (fs.existsSync(direct)) out.glb = direct;
-    else if (!file && fs.existsSync(path.join(folder, 'source'))) {
-        const others = fs.readdirSync(path.join(folder, 'source')).filter(entry => /\.glb$/i.test(entry) && !/\.lod\d+\.glb$/i.test(entry));
-        if (others.length === 1) { out.file = others[0].replace(/\.glb$/i, ''); out.ext = others[0].slice(out.file.length); out.glb = path.join(folder, 'source', others[0]); }
+    // The model's folder, or its source/ in a project made before 2026-12-05.
+    const sub = [[], ['source']].find(at => fs.existsSync(path.join(folder, ...at, out.file + out.ext)));
+    if (sub) out.glb = path.join(folder, ...sub, out.file + out.ext);
+    else if (!file) {
+        for (const at of [[], ['source']]) {
+            let others = [];
+            try { others = fs.readdirSync(path.join(folder, ...at)).filter(entry => /\.glb$/i.test(entry) && !/\.lod\d+\.glb$/i.test(entry)); } catch (error) { others = []; }
+            if (others.length === 1) { out.file = others[0].replace(/\.glb$/i, ''); out.ext = others[0].slice(out.file.length); out.glb = path.join(folder, ...at, others[0]); break; }
+        }
     }
-    out.relative = rel('3d', clean, 'source', out.file + out.ext);
+    out.relative = out.glb ? rel(...path.relative(project, out.glb).split(path.sep)) : rel('3d', clean, out.file + out.ext);
     return out;
 }
 

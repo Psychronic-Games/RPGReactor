@@ -8689,7 +8689,7 @@ Reactor3D.authoredLights3D = function(mapData) {
 
 /** Whether an AmbientLight command holds this map's ambient. */
 Reactor3D.ambientOverrideActive = function() {
-    const override = this.currentLightOverrides() && $gameMap._reactorAmbientOverride;
+    const override = this.ambientOverride();
     return !!override && override.mapId === this.currentLightMapId();
 };
 
@@ -8764,7 +8764,7 @@ Reactor3D.authoredAmbient = function(mapData) {
 Reactor3D.ambientFor = function(mapData) {
     const authored = this.authoredAmbient(mapData);
     // An AmbientLight command eases the map away from what it authored.
-    const override = this.currentLightOverrides() && $gameMap._reactorAmbientOverride;
+    const override = this.ambientOverride();
     if (!override || override.mapId !== this.currentLightMapId()) return authored;
     const frame = typeof Graphics !== "undefined" && Graphics.frameCount ? Graphics.frameCount : 0;
     const t = this.overrideProgress(override, frame);
@@ -9088,10 +9088,47 @@ Reactor3D.currentLightMapId = function() {
     return typeof $gameMap !== "undefined" && $gameMap && $gameMap.mapId ? $gameMap.mapId() : 0;
 };
 
+/**
+ * This map's light overrides. Kept per map (`_reactorLightOverridesByMap[mapId]`), as the lights' on and off
+ * states are: one set for the whole game lost a lamp dimmed in the castle once another map moved its own light1,
+ * and every map numbers its lights from light1 (audit, 2026-12-06). A save from before, with one flat set, has
+ * each record filed under the map it was stamped with.
+ */
 Reactor3D.currentLightOverrides = function() {
     if (typeof $gameMap === "undefined" || !$gameMap) return null;
-    if (!$gameMap._reactorLightOverrides) $gameMap._reactorLightOverrides = {};
-    return $gameMap._reactorLightOverrides;
+    const all = this.lightOverrideStore();
+    const mapId = this.currentLightMapId();
+    if (!all[mapId]) all[mapId] = {};
+    return all[mapId];
+};
+
+Reactor3D.lightOverrideStore = function() {
+    if (!$gameMap._reactorLightOverridesByMap) $gameMap._reactorLightOverridesByMap = {};
+    const all = $gameMap._reactorLightOverridesByMap, flat = $gameMap._reactorLightOverrides;
+    if (flat && typeof flat === "object") {
+        for (const key of Object.keys(flat)) {
+            const record = flat[key], mapId = record && record.mapId;
+            if (!mapId) continue;
+            if (!all[mapId]) all[mapId] = {};
+            if (!all[mapId][key]) all[mapId][key] = record;
+        }
+        delete $gameMap._reactorLightOverrides;
+    }
+    const ambient = $gameMap._reactorAmbientOverride;
+    if (ambient && typeof ambient === "object") {
+        if (!$gameMap._reactorAmbientByMap) $gameMap._reactorAmbientByMap = {};
+        if (ambient.mapId && !$gameMap._reactorAmbientByMap[ambient.mapId]) $gameMap._reactorAmbientByMap[ambient.mapId] = ambient;
+        delete $gameMap._reactorAmbientOverride;
+    }
+    return all;
+};
+
+/** This map's AmbientLight command (kept per map, as the light overrides are), or null. */
+Reactor3D.ambientOverride = function() {
+    if (typeof $gameMap === "undefined" || !$gameMap) return null;
+    this.lightOverrideStore();
+    const record = $gameMap._reactorAmbientByMap && $gameMap._reactorAmbientByMap[this.currentLightMapId()];
+    return record && typeof record === "object" ? record : null;
 };
 
 Reactor3D.overrideProgress = function(block, frame) {
@@ -9251,8 +9288,10 @@ Reactor3D.transformLight = function(target, values, duration) {
 /** Ease the map's ambient light to a new level and colour; `values === null` restores the authored ambient. */
 Reactor3D.setMapAmbient = function(values, duration) {
     if (typeof $gameMap === "undefined" || !$gameMap) return;
+    this.lightOverrideStore();
+    if (!$gameMap._reactorAmbientByMap) $gameMap._reactorAmbientByMap = {};
     if (values === null) {
-        delete $gameMap._reactorAmbientOverride;
+        delete $gameMap._reactorAmbientByMap[this.currentLightMapId()];
         return;
     }
     const map = typeof $dataMap !== "undefined" ? $dataMap : null;
@@ -9267,7 +9306,7 @@ Reactor3D.setMapAmbient = function(values, duration) {
         to.colour = this.parseColour(values.color);
     }
     if (!Object.keys(to).length) return;
-    $gameMap._reactorAmbientOverride = {
+    $gameMap._reactorAmbientByMap[this.currentLightMapId()] = {
         mapId: this.currentLightMapId(),
         from: { intensity: current.intensity, colour: current.colour },
         to, start: frame,

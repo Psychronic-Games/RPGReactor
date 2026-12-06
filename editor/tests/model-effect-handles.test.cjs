@@ -73,8 +73,51 @@ test('the card\'s tab picks the handles the effect wears', () => {
     assert.match(source, /RRSizeHandles3D\.place\(THREE, size, tool === 'size' \? RRSizeHandles3D\.QUAD\.map/);
     assert.match(source, /turn: \{ yaw: 1, pitch: 0, roll: 2 \}\[ring\.axis\]/, 'each ring turns the number it shows');
     // One step back per drag, and the handles are picked before the model behind them.
-    assert.match(source, /_endEffectGizmoDrag\(\) \{[\s\S]{0,400}this\._afterEffectEdit\(true\);/);
+    assert.match(source, /_endEffectGizmoDrag\(\) \{[\s\S]{0,800}this\._afterEffectEdit\(true\);/);
     assert.match(source, /if \(final\) \{\s*this\._fxCheckpoint\(\);/);
+});
+
+test('an effect\'s arrows are grabbed where they are drawn, at the size the page grows them to', () => {
+    // Owner, 2026-12-05: the Core effect's arrows could not be grabbed. The page set their length to the size on
+    // screen and scaled them by it as well, so the pick looked for arrows that length squared.
+    global.self = global;
+    global.window = global;
+    require(path.join(__dirname, '..', '..', 'runtime', 'libs', 'three.js'));
+    const THREE = global.THREE;
+    const Arrows = require('../src/utils/AxisArrows3D.js');
+    const camera = new THREE.PerspectiveCamera(40, 1, 0.01, 100);
+    camera.position.set(0, 0.5, 3);
+    camera.lookAt(0, 0.5, 0);
+    camera.updateMatrixWorld();
+    const rect = { left: 0, top: 0, width: 800, height: 800 };
+    const arrows = Arrows.create(THREE, 1, 'fx-arrows');
+    Arrows.sync(arrows, new THREE.Vector3(0, 0.5, 0), true);
+    arrows.root.scale.setScalar(0.4);
+    arrows.root.updateMatrixWorld(true);
+    const tip = new THREE.Vector3(0.4 * 0.7, 0.5, 0).project(camera);
+    const x = (tip.x + 1) / 2 * 800, y = (1 - tip.y) / 2 * 800;
+    assert.equal(Arrows.pick(THREE, arrows, camera, rect, x, y)?.axis, 'x', 'on the X arrow as drawn');
+    const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'database', 'Database3DEditor.js'), 'utf8');
+    assert.doesNotMatch(source, /gizmo\.arrows\.length\s*=/, 'the page grows the arrows by their scale alone');
+    assert.match(source, /gizmo\.arrows\.root\.scale\.setScalar\(unit \* 78\);/);
+    assert.match(source, /gizmo\.arrows\.root\.scale\.setScalar\(unit \* 88\);/, 'the motion editor\'s arrows too');
+});
+
+test('a card\'s tabs are the app\'s tabs, the chosen one marked as theirs is', () => {
+    const e = fixture();
+    const html = e._cardTabsHtml('r3d-fxcard-tab', [{ id: 'effect', label: 'Effect' }, { id: 'offset', label: 'Offset' }], 'offset');
+    assert.match(html, /^<div class="rr-plugin-tabs r3d-fcard-tabs" role="tablist">/);
+    assert.match(html, /class="r3d-fxcard-tab rr-plugin-tab r3d-fcard-tab" data-tab="effect" aria-selected="false"/);
+    assert.match(html, /class="r3d-fxcard-tab rr-plugin-tab r3d-fcard-tab is-active" data-tab="offset" aria-selected="true"/);
+    // Words too long for capitals (a language's) are set in their own case: the row is marked tight.
+    const tabs = [{ scrollWidth: 60, clientWidth: 67 }, { scrollWidth: 116, clientWidth: 67 }];
+    const classes = new Set();
+    const row = { children: tabs, classList: { add: c => classes.add(c), remove: c => classes.delete(c) } };
+    e._fitCardTabs({ querySelector: () => row });
+    assert.ok(classes.has('is-tight'));
+    tabs[1].scrollWidth = 60;
+    e._fitCardTabs({ querySelector: () => row });
+    assert.ok(!classes.has('is-tight'), 'words that fit stay in capitals');
 });
 
 test('a row deletes its own effect; another row\'s card and its unsaved work stay', () => {
@@ -135,12 +178,16 @@ test('unsaved is what a Save button has not written yet', () => {
     e._rigMarkers.head = [0, 1.1, 0];
     assert.deepEqual(e.pendingKinds(), ['rig', 'effect'], 'a moved marker is unsaved until Save rig');
     assert.equal(e.hasPending(), true);
-    // The footer saves them; Cancel and leaving ask first.
+    // The footer saves them; Cancel drops them with the rest (the Discard question counts them); leaving the page asks first.
     const ui = fs.readFileSync(path.join(__dirname, '..', 'src', 'DatabaseEditorUI.js'), 'utf8');
     // (With the HDR Settings of Database › Animations, both pages' own files are saved first: `saveFiles`.)
     assert.equal((ui.match(/if \(\(models\(\) \|\| hdr\(\)\) && !\(await saveFiles\(\)\)\) return;/g) || []).length, 2, 'OK and Apply save the page first');
-    assert.match(ui, /const saveFiles = async \(\) => \{\n\s*if \(models\(\) && !\(await models\(\)\.savePending\(\)\)\) return false;/, 'the 3D Models page among them');
-    assert.match(ui, /const cancelAsked = \(\) => afterModels\(\(\) => this\.requestCloseDatabase\(cancelAndClose\)\);/);
+    // (`savePendingPageWork` since 2026-12-06: Ctrl+S and Playtest save the same work.)
+    assert.match(ui, /const saveFiles = \(\) => this\.savePendingPageWork\(\);/);
+    assert.match(ui, /async savePendingPageWork\(\) \{[\s\S]{0,200}if \(models && !\(await models\.savePending\(\)\)\) return false;/, 'the 3D Models page among them');
+    assert.match(ui, /const cancelAsked = \(\) => afterHdr\(\(\) => this\.requestCloseDatabase\(cancelAndClose\)\);/);
+    assert.match(ui, /models\.hasFileChanges\(\)\) \|\| \(models\._detail && models\.hasPending && models\.hasPending\(\)\)\)\) dirty = true;/, 'Cancel asks about them');
+    assert.match(ui, /this\.reactor3dEditor\?\.revertFileSession\?\.\(\)/, 'and puts the files back');
     assert.match(ui, /models\.settlePending\(\)\.then\(go => \{ if \(go\) this\.openDatabase\(type, \{ select, nameKind, kind \}\); \}\);/, 'another section waits for the answer');
 });
 
@@ -214,7 +261,7 @@ test('the list is saved tidy, and a pasted effect names only the variants its ne
         /if \(wearing !== null && Array\.isArray\(raw\.variants\) && raw\.variants\.length && raw\.variants\.indexOf\(wearing\) < 0\) continue;/);
 });
 
-test('a picture is added to a model\'s textures folder through the Resource Manager\'s own import', () => {
+test('a picture is added to a model\'s folder through the Resource Manager\'s own import', () => {
     const os = require('os');
     const Importer = require('../src/ResourceManager.js');
     const assetFiles = require('../src/utils/AssetFiles.js');
@@ -224,11 +271,11 @@ test('a picture is added to a model\'s textures folder through the Resource Mana
         const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(16)]);
         const base = { importer: Importer, modelName: 'Vehicles/Tank', fs, path, assetFiles, projectRoot: root,
             writeAtomic: (io, file, data) => io.writeFileSync(file, data) };
-        assert.deepEqual(Panel.textureFolder('Vehicles/Tank').path, '3d/Vehicles/Tank/textures');
+        assert.deepEqual(Panel.textureFolder('Vehicles/Tank').path, '3d/Vehicles/Tank', 'a model is its folder: pictures beside the model file');
         const first = Panel.importTextureBytes({ ...base, sourceName: 'Desert Camo.PNG', sourceBytes: png });
         assert.equal(first.collision, false);
-        assert.equal(path.relative(root, first.destination).replace(/\\/g, '/'), '3d/Vehicles/Tank/textures/Desert Camo.png', 'the folder is made, the extension is lower case');
-        assert.deepEqual(fs.readdirSync(path.join(root, '3d', 'Vehicles', 'Tank', 'textures')), ['Desert Camo.png']);
+        assert.equal(path.relative(root, first.destination).replace(/\\/g, '/'), '3d/Vehicles/Tank/Desert Camo.png', 'the extension is lower case');
+        assert.deepEqual(fs.readdirSync(path.join(root, '3d', 'Vehicles', 'Tank')), ['Desert Camo.png']);
         // The same name again is not written over until it is approved.
         const again = Panel.importTextureBytes({ ...base, sourceName: 'Desert Camo.png', sourceBytes: png });
         assert.equal(again.collision, true);

@@ -27,7 +27,8 @@
 // Character models
 //
 // An event can stand as a sprite (the default, and what RPG Maker authored)
-// or as a model in `3d/<name>/source/`. GLB, OBJ, FBX, STL, USDZ, 3MF, DXF
+// or as a model in its folder `3d/<name>/` (`3d/<name>/source/` in a project
+// made before 2026-12-05, still read). GLB, OBJ, FBX, STL, USDZ, 3MF, DXF
 // and Blend are accepted. The note is Reactor-only and ignored by MZ:
 //
 //   <r3d>
@@ -44,7 +45,7 @@ Reactor3D.MODEL_EXTS = [".glb", ".obj", ".fbx", ".stl", ".usdz", ".3mf", ".dxf",
 Reactor3D._glbCache = Object.create(null);
 
 Reactor3D.splitModelRef = function(named) {
-    // Models organize into folders (3d/Weapons/long-sword/source/…), so a
+    // Models organize into folders (3d/Weapons/long-sword/…), so a
     // name may carry forward-slash segments — but never an empty, ".", or
     // ".." segment: names come from map notes and sidecars, and a crafted
     // ref must not walk out of the 3d directory.
@@ -109,17 +110,128 @@ Reactor3D.modelSourceName = function(name, ext, file) {
     return name + (ext || ".glb");
 };
 
+/**
+ * A model is its folder (3d/<name>/), not one file name: a placement, an actor or an event names the file it
+ * was made with, and its author may later put another file in the folder (a model made again, a GLB in place of an
+ * FBX). `files` are the names in the folder; `wanted` the file asked for. The file to load: the one asked for (any
+ * letter case), else that name in another model format, else the folder's own model as Database › 3D Models shows
+ * it (the file named like the folder, else the first model file in name order). Backups (.old, .orig), distance
+ * levels (.lod1.glb) and Blend files (not loaded) are never it. Null when the folder holds no model.
+ * (The editor's ModelGraphicPicker.pickModelSource is the same rule.)
+ */
+Reactor3D.pickModelSource = function(files, name, wanted) {
+    const lower = value => String(value || "").toLowerCase();
+    const loadable = this.MODEL_EXTS.filter(ext => ext !== ".blend");
+    const extOf = file => { const m = /\.[^.]+$/.exec(lower(file)); return m ? m[0] : ""; };
+    const models = (files || []).filter(file => loadable.includes(extOf(file)) && !/\.lod\d+\.[^.]+$/i.test(file));
+    if (!models.length) return null;
+    const byStem = stem => loadable.map(ext => models.find(file => lower(file) === stem + ext)).find(Boolean) || null;
+    if (wanted) {
+        const exact = models.find(file => lower(file) === lower(wanted));
+        if (exact) return exact;
+        const same = byStem(lower(wanted).replace(/\.[^.]+$/, ""));
+        if (same) return same;
+    }
+    const own = byStem(lower(String(name || "").split("/").pop()));
+    if (own) return own;
+    const compare = (a, b) => a.localeCompare(b, undefined, { sensitivity: "base", numeric: true }) || a.localeCompare(b, undefined, { sensitivity: "variant", numeric: true });
+    const stemOf = file => file.slice(0, file.length - extOf(file).length);
+    return models.slice().sort((a, b) => compare(stemOf(a), stemOf(b)) || loadable.indexOf(extOf(a)) - loadable.indexOf(extOf(b)))[0];
+};
+
+/** The game's own folder under NW.js (where 3d/ lies), or null in a browser. */
+Reactor3D._gameDir = function() {
+    try {
+        if (typeof Utils !== "undefined" && Utils.isNwjs && Utils.isNwjs() && typeof require === "function" && typeof process !== "undefined" && process.mainModule) {
+            return require("path").dirname(process.mainModule.filename);
+        }
+    } catch (error) { /* not NW.js */ }
+    return null;
+};
+
+/** Whether a file of the game (a path like 3d/Props/Crate/Crate.glb) is there: true, false, or null when it cannot be told. */
+Reactor3D.gameFileKnown = function(relative) {
+    const dir = this._gameDir();
+    if (dir) {
+        try { return require("fs").existsSync(require("path").join(dir, relative)); } catch (error) { return null; }
+    }
+    const index = typeof Utils !== "undefined" ? Utils._webFileIndex : null;
+    return index ? index.has(String(relative).toLowerCase()) : null;
+};
+
+/**
+ * The file names in a model's folder, for pickModelSource: `{ base, files }`, base the folder they are in (3d/<name>/,
+ * or 3d/<name>/source/ in a project made before 2026-12-05). Read from the disk under NW.js, from the build's file
+ * index (js/reactor_files.json) in a browser. Resolves to null where neither can be read.
+ */
+Reactor3D.modelFolderFiles = function(name) {
+    const folders = ["3d/" + name + "/", "3d/" + name + "/source/"];
+    const holdsModel = files => files.some(file => this.MODEL_EXTS.some(ext => file.toLowerCase().endsWith(ext)));
+    const choose = lists => {
+        for (let i = 0; i < folders.length; i++) if (lists[i] && holdsModel(lists[i])) return { base: folders[i], files: lists[i] };
+        return { base: folders[0], files: [] };
+    };
+    const dir = this._gameDir();
+    if (dir) {
+        try {
+            const fs = require("fs"), path = require("path");
+            return Promise.resolve(choose(folders.map(folder => {
+                const at = path.join(dir, folder);
+                return fs.existsSync(at) ? fs.readdirSync(at, { withFileTypes: true }).filter(entry => entry.isFile()).map(entry => entry.name) : [];
+            })));
+        } catch (error) {
+            return Promise.resolve(null);
+        }
+    }
+    if (typeof Utils === "undefined" || typeof fetch !== "function" || (typeof window !== "undefined" && window.RPGReactorHost)) return Promise.resolve(null);
+    const fromIndex = () => {
+        const index = Utils._webFileIndex;
+        if (!index) return null;
+        return choose(folders.map(folder => {
+            const prefix = folder.toLowerCase(), out = [];
+            for (const [key, real] of index) if (key.startsWith(prefix) && key.indexOf("/", prefix.length) < 0) out.push(real.slice(folder.length));
+            return out;
+        }));
+    };
+    if (Utils._webFileIndex) return Promise.resolve(fromIndex());
+    return fetch("js/reactor_files.json").then(response => (response.ok ? response.json() : null)).then(data => {
+        if (data && Array.isArray(data.files) && !Utils._webFileIndex) Utils.setWebFileIndex(data.files);
+        return fromIndex();
+    }).catch(() => null);
+};
+
+/**
+ * Where a model's file may be: its folder (3d/<name>/<file>), its folder's source/ (a project made before
+ * 2026-12-05), and the old shared 3d/source/. A place known to hold the file comes first, one known not to last,
+ * so a game reads either layout without asking for a file that is not there.
+ */
 Reactor3D.modelUrls = function(name, ext, file) {
     const source = this.modelSourceName(name, ext, file);
-    return ["3d/" + name + "/source/" + source, "3d/source/" + source];
+    const urls = ["3d/" + name + "/" + source, "3d/" + name + "/source/" + source, "3d/source/" + source];
+    const rank = url => { const known = this.gameFileKnown(url); return known === true ? 0 : known === false ? 2 : 1; };
+    return urls.map((url, i) => ({ url, i, rank: rank(url) })).sort((a, b) => a.rank - b.rank || a.i - b.i).map(entry => entry.url);
 };
 
 Reactor3D.modelUrl = function(name, ext, file) {
     return this.modelUrls(name, ext, file)[0];
 };
 
-Reactor3D.modelTextureDir = function(name) {
-    return "3d/" + name + "/textures/";
+/** Where a model's pictures are: its folder, or its folder's textures/ in a project made before 2026-12-05. */
+Reactor3D.modelTextureDir = function(name, file) {
+    const old = "3d/" + name + "/textures/";
+    if (file && this.gameFileKnown(old + file) === true && this.gameFileKnown("3d/" + name + "/" + file) !== true) return old;
+    return "3d/" + name + "/";
+};
+
+/**
+ * Where a picture a model file names may be, beside the model (`baseUrl` is the model file's folder): that folder,
+ * and the textures/ folder of a project made before 2026-12-05 (inside the model's folder, or beside source/).
+ */
+Reactor3D.pictureUrls = function(baseUrl, file) {
+    const urls = [baseUrl + file];
+    if (/\/source\/$/.test(baseUrl)) urls.unshift(baseUrl.replace(/\/source\/$/, "/textures/") + file);
+    else urls.push(baseUrl + "textures/" + file);
+    return urls;
 };
 
 Reactor3D.modelCacheKey = function(name, ext, file) {
@@ -840,6 +952,8 @@ Reactor3D.readModelCollision = function(json) {
 };
 
 Reactor3D.COLLISION_WALK_HEIGHT = 1.2;
+/** Whether a model's footprint includes what its outline encloses (buildModelCollisionMask). False: the outline alone. */
+Reactor3D.COLLISION_FILL_ENCLOSED = true;
 /**
  * A unit is solid as high as a character stands: a walker meets every rigid
  * part of it up to here (a gun barrel at head height), not only what is
@@ -1064,6 +1178,27 @@ Reactor3D.buildModelCollisionMask = function(template, json, spec, height) {
             }
         }
     }
+    // A lighter model's walls are lines from above, and a closed shell (a console, a crate, a cabinet) with nothing
+    // flat across its inside below walking height left the inside open: the Reactor room's computer was walked into
+    // through its back, to its middle (owner, 2026-12-06). Every cell the outside cannot reach without crossing the
+    // outline is inside, and is the model too. What is open to the outside (an arch, between pillars, a doorway)
+    // stays open. (Dense models are filled by rows and columns above.)
+    if (!dense && count && maxX >= minX && Reactor3D.COLLISION_FILL_ENCLOSED) {
+        const x0 = Math.max(-limit, minX - 1), x1 = Math.min(limit, maxX + 1), z0 = Math.max(-limit, minZ - 1), z1 = Math.min(limit, maxZ + 1);
+        const w = x1 - x0 + 1, h = z1 - z0 + 1, seen = new Uint8Array(w * h), stack = [];
+        const at = (i, j) => (i + limit) * side + (j + limit);
+        const push = (i, j) => { const k = (i - x0) * h + (j - z0); if (seen[k] || grid[at(i, j)]) return; seen[k] = 1; stack.push(i, j); };
+        for (let i = x0; i <= x1; i++) { push(i, z0); push(i, z1); }
+        for (let j = z0; j <= z1; j++) { push(x0, j); push(x1, j); }
+        // Four ways only: a wall drawn as a diagonal line of cells still closes.
+        while (stack.length) {
+            const j = stack.pop(), i = stack.pop();
+            if (i > x0) push(i - 1, j); if (i < x1) push(i + 1, j); if (j > z0) push(i, j - 1); if (j < z1) push(i, j + 1);
+        }
+        for (let i = x0; i <= x1; i++) for (let j = z0; j <= z1; j++) {
+            if (!seen[(i - x0) * h + (j - z0)] && !grid[at(i, j)]) { grid[at(i, j)] = 1; count++; }
+        }
+    }
     const has = (i, j) => i >= -limit && i <= limit && j >= -limit && j <= limit && grid[(i + limit) * side + (j + limit)] === 1;
     const mask = count
         ? {
@@ -1096,8 +1231,12 @@ Reactor3D.buildModelCollisionMask = function(template, json, spec, height) {
              * away from a console: an invisible wall around everything.
              */
             blocksTile: (x, z) => {
-                const mi = Math.floor(x * sub), mj = Math.floor(z * sub);
-                // The middle: the quarter-cells around the centre point.
+                // The middle: the quarter-cells either side of the cell line nearest the centre point. Taken from the
+                // cell the point is in (floor), a model placed off the grid was looked for a quarter tile on one side
+                // of the middle and a hair's breadth on the other: the Reactor room's left computer, at x 20.01, came
+                // 0.01 of a tile from the middle of the tile behind it and left it open (owner, 2026-12-06: walking
+                // through the back of it), and always on the west and north sides.
+                const mi = Math.round(x * sub), mj = Math.round(z * sub);
                 for (let i = mi - 1; i <= mi; i++) {
                     for (let j = mj - 1; j <= mj; j++) if (has(i, j)) return true;
                 }
@@ -2412,13 +2551,26 @@ Reactor3D.loadModel = function(name, ext, file, texture) {
         // A game served over the web asks again when the line dropped (a request that ended with no answer, or a
         // server error): twice more, a few seconds apart. A file that is not there (404) is not asked for again, and
         // nor is anything read from the disk, where a missing file and a failed read look the same.
-        let dropped = false, tries = 0;
+        let dropped = false, tries = 0, folderTried = false;
         const tryAt = index => {
             if (index >= jobs.length) {
                 if (dropped && tries < this.MODEL_RETRIES && this.modelRetryAllowed()) {
                     tries++;
                     dropped = false;
                     setTimeout(() => tryAt(0), this.MODEL_RETRY_MS * tries);
+                    return;
+                }
+                // The file named is not in the folder: the folder's own model stands in (pickModelSource), once.
+                if (!folderTried) {
+                    folderTried = true;
+                    this.modelFolderFiles(name).then(files => {
+                        const pick = files ? this.pickModelSource(files.files, name, this.modelSourceName(name, ext, file)) : null;
+                        const url = pick ? files.base + pick : null;
+                        if (url && !jobs.some(job => job.url === url)) {
+                            jobs.push({ url, ext: (/\.[^.]+$/.exec(pick.toLowerCase()) || [".glb"])[0] });
+                            tryAt(index);
+                        } else tryAt(index);
+                    }, () => tryAt(index));
                     return;
                 }
                 entry.failed = true;
@@ -3199,10 +3351,11 @@ Reactor3D._fbxTree = function(buffer) {
 };
 
 /**
- * The meshes of an FBX scene as one unwelded triangle list: positions and UVs
- * per corner, a group per model part and material, and the materials with
- * their colour, opacity and colour map (a file name beside the model, or
- * bytes embedded in the file). Each part is placed by its model transforms.
+ * The meshes of an FBX scene as one unwelded triangle list: positions, UVs and
+ * the file's own normals per corner, a group per model part and material, and
+ * the materials with their colour, opacity and colour map (a file name beside
+ * the model, or bytes embedded in the file), and their normal, roughness and
+ * metal maps the same way. Each part is placed by its model transforms.
  */
 Reactor3D._fbxScene = function(roots) {
     const find = (list, name) => list.find(node => node.name === name);
@@ -3222,10 +3375,12 @@ Reactor3D._fbxScene = function(roots) {
             const vertices = find(node.children, "Vertices"), indices = find(node.children, "PolygonVertexIndex");
             if (!vertices || !indices) continue;
             const uvLayer = find(node.children, "LayerElementUV"), materialLayer = find(node.children, "LayerElementMaterial");
+            const normalLayer = find(node.children, "LayerElementNormal");
             const value = (layer, key) => { const child = layer && find(layer.children, key); return child ? child.props[0] : null; };
             geometries.set(id, {
                 vertices: vertices.props[0], indices: indices.props[0],
                 uv: uvLayer ? { values: value(uvLayer, "UV"), index: value(uvLayer, "UVIndex"), mapping: value(uvLayer, "MappingInformationType"), reference: value(uvLayer, "ReferenceInformationType") } : null,
+                normal: normalLayer ? { values: value(normalLayer, "Normals"), index: value(normalLayer, "NormalsIndex"), mapping: value(normalLayer, "MappingInformationType"), reference: value(normalLayer, "ReferenceInformationType") } : null,
                 material: materialLayer ? { values: value(materialLayer, "Materials"), mapping: value(materialLayer, "MappingInformationType") } : null
             });
         } else if (node.name === "Model") models.set(id, { id, name, props: properties(node), parent: null, geometry: null, materials: [] });
@@ -3233,7 +3388,7 @@ Reactor3D._fbxScene = function(roots) {
             const props = properties(node);
             const color = props.DiffuseColor || props.Diffuse || [0.8, 0.8, 0.8];
             const opacity = props.Opacity ? Number(props.Opacity[0]) : props.TransparencyFactor ? 1 - Number(props.TransparencyFactor[0]) : 1;
-            materials.set(id, { id, name, color: [Number(color[0]), Number(color[1]), Number(color[2])], opacity: Number.isFinite(opacity) ? Math.max(0, Math.min(1, opacity)) : 1, texture: "", alpha: "", embedded: null });
+            materials.set(id, { id, name, color: [Number(color[0]), Number(color[1]), Number(color[2])], opacity: Number.isFinite(opacity) ? Math.max(0, Math.min(1, opacity)) : 1, texture: "", alpha: "", embedded: null, normal: null, roughness: null, metalness: null });
         } else if (node.name === "Texture") {
             const file = value => value ? String(value).replace(/\\/g, "/").replace(/^.*\//, "") : "";
             const relative = find(node.children, "RelativeFilename"), absolute = find(node.children, "FileName");
@@ -3253,11 +3408,31 @@ Reactor3D._fbxScene = function(roots) {
             else if (videos.has(child) && textures.has(parent)) textures.get(parent).video = child;
         } else if (kind === "OP" && textures.has(child) && materials.has(parent)) {
             const property = String(c.props[3] || ""), material = materials.get(parent), texture = textures.get(child);
-            if (/^(DiffuseColor|Diffuse|BaseColor|Maya\|baseColor|3dsMax\|base_color_map)$/i.test(property) || !material.texture && /Color/i.test(property)) material.texture = texture.file;
+            if (/^(DiffuseColor|Diffuse|BaseColor|Maya\|baseColor|3dsMax\|base_color_map)$/i.test(property) || !material.texture && /Color/i.test(property)) {
+                material.texture = texture.file;
+                material.textureId = child;
+            }
             if (/Transparen|Opacity|alpha/i.test(property)) material.alpha = texture.file;
-            const video = texture.video && videos.get(texture.video);
-            if (video && video.content && !material.embedded && material.texture === texture.file) material.embedded = video.content;
+            // Blender writes a Principled material's maps to these slots (roughness to ShininessExponent, metal to ReflectionFactor); Maya and 3ds Max name their own.
+            if (/^(NormalMap|Maya\|normalCamera)$/i.test(property)) material.normal = child;
+            if (/^(ShininessExponent|Roughness|Maya\|specularRoughness|3dsMax\|Parameters\|roughness_map)$/i.test(property)) material.roughness = child;
+            if (/^(ReflectionFactor|Metalness|Maya\|metalness|3dsMax\|Parameters\|metalness_map)$/i.test(property)) material.metalness = child;
         }
+    }
+    // Embedded pictures, once every link is read: exporters list a picture's link to its texture before or after the texture's link to its material.
+    const embeddedOf = textureId => {
+        const texture = textureId && textures.get(textureId);
+        const video = texture && texture.video && videos.get(texture.video);
+        return video && video.content ? video.content : null;
+    };
+    const mapOf = textureId => {
+        const texture = textureId && textures.get(textureId), embedded = embeddedOf(textureId);
+        return texture && (texture.file || embedded) ? { file: texture.file, embedded } : null;
+    };
+    for (const material of materials.values()) {
+        const embedded = embeddedOf(material.textureId);
+        if (embedded) material.embedded = embedded;
+        for (const key of ["normal", "roughness", "metalness"]) material[key] = mapOf(material[key]);
     }
     // A model's place in the world: its parents' transforms, then translation, pre-rotation, rotation and scaling; geometric transforms move only its own mesh.
     const hasThree = typeof THREE !== "undefined";
@@ -3298,18 +3473,29 @@ Reactor3D._fbxScene = function(roots) {
         const key = material ? material.id : "";
         if (!materialIndex.has(key)) {
             materialIndex.set(key, materialList.length);
-            materialList.push(material ? { name: material.name, color: material.color, opacity: material.opacity, texture: material.texture, alpha: material.alpha, embedded: material.embedded } : { name: "", color: [0.53, 0.53, 0.53], opacity: 1, texture: "", alpha: "", embedded: null });
+            materialList.push(material ? { name: material.name, color: material.color, opacity: material.opacity, texture: material.texture, alpha: material.alpha, embedded: material.embedded, normal: material.normal, roughness: material.roughness, metalness: material.metalness } : { name: "", color: [0.53, 0.53, 0.53], opacity: 1, texture: "", alpha: "", embedded: null });
         }
         return materialIndex.get(key);
     };
-    let anyUv = false;
+    // Normals are kept only when every part carries them; otherwise the template works them out from the faces.
+    let anyUv = false, allNormals = true;
     const point = hasThree ? new THREE.Vector3() : null;
     for (const model of models.values()) {
         const g = model.geometry && geometries.get(model.geometry);
         if (!g) continue;
         const transform = hasThree ? (up ? up.clone().multiply(world(model)) : world(model)).multiply(geometric(model)) : null;
+        const turn = transform ? new THREE.Matrix3().getNormalMatrix(transform) : null;
         const uv = g.uv && g.uv.values && g.uv.values.length ? g.uv : null;
         if (uv) anyUv = true;
+        const normal = g.normal && g.normal.values && g.normal.values.length ? g.normal : null;
+        if (!normal) allNormals = false;
+        // A corner's normal: per corner (ByPolygonVertex), per vertex (ByVertice), per polygon or one for all, directly or through the layer's index.
+        const normalAt = (corner, vertex, polygon) => {
+            const mapping = normal.mapping || "ByPolygonVertex", byIndex = normal.reference === "IndexToDirect" && normal.index && normal.index.length;
+            let i = mapping === "ByPolygonVertex" ? corner : mapping === "ByPolygon" ? polygon : mapping === "AllSame" ? 0 : vertex;
+            if (byIndex) i = normal.index[i];
+            return [Number(normal.values[i * 3]) || 0, Number(normal.values[i * 3 + 1]) || 0, Number(normal.values[i * 3 + 2]) || 0];
+        };
         const uvAt = (corner, vertex) => {
             if (!uv) return [0, 0];
             const mapping = uv.mapping || "ByPolygonVertex", byIndex = uv.reference === "IndexToDirect" && uv.index && uv.index.length;
@@ -3332,7 +3518,7 @@ Reactor3D._fbxScene = function(roots) {
             if (!end) continue;
             const index = materialFor(materialAt(polygon));
             let run = runs.get(index);
-            if (!run) { run = { name: model.name, material: index, positions: [], uvs: [] }; runs.set(index, run); groups.push(run); }
+            if (!run) { run = { name: model.name, material: index, positions: [], uvs: [], normals: [] }; runs.set(index, run); groups.push(run); }
             for (let t = 1; t + 1 < poly.length; t++) {
                 for (const c of [poly[0], poly[t], poly[t + 1]]) {
                     let x = g.vertices[c.vertex * 3] || 0, y = g.vertices[c.vertex * 3 + 1] || 0, z = g.vertices[c.vertex * 3 + 2] || 0;
@@ -3340,6 +3526,11 @@ Reactor3D._fbxScene = function(roots) {
                     run.positions.push(x, y, z);
                     const st = uvAt(c.corner, c.vertex);
                     run.uvs.push(st[0], st[1]);
+                    if (normal) {
+                        const n = normalAt(c.corner, c.vertex, polygon);
+                        if (turn) { point.set(n[0], n[1], n[2]).applyMatrix3(turn).normalize(); n[0] = point.x; n[1] = point.y; n[2] = point.z; }
+                        run.normals.push(n[0], n[1], n[2]);
+                    }
                 }
             }
             poly = [];
@@ -3349,19 +3540,22 @@ Reactor3D._fbxScene = function(roots) {
     const total = groups.reduce((sum, run) => sum + run.positions.length, 0);
     if (total < 9) throw new Error("FBX has no polygons");
     const positions = new Float32Array(total), uvs = new Float32Array(total / 3 * 2);
+    const normals = allNormals ? new Float32Array(total) : null;
     let cursor = 0;
     for (const run of groups) {
         positions.set(run.positions, cursor);
         uvs.set(run.uvs, cursor / 3 * 2);
+        if (normals) normals.set(run.normals, cursor);
         run.start = cursor / 3;
         run.count = run.positions.length / 3;
         cursor += run.positions.length;
         delete run.positions;
         delete run.uvs;
+        delete run.normals;
     }
     const indices = new Uint32Array(total / 3);
     for (let i = 0; i < indices.length; i++) indices[i] = i;
-    return { positions, uvs: anyUv ? uvs : null, indices, groups, materials: materialList };
+    return { positions, uvs: anyUv ? uvs : null, normals, indices, groups, materials: materialList };
 };
 
 /**
@@ -3388,7 +3582,15 @@ Reactor3D.modelCost = function(buffer, ext, textureFile) {
         }
         cost.animated = cost.animations > 0;
         const named = new Set();
-        for (const material of mesh.materials) for (const name of [material.texture, material.alpha]) if (name && !named.has(name)) { named.add(name); cost.images.push({ name, bytes: 0, width: 0, height: 0, embedded: !!material.embedded && name === material.texture }); }
+        for (const material of mesh.materials) {
+            // An embedded picture carries its bytes (`data`), for the caller to size as it sizes one on disk.
+            const add = (name, data) => { if (!name || named.has(name)) return; named.add(name); cost.images.push({ name, bytes: 0, width: 0, height: 0, embedded: !!data, data: data || null }); };
+            add(material.texture, material.embedded);
+            if (material.alpha !== material.texture) add(material.alpha, null);
+            // The normal, roughness and metal maps are drawn only beside a colour map (buildMeshTemplate).
+            if (!material.texture && !material.embedded) continue;
+            for (const map of [material.normal, material.roughness, material.metalness]) if (map) add(map.file, map.embedded);
+        }
         return cost;
     }
     const mesh = this.readModel(bytes, kind, "", "");
@@ -3488,35 +3690,92 @@ Reactor3D.buildMeshTemplate = function(mesh, baseUrl, textureFile) {
         const Index = max > 65535 ? Uint32Array : Uint16Array;
         geometry.setIndex(new THREE.BufferAttribute(new Index(mesh.indices), 1));
     }
-    geometry.computeVertexNormals();
+    // The file's own normals where it carries them (FBX): worked out from the faces they would be flat on every triangle.
+    const ownNormals = !!(mesh.normals && mesh.normals.length === mesh.positions.length);
+    if (ownNormals) geometry.setAttribute("normal", new THREE.BufferAttribute(mesh.normals, 3));
+    else geometry.computeVertexNormals();
     // A colour map from the model's textures/ folder, when the format
     // carries UVs and the sidecar names one — chosen by the picker, since
     // these formats do not embed their images the way GLB does. Image-based
     // loading works from both the editor's file:// base and the game's
     // relative one, where fetch would not.
     const textures = [];
-    const loadMap = (file, embedded) => {
+    const canLoad = (file, embedded) => !!(mesh.uvs && (file || embedded) && (baseUrl || /^(?:blob:|data:)/i.test(file || "") || embedded));
+    // A picture by its bytes inside the file, else by name in the model's textures/ folder or beside it; done(null) when none loads.
+    const loadImage = (file, embedded, done) => {
         const direct = /^(?:blob:|data:)/i.test(file || "");
-        if (!mesh.uvs || !(file || embedded) || !(baseUrl || direct || embedded)) return null;
-        const map = new THREE.Texture();
-        map.userData.rrModelTexture = true;
-        if (THREE.SRGBColorSpace) map.colorSpace = THREE.SRGBColorSpace;
         const candidates = embedded && typeof URL !== "undefined" && typeof Blob !== "undefined" ? [URL.createObjectURL(new Blob([embedded]))]
-            : direct ? [file] : [
-                baseUrl.replace(/\/source\/$/, "/textures/") + file,
-                baseUrl + file
-            ];
+            : direct ? [file] : Reactor3D.pictureUrls(baseUrl, file);
         const tryAt = index => {
-            if (index >= candidates.length) return;
+            if (index >= candidates.length) { done(null); return; }
             const img = new Image();
-            img.onload = () => {
-                map.image = img;
-                map.needsUpdate = true;
-            };
+            img.onload = () => done(img);
             img.onerror = () => tryAt(index + 1);
             img.src = candidates[index];
         };
         tryAt(0);
+    };
+    // `linear`: a data picture (normals, roughness), read as numbers, not colour.
+    const loadMap = (file, embedded, linear) => {
+        if (!canLoad(file, embedded)) return null;
+        const map = new THREE.Texture();
+        map.userData.rrModelTexture = true;
+        if (linear) map.colorSpace = THREE.NoColorSpace || "";
+        else if (THREE.SRGBColorSpace) map.colorSpace = THREE.SRGBColorSpace;
+        loadImage(file, embedded, img => {
+            if (!img) return;
+            map.image = img;
+            map.needsUpdate = true;
+        });
+        textures.push(map);
+        return map;
+    };
+    // Roughness and metal as the lighting reads a GLB's (Reactor3D.injectShine): one picture, roughness in green and metal in
+    // blue. A file gives them as two grey pictures; a missing one leaves its channel full, which changes nothing.
+    const loadSurfaceMap = (roughness, metalness) => {
+        const parts = [roughness, metalness].map(def => def && canLoad(def.file, def.embedded) ? def : null);
+        if (!parts[0] && !parts[1]) return null;
+        if (typeof document === "undefined") return null;
+        const map = new THREE.Texture();
+        map.userData.rrModelTexture = true;
+        map.colorSpace = THREE.NoColorSpace || "";
+        const images = [null, null];
+        let waiting = parts.filter(Boolean).length;
+        const pack = () => {
+            const width = Math.max(1, ...images.map(img => img ? img.naturalWidth || img.width : 0));
+            const height = Math.max(1, ...images.map(img => img ? img.naturalHeight || img.height : 0));
+            const canvas = document.createElement("canvas");
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext("2d");
+            const layer = document.createElement("canvas");
+            layer.width = width;
+            layer.height = height;
+            const layerCtx = layer.getContext("2d");
+            // Each grey picture kept in its own channel (multiplied by pure green or blue), the two added together.
+            for (const [i, tint] of [[0, "#00ff00"], [1, "#0000ff"]]) {
+                const target = i === 0 ? ctx : layerCtx;
+                target.globalCompositeOperation = "source-over";
+                if (images[i]) {
+                    target.drawImage(images[i], 0, 0, width, height);
+                    target.globalCompositeOperation = "multiply";
+                }
+                target.fillStyle = tint;
+                target.fillRect(0, 0, width, height);
+            }
+            ctx.globalCompositeOperation = "lighter";
+            ctx.drawImage(layer, 0, 0);
+            layer.width = layer.height = 0;
+            map.image = canvas;
+            map.needsUpdate = true;
+        };
+        parts.forEach((def, i) => {
+            if (!def) return;
+            loadImage(def.file, def.embedded, img => {
+                images[i] = img;
+                if (--waiting === 0) pack();
+            });
+        });
         textures.push(map);
         return map;
     };
@@ -3529,18 +3788,33 @@ Reactor3D.buildMeshTemplate = function(mesh, baseUrl, textureFile) {
     const makeMaterial = def => {
         const map = loadMap(def && (def.texture || def.embedded) ? def.texture : anyOwnTexture ? "" : textureFile, def && def.embedded);
         const color = def && !map && def.color ? new THREE.Color(def.color[0], def.color[1], def.color[2]) : null;
+        // Both sides: these formats cannot say a surface is one-sided as a GLB can, and a single sheet (a coat's
+        // inside, a cape, a leaf) seen from behind would be missing, where the tool it was made in showed it.
         const material = new THREE.MeshBasicMaterial(map
-            ? { color: 0xffffff, map, side: THREE.FrontSide, fog: false }
-            : { color: color || 0x888888, side: THREE.FrontSide, fog: false });
+            ? { color: 0xffffff, map, side: THREE.DoubleSide, fog: false }
+            : { color: color || 0x888888, side: THREE.DoubleSide, fog: false });
         Reactor3D.litMaterial(material);
         material.__reactorModel = true;
+        // Its normal map and its roughness and metal, read on the colour map's coordinates as a GLB's are: they need the colour map beside them.
+        if (map && def && def.normal) {
+            const normal = loadMap(def.normal.file, def.normal.embedded, true);
+            if (normal) {
+                material.userData.rrNormalMap = normal;
+                material.userData.rrNormalScale = new THREE.Vector2(1, 1);
+            }
+        }
+        if (map && def && (def.roughness || def.metalness)) {
+            const surface = loadSurfaceMap(def.roughness, def.metalness);
+            if (surface) material.userData.rrSurfaceMap = surface;
+        }
         if (def && (def.alpha || def.opacity < 1)) {
             // Its own colour map's alpha cuts it out; a separate alpha picture is read as an alpha map.
-            if (def.alpha && def.alpha !== def.texture) material.alphaMap = loadMap(def.alpha, null);
+            if (def.alpha && def.alpha !== def.texture) material.alphaMap = loadMap(def.alpha, null, false);
             material.transparent = true;
             material.opacity = def.opacity < 1 ? def.opacity : 1;
             material.alphaTest = def.alpha ? 0.02 : 0;
             material.depthWrite = false;
+            material.forceSinglePass = true;
         }
         return material;
     };
@@ -3573,7 +3847,8 @@ Reactor3D.buildMeshTemplate = function(mesh, baseUrl, textureFile) {
             if (geometry.getAttribute("uv")) part.setAttribute("uv", geometry.getAttribute("uv"));
             const Index = ids.reduce((h, v) => v > h ? v : h, 0) > 65535 ? Uint32Array : Uint16Array;
             part.setIndex(new THREE.BufferAttribute(new Index(ids), 1));
-            part.computeVertexNormals();
+            if (ownNormals) part.setAttribute("normal", geometry.getAttribute("normal"));
+            else part.computeVertexNormals();
             const bounds = new THREE.Box3();
             const point = new THREE.Vector3();
             for (const id of ids) {
@@ -4022,9 +4297,9 @@ Reactor3D._loadGlbTexture = function(json, bin, texInfo, baseUrl, textures, bitm
         return embedded;
     }
     const candidates = [primary];
-    if (image.uri && baseUrl && /\/source\/$/.test(baseUrl)) {
+    if (image.uri && baseUrl) {
         const name = String(image.uri).replace(/\\/g, "/").split("/").pop();
-        candidates.push(baseUrl.replace(/\/source\/$/, "/textures/") + name);
+        for (const url of Reactor3D.pictureUrls(baseUrl, name)) if (candidates.indexOf(url) < 0) candidates.push(url);
     }
     const tryAt = index => {
         if (index >= candidates.length) return;
@@ -5939,9 +6214,9 @@ Reactor3D.whenMotionLibrary = function(json) {
 Reactor3D.LIBRARY_BONE_NAMES = {
     Hips: "Hips", Spine: "Spine", Chest: "Spine2", Neck: "Neck", Head: "Head",
     LeftUpperArm: "LeftArm", LeftLowerArm: "LeftForeArm", LeftHand: "LeftHand",
-    LeftUpperLeg: "LeftUpLeg", LeftLowerLeg: "LeftLeg", LeftFoot: "LeftFoot",
+    LeftUpperLeg: "LeftUpLeg", LeftLowerLeg: "LeftLeg", LeftFoot: "LeftFoot", LeftToes: "LeftToeBase",
     RightUpperArm: "RightArm", RightLowerArm: "RightForeArm", RightHand: "RightHand",
-    RightUpperLeg: "RightUpLeg", RightLowerLeg: "RightLeg", RightFoot: "RightFoot"
+    RightUpperLeg: "RightUpLeg", RightLowerLeg: "RightLeg", RightFoot: "RightFoot", RightToes: "RightToeBase"
 };
 
 /** The start of a library motion's clip name: no movement state reads it as its own (clipStateOf). */
@@ -6876,12 +7151,15 @@ Reactor3D.readModelRig = function(json) {
         if (!indices || !values || indices.length < count * 4 || values.length < count * 4) continue;
         weights[meshIndex] = { count, indices, weights: values };
     }
-    return {
+    const rig = {
         template: typeof raw.template === "string" ? raw.template : "humanoid",
         markers,
         bones,
         weights
     };
+    const cloth = this.ClothChains.read(raw.cloth, bones);
+    if (cloth) rig.cloth = cloth;
+    return rig;
 };
 
 /**
@@ -9386,6 +9664,9 @@ Reactor3D.applyModelRig = function(root, rig) {
     // agree on world space no matter how either is parented.
     for (const bone of rootBones) root.add(bone);
     root.updateMatrixWorld(true);
+    // Long clothing's chains (a coat's tails, a skirt) swing after each frame's animation (ClothChains.step).
+    const cloth = rig.cloth ? this.ClothChains.read(rig.cloth, rig.bones) : null;
+    if (cloth) root.userData.rrCloth = cloth;
     this.attachRigHands(root, rig, bones);
     // The finger joints the hands gained follow the rig's own bones in the skeleton.
     const fingerJoints = this.rigFingerJoints(root), fingerHands = new Map();
@@ -10124,12 +10405,28 @@ Reactor3D.moveTriggerActive = function(trigger, state) {
  */
 Reactor3D.rulesForPlacement = function(rules, animation, repeat) {
     if (!animation || !Array.isArray(rules)) return rules;
+    // A placement's Repeat on a pose authored to stay at its end: a staying pose never ends, so it was played once and
+    // never again (owner, 2026-12-06: the Reactor room's monitor arms, Repeat ticked, extended once). It plays forward
+    // to where it stays, then the same way back at the same speed, and again (`pingPong`).
     return rules.map(rule => rule && rule.name === animation
-        ? Object.assign({}, rule, { trigger: "action", repeat: !!repeat || rule.repeat })
+        ? Object.assign({}, rule, { trigger: "action", repeat: !!repeat || rule.repeat }, repeat && rule.stay && rule.type === "pose" ? { pingPong: true } : null)
         : rule);
 };
 
+/** Where a keyed pose's motion ends on its timeline (its last key's place, 0..1): a staying pose holds from there. */
+Reactor3D.lastKeyAt = function(rule) {
+    let at = 0;
+    for (const key of rule && rule.keys || []) if (key && Number(key.at) > at) at = Number(key.at);
+    return Math.min(1, at);
+};
+
 Reactor3D.modelRuleDuration = function(rule, clips) {
+    // A staying pose repeated (`rulesForPlacement`): out to where it stays and back the same way, at the same speed.
+    if (rule.type === "pose" && rule.pingPong) {
+        return rule.keys && rule.keys.length
+            ? Math.max(2, Math.round(2 * rule.period * 2 * rule.cycles * this.lastKeyAt(rule)))
+            : rule.period * 2;
+    }
     if (rule.type === "clip") {
         const clip = Reactor3D.resolveLibraryMotion((clips || []).find(c => c.name === rule.clip));
         return clip ? Math.max(1, Math.round(clip.duration * 60 / (rule.rate || 1))) : 60;
@@ -10210,7 +10507,8 @@ Reactor3D.sampleModelKeys = function(rule, p) {
     // A key at 0 replaces the rest stop rather than sitting on top of it.
     if (stops.length > 1 && stops[1].at <= 0) stops.shift();
     const last = stops[stops.length - 1];
-    if (last.at < 1) stops.push({ at: 1, rotate: REST, move: REST, resize: ONE });
+    // (As _sampleModelKeysInto: a motion that stays holds its last key past it.)
+    if (last.at < 1 && !rule.stay) stops.push({ at: 1, rotate: REST, move: REST, resize: ONE });
     const n = stops.length;
     let k = 0;
     while (k + 2 < n && p > stops[k + 1].at) k++;
@@ -10313,7 +10611,8 @@ Reactor3D._sampleModelKeysInto = function(rule, p, out) {
     // A key at 0 replaces the rest stop rather than sitting on top of it.
     line.lead = keys.length > 0 && keys[0].at <= 0 ? 0 : 1;
     const last = keyStop(line, line.lead + line.count - 1);
-    const n = line.lead + line.count + (last.at < 1 ? 1 : 0);
+    // Time after the last key goes back to rest, unless the motion stays in its last pose (`stay`): then it holds it.
+    const n = line.lead + line.count + (last.at < 1 && !rule.stay ? 1 : 0);
     line.n = n;
     let k = 0;
     while (k + 2 < n && p > keyStop(line, k + 1).at) k++;
@@ -10650,8 +10949,11 @@ Reactor3D.applyModelAnimation = function(binding, rules, state) {
                 binding.angles[i] = 0;
                 if (state.action && state.action.name === rule.name) {
                     const t = state.frame - state.action.frame;
+                    // A staying pose repeated: forward to its last key, then back along the same path as fast.
+                    const ends = rule.pingPong ? duration * Reactor3D.lastKeyAt(rule) : 0;
+                    if (rule.pingPong && ends > 0) { const u = t % (2 * ends); progress = (u < ends ? u : 2 * ends - u) / duration; }
                     // A zero-frame pose is there the frame its action starts.
-                    if (rule.instant) progress = 1;
+                    else if (rule.instant) progress = 1;
                     else if (t < duration) progress = t / duration;
                     else if (rule.stay) progress = 1;
                     else if (t < duration + Reactor3D.POSE_SETTLE_FRAMES && Reactor3D.poseSettles(rule)) {
@@ -11147,6 +11449,512 @@ Reactor3D.applyModelAnimation = function(binding, rules, state) {
         entry.mesh.position.copy(outPos);
         animSetQuaternion(entry, outQuat);
         entry.mesh.scale.copy(outScale);
+    }
+    // Long clothing swings from where the body's motion left it.
+    if (binding.cloth !== null && this.ClothChains.specOf(binding)) this.ClothChains.step(binding, state);
+};
+
+/**
+ * Long clothing (owner, 2026-12-05: Carol's coat): a coat's tails, a skirt or a robe hang from the hips as chains of
+ * bones (`rig.cloth`, made by the rig in Database › 3D Models: ModelRigger.clothChains), and here each frame they
+ * swing like cloth: each joint keeps its momentum, falls, is blown by the map's wind (Reactor3D.currentWind, the
+ * foliage's), is drawn back toward where the body's motion would carry it (stiffer near the waist), keeps its length,
+ * and is pushed out of the legs (capsules round the leg bones, with the radius the rig measured). The bones are then
+ * turned to lie along the joints. Every vector is the binding's own and reused: a walking character allocates nothing.
+ */
+Reactor3D.ClothChains = {
+    /** Stiffness at the waist and at the hem (a share of the way back to the body's pose each 60th of a second), damping. */
+    STIFF_TOP: 0.22, STIFF_HEM: 0.05, DAMPING: 0.9, ITERATIONS: 4,
+    /**
+     * Every vertex of the clothing kept out of the body as it is drawn, not only the chains' joints (owner, 2026-12-05:
+     * the coat still passed through the hips in some poses): the vertex shader pushes it out of each collider after
+     * skinning, by as much of it as the chains move (`rrCloth`), so the seam at the waist stays where it is.
+     */
+    VERTEX_PUSH: true, MAX_CAPSULES: 12, SKIN_GAP: 1.08, KEEP_REST_GAP: true, WATER_KEEP: 0.35, LEG_FOLLOW: 0.3, LEG_FOLLOW_WATER: 0.8, 
+
+    /** A saved `cloth` block checked against the rig's bones; null when it names none of them. */
+    read(raw, bones) {
+        if (!raw || typeof raw !== "object" || !Array.isArray(raw.chains)) return null;
+        const names = new Set((bones || []).map(bone => bone.name));
+        const vec = list => (Array.isArray(list) && list.length === 3 && list.every(Number.isFinite) ? list.slice() : null);
+        const headOf = name => { const bone = (bones || []).find(entry => entry.name === name); return bone ? vec(bone.head) : null; };
+        const chains = raw.chains.map(chain => {
+            const list = chain && Array.isArray(chain.bones) ? chain.bones.filter(name => names.has(name)) : [];
+            const tip = vec(chain && chain.tip), last = list.length ? headOf(list[list.length - 1]) : null;
+            return list.length && list.length === chain.bones.length && tip && last ? { bones: list, tip, lastHead: last } : null;
+        }).filter(Boolean);
+        if (!chains.length) return null;
+        const colliders = (Array.isArray(raw.colliders) ? raw.colliders : []).filter(c => c && names.has(c.bone) && names.has(c.to) && Number(c.radius) > 0)
+            .map(c => ({ bone: c.bone, to: c.to, radius: Number(c.radius) }));
+        const height = Number(raw.height) > 0 ? Number(raw.height) : 1;
+        return { chains, colliders, height, stiffness: Number.isFinite(Number(raw.stiffness)) ? Math.max(0, Math.min(1, Number(raw.stiffness))) : 0.5 };
+    },
+
+    /** Whether a far body's clothing takes one step a sample (`step`, `state.far`). False: as many as the frames between, up to 6. */
+    FAR_ONE_STEP: true,
+
+    /** The rig's cloth on the model (applyModelRig puts it on the model; the binding animates the group inside it). */
+    specOf(binding) {
+        const root = binding && binding.root;
+        return root ? (root.userData.rrCloth || (root.parent && root.parent.userData.rrCloth) || null) : null;
+    },
+
+    /** The binding's chains as nodes and their rest lengths, found once. */
+    _setUp(binding, spec) {
+        const nodes = new Map();
+        binding.root.traverse(node => { if (node.isBone || (node.userData && node.userData.__reactorRigBone)) nodes.set(node.name, node); });
+        const V = () => new THREE.Vector3();
+        const chains = spec.chains.map(chain => {
+            const bones = chain.bones.map(name => nodes.get(name));
+            if (bones.some(bone => !bone)) return null;
+            // The tip in the last bone's own frame (the rig's bones rest unturned, at their heads).
+            const last = chain.bones.length - 1;
+            const tipLocal = new THREE.Vector3().fromArray(chain.tip).sub(new THREE.Vector3().fromArray(chain.lastHead));
+            return { bones, last, tipLocal, points: bones.map(V).concat([V()]), prev: bones.map(V).concat([V()]), target: bones.map(V).concat([V()]), lengths: [], ready: false };
+        }).filter(Boolean);
+        const colliders = spec.colliders.map(c => ({ a: nodes.get(c.bone), b: nodes.get(c.to), radius: c.radius })).filter(c => c.a && c.b);
+        return { spec, chains, colliders, frame: null, scratch: { a: V(), b: V(), c: V(), d: V(), q: new THREE.Quaternion(), p: new THREE.Quaternion(), w: new THREE.Quaternion(), s: V() } };
+    },
+
+    /**
+     * A joint out of the legs and the hips by the gap it hangs at, and the middle of its link above it too: two joints
+     * either side of a leg would otherwise let the clothing between them through it.
+     */
+    _collide(chain, j, sim, offLine, a, c, d) {
+        const point = chain.points[j], above = chain.points[j - 1];
+        // The floor under the character (its model's own ground): clothing lies on it, not through it.
+        if (!sim.water && point.y < sim.ground) point.y = sim.ground;
+        sim.colliders.forEach((collider, k) => {
+            const reach = chain.clearance[j][k];
+            let at = offLine(point, collider);
+            if (at < reach) {
+                a.subVectors(point, d);
+                if (at > 1e-6) a.divideScalar(at); else a.set(0, 0, 1);
+                const out = this._outward(point, sim);
+                if (out && a.dot(out) < -0.1 && at < collider.radius * sim.scale) {
+                    // The limb has come out through the clothing: the clothing goes over it, on its outer side.
+                    point.copy(d).addScaledVector(out, reach);
+                } else {
+                    this._lift(a, point, sim);
+                    point.addScaledVector(a, (reach - at) / Math.max(0.35, a.dot(c.subVectors(point, d).normalize())));
+                }
+            }
+            // The link's middle: moved out, it carries the lower joint by twice as much (the upper one is the chain's own).
+            c.addVectors(point, above).multiplyScalar(0.5);
+            const inner = Math.min(reach, chain.clearance[j - 1][k]);
+            at = offLine(c, collider);
+            if (at < inner) {
+                a.subVectors(c, d);
+                const push = inner - at;
+                point.addScaledVector(at > 1e-6 ? a.divideScalar(at) : a.set(0, 0, 1), push * 2);
+            }
+        });
+    },
+
+    /**
+     * The clothing's meshes made ready for the push: each vertex's share moved by the chains (an attribute, worked out
+     * once per geometry from its skin), and its materials' shader given the colliders (uniforms, set each frame).
+     */
+    _dress(binding, sim) {
+        sim.meshes = [];
+        binding.root.traverse(node => {
+            if (!node.isSkinnedMesh || !node.geometry || !node.skeleton) return;
+            const geometry = node.geometry, cloth = node.skeleton.bones.map(bone => /^Cloth\d+_\d+$/.test(bone.name));
+            if (!cloth.some(Boolean)) return;
+            if (!geometry.getAttribute("rrCloth")) {
+                const index = geometry.getAttribute("skinIndex"), weight = geometry.getAttribute("skinWeight");
+                if (!index || !weight) return;
+                const share = new Float32Array(index.count);
+                for (let v = 0; v < index.count; v++) {
+                    let sum = 0;
+                    for (let k = 0; k < 4; k++) if (cloth[index.getComponent(v, k)]) sum += weight.getComponent(v, k);
+                    share[v] = Math.min(1, sum);
+                }
+                geometry.setAttribute("rrCloth", new THREE.BufferAttribute(share, 1));
+            }
+            // How far each vertex hangs from the body at rest (the nearest collider, the skeleton as it was bound), in
+            // the mesh's own units: in any pose it is kept at least that far, so the clothing keeps its own shape over
+            // the seat and the thighs whatever their width (owner, 2026-12-05: the hips still came through the coat).
+            if (!geometry.getAttribute("rrClear") && sim.colliders.length) {
+                const position = geometry.getAttribute("position"), share = geometry.getAttribute("rrCloth");
+                const restOf = bone => {
+                    const at = node.skeleton.bones.indexOf(bone);
+                    return at >= 0 ? new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().copy(node.skeleton.boneInverses[at]).invert()) : null;
+                };
+                const segments = sim.colliders.map(collider => [restOf(collider.a), restOf(collider.b)]).filter(([a, b]) => a && b);
+                const units = new THREE.Vector3().setFromMatrixScale(node.bindMatrix).y || 1;
+                const clear = new Float32Array(position.count), point = new THREE.Vector3(), line = new THREE.Vector3(), near = new THREE.Vector3();
+                for (let v = 0; v < position.count; v++) {
+                    if (share.getX(v) <= 0.001) continue;
+                    point.fromBufferAttribute(position, v).applyMatrix4(node.bindMatrix);
+                    let best = Infinity;
+                    for (const [a, b] of segments) {
+                        line.subVectors(b, a);
+                        const t = Math.max(0, Math.min(1, near.subVectors(point, a).dot(line) / (line.lengthSq() || 1e-9)));
+                        best = Math.min(best, point.distanceTo(near.copy(a).addScaledVector(line, t)));
+                    }
+                    clear[v] = Number.isFinite(best) ? best / units : 0;
+                }
+                geometry.setAttribute("rrClear", new THREE.BufferAttribute(clear, 1));
+            }
+            // Whether a vertex's surface has a second layer just inside it (a coat and its lining, about a fiftieth of
+            // the height apart, facing the other way): there, only the front of each layer is drawn, so the lining
+            // never shows through the outside where a pose brings the layers together (owner, 2026-12-05: "inner parts
+            // of the jacket showing up on the outside"). A single sheet (a cape, Fleagus's coat) keeps both sides.
+            if (!geometry.getAttribute("rrLayer")) {
+                const position = geometry.getAttribute("position"), normal = geometry.getAttribute("normal");
+                const layer = new Float32Array(position.count);
+                if (normal) {
+                    const units = new THREE.Vector3().setFromMatrixScale(node.bindMatrix).y || 1;
+                    const gap = (sim.spec.height || 1) * 0.02 * units, cells = new Map();
+                    const at = new THREE.Vector3(), other = new THREE.Vector3(), n = new THREE.Vector3(), m = new THREE.Vector3();
+                    const turn = new THREE.Matrix3().getNormalMatrix(node.bindMatrix);
+                    const seat = new Float32Array(position.count * 3), face = new Float32Array(position.count * 3);
+                    for (let v = 0; v < position.count; v++) {
+                        at.fromBufferAttribute(position, v).applyMatrix4(node.bindMatrix);
+                        n.fromBufferAttribute(normal, v).applyMatrix3(turn).normalize();
+                        seat.set([at.x, at.y, at.z], v * 3); face.set([n.x, n.y, n.z], v * 3);
+                        const k = Math.floor(at.x / gap) + "," + Math.floor(at.y / gap) + "," + Math.floor(at.z / gap);
+                        (cells.get(k) || cells.set(k, []).get(k)).push(v);
+                    }
+                    for (let v = 0; v < position.count; v++) {
+                        at.fromArray(seat, v * 3); n.fromArray(face, v * 3);
+                        const x = Math.floor(at.x / gap), y = Math.floor(at.y / gap), z = Math.floor(at.z / gap);
+                        search: for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
+                            for (const u of cells.get((x + dx) + "," + (y + dy) + "," + (z + dz)) || []) {
+                                if (u === v) continue;
+                                other.fromArray(seat, u * 3).sub(at);
+                                const far = other.length();
+                                // Facing the other way, a little behind this face (not the same point on a seam).
+                                if (far > gap * 0.05 && far < gap && m.fromArray(face, u * 3).dot(n) < -0.5 && other.dot(n) < -far * 0.5) { layer[v] = 1; break search; }
+                            }
+                        }
+                    }
+                }
+                geometry.setAttribute("rrLayer", new THREE.BufferAttribute(layer, 1));
+            }
+            // How deep each vertex of the body lies under the clothing at rest: out from it along its own normal, the
+            // nearest clothing within an eighth of the height (0 where nothing covers it: the front of the hips under an
+            // open coat, a hand). It is drawn that much deeper, so clothing that a limb has come through draws over the
+            // limb (owner, 2026-12-05: "paint the jacket over the top of it"), and nothing uncovered ever hides.
+            if (!geometry.getAttribute("rrCover")) {
+                const position = geometry.getAttribute("position"), normal = geometry.getAttribute("normal"), share = geometry.getAttribute("rrCloth");
+                const cover = new Float32Array(position.count);
+                if (normal) {
+                    const units = new THREE.Vector3().setFromMatrixScale(node.bindMatrix).y || 1;
+                    const turn = new THREE.Matrix3().getNormalMatrix(node.bindMatrix);
+                    const reach = (sim.spec.height || 1) * 0.12 * units;
+                    // The clothing's points at rest, in cells of half that reach.
+                    const cell = reach * 0.5, cells = new Map(), key = (x, y, z) => x + "," + y + "," + z;
+                    const at = new THREE.Vector3(), dir = new THREE.Vector3(), to = new THREE.Vector3();
+                    const points = [];
+                    for (let v = 0; v < position.count; v++) {
+                        if (share.getX(v) < 0.5) continue;
+                        at.fromBufferAttribute(position, v).applyMatrix4(node.bindMatrix);
+                        const i = points.length / 3;
+                        points.push(at.x, at.y, at.z);
+                        const k = key(Math.floor(at.x / cell), Math.floor(at.y / cell), Math.floor(at.z / cell));
+                        (cells.get(k) || cells.set(k, []).get(k)).push(i);
+                    }
+                    for (let v = 0; v < position.count; v++) {
+                        if (share.getX(v) >= 0.3) continue;
+                        at.fromBufferAttribute(position, v).applyMatrix4(node.bindMatrix);
+                        dir.fromBufferAttribute(normal, v).applyMatrix3(turn).normalize();
+                        const cx = Math.floor(at.x / cell), cy = Math.floor(at.y / cell), cz = Math.floor(at.z / cell);
+                        let best = Infinity;
+                        for (let dx = -2; dx <= 2; dx++) for (let dy = -2; dy <= 2; dy++) for (let dz = -2; dz <= 2; dz++) {
+                            const list = cells.get(key(cx + dx, cy + dy, cz + dz));
+                            if (!list) continue;
+                            for (const i of list) {
+                                to.set(points[i * 3] - at.x, points[i * 3 + 1] - at.y, points[i * 3 + 2] - at.z);
+                                const along = to.dot(dir), far = to.length();
+                                // Out along the normal, within a narrow cone: clothing over this point, not beside it.
+                                if (along > 0 && along > far * 0.8 && far < reach && along < best) best = along;
+                            }
+                        }
+                        cover[v] = Number.isFinite(best) ? best / units : 0;
+                    }
+                    // A leg, a foot or the hips is under the clothing by at least half its own width wherever a pose takes
+                    // it (a kick of a swimmer's boot up into the coat's back): its share of those bones, times that.
+                    const index = geometry.getAttribute("skinIndex"), weight = geometry.getAttribute("skinWeight");
+                    // (A collider's width is in the model's units, as the rig made it: the mesh's own.)
+                    const width = node.skeleton.bones.map(bone => { const collider = sim.colliders.find(c => c.a === bone); return collider ? collider.radius : 0; });
+                    for (let v = 0; v < position.count; v++) {
+                        if (share.getX(v) >= 0.3) continue;
+                        let least = 0;
+                        for (let k = 0; k < 4; k++) least += weight.getComponent(v, k) * width[index.getComponent(v, k)] * 0.5;
+                        if (least > cover[v]) cover[v] = least;
+                    }
+                }
+                geometry.setAttribute("rrCover", new THREE.BufferAttribute(cover, 1));
+            }
+            const max = this.MAX_CAPSULES;
+            const uniforms = { rrClothA: { value: Array.from({ length: max }, () => new THREE.Vector4()) }, rrClothB: { value: Array.from({ length: max }, () => new THREE.Vector4()) }, rrClothCount: { value: 0 },
+                rrClothAxisP: { value: new THREE.Vector3() }, rrClothAxisU: { value: new THREE.Vector3(0, 1, 0) }, rrClothDepth: { value: 0 }, rrClothKeep: { value: 1 } };
+            for (const material of [].concat(node.material || [])) {
+                if (!material || material.userData.rrClothUniforms) continue;
+                material.userData.rrClothUniforms = uniforms;
+                const compile = material.onBeforeCompile, key = material.customProgramCacheKey;
+                material.onBeforeCompile = function(shader, renderer) {
+                    if (compile) compile.call(this, shader, renderer);
+                    Object.assign(shader.uniforms, this.userData.rrClothUniforms);
+                    shader.vertexShader = "attribute float rrCloth;\nattribute float rrClear;\nattribute float rrCover;\nattribute float rrLayer;\nvarying float vRRCover;\nvarying float vRRLayer;\nvarying vec3 vRRView;\nuniform vec4 rrClothA[" + max + "];\nuniform vec4 rrClothB[" + max + "];\nuniform int rrClothCount;\nuniform vec3 rrClothAxisP;\nuniform vec3 rrClothAxisU;\nuniform float rrClothKeep;\n"
+                        + shader.vertexShader.replace("#include <skinning_vertex>", [
+                            "#include <skinning_vertex>",
+                            "\tif (rrCloth > 0.001) {",
+                            "\t\tfor (int i = 0; i < " + max + "; i++) {",
+                            "\t\t\tif (i >= rrClothCount) break;",
+                            "\t\t\tvec3 ca = rrClothA[i].xyz, cb = rrClothB[i].xyz;",
+                            "\t\t\tvec3 axis = cb - ca;",
+                            "\t\t\tfloat along = clamp(dot(transformed - ca, axis) / max(dot(axis, axis), 1e-8), 0.0, 1.0);",
+                            "\t\t\tvec3 nearest = ca + axis * along, away = transformed - nearest;",
+                            "\t\t\tfloat off = length(away), width = rrClothA[i].w;",
+                            "\t\t\tfloat reach = max(width, mix(width, rrClear * 0.97, rrClothKeep)), room = width * 1.2;",
+                            "\t\t\tif (off < reach) {",
+                            "\t\t\t\tvec3 radial = off > 1e-5 ? away / off : vec3(0.0, 0.0, 1.0);",
+                            "\t\t\t\tvec3 rel = transformed - rrClothAxisP, outward = rel - rrClothAxisU * dot(rel, rrClothAxisU);",
+                            "\t\t\t\tfloat spread = length(outward);",
+                            "\t\t\t\tvec3 outDir = spread > 1e-5 ? outward / spread : radial;",
+                            "\t\t\t\tfloat held = min(1.0, rrCloth * 3.0);",
+                            "\t\t\t\tvec3 both = radial + outDir;",
+                            "\t\t\t\tvec3 lift = dot(both, both) > 0.04 ? normalize(both) : outDir;",
+                            "\t\t\t\tvec3 lifted = transformed + lift * min((reach - off) / max(dot(lift, radial), 0.35), room);",
+                            "\t\t\t\tfloat inside = 1.0 - smoothstep(width * 0.6, width, off);",
+                            "\t\t\t\tfloat behind = smoothstep(0.1, -0.3, dot(radial, outDir));",
+                            "\t\t\t\tvec3 over = nearest + outDir * reach - transformed;",
+                            "\t\t\t\tover *= min(1.0, room * 2.0 / max(length(over), 1e-5));",
+                            "\t\t\t\ttransformed = mix(transformed, mix(lifted, transformed + over, inside * behind), held);",
+                            "\t\t\t}",
+                            "\t\t}",
+                            "\t}"
+                        ].join("\n")).replace("#include <project_vertex>", "#include <project_vertex>\n\tvRRCover = rrCover;\n\tvRRLayer = rrLayer;\n\tvRRView = mvPosition.xyz;");
+                    // The body under the clothing, deeper by how deep it lies under it at rest (rrCover, in the mesh's
+                    // units; rrClothDepth turns them into the view's, nought with the push off). Every fragment writes its
+                    // depth once one does.
+                    const end = shader.fragmentShader.lastIndexOf("}");
+                    let body = shader.fragmentShader.slice(0, end);
+                    // A layered surface's back (its other side faces the lining) is not drawn.
+                    body = body.replace(/void\s+main\s*\(\s*(void)?\s*\)\s*\{/, match => match + "\n\tif (!gl_FrontFacing && vRRLayer > 0.5) discard;");
+                    shader.fragmentShader = "uniform float rrClothDepth;\nuniform mat4 projectionMatrix;\nvarying float vRRCover;\nvarying float vRRLayer;\nvarying vec3 vRRView;\n"
+                        + body
+                        + "\tif (vRRCover > 0.0 && rrClothDepth > 0.0) {\n\t\tvec4 rrDeep = projectionMatrix * vec4(vRRView.xy, vRRView.z - vRRCover * rrClothDepth * 1.15, 1.0);\n\t\tgl_FragDepth = clamp(rrDeep.z / rrDeep.w * 0.5 + 0.5, 0.0, 1.0);\n\t} else {\n\t\tgl_FragDepth = gl_FragCoord.z;\n\t}\n"
+                        + shader.fragmentShader.slice(end);
+                };
+                material.customProgramCacheKey = function() { return (key ? key.call(this) : "") + "|rr-cloth-push"; };
+                material.needsUpdate = true;
+            }
+            // The colliders are this mesh's own (two copies of a model may share a material): set on the material just
+            // before the mesh draws, and sent again.
+            const own = { rrClothA: { value: Array.from({ length: max }, () => new THREE.Vector4()) }, rrClothB: { value: Array.from({ length: max }, () => new THREE.Vector4()) }, rrClothCount: { value: 0 },
+                rrClothAxisP: { value: new THREE.Vector3() }, rrClothAxisU: { value: new THREE.Vector3(0, 1, 0) }, rrClothDepth: { value: 0 }, rrClothKeep: { value: 1 } };
+            const before = node.onBeforeRender;
+            node.onBeforeRender = function(renderer, scene, camera, geometry, material, group) {
+                if (before) before.call(this, renderer, scene, camera, geometry, material, group);
+                const target = material && material.userData && material.userData.rrClothUniforms;
+                if (!target) return;
+                for (let i = 0; i < max; i++) { target.rrClothA.value[i].copy(own.rrClothA.value[i]); target.rrClothB.value[i].copy(own.rrClothB.value[i]); }
+                target.rrClothCount.value = own.rrClothCount.value;
+                target.rrClothAxisP.value.copy(own.rrClothAxisP.value);
+                target.rrClothAxisU.value.copy(own.rrClothAxisU.value);
+                target.rrClothDepth.value = own.rrClothDepth.value;
+                target.rrClothKeep.value = own.rrClothKeep.value;
+                material.uniformsNeedUpdate = true;
+            };
+            sim.meshes.push({ mesh: node, uniforms: own });
+        });
+    },
+
+    /** The colliders, where the body is this frame, in each clothing mesh's own frame, for its shader. */
+    _pushUniforms(sim, scale) {
+        const inverse = sim.scratch.inverse || (sim.scratch.inverse = new THREE.Matrix4()), point = sim.scratch.point || (sim.scratch.point = new THREE.Vector3());
+        for (const entry of sim.meshes || []) {
+            const { mesh, uniforms } = entry;
+            mesh.updateWorldMatrix(true, false);
+            inverse.copy(mesh.matrixWorld).invert();
+            const own = mesh.getWorldScale(point).y || 1;
+            const count = this.VERTEX_PUSH ? Math.min(this.MAX_CAPSULES, sim.colliders.length) : 0;
+            for (let i = 0; i < count; i++) {
+                const collider = sim.colliders[i];
+                point.copy(collider.from).applyMatrix4(inverse);
+                uniforms.rrClothA.value[i].set(point.x, point.y, point.z, collider.radius * scale * this.SKIN_GAP / own);
+                point.copy(collider.end).applyMatrix4(inverse);
+                uniforms.rrClothB.value[i].set(point.x, point.y, point.z, 0);
+            }
+            uniforms.rrClothCount.value = count;
+            // The mesh's units in the view's: the depth a covered vertex is drawn deeper by.
+            uniforms.rrClothDepth.value = this.VERTEX_PUSH ? own : 0;
+            uniforms.rrClothKeep.value = this.KEEP_REST_GAP ? sim.keep : 0;
+            if (sim.axis) {
+                uniforms.rrClothAxisP.value.copy(sim.axis.from).applyMatrix4(inverse);
+                point.copy(sim.axis.from).add(sim.axis.up).applyMatrix4(inverse);
+                uniforms.rrClothAxisU.value.copy(point).sub(uniforms.rrClothAxisP.value).normalize();
+            }
+        }
+    },
+
+    /** Out from the body's line toward a point, square to the line (a unit vector, reused), or null without one. */
+    _outward(point, sim) {
+        if (!sim.axis) return null;
+        const rel = sim.scratch.out || (sim.scratch.out = new THREE.Vector3());
+        rel.subVectors(point, sim.axis.from);
+        rel.addScaledVector(sim.axis.up, -rel.dot(sim.axis.up));
+        const spread = rel.length();
+        return spread > 1e-6 ? rel.divideScalar(spread) : null;
+    },
+
+    /** The way to push clothing out of a limb (`dir`, made unit): away from the limb and out from the body's line. */
+    _lift(dir, point, sim) {
+        if (!sim.axis) return dir;
+        const rel = sim.scratch.lift || (sim.scratch.lift = new THREE.Vector3());
+        rel.subVectors(point, sim.axis.from);
+        rel.addScaledVector(sim.axis.up, -rel.dot(sim.axis.up));
+        const spread = rel.length();
+        if (spread > 1e-6) dir.addScaledVector(rel, 1 / spread).normalize();
+        return dir;
+    },
+
+    step(binding, state) {
+        const spec = this.specOf(binding);
+        if (!spec || typeof THREE === "undefined") return;
+        const sim = binding.cloth || (binding.cloth = this._setUp(binding, spec));
+        if (!sim.chains.length) return;
+        if (!sim.meshes) { if (this.VERTEX_PUSH) this._dress(binding, sim); else sim.meshes = []; }
+        const frame = state && Number.isFinite(state.frame) ? state.frame : null;
+        // A far body (small on screen or out of view: `state.far`) takes one step whatever the frames between: its
+        // clothing's swing is under a pixel there, and a crowd's coats were most of what a crowd cost the main thread
+        // (owner, 2026-12-06: twelve Carols in North Haven, the colliders' test the costliest of their work).
+        const steps = sim.frame == null || frame == null ? 1 : Math.max(0, Math.min(state && state.far && this.FAR_ONE_STEP ? 1 : 6, frame - sim.frame));
+        sim.frame = frame;
+        const reset = !!(state && state.seek);
+        const root = binding.root;
+        root.updateWorldMatrix(true, false);
+        const scale = root.getWorldScale(sim.scratch.s).y || 1;
+        const height = spec.height * scale;
+        sim.height = height;
+        sim.scale = scale;
+        // In water (swimming, treading) clothing floats and trails: almost no weight, more drag, held closer to the
+        // body's own pose, and no floor (owner, 2026-12-05: Carol's coat bunched over her hips as she swam).
+        const water = !!(state && (state.swimming || state.treading));
+        sim.water = water;
+        // On land clothing keeps the gap it hangs at from the body; floating, it lies along the body (kept, a coat
+        // lying on the legs of a swimmer stood up off them in a hump). Eased over a few frames, not switched.
+        const keepTo = water ? this.WATER_KEEP : 1;
+        sim.keep = sim.keep === undefined ? keepTo : sim.keep + (keepTo - sim.keep) * Math.min(1, 0.12 * Math.max(1, steps));
+        // Gravity: 9.8 m/s² on a body of its own height taken as 1.7 m, per 60th of a second squared.
+        const fall = 9.8 * (height / 1.7) / 3600 * (water ? 0.06 : 1);
+        const wind = Reactor3D.currentWind;
+        const time = (frame || 0) / 60;
+        const gust = wind ? wind.strength * (0.7 + 0.3 * Math.sin(time * 1.7) * Math.sin(time * 0.63 + 1.3) * (wind.gust || 0)) : 0;
+        const blow = wind && !water ? height * 0.0009 * gust : 0, angle = wind ? wind.dir * Math.PI / 180 : 0;
+        const stiffness = (0.4 + spec.stiffness * 1.2) * (water ? 1.8 : 1);
+        const { a, b, c, d, q, p, w } = sim.scratch;
+        // The ground the model stands on (its own origin; the body's root group is the animation's).
+        const holder = root.parent || root;
+        holder.getWorldPosition(sim.scratch.s);
+        sim.ground = sim.scratch.s.y + height * 0.004;
+        // The legs and the hips where the animation put them this frame.
+        for (const collider of sim.colliders) {
+            collider.from = collider.from || new THREE.Vector3(); collider.end = collider.end || new THREE.Vector3();
+            collider.a.updateWorldMatrix(true, false); collider.b.updateWorldMatrix(true, false);
+            collider.a.getWorldPosition(collider.from); collider.b.getWorldPosition(collider.end);
+        }
+        // The body's own line, up through the hips and the spine: clothing is pushed out from it as well as from a
+        // limb, so a leg kicked through a coat lifts the coat over it instead of parting it.
+        const trunk = sim.colliders.find(collider => collider.a.name === "Hips");
+        if (trunk) {
+            sim.axis = sim.axis || { from: new THREE.Vector3(), up: new THREE.Vector3() };
+            sim.axis.from.copy(trunk.from);
+            sim.axis.up.subVectors(trunk.end, trunk.from).normalize();
+        }
+        // How far a point is from a collider's line, and the nearest point on it (into d).
+        const offLine = (point, collider) => {
+            d.subVectors(collider.end, collider.from);
+            const span = d.lengthSq() || 1e-9;
+            const t = Math.max(0, Math.min(1, a.subVectors(point, collider.from).dot(d) / span));
+            d.multiplyScalar(t).add(collider.from);
+            return point.distanceTo(d);
+        };
+        for (const chain of sim.chains) {
+            const n = chain.bones.length;
+            // Where the body's motion carries each joint (the chain as the animation left it).
+            chain.bones[0].updateWorldMatrix(true, true);
+            for (let j = 0; j < n; j++) chain.bones[j].getWorldPosition(chain.target[j]);
+            chain.target[n].copy(chain.tipLocal).applyMatrix4(chain.bones[n - 1].matrixWorld);
+            if (!chain.lengths.length) for (let j = 1; j <= n; j++) chain.lengths.push(chain.target[j].distanceTo(chain.target[j - 1]));
+            // Each joint also follows the leg nearest it, at the offset it hangs at from that leg now (once): a little on
+            // land, mostly in water, where a coat rides on a swimmer's kicking legs (owner, 2026-12-05).
+            if (!chain.follow) chain.follow = chain.target.map((point, j) => {
+                if (j === 0) return null;
+                let best = null, far = Infinity;
+                for (const collider of sim.colliders) {
+                    if (collider.a.name === "Hips") continue;
+                    const at = offLine(point, collider);
+                    if (at < far) { far = at; best = collider.a; }
+                }
+                if (!best) return null;
+                best.updateWorldMatrix(true, false);
+                return { bone: best, offset: best.worldToLocal(point.clone()) };
+            });
+            const follow = water ? this.LEG_FOLLOW_WATER : this.LEG_FOLLOW;
+            if (follow > 0) for (let j = 1; j <= n; j++) {
+                const link = chain.follow[j];
+                if (!link) continue;
+                b.copy(link.offset).applyMatrix4(link.bone.matrixWorld);
+                chain.target[j].lerp(b, follow);
+            }
+            const jumped = chain.ready && chain.points[0].distanceTo(chain.target[0]) > height * 0.5;
+            if (!chain.ready || reset || jumped) {
+                for (let j = 0; j <= n; j++) { chain.points[j].copy(chain.target[j]); chain.prev[j].copy(chain.target[j]); }
+                // Each joint keeps the gap it hangs at from each leg and the hips (at least the collider's own width,
+                // at most two and a half of it): pushed only to a leg's skin, the clothing between the joints let the leg through.
+                if (!chain.clearance) chain.clearance = chain.points.map(point => sim.colliders.map(collider => {
+                    const width = collider.radius * scale;
+                    return Math.max(width, Math.min(width * 2.5, offLine(point, collider) * 0.95));
+                }));
+                chain.ready = true;
+            }
+            for (let s = 0; s < steps; s++) {
+                chain.points[0].copy(chain.target[0]);
+                chain.prev[0].copy(chain.target[0]);
+                for (let j = 1; j <= n; j++) {
+                    const point = chain.points[j], before = chain.prev[j];
+                    a.subVectors(point, before).multiplyScalar(water ? this.DAMPING * 0.8 : this.DAMPING);
+                    before.copy(point);
+                    point.add(a);
+                    point.y -= fall;
+                    if (blow) { point.x += Math.cos(angle) * blow; point.z += Math.sin(angle) * blow; }
+                    const pull = Math.min(1, (this.STIFF_TOP + (this.STIFF_HEM - this.STIFF_TOP) * (j / n)) * stiffness);
+                    point.lerp(chain.target[j], pull);
+                }
+                for (let it = 0; it < this.ITERATIONS; it++) {
+                    for (let j = 1; j <= n; j++) {
+                        const point = chain.points[j];
+                        // Its length from the joint above it.
+                        a.subVectors(point, chain.points[j - 1]);
+                        const length = a.length() || 1e-6;
+                        point.copy(chain.points[j - 1]).addScaledVector(a, chain.lengths[j - 1] / length);
+                        this._collide(chain, j, sim, offLine, a, c, d);
+                    }
+                }
+                // Last, out of the body once more: a leg through the clothing shows; a link a little long does not.
+                for (let j = 1; j <= n; j++) this._collide(chain, j, sim, offLine, a, c, d);
+            }
+            // Each bone turned to lie along its joints, from the waist down.
+            for (let j = 0; j < n; j++) {
+                const bone = chain.bones[j];
+                bone.updateWorldMatrix(true, false);
+                bone.getWorldPosition(a);
+                if (j + 1 < n) chain.bones[j + 1].getWorldPosition(b); else b.copy(chain.tipLocal).applyMatrix4(bone.matrixWorld);
+                b.sub(a); c.subVectors(chain.points[j + 1], a);
+                if (b.lengthSq() < 1e-12 || c.lengthSq() < 1e-12) continue;
+                q.setFromUnitVectors(b.normalize(), c.normalize());
+                bone.getWorldQuaternion(w);
+                if (bone.parent) bone.parent.getWorldQuaternion(p); else p.identity();
+                bone.quaternion.copy(p.invert().multiply(q.multiply(w)));
+                bone.updateMatrixWorld(true);
+            }
+        }
+        this._pushUniforms(sim, scale);
     }
 };
 
@@ -12355,7 +13163,7 @@ Reactor3D.variantTexture = function(model, file, like) {
     if (texture) return texture;
     // The editor draws a project that is not its own page: it says where the file is.
     const hook = typeof globalThis !== "undefined" && typeof globalThis.RRVariantTextureUrl === "function" ? globalThis.RRVariantTextureUrl : null;
-    const url = (hook ? hook(model, file) : null) || this.modelTextureDir(model) + file;
+    const url = (hook ? hook(model, file) : null) || this.modelTextureDir(model, file) + file;
     texture = new THREE.TextureLoader().load(url, () => { if (Reactor3D.onVariantTextureLoaded) Reactor3D.onVariantTextureLoaded(texture); },
         undefined, () => {
             console.warn("Reactor3D: variant texture " + url + " could not be loaded.");
@@ -12641,6 +13449,10 @@ Reactor3D.modelPlaybackFrame = function(holder, character, frame) {
 /** The same action clock drives map models in both renderers. */
 Reactor3D.advanceModelAction = function(holder, character, frame) {
     this.resumeModelPlayback(holder, character, frame);
+    if (holder._restoredFor !== character) {
+        holder._restoredFor = character;
+        this.restoreModelState(holder, character);
+    }
     frame = this.modelPlaybackFrame(holder, character, frame);
     const key = this.modelInstanceKey(character);
     const queue = Reactor3D._modelActions && Reactor3D._modelActions[key];
@@ -12663,9 +13475,15 @@ Reactor3D.advanceModelAction = function(holder, character, frame) {
                 until = Math.max(until,
                     frame + Reactor3D.modelRuleDuration(rule, holder.binding.clips));
             }
-            holder.action = until > frame
+            // Played again after a load (restoreModelPlay): only a play that lasts (a repeat, a looping list, a
+            // pose that stays). A one-off had ended when the game was saved; a held pose it left is latched
+            // again from the character (restoreModelState).
+            const lasts = !pending.restored || pending.repeat || pending.loops || until === Infinity
+                || holder.rules.some(rule => rule.trigger === "action" && rule.name === pending.name && rule.repeat);
+            holder.action = until > frame && lasts
                 ? { name: pending.name, frame, until, repeat: !!pending.repeat, loops: !!pending.loops, sequence: pending.sequence || null }
                 : null;
+            if (holder.action && !pending.restored) Reactor3D.noteHeldPoses(holder, character, pending.name);
         }
         if (!queue.length) delete Reactor3D._modelActions[key];
     }
@@ -12703,6 +13521,67 @@ Reactor3D.advanceModelAction = function(holder, character, frame) {
         holder.fxT = fxNow;
     }
     return frame;
+};
+
+/**
+ * The held poses a play latches (a tank's cannon raised, a lever pulled) noted on the character, in the order
+ * they were played: a save keeps them, and a model built again (after the menu, a battle's own screen, a load)
+ * latches them again. The latch itself lives on the 3D binding, which every rebuild makes anew, and the pose
+ * went back to rest (audit, 2026-12-06). A held pose claiming a part lets go of the one held there before.
+ */
+Reactor3D.noteHeldPoses = function(holder, character, name) {
+    if (!character || typeof character !== "object" || !holder || !Array.isArray(holder.rules)) return;
+    const held = holder.rules.filter(rule => rule && rule.type === "pose" && rule.hold && rule.trigger === "action" && rule.name === name);
+    if (!held.length) return;
+    const parts = new Set(held.map(rule => rule.part || ""));
+    const others = new Set(holder.rules.filter(rule => rule && rule.type === "pose" && rule.hold && rule.name !== name && parts.has(rule.part || "")).map(rule => rule.name));
+    const list = (Array.isArray(character._reactorHeld) ? character._reactorHeld : []).filter(entry => entry !== name && !others.has(entry));
+    list.push(name);
+    character._reactorHeld = list.slice(-16);
+};
+
+/** A model built (again) for a character: its held poses latched at once, its switched-on effect lights lit. */
+Reactor3D.restoreModelState = function(holder, character) {
+    if (!holder || !character) return;
+    const binding = holder.binding, rules = holder.rules;
+    if (binding && Array.isArray(rules) && Array.isArray(character._reactorHeld) && character._reactorHeld.length) {
+        if (!binding.latch) binding.latch = {};
+        if (!binding.angles) binding.angles = {};
+        for (const name of character._reactorHeld) {
+            rules.forEach((rule, i) => {
+                if (!rule || rule.type !== "pose" || !rule.hold || rule.trigger !== "action" || rule.name !== name) return;
+                for (let k = 0; k < rules.length; k++) {
+                    if (k !== i && rules[k] && rules[k].type === "pose" && rules[k].hold && rules[k].part === rule.part) { binding.latch[k] = false; binding.angles[k] = 0; }
+                }
+                binding.latch[i] = true;
+                binding.angles[i] = 1;
+            });
+        }
+    }
+    const lit = character._reactorEffectLights;
+    if (lit && typeof lit === "object" && typeof this.modelEffectByName === "function") {
+        for (const name of Object.keys(lit)) {
+            if (holder.lights && holder.lights[name]) continue;
+            const effect = this.modelEffectByName(holder.effects, name);
+            if (effect && effect.type === "light" && this.setEffectLight) this.setEffectLight(holder, effect, true, 0);
+        }
+    }
+};
+
+/**
+ * After a load: the lasting play each character was last given (Play Model Animation, kept on it) queued again,
+ * as the props' own placements are (startProps). A one-off that had ended is let go when it comes up
+ * (advanceModelAction).
+ */
+Reactor3D.restoreModelPlay = function(character) {
+    const play = character && character._reactorPlay;
+    if (!play || !play.name) return;
+    if (Array.isArray(play.sequence) && play.sequence.length > 1) {
+        const list = play.sequence.map(String);
+        for (let i = 0; i < list.length; i++) this.playModelAnimation(character, list[i], { sequence: i === list.length - 1 ? list : null, loops: true, restored: true });
+        return;
+    }
+    this.playModelAnimation(character, play.name, { repeat: !!play.repeat, loops: !!play.loops, restored: true });
 };
 
 // Hold only playback data across a spriteset rebuild, never meshes or textures.
@@ -12748,6 +13627,12 @@ Reactor3D.playModelAnimation = function(character, name, options) {
         // The whole list this play belongs to, on its last entry, when the
         // list loops: the end of this play starts the list again.
         sequence: options && Array.isArray(options.sequence) ? options.sequence.slice() : null };
+    // The last play asked for is kept on the character, which a save keeps (the queue and what plays are the
+    // scene's): a load starts it again if it is one that lasts (restoreModelPlay).
+    if (character && typeof character === "object" && !(options && options.restored)) {
+        character._reactorPlay = entry.name ? { name: entry.name, repeat: entry.repeat, loops: entry.loops, sequence: entry.sequence } : null;
+    }
+    if (options && options.restored) entry.restored = true;
     // Plays QUEUE: several Play Model Animation commands in a row run one
     // after another on the model, so an event can fire a whole sequence and
     // end at once — no Waits, no player standing frozen while a tank goes
@@ -13325,9 +14210,15 @@ Reactor3D.FarParts = {
         object.userData.rrSoftParts = list;
         return list;
     },
+    /**
+     * The soft pass is also left out on a body that is far (small on screen, out of view: `far`), at any Quality:
+     * its fringe is under a pixel there, and it is a whole second set of the hair's cards, drawn blended (owner,
+     * 2026-12-06: a street of built villagers on the Iris Xe). False: only a trimming Quality leaves it out.
+     */
+    SOFT_FAR: true,
     apply(holder, object, far, trim = false) {
         if (!object || !object.userData) return;
-        const want = !!((far || trim) && this.enabled), soft = !!(trim && this.enabled);
+        const want = !!((far || trim) && this.enabled), soft = !!((trim || (far && this.SOFT_FAR)) && this.enabled);
         if (holder.farParts === want && object.userData.rrFarPartsApplied === want && holder.softParts === soft && object.userData.rrSoftPartsApplied === soft) return;
         holder.farParts = want;
         object.userData.rrFarPartsApplied = want;
@@ -13823,6 +14714,8 @@ Reactor3D.MapScene.prototype.syncCharacterModels = function(characters) {
             if (Reactor3D.updateModelFlash(holder)) this._ambientLevel = undefined;
             Reactor3D.applyModelAnimation(holder.binding, holder.rules, {
                 frame,
+                // Small on screen or out of view (animationDue): what follows the motion (long clothing) takes one step.
+                far: holder.blendPose === false,
                 pace: Reactor3D.gaitPace(character),
                 moving: !!(character.isMoving && character.isMoving()) || distance > 0.0001,
                 // Followers keep the party leader's gait: their own
@@ -15837,6 +16730,20 @@ Reactor3D.startProps = function(gameMap, loaded) {
         if (animations.length) Reactor3D.playModelSequence(event, animations, !!prop.repeat);
         for (const name of Reactor3D.propEffectList(prop)) Reactor3D.playModelEffect(event, name);
         started++;
+    }
+    // A save brought the map back: what a command set playing on any character (an event, the player, a
+    // follower) is played again (audit, 2026-12-06: a chest left open, a turret sweeping, stood idle after Continue).
+    if (fresh && loaded) {
+        for (const event of events) {
+            if (!event || !event._reactorPlay) continue;
+            // A prop whose last play is its placement's own animation was queued again with its placement above.
+            const prop = event._eventId >= this.PROP_EVENT_BASE ? this.propOf(event) : null;
+            if (prop && Reactor3D.propAnimationList(prop).includes(event._reactorPlay.name)) continue;
+            Reactor3D.restoreModelPlay(event);
+        }
+        const player = typeof $gamePlayer !== "undefined" ? $gamePlayer : null;
+        if (player && player._reactorPlay) Reactor3D.restoreModelPlay(player);
+        for (const follower of player && player._followers && player._followers._data || []) if (follower && follower._reactorPlay) Reactor3D.restoreModelPlay(follower);
     }
     return started;
 };

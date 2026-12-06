@@ -19,8 +19,9 @@ Started 2026-12-03. The aim: find real bugs, things that look finished but are n
 | Database, 3D Models, User Interfaces | `AUDIT-2026-12-03-DATABASE.md` | fixed and decided |
 | Battle modes and vehicles | `AUDIT-2026-12-03-BATTLES.md` | fixed, 22 decisions built |
 | Map editor and 3D maps | `AUDIT-2026-12-03-MAPS.md` | fixed, 6 decisions built |
+| Saving, building, plugins, Steam | `AUDIT-2026-12-06-SAVING.md` | fixed, 8 decisions open |
 
-Not yet seen in a running game or editor: nearly all of the battle, vehicle and map changes. The lists of what to look at are in the BATTLES and MAPS files.
+Not yet seen in a running game or editor: nearly all of the battle, vehicle and map changes. The lists of what to look at are in the BATTLES and MAPS files. Saving was done out of order (owner, 2026-12-06: saves not losing state come first); Forge tools are next.
 
 ## Left, in order
 
@@ -33,15 +34,6 @@ Not yet seen in a running game or editor: nearly all of the battle, vehicle and 
 - **Animation Generator and Effekseer Generator**: what is made against what the Database and the game play.
 - **Sound Effect Generator**: rebuilt this week; check export formats, the library, Randomize, and that the project's files match the list.
 - **Project Tools, designs and the Forge window itself** (`ProjectTools/`, `ForgeDesigns.js`, `ForgeWindow.js`, `ForgeManager.js`, `HelperThreads.js`): saving designs, pop-out windows, worker threads left running.
-
-### 2. Saving, building, Steam and plugins
-
-- **Project save and open**: `ProjectController.js`, `ProjectManager.js`, `DatabaseManager.js` saves, atomic writes, the lock between two editor windows, autosave, backups, what Cancel and closing lose.
-- **Build and deploy**: `BuildManager.js`, the Deployment preferences, encrypted assets, unused-file stripping, the web build (`editor/src/web/`), what a built game is missing against a playtest.
-- **Steam**: `editor/src/steam/`, `runtime/reactor_steam.js`: achievements, cloud saves, Workshop items.
-- **Plugins**: `PluginManager.js`, `EditorPlugins.js`, `runtime/reactor_plugins.js`, parameters and commands, order, a plugin that fails to load.
-- **Game saves**: the runtime's save and load (`reactor_core_io.js`, `reactor_managers.js`): what is not saved and should be. The map audit found props losing state through a save; look for the same shape elsewhere (anything set on an object as a function, or kept in a table outside the save).
-- **Playtest**: `PlaytestManager.js`.
 
 ### 3. Online play
 

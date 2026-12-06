@@ -118,6 +118,14 @@
         return null;
     }
 
+    function meshRepair() {
+        if (root.RRMeshRepair) return root.RRMeshRepair;
+        if (typeof require === 'function') {
+            try { return require('./MeshRepair.js'); } catch (error) { return null; }
+        }
+        return null;
+    }
+
     function surfaceRebake() {
         if (root.RRSurfaceRebake) return root.RRSurfaceRebake;
         if (typeof require === 'function') {
@@ -188,9 +196,15 @@
         const parsed = parseGlb(bytes);
         if (!parsed) return null;
         const { json, bin } = parsed;
-        if (Array.isArray(json.extensionsRequired) && json.extensionsRequired.length) return null;
-        if ((json.accessors || []).some(a => a.sparse)) return null;
+        // A file this optimizer cannot rewrite (a required extension, such as the Character Builder's quantized
+        // vertices, or sparse morph data) is still counted: the 3D Models page showed "cost could not be read"
+        // for every Character Builder model (owner, 2026-12-06). `optimize` leaves such a file as it is.
+        // Compressed geometry (Draco, meshopt) is still declined: its counts are not to be trusted from the accessors.
+        const required = Array.isArray(json.extensionsRequired) ? json.extensionsRequired : [];
+        if (required.some(name => name !== 'KHR_mesh_quantization')) return null;
+        const rewritable = !required.length && !(json.accessors || []).some(a => a.sparse);
         const result = {
+            rewritable,
             bytes: bytes.length,
             images: [],
             tangentBytes: 0,
@@ -980,6 +994,111 @@
         return true;
     }
 
+    /**
+     * Fill the holes of one primitive (MeshRepair.fillHoles): hairline cracks are snapped shut first, as the
+     * reduction does, then each hole gets a patch. The patch's vertices are copies of rim vertices, every
+     * attribute carried, with the patch's own position, normal and UV. Cut-out materials (their holes are
+     * meant), morph targets and shared or interleaved buffers are left alone. Adds to `tally`.
+     */
+    function repairPrimitive(json, bin, replacements, prim, notes, tally, weldTolerance) {
+        const repair = meshRepair();
+        const attrs = prim.attributes || {};
+        if (!repair || prim.indices == null || attrs.POSITION == null) return false;
+        if (prim.mode != null && prim.mode !== 4) return false;
+        const material = prim.material != null && json.materials ? json.materials[prim.material] : null;
+        if (material && (material.alphaMode === 'MASK' || material.alphaMode === 'BLEND')) { tally.cutout++; return false; }
+        if (prim.targets && prim.targets.length) { tally.skipped++; return false; }
+        const owned = Object.values(attrs).concat([prim.indices]);
+        if (owned.some(index => !ownsView(json, index))) { tally.skipped++; return false; }
+        if (json.accessors[attrs.POSITION].componentType !== 5126) { tally.skipped++; return false; }
+        const positions = Float32Array.from(accessorArray(json, bin, replacements, attrs.POSITION));
+        const vertexCount = positions.length / 3;
+        const tolerance = weldTolerance === undefined ? DEFAULT_WELD_TOLERANCE : weldTolerance;
+        const closed = tolerance > 0 ? weldNearby(positions, vertexCount, tolerance * positionExtent(positions, vertexCount)) : 0;
+        const uvAccessor = attrs.TEXCOORD_0 != null ? json.accessors[attrs.TEXCOORD_0] : null;
+        const uvs = uvAccessor && uvAccessor.componentType === 5126 ? accessorArray(json, bin, replacements, attrs.TEXCOORD_0) : null;
+        const indices = Uint32Array.from(accessorArray(json, bin, replacements, prim.indices));
+        const result = repair.fillHoles({ positions, indices, uvs, count: vertexCount });
+        const report = result.report;
+        for (const key of ['openEdges', 'holes', 'filled', 'sheets', 'tooLong', 'failed', 'duplicate', 'added', 'openEdgesAfter']) tally[key] += report[key] || 0;
+        tally.closed += closed;
+        if (!report.filled && !report.duplicate && !report.degenerate && !closed) return false;
+        const added = result.copies.length;
+        for (const [name, index] of Object.entries(attrs)) {
+            const accessor = json.accessors[index];
+            const comps = TYPE_COMPONENTS[accessor.type];
+            const old = name === 'POSITION' ? positions : accessorArray(json, bin, replacements, index);
+            const grown = new (COMPONENT_ARRAYS[accessor.componentType])((vertexCount + added) * comps);
+            grown.set(old.subarray(0, vertexCount * comps));
+            const own = name === 'POSITION' ? result.position : name === 'NORMAL' && accessor.componentType === 5126 ? result.normal
+                : name === 'TEXCOORD_0' && uvs && result.uv ? result.uv : null;
+            for (let j = 0; j < added; j++) {
+                const to = (vertexCount + j) * comps;
+                if (own) grown.set(own.subarray(j * comps, j * comps + comps), to);
+                else grown.set(old.subarray(result.copies[j] * comps, result.copies[j] * comps + comps), to);
+            }
+            substitute(json, replacements, index, grown, accessor.type, accessor.componentType, accessor.normalized ? { normalized: true } : null);
+            if (name === 'POSITION') setPositionBounds(json, index, grown);
+        }
+        const total = vertexCount + added;
+        const list = total > 65535 ? result.indices : Uint16Array.from(result.indices);
+        substitute(json, replacements, prim.indices, list, 'SCALAR', list instanceof Uint16Array ? 5123 : 5125);
+        return true;
+    }
+
+    /** The repair's tally across a model's primitives, all counts at zero. */
+    function repairTally() {
+        return { openEdges: 0, holes: 0, filled: 0, sheets: 0, tooLong: 0, failed: 0, duplicate: 0, added: 0, openEdgesAfter: 0, closed: 0, cutout: 0, skipped: 0 };
+    }
+
+    /** One line for the notes from a repair's tally. */
+    function repairNote(tally) {
+        return `holes ${tally.filled} of ${tally.holes} filled (+${tally.added} triangles), open edges ${tally.openEdges} -> ${tally.openEdgesAfter}`
+            + (tally.sheets ? `, ${tally.sheets} flat sheet edge(s) left` : '') + (tally.duplicate ? `, ${tally.duplicate} duplicate triangle(s) removed` : '');
+    }
+
+    /**
+     * Fill the holes of every primitive of a GLB, changing nothing else. Returns { bytes, notes, repair }:
+     * `repair` is the tally (holes, filled, openEdges, openEdgesAfter...); bytes are the input's when nothing changed.
+     */
+    function repairHoles(bytes, options) {
+        const settings = options || {};
+        const parsed = parseGlb(bytes);
+        if (!parsed) return { bytes, notes: ['not a readable GLB'], repair: repairTally() };
+        const { json, bin } = parsed;
+        const tally = repairTally();
+        if ((Array.isArray(json.extensionsRequired) && json.extensionsRequired.length) || (json.accessors || []).some(a => a.sparse)) {
+            return { bytes, notes: ['uses glTF features the repair does not rewrite'], repair: tally };
+        }
+        const replacements = new Map();
+        let changed = false;
+        for (const prim of flatPrimitives(json)) if (repairPrimitive(json, bin, replacements, prim, [], tally, settings.weldTolerance)) changed = true;
+        if (!changed) return { bytes, notes: ['no holes to fill'], repair: tally };
+        return { bytes: rebuildGlb(json, bin, replacements), notes: [repairNote(tally)], repair: tally };
+    }
+
+    /** How many holes a GLB's meshes have (MeshRepair.survey on each primitive), for the Optimize dialog. */
+    function holeCount(bytes) {
+        const repair = meshRepair();
+        const parsed = repair && parseGlb(bytes);
+        if (!parsed) return null;
+        const { json, bin } = parsed;
+        const replacements = new Map();
+        let holes = 0, openEdges = 0;
+        for (const prim of flatPrimitives(json)) {
+            const attrs = prim.attributes || {};
+            if (prim.indices == null || attrs.POSITION == null || (prim.mode != null && prim.mode !== 4)) continue;
+            if (json.accessors[attrs.POSITION].componentType !== 5126) continue;
+            const material = prim.material != null && json.materials ? json.materials[prim.material] : null;
+            if (material && (material.alphaMode === 'MASK' || material.alphaMode === 'BLEND')) continue;
+            const positions = accessorArray(json, bin, replacements, attrs.POSITION);
+            const found = repair.survey(positions, accessorArray(json, bin, replacements, prim.indices), positions.length / 3);
+            holes += found.holes;
+            openEdges += found.openEdges;
+        }
+        return { holes, openEdges };
+    }
+
     /** A new buffer view holding `bytes`; its number. */
     function addView(json, replacements, bytes) {
         json.bufferViews = json.bufferViews || [];
@@ -1220,7 +1339,8 @@
     function fromMesh(mesh, images, options) {
         const settings = options || {};
         const pictures = images || {};
-        const positions = mesh.positions, uvs = mesh.uvs;
+        // The file's own normals (where it is smooth and where an edge is hard) go with it when it has them.
+        const positions = mesh.positions, uvs = mesh.uvs, normals = mesh.normals && mesh.normals.length === positions.length ? mesh.normals : null;
         const json = { asset: { version: '2.0', generator: 'RPG Reactor' }, scene: 0, scenes: [{ nodes: [] }], nodes: [], meshes: [], materials: [], accessors: [], bufferViews: [], buffers: [] };
         const replacements = new Map();
         const view = (data, target) => {
@@ -1246,7 +1366,8 @@
         };
         const defs = mesh.materials && mesh.materials.length ? mesh.materials : [{ name: '', color: [0.53, 0.53, 0.53], opacity: 1, texture: settings.texture || '', alpha: '', embedded: null }];
         for (const def of defs) {
-            const material = { name: def.name || '', pbrMetallicRoughness: { metallicFactor: 0, roughnessFactor: 1 } };
+            // Both sides, as the game draws the file it came from (FBX, OBJ… cannot say a surface is one-sided).
+            const material = { name: def.name || '', pbrMetallicRoughness: { metallicFactor: 0, roughnessFactor: 1 }, doubleSided: true };
             const texture = textureFor(def.texture, def.embedded);
             // Its own colour picture cuts it out by its alpha; a separate alpha picture stands in as the colour picture, tinted by the material's colour.
             const alpha = texture == null && def.alpha ? textureFor(def.alpha, null) : null;
@@ -1255,6 +1376,15 @@
             material.pbrMetallicRoughness.baseColorFactor = texture != null ? [1, 1, 1, opacity] : [color[0], color[1], color[2], opacity];
             if (texture != null) material.pbrMetallicRoughness.baseColorTexture = { index: texture };
             else if (alpha != null) material.pbrMetallicRoughness.baseColorTexture = { index: alpha };
+            // Its normal map, and its roughness and metal packed as glTF keeps them (green and blue of one picture,
+            // `def.surface`, made by the caller): read on the colour map's coordinates, as the game reads a GLB's.
+            const normal = texture != null && def.normal ? textureFor(def.normal.file || '', def.normal.embedded || null) : null;
+            if (normal != null) material.normalTexture = { index: normal };
+            const surface = texture != null && def.surface ? textureFor(def.surface, null) : null;
+            if (surface != null) {
+                material.pbrMetallicRoughness.metallicRoughnessTexture = { index: surface };
+                material.pbrMetallicRoughness.metallicFactor = def.metalness ? 1 : 0;
+            }
             if (def.alpha || opacity < 1) material.alphaMode = 'BLEND';
             json.materials.push(material);
         }
@@ -1265,14 +1395,19 @@
         for (const [name, list] of byName) {
             const primitives = [];
             for (const run of list) {
-                const welded = new Map(), outPos = [], outUv = [], outIdx = [];
+                const welded = new Map(), outPos = [], outUv = [], outNrm = [], outIdx = [];
                 for (let i = 0; i < run.count; i++) {
                     const source = mesh.indices ? mesh.indices[run.start + i] : run.start + i;
                     const x = positions[source * 3], y = positions[source * 3 + 1], z = positions[source * 3 + 2];
                     const u = uvs ? uvs[source * 2] : 0, v = uvs ? uvs[source * 2 + 1] : 0;
-                    const key = x + ',' + y + ',' + z + ',' + u + ',' + v;
+                    const nx = normals ? normals[source * 3] : 0, ny = normals ? normals[source * 3 + 1] : 0, nz = normals ? normals[source * 3 + 2] : 0;
+                    const key = x + ',' + y + ',' + z + ',' + u + ',' + v + (normals ? ',' + nx + ',' + ny + ',' + nz : '');
                     let index = welded.get(key);
-                    if (index === undefined) { index = outPos.length / 3; welded.set(key, index); outPos.push(x, y, z); if (uvs) outUv.push(u, 1 - v); }
+                    if (index === undefined) {
+                        index = outPos.length / 3; welded.set(key, index); outPos.push(x, y, z);
+                        if (uvs) outUv.push(u, 1 - v);
+                        if (normals) { const length = Math.hypot(nx, ny, nz) || 1; outNrm.push(nx / length, ny / length, nz / length); }
+                    }
                     outIdx.push(index);
                 }
                 if (outIdx.length < 3) continue;
@@ -1286,6 +1421,11 @@
                     const uv = new Float32Array(outUv);
                     json.accessors.push({ bufferView: view(uv, 34962), componentType: 5126, count: uv.length / 2, type: 'VEC2' });
                     attributes.TEXCOORD_0 = json.accessors.length - 1;
+                }
+                if (normals) {
+                    const nrm = new Float32Array(outNrm);
+                    json.accessors.push({ bufferView: view(nrm, 34962), componentType: 5126, count: nrm.length / 3, type: 'VEC3' });
+                    attributes.NORMAL = json.accessors.length - 1;
                 }
                 const wide = outPos.length / 3 > 65535;
                 const idx = wide ? new Uint32Array(outIdx) : new Uint16Array(outIdx);
@@ -1321,6 +1461,15 @@
         }
         const notes = [];
         const replacements = new Map();
+        // Holes are filled before anything is reduced: a hole's rim is a border the collapse holds, and the patch
+        // is reduced with the rest. `repair` is the tally, for the caller to report.
+        let repair = null;
+        if (settings.repairHoles) {
+            repair = repairTally();
+            let changed = false;
+            for (const prim of flatPrimitives(json)) if (repairPrimitive(json, bin, replacements, prim, notes, repair, settings.weldTolerance)) changed = true;
+            if (changed) notes.push(repairNote(repair));
+        }
         // Tangents go first so the vertex-weld pass sees a clean attribute set.
         if (settings.dropTangents) dropTangents(json, replacements, notes);
         // Pictures the game never samples go before anything is re-encoded.
@@ -1402,8 +1551,8 @@
                 }
             }
         }
-        if (!notes.length) return { bytes, notes: ['nothing to reduce'] };
-        return { bytes: rebuildGlb(json, bin, replacements), notes };
+        if (!notes.length) return { bytes, notes: ['nothing to reduce'], repair };
+        return { bytes: rebuildGlb(json, bin, replacements), notes, repair };
     }
 
     /**
@@ -1642,7 +1791,7 @@
         return { before, after, percent: Math.round(after / before * 100) };
     }
 
-    const api = { PRESETS, LOD_LEVELS, LOD_MIN_TRIANGLES, REBUILD_MIN_PART, analyze, optimize, triangleResult, rebuildTarget, rebuildRefusal, canvasPixels, rebakeAsync, dropUnsampledImages, compressTextures, lods, lodsAsync, canvasEncoder, parseGlb, remapParts, imageDimensions, fromMesh };
+    const api = { PRESETS, LOD_LEVELS, LOD_MIN_TRIANGLES, REBUILD_MIN_PART, analyze, optimize, repairHoles, holeCount, triangleResult, rebuildTarget, rebuildRefusal, canvasPixels, rebakeAsync, dropUnsampledImages, compressTextures, lods, lodsAsync, canvasEncoder, parseGlb, remapParts, imageDimensions, fromMesh };
 
     root.RRGlbOptimizer = api;
 

@@ -1498,7 +1498,7 @@
         // The map's ambient as the map shows it now: an AmbientLight command's ease included.
         roomAmbient() {
             const R=root.Reactor3D,a=this.map.reactor3d?.lighting||{};
-            const live=R.ambientFor&&typeof $dataMap!=='undefined'&&$dataMap===this.map&&(a.ambient!==undefined||(typeof $gameMap!=='undefined'&&$gameMap&&$gameMap._reactorAmbientOverride));
+            const live=R.ambientFor&&typeof $dataMap!=='undefined'&&$dataMap===this.map&&(a.ambient!==undefined||!!(R.ambientOverride&&R.ambientOverride()));
             return live?R.ambientFor(this.map):{intensity:a.ambient??1,colour:R.parseColour(a.ambientColour??'#ffffff')};
         }
         roomLights() {

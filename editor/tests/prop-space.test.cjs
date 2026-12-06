@@ -277,7 +277,7 @@ test('a recipe saves into a project from Node: the GLB, prop.json, model.json an
     fs.writeFileSync(path.join(dir, '3d', 'Props', 'Belt', 'model.json'), JSON.stringify({ scale: 3, transform: { rotation: [0, 1, 0] } }));
     const folder = await Space.exportToProject(dir, 'Belt', { kind: 'asteroid', count: 6 }, { textureSize: 128 });
     assert.equal(folder, path.join(dir, '3d', 'Props', 'Belt'));
-    const glb = fs.readFileSync(path.join(folder, 'source', 'Belt.glb'));
+    const glb = fs.readFileSync(path.join(folder, 'Belt.glb'));
     assert.equal(glb.toString('ascii', 0, 4), 'glTF');
     assert.equal(JSON.parse(fs.readFileSync(path.join(folder, 'prop.json'), 'utf8')).recipe.count, 6);
     const side = JSON.parse(fs.readFileSync(path.join(folder, 'model.json'), 'utf8'));

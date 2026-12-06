@@ -70,14 +70,60 @@ DataManager.loadGlobalInfo = function() {
         return this._globalInfo;
     }
     StorageManager.loadObject("global")
+        .then(globalInfo => (Array.isArray(globalInfo) ? globalInfo : []), () => [])
+        .then(globalInfo => this.recoverGlobalInfo(globalInfo).then(() => globalInfo, () => globalInfo))
         .then(globalInfo => {
             this._globalInfo = globalInfo;
             this.removeInvalidGlobalInfo();
+            if (globalInfo.__recovered) {
+                delete globalInfo.__recovered;
+                this.saveGlobalInfo(globalInfo);
+            }
             return 0;
         })
         .catch(() => {
             this._globalInfo = [];
         });
+};
+
+/**
+ * A desktop save file with no entry in the save list (the list lost or damaged, or out of step with the files
+ * after a copy) is listed again, its entry made from the save itself: before, every such save stayed hidden from
+ * Load and Continue, and the next save wrote a list with only its own slot. Party pictures come back with its
+ * next save.
+ */
+DataManager.recoverGlobalInfo = function(globalInfo) {
+    if (!StorageManager.isLocalMode()) return Promise.resolve();
+    const found = [];
+    for (let id = 0; id <= this.maxSavefiles(); id++) {
+        if (globalInfo[id] || !this.savefileExists(id)) continue;
+        found.push(StorageManager.loadObject(this.makeSavename(id)).then(contents => {
+            const info = this.savefileInfoFromContents(contents, id);
+            if (!info) return;
+            globalInfo[id] = info;
+            Object.defineProperty(globalInfo, "__recovered", { value: true, configurable: true, enumerable: false });
+        }, () => null));
+    }
+    return Promise.all(found);
+};
+
+DataManager.savefileInfoFromContents = function(contents, savefileId) {
+    if (!contents || typeof contents !== "object" || !contents.system) return null;
+    const frames = Number(contents.system._framesOnSave) || 0, seconds = Math.floor(frames / 60);
+    const pad = n => String(n).padStart(2, "0");
+    let timestamp = Date.now();
+    try {
+        timestamp = require("fs").statSync(StorageManager.filePath(this.makeSavename(savefileId))).mtimeMs;
+    } catch (e) {
+        //
+    }
+    return {
+        title: (typeof $dataSystem !== "undefined" && $dataSystem && $dataSystem.gameTitle) || "",
+        characters: [],
+        faces: [],
+        playtime: `${pad(Math.floor(seconds / 3600))}:${pad(Math.floor(seconds / 60) % 60)}:${pad(seconds % 60)}`,
+        timestamp: Math.round(timestamp)
+    };
 };
 
 DataManager.removeInvalidGlobalInfo = function() {
@@ -114,7 +160,7 @@ DataManager.saveGlobalInfo = function(info) {
         this._globalInfo = info;
     }
     this.removeHiddenGlobalInfo();
-    StorageManager.saveObject("global", this._globalInfo);
+    return StorageManager.saveObject("global", this._globalInfo);
 };
 
 DataManager.isGlobalInfoLoaded = function() {
@@ -585,9 +631,12 @@ DataManager.saveGame = function(savefileId) {
     const info = this.makeSavefileInfo();
     return StorageManager.saveObject(saveName, contents).then(() => {
         this._globalInfo[savefileId] = info;
-        // pass the array: MV plugin wrappers of saveGlobalInfo expect it
-        this.saveGlobalInfo(this._globalInfo);
-        return 0;
+        // pass the array: MV plugin wrappers of saveGlobalInfo expect it. The save is done once the list is
+        // written too (on the web that write is not at once); a list that fails is rebuilt from the files on
+        // desktop (recoverGlobalInfo), so it is warned about, not taken for a failed save.
+        return Promise.resolve(this.saveGlobalInfo(this._globalInfo))
+            .catch(error => console.warn("The save list could not be written.", error))
+            .then(() => 0);
     });
 };
 
@@ -873,7 +922,42 @@ StorageManager.saveObject = function(saveName, object) {
 StorageManager.loadObject = function(saveName) {
     return this.loadZip(saveName)
         .then(zip => this.zipToJson(zip))
-        .then(json => this.jsonToObject(json));
+        .then(json => this.jsonToObject(json))
+        .then(object => {
+            if (object === null && this.localBackupExists(saveName)) throw new Error("Savefile is empty");
+            return object;
+        })
+        .catch(error => {
+            // A save that cannot be read (cut short by a crash, a power cut or a full disk) gives way to the one
+            // it replaced, kept beside it as <name>_ (saveToLocalFile). Without one, the error stands.
+            if (!this.localBackupExists(saveName)) throw error;
+            console.warn(`${saveName} could not be read; its previous copy is loaded instead.`, error);
+            return this.loadFromLocalBackup(saveName)
+                .then(zip => this.zipToJson(zip))
+                .then(json => this.jsonToObject(json));
+        });
+};
+
+/** The copy of a desktop save kept from before its last write (`<file>_`). */
+StorageManager.localBackupPath = function(saveName) {
+    return this.filePath(saveName) + "_";
+};
+
+StorageManager.localBackupExists = function(saveName) {
+    if (!this.isLocalMode()) return false;
+    try {
+        return require("fs").existsSync(this.localBackupPath(saveName));
+    } catch (e) {
+        return false;
+    }
+};
+
+StorageManager.loadFromLocalBackup = function(saveName) {
+    return new Promise((resolve, reject) => {
+        const data = this.fsReadFile(this.localBackupPath(saveName));
+        if (data) resolve(data);
+        else reject(new Error("Savefile not found"));
+    });
 };
 
 StorageManager.objectToJson = function(object) {
@@ -970,25 +1054,44 @@ StorageManager.saveToLocalFile = function(saveName, zip) {
     const legacyPath = this.filePath.__reactorSaveNames && this.isLegacySavePath(readPath) ? readPath : "";
     const filePath = legacyPath ? readPath.slice(0, -this.LEGACY_SAVE_EXTENSION.length) + this.SAVE_EXTENSION : readPath;
     const backupFilePath = filePath + "_";
+    const tempFilePath = filePath + ".tmp";
+    // The new save is written whole beside the old one and flushed to the disk, then put in its place: a crash,
+    // a power cut or a full disk mid-write leaves the last save as it was (MZ wrote over it unflushed and an
+    // emptied file came back after a power cut). The save it replaces stays as <name>_ until the next save of
+    // that name, and loadObject reads it when the newer one cannot be read.
     return new Promise((resolve, reject) => {
-        this.fsMkdir(dirPath);
-        this.fsUnlink(backupFilePath);
-        this.fsRename(filePath, backupFilePath);
         try {
-            this.fsWriteFile(filePath, zip);
+            this.fsMkdir(dirPath);
+            this.fsWriteFile(tempFilePath, zip);
+            this.fsFlush(tempFilePath);
             this.fsUnlink(backupFilePath);
+            this.fsRename(filePath, backupFilePath);
+            this.fsRename(tempFilePath, filePath);
             if (legacyPath) this.fsUnlink(legacyPath);
             resolve();
         } catch (e) {
             try {
-                this.fsUnlink(filePath);
-                this.fsRename(backupFilePath, filePath);
+                this.fsUnlink(tempFilePath);
+                const fs = require("fs");
+                if (!fs.existsSync(filePath) && fs.existsSync(backupFilePath)) this.fsRename(backupFilePath, filePath);
             } catch (e2) {
                 //
             }
             reject(e);
         }
     });
+};
+
+/** A written file's bytes on the disk itself, not only in the system's cache. */
+StorageManager.fsFlush = function(path) {
+    const fs = require("fs");
+    let fd = null;
+    try {
+        fd = fs.openSync(path, "r+");
+        fs.fsyncSync(fd);
+    } finally {
+        if (fd !== null) fs.closeSync(fd);
+    }
 };
 
 StorageManager.loadFromLocalFile = function(saveName) {

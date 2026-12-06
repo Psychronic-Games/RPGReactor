@@ -19,11 +19,224 @@ class Database3DEditor {
     static get LIBRARY_PREFIX() { return '__reactor_motion_'; }
 
     _writeFileAtomic(fs, filePath, data, options) {
-        const atomic = typeof globalThis.RRWriteFileAtomicSync === 'function'
-            ? globalThis.RRWriteFileAtomicSync
-            : null;
-        if (atomic && fs && typeof fs.renameSync === 'function') atomic(fs, filePath, data, options);
-        else fs.writeFileSync(filePath, data, options);
+        return this._recordFileChange(fs, filePath, () => {
+            const atomic = typeof globalThis.RRWriteFileAtomicSync === 'function'
+                ? globalThis.RRWriteFileAtomicSync
+                : null;
+            if (atomic && fs && typeof fs.renameSync === 'function') atomic(fs, filePath, data, options);
+            else fs.writeFileSync(filePath, data, options);
+        });
+    }
+
+    /** A file of a model taken away (a converted source, stale distance levels, a rig's weights), kept in the history as a write is. */
+    _removeFile(fs, filePath) {
+        return this._recordFileChange(fs, filePath, () => fs.rmSync(filePath, { force: true }));
+    }
+
+    // ── The page's file history ──────────────────────────────────────────────────────────────────────
+    // What this page writes (a model's model.json, its rig's weights, the model file Optimize rewrites, the maps
+    // a renamed variant is carried into) goes to disk at once, as it always has. For the Database session the
+    // page also keeps each file as it was before its first write (Cancel puts them back; OK and Apply keep the
+    // changes), and every change as a step (Undo and Redo: the keys, and the buttons over the activity log).
+    // Writes in one turn of the event loop are one step (Optimize's model file and settings together); writes
+    // to one file within STEP_MERGE_MS of each other are one step (a slider saving as it is dragged).
+
+    static get STEP_MERGE_MS() { return 800; }
+
+    /** A new Database session: nothing written yet, nothing to undo. */
+    beginFileSession() {
+        this._journal = new Map();
+        this._undoSteps = [];
+        this._redoSteps = [];
+        this._openStep = null;
+        this._renderHistoryButtons();
+    }
+
+    _fileState(fs, filePath) {
+        try { return fs.existsSync(filePath) ? fs.readFileSync(filePath) : null; } catch (error) { return null; }
+    }
+
+    static sameFileState(a, b) {
+        if (a === null || b === null) return a === b;
+        return a.length === b.length && Buffer.compare(Buffer.from(a), Buffer.from(b)) === 0;
+    }
+
+    /** Do `change` to `filePath`, keeping the file as it was and as it is now. */
+    _recordFileChange(fs, filePath, change) {
+        if (this._replayingFiles || !fs || typeof fs.readFileSync !== 'function' || typeof Buffer === 'undefined') return change();
+        const before = this._fileState(fs, filePath);
+        const result = change();
+        const after = this._fileState(fs, filePath);
+        if (Database3DEditor.sameFileState(before, after)) return result;
+        if (!this._journal) this.beginFileSession();
+        if (!this._journal.has(filePath)) this._journal.set(filePath, before);
+        const now = Date.now();
+        let step = this._openStep;
+        const last = this._undoSteps[this._undoSteps.length - 1];
+        if (!step && last && last.files.size === 1 && last.files.has(filePath) && now - last.at < Database3DEditor.STEP_MERGE_MS) step = last;
+        if (!step) {
+            step = { files: new Map(), at: now, model: this.selectedName, label: '' };
+            this._undoSteps.push(step);
+            if (this._undoSteps.length > 100) this._undoSteps.shift();
+            this._openStep = step;
+            Promise.resolve().then(() => { if (this._openStep === step) this._openStep = null; });
+        }
+        const entry = step.files.get(filePath);
+        if (entry) entry.after = after; else step.files.set(filePath, { before, after });
+        step.at = now;
+        this._redoSteps = [];
+        this._renderHistoryButtons();
+        return result;
+    }
+
+    /**
+     * What a step changed, in words, from a model's settings before and after (model.json): an effect,
+     * animation, part or variant added, removed or changed by name, or a section changed (the rig, the
+     * pivots...). '' when the files are not a model's settings or nothing can be said.
+     */
+    _describeFileChange(step) {
+        const words = [];
+        const read = state => { try { return state ? JSON.parse(Buffer.from(state).toString('utf8')) : {}; } catch (error) { return null; } };
+        const kinds = { effects: this._t('Effect'), animations: this._t('Animation'), parts: this._t('Part'), variants: this._t('Variant') };
+        const sections = { pivots: this._t('Pivots'), rig: this._t('Rig'), surface: this._t('Surface'), transform: this._k('r3dcard.transform'), faces: this._t('Face points'), vehicle: this._t('Vehicle'), lods: this._t('Distance levels') };
+        for (const [filePath, states] of step.files) {
+            if (!/model\.json$/.test(filePath)) continue;
+            const before = read(states.before), after = read(states.after);
+            if (!before || !after) continue;
+            for (const [key, kind] of Object.entries(kinds)) {
+                const list = value => new Map((Array.isArray(value) ? value : []).filter(item => item && item.name).map(item => [item.name, JSON.stringify(item)]));
+                const was = list(before[key]), now = list(after[key]);
+                for (const [name, text] of now) {
+                    if (!was.has(name)) words.push(this._t('{what} added', { what: `${kind} “${name}”` }));
+                    else if (was.get(name) !== text) words.push(this._t('{what} changed', { what: `${kind} “${name}”` }));
+                }
+                for (const name of was.keys()) if (!now.has(name)) words.push(this._t('{what} removed', { what: `${kind} “${name}”` }));
+            }
+            for (const [key, name] of Object.entries(sections)) {
+                if (JSON.stringify(before[key]) !== JSON.stringify(after[key])) words.push(this._t('{what} changed', { what: name }));
+            }
+        }
+        if (!words.length) return '';
+        return words.length === 1 ? words[0] : `${words[0]} ${this._t('(and {count} more)', { count: words.length - 1 })}`;
+    }
+
+    /** What a step is called: as its doer named it (Optimize), else what changed in the file, else whose it was. */
+    _stepName(step) {
+        if (!step) return '';
+        return step.label || this._describeFileChange(step) || this._t('a change to {name}', { name: step.model || '' });
+    }
+
+    /** Name the step just written, unless it has a name. */
+    _labelStep(text) {
+        const step = this._openStep || (this._undoSteps || [])[this._undoSteps.length - 1];
+        if (step && !step.label && text) step.label = String(text);
+    }
+
+    /** Whether a file this session wrote differs from how it was when the session began. */
+    hasFileChanges() {
+        if (!this._journal || !this._journal.size) return false;
+        const fs = require('fs');
+        for (const [filePath, original] of this._journal) {
+            if (!Database3DEditor.sameFileState(original, this._fileState(fs, filePath))) return true;
+        }
+        return false;
+    }
+
+    _putFileState(fs, filePath, state) {
+        this._replayingFiles = true;
+        try {
+            if (state === null) fs.rmSync(filePath, { force: true });
+            else this._writeFileAtomic(fs, filePath, Buffer.from(state));
+        } finally {
+            this._replayingFiles = false;
+        }
+    }
+
+    /** Undo the last change this session wrote (or Redo the last undone): the files go back, the open model is read again. */
+    async undoFileChange() { return this._stepFiles(this._undoSteps, this._redoSteps, 'before', this._t('Undone')); }
+    async redoFileChange() { return this._stepFiles(this._redoSteps, this._undoSteps, 'after', this._t('Redone')); }
+
+    async _stepFiles(from, to, side, word) {
+        if (this._steppingFiles || !from) return false;
+        const step = from.pop();
+        if (!step) {
+            this._log(side === 'before' ? this._t('Nothing to undo.') : this._t('Nothing to redo.'), 'info');
+            return false;
+        }
+        this._steppingFiles = true;
+        try {
+            // Unsaved work on a card belongs to the state being left.
+            this.discardPending();
+            const fs = require('fs');
+            for (const [filePath, states] of step.files) this._putFileState(fs, filePath, states[side]);
+            to.push(step);
+            await this._reloadAfterFiles([...step.files.keys()]);
+            this._log(`${word}: ${this._stepName(step)}`, 'info', { model: step.model });
+        } finally {
+            this._steppingFiles = false;
+            this._renderHistoryButtons();
+        }
+        return true;
+    }
+
+    /** Put back every file this session changed (the Database's Cancel). */
+    async revertFileSession() {
+        if (!this._journal || !this._journal.size) return false;
+        this.discardPending();
+        const fs = require('fs');
+        const files = [...this._journal.keys()];
+        for (const [filePath, original] of this._journal) this._putFileState(fs, filePath, original);
+        this.beginFileSession();
+        await this._reloadAfterFiles(files);
+        return true;
+    }
+
+    /** The changes this session wrote are kept (the Database's OK and Apply): Cancel no longer takes them back. */
+    commitFileSession() {
+        this._journal = new Map();
+    }
+
+    /** After files changed under the page: every model they belong to is read again, the open one where the camera is. */
+    async _reloadAfterFiles(files) {
+        const path = require('path');
+        const project = this._project && this._project();
+        const root = project && project.path ? path.join(project.path, '3d') : null;
+        for (const file of files) {
+            if (!root) break;
+            const relative = path.relative(root, file);
+            if (!relative || relative.startsWith('..')) continue;
+            const parts = relative.split(path.sep);
+            // A model's own file: in its folder, or its old source/ or textures/ (RRModelFolders).
+            const at = parts.findIndex(part => part === 'source' || part === 'textures');
+            const name = (at > 0 ? parts.slice(0, at) : parts.slice(0, -1)).join('/');
+            if (name) { this._releaseTemplate(name, true); delete this._templates[name]; }
+        }
+        this._statsCache = null;
+        if (typeof RREventPreviewModels !== 'undefined' && RREventPreviewModels.clear) RREventPreviewModels.clear();
+        if (!this._detail || !this.selectedName) return;
+        const entry = this.listModels().find(model => model.name === this.selectedName);
+        if (typeof this.renderModelList === 'function') this.renderModelList();
+        if (!entry) return;
+        const view = JSON.parse(JSON.stringify(this._viewGoal));
+        await this.selectModel(entry);
+        Object.assign(this._viewGoal, view);
+        Object.assign(this._view, JSON.parse(JSON.stringify(view)));
+    }
+
+    /** The Undo and Redo buttons over the activity log: live while there is a step to take. */
+    _renderHistoryButtons() {
+        const head = this._detail && this._detail.querySelector && this._detail.querySelector('.r3d-console-head');
+        if (!head) return;
+        const undo = head.querySelector('.r3d-console-undo'), redo = head.querySelector('.r3d-console-redo');
+        const last = (this._undoSteps || [])[this._undoSteps.length - 1], next = (this._redoSteps || [])[this._redoSteps.length - 1];
+        if (undo) {
+            undo.disabled = !last;
+            undo.title = last ? `${this._t('Undo')}: ${this._stepName(last)} (Ctrl+Z)` : this._t('Undo');
+        }
+        if (redo) {
+            redo.disabled = !next;
+            redo.title = next ? `${this._t('Redo')}: ${this._stepName(next)} (Ctrl+Y)` : this._t('Redo');
+        }
     }
 
     _readSidecarForUpdate(fs) {
@@ -281,6 +494,7 @@ class Database3DEditor {
                         <div class="r3d-rig-bar" style="display:none;"></div>
                         <div class="r3d-sim-bar r3d-preview-states" role="group"></div>
                         <div class="r3d-marquee" style="position:absolute;display:none;border:1px dashed var(--color-accent);background:color-mix(in srgb, var(--color-accent) 15%, transparent);pointer-events:none;"></div>
+                        <svg class="r3d-lasso" style="position:absolute;inset:0;width:100%;height:100%;display:none;pointer-events:none;overflow:visible;"><polygon class="r3d-lasso-shape"/><polyline class="r3d-lasso-rubber"/></svg>
                         <div class="r3d-card" style="position:absolute;right:10px;top:10px;width:280px;max-width:calc(100% - 56px);box-sizing:border-box;display:none;background:var(--color-bg-panel);border:1px solid var(--color-border);border-radius:6px;padding:10px 12px;box-shadow:0 4px 18px rgba(0,0,0,0.35);"></div>
                         <div class="r3d-stats-card" style="position:absolute;left:8px;bottom:8px;width:272px;max-width:calc(100% - 16px);max-height:55%;display:flex;flex-direction:column;border:1px solid var(--color-border);border-radius:6px;box-shadow:0 4px 18px rgba(0,0,0,0.35);overflow:hidden;">
                             <div class="sidebar-header r3d-sec-header" data-sec="stats" style="display:flex;align-items:center;gap:6px;cursor:pointer;padding:5px 10px 5px 7px;font-size:11px;">
@@ -293,7 +507,7 @@ class Database3DEditor {
                         </div>
                     </div>
                 </div>
-                <div class="r3d-record-column" style="width:300px;flex:0 0 300px;display:flex;flex-direction:column;border-left:1px solid var(--color-border);min-height:0;">
+                <div class="r3d-record-column" style="width:330px;flex:0 0 330px;display:flex;flex-direction:column;border-left:1px solid var(--color-border);min-height:0;">
                     <div class="lit-section r3d-sec" data-sec="parts">
                         ${sectionHead('parts', this._t('Parts'), 'r3d-part-add')}
                         <div class="r3d-sec-body">
@@ -322,12 +536,26 @@ class Database3DEditor {
                             <div class="r3d-look-list r3d-rows"></div>
                         </div>
                     </div>
-                    <div class="r3d-status" role="status" aria-live="polite"></div>
+                    <div class="r3d-console">
+                        <div class="r3d-console-head">
+                            <span class="r3d-console-title">${this._t('Activity')}</span>
+                            <span class="r3d-status" role="status" aria-live="polite"></span>
+                            <button type="button" class="r3d-console-btn r3d-console-undo" disabled>${Database3DEditor.icon('undo')}</button>
+                            <button type="button" class="r3d-console-btn r3d-console-redo" disabled>${Database3DEditor.icon('redo')}</button>
+                            <button type="button" class="r3d-console-clear" title="${this._t('Clear the activity log')}">${this._t('Clear')}</button>
+                        </div>
+                        <div class="r3d-console-log" role="log" tabindex="0"></div>
+                    </div>
                 </div>
             </div>
             </div>`;
         const optimize = detailEl.querySelector('.r3d-optimize');
         if (optimize) optimize.addEventListener('click', () => this.optimizeSelectedModel());
+        detailEl.querySelector('.r3d-console-clear')?.addEventListener('click', () => { this._logLines = []; this._logModel = null; this._renderLog(); });
+        detailEl.querySelector('.r3d-console-undo')?.addEventListener('click', () => this.undoFileChange());
+        detailEl.querySelector('.r3d-console-redo')?.addEventListener('click', () => this.redoFileChange());
+        this._renderLog();
+        this._renderHistoryButtons();
         const search = detailEl.querySelector('.r3d-model-search');
         search.addEventListener('input', () => this.renderModelList(true));
         search.addEventListener('focus', () => {
@@ -391,7 +619,8 @@ class Database3DEditor {
     /**
      * Escape backs out of the current mode; Ctrl+Z/Y drive the undo of
      * whatever is underway — the marquee selection in select mode, the
-     * card's work otherwise.
+     * card's unsaved work while it has steps to take back, and otherwise
+     * the page's history of what was written (undoFileChange).
      */
     _onKeyDown(event) {
         if (!this._detail || !this._detail.isConnected) return;
@@ -431,6 +660,11 @@ class Database3DEditor {
             }
         }
         if (this._selectMode) {
+            if (this._lassoOpen && (event.key === 'Escape' || event.key === 'Enter')) {
+                if (event.key === 'Enter') this._closeLasso(); else this._dropLasso();
+                consume();
+                return;
+            }
             if (event.key === 'Escape') {
                 this.cancelSelectMode();
                 this.setTool('orbit');
@@ -441,15 +675,20 @@ class Database3DEditor {
             }
             return;
         }
-        // An effect's card and a look's card have their own steps back.
+        // An effect's card and a look's card have their own steps back, while there are any; then the page's.
+        const historyKey = (event.ctrlKey || event.metaKey) && !event.altKey && !editingText
+            ? (event.key.toLowerCase() === 'z' && !event.shiftKey ? 'back' : (event.key.toLowerCase() === 'y' || (event.key.toLowerCase() === 'z' && event.shiftKey)) ? 'forward' : null) : null;
         if ((this._cardMode === 'effect' || this._cardMode === 'look') && (event.ctrlKey || event.metaKey) && !event.altKey
             && !(event.target && event.target.tagName === 'INPUT' && event.target.type !== 'range' && event.target.type !== 'checkbox')) {
             const key = event.key.toLowerCase();
             const back = key === 'z' && !event.shiftKey, forward = key === 'y' || (key === 'z' && event.shiftKey);
             if (back || forward) {
+                if (this._cardMode === 'effect') this._fxCheckpoint();
+                const own = this._cardMode === 'look' ? null : back ? this._fxTrail : this._fxRedo;
                 if (this._cardMode === 'look') { if (back) this.variantsPanel.undo(); else this.variantsPanel.redo(); }
-                else if (back) this.undoEffect();
-                else this.redoEffect();
+                else if (own && own.length) { if (back) this.undoEffect(); else this.redoEffect(); }
+                else if (back) this.undoFileChange();
+                else this.redoFileChange();
                 consume();
                 return;
             }
@@ -464,6 +703,14 @@ class Database3DEditor {
         // Escape leaves the Motion editor before it would close the database.
         if (event.key === 'Escape' && this.motionEditor && this.motionEditor.active) {
             this.motionEditor.close();
+            consume();
+            return;
+        }
+        // Nothing of a card's under way: Ctrl+Z and Ctrl+Y take the page's own steps (what was written).
+        const poseSteps = this.selectedPartName !== null ? this._undoFor(this.selectedPartName) : null;
+        if (historyKey && !(this.motionEditor && this.motionEditor.active)
+            && !(poseSteps && (historyKey === 'back' ? poseSteps.stack.length || this._pendingUndo : poseSteps.redo.length))) {
+            if (historyKey === 'back') this.undoFileChange(); else this.redoFileChange();
             consume();
             return;
         }
@@ -534,9 +781,88 @@ class Database3DEditor {
         return kind === 'effect' ? this.selectedEffect : this.selectedRule;
     }
 
-    _modelRecordStatus(message) {
-        const status = this._detail?.querySelector('.r3d-status');
-        if (status) status.textContent = message;
+    _modelRecordStatus(message, kind = 'info') {
+        this._log(message, kind);
+    }
+
+    /**
+     * The page's activity log, drawn as a terminal at the foot of the right column: each result, warning and
+     * step, with its time, kept for the session (the last 300) so it can be scrolled back through. `kind`:
+     * info, ok, warn, error, progress (a step under way; one with the same `key` as the line before replaces
+     * it), or detail (an indented line of the result above it, without a time). A line about another model
+     * than the last is headed by that model's name. The same line twice in a row is counted, not repeated.
+     */
+    _log(text, kind = 'info', options = {}) {
+        if (!text) return;
+        const lines = this._logLines || (this._logLines = []);
+        const model = options.model !== undefined ? options.model : this.selectedName;
+        if (model && model !== this._logModel && kind !== 'detail') {
+            lines.push({ kind: 'model', text: model });
+            this._logModel = model;
+        }
+        const last = lines[lines.length - 1];
+        const time = new Date();
+        if (last && last.kind === 'progress' && options.key && last.key === options.key) lines.pop();
+        else if (last && last.text === text && last.kind === kind && kind !== 'detail') {
+            last.repeat = (last.repeat || 1) + 1;
+            last.time = time;
+            this._renderLog();
+            return;
+        }
+        lines.push({ kind, text: String(text), time, key: options.key || null, label: options.label || '' });
+        if (lines.length > 300) lines.splice(0, lines.length - 300);
+        this._renderLog();
+    }
+
+    /** The activity log's lines into its panel; it follows the newest line unless scrolled back to read. */
+    _renderLog() {
+        const host = this._detail && this._detail.querySelector && this._detail.querySelector('.r3d-console-log');
+        if (!host || typeof document === 'undefined') return;
+        const following = host.scrollHeight - host.scrollTop - host.clientHeight < 24;
+        const lines = this._logLines || [];
+        const marks = { info: '›', ok: '✓', warn: '!', error: '✕', progress: '»', detail: '' };
+        const pad = n => String(n).padStart(2, '0');
+        host.replaceChildren(...lines.map((line, index) => {
+            const row = document.createElement('div');
+            row.className = `r3d-log-line is-${line.kind}` + (line.kind === 'progress' && index === lines.length - 1 ? ' is-live' : '');
+            if (line.kind === 'model') {
+                row.textContent = line.text;
+                return row;
+            }
+            const time = document.createElement('span');
+            time.className = 'r3d-log-time';
+            time.textContent = line.kind === 'detail' ? '' : `${pad(line.time.getHours())}:${pad(line.time.getMinutes())}:${pad(line.time.getSeconds())}`;
+            const mark = document.createElement('span');
+            mark.className = 'r3d-log-mark';
+            mark.textContent = line.kind in marks ? marks[line.kind] : '›';
+            const text = document.createElement('span');
+            text.className = 'r3d-log-text';
+            if (line.label) {
+                // The label in a column of its own, so a long value wraps under itself.
+                text.classList.add('has-label');
+                const label = document.createElement('span');
+                label.className = 'r3d-log-label';
+                label.textContent = line.label;
+                const value = document.createElement('span');
+                value.textContent = line.text;
+                text.append(label, value);
+            } else text.textContent = line.text;
+            if (line.repeat > 1) {
+                const count = document.createElement('span');
+                count.className = 'r3d-log-repeat';
+                count.textContent = `×${line.repeat}`;
+                text.append(' ', count);
+            }
+            row.append(time, mark, text);
+            return row;
+        }));
+        if (!lines.length) {
+            const empty = document.createElement('div');
+            empty.className = 'r3d-log-line is-empty';
+            empty.textContent = this._t('Saves, repairs and optimizations of models are listed here.');
+            host.append(empty);
+        }
+        if (following) host.scrollTop = host.scrollHeight;
     }
 
     _modelRecordPayload(kind) {
@@ -944,7 +1270,7 @@ class Database3DEditor {
             if (!project?.path || !entry.name) return null;
             const folder = path.resolve(project.path, '3d', entry.name);
             const root = path.resolve(project.path, '3d') + path.sep;
-            if (!folder.startsWith(root) || !fs.existsSync(path.join(folder, 'source'))) return null;
+            if (!folder.startsWith(root) || !(typeof RRModelFolders !== 'undefined' ? RRModelFolders.isModelFolder(folder) : fs.existsSync(path.join(folder, 'source')))) return null;
             return path.join(folder, 'thumbnail.png');
         } catch (error) { return null; }
     }
@@ -988,9 +1314,7 @@ class Database3DEditor {
             const path = require('path');
             const project = this._project();
             if (!project || !project.path) return null;
-            const file = (entry.file || entry.name) + (entry.ext || '.glb');
-            const next = path.join(project.path, '3d', entry.name, 'source', file);
-            const sourcePath = fs.existsSync(next) ? next : path.join(project.path, '3d', 'source', file);
+            const sourcePath = this.sourcePath(entry);
             const stat = fs.statSync(sourcePath);
             const root = Database3DEditor.thumbnailCacheRoot(process, path, require('os'));
             const worn = entry.worn && typeof ModelVariantsPanel !== 'undefined' ? ModelVariantsPanel.lookStamp(entry.worn) : '';
@@ -1157,10 +1481,8 @@ class Database3DEditor {
         const path = require('path');
         if (project !== this._project()) return null;
         if (!project || !project.path) return null;
-        const file = (entry.file || entry.name) + (entry.ext || '.glb');
-        const next = path.join(project.path, '3d', entry.name, 'source', file);
-        const filePath = fs.existsSync(next) ? next : path.join(project.path, '3d', 'source', file);
-        if (!fs.existsSync(filePath)) return null;
+        const filePath = this.sourcePath(entry);
+        if (!filePath || !fs.existsSync(filePath)) return null;
         try {
             // Bytes come through the asset reader: synchronous on desktop, a
             // fetch of the served file in the browser (no sync byte access).
@@ -1175,10 +1497,13 @@ class Database3DEditor {
             // beforeBuild holds the main-thread half of the load (scene
             // graph, geometry, materials) until the caller says the thread
             // is free; the worker parse itself never touches it.
+            // The format of the file found, not of the entry: a model converted to GLB is read as one, whatever the
+            // list it was clicked in still said (owner, 2026-12-05: a converted model did not show until a restart).
+            const format = path.extname(filePath).toLowerCase() || entry.ext || '.glb';
             templates[entry.name] = Reactor3D.readModelAsync
-                ? await Reactor3D.readModelAsync(buffer, entry.ext || '.glb', baseUrl, entry.texture || '',
+                ? await Reactor3D.readModelAsync(buffer, format, baseUrl, entry.texture || '',
                     { beforeBuild: options.beforeBuild, studio: true })
-                : Reactor3D.readModel(buffer, entry.ext || '.glb', baseUrl, entry.texture || '', { studio: true });
+                : Reactor3D.readModel(buffer, format, baseUrl, entry.texture || '', { studio: true });
             if (templates === this._templates) { this._touchTemplate(entry.name); this._trimTemplates(); }
             return templates[entry.name];
         } catch (error) {
@@ -1381,25 +1706,78 @@ class Database3DEditor {
      * format, its pictures gathered from the textures folder beside the source
      * (or the bytes the file carried) and embedded, so the GLB stands alone.
      */
-    _convertModelToGlb(fs, path, filePath, ext, entry) {
+    async _convertModelToGlb(fs, path, filePath, ext, entry) {
         if (typeof Reactor3D === 'undefined' || !Reactor3D.readModel) throw new Error('The 3D runtime is not loaded.');
         const readers = { '.obj': 'readObj', '.stl': 'readStl', '.dxf': 'readDxf', '.fbx': 'readFbx', '.3mf': 'read3mf', '.usdz': 'readUsdz' };
         const reader = readers[ext];
         if (!reader || typeof Reactor3D[reader] !== 'function') throw new Error('Files of type ' + ext + ' cannot be converted.');
         const bytes = new Uint8Array(fs.readFileSync(filePath));
         const mesh = Reactor3D[reader](bytes);
-        const texturesDir = path.join(path.dirname(path.dirname(filePath)), 'textures');
         const images = {};
         const wanted = new Set();
-        for (const material of mesh.materials || []) for (const name of [material.texture, material.alpha]) if (name) wanted.add(name);
+        for (const material of mesh.materials || []) for (const name of [material.texture, material.alpha, material.normal && !material.normal.embedded && material.normal.file]) if (name) wanted.add(name);
         if (!(mesh.materials || []).length && entry.texture) wanted.add(entry.texture);
         for (const name of wanted) {
-            const found = [path.join(texturesDir, name), path.join(path.dirname(filePath), name)].find(candidate => fs.existsSync(candidate));
+            const found = Database3DEditor.pictureCandidates(path, filePath, name).find(candidate => fs.existsSync(candidate));
             if (!found) continue;
             images[name] = { bytes: new Uint8Array(fs.readFileSync(found)), mimeType: /\.jpe?g$/i.test(found) ? 'image/jpeg' : /\.webp$/i.test(found) ? 'image/webp' : 'image/png' };
         }
+        // Roughness and metal: one picture each in the file, one picture together in a GLB (green and blue).
+        const readPicture = map => {
+            if (!map) return null;
+            if (map.embedded && map.embedded.length) return map.embedded;
+            const found = map.file ? Database3DEditor.pictureCandidates(path, filePath, map.file).find(candidate => fs.existsSync(candidate)) : null;
+            return found ? new Uint8Array(fs.readFileSync(found)) : null;
+        };
+        let packed = 0;
+        for (const [i, material] of (mesh.materials || []).entries()) {
+            if (!material.roughness && !material.metalness) continue;
+            try {
+                const bytes = await Database3DEditor.packSurfacePicture(readPicture(material.roughness), readPicture(material.metalness));
+                if (!bytes) continue;
+                material.surface = '__surface_' + i + '.png';
+                images[material.surface] = { bytes, mimeType: 'image/png' };
+                packed++;
+            } catch (error) { /* a picture that will not read: the model keeps its colour and normals */ }
+        }
         const glb = window.RRGlbOptimizer.fromMesh(mesh, images, { name: entry.name.split('/').pop(), texture: entry.texture || '' });
-        return { bytes: glb, images: Object.keys(images).length + (mesh.materials || []).filter(m => m.embedded).length, sourceBytes: bytes.length };
+        const embedded = (mesh.materials || []).reduce((sum, m) => sum + (m.embedded ? 1 : 0) + (m.normal && m.normal.embedded ? 1 : 0), 0);
+        return { bytes: glb, images: Object.keys(images).length + embedded, sourceBytes: bytes.length };
+    }
+
+    /**
+     * A roughness picture and a metal picture (either may be missing) as one PNG, packed as glTF keeps them: the
+     * roughness in green, the metal in blue (red unused, alpha full). At most 2048 on a side. Null with neither.
+     */
+    static async packSurfacePicture(roughBytes, metalBytes) {
+        if (!roughBytes && !metalBytes) return null;
+        const decode = bytes => (bytes ? createImageBitmap(new Blob([bytes])) : Promise.resolve(null));
+        const [rough, metal] = await Promise.all([decode(roughBytes), decode(metalBytes)]);
+        const first = rough || metal;
+        const scale = Math.min(1, 2048 / Math.max(first.width, first.height));
+        const width = Math.max(1, Math.round(first.width * scale)), height = Math.max(1, Math.round(first.height * scale));
+        const read = bitmap => {
+            if (!bitmap) return null;
+            const canvas = document.createElement('canvas');
+            canvas.width = width; canvas.height = height;
+            const context = canvas.getContext('2d');
+            context.drawImage(bitmap, 0, 0, width, height);
+            return context.getImageData(0, 0, width, height).data;
+        };
+        const r = read(rough), m = read(metal);
+        const canvas = document.createElement('canvas');
+        canvas.width = width; canvas.height = height;
+        const context = canvas.getContext('2d');
+        const out = context.createImageData(width, height);
+        for (let i = 0; i < out.data.length; i += 4) {
+            out.data[i] = 0;
+            out.data[i + 1] = r ? r[i] : 255;
+            out.data[i + 2] = m ? m[i] : 0;
+            out.data[i + 3] = 255;
+        }
+        context.putImageData(out, 0, 0);
+        const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+        return blob ? new Uint8Array(await blob.arrayBuffer()) : null;
     }
 
     /**
@@ -1446,19 +1824,22 @@ class Database3DEditor {
         const fs = require('fs');
         const path = require('path');
         const bytes = new Uint8Array(fs.readFileSync(filePath));
-        const ext = String(entry.ext || path.extname(filePath) || '.glb').toLowerCase();
+        const ext = String(path.extname(filePath) || entry.ext || '.glb').toLowerCase();
         if (ext === '.glb') return window.RRGlbOptimizer.analyze(bytes);
         // The 3D runtime loads with the first preview; until then a non-GLB has no reader, and the answer is 'not yet' rather than 'cannot'.
         if (typeof Reactor3D === 'undefined' || !Reactor3D.modelCost) { this._statsPending = true; return null; }
         const cost = Reactor3D.modelCost(bytes, ext, entry.texture || '');
-        const texturesDir = path.join(path.dirname(path.dirname(filePath)), 'textures');
         for (const image of cost.images) {
-            const candidates = [path.join(texturesDir, image.name), path.join(path.dirname(filePath), image.name)];
-            const found = candidates.find(candidate => fs.existsSync(candidate));
+            // A picture inside the model file is sized from its own bytes, by their signature.
+            const own = image.data && image.data.length ? image.data : null;
+            delete image.data;
+            const candidates = own ? [] : Database3DEditor.pictureCandidates(path, filePath, image.name);
+            const found = own ? image.name : candidates.find(candidate => fs.existsSync(candidate));
             if (!found) continue;
             try {
-                const data = new Uint8Array(fs.readFileSync(found));
-                const type = /\.png$/i.test(found) ? 'image/png' : /\.jpe?g$/i.test(found) ? 'image/jpeg' : /\.webp$/i.test(found) ? 'image/webp' : '';
+                const data = own || new Uint8Array(fs.readFileSync(found));
+                const type = own ? (own[0] === 0x89 && own[1] === 0x50 ? 'image/png' : own[0] === 0xff && own[1] === 0xd8 ? 'image/jpeg' : own[8] === 0x57 && own[9] === 0x45 ? 'image/webp' : '')
+                    : /\.png$/i.test(found) ? 'image/png' : /\.jpe?g$/i.test(found) ? 'image/jpeg' : /\.webp$/i.test(found) ? 'image/webp' : '';
                 const dims = window.RRGlbOptimizer.imageDimensions ? window.RRGlbOptimizer.imageDimensions(data, type) : { width: 0, height: 0 };
                 Object.assign(image, { bytes: data.length, width: dims.width || 0, height: dims.height || 0, mimeType: type });
             } catch (error) { /* a picture that will not read is listed unsized */ }
@@ -1472,11 +1853,21 @@ class Database3DEditor {
         const path = require('path');
         const project = this._project();
         if (!project || !project.path || !entry) return null;
+        // The file named, in the model's folder or an old source/, else the folder's own model.
+        const found = typeof ModelGraphicPicker !== 'undefined' && ModelGraphicPicker.resolveModelFile
+            ? ModelGraphicPicker.resolveModelFile(project.path, entry) : null;
+        if (found) return found.filePath;
         const file = (entry.file || entry.name) + (entry.ext || '.glb');
-        const own = path.join(project.path, '3d', entry.name, 'source', file);
-        if (fs.existsSync(own)) return own;
-        const shared = path.join(project.path, '3d', 'source', file);
-        return fs.existsSync(shared) ? shared : null;
+        return [path.join(project.path, '3d', entry.name, file), path.join(project.path, '3d', entry.name, 'source', file)].find(at => fs.existsSync(at)) || null;
+    }
+
+    /**
+     * Where a picture a model file names may be: beside the model file, then a textures/ folder of a project made
+     * before 2026-12-05 (beside source/, or inside the model's folder).
+     */
+    static pictureCandidates(path, filePath, name) {
+        const dir = path.dirname(filePath);
+        return [path.join(dir, name), path.basename(dir) === 'source' ? path.join(path.dirname(dir), 'textures', name) : path.join(dir, 'textures', name)];
     }
 
     /**
@@ -1505,16 +1896,17 @@ class Database3DEditor {
      * are rebuilt from whatever comes out.
      */
     async optimizeSelectedModel() {
-        const status = this._detail && this._detail.querySelector('.r3d-status');
-        const say = message => { if (status) status.textContent = message; };
+        // Each step a line of the activity log that the next step replaces; what stops it, a warning.
+        const say = (message, kind = 'progress') => this._log(message, kind, { key: 'optimize' });
+        const stop = message => say(message, 'warn');
         const entry = this.listModels().find(m => m.name === this.selectedName);
-        if (!entry) return say(this._t('Select a model first.'));
-        if (!window.RRGlbOptimizer) return say(this._t('The model optimizer is unavailable.'));
+        if (!entry) return stop(this._t('Select a model first.'));
+        if (!window.RRGlbOptimizer) return stop(this._t('The model optimizer is unavailable.'));
         const fs = require('fs');
         const path = require('path');
         const filePath = this.sourcePath(entry);
-        if (!filePath) return say(this._t('This model’s source file could not be found.'));
-        const sourceExt = (entry.ext || path.extname(filePath) || '.glb').toLowerCase();
+        if (!filePath) return stop(this._t('This model’s source file could not be found.'));
+        const sourceExt = (path.extname(filePath) || entry.ext || '.glb').toLowerCase();
 
         try {
             // Any other format is first made into a GLB with its pictures inside; the reduction then runs on that, and the GLB is what stays.
@@ -1522,30 +1914,36 @@ class Database3DEditor {
             let conversion = null;
             if (sourceExt !== '.glb') {
                 say(this._t('Converting {name} to GLB…', { name: entry.name }));
-                conversion = this._convertModelToGlb(fs, path, filePath, sourceExt, entry);
+                conversion = await this._convertModelToGlb(fs, path, filePath, sourceExt, entry);
                 original = conversion.bytes;
             }
             const analysis = window.RRGlbOptimizer.analyze(original);
-            if (!analysis) return say(this._t('This file could not be read as a GLB.'));
+            if (!analysis) return stop(this._t('This file could not be read as a GLB.'));
             const ui = (this.projectController && this.projectController.uiManager)
                 || (typeof window !== 'undefined' && window.reactor && window.reactor.uiManager);
             if (!ui || typeof ui.showModelOptimizeDialog !== 'function') {
-                return say(this._t('The optimizer dialog is unavailable.'));
+                return stop(this._t('The optimizer dialog is unavailable.'));
             }
             // Off by default; ticked, the textures are compressed after any reduction, and on their own with "Do not reduce".
             const compression = window.RRTextureCompressor && typeof window.RRGlbOptimizer.compressTextures === 'function'
                 ? { compress: false } : null;
+            // Off by default too: the model's holes filled (MeshRepair), counted here for the dialog to say.
+            const holes = typeof window.RRGlbOptimizer.holeCount === 'function' ? window.RRGlbOptimizer.holeCount(original) : null;
+            const repair = typeof window.RRGlbOptimizer.repairHoles === 'function' ? { fill: false, holes } : null;
             const mode = await ui.showModelOptimizeDialog({
                 fileName: path.basename(filePath),
                 analysis,
                 compression,
+                repair,
                 title: this._t('Optimize 3D Model'),
                 confirmLabel: this._t('Optimize'),
                 keepLabel: this._t('Do not reduce'),
                 keepDetail: this._t('Keep the mesh and texture sizes as they are.')
             });
             const compress = !!(compression && compression.compress);
-            if (mode === null || (mode === 'keep' && !compress)) return;
+            const fill = !!(repair && repair.fill);
+            // "Do not reduce" with nothing else ticked still converts a model that is not a GLB: that is the work asked for.
+            if (mode === null || (mode === 'keep' && !compress && !fill && !conversion)) return;
             const reduce = mode !== 'keep';
 
             const sidecarPath = this.rulesPath(entry.name);
@@ -1560,18 +1958,29 @@ class Database3DEditor {
             // A rig bound here holds a weight for each vertex of the mesh as it stands, and the game skins a
             // mesh only while the counts agree: a mesh rebuilt under the rig would stand rigid through every motion.
             const rigBound = this._rigWeighsVertices(fs, path, previous.rig);
-            if (rigBound && conversion) {
-                return say(this._t('This model’s rig is bound to its mesh, and converting to GLB rebuilds the mesh. Remove the rig, optimize, then rig the model again.'));
+            if (rigBound && fill) {
+                return stop(this._t('This model’s rig is bound to its mesh, and filling holes adds to the mesh. Remove the rig, repair, then rig the model again.'));
             }
+            // Converting rebuilds the mesh, so a rig bound to the old one is bound again to the GLB from its own saved
+            // markers once it is written (as Save rig binds it): the rig is kept, not removed and made again by hand.
+            const rebind = rigBound && conversion ? JSON.parse(JSON.stringify(previous.rig)) : null;
 
             const carvedParts = (previous.parts || []).length;
             let bytes = original;
             let remappedParts = null;
             let partsNote = '';
+            // The holes filled: within the reduction (first, so the patches are reduced with the rest), or alone.
+            let repaired = null;
+            if (fill && !reduce) {
+                say(this._t('Filling holes in {name}…', { name: entry.name }));
+                const result = window.RRGlbOptimizer.repairHoles(original);
+                repaired = result.repair;
+                if (result.bytes !== original) bytes = result.bytes;
+            }
             if (reduce) {
                 const settings = Object.assign({
                     encodeImage: window.RRGlbOptimizer.canvasEncoder()
-                }, window.RRGlbOptimizer.PRESETS[mode]);
+                }, window.RRGlbOptimizer.PRESETS[mode], { repairHoles: fill });
                 if (rigBound) {
                     // As for parts that cannot be re-derived: only the passes that leave the vertices alone.
                     settings.meshRatio = 0;
@@ -1583,6 +1992,7 @@ class Database3DEditor {
 
                 say(this._t('Optimizing {name}…', { name: entry.name }));
                 let optimized = await window.RRGlbOptimizer.optimize(original, settings);
+                if (optimized && optimized.repair) repaired = optimized.repair;
 
                 // A carved part is stored as runs of triangle indices, and both
                 // reordering and reducing invalidate them: the part that should
@@ -1605,12 +2015,18 @@ class Database3DEditor {
                         settings.meshCells = 0;
                         settings.cacheOrder = false;
                         settings.rebuild = false;
+                        settings.repairHoles = false;
+                        repaired = null;
                         say(this._t('Re-running without geometry changes to keep this model’s parts…'));
                         optimized = await window.RRGlbOptimizer.optimize(original, settings);
                         partsNote = ' ' + this._t('Textures only: its carved parts could not be re-derived.');
                     }
                 }
                 bytes = optimized && optimized.bytes ? optimized.bytes : null;
+            } else if (repaired && bytes !== original && carvedParts) {
+                remappedParts = window.RRGlbOptimizer.remapParts ? window.RRGlbOptimizer.remapParts(original, bytes, previous.parts) : null;
+                if (remappedParts) partsNote = ' ' + this._t('{count} carved part(s) re-derived.', { count: carvedParts });
+                else { bytes = original; repaired = null; partsNote = ' ' + this._t('Holes not filled: its carved parts could not be re-derived.'); }
             }
             // The same compression the import offers, on whatever the reduction left.
             let compressed = 0;
@@ -1619,7 +2035,9 @@ class Database3DEditor {
                 if (result.compressed) { bytes = result.bytes; compressed = result.compressed; }
             }
             if (!bytes || (bytes === original && !conversion)) {
-                return say(reduce ? this._t('Nothing left to reduce in this model.') : this._t('This model has no texture to compress.'));
+                return say(reduce ? this._t('Nothing left to reduce in this model.')
+                    : fill && !compress ? (partsNote.trim() || this._t('No holes to fill in this model.'))
+                        : this._t('This model has no texture to compress.'), 'info');
             }
 
             // Prove the result loads before it replaces anything. Importing
@@ -1631,7 +2049,7 @@ class Database3DEditor {
                     ResourceManager.validateModelBytes(bytes, '.glb', window.Reactor3D);
                 } catch (error) {
                     return say(`${this._t('Optimizing produced a model that will not load; nothing was changed')}: `
-                        + (error && error.message ? error.message : error));
+                        + (error && error.message ? error.message : error), 'error');
                 }
             }
 
@@ -1643,7 +2061,7 @@ class Database3DEditor {
             this._writeFileAtomic(fs, targetPath, Buffer.from(bytes));
             // The converted GLB replaces the source: the old file goes (its backup stands beside it) and every record that named the old extension now names .glb.
             if (conversion) {
-                fs.rmSync(filePath, { force: true });
+                this._removeFile(fs, filePath);
                 this._retargetModelExtension(fs, path, entry.name, sourceExt, '.glb');
             }
 
@@ -1663,7 +2081,7 @@ class Database3DEditor {
                 let cleared = 0;
                 for (const old of previous.lods) {
                     const stale = path.join(dir, old);
-                    if (fs.existsSync(stale)) { fs.rmSync(stale, { force: true }); cleared++; }
+                    if (fs.existsSync(stale)) { this._removeFile(fs, stale); cleared++; }
                 }
                 delete previous.lods;
                 sidecarChanged = true;
@@ -1675,6 +2093,7 @@ class Database3DEditor {
             }
             // One write, after the mesh is safely on disk: a sidecar pointing
             // at geometry that was never written would be worse than either.
+            this._labelStep(reduce ? this._t('Optimize {name}', { name: entry.name }) : fill ? this._t('Fill holes in {name}', { name: entry.name }) : this._t('Compress textures of {name}', { name: entry.name }));
             if (sidecarChanged) {
                 this._writeFileAtomic(fs, sidecarPath, (typeof RRJson !== 'undefined' && RRJson.stringify ? RRJson.stringify(previous) : JSON.stringify(previous, null, 2)) + '\n');
             }
@@ -1691,30 +2110,40 @@ class Database3DEditor {
             ? this.projectController : (window.reactor && window.reactor.projectController);
         if (controller && typeof controller.refreshMap3DView === 'function') controller.refreshMap3DView();
             await this.selectModel(conversion ? (this.listModels().find(m => m.name === entry.name) || entry) : entry);
+            if (conversion) this.renderModelList();
+            let rebound = false;
+            if (rebind && this._template && typeof ModelRigger !== 'undefined') {
+                say(this._t('Binding the rig to the new mesh…'));
+                this._rigTemplate = rebind.template || 'humanoid';
+                // The markers as they were saved, no more: the skeleton they make is the one the model had.
+                this._rigMarkers = JSON.parse(JSON.stringify(rebind.markers || {}));
+                rebound = await this.bindRig();
+            }
 
+            // The result as a few lines: what was done, then each measure on a line of its own.
             const before = ((conversion ? conversion.sourceBytes : original.length) / 1048576).toFixed(1);
             const after = (bytes.length / 1048576).toFixed(1);
-            const converted = conversion ? this._t('Converted from {ext} with {count} texture(s) embedded.', { ext: sourceExt.slice(1).toUpperCase(), count: conversion.images }) + ' ' : '';
-            const compressNote = !compressed ? ''
-                : ' ' + (compressed === 1 ? this._t('+ 1 compressed texture') : this._t('+ {count} compressed textures', { count: compressed }));
-            // Texture seams can hold a reduced mesh near its source, so the line says what the reduction kept.
-            const triangles = reduce && window.RRGlbOptimizer.triangleResult ? window.RRGlbOptimizer.triangleResult(original, bytes) : null;
-            const triangleNote = triangles ? ', ' + this._t('{before} → {after} triangles ({percent}%)', {
-                before: triangles.before.toLocaleString(), after: triangles.after.toLocaleString(), percent: triangles.percent }) : '';
-            const summary = converted + (reduce
-                ? `${this._t('Optimized')} ${entry.name}: ${before}MB → ${after}MB${triangleNote}${levelNote}${compressNote}.${partsNote} `
-                : this._t('Compressed {count} texture(s) of {name}: {before}MB → {after}MB on disk.', { count: compressed, name: entry.name, before, after }) + ' ') +
-                this._t('Original kept as {file}', { file: path.basename(backup) });
-            say(summary);
-            const stats = this._detail && this._detail.querySelector('.r3d-stats');
-            if (stats) {
-                const line = document.createElement('div');
-                line.style.cssText = 'margin-top:6px;line-height:1.35;color:var(--color-success, #4caf50);';
-                line.textContent = summary;
-                stats.prepend(line);
+            const triangles = window.RRGlbOptimizer.triangleResult ? window.RRGlbOptimizer.triangleResult(original, bytes) : null;
+            const done = reduce ? this._t('Optimized') : repaired && repaired.filled ? this._t('Repaired') : compressed ? this._t('Compressed textures') : this._t('Converted to GLB');
+            this._log(done, 'ok', { model: entry.name, key: 'optimize' });
+            const detail = (label, text) => this._log(text, 'detail', { label });
+            if (conversion) detail(this._t('Format'), this._t('Converted from {ext} with {count} texture(s) embedded.', { ext: sourceExt.slice(1).toUpperCase(), count: conversion.images }));
+            detail(this._t('File'), `${before} MB → ${after} MB`);
+            // What a reduction kept, as a share; what a repair added, as a count.
+            if (triangles && triangles.before !== triangles.after) detail(this._t('Triangles'), `${triangles.before.toLocaleString()} → ${triangles.after.toLocaleString()} (`
+                + (triangles.after > triangles.before ? `+${(triangles.after - triangles.before).toLocaleString()})` : `${triangles.percent}%)`));
+            if (repaired && repaired.holes) {
+                detail(this._t('Holes'), this._t('{filled} of {holes} filled, open edges {before} → {after}', {
+                    filled: repaired.filled, holes: repaired.holes, before: repaired.openEdges.toLocaleString(), after: repaired.openEdgesAfter.toLocaleString() }));
+                if (repaired.sheets) detail('', this._t('{count} flat sheet edge(s) left open', { count: repaired.sheets }));
             }
+            if (compressed) detail(this._t('Textures'), compressed === 1 ? this._t('+ 1 compressed texture') : this._t('+ {count} compressed textures', { count: compressed }));
+            if (rebind) detail(this._t('Rig'), rebound ? this._t('Bound again to the new mesh') : this._t('Not bound: open Rig and save it again'));
+            if (levelNote) detail(this._t('Distance levels'), levelNote.replace(/^,\s*/, ''));
+            if (partsNote.trim()) detail('', partsNote.trim());
+            detail(this._t('Original'), path.basename(backup));
         } catch (error) {
-            say(`${this._t('Could not optimize this model')}: ${error && error.message ? error.message : error}`);
+            say(`${this._t('Could not optimize this model')}: ${error && error.message ? error.message : error}`, 'error');
         }
     }
 
@@ -1867,7 +2296,7 @@ class Database3DEditor {
 
     _reportModelSaveError(error) {
         const message = this._t('Save failed: {error}', { error: error.message || String(error) });
-        this._modelRecordStatus(message);
+        this._modelRecordStatus(message, 'error');
         // Retain the draft for retry and abort the calling edit before it can
         // report success. Native filesystem details supplement the translation.
         // One notice at a time: a save that fails again while the first notice
@@ -2050,12 +2479,6 @@ class Database3DEditor {
         this.renderSelectBar();
         this.renderEditCard();
         this._refreshMotionsButton();
-        const status = this._detail.querySelector('.r3d-status');
-        if (status) {
-            status.textContent = this.embeddedClips.length
-                ? `${this._t('Embedded clips')}: ${this.embeddedClips.length}`
-                : '';
-        }
     }
 
     /**
@@ -2063,14 +2486,14 @@ class Database3DEditor {
      * rule can choose among them.
      */
     async _readEmbeddedClips(entry) {
-        if ((entry.ext || '.glb').toLowerCase() !== '.glb' || typeof Reactor3D === 'undefined') return [];
+        const found = typeof Reactor3D !== 'undefined' ? this.sourcePath(entry) : null;
+        if (!found || require('path').extname(found).toLowerCase() !== '.glb') return [];
         try {
             const fs = require('fs');
             const path = require('path');
             const project = this._project();
-            const file = (entry.file || entry.name) + (entry.ext || '.glb');
-            const next = path.join(project.path, '3d', entry.name, 'source', file);
-            const filePath = fs.existsSync(next) ? next : path.join(project.path, '3d', 'source', file);
+            const filePath = this.sourcePath(entry);
+            if (!filePath) return [];
             const data = (typeof RREncryptedAssets !== 'undefined' && RREncryptedAssets.readAssetBytesAsync)
                 ? await RREncryptedAssets.readAssetBytesAsync(filePath)
                 : fs.readFileSync(filePath);
@@ -2534,12 +2957,10 @@ class Database3DEditor {
 
     _tools() {
         return [
-            { id: 'orbit', title: this._t('Orbit (drag to look around, click a part to pose it)'), icon:
+            { id: 'orbit', title: this._t('Orbit (drag to look around, click a part to animate it)'), icon:
                 '<path d="M8 3a5 5 0 1 1-4.7 3.3" fill="none"/><path d="M3 2.5v4h4" fill="none"/>' },
             { id: 'select', title: this._t('Select part (drag a box; Alt removes)'), icon:
                 '<rect x="2.5" y="2.5" width="11" height="11" fill="none" stroke-dasharray="2.5 2"/>' },
-            { id: 'pivot', title: this._t('Place pivot (click the model)'), icon:
-                '<circle cx="8" cy="8" r="2.2" fill="none"/><path d="M8 1.5v3M8 11.5v3M1.5 8h3M11.5 8h3" fill="none"/>' },
             { id: 'rig', title: this._t('Rig (fit a skeleton, then Bind)'), icon:
                 '<circle cx="8" cy="3" r="1.6" fill="none"/><path d="M8 4.6v4M8 6l-3.4 2M8 6l3.4 2M8 8.6l-2.4 4.4M8 8.6l2.4 4.4" fill="none"/>' },
             { id: 'face', title: this._t('Face points (eyes, mouth and lips)'), icon:
@@ -2618,11 +3039,6 @@ class Database3DEditor {
             hint.style.display = 'none';
             return;
         }
-        if (this._tool === 'pivot') {
-            hint.textContent = this._t('Click the model to place the pivot, or drag its axes to slide it.');
-            hint.style.display = 'block';
-            return;
-        }
         if (this._tool === 'fxanchor') {
             hint.textContent = this._k('r3dfx.hintPlace');
             hint.style.display = 'block';
@@ -2647,8 +3063,7 @@ class Database3DEditor {
     addPart() {
         if (this._selectMode) this.cancelSelectMode();
         if (this._rigHasBones()) {
-            const status = this._detail.querySelector('.r3d-status');
-            if (status) status.textContent = this._t('This model is rigged — remove the rig to carve parts.');
+            this._log(this._t('This model is rigged — remove the rig to carve parts.'), 'warn');
             return;
         }
         let n = this.customParts.length + 1;
@@ -2656,6 +3071,8 @@ class Database3DEditor {
         const partName = 'part-' + n;
         this.customParts.push({ name: partName, pivot: null, meshes: {} });
         this.selectedPart = this.customParts.length - 1;
+        // A part with nothing chosen yet: leaving the selection without choosing any triangles takes it away again.
+        this._freshPart = partName;
         this.renderPartList();        this.setTool('select');
     }
 
@@ -2702,8 +3119,7 @@ class Database3DEditor {
     enterSelectMode() {
         if (typeof Reactor3D === 'undefined' || !this._object) return;
         if (this._rigHasBones()) {
-            const status = this._detail.querySelector('.r3d-status');
-            if (status) status.textContent = this._t('This model is rigged — remove the rig to carve parts.');
+            this._log(this._t('This model is rigged — remove the rig to carve parts.'), 'warn');
             return;
         }
         const part = this._selectedPartDef();
@@ -2773,25 +3189,38 @@ class Database3DEditor {
         return box;
     }
 
-    _pivotPreset(name, preset) {
-        const bounds = this._targetBounds(name);
-        if (!bounds) return;
-        const center = bounds.getCenter(new THREE.Vector3());
-        const pick = {
-            center: [center.x, center.y, center.z],
-            top: [center.x, bounds.max.y, center.z],
-            bottom: [center.x, bounds.min.y, center.z],
-            front: [center.x, center.y, bounds.max.z],
-            back: [center.x, center.y, bounds.min.z],
-            left: [bounds.min.x, center.y, center.z],
-            right: [bounds.max.x, center.y, center.z]
-        }[preset];
-        if (pick) this._setPivot(name, pick);
+    /** Where a part's pivot snaps to (the centre, top, bottom, front, back, left and right of its box), in the scene. */
+    _pivotSnapPoints(name) {
+        const bounds = name && this._object && typeof THREE !== 'undefined' ? this._targetBounds(name) : null;
+        if (!bounds) return [];
+        const c = bounds.getCenter(new THREE.Vector3());
+        this._object.updateWorldMatrix(true, false);
+        return [[c.x, c.y, c.z], [c.x, bounds.max.y, c.z], [c.x, bounds.min.y, c.z], [c.x, c.y, bounds.max.z], [c.x, c.y, bounds.min.z],
+            [bounds.min.x, c.y, c.z], [bounds.max.x, c.y, c.z]].map(p => this._object.localToWorld(new THREE.Vector3(...p)));
+    }
+
+    /** A snap point within 14 pixels of the pointer, as the pivot is dragged, or null. */
+    _pivotSnapAt(clientX, clientY) {
+        const canvas = this._detail && this._detail.querySelector('.r3d-db-canvas');
+        if (!canvas || !this._camera) return null;
+        const rect = canvas.getBoundingClientRect();
+        let best = null;
+        for (const point of this._pivotSnapPoints(this.selectedPartName || (this._selectedPartDef() || {}).name)) {
+            const v = point.clone().project(this._camera);
+            const away = Math.hypot(rect.left + (v.x + 1) / 2 * rect.width - clientX, rect.top + (1 - v.y) / 2 * rect.height - clientY);
+            if (away <= 14 && (!best || away < best.away)) best = { point, away };
+        }
+        return best ? best.point : null;
     }
 
     applySelection() {
         const part = this._selectedPartDef();
         if (!part) return;
+        // A part just made asks for its name: its row opens for typing once its triangles are in.
+        const named = this._freshPart === part.name;
+        this._freshPart = null;
+        if (named) this._renamingPart = this.customParts.indexOf(part);
+        this._dropLasso();
         const meshes = {};
         for (const [index, set] of this._selection) {
             if (set.size) meshes[index] = Reactor3D.compressTriRanges(set);
@@ -2819,8 +3248,19 @@ class Database3DEditor {
     }
 
     cancelSelectMode() {
+        this._dropLasso();
         this._selectMode = false;
         this._selection = new Map();
+        // The part Parts' + made for this selection, still without a triangle, is not left in the list.
+        const fresh = this._freshPart;
+        this._freshPart = null;
+        const at = fresh ? this.customParts.findIndex(part => part && part.name === fresh) : -1;
+        if (at >= 0 && !Object.values(this.customParts[at].meshes || {}).some(runs => runs && runs.length)) {
+            this.customParts.splice(at, 1);
+            if (this.selectedPart === at) this.selectedPart = -1;
+            else if (this.selectedPart > at) this.selectedPart--;
+            this.renderPartList();
+        }
         this._rebuildInstance();
         this.renderSelectBar();
     }
@@ -2832,10 +3272,22 @@ class Database3DEditor {
             bar.style.display = 'none';
             return;
         }
-        bar.style.display = 'flex';
+        bar.style.display = 'grid';
         let count = 0;
         for (const set of this._selection.values()) count += set.size;
-        bar.innerHTML = `<span>${count} ${this._t('triangles')} — ${this._t('drag adds, Alt-drag removes')}</span>`;
+        const shape = this._selectShape || 'box';
+        const how = shape === 'lasso' ? this._t('drag round, or click points and click the first again; Alt removes')
+            : shape === 'circle' ? this._t('drag from the middle outward; Alt removes') : this._t('drag adds, Alt-drag removes');
+        bar.innerHTML = `<span class="r3d-select-shapes" role="group">${[['box', this._t('Box'), '<rect x="2.5" y="3.5" width="11" height="9" stroke-dasharray="2.2 1.8"/>'],
+            ['circle', this._t('Circle'), '<circle cx="8" cy="8" r="5.5" stroke-dasharray="2.2 1.8"/>'],
+            ['lasso', this._t('Lasso'), '<path d="M3 9c-1-4 3-6.5 7-5.5s4.5 4.5 1 6.5-6 1-7.5-.5M4.5 9.5l-1 4" stroke-dasharray="2.2 1.8"/>']].map(([id, label, icon]) =>
+            `<button type="button" class="r3d-select-shape${id === shape ? ' is-on' : ''}" data-shape="${id}" title="${label}" aria-label="${label}" aria-pressed="${id === shape}"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${icon}</svg></button>`).join('')}</span>
+            <span class="r3d-select-hint">${count} ${this._t('triangles')} — ${how}</span>`;
+        bar.querySelectorAll('.r3d-select-shape').forEach(button => button.addEventListener('click', () => {
+            this._dropLasso();
+            this._selectShape = button.dataset.shape;
+            this.renderSelectBar();
+        }));
         const button = (label, handler, primary, title) => {
             const el = document.createElement('button');
             el.type = 'button';
@@ -2987,7 +3439,7 @@ class Database3DEditor {
     _refreshPartVisuals() {
         if (!this._scene || typeof THREE === 'undefined') return;
         this._previewDirty = true;
-        for (const key of ['_partBox', '_hoverBox', '_pivotMarker']) {
+        for (const key of ['_partBox', '_hoverBox', '_pivotMarker', '_pivotSnapDots']) {
             if (this[key]) {
                 this._scene.remove(this[key]);
                 this[key] = null;
@@ -3047,6 +3499,21 @@ class Database3DEditor {
                 this._pivotMarker.add(knob);
                 this._pivotMarker.position.copy(world);
                 this._scene.add(this._pivotMarker);
+                // The places it snaps to as it is dragged, shown as small dots (a carved part's: a bone hinges at its head).
+                if (!this._isRigBoneName(this.selectedPartName)) {
+                    const dots = new THREE.Group();
+                    dots.name = 'pivot-snaps';
+                    for (const point of this._pivotSnapPoints(this.selectedPartName)) {
+                        const dot = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 6),
+                            new THREE.MeshBasicMaterial({ color: 0xcfd6de, depthTest: false, transparent: true, opacity: 0.55 }));
+                        dot.position.copy(point);
+                        dot.renderOrder = 11;
+                        dot.userData.__reactorOverlay = true;
+                        dots.add(dot);
+                    }
+                    this._pivotSnapDots = dots;
+                    this._scene.add(dots);
+                }
             }
         }
     }
@@ -3086,9 +3553,7 @@ class Database3DEditor {
             });
             row.addEventListener('click', () => this._afterEffectWork(() => {
                 if (this._selectMode) this.cancelSelectMode();
-                this.selectedPart = index;
-                this.renderPartList();
-                this.selectPartByName(part.name);
+                this.openAnimateChooser(part.name);
             }));
             if (this._renamingPart === index) this._renameInRow(row, part.name, name => this.renamePart(part, name), () => { this._renamingPart = -1; this.renderPartList(); });
             list.appendChild(row);
@@ -3098,6 +3563,24 @@ class Database3DEditor {
     /** A part's name as shown: one its file damaged is shown without the damage (RRPartNames); the stored name stays. */
     static partLabel(name) {
         return typeof RRPartNames !== 'undefined' ? RRPartNames.readable(name) : name;
+    }
+
+    /**
+     * A part as the page names it: '' the whole model; the model file's own piece, when it has one and parts are
+     * carved from it, "Rest of the model" (what carving leaves, whatever the file called it); else its name.
+     */
+    _partLabel(name) {
+        if (!name) return this._t('Whole model');
+        if (this._isRestOfModel(name)) return this._t('Rest of the model');
+        return Database3DEditor.partLabel(name);
+    }
+
+    /** Whether a name is the one piece of the model's own file that carved parts are taken from. */
+    _isRestOfModel(name) {
+        const carved = new Set((this.customParts || []).filter(part => part && part.name).map(part => part.name));
+        if (!name || !carved.size || carved.has(name) || this._isRigBoneName(name)) return false;
+        const own = new Set((this.partNames || []).filter(other => other && !carved.has(other) && !this._isRigBoneName(other)));
+        return own.size === 1 && own.has(name);
     }
 
     /**
@@ -3182,7 +3665,9 @@ class Database3DEditor {
             light: '<path d="M8 2.5a3.6 3.6 0 0 0-2 6.6V11h4V9.1a3.6 3.6 0 0 0-2-6.6zM6.5 13.2h3"/>',
             spark: '<path d="M8 2.5l1.3 4.2 4.2 1.3-4.2 1.3L8 13.5l-1.3-4.2L2.5 8l4.2-1.3z"/>',
             look: '<path d="M8 2.5c2.2 2.6 3.8 4.6 3.8 6.6a3.8 3.8 0 0 1-7.6 0c0-2 1.6-4 3.8-6.6z"/>',
-            place: '<circle cx="8" cy="8" r="3"/><path d="M8 1.5v3M8 11.5v3M1.5 8h3M11.5 8h3"/>'
+            place: '<circle cx="8" cy="8" r="3"/><path d="M8 1.5v3M8 11.5v3M1.5 8h3M11.5 8h3"/>',
+            undo: '<path d="M5.5 3.5L2.5 6.5l3 3M3 6.5h6.5a3.5 3.5 0 0 1 0 7H7"/>',
+            redo: '<path d="M10.5 3.5l3 3-3 3M13 6.5H6.5a3.5 3.5 0 0 0 0 7H9"/>'
         }[name] || '';
         return `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
     }
@@ -3299,6 +3784,7 @@ class Database3DEditor {
     deselectPart() {
         if (this._cardMode === 'effect') this._leaveEffectMode();
         else if (this._cardMode === 'look') this.variantsPanel.closeCard();
+        if (this._cardMode === 'choose') this._cardMode = 'part';
         this.selectedPartName = null;
         this._editingRule = -1;
         this.selectedRule = -1;
@@ -3403,6 +3889,7 @@ class Database3DEditor {
         }
         this._rememberPose();
         this._refreshUndoButtons();
+        this._refreshUnsaved();
     }
 
     undoPose() {
@@ -3632,7 +4119,7 @@ class Database3DEditor {
      */
     _animationPending() {
         const raw = this._editingRule >= 0 ? this.rawAnimations[this._editingRule] : null;
-        if (!raw || this.selectedPartName === null || !this._cardCanSave() || !this._workIsLive()) return false;
+        if (!raw || this.selectedPartName === null || !this._cardCanSave()) return false;
         const stored = this._workOfRule(raw);
         if (!stored) return false;
         const written = (work, part) => JSON.stringify(Object.assign(this._workValues(undefined, work, part), { name: work.name.trim() || stored.work.name }));
@@ -3683,8 +4170,11 @@ class Database3DEditor {
         return Math.max(1, Math.round((frames - (one - each)) / each));
     }
 
-    savePose() {
-        if (this.selectedPartName === null || !this._workIsLive() || !this._cardCanSave()) return;
+    savePose({ quiet = false } = {}) {
+        // An animation that exists is saved as it stands, a change of Type to a pose not yet bent included (owner,
+        // 2026-12-05: a swing turned into a pose came back a swing); a new one is made only once it moves.
+        const existing = this._editingRule >= 0 && !!this.rawAnimations[this._editingRule];
+        if (this.selectedPartName === null || !this._cardCanSave() || (!existing && !this._workIsLive())) return;
         const values = this._workValues();
         if (this._editingRule >= 0 && this.rawAnimations[this._editingRule]) {
             if (this._work.name.trim()) values.name = this._work.name.trim();
@@ -3717,7 +4207,7 @@ class Database3DEditor {
         this._rememberPose();
         this.saveRules();
         this.renderRuleList();
-        this.renderEditCard();
+        if (!quiet) this.renderEditCard();
         this._refreshUnsaved();
     }
 
@@ -3734,6 +4224,7 @@ class Database3DEditor {
         this._cardCollapsed = false;
         this._cardMode = 'part';
         this._modelTab = 'animation';
+        if (this.motionEditor && this.motionEditor.active) this.motionEditor.close();
         this.selectedPartName = rule.part;
         this._work = stored.work;
         this._pendingUndo = null;
@@ -3800,16 +4291,16 @@ class Database3DEditor {
         card.style.display = 'block';
         const headerButton = 'width:22px;height:22px;border:none;background:none;color:var(--color-text-muted);cursor:pointer;font-size:15px;line-height:1;';
         // Nothing to pose yet: the card waits folded; a click on the model opens it.
+        if (this._cardMode === 'choose' && !this._cardCollapsed) {
+            this._renderChooserCard(card);
+            return;
+        }
         if (this._cardCollapsed || (this.selectedPartName === null && this._cardMode !== 'effect' && this._editingRule < 0 && !this._cardOpened)) {
             card.style.width = 'auto';
             card.style.padding = '4px';
-            card.innerHTML = `<button type="button" class="r3d-card-expand" title="${this._t('Click a part of the model to pose it.')}"
-                style="height:30px;padding:0 9px;display:flex;align-items:center;gap:6px;border:1px solid var(--color-accent);border-radius:5px;cursor:pointer;background:var(--color-bg-panel);color:var(--color-text);font-size:12px;line-height:1;"><span style="font-size:15px;">✥</span>${this._t('Pose')}</button>`;
-            card.querySelector('.r3d-card-expand').addEventListener('click', () => {
-                this._cardCollapsed = false;
-                this._cardOpened = true;
-                this.renderEditCard();
-            });
+            card.innerHTML = `<button type="button" class="r3d-card-expand" title="${this._t('Click a part of the model to animate it.')}"
+                style="height:30px;padding:0 9px;display:flex;align-items:center;gap:6px;border:1px solid var(--color-accent);border-radius:5px;cursor:pointer;background:var(--color-bg-panel);color:var(--color-text);font-size:12px;line-height:1;"><span style="display:inline-flex;">${Database3DEditor.icon('motion')}</span>${this._t('Animate')}</button>`;
+            card.querySelector('.r3d-card-expand').addEventListener('click', () => this.openAnimateChooser(this.selectedPartName));
             return;
         }
         card.style.width = '280px';
@@ -3871,8 +4362,10 @@ class Database3DEditor {
             { label: 'Y', color: '#46a758' },
             { label: 'Z', color: '#3e63dd' }
         ];
-        const motions = [['pose', this._t('Pose')], ['swing', this._t('Swing')],
-            ['spin', this._t('Spin')], ['bob', this._t('Bob')]]
+        // Poses are made and edited in the Motion editor (the chooser's Poses; a pose rule opens there): the card
+        // offers Pose only for the pose it already shows, or a swing turned into one came back in another tool.
+        const motions = (work.motion === 'pose' ? [['pose', this._t('Pose')]] : []).concat([['swing', this._t('Swing')],
+            ['spin', this._t('Spin')], ['bob', this._t('Bob')]])
             .concat((this.embeddedClips || []).length || this._libraryMotions().length || work.motion === 'clip'
                 ? [['clip', this._t('Clip')]] : []);
         const sliderRow = (cls, color, label, min, max, step, value, shown) => `
@@ -3989,20 +4482,8 @@ class Database3DEditor {
                     <input type="checkbox" class="r3d-card-repeat"${work.repeat ? ' checked' : ''}> ${this._k('r3dcard.repeatHint')}</label>`) : '')
             // A bone hinges about its own head; pivot presets act on
             // carved parts only and would silently do nothing here.
-            + (this.selectedPartName && !this._isRigBoneName(this.selectedPartName)
-                ? row(this._t('Pivot'),
-                `<select class="r3d-card-pivot" ${selectStyle}>
-                    <option value="">${this._t('Pivot preset…')}</option>
-                    <option value="center">${this._t('Center')}</option>
-                    <option value="top">${this._t('Top')}</option>
-                    <option value="bottom">${this._t('Bottom')}</option>
-                    <option value="front">${this._t('Front (+Z)')}</option>
-                    <option value="back">${this._t('Back (-Z)')}</option>
-                    <option value="left">${this._t('Left (-X)')}</option>
-                    <option value="right">${this._t('Right (+X)')}</option>
-                </select>
-                <button type="button" class="r3d-card-pivot-place" title="${this._t('Place pivot (click the model)')}"
-                    style="width:26px;height:26px;border:1px solid ${this._tool === 'pivot' ? 'var(--color-accent)' : 'var(--color-border)'};border-radius:4px;cursor:pointer;background:${this._tool === 'pivot' ? 'var(--color-accent)' : 'var(--color-bg-surface)'};color:${this._tool === 'pivot' ? 'var(--color-accent-on)' : 'var(--color-text)'};font-size:13px;line-height:1;">✛</button>`) : '')
+            + (this.selectedPartName && !this._isRigBoneName(this.selectedPartName) && work.motion !== 'clip'
+                ? row(this._t('Pivot'), `<span style="flex:1;min-width:0;font-size:11px;color:var(--color-text-muted);line-height:1.35;">${this._t('Drag the yellow dot on the model. It snaps to the centre, top, bottom and each side.')}</span>`) : '')
             + (work.motion === 'pose' && work.trigger === 'action' && !(work.keys || []).length
                 ? row(this._t('At the end'),
                 `<select class="r3d-card-hold" ${selectStyle}>
@@ -4015,13 +4496,7 @@ class Database3DEditor {
                 <button type="button" class="rr-btn-secondary r3d-card-preview" style="flex:1;" title="${this._t('Play this animation from rest')}">${this._t('Preview')}</button>
                 <button type="button" class="rr-btn-secondary r3d-card-reset" style="flex:1;" title="${this._t('Zero the sliders (undoable)')}">${this._t('Clear')}</button>
             </div>
-            <div style="display:flex;gap:6px;margin-top:6px;">
-                <button type="button" class="rr-button-primary r3d-card-save r3d-save" data-kind="animation" style="flex:1;">
-                    ${this._editingRule >= 0 ? this._t('Update animation') : this._t('Save as animation')}</button>
-                ${this._editingRule >= 0 ? `<button type="button" class="rr-btn-secondary r3d-card-new"
-                    title="${this._t('New animation for this part (keeps the sliders)')}"
-                    style="flex:0 0 auto;padding:0 10px;">＋ ${this._t('New')}</button>` : ''}
-            </div>`;
+`;
         this._bindEditCard(card, spec);
     }
 
@@ -4286,21 +4761,6 @@ class Database3DEditor {
                 this.renderEditCard();
             });
         }
-        const pivotPreset = card.querySelector('.r3d-card-pivot');
-        if (pivotPreset) {
-            pivotPreset.addEventListener('change', event => {
-                const preset = event.target.value;
-                event.target.value = '';
-                if (preset) this._pivotPreset(this.selectedPartName, preset);
-            });
-        }
-        const pivotPlace = card.querySelector('.r3d-card-pivot-place');
-        if (pivotPlace) {
-            pivotPlace.addEventListener('click', () => {
-                this.setTool(this._tool === 'pivot' ? 'orbit' : 'pivot');
-                this.renderEditCard();
-            });
-        }
         this._bindEffects(card);
         this._bindKeys(card);
         card.querySelector('.r3d-card-preview').addEventListener('click', () => this.previewPose());
@@ -4316,23 +4776,8 @@ class Database3DEditor {
             this._commitUndo();
             this.renderEditCard();
         });
-        card.querySelector('.r3d-card-save').addEventListener('click', () => this.savePose());
-        const fresh = card.querySelector('.r3d-card-new');
-        if (fresh) {
-            // A part with a saved animation opens it for editing, which
-            // left no way to give the part a SECOND animation: ＋ detaches
-            // from the rule being edited, keeps the sliders, and the next
-            // save creates a new one under its own name.
-            fresh.addEventListener('click', () => {
-                this._editingRule = -1;
-                this.selectedRule = -1;
-                this._work.name = '';
-                this._rememberPose();
-                this._syncWorkRule();
-                this.renderRuleList();
-                this.renderEditCard();
-            });
-        }
+        // Any change in it (its name too) is noticed, and saved a moment later.
+        card.addEventListener('change', () => this._refreshUnsaved());
         this._refreshUndoButtons();
         this._refreshUnsaved();
     }
@@ -4531,7 +4976,9 @@ class Database3DEditor {
     /** Each Save button and the status line say whether there is anything unsaved. */
     _refreshUnsaved() {
         if (!this._detail || !this._detail.querySelectorAll) return;
-        const kinds = this.pendingKinds();
+        const all = this.pendingKinds();
+        if (!this._liveSaving && all.some(kind => Database3DEditor.LIVE_KINDS.includes(kind))) this._queueLiveSave();
+        const kinds = all.filter(kind => !Database3DEditor.LIVE_KINDS.includes(kind));
         this._detail.querySelectorAll('.r3d-save').forEach(button => button.classList.toggle('is-unsaved', kinds.includes(button.dataset.kind)));
         const status = this._detail.querySelector('.r3d-status');
         if (!status) return;
@@ -4540,23 +4987,25 @@ class Database3DEditor {
             status.textContent = this._unsavedText;
             status.classList.add('is-unsaved');
         } else if (status.classList.contains('is-unsaved')) {
-            // A result written over the mark (Saved, Rig bound) stays; the mark itself goes.
             status.classList.remove('is-unsaved');
-            if (status.textContent === this._unsavedText) status.textContent = '';
+            status.textContent = '';
         }
     }
 
-    /** The page's one status line: a result (saved, removed, an error) replaces the unsaved mark it answers. */
-    _setStatus(message) {
-        const status = this._detail && this._detail.querySelector('.r3d-status');
-        if (!status) return;
-        status.classList?.remove('is-unsaved');
-        status.textContent = message;
+    /** A result (saved, removed, an error) into the activity log; the unsaved mark says what is still unsaved. */
+    _setStatus(message, kind = 'ok') {
+        this._log(message, kind);
+        this._refreshUnsaved();
     }
 
     /** Look and Surface are written a moment after a change: write now what is waiting. */
     flushAutosaves() {
         this.variantsPanel?.flush();
+        if (this._liveSaveTimer) {
+            clearTimeout(this._liveSaveTimer);
+            this._liveSaveTimer = null;
+        }
+        this._liveSave();
         if (this._surfaceSave) {
             clearTimeout(this._surfaceSave);
             this._surfaceSave = null;
@@ -4642,14 +5091,39 @@ class Database3DEditor {
     }
 
     /** Write the model's own transform, as its card's Save does. */
-    saveTransform() {
+    saveTransform({ quiet = false } = {}) {
         if (!this._transformWork) return;
         // The three keys the game reads: the work also carries the surface and look its reader hands back.
         const { offset, rotate, scale } = this._transformWork;
         this.rawTransform = JSON.parse(JSON.stringify({ offset, rotate, scale }));
         this.saveRules();
-        this.renderEditCard();
+        if (!quiet) this.renderEditCard();
         this._refreshUnsaved();
+    }
+
+    // Effects, animations and the model's place are saved as they are changed, as every other Database page
+    // keeps its changes (owner, 2026-12-05): a moment after the last change, without drawing the card again, so a
+    // drag is never cut short. Undo, Redo and the Database's Cancel take them back (the page's file history).
+    static get LIVE_KINDS() { return ['effect', 'animation', 'transform']; }
+    static get LIVE_SAVE_MS() { return 300; }
+
+    _queueLiveSave() {
+        clearTimeout(this._liveSaveTimer);
+        this._liveSaveTimer = setTimeout(() => { this._liveSaveTimer = null; this._liveSave(); }, Database3DEditor.LIVE_SAVE_MS);
+    }
+
+    /** Save now what was changed and is waiting for its moment. */
+    _liveSave() {
+        if (this._liveSaving || !this._detail) return;
+        this._liveSaving = true;
+        try {
+            const kinds = this.pendingKinds();
+            if (kinds.includes('effect')) this._saveEffectWork({ quiet: true });
+            if (kinds.includes('animation')) this.savePose({ quiet: true });
+            if (kinds.includes('transform')) this.saveTransform({ quiet: true });
+        } finally {
+            this._liveSaving = false;
+        }
     }
 
     /** Delete the selected row of a section (the Delete key, with that section's list in hand). */
@@ -4727,6 +5201,7 @@ class Database3DEditor {
         this.renderEditCard();
         // What the card opened with is what "unsaved" is measured against.
         this._fxBaseline = this._fxSeen = this._effectWork ? JSON.stringify(this._effectWork) : undefined;
+        this._rideCarvedPart(this._effectWork);
         this._refreshUnsaved();
         // A video effect previews the moment it is selected: the movie on
         // its surface IS the thing being placed, so it has to be visible
@@ -4803,7 +5278,7 @@ class Database3DEditor {
         }
         const groups = [
             { label: this._k('r3dcard.groupModel'), items: [{ id: '__model', label: this._t('Whole model') }] },
-            { label: this._t('Parts'), items: parts.map(name => ({ id: name, label: Database3DEditor.partLabel(name) })) },
+            { label: this._t('Parts'), items: parts.map(name => ({ id: name, label: this._partLabel(name) })) },
             { label: this._k('r3dcard.groupBones'), items: bones.map(name => ({ id: name, label: Database3DEditor.partLabel(name) })) },
             { label: this._k('r3dfx.title'), items: this.rawEffects.filter(raw => raw && raw.name).map(raw => ({ id: 'fx:' + raw.name, label: '\u2726 ' + raw.name })) }
         ].filter(group => group.items.length);
@@ -4929,7 +5404,17 @@ class Database3DEditor {
 
     /** The tabs of an effect's or a look's card: one tab's rows show at a time. */
     _cardTabsHtml(cls, tabs, current) {
-        return `<div class="r3d-fcard-tabs" role="tablist">${tabs.map(tab => `<button type="button" role="tab" class="${cls} r3d-fcard-tab${tab.id === current ? ' is-on' : ''}" data-tab="${tab.id}" aria-selected="${tab.id === current}">${tab.label}</button>`).join('')}</div>`;
+        // The app's tabs (.rr-plugin-tab, as the Plugin Manager's, the Maps panel's and the Character Builder's).
+        return `<div class="rr-plugin-tabs r3d-fcard-tabs" role="tablist">${tabs.map(tab => `<button type="button" role="tab" class="${cls} rr-plugin-tab r3d-fcard-tab${tab.id === current ? ' is-active' : ''}" data-tab="${tab.id}" aria-selected="${tab.id === current}">${tab.label}</button>`).join('')}</div>`;
+    }
+
+    /** A card's tabs in capitals as the app's are, or in their own case where a language's words would not fit so. */
+    _fitCardTabs(card) {
+        const row = card && card.querySelector('.r3d-fcard-tabs');
+        if (!row) return;
+        row.classList.remove('is-tight');
+        const over = () => [...row.children].some(tab => tab.scrollWidth > tab.clientWidth + 1);
+        if (over()) row.classList.add('is-tight');
     }
 
     /** One row of a card: its label, then its control, on the card's shared grid. */
@@ -5014,9 +5499,9 @@ class Database3DEditor {
             + this._cardTabsHtml('r3d-fxcard-tab', tabs, this._fxTab)
             + (hint ? `<div class="r3d-fcard-hint">${hint}</div>` : '')
             + (this._fxTab === 'effect' ? '<div class="r3d-effect-form r3d-fgrid" data-model-record-kind="effect"></div>' : `<div class="r3d-fgrid">${body}</div>`)
-            + `<div class="r3d-fcard-foot"><button type="button" class="rr-button-primary r3d-fxcard-save r3d-save" data-kind="effect">${this._k('r3dfx.save')}</button></div>
-            </div>`;
+            + `</div>`;
         if (this._fxTab === 'effect') this.renderEffectForm();
+        this._fitCardTabs(card);
         card.querySelector('.r3d-card-close').addEventListener('click', () => this.closeEffectCard());
         card.querySelector('.r3d-card-undo').addEventListener('click', () => this.undoEffect());
         card.querySelector('.r3d-card-redo').addEventListener('click', () => this.redoEffect());
@@ -5082,7 +5567,8 @@ class Database3DEditor {
         } else {
             this._bindScaleSliders(card, 'r3d-fxcard', work, live);
         }
-        card.querySelector('.r3d-fxcard-save').addEventListener('click', () => this._saveEffectWork());
+        // Any change in the card's form is noticed (and saved a moment later).
+        card.addEventListener('change', () => this._fxCheckpoint());
         this._refreshUnsaved();
     }
 
@@ -5172,7 +5658,6 @@ class Database3DEditor {
                 <input type="checkbox" class="r3d-tcard-collision"${this.rawCollision === 'mesh' ? ' checked' : ''}> ${this._k('r3dcard.collision')}</label>
             <div style="display:flex;gap:6px;margin-top:10px;">
                 <button type="button" class="rr-btn-secondary r3d-tcard-reset" style="flex:1;">${this._t('Clear')}</button>
-                <button type="button" class="rr-button-primary r3d-tcard-save r3d-save" data-kind="transform" style="flex:1;">${this._k('r3dcard.saveTransform')}</button>
             </div>`;
         this._mountCardChooser(card);
         card.querySelector('.r3d-card-close').addEventListener('click', () => {
@@ -5213,7 +5698,9 @@ class Database3DEditor {
             this.rawCollision = event.target.checked ? 'mesh' : 'box';
             this.saveRules();
         });
-        card.querySelector('.r3d-tcard-save').addEventListener('click', () => this.saveTransform());
+        // Every change of the model's place is noticed, and saved a moment later.
+        card.addEventListener('input', () => this._refreshUnsaved());
+        card.addEventListener('click', () => this._refreshUnsaved());
         this._refreshUnsaved();
     }
 
@@ -5335,8 +5822,7 @@ class Database3DEditor {
             this._reportModelSaveError(error);
             return;
         }
-        const status = this._detail.querySelector('.r3d-status');
-        if (status) status.textContent = `${this._t('Saved')} — 3d/${this.selectedName}/model.json`;
+        this._setStatus(`${this._t('Saved')} — 3d/${this.selectedName}/model.json`);
         if (typeof RREventPreviewModels !== 'undefined' && RREventPreviewModels.clear) RREventPreviewModels.clear();
     }
 
@@ -5372,7 +5858,7 @@ class Database3DEditor {
     }
 
     /** Write the selected effect's working copy, keeping rules that fire it by its old name. */
-    _saveEffectWork() {
+    _saveEffectWork({ quiet = false } = {}) {
         const work = this._effectWork;
         const index = this.selectedEffect;
         if (!work || index < 0) return;
@@ -5400,7 +5886,7 @@ class Database3DEditor {
         this._fxBaseline = this._fxSeen = JSON.stringify(work);
         this.renderEffectList();
         this.variantsPanel?.renderList();
-        this.renderEditCard();
+        if (!quiet) this.renderEditCard();
         this._refreshUnsaved();
     }
 
@@ -5408,9 +5894,30 @@ class Database3DEditor {
         const base = 'effect';
         let name = base, n = 2;
         while (this.rawEffects.some(raw => raw && raw.name === name)) name = `${base}${n++}`;
-        this.rawEffects.push(Object.assign({ name, animation: 0, anchor: { part: '', offset: [0, 0, 0] }, scale: 1, loop: false }, extra));
+        // It starts where it can be seen: where the middle of the view meets the model, riding the part there.
+        const anchor = this._newEffectAnchor() || { part: '', offset: [0, 0, 0] };
+        this.rawEffects.push(Object.assign({ name, animation: 0, anchor, scale: 1, loop: false }, extra));
         this.saveRules();
         this.selectEffect(this.rawEffects.length - 1);
+    }
+
+    /** Where a new effect starts: the model's surface at the middle of the view (else its middle), on the part there. */
+    _newEffectAnchor() {
+        if (!this._object || !this._detail || typeof THREE === 'undefined') return null;
+        const canvas = this._detail.querySelector('.r3d-db-canvas');
+        const rect = canvas && canvas.getBoundingClientRect();
+        let point = null;
+        if (rect && rect.width && typeof this._raycastPointer === 'function') {
+            const hits = this._raycastPointer(rect.left + rect.width / 2, rect.top + rect.height / 2, { refreshSkin: true }) || [];
+            const hit = hits.find(entry => !(entry.object.userData && entry.object.userData.__reactorOverlay));
+            if (hit) point = hit.point.clone();
+        }
+        if (!point) point = new THREE.Box3().setFromObject(this._object).getCenter(new THREE.Vector3());
+        this._object.updateWorldMatrix(true, false);
+        const local = this._object.worldToLocal(point.clone());
+        const work = { anchor: { part: '', offset: [local.x, local.y, local.z] } };
+        this._rebindEffect(work, false);
+        return work.anchor;
     }
 
     deleteModelEffect() {
@@ -5436,27 +5943,6 @@ class Database3DEditor {
         this.renderEditCard();
     }
 
-    /** Parts and bones an effect can anchor to, by name. */
-    _effectAnchorChoices() {
-        const names = [];
-        for (const part of this.customParts) if (part && part.name && names.indexOf(part.name) < 0) names.push(part.name);
-        if (this._object) {
-            this._object.traverse(node => {
-                if (node.isBone && node.name && names.indexOf(node.name) < 0) names.push(node.name);
-                // A rig's joints are not always Bone objects — a reduced or
-                // re-imported model can carry plain nodes in its skeleton —
-                // but Place binds to them all the same, so the list must
-                // offer them or the form reads the binding as "origin".
-                if (node.isSkinnedMesh && node.skeleton) {
-                    for (const bone of node.skeleton.bones) {
-                        if (bone && bone.name && names.indexOf(bone.name) < 0) names.push(bone.name);
-                    }
-                }
-            });
-        }
-        return names;
-    }
-
     /** A video effect's volume as the game reads it: 0 to 100, full when the effect names none. */
     static videoVolume(video) {
         const value = video ? Number(video.volume) : NaN;
@@ -5480,8 +5966,9 @@ class Database3DEditor {
         // A choice made in a picker lands here: it is a step back like any other.
         this._fxCheckpoint();
         const anchor = work.anchor;
-        const choices = this._effectAnchorChoices();
-        if (anchor.part && choices.indexOf(anchor.part) < 0) choices.unshift(anchor.part);
+        // Follows: the part it sits on (worked out from where it is, again whenever it is moved), or the model as a whole.
+        const riding = !Database3DEditor.followsWholeModel(anchor);
+        const ridingOn = riding ? (anchor.part ? this._partLabel(anchor.part) : this._t('no moving part here')) : this._t('the whole model');
         const isVideo = work.type === 'video';
         const isLight = work.type === 'light';
         const light = isLight ? work.light : null;
@@ -5524,10 +6011,9 @@ class Database3DEditor {
               : row(this._k('r3dfx.animation'), `<button type="button" class="r3d-fbtn r3d-fx-pick" data-rr-i18n-skip="1">${safeAnimation}</button>`)
                 // The game hides an animation placed on one face of the model while that face is turned away; unticked, it shows from every side.
                 + row('', `<label class="r3d-fcheck"><input type="checkbox" class="r3d-fx-occlude"${work.occlude !== false ? ' checked' : ''}> ${escape(this._t('Hide when seen from behind'))}</label>`)}
-            ${row(this._t('Follows'), `<select class="r3d-fx-part">
-                <option value="">${escape(this._k('r3dfx.origin'))}</option>
-                ${choices.map(name => `<option value="${escape(name)}"${name === anchor.part ? ' selected' : ''} data-rr-i18n-skip="1">${escape(name)}</option>`).join('')}
-            </select>
+            ${row(this._t('Follows'), `<label class="r3d-fcheck r3d-fx-ride-row" title="${escape(this._t('Ticked, it moves with the part under it when that part is animated (a screen on a swinging arm). Unticked, it stays with the model as a whole.'))}">
+                <input type="checkbox" class="r3d-fx-ride"${riding ? ' checked' : ''}> ${escape(this._t('The part it sits on'))}</label>
+            <span class="r3d-fx-ride-part" data-rr-i18n-skip="1">${escape(ridingOn)}</span>
             <button type="button" class="r3d-fbtn is-square r3d-fx-place${placing ? ' is-on' : ''}" aria-pressed="${placing}" title="${escape(this._k('r3dfx.place'))}" aria-label="${escape(this._k('r3dfx.place'))}">${Database3DEditor.icon('place')}</button>`)}
             ${wornRow}
             ${row(this._t('Play when'), `<select class="r3d-fxcard-trigger">
@@ -5537,32 +6023,13 @@ class Database3DEditor {
             ${row(this._k('r3dfx.sound'), `<button type="button" class="r3d-fbtn r3d-fx-se" data-rr-i18n-skip="1">${safeSound}</button>
                 <button type="button" class="r3d-fbtn is-square r3d-fx-se-clear" title="${escape(this._k('r3dfx.clearSound'))}" aria-label="${escape(this._k('r3dfx.clearSound'))}"${silent ? ' disabled' : ''}>&times;</button>`)}`;
         const q = selector => form.querySelector(selector);
-        const syncWork = () => {
-            const previous = work.anchor && typeof work.anchor === 'object' ? work.anchor : { part: '', offset: [0, 0, 0] };
-            const select = q('.r3d-fx-part');
-            const offered = [...select.options].some(option => option.value === (previous.part || ''));
-            // A part the list cannot show is not a change of part.
-            const part = offered ? select.value : (previous.part || '');
-            let offset = previous.offset || [0, 0, 0];
-            // A different frame, the same place: the dot must not jump when
-            // the anchor part changes, so the offset converts between the
-            // old frame and the new one.
-            if (part !== (previous.part || '') && this._object && typeof THREE !== 'undefined') {
-                const from = (previous.part && this._anchorNode(previous.part)) || this._object;
-                const to = (part && this._anchorNode(part)) || this._object;
-                from.updateWorldMatrix(true, false);
-                to.updateWorldMatrix(true, false);
-                const world = from.localToWorld(new THREE.Vector3(offset[0] || 0, offset[1] || 0, offset[2] || 0));
-                const local = to.worldToLocal(world);
-                offset = [local.x, local.y, local.z].map(value => Math.round(value * 1000) / 1000);
-            }
-            // The author picking "the model's origin" here is remembered (`wholeModel`), so the
-            // card does not move the effect back onto a carved part the next time it opens.
-            work.anchor = Database3DEditor.followAnchor(part, offset, previous);
+        q('.r3d-fx-ride').addEventListener('change', event => {
+            this._rebindEffect(work, !event.target.checked);
+            this._fxCheckpoint();
             this._syncEffectAnchorMarker();
             if (this._fxVideo) this._updateVideoPreview();
-        };
-        q('.r3d-fx-part').addEventListener('change', syncWork);
+            this.renderEffectForm();
+        });
         q('.r3d-fx-type').addEventListener('change', event => {
             const value = event.target.value;
             work.type = value === 'video' ? 'video' : value === 'light' ? 'light' : 'animation';
@@ -5626,6 +6093,8 @@ class Database3DEditor {
             this._stopEffectPreview();
             this.renderEditCard();
         });
+        // A pick from a picker (a picture, an animation, a sound) draws the form again: it is noticed here.
+        this._refreshUnsaved();
     }
 
     /**
@@ -6047,8 +6516,8 @@ class Database3DEditor {
         const at = light ? new THREE.Vector3(light.x + 0.5, light.height, light.y + 1) : frame.at;
         const unit = RRSizeHandles3D.pixelWorld(THREE, this._camera, rect, at);
         gizmo.at = at;
-        gizmo.arrows.length = unit * 78;
-        gizmo.arrows.root.scale.setScalar(gizmo.arrows.length);
+        // Built a unit long and grown to size: RRAxisArrows3D.pick measures them as their length times this scale.
+        gizmo.arrows.root.scale.setScalar(unit * 78);
         RRAxisArrows3D.sync(gizmo.arrows, at, tool === 'move');
         gizmo.rings.radius = unit * 62;
         gizmo.rings.root.scale.setScalar(gizmo.rings.radius / this.EFFECT_RING_BASE);
@@ -6251,8 +6720,8 @@ class Database3DEditor {
         gizmo.rings.yaw.group.rotation.set(pose.rotate[0] * rad, 0, 0);
         gizmo.rings.roll.group.rotation.order = 'XYZ';
         gizmo.rings.roll.group.rotation.set(pose.rotate[0] * rad, pose.rotate[1] * rad, 0);
-        gizmo.arrows.length = unit * 88;
-        gizmo.arrows.root.scale.setScalar(gizmo.arrows.length);
+        // Built a unit long and grown to size: RRAxisArrows3D.pick measures them as their length times this scale.
+        gizmo.arrows.root.scale.setScalar(unit * 88);
         gizmo.arrows.root.position.set(0, 0, 0);
         gizmo.arrows.root.visible = true;
         if (!this._motionGizmoHold) {
@@ -6464,6 +6933,8 @@ class Database3DEditor {
     }
 
     _endEffectGizmoDrag() {
+        const moved = this._fxGizmoHold && this._fxGizmoHold.kind === 'arrow';
+        if (moved && this._effectWork && !Database3DEditor.followsWholeModel(this._effectWork.anchor)) this._rebindEffect(this._effectWork, false);
         if (this._fxGizmo) {
             RRPoseRings3D.emphasize(this._fxGizmo.rings, null, false);
             RRAxisArrows3D.emphasize(this._fxGizmo.arrows, null, false);
@@ -6820,8 +7291,11 @@ class Database3DEditor {
         // on a screen rides the screen when the arm carrying it swings.
         // Leaving the binding to a dropdown nobody knew about left every
         // anchor on the model origin, where nothing ever tracks.
+        // (One set to stay with the whole model, Follows unticked, stays so wherever it is put.)
+        const whole = Database3DEditor.followsWholeModel(work.anchor);
         let partName = '';
-        if (hit.object.isSkinnedMesh && hit.face) {
+        if (whole) partName = '';
+        else if (hit.object.isSkinnedMesh && hit.face) {
             partName = this._dominantBoneName(hit.object, hit.face) || '';
         } else if (hit.object.userData.parts && hit.object.userData.parts.length) {
             partName = hit.object.userData.parts[0].name;
@@ -6830,6 +7304,7 @@ class Database3DEditor {
         frame.updateWorldMatrix(true, false);
         const local = frame.worldToLocal(hit.point.clone());
         work.anchor = { part: frame === this._object ? '' : partName, offset: [local.x, local.y, local.z].map(value => Math.round(value * 1000) / 1000) };
+        if (whole) work.anchor.wholeModel = true;
         return true;
     }
 
@@ -6960,6 +7435,90 @@ class Database3DEditor {
         const local = frame.worldToLocal(this._fxMarker.position.clone());
         // (Moving the dot keeps what the effect follows, the author's "whole model" included.)
         work.anchor = Database3DEditor.followAnchor(anchor.part || '', [local.x, local.y, local.z].map(value => Math.round(value * 1000) / 1000), anchor, true);
+        if (!Database3DEditor.followsWholeModel(work.anchor)) this._rebindEffect(work, false);
+    }
+
+    /**
+     * The part an effect at `world` (a point in the scene) sits on: of the carved parts and named pieces whose box
+     * comes within a tenth of the model's size of it, the one whose surface is nearest (boxes overlap: a screen's
+     * box holds the base's corner); on a rigged model with none, its nearest bone within a quarter. '' for none.
+     */
+    _partUnder(world) {
+        if (!this._object || typeof THREE === 'undefined') return '';
+        this._object.updateWorldMatrix(true, true);
+        const box = new THREE.Box3().setFromObject(this._object);
+        const span = Math.max(1e-6, box.getSize(new THREE.Vector3()).length());
+        let best = null;
+        const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), closest = new THREE.Vector3();
+        const triangle = new THREE.Triangle();
+        this._object.traverse(node => {
+            if (!node.isMesh || !node.userData.parts || !node.userData.parts.length || !node.visible || !node.geometry) return;
+            const own = new THREE.Box3().setFromObject(node);
+            if (own.isEmpty() || own.distanceToPoint(world) > span * 0.1) return;
+            const position = node.geometry.getAttribute('position');
+            if (!position) return;
+            const index = node.geometry.index;
+            const count = index ? index.count : position.count;
+            let nearest = Infinity;
+            for (let i = 0; i + 2 < count; i += 3) {
+                a.fromBufferAttribute(position, index ? index.getX(i) : i).applyMatrix4(node.matrixWorld);
+                b.fromBufferAttribute(position, index ? index.getX(i + 1) : i + 1).applyMatrix4(node.matrixWorld);
+                c.fromBufferAttribute(position, index ? index.getX(i + 2) : i + 2).applyMatrix4(node.matrixWorld);
+                triangle.set(a, b, c).closestPointToPoint(world, closest);
+                const away = closest.distanceToSquared(world);
+                if (away < nearest) nearest = away;
+            }
+            if (nearest <= (span * 0.1) * (span * 0.1) && (!best || nearest < best.away)) best = { node, away: nearest };
+        });
+        if (best) return best.node.userData.parts[0].name;
+        let bone = null;
+        this._object.traverse(node => {
+            if (!node.isBone || !node.name) return;
+            const away = node.getWorldPosition(new THREE.Vector3()).distanceTo(world);
+            if (away < span * 0.25 && (!bone || away < bone.away)) bone = { name: node.name, away };
+        });
+        return bone ? bone.name : '';
+    }
+
+    /**
+     * An effect whose Follows is ticked rides the part it sits on. One tied to nothing that moves (no part, or
+     * the rest of the model) while it sits on a carved part (a screen's video placed before the arm was carved)
+     * is moved onto that part as it opens, in place, and the activity log says so; the change is saved as any
+     * other. A bone or a part it was tied to is left as it is.
+     */
+    _rideCarvedPart(work) {
+        if (!work || !this._object || typeof THREE === 'undefined' || Database3DEditor.followsWholeModel(work.anchor)) return;
+        const anchor = work.anchor && typeof work.anchor === 'object' ? work.anchor : null;
+        if (!anchor || (anchor.part && !this._isRestOfModel(anchor.part))) return;
+        const from = (anchor.part && this._anchorNode(anchor.part)) || this._object;
+        from.updateWorldMatrix(true, false);
+        const offset = Array.isArray(anchor.offset) ? anchor.offset : [0, 0, 0];
+        const under = this._partUnder(from.localToWorld(new THREE.Vector3(Number(offset[0]) || 0, Number(offset[1]) || 0, Number(offset[2]) || 0)));
+        if (!under || under === anchor.part || !(this.customParts || []).some(part => part && part.name === under)) return;
+        this._rebindEffect(work, false);
+        if (work.anchor.part !== under) return;
+        this._fxCheckpoint();
+        this.renderEffectForm();
+        this._log(this._t('{effect} now follows {part}, the part it sits on.', { effect: work.name || '', part: this._partLabel(under) }), 'info');
+    }
+
+    /**
+     * Keep an effect exactly where it is, now riding the part it sits on (`whole` false), or the model as a
+     * whole (`whole` true, written as the `wholeModel` marker): its offset is worked out again in the new frame.
+     */
+    _rebindEffect(work, whole) {
+        if (!work || !this._object || typeof THREE === 'undefined') return;
+        const anchor = work.anchor && typeof work.anchor === 'object' ? work.anchor : { part: '', offset: [0, 0, 0] };
+        const offset = Array.isArray(anchor.offset) ? anchor.offset : [0, 0, 0];
+        const from = (anchor.part && this._anchorNode(anchor.part)) || this._object;
+        from.updateWorldMatrix(true, false);
+        const world = from.localToWorld(new THREE.Vector3(Number(offset[0]) || 0, Number(offset[1]) || 0, Number(offset[2]) || 0));
+        const part = whole ? '' : this._partUnder(world);
+        const to = (part && this._anchorNode(part)) || this._object;
+        to.updateWorldMatrix(true, false);
+        const local = to.worldToLocal(world.clone());
+        work.anchor = { part: to === this._object ? '' : part, offset: [local.x, local.y, local.z].map(value => Math.round(value * 1000) / 1000) };
+        if (whole) work.anchor.wholeModel = true;
     }
 
     _effectMarker() {
@@ -7459,6 +8018,14 @@ class Database3DEditor {
     _bindPreviewInput(canvas) {
         const wrap = canvas.parentElement;
         const marquee = wrap.querySelector('.r3d-marquee');
+        // The freehand outline while the button is down (Lasso).
+        let lassoStroke = null;
+        // A line from the outline's last corner to the pointer while corners are being clicked.
+        canvas.addEventListener('pointermove', event => {
+            if (!this._lassoOpen || mode) return;
+            const rect = canvas.getBoundingClientRect();
+            this._drawLasso(this._lassoOpen.points, [event.clientX - rect.left, event.clientY - rect.top]);
+        });
         let mode = null;
         let lastX = 0;
         let lastY = 0;
@@ -7603,13 +8170,19 @@ class Database3DEditor {
                 const rect = canvas.getBoundingClientRect();
                 startX = event.clientX - rect.left;
                 startY = event.clientY - rect.top;
-                marquee.style.display = 'block';
-                marquee.style.left = startX + 'px';
-                marquee.style.top = startY + 'px';
-                marquee.style.width = '0px';
-                marquee.style.height = '0px';
-            } else if (this._tool === 'pivot') {
-                mode = 'pivot';
+                const shape = this._selectShape || 'box';
+                if (shape === 'lasso') {
+                    // A drag draws the outline freehand; clicks add its corners one at a time (this._lassoOpen).
+                    lassoStroke = this._lassoOpen ? this._lassoOpen.points : [[startX, startY]];
+                    if (!this._lassoOpen) removing = event.altKey; else removing = this._lassoOpen.removing;
+                } else {
+                    marquee.style.display = 'block';
+                    marquee.style.borderRadius = shape === 'circle' ? '50%' : '0';
+                    marquee.style.left = startX + 'px';
+                    marquee.style.top = startY + 'px';
+                    marquee.style.width = '0px';
+                    marquee.style.height = '0px';
+                }
             } else if (this._tool === 'fxanchor') {
                 mode = 'fxanchor';
             }
@@ -7650,12 +8223,24 @@ class Database3DEditor {
                 const rect = canvas.getBoundingClientRect();
                 const x = event.clientX - rect.left;
                 const y = event.clientY - rect.top;
-                marquee.style.left = Math.min(startX, x) + 'px';
-                marquee.style.top = Math.min(startY, y) + 'px';
-                marquee.style.width = Math.abs(x - startX) + 'px';
-                marquee.style.height = Math.abs(y - startY) + 'px';
+                const shape = this._selectShape || 'box';
+                if (shape === 'lasso') {
+                    const last = lassoStroke[lassoStroke.length - 1];
+                    if (!last || Math.hypot(x - last[0], y - last[1]) >= 3) lassoStroke.push([x, y]);
+                    this._drawLasso(lassoStroke);
+                } else if (shape === 'circle') {
+                    const r = Math.hypot(x - startX, y - startY);
+                    marquee.style.left = (startX - r) + 'px';
+                    marquee.style.top = (startY - r) + 'px';
+                    marquee.style.width = marquee.style.height = (2 * r) + 'px';
+                } else {
+                    marquee.style.left = Math.min(startX, x) + 'px';
+                    marquee.style.top = Math.min(startY, y) + 'px';
+                    marquee.style.width = Math.abs(x - startX) + 'px';
+                    marquee.style.height = Math.abs(y - startY) + 'px';
+                }
             } else if (mode === 'pivotdrag' && this._pivotMarker) {
-                const point = this._pivotPlanePoint(event.clientX, event.clientY);
+                const point = this._pivotSnapAt(event.clientX, event.clientY) || this._pivotPlanePoint(event.clientX, event.clientY);
                 if (point) this._pivotMarker.position.copy(point);
             } else if (mode === 'rigdrag' && this._rigDragKey) {
                 this._dragRigMarker(this._rigDragKey, event.clientX, event.clientY, event);
@@ -7683,9 +8268,38 @@ class Database3DEditor {
                 const rect = canvas.getBoundingClientRect();
                 const endX = event.clientX - rect.left;
                 const endY = event.clientY - rect.top;
-                this._applyMarquee(
-                    Math.min(startX, endX), Math.min(startY, endY),
-                    Math.max(startX, endX), Math.max(startY, endY), removing);
+                const shape = this._selectShape || 'box';
+                if (shape === 'lasso') {
+                    const points = lassoStroke || [];
+                    lassoStroke = null;
+                    // A stroke that went somewhere was drawn, even if it ends where it began (a loop drawn round).
+                    const drawn = points.some(p => Math.hypot(p[0] - startX, p[1] - startY) >= 6);
+                    if (drawn && !this._lassoOpen) {
+                        // Drawn freehand: closed as the button comes up.
+                        this._drawLasso(null);
+                        if (points.length >= 3) this._selectInOutline(points, removing);
+                    } else {
+                        // Clicked: the first corner, then a corner a click, until one lands on the first corner (or on
+                        // the last again: a double-click), which closes it.
+                        const created = !this._lassoOpen;
+                        const open = this._lassoOpen || (this._lassoOpen = { points, removing });
+                        const first = open.points[0], last = open.points[open.points.length - 1];
+                        const closes = !created && open.points.length >= 3
+                            && (Math.hypot(endX - first[0], endY - first[1]) <= 8 || (!drawn && Math.hypot(endX - last[0], endY - last[1]) <= 4));
+                        if (closes) this._closeLasso();
+                        else {
+                            if (!created && Math.hypot(endX - last[0], endY - last[1]) > 4) open.points.push([endX, endY]);
+                            this._drawLasso(open.points, [endX, endY]);
+                        }
+                    }
+                } else if (shape === 'circle') {
+                    const r = Math.hypot(endX - startX, endY - startY);
+                    this._applyMarquee(startX - r, startY - r, startX + r, startY + r, removing, { kind: 'circle', x: startX, y: startY, r });
+                } else {
+                    this._applyMarquee(
+                        Math.min(startX, endX), Math.min(startY, endY),
+                        Math.max(startX, endX), Math.max(startY, endY), removing);
+                }
             } else if (mode === 'pivotdrag') {
                 this._dragMode = null;
                 const name = this.selectedPartName || (this._selectedPartDef() || {}).name;
@@ -7715,8 +8329,6 @@ class Database3DEditor {
                 this._endEffectGizmoDrag();
             } else if (mode === 'motiongizmo') {
                 this._endMotionGizmoDrag();
-            } else if (mode === 'pivot' && stationary) {
-                this._placePivot(event);
             } else if (mode === 'fxanchor' && stationary) {
                 this._placeEffectAnchor(event);
             } else if (mode === 'orbit' && stationary && event.button !== 2 && this._tool === 'orbit') {
@@ -7832,7 +8444,7 @@ class Database3DEditor {
             return;
         }
         if (found) {
-            this.selectPartByName(found.name);
+            this.openAnimateChooser(found.name);
         } else if (this.selectedPartName !== null) {
             this.deselectPart();
         }
@@ -7881,6 +8493,60 @@ class Database3DEditor {
      * hand had visibly covered — the box would slide over a jaw plate and
      * take nothing.
      */
+    /** Whether a screen triangle touches a circle: a corner inside it, its middle inside the triangle, or an edge within its reach. */
+    static triangleTouchesCircle(ax, ay, bx, by, cx, cy, ox, oy, r) {
+        const r2 = r * r;
+        const near = (x, y) => (x - ox) * (x - ox) + (y - oy) * (y - oy) <= r2;
+        if (near(ax, ay) || near(bx, by) || near(cx, cy)) return true;
+        if (Database3DEditor.pointInPolygon(ox, oy, [[ax, ay], [bx, by], [cx, cy]])) return true;
+        const edge = (x1, y1, x2, y2) => {
+            const dx = x2 - x1, dy = y2 - y1, length2 = dx * dx + dy * dy;
+            const t = length2 > 0 ? Math.max(0, Math.min(1, ((ox - x1) * dx + (oy - y1) * dy) / length2)) : 0;
+            return near(x1 + t * dx, y1 + t * dy);
+        };
+        return edge(ax, ay, bx, by) || edge(bx, by, cx, cy) || edge(cx, cy, ax, ay);
+    }
+
+    /** Whether a point is inside a closed outline of [x, y] points (even-odd, so an outline crossing itself leaves holes). */
+    static pointInPolygon(x, y, points) {
+        let inside = false;
+        for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+            const [xi, yi] = points[i], [xj, yj] = points[j];
+            if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+        }
+        return inside;
+    }
+
+    /** The outline being drawn (Lasso), on the canvas: its points so far, and a line from the last to the pointer. */
+    _drawLasso(points, pointer = null) {
+        const svg = this._detail && this._detail.querySelector('.r3d-lasso');
+        if (!svg) return;
+        svg.style.display = points && points.length ? 'block' : 'none';
+        const shape = svg.querySelector('.r3d-lasso-shape'), rubber = svg.querySelector('.r3d-lasso-rubber');
+        shape.setAttribute('points', (points || []).map(p => p.join(',')).join(' '));
+        const last = points && points[points.length - 1];
+        rubber.setAttribute('points', last && pointer ? `${last.join(',')} ${pointer.join(',')}` : '');
+    }
+
+    /** The outline clicked point by point so far is closed and selects what it holds (Enter, or a click on its first point). */
+    _closeLasso() {
+        const open = this._lassoOpen;
+        this._lassoOpen = null;
+        this._drawLasso(null);
+        if (!open || open.points.length < 3) return;
+        this._selectInOutline(open.points, open.removing);
+    }
+
+    _dropLasso() {
+        this._lassoOpen = null;
+        this._drawLasso(null);
+    }
+
+    _selectInOutline(points, removing) {
+        const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
+        this._applyMarquee(Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys), removing, { kind: 'lasso', points });
+    }
+
     static triangleTouchesRect(ax, ay, bx, by, cx, cy, minX, minY, maxX, maxY) {
         const inRect = (x, y) => x >= minX && x <= maxX && y >= minY && y <= maxY;
         if (inRect(ax, ay) || inRect(bx, by) || inRect(cx, cy)) return true;
@@ -7937,7 +8603,13 @@ class Database3DEditor {
      * behind it — with the Through toggle reaching the far side of the
      * model too, the way a jaw wants both cheeks.
      */
-    _applyMarquee(minX, minY, maxX, maxY, removing) {
+    /**
+     * Select (or with `removing`, let go) the triangles in a shape on the canvas: a box (minX..maxY), or with `shape`
+     * a circle ({ kind: 'circle', x, y, r }: the triangles it touches) or an outline ({ kind: 'lasso', points }: the
+     * triangles whose middle is inside it, so a line drawn along a seam takes no triangle that crosses it). The
+     * box's numbers are the shape's bounds. What the eye cannot see is left unless Through is armed.
+     */
+    _applyMarquee(minX, minY, maxX, maxY, removing, shape = null) {
         if (!this._object || !this._camera || typeof THREE === 'undefined') return;
         if (maxX - minX < 2 && maxY - minY < 2) return;
         this._pushSelectionUndo();
@@ -8033,6 +8705,10 @@ class Database3DEditor {
                 if (!Database3DEditor.triangleTouchesRect(
                     data[at], data[at + 1], data[at + 3], data[at + 4], data[at + 6], data[at + 7],
                     minX, minY, maxX, maxY)) continue;
+                if (shape && shape.kind === 'circle' && !Database3DEditor.triangleTouchesCircle(
+                    data[at], data[at + 1], data[at + 3], data[at + 4], data[at + 6], data[at + 7], shape.x, shape.y, shape.r)) continue;
+                if (shape && shape.kind === 'lasso' && !Database3DEditor.pointInPolygon(
+                    (data[at] + data[at + 3] + data[at + 6]) / 3, (data[at + 1] + data[at + 4] + data[at + 7]) / 3, shape.points)) continue;
                 if (grid) {
                     const px = (data[at] + data[at + 3] + data[at + 6]) / 3;
                     const py = (data[at + 1] + data[at + 4] + data[at + 7]) / 3;
@@ -8052,17 +8728,6 @@ class Database3DEditor {
         });
         this._refreshSelectionOverlay();
         this.renderSelectBar();
-    }
-
-    /** Click the model to put the current target's pivot there. */
-    _placePivot(event) {
-        const name = this.selectedPartName || (this._selectedPartDef() || {}).name;
-        if (!name || !this._object || typeof THREE === 'undefined') return;
-        const hits = this._raycastPointer(event.clientX, event.clientY) || [];
-        if (!hits.length) return;
-        this._object.updateWorldMatrix(true, false);
-        const local = this._object.worldToLocal(hits[0].point.clone());
-        this._setPivot(name, [local.x, local.y, local.z]);
     }
 
     /** Whether the pointer is on the pivot gizmo, in screen pixels. */
@@ -8439,6 +9104,8 @@ class Database3DEditor {
 
     enterRigMode(faceOnly = false) {
         if (typeof ModelRigger === 'undefined' || !this._object || !this._template) return false;
+        // The clothing switch starts as this model's saved rig has it.
+        this._rigClothChoice = undefined;
         // (Every model opens the tool, and every kind of rig is offered: what a model with carved parts cannot
         // take, a skeleton, is said in the bar beside Save, where the kind is chosen.)
         this._rigFaceMode = faceOnly;
@@ -8514,7 +9181,21 @@ class Database3DEditor {
         const placed = saved && ModelRigger.markersFor(this._rigTemplate).some(marker => Array.isArray(saved[marker.key]) && saved[marker.key].length === 3);
         this._rigAutoNote = null;
         this._rigGuessed = null;
-        if (placed) return ModelRigger.completeMarkers(saved, this._rigTemplate, size);
+        if (placed) {
+            const markers = ModelRigger.completeMarkers(saved, this._rigTemplate, size);
+            // A rig saved before it had toe markers: its toes start where the model's feet point (read off the
+            // model as Auto-place reads them), not at the template's guess beside them.
+            if (this._rigTemplate === 'humanoid' && ['L', 'R'].some(side => !Array.isArray(saved['toe' + side]))) {
+                const auto = this._autoRigResult();
+                for (const side of ['L', 'R']) {
+                    if (Array.isArray(saved['toe' + side])) continue;
+                    const read = auto && auto.markers && auto.markers['toe' + side], ankle = markers['ankle' + side];
+                    if (Array.isArray(read)) markers['toe' + side] = read.slice();
+                    else if (Array.isArray(ankle)) markers['toe' + side] = [ankle[0], ankle[1] * 0.25, ankle[2] + (auto && auto.front === -1 ? -1 : 1) * size.y * 0.07];
+                }
+            }
+            return markers;
+        }
         // A humanoid with no saved markers starts from the model itself: its skeleton, else its shape.
         if (this._rigTemplate === 'humanoid') {
             const auto = this._autoRigResult();
@@ -9465,16 +10146,46 @@ class Database3DEditor {
 
         const body = document.createElement('div');
         body.className = 'r3d-rig-body';
+        // What the panel does, as a list of the page's action rows (an icon and a few words each); removing the rig
+        // waits in the foot, away from the rest.
         const tools = document.createElement('div');
         tools.className = 'r3d-rig-tools';
+        const action = (className, icon, text, onClick) => {
+            const element = button('r3d-rig-action ' + className, '', onClick);
+            element.innerHTML = `${Database3DEditor.icon(icon)}<span></span>`;
+            element.querySelector('span').textContent = text;
+            return element;
+        };
         if (this._rigTemplate === 'humanoid' && typeof ModelAutoRig !== 'undefined') {
-            const auto = button('rr-btn-secondary r3d-rig-auto', this._t('Auto-place markers'), () => this.autoPlaceRigMarkers());
+            const auto = action('r3d-rig-auto', 'reselect', this._t('Auto-place markers'), () => this.autoPlaceRigMarkers());
             auto.title = this._t('Places the markers from the model\'s own skeleton, or from its shape.');
             tools.appendChild(auto);
         }
-        if (!riding) tools.appendChild(button('rr-btn-secondary', this._t('Face points'), () => this.requestTool('face')));
-        if (this.customRig && !riding) tools.appendChild(button('rr-button-danger', this._t('Remove rig'), () => this.removeRig()));
-        if (tools.childElementCount) body.appendChild(tools);
+        if (!riding) tools.appendChild(action('r3d-rig-face', 'look', this._t('Face points'), () => this.requestTool('face')));
+        if (this._rigTemplate === 'humanoid') {
+            // Long clothing: found and given chains that swing when the rig is saved (ModelRigger.clothChains).
+            const sway = document.createElement('label');
+            sway.className = 'r3d-rig-cloth';
+            sway.title = this._t('Finds a coat\'s tails, a skirt or a robe below the hips and gives it chains that swing, blow in the map\'s wind and keep out of the legs. Applied when the rig is saved.');
+            const box = document.createElement('input');
+            box.type = 'checkbox';
+            box.checked = !this._rigClothOff();
+            box.addEventListener('change', () => { this._rigClothChoice = box.checked; this._refreshUnsaved(); });
+            const words = document.createElement('span');
+            const chains = this.customRig && this.customRig.cloth && Array.isArray(this.customRig.cloth.chains) ? this.customRig.cloth.chains.length : 0;
+            words.textContent = this._t('Long clothing sways') + (chains ? ' · ' + chains : '');
+            sway.append(box, words);
+            tools.appendChild(sway);
+        }
+        tools.appendChild(action('r3d-rig-reset', 'undo', this._t('Reset markers'), () => {
+            if (riding) this._resetRiderSeat();
+            else this._rigMarkers = this._rigDefaultMarkers();
+            this._rigAutoNote = null;
+            this._rigGuessed = null;
+            this._buildRigVisuals();
+            this.renderRigBar();
+        }));
+        body.appendChild(tools);
 
         // A few words of what to do; the finer points wait in its tooltip.
         const hint = document.createElement('div');
@@ -9668,14 +10379,7 @@ class Database3DEditor {
 
         const foot = document.createElement('div');
         foot.className = 'r3d-rig-foot';
-        foot.appendChild(button('rr-btn-secondary r3d-rig-reset', this._t('Reset markers'), () => {
-            if (riding) this._resetRiderSeat();
-            else this._rigMarkers = this._rigDefaultMarkers();
-            this._rigAutoNote = null;
-            this._rigGuessed = null;
-            this._buildRigVisuals();
-            this.renderRigBar();
-        }));
+        if (this.customRig && !riding) foot.appendChild(button('r3d-rig-remove', this._t('Remove rig'), () => this.removeRig()));
         // The way out of the tool, in the panel that says the tool is on.
         foot.appendChild(button('rr-btn-secondary', this._t('Close'), () => this.requestTool('orbit')));
         // The one button that saves the rig: it writes the markers, and binds the model to the skeleton they make.
@@ -10232,17 +10936,16 @@ class Database3DEditor {
     bindRig() {
         if (typeof ModelRigger === 'undefined' || typeof Reactor3D === 'undefined'
             || !this._template) return Promise.resolve(false);
-        const status = this._detail.querySelector('.r3d-status');
         // A thing held in a hand (Blade or tool, Gun) has markers only: they are saved as they stand, nothing is bound.
         if (this._rigNeedsUncarved()) {
-            if (status) status.textContent = this._t('Remove carved parts before rigging.');
+            this._log(this._t('Remove carved parts before rigging.'), 'warn');
             return Promise.resolve(false);
         }
         if (ModelRigger.TEMPLATES[this._rigTemplate] && ModelRigger.TEMPLATES[this._rigTemplate].vehicle) {
             // A rider's dots are the vehicle's seat, not a rig: the model's rig, if it has one, is left as it is.
             try {
                 this.saveVehicleRider();
-                if (status) status.textContent = this._t('Rider saved.');
+                this._setStatus(this._t('Rider saved.'));
             } catch (error) {
                 this._reportModelSaveError(error);
                 return Promise.resolve(false);
@@ -10263,10 +10966,10 @@ class Database3DEditor {
             this.renderRigBar();
             this._refreshMotionsButton();
             this._rigChanged();
-            if (status) status.textContent = this._t('Markers saved.');
+            this._setStatus(this._t('Markers saved.'));
             return Promise.resolve(true);
         }
-        if (status) status.textContent = this._t('Binding rig…');
+        this._log(this._t('Binding rig…'), 'progress', { key: 'rig' });
         // A failure in the timer has no caller to reach: it is reported here, and the answer is false.
         const bind = work => new Promise(resolve => setTimeout(() => {
             try {
@@ -10300,11 +11003,21 @@ class Database3DEditor {
                 const index = mesh.geometry.getIndex();
                 return { positions, index: index ? index.array : null };
             });
-            const bones = ModelRigger.bonesFromMarkers(this._rigMarkers, this._rigTemplate);
+            let bones = ModelRigger.bonesFromMarkers(this._rigMarkers, this._rigTemplate);
             const size = template.userData.glbSize || { y: 1 };
-            const results = ModelRigger.computeWeights(meshes, bones, { height: size.y });
+            // The model as a grid of cubes, once: the weights travel through it, and long clothing is found in it.
+            const grid = ModelRigger.voxelizeMeshes ? ModelRigger.voxelizeMeshes(meshes, bones, size.y) : null;
+            const clothOff = this._rigClothOff();
+            const cloth = !clothOff && this._rigTemplate === 'humanoid' && ModelRigger.clothChains
+                ? ModelRigger.clothChains(meshes, bones, { height: size.y, grid }) : null;
+            if (cloth) bones = bones.concat(cloth.bones);
+            const results = ModelRigger.computeWeights(meshes, bones, { height: size.y, grid,
+                cloth: cloth ? { loose: cloth.loose, free: cloth.free, bones: cloth.clothBones, keep: cloth.keep } : null });
             const built = ModelRigger.buildRigBinary(
                 JSON.parse(JSON.stringify(this._rigMarkers)), bones, results, this._rigTemplate);
+            if (cloth) built.rig.cloth = cloth.spec;
+            if (clothOff) built.rig.clothOff = true;
+            this._rigClothFound = cloth ? cloth.spec.chains.length : 0;
             this.customRig = built.rig;
             // The preview reads decoded weights straight off the rig; the
             // file write happens in saveRig. weightsBin never reaches JSON.
@@ -10315,14 +11028,20 @@ class Database3DEditor {
             this.renderRigBar();
             this._refreshMotionsButton();
             this._rigChanged();
-            if (status) {
+            {
                 const total = meshes.reduce((sum, mesh) => sum + mesh.positions.length / 3, 0);
                 // A model with a skeleton of its own: the rig's joints map onto its bones, and no vertex is weighted.
-                status.textContent = total > 0
+                this._setStatus(total > 0
                     ? this._t('Rig bound — {bones} bones, {vertices} vertices', { bones: bones.length, vertices: total })
-                    : this._t("Rig bound to the model's own skeleton — {bones} joints", { bones: bones.length });
+                    : this._t("Rig bound to the model's own skeleton — {bones} joints", { bones: bones.length }));
             }
         });
+    }
+
+    /** Whether long clothing is left without chains: the Rig panel's switch, else what the saved rig says. */
+    _rigClothOff() {
+        if (typeof this._rigClothChoice === 'boolean') return !this._rigClothChoice;
+        return !!(this.customRig && this.customRig.clothOff);
     }
 
     removeRig() {
@@ -10333,8 +11052,7 @@ class Database3DEditor {
         this.renderRigBar();
         this._refreshMotionsButton();
         this._rigChanged();
-        const status = this._detail.querySelector('.r3d-status');
-        if (status) status.textContent = this._t('Rig removed.');
+        this._setStatus(this._t('Rig removed.'));
     }
 
     /** A saved or removed rig changes which default motions play: the preview and the Animations list follow at once. */
@@ -10366,7 +11084,7 @@ class Database3DEditor {
         if (this.customRig && this._rigBinary) {
             this._writeFileAtomic(fs, binPath, Buffer.from(this._rigBinary));
         } else if ((!this.customRig || !this.customRig.bones) && fs.existsSync(binPath)) {
-            fs.rmSync(binPath, { force: true });
+            this._removeFile(fs, binPath);
         }
     }
 
@@ -10499,8 +11217,7 @@ class Database3DEditor {
         // An open Motion editor on that motion shows the preset, not its old tracks to save over it.
         if (this.motionEditor && this.motionEditor.active && this.motionEditor.motion.original === preset.name) this.motionEditor.open(preset.name);
         this.renderRuleList();
-        const status = this._detail.querySelector('.r3d-status');
-        if (status) status.textContent = `${this._t(preset.name)} — ${this._t('Applied')}`;
+        this._setStatus(`${this._t(preset.name)} — ${this._t('Applied')}`);
     }
 
     /** Whether a part name belongs to the rig's skeleton. */
@@ -10671,7 +11388,10 @@ class Database3DEditor {
             || (this.rawAnimations || []).concat(this.rawEffects || []).some(raw => raw && ['walking', 'dashing', 'jumping', 'swimming', 'treading', 'climbing', 'riding'].includes(raw.trigger));
         const names = { standing: walker ? 'Standing' : 'Idle', walking: walker ? 'Walking' : 'Moving', dashing: 'Dashing', jumping: 'Jumping', swimming: 'Swimming', treading: 'Treading', climbing: 'Climbing', riding: 'Riding' };
         const current = this.previewState();
-        bar.innerHTML = states.map(state => `<button type="button" class="r3d-preview-state${state === current ? ' active' : ''}" data-state="${state}" aria-pressed="${state === current}">${this._t(names[state])}</button>`).join('')
+        // The bar shows the model as the game does in each situation (its animations for that state, the file's clips,
+        // the rig's default motions, the effects shown in it); the Animations list is what was made. Said on the bar.
+        bar.title = this._t('What the model does in the game while its character stands, walks, dashes, jumps, swims, climbs or rides');
+        bar.innerHTML = `<span class="r3d-preview-label">${this._t('Preview')}</span>` + states.map(state => `<button type="button" class="r3d-preview-state${state === current ? ' active' : ''}" data-state="${state}" aria-pressed="${state === current}">${this._t(names[state])}</button>`).join('')
             + (held ? `<button type="button" class="r3d-preview-state r3d-preview-reset" title="${this._t('Reset pose')}">↺</button>` : '');
         bar.style.display = states.length || held ? 'flex' : 'none';
         bar.querySelectorAll('.r3d-preview-state[data-state]').forEach(button => button.addEventListener('click', () => this.setPreviewState(button.dataset.state)));
@@ -10700,7 +11420,7 @@ class Database3DEditor {
             : raw.trigger === 'riding' ? this._t('While riding')
             : raw.trigger === 'action' ? this._t('On demand') : this._t('Always');
         const subject = type === 'clip' ? (raw.library ? this._t('Motion library') + ': ' + this._libraryLabel(raw.library) : raw.clip || '?')
-            : (raw.part || this._t('Whole model'));
+            : this._partLabel(raw.part || '');
         return `${raw.name || '?'} — ${label} · ${subject} · ${trigger}`;
     }
 
@@ -10853,23 +11573,94 @@ class Database3DEditor {
             .map(([name, , clip]) => ({ name, id: byName.get(clip), label: clip }));
     }
 
-    /** Below the file's clips: the motion library, and one Add for the whole battle set. */
+    /**
+     * Below the file's clips: the whole motion library a humanoid rig can play, by group as the Character Builder
+     * shows it. Each motion adds as an on-demand animation under its own name (an event's Play Motion, a battle's
+     * action); the motions a state plays by itself (Walk, Run...) say so while the rig's defaults are on. One row
+     * adds the battle set under the names battles ask for (attack, guard...), one every motion the model lacks.
+     * The library folds away; it starts open.
+     */
     _renderLibraryRows(list) {
-        const set = this._libraryBattleSet();
-        if (!set.length) return;
+        const library = typeof Reactor3D !== 'undefined' && Reactor3D.motionLibrary ? Reactor3D.motionLibrary() : null;
+        const poses = this._libraryMotions();
+        if (!library || !poses.length) return;
+        const motions = this._libraryAll();
+        const open = this._libraryOpen !== false;
         const header = document.createElement('div');
-        header.className = 'r3d-sec-sub';
-        header.textContent = this._t('Motion library');
+        header.className = 'r3d-sec-sub r3d-library-head';
+        header.setAttribute('role', 'button');
+        header.tabIndex = 0;
+        header.setAttribute('aria-expanded', open ? 'true' : 'false');
+        header.title = this._t('Show or hide the motion library');
+        header.innerHTML = `<svg class="r3d-library-chevron${open ? ' is-open' : ''}" viewBox="0 0 16 16" width="10" height="10" aria-hidden="true"><path d="M6 3.5l4.5 4.5L6 12.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span></span>`;
+        header.querySelector('span').textContent = this._t('Motion library') + ' · ' + motions.length;
+        const toggle = () => { this._libraryOpen = !open; this.renderRuleList(); };
+        header.addEventListener('click', toggle);
+        header.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggle(); } });
         list.appendChild(header);
-        const missing = set.filter(entry => !this.rawAnimations.some(raw => raw && raw.name === entry.name));
-        const row = this._row({ icon: 'clip', name: this._t('Motion-capture battle motions'),
-            note: set.map(entry => entry.name + ': ' + entry.label).join(', '), actions: [
-                { icon: missing.length ? 'add' : 'check', title: this._t('Add the battle motions this model has none of'),
-                    disabled: !missing.length, run: () => this.addLibraryBattleSet() }
-            ] });
-        row.style.cursor = 'default';
-        row.classList.add('is-plain');
-        list.appendChild(row);
+        if (!open) return;
+        const plain = row => { row.style.cursor = 'default'; row.classList.add('is-plain'); list.appendChild(row); return row; };
+        const set = this._libraryBattleSet();
+        if (set.length) {
+            const missing = set.filter(entry => !this.rawAnimations.some(raw => raw && raw.name === entry.name));
+            plain(this._row({ icon: 'clip', name: this._t('Motion-capture battle motions'),
+                note: set.map(entry => entry.name + ': ' + entry.label).join(', '), actions: [
+                    { icon: missing.length ? 'add' : 'check', title: this._t('Add the battle motions this model has none of'),
+                        disabled: !missing.length, run: () => this.addLibraryBattleSet() }
+                ] }));
+        }
+        const lacking = motions.filter(motion => !motion.has && !motion.automatic);
+        plain(this._row({ icon: 'clip', name: this._t('Every motion in the library'), note: String(motions.length), actions: [
+            { icon: lacking.length ? 'add' : 'check', title: this._t('Add every motion this model has none of'),
+                disabled: !lacking.length, run: () => this.addLibraryMotions(lacking) }
+        ] }));
+        for (const group of library.GROUPS || []) {
+            const members = motions.filter(motion => motion.group === group.id);
+            if (!members.length) continue;
+            const sub = document.createElement('div');
+            sub.className = 'r3d-sec-sub r3d-library-group';
+            sub.textContent = this._t(group.label);
+            list.appendChild(sub);
+            for (const motion of members) {
+                const done = motion.has || motion.automatic;
+                plain(this._row({ icon: 'clip', name: motion.name, note: motion.automatic ? this._t('Plays by itself') : '', actions: [
+                    { icon: done ? 'check' : 'add', title: done ? (motion.automatic ? this._t('Plays by itself') : this._t('This model has it')) : this._t('Add to this model'),
+                        disabled: done, run: () => this.addLibraryMotions([motion]) }
+                ] }));
+            }
+        }
+    }
+
+    /**
+     * Every library motion as a row of the list: `{ id, name, group, has, automatic }`. `name` is the clip's game name
+     * (Walk, Sword Swing); `has` when the model has an animation of that name or playing that motion; `automatic` when
+     * a state plays it by itself (the rig's default motions on, and the model naming none for that state).
+     */
+    _libraryAll() {
+        const library = typeof Reactor3D !== 'undefined' && Reactor3D.motionLibrary ? Reactor3D.motionLibrary() : null;
+        if (!library) return [];
+        const nameOf = new Map((library.GAME_CLIPS || []).map(clip => [clip.id, clip.name]));
+        const states = new Map((library.STATE_MOTIONS || []).map(entry => [entry.id, entry.state]));
+        const raws = (this.rawAnimations || []).filter(Boolean);
+        return this._libraryMotions().map(pose => {
+            const name = nameOf.get(pose.id) || pose.label || pose.id;
+            const state = states.get(pose.id);
+            return {
+                id: pose.id, name, group: pose.group,
+                has: raws.some(raw => raw.name === name || (raw.library === pose.id && raw.trigger === 'action')),
+                automatic: !!(state && this.defaultMotions && !raws.some(raw => raw.trigger === state))
+            };
+        });
+    }
+
+    /** Add library motions as on-demand animations, each under its own name. */
+    addLibraryMotions(motions) {
+        const add = (motions || []).filter(motion => motion && !this.rawAnimations.some(raw => raw && raw.name === motion.name));
+        if (!add.length) return;
+        for (const motion of add) this.rawAnimations.push({ name: motion.name, type: 'clip', trigger: 'action', library: motion.id });
+        this.saveRules();
+        this.rebuildPlayback();
+        this.renderRuleList();
     }
 
     /** Add a library clip rule for each battle motion the model has no animation of that name for. */
@@ -10913,10 +11704,109 @@ class Database3DEditor {
      * Add: a rigged humanoid picks from the motion capture first (the picker); any other model opens a
      * fresh motion to key by hand.
      */
+    /** Animations' +: what should it do? (the chooser card, for the part selected, else the whole model). */
     addRule() {
-        if (this._libraryMotions().length) { this.showMotionPicker(); return; }
-        if (this.motionEditor) { this.deselectPart(); this.motionEditor.open(null); return; }
-        this.addSingleRule();
+        this.openAnimateChooser(this.selectedPartName);
+    }
+
+    /**
+     * The chooser card: "Animate <part>" with four pictures (Swing, Spin, Bob, Poses), each opening its own
+     * tool with the part already chosen; the part's own animations to open; and the ready-made motions where
+     * the model has them. `part` '' or null is the whole model.
+     */
+    openAnimateChooser(part) {
+        if (this._cardMode === 'effect') this._leaveEffectMode();
+        else if (this._cardMode === 'look') this.variantsPanel.closeCard();
+        if (this.motionEditor && this.motionEditor.active) this.motionEditor.close();
+        const name = part === null || part === undefined ? '' : part;
+        this.selectedPartName = name;
+        const custom = this.customParts.findIndex(entry => entry.name === name);
+        this.selectedPart = custom;
+        this._editingRule = -1;
+        this.selectedRule = -1;
+        this._resetWork();
+        this._cardMode = 'choose';
+        this._cardCollapsed = false;
+        this.renderPartList();
+        this.renderRuleList();
+        this._syncWorkRule();
+        this.renderEditCard();
+        this._refreshPartVisuals();
+        this._refreshHint();
+    }
+
+    /** The four kinds of animation the chooser offers: a picture, a name and what it does. */
+    _animateChoices() {
+        const svg = body => `<svg viewBox="0 0 48 32" width="48" height="32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+        return [
+            { id: 'swing', label: this._t('Swing'), about: this._t('Rocks back and forth about its pivot.'),
+                picture: svg('<circle cx="24" cy="5" r="2" fill="currentColor"/><path d="M24 5l-9 20M24 5l9 20" stroke-dasharray="2 3"/><path d="M24 5v21"/><circle cx="24" cy="27" r="3"/><path d="M12 22a14 14 0 0 0 24 0"/>') },
+            { id: 'spin', label: this._t('Spin'), about: this._t('Turns round and round, like a wheel or a fan.'),
+                picture: svg('<circle cx="24" cy="16" r="10"/><path d="M24 6v20M14 16h20"/><path d="M33 7l3 5-5 1"/>') },
+            { id: 'bob', label: this._t('Bob'), about: this._t('Rises and falls, like something floating.'),
+                picture: svg('<rect x="17" y="9" width="14" height="10" rx="2"/><path d="M24 2v4M21 4l3-3 3 3M24 26v4M21 28l3 3 3-3"/><path d="M8 24c3-2 5-2 8 0s5 2 8 0 5-2 8 0 5 2 8 0"/>') },
+            { id: 'poses', label: this._t('Poses'), about: this._t('Bend parts into poses, one after another.'),
+                picture: svg('<rect x="3" y="6" width="12" height="20" rx="1.5"/><rect x="18" y="6" width="12" height="20" rx="1.5"/><rect x="33" y="6" width="12" height="20" rx="1.5"/><path d="M9 12v7l-2 4M24 12l3 6-2 5M39 12l-3 6 3 5"/>') }
+        ];
+    }
+
+    /** The chooser card's contents (renderEditCard in its 'choose' mode). */
+    _renderChooserCard(card) {
+        const escape = value => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+        const part = this.selectedPartName || '';
+        const own = this.rawAnimations.map((raw, index) => ({ raw, index })).filter(entry => entry.raw && entry.raw.type !== 'clip' && (entry.raw.part || '') === part);
+        const seen = new Set();
+        const mine = own.filter(entry => { const key = entry.raw.name || '?'; if (seen.has(key)) return false; seen.add(key); return true; });
+        const readyMade = !!this._detail.querySelector('.r3d-motions-row') && this._detail.querySelector('.r3d-motions-row').style.display !== 'none';
+        card.style.width = '300px';
+        card.style.padding = '0';
+        card.innerHTML = `<div class="r3d-fcard r3d-choose">
+            <div class="r3d-fcard-head lit-section-header"><span class="r3d-row-icon">${Database3DEditor.icon('motion')}</span>
+                <span class="r3d-choose-title" data-rr-i18n-skip="1">${escape(this._t('Animate {part}', { part: this._partLabel(part) }))}</span>
+                <button type="button" class="r3d-card-close" title="${escape(this._t('Close'))}">×</button></div>
+            <div class="r3d-choose-note">${escape(part ? this._t('What should it do?') : this._t('Click a part of the model to animate it alone, or choose for the whole model.'))}</div>
+            <div class="r3d-choose-grid">${this._animateChoices().map(choice => `<button type="button" class="r3d-choose-tile" data-kind="${choice.id}">
+                <span class="r3d-choose-picture">${choice.picture}</span><span class="r3d-choose-name">${escape(choice.label)}</span><span class="r3d-choose-about">${escape(choice.about)}</span></button>`).join('')}</div>
+            ${mine.length ? `<div class="r3d-choose-own"><span class="r3d-choose-own-label">${escape(this._t('Its animations'))}</span>${mine.map(entry =>
+                `<button type="button" class="r3d-fchip r3d-choose-open" data-index="${entry.index}" data-rr-i18n-skip="1">${rrEscapeHtml(entry.raw.name || '?')}</button>`).join('')}</div>` : ''}
+            ${readyMade ? `<div class="r3d-choose-foot"><button type="button" class="rr-btn-secondary r3d-choose-ready">${escape(this._t('Ready-made motions…'))}</button></div>` : ''}
+        </div>`;
+        card.querySelector('.r3d-card-close').addEventListener('click', () => this.deselectPart());
+        card.querySelectorAll('.r3d-choose-tile').forEach(tile => tile.addEventListener('click', () => this.startAnimation(tile.dataset.kind, part)));
+        card.querySelectorAll('.r3d-choose-open').forEach(chip => chip.addEventListener('click', () => {
+            const row = this._detail.querySelector(`.r3d-rule-list [data-model-record-index="${chip.dataset.index}"]`);
+            if (row) row.click(); else this.editRule(Number(chip.dataset.index));
+        }));
+        card.querySelector('.r3d-choose-ready')?.addEventListener('click', () => (this._libraryMotions().length ? this.showMotionPicker() : this.showMotionPresets()));
+    }
+
+    /**
+     * A chooser picture picked: Swing, Spin and Bob are made at once (on the part, with a gentle start the card
+     * then shapes, every change saved as it is made); Poses opens the Motion editor with the part to bend.
+     */
+    startAnimation(kind, part) {
+        const name = part || '';
+        if (kind === 'poses') {
+            if (!this.motionEditor) return;
+            this.deselectPart();
+            this.motionEditor.open(null);
+            if (name && this.motionEditor.bending()) this.motionEditor.pickPart(name);
+            return;
+        }
+        if (!['swing', 'spin', 'bob'].includes(kind)) return;
+        this._cardMode = 'part';
+        this._modelTab = 'animation';
+        this.selectedPartName = name;
+        this.selectedPart = this.customParts.findIndex(entry => entry.name === name);
+        this._editingRule = -1;
+        this._resetWork();
+        this._work.motion = kind;
+        this._cardCollapsed = false;
+        this.savePose();
+        this._syncWorkRule();
+        this.renderPartList();
+        this._refreshPartVisuals();
+        this._refreshHint();
     }
 
     /** The state a library motion plays in by itself (Jumping plays while jumping), else on demand. */

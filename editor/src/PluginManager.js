@@ -3360,6 +3360,10 @@ class PluginManager {
                 }
                 if (token.tag === 'param') {
                     currentParam = token.value || null;
+                    // Every parameter is written, as RPG Maker MZ writes them: "" where it has no @default. Left
+                    // out, a plugin read undefined and could stop the game (params.X.split) or take NaN for 0
+                    // (audit, 2026-12-06).
+                    if (currentParam && !Object.prototype.hasOwnProperty.call(params, currentParam)) params[currentParam] = '';
                     continue;
                 }
                 if (token.tag === 'default' && currentParam) {

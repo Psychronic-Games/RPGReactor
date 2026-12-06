@@ -134,20 +134,36 @@ class RRMotionEditor {
         this.motion.frames = Math.max(2, Math.round(next * 60));
     }
 
-    /** The seconds from pose `i` to the next (or from the last pose to the end). */
+    /**
+     * The seconds from pose `i` to the next (or from the last pose to the end). Step -1 is the lead-in of a motion
+     * played once: from rest, at its start, to pose 1.
+     */
     gapAfter(i) {
         const times = this.poseTimes(), L = this.seconds();
+        if (i === -1) return times.length ? Math.round(times[0] * L * 100) / 100 : 0;
         return Math.round(((i + 1 < times.length ? times[i + 1] : 1) - times[i]) * L * 100) / 100;
     }
 
-    /** The seconds from pose `i` to the next (the last's, to the end) set to `sec`: every pose after it moves, the motion grows or shrinks. */
+    /**
+     * The seconds from pose `i` to the next (the last's, to the end; -1's, from rest to pose 1) set to `sec`: every
+     * pose after it moves, the motion grows or shrinks.
+     */
     setGap(i, sec) {
         const times = this.poseTimes();
+        if (i === -1) {
+            if (!times.length) return false;
+            const L = this.seconds(), by = Math.max(0, sec) - times[0] * L;
+            this._relength(L + by, { after: -1, by });
+            return true;
+        }
         if (i < 0 || i >= times.length) return false;
         const L = this.seconds(), by = Math.max(i + 1 < times.length ? 0.05 : 0, sec) - ((i + 1 < times.length ? times[i + 1] : 1) - times[i]) * L;
         this._relength(L + by, { after: times[i] * L, by });
         return true;
     }
+
+    /** Whether the storyboard starts at rest (a motion played once that is no held stance): its first card is Rest. */
+    startsAtRest() { return this.playsOnce() && !this.motion.hold; }
 
     /** A little picture of how a step goes: progress over time, as an SVG path. */
     static easeCurve(ease) {
@@ -173,7 +189,7 @@ class RRMotionEditor {
     /** How the step from pose `i` to the next goes: an ease, 'smooth' (none), or 'mixed' when the parts differ. */
     stepEase(i) {
         const times = this.poseTimes();
-        if (i < 0 || i + 1 >= times.length) return 'smooth';
+        if (i < -1 || i + 1 >= times.length) return 'smooth';
         const seen = new Set();
         for (const t of this.poseTracks()) {
             const k = t.keys.find(key => Math.abs(key.at - times[i + 1]) < this.snap());
@@ -185,7 +201,7 @@ class RRMotionEditor {
     /** The step from pose `i` to the next goes as `ease` ('smooth' for none) for every part: each keyed at the next pose. */
     setStepEase(i, ease) {
         const times = this.poseTimes();
-        if (i < 0 || i + 1 >= times.length) return false;
+        if (i < -1 || i + 1 >= times.length) return false;
         const playhead = this.playhead;
         this.playhead = times[i + 1];
         for (const t of this.poseTracks()) {
@@ -206,7 +222,7 @@ class RRMotionEditor {
      */
     insertPose(i, gap = 0.3) {
         const times = this.poseTimes();
-        if (!times.length) { this.playhead = 0; this.addPose(); return 0; }
+        if (!times.length) { this.playhead = this.startsAtRest() ? 1 : 0; this.addPose(); return this.playhead; }
         const at = i < 0 || i >= times.length ? times.length - 1 : i;
         this.playhead = times[at];
         const copy = this.poseAtPlayhead(), L = this.seconds(), from = times[at] * L;
@@ -235,7 +251,7 @@ class RRMotionEditor {
     }
 
     /** Whether a pose is shown to bend: not while a step (the time between two poses) is picked, or played. */
-    bending() { return !!this.motion && (this.perPart || this.step === null); }
+    bending() { return !!this.motion && (this.perPart || (this.step === null && !this.restShown)); }
 
     /**
      * The handles on the model set the part being bent: `field` ('rotate' or 'move') `axis` to `value` in the pose
@@ -292,7 +308,7 @@ class RRMotionEditor {
     }
 
     /** Pose-rule fields the editor writes; anything else on a rule (effects, cycles) is kept as it was. */
-    static get MANAGED() { return ['name', 'part', 'type', 'trigger', 'period', 'keys', 'hold', 'rotate', 'move', 'repeat']; }
+    static get MANAGED() { return ['name', 'part', 'type', 'trigger', 'period', 'keys', 'hold', 'rotate', 'move', 'repeat', 'stay']; }
 
     /** Open the motion of this name (its pose rules), or a new one. */
     open(name) {
@@ -324,10 +340,14 @@ class RRMotionEditor {
             frames,
             repeat: !!first.repeat,
             hold,
+            // A one-way motion: played once, it stays in its last pose (the runtime's `stay`) instead of going back to rest.
+            stay: !hold && !!first.stay,
             tracks
         };
         this.track = 0;
-        this.playhead = this.poseTimes()[0] ?? 0;
+        this.restShown = false;
+        // (A new motion played once bends its first pose at its end: 0.3 s after rest.)
+        this.playhead = this.poseTimes()[0] ?? (this.startsAtRest() ? 1 : 0);
         this.pose = 0;
         this.step = null;
         this.playing = false;
@@ -405,7 +425,7 @@ class RRMotionEditor {
         if (!track || !track.keys || typeof Reactor3D === 'undefined') return { rotate: [0, 0, 0], move: [0, 0, 0] };
         if (this.motion.hold) return RRMotionEditor.sized({ rotate: track.keys[0].rotate.slice(), move: track.keys[0].move.slice() }, track.keys[0].resize);
         const keys = track.keys.map(k => ({ at: k.at, rotate: k.rotate, move: k.move, resize: k.resize || [1, 1, 1], ease: k.ease }));
-        const sampled = Reactor3D.sampleModelKeys({ keys, trigger: this.motion.trigger }, Math.max(0, Math.min(1, at)));
+        const sampled = Reactor3D.sampleModelKeys({ keys, trigger: this.motion.trigger, stay: !!(this.motion.stay && this.startsAtRest()) }, Math.max(0, Math.min(1, at)));
         return RRMotionEditor.sized({ rotate: sampled.rotate, move: sampled.move }, sampled.resize);
     }
 
@@ -443,6 +463,8 @@ class RRMotionEditor {
             else rule.keys = track.keys.map(k => Object.assign({ at: Math.round(k.at * 1000) / 1000, rotate: k.rotate.map(v => Math.round(v * 10) / 10), move: k.move.map(v => Math.round(v * 1000) / 1000) }, size(k), k.ease ? { ease: k.ease } : {}));
             // An on-demand motion repeats until stopped; a jump's replays through a long fall instead of holding.
             if (motion.repeat && (trigger === 'action' || trigger === 'jumping')) rule.repeat = true;
+            // A one-way motion played once stays in its last pose.
+            if (!motion.hold && motion.stay && trigger === 'action' && !motion.repeat) rule.stay = true;
             return rule;
         })()));
     }
@@ -499,12 +521,22 @@ class RRMotionEditor {
                 if (motion.trigger !== 'action' || motion.repeat) { this._playFrom = frame; t = 0; }
                 else {
                     this.playing = false; this._playFrom = null; t = 1;
-                    // The storyboard stays where the motion ended, on its last pose.
-                    if (!this.perPart) { const times = this.poseTimes(); this.pose = Math.max(0, times.length - 1); t = times[this.pose] ?? 0; this.playhead = t; this.render(); } else this.renderPlayButton();
+                    // The storyboard shows how it ended: on its last pose when it stays there, back at Rest when it goes back.
+                    if (!this.perPart) {
+                        const times = this.poseTimes();
+                        this.pose = Math.max(0, times.length - 1); t = times[this.pose] ?? 0; this.playhead = t;
+                        if (this.startsAtRest() && !motion.stay) this.restShown = true;
+                        this.render();
+                    } else this.renderPlayButton();
                 }
             }
             this.playhead = Math.max(0, Math.min(1, t));
             this.drawPlayhead();
+        }
+        // Rest shown: the motion is not playing at all, so the model stands as it does before the motion, whatever pose 1's time.
+        if (this.restShown && !this.playing) {
+            if (this.host._sim.action && this.host._sim.action.name === '__motion') this.host._sim.action = null;
+            return built.list;
         }
         // One frame short of the end, so a key at the very end is shown, not the rest after it.
         const shown = Math.min(this.playhead, 1 - 0.5 / frames);
@@ -564,6 +596,9 @@ class RRMotionEditor {
                 ${this.perPart ? `<label class="r3d-motion-field">${rrEscapeHtml(tt('Length'))} <input type="number" class="database-field-value r3d-motion-length" min="0.1" max="60" step="0.1" value="${(m.frames / 60).toFixed(2)}"> s</label>` : m.hold ? '' : `<span class="r3d-motion-field" title="${rrEscapeHtml(tt('Length'))}">${(m.frames / 60).toFixed(2)} s</span>`}
                 ${m.trigger === 'action' || m.trigger === 'jumping' ? `<label class="r3d-motion-field"><input type="checkbox" class="r3d-motion-repeat"${m.repeat ? ' checked' : ''}> ${rrEscapeHtml(tt('Repeat'))}</label>
                 ${m.trigger === 'action' ? `<label class="r3d-motion-field" title="${rrEscapeHtml(tt('Held until another stance moves the same parts.'))}"><input type="checkbox" class="r3d-motion-hold"${m.hold ? ' checked' : ''}> ${rrEscapeHtml(tt('Stance'))}</label>` : ''}` : ''}
+                ${this.startsAtRest() ? `<label class="r3d-motion-field">${rrEscapeHtml(tt('Then'))} <select class="database-field-value r3d-motion-end" title="${rrEscapeHtml(tt('What the model does when the motion has played'))}">
+                    <option value="rest"${m.stay ? '' : ' selected'}>${rrEscapeHtml(tt('Back to rest'))}</option>
+                    <option value="stay"${m.stay ? ' selected' : ''}>${rrEscapeHtml(tt('Stay in the last pose'))}</option></select></label>` : ''}
                 <span style="flex:1"></span>
                 <button type="button" class="r3d-motion-close" title="${rrEscapeHtml(tt('Close'))}">×</button>
             </div>
@@ -609,29 +644,37 @@ class RRMotionEditor {
         const times = this.poseTimes(), parts = this.poseTracks().length;
         const button = (cls, label, title, disabled) => `<button type="button" class="rr-btn-chip ${cls}"${title ? ` title="${rrEscapeHtml(title)}"` : ''}${disabled ? ' disabled' : ''}>${rrEscapeHtml(label)}</button>`;
         const count = Math.max(1, times.length);
-        const card = i => `<button type="button" class="r3d-motion-card${i === this.pose && this.step === null ? ' on' : ''}" data-i="${i}" title="${rrEscapeHtml(tt('Show this pose'))}"><b>${i + 1}</b><span>${rrEscapeHtml(m.hold ? tt('Stance') : tt('Pose'))}</span></button>`;
+        const card = i => `<button type="button" class="r3d-motion-card${i === this.pose && this.step === null && !this.restShown ? ' on' : ''}" data-i="${i}" title="${rrEscapeHtml(tt('Show this pose'))}"><b>${i + 1}</b><span>${rrEscapeHtml(m.hold ? tt('Stance') : tt('Pose'))}</span></button>`;
         // After the last pose: the time it takes to go back to the first (a loop) or to rest (a one-off).
         const loops = m.trigger !== 'action' || m.repeat;
         const choices = RRMotionEditor.EASE_CHOICES();
         const easeName = ease => ease === 'mixed' ? tt('Mixed') : tt((choices.find(c => c[0] === ease) || choices[0])[1]);
         // A step between two poses as a card of its own: its seconds, and how it goes as a little curve.
+        // Its seconds are typed on the card itself; a click elsewhere on it opens how it goes.
         const stepCard = i => {
             const last = i === times.length - 1, ease = last ? 'smooth' : this.stepEase(i);
             const label = last ? (loops ? tt('↻ to 1') : tt('→ rest')) : easeName(ease);
-            return `<button type="button" class="r3d-motion-step${last ? ' r3d-motion-tail' : ''}${this.step === i ? ' on' : ''}" data-step="${i}" title="${rrEscapeHtml(last ? (loops ? tt('Seconds back to the first pose') : tt('Seconds back to rest as part of the motion (0: it ends on the last pose, then eases back)')) : tt('The time to the next pose, and how it goes'))}">
-                <b>${this.gapAfter(i).toFixed(2)}s</b>${last ? '' : RRMotionEditor.easeCurve(ease)}<span>${rrEscapeHtml(label)}</span></button>`;
+            const title = last ? (loops ? tt('Seconds back to the first pose') : tt('Seconds back to rest as part of the motion (0: it ends on the last pose, then eases back)'))
+                : i === -1 ? tt('The time from rest to the first pose, and how it goes') : tt('The time to the next pose, and how it goes');
+            return `<div role="button" tabindex="0" class="r3d-motion-step${last ? ' r3d-motion-tail' : ''}${i === -1 ? ' r3d-motion-lead' : ''}${this.step === i ? ' on' : ''}" data-step="${i}" title="${rrEscapeHtml(title)}">
+                <label class="r3d-motion-step-sec"><input type="number" class="r3d-motion-step-input" data-no-stepper data-step="${i}" min="${last || i === -1 ? 0 : 0.05}" max="30" step="0.05" value="${this.gapAfter(i).toFixed(2)}" aria-label="${rrEscapeHtml(tt('Seconds'))}">s</label>${last ? '' : RRMotionEditor.easeCurve(ease)}<span>${rrEscapeHtml(label)}</span></div>`;
         };
+        // A motion played once begins at rest: the model as it stands, then the time to pose 1.
+        const rest = this.startsAtRest() && times.length
+            ? `<button type="button" class="r3d-motion-card r3d-motion-rest${this.restShown ? ' on' : ''}" data-rest="1" title="${rrEscapeHtml(tt('The model at rest, where the motion starts'))}"><b>0</b><span>${rrEscapeHtml(tt('Rest'))}</span></button>${stepCard(-1)}` : '';
         const board = `<div class="r3d-motion-board">
-                ${Array.from({ length: count }, (_, i) => card(i) + (!m.hold && i < count - 1 ? stepCard(i) : '')).join('')}
-                ${m.hold ? '' : `<button type="button" class="r3d-motion-card r3d-motion-card-add" title="${rrEscapeHtml(tt('The next pose: a copy of this one, to change'))}"${parts ? '' : ' disabled'}><b>+</b><span>${rrEscapeHtml(tt('Next pose'))}</span></button>${times.length ? stepCard(times.length - 1) : ''}`}
+                ${rest}${Array.from({ length: count }, (_, i) => card(i) + (!m.hold && i < count - 1 ? stepCard(i) : '')).join('')}
+                ${m.hold ? '' : `<button type="button" class="r3d-motion-card r3d-motion-card-add" title="${rrEscapeHtml(tt('The next pose: a copy of this one, to change'))}"${parts ? '' : ' disabled'}><b>+</b><span>${rrEscapeHtml(tt('Next pose'))}</span></button>${!times.length ? '' : this.startsAtRest() && m.stay
+                    ? `<span class="r3d-motion-stays" title="${rrEscapeHtml(tt('It stays in the last pose until another animation plays'))}">${rrEscapeHtml(tt('Stays'))}</span>` : stepCard(times.length - 1)}`}
             </div>`;
         // A step picked: its timing in place of the pose's buttons.
-        if (this.step !== null && (this.step >= times.length || m.hold)) this.step = null;
+        if (this.step !== null && (this.step >= times.length || m.hold || (this.step === -1 && !this.startsAtRest())
+            || (this.startsAtRest() && m.stay && this.step === times.length - 1))) this.step = null;
         const step = this.step;
         const timing = step === null ? '' : `<div class="r3d-motion-timing">
                 <label class="r3d-motion-seconds">${rrEscapeHtml(tt('Seconds'))}
                     <button type="button" class="rr-btn-chip r3d-motion-sec-less" title="−0.05 s">−</button>
-                    <input type="number" class="database-field-value r3d-motion-gap-sec" data-i="${step}" min="${step === times.length - 1 ? 0 : 0.05}" max="30" step="0.05" value="${this.gapAfter(step)}">
+                    <input type="number" class="database-field-value r3d-motion-gap-sec" data-i="${step}" min="${step === times.length - 1 || step === -1 ? 0 : 0.05}" max="30" step="0.05" value="${this.gapAfter(step)}">
                     <button type="button" class="rr-btn-chip r3d-motion-sec-more" title="+0.05 s">+</button></label>
                 ${step === times.length - 1 ? `<span class="r3d-motion-hint">${rrEscapeHtml(loops ? tt('Seconds back to the first pose') : tt('Seconds back to rest as part of the motion (0: it ends on the last pose, then eases back)'))}</span>`
                     : `<div class="r3d-motion-eases" role="group">${choices.map(([id, label, title]) => `<button type="button" class="r3d-motion-ease${this.stepEase(step) === id ? ' on' : ''}" data-ease="${id}" title="${rrEscapeHtml(tt(title))}">${RRMotionEditor.easeCurve(id)}<span>${rrEscapeHtml(tt(label))}</span></button>`).join('')}</div>`}
@@ -649,7 +692,8 @@ class RRMotionEditor {
         const handles = `<div class="r3d-motion-handles" role="group">
                 <button type="button" class="r3d-motion-handle${move ? '' : ' on'}" data-handle="turn" title="${rrEscapeHtml(tt('Rings on the model turn the part'))}">⟳ ${rrEscapeHtml(tt('Rotate'))}</button>
                 <button type="button" class="r3d-motion-handle${move ? ' on' : ''}" data-handle="move" title="${rrEscapeHtml(tt('Arrows on the model move the part'))}">✥ ${rrEscapeHtml(tt('Move'))}</button></div>`;
-        const part = step !== null ? `<div class="r3d-motion-pose-empty">${rrEscapeHtml(this._t(step === times.length - 1 ? (loops ? 'The time from pose {from} back to pose 1.' : 'The time from pose {from} back to rest.') : 'The time from pose {from} to pose {to}.', { from: step + 1, to: step + 2 }))}<br>${rrEscapeHtml(tt('Click a pose card to bend it.'))}</div>`
+        const part = step !== null ? `<div class="r3d-motion-pose-empty">${rrEscapeHtml(step === -1 ? tt('The time from rest to pose 1.') : this._t(step === times.length - 1 ? (loops ? 'The time from pose {from} back to pose 1.' : 'The time from pose {from} back to rest.') : 'The time from pose {from} to pose {to}.', { from: step + 1, to: step + 2 }))}<br>${rrEscapeHtml(tt('Click a pose card to bend it.'))}</div>`
+            : this.restShown ? `<div class="r3d-motion-pose-empty">${rrEscapeHtml(tt('The model at rest, where the motion starts. Click pose 1 to bend it.'))}</div>`
             : track && !track.other ? `<div class="r3d-motion-pose-title">${rrEscapeHtml(partName(track.part))}</div>
                 ${handles}
                 ${move ? `${slider('r3d-motion-move', 0, pose.move[0], -1, 1, 0.01, tt('Side'), 'x')}
@@ -673,6 +717,7 @@ class RRMotionEditor {
         const root = this.root, m = this.motion;
         const changed = () => { this.commit(); this.render(); };
         const show = i => {
+            this.restShown = false;
             const times = this.poseTimes();
             this.pose = Math.max(0, Math.min(i, times.length - 1));
             this.playhead = times[this.pose] ?? 0;
@@ -682,12 +727,27 @@ class RRMotionEditor {
         root.querySelectorAll('.r3d-motion-handle').forEach(el => el.addEventListener('click', () => { this.handle = el.dataset.handle; this.render(); }));
         root.querySelectorAll('.r3d-motion-card[data-i]').forEach(el => el.addEventListener('click', () => { this.step = null; show(Number(el.dataset.i)); this.render(); }));
         // A step: its timing below, and the model at the pose it leaves.
-        root.querySelectorAll('.r3d-motion-step').forEach(el => el.addEventListener('click', () => {
-            const i = Number(el.dataset.step);
-            this.step = this.step === i ? null : i;
-            show(i);
-            this.render();
-        }));
+        root.querySelectorAll('.r3d-motion-step').forEach(el => {
+            const open = event => {
+                if (event && event.target && event.target.closest && event.target.closest('.r3d-motion-step-sec')) return;
+                const i = Number(el.dataset.step);
+                this.step = this.step === i ? null : i;
+                show(Math.max(0, i));
+                this.render();
+            };
+            el.addEventListener('click', open);
+            el.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(); } });
+        });
+        // A step's seconds typed on its card.
+        root.querySelectorAll('.r3d-motion-step-input').forEach(input => {
+            input.addEventListener('click', event => event.stopPropagation());
+            input.addEventListener('change', () => {
+                const sec = Number(input.value);
+                if (Number.isFinite(sec) && this.setGap(Number(input.dataset.step), sec)) { show(this.pose); changed(); } else this.render();
+            });
+        });
+        // Rest: the model as it stands before the motion.
+        root.querySelector('.r3d-motion-rest')?.addEventListener('click', () => { this.step = null; this.playing = false; this._playFrom = null; this.playhead = 0; this.restShown = true; this.render(); });
         const nudge = by => {
             const input = root.querySelector('.r3d-motion-timing .r3d-motion-gap-sec');
             if (!input) return;
@@ -763,8 +823,8 @@ class RRMotionEditor {
         const changed = (rerender = true) => { this.commit(); if (rerender) this.render(); };
         root.querySelector('.r3d-motion-close').addEventListener('click', () => this.close());
         root.querySelector('.r3d-motion-play').addEventListener('click', () => {
-            this.playing = !this.playing; this._playFrom = null;
-            if (this.playing && (this.playhead >= 1 || !this.perPart)) this.playhead = this.perPart ? 0 : (this.poseTimes()[0] ?? 0);
+            this.playing = !this.playing; this._playFrom = null; this.restShown = false;
+            if (this.playing && (this.playhead >= 1 || !this.perPart)) this.playhead = this.perPart || this.startsAtRest() ? 0 : (this.poseTimes()[0] ?? 0);
             if (!this.playing && !this.perPart) { this.playhead = this.poseTimes()[this.pose] ?? 0; this.render(); return; }
             this.renderPlayButton();
         });
@@ -774,13 +834,21 @@ class RRMotionEditor {
             const taken = name !== m.original && this.host.rawAnimations.some(raw => raw && raw.type !== 'clip' && raw.name === name);
             if (name && !taken) { m.name = name; changed(); } else event.target.value = m.name;
         });
-        root.querySelector('.r3d-motion-trigger').addEventListener('change', event => { m.trigger = event.target.value; if (m.trigger !== 'action') m.hold = false; changed(); });
+        root.querySelector('.r3d-motion-trigger').addEventListener('change', event => { m.trigger = event.target.value; if (m.trigger !== 'action') { m.hold = false; m.stay = false; } changed(); });
         root.querySelector('.r3d-motion-length')?.addEventListener('change', event => { const s = Number(event.target.value); if (s > 0) { m.frames = Math.max(2, Math.round(s * 60)); changed(); } });
-        root.querySelector('.r3d-motion-repeat')?.addEventListener('change', event => { m.repeat = event.target.checked; changed(); });
+        root.querySelector('.r3d-motion-repeat')?.addEventListener('change', event => { m.repeat = event.target.checked; if (m.repeat) m.stay = false; changed(); });
+        root.querySelector('.r3d-motion-end')?.addEventListener('change', event => {
+            m.stay = event.target.value === 'stay';
+            // A motion that stays ends on its last pose: no time is left after it (it would read as a way back to rest).
+            const times = this.poseTimes();
+            if (m.stay && times.length && this.gapAfter(times.length - 1) > 0) this.setGap(times.length - 1, 0);
+            changed();
+        });
         root.querySelector('.r3d-motion-hold')?.addEventListener('change', event => {
             // A stance keeps one pose per part: the one at the playhead, sampled before the motion holds.
             if (event.target.checked) for (const t of m.tracks) if (t.keys) { const pose = this.sampleTrack(t, this.playhead || 1); t.keys = [RRMotionEditor.sized({ at: 1, rotate: pose.rotate, move: pose.move }, pose.resize)]; }
             m.hold = event.target.checked;
+            if (m.hold) m.stay = false;
             changed();
         });
         root.querySelectorAll('.r3d-motion-track').forEach(el => el.addEventListener('click', event => {

@@ -700,12 +700,22 @@ class ProjectManager {
         if (this.fs.existsSync(systemPath)) {
             const systemData = RRJson.parse(this.fs.readFileSync(systemPath));
             systemData.gameTitle = projectName;
+            // A Game ID of its own, as RPG Maker MZ gives each new project: a web build keeps its saves, its save
+            // list and its settings under it, and every project made from one template shared the template's,
+            // so two such games played in one browser (itch.io serves them from one address) wrote over each
+            // other's saves (audit, 2026-12-06).
+            systemData.advanced = Object.assign({}, systemData.advanced, { gameId: ProjectManager.newGameId() });
             // A new project shows the speaker's face in messages, unless its template says otherwise.
             if (systemData.reactorSpeakerFace === undefined) systemData.reactorSpeakerFace = true;
             // And walks diagonally with two arrow keys held.
             if (systemData.reactorDiagonalMove === undefined) systemData.reactorDiagonalMove = true;
             this.writeJson(systemPath, systemData);
         }
+    }
+
+    /** A new project's Game ID: eight digits, as RPG Maker MZ makes them. */
+    static newGameId() {
+        return 10000000 + Math.floor(Math.random() * 90000000);
     }
 
     writeProjectMetadata(targetPath, projectName, engineVersion) {
@@ -1188,7 +1198,7 @@ class ProjectManager {
             advanced: {
                 fallbackFonts: 'Verdana, sans-serif',
                 fontSize: 26,
-                gameId: 0,
+                gameId: ProjectManager.newGameId(),
                 mainFontFilename: '',
                 numberFontFilename: '',
                 screenHeight: 624,
