@@ -249,7 +249,9 @@ test('modal loading is synchronous-safe, standalone output is opaque, and scene 
 
 test('effect-file preview applies the animation transform, scale, speed, and offsets', () => {
     const database = read('src', 'database', 'DatabaseAnimationEditor.js');
-    assert.match(database, /previewHandle\.setLocation\(\(animation\.offsetX \|\| 0\) \* offsetScale/);
+    // The offsets move the viewport in screen pixels, as in the game; the effect stays at the origin.
+    assert.match(database, /previewHandle\.setLocation\(0, 0, 0\);/);
+    assert.match(database, /const place = this\._effekseerPreviewPoint\(\{ \.\.\.animation, displayType: 2 \}, previewCanvas, screenHeight\);/);
     assert.match(database, /previewHandle\.setRotation\(\(rotation\.x \* Math\.PI\) \/ 180/);
     assert.match(database, /previewHandle\.setScale\(scale, scale, scale\)/);
     assert.match(database, /previewHandle\.setSpeed\(speed\)/);
