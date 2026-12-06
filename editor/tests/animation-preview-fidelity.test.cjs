@@ -123,7 +123,8 @@ test('Effekseer preview consumes target flashes and always balances beginDraw/en
     assert.match(source, /RRHdrPreview\.draw\(gl, hdr,[\s\S]{0,200}?effekseerContext\.beginDraw\(\);\s*effekseerContext\.drawHandle\(handle\);\s*effekseerContext\.endDraw\(\);/);
     assert.match(source, /lastTime = Date\.now\(\);\s*accumulator = 0;\s*editorSelf\._resetPreviewFlash\(\)/);
     assert.match(source, /currentFrame > maxTimingFrames\s*&& !editorSelf\._previewFlashActive\(\)/);
-    assert.match(source, /const redrawBackground = advanceEffekseerTick\(\);[\s\S]*render\(\)/);
+    // Frame 0's timings fire as the effect starts, before its first step (the game's order).
+    assert.match(source, /const redrawBackground = fireFrameTimings\(\);[\s\S]*render\(\)/);
     assert.match(source, /const tickNeedsRedraw = advanceEffekseerTick\(\);\s*redrawBackground = redrawBackground \|\| tickNeedsRedraw/);
     assert.doesNotMatch(source, /redrawBackground \|\|= advanceEffekseerTick/);
     // Screen and Hide Target used to be greyed out for Effekseer animations;
