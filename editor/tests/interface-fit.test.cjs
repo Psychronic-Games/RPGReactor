@@ -157,7 +157,9 @@ test('the game: a record with no design size is laid out as before; with one it 
     const title = plain(small.ReactorUI.normalizeInterface(Object.assign({}, records[1], { design: { width: 1920, height: 1080 } })));
     assert.deepStrictEqual([+title.fit.scale.toFixed(4), title.fit.width, title.fit.height], [0.6667, 1920, 1080]);
     assert.deepStrictEqual(title.design, { width: 1920, height: 1080 });
-    const unstamped = plain(small.ReactorUI.normalizeInterface(records[1]));
+    // (The Demo's own title is stamped since the owner saved it on 2026-12-06: the stamp taken off here.)
+    const { design: stamp, ...bare } = records[1];
+    const unstamped = plain(small.ReactorUI.normalizeInterface(bare));
     assert.strictEqual(unstamped.fit, null, 'a record that names no design size is never fitted');
     assert.strictEqual(unstamped.design, null);
     // A window's place is on the screen, its size its own; it is shown at the fit's scale.

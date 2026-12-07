@@ -444,3 +444,10 @@ test('26: the call lists offer full-screen scenes and map overlays, and keep a s
     assert.deepEqual(options({ type: 'callInterface', id: 2 }), [['1', '0001: Title Screen', false], ['2', '0002: Shop HUD', true], ['10', '0010', false]]);
     assert.deepEqual(options({ type: 'callInterface', id: 8 })[0], ['8', '(0008: Flight)', true], 'opening the properties changes nothing');
 }));
+
+test('a new Image fits its picture inside its box; a larger picture picked for one at Actual size is fitted', () => {
+    // (Owner, 2026-12-06: a 512-pixel Discord logo in a 96-pixel image showed only its top-left corner.)
+    assert.equal(Editor.defaultNode('image', 1).fit, 'contain', 'Fit inside');
+    const source = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'src', 'database', 'DatabaseUserInterfaceEditor.js'), 'utf8');
+    assert.match(source, /if \(picture\.naturalWidth > node\.width \|\| picture\.naturalHeight > node\.height\) \{\s*node\.fit = 'contain';/);
+});

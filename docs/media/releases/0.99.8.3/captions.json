@@ -1,0 +1,32 @@
+[
+  {
+    "file": "01-title-screen.jpg",
+    "title": "Your own title screen",
+    "caption": "A title screen built in User Interfaces: a Discord logo fitted inside its box and an Exit Game button that closes the game."
+  },
+  {
+    "file": "02-sound-effect-generator.jpg",
+    "title": "Sound Effect Generator, rebuilt",
+    "caption": "146 sounds to start from, up to four layers, seamless loops, and a picture of the tone over time beside the waveform."
+  },
+  {
+    "file": "03-3d-models.jpg",
+    "title": "3D Models",
+    "caption": "Animate a part with a click, place effects that follow it, and undo every change. The monitor arm from the Demo's reactor room."
+  },
+  {
+    "file": "04-user-interfaces.jpg",
+    "title": "New button behaviors",
+    "caption": "Exit Game, Open link, Play sound, Show or hide a node and Copy to clipboard, and a font for every text chosen from your fonts folder."
+  },
+  {
+    "file": "05-effekseer-scrubber.jpg",
+    "title": "Scrub through an Effekseer effect",
+    "caption": "Pause the preview, step a frame at a time or drag to any frame; the marks are the animation's sound and flash timings. Thanks to Xehanort88."
+  },
+  {
+    "file": "06-flying-up.jpg",
+    "title": "Flying up out of the Lake",
+    "caption": "The Shuttle climbs into the sky above the Lake, the Pass and its road down in the valley below."
+  }
+]

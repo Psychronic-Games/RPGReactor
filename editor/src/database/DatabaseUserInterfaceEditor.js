@@ -259,7 +259,9 @@ class DatabaseUserInterfaceEditor {
             case 'box':
                 return Object.assign(base, { fill: 'window', color: '#000000', color2: '#000000', fillOpacity: 160, vertical: true, borderWidth: 0, borderColor: '#ffffff', radius: 0 });
             case 'image':
-                return Object.assign(base, { width: 96, height: 96, fill: 'none', source: 'picture', file: '', index: 0, fit: 'none',
+                // Fit inside: a picture chosen for it shows whole in its box, however large (owner, 2026-12-06: a
+                // 512-pixel Discord logo in a 96-pixel image showed only its corner at Actual size).
+                return Object.assign(base, { width: 96, height: 96, fill: 'none', source: 'picture', file: '', index: 0, fit: 'contain',
                     nineSlice: false, sliceLeft: 0, sliceTop: 0, sliceRight: 0, sliceBottom: 0 });
             case 'text':
                 return Object.assign(base, { width: 0, height: 0, fill: 'none', text: 'Text', align: 'left', fontSize: 0, textColor: 0,
@@ -3856,6 +3858,21 @@ class DatabaseUserInterfaceEditor {
             this.pushUndo();
             node.file = selectedFile || '';
             if (sheetType && Number.isInteger(selectedIndex)) node.index = selectedIndex;
+            // A picture larger than the box, on an image still at Actual size, is fitted inside it: at Actual size
+            // only its top-left corner showed. (Its size is read from the file; the setting stays the user's after.)
+            if (node.type === 'image' && node.source === 'picture' && node.fit === 'none' && node.file && typeof Image !== 'undefined') {
+                const picture = new Image();
+                picture.onload = () => {
+                    if (node.file !== selectedFile || node.fit !== 'none') return;
+                    if (picture.naturalWidth > node.width || picture.naturalHeight > node.height) {
+                        node.fit = 'contain';
+                        this.touch();
+                        this.renderProperties();
+                        this.scheduleRender();
+                    }
+                };
+                picture.src = RRAssetFiles.imageUrlFor(dir, node.file);
+            }
             this.touch();
             this.renderTree();
             this.renderProperties();
@@ -3920,7 +3937,7 @@ class DatabaseUserInterfaceEditor {
             return;
         }
         RRAudioPickerModal.open({
-            title: this._t('Select Sound'),
+            title: this._t('Select Audio File'),
             folderLabel: folder.toUpperCase(),
             files,
             selected: q('soundName').value || '',

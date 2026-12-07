@@ -15,25 +15,25 @@ The latest stable source release is [0.99.8.2](https://github.com/Psychronic-Gam
 
 <table>
 <tr>
-<td width="50%" align="center"><img src="docs/media/releases/0.99.8.2/02-choose-facing.jpg" alt="Choose a facing"><br><sub>At the end of a turn, turn the unit with the arrow keys or the mouse: the yellow tile marks the way it faces.</sub></td>
-<td width="50%" align="center"><img src="docs/media/releases/0.99.8.2/01-switches-variables.jpg" alt="Switches & Variables"><br><sub>Name switches and variables on a page of their own, search them, and see every event, common event and troop that uses each one.</sub></td>
+<td width="50%" align="center"><img src="docs/media/releases/0.99.8.3/01-title-screen.jpg" alt="Your own title screen"><br><sub>A title screen built in User Interfaces: a Discord logo fitted inside its box and an Exit Game button that closes the game.</sub></td>
+<td width="50%" align="center"><img src="docs/media/releases/0.99.8.3/02-sound-effect-generator.jpg" alt="Sound Effect Generator, rebuilt"><br><sub>146 sounds to start from, up to four layers, seamless loops, and a picture of the tone over time beside the waveform.</sub></td>
 </tr>
 <tr>
-<td width="50%" align="center"><img src="docs/media/releases/0.99.8.2/04-curly-hair.jpg" alt="Long curly hair"><br><sub>Long curly and very long curly hair in the Character Builder, with fuller lips for every heritage.</sub></td>
-<td width="50%" align="center"><img src="docs/media/releases/0.99.8.2/05-shuttle-party.jpg" alt="A battle aboard the Shuttle"><br><sub>Begin a Tactical battle aboard the Shuttle and your party stands beside it, ready to fight.</sub></td>
+<td width="50%" align="center"><img src="docs/media/releases/0.99.8.3/03-3d-models.jpg" alt="3D Models"><br><sub>Animate a part with a click, place effects that follow it, and undo every change. The monitor arm from the Demo's reactor room.</sub></td>
+<td width="50%" align="center"><img src="docs/media/releases/0.99.8.3/06-flying-up.jpg" alt="Flying up out of the Lake"><br><sub>The Shuttle climbs into the sky above the Lake, the Pass and its road down in the valley below.</sub></td>
 </tr>
 </table>
 
-## What's new in 0.99.8.2
+## What's new in 0.99.8.3
 
-- **Choose which way a unit faces** at the end of each turn in a Tactical battle; blows from the side and from behind hit harder, by as much as you set in **Database › System 1 › Battles**.
-- **Switches & Variables** in the Database: search, filters for named and unused ones, and every event that uses each, a click away; **Go to Switch / Variable** from any event command.
-- **Character Builder:** long curly and very long curly hair, fuller lips for every heritage, and a clean neck on every build.
-- **Battles aboard the Shuttle:** your party stands beside it and fights, and it no longer flies its nose through buildings.
-- **Map editor:** zoom stays where you put it, Save As leaves the original alone, and Resize Map can be undone.
-- **Contributed** by Xehanort88: the Switches & Variables page.
+- **Sound Effect Generator, rebuilt:** 146 sounds to start from, up to four layers, seamless loops, and a picture of the tone over time.
+- **3D Models:** animate a part with a click, effects that follow the part they sit on, Undo for every change, heavy models rebuilt light, and holes filled.
+- **Long coats, skirts and robes swing** on rigged characters, outside the legs, in the wind and in water.
+- **Your own menus:** buttons that exit the game, open a link, play a sound, show or hide panels and copy to the clipboard; a font for any text from your fonts folder.
+- **Saves that survive a crash**, and every event command and Database page checked through to the game.
+- **Contributed** by Xehanort88: the Effekseer preview's pause and frame scrubber, Align to Bottom in the preview, a finer HDR bloom, pop-out windows and smoother 3D battles.
 
-See the [0.99.8.2 notes](docs/posts/release-notes-0.99.8.2.md), the [plugin guide](docs/PLUGIN-DEVELOPMENT.md) and [open items](docs/OPEN-ITEMS.md).
+See the [0.99.8.3 notes](docs/posts/release-notes-0.99.8.3.md), the [plugin guide](docs/PLUGIN-DEVELOPMENT.md) and [open items](docs/OPEN-ITEMS.md).
 
 ## Repository Layout
 
@@ -52,7 +52,7 @@ RPGReactor/
 ## Documentation
 
 - [Editor README](editor/README.md): detailed feature list, source launch steps, project structure, shortcuts, and technical notes.
-- [Latest release notes](docs/posts/release-notes-0.99.8.2.md): features and screenshots for 0.99.8.2.
+- [Latest release notes](docs/posts/release-notes-0.99.8.3.md): features and screenshots for 0.99.8.3.
 - [Previous release notes](docs/posts/release-notes-0.99.7.md): features and fixes in 0.99.7.
 - [Changelog](CHANGELOG.md): upcoming development and previous releases.
 - [Current status](docs/STATUS.md): the verified state of the tree, runtime defaults, test results, and open work.
