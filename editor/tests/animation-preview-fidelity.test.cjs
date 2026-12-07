@@ -120,7 +120,7 @@ test('Effekseer preview consumes target flashes and always balances beginDraw/en
     // An ordinary effect draws between the frame's beginDraw and the finally's
     // endDraw; an HDR one balances its own pair inside the light-buffer pass.
     assert.match(source, /if \(!hdr\) effekseerContext\.beginDraw\(\);[\s\S]*try \{[\s\S]*finally \{\s*if \(!hdr\) effekseerContext\.endDraw\(\)/);
-    assert.match(source, /RRHdrPreview\.draw\(gl, hdr,[\s\S]{0,200}?effekseerContext\.beginDraw\(\);\s*effekseerContext\.drawHandle\(handle\);\s*effekseerContext\.endDraw\(\);/);
+    assert.match(source, /RRHdrPreview\.draw\(gl, hdr,[\s\S]{0,320}?effekseerContext\.beginDraw\(\);\s*effekseerContext\.drawHandle\(handle\);\s*effekseerContext\.endDraw\(\);/);
     assert.match(source, /lastTime = Date\.now\(\);\s*accumulator = 0;\s*editorSelf\._resetPreviewFlash\(\)/);
     assert.match(source, /currentFrame > maxTimingFrames\s*&& !editorSelf\._previewFlashActive\(\)/);
     // Frame 0's timings fire as the effect starts, before its first step (the game's order).

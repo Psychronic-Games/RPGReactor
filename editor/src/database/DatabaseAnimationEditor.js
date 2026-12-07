@@ -1585,6 +1585,36 @@ class DatabaseAnimationEditor {
         return { x: target.centerX, y: target.feetY - target.height / 2 };
     }
 
+    /**
+     * Where an Effekseer animation's effect is centred on the preview canvas,
+     * as the game places it (Sprite_Animation.targetSpritePosition): on the
+     * target battler's middle, or on its feet when the animation says Align to
+     * Bottom. A Screen animation, or a preview with no target shown, centres it
+     * on the canvas, where there is no battler to align to.
+     */
+    _effekseerPreviewAnchor(animation, canvas) {
+        const center = { x: canvas.width / 2, y: canvas.height / 2 };
+        if (Number(animation?.displayType) === 2) return center;
+        const target = this._previewTargetRect(canvas);
+        if (!target) return center;
+        return { x: target.centerX, y: animation?.alignBottom ? target.feetY : target.feetY - target.height / 2 };
+    }
+
+    /**
+     * That point moved by the animation's Offset X / Y, which the game adds
+     * in screen pixels, down for a positive Y (effekseerScreenPosition), as
+     * RPG Maker MZ does. A game pixel is canvas.height / screenHeight canvas
+     * pixels here, the scale the effect itself is drawn at.
+     */
+    _effekseerPreviewPoint(animation, canvas, screenHeight) {
+        const anchor = this._effekseerPreviewAnchor(animation, canvas);
+        const pixel = screenHeight > 0 ? canvas.height / screenHeight : 1;
+        return {
+            x: anchor.x + (Number(animation?.offsetX) || 0) * pixel,
+            y: anchor.y + (Number(animation?.offsetY) || 0) * pixel
+        };
+    }
+
     _drawPreviewTarget(ctx, target) {
         if (!target) return;
         ctx.drawImage(target.image,
@@ -1669,6 +1699,7 @@ class DatabaseAnimationEditor {
      * overlay above it is transparent while stopped, and while playing the
      * render loop re-uploads this canvas every frame through
      * _blitPreviewBackground, so a new base reaches the effect on its own.
+     * A paused frame is drawn again (_redrawPausedEffect).
      */
     _repaintPreview() {
         // Sprite mode: re-render current frame
@@ -1683,6 +1714,7 @@ class DatabaseAnimationEditor {
             if (bgCtx) {
                 this._drawPreviewBackground(bgCtx, this._previewBgCanvas);
             }
+            this._redrawPausedEffect?.();
         }
     }
 
@@ -4533,13 +4565,24 @@ class DatabaseAnimationEditor {
             gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
             const composited = editorSelf._blitPreviewBackground(
                 gl, editorSelf._previewBgCanvas);
-            if (composited && effekseerContext.captureBackground) {
-                effekseerContext.captureBackground(0, 0, canvas.width, canvas.height);
-            }
-
             // As the game draws it, the canvas standing for the game's screen: the same size against the screen,
             // round on a wide canvas (ReactorBattleData.effekseerProjection).
             const screenHeight = Number(editorSelf.databaseManager?.getSystem?.()?.advanced?.screenHeight) || canvas.height;
+
+            // The effect is drawn in a canvas-sized viewport centred where the
+            // game puts it: on the target's middle or its feet, moved by the
+            // animation's offset in screen pixels (setViewport and
+            // effekseerScreenPosition in reactor_sprites.js, as RPG Maker MZ
+            // does); GL counts y from the bottom.
+            const place = editorSelf._effekseerPreviewPoint(animation, canvas, screenHeight);
+            const viewX = Math.round(place.x - canvas.width / 2);
+            const viewY = Math.round((canvas.height - place.y) - canvas.height / 2);
+            const placeEffect = () => gl.viewport(viewX, viewY, canvas.width, canvas.height);
+            // Distortion maps the backdrop across the effect's viewport, so it is captured there.
+            if (composited && effekseerContext.captureBackground) {
+                effekseerContext.captureBackground(viewX, viewY, canvas.width, canvas.height);
+            }
+
             const projection = ReactorBattleData.effekseerProjection(canvas.width, canvas.height, screenHeight, canvas.height / screenHeight);
             effekseerContext.setProjectionMatrix(projection);
 
@@ -4554,6 +4597,7 @@ class DatabaseAnimationEditor {
             // Draw effects. An HDR effect draws into its light buffer, which is
             // then bloomed, graded and screened over the backdrop copied above.
             const hdr = effect && effect.rrHdr;
+            placeEffect();
             if (!hdr) effekseerContext.beginDraw();
             try {
                 if (handle && handle.exists) {
@@ -4561,6 +4605,8 @@ class DatabaseAnimationEditor {
                         const frame = currentFrame * (animation.speed || 100) / 100;
                         RRHdrPreview.draw(gl, hdr, { width: canvas.width, height: canvas.height,
                             bloomWidth: RRHdrPreview.bloomWidth(canvas.height), frame }, () => {
+                            // After the light buffer is bound, which sets its own viewport.
+                            placeEffect();
                             effekseerContext.beginDraw();
                             effekseerContext.drawHandle(handle);
                             effekseerContext.endDraw();
@@ -4706,9 +4752,9 @@ class DatabaseAnimationEditor {
             const ry = (rotation.y * Math.PI) / 180;
             const rz = (rotation.z * Math.PI) / 180;
 
-            // Scale offsets to work as pixels (divide by scale factor)
-            const offsetScale = 0.1; // Scale factor to make offsets work as pixels
-            target.setLocation(offsetX * offsetScale, offsetY * offsetScale, 0);
+            // The offset moves the viewport (drawEffect), not the effect: at
+            // the origin, as in the game (updateEffectGeometry).
+            target.setLocation(0, 0, 0);
             target.setRotation(rx, ry, rz);
             target.setScale(scale, scale, scale);
             target.setSpeed(speed);
@@ -4987,6 +5033,7 @@ class DatabaseAnimationEditor {
                 if (seekRaf) { cancelAnimationFrame(seekRaf); seekRaf = 0; }
                 editorSelf._previewTimingFrame = null;
                 editorSelf._refreshPreviewTimings = null;
+                editorSelf._redrawPausedEffect = null;
                 isPlaying = false;
                 isPaused = false;
                 editorSelf._resetPreviewFlash();
@@ -5030,6 +5077,13 @@ class DatabaseAnimationEditor {
             if (!frameCounter.isConnected) return;
             updateCounter();
             syncControls();
+        };
+        // A paused frame is drawn again over a new backdrop or target (shown,
+        // hidden or changed, which can move the effect too): nothing else
+        // redraws it, and it holds a copy of the old backdrop.
+        this._redrawPausedEffect = () => {
+            if (!frameCounter.isConnected || !isPaused || !effekseerContext || !gl || !effect?.isLoaded) return;
+            drawEffect();
         };
 
         // Switching HDR reloads the effect as itself or as its twin, and plays
@@ -5128,9 +5182,7 @@ class DatabaseAnimationEditor {
                     const ry = (animation.rotation.y * Math.PI) / 180;
                     const rz = (animation.rotation.z * Math.PI) / 180;
 
-                    // Scale offsets to work as pixels
-                    const offsetScale = 0.1;
-                    handle.setLocation(animation.offsetX * offsetScale, animation.offsetY * offsetScale, 0);
+                    // The offsets reach the next frame through drawEffect's viewport.
                     handle.setRotation(rx, ry, rz);
                     handle.setScale(scale, scale, scale);
                     handle.setSpeed(speed);
@@ -5733,9 +5785,8 @@ class DatabaseAnimationEditor {
                     const scale = (animation.scale || 100) / 100;
                     const speed = (animation.speed || 100) / 100;
                     const rotation = animation.rotation || { x: 0, y: 0, z: 0 };
-                    const offsetScale = 0.1;
-                    previewHandle.setLocation((animation.offsetX || 0) * offsetScale,
-                        (animation.offsetY || 0) * offsetScale, 0);
+                    // At the origin: the offset moves the viewport, as in the game.
+                    previewHandle.setLocation(0, 0, 0);
                     previewHandle.setRotation((rotation.x * Math.PI) / 180,
                         (rotation.y * Math.PI) / 180, (rotation.z * Math.PI) / 180);
                     previewHandle.setScale(scale, scale, scale);
@@ -5788,11 +5839,19 @@ class DatabaseAnimationEditor {
                         0, 0, -10, 1
                     ]);
 
+                    // The middle of the canvas moved by the animation's offset in screen pixels
+                    // (no target here), through the viewport as in the game.
+                    const place = this._effekseerPreviewPoint({ ...animation, displayType: 2 }, previewCanvas, screenHeight);
+                    const placeEffect = () => previewGL.viewport(Math.round(place.x - previewCanvas.width / 2),
+                        Math.round(previewCanvas.height / 2 - place.y), previewCanvas.width, previewCanvas.height);
+                    placeEffect();
+
                     // Draw (an HDR effect through its light buffer, screened over the backdrop)
                     const hdr = previewEffect && previewEffect.rrHdr;
                     if (previewHandle && previewHandle.exists && hdr) {
                         RRHdrPreview.draw(previewGL, hdr, { width: previewCanvas.width, height: previewCanvas.height,
                             bloomWidth: RRHdrPreview.bloomWidth(previewCanvas.height), frame: previewTicks * (animation.speed || 100) / 100 }, () => {
+                            placeEffect();
                             previewEffekseerContext.beginDraw();
                             previewEffekseerContext.drawHandle(previewHandle);
                             previewEffekseerContext.endDraw();
