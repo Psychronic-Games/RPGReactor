@@ -250,6 +250,11 @@ Buttons, Lists and Text Inputs run an **Action**.
 | **Skills (Actor)**, **Equipment (Actor)**, **Status (Actor)** | Opens that screen for an actor |
 | **Formation** | See [Choosing an actor](#choosing-an-actor) |
 | **Title Screen: New Game / Continue / Options**, **Game End: To Title** | The stock commands |
+| **Exit Game** | Closes the game, as the title screen's Exit Game does. A game played in a web browser cannot close itself: there it plays the buzzer |
+| **Open link** | Opens a web page or an email link in the player's browser: a Discord invite, a store page, a website. Only http, https and mailto links open; a link written without `https://` gets it. The game stays as it is. A button filled with a picture (its own pictures when focused and pressed) makes a logo button |
+| **Play sound** | Plays a sound effect, a music effect, music (BGM) or a background sound (BGS), chosen with its volume, pitch and pan. Music and background sound go on playing after the interface closes, until something else changes them |
+| **Show or hide a node** | Shows, hides or toggles a node of the interface and everything inside it: tabs, panels that open, a details box. It overrides the node's Visible condition until the interface is next opened. A focused control that is hidden passes the focus to the first one still shown |
+| **Copy to clipboard** | Puts text on the player's clipboard: a friend code, an invite link. Text codes and tokens are read as in a label (`\V[1]`, `\N[1]`, `{actor.name}`); color and icon codes are left out |
 | **Options: Value**, **Save: Slot**, **Load: Slot** | Act on Options and Save slot list rows |
 | **Focus another control** | Moves focus to a node, selecting a list's first row |
 | **Use item or skill**, **Equip**, **Optimize equipment**, **Remove all equipment**, **Buy**, **Sell** | The stock screens' workflows: see below |
@@ -335,7 +340,7 @@ The **Options** list changes real settings. Left and Right change volumes in the
 
 ## Styling
 
-Text, Button labels and List rows can set a font (blank is the game font), size, bold, italic, text color, outline color and width, and letter spacing. Text can also wrap, or shrink to fit down to 8 px.
+Text, Button labels and List rows can set a font, chosen from the files in the project's `fonts` folder (Game font, the one set in System 2, is the default), size, bold, italic, text color, outline color and width, and letter spacing. Text can also wrap, or shrink to fit down to 8 px.
 
 Buttons and Lists can change their fill, text, border and opacity when focused; their offset and opacity when pressed; and their fill, text and opacity when disabled. Blank values use the normal look.
 

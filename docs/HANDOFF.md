@@ -6,7 +6,7 @@ Changes belong in the editor changelog; behavior goes in the commit message and 
 
 ## Where things stand (2026-12-06)
 
-- **Development:** **0.99.8.3** open since 2026-12-02 (0.99.8.2 released 2026-12-03 UTC). Runtime **20261206.8**, synced into all 17 on the desktop. NW.js **0.120.0** in all three folders.
+- **Development:** **0.99.8.3** open since 2026-12-02 (0.99.8.2 released 2026-12-03 UTC). Runtime **20261206.14**, synced into all 17 on the desktop. NW.js **0.120.0** in all three folders.
 - **CI:** green on main ([47017617891](https://github.com/Psychronic-Games/RPGReactor/actions/runs/47017617891), the commit 0.99.8.2 was cut from). Pull requests 114 and 115 (Xehanort88) merged locally 2026-12-03, not pushed; issue 112 closed by the owner.
 - **Windows machines:** the Iris Xe laptop (i5-1145G7), which holds only the Demo in `template/`, and an MSI, RTX 3060 Laptop and Intel UHD (i5-10500H), which holds all 16.
 - **Published:** [0.99.8.2](https://github.com/Psychronic-Games/RPGReactor/releases/tag/v0.99.8.2), Latest; the whole suite before the cut: 10,479 passed, 12 skipped. README is 0.99.8.2's. The itch devlog covering 0.99.8 to 0.99.8.2 is drafted, not posted (`docs/posts/itch-devlog-0.99.8.2.md`, plain text beside it).
@@ -27,6 +27,9 @@ All in the editor changelog 0.99.8.3 (the last two sections), runtime 20261206.1
 - **Not changed on purpose:** the build's codec hash check refuses unpinned NW.js versions (decision 5).
 - **Built characters:** 3D Models now reads their cost (69-134k triangles). Distance levels reach their bodies, faces and hair (20261206.2): a street of twelve at Low 689k to 363k character triangles on the desktop. For the owner: the crowd benchmark on the Iris Xe (`docs/perf-round2/benchmark.md` › A crowd of villagers).
 - **Later (20261206.3 to .6, all in the editor changelog):** far bodies' coats take one step (`bench.cjs --cpuprofile`); a staying pose with Repeat plays forward then in reverse; closed-shell models are solid inside and off-grid models block evenly (the Reactor room's computer); Dress As › From Model lists editor-rigged models, takes a whole outfit in place of the clothing and a partial one over it. The anime-style Builder bodies are parked by the owner.
+- **Fleagus (20261206.9):** the Rig tool gave his upper back to his arms (his hollow coat: the chest bone never reached it), a hump when running; fixed in `ModelRigger`, Fleagus reweighed. A rider's coat steps after the rider pass. At the motorcycle's size 4 his hands do not reach the bars (fits up to 2.7): the owner's to set.
+- **20261206.10:** phantom vehicles (a still body kept its matrices when its map moved past a border), the shuttle's pause at a border (two updates made up on arrival; the map's setup frames, 51 and 40 ms, remain), the Pass and Hills over the Sky (a level crossing now reseats the left map's neighbors). Probes `shuttle-cross.js`, `sky-worlds.js`; `~/.cache/rr-tests/phantom-bike2.cjs`.
+- **20261206.11, User Interfaces:** Add Node menu themed; an Exit Game behavior; the preview loads fonts into the Database window (it drew in Verdana); Font is a list of the project's fonts folder, loaded by the game at boot. 20261206.12: an Open link behavior (http, https, mailto). 20261206.13: Play sound, Show or hide a node (probe `ui-behaviors.js`). 20261206.14: Copy to clipboard. `~/.cache/rr-tests/ui-font.cjs` opens the page on the bench copy.
 - **Harness:** `~/.cache/rr-tests/db-rig-jm.cjs` (rigs models in the real Demo; `--dry`, `--look`), `save-roundtrip.cjs` (through `nw-hidden.cjs` with `RR_RUNTIME=1`), `build-probe.cjs` (a Web build through the worker). Six old browser profiles (~500 MB) removed from the harness folder.
 
 ## 2026-12-05 — 3D Models page, model folders, rigging and clothing

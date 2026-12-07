@@ -61,3 +61,39 @@ test('the front/rear gate is a long body\'s (a quadruped\'s), not an upright one
     // The box's back lower corner (z -0.4) is the leg's, though the leg stands ahead of the middle (z 0.3).
     assert.equal(bones[result.indices[0]].name, 'Leg');
 });
+
+test('a bone inside a hollow body (a coat open at the neck and sleeves) reaches its walls: the back is the chest\'s, not the arm\'s', () => {
+    // An open tube for the torso: four walls, no top or bottom, so its inside is the outside's air. The chest bone runs
+    // up its middle, a tile from each wall; an arm stands against the right wall. (Owner, 2026-12-06: Fleagus's chest
+    // bone never reached his coat across the air inside it, and his arms took his whole upper back.)
+    const model = { positions: [], index: [] };
+    const wall = (corners, steps = 16) => {
+        const [a, b, c] = corners, base = model.positions.length / 3;
+        for (let j = 0; j <= steps; j++) for (let i = 0; i <= steps; i++)
+            for (let k = 0; k < 3; k++) model.positions.push(a[k] + (b[k] - a[k]) * i / steps + (c[k] - a[k]) * j / steps);
+        for (let j = 0; j < steps; j++) for (let i = 0; i < steps; i++) {
+            const p = base + j * (steps + 1) + i, q = p + 1, r = p + steps + 1, s = r + 1;
+            model.index.push(p, r, q, q, r, s);
+        }
+        return base;
+    };
+    const back = wall([[-1, 4, -1], [1, 4, -1], [-1, 8, -1]]);
+    wall([[-1, 4, 1], [1, 4, 1], [-1, 8, 1]]);
+    wall([[-1, 4, -1], [-1, 4, 1], [-1, 8, -1]]);
+    wall([[1, 4, -1], [1, 4, 1], [1, 8, -1]]);
+    box(model, [1, 2, -0.3], [1.4, 8, 0.3]);
+    const bones = [
+        { name: 'Chest', parent: -1, head: [0, 4, 0], tail: [0, 8, 0] },
+        { name: 'RightUpperArm', parent: 0, head: [1.2, 8, 0], tail: [1.2, 2, 0] }
+    ];
+    const meshes = [{ positions: Float32Array.from(model.positions), index: Uint32Array.from(model.index) }];
+    // The middle of the back wall, three quarters of the way up.
+    const middle = back + 12 * 17 + 8;
+    assert.deepEqual(Array.from(meshes[0].positions.slice(middle * 3, middle * 3 + 3)), [0, 7, -1]);
+    const through = Rig.computeWeights(meshes, bones, { height: 8, smoothPasses: 0 })[0];
+    assert.equal(bones[through.indices[middle * 4]].name, 'Chest', 'the chest reaches the wall behind it across the air inside');
+    assert.ok(through.weights[middle * 4] > 200, 'and holds it: ' + through.weights[middle * 4] + ' of 255');
+    // The arm keeps its own surface.
+    const armVertex = model.positions.length / 3 - 1;
+    assert.equal(bones[through.indices[armVertex * 4]].name, 'RightUpperArm');
+});

@@ -132,7 +132,7 @@ class DatabaseUserInterfaceEditor {
     static get ACTION_TYPES() {
         return ['none', 'close', 'closeAll', 'callInterface', 'commonEvent', 'scene', 'pluginCommand', 'switch', 'variable', 'script',
             'setMenuActor', 'personalSkill', 'personalEquip', 'personalStatus', 'titleNewGame', 'titleContinue', 'titleOptions',
-            'gameEndToTitle', 'previousMenuActor', 'nextMenuActor', 'optionChange', 'saveSlot', 'loadSlot', 'formation', 'pluginScene',
+            'gameEndToTitle', 'exitGame', 'openUrl', 'playSound', 'nodeVisibility', 'copyText', 'previousMenuActor', 'nextMenuActor', 'optionChange', 'saveSlot', 'loadSlot', 'formation', 'pluginScene',
             'use', 'equip', 'equipOptimize', 'equipClear', 'focusNode', 'shopBuy', 'shopSell'];
     }
     /** Actions that read or set an actor context. */
@@ -448,7 +448,7 @@ class DatabaseUserInterfaceEditor {
     }
 
     static defaultAction(type = 'none') {
-        return { type, id: 1, scene: 'menu', plugin: '', command: '', args: {}, on: true, op: 'set', value: 0, script: '', sceneClass: '', argsExpression: '', actorFirst: false, contextName: 'selection', chooseActor: true, andClose: false };
+        return { type, id: 1, scene: 'menu', plugin: '', command: '', args: {}, on: true, op: 'set', value: 0, script: '', sceneClass: '', argsExpression: '', actorFirst: false, contextName: 'selection', chooseActor: true, andClose: false, url: '', sound: null, soundKind: 'se', visibility: 'toggle', copyText: '' };
     }
 
     static normalizeLiteralItems(raw) {
@@ -2125,6 +2125,34 @@ class DatabaseUserInterfaceEditor {
         </div>`;
     }
 
+    /** The font files of the project's fonts folder (ttf, otf, woff, woff2), by name. */
+    projectFonts() {
+        const project = this.project();
+        if (!project || !project.path) return [];
+        try {
+            const fs = require('fs'), path = require('path');
+            const dir = path.join(project.path, 'fonts');
+            return fs.readdirSync(dir).filter(name => /\.(ttf|otf|woff2?)$/i.test(name) && fs.statSync(path.join(dir, name)).isFile())
+                .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+        } catch (error) {
+            return [];
+        }
+    }
+
+    /**
+     * A node's font: the game font (blank, the default of every new node and interface) or a file of the project's
+     * fonts folder, which the game loads (ReactorUI.fontFaceOf). A family name stored before is kept and shown as itself.
+     */
+    fontFaceControl(cls, value) {
+        const game = this._t('Game font'), file = this._gameFontFile();
+        return this.selectControl(cls, value || '', [['', file ? `${game} (${file})` : game], ...this.projectFonts().map(name => [name, name])]);
+    }
+
+    _gameFontFile() {
+        const system = this.databaseManager && this.databaseManager.data ? this.databaseManager.data.system : null;
+        return (system && system.advanced && system.advanced.mainFontFilename) || '';
+    }
+
     textControl(cls, value, placeholder = '') {
         return `<input type="text" class="database-field-value ${cls}" value="${this.escapeHTML(value)}" placeholder="${this.escapeHTML(placeholder)}">`;
     }
@@ -2257,12 +2285,14 @@ class DatabaseUserInterfaceEditor {
             ['previousMenuActor', `◀ ${tt('Actor')}`], ['nextMenuActor', `${tt('Actor')} ▶`],
             ['titleNewGame', `${tt('Title Screen')}: ${tt('New Game')}`], ['titleContinue', `${tt('Title Screen')}: ${tt('Continue')}`],
             ['titleOptions', `${tt('Title Screen')}: ${tt('Options')}`], ['gameEndToTitle', `${tt('Game End')}: ${tt('To Title')}`],
+            ['exitGame', tt('Exit Game')], ['openUrl', tt('Open link')], ['playSound', tt('Play sound')], ['nodeVisibility', tt('Show or hide a node')], ['copyText', tt('Copy to clipboard')],
             ['optionChange', `${tt('Options')}: ${tt('Value')}`], ['saveSlot', `${tt('Save')}: ${tt('Slot')}`],
             ['loadSlot', `${tt('Load')}: ${tt('Slot')}`],
             ['focusNode', tt('Focus another control')], ['use', tt('Use item or skill')], ['equip', tt('Equip')],
             ['equipOptimize', tt('Optimize equipment')], ['equipClear', tt('Remove all equipment')],
             ['shopBuy', tt('Buy')], ['shopSell', tt('Sell')]
         ];
+        const visTargets = [['0', tt('(none)')], ...((this.current && this.current.nodes) || []).map(candidate => [String(candidate.id), this.nodeLabel(candidate)])];
         const controls = [['0', tt('(none)')], ...((this.current && this.current.nodes) || [])
             .filter(candidate => DatabaseUserInterfaceEditor.isControl(candidate.type))
             .map(candidate => [String(candidate.id), this.nodeLabel(candidate)])];
@@ -2295,6 +2325,30 @@ class DatabaseUserInterfaceEditor {
             <div class="rr-ui-action-focusTarget"${['focusNode', 'equip'].includes(action.type) ? '' : ' hidden'}>
                 ${this.selectControl(prefix + '-focusTarget', String(action.id || 0), controls)}
                 <div class="rr-ui-hint">${tt(action.type === 'equip' ? 'Focus after equipping; none uses Back goes to.' : 'The control that takes focus.')}</div>
+            </div>
+            <div class="rr-ui-action-openUrl"${show('openUrl')}>
+                ${this.textControl(prefix + '-url', action.url || '', 'https://discord.gg/...')}
+                <div class="rr-ui-hint">${tt('Opens the link in the player\'s web browser: a Discord invite, a store page, a website. http, https and mailto links only.')}</div>
+            </div>
+            <div class="rr-ui-action-playSound"${show('playSound')}>
+                ${this.selectControl(prefix + '-soundKind', action.soundKind || 'se', [['se', tt('Sound effect (SE)')], ['me', tt('Music effect (ME)')], ['bgm', tt('Music (BGM)')], ['bgs', tt('Background sound (BGS)')]])}
+                <div class="rr-ui-file-row">${this.textControl(prefix + '-soundName', action.sound ? action.sound.name : '', tt('No sound'))}<button type="button" class="rr-btn-chip rr-ui-sound-browse" data-prefix="${prefix}">${tt('Browse')}</button></div>
+                <input type="hidden" class="${prefix}-soundVolume" value="${action.sound ? action.sound.volume : 90}">
+                <input type="hidden" class="${prefix}-soundPitch" value="${action.sound ? action.sound.pitch : 100}">
+                <input type="hidden" class="${prefix}-soundPan" value="${action.sound ? action.sound.pan : 0}">
+                <div class="rr-ui-hint">${tt('Music and background sound play on after the interface closes, until something else changes them.')}</div>
+            </div>
+            <div class="rr-ui-action-nodeVisibility"${show('nodeVisibility')}>
+                ${this.selectControl(prefix + '-visibility', action.visibility || 'toggle', [['toggle', tt('Toggle')], ['show', tt('Show')], ['hide', tt('Hide')]])}
+                ${this.selectControl(prefix + '-visTarget', String(action.id || 0), visTargets)}
+                <div class="rr-ui-hint">${tt('Shows or hides a node and everything in it, for tabs and panels that open. It is as it was again when the interface next opens.')}</div>
+            </div>
+            <div class="rr-ui-action-copyText"${show('copyText')}>
+                ${this.textControl(prefix + '-copyText', action.copyText || '', tt('Text to copy'))}
+                <div class="rr-ui-hint">${tt('Puts the text on the player\'s clipboard: a friend code, an invite. Text codes and tokens work, as in a label: \\V[1], \\N[1], {actor.name}.')}</div>
+            </div>
+            <div class="rr-ui-action-exitGame"${show('exitGame')}>
+                <div class="rr-ui-hint">${tt('Closes the game. A game played in a web browser cannot close itself: there the buzzer plays.')}</div>
             </div>
             <div class="rr-ui-action-pluginScene"${show('pluginScene')}>
                 ${this.textControl(prefix + '-sceneClass', action.sceneClass || '', 'Scene_SkillTree')}
@@ -2364,6 +2418,19 @@ class DatabaseUserInterfaceEditor {
                 target.value = Number(q('value').value) || 0;
                 break;
             case 'script': target.script = q('script').value; break;
+            case 'openUrl': target.url = q('url') ? q('url').value.trim() : ''; break;
+            case 'copyText': target.copyText = q('copyText') ? q('copyText').value : ''; break;
+            case 'playSound': {
+                target.soundKind = q('soundKind') ? q('soundKind').value : 'se';
+                const name = q('soundName') ? q('soundName').value.trim() : '';
+                const level = (key, min, max, fallback) => { const v = Number(q(key) && q(key).value); return Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : fallback; };
+                target.sound = name ? { name, volume: level('soundVolume', 0, 100, 90), pitch: level('soundPitch', 50, 150, 100), pan: level('soundPan', -100, 100, 0) } : null;
+                break;
+            }
+            case 'nodeVisibility':
+                target.visibility = q('visibility') ? q('visibility').value : 'toggle';
+                target.id = q('visTarget') ? Math.max(0, Number(q('visTarget').value) || 0) : 0;
+                break;
             case 'focusNode':
             case 'equip': if (q('focusTarget')) target.id = Math.max(0, Number(q('focusTarget').value) || 0); break;
             default: break;
@@ -2532,7 +2599,7 @@ class DatabaseUserInterfaceEditor {
             html += this.row(tt('Align'), this.selectControl('p-align', node.align, [['left', tt('Left')], ['center', tt('Center')], ['right', tt('Right')]]));
             html += this.pair(tt('Size'), this.numberControl('p-fontSize', node.fontSize, 0, 200), tt('Color'), this.textColorControl('p-textColor', node.textColor));
             html += this.hintRow(tt('Font size 0 uses the game default; color is a window skin index or a captured hex color.'));
-            html += this.row(tt('Font face'), this.textControl('p-fontFace', node.fontFace, tt('Game font')), tt('Blank uses the game font.'));
+            html += this.row(tt('Font'), this.fontFaceControl('p-fontFace', node.fontFace || ''), tt('A font from the project\'s fonts folder. Game font is the one set in System 2.'));
             html += this.pair('', this.checkControl('p-fontBold', node.fontBold, tt('Bold')), '', this.checkControl('p-fontItalic', node.fontItalic, tt('Italic')));
             html += this.row('', this.checkControl('p-outline', node.outline, tt('Outline')));
             html += this.pair(tt('Outline color'), this.optionalColorControl('p-outlineColor', node.outlineColor, tt('Game default')), tt('Outline width'), this.numberControl('p-outlineWidth', node.outlineWidth, 0, 32));
@@ -2631,7 +2698,7 @@ class DatabaseUserInterfaceEditor {
                 ? this.row(tt('Row height'), this.numberControl('p-rowHeight', node.rowHeight, 24, 9999) + `<span hidden>${alignControl}</span>`)
                 : this.pair(tt('Row height'), this.numberControl('p-rowHeight', node.rowHeight, 24, 9999), tt('Align'), alignControl);
             html += this.pair(tt('Font size'), this.numberControl('p-fontSize', node.fontSize, 0, 200), tt('Text color'), this.textColorControl('p-textColor', node.textColor));
-            html += this.row(tt('Font face'), this.textControl('p-fontFace', node.fontFace, tt('Game font')), tt('Blank uses the game font.'));
+            html += this.row(tt('Font'), this.fontFaceControl('p-fontFace', node.fontFace || ''), tt('A font from the project\'s fonts folder. Game font is the one set in System 2.'));
             html += this.pair('', this.checkControl('p-fontBold', node.fontBold, tt('Bold')), '', this.checkControl('p-fontItalic', node.fontItalic, tt('Italic')));
             html += this.row('', this.checkControl('p-outline', node.outline, tt('Outline')));
             html += this.pair(tt('Outline color'), this.optionalColorControl('p-outlineColor', node.outlineColor, tt('Game default')), tt('Outline width'), this.numberControl('p-outlineWidth', node.outlineWidth, 0, 32));
@@ -2682,7 +2749,7 @@ class DatabaseUserInterfaceEditor {
             html += this.row(tt('Float'), this.numberControl('p-floatRange', node.floatRange ?? 6, 0, 100));
             html += this.row('', this.checkControl('p-showName', node.showName !== false, tt('Show the target\'s name')));
             html += this.row(tt('Font size'), this.numberControl('p-fontSize', node.fontSize || 0, 0, 200), tt('0 uses the game default.'));
-            html += this.row(tt('Font face'), this.textControl('p-fontFace', node.fontFace || '', tt('Game font')), tt('Blank uses the game font.'));
+            html += this.row(tt('Font'), this.fontFaceControl('p-fontFace', node.fontFace || ''), tt('A font from the project\'s fonts folder. Game font is the one set in System 2.'));
             html += this.group(tt('Placement'));
             html += this.hintRow(tt('Offsets from the top center of the target. A positive Y moves it down.'));
             html += this.pair(`${tt('Enemy')} X`, this.numberControl('p-enemyOffsetX', node.enemyOffsetX || 0, -2000, 2000), `${tt('Enemy')} Y`, this.numberControl('p-enemyOffsetY', node.enemyOffsetY || 0, -2000, 2000));
@@ -3383,6 +3450,7 @@ class DatabaseUserInterfaceEditor {
             if (event.target.classList.contains('p-browse')) this.browseImage();
             if (event.target.classList.contains('p-picture-browse')) this.browsePicture(event.target.dataset.pictureKey);
             if (event.target.classList.contains('p-se-browse')) this.browseSe();
+            if (event.target.classList.contains('rr-ui-sound-browse')) this.browseActionSound(event.target);
             const commandButton = event.target.closest('[data-cmd-action]');
             if (commandButton && this.selected()) this.editBattleCommands(commandButton.dataset.cmdAction, Number(commandButton.dataset.index));
         });
@@ -3833,6 +3901,40 @@ class DatabaseUserInterfaceEditor {
         });
     }
 
+    /**
+     * A Play sound behavior's file, from the folder its kind names (audio/se, me, bgm, bgs), with its volume, pitch and
+     * pan: written into the behavior's fields, which are read back as any edit of them is.
+     */
+    browseActionSound(button) {
+        const project = this.project();
+        const block = button && button.closest('.rr-ui-action');
+        if (!block || !project || !project.path || typeof RRAudioPickerModal === 'undefined' || typeof RRAssetFiles === 'undefined') return;
+        const prefix = button.dataset.prefix, q = cls => block.querySelector('.' + prefix + '-' + cls);
+        const kind = q('soundKind') ? q('soundKind').value : 'se';
+        const folder = ['se', 'me', 'bgm', 'bgs'].includes(kind) ? kind : 'se';
+        let files = [];
+        try {
+            files = RRAssetFiles.listUnique(require('path').join(project.path, 'audio', folder), RRAssetFiles.AUDIO_EXTENSIONS);
+        } catch (error) {
+            console.error('Error reading audio folder:', error);
+            return;
+        }
+        RRAudioPickerModal.open({
+            title: this._t('Select Sound'),
+            folderLabel: folder.toUpperCase(),
+            files,
+            selected: q('soundName').value || '',
+            levels: { volume: Number(q('soundVolume').value) || 90, pitch: Number(q('soundPitch').value) || 100, pan: Number(q('soundPan').value) || 0 },
+            loopDefault: folder === 'bgm' || folder === 'bgs',
+            zIndex: 21000,
+            onOk: result => {
+                q('soundName').value = result && result.name ? result.name : '';
+                if (result && result.name) { q('soundVolume').value = result.volume; q('soundPitch').value = result.pitch; q('soundPan').value = result.pan; }
+                q('soundName').dispatchEvent(new Event('change', { bubbles: true }));
+            }
+        });
+    }
+
     // ------------------------------------------------------------------
     // Capture from game: the live scene as a reference layer.
 
@@ -4068,7 +4170,7 @@ class DatabaseUserInterfaceEditor {
     static actionForSymbol(symbol) {
         // The commands with an action of their own keep it: as plain buttons, a captured title's New Game
         // and a menu's Formation did nothing, and Continue and To Title lost what the stock ones do.
-        const own = { newGame: 'titleNewGame', continue: 'titleContinue', toTitle: 'gameEndToTitle', formation: 'formation' };
+        const own = { newGame: 'titleNewGame', continue: 'titleContinue', toTitle: 'gameEndToTitle', shutdown: 'exitGame', formation: 'formation' };
         if (own[symbol]) return DatabaseUserInterfaceEditor.defaultAction(own[symbol]);
         const scenes = { item: 'item', skill: 'skill', equip: 'equip', status: 'status', save: 'save', load: 'load', options: 'options', gameEnd: 'gameEnd' };
         if (scenes[symbol]) return Object.assign(DatabaseUserInterfaceEditor.defaultAction('scene'), { scene: scenes[symbol] });
@@ -4414,47 +4516,62 @@ class DatabaseUserInterfaceEditor {
      * document so the canvas measures and draws text the way the game does.
      */
     loadGameFont() {
+        this.projectFontFamily(this._gameFontFile());
+    }
+
+    /**
+     * The family a file of the project's fonts folder is drawn with, loaded into the document the preview draws in
+     * (the Database window, not the editor's: a font added to the editor's document was not there, and the
+     * preview drew in the fallback font, owner 2026-12-06). Null while it loads; the preview is drawn again then.
+     * Asked again for each window: the canvas is made in the editor's window and moved into the Database's.
+     */
+    projectFontFamily(file) {
         const project = this.project();
-        const system = this.databaseManager && this.databaseManager.data ? this.databaseManager.data.system : null;
-        const file = system && system.advanced && system.advanced.mainFontFilename;
-        if (!project || !project.path || !file || typeof FontFace !== 'function') return;
+        if (!project || !project.path || !file || typeof FontFace !== 'function') return null;
+        const doc = (this.canvas && this.canvas.ownerDocument) || document;
+        const loads = DatabaseUserInterfaceEditor._fontLoads || (DatabaseUserInterfaceEditor._fontLoads = new WeakMap());
+        let here = loads.get(doc);
+        if (!here) { here = new Map(); loads.set(doc, here); }
         const key = project.path + '|' + file;
-        if (DatabaseUserInterfaceEditor._fontLoads === undefined) DatabaseUserInterfaceEditor._fontLoads = new Map();
-        const loads = DatabaseUserInterfaceEditor._fontLoads;
-        if (loads.has(key)) {
-            this._gameFontFamily = loads.get(key);
-            // Still loading for another view: pick it up when it lands.
-            if (!this._gameFontFamily && document.fonts && document.fonts.ready) {
-                document.fonts.ready.then(() => { const family = loads.get(key); if (family && !this._gameFontFamily) { this._gameFontFamily = family; this.scheduleRender(); } });
-            }
-            return;
-        }
-        const family = 'rr-ui-gamefont-' + loads.size;
-        loads.set(key, null);
+        if (here.has(key)) return here.get(key).family;
+        const entry = { family: null };
+        here.set(key, entry);
         let url = null;
         try {
             const path = require('path');
             const filePath = path.join(project.path, 'fonts', file);
-            url = window.RPGReactorAssetUrl ? window.RPGReactorAssetUrl(filePath) : 'file://' + filePath.replace(/\\/g, '/');
+            const asset = window.RPGReactorAssetUrl || (window.opener && window.opener.RPGReactorAssetUrl);
+            url = asset ? asset(filePath) : 'file://' + filePath.replace(/\\/g, '/');
         } catch (error) {
-            return;
+            return null;
         }
-        const face = new FontFace(family, `url("${url}")`);
+        const name = 'rr-ui-font-' + here.size;
+        const Face = (doc.defaultView && doc.defaultView.FontFace) || FontFace;
+        const face = new Face(name, `url("${String(url).replace(/"/g, '%22')}")`);
         face.load().then(loaded => {
-            document.fonts.add(loaded);
-            loads.set(key, family);
-            this._gameFontFamily = family;
+            doc.fonts.add(loaded);
+            entry.family = name;
             this.scheduleRender();
         }).catch(() => {
-            // The browser default stays; measurements will be approximate.
+            // The fallback font stays; measurements will be approximate.
         });
+        return null;
     }
 
     fontFamily(node) {
         const system = this.databaseManager && this.databaseManager.data ? this.databaseManager.data.system : null;
         const fallback = (system && system.advanced && system.advanced.fallbackFonts) || 'sans-serif';
-        const game = this._gameFontFamily ? `"${this._gameFontFamily}", ${fallback}` : fallback;
-        return node && node.fontFace ? `"${String(node.fontFace).replace(/"/g, '')}", ${game}` : game;
+        // Asked as it is drawn, of the window the preview is in now: the canvas is made in the editor's window and
+        // moved into the Database's, and a font is loaded once for each window that draws with it.
+        const own = this.projectFontFamily(this._gameFontFile());
+        const game = own ? `"${own}", ${fallback}` : fallback;
+        if (!node || !node.fontFace) return game;
+        // A file of the fonts folder: its own family once loaded, the game font until then.
+        if (/\.(ttf|otf|woff2?)$/i.test(node.fontFace)) {
+            const family = this.projectFontFamily(node.fontFace);
+            return family ? `"${family}", ${game}` : game;
+        }
+        return `"${String(node.fontFace).replace(/"/g, '')}", ${game}`;
     }
 
     setTextFont(ctx, node, size) {

@@ -11450,8 +11450,13 @@ Reactor3D.applyModelAnimation = function(binding, rules, state) {
         animSetQuaternion(entry, outQuat);
         entry.mesh.scale.copy(outScale);
     }
-    // Long clothing swings from where the body's motion left it.
-    if (binding.cloth !== null && this.ClothChains.specOf(binding)) this.ClothChains.step(binding, state);
+    // Long clothing swings from where the body's motion left it. A seated rider's swings once the rider pass has
+    // seated the body (ClothChains.afterRider), from the hips and legs where that pass puts them.
+    if (binding.cloth !== null && this.ClothChains.specOf(binding)) {
+        const cloth = this.ClothChains;
+        if (state && state.riding && cloth.afterRider) cloth.afterRider.push(binding, { frame: state.frame, far: state.far, seek: state.seek });
+        else cloth.step(binding, state);
+    }
 };
 
 /**
@@ -11492,6 +11497,22 @@ Reactor3D.ClothChains = {
 
     /** Whether a far body's clothing takes one step a sample (`step`, `state.far`). False: as many as the frames between, up to 6. */
     FAR_ONE_STEP: true,
+
+    /**
+     * Seated riders' clothing waiting for the rider pass (binding, state, binding, state...), or null where no rider
+     * pass runs (Rider.install makes the list). The rider pass moves the hips, legs and torso after the animation pass:
+     * a coat stepped before it hung from a body that was then moved under it, and the legs passed through it (owner,
+     * 2026-12-06: Fleagus's coat on the motorcycle).
+     */
+    afterRider: null,
+
+    /** The waiting riders' clothing, stepped: called after the rider pass. */
+    stepAfterRider() {
+        const list = this.afterRider;
+        if (!list || !list.length) return;
+        for (let i = 0; i < list.length; i += 2) this.step(list[i], list[i + 1]);
+        list.length = 0;
+    },
 
     /** The rig's cloth on the model (applyModelRig puts it on the model; the binding animates the group inside it). */
     specOf(binding) {
@@ -14460,13 +14481,23 @@ Reactor3D.holdModelMatrices = function(holder, character, object) {
         && !character._reactorKnockedOut && !character._reactorRagdoll && !holder.wornRest && !holder.mantlePose
         && !(holder.effects && holder.effects.length));
     if (held === !!holder.matricesHeld) return;
-    // three walks every child with force once any parent recomputes, so the walk is stopped at the body itself.
+    // three walks every child with force once any parent recomputes, so the walk is stopped at the body itself. Held,
+    // it still goes with what it stands in: a map left over a border is drawn past it, moved under an offset
+    // (Reactor3D.Neighbors), and a body held there stood where the map had been, inside the map entered (owner,
+    // 2026-12-06: motorcycles parked at the Lake floating in the Pass and the Hills).
     if (!object.__rrHoldable) {
         const update = object.updateMatrixWorld;
-        object.updateMatrixWorld = function(force) { if (!this.__rrHeld) update.call(this, force); };
+        object.updateMatrixWorld = function(force) {
+            if (!this.__rrHeld) { update.call(this, force); return; }
+            const under = this.__rrHeldUnder, parent = this.parent;
+            if (under && parent && !parent.matrixWorld.equals(under)) { update.call(this, true); under.copy(parent.matrixWorld); }
+        };
         object.__rrHoldable = true;
     }
-    if (held) object.updateMatrixWorld(true);
+    if (held) {
+        object.updateMatrixWorld(true);
+        object.__rrHeldUnder = (object.__rrHeldUnder || new THREE.Matrix4()).copy(object.parent ? object.parent.matrixWorld : new THREE.Matrix4());
+    }
     object.__rrHeld = held;
     holder.matricesHeld = held;
     // Measured afresh at the next hold: it may be somewhere else by then.

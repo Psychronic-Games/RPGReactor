@@ -4798,7 +4798,9 @@
         .rr-ui-add-menu > summary { display: block; min-height: 30px; box-sizing: border-box; text-align: center; list-style: none; cursor: pointer; }
         .rr-ui-add-menu > summary::-webkit-details-marker { display: none; }
         .rr-ui-add-menu-items { position: absolute; z-index: 20; top: calc(100% + 3px); left: 0; right: 0; display: grid; grid-template-columns: repeat(2, 1fr); gap: 3px; padding: 5px; border: 1px solid var(--color-accent-border); background: var(--color-bg-deep); box-shadow: 0 8px 20px rgba(0,0,0,.4); }
-        .rr-ui-add-menu-items > button { min-height: 30px; text-align: left; }
+        /* The theme's own buttons, not the browser's white box (owner, 2026-12-06). */
+        .rr-ui-add-menu-items > button { min-height: 30px; text-align: left; padding: 4px 10px; background: var(--color-bg-input); border: 1px solid var(--color-border-input); color: var(--color-text); border-radius: var(--radius-md); font: inherit; font-size: var(--font-size-sm); cursor: pointer; transition: color var(--ease-base), border-color var(--ease-base), background var(--ease-base); }
+        .rr-ui-add-menu-items > button:hover, .rr-ui-add-menu-items > button:focus-visible { color: var(--color-accent-bright); border-color: var(--color-accent-bright); background: var(--color-bg-hover); outline: none; }
         .rr-ui-layer-endpoint { color: var(--color-text-muted); font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
         .rr-ui-layer-front { text-align: right; }
         .rr-ui-tree {
@@ -5293,6 +5295,10 @@
         }
         .rr-ui-action > .rr-ui-action-pluginCommand,
         .rr-ui-action > .rr-ui-action-script,
+        .rr-ui-action > .rr-ui-action-openUrl,
+        .rr-ui-action > .rr-ui-action-playSound,
+        .rr-ui-action > .rr-ui-action-nodeVisibility,
+        .rr-ui-action > .rr-ui-action-copyText,
         .rr-ui-condition > .rr-ui-condition-script {
             flex-direction: column;
         }

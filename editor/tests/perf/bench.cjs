@@ -20,6 +20,8 @@
  * what play costs. Without it the player stands still, which is the least a place costs. --settings may name "auto":
  * the game's own automatic quality, as most players have it (the levels it stood on are printed).
  *
+ * --project=<folder>: a project of template/ in place of the Demo (copied to bench-<folder>), e.g. "MZ Map Set".
+ *
  * --probe=<name> [--probe-args=<json>]: evaluates tests/perf/probes/<name>.js on each map in place of the benchmark
  * and prints what it returns (`globalThis.__probeArgs` is the json): the same launch, copy and cleanup for a one-off
  * measurement.
@@ -50,7 +52,9 @@ const flag = name => process.argv.slice(2).includes(`--${name}`);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const editorRoot = path.resolve(__dirname, "..", ".."), repoRoot = path.resolve(editorRoot, "..");
 const CACHE = path.resolve(option("cache", process.platform === "win32" && process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, "rr-tests") : path.join(os.homedir(), ".cache", "rr-tests")));
-const COPY = path.join(CACHE, "bench-Demo"), PORT = Number(option("port", 9447));
+// --project=<a folder of template/>: that project in place of the Demo (its own copy, bench-<name>).
+const PROJECT = option("project", "Demo");
+const COPY = path.join(CACHE, "bench-" + PROJECT.replace(/[^A-Za-z0-9_-]+/g, "_")), PORT = Number(option("port", 9447));
 const platformRoot = { win32: "nwjs-win", darwin: "nwjs-mac" }[process.platform] || "nwjs-linux";
 const NW = path.join(path.resolve(option("nw-root", process.env.NWJS_SDK_ROOT || path.join(repoRoot, platformRoot))), process.platform === "win32" ? "nw.exe" : "nw");
 const MAPS = option("maps", "5,81,57;8,60,60;1,22,25").split(";").map(m => m.split(",").map(Number)).filter(m => m.length === 3 && m.every(Number.isFinite));
@@ -77,7 +81,7 @@ function mirror(from, to, skip, top = true) {
 }
 
 function prepare() {
-    const copied = mirror(path.join(repoRoot, "template", "Demo"), COPY, ["save"]);
+    const copied = mirror(path.join(repoRoot, "template", PROJECT), COPY, ["save"]);
     // The runtime as it stands in runtime/; the project keeps its own plugin list.
     let laid = 0;
     const lay = (dir, to) => { for (const e of fs.readdirSync(dir, { withFileTypes: true })) {

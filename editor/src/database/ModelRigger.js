@@ -560,19 +560,28 @@
     function boneDistanceField(grid, bone, limit, out) {
         const { nx, ny, n, cell, kind } = grid;
         out.fill(Infinity);
-        // A bucket per distance: steps cost 1 or AIR_STEP, so the queue stays in order without a heap.
-        const size = Math.ceil(limit) + AIR_STEP + 2;
-        const buckets = Array.from({ length: size }, () => []);
+        // A bucket per distance: steps cost 1 or AIR_STEP, so the queue stays in order without a heap. A bone in a
+        // hollow body (a coat open at the neck and sleeves: the inside is air) crosses air to its first solid cube,
+        // which counts as nought: the reach runs on from there (`limit` past the escape), and the way out may take up
+        // to `limit` cubes of air (owner, 2026-12-06: Fleagus's chest bone never reached his coat, and his arms took
+        // his upper back).
+        const size = Math.ceil(limit) * (AIR_STEP + 1) + AIR_STEP + 2;
+        const buckets = [];
+        const bucket = at => buckets[at] || (buckets[at] = []);
         const length = Math.hypot(bone.tail[0] - bone.head[0], bone.tail[1] - bone.head[1], bone.tail[2] - bone.head[2]);
         const samples = Math.max(1, Math.ceil(length / (cell * 0.5)));
         for (let s = 0; s <= samples; s++) {
             const f = s / samples;
             const at = grid.cellOf(bone.head[0] + (bone.tail[0] - bone.head[0]) * f, bone.head[1] + (bone.tail[1] - bone.head[1]) * f, bone.head[2] + (bone.tail[2] - bone.head[2]) * f);
-            if (at >= 0 && out[at] !== 0) { out[at] = 0; buckets[0].push(at); }
+            if (at >= 0 && out[at] !== 0) { out[at] = 0; bucket(0).push(at); }
         }
         let escape = Infinity;
         for (let dist = 0; dist < size; dist++) {
             const list = buckets[dist];
+            if (!list) {
+                if (dist >= buckets.length) break;
+                continue;
+            }
             for (let q = 0; q < list.length; q++) {
                 const at = list[q];
                 if (out[at] !== dist) continue;
@@ -581,14 +590,15 @@
                 const k = Math.floor(at / (nx * ny));
                 const visit = next => {
                     const step = kind[next] ? 1 : AIR_STEP, total = dist + step;
-                    if (total < out[next] && total < size) { out[next] = total; buckets[total].push(next); }
+                    const cap = Number.isFinite(escape) ? escape + limit + AIR_STEP + 2 : size;
+                    if (total < out[next] && total < cap) { out[next] = total; bucket(total).push(next); }
                 };
                 if (i > 0) visit(at - 1); if (i < grid.nx - 1) visit(at + 1);
                 if (j > 0) visit(at - nx); if (j < ny - 1) visit(at + nx);
                 if (k > 0) visit(at - nx * ny); if (k < grid.nz - 1) visit(at + nx * ny);
             }
             buckets[dist] = null;
-            if (dist > limit + (Number.isFinite(escape) ? escape : 0)) break;
+            if (Number.isFinite(escape) && dist > limit + escape) break;
         }
         return Number.isFinite(escape) ? escape : 0;
     }

@@ -2004,3 +2004,40 @@ test('standing with the foot down, steering blends five worked-out angles too; t
         return s;
     } });
 });
+
+test('a seated rider\'s coat swings after the rider pass, out of the legs where it seats them', { skip: !have(HERO, BIKE) }, () => {
+    // The animation pass leaves the legs where the riding motion puts them, and the rider pass moves them on to the
+    // bike's rests: a coat stepped in the first hung over legs that were then moved through it (owner, 2026-12-06:
+    // Fleagus's coat on the motorcycle). The coat's step waits for the rider pass (ClothChains.afterRider).
+    assert.ok(Array.isArray(R.ClothChains.afterRider), 'the rider code asks for it');
+    const inside = order => {
+        const kept = R.ClothChains.afterRider;
+        // (The tests above play the riding motion with no rider pass after it: their coats still wait.)
+        kept.length = 0;
+        if (order === 'before') R.ClothChains.afterRider = null;
+        try {
+            const r = ride({ size: 4, yaw: 0 }), step = animator(r.hero);
+            for (let i = 0; i < 60; i++) {
+                step();
+                if (order === 'after') assert.equal(R.ClothChains.afterRider.length, 2, 'the coat waits');
+                r.frame();
+                R.ClothChains.stepAfterRider();
+            }
+            const sim = r.hero.binding.cloth, from = new THREE.Vector3(), to = new THREE.Vector3();
+            let count = 0;
+            for (const collider of sim.colliders) {
+                if (collider.a.name === 'Hips') continue;
+                collider.a.getWorldPosition(from); collider.b.getWorldPosition(to);
+                const line = to.clone().sub(from);
+                for (const chain of sim.chains) for (const point of chain.points.slice(1)) {
+                    const t = Math.max(0, Math.min(1, point.clone().sub(from).dot(line) / line.lengthSq()));
+                    if (point.distanceTo(from.clone().addScaledVector(line, t)) < collider.radius * sim.scale * 0.9) count++;
+                }
+            }
+            return count;
+        } finally { R.ClothChains.afterRider = kept; }
+    };
+    assert.ok(inside('before') > 0, 'stepped before the rider pass, some of the coat is inside the seated legs');
+    assert.equal(inside('after'), 0, 'stepped after it, none is');
+    assert.equal(R.ClothChains.afterRider.length, 0);
+});

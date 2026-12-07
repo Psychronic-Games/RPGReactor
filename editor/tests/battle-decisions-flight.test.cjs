@@ -196,6 +196,32 @@ test('13: Transfer Player to another map lands a craft in free flight on the fac
     assert.deepEqual([db.fx, db.fy, db.fz], nose, 'its nose');
 });
 
+test('13: over a border the craft arrives as far on as the updates it waited would have taken it, on its heading', () => {
+    // (Owner, 2026-12-06: the shuttle hitched at each border. The transfer waits an update, and the ride does not tick in
+    // the update it is made in: two updates, half a tile at 16 tiles a second, made up on arrival.)
+    const w = boardWorld({ width: 60, height: 30, vehicles: [bike(31, 10, 10, { yaw: 0 })], types: [null, motorcycle({ kind: 'shuttle', medium: 'air', flight: { height: 5 } })] });
+    w.stand(10, 11, 8);
+    assert.equal(w.V.getOn(31, { instant: true }), true);
+    const d = w.$gamePlayer._rrDrive;
+    Object.assign(d, { fly: 1, fx: 0, fy: 0, fz: -1, ux: 0, uy: 1, uz: 0, thr: 0.8, v: 15 });
+    // (The world's own clock: Graphics.frameCount counts the game's updates.)
+    w.Graphics.frameCount = 500;
+    {
+        const yaw = 250 * DEG;
+        Object.assign(d, { crossV: 15, crossYaw: yaw, crossSteer: 0, crossFly: 9, crossAt: 498 });
+        w.$gamePlayer.reserveTransfer(2, 20, 20, 4, 2);
+        w.Reactor3D.Neighbors.crossing = { from: 1, to: 2, side: 'west', offset: { x: -60, z: 0 } };
+        w.$dataMap = JSON.parse(JSON.stringify(w.$dataMap));
+        w.$gamePlayer.performTransfer();
+        const p = w.$gamePlayer, step = 15 / 60 * 2;
+        assert.ok(Math.abs(p._realX - (20 + Math.sin(yaw) * step)) < 1e-9 && Math.abs(p._realY - (20 - Math.cos(yaw) * step)) < 1e-9,
+            'two updates on: ' + p._realX + ', ' + p._realY);
+        const event = w.V.ridden();
+        assert.ok(event && Math.abs(event._realX - p._realX) < 1e-9 && Math.abs(event._realY - p._realY) < 1e-9, 'the craft with it');
+        assert.equal(d.crossAt, undefined, 'and the crossing is forgotten');
+    }
+});
+
 //-----------------------------------------------------------------------------
 // 14 One body test for both flying paths, with height
 

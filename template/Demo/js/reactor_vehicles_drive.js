@@ -324,6 +324,30 @@
     }
 
     /** After a transfer the places it is put back on are the one it arrived at: those it remembered are of where it was. */
+    /** The game's updates so far (Graphics.frameCount counts them, several in a frame when the game catches up). */
+    function updateCount() {
+        return typeof root.Graphics !== "undefined" && root.Graphics && Number.isFinite(root.Graphics.frameCount) ? root.Graphics.frameCount : NaN;
+    }
+
+    /** Updates lost at a border crossing made up: at most this many (a crossing that waited longer is a stop, not a pause). */
+    Drive.CROSS_CATCH_UP = 4;
+
+    /**
+     * The ride over a border moved on by the updates it stood through: those after the one it crossed in, this one
+     * too (the ride does not tick in the update its transfer is made in), at its speed, on its heading: a tile is
+     * `v` / 60 an update. (Seen in the game: two lost at each border, half a tile at 16 tiles a second.)
+     */
+    function catchUp(player, event, ride) {
+        const lost = Math.min(Drive.CROSS_CATCH_UP, updateCount() - ride.at);
+        if (!(lost > 0) || !(ride.v > 0) || !Number.isFinite(ride.yaw)) return;
+        const step = ride.v / 60 * lost, dx = Math.sin(ride.yaw) * step, dy = -Math.cos(ride.yaw) * step;
+        for (const who of [player, event]) {
+            if (!who) continue;
+            who._realX += dx; who._realY += dy;
+            who._x = Math.round(who._realX); who._y = Math.round(who._realY);
+        }
+    }
+
     function arrived(player, d) {
         remember(d, player._realX, player._realY, 12);
         clearX = player._realX; clearY = player._realY; clearYaw = d.yaw; clearAlt = d.alt;
@@ -1757,7 +1781,7 @@
         if ((outside || square) && !hit && typeof player.leaveByBorder === "function") {
             const side = outside ? (tx < 0 ? 4 : tx >= map.width() ? 6 : ty < 0 ? 8 : 2) : held;
             player._realX = x; player._realY = y;
-            d.crossV = d.v; d.crossYaw = d.yaw; d.crossSteer = 0; d.crossFly = d.alt - ground;
+            d.crossV = d.v; d.crossYaw = d.yaw; d.crossSteer = 0; d.crossFly = d.alt - ground; d.crossAt = updateCount();
             if (player.leaveByBorder(side, outside ? 0 : Math.ceil(SHAPE.front + SHAPE.rear + SHAPE.radius))) {
                 d.travel += go; d.fh = d.alt - ground; d.fs = s; axesAttitude(d); write(player, event, d);
                 if (F && typeof F.advance === "function") F.advance(d, type, USED);
@@ -2007,7 +2031,7 @@
             if ((tx < 0 || ty < 0 || tx >= map.width || ty >= map.height) && typeof player.leaveByBorder === "function") {
                 player._realX = wx - 0.5; player._realY = wz - 0.5;
                 // (Reserving the transfer parks the vehicle: what the ride was doing is kept for the other side.)
-                d.crossV = d.v; d.crossYaw = d.yaw; d.crossSteer = d.steer;
+                d.crossV = d.v; d.crossYaw = d.yaw; d.crossSteer = d.steer; d.crossAt = updateCount();
                 if (player.leaveByBorder(tx < 0 ? 4 : tx >= map.width ? 6 : ty < 0 ? 8 : 2, 0)) break;
             }
             if (tx !== player._x || ty !== player._y) {
@@ -2368,18 +2392,22 @@
                     // Ridden over a border into the map shown past it (Reactor3D.Neighbors): the ride goes on as it
                     // was, at its speed and on its heading, from the very place it crossed at.
                     const N = root.Reactor3D && root.Reactor3D.Neighbors, whole = !!(N && N.crossing && N.crossing.to === this._newMapId);
-                    const d = this._rrDrive, ride = whole && d && Number.isFinite(d.crossV) ? { v: d.crossV, yaw: d.crossYaw, steer: d.crossSteer, fall: d.crossFall || null } : null;
+                    const d = this._rrDrive, ride = whole && d && Number.isFinite(d.crossV) ? { v: d.crossV, yaw: d.crossYaw, steer: d.crossSteer, fall: d.crossFall || null, at: d.crossAt } : null;
                     // Flown over the border: its height over the ground goes with it, with a fade too.
                     const flown = d && Number.isFinite(d.crossFly) && d.fly > 0 ? d.crossFly : NaN;
                     // Flown up or down into the map over or under (`leaveByLevel`), with a fade: at the height it had, still flying.
                     const level = d && d.fly > 0 && this._levelArrival && Number.isFinite(this._levelArrival.alt) ? this._levelArrival.alt : NaN;
                     const crossedLevel = this._levelArrival && typeof this._levelArrival.side === "string" ? this._levelArrival.side : "";
-                    if (d) { delete d.crossV; delete d.crossYaw; delete d.crossSteer; delete d.crossFall; delete d.crossFly; }
+                    if (d) { delete d.crossV; delete d.crossYaw; delete d.crossSteer; delete d.crossFall; delete d.crossFly; delete d.crossAt; }
                     const result = _performTransfer.apply(this, arguments);
                     this._rrVehicleTransfer = null;
                     const event = ReactorVehicles.bind();
                     if (!event) return result;
                     this._rrMount = null; this._rrDrive = d;
+                    // Over a border it went nowhere from the update it crossed in to this one (the transfer waited):
+                    // the way it would have gone is made up here, so the flight runs on without a pause (owner,
+                    // 2026-12-06: the shuttle hitched at each border).
+                    if (ride) catchUp(this, event, ride);
                     d.leave = ""; d.grid = 0; d.air = 0; d.vz = 0;
                     d.yaw = ride ? ride.yaw : Drive.yawOf(this.direction());
                     shapeFor(event, typeFor(event));
