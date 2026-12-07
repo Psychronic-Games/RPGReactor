@@ -69,6 +69,7 @@ The values above are the defaults. The grade in the example is a simple test gra
 | `bloom.radiusScale` | A positive multiplier on every radius. |
 | `bloom.threshold` | Optional. See [Bloom threshold](#bloom-threshold). |
 | `bloom.prefilter` | Optional. Unity's bloom prefilter, in place of the threshold. See [Bloom prefilter](#bloom-prefilter). |
+| `bloom.downsample` | Optional. `"low"` (the default) or `"high"`: how much each bloom level averages, as Unreal Engine 4's downsample quality. See [Bloom downsample](#bloom-downsample). |
 | `gradeB` | Optional, with `gradeKeys`. A second grade, written like `grade`. See [Animating bloom and grade](#animating-bloom-and-grade). |
 | `gradeKeys` | Optional, with `gradeB`. How much of `gradeB` plays over the effect. |
 | `fallback` | The normally graded twin, without `.efkefc`. A name without `/` is found beside the HDR effect; a name with `/` is found from the `effects/` root. It must be a complete, normally graded effect, not another HDR asset. |
@@ -92,6 +93,15 @@ clamp((dot(rgb, (0.3, 0.59, 0.11)) - threshold) * 0.5, 0, 1)
 before any blur. Light whose exposed luminance is at or below the threshold does not bloom, and bloom reaches full strength 2 units above it. A negative threshold lets dark light bloom partly: -0.8 passes 40% at zero. Without a threshold, every pixel blooms.
 
 Unreal runs this step at half its screen resolution. An effect drawn `radiusScale` times larger than in the source game covers that pixel with `radiusScale` pixels, so the step runs at bloom pyramid level `round(log2(radiusScale))` (level 0 is an extra full-resolution pass), and every blur reads that level or a coarser one.
+
+### Bloom downsample
+
+`bloom.downsample` follows Unreal Engine 4's downsample quality (`r.Downsample.Quality`), which decides how much light each bloom level averages before the threshold and the blurs see it.
+
+- `"low"`, the default: each level averages the 2 x 2 pixels under it, and a full-resolution threshold step reads each pixel on its own.
+- `"high"`: each level averages a 4 x 4 block of the level above, from four bilinear samples one pixel off each diagonal. A full-resolution threshold step averages a 3 x 3 block, weighted 1-2-1 each way, which is that 4 x 4 block of the source game's screen seen at its half resolution.
+
+Use the setting the source game uses; a GPU capture shows it in the shader of its first downsample. It matters for thin, very bright light: a line one or two of the game's pixels wide keeps its full brightness at `"low"` and loses about half of it at `"high"` before the threshold, so far less of it blooms. Broad light looks the same either way. Octopath Traveler II uses `"high"`.
 
 ### Bloom prefilter
 

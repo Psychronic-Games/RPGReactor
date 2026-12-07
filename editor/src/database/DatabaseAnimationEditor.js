@@ -28,6 +28,7 @@ function RR_isValidHdrSidecar(s) {
         && finite(s.bloom.intensity) && s.bloom.intensity >= 0
         && finite(s.bloom.radiusScale) && s.bloom.radiusScale > 0
         && (s.bloom.threshold === undefined || finite(s.bloom.threshold))
+        && (s.bloom.downsample === undefined || s.bloom.downsample === 'low' || s.bloom.downsample === 'high')
         && (s.bloom.intensityKeys === undefined || (Array.isArray(s.bloom.intensityKeys) && s.bloom.intensityKeys.length > 0
             && s.bloom.intensityKeys.every((k, i, all) => Array.isArray(k) && k.length === 2 && finite(k[0]) && finite(k[1])
                 && k[1] >= 0 && (i === 0 || k[0] > all[i - 1][0]))))

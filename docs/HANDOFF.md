@@ -16,6 +16,7 @@ Changes belong in the editor changelog; behavior goes in the commit message and 
 - **Pre-release audit:** done: commands, Database, battles, maps (12-03), saving and building (12-06, eight decisions open), mostly unseen in a game. Next: Forge tools (`docs/AUDIT-PLAN.md`).
 - **3D models:** one folder each, no `source/` or `textures/` (2026-12-05); old layout read; `flatten-model-folders.cjs`. Rigging and clothing: [OPEN-ITEMS](OPEN-ITEMS.md) 30.
 - **Faces:** the owner works on them in a separate session with another model, which may edit this tree. Leave face code alone unless asked, and check `git status` before scripted edits.
+- **HDR overlay bloom:** a sidecar can ask for `bloom.downsample: "high"`, which averages before the bloom threshold as OT2 does, so thin bright rays no longer bloom into thick bands (runtime 20261203.2, branch `fix/hdr-bloom-downsample-quality`). Opt-in; the other HDR effects are unchanged.
 - **Resume:** use [OPEN-ITEMS.md](OPEN-ITEMS.md) and [STATUS.md](STATUS.md#open-work). Preserve fixed gameplay timing. V-Sync is on by default, a project setting; F2 still shows what the machine could draw.
 
 ## 2026-12-06 — Jolt and Max rigged; saving audit

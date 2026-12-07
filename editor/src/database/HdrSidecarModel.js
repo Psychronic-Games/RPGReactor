@@ -69,7 +69,8 @@
         sizes: 'Give six sizes, each more than zero.',
         tints: 'Give six tints, each zero or more.',
         threshold: 'The threshold must be a number.',
-        prefilter: 'The prefilter needs a threshold, a knee of zero or more, and a clamp more than zero or none.'
+        prefilter: 'The prefilter needs a threshold, a knee of zero or more, and a clamp more than zero or none.',
+        downsample: 'The downsample must be "low" or "high".'
     };
 
     /**
@@ -112,6 +113,7 @@
         if (!Array.isArray(b.tints) || b.tints.length !== 6) add('bloom.tints', SAY.tints);
         else b.tints.forEach((x, i) => { if (!finite(x) || x < 0) add(`bloom.tints.${i}`, SAY.tints); });
         if (b.threshold !== undefined && !finite(b.threshold)) add('bloom.threshold', SAY.threshold);
+        if (b.downsample !== undefined && b.downsample !== 'low' && b.downsample !== 'high') add('bloom.downsample', SAY.downsample);
         if (b.intensityKeys !== undefined && !keysOk(b.intensityKeys)) add('bloom.intensityKeys', SAY.intensityKeys);
         if (b.prefilter !== undefined) {
             const p = b.prefilter;
@@ -135,7 +137,7 @@
     }
 
     const TOP = ['version', 'gradeInput', 'grade', 'gradeB', 'gradeKeys', 'bloom', 'fallback', 'companion', 'companionOccludes'];
-    const BLOOM = ['intensity', 'intensityKeys', 'sizes', 'tints', 'radiusScale', 'threshold', 'prefilter'];
+    const BLOOM = ['intensity', 'intensityKeys', 'sizes', 'tints', 'radiusScale', 'threshold', 'prefilter', 'downsample'];
     const PREFILTER = ['threshold', 'knee', 'clamp'];
 
     function ordered(object, order) {

@@ -101,6 +101,26 @@ test('an effect drawn at the game size thresholds at full resolution before the 
     assert.equal(e.calls.filter(c=>c[0]==='uniform1f'&&c[2]===0.15).length,1);
     assert.equal(e.calls.filter(c=>c[0]==='drawArrays').length,21,'1 full-resolution setup, 7 downsamples, 12 blurs, 1 grade');
 });
+test('a high downsample averages before the threshold: a 1-2-1 tent at full resolution, then four taps one texel off each diagonal',async()=>{
+    const texels=async ds=>{
+        const e=environment({...side,bloom:{...side.bloom,radiusScale:1,threshold:20,...(ds?{downsample:ds}:{})}}),s=e.sprite();await e.ready(s);
+        e.api.canStart(s);e.api.render({},[s]);
+        return e.calls.filter(c=>c[0]==='uniform2f').map(c=>[c[2],c[3]]);
+    };
+    const low=await texels(),high=await texels('high');
+    assert.deepEqual(await texels('low'),low,'"low" is the default');
+    assert.equal(high.length,low.length);
+    const pairs=low.map((l,i)=>[l,high[i]]);
+    assert.equal(pairs.filter(([l,h])=>l[0]===0&&l[1]===0&&h[0]===1/128&&h[1]===1/72).length,1,'the full-resolution setup reads a 3 x 3 tent');
+    assert.equal(pairs.filter(([l,h])=>l[0]>0&&l[1]>0&&h[0]===2*l[0]&&h[1]===2*l[1]).length,7,'every downsample samples one source texel off');
+    assert.ok(pairs.every(([l,h])=>(l[0]===h[0]&&l[1]===h[1])||(l[0]===0&&l[1]===0)||(h[0]===2*l[0]&&h[1]===2*l[1])),'the blurs are unchanged');
+});
+test('an unknown bloom downsample fails closed',async()=>{
+    for(const downsample of ['HIGH','medium',2,null]){
+        const e=environment({...side,bloom:{...side.bloom,downsample}}),s=e.sprite();await e.ready(s);
+        assert.equal(e.api.canStart(s),false,JSON.stringify(downsample));
+    }
+});
 test('without a threshold every downsample is a plain average',async()=>{
     const e=environment(),s=e.sprite();await e.ready(s);e.api.canStart(s);e.api.render({},[s]);
     assert.equal(e.calls.filter(c=>c[0]==='uniform1f'&&c[2]===0.15).length,0);
