@@ -1,6 +1,6 @@
-# RPG Reactor 0.99.8.3: A New Sound Effect Generator, Living 3D Models, Your Own Menus, and Flight Above the Clouds
+# RPG Reactor 0.99.8.3: A New Sound Effect Generator, Living 3D Models and Your Own Menus
 
-RPG Reactor 0.99.8.3 is out, with downloads for Windows, Mac and Linux here on itch.io, a version that runs in your browser, and the source on GitHub! Since our last update (0.99.7) there have been four releases. Here is what they bring:
+RPG Reactor 0.99.8.3 is out, with downloads for Windows, Mac and Linux here on itch.io, a version that runs in your browser, and the source on GitHub! Here is what's new since 0.99.8.2:
 
 ![Sound Effect Generator, rebuilt](../media/releases/0.99.8.3/02-sound-effect-generator.jpg)
 
@@ -10,7 +10,7 @@ RPG Reactor 0.99.8.3 is out, with downloads for Windows, Mac and Linux here on i
 
 **3D models that come alive.** Click a part of a model and make it swing, spin, bob or move through poses. Put effects and lights on it that follow the part they sit on, like a screen on a moving arm. Undo every change. Heavy generated models can be rebuilt to about a tenth of their triangles with a new texture, and holes in a model's surface can be filled.
 
-**Coats, skirts and robes swing.** Rig a model and its long clothing gets its own chains: it sways as the character walks, blows in the map's wind, floats in water, and stays outside the legs when they run, kneel, sit or ride.
+**Coats, skirts and robes swing.** Rig a model and its long clothing gets its own chains: it sways as the character walks, blows in the map's wind, floats in water, and stays outside the legs when they run, kneel, sit or ride. Dress As can now take an outfit from any rigged model in your project.
 
 ![Your own title screen](../media/releases/0.99.8.3/01-title-screen.jpg)
 
@@ -18,30 +18,18 @@ RPG Reactor 0.99.8.3 is out, with downloads for Windows, Mac and Linux here on i
 
 ![New button behaviors](../media/releases/0.99.8.3/04-user-interfaces.jpg)
 
-![Flying up out of the Lake](../media/releases/0.99.8.3/06-flying-up.jpg)
-
-**Fly from the lake to the stars.** Lift the Shuttle off the lake, climb through the clouds into orbit and back down with no fade between the maps, and cross from map to map without a stop. The Prop Builder makes planets, moons and asteroids.
-
-![A dogfight in orbit](../media/releases/0.99.8/05-dogfight.jpg)
-
-**Dogfights and vehicles in battle.** An enemy craft that takes off starts a battle on the map, with the guns you mount on your vehicle's 3D model. In Tactical battles the Shuttle fights without landing, and your party can ride on top of it.
-
-![New human faces](../media/releases/0.99.8/01-new-faces.jpg)
-
-**New faces for the Character Builder.** Every human has a whole new head made from real average faces, with long curly hair, fuller lips, and outfits you can take from your own 3D models with Dress As.
-
 ![Scrub through an Effekseer effect](../media/releases/0.99.8.3/05-effekseer-scrubber.jpg)
 
 **Time your effects to the frame.** Pause an Effekseer animation's preview, step through it or drag to any frame, and add a sound or a flash at the frame you see.
 
-![Copy, cut and paste on the map](../media/releases/0.99.8.1/01-copy-cut-paste.jpg)
+![Flying up out of the Lake](../media/releases/0.99.8.3/06-flying-up.jpg)
 
-**A smarter map editor.** Copy, cut and paste areas between maps; mirror and turn tiles as you paint; scatter tiles at random; and export to Tiled and back.
+**Smoother journeys.** The Shuttle crosses from map to map without a pause, the land stays where it belongs as you climb into the sky, vehicles you park stay on their own map, and riders sit their motorcycles with their coats over their legs.
 
 **Saves you can trust, and everything checked.** A save is written whole before it replaces the last one, and the one before is kept and used if anything goes wrong. Every event command and every Database page was followed through to the game, and dozens of fixes came out of it.
 
 **Improved performance and optimization**, from low-end laptops to high-end desktops: crowds of characters cost far less to draw, and big 3D models load lighter.
 
-**Thanks to our contributors:** Xehanort88 (pop-out windows, smoother 3D battles, HDR effects, the Effekseer preview's frame scrubber, map tools, Tiled, the Switches & Variables page) and avaldivieso-meraki (the getting-started tutorial).
+**Thanks to our contributor** Xehanort88, for the Effekseer preview's frame scrubber, a finer HDR bloom, pop-out windows that keep playing, and smoother 3D battles.
 
 Download it above, or [get the source release and read the full notes](https://github.com/Psychronic-Games/RPGReactor/releases/tag/v0.99.8.3).
