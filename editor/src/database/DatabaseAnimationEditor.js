@@ -912,6 +912,7 @@ class DatabaseAnimationEditor {
                                 <button id="animation-play-btn" style="padding: 5px 12px; background: var(--color-success); border: 1px solid var(--color-success-border); color: var(--color-text-strong); border-radius: 3px; cursor: pointer; font-size: 10px;">▶ ${tt('Play')}</button>
                                 <button id="animation-stop-btn" style="padding: 5px 12px; background: var(--color-danger); border: 1px solid var(--color-danger-border); color: var(--color-text); border-radius: 3px; cursor: pointer; font-size: 10px;">■ ${tt('Stop')}</button>
                                 ${isEffekseer ? `
+                                <button id="animation-pause-btn" disabled style="padding: 5px 12px; background: var(--color-bg-button); border: 1px solid var(--color-border-input); color: var(--color-text); border-radius: 3px; cursor: pointer; font-size: 10px; opacity: 0.5;">❚❚ ${tt('Pause')}</button>
                                 <label style="display: flex; align-items: center; gap: 4px; font-size: 10px; color: var(--color-text); cursor: pointer; margin-left: 4px;">
                                     <input type="checkbox" id="animation-repeat-checkbox" style="cursor: pointer;">
                                     <span>${tt('Repeat')}</span>
@@ -925,6 +926,18 @@ class DatabaseAnimationEditor {
                                     <span id="animation-frame-counter">${tt('Frame:')} 0 / ${animation.frames ? animation.frames.length : 0}</span>
                                 </div>
                             </div>
+                            ${isEffekseer ? `
+                            <!-- Scrubber: the effect at any frame, replayed with the play's random seed -->
+                            <div id="animation-scrub-row" style="margin-top:4px;display:flex;gap:5px;align-items:center;">
+                                <button id="animation-step-back-btn" disabled style="padding: 2px 8px; background: var(--color-bg-button); border: 1px solid var(--color-border-input); color: var(--color-text); border-radius: 3px; cursor: pointer; font-size: 10px; opacity: 0.5;">◀</button>
+                                <div style="flex:1;min-width:0;position:relative;display:flex;align-items:center;">
+                                    <!-- The timings' frames, under the track: inset by half the 14px thumb, where its centre runs -->
+                                    <div id="animation-scrub-marks" style="position:absolute;left:7px;right:7px;top:0;bottom:0;pointer-events:none;"></div>
+                                    <input type="range" id="animation-scrub" min="0" max="0" value="0" step="1" disabled style="position:relative;width:100%;margin:0;cursor:pointer;background:transparent;">
+                                </div>
+                                <button id="animation-step-fwd-btn" disabled style="padding: 2px 8px; background: var(--color-bg-button); border: 1px solid var(--color-border-input); color: var(--color-text); border-radius: 3px; cursor: pointer; font-size: 10px; opacity: 0.5;">▶</button>
+                            </div>
+                            ` : ''}
 
                             <!-- Preview Background & Target Controls -->
                             <div id="preview-controls-row" style="margin-top: 6px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 10px;">
@@ -1678,6 +1691,7 @@ class DatabaseAnimationEditor {
     }
 
     populateTimingsList(animation) {
+        this._refreshPreviewTimings?.();
         const timingsList = document.getElementById('timings-list');
         if (!timingsList) return;
 
@@ -2245,8 +2259,9 @@ class DatabaseAnimationEditor {
 
             // Reset form fields
             const frameBase = DatabaseAnimationEditor.timingFrameBase(animation);
+            const previewFrame = this._previewTimingFrame?.();
             document.getElementById('timing-frame').min = frameBase;
-            document.getElementById('timing-frame').value = frameBase;
+            document.getElementById('timing-frame').value = Number.isFinite(previewFrame) ? Math.max(frameBase, previewFrame) : frameBase;
             document.getElementById('timing-se-name').value = noneLabel;
             document.getElementById('timing-se-volume').value = 90;
             document.getElementById('timing-se-volume-value').textContent = '90';
@@ -4195,6 +4210,10 @@ class DatabaseAnimationEditor {
         const stopBtn = document.getElementById('animation-stop-btn');
         const frameCounter = document.getElementById('animation-frame-counter');
         const repeatCheckbox = document.getElementById('animation-repeat-checkbox');
+        const pauseBtn = document.getElementById('animation-pause-btn');
+        const scrubber = document.getElementById('animation-scrub');
+        const stepBackBtn = document.getElementById('animation-step-back-btn');
+        const stepFwdBtn = document.getElementById('animation-step-fwd-btn');
 
         const currentProject = this.projectManager.getCurrentProject();
         if (!canvasContainer || !playBtn || !stopBtn || !currentProject) return;
@@ -4312,8 +4331,24 @@ class DatabaseAnimationEditor {
         let effect = null;
         let handle = null;
         let isPlaying = false;
+        // Paused: the handle is kept and drawn as it stands; Play resumes it.
+        let isPaused = false;
+        // Effekseer cannot run backwards. Every play fixes its random seed, so
+        // a frame behind the current one is reached by playing the effect
+        // again with that seed and ticking up to it, and draws the same picture.
+        let playSeed = 0;
+        // The effect's length in ticks at the animation's speed, measured by
+        // ticking a handle that is never drawn until it ends (lengthOpen: it
+        // was still alive at the cap, a looping effect).
+        let lengthFrames = 0;
+        let lengthOpen = false;
+        let lengthStale = true;
+        let seekRequest = null;
+        let seekRaf = 0;
         // Set when the HDR toggle reloads a playing effect: play again once it loads.
         let playAfterLoad = false;
+        // Set when it reloads a paused effect: shown paused at that frame once it loads.
+        let seekAfterLoad = null;
         let gl = null;
         let animationFrameId = null;
         let startTime = 0;
@@ -4388,7 +4423,14 @@ class DatabaseAnimationEditor {
                 playBtn.disabled = false;
                 playBtn.style.opacity = '1';
                 // onLoad can fire inside the load call, before `effect` is set.
+                lengthStale = true;
+                setTimeout(() => { if (effekseerContext) { measureLength(); updateCounter(); syncControls(); } }, 0);
                 if (playAfterLoad) { playAfterLoad = false; setTimeout(() => { if (effekseerContext) play(); }, 0); }
+                if (seekAfterLoad) {
+                    const { frame, seed } = seekAfterLoad;
+                    seekAfterLoad = null;
+                    setTimeout(() => { if (effekseerContext) { playSeed = seed; seekTo(frame); } }, 0);
+                }
             };
 
             const onError = (message, path) => {
@@ -4450,8 +4492,10 @@ class DatabaseAnimationEditor {
         const maxTimingFrames = Math.max(0,
             ...(animation.soundTimings || []).map(timing => Number(timing?.frame) || 0),
             ...(animation.flashTimings || []).map(timing => Number(timing?.frame) || 0));
-        const advanceEffekseerTick = () => {
-            playSE(currentFrame);
+        // Frame currentFrame's sounds and flashes, and one step of a running
+        // flash. silent: a seek passing through frames, whose sounds are not heard.
+        const fireFrameTimings = (silent = false) => {
+            if (!silent) playSE(currentFrame);
             for (const timing of animation.flashTimings || []) {
                 if (timing?.frame === currentFrame) {
                     editorSelf._firePreviewFlashTiming({
@@ -4464,14 +4508,82 @@ class DatabaseAnimationEditor {
             }
             const flashWasActive = editorSelf._previewFlashActive();
             editorSelf._stepPreviewFlash();
+            return flashWasActive || editorSelf._previewFlashActive();
+        };
+        // One game frame, in the game's order: SceneManager.updateMain steps
+        // every effect (updateEffekseer) before the scene, where
+        // Sprite_Animation.updateMain fires the timings of _frameIndex and
+        // counts it. Frame 0's fire as the effect starts, unstepped, so the
+        // picture after n steps is timing frame n: the number SE & Flash
+        // Timings take, and the one the preview shows.
+        const advanceEffekseerTick = (silent = false) => {
             effekseerContext._makeContextCurrent?.();
             effekseerContext.update();
             currentFrame++;
-            return flashWasActive || editorSelf._previewFlashActive();
+            return fireFrameTimings(silent);
+        };
+
+        // Draws the handle as it stands, over the backdrop: each frame of
+        // playback, and once for a paused or scrubbed frame.
+        const drawEffect = () => {
+            effekseerContext._makeContextCurrent?.();
+            // Clear canvas (transparent so background canvas shows through)
+            gl.viewport(0, 0, canvas.width, canvas.height);
+            gl.clearColor(0, 0, 0, 0);
+            gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+            const composited = editorSelf._blitPreviewBackground(
+                gl, editorSelf._previewBgCanvas);
+            if (composited && effekseerContext.captureBackground) {
+                effekseerContext.captureBackground(0, 0, canvas.width, canvas.height);
+            }
+
+            // As the game draws it, the canvas standing for the game's screen: the same size against the screen,
+            // round on a wide canvas (ReactorBattleData.effekseerProjection).
+            const screenHeight = Number(editorSelf.databaseManager?.getSystem?.()?.advanced?.screenHeight) || canvas.height;
+            const projection = ReactorBattleData.effekseerProjection(canvas.width, canvas.height, screenHeight, canvas.height / screenHeight);
+            effekseerContext.setProjectionMatrix(projection);
+
+            // Set camera matrix - RPG Maker MZ style (pass as ARRAY!)
+            effekseerContext.setCameraMatrix([
+                1, 0, 0, 0,
+                0, 1, 0, 0,
+                0, 0, 1, 0,
+                0, 0, -10, 1
+            ]);
+
+            // Draw effects. An HDR effect draws into its light buffer, which is
+            // then bloomed, graded and screened over the backdrop copied above.
+            const hdr = effect && effect.rrHdr;
+            if (!hdr) effekseerContext.beginDraw();
+            try {
+                if (handle && handle.exists) {
+                    if (hdr) {
+                        const frame = currentFrame * (animation.speed || 100) / 100;
+                        RRHdrPreview.draw(gl, hdr, { width: canvas.width, height: canvas.height,
+                            bloomWidth: RRHdrPreview.bloomWidth(canvas.height), frame }, () => {
+                            effekseerContext.beginDraw();
+                            effekseerContext.drawHandle(handle);
+                            effekseerContext.endDraw();
+                        });
+                    } else {
+                        effekseerContext.drawHandle(handle);
+                    }
+
+                    // Check for GL errors on the first frame only: it is the
+                    // only one reported, and getError waits for the GPU to
+                    // catch up, a stall on every frame of playback otherwise.
+                    if (renderFrameCount === 1) {
+                        const err = gl.getError();
+                        if (err !== gl.NO_ERROR) console.error('[Effekseer Render] GL Error:', err);
+                    }
+                }
+            } finally {
+                if (!hdr) effekseerContext.endDraw();
+            }
         };
 
         const render = () => {
-            if (!isPlaying || !effekseerContext || !gl) {
+            if (!isPlaying || isPaused || !effekseerContext || !gl) {
                 console.debug('[Effekseer Render] Stopped - isPlaying:', isPlaying, 'effekseerContext:', !!effekseerContext, 'gl:', !!gl);
                 return;
             }
@@ -4516,79 +4628,14 @@ class DatabaseAnimationEditor {
                 console.debug('[Effekseer Render] Fixed timestep: 60 FPS');
             }
 
-            // Update frame counter
-            frameCounter.textContent = `${tt('Frame:')} ${currentFrame}`;
-
-            effekseerContext._makeContextCurrent?.();
-            // Clear canvas (transparent so background canvas shows through)
-            gl.viewport(0, 0, canvas.width, canvas.height);
-            gl.clearColor(0, 0, 0, 0);
-            gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-            const composited = editorSelf._blitPreviewBackground(
-                gl, editorSelf._previewBgCanvas);
-            if (composited && effekseerContext.captureBackground) {
-                effekseerContext.captureBackground(0, 0, canvas.width, canvas.height);
-            }
-
-            // As the game draws it, the canvas standing for the game's screen: the same size against the screen,
-            // round on a wide canvas (ReactorBattleData.effekseerProjection).
-            const screenHeight = Number(editorSelf.databaseManager?.getSystem?.()?.advanced?.screenHeight) || canvas.height;
-            const projection = ReactorBattleData.effekseerProjection(canvas.width, canvas.height, screenHeight, canvas.height / screenHeight);
-            const p = projection[11], viewportSize = canvas.height;
-            effekseerContext.setProjectionMatrix(projection);
-
-            // Set camera matrix - RPG Maker MZ style (pass as ARRAY!)
-            effekseerContext.setCameraMatrix([
-                1, 0, 0, 0,
-                0, 1, 0, 0,
-                0, 0, 1, 0,
-                0, 0, -10, 1
-            ]);
-
-            if (renderFrameCount === 1) {
-                console.debug('[Effekseer Render] Projection p value:', p);
-                console.debug('[Effekseer Render] Viewport size:', viewportSize);
-                console.debug('[Effekseer Render] Matrices set as arrays');
-            }
-
-            // Draw effects. An HDR effect draws into its light buffer, which is
-            // then bloomed, graded and screened over the backdrop copied above.
-            const hdr = effect && effect.rrHdr;
-            if (!hdr) effekseerContext.beginDraw();
+            updateCounter();
+            syncControls();
+            drawEffect();
             let effectFinished = false;
             let pictureEnded = false;
-            try {
-                if (handle && handle.exists) {
-                    if (renderFrameCount === 1) {
-                        console.debug('[Effekseer Render] Drawing handle...');
-                        console.debug('[Effekseer Render] Handle location:',
-                            handle.location ? handle.location : 'not available');
-                    }
-                    if (hdr) {
-                        const frame = currentFrame * (animation.speed || 100) / 100;
-                        RRHdrPreview.draw(gl, hdr, { width: canvas.width, height: canvas.height,
-                            bloomWidth: RRHdrPreview.bloomWidth(canvas.height), frame }, () => {
-                            effekseerContext.beginDraw();
-                            effekseerContext.drawHandle(handle);
-                            effekseerContext.endDraw();
-                        });
-                    } else {
-                        effekseerContext.drawHandle(handle);
-                    }
-
-                    // Check for GL errors on the first frame only: it is the
-                    // only one reported, and getError waits for the GPU to
-                    // catch up, a stall on every frame of playback otherwise.
-                    if (renderFrameCount === 1) {
-                        const err = gl.getError();
-                        if (err !== gl.NO_ERROR) console.error('[Effekseer Render] GL Error:', err);
-                    }
-                } else if (renderFrameCount > 1 && currentFrame > maxTimingFrames
-                        && !editorSelf._previewFlashActive()) {
-                    effectFinished = true;
-                }
-            } finally {
-                if (!hdr) effekseerContext.endDraw();
+            if (!(handle && handle.exists) && renderFrameCount > 1 && currentFrame > maxTimingFrames
+                    && !editorSelf._previewFlashActive()) {
+                effectFinished = true;
             }
             if (handle && handle.exists) {
                 // Looked for while the first play measures the picture's length only: each look reads the
@@ -4647,16 +4694,222 @@ class DatabaseAnimationEditor {
             });
         };
 
-        // Play button handler
+        // The animation's scale, speed, rotation and offset, on a handle.
+        const applyHandleParams = (target) => {
+            const scale = (animation.scale || 100) / 100;
+            const speed = (animation.speed || 100) / 100;
+            const rotation = animation.rotation || { x: 0, y: 0, z: 0 };
+            const offsetX = animation.offsetX || 0;
+            const offsetY = animation.offsetY || 0;
+
+            const rx = (rotation.x * Math.PI) / 180;
+            const ry = (rotation.y * Math.PI) / 180;
+            const rz = (rotation.z * Math.PI) / 180;
+
+            // Scale offsets to work as pixels (divide by scale factor)
+            const offsetScale = 0.1; // Scale factor to make offsets work as pixels
+            target.setLocation(offsetX * offsetScale, offsetY * offsetScale, 0);
+            target.setRotation(rx, ry, rz);
+            target.setScale(scale, scale, scale);
+            target.setSpeed(speed);
+            return { scale, speed, rotation, offsetX, offsetY };
+        };
+
+        // The seed alone does not make a play repeat itself: which particle
+        // draws which random number also follows the order Effekseer reuses
+        // its pooled instances in, left by whatever played before. One pass of
+        // the effect with a fixed seed, run to its end, leaves the pool the
+        // same whatever came before (measured: same picture after a natural
+        // end, or a stop at any frame; a pass to the busiest frame alone does
+        // not do it). Every seeded play starts after one, which costs about
+        // as much as ticking the effect through once, undrawn.
+        const PRIMER_SEED = 1;
+        // budget (ms): the length probe only. The primer must tick the same
+        // count every time, or the pool it leaves differs.
+        const runPass = (ticks, budget = Infinity) => {
+            const pass = effekseerContext.play(effect);
+            if (!pass) return 0;
+            if (pass.setRandomSeed) pass.setRandomSeed(PRIMER_SEED);
+            applyHandleParams(pass);
+            const started = performance.now();
+            let ticked = 0;
+            while (pass.exists && ticked < ticks && performance.now() - started < budget) {
+                effekseerContext.update();
+                ticked++;
+            }
+            const open = pass.exists;
+            if (open) pass.stop();
+            effekseerContext.update();
+            return open ? -ticked : ticked;
+        };
+
+        // A new handle of this play, its seed fixed before its first tick.
+        const startHandle = () => {
+            effekseerContext._makeContextCurrent?.();
+            if (handle) { handle.stop(); handle = null; }
+            effekseerContext.update();
+            if (lengthFrames > 0) runPass(lengthFrames);
+            handle = effekseerContext.play(effect);
+            if (!handle) return null;
+            if (handle.setRandomSeed) handle.setRandomSeed(playSeed);
+            return applyHandleParams(handle);
+        };
+        const newSeed = () => 1 + Math.floor(Math.random() * 0x7ffffffe);
+
+        const timingFrames = () => [...(animation.soundTimings || []), ...(animation.flashTimings || [])]
+            .map(timing => Number(timing?.frame)).filter(Number.isFinite);
+        // The last frame the scrubber offers: the last one the effect is drawn
+        // on, or a later sound or flash timing. The length is the primer's,
+        // whose seed is not this play's: a play that runs longer carries the
+        // scrubber on (updateCounter, seekTo).
+        const lastFrame = () => Math.max(lengthFrames - 1, ...timingFrames(), 0);
+
+        // The primer pass, run until the effect ends: one still running at
+        // 1800 ticks or 250 ms is open (a "+" after its length).
+        // Only while no handle plays: context.update() moves every handle on.
+        const measureLength = () => {
+            if (!effekseerContext || !effect || !effect.isLoaded || handle) return;
+            effekseerContext._makeContextCurrent?.();
+            const ticked = runPass(1800, 250);
+            lengthOpen = ticked < 0;
+            lengthFrames = Math.abs(ticked);
+            lengthStale = false;
+        };
+
+        const updateCounter = () => {
+            const known = lengthFrames > 0 && !lengthStale;
+            const last = Math.max(known ? lastFrame() : 0, currentFrame);
+            frameCounter.textContent = known
+                ? `${tt('Frame:')} ${currentFrame} / ${last}${lengthOpen ? '+' : ''}`
+                : `${tt('Frame:')} ${currentFrame}`;
+            if (scrubber) {
+                scrubber.max = String(last);
+                scrubber.value = String(currentFrame);
+            }
+            // The timings' frames, as marks along the scrubber.
+            const marks = document.getElementById('animation-scrub-marks');
+            const span = Number(scrubber?.max) || 0;
+            const key = span + ':' + [...new Set(timingFrames())].sort((a, b) => a - b).join(',');
+            if (marks && span > 0 && marks.dataset.frames !== key) {
+                marks.dataset.frames = key;
+                marks.replaceChildren(...[...new Set(timingFrames())].filter(frame => frame <= span).map(frame => {
+                    const mark = document.createElement('div');
+                    mark.title = `${tt('Frame:')} ${frame}`;
+                    mark.style.cssText = `position:absolute;left:${frame / span * 100}%;top:2px;bottom:2px;width:2px;margin-left:-1px;background:var(--color-accent);opacity:0.8;border-radius:1px;`;
+                    return mark;
+                }));
+            }
+        };
+
+        const setEnabled = (button, enabled) => {
+            if (!button) return;
+            button.disabled = !enabled;
+            button.style.opacity = enabled ? '1' : '0.5';
+        };
+        const syncControls = () => {
+            const loaded = !!(effect && effect.isLoaded);
+            setEnabled(playBtn, loaded && (!isPlaying || isPaused));
+            setEnabled(pauseBtn, isPlaying && !isPaused);
+            setEnabled(stopBtn, isPlaying);
+            setEnabled(stepBackBtn, loaded && isPlaying && currentFrame > 0);
+            setEnabled(stepFwdBtn, loaded && (lengthOpen || lengthStale || currentFrame < lastFrame()
+                || !!(handle && handle.exists)));
+            if (scrubber) scrubber.disabled = !loaded;
+        };
+
+        const redrawPreviewBackground = () => {
+            if (!editorSelf._previewBgCanvas) return;
+            const previewCtx = editorSelf._previewBgCanvas.getContext('2d');
+            if (previewCtx) editorSelf._drawPreviewBackground(previewCtx, editorSelf._previewBgCanvas);
+        };
+
+        // Pause button handler: the picture stays as it is.
+        const pause = () => {
+            if (!isPlaying || isPaused) return;
+            isPaused = true;
+            if (animationFrameId) {
+                cancelAnimationFrame(animationFrameId);
+                animationFrameId = null;
+            }
+            updateCounter();
+            syncControls();
+        };
+
+        // Shows the effect paused at `target`. Forward from the frame shown
+        // ticks on from it; backward (or `replay`, after a parameter edit)
+        // plays the effect again with the same seed and ticks up to it, its
+        // sounds unheard and its flashes run, so the picture matches playback.
+        const seekTo = (target, replay = false) => {
+            if (!effekseerContext || !gl || !effect || !effect.isLoaded) return;
+            // One frame past the shown one while the effect still runs (or may):
+            // the measured length is only the primer's.
+            const onward = !!(handle && handle.exists) || lengthOpen || lengthStale;
+            const upper = Math.max(lastFrame(), currentFrame + (onward ? 1 : 0));
+            target = Math.max(0, Math.min(upper, Math.round(Number(target) || 0)));
+            // One step forward plays its frame's sounds, so a timing can be heard where it sits.
+            const heard = !replay && target === currentFrame + 1;
+            if (animationFrameId) {
+                cancelAnimationFrame(animationFrameId);
+                animationFrameId = null;
+            }
+            if (replay || !handle || target < currentFrame) {
+                effekseerContext._makeContextCurrent?.();
+                if (handle) { handle.stop(); handle = null; }
+                if (!playSeed) playSeed = newSeed();
+                editorSelf._resetPreviewFlash();
+                currentFrame = 0;
+                startHandle();
+                fireFrameTimings(true);
+            }
+            while (currentFrame < target) advanceEffekseerTick(!heard || currentFrame + 1 < target);
+            isPlaying = true;
+            isPaused = true;
+            redrawPreviewBackground();
+            drawEffect();
+            updateCounter();
+            syncControls();
+        };
+
+        // A drag asks for many frames between two paints: seek once per
+        // paint, to the latest frame asked (replayed if any request was).
+        // target null: the frame shown when the seek runs (a redraw after an edit).
+        const requestSeek = (target, replay = false) => {
+            seekRequest = { target: target ?? seekRequest?.target ?? null, replay: replay || !!seekRequest?.replay };
+            if (seekRaf) return;
+            seekRaf = requestAnimationFrame(() => {
+                seekRaf = 0;
+                const request = seekRequest;
+                seekRequest = null;
+                if (request) seekTo(request.target ?? currentFrame, request.replay);
+            });
+        };
+        const dropPendingSeek = () => {
+            if (seekRaf) { cancelAnimationFrame(seekRaf); seekRaf = 0; }
+            seekRequest = null;
+        };
+
+        // Play button handler; it resumes a paused effect.
         const play = () => {
             if (!effect || !effect.isLoaded) {
                 console.warn('Effect not loaded yet');
                 return;
             }
 
+            dropPendingSeek();
+            if (isPlaying && isPaused) {
+                isPaused = false;
+                lastTime = Date.now();
+                accumulator = 0;
+                // An edit whose redraw was dropped above still reaches the handle.
+                if (handle) applyHandleParams(handle);
+                syncControls();
+                render();
+                return;
+            }
             if (isPlaying) return;
 
             isPlaying = true;
+            isPaused = false;
             startTime = Date.now();
             currentFrame = 0;
             lastLitFrame = 0;
@@ -4664,54 +4917,28 @@ class DatabaseAnimationEditor {
             lastTime = Date.now();
             accumulator = 0;
             editorSelf._resetPreviewFlash();
-            if (editorSelf._previewBgCanvas) {
-                const previewCtx = editorSelf._previewBgCanvas.getContext('2d');
-                if (previewCtx) editorSelf._drawPreviewBackground(previewCtx, editorSelf._previewBgCanvas);
-            }
+            redrawPreviewBackground();
 
-            // Play effect
-            effekseerContext._makeContextCurrent?.();
-            handle = effekseerContext.play(effect);
+            // Play effect, with a seed of its own that a scrub back replays.
+            playSeed = newSeed();
+            const params = startHandle();
+            if (params) console.debug('Playing Effekseer effect with params:', params);
 
-            if (handle) {
-                // Set effect parameters from animation data
-                const scale = (animation.scale || 100) / 100;
-                const speed = (animation.speed || 100) / 100;
-                const rotation = animation.rotation || { x: 0, y: 0, z: 0 };
-                const offsetX = animation.offsetX || 0;
-                const offsetY = animation.offsetY || 0;
+            // Frame 0's timings fire as the effect starts, before its first step.
+            const redrawBackground = fireFrameTimings();
+            if (redrawBackground) redrawPreviewBackground();
 
-                const rx = (rotation.x * Math.PI) / 180;
-                const ry = (rotation.y * Math.PI) / 180;
-                const rz = (rotation.z * Math.PI) / 180;
-
-                // Scale offsets to work as pixels (divide by scale factor)
-                const offsetScale = 0.1; // Scale factor to make offsets work as pixels
-                handle.setLocation(offsetX * offsetScale, offsetY * offsetScale, 0);
-                handle.setRotation(rx, ry, rz);
-                handle.setScale(scale, scale, scale);
-                handle.setSpeed(speed);
-
-                console.debug('Playing Effekseer effect with params:', { scale, speed, rotation, offsetX, offsetY });
-            }
-
-            const redrawBackground = advanceEffekseerTick();
-            if (redrawBackground && editorSelf._previewBgCanvas) {
-                const previewCtx = editorSelf._previewBgCanvas.getContext('2d');
-                if (previewCtx) editorSelf._drawPreviewBackground(previewCtx, editorSelf._previewBgCanvas);
-            }
-
-            playBtn.disabled = true;
-            playBtn.style.opacity = '0.5';
-            stopBtn.disabled = false;
-            stopBtn.style.opacity = '1';
+            syncControls();
 
             render();
         };
 
         // Stop button handler
         const stop = () => {
+            dropPendingSeek();
             isPlaying = false;
+            isPaused = false;
+            playSeed = 0;
             editorSelf._resetPreviewFlash();
 
             if (animationFrameId) {
@@ -4732,18 +4959,14 @@ class DatabaseAnimationEditor {
             }
 
             // Redraw background canvas
-            if (editorSelf._previewBgCanvas) {
-                const bgCtx = editorSelf._previewBgCanvas.getContext('2d');
-                if (bgCtx) editorSelf._drawPreviewBackground(bgCtx, editorSelf._previewBgCanvas);
-            }
+            redrawPreviewBackground();
+
+            // A speed edit made while playing is measured now nothing plays.
+            if (lengthStale) measureLength();
 
             currentFrame = 0;
-            frameCounter.textContent = `${tt('Frame:')} 0`;
-
-            playBtn.disabled = false;
-            playBtn.style.opacity = '1';
-            stopBtn.disabled = true;
-            stopBtn.style.opacity = '0.5';
+            updateCounter();
+            syncControls();
         };
 
         // Store stop function for cleanup when switching animations
@@ -4761,7 +4984,11 @@ class DatabaseAnimationEditor {
                     cancelAnimationFrame(animationFrameId);
                     animationFrameId = null;
                 }
+                if (seekRaf) { cancelAnimationFrame(seekRaf); seekRaf = 0; }
+                editorSelf._previewTimingFrame = null;
+                editorSelf._refreshPreviewTimings = null;
                 isPlaying = false;
+                isPaused = false;
                 editorSelf._resetPreviewFlash();
                 if (effekseerContext) {
                     try { if (effect) effekseerContext.releaseEffect(effect); } catch (e) {}
@@ -4792,16 +5019,31 @@ class DatabaseAnimationEditor {
         // Set up button handlers
         playBtn.addEventListener('click', play);
         stopBtn.addEventListener('click', stop);
+        pauseBtn?.addEventListener('click', pause);
+        stepBackBtn?.addEventListener('click', () => seekTo(currentFrame - 1));
+        stepFwdBtn?.addEventListener('click', () => seekTo(currentFrame + 1));
+        scrubber?.addEventListener('input', () => requestSeek(Number(scrubber.value)));
+        // "+ Add" in SE & Flash Timings starts at the frame shown here, while one is.
+        this._previewTimingFrame = () => (isPlaying ? currentFrame : null);
+        // A timing added, edited or removed moves the marks and the last frame.
+        this._refreshPreviewTimings = () => {
+            if (!frameCounter.isConnected) return;
+            updateCounter();
+            syncControls();
+        };
 
         // Switching HDR reloads the effect as itself or as its twin, and plays
         // it again if it was playing.
         const reloadEffect = () => {
             if (!effekseerContext) return;
-            const resume = isPlaying;
+            const resume = isPlaying && !isPaused;
+            // A paused effect comes back paused on its frame, with its seed.
+            seekAfterLoad = isPaused ? { frame: currentFrame, seed: playSeed } : null;
             stop();
             effekseerContext._makeContextCurrent?.();
             try { if (effect) effekseerContext.releaseEffect(effect); } catch (e) {}
             effect = null;
+            syncControls();
             playBtn.disabled = true;
             playBtn.style.opacity = '0.5';
             playAfterLoad = resume;
@@ -4842,8 +5084,10 @@ class DatabaseAnimationEditor {
                     return value;
                 };
                 // Update animation data
+                const speedBefore = animation.speed || 100;
                 animation.scale = clampInput(scaleInput, 100, 1, 1000);
                 animation.speed = clampInput(speedInput, 100, 1, 1000);
+                if (animation.speed !== speedBefore) lengthStale = true;
                 animation.displayType = displayTypeSelect ? parseInt(displayTypeSelect.value) : (animation.displayType || 0);
                 // A record that never had the key reads as off, and gains it only when ticked.
                 if (alignBottomInput && (alignBottomInput.checked || animation.alignBottom !== undefined)) {
@@ -4862,8 +5106,22 @@ class DatabaseAnimationEditor {
                     editorSelf2.databaseManager.updateAnimation(animation.id, animation);
                 }
 
+                // A paused effect is shown again at its frame with the new
+                // values, as a scrub back to it would show it; a new speed is
+                // measured first, while no handle plays.
+                if (isPaused) {
+                    effekseerContext?._makeContextCurrent?.();
+                    if (handle) { handle.stop(); handle = null; }
+                    if (lengthStale) measureLength();
+                    seekTo(currentFrame, true);
+                } else if (!isPlaying && lengthStale) {
+                    measureLength();
+                    updateCounter();
+                    syncControls();
+                }
+
                 // Update live effect if playing
-                if (handle && isPlaying) {
+                if (handle && isPlaying && !isPaused) {
                     const scale = animation.scale / 100;
                     const speed = animation.speed / 100;
                     const rx = (animation.rotation.x * Math.PI) / 180;
@@ -5185,8 +5443,11 @@ class DatabaseAnimationEditor {
                     z: Math.round(rotationZ)
                 };
 
+                // A paused effect is replayed to its frame at the new angle.
+                if (isPaused) requestSeek(null, true);
+
                 // Update live effect if playing
-                if (handle && isPlaying) {
+                if (handle && isPlaying && !isPaused) {
                     const rx = (rotationX * Math.PI) / 180;
                     const ry = (rotationY * Math.PI) / 180;
                     const rz = (rotationZ * Math.PI) / 180;
