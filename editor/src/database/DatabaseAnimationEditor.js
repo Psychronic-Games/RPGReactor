@@ -1615,6 +1615,74 @@ class DatabaseAnimationEditor {
         };
     }
 
+    /**
+     * The square GL viewport an effect is drawn through, centred on `place`
+     * (canvas pixels, y down): twice the screen's height on a side, as the
+     * game's (Sprite_Animation.effekseerViewportSide), the canvas standing for
+     * the screen's height. An effect reaches a screen's height from its centre
+     * before the viewport's edge cuts it, as in the game. A canvas-sized
+     * viewport cut it at half the canvas, and an offset, or a target below the
+     * middle, moved that straight cut into view. GL counts y from the bottom.
+     */
+    _effekseerPreviewViewport(place, canvas) {
+        const side = Math.round(canvas.height * 2);
+        return {
+            x: Math.round(place.x - side / 2),
+            y: Math.round((canvas.height - place.y) - side / 2),
+            side
+        };
+    }
+
+    /**
+     * Capture the backdrop for an effect's distortion layers across its
+     * viewport `view` (Effekseer maps their backdrop across the viewport). The
+     * square reaches past the canvas, where a copy of the canvas reads zeros,
+     * which show as black bands where a layer pushes its samples outwards. The
+     * backdrop is drawn into a square of its own instead, its edge rows and
+     * columns repeated past the canvas, as the game does
+     * (Sprite_Animation.SceneLayer.captureBackground in reactor_sprites.js).
+     */
+    _capturePreviewBackdrop(gl, context, view, canvas) {
+        const blit = this._effekseerPreviewBlits?.get(gl);
+        if (!blit || !blit.uUvRect) {
+            context.captureBackground(view.x, view.y, view.side, view.side);
+            return;
+        }
+        const S = view.side;
+        let copy = blit.backdropCopy;
+        if (!copy || copy.side !== S) {
+            if (copy) { gl.deleteFramebuffer(copy.fb); gl.deleteTexture(copy.texture); }
+            copy = blit.backdropCopy = { fb: gl.createFramebuffer(), texture: gl.createTexture(), side: S };
+            gl.bindTexture(gl.TEXTURE_2D, copy.texture);
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, S, S, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+            gl.bindFramebuffer(gl.FRAMEBUFFER, copy.fb);
+            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, copy.texture, 0);
+        }
+        gl.bindFramebuffer(gl.FRAMEBUFFER, copy.fb);
+        gl.viewport(0, 0, S, S);
+        // The backdrop's texture across the square, every pixel of it (no
+        // clear needed): each takes the canvas pixel under it, and the
+        // texture's clamp repeats the edges.
+        gl.useProgram(blit.program);
+        gl.bindBuffer(gl.ARRAY_BUFFER, blit.buffer);
+        gl.enableVertexAttribArray(blit.aPos);
+        gl.vertexAttribPointer(blit.aPos, 2, gl.FLOAT, false, 0, 0);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, blit.texture);
+        gl.uniform1i(blit.uTex, 0);
+        gl.uniform4f(blit.uUvRect, view.x / canvas.width, view.y / canvas.height, S / canvas.width, S / canvas.height);
+        gl.disable(gl.DEPTH_TEST);
+        gl.disable(gl.BLEND);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.uniform4f(blit.uUvRect, 0, 0, 1, 1);
+        context.captureBackground(0, 0, S, S);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    }
+
     _drawPreviewTarget(ctx, target) {
         if (!target) return;
         ctx.drawImage(target.image,
@@ -4178,8 +4246,8 @@ class DatabaseAnimationEditor {
             };
             const program = gl.createProgram();
             gl.attachShader(program, compile(gl.VERTEX_SHADER,
-                'attribute vec2 aPos; varying vec2 vUv;' +
-                'void main() { vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }'));
+                'attribute vec2 aPos; varying vec2 vUv; uniform vec4 uUvRect;' +
+                'void main() { vUv = uUvRect.xy + (aPos * 0.5 + 0.5) * uUvRect.zw; gl_Position = vec4(aPos, 0.0, 1.0); }'));
             gl.attachShader(program, compile(gl.FRAGMENT_SHADER,
                 'precision mediump float; varying vec2 vUv; uniform sampler2D uTex;' +
                 'void main() { gl_FragColor = texture2D(uTex, vUv); }'));
@@ -4194,6 +4262,7 @@ class DatabaseAnimationEditor {
                 buffer,
                 aPos: gl.getAttribLocation(program, 'aPos'),
                 uTex: gl.getUniformLocation(program, 'uTex'),
+                uUvRect: gl.getUniformLocation(program, 'uUvRect'),
                 texture: gl.createTexture(),
                 revision: -1,
                 width: 0,
@@ -4213,6 +4282,8 @@ class DatabaseAnimationEditor {
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
         gl.uniform1i(blit.uTex, 0);
+        // The whole texture across the viewport (_capturePreviewBackdrop maps a part of it).
+        gl.uniform4f(blit.uUvRect, 0, 0, 1, 1);
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
         gl.disable(gl.DEPTH_TEST);
         gl.enable(gl.BLEND);
@@ -4569,21 +4640,20 @@ class DatabaseAnimationEditor {
             // round on a wide canvas (ReactorBattleData.effekseerProjection).
             const screenHeight = Number(editorSelf.databaseManager?.getSystem?.()?.advanced?.screenHeight) || canvas.height;
 
-            // The effect is drawn in a canvas-sized viewport centred where the
-            // game puts it: on the target's middle or its feet, moved by the
-            // animation's offset in screen pixels (setViewport and
+            // The effect is drawn in the game's square viewport, centred where
+            // the game puts it: on the target's middle or its feet, moved by
+            // the animation's offset in screen pixels (setViewport and
             // effekseerScreenPosition in reactor_sprites.js, as RPG Maker MZ
-            // does); GL counts y from the bottom.
+            // does).
             const place = editorSelf._effekseerPreviewPoint(animation, canvas, screenHeight);
-            const viewX = Math.round(place.x - canvas.width / 2);
-            const viewY = Math.round((canvas.height - place.y) - canvas.height / 2);
-            const placeEffect = () => gl.viewport(viewX, viewY, canvas.width, canvas.height);
+            const view = editorSelf._effekseerPreviewViewport(place, canvas);
+            const placeEffect = () => gl.viewport(view.x, view.y, view.side, view.side);
             // Distortion maps the backdrop across the effect's viewport, so it is captured there.
             if (composited && effekseerContext.captureBackground) {
-                effekseerContext.captureBackground(viewX, viewY, canvas.width, canvas.height);
+                editorSelf._capturePreviewBackdrop(gl, effekseerContext, view, canvas);
             }
 
-            const projection = ReactorBattleData.effekseerProjection(canvas.width, canvas.height, screenHeight, canvas.height / screenHeight);
+            const projection = ReactorBattleData.effekseerProjection(view.side, view.side, screenHeight, canvas.height / screenHeight);
             effekseerContext.setProjectionMatrix(projection);
 
             // Set camera matrix - RPG Maker MZ style (pass as ARRAY!)
@@ -5830,7 +5900,12 @@ class DatabaseAnimationEditor {
 
                     // As the game draws it, the canvas standing for the game's screen (ReactorBattleData.effekseerProjection).
                     const screenHeight = Number(this.databaseManager?.getSystem?.()?.advanced?.screenHeight) || previewCanvas.height;
-                    previewEffekseerContext.setProjectionMatrix(ReactorBattleData.effekseerProjection(previewCanvas.width, previewCanvas.height, screenHeight, previewCanvas.height / screenHeight));
+                    // The middle of the canvas moved by the animation's offset in screen pixels
+                    // (no target here), in the game's square viewport, as in the game.
+                    const place = this._effekseerPreviewPoint({ ...animation, displayType: 2 }, previewCanvas, screenHeight);
+                    const view = this._effekseerPreviewViewport(place, previewCanvas);
+                    const placeEffect = () => previewGL.viewport(view.x, view.y, view.side, view.side);
+                    previewEffekseerContext.setProjectionMatrix(ReactorBattleData.effekseerProjection(view.side, view.side, screenHeight, previewCanvas.height / screenHeight));
 
                     previewEffekseerContext.setCameraMatrix([
                         1, 0, 0, 0,
@@ -5839,11 +5914,6 @@ class DatabaseAnimationEditor {
                         0, 0, -10, 1
                     ]);
 
-                    // The middle of the canvas moved by the animation's offset in screen pixels
-                    // (no target here), through the viewport as in the game.
-                    const place = this._effekseerPreviewPoint({ ...animation, displayType: 2 }, previewCanvas, screenHeight);
-                    const placeEffect = () => previewGL.viewport(Math.round(place.x - previewCanvas.width / 2),
-                        Math.round(previewCanvas.height / 2 - place.y), previewCanvas.width, previewCanvas.height);
                     placeEffect();
 
                     // Draw (an HDR effect through its light buffer, screened over the backdrop)

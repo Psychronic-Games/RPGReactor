@@ -51,7 +51,7 @@ function fakeGl() {
         getAttribLocation: () => 0, getUniformLocation: () => 0,
         createTexture: () => ({ id: ++id }), useProgram() {},
         enableVertexAttribArray() {}, vertexAttribPointer() {}, activeTexture() {},
-        bindTexture() {}, texParameteri() {}, uniform1i() {},
+        bindTexture() {}, texParameteri() {}, uniform1i() {}, uniform4f() {},
         pixelStorei: (key, value) => calls.push(['flip', key, value]),
         disable: value => calls.push(['disable', value]),
         enable: value => calls.push(['enable', value]), blendFunc() {},
@@ -214,8 +214,8 @@ test('all Effekseer surfaces use authored X rotation and aspect-neutral positive
     // The previews draw through the game's own projection (aspect-neutral, positive Y: ReactorBattleData.effekseerProjection).
     assert.match(modal, /ReactorBattleData\.effekseerProjection\(fxCanvas\.width, fxCanvas\.height,/);
     assert.match(event, /ReactorBattleData\.effekseerProjection\(canvas\.width, canvas\.height,/);
-    assert.match(database, /ReactorBattleData\.effekseerProjection\(previewCanvas\.width, previewCanvas\.height,/);
-    assert.match(database, /ReactorBattleData\.effekseerProjection\(canvas\.width, canvas\.height,/);
+    // The animation editor's two previews draw in the game's square viewport (_effekseerPreviewViewport).
+    assert.equal((database.match(/ReactorBattleData\.effekseerProjection\(view\.side, view\.side,/g) || []).length, 2);
     assert.match(forge, /setProjectionMatrix\(\[1, 0, 0, 0, 0, 1,/);
     // The game's overlay draws through the shared projection: positive Y, the same pixels on both axes.
     assert.match(sprites, /ReactorBattleData\.effekseerProjection\(side, side, height, 1, mirror\)/);
