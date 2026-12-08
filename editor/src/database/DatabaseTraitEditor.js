@@ -262,9 +262,19 @@ class DatabaseTraitEditor {
      * a blank name is left out without renumbering the ones after it.
      */
     _typeOptions(types, code, trait) {
-        return (types || []).map((type, id) => ({ type, id })).filter(entry => entry.id > 0 && entry.type).map(entry =>
+        const listed = (types || []).map((type, id) => ({ type, id })).filter(entry => entry.id > 0 && entry.type);
+        return this._missingOption(code, trait, listed.some(entry => entry.id === trait.dataId)) + listed.map(entry =>
             `<option value="${entry.id}" ${trait.code === code && trait.dataId === entry.id ? 'selected' : ''}>${rrEscapeHtml(entry.type)}</option>`
         ).join('');
+    }
+
+    /**
+     * The choice for a trait whose state, skill or type is no longer in the list ("#12 (Missing)"), selected:
+     * with no choice for it the list showed its first entry, and any change to the row saved that one.
+     */
+    _missingOption(code, trait, found) {
+        if (trait.code !== code || found || !(trait.dataId > 0)) return '';
+        return `<option value="${trait.dataId}" selected>#${trait.dataId} (${this._t('Missing')})</option>`;
     }
 
     _paramOptions(code, trait) {
@@ -275,14 +285,14 @@ class DatabaseTraitEditor {
 
     _stateOptions(code, trait) {
         const states = this.databaseManager.getStates() || [];
-        return states.filter(s => s && s.id > 0).map(state =>
+        return this._missingOption(code, trait, states.some(s => s && s.id === trait.dataId)) + states.filter(s => s && s.id > 0).map(state =>
             `<option value="${state.id}" ${trait.code === code && trait.dataId === state.id ? 'selected' : ''}>${rrEscapeHtml(state.name)}</option>`
         ).join('');
     }
 
     _skillOptions(code, trait) {
         const skills = this.databaseManager.getSkills() || [];
-        return skills.filter(s => s && s.id > 0).map(skill =>
+        return this._missingOption(code, trait, skills.some(s => s && s.id === trait.dataId)) + skills.filter(s => s && s.id > 0).map(skill =>
             `<option value="${skill.id}" ${trait.code === code && trait.dataId === skill.id ? 'selected' : ''}>${rrEscapeHtml(skill.name)}</option>`
         ).join('');
     }
@@ -295,25 +305,25 @@ class DatabaseTraitEditor {
             this._rowHTML(trait, {
                 code: 11, label: this._t('Element Rate'),
                 control: this._selectHTML('element-select', 11, elementOptions(11)),
-                value: this._numberHTML('rate-value', 11, trait.code === 11 ? Math.round(trait.value * 100) : 100),
+                value: this._numberHTML('rate-value', 11, trait.code === 11 ? Math.round(trait.value * 10000) / 100 : 100),
                 unit: '%'
             }),
             this._rowHTML(trait, {
                 code: 12, label: this._t('Debuff Rate'),
                 control: this._selectHTML('debuff-select', 12, this._paramOptions(12, trait)),
-                value: this._numberHTML('rate-value', 12, trait.code === 12 ? Math.round(trait.value * 100) : 100),
+                value: this._numberHTML('rate-value', 12, trait.code === 12 ? Math.round(trait.value * 10000) / 100 : 100),
                 unit: '%'
             }),
             this._rowHTML(trait, {
                 code: 15, label: this._t('Buff Rate'),
                 control: this._selectHTML('buff-select', 15, this._paramOptions(15, trait)),
-                value: this._numberHTML('rate-value', 15, trait.code === 15 ? Math.round(trait.value * 100) : 100),
+                value: this._numberHTML('rate-value', 15, trait.code === 15 ? Math.round(trait.value * 10000) / 100 : 100),
                 unit: '%'
             }),
             this._rowHTML(trait, {
                 code: 13, label: this._t('State Rate'),
                 control: this._selectHTML('state-select', 13, this._stateOptions(13, trait)),
-                value: this._numberHTML('rate-value', 13, trait.code === 13 ? Math.round(trait.value * 100) : 100),
+                value: this._numberHTML('rate-value', 13, trait.code === 13 ? Math.round(trait.value * 10000) / 100 : 100),
                 unit: '%'
             }),
             this._rowHTML(trait, {
@@ -344,20 +354,20 @@ class DatabaseTraitEditor {
             this._rowHTML(trait, {
                 code: 21, label: this._t('Parameter'),
                 control: this._selectHTML('param-select', 21, this._paramOptions(21, trait)),
-                value: this._numberHTML('rate-value', 21, trait.code === 21 ? Math.round(trait.value * 100) : 100),
+                value: this._numberHTML('rate-value', 21, trait.code === 21 ? Math.round(trait.value * 10000) / 100 : 100),
                 unit: '%'
             }),
             this._rowHTML(trait, {
                 code: 22, label: this._t('Ex-Parameter'),
                 control: this._selectHTML('exparam-select', 22, exParams),
                 prefix: '+',
-                value: this._numberHTML('rate-value', 22, trait.code === 22 ? Math.round(trait.value * 100) : 0, 'step="0.01"'),
+                value: this._numberHTML('rate-value', 22, trait.code === 22 ? Math.round(trait.value * 10000) / 100 : 0, 'step="0.01"'),
                 unit: '%'
             }),
             this._rowHTML(trait, {
                 code: 23, label: this._t('Sp-Parameter'),
                 control: this._selectHTML('spparam-select', 23, spParams),
-                value: this._numberHTML('rate-value', 23, trait.code === 23 ? Math.round(trait.value * 100) : 100),
+                value: this._numberHTML('rate-value', 23, trait.code === 23 ? Math.round(trait.value * 10000) / 100 : 100),
                 unit: '%'
             })
         ].join('');
@@ -380,7 +390,7 @@ class DatabaseTraitEditor {
                 code: 32, label: this._t('Attack State'),
                 control: this._selectHTML('state-select', 32, this._stateOptions(32, trait)),
                 prefix: '+',
-                value: this._numberHTML('rate-value', 32, trait.code === 32 ? Math.round(trait.value * 100) : 100),
+                value: this._numberHTML('rate-value', 32, trait.code === 32 ? Math.round(trait.value * 10000) / 100 : 100),
                 unit: '%'
             }),
             this._rowHTML(trait, {
@@ -490,7 +500,7 @@ class DatabaseTraitEditor {
         container.innerHTML = [
             this._rowHTML(trait, {
                 code: 61, label: this._t('Action Times+'),
-                value: this._numberHTML('times-value', 61, trait.code === 61 ? Math.round(trait.value * 100) : 0, 'step="0.01"'),
+                value: this._numberHTML('times-value', 61, trait.code === 61 ? Math.round(trait.value * 10000) / 100 : 0, 'step="0.01"'),
                 unit: '%'
             }),
             this._rowHTML(trait, {
@@ -719,16 +729,24 @@ class DatabaseTraitEditor {
             return false;
         }
 
-        if (this.currentTraitIndex >= 0) {
-            // Update existing trait
-            this.currentEntry.traits[this.currentTraitIndex] = trait;
-        } else {
-            // Add new trait
-            if (!this.currentEntry.traits) {
-                this.currentEntry.traits = [];
+        const store = () => {
+            if (this.currentTraitIndex >= 0) {
+                // Update existing trait
+                this.currentEntry.traits[this.currentTraitIndex] = trait;
+            } else {
+                // Add new trait
+                if (!this.currentEntry.traits) {
+                    this.currentEntry.traits = [];
+                }
+                this.currentEntry.traits.push(trait);
             }
-            this.currentEntry.traits.push(trait);
-        }
+        };
+        // A Slot Type put on or changed can give this record, or every actor and vehicle of this class,
+        // other slots: their starting equipment (kept by slot position) moves with them in the same edit.
+        const slots = typeof RREquipSlots !== 'undefined' ? RREquipSlots : null, data = this.databaseManager?.data;
+        const slotType = trait.code === 55 || this.currentEntry.traits?.[this.currentTraitIndex]?.code === 55;
+        if (slotType && slots?.changeSlots && data) slots.changeSlots(data, store);
+        else store();
 
         this._saveCollapseSe(this.currentEntry);
 

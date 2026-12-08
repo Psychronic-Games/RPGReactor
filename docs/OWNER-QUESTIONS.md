@@ -10,7 +10,7 @@ None open.
 
 ## B. Decisions (recommendation in bold)
 
-None open.
+1. The saving audit's eight decisions (two machines on one project, editor autosave and backups, where a game's saves live, autosave at map borders, newer NW.js builds, the Steam overlay, editor plugin trust, the default build folder): each with a recommendation in [AUDIT-2026-12-06-SAVING.md](AUDIT-2026-12-06-SAVING.md#the-decisions). Answer by number there, e.g. "saving: all as recommended except 3".
 
 ## C. Only the owner can do these
 

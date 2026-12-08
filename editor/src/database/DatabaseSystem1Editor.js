@@ -118,6 +118,7 @@ class DatabaseSystem1Editor {
             });
 
             this.wireBattles(container, system);
+            DatabaseSystem1Editor.wireBoundNotes(container, this.parentEditor);
 
             // Music rows
             const musicRows = container.querySelectorAll('.music-row');
@@ -437,26 +438,33 @@ class DatabaseSystem1Editor {
         // reachable here, so img/titles2, which every new project is given,
         // had no way in. The layers are named the way the troop editor names
         // its battleback layers.
+        // A title screen handed to a User Interface keeps the pictures and the title it was built with: the game
+        // never opens Scene_Title, so nothing on this card reaches it. The card says so and its controls stand down.
+        const titleBound = DatabaseSystem1Editor.boundInterface(system, this.databaseManager.data?.userInterfaces, 'title');
+        const titleOff = titleBound ? ' disabled' : '';
         const titleLayerRow = (layer, label, value) => `
             <div class="form-row" style="display: flex; align-items: center; gap: 6px;${layer === 1 ? '' : ' margin-top: 6px;'}">
                 <label class="database-field-label" style="min-width: 84px;">${label}</label>
                 <input type="text" class="database-field-value" style="flex: 1; min-width: 0;" value="${rrEscapeHtml(value)}" readonly>
-                <button class="title-image-picker-btn rr-btn-chip" data-title-layer="${layer}">${tt('Choose Image')}</button>
+                <button class="title-image-picker-btn rr-btn-chip" data-title-layer="${layer}"${titleOff}>${tt('Choose Image')}</button>
             </div>`;
         const titleScreen = `
+            ${titleBound ? DatabaseSystem1Editor.boundNote('title', titleBound) : ''}
+            <div class="system-title-controls"${titleBound ? ' style="opacity: 0.5;"' : ''}>
             ${titleLayerRow(1, tt('Lower Layer:'), system.title1Name || '')}
             ${titleLayerRow(2, tt('Upper Layer:'), system.title2Name || '')}
             <div class="system-title-preview" style="margin-top: 8px; position: relative; width: 100%; border: 1px solid var(--color-border); border-radius: 3px; background-color: var(--color-bg-deep); overflow: hidden;"></div>
             <div class="form-row" style="margin-top: 8px;">
                 <label style="display: flex; align-items: center; gap: 8px; color: var(--color-text); cursor: pointer;">
-                    <input type="checkbox" class="system-checkbox" ${system.optDrawTitle ? 'checked' : ''} data-field="optDrawTitle">
+                    <input type="checkbox" class="system-checkbox" ${system.optDrawTitle ? 'checked' : ''} data-field="optDrawTitle"${titleOff}>
                     ${tt('Draw Game Title')}
                 </label>
             </div>
             <div class="form-row" style="margin-top: 8px;">
-                <button class="database-button" style="padding: 6px 12px; background: var(--color-bg-panel); color: var(--color-text-strong); border: 1px solid var(--color-text-dim); border-radius: 4px; cursor: pointer;">
+                <button class="database-button" style="padding: 6px 12px; background: var(--color-bg-panel); color: var(--color-text-strong); border: 1px solid var(--color-text-dim); border-radius: 4px; cursor: pointer;"${titleOff}>
                     ${tt('Command Window Settings')}
                 </button>
+            </div>
             </div>
         `;
         const titleScreenSection = this.keyedSection('title-screen', tt('Title Screen'), titleScreen);
@@ -904,6 +912,66 @@ class DatabaseSystem1Editor {
         }).catch(() => {});
     }
 
+    /** The System.json field that hands a stock scene to a User Interfaces record, and the line that says so. */
+    static get BOUND_SCENES() {
+        return {
+            title: { field: 'reactorTitleInterfaceId', line: 'The title screen is the interface "{name}". Edit it in User Interfaces.' },
+            menu: { field: 'reactorMenuInterfaceId', line: 'The main menu is the interface "{name}". Edit it in User Interfaces.' }
+        };
+    }
+
+    /**
+     * The User Interfaces record the game shows in place of the title screen
+     * ('title') or the main menu ('menu'), or null while the stock scene
+     * stands. Decided as the game decides it (runtime/reactor_ui.js,
+     * ReactorUI.replacementId): the record System names exists, is a full
+     * screen and is marked for that use. `interfaces` is the Database's list,
+     * each record at its own id.
+     */
+    static boundInterface(system, interfaces, role) {
+        const scene = DatabaseSystem1Editor.BOUND_SCENES[role];
+        const id = scene && system ? Math.max(0, Math.floor(Number(system[scene.field]) || 0)) : 0;
+        const raw = id > 0 && Array.isArray(interfaces) ? interfaces[id] : null;
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw) || Math.floor(Number(raw.id) || 0) !== id) return null;
+        const mode = raw.mode === 'fight' ? 'tactical' : raw.mode;
+        if (['overlay', 'battle', 'tactical', 'action', 'firstPerson', 'flight', 'victory'].includes(mode)) return null;
+        const roles = Array.isArray(raw.roles) ? raw.roles : raw.stock ? [raw.stock] : [];
+        return roles.includes(role) ? raw : null;
+    }
+
+    /** The name a bound interface is called by in its line: its own, or its number while it has none. */
+    static boundName(record) {
+        return String(record.name || '').trim() || '#' + record.id;
+    }
+
+    /** "The title screen is the interface "X". Edit it in User Interfaces.", as plain text (a tooltip). */
+    static boundLine(role, record) {
+        const line = DatabaseSystem1Editor.BOUND_SCENES[role].line;
+        const text = typeof window !== 'undefined' && window.I18n ? window.I18n.tText(line) : line;
+        return text.replace('{name}', DatabaseSystem1Editor.boundName(record));
+    }
+
+    /** The same line for a card, the interface's name a link that opens it in User Interfaces (`wireBoundNotes`). */
+    static boundNote(role, record, style = '') {
+        const line = DatabaseSystem1Editor.BOUND_SCENES[role].line;
+        const text = typeof window !== 'undefined' && window.I18n ? window.I18n.tText(line) : line;
+        const link = `<button type="button" class="rr-workshop-link" data-open-interface="${Number(record.id)}">${rrEscapeHtml(DatabaseSystem1Editor.boundName(record))}</button>`;
+        return `<div class="rr-battle-help system-bound-note" style="margin: 0 0 8px;${style}">${rrEscapeHtml(text).replace('{name}', link)}</div>`;
+    }
+
+    /** The names in those lines open their record: `editor` is the Database (DatabaseEditorUI). */
+    static wireBoundNotes(container, editor) {
+        container.querySelectorAll?.('[data-open-interface]').forEach(link => {
+            link.addEventListener('click', () => { editor?.openDatabase?.('userInterfaces', { select: Number(link.dataset.openInterface) }); });
+        });
+    }
+
+    /** Whether Database > Reactor Features has On-Map Battles off: the game then fights every battle on the battle screen (runtime/reactor_fight.js, F.mapBattlesOn). */
+    static mapBattlesOff(system) {
+        const features = typeof window !== 'undefined' ? window.ReactorFeatures : null;
+        return !!features && !features.on('mapBattles', system);
+    }
+
     /**
      * The Battles card: the game's battle mode and what each kind of battle
      * needs, on one label | field grid. The Classic rows are the battle
@@ -928,13 +996,17 @@ class DatabaseSystem1Editor {
         const options = (pairs, current) => pairs.map(([value, source]) =>
             `<option value="${value}"${String(value) === String(current) ? ' selected' : ''}${word(source)}</option>`).join('');
         const hasMap = typeof window !== 'undefined' && !!window.reactor?.eventManager?.currentMap;
+        // With On-Map Battles off in Reactor Features the game fights every battle on the battle screen, whatever
+        // is chosen here: the choice stands down and says why (`lockMapBattleRows` does the same for the on-map rows).
+        const mapOff = E.mapBattlesOff(system);
         const section = this.keyedSection('battles', tt('Battles'), `
             <div class="system-battle-mode-grid">
-                <label for="system-battle-mode"${lit('Battle mode')}</label>
-                <select id="system-battle-mode" class="database-field-value system-battle-mode">
+                <label for="system-battle-mode"${mapOff ? ' style="opacity: 0.5;"' : ''}${lit('Battle mode')}</label>
+                <select id="system-battle-mode" class="database-field-value system-battle-mode"${mapOff ? ' disabled style="opacity: 0.5;"' : ''}>
                     ${options([['classic', 'Classic'], ['tactical', 'Tactical'], ['action', 'Action'], ['firstPerson', 'First Person']], mode)}
                 </select>
-                <div class="system-battle-mode-hint"${lit('Classic is the separate battle screen; Tactical, Action and First Person fight on the map.')}</div>
+                <div class="system-battle-mode-hint"${lit(mapOff ? 'On-map battles are off in Reactor Features, so every battle is fought on the battle screen.'
+                    : 'Classic is the separate battle screen; Tactical, Action and First Person fight on the map.')}</div>
                 <div class="system-battle-group"${keyed('db.battles.classic')}</div>
                 <label for="system-battle-screen"${keyed('db.battles.screen')}</label>
                 <select id="system-battle-screen" class="database-field-value system-battle-screen">
@@ -954,14 +1026,19 @@ class DatabaseSystem1Editor {
                 <select id="system-battle-view" class="database-field-value system-battle-view" data-tactical${tactical}>
                     ${options([['isometric', 'Isometric'], ['map', "The map's own camera"]], battle.view === 'map' ? 'map' : 'isometric')}
                 </select>
-                <label for="system-battle-cinematic" data-tactical${tactical}${lit('Cinematic camera')}</label>
-                <select id="system-battle-cinematic" class="database-field-value system-battle-cinematic" data-tactical${tactical}>
+                <label for="system-battle-cinematic" data-cinematic${lit('Cinematic camera')}</label>
+                <select id="system-battle-cinematic" class="database-field-value system-battle-cinematic" data-cinematic>
                     ${options([['off', 'Off'], ['some', 'Some actions'], ['every', 'Every action']], ['off', 'every'].includes(battle.cinematic?.level) ? battle.cinematic.level : 'some')}
                 </select>
-                <span data-tactical${tactical}></span>
-                <label class="system-battle-check" data-tactical${tactical}>
+                <span data-cinematic></span>
+                <label class="system-battle-check" data-cinematic>
                     <input type="checkbox" class="system-battle-slowmo" ${battle.cinematic?.slowMotion !== false ? 'checked' : ''}>
                     <span${lit('Slow motion on kills')}</span>
+                </label>
+                <span data-cinematic></span>
+                <label class="system-battle-check" data-cinematic>
+                    <input type="checkbox" class="system-battle-cineskip" ${battle.cinematic?.skip !== false ? 'checked' : ''}>
+                    <span${lit('Cinematics can be skipped')}</span>
                 </label>
                 <label for="system-battle-pace" data-tactical${tactical}${keyed('db.battles.pace')}</label>
                 <select id="system-battle-pace" class="database-field-value system-battle-pace" data-tactical${tactical}>
@@ -995,6 +1072,11 @@ class DatabaseSystem1Editor {
                     <input type="checkbox" class="system-battle-facing" ${battle.chooseFacing !== false ? 'checked' : ''}>
                     <span${keyed('db.battles.chooseFacing')}</span>
                 </label>
+                <span data-tactical${tactical}></span>
+                <label class="system-battle-check" data-tactical${tactical}>
+                    <input type="checkbox" class="system-battle-hints" ${battle.hints !== false ? 'checked' : ''}>
+                    <span${lit('Show control hints')}</span>
+                </label>
                 <div class="system-battle-group" data-on-map${onMap}${lit('Battles on the Map')}</div>
                 <span data-on-map${onMap}></span>
                 <label class="system-battle-check" data-on-map${onMap}>
@@ -1025,7 +1107,7 @@ class DatabaseSystem1Editor {
             touched();
         });
         for (const selector of ['.system-battle-mode', '.system-battle-turns', '.system-battle-view', '.system-battle-cinematic', '.system-battle-slowmo', '.system-battle-pace', '.system-battle-revive',
-            '.system-battle-height-levels', '.system-battle-height-most', '.system-battle-flank-side', '.system-battle-flank-back', '.system-battle-facing']) {
+            '.system-battle-height-levels', '.system-battle-height-most', '.system-battle-flank-side', '.system-battle-flank-back', '.system-battle-facing', '.system-battle-cineskip', '.system-battle-hints']) {
             find(selector)?.addEventListener('change', () => {
                 this.writeBattleMode(container, system);
                 if (selector === '.system-battle-mode') this.refreshBattleRows(container);
@@ -1033,7 +1115,25 @@ class DatabaseSystem1Editor {
         }
         find('.system-battle-setup')?.addEventListener('click', () => { this.saveAndOpenBattleSetup(); });
         this._battleCard = container;
+        this.lockMapBattleRows(container, system);
         this.scanMapModes();
+    }
+
+    /**
+     * With On-Map Battles off in Reactor Features, the rows only a battle on
+     * the map reads (Tactical's and the on-map ones) are greyed and their
+     * controls disabled, like the mode choice above them: they stay readable
+     * where a map or a command still names a mode, and change nothing.
+     */
+    // (The cinematic camera's three rows are marked `data-cinematic`, not `data-tactical`: a Battle Room on
+    // Cinematic Cuts reads them too, so they show and stay usable whatever modes the game uses.)
+    lockMapBattleRows(container, system) {
+        if (!DatabaseSystem1Editor.mapBattlesOff(system)) return;
+        container.querySelectorAll('.system-battle-mode-grid [data-tactical], .system-battle-mode-grid [data-on-map]').forEach(row => {
+            row.style.opacity = '0.5';
+            const controls = row.matches('select, input') ? [row] : Array.from(row.querySelectorAll('select, input'));
+            for (const control of controls) control.disabled = true;
+        });
     }
 
     /** A value as text with its keys in one order at every depth: two values that say the same read the same. */
@@ -1087,7 +1187,8 @@ class DatabaseSystem1Editor {
         // The cinematic camera for battles on the map: stored only where it differs from Some / slow motion on / skippable.
         const level = container.querySelector('.system-battle-cinematic')?.value || 'some';
         const slowMotion = container.querySelector('.system-battle-slowmo')?.checked !== false;
-        const skip = system.reactorBattle?.cinematic?.skip !== false;
+        const skipBox = container.querySelector('.system-battle-cineskip');
+        const skip = skipBox ? skipBox.checked !== false : system.reactorBattle?.cinematic?.skip !== false;
         const cinematic = level === 'some' && slowMotion && skip ? null
             : Object.assign({ level, slowMotion }, skip ? {} : { skip: false });
         // The tactical view: stored only when battles keep the map's own camera (isometric is the default).
@@ -1110,7 +1211,10 @@ class DatabaseSystem1Editor {
         const chooseFacing = container.querySelector('.system-battle-facing')?.checked !== false;
         // Those who fell in a battle won on the map get up unless the game keeps them down.
         const revive = container.querySelector('.system-battle-revive')?.checked !== false;
-        // The card owns mode, turns, view, cinematic, pace, heightReach, flank, chooseFacing and reviveAfterBattle; whatever else is there (terms, a stored partySize, hand-written keys) is kept.
+        // The control hints of a battle on the map show until the project turns them off for every player (the game reads `hints === false`).
+        const hintsBox = container.querySelector('.system-battle-hints');
+        const hints = hintsBox ? hintsBox.checked !== false : system.reactorBattle?.hints !== false;
+        // The card owns mode, turns, view, cinematic, pace, heightReach, flank, chooseFacing, hints and reviveAfterBattle; whatever else is there (terms, a stored partySize, hand-written keys) is kept.
         const battle = Object.assign({}, system.reactorBattle || {}, { mode, turns });
         if (view) battle.view = view; else delete battle.view;
         if (cinematic) battle.cinematic = cinematic; else delete battle.cinematic;
@@ -1119,6 +1223,7 @@ class DatabaseSystem1Editor {
         if (ownFlank) battle.flank = { side: flank.side / 100, back: flank.back / 100 }; else delete battle.flank;
         if (chooseFacing) delete battle.chooseFacing; else battle.chooseFacing = false;
         if (revive) delete battle.reviveAfterBattle; else battle.reviveAfterBattle = false;
+        if (hints) delete battle.hints; else battle.hints = false;
         const plain = mode === 'classic' && turns === 'team' && Object.keys(battle).every(key => key === 'mode' || key === 'turns');
         if (plain) delete system.reactorBattle; else system.reactorBattle = battle;
         this.settleBattle(system, found);

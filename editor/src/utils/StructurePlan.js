@@ -336,11 +336,37 @@
     function placeEffects(mapData, group, wanted) {
         if (!mapData) return [];
         const sidecar = mapData.reactor3d || (mapData.reactor3d = { version: 1 });
+        // The numbers its models and screens had: laid again they keep them, so a command that names one still finds it.
+        const mine = list => (Array.isArray(list) ? list : []).filter(row => row && Number(row.structure) === group);
+        const had = { props: mine(sidecar.props), surfaces: mine(sidecar.mediaSurfaces) };
         sidecar.mediaSurfaces = (Array.isArray(sidecar.mediaSurfaces) ? sidecar.mediaSurfaces : []).filter(row => !(row && row.structure === group));
         sidecar.lights = (Array.isArray(sidecar.lights) ? sidecar.lights : []).filter(light => !ownsLight(light, group));
         if (Array.isArray(sidecar.props)) sidecar.props = sidecar.props.filter(prop => !(prop && Number(prop.structure) === group));
         if (Array.isArray(sidecar.water)) sidecar.water = sidecar.water.filter(sheet => !(sheet && Number(sheet.structure) === group));
-        return addEffects(mapData, wanted, group);
+        return addEffects(mapData, wanted, group, had);
+    }
+
+    /**
+     * The numbers a building's rows had before it was laid again, handed back in the plan's order: `take(key)`
+     * gives the first number not yet taken whose row had that key (a piece's kind, a model's name), or 0. The
+     * order alone would swap two doors when a turned plan lists its walls differently; the key keeps each kind's own.
+     */
+    function idsToKeep(rows, keyOf) {
+        const byKey = new Map();
+        for (const row of (rows || []).slice().sort((a, b) => Number(a.id) - Number(b.id))) {
+            if (!(Number(row && row.id) > 0)) continue;
+            const key = keyOf(row);
+            if (!byKey.has(key)) byKey.set(key, []);
+            byKey.get(key).push(Number(row.id));
+        }
+        return { most: (rows || []).reduce((m, row) => Math.max(m, Number(row && row.id) || 0), 0), take: key => { const list = byKey.get(key); return list && list.length ? list.shift() : 0; } };
+    }
+
+    /** Pieces just built (numbered from above every other piece) given the numbers the same building's pieces had. */
+    function keepPieceIds(built, had) {
+        const ids = idsToKeep(had, piece => piece.kind);
+        for (const piece of built) { const id = ids.take(piece.kind); if (id) piece.id = id; }
+        return built;
     }
 
     /**
@@ -349,7 +375,7 @@
      * building's), plain when placed by hand. Animations come back as event
      * requests for `placeEvents`.
      */
-    function addEffects(mapData, wanted, group) {
+    function addEffects(mapData, wanted, group, had = null) {
         if (!mapData) return [];
         const sidecar = mapData.reactor3d || (mapData.reactor3d = { version: 1 });
         const tag = group ? 'structure:' + group : '';
@@ -358,21 +384,23 @@
         const props = Array.isArray(sidecar.props) ? sidecar.props : [];
         const water = Array.isArray(sidecar.water) ? sidecar.water : [];
         const events = [];
-        let nextProp = props.reduce((m, row) => Math.max(m, Number(row && row.id) || 0), 0) + 1;
-        let nextSurface = surfaces.reduce((m, row) => Math.max(m, Number(row && row.id) || 0), 0) + 1;
+        // (`had`: the rows a building laid again had; theirs are kept, and a new row is numbered above them all.)
+        const hadProps = idsToKeep(had && had.props, row => String(row.name || '')), hadSurfaces = idsToKeep(had && had.surfaces, () => '');
+        let nextProp = Math.max(hadProps.most, props.reduce((m, row) => Math.max(m, Number(row && row.id) || 0), 0)) + 1;
+        let nextSurface = Math.max(hadSurfaces.most, surfaces.reduce((m, row) => Math.max(m, Number(row && row.id) || 0), 0)) + 1;
         let nextLight = lights.length + 1;
         for (const fx of wanted) {
             const [x, y] = fx.at;
             if (x < 0 || y < 0 || x >= mapData.width || y >= mapData.height) continue;
             const z = Number(fx.z) || 0;
             if (fx.type === 'mapSurface') {
-                const row = Object.assign(JSON.parse(JSON.stringify(fx.row)), { id: nextSurface++, x: Number(fx.row.x) + fx.shift[0], y: Number(fx.row.y) + fx.shift[1] });
+                const row = Object.assign(JSON.parse(JSON.stringify(fx.row)), { id: hadSurfaces.take('') || nextSurface++, x: Number(fx.row.x) + fx.shift[0], y: Number(fx.row.y) + fx.shift[1] });
                 if (group) row.structure = group; else delete row.structure;
                 surfaces.push(row);
                 continue;
             }
             if (fx.type === 'mapProp') {
-                const row = Object.assign(JSON.parse(JSON.stringify(fx.row)), { id: nextProp++, x: Number(fx.row.x) + fx.shift[0], y: Number(fx.row.y) + fx.shift[1] });
+                const row = Object.assign(JSON.parse(JSON.stringify(fx.row)), { id: hadProps.take(String(fx.row.name || '')) || nextProp++, x: Number(fx.row.x) + fx.shift[0], y: Number(fx.row.y) + fx.shift[1] });
                 if (group) row.structure = group; else delete row.structure;
                 props.push(row);
                 continue;
@@ -396,7 +424,7 @@
             if (fx.type === 'screen') {
                 const [dx, dy] = DIRS[fx.facing] || DIRS.south;
                 const w = Number(fx.width) > 0 ? Number(fx.width) : 4, h = Number(fx.height) > 0 ? Number(fx.height) : 2.25;
-                const row = { id: nextSurface++, target: 'map', movie: String(fx.media || ''), x: x + 0.5 + dx * 0.52, y: y + 0.5 + dy * 0.52, z,
+                const row = { id: hadSurfaces.take('') || nextSurface++, target: 'map', movie: String(fx.media || ''), x: x + 0.5 + dx * 0.52, y: y + 0.5 + dy * 0.52, z,
                     width: Math.round(w * 48), height: Math.round(h * 48), rotationX: 0, rotationY: FACING_YAW[fx.facing] || 0, rotationZ: 0, scaleX: 1, scaleY: 1,
                     opacity: 255, loop: true, muted: fx.audio !== true, volume: 100, playbackRate: 1, layer: 3, depth: 0, cullingDistance: 0, scanlines: Number(fx.scanlines) || 0, wait: false };
                 if (group) row.structure = group;
@@ -432,6 +460,46 @@
             if (kept.length) sidecar[key] = kept; else delete sidecar[key];
         }
         return changed;
+    }
+
+    /**
+     * What the map's sidecar keeps for an event, by its number: its 3D models (`events`), its height (`eventZ`),
+     * its footprint set by hand (`eventSize`) and measured (`eventSizeAuto`), the page it is previewed on
+     * (`eventPreviews`). `eventRecords` reads them as `{ models, z, size, auto, preview }` (null when there are
+     * none); `setEventRecords` writes that back, and with null clears them: an event a building brings takes
+     * them from its template, and one it takes away leaves none for the next event given its number.
+     */
+    const EVENT_RECORDS = [['events', 'models'], ['eventZ', 'z'], ['eventSize', 'size'], ['eventSizeAuto', 'auto'], ['eventPreviews', 'preview']];
+    function eventRecords(mapData, id, names = null) {
+        const sidecar = mapData && mapData.reactor3d;
+        if (!sidecar || !id) return null;
+        const out = {};
+        for (const [field, name] of EVENT_RECORDS) {
+            const value = sidecar[field] && typeof sidecar[field] === 'object' ? sidecar[field][String(id)] : undefined;
+            if (value !== undefined && value !== null && (!names || names.includes(name))) out[name] = JSON.parse(JSON.stringify(value));
+        }
+        return Object.keys(out).length ? out : null;
+    }
+    function setEventRecords(mapData, id, records) {
+        if (!mapData || !id) return;
+        const E = root.RRMapElevation || null, key = String(id);
+        for (const [field, name] of EVENT_RECORDS) {
+            const value = records && records[name] !== undefined && records[name] !== null ? JSON.parse(JSON.stringify(records[name])) : null;
+            const has = !!(mapData.reactor3d && mapData.reactor3d[field] && typeof mapData.reactor3d[field] === 'object' && mapData.reactor3d[field][key] !== undefined);
+            if (value === null && !has) continue;
+            // The footprints have their own writers (they keep the map's mark of how footprints lie).
+            if (field === 'eventSize' && E && E.setEventSize) { E.setEventSize(mapData, id, Array.isArray(value) ? value : [1, 1]); continue; }
+            if (field === 'eventSizeAuto' && E && E.setEventSizeAuto) { E.setEventSizeAuto(mapData, id, Array.isArray(value) ? value : null); continue; }
+            const sidecar = mapData.reactor3d;
+            if (value !== null) {
+                const target = sidecar && typeof sidecar === 'object' ? sidecar : (mapData.reactor3d = { version: 1 });
+                if (!target[field] || typeof target[field] !== 'object') target[field] = {};
+                target[field][key] = value;
+            } else if (sidecar && sidecar[field] && typeof sidecar[field] === 'object') {
+                delete sidecar[field][key];
+                if (!Object.keys(sidecar[field]).length) delete sidecar[field];
+            }
+        }
     }
 
     const EVENT_TAG = /<structure:(\d+)>\s*<spot:([^>]+)>/;
@@ -470,6 +538,11 @@
             event = template && Array.isArray(template.pages) && template.pages.length
                 ? Object.assign(JSON.parse(JSON.stringify(template)), { id, x: entry.at[0], y: entry.at[1] })
                 : blankEvent(id, entry.at[0], entry.at[1]);
+            // What a captured person's template kept of its 3D records (its model, height and size) goes to the
+            // map's sidecar under the new number; whatever an earlier event of that number left there goes.
+            const kept = event.reactor3d && typeof event.reactor3d === 'object' ? event.reactor3d : null;
+            delete event.reactor3d;
+            setEventRecords(mapData, id, kept);
             if (entry.animation > 0 && !template) {
                 const page = event.pages[0];
                 page.trigger = 4; page.through = true; page.priorityType = 0;
@@ -483,7 +556,7 @@
             placed.push(event);
         }
         // Spots the plan no longer names: their events go.
-        for (const stale of byKey.values()) { const at = mapData.events.indexOf(stale); if (at >= 0) mapData.events[at] = null; }
+        for (const stale of byKey.values()) { const at = mapData.events.indexOf(stale); if (at >= 0) { mapData.events[at] = null; setEventRecords(mapData, stale.id, null); } }
         return placed;
     }
 
@@ -492,7 +565,7 @@
         let removed = 0;
         mapData.events.forEach((event, index) => {
             const tag = event && typeof event.note === 'string' ? EVENT_TAG.exec(event.note) : null;
-            if (tag && Number(tag[1]) === group) { mapData.events[index] = null; removed++; }
+            if (tag && Number(tag[1]) === group) { mapData.events[index] = null; setEventRecords(mapData, event.id, null); removed++; }
         });
         return removed;
     }
@@ -1006,7 +1079,7 @@
         return { start, report, states: seen.size };
     }
 
-    const api = { shedRoof, SHED_ANGLE, doorPiece, doorOptions, windowRot, turnWater, growWater, PROP_TURN, build, buildOwn, spots, eventsOf, effectsOf, placeEffects, addEffects, removeGroupEffects, placeEvents, removeGroupEvents, eventTag, EVENT_TAG, transform, validate, entrance, doorCells, doorWall, sharedWall, isWallCell, isOuterWallCell, canWindow, buildingBoxes, DIRS };
+    const api = { shedRoof, SHED_ANGLE, doorPiece, doorOptions, windowRot, turnWater, growWater, PROP_TURN, build, buildOwn, spots, eventsOf, effectsOf, placeEffects, addEffects, keepPieceIds, removeGroupEffects, placeEvents, removeGroupEvents, eventRecords, setEventRecords, eventTag, EVENT_TAG, transform, validate, entrance, doorCells, doorWall, sharedWall, isWallCell, isOuterWallCell, canWindow, buildingBoxes, DIRS };
     root.RRStructurePlan = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : window);

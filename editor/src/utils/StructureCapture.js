@@ -169,6 +169,15 @@
                 // The tag a stamp puts on a building's people is the stamp's to give, not the template's.
                 copy.note = String(copy.note || '').replace(/<structure:\d+>\s*<spot:[^>]+>/g, '').trim();
                 delete copy.id; delete copy.x; delete copy.y;
+                // Its 3D model, height and footprint are the map's records, not the event's: they go with the
+                // template (`reactor3d`), and a stamp writes them back for the event it makes (RRStructurePlan.placeEvents).
+                const models = sidecar.events && sidecar.events[String(event.id)], lift = Number(sidecar.eventZ && sidecar.eventZ[String(event.id)]);
+                const size = E.eventSizeEntry ? E.eventSizeEntry(map, event.id) : (sidecar.eventSize && sidecar.eventSize[String(event.id)]);
+                const kept = {};
+                if (models && typeof models === 'object' && Object.keys(models).length) kept.models = JSON.parse(JSON.stringify(models));
+                if (Number.isFinite(lift) && lift !== 0) kept.z = lift;
+                if (Array.isArray(size)) kept.size = size.slice(0, 2);
+                if (Object.keys(kept).length) copy.reactor3d = kept; else delete copy.reactor3d;
                 templates.push({ name: template, event: copy });
                 const direction = Number(event.pages && event.pages[0] && event.pages[0].image && event.pages[0].image.direction) || 2;
                 plan.events.push({ spot, name: event.name || spot, template, direction });

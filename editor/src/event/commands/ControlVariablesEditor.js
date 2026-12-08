@@ -347,7 +347,11 @@ class ControlVariablesEditor {
         start.value = this.startId;
         start.disabled = !enabled;
         start.setAttribute('aria-label', `${tt('Variable')} 1`);
-        start.addEventListener('input', event => {
+        // Typing is only read; the fields are put right when one is left. Rewriting on every key made
+        // "35" after a start of 20 come out as 205.
+        const typed = (event, set) => { const n = parseInt(event.target.value, 10); if (n >= 1) set(Math.min(9999, n)); };
+        start.addEventListener('input', event => typed(event, n => { this.startId = n; }));
+        start.addEventListener('change', event => {
             this.startId = Math.min(9999, Math.max(1, parseInt(event.target.value, 10) || 1));
             event.target.value = this.startId;
             if (this.endId < this.startId) {
@@ -365,7 +369,8 @@ class ControlVariablesEditor {
         end.value = this.endId;
         end.disabled = !enabled;
         end.setAttribute('aria-label', `${tt('Variable')} 2`);
-        end.addEventListener('input', event => {
+        end.addEventListener('input', event => typed(event, n => { this.endId = n; }));
+        end.addEventListener('change', event => {
             this.endId = Math.min(9999, Math.max(
                 this.startId,
                 parseInt(event.target.value, 10) || this.startId
@@ -1336,6 +1341,9 @@ class ControlVariablesEditor {
                 expression: this.advancedExpression
             });
         }
+        // Random takes its two numbers in either order, as the Random of Change Gold and Change Items
+        // does: the game reads them low then high, and with the larger first it always gave the first.
+        const random = this.operand === 2 && Number(this.param1) < Number(this.value);
         return {
             code: 122,
             indent: 0,
@@ -1344,8 +1352,8 @@ class ControlVariablesEditor {
                 endId,
                 this.operationType,
                 this.operand,
-                this.value,
-                this.param1,
+                random ? this.param1 : this.value,
+                random ? this.value : this.param1,
                 this.param2
             ]
         };

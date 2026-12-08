@@ -194,10 +194,17 @@
         return found;
     }
 
-    /** The events that have a Start Battle on Map command, in id order. */
+    /**
+     * The events that start a battle: those with a Start Battle on Map command, and those with Battle
+     * Processing, which starts the map's battle too where the map's mode is an on-map one. In id order.
+     */
     function starters(map) {
         const seen = new Set(), list = [];
         for (const found of commandsOf(map, 'StartMapBattle')) if (!seen.has(found.event)) { seen.add(found.event); list.push(found.event); }
+        for (const event of (map && map.events) || []) {
+            if (!event || seen.has(event)) continue;
+            if ((event.pages || []).some(page => ((page && page.list) || []).some(command => command && command.code === 301))) { seen.add(event); list.push(event); }
+        }
         return list.sort((a, b) => a.id - b.id);
     }
 
@@ -702,11 +709,15 @@
         });
     }
 
-    /** Whether a troop the Database has shows an enemy; true where the caller did not give the troops. */
+    /**
+     * Whether a troop the Database has shows an enemy from the start (an Appear Halfway member does not
+     * come to a battle on the map, so a troop of those alone starts none); true where the caller did not
+     * give the troops.
+     */
     function troopHasMember(lookups, id) {
         if (!Array.isArray(lookups.troops)) return true;
         const troop = recordOf(lookups.troops, id);
-        return !!troop && Array.isArray(troop.members) && troop.members.some(member => member && Number(member.enemyId) > 0);
+        return !!troop && Array.isArray(troop.members) && troop.members.some(member => member && Number(member.enemyId) > 0 && !member.hidden);
     }
 
     /**

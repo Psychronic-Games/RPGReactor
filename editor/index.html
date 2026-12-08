@@ -277,8 +277,8 @@
                                 <a class="external-link" href="https://store.steampowered.com/developer/psychronic" target="_blank" rel="noreferrer" data-i18n="about.steam">Steam - Psychronic Games</a>
                                 <a class="external-link" href="https://github.com/Psychronic-Games?tab=repositories" target="_blank" rel="noreferrer" data-i18n="about.github">GitHub - Other Projects</a>
                                 <a class="external-link" href="https://www.youtube.com/@PsychronicGames" target="_blank" rel="noreferrer" data-i18n="about.youtube">YouTube - Psychronic Games</a>
-                                <a class="external-link" href="https://www.youtube.com/@RarelyTypicalPlayers" target="_blank" rel="noreferrer" data-i18n="about.rarelyTypicalPlayers">YouTube - Rarely Typical Players Podcast</a>
-                                <a class="external-link" href="https://discord.gg/hXacc38PTw" target="_blank" rel="noreferrer" data-i18n="about.discord">Discord - Join The Community</a>
+                                <a class="external-link" href="https://www.youtube.com/@RarelyTypicalPlayers" target="_blank" rel="noreferrer" data-i18n="about.rarelyTypicalPlayers">RTP Podcast - Get Your Game Reviewed</a>
+                                <a class="external-link" href="https://discord.gg/hXacc38PTw" target="_blank" rel="noreferrer" data-i18n="about.discord">Psychronic Discord - Join The Community</a>
                                 <a class="external-link" href="https://rpgcatalyst.com" target="_blank" rel="noreferrer" data-i18n="about.catalyst">RPG Catalyst Forums</a>
                                 <a class="external-link" href="https://rpgreactor.org" target="_blank" rel="noreferrer" data-i18n="about.website">RPGReactor.org - Engine, Assets And Documentation</a>
                             </div>
@@ -795,7 +795,7 @@
                 <div class="rr-about-overview">
                     <img class="rr-about-logo" src="images/logo.png" alt="RPG Reactor" width="112" height="112" onerror="this.style.display='none'">
                     <div class="rr-about-summary">
-                        <h3 data-i18n="about.version">RPG Reactor v0.99.8.2</h3>
+                        <h3 data-i18n="about.version">RPG Reactor v0.99.8.3</h3>
                         <p data-i18n="about.description">An open-source, cross-platform RPG game engine built with NW.js, PixiJS v8, and Three.js</p>
                         <p class="rr-about-compatibility" data-i18n="about.compatibility">
                             Create amazing RPG games with a professional editor that runs on Windows, Mac, and Linux.
@@ -810,8 +810,8 @@
                         <a class="external-link" href="https://store.steampowered.com/developer/psychronic" target="_blank" rel="noreferrer" data-i18n="about.steam">Steam - Psychronic Games</a>
                         <a class="external-link" href="https://github.com/Psychronic-Games?tab=repositories" target="_blank" rel="noreferrer" data-i18n="about.github">GitHub - Other Projects</a>
                         <a class="external-link" href="https://www.youtube.com/@PsychronicGames" target="_blank" rel="noreferrer" data-i18n="about.youtube">YouTube - Psychronic Games</a>
-                        <a class="external-link" href="https://www.youtube.com/@RarelyTypicalPlayers" target="_blank" rel="noreferrer" data-i18n="about.rarelyTypicalPlayers">YouTube - Rarely Typical Players Podcast</a>
-                        <a class="external-link" href="https://discord.gg/hXacc38PTw" target="_blank" rel="noreferrer" data-i18n="about.discord">Discord - Join The Community</a>
+                        <a class="external-link" href="https://www.youtube.com/@RarelyTypicalPlayers" target="_blank" rel="noreferrer" data-i18n="about.rarelyTypicalPlayers">RTP Podcast - Get Your Game Reviewed</a>
+                        <a class="external-link" href="https://discord.gg/hXacc38PTw" target="_blank" rel="noreferrer" data-i18n="about.discord">Psychronic Discord - Join The Community</a>
                         <a class="external-link" href="https://rpgcatalyst.com" target="_blank" rel="noreferrer" data-i18n="about.catalyst">RPG Catalyst Forums</a>
                         <a class="external-link" href="https://rpgreactor.org" target="_blank" rel="noreferrer" data-i18n="about.website">RPGReactor.org - Engine, Assets And Documentation</a>
                     </div>
@@ -839,11 +839,18 @@
             </div>
             <div class="modal-body">
                 <!-- Audio Type Tabs -->
-                <div style="display: flex; gap: 4px; margin-bottom: 16px; border-bottom: 2px solid var(--color-border);">
-                    <button class="audio-tab active" data-type="bgm" data-i18n="audio.bgm">BGM (Music)</button>
-                    <button class="audio-tab" data-type="bgs" data-i18n="audio.bgs">BGS (Ambient)</button>
-                    <button class="audio-tab" data-type="me" data-i18n="audio.me">ME (Jingles)</button>
-                    <button class="audio-tab" data-type="se" data-i18n="audio.se">SE (Effects)</button>
+                <div class="rr-plugin-tabs rr-audio-tabs">
+                    <button type="button" class="audio-tab rr-plugin-tab active is-active" data-type="bgm" data-i18n="audio.bgm">BGM (Music)</button>
+                    <button type="button" class="audio-tab rr-plugin-tab" data-type="bgs" data-i18n="audio.bgs">BGS (Ambient)</button>
+                    <button type="button" class="audio-tab rr-plugin-tab" data-type="me" data-i18n="audio.me">ME (Jingles)</button>
+                    <button type="button" class="audio-tab rr-plugin-tab" data-type="se" data-i18n="audio.se">SE (Effects)</button>
+                    <span class="rr-audio-tabs-gap"></span>
+                    <!-- Typing here narrows the list below to the tracks whose names match. -->
+                    <div class="rr-db-sv-search rr-audio-search">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg>
+                        <input type="search" id="audio-track-search" spellcheck="false" autocomplete="off">
+                        <button type="button" class="rr-db-sv-search-clear" id="audio-track-search-clear" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+                    </div>
                 </div>
 
                 <!-- Player Info -->
@@ -970,9 +977,12 @@
     <script src="src/utils/JsonFiles.js"></script>
     <script src="src/utils/EncryptedAssets.js"></script>
     <script src="src/utils/AssetFiles.js"></script>
+    <script src="src/utils/ModelFolders.js"></script>
     <script src="src/utils/IconCodes.js"></script>
     <script src="src/utils/MessageBoxes.js"></script>
     <script src="src/utils/TextCodes.js"></script>
+    <script src="src/utils/SurfaceRebake.js"></script>
+    <script src="src/utils/MeshRepair.js"></script>
     <script src="src/utils/GlbOptimizer.js"></script>
     <script src="src/utils/TextureCompressor.js"></script>
     <script src="src/utils/Windowskin.js"></script>

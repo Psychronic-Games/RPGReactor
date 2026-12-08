@@ -30,5 +30,5 @@ test('data files are written readable and compact: a record a line, the way RPG 
     assert.equal(J.stringify(system), '{\n  "gameTitle": "Demo",\n  "sounds": [\n    {"name":"Cursor1"},\n    {"name":"Decision1"}\n  ],\n  "size": [816,624]\n}');
     for (const value of [actors, system, [], {}, [1, 2], 'x']) assert.deepEqual(JSON.parse(J.stringify(value)), value);
     const manager = fs.readFileSync(path.join(__dirname, '../src/DatabaseManager.js'), 'utf8');
-    assert.match(manager, /RRJson\.stringify\(this\.fileContent\(filename, data\)\)/);
+    assert.match(manager, /RRJson\.stringify\(this\.fileContent\(name, value\)\)/);
 });

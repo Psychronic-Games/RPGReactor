@@ -367,7 +367,7 @@ test('WORN off: a wearer keeps the pieces', async t => {
 
 // The Demo's own built character, merged as the game merges it (the pictures stubbed: their sizes are the file's).
 const demo = process.env.RR_DEMO_DIR || path.join(repoRoot, 'template', 'Demo');
-const elija = path.join(demo, '3d', 'Actors', 'Elija', 'source', 'Elija.glb');
+const elija = path.join(demo, '3d', 'Actors', 'Elija', 'Elija.glb');
 test('Elija: 26 parts in 8 meshes, every merged part\'s places and coordinates its own', { skip: !fs.existsSync(elija) && 'the Demo is not beside this copy' }, async t => {
     stubPictures(t);
     const buf = fs.readFileSync(elija), { json, bin } = Reactor3D.readGlb(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));

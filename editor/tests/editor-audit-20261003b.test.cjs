@@ -149,7 +149,7 @@ test('Escape with a row menu open closes the menu, not the database', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'DatabaseEditorUI.js'), 'utf8');
     const at = source.indexOf('window.RRKeyboardNavigation.modal(viewer, {');
     const body = source.slice(at, source.indexOf('initialFocus', at));
-    const onEscape = new Function('afterModels', 'cancelAndClose', 'document', 'return ({' + body.slice(body.indexOf('onEscape')).replace(/,\s*$/, '') + '}).onEscape;');
+    const onEscape = new Function('afterHdr', 'cancelAndClose', 'document', 'return ({' + body.slice(body.indexOf('onEscape')).replace(/,\s*$/, '') + '}).onEscape;');
     const calls = [];
     let rowMenu = { remove() { calls.push('row menu'); rowMenu = null; } };
     const ui = { _databaseActionMenu: {}, closeDatabaseActionMenu() { calls.push('field menu'); this._databaseActionMenu = null; }, requestCloseDatabase() { calls.push('close'); } };

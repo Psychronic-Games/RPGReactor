@@ -152,7 +152,7 @@ test('database maximum UI displays caps and lazy-loads continuous large lists', 
     assert.doesNotMatch(tilesets, /(?:img|imgEl)\.src = 'file:\/\/' \+/);
     assert.match(tilesets, /new DatabaseTilesetEditor\(\s*this\.databaseManager,\s*this\.projectManager/);
     assert.match(animations, /animation\.speed = clampInput\(speedInput, 100, 1, 1000\)/);
-    assert.match(animations, /newScale = clamp\(intOr\('cell-scale', 100\), 1, 1000\)/);
+    assert.match(animations, /newScale = clamp\(intOr\('cell-scale', 100\), 0, 1000\)/);
 
     const DatabaseTilesetEditor = loadBrowserClass(tilesetPath, 'DatabaseTilesetEditor', { window: {}, require });
     const unicodeProjectPath = path.join('/tmp', '吞食天地 #2');

@@ -312,7 +312,7 @@ test('every list line reads as a sentence, with names where the map and the Data
     assert.equal(line('ChangeBattleMode', { mode: 'firstPerson', scope: 'next' }), 'First Person for the next battle');
     assert.equal(line('ChangeBattleMode', { mode: 'tactical', scope: 'map' }), 'Tactical for this map');
     assert.equal(line('ChangeBattleMode', { mode: 'tactical', scope: 'game' }), 'Tactical for the whole game');
-    assert.equal(line('ChangeBattleMode', { mode: 'default', scope: 'map' }), "This map goes back to the game's own mode");
+    assert.equal(line('ChangeBattleMode', { mode: 'default', scope: 'map' }), 'This map goes back to its own mode');
     assert.equal(line('SetTerrainCost', { type: 'region', id: 1, cost: 0 }), 'Region 1 is blocked');
     assert.equal(line('SetTerrainCost', { type: 'terrain', id: 0, cost: 2 }), 'Terrain tag 0 costs 2 steps');
     assert.equal(line('SetTerrainCost', { type: 'region', id: 3, cost: 1 }), 'Region 3 is normal again');

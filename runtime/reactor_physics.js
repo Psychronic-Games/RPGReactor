@@ -1967,8 +1967,12 @@
         };
         const _updateP = Game_Player.prototype.update;
         Game_Player.prototype.update = function(sceneActive) {
+            // An event that only waits for the battle fought here is not one the player waits for: in a battle
+            // started by Battle Processing or a waiting Start Battle on Map there was no jump, pull-up or step-up.
+            const fightWaits = typeof $gameFight !== "undefined" && $gameFight && $gameFight.isHere && $gameFight.isHere()
+                && $gameFight.waitingInterpreter && !!$gameFight.waitingInterpreter();
             const free = sceneActive && typeof Input !== "undefined" && this.canMove() && !this.isInVehicle()
-                && typeof $gameMap !== "undefined" && !$gameMap.isEventRunning();
+                && typeof $gameMap !== "undefined" && (!$gameMap.isEventRunning() || fightWaits);
             // In the water Dash dives and Jump rises; at the surface Jump leaps out.
             const under = free && this._reactorSwim ? ReactorPhysics.steerDive(this, Input.isPressed("shift"), Input.isPressed("jump") && (this._reactorDive || 0) > 0, ReactorPhysics.lookDive(this)) : false;
             if (Input.isTriggered && Input.isTriggered("jump")) {

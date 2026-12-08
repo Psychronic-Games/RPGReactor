@@ -602,12 +602,29 @@ class TilesetPaletteViewer {
             }
 
             const tilesets = RRJson.parse(this.fs.readFileSync(tilesetsPath));
-            const tilesetId = mapData.tilesetId || 1;
+            let tilesetId = mapData.tilesetId || 1;
+            // A map whose tileset record is gone is drawn with the first tileset there is
+            // (TilemapManager.commitLoadedMap): the palette shows that one too, never the previous map's.
+            if (!tilesets[tilesetId]) {
+                console.warn('Tileset not found:', tilesetId);
+                const fallback = Array.isArray(tilesets) ? tilesets.find(entry => entry) : null;
+                tilesetId = fallback ? (fallback.id || tilesets.indexOf(fallback)) : 0;
+            }
             const tilesetChanged = this._loadedTilesetId !== tilesetId;
             this.currentTileset = tilesets[tilesetId];
 
             if (!this.currentTileset) {
-                console.warn('Tileset not found:', tilesetId);
+                // No tileset at all: an empty palette.
+                this._loadedTilesetId = null;
+                this._loadedPicturesKey = null;
+                this._tilesetLoadToken = (this._tilesetLoadToken || 0) + 1;
+                this.tilesetTextures = {};
+                this.cachedLayerCanvas = null;
+                this.selectedTiles = [];
+                this.mapEditor?.hideTilePreview?.();
+                this._selection = null;
+                this.renderSelectionInfo();
+                this.renderCurrentLayer();
                 return;
             }
             this._loadedTilesetId = tilesetId;

@@ -164,7 +164,7 @@ test('the editor encoder runs as a classic worker script made from the shipped e
     assert.doesNotMatch(editor, /r3d-compress|compressSelectedModelTextures/, 'no second way in beside Optimize');
     assert.match(editor, /\? \{ compress: false \} : null;/);
     const ui = fs.readFileSync(path.join(repoRoot, 'editor', 'src', 'UIManager.js'), 'utf8');
-    assert.match(ui, /compressBox\.checked = !!compression\.compress;/);
+    assert.match(ui, /addBox\('rr-model-optimize-compress', !!compression\.compress,/, 'unticked unless the caller says');
     const resources = fs.readFileSync(path.join(repoRoot, 'editor', 'src', 'ResourceManager.js'), 'utf8');
     assert.match(resources, /const compression = \{ compress: false \};/);
 });
@@ -206,7 +206,9 @@ async function optimizeInDatabase(t, mode, ticked) {
         } } }
     });
     await editor.optimizeSelectedModel();
-    return { calls, status: status.textContent, file: fs.readFileSync(model, 'utf8'), backup: fs.existsSync(model + '.orig') ? fs.readFileSync(model + '.orig', 'utf8') : null };
+    // What the page's activity log says (Database3DEditor._log): its lines, each label before its text.
+    const log = (editor._logLines || []).map(line => (line.label ? line.label + ' ' : '') + line.text).join('\n');
+    return { calls, status: log, file: fs.readFileSync(model, 'utf8'), backup: fs.existsSync(model + '.orig') ? fs.readFileSync(model + '.orig', 'utf8') : null };
 }
 
 test('Optimize in the 3D database offers texture compression, unticked, and runs it on what the reduction left', async t => {
@@ -223,7 +225,8 @@ test('Optimize in the 3D database offers texture compression, unticked, and runs
     assert.deepEqual(alone.calls.optimize, [], 'Do not reduce leaves the mesh alone');
     assert.deepEqual(alone.calls.compress, ['original']);
     assert.equal(alone.file, 'original+ktx2');
-    assert.match(alone.status, /Compressed 1 texture\(s\) of model/);
+    assert.match(alone.status, /Compressed textures\n/);
+    assert.match(alone.status, /\+ 1 compressed texture/);
 
     const reduceOnly = await optimizeInDatabase(t, 'optimize', false);
     assert.deepEqual(reduceOnly.calls.compress, [], 'unticked, as before');

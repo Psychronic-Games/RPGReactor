@@ -1,11 +1,12 @@
 /**
  * SoundEffectGenerator - Forge tool for procedural SFX (sfxr-style + Web Audio).
  *
- * Synthesis graph (built fresh per play/render call):
+ * A sound is one to four layers played together, each with its own params, seed and start delay. One layer's
+ * synthesis graph (built fresh per render; Play plays the rendered buffer, the same one Bake & Save writes):
  *
- *   main source (osc | noise | karplus-strong)
- *        ▲ vibratoLFO                  ┃
- *                              subOsc (sine, optional)
+ *   main source (osc | pulse | noise white/pink/brown | karplus-strong)
+ *        ▲ vibratoLFO  ▲ FM modulator      ┃
+ *                              subOsc (sine, optional)   noise mix
  *                                      ┃
  *                                   mixer
  *                                      ┃
@@ -13,15 +14,20 @@
  *                                      ┃
  *                              lowpass (Q, sweep)
  *                                      ┃
- *                               distortion shaper
+ *                        distortion shaper → bit crusher
  *                                      ┃
  *                              env gain (ADSR)
  *                                      ┃
- *                         tremoloGain ← tremoloLFO
+ *                 tremoloGain ← tremoloLFO (sine/triangle/square/saw)
+ *                                      ┃
+ *                              echo (delay ⟲ feedback)
  *                              ┌───────┴───────┐
  *                           dryGain        convolver → wetGain
  *                              └───────┬───────┘
  *                                 destination
+ *
+ * The mix is brought to the loudness its Volume asks for (sfxLevel), and Loop cuts a seamless loop from the first layer's
+ * sustain (sfxMakeLoop).
  */
 
 // ─── Seeded randomness ──────────────────────────────────────────────────────
@@ -93,7 +99,7 @@ const ARCHETYPES = [
         }
     },
     {
-        id: 'pickup', name: 'Pickup', category: 'SFX',
+        id: 'pickup', name: 'Pickup', category: 'Pickups & Rewards',
         description: 'Bright coin-grab. Quick, high, with a pitch lift.',
         lockedParams: ['waveform', 'attack', 'decay'],
         params: {
@@ -111,7 +117,7 @@ const ARCHETYPES = [
         }
     },
     {
-        id: 'laser', name: 'Laser/Shoot', category: 'SFX',
+        id: 'laser', name: 'Laser/Shoot', category: 'Weapons & Sci-Fi',
         description: 'Sawtooth zap with downward pitch slide.',
         lockedParams: ['waveform'],
         params: {
@@ -129,7 +135,7 @@ const ARCHETYPES = [
         }
     },
     {
-        id: 'explosion', name: 'Explosion', category: 'SFX',
+        id: 'explosion', name: 'Explosion', category: 'Combat',
         description: 'Noise burst with a slow filter sweep down.',
         lockedParams: ['waveform', 'highpassFreq'],
         params: {
@@ -147,7 +153,7 @@ const ARCHETYPES = [
         }
     },
     {
-        id: 'powerup', name: 'Powerup', category: 'SFX',
+        id: 'powerup', name: 'Powerup', category: 'Pickups & Rewards',
         description: 'Bright rising chirp.',
         lockedParams: ['waveform'],
         params: {
@@ -165,7 +171,7 @@ const ARCHETYPES = [
         }
     },
     {
-        id: 'hit', name: 'Hit/Hurt', category: 'SFX',
+        id: 'hit', name: 'Hit/Hurt', category: 'Combat',
         description: 'Short noisy thump with a sharp pitch drop.',
         lockedParams: ['waveform', 'attack'],
         params: {
@@ -183,7 +189,7 @@ const ARCHETYPES = [
         }
     },
     {
-        id: 'jump', name: 'Jump', category: 'SFX',
+        id: 'jump', name: 'Jump', category: 'Movement',
         description: 'Quick square chirp with upward pitch.',
         lockedParams: ['waveform'],
         params: {
@@ -201,7 +207,7 @@ const ARCHETYPES = [
         }
     },
     {
-        id: 'blip', name: 'Blip/Select', category: 'SFX',
+        id: 'blip', name: 'Blip/Select', category: 'Interface',
         description: 'Short menu beep.',
         lockedParams: ['waveform', 'attack', 'decay'],
         params: {
@@ -218,9 +224,8 @@ const ARCHETYPES = [
             noiseMix: 0, reverb: 0.08, reverbDecay: 0.6
         }
     },
-    // ── RPG SFX ───────────────────────────────────────────────────────────────
-    {
-        id: 'sword-swing', name: 'Sword Swing', category: 'SFX',
+        {
+        id: 'sword-swing', name: 'Sword Swing', category: 'Combat',
         description: 'Whoosh slash through air.',
         lockedParams: ['waveform', 'highpassFreq'],
         params: {
@@ -238,7 +243,7 @@ const ARCHETYPES = [
         }
     },
     {
-        id: 'sword-hit', name: 'Sword Hit', category: 'SFX',
+        id: 'sword-hit', name: 'Sword Hit', category: 'Combat',
         description: 'Metallic impact clang.',
         lockedParams: ['waveform', 'attack'],
         params: {
@@ -256,7 +261,7 @@ const ARCHETYPES = [
         }
     },
     {
-        id: 'footstep', name: 'Footstep', category: 'SFX',
+        id: 'footstep', name: 'Footstep', category: 'Movement',
         description: 'Soft low thud on the ground.',
         lockedParams: ['waveform', 'attack', 'highpassFreq'],
         params: {
@@ -274,7 +279,7 @@ const ARCHETYPES = [
         }
     },
     {
-        id: 'door', name: 'Door Open', category: 'SFX',
+        id: 'door', name: 'Door Open', category: 'Doors & Machines',
         description: 'Creaky door with a low rumble.',
         lockedParams: ['waveform'],
         params: {
@@ -292,7 +297,7 @@ const ARCHETYPES = [
         }
     },
     {
-        id: 'level-up', name: 'Level Up', category: 'SFX',
+        id: 'level-up', name: 'Level Up', category: 'Pickups & Rewards',
         description: 'Triumphant ascending chirp.',
         lockedParams: ['waveform', 'attack'],
         params: {
@@ -310,7 +315,7 @@ const ARCHETYPES = [
         }
     },
     {
-        id: 'chest-open', name: 'Chest Open', category: 'SFX',
+        id: 'chest-open', name: 'Chest Open', category: 'Pickups & Rewards',
         description: 'Magical sparkle and shimmer.',
         lockedParams: ['waveform', 'attack'],
         params: {
@@ -328,7 +333,7 @@ const ARCHETYPES = [
         }
     },
     {
-        id: 'menu-open', name: 'Menu Open', category: 'SFX',
+        id: 'menu-open', name: 'Menu Open', category: 'Interface',
         description: 'Soft UI panel whoosh.',
         lockedParams: ['waveform', 'attack', 'decay'],
         params: {
@@ -346,7 +351,7 @@ const ARCHETYPES = [
         }
     },
     {
-        id: 'cursor', name: 'Cursor Move', category: 'SFX',
+        id: 'cursor', name: 'Cursor Move', category: 'Interface',
         description: 'Tiny tick for menu navigation.',
         lockedParams: ['waveform', 'attack', 'decay', 'sustain', 'release'],
         params: {
@@ -364,7 +369,7 @@ const ARCHETYPES = [
         }
     },
     {
-        id: 'magic-fire', name: 'Magic Fire', category: 'SFX',
+        id: 'magic-fire', name: 'Magic Fire', category: 'Magic',
         description: 'Fiery crackle burst.',
         lockedParams: ['waveform'],
         params: {
@@ -382,7 +387,7 @@ const ARCHETYPES = [
         }
     },
     {
-        id: 'magic-ice', name: 'Magic Ice', category: 'SFX',
+        id: 'magic-ice', name: 'Magic Ice', category: 'Magic',
         description: 'Crystalline frozen shimmer.',
         lockedParams: ['waveform', 'distortion'],
         params: {
@@ -400,7 +405,7 @@ const ARCHETYPES = [
         }
     },
     {
-        id: 'magic-thunder', name: 'Magic Thunder', category: 'SFX',
+        id: 'magic-thunder', name: 'Magic Thunder', category: 'Magic',
         description: 'Sharp electric crack and rumble.',
         lockedParams: ['waveform', 'attack'],
         params: {
@@ -418,7 +423,7 @@ const ARCHETYPES = [
         }
     },
     {
-        id: 'magic-heal', name: 'Magic Heal', category: 'SFX',
+        id: 'magic-heal', name: 'Magic Heal', category: 'Magic',
         description: 'Warm, gentle sparkle.',
         lockedParams: ['waveform', 'distortion'],
         params: {
@@ -436,7 +441,7 @@ const ARCHETYPES = [
         }
     },
     {
-        id: 'error', name: 'Error / Buzzer', category: 'SFX',
+        id: 'error', name: 'Error / Buzzer', category: 'Interface',
         description: 'Harsh buzz for invalid action.',
         lockedParams: ['waveform', 'sustain', 'sustainLevel'],
         params: {
@@ -597,10 +602,373 @@ const ARCHETYPES = [
             distortion: 0.1, volume: 0.4,
             noiseMix: 0.05, reverb: 0.3, reverbDecay: 1.5
         }
-    }
+    },
+    // ── The sounds added with layers, FM, noise colours, echo and loops ───────
+    // Each lists only what differs from SFX_BASE; `layers` are further sounds played with the first one (their
+    // `delay` is when each starts), and `loop` bakes a seamless loop of the first layer's sustain.
+
+    // Interface
+    { id: 'ui-confirm', name: 'Confirm', category: 'Interface',
+        params: { waveform: 'sine', baseFreq: 660, attack: 0.002, decay: 0.03, sustain: 0.03, release: 0.08, lowpassFreq: 9000, lowpassEnd: 9000, highpassFreq: 150, reverb: 0.1, volume: 0.4 },
+        layers: [{ waveform: 'sine', baseFreq: 990, delay: 0.07, attack: 0.002, decay: 0.03, sustain: 0.03, release: 0.18, lowpassFreq: 9000, lowpassEnd: 9000, highpassFreq: 150, reverb: 0.1, volume: 0.4 }] },
+    { id: 'ui-cancel', name: 'Cancel', category: 'Interface',
+        params: { waveform: 'sine', baseFreq: 520, attack: 0.002, decay: 0.03, sustain: 0.03, release: 0.08, lowpassFreq: 7000, lowpassEnd: 7000, highpassFreq: 150, reverb: 0.1, volume: 0.4 },
+        layers: [{ waveform: 'sine', baseFreq: 390, delay: 0.07, attack: 0.002, decay: 0.03, sustain: 0.03, release: 0.18, lowpassFreq: 7000, lowpassEnd: 5000, highpassFreq: 150, reverb: 0.1, volume: 0.4 }] },
+    { id: 'ui-menu-close', name: 'Menu Close', category: 'Interface',
+        params: { waveform: 'sine', baseFreq: 520, freqSlide: -0.5, pitchPeak: 5, pitchDecayTime: 0.05, attack: 0.005, decay: 0.05, sustain: 0.03, release: 0.14, sustainLevel: 0.5, lowpassFreq: 6000, lowpassEnd: 2000, highpassFreq: 200, noiseMix: 0.05, reverb: 0.12, reverbDecay: 0.8, volume: 0.35 } },
+    { id: 'ui-click', name: 'Click', category: 'Interface',
+        params: { waveform: 'noise', attack: 0.001, decay: 0.008, sustain: 0, release: 0.02, sustainLevel: 0.3, lowpassFreq: 9000, lowpassEnd: 5000, highpassFreq: 1800, reverb: 0, volume: 0.45 } },
+    { id: 'ui-toggle', name: 'Switch Toggle', category: 'Interface',
+        params: { waveform: 'square', baseFreq: 1400, pitchPeak: -12, pitchDecayTime: 0.02, attack: 0.001, decay: 0.012, sustain: 0.005, release: 0.03, sustainLevel: 0.5, lowpassFreq: 7000, lowpassEnd: 7000, highpassFreq: 400, reverb: 0.05, reverbDecay: 0.4, volume: 0.3 } },
+    { id: 'ui-text', name: 'Text Blip', category: 'Interface',
+        params: { waveform: 'square', baseFreq: 1050, squareDuty: 0.3, attack: 0.001, decay: 0.012, sustain: 0.008, release: 0.02, sustainLevel: 0.6, lowpassFreq: 5000, lowpassEnd: 5000, highpassFreq: 300, reverb: 0, volume: 0.25 } },
+    { id: 'ui-notify', name: 'Notification', category: 'Interface',
+        params: { waveform: 'sine', baseFreq: 880, fmDepth: 1.5, fmRatio: 3.5, attack: 0.002, decay: 0.2, sustain: 0.02, release: 0.5, sustainLevel: 0.25, lowpassFreq: 9000, lowpassEnd: 4000, highpassFreq: 200, reverb: 0.35, reverbDecay: 1.6, volume: 0.35 },
+        layers: [{ waveform: 'sine', baseFreq: 1175, delay: 0.14, fmDepth: 1.5, fmRatio: 3.5, attack: 0.002, decay: 0.2, sustain: 0.02, release: 0.6, sustainLevel: 0.25, lowpassFreq: 9000, lowpassEnd: 4000, highpassFreq: 200, reverb: 0.35, reverbDecay: 1.6, volume: 0.35 }] },
+    { id: 'ui-save', name: 'Save Chime', category: 'Interface',
+        params: { waveform: 'triangle', baseFreq: 523.25, attack: 0.003, decay: 0.08, sustain: 0.03, release: 0.3, sustainLevel: 0.4, lowpassFreq: 8000, lowpassEnd: 5000, highpassFreq: 150, reverb: 0.35, reverbDecay: 1.5, volume: 0.35 },
+        layers: [
+            { waveform: 'triangle', baseFreq: 659.25, delay: 0.09, attack: 0.003, decay: 0.08, sustain: 0.03, release: 0.3, sustainLevel: 0.4, lowpassFreq: 8000, lowpassEnd: 5000, highpassFreq: 150, reverb: 0.35, reverbDecay: 1.5, volume: 0.35 },
+            { waveform: 'triangle', baseFreq: 783.99, delay: 0.18, attack: 0.003, decay: 0.1, sustain: 0.05, release: 0.55, sustainLevel: 0.4, lowpassFreq: 8000, lowpassEnd: 5000, highpassFreq: 150, reverb: 0.35, reverbDecay: 1.5, volume: 0.35 }
+        ] },
+
+    // Pickups & Rewards
+    { id: 'coin', name: 'Coin', category: 'Pickups & Rewards',
+        params: { waveform: 'square', baseFreq: 988, attack: 0.001, decay: 0.03, sustain: 0.03, release: 0.05, sustainLevel: 0.6, lowpassFreq: 9000, lowpassEnd: 9000, highpassFreq: 300, reverb: 0.1, reverbDecay: 0.8, volume: 0.3 },
+        layers: [{ waveform: 'square', baseFreq: 1319, delay: 0.07, attack: 0.001, decay: 0.05, sustain: 0.04, release: 0.32, sustainLevel: 0.5, lowpassFreq: 9000, lowpassEnd: 6000, highpassFreq: 300, reverb: 0.1, reverbDecay: 0.8, volume: 0.3 }] },
+    { id: 'gem', name: 'Gem', category: 'Pickups & Rewards',
+        params: { waveform: 'sine', baseFreq: 1568, pitchPeak: 12, pitchDecayTime: 0.04, fmDepth: 2, fmRatio: 2.76, attack: 0.002, decay: 0.15, sustain: 0.03, release: 0.6, sustainLevel: 0.25, tremoloDepth: 0.2, tremoloRate: 18, lowpassFreq: 12000, lowpassEnd: 6000, highpassFreq: 400, echoMix: 0.25, echoTime: 0.11, echoFeedback: 0.4, reverb: 0.5, reverbDecay: 2, volume: 0.35 } },
+    { id: 'key', name: 'Key Jingle', category: 'Pickups & Rewards',
+        params: { waveform: 'square', baseFreq: 2400, fmDepth: 1.2, fmRatio: 1.41, attack: 0.001, decay: 0.04, sustain: 0, release: 0.12, sustainLevel: 0.3, lowpassFreq: 12000, lowpassEnd: 7000, highpassFreq: 1500, reverb: 0.2, reverbDecay: 1, volume: 0.25 },
+        layers: [
+            { waveform: 'square', baseFreq: 3100, delay: 0.06, fmDepth: 1.2, fmRatio: 1.41, attack: 0.001, decay: 0.04, sustain: 0, release: 0.12, sustainLevel: 0.3, lowpassFreq: 12000, lowpassEnd: 7000, highpassFreq: 1500, reverb: 0.2, reverbDecay: 1, volume: 0.25 },
+            { waveform: 'square', baseFreq: 2700, delay: 0.13, fmDepth: 1.2, fmRatio: 1.41, attack: 0.001, decay: 0.05, sustain: 0, release: 0.2, sustainLevel: 0.3, lowpassFreq: 12000, lowpassEnd: 7000, highpassFreq: 1500, reverb: 0.2, reverbDecay: 1, volume: 0.25 }
+        ] },
+    { id: 'item-get', name: 'Item Get', category: 'Pickups & Rewards',
+        params: { waveform: 'triangle', baseFreq: 523.25, attack: 0.003, decay: 0.05, sustain: 0.03, release: 0.12, sustainLevel: 0.6, subOscLevel: 0.2, lowpassFreq: 8000, lowpassEnd: 8000, highpassFreq: 120, reverb: 0.3, reverbDecay: 1.4, volume: 0.35 },
+        layers: [
+            { waveform: 'triangle', baseFreq: 659.25, delay: 0.08, attack: 0.003, decay: 0.05, sustain: 0.03, release: 0.12, sustainLevel: 0.6, subOscLevel: 0.2, lowpassFreq: 8000, lowpassEnd: 8000, highpassFreq: 120, reverb: 0.3, reverbDecay: 1.4, volume: 0.35 },
+            { waveform: 'triangle', baseFreq: 783.99, delay: 0.16, attack: 0.003, decay: 0.05, sustain: 0.03, release: 0.12, sustainLevel: 0.6, subOscLevel: 0.2, lowpassFreq: 8000, lowpassEnd: 8000, highpassFreq: 120, reverb: 0.3, reverbDecay: 1.4, volume: 0.35 },
+            { waveform: 'triangle', baseFreq: 1046.5, delay: 0.24, attack: 0.003, decay: 0.1, sustain: 0.15, release: 0.55, sustainLevel: 0.6, subOscLevel: 0.2, vibratoDepth: 5, vibratoRate: 6, lowpassFreq: 8000, lowpassEnd: 6000, highpassFreq: 120, reverb: 0.3, reverbDecay: 1.4, volume: 0.38 }
+        ] },
+    { id: 'health', name: 'Health Pickup', category: 'Pickups & Rewards',
+        params: { waveform: 'sine', baseFreq: 440, freqSlide: 0.6, attack: 0.01, decay: 0.08, sustain: 0.08, release: 0.25, sustainLevel: 0.6, vibratoDepth: 6, vibratoRate: 9, subOscLevel: 0.3, subOscDetune: 12, lowpassFreq: 8000, lowpassEnd: 8000, highpassFreq: 150, reverb: 0.3, reverbDecay: 1.4, volume: 0.4 } },
+    { id: 'quest', name: 'Quest Complete', category: 'Pickups & Rewards',
+        params: { waveform: 'sawtooth', baseFreq: 392, attack: 0.02, decay: 0.15, sustain: 0.5, release: 0.7, sustainLevel: 0.7, vibratoDepth: 3, vibratoRate: 5.5, lowpassFreq: 2500, lowpassEnd: 4000, highpassFreq: 100, reverb: 0.45, reverbDecay: 2.2, volume: 0.25 },
+        layers: [
+            { waveform: 'sawtooth', baseFreq: 493.88, attack: 0.02, decay: 0.15, sustain: 0.5, release: 0.7, sustainLevel: 0.7, vibratoDepth: 3, vibratoRate: 5.5, lowpassFreq: 2500, lowpassEnd: 4000, highpassFreq: 100, reverb: 0.45, reverbDecay: 2.2, volume: 0.25 },
+            { waveform: 'sawtooth', baseFreq: 587.33, attack: 0.02, decay: 0.15, sustain: 0.5, release: 0.7, sustainLevel: 0.7, vibratoDepth: 3, vibratoRate: 5.5, lowpassFreq: 2500, lowpassEnd: 4000, highpassFreq: 100, reverb: 0.45, reverbDecay: 2.2, volume: 0.25 },
+            { waveform: 'triangle', baseFreq: 783.99, delay: 0.12, attack: 0.01, decay: 0.15, sustain: 0.4, release: 0.7, sustainLevel: 0.7, vibratoDepth: 4, vibratoRate: 5.5, lowpassFreq: 6000, lowpassEnd: 6000, highpassFreq: 100, reverb: 0.45, reverbDecay: 2.2, volume: 0.3 }
+        ] },
+    { id: 'secret', name: 'Secret Found', category: 'Pickups & Rewards',
+        params: { waveform: 'sine', baseFreq: 1046.5, pitchPeak: -12, pitchDecayTime: 0.25, fmDepth: 0.8, fmRatio: 2, attack: 0.005, decay: 0.2, sustain: 0.1, release: 0.5, sustainLevel: 0.4, lowpassFreq: 9000, lowpassEnd: 5000, highpassFreq: 200, echoMix: 0.5, echoTime: 0.13, echoFeedback: 0.55, reverb: 0.4, reverbDecay: 2, volume: 0.35 } },
+
+    // Combat
+    { id: 'punch', name: 'Punch', category: 'Combat', lockedParams: ['waveform', 'attack'],
+        params: { waveform: 'sine', baseFreq: 140, pitchPeak: 14, pitchDecayTime: 0.04, attack: 0.001, decay: 0.05, sustain: 0.01, release: 0.1, sustainLevel: 0.4, noiseMix: 0.5, noiseColor: 'brown', lowpassFreq: 1400, lowpassEnd: 300, highpassFreq: 30, distortion: 0.35, reverb: 0.05, reverbDecay: 0.5, volume: 0.65 } },
+    { id: 'slam', name: 'Heavy Slam', category: 'Combat', lockedParams: ['waveform', 'attack'],
+        params: { waveform: 'sine', baseFreq: 55, pitchPeak: 18, pitchDecayTime: 0.09, attack: 0.001, decay: 0.15, sustain: 0.05, release: 0.5, sustainLevel: 0.5, distortion: 0.4, lowpassFreq: 500, lowpassEnd: 120, highpassFreq: 20, reverb: 0.3, reverbDecay: 1.8, volume: 0.8 },
+        layers: [{ waveform: 'noise', noiseColor: 'brown', attack: 0.001, decay: 0.1, sustain: 0.05, release: 0.6, sustainLevel: 0.4, distortion: 0.4, lowpassFreq: 2500, lowpassEnd: 200, highpassFreq: 30, reverb: 0.3, reverbDecay: 1.8, volume: 0.6 }] },
+    { id: 'block', name: 'Block / Parry', category: 'Combat', lockedParams: ['waveform', 'attack'],
+        params: { waveform: 'triangle', baseFreq: 620, fmDepth: 3, fmRatio: 3.37, attack: 0.001, decay: 0.05, sustain: 0, release: 0.3, sustainLevel: 0.2, noiseMix: 0.3, lowpassFreq: 7000, lowpassEnd: 2500, lowpassQ: 3, highpassFreq: 400, distortion: 0.3, reverb: 0.2, reverbDecay: 1, volume: 0.45 } },
+    { id: 'crit', name: 'Critical Hit', category: 'Combat', lockedParams: ['waveform', 'attack'],
+        params: { waveform: 'noise', attack: 0.001, decay: 0.03, sustain: 0.02, release: 0.15, sustainLevel: 0.5, lowpassFreq: 6000, lowpassEnd: 700, highpassFreq: 80, distortion: 0.45, reverb: 0.2, reverbDecay: 1, volume: 0.6 },
+        layers: [
+            { waveform: 'sawtooth', baseFreq: 900, freqSlide: -1.5, attack: 0.001, decay: 0.05, sustain: 0.02, release: 0.2, sustainLevel: 0.5, lowpassFreq: 6000, lowpassEnd: 800, lowpassQ: 5, highpassFreq: 150, distortion: 0.4, echoMix: 0.2, echoTime: 0.09, echoFeedback: 0.3, reverb: 0.2, reverbDecay: 1, volume: 0.35 },
+            { waveform: 'sine', baseFreq: 70, pitchPeak: 16, pitchDecayTime: 0.05, attack: 0.001, decay: 0.08, sustain: 0.02, release: 0.2, sustainLevel: 0.4, distortion: 0.3, lowpassFreq: 600, lowpassEnd: 150, highpassFreq: 20, reverb: 0.1, volume: 0.7 }
+        ] },
+    { id: 'bow', name: 'Bow Shot', category: 'Combat',
+        params: { waveform: 'karplus', baseFreq: 180, ksDampening: 0.97, distortion: 0.6, attack: 0.001, decay: 0.05, sustain: 0.02, release: 0.15, sustainLevel: 0.3, lowpassFreq: 5000, lowpassEnd: 1500, highpassFreq: 100, reverb: 0.1, reverbDecay: 0.6, volume: 0.6 },
+        layers: [{ waveform: 'noise', delay: 0.02, attack: 0.02, decay: 0.05, sustain: 0.03, release: 0.18, sustainLevel: 0.4, lowpassFreq: 7000, lowpassEnd: 2500, highpassFreq: 1500, reverb: 0.1, reverbDecay: 0.6, volume: 0.3 }] },
+    { id: 'whiff', name: 'Miss / Whiff', category: 'Combat',
+        params: { waveform: 'noise', attack: 0.03, decay: 0.04, sustain: 0.02, release: 0.12, sustainLevel: 0.4, lowpassFreq: 5000, lowpassEnd: 1500, lowpassQ: 2, highpassFreq: 900, reverb: 0.05, reverbDecay: 0.5, volume: 0.3 } },
+    { id: 'defeat', name: 'Enemy Defeated', category: 'Combat',
+        params: { waveform: 'sawtooth', baseFreq: 320, freqSlide: -2.2, attack: 0.005, decay: 0.1, sustain: 0.15, release: 0.5, sustainLevel: 0.6, tremoloDepth: 0.5, tremoloRate: 24, tremoloShape: 'square', lowpassFreq: 4000, lowpassEnd: 300, lowpassQ: 3, highpassFreq: 60, distortion: 0.3, bitCrush: 0.4, noiseMix: 0.2, reverb: 0.2, reverbDecay: 1.2, volume: 0.4 } },
+    { id: 'shield', name: 'Shield Up', category: 'Combat',
+        params: { waveform: 'sine', baseFreq: 220, freqSlide: 1, fmDepth: 1.5, fmRatio: 2, attack: 0.05, decay: 0.1, sustain: 0.2, release: 0.4, sustainLevel: 0.7, tremoloDepth: 0.3, tremoloRate: 14, lowpassFreq: 2000, lowpassEnd: 7000, lowpassQ: 6, highpassFreq: 100, reverb: 0.4, reverbDecay: 1.8, volume: 0.4 } },
+
+    // Weapons & Sci-Fi
+    { id: 'gunshot', name: 'Gunshot', category: 'Weapons & Sci-Fi', lockedParams: ['waveform', 'attack'],
+        params: { waveform: 'noise', attack: 0.001, decay: 0.03, sustain: 0.01, release: 0.25, sustainLevel: 0.35, lowpassFreq: 9000, lowpassEnd: 900, highpassFreq: 150, distortion: 0.6, reverb: 0.3, reverbDecay: 1.2, volume: 0.7 },
+        layers: [{ waveform: 'sine', baseFreq: 110, pitchPeak: 20, pitchDecayTime: 0.03, attack: 0.001, decay: 0.06, sustain: 0, release: 0.12, sustainLevel: 0.3, distortion: 0.5, lowpassFreq: 1200, lowpassEnd: 200, highpassFreq: 20, reverb: 0.1, volume: 0.6 }] },
+    { id: 'blaster', name: 'Blaster', category: 'Weapons & Sci-Fi', lockedParams: ['waveform'],
+        params: { waveform: 'square', baseFreq: 1600, squareDuty: 0.25, freqSlide: -2, pitchPeak: 4, pitchDecayTime: 0.02, fmDepth: 0.5, fmRatio: 0.5, attack: 0.001, decay: 0.04, sustain: 0.03, release: 0.12, sustainLevel: 0.5, lowpassFreq: 9000, lowpassEnd: 1500, lowpassQ: 5, highpassFreq: 200, distortion: 0.2, echoMix: 0.15, echoTime: 0.07, echoFeedback: 0.3, reverb: 0.1, reverbDecay: 0.8, volume: 0.35 } },
+    { id: 'cannon', name: 'Heavy Cannon', category: 'Weapons & Sci-Fi', lockedParams: ['waveform', 'attack'],
+        params: { waveform: 'sine', baseFreq: 70, pitchPeak: 24, pitchDecayTime: 0.12, attack: 0.001, decay: 0.2, sustain: 0.1, release: 0.8, sustainLevel: 0.5, distortion: 0.5, lowpassFreq: 900, lowpassEnd: 100, highpassFreq: 20, reverb: 0.4, reverbDecay: 2.5, volume: 0.8 },
+        layers: [{ waveform: 'noise', noiseColor: 'pink', attack: 0.001, decay: 0.15, sustain: 0.1, release: 1, sustainLevel: 0.4, distortion: 0.5, lowpassFreq: 6000, lowpassEnd: 300, highpassFreq: 40, reverb: 0.4, reverbDecay: 2.5, volume: 0.6 }] },
+    { id: 'machine-gun', name: 'Machine Gun', category: 'Weapons & Sci-Fi', lockedParams: ['waveform', 'tremoloRate'],
+        params: { waveform: 'noise', attack: 0.001, decay: 0.05, sustain: 0.5, release: 0.1, sustainLevel: 0.9, tremoloDepth: 1, tremoloRate: 14, tremoloShape: 'sawtooth', lowpassFreq: 7000, lowpassEnd: 5000, highpassFreq: 200, distortion: 0.6, reverb: 0.15, reverbDecay: 0.8, volume: 0.5 },
+        layers: [{ waveform: 'square', baseFreq: 120, attack: 0.001, decay: 0.05, sustain: 0.5, release: 0.1, sustainLevel: 0.9, tremoloDepth: 1, tremoloRate: 14, tremoloShape: 'sawtooth', lowpassFreq: 800, lowpassEnd: 800, highpassFreq: 40, distortion: 0.5, reverb: 0.1, volume: 0.35 }] },
+    { id: 'charge', name: 'Charge Up', category: 'Weapons & Sci-Fi', lockedParams: ['waveform'],
+        params: { waveform: 'sawtooth', baseFreq: 110, freqSlide: 2.5, fmDepth: 1, fmRatio: 2, attack: 0.8, decay: 0.1, sustain: 0.2, release: 0.1, sustainLevel: 1, vibratoDepth: 8, vibratoRate: 14, tremoloDepth: 0.3, tremoloRate: 18, lowpassFreq: 800, lowpassEnd: 9000, lowpassQ: 6, highpassFreq: 60, reverb: 0.2, reverbDecay: 1.2, volume: 0.4 } },
+    { id: 'plasma', name: 'Plasma Shot', category: 'Weapons & Sci-Fi', lockedParams: ['waveform'],
+        params: { waveform: 'sine', baseFreq: 700, freqSlide: -1.6, fmDepth: 4, fmRatio: 0.5, attack: 0.003, decay: 0.08, sustain: 0.08, release: 0.3, sustainLevel: 0.6, noiseMix: 0.15, lowpassFreq: 8000, lowpassEnd: 1200, lowpassQ: 4, highpassFreq: 100, echoMix: 0.25, echoTime: 0.09, echoFeedback: 0.4, reverb: 0.2, reverbDecay: 1.2, volume: 0.4 } },
+    { id: 'force-field', name: 'Force Field', category: 'Weapons & Sci-Fi', loop: true, lockedParams: ['waveform', 'sustain'],
+        params: { waveform: 'sine', baseFreq: 110, fmDepth: 2, fmRatio: 3, attack: 0.1, decay: 0.1, sustain: 2, release: 0.2, sustainLevel: 0.9, vibratoDepth: 3, vibratoRate: 6, tremoloDepth: 0.35, tremoloRate: 50, tremoloShape: 'triangle', subOscLevel: 0.4, subOscDetune: 12, noiseMix: 0.08, lowpassFreq: 2400, lowpassEnd: 2400, lowpassQ: 5, highpassFreq: 60, reverb: 0.2, reverbDecay: 1.2, volume: 0.35 } },
+    { id: 'teleport', name: 'Teleport', category: 'Weapons & Sci-Fi', lockedParams: ['waveform'],
+        params: { waveform: 'sine', baseFreq: 300, freqSlide: 2.5, fmDepth: 1.5, fmRatio: 2.5, attack: 0.15, decay: 0.1, sustain: 0.25, release: 0.5, sustainLevel: 0.7, vibratoDepth: 40, vibratoRate: 22, tremoloDepth: 0.4, tremoloRate: 28, lowpassFreq: 3000, lowpassEnd: 12000, lowpassQ: 4, highpassFreq: 150, echoMix: 0.4, echoTime: 0.08, echoFeedback: 0.6, reverb: 0.5, reverbDecay: 2.2, volume: 0.35 } },
+    { id: 'scanner', name: 'Scanner', category: 'Weapons & Sci-Fi', lockedParams: ['waveform'],
+        params: { waveform: 'sine', baseFreq: 1800, attack: 0.005, decay: 0.02, sustain: 0.6, release: 0.05, sustainLevel: 0.9, tremoloDepth: 1, tremoloRate: 9, tremoloShape: 'square', lowpassFreq: 6000, lowpassEnd: 6000, highpassFreq: 500, echoMix: 0.2, echoTime: 0.11, echoFeedback: 0.3, reverb: 0.15, reverbDecay: 1, volume: 0.25 } },
+    { id: 'robot', name: 'Robot Voice', category: 'Weapons & Sci-Fi', lockedParams: ['waveform'],
+        params: { waveform: 'square', baseFreq: 180, squareDuty: 0.3, fmDepth: 3, fmRatio: 1.5, attack: 0.01, decay: 0.05, sustain: 0.3, release: 0.08, sustainLevel: 0.8, vibratoDepth: 30, vibratoRate: 11, tremoloDepth: 0.6, tremoloRate: 17, tremoloShape: 'square', lowpassFreq: 2500, lowpassEnd: 2500, lowpassQ: 6, highpassFreq: 150, bitCrush: 0.5, reverb: 0.1, reverbDecay: 0.6, volume: 0.35 } },
+    { id: 'emp', name: 'EMP Pulse', category: 'Weapons & Sci-Fi', lockedParams: ['waveform'],
+        params: { waveform: 'sawtooth', baseFreq: 1200, freqSlide: -3, attack: 0.002, decay: 0.2, sustain: 0.1, release: 0.6, sustainLevel: 0.6, tremoloDepth: 0.5, tremoloRate: 40, tremoloShape: 'sawtooth', noiseMix: 0.3, bitCrush: 0.6, lowpassFreq: 9000, lowpassEnd: 200, lowpassQ: 8, highpassFreq: 40, reverb: 0.4, reverbDecay: 2, volume: 0.45 } },
+    { id: 'energy-blade', name: 'Energy Blade', category: 'Weapons & Sci-Fi', loop: true, lockedParams: ['waveform', 'sustain'],
+        params: { waveform: 'sawtooth', baseFreq: 92, fmDepth: 0.6, fmRatio: 1.5, attack: 0.08, decay: 0.1, sustain: 2, release: 0.2, sustainLevel: 0.9, vibratoDepth: 2, vibratoRate: 4, tremoloDepth: 0.2, tremoloRate: 46, subOscLevel: 0.5, subOscDetune: 12, lowpassFreq: 900, lowpassEnd: 900, lowpassQ: 4, highpassFreq: 50, distortion: 0.2, reverb: 0.15, reverbDecay: 1, volume: 0.4 } },
+
+    // Magic
+    { id: 'magic-dark', name: 'Dark Curse', category: 'Magic', lockedParams: ['waveform'],
+        params: { waveform: 'sawtooth', baseFreq: 110, freqSlide: -1, fmDepth: 2, fmRatio: 1.41, attack: 0.15, decay: 0.2, sustain: 0.3, release: 0.8, sustainLevel: 0.7, vibratoDepth: 6, vibratoRate: 4, tremoloDepth: 0.4, tremoloRate: 7, subOscLevel: 0.5, lowpassFreq: 1800, lowpassEnd: 400, lowpassQ: 5, highpassFreq: 40, distortion: 0.3, echoMix: 0.2, echoTime: 0.2, echoFeedback: 0.4, reverb: 0.6, reverbDecay: 3, volume: 0.45 } },
+    { id: 'magic-wind', name: 'Wind Gust', category: 'Magic', lockedParams: ['waveform'],
+        params: { waveform: 'noise', noiseColor: 'pink', attack: 0.25, decay: 0.2, sustain: 0.2, release: 0.6, sustainLevel: 0.6, tremoloDepth: 0.25, tremoloRate: 5, lowpassFreq: 900, lowpassEnd: 3500, lowpassQ: 6, highpassFreq: 200, reverb: 0.3, reverbDecay: 1.6, volume: 0.45 } },
+    { id: 'magic-water', name: 'Water Splash', category: 'Magic', lockedParams: ['waveform'],
+        params: { waveform: 'noise', attack: 0.005, decay: 0.08, sustain: 0.05, release: 0.45, sustainLevel: 0.5, tremoloDepth: 0.5, tremoloRate: 22, lowpassFreq: 2500, lowpassEnd: 6000, lowpassQ: 5, highpassFreq: 300, reverb: 0.25, reverbDecay: 1.2, volume: 0.45 },
+        layers: [{ waveform: 'sine', baseFreq: 500, freqSlide: 1.2, attack: 0.01, decay: 0.1, sustain: 0.02, release: 0.2, sustainLevel: 0.4, vibratoDepth: 80, vibratoRate: 25, lowpassFreq: 5000, lowpassEnd: 5000, highpassFreq: 200, reverb: 0.25, reverbDecay: 1.2, volume: 0.15 }] },
+    { id: 'magic-earth', name: 'Earth Rumble', category: 'Magic', lockedParams: ['waveform'],
+        params: { waveform: 'noise', noiseColor: 'brown', attack: 0.1, decay: 0.3, sustain: 0.6, release: 0.9, sustainLevel: 0.8, tremoloDepth: 0.5, tremoloRate: 13, tremoloShape: 'sawtooth', lowpassFreq: 500, lowpassEnd: 200, highpassFreq: 20, distortion: 0.5, reverb: 0.3, reverbDecay: 1.8, volume: 0.7 },
+        layers: [{ waveform: 'sine', baseFreq: 45, attack: 0.1, decay: 0.3, sustain: 0.6, release: 0.9, sustainLevel: 0.8, tremoloDepth: 0.5, tremoloRate: 13, tremoloShape: 'sawtooth', distortion: 0.4, lowpassFreq: 400, lowpassEnd: 200, highpassFreq: 20, reverb: 0.2, volume: 0.6 }] },
+    { id: 'magic-poison', name: 'Poison Bubble', category: 'Magic', lockedParams: ['waveform'],
+        params: { waveform: 'sine', baseFreq: 260, pitchPeak: -12, pitchDecayTime: 0.08, freqSlide: 0.8, attack: 0.01, decay: 0.1, sustain: 0.35, release: 0.25, sustainLevel: 0.7, vibratoDepth: 20, vibratoRate: 13, tremoloDepth: 0.8, tremoloRate: 13, noiseMix: 0.15, lowpassFreq: 1800, lowpassEnd: 1800, lowpassQ: 8, highpassFreq: 80, reverb: 0.2, reverbDecay: 1, volume: 0.4 } },
+    { id: 'magic-buff', name: 'Buff', category: 'Magic', lockedParams: ['waveform'],
+        params: { waveform: 'triangle', baseFreq: 392, freqSlide: 1, attack: 0.02, decay: 0.1, sustain: 0.25, release: 0.4, sustainLevel: 0.7, vibratoDepth: 5, vibratoRate: 10, tremoloDepth: 0.3, tremoloRate: 12, subOscLevel: 0.3, subOscDetune: 7, lowpassFreq: 3000, lowpassEnd: 9000, highpassFreq: 120, echoMix: 0.3, echoTime: 0.1, echoFeedback: 0.45, reverb: 0.4, reverbDecay: 1.8, volume: 0.4 } },
+    { id: 'magic-debuff', name: 'Debuff', category: 'Magic', lockedParams: ['waveform'],
+        params: { waveform: 'triangle', baseFreq: 440, freqSlide: -1.2, attack: 0.02, decay: 0.1, sustain: 0.3, release: 0.45, sustainLevel: 0.7, vibratoDepth: 12, vibratoRate: 7, tremoloDepth: 0.4, tremoloRate: 9, subOscLevel: 0.3, subOscDetune: -5, bitCrush: 0.2, lowpassFreq: 5000, lowpassEnd: 800, highpassFreq: 80, echoMix: 0.3, echoTime: 0.14, echoFeedback: 0.45, reverb: 0.4, reverbDecay: 1.8, volume: 0.4 } },
+    { id: 'magic-summon', name: 'Summon', category: 'Magic', lockedParams: ['waveform'],
+        params: { waveform: 'sine', baseFreq: 80, freqSlide: 1.5, fmDepth: 3, fmRatio: 2, attack: 0.6, decay: 0.2, sustain: 0.3, release: 0.8, sustainLevel: 0.8, lowpassFreq: 600, lowpassEnd: 6000, lowpassQ: 6, highpassFreq: 40, reverb: 0.6, reverbDecay: 3.5, volume: 0.4 },
+        layers: [
+            { waveform: 'noise', noiseColor: 'pink', attack: 0.7, decay: 0.1, sustain: 0.2, release: 0.9, sustainLevel: 0.8, tremoloDepth: 0.4, tremoloRate: 16, lowpassFreq: 400, lowpassEnd: 8000, highpassFreq: 300, reverb: 0.5, reverbDecay: 3, volume: 0.3 },
+            { waveform: 'sine', baseFreq: 880, delay: 1, fmDepth: 2, fmRatio: 3.5, attack: 0.002, decay: 0.3, sustain: 0.02, release: 1, sustainLevel: 0.2, lowpassFreq: 9000, lowpassEnd: 3000, highpassFreq: 200, reverb: 0.6, reverbDecay: 3, volume: 0.35 }
+        ] },
+    { id: 'magic-holy', name: 'Holy Light', category: 'Magic', lockedParams: ['waveform'],
+        params: { waveform: 'sine', baseFreq: 523.25, attack: 0.2, decay: 0.3, sustain: 0.5, release: 1.2, sustainLevel: 0.8, vibratoDepth: 3, vibratoRate: 5, tremoloDepth: 0.15, tremoloRate: 6, subOscLevel: 0.3, subOscDetune: 12, lowpassFreq: 5000, lowpassEnd: 9000, highpassFreq: 150, reverb: 0.7, reverbDecay: 3.5, volume: 0.28 },
+        layers: [
+            { waveform: 'sine', baseFreq: 659.25, attack: 0.25, decay: 0.3, sustain: 0.5, release: 1.2, sustainLevel: 0.8, vibratoDepth: 3, vibratoRate: 5.3, tremoloDepth: 0.15, tremoloRate: 6, lowpassFreq: 5000, lowpassEnd: 9000, highpassFreq: 150, reverb: 0.7, reverbDecay: 3.5, volume: 0.26 },
+            { waveform: 'sine', baseFreq: 783.99, attack: 0.3, decay: 0.3, sustain: 0.5, release: 1.2, sustainLevel: 0.8, vibratoDepth: 3, vibratoRate: 4.7, tremoloDepth: 0.15, tremoloRate: 6, lowpassFreq: 5000, lowpassEnd: 9000, highpassFreq: 150, reverb: 0.7, reverbDecay: 3.5, volume: 0.24 }
+        ] },
+
+    // Movement
+    { id: 'land', name: 'Landing', category: 'Movement', lockedParams: ['waveform', 'attack'],
+        params: { waveform: 'sine', baseFreq: 120, pitchPeak: 10, pitchDecayTime: 0.05, attack: 0.001, decay: 0.06, sustain: 0.01, release: 0.12, sustainLevel: 0.4, noiseMix: 0.5, noiseColor: 'brown', lowpassFreq: 900, lowpassEnd: 200, highpassFreq: 20, distortion: 0.1, reverb: 0.05, reverbDecay: 0.5, volume: 0.6 } },
+    { id: 'dash', name: 'Dash', category: 'Movement', lockedParams: ['waveform'],
+        params: { waveform: 'noise', attack: 0.01, decay: 0.05, sustain: 0.04, release: 0.18, sustainLevel: 0.6, lowpassFreq: 2000, lowpassEnd: 8000, lowpassQ: 3, highpassFreq: 600, reverb: 0.05, reverbDecay: 0.5, volume: 0.35 } },
+    { id: 'splash', name: 'Splash', category: 'Movement', lockedParams: ['waveform'],
+        params: { waveform: 'noise', attack: 0.003, decay: 0.1, sustain: 0.05, release: 0.5, sustainLevel: 0.5, tremoloDepth: 0.35, tremoloRate: 26, lowpassFreq: 7000, lowpassEnd: 1200, lowpassQ: 2, highpassFreq: 250, reverb: 0.2, reverbDecay: 1, volume: 0.5 } },
+    { id: 'step-grass', name: 'Footstep (Grass)', category: 'Movement', lockedParams: ['waveform'],
+        params: { waveform: 'noise', noiseColor: 'pink', attack: 0.008, decay: 0.05, sustain: 0.02, release: 0.12, sustainLevel: 0.5, lowpassFreq: 5000, lowpassEnd: 2500, highpassFreq: 700, reverb: 0.03, reverbDecay: 0.4, volume: 0.35 } },
+    { id: 'step-metal', name: 'Footstep (Metal)', category: 'Movement', lockedParams: ['waveform', 'attack'],
+        params: { waveform: 'triangle', baseFreq: 330, fmDepth: 2.5, fmRatio: 2.6, attack: 0.001, decay: 0.04, sustain: 0, release: 0.18, sustainLevel: 0.15, noiseMix: 0.4, lowpassFreq: 5000, lowpassEnd: 1500, lowpassQ: 3, highpassFreq: 150, reverb: 0.25, reverbDecay: 1, volume: 0.4 } },
+    { id: 'fall', name: 'Falling', category: 'Movement', lockedParams: ['waveform'],
+        params: { waveform: 'sine', baseFreq: 1400, freqSlide: -2.6, attack: 0.02, decay: 0.1, sustain: 0.7, release: 0.2, sustainLevel: 0.9, vibratoDepth: 10, vibratoRate: 7, lowpassFreq: 9000, lowpassEnd: 9000, highpassFreq: 100, reverb: 0.15, reverbDecay: 1, volume: 0.3 } },
+
+    // Doors & Machines
+    { id: 'door-close', name: 'Door Close', category: 'Doors & Machines', lockedParams: ['waveform', 'attack'],
+        params: { waveform: 'sine', baseFreq: 90, pitchPeak: 12, pitchDecayTime: 0.04, attack: 0.001, decay: 0.08, sustain: 0.01, release: 0.2, sustainLevel: 0.4, noiseMix: 0.5, noiseColor: 'brown', lowpassFreq: 900, lowpassEnd: 200, highpassFreq: 20, distortion: 0.25, reverb: 0.2, reverbDecay: 1, volume: 0.7 },
+        layers: [{ waveform: 'noise', attack: 0.001, decay: 0.01, sustain: 0, release: 0.03, sustainLevel: 0.3, lowpassFreq: 8000, lowpassEnd: 4000, highpassFreq: 1500, reverb: 0.2, reverbDecay: 1, volume: 0.3 }] },
+    { id: 'door-slide', name: 'Sliding Door', category: 'Doors & Machines', lockedParams: ['waveform'],
+        params: { waveform: 'noise', noiseColor: 'pink', attack: 0.05, decay: 0.1, sustain: 0.25, release: 0.2, sustainLevel: 0.8, lowpassFreq: 1200, lowpassEnd: 5000, lowpassQ: 6, highpassFreq: 300, reverb: 0.15, reverbDecay: 0.8, volume: 0.4 },
+        layers: [
+            { waveform: 'sine', baseFreq: 220, freqSlide: 0.8, attack: 0.05, decay: 0.1, sustain: 0.25, release: 0.2, sustainLevel: 0.8, vibratoDepth: 3, vibratoRate: 12, lowpassFreq: 3000, lowpassEnd: 3000, highpassFreq: 100, reverb: 0.15, reverbDecay: 0.8, volume: 0.12 },
+            { waveform: 'noise', noiseColor: 'brown', delay: 0.55, attack: 0.001, decay: 0.04, sustain: 0, release: 0.12, sustainLevel: 0.3, lowpassFreq: 800, lowpassEnd: 200, highpassFreq: 20, distortion: 0.2, reverb: 0.2, reverbDecay: 0.8, volume: 0.6 }
+        ] },
+    { id: 'lock', name: 'Lock Click', category: 'Doors & Machines', lockedParams: ['waveform', 'attack'],
+        params: { waveform: 'square', baseFreq: 2200, fmDepth: 1, fmRatio: 1.41, attack: 0.001, decay: 0.015, sustain: 0, release: 0.03, sustainLevel: 0.3, lowpassFreq: 9000, lowpassEnd: 5000, highpassFreq: 1200, reverb: 0.1, reverbDecay: 0.5, volume: 0.3 },
+        layers: [{ waveform: 'noise', delay: 0.09, attack: 0.001, decay: 0.02, sustain: 0, release: 0.05, sustainLevel: 0.3, lowpassFreq: 3000, lowpassEnd: 1200, highpassFreq: 400, distortion: 0.2, reverb: 0.1, reverbDecay: 0.5, volume: 0.45 }] },
+    { id: 'lever', name: 'Lever', category: 'Doors & Machines', lockedParams: ['waveform', 'attack'],
+        params: { waveform: 'noise', noiseColor: 'pink', attack: 0.001, decay: 0.03, sustain: 0.01, release: 0.06, sustainLevel: 0.4, lowpassFreq: 2500, lowpassEnd: 800, highpassFreq: 150, distortion: 0.3, reverb: 0.1, reverbDecay: 0.6, volume: 0.5 },
+        layers: [{ waveform: 'sine', baseFreq: 110, delay: 0.12, pitchPeak: 10, pitchDecayTime: 0.03, attack: 0.001, decay: 0.05, sustain: 0, release: 0.12, sustainLevel: 0.3, noiseMix: 0.4, lowpassFreq: 1200, lowpassEnd: 300, highpassFreq: 20, reverb: 0.1, reverbDecay: 0.6, volume: 0.6 }] },
+    { id: 'elevator', name: 'Elevator Ding', category: 'Doors & Machines', lockedParams: ['waveform', 'attack'],
+        params: { waveform: 'sine', baseFreq: 1320, fmDepth: 1.2, fmRatio: 3.01, attack: 0.001, decay: 0.3, sustain: 0.05, release: 1.2, sustainLevel: 0.25, lowpassFreq: 9000, lowpassEnd: 4000, highpassFreq: 200, reverb: 0.45, reverbDecay: 2.2, volume: 0.35 } },
+    { id: 'machine', name: 'Machine Hum', category: 'Doors & Machines', loop: true, lockedParams: ['waveform', 'sustain'],
+        params: { waveform: 'sawtooth', baseFreq: 60, fmDepth: 0.3, fmRatio: 2, attack: 0.08, decay: 0.1, sustain: 2, release: 0.2, sustainLevel: 0.9, tremoloDepth: 0.2, tremoloRate: 25, subOscLevel: 0.6, subOscDetune: 12, noiseMix: 0.15, noiseColor: 'brown', lowpassFreq: 500, lowpassEnd: 500, lowpassQ: 3, highpassFreq: 30, distortion: 0.2, reverb: 0.1, reverbDecay: 1, volume: 0.45 } },
+    { id: 'gears', name: 'Gears / Ratchet', category: 'Doors & Machines', lockedParams: ['waveform'],
+        params: { waveform: 'noise', attack: 0.01, decay: 0.05, sustain: 0.6, release: 0.1, sustainLevel: 0.9, tremoloDepth: 1, tremoloRate: 16, tremoloShape: 'sawtooth', lowpassFreq: 3500, lowpassEnd: 3500, lowpassQ: 4, highpassFreq: 500, distortion: 0.3, reverb: 0.1, reverbDecay: 0.6, volume: 0.4 },
+        layers: [{ waveform: 'square', baseFreq: 150, attack: 0.01, decay: 0.05, sustain: 0.6, release: 0.1, sustainLevel: 0.9, tremoloDepth: 1, tremoloRate: 16, tremoloShape: 'sawtooth', lowpassFreq: 900, lowpassEnd: 900, highpassFreq: 60, reverb: 0.1, volume: 0.2 }] },
+    { id: 'steam', name: 'Steam Hiss', category: 'Doors & Machines', lockedParams: ['waveform'],
+        params: { waveform: 'noise', attack: 0.02, decay: 0.15, sustain: 0.4, release: 0.6, sustainLevel: 0.6, lowpassFreq: 12000, lowpassEnd: 7000, highpassFreq: 3000, reverb: 0.15, reverbDecay: 1, volume: 0.35 } },
+    { id: 'plate', name: 'Pressure Plate', category: 'Doors & Machines', lockedParams: ['waveform'],
+        params: { waveform: 'sine', baseFreq: 160, pitchPeak: -8, pitchDecayTime: 0.06, attack: 0.002, decay: 0.06, sustain: 0.02, release: 0.15, sustainLevel: 0.5, noiseMix: 0.3, noiseColor: 'brown', lowpassFreq: 1200, lowpassEnd: 400, highpassFreq: 30, reverb: 0.1, reverbDecay: 0.6, volume: 0.5 } },
+    { id: 'drill', name: 'Drill', category: 'Doors & Machines', lockedParams: ['waveform'],
+        params: { waveform: 'sawtooth', baseFreq: 220, freqSlide: 0.3, fmDepth: 1, fmRatio: 3, attack: 0.08, decay: 0.05, sustain: 0.8, release: 0.25, sustainLevel: 0.9, tremoloDepth: 0.5, tremoloRate: 55, tremoloShape: 'sawtooth', noiseMix: 0.2, lowpassFreq: 3000, lowpassEnd: 3000, lowpassQ: 4, highpassFreq: 150, distortion: 0.5, reverb: 0.1, reverbDecay: 0.6, volume: 0.35 } },
+
+    // Vehicles
+    { id: 'veh-engine-idle', name: 'Engine Idle', category: 'Vehicles', loop: true, lockedParams: ['waveform', 'sustain'],
+        params: { waveform: 'sawtooth', baseFreq: 48, attack: 0.05, decay: 0.1, sustain: 2, release: 0.15, sustainLevel: 0.9, tremoloDepth: 0.55, tremoloRate: 16, tremoloShape: 'sawtooth', subOscLevel: 0.5, subOscDetune: 12, noiseMix: 0.25, noiseColor: 'brown', lowpassFreq: 420, lowpassEnd: 420, lowpassQ: 2, highpassFreq: 20, distortion: 0.45, reverb: 0.05, reverbDecay: 0.6, volume: 0.5 } },
+    { id: 'veh-engine-start', name: 'Engine Start', category: 'Vehicles', lockedParams: ['waveform'],
+        params: { waveform: 'sawtooth', baseFreq: 34, freqSlide: 0.9, attack: 0.02, decay: 0.1, sustain: 0.7, release: 0.3, sustainLevel: 0.9, tremoloDepth: 0.8, tremoloRate: 11, tremoloShape: 'square', subOscLevel: 0.5, subOscDetune: 12, noiseMix: 0.3, noiseColor: 'brown', lowpassFreq: 500, lowpassEnd: 900, lowpassQ: 2, highpassFreq: 20, distortion: 0.5, reverb: 0.05, reverbDecay: 0.6, volume: 0.5 } },
+    { id: 'veh-engine-rev', name: 'Engine Rev', category: 'Vehicles', lockedParams: ['waveform'],
+        params: { waveform: 'sawtooth', baseFreq: 55, freqSlide: 1.2, attack: 0.08, decay: 0.1, sustain: 1, release: 0.5, sustainLevel: 0.9, tremoloDepth: 0.5, tremoloRate: 28, tremoloShape: 'sawtooth', subOscLevel: 0.4, subOscDetune: 12, noiseMix: 0.2, noiseColor: 'brown', lowpassFreq: 500, lowpassEnd: 2200, lowpassQ: 2, highpassFreq: 20, distortion: 0.5, reverb: 0.05, reverbDecay: 0.6, volume: 0.5 } },
+    { id: 'veh-engine-stop', name: 'Engine Shutdown', category: 'Vehicles', lockedParams: ['waveform'],
+        params: { waveform: 'sawtooth', baseFreq: 110, freqSlide: -2.5, fmDepth: 0.6, fmRatio: 2, attack: 0.01, decay: 0.1, sustain: 0.5, release: 0.9, sustainLevel: 0.8, tremoloDepth: 0.3, tremoloRate: 20, lowpassFreq: 2500, lowpassEnd: 200, lowpassQ: 3, highpassFreq: 20, distortion: 0.2, reverb: 0.2, reverbDecay: 1.2, volume: 0.45 } },
+    { id: 'veh-car-pass', name: 'Car Pass-By', category: 'Vehicles', lockedParams: ['waveform'],
+        params: { waveform: 'noise', noiseColor: 'pink', attack: 0.7, decay: 0.1, sustain: 0.1, release: 1, sustainLevel: 0.9, lowpassFreq: 2500, lowpassEnd: 500, highpassFreq: 80, reverb: 0.1, reverbDecay: 1, volume: 0.5 },
+        layers: [{ waveform: 'sawtooth', baseFreq: 110, freqSlide: -0.35, attack: 0.7, decay: 0.1, sustain: 0.1, release: 1, sustainLevel: 0.9, tremoloDepth: 0.3, tremoloRate: 30, tremoloShape: 'sawtooth', lowpassFreq: 900, lowpassEnd: 500, highpassFreq: 40, distortion: 0.3, reverb: 0.1, reverbDecay: 1, volume: 0.3 }] },
+    { id: 'veh-motorcycle', name: 'Motorcycle', category: 'Vehicles', lockedParams: ['waveform'],
+        params: { waveform: 'sawtooth', baseFreq: 85, freqSlide: 0.5, attack: 0.05, decay: 0.1, sustain: 1.2, release: 0.4, sustainLevel: 0.9, tremoloDepth: 0.7, tremoloRate: 34, tremoloShape: 'square', subOscLevel: 0.3, noiseMix: 0.15, lowpassFreq: 1400, lowpassEnd: 1800, lowpassQ: 4, highpassFreq: 40, distortion: 0.65, reverb: 0.05, reverbDecay: 0.6, volume: 0.4 } },
+    { id: 'veh-truck', name: 'Heavy Truck', category: 'Vehicles', loop: true, lockedParams: ['waveform', 'sustain'],
+        params: { waveform: 'sawtooth', baseFreq: 34, attack: 0.05, decay: 0.1, sustain: 2.4, release: 0.2, sustainLevel: 0.9, tremoloDepth: 0.6, tremoloRate: 9, tremoloShape: 'sawtooth', subOscLevel: 0.7, subOscDetune: 12, noiseMix: 0.45, noiseColor: 'brown', lowpassFreq: 260, lowpassEnd: 260, lowpassQ: 2, highpassFreq: 20, distortion: 0.5, reverb: 0.05, reverbDecay: 0.6, volume: 0.6 } },
+    { id: 'veh-horn', name: 'Car Horn', category: 'Vehicles', lockedParams: ['waveform', 'baseFreq'],
+        params: { waveform: 'square', baseFreq: 415, squareDuty: 0.35, attack: 0.01, decay: 0.03, sustain: 0.5, release: 0.06, sustainLevel: 0.9, lowpassFreq: 2600, lowpassEnd: 2600, lowpassQ: 1.5, highpassFreq: 200, distortion: 0.2, reverb: 0.1, reverbDecay: 0.8, volume: 0.32 },
+        layers: [{ waveform: 'square', baseFreq: 520, squareDuty: 0.35, attack: 0.01, decay: 0.03, sustain: 0.5, release: 0.06, sustainLevel: 0.9, lowpassFreq: 2600, lowpassEnd: 2600, lowpassQ: 1.5, highpassFreq: 200, distortion: 0.2, reverb: 0.1, reverbDecay: 0.8, volume: 0.32 }] },
+    { id: 'veh-skid', name: 'Tire Screech', category: 'Vehicles', lockedParams: ['waveform'],
+        params: { waveform: 'noise', attack: 0.03, decay: 0.1, sustain: 0.55, release: 0.25, sustainLevel: 0.8, tremoloDepth: 0.15, tremoloRate: 40, lowpassFreq: 3200, lowpassEnd: 2400, lowpassQ: 14, highpassFreq: 1400, distortion: 0.3, reverb: 0.1, reverbDecay: 0.8, volume: 0.4 },
+        layers: [{ waveform: 'triangle', baseFreq: 2100, freqSlide: -0.2, attack: 0.03, decay: 0.1, sustain: 0.55, release: 0.25, sustainLevel: 0.8, vibratoDepth: 60, vibratoRate: 9, lowpassFreq: 5000, lowpassEnd: 5000, highpassFreq: 800, reverb: 0.1, reverbDecay: 0.8, volume: 0.12 }] },
+    { id: 'veh-airbrake', name: 'Air Brake', category: 'Vehicles', lockedParams: ['waveform'],
+        params: { waveform: 'noise', attack: 0.005, decay: 0.08, sustain: 0.12, release: 0.5, sustainLevel: 0.6, lowpassFreq: 11000, lowpassEnd: 6000, highpassFreq: 2500, reverb: 0.1, reverbDecay: 0.8, volume: 0.4 } },
+    { id: 'veh-train', name: 'Steam Train', category: 'Vehicles', lockedParams: ['waveform'],
+        params: { waveform: 'noise', attack: 0.05, decay: 0.1, sustain: 2, release: 0.4, sustainLevel: 0.9, tremoloDepth: 1, tremoloRate: 4.5, tremoloShape: 'sawtooth', lowpassFreq: 2400, lowpassEnd: 1800, highpassFreq: 200, distortion: 0.2, reverb: 0.15, reverbDecay: 1.2, volume: 0.5 } },
+    { id: 'veh-boat', name: 'Boat Motor', category: 'Vehicles', loop: true, lockedParams: ['waveform', 'sustain'],
+        params: { waveform: 'sawtooth', baseFreq: 42, attack: 0.05, decay: 0.1, sustain: 2, release: 0.2, sustainLevel: 0.9, tremoloDepth: 0.7, tremoloRate: 19, tremoloShape: 'square', subOscLevel: 0.6, subOscDetune: 12, noiseMix: 0.4, noiseColor: 'brown', lowpassFreq: 380, lowpassEnd: 380, lowpassQ: 2, highpassFreq: 20, distortion: 0.5, reverb: 0.05, reverbDecay: 0.6, volume: 0.55 } },
+    { id: 'veh-propeller', name: 'Propeller Plane', category: 'Vehicles', loop: true, lockedParams: ['waveform', 'sustain'],
+        params: { waveform: 'sawtooth', baseFreq: 92, attack: 0.05, decay: 0.1, sustain: 2, release: 0.2, sustainLevel: 0.9, tremoloDepth: 0.6, tremoloRate: 46, tremoloShape: 'sawtooth', subOscLevel: 0.4, noiseMix: 0.25, noiseColor: 'pink', lowpassFreq: 1300, lowpassEnd: 1300, lowpassQ: 2, highpassFreq: 40, distortion: 0.4, reverb: 0.1, reverbDecay: 1, volume: 0.4 } },
+    { id: 'veh-helicopter', name: 'Helicopter', category: 'Vehicles', loop: true, lockedParams: ['waveform', 'sustain', 'tremoloRate'],
+        params: { waveform: 'noise', noiseColor: 'pink', attack: 0.05, decay: 0.1, sustain: 2, release: 0.2, sustainLevel: 0.9, tremoloDepth: 0.95, tremoloRate: 12, tremoloShape: 'sawtooth', lowpassFreq: 1100, lowpassEnd: 1100, highpassFreq: 40, distortion: 0.25, reverb: 0.1, reverbDecay: 1, volume: 0.55 },
+        layers: [{ waveform: 'sine', baseFreq: 52, attack: 0.05, decay: 0.1, sustain: 2, release: 0.2, sustainLevel: 0.9, tremoloDepth: 0.9, tremoloRate: 12, tremoloShape: 'sawtooth', distortion: 0.3, lowpassFreq: 300, lowpassEnd: 300, highpassFreq: 20, reverb: 0.05, volume: 0.5 }] },
+    { id: 'veh-hover', name: 'Hover Engine', category: 'Vehicles', loop: true, lockedParams: ['waveform', 'sustain'],
+        params: { waveform: 'triangle', baseFreq: 96, fmDepth: 1.2, fmRatio: 2, attack: 0.1, decay: 0.1, sustain: 2, release: 0.2, sustainLevel: 0.9, vibratoDepth: 2, vibratoRate: 5, tremoloDepth: 0.25, tremoloRate: 9, subOscLevel: 0.5, subOscDetune: 12, noiseMix: 0.1, noiseColor: 'pink', lowpassFreq: 1500, lowpassEnd: 1500, lowpassQ: 3, highpassFreq: 40, reverb: 0.1, reverbDecay: 1, volume: 0.4 } },
+    { id: 'veh-ship-engine', name: 'Spaceship Engine', category: 'Vehicles', loop: true, lockedParams: ['waveform', 'sustain'],
+        params: { waveform: 'noise', noiseColor: 'brown', attack: 0.1, decay: 0.1, sustain: 2.4, release: 0.2, sustainLevel: 0.9, tremoloDepth: 0.2, tremoloRate: 7, lowpassFreq: 380, lowpassEnd: 380, highpassFreq: 20, distortion: 0.3, reverb: 0.15, reverbDecay: 1.4, volume: 0.55 },
+        layers: [{ waveform: 'sawtooth', baseFreq: 62, fmDepth: 0.8, fmRatio: 1.5, attack: 0.1, decay: 0.1, sustain: 2.4, release: 0.2, sustainLevel: 0.9, tremoloDepth: 0.3, tremoloRate: 22, tremoloShape: 'sawtooth', subOscLevel: 0.5, subOscDetune: 12, lowpassFreq: 700, lowpassEnd: 700, lowpassQ: 5, highpassFreq: 30, reverb: 0.15, reverbDecay: 1.4, volume: 0.35 }] },
+    { id: 'veh-takeoff', name: 'Spaceship Takeoff', category: 'Vehicles', lockedParams: ['waveform'],
+        params: { waveform: 'noise', noiseColor: 'pink', attack: 1.6, decay: 0.2, sustain: 0.8, release: 1.2, sustainLevel: 0.8, lowpassFreq: 300, lowpassEnd: 7000, highpassFreq: 40, distortion: 0.35, reverb: 0.25, reverbDecay: 2.5, volume: 0.55 },
+        layers: [{ waveform: 'sawtooth', baseFreq: 48, freqSlide: 2.2, fmDepth: 1, fmRatio: 2, attack: 1.2, decay: 0.2, sustain: 1, release: 1.4, sustainLevel: 0.8, tremoloDepth: 0.3, tremoloRate: 26, tremoloShape: 'sawtooth', lowpassFreq: 400, lowpassEnd: 4000, lowpassQ: 4, highpassFreq: 30, reverb: 0.25, reverbDecay: 2.5, volume: 0.3 }] },
+    { id: 'veh-landing', name: 'Spaceship Landing', category: 'Vehicles', lockedParams: ['waveform'],
+        params: { waveform: 'noise', noiseColor: 'pink', attack: 0.2, decay: 0.3, sustain: 1.2, release: 1.3, sustainLevel: 0.7, lowpassFreq: 6000, lowpassEnd: 250, highpassFreq: 40, distortion: 0.3, reverb: 0.25, reverbDecay: 2, volume: 0.5 },
+        layers: [
+            { waveform: 'sawtooth', baseFreq: 220, freqSlide: -2.2, fmDepth: 1, fmRatio: 2, attack: 0.2, decay: 0.3, sustain: 1.2, release: 1.3, sustainLevel: 0.7, tremoloDepth: 0.3, tremoloRate: 24, tremoloShape: 'sawtooth', lowpassFreq: 3500, lowpassEnd: 400, lowpassQ: 4, highpassFreq: 30, reverb: 0.25, reverbDecay: 2, volume: 0.28 },
+            { waveform: 'sine', baseFreq: 70, delay: 2.7, pitchPeak: 14, pitchDecayTime: 0.08, attack: 0.002, decay: 0.2, sustain: 0.05, release: 0.5, sustainLevel: 0.3, noiseMix: 0.4, noiseColor: 'brown', distortion: 0.3, lowpassFreq: 600, lowpassEnd: 150, highpassFreq: 20, reverb: 0.3, reverbDecay: 1.6, volume: 0.7 }
+        ] },
+    { id: 'veh-thruster', name: 'Thruster Burst', category: 'Vehicles', lockedParams: ['waveform'],
+        params: { waveform: 'noise', noiseColor: 'pink', attack: 0.01, decay: 0.1, sustain: 0.3, release: 0.45, sustainLevel: 0.7, tremoloDepth: 0.2, tremoloRate: 45, lowpassFreq: 7000, lowpassEnd: 700, highpassFreq: 120, distortion: 0.45, reverb: 0.15, reverbDecay: 1.2, volume: 0.55 } },
+    { id: 'veh-warp', name: 'Warp Jump', category: 'Vehicles', lockedParams: ['waveform'],
+        params: { waveform: 'sine', baseFreq: 90, freqSlide: 3, fmDepth: 2.5, fmRatio: 3, attack: 0.9, decay: 0.1, sustain: 0.1, release: 0.25, sustainLevel: 1, subOscLevel: 0.4, noiseMix: 0.25, lowpassFreq: 1200, lowpassEnd: 14000, lowpassQ: 6, highpassFreq: 40, echoMix: 0.4, echoTime: 0.12, echoFeedback: 0.5, reverb: 0.5, reverbDecay: 3, volume: 0.45 },
+        layers: [{ waveform: 'noise', delay: 0.95, attack: 0.002, decay: 0.15, sustain: 0, release: 0.9, sustainLevel: 0.4, lowpassFreq: 9000, lowpassEnd: 300, highpassFreq: 40, distortion: 0.3, reverb: 0.5, reverbDecay: 3, volume: 0.6 }] },
+    { id: 'veh-hatch', name: 'Hatch / Bay Door', category: 'Vehicles', lockedParams: ['waveform'],
+        params: { waveform: 'noise', noiseColor: 'pink', attack: 0.1, decay: 0.1, sustain: 0.6, release: 0.3, sustainLevel: 0.8, tremoloDepth: 0.2, tremoloRate: 14, lowpassFreq: 1200, lowpassEnd: 2600, lowpassQ: 5, highpassFreq: 200, reverb: 0.25, reverbDecay: 1.4, volume: 0.4 },
+        layers: [
+            { waveform: 'square', baseFreq: 70, attack: 0.1, decay: 0.1, sustain: 0.6, release: 0.3, sustainLevel: 0.8, tremoloDepth: 0.5, tremoloRate: 30, tremoloShape: 'square', lowpassFreq: 500, lowpassEnd: 500, highpassFreq: 30, reverb: 0.2, reverbDecay: 1.4, volume: 0.25 },
+            { waveform: 'noise', noiseColor: 'brown', delay: 1, attack: 0.001, decay: 0.05, sustain: 0, release: 0.2, sustainLevel: 0.3, lowpassFreq: 900, lowpassEnd: 200, highpassFreq: 20, distortion: 0.3, reverb: 0.25, reverbDecay: 1.4, volume: 0.7 }
+        ] },
+
+    // Nature & Ambience
+    { id: 'wind', name: 'Wind', category: 'Nature & Ambience', loop: true, lockedParams: ['waveform', 'sustain'],
+        params: { waveform: 'noise', noiseColor: 'pink', attack: 0.2, decay: 0.1, sustain: 3, release: 0.3, sustainLevel: 0.9, tremoloDepth: 0.3, tremoloRate: 0.7, lowpassFreq: 700, lowpassEnd: 700, lowpassQ: 5, highpassFreq: 120, reverb: 0.15, reverbDecay: 1.5, volume: 0.5 } },
+    { id: 'rain', name: 'Rain', category: 'Nature & Ambience', loop: true, lockedParams: ['waveform', 'sustain'],
+        params: { waveform: 'noise', attack: 0.1, decay: 0.1, sustain: 2.5, release: 0.3, sustainLevel: 0.9, tremoloDepth: 0.15, tremoloRate: 27, lowpassFreq: 9000, lowpassEnd: 9000, highpassFreq: 1800, reverb: 0.1, reverbDecay: 1, volume: 0.3 },
+        layers: [{ waveform: 'noise', noiseColor: 'brown', attack: 0.1, decay: 0.1, sustain: 2.5, release: 0.3, sustainLevel: 0.9, lowpassFreq: 500, lowpassEnd: 500, highpassFreq: 40, reverb: 0.1, reverbDecay: 1, volume: 0.25 }] },
+    { id: 'ocean', name: 'Ocean Wave', category: 'Nature & Ambience', lockedParams: ['waveform'],
+        params: { waveform: 'noise', noiseColor: 'pink', attack: 1.2, decay: 0.3, sustain: 0.3, release: 1.8, sustainLevel: 0.8, lowpassFreq: 500, lowpassEnd: 3500, highpassFreq: 80, reverb: 0.2, reverbDecay: 1.6, volume: 0.5 } },
+    { id: 'campfire', name: 'Campfire', category: 'Nature & Ambience', loop: true, lockedParams: ['waveform', 'sustain'],
+        params: { waveform: 'noise', noiseColor: 'brown', attack: 0.1, decay: 0.1, sustain: 2.5, release: 0.3, sustainLevel: 0.9, tremoloDepth: 0.6, tremoloRate: 21, tremoloShape: 'sawtooth', lowpassFreq: 1800, lowpassEnd: 1800, highpassFreq: 150, distortion: 0.6, reverb: 0.05, reverbDecay: 0.6, volume: 0.5 },
+        layers: [{ waveform: 'noise', attack: 0.1, decay: 0.1, sustain: 2.5, release: 0.3, sustainLevel: 0.9, tremoloDepth: 0.9, tremoloRate: 37, tremoloShape: 'square', bitCrush: 0.7, lowpassFreq: 9000, lowpassEnd: 9000, highpassFreq: 2500, reverb: 0.05, volume: 0.12 }] },
+    { id: 'drip', name: 'Water Drip', category: 'Nature & Ambience', lockedParams: ['waveform'],
+        params: { waveform: 'sine', baseFreq: 900, pitchPeak: -14, pitchDecayTime: 0.03, freqSlide: 0.9, attack: 0.001, decay: 0.03, sustain: 0.01, release: 0.08, sustainLevel: 0.5, lowpassFreq: 5000, lowpassEnd: 5000, lowpassQ: 6, highpassFreq: 200, echoMix: 0.3, echoTime: 0.16, echoFeedback: 0.4, reverb: 0.5, reverbDecay: 2, volume: 0.4 } },
+    { id: 'thunder', name: 'Thunder', category: 'Nature & Ambience', lockedParams: ['waveform'],
+        params: { waveform: 'noise', noiseColor: 'brown', attack: 0.01, decay: 0.4, sustain: 0.5, release: 2.2, sustainLevel: 0.6, tremoloDepth: 0.4, tremoloRate: 6, tremoloShape: 'sawtooth', lowpassFreq: 3000, lowpassEnd: 150, highpassFreq: 20, distortion: 0.5, reverb: 0.6, reverbDecay: 3.5, volume: 0.8 },
+        layers: [{ waveform: 'noise', attack: 0.001, decay: 0.05, sustain: 0, release: 0.2, sustainLevel: 0.3, lowpassFreq: 9000, lowpassEnd: 1500, highpassFreq: 200, distortion: 0.6, reverb: 0.5, reverbDecay: 3, volume: 0.6 }] },
+    { id: 'bubbles', name: 'Bubbles', category: 'Nature & Ambience', lockedParams: ['waveform'],
+        params: { waveform: 'sine', baseFreq: 400, freqSlide: 1.5, attack: 0.01, decay: 0.05, sustain: 0.8, release: 0.15, sustainLevel: 0.9, vibratoDepth: 60, vibratoRate: 11, tremoloDepth: 1, tremoloRate: 11, tremoloShape: 'sawtooth', lowpassFreq: 2500, lowpassEnd: 2500, lowpassQ: 5, highpassFreq: 150, reverb: 0.2, reverbDecay: 1, volume: 0.35 } },
+    { id: 'cave', name: 'Cave Drone', category: 'Nature & Ambience', loop: true, lockedParams: ['waveform', 'sustain'],
+        params: { waveform: 'sine', baseFreq: 55, fmDepth: 1.2, fmRatio: 1.5, attack: 0.4, decay: 0.2, sustain: 3.5, release: 0.4, sustainLevel: 0.9, vibratoDepth: 1, vibratoRate: 0.6, tremoloDepth: 0.2, tremoloRate: 0.9, subOscLevel: 0.5, subOscDetune: 7, noiseMix: 0.15, noiseColor: 'brown', lowpassFreq: 500, lowpassEnd: 500, lowpassQ: 4, highpassFreq: 20, reverb: 0.7, reverbDecay: 4, volume: 0.45 } },
+    { id: 'crickets', name: 'Crickets', category: 'Nature & Ambience', loop: true, lockedParams: ['waveform', 'sustain'],
+        params: { waveform: 'sine', baseFreq: 4000, attack: 0.01, decay: 0.05, sustain: 1.6, release: 0.1, sustainLevel: 0.9, tremoloDepth: 1, tremoloRate: 28, tremoloShape: 'square', lowpassFreq: 12000, lowpassEnd: 12000, highpassFreq: 3000, reverb: 0.1, reverbDecay: 1, volume: 0.15 },
+        layers: [{ waveform: 'sine', baseFreq: 3700, attack: 0.01, decay: 0.05, sustain: 1.6, release: 0.1, sustainLevel: 0.9, tremoloDepth: 1, tremoloRate: 23, tremoloShape: 'square', lowpassFreq: 12000, lowpassEnd: 12000, highpassFreq: 3000, reverb: 0.1, reverbDecay: 1, volume: 0.12 }] },
+
+    // Creatures & Voices
+    { id: 'growl', name: 'Growl', category: 'Creatures & Voices', lockedParams: ['waveform'],
+        params: { waveform: 'sawtooth', baseFreq: 75, freqSlide: -0.3, fmDepth: 1.5, fmRatio: 0.5, attack: 0.08, decay: 0.1, sustain: 0.6, release: 0.35, sustainLevel: 0.9, vibratoDepth: 6, vibratoRate: 8, tremoloDepth: 0.7, tremoloRate: 27, tremoloShape: 'sawtooth', subOscLevel: 0.3, noiseMix: 0.25, noiseColor: 'pink', lowpassFreq: 900, lowpassEnd: 600, lowpassQ: 4, highpassFreq: 40, distortion: 0.55, reverb: 0.15, reverbDecay: 1, volume: 0.5 } },
+    { id: 'roar', name: 'Monster Roar', category: 'Creatures & Voices', lockedParams: ['waveform'],
+        params: { waveform: 'sawtooth', baseFreq: 110, pitchPeak: 7, pitchDecayTime: 0.25, freqSlide: -1, fmDepth: 2, fmRatio: 0.5, attack: 0.05, decay: 0.2, sustain: 0.7, release: 0.7, sustainLevel: 0.8, tremoloDepth: 0.6, tremoloRate: 33, tremoloShape: 'sawtooth', noiseMix: 0.3, lowpassFreq: 2200, lowpassEnd: 500, lowpassQ: 3, highpassFreq: 50, distortion: 0.7, reverb: 0.4, reverbDecay: 2.2, volume: 0.5 },
+        layers: [{ waveform: 'noise', noiseColor: 'pink', attack: 0.05, decay: 0.2, sustain: 0.7, release: 0.7, sustainLevel: 0.8, tremoloDepth: 0.5, tremoloRate: 33, tremoloShape: 'sawtooth', lowpassFreq: 3500, lowpassEnd: 700, highpassFreq: 300, distortion: 0.5, reverb: 0.4, reverbDecay: 2.2, volume: 0.35 }] },
+    { id: 'chirp', name: 'Bird Chirp', category: 'Creatures & Voices', lockedParams: ['waveform'],
+        params: { waveform: 'sine', baseFreq: 3200, pitchPeak: -9, pitchDecayTime: 0.04, freqSlide: 0.5, attack: 0.005, decay: 0.03, sustain: 0.05, release: 0.05, sustainLevel: 0.7, vibratoDepth: 150, vibratoRate: 28, lowpassFreq: 12000, lowpassEnd: 12000, highpassFreq: 1500, reverb: 0.15, reverbDecay: 1, volume: 0.25 },
+        layers: [{ waveform: 'sine', baseFreq: 3600, delay: 0.16, pitchPeak: -9, pitchDecayTime: 0.04, freqSlide: 0.5, attack: 0.005, decay: 0.03, sustain: 0.05, release: 0.05, sustainLevel: 0.7, vibratoDepth: 150, vibratoRate: 28, lowpassFreq: 12000, lowpassEnd: 12000, highpassFreq: 1500, reverb: 0.15, reverbDecay: 1, volume: 0.25 }] },
+    { id: 'squeak', name: 'Squeak', category: 'Creatures & Voices', lockedParams: ['waveform'],
+        params: { waveform: 'sine', baseFreq: 1900, pitchPeak: 7, pitchDecayTime: 0.05, freqSlide: -0.5, fmDepth: 0.6, fmRatio: 2, attack: 0.005, decay: 0.04, sustain: 0.03, release: 0.06, sustainLevel: 0.6, lowpassFreq: 9000, lowpassEnd: 9000, highpassFreq: 800, reverb: 0.08, reverbDecay: 0.6, volume: 0.3 } },
+    { id: 'buzz', name: 'Insect Buzz', category: 'Creatures & Voices', lockedParams: ['waveform'],
+        params: { waveform: 'sawtooth', baseFreq: 190, attack: 0.05, decay: 0.05, sustain: 1.2, release: 0.2, sustainLevel: 0.9, vibratoDepth: 14, vibratoRate: 19, tremoloDepth: 0.5, tremoloRate: 60, tremoloShape: 'sawtooth', lowpassFreq: 2600, lowpassEnd: 2600, lowpassQ: 3, highpassFreq: 300, distortion: 0.3, reverb: 0.05, reverbDecay: 0.6, volume: 0.25 } },
+    { id: 'ghost', name: 'Ghost Wail', category: 'Creatures & Voices', lockedParams: ['waveform'],
+        params: { waveform: 'sine', baseFreq: 520, pitchPeak: -7, pitchDecayTime: 0.5, freqSlide: -0.6, attack: 0.4, decay: 0.3, sustain: 0.6, release: 1, sustainLevel: 0.8, vibratoDepth: 16, vibratoRate: 5, tremoloDepth: 0.3, tremoloRate: 4, subOscLevel: 0.2, subOscDetune: 7, noiseMix: 0.08, lowpassFreq: 3500, lowpassEnd: 3500, highpassFreq: 150, echoMix: 0.35, echoTime: 0.25, echoFeedback: 0.5, reverb: 0.7, reverbDecay: 3.5, volume: 0.35 } },
+    { id: 'slime', name: 'Slime', category: 'Creatures & Voices', lockedParams: ['waveform'],
+        params: { waveform: 'sine', baseFreq: 180, pitchPeak: 12, pitchDecayTime: 0.12, freqSlide: -0.8, attack: 0.01, decay: 0.1, sustain: 0.12, release: 0.2, sustainLevel: 0.6, vibratoDepth: 25, vibratoRate: 15, tremoloDepth: 0.6, tremoloRate: 15, noiseMix: 0.2, lowpassFreq: 1200, lowpassEnd: 1200, lowpassQ: 9, highpassFreq: 50, reverb: 0.1, reverbDecay: 0.6, volume: 0.5 } },
+    { id: 'creature-hurt', name: 'Creature Hurt', category: 'Creatures & Voices', lockedParams: ['waveform'],
+        params: { waveform: 'square', baseFreq: 420, squareDuty: 0.3, pitchPeak: 6, pitchDecayTime: 0.05, freqSlide: -1.1, attack: 0.003, decay: 0.05, sustain: 0.08, release: 0.15, sustainLevel: 0.6, vibratoDepth: 25, vibratoRate: 30, noiseMix: 0.15, lowpassFreq: 4000, lowpassEnd: 1200, lowpassQ: 3, highpassFreq: 120, distortion: 0.4, reverb: 0.1, reverbDecay: 0.6, volume: 0.4 } },
+    { id: 'bark', name: 'Bark', category: 'Creatures & Voices', lockedParams: ['waveform'],
+        params: { waveform: 'sawtooth', baseFreq: 260, pitchPeak: 8, pitchDecayTime: 0.04, freqSlide: -0.7, fmDepth: 1, fmRatio: 0.5, attack: 0.003, decay: 0.04, sustain: 0.04, release: 0.09, sustainLevel: 0.6, noiseMix: 0.3, lowpassFreq: 2600, lowpassEnd: 900, lowpassQ: 4, highpassFreq: 100, distortion: 0.5, reverb: 0.1, reverbDecay: 0.6, volume: 0.5 } },
+    { id: 'hiss', name: 'Hiss', category: 'Creatures & Voices', lockedParams: ['waveform'],
+        params: { waveform: 'noise', attack: 0.03, decay: 0.1, sustain: 0.4, release: 0.3, sustainLevel: 0.8, tremoloDepth: 0.2, tremoloRate: 33, lowpassFreq: 12000, lowpassEnd: 9000, highpassFreq: 3500, reverb: 0.08, reverbDecay: 0.6, volume: 0.3 } },
+    { id: 'evil-laugh', name: 'Evil Laugh', category: 'Creatures & Voices', lockedParams: ['waveform'],
+        params: { waveform: 'sawtooth', baseFreq: 170, freqSlide: -0.5, fmDepth: 1, fmRatio: 0.5, attack: 0.01, decay: 0.05, sustain: 0.9, release: 0.3, sustainLevel: 0.9, vibratoDepth: 10, vibratoRate: 7, tremoloDepth: 1, tremoloRate: 7, tremoloShape: 'sawtooth', lowpassFreq: 1800, lowpassEnd: 1800, lowpassQ: 5, highpassFreq: 80, distortion: 0.4, reverb: 0.4, reverbDecay: 2, volume: 0.4 } },
+
+    // Alarms & Signals
+    { id: 'siren', name: 'Siren', category: 'Alarms & Signals', loop: true, lockedParams: ['waveform', 'sustain', 'vibratoRate'],
+        params: { waveform: 'sawtooth', baseFreq: 760, attack: 0.05, decay: 0.05, sustain: 3.33, release: 0.1, sustainLevel: 0.9, vibratoDepth: 190, vibratoRate: 0.6, lowpassFreq: 3500, lowpassEnd: 3500, lowpassQ: 2, highpassFreq: 300, distortion: 0.15, reverb: 0.15, reverbDecay: 1.2, volume: 0.3 } },
+    { id: 'alarm', name: 'Alarm', category: 'Alarms & Signals', loop: true, lockedParams: ['waveform', 'sustain', 'tremoloRate'],
+        params: { waveform: 'square', baseFreq: 520, squareDuty: 0.4, attack: 0.005, decay: 0.02, sustain: 1.6, release: 0.05, sustainLevel: 0.9, tremoloDepth: 1, tremoloRate: 2.5, tremoloShape: 'square', subOscLevel: 0.3, lowpassFreq: 2600, lowpassEnd: 2600, lowpassQ: 2, highpassFreq: 150, distortion: 0.3, reverb: 0.15, reverbDecay: 1, volume: 0.35 } },
+    { id: 'beep', name: 'Timer Beep', category: 'Alarms & Signals', lockedParams: ['waveform'],
+        params: { waveform: 'sine', baseFreq: 1000, attack: 0.002, decay: 0.01, sustain: 0.09, release: 0.02, sustainLevel: 1, lowpassFreq: 8000, lowpassEnd: 8000, highpassFreq: 200, reverb: 0.05, reverbDecay: 0.5, volume: 0.3 } },
+    { id: 'countdown', name: 'Countdown', category: 'Alarms & Signals', lockedParams: ['waveform'],
+        params: { waveform: 'sine', baseFreq: 800, attack: 0.002, decay: 0.01, sustain: 0.1, release: 0.03, sustainLevel: 1, lowpassFreq: 8000, lowpassEnd: 8000, highpassFreq: 200, reverb: 0.1, reverbDecay: 0.8, volume: 0.3 },
+        layers: [
+            { waveform: 'sine', baseFreq: 800, delay: 0.4, attack: 0.002, decay: 0.01, sustain: 0.1, release: 0.03, sustainLevel: 1, lowpassFreq: 8000, lowpassEnd: 8000, highpassFreq: 200, reverb: 0.1, reverbDecay: 0.8, volume: 0.3 },
+            { waveform: 'sine', baseFreq: 1200, delay: 0.8, attack: 0.002, decay: 0.01, sustain: 0.4, release: 0.08, sustainLevel: 1, lowpassFreq: 8000, lowpassEnd: 8000, highpassFreq: 200, reverb: 0.1, reverbDecay: 0.8, volume: 0.3 }
+        ] },
+    { id: 'ping', name: 'Radar Ping', category: 'Alarms & Signals', lockedParams: ['waveform'],
+        params: { waveform: 'sine', baseFreq: 1500, attack: 0.002, decay: 0.08, sustain: 0.01, release: 0.5, sustainLevel: 0.3, lowpassFreq: 9000, lowpassEnd: 5000, highpassFreq: 600, echoMix: 0.5, echoTime: 0.3, echoFeedback: 0.55, reverb: 0.5, reverbDecay: 2.5, volume: 0.35 } },
+    { id: 'bell-toll', name: 'Bell Toll', category: 'Alarms & Signals', lockedParams: ['waveform', 'attack'],
+        params: { waveform: 'sine', baseFreq: 196, fmDepth: 2.2, fmRatio: 3.51, attack: 0.002, decay: 0.8, sustain: 0.2, release: 2.4, sustainLevel: 0.35, tremoloDepth: 0.1, tremoloRate: 3, subOscLevel: 0.3, subOscDetune: 12, lowpassFreq: 5000, lowpassEnd: 1200, highpassFreq: 60, reverb: 0.6, reverbDecay: 3.5, volume: 0.45 } },
+    { id: 'gong', name: 'Gong', category: 'Alarms & Signals', lockedParams: ['waveform', 'attack'],
+        params: { waveform: 'sine', baseFreq: 110, fmDepth: 3.5, fmRatio: 1.47, attack: 0.005, decay: 1, sustain: 0.3, release: 2.6, sustainLevel: 0.4, noiseMix: 0.1, lowpassFreq: 4000, lowpassEnd: 700, highpassFreq: 40, reverb: 0.6, reverbDecay: 3.5, volume: 0.5 } },
+    { id: 'whistle', name: 'Whistle', category: 'Alarms & Signals', lockedParams: ['waveform'],
+        params: { waveform: 'sine', baseFreq: 2100, pitchPeak: -3, pitchDecayTime: 0.05, attack: 0.01, decay: 0.03, sustain: 0.35, release: 0.08, sustainLevel: 0.9, vibratoDepth: 30, vibratoRate: 30, noiseMix: 0.12, lowpassFreq: 9000, lowpassEnd: 9000, highpassFreq: 1200, reverb: 0.15, reverbDecay: 1, volume: 0.3 } },
+    { id: 'comm', name: 'Comm Signal', category: 'Alarms & Signals', lockedParams: ['waveform'],
+        params: { waveform: 'sine', baseFreq: 1400, attack: 0.005, decay: 0.02, sustain: 0.5, release: 0.03, sustainLevel: 0.9, tremoloDepth: 1, tremoloRate: 22, tremoloShape: 'square', lowpassFreq: 7000, lowpassEnd: 7000, highpassFreq: 400, reverb: 0.08, reverbDecay: 0.6, volume: 0.2 },
+        layers: [{ waveform: 'sine', baseFreq: 1750, attack: 0.005, decay: 0.02, sustain: 0.5, release: 0.03, sustainLevel: 0.9, tremoloDepth: 1, tremoloRate: 22, tremoloShape: 'square', lowpassFreq: 7000, lowpassEnd: 7000, highpassFreq: 400, reverb: 0.08, reverbDecay: 0.6, volume: 0.2 }] },
+
+    // Instruments for the Pattern grid
+    { id: 'inst-kick', name: 'Kick Drum', category: 'Instrument', lockedParams: ['waveform', 'baseFreq', 'attack'],
+        params: { waveform: 'sine', baseFreq: 55, pitchPeak: 24, pitchDecayTime: 0.05, attack: 0.001, decay: 0.12, sustain: 0.01, release: 0.15, sustainLevel: 0.3, distortion: 0.25, lowpassFreq: 2000, lowpassEnd: 300, highpassFreq: 20, reverb: 0.05, reverbDecay: 0.5, volume: 0.8 } },
+    { id: 'inst-snare', name: 'Snare Drum', category: 'Instrument', lockedParams: ['waveform', 'attack'],
+        params: { waveform: 'noise', attack: 0.001, decay: 0.08, sustain: 0, release: 0.12, sustainLevel: 0.2, lowpassFreq: 9000, lowpassEnd: 4000, highpassFreq: 600, reverb: 0.1, reverbDecay: 0.6, volume: 0.5 },
+        layers: [{ waveform: 'triangle', baseFreq: 190, pitchPeak: 8, pitchDecayTime: 0.03, attack: 0.001, decay: 0.06, sustain: 0, release: 0.08, sustainLevel: 0.2, lowpassFreq: 3000, lowpassEnd: 800, highpassFreq: 80, reverb: 0.1, reverbDecay: 0.6, volume: 0.5 }] },
+    { id: 'inst-hat', name: 'Hi-Hat', category: 'Instrument', lockedParams: ['waveform', 'attack'],
+        params: { waveform: 'noise', attack: 0.001, decay: 0.02, sustain: 0, release: 0.04, sustainLevel: 0.2, lowpassFreq: 14000, lowpassEnd: 10000, highpassFreq: 6000, reverb: 0.03, reverbDecay: 0.3, volume: 0.3 } },
+    { id: 'inst-flute', name: 'Flute', category: 'Instrument', lockedParams: ['waveform', 'baseFreq', 'freqSlide', 'pitchPeak'],
+        params: { waveform: 'sine', baseFreq: 523.25, attack: 0.06, decay: 0.05, sustain: 0.35, release: 0.15, sustainLevel: 0.85, vibratoDepth: 5, vibratoRate: 5.5, subOscLevel: 0.1, subOscDetune: 12, noiseMix: 0.08, lowpassFreq: 4500, lowpassEnd: 4500, highpassFreq: 300, reverb: 0.3, reverbDecay: 1.6, volume: 0.4 } },
+    { id: 'inst-organ', name: 'Organ', category: 'Instrument', lockedParams: ['waveform', 'baseFreq', 'freqSlide', 'pitchPeak'],
+        params: { waveform: 'square', baseFreq: 261.63, attack: 0.01, decay: 0.02, sustain: 0.4, release: 0.08, sustainLevel: 0.9, tremoloDepth: 0.15, tremoloRate: 6.5, subOscLevel: 0.6, subOscDetune: 12, lowpassFreq: 2800, lowpassEnd: 2800, highpassFreq: 60, reverb: 0.35, reverbDecay: 1.8, volume: 0.3 } },
+    { id: 'inst-chip', name: 'Chip Lead', category: 'Instrument', lockedParams: ['waveform', 'baseFreq', 'freqSlide', 'pitchPeak'],
+        params: { waveform: 'square', baseFreq: 440, squareDuty: 0.25, attack: 0.002, decay: 0.03, sustain: 0.15, release: 0.05, sustainLevel: 0.7, vibratoDepth: 6, vibratoRate: 7, bitCrush: 0.3, lowpassFreq: 9000, lowpassEnd: 9000, highpassFreq: 100, reverb: 0, volume: 0.3 } },
+    { id: 'inst-marimba', name: 'Marimba', category: 'Instrument', lockedParams: ['waveform', 'baseFreq', 'freqSlide', 'pitchPeak'],
+        params: { waveform: 'sine', baseFreq: 392, fmDepth: 1.5, fmRatio: 4, attack: 0.001, decay: 0.12, sustain: 0, release: 0.25, sustainLevel: 0.15, lowpassFreq: 6000, lowpassEnd: 1500, highpassFreq: 80, reverb: 0.2, reverbDecay: 1.2, volume: 0.45 } }
 ];
 
+// What every sound starts from: the Custom archetype's values, and the newer parameters at "off".
+const SFX_BASE = Object.freeze({
+    ...ARCHETYPES[0].params,
+    delay: 0, bitCrush: 0, fmDepth: 0, fmRatio: 2, tremoloShape: 'sine', noiseColor: 'white',
+    echoMix: 0, echoTime: 0.18, echoFeedback: 0.35, endLevel: 0
+});
+// The most sounds one design layers together.
+const SFX_MAX_LAYERS = 4;
+// The list's sections, in the order shown.
+const SFX_CATEGORIES = ['Starter', 'Interface', 'Pickups & Rewards', 'Combat', 'Weapons & Sci-Fi', 'Magic', 'Movement',
+    'Doors & Machines', 'Vehicles', 'Nature & Ambience', 'Creatures & Voices', 'Alarms & Signals', 'Instrument'];
+for (const a of ARCHETYPES) {
+    a.params = { ...SFX_BASE, ...a.params };
+    a.layers = (a.layers || []).slice(0, SFX_MAX_LAYERS - 1).map(layer => ({ ...SFX_BASE, ...layer }));
+    // Every sound starts at full volume: its loudest layer at 1, the others keeping their balance beside it. (The
+    // volumes written above are that balance; the finished sound's loudness is the Volume slider's, see sfxLevel.)
+    const loudest = Math.max(a.params.volume, ...a.layers.map(layer => layer.volume));
+    if (loudest > 0) for (const params of [a.params, ...a.layers]) params.volume = +(params.volume / loudest).toFixed(2);
+    a.lockedParams = a.lockedParams || ['waveform'];
+    a.loop = !!a.loop;
+}
+
 // ─── Param schema ─────────────────────────────────────────────────────────────
+// A slider: min, max, step; `scale` is how the slider's travel maps to the value ('log' and 'pow' give the low end
+// most of the travel, where the ear tells values apart); `unit` is shown after the number; `lo` and `hi` say in a
+// word what each end sounds like; `amount` marks an effect that is off at its minimum (Randomize leaves most of
+// those off); `jitter` scales how far Randomize moves it.
 const PARAM_SCHEMA = [
     { key: 'waveform', label: 'Waveform', type: 'select', group: 'Source',
         options: [
@@ -613,38 +981,128 @@ const PARAM_SCHEMA = [
         ],
         description: 'Source type. Karplus synthesises a plucked string via physical modelling.'
     },
-    { key: 'volume',       label: 'Volume',         type: 'slider', group: 'Source', min: 0,    max: 1,      step: 0.01,   description: 'Peak gain at the attack stage.' },
-    { key: 'squareDuty',   label: 'Square Duty',    type: 'slider', group: 'Source', min: 0.05, max: 0.95,   step: 0.01,   description: 'Duty cycle of the square wave (0.5 = symmetric). Ignored for other waveforms.' },
-    { key: 'distortion',   label: 'Distortion',     type: 'slider', group: 'Source', min: 0,    max: 1,      step: 0.01,   description: 'Waveshaper distortion amount. For Karplus: pluck hardness (0 = mellow, 1 = bright/clicky).' },
-    { key: 'subOscLevel',  label: 'Sub-Osc Level',  type: 'slider', group: 'Source', min: 0,    max: 1,      step: 0.01,   description: 'Level of a second oscillator layered with the main source. Not available for Noise or Karplus.' },
-    { key: 'subOscDetune', label: 'Sub-Osc Detune', type: 'slider', group: 'Source', min: -24,  max: 24,     step: 0.5,    description: 'Sub-oscillator detune in semitones. -12 = one octave down (adds bass weight). Positive = chorus.' },
-    { key: 'ksDampening',  label: 'KS Dampening',   type: 'slider', group: 'Source', min: 0.9,  max: 0.9999, step: 0.0001, description: 'Karplus-Strong string dampening. Higher = longer ringing decay. Only affects Karplus waveform.' },
+    { key: 'volume',       label: 'Volume',         type: 'slider', group: 'Source', min: 0,    max: 1,      step: 0.01,   lo: 'quiet', hi: 'loud', description: 'How loud the finished sound is. With layers, how loud each is beside the others.' },
+    { key: 'squareDuty',   label: 'Square Duty',    type: 'slider', group: 'Source', min: 0.05, max: 0.95,   step: 0.01,   lo: 'narrow', hi: 'wide', description: 'Duty cycle of the square wave (0.5 = symmetric). Ignored for other waveforms.' },
+    { key: 'distortion',   label: 'Distortion',     type: 'slider', group: 'Source', min: 0,    max: 1,      step: 0.01,   lo: 'clean', hi: 'harsh', amount: true, description: 'Waveshaper distortion amount. For Karplus: pluck hardness (0 = mellow, 1 = bright/clicky).' },
+    { key: 'bitCrush',     label: 'Bit Crush',      type: 'slider', group: 'Source', min: 0,    max: 1,      step: 0.01,   lo: 'clean', hi: 'crunchy', amount: true, description: 'Cuts the sound into coarse steps, like an old game console or a broken speaker.' },
+    { key: 'subOscLevel',  label: 'Sub-Osc Level',  type: 'slider', group: 'Source', min: 0,    max: 1,      step: 0.01,   lo: 'off', hi: 'full', amount: true, description: 'Level of a second oscillator layered with the main source. Not available for Noise or Karplus.' },
+    { key: 'subOscDetune', label: 'Sub-Osc Detune', type: 'slider', group: 'Source', min: -24,  max: 24,     step: 0.5,    unit: 'st', lo: 'lower', hi: 'higher', jitter: 0.3, description: 'Sub-oscillator detune in semitones. -12 = one octave down (adds bass weight). Positive = chorus.' },
+    { key: 'fmDepth',      label: 'FM Amount',      type: 'slider', group: 'Source', min: 0,    max: 8,      step: 0.05,   scale: 'pow', lo: 'pure', hi: 'metallic', amount: true, description: 'A second pitch shakes the first very fast. A little gives bells and glass, a lot gives metal, engines and robots. Not available for Noise or Karplus.' },
+    { key: 'fmRatio',      label: 'FM Ratio',       type: 'slider', group: 'Source', min: 0.25, max: 8,      step: 0.01,   scale: 'log', unit: '×', lo: 'growl', hi: 'bell', description: 'The shaking pitch as a multiple of the main one. Whole numbers ring in tune; in-between values clang.' },
+    { key: 'ksDampening',  label: 'KS Dampening',   type: 'slider', group: 'Source', min: 0.9,  max: 0.9999, step: 0.0001, lo: 'short', hi: 'ringing', jitter: 0.3, description: 'Karplus-Strong string dampening. Higher = longer ringing decay. Only affects Karplus waveform.' },
 
-    { key: 'attack',       label: 'Attack',        type: 'slider', group: 'Envelope', min: 0, max: 1, step: 0.005, description: 'Time (s) from silence to peak volume.' },
-    { key: 'decay',        label: 'Decay',         type: 'slider', group: 'Envelope', min: 0, max: 1, step: 0.005, description: 'Time (s) from peak to sustain level.' },
-    { key: 'sustainLevel', label: 'Sustain Level', type: 'slider', group: 'Envelope', min: 0, max: 1, step: 0.01,  description: 'Relative gain during sustain (fraction of peak).' },
-    { key: 'sustain',      label: 'Sustain Time',  type: 'slider', group: 'Envelope', min: 0, max: 2, step: 0.01,  description: 'Time (s) at sustain level.' },
-    { key: 'release',      label: 'Release',       type: 'slider', group: 'Envelope', min: 0, max: 2, step: 0.01,  description: 'Time (s) from sustain back to silence.' },
+    { key: 'delay',        label: 'Start Delay',   type: 'slider', group: 'Envelope', min: 0, max: 3, step: 0.001,  scale: 'pow', unit: 's', lo: 'at once', hi: 'later', description: 'When this layer starts after the first one. Only matters with more than one layer.' },
+    { key: 'attack',       label: 'Attack',        type: 'slider', group: 'Envelope', min: 0, max: 2, step: 0.001, scale: 'pow', unit: 's', lo: 'snappy', hi: 'swelling', description: 'Time (s) from silence to peak volume.' },
+    { key: 'decay',        label: 'Decay',         type: 'slider', group: 'Envelope', min: 0, max: 2, step: 0.001, scale: 'pow', unit: 's', lo: 'short', hi: 'long', description: 'Time (s) from peak to sustain level.' },
+    { key: 'sustainLevel', label: 'Sustain Level', type: 'slider', group: 'Envelope', min: 0, max: 1, step: 0.01,  lo: 'drops away', hi: 'holds', description: 'Relative gain during sustain (fraction of peak).' },
+    { key: 'sustain',      label: 'Sustain Time',  type: 'slider', group: 'Envelope', min: 0, max: 6, step: 0.001,  scale: 'pow', unit: 's', lo: 'short', hi: 'long', description: 'Time (s) at sustain level.' },
+    { key: 'release',      label: 'Release',       type: 'slider', group: 'Envelope', min: 0, max: 4, step: 0.001,  scale: 'pow', unit: 's', lo: 'cut off', hi: 'fades out', description: 'Time (s) from sustain back to silence.' },
 
-    { key: 'baseFreq',       label: 'Base Frequency', type: 'slider', group: 'Pitch', min: 20,  max: 4000, step: 1,    description: 'Pitch at the stable point of the sound (Hz). For Karplus this sets the string length.' },
-    { key: 'freqSlide',      label: 'Pitch Slide',    type: 'slider', group: 'Pitch', min: -1,  max: 1,    step: 0.01, description: 'Octave change over the full duration. +1 = one octave up, -1 = down.' },
-    { key: 'pitchPeak',      label: 'Pitch Peak',     type: 'slider', group: 'Pitch', min: -24, max: 24,   step: 0.5,  description: 'Semitone offset at the very start. Bends to base frequency over Pitch Decay time. Positive = starts sharp (coin blip), negative = starts flat (drop).' },
-    { key: 'pitchDecayTime', label: 'Pitch Decay',    type: 'slider', group: 'Pitch', min: 0,   max: 1,    step: 0.01, description: 'Time (s) for pitch to return from peak to base frequency. 0 = instant snap, 1 = very slow bend.' },
-    { key: 'vibratoDepth',   label: 'Vibrato Depth',  type: 'slider', group: 'Pitch', min: 0,   max: 50,   step: 0.5,  description: 'Pitch wobble amount (Hz).' },
-    { key: 'vibratoRate',    label: 'Vibrato Rate',   type: 'slider', group: 'Pitch', min: 0.5, max: 30,   step: 0.5,  description: 'Pitch wobble speed (Hz).' },
+    { key: 'endLevel',     label: 'End Level',     type: 'slider', group: 'Envelope', min: 0, max: 1, step: 0.01,  lo: 'fades out', hi: 'cut off', amount: true, description: 'How loud the sound still is at its very end, as a share of its peak. Above 0 it stops short instead of fading to silence.' },
 
-    { key: 'tremoloDepth', label: 'Tremolo Depth', type: 'slider', group: 'Modulation', min: 0,   max: 1,  step: 0.01, description: 'Volume wobble depth. 0 = none, 1 = amplitude oscillates fully (0 to peak). Creates "wa-wa" or alarm effects.' },
-    { key: 'tremoloRate',  label: 'Tremolo Rate',  type: 'slider', group: 'Modulation', min: 0.5, max: 30, step: 0.5,  description: 'Volume wobble speed (Hz). Low = slow swell, high = motorboat / buzzer.' },
+    { key: 'baseFreq',       label: 'Base Frequency', type: 'slider', group: 'Pitch', min: 20,  max: 4000, step: 0.01, scale: 'log', unit: 'Hz', lo: 'deep', hi: 'shrill', jitter: 0.5, description: 'Pitch at the stable point of the sound (Hz). For Karplus this sets the string length.' },
+    { key: 'freqSlide',      label: 'Pitch Slide',    type: 'slider', group: 'Pitch', min: -3,  max: 3,    step: 0.01, unit: 'oct', lo: 'falls', hi: 'rises', jitter: 0.35, description: 'Octave change over the full duration. +1 = one octave up, -1 = down.' },
+    { key: 'pitchPeak',      label: 'Pitch Peak',     type: 'slider', group: 'Pitch', min: -24, max: 24,   step: 0.5,  unit: 'st', lo: 'starts low', hi: 'starts high', jitter: 0.5, description: 'Semitone offset at the very start. Bends to base frequency over Pitch Decay time. Positive = starts sharp (coin blip), negative = starts flat (drop).' },
+    { key: 'pitchDecayTime', label: 'Pitch Decay',    type: 'slider', group: 'Pitch', min: 0,   max: 1,    step: 0.001, scale: 'pow', unit: 's', lo: 'snaps', hi: 'bends slowly', description: 'Time (s) for pitch to return from peak to base frequency. 0 = instant snap, 1 = very slow bend.' },
+    { key: 'vibratoDepth',   label: 'Vibrato Depth',  type: 'slider', group: 'Pitch', min: 0,   max: 200,  step: 0.5,  scale: 'pow', unit: 'Hz', lo: 'steady', hi: 'warbling', amount: true, description: 'Pitch wobble amount (Hz).' },
+    { key: 'vibratoRate',    label: 'Vibrato Rate',   type: 'slider', group: 'Pitch', min: 0.5, max: 30,   step: 0.1,  scale: 'log', unit: 'Hz', lo: 'slow', hi: 'fast', description: 'Pitch wobble speed (Hz).' },
 
-    { key: 'lowpassFreq',  label: 'Lowpass Start',    type: 'slider', group: 'Filter', min: 100, max: 22050, step: 50,  description: 'Lowpass cutoff at the START. Sweeps to Lowpass End over the duration.' },
-    { key: 'lowpassEnd',   label: 'Lowpass End',      type: 'slider', group: 'Filter', min: 100, max: 22050, step: 50,  description: 'Lowpass cutoff at the END. Different from Start = filter sweep.' },
-    { key: 'lowpassQ',     label: 'Lowpass Resonance',type: 'slider', group: 'Filter', min: 0.1, max: 20,    step: 0.1, description: 'Q at the lowpass cutoff. Higher = sharper resonant peak (synth laser). 1 = flat rolloff.' },
-    { key: 'highpassFreq', label: 'Highpass Cutoff',  type: 'slider', group: 'Filter', min: 0,   max: 5000,  step: 10,  description: 'Filter out frequencies below this (Hz). Higher = thinner/brighter tone.' },
+    { key: 'tremoloDepth', label: 'Tremolo Depth', type: 'slider', group: 'Modulation', min: 0,   max: 1,  step: 0.01, lo: 'steady', hi: 'pulsing', amount: true, description: 'Volume wobble depth. 0 = none, 1 = amplitude oscillates fully (0 to peak). Creates "wa-wa" or alarm effects.' },
+    { key: 'tremoloRate',  label: 'Tremolo Rate',  type: 'slider', group: 'Modulation', min: 0.5, max: 60, step: 0.1,  scale: 'log', unit: 'Hz', lo: 'slow swell', hi: 'buzz', description: 'Volume wobble speed (Hz). Low = slow swell, high = motorboat / buzzer.' },
+    { key: 'tremoloShape', label: 'Tremolo Shape', type: 'select', group: 'Modulation',
+        options: [
+            { value: 'sine',     label: 'Sine' },
+            { value: 'triangle', label: 'Triangle' },
+            { value: 'square',   label: 'Square' },
+            { value: 'sawtooth', label: 'Sawtooth' }
+        ],
+        description: 'How the volume wobbles: Sine swells smoothly, Square switches on and off (alarms, rotor blades), Sawtooth chugs (engines, gears).'
+    },
 
-    { key: 'noiseMix',    label: 'Noise Mix',    type: 'slider', group: 'Texture', min: 0,   max: 1, step: 0.01,  description: 'Mix white noise into the signal for grit. 0 = pure oscillator, 1 = full noise overlay.' },
-    { key: 'reverb',      label: 'Reverb Amount',type: 'slider', group: 'Texture', min: 0,   max: 1, step: 0.01,  description: 'Spatial decay tail (wet mix). 0 = dry, 1 = mostly wet.' },
-    { key: 'reverbDecay', label: 'Reverb Decay', type: 'slider', group: 'Texture', min: 0.1, max: 4, step: 0.05, description: 'How long the reverb tail lasts (seconds).' }
+    { key: 'lowpassFreq',  label: 'Lowpass Start',    type: 'slider', group: 'Filter', min: 100, max: 22050, step: 1,   scale: 'log', unit: 'Hz', lo: 'muffled', hi: 'bright', jitter: 0.6, description: 'Lowpass cutoff at the START. Sweeps to Lowpass End over the duration.' },
+    { key: 'lowpassEnd',   label: 'Lowpass End',      type: 'slider', group: 'Filter', min: 100, max: 22050, step: 1,   scale: 'log', unit: 'Hz', lo: 'muffled', hi: 'bright', jitter: 0.6, description: 'Lowpass cutoff at the END. Different from Start = filter sweep.' },
+    { key: 'lowpassQ',     label: 'Lowpass Resonance',type: 'slider', group: 'Filter', min: 0.1, max: 20,    step: 0.1, scale: 'log', lo: 'smooth', hi: 'whistling', jitter: 0.5, description: 'Q at the lowpass cutoff. Higher = sharper resonant peak (synth laser). 1 = flat rolloff.' },
+    { key: 'highpassFreq', label: 'Highpass Cutoff',  type: 'slider', group: 'Filter', min: 0,   max: 8000,  step: 1,   scale: 'pow', unit: 'Hz', lo: 'full', hi: 'thin', jitter: 0.5, description: 'Filter out frequencies below this (Hz). Higher = thinner/brighter tone.' },
+
+    { key: 'noiseMix',     label: 'Noise Mix',     type: 'slider', group: 'Texture', min: 0,    max: 1,   step: 0.01, lo: 'pure', hi: 'gritty', amount: true, description: 'Mix white noise into the signal for grit. 0 = pure oscillator, 1 = full noise overlay.' },
+    { key: 'noiseColor',   label: 'Noise Colour',  type: 'select', group: 'Texture',
+        options: [
+            { value: 'white', label: 'White (hiss)' },
+            { value: 'pink',  label: 'Pink (rush)' },
+            { value: 'brown', label: 'Brown (rumble)' }
+        ],
+        description: 'What the noise is made of: White hisses like steam, Pink rushes like wind or surf, Brown rumbles like an engine or thunder.'
+    },
+    { key: 'reverb',       label: 'Reverb Amount', type: 'slider', group: 'Texture', min: 0,    max: 1,   step: 0.01, lo: 'dry', hi: 'cavern', description: 'Spatial decay tail (wet mix). 0 = dry, 1 = mostly wet.' },
+    { key: 'reverbDecay',  label: 'Reverb Decay',  type: 'slider', group: 'Texture', min: 0.1,  max: 4,   step: 0.05, unit: 's', lo: 'small room', hi: 'huge hall', description: 'How long the reverb tail lasts (seconds).' },
+    { key: 'echoMix',      label: 'Echo Amount',   type: 'slider', group: 'Texture', min: 0,    max: 1,   step: 0.01, lo: 'none', hi: 'loud repeats', amount: true, description: 'Repeats of the sound after it, like a shout in a canyon.' },
+    { key: 'echoTime',     label: 'Echo Time',     type: 'slider', group: 'Texture', min: 0.02, max: 0.6, step: 0.01, scale: 'log', unit: 's', lo: 'tight', hi: 'far apart', description: 'The gap between one repeat and the next (seconds).' },
+    { key: 'echoFeedback', label: 'Echo Repeats',  type: 'slider', group: 'Texture', min: 0,    max: 0.9, step: 0.01, lo: 'one', hi: 'many', description: 'How much of each repeat feeds the next: higher gives more repeats.' }
 ];
+const SFX_SCHEMA = new Map(PARAM_SCHEMA.map(schema => [schema.key, schema]));
+
+/** `value` held to a slider's limits and set on its step. */
+function sfxSnap(schema, value) {
+    const stepped = Math.round((value - schema.min) / schema.step) * schema.step + schema.min;
+    return +Math.max(schema.min, Math.min(schema.max, stepped)).toFixed(6);
+}
+
+/** Where a value sits along its slider's travel, 0 to 1. */
+function sfxToPos(schema, value) {
+    const v = Math.max(schema.min, Math.min(schema.max, value)), span = schema.max - schema.min;
+    if (schema.scale === 'log') return Math.log(v / schema.min) / Math.log(schema.max / schema.min);
+    if (schema.scale === 'pow') return Math.cbrt((v - schema.min) / span);
+    return (v - schema.min) / span;
+}
+
+/** The value at a point of a slider's travel (0 to 1), on its step. */
+function sfxFromPos(schema, pos) {
+    const t = Math.max(0, Math.min(1, pos)), span = schema.max - schema.min;
+    if (schema.scale === 'log') return sfxSnap(schema, schema.min * Math.pow(schema.max / schema.min, t));
+    if (schema.scale === 'pow') return sfxSnap(schema, schema.min + span * t * t * t);
+    return sfxSnap(schema, schema.min + span * t);
+}
+
+/** How many decimals a slider's number shows. */
+function sfxDigits(schema) {
+    return schema.step >= 1 ? 0 : schema.step >= 0.1 ? 1 : schema.step >= 0.01 ? 2 : schema.step >= 0.001 ? 3 : 4;
+}
+
+/** Whether a parameter does nothing for this sound as it stands (the other waveform's, or an effect that is off). */
+function sfxUnused(key, p, layerCount) {
+    const wave = p.waveform, oscillator = wave !== 'noise' && wave !== 'karplus';
+    switch (key) {
+        case 'squareDuty': return wave !== 'square';
+        case 'ksDampening': return wave !== 'karplus';
+        case 'subOscLevel': case 'fmDepth': return !oscillator;
+        case 'subOscDetune': return !oscillator || !(p.subOscLevel > 0.01);
+        case 'fmRatio': return !oscillator || !(p.fmDepth > 0.01);
+        case 'baseFreq': case 'freqSlide': case 'pitchPeak': case 'vibratoDepth': return wave === 'noise';
+        case 'pitchDecayTime': return wave === 'noise' || !(Math.abs(p.pitchPeak) > 0.1);
+        case 'vibratoRate': return wave === 'noise' || !(p.vibratoDepth > 0.1);
+        case 'tremoloRate': case 'tremoloShape': return !(p.tremoloDepth > 0.01);
+        case 'noiseMix': return wave === 'noise';
+        case 'noiseColor': return wave !== 'noise' && !(p.noiseMix > 0.005);
+        case 'reverbDecay': return !(p.reverb > 0.005);
+        case 'echoTime': case 'echoFeedback': return !(p.echoMix > 0.005);
+        case 'delay': return layerCount < 2;
+        default: return false;
+    }
+}
+
+/** `params` moved at random by up to `strength` of each slider's travel; `locked` keys and the choices stay. */
+function sfxJitter(params, strength, locked, rand = Math.random) {
+    const out = { ...params };
+    for (const schema of PARAM_SCHEMA) {
+        // When a layer starts and how loud it is are the user's: Randomize leaves both where they were set.
+        if (schema.type !== 'slider' || schema.key === 'delay' || schema.key === 'volume' || (locked && locked.has(schema.key))) continue;
+        // An effect that is off mostly stays off: every sound gaining echo, crush and FM at once is a mess.
+        if (schema.amount && out[schema.key] <= schema.min + 1e-9 && rand() > (strength > 0.5 ? 0.25 : 0.08)) continue;
+        const moved = sfxToPos(schema, out[schema.key]) + (rand() - 0.5) * 2 * strength * (schema.jitter || 1);
+        out[schema.key] = sfxFromPos(schema, moved);
+    }
+    return out;
+}
 
 // ─── Synth ────────────────────────────────────────────────────────────────────
 function makeDistortionCurve(amount) {
@@ -659,16 +1117,126 @@ function makeDistortionCurve(amount) {
     return curve;
 }
 
+/** A staircase for the bit crusher: 64 steps at the lightest, 2 at the heaviest. */
+function makeCrushCurve(amount) {
+    const half = Math.max(2, Math.round(2 + Math.pow(1 - amount, 2) * 62)) / 2, n = 2048;
+    const curve = new Float32Array(n);
+    for (let i = 0; i < n; i++) curve[i] = Math.round(((i * 2) / (n - 1) - 1) * half) / half;
+    return curve;
+}
+
+/** A pulse wave of the given duty (the built-in square is always half on, half off). */
+function sfxPulseWave(ctx, duty) {
+    const n = 64, real = new Float32Array(n), imag = new Float32Array(n);
+    for (let k = 1; k < n; k++) real[k] = (2 / (k * Math.PI)) * Math.sin(k * Math.PI * duty);
+    return ctx.createPeriodicWave(real, imag);
+}
+
+/** Noise of a colour from the seeded stream, one draw a sample whatever the colour. */
+function sfxFillNoise(data, color, rand) {
+    if (color === 'pink') {
+        let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+        for (let i = 0; i < data.length; i++) {
+            const w = rand() * 2 - 1;
+            b0 = 0.99886 * b0 + w * 0.0555179; b1 = 0.99332 * b1 + w * 0.0750759; b2 = 0.96900 * b2 + w * 0.1538520;
+            b3 = 0.86650 * b3 + w * 0.3104856; b4 = 0.55000 * b4 + w * 0.5329522; b5 = -0.7616 * b5 - w * 0.0168980;
+            data[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.11;
+            b6 = w * 0.115926;
+        }
+    } else if (color === 'brown') {
+        let last = 0;
+        for (let i = 0; i < data.length; i++) { last = (last + 0.02 * (rand() * 2 - 1)) / 1.02; data[i] = last * 3.5; }
+    } else {
+        for (let i = 0; i < data.length; i++) data[i] = rand() * 2 - 1;
+    }
+}
+
+/** A sound's own length (s), without what rings on after it. */
+function sfxDuration(p) { return p.attack + p.decay + p.sustain + p.release; }
+
+/** How long a sound rings on after its envelope closes (s): the reverb's tail and the echo's repeats. */
+function sfxTail(p) {
+    const reverb = p.reverb > 0 ? p.reverbDecay : 0;
+    const feedback = Math.max(0.05, Math.min(0.9, p.echoFeedback || 0));
+    const echo = p.echoMix > 0.005 ? Math.min(3, (p.echoTime || 0.18) * Math.ceil(Math.log(0.02) / Math.log(feedback))) : 0;
+    return reverb + echo;
+}
+
+/**
+ * The layers that sound and when each starts (s): muted ones are left out, and the earliest starts at 0 whatever
+ * its Start Delay, so a sound never begins with silence.
+ */
+function sfxStarts(layers) {
+    const playing = layers.filter(layer => layer && !layer.muted);
+    const first = playing.reduce((min, layer) => Math.min(min, layer.params.delay || 0), Infinity);
+    return playing.map(layer => ({ layer, start: (layer.params.delay || 0) - first }));
+}
+
 /** A pattern's notes in a fixed order (by step, then row), so one seed gives every note the same noise each time. */
 function sfxPatternOrder(pattern) {
     const key = cell => cell.split(',').map(Number);
     return Array.from(pattern).sort((a, b) => { const [ra, sa] = key(a), [rb, sb] = key(b); return sa - sb || ra - rb; });
 }
 
+/** `(params, seed)` or a list of layers, as a list of layers. */
+function sfxAsLayers(layers, seed) {
+    return Array.isArray(layers) ? layers : [{ params: layers, seed }];
+}
+
+/** Turn a rendered sound down so its loudest sample fits (never up); answers the peak it had. */
+function sfxLimit(buffer, ceiling = 0.98) {
+    const channels = [];
+    for (let c = 0; c < (buffer.numberOfChannels || 1); c++) channels.push(buffer.getChannelData(c));
+    let peak = 0;
+    for (const data of channels) for (let i = 0; i < data.length; i++) { const v = Math.abs(data[i]); if (v > peak) peak = v; }
+    if (peak > ceiling) { const gain = ceiling / peak; for (const data of channels) for (let i = 0; i < data.length; i++) data[i] *= gain; }
+    return peak;
+}
+
+/**
+ * A rendered sound brought to the loudness its Volume asks for: its loudest sample at the loudest playing layer's
+ * Volume (1 is as loud as a file holds), with the layers' balance kept. Filters and effects take
+ * loudness away unevenly, so without this one sound bakes at a quarter of another's level. Answers the peak it has now.
+ */
+function sfxLevel(buffer, layers) {
+    const loudest = sfxStarts(layers).reduce((max, { layer }) => Math.max(max, layer.params.volume || 0), 0);
+    const target = Math.min(0.98, loudest);
+    const channels = [];
+    for (let c = 0; c < (buffer.numberOfChannels || 1); c++) channels.push(buffer.getChannelData(c));
+    let peak = 0;
+    for (const data of channels) for (let i = 0; i < data.length; i++) { const v = Math.abs(data[i]); if (v > peak) peak = v; }
+    if (peak < 1e-5 || !(target > 0)) return peak;
+    const gain = target / peak;
+    for (const data of channels) for (let i = 0; i < data.length; i++) data[i] *= gain;
+    return target;
+}
+
+/**
+ * A seamless loop cut from `buffer`: `length` seconds from `start`, whose last part is faded into its first so the
+ * end runs into the beginning without a click. Null when the stretch is too short to loop.
+ */
+function sfxMakeLoop(buffer, start, length, makeBuffer) {
+    const rate = buffer.sampleRate, from = Math.max(0, Math.floor(start * rate));
+    const region = Math.min(Math.floor(length * rate), buffer.length - from);
+    const fade = Math.floor(Math.min(region * 0.3, 0.3 * rate)), out = region - fade;
+    if (fade < 64 || out < rate * 0.1) return null;
+    const channels = buffer.numberOfChannels || 1, loop = makeBuffer(channels, out, rate);
+    for (let c = 0; c < channels; c++) {
+        const source = buffer.getChannelData(c), target = loop.getChannelData(c);
+        for (let i = 0; i < out; i++) {
+            if (i >= fade) { target[i] = source[from + i]; continue; }
+            const t = (i / fade) * Math.PI / 2;
+            target[i] = source[from + i] * Math.sin(t) + source[from + out + i] * Math.cos(t);
+        }
+    }
+    return loop;
+}
+
 class SfxSynth {
     constructor() {
         this.liveCtx = null;
         this._activeNodes = [];
+        this._voice = null;
     }
 
     _ensureLive() {
@@ -682,65 +1250,67 @@ class SfxSynth {
             try { n.disconnect(); } catch (e) {}
         }
         this._activeNodes = [];
+        this._voice = null;
     }
 
     /** The random stream for one play or render: seeded when a seed is given, else Math.random. */
     _rand(seed) { return Number.isInteger(seed) ? sfxRandom(seed) : Math.random; }
 
-    play(params, seed) {
+    /** Play a rendered sound now: what is heard is the very buffer Bake & Save writes. `loop` repeats it. */
+    playBuffer(buffer, { loop = false, rate = 1 } = {}) {
         this._ensureLive();
         this.stop();
-        const ctx = this.liveCtx;
-        const t0 = ctx.currentTime + 0.01;
-        this._activeNodes = this._buildGraph(ctx, params, t0, ctx.destination, this._rand(seed));
+        const ctx = this.liveCtx, source = ctx.createBufferSource();
+        source.buffer = buffer;
+        source.loop = !!loop;
+        source.playbackRate.value = rate;
+        source.connect(ctx.destination);
+        source.start(ctx.currentTime + 0.01);
+        this._activeNodes = [source];
+        this._voice = source;
+        source.onended = () => { if (this._voice === source) { this._voice = null; this._activeNodes = []; } };
     }
 
-    playPattern(pattern, params, bpm, seed) {
-        this._ensureLive();
-        this.stop();
-        const ctx = this.liveCtx;
-        const t0 = ctx.currentTime + 0.02;
-        const stepDur = 60 / bpm / 4;
-        const rand = this._rand(seed);
-        for (const cell of sfxPatternOrder(pattern)) {
-            const [row, step] = cell.split(',').map(Number);
-            const semitones = (PATTERN_ROWS - 1) - row;
-            const noteFreq = params.baseFreq * Math.pow(2, semitones / 12);
-            const noteParams = { ...params, baseFreq: noteFreq, freqSlide: 0 };
-            const nodes = this._buildGraph(ctx, noteParams, t0 + step * stepDur, ctx.destination, rand);
-            this._activeNodes.push(...nodes);
-        }
+    /** Speed the playing sound up or down (a looped engine as a vehicle revs it). */
+    setRate(rate) {
+        if (this._voice) this._voice.playbackRate.value = rate;
     }
 
-    async renderPatternOffline(pattern, params, bpm, seed) {
+    get playing() { return !!this._voice; }
+
+    /** A pattern's notes, each every layer at its note's pitch. */
+    async renderPatternOffline(pattern, layers, bpm, seed) {
+        layers = sfxAsLayers(layers, seed);
+        const starts = sfxStarts(layers);
         const stepDur = 60 / bpm / 4;
-        const noteDur = params.attack + params.decay + params.sustain + params.release;
-        const reverbTail = params.reverb > 0 ? params.reverbDecay : 0;
         let lastStep = 0;
         for (const cell of pattern) {
             const step = parseInt(cell.split(',')[1]);
             if (step > lastStep) lastStep = step;
         }
-        const total = (lastStep + 1) * stepDur + noteDur + reverbTail + 0.05;
+        const longest = starts.reduce((max, { layer, start }) => Math.max(max, start + sfxDuration(layer.params) + sfxTail(layer.params)), 0);
+        const total = (lastStep + 1) * stepDur + longest + 0.05;
         const sampleRate = 44100;
         const offline = new OfflineAudioContext(2, Math.ceil(total * sampleRate), sampleRate);
-        const rand = this._rand(seed);
+        const streams = starts.map(({ layer }) => this._rand(layer.seed));
         for (const cell of sfxPatternOrder(pattern)) {
             const [row, step] = cell.split(',').map(Number);
-            const semitones = (PATTERN_ROWS - 1) - row;
-            const noteFreq = params.baseFreq * Math.pow(2, semitones / 12);
-            const noteParams = { ...params, baseFreq: noteFreq, freqSlide: 0 };
-            this._buildGraph(offline, noteParams, step * stepDur, offline.destination, rand);
+            const ratio = Math.pow(2, ((PATTERN_ROWS - 1) - row) / 12);
+            starts.forEach(({ layer, start }, i) => {
+                const noteParams = { ...layer.params, baseFreq: layer.params.baseFreq * ratio, freqSlide: 0 };
+                this._buildGraph(offline, noteParams, step * stepDur + start, offline.destination, streams[i]);
+            });
         }
         return await offline.startRendering();
     }
 
-    async renderOffline(params, seed) {
-        const total = params.attack + params.decay + params.sustain + params.release
-            + (params.reverb > 0 ? params.reverbDecay : 0) + 0.05;
+    /** The sound as audio: every layer that is not muted, each from its own seed, mixed. */
+    async renderOffline(layers, seed) {
+        const starts = sfxStarts(sfxAsLayers(layers, seed));
+        const total = starts.reduce((max, { layer, start }) => Math.max(max, start + sfxDuration(layer.params) + sfxTail(layer.params)), 0) + 0.05;
         const sampleRate = 44100;
         const offline = new OfflineAudioContext(2, Math.ceil(total * sampleRate), sampleRate);
-        this._buildGraph(offline, params, 0, offline.destination, this._rand(seed));
+        for (const { layer, start } of starts) this._buildGraph(offline, layer.params, start, offline.destination, this._rand(layer.seed));
         return await offline.startRendering();
     }
 
@@ -758,7 +1328,7 @@ class SfxSynth {
     }
 
     _buildGraph(ctx, p, t0, dest, rand = Math.random) {
-        const duration = p.attack + p.decay + p.sustain + p.release;
+        const duration = sfxDuration(p);
         const nodes = [];
         const lpEnd = p.lowpassEnd !== undefined ? p.lowpassEnd : p.lowpassFreq;
         const noiseMix = p.noiseMix !== undefined ? p.noiseMix : 0;
@@ -767,6 +1337,20 @@ class SfxSynth {
         const noiseDuration = duration + 0.05;
         const pitchPeak = p.pitchPeak || 0;
         const pitchDecayTime = p.pitchDecayTime || 0;
+        const slides = Math.abs(p.freqSlide || 0) > 0.001;
+
+        // The pitch's path on a node's parameter, where `unit` is that parameter at the base pitch: the peak's
+        // offset at the start, the base after Pitch Decay, the slide's end when the sound ends.
+        const bend = (param, unit, floor) => {
+            const held = v => Math.max(floor, v);
+            if (Math.abs(pitchPeak) > 0.1) {
+                param.setValueAtTime(held(unit * Math.pow(2, pitchPeak / 12)), t0);
+                param.exponentialRampToValueAtTime(held(unit), t0 + Math.max(0.001, pitchDecayTime));
+            } else if (floor >= 1) {
+                param.setValueAtTime(unit, t0);
+            }
+            if (slides) param.exponentialRampToValueAtTime(held(unit * Math.pow(2, p.freqSlide)), t0 + duration);
+        };
 
         // ── Source ────────────────────────────────────────────────────────────
         const sources = [];
@@ -777,16 +1361,7 @@ class SfxSynth {
             const ksBuf = generateKarplusStrong(ctx, p, noiseDuration, rand);
             mainSource = ctx.createBufferSource();
             mainSource.buffer = ksBuf;
-
-            // Pitch envelope via playbackRate.
-            if (Math.abs(pitchPeak) > 0.1) {
-                mainSource.playbackRate.setValueAtTime(Math.pow(2, pitchPeak / 12), t0);
-                mainSource.playbackRate.exponentialRampToValueAtTime(1.0, t0 + Math.max(0.001, pitchDecayTime));
-            }
-            if (Math.abs(p.freqSlide || 0) > 0.001) {
-                const endRate = Math.pow(2, p.freqSlide);
-                mainSource.playbackRate.exponentialRampToValueAtTime(Math.max(0.01, endRate), t0 + duration);
-            }
+            bend(mainSource.playbackRate, 1, 0.01);
             // Vibrato via playbackRate (depth as ratio of freq).
             if ((p.vibratoDepth || 0) > 0.1) {
                 const lfo = ctx.createOscillator();
@@ -800,31 +1375,18 @@ class SfxSynth {
             }
         } else if (p.waveform === 'noise') {
             const buf = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * noiseDuration), ctx.sampleRate);
-            const data = buf.getChannelData(0);
-            for (let i = 0; i < data.length; i++) data[i] = rand() * 2 - 1;
+            sfxFillNoise(buf.getChannelData(0), p.noiseColor, rand);
             mainSource = ctx.createBufferSource();
             mainSource.buffer = buf;
         } else {
-            // Standard oscillator.
+            // Standard oscillator; a square off its even duty is a pulse wave of its own.
             mainSource = ctx.createOscillator();
-            mainSource.type = p.waveform;
+            const duty = p.squareDuty !== undefined ? p.squareDuty : 0.5;
+            if (p.waveform === 'square' && Math.abs(duty - 0.5) > 0.01 && ctx.createPeriodicWave) mainSource.setPeriodicWave(sfxPulseWave(ctx, duty));
+            else mainSource.type = p.waveform;
 
             // Pitch envelope: start at peak offset, decay to baseFreq, then slide.
-            const startFreq = Math.max(20, p.baseFreq * Math.pow(2, pitchPeak / 12));
-            const endFreq = Math.max(20, p.baseFreq * Math.pow(2, p.freqSlide || 0));
-
-            if (Math.abs(pitchPeak) > 0.1) {
-                mainSource.frequency.setValueAtTime(startFreq, t0);
-                mainSource.frequency.exponentialRampToValueAtTime(Math.max(20, p.baseFreq), t0 + Math.max(0.001, pitchDecayTime));
-                if (Math.abs(p.freqSlide || 0) > 0.001) {
-                    mainSource.frequency.exponentialRampToValueAtTime(endFreq, t0 + duration);
-                }
-            } else {
-                mainSource.frequency.setValueAtTime(p.baseFreq, t0);
-                if (Math.abs(p.freqSlide || 0) > 0.001) {
-                    mainSource.frequency.exponentialRampToValueAtTime(endFreq, t0 + duration);
-                }
-            }
+            bend(mainSource.frequency, p.baseFreq, 20);
 
             // Vibrato LFO on frequency.
             if ((p.vibratoDepth || 0) > 0.1) {
@@ -836,6 +1398,20 @@ class SfxSynth {
                 lfoGain.connect(mainSource.frequency);
                 lfo.start(t0); lfo.stop(t0 + duration);
                 nodes.push(lfo, lfoGain);
+            }
+
+            // FM: a second oscillator at a multiple of the pitch shakes the first one's frequency.
+            if ((p.fmDepth || 0) > 0.01) {
+                const ratio = p.fmRatio || 2;
+                const modulator = ctx.createOscillator();
+                modulator.type = 'sine';
+                bend(modulator.frequency, p.baseFreq * ratio, 1);
+                const index = ctx.createGain();
+                index.gain.value = p.fmDepth * p.baseFreq * ratio;
+                modulator.connect(index);
+                index.connect(mainSource.frequency);
+                modulator.start(t0); modulator.stop(t0 + noiseDuration);
+                nodes.push(modulator, index);
             }
         }
 
@@ -854,8 +1430,7 @@ class SfxSynth {
         // Noise-layer mix (only when waveform is not already noise and noiseMix > 0).
         if (p.waveform !== 'noise' && noiseMix > 0.005) {
             const noiseBuf = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * noiseDuration), ctx.sampleRate);
-            const nd = noiseBuf.getChannelData(0);
-            for (let i = 0; i < nd.length; i++) nd[i] = rand() * 2 - 1;
+            sfxFillNoise(noiseBuf.getChannelData(0), p.noiseColor, rand);
             const noiseSrc = ctx.createBufferSource();
             noiseSrc.buffer = noiseBuf;
             const noiseGain = ctx.createGain();
@@ -909,13 +1484,25 @@ class SfxSynth {
         env.gain.linearRampToValueAtTime(peak, t0 + Math.max(0.001, p.attack));
         env.gain.linearRampToValueAtTime(sus, t0 + p.attack + Math.max(0.001, p.decay));
         env.gain.setValueAtTime(sus, t0 + p.attack + p.decay + Math.max(0.001, p.sustain));
-        env.gain.linearRampToValueAtTime(0.0001, t0 + duration);
+        const last = Math.max(0.0001, peak * (p.endLevel || 0));
+        env.gain.linearRampToValueAtTime(last, t0 + duration);
+        // An end above silence is a cut: closed over three thousandths of a second, so it stops without a click.
+        if (last > 0.0001) env.gain.linearRampToValueAtTime(0.0001, t0 + duration + 0.003);
 
-        // Dry chain up to env: mixer → hp → lp → shaper → env
+        // Dry chain up to env: mixer → hp → lp → shaper → (crusher) → env
         mixer.connect(hp);
         hp.connect(lp);
         lp.connect(shaper);
-        shaper.connect(env);
+        if ((p.bitCrush || 0) > 0.01) {
+            // Crushed at full level, before the envelope: the steps stay coarse as the sound fades.
+            const crusher = ctx.createWaveShaper();
+            crusher.curve = makeCrushCurve(p.bitCrush);
+            shaper.connect(crusher);
+            crusher.connect(env);
+            nodes.push(crusher);
+        } else {
+            shaper.connect(env);
+        }
 
         // ── Tremolo (amplitude LFO after env) ─────────────────────────────────
         const tremoloDepth = p.tremoloDepth || 0;
@@ -925,7 +1512,7 @@ class SfxSynth {
             // Base gain = 1 - depth*0.5 so at full depth gain swings 0→1.
             tremoloGain.gain.setValueAtTime(1 - tremoloDepth * 0.5, t0);
             const tremoloLFO = ctx.createOscillator();
-            tremoloLFO.type = 'sine';
+            tremoloLFO.type = p.tremoloShape || 'sine';
             tremoloLFO.frequency.value = Math.max(0.1, p.tremoloRate || 5);
             const tremoloMod = ctx.createGain();
             tremoloMod.gain.value = tremoloDepth * 0.5;
@@ -935,6 +1522,25 @@ class SfxSynth {
             tremoloLFO.start(t0); tremoloLFO.stop(t0 + noiseDuration);
             nodes.push(tremoloGain, tremoloLFO, tremoloMod);
             signalOut = tremoloGain;
+        }
+
+        // ── Echo (a delay line feeding itself) ────────────────────────────────
+        if ((p.echoMix || 0) > 0.005 && ctx.createDelay) {
+            const line = ctx.createDelay(1);
+            line.delayTime.value = Math.max(0.02, Math.min(0.6, p.echoTime || 0.18));
+            const feedback = ctx.createGain();
+            feedback.gain.value = Math.max(0, Math.min(0.9, p.echoFeedback || 0));
+            const repeats = ctx.createGain();
+            repeats.gain.value = p.echoMix;
+            const sum = ctx.createGain();
+            signalOut.connect(sum);
+            signalOut.connect(line);
+            line.connect(feedback);
+            feedback.connect(line);
+            line.connect(repeats);
+            repeats.connect(sum);
+            nodes.push(line, feedback, repeats, sum);
+            signalOut = sum;
         }
 
         // ── Reverb / dry output ───────────────────────────────────────────────
@@ -1057,29 +1663,47 @@ function sfxDrawPicture(g, data, size = SFX_PICTURE_SIZE) {
     g.stroke();
 }
 
-/** A param's value when a recipe lacks it: the archetype's, else the slider's middle or the first choice. */
-function sfxFallbackParam(schema, archetype) {
-    const own = archetype && archetype.params[schema.key];
-    if (own !== undefined) return own;
-    return schema.type === 'slider' ? (schema.min + schema.max) / 2 : schema.options[0].value;
+/** A param's value when a recipe lacks it: its archetype's (or that archetype's layer's), else the neutral one. */
+function sfxFallbackParam(schema, own) {
+    return own && own[schema.key] !== undefined ? own[schema.key] : SFX_BASE[schema.key];
+}
+
+/** A set of params made safe: every param in the schema, numbers held to the sliders' limits, the rest dropped. */
+function sfxCleanParams(raw, own) {
+    const given = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+    const params = {};
+    for (const schema of PARAM_SCHEMA) {
+        const value = Object.prototype.hasOwnProperty.call(given, schema.key) ? given[schema.key] : undefined;
+        if (schema.type === 'select') {
+            params[schema.key] = schema.options.some(o => o.value === value) ? value : sfxFallbackParam(schema, own);
+        } else {
+            const n = typeof value === 'number' && Number.isFinite(value) ? value : sfxFallbackParam(schema, own);
+            params[schema.key] = Math.max(schema.min, Math.min(schema.max, n));
+        }
+    }
+    return params;
+}
+
+function sfxCleanSeed(value, fallback = 1) {
+    return typeof value === 'number' && Number.isFinite(value) ? Math.floor(Math.abs(value)) % 4294967296 : fallback;
+}
+
+/** The layers after the first, made safe: at most three, each a set of params and a seed. */
+function sfxCleanLayers(raw, archetype) {
+    const out = [];
+    if (!Array.isArray(raw)) return out;
+    for (const layer of raw) {
+        if (out.length >= SFX_MAX_LAYERS - 1) break;
+        if (!layer || typeof layer !== 'object' || Array.isArray(layer)) continue;
+        out.push({ params: sfxCleanParams(layer.params, archetype.layers[out.length]), seed: sfxCleanSeed(layer.seed) });
+    }
+    return out;
 }
 
 /** A recipe made safe to open: every param in the schema, numbers clamped, the rest dropped. */
 function sfxCleanRecipe(raw) {
     const r = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
     const archetype = ARCHETYPES.find(a => a.id === r.archetype) || ARCHETYPES[0];
-    const given = r.params && typeof r.params === 'object' && !Array.isArray(r.params) ? r.params : {};
-    const params = {};
-    for (const schema of PARAM_SCHEMA) {
-        const value = Object.prototype.hasOwnProperty.call(given, schema.key) ? given[schema.key] : undefined;
-        if (schema.type === 'select') {
-            params[schema.key] = schema.options.some(o => o.value === value) ? value : sfxFallbackParam(schema, archetype);
-        } else {
-            const n = typeof value === 'number' ? value : NaN;
-            params[schema.key] = Number.isFinite(n) ? Math.max(schema.min, Math.min(schema.max, n)) : sfxFallbackParam(schema, archetype);
-        }
-    }
-    const seed = typeof r.seed === 'number' && Number.isFinite(r.seed) ? Math.floor(Math.abs(r.seed)) % 4294967296 : 1;
     const pattern = [];
     if (Array.isArray(r.pattern)) {
         for (const cell of r.pattern) {
@@ -1090,8 +1714,187 @@ function sfxCleanRecipe(raw) {
         }
     }
     const bpm = typeof r.bpm === 'number' && Number.isFinite(r.bpm) ? Math.round(Math.max(SFX_BPM.min, Math.min(SFX_BPM.max, r.bpm))) : SFX_BPM.fallback;
-    return { archetype: archetype.id, params, seed, mode: r.mode === 'pattern' ? 'pattern' : 'sound', pattern: sfxPatternOrder(pattern), bpm };
+    return {
+        archetype: archetype.id, params: sfxCleanParams(r.params, archetype.params), seed: sfxCleanSeed(r.seed),
+        layers: sfxCleanLayers(r.layers, archetype), loop: r.loop === true,
+        mode: r.mode === 'pattern' ? 'pattern' : 'sound', pattern: sfxPatternOrder(pattern), bpm
+    };
 }
+
+function sfxNewLayer(params, seed) {
+    return { params: { ...params }, seed, muted: false };
+}
+
+// ─── Pictures of a sound ─────────────────────────────────────────────────────
+/** A sound's waveform at its true loudness (full height is the loudest a file can hold), in the given colours. */
+function sfxDrawWave(g, data, w, h, colors) {
+    const mid = h / 2;
+    g.fillStyle = colors.back;
+    g.fillRect(0, 0, w, h);
+    g.strokeStyle = colors.dim;
+    g.globalAlpha = 0.3;
+    g.lineWidth = 1;
+    g.beginPath(); g.moveTo(0, mid + 0.5); g.lineTo(w, mid + 0.5); g.stroke();
+    g.globalAlpha = 1;
+    const n = data ? data.length : 0;
+    if (!n) return;
+    const per = n / w, lo = new Float32Array(w), hi = new Float32Array(w);
+    for (let x = 0; x < w; x++) {
+        const s = Math.floor(x * per), e = Math.max(s + 1, Math.floor((x + 1) * per));
+        let max = -Infinity, min = Infinity;
+        for (let i = s; i < e && i < n; i++) { const v = data[i]; if (v > max) max = v; if (v < min) min = v; }
+        if (max === -Infinity) { max = 0; min = 0; }
+        hi[x] = mid - Math.max(-1, Math.min(1, max)) * (mid - 1);
+        lo[x] = mid - Math.max(-1, Math.min(1, min)) * (mid - 1);
+    }
+    g.fillStyle = colors.accent;
+    g.globalAlpha = 0.22;
+    g.beginPath();
+    g.moveTo(0, hi[0]);
+    for (let x = 1; x < w; x++) g.lineTo(x, hi[x]);
+    for (let x = w - 1; x >= 0; x--) g.lineTo(x, lo[x]);
+    g.closePath(); g.fill();
+    g.globalAlpha = 1;
+    g.strokeStyle = colors.accent;
+    g.beginPath();
+    for (let x = 0; x < w; x++) { g.moveTo(x + 0.5, hi[x]); g.lineTo(x + 0.5, Math.max(lo[x], hi[x] + 1)); }
+    g.stroke();
+}
+
+/** In-place radix-2 FFT of `re` and `im` (a power of two long). */
+function sfxFFT(re, im) {
+    const n = re.length;
+    for (let i = 1, j = 0; i < n; i++) {
+        let bit = n >> 1;
+        for (; j & bit; bit >>= 1) j ^= bit;
+        j ^= bit;
+        if (i < j) { const tr = re[i]; re[i] = re[j]; re[j] = tr; const ti = im[i]; im[i] = im[j]; im[j] = ti; }
+    }
+    for (let len = 2; len <= n; len <<= 1) {
+        const angle = -2 * Math.PI / len, wr = Math.cos(angle), wi = Math.sin(angle), half = len >> 1;
+        for (let i = 0; i < n; i += len) {
+            let cr = 1, ci = 0;
+            for (let k = 0; k < half; k++) {
+                const a = i + k, b = a + half;
+                const vr = re[b] * cr - im[b] * ci, vi = re[b] * ci + im[b] * cr;
+                re[b] = re[a] - vr; im[b] = im[a] - vi;
+                re[a] += vr; im[a] += vi;
+                const next = cr * wr - ci * wi;
+                ci = cr * wi + ci * wr;
+                cr = next;
+            }
+        }
+    }
+}
+
+const SFX_SPECTRUM = { size: 2048, low: 40, high: 18000, floor: -72 };
+
+/**
+ * How loud each pitch is through a sound: `cols` moments by `rows` pitches (row 0 the lowest, spaced by octave from
+ * 40 Hz to 18 kHz), each 0 (silent) to 1 (full).
+ */
+function sfxSpectrogram(data, sampleRate, cols, rows) {
+    const out = new Float32Array(cols * rows), n = data.length, size = SFX_SPECTRUM.size;
+    if (!n) return out;
+    const window = new Float32Array(size);
+    for (let i = 0; i < size; i++) window[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (size - 1));
+    const high = Math.min(SFX_SPECTRUM.high, sampleRate / 2 * 0.98), ratio = high / SFX_SPECTRUM.low;
+    const edges = new Float32Array(rows + 1);
+    for (let r = 0; r <= rows; r++) edges[r] = SFX_SPECTRUM.low * Math.pow(ratio, r / rows) * size / sampleRate;
+    const re = new Float32Array(size), im = new Float32Array(size), mag = new Float32Array(size / 2);
+    for (let c = 0; c < cols; c++) {
+        const start = Math.floor((c + 0.5) / cols * n) - size / 2;
+        for (let i = 0; i < size; i++) { const at = start + i; re[i] = at >= 0 && at < n ? data[at] * window[i] : 0; im[i] = 0; }
+        sfxFFT(re, im);
+        for (let i = 0; i < size / 2; i++) mag[i] = Math.hypot(re[i], im[i]) / (size / 4);
+        for (let r = 0; r < rows; r++) {
+            const from = Math.max(1, Math.floor(edges[r])), to = Math.min(size / 2 - 1, Math.max(from, Math.ceil(edges[r + 1]) - 1));
+            let peak = 0;
+            for (let i = from; i <= to; i++) if (mag[i] > peak) peak = mag[i];
+            const db = 20 * Math.log10(peak + 1e-9);
+            out[c * rows + r] = Math.max(0, Math.min(1, 1 - db / SFX_SPECTRUM.floor));
+        }
+    }
+    return out;
+}
+
+/** A CSS colour (#rgb, #rrggbb or rgb()) as [r, g, b]. */
+function sfxRgb(color, fallback) {
+    const text = String(color || '').trim();
+    let m = /^#([0-9a-f]{3})$/i.exec(text);
+    if (m) return m[1].split('').map(c => parseInt(c + c, 16));
+    m = /^#([0-9a-f]{6})/i.exec(text);
+    if (m) return [0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16));
+    m = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/i.exec(text);
+    if (m) return [+m[1], +m[2], +m[3]];
+    return fallback;
+}
+
+// ─── Icons and Quick Shape ───────────────────────────────────────────────────
+const sfxIcon = (body, filled) => `<svg width="12" height="12" viewBox="0 0 24 24" fill="${filled ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: 0 0 auto;">${body}</svg>`;
+const SFX_ICONS = {
+    play: sfxIcon('<polygon points="6,4 20,12 6,20"/>', true),
+    stop: sfxIcon('<rect x="5" y="5" width="14" height="14" rx="1"/>', true),
+    dice: sfxIcon('<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1" fill="currentColor"/><circle cx="12" cy="12" r="1" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1" fill="currentColor"/>'),
+    reset: sfxIcon('<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/>'),
+    undo: sfxIcon('<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>'),
+    redo: sfxIcon('<path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/>'),
+    loop: sfxIcon('<path d="m17 2 4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="m7 22-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/>'),
+    sound: sfxIcon('<path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor"/><path d="M15.5 9a4 4 0 0 1 0 6"/>'),
+    muted: sfxIcon('<path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor"/><path d="m16 9 5 6M21 9l-5 6"/>'),
+    copy: sfxIcon('<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>'),
+    close: sfxIcon('<path d="M6 6l12 12M18 6 6 18"/>'),
+    caret: sfxIcon('<path d="m6 9 6 6 6-6"/>')
+};
+
+/** A slider's value times `factor`, moved by at least one step so a tiny value is not stuck. */
+function sfxScale(p, key, factor) {
+    const schema = SFX_SCHEMA.get(key), from = p[key];
+    const to = factor > 1 ? Math.max(from * factor, from + schema.step) : Math.min(from * factor, from - schema.step);
+    p[key] = sfxSnap(schema, to);
+}
+
+/** A slider's value plus `by`. */
+function sfxShift(p, key, by) {
+    p[key] = sfxSnap(SFX_SCHEMA.get(key), p[key] + by);
+}
+
+// Quick Shape: plain-word nudges that each move several sliders at once. `apply(params, direction)` changes one
+// layer's params in place; direction is +1 for `more`, -1 for `less`.
+const SFX_QUICK = [
+    { id: 'length', label: 'Length', less: 'Shorter', more: 'Longer', apply(p, d) {
+        for (const key of ['attack', 'decay', 'sustain', 'release', 'pitchDecayTime', 'delay']) if (p[key] > 0 || key === 'release') sfxScale(p, key, d > 0 ? 1.25 : 0.8);
+    } },
+    { id: 'pitch', label: 'Pitch', less: 'Lower', more: 'Higher', apply(p, d) { sfxScale(p, 'baseFreq', Math.pow(2, d * 2 / 12)); } },
+    { id: 'tone', label: 'Tone', less: 'Darker', more: 'Brighter', apply(p, d) {
+        sfxScale(p, 'lowpassFreq', d > 0 ? 1.35 : 1 / 1.35); sfxScale(p, 'lowpassEnd', d > 0 ? 1.35 : 1 / 1.35);
+    } },
+    { id: 'body', label: 'Body', less: 'Thinner', more: 'Fuller', apply(p, d) {
+        if (d > 0) sfxScale(p, 'highpassFreq', 0.7); else sfxShift(p, 'highpassFreq', p.highpassFreq * 0.4 + 25);
+        if (p.waveform !== 'noise' && p.waveform !== 'karplus') sfxShift(p, 'subOscLevel', d * 0.1);
+    } },
+    { id: 'punch', label: 'Punch', less: 'Softer', more: 'Punchier', apply(p, d) {
+        if (d > 0) { sfxScale(p, 'attack', 0.5); sfxScale(p, 'decay', 0.85); sfxScale(p, 'sustainLevel', 0.9); }
+        else { sfxShift(p, 'attack', p.attack + 0.005); sfxScale(p, 'sustainLevel', 1.1); }
+        if (p.waveform !== 'noise') {
+            if (d > 0) { sfxShift(p, 'pitchPeak', 2); if (p.pitchDecayTime < 0.02) p.pitchDecayTime = 0.04; }
+            else sfxShift(p, 'pitchPeak', -Math.sign(p.pitchPeak) * Math.min(2, Math.abs(p.pitchPeak)));
+        }
+    } },
+    { id: 'grit', label: 'Grit', less: 'Cleaner', more: 'Grittier', apply(p, d) {
+        sfxShift(p, 'distortion', d * 0.1);
+        if (p.waveform !== 'noise') sfxShift(p, 'noiseMix', d * 0.05);
+    } },
+    { id: 'wobble', label: 'Wobble', less: 'Steadier', more: 'Wobblier', apply(p, d) {
+        sfxShift(p, 'tremoloDepth', d * 0.12);
+        if (p.waveform !== 'noise') sfxShift(p, 'vibratoDepth', d > 0 ? Math.max(2, p.vibratoDepth * 0.5) : -Math.max(2, p.vibratoDepth / 3));
+    } },
+    { id: 'sweep', label: 'Sweep', less: 'Falling', more: 'Rising', apply(p, d) { sfxShift(p, 'freqSlide', d * 0.2); } },
+    { id: 'space', label: 'Space', less: 'Drier', more: 'Roomier', apply(p, d) {
+        sfxShift(p, 'reverb', d * 0.1);
+        sfxScale(p, 'reverbDecay', d > 0 ? 1.2 : 0.85);
+    } }
+];
 
 class SoundEffectGenerator {
     constructor() {
@@ -1100,23 +1903,47 @@ class SoundEffectGenerator {
         this.projectController = null;
         this.projectPath = null;
         this.activeArchetypeId = 'custom';
-        this.params = { ...ARCHETYPES[0].params };
+        // The sound is one to four layers played together; the panel on the right edits the active one. Each has
+        // its params, the seed its noise is drawn from (sfxRandom: kept with the sound so it plays the same), and
+        // whether it is muted while listening.
+        this.layers = [sfxNewLayer(ARCHETYPES[0].params, sfxNewSeed())];
+        this.activeLayer = 0;
         this.mode = 'sound';
         this.pattern = new Set();
         this.bpm = 120;
         this.jitterStrength = 'medium';
-        // How a baked sound is written: the game plays WAV, OGG and MP3; the quality step sets the lossy bitrate.
-        this.saveFormat = 'wav';
+        // How a baked sound is written: the game plays OGG, WAV and MP3; the quality step sets the lossy bitrate.
+        // OGG unless the format was chosen here (`_formatChosen`): a config from before OGG was the default
+        // carries the old default, not a choice.
+        this.saveFormat = 'ogg';
         this.saveQuality = 7;
-        // The random stream the sound's noise is drawn from (sfxRandom): kept with the sound so it plays the same.
-        this.seed = sfxNewSeed();
+        this._formatChosen = false;
+        // Bake a seamless loop of the first layer's sustain (an engine, wind, a hum), and play it looping.
+        this.loop = false;
+        // Play the sound whenever a change to it is finished.
+        this.autoPlay = true;
         // The sound's name: Bake & Save's file name and Save Design's design name.
         this.name = '';
         // Save Design's group, and the design last opened or saved ({ group, name }) so saving it again asks nothing.
         this.designGroup = '';
         this._openedDesign = null;
         this._docMouseUpHandler = null;
+        this._collapsed = new Set();
+        this._search = '';
+        // Undo: the sound as it stood after each finished change (_snapshot), and the one showing now.
+        this._undo = [];
+        this._redo = [];
+        this._committed = undefined;
+        this._variations = [];
+        this.revRate = 1;
     }
+
+    /** The active layer's params and seed: what the sliders edit. */
+    get params() { return this._layer().params; }
+    set params(value) { this._layer().params = value; }
+    get seed() { return this._layer().seed; }
+    set seed(value) { this._layer().seed = value; }
+    _layer() { return this.layers[this.activeLayer] || this.layers[0]; }
 
     _t(text, params) {
         let out = window.I18n ? window.I18n.tText(text) : text;
@@ -1140,13 +1967,16 @@ class SoundEffectGenerator {
         // fields) kept the previous project's sound, which the next change saved into it.
         if (this._loadedProjectPath !== this.projectPath) {
             const fresh = new SoundEffectGenerator();
-            for (const key of ['activeArchetypeId', 'params', 'mode', 'pattern', 'bpm', 'jitterStrength', 'saveFormat', 'saveQuality', 'seed', 'name', 'designGroup', '_openedDesign']) {
+            for (const key of ['activeArchetypeId', 'layers', 'activeLayer', 'mode', 'pattern', 'bpm', 'jitterStrength', 'saveFormat', 'saveQuality',
+                '_formatChosen', 'loop', 'autoPlay', 'name', 'designGroup', '_openedDesign', '_collapsed', '_search', '_undo', '_redo', '_variations']) {
                 this[key] = fresh[key];
             }
+            this._sound = null;
             this._loadedProjectPath = this.projectPath;
         }
         this._ensureFolders();
         this._loadConfig();
+        this._committed = this._snapshot();
         this._render();
     }
 
@@ -1171,8 +2001,12 @@ class SoundEffectGenerator {
     }
 
     detach() {
+        this._playToken = (this._playToken || 0) + 1;
         this.synth.stop();
+        this._stopPlayhead();
+        if (this._vizTimer) { clearTimeout(this._vizTimer); this._vizTimer = null; }
         if (this._closeGallery) this._closeGallery();
+        if (this._wiring) { this._wiring.abort(); this._wiring = null; }
         if (this._docMouseUpHandler) {
             document.removeEventListener('mouseup', this._docMouseUpHandler);
             this._docMouseUpHandler = null;
@@ -1192,8 +2026,8 @@ class SoundEffectGenerator {
             if (!fs.existsSync(readme)) {
                 fs.writeFileSync(readme,
                     'Sound Effect Generator\n======================\n\n' +
-                    'Procedural SFX synth. Pick an archetype, tune sliders,\n' +
-                    'Play to preview, Save to bake to audio/se/<name>.wav.\n'
+                    'Procedural SFX synth. Pick a sound, shape it, Play to preview,\n' +
+                    'Bake & Save to write it to audio/se/.\n'
                 );
             }
             fs.mkdirSync(path.join(projectPath, 'audio', 'se'), { recursive: true });
@@ -1209,37 +2043,25 @@ class SoundEffectGenerator {
 
     _loadConfig() {
         const fs = require('fs');
-        try {
-            const cfg = JSON.parse(fs.readFileSync(this._configPath(), 'utf8'));
-            if (cfg.activeArchetypeId) this.activeArchetypeId = cfg.activeArchetypeId;
-            if (cfg.params) this.params = { ...this.params, ...cfg.params };
-            if (cfg.mode === 'pattern' || cfg.mode === 'sound') this.mode = cfg.mode;
-            if (Array.isArray(cfg.pattern)) this.pattern = new Set(cfg.pattern);
-            if (typeof cfg.bpm === 'number') this.bpm = cfg.bpm;
-            if (cfg.jitterStrength && JITTER_STRENGTHS[cfg.jitterStrength]) this.jitterStrength = cfg.jitterStrength;
-            if (['wav', 'ogg', 'mp3'].includes(cfg.saveFormat)) this.saveFormat = cfg.saveFormat;
-            if (Number.isInteger(cfg.saveQuality) && cfg.saveQuality >= 1 && cfg.saveQuality <= 10) this.saveQuality = cfg.saveQuality;
-            if (Number.isInteger(cfg.seed) && cfg.seed >= 0 && cfg.seed < 4294967296) this.seed = cfg.seed;
-        } catch (e) { /* first run */ }
-        // Backfill any params missing from older saves or archetype seeds.
-        for (const p of PARAM_SCHEMA) {
-            if (this.params[p.key] === undefined) {
-                this.params[p.key] = p.default !== undefined ? p.default
-                    : (p.type === 'slider' ? (p.min + p.max) / 2 : (p.options && p.options[0].value));
-            }
-        }
-        if (this.params.lowpassEnd === undefined) this.params.lowpassEnd = this.params.lowpassFreq;
-        if (this.params.noiseMix === undefined) this.params.noiseMix = 0;
-        if (this.params.reverb === undefined) this.params.reverb = 0.15;
-        if (this.params.reverbDecay === undefined) this.params.reverbDecay = 1.5;
-        if (this.params.pitchPeak === undefined) this.params.pitchPeak = 0;
-        if (this.params.pitchDecayTime === undefined) this.params.pitchDecayTime = 0.1;
-        if (this.params.lowpassQ === undefined) this.params.lowpassQ = 1;
-        if (this.params.tremoloDepth === undefined) this.params.tremoloDepth = 0;
-        if (this.params.tremoloRate === undefined) this.params.tremoloRate = 5;
-        if (this.params.subOscLevel === undefined) this.params.subOscLevel = 0;
-        if (this.params.subOscDetune === undefined) this.params.subOscDetune = -12;
-        if (this.params.ksDampening === undefined) this.params.ksDampening = 0.995;
+        let cfg = null;
+        try { cfg = JSON.parse(fs.readFileSync(this._configPath(), 'utf8')); } catch (e) { /* first run */ }
+        if (!cfg || typeof cfg !== 'object') return;
+        if (ARCHETYPES.some(a => a.id === cfg.activeArchetypeId)) this.activeArchetypeId = cfg.activeArchetypeId;
+        const archetype = this._archetype();
+        // A config from an older version lacks the newer params: each is filled in from the archetype, else "off".
+        const seed = Number.isInteger(cfg.seed) && cfg.seed >= 0 && cfg.seed < 4294967296 ? cfg.seed : this.seed;
+        const first = sfxNewLayer(sfxCleanParams(cfg.params, cfg.params ? archetype.params : this.params), seed);
+        this.layers = [first, ...sfxCleanLayers(cfg.layers, archetype).map(layer => sfxNewLayer(layer.params, layer.seed))];
+        this.activeLayer = 0;
+        if (cfg.mode === 'pattern' || cfg.mode === 'sound') this.mode = cfg.mode;
+        if (Array.isArray(cfg.pattern)) this.pattern = new Set(cfg.pattern);
+        if (typeof cfg.bpm === 'number') this.bpm = cfg.bpm;
+        if (cfg.jitterStrength && JITTER_STRENGTHS[cfg.jitterStrength]) this.jitterStrength = cfg.jitterStrength;
+        if (cfg.formatChosen === true && ['wav', 'ogg', 'mp3'].includes(cfg.saveFormat)) { this.saveFormat = cfg.saveFormat; this._formatChosen = true; }
+        if (Number.isInteger(cfg.saveQuality) && cfg.saveQuality >= 1 && cfg.saveQuality <= 10) this.saveQuality = cfg.saveQuality;
+        this.loop = cfg.loop === true;
+        this.autoPlay = cfg.autoPlay !== false;
+        if (Array.isArray(cfg.collapsed)) this._collapsed = new Set(cfg.collapsed.filter(name => typeof name === 'string'));
     }
 
     /** What the quality step means for the chosen format, for the label beside the slider. */
@@ -1254,60 +2076,160 @@ class SoundEffectGenerator {
         try {
             fs.writeFileSync(this._configPath(), JSON.stringify({
                 activeArchetypeId: this.activeArchetypeId,
-                params: this.params,
+                params: this.layers[0].params,
+                seed: this.layers[0].seed,
+                layers: this.layers.slice(1).map(layer => ({ params: layer.params, seed: layer.seed })),
                 mode: this.mode,
                 pattern: Array.from(this.pattern),
                 bpm: this.bpm,
                 jitterStrength: this.jitterStrength,
                 saveFormat: this.saveFormat,
+                formatChosen: this._formatChosen,
                 saveQuality: this.saveQuality,
-                seed: this.seed
+                loop: this.loop,
+                autoPlay: this.autoPlay,
+                collapsed: Array.from(this._collapsed)
             }, null, 2));
         } catch (e) { console.error('SoundEffectGenerator: save config:', e); }
     }
 
+    // ── The sound's state, and undo ───────────────────────────────────────────
+    /** Everything Undo brings back, as text. */
+    _snapshot() {
+        return JSON.stringify({
+            a: this.activeArchetypeId, i: this.activeLayer, m: this.mode, p: sfxPatternOrder(this.pattern), b: this.bpm, o: this.loop,
+            l: this.layers.map(layer => ({ params: layer.params, seed: layer.seed, muted: !!layer.muted }))
+        });
+    }
+
+    _restore(text) {
+        const s = JSON.parse(text);
+        this.activeArchetypeId = s.a;
+        this.layers = s.l.map(layer => ({ params: { ...layer.params }, seed: layer.seed, muted: !!layer.muted }));
+        this.activeLayer = Math.max(0, Math.min(this.layers.length - 1, s.i));
+        this.mode = s.m;
+        this.pattern = new Set(s.p);
+        this.bpm = s.b;
+        this.loop = !!s.o;
+    }
+
+    /**
+     * A change to the sound is finished: remember what it was for Undo, keep it as the project's current sound,
+     * show it, and play it when Play on change is on. `render` draws the whole page again (the layers or the list's
+     * highlight changed); otherwise only the controls and pictures are brought up to date.
+     */
+    _commit({ play = true, render = false } = {}) {
+        const now = this._snapshot();
+        if (this._committed !== undefined && now !== this._committed) {
+            this._undo.push(this._committed);
+            if (this._undo.length > 60) this._undo.shift();
+            this._redo.length = 0;
+        }
+        this._committed = now;
+        this._saveConfig();
+        if (render) this._render();
+        else { this._syncControls(); this._refreshVisualizers(); }
+        if (play && this.autoPlay) this._play();
+    }
+
+    /** Undo (-1) or redo (+1) one finished change. */
+    _undoStep(direction) {
+        const from = direction < 0 ? this._undo : this._redo, to = direction < 0 ? this._redo : this._undo;
+        if (!from.length) return;
+        to.push(this._snapshot());
+        this._restore(from.pop());
+        this._committed = this._snapshot();
+        this._saveConfig();
+        this._render();
+        if (this.autoPlay) this._play();
+    }
+
     // ── Archetype + Randomize ─────────────────────────────────────────────────
+    _archetype() {
+        return ARCHETYPES.find(a => a.id === this.activeArchetypeId) || ARCHETYPES[0];
+    }
+
+    /** An archetype's sound as layers; the first keeps `seed`, the rest take seeds that follow from it. */
+    _archetypeLayers(a, seed) {
+        return [a.params, ...a.layers].map((params, i) => sfxNewLayer(sfxCleanParams(params, params), (seed + i * 7919) >>> 0));
+    }
+
     _seedFromArchetype(id) {
         const a = ARCHETYPES.find(x => x.id === id);
         if (!a) return;
+        const seed = this.seed;
         this.activeArchetypeId = id;
-        this.params = { ...a.params };
-        // Backfill any params that postdate the archetype definition.
-        for (const p of PARAM_SCHEMA) {
-            if (this.params[p.key] === undefined) {
-                this.params[p.key] = p.type === 'slider' ? (p.min + p.max) / 2 : (p.options && p.options[0].value);
-            }
-        }
+        this.layers = this._archetypeLayers(a, seed);
+        this.activeLayer = 0;
+        this.loop = a.loop;
+        this._commit({ render: true });
+    }
+
+    /** An archetype's sound added on top of the current one, as far as four layers go. */
+    _addArchetypeLayers(id) {
+        const a = ARCHETYPES.find(x => x.id === id);
+        const room = SFX_MAX_LAYERS - this.layers.length;
+        if (!a || room <= 0) { this._showSaveStatus(this._t('A sound has at most {count} layers.', { count: SFX_MAX_LAYERS })); return; }
+        const added = this._archetypeLayers(a, sfxNewSeed()).slice(0, room);
+        this.activeLayer = this.layers.length;
+        this.layers.push(...added);
+        this._commit({ render: true });
+    }
+
+    /** What Randomize leaves alone: the archetype's own choice, and when each layer starts. */
+    _locked() {
+        return new Set([...(this._archetype().lockedParams || ['waveform']), 'delay']);
+    }
+
+    _randomizeFromArchetype() {
+        const a = this._archetype(), bases = [a.params, ...a.layers];
+        const locked = this._locked();
+        const jitter = JITTER_STRENGTHS[this.jitterStrength] || 0.30;
+        this.layers = this.layers.map((layer, i) => ({
+            // From the archetype's sound each time, at the volume this layer is set to now.
+            params: sfxJitter({ ...sfxCleanParams(bases[i] || layer.params, layer.params), volume: layer.params.volume }, jitter, locked),
+            seed: sfxNewSeed(), muted: layer.muted
+        }));
+        this._commit({ render: true });
+    }
+
+    // ── Layers ────────────────────────────────────────────────────────────────
+    _pickLayer(index) {
+        if (index === this.activeLayer || !this.layers[index]) return;
+        this.activeLayer = index;
+        this._committed = this._snapshot();
         this._saveConfig();
         this._render();
     }
 
-    _randomizeFromArchetype() {
-        const a = ARCHETYPES.find(x => x.id === this.activeArchetypeId) || ARCHETYPES[0];
-        const base = { ...a.params };
-        // Backfill any missing params.
-        for (const p of PARAM_SCHEMA) {
-            if (base[p.key] === undefined) {
-                base[p.key] = this.params[p.key] !== undefined
-                    ? this.params[p.key]
-                    : (p.type === 'slider' ? (p.min + p.max) / 2 : (p.options && p.options[0].value));
-            }
-        }
+    _toggleMute(index) {
+        const layer = this.layers[index];
+        if (!layer) return;
+        layer.muted = !layer.muted;
+        this._commit({ render: true });
+    }
 
-        const locked = new Set(a.lockedParams || ['waveform']);
-        const jitter = JITTER_STRENGTHS[this.jitterStrength] || 0.30;
+    _removeLayer(index) {
+        if (this.layers.length < 2 || !this.layers[index]) return;
+        this.layers.splice(index, 1);
+        this.activeLayer = Math.min(this.activeLayer > index ? this.activeLayer - 1 : this.activeLayer, this.layers.length - 1);
+        this._commit({ render: true });
+    }
 
-        for (const p of PARAM_SCHEMA) {
-            if (p.type !== 'slider') continue;
-            if (locked.has(p.key)) continue;
-            const range = p.max - p.min;
-            const delta = (Math.random() - 0.5) * range * jitter * 2;
-            base[p.key] = Math.max(p.min, Math.min(p.max, base[p.key] + delta));
-        }
-        this.params = base;
-        this.seed = sfxNewSeed();
-        this._saveConfig();
-        this._render();
+    _duplicateLayer() {
+        if (this.layers.length >= SFX_MAX_LAYERS) { this._showSaveStatus(this._t('A sound has at most {count} layers.', { count: SFX_MAX_LAYERS })); return; }
+        const copy = sfxNewLayer(this.params, sfxNewSeed());
+        this.layers.push(copy);
+        this.activeLayer = this.layers.length - 1;
+        this._commit({ render: true });
+    }
+
+    /** A Quick Shape button: the same nudge on every layer, so a layered sound keeps its balance. */
+    _nudge(id, direction) {
+        const quick = SFX_QUICK.find(q => q.id === id);
+        if (!quick) return;
+        for (const layer of this.layers) quick.apply(layer.params, direction);
+        this._commit();
     }
 
     // ── Layout ────────────────────────────────────────────────────────────────
@@ -1315,138 +2237,176 @@ class SoundEffectGenerator {
         // The gallery's Escape listener goes with the page it was drawn on.
         if (this._closeGallery) this._closeGallery();
         // Preserve scroll positions across full re-renders.
-        const archetypeScroll = this.root.querySelector('.rr-sfx-archetypes')?.scrollTop || 0;
-        const paramScroll = this.root.querySelector('.rr-sfx-params')?.scrollTop || 0;
+        const scrollOf = selector => this.root.querySelector(selector)?.scrollTop || 0;
+        const archetypeScroll = scrollOf('.rr-sfx-archetypes'), paramScroll = scrollOf('.rr-sfx-params'), centerScroll = scrollOf('.rr-sfx-center');
+        const hadFocus = !!this.root.ownerDocument && this.root.contains(this.root.ownerDocument.activeElement);
 
         // Clean up any previous document-level mouseup listener before re-rendering.
         if (this._docMouseUpHandler) {
             document.removeEventListener('mouseup', this._docMouseUpHandler);
             this._docMouseUpHandler = null;
         }
+        this._stopPlayhead();
+        this.revRate = 1;
 
-        const groups = new Map();
+        const esc = rrEscapeHtml;
+        const on = flag => (flag ? ' is-on' : '');
+        const jitterBtns = Object.keys(JITTER_STRENGTHS).map(k =>
+            `<button class="rr-sfx-jitter-btn${on(this.jitterStrength === k)}" data-strength="${k}" title="${esc(this._t('How far Randomize moves the sound'))}" style="text-transform: capitalize;">${this._t(k)}</button>`
+        ).join('');
+
+        this.root.innerHTML = `
+            <div class="rr-gen rr-gen-sfx" tabindex="-1">
+                <div class="rr-sfx-toolbar">
+                    <div class="rr-sfx-seg">
+                        <button class="rr-sfx-mode-btn${on(this.mode === 'sound')}" data-mode="sound">${this._t('Sound')}</button>
+                        <button class="rr-sfx-mode-btn${on(this.mode === 'pattern')}" data-mode="pattern">${this._t('Pattern')}</button>
+                    </div>
+                    <button class="rr-sfx-play rr-btn-chip rr-sfx-primary" title="${esc(this._t('Play (Space)'))}">${SFX_ICONS.play} ${this._t('Play')}</button>
+                    <button class="rr-sfx-stop rr-btn-chip">${SFX_ICONS.stop} ${this._t('Stop')}</button>
+                    <label class="rr-sfx-check" title="${esc(this._t('Play the sound each time you finish changing it'))}"><input type="checkbox" class="rr-sfx-autoplay"${this.autoPlay ? ' checked' : ''}>${this._t('Play on change')}</label>
+                    <label class="rr-sfx-check" title="${esc(this._t('Bake a seamless loop of the held part of the sound, for an engine, wind or a hum. Lengthen Sustain Time for a longer loop.'))}"><input type="checkbox" class="rr-sfx-loop"${this.loop ? ' checked' : ''}>${SFX_ICONS.loop} ${this._t('Loop')}</label>
+                    ${this.loop && this.mode === 'sound' ? `<label class="rr-sfx-check" title="${esc(this._t('Hear the loop slowed down and sped up, the way a vehicle plays its engine sound as it gains speed. Not saved with the sound.'))}">${this._t('Rev')}<input type="range" class="rr-sfx-rev rr-range" min="0.5" max="2" step="0.01" value="1" style="width: 80px;"><span class="rr-sfx-rev-val">1.00×</span></label>` : ''}
+                    <div class="rr-sfx-seg">
+                        <button class="rr-sfx-rand" title="${esc(this._t('A new sound of the same kind'))}">${SFX_ICONS.dice} ${this._t('Randomize')}</button>
+                        ${jitterBtns}
+                    </div>
+                    <button class="rr-sfx-reset rr-btn-chip">${SFX_ICONS.reset} ${this._t('Reset')}</button>
+                    <button class="rr-sfx-undo rr-btn-chip" title="${esc(this._t('Undo'))} (Ctrl+Z)"${this._undo.length ? '' : ' disabled'}>${SFX_ICONS.undo}</button>
+                    <button class="rr-sfx-redo rr-btn-chip" title="${esc(this._t('Redo'))} (Ctrl+Y)"${this._redo.length ? '' : ' disabled'}>${SFX_ICONS.redo}</button>
+                    <button class="rr-sfx-open rr-btn-chip">${this._t('Open')}</button>
+                    <label class="rr-c3d-name rr-c3d-group-pick"><span>${this._t('Group')}</span><select class="rr-select rr-sfx-design-group" title="${esc(this._t('Where Save Design keeps this sound'))}"></select></label>
+                    <button class="rr-sfx-keep rr-btn-chip" title="${esc(this._t('Keep this sound\'s settings in the Forge to open and change later. No audio file is made.'))}">${this._t('Save Design')}</button>
+                    ${this.mode === 'pattern' ? `
+                        <label class="rr-sfx-check">BPM<input type="number" class="rr-sfx-bpm rr-input" value="${this.bpm}" min="40" max="300" style="width: 60px; padding: 3px 6px; font-size: 11px;"></label>
+                        <button class="rr-sfx-pattern-clear rr-btn-chip">${this._t('Clear Pattern')}</button>
+                    ` : ''}
+                    <div class="rr-sfx-info"><span class="rr-sfx-duration">${this._t('Duration:')} 0.00s</span><span class="rr-sfx-peak"></span></div>
+                </div>
+
+                <div class="rr-sfx-body">
+                    <div class="rr-sfx-archetypes rr-accent-scrollbar">${this._renderSidebar()}</div>
+                    ${this._renderCenter()}
+                    <div class="rr-sfx-params rr-accent-scrollbar">${this._renderParamControls()}</div>
+                    <div class="rr-c3d-gallery" hidden style="z-index: 2;"></div>
+                </div>
+
+                <div class="rr-sfx-footer">
+                    <label>${this._t('Default name:')}</label>
+                    <input type="text" class="rr-sfx-name rr-input" placeholder="${esc(this._t('MySFX'))}" value="${rrEscapeHtml(this.name)}" style="width: 200px; padding: 4px 8px; font-size: 12px;">
+                    <label>${this._t('Format:')}</label>
+                    <select class="rr-sfx-format rr-input" style="padding: 4px 6px; font-size: 12px;">${(window.RRAudioExport ? window.RRAudioExport.FORMATS : [{ id: 'wav', label: 'WAV (lossless)' }]).map(f => `<option value="${f.id}"${f.id === this.saveFormat ? ' selected' : ''}>${this._t(f.label)}</option>`).join('')}</select>
+                    <label class="rr-sfx-quality-row" style="display: ${this.saveFormat === 'wav' ? 'none' : 'inline-flex'}; align-items: center; gap: 6px;">${this._t('Quality:')}<input type="range" class="rr-sfx-quality" min="1" max="10" step="1" value="${this.saveQuality}" style="width: 90px;"><span class="rr-sfx-quality-label" style="font-variant-numeric: tabular-nums; min-width: 60px;">${this._qualityLabel()}</span></label>
+                    <div class="rr-sfx-hint">${this._t('defaults to {path} - pick any location in the dialog').replace('{path}', 'audio/se/')}</div>
+                    <div class="rr-sfx-save-status"></div>
+                    <button class="rr-sfx-save rr-btn-chip rr-sfx-primary" style="margin-left: auto;">${this._t('Bake & Save...')}</button>
+                </div>
+            </div>
+        `;
+        this._wireEvents();
+        this._filterSidebar();
+        this._drawGraphs();
+        this._drawVariations();
+        this._refreshVisualizers();
+
+        // Restore scroll positions, and the keyboard to the tool it was in.
+        const restore = (selector, top) => { const el = this.root.querySelector(selector); if (el) el.scrollTop = top; };
+        restore('.rr-sfx-archetypes', archetypeScroll);
+        restore('.rr-sfx-params', paramScroll);
+        restore('.rr-sfx-center', centerScroll);
+        if (hadFocus) this.root.querySelector('.rr-gen-sfx')?.focus({ preventScroll: true });
+    }
+
+    /** The list of sounds to start from: a search, then each section under the app's section header. */
+    _renderSidebar() {
+        const esc = rrEscapeHtml;
+        const groups = new Map(SFX_CATEGORIES.map(category => [category, []]));
         for (const a of ARCHETYPES) {
             const cat = a.category || 'Other';
             if (!groups.has(cat)) groups.set(cat, []);
             groups.get(cat).push(a);
         }
-        let archetypeHtml = '';
+        let html = `<div class="rr-sfx-search-box"><input type="search" class="rr-sfx-search rr-input rr-gen-search" placeholder="${esc(this._t('Search sounds…'))}" value="${esc(this._search)}"></div>`;
+        const addTitle = esc(this._t('Add to the current sound as another layer'));
         for (const [cat, list] of groups) {
-            archetypeHtml += `<div style="padding: 8px 14px 6px; font-size: 9px; font-weight: 700; color: var(--color-accent-bright); text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 1px solid var(--color-border-subtle); margin-top: 6px;">${this._t(cat)}</div>`;
+            if (!list.length) continue;
+            html += `<div class="rr-sfx-cat lit-section-header rr-gen-cat"><span>${this._t(cat)}</span><span class="rr-gen-head-meta" style="margin-left: auto;">${list.length}</span></div>`;
             for (const a of list) {
-                archetypeHtml += `
-                    <div class="rr-sfx-arch" data-id="${a.id}" style="padding: 9px 14px; cursor: pointer; font-size: 12px; color: var(--color-text); background: ${a.id === this.activeArchetypeId ? 'var(--color-bg-hover)' : 'transparent'}; border-left: 3px solid ${a.id === this.activeArchetypeId ? 'var(--color-accent-bright)' : 'transparent'};">
-                        <div style="font-weight: 600;">${this._t(a.name)}</div>
-                        <div style="font-size: 10px; color: var(--color-text-muted); margin-top: 2px;">${this._t(a.description)}</div>
-                    </div>
-                `;
+                const marks = (a.loop ? `<span class="rr-sfx-arch-mark" title="${esc(this._t('Loop'))}">${SFX_ICONS.loop}</span>` : '')
+                    + (a.layers.length ? `<span class="rr-sfx-arch-mark" title="${esc(this._t('Layers'))}">${a.layers.length + 1}</span>` : '');
+                html += `<div class="rr-sfx-arch${a.id === this.activeArchetypeId ? ' is-active' : ''}" data-id="${a.id}"${a.description ? ` title="${esc(this._t(a.description))}"` : ''}>`
+                    + `<span class="rr-sfx-arch-name">${this._t(a.name)}${marks}</span>`
+                    + `<button class="rr-sfx-arch-add rr-btn-chip" data-add="${a.id}" title="${addTitle}">＋</button></div>`;
             }
         }
+        return html + `<div class="rr-sfx-none" hidden>${this._t('No sound matches.')}</div>`;
+    }
 
-        const jitterBtns = Object.keys(JITTER_STRENGTHS).map(k =>
-            `<button class="rr-sfx-jitter-btn" data-strength="${k}" style="padding: 4px 10px; background: ${this.jitterStrength === k ? 'var(--color-bg-button-active)' : 'var(--color-bg-button)'}; color: var(--color-text-strong); border: none; ${k === 'mild' ? 'border-radius: 3px 0 0 3px;' : k === 'wild' ? 'border-radius: 0 3px 3px 0;' : ''} border-left: ${k !== 'mild' ? '1px solid var(--color-border-input)' : 'none'}; cursor: pointer; font-size: 10px; font-weight: 600; text-transform: capitalize;">${this._t(k)}</button>`
-        ).join('');
+    /** Hide the sounds (and the sections left empty) that the search does not match. */
+    _filterSidebar() {
+        const sidebar = this.root.querySelector('.rr-sfx-archetypes');
+        if (!sidebar) return;
+        const term = (this._search || '').trim().toLowerCase();
+        let section = null, sectionName = '', shown = 0, total = 0;
+        const close = () => { if (section) section.style.display = shown ? '' : 'none'; };
+        for (const el of sidebar.querySelectorAll('.rr-sfx-cat, .rr-sfx-arch')) {
+            if (el.classList.contains('rr-sfx-cat')) {
+                close();
+                section = el; shown = 0;
+                sectionName = (el.firstElementChild?.textContent || '').toLowerCase();
+            } else {
+                const match = !term || sectionName.includes(term) || el.textContent.toLowerCase().includes(term) || (el.title || '').toLowerCase().includes(term);
+                el.style.display = match ? '' : 'none';
+                if (match) { shown++; total++; }
+            }
+        }
+        close();
+        const none = sidebar.querySelector('.rr-sfx-none');
+        if (none) none.hidden = total > 0;
+    }
 
-        this.root.innerHTML = `
-            <div style="display: flex; flex-direction: column; height: 100%; min-height: 0;">
-                <!-- Toolbar -->
-                <div style="padding: 10px 16px; background: var(--color-bg-panel); border-bottom: 1px solid var(--color-border-subtle); display: flex; gap: 10px; align-items: center; flex-shrink: 0; flex-wrap: wrap;">
-                    <div style="display: inline-flex; border: 1px solid var(--color-border-input); border-radius: 4px; overflow: hidden;">
-                        <button class="rr-sfx-mode-btn" data-mode="sound"   style="padding: 5px 14px; background: ${this.mode === 'sound'   ? 'var(--color-bg-button-active)' : 'var(--color-bg-button)'}; color: var(--color-text-strong); border: none; cursor: pointer; font-size: 11px; font-weight: 600;">${this._t('Sound')}</button>
-                        <button class="rr-sfx-mode-btn" data-mode="pattern" style="padding: 5px 14px; background: ${this.mode === 'pattern' ? 'var(--color-bg-button-active)' : 'var(--color-bg-button)'}; color: var(--color-text-strong); border: none; border-left: 1px solid var(--color-border-input); cursor: pointer; font-size: 11px; font-weight: 600;">${this._t('Pattern')}</button>
-                    </div>
-                    <button class="rr-sfx-play rr-btn-chip" style="padding: 6px 18px; color: var(--color-accent-bright);">▶ ${this._t('Play')}</button>
-                    <button class="rr-sfx-stop rr-btn-chip" style="padding: 6px 14px;">■ ${this._t('Stop')}</button>
-                    <div style="display: flex; align-items: center; gap: 0; border: 1px solid var(--color-border-input); border-radius: 3px; overflow: hidden;">
-                        <button class="rr-sfx-rand rr-btn-chip" style="padding: 5px 12px; border-radius: 0; border: none;">🎲 ${this._t('Randomize')}</button>
-                        <div style="display: inline-flex; border-left: 1px solid var(--color-border-input);">${jitterBtns}</div>
-                    </div>
-                    <button class="rr-sfx-reset rr-btn-chip" style="padding: 6px 14px;">↻ ${this._t('Reset')}</button>
-                    <button class="rr-sfx-open rr-btn-chip" style="padding: 6px 14px;">${this._t('Open')}</button>
-                    <label class="rr-c3d-name rr-c3d-group-pick"><span>${this._t('Group')}</span><select class="rr-select rr-sfx-design-group" title="${this._t('Where Save Design keeps this sound')}"></select></label>
-                    <button class="rr-sfx-keep rr-btn-chip" style="padding: 6px 14px;" title="${this._t('Keep this sound\'s settings in the Forge to open and change later. No audio file is made.')}">${this._t('Save Design')}</button>
-                    ${this.mode === 'pattern' ? `
-                        <div style="display: flex; align-items: center; gap: 6px; margin-left: 8px;">
-                            <label style="font-size: 11px; color: var(--color-text-muted);">BPM:</label>
-                            <input type="number" class="rr-sfx-bpm rr-input" value="${this.bpm}" min="40" max="300" style="width: 60px; padding: 3px 6px; font-size: 11px;">
-                        </div>
-                        <button class="rr-sfx-pattern-clear rr-btn-chip" style="padding: 6px 12px;">${this._t('Clear Pattern')}</button>
-                    ` : ''}
-                    <div class="rr-sfx-duration" style="margin-left: auto; font-size: 11px; color: var(--color-text-muted);">${this._t('Duration:')} 0.00s</div>
+    /** The layers the sound is made of: pick one to edit, mute it to hear the rest, remove it. */
+    _renderLayers() {
+        const esc = rrEscapeHtml;
+        const waveform = SFX_SCHEMA.get('waveform');
+        const chips = this.layers.map((layer, i) => {
+            const option = waveform.options.find(o => o.value === layer.params.waveform) || waveform.options[0];
+            return `<div class="rr-sfx-layer${i === this.activeLayer ? ' is-active' : ''}${layer.muted ? ' is-muted' : ''}">`
+                + `<button class="rr-sfx-layer-pick" data-layer="${i}" title="${esc(this._t('Edit this layer'))}">${i + 1} · ${this._t(option.label)}</button>`
+                + `<button class="rr-sfx-layer-mute" data-mute="${i}" title="${esc(this._t(layer.muted ? 'Unmute' : 'Mute'))}">${layer.muted ? SFX_ICONS.muted : SFX_ICONS.sound}</button>`
+                + (this.layers.length > 1 ? `<button class="rr-sfx-layer-del" data-remove="${i}" title="${esc(this._t('Remove this layer'))}">${SFX_ICONS.close}</button>` : '')
+                + '</div>';
+        }).join('');
+        const full = this.layers.length >= SFX_MAX_LAYERS;
+        return `<div class="rr-sfx-layers"><span class="rr-sfx-layers-label">${this._t('Layers')}</span>${chips}`
+            + `<button class="rr-sfx-layer-add rr-btn-chip"${full ? ' disabled' : ''} title="${esc(this._t('A copy of this layer to change: detune it, delay it, or give it another waveform'))}">${SFX_ICONS.copy} ${this._t('Duplicate layer')}</button>`
+            + `<span class="rr-sfx-hint">${this._t('＋ beside a sound in the list adds it as a layer.')}</span></div>`;
+    }
+
+    _renderCenter() {
+        if (this.mode !== 'sound') {
+            return `
+                <div class="rr-sfx-center rr-dark-surface rr-accent-scrollbar">
+                    ${this._renderLayers()}
+                    <div class="rr-sfx-hint">${this._t('Pattern Editor - click or drag cells to place/erase notes. Rows = pitch (top = high), columns = time (16th notes at BPM).')}</div>
+                    ${this._renderPatternGrid()}
+                    <div class="rr-sfx-hint">${this._t('Notes placed:')} ${this.pattern.size}. ${this._t('Pattern length:')} ${(PATTERN_STEPS * 60 / this.bpm / 4).toFixed(2)}s ${this._t('at')} ${this.bpm} BPM.</div>
+                </div>`;
+        }
+        const card = (title, meta, body, extra = '') => `<div class="rr-sfx-card"><div class="lit-section-header rr-gen-head"><span>${this._t(title)}</span>${extra || `<span class="rr-gen-head-meta" style="margin-left: auto;">${meta ? this._t(meta) : ''}</span>`}</div>${body}</div>`;
+        const graph = cls => `<canvas class="${cls} rr-sfx-drag" width="480" height="140"></canvas>`;
+        return `
+            <div class="rr-sfx-center rr-dark-surface rr-accent-scrollbar">
+                ${this._renderLayers()}
+                ${card('Waveform', 'loudness over time · click to play', '<div class="rr-sfx-wrap"><canvas class="rr-sfx-waveform" width="960" height="130"></canvas><div class="rr-sfx-playhead"></div></div>')}
+                ${card('Tone over time', 'low notes at the bottom, high at the top', '<div class="rr-sfx-wrap"><canvas class="rr-sfx-spectrum" width="960" height="120"></canvas><div class="rr-sfx-playhead"></div></div>')}
+                <div class="rr-sfx-graphs">
+                    ${card('Envelope (ADSR)', 'drag the dots', graph('rr-sfx-envelope'))}
+                    ${card('Pitch Curve', 'drag the dots', graph('rr-sfx-pitch'))}
+                    ${card('Filter', 'drag the dots', graph('rr-sfx-filter'))}
                 </div>
-
-                <div style="position: relative; display: grid; grid-template-columns: 240px 1fr 320px; flex: 1; min-height: 0;">
-                    <!-- Archetypes -->
-                    <div class="rr-sfx-archetypes" style="background: var(--color-bg-panel); border-right: 1px solid var(--color-border); overflow-y: auto;">
-                        <div style="padding: 6px 14px 8px; font-size: 9px; font-weight: 700; color: var(--color-accent-bright); text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 1px solid var(--color-border-subtle);">${this._t('Archetypes')}</div>
-                        ${archetypeHtml}
-                    </div>
-
-                    <!-- Center: Visualizers (Sound) or Pattern Grid -->
-                    ${this.mode === 'sound' ? `
-                        <div class="rr-dark-surface" style="display: flex; flex-direction: column; padding: 16px; gap: 14px; overflow-y: auto;">
-                            <div>
-                                <div style="font-size: 10px; color: var(--color-text-muted); margin-bottom: 4px; display: flex; justify-content: space-between;"><span>${this._t('Waveform')}</span><span style="font-size: 9px; color: var(--color-text-dim);">${this._t('amplitude x time')}</span></div>
-                                <div style="background: var(--color-bg-deep); border: 1px solid var(--color-border-input); border-radius: 4px; padding: 4px;">
-                                    <canvas class="rr-sfx-waveform" width="640" height="160" style="width: 100%; height: 160px; display: block;"></canvas>
-                                </div>
-                            </div>
-                            <div>
-                                <div style="font-size: 10px; color: var(--color-text-muted); margin-bottom: 4px; display: flex; justify-content: space-between;"><span>${this._t('Envelope (ADSR)')}</span><span style="font-size: 9px; color: var(--color-text-dim);">${this._t('gain x time')}</span></div>
-                                <div style="background: var(--color-bg-deep); border: 1px solid var(--color-border-input); border-radius: 4px; padding: 4px;">
-                                    <canvas class="rr-sfx-envelope" width="640" height="80" style="width: 100%; height: 80px; display: block;"></canvas>
-                                </div>
-                            </div>
-                            <div>
-                                <div style="font-size: 10px; color: var(--color-text-muted); margin-bottom: 4px; display: flex; justify-content: space-between;"><span>${this._t('Pitch Curve')}</span><span style="font-size: 9px; color: var(--color-text-dim);">${this._t('frequency x time')}</span></div>
-                                <div style="background: var(--color-bg-deep); border: 1px solid var(--color-border-input); border-radius: 4px; padding: 4px;">
-                                    <canvas class="rr-sfx-pitch" width="640" height="80" style="width: 100%; height: 80px; display: block;"></canvas>
-                                </div>
-                            </div>
-                            <div style="font-size: 10px; color: var(--color-text-dim); padding-top: 6px; border-top: 1px solid var(--color-border-subtle);">
-                                ${this._t('Visualizers update live as you tune sliders. Click Play to hear the result.')}
-                            </div>
-                        </div>
-                    ` : `
-                        <div class="rr-dark-surface" style="display: flex; flex-direction: column; padding: 14px; gap: 8px; overflow: auto;">
-                            <div style="font-size: 10px; color: var(--color-text-muted); margin-bottom: 4px;">
-                                ${this._t('Pattern Editor - click or drag cells to place/erase notes. Rows = pitch (top = high), columns = time (16th notes at BPM).')}
-                            </div>
-                            ${this._renderPatternGrid()}
-                            <div style="font-size: 9px; color: var(--color-text-dim); padding-top: 8px; border-top: 1px solid var(--color-border-subtle); margin-top: 4px;">
-                                ${this._t('Notes placed:')} ${this.pattern.size}. ${this._t('Pattern length:')} ${(PATTERN_STEPS * 60 / this.bpm / 4).toFixed(2)}s ${this._t('at')} ${this.bpm} BPM.
-                            </div>
-                        </div>
-                    `}
-
-                    <!-- Right: Param sliders -->
-                    <div class="rr-sfx-params" style="background: var(--color-bg-panel); border-left: 1px solid var(--color-border); overflow-y: auto; padding: 14px 16px;">
-                        ${this._renderParamControls()}
-                    </div>
-                    <div class="rr-c3d-gallery" hidden style="z-index: 2;"></div>
-                </div>
-
-                <!-- Footer -->
-                <div style="padding: 12px 18px; border-top: 1px solid var(--color-border-subtle); background: var(--color-bg-panel); display: flex; align-items: center; gap: 10px; flex-shrink: 0;">
-                    <label style="font-size: 12px; color: var(--color-text-muted);">${this._t('Default name:')}</label>
-                    <input type="text" class="rr-sfx-name rr-input" placeholder="${this._t('MySFX')}" value="${rrEscapeHtml(this.name)}" style="width: 200px; padding: 4px 8px; font-size: 12px;">
-                    <label style="font-size: 12px; color: var(--color-text-muted);">${this._t('Format:')}</label>
-                    <select class="rr-sfx-format rr-input" style="padding: 4px 6px; font-size: 12px;">${(window.RRAudioExport ? window.RRAudioExport.FORMATS : [{ id: 'wav', label: 'WAV (lossless)' }]).map(f => `<option value="${f.id}"${f.id === this.saveFormat ? ' selected' : ''}>${this._t(f.label)}</option>`).join('')}</select>
-                    <label class="rr-sfx-quality-row" style="display: ${this.saveFormat === 'wav' ? 'none' : 'inline-flex'}; align-items: center; gap: 6px; font-size: 12px; color: var(--color-text-muted);">${this._t('Quality:')}<input type="range" class="rr-sfx-quality" min="1" max="10" step="1" value="${this.saveQuality}" style="width: 90px;"><span class="rr-sfx-quality-label" style="font-variant-numeric: tabular-nums; min-width: 60px;">${this._qualityLabel()}</span></label>
-                    <div style="font-size: 10px; color: var(--color-text-dim);">${this._t('defaults to {path} - pick any location in the dialog').replace('{path}', 'audio/se/')}</div>
-                    <div class="rr-sfx-save-status" style="font-size: 10px; color: var(--color-accent-bright); opacity: 0; transition: opacity 0.3s; margin-left: 8px; max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"></div>
-                    <button class="rr-sfx-save rr-btn-chip" style="margin-left: auto; padding: 6px 18px; color: var(--color-accent-bright);">${this._t('Bake & Save...')}</button>
-                </div>
-            </div>
-        `;
-        this._wireEvents();
-        this._refreshVisualizers();
-
-        // Restore scroll positions.
-        const archetypePanel = this.root.querySelector('.rr-sfx-archetypes');
-        if (archetypePanel) archetypePanel.scrollTop = archetypeScroll;
-        const paramPanel = this.root.querySelector('.rr-sfx-params');
-        if (paramPanel) paramPanel.scrollTop = paramScroll;
+                ${card('Variations', '', '<div class="rr-sfx-vars"></div>', `<button class="rr-sfx-vary rr-btn-chip" style="margin-left: auto;" title="${rrEscapeHtml(this._t('Eight sounds near this one to listen to. The strength beside Randomize sets how far they stray.'))}">${SFX_ICONS.dice} ${this._t('Make variations')}</button>`)}
+            </div>`;
     }
 
     _renderPatternGrid() {
@@ -1467,56 +2427,179 @@ class SoundEffectGenerator {
         return html;
     }
 
+    /** The right panel: Quick Shape, then every parameter of the active layer under its section's header. */
     _renderParamControls() {
-        const groups = new Map();
-        for (const p of PARAM_SCHEMA) {
-            const g = p.group || 'Other';
-            if (!groups.has(g)) groups.set(g, []);
-            groups.get(g).push(p);
+        const esc = rrEscapeHtml;
+        const p = this.params, count = this.layers.length;
+        const head = (group, title, meta = '') => `<div class="lit-section-header rr-gen-head rr-sfx-head${this._collapsed.has(group) ? ' is-collapsed' : ''}" data-group="${esc(group)}" tabindex="0"><span class="rr-sfx-caret">${SFX_ICONS.caret}</span><span>${title}</span><span class="rr-gen-head-meta" style="margin-left: auto;">${meta}</span></div>`;
+        const body = (group, cls) => `<div class="rr-sfx-group${cls ? ' ' + cls : ''}${this._collapsed.has(group) ? ' is-collapsed' : ''}" data-group="${esc(group)}">`;
+
+        let html = head('quick', this._t('Quick Shape'), count > 1 ? this._t('all layers') : '') + body('quick', 'rr-sfx-quick');
+        for (const quick of SFX_QUICK) {
+            html += `<span>${this._t(quick.label)}</span>`
+                + `<button class="rr-btn-chip" data-quick="${quick.id}" data-dir="-1">${this._t(quick.less)}</button>`
+                + `<button class="rr-btn-chip" data-quick="${quick.id}" data-dir="1">${this._t(quick.more)}</button>`;
         }
-        let html = '';
-        for (const [groupName, params] of groups) {
-            html += `<div style="font-size: 11px; font-weight: 700; color: var(--color-accent-bright); text-transform: uppercase; letter-spacing: 0.5px; margin: 14px 0 8px; padding-bottom: 4px; border-bottom: 1px solid var(--color-accent-border-mid);">${this._t(groupName)}</div>`;
-            for (const p of params) {
-                const val = this.params[p.key];
-                if (p.type === 'select') {
+        html += '</div>';
+
+        const groups = new Map();
+        for (const schema of PARAM_SCHEMA) {
+            const g = schema.group || 'Other';
+            if (!groups.has(g)) groups.set(g, []);
+            groups.get(g).push(schema);
+        }
+        const typeHint = esc(this._t('Type a value, then Enter'));
+        for (const [groupName, schemas] of groups) {
+            html += head(groupName, this._t(groupName), count > 1 ? `${this._t('Layer')} ${this.activeLayer + 1}` : '') + body(groupName);
+            for (const s of schemas) {
+                const val = p[s.key], off = sfxUnused(s.key, p, count) ? ' is-off' : '';
+                if (s.type === 'select') {
                     html += `
-                        <div style="margin-bottom: 10px; display: grid; grid-template-columns: 90px 1fr; gap: 8px; align-items: center;" title="${this._t(p.description)}">
-                            <label style="font-size: 11px; color: var(--color-text);">${this._t(p.label)}</label>
-                            <select class="rr-sfx-param rr-select" data-key="${p.key}" style="padding: 3px 6px; font-size: 11px;">
-                                ${p.options.map(o => `<option value="${o.value}" ${o.value === val ? 'selected' : ''}>${this._t(o.label)}</option>`).join('')}
-                            </select>
-                        </div>
-                    `;
-                } else if (p.type === 'slider') {
-                    html += `
-                        <div style="margin-bottom: 8px;" title="${this._t(p.description)}">
-                            <div style="display: flex; justify-content: space-between; font-size: 10px; margin-bottom: 2px;">
-                                <span style="color: var(--color-text); font-weight: 600;">${this._t(p.label)}</span>
-                                <span class="rr-sfx-val" data-key="${p.key}" style="color: var(--color-text-muted); font-family: var(--font-mono);">${(+val).toFixed(p.step < 0.01 ? 4 : 2)}</span>
+                        <div class="rr-gen-param rr-sfx-p${off}" data-key="${s.key}" title="${esc(this._t(s.description))}">
+                            <div class="rr-gen-param-row" style="margin-bottom: 0;">
+                                <span class="rr-gen-param-label">${this._t(s.label)}</span>
+                                <select class="rr-sfx-param rr-select" data-key="${s.key}">${s.options.map(o => `<option value="${o.value}"${o.value === val ? ' selected' : ''}>${this._t(o.label)}</option>`).join('')}</select>
                             </div>
-                            <input type="range" class="rr-sfx-param rr-range" data-key="${p.key}" min="${p.min}" max="${p.max}" step="${p.step}" value="${val}" style="width: 100%;">
-                        </div>
-                    `;
+                        </div>`;
+                } else {
+                    html += `
+                        <div class="rr-gen-param rr-sfx-p${off}" data-key="${s.key}" title="${esc(this._t(s.description))}">
+                            <div class="rr-gen-param-row">
+                                <span class="rr-gen-param-label">${this._t(s.label)}</span>
+                                <span class="rr-sfx-num"><input type="number" class="rr-gen-param-val rr-slider-num rr-sfx-val" data-key="${s.key}" data-no-stepper min="${s.min}" max="${s.max}" step="any" value="${(+val).toFixed(sfxDigits(s))}" title="${typeHint}">${s.unit ? `<span class="rr-sfx-unit">${s.unit}</span>` : ''}</span>
+                            </div>
+                            <input type="range" class="rr-sfx-param rr-range" data-key="${s.key}" min="0" max="1000" step="1" value="${Math.round(sfxToPos(s, val) * 1000)}">
+                            <div class="rr-sfx-ends"><span>${this._t(s.lo)}</span><span>${this._t(s.hi)}</span></div>
+                        </div>`;
                 }
             }
+            html += '</div>';
         }
         return html;
     }
 
+    /** The controls brought up to the sound without drawing the page again: sliders, numbers, what is greyed out. */
+    _syncControls() {
+        const root = this.root;
+        if (!root || typeof root.querySelectorAll !== 'function') return;
+        const p = this.params, count = this.layers.length;
+        for (const row of root.querySelectorAll('.rr-sfx-p')) {
+            const schema = SFX_SCHEMA.get(row.dataset.key);
+            if (!schema) continue;
+            row.classList.toggle('is-off', sfxUnused(schema.key, p, count));
+            const control = row.querySelector('.rr-sfx-param');
+            if (schema.type === 'select') { if (control) control.value = p[schema.key]; continue; }
+            if (control) control.value = String(Math.round(sfxToPos(schema, p[schema.key]) * 1000));
+            const box = row.querySelector('.rr-sfx-val');
+            if (box && box.ownerDocument.activeElement !== box) box.value = (+p[schema.key]).toFixed(sfxDigits(schema));
+        }
+        const waveform = SFX_SCHEMA.get('waveform');
+        root.querySelectorAll('.rr-sfx-layer-pick').forEach(button => {
+            const layer = this.layers[+button.dataset.layer];
+            const option = layer && waveform.options.find(o => o.value === layer.params.waveform);
+            if (option) button.textContent = `${+button.dataset.layer + 1} · ${this._t(option.label)}`;
+        });
+        const undo = root.querySelector('.rr-sfx-undo'), redo = root.querySelector('.rr-sfx-redo');
+        if (undo) undo.disabled = !this._undo.length;
+        if (redo) redo.disabled = !this._redo.length;
+        this._drawGraphs();
+    }
+
+    // ── The sound as audio ────────────────────────────────────────────────────
+    /**
+     * What Play plays and Bake & Save writes: the pattern when there is one, else the layers mixed; brought to the
+     * loudness its Volume asks for (sfxLevel); and cut to a seamless loop of the first layer's sustain when Loop is on.
+     */
+    async _renderSound() {
+        const pattern = this.mode === 'pattern' && this.pattern.size > 0;
+        let buffer = pattern
+            ? await this.synth.renderPatternOffline(this.pattern, this.layers, this.bpm)
+            : await this.synth.renderOffline(this.layers);
+        let peak = sfxLevel(buffer, this.layers);
+        let looped = false;
+        if (this.loop && !pattern && typeof AudioBuffer !== 'undefined') {
+            const first = sfxStarts(this.layers)[0];
+            const made = first && sfxMakeLoop(buffer, first.start + first.layer.params.attack + first.layer.params.decay, first.layer.params.sustain,
+                (numberOfChannels, length, sampleRate) => new AudioBuffer({ numberOfChannels, length, sampleRate }));
+            if (made) { buffer = made; looped = true; peak = Math.min(peak, sfxLimit(buffer)); }
+        }
+        return { buffer, peak, looped };
+    }
+
+    /** The current sound rendered once, until it changes. */
+    async _currentSound() {
+        const key = `${this._snapshot()}|${this.mode}`;
+        if (!this._sound || this._sound.key !== key) this._sound = { key, made: this._renderSound() };
+        return this._sound.made;
+    }
+
+    async _play() {
+        if (!this.root || typeof this.root.querySelector !== 'function' || !this.root.querySelector('.rr-sfx-play')) return;
+        const token = this._playToken = (this._playToken || 0) + 1;
+        try {
+            const sound = await this._currentSound();
+            if (token !== this._playToken) return;
+            this.synth.playBuffer(sound.buffer, { loop: sound.looped, rate: sound.looped ? this.revRate : 1 });
+            this._runPlayhead(sound.buffer.duration, sound.looped);
+            if (this.loop && !sound.looped && this.mode === 'sound') this._showSaveStatus(this._t('Too short to loop: lengthen Sustain Time.'));
+        } catch (e) {
+            console.warn('SoundEffectGenerator play:', e);
+        }
+    }
+
+    _stop() {
+        this._playToken = (this._playToken || 0) + 1;
+        this.synth.stop();
+        this._stopPlayhead();
+    }
+
+    /** A line across the waveform and the tone picture at what is being heard. */
+    _runPlayhead(duration, loop) {
+        this._stopPlayhead();
+        const heads = this.root.querySelectorAll('.rr-sfx-playhead');
+        if (!heads.length || !(duration > 0) || typeof requestAnimationFrame !== 'function') return;
+        let at = 0, last = performance.now();
+        const tick = now => {
+            at += (now - last) / 1000 * (loop ? this.revRate : 1);
+            last = now;
+            if (!this.synth.playing || (!loop && at >= duration)) { this._stopPlayhead(); return; }
+            if (loop) at %= duration;
+            for (const head of heads) { head.style.opacity = '0.85'; head.style.left = `${at / duration * 100}%`; }
+            this._playheadFrame = requestAnimationFrame(tick);
+        };
+        this._playheadFrame = requestAnimationFrame(tick);
+    }
+
+    _stopPlayhead() {
+        if (this._playheadFrame) { cancelAnimationFrame(this._playheadFrame); this._playheadFrame = null; }
+        if (this.root && typeof this.root.querySelectorAll === 'function') this.root.querySelectorAll('.rr-sfx-playhead').forEach(head => { head.style.opacity = '0'; });
+    }
+
     // ── Visualizers ───────────────────────────────────────────────────────────
+    _colors() {
+        return {
+            back: ThemeColors.resolve('--color-bg-deep', '#000'),
+            dim: ThemeColors.resolve('--color-text-dim', '#666'),
+            muted: ThemeColors.resolve('--color-text-muted', '#999'),
+            strong: ThemeColors.resolve('--color-text-strong', '#fff'),
+            accent: ThemeColors.resolve('--color-accent-bright', '#ffd700')
+        };
+    }
+
+    /** The pictures of the whole sound (waveform, tone over time, length, peak), a moment after the last change. */
     _refreshVisualizers() {
         if (this._vizTimer) clearTimeout(this._vizTimer);
-        if (this.mode !== 'sound') return;
+        if (!this.root || typeof this.root.querySelector !== 'function' || !this.root.querySelector('.rr-sfx-toolbar')) return;
         this._vizTimer = setTimeout(async () => {
             try {
-                if (this.mode !== 'sound') return;
-                const buffer = await this.synth.renderOffline(this.params, this.seed);
-                this._drawWaveform(buffer);
-                this._drawEnvelope();
-                this._drawPitch();
+                const sound = await this._currentSound();
+                if (!this.root.querySelector('.rr-sfx-toolbar')) return;
+                this._drawWaveform(sound.buffer);
+                this._drawSpectrum(sound.buffer);
                 const dur = this.root.querySelector('.rr-sfx-duration');
-                if (dur) dur.textContent = `${this._t('Duration:')} ${(buffer.length / buffer.sampleRate).toFixed(2)}s`;
+                if (dur) dur.textContent = `${this._t('Duration:')} ${(sound.buffer.length / sound.buffer.sampleRate).toFixed(2)}s`;
+                const peak = this.root.querySelector('.rr-sfx-peak');
+                if (peak) peak.textContent = sound.peak > 0 ? `${this._t('Peak:')} ${(20 * Math.log10(sound.peak)).toFixed(1)} dB` : '';
             } catch (e) {
                 console.warn('Visualizer render failed:', e);
             }
@@ -1526,163 +2609,358 @@ class SoundEffectGenerator {
     _drawWaveform(buffer) {
         const canvas = this.root.querySelector('.rr-sfx-waveform');
         if (!canvas) return;
-        const ctx = canvas.getContext('2d');
-        const w = canvas.width, h = canvas.height;
-        ctx.fillStyle = ThemeColors.resolve('--color-bg-deep', '#000');
-        ctx.fillRect(0, 0, w, h);
-        ctx.strokeStyle = ThemeColors.resolve('--color-text-dim', '#666');
-        ctx.globalAlpha = 0.3;
-        ctx.beginPath(); ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2); ctx.stroke();
-        ctx.globalAlpha = 1.0;
+        sfxDrawWave(canvas.getContext('2d'), buffer.getChannelData(0), canvas.width, canvas.height, this._colors());
+    }
 
-        const data = buffer.getChannelData(0);
-        const samplesPerPx = Math.max(1, data.length / w);
-        const color = ThemeColors.resolve('--color-accent-bright', '#ffd700');
-
-        ctx.fillStyle = color;
-        ctx.globalAlpha = 0.2;
-        ctx.beginPath();
-        ctx.moveTo(0, h / 2);
-        for (let x = 0; x < w; x++) {
-            const s = Math.floor(x * samplesPerPx), e = Math.floor((x + 1) * samplesPerPx);
-            let max = 0;
-            for (let i = s; i < e; i++) if (Math.abs(data[i]) > max) max = Math.abs(data[i]);
-            ctx.lineTo(x, h / 2 - max * h / 2);
-        }
-        for (let x = w - 1; x >= 0; x--) {
-            const s = Math.floor(x * samplesPerPx), e = Math.floor((x + 1) * samplesPerPx);
-            let max = 0;
-            for (let i = s; i < e; i++) if (Math.abs(data[i]) > max) max = Math.abs(data[i]);
-            ctx.lineTo(x, h / 2 + max * h / 2);
-        }
-        ctx.closePath(); ctx.fill();
-        ctx.globalAlpha = 1.0;
-
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        for (let x = 0; x < w; x++) {
-            const s = Math.floor(x * samplesPerPx), e = Math.floor((x + 1) * samplesPerPx);
-            let max = -Infinity, min = Infinity;
-            for (let i = s; i < e; i++) {
-                if (data[i] > max) max = data[i];
-                if (data[i] < min) min = data[i];
+    /** Tone over time: each column a moment, low pitches at the bottom; the brighter, the louder. */
+    _drawSpectrum(buffer) {
+        const canvas = this.root.querySelector('.rr-sfx-spectrum');
+        if (!canvas) return;
+        const g = canvas.getContext('2d'), w = canvas.width, h = canvas.height, colors = this._colors();
+        const cols = Math.floor(w / 3), rows = Math.floor(h / 2);
+        const levels = sfxSpectrogram(buffer.getChannelData(0), buffer.sampleRate, cols, rows);
+        const back = sfxRgb(colors.back, [0, 0, 0]), accent = sfxRgb(colors.accent, [255, 215, 0]);
+        const image = g.createImageData(w, h), px = image.data;
+        for (let y = 0; y < h; y++) {
+            const row = Math.min(rows - 1, Math.floor((h - 1 - y) / h * rows));
+            for (let x = 0; x < w; x++) {
+                const v = levels[Math.min(cols - 1, Math.floor(x / w * cols)) * rows + row];
+                // Quiet is the background, loud the accent, the very loudest toward white.
+                const a = Math.min(1, v * v / 0.56), white = Math.max(0, (v - 0.8) / 0.2) * 0.6, at = (y * w + x) * 4;
+                for (let c = 0; c < 3; c++) {
+                    const tone = back[c] + (accent[c] - back[c]) * a;
+                    px[at + c] = tone + (255 - tone) * white;
+                }
+                px[at + 3] = 255;
             }
-            ctx.moveTo(x, h / 2 - max * h / 2);
-            ctx.lineTo(x, h / 2 - min * h / 2);
         }
-        ctx.stroke();
+        g.putImageData(image, 0, 0);
+        g.fillStyle = colors.muted;
+        g.font = '10px sans-serif';
+        g.textAlign = 'left';
+        const high = Math.min(SFX_SPECTRUM.high, buffer.sampleRate / 2 * 0.98);
+        for (const hz of [100, 1000, 10000]) {
+            const y = h - Math.log(hz / SFX_SPECTRUM.low) / Math.log(high / SFX_SPECTRUM.low) * h;
+            g.fillText(hz >= 1000 ? `${hz / 1000} kHz` : `${hz} Hz`, 4, y + 3);
+        }
+    }
+
+    /** The active layer's three shapes, each with dots to drag. */
+    _drawGraphs() {
+        if (!this.root || typeof this.root.querySelector !== 'function') return;
+        this._drawEnvelope();
+        this._drawPitch();
+        this._drawFilter();
+    }
+
+    _dots(g, handles, colors) {
+        for (const handle of handles) {
+            g.beginPath();
+            g.arc(handle.x, handle.y, 6, 0, Math.PI * 2);
+            g.fillStyle = colors.back;
+            g.fill();
+            g.lineWidth = 2.5;
+            g.strokeStyle = colors.accent;
+            g.stroke();
+        }
+    }
+
+    /** Where the envelope's corners are on its canvas, and the way back from a point to a time and a level. */
+    _envGeo(canvas) {
+        const p = this.params, w = canvas.width, h = canvas.height, pad = 14, top = 16, base = h - 22;
+        const total = Math.max(0.001, sfxDuration(p));
+        // The time across the picture holds still while a dot is dragged (the dot stays under the pointer), and
+        // between drags changes only when the sound no longer fits it or has become a small corner of it.
+        if (this._graphDrag !== '.rr-sfx-envelope' && (!this._envSpan || total > this._envSpan * 1.001 || total < this._envSpan * 0.25)) this._envSpan = Math.max(0.05, total * 1.3);
+        const span = this._envSpan;
+        const x = t => pad + (w - pad * 2) * Math.min(1, t / span), y = level => base - (base - top) * level;
+        const a = p.attack, d = a + p.decay, s = d + p.sustain;
+        return {
+            p, w, h, pad, top, base, total, x, y,
+            time: px => Math.max(0, Math.min(1, (px - pad) / (w - pad * 2))) * span,
+            level: py => Math.max(0, Math.min(1, (base - py) / (base - top))),
+            handles: [
+                { id: 'attack', x: x(a), y: y(1) }, { id: 'decay', x: x(d), y: y(p.sustainLevel) },
+                { id: 'sustain', x: x(s), y: y(p.sustainLevel) }, { id: 'release', x: x(total), y: y(p.endLevel || 0) }
+            ]
+        };
     }
 
     _drawEnvelope() {
         const canvas = this.root.querySelector('.rr-sfx-envelope');
         if (!canvas) return;
-        const ctx = canvas.getContext('2d');
-        const w = canvas.width, h = canvas.height;
-        ctx.fillStyle = ThemeColors.resolve('--color-bg-deep', '#000');
-        ctx.fillRect(0, 0, w, h);
+        const g = canvas.getContext('2d'), geo = this._envGeo(canvas), colors = this._colors(), hs = geo.handles;
+        g.fillStyle = colors.back;
+        g.fillRect(0, 0, geo.w, geo.h);
+        const path = () => { g.beginPath(); g.moveTo(geo.x(0), geo.base); for (const hd of hs) g.lineTo(hd.x, hd.y); };
+        g.fillStyle = colors.accent;
+        g.globalAlpha = 0.18;
+        path(); g.lineTo(hs[3].x, geo.base); g.closePath(); g.fill();
+        g.globalAlpha = 1;
+        g.strokeStyle = colors.accent; g.lineWidth = 2;
+        path(); g.lineTo(hs[3].x, geo.base); g.stroke();
+        g.fillStyle = colors.muted;
+        g.font = '11px sans-serif'; g.textAlign = 'center';
+        const marks = [['A', geo.x(0), hs[0].x], ['D', hs[0].x, hs[1].x], ['S', hs[1].x, hs[2].x], ['R', hs[2].x, hs[3].x]];
+        for (const [letter, from, to] of marks) if (to - from > 10) g.fillText(letter, (from + to) / 2, geo.h - 6);
+        g.textAlign = 'right';
+        g.fillText(`${geo.total.toFixed(2)} s`, geo.w - 6, 12);
+        this._dots(g, hs, colors);
+    }
 
-        const p = this.params;
-        const total = p.attack + p.decay + p.sustain + p.release || 0.001;
-        const pad = 4;
-        const innerW = w - pad * 2;
-        const baseY = h - pad, peakY = pad;
-        const susY = baseY - (baseY - peakY) * p.sustainLevel;
-        const xA = pad + innerW * (p.attack / total);
-        const xD = pad + innerW * ((p.attack + p.decay) / total);
-        const xS = pad + innerW * ((p.attack + p.decay + p.sustain) / total);
-        const xR = pad + innerW;
-        const color = ThemeColors.resolve('--color-accent-bright', '#ffd700');
+    _envMove(id, px, py, geo) {
+        // Pulled against the right edge, the picture makes room a little at a time.
+        if (px > geo.w - geo.pad) this._envSpan *= 1.03;
+        const p = this.params, t = geo.time(px);
+        const set = (key, value) => { p[key] = sfxSnap(SFX_SCHEMA.get(key), value); };
+        if (id === 'attack') set('attack', t);
+        else if (id === 'decay') { set('decay', t - p.attack); set('sustainLevel', geo.level(py)); }
+        else if (id === 'sustain') { set('sustain', t - p.attack - p.decay); set('sustainLevel', geo.level(py)); }
+        else {
+            set('release', t - p.attack - p.decay - p.sustain);
+            // The end dot also moves up: a sound that stops short. Near the floor it is silence.
+            const level = geo.level(py);
+            set('endLevel', level < 0.04 ? 0 : level);
+        }
+    }
 
-        ctx.fillStyle = color;
-        ctx.globalAlpha = 0.18;
-        ctx.beginPath();
-        ctx.moveTo(pad, baseY); ctx.lineTo(xA, peakY); ctx.lineTo(xD, susY);
-        ctx.lineTo(xS, susY); ctx.lineTo(xR, baseY);
-        ctx.closePath(); ctx.fill();
-        ctx.globalAlpha = 1.0;
+    /** The pitch through the sound (Hz) at a fraction of its length, as the synth schedules it; no vibrato. */
+    _pitchAt(p, fraction) {
+        const total = Math.max(0.001, sfxDuration(p)), t = fraction * total;
+        const peaked = Math.abs(p.pitchPeak || 0) > 0.1, from = peaked ? Math.max(0.001, p.pitchDecayTime || 0) : 0;
+        if (peaked && t < from) return Math.max(20, p.baseFreq * Math.pow(2, (p.pitchPeak / 12) * (1 - t / from)));
+        const slid = total > from ? Math.min(1, (t - from) / (total - from)) : 1;
+        return Math.max(20, p.baseFreq * Math.pow(2, (p.freqSlide || 0) * slid));
+    }
 
-        ctx.strokeStyle = color; ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.moveTo(pad, baseY); ctx.lineTo(xA, peakY); ctx.lineTo(xD, susY);
-        ctx.lineTo(xS, susY); ctx.lineTo(xR, baseY);
-        ctx.stroke();
-
-        ctx.fillStyle = ThemeColors.resolve('--color-text-muted', '#999');
-        ctx.font = '9px sans-serif'; ctx.textAlign = 'center';
-        ctx.fillText('A', (pad + xA) / 2, baseY - 2);
-        ctx.fillText('D', (xA + xD) / 2, baseY - 2);
-        ctx.fillText('S', (xD + xS) / 2, baseY - 2);
-        ctx.fillText('R', (xS + xR) / 2, baseY - 2);
+    _pitchGeo(canvas) {
+        const p = this.params, w = canvas.width, h = canvas.height, pad = 14, top = 18, base = h - 16;
+        let low = Infinity, high = 0;
+        for (let i = 0; i <= 60; i++) { const f = this._pitchAt(p, i / 60); if (f < low) low = f; if (f > high) high = f; }
+        const depth = p.vibratoDepth > 0.1 ? p.vibratoDepth : 0;
+        const need = [Math.max(15, low - depth), Math.min(22000, high + depth)];
+        // As the envelope's: still through a drag, refitted between drags only when the curve leaves it or is lost in it.
+        const kept = this._pitchRange;
+        if (this._graphDrag !== '.rr-sfx-pitch' && (!kept || need[0] < kept[0] * 1.1 || need[1] > kept[1] / 1.1 || kept[1] / kept[0] > (need[1] / need[0]) * 12)) {
+            this._pitchRange = [Math.max(12, need[0] / 2), Math.min(24000, need[1] * 2)];
+        }
+        const range = this._pitchRange;
+        const span = Math.log(range[1] / range[0]);
+        const x = fraction => pad + (w - pad * 2) * fraction, y = f => base - (base - top) * Math.log(Math.max(range[0], Math.min(range[1], f)) / range[0]) / span;
+        return {
+            p, w, h, pad, top, base, x, y, low, high,
+            freq: py => range[0] * Math.exp(Math.max(0, Math.min(1, (base - py) / (base - top))) * span),
+            handles: [
+                { id: 'start', x: x(0), y: y(this._pitchAt(p, 0)) }, { id: 'base', x: x(0.5), y: y(this._pitchAt(p, 0.5)) },
+                { id: 'end', x: x(1), y: y(this._pitchAt(p, 1)) }
+            ]
+        };
     }
 
     _drawPitch() {
         const canvas = this.root.querySelector('.rr-sfx-pitch');
         if (!canvas) return;
-        const ctx = canvas.getContext('2d');
-        const w = canvas.width, h = canvas.height;
-        ctx.fillStyle = ThemeColors.resolve('--color-bg-deep', '#000');
-        ctx.fillRect(0, 0, w, h);
-
-        const p = this.params;
+        const g = canvas.getContext('2d'), colors = this._colors(), p = this.params, w = canvas.width, h = canvas.height;
+        g.fillStyle = colors.back;
+        g.fillRect(0, 0, w, h);
+        canvas.classList.toggle('is-idle', p.waveform === 'noise');
         if (p.waveform === 'noise') {
-            ctx.fillStyle = ThemeColors.resolve('--color-text-muted', '#999');
-            ctx.font = '11px sans-serif'; ctx.textAlign = 'center';
-            ctx.fillText(this._t('Noise - no pitch curve'), w / 2, h / 2 + 4);
+            g.fillStyle = colors.muted;
+            g.font = '12px sans-serif'; g.textAlign = 'center';
+            g.fillText(this._t('Noise - no pitch curve'), w / 2, h / 2 + 4);
             return;
         }
-
-        const pitchPeak = p.pitchPeak || 0;
-        const pitchDecayTime = p.pitchDecayTime || 0;
-        const total = p.attack + p.decay + p.sustain + p.release || 0.001;
-        const startFreq = p.baseFreq * Math.pow(2, pitchPeak / 12);
-        const endFreq = Math.max(20, p.baseFreq * Math.pow(2, p.freqSlide || 0));
-
-        // Compute frequency at each time fraction for the display curve.
-        const freqAt = (t) => {
-            const tSec = t * total;
-            let f;
-            if (Math.abs(pitchPeak) > 0.1 && tSec < pitchDecayTime) {
-                const frac = pitchDecayTime > 0 ? tSec / pitchDecayTime : 1;
-                f = startFreq * Math.pow(p.baseFreq / startFreq, frac);
-            } else {
-                f = p.baseFreq;
-                if (Math.abs(p.freqSlide || 0) > 0.001) {
-                    const slideFrac = pitchDecayTime > 0 ? Math.max(0, (tSec - pitchDecayTime) / (total - pitchDecayTime)) : t;
-                    f = p.baseFreq * Math.pow(endFreq / p.baseFreq, Math.min(1, slideFrac));
-                }
-            }
-            // Vibrato approximation.
-            if ((p.vibratoDepth || 0) > 0.1) {
-                f += Math.sin(t * Math.PI * 2 * (p.vibratoRate || 5) * 0.5) * p.vibratoDepth;
-            }
-            return Math.max(20, f);
-        };
-
-        const allFreqs = Array.from({ length: 101 }, (_, i) => freqAt(i / 100));
-        const fmin = Math.min(...allFreqs) * 0.85;
-        const fmax = Math.max(...allFreqs) * 1.15;
-        const yFor = (f) => {
-            const t = (Math.log(f) - Math.log(fmin)) / (Math.log(fmax) - Math.log(fmin));
-            return h - 6 - t * (h - 12);
-        };
-
-        const color = ThemeColors.resolve('--color-accent-bright', '#ffd700');
-        ctx.strokeStyle = color; ctx.lineWidth = 2;
-        ctx.beginPath();
-        for (let i = 0; i <= 100; i++) {
-            const x = (i / 100) * w;
-            const y = yFor(allFreqs[i]);
-            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        const geo = this._pitchGeo(canvas), total = Math.max(0.001, sfxDuration(p)), wobble = p.vibratoDepth > 0.1;
+        g.strokeStyle = colors.accent; g.lineWidth = 2;
+        g.beginPath();
+        for (let i = 0; i <= 240; i++) {
+            const fraction = i / 240;
+            const f = this._pitchAt(p, fraction) + (wobble ? Math.sin(fraction * total * Math.PI * 2 * (p.vibratoRate || 5)) * p.vibratoDepth : 0);
+            if (i === 0) g.moveTo(geo.x(fraction), geo.y(f)); else g.lineTo(geo.x(fraction), geo.y(f));
         }
-        ctx.stroke();
+        g.stroke();
+        g.fillStyle = colors.muted;
+        g.font = '11px sans-serif';
+        g.textAlign = 'left';
+        g.fillText(`${Math.round(this._pitchAt(p, 0))} Hz`, 6, 12);
+        g.textAlign = 'right';
+        g.fillText(`${Math.round(this._pitchAt(p, 1))} Hz`, w - 6, 12);
+        this._dots(g, geo.handles, colors);
+    }
 
-        ctx.fillStyle = ThemeColors.resolve('--color-text-muted', '#999');
-        ctx.font = '9px sans-serif';
-        ctx.textAlign = 'left';
-        ctx.fillText(`${Math.round(startFreq)} Hz`, 6, yFor(allFreqs[0]) - 4);
-        ctx.textAlign = 'right';
-        ctx.fillText(`${Math.round(allFreqs[100])} Hz`, w - 6, yFor(allFreqs[100]) - 4);
+    _pitchMove(id, px, py, geo) {
+        if (py < geo.top) this._pitchRange[1] = Math.min(24000, this._pitchRange[1] * 1.03);
+        else if (py > geo.base) this._pitchRange[0] = Math.max(12, this._pitchRange[0] / 1.03);
+        const p = this.params, f = geo.freq(py);
+        const set = (key, value) => { p[key] = sfxSnap(SFX_SCHEMA.get(key), value); };
+        if (id === 'base') {
+            set('baseFreq', f / (this._pitchAt(p, 0.5) / p.baseFreq));
+        } else if (id === 'start') {
+            set('pitchPeak', 12 * Math.log2(f / p.baseFreq));
+            // A peak with no time to fall is not heard: give it a moment.
+            if (Math.abs(p.pitchPeak) > 0.1 && p.pitchDecayTime < 0.02) set('pitchDecayTime', Math.min(0.1, sfxDuration(p) / 3));
+        } else {
+            set('freqSlide', Math.log2(f / p.baseFreq));
+        }
+    }
+
+    _filterGeo(canvas) {
+        const p = this.params, w = canvas.width, h = canvas.height, pad = 14, top = 10, base = h - 8, low = 20, high = 22050;
+        const span = Math.log(high / low);
+        const x = fraction => pad + (w - pad * 2) * fraction, y = f => base - (base - top) * Math.log(Math.max(low, Math.min(high, f)) / low) / span;
+        return {
+            p, w, h, pad, top, base, x, y,
+            freq: py => low * Math.exp(Math.max(0, Math.min(1, (base - py) / (base - top))) * span),
+            handles: [
+                { id: 'lowpassFreq', x: x(0), y: y(p.lowpassFreq) }, { id: 'highpassFreq', x: x(0.5), y: y(p.highpassFreq) },
+                { id: 'lowpassEnd', x: x(1), y: y(p.lowpassEnd) }
+            ]
+        };
+    }
+
+    /** What the filters let through: the band between the highpass (below) and the lowpass's sweep (above). */
+    _drawFilter() {
+        const canvas = this.root.querySelector('.rr-sfx-filter');
+        if (!canvas) return;
+        const g = canvas.getContext('2d'), colors = this._colors(), geo = this._filterGeo(canvas), p = geo.p, hs = geo.handles;
+        g.fillStyle = colors.back;
+        g.fillRect(0, 0, geo.w, geo.h);
+        const floor = Math.min(hs[1].y, geo.base);
+        g.fillStyle = colors.accent;
+        g.globalAlpha = 0.18;
+        g.beginPath();
+        g.moveTo(hs[0].x, Math.min(hs[0].y, floor)); g.lineTo(hs[2].x, Math.min(hs[2].y, floor));
+        g.lineTo(hs[2].x, floor); g.lineTo(hs[0].x, floor);
+        g.closePath(); g.fill();
+        g.globalAlpha = 1;
+        g.strokeStyle = colors.accent;
+        g.lineWidth = 1.5 + Math.min(3, (p.lowpassQ || 1) / 4);
+        g.beginPath(); g.moveTo(hs[0].x, hs[0].y); g.lineTo(hs[2].x, hs[2].y); g.stroke();
+        g.lineWidth = 1.5;
+        g.setLineDash([5, 4]);
+        g.beginPath(); g.moveTo(hs[0].x, hs[1].y); g.lineTo(hs[2].x, hs[1].y); g.stroke();
+        g.setLineDash([]);
+        g.fillStyle = colors.muted;
+        g.font = '11px sans-serif';
+        const hz = f => (f >= 1000 ? `${(f / 1000).toFixed(1)} kHz` : `${Math.round(f)} Hz`);
+        const above = handle => (handle.y > 24 ? handle.y - 10 : handle.y + 18);
+        g.textAlign = 'left';
+        g.fillText(hz(p.lowpassFreq), hs[0].x + 10, above(hs[0]));
+        g.textAlign = 'right';
+        g.fillText(hz(p.lowpassEnd), hs[2].x - 10, above(hs[2]));
+        g.textAlign = 'center';
+        if (p.highpassFreq >= 20) g.fillText(hz(p.highpassFreq), hs[1].x, hs[1].y - 10);
+        this._dots(g, hs, colors);
+    }
+
+    _filterMove(id, px, py, geo) {
+        const f = geo.freq(py);
+        this.params[id] = sfxSnap(SFX_SCHEMA.get(id), id === 'highpassFreq' && f < 22 ? 0 : f);
+    }
+
+    /**
+     * Dots on a graph that drag: `geo(canvas)` gives the dots, `move(id, x, y, geo)` sets the sound from where one
+     * is dragged to; `begin` and `end` hold the graph's scale still for the length of a drag.
+     */
+    _wireGraph(selector, geo, move, begin, end) {
+        const canvas = this.root.querySelector(selector);
+        if (!canvas) return;
+        const point = e => {
+            const rect = canvas.getBoundingClientRect();
+            return { x: (e.clientX - rect.left) * canvas.width / rect.width, y: (e.clientY - rect.top) * canvas.height / rect.height, reach: 16 * canvas.width / Math.max(1, rect.width) };
+        };
+        const pick = pt => {
+            let found = null, best = pt.reach;
+            for (const handle of geo(canvas).handles) {
+                const d = Math.hypot(handle.x - pt.x, handle.y - pt.y);
+                // Two dots on one spot (no sustain time): the later one when pulled to the right.
+                if (d < best - 0.5 || (found && Math.abs(d - best) <= 0.5 && pt.x >= handle.x)) { found = handle.id; best = d; }
+            }
+            return found;
+        };
+        let dragging = null;
+        canvas.addEventListener('pointerdown', e => {
+            if (canvas.classList.contains('is-idle')) return;
+            const id = pick(point(e));
+            if (!id) return;
+            e.preventDefault();
+            dragging = id;
+            this._graphDrag = selector;
+            try { canvas.setPointerCapture(e.pointerId); } catch (error) { /* a pointer that cannot be captured still drags inside the graph */ }
+            if (begin) begin(canvas);
+            this._drawGraphs();
+        });
+        canvas.addEventListener('pointermove', e => {
+            const pt = point(e);
+            if (!dragging) { canvas.style.cursor = !canvas.classList.contains('is-idle') && pick(pt) ? 'grab' : 'default'; return; }
+            move(dragging, pt.x, pt.y, geo(canvas));
+            this._syncControls();
+            this._refreshVisualizers();
+        });
+        const release = () => {
+            if (!dragging) return;
+            dragging = null;
+            this._graphDrag = null;
+            if (end) end();
+            this._commit();
+        };
+        canvas.addEventListener('pointerup', release);
+        canvas.addEventListener('pointercancel', release);
+    }
+
+    // ── Variations ────────────────────────────────────────────────────────────
+    /** Eight sounds near this one, rendered to listen to; Use takes one as the sound. */
+    async _makeVariations() {
+        const token = this._varyToken = (this._varyToken || 0) + 1;
+        const strength = JITTER_STRENGTHS[this.jitterStrength] || 0.30, locked = this._locked();
+        const box = this.root.querySelector('.rr-sfx-vars');
+        if (box) box.innerHTML = `<div class="rr-sfx-hint">${this._t('Making variations…')}</div>`;
+        const made = [];
+        for (let i = 0; i < 8; i++) {
+            const layers = this.layers.map(layer => ({ params: sfxJitter(layer.params, strength, locked), seed: sfxNewSeed(), muted: layer.muted }));
+            try {
+                const buffer = await this.synth.renderOffline(layers);
+                sfxLevel(buffer, layers);
+                made.push({ layers, buffer });
+            } catch (e) { console.warn('SoundEffectGenerator variation:', e); }
+            if (token !== this._varyToken) return;
+        }
+        this._variations = made;
+        this._drawVariations();
+    }
+
+    _drawVariations() {
+        const box = this.root.querySelector('.rr-sfx-vars');
+        if (!box) return;
+        if (!this._variations.length) {
+            box.innerHTML = `<div class="rr-sfx-hint">${this._t('Make variations to hear eight sounds near this one. Click one to listen, and Use to take it.')}</div>`;
+            return;
+        }
+        const esc = rrEscapeHtml, listen = esc(this._t('Click to listen'));
+        box.innerHTML = this._variations.map((v, i) =>
+            `<div class="rr-sfx-var" data-var="${i}" title="${listen}"><canvas width="240" height="72"></canvas><button class="rr-sfx-var-use rr-btn-chip" data-use="${i}">${this._t('Use')}</button></div>`
+        ).join('');
+        const colors = this._colors();
+        box.querySelectorAll('.rr-sfx-var').forEach((tile, i) => {
+            const canvas = tile.querySelector('canvas');
+            sfxDrawWave(canvas.getContext('2d'), this._variations[i].buffer.getChannelData(0), canvas.width, canvas.height, colors);
+        });
+    }
+
+    _playVariation(index) {
+        const variation = this._variations[index];
+        if (!variation) return;
+        this._playToken = (this._playToken || 0) + 1;
+        this._stopPlayhead();
+        this.synth.playBuffer(variation.buffer);
+    }
+
+    _useVariation(index) {
+        const variation = this._variations[index];
+        if (!variation) return;
+        this.layers = variation.layers.map(layer => ({ params: { ...layer.params }, seed: layer.seed, muted: !!layer.muted }));
+        this.activeLayer = Math.min(this.activeLayer, this.layers.length - 1);
+        this._commit({ render: true });
     }
 
     // ── Pattern cell paint helpers ────────────────────────────────────────────
@@ -1700,67 +2978,153 @@ class SoundEffectGenerator {
     // ── Event wiring ──────────────────────────────────────────────────────────
     _wireEvents() {
         const root = this.root;
+        // Every render wires the same root element: the previous render's listeners must go with it, or one click
+        // acts once per render so far.
+        if (this._wiring) this._wiring.abort();
+        this._wiring = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const wired = this._wiring ? { signal: this._wiring.signal } : undefined;
+        const design = cls => root.querySelector(cls);
 
-        root.querySelector('.rr-sfx-play').addEventListener('click', () => {
-            if (this.mode === 'pattern' && this.pattern.size > 0) {
-                this.synth.playPattern(this.pattern, this.params, this.bpm, this.seed);
-            } else {
-                this.synth.play(this.params, this.seed);
+        root.addEventListener('click', e => {
+            const hit = selector => e.target.closest(selector);
+            let el;
+            if (hit('.rr-c3d-gallery')) return;
+            if (hit('.rr-sfx-play') || hit('.rr-sfx-waveform') || hit('.rr-sfx-spectrum')) this._play();
+            else if (hit('.rr-sfx-stop')) this._stop();
+            else if (hit('.rr-sfx-rand')) this._randomizeFromArchetype();
+            else if (hit('.rr-sfx-reset')) this._seedFromArchetype(this.activeArchetypeId);
+            else if (hit('.rr-sfx-undo')) this._undoStep(-1);
+            else if (hit('.rr-sfx-redo')) this._undoStep(1);
+            else if (hit('.rr-sfx-save')) this._saveSfx();
+            else if (hit('.rr-sfx-open')) this._showGallery();
+            else if (hit('.rr-sfx-keep')) this.saveDesign();
+            else if (hit('.rr-sfx-vary')) this._makeVariations();
+            else if ((el = hit('.rr-sfx-var-use'))) this._useVariation(+el.dataset.use);
+            else if ((el = hit('.rr-sfx-var'))) this._playVariation(+el.dataset.var);
+            else if ((el = hit('.rr-sfx-jitter-btn'))) {
+                this.jitterStrength = el.dataset.strength;
+                this._saveConfig();
+                root.querySelectorAll('.rr-sfx-jitter-btn').forEach(b => b.classList.toggle('is-on', b.dataset.strength === this.jitterStrength));
+            } else if ((el = hit('.rr-sfx-mode-btn'))) {
+                if (this.mode === el.dataset.mode) return;
+                this.mode = el.dataset.mode;
+                this._stop();
+                this._commit({ render: true, play: false });
+            } else if ((el = hit('.rr-sfx-arch-add'))) this._addArchetypeLayers(el.dataset.add);
+            else if ((el = hit('.rr-sfx-arch'))) this._seedFromArchetype(el.dataset.id);
+            else if ((el = hit('.rr-sfx-layer-pick'))) this._pickLayer(+el.dataset.layer);
+            else if ((el = hit('.rr-sfx-layer-mute'))) this._toggleMute(+el.dataset.mute);
+            else if ((el = hit('.rr-sfx-layer-del'))) this._removeLayer(+el.dataset.remove);
+            else if (hit('.rr-sfx-layer-add')) this._duplicateLayer();
+            else if ((el = hit('[data-quick]'))) this._nudge(el.dataset.quick, +el.dataset.dir);
+            else if ((el = hit('.rr-sfx-head'))) this._toggleGroup(el.dataset.group);
+            else if (hit('.rr-sfx-pattern-clear')) {
+                this.pattern.clear();
+                this._commit({ render: true, play: false });
             }
-        });
-        root.querySelector('.rr-sfx-stop').addEventListener('click', () => this.synth.stop());
-        root.querySelector('.rr-sfx-rand').addEventListener('click', () => this._randomizeFromArchetype());
-        root.querySelector('.rr-sfx-reset').addEventListener('click', () => this._seedFromArchetype(this.activeArchetypeId));
-        root.querySelector('.rr-sfx-save').addEventListener('click', () => this._saveSfx());
-        const nameInput = root.querySelector('.rr-sfx-name');
-        if (nameInput) nameInput.addEventListener('input', () => { this.name = nameInput.value; });
-        root.querySelector('.rr-sfx-open').addEventListener('click', () => this._showGallery());
-        root.querySelector('.rr-sfx-keep').addEventListener('click', () => this.saveDesign());
-        const groupSelect = root.querySelector('.rr-sfx-design-group');
-        groupSelect.addEventListener('change', async () => {
-            this.designGroup = await RRForgeDesigns.chooseGroup(groupSelect.value, this.designGroup, (s, v) => this._t(s, v));
-            this._renderDesignGroups();
-        });
+        }, wired);
+
+        root.addEventListener('input', e => {
+            const el = e.target;
+            if (!el || !el.classList) return;
+            if (el.classList.contains('rr-sfx-param') && el.type === 'range') {
+                // A slider's travel is 0 to 1000; its value is where that falls on the param's own scale.
+                const schema = SFX_SCHEMA.get(el.dataset.key);
+                this.params[schema.key] = sfxFromPos(schema, el.value / 1000);
+                const box = el.parentElement.querySelector('.rr-sfx-val');
+                if (box) box.value = this.params[schema.key].toFixed(sfxDigits(schema));
+                this._refreshOff();
+                this._drawGraphs();
+                this._refreshVisualizers();
+            } else if (el.classList.contains('rr-sfx-search')) {
+                this._search = el.value;
+                this._filterSidebar();
+            } else if (el.classList.contains('rr-sfx-name')) {
+                this.name = el.value;
+            } else if (el.classList.contains('rr-sfx-quality')) {
+                this.saveQuality = Math.max(1, Math.min(10, parseInt(el.value, 10) || 7));
+                const label = design('.rr-sfx-quality-label');
+                if (label) label.textContent = this._qualityLabel();
+                this._saveConfig();
+            } else if (el.classList.contains('rr-sfx-rev')) {
+                this.revRate = Math.max(0.5, Math.min(2, parseFloat(el.value) || 1));
+                const label = design('.rr-sfx-rev-val');
+                if (label) label.textContent = `${this.revRate.toFixed(2)}×`;
+                this.synth.setRate(this.revRate);
+            }
+        }, wired);
+
+        root.addEventListener('change', async e => {
+            const el = e.target;
+            if (!el || !el.classList) return;
+            if (el.classList.contains('rr-sfx-param')) {
+                if (el.type !== 'range') this.params[el.dataset.key] = el.value;
+                this._commit();
+            } else if (el.classList.contains('rr-sfx-val')) {
+                // A typed value: held to the slider's limits and its step, like a drag to that point.
+                const schema = SFX_SCHEMA.get(el.dataset.key), typed = el.value.trim() === '' ? NaN : Number(el.value);
+                if (Number.isFinite(typed)) this.params[schema.key] = sfxSnap(schema, typed);
+                el.value = this.params[schema.key].toFixed(sfxDigits(schema));
+                this._commit();
+            } else if (el.classList.contains('rr-sfx-autoplay')) {
+                this.autoPlay = el.checked;
+                this._saveConfig();
+            } else if (el.classList.contains('rr-sfx-loop')) {
+                this.loop = el.checked;
+                this._commit({ render: true });
+            } else if (el.classList.contains('rr-sfx-format')) {
+                this.saveFormat = el.value;
+                this._formatChosen = true;
+                const row = design('.rr-sfx-quality-row');
+                if (row) row.style.display = this.saveFormat === 'wav' ? 'none' : 'inline-flex';
+                const label = design('.rr-sfx-quality-label');
+                if (label) label.textContent = this._qualityLabel();
+                this._saveConfig();
+            } else if (el.classList.contains('rr-sfx-bpm')) {
+                this.bpm = Math.max(40, Math.min(300, parseInt(el.value) || 120));
+                this._commit({ render: true, play: false });
+            } else if (el.classList.contains('rr-sfx-design-group')) {
+                this.designGroup = await RRForgeDesigns.chooseGroup(el.value, this.designGroup, (s, v) => this._t(s, v));
+                this._renderDesignGroups();
+            }
+        }, wired);
+
+        root.addEventListener('keydown', e => {
+            const el = e.target, tag = el && el.tagName;
+            if (el && el.classList && el.classList.contains('rr-sfx-val')) {
+                if (e.key === 'Enter') { e.preventDefault(); el.blur(); }
+                else if (e.key === 'Escape') {
+                    const schema = SFX_SCHEMA.get(el.dataset.key);
+                    el.value = this.params[schema.key].toFixed(sfxDigits(schema));
+                    el.blur();
+                }
+                e.stopPropagation();
+                return;
+            }
+            if (el && el.classList && el.classList.contains('rr-sfx-head') && (e.key === 'Enter' || e.key === ' ')) {
+                e.preventDefault(); e.stopPropagation();
+                this._toggleGroup(el.dataset.group);
+                return;
+            }
+            if (tag === 'TEXTAREA' || tag === 'SELECT' || (tag === 'INPUT' && el.type !== 'range' && el.type !== 'checkbox')) return;
+            const command = (e.ctrlKey || e.metaKey) && !e.altKey, key = (e.key || '').toLowerCase();
+            if (e.code === 'Space' && tag !== 'BUTTON' && !command) {
+                e.preventDefault(); e.stopPropagation();
+                this._play();
+            } else if (command && key === 'z') {
+                e.preventDefault(); e.stopPropagation();
+                this._undoStep(e.shiftKey ? 1 : -1);
+            } else if (command && key === 'y') {
+                e.preventDefault(); e.stopPropagation();
+                this._undoStep(1);
+            }
+        }, wired);
+
         this._renderDesignGroups();
-        const formatSelect = root.querySelector('.rr-sfx-format'), qualityInput = root.querySelector('.rr-sfx-quality');
-        if (formatSelect) formatSelect.addEventListener('change', () => {
-            this.saveFormat = formatSelect.value;
-            const row = root.querySelector('.rr-sfx-quality-row');
-            if (row) row.style.display = this.saveFormat === 'wav' ? 'none' : 'inline-flex';
-            const label = root.querySelector('.rr-sfx-quality-label');
-            if (label) label.textContent = this._qualityLabel();
-            this._saveConfig();
-        });
-        if (qualityInput) qualityInput.addEventListener('input', () => {
-            this.saveQuality = Math.max(1, Math.min(10, parseInt(qualityInput.value, 10) || 7));
-            const label = root.querySelector('.rr-sfx-quality-label');
-            if (label) label.textContent = this._qualityLabel();
-            this._saveConfig();
-        });
-        // Every render wires the grid onto the same root element: the previous render's listeners must go with it, or one click toggles a note once per render so far.
-        if (this._gridWiring) this._gridWiring.abort();
-        this._gridWiring = typeof AbortController !== 'undefined' ? new AbortController() : null;
-        const gridOptions = this._gridWiring ? { signal: this._gridWiring.signal } : undefined;
 
-        root.querySelectorAll('.rr-sfx-jitter-btn').forEach(btn => {
-            btn.addEventListener('click', () => {
-                this.jitterStrength = btn.dataset.strength;
-                this._saveConfig();
-                // Update button highlight without full re-render.
-                root.querySelectorAll('.rr-sfx-jitter-btn').forEach(b => {
-                    b.style.background = b.dataset.strength === this.jitterStrength
-                        ? 'var(--color-bg-button-active)' : 'var(--color-bg-button)';
-                });
-            });
-        });
-
-        root.querySelectorAll('.rr-sfx-mode-btn').forEach(btn => {
-            btn.addEventListener('click', () => {
-                this.mode = btn.dataset.mode;
-                this._saveConfig();
-                this._render();
-            });
-        });
+        this._wireGraph('.rr-sfx-envelope', c => this._envGeo(c), (id, x, y, geo) => this._envMove(id, x, y, geo));
+        this._wireGraph('.rr-sfx-pitch', c => this._pitchGeo(c), (id, x, y, geo) => this._pitchMove(id, x, y, geo));
+        this._wireGraph('.rr-sfx-filter', c => this._filterGeo(c), (id, x, y, geo) => this._filterMove(id, x, y, geo));
 
         // Pattern grid: drag-to-paint (mousedown starts, mousemove continues, mouseup ends).
         if (this.mode === 'pattern') {
@@ -1775,7 +3139,7 @@ class SoundEffectGenerator {
                 const key = cell.dataset.key;
                 paintValue = !this.pattern.has(key);
                 this._paintCell(cell, key, paintValue);
-            }, gridOptions);
+            }, wired);
 
             root.addEventListener('mousemove', (e) => {
                 if (!painting) return;
@@ -1785,55 +3149,32 @@ class SoundEffectGenerator {
                 const isFilled = this.pattern.has(key);
                 if (paintValue && !isFilled) this._paintCell(cell, key, true);
                 else if (!paintValue && isFilled) this._paintCell(cell, key, false);
-            }, gridOptions);
+            }, wired);
 
             const stopPaint = () => {
-                if (painting) { painting = false; this._saveConfig(); }
+                if (!painting) return;
+                painting = false;
+                this._commit({ play: false });
             };
-            root.addEventListener('mouseup', stopPaint, gridOptions);
+            root.addEventListener('mouseup', stopPaint, wired);
             // Also catch mouseup outside the component (e.g. released over sidebar).
             this._docMouseUpHandler = stopPaint;
             document.addEventListener('mouseup', stopPaint);
-
-            const bpmInput = root.querySelector('.rr-sfx-bpm');
-            if (bpmInput) {
-                bpmInput.addEventListener('change', () => {
-                    const v = parseInt(bpmInput.value) || 120;
-                    this.bpm = Math.max(40, Math.min(300, v));
-                    this._saveConfig();
-                    this._render();
-                });
-            }
-
-            const clearBtn = root.querySelector('.rr-sfx-pattern-clear');
-            if (clearBtn) {
-                clearBtn.addEventListener('click', () => {
-                    this.pattern.clear();
-                    this._saveConfig();
-                    this._render();
-                });
-            }
         }
+    }
 
-        root.querySelectorAll('.rr-sfx-arch').forEach(el => {
-            el.addEventListener('click', () => this._seedFromArchetype(el.dataset.id));
-        });
+    /** Fold a section of the right panel away, or open it again. */
+    _toggleGroup(group) {
+        if (this._collapsed.has(group)) this._collapsed.delete(group); else this._collapsed.add(group);
+        const folded = this._collapsed.has(group);
+        this.root.querySelectorAll('.rr-sfx-head, .rr-sfx-group').forEach(el => { if (el.dataset.group === group) el.classList.toggle('is-collapsed', folded); });
+        this._saveConfig();
+    }
 
-        root.querySelectorAll('.rr-sfx-param').forEach(el => {
-            el.addEventListener('input', () => {
-                const key = el.dataset.key;
-                let v = el.value;
-                if (el.type === 'range') v = parseFloat(v);
-                this.params[key] = v;
-                const valEl = root.querySelector(`.rr-sfx-val[data-key="${key}"]`);
-                if (valEl && typeof v === 'number') {
-                    const schema = PARAM_SCHEMA.find(p => p.key === key);
-                    valEl.textContent = v.toFixed(schema && schema.step < 0.01 ? 4 : 2);
-                }
-                this._refreshVisualizers();
-            });
-            el.addEventListener('change', () => this._saveConfig());
-        });
+    /** Grey out the parameters that do nothing for the sound as it stands. */
+    _refreshOff() {
+        const p = this.params, count = this.layers.length;
+        this.root.querySelectorAll('.rr-sfx-p').forEach(row => row.classList.toggle('is-off', sfxUnused(row.dataset.key, p, count)));
     }
 
     async _saveSfx() {
@@ -1846,21 +3187,29 @@ class SoundEffectGenerator {
 
         let buffer;
         try {
-            buffer = (this.mode === 'pattern' && this.pattern.size > 0)
-                ? await this.synth.renderPatternOffline(this.pattern, this.params, this.bpm, this.seed)
-                : await this.synth.renderOffline(this.params, this.seed);
+            buffer = (await this._renderSound()).buffer;
         } catch (e) {
             console.error('SoundEffectGenerator render:', e);
             RRDialog.alert(`${this._t('Failed to render:')} ${e.message}`, { title: this._dialogTitle(), kind: 'error' });
             return;
         }
         // The chosen format: WAV as is, MP3 through lamejs, OGG through the browser's Opus encoder.
-        const exporter = window.RRAudioExport, format = exporter && exporter.FORMATS.find(f => f.id === this.saveFormat) || { id: 'wav', extension: '.wav', mimeType: 'audio/wav' };
-        let wav;
+        const exporter = window.RRAudioExport, wavFormat = { id: 'wav', extension: '.wav', mimeType: 'audio/wav' };
+        let format = exporter && exporter.FORMATS.find(f => f.id === this.saveFormat) || wavFormat;
+        let wav, note = '';
         try {
             let lame = null;
             if (format.id === 'mp3') { try { lame = exporter.loadLame(require); } catch (e) { throw new Error(this._t('The MP3 encoder is not installed in this build.')); } }
-            wav = exporter ? await exporter.encode(buffer, format.id, this.saveQuality, lame) : audioBufferToWav(buffer);
+            try {
+                wav = exporter ? await exporter.encode(buffer, format.id, this.saveQuality, lame) : audioBufferToWav(buffer);
+            } catch (e) {
+                // OGG is the default, and not every browser can make it: the sound is saved as WAV there, and says so.
+                if (format.id !== 'ogg' || this._formatChosen) throw e;
+                console.warn('SoundEffectGenerator: OGG is not available here, saving WAV:', e);
+                format = exporter.FORMATS.find(f => f.id === 'wav') || wavFormat;
+                wav = await exporter.encode(buffer, 'wav', this.saveQuality, null);
+                note = ` (${this._t('WAV: this browser cannot make OGG')})`;
+            }
         } catch (e) {
             console.error('SoundEffectGenerator encode:', e);
             RRDialog.alert(`${this._t('Failed to encode:')} ${e.message}`, { title: this._dialogTitle(), kind: 'error' });
@@ -1879,9 +3228,9 @@ class SoundEffectGenerator {
                     mimeType: format.mimeType,
                 });
                 if (result) window.RRAchievements?.earn('FORGE_SOUND');
-                if (result) this._showSaveStatus(result.project
+                if (result) this._showSaveStatus((result.project
                     ? `${this._t('Saved:')} audio/se/${rawName}${extension}`
-                    : `${this._t('Saved:')} ${result.path}`);
+                    : `${this._t('Saved:')} ${result.path}`) + note);
             } catch (err) {
                 console.error('SoundEffectGenerator save:', err);
                 RRDialog.alert(`${this._t('Failed to save:')} ${err.message}`, { title: this._dialogTitle(), kind: 'error' });
@@ -1904,7 +3253,7 @@ class SoundEffectGenerator {
             try {
                 fs.writeFileSync(file.path, Buffer.from(wav));
                 window.RRAchievements?.earn('FORGE_SOUND');
-                this._showSaveStatus(`${this._t('Saved:')} ${file.path}`);
+                this._showSaveStatus(`${this._t('Saved:')} ${file.path}${note}`);
             } catch (err) {
                 console.error('SoundEffectGenerator save:', err);
                 RRDialog.alert(`${this._t('Failed to save:')} ${err.message}`, { title: this._dialogTitle(), kind: 'error' });
@@ -1932,10 +3281,11 @@ class SoundEffectGenerator {
         RRForgeDesigns.renderGroups(this.root && this.root.querySelector('.rr-sfx-design-group'), this._designsDir(), this.designGroup, s => this._t(s));
     }
 
-    /** Everything that makes this sound: archetype, every param, the noise seed, and the pattern with its tempo. */
+    /** Everything that makes this sound: archetype, every layer's params and noise seed, whether it loops, and the pattern with its tempo. */
     designRecipe() {
         return sfxCleanRecipe({
-            archetype: this.activeArchetypeId, params: this.params, seed: this.seed,
+            archetype: this.activeArchetypeId, params: this.layers[0].params, seed: this.layers[0].seed,
+            layers: this.layers.slice(1).map(layer => ({ params: layer.params, seed: layer.seed })), loop: this.loop,
             mode: this.mode, pattern: Array.from(this.pattern), bpm: this.bpm
         });
     }
@@ -1944,22 +3294,21 @@ class SoundEffectGenerator {
     _applyRecipe(raw) {
         const recipe = sfxCleanRecipe(raw);
         this.activeArchetypeId = recipe.archetype;
-        this.params = { ...recipe.params };
-        this.seed = recipe.seed;
+        this.layers = [sfxNewLayer(recipe.params, recipe.seed), ...recipe.layers.map(layer => sfxNewLayer(layer.params, layer.seed))];
+        this.activeLayer = 0;
+        this.loop = recipe.loop;
         this.mode = recipe.mode;
         this.pattern = new Set(recipe.pattern);
         this.bpm = recipe.bpm;
         this.synth.stop();
-        this._saveConfig();
         // Drawn only when this tool's page is the one showing: otherwise the next renderInto reads it from the config.
-        if (this.root && this.root.querySelector('.rr-sfx-params')) this._render();
+        const showing = !!(this.root && this.root.querySelector('.rr-sfx-params'));
+        this._commit({ render: showing, play: showing });
     }
 
     /** The waveform's picture as a PNG Buffer: the pattern when the pattern is what Bake & Save would make. */
     async _designPicture() {
-        const buffer = (this.mode === 'pattern' && this.pattern.size > 0)
-            ? await this.synth.renderPatternOffline(this.pattern, this.params, this.bpm, this.seed)
-            : await this.synth.renderOffline(this.params, this.seed);
+        const { buffer } = await this._renderSound();
         const canvas = document.createElement('canvas');
         canvas.width = canvas.height = SFX_PICTURE_SIZE;
         sfxDrawPicture(canvas.getContext('2d'), buffer.getChannelData(0));

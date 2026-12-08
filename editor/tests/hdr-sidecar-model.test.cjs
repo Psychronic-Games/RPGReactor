@@ -90,6 +90,10 @@ const cases = [
     bloom({ prefilter: { threshold: 1.1, knee: 0.5, clamp: 0 } }),
     bloom({ prefilter: { knee: 0.5 } }),
     bloom({ prefilter: null }),
+    bloom({ downsample: 'high' }),
+    bloom({ downsample: 'low' }),
+    bloom({ downsample: 'HIGH' }),
+    bloom({ downsample: 2 }),
     { ...sidecar, bloom: undefined },
     { ...sidecar, bloom: 4 },
     {},
@@ -127,11 +131,11 @@ test('a companion that names the effect itself or its twin another way is refuse
 
 test('the file is written in a fixed order, number lists on one line, and reads back as written', () => {
     const s = { fallback: 'Fire-ldr', extra: { keep: true }, bloom: { radiusScale: 2.4, sizes: sidecar.bloom.sizes, intensity: 1, tints: sidecar.bloom.tints,
-        intensityKeys: [[0, 1], [60, 2]], prefilter: { knee: 0.5, threshold: 1.1 } }, grade: sidecar.grade, gradeInput: 'hdr', version: 1 };
+        downsample: 'high', intensityKeys: [[0, 1], [60, 2]], prefilter: { knee: 0.5, threshold: 1.1 } }, grade: sidecar.grade, gradeInput: 'hdr', version: 1 };
     const text = model.format(s);
     assert.deepEqual(JSON.parse(text), s);
     assert.deepEqual(Object.keys(JSON.parse(text)), ['version', 'gradeInput', 'grade', 'bloom', 'fallback', 'extra']);
-    assert.deepEqual(Object.keys(JSON.parse(text).bloom), ['intensity', 'intensityKeys', 'sizes', 'tints', 'radiusScale', 'prefilter']);
+    assert.deepEqual(Object.keys(JSON.parse(text).bloom), ['intensity', 'intensityKeys', 'sizes', 'tints', 'radiusScale', 'prefilter', 'downsample']);
     assert.match(text, /"sizes": \[0\.3, 1, 2, 10, 30, 64\]/);
     assert.match(text, /"intensityKeys": \[\[0, 1\], \[60, 2\]\]/);
     assert.ok(text.endsWith('}\n'));

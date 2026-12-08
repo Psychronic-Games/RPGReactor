@@ -104,7 +104,7 @@ A panel's facing is worked out from what is built up (higher than the panel's gr
 - An event that stands on a cell where art was stood up is drawn against that art, at the art's depth and height.
 - `<3d ground>` (or `<no 3d object>`) in an event's note keeps it on the ground, never on the standing art at its cell. Use it for a character that stands still where a building was painted.
 
-Events, actors, enemies, weapons, armors and items can also carry a 3D model (GLB, OBJ and other formats, from `3d/<folder>/source`). A model's pose and facing are stored in `MapNNN.r3d.json` or `Database.r3d.json`; its parts, pivots, rig and animations in the model's own `model.json`. Models block movement by their footprint and sweep it as they turn. Weapon and item models are held in the hand by Action Sequence steps in Battle Rooms. An armor or accessory whose model is a Prop Builder wearable is worn by a rigged humanoid on the map and in battle. Weapons are not drawn on map characters.
+Events, actors, enemies, weapons, armors and items can also carry a 3D model (GLB, OBJ and other formats, each in its own folder under `3d/`). A model's pose and facing are stored in `MapNNN.r3d.json` or `Database.r3d.json`; its parts, pivots, rig and animations in the model's own `model.json`. Models block movement by their footprint and sweep it as they turn. Weapon and item models are held in the hand by Action Sequence steps in Battle Rooms. An armor or accessory whose model is a Prop Builder wearable is worn by a rigged humanoid on the map and in battle. Weapons are not drawn on map characters.
 
 ## Generating classes from your maps
 
@@ -133,6 +133,7 @@ data/Tilesets.r3d.json       tile classes, stand-ins, declared objects and roof 
 data/MapNNN.r3d.json         room, camera, lights, props, event poses and other 3D map data
 data/Database.r3d.json       actor, enemy, weapon, armor and item model bindings
 3d/Structures/*.json         blueprints (buildings and plans), stamped onto maps
+3d/<folder>/<file>.glb       a model (GLB, OBJ, FBX and others), with any pictures it uses beside it
 3d/<folder>/model.json       a model's parts, animations and named effects
 3d/<folder>/model.rig.bin    its rig data, when it has one
 ```

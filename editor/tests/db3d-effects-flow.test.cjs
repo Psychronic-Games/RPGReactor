@@ -38,11 +38,11 @@ test('placing an anchor binds it to the part under the click', () => {
     assert.match(place, /partName = hit\.object\.userData\.parts\[0\]\.name;/, 'a carved part claims the anchor');
     assert.match(place, /this\._dominantBoneName\(hit\.object, hit\.face\)/, 'a bone claims it on a rigged model');
     assert.match(place, /part: frame === this\._object \? '' : partName/, 'no part under the click stays origin');
-    // And swapping the part in the dropdown converts the offset instead of jumping.
-    const sw = editor.indexOf('const syncWork = () => {');
-    const sync = editor.slice(sw, editor.indexOf('.r3d-fx-type', sw));
-    assert.match(sync, /const world = from\.localToWorld\(new THREE\.Vector3/, 'old frame out');
-    assert.match(sync, /const local = to\.worldToLocal\(world\);/, 'new frame in');
+    // And Follows, ticked or unticked, converts the offset instead of jumping (_rebindEffect).
+    const rb = editor.indexOf('    _rebindEffect(work, whole) {');
+    const rebind = editor.slice(rb, editor.indexOf('\n    }\n', rb));
+    assert.match(rebind, /const world = from\.localToWorld\(new THREE\.Vector3/, 'old frame out');
+    assert.match(rebind, /const local = to\.worldToLocal\(world\.clone\(\)\);/, 'new frame in');
 });
 
 test('renaming a part carries its rules AND its effect anchors', () => {

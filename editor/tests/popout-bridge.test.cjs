@@ -347,3 +347,42 @@ test('no frames are borrowed from a hidden or minimized pop-out, or after it det
     window.cancelAnimationFrame(1);
     assert.equal(own.pending.size, 3, "the editor window's own ids still cancel");
 });
+
+test('a frame waiting on a pop-out that closes, hides or sleeps comes back to a window that draws', () => {
+    // The map's ticker asked for its next frame while the Database covered the editor; the Database
+    // closed before drawing it, and the request, left with the closed window, never came back.
+    const { bridge, window, main, child, childWindow, own, theirs } = framesWorld();
+    bridge.attach(childWindow);
+    main.visibilityState = 'hidden';
+    const times = [];
+    window.requestAnimationFrame(time => times.push(['closed', time]));
+    assert.equal(theirs.pending.size, 1);
+    bridge.detach(childWindow);
+    assert.equal(theirs.pending.size, 0, 'taken off the closed window');
+    assert.equal(own.pending.size, 1, "the editor window's own, which run when it shows again");
+    own.frame(7);
+    assert.deepEqual(times, [['closed', 7]]);
+
+    bridge.attach(childWindow);
+    window.requestAnimationFrame(time => times.push(['minimized', time]));
+    child.visibilityState = 'hidden';
+    child.fire('visibilitychange');
+    assert.equal(theirs.pending.size, 0);
+    assert.equal(own.pending.size, 1, 'the pop-out minimized: back to the editor window');
+
+    child.visibilityState = 'visible';
+    const asleep = window.requestAnimationFrame(time => times.push(['asleep', time]));
+    bridge.setAsleep(childWindow, true);
+    assert.equal(theirs.pending.size, 0);
+    assert.equal(own.pending.size, 2, "a dialog closed: its hidden window draws nothing");
+    window.cancelAnimationFrame(asleep);
+    assert.equal(own.pending.size, 1, 'a moved request still cancels by its first id');
+    bridge.setAsleep(childWindow, false);
+
+    window.requestAnimationFrame(time => times.push(['shown', time]));
+    main.visibilityState = 'visible';
+    main.fire('visibilitychange');
+    assert.equal(theirs.pending.size, 0, 'the editor window shown again: its own frames');
+    own.frame(9);
+    assert.deepEqual(times, [['closed', 7], ['minimized', 9], ['shown', 9]]);
+});

@@ -193,9 +193,31 @@
     F.resolveMode = function(troopId) {
         // Database > Reactor Features can leave battles to the battle screen (or a plugin's on-map system).
         if (!F.mapBattlesOn()) return "classic";
+        // Aboard the boat, the ship or the airship the party is not on the map to fight on it (its leader is
+        // the hidden rider, over water or in the air): that battle is on the battle screen.
+        if (F.aboardStock()) return "classic";
         const o = F.overrides();
         if (F.isMode(o.next)) return o.next;
         return F.troopMode(troopId) || F.modeInForce();
+    };
+
+    /**
+     * The battle music for the battle on the map: its own troop's when it has one with music of its own,
+     * else the game's. Read with the map battle's troop standing in for `$gameTroop`'s, which still
+     * names the last troop fought on the battle screen: that troop's music played here.
+     */
+    F.battleBgm = function() {
+        const troop = typeof $gameTroop !== "undefined" ? $gameTroop : null;
+        if (!troop) return $gameSystem.battleBgm();
+        const kept = troop._troopId, options = $gameFight && $gameFight._options;
+        troop._troopId = (options && options.troopId) || 0;
+        try { return $gameSystem.battleBgm(); } finally { troop._troopId = kept; }
+    };
+
+    /** Whether the party rides one of RPG Maker's own three vehicles. */
+    F.aboardStock = function() {
+        const riding = typeof $gamePlayer !== "undefined" && $gamePlayer ? $gamePlayer._vehicleType : "";
+        return riding === "boat" || riding === "ship" || riding === "airship";
     };
 
     /** The next-battle setting is used up: by the battle it was set for, on the map or on the battle screen. */
@@ -400,28 +422,33 @@
         };
     };
 
+    /** The rewards go to the party: the gold, the items and every member's EXP. Nothing is said. */
+    F.grantRewards = function(rewards) {
+        if (rewards.gold > 0) $gameParty.gainGold(rewards.gold);
+        for (const item of rewards.items) $gameParty.gainItem(item, 1);
+        for (const actor of $gameParty.allMembers()) actor.gainExp(rewards.exp);
+    };
+
+    /** The rewards worded as the stock battle words them, in the message window, and given (a level gained adds its own lines). */
     F.giveRewards = function(rewards) {
         $gameMessage.newPage();
         $gameMessage.add(TextManager.victory.format($gameParty.name()));
         if (rewards.exp > 0) $gameMessage.add("\\." + TextManager.obtainExp.format(rewards.exp, TextManager.exp));
-        if (rewards.gold > 0) {
-            $gameMessage.add("\\." + TextManager.obtainGold.format(rewards.gold));
-            $gameParty.gainGold(rewards.gold);
-        }
-        for (const item of rewards.items) {
-            $gameMessage.add(TextManager.obtainItem.format(item.name));
-            $gameParty.gainItem(item, 1);
-        }
-        for (const actor of $gameParty.allMembers()) actor.gainExp(rewards.exp);
+        if (rewards.gold > 0) $gameMessage.add("\\." + TextManager.obtainGold.format(rewards.gold));
+        for (const item of rewards.items) $gameMessage.add(TextManager.obtainItem.format(item.name));
+        F.grantRewards(rewards);
     };
 
     /**
      * The results of a battle that was won: the rewards are given and shown, and `done()` says the player has
      * read them. Until it is called the battle is not over; after it the battle waits, as it always does, while
-     * a message is open. Here the message window shows them and holds the battle by itself, so nothing more is
-     * waited for.
+     * a message is open. A project's own Victory interface (reactor_ui.js) shows them over the map: it gives them
+     * as it opens, once, and `done` is its closing (or the map's scene ending under it). With none in use, or one
+     * that declines, the message window shows them and holds the battle by itself, so nothing more is waited for.
      */
     F.showResults = function(fight, rewards, done) {
+        const victory = typeof ReactorVictory !== "undefined" ? ReactorVictory : null;
+        if (victory && typeof victory.run === "function" && victory.run(rewards, { give: F.grantRewards, onClose: done })) return;
         F.giveRewards(rewards);
         done();
     };
@@ -467,6 +494,10 @@
         this._inside = {};
         this._fading = [];
         this._savedBgm = null;
+        // The party is away from a battle kept on its map, and the music the battle interrupted was put back (`partyAway`).
+        this._bgmAway = false;
+        // Team turns: the side whose turn it is ("" between two sides' turns), for what its end counts down (`beginSide`).
+        this._side = "";
         this._followers = null;
         this._hookInterpreter = null;
         // The troops whose pages run in this battle (`takeTroop`): [{ troopId, members: [unit id per member], flags }].
@@ -622,6 +653,8 @@
      * Returns the fight's serial, or 0 when one is already running here (one kept on another map gives way: `endKept`).
      */
     Game_Fight.prototype.start = function(options) {
+        // A battle kept on a map the party left gives way: the music it interrupted, and its own (`startAround`).
+        keptMusic = this._active && !this.isHere() && this._savedBgm ? { saved: this._savedBgm, battle: F.battleBgm() } : null;
         this.endKept();
         if (this._active) return 0;
         options = options || {};
@@ -667,20 +700,74 @@
     /**
      * A battle member the battle running here has no unit for (one Change Party Member adds, a reserve member
      * moved up) joins it: on a free cell beside the leader, its battler starting its battle. One who left the
-     * party in the battle and is back is the unit it was.
+     * party in the battle (`memberLeaves`) and is back is the unit it was, in the battle again.
      */
     Game_Fight.prototype.takeNewMembers = function() {
         if (!this._active || this._ending || !this.isHere()) return;
         for (const actor of $gameParty.battleMembers()) {
             const actorId = actor.actorId();
-            if (this._units.some(unit => unit.party && unit.actorId === actorId)) continue;
+            const was = this._units.find(unit => unit.party && unit.actorId === actorId);
+            if (was && !was.gone) continue;
             const character = this.character({ party: true, actorId });
             const spot = character && character !== $gamePlayer ? this.freeSpotNear($gamePlayer.x, $gamePlayer.y, 1) : null;
             if (spot) Game_CharacterBase.prototype.locate.call(character, spot.x, spot.y);
-            if (!this.addUnit({ team: "ally", record: "actor", id: actorId, party: true })) continue;
+            if (was) {
+                was.gone = false;
+                was.defeated = actor.isDead();
+                was.down = was.defeated;
+            } else if (!this.addUnit({ team: "ally", record: "actor", id: actorId, party: true })) continue;
             actor.onBattleStart(false);
             if (this.touch) this.touch();
         }
+    };
+
+    // What of a party member's body goes with it when the character that shows it changes: where it is, how it
+    // stands and what it is in the middle of (a step, a jump, a climb, a fall). (An Action battle's own handover
+    // of the lead keeps the same list: `A.SEAT`, reactor_fight_action.js.)
+    F.SEAT = ["_x", "_y", "_realX", "_realY", "_direction", "_reactorDir8", "_opacity", "_jumpCount", "_jumpPeak",
+        "_reactorGround", "_reactorAlt", "_reactorAir", "_reactorVz", "_reactorPeak", "_reactorLift", "_reactorZTarget",
+        "_reactorMantle", "_reactorGrapple", "_reactorOnLadder", "_reactorClimb", "_reactorSwim", "_reactorDive", "_reactorLeap",
+        "_reactorStepUp", "_reactorStepDown", "_reactorJumped", "_reactorFall", "_reactorPosePitch", "_reactorFallYaw", "_reactorKnockedOut", "_reactorRagdoll"];
+
+    /**
+     * Changes who is in the party, or its order (`change` does it), without moving anybody: every member's body
+     * stays where it is, as it is; only which character shows it changes (the player is the leader, each follower
+     * the member at its place). What each holds goes with its holder, and the model a character wore is let go.
+     */
+    F.reseat = function(change) {
+        if (typeof $gamePlayer === "undefined" || !$gamePlayer || !$gamePlayer.followers) { change(); return; }
+        const characters = [$gamePlayer].concat($gamePlayer.followers().data());
+        const actorOf = character => (character === $gamePlayer ? $gameParty.leader() : character.actor ? character.actor() : null) || null;
+        const seats = new Map(), before = characters.map(actorOf);
+        characters.forEach((character, i) => { if (before[i]) seats.set(before[i], F.SEAT.map(key => character[key])); });
+        const wasX = $gamePlayer._realX, wasY = $gamePlayer._realY;
+        change();
+        characters.forEach((character, i) => {
+            const actor = actorOf(character), seat = actor ? seats.get(actor) : null;
+            if (!seat || actor === before[i]) return;
+            F.SEAT.forEach((key, k) => { if (seat[k] === undefined) delete character[key]; else character[key] = seat[k]; });
+            if (F.Action && F.Action.remodel) F.Action.remodel(character);
+            F.heldItem(character, "aim", null);
+            F.heldItem(character, "drop", { battler: before[i] });
+            F.heldItem(character, "carry", { battler: actor });
+        });
+        // The leader left: the player is the next member, where that one stood, and the view goes there.
+        if (($gamePlayer._realX !== wasX || $gamePlayer._realY !== wasY) && !is3D() && $gamePlayer.center) $gamePlayer.center($gamePlayer._realX, $gamePlayer._realY);
+    };
+
+    /**
+     * A member leaves the party in the battle running here (Change Party Member; `change` removes it). A follower
+     * shows the member at its place in the party, so everyone after the one who left would be shown by the
+     * follower before, standing where another stood (a fallen friend's cell): each keeps its own body, where it
+     * was and as it was (`F.reseat`; an Action battle's own, which also knows its bodies' sizes and its camera).
+     * The one who left is out of the battle as Remove Unit takes one, with no reward; if the turn was its, the
+     * turn ends (a unit that is gone is not alive: `updateAct`).
+     */
+    Game_Fight.prototype.memberLeaves = function(actorId, change) {
+        const unit = this._units.find(one => one.party && !one.gone && one.actorId === actorId);
+        const action = F.Action && F.Action.reseat && this.isAction && this.isAction() ? F.Action : null;
+        if (action) action.reseat(change); else F.reseat(change);
+        if (unit && !$gameParty.battleMembers().some(actor => actor.actorId() === actorId)) this.removeUnit(unit, true);
     };
 
     /**
@@ -804,11 +891,20 @@
         for (const key in fight._results) if (Number(key) <= oldest) delete fight._results[key];
     };
 
-    /** What goes on round a battle as it starts: the game's battle BGM plays, the map's own kept for the end. */
+    // What a kept battle that gave way to this one had saved, and what it played (`start`). Never part of a save.
+    let keptMusic = null;
+    /**
+     * What goes on round a battle as it starts: the game's battle BGM plays, the map's own kept for the end. Never
+     * a battle's own music as "the map's": where the music of a kept battle that just gave way is still playing
+     * (a game saved before the party's leaving put the map's music back), what that battle had kept is kept.
+     */
     Game_Fight.prototype.startAround = function(options) {
+        const kept = keptMusic;
+        keptMusic = null;
         if (this._options.bgm === "battle" && typeof AudioManager !== "undefined") {
-            this._savedBgm = AudioManager.saveBgm();
-            AudioManager.playBgm($gameSystem.battleBgm());
+            const playing = AudioManager.saveBgm();
+            this._savedBgm = kept && playing && kept.battle && playing.name && playing.name === kept.battle.name ? kept.saved : playing;
+            AudioManager.playBgm(F.battleBgm());
         }
     };
 
@@ -819,6 +915,20 @@
         if (raw && raw.type === "switch" && Number(raw.switchId) > 0) return { type: "switch", switchId: Math.floor(Number(raw.switchId)) };
         if (raw && raw.type === "variable" && Number(raw.variableId) > 0) return { type: "variable", variableId: Math.floor(Number(raw.variableId)), value: Math.floor(Number(raw.value) || 0) };
         return { type: "defeatAll" };
+    };
+
+    /** A goal's own words, as its author typed them (a command's Shown as): trimmed, "" when there are none. */
+    F.objectiveWords = function(text) {
+        return typeof text === "string" ? text.trim() : "";
+    };
+
+    // A goal keeps its author's words (`text`) with it, so they are saved with the battle. A goal that could not be
+    // kept (a switch goal with no switch) is the plain one, in its own words.
+    const goalShape = F.normalizeObjective;
+    F.normalizeObjective = function(raw) {
+        const goal = goalShape(raw), text = F.objectiveWords(raw && raw.text);
+        if (text && goal.type === raw.type) goal.text = text;
+        return goal;
     };
 
     /**
@@ -890,15 +1000,16 @@
         return true;
     };
 
-    /** A command's goal fields as an objective (Start Battle on Map, Change Battle Goal). */
+    /** A command's goal fields as an objective (Start Battle on Map, Change Battle Goal); `goalText` is the dialog's Shown as. */
     F.objectiveOfArgs = function(args) {
         const int = value => Math.floor(Number(value) || 0);
         args = args || {};
-        if (args.objective === "survive") return F.normalizeObjective({ type: "survive", turns: int(args.turnsToSurvive) });
-        if (args.objective === "defeatUnit") return F.normalizeObjective({ type: "defeatUnit", eventId: int(args.unitEventId) });
-        if (args.objective === "switch") return F.normalizeObjective({ type: "switch", switchId: int(args.goalSwitchId) });
-        if (args.objective === "variable") return F.normalizeObjective({ type: "variable", variableId: int(args.goalVariableId), value: int(args.goalValue) });
-        return { type: "defeatAll" };
+        const text = args.goalText;
+        if (args.objective === "survive") return F.normalizeObjective({ type: "survive", turns: int(args.turnsToSurvive), text });
+        if (args.objective === "defeatUnit") return F.normalizeObjective({ type: "defeatUnit", eventId: int(args.unitEventId), text });
+        if (args.objective === "switch") return F.normalizeObjective({ type: "switch", switchId: int(args.goalSwitchId), text });
+        if (args.objective === "variable") return F.normalizeObjective({ type: "variable", variableId: int(args.goalVariableId), value: int(args.goalValue), text });
+        return F.normalizeObjective({ type: "defeatAll", text });
     };
 
     /** A new goal for the battle that is running; it is judged at once and from then on. The unit it names joins the battle first, wherever it stands. */
@@ -946,6 +1057,12 @@
     Game_Fight.prototype.partyAway = function(away) {
         const followers = $gamePlayer.followers();
         const hidden = !!this._followers && !this._followers.visible;
+        // Away from it the battle's music does not play on: what it interrupted is put back (nothing, when nothing
+        // played), unless the map arrived on plays its own. Back on its map the battle's plays again (`Game_Map.autoplay`).
+        if (away && !this._bgmAway && this._savedBgm && this._options.bgm === "battle" && typeof AudioManager !== "undefined") {
+            this._bgmAway = true;
+            if (!$dataMap || !$dataMap.autoplayBgm || $gamePlayer.isInVehicle()) AudioManager.replayBgm(this._savedBgm);
+        }
         if (away) F.endRegroup(followers);
         for (const follower of followers.data()) follower.setThrough(!!away);
         if (hidden && away === followers.isVisible()) {
@@ -1593,7 +1710,11 @@
             }];
         }
         const name = spec.record === "enemy" ? ($dataEnemies[spec.id] || {}).name : ($dataActors[spec.id] || {}).name;
-        const data = { id: eventId, name: name || "Unit", note: "", pages, x: options.x, y: options.y, rrUnit: spec, rrSpawned: true };
+        // The unit's own row keeps a Move only when the spawn asked for one: the default filled in for it
+        // was read back as the unit's own, over its record's Move, when the unit joined a later battle.
+        const row = Object.assign({}, spec);
+        if (!(options.move > 0)) delete row.move;
+        const data = { id: eventId, name: name || "Unit", note: "", pages, x: options.x, y: options.y, rrUnit: row, rrSpawned: true };
         if (options.stay) data.rrStay = true;
         return data;
     };
@@ -1772,6 +1893,11 @@
             return;
         }
         if (entry.kind === "turnStart" || entry.kind === "turnEnd") {
+            // Team turns: a side's turn begins with what the end of its last one counts down (`beginSide`).
+            if (entry.team !== "any") {
+                if (entry.kind === "turnStart") this.beginSide(entry.team); else this._side = "";
+                if (this._ending) return;
+            }
             this.fireHooks(entry.kind, { turn: this._turn, team: entry.team });
         } else if (entry.kind === "unit") {
             const unit = this.unit(entry.unitId);
@@ -1780,11 +1906,10 @@
                 this._phase = "act";
             }
         } else if (entry.kind === "roundEnd") {
-            for (const unit of this.units({ alive: true })) {
-                const battler = this.battler(unit);
-                battler.onTurnEnd();
-                if (battler.isDead()) this.defeat(unit);
-            }
+            // Everyone's turn ends with the round where the units take their turns one by one. In team turns
+            // each side's ends as its next begins (`beginSide`): a stun put on by the side that moves second
+            // ended here, before it had cost its bearer anything.
+            if (this._turns !== "team") this.endTurns(this.units({ alive: true }), true);
             this.endTroopTurn();
             // A battle nobody can move or land a blow in would never end; after a while it ends as an escape.
             this._idleRounds = this._progress ? 0 : (this._idleRounds || 0) + 1;
@@ -1797,6 +1922,83 @@
             }
             this.checkOutcome(true);
         }
+    };
+
+    /**
+     * A turn ends for these units: states and buffs count down and those that ran out end, regeneration and slip
+     * damage happen, and whoever that leaves with nothing is defeated. `vehicles`: the party's vehicles too, which
+     * are units of their own kept apart from the battle's list (a stun on a tank lasted for the rest of the game).
+     * `side`: team turns, the side whose turn begins (see `beginSide` for what is not counted).
+     */
+    Game_Fight.prototype.endTurns = function(units, vehicles, side) {
+        for (const unit of units) {
+            const battler = this.battler(unit);
+            F.keepFresh(battler, side);
+            battler.onTurnEnd();
+            if (battler.isDead()) this.defeat(unit);
+        }
+        if (vehicles && typeof this.vehicleUnits === "function") {
+            if (side) for (const unit of this.vehicleUnits()) {
+                const battler = unit.defeated ? null : this.battler(unit);
+                if (battler && battler.isAlive()) F.keepFresh(battler, side);
+            }
+            for (const unit of this.vehicleUnits()) {
+                const battler = unit.defeated ? null : this.battler(unit);
+                if (battler && battler.isAlive()) battler.onTurnEnd();
+            }
+        }
+    };
+
+    /**
+     * Team turns: a side's turn begins. What the end of a turn does to a unit is done to this side's units now, for
+     * the turn they had last round (so not in the first round): a state lasts until its bearer's side has had the
+     * turn it was meant to cost or to cover. A stun put on by the other side holds through the turn that begins
+     * here; Guard taken last turn has covered the other side's turn and ends. A state that ends with a turn and
+     * was put on a unit since its side's last turn ended is not counted down this time (`F.noteFresh`): that turn
+     * was over before it came. (One that ends with its bearer's action, and a buff, end there as they always did.)
+     */
+    Game_Fight.prototype.beginSide = function(team) {
+        this._side = team;
+        if (this._turn > 1) {
+            this.endTurns(this.units({ team, alive: true }), team === "ally", team);
+            this.checkOutcome();
+        }
+        // What was noted is used up, for the fallen of this side as well.
+        for (const unit of this._units) if (unit.team === team) { const battler = this.battler(unit); if (battler) delete battler._rrFresh; }
+        if (team === "ally" && typeof this.vehicleUnits === "function") {
+            for (const unit of this.vehicleUnits()) { const battler = this.battler(unit); if (battler) delete battler._rrFresh; }
+        }
+    };
+
+    /**
+     * A state was put on a battler, or put on again, in a battle of team turns here: noted on the battler with the
+     * side whose turn it was, as plain data (`[state id, side]`, one row a state), until that battler's side
+     * begins its next turn.
+     */
+    F.noteFresh = function(battler, stateId) {
+        const fight = typeof $gameFight !== "undefined" ? $gameFight : null;
+        if (!fight || !fight._active || fight._turns !== "team" || fight._phase === "idle" || !fight.isHere()) return;
+        const fresh = battler._rrFresh || (battler._rrFresh = []);
+        const row = fresh.find(one => one[0] === stateId);
+        if (row) row[1] = fight._side || ""; else fresh.push([stateId, fight._side || ""]);
+    };
+
+    /** Before a battler's turn ends as `side`'s turn begins: a turn-end state that came on it outside that side's own turn keeps its count this once. */
+    F.keepFresh = function(battler, side) {
+        const fresh = side ? battler._rrFresh : null;
+        if (!fresh) return;
+        for (const [stateId, during] of fresh) {
+            const state = $dataStates[stateId];
+            if (during === side || !state || state.autoRemovalTiming !== 2) continue;
+            if (battler.isStateAffected(stateId) && battler._stateTurns[stateId] > 0) battler._stateTurns[stateId]++;
+        }
+    };
+
+    // (A state is noted as it is given its count: put on, or put on again.)
+    const resetStateCounts = Game_BattlerBase.prototype.resetStateCounts;
+    Game_BattlerBase.prototype.resetStateCounts = function(stateId) {
+        resetStateCounts.call(this, stateId);
+        F.noteFresh(this, stateId);
     };
 
     //-------------------------------------------------------------------------
@@ -1937,9 +2139,59 @@
         return action;
     };
 
+    /**
+     * Whether an action mends: its damage is a recovery, or it deals none and recovers HP or MP as an effect. What
+     * decides the side a scope that reaches either side goes to when nobody chose one.
+     */
+    F.mends = function(action) {
+        const item = action && action.item();
+        if (!item) return false;
+        if (action.isRecover()) return true;
+        if (item.damage && item.damage.type > 0) return false;
+        return (item.effects || []).some(effect => (effect.code === 11 || effect.code === 12) && (effect.value1 > 0 || effect.value2 > 0));
+    };
+
+    /**
+     * The units a scope that reaches both sides lands on (14 and Reactor's 15-22), as the battle screen resolves
+     * them (Game_Action.makeTargets). `target` settles the side: the unit itself or a friend for its own side (then
+     * who exactly is chosen as a friendly skill's target is), one of the other side for that one. Everyone, and each
+     * random draw, takes the friends near the unit and the other side's near the one aimed at.
+     */
+    Game_Fight.prototype.bothSidesTargets = function(unit, action, target) {
+        const scope = action.item().scope, character = this.character(unit);
+        const own = !target || target === unit || target.team === unit.team;
+        const friends = this.units({ team: unit.team, alive: true }).filter(f => this.distance(character, this.character(f)) <= 2);
+        // All allies but the user.
+        if (scope === 18) return friends.filter(f => f !== unit);
+        if (action.isForAnyone()) {
+            // One whole side, or one of it: the side of the one aimed at.
+            if (action.isForOneSide()) {
+                if (own) return friends;
+                const centre = this.character(target);
+                return this.units({ team: target.team, alive: true }).filter(o => this.distance(centre, this.character(o)) <= 2);
+            }
+            if (!own) return [target];
+            friends.sort((a, b) => this.battler(a).hpRate() - this.battler(b).hpRate());
+            return friends.slice(0, 1);
+        }
+        const centre = own ? character : this.character(target), other = F.oppose(unit.team);
+        const foes = this.units({ alive: true }).filter(o => F.isSide(o.team, other) && this.distance(centre, this.character(o)) <= 2);
+        // Everyone.
+        if (!action.isForRandomAny()) return friends.concat(foes);
+        // Each draw picks a side that has someone, then one of it (Game_Action.targetsForRandomAny); one drawn twice is hit once.
+        const sides = [friends, foes].filter(side => side.length > 0), drawn = [];
+        for (let i = 0; i < action.numTargets() && sides.length; i++) {
+            const side = sides[Math.randomInt(sides.length)], one = side[Math.randomInt(side.length)];
+            if (!drawn.includes(one)) drawn.push(one);
+        }
+        return drawn;
+    };
+
     /** The units an action lands on, from the one beside the actor: friends for a friendly skill, an area for "all". */
     Game_Fight.prototype.actionTargets = function(unit, action, target) {
         if (action.isForUser()) return [unit];
+        // (A scope that reaches both sides was taken for a friendly one: it never landed on the other side.)
+        if (action.isForOpponent() && action.isForFriend() || action.isForAllAlliesButUser()) return this.bothSidesTargets(unit, action, target);
         if (action.isForFriend()) {
             const character = this.character(unit);
             const friends = this.units({ team: unit.team, alive: true }).filter(f => this.distance(character, this.character(f)) <= 2);
@@ -1968,7 +2220,8 @@
             return;
         }
         character.turnTowardCharacter(targetCharacter);
-        const targets = this.actionTargets(unit, action, target);
+        // (A scope that reaches either side goes to the unit's own when what it does is mend.)
+        const targets = this.actionTargets(unit, action, action.isForOpponent() && action.isForFriend() && F.mends(action) ? unit : target);
         battler.useItem(action.item());
         this._progress = true;
         this._run = F.makeRun(this, unit, action, targets);
@@ -2158,7 +2411,8 @@
         let animationId = Number(id) > 0 ? Number(id) : action.item().animationId;
         if (animationId < 0) {
             const subject = action.subject();
-            animationId = subject && subject.isActor() ? subject.attackAnimationId1() : 1;
+            // The attacker's own: an enemy's Attack Animation too, where every enemy played Animation 1.
+            animationId = subject && subject.attackAnimationId1 ? subject.attackAnimationId1() || 0 : 0;
         }
         const characters = targets.map(t => this.character(t)).filter(Boolean);
         if (animationId > 0 && characters.length && $dataAnimations[animationId]) $gameTemp.requestAnimation(characters, animationId);
@@ -2169,9 +2423,16 @@
      * Lands `count` hits of the action on each target and shows them: the result, one popup with what the
      * hits took together, the fightImpact report (`hit` the first of these hits, from 1; `hits` the action's
      * total), a defeat. A fallen target takes the first hit of an action only (a revival), never a later one.
+     * Magic Reflection is rolled for each hit as the battle screen rolls it: the spell lands on its caster instead,
+     * once (what is turned back is not turned again). A Tactical battle's Counter Attack (`countersBlow`,
+     * reactor_fight_tactical.js) takes a blow from beside the target the same way: it is not landed, and the target
+     * strikes back once these hits are done (`strikeBack`). Either shows on the target as a blow that missed.
      */
     Game_Fight.prototype.landHits = function(run, action, targets, count, first, total) {
         const hit = [];
+        // The one who acts, where a hit may come back on it (not one who acts through what it rides).
+        const casterUnit = run.via ? null : this.unit(run.subjectId), caster = casterUnit ? action.subject() : null;
+        let back = null, counters = null;
         // The stock action lands damage only on a party in battle (Game_Action.testApply); for the
         // instant it applies, this party is.
         const inBattle = $gameParty._inBattle;
@@ -2181,10 +2442,27 @@
                 const battler = this.battler(target);
                 if (!battler || target.gone || (first > 1 && battler.isDead())) continue;
                 // Where the blow comes from (a tactical battle's flank, cover and height); null elsewhere.
-                F._strike = this.strikeFor ? this.strikeFor(run, action, target) : null;
-                let sum = 0, landed = false, done = 0;
+                const strike = F._strike = this.strikeFor ? this.strikeFor(run, action, target) : null;
+                let sum = 0, landed = false, done = 0, turned = 0;
                 try {
                     for (let i = 0; i < count && (i === 0 || battler.isAlive()); i++) {
+                        if (this.countersBlow && this.countersBlow(run, action, target)) {
+                            (counters || (counters = [])).push(target);
+                            turned++;
+                            continue;
+                        }
+                        if (caster && caster !== battler && caster.isAlive() && Math.random() < action.itemMrf(battler)) {
+                            // (What a drain takes goes to the one who turned it back, as on the battle screen.)
+                            F._strike = null;
+                            action._reflectionTarget = battler;
+                            try { action.apply(caster); } finally { F._strike = strike; delete action._reflectionTarget; }
+                            back = back || { sum: 0, landed: false, done: 0 };
+                            back.sum += caster.result().hpDamage;
+                            back.landed = back.landed || caster.result().isHit();
+                            back.done++;
+                            turned++;
+                            continue;
+                        }
                         action.apply(battler);
                         sum += battler.result().hpDamage;
                         landed = landed || battler.result().isHit();
@@ -2199,10 +2477,26 @@
                     result.hpDamage = sum;
                     if (landed) { result.missed = false; result.evaded = false; result.hpAffected = result.hpAffected || sum !== 0; }
                 }
+                if (turned && !done) {
+                    // Nothing of it landed on the target: over it, what a blow that misses shows.
+                    battler.clearResult();
+                    battler.result().used = true;
+                    battler.result().evaded = true;
+                }
                 hit.push([target, battler]);
             }
         } finally {
             $gameParty._inBattle = inBattle;
+        }
+        if (back) {
+            // The caster took its own spell: one number over it, and it may fall to it.
+            const result = caster.result();
+            if (back.done > 1) {
+                result.hpDamage = back.sum;
+                if (back.landed) { result.missed = false; result.evaded = false; result.hpAffected = result.hpAffected || back.sum !== 0; }
+            }
+            if (typeof SoundManager !== "undefined") SoundManager.playReflection();
+            hit.push([casterUnit, caster]);
         }
         for (const [target, battler] of hit) {
             this.popup(target, battler);
@@ -2215,8 +2509,12 @@
                     missed: !!result.missed, evaded: !!result.evaded, defeated: dead, heal: result.hpDamage < 0, hit: first, hits: total, overwatch: !!run.overwatch });
             }
             if (dead) { target.struck = this.blowFrom(run, action, target); this.defeat(target); }
+            // Special Effect: Escape hides the battler. A hidden unit is neither alive nor defeated, so it
+            // stood on the map out of reach for the rest of the battle: it leaves, as Remove Unit takes one.
+            else if (battler.isHidden && battler.isHidden()) this.removeUnit(target);
         }
         if (this.afterHit) this.afterHit(run, targets);
+        if (counters && this.strikeBack) this.strikeBack(run, counters);
     };
 
     /** How many times the run's action lands: what the stage counted (`run.hitTotal`), else the skill's Repeats and the battler's Attack Times+. */
@@ -2359,10 +2657,11 @@
         return F.term(key);
     };
 
-    /** The goal in full: what the battle menu's Goal page and a change of goal say. */
+    /** The goal in full: what the battle menu's Goal page and a change of goal say. Words its author typed are shown as written, in place of the battle's own. */
     Game_Fight.prototype.goalText = function() {
         if (!this._active) return "";
         const goal = this._options.objective || { type: "defeatAll" };
+        if (goal.text) return goal.text;
         if (goal.type === "survive") return F.term("goalSurvive").replace("%1", goal.turns);
         if (goal.type === "defeatUnit") {
             const unit = this._units.find(u => u.eventId === goal.eventId), battler = this.battler(unit);
@@ -2375,6 +2674,8 @@
     Game_Fight.prototype.objectiveText = function() {
         if (!this._active) return "";
         const goal = this._options.objective || { type: "defeatAll" };
+        // The author's own words stand as written: nothing is counted into them.
+        if (goal.text) return goal.text;
         if (goal.type === "survive") {
             // Won as round `goal.turns` ends: the turn being played is one of those left.
             const left = goal.turns - Math.max(1, this._turn) + 1;
@@ -2560,6 +2861,14 @@
             F.stand(event);
             event.erase();
         }
+        // A unit brought in for the battle (a troop's enemy, a Spawn Unit) leaves with it unless it was made to
+        // stay (owner, 2026-12-03): the ones still standing after an escape were left on the map as solid, idle
+        // events, and each escaped encounter added more.
+        for (const unit of this._units) {
+            const event = unit.eventId && !unit.gone ? $gameMap.event(unit.eventId) : null;
+            const data = event && !event._erased && typeof event.event === "function" ? event.event() : null;
+            if (data && data.rrSpawned && !data.rrStay) event.erase();
+        }
         this._fading.length = 0;
     };
 
@@ -2646,7 +2955,10 @@
             if (target && target.defeated) { this.end(F.WIN); return; }
             // A goal unit that left without falling (Remove Unit, an event erasing it) can no longer be beaten:
             // the battle is won as a defeat-all one would be, rather than going on with no way to win.
-            if (!target || !target.gone) return;
+            // A goal that names an event which is no unit (one with no In battle row, one since deleted) is
+            // won the same way.
+            // Nor one whose event is no longer on the map (Erase Event: the boss that "flees").
+            if (target && !target.gone && this.character(target) && !this.character(target)._erased) return;
         }
         if (objective.type === "switch") {
             if ($gameSwitches.value(objective.switchId)) this.end(F.WIN);
@@ -2695,8 +3007,12 @@
             }
             return;
         }
-        // The results are still being read.
-        if (resultsOf === ending) return;
+        // The results are still being read. (A Victory interface no scene has opened within a second lets go by itself.)
+        if (resultsOf === ending) {
+            const victory = typeof ReactorVictory !== "undefined" ? ReactorVictory : null;
+            if (victory && typeof victory.unopened === "function") victory.unopened();
+            if (resultsOf === ending) return;
+        }
         // The result has been read: a page or a common event the battle still owes runs before it is over.
         if (this.isBusy()) { this.noteWait(); return; }
         this.finish();
@@ -2756,6 +3072,10 @@
 
     /** The units as the battle leaves them: nobody holds a weapon, the party's battlers end their battle, and nobody keeps its look. */
     Game_Fight.prototype.finishUnits = function(result) {
+        // (The party's vehicles end their battle as its members do: what a battle put on them goes with it.)
+        if (typeof this.vehicleUnits === "function") {
+            for (const unit of this.vehicleUnits()) { const battler = this.battler(unit); if (battler) battler.onBattleEnd(); }
+        }
         for (const unit of this._units) {
             const battler = this.battler(unit);
             const held = unit.gone || unit.team === "neutral" ? null : this.character(unit);
@@ -2855,16 +3175,21 @@
                     const troop = typeof $dataTroops !== "undefined" && $dataTroops ? $dataTroops[next.troopId] : null;
                     const page = troop && troop.pages ? troop.pages[next.pageIndex] : null;
                     if (page) interpreter.setup(page.list, 0);
+                    // Whose page it is: an enemy its commands name by number is that troop's own member (`troopPageEnemies`).
+                    const list = this._troopPages || [];
+                    this._troopPageEntry = page ? (Number.isInteger(next.entry) && list[next.entry] ? next.entry : list.findIndex(entry => entry.troopId === next.troopId)) : -1;
                 } else {
                     const event = $gameMap.event(next.eventId);
                     const page = event && event.event().pages[next.pageIndex];
                     if (page) interpreter.setup(page.list, next.eventId);
+                    this._troopPageEntry = -1;
                 }
             } else if ($gameTemp.isCommonEventReserved && $gameTemp.isCommonEventReserved() && this.waitingInterpreter()) {
                 // A common event reserved during the battle (a skill's or an item's effect, a quest reward) is the
                 // map's to run, and the map's event is waiting for this battle: it runs here, or neither would move again.
                 const commonEvent = $gameTemp.retrieveCommonEvent();
                 if (commonEvent && commonEvent.list) interpreter.setup(commonEvent.list, 0);
+                this._troopPageEntry = -1;
             }
         }
         if (interpreter.isRunning()) interpreter.update();
@@ -2921,11 +3246,60 @@
                 if (entry.flags[i] || !this.troopPageMet(entry, pages[i], turnEnding)) continue;
                 // Battle and Turn spans run once in their span; Moment runs whenever its conditions hold.
                 if (pages[i].span <= 1) entry.flags[i] = true;
-                this._hooks.push({ troopId: entry.troopId, pageIndex: i });
+                this._hooks.push({ troopId: entry.troopId, pageIndex: i, entry: list.indexOf(entry) });
                 return true;
             }
         }
         return false;
+    };
+
+    /**
+     * The enemies a command means by an enemy number while a troop's page runs in this battle: the member at that
+     * place in the page's own troop, the one its conditions and the editor's "#2 Goblin" mean; under 0 every member
+     * of that troop still in the battle. `$gameTroop` holds every enemy of the battle, of every troop and of the
+     * map, so its second is not the troop's second. A member that never came (hidden) or is gone is nobody, and
+     * the others keep their places. Null when no troop page is running: the number then means what it always did.
+     */
+    Game_Fight.prototype.troopPageEnemies = function(index) {
+        const at = this._troopPageEntry, entry = this._active && Number.isInteger(at) && at >= 0 && this._troopPages ? this._troopPages[at] : null;
+        if (!entry || !this._hookInterpreter || !this._hookInterpreter.isRunning()) return null;
+        const enemyOf = id => {
+            const unit = id ? this.unit(id) : null;
+            return unit && !unit.gone && unit.enemy ? unit.enemy : null;
+        };
+        if (index < 0) return entry.members.map(enemyOf).filter(enemy => !!enemy);
+        const enemy = enemyOf(entry.members[index]);
+        return enemy ? [enemy] : [];
+    };
+
+    /**
+     * Enemy Appear while a troop's page runs in this battle (or a common event it called): a member of that troop
+     * marked Appear Halfway, which never came (`takeTroop`), comes now: spawned near where the troop's others
+     * stand (near the party when none is left), a unit of the enemy side from this moment, in its own place in the
+     * troop, so the page's later commands and conditions find it. `index`: its place, or under 0 every such member.
+     * One that has come does not come twice. Who is hidden is read from the troop each time, so a battle saved
+     * before one appeared still brings it. Nothing is done outside a troop's page.
+     */
+    Game_Fight.prototype.troopMemberAppears = function(index) {
+        const at = this._troopPageEntry, entry = this._active && Number.isInteger(at) && at >= 0 && this._troopPages ? this._troopPages[at] : null;
+        if (!entry || this._ending || !this.isHere() || !this._hookInterpreter || !this._hookInterpreter.isRunning()) return;
+        const troop = typeof $dataTroops !== "undefined" && $dataTroops ? $dataTroops[entry.troopId] : null;
+        const members = (troop && troop.members) || [];
+        for (let i = 0; i < members.length; i++) {
+            const member = members[i];
+            if ((index >= 0 && i !== index) || !member || !member.hidden || entry.members[i] || !$dataEnemies[member.enemyId]) continue;
+            let near = null;
+            for (const id of entry.members) {
+                const other = id ? this.unit(id) : null;
+                if (other && this.isAlive(other)) { near = this.character(other); break; }
+            }
+            const spot = near ? this.freeSpotNear(near.x, near.y, 1) : this.freeSpotNear($gamePlayer.x, $gamePlayer.y, 3);
+            const unit = spot ? this.spawn({ record: "enemy", id: member.enemyId, team: "enemy", x: spot.x, y: spot.y, height: spot.height, around: near || $gamePlayer }) : null;
+            if (!unit) continue;
+            entry.members[i] = unit.id;
+            const battler = this.battler(unit);
+            if (battler) battler.onBattleStart(false);
+        }
     };
 
     /** A turn ends: until the next begins, the pages that run as a turn ends may run (`updateTroopPages`). */
@@ -3089,7 +3463,15 @@
     const reserveTransfer = Game_Player.prototype.reserveTransfer;
     Game_Player.prototype.reserveTransfer = function(mapId, x, y, d, fadeType) {
         if ($gameFight.isActive() && mapId !== $gameFight.mapId() && $gameFight._options.onTransfer !== "keep") {
-            $gameFight._ending = { result: F.ESCAPE, shown: true, quiet: true };
+            // A battle already decided keeps its result: a page run by the winning blow that moves the party
+            // on (a cutscene map) turned the win into an escape, with no rewards and If Escape run. A win
+            // whose rewards were not yet given gives them now, without its messages.
+            const decided = $gameFight._ending;
+            if (decided && decided.result === F.WIN && !decided.shown) {
+                const enemies = $gameFight._units.filter(unit => F.isFoeTeam(unit.team) && unit.enemy && !unit.gone).map(unit => unit.enemy);
+                F.giveRewards(F.makeRewards(enemies));
+            }
+            $gameFight._ending = { result: decided ? decided.result : F.ESCAPE, shown: true, quiet: true };
             $gameFight.finish();
         }
         reserveTransfer.call(this, mapId, x, y, d, fadeType);
@@ -3114,6 +3496,15 @@
     Game_Actor.prototype.turnEndOnMap = function() {
         if (typeof $gameFight !== "undefined" && $gameFight && $gameFight.isHere()) return;
         turnEndOnMap.call(this);
+    };
+
+    // In a Tactical battle each unit walks on its own turn. The map's rule that every party member is hurt
+    // by a damage floor, and has its "removed by walking" states counted, on each step of the leader's, hit
+    // the whole party for the leader's steps alone and nobody for anyone else's: it does not run there.
+    const onPlayerWalk = Game_Actor.prototype.onPlayerWalk;
+    Game_Actor.prototype.onPlayerWalk = function() {
+        if (typeof $gameFight !== "undefined" && $gameFight && $gameFight.isHere() && $gameFight.isTactical && $gameFight.isTactical()) return;
+        onPlayerWalk.call(this);
     };
 
     const updateMap = Game_Map.prototype.update;
@@ -3151,8 +3542,23 @@
         // The same map set up again (a load after the project changed reloads it), or the map of a battle that was
         // kept: units still standing come back, and those that fell in the battle do not.
         if ((same || back) && this._rrSpawned) F.reinstateSpawned(this);
+        // And every unit of the battle standing on an event is put back on the cell it last stood on: the events
+        // are made anew at their editor tiles (spawned ones at their spawn), and a battle went on with its
+        // enemies back where they began (audit, 2026-12-06).
+        if ((same || back) && fight) F.returnUnitsToCells(fight);
         if (fight && fight._mapId === mapId) fight.eraseFallen();
         if (typeof $gameFight !== "undefined" && $gameFight) $gameFight.eraseDefeated(this);
+    };
+
+    /** A battle's map set up again: each standing unit of an event on the cell it last stood on (`_inside`). */
+    F.returnUnitsToCells = function(fight) {
+        if (!fight || !fight._inside || !Array.isArray(fight._units) || fight._mapId !== $gameMap.mapId()) return;
+        for (const unit of fight._units) {
+            if (!unit || unit.gone || unit.defeated || !unit.eventId) continue;
+            const cell = fight._inside[String(unit.id)], event = $gameMap.event(unit.eventId);
+            if (!cell || !event || event._erased || (event.x === cell[0] && event.y === cell[1])) continue;
+            Game_CharacterBase.prototype.locate.call(event, cell[0], cell[1]);
+        }
     };
 
     /** The spawned units kept on map `mapId` (`$gameSystem`, so saved with the game); made when `make`, else null. */
@@ -3178,9 +3584,23 @@
     };
 
     F.reinstateSpawned = function(map) {
-        for (const id of Object.keys(map._rrSpawned || {})) {
+        for (let id of Object.keys(map._rrSpawned || {})) {
             const unit = typeof $gameFight !== "undefined" && $gameFight ? $gameFight._units.find(u => u.eventId === Number(id)) : null;
             if (unit && (unit.defeated || unit.gone)) { delete map._rrSpawned[id]; continue; }
+            // Its number is another event's now (a vehicle that came to the map, an event added in the editor since):
+            // the unit takes a free one, wherever it is kept by its number, and the other event is left as it is.
+            const own = map._rrSpawned[id];
+            if ($dataMap.events[id] && $dataMap.events[id] !== own) {
+                let free = F.freeEventId();
+                while (map._rrSpawned[free]) free++;
+                const staying = F.stayingOf(map.mapId(), false);
+                if (staying && staying[id]) { delete staying[id]; staying[free] = own; }
+                delete map._rrSpawned[id];
+                map._rrSpawned[free] = own;
+                if (own && typeof own === "object") own.id = free;
+                if (unit) unit.eventId = free;
+                id = String(free);
+            }
             if (!$dataMap.events[id]) $dataMap.events[id] = map._rrSpawned[id];
             if (!map._events[id]) {
                 map._events[id] = new Game_Event(map.mapId(), Number(id));
@@ -3236,8 +3656,13 @@
                 || typeof AudioManager === "undefined") return autoplay.call(this);
             if ($dataMap.autoplayBgm && !$gamePlayer.isInVehicle()) {
                 fight._savedBgm = AudioManager.mapBgmObject($dataMap, this.mapId());
+            } else if (fight._bgmAway) {
+                // Back on the map of a battle that was kept, which plays nothing of its own: what played on the
+                // way here is what the battle gives back at its end.
+                fight._savedBgm = AudioManager.saveBgm();
             }
-            AudioManager.playBgm($gameSystem.battleBgm());
+            fight._bgmAway = false;
+            AudioManager.playBgm(F.battleBgm());
             if ($dataMap.autoplayBgs) AudioManager.playBgs($dataMap.bgs);
         };
     }
@@ -3385,7 +3810,10 @@
     for (const name of ["addActor", "removeActor", "swapOrder"]) {
         const change = Game_Party.prototype[name];
         Game_Party.prototype[name] = function() {
-            change.apply(this, arguments);
+            const fight = root.$gameFight;
+            // One who leaves in a battle here: the others keep their bodies, and its unit leaves (`memberLeaves`).
+            if (name === "removeActor" && fight && fight._active && !fight._ending && fight.isHere()) fight.memberLeaves(arguments[0], () => change.apply(this, arguments));
+            else change.apply(this, arguments);
             if (root.$gameFight) root.$gameFight.takeNewMembers();
         };
     }
@@ -3786,6 +4214,9 @@
         // troop's, this map's, the game's); where that is Classic the battle is the battle screen (F.startScreen).
         PluginManager.registerCommand("RPGReactor", "StartMapBattle", function(args) {
             args = args || {};
+            // A battle on the battle screen is already running (a troop page ran this): a map battle under it
+            // would take its troop, and the page would wait on a map that is not updating.
+            if ($gameParty.inBattle()) return;
             const fight = $gameFight, troopId = int(args.troopId), variable = int(args.resultVariable);
             const who = args.who === "near" ? "near" : "map";
             const canEscape = bool(args.canEscape), canLose = bool(args.canLose), objective = F.objectiveOfArgs(args);
@@ -3796,7 +4227,9 @@
                 if (bool(args.wait)) F.waitForBattle(this, fight.serial(), variable);
                 return;
             }
-            const mode = F.isMode(args.mode) ? args.mode : F.resolveMode(troopId);
+            // A mode the command names is still on the map only where battles are: with On-Map Battles
+            // off, or aboard the boat, the ship or the airship, it is the battle screen like any other.
+            const mode = !F.mapBattlesOn() || F.aboardStock() ? "classic" : F.isMode(args.mode) ? args.mode : F.resolveMode(troopId);
             if (!F.isOnMap(mode)) {
                 F.startScreen(this, { who, troopId, canEscape, canLose, variable });
                 return;
@@ -3850,6 +4283,9 @@
         });
         PluginManager.registerCommand("RPGReactor", "RemoveUnit", function(args) {
             const eventId = int(args && args.eventId) || this._eventId;
+            // "This event" from a common event that no event started names nobody: 0 is the id the party's
+            // own units carry, and would take the leader.
+            if (!(eventId > 0)) return;
             // A unit standing outside the battle joins it first, wherever it stands, and leaves as any unit does.
             $gameFight.removeUnit($gameFight.unitOfEvent(eventId) || $gameFight.join(eventId, true), args && bool(args.keep));
         });

@@ -33,7 +33,7 @@ class TintPictureEditor {
             this.toneB = tone[2] || 0;
             this.toneGray = tone[3] || 0;
             this.duration = params[2] !== undefined ? params[2] : 60;
-            this.wait = params[3] !== undefined ? params[3] : true;
+            this.wait = !!params[3];
         } else {
             this.pictureId = 1;
             this.toneR = 0;

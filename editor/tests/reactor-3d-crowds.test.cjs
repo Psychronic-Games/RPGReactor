@@ -42,6 +42,30 @@ test('a still body whose pose is held keeps its matrices until it is posed or mo
     assert.equal(holder.matricesHeld, false, 'a body that moved is never held');
 });
 
+test('a held body goes with what it stands in: a map left over a border, drawn past it under an offset', () => {
+    // (Owner, 2026-12-06: motorcycles parked at the Lake stood where the Lake had been, inside the Pass and the
+    // Hills, once the Lake was drawn past the border. Seen in the game: 30.5 tiles from the Lake's corner from all three.)
+    const { root, bones } = body();
+    root.position.x = 30.5;
+    const models = new THREE.Group(), past = new THREE.Group(), world = new THREE.Scene();
+    models.add(root); past.add(models); world.add(past);
+    world.updateMatrixWorld(true);
+    const holder = { stillNow: true, poseHeld: true, sampled: false };
+    Reactor3D.holdModelMatrices(holder, {}, root);
+    assert.equal(holder.matricesHeld, true);
+    bones[1].position.x = 5;
+    world.updateMatrixWorld(true);
+    assert.equal(bones[1].matrixWorld.elements[12], 30.5, 'held: its pose is left as it was');
+    past.position.x = 120;
+    world.updateMatrixWorld();
+    assert.equal(root.matrixWorld.elements[12], 150.5, 'the map it stands in moved: so did it');
+    assert.equal(bones[1].matrixWorld.elements[12], 155.5, 'bones and all');
+    assert.equal(holder.matricesHeld, true, 'and it is still held');
+    bones[1].position.x = 9;
+    world.updateMatrixWorld(true);
+    assert.equal(bones[1].matrixWorld.elements[12], 155.5, 'nothing walks it again while the map stays put');
+});
+
 test('the reflection capture keeps the nearest characters and leaves the rest of a crowd out', () => {
     const holders = [];
     for (let i = 0; i < 20; i++) { const { root } = body(); root.position.set(i, 0, 0); new THREE.Group().add(root); holders.push({ object: root }); }

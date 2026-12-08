@@ -66,8 +66,9 @@ test('Optimize sits with the cost panel, acts on the selected model, and reaches
     assert.match(db, /Model Specifications'\)\}<\/span>\n\s*<button type="button" class="rr-btn-secondary r3d-optimize"/, 'beside the numbers it acts on');
     assert.doesNotMatch(db, /\$\{this\._t\('Models'\)\}<\/span>\n\s*<button/, 'not in the list header, where it read as bulk');
     assert.match(db, /const ui = \(this\.projectController && this\.projectController\.uiManager\)\n\s*\|\| \(typeof window !== 'undefined' && window\.reactor && window\.reactor\.uiManager\);/);
-    assert.match(db, /const entry = this\.listModels\(\)\.find\(m => m\.name === this\.selectedName\);\n\s*if \(!entry\) return say\(this\._t\('Select a model first\.'\)\);/, 'one model, the selected one');
-    assert.match(db, /stats\.prepend\(line\);/, 'the result is said where the button is');
+    assert.match(db, /const entry = this\.listModels\(\)\.find\(m => m\.name === this\.selectedName\);\n\s*if \(!entry\) return (?:say|stop)\(this\._t\('Select a model first\.'\)\);/, 'one model, the selected one');
+    // (Said in the page's activity log since 2026-12-05, one line kept under its key.)
+    assert.match(db, /const say = \(message, kind = 'progress'\) => this\._log\(message, kind, \{ key: 'optimize' \}\);/, 'the result is said in the activity log');
     const ui = read('DatabaseEditorUI.js');
     assert.match(ui, /uiManager: window\.reactor && window\.reactor\.uiManager,/, 'the shim carries the dialog host');
     assert.match(ui, /refreshMap3DView: \(\) => window\.reactor && window\.reactor\.projectController/, 'and forwards a sidecar save to the map view');

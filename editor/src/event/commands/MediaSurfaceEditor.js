@@ -967,7 +967,12 @@ class MediaSurfaceEditor {
         this._field(visualGrid, 'Playback Rate', 'playbackRate', { min: 0.05, max: 16, step: 0.05 });
         this._field(visualGrid, 'Layer', 'layer', { min: -10000, max: 10000, step: 1, integer: true });
         this._field(visualGrid, 'Depth', 'depth', { min: -10000, max: 10000, step: 0.1 });
-        this._field(visualGrid, 'Culling Distance', 'cullingDistance', { min: 0, max: 1000000, step: 0.1 });
+        const culling = this._field(visualGrid, 'Culling Distance', 'cullingDistance', { min: 0, max: 1000000, step: 0.1 });
+        // The game reads this number in tiles on a 3D map and in pixels on a 2D one: the field says which.
+        this.cullingHint = this._el('span', 'vs-culling-hint');
+        this.cullingHint.style.cssText = 'font-size:10px;line-height:1.3;';
+        culling.closest('.vs-field').appendChild(this.cullingHint);
+        this.cullingHint.textContent = this._t(this._cullingHintText());
         this._field(visualGrid, 'Scanlines', 'scanlines', { min: 0, max: 1, step: 0.01 });
         const checks = this._el('div');
         checks.style.cssText = 'grid-column:1/-1;display:flex;flex-wrap:wrap;gap:10px 18px;padding-top:3px;';
@@ -1232,6 +1237,13 @@ class MediaSurfaceEditor {
                 : target === 'map' ? 'X and Y are map tiles.'
                     : 'X and Y are pixel offsets from the anchor.');
         }
+        if (this.cullingHint) this.cullingHint.textContent = this._t(this._cullingHintText());
+    }
+
+    /** What the Culling Distance number counts on the map being edited. */
+    _cullingHintText() {
+        return this._mapIs3D() ? 'In tiles from the camera.'
+            : 'In pixels past the screen edge.';
     }
 
     /** Keep the surface where it is on the map when the target changes. */

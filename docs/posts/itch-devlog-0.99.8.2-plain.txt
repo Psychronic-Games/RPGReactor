@@ -1,6 +1,6 @@
 RPG Reactor 0.99.8.2: New Faces, Flying Vehicles, Space and a Smarter Map Editor
 
-RPG Reactor 0.99.8.2 is now on GitHub! Since our last update (0.99.7) there have been three releases, 0.99.8, 0.99.8.1 and 0.99.8.2. Here is what they bring:
+RPG Reactor 0.99.8.2 is out, with downloads for Windows, Mac and Linux here on itch.io, a version that runs in your browser, and the source on GitHub! Since our last update (0.99.7) there have been three releases, 0.99.8, 0.99.8.1 and 0.99.8.2. Here is what they bring:
 
 [picture: docs/media/releases/0.99.8/01-new-faces.jpg]
 
@@ -44,4 +44,4 @@ Enemies carry items, and more. An enemy can use its own grenades and stim packs.
 
 Thanks to our contributors: Xehanort88 (map tools, Tiled, enemy items, music plans and palettes, HDR effects, the Switches & Variables page) and avaldivieso-meraki (the getting-started tutorial).
 
-Get the source release and read the full notes: https://github.com/Psychronic-Games/RPGReactor/releases/tag/v0.99.8.2.
+Download it above, or get the source release and read the full notes: https://github.com/Psychronic-Games/RPGReactor/releases/tag/v0.99.8.2.

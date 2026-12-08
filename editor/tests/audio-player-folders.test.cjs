@@ -162,3 +162,35 @@ test('a rail folder button opens its folder and scrolls to it', () => {
     assert.deepEqual(rows(), ['[▾ Battle (1)]', 'Boss @26px', '#T', 'Theme']);
     assert.equal(header('Battle').scrolledTo, true);
 });
+
+test('a search narrows the list to matching tracks from every folder, and clearing it brings the folders back', () => {
+    const { player, list, rail, rows, selected } = loadPlayer(['Theme', 'Battle/Boss Fight', 'Battle/Field', 'Town/Boss Office']);
+    player._audioSearch = '  BOSS ';
+    player.renderAudioTrackList('bgm');
+    assert.deepEqual(rows(), ['Battle/Boss Fight', 'Town/Boss Office'], 'whole paths, no folders or letters');
+    assert.equal(rail.style.display, 'none');
+    list.children[1].click();
+    assert.deepEqual(selected, [['Town/Boss Office', 'bgm']]);
+
+    player._audioSearch = 'boss fight battle';
+    player.renderAudioTrackList('bgm');
+    assert.deepEqual(rows(), ['Battle/Boss Fight'], 'every word has to be in the name, in any order');
+
+    player._audioSearch = 'zzz';
+    player.renderAudioTrackList('bgm');
+    assert.deepEqual(list.children.map(child => child.className), ['audio-search-empty']);
+
+    player._audioSearch = '';
+    player.renderAudioTrackList('bgm');
+    assert.deepEqual(rows(), ['[▸ Battle (2)]', '[▸ Town (1)]', '#T', 'Theme']);
+    assert.equal(rail.style.display, 'flex');
+});
+
+test('the Audio Player uses the app\'s tabs with the search to their right', () => {
+    const html = fs.readFileSync(path.join(editorRoot, 'index.html'), 'utf8');
+    const bar = html.slice(html.indexOf('rr-plugin-tabs rr-audio-tabs'), html.indexOf('id="audio-player-info"'));
+    assert.equal((bar.match(/class="audio-tab rr-plugin-tab/g) || []).length, 4);
+    assert.ok(bar.indexOf('id="audio-track-search"') > bar.lastIndexOf('rr-plugin-tab'));
+    const source = fs.readFileSync(path.join(editorRoot, 'src', 'AudioPlayer.js'), 'utf8');
+    assert.match(source, /classList\.toggle\('is-active', shown\)/);
+});

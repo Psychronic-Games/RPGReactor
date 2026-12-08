@@ -1261,7 +1261,7 @@ class UIManager {
     }
 
     /**
-     * GLB shrink choices. Resolves to 'keep' | 'optimize' | 'aggressive', or
+     * GLB shrink choices. Resolves to 'keep' | 'optimize' | 'aggressive' | 'rebuild', or
      * null when the user cancels outright. `analysis` comes from
      * RRGlbOptimizer.analyze. The wording is overridable because the same
      * choices are offered twice: once for a file arriving at import, and once
@@ -1269,7 +1269,7 @@ class UIManager {
      */
     showModelOptimizeDialog({ fileName = '', analysis = null,
         title = 'Import 3D Model', confirmLabel = 'Import',
-        keepLabel = 'Import as-is', keepDetail = 'Keep every byte of the original file.', compression = null } = {}) {
+        keepLabel = 'Import as-is', keepDetail = 'Keep every byte of the original file.', compression = null, repair = null } = {}) {
         const tt = text => (typeof window !== 'undefined' && window.I18n) ? window.I18n.tText(text) : text;
         const previouslyFocused = document.activeElement;
         const megabytes = value => `${(value / 1048576).toFixed(1)}MB`;
@@ -1314,6 +1314,8 @@ class UIManager {
             const dead = (analysis.tangentBytes || 0) + (analysis.floatWeightBytes || 0);
             if (dead) facts.push(`${megabytes(dead)} ${tt('reducible without visible change')}`);
         }
+        const holes = repair && repair.holes ? repair.holes.holes : 0;
+        if (holes) facts.push(holes === 1 ? tt('1 hole') : tt('{count} holes').replace('{count}', holes.toLocaleString()));
         summary.textContent = `${fileName}: ${facts.join(' · ')}`;
 
         const choices = document.createElement('div');
@@ -1346,31 +1348,43 @@ class UIManager {
             tt('Resize textures to 2K, compact skin weights, drop unused data, and cut the mesh to about 60% of its triangles by collapsing the edges that change the shape least. Seams and silhouette are held.'), true);
         addChoice('aggressive', tt('Optimize aggressively'),
             tt('Everything above, cut to about a quarter of the triangles. May soften very fine detail.'), false);
+        // The way down for a model the two above cannot reduce: its texture seams hold them (GlbOptimizer's `rebuild`).
+        addChoice('rebuild', tt('Rebuild with a new texture'),
+            tt('For a heavy model the choices above barely reduce: cut to about a tenth of its triangles, with its picture painted again onto a new texture layout. Solid, rigid parts only; small raised detail becomes part of the picture.'), false);
         addChoice('keep', tt(keepLabel), tt(keepDetail), false);
         body.append(summary, choices);
-        // Off by default: a compressed copy of each texture, made in a worker after the choice above.
-        let compressBox = null;
-        if (compression && typeof compression === 'object') {
+        // A box beside the choices, inset like them so its box lines up with their radios.
+        const addBox = (className, checked, label, detail) => {
             const row = document.createElement('label');
-            // Inset like the choices above, so its box lines up with their radios.
             row.style.cssText = 'display:grid;grid-template-columns:auto 1fr;column-gap:10px;align-items:start;margin-top:10px;' +
                 'padding:8px 10px;border:1px solid var(--color-border);border-radius:var(--radius-sm, 4px);cursor:pointer;';
-            compressBox = document.createElement('input');
-            compressBox.type = 'checkbox';
-            compressBox.className = 'rr-model-optimize-compress';
-            compressBox.checked = !!compression.compress;
-            compressBox.style.cssText = 'margin-top:3px;';
+            const box = document.createElement('input');
+            box.type = 'checkbox';
+            box.className = className;
+            box.checked = checked;
+            box.style.cssText = 'margin-top:3px;';
             const text = document.createElement('div');
             const strong = document.createElement('div');
             strong.style.cssText = 'color:var(--color-text-strong, var(--color-text));font-size:13px;';
-            strong.textContent = tt('Compress textures for the graphics card');
+            strong.textContent = label;
             const small = document.createElement('div');
             small.style.cssText = 'color:var(--color-text-muted);font-size:12px;';
-            small.textContent = tt('Adds a compressed copy of each texture that takes a quarter of the graphics memory. Takes a few seconds per texture.');
+            small.textContent = detail;
             text.append(strong, small);
-            row.append(compressBox, text);
+            row.append(box, text);
             body.appendChild(row);
-        }
+            return box;
+        };
+        // Off by default: the holes filled (MeshRepair), before any reduction; with "keep" it is the only change.
+        const repairBox = repair && typeof repair === 'object'
+            ? addBox('rr-model-optimize-repair', !!repair.fill, tt('Fill holes in the mesh'),
+                tt('Closes gaps where the surface is missing, each with a patch in the colour beside it. The edges of flat cards and cut-out pictures stay open. With "{keep}", only the holes change.').replace('{keep}', tt(keepLabel)))
+            : null;
+        // Off by default: a compressed copy of each texture, made in a worker after the choice above.
+        const compressBox = compression && typeof compression === 'object'
+            ? addBox('rr-model-optimize-compress', !!compression.compress, tt('Compress textures for the graphics card'),
+                tt('Adds a compressed copy of each texture that takes a quarter of the graphics memory. Takes a few seconds per texture.'))
+            : null;
 
         const footer = document.createElement('div');
         footer.className = 'rr-modal-footer';
@@ -1402,6 +1416,7 @@ class UIManager {
             const submit = () => {
                 const picked = radios.find(radio => radio.checked);
                 if (compressBox) compression.compress = compressBox.checked;
+                if (repairBox) repair.fill = repairBox.checked;
                 finish(picked ? picked.value : 'optimize');
             };
             const handleKeyDown = event => {

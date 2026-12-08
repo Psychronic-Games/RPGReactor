@@ -295,6 +295,11 @@
     }
 
     const SCOPE_ONE_FRIEND = [7, 9, 12], SCOPE_ALL_FRIENDS = [8, 10, 13];
+    // Reactor's scopes past 14 (reactor_objects_actions.js), by the stock scope each one takes its reach and area from:
+    // 15 "One Ally or Enemy" as One Ally and 16 "One Enemy or Ally" as One Enemy (the side named first), 17 "All Allies
+    // or All Enemies" as All Enemies, 18 "All Allies but User" as All Allies, and the random ones of either side as
+    // 14, everyone. The Database's card has the same table (TacticsSection.js, scopeDefaults).
+    const SCOPE_LIKE = { 15: 7, 16: 1, 17: 2, 18: 8, 19: 14, 20: 14, 21: 14, 22: 14 };
 
     /**
      * Where a skill or an item reaches when this battler uses it: `{ min, max, area: { shape, size }, los }`.
@@ -308,7 +313,8 @@
         const skill = DataManager.isSkill(item);
         // The attack skill (whichever skill a weapon makes it) and any physical skill aimed at the other side.
         const weaponLike = skill && item.scope >= 1 && item.scope <= 6 && ((!!battler && item.id === battler.attackSkillId()) || item.hitType === 1);
-        const weapon = weaponLike && battler && battler.isActor && (battler.isActor() || battler.isRemoteActor) ? battler.weapons()[0] || null : null;
+        // Whoever carries a weapon: an enemy given one (Enemy Equipment) reaches as far with it as an actor does.
+        const weapon = weaponLike && battler && typeof battler.weapons === "function" ? battler.weapons()[0] || null : null;
         const kept = tagCache.get(item);
         const cached = kept && kept.tactics;
         if (cached && cached.weapon === weapon && cached.weaponNote === (weapon ? weapon.note : "") && cached.weaponOwn === (weapon ? weapon.rrBattle || null : null)
@@ -317,7 +323,7 @@
         let range = (tags && tags.range) || (weaponTags && weaponTags.range) || (weapon ? weaponReach(weapon) : null);
         let area = (tags && tags.area) || (weaponTags && weaponTags.area) || null;
         let los = tags && tags.los !== null ? tags.los : weaponTags && weaponTags.los !== null ? weaponTags.los : true;
-        const scope = item.scope, all = scope >= 2 && scope <= 6;
+        const scope = SCOPE_LIKE[item.scope] || item.scope, all = scope >= 2 && scope <= 6;
         if (!range) {
             range = weaponLike ? { min: 1, max: 1 }
                 : scope === 1 || all ? { min: 1, max: 4 } : SCOPE_ONE_FRIEND.includes(scope) ? { min: 0, max: 3 } : { min: 0, max: 0 };
@@ -358,7 +364,8 @@
         }
         let value = base === null ? fallback : base;
         if (battler) {
-            if (battler.isActor && battler.isActor()) {
+            // Equipment counts for whoever wears it, an enemy's too (Enemy Equipment).
+            if (typeof battler.equips === "function") {
                 for (const item of battler.equips()) { const tags = item ? tagsOf(item) : null; if (tags && tags[key] !== null) value += tags[key]; }
             }
             for (const state of battler.states()) { const tags = tagsOf(state); if (tags && tags[key] !== null) value += tags[key]; }
@@ -1982,24 +1989,62 @@
         return { x: bx, y: by };
     };
 
-    /** A flyer whose body does not fit where it is goes up where it is until it does (never down, never across). */
+    /**
+     * A flyer whose body does not fit where it is goes up where it is until it does (never down), up to its ceiling
+     * over the ground. Where no height there has room (a craft begun in the air with its body in a house taller
+     * than it may fly), it is put on the nearest place within F.SETTLE_REACH cells where it fits at its height or
+     * the lowest above it, facing as it faced first where that fits; with none, it stays and the battle says so.
+     * (It stayed in the wall with one place to move to: the owner, 2026-12-03, the Shuttle by North Haven's houses.)
+     */
     function settleFlyer(fight, unit, entry, character, asPut) {
-        const h0 = G.heightOf(character), at = facingIndex(character.direction()) * 4;
+        const h0 = G.heightOf(character), d0 = character.direction(), x0 = character.x, y0 = character.y, rects = entry.rects;
+        const ceilingAt = (x, y) => G.groundAt(x, y, -1000) + F.FLY_CEILING;
+        let put = null;
         standingBegin(fight, unit, !!asPut);
         try {
             // (Its own hulls: what sticks out of its rectangle needs room too, `flyFits`.)
             bodyAs(entry.tall, entry.hulls);
             gTop.fill(NaN);
-            if (flyFits(character.x, character.y, entry.rects, at, h0)) return;
-            const ceiling = G.groundAt(character.x, character.y, -1000) + F.FLY_CEILING;
-            const h = flyRoom(character.x, character.y, entry.rects, at, h0, ceiling + F.FLY_STEP * 2);
-            if (!(h === h)) return;
-            character._reactorGround = h;
-            if (Number.isFinite(character._rrTacFly)) character._rrTacFly = h;
-            reportPlaced(fight, unit, character.x, character.y, character.x, character.y, "its body did not fit at the height it flew", "rose", false);
+            if (flyFits(x0, y0, rects, facingIndex(d0) * 4, h0)) return;
+            const h = flyRoom(x0, y0, rects, facingIndex(d0) * 4, h0, ceilingAt(x0, y0) + F.FLY_STEP * 2);
+            if (h === h) put = { x: x0, y: y0, d: d0, h, how: "rose" };
+            else {
+                // Ring by ring outward, so the first ring past the best found ends the search.
+                let best = Infinity;
+                for (let radius = 1; radius <= F.SETTLE_REACH && radius * radius < best; radius++) {
+                    for (let dy = -radius; dy <= radius; dy++) {
+                        for (let dx = -radius; dx <= radius; dx++) {
+                            if (Math.max(Math.abs(dx), Math.abs(dy)) !== radius) continue;
+                            const x = x0 + dx, y = y0 + dy;
+                            if (x < 0 || y < 0 || x >= gw || y >= gh) continue;
+                            for (let i = 0; i < 4; i++) {
+                                if (!entry.turns && DIRS[i] !== d0) continue;
+                                const cost = dx * dx + dy * dy + (DIRS[i] === d0 ? 0 : DIRS[i] === 10 - d0 ? F.SETTLE_TURN * 2 : F.SETTLE_TURN);
+                                if (cost >= best) continue;
+                                const room = flyRoom(x, y, rects, i * 4, h0, ceilingAt(x, y));
+                                if (room === room) { best = cost; put = { x, y, d: DIRS[i], h: room, how: "moved" }; }
+                            }
+                        }
+                    }
+                }
+            }
         } finally {
             standingEnd();
         }
+        if (!put) {
+            reportPlaced(fight, unit, x0, y0, x0, y0, "its body does not fit at any height it may fly, and no place within " + F.SETTLE_REACH + " tiles does", "stays", false);
+            return;
+        }
+        if (put.how === "rose") {
+            character._reactorGround = put.h;
+            if (Number.isFinite(character._rrTacFly)) character._rrTacFly = put.h;
+            reportPlaced(fight, unit, x0, y0, x0, y0, "its body did not fit at the height it flew", "rose", false);
+            return;
+        }
+        placeUnit(fight, unit, character, put.x, put.y, put.d, put.h);
+        // The grid's buffers may hold a look from where it was.
+        cache.floodUnit = 0; cache.floodOpen = false; cache.moveUnit = 0;
+        reportPlaced(fight, unit, x0, y0, put.x, put.y, "its body did not fit, nor above where it flew", "moved", false);
     }
 
     /** A unit standing on a cell another unit's body covers, or under what sticks out of one, is put on the nearest free cell. Returns `{ x, y }` when it was moved. */
@@ -2656,6 +2701,22 @@
         return estimate;
     }
 
+    /** Whether an action is shown and first aimed as one for the unit's own side: any that cannot reach the other side, and "One Ally or Enemy", which names the allies first. */
+    function opensOnFriends(action) {
+        return !action.isForOpponent() || action.isForAnyoneFocusFriends();
+    }
+
+    /**
+     * Whom a confused battler's attack may land on besides the other side, as the battle screen has it
+     * (`Game_Action.confusionTarget`): 2 anyone but itself, 3 its own side only; 0 for anyone not confused, for
+     * "attack an enemy" (level 1: its attack lands where it always does) and for anything that is not its attack.
+     */
+    function wildLevel(battler, action) {
+        if (!battler || !battler.isConfused() || !action.isAttack()) return 0;
+        const level = battler.confusionLevel();
+        return level >= 2 ? level : 0;
+    }
+
     /** Whether an action by `unit` lands on `other` at all: the side its Scope aims at, alive or fallen as it asks. */
     function affects(fight, unit, action, other) {
         if (other.gone || other.team === "neutral") return false;
@@ -2663,8 +2724,19 @@
         if (!battler || !fight.character(other)) return false;
         // (Its own: the one that acts, which for a vehicle's action is the vehicle.)
         if (action.isForUser()) return battler === action.subject();
+        // A confused unit's attack lands on whoever its state names, friend or not (`wildLevel`).
+        const wild = wildLevel(action.subject(), action);
+        if (wild) {
+            if (other === unit || other.vehicle || !battler.isAlive()) return false;
+            return other.team === unit.team || (wild === 2 && !(typeof fight.isShielded === "function" && fight.isShielded(other)));
+        }
         const friend = other.team === unit.team, scope = action.item().scope;
         if (scope === 14) return battler.isAlive();
+        // Reactor's scopes past 14, as the battle screen resolves them (Game_Action.makeTargets). All allies but the user:
+        if (scope === 18) return friend && battler.isAlive() && battler !== action.subject();
+        // One of either side, one whole side (which one is settled where the targets are collected) and the random
+        // ones of either side: anyone living, a friend or one of the other side that nothing shields.
+        if (scope >= 15 && scope <= 22) return battler.isAlive() && (friend || !(typeof fight.isShielded === "function" && fight.isShielded(other)));
         // (One kept inside what it rides is behind it: nothing of the other side's lands on it while the vehicle stands.)
         if (action.isForOpponent()) return !friend && battler.isAlive() && !(typeof fight.isShielded === "function" && fight.isShielded(other));
         if (!action.isForFriend() || !friend) return false;
@@ -2703,6 +2775,21 @@
             const character = fight.character(other), own = unit.mount > 0 && other.eventId === unit.mount;
             if (melee && !own && character && Math.abs(G.heightOf(character) - from) > F.MELEE_HEIGHT) continue;
             if (area.shape === "all" || G.inArea(area.shape, area.size, ux, uy, cx, cy, own ? ux : character.x, own ? uy : character.y)) out.push(other);
+        }
+        // "All Allies or All Enemies" lands on one side: the side of whoever stands on the cell aimed at; with nobody
+        // there, the other side when any of it is in the area (the scope opens on the enemies), else the unit's own.
+        if (action.item().scope === 17 && out.length) {
+            let friends = null;
+            for (const other of out) {
+                if (other.vehicle) continue;
+                const character = fight.character(other), f = F.footprint(other);
+                const x0 = (other === unit ? ux : character.x) + f.ox, y0 = (other === unit ? uy : character.y) + f.oy;
+                if (cx >= x0 && cx < x0 + f.w && cy >= y0 && cy < y0 + f.h) { friends = other.team === unit.team; break; }
+            }
+            if (friends === null) friends = !out.some(other => other.team !== unit.team);
+            let kept = 0;
+            for (const other of out) if ((other.team === unit.team) === friends) out[kept++] = other;
+            out.length = kept;
         }
         if (area.shape === "single" && out.length > 1) {
             // A rider and what it rides are two on the cell: the one that was chosen, else the one the battle's rule names.
@@ -2898,6 +2985,22 @@
         return fell;
     };
 
+    // A fallen unit holds no cell, so another may have ended its move where it lies. Raised there, the two
+    // stood on one cell and only the first could be picked with the cursor: it gets up on the nearest free cell.
+    const raiseUnit = Game_Fight.prototype.raise;
+    Game_Fight.prototype.raise = function(unit) {
+        const character = this._tac && unit ? this.character(unit) : null;
+        if (character && this.unitAt(character.x, character.y, unit, G.heightOf(character))) {
+            const spot = this.freeSpotNear(character.x, character.y, 1, G.heightOf(character));
+            if (spot) {
+                Game_CharacterBase.prototype.locate.call(character, spot.x, spot.y);
+                if (unit.eventId && F.standOnLift) F.standOnLift(character);
+                if (this._inside && this._inside[String(unit.id)]) this._inside[String(unit.id)] = [spot.x, spot.y];
+            }
+        }
+        return raiseUnit.call(this, unit);
+    };
+
     const spawnUnit = Game_Fight.prototype.spawn;
     Game_Fight.prototype.spawn = function(options) {
         const unit = spawnUnit.call(this, options);
@@ -3045,6 +3148,9 @@
         switch (act.stage) {
             case "move":
             case "target":
+            // The facing step reads the arrows, W A S D and the pointer as the others do; left out, nothing turned the
+            // unit and nothing ended its turn (the owner, 2026-12-03: Overwatch on the Shuttle's roof, "a soft lock").
+            case "face":
                 F.Input.update(this);
                 break;
             case "command":
@@ -3088,6 +3194,10 @@
                 if (this.updateRun()) return;
                 F.heldItem(character, "aim", null);
                 if (F.feed()) ReactorEvents.emit("fightActionEnd", { unitId: unit.id });
+                // A battle the action decided ends at once, as after a unit that decides for itself: the
+                // player was still asked which way the unit faces, on an empty field.
+                this.checkOutcome();
+                if (this._ending) { this.finishAct(); break; }
                 // The player's unit is turned the way the player chooses before its turn ends (`beginFacing`).
                 if (act.player && this.beginFacing(unit, "action")) break;
                 // At the normal pace the result of a unit's own action is read before the next unit begins.
@@ -3583,6 +3693,9 @@
         const hooks = this._hooks.length;
         this.checkEnterHooks(unit, character);
         if (this._hooks.length > hooks) act.locked = true;
+        // A map event the step set off (a trap, a pickup, a switch plate under the leader) has happened:
+        // the move is no longer taken back, or Undo put the unit back to walk over it and run it again.
+        if (act.stepped && F.anyEventStarting()) act.locked = true;
         if (this._hooks.length || this.isBusy()) return;
         // A unit of the other side keeping watch takes its shot as this one steps into its reach.
         if (act.stepped && this.startReaction(unit, character)) return;
@@ -3601,7 +3714,8 @@
         act.moved = true;
         if (F.feed()) ReactorEvents.emit("fightMoveEnd", { unitId: unit.id, x: character.x, y: character.y });
         // A grapple that took the action: the turn ends where it arrived (the player's unit turned as the player chooses).
-        if (act.spent) { act.plan = null; this.faceNearest(unit); if (!(act.player && this.beginFacing(unit, "action"))) act.stage = "done"; }
+        // (A battle the arrival decided ends at once, as after an action: nobody is asked which way to face on an empty field.)
+        if (act.spent) { act.plan = null; this.checkOutcome(); this.faceNearest(unit); if (this._ending || !(act.player && this.beginFacing(unit, "action"))) act.stage = "done"; }
         else if (act.player) act.stage = "command";
         else this.actOnPlan(unit);
         this.touch();
@@ -3920,7 +4034,7 @@
         const action = new Game_Action(battler);
         if (act.preview.kind === "skill") action.setSkill(item.id); else action.setItem(item.id);
         cache.preview = this.reachCells(unit, action, character.x, character.y, G.heightOf(character));
-        cache.previewFriend = !action.isForOpponent();
+        cache.previewFriend = opensOnFriends(action);
         cache.previewKey = key;
         return cache.preview;
     };
@@ -4524,6 +4638,53 @@
         return blow;
     };
 
+    /**
+     * Counter Attack, asked by the base for each hit before it lands: whether `target` takes this blow of `run`'s
+     * and strikes back instead. As on the battle screen it is rolled for a physical action against one who can
+     * move (`Game_Action.itemCnt`). Here the attacker must also stand beside the target, where the target's own
+     * attack reaches it (its height too), and the target must be able to attack: a shot from afar is never
+     * countered. Nor is a counter itself, a shot from Overwatch (the walk it interrupts goes on), a blow from
+     * the target's own side, or what a unit does through the vehicle it rides.
+     */
+    Game_Fight.prototype.countersBlow = function(run, action, target) {
+        if (!this.isTactical() || run.counter || run.overwatch || run.via || target.vehicle || !action.isPhysical() || !action.isForOpponent()) return false;
+        const subject = this.unit(run.subjectId), from = this.character(subject), own = this.character(target), battler = this.battler(target);
+        if (!subject || subject === target || subject.team === target.team || target.team === "neutral" || !from || !own || !battler) return false;
+        if (!this.isAlive(subject) || !battler.isAlive() || !battler.canAttack()) return false;
+        const tactics = F.tactics(battler, $dataSkills[battler.attackSkillId()]);
+        const near = F.nearestCell(subject, from.x, from.y, own.x, own.y);
+        const distance = F.stepsTo(target, own.x, own.y, near.x, near.y), flying = F.isFlyer(target) || F.isFlyer(subject);
+        if (distance !== 1 || distance < tactics.min || !F.withinReach(tactics, distance, G.heightOf(own), G.heightOf(from), flying)) return false;
+        if (!flying && !F.heightInReach(tactics, G.heightOf(own), G.heightOf(from))) return false;
+        return Math.random() < action.itemCnt(battler);
+    };
+
+    /**
+     * The counters the base's hits drew (`countersBlow`), one for each blow taken: the unit turns to the attacker
+     * and lands its own attack on it at once, through the base's own landing (the number over the attacker, its
+     * fall and the "unit defeated" pages). An attacker felled in the middle of its own turn is no longer alive:
+     * its action and its turn end by themselves on the next frame (`updateRun`, `updateAct`).
+     */
+    Game_Fight.prototype.strikeBack = function(run, units) {
+        const subject = this.unit(run.subjectId);
+        for (const unit of units) {
+            const battler = this.battler(unit), own = this.character(unit), to = this.character(subject);
+            if (!battler || !own || !to || !battler.isAlive() || !this.isAlive(subject)) continue;
+            const action = new Game_Action(battler);
+            action.setAttack();
+            const dx = to.x - own.x, dy = to.y - own.y;
+            if (dx || dy) own.setDirection(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 6 : 4) : (dy > 0 ? 2 : 8));
+            battler.performCounter();
+            this.playMotion(own, "attack");
+            this.playAnimation(action, [subject]);
+            const back = F.makeRun(this, unit, action, [subject]);
+            back.cell = { x: to.x, y: to.y };
+            back.counter = true;
+            this.landHits(back, action, [subject], 1, 1, 1);
+        }
+        this.touch();
+    };
+
     /** After hits land (the base calls this): a fallen party member brought back stands again, and the HUD redraws. */
     Game_Fight.prototype.afterHit = function(run, targets) {
         if (!this._tac) return;
@@ -4659,10 +4820,14 @@
         act.stage = "target";
         this.touch();
         const action = this.pendingAction(), tactics = F.tactics(battler, item);
+        const either = action.isForAnyone(), ownFirst = either && opensOnFriends(action);
         let best = null, bestDistance = Infinity;
         for (const cell of this.rangeCells()) {
             if (!collectTargets(this, unit, action, tactics, character.x, character.y, cell.x, cell.y, scratchTargets).length) continue;
-            const distance = F.stepsTo(unit, character.x, character.y, cell.x, cell.y);
+            let distance = F.stepsTo(unit, character.x, character.y, cell.x, cell.y);
+            // A scope that reaches either side opens on the side it names first: a target of the other side is
+            // only the nearest when there is none of that one.
+            if (either && (scratchTargets[0].team === unit.team) !== ownFirst) distance += 1000;
             if (distance < bestDistance) { best = cell; bestDistance = distance; }
         }
         this.setCursor(best ? best.x : character.x, best ? best.y : character.y, best ? best.h : G.heightOf(character));
@@ -5086,7 +5251,7 @@
         serial: -1, unitId: 0, turn: -1, ready: false, preset: "aggressive", move: 0, count: 0, index: 0,
         x: new Int16Array(AI_CELLS), y: new Int16Array(AI_CELLS), cost: new Float32Array(AI_CELLS), height: new Float32Array(AI_CELLS),
         loss: new Float32Array(AI_CELLS), spent: new Uint8Array(AI_CELLS), mhp: 1,
-        actions: [], foes: [], friends: [], threat: [], front: [], closers: [], shoots: false,
+        actions: [], foes: [], friends: [], threat: [], front: [], closers: [], shoots: false, wild: 0,
         bestScore: -Infinity, bestX: 0, bestY: 0, bestKind: "", bestId: 0, bestCx: 0, bestCy: 0
     };
     // What a cell in an opponent's reach costs the unit, by how it fights.
@@ -5118,7 +5283,20 @@
             }
         }
         if (battler.isEnemy()) {
-            for (const pattern of battler.rrActionPatterns()) if (battler.isActionValid(pattern)) add(pattern.skillId, 0.8 + pattern.rating * 0.04);
+            for (const pattern of battler.rrActionPatterns()) {
+                if (!battler.isActionValid(pattern)) continue;
+                // A row naming an item (Enemy Items) is that item, used from the enemy's own stock, as on the
+                // battle screen: here the row was passed over, and the enemy never drank its potion.
+                const object = battler.rrPatternObject ? battler.rrPatternObject(pattern) : null;
+                if (object && DataManager.isItem(object)) {
+                    if (!battler.canUse(object) || list.some(entry => entry.kind === "item" && entry.id === object.id)) continue;
+                    const action = new Game_Action(battler);
+                    action.setItem(object.id);
+                    list.push({ action, kind: "item", id: object.id, weight: 0.8 + pattern.rating * 0.04, tactics: F.tactics(battler, object) });
+                    continue;
+                }
+                add(pattern.skillId, 0.8 + pattern.rating * 0.04);
+            }
         } else {
             for (const skill of battler.usableSkills()) if (skill.id !== battler.guardSkillId()) add(skill.id, 1);
         }
@@ -5157,6 +5335,17 @@
         ai.move = fight._act.steps;
         ai.mhp = Math.max(1, battler.mhp);
         aiActions(battler, ai.actions, unit.team === "ally" && ai.preset === "support");
+        // Confused (Confusion, Charm, Rage), one of the player's or not: it has its attack and nothing else, it
+        // closes in to use it, and those it may strike are who its state names: 1 the other side, 2 anyone but
+        // itself, 3 its own side. They are its "foes" for everything below.
+        ai.wild = battler.isConfused() ? battler.confusionLevel() : 0;
+        if (ai.wild) {
+            const attack = ai.actions.find(entry => entry.kind === "skill" && entry.id === battler.attackSkillId());
+            ai.actions.length = 0;
+            if (attack) ai.actions.push(attack);
+            ai.preset = "aggressive";
+        }
+        const strikes = other => (ai.wild === 2 ? other !== unit : ai.wild === 3 ? other !== unit && other.team === unit.team : other.team !== unit.team);
         ai.foes.length = 0; ai.friends.length = 0; ai.threat.length = 0;
         // Someone the battle's own events may bring over to this unit's side is left alone while anyone else is there to fight.
         const joins = AI.turncoats(fight);
@@ -5164,7 +5353,7 @@
         for (let pass = 0; pass < 2; pass++) {
             for (const other of pass ? spared || EMPTY : fight._units) {
                 if (other.team === "neutral" || !AI.at(fight, other)) continue;
-                if (other.team === unit.team) { if (other !== unit) ai.friends.push(other); continue; }
+                if (!strikes(other)) { if (other !== unit && other.team === unit.team) ai.friends.push(other); continue; }
                 if (!fight.isAlive(other)) continue;
                 if (!pass && joins && other.eventId && joins.get(other.eventId) === unit.team) { (spared || (spared = [])).push(other); continue; }
                 ai.foes.push(other);
@@ -5202,9 +5391,14 @@
         ai.shoots = ai.actions.some(entry => entry.action.isForOpponent() && entry.tactics.max >= 2);
         fight.ensureFlood(unit, ai.move);
         ai.count = 0; ai.index = 0;
-        const reach = Math.ceil(ai.move);
-        for (let y = character.y - reach; y <= character.y + reach && ai.count < AI_CELLS; y++) {
-            for (let x = character.x - reach; x <= character.x + reach && ai.count < AI_CELLS; x++) {
+        // Every cell the flood reached, not a square of the move's size round the unit: movement points
+        // are a cost, not a distance, and a cheap grapple lands farther away than the unit could walk.
+        const bounds = G.reachedBounds(), reach = Math.ceil(ai.move);
+        const spread = bounds.x1 >= bounds.x0 && bounds.y1 >= bounds.y0;
+        const y0 = spread ? bounds.y0 : character.y - reach, y1 = spread ? bounds.y1 : character.y + reach;
+        const x0 = spread ? bounds.x0 : character.x - reach, x1 = spread ? bounds.x1 : character.x + reach;
+        for (let y = y0; y <= y1 && ai.count < AI_CELLS; y++) {
+            for (let x = x0; x <= x1 && ai.count < AI_CELLS; x++) {
                 const levels = G.reachedAt(x, y, reachedOut);
                 for (let i = 0; i < levels && ai.count < AI_CELLS; i++) {
                     const h = reachedOut[i * 2], cost = reachedOut[i * 2 + 1];
@@ -5245,7 +5439,8 @@
 
     /** What an action is worth on one target, from a cell. */
     function targetValue(fight, unit, entry, target, x, y, height) {
-        const battler = fight.battler(target), friend = target.team === unit.team, action = entry.action;
+        // (Whoever a confused unit's attack lands on is one it means to strike, its own side's or not.)
+        const battler = fight.battler(target), friend = !(ai.wild >= 2) && target.team === unit.team, action = entry.action;
         F._strike = setStrike(fight, action, entry.tactics, unit.team, x, y, height, target);
         try { estimateAction(action, battler); } finally { F._strike = null; }
         const amount = (estimate.min + estimate.max) / 2;
@@ -5267,7 +5462,9 @@
         }
         // What else it changes: a state or a buff by what it does while it lasts (nothing when it is already on, or
         // when the fight is nowhere near the one it is put on), a cure only when there is something to cure.
-        const helps = action.isForFriend() || action.isForUser();
+        // (Reactor's either-side scopes answer yes to both sides: a state or a buff of one is taken as help only
+        // from "One Ally or Enemy", which names the allies first, and as harm from the others.)
+        const helps = action.isForAnyone() || action.isForRandomAny() ? action.isForAnyoneFocusFriends() : action.isForFriend() || action.isForUser();
         const c = AI.at(fight, target);
         if (!c) return 0;
         const tx = target === unit ? x : c.x, ty = target === unit ? y : c.y;
@@ -5280,10 +5477,17 @@
         for (const effect of action.item().effects || []) {
             switch (effect.code) {
                 case 21: {
-                    const id = effect.dataId || battler.deathStateId(), state = $dataStates[id];
-                    if (!state || battler.isStateAffected(id) || (!helps && battler.isStateResist(id))) break;
-                    const chance = helps ? effect.value1 : effect.value1 * battler.stateRate(id) * estimate.hit;
-                    value += (helps ? 9 : state.restriction > 0 ? 34 : 13) * Math.min(1, chance) * engaged;
+                    // State 0 is "Normal Attack": the states the attacker's own attack adds, each at its own
+                    // rate. It was scored as the Death state.
+                    const subject = action.subject();
+                    const ids = effect.dataId ? [effect.dataId] : (subject && subject.attackStates ? subject.attackStates() : []);
+                    for (const id of ids) {
+                        const state = $dataStates[id];
+                        if (!state || battler.isStateAffected(id) || (!helps && battler.isStateResist(id))) continue;
+                        const own = effect.dataId ? 1 : (subject.attackStatesRate ? subject.attackStatesRate(id) : 1);
+                        const chance = helps ? effect.value1 * own : effect.value1 * own * battler.stateRate(id) * estimate.hit;
+                        value += (helps ? 9 : state.restriction > 0 ? 34 : 13) * Math.min(1, chance) * engaged;
+                    }
                     break;
                 }
                 case 22:
@@ -5340,22 +5544,27 @@
             const entry = actions[at];
             const tactics = entry.tactics, shape = tactics.area.shape;
             const fixed = shape === "self" || shape === "all";
-            const pool = fixed ? null : entry.action.isForOpponent() ? ai.foes : ai.friends;
+            const foeward = entry.action.isForOpponent();
+            const pool = fixed ? null : foeward ? ai.foes : ai.friends;
             const near = fixed ? 0 : Math.min(pool.length, AI.POOL);
-            const count = fixed ? 1 : near + (entry.action.isForOpponent() ? 0 : 1);
+            // A scope that reaches both sides (everyone, and Reactor's either-side ones) is tried on the foes, then
+            // on the friends and on the unit's own cell, as a friendly one is; what it is worth on each decides.
+            const more = !fixed && foeward && entry.action.isForFriend() ? Math.min(ai.friends.length, AI.POOL) : 0;
+            const count = fixed ? 1 : near + more + (foeward && !entry.action.isForFriend() ? 0 : 1);
             for (let i = 0; i < count; i++) {
                 let cx = x, cy = y, ch = height;
-                if (!fixed && i < near) {
+                const aimed = fixed ? null : i < near ? pool[i] : i < near + more ? ai.friends[i - near] : null;
+                if (aimed) {
                     // The nearest cell of the target's body, reached from the nearest cell of the unit's own.
-                    const c = AI.at(fight, pool[i]);
+                    const c = AI.at(fight, aimed);
                     if (!c) continue;
-                    const near = F.nearestCell(pool[i], c.x, c.y, x, y);
+                    const near = F.nearestCell(aimed, c.x, c.y, x, y);
                     cx = near.x; cy = near.y; ch = G.heightOf(c);
                 }
                 if (!fixed) {
                     const own = F.nearestCell(unit, x, y, cx, cy), sx = own.x, sy = own.y;
                     const distance = Math.abs(cx - sx) + Math.abs(cy - sy);
-                    if (distance < tactics.min || !F.withinReach(tactics, distance, height, ch, F.isFlyer(unit) || (!fixed && i < near && F.isFlyer(pool[i])))) continue;
+                    if (distance < tactics.min || !F.withinReach(tactics, distance, height, ch, F.isFlyer(unit) || (!!aimed && F.isFlyer(aimed)))) continue;
                     if (tactics.los && distance > 1 && !G.sight(sx, sy, height, cx, cy, ch)) continue;
                 }
                 collectTargets(fight, unit, entry.action, tactics, x, y, cx, cy, scratchTargets);
@@ -5374,6 +5583,21 @@
 
     /** The next think starts over (the field changed under the plan). */
     AI.forget = function() { ai.ready = false; ai.entryCell = -1; ai.entryAt = 0; };
+
+    // A load brings back a battle under the number it was saved with, and a change count that climbs again: what was
+    // worked out here before the load (the aim and turn lists, an enemy's plan, who changed sides) would be taken
+    // for the loaded battle's once the count came back round to it (audit, 2026-12-06). Let go on every load.
+    if (typeof DataManager !== "undefined" && DataManager.extractSaveContents && !DataManager.extractSaveContents.__rrTacticalCaches) {
+        const extract = DataManager.extractSaveContents;
+        DataManager.extractSaveContents = function() {
+            const out = extract.apply(this, arguments);
+            cache.serial = -1; cache.rev = -1; cache.orderRev = -1;
+            turncoats.serial = -1; turncoats.list = null;
+            AI.forget();
+            return out;
+        };
+        DataManager.extractSaveContents.__rrTacticalCaches = true;
+    }
 
     /** With nothing to use from anywhere in reach: the way toward the fight (a healer toward whoever is hurt most). */
     AI.approach = function(fight, unit, character, deadline) {
@@ -5409,7 +5633,7 @@
         for (const goal of goals) {
             const c = AI.at(fight, goal);
             if (!c) continue;
-            const goalHeight = G.heightOf(c), blade = far < 2 && goal.team !== unit.team;
+            const goalHeight = G.heightOf(c), blade = far < 2 && (ai.wild >= 2 || goal.team !== unit.team);
             for (let y = y0; y <= y1; y++) {
                 for (let x = x0; x <= x1; x++) {
                     const base = (y * gw + x) * LEVELS;
@@ -5516,7 +5740,7 @@
         if (steps === null) return null;
         ai.waits = 0;
         ai.ready = false;
-        return { steps, kind: fight.canOverwatch(unit) ? "watch" : "", id: 0, cx: 0, cy: 0 };
+        return { steps, kind: !ai.wild && fight.canOverwatch(unit) ? "watch" : "", id: 0, cx: 0, cy: 0 };
     };
 
     Game_Fight.prototype.updateAi = function(unit, character) {
@@ -7134,6 +7358,9 @@
     Game_Player.prototype.performTransfer = function() {
         const transferring = this.isTransferring();
         const fight = typeof $gameFight !== "undefined" ? $gameFight : null;
+        // The map set up again where the leader stands (a save loaded after the game's data changed): each of the
+        // party goes back to the cell it stood on, not round the leader (audit, 2026-12-06).
+        const reload = transferring && !!this._needsMapReload && this.newMapId() === $gameMap.mapId() && this._newX === this.x && this._newY === this.y;
         // The party leaves the map of a battle kept for its return: whoever of it was walking a way there is
         // solid and at its own pace on the map it goes to.
         if (transferring && fight && fight.isTactical() && fight.isHere() && this.newMapId() !== $gameMap.mapId()) {
@@ -7152,7 +7379,8 @@
             const character = fight.character(unit);
             if (!character) continue;
             if (character !== this) {
-                const spot = fight.freeSpotNear(this.x, this.y, 1);
+                const cell = reload ? fight._inside[String(unit.id)] : null;
+                const spot = cell ? { x: cell[0], y: cell[1] } : fight.freeSpotNear(this.x, this.y, 1);
                 if (spot) Game_CharacterBase.prototype.locate.call(character, spot.x, spot.y);
             }
             fight._inside[String(unit.id)] = [character.x, character.y];
@@ -7420,7 +7648,9 @@
         // whose keys were the stock ones: "those keys don't respond"; with W A S D set to walk they moved the cursor).
         // There they step the cursor, as the arrows do (below).
         const fits = View.live() ? null : { x: $gameMap.width() <= $gameMap.screenTileX(), y: $gameMap.height() <= $gameMap.screenTileY() };
-        const slideX = fits && fits.x ? 0 : (held(F.key("panRight")) ? 1 : 0) - (held(F.key("panLeft")) ? 1 : 0), slideY = fits && fits.y ? 0 : (held(F.key("panUp")) ? 1 : 0) - (held(F.key("panDown")) ? 1 : 0);
+        // The facing step turns the unit on them instead (`updateFace`).
+        const facing = act.stage === "face";
+        const slideX = facing || (fits && fits.x) ? 0 : (held(F.key("panRight")) ? 1 : 0) - (held(F.key("panLeft")) ? 1 : 0), slideY = facing || (fits && fits.y) ? 0 : (held(F.key("panUp")) ? 1 : 0) - (held(F.key("panDown")) ? 1 : 0);
         if (slideX || slideY) {
             const own = fight._tac && fight._tac.view;
             if (View.slide(fight, slideX, slideY, View.SLIDE * (View.active() && own && own.zoom > 1 ? own.zoom : 1))) View.endVisit();
@@ -7508,8 +7738,9 @@
     };
 
     /**
-     * The facing step: the arrows turn the unit (as the view shows the map: up is away), the pointer turns it toward
-     * where it points, OK or a click ends the turn facing so, Cancel goes back (`commandCancel`).
+     * The facing step: the arrows, or the view's keys (W A S D), turn the unit (as the view shows the map: up is
+     * away), held to go on turning; the pointer turns it toward where it points, OK or a click ends the turn facing
+     * so, Cancel goes back (`commandCancel`).
      */
     In.updateFace = function(fight, touch, locked) {
         const turn = d => {
@@ -7522,7 +7753,9 @@
             sound("playBuzzer");
             if (fight.announce) fight.announce(F.term ? F.term("whyNoTurn") : "");
         };
-        turn(Input.isRepeated("down") ? 2 : Input.isRepeated("left") ? 4 : Input.isRepeated("right") ? 6 : Input.isRepeated("up") ? 8 : 0);
+        const again = control => !!control && Input.isRepeated(control);
+        turn(again("down") || again(F.key("panDown")) ? 2 : again("left") || again(F.key("panLeft")) ? 4
+            : again("right") || again(F.key("panRight")) ? 6 : again("up") || again(F.key("panUp")) ? 8 : 0);
         if (touch && !locked) {
             const pressed = touch.isTriggered();
             if (pressed || touch.x !== In._px || touch.y !== In._py) {
@@ -7668,6 +7901,7 @@
 
     /** Every cell to mark and its kind, the strongest winning where two overlap; the cursor last. */
     M.collect = function(fight) {
+        M.facing = null;
         M.count = 0;
         M.wayCount = 0; M.wayCost = 0; M.wayLoss = 0; M.wayLethal = false; M.wayGrapple = false;
         if (!fight || !fight.isTactical() || !fight.isHere() || fight._ending || !fight._act || !fight._act.player) return;
@@ -7686,7 +7920,7 @@
         else if (act.stage === "target") {
             range = fight.rangeCells(); area = fight.areaCells();
             const action = fight.pendingAction();
-            if (action && !action.isForOpponent()) rangeKind = K.friend;
+            if (action && opensOnFriends(action)) rangeKind = K.friend;
         } else if (act.stage === "command" || act.stage === "skill" || act.stage === "item") {
             // The highlighted action's reach, before it is chosen (Game_Fight.previewCells).
             range = fight.previewCells();
@@ -7719,6 +7953,17 @@
             }
         }
         const cursor = fight.cursor();
+        // The command menu: Left and Right turn the unit there (`turnUnit`), so the arrow shows the way it faces
+        // (owner, 2026-12-04: it turned with nothing on the map to say so until Wait asked for the facing).
+        if (act.stage === "command" && act.player) {
+            const unit = fight.unit(act.unitId), character = unit ? fight.character(unit) : null;
+            if (character) {
+                const f = F.footprint(unit), x0 = character.x + f.ox, y0 = character.y + f.oy, x1 = x0 + f.w - 1, y1 = y0 + f.h - 1, d = character.direction();
+                const cx = (x0 + x1 + 1) / 2, cy = (y0 + y1 + 1) / 2, reach = d === 2 || d === 8 ? f.h / 2 + 0.5 : f.w / 2 + 0.5;
+                const step = d === 2 ? [0, 1] : d === 4 ? [-1, 0] : d === 6 ? [1, 0] : [0, -1];
+                M.facing = { x: cx + step[0] * reach, y: cy + step[1] * reach, d, h: G.heightOf(character) };
+            }
+        }
         // The facing step: the row of cells along the side the unit faces, and the unit's own cells.
         if (act.stage === "face" && act.player) {
             const unit = fight.unit(act.unitId), character = unit ? fight.character(unit) : null;
@@ -7730,6 +7975,10 @@
                 for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) mark(x, y, K.cursor);
                 if (d === 2 || d === 8) { const y = d === 2 ? y1 + 1 : y0 - 1; for (let x = x0; x <= x1; x++) mark(x, y, K.area); }
                 else { const x = d === 6 ? x1 + 1 : x0 - 1; for (let y = y0; y <= y1; y++) mark(x, y, K.area); }
+                // The arrow: just past the middle of the side it faces, pointing away from the unit (`drawFacing`).
+                const cx = (x0 + x1 + 1) / 2, cy = (y0 + y1 + 1) / 2, reach = d === 2 || d === 8 ? f.h / 2 + 0.5 : f.w / 2 + 0.5;
+                const step = d === 2 ? [0, 1] : d === 4 ? [-1, 0] : d === 6 ? [1, 0] : [0, -1];
+                M.facing = { x: cx + step[0] * reach, y: cy + step[1] * reach, d, h: G.heightOf(character) };
             }
             return;
         }
@@ -8580,6 +8829,7 @@
             if (M.ghost) M.ghost.visible = !M.hidden;
             if (way.mesh) way.mesh.visible = !M.hidden && M.wayCount > 1;
             if (M.layer) M.layer.visible = !M.hidden && M.deep === false && M.count > 0;
+            if (M.arrow3D) M.arrow3D.visible = !M.hidden && !!M.facing && M.deep === true;
         }
         if (M.hidden) return;
         if (!show && M.rev === -1 && M.spriteset === spriteset) return;
@@ -8593,6 +8843,7 @@
             if (cut.rev !== -1 || live) cut.rev = -2;
             if (live) { M.draw2D(spriteset, 0); M.drawWay2D(spriteset, false); M.draw3D(live); M.drawWay3D(live); }
             else { M.draw3D(null); M.drawWay3D(null); M.draw2D(spriteset, M.count); M.drawWay2D(spriteset, true); }
+            M.drawFacing(spriteset, live);
         }
         if (M.layer && M.layer.visible) {
             M.layer.x = Math.round($gameMap.adjustX(0) * $gameMap.tileWidth());
@@ -8708,6 +8959,78 @@
         mesh.count = M.count;
         mesh.instanceMatrix.needsUpdate = true;
         if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    };
+
+    // The facing step's arrow: a gold triangle with a dark rim on the ground just past the side the unit faces,
+    // pointing the way it will face (the owner, 2026-12-03: "a little triangle emblem facing in the direction").
+    M.ARROW_COLOR = 0xffc840;
+    M.ARROW_RIM = 0x14181f;
+    // Its points in tiles, pointing north (-y on the map): the tip, then the two back corners.
+    M.ARROW_POINTS = [0, -0.4, -0.34, 0.26, 0.34, 0.26];
+
+    /** Where the arrow turns for each facing: radians, clockwise from north as the map lies. */
+    function arrowTurn(d) { return d === 6 ? Math.PI / 2 : d === 2 ? Math.PI : d === 4 ? -Math.PI / 2 : 0; }
+
+    function arrowBitmap() {
+        if (M.arrowBitmap) return M.arrowBitmap;
+        const tw = $gameMap.tileWidth(), th = $gameMap.tileHeight(), bitmap = new Bitmap(tw, th), p = M.ARROW_POINTS;
+        // Row by row, so it needs nothing of the canvas but fillRect: the rim, then the triangle a little inside it.
+        const fill = (grow, color) => {
+            const tipY = (0.5 + p[1] * grow) * th, backY = (0.5 + p[3] * grow) * th, half = p[4] * grow * tw;
+            for (let y = Math.floor(tipY); y < Math.ceil(backY); y++) {
+                const t = (y + 0.5 - tipY) / (backY - tipY), w = Math.max(0, half * t);
+                if (w > 0) bitmap.fillRect(Math.round(tw / 2 - w), y, Math.max(1, Math.round(w * 2)), 1, color);
+            }
+        };
+        fill(1.18, "rgba(20,24,31,0.92)");
+        fill(1, "rgba(255,200,64,1)");
+        M.arrowBitmap = bitmap;
+        return bitmap;
+    }
+
+    /** The arrow where `M.facing` (from `collect`) puts it, on a 3D map or a 2D one; none outside the facing step. */
+    M.drawFacing = function(spriteset, live) {
+        const facing = M.facing, scene = live && live.scene;
+        if (M.arrow3D && (!facing || !scene || M.arrow3D.parent !== (scene.belowGroup && scene.belowGroup()))) M.arrow3D.visible = false;
+        if (M.arrow2D && (!facing || live)) M.arrow2D.visible = false;
+        if (!facing) return;
+        if (scene && typeof THREE !== "undefined" && scene.belowGroup) {
+            if (!M.arrow3D || M.arrowScene !== scene || !M.arrow3D.parent) {
+                const p = M.ARROW_POINTS, shape = grow => {
+                    const geometry = new THREE.BufferGeometry();
+                    geometry.setAttribute("position", new THREE.Float32BufferAttribute([p[0] * grow, 0, p[1] * grow, p[2] * grow, 0, p[3] * grow, p[4] * grow, 0, p[5] * grow], 3));
+                    return geometry;
+                };
+                // Drawn over what stands on its cell (a deck, a roof's edge): it is a pointer, not a thing on the ground.
+                const material = color => new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.95, depthWrite: false, depthTest: false });
+                const group = new THREE.Group(), rim = new THREE.Mesh(shape(1.18), material(M.ARROW_RIM)), body = new THREE.Mesh(shape(1), material(M.ARROW_COLOR));
+                rim.renderOrder = 7; body.renderOrder = 8;
+                body.position.y = 0.002;
+                group.add(rim, body);
+                group.frustumCulled = false;
+                scene.belowGroup().add(group);
+                if (scene._meshes) scene._meshes.push(rim, body);
+                if (scene._materials) scene._materials.push(rim.material, body.material);
+                M.arrow3D = group; M.arrowScene = scene;
+            }
+            // At the unit's own height (a flyer's, one on a deck or a roof), not the ground past its edge, which may lie far below.
+            M.arrow3D.position.set(facing.x, (Number.isFinite(facing.h) ? facing.h : 0) + 0.09, facing.y);
+            // Three's turn about y runs the other way round from the map's clockwise.
+            M.arrow3D.rotation.set(0, -arrowTurn(facing.d), 0);
+            M.arrow3D.visible = !M.hidden;
+            return;
+        }
+        const layer = M.layer;
+        if (!layer || typeof Sprite === "undefined" || typeof Bitmap === "undefined") return;
+        if (!M.arrow2D || M.arrow2D.parent !== layer) {
+            M.arrow2D = new Sprite(arrowBitmap());
+            M.arrow2D.anchor.x = 0.5; M.arrow2D.anchor.y = 0.5;
+            layer.addChild(M.arrow2D);
+        }
+        const tw = $gameMap.tileWidth(), th = $gameMap.tileHeight();
+        M.arrow2D.x = facing.x * tw; M.arrow2D.y = facing.y * th;
+        M.arrow2D.rotation = arrowTurn(facing.d);
+        M.arrow2D.visible = true;
     };
 
     //-------------------------------------------------------------------------

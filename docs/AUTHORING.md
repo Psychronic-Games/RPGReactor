@@ -788,7 +788,6 @@ A room reported `MISS` means the plan has a door into a wall or a stair that lan
 
 ## Limits
 
-- No on-screen label tells the player a vehicle can be ridden.
 - Vehicles cannot be ridden on 3D looping maps or first-person 3D maps (2D looping maps work), and there is no in-game vehicle equipment menu.
 - A neighboring map's events and lights do not run until the party enters it. Events never leave a map by Set Movement Route, and nobody crosses a border during a battle on the map.
 - Through an opening to a map above or below, the other map's placed models and events are not shown, and it is lit by the current map. Nobody changes map that way while an event runs, during a battle on the map, or while riding.

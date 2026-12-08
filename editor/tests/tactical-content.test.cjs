@@ -158,7 +158,7 @@ test('animations, sounds, icons, sequences, models and variants named by the con
     }
     // Every bound model has its file, and the variant it wears is in the model's sidecar.
     const checkSpec = (spec, label) => {
-        assert.ok(fs.existsSync(path.join(demo, '3d', spec.name, 'source', spec.file + spec.ext)), `${label}: ${spec.name}/source/${spec.file}${spec.ext}`);
+        assert.ok(fs.existsSync(path.join(demo, '3d', spec.name, spec.file + spec.ext)), `${label}: ${spec.name}/${spec.file}${spec.ext}`);
         const sidecar = json(path.join(project, '3d', spec.name, 'model.json'));
         assert.ok((sidecar.variants || []).some(v => v.name === spec.variant), `${label}: no variant "${spec.variant}" on ${spec.name}`);
     };

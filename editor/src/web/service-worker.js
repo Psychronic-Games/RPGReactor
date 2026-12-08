@@ -68,11 +68,28 @@ const projectPacks = self.RRPackReader
     ? self.RRPackReader.create(new URL('project/', self.registration.scope).href)
     : null;
 
+/**
+ * The server's copy, checked with the server first (`no-cache`): a browser that had opened an earlier version kept
+ * its old map and database files, and the new version's Shuttle was missing from its game. An unchanged file
+ * answers 304 and is not downloaded again. A page (a navigation) cannot be copied with other settings, so it is
+ * asked for by its address.
+ */
+function fresh(request) {
+    if (request.mode === 'navigate') return fetch(request.url, { cache: 'no-cache', credentials: 'same-origin', redirect: 'follow' });
+    return fetch(request, { cache: 'no-cache' });
+}
+
 self.addEventListener('fetch', event => {
     const method = event.request.method;
     if (method !== 'GET' && !(projectPacks && method === 'HEAD')) return;
-    const relativePath = projectRelativePath(new URL(event.request.url));
-    if (relativePath === null) return;
+    const url = new URL(event.request.url);
+    const relativePath = projectRelativePath(url);
+    if (relativePath === null) {
+        // The editor's own files (the page, its scripts, styles and pictures): the server's current copy.
+        const scope = new URL(self.registration.scope);
+        if (method === 'GET' && url.origin === scope.origin && url.pathname.startsWith(scope.pathname)) event.respondWith(fresh(event.request));
+        return;
+    }
     event.respondWith((async () => {
         try {
             const record = await storedFile(relativePath);
@@ -88,6 +105,6 @@ self.addEventListener('fetch', event => {
                 console.warn('RPG Reactor pack read failed:', relativePath, error);
             }
         }
-        return fetch(event.request);
+        return fresh(event.request);
     })());
 });

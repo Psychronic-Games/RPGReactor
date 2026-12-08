@@ -129,6 +129,9 @@
     const FREE_TILE = new Int32Array(8).fill(-1), FREE_AT = new Float64Array(8);
     let freeNext = 0, tickNo = 0;
     let S_step = 0.75, S_wade = 0.45, S_jump = 0, S_grav = 0.0045, S_wet = false, S_bush = false, S_debug = false;
+    // How far over a flying body's keel the ground may stand before the body is in it: the type's step, and the
+    // default's for a type that climbs none (the airship, the shuttle), which still skims a rise in the ground.
+    let S_skim = 0.75;
     let wX = NaN, wY = NaN, wAlt = NaN, wYaw = NaN, wPitch = NaN, wRoll = NaN, wSteer = NaN, wTravel = NaN, wFoot = NaN;
 
     const finite = Number.isFinite;
@@ -245,6 +248,10 @@
         seenX = seenY = NaN;
         clearX = clearY = NaN;
         wX = NaN;
+        // A state the tick has not met (a new ride, a loaded save): the aim cursor is not the last flight's, nor
+        // the mouse's place, nor what was asked of the body.
+        AIM.x = 0; AIM.y = 0; mouseYaw = NaN; mousePitch = NaN;
+        ASKED.at = NaN; ROOF.at = NaN; MODELS.at = NaN; landAsked = false; downTold = false;
     }
 
     /**
@@ -283,7 +290,9 @@
     function shapeFor(event, type) {
         Drive.axles(event, type, SHAPE);
         const handling = type.handling || DEFAULT_TYPE.handling;
-        S_step = handling.step > 0 ? handling.step : DEFAULT_TYPE.handling.step;
+        // (A step of 0 is a type that climbs none: it was read as the default's 0.75.)
+        S_step = handling.step >= 0 ? handling.step : DEFAULT_TYPE.handling.step;
+        S_skim = S_step > 0 ? S_step : DEFAULT_TYPE.handling.step;
         S_wade = handling.wade >= 0 ? handling.wade : DEFAULT_TYPE.handling.wade;
     }
 
@@ -315,6 +324,30 @@
     }
 
     /** After a transfer the places it is put back on are the one it arrived at: those it remembered are of where it was. */
+    /** The game's updates so far (Graphics.frameCount counts them, several in a frame when the game catches up). */
+    function updateCount() {
+        return typeof root.Graphics !== "undefined" && root.Graphics && Number.isFinite(root.Graphics.frameCount) ? root.Graphics.frameCount : NaN;
+    }
+
+    /** Updates lost at a border crossing made up: at most this many (a crossing that waited longer is a stop, not a pause). */
+    Drive.CROSS_CATCH_UP = 4;
+
+    /**
+     * The ride over a border moved on by the updates it stood through: those after the one it crossed in, this one
+     * too (the ride does not tick in the update its transfer is made in), at its speed, on its heading: a tile is
+     * `v` / 60 an update. (Seen in the game: two lost at each border, half a tile at 16 tiles a second.)
+     */
+    function catchUp(player, event, ride) {
+        const lost = Math.min(Drive.CROSS_CATCH_UP, updateCount() - ride.at);
+        if (!(lost > 0) || !(ride.v > 0) || !Number.isFinite(ride.yaw)) return;
+        const step = ride.v / 60 * lost, dx = Math.sin(ride.yaw) * step, dy = -Math.cos(ride.yaw) * step;
+        for (const who of [player, event]) {
+            if (!who) continue;
+            who._realX += dx; who._realY += dy;
+            who._x = Math.round(who._realX); who._y = Math.round(who._realY);
+        }
+    }
+
     function arrived(player, d) {
         remember(d, player._realX, player._realY, 12);
         clearX = player._realX; clearY = player._realY; clearYaw = d.yaw; clearAlt = d.alt;
@@ -466,7 +499,12 @@
         // (degrees), how fast it comes back level, and the seconds after a roll before it does.
         aimSpan: 22, aimDead: 0.06, rateTime: 0.16, bankMax: 40, levelRate: 2.5, rollHold: 0.5,
         // Tiles past the middle of a gap a flying vehicle arrives in the map over or under.
-        levelPast: 6 };
+        levelPast: 6,
+        // With the controls off (a message, an event, a cutscene): the throttle it eases to (shut: it comes to a
+        // hover, which holds its height at any speed), and what is left of the aim cursor's offset each tick.
+        idle: 0, aimEase: 0.9,
+        // The lowest a craft hangs over ground it may not land on, in tiles.
+        landOver: 0.3 };
     /** The aim cursor, -1 to 1 across and down from the middle of the view: where the mouse steers a flying vehicle. */
     const AIM = Drive.aim = { x: 0, y: 0 };
     /** The cursor's offset as a turn, -1 to 1: nothing in its dead middle, then straight up to full at its edge. */
@@ -502,6 +540,86 @@
         return !!deep && !!type && type.medium === "air" && flightOf(type).free && Drive.scheme() === "third";
     };
 
+    // A flying body's half length (along its nose) and half width, in tiles: its model's collision outline, the one
+    // a Tactical battle measures its cells by, its length along its model's front. The axles (a wheeled vehicle's) where
+    // it has none; a craft with no wheels had the stock 3.4 tiles by 0.9 (the Shuttle is fifteen by nine).
+    // (Made once, here above the tick's path, which creates nothing; `bodyOf` fills it.)
+    const BODY = { length: 0, width: 0 };
+    // The last question asked of a flying body and its answer (`bodyInside`), and the tick it was asked on: a
+    // craft that hangs where it was, on the same heading and at the same height, is not measured again.
+    const ASKED = { data: null, x: NaN, z: NaN, hx: NaN, hz: NaN, keel: NaN, whole: false, length: 0, width: 0, n: 0, at: NaN };
+    // The lowest thing over a flying body (`bodyRoof`), from the height it was asked at, kept the same way.
+    const ROOF = { data: null, x: NaN, z: NaN, hx: NaN, hz: NaN, from: NaN, roof: Infinity, length: 0, width: 0, at: NaN };
+    /** Ticks an answer about a flying body is kept while nothing of the question changes (a door, a piece an event moves). */
+    const BODY_KEEP = 20;
+    // The event whose body is being asked about (`bodyOf`): the craft itself, never in its own way.
+    let bodyEvent = null;
+    // The solid models near a flying craft (`modelsNear`): placed props (trees, rocks, statues) and events that
+    // stand as a model or have a typed size, each one the tiles of its body (`Reactor3D.eventBody`, what a walker
+    // is stopped by) from its base to its top. Listed about where the craft was (`x`, `z`) out to its `reach` and
+    // MODELS_MARGIN tiles more, and listed again when it has gone further than that, every MODELS_KEEP ticks,
+    // and when one of them has moved, changed page or gone. Each takes M_STRIDE numbers of `M_box`: its
+    // rectangle's first tile and size, its base and top, and its event's tile and page as they were read.
+    const MODELS = { events: null, data: null, own: null, x: NaN, z: NaN, reach: 0, at: NaN, n: 0 };
+    const M_STRIDE = 9, M_event = [], M_cells = [];
+    let M_box = new Float64Array(32 * M_STRIDE);
+    const MODELS_KEEP = 30, MODELS_MARGIN = 6;
+    // A flying body's four corners, and the two rings it is cut to a tile's square in (`tileShare`).
+    const M_rect = new Float64Array(8), M_ringA = new Float64Array(20), M_ringB = new Float64Array(20);
+    function modelsNear(R, data, map, cx, cz, reach) {
+        const M = MODELS, events = map._events;
+        for (let i = 0; i < M.n; i++) { M_event[i] = null; M_cells[i] = null; }
+        M.events = events; M.data = data; M.own = bodyEvent; M.x = cx; M.z = cz; M.reach = reach; M.at = tickNo; M.n = 0;
+        if (typeof R.eventBody !== "function") return;
+        // Where there is no ground (space, a sky map) what a craft meets are the rocks' own spheres, which push it
+        // out and hurt it (reactor_vehicles_combat.js): the tile bodies of those props would stop it short of them.
+        const r3d = data && data.reactor3d;
+        if (r3d && (r3d.space === true || r3d.noGround === true)) return;
+        const span = reach + MODELS_MARGIN + 1;
+        for (let i = 1; i < events.length; i++) {
+            const e = events[i];
+            // What a walker passes is passed: walk-through props, erased events, what is under or over the characters.
+            if (!e || e === bodyEvent || e._erased || e._through || e.isThrough() || !e.isNormalPriority()) continue;
+            // Nor someone who walks about (a townsperson with a model): only what stands where it was put blocks a
+            // craft, or landing in a town would be refused by whoever happened to pass under the hull.
+            if (e._moveType > 0 && !(e._rrVehicle > 0)) continue;
+            // Nor a prop whose model names its own colliders (a rock in space): the craft meets those spheres,
+            // which push it out and hurt it (reactor_vehicles_combat.js); its tile body would stop it short of them.
+            const made = e._eventId >= 10000 && typeof e.event === "function" ? e.event() : null, prop = made ? made.reactorProp : null;
+            const json = prop && R._sidecarJson ? R._sidecarJson[prop.name] : null;
+            if (json && json.colliders && json.colliders.length) continue;
+            // (An event's reach is kept beside it once its body has been asked for: far ones cost two comparisons.)
+            if (!e._reactorBody) R.eventBody(e);
+            const far = span + (e._reactorBody ? e._reactorBody.far : 0);
+            const dx = e._x + 0.5 - cx, dz = e._y + 0.5 - cz;
+            if (dx > far || dx < -far || dz > far || dz < -far) continue;
+            // A model, or a typed size: an event drawn from a sheet on its one tile is nothing a craft flies into.
+            // A prop whose model failed to load has no body (`BODY_NONE`: no tiles).
+            const shape = R.eventBody(e);
+            if (!shape || shape.count < 1 || !(shape.model || shape.count > 1)) continue;
+            if (R.eventIsFallen && R.eventIsFallen(e)) continue;
+            // Its base as the height rule for walkers has it (`charactersOverlapVertically`): its own altitude,
+            // and at least the ground of its tile and its lift.
+            const lift = e._reactorLift || 0;
+            let base = R.characterFeet ? R.characterFeet(e) : lift;
+            const under = R.groundHeightAt ? R.groundHeightAt(data, e._x + 0.5, e._y + 0.5, base) : 0;
+            if (finite(under) && under + lift > base) base = under + lift;
+            const tall = R.characterHeightTiles ? R.characterHeightTiles(e) : 1.5;
+            if ((M.n + 1) * M_STRIDE > M_box.length) { const more = new Float64Array(M_box.length * 2); more.set(M_box); M_box = more; }
+            const o = M.n * M_STRIDE;
+            M_box[o] = e._x + shape.ox; M_box[o + 1] = e._y + shape.oy; M_box[o + 2] = shape.w; M_box[o + 3] = shape.h;
+            M_box[o + 4] = base; M_box[o + 5] = base + tall; M_box[o + 6] = e._x; M_box[o + 7] = e._y; M_box[o + 8] = e._pageIndex;
+            M_event[M.n] = e; M_cells[M.n] = shape.cells;
+            M.n++;
+        }
+    }
+    /** How many solid models the last question about a flying body was measured against (for a tool or a test). */
+    Drive.modelsNear = function() { return MODELS.n; };
+    // A press to get off in the air has been answered (it may land here, or not); a refused descent has been said.
+    let landAsked = false, downTold = false;
+    /** A landing was refused for want of a place to rest: the world's file says so (the buzzer, the word) and puts it back to 0. */
+    Drive.noLanding = 0;
+
     //-------------------------------------------------------------------------
     // The tick's path. Nothing from here to the end of `Drive.tick` creates an object.
 
@@ -515,6 +633,9 @@
     function tilesPass(ax, ay, bx, by) {
         const map = root.$gameMap;
         if (!map || typeof map.isPassable !== "function") return true;
+        // A cell past the map's edge has no tiles to ask (an open border: the ride goes on into the next
+        // map): the passage read there was of other cells of this map, and refused the crossing at some rows.
+        if (typeof map.isValid === "function" && (!map.isValid(ax, ay) || !map.isValid(bx, by))) return true;
         const horz = bx > ax ? 6 : bx < ax ? 4 : 0, vert = by > ay ? 2 : by < ay ? 8 : 0;
         if (horz && vert) {
             return (map.isPassable(ax, ay, vert) && map.isPassable(ax, by, 10 - vert) && map.isPassable(ax, by, horz) && map.isPassable(bx, by, 10 - horz))
@@ -1016,11 +1137,26 @@
         if (!controls || d.leave) { USED.brake=d.v>0?1:0; d.rest=0; }
         ENV.air=false; ENV.water=false; ENV.flooded=false; ENV.slope=1; ENV.pitch=0; ENV.alone=false;
         V.step(d,USED,type,ENV,DT);
+        const yaw0=d.yaw;
         d.yaw=turnOf(d.yaw+d.turn); last.turned=d.turn;
         let x=player._realX, y=player._realY;
+        // (Not a flyer: Ctrl, the playtest's walk-through key, is the key that brings a craft down.)
+        const debug=controls && type.medium !== "air" && player.isDebugThrough && player.isDebugThrough();
+        // A flying body is its whole rectangle, as in free flight (`bodyInside`), at the height it is at: a turn
+        // or a move that takes more of it into what is built is refused, in the air and lowered to the ground.
+        // (Its middle alone was asked, and nothing once it was down: a long airship flew its sides through
+        // houses, and driven at one on the ground it was put on the roof.) Measured only when it turns or moves.
+        const flying=!!deep && type.medium === "air" && !!R.groundHeightAt;
+        let inside0=-1;
+        if (flying) {
+            shapeFor(event,type); bodyOf(R,event);
+            if (!debug && d.turn !== 0) {
+                inside0=bodyInside(R,data,x+0.5,y+0.5,Math.sin(yaw0),-Math.cos(yaw0),d.alt,false);
+                if (bodyInside(R,data,x+0.5,y+0.5,Math.sin(d.yaw),-Math.cos(d.yaw),d.alt,false) > inside0) { d.yaw=yaw0; last.turned=0; }
+            }
+        }
         const parts=Math.max(1,Math.ceil(Math.abs(d.go)/0.2));
         const sx=Math.sin(d.yaw)*d.go/parts, sy=-Math.cos(d.yaw)*d.go/parts;
-        const debug=controls && player.isDebugThrough && player.isDebugThrough();
         // Where the map does not loop, its middle stays on the map's own tiles.
         const maxX=map.isLoopHorizontal() ? Infinity : map.width()-1, maxY=map.isLoopVertical() ? Infinity : map.height()-1;
         let shaped=false;
@@ -1052,6 +1188,10 @@
             }
             const alt=surfaceHeight(R,data,type,nx,ny,d.alt,deep);
             if (ok && deep && type.medium === "air" && R.groundHeightAt && d.air && alt-type.flight.height >= d.alt-0.02 && d.v !== 0) ok=false;
+            if (ok && flying && !debug) {
+                if (inside0 < 0) inside0=bodyInside(R,data,player._realX+0.5,player._realY+0.5,Math.sin(yaw0),-Math.cos(yaw0),d.alt,false);
+                if (bodyInside(R,data,nx+0.5,ny+0.5,Math.sin(d.yaw),-Math.cos(d.yaw),d.alt,false) > inside0) ok=false;
+            }
             if (!ok && !debug) {
                 // Driven into somebody: their touch trigger, once per contact.
                 if (met && (tx!==touchX || ty!==touchY)) { touchX=tx; touchY=ty; player.checkEventTriggerTouch(tx,ty); }
@@ -1069,14 +1209,44 @@
         const surface=surfaceHeight(R,data,type,x,y,d.alt,deep);
         const ground=deep && R.groundHeightAt ? R.groundHeightAt(data,x+0.5,y+0.5,d.alt) : 0;
         if (type.medium === "air" && deep) {
+            const cx=x+0.5, cz=y+0.5, hx=Math.sin(d.yaw), hz=-Math.cos(d.yaw);
             // The height over the ground is the type's until Jump (or RB) raises it or Ctrl, C (or LB) lowers it, up to the ceiling.
             if (controls && !d.leave) {
-                const climb=flightOf(type).climb*DT, input=root.Input, held=R.Camera ? R.Camera.held : null;
-                if (input && (input.isPressed("jump") || padButton(5))) d.fh=Math.min(flightOf(type).ceiling,d.fh+climb);
-                if (input && ((held && held.has("descend")) || input.isPressed("control") || padButton(4))) d.fh=Math.max(0,d.fh-climb);
+                const fl=flightOf(type), climb=fl.climb*DT, input=root.Input, held=R.Camera ? R.Camera.held : null, P=physics();
+                if (input && (input.isPressed("jump") || padButton(5))) {
+                    const up=Math.min(fl.ceiling,d.fh+climb);
+                    // Not up through what is built over it (a bridge, a roof): its top stays under that.
+                    if (debug || !flying || !P || !P.ceilingAbove || ground+up+SHAPE.height <= bodyRoof(P,data,cx,cz,hx,hz,d.alt)) d.fh=up;
+                }
+                if (input && ((held && held.has("descend")) || input.isPressed("control") || padButton(4))) {
+                    let down=Math.max(0,d.fh-climb), refused=false;
+                    // Flown down by hand it lands where a press to get off would land it (`mayLand`): the airship
+                    // kind hangs just over a tile it may not land on, and no craft comes down into what its body
+                    // would then be in (a hut under its belly). Said once for each press of the key.
+                    if (flying && !debug && d.fh > 0.02) {
+                        const least=Drive.FLY.landOver;
+                        if (type.kind === "airship" && down < least && !mayLand(R,data,map,type,player._x,player._y,cx,cz,hx,hz,ground,d.alt)) {
+                            down=d.fh < least ? d.fh : least; refused=down >= d.fh;
+                        } else {
+                            const now=bodyInside(R,data,cx,cz,hx,hz,ground+d.fh,true);
+                            if (bodyInside(R,data,cx,cz,hx,hz,ground+down,true) > now) { down=d.fh; refused=true; }
+                        }
+                    }
+                    d.fh=down;
+                    if (refused && !downTold) { downTold=true; Drive.noLanding=1; }
+                } else downTold=false;
             }
-            if (d.leave && Math.abs(d.v) < ReactorVehicles.SLOW && map.isAirshipLandOk(player._x,player._y)) d.alt=Math.max(ground,d.alt-0.12);
-            else if (!d.leave) d.alt=ground+d.fh;
+            if (d.leave) {
+                // Getting off: once it is slow it comes down, where it may land; where it may not, the press is
+                // let go and the player is told (it hung there in silence until the press ran out).
+                if (Math.abs(d.v) < ReactorVehicles.SLOW) {
+                    if (d.alt > ground+0.02 && !landAsked) {
+                        landAsked=true;
+                        if (!mayLand(R,data,map,type,player._x,player._y,cx,cz,hx,hz,ground,d.alt)) noLanding(d);
+                    }
+                    if (d.leave) d.alt=Math.max(ground,d.alt-0.12);
+                }
+            } else { d.alt=ground+d.fh; landAsked=false; }
             d.gf=d.gr=d.gm=ground; d.air=d.alt>ground+0.02?1:0;
         } else { d.alt=d.gf=d.gr=d.gm=surface; d.air=0; }
         d.vz=0; d.pitch=0; d.tilt=0; d.roll=0; d.fly=0; event._rrFlyLift=0; foot(d,type); write(player,event,d);
@@ -1169,6 +1339,219 @@
         return FIN;
     }
 
+    /**
+     * How many points of a flying body's outline are inside what is built: its rectangle (the axles' length and
+     * twice their radius across) about (cx, cz) heading (hx, hz), points no more than BODY_GAP apart along each
+     * side and end, each one inside where the ground there stands over a step above its keel at `keel`. The
+     * middle alone was asked before: a shuttle fifteen tiles long flew its nose and its sides through houses and
+     * a fountain (the owner, 2026-12-03). With `whole`, the points inside the outline too, on the same spacing:
+     * asked where it comes down, so it does not set down over a hut or a fountain smaller than itself. (What it
+     * flies level into comes in through its outline.) The same question as the last one is not measured again
+     * (`ASKED`): a craft that hovers where it was costs nothing, and one that moves is measured once a step.
+     */
+    function bodyInside(R, data, cx, cz, hx, hz, keel, whole) {
+        const A = ASKED;
+        if (A.data === data && A.whole === whole && tickNo - A.at < BODY_KEEP && A.length === BODY.length && A.width === BODY.width
+            && same(A.x, cx) && same(A.z, cz) && same(A.hx, hx) && same(A.hz, hz) && same(A.keel, keel)) return A.n;
+        const front = BODY.length > 0 ? BODY.length : SHAPE.front + SHAPE.radius, rear = BODY.length > 0 ? BODY.length : SHAPE.rear + SHAPE.radius;
+        const r = BODY.width > 0 ? BODY.width : SHAPE.radius, top = keel + S_skim;
+        const along = Math.max(1, Math.ceil((front + rear) / BODY_GAP)), across = Math.max(1, Math.ceil(2 * r / BODY_GAP));
+        // (No closure: nothing on the tick's path creates an object.)
+        let n = 0;
+        const count = along + 1 + across - 1;
+        for (let k = 0; k < count; k++) {
+            for (let side = 0; side < 2; side++) {
+                let t, u;
+                if (k <= along) { t = -rear + (front + rear) * k / along; u = side ? r : -r; }
+                else { const j = k - along; u = -r + 2 * r * j / across; t = side ? front : -rear; }
+                if (R.groundHeightAt(data, cx + hx * t - hz * u, cz + hz * t + hx * u, keel) > top) n++;
+            }
+        }
+        if (whole) {
+            for (let k = 1; k < along; k++) {
+                const t = -rear + (front + rear) * k / along;
+                for (let j = 1; j < across; j++) {
+                    const u = -r + 2 * r * j / across;
+                    if (R.groundHeightAt(data, cx + hx * t - hz * u, cz + hz * t + hx * u, keel) > top) n++;
+                }
+            }
+        }
+        n += modelsInside(R, data, cx, cz, hx, hz, front, rear, r, keel);
+        A.data = data; A.whole = whole; A.x = cx; A.z = cz; A.hx = hx; A.hz = hz; A.keel = keel; A.length = BODY.length; A.width = BODY.width;
+        A.n = n; A.at = tickNo;
+        return n;
+    }
+    /**
+     * How much of the same rectangle lies on solid models' bodies, with its keel at `keel`, in tiles of area: a
+     * placed tree, rock or statue and an event that stands as a model are in a craft's way as a building is (the
+     * Shuttle came down into the trunk of a tree in North Haven: the owner, 2026-12-04). A model counts from a
+     * step over the keel (as the ground does) up to its top, so a craft flies over one it clears and hovers over
+     * small things; its base counts against the craft's own top. The whole rectangle against each tile's square,
+     * exactly (no points to slip between), for the few models near (`modelsNear`). Added to the points in the
+     * ground, so the one rule holds: a move that puts no more of it inside than is now is never refused, and a
+     * craft that is in a tree (an old save, an event's doing) flies out. The area, not a count of tiles: a
+     * rectangle wholly inside a wide body lies on three columns of tiles or four as it moves, and on the same
+     * area throughout.
+     */
+    function modelsInside(R, data, cx, cz, hx, hz, front, rear, r, keel) {
+        const map = root.$gameMap, M = MODELS;
+        if (!map || !map._events) return 0;
+        const half = (front + rear) / 2, off = (front - rear) / 2, mx = cx + hx * off, mz = cz + hz * off;
+        const reach = half + r + (off < 0 ? -off : off);
+        const gx = cx - M.x, gz = cz - M.z;
+        let stale = !(tickNo - M.at < MODELS_KEEP) || M.data !== data || M.events !== map._events || M.own !== bodyEvent || reach > M.reach
+            || gx > MODELS_MARGIN || gx < -MODELS_MARGIN || gz > MODELS_MARGIN || gz < -MODELS_MARGIN;
+        const ax = hx < 0 ? -hx : hx, az = hz < 0 ? -hz : hz;
+        // Half the rectangle's own box along the map's axes, and half a tile's square along the rectangle's.
+        const ex = ax * half + az * r, ez = az * half + ax * r, tile = (ax + az) / 2, top = keel + S_skim, head = keel + SHAPE.height;
+        const Q = M_rect;
+        Q[0] = mx + hx * half - hz * r; Q[1] = mz + hz * half + hx * r; Q[2] = mx + hx * half + hz * r; Q[3] = mz + hz * half - hx * r;
+        Q[4] = mx - hx * half + hz * r; Q[5] = mz - hz * half - hx * r; Q[6] = mx - hx * half - hz * r; Q[7] = mz - hz * half + hx * r;
+        let n = 0;
+        for (let pass = 0; pass < 2; pass++) {
+            if (stale) modelsNear(R, data, map, cx, cz, reach);
+            stale = false; n = 0;
+            const B = M_box;
+            for (let k = 0; k < M.n; k++) {
+                const o = k * M_STRIDE, e = M_event[k];
+                // One of them has moved, changed page or gone since they were listed: listed again, once.
+                if (e._x !== B[o + 6] || e._y !== B[o + 7] || e._erased || e._through || e._pageIndex !== B[o + 8]) { stale = true; break; }
+                if (!(B[o + 5] > top && B[o + 4] < head)) continue;
+                const x0 = B[o], z0 = B[o + 1], w = B[o + 2], h = B[o + 3];
+                // Its tiles under the rectangle's own box, and of those the ones the rectangle itself is on.
+                let i0 = Math.floor(mx - ex - x0), i1 = Math.floor(mx + ex - x0), j0 = Math.floor(mz - ez - z0), j1 = Math.floor(mz + ez - z0);
+                if (i0 < 0) i0 = 0;
+                if (j0 < 0) j0 = 0;
+                if (i1 > w - 1) i1 = w - 1;
+                if (j1 > h - 1) j1 = h - 1;
+                const cells = M_cells[k];
+                for (let j = j0; j <= j1; j++) {
+                    for (let i = i0; i <= i1; i++) {
+                        if (cells !== null && cells[j * w + i] !== 1) continue;
+                        const dx = x0 + i + 0.5 - mx, dz = z0 + j + 0.5 - mz;
+                        const t = dx * hx + dz * hz, u = dz * hx - dx * hz;
+                        // Apart (touching is not inside: a craft set down beside a trunk is not in it); the
+                        // tile wholly under the rectangle; else the part of it that is.
+                        if (!(dx < ex + 0.5 && -dx < ex + 0.5 && dz < ez + 0.5 && -dz < ez + 0.5
+                            && t < half + tile && -t < half + tile && u < r + tile && -u < r + tile)) continue;
+                        if (t <= half - tile && -t <= half - tile && u <= r - tile && -u <= r - tile) n += 1;
+                        else n += tileShare(x0 + i, z0 + j);
+                    }
+                }
+            }
+            // (To a thousandth of a tile: the same place asked twice is the same answer to the last digit.)
+            if (!stale) return Math.round(n * 1024) / 1024;
+        }
+        return 0;
+    }
+    /** The area of tile (x, z)'s square under the rectangle of `M_rect`: the rectangle cut to the square's four sides. */
+    function tileShare(x, z) {
+        let n = cutRing(M_rect, 4, M_ringA, 0, x, 1);
+        n = cutRing(M_ringA, n, M_ringB, 0, x + 1, -1);
+        n = cutRing(M_ringB, n, M_ringA, 1, z, 1);
+        n = cutRing(M_ringA, n, M_ringB, 1, z + 1, -1);
+        let twice = 0;
+        for (let i = 0; i < n; i++) {
+            const j = i + 1 === n ? 0 : i + 1;
+            twice += M_ringB[i * 2] * M_ringB[j * 2 + 1] - M_ringB[j * 2] * M_ringB[i * 2 + 1];
+        }
+        return (twice < 0 ? -twice : twice) / 2;
+    }
+    /** The ring of `count` corners in `from` cut to one side of a line (x, or z with `axis` 1, at `bound`; `sign` 1 keeps what is past it), into `to`: how many corners are left. */
+    function cutRing(from, count, to, axis, bound, sign) {
+        let m = 0;
+        for (let i = 0; i < count; i++) {
+            const j = i + 1 === count ? 0 : i + 1;
+            const px = from[i * 2], pz = from[i * 2 + 1], qx = from[j * 2], qz = from[j * 2 + 1];
+            const a = sign * ((axis ? pz : px) - bound), b = sign * ((axis ? qz : qx) - bound);
+            if (a >= 0) { to[m * 2] = px; to[m * 2 + 1] = pz; m++; }
+            if ((a > 0 && b < 0) || (a < 0 && b > 0)) {
+                const k = a / (a - b);
+                to[m * 2] = px + (qx - px) * k; to[m * 2 + 1] = pz + (qz - pz) * k; m++;
+            }
+        }
+        return m;
+    }
+    /** Two numbers of a question about the body that are the same one (a heading made unit again differs in its last digits). */
+    function same(a, b) {
+        const gap = a - b;
+        return gap < 1e-9 && gap > -1e-9;
+    }
+    /**
+     * The underside of the lowest thing built over a flying body whose keel is at `alt`: over each cell under its
+     * rectangle (its points as `bodyInside` lays them, the inside too), what the physics answers a jump that asks
+     * for headroom (`ceilingAbove`). Infinity under the sky. Kept while it hangs under the same thing.
+     */
+    function bodyRoof(P, data, cx, cz, hx, hz, alt) {
+        const K = ROOF;
+        if (K.data === data && tickNo - K.at < BODY_KEEP && K.length === BODY.length && K.width === BODY.width && alt >= K.from && alt < K.roof - 1e-4
+            && same(K.x, cx) && same(K.z, cz) && same(K.hx, hx) && same(K.hz, hz)) return K.roof;
+        const front = BODY.length > 0 ? BODY.length : SHAPE.front + SHAPE.radius, rear = BODY.length > 0 ? BODY.length : SHAPE.rear + SHAPE.radius;
+        const r = BODY.width > 0 ? BODY.width : SHAPE.radius, w = data.width, h = data.height;
+        const along = Math.max(1, Math.ceil((front + rear) / BODY_GAP)), across = Math.max(1, Math.ceil(2 * r / BODY_GAP));
+        let roof = Infinity, lastX = -1, lastZ = -1;
+        for (let k = 0; k <= along; k++) {
+            const t = -rear + (front + rear) * k / along;
+            for (let j = 0; j <= across; j++) {
+                const u = -r + 2 * r * j / across;
+                const x = Math.floor(cx + hx * t - hz * u), z = Math.floor(cz + hz * t + hx * u);
+                if ((x === lastX && z === lastZ) || x < 0 || z < 0 || x >= w || z >= h) continue;
+                lastX = x; lastZ = z;
+                const under = P.ceilingAbove(data, x, z, alt);
+                if (under < roof) roof = under;
+            }
+        }
+        K.data = data; K.x = cx; K.z = cz; K.hx = hx; K.hz = hz; K.from = alt; K.roof = roof; K.length = BODY.length; K.width = BODY.width; K.at = tickNo;
+        return roof;
+    }
+    /**
+     * Whether a flying craft, its middle over tile (x, y) at world (cx, cz) heading (hx, hz) with its keel at
+     * `alt`, may come down onto the ground under its middle (`ground`): one rule for a press to get off and for
+     * a craft flown down by hand. A craft lands where its whole body can rest: no more of it inside what stands
+     * there than is now. The airship kind is RPG Maker's airship in a body of its own and keeps RPG Maker's
+     * rule: the tiles whose own flag lets an airship land.
+     */
+    function mayLand(R, data, map, type, x, y, cx, cz, hx, hz, ground, alt) {
+        if (type.kind === "airship") return typeof map.isAirshipLandOk !== "function" || map.isAirshipLandOk(x, y);
+        if (!R.groundHeightAt) return true;
+        const now = bodyInside(R, data, cx, cz, hx, hz, alt, true);
+        return bodyInside(R, data, cx, cz, hx, hz, ground, true) <= now;
+    }
+    /** A landing refused: a kept press to get off is let go, and the player is told once (`Drive.noLanding`, read by the world's file). */
+    function noLanding(d) {
+        if (d.leave && d.leave !== "transfer") d.leave = "";
+        Drive.noLanding = 1;
+    }
+    /** The most a flying body's outline points are apart, in tiles: less than the narrowest thing it should not pass through. */
+    const BODY_GAP = 0.9;
+    function bodyOf(R, event) {
+        bodyEvent = event;
+        if (event._rrBodyL === undefined) {
+            event._rrBodyL = event._rrBodyW = 0;
+            let spec = null, shape = null, arrived = false;
+            try {
+                spec = R.characterModelSpec ? R.characterModelSpec(event) : null;
+                const entry = spec && R._glbCache && R.collisionKeysFor ? R._glbCache[R.collisionKeysFor(spec).model] : null;
+                arrived = !!(entry && entry.template);
+                // The mesh's own outline where it has one, else its box (`collision: "box"`): the rectangle unturned.
+                shape = arrived && R.eventModelFootprint ? R.eventModelFootprint(event, spec, 0) : null;
+            } catch (error) { shape = null; }
+            if (shape && shape.rawX > 0 && shape.rawZ > 0) {
+                const pad = R.COLLISION_BODY_RADIUS > 0 ? R.COLLISION_BODY_RADIUS : 0;
+                const a = Math.max(0.3, shape.rawX - pad), b = Math.max(0.3, shape.rawZ - pad);
+                // Its length is along its model's front, as boarding and its drawn length take it (the mark on
+                // the model, or the model file's own): a craft wider than long met things a quarter turn round.
+                // With no front marked, its longer side.
+                const mark = spec && spec.faces ? spec.faces.front : null;
+                const fx = mark && finite(mark[0]) ? Math.abs(mark[0]) : 0, fz = mark && finite(mark[2]) ? Math.abs(mark[2]) : 0;
+                const lengthways = fx > 1e-6 || fz > 1e-6 ? fx > fz : a > b;
+                event._rrBodyL = lengthways ? a : b; event._rrBodyW = lengthways ? b : a;
+            } else if (spec && !arrived) event._rrBodyL = undefined; // its model has not arrived: asked again next tick
+        }
+        BODY.length = event._rrBodyL > 0 ? event._rrBodyL : 0;
+        BODY.width = event._rrBodyW > 0 ? event._rrBodyW : 0;
+    }
+
     function flightTick(player, event, d, type, R, data, V, sceneActive) {
         const map = root.$gameMap, last = Drive.last, F = feel(), FLY = Drive.FLY, fl = flightOf(type);
         if (d.leave === "transfer") { d.v = 0; return; }
@@ -1177,6 +1560,7 @@
         // A move route's tile steps, and the first tick of a flight, start from the attitude and height as they are.
         if (d.grid) { d.fh = Math.max(0, d.alt - ground0); surfaceTick(player, event, d, type, R, data, V, sceneActive, true); return; }
         shapeFor(event, type);
+        bodyOf(R, event);
         if (!d.fly) {
             attitudeAxes(d); squareAxes(d); d.fly = 1;
             if (!finite(d.alt)) d.alt = ground0;
@@ -1184,6 +1568,10 @@
             mouseYaw = NaN; mousePitch = NaN; AIM.x = 0; AIM.y = 0; d.wp = 0; d.wy = 0; d.wr = 0; d.rollHold = 0;
         }
         USED.gas = USED.brake = USED.steer = 0; USED.jump = false; USED.analog = false;
+        // Its attitude as the tick finds it, and how much of its body is inside what is built: a turn or a move that
+        // takes more of it in is refused (below); one that takes as much or less, to get out, never is.
+        const f0x = d.fx, f0y = d.fy, f0z = d.fz, u0x = d.ux, u0y = d.uy, u0z = d.uz;
+        const h0n = Math.hypot(d.fx, d.fz), h0x = h0n > 1e-6 ? d.fx / h0n : Math.sin(d.yaw), h0z = h0n > 1e-6 ? d.fz / h0n : -Math.cos(d.yaw);
         const controls = !!sceneActive && player.canMove();
         let pitchIn = 0, rollIn = 0, thrIn = 0, yawIn = 0, riseIn = 0, aimYaw = 0, aimPitch = 0;
         // A map set in space (`reactor3d.space`): no gravity, no ground to meet, no ceiling.
@@ -1207,17 +1595,30 @@
             last.controls = 1;
         }
         if (!controls || d.leave) { aimYaw = 0; aimPitch = 0; }
+        // The player is away from the controls, with no press to get off kept (a message, an event running, a
+        // cutscene): it is held straight and level, below.
+        const away = !controls && !d.leave;
         // In space there is no ground to set it down on: nobody gets off there.
         if (groundless && d.leave === "ok") d.leave = "";
+        if (!d.leave) landAsked = false;
         // The cursor: within a circle, where the mouse left it (the further out, the faster the turn, as in Freelancer).
         const span = FLY.aimSpan > 0 ? FLY.aimSpan : 22;
         AIM.x += aimYaw / span; AIM.y += aimPitch / span;
         const out = Math.hypot(AIM.x, AIM.y);
         if (out > 1) { AIM.x /= out; AIM.y /= out; }
         if (d.leave) { AIM.x = 0; AIM.y = 0; }
+        // Held: the cursor eases back to its middle, so the craft is not swung round when the controls come back.
+        else if (away) {
+            AIM.x *= FLY.aimEase; AIM.y *= FLY.aimEase;
+            if (AIM.x < 1e-4 && AIM.x > -1e-4) AIM.x = 0;
+            if (AIM.y < 1e-4 && AIM.y > -1e-4) AIM.y = 0;
+        }
         // Getting off: the throttle closes, it slows to a hover and comes down where the ground lets it land.
         if (!controls || d.leave) thrIn = d.leave ? -1 : 0;
         d.thr += thrIn * DT / FLY.throttleTime;
+        // Held: the throttle eases to its idle. (It stayed where it was: the craft flew on at speed through a
+        // whole dialogue, into a wall or over the map's border. Slow, it hovers, and a hover keeps its height.)
+        if (away && d.thr > FLY.idle) { d.thr -= DT / FLY.throttleTime; if (d.thr < FLY.idle) d.thr = FLY.idle; }
         d.thr = d.thr < 0 ? 0 : d.thr > 1 ? 1 : d.thr;
         USED.gas = thrIn > 0 ? 1 : 0; USED.brake = thrIn < 0 ? 1 : 0; USED.steer = rollIn;
 
@@ -1227,7 +1628,7 @@
 
         // The speed: toward the throttle's, faster in a dive and slower in a climb while it flies (not in space).
         // Held closed with the throttle shut, hovering, it backs away where its type has a reverse.
-        const accel = top / (handling.toTopSpeed > 0 ? handling.toTopSpeed : 3), brake = top / (handling.brake > 0 ? Math.max(handling.brake, 0.8) : 1.5);
+        const accel = top / (handling.toTopSpeed > 0 ? handling.toTopSpeed : 3), brake = top / (handling.brake > 0 ? handling.brake : 1.5);
         const reverse = handling.reverse > 0 ? handling.reverse : 0;
         const backing = thrIn < 0 && d.thr === 0 && d.v <= from && reverse > 0 && !d.leave;
         const want = backing ? -reverse : d.thr * top, gap = want - d.v;
@@ -1240,6 +1641,12 @@
         // about its own right; A and D (the left stick across) roll it. Let go of the roll and it comes back level,
         // banked into the turn it is making. Hovering, it turns where it hangs and keeps level.
         let yawCmd = aimShape(AIM.x) + yawIn, pitchCmd = -aimShape(AIM.y) + pitchIn;
+        // Held: nothing turns it (it kept turning toward where the cursor was left), and its nose comes to the
+        // horizon, at the full rate from as far off it as a landing allows (upside down, the other way round).
+        if (away) {
+            const tip = Math.asin(d.fy > 1 ? 1 : d.fy < -1 ? -1 : d.fy) / (FLY.land * DEG);
+            yawCmd = 0; pitchCmd = d.uy < 0 ? tip : -tip;
+        }
         yawCmd = yawCmd > 1 ? 1 : yawCmd < -1 ? -1 : yawCmd; pitchCmd = pitchCmd > 1 ? 1 : pitchCmd < -1 ? -1 : pitchCmd;
         const spin = (handling.turnInPlace > 0 ? handling.turnInPlace : handling.turnRate > 0 ? handling.turnRate : 60) * DEG;
         const turn = fl.pitchRate * DEG, ease = 1 - Math.exp(-DT / FLY.rateTime);
@@ -1289,8 +1696,20 @@
         // Jump rises and Ctrl comes down, hovering or flying.
         let climb = riseIn * fl.climb;
         const ceilingAt = ground0 + fl.ceiling;
-        const leaving = !!d.leave && d.v < ReactorVehicles.SLOW;
-        if (leaving) climb = map.isAirshipLandOk(player._x, player._y) ? -fl.climb : 0;
+        let leaving = !!d.leave && d.v < ReactorVehicles.SLOW;
+        const cx0 = player._realX + 0.5, cz0 = player._realY + 0.5;
+        // Getting off, once it is slow: it comes down where it may land (`mayLand`), asked once for the press; where
+        // it may not, the press is let go and the player is told (it hung there in silence until the press ran out).
+        if (leaving && d.air > 0 && !landAsked) {
+            landAsked = true;
+            if (!mayLand(R, data, map, type, player._x, player._y, cx0, cz0, hx, hz, ground0, d.alt)) { noLanding(d); leaving = false; }
+        }
+        if (leaving) climb = -fl.climb;
+        // Flown down by hand, the airship kind hangs just over a tile it may not land on, as its press to get off
+        // is refused there. (Any craft's body is asked of where it comes down, with every move, below.)
+        let refusedDown = false;
+        if (!leaving && climb < 0 && type.kind === "airship" && d.air > 0 && d.alt <= ground0 + FLY.landOver
+            && !mayLand(R, data, map, type, player._x, player._y, cx0, cz0, hx, hz, ground0, d.alt)) { climb = 0; refusedDown = true; }
         const vx = (d.fx * s + hx * h) * d.v, vz = (d.fz * s + hz * h) * d.v;
         let vy = d.fy * s * d.v + climb;
         if (!groundless && d.alt >= ceilingAt && vy > 0) vy = 0;
@@ -1300,9 +1719,15 @@
         let x = player._realX, y = player._realY, alt = d.alt;
         const go = Math.hypot(vx, vz) * DT, parts = Math.max(1, Math.ceil(go / 0.2));
         const sx = vx * DT / parts, sy = vz * DT / parts, sa = resting ? 0 : vy * DT / parts;
-        const debug = controls && player.isDebugThrough && player.isDebugThrough();
+        // (No walk-through in the air: Ctrl, the playtest's key for it, is the key that brings a craft down.)
+        const debug = false;
+        // How much of its body is inside what is built, where the tick finds it: its outline, and coming down the
+        // inside of it too. Asked only where the ground is, and kept from the last tick while nothing changed.
+        const whole = sa < 0, bodied = !debug && !groundless && !!R.groundHeightAt;
+        const inside0 = bodied ? bodyInside(R, data, cx0, cz0, h0x, h0z, d.alt, whole) : 0;
+        const P = physics(), roofed = bodied && sa > 0 && !!P && !!P.ceilingAbove;
         const maxX = map.isLoopHorizontal() ? Infinity : map.width() - 1, maxY = map.isLoopVertical() ? Infinity : map.height() - 1;
-        let ground = ground0, hit = 0, held = 0;
+        let ground = ground0, hit = 0, held = 0, walled = false;
         // A side whose neighboring map stands built past it (Reactor3D.Neighbors) is open: it flies on over the border
         // and crosses into that map as its middle does. Any other side holds it at the map's edge.
         const N = R.Neighbors, open = N && typeof N.stands === "function";
@@ -1312,10 +1737,16 @@
             if (maxX !== Infinity && ((nx < 0 && !west) || (nx > maxX && !east))) { held = nx < 0 ? 4 : 6; nx = nx < 0 ? 0 : maxX; }
             if (maxY !== Infinity && ((ny < 0 && !north) || (ny > maxY && !south))) { held = ny < 0 ? 8 : 2; ny = ny < 0 ? 0 : maxY; }
             const g = groundless ? -Infinity : R.groundHeightAt ? R.groundHeightAt(data, nx + 0.5, ny + 0.5, Math.max(na, alt)) : 0;
-            if (!debug && g > alt + S_step && g > na) {
+            if (!debug && g > alt + S_skim && g > na) {
                 // Something stands higher than it flies (a wall, a cliff, a tower): it stops against it.
                 hit = Math.abs(d.v); break;
             }
+            // Its body, not only its middle: nose, tail and sides against a house, a fountain, a tower.
+            if (bodied && bodyInside(R, data, nx + 0.5, ny + 0.5, hx, hz, Math.max(na, g), whole) > inside0) {
+                walled = true; hit = Math.max(hit, Math.abs(d.v)); break;
+            }
+            // Rising under something built (a bridge, a roof): its top stops at the underside, and it flies on level.
+            if (roofed && na + SHAPE.height > bodyRoof(P, data, nx + 0.5, ny + 0.5, hx, hz, alt)) na = alt;
             if (na < g) {
                 // It meets the ground: set down where it comes in level and slow enough, a crash where not.
                 // (Over a quarter turn of pitch, banked past about 30 degrees or upside down, or diving in fast.)
@@ -1326,6 +1757,21 @@
             x = nx; y = ny; alt = na; ground = g;
             if (hit) break;
         }
+        // Turned where it stands with no move to make (hovering), its turn is still asked of its body.
+        if (!walled && bodied && x === player._realX && y === player._realY
+            && (Math.abs(hx - h0x) > 1e-6 || Math.abs(hz - h0z) > 1e-6) && bodyInside(R, data, x + 0.5, y + 0.5, hx, hz, alt, whole) > inside0) walled = true;
+        // Refused by its body: it keeps the attitude it had (a turn into a wall is not made) and stays where it was.
+        if (walled) {
+            d.fx = f0x; d.fy = f0y; d.fz = f0z; d.ux = u0x; d.uy = u0y; d.uz = u0z;
+            d.wy = 0; d.wp = 0; d.wr = 0;
+            if (x !== player._realX || y !== player._realY) { last.stopped = 1; last.refused = 7; }
+            // Coming down, there is no room under it for its body: a press to get off is let go, and a descent
+            // by hand is said once for each press of the key.
+            if (sa < 0 && leaving) noLanding(d);
+            else if (sa < 0 && riseIn < 0 && h > 0) refusedDown = true;
+        }
+        if (refusedDown && !downTold) { downTold = true; Drive.noLanding = 1; }
+        if (!(riseIn < 0)) downTold = false;
         const tx = map.roundX(Math.round(x)), ty = map.roundY(Math.round(y));
         last.moved += Math.hypot(x - player._realX, y - player._realY);
         const outside = tx < 0 || ty < 0 || tx >= map.width() || ty >= map.height();
@@ -1335,7 +1781,7 @@
         if ((outside || square) && !hit && typeof player.leaveByBorder === "function") {
             const side = outside ? (tx < 0 ? 4 : tx >= map.width() ? 6 : ty < 0 ? 8 : 2) : held;
             player._realX = x; player._realY = y;
-            d.crossV = d.v; d.crossYaw = d.yaw; d.crossSteer = 0; d.crossFly = d.alt - ground;
+            d.crossV = d.v; d.crossYaw = d.yaw; d.crossSteer = 0; d.crossFly = d.alt - ground; d.crossAt = updateCount();
             if (player.leaveByBorder(side, outside ? 0 : Math.ceil(SHAPE.front + SHAPE.rear + SHAPE.radius))) {
                 d.travel += go; d.fh = d.alt - ground; d.fs = s; axesAttitude(d); write(player, event, d);
                 if (F && typeof F.advance === "function") F.advance(d, type, USED);
@@ -1349,7 +1795,9 @@
         d.travel += go;
         // (In space the ground it stands over is its own height: what is drawn and followed reads a height over nothing.)
         if (groundless) ground = alt;
-        else if (alt > ground + fl.ceiling) alt = ground + fl.ceiling;
+        // Over its ceiling (flown off a plateau, the ground gone from under it): it comes down to it at its climb
+        // rate. (It was put there in one tick, a drop of the plateau's height.)
+        else if (alt > ground + fl.ceiling) alt = Math.max(ground + fl.ceiling, alt - fl.climb * DT);
         d.alt = alt;
         if (hit && !debug) {
             last.stopped = 1; last.refused = 8;
@@ -1471,7 +1919,8 @@
         if (!d.air) {
             ENV.pitch = Math.atan2(d.gf - d.gr, SHAPE.front + SHAPE.rear);
             const grade = (d.gf - d.gr) / (SHAPE.front + SHAPE.rear) * (d.v < 0 ? -1 : 1);
-            ENV.slope = grade > 0 ? (grade >= S_step ? 0.75 : 1 - 0.25 * grade / S_step) : (grade <= -S_step ? 1.15 : 1 - 0.15 * grade / S_step);
+            // (On the level it is 1 whatever the step: a type that climbs no step read level ground as a slope down.)
+            ENV.slope = grade > 0 ? (grade >= S_step ? 0.75 : 1 - 0.25 * grade / S_step) : grade < 0 ? (grade <= -S_step ? 1.15 : 1 - 0.15 * grade / S_step) : 1;
             if (S_wet) {
                 const level = R.waterSurfaceAt(map, wx, wz), depth = level !== null ? level - d.alt : 0;
                 ENV.water = depth > 0.05;
@@ -1582,7 +2031,7 @@
             if ((tx < 0 || ty < 0 || tx >= map.width || ty >= map.height) && typeof player.leaveByBorder === "function") {
                 player._realX = wx - 0.5; player._realY = wz - 0.5;
                 // (Reserving the transfer parks the vehicle: what the ride was doing is kept for the other side.)
-                d.crossV = d.v; d.crossYaw = d.yaw; d.crossSteer = d.steer;
+                d.crossV = d.v; d.crossYaw = d.yaw; d.crossSteer = d.steer; d.crossAt = updateCount();
                 if (player.leaveByBorder(tx < 0 ? 4 : tx >= map.width ? 6 : ty < 0 ? 8 : 2, 0)) break;
             }
             if (tx !== player._x || ty !== player._y) {
@@ -1646,13 +2095,13 @@
         const R = world(), map = typeof root.$dataMap !== "undefined" ? root.$dataMap : null;
         const player = typeof root.$gamePlayer !== "undefined" ? root.$gamePlayer : null;
         if (!R || !map || !R.groundHeightAt || !state) return "";
-        const kind = type || DEFAULT_TYPE, front = SHAPE.front, rear = SHAPE.rear, radius = SHAPE.radius, height = SHAPE.height, step = S_step, wade = S_wade;
+        const kind = type || DEFAULT_TYPE, front = SHAPE.front, rear = SHAPE.rear, radius = SHAPE.radius, height = SHAPE.height, step = S_step, wade = S_wade, skim = S_skim;
         shapeFor(null, kind);
         prime(R, map, physics(), null, kind);
         const dir = length < 0 ? -1 : 1, len = length < 0 ? -length : length, hx = Math.sin(state.yaw), hz = -Math.cos(state.yaw);
         const code = refuse(R, map, player, state, x + hx * dir * len, z + hz * dir * len, hx * dir, hz * dir, hx, hz, dir, x, z);
         Drive.probe.lead = passLead; Drive.probe.trail = passTrail; Drive.probe.mid = passMid;
-        SHAPE.front = front; SHAPE.rear = rear; SHAPE.radius = radius; SHAPE.height = height; S_step = step; S_wade = wade;
+        SHAPE.front = front; SHAPE.rear = rear; SHAPE.radius = radius; SHAPE.height = height; S_step = step; S_wade = wade; S_skim = skim;
         return Drive.REFUSALS[code];
     };
 
@@ -1699,6 +2148,26 @@
         character._rrFree = 0;
         character._reactorRiding = false;
         if (character._rrVehicle) { faceYaw(character); Drive.leave(character); character._rrPitch = 0; }
+    }
+
+    /**
+     * A craft in free flight given a heading from outside the flight (a transfer's facing, Set Vehicle Location's,
+     * a route's turn): its nose and its top are made from it again, level. (The flight steers by its nose, made
+     * from the heading on its first tick only, and wrote the heading back from it each tick: it arrived, and
+     * turned, on the heading it had.)
+     */
+    function faceFlight(d) {
+        if (!(d.fly > 0)) return;
+        d.pitch = 0; d.roll = 0; d.wy = 0; d.wp = 0; d.wr = 0; d.rollHold = 0;
+        attitudeAxes(d); squareAxes(d);
+        AIM.x = 0; AIM.y = 0;
+    }
+
+    /** A craft in free flight put somewhere by an event (a transfer, Set Vehicle Location): on the heading given, level, its throttle closed. */
+    function placeFlight(d) {
+        if (!(d.fly > 0)) return;
+        d.thr = 0;
+        faceFlight(d);
     }
 
     /** The riding player takes the grid for a forced route's steps. */
@@ -1774,7 +2243,7 @@
                     }
                     _processMoveCommand.apply(this, arguments);
                     // A turn command turns the heading.
-                    if (code >= 16 && code <= 26 && this._rrDrive && !onGrid(this)) this._rrDrive.yaw = Drive.yawOf(this._reactorDir8 || this._direction);
+                    if (code >= 16 && code <= 26 && this._rrDrive && !onGrid(this)) { this._rrDrive.yaw = Drive.yawOf(this._reactorDir8 || this._direction); faceFlight(this._rrDrive); }
                     return;
                 }
             }
@@ -1923,22 +2392,30 @@
                     // Ridden over a border into the map shown past it (Reactor3D.Neighbors): the ride goes on as it
                     // was, at its speed and on its heading, from the very place it crossed at.
                     const N = root.Reactor3D && root.Reactor3D.Neighbors, whole = !!(N && N.crossing && N.crossing.to === this._newMapId);
-                    const d = this._rrDrive, ride = whole && d && Number.isFinite(d.crossV) ? { v: d.crossV, yaw: d.crossYaw, steer: d.crossSteer, fall: d.crossFall || null } : null;
+                    const d = this._rrDrive, ride = whole && d && Number.isFinite(d.crossV) ? { v: d.crossV, yaw: d.crossYaw, steer: d.crossSteer, fall: d.crossFall || null, at: d.crossAt } : null;
                     // Flown over the border: its height over the ground goes with it, with a fade too.
                     const flown = d && Number.isFinite(d.crossFly) && d.fly > 0 ? d.crossFly : NaN;
                     // Flown up or down into the map over or under (`leaveByLevel`), with a fade: at the height it had, still flying.
                     const level = d && d.fly > 0 && this._levelArrival && Number.isFinite(this._levelArrival.alt) ? this._levelArrival.alt : NaN;
                     const crossedLevel = this._levelArrival && typeof this._levelArrival.side === "string" ? this._levelArrival.side : "";
-                    if (d) { delete d.crossV; delete d.crossYaw; delete d.crossSteer; delete d.crossFall; delete d.crossFly; }
+                    if (d) { delete d.crossV; delete d.crossYaw; delete d.crossSteer; delete d.crossFall; delete d.crossFly; delete d.crossAt; }
                     const result = _performTransfer.apply(this, arguments);
                     this._rrVehicleTransfer = null;
                     const event = ReactorVehicles.bind();
                     if (!event) return result;
                     this._rrMount = null; this._rrDrive = d;
+                    // Over a border it went nowhere from the update it crossed in to this one (the transfer waited):
+                    // the way it would have gone is made up here, so the flight runs on without a pause (owner,
+                    // 2026-12-06: the shuttle hitched at each border).
+                    if (ride) catchUp(this, event, ride);
                     d.leave = ""; d.grid = 0; d.air = 0; d.vz = 0;
                     d.yaw = ride ? ride.yaw : Drive.yawOf(this.direction());
                     shapeFor(event, typeFor(event));
                     Drive.seat(this);
+                    // Put here by an event (Transfer Player): a craft in free flight arrives facing as the transfer
+                    // says, level, its throttle closed. One ridden or flown over a border, or up or down into the
+                    // map over or under, flies on as it was: its nose, its speed and its throttle are kept.
+                    if (!ride && flown !== flown && level !== level) placeFlight(d);
                     if (ride) { d.v = ride.v; d.steer = ride.steer; }
                     // Through an opening to the map under or over (`leaveByLevel`): still in the air, at the height it had
                     // in this map's measure and falling as it was. It lands on this map's floor by the drive's own rules.
@@ -1986,6 +2463,8 @@
             d.yaw = turnOf(yaw); d.leave = ""; d.grid = 0;
             if (typeof ReactorVehicles.bind === "function") ReactorVehicles.bind();
             Drive.seat(this);
+            // (A place on this map, by Transfer Player or Set Vehicle Location: the facing given is its heading.)
+            placeFlight(d);
             arrived(this, d);
             return result;
         };

@@ -22,7 +22,7 @@ class SelectItemEditor {
         if (command && command.code === 104) {
             const params = command.parameters;
             this.variableId = params[0] || 1;
-            this.itemType = params[1] || 1;
+            this.itemType = params[1] || 2;
         } else {
             this.variableId = 1;
             this.itemType = 1;

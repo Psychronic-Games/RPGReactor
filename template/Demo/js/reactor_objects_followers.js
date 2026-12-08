@@ -2073,8 +2073,12 @@
     // nor stands while it walks, so the event that asked for the gather goes on.
     const stockAreGathered = Game_Followers.prototype.areGathered;
     Game_Followers.prototype.areGathered = function() {
-        if (!this._rrHeld) return stockAreGathered.call(this);
-        return this._data.every(follower => !!follower._rrOrder || !follower.isVisible() || follower.isGathered());
+        // A follower riding (a passenger, or on a vehicle of its own behind the leader's) takes no step toward
+        // the leader, so a Gather Followers never ended for it: the event waited for good and the player could
+        // not move. It counts as gathered where it sits.
+        const riding = follower => !!follower._rrAboard || !!follower._rrSeated;
+        if (!this._rrHeld) return this.visibleFollowers().every(follower => riding(follower) || follower.isGathered());
+        return this._data.every(follower => !!follower._rrOrder || !follower.isVisible() || riding(follower) || follower.isGathered());
     };
 
     const stockAreMoving = Game_Followers.prototype.areMoving;

@@ -512,6 +512,9 @@
             yaw: round3(V.degrees(headingOf(event))), type: event._rrVehicle, home: [home[0], home[1]]
         };
         if (gone) entry.gone = true;
+        // One of the Vehicles page is written only once it was ridden, moved or taken out (`atStart`): said here, so
+        // it is never taken for an entry an earlier version wrote for a vehicle nobody had touched (`asStarted`).
+        if (event._rrAuthored && event._rrAuthored._rrDatabaseVehicle) entry.touched = true;
         const previous = store.at[V.idOf(event)];
         if (previous && previous.event) {
             entry.event = previous.event;
@@ -535,6 +538,47 @@
         const home = event._rrHome;
         return !!home && !event._rrIdentity && !event._rrFree && event._realX === home[0] && event._realY === home[1]
             && Math.abs(turn360(V.degrees(headingOf(event)) - home[2] + 180) - 180) < 0.01;
+    };
+
+    /**
+     * Whether a vehicle of the Vehicles page stands as its record's start put it, never ridden or moved: nothing a
+     * save need keep of where it is. (Its condition is its battler's, kept apart.) Left out of the save, it
+     * stands where its record starts it when the map is next entered, a start moved in the editor since too.
+     */
+    const atStart = function(event) {
+        const authored = event._rrAuthored, row = authored && authored._rrDatabaseVehicle ? authored.rrVehicle : null;
+        return !!row && !event._rrFree && !event._rrBoarded && event._realX === authored.x && event._realY === authored.y
+            && Math.abs(turn360(V.degrees(headingOf(event)) - row.yaw + 180) - 180) < 0.01;
+    };
+
+    /**
+     * Whether a registry entry of a Vehicles-page vehicle says no more than that: it stands on the tile and at the
+     * heading of the start it was noted with (`event`, its placement then), and was not written since (`touched`).
+     * Saves made before untouched vehicles were left out hold such an entry for each one whose map was visited.
+     */
+    const asStarted = function(entry) {
+        const start = entry && entry.event, row = start && start._rrDatabaseVehicle ? start.rrVehicle : null, home = entry && entry.home;
+        return !!row && !!home && !entry.touched && !entry.gone && !entry.pending && entry.x === home[0] && entry.y === home[1]
+            && start.x === home[0] && start.y === home[1] && Number.isFinite(row.yaw) && Number.isFinite(entry.yaw)
+            && Math.abs(turn360(entry.yaw - row.yaw + 180) - 180) < 0.01;
+    };
+
+    /**
+     * The lowest event number of a map's data that nothing has: no event of the data, no unit spawned to stay
+     * (on the map now, kept for it while it is away, or kept by a battle left on it), and below the props' own
+     * numbers (`PROP_EVENT_BASE`), where an event counts as scenery. `live`: the map is the one played, and its
+     * events are asked too. (A spawned unit takes the number after the last one used: the two never meet.)
+     */
+    const freeEventId = function(data, map, live) {
+        const R = world(), base = R && R.PROP_EVENT_BASE || 10000, events = data.events;
+        const system = typeof $gameSystem !== "undefined" ? $gameSystem : null, fight = typeof $gameFight !== "undefined" ? $gameFight : null;
+        const spawned = map._rrSpawned || null, staying = system && system._rrStayingUnits ? system._rrStayingUnits[map._mapId] : null;
+        const left = fight && fight._mapId === map._mapId ? fight._spawnedKept : null;
+        for (let id = 1; id < base; id++) {
+            if (events[id] || (spawned && spawned[id]) || (staying && staying[id]) || (left && left[id]) || (live && map._events && map._events[id])) continue;
+            return id;
+        }
+        return Math.max(1, events.length);
     };
 
     /** Puts a vehicle where a registry entry or a command says: its middle off the grid, its height its own. */
@@ -606,11 +650,12 @@
                     place(event, entry.x, entry.y, entry.z, entry.yaw);
                 }
                 if (transfer && transfer.map === map._mapId && V.idOf(event) === transfer.identity && !event._erased) {
-                    p._rrRide = { map: map._mapId, id: event._eventId };
+                    p._rrRide = { map: map._mapId, id: event._eventId, identity: V.idOf(event) };
                     event._rrBoarded = true;
                 }
             }
         }
+        wreckFallen(map);
         rebuild(map);
         offer.event = null; offer.stamp = -1;
         if (V.bind && !transfer) V.bind();
@@ -621,7 +666,25 @@
         } else if (!transfer) V.Convoy.resume(null);
     };
 
-    /** Before another map is set up: where each vehicle of this one stands, unless it is at its home. */
+    /**
+     * Each vehicle of the map whose battler is down lies wrecked. The look is a field of the map's event, made
+     * anew when the map is entered, and a wreck stood whole after the party left and came back, and would not
+     * be boarded with no reason shown (audit, 2026-12-06).
+     */
+    const wreckFallen = function(map) {
+        if (!map || !V.Mount || !V.Mount.wreck) return;
+        // Only a battler the vehicle already has: asking V.battler makes one, and a vehicle that never had one (never
+        // fought, never hurt) is not wrecked, and must not be given one just by entering its map.
+        const store = registry(false), battlers = store && store.battlers;
+        if (!battlers) return;
+        for (const event of map.events()) {
+            if (!event || !(event._rrVehicle > 0) || event._erased || event._rrWreck) continue;
+            const battler = battlers[V.idOf(event)];
+            if (battler && battler._rrVehicleType === event._rrVehicle && battler.isDead && battler.isDead()) V.Mount.wreck(event, true);
+        }
+    };
+
+    /** Before another map is set up: where each vehicle of this one stands, unless it is at its home (or, one of the Vehicles page, as its start put it). */
     const leaveMap = function(map) {
         if (!map || !map._events || !map._events.length) return;
         const events = map.events();
@@ -630,7 +693,7 @@
             if (!event || !(event._rrVehicle > 0) || !event._rrHome || event._rrAway) continue;
             const store = registry(false), id = V.idOf(event), entry = store ? store.at[id] : null;
             if (entry && entry.gone) continue;
-            if (atHome(event)) { if (entry) delete store.at[id]; continue; }
+            if (atHome(event) || atStart(event)) { if (entry) delete store.at[id]; continue; }
             note(event, false);
         }
     };
@@ -675,6 +738,7 @@
                 if (event._rrFree) { event._rrFree = 0; event._realX = event._x; event._realY = event._y; }
             }
         }
+        wreckFallen(map);
         rebuild(map);
     };
 
@@ -781,7 +845,11 @@
                 z: round3(groundOf(event) + (event._rrFree ? 0 : event._reactorLift || 0)), yaw: round3(V.degrees(headingOf(event))) };
         }
         const store = registry(false), entry = store && typeof what === "string" ? store.at[what.trim()] : null;
-        return entry && !entry.gone ? { map: entry.map, x: entry.x, y: entry.y, z: entry.z, yaw: entry.yaw } : null;
+        if (entry) return !entry.gone ? { map: entry.map, x: entry.x, y: entry.y, z: entry.z, yaw: entry.yaw } : null;
+        // One of the Vehicles page that nobody has touched is not in the registry: it stands at its record's start.
+        const M = models(), types = root.$dataReactorVehicles, placed = typeof what === "string" && M && M.placementOf ? M.placementOf(types, what.trim()) : null;
+        const start = placed && M.startsOf ? M.startsOf(types[placed._rrDatabaseVehicle]).find(row => row.copy === placed._rrVehicleCopy) : null;
+        return start && start.mapId > 0 ? { map: start.mapId, x: placed.x, y: placed.y, z: null, yaw: placed.rrVehicle.yaw } : null;
     };
 
     //-------------------------------------------------------------------------
@@ -1123,11 +1191,13 @@
             // On another map until now: its event is made on this one.
             const entry = store.at[identity], authored = entry && entry.event ? copy(entry.event) : models().placementOf && models().placementOf(root.$dataReactorVehicles, identity);
             if (!authored || !data || !Array.isArray(data.events)) return false;
-            const vacancy = data.events.findIndex((row, index) => index > 0 && !row), id = vacancy > 0 ? vacancy : Math.max(1, data.events.length);
+            const id = freeEventId(data, map, true);
             authored.id = id; authored.x = x; authored.y = y; authored._rrVehicleIdentity = identity;
             data.events[id] = authored;
             const event = map._events[id] = new Game_Event(map._mapId, id);
             if (!mark(event, authored)) { map._events[id] = null; data.events[id] = null; return false; }
+            // (Told to whoever keeps a list of the map's vehicles: the event took a free number, so the list is no longer.)
+            V.placed = (V.placed || 0) + 1;
             // Its home is where it was placed first, wherever it is put now (as when it arrives with a rider).
             if (entry && entry.home) event._rrHome = [entry.home[0], entry.home[1], Number.isFinite(entry.yaw) ? entry.yaw : V.degrees(event._rrYaw)];
             event.refresh();
@@ -1485,7 +1555,7 @@
         event._rrYaw = yaw;
         p._rrWas = { speed: p._moveSpeed, transparent: !!p._transparent };
         p._vehicleType = "reactor";
-        p._rrRide = { map: $gameMap._mapId, id: event._eventId };
+        p._rrRide = { map: $gameMap._mapId, id: event._eventId, identity: V.idOf(event) };
         p._rrSeated = true;
         p._rrFree = 1;
         p._rrDrive = { v: 0, steer: 0, yaw, vz: 0, pitch: 0, roll: 0, travel: 0, leave: "", rest: 0, foot: 0, grid: 0, dry: null };
@@ -1972,6 +2042,9 @@
     const leave = function() {
         const p = player(), event = V.ridden();
         if (!event) return false;
+        // Not out of the craft in the middle of a dogfight: on foot the leader could not fight it, the rest of
+        // the party stayed aboard, and boarding again was refused, so the battle could not be won or left.
+        if (fightHere() && $gameFight._air) return false;
         const mount = p._rrMount;
         if (mount) return !mount.on;
         if (!p._rrDrive) p._rrDrive = { v: 0, steer: 0, yaw: event._rrYaw, vz: 0, pitch: 0, roll: 0, travel: 0, leave: "", rest: 0, foot: 0, grid: 0, dry: null };
@@ -1987,6 +2060,9 @@
         if (noRoom > 0) noRoom--;
         seatPassengers(event, p);
         const drive = p._rrDrive;
+        // A landing the ride refused (in the air, nowhere under it for its body to rest: a press to get off, or
+        // flown down by hand): said as a get-off with no room is, the buzzer and the word, once.
+        if (V.Drive && V.Drive.noLanding) { V.Drive.noLanding = 0; landingRefused(); }
         if (!drive || drive.leave !== "ok" || p._rrMount) return;
         // A press a save carried is kept from the tick the game goes on.
         if (keep <= 0) keep = V.KEEP;
@@ -1994,8 +2070,13 @@
         const speed = Math.abs(drive.v || 0), height = drive.air > 0 && Number.isFinite(drive.alt) ? drive.alt : NaN;
         const answering = speed < slowFrom - 1e-9 || height < downFrom - 1e-9;
         slowFrom = speed; downFrom = height;
-        if (!answering && --keep <= 0) { drive.leave = ""; return; }
+        // (A press that runs out in the air, the craft never having come down, is said too: it was dropped in silence.)
+        if (!answering && --keep <= 0) { drive.leave = ""; if (drive.air > 0) landingRefused(); return; }
         if (slowEnough(p)) dismount(event, p);
+    };
+    const landingRefused = function() {
+        noRoom = V.KEEP;
+        if (typeof SoundManager !== "undefined" && SoundManager.playBuzzer) SoundManager.playBuzzer();
     };
 
     /** Boards a vehicle by name, identity or event. False when it cannot be boarded here. */
@@ -2039,6 +2120,10 @@
         const p = player();
         if (!p || p._vehicleType !== "reactor") return false;
         if (!(options && options.instant)) return leave();
+        if (fightHere() && $gameFight._air) return false;
+        // Not at once from the air: the party and the craft were put straight on the ground below, on a roof
+        // or inside a building if that was under them. It lands first (the same command without "instant").
+        if (p._rrDrive && p._rrDrive.air > 0) return false;
         V.settle();
         if (p._vehicleType !== "reactor") return true;
         const event = V.ridden();
@@ -2058,13 +2143,20 @@
 
     /**
      * After the map's events were made again, or a save was loaded: the ridden vehicle is found by `_rrRide` and
-     * holds the carried state. Returns it, or null on foot.
+     * holds the carried state. Returns it, or null on foot. Its number may be another event's now (the map was
+     * changed in the editor since the save, so a vehicle not of its file is numbered anew): the ride is the
+     * vehicle `_rrRide` names (`identity`; a save from before it was written goes by the number alone).
      */
     V.bind = function() {
         const p = player();
         if (!p || p._vehicleType !== "reactor") return null;
         const ride = p._rrRide, map = $gameMap;
-        const event = ride && ride.map === map._mapId ? map._events[ride.id] : null;
+        let event = ride && ride.map === map._mapId ? map._events[ride.id] : null;
+        if (ride && ride.map === map._mapId && ride.identity && !(event && V.idOf(event) === ride.identity)) {
+            event = null;
+            for (const other of map._events) if (other && other._rrVehicle > 0 && V.idOf(other) === ride.identity) { event = other; break; }
+            if (event) ride.id = event._eventId;
+        }
         if (event && event._rrVehicle > 0 && !event._erased && event._pageIndex >= 0) {
             event._rrBoarded = true;
             const mount = p._rrMount;
@@ -2337,6 +2429,12 @@
         return true;
     };
 
+    /** Whether the party is on its way to a map riding this vehicle, or with it in its convoy. */
+    const arriving = function(identity) {
+        const p = player(), transfer = p && p._rrVehicleTransfer;
+        return !!transfer && (transfer.identity === identity || (!!transfer.convoy && identity in transfer.convoy));
+    };
+
     /** Add visiting vehicles to runtime map data before constructing its events. */
     const visitingVehicles = function(map) {
         const data = mapData(), store = registry(false);
@@ -2348,19 +2446,22 @@
         }
         const placements = models()?.startingEvents?.(root.$dataReactorVehicles, map._mapId) || [];
         for (const authored of placements) {
-            const entry = store && store.at[authored._rrVehicleIdentity];
+            let entry = store && store.at[authored._rrVehicleIdentity];
+            // Noted by an earlier version though nobody had touched it: it stands where its record starts it now.
+            // (Not one the party rides in on, or brings: its entry is how it is seated again.)
+            if (entry && entry.map === map._mapId && asStarted(entry) && !arriving(authored._rrVehicleIdentity)) { delete store.at[authored._rrVehicleIdentity]; entry = null; }
             // One taken out of the world here still has its event (erased as the map is entered), so it can be put back.
             if (entry && entry.map !== map._mapId) continue;
             if (authored.x >= data.width || authored.y >= data.height) continue;
-            const vacancy = data.events.findIndex((row, index) => index > 0 && !row);
-            authored.id = vacancy > 0 ? vacancy : Math.max(1, data.events.length);
+            authored.id = freeEventId(data, map, false);
             data.events[authored.id] = authored;
         }
         if (!store) return;
         for (const [identity, entry] of Object.entries(store.at)) {
             if (!entry.event || entry.map !== map._mapId || Number(identity.split(":")[0]) === map._mapId) continue;
             if (data.events.some(event => event && event._rrVehicleIdentity === identity)) continue;
-            const authored = copy(entry.event), id = Math.max(1, data.events.length);
+            // (A number of its own below the props': at the end of the list it was scenery on a map with props, or a staying unit's.)
+            const authored = copy(entry.event), id = freeEventId(data, map, false);
             authored.id = id; authored.x = Math.round(entry.x); authored.y = Math.round(entry.y);
             authored._rrVehicleIdentity = identity;
             data.events[id] = authored;
@@ -2681,6 +2782,34 @@
             };
         }
 
+        // The label: made with the scene's pictures and put under its windows, out of the picture the menu takes of the map, freed with the scene.
+        if (typeof Scene_Map !== "undefined" && typeof Scene_Map.prototype.createDisplayObjects === "function" && !Scene_Map.prototype.createDisplayObjects.__rrVehicles) {
+            const createDisplayObjects = Scene_Map.prototype.createDisplayObjects;
+            Scene_Map.prototype.createDisplayObjects = function() {
+                createDisplayObjects.apply(this, arguments);
+                try {
+                    const sprite = this._rrVehicleLabel = Label.create(this);
+                    const at = sprite && this._windowLayer ? this.children.indexOf(this._windowLayer) : -1;
+                    if (sprite && at >= 0) this.addChildAt(sprite, at);
+                    else if (sprite) this.addChild(sprite);
+                } catch (error) { this._rrVehicleLabel = null; }
+            };
+            Scene_Map.prototype.createDisplayObjects.__rrVehicles = true;
+            const update = Scene_Map.prototype.update;
+            Scene_Map.prototype.update = function() {
+                update.apply(this, arguments);
+                if (this._rrVehicleLabel) Label.update(this._rrVehicleLabel, this);
+            };
+            const terminate = Scene_Map.prototype.terminate;
+            Scene_Map.prototype.terminate = function() {
+                const sprite = this._rrVehicleLabel;
+                if (sprite) sprite.visible = false;
+                const result = terminate.apply(this, arguments);
+                if (sprite && sprite.bitmap && sprite.bitmap.destroy) { this._rrVehicleLabel = null; sprite.bitmap.destroy(); sprite.bitmap = null; }
+                return result;
+            };
+        }
+
         if (typeof Scene_Map !== "undefined" && typeof Scene_Map.prototype.updateCallMenu === "function" && !Scene_Map.prototype.updateCallMenu.__rrVehicles) {
             const updateCallMenu = Scene_Map.prototype.updateCallMenu;
             Scene_Map.prototype.updateCallMenu = function() {
@@ -2710,6 +2839,102 @@
     };
 
     //-------------------------------------------------------------------------
+    // The label: the key and the word of `V.prompt()`, in the game's own HUD text (its font and outline, the key in
+    // the system color as a HUD's captions are), centred low on the map scene, above where the message window
+    // opens. One sprite a map scene, over the map and under the windows; drawn again only when its text changes.
+
+    const Label = V.Label = { key: "", word: "" };
+    // The key's name is looked up when the action or the device changes, and again in each map scene (the keys may have been set anew).
+    let labelAction = "", labelDevice = "", labelKey = "";
+
+    const labelKeyFor = function(action) {
+        const controls = typeof ReactorControls !== "undefined" && ReactorControls && ReactorControls.labelFor ? ReactorControls : null;
+        if (!controls) return "";
+        const device = controls.device();
+        if (action !== labelAction || device !== labelDevice) {
+            labelAction = action; labelDevice = device;
+            labelKey = controls.labelFor(action, device);
+        }
+        return labelKey;
+    };
+
+    /**
+     * Whether the label shows now; then `Label.key` (the key or button, "" where no press answers) and `Label.word`
+     * are what it says. Not while a message is up, an event runs, a battle is on the map, the scene fades or is
+     * leaving, the screen is faded out, or the project has the new vehicles off.
+     */
+    Label.read = function(scene) {
+        if (!V.free() || fightHere()) return false;
+        if (typeof $gameMessage !== "undefined" && $gameMessage && $gameMessage.isBusy()) return false;
+        const map = typeof $gameMap !== "undefined" ? $gameMap : null, interpreter = map && map._interpreter;
+        if (interpreter && interpreter.isRunning()) return false;
+        if (scene) {
+            if (typeof scene.isFading === "function" && scene.isFading()) return false;
+            if (typeof scene.isActive === "function" && !scene.isActive()) return false;
+            if (scene.menuCalling) return false;
+        }
+        if (typeof SceneManager !== "undefined" && SceneManager && typeof SceneManager.isSceneChanging === "function" && SceneManager.isSceneChanging()) return false;
+        if (typeof $gameScreen !== "undefined" && $gameScreen && typeof $gameScreen.brightness === "function" && $gameScreen.brightness() < 255) return false;
+        const prompt = V.prompt();
+        if (!prompt || !prompt.word) return false;
+        Label.word = prompt.word;
+        Label.key = prompt.action ? labelKeyFor(prompt.action) : "";
+        return true;
+    };
+
+    /** The label's sprite for a map scene, hidden until there is something to say; null where the game has no sprites. */
+    Label.create = function(scene) {
+        if (typeof Sprite === "undefined" || typeof Bitmap === "undefined" || typeof Graphics === "undefined") return null;
+        const system = typeof $gameSystem !== "undefined" ? $gameSystem : null;
+        const size = Math.max(14, (system && typeof system.mainFontSize === "function" ? system.mainFontSize() : 26));
+        const bitmap = new Bitmap(Math.max(64, Math.min(Graphics.width - 24, 720)), size + 14);
+        if (system && typeof system.mainFontFace === "function") bitmap.fontFace = system.mainFontFace();
+        bitmap.fontSize = size;
+        bitmap.outlineColor = ColorManager.outlineColor();
+        bitmap.outlineWidth = 3;
+        const sprite = new Sprite(bitmap);
+        sprite.anchor.x = 0.5;
+        sprite.anchor.y = 1;
+        // Its foot stands a little over the message window's top, where that window opens at the bottom of the screen.
+        const rect = scene && typeof scene.messageWindowRect === "function" ? scene.messageWindowRect() : null;
+        const box = Graphics.boxHeight > 0 ? Graphics.boxHeight : Graphics.height;
+        const message = rect && rect.height > 0 ? rect.height : Math.round(box * 0.27);
+        sprite.x = Math.round(Graphics.width / 2);
+        sprite.y = Math.max(Math.round(Graphics.height / 2) + bitmap.height, Math.round((Graphics.height + box) / 2 - message - 8));
+        sprite.visible = false;
+        sprite._rrKey = null;
+        sprite._rrWord = null;
+        labelAction = "";
+        return sprite;
+    };
+
+    /** The key, a gap, the word: one line centred on the bitmap, the word squeezed where the line is too long. */
+    Label.draw = function(sprite) {
+        const bitmap = sprite.bitmap, key = Label.key, word = Label.word, pad = 4;
+        bitmap.clear();
+        const keyWidth = key ? Math.ceil(bitmap.measureTextWidth(key)) : 0, gap = key ? Math.round(bitmap.fontSize * 0.6) : 0;
+        const wordWidth = Math.max(1, Math.min(Math.ceil(bitmap.measureTextWidth(word)), bitmap.width - pad * 2 - keyWidth - gap));
+        let x = Math.floor((bitmap.width - keyWidth - gap - wordWidth) / 2);
+        if (key) {
+            bitmap.textColor = ColorManager.systemColor();
+            bitmap.drawText(key, x, 0, keyWidth, bitmap.height, "left");
+            x += keyWidth + gap;
+        }
+        bitmap.textColor = ColorManager.normalColor();
+        bitmap.drawText(word, x, 0, wordWidth, bitmap.height, "left");
+        sprite._rrKey = key;
+        sprite._rrWord = word;
+    };
+
+    /** One frame of a map scene's label: shown or hidden, and drawn when what it says is new. */
+    Label.update = function(sprite, scene) {
+        if (!sprite) return;
+        if (!Label.read(scene)) { sprite.visible = false; return; }
+        if (sprite._rrKey !== Label.key || sprite._rrWord !== Label.word) Label.draw(sprite);
+        sprite.visible = true;
+    };
+
+    //-------------------------------------------------------------------------
     // The event commands (code 357, plugin "RPGReactor").
 
     /** The vehicle a command names: "this" is the event the command runs in. */
@@ -2734,6 +2959,9 @@
         });
         PluginManager.registerCommand("RPGReactor", "GetOffVehicle", function(args) {
             args = args || {};
+            // Aboard the boat, the ship or the airship (Get On boards those too): left as RPG Maker's own command leaves them.
+            const riding = player() && player()._vehicleType;
+            if (riding === "boat" || riding === "ship" || riding === "airship") { player().getOffVehicle(); return; }
             if (!V.getOff({ instant: flag(args.instant, false) })) return;
             if (flag(args.wait, true) && V.isBusy()) this.setWaitMode("reactorVehicle");
         });

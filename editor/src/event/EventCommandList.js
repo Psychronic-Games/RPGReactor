@@ -561,15 +561,15 @@ class EventCommandList {
                     .map((command, index) => command?.code !== 0 ? index : -1)
                     .filter(index => index >= 0);
                 this.updateSelectionStyles(this.currentPage);
-            } else if (isCtrl && e.key === 'c') {
+            } else if (isCtrl && String(e.key).toLowerCase() === 'c') {
                 // Copy
                 e.preventDefault();
                 this.copyCommands(this.currentPage, this.currentPageIndex);
-            } else if (isCtrl && e.key === 'x') {
+            } else if (isCtrl && String(e.key).toLowerCase() === 'x') {
                 // Cut
                 e.preventDefault();
                 this.cutCommands(this.currentPage, this.currentPageIndex);
-            } else if (isCtrl && e.key === 'v') {
+            } else if (isCtrl && String(e.key).toLowerCase() === 'v') {
                 // Paste
                 e.preventDefault();
                 this.pasteCommands(this.currentPage, this.currentPageIndex);
@@ -1786,7 +1786,7 @@ class EventCommandList {
                 break;
             case 230: {
                 // Wait
-                const frames = params[0] || 60;
+                const frames = params[0] ?? 60;
                 const seconds = (frames / 60).toFixed(2);
                 description = `${frames} ${tt('frames')} (${seconds}s)`;
                 break;
@@ -1889,7 +1889,7 @@ class EventCommandList {
                 const itemId = params[0] || 1;
                 const operation = params[1] === 0 ? '+' : '-';
                 const operandType = params[2] || 0;
-                const operand = params[3] || 1;
+                const operand = params[3] ?? 1;
 
                 // Get item name from database
                 let itemName = `${tt('Item')} ${itemId.toString().padStart(3, '0')}`;
@@ -1916,8 +1916,8 @@ class EventCommandList {
                 const weaponId = params[0] || 1;
                 const operation = params[1] === 0 ? '+' : '-';
                 const operandType = params[2] || 0;
-                const operand = params[3] || 1;
-                const includeEquipment = params[4] !== undefined ? params[4] : true;
+                const operand = params[3] ?? 1;
+                const includeEquipment = !!params[4];
 
                 // Get weapon name from database
                 let weaponName = `${tt('Weapon')} ${weaponId.toString().padStart(3, '0')}`;
@@ -1947,8 +1947,8 @@ class EventCommandList {
                 const armorId = params[0] || 1;
                 const operation = params[1] === 0 ? '+' : '-';
                 const operandType = params[2] || 0;
-                const operand = params[3] || 1;
-                const includeEquipment = params[4] !== undefined ? params[4] : true;
+                const operand = params[3] ?? 1;
+                const includeEquipment = !!params[4];
 
                 // Get armor name from database
                 let armorName = `${tt('Armor')} ${armorId.toString().padStart(3, '0')}`;
@@ -2100,7 +2100,7 @@ class EventCommandList {
                 // Show Balloon Icon
                 const characterId = params[0] !== undefined ? params[0] : -1;
                 const balloonId = params[1] || 1;
-                const waitForCompletion = params[2] !== undefined ? params[2] : true;
+                const waitForCompletion = !!params[2];
 
                 const balloonNames = [
                     'Exclamation', 'Question', 'Music Note', 'Heart', 'Anger',
@@ -2328,6 +2328,20 @@ class EventCommandList {
                         description = FollowerCommandEditor.summary(params[1], params[3]);
                         break;
                     }
+                    // The 3D, wait, interface and media surface commands say what they do too, where they
+                    // listed their stored settings ("target=0, animation=Wave, wait=true").
+                    const told = EventCommandList.reactorSummary(params[1], params[3], {
+                        tt,
+                        key: name => (typeof window !== 'undefined' && window.I18n ? window.I18n.t(name) : name),
+                        switchName: id => this._fmtSwitch(id),
+                        variableName: id => this._fmtVar(id),
+                        events: (typeof window !== 'undefined' && window.reactor?.eventManager?.currentMap?.events) || [],
+                        interfaces: this.eventEditor?.databaseManager?.getUserInterfaces ? this.eventEditor.databaseManager.getUserInterfaces() : []
+                    });
+                    if (told !== null) {
+                        description = told;
+                        break;
+                    }
                 } else if (pluginName && commandName) {
                     description = `${pluginName}: ${commandName}`;
                 } else if (pluginName) {
@@ -2372,7 +2386,7 @@ class EventCommandList {
                 // Select Item
                 const varId = params[0] || 1;
                 const itemTypes = { 1: 'Regular', 2: 'Key', 3: 'Hidden A', 4: 'Hidden B' };
-                description = `${tt('Variable')} ${this._fmtVar(varId)}, ${tt(itemTypes[params[1]] || 'Regular')} ${tt('Item')}`;
+                description = `${tt('Variable')} ${this._fmtVar(varId)}, ${tt(itemTypes[params[1]] || 'Key')} ${tt('Item')}`;
                 break;
             }
             case 105: {
@@ -2442,7 +2456,7 @@ class EventCommandList {
             case 216: description = params[0] === 0 ? tt('Show') : tt('Hide'); break;
             case 223: {
                 const tone = params[0] || [0,0,0,0];
-                const dur = params[1] || 60;
+                const dur = params[1] ?? 60;
                 description = `(${tone[0]}, ${tone[1]}, ${tone[2]}, ${tone[3]}) ${dur} ${tt('frames')}`;
                 break;
             }
@@ -2453,7 +2467,7 @@ class EventCommandList {
                 break;
             }
             case 225: {
-                description = `${tt('Power:')} ${params[0] || 5}, ${tt('Speed:')} ${params[1] || 5}, ${params[2] || 60} ${tt('frames')}`;
+                description = `${tt('Power:')} ${params[0] || 5}, ${tt('Speed:')} ${params[1] || 5}, ${params[2] ?? 60} ${tt('frames')}`;
                 break;
             }
             case 232: {
@@ -2461,7 +2475,7 @@ class EventCommandList {
                 const place = params[3] === 1
                     ? `(${this._fmtVarBracket(params[4])}, ${this._fmtVarBracket(params[5])})`
                     : `(${params[4] || 0}, ${params[5] || 0})`;
-                description = `#${params[0] || 1} ${place} ${params[10] || 60} ${tt('frames')}`;
+                description = `#${params[0] || 1} ${place} ${params[10] ?? 60} ${tt('frames')}`;
                 break;
             }
             case 233: {
@@ -2470,12 +2484,12 @@ class EventCommandList {
             }
             case 234: {
                 const tone = params[1] || [0,0,0,0];
-                description = `#${params[0] || 1} (${tone[0]}, ${tone[1]}, ${tone[2]}, ${tone[3]}) ${params[2] || 60} ${tt('frames')}`;
+                description = `#${params[0] || 1} (${tone[0]}, ${tone[1]}, ${tone[2]}, ${tone[3]}) ${params[2] ?? 60} ${tt('frames')}`;
                 break;
             }
             case 236: {
                 const types = { none: 'None', rain: 'Rain', storm: 'Storm', snow: 'Snow' };
-                description = `${types[params[0]] ? tt(types[params[0]]) : params[0]}, ${tt('Power:')} ${params[1] || 5}, ${params[2] || 60} ${tt('frames')}`;
+                description = `${types[params[0]] ? tt(types[params[0]]) : params[0]}, ${tt('Power:')} ${params[1] ?? 5}, ${params[2] ?? 60} ${tt('frames')}`;
                 break;
             }
             case 261:
@@ -2501,6 +2515,16 @@ class EventCommandList {
             case 285: {
                 const infoTypes = ['Terrain Tag', 'Event ID', 'Tile ID (Layer 1)', 'Tile ID (Layer 2)', 'Tile ID (Layer 3)', 'Tile ID (Layer 4)', 'Region ID'];
                 description = `${this._fmtVar(params[0] || 1)} = ${tt(infoTypes[params[1]] || 'Unknown')}`;
+                // Where it looks: a tile, the tile two variables hold, or the tile a character stands on.
+                const designation = params[2] || 0;
+                if (designation === 2) {
+                    const characterId = Number(params[3]) || 0;
+                    description += `, ${characterId < 0 ? tt('Player') : characterId === 0 ? tt('This Event') : this._fmtEvent(characterId)}`;
+                } else if (designation === 1) {
+                    description += `, ${this._fmtVarBracket(params[3] || 1)}, ${this._fmtVarBracket(params[4] || 1)}`;
+                } else {
+                    description += ` (${params[3] || 0}, ${params[4] || 0})`;
+                }
                 break;
             }
             case 301: {
@@ -3142,6 +3166,164 @@ class EventCommandList {
         return 0;
     }
 
+    /**
+     * One readable line for a Reactor command that has its own dialog but no summary of its own: the 3D model
+     * commands, Scoped Wait, Call User Interface and the media surface commands. Null for any other command.
+     * `context`: `{ tt(text), key(i18nKey), switchName(id), variableName(id), events, interfaces }`.
+     */
+    static reactorSummary(name, args, context = {}) {
+        const a = args && typeof args === 'object' ? args : {};
+        const tt = context.tt || (text => text);
+        const key = context.key || (text => text);
+        const has = value => value !== undefined && value !== null && value !== '';
+        const on = value => String(value) === 'true';
+        const num = value => { const n = Number(value); return Number.isFinite(n) ? n : 0; };
+        const plain = text => String(text).replace(/\s*\(.*\)\s*$/, '').replace(/[:：]\s*$/, '');
+        const who = value => {
+            const id = String(has(value) ? value : '0');
+            if (id === '0') return tt('This Event');
+            if (id === '-1') return tt('Player');
+            if (id === 'all') return tt('Everything');
+            const event = (context.events || []).find(entry => entry && String(entry.id) === id);
+            if (event) return 'EV' + String(event.id).padStart(3, '0') + (event.name ? ': ' + event.name : '');
+            return `${tt('Target')} ${id}`;
+        };
+        const waits = value => (on(value) ? ` (${tt('Wait')})` : '');
+        const over = value => (num(value) > 0 ? ` · ${num(value)} ${tt('frames')}` : '');
+        switch (name) {
+            case 'PlayModelAnimation':
+                return `${who(a.target)} → ${has(a.animation) ? a.animation : tt('Stop')}${has(a.animation) ? waits(a.wait) : ''}`;
+            case 'SetModelAnimationSpeed':
+                return `${who(a.target)} → ${num(has(a.speed) ? a.speed : 100)}%`;
+            case 'PlayModelEffect':
+                return `${who(a.target)} → ${has(a.effect) ? a.effect : '?'}`;
+            case 'SpeakModel3D': {
+                if (a.operation === 'stop') return `${who(a.target)} → ${tt('Stop')}`;
+                const clip = String(a.audio || '').split('/').pop();
+                return `${who(a.target)} → ${clip || '?'}${waits(a.wait)}`;
+            }
+            case 'ChangeCamera3D': {
+                const modes = ['fixed', 'topDown', 'isometric', 'thirdPerson', 'firstPerson'];
+                const mode = modes.find(entry => entry.toLowerCase() === String(a.mode || '').toLowerCase().replace(/[\s_-]/g, '')) || 'fixed';
+                const parts = [key('cam3d.mode.' + mode)];
+                for (const [field, unit] of [['pitch', '°'], ['yaw', '°'], ['distance', ''], ['fov', '°']]) {
+                    if (has(a[field])) parts.push(`${plain(key('cam3d.' + field))} ${num(a[field])}${unit}`);
+                }
+                const focus = String(a.focus || 'auto');
+                if (focus === 'event') parts.push(who(a.eventId));
+                else if (focus !== 'auto') parts.push(key('cam3d.focus.' + focus));
+                return parts.join(', ') + over(a.duration) + waits(a.wait);
+            }
+            case 'TransformModel3D': {
+                const parts = [];
+                const signed = value => (num(value) >= 0 ? '+' : '') + num(value);
+                if (num(a.offsetX) || num(a.offsetY) || num(a.offsetZ)) parts.push(`(${signed(a.offsetX)}, ${signed(a.offsetY)}, ${signed(a.offsetZ)})`);
+                if (num(a.yaw) || num(a.pitch) || num(a.roll)) parts.push(`${tt('Rotate')} ${num(a.yaw)}°, ${num(a.pitch)}°, ${num(a.roll)}°`);
+                const scale = ['scaleX', 'scaleY', 'scaleZ'].map(field => (has(a[field]) ? num(a[field]) : 1));
+                if (scale.some(value => value !== 1)) {
+                    parts.push(`${tt('Scale')} ×${scale.every(value => value === scale[0]) ? scale[0] : scale.join(', ')}`);
+                }
+                return `${who(a.target)} → ${parts.length ? parts.join(', ') : tt('Reset')}${over(a.duration)}${waits(a.wait)}`;
+            }
+            case 'ScopedWait':
+            case 'WaitForModelAnimation': {
+                const scope = who(has(a.target) ? a.target : 'all');
+                const mode = String(a.mode || 'actions');
+                if (mode === 'duration') return `${scope}: ${Math.max(1, Math.round(num(has(a.duration) ? a.duration : 60)))} ${tt('frames')}`;
+                if (mode === 'switch') {
+                    const id = Math.max(1, Math.round(num(a.switchId) || 1));
+                    return `${scope}: ${tt('Switch')} ${context.switchName ? context.switchName(id) : id} = ${String(a.switchValue) === 'false' || String(a.switchValue) === 'off' ? 'OFF' : 'ON'}`;
+                }
+                if (mode === 'variable') {
+                    const id = Math.max(1, Math.round(num(a.variableId) || 1));
+                    return `${scope}: ${tt('Variable')} ${context.variableName ? context.variableName(id) : id} ${a.op || '>='} ${num(a.value)}`;
+                }
+                return `${scope}: ${tt('Last action')}`;
+            }
+            case 'CallUserInterface': {
+                const id = Math.round(num(a.interfaceId));
+                const entry = (Array.isArray(context.interfaces) ? context.interfaces : []).find(item => item && Number(item.id) === id);
+                return String(id).padStart(4, '0') + (entry && entry.name ? ': ' + entry.name : '');
+            }
+            case 'ShowVideoSurface':
+            case 'TransformVideoSurface':
+            case 'StopVideoSurface': {
+                const first = (...keys) => { for (const k of keys) if (has(a[k])) return a[k]; return ''; };
+                const id = `#${Math.max(1, Math.round(num(first('id', 'surfaceId', 'videoId')) || 1))}`;
+                if (name === 'StopVideoSurface') return id;
+                const parts = [];
+                const movie = String(first('movie', 'file', 'filename')).split('/').pop();
+                if (movie) parts.push(movie);
+                const target = String(first('target', 'bindTo'));
+                if (target === 'event') parts.push(who(first('eventId', 'event')));
+                else if (target === 'thisEvent') parts.push(tt('This Event'));
+                else if (target === 'player') parts.push(tt('Player'));
+                if (name === 'TransformVideoSurface') {
+                    for (const field of ['x', 'y', 'z', 'width', 'height', 'opacity', 'volume', 'playbackRate', 'rotationX', 'rotationY', 'rotationZ', 'scaleX', 'scaleY', 'layer']) {
+                        if (has(a[field]) && typeof a[field] !== 'object') parts.push(`${field} ${a[field]}`);
+                    }
+                }
+                return id + (parts.length ? ': ' + parts.join(', ') : '') + (name === 'ShowVideoSurface' ? waits(a.wait) : '');
+            }
+            default:
+                return null;
+        }
+    }
+
+    /** Whether the row at `index` is the exit check of a made loop (the row under its Loop row): it belongs to the loop, and is not edited as a condition. */
+    static isMadeLoopCheck(list, index) {
+        const LoopClass = EventCommandList.loopEditorClass();
+        if (!LoopClass || list?.[index]?.code !== 111 || list?.[index - 1]?.code !== 112) return false;
+        try { return LoopClass.guardText(list[index], id => String(id), text => text) !== null; } catch (_error) { return false; }
+    }
+
+    /**
+     * Put an edited Conditional Branch (`commands`, from its dialog) in place of the one at `index`: each body
+     * goes back under its marker, and an Else that was unticked takes its commands with it. An Else added to a
+     * branch whose first body ends in its empty row gets one too; the bodies already there are never given or
+     * cost one. One function for the map event, common event and troop page editors.
+     */
+    static replaceConditionalBranch(list, index, commands) {
+        const header = list[index];
+        const { branches, endIndex } = EventCommandList.collectBranchStructure(list, index, [411], 412, true);
+        const thenBody = branches[0].body;
+        const elseBranch = branches.find(branch => branch.marker && branch.marker.code === 411);
+        const elseBody = elseBranch ? elseBranch.body : null;
+        const bodyIndent = (header.indent || 0) + 1;
+        list.splice(index, endIndex - index + 1);
+        EventCommandList.rebaseInsertIndent(commands, header.indent || 0);
+        let insertPos = index;
+        for (const cmd of commands) {
+            list.splice(insertPos++, 0, cmd);
+            const body = cmd.code === 111 ? thenBody : cmd.code === 411 ? elseBody : null;
+            if (body) for (const nested of body) list.splice(insertPos++, 0, nested);
+            const thenLast = thenBody[thenBody.length - 1];
+            if (cmd.code === 411 && !elseBranch && thenLast && thenLast.code === 0 && (thenLast.indent || 0) === bodyIndent) {
+                list.splice(insertPos++, 0, { code: 0, indent: bodyIndent, parameters: [] });
+            }
+        }
+    }
+
+    /**
+     * Asked before an edit of the Conditional Branch at `index` is stored: Else unticked while it holds
+     * commands takes them with it, so the author says whether they go, as Show Choices and Battle Processing
+     * ask. Resolves true when the edit may be stored.
+     */
+    static confirmLostElse(list, index, commands) {
+        const { branches } = EventCommandList.collectBranchStructure(list, index, [411], 412, true);
+        const elseBranch = branches.find(branch => branch.marker && branch.marker.code === 411);
+        const held = elseBranch ? elseBranch.body.filter(row => row.code !== 0).length : 0;
+        const base = commands.length ? (commands[0].indent || 0) : 0;
+        if (!held || commands.some(row => row.code === 411 && (row.indent || 0) === base)) return Promise.resolve(true);
+        if (typeof RRDialog === 'undefined') return Promise.resolve(false);
+        const i18n = typeof window !== 'undefined' ? window.I18n : null;
+        const t = (text, params) => (i18n ? (params ? i18n.formatText(text, params) : i18n.tText(text))
+            : String(text).replace(/\{(\w+)\}/g, (token, key) => (params && key in params ? String(params[key]) : token)));
+        const name = text => (i18n && i18n.tEventCommandName ? i18n.tEventCommandName(text) : text);
+        return RRDialog.confirm(EventCommandList.lostBranchWords([{ code: 411 }], () => name('Else'), t),
+            { title: name('Conditional Branch'), ok: t('Delete'), danger: true });
+    }
+
     static safeInsertionIndex(list, insertIndex) {
         // The list's End stays last, and a body's own terminator stays the
         // last row of its body.
@@ -3156,6 +3338,35 @@ class EventCommandList {
             if (list?.[insertIndex]?.code !== continuationCode) continue;
             const range = this.contiguousBlockRange(list, insertIndex, parentCode, continuationCode);
             if (range) insertIndex = range.end + 1;
+        }
+        // Not among the rows a made loop is built from. Between the Loop row and the end of its exit
+        // check (the check, its Break Loop, its End) a row ran before the check on every pass, one
+        // time too many, or never; between the counter's first value and the Loop row, or after the
+        // counter's step, the loop no longer opened as the kind it was made as.
+        const loopMode = index => {
+            if (list?.[index]?.code !== 111 || list?.[index + 1]?.code !== 113 || list?.[index + 2]?.code !== 412) return null;
+            const LoopClass = this.loopEditorClass();
+            try {
+                const marker = LoopClass ? LoopClass.codec().parseCommand(list[index], 'loop-control') : null;
+                return marker && marker.data && marker.data.mode && marker.data.mode !== 'forever' ? String(marker.data.mode) : null;
+            } catch (_error) {
+                return null;
+            }
+        };
+        const counted = mode => mode === 'repeatCount' || mode === 'variableRange';
+        for (const guard of [insertIndex, insertIndex - 1, insertIndex - 2]) {
+            if (guard >= 1 && list?.[guard - 1]?.code === 112 && loopMode(guard)) { insertIndex = guard + 3; break; }
+        }
+        if (list?.[insertIndex]?.code === 112 && list?.[insertIndex - 1]?.code === 122 && counted(loopMode(insertIndex + 1))) insertIndex--;
+        if (list?.[insertIndex - 1]?.code === 122) {
+            const close = list?.[insertIndex]?.code === 413 ? insertIndex : (list?.[insertIndex]?.code === 0 && list?.[insertIndex + 1]?.code === 413 ? insertIndex + 1 : -1);
+            if (close > 0) {
+                for (let open = insertIndex - 2; open >= 0; open--) {
+                    if (list[open]?.code !== 112 || (list[open].indent || 0) !== (list[close].indent || 0)) continue;
+                    if (counted(loopMode(open + 1)) && (list[insertIndex - 1].indent || 0) === (list[open].indent || 0) + 1) insertIndex--;
+                    break;
+                }
+            }
         }
         const next = list?.[insertIndex];
         const previous = list?.[insertIndex - 1];
@@ -3370,19 +3581,43 @@ class EventCommandList {
      * and When Cancel when `commands` no longer has it.
      * `[{ code, label, count }]`, `label` the choice's text (402 only).
      */
+    /**
+     * Which old choice each choice of an edited Show Choices keeps the commands of: `-1` for none. A choice
+     * keeps the body of the old choice with its own text; one whose text is new takes the old choice in its
+     * place when that is free, else the first one left. By place alone, clearing a middle choice handed its
+     * commands to the next choice and deleted that one's own.
+     */
+    static matchChoiceBodies(oldTexts, newTexts) {
+        const used = oldTexts.map(() => false);
+        const match = newTexts.map(() => -1);
+        newTexts.forEach((text, i) => {
+            const j = oldTexts.findIndex((old, k) => !used[k] && old === text);
+            if (j >= 0) { used[j] = true; match[i] = j; }
+        });
+        newTexts.forEach((_text, i) => {
+            if (match[i] >= 0) return;
+            const j = i < oldTexts.length && !used[i] ? i : used.indexOf(false);
+            if (j >= 0) { used[j] = true; match[i] = j; }
+        });
+        return match;
+    }
+
     static lostChoiceBranches(list, index, commands) {
         if (list?.[index]?.code !== 102) return [];
         const { branches } = EventCommandList.collectBranchStructure(list, index, [402, 403], 404, false);
         const block = EventCommandList.commandBlock(commands);
         const base = block.length ? (block[0].indent || 0) : 0;
-        const choicesNow = block.filter(command => command.code === 402 && (command.indent || 0) === base).length;
+        const text = command => String(command.parameters?.[1] ?? '');
+        const kept = new Set(EventCommandList.matchChoiceBodies(
+            branches.filter(branch => branch.marker.code === 402).map(branch => text(branch.marker)),
+            block.filter(command => command.code === 402 && (command.indent || 0) === base).map(text)));
         const cancelNow = block.some(command => command.code === 403 && (command.indent || 0) === base);
         const lost = [];
         let choice = 0;
         for (const branch of branches) {
             const count = branch.body.filter(command => command.code !== 0).length;
             if (branch.marker.code === 402) {
-                if (choice++ >= choicesNow && count > 0) lost.push({ code: 402, label: String(branch.marker.parameters?.[1] ?? ''), count });
+                if (!kept.has(choice++) && count > 0) lost.push({ code: 402, label: String(branch.marker.parameters?.[1] ?? ''), count });
             } else if (branch.marker.code === 403 && !cancelNow && count > 0) {
                 lost.push({ code: 403, label: '', count });
             }
@@ -3944,7 +4179,21 @@ class EventCommandList {
         for (let loopIndex = 0; loopIndex < list.length; loopIndex++) {
             if (list[loopIndex]?.code !== 112) continue;
             const range = LoopClass.findBlockRange(list, loopIndex);
-            if (!range || range.start !== loopIndex || range.start === 0) continue;
+            if (!range || range.start !== loopIndex) continue;
+            // A "while a variable" loop has no counter row before it: its exit check, Break Loop and End
+            // are its scaffold all the same, and deleting the check alone left a loop that never ends.
+            if (index >= range.start && index <= range.end) {
+                try {
+                    const made = LoopClass.parse(list.slice(range.start, range.end + 1));
+                    if (made?.generated && made.config?.mode === 'whileVariable'
+                        && [range.start, range.start + 1, range.start + 2, range.start + 3, range.end].includes(index)) {
+                        return { start: range.start, end: range.end };
+                    }
+                } catch (_error) {
+                    // Not a made loop: an ordinary structure.
+                }
+            }
+            if (range.start === 0) continue;
             const start = range.start - 1;
             if (index < start || index > range.end) continue;
             try {
@@ -4333,11 +4582,16 @@ class EventCommandList {
         const header = list[index];
         const { branches, endIndex } = EventCommandList.collectBranchStructure(list, index, [402, 403], 404, false);
         const choiceBodies = [];
+        const oldTexts = [];
         let cancelBody = null;
         for (const branch of branches) {
             if (branch.marker.code === 403) cancelBody = branch.body;
-            else choiceBodies.push(branch.body);
+            else { choiceBodies.push(branch.body); oldTexts.push(String(branch.marker.parameters?.[1] ?? '')); }
         }
+        const baseIndent = commands.length ? (commands[0].indent || 0) : 0;
+        const keeps = EventCommandList.matchChoiceBodies(oldTexts,
+            commands.filter(cmd => cmd.code === 402 && (cmd.indent || 0) === baseIndent).map(cmd => String(cmd.parameters?.[1] ?? '')));
+        let choiceNumber = 0;
         list.splice(index, endIndex - index + 1);
         EventCommandList.rebaseInsertIndent(commands, header.indent || 0);
         const bodyIndent = (header.indent || 0) + 1;
@@ -4348,7 +4602,7 @@ class EventCommandList {
             keptTerminator = false;
             list.splice(insertPos++, 0, cmd);
             let body = null;
-            if (cmd.code === 402) body = choiceBodies.shift();
+            if (cmd.code === 402 && (cmd.indent || 0) === (header.indent || 0)) body = choiceBodies[keeps[choiceNumber++]] || null;
             else if (cmd.code === 403) body = cancelBody;
             if (body && body.length) {
                 for (const nested of body) list.splice(insertPos++, 0, nested);
@@ -4520,9 +4774,7 @@ class EventCommandList {
         if (code === 111) {
             // The row that ends a made loop belongs to its Loop (the row
             // above it): editing it as a condition would break the loop.
-            const LoopGuard = EventCommandList.loopEditorClass();
-            if (LoopGuard && page.list[index - 1]?.code === 112 &&
-                LoopGuard.guardText(command, id => String(id), text => text)) {
+            if (EventCommandList.isMadeLoopCheck(page.list, index)) {
                 this.editCommand(index - 1, page, pageIndex);
                 return;
             }
@@ -4533,47 +4785,17 @@ class EventCommandList {
             // The modal is app-modal, so the list can't change underneath it.
             const { branches, endIndex } = EventCommandList.collectBranchStructure(
                 page.list, index, [411], 412, true);
-            const thenBody = branches[0].body;
             const elseBranch = branches.find(b => b.marker && b.marker.code === 411);
-            const elseBody = elseBranch ? elseBranch.body : null;
 
             this.conditionalBranchEditor.show(command, (commands) => {
                 if (commands && commands.length > 0) {
-                    // Replace the old structure with the new one, re-attaching
-                    // each body after its marker at the header's indent. If
-                    // the Else branch was removed in the editor, its body is
-                    // dropped with it.
-                    page.list.splice(index, endIndex - index + 1);
-                    this._rebaseInsertIndent(commands, command.indent || 0);
-
-                    let insertPos = index;
-                    for (const cmd of commands) {
-                        page.list.splice(insertPos++, 0, cmd);
-                        let body = null;
-                        if (cmd.code === 111) {
-                            body = thenBody;
-                        } else if (cmd.code === 411) {
-                            body = elseBody;
-                        }
-                        if (body) {
-                            for (const nestedCmd of body) {
-                                page.list.splice(insertPos++, 0, nestedCmd);
-                            }
-                        }
-                        // An Else added to a branch whose first body ends in
-                        // its empty row gets one too; the bodies already
-                        // there are never given or cost one.
-                        const bodyIndent = (command.indent || 0) + 1;
-                        const thenLast = thenBody[thenBody.length - 1];
-                        if (cmd.code === 411 && !elseBranch && thenLast && thenLast.code === 0 &&
-                            (thenLast.indent || 0) === bodyIndent) {
-                            page.list.splice(insertPos++, 0, { code: 0, indent: bodyIndent, parameters: [] });
-                        }
-                    }
-
+                    EventCommandList.replaceConditionalBranch(page.list, index, commands);
                     this.refreshCommandList(page, pageIndex);
                 }
-            }, { hasElse: !!elseBranch });
+            }, {
+                hasElse: !!elseBranch,
+                beforeStore: commands => EventCommandList.confirmLostElse(page.list, index, commands)
+            });
             return;
         }
 
@@ -4822,7 +5044,10 @@ class EventCommandList {
         if (headerCode) {
             for (let i = index - 1; i >= 0; i--) {
                 const row = page.list[i];
-                if (row && row.indent === command.indent && row.code === headerCode) { this.editCommand(i, page, pageIndex); return; }
+                // If Win, If Escape, If Lose and their End also belong to Start Battle on Map.
+                const owner = row && row.indent === command.indent
+                    && (row.code === headerCode || (headerCode === 301 && EventCommandList.isMapBattleStart(row)));
+                if (owner) { this.editCommand(i, page, pageIndex); return; }
                 if (row && row.indent < command.indent) break;
             }
             return;
@@ -5102,20 +5327,11 @@ class EventCommandList {
         EventCommandList.ensureTerminator(page.list);
         let insertIndex;
         if (selected.length > 0) {
-            // Insert BEFORE the selected command (RPG Maker behavior)
-            // Find the start of the selected command group
-            const minSelected = Math.min(...selected);
-            const selectedCommand = page.list[minSelected];
-
-            // If it's a continuation line, find the parent command
-            if (selectedCommand.code === 401 || selectedCommand.code === 408 || selectedCommand.code === 657) {
-                // Find parent and insert before it
-                const parentIndex = this.findParentCommandIndex(minSelected, page);
-                insertIndex = parentIndex;
-            } else {
-                // Insert before the selected command
-                insertIndex = minSelected;
-            }
+            // After the selection, where a new command goes too, and as the common event and troop page
+            // lists paste (owner, 2026-12-03: one rule everywhere; it went before the selection here).
+            // On an empty row (a body's own, or the list's End) it takes that row's place.
+            const maxSelected = Math.max(...selected);
+            insertIndex = page.list[maxSelected] && page.list[maxSelected].code === 0 ? maxSelected : maxSelected + 1;
         } else {
             // No selection - insert at end
             insertIndex = page.list.length - 1;
@@ -5265,6 +5481,9 @@ class EventCommandList {
         // Repair any orphaned 505 entries before rendering
         if (page) {
             this._repairOrphaned505s(page);
+            // The folds are stored by row number: written again whenever the rows may have moved, or
+            // a block folded before an edit above it came back unfolded.
+            if (this._collapseHydratedList === page.list) this.persistCollapsedBlocks(page);
         }
 
         const container = document.querySelector('.event-contents-area');

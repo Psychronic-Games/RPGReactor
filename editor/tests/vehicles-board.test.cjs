@@ -354,7 +354,7 @@ for (const [side, x, y, d] of [['its left', 11, 10, 4], ['its right', 9, 10, 6],
         w.run(1);
         // Tick 0.
         assert.equal(p._vehicleType, 'reactor');
-        assert.deepEqual(JSON.parse(JSON.stringify(p._rrRide)), { map: 1, id: 31 });
+        assert.deepEqual(JSON.parse(JSON.stringify(p._rrRide)), { map: 1, id: 31, identity: '1:31' });
         assert.deepEqual([p._rrSeated, p._rrFree, p._x, p._y], [true, 1, 10, 10]);
         assert.deepEqual([p._realX, p._realY], [x, y], 'he has not moved yet');
         assert.deepEqual([e._rrBoarded, e._rrFree, e._through, e._realX, e._realY], [true, 1, false, 10, 10], 'the vehicle stays where it is, solid');

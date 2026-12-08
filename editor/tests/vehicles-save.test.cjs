@@ -66,7 +66,7 @@ test('aboard: the ride goes on from a save, the vehicle carried, and its end is 
     reload(w);
     const p = w.$gamePlayer, e = w.vehicle(31);
     assert.equal(p._vehicleType, 'reactor');
-    assert.deepEqual(plain(p._rrRide), { map: 1, id: 31 });
+    assert.deepEqual(plain(p._rrRide), { map: 1, id: 31, identity: '1:31' });
     assert.deepEqual([p._rrFree, p._rrSeated, p._rrMount], [1, true, null]);
     assert.equal(p.isInVehicle(), true);
     assert.equal(p.vehicle(), e);

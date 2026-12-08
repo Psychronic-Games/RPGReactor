@@ -46,7 +46,7 @@ test('the passage marks read a cell the way the game walks it', () => {
 test('model events, the 3D view, and database tileset edits are covered', () => {
     assert.match(source, /static modelPlacements\(mapData\) \{[\s\S]*?Reactor3D\.eventModelSpec\(mapData, event\.id, index\)/, 'events bound to a model have footprints too');
     const editor3d = fs.readFileSync(path.join(editorRoot, 'src', 'MapEditor3D.js'), 'utf8');
-    assert.match(editor3d, /drawPassage\(\) \{[\s\S]*?TilemapManager\.tilePassage\(mapData\.data, mapData\.width, mapData\.height, flags, x, y, roomFloor\)/, 'the 3D view reads cells the same way');
+    assert.match(editor3d, /drawPassage\(\) \{[\s\S]*?TilemapManager\.tilePassage\(mapData\.data, mapData\.width, mapData\.height, flags, x, y, roomFloor, flips\)/, 'the 3D view reads cells the same way');
     assert.match(editor3d, /this\.buildProps\(mapData, request\);\s*this\.drawPassage\(\);/, 'drawn with every rebuild');
     const main = fs.readFileSync(path.join(editorRoot, 'src', 'main.js'), 'utf8');
     assert.match(main, /this\.mapEditor3D\?\.setPassageVisible\?\.\(event\.currentTarget\.checked\)/, 'one toggle for both views');

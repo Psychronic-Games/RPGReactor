@@ -189,7 +189,7 @@ test('the shared clipboard file is written atomically for other instances', () =
     // mid-flight by a second editor and break the paste.
     const source = fs.readFileSync(path.join(editorRoot, 'src', 'ReactorClipboard.js'), 'utf8');
     const at = source.indexOf('static writeSharedFile(');
-    const body = source.slice(at, source.indexOf('static readSharedFile(', at));
+    const body = source.slice(at, source.indexOf('static readSharedFileDetailed(', at));
     assert.match(body, /RRWriteFileAtomicSync/, 'the atomic helper is used when available');
     assert.match(body, /renameSync/, 'guarded on the fs actually supporting rename');
 });

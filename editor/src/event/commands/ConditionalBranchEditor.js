@@ -87,6 +87,8 @@ class ConditionalBranchEditor {
 
     show(command, callback, options = {}) {
         this.callback = callback;
+        // `beforeStore(commands)` resolves false to keep the dialog open with nothing stored.
+        this.beforeStore = typeof options.beforeStore === 'function' ? options.beforeStore : null;
         // A branch made here gets RPG Maker MZ's empty row in each body
         // (buildCommands). An edited one keeps the bodies it has, as they are.
         this.isNew = !(command && command.code === 111);
@@ -1231,9 +1233,16 @@ class ConditionalBranchEditor {
         return null;
     }
 
-    save() {
+    async save() {
+        if (this._storing) return;
         if (this.callback) {
             const commands = this.buildCommands();
+            if (this.beforeStore) {
+                this._storing = true;
+                let go = false;
+                try { go = await this.beforeStore(commands); } finally { this._storing = false; }
+                if (!go) return;
+            }
             this.callback(commands);
         }
         this.close();

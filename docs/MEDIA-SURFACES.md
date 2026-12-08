@@ -37,7 +37,9 @@ Select an effect's row under **Effects** to open its card at the preview's upper
 - **Rotate**: drag a ring.
 - **Scale**: drag an edge for width or height, or a corner for both.
 
-Each drag is one undo step. **Save effect** writes it.
+**Follows: The part it sits on** is ticked for a new effect: the surface moves with the part under it when that part is animated, such as a screen on a swinging arm, and moving the surface to another part makes it follow that one. Untick it to keep the surface with the model as a whole. A new effect starts where the middle of the view meets the model.
+
+Changes are saved as they are made. Ctrl+Z and Ctrl+Y, or the buttons over the page's activity log, undo and redo them, and the Database's **Cancel** puts every model back as it was when the Database opened.
 
 On an effect's card, **Shown in** is either all variants or the ones you choose. On a variant's card (**Database › 3D Models › Variants**), the **Effects** tab lists every effect:
 

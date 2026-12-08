@@ -134,7 +134,8 @@ test('a clipboard that carries an End never pastes a second one', async () => {
     list.currentPage = map;
     list.clipboard = [cmd(121), cmd(0)];
     await list.pasteCommands(map, 0);
-    assert.deepEqual(codes(map.list), ['121@0', '230@0', '0@0']);
+    // After the selected row, as in a common event and a troop page (one rule everywhere since 2026-12-03).
+    assert.deepEqual(codes(map.list), ['230@0', '121@0', '0@0']);
     assertTerminated(map.list);
 });
 

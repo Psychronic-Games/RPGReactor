@@ -955,8 +955,11 @@ class RPGReactor {
             ui.updateUndoRedoButtons = () => show(this.mapHistory.canUndo(), this.mapHistory.canRedo());
         }
         const history = this.mapHistory;
-        if (this.mapEditor) history.register('tiles', { object: this.mapEditor,
-            label: entry => (entry?.kind === 'props' ? 'Models' : entry?.kind === 'elevation' ? 'Height' : entry?.kind === 'object3d' ? 'Models' : 'Tiles') });
+        const mapEditor = this.mapEditor;
+        if (mapEditor) history.register('tiles', { object: mapEditor,
+            // A stroke still being drawn is a step first: undone under it, it later recorded the map from before the step taken back.
+            settle: () => { if (mapEditor.isDrawing || mapEditor.activeEditState || mapEditor.activeObject3DState) mapEditor.resetDrawingState(true); },
+            label: entry => (entry?.kind === 'props' ? 'Models' : entry?.kind === 'object3d' ? 'Models' : 'Tiles') });
         if (this.eventManager) history.register('events', { object: this.eventManager, label: () => 'Event' });
         const builder = this.pieceBuilderManager;
         if (builder) history.register('builder', { object: builder, settle: () => builder._endGesture(), label: () => 'Building' });

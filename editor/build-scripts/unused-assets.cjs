@@ -95,7 +95,7 @@ function effectResources(file) {
     // UTF-16LE text: a printable byte, then a zero, four times or more.
     for (const match of text.matchAll(/(?:[\x20-\x7e]\x00){4,}/g)) {
         const value = Buffer.from(match[0], 'latin1').toString('utf16le');
-        if (/\.(png|jpe?g|dds|tga|efkmodel|efkmat|efkmatd|mqo|wav|ogg)$/i.test(value)) found.push(value.replace(/\\/g, '/'));
+        if (/\.(png|jpe?g|dds|tga|efkmodel|efkmat|efkmatd|efkcurve|mqo|wav|ogg)$/i.test(value)) found.push(value.replace(/\\/g, '/'));
     }
     return found;
 }
@@ -239,13 +239,17 @@ function analyze(root, options = {}) {
         decide(rel, !listed || listed.has(name) || kept(rel) ? 'in the plugin list' : null);
     }
 
-    // 3D models: a folder holding source/ is one model, named by its path under 3d/; it ships whole or not at all.
+    // 3D models: a folder holding a model file (or, made before 2026-12-05, a source/ folder holding one) is one
+    // model, named by its path under 3d/; it ships whole or not at all.
     const modelOf = new Map();
+    const MODEL_FILE = /\.(glb|obj|fbx|stl|usdz|3mf|dxf|blend)$/i;
     for (const rel of files.filter(r => r.startsWith('3d/'))) {
         const parts = rel.split('/');
         for (let i = parts.length - 2; i >= 1; i--) {
             if (parts[i] === 'source' && i >= 2) { modelOf.set(rel, parts.slice(1, i).join('/')); break; }
         }
+        if (!modelOf.has(rel) && parts.length >= 3 && MODEL_FILE.test(rel) && !/\.lod\d+\.[^.]+$/i.test(rel)
+            && !['source', 'textures'].includes(parts[parts.length - 2])) modelOf.set(rel, parts.slice(1, -1).join('/'));
     }
     const models = new Map();
     for (const [rel, model] of modelOf) if (!models.has(model)) models.set(model, []);
@@ -275,6 +279,9 @@ function analyze(root, options = {}) {
         const reason = ruled(rel, keyOf(rel).slice('effects/'.length));
         decide(rel, reason);
         if (!reason) continue;
+        // Its HDR look beside it (<name>.hdr.json, which the runtime asks for by the effect's own name): left out,
+        // the built game played the effect without it (audit, 2026-12-06).
+        loaded.add(keyOf(rel.replace(/\.efkefc$/i, '.hdr.json')));
         const resources = effectResources(path.join(root, rel));
         if (!resources) { unreadable = true; continue; }
         const dir = path.posix.dirname(rel);

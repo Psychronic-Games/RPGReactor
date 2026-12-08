@@ -258,6 +258,8 @@ class EventManager {
 
         // Restore previous state
         const popped = this.undoStack.pop();
+        // A step that moved a vehicle is one in both directions (see moveVehicleStart).
+        if (popped && popped.vehicleStep) this.redoStack[this.redoStack.length - 1].vehicleStep = true;
         const previousData = Array.isArray(popped)
             ? { events: popped, models: this._eventModelsSnapshot() }
             : popped;
@@ -267,6 +269,8 @@ class EventManager {
         this._restoreEventSizes(previousData);
         this._restoreEventPreviews(previousData);
         this._restoreVehicleStarts(previousData);
+        // The lights the step let go of (a deleted event's) or took up again are part of it, both ways.
+        if (previousData.lights) { this.redoStack[this.redoStack.length - 1].lights = previousData.lights; this._applyLightLinks(previousData.lights, 'was'); }
 
         // Undo restores cloned data, so the selection must follow that object.
         this._restoreEventSelection();
@@ -294,6 +298,7 @@ class EventManager {
 
         // Restore next state
         const popped = this.redoStack.pop();
+        if (popped && popped.vehicleStep) this.undoStack[this.undoStack.length - 1].vehicleStep = true;
         const nextData = Array.isArray(popped)
             ? { events: popped, models: this._eventModelsSnapshot() }
             : popped;
@@ -303,6 +308,7 @@ class EventManager {
         this._restoreEventSizes(nextData);
         this._restoreEventPreviews(nextData);
         this._restoreVehicleStarts(nextData);
+        if (nextData.lights) { this.undoStack[this.undoStack.length - 1].lights = nextData.lights; this._applyLightLinks(nextData.lights, 'now'); }
 
         // Undo restores cloned data, so the selection must follow that object.
         this._restoreEventSelection();
@@ -1517,7 +1523,17 @@ class EventManager {
         const occupiedIds = new Set(events.filter(Boolean).map(event => Number(event.id)));
         let nextId = 1;
         while (occupiedIds.has(nextId) || events[nextId]) nextId++;
-        return nextId;
+        // The numbers from 10000 up are the map's placed models (Reactor3D.PROP_EVENT_BASE), which event
+        // commands name the same way: an event never takes one. 0: the map has no number left.
+        const limit = (typeof Reactor3D !== 'undefined' && Reactor3D.PROP_EVENT_BASE) || 10000;
+        return nextId < limit ? nextId : 0;
+    }
+
+    /** Says why no event was made: every number below the placed models' is taken. */
+    _noEventNumber() {
+        const tt = (text) => (typeof window !== 'undefined' && window.I18n) ? window.I18n.tText(text) : text;
+        if (typeof RRDialog !== 'undefined') RRDialog.alert(tt('This map cannot hold any more events.'), { title: tt('Event Editor'), kind: 'warning' });
+        return null;
     }
 
     makeDefaultEventPage(overrides = {}) {
@@ -1679,11 +1695,16 @@ class EventManager {
                 { code: 230, indent: 2, parameters: [30] },
                 { code: 314, indent: 2, parameters: [0, 0] },
                 { code: 222, indent: 2, parameters: [] },
+                // Each body ends on its own empty row, as the dialogs write them: the row to double-click to add to it.
+                { code: 0, indent: 2, parameters: [] },
                 { code: 411, indent: 1, parameters: [] },
                 { code: 101, indent: 2, parameters: ['', 0, 0, 2, ''] },
                 { code: 401, indent: 2, parameters: [config.failureMessage || `You do not have enough ${currency}.`] },
+                { code: 0, indent: 2, parameters: [] },
                 { code: 412, indent: 1, parameters: [] },
+                { code: 0, indent: 1, parameters: [] },
                 { code: 402, indent: 0, parameters: [1, 'No'] },
+                { code: 0, indent: 1, parameters: [] },
                 { code: 404, indent: 0, parameters: [] }, end
             ] });
             return this.makeQuickEvent(x, y, 'Inn', [page]);
@@ -1693,6 +1714,7 @@ class EventManager {
 
     commitQuickEvent(event, targetMap = this.currentMap) {
         if (!event || !targetMap || this.currentMap !== targetMap) return false;
+        if (!(event.id > 0)) { this._noEventNumber(); return false; }
         if (event.x < 0 || event.x >= targetMap.width || event.y < 0 || event.y >= targetMap.height) return false;
         if (this.getEventAt(event.x, event.y)) return false;
         const events = targetMap.events || (targetMap.events = []);
@@ -1710,6 +1732,9 @@ class EventManager {
     quickEventAssetDefaults(kind) {
         const project = this.projectController.getCurrentProject?.() || this.projectController.currentProject;
         if (!project?.path || typeof RRAssetFiles === 'undefined') return {};
+        // Only a door and a chest come with a picture: a transfer is an unseen tile stepped on (a chest sheet
+        // found for it made it a solid chest opened with the action button), and an inn's keeper is the author's pick.
+        if (kind !== 'door' && kind !== 'treasure') return {};
         const path = require('path');
         const names = RRAssetFiles.listImageReferences(path.join(project.path, 'img', 'characters'));
         const wanted = kind === 'door' ? /door/i : /chest|treasure/i;
@@ -1743,6 +1768,8 @@ class EventManager {
             ), translated);
         };
         const targetMap = this.currentMap;
+        // Asked for on a deck, a bridge or an upper floor in the 3D view: the event made will stand there.
+        const pick = this.projectController?.mapEditor3D?.lastPick;
         const defaults = this.quickEventAssetDefaults(kind);
         const config = {
             ...defaults,
@@ -1926,7 +1953,9 @@ class EventManager {
                 return;
             }
             const event = this.buildQuickEvent(kind, x, y, config);
-            if (this.commitQuickEvent(event, targetMap)) close();
+            if (!this.commitQuickEvent(event, targetMap)) return;
+            if (typeof window !== 'undefined') window.RRBattleSetup?.standEvent?.(this, event, pick);
+            close();
         });
     }
 
@@ -1944,6 +1973,7 @@ class EventManager {
         // Imported maps are not always indexed by event ID, so require both
         // the ID and its target storage slot to be free.
         const nextId = this.getNextEventId();
+        if (!nextId) return this._noEventNumber();
 
         // Create new event with tileset graphic
         const newEvent = {
@@ -2014,6 +2044,7 @@ class EventManager {
         }
 
         const nextId = this.getNextEventId();
+        if (!nextId) return this._noEventNumber();
 
         // Create new event with default structure
         const newEvent = {
@@ -2172,6 +2203,7 @@ class EventManager {
                         // next free one, and the default name that goes with it.
                         const defaultName = id => `EV${String(id).padStart(3, '0')}`;
                         const takenId = sourceEvent.id, nextId = this.getNextEventId();
+                        if (!nextId) { this._noEventNumber(); return false; }
                         const draft = this.eventEditor && this.eventEditor.sourceEvent === sourceEvent ? this.eventEditor.currentEvent : null;
                         [committedEvent, draft].forEach(event => {
                             if (!event) return;
@@ -2182,6 +2214,10 @@ class EventManager {
                         if (nameField && draft) nameField.value = draft.name;
                     }
                     this.saveState();
+                    // An id is used again once its event is gone: what the map's 3D sidecar still kept under it
+                    // (a model, a height, a size, a preview page) goes first, or the new event would wear it.
+                    this._setEventModels(committedEvent.id, null);
+                    this._setEventPlacement(committedEvent.id, null);
                     this._replaceEventData(sourceEvent, committedEvent);
                     events[sourceEvent.id] = sourceEvent;
                     isNew = false;
@@ -2233,6 +2269,9 @@ class EventManager {
             ReactorClipboard.write('event', { event: this.clipboard, cut: true, from: this.clipboardFrom, models: this.clipboardModels, placement: this.clipboardPlacement });
         }
         this.deleteEvent(event);
+        // Pasted back on this map it keeps its number, and the lights it carried take it up again.
+        const cutStep = this.undoStack?.[this.undoStack.length - 1];
+        this._cutLightLinks = cutStep?.lights?.length ? { mapId: this.clipboardFrom.mapId, id: event.id, links: cutStep.lights } : null;
         console.debug('Event cut to clipboard');
     }
 
@@ -2289,9 +2328,6 @@ class EventManager {
             return;
         }
 
-        // Save state for undo
-        this.saveState();
-
         // A cut pasted back on its own map is a move: it keeps its number while that number is free.
         // A copy, a paste on another map, or a second paste of the same cut takes the next free one.
         const events = this.currentMap.events || (this.currentMap.events = []);
@@ -2300,6 +2336,10 @@ class EventManager {
             && Number.isInteger(keptId) && keptId > 0
             && !events[keptId] && !events.some(entry => entry && Number(entry.id) === keptId);
         const nextId = keepsId ? keptId : this.getNextEventId();
+        if (!nextId) { this._noEventNumber(); return; }
+
+        // Save state for undo
+        this.saveState();
 
         // Create new event from clipboard
         const newEvent = JSON.parse(JSON.stringify(eventData));
@@ -2316,6 +2356,12 @@ class EventManager {
         // The clone keeps its 3D models, under its own id.
         this._setEventModels(nextId, eventModels);
         this._setEventPlacement(nextId, eventPlacement);
+        // A cut event put back under its own number: the lights the cut let go of ride it again, in this step.
+        const cut = this._cutLightLinks;
+        if (keepsId && cut && cut.mapId === this.currentMap.id && cut.id === nextId) {
+            this._recordLightLinks(this._applyLightLinks(cut.links, 'was').map(link => ({ id: link.id, was: link.now, now: link.was })));
+            this._cutLightLinks = null;
+        }
 
         // Clear clipboard if it was a cut operation
         if (this.clipboard && this.clipboard.cut) {
@@ -2325,6 +2371,63 @@ class EventManager {
         this.renderEvents();
         this.selectEvent(newEvent);
         console.debug(`Event pasted at (${x}, ${y})`);
+    }
+
+    /**
+     * The map's lights attached to an event (reactor3d.lights, `attach.event`) let go of it and stand where it
+     * carried them. Returns what changed, `[{ id, was, now }]` (each `{ x, y, attach }`), for the undo step.
+     */
+    _detachEventLights(event) {
+        const lights = this.currentMap?.reactor3d?.lights, links = [];
+        if (!Array.isArray(lights) || !event) return links;
+        const round = value => Math.round(value * 100) / 100;
+        for (const light of lights) {
+            if (!light || !light.attach || Number(light.attach.event) !== Number(event.id)) continue;
+            const was = { x: light.x, y: light.y, attach: { ...light.attach } };
+            // Attached, its x and y are offsets from the carrier's tile centre (LightingManager._lightAnchor).
+            light.x = round((Number(light.x) || 0) + event.x + 0.5);
+            light.y = round((Number(light.y) || 0) + event.y + 0.5);
+            light.attach = null;
+            links.push({ id: light.id, was, now: { x: light.x, y: light.y, attach: null } });
+        }
+        if (links.length) this._lightsChanged();
+        return links;
+    }
+
+    /** The newest undo step also carries these light links: undoing it applies each `was`, redoing it each `now`. */
+    _recordLightLinks(links) {
+        const step = this.undoStack?.[this.undoStack.length - 1];
+        if (step && !Array.isArray(step) && links.length) step.lights = (step.lights || []).concat(links);
+    }
+
+    /**
+     * Puts recorded light links back (`side` "was") or on again ("now"). A light gone since, or changed since
+     * with the Lighting tool (it no longer stands as the step left it), is not touched. Returns those applied.
+     */
+    _applyLightLinks(links, side) {
+        const lights = this.currentMap?.reactor3d?.lights, applied = [];
+        if (!Array.isArray(lights) || !Array.isArray(links)) return applied;
+        const carrier = state => Number(state?.attach?.event) || 0;
+        for (const link of links) {
+            const from = side === 'was' ? link.now : link.was, to = side === 'was' ? link.was : link.now;
+            const light = lights.find(entry => entry && entry.id === link.id);
+            if (!light || !from || !to || (light.attach && light.attach.player) || carrier(light) !== carrier(from) || light.x !== from.x || light.y !== from.y) continue;
+            light.x = to.x;
+            light.y = to.y;
+            light.attach = to.attach ? { ...to.attach } : null;
+            applied.push(link);
+        }
+        if (applied.length) this._lightsChanged();
+        return applied;
+    }
+
+    /** The Lighting tool's picture of the map's lights is drawn again. */
+    _lightsChanged() {
+        const lighting = this.projectController?.lightingManager || (typeof window !== 'undefined' ? window.reactor?.lightingManager : null);
+        if (!lighting) return;
+        lighting.revision = (lighting.revision || 0) + 1;
+        lighting._needsDraw = true;
+        if (lighting.active) lighting._syncPanel?.();
     }
 
     // Delete event
@@ -2349,6 +2452,10 @@ class EventManager {
             if (eventIndex >= 0) events[eventIndex] = null;
             this._setEventModels(event.id, null);
             this._setEventPlacement(event.id, null);
+            // A light it carried stays where it stood, as the map's own: left attached, it would ride
+            // the next event given this number. The undo step puts the link back.
+            const links = this._detachEventLights(event);
+            if (links.length) this._recordLightLinks(links);
 
             if (this.selectedEvent === event) {
                 this.selectedEvent = null;
@@ -2544,7 +2651,7 @@ class EventManager {
         if (!currentProject || !systemData) return;
         systemData.startDirection = EventManager.DIRECTIONS.some(([value]) => value === direction) ? direction : 2;
         try {
-            await this.databaseManager.saveJSON(currentProject.path, 'System.json', systemData);
+            await this.databaseManager.saveJSON(currentProject.path, 'System.json', systemData, { only: ['startDirection'] });
         } catch (error) {
             console.error('Error saving System.json:', error);
             RRDialog.alert(tt('Error saving starting position. Check console for details.'), { title: this._t('eventCtx.setStart'), kind: 'error' });
@@ -2635,7 +2742,7 @@ class EventManager {
         // Save the System.json file
         try {
             const projectPath = currentProject.path;
-            await this.databaseManager.saveJSON(projectPath, 'System.json', systemData);
+            await this.databaseManager.saveJSON(projectPath, 'System.json', systemData, { only: ['startMapId', 'startX', 'startY', 'boat', 'ship', 'airship'] });
             console.debug('System.json saved with new starting position');
         } catch (error) {
             console.error('Error saving System.json:', error);
@@ -3314,6 +3421,9 @@ class EventManager {
         const manager = typeof window !== 'undefined' ? window.reactor?.databaseManager : null;
         if (manager) manager.mutationGeneration = (manager.mutationGeneration || 0) + 1;
         this._vehicleStartsChanged = true;
+        // The undo step this drag saved is the one that puts the start back: no other step touches the Database.
+        const step = this.undoStack?.[this.undoStack.length - 1];
+        if (step && !Array.isArray(step)) step.vehicleStep = true;
         return true;
     }
 
@@ -3343,10 +3453,14 @@ class EventManager {
 
     _restoreVehicleStarts(data) {
         const types = typeof window !== 'undefined' ? window.reactor?.databaseManager?.data?.vehicles : null;
-        if (!Array.isArray(data?.vehicles) || !Array.isArray(types) || typeof RRVehicles === 'undefined') return;
+        // Only a step that moved a vehicle on the map puts starts back: undoing an event's move would otherwise
+        // also revert, and write to the vehicles file, a start changed in the Database since that step.
+        if (!data?.vehicleStep || !Array.isArray(data.vehicles) || !Array.isArray(types) || typeof RRVehicles === 'undefined') return;
+        const mapId = Number(this.currentMap?.id);
         for (const entry of data.vehicles) {
             const start = types[entry.type] ? RRVehicles.startsOf(types[entry.type]).find(row => row.copy === entry.copy) : null;
-            if (!start || (start.source.startX === entry.x && start.source.startY === entry.y)) continue;
+            // One moved to another map since is left where the Database has it.
+            if (!start || start.mapId !== mapId || (start.source.startX === entry.x && start.source.startY === entry.y)) continue;
             start.source.startX = entry.x;
             start.source.startY = entry.y;
             this._vehicleStartsChanged = true;
@@ -3434,9 +3548,23 @@ class EventManager {
         return look && look.kind === 'model' && look.page === pageIndex && look.spec && look.spec.name ? look.spec : null;
     }
 
+    /**
+     * How far a character sheet stands above its tile's bottom edge, as the game has it (Game_CharacterBase.shiftY):
+     * none for an object sheet ("!" among the name's leading "!" and "$", so "$!Door" too), else the project's
+     * own lift (System.json rrCharacterShiftY, set by an import) or MZ's 6 px.
+     */
+    static characterShiftY(characterName, system) {
+        const sign = String(characterName || '').split('/').pop().match(/^[!$]+/);
+        if (sign && sign[0].includes('!')) return 0;
+        return typeof system?.rrCharacterShiftY === 'number' ? system.rrCharacterShiftY : 6;
+    }
+
     setEventPreview(event, pageIndex) {
         if (!event || !Number.isInteger(event.id) || !this.currentMap) return false;
         const map = this.currentMap;
+        // A choice that changes what the map holds is an undo step; picking what is already shown is none.
+        const shown = map.reactor3d?.eventPreviews?.[String(event.id)] ?? null;
+        if (shown !== (pageIndex ?? null)) this.saveState();
         if (pageIndex === null || pageIndex === undefined) {
             if (map.reactor3d?.eventPreviews) delete map.reactor3d.eventPreviews[String(event.id)];
             if (map.reactor3d?.eventPreviews && !Object.keys(map.reactor3d.eventPreviews).length) delete map.reactor3d.eventPreviews;
@@ -3610,7 +3738,7 @@ class EventManager {
         sprite.anchor.set(0.5, 1);
         // Sprite_Character: feet at the tile's bottom centre, lifted 6px unless
         // the sheet is an object ("!") sheet.
-        const shift = /^!/.test(image.characterName) ? 0 : 6;
+        const shift = EventManager.characterShiftY(image.characterName, window.reactor?.databaseManager?.data?.system);
         sprite.x = (event.x + 0.5) * tw;
         sprite.y = (event.y + 1) * th - shift;
         if (page.stepAnime) {

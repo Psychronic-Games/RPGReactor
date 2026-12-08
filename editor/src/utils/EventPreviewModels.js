@@ -73,9 +73,11 @@
             if (!await ensureLibraries(mapEditor3D)) return null;
             const fs = require('fs');
             const path = require('path');
-            const file = (spec.file || spec.name) + (spec.ext || '.glb');
-            const nested = path.join(project.path, '3d', spec.name, 'source', file);
-            const filePath = fs.existsSync(nested) ? nested : path.join(project.path, '3d', 'source', file);
+            // The file the spec names, else its folder's own model (a model made again under another file name).
+            const found = typeof ModelGraphicPicker !== 'undefined' && ModelGraphicPicker.resolveModelFile
+                ? ModelGraphicPicker.resolveModelFile(project.path, spec) : null;
+            const filePath = found ? found.filePath : path.join(project.path, '3d', spec.name, (spec.file || spec.name) + (spec.ext || '.glb'));
+            const ext = found ? found.ext : (spec.ext || '.glb');
             if (!fs.existsSync(filePath)) return null;
             try {
                 const data = (typeof RREncryptedAssets !== 'undefined' && RREncryptedAssets.readAssetBytesAsync)
@@ -85,8 +87,8 @@
                 const buffer = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
                 const baseUrl = 'file://' + path.dirname(filePath).replace(/\\/g, '/') + '/';
                 const loaded = Reactor3D.readModelAsync
-                    ? await Reactor3D.readModelAsync(buffer, spec.ext || '.glb', baseUrl, spec.texture || '')
-                    : Reactor3D.readModel(buffer, spec.ext || '.glb', baseUrl, spec.texture || '');
+                    ? await Reactor3D.readModelAsync(buffer, ext, baseUrl, spec.texture || '')
+                    : Reactor3D.readModel(buffer, ext, baseUrl, spec.texture || '');
                 // The model's own base transform rides with the template so
                 // every instance below wears it.
                 if (loaded && Reactor3D.readModelTransform) {

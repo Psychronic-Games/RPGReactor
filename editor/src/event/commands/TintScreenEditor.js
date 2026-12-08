@@ -31,7 +31,7 @@ class TintScreenEditor {
             this.toneB = tone[2] || 0;
             this.toneGray = tone[3] || 0;
             this.duration = params[1] !== undefined ? params[1] : 60;
-            this.wait = params[2] !== undefined ? params[2] : true;
+            this.wait = !!params[2];
         } else {
             this.toneR = 0;
             this.toneG = 0;

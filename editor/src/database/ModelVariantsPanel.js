@@ -391,8 +391,7 @@ class ModelVariantsPanel {
             host._reportModelSaveError(error);
             return;
         }
-        const status = host._detail && host._detail.querySelector('.r3d-status');
-        if (status) status.textContent = `${this._t('Saved')} — 3d/${host.selectedName}/model.json`;
+        if (typeof host._setStatus === 'function') host._setStatus(`${this._t('Saved')} — 3d/${host.selectedName}/model.json`);
         if (typeof RREventPreviewModels !== 'undefined' && RREventPreviewModels.clear) RREventPreviewModels.clear();
         // The "off" marks taken out of the variants on load are the effects' lists now: those are written with them.
         if (host._wornMigrated) {
@@ -504,9 +503,8 @@ class ModelVariantsPanel {
     textures() {
         const host = this.host;
         try {
-            const fs = require('fs'), path = require('path');
-            const dir = path.join(host._project().path, '3d', host.selectedName, 'textures');
-            return fs.readdirSync(dir).filter(name => /\.(png|jpe?g|webp)$/i.test(name)).sort();
+            // The model's pictures: its folder (or an old textures/ folder), never its thumbnail.
+            return RRModelFolders.pictures(host._project().path, host.selectedName);
         } catch (error) {
             return [];
         }
@@ -876,14 +874,14 @@ class ModelVariantsPanel {
     /** The pictures a variant's texture can be. */
     static get TEXTURE_EXTENSIONS() { return ['.png', '.jpg', '.jpeg', '.webp']; }
 
-    /** A model's textures folder, as the Resource Manager's import knows a folder. */
+    /** A model's folder, where its pictures lie, as the Resource Manager's import knows a folder. */
     static textureFolder(modelName) {
-        return { id: 'model-textures', label: 'Textures', path: `3d/${String(modelName).replace(/\\/g, '/')}/textures`,
+        return { id: 'model-textures', label: 'Textures', path: `3d/${String(modelName).replace(/\\/g, '/')}`,
             extensions: ModelVariantsPanel.TEXTURE_EXTENSIONS, preview: 'image', keepExtension: true };
     }
 
     /**
-     * Put a picture in a model's textures folder through the Resource
+     * Put a picture in a model's folder through the Resource
      * Manager's import: the same checks of the name and of the bytes, the
      * same refusal to write over a file nobody approved, the same whole-file
      * write. Returns its result ({ collision, existing } or { destination }).
@@ -892,7 +890,7 @@ class ModelVariantsPanel {
         return importer.importBytes({ ...options, folder: ModelVariantsPanel.textureFolder(modelName) });
     }
 
-    /** Add picture…: choose an image file, bring it into the model's textures folder, and wear it. */
+    /** Add picture…: choose an image file, bring it into the model's folder, and wear it. */
     addTexture() {
         if (!this.record() || typeof document === 'undefined') return;
         const input = document.createElement('input');
@@ -947,7 +945,7 @@ class ModelVariantsPanel {
             this.render();
             return true;
         } catch (error) {
-            host._setStatus(`${sourceName}: ${error.message}`);
+            host._setStatus(`${sourceName}: ${error.message}`, 'error');
             return false;
         }
     }
@@ -1066,7 +1064,7 @@ if (typeof globalThis !== 'undefined' && typeof globalThis.RRVariantTextureUrl !
         try {
             const project = typeof window !== 'undefined' && window.reactor && window.reactor.projectController && window.reactor.projectController.getCurrentProject && window.reactor.projectController.getCurrentProject();
             if (!project || !project.path || typeof require !== 'function') return null;
-            const absolute = require('path').join(project.path, '3d', model, 'textures', file);
+            const absolute = typeof RRModelFolders !== 'undefined' ? RRModelFolders.picturePath(project.path, model, file) : require('path').join(project.path, '3d', model, file);
             return typeof RRAssetFiles !== 'undefined' && RRAssetFiles.toUrl ? RRAssetFiles.toUrl(absolute) : 'file://' + absolute;
         } catch (error) {
             return null;

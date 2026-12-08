@@ -16,7 +16,7 @@
  *   --id N          update that record (else a type of the same name is updated, else the next id is taken)
  *   --reguess       guess the model's block again, over one it already has
  *   --front F       say which end of the model is the front (and so confirm it)
- *   --file F        the model file's name in source/, without .glb, when it is not the folder's
+ *   --file F        the model file's name in its folder, without .glb, when it is not the folder's
  *   --sounds-from D copy the kind's stock sounds the project lacks from this folder into audio/se
  *   --check         say what would be written and write nothing
  *   --force         write in spite of FIX lines, and although the editor has the project open

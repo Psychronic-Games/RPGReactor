@@ -343,7 +343,8 @@ class DatabaseActionSequenceEditor {
     updateStepSelection(){for(const [i,button] of this.stepRows().entries()){button.classList.toggle('selected',i===this.selected);button.setAttribute('aria-pressed',String(i===this.selected));}}
     stepDescription(step,index){
         const t=value=>this.ui.text(value),number=value=>String(Math.round((Number(value)||0)*100)/100),coords=value=>['x','y','z'].map(k=>k.toUpperCase()+' '+number(value[k])).join(', ');
-        const role=step.role==='user'?t('User'):step.role==='allTargets'?t('All Targets'):step.targetIndex===undefined?t('Current Target'):t('Target {n}').replace('{n}',step.targetIndex+1);
+        const B=ReactorBattleData,group=B.targetGroups.includes(step.role)&&!['user','target','allTargets'].includes(step.role);
+        const role=step.role==='user'?t('User'):step.role==='allTargets'?t('All Targets'):group?t(B.optionLabel(step.role)):step.targetIndex===undefined?t('Current Target'):t('Target {n}').replace('{n}',step.targetIndex+1);
         const motionLabel=name=>t(this.motionLabels()[name]||name);
         let title=t(this.label(step.type)),details=[];
         if(step.type==='motion'&&ReactorBattleData.hasPose(step)){
@@ -377,7 +378,7 @@ class DatabaseActionSequenceEditor {
             const dest={allTargets:'All Targets',user:'User',subject:'Subject'}[step.destination]||'Current Target',source=step.iconSource||'color';title=t('Projectile')+': '+role+' → '+t(dest);
             details.push(source==='color'?(step.color||'#ffcc55'):source==='model'?(step.model?.name||t('3D Model')):source==='animation'?(this.db?.getAnimation?.(step.animationId)?.name||t('Animation')):source==='picture'?(step.name||t('Picture')):source==='icon'?t('Icon'):source==='action'?t('Skill / Item'):t('Weapon'));
         }else if(step.type==='se'){const op=step.operation||'play';title=op==='system'?t('System Sound')+' #'+(step.soundId||0):op==='stop'?t('Stop Sound Effects'):t('Sound Effect')+': '+(step.name||t('None'));
-        }else if(step.type==='impact')details.push(t('All Targets'));
+        }else if(step.type==='impact')details.push(role);
         else if(step.type==='wait')details.push(number(step.duration)+'f');
         if(['sound','animation'].includes(step.type)){if(step.waitForCompletion)details.push(t(step.type==='sound'?'Wait for Sound':'Wait for Animation'));if(step.duration)details.push(t('Wait')+': '+step.duration+'f');if(step.animationTransform){details.push(t('Position Offset')+': '+coords(step.animationTransform),t('Scale')+': '+number(step.animationTransform.scale??1)+'×');}}
         return {title,details};

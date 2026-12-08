@@ -14,8 +14,10 @@ const repoRoot = path.resolve(editorRoot, '..');
 const read = file => fs.readFileSync(path.join(editorRoot, file), 'utf8');
 
 /** reactor_steam.js in a sandbox: the game's switches, a stand-in Steam, and what it was asked. */
-function load({ test: playtest = false, steamRunning = true, restart = false } = {}) {
-    const calls = { activate: [], clear: [], restartChecks: 0, quit: 0, required: [] };
+function load({ test: playtest = false, steamRunning = true, restart = false, files = {} } = {}) {
+    const calls = { activate: [], clear: [], restartChecks: 0, quit: 0, required: [], requests: [] };
+    // The game's folder: its data files, read with fs under NW.js.
+    const fakeFs = { existsSync: file => Object.hasOwn(files, file), readFileSync: file => files[file] };
     const unlocked = new Set();
     const client = {
         achievement: {
@@ -34,14 +36,18 @@ function load({ test: playtest = false, steamRunning = true, restart = false } =
     const context = {
         console: { log() {}, warn() {} },
         window: {},
-        process: { env: { RR_STEAMWORKS: '/editor/node_modules/steamworks.js' } },
-        require: name => { calls.required.push(name); return steamworks; },
+        process: { env: { RR_STEAMWORKS: '/editor/node_modules/steamworks.js' }, mainModule: { filename: '/game/index.html' } },
+        require: name => {
+            if (name === 'fs') return fakeFs;
+            if (name === 'path') return path.posix;
+            calls.required.push(name); return steamworks;
+        },
         nw: { App: { quit() { calls.quit++; } } },
         Utils: { isNwjs: () => true, isOptionValid: name => playtest && name === 'test' },
         Game_Switches,
         DataManager: { extractSaveContents() {} },
         PluginManager: { registerCommand(plugin, name, fn) { commands[plugin + '.' + name] = fn; } },
-        XMLHttpRequest: class { open() {} overrideMimeType() {} send() {} }
+        XMLHttpRequest: class { open(method, url) { calls.requests.push(url); } overrideMimeType() {} send() {} }
     };
     context.window = context;
     vm.createContext(context);
@@ -140,4 +146,13 @@ test('a playtest does not pass for RPG Reactor on Steam, and is told where the e
     assert.equal(env.SteamGameId, undefined);
     assert.equal(env.PATH, '/bin');
     assert.equal(env.RR_STEAMWORKS, path.join(editorRoot, 'node_modules', 'steamworks.js'));
+});
+
+test('a project without Steam settings asks for no file: no "Failed to load resource" in the console', () => {
+    // The Demo has no data/ReactorSteam.json; the request for it was the one red line of every playtest.
+    let run = load();
+    assert.deepEqual([...run.calls.requests], [], 'under NW.js the file is looked for, not requested');
+    assert.equal(run.steam.reason, 'off');
+    run = load({ files: { '/game/data/ReactorSteam.json': JSON.stringify(CONFIG) } });
+    assert.equal(run.calls.appId, 480, 'a project with settings still starts Steam at load');
 });

@@ -31,7 +31,7 @@ class FlashScreenEditor {
             this.colorB = color[2] !== undefined ? color[2] : 255;
             this.colorA = color[3] !== undefined ? color[3] : 190;
             this.duration = params[1] !== undefined ? params[1] : 8;
-            this.wait = params[2] !== undefined ? params[2] : true;
+            this.wait = !!params[2];
         } else {
             this.colorR = 255;
             this.colorG = 255;

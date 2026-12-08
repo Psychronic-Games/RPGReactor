@@ -202,6 +202,17 @@ class BattleProcessingEditor {
                 }
             }
 
+            // A number with no troop behind it (a troop since deleted, or a variable's number left from
+            // the other mode) is shown as what it is: with no option for it the list showed the first
+            // troop while OK saved the missing one.
+            if (!troopSelect.querySelector('option[selected]') && ![...troopSelect.options].some(option => option.selected && Number(option.value) === this.troopId)) {
+                const missing = document.createElement('option');
+                missing.value = this.troopId;
+                missing.textContent = `${String(this.troopId).padStart(4, '0')}: (${tt('Missing')})`;
+                missing.selected = true;
+                troopSelect.insertBefore(missing, troopSelect.firstChild);
+            }
+
             troopSelect.addEventListener('change', (e) => {
                 this.troopId = parseInt(e.target.value);
             });

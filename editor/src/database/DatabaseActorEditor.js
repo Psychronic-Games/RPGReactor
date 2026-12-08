@@ -119,7 +119,11 @@ class DatabaseActorEditor {
 
         // Get all classes for dropdown
         const allClasses = this.databaseManager.getClasses();
-        const classOptions = allClasses.map(cls =>
+        // A class that is no longer in the list is shown as missing: with no choice for it the list
+        // showed class 1 while the actor kept the removed number.
+        const classOptions = (allClasses.some(cls => cls.id === actor.classId) ? ''
+            : `<option value="${Number(actor.classId) || 0}" selected>#${Number(actor.classId) || 0} (${tt('Missing')})</option>`)
+            + allClasses.map(cls =>
             `<option value="${cls.id}" ${cls.id === actor.classId ? 'selected' : ''}>#${cls.id} ${rrEscapeHtml(cls.name)}</option>`
         ).join('');
 

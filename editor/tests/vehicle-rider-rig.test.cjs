@@ -168,15 +168,18 @@ test('Mirror sides: on, a dot takes its twin along (Alt moves one side); off, ev
     assert.match(bar, /box\.checked = Database3DEditor\.riderMirror !== false;/);
     assert.match(bar, /box\.addEventListener\('change', \(\) => \{ Database3DEditor\.riderMirror = box\.checked; \}\);/);
     assert.match(bar, /words\.textContent = this\._t\('Mirror sides'\);/);
-    // The bar is the app's banded panel: a header band, a body, Reset on the left of the foot with Close | Save.
+    // The bar is the app's banded panel: a header band, a body whose actions are rows (Reset among them), and a foot
+    // with Remove rig on its far side from Close | Save (owner, 2026-12-05: the buttons looked clunky).
     assert.match(bar, /head\.className = 'lit-section-header r3d-rig-head';/);
     assert.match(bar, /body\.className = 'r3d-rig-body';/);
-    assert.match(bar, /foot\.appendChild\(button\('rr-btn-secondary r3d-rig-reset', this\._t\('Reset markers'\)/);
+    assert.match(bar, /tools\.appendChild\(action\('r3d-rig-reset', 'undo', this\._t\('Reset markers'\)/);
+    assert.match(bar, /foot\.appendChild\(button\('r3d-rig-remove', this\._t\('Remove rig'\)/);
     // The numbers are the Database's own fields in the app's stepper, not a bar-wide button rule's tall buttons.
     assert.match(bar, /input\.className = 'database-field-value r3d-rider-axis';/);
     const css = fs.readFileSync(path.join(root, 'editor/css/styles.css'), 'utf8');
     assert.doesNotMatch(css, /\.r3d-rig-bar button \{/, 'no rule for every button in the bar: it reached the steppers\' arrows');
-    assert.match(css, /\.r3d-rig-tools > button, \.r3d-rig-foot > button \{/);
+    assert.match(css, /\.r3d-rig-action \{/, 'the actions: rows');
+    assert.match(css, /\.r3d-rig-foot > button \{/, 'the foot\'s buttons: one rule of their own');
 });
 
 test('placing a rider, the model shows see-through, and leaving puts each material back exactly', () => {

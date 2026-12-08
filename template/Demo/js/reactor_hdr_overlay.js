@@ -75,6 +75,7 @@
             !Number.isFinite(s.bloom.intensity) || s.bloom.intensity < 0 ||
             !Number.isFinite(s.bloom.radiusScale) || s.bloom.radiusScale <= 0 ||
             (s.bloom.threshold !== undefined && !Number.isFinite(s.bloom.threshold)) ||
+            (s.bloom.downsample !== undefined && s.bloom.downsample !== "low" && s.bloom.downsample !== "high") ||
             (s.bloom.intensityKeys !== undefined && !keysValid(s.bloom.intensityKeys)) ||
             (s.gradeB !== undefined && (typeof s.gradeB !== "string" || !/\bhdr\b/.test(s.gradeB) || !/\btmOut\b/.test(s.gradeB) ||
                 !keysValid(s.gradeKeys) || !s.gradeKeys.every(k => k[1] <= 1))) ||
@@ -298,7 +299,7 @@
             gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
         }
         // Bloom the light buffer, grade it once, and screen it over the default
-        // framebuffer, or s.framebuffer. `s` is { bloom, bloomScale, threshold, prefilter, coverage,
+        // framebuffer, or s.framebuffer. `s` is { bloom, bloomScale, threshold, prefilter, downsample, coverage,
         // debugScale, measureGpu, alphaFromColor, bloomWidth, pixelScale, framebuffer };
         // the overlay sets none of the last four.
         function post(s, sc, out) {
@@ -327,6 +328,13 @@
                 const pf = prefilterOf(s.prefilter !== undefined ? s.prefilter : sc.bloom && sc.bloom.prefilter);
                 const setupLevel = Number.isFinite(s.threshold) || pf ?
                     Math.min(H.levels.length - 1, Math.max(0, Math.round(Math.log2(s.bloomScale * (s.pixelScale > 0 ? s.pixelScale : 1))))) : -1;
+                // The game's downsample filter (Unreal's r.Downsample.Quality). "low": each level averages the 2 x 2
+                // texels under it, and at level 0 the setup reads its own texel. "high": four bilinear taps one source
+                // texel off each diagonal, a 4 x 4 box per level; at level 0 a 3 x 3 tent (1-2-1), which is that box of
+                // the game's full-resolution frame seen at its half resolution. A ray one or two game pixels wide then
+                // loses half its peak before the threshold, as in the game (Octopath Traveler II's chain).
+                const ds = s.downsample !== undefined ? s.downsample : sc.bloom && sc.bloom.downsample;
+                const step = ds === "high" ? 2 : 1;
                 const setupUniforms = () => {
                     gl.uniform1f(H.setup.u.uUnity, pf ? 1 : 0);
                     if (!pf) { gl.uniform1f(H.setup.u.uThreshold, s.threshold); return; }
@@ -340,7 +348,7 @@
                     if (!H.pre) throw Error("bloom setup target incomplete");
                     gl.useProgram(H.setup.p);
                     bind(0, H.main.t, H.setup.u.uTex);
-                    gl.uniform2f(H.setup.u.uTexel, 0, 0);
+                    gl.uniform2f(H.setup.u.uTexel, step === 2 ? 1 / H.w : 0, step === 2 ? 1 / H.h : 0);
                     setupUniforms();
                     quad(H.setup, H.pre);
                     base = H.pre;
@@ -351,7 +359,7 @@
                     const prog = l === setupLevel ? H.setup : H.down;
                     gl.useProgram(prog.p);
                     bind(0, src.t, prog.u.uTex);
-                    gl.uniform2f(prog.u.uTexel, 1 / src.w, 1 / src.h);
+                    gl.uniform2f(prog.u.uTexel, step / src.w, step / src.h);
                     if (prog === H.setup) setupUniforms();
                     quad(prog, H.levels[l]);
                 }
@@ -453,7 +461,7 @@
         return Object.assign({ bloom: Number(params.bloomIntensity ?? bloomIntensity(sidecar.bloom, frame)),
             gradeMix: gradeMix(sidecar, frame),
             bloomScale: Number(params.bloomRadiusScale ?? sidecar.bloom.radiusScale), threshold: sidecar.bloom.threshold,
-            prefilter: sidecar.bloom.prefilter,
+            prefilter: sidecar.bloom.prefilter, downsample: sidecar.bloom.downsample,
             debug: (params.debug === true || params.debug === "true") },
             window.REACTOR_HDR || {});
     }

@@ -443,7 +443,8 @@
             };
             document.addEventListener('change', touched, true);
             document.addEventListener('input', touched, true);
-            for (const name of ['rr-events-changed', 'rr-map-edited']) window.addEventListener(name, () => this._invalidateCurrentMap());
+            // (On the document, where both are dispatched: they do not bubble, so the window never heard them.)
+            for (const name of ['rr-events-changed', 'rr-map-edited']) document.addEventListener(name, () => this._invalidateCurrentMap());
             window.addEventListener('rr-language-changed', () => {
                 this.index.invalidate(key => key === 'editor' || key.startsWith('db:'));
                 if (!this.isOpen()) this.overlay = null; // its field and hints are rebuilt in the new language

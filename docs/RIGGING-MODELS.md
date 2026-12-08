@@ -13,17 +13,23 @@ For a template with a skeleton, Save rig also computes skin weights, so the bone
 
 Unsaved markers, face points and effects are flagged on their Save button and in the status line. **OK** and **Apply** save them; **Cancel** and leaving the page ask first.
 
+A model is a folder under `3d/` (`3d/Map-Objects/Reactor/`). The model file, any pictures it uses, `model.json` and `thumbnail.png` sit side by side in it. To change a model, put a new file in its folder: everything that uses the model shows the new file, even under another name or in another format. Folders from older projects that keep the model in `source/` and its pictures in `textures/` still work.
+
 The model list shows `3d/<model folder>/thumbnail.png` when there is one. Otherwise it draws a picture and saves it there for next time; it never replaces a picture you supplied.
 
 ## Humanoid markers
 
-The humanoid template marks the head, chin, hips, shoulders, elbows, wrists, knees and ankles. On each hand it marks a **palm** center, plus a **base** and **tip** for the thumb and each finger. Held weapons sit at the palm; the finger markers say where the hand ends and which way it closes. A rig without hand markers derives the hand from its elbow and wrist.
+The humanoid template marks the head, chin, hips, shoulders, elbows, wrists, knees, ankles and toes. The **toes** marker goes on the ball of the foot, where the toes bend: it tells the rig which way the foot points, so walking and running feet stay straight. A rig saved before it had toe markers keeps its old feet until you place the toes and save. On each hand it marks a **palm** center, plus a **base** and **tip** for the thumb and each finger. Held weapons sit at the palm; the finger markers say where the hand ends and which way it closes. A rig without hand markers derives the hand from its elbow and wrist.
 
 A humanoid with no saved rig opens with its markers already placed. If the model has its own skeleton with Mixamo, VRM, VRoid, Unreal, Rigify, Daz or Biped bone names, the markers go on those bones; otherwise they are read from the model's shape, fingers and thumb included. The status line names the parts that were guessed, and those markers have a white rim until you move them.
 
 **Auto-place markers** places them again at any time, and asks before replacing markers you placed. A saved rig changes only when you press Auto-place markers and save.
 
 The yellow chain drawn from marker to marker shows the skeleton.
+
+The **Rig** panel sits at the top left of the preview: **Auto-place markers**, **Face points** and **Reset markers**, then **Remove rig**, **Close** and **Save rig** at its foot. Click its header to fold it away.
+
+The **Preview** bar under the model shows what it does in the game in each situation (standing, walking, dashing and the rest): its animations for that state, its file's clips, the rig's default motions and the effects shown then.
 
 ## Placing markers precisely
 
@@ -32,6 +38,18 @@ The yellow chain drawn from marker to marker shows the skeleton.
 - A dragged marker snaps into the model at the middle of the limb or body under the pointer, so its depth is right from every angle. Off the model it slides across the camera plane.
 - A marker inside the model draws solid; one outside draws faint. The marker under the pointer swells before you grab it.
 - Markers keep one size on screen. Finger names appear once the camera is close and never overlap; hover a marker to see a hidden name.
+
+## How the rig moves the model
+
+**Save rig** works out how strongly each bone moves each part of the model. It measures through the model itself, not through the air, so a hand hanging beside a coat doesn't pull the coat; only what the hand is part of follows it.
+
+## Long clothing
+
+A coat's tails, a skirt or a robe that hangs from the hips gets chains of its own. With **Long clothing sways** on (the default), Save rig finds the clothing below the hips that hangs clear of the legs and hangs chains in it from the hips to the hem: one for each side the clothing covers, up to eight round the body. The panel shows how many it made.
+
+In the game the chains swing with the body's movement, settle under their own weight, blow in the map's wind (the wind set with the map's foliage) and are pushed out of the legs, so the legs stay inside the clothing when the character walks, runs, kneels or sits. In water the clothing floats and trails behind the swimmer. Where a limb still comes a little way through, the clothing is drawn over it, and a lined coat's lining only shows from inside. The rest of the body is moved by its own bones as before.
+
+Clothing that clings to the legs, such as trousers or a tight skirt, moves with the legs. Turn the switch off and save to give a model no chains.
 
 ## Things held in a hand
 
@@ -69,13 +87,33 @@ An animation in the Animations list set for a state wins over both.
 
 ## Adding motions
 
-**+** (Animations) and **Motions…** open **Add a motion**.
+**+** (Animations), a click on a part of the model, or a click on a part's row asks **Animate** that part, with four pictures:
+
+- **Swing**: rocks back and forth about its pivot.
+- **Spin**: turns round and round, like a wheel or a fan.
+- **Bob**: rises and falls, like something floating.
+- **Poses**: opens the Motion editor with the part ready to bend.
+
+Swing, Spin and Bob are made at once on their card, where Axis, Degrees, Speed, Duration and **Play when** shape them. A change is saved as it is made; Ctrl+Z undoes it. The part's pivot is the yellow dot on the model: drag it, and it snaps to the centre, top, bottom and each side of the part (the grey dots). The chooser also lists the part's own animations to open, and **Ready-made motions…** where the model has them. With no part chosen, the four apply to the whole model.
+
+**Carving a part.** **+** under **Parts** starts choosing its triangles. The bar over the model offers three shapes: **Box** (drag a rectangle; it takes every triangle it touches), **Circle** (drag from the middle outward; it takes what it touches) and **Lasso** (drag round an outline, or click its corners one at a time and click the first again, double-click or press Enter to close; it takes the triangles whose middle is inside, so an outline drawn along a seam takes nothing across it). Alt with any of them removes instead of adding. Only what can be seen is taken unless **Through** is on. **Apply** makes the part, and its row asks for a name. What carving leaves of a one-piece model is called **Rest of the model**.
+
+**Motions…** and **Ready-made motions…** open **Add a motion**.
 
 For a rigged humanoid, it offers the motion capture library of the 3D Character Builder (Walking, Running, Jumping, Falling, Rolling, flips, climbing, swimming, fighting stances and strikes, sitting, lying, waving and more), fitted to the character.
 
 - Each entry shows the state it plays in. Click that line to change it.
 - **▶** plays it on the model beside the panel.
 - One button adds it. For a state that already has an animation, the button reads **Use instead of …** and replaces it.
+
+The **Motion library** at the foot of the Animations list shows the same library by group (Move, Fight, Rest, Exercises), with a tick on each motion the model has:
+
+- **+** on a motion adds it under its own name, to play when an event or a battle asks for it.
+- **Every motion in the library** adds every motion the model doesn't have yet.
+- **Motion-capture battle motions** adds the battle set under the names battles use (attack, guard, damage and the rest).
+- Walk, Run and the other movement motions read **Plays by itself** while the rig's defaults are on.
+
+Click the library's header to fold it away.
 
 A hand-keyed motion in a state the capture covers says "in place of the motion capture" in its row. **+ Pose it yourself** under **Make your own** opens a new motion in the Motion editor.
 
@@ -94,12 +132,14 @@ A motion is every pose rule in the Animations list that shares a name, shown as 
 - **Stance** (On demand only): take the pose and keep it.
 - **×** closes the editor.
 
-**Storyboard.** The motion's poses are numbered cards in a row, each the whole body at that moment. Between each two cards is a step card with the seconds from one pose to the next.
+**Storyboard.** The motion's poses are numbered cards in a row, each the whole body at that moment. Between each two cards is a step card with the seconds from one pose to the next; type them on the card. A motion played once (On demand, not repeating) begins with a **Rest** card, the model as it stands, and a step to pose 1: the time it takes to get there (0 starts the motion already in pose 1). A new motion's first pose comes 0.3 s after rest. **▶** plays from rest.
 
 - Click a pose card to show that pose on the model. **+ Next pose** adds a copy of it 0.3 s later for you to change.
 - **Copy**, **Paste** and **Delete pose** work on the pose shown.
 - **Flip pose ⇆** mirrors the pose shown left to right. **Flip motion ⇆** mirrors every pose, so a motion made with the left hand becomes the same with the right. The flip uses the model's own joints, so it lands mirrored even on a rig whose arms are rolled differently.
-- After the last card, a repeating or state motion shows the seconds back to the first pose. A one-off motion ends on its last pose and, in the game, eases back to rest over a fifth of a second. The number after its last card is any time spent returning to rest inside the motion (0 for none).
+- After the last card, a repeating or state motion shows the seconds back to the first pose.
+- A motion played once chooses how it ends, with **Then** in the top bar. **Back to rest**: the number after its last card is the time spent returning to rest inside the motion; at 0 it ends on its last pose and, in the game, eases back over a fifth of a second. **Stay in the last pose**: a one-way motion (an arm extending, a door opening) that keeps its last pose until another animation plays; the storyboard shows **Stays** after its last card. Played in the editor, it ends as the game would: on **Rest**, or on its last pose.
+- **Rest** shows the model as it stands with the motion off.
 
 **Step timing.** Click a step card to set its seconds (− and + nudge by 0.05; later poses move with it) and its pace, each shown with a picture of its curve:
 
@@ -126,8 +166,10 @@ With a motion open, the state buttons under the model show each state. Picking a
 Motions are ordinary pose rules in `model.json` › `animations`, so a file written by hand or by a generator opens in the editor the same way:
 
 ```js
-{ name, part, type: "pose", trigger, period, keys: [{ at, rotate, move, ease }] }
+{ name, part, type: "pose", trigger, period, keys: [{ at, rotate, move, ease }], stay }
 ```
+
+`stay: true` (On demand, not repeating) keeps the last pose after the motion has played.
 
 `period` is half the motion's length, in frames. `ease` on a key sets the pace of the step that arrives at it; Smooth leaves it out.
 
@@ -148,7 +190,7 @@ A variant is the same model worn another way. **Database › 3D Models › Varia
 
 - **+** adds a variant. Click a row to open its card, with **Color**, **Texture**, **Surface** and **Effects**. Rename it in the card's title; delete it from its row. Changes save as you make them.
 - **Color:** **Colorize** lays one color over the model's own light and dark, with **Strength** and **Lightness**. **Adjust** changes the hue, saturation and brightness of what is there. One color recolors the whole model; for different colors per part, use a replacement texture.
-- **Texture:** a picture from the model's `textures` folder.
+- **Texture:** a picture from the model's folder. **Add picture…** copies one in.
 - **Surface:** see [Surface](#surface).
 - What each media surface shows, or off.
 

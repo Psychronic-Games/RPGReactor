@@ -7,7 +7,6 @@ class MapEditor {
         this.tilesetPaletteViewer = tilesetPaletteViewer;
         this.regionManager = null; // Will be set later
         this.currentTool = 'pencil'; // pencil, rectangle, circle, fill
-        this.activeElevationState = null;
         this.onElevationChanged = null;
         this.previousTool = 'pencil'; // Remember tool before shadow/eraser mode
         this.eraserMode = false;
@@ -87,7 +86,7 @@ class MapEditor {
                 if (bits) flips = RRTileTransforms.write(flips, x, y, layer, bits);
             }
         }
-        return { width, height, data, tilesetId: map.tilesetId, flips };
+        return { width, height, data, flips };
     }
 
     /** The orientation table of the open map (`rrTileFlips`), or null. */
@@ -989,28 +988,6 @@ class MapEditor {
         }
     }
 
-    /**
-     * Paint elevation under the brush.
-     *
-     * Raise and lower step from whatever is already there, so a slope can be
-     * built by dragging over the same ground twice; Set writes one level, which
-     * is what flattening a terrace or cutting a floor wants.
-     */
-    /**
-     * Tell whoever is drawing the map in 3D that the massing moved.
-     *
-     * Announced per change rather than per stroke, so the 3D view follows the
-     * brush as it is dragged — shaping ground you cannot see the effect of
-     * until you let go is guesswork. The listener there is debounced, so a long
-     * drag still costs one rebuild rather than one per cell.
-     */
-    notifyElevationChanged() {
-        if (typeof this.onElevationChanged === 'function') {
-            this.onElevationChanged(this.tilemapManager && this.tilemapManager.currentMap);
-        }
-        this.notifyMapEdited();
-    }
-
 
     // Undo/Redo system methods
     trimMapHistory(stack) {
@@ -1130,11 +1107,6 @@ class MapEditor {
         this.preserveAutotileShape = false;
         this.lastPaintedTile = { x: -1, y: -1, quadrant: -1 };
 
-        // A height stroke has its own before-snapshot, and commits whichever
-        // way the stroke ended: there is no half-applied elevation to cancel,
-        // only a stroke worth remembering or one that changed nothing.
-        if (this.activeElevationState) this.commitElevationState();
-
         if (commitEdit) {
             this.commitEditState();
         } else {
@@ -1158,16 +1130,10 @@ class MapEditor {
         if (!map) return false;
         // A props snapshot is the map's own list, any map: it is checked by its map id.
         if (snapshot && snapshot.kind === 'props') return snapshot.mapId === map.id;
-        // Elevation strokes share this stack so one Ctrl+Z steps back through
-        // the work in the order it was done, rather than the author having to
-        // know which of two histories a change went into. A bare array is the
-        // tile kind, which is what every entry was before heights existed.
-        if (snapshot && snapshot.kind === 'elevation') {
-            return Array.isArray(snapshot.data)
-                && snapshot.data.length === map.width * map.height;
-        }
-        // Grouping strokes share it too. Their payload is per layer and
+        // Grouping strokes share this stack so one Ctrl+Z steps back through
+        // the work in the order it was done. Their payload is per layer and
         // sparse, so it is checked by the length of whatever planes it holds.
+        // A bare array is the tile kind.
         if (snapshot && snapshot.kind === 'object3d') {
             const plane = map.width * map.height;
             const fits = store => !store || Object.keys(store).every(layer =>
@@ -1177,21 +1143,6 @@ class MapEditor {
         }
         if (!Array.isArray(snapshot)) return false;
         return snapshot.length === map.width * map.height * 6;
-    }
-
-    /** The elevation module, absent on a host that never loaded it. */
-    mapElevation() {
-        return (typeof RRMapElevation !== 'undefined' && RRMapElevation)
-            || (typeof window !== 'undefined' && window.RRMapElevation) || null;
-    }
-
-    /** Remember the height field before a stroke changes it. */
-    beginElevationState() {
-        const elevation = this.mapElevation();
-        const map = this.tilemapManager && this.tilemapManager.currentMap;
-        if (!elevation || !map || this.activeElevationState) return;
-        elevation.ensure(map);
-        this.activeElevationState = { before: elevation.snapshot(map) };
     }
 
     mapObjects3D() {
@@ -1240,24 +1191,6 @@ class MapEditor {
         this.object3DManager?.refresh();
         this.object3DManager?.renderPalette?.();
         return now;
-    }
-
-    /** Push that stroke onto the shared undo stack, if it changed anything. */
-    commitElevationState() {
-        const elevation = this.mapElevation();
-        const map = this.tilemapManager && this.tilemapManager.currentMap;
-        const state = this.activeElevationState;
-        this.activeElevationState = null;
-        if (!elevation || !map || !state || !state.before) return;
-        const now = elevation.snapshot(map);
-        if (!now || now.length !== state.before.length) return;
-        if (state.before.every((value, index) => value === now[index])) return;
-
-        this.undoStack.push({ kind: 'elevation', data: state.before });
-        this.redoStack = [];
-        this.trimMapHistory(this.undoStack);
-        this.notifyUndoStateChange();
-        this.notifyMapEdited();
     }
 
     dropStaleUndoStates() {
@@ -1340,25 +1273,12 @@ class MapEditor {
             return;
         }
 
-        // An elevation entry restores the height field and leaves the tiles
+        // A grouping entry restores the grouping and leaves the tiles
         // alone; the two kinds share one stack but not one payload.
         if (this.undoStack[this.undoStack.length - 1]?.kind === 'object3d') {
             const entry = this.undoStack.pop();
             this.redoStack.push({ kind: 'object3d', data: this.restoreObject3DState(entry.data) });
             this.trimMapHistory(this.redoStack);
-            this.notifyUndoStateChange();
-            this.notifyMapEdited();
-            return;
-        }
-
-        if (this.undoStack[this.undoStack.length - 1]?.kind === 'elevation') {
-            const entry = this.undoStack.pop();
-            const elevation = this.mapElevation();
-            const map = this.tilemapManager.currentMap;
-            this.redoStack.push({ kind: 'elevation', data: elevation.snapshot(map) });
-            this.trimMapHistory(this.redoStack);
-            elevation.restore(map, entry.data);
-            this.notifyElevationChanged();
             this.notifyUndoStateChange();
             this.notifyMapEdited();
             return;
@@ -1413,19 +1333,6 @@ class MapEditor {
             const entry = this.redoStack.pop();
             this.undoStack.push({ kind: 'object3d', data: this.restoreObject3DState(entry.data) });
             this.trimMapHistory(this.undoStack);
-            this.notifyUndoStateChange();
-            this.notifyMapEdited();
-            return;
-        }
-
-        if (this.redoStack[this.redoStack.length - 1]?.kind === 'elevation') {
-            const entry = this.redoStack.pop();
-            const elevation = this.mapElevation();
-            const map = this.tilemapManager.currentMap;
-            this.undoStack.push({ kind: 'elevation', data: elevation.snapshot(map) });
-            this.trimMapHistory(this.undoStack);
-            elevation.restore(map, entry.data);
-            this.notifyElevationChanged();
             this.notifyUndoStateChange();
             this.notifyMapEdited();
             return;
@@ -2066,7 +1973,6 @@ class MapEditor {
         // PERFORMANCE: After placing all tiles, recalculate autotile shapes
         // This is necessary because tiles are placed left-to-right, top-to-bottom,
         // so early tiles don't see later tiles as neighbors during initial calculation
-        let recalcCount = 0;
         for (const tile of selectedTiles) {
             const { x: offsetX, y: offsetY } = this.brushOffset(tile, selectedTiles, minX, minY);
             const targetX = x + offsetX;
@@ -2084,7 +1990,6 @@ class MapEditor {
                         if (result.tileId !== tileId) {
                             data[index] = result.tileId;
                             affectedTiles.add(`${targetX},${targetY},${layer}`);
-                            recalcCount++;
                         }
                     }
                 }
@@ -2465,7 +2370,6 @@ class MapEditor {
         // so early tiles don't see later tiles as neighbors during initial calculation
         const { width, height, data } = this.tilemapManager.currentMap;
         const layerSize = width * height;
-        let recalcCount = 0;
 
         for (const pos of paintedPositions) {
             const targetX = pos.x;
@@ -2483,7 +2387,6 @@ class MapEditor {
                         if (result.tileId !== tileId) {
                             data[index] = result.tileId;
                             affectedTiles.add(`${targetX},${targetY},${layer}`);
-                            recalcCount++;
                         }
                     }
                 }
@@ -2669,7 +2572,6 @@ class MapEditor {
         // so early tiles don't see later tiles as neighbors during initial calculation
         const { width, height, data } = this.tilemapManager.currentMap;
         const layerSize = width * height;
-        let recalcCount = 0;
 
         for (const pos of paintedPositions) {
             const targetX = pos.x;
@@ -2687,7 +2589,6 @@ class MapEditor {
                         if (result.tileId !== tileId) {
                             data[index] = result.tileId;
                             affectedTiles.add(`${targetX},${targetY},${layer}`);
-                            recalcCount++;
                         }
                     }
                 }
@@ -3944,6 +3845,25 @@ class MapEditor {
         // Auto mode: smart stacking
         // Try preferred layer first
         const preferredIndex = preferredLayer * layerSize + basePos;
+        // The same tile again (a pencil wobbling back over a cell, a rectangle drawn twice) changes nothing:
+        // stacking a copy on itself pushed the tiles beneath it out of the cell, one for each pass.
+        if (data[preferredIndex] === newTileId) {
+            return preferredLayer;
+        }
+        // A cell this stroke has already painted takes the new tile in place of the stroke's last one: a
+        // brush of several tiles dragged a cell at a time otherwise left each cell's first tile underneath.
+        const before = this.activeEditState && this.activeEditState.beforeData;
+        if (before && before.length === data.length && preferredLayer === 3 && newTileId > 0 && newTileId < 1536
+            && data[preferredIndex] !== before[preferredIndex]) {
+            for (let layer = 1; layer <= 3; layer++) {
+                // (An A tile the stroke itself put on layer 1 stays.)
+                if (layer === 1 && data[layerSize + basePos] >= 1536) continue;
+                data[layer * layerSize + basePos] = before[layer * layerSize + basePos];
+            }
+            if (data[preferredIndex] === newTileId) {
+                return preferredLayer;
+            }
+        }
         if (data[preferredIndex] === 0) {
             return preferredLayer;
         }
@@ -4978,7 +4898,6 @@ class MapEditor {
 
         const { width, height, data } = this.tilemapManager.currentMap;
         const layerSize = width * height;
-        let updateCount = 0;
         const changed = [];
 
         // Check all 8 surrounding tiles (NOT the center - it's already been placed with correct shape)
@@ -5014,7 +4933,6 @@ class MapEditor {
 
                     if (newTileId !== tileId) {
                         data[index] = newTileId;
-                        updateCount++;
                         changed.push({ x: neighbor.x, y: neighbor.y, layer });
                     }
                 }

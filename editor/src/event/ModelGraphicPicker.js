@@ -1,6 +1,6 @@
 /**
  * Picker for event models under 3d/<folder>/source.
- * The list is folder names; the first supported file in source/ is the mesh.
+ * The list is folder names; a model is its folder (RRModelFolders), and its model file is the mesh.
  */
 class ModelGraphicPicker {
     static EXTS = ['.glb', '.obj', '.fbx', '.stl', '.usdz', '.3mf', '.dxf', '.blend'];
@@ -40,22 +40,85 @@ class ModelGraphicPicker {
      * editor's preview, which falls back to it for specs saved before the
      * sidecar carried a texture.
      */
-    static colorTextureIn(texDir) {
+    /**
+     * The colour map of a model, by file name: among the pictures in its folder (or an old textures/ folder; `dir`
+     * may be either), the one named like a colour map, else the first; never its thumbnail or a variant's picture.
+     */
+    static colorTextureIn(dir) {
         const fs = require('fs');
-        if (!texDir || !fs.existsSync(texDir)) return '';
+        const path = require('path');
+        if (!dir || !fs.existsSync(dir)) return '';
+        const modelDir = path.basename(dir) === 'textures' ? path.dirname(dir) : dir;
         // A variant's picture lies in the same folder and is not the model's own.
         let worn = [];
         try {
-            const sidecar = JSON.parse(fs.readFileSync(require('path').join(texDir, '..', 'model.json'), 'utf8'));
+            const sidecar = JSON.parse(fs.readFileSync(path.join(modelDir, 'model.json'), 'utf8'));
             worn = (Array.isArray(sidecar.variants) ? sidecar.variants : []).map(variant => variant && variant.texture).filter(Boolean);
         } catch (error) {
             worn = [];
         }
-        const images = fs.readdirSync(texDir)
-            .filter(name => /\.(png|jpe?g|webp)$/i.test(name) && !worn.includes(name)).sort();
+        const listed = new Set();
+        for (const at of [modelDir, path.join(modelDir, 'textures')]) {
+            try { for (const name of fs.readdirSync(at)) listed.add(name); } catch (error) { /* none there */ }
+        }
+        const images = [...listed]
+            .filter(name => /\.(png|jpe?g|webp)$/i.test(name) && !worn.includes(name)
+                && !(typeof RRModelFolders !== 'undefined' && RRModelFolders.OWN_PICTURES.has(name.toLowerCase())) && name.toLowerCase() !== 'thumbnail.png').sort();
         if (!images.length) return '';
         return images.find(name => /clr|colou?r|diffuse|albedo|base/i.test(name))
             || images[0];
+    }
+
+    /**
+     * Which file of a model's folder to load (the runtime's Reactor3D.pickModelSource, the same rule: a test holds
+     * them together). A model is its folder: the file a placement names (any letter case), else that name in another
+     * format, else the folder's own model (the file named like the folder, else the first model file in name order).
+     * Backups (.old, .orig), distance levels and Blend files are never it. Null when the folder holds no model.
+     */
+    static pickModelSource(files, name, wanted) {
+        const lower = value => String(value || '').toLowerCase();
+        const loadable = ModelGraphicPicker.EXTS.filter(ext => ext !== '.blend');
+        const extOf = file => { const m = /\.[^.]+$/.exec(lower(file)); return m ? m[0] : ''; };
+        const models = (files || []).filter(file => loadable.includes(extOf(file)) && !/\.lod\d+\.[^.]+$/i.test(file));
+        if (!models.length) return null;
+        const byStem = stem => loadable.map(ext => models.find(file => lower(file) === stem + ext)).find(Boolean) || null;
+        if (wanted) {
+            const exact = models.find(file => lower(file) === lower(wanted));
+            if (exact) return exact;
+            const same = byStem(lower(wanted).replace(/\.[^.]+$/, ''));
+            if (same) return same;
+        }
+        const own = byStem(lower(String(name || '').split('/').pop()));
+        if (own) return own;
+        const compare = (a, b) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true }) || a.localeCompare(b, undefined, { sensitivity: 'variant', numeric: true });
+        const stemOf = file => file.slice(0, file.length - extOf(file).length);
+        return models.slice().sort((a, b) => compare(stemOf(a), stemOf(b)) || loadable.indexOf(extOf(a)) - loadable.indexOf(extOf(b)))[0];
+    }
+
+    /**
+     * A model's file on disk for a spec ({ name, file, ext }): the file it names, else the folder's own model
+     * (pickModelSource), so a placement made before its model's file was replaced still shows the model.
+     * `{ filePath, file, ext }` (`file` without its extension), or null when the folder holds none.
+     */
+    static resolveModelFile(projectPath, spec) {
+        if (!projectPath || !spec || !spec.name) return null;
+        const fs = require('fs');
+        const path = require('path');
+        const ext = spec.ext || '.glb';
+        const wanted = (spec.file || spec.name) + ext;
+        // The model's folder, its source/ (a project made before 2026-12-05), and the old shared 3d/source/.
+        const modelDir = path.join(projectPath, '3d', spec.name);
+        for (const dir of [modelDir, path.join(modelDir, 'source'), path.join(projectPath, '3d', 'source')]) {
+            const exact = path.join(dir, wanted);
+            if (fs.existsSync(exact)) return { filePath: exact, file: wanted.slice(0, wanted.length - ext.length), ext };
+        }
+        const own = typeof RRModelFolders !== 'undefined' ? RRModelFolders.sourceDirOf(modelDir) : path.join(modelDir, 'source');
+        let names = [];
+        try { names = fs.readdirSync(own, { withFileTypes: true }).filter(entry => entry.isFile()).map(entry => entry.name); } catch (error) { return null; }
+        const pick = ModelGraphicPicker.pickModelSource(names, spec.name, wanted);
+        if (!pick) return null;
+        const found = path.extname(pick);
+        return { filePath: path.join(own, pick), file: pick.slice(0, pick.length - found.length), ext: found };
     }
 
     static listModels(projectPath) {
@@ -64,41 +127,40 @@ class ModelGraphicPicker {
         const path = require('path');
         const found = [];
         const seen = new Set();
-        const textureFrom = dir =>
-            ModelGraphicPicker.colorTextureIn(path.join(path.dirname(dir), 'textures'));
-        const pickFrom = (dir, folderName) => {
+        const pickFrom = (dir, folderName, modelDir) => {
             if (!fs.existsSync(dir) || typeof RRAssetFiles === 'undefined') return;
             // anyCase: a model file keeps whatever extension case it shipped
             // with (Plant_001.OBJ), and the sidecar records the real name.
-            const files = RRAssetFiles.list(dir, ModelGraphicPicker.EXTS, { anyCase: true });
+            const files = RRAssetFiles.list(dir, ModelGraphicPicker.EXTS, { anyCase: true, recursive: false });
             if (!files.length) return;
-            const base = folderName.split('/').pop();
-            const match = files.find(file => file.name === base) || files[0];
+            // The folder's own model, by the rule every reader shares (pickModelSource).
+            const pick = ModelGraphicPicker.pickModelSource(files.filter(file => file.relativePath.indexOf('/') < 0).map(file => file.relativePath), folderName, null);
+            const match = files.find(file => file.relativePath === pick) || files[0];
             if (seen.has(folderName)) return;
             seen.add(folderName);
             found.push({
                 name: folderName, file: match.name,
                 ext: match.sourceExtension || match.extension,
-                texture: textureFrom(dir)
+                texture: modelDir ? ModelGraphicPicker.colorTextureIn(modelDir) : ''
             });
         };
         const root = path.join(projectPath, '3d');
         if (!fs.existsSync(root)) return found;
-        // Models organize into folders: any directory holding a source/
-        // subfolder is a model, named by its path under 3d/ with forward
-        // slashes (Weapons/long-sword). Parent folders are organization.
+        // Models organize into folders: a directory holding a model file (or, in a project made before 2026-12-05,
+        // a source/ folder) is a model, named by its path under 3d/ with forward slashes (Weapons/long-sword).
+        // Parent folders are organization (RRModelFolders).
         const walk = (dir, relative, depth) => {
             if (depth > 6) return;
             for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
                 if (!entry.isDirectory() || entry.name === 'source' || entry.name === 'textures') continue;
                 const child = path.join(dir, entry.name);
                 const name = relative ? relative + '/' + entry.name : entry.name;
-                pickFrom(path.join(child, 'source'), name);
+                const own = typeof RRModelFolders !== 'undefined' ? RRModelFolders.sourceDirOf(child) : path.join(child, 'source');
+                pickFrom(own, name, child);
                 walk(child, name, depth + 1);
             }
         };
         walk(root, '', 0);
-        pickFrom(path.join(root, 'source'), '');
         found.sort((a, b) => a.name.localeCompare(b.name));
         return found.filter(entry => entry.name);
     }
@@ -387,11 +449,14 @@ class ModelGraphicPicker {
         const projectPath = this.currentProject && this.currentProject.path;
         if (!projectPath || !this.selectedName) return '';
         const path = require('path');
-        const fs = require('fs');
-        const source = (this.selectedFile || this.selectedName) + this.selectedExt;
-        const next = path.join(projectPath, '3d', this.selectedName, 'source', source);
-        if (fs.existsSync(next)) return next;
-        return path.join(projectPath, '3d', 'source', source);
+        // The file named, else the folder's own model: the picker then names that one, so OK saves what is there.
+        const found = ModelGraphicPicker.resolveModelFile(projectPath, { name: this.selectedName, file: this.selectedFile, ext: this.selectedExt });
+        if (found) {
+            this.selectedFile = found.file;
+            this.selectedExt = found.ext;
+            return found.filePath;
+        }
+        return path.join(projectPath, '3d', this.selectedName, (this.selectedFile || this.selectedName) + this.selectedExt);
     }
 
     async _ensureThree() {

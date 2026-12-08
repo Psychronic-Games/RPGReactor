@@ -132,7 +132,7 @@ class DatabaseUserInterfaceEditor {
     static get ACTION_TYPES() {
         return ['none', 'close', 'closeAll', 'callInterface', 'commonEvent', 'scene', 'pluginCommand', 'switch', 'variable', 'script',
             'setMenuActor', 'personalSkill', 'personalEquip', 'personalStatus', 'titleNewGame', 'titleContinue', 'titleOptions',
-            'gameEndToTitle', 'previousMenuActor', 'nextMenuActor', 'optionChange', 'saveSlot', 'loadSlot', 'formation', 'pluginScene',
+            'gameEndToTitle', 'exitGame', 'openUrl', 'playSound', 'nodeVisibility', 'copyText', 'previousMenuActor', 'nextMenuActor', 'optionChange', 'saveSlot', 'loadSlot', 'formation', 'pluginScene',
             'use', 'equip', 'equipOptimize', 'equipClear', 'focusNode', 'shopBuy', 'shopSell'];
     }
     /** Actions that read or set an actor context. */
@@ -259,7 +259,9 @@ class DatabaseUserInterfaceEditor {
             case 'box':
                 return Object.assign(base, { fill: 'window', color: '#000000', color2: '#000000', fillOpacity: 160, vertical: true, borderWidth: 0, borderColor: '#ffffff', radius: 0 });
             case 'image':
-                return Object.assign(base, { width: 96, height: 96, fill: 'none', source: 'picture', file: '', index: 0, fit: 'none',
+                // Fit inside: a picture chosen for it shows whole in its box, however large (owner, 2026-12-06: a
+                // 512-pixel Discord logo in a 96-pixel image showed only its corner at Actual size).
+                return Object.assign(base, { width: 96, height: 96, fill: 'none', source: 'picture', file: '', index: 0, fit: 'contain',
                     nineSlice: false, sliceLeft: 0, sliceTop: 0, sliceRight: 0, sliceBottom: 0 });
             case 'text':
                 return Object.assign(base, { width: 0, height: 0, fill: 'none', text: 'Text', align: 'left', fontSize: 0, textColor: 0,
@@ -448,7 +450,7 @@ class DatabaseUserInterfaceEditor {
     }
 
     static defaultAction(type = 'none') {
-        return { type, id: 1, scene: 'menu', plugin: '', command: '', args: {}, on: true, op: 'set', value: 0, script: '', sceneClass: '', argsExpression: '', actorFirst: false, contextName: 'selection', chooseActor: true, andClose: false };
+        return { type, id: 1, scene: 'menu', plugin: '', command: '', args: {}, on: true, op: 'set', value: 0, script: '', sceneClass: '', argsExpression: '', actorFirst: false, contextName: 'selection', chooseActor: true, andClose: false, url: '', sound: null, soundKind: 'se', visibility: 'toggle', copyText: '' };
     }
 
     static normalizeLiteralItems(raw) {
@@ -548,13 +550,158 @@ class DatabaseUserInterfaceEditor {
         return nodes.flatMap(n=>n===status?[n,button]:[{...n,...(n.parent===parent.id && n.y>=button.y?{y:n.y+button.height}:{})}]);
     }
 
+    /** The Quests button on a stored stock menu that never had one; mirrors ReactorUI.upgradeMenuQuests (the game's rules are written there). */
+    static upgradeMenuQuests(entry, shown) {
+        const nodes = Array.isArray(entry.nodes) ? entry.nodes : [];
+        if (entry.stock !== 'menu' || entry.menuCommandVersion >= 3 || !shown
+            || nodes.some(n => n.action?.type === 'scene' && n.action.scene === 'quest')) return nodes;
+        const command = n => n.type === 'button' && nodes.some(parent => parent.id === n.parent && parent.name === 'Commands');
+        const formation = nodes.find(n => command(n) && n.action?.type === 'formation');
+        const anchor = formation || nodes.find(n => command(n) && n.action?.type === 'scene' && n.action.scene === 'options');
+        if (!anchor) return nodes;
+        const id = Math.max(0, ...nodes.map(n => n.id)) + 1;
+        const y = formation ? formation.y + formation.height : anchor.y;
+        const button = { ...anchor, id, name: 'Quests', text: '\\TERM[quests]', labelScript: '', y,
+            action: { type: 'scene', scene: 'quest' }, enabled: { type: 'always' },
+            visible: { type: 'script', script: 'typeof ReactorQuests !== "undefined" && ReactorQuests.menuEnabled()' },
+            focusUp: 0, focusDown: 0, focusLeft: 0, focusRight: 0 };
+        const lowered = n => n.parent === anchor.parent && n.y >= y ? { ...n, y: n.y + button.height } : n;
+        return nodes.flatMap(n => n !== anchor ? [lowered(n)] : formation ? [n, button] : [button, lowered(n)]);
+    }
+
+    /**
+     * A stock record made when labels were copied words gets Terms codes in their place, once: only a
+     * label that is still the word the record would be built with from the Terms as they are now. A label
+     * the author reworded, or one copied from Terms that have changed since, cannot be told apart and is
+     * kept as written. `pairs` is StockInterfaces.termLabels for the record's kind.
+     */
+    static upgradeStockTerms(entry, pairs) {
+        if (!entry || !entry.stock || entry.termsVersion >= 1 || !Array.isArray(entry.nodes)) return false;
+        let changed = false;
+        for (const node of entry.nodes) {
+            const pair = node && typeof node.text === 'string' && !node.labelScript
+                ? (pairs || []).find(([type, word]) => type === node.type && word === node.text) : null;
+            if (pair) { node.text = pair[2]; changed = true; }
+        }
+        entry.termsVersion = 1;
+        return changed;
+    }
+
+    /**
+     * A Terms code as the game resolves it (ReactorUI.termText), from the Database's own System data:
+     * \TERM[basic,n], \TERM[command,n], \TERM[param,n], \TERM[message,key] and \TERM[quests] (the
+     * Quests page's menu command name). A blank term is no text, as on the stock screens.
+     */
+    static termText(system, group, key) {
+        const terms = (system && system.terms) || {};
+        const kind = String(group || '').toLowerCase();
+        const list = { basic: 'basic', command: 'commands', param: 'params' }[kind];
+        let word = '';
+        if (list) {
+            const index = Number(key);
+            word = Number.isInteger(index) && index >= 0 && Array.isArray(terms[list]) ? terms[list][index] : '';
+        } else if (kind === 'message') {
+            word = terms.messages ? terms.messages[key] : '';
+        } else if (kind === 'quests') {
+            word = (system && system.reactorQuests && system.reactorQuests.commandName) || 'Quests';
+        }
+        return word == null ? '' : String(word);
+    }
+
+    /** Text with its Terms codes replaced by the project's words (an escaped \\TERM is left for the caller). */
+    static resolveTermCodes(text, system) {
+        const source = String(text == null ? '' : text);
+        if (source.indexOf('\\') < 0) return source;
+        return source.replace(/\\\\|\\TERM\[\s*(\w+)\s*(?:,\s*(\w+)\s*)?\]/gi,
+            (match, group, key) => group ? DatabaseUserInterfaceEditor.termText(system, group, key) : match);
+    }
+
+    /** A stored record's presentation as the game reads it (ReactorUI.storedMode). */
+    static storedMode(record) {
+        const mode = record && record.mode === 'fight' ? 'tactical' : record && record.mode;
+        return ['overlay', 'battle', 'tactical', 'action', 'firstPerson', 'flight', 'victory'].includes(mode) ? mode : 'scene';
+    }
+
+    /**
+     * Whether the game uses a record for a role System gives it, by the game's own tests: a screen
+     * (ReactorUI.replacementId) needs a record presented as a full-screen scene that carries the role, or
+     * is the stock record for it; a HUD or Victory (battleInterface, fightInterface, actionInterface,
+     * Victory.bound) needs one presented as exactly that. Anything else and the game shows its own.
+     */
+    static roleTakesEffect(record, role) {
+        if (!record || typeof record !== 'object' || Array.isArray(record)) return false;
+        const mode = DatabaseUserInterfaceEditor.storedMode(record);
+        if (DatabaseUserInterfaceEditor.HUD_MODES.includes(role)) return mode === role;
+        const roles = Array.isArray(record.roles) ? record.roles : record.stock ? [record.stock] : [];
+        return mode === 'scene' && roles.includes(role);
+    }
+
+    /**
+     * A record pasted over a number System uses for a screen is that screen from now on: it takes the
+     * roles System gives the number, where its presentation can fill them. Without this the page went on
+     * naming the role while the game showed its own screen.
+     */
+    static carryBoundRoles(record, system) {
+        const id = Number(record && record.id) || 0;
+        if (!(id > 0) || !system || DatabaseUserInterfaceEditor.storedMode(record) !== 'scene') return record;
+        for (const [role, , field] of DatabaseUserInterfaceEditor.REPLACEMENT_ROLES) {
+            if (Number(system[field]) !== id || DatabaseUserInterfaceEditor.HUD_MODES.includes(role)) continue;
+            if (!Array.isArray(record.roles)) record.roles = record.stock ? [record.stock] : [];
+            if (!record.roles.includes(role)) record.roles.push(role);
+        }
+        return record;
+    }
+
+    /**
+     * Whether a record can be opened by Call User Interface or a "Call another interface" action: a
+     * full-screen scene, or a map overlay (shown over the map). A battle HUD, a Flight HUD or a Victory
+     * record is not a screen: called, the game pushed it as one (an empty blurred screen, or one that
+     * closed at once).
+     */
+    static isCallable(record) {
+        const mode = DatabaseUserInterfaceEditor.storedMode(record);
+        return mode === 'scene' || mode === 'overlay';
+    }
+
+    /**
+     * The interfaces a call can open as [value, label], with the stored one kept as its own choice when
+     * it is something else (a HUD, or a record that is gone), so opening the list changes nothing.
+     */
+    static callOptions(list, current, missing = '(Missing)') {
+        const options = [];
+        const label = entry => String(entry.id).padStart(4, '0') + (entry.name ? ': ' + entry.name : '');
+        for (const entry of Array.isArray(list) ? list : []) {
+            if (!entry || typeof entry !== 'object' || !(Number(entry.id) > 0)) continue;
+            if (DatabaseUserInterfaceEditor.isCallable(entry)) options.push([String(entry.id), label(entry)]);
+        }
+        const stored = current == null || current === '' || String(current) === '0' ? '' : String(current);
+        if (stored && !options.some(([value]) => value === stored)) {
+            const entry = (Array.isArray(list) ? list : []).find(other => other && String(other.id) === stored);
+            options.unshift([stored, entry ? '(' + label(entry) + ')' : stored.padStart(4, '0') + ': ' + missing]);
+        }
+        return options;
+    }
+
+    /** The presentations whose buttons, lists and inputs never take a key, a click or a touch in the game: every one but a full-screen scene. */
+    static takesNoInput(mode) {
+        return mode !== 'scene' && ['overlay', ...DatabaseUserInterfaceEditor.HUD_MODES].includes(mode);
+    }
+
     /** Fills in whatever an older or hand-edited record is missing, in place. */
     normalizeInterface(entry) {
         if (!entry || typeof entry !== 'object') return entry;
         entry.nodes = DatabaseUserInterfaceEditor.upgradeMenuActorPanel(entry);
-        const system=this.databaseManager?.data?.system || {};
+        const data=this.databaseManager?.data || {};
+        const system=data.system || {};
         entry.nodes=DatabaseUserInterfaceEditor.upgradeMenuFormation(entry,system.menuCommands?.[4]!==false,system.terms?.commands?.[8]);
-        entry.menuCommandVersion=2;
+        const stockInterfaces = typeof RRStockInterfaces !== 'undefined' ? RRStockInterfaces : null;
+        // 3 once the record has its Quests button: one the author deletes afterwards is not put back.
+        const before = entry.nodes;
+        entry.nodes = DatabaseUserInterfaceEditor.upgradeMenuQuests(entry, !!stockInterfaces && stockInterfaces.questsShown(data));
+        entry.menuCommandVersion = entry.nodes !== before ? 3 : Math.max(2, Number(entry.menuCommandVersion) || 0);
+        if (entry.stock && !(entry.termsVersion >= 1)) {
+            DatabaseUserInterfaceEditor.upgradeStockTerms(entry, stockInterfaces && stockInterfaces.termLabels ? stockInterfaces.termLabels(entry.stock, data) : []);
+        }
         const legacyCoordinates = entry.coordinateSpace !== 'screen';
         if (typeof entry.name !== 'string') entry.name = '';
         if (entry.mode === 'fight') entry.mode = 'tactical';
@@ -753,8 +900,8 @@ class DatabaseUserInterfaceEditor {
                     <div class="rr-ui-replacement-controls">${this.replacementRoleMarkup()}</div>
                 </div>
                 <button type="button" class="rr-btn-chip rr-ui-interface-settings">${tt('Interface Settings')}</button>
-                <button type="button" class="rr-button-primary rr-ui-playtest">${tt('Playtest')}</button>
-                <div class="rr-ui-unbound" role="status"${this.unboundStockRole() ? '' : ' hidden'}>${this.unboundNoticeMarkup()}</div>
+                <button type="button" class="rr-button-primary rr-ui-playtest" title="${this.escapeHTML(tt('Saves the project first, with every change made in the Database: Cancel no longer takes them back.'))}">${tt('Playtest')}</button>
+                <div class="rr-ui-unbound" role="status"${this.ineffectiveRole() || this.unboundStockRole() ? '' : ' hidden'}>${this.unboundNoticeMarkup()}</div>
             </div>
             <div class="rr-ui-workspace">
                 <div class="database-section rr-ui-tree-panel">
@@ -1049,8 +1196,10 @@ class DatabaseUserInterfaceEditor {
     replacementRoleMarkup() {
         const system = this.replacementSystem() || {};
         const id = Number(this.current && this.current.id) || 0;
-        const assignedRoles = this.assignedReplacementRoles();
-        const assigned = new Set(assignedRoles);
+        const assigned = new Set(this.assignedReplacementRoles());
+        // The field names the roles the game really gives this record. One System points here for while the
+        // record does not qualify stays ticked in the list (so it can be cleared), marked, with the notice below.
+        const assignedRoles = [...assigned].filter(role => DatabaseUserInterfaceEditor.roleTakesEffect(this.current, role));
         const overlay = this.current && this.current.mode === 'overlay';
         const customLabel = overlay ? `${this._t('Custom')} / ${this._t('Overlay')}` : this._t('Custom');
         const value = overlay ? customLabel + (assignedRoles.length ? ` · ${assignedRoles.length} ${this._t('roles')}` : '')
@@ -1060,10 +1209,12 @@ class DatabaseUserInterfaceEditor {
         const listId = `rr-ui-role-list-${id || 'new'}`;
         const controls = DatabaseUserInterfaceEditor.REPLACEMENT_ROLES.map(([role, label, field], index) => {
             const assigned = id > 0 && Number(system[field]) === id;
+            const inEffect = assigned && DatabaseUserInterfaceEditor.roleTakesEffect(this.current, role);
             const disabled = !this.roleFitsMode(role) && !assigned;
-            return `<div id="${listId}-${index + 1}" class="rr-ui-role-option" role="option" aria-selected="${assigned}"${disabled ? ' aria-disabled="true"' : ''}
+            const stockShown = assigned && !inEffect ? ` title="${this.escapeHTML(this._t('The game still shows its own {name}.').replace('{name}', this._t(label)))}"` : '';
+            return `<div id="${listId}-${index + 1}" class="rr-ui-role-option" role="option" aria-selected="${assigned}"${disabled ? ' aria-disabled="true"' : ''}${stockShown}
                 data-replacement-role="${role}" data-role-label="${this.escapeHTML(this._t(label))}" tabindex="-1">
-                <span class="rr-ui-role-check" aria-hidden="true">${assigned ? '✓' : ''}</span><span>${this._t(label)}</span>
+                <span class="rr-ui-role-check" aria-hidden="true">${inEffect ? '✓' : assigned ? '!' : ''}</span><span>${this._t(label)}</span>
             </div>`;
         }).join('');
         return `<div class="rr-ui-role-combobox">
@@ -1097,9 +1248,28 @@ class DatabaseUserInterfaceEditor {
         if (host) host.innerHTML = this.replacementRoleMarkup();
         const notice = this.wrapper.querySelector('.rr-ui-unbound');
         if (notice) {
-            notice.hidden = !this.unboundStockRole();
+            notice.hidden = !this.ineffectiveRole() && !this.unboundStockRole();
             notice.innerHTML = this.unboundNoticeMarkup();
         }
+    }
+
+    /**
+     * A role System gives this record that the game will not honour (ReactorUI.replacementId and the HUD
+     * lookups; see roleTakesEffect): a record pasted over a bound one, or made again after the maximum
+     * was lowered past it, carries no role, and the game shows its own screen.
+     */
+    ineffectiveRole() {
+        const record = this.current;
+        if (!record) return null;
+        const role = this.assignedReplacementRoles().find(assigned => !DatabaseUserInterfaceEditor.roleTakesEffect(record, assigned));
+        return role ? DatabaseUserInterfaceEditor.REPLACEMENT_ROLES.find(entry => entry[0] === role) : null;
+    }
+
+    /** Makes the record qualify for a role System already gives it: what ticking the role in Use As does. */
+    adoptRole(role) {
+        if (!this.setReplacementRole(role, true)) return false;
+        this.refreshReplacementControls();
+        return true;
     }
 
     /**
@@ -1122,6 +1292,15 @@ class DatabaseUserInterfaceEditor {
     }
 
     unboundNoticeMarkup() {
+        const ineffective = this.ineffectiveRole();
+        if (ineffective) {
+            const label = this._t(ineffective[1]);
+            const text = `<span>${this.escapeHTML(this._t('The game still shows its own {name}.').replace('{name}', label))}</span>`;
+            // One click where the record's presentation can fill the role; a HUD role on another presentation is fixed by Presentation.
+            return this.roleFitsMode(ineffective[0])
+                ? `${text}<button type="button" class="rr-btn-chip rr-ui-adopt-role" data-adopt-role="${ineffective[0]}">${this.escapeHTML(`${this._t('Use As')}: ${label}`)}</button>`
+                : text;
+        }
         const role = this.unboundStockRole();
         if (!role) return '';
         const label = this._t(role[1]);
@@ -1274,6 +1453,9 @@ class DatabaseUserInterfaceEditor {
         this.current.openTransition = normalized.openTransition;
         this.current.transitionDuration = normalized.transitionDuration;
         this.current.stock = kind;
+        // The new layers carry Terms codes already, and their own Quests button where the menu has one.
+        this.current.termsVersion = 1;
+        this.current.menuCommandVersion = normalized.menuCommandVersion;
         this.current.roles = Array.from(new Set([...(this.current.roles || []), kind]));
         if (!this.current.name) {
             this.current.name = label;
@@ -1768,10 +1950,15 @@ class DatabaseUserInterfaceEditor {
             victoryParty: 'Party Experience', victoryLevels: 'Level Up', victoryRewards: 'Rewards', victoryText: 'Victory Text' }[type] || type);
     }
 
+    /** A label for the page's own lists, with its Terms codes shown as the project's words. */
+    termsResolved(text) {
+        return DatabaseUserInterfaceEditor.resolveTermCodes(text, this.databaseManager && this.databaseManager.data && this.databaseManager.data.system);
+    }
+
     nodeLabel(node) {
         // A stock layout names its parts in English ("Game title"); a name of the maker's own is shown as written.
         if (node.name) return this._t(node.name);
-        if ((node.type === 'text' || node.type === 'button') && node.text) return node.text.split('\n')[0].slice(0, 24);
+        if ((node.type === 'text' || node.type === 'button') && node.text) return this.termsResolved(node.text).split('\n')[0].slice(0, 24);
         if (node.type === 'list') {
             if (node.dataSource === 'actorParameters') return `${this._t('Actor')} ${this._t('Parameters')}`;
             if (node.dataSource === 'actorEquipment') return `${this._t('Actor')} ${this._t('Equipment')}`;
@@ -1910,6 +2097,14 @@ class DatabaseUserInterfaceEditor {
     }
 
     selectControl(cls, value, options) {
+        // A stored value the list no longer has (a deleted record, a kind this window does not take) is
+        // shown as what it is: with no choice for it the list showed its first entry, and since every
+        // field is read back on any change, the next edit of anything saved that first entry.
+        const given = value !== undefined && value !== null && value !== '' && String(value) !== '0';
+        if (given && !options.some(([v]) => String(v) === String(value))) {
+            const missing = typeof window !== 'undefined' && window.I18n ? window.I18n.tText('Missing') : 'Missing';
+            options = [[value, `${value} (${missing})`], ...options];
+        }
         return `<select class="database-field-value ${cls}">${options.map(([v, text]) =>
             `<option value="${this.escapeHTML(v)}"${String(v) === String(value) ? ' selected' : ''}>${this.escapeHTML(text)}</option>`).join('')}</select>`;
     }
@@ -1930,6 +2125,34 @@ class DatabaseUserInterfaceEditor {
             ${this.selectControl('rr-ui-color-mode', custom ? 'custom' : 'default', [['default', this._t('Default')], ['custom', this._t('Custom')]])}
             <input type="color" class="rr-ui-color rr-ui-optional-swatch" aria-label="${this._t('Color')}" value="${custom ? value : '#ffffff'}"${custom ? '' : ' hidden'}>
         </div>`;
+    }
+
+    /** The font files of the project's fonts folder (ttf, otf, woff, woff2), by name. */
+    projectFonts() {
+        const project = this.project();
+        if (!project || !project.path) return [];
+        try {
+            const fs = require('fs'), path = require('path');
+            const dir = path.join(project.path, 'fonts');
+            return fs.readdirSync(dir).filter(name => /\.(ttf|otf|woff2?)$/i.test(name) && fs.statSync(path.join(dir, name)).isFile())
+                .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+        } catch (error) {
+            return [];
+        }
+    }
+
+    /**
+     * A node's font: the game font (blank, the default of every new node and interface) or a file of the project's
+     * fonts folder, which the game loads (ReactorUI.fontFaceOf). A family name stored before is kept and shown as itself.
+     */
+    fontFaceControl(cls, value) {
+        const game = this._t('Game font'), file = this._gameFontFile();
+        return this.selectControl(cls, value || '', [['', file ? `${game} (${file})` : game], ...this.projectFonts().map(name => [name, name])]);
+    }
+
+    _gameFontFile() {
+        const system = this.databaseManager && this.databaseManager.data ? this.databaseManager.data.system : null;
+        return (system && system.advanced && system.advanced.mainFontFilename) || '';
     }
 
     textControl(cls, value, placeholder = '') {
@@ -2064,19 +2287,21 @@ class DatabaseUserInterfaceEditor {
             ['previousMenuActor', `◀ ${tt('Actor')}`], ['nextMenuActor', `${tt('Actor')} ▶`],
             ['titleNewGame', `${tt('Title Screen')}: ${tt('New Game')}`], ['titleContinue', `${tt('Title Screen')}: ${tt('Continue')}`],
             ['titleOptions', `${tt('Title Screen')}: ${tt('Options')}`], ['gameEndToTitle', `${tt('Game End')}: ${tt('To Title')}`],
+            ['exitGame', tt('Exit Game')], ['openUrl', tt('Open link')], ['playSound', tt('Play sound')], ['nodeVisibility', tt('Show or hide a node')], ['copyText', tt('Copy to clipboard')],
             ['optionChange', `${tt('Options')}: ${tt('Value')}`], ['saveSlot', `${tt('Save')}: ${tt('Slot')}`],
             ['loadSlot', `${tt('Load')}: ${tt('Slot')}`],
             ['focusNode', tt('Focus another control')], ['use', tt('Use item or skill')], ['equip', tt('Equip')],
             ['equipOptimize', tt('Optimize equipment')], ['equipClear', tt('Remove all equipment')],
             ['shopBuy', tt('Buy')], ['shopSell', tt('Sell')]
         ];
+        const visTargets = [['0', tt('(none)')], ...((this.current && this.current.nodes) || []).map(candidate => [String(candidate.id), this.nodeLabel(candidate)])];
         const controls = [['0', tt('(none)')], ...((this.current && this.current.nodes) || [])
             .filter(candidate => DatabaseUserInterfaceEditor.isControl(candidate.type))
             .map(candidate => [String(candidate.id), this.nodeLabel(candidate)])];
-        const interfaces = [];
-        for (const entry of this.databaseManager.getUserInterfaces() || []) {
-            if (entry && entry.id) interfaces.push([String(entry.id), String(entry.id).padStart(4, '0') + (entry.name ? ': ' + entry.name : '')]);
-        }
+        // Only what the game can open as a screen: full-screen scenes and map overlays. One stored that is
+        // something else stays listed as itself, in brackets.
+        const interfaces = DatabaseUserInterfaceEditor.callOptions(this.databaseManager.getUserInterfaces() || [],
+            action.type === 'callInterface' ? action.id : 0, tt('(Missing)'));
         const commonEvents = [];
         for (const entry of (this.databaseManager.getCommonEvents ? this.databaseManager.getCommonEvents() : []) || []) {
             if (entry && entry.id) commonEvents.push([String(entry.id), String(entry.id).padStart(4, '0') + (entry.name ? ': ' + entry.name : '')]);
@@ -2084,7 +2309,7 @@ class DatabaseUserInterfaceEditor {
         const scenes = [
             ['menu', tt('Main Menu')], ['item', tt('Items')], ['skill', tt('Skills')], ['equip', tt('Equipment')],
             ['status', tt('Status')], ['save', tt('Save')], ['load', tt('Load')], ['options', tt('Options')],
-            ['gameEnd', tt('Game End')], ['title', tt('Title Screen')]
+            ['gameEnd', tt('Game End')], ['title', tt('Title Screen')], ['quest', tt('Quest Log')]
         ];
         const args = Object.keys(action.args || {}).map(key => key + '=' + action.args[key]).join('\n');
         const show = type => action.type === type ? '' : ' hidden';
@@ -2102,6 +2327,30 @@ class DatabaseUserInterfaceEditor {
             <div class="rr-ui-action-focusTarget"${['focusNode', 'equip'].includes(action.type) ? '' : ' hidden'}>
                 ${this.selectControl(prefix + '-focusTarget', String(action.id || 0), controls)}
                 <div class="rr-ui-hint">${tt(action.type === 'equip' ? 'Focus after equipping; none uses Back goes to.' : 'The control that takes focus.')}</div>
+            </div>
+            <div class="rr-ui-action-openUrl"${show('openUrl')}>
+                ${this.textControl(prefix + '-url', action.url || '', 'https://discord.gg/...')}
+                <div class="rr-ui-hint">${tt('Opens the link in the player\'s web browser: a Discord invite, a store page, a website. http, https and mailto links only.')}</div>
+            </div>
+            <div class="rr-ui-action-playSound"${show('playSound')}>
+                ${this.selectControl(prefix + '-soundKind', action.soundKind || 'se', [['se', tt('Sound effect (SE)')], ['me', tt('Music effect (ME)')], ['bgm', tt('Music (BGM)')], ['bgs', tt('Background sound (BGS)')]])}
+                <div class="rr-ui-file-row">${this.textControl(prefix + '-soundName', action.sound ? action.sound.name : '', tt('No sound'))}<button type="button" class="rr-btn-chip rr-ui-sound-browse" data-prefix="${prefix}">${tt('Browse')}</button></div>
+                <input type="hidden" class="${prefix}-soundVolume" value="${action.sound ? action.sound.volume : 90}">
+                <input type="hidden" class="${prefix}-soundPitch" value="${action.sound ? action.sound.pitch : 100}">
+                <input type="hidden" class="${prefix}-soundPan" value="${action.sound ? action.sound.pan : 0}">
+                <div class="rr-ui-hint">${tt('Music and background sound play on after the interface closes, until something else changes them.')}</div>
+            </div>
+            <div class="rr-ui-action-nodeVisibility"${show('nodeVisibility')}>
+                ${this.selectControl(prefix + '-visibility', action.visibility || 'toggle', [['toggle', tt('Toggle')], ['show', tt('Show')], ['hide', tt('Hide')]])}
+                ${this.selectControl(prefix + '-visTarget', String(action.id || 0), visTargets)}
+                <div class="rr-ui-hint">${tt('Shows or hides a node and everything in it, for tabs and panels that open. It is as it was again when the interface next opens.')}</div>
+            </div>
+            <div class="rr-ui-action-copyText"${show('copyText')}>
+                ${this.textControl(prefix + '-copyText', action.copyText || '', tt('Text to copy'))}
+                <div class="rr-ui-hint">${tt('Puts the text on the player\'s clipboard: a friend code, an invite. Text codes and tokens work, as in a label: \\V[1], \\N[1], {actor.name}.')}</div>
+            </div>
+            <div class="rr-ui-action-exitGame"${show('exitGame')}>
+                <div class="rr-ui-hint">${tt('Closes the game. A game played in a web browser cannot close itself: there the buzzer plays.')}</div>
             </div>
             <div class="rr-ui-action-pluginScene"${show('pluginScene')}>
                 ${this.textControl(prefix + '-sceneClass', action.sceneClass || '', 'Scene_SkillTree')}
@@ -2171,6 +2420,19 @@ class DatabaseUserInterfaceEditor {
                 target.value = Number(q('value').value) || 0;
                 break;
             case 'script': target.script = q('script').value; break;
+            case 'openUrl': target.url = q('url') ? q('url').value.trim() : ''; break;
+            case 'copyText': target.copyText = q('copyText') ? q('copyText').value : ''; break;
+            case 'playSound': {
+                target.soundKind = q('soundKind') ? q('soundKind').value : 'se';
+                const name = q('soundName') ? q('soundName').value.trim() : '';
+                const level = (key, min, max, fallback) => { const v = Number(q(key) && q(key).value); return Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : fallback; };
+                target.sound = name ? { name, volume: level('soundVolume', 0, 100, 90), pitch: level('soundPitch', 50, 150, 100), pan: level('soundPan', -100, 100, 0) } : null;
+                break;
+            }
+            case 'nodeVisibility':
+                target.visibility = q('visibility') ? q('visibility').value : 'toggle';
+                target.id = q('visTarget') ? Math.max(0, Number(q('visTarget').value) || 0) : 0;
+                break;
             case 'focusNode':
             case 'equip': if (q('focusTarget')) target.id = Math.max(0, Number(q('focusTarget').value) || 0); break;
             default: break;
@@ -2253,7 +2515,7 @@ class DatabaseUserInterfaceEditor {
             return;
         }
         if (title) title.textContent = node.name && node.name.trim() ? this._t(node.name.trim())
-            : node.type === 'button' && node.text ? node.text : this.typeLabel(node.rowLayout === 'actorPanel' ? 'actorPanel' : node.type);
+            : node.type === 'button' && node.text ? this.termsResolved(node.text) : this.typeLabel(node.rowLayout === 'actorPanel' ? 'actorPanel' : node.type);
         const fills = [['window', tt('Window skin')], ['color', tt('Solid color')], ['gradient', tt('Gradient')], ['none', tt('None')]];
         const fightSurface = ['fightUnit', 'fightTurnOrder', 'fightInfo', 'actionVitals', 'actionWeapon', 'actionHotbar', 'actionTarget', 'actionInfo'].includes(node.type)
             || DatabaseUserInterfaceEditor.isVictoryNode(node.type);
@@ -2305,7 +2567,8 @@ class DatabaseUserInterfaceEditor {
             html += this.row(tt('Text'), `<textarea class="database-field-value p-text" rows="3">${this.escapeHTML(node.text)}</textarea>`);
             const references = [
                 [tt('Text'), tt('Escape codes work: \\V[n], \\N[n], \\C[n], \\I[n], \\G')],
-                [tt('Party'), tt('Party codes: \\GOLD, \\PLV[n], \\PCLASS[n], \\PHP[n], \\PMHP[n], \\PMP[n], \\PMMP[n], \\PTP[n] (n = party slot)')]
+                [tt('Party'), tt('Party codes: \\GOLD, \\PLV[n], \\PCLASS[n], \\PHP[n], \\PMHP[n], \\PMP[n], \\PMMP[n], \\PTP[n] (n = party slot)')],
+                [tt('Terms'), tt('Words from the Terms page, by their place in its lists (from 0): \\TERM[command,n], \\TERM[basic,n], \\TERM[param,n], \\TERM[message,key]')]
             ];
             if (node.type === 'text') {
                 html += this.row(`${tt('List context')} ${tt('Name')}`, this.textControl('p-contextName', node.contextName || 'selection', 'selection'));
@@ -2338,7 +2601,7 @@ class DatabaseUserInterfaceEditor {
             html += this.row(tt('Align'), this.selectControl('p-align', node.align, [['left', tt('Left')], ['center', tt('Center')], ['right', tt('Right')]]));
             html += this.pair(tt('Size'), this.numberControl('p-fontSize', node.fontSize, 0, 200), tt('Color'), this.textColorControl('p-textColor', node.textColor));
             html += this.hintRow(tt('Font size 0 uses the game default; color is a window skin index or a captured hex color.'));
-            html += this.row(tt('Font face'), this.textControl('p-fontFace', node.fontFace, tt('Game font')), tt('Blank uses the game font.'));
+            html += this.row(tt('Font'), this.fontFaceControl('p-fontFace', node.fontFace || ''), tt('A font from the project\'s fonts folder. Game font is the one set in System 2.'));
             html += this.pair('', this.checkControl('p-fontBold', node.fontBold, tt('Bold')), '', this.checkControl('p-fontItalic', node.fontItalic, tt('Italic')));
             html += this.row('', this.checkControl('p-outline', node.outline, tt('Outline')));
             html += this.pair(tt('Outline color'), this.optionalColorControl('p-outlineColor', node.outlineColor, tt('Game default')), tt('Outline width'), this.numberControl('p-outlineWidth', node.outlineWidth, 0, 32));
@@ -2437,7 +2700,7 @@ class DatabaseUserInterfaceEditor {
                 ? this.row(tt('Row height'), this.numberControl('p-rowHeight', node.rowHeight, 24, 9999) + `<span hidden>${alignControl}</span>`)
                 : this.pair(tt('Row height'), this.numberControl('p-rowHeight', node.rowHeight, 24, 9999), tt('Align'), alignControl);
             html += this.pair(tt('Font size'), this.numberControl('p-fontSize', node.fontSize, 0, 200), tt('Text color'), this.textColorControl('p-textColor', node.textColor));
-            html += this.row(tt('Font face'), this.textControl('p-fontFace', node.fontFace, tt('Game font')), tt('Blank uses the game font.'));
+            html += this.row(tt('Font'), this.fontFaceControl('p-fontFace', node.fontFace || ''), tt('A font from the project\'s fonts folder. Game font is the one set in System 2.'));
             html += this.pair('', this.checkControl('p-fontBold', node.fontBold, tt('Bold')), '', this.checkControl('p-fontItalic', node.fontItalic, tt('Italic')));
             html += this.row('', this.checkControl('p-outline', node.outline, tt('Outline')));
             html += this.pair(tt('Outline color'), this.optionalColorControl('p-outlineColor', node.outlineColor, tt('Game default')), tt('Outline width'), this.numberControl('p-outlineWidth', node.outlineWidth, 0, 32));
@@ -2488,7 +2751,7 @@ class DatabaseUserInterfaceEditor {
             html += this.row(tt('Float'), this.numberControl('p-floatRange', node.floatRange ?? 6, 0, 100));
             html += this.row('', this.checkControl('p-showName', node.showName !== false, tt('Show the target\'s name')));
             html += this.row(tt('Font size'), this.numberControl('p-fontSize', node.fontSize || 0, 0, 200), tt('0 uses the game default.'));
-            html += this.row(tt('Font face'), this.textControl('p-fontFace', node.fontFace || '', tt('Game font')), tt('Blank uses the game font.'));
+            html += this.row(tt('Font'), this.fontFaceControl('p-fontFace', node.fontFace || ''), tt('A font from the project\'s fonts folder. Game font is the one set in System 2.'));
             html += this.group(tt('Placement'));
             html += this.hintRow(tt('Offsets from the top center of the target. A positive Y moves it down.'));
             html += this.pair(`${tt('Enemy')} X`, this.numberControl('p-enemyOffsetX', node.enemyOffsetX || 0, -2000, 2000), `${tt('Enemy')} Y`, this.numberControl('p-enemyOffsetY', node.enemyOffsetY || 0, -2000, 2000));
@@ -2520,10 +2783,17 @@ class DatabaseUserInterfaceEditor {
             html += this.row('', this.checkControl('p-customGaugeColors', !!(node.gaugeColor1 || node.gaugeColor2 || node.gaugeBackColor), `${tt('Color')} (${tt('Custom')})`));
         }
         if (DatabaseUserInterfaceEditor.isControl(node.type)) {
+            // On a map overlay, a battle HUD or Victory the game gives these nodes no key, click or touch
+            // (the overlay's canFocus is false and nothing reads the pointer for them): they only draw.
+            // Their Action, Sound and Navigation are greyed with the reason; Enabled still changes the look.
+            const noInput = DatabaseUserInterfaceEditor.takesNoInput(this.current.mode);
+            const unused = markup => noInput ? DatabaseUserInterfaceEditor.greyedRows(markup) : markup;
+            const noInputNote = noInput ? this.hintRow(tt('A map overlay or a battle HUD only shows: buttons, lists and inputs cannot be used there.')) : '';
             html += this.group(tt('Behavior'));
-            html += this.row(tt('Action'), this.actionMarkup('p-action', node.action));
+            html += noInputNote;
+            html += unused(this.row(tt('Action'), this.actionMarkup('p-action', node.action)));
             html += this.row(tt('Enabled'), this.conditionMarkup('p-enabled', node.enabled));
-            html += this.row(tt('Sound'), `<div class="rr-ui-file-row">${this.textControl('p-se', node.se ? node.se.name : '', tt('Default'))}<button type="button" class="rr-btn-chip p-se-browse">${tt('Browse')}</button></div>`);
+            html += unused(this.row(tt('Sound'), `<div class="rr-ui-file-row">${this.textControl('p-se', node.se ? node.se.name : '', tt('Default'))}<button type="button" class="rr-btn-chip p-se-browse">${tt('Browse')}</button></div>`));
             html += this.group(`${tt('Button')} ${tt('Style')}`);
             html += this.row(`${tt('Preview')} ${tt('State')}`, this.selectControl('p-previewState', this._controlPreviewState || 'automatic', [
                 ['automatic', tt('Automatic')], ['focused', tt('Selected')], ['pressed', tt('Pressed')], ['disabled', tt('Disabled')]
@@ -2541,17 +2811,28 @@ class DatabaseUserInterfaceEditor {
             html += this.row(tt('Opacity'), this.optionalNumberControl('p-disabledOpacity', node.disabledOpacity, 0, 255, `${tt('Default')} (160)`));
             html += `</div></details>`;
             html += this.group(tt('Navigation'));
-            html += this.pair(`${tt('Focus')} ${tt('Up')}`, this.selectControl('p-focusUp', node.focusUp, this.focusOptions(node)), `${tt('Focus')} ${tt('Down')}`, this.selectControl('p-focusDown', node.focusDown, this.focusOptions(node)));
-            html += this.pair(`${tt('Focus')} ${tt('Left')}`, this.selectControl('p-focusLeft', node.focusLeft, this.focusOptions(node)), `${tt('Focus')} ${tt('Right')}`, this.selectControl('p-focusRight', node.focusRight, this.focusOptions(node)));
-            html += this.row(tt('Back goes to'), this.selectControl('p-backFocus', node.backFocus || 0,
+            html += noInputNote;
+            let navigation = this.pair(`${tt('Focus')} ${tt('Up')}`, this.selectControl('p-focusUp', node.focusUp, this.focusOptions(node)), `${tt('Focus')} ${tt('Down')}`, this.selectControl('p-focusDown', node.focusDown, this.focusOptions(node)));
+            navigation += this.pair(`${tt('Focus')} ${tt('Left')}`, this.selectControl('p-focusLeft', node.focusLeft, this.focusOptions(node)), `${tt('Focus')} ${tt('Right')}`, this.selectControl('p-focusRight', node.focusRight, this.focusOptions(node)));
+            navigation += this.row(tt('Back goes to'), this.selectControl('p-backFocus', node.backFocus || 0,
                 [['0', tt('Cancel action')], ...this.focusOptions(node).slice(1)]), tt('Cancel on this control moves focus here instead of running the interface\'s Cancel action.'));
-            if (node.type === 'list') html += this.row('', this.checkControl('p-focusable', node.focusable !== false, tt('Can be focused')));
+            if (node.type === 'list') navigation += this.row('', this.checkControl('p-focusable', node.focusable !== false, tt('Can be focused')));
+            html += unused(navigation);
         }
         html += this.motionPropertiesMarkup(node);
         panel.innerHTML = html;
         this.drawGaugeStylePreview();
         this.mountFightIconFields(panel, node);
         this.organizeProperties(panel);
+    }
+
+    /**
+     * Property rows greyed as a whole: each row's label and field cell (the cells are laid out by the
+     * panel's grid, so a wrapper around them could not carry the look). The fields stay usable and are
+     * read back as always: what is stored is kept for the day the record becomes a full-screen scene.
+     */
+    static greyedRows(markup) {
+        return String(markup).replace(/class="(rr-ui-(?:l|f|l2|f1|f2))"/g, 'class="$1 rr-ui-unused" style="opacity:.5"');
     }
 
     /** Keep the common content/action controls visible; disclose details on demand. */
@@ -2789,7 +3070,15 @@ class DatabaseUserInterfaceEditor {
             panel.querySelector('.rr-ui-list-compare').hidden = node.dataSource !== 'actorParameters';
         }
         if (node.type === 'battleWindow') {
+            const windowWas = node.battleWindow;
             node.battleWindow = q('p-battleWindow').value;
+            // Another window takes other kinds of command: the rows made for the old one go, where they
+            // were shown as the new window's first kind and saved as that on the next edit.
+            if (windowWas !== node.battleWindow && Array.isArray(node.commands) && node.commands.length) {
+                node.commands = [];
+                panel.querySelectorAll('.rr-ui-command-row').forEach(row => row.remove());
+                queueMicrotask(() => this.renderProperties());
+            }
             node.fill = q('p-fill').value === 'none' ? 'none' : 'window';
             node.windowColumns = num('p-windowColumns', 0, 12, 0);
             if (q('p-commandAlign')) node.commandAlign = q('p-commandAlign').value;
@@ -2901,10 +3190,15 @@ class DatabaseUserInterfaceEditor {
             this.touch();
         });
         q('.rr-ui-mode').addEventListener('change', event => {
+            // A change of presentation can take the record off the screens it stood in for: it is a step
+            // Undo takes back, record settings and all.
+            this.pushUndo(true);
             this.current.mode = ['overlay', 'battle', 'tactical', 'action', 'firstPerson', 'flight', 'victory'].includes(event.target.value) ? event.target.value : 'scene';
             this.dropUnfitReplacementRoles();
             this.touch();
             this.updatePresentationFields();
+            // A selected button, list or input says whether this presentation lets it be used.
+            if (this.selected()) this.renderProperties();
             this.scheduleRender();
         });
         const roles = q('.rr-ui-replacement-controls');
@@ -2949,6 +3243,10 @@ class DatabaseUserInterfaceEditor {
         });
         document.addEventListener('pointerdown', this._onRoleOutside = event => {
             if (this.wrapper && !roles.contains(event.target)) this.openReplacementRoles(false);
+        });
+        q('.rr-ui-unbound').addEventListener('click', event => {
+            const adopt = event.target.closest('.rr-ui-adopt-role');
+            if (adopt) this.adoptRole(adopt.dataset.adoptRole);
         });
         q('.rr-ui-interface-settings').addEventListener('click', () => this.select(0));
         q('.rr-ui-inspector-close').addEventListener('click', () => q('.rr-ui-props-panel').classList.remove('is-open'));
@@ -3154,6 +3452,7 @@ class DatabaseUserInterfaceEditor {
             if (event.target.classList.contains('p-browse')) this.browseImage();
             if (event.target.classList.contains('p-picture-browse')) this.browsePicture(event.target.dataset.pictureKey);
             if (event.target.classList.contains('p-se-browse')) this.browseSe();
+            if (event.target.classList.contains('rr-ui-sound-browse')) this.browseActionSound(event.target);
             const commandButton = event.target.closest('[data-cmd-action]');
             if (commandButton && this.selected()) this.editBattleCommands(commandButton.dataset.cmdAction, Number(commandButton.dataset.index));
         });
@@ -3559,6 +3858,21 @@ class DatabaseUserInterfaceEditor {
             this.pushUndo();
             node.file = selectedFile || '';
             if (sheetType && Number.isInteger(selectedIndex)) node.index = selectedIndex;
+            // A picture larger than the box, on an image still at Actual size, is fitted inside it: at Actual size
+            // only its top-left corner showed. (Its size is read from the file; the setting stays the user's after.)
+            if (node.type === 'image' && node.source === 'picture' && node.fit === 'none' && node.file && typeof Image !== 'undefined') {
+                const picture = new Image();
+                picture.onload = () => {
+                    if (node.file !== selectedFile || node.fit !== 'none') return;
+                    if (picture.naturalWidth > node.width || picture.naturalHeight > node.height) {
+                        node.fit = 'contain';
+                        this.touch();
+                        this.renderProperties();
+                        this.scheduleRender();
+                    }
+                };
+                picture.src = RRAssetFiles.imageUrlFor(dir, node.file);
+            }
             this.touch();
             this.renderTree();
             this.renderProperties();
@@ -3600,6 +3914,40 @@ class DatabaseUserInterfaceEditor {
                     ? { name: result.name, volume: result.volume, pitch: result.pitch, pan: result.pan } : null;
                 this.touch();
                 this.renderProperties();
+            }
+        });
+    }
+
+    /**
+     * A Play sound behavior's file, from the folder its kind names (audio/se, me, bgm, bgs), with its volume, pitch and
+     * pan: written into the behavior's fields, which are read back as any edit of them is.
+     */
+    browseActionSound(button) {
+        const project = this.project();
+        const block = button && button.closest('.rr-ui-action');
+        if (!block || !project || !project.path || typeof RRAudioPickerModal === 'undefined' || typeof RRAssetFiles === 'undefined') return;
+        const prefix = button.dataset.prefix, q = cls => block.querySelector('.' + prefix + '-' + cls);
+        const kind = q('soundKind') ? q('soundKind').value : 'se';
+        const folder = ['se', 'me', 'bgm', 'bgs'].includes(kind) ? kind : 'se';
+        let files = [];
+        try {
+            files = RRAssetFiles.listUnique(require('path').join(project.path, 'audio', folder), RRAssetFiles.AUDIO_EXTENSIONS);
+        } catch (error) {
+            console.error('Error reading audio folder:', error);
+            return;
+        }
+        RRAudioPickerModal.open({
+            title: this._t('Select Audio File'),
+            folderLabel: folder.toUpperCase(),
+            files,
+            selected: q('soundName').value || '',
+            levels: { volume: Number(q('soundVolume').value) || 90, pitch: Number(q('soundPitch').value) || 100, pan: Number(q('soundPan').value) || 0 },
+            loopDefault: folder === 'bgm' || folder === 'bgs',
+            zIndex: 21000,
+            onOk: result => {
+                q('soundName').value = result && result.name ? result.name : '';
+                if (result && result.name) { q('soundVolume').value = result.volume; q('soundPitch').value = result.pitch; q('soundPan').value = result.pan; }
+                q('soundName').dispatchEvent(new Event('change', { bubbles: true }));
             }
         });
     }
@@ -3837,7 +4185,11 @@ class DatabaseUserInterfaceEditor {
 
     /** What a stock command symbol does, as a button action. */
     static actionForSymbol(symbol) {
-        const scenes = { item: 'item', skill: 'skill', equip: 'equip', status: 'status', save: 'save', load: 'load', options: 'options', gameEnd: 'gameEnd', continue: 'load', toTitle: 'title' };
+        // The commands with an action of their own keep it: as plain buttons, a captured title's New Game
+        // and a menu's Formation did nothing, and Continue and To Title lost what the stock ones do.
+        const own = { newGame: 'titleNewGame', continue: 'titleContinue', toTitle: 'gameEndToTitle', shutdown: 'exitGame', formation: 'formation' };
+        if (own[symbol]) return DatabaseUserInterfaceEditor.defaultAction(own[symbol]);
+        const scenes = { item: 'item', skill: 'skill', equip: 'equip', status: 'status', save: 'save', load: 'load', options: 'options', gameEnd: 'gameEnd' };
         if (scenes[symbol]) return Object.assign(DatabaseUserInterfaceEditor.defaultAction('scene'), { scene: scenes[symbol] });
         if (symbol === 'cancel') return DatabaseUserInterfaceEditor.defaultAction('close');
         return DatabaseUserInterfaceEditor.defaultAction('none');
@@ -4043,6 +4395,7 @@ class DatabaseUserInterfaceEditor {
         // The game reads the record from UserInterfaces.json, which a project
         // still on its seeded baselines has not been given yet.
         this.databaseManager.writeSeededInterfaces = true;
+        const takes = this.parentEditor._snapshotTakes;
         try {
             if (window.reactor && window.reactor.projectController && window.reactor.projectController.saveAll) {
                 const saved = await window.reactor.projectController.saveAll();
@@ -4054,6 +4407,9 @@ class DatabaseUserInterfaceEditor {
             console.error('Could not save before the interface playtest:', error);
             return;
         }
+        // A playtest is an Apply: what was saved is what Cancel goes back to. saveAll retakes the baseline
+        // itself while the Database is open; this is for a save that did not.
+        if (typeof this.parentEditor.takeDatabaseSnapshot === 'function' && this.parentEditor._snapshotTakes === takes) this.parentEditor.takeDatabaseSnapshot(true);
         if (typeof manager.playtestInterface === 'function') manager.playtestInterface(project.path, this.current.id);
     }
 
@@ -4177,47 +4533,62 @@ class DatabaseUserInterfaceEditor {
      * document so the canvas measures and draws text the way the game does.
      */
     loadGameFont() {
+        this.projectFontFamily(this._gameFontFile());
+    }
+
+    /**
+     * The family a file of the project's fonts folder is drawn with, loaded into the document the preview draws in
+     * (the Database window, not the editor's: a font added to the editor's document was not there, and the
+     * preview drew in the fallback font, owner 2026-12-06). Null while it loads; the preview is drawn again then.
+     * Asked again for each window: the canvas is made in the editor's window and moved into the Database's.
+     */
+    projectFontFamily(file) {
         const project = this.project();
-        const system = this.databaseManager && this.databaseManager.data ? this.databaseManager.data.system : null;
-        const file = system && system.advanced && system.advanced.mainFontFilename;
-        if (!project || !project.path || !file || typeof FontFace !== 'function') return;
+        if (!project || !project.path || !file || typeof FontFace !== 'function') return null;
+        const doc = (this.canvas && this.canvas.ownerDocument) || document;
+        const loads = DatabaseUserInterfaceEditor._fontLoads || (DatabaseUserInterfaceEditor._fontLoads = new WeakMap());
+        let here = loads.get(doc);
+        if (!here) { here = new Map(); loads.set(doc, here); }
         const key = project.path + '|' + file;
-        if (DatabaseUserInterfaceEditor._fontLoads === undefined) DatabaseUserInterfaceEditor._fontLoads = new Map();
-        const loads = DatabaseUserInterfaceEditor._fontLoads;
-        if (loads.has(key)) {
-            this._gameFontFamily = loads.get(key);
-            // Still loading for another view: pick it up when it lands.
-            if (!this._gameFontFamily && document.fonts && document.fonts.ready) {
-                document.fonts.ready.then(() => { const family = loads.get(key); if (family && !this._gameFontFamily) { this._gameFontFamily = family; this.scheduleRender(); } });
-            }
-            return;
-        }
-        const family = 'rr-ui-gamefont-' + loads.size;
-        loads.set(key, null);
+        if (here.has(key)) return here.get(key).family;
+        const entry = { family: null };
+        here.set(key, entry);
         let url = null;
         try {
             const path = require('path');
             const filePath = path.join(project.path, 'fonts', file);
-            url = window.RPGReactorAssetUrl ? window.RPGReactorAssetUrl(filePath) : 'file://' + filePath.replace(/\\/g, '/');
+            const asset = window.RPGReactorAssetUrl || (window.opener && window.opener.RPGReactorAssetUrl);
+            url = asset ? asset(filePath) : 'file://' + filePath.replace(/\\/g, '/');
         } catch (error) {
-            return;
+            return null;
         }
-        const face = new FontFace(family, `url("${url}")`);
+        const name = 'rr-ui-font-' + here.size;
+        const Face = (doc.defaultView && doc.defaultView.FontFace) || FontFace;
+        const face = new Face(name, `url("${String(url).replace(/"/g, '%22')}")`);
         face.load().then(loaded => {
-            document.fonts.add(loaded);
-            loads.set(key, family);
-            this._gameFontFamily = family;
+            doc.fonts.add(loaded);
+            entry.family = name;
             this.scheduleRender();
         }).catch(() => {
-            // The browser default stays; measurements will be approximate.
+            // The fallback font stays; measurements will be approximate.
         });
+        return null;
     }
 
     fontFamily(node) {
         const system = this.databaseManager && this.databaseManager.data ? this.databaseManager.data.system : null;
         const fallback = (system && system.advanced && system.advanced.fallbackFonts) || 'sans-serif';
-        const game = this._gameFontFamily ? `"${this._gameFontFamily}", ${fallback}` : fallback;
-        return node && node.fontFace ? `"${String(node.fontFace).replace(/"/g, '')}", ${game}` : game;
+        // Asked as it is drawn, of the window the preview is in now: the canvas is made in the editor's window and
+        // moved into the Database's, and a font is loaded once for each window that draws with it.
+        const own = this.projectFontFamily(this._gameFontFile());
+        const game = own ? `"${own}", ${fallback}` : fallback;
+        if (!node || !node.fontFace) return game;
+        // A file of the fonts folder: its own family once loaded, the game font until then.
+        if (/\.(ttf|otf|woff2?)$/i.test(node.fontFace)) {
+            const family = this.projectFontFamily(node.fontFace);
+            return family ? `"${family}", ${game}` : game;
+        }
+        return `"${String(node.fontFace).replace(/"/g, '')}", ${game}`;
     }
 
     setTextFont(ctx, node, size) {
@@ -4338,6 +4709,8 @@ class DatabaseUserInterfaceEditor {
         const system = (this.databaseManager.data && this.databaseManager.data.system) || {};
         let text = String(node.text || '');
         text = text.replace(/\\\\/g, '\u0000');
+        // Terms codes first, as in the game: the word may carry codes of its own.
+        text = DatabaseUserInterfaceEditor.resolveTermCodes(text, system);
         const context = this.previewContext(node);
         text = text.replace(/\{context\.(key|kind|id|value|name|description|icon|iconIndex|count|playtime|index|paramName|paramValue|price|level|symbol|valueText|title|timestamp|date|partyCharacters|partyFaces|existing|enabled|cost|slot|newValue|change)\}/gi,
             (match, token) => {

@@ -2232,6 +2232,8 @@
         if (body.group.parent) body.group.parent.remove(body.group);
         body.group.remove(scene._scene);
         if (scene._groundFrame) scene._groundFrame.shift.set(0, 0, 0);
+        // The worlds past its borders stand where it does now: stilled, they are worked out again only when told (N.reseat).
+        N.reseat(scene, ZERO);
         scene._scene.updateMatrixWorld(true);
         // What is ridden through the opening goes with its rider, as over a border.
         const [rideNow, convoy] = N.rideNow(cross);
@@ -2263,6 +2265,9 @@
         old.scene._scene.matrixWorldAutoUpdate = true;
         group.add(old.scene._scene);
         scene._scene.add(group);
+        // And the worlds past the map left's borders go down (or up) with it: stilled, they stood where it had stood,
+        // at the height of the map entered (owner, 2026-12-06: from the Sky, the Pass and the Hills far off over the clouds).
+        N.reseat(old.scene, at);
         group.updateMatrixWorld(true);
         if (old.scene._groundFrame) old.scene._groundFrame.shift.set(at.x, 0, at.z);
         if (old.scene._sky) old.scene._sky.visible = false;

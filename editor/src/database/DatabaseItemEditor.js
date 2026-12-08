@@ -145,8 +145,8 @@ class DatabaseItemEditor {
             <div class="database-section-content">
                 <div class="db-form">
                     <div class="db-row-pair">
-                        <label>${tt('Speed')}</label>
-                        <input type="number" class="database-field-value" value="${rrEscapeHtml(item.speed || 0)}" data-field="speed" data-item-id="${item.id}">
+                        <label title="${rrEscapeHtml(tt('Turn order on the battle screen. Battles on the map go by Agility alone.'))}">${tt('Speed')}</label>
+                        <input type="number" class="database-field-value" title="${rrEscapeHtml(tt('Turn order on the battle screen. Battles on the map go by Agility alone.'))}" value="${rrEscapeHtml(item.speed || 0)}" data-field="speed" data-item-id="${item.id}">
                         <label>${tt('Success %')}</label>
                         <input type="number" class="database-field-value" value="${rrEscapeHtml(item.successRate != null ? item.successRate : 100)}" data-field="successRate" data-item-id="${item.id}">
                     </div>
@@ -173,7 +173,8 @@ class DatabaseItemEditor {
         // --- Damage Section ---
         const damage = item.damage || { type: 0, elementId: -1, formula: '0', variance: 20, critical: false };
         // Built outside the template: the note is read to find its element tag, and the field escapes what it shows.
-        const elementField = ActionElements.fieldHtml('item', item.id, elements, damage, item.note);
+        const tagsCount = ActionElements.noteTagsCount(this.projectManager);
+        const elementField = ActionElements.fieldHtml('item', item.id, elements, damage, tagsCount ? item.note : '');
         const damageSection = document.createElement('div');
         damageSection.className = 'database-section';
         damageSection.innerHTML = `
@@ -296,7 +297,7 @@ class DatabaseItemEditor {
             AnimationPickerModal.bindTriggers(container, this.databaseManager, this.projectManager);
             ActionElements.bindTriggers(container, {
                 names: elements,
-                record: id => { const record = this.databaseManager.getItem(parseInt(id)); return record ? { damage: record.damage, note: record.note } : {}; },
+                record: id => { const record = this.databaseManager.getItem(parseInt(id)); return record ? { damage: record.damage, note: tagsCount ? record.note : '' } : {}; },
                 onChange: (id, ids) => this.updateItemField(parseInt(id), 'damage.elementIds', ids)
             });
             const editableFields = container.querySelectorAll('[data-item-id]');

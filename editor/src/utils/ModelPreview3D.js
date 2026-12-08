@@ -123,7 +123,15 @@ class ModelPreview3D {
                 this._lightingBindings.set(material, binding);
                 const compile = material.onBeforeCompile, key = material.customProgramCacheKey;
                 material.onBeforeCompile = function(shader, renderer) {
-                    compile.call(this, shader, renderer);
+                    // The scene's shared uniform block (Reactor3D.SceneUniformBlock) is the last step of the compile:
+                    // it reads the open map's lights for every value a material does not already hold, so the
+                    // inspection light goes in before it looks. Assigned after, the model wore the map's room light.
+                    const block = Reactor3D.SceneUniformBlock, apply = block && block.apply;
+                    if (apply) block.apply = function(owner, target, drawn) {
+                        Object.assign(target.uniforms, binding.uniforms);
+                        return apply.call(this, owner, target, drawn);
+                    };
+                    try { compile.call(this, shader, renderer); } finally { if (apply) block.apply = apply; }
                     Object.assign(shader.uniforms, binding.uniforms);
                 };
                 material.customProgramCacheKey = function() { return key.call(this) + '|inspection-light-field'; };

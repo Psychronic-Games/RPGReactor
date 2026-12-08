@@ -517,11 +517,12 @@ test('a model with a hollow middle: the tile it stands on and the tiles it close
     const rows = [];
     for (let y = 3; y <= 9; y++) { let row = ''; for (let x = 3; x <= 9; x++) row += tiles.some(tile => tile[0] === x && tile[1] === y) ? '#' : '.'; rows.push(row); }
     assert.deepEqual(rows, ['.......', '.#####.', '.#####.', '.#####.', '.#####.', '.#####.', '.......'], 'the whole of it, inside and out');
-    // The game's own body for it is the ring alone: its walls, with the middle nine tiles open.
+    // The game's own body for it is the whole of it too since 2026-12-06 (buildModelCollisionMask: what its walls close
+    // in is the model's; the owner walked into a computer's hollow middle): its walls and the nine tiles inside them.
     const parts = fs.readFileSync(file), jsonLength = parts.readUInt32LE(12), json = JSON.parse(parts.subarray(20, 20 + jsonLength).toString());
     const bin = new Uint8Array(parts.subarray(28 + jsonLength, 28 + jsonLength + parts.readUInt32LE(20 + jsonLength)));
     const spec = R.normalizeModelSpec(R.propModelSpec(R.mapProps(map)[0]));
-    assert.equal(R.blockedTilesFor(R.buildGlbTemplate(json, bin, '', null), json, spec, 2, 6, 6).length, 16);
+    assert.equal(R.blockedTilesFor(R.buildGlbTemplate(json, bin, '', null), json, spec, 2, 6, 6).length, 25);
     const report = C.problems(map, V.lookups(project, { system, actors, enemies, tilesets }, loaded, map, measure));
     assert.deepEqual(report.lines.filter(line => line.key === 'battleCheck.noStand').map(line => [line.eventId, line.why]), [[1, 'taken'], [2, 'taken'], [3, 'taken']],
         'on the model\'s own tile, inside it and under its wall; a unit beside it stands');
@@ -888,7 +889,7 @@ test('a new event starts clean: what the 3D sidecar kept under its id for an eve
 
 test('a model\'s body is measured as the game measures it: the Demo\'s tank covers seven by twelve tiles', t => {
     const demo = path.join(repoRoot, 'template', 'Demo');
-    const glb = path.join(demo, '3d', 'Vehicles', 'Oth97_CNO_Consul', 'source', 'Oth97_CNO_Consul.glb');
+    const glb = path.join(demo, '3d', 'Vehicles', 'Oth97_CNO_Consul', 'Oth97_CNO_Consul.glb');
     const bindingsFile = path.join(demo, 'data', 'Database.r3d.json');
     if (!fs.existsSync(glb) || !fs.existsSync(bindingsFile)) return t.skip('the Demo\'s tank is not in this checkout');
     const bindings = JSON.parse(fs.readFileSync(bindingsFile, 'utf8'));

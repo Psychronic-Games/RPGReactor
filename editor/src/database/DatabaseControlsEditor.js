@@ -35,11 +35,15 @@ class DatabaseControlsEditor {
         ['hotbar5', 'Hotbar {n}'], ['hotbar6', 'Hotbar {n}'], ['hotbar7', 'Hotbar {n}'], ['hotbar8', 'Hotbar {n}']
     ];
     static BATTLE_PAD_ACTIONS = [
-        ['attack', 'Attack (hold to fire)'], ['aim', 'Aim'], ['dodge', 'Dodge'], ['guard', 'Guard'], ['reload', 'Reload'], ['weapon', 'Next weapon'], ['lock', 'Lock on'], ['menu', 'Menu']
+        ['attack', 'Attack (hold to fire)'], ['aim', 'Aim'], ['dodge', 'Dodge'], ['guard', 'Guard'], ['reload', 'Reload'], ['weapon', 'Next weapon'], ['lock', 'Lock on'], ['menu', 'Menu'],
+        ['hotbar1', 'Hotbar {n}'], ['hotbar2', 'Hotbar {n}'], ['hotbar3', 'Hotbar {n}'], ['hotbar4', 'Hotbar {n}'],
+        ['hotbar5', 'Hotbar {n}'], ['hotbar6', 'Hotbar {n}'], ['hotbar7', 'Hotbar {n}'], ['hotbar8', 'Hotbar {n}']
     ];
     static DEFAULT_ACTION_KEYS = { 70: 'attack', 71: 'aim', 67: 'dodge', 86: 'guard', 82: 'reload', 81: 'weapon', 9: 'lock',
         49: 'hotbar1', 50: 'hotbar2', 51: 'hotbar3', 52: 'hotbar4', 53: 'hotbar5', 54: 'hotbar6', 55: 'hotbar7', 56: 'hotbar8' };
-    static DEFAULT_ACTION_BUTTONS = { 7: 'attack', 6: 'aim', 1: 'dodge', 5: 'guard', 3: 'reload', 4: 'weapon', 11: 'lock', 9: 'menu' };
+    // The hotbar's first slot stands on Back, the one button a battle leaves free but L3 (clicked by accident too easily: owner, 2026-12-03); the D-pad's four are
+    // the left stick's as well (the game reads the stick as buttons 12-15), so a slot there would stop the walk.
+    static DEFAULT_ACTION_BUTTONS = { 7: 'attack', 6: 'aim', 1: 'dodge', 5: 'guard', 3: 'reload', 4: 'weapon', 11: 'lock', 9: 'menu', 8: 'hotbar1' };
     // A Tactical battle's own keys and buttons (runtime/reactor_controls.js: the same names and defaults). Until a
     // project binds its own, each stands on the keys and buttons of an ordinary action (TACTICAL_SYMBOLS).
     static TACTICAL_ACTIONS = [
@@ -53,8 +57,19 @@ class DatabaseControlsEditor {
     static TACTICAL_VIEW_STOCK = { 87: 'pagedown' };
     static DEFAULT_TACTICAL_KEYS = { 33: 'viewLeft', 81: 'viewLeft', 34: 'viewRight', 69: 'viewRight', 87: 'panUp', 65: 'panLeft', 83: 'panDown', 68: 'panRight', 17: 'level', 18: 'level', 9: 'unit', 16: 'skip', 71: 'grapple' };
     static DEFAULT_TACTICAL_BUTTONS = { 4: 'viewLeft', 5: 'viewRight', 2: 'skip', 11: 'level', 10: 'unit' };
-    // The keys of `reactorControls` this page writes; any other (look speed, a hand-written key) is kept as it is.
-    static MANAGED = ['keys', 'gamepad', 'jump', 'jumpKeys', 'jumpButtons', 'actionKeys', 'actionButtons', 'tacticalKeys', 'tacticalButtons'];
+    // The keys of `reactorControls` this page writes; any other (a hand-written key) is kept as it is.
+    static MANAGED = ['keys', 'gamepad', 'jump', 'jumpKeys', 'jumpButtons', 'actionKeys', 'actionButtons', 'tacticalKeys', 'tacticalButtons', 'lookSensitivity', 'lookInvert'];
+    // The look behind or through the player (runtime/reactor_3d.js `lookSetting`): how fast it turns, a multiplier
+    // the game holds between these, and whether up and down are swapped. Not keys or buttons: the reset leaves them.
+    static LOOK = ['lookSensitivity', 'lookInvert'];
+    static LOOK_SPEED = { min: 0.1, max: 5, step: 0.1, stock: 1 };
+
+    /** The look speed a value stands for: within the game's range, the stock one for anything that is no number. */
+    static lookSpeedOf(value) {
+        const n = Number(value), range = DatabaseControlsEditor.LOOK_SPEED;
+        if (value === undefined || value === null || value === '' || !Number.isFinite(n)) return range.stock;
+        return Math.round(Math.max(range.min, Math.min(range.max, n)) * 100) / 100;
+    }
     static DEFAULT_JUMP_KEYS = [32];
     static DEFAULT_JUMP_BUTTONS = [2];
     static BUTTON_NAMES = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'Back', 'Start', 'L3', 'R3', 'D-pad Up', 'D-pad Down', 'D-pad Left', 'D-pad Right'];
@@ -117,7 +132,9 @@ class DatabaseControlsEditor {
             jumpKeys: Array.isArray(own.jumpKeys) ? own.jumpKeys.map(Number) : DatabaseControlsEditor.DEFAULT_JUMP_KEYS.slice(),
             jumpButtons: Array.isArray(own.jumpButtons) ? own.jumpButtons.map(Number) : DatabaseControlsEditor.DEFAULT_JUMP_BUTTONS.slice(),
             actionKeys: own.actionKeys && typeof own.actionKeys === 'object' ? Object.assign({}, own.actionKeys) : Object.assign({}, DatabaseControlsEditor.DEFAULT_ACTION_KEYS),
-            actionButtons: own.actionButtons && typeof own.actionButtons === 'object' ? Object.assign({}, own.actionButtons) : Object.assign({}, DatabaseControlsEditor.DEFAULT_ACTION_BUTTONS)
+            actionButtons: own.actionButtons && typeof own.actionButtons === 'object' ? Object.assign({}, own.actionButtons) : Object.assign({}, DatabaseControlsEditor.DEFAULT_ACTION_BUTTONS),
+            lookSensitivity: DatabaseControlsEditor.lookSpeedOf(own.lookSensitivity),
+            lookInvert: own.lookInvert === true
         };
     }
 
@@ -135,6 +152,9 @@ class DatabaseControlsEditor {
         // An Action battle's bindings are stored only where they differ from the stock ones.
         if (controls.actionKeys && !same(controls.actionKeys, DatabaseControlsEditor.DEFAULT_ACTION_KEYS)) next.actionKeys = controls.actionKeys;
         if (controls.actionButtons && !same(controls.actionButtons, DatabaseControlsEditor.DEFAULT_ACTION_BUTTONS)) next.actionButtons = controls.actionButtons;
+        // The look's speed and its inversion are stored only where they differ from the game's own (1, not inverted).
+        if (DatabaseControlsEditor.lookSpeedOf(controls.lookSensitivity) !== DatabaseControlsEditor.LOOK_SPEED.stock) next.lookSensitivity = DatabaseControlsEditor.lookSpeedOf(controls.lookSensitivity);
+        if (controls.lookInvert === true) next.lookInvert = true;
         // A Tactical battle's are stored only where they differ from what the ordinary keys and buttons give it.
         if (controls.tacticalKeysOwn && controls.tacticalKeys && !same(controls.tacticalKeys, DatabaseControlsEditor.tacticalFrom(controls.keys, null, DatabaseControlsEditor.TACTICAL_VIEW_KEYS))) next.tacticalKeys = controls.tacticalKeys;
         if (controls.tacticalButtonsOwn && controls.tacticalButtons && !same(controls.tacticalButtons, DatabaseControlsEditor.tacticalFrom(controls.gamepad, DatabaseControlsEditor.DEFAULT_TACTICAL_BUTTONS))) next.tacticalButtons = controls.tacticalButtons;
@@ -257,6 +277,10 @@ class DatabaseControlsEditor {
                     <div class="database-section-content">
                         <table class="rr-controls-table"><tbody>${subhead('Keyboard')}${DatabaseControlsEditor.BATTLE_ACTIONS.map(battleKeyRow).join('')}${subhead('Gamepad')}${DatabaseControlsEditor.BATTLE_PAD_ACTIONS.map(battlePadRow).join('')}</tbody></table>
                         <div class="rr-controls-note">${rrEscapeHtml(tt('While an Action battle runs, these keys and buttons do this in place of what they do elsewhere. The left and right mouse buttons attack and aim as well.'))}</div>
+                        <div class="rr-controls-form rr-controls-look">
+                            <label>${rrEscapeHtml(tt('Look speed'))}</label><div><input type="number" class="database-field-value rr-controls-look-speed" min="${DatabaseControlsEditor.LOOK_SPEED.min}" max="${DatabaseControlsEditor.LOOK_SPEED.max}" step="${DatabaseControlsEditor.LOOK_SPEED.step}" value="${controls.lookSensitivity}"> <span class="rr-controls-unit">×</span></div>
+                            <label class="rr-controls-check"><input type="checkbox" class="rr-controls-look-invert"${controls.lookInvert ? ' checked' : ''}> ${rrEscapeHtml(tt('Invert look'))}</label>
+                        </div>
                     </div>
                 </div>
                 <div class="database-section rr-controls-card rr-controls-tactical">
@@ -369,13 +393,22 @@ class DatabaseControlsEditor {
             this._moved = null;
             const jump = this.controls().jump;
             const kept = {};
-            for (const [key, value] of Object.entries(system.reactorControls || {})) if (!DatabaseControlsEditor.MANAGED.includes(key)) kept[key] = value;
+            for (const [key, value] of Object.entries(system.reactorControls || {})) if (!DatabaseControlsEditor.MANAGED.includes(key) || DatabaseControlsEditor.LOOK.includes(key)) kept[key] = value;
             if (!jump) kept.jump = false;
             if (Object.keys(kept).length) system.reactorControls = kept; else delete system.reactorControls;
             this.databaseManager.mutationGeneration = (this.databaseManager.mutationGeneration || 0) + 1;
             this.parentEditor?._markDatabaseMutation?.();
             this.render();
         });
+        const speed = root.querySelector('.rr-controls-look-speed');
+        if (speed) speed.addEventListener('change', () => {
+            const c = this.controls();
+            // A cleared field keeps the speed it had.
+            if (speed.value.trim() !== '' && Number.isFinite(Number(speed.value))) { c.lookSensitivity = DatabaseControlsEditor.lookSpeedOf(speed.value); this.saveControls(c); }
+            speed.value = c.lookSensitivity;
+        });
+        const invert = root.querySelector('.rr-controls-look-invert');
+        if (invert) invert.addEventListener('change', () => { const c = this.controls(); c.lookInvert = invert.checked; this.saveControls(c); });
     }
 
     /** The Physics and Swimming cards' controls, wherever they stand. */

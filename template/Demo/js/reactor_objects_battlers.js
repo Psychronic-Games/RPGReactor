@@ -2104,6 +2104,15 @@ Game_Actor.prototype.setup = function(actorId) {
     this._nickname = actor.nickname;
     this._profile = actor.profile;
     this._classId = actor.classId;
+    // An actor whose class was removed from the Database takes the first class there is: with none,
+    // the first thing that asked for its class stopped the game.
+    if (!$dataClasses[this._classId]) {
+        const first = $dataClasses.findIndex(entry => !!entry);
+        if (first > 0) {
+            console.warn(`Actor ${actorId}: class ${actor.classId} does not exist; using class ${first}.`);
+            this._classId = first;
+        }
+    }
     const maximumLevel = Math.max(1, Math.min(9999, Math.floor(Number(actor.maxLevel) || 99)));
     this._level = Math.max(1, Math.min(maximumLevel, Math.floor(Number(actor.initialLevel) || 1)));
     this.initImages();
@@ -2195,7 +2204,8 @@ Game_Actor.prototype.expForLevel = function(level) {
     const basis = c.expParams[0];
     const extra = c.expParams[1];
     const acc_a = c.expParams[2];
-    const acc_b = c.expParams[3];
+    // 0 would divide by zero and make every level cost next to nothing.
+    const acc_b = c.expParams[3] || 1;
     return Math.round(
         (basis * Math.pow(level - 1, 0.9 + acc_a / 250) * level * (level + 1)) /
             (6 + Math.pow(level, 2) / 50 / acc_b) +
@@ -3218,11 +3228,22 @@ Game_Enemy.prototype.rrWeaponAnimationId = function() {
     return (weapon && weapon.animationId) || 0;
 };
 
+// The troop member a command names by its place. In a battle on the map
+// $gameTroop holds every enemy of the battle, so while a troop's page runs
+// there the battle answers with that troop's own member (Game_Fight
+// troopPageEnemies); a member that is not in the battle is nobody.
+function rrTroopMemberAt(index) {
+    const own = typeof $gameFight !== "undefined" && $gameFight && typeof $gameFight.troopPageEnemies === "function"
+        ? $gameFight.troopPageEnemies(index) : null;
+    if (own) return index >= 0 ? own[0] : undefined;
+    return $gameTroop.members()[index];
+}
+
 if (typeof PluginManager !== "undefined" && PluginManager.registerCommand) {
     // Change Enemy Equipment: one troop member's slot. An enemy, slot or item
     // that does not exist does nothing, as does an item of another type.
     PluginManager.registerCommand("RPGReactor", "ChangeEnemyEquipment", function(args) {
-        const enemy = $gameTroop.members()[parseInt(args.enemyIndex, 10)];
+        const enemy = rrTroopMemberAt(parseInt(args.enemyIndex, 10));
         const kind = Number(args.kind), itemId = parseInt(args.itemId, 10);
         if (!enemy || !Number.isInteger(itemId)) return;
         let item = null;
@@ -3353,7 +3374,7 @@ if (typeof PluginManager !== "undefined" && PluginManager.registerCommand) {
     // Change Enemy Items: adds to (or, negative, takes from) one troop
     // member's stock. An enemy or item that does not exist does nothing.
     PluginManager.registerCommand("RPGReactor", "ChangeEnemyItems", function(args) {
-        const enemy = $gameTroop.members()[parseInt(args.enemyIndex, 10)];
+        const enemy = rrTroopMemberAt(parseInt(args.enemyIndex, 10));
         const item = $dataItems[parseInt(args.itemId, 10)];
         const amount = parseInt(args.amount, 10);
         if (!enemy || !item || !Number.isInteger(amount)) return;

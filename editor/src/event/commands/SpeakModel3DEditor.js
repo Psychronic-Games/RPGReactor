@@ -23,6 +23,8 @@ class SpeakModel3DEditor extends (typeof PlayModelEffectEditor !== 'undefined'
         const count = Math.max(3, (window.reactor?.databaseManager?.data?.system?.partyMembers?.length || 1) - 1);
         for (let i = 0; i < count; i++) targets.push([String(-2 - i), this._t('Follower') + ' ' + (i + 1)]);
         for (const event of this.mapEvents()) targets.push([String(event.id), String(event.id).padStart(3, '0') + ': ' + event.name]);
+        // The map's props too, as every 3D command offers them.
+        targets.push(...PlayModelEffectEditor.extraTargets().props);
         if (!targets.some(([value]) => value === args.target)) targets.push([args.target, args.target]);
         const control = 'width:100%;min-width:0;box-sizing:border-box;padding:7px 8px;background:var(--color-bg-input);color:var(--color-text);border:1px solid var(--color-border-input);border-radius:4px;font:inherit;';
         const levels = { volume: Number(args.volume), pitch: Number(args.pitch), pan: Number(args.pan) };

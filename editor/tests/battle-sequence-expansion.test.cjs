@@ -54,7 +54,7 @@ test('presentation media commands release their layers and restore windows and b
 test('common events block until their own interpreter finishes and scripts retain action context',()=>{
  const h=harness();class Interpreter{setup(list){this.remaining=list.length;}update(){this.remaining--;}isRunning(){return this.remaining>0;}clear(){this.remaining=0;}}
  Object.assign(h.globals,{Game_Interpreter:Interpreter,$dataCommonEvents:[null,{list:[1,2,3]}]});const ticket=h.adapter.cue(B.step('event',{eventId:1}),0);assert.equal(ticket.blocking,true);assert.equal(ticket.isPlaying(),true);assert.equal(ticket.isPlaying(),true);assert.equal(ticket.isPlaying(),false);
- h.adapter.cue(B.step('eval',{code:'user.gainHp(-7);'}),0);assert.equal(h.user.hp,93);assert.throws(()=>h.adapter.cue(B.step('event',{eventId:99}),0),/Missing common event/);
+ h.adapter.cue(B.step('eval',{code:'user.gainHp(-7);'}),0);assert.equal(h.user.hp,93);/* a common event since deleted is passed over (2026-12-03): the throw cancelled the whole action */assert.doesNotThrow(()=>h.adapter.cue(B.step('event',{eventId:99}),0));
 });
 test('routine references protect called records and previews never execute authored scripts',()=>{
  const routine=sequence([B.step('eval',{code:'throw new Error("must not run in preview")'}),B.step('jump',{height:2,duration:20})]);const caller=sequence([B.step('action',{sequenceId:1})]);caller.id=2;assert.deepEqual(B.references(B.empty(),1,[null,routine,caller]),[{kind:'actionSequences',id:2,slot:'Call Sequence'}]);const plan=B.previewPlan(caller,[null,routine,caller]);const visual=B.previewVisuals(plan,10,context());assert.equal(visual.poses.user.z,2);assert.equal(visual.trace[0].label,'Run Script');

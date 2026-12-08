@@ -77,7 +77,7 @@
         let word = ReactorText.word(english);
         // Words that arrive written out, numbers and all (the server's "A password needs at least 8 characters."),
         // are looked up with their numbers as %1, %2 …
-        if (!args.length && word === english && typeof english === "string" && /\d/.test(english) && ReactorText.language() !== "en") {
+        if (!args.length && word === english && typeof english === "string" && /\d/.test(english)) {
             const numbers = [];
             const template = english.replace(/\d+/g, number => { numbers.push(number); return "%" + numbers.length; });
             const found = ReactorText.word(template);

@@ -1448,8 +1448,8 @@ class PropBuilder {
             if (input) input.value = name;
         }
         const fs = require('fs'), path = require('path');
-        const folder = path.join(this._propsDir(), name), file = path.join(folder, 'source', name + '.glb');
-        if (fs.existsSync(file) && !await RRDialog.confirm(this._t('Replace the saved prop {name}?', { name }), { title: this._t('Export Model To Project'), ok: this._t('Replace'), danger: true })) return;
+        const folder = path.join(this._propsDir(), name), file = path.join(folder, name + '.glb');
+        if ([file, path.join(folder, 'source', name + '.glb')].some(at => fs.existsSync(at)) && !await RRDialog.confirm(this._t('Replace the saved prop {name}?', { name }), { title: this._t('Export Model To Project'), ok: this._t('Replace'), danger: true })) return;
         this._status(this._t('Saving…'));
         try {
             const recipe = JSON.parse(JSON.stringify(this.recipe));
@@ -1471,6 +1471,8 @@ class PropBuilder {
             }
             const glb = await RRPropModel.toGlb(result, name, tex => this._png(tex));
             const atomic = window.RRWriteFileAtomicSync || ((io, target, data) => io.writeFileSync(target, data));
+            // A model is its folder: the GLB beside its recipe and thumbnail (an old source/ folder moved over first).
+            if (typeof RRModelFolders !== 'undefined' && fs.existsSync(path.join(folder, 'source'))) RRModelFolders.flatten(folder);
             fs.mkdirSync(path.dirname(file), { recursive: true });
             atomic(fs, file, glb);
             atomic(fs, path.join(folder, 'prop.json'), JSON.stringify({ builder: 'prop', version: 1, recipe }, null, 2) + '\n');

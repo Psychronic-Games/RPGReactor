@@ -227,7 +227,7 @@ test('models organize into folders: nested names list, resolve, and stay jailed'
     assert.equal(Reactor3D.splitModelRef('Weapons//x'), null);
     assert.equal(Reactor3D.splitModelRef('Weapons/./x'), null);
     assert.equal(Reactor3D.modelUrl('Weapons/long-sword', '.glb', 'long-sword'),
-        '3d/Weapons/long-sword/source/long-sword.glb');
+        '3d/Weapons/long-sword/long-sword.glb');
 
     // The lister finds a model wherever its source/ folder lives.
     global.window = global;

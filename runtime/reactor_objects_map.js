@@ -793,7 +793,11 @@ Game_Map.prototype.isAirshipLandOk = function(x, y) {
 
 Game_Map.prototype.checkLayeredTilesFlags = function(x, y, bit) {
     const flags = this.tilesetFlags();
-    return this.layeredTiles(x, y).some(tileId => (flags[tileId] & bit) !== 0);
+    if (this.layeredTiles(x, y).some(tileId => (flags[tileId] & bit) !== 0)) return true;
+    // A placed 2D structure is pictures, not tiles: what its tiles were (ladder, bush,
+    // counter, damage floor) is kept per cell on the map (`rrTileFlags`, keys "x,y").
+    const cells = $dataMap && $dataMap.rrTileFlags;
+    return !!cells && (Number(cells[x + "," + y]) & bit) !== 0;
 };
 
 Game_Map.prototype.isLadder = function(x, y) {
@@ -1156,7 +1160,8 @@ Game_CharacterBase.LATE_FIELDS = [
     "_reactorPushFrames", "_reactorDriftX", "_reactorDriftY", "_rrSpin", "_rrSpinCount", "_rrVehicle", "_rrHome", "_rrYaw",
     "_rrStage", "_rrFade", "_rrDrop", "_rrVehicleTransfer", "_borderArrival", "_destinationCheckCounter",
     "_reactorSpin", "_rrMirror", "_rrFlip", "_rrSpinPivot", "_rrPageImage",
-    "_reactorRisen", "_reactorSplash", "_reactorRagdoll", "_reactorStepOff", "_reactorSplashSeen", "_reactorRippleAt"
+    "_reactorRisen", "_reactorSplash", "_reactorRagdoll", "_reactorStepOff", "_reactorSplashSeen", "_reactorRippleAt",
+    "_reactorPlay", "_reactorHeld", "_reactorEffectLights"
 ];
 
 /**
@@ -3244,6 +3249,11 @@ Game_Player.prototype.performTransfer = function() {
                 if (this._rrVehicleTransfer) { this._rrVehicleTransfer.x = tile.x; this._rrVehicleTransfer.y = tile.y; }
             }
         }
+        // The map set up again where the player stands (a save loaded after the game's data changed: an edit, a
+        // patch): the floor they stood on is kept. `locate` puts a character on the tile's ground floor, which
+        // dropped a player saved on a roof, a bridge or an upper storey into the room or the water below.
+        const reloadFloor = this._needsMapReload && !border && !level && this._newMapId === $gameMap.mapId()
+            && this._newX === this.x && this._newY === this.y && Number.isFinite(this._reactorGround) ? this._reactorGround : undefined;
         if (this._newMapId !== $gameMap.mapId() || this._needsMapReload) {
             $gameMap.setup(this._newMapId);
             this._needsMapReload = false;
@@ -3257,6 +3267,11 @@ Game_Player.prototype.performTransfer = function() {
         if (tile && whole) this.arriveByBorder(border, tile);
         else if (through) this.arriveThroughLevel(level);
         else this.locate(this._newX, this._newY);
+        if (reloadFloor !== undefined) {
+            this._reactorGround = reloadFloor;
+            // (The followers stand on the player's tile after a transfer, so on the player's floor.)
+            for (const follower of this._followers && this._followers._data || []) if (follower) follower._reactorGround = reloadFloor;
+        }
         if (level && !level.riding) this.arriveByLevel(level);
         this.refresh();
         this.clearTransferInfo();

@@ -33,7 +33,7 @@ class ActionScopes {
     static hints() {
         const tt = text => (window.I18n ? window.I18n.tText(text) : text);
         const scopeHints = [
-            'No target. Effects still run, but no battler is touched.',
+            'No target. Only a Common Event effect runs.',
             'One living enemy, chosen by the player.',
             'Every living enemy.',
             'One roll against the living enemies.',

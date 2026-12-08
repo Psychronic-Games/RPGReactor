@@ -441,6 +441,8 @@
         return { min: 1, max: 1 };
     }
 
+    const SCOPE_LIKE = { 15: 7, 16: 1, 17: 2, 18: 8, 19: 14, 20: 14, 21: 14, 22: 14 };
+
     /** A skill's or item's reach and area by its Scope. */
     function scopeDefaults(scope) {
         const value = Math.floor(Number(scope) || 0);
@@ -448,6 +450,10 @@
         if (value >= 2 && value <= 6) return { range: { min: 1, max: 4 }, area: { shape: 'circle', size: 2 } };
         if (value === 7 || value === 9 || value === 12) return { range: { min: 0, max: 3 }, area: { shape: 'single', size: 0 } };
         if (value === 8 || value === 10 || value === 13 || value === 14) return { range: { min: 0, max: 0 }, area: { shape: 'circle', size: 3 } };
+        // Reactor's scopes past 14, each as the stock scope it is nearest to (the game's own table: SCOPE_LIKE in
+        // reactor_fight_tactical.js): one of either side as the side it names first, one whole side as All Enemies,
+        // all allies but the user as All Allies, the random ones of either side as everyone.
+        if (SCOPE_LIKE[value]) return scopeDefaults(SCOPE_LIKE[value]);
         return { range: { min: 0, max: 0 }, area: { shape: 'self', size: 0 } };
     }
 
@@ -1144,18 +1150,20 @@
             }
         } else {
             if (name === 'shared' && ACTION_KINDS.includes(kind)) {
+                // Action and First Person battles read the farthest range and the line of sight only (reactor_fight_action.js,
+                // actionUse): the rows they pass over, the shortest distance, the area and the height reach, say so.
                 rows += `
             <label class="rr-tactics-range-label">${word('Target range')}</label>
             <div class="rr-tactics-range">
                 <select class="database-field-value rr-tactics-range-source" hidden></select>
                 <span class="rr-tactics-inline rr-tactics-range-values">${reachRow(t)}</span>
             </div>
-            <span class="rr-tactics-hint rr-tactics-range-hint">${word('How far away you can select a target.')}</span>
+            <span class="rr-tactics-hint rr-tactics-range-hint">${word('How far away you can select a target.')} ${word('The shortest distance is used by Tactical battles only.')}</span>
             <label>${word('Area of effect')}</label>
             <span class="rr-tactics-inline">
                 <select class="database-field-value rr-tactics-shape"></select>
             </span>
-            <span class="rr-tactics-hint">${word('Scope chooses who can be affected; this sets the shape of the area.')}</span>
+            <span class="rr-tactics-hint">${word('Scope chooses who can be affected; this sets the shape of the area.')} ${word('Tactical battles only.')}</span>
             <label class="rr-tactics-size-label" hidden>${word('Radius')}</label>
             <span class="rr-tactics-inline rr-tactics-size-values" hidden>
                 <input type="number" class="database-field-value rr-tactics-size" data-no-stepper min="${LIMITS.size[0]}" max="${LIMITS.size[1]}" step="1">
@@ -1164,7 +1172,7 @@
             <label class="rr-tactics-check"><input type="checkbox" class="system-checkbox rr-tactics-los"><span>${word('Needs a clear line of sight')}</span></label>`
                     + number('Height reach', 'rr-tactics-height-levels', 'levels up per extra tile', HEIGHT_LIMITS.levels[0], HEIGHT_LIMITS.levels[1], 1, ' data-height')
                     + number('Most extra reach', 'rr-tactics-height-most', 'tiles', HEIGHT_LIMITS.most[0], HEIGHT_LIMITS.most[1], 1, ' data-height') + `
-            <span class="rr-tactics-hint" data-height>${word('Shooting down from higher ground reaches further. Empty fields use the project\'s rule (System 1 › Battles); 0 extra tiles turns it off.')}</span>`;
+            <span class="rr-tactics-hint" data-height>${word('Shooting down from higher ground reaches further. Empty fields use the project\'s rule (System 1 › Battles); 0 extra tiles turns it off.')} ${word('Tactical battles only.')}</span>`;
                 picture = true;
             }
             if (name === 'tactical' && UNIT_KINDS.includes(kind)) {

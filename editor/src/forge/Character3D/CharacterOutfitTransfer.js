@@ -77,7 +77,7 @@
      * image: { mime, bytes }, roughness, metalness } in meters, facing +z,
      * or null when it holds no skinned, textured mesh.
      */
-    function readModel(bytes) {
+    function readModel(bytes, rig) {
         const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
         const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
         if (u8.byteLength < 20 || dv.getUint32(0, true) !== 0x46546c67) return null;
@@ -99,7 +99,7 @@
             return out;
         };
         const skinNode = (json.nodes || []).find(n => n.mesh != null && n.skin != null);
-        if (!skinNode) return null;
+        if (!skinNode) return rig ? readRigged(json, accessor, bin, rig) : null;
         const mesh = json.meshes[skinNode.mesh], skin = json.skins[skinNode.skin];
         const imageOf = prim => {
             const mat = prim.material != null ? json.materials[prim.material] : null;
@@ -146,6 +146,89 @@
             roughness: pbr.roughnessFactor ?? 1, metalness: pbr.metallicFactor ?? (pbr.metallicRoughnessTexture ? 1 : 0)
         };
         return normalizeModel(model);
+    }
+
+    /**
+     * A model rigged in Database › 3D Models (ModelRigger): its file holds no skin, and the rig is beside it
+     * (`model.json` rig: bones in the model's frame as the game builds it, `model.rig.bin`: four joints and weights
+     * a vertex). One mesh only, as the rig's weights are kept by the mesh the game builds: a file of one primitive is
+     * that mesh. The vertices are put where the game puts them (stood on y = 0, centred in x and z) so the rig's
+     * bones are where they were placed (owner, 2026-12-06: Carol, Jolt, Max and the others were missing from
+     * Dress As › From Model).
+     */
+    const RIGGED_HEIGHT = 1.7;
+    function readRigged(json, accessor, bin, rig) {
+        const prims = [];
+        (json.nodes || []).forEach((node, n) => { if (node.mesh != null) for (const p of json.meshes[node.mesh].primitives) prims.push({ p, node: n }); });
+        if (prims.length !== 1) return null;
+        const { p, node } = prims[0];
+        if (p.attributes.POSITION == null || p.attributes.TEXCOORD_0 == null) return null;
+        const mat = p.material != null ? json.materials[p.material] : null, tex = mat && mat.pbrMetallicRoughness && mat.pbrMetallicRoughness.baseColorTexture;
+        if (!tex) return null;
+        const P = accessor(p.attributes.POSITION), n = P.length / 3;
+        if (!rig.weights || rig.weights.count !== n) return null;
+        // The node's place in the scene (its parents' with it), as a 4x4 column-major matrix.
+        const parentOf = new Map();
+        json.nodes.forEach((x, i) => (x.children || []).forEach(c => parentOf.set(c, i)));
+        const local = x => {
+            if (x.matrix) return x.matrix.slice();
+            const [qx, qy, qz, qw] = x.rotation || [0, 0, 0, 1], [sx, sy, sz] = x.scale || [1, 1, 1], [tx, ty, tz] = x.translation || [0, 0, 0];
+            return [(1 - 2 * (qy * qy + qz * qz)) * sx, 2 * (qx * qy + qz * qw) * sx, 2 * (qx * qz - qy * qw) * sx, 0,
+                2 * (qx * qy - qz * qw) * sy, (1 - 2 * (qx * qx + qz * qz)) * sy, 2 * (qy * qz + qx * qw) * sy, 0,
+                2 * (qx * qz + qy * qw) * sz, 2 * (qy * qz - qx * qw) * sz, (1 - 2 * (qx * qx + qy * qy)) * sz, 0, tx, ty, tz, 1];
+        };
+        const mul = (a, b) => { const o = new Array(16).fill(0); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k]; return o; };
+        let world = local(json.nodes[node]);
+        for (let at = parentOf.get(node); at != null; at = parentOf.get(at)) world = mul(local(json.nodes[at]), world);
+        const positions = new Float32Array(P.length);
+        let lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+        for (let i = 0; i < n; i++) {
+            const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2];
+            for (let c = 0; c < 3; c++) {
+                const v = world[c] * x + world[4 + c] * y + world[8 + c] * z + world[12 + c];
+                positions[i * 3 + c] = v; if (v < lo[c]) lo[c] = v; if (v > hi[c]) hi[c] = v;
+            }
+        }
+        const shift = [-(lo[0] + hi[0]) / 2, -lo[1], -(lo[2] + hi[2]) / 2];
+        // In meters as a person stands (1.7 m): the file's units are its own (a Meshy model one unit tall, another a
+        // hundred), and the rig's bones are in them. The outfit's gaps and reaches are meters.
+        const k = hi[1] - lo[1] > 0 ? RIGGED_HEIGHT / (hi[1] - lo[1]) : 1;
+        for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) positions[i * 3 + c] = (positions[i * 3 + c] + shift[c]) * k;
+        const joints = new Uint16Array(n * 4), weights = new Float32Array(n * 4);
+        for (let i = 0; i < n * 4; i++) { joints[i] = rig.weights.indices[i]; weights[i] = rig.weights.weights[i] / 255; }
+        const I = p.indices != null ? accessor(p.indices) : Uint32Array.from({ length: n }, (_, i) => i);
+        const img = json.images[json.textures[tex.index].source], iv = json.bufferViews[img.bufferView];
+        const pbr = mat.pbrMetallicRoughness || {};
+        return normalizeModel({
+            positions, uvs: Float32Array.from(accessor(p.attributes.TEXCOORD_0)), index: Uint32Array.from(I), joints, weights,
+            bones: rig.bones.map(b => ({ name: b.name, parent: b.parent, head: b.head.map(v => v * k) })),
+            image: { mime: img.mimeType || 'image/png', bytes: bin.slice((iv.byteOffset || 0), (iv.byteOffset || 0) + iv.byteLength) },
+            roughness: pbr.roughnessFactor ?? 1, metalness: pbr.metallicFactor ?? (pbr.metallicRoughnessTexture ? 1 : 0)
+        });
+    }
+
+    /**
+     * The rig a model was given in Database › 3D Models, beside its file: { bones, weights: { count, indices, weights } }
+     * for a humanoid rig with one mesh's weights, else null.
+     */
+    function rigBeside(file) {
+        try {
+            const fs = require('fs'), path = require('path');
+            let dir = path.dirname(file);
+            if (path.basename(dir) === 'source') dir = path.dirname(dir);
+            const json = JSON.parse(fs.readFileSync(path.join(dir, 'model.json'), 'utf8'));
+            const rig = json && json.rig;
+            if (!rig || (rig.template || 'humanoid') !== 'humanoid' || !Array.isArray(rig.bones) || !rig.weightsFile) return null;
+            const roles = new Set(roleMap(rig.bones.map(b => ({ name: b.name, parent: b.parent }))));
+            if (!NEEDS.every(r => roles.has(r))) return null;
+            const buf = fs.readFileSync(path.join(dir, path.basename(rig.weightsFile)));
+            const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+            if (view.byteLength < 12 || view.getUint32(0, true) !== 0x42575252 || view.getUint32(4, true) !== 1 || view.getUint32(8, true) !== 1) return null;
+            if (view.getUint32(12, true) !== 0) return null;
+            const count = view.getUint32(16, true), at = buf.byteOffset + 20;
+            if (20 + count * 8 > view.byteLength) return null;
+            return { bones: rig.bones, weights: { count, indices: new Uint8Array(buf.buffer, at, count * 4), weights: new Uint8Array(buf.buffer, at + count * 4, count * 4) } };
+        } catch (error) { return null; }
     }
 
     /** A model in meters, standing on y = 0 and facing +z, its left at +x. */
@@ -2727,6 +2810,19 @@
         } catch (error) { return false; }
     }
 
+    /** Whether a GLB of one primitive has a humanoid rig beside it with weights for each of its vertices. */
+    function riggedFits(head, file) {
+        try {
+            const u8 = head instanceof Uint8Array ? head : new Uint8Array(head);
+            const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+            const json = JSON.parse(new TextDecoder().decode(u8.subarray(20, 20 + dv.getUint32(12, true))));
+            const prims = (json.meshes || []).reduce((all, m) => all.concat(m.primitives || []), []);
+            if (prims.length !== 1 || prims[0].attributes.POSITION == null) return false;
+            const rig = rigBeside(file);
+            return !!rig && rig.weights.count === json.accessors[prims[0].attributes.POSITION].count;
+        } catch (error) { return false; }
+    }
+
     /** A project's humanoid models (under its 3d folder, not the builder's own characters): [{ name, file }]. */
     function listModels(projectPath) {
         const fs = require('fs'), path = require('path');
@@ -2750,11 +2846,14 @@
                     fs.readSync(fd, head, 0, 20 + size, 0);
                 } catch (error) { continue; }
                 finally { if (fd != null) fs.closeSync(fd); }
-                if (!isHumanoid(head)) continue;
+                // A skinned humanoid in the file, or a model rigged in Database › 3D Models whose one mesh its rig fits.
+                if (!isHumanoid(head) && !riggedFits(head, at)) continue;
+                // A model's folder holds its file (or, in a project made before 2026-12-05, a source/ folder holding it).
                 const parent = path.basename(path.dirname(at));
                 const modelDir = parent === 'source' ? path.dirname(path.dirname(at)) : path.dirname(at);
+                const inFolder = parent === 'source' || fs.existsSync(path.join(modelDir, 'model.json'));
                 const thumbnail = ['thumbnail.png', 'thumbnail.webp', 'thumbnail.jpg', 'preview.png', 'preview.webp', 'preview.jpg'].map(n => path.join(modelDir, n)).find(f => fs.existsSync(f)) || null;
-                out.push({ name: parent === 'source' ? path.basename(modelDir) : path.basename(at, path.extname(at)), file: at, thumbnail });
+                out.push({ name: inFolder ? path.basename(modelDir) : path.basename(at, path.extname(at)), file: at, thumbnail });
             }
         };
         walk(top, 0);
@@ -2846,7 +2945,7 @@
             await new Promise(resolve => setTimeout(resolve, 0));
         };
         await progress('read', 0.05);
-        const model = readModel(fs.readFileSync(file));
+        const model = readModel(fs.readFileSync(file), rigBeside(file));
         if (!model || !model.image) return null;
         if (o.parts && !o.parts.length) return null;
         const pic = await decodeBytes(model.image.bytes, model.image.mime);
@@ -2942,7 +3041,7 @@
     }
 
     const api = {
-        GAP, readModel, normalizeModel, repose, roleMap, landmarks, skeletonMoves, poseBody, drawIn, keepVertices, cutMesh, weld,
+        GAP, readModel, rigBeside, normalizeModel, repose, roleMap, landmarks, skeletonMoves, poseBody, drawIn, keepVertices, cutMesh, weld,
         transfer, fit, pointSkin, frameAt, bindSurfaces, surfacePositions, triangleGrid, nearestTriangle, rayHits, fillHoles, triangulateLoop, isGarmentOpening,
         BUILT_IN, colorKeys, recolor, encode, decode, load, picture, preload, onPicture, pictureFor, buildAll, store,
         flatten, isHumanoid, listModels, register, unregister, registerProject, IMPORT_PARTS, importModel, prepareFrom, keepPrepared, discardPrepared, removeProject, takeFrom

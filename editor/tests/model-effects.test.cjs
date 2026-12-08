@@ -110,7 +110,7 @@ test('the 3D editor card chooses model, parts, bones and effects, and edits each
     assert.match(db3d, /class="lit-section-header r3d-sec-header" data-sec="\$\{sec\}"/, 'every section of the column is the dock\'s card: an accent-strip header that folds');
     assert.equal((db3d.match(/\$\{sectionHead\('(?:parts|animations|effects|look)', /g) || []).length, 4, 'Parts, Animations, Effects and Look share the one header');
     assert.equal((db3d.match(/class="sidebar-header r3d-sec-header" data-sec="stats"/g) || []).length, 1, 'the cost card folds the same way');
-    for (const method of ['_mountCardChooser(card)', '_onCardChooserPick(id)', '_renderEffectCard(card, header)', '_renderTransformCard(card, header)', '_applyBaseTransform()', '_saveEffectWork()', '_commitAnchorFromMarker()']) {
+    for (const method of ['_mountCardChooser(card)', '_onCardChooserPick(id)', '_renderEffectCard(card, header)', '_renderTransformCard(card, header)', '_applyBaseTransform()', '_saveEffectWork({ quiet = false } = {})', '_commitAnchorFromMarker()']) {
         assert.ok(db3d.includes('    ' + method), method);
     }
     assert.match(db3d, /r3dcard\.groupModel[\s\S]*?r3dcard\.groupBones[\s\S]*?r3dfx\.title/, 'chooser groups by type');

@@ -1326,9 +1326,36 @@
                   "canEscape": false,
                   "canLose": true,
                   "wait": true,
-                  "resultVariable": 1
+                  "resultVariable": 1,
+                  "who": "map",
+                  "view": "isometric"
                 }
               ]
+            },
+            {
+              "code": 601,
+              "indent": 1,
+              "parameters": []
+            },
+            {
+              "code": 0,
+              "indent": 2,
+              "parameters": []
+            },
+            {
+              "code": 603,
+              "indent": 1,
+              "parameters": []
+            },
+            {
+              "code": 0,
+              "indent": 2,
+              "parameters": []
+            },
+            {
+              "code": 604,
+              "indent": 1,
+              "parameters": []
             },
             {
               "code": 121,

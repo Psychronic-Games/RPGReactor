@@ -593,9 +593,9 @@ test('a structure plan builds rooms, walls, doors on shared walls, a stairwell a
     assert.equal(E.removePieceGroup(map, 1), true);
     assert.equal(E.structureOf(map, 1), null, 'the record goes with the pieces');
     const managerSource = read('editor/src/PieceBuilderManager.js');
-    assert.match(managerSource, /if \(elevation\.structureOf\(map, this\.selectedGroup\)\) return this\._restamp\(map, \{ x: Math\.floor\(x\), y: Math\.floor\(y\) \}\);/, 'a stamped building is built again where it goes');
+    assert.match(managerSource, /if \(record && !orphan\) return this\._restamp\(map, \{ x: Math\.floor\(x\), y: Math\.floor\(y\) \}\);/, 'a stamped building is built again where it goes');
     assert.match(managerSource, /const shaped = SP\.transform\(plan, record\.rot, record\.scale, name => this\.resolvePlan\(name\)\);/);
-    assert.match(managerSource, /elevation\.relocatePropsOff\(map, X0, Y0, W, H\);/);
+    assert.match(managerSource, /elevation\.relocatePropsOff\(map, X0, Y0, W, H, orphan \? orphan\.group : 0\);/);
     const report = SP.validate(plan, pieces, 10, 10, 40, 40, R);
     assert.deepEqual(Object.fromEntries(Object.entries(report.report).map(([k, v]) => [k, v.reached])), { hall: true, kitchen: true, 'landing (2)': true, 'bedroom (2)': true }, 'every room on both floors is walked to from the front door');
     assert.ok(report.report['bedroom (2)'].steps > report.report['landing (2)'].steps);
@@ -606,7 +606,7 @@ test('a structure plan builds rooms, walls, doors on shared walls, a stairwell a
     // The panel offers the plans and stamps one on a click; the CLI stamps one on a project.
     const manager = read('editor/src/PieceBuilderManager.js');
     assert.match(manager, /path\.join\(projectPath, '3d', 'Structures'\)/);
-    assert.match(managerSource, /elevation\.restorePieces\(map, kept\.concat\(SP\.build\(shaped, X0, Y0, firstId, record\.group, name => this\.resolvePlan\(name\)\)\)\);/, 'a stamp keeps what stands off the footprint, tags its own pieces, and resolves its parts');
+    assert.match(managerSource, /elevation\.restorePieces\(map, kept\.concat\(SP\.keepPieceIds\(SP\.build\(shaped, X0, Y0, firstId, record\.group, name => this\.resolvePlan\(name\)\), had\)\)\);/, 'a stamp keeps what stands off the footprint, tags its own pieces, and resolves its parts');
     assert.match(manager, /stampAt\(x, y\) \{[\s\S]{0,400}const saved = this\._snapshot\(map, \{ ground: true, effects: true, events: true, props: this\._bringsProps\(plan\) \}\);/, 'one undo step: pieces, ground, building records, lights, screens, the building\'s people and (a saved structure\'s) models');
     assert.match(read('editor/src/MapEditor3D.js'), /if \(target && this\.pieceManager\(\)\.mode === 'stamp'\) \{[\s\S]{0,300}this\.pieceManager\(\)\.stampAt\(target\.x, target\.y\);/);
     assert.match(read('editor/index.html'), /src\/utils\/StructurePlan\.js/);

@@ -148,7 +148,7 @@ test('the 3D view places and drags lights too', () => {
     const manager = read('src/LightingManager.js');
     assert.match(manager, /_bind3DPointer\(\) \{/);
     assert.match(manager, /m3d\.inputSurface \|\| m3d\.canvas/);
-    assert.match(manager, /m3d\.groundPointAt\(event\.clientX, event\.clientY\)/);
+    assert.match(manager, /m3d\.groundPointAt\(event\.clientX, event\.clientY, 1\)/);
     assert.match(manager, /addEventListener\('pointerdown', this\._on3DDown, true\)/);
     assert.match(manager, /Not ours: the orbit and the props keep the click/);
     assert.match(manager, /stopImmediatePropagation/);

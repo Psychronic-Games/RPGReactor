@@ -401,7 +401,7 @@
     B.roles = B.targetGroups;
     B.templates = ['Unarmed Punch', 'Melee Strike', 'Projectile Shot', 'Cast on Target', 'Heal', 'Self Buff', 'Use Item', 'Throw Item', 'Throw Weapon', 'Boomerang', 'Item Toss', 'Sword Slash', 'Railgun Shot'];
     B.step = (type, extra = {}) => Object.assign({ id: 'step-' + Math.random().toString(36).slice(2), type,
-        duration: ['impact','sound','animation'].includes(type)||B.commands[type]&&!['jump','leap','float','fall','opacity','flash','tint','shake','whiten','picture','plane'].includes(type) ? 0 : 20, role: 'user', anchor: 'home', x: 0, y: 0, z: 0, easing: 'smooth' }, B.commandDefaults(type),
+        duration: ['impact','sound','animation'].includes(type)||B.commands[type]&&!['jump','leap','float','fall','opacity','flash','tint','shake','whiten','picture','plane'].includes(type) ? 0 : 20, role: type === 'impact' ? 'allTargets' : 'user', anchor: 'home', x: 0, y: 0, z: 0, easing: 'smooth' }, B.commandDefaults(type),
         // A new Show step holds its weapon in the fist, by its own grip.
         type === 'weapon' && (extra.mode || 'show') === 'show' && extra.visible !== false ? { hold: 'fist', gripY: 0 } : null, extra);
     B.basicSteps = ['Run to Target', 'Punch', 'Return Home'];
@@ -913,6 +913,10 @@
                 // it, so a concurrent move keeps travelling through the wait
                 // instead of freezing and snapping when the wait ends.
                 if (this.waiting.isPlaying()) { this.held = (this.held || 0) + Math.max(0, delta); this.pose(this.frame + this.held); return; }
+                // What it waited on may have ended the sequence itself (a common event's Force Action cancels
+                // it): a cancelled sequence plays nothing more. It went on to its next hit, and left the user
+                // out of place after its cleanup had already run.
+                if (this.done) return;
                 const held = this.held || 0; this.held = 0; this.waiting = null;
                 if (held) { for (let i = this.cursor; i < this.timeline.length; i++) { const c = this.timeline[i]; c.start += held; c.end += held; if (c.cut !== undefined) c.cut += held; } this.duration += held; this.frame += held; }
             }

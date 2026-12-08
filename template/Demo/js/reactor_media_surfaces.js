@@ -1724,8 +1724,11 @@ function normalizeShowArgs(raw, interpreter) {
             if (!this.isCurrent(id, generation)) return;
             const descriptor = this.descriptor(id);
             if (descriptor.loop) return;
-            descriptor.ended = true;
-            this.releaseWaiters(id, generation, "ended");
+            // A video that does not loop is taken away when it ends, as a Stop
+            // command for it would: left in place, its last frame stayed drawn
+            // where it was on screen, no longer following the map or its event,
+            // and was gone after the next menu. Stop releases whoever waits.
+            this.stop(id);
         }
 
         failed(id, generation, error) {
@@ -1800,7 +1803,9 @@ function normalizeShowArgs(raw, interpreter) {
                     continue;
                 }
                 store.surfaces[key] = descriptor;
-                if (descriptor.ended) continue;
+                // Ended in a save made before ended videos were removed: removed now.
+                // The walk is over a copy of the keys, so a record may go during it.
+                if (descriptor.ended) { this.stop(descriptor.id); continue; }
                 let owner = this._owners.get(descriptor.id);
                 if (!owner || owner.generation !== descriptor.generation) {
                     if (owner) owner.cleanup("replacement");
@@ -1822,6 +1827,12 @@ function normalizeShowArgs(raw, interpreter) {
                         owner.descriptor = descriptor;
                         owner.update();
                         owner.placedDescriptor = owner.backend === "three" ? descriptor : null;
+                    }
+                    // The element says it is over though no "ended" event reached this
+                    // surface (it was rebuilt at the very end, say): removed all the same.
+                    if (owner && !owner.cleaned && !owner.isImage && !descriptor.loop
+                        && owner.video && owner.video.ended === true) {
+                        this.ended(descriptor.id, descriptor.generation);
                     }
                 }
             }

@@ -12,6 +12,9 @@ class TransferPlayerEditor {
         this.y = 0;
         this.direction = 0; // 0=Retain, 2=Down, 4=Left, 6=Right, 8=Up
         this.fadeType = 0; // 0=Black, 1=White, 2=None
+        this.designation = 0; // 0=Direct, otherwise the map and the position are read from variables
+        this.variableIds = [1, 1, 1]; // the variables that hold the map id, x and y
+        this.extraParams = []; // whatever the command stores after the fade, kept as it is
     }
 
     /**
@@ -35,28 +38,7 @@ class TransferPlayerEditor {
     show(command, callback) {
         this.callback = callback;
 
-        if (command && command.code === 201) {
-            const params = command.parameters;
-            // Standard format: [designation, mapId, x, y, direction, fadeType]
-            // designation 1 = "by variables": params[1..3] are VARIABLE IDs,
-            // which this dialog cannot edit — remember them so OK doesn't
-            // rewrite the command into a direct transfer to those raw ids.
-            this.designation = params[0] || 0;
-            this.variableParams = this.designation !== 0 ? [params[1], params[2], params[3]] : null;
-            this.mapId = params[1] || 1;
-            this.x = params[2] !== undefined ? params[2] : 0;
-            this.y = params[3] !== undefined ? params[3] : 0;
-            this.direction = params[4] || 0;
-            this.fadeType = params[5] || 0;
-        } else {
-            this.designation = 0;
-            this.variableParams = null;
-            this.mapId = 1;
-            this.x = 0;
-            this.y = 0;
-            this.direction = 0;
-            this.fadeType = 0;
-        }
+        this.load(command);
 
         if (!this.modal) {
             this.createModal();
@@ -64,6 +46,71 @@ class TransferPlayerEditor {
 
         this.renderContent();
         this.modal.style.display = 'flex';
+    }
+
+    /** Takes the dialog's values from a command (null, or another command, for a new one). */
+    load(command) {
+        const params = command && command.code === 201 && Array.isArray(command.parameters) ? command.parameters : null;
+        Object.assign(this, TransferPlayerEditor.readParameters(params, this.openMapId()));
+    }
+
+    /** The id of the map open in the editor, 0 when there is none. */
+    openMapId() {
+        const tilemap = this.projectController && this.projectController.tilemapManager;
+        return Number(tilemap && (tilemap.currentMapId || (tilemap.currentMap && tilemap.currentMap.id))) || 0;
+    }
+
+    /** A variable's id as the command stores it: a whole number, 1 at least. */
+    static variableId(value) {
+        return Math.max(1, Math.trunc(Number(value)) || 1);
+    }
+
+    /**
+     * The dialog's values for a command's parameters (null for a new command).
+     * Standard format: [designation, mapId, x, y, direction, fadeType]; with a
+     * designation other than 0 the three numbers are the ids of the variables
+     * that hold the map id, x and y. The place and the variables are kept
+     * apart: a transfer by variables opens with the direct place on the open
+     * map (`openMapId`) at 0, 0, not with its variable numbers read as a map
+     * and a tile.
+     */
+    static readParameters(params, openMapId = 0) {
+        const id = TransferPlayerEditor.variableId;
+        const values = { designation: 0, mapId: 1, x: 0, y: 0, variableIds: [1, 1, 1], direction: 0, fadeType: 0, extraParams: [] };
+        if (!Array.isArray(params)) return values;
+        values.designation = params[0] || 0;
+        if (values.designation !== 0) {
+            values.variableIds = [id(params[1]), id(params[2]), id(params[3])];
+            values.mapId = openMapId > 0 ? openMapId : 1;
+        } else {
+            values.mapId = params[1] || 1;
+            values.x = params[2] !== undefined ? params[2] : 0;
+            values.y = params[3] !== undefined ? params[3] : 0;
+        }
+        values.direction = params[4] || 0;
+        values.fadeType = params[5] || 0;
+        values.extraParams = params.slice(6);
+        return values;
+    }
+
+    /** Direct (false) or by variables (true). Each keeps its own numbers, so a switch there and back loses nothing. */
+    setByVariables(on) {
+        if (on) { if (!this.designation) this.designation = 1; }
+        else this.designation = 0;
+    }
+
+    /**
+     * Browse variables using SwitchVariablePicker
+     * @param {number} index - 0 the map id's variable, 1 x's, 2 y's
+     */
+    browseVariables(index) {
+        const picker = new SwitchVariablePicker(this.databaseManager, this.projectController);
+        picker.show('variable', this.variableIds[index] || 1, (selectedId) => {
+            if (selectedId) {
+                this.variableIds[index] = TransferPlayerEditor.variableId(selectedId);
+                this.renderContent();
+            }
+        });
     }
 
     /**
@@ -129,6 +176,77 @@ class TransferPlayerEditor {
             min-height: 0;
         `;
 
+        // Designation: the place picked here, or read from three variables when the command runs
+        const byVariables = this.designation !== 0;
+        const designRow = document.createElement('div');
+        designRow.style.cssText = 'display: flex; align-items: center; gap: 16px;';
+
+        const designLabel = document.createElement('span');
+        designLabel.textContent = t('Designation:');
+        designLabel.style.cssText = 'color: var(--color-text); font-size: 13px; min-width: 80px;';
+        designRow.appendChild(designLabel);
+
+        for (const [on, label] of [[false, 'Direct'], [true, 'Variables']]) {
+            const radio = document.createElement('input');
+            radio.type = 'radio';
+            radio.name = 'transfer-player-design';
+            radio.value = on ? '1' : '0';
+            radio.checked = byVariables === on;
+            radio.addEventListener('change', () => {
+                this.setByVariables(on);
+                this.renderContent();
+            });
+
+            const radioLabel = document.createElement('label');
+            radioLabel.textContent = t(label);
+            radioLabel.style.cssText = 'color: var(--color-text); font-size: 13px; cursor: pointer;';
+            radioLabel.addEventListener('click', () => { radio.checked = true; radio.dispatchEvent(new Event('change')); });
+
+            designRow.appendChild(radio);
+            designRow.appendChild(radioLabel);
+        }
+        content.appendChild(designRow);
+
+        // By variables: the three variables take the place of the map and the position
+        if (byVariables) {
+            ['Map ID Var:', 'X Var:', 'Y Var:'].forEach((label, index) => {
+                const row = document.createElement('div');
+                row.style.cssText = 'display: flex; align-items: center; gap: 8px;';
+
+                const rowLabel = document.createElement('span');
+                rowLabel.textContent = t(label);
+                rowLabel.style.cssText = 'color: var(--color-text); font-size: 13px; min-width: 80px;';
+
+                const input = document.createElement('input');
+                input.type = 'number';
+                input.min = 1;
+                input.value = this.variableIds[index];
+                input.className = 'transfer-variable-input';
+                input.style.cssText = `
+                    padding: 6px 10px;
+                    background-color: var(--color-bg-input);
+                    color: var(--color-text);
+                    border: 1px solid var(--color-border-input);
+                    border-radius: 3px;
+                    font-size: 12px;
+                    width: 100px;
+                `;
+                input.addEventListener('input', (e) => {
+                    this.variableIds[index] = TransferPlayerEditor.variableId(e.target.value);
+                });
+
+                const browse = document.createElement('button');
+                browse.textContent = '...';
+                browse.className = 'rr-btn-browse';
+                browse.addEventListener('click', () => this.browseVariables(index));
+
+                row.appendChild(rowLabel);
+                row.appendChild(input);
+                row.appendChild(browse);
+                content.appendChild(row);
+            });
+        }
+
         // Map ID with Browse button
         const mapRow = document.createElement('div');
         mapRow.style.cssText = 'display: flex; align-items: center; gap: 8px;';
@@ -187,7 +305,7 @@ class TransferPlayerEditor {
         mapRow.appendChild(mapInput);
         mapRow.appendChild(mapName);
         mapRow.appendChild(browseBtn);
-        content.appendChild(mapRow);
+        if (!byVariables) content.appendChild(mapRow);
 
         // X coordinate
         const xRow = document.createElement('div');
@@ -217,7 +335,7 @@ class TransferPlayerEditor {
 
         xRow.appendChild(xLabel);
         xRow.appendChild(xInput);
-        content.appendChild(xRow);
+        if (!byVariables) content.appendChild(xRow);
 
         // Y coordinate
         const yRow = document.createElement('div');
@@ -247,7 +365,7 @@ class TransferPlayerEditor {
 
         yRow.appendChild(yLabel);
         yRow.appendChild(yInput);
-        content.appendChild(yRow);
+        if (!byVariables) content.appendChild(yRow);
 
         // Direction
         const directionRow = document.createElement('div');
@@ -1325,20 +1443,21 @@ class TransferPlayerEditor {
      * Build command from current data
      */
     buildCommand() {
-        // A variable-designated transfer keeps its designation and variable
-        // ids; only direction/fade are editable here for that mode.
-        if (this.designation !== 0 && this.variableParams) {
+        // What the command stores after the fade is written back as it was read, in both modes.
+        const extra = Array.isArray(this.extraParams) ? this.extraParams : [];
+        // By variables: the three numbers are variable ids, never 0 (the game has no variable 0).
+        if (this.designation && Array.isArray(this.variableIds)) {
             return {
                 code: 201,
                 indent: 0,
                 parameters: [
                     this.designation,
-                    this.variableParams[0],
-                    this.variableParams[1],
-                    this.variableParams[2],
+                    TransferPlayerEditor.variableId(this.variableIds[0]),
+                    TransferPlayerEditor.variableId(this.variableIds[1]),
+                    TransferPlayerEditor.variableId(this.variableIds[2]),
                     this.direction,
                     this.fadeType
-                ]
+                ].concat(extra)
             };
         }
         return {
@@ -1351,7 +1470,7 @@ class TransferPlayerEditor {
                 this.y,
                 this.direction,
                 this.fadeType
-            ]
+            ].concat(extra)
         };
     }
 

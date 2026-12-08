@@ -118,7 +118,13 @@ const ReactorCharacters = {
      */
     open(options = {}) {
         const config = this.config();
-        if (!config) return false;
+        // Creation off, or a battle running (its scene would start over on the way back): nothing is asked,
+        // and the switch says so, for the event that tests it next.
+        if (!config || (typeof $gameParty !== "undefined" && $gameParty && $gameParty.inBattle())) {
+            const switchId = Number(options.switchId) || 0;
+            if (switchId) $gameSwitches.setValue(switchId, !!(config && this.current()));
+            return false;
+        }
         this.call = { required: !!options.required, switchId: Number(options.switchId) || 0 };
         if (options.once && this.current()) {
             this.settle(true);

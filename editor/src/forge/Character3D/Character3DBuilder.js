@@ -6,7 +6,7 @@
  * creature. Every control edits the recipe; the view rebuilds from it,
  * skinned on its own skeleton, standing in its A-pose or playing its Idle.
  * Export Model To Project writes the GLB (pictures inside) to
- * <project>/3d/Characters/<name>/source/, the recipe beside it
+ * <project>/3d/Characters/<name>/, the recipe beside it
  * (character.json) and a thumbnail, so Open lists it and edits it again, and
  * Database › 3D Models shows it like an imported model.
  */
@@ -1192,7 +1192,9 @@ class Character3DBuilder {
             if (!window.Reactor3D?.readModelAsync) await this.projectController?.mapEditor3D?.ensureLibraries?.();
             if (!current()) return;
             const fs = require('fs'), path = require('path');
-            const file = path.join(project.path, '3d', model.name, 'source', model.file + model.ext);
+            const found = ModelGraphicPicker.resolveModelFile(project.path, model);
+            if (!found) return;
+            const file = found.filePath;
             const data = await fs.promises.readFile(file);
             if (!current()) return;
             object = await Reactor3D.readModelAsync(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), model.ext, path.dirname(file) + '/', '', { beforeBuild: () => { if (!current()) throw new Error('Preview superseded'); } });
@@ -3846,7 +3848,7 @@ class Character3DBuilder {
         const key = file + ':' + fs.statSync(file).mtimeMs;
         const cache = this._importModelThumbs || (this._importModelThumbs = new Map());
         if (cache.has(key)) return cache.get(key);
-        const model = RRCharacterOutfitTransfer.readModel(fs.readFileSync(file));
+        const model = RRCharacterOutfitTransfer.readModel(fs.readFileSync(file), RRCharacterOutfitTransfer.rigBeside(file));
         if (!model?.image) return '';
         const bitmap = await createImageBitmap(new Blob([model.image.bytes], { type: model.image.mime }));
         if (this.root !== root || this._project()?.path !== projectPath || !this._view) { bitmap.close(); return ''; }
@@ -3886,15 +3888,20 @@ class Character3DBuilder {
             <div class="rr-c3d-import-progress" hidden><span></span><progress max="1" value="0"></progress></div>
             <div class="rr-c3d-import-actions" hidden><button class="rr-btn-chip" data-keep>${this._t('Keep outfit')}</button><button class="rr-btn-chip" data-discard>${this._t('Discard')}</button></div>`;
         box.hidden = false;
-        const original = JSON.parse(JSON.stringify(this.recipe));
+        // The character as it was before the outfit on show: taken again at each pick when nothing is on show, so a
+        // Reset or another outfit chosen while the picker is open is what Discard goes back to and what the taken
+        // outfit replaces (owner, 2026-12-06: the clothing from before a Reset came back with the taken outfit).
+        let original = JSON.parse(JSON.stringify(this.recipe));
         let prepared = null, busy = false, closed = false, cancelCompute = null;
         const close = () => {
             if (closed) return;
             closed = true;
             cancelCompute?.();
             if (prepared?.state === 'prepared') {
-                if (this.root === importRoot && this._project()?.path === project.path) this._replace(original);
+                // Out of the catalog first: putting the character back draws the panel, which drew the discarded
+                // outfit's tile, and a click on it did nothing (owner, 2026-12-06).
                 T.discardPrepared(W, prepared);
+                if (this.root === importRoot && this._project()?.path === project.path) this._replace(original);
             }
             box.hidden = true;
             box.classList.remove('rr-c3d-importer', 'rr-c3d-import-ready');
@@ -3948,14 +3955,21 @@ class Character3DBuilder {
             const progress = box.querySelector('.rr-c3d-import-progress'); progress.hidden = false;
             progress.querySelector('span').textContent = this._t('Preparing outfit…');
             const model = models[+card.dataset.model];
+            // A second model picked with one on show: the first one's outfit goes, and the character it was put on
+            // is the one this one is put on. With none on show, the character as it is now.
+            if (prepared?.state === 'prepared') T.discardPrepared(W, prepared);
+            else original = JSON.parse(JSON.stringify(this.recipe));
+            prepared = null;
             try {
                 prepared = await T.prepareFrom(this.pack, W, model.file, project.path, this.recipe, { parts,
                     compute: (model, picture, recipe, parts) => this._computeOutfitImport(model, picture, recipe, parts, cancel => { cancelCompute = cancel; }),
                     progress: (stage, value) => { progress.querySelector('progress').value = value; } });
                 if (closed || this.root !== importRoot || this._project()?.path !== project.path) { T.discardPrepared(W, prepared); close(); return; }
                 if (!prepared) { this._status(this._t('{name} has no outfit to take.', { name: model.name }), 'error'); close(); return; }
+                // With its Body taken it is an outfit, worn as one chosen in the gallery is: in place of the clothing.
+                // Without it (sleeves, trousers, boots, gloves) it goes on over what the character wears (owner, 2026-12-06).
                 const r = JSON.parse(JSON.stringify(original));
-                r.outfit = (r.outfit || []).concat([{ id: prepared.id }]);
+                r.outfit = parts.includes('body') ? [{ id: prepared.id }] : (r.outfit || []).concat([{ id: prepared.id }]);
                 this._replace(r);
                 box.classList.add('rr-c3d-import-ready');
                 progress.hidden = true;
@@ -4056,7 +4070,9 @@ class Character3DBuilder {
      */
     async _writeModel(name, current) {
         const project = this._project(), fs = require('fs'), path = require('path');
-        const folder = path.join(this._charactersDir(), name), file = path.join(folder, 'source', name + '.glb');
+        // A model is its folder: the GLB beside its design, thumbnail and rig (an old source/ folder moved over first).
+        const folder = path.join(this._charactersDir(), name), file = path.join(folder, name + '.glb');
+        if (typeof RRModelFolders !== 'undefined' && fs.existsSync(path.join(folder, 'source'))) RRModelFolders.flatten(folder);
         {
             // One export describes one design, even if the controls change while
             // skin painting, cloth baking or PNG encoding yields to the editor.
@@ -4129,8 +4145,8 @@ class Character3DBuilder {
         }
         const fs = require('fs'), path = require('path');
         const folder = path.join(directory, name);
-        const file = path.join(folder, 'source', name + '.glb');
-        if (fs.existsSync(file) && !await RRDialog.confirm(this._t('Replace the saved character {name}?', { name }), { title: this._t('Export Model To Project'), ok: this._t('Replace'), danger: true })) return;
+        const had = [path.join(folder, name + '.glb'), path.join(folder, 'source', name + '.glb')].some(at => fs.existsSync(at));
+        if (had && !await RRDialog.confirm(this._t('Replace the saved character {name}?', { name }), { title: this._t('Export Model To Project'), ok: this._t('Replace'), danger: true })) return;
         if (!current()) return;
         this._status(this._t('Saving…'));
         try {

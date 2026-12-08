@@ -264,7 +264,7 @@ The hero then wears it on the map and in battles fought on the map.
 
 | File | Contents |
 | --- | --- |
-| `source/<name>.glb` | The model, with its textures inside. Cloth is skinned to bones and carries a three-second loop, the clip **Wave**, baked from the cloth simulated in the builder. Nothing is simulated in the game. |
+| `<name>.glb` | The model, with its textures inside. Cloth is skinned to bones and carries a three-second loop, the clip **Wave**, baked from the cloth simulated in the builder. Nothing is simulated in the game. |
 | `model.json` | How the game shows it: looping clips that always play (Wave, Sway, Lights), and the origin where the prop stands. Weapons add their hand rig, hanging banners add `span` (length in tiles, axis, origin), vehicles add wheels, seats and motion rules, and wearables add `wear` (see below). |
 | `prop.json` | The recipe, which the builder reopens. |
 | `thumbnail.png` | The picture **Open** shows. |

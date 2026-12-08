@@ -116,7 +116,7 @@ test('renderer source applies blend modes, anchored interaction, crisp strips, a
 
 test('Effekseer preview consumes target flashes and always balances beginDraw/endDraw', () => {
     assert.match(source, /for \(const timing of animation\.flashTimings \|\| \[\]\)/);
-    assert.match(source, /_firePreviewFlashTiming\(\{\s*flashScope: 1,/);
+    assert.match(source, /_firePreviewFlashTiming\(\{\s*(?:\/\/[^\n]*\n\s*)?flashScope: timing\.scope === 2 \|\| timing\.scope === 3 \? timing\.scope : 1,/);
     // An ordinary effect draws between the frame's beginDraw and the finally's
     // endDraw; an HDR one balances its own pair inside the light-buffer pass.
     assert.match(source, /if \(!hdr\) effekseerContext\.beginDraw\(\);[\s\S]*try \{[\s\S]*finally \{\s*if \(!hdr\) effekseerContext\.endDraw\(\)/);

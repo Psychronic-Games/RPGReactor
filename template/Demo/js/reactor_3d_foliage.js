@@ -937,6 +937,8 @@
     R.MapScene.prototype.addFoliage = function(mapData, keys) {
         const foliage = R.foliageOf(mapData);
         this._foliageMap = mapData;
+        // The map's wind, for whatever else sways in it (a coat's tails, Reactor3D.ClothChains): none without foliage.
+        R.currentWind = foliage ? foliage.wind : null;
         if (!foliage) { this.removeFoliage(keys); return; }
         const u = this.foliageOwn();
         const wind = foliage.wind, a = wind.dir * Math.PI / 180;

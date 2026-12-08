@@ -709,12 +709,26 @@
         else $gameSystem.quests().setReward(id, indexOf(args.reward), state !== "hide");
     });
 
+    /**
+     * The quest log's scene for a caller outside this file (a User Interface button's Open scene),
+     * by the Open Quest Log command's rules: VisuStella's log when it is the game's, Reactor's own
+     * while its quests are on, else none.
+     */
+    ReactorQuests.logScene = function() {
+        if (this.logMode() === "visustella") return window.Scene_Quest;
+        return this.featureOn() ? Scene_Quest : null;
+    };
+
     PluginManager.registerCommand("RPGReactor", "OpenQuestLog", function(args) {
+        // Not from a troop page: leaving a battle's scene and coming back starts the battle over.
+        if (typeof $gameParty !== "undefined" && $gameParty && $gameParty.inBattle()) return;
         // Once VisuStella's Quest System loads, the global Scene_Quest is its own.
         if (ReactorQuests.logMode() === "visustella") {
             SceneManager.push(window.Scene_Quest);
             return;
         }
+        // With Reactor's quests off the log has nothing to show.
+        if (!ReactorQuests.featureOn()) return;
         if (args && args.questId) {
             const id = questIdOf(args);
             if (id) ReactorQuests.openOn = id;

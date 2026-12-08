@@ -166,10 +166,11 @@ class PlayModelAnimationEditor {
         modal.className = 'rr-modal-overlay rr-command-editor-modal';
         modal.style.zIndex = '21000';
         const events = this.mapEvents().concat((this.currentMap()?.reactor3d?.props || []).map(prop => ({ id: 10000 + prop.id, name: this._t('Prop {id}: {name}').replace('{id}', prop.id).replace('{name}', prop.name) })));
+        // Followers too, as every 3D command offers them (PlayModelEffectEditor.extraTargets).
         const targetOptions = [
             ['0', this._t('This Event')],
             ['-1', this._t('Player')]
-        ].concat(events.map(event => [String(event.id),
+        ].concat((typeof PlayModelEffectEditor !== 'undefined' ? PlayModelEffectEditor.extraTargets() : { followers: [], props: [] }).followers).concat(events.map(event => [String(event.id),
             String(event.id).padStart(3, '0') + (event.name ? ': ' + event.name : '')]));
         if (!targetOptions.some(([id]) => id === target)) targetOptions.push([target, this._t('Target {id}').replace('{id}', target)]);
         const control = 'flex:1;min-width:0;padding:4px 6px;background:var(--color-bg-surface);color:var(--color-text);border:1px solid var(--color-border-input);';

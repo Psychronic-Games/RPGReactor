@@ -66,8 +66,8 @@ class TraitHelp {
             'Chance of a critical hit, on skills and items that allow one.',
             'Subtracted from the critical rate of the attacker, so a negative value makes criticals likelier.',
             'Chance to dodge a Magical Attack. Physical and Certain Hit ignore it.',
-            'Chance to bounce a Magical Attack back at its caster. Healing spells reflect too.',
-            'Chance to answer a Physical Attack with a normal attack. The counterer has to be able to move.',
+            'Chance to bounce a Magical Attack back at its caster. Healing spells reflect too. Works in every battle mode.',
+            'Chance to answer a Physical Attack with a normal attack. The counterer has to be able to move. Works on the battle screen and in Tactical battles against an attacker standing next to it, not in Action or First Person.',
             'Share of Max HP recovered each regeneration tick: end of turn in battle, every 20 steps on the map.',
             'Share of Max MP recovered each regeneration tick.',
             'Share of Max TP recovered each regeneration tick.'
@@ -99,7 +99,7 @@ class TraitHelp {
         const flagHelp = [
             'The battler chooses its own actions each turn, taking whichever scores highest.',
             'Guards every turn without spending the command. The battler has to be able to move.',
-            'Takes hits aimed at allies below a quarter of their Max HP. Certain Hit actions cannot be intercepted.',
+            'Takes hits aimed at allies below a quarter of their Max HP. Certain Hit actions cannot be intercepted. Works on the battle screen only.',
             'Carries TP between battles instead of starting each one on a random 0-24.'
         ].map(tt);
         return flagHelp;

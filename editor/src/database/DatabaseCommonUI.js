@@ -35,30 +35,30 @@ class DatabaseCommonUI {
         if (trait.code === 21) { // Parameter
             const params = globalThis.rrParamNames(tt);
             // The percent as it is typed in the trait's dialog.
-            return `${params[trait.dataId] || tt('Param')} * ${Math.round(trait.value * 100)}%`;
+            return `${params[trait.dataId] || tt('Param')} * ${Math.round(trait.value * 10000) / 100}%`;
         } else if (trait.code === 22) { // Ex-Parameter
             // The names the trait's dialog offers.
             const exParams = ['Hit Rate', 'Evasion Rate', 'Critical Rate', 'Critical Evasion', 'Magic Evasion', 'Magic Reflection', 'Counter Attack', 'HP Regeneration', 'MP Regeneration', 'TP Regeneration'].map(tt);
             // Hit and Evasion are named on the Terms page, in terms.params 8-9.
             [exParams[0], exParams[1]] = globalThis.rrHitEvasionNames(['Hit Rate', 'Evasion Rate'], tt);
-            return `${exParams[trait.dataId] || tt('Ex-Parameter')} +${Math.round(trait.value * 100)}%`;
+            return `${exParams[trait.dataId] || tt('Ex-Parameter')} +${Math.round(trait.value * 10000) / 100}%`;
         } else if (trait.code === 23) { // Sp-Parameter
             const spParams = ['Target Rate', 'Guard Effect', 'Recovery Effect', 'Pharmacology', 'MP Cost Rate', 'TP Charge Rate', 'Physical Damage', 'Magical Damage', 'Floor Damage', 'Experience'];
-            return `${tt(spParams[trait.dataId] || 'SpParam')} ${Math.round(trait.value * 100)}%`;
+            return `${tt(spParams[trait.dataId] || 'SpParam')} ${Math.round(trait.value * 10000) / 100}%`;
         } else if (trait.code === 11) { // Element Rate
             const elements = this.databaseManager.getSystem()?.elements || [];
             const elementName = elements[trait.dataId] || `${tt('Element')} ${trait.dataId}`;
-            return `${elementName} ${Math.round(trait.value * 100)}%`;
+            return `${elementName} ${Math.round(trait.value * 10000) / 100}%`;
         } else if (trait.code === 12) { // Debuff Rate
             const params = globalThis.rrParamNames(tt);
-            return `${params[trait.dataId] || tt('Param')} ${tt('Debuff')} ${Math.round(trait.value * 100)}%`;
+            return `${params[trait.dataId] || tt('Param')} ${tt('Debuff')} ${Math.round(trait.value * 10000) / 100}%`;
         } else if (trait.code === 15) { // Buff Rate
             const params = globalThis.rrParamNames(tt);
-            return `${params[trait.dataId] || tt('Param')} ${tt('Buff')} ${Math.round(trait.value * 100)}%`;
+            return `${params[trait.dataId] || tt('Param')} ${tt('Buff')} ${Math.round(trait.value * 10000) / 100}%`;
         } else if (trait.code === 13) { // State Rate
             const state = this.databaseManager.getState(trait.dataId);
             const stateName = state ? state.name : `${tt('State')} ${trait.dataId}`;
-            return `${stateName} ${Math.round(trait.value * 100)}%`;
+            return `${stateName} ${Math.round(trait.value * 10000) / 100}%`;
         } else if (trait.code === 14) { // State Resist
             const state = this.databaseManager.getState(trait.dataId);
             const stateName = state ? state.name : `${tt('State')} ${trait.dataId}`;
@@ -70,7 +70,7 @@ class DatabaseCommonUI {
         } else if (trait.code === 32) { // Attack State
             const state = this.databaseManager.getState(trait.dataId);
             const stateName = state ? state.name : `${tt('State')} ${trait.dataId}`;
-            return `${stateName} ${Math.round(trait.value * 100)}% ${tt('chance')}`;
+            return `${stateName} ${Math.round(trait.value * 10000) / 100}% ${tt('chance')}`;
         } else if (trait.code === 33) { // Attack Speed
             return `${tt('Attack Speed')} ${trait.value >= 0 ? '+' : ''}${trait.value}`;
         } else if (trait.code === 34) { // Attack Times
@@ -112,7 +112,7 @@ class DatabaseCommonUI {
             const name = String(layout?.name || '').replace(/\\[iI]\[\d+\]\s*/g, '').trim();
             return name || `${tt('Slot Layout')} ${trait.dataId - 1}`;
         } else if (trait.code === 61) { // Action Times
-            return `${tt('Action Times +')}${Math.round(trait.value * 100)}%`;
+            return `${tt('Action Times +')}${Math.round(trait.value * 10000) / 100}%`;
         } else if (trait.code === 62) { // Special Flag
             const flags = ['Auto Battle', 'Guard', 'Substitute', 'Preserve TP'];
             return flags[trait.dataId] ? tt(flags[trait.dataId]) : `${tt('Special Flag')} ${trait.dataId}`;

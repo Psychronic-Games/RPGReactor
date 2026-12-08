@@ -236,7 +236,7 @@ test('describe-model says what the model is and writes nothing', t => {
     assert.deepEqual(told.pieces.list.map(piece => [piece.number, piece.triangles, piece.runs]), [[0, 12, [[0, 12]]], [1, 96, [[12, 96]]], [2, 12, [[108, 12]]], [3, 12, [[120, 12]]]]);
     assert.deepEqual(snapshot(project), before);
     // What it refuses, and how it is asked.
-    assert.deepEqual([run('describe-model', [project, 'Vehicles/none']).status, run('describe-model', [project, 'Vehicles/none']).stdout], [1, 'refused: 3d/Vehicles/none/source/none.glb is missing.\n']);
+    assert.deepEqual([run('describe-model', [project, 'Vehicles/none']).status, run('describe-model', [project, 'Vehicles/none']).stdout], [1, 'refused: 3d/Vehicles/none/none.glb is missing.\n']);
     assert.equal(run('describe-model', [project, 'Vehicles/bike', '--pieces', '7']).status, 1, 'a mesh the model does not have');
     assert.equal(run('describe-model', [project, 'Vehicles/bike', '--kind', 'unicycle']).status, 1);
     assert.equal(run('describe-model', [project]).status, 2);
@@ -693,11 +693,11 @@ test('a model file under another name, a sound stored encrypted, a list that is 
     const out = run('make-vehicle', [project, '--name', 'Elsewhere', '--kind', 'motorcycle', '--model', '../outside', '--size', '3']);
     assert.deepEqual([out.status, out.stdout], [1, 'refused: ../outside is not a model of this project: a model is a folder under 3d/.\nnothing written\n']);
     assert.equal(run('carve-part', [project, '../outside', '--name', 'Part', '--box', '-9,9,-9,9,-9,9']).status, 1);
-    assert.equal(run('describe-model', [project, '../outside']).stdout, 'refused: 3d/../outside/source/outside.glb is missing.\n');
+    assert.equal(run('describe-model', [project, '../outside']).stdout, 'refused: 3d/../outside/outside.glb is missing.\n');
     assert.deepEqual(snapshot(project), kept);
     const typesBefore = fs.readFileSync(path.join(project, 'data/ReactorVehicles.json'), 'utf8');
     fs.writeFileSync(path.join(project, 'data/ReactorVehicles.json'), JSON.stringify([null, { id: 1, name: 'Elsewhere', kind: 'motorcycle', model: { name: '../outside', size: 3 } }]));
-    assert.match(run('validate-vehicles', [project]).stdout, /^FIX {2}Elsewhere: the model file 3d\/\.\.\/outside\/source\/outside\.glb is missing\.$/m);
+    assert.match(run('validate-vehicles', [project]).stdout, /^FIX {2}Elsewhere: the model file 3d\/\.\.\/outside\/outside\.glb is missing\.$/m);
     fs.writeFileSync(path.join(project, 'data/ReactorVehicles.json'), typesBefore);
     // A kind every object answers to: the validator still reports, with no error of its own.
     for (const kind of ['constructor', '__proto__']) {
@@ -998,7 +998,7 @@ test('each tool refuses with exit 1 and writes nothing on a bad argument and on 
         assert.deepEqual(snapshot(project), before, `${name} ${args.join(' ')} wrote nothing`);
     };
     refuses('make-vehicle', ['--name', 'Unicycle', '--kind', 'unicycle', '--model', 'Vehicles/bike'], /^refused: unicycle is not a kind of vehicle\. The kinds are motorcycle, tank, /m);
-    refuses('make-vehicle', ['--name', 'Ghost', '--kind', 'motorcycle', '--model', 'Vehicles/ghost'], /^refused: Ghost: the model file 3d\/Vehicles\/ghost\/source\/ghost\.glb is missing\.$/m);
+    refuses('make-vehicle', ['--name', 'Ghost', '--kind', 'motorcycle', '--model', 'Vehicles/ghost'], /^refused: Ghost: the model file 3d\/Vehicles\/ghost\/ghost\.glb is missing\.$/m);
     refuses('make-vehicle', ['--name', 'Fitted', '--kind', 'motorcycle', '--model', 'Vehicles/bike', '--fit'], /^refused: --fit has nobody to fit to: no starting party member has a 3D body\. Pass --size\.$/m);
     refuses('place-vehicle', ['1', '--vehicle', '9', '--at', '40,40'], /^refused: vehicle type 9 is not in the Database\.$/m);
     refuses('place-vehicle', ['1', '--vehicle', '1', '--at', '999,3'], /^refused \(999, 3\): Off the map\.$/m);
@@ -1164,7 +1164,7 @@ test('the five tools run from a packaged editor\'s layout: the runtime inside th
 // The Demo's own motorcycle.
 
 test('describe-model on the Demo\'s Ninja prints front -x and two wheels', { skip: !modelSide && 'Reactor3D.Vehicles is not loaded' }, t => {
-    const glb = path.join(repoRoot, 'template', 'Demo', '3d', 'Vehicles', 'kawashaki_ninja_h2', 'source', 'kawashaki_ninja_h2.glb');
+    const glb = path.join(repoRoot, 'template', 'Demo', '3d', 'Vehicles', 'kawashaki_ninja_h2', 'kawashaki_ninja_h2.glb');
     if (!fs.existsSync(glb)) return t.skip('the Demo\'s motorcycle model is not on disk');
     // Alone in a project: no block, no front mark on any map. The finder has only the model to look at.
     const project = projectIn(temp(t, 'rr-vehicle-ninja-'));

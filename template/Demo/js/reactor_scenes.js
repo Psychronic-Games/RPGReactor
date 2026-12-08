@@ -3313,7 +3313,8 @@ Scene_Battle.prototype.needsSlowFadeOut = function() {
 };
 
 Scene_Battle.prototype.updateLogWindowVisibility = function() {
-    this._logWindow.visible = !this._helpWindow.visible;
+    // A sequence's Battle Log: Hide step keeps it hidden until the sequence is over (`_rrLogHidden`).
+    this._logWindow.visible = !this._helpWindow.visible && !this._rrLogHidden;
 };
 
 Scene_Battle.prototype.updateStatusWindowVisibility = function() {

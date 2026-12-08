@@ -1204,7 +1204,7 @@ test('the battle words are a group of their own on Terms, each word\'s English a
     }
     // The page draws the panel under Commands and wires its fields.
     const source = read('src/DatabaseEditorUI.js');
-    assert.match(source, /rr-terms-fields-four">\$\{renderArrayFields\('commands', arrays\.commands\)\}<\/div>\s*<\/section>\s*\$\{this\.battleWordsPanel\(system\)\}/);
+    assert.match(source, /rr-terms-fields-four">\$\{commandNotes\}\$\{renderArrayFields\('commands', arrays\.commands\)\}<\/div>\s*<\/section>\s*\$\{this\.battleWordsPanel\(system\)\}/);
     assert.match(source, /this\.wireBattleWords\(detailEl, system\);/);
 });
 

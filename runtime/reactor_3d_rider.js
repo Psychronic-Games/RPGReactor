@@ -1519,9 +1519,11 @@
         const Scene = R.MapScene, proto = Scene && Scene.prototype;
         if (!proto || typeof proto.syncCharacterModels !== "function" || proto.syncCharacterModels.__reactorRider) return false;
         const sync = proto.syncCharacterModels;
+        // Seated riders' clothing steps after this pass (ClothChains.afterRider), from where it seats them.
+        if (R.ClothChains && !R.ClothChains.afterRider) R.ClothChains.afterRider = [];
         proto.syncCharacterModels = function() {
             const result = sync.apply(this, arguments);
-            Rider.pass(this);
+            try { Rider.pass(this); } finally { if (R.ClothChains) R.ClothChains.stepAfterRider(); }
             return result;
         };
         proto.syncCharacterModels.__reactorRider = true;

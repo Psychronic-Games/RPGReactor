@@ -1389,9 +1389,11 @@ class EventPageEditor {
         if (!project || !project.path) return;
         const path = require('path');
         const fs = require('fs');
-        const file = (model.file || model.name) + (model.ext || '.glb');
-        const next = path.join(project.path, '3d', model.name, 'source', file);
-        const filePath = fs.existsSync(next) ? next : path.join(project.path, '3d', 'source', file);
+        // The file the page names, else its folder's own model (a model made again under another file name).
+        const found = typeof ModelGraphicPicker !== 'undefined' && ModelGraphicPicker.resolveModelFile
+            ? ModelGraphicPicker.resolveModelFile(project.path, model) : null;
+        const filePath = found ? found.filePath : path.join(project.path, '3d', model.name, (model.file || model.name) + (model.ext || '.glb'));
+        const modelExt = found ? found.ext : (model.ext || '.glb');
         if (!fs.existsSync(filePath)) return;
         try {
             const data = fs.readFileSync(filePath);
@@ -1402,11 +1404,11 @@ class EventPageEditor {
             const texture = model.texture
                 || (typeof ModelGraphicPicker !== 'undefined' && ModelGraphicPicker.colorTextureIn
                     ? ModelGraphicPicker.colorTextureIn(
-                        path.join(project.path, '3d', model.name, 'textures'))
+                        path.join(project.path, '3d', model.name))
                     : '');
             const template = Reactor3D.readModelAsync
-                ? await Reactor3D.readModelAsync(buffer, model.ext || '.glb', baseUrl, texture)
-                : Reactor3D.readModel(buffer, model.ext || '.glb', baseUrl, texture);
+                ? await Reactor3D.readModelAsync(buffer, modelExt, baseUrl, texture)
+                : Reactor3D.readModel(buffer, modelExt, baseUrl, texture);
             if (gen !== this._modelPreviewGen || !canvas.isConnected) return;
             const mesh = Reactor3D.cloneModelTemplate
                 ? Reactor3D.cloneModelTemplate(template)

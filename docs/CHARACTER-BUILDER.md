@@ -237,7 +237,7 @@ Pull-ups hold fixed overhead grip points: place a bar in the scene to match.
 
 | File | Contents |
 | --- | --- |
-| `source/<name>.glb` | The model, skinned on a humanoid skeleton with Mixamo-style bone names (a tail adds `Tail` to `Tail5`). Its textures are embedded (`skin.png`, `eyes.png`, `outfit.png`, `hair.png`, `lashes.png`, `brows.png`, and `bodyhair.png` and `areola.png` when used), with shading baked into vertex colors and the motion clips. |
+| `<name>.glb` | The model, skinned on a humanoid skeleton with Mixamo-style bone names (a tail adds `Tail` to `Tail5`). Its textures are embedded (`skin.png`, `eyes.png`, `outfit.png`, `hair.png`, `lashes.png`, `brows.png`, and `bodyhair.png` and `areola.png` when used), with shading baked into vertex colors and the motion clips. |
 | `character.json` | The settings, which **Open** loads. |
 | `thumbnail.png` | The picture **Open** shows. |
 | `model.json` | A humanoid's rig and motion assignments, a creature's quadruped rig, or a Slimefolk's wet surface. A humanoid also gets `model.rig.bin`. Other settings you made on the 3D Models page are kept. |

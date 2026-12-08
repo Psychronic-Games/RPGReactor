@@ -55,3 +55,29 @@ test('stopping a Database light effect restores inspection brightness without re
     assert.ok(Array.from(f.shared.rrAmbient.value).every(v => Math.abs(v - 0.02) < 1e-7));
     assert.equal(f.shared.rrLightCount.value, 7);
 });
+
+test('the scene\'s shared uniform block finds the inspection light already in place, and steps aside for it (owner, 2026-12-05: the Database wore the map\'s room light)', t => {
+    const f = fixture(t);
+    // As the game's block does: a value the material does not hold yet is read from the scene's shared buffer.
+    const fromScene = [];
+    global.Reactor3D.SceneUniformBlock = {
+        apply(material, shader) {
+            for (const name of ['rrAmbient', 'rrLightCount', 'rrKeyColor']) {
+                if (shader.uniforms[name]) continue;
+                shader.uniforms[name] = { value: 'scene' };
+                fromScene.push(name);
+            }
+            return true;
+        }
+    };
+    const material = { __reactorLit: true, customProgramCacheKey() { return 'lit'; },
+        onBeforeCompile(shader) { shader.uniforms = {}; Reactor3D.SceneUniformBlock.apply(this, shader); } };
+    const object = { traverse(fn) { fn({ isMesh: true, userData: {}, material }); } };
+    const own = Preview.isolateLighting(object), shader = {};
+    material.onBeforeCompile(shader);
+    assert.deepEqual(fromScene, [], 'nothing is read from the map\'s lights');
+    assert.equal(shader.uniforms.rrAmbient, own.rrAmbient);
+    assert.equal(shader.uniforms.rrLightCount.value, 0);
+    assert.equal(typeof Reactor3D.SceneUniformBlock.apply, 'function');
+    assert.ok(!Reactor3D.SceneUniformBlock.apply.toString().includes('binding'), 'the block is itself again after the compile');
+});

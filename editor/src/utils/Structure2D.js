@@ -10,7 +10,8 @@
  *   plan.passage    { "x,y": "X" | "O" | "*" }: blocked, open, or open with the cell's art over the characters
  *   plan.surfaces   media surfaces on the plot, as a 2D map holds them
  *   plan.baked      what the last save drew: { below, over, cells: { "x,y": 1 | 2 } } (picture names in
- *                   img/parallaxes, without extension; 1 open, 2 blocked)
+ *                   img/parallaxes, without extension; 1 open, 2 blocked), and `flags: { "x,y": bits }` where a
+ *                   tile is a ladder, bush, counter or damage floor (tileFlags)
  */
 (function(root) {
     'use strict';
@@ -39,6 +40,8 @@
     /** A placed cell's value for a mark or a tile's flags (1 open, 2 blocked, 16 + sides). */
     const cellValue = bits => bits === 0 ? 1 : bits === 15 ? 2 : 16 + bits;
     const isCellValue = value => value === 1 || value === 2 || (value > 16 && value < 31);
+    // What a tile is besides passable: ladder, bush, counter, damage floor (RPG Maker's flag bits).
+    const TILE_FLAGS = 0x20 | 0x40 | 0x80 | 0x100;
     // Baked at 48 px a tile into two pictures: 64 tiles is 3072 px a side (about 38 MB a picture while it is drawn).
     const SIZE_MIN = 1, SIZE_MAX = 64;
     const PICTURE_FOLDER = 'structures';
@@ -101,6 +104,15 @@
             }
             const name = value => (typeof value === 'string' && /^[\w .()-]+(\/[\w .()-]+)*$/.test(value) && !value.includes('..') ? value : '');
             plan.baked = { below: name(baked.below), over: name(baked.over), cells };
+            // A bake from before the flags were kept has none: left out, so it can be told from one with none to keep.
+            if (plain(baked.flags)) {
+                const flags = {};
+                for (const [cell, value] of Object.entries(baked.flags)) {
+                    const at = cellOf(cell), bits = Number(value) & TILE_FLAGS;
+                    if (at && bits) flags[key(at[0], at[1])] = bits;
+                }
+                plan.baked.flags = flags;
+            }
         } else delete plan.baked;
         return plan;
     }
@@ -118,6 +130,7 @@
         if (Object.keys(plan.passage).length) fields.passage = Object.assign({}, plan.passage);
         if (plan.surfaces.length) fields.surfaces = plan.surfaces.map(row => Object.assign({}, row));
         if (plan.baked) fields.baked = { below: plan.baked.below, over: plan.baked.over, cells: Object.assign({}, plan.baked.cells) };
+        if (plan.baked && plan.baked.flags) fields.baked.flags = Object.assign({}, plan.baked.flags);
         return fields;
     }
 
@@ -188,6 +201,26 @@
         return out;
     }
 
+    /**
+     * What each cell's tiles are besides passable ({ "x,y": bits }, cells with none left out): ladder 0x20, bush 0x40,
+     * counter 0x80, damage floor 0x100, as Game_Map.checkLayeredTilesFlags reads them from a map's own tiles: any
+     * tile of the cell, on any tile layer, by its own tileset's flags. A mark changes who may walk there, not this.
+     */
+    function tileFlags(plan, flagsOf) {
+        const [W, H] = plan.size, out = {};
+        for (const layer of plan.layers) {
+            if (layer.kind !== 'tiles') continue;
+            const flags = flagsOf ? flagsOf(layer.tilesetId) : null;
+            if (!flags) continue;
+            for (let z = 0; z < 4; z++) for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+                const tileId = layer.tiles[z * W * H + y * W + x];
+                const bits = tileId ? (Number(flags[tileId]) || 0) & TILE_FLAGS : 0;
+                if (bits) out[key(x, y)] = (out[key(x, y)] || 0) | bits;
+            }
+        }
+        return out;
+    }
+
     /** The picture names a bake writes, for the structure's file name and a hash of what each shows. */
     function pictureNames(file, belowHash, overHash) {
         const stem = String(file || 'Structure').replace(/\.json$/i, '').replace(/[^\w .()-]+/g, '-').slice(0, 40) || 'Structure';
@@ -218,6 +251,20 @@
         return true;
     }
 
+    /**
+     * The placed structures of these files taken off the map's list: a structure deleted in the Database stands
+     * nowhere. Answers how many went; `apply` then takes what they put on the map.
+     */
+    function forget(mapData, files) {
+        const list = mapData && Array.isArray(mapData.rrStructures2D) ? mapData.rrStructures2D : [];
+        const gone = new Set();
+        for (const file of files || []) { gone.add(String(file)); gone.add(String(file).replace(/\.json$/i, '')); }
+        const kept = list.filter(row => !(row && gone.has(String(row.file))));
+        if (kept.length === list.length) return 0;
+        if (kept.length) mapData.rrStructures2D = kept; else delete mapData.rrStructures2D;
+        return list.length - kept.length;
+    }
+
     /** The placed structure whose footprint covers tile x, y (the last placed, on top), given each one's plan. */
     function at(mapData, x, y, planOf) {
         const list = Array.isArray(mapData.rrStructures2D) ? mapData.rrStructures2D : [];
@@ -231,22 +278,47 @@
 
     /**
      * What the game reads, made again from the map's placed structures (in place on `mapData`): each one's two
-     * pictures as image layers lying on the map at its tile (tagged `structure2d: id`), its cells in rrPassage, its media
+     * pictures as image layers lying on the map at its tile (tagged `structure2d: id`), its cells in rrPassage, its
+     * ladders, bushes, counters and damage floors in rrTileFlags (keyed the same; `flagsOf(tilesetId)`, when given,
+     * works them out for a structure baked before they were kept), its media
      * surfaces moved there (tagged the same). What an earlier apply made is replaced; everything else on the map (its
      * own image layers and surfaces) is left as it is. A structure that is gone, or not saved with pictures yet, adds
      * nothing. Answers whether anything the game reads changed.
      */
-    function apply(mapData, planOf) {
+    function apply(mapData, planOf, flagsOf) {
         if (!mapData) return false;
-        const before = JSON.stringify([mapData.rrImageLayers || null, mapData.rrPassage || null, (mapData.reactor3d && mapData.reactor3d.mediaSurfaces) || null]);
+        const read = () => JSON.stringify([mapData.rrImageLayers || null, mapData.rrPassage || null, (mapData.reactor3d && mapData.reactor3d.mediaSurfaces) || null, mapData.rrTileFlags || null]);
+        const before = read();
         const list = (Array.isArray(mapData.rrStructures2D) ? mapData.rrStructures2D : []).filter(row => row && row.file && Array.isArray(row.at));
         const own = row => !(row && row.structure2d);
         const layers = (Array.isArray(mapData.rrImageLayers) ? mapData.rrImageLayers : []).filter(own);
         const sidecar = mapData.reactor3d;
-        const surfaces = (sidecar && Array.isArray(sidecar.mediaSurfaces) ? sidecar.mediaSurfaces : []).filter(own);
-        const passage = {};
+        const every = sidecar && Array.isArray(sidecar.mediaSurfaces) ? sidecar.mediaSurfaces : [];
+        const surfaces = every.filter(own);
+        const passage = {}, tileBits = {};
         const W = Number(mapData.width) || 0, H = Number(mapData.height) || 0;
-        let nextSurface = surfaces.reduce((most, row) => Math.max(most, Number(row && row.id) || 0), 0) + 1;
+        // A structure's surface keeps the number an earlier apply gave it (a command that names it still finds it),
+        // by the placed structure and its place among that structure's surfaces. A number is free when neither the
+        // map's own surfaces nor an event's media-surface command uses it; a new one is above them all.
+        const used = new Set(surfaces.map(row => Number(row && row.id) || 0));
+        for (const event of Array.isArray(mapData.events) ? mapData.events : []) for (const page of (event && event.pages) || []) for (const command of (page && page.list) || []) {
+            if (!command || command.code !== 357 || !Array.isArray(command.parameters) || command.parameters[0] !== 'RPGReactor') continue;
+            const id = Number(command.parameters[3] && command.parameters[3].id);
+            if (id > 0) used.add(id);
+        }
+        const given = new Map();
+        for (const row of every) {
+            if (!row || !row.structure2d) continue;
+            if (!given.has(row.structure2d)) given.set(row.structure2d, []);
+            given.get(row.structure2d).push(Number(row.id) || 0);
+        }
+        let nextSurface = Math.max(0, ...used, ...every.map(row => Number(row && row.id) || 0)) + 1;
+        const surfaceId = (placed, index) => {
+            const kept = (given.get(placed) || [])[index];
+            const id = kept > 0 && !used.has(kept) ? kept : nextSurface++;
+            used.add(id);
+            return id;
+        };
         const below = [], over = [];
         for (const row of list) {
             const plan = planOf(row.file);
@@ -260,9 +332,16 @@
                 const mx = c[0] + X, my = c[1] + Y;
                 if (mx >= 0 && my >= 0 && mx < W && my < H) passage[key(mx, my)] = value;
             }
-            for (const surface of plan.surfaces || []) {
+            // Where structures overlap, a cell is what either makes it: the game asks whether any tile there is one.
+            for (const [cell, value] of Object.entries(plan.baked.flags || (flagsOf ? tileFlags(plan, flagsOf) : {}))) {
+                const c = cellOf(cell), bits = Number(value) & TILE_FLAGS;
+                if (!c || !bits) continue;
+                const mx = c[0] + X, my = c[1] + Y;
+                if (mx >= 0 && my >= 0 && mx < W && my < H) tileBits[key(mx, my)] = (tileBits[key(mx, my)] || 0) | bits;
+            }
+            for (const [index, surface] of (plan.surfaces || []).entries()) {
                 const copy = JSON.parse(JSON.stringify(surface));
-                copy.id = nextSurface++;
+                copy.id = surfaceId(row.id, index);
                 // A map surface's x and y are tiles (MediaSurfacePreviewManager._anchor2d): moved by the placement's
                 // tile. They were moved by its pixels, 48 times too far, and a placed structure's video stood off the map.
                 if (Number.isFinite(Number(copy.x))) copy.x = Number(copy.x) + X;
@@ -275,12 +354,13 @@
         const allLayers = layers.concat(below, over);
         if (allLayers.length) mapData.rrImageLayers = allLayers; else delete mapData.rrImageLayers;
         if (Object.keys(passage).length) mapData.rrPassage = passage; else delete mapData.rrPassage;
+        if (Object.keys(tileBits).length) mapData.rrTileFlags = tileBits; else delete mapData.rrTileFlags;
         if (surfaces.length) { (mapData.reactor3d || (mapData.reactor3d = { version: 1 })).mediaSurfaces = surfaces; }
         else if (sidecar && sidecar.mediaSurfaces) delete sidecar.mediaSurfaces;
-        return JSON.stringify([mapData.rrImageLayers || null, mapData.rrPassage || null, (mapData.reactor3d && mapData.reactor3d.mediaSurfaces) || null]) !== before;
+        return read() !== before;
     }
 
-    const api = { EDGE, markBits, edgeMark, cellValue, DIMENSION, MARKS, SIZE_MIN, SIZE_MAX, PICTURE_FOLDER, is2D, emptyTiles, normalize, trim, newPlan, resize, tileCell, tileDrawn, cells, pictureNames, add, remove, at, apply, key, cellOf };
+    const api = { TILE_FLAGS, tileFlags, EDGE, markBits, edgeMark, cellValue, DIMENSION, MARKS, SIZE_MIN, SIZE_MAX, PICTURE_FOLDER, is2D, emptyTiles, normalize, trim, newPlan, resize, tileCell, tileDrawn, cells, pictureNames, add, remove, forget, at, apply, key, cellOf };
     root.RRStructure2D = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

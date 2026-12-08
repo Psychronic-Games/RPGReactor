@@ -220,10 +220,22 @@ test('the web host is spared the desktop runtime-refresh probes', () => {
 test('the web zip stays under a storefront\'s entry cap: no folder entries, no playtest leftovers, no dead icons', () => {
     const worker = fs.readFileSync(path.join(__dirname, '..', 'build-scripts', 'dist-editor-worker.js'), 'utf8');
     assert.match(worker, /createFlatZip\(webRoot, outputPath\);/, 'the web archive is written flat');
-    assert.match(worker, /execFileSync\('zip', \['-qrXD', destPath, '\.'\]/, 'zip -D: itch counted 88 folder entries against its 1000');
+    assert.match(worker, /execFileSync\('zip', \['-qXD', destPath, '-@'\]/, 'zip -D: itch counted 88 folder entries against its 1000');
+    assert.match(worker, /return files\.filter\(file => !project\(file\)\)\.concat\(files\.filter\(project\)\);/, 'the page\'s own files before the project: an Extract cut short loses project files, not css/ or libs/');
     assert.match(worker, /'--no-recursion', '-T', list\]/, 'and on Windows only the listed files');
     assert.match(worker, /if \(\/\^Test_\.\*\\\.json\$\/i\.test\(file\)\) fs\.rmSync/, 'a playtest\'s Test_ data is written afresh before each test');
     for (const name of ['icon-undo.png', 'icon-L1.png', 'icon-database.png']) {
         assert.equal(fs.existsSync(path.join(__dirname, '..', 'images', name)), false, name + ': the editor draws the SVG');
     }
+});
+
+test('a new upload is used at once by a browser that had been there: files checked with the server, dated by their commit', () => {
+    const fs = require('node:fs'), path = require('node:path');
+    const worker = fs.readFileSync(path.join(__dirname, '../src/web/service-worker.js'), 'utf8');
+    assert.match(worker, /return fetch\(request, \{ cache: 'no-cache' \}\);/, 'the server is asked first, never the old copy');
+    assert.match(worker, /if \(request\.mode === 'navigate'\) return fetch\(request\.url, \{ cache: 'no-cache'/, 'the page too');
+    assert.match(worker, /url\.pathname\.startsWith\(scope\.pathname\)\) event\.respondWith\(fresh\(event\.request\)\);/, 'and the editor\'s own files, not only the project\'s');
+    const dist = fs.readFileSync(path.join(__dirname, '../build-scripts/dist-editor-worker.js'), 'utf8');
+    assert.match(dist, /fs\.writeFileSync\(path\.join\(webRoot, '\.htaccess'\)/, 'an Apache host sends no-cache');
+    assert.match(dist, /normalizeArchiveTimestamps\(sourceDir, webPackageTime\(\)\);/, 'the web package is dated by its commit, not 2000-01-01');
 });

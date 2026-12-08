@@ -113,6 +113,18 @@
         return sidecar;
     };
 
+    /**
+     * The yaw and pitch a sun really shines at. The game (`Reactor3D.sunDirection`) reads a sun left level
+     * (pitch 0, or above) as standing SUN_ELEVATION high, and one left at yaw 0 as well as shining along
+     * SUN_BEARING: a file's 0 and 0 are those defaults, not a sun on the horizon to the south. These are the
+     * numbers that give the same sun, so a stored sun looks as it did and nothing jumps at the first nudge.
+     */
+    const SUN_ELEVATION = 50, SUN_BEARING = 70;
+    const sunAim = light => {
+        const yaw = Number(light && light.yaw) || 0, pitch = Number(light && light.pitch) || 0;
+        return { yaw: pitch < 0 || yaw !== 0 ? yaw : -SUN_BEARING, pitch: pitch < 0 ? Math.max(-90, pitch) : -SUN_ELEVATION };
+    };
+
     /** One light, every field bounded the way the runtime bounds it. */
     const normalize = (entry, fallbackId) => {
         const raw = entry && typeof entry === 'object' ? entry : {};
@@ -152,6 +164,8 @@
         // A sun that keeps its authored light whatever the map's time of day.
         if (raw.daylight === 'fixed') light.daylight = 'fixed';
         if (raw.body !== undefined) light.body = !!raw.body;
+        // A sun's aim as the game reads it (see sunAim), so the panel shows it and an edit writes it.
+        if (type === 'sun') Object.assign(light, sunAim(light));
         if (raw.compoundId && ID_PATTERN.test(String(raw.compoundId))) {
             light.compoundId = String(raw.compoundId);
             light.compoundName = String(raw.compoundName || '').slice(0, 80);
@@ -169,9 +183,21 @@
 
     const get = (mapData, id) => list(mapData).find(light => light && light.id === id) || null;
 
+    /** The number of a light still wearing the id it was made with ("light7": 7), 0 for one the author named. */
+    const serialOf = id => { const match = /^light(\d+)$/.exec(String(id || '')); return match ? Number(match[1]) : 0; };
+
+    /**
+     * A new light is numbered past the highest number ever used on the map,
+     * so it never takes a deleted light's id: event commands that named the
+     * old light, and what a saved game keeps under that id, are not handed
+     * to it. `reactor3d.lightSerial` is the highest number a removed light
+     * held; a file without it starts from the highest present.
+     */
     const freshId = mapData => {
         const taken = new Set(list(mapData).map(light => light && light.id));
-        let n = 1;
+        let n = Math.max(0, Math.floor(Number(mapData && mapData.reactor3d && mapData.reactor3d.lightSerial)) || 0);
+        for (const id of taken) n = Math.max(n, serialOf(id));
+        n++;
         while (taken.has('light' + n)) n++;
         return 'light' + n;
     };
@@ -191,7 +217,9 @@
         const lights = list(mapData);
         const at = lights.findIndex(light => light && light.id === id);
         if (at < 0) return null;
-        const light = normalize(Object.assign({}, lights[at], patch, { id }), id);
+        // A stored sun's 0 and 0 are read as its real aim before the patch lands, so a patch that sets one of them to 0 means 0.
+        const stored = lights[at], aim = stored.type === 'sun' ? sunAim(stored) : null;
+        const light = normalize(Object.assign({}, stored, aim, patch, { id }), id);
         lights[at] = light;
         return light;
     };
@@ -209,8 +237,42 @@
         if (at < 0) return null;
         if (next === id) return lights[at];
         if (lights.some(light => light && light.id === next)) return null;
+        // The old id's number is not handed to the next new light.
+        retire(mapData, id);
         lights[at] = normalize(Object.assign({}, lights[at], { id: next }), next);
         return lights[at];
+    };
+
+    /** A light's number, once the light is gone or renamed, stays used (see freshId). */
+    const retire = (mapData, id) => {
+        const sidecar = mapData && mapData.reactor3d, n = serialOf(id);
+        if (sidecar && n > (Number(sidecar.lightSerial) || 0)) sidecar.lightSerial = n;
+    };
+
+    /** The event commands that name a light by id: Switch Light and Transform Light (plugin command 357, "RPGReactor"). */
+    const LIGHT_COMMANDS = ['LightSwitch', 'TransformLight'];
+
+    /**
+     * After a rename: the open map's event commands that named the light by
+     * its old id name the new one. A "#tag" target is a tag, not an id, and
+     * is left. Returns how many commands changed.
+     */
+    const renameInCommands = (mapData, id, nextId) => {
+        const from = String(id || ''), to = String(nextId || '');
+        let changed = 0;
+        if (!from || !to || from === to) return changed;
+        for (const event of (mapData && Array.isArray(mapData.events) ? mapData.events : [])) {
+            for (const page of (event && Array.isArray(event.pages) ? event.pages : [])) {
+                for (const command of (page && Array.isArray(page.list) ? page.list : [])) {
+                    const p = command && command.code === 357 ? command.parameters : null;
+                    if (!Array.isArray(p) || p[0] !== 'RPGReactor' || LIGHT_COMMANDS.indexOf(p[1]) < 0) continue;
+                    if (!p[3] || typeof p[3] !== 'object' || String(p[3].target || '').trim() !== from) continue;
+                    p[3].target = to;
+                    changed++;
+                }
+            }
+        }
+        return changed;
     };
 
     /** Every tag in use on the map, each once, sorted. */
@@ -225,6 +287,7 @@
         if (!sidecar || !Array.isArray(sidecar.lights)) return false;
         const at = sidecar.lights.findIndex(light => light && light.id === id);
         if (at < 0) return false;
+        retire(mapData, id);
         sidecar.lights.splice(at, 1);
         // An empty array would keep the sidecar file alive for nothing.
         if (!sidecar.lights.length) delete sidecar.lights;
@@ -413,11 +476,13 @@
         presetLook,
         presetTemplate,
         normalize,
+        sunAim,
         list,
         get,
         add,
         update,
         rename,
+        renameInCommands,
         tags,
         remove,
         duplicate,

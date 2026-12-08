@@ -447,3 +447,34 @@ test('the party\'s materials go with its models: the scene they were listed in c
     R.listModelMaterial(pass, party[0]);
     assert.equal(pass._materials.length, 3);
 });
+
+test('a map left up or down through a level takes the worlds past its borders with it: still, they are told (N.reseat)', () => {
+    // (Owner, 2026-12-06: flown up from the Lake into the Sky, the Pass and the Hills stood far off at the Sky's height,
+    // over the clouds. The Lake's scene went into the level group 231 lower; its neighbors, stilled, stayed where they were.)
+    const s = streamWorld(LINE, 3);
+    s.w.$gamePlayer._realX = 200; s.w.$gamePlayer._realY = 200;
+    s.run(40);
+    const T = s.w.THREE, bodies = s.live.scene._neighborBodies;
+    assert.ok(bodies && bodies.west && bodies.east, 'the worlds both sides stand');
+    for (const body of Object.values(bodies)) s.N.still(body, true);
+    const heightOf = body => { body.scene._scene.updateWorldMatrix(true, false); return new T.Vector3().setFromMatrixPosition(body.scene._scene.matrixWorld).y; };
+    const drop = (tell) => {
+        const host = new T.Scene(), level = new T.Group();
+        level.position.set(60, -231, 60);
+        level.add(s.live.scene._scene); host.add(level);
+        if (tell) s.N.reseat(s.live.scene, { x: -60, z: -60 });
+        level.updateMatrixWorld(true);
+        const heights = Object.values(bodies).map(body => body.group.matrixWorld.elements[13]);
+        level.remove(s.live.scene._scene);
+        s.live.scene._scene.updateMatrixWorld(true);
+        return heights;
+    };
+    assert.deepEqual(drop(false), [0, 0], 'not told, they stay where the map stood');
+    assert.deepEqual(drop(true), [-231, -231], 'told, they go down with it');
+    assert.ok(Number.isFinite(heightOf(bodies.west)));
+    // Levels.adopt tells both: the map left, as it goes into its level group, and the map entered, as it comes out of its own.
+    const source = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', '..', 'runtime', 'reactor_3d_surround.js'), 'utf8');
+    const adopt = source.slice(source.indexOf('L.adopt = function'), source.indexOf('L.sky = function'));
+    assert.match(adopt, /N\.reseat\(scene, ZERO\);\s*scene\._scene\.updateMatrixWorld\(true\);/);
+    assert.match(adopt, /N\.reseat\(old\.scene, at\);\s*group\.updateMatrixWorld\(true\);/);
+});

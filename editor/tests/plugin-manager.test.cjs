@@ -528,3 +528,19 @@ test('Plugin Manager edits count as unsaved until Save Changes, so closing asks 
         fs.rmSync(tempRoot, { recursive: true, force: true });
     }
 });
+
+test('a plugin added to the list gets every parameter it declares, "" where it has no default, as RPG Maker MZ writes them (audit 2026-12-06)', () => {
+    const PluginManager = loadBrowserClass(path.join(repoRoot, 'src', 'PluginManager.js'), 'PluginManager');
+    const manager = Object.create(PluginManager.prototype);
+    const params = manager.parsePluginParameters(`/*:
+@param Words
+@type string[]
+@param Count
+@type number
+@default 4
+@command Go
+@arg Target
+@default 1
+*/`);
+    assert.deepEqual({ ...params }, { Words: '', Count: '4' }, 'a command\'s arguments are not parameters');
+});

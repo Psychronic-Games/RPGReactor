@@ -1316,6 +1316,19 @@ class MapEditor3D {
         const projectPath = this.projectPath();
         if (!projectPath) return;
 
+        // The Database holds the tilesets' 3D data in memory while it is edited (its Tilesets page writes
+        // the file on OK and Apply only): the open map draws from that copy, so it follows each edit there,
+        // and a Cancel or an undo, without waiting for the file.
+        const manager = typeof window !== 'undefined' ? window.reactor?.databaseManager : null;
+        const held = manager && manager.projectPath === projectPath ? manager.data?.tileset3d : null;
+        if (held && typeof held === 'object') {
+            try {
+                Reactor3D.setClassification(JSON.parse(JSON.stringify(held)));
+                return;
+            } catch (error) {
+                console.warn('The tilesets\' 3D data in memory could not be read; the file is used.', error);
+            }
+        }
         const filePath = this.path.join(projectPath, 'data', Reactor3D.CLASSIFICATION_FILE);
         if (!this.fs.existsSync(filePath)) {
             Reactor3D.setClassification(null);
@@ -2133,8 +2146,10 @@ class MapEditor3D {
      * changes when the tileset's flags, the room's floor or the map's image
      * layers do. A picture at the characters' depth shuts the tiles it is
      * solid on, as it does on the flat map. A cell the map marks itself
-     * (`rrPassage`, a placed 2D structure: 1 open, 2 blocked) is that before
-     * anything else, as the game's Game_Map.isPassable reads it.
+     * (`rrPassage`, a placed 2D structure: 1 open, 2 blocked, 17 to 30 blocked
+     * on the sides whose bits follow 16) is that before anything else, as the
+     * game's Game_Map.isPassable reads it; a turned tile (`rrTileFlips`)
+     * blocks the sides its picture shows blocked.
      */
     passageTiles(mapData) {
         if (!mapData || typeof TilemapManager === 'undefined' || !TilemapManager.tilePassage) return null;
@@ -2147,14 +2162,16 @@ class MapEditor3D {
         const imageSolid = (typeof window !== 'undefined' && window.reactor?.mapImageLayersManager?.solidTest?.(mapData)) || null;
         const layers = imageSolid ? JSON.stringify(mapData.rrImageLayers) : '';
         const marked = mapData.rrPassage && typeof mapData.rrPassage === 'object' ? mapData.rrPassage : null;
+        const flips = mapData.rrTileFlips && typeof mapData.rrTileFlips === 'object' ? mapData.rrTileFlips : null;
         return {
-            signature: `${mapData.tilesetId}|${roomFloor ? 1 : 0}|${hash}|${layers}|${marked ? JSON.stringify(marked) : ''}`,
+            signature: `${mapData.tilesetId}|${roomFloor ? 1 : 0}|${hash}|${layers}|${marked ? JSON.stringify(marked) : ''}|${flips ? JSON.stringify(flips) : ''}`,
             read: (x, y) => {
                 const mark = marked ? Number(marked[`${x},${y}`]) : 0;
                 if (mark === 1) return 0;
                 if (mark === 2) return 0x0f;
+                if (mark > 16 && mark < 31) return mark - 16;
                 return imageSolid && imageSolid(x, y) ? 0x0f
-                    : TilemapManager.tilePassage(mapData.data, mapData.width, mapData.height, flags, x, y, roomFloor).blocked;
+                    : TilemapManager.tilePassage(mapData.data, mapData.width, mapData.height, flags, x, y, roomFloor, flips).blocked;
             }
         };
     }
@@ -3302,7 +3319,18 @@ class MapEditor3D {
             const spec = Reactor3D.normalizeModelSpec(ModelPropsManager.specOf(prop));
             if (!spec) continue;
             RREventPreviewModels.templateFor(project, spec, this).then(template => {
-                if (!template || !this.rebuildIsCurrent(request) || this.propGroup !== group) return;
+                if (!this.rebuildIsCurrent(request) || this.propGroup !== group) return;
+                // Its model did not load (the file is gone or unreadable): a plain box stands for it, so it can
+                // still be seen, picked and deleted. With nothing drawn it stayed on the map with no way to it.
+                if (!template) {
+                    const marker = this.missingPropMarker(prop);
+                    this.poseProp(marker, prop, mapData);
+                    group.add(marker);
+                    marker.userData.pickBox = new THREE.Box3().setFromObject(marker);
+                    this.requestRender();
+                    if (this.selectedPropId === prop.id) this.selectProp(prop.id);
+                    return;
+                }
                 const object = RREventPreviewModels.instance(template, spec, prop.direction);
                 object.userData.propId = prop.id;
                 object.userData.propIdentity = MapEditor3D.propIdentity(prop);
@@ -3324,6 +3352,23 @@ class MapEditor3D {
                 if (this.selectedPropId === prop.id) this.selectProp(prop.id);
             });
         }
+    }
+
+    /**
+     * What stands for a placed model whose file did not load: a see-through box with its edges drawn, one tile
+     * a side before the prop's size and scale (poseProp), standing on the ground. It carries the prop's id as a
+     * loaded model does, so the Models tool picks, moves and deletes it; the flat view's outline in the same colour.
+     */
+    missingPropMarker(prop) {
+        const box = new THREE.BoxGeometry(1, 1, 1);
+        box.translate(0, 0.5, 0);
+        const marker = new THREE.Mesh(box, new THREE.MeshBasicMaterial({ color: 0x2fbfb0, transparent: true, opacity: 0.25, depthWrite: false }));
+        marker.add(new THREE.LineSegments(new THREE.EdgesGeometry(box), new THREE.LineBasicMaterial({ color: 0x2fbfb0 })));
+        marker.name = 'model-prop-missing';
+        marker.userData.missingModel = true;
+        marker.userData.propIdentity = MapEditor3D.propIdentity(prop);
+        marker.traverse(node => { node.userData.propId = prop.id; });
+        return marker;
     }
 
     placeProp(object, prop, mapData = this.currentMap()) {
@@ -4091,8 +4136,12 @@ class MapEditor3D {
         return false;
     }
 
-    /** Where the pointer meets the map, in tiles (fractional), or null off the map. */
-    groundPointAt(clientX, clientY) {
+    /**
+     * Where the pointer meets the map, in tiles (fractional), or null off the map. `south` is how far south of
+     * its position the thing being placed stands: half a tile for what sits in a tile's middle, a whole tile
+     * for a light (the world stands it at x + 0.5, y + 1), so it lands where the pointer is.
+     */
+    groundPointAt(clientX, clientY, south = 0.5) {
         const mapData = this.currentMap();
         if (!this.mapScene || !this.camera || !this.canvas || !mapData) return null;
         const rect = this.canvas.getBoundingClientRect();
@@ -4110,7 +4159,7 @@ class MapEditor3D {
         }
         if (!point) return null;
         const x = Math.max(0, Math.min(mapData.width - 1, point.x - 0.5));
-        const y = Math.max(0, Math.min(mapData.height - 1, point.z - 0.5));
+        const y = Math.max(0, Math.min(mapData.height - 1, point.z - south));
         return { x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100 };
     }
 
@@ -4935,14 +4984,16 @@ class MapEditor3D {
         const mesh = this.selected;
         if (mesh && mesh.userData?.event) {
             const z = Reactor3D.eventZAt ? Reactor3D.eventZAt(mapData, mesh.userData.event.id) : 0;
-            if (z > 0.25) at = { x: mesh.userData.event.x, y: mesh.userData.event.y, z };
+            if (z > 0.25) at = { x: mesh.userData.event.x, y: mesh.userData.event.y, z, gx: mesh.userData.event.x + 0.5, gy: mesh.userData.event.y + 0.5 };
         }
         if (!at && this.selectedPropId) {
             const prop = this.propsManager()?.prop(this.selectedPropId);
-            if (prop && prop.z > 0.25) at = { x: Math.round(prop.x), y: Math.round(prop.y), z: prop.z };
+            if (prop && prop.z > 0.25) at = { x: Math.round(prop.x), y: Math.round(prop.y), z: prop.z, gx: prop.x + 0.5, gy: prop.y + 0.5 };
         }
         if (!at) return;
-        const ground = Reactor3D.elevationAt(mapData, at.x, at.y);
+        // From the ground the event or model is stood on (placeEvent, placeProp: sculpted land and floors
+        // count), not the tile's painted height alone, or the grid hung under or over what it is drawn for.
+        const ground = Reactor3D.groundHeightAt ? Reactor3D.groundHeightAt(mapData, at.gx, at.gy) : Reactor3D.elevationAt(mapData, at.x, at.y);
         const level = ground + at.z + 0.02;
         const points = [];
         const R = 6;
@@ -5562,6 +5613,9 @@ class MapEditor3D {
             const cube = this.eventAt(event.clientX, event.clientY);
             if (cube) {
                 const picked = this.select(cube);
+                // A Database vehicle's stand-in is no event: the event menu's Copy and Delete would act on a
+                // made-up one. Its right-click opens its Database entry, as in the 2D view and the events list.
+                if (picked?._rrDatabaseVehicle) { if (typeof EventManager !== 'undefined') EventManager.openVehicle(picked); return; }
                 if (picked && typeof this.onEventContextMenu === 'function') {
                     this.onEventContextMenu(picked, event.clientX, event.clientY);
                 }

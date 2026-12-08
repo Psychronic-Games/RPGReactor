@@ -169,7 +169,7 @@ class EventCommandPicker {
                                 title: 'Scene Control',
                                 commands: [
                                     { name: 'Battle Processing', code: 301 },
-                                    { name: 'Start Battle on Map', code: 357, reactor: 'StartMapBattle' },
+                                    { name: 'Start Battle on Map', code: 357, reactor: 'StartMapBattle', feature: 'mapBattles' },
                                     { name: 'Shop Processing', code: 302 },
                                     { name: 'Name Input Processing', code: 303 },
                                     { name: 'Open Menu Screen', code: 351 },
@@ -272,10 +272,10 @@ class EventCommandPicker {
                                 title: 'Game Flow',
                                 commands: [
                                     { name: 'Scoped Wait', code: 357, reactor: 'ScopedWait' },
-                                    { name: 'Quest', code: 357, reactor: 'QuestSet' },
-                                    { name: 'Quest Objective', code: 357, reactor: 'QuestObjective' },
-                                    { name: 'Quest Reward', code: 357, reactor: 'QuestReward' },
-                                    { name: 'Open Quest Log', code: 357, reactor: 'OpenQuestLog' },
+                                    { name: 'Quest', code: 357, reactor: 'QuestSet', feature: 'quests' },
+                                    { name: 'Quest Objective', code: 357, reactor: 'QuestObjective', feature: 'quests' },
+                                    { name: 'Quest Reward', code: 357, reactor: 'QuestReward', feature: 'quests' },
+                                    { name: 'Open Quest Log', code: 357, reactor: 'OpenQuestLog', feature: 'quests' },
                                     { name: 'Steam Achievement', code: 357, reactor: 'SteamAchievement' },
                                     { name: 'Character Creation', code: 357, reactor: 'CharacterCreation' }
                                 ]
@@ -310,14 +310,14 @@ class EventCommandPicker {
                             {
                                 title: 'Battles on the Map',
                                 commands: [
-                                    { name: 'Start Battle on Map', code: 357, reactor: 'StartMapBattle' },
-                                    { name: 'Spawn Unit', code: 357, reactor: 'SpawnUnit' },
-                                    { name: 'Change Unit Side', code: 357, reactor: 'ChangeUnitSide' },
-                                    { name: 'Remove Unit', code: 357, reactor: 'RemoveUnit' },
-                                    { name: 'End Battle on Map', code: 357, reactor: 'EndMapBattle' },
-                                    { name: 'Change Battle Goal', code: 357, reactor: 'ChangeBattleGoal' },
-                                    { name: 'Change Battle Mode', code: 357, reactor: 'ChangeBattleMode' },
-                                    { name: 'Set Terrain Cost', code: 357, reactor: 'SetTerrainCost' }
+                                    { name: 'Start Battle on Map', code: 357, reactor: 'StartMapBattle', feature: 'mapBattles' },
+                                    { name: 'Spawn Unit', code: 357, reactor: 'SpawnUnit', feature: 'mapBattles' },
+                                    { name: 'Change Unit Side', code: 357, reactor: 'ChangeUnitSide', feature: 'mapBattles' },
+                                    { name: 'Remove Unit', code: 357, reactor: 'RemoveUnit', feature: 'mapBattles' },
+                                    { name: 'End Battle on Map', code: 357, reactor: 'EndMapBattle', feature: 'mapBattles' },
+                                    { name: 'Change Battle Goal', code: 357, reactor: 'ChangeBattleGoal', feature: 'mapBattles' },
+                                    { name: 'Change Battle Mode', code: 357, reactor: 'ChangeBattleMode', feature: 'mapBattles' },
+                                    { name: 'Set Terrain Cost', code: 357, reactor: 'SetTerrainCost', feature: 'mapBattles' }
                                 ]
                             }
                         ]
@@ -346,8 +346,13 @@ class EventCommandPicker {
     /**
      * Show the command picker
      */
-    show(callback) {
+    /**
+     * `options.context` (or the picker's own `fixedContext`): 'troop' for a troop's battle event, where the commands that act on the map
+     * (EventCommandPicker.MAP_ONLY) are not on offer: in a battle they do nothing.
+     */
+    show(callback, options) {
         this.callback = callback;
+        this.context = (options && options.context) === 'troop' || this.fixedContext === 'troop' ? 'troop' : 'map';
 
         if (!this.modal) {
             this.createModal();
@@ -505,8 +510,22 @@ class EventCommandPicker {
         footer.querySelector('.cancel-btn').addEventListener('click', () => this.close());
     }
 
-    /** Whether a command that belongs to a Reactor Feature is on offer in this project. */
+    /**
+     * Reactor commands that only act on the map: the game ignores them while a battle on the battle screen
+     * runs (models and the camera of the map, a user interface, the quest log and character creation scenes,
+     * a battle on the map, a media surface placed on the map).
+     */
+    static get MAP_ONLY() {
+        return ['PlayModelAnimation', 'SetModelAnimationSpeed', 'PlayModelEffect', 'TransformModel3D', 'ChangeCamera3D',
+            'CallUserInterface', 'OpenQuestLog', 'CharacterCreation', 'StartMapBattle', 'ShowVideoSurface', 'TransformVideoSurface'];
+    }
+
+    /** Whether a command is on offer here: not a map-only one on a troop page, and its Reactor Feature on. */
     _available(command) {
+        if (this.context === 'troop' && command.reactor && EventCommandPicker.MAP_ONLY.includes(command.reactor)) return false;
+        // Nor the stock ones with nobody to act on in a battle (a route or a balloon for a map character),
+        // or that would start a battle inside the battle.
+        if (this.context === 'troop' && !command.reactor && [205, 213, 301].includes(command.code)) return false;
         if (!command.feature || typeof window === 'undefined' || !window.ReactorFeatures) return true;
         const system = window.reactor?.projectController?.databaseManager?.getSystem?.() || {};
         return window.ReactorFeatures.on(command.feature, system);
@@ -558,6 +577,8 @@ class EventCommandPicker {
     createSection(section) {
         const sectionDiv = document.createElement('div');
         sectionDiv.className = 'lit-section ecp-section';
+        // A section with nothing on offer here (every command of it hidden) is not drawn as an empty box.
+        if (!section.commands.some(command => this._available(command))) { sectionDiv.style.display = 'none'; return sectionDiv; }
 
         const title = document.createElement('div');
         title.className = 'lit-section-header';

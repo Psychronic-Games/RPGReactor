@@ -432,7 +432,18 @@
         item: "Scene_Item", skill: "Scene_Skill", equip: "Scene_Equip",
         status: "Scene_Status", save: "Scene_Save", load: "Scene_Load",
         options: "Scene_Options", gameEnd: "Scene_GameEnd", menu: "Scene_Menu",
-        title: "Scene_Title"
+        title: "Scene_Title", quest: "Scene_Quest"
+    };
+
+    /**
+     * The class an Open scene action pushes. The quest log is whichever log the
+     * game uses, found as the Open Quest Log command finds it (reactor_quests.js
+     * `logScene`): none while Reactor's quests are off, so the button buzzes.
+     */
+    ReactorUI.sceneClass = function(scene) {
+        if (scene === "quest") return window.ReactorQuests && window.ReactorQuests.logScene ? window.ReactorQuests.logScene() : null;
+        const name = this.SCENES[scene];
+        return name ? window[name] : null;
     };
 
     //-------------------------------------------------------------------------
@@ -522,7 +533,66 @@
 
     ReactorUI.isReady = function() {
         this.load();
-        return this._state === "done";
+        if (this._state !== "done") return false;
+        this.loadFonts();
+        return this.fontsReady();
+    };
+
+    // A node's font face that names a file of the project's fonts folder (FontGin.ttf) is that font, loaded under a
+    // family of its own; any other is a family name as before. Blank is the game font (owner, 2026-12-06).
+    ReactorUI.FONT_FILE = /\.(ttf|otf|woff2?)$/i;
+    ReactorUI._fonts = {};
+
+    /** The family a font file is loaded under, its loading started; null for a face that is not a file. */
+    ReactorUI.fontFamilyOfFile = function(face) {
+        const file = typeof face === "string" ? face.trim() : "";
+        if (!file || !this.FONT_FILE.test(file) || /[\\/]|\.\./.test(file)) return null;
+        let entry = this._fonts[file];
+        if (!entry) {
+            entry = this._fonts[file] = { family: "rr-ui-font-" + file.replace(/[^A-Za-z0-9_-]/g, "_"), state: "loading" };
+            try {
+                const url = typeof FontManager !== "undefined" && FontManager.makeUrl ? FontManager.makeUrl(file) : "fonts/" + encodeURIComponent(file);
+                const font = new FontFace(entry.family, "url(" + url + ")");
+                document.fonts.add(font);
+                font.load().then(() => { entry.state = "loaded"; }, () => {
+                    // A file that is not there or cannot be read: the game font draws it, and the game goes on.
+                    entry.state = "failed";
+                    console.warn("ReactorUI: could not load the font fonts/" + file);
+                });
+            } catch (error) {
+                entry.state = "failed";
+            }
+        }
+        return entry.family;
+    };
+
+    /** What a bitmap's fontFace is for a node's font face: the file's family or the name, the game font behind it. */
+    ReactorUI.fontFaceOf = function(face) {
+        const main = typeof $gameSystem !== "undefined" && $gameSystem && $gameSystem.mainFontFace ? $gameSystem.mainFontFace() : "sans-serif";
+        const family = this.fontFamilyOfFile(face);
+        if (family) return '"' + family + '", ' + main;
+        return face ? face : main;
+    };
+
+    /** Every font file the interfaces name, loading: asked once the interfaces are read. */
+    ReactorUI.loadFonts = function() {
+        if (this._fontsAsked) return;
+        this._fontsAsked = true;
+        const walk = (value, depth) => {
+            if (!value || typeof value !== "object" || depth > 12) return;
+            if (Array.isArray(value)) { for (const item of value) walk(item, depth + 1); return; }
+            for (const key of Object.keys(value)) {
+                if (key === "fontFace" && typeof value[key] === "string") this.fontFamilyOfFile(value[key]);
+                else walk(value[key], depth + 1);
+            }
+        };
+        walk(window.$dataUserInterfaces, 0);
+    };
+
+    /** Whether no font file the interfaces name is still loading (one that failed is let go). */
+    ReactorUI.fontsReady = function() {
+        for (const file of Object.keys(this._fonts)) if (this._fonts[file].state === "loading") return false;
+        return true;
     };
 
     ReactorUI.interface = function(id) {
@@ -803,7 +873,7 @@
             "none", "close", "closeAll", "callInterface", "commonEvent", "scene",
             "pluginCommand", "switch", "variable", "script", "setMenuActor",
             "personalSkill", "personalEquip", "personalStatus", "titleNewGame",
-            "titleContinue", "titleOptions", "gameEndToTitle", "previousMenuActor", "nextMenuActor",
+            "titleContinue", "titleOptions", "gameEndToTitle", "exitGame", "openUrl", "playSound", "nodeVisibility", "copyText", "previousMenuActor", "nextMenuActor",
             "optionChange", "saveSlot", "loadSlot", "formation", "pluginScene",
             "use", "equip", "equipOptimize", "equipClear", "focusNode", "shopBuy", "shopSell"
         ], "none");
@@ -825,8 +895,95 @@
             script: text(source.script, ""),
             contextName: text(source.contextName, "selection").trim() || "selection",
             chooseActor: source.chooseActor !== false,
-            andClose: !!source.andClose
+            andClose: !!source.andClose,
+            url: text(source.url, "").trim(),
+            sound: this.normalizeSe(source.sound),
+            soundKind: oneOf(source.soundKind, ["se", "me", "bgm", "bgs"], "se"),
+            visibility: oneOf(source.visibility, ["toggle", "show", "hide"], "toggle"),
+            copyText: text(source.copyText, "")
         };
+    };
+
+    /** Text as it is copied: what is left of color, icon and other drawing codes once the text codes are read, taken out. */
+    ReactorUI.plainText = function(converted) {
+        return String(converted == null ? "" : converted)
+            .replace(/\x1b[A-Za-z]+(\[[^\]]*\])?/g, "")
+            .replace(/\x1b./g, "");
+    };
+
+    /**
+     * Text put on the player's clipboard (owner, 2026-12-06: a friend code, an invite): in the desktop game NW.js's own
+     * clipboard; on the web the browser's, and where it refuses, the page's copy command. True when it was handed on.
+     */
+    ReactorUI.copyToClipboard = function(value) {
+        const text = String(value == null ? "" : value);
+        if (!text) return false;
+        try {
+            if (typeof nw !== "undefined" && nw && nw.Clipboard && typeof nw.Clipboard.get === "function") { nw.Clipboard.get().set(text, "text"); return true; }
+        } catch (error) { /* the page's way below */ }
+        const byCommand = () => {
+            try {
+                const doc = typeof document !== "undefined" ? document : null;
+                if (!doc || !doc.body) return false;
+                const area = doc.createElement("textarea");
+                area.value = text;
+                area.setAttribute("readonly", "");
+                area.style.position = "fixed"; area.style.left = "-9999px"; area.style.top = "0";
+                doc.body.appendChild(area);
+                area.select();
+                const done = doc.execCommand && doc.execCommand("copy");
+                doc.body.removeChild(area);
+                return !!done;
+            } catch (error) { return false; }
+        };
+        const clipboard = typeof navigator !== "undefined" && navigator && navigator.clipboard;
+        if (clipboard && typeof clipboard.writeText === "function") {
+            clipboard.writeText(text).catch(() => byCommand());
+            return true;
+        }
+        return byCommand();
+    };
+
+    // What Show or hide a node has made of a node: shown (true) or hidden (false) whatever its Visible condition
+    // says, until the interface is opened again (its nodes are made anew then). Kept by the node itself.
+    ReactorUI._shown = new WeakMap();
+
+    /** Whether a node is shown by its own say: a Show or hide a node behavior's, else its Visible condition. */
+    ReactorUI.nodeVisible = function(node, scene) {
+        if (node && this._shown.has(node)) return this._shown.get(node);
+        return this.evaluateCondition(node ? node.visible : null, scene);
+    };
+
+    /**
+     * A link a button may open: http, https or mailto, written out in full; anything else (a script, a file of the
+     * player's own machine, a word with no scheme) is not opened. "discord.gg/abc" is taken as https.
+     */
+    ReactorUI.safeUrl = function(raw) {
+        let url = typeof raw === "string" ? raw.trim() : "";
+        if (!url) return "";
+        if (!/^[a-z][a-z0-9+.-]*:/i.test(url)) url = "https://" + url.replace(/^\/+/, "");
+        try {
+            const parsed = new URL(url);
+            if (parsed.protocol === "mailto:") return parsed.href;
+            if ((parsed.protocol === "https:" || parsed.protocol === "http:") && parsed.hostname) return parsed.href;
+        } catch (error) { /* not a link */ }
+        return "";
+    };
+
+    /**
+     * The player's own browser opened at a link (owner, 2026-12-06: a Discord button). In the desktop game NW.js hands
+     * it to the system's browser; on the web it opens in a new tab. True when it was handed on.
+     */
+    ReactorUI.openUrl = function(raw) {
+        const url = this.safeUrl(raw);
+        if (!url) return false;
+        try {
+            if (typeof nw !== "undefined" && nw && nw.Shell && typeof nw.Shell.openExternal === "function") { nw.Shell.openExternal(url); return true; }
+            if (typeof window !== "undefined" && typeof window.open === "function") { const opened = window.open(url, "_blank", "noopener,noreferrer"); return opened !== undefined; }
+        } catch (error) {
+            console.warn("ReactorUI: could not open " + url, error);
+        }
+        return false;
     };
 
     ReactorUI.normalizeSe = function(raw) {
@@ -1076,11 +1233,40 @@
         return nodes.flatMap(n=>n===status?[n,button]:[{...n,...(n.parent===parent.id && n.y>=button.y?{y:n.y+button.height}:{})}]);
     };
 
+    // What shows the stock menu's Quests button: the rule the stock menu's own command follows.
+    ReactorUI.QUESTS_SHOWN = 'typeof ReactorQuests !== "undefined" && ReactorQuests.menuEnabled()';
+
+    /**
+     * A stored stock menu that never had the Quests button (menuCommandVersion under 3) gets it while the
+     * stock menu would show the command, where that menu puts it: after Formation, else before Options.
+     * A menu with neither button in its Commands box was rebuilt by its author and is left alone. The
+     * editor does the same and then stores version 3, so a button the author deleted stays deleted.
+     */
+    ReactorUI.upgradeMenuQuests = function(entry, shown) {
+        const nodes = Array.isArray(entry.nodes) ? entry.nodes : [];
+        if (entry.stock !== 'menu' || entry.menuCommandVersion >= 3 || !shown
+            || nodes.some(n => n.action?.type === 'scene' && n.action.scene === 'quest')) return nodes;
+        const command = n => n.type === 'button' && nodes.some(parent => parent.id === n.parent && parent.name === 'Commands');
+        const formation = nodes.find(n => command(n) && n.action?.type === 'formation');
+        const anchor = formation || nodes.find(n => command(n) && n.action?.type === 'scene' && n.action.scene === 'options');
+        if (!anchor) return nodes;
+        const id = Math.max(0, ...nodes.map(n => n.id)) + 1;
+        const y = formation ? formation.y + formation.height : anchor.y;
+        const button = { ...anchor, id, name: 'Quests', text: '\\TERM[quests]', labelScript: '', y,
+            action: { type: 'scene', scene: 'quest' }, enabled: { type: 'always' },
+            visible: { type: 'script', script: this.QUESTS_SHOWN },
+            focusUp: 0, focusDown: 0, focusLeft: 0, focusRight: 0 };
+        const lowered = n => n.parent === anchor.parent && n.y >= y ? { ...n, y: n.y + button.height } : n;
+        return nodes.flatMap(n => n !== anchor ? [lowered(n)] : formation ? [n, button] : [button, lowered(n)]);
+    };
+
     ReactorUI.normalizeInterface = function(raw) {
         const source = raw && typeof raw === "object" ? raw : {};
         const system=typeof $dataSystem!=='undefined' && $dataSystem || {};
         const upgraded={...source,nodes:this.upgradeMenuActorPanel(source)};
-        const nodes = this.upgradeMenuFormation(upgraded,system.menuCommands?.[4]!==false,system.terms?.commands?.[8]).map(node => this.normalizeNode(node));
+        upgraded.nodes = this.upgradeMenuFormation(upgraded,system.menuCommands?.[4]!==false,system.terms?.commands?.[8]);
+        const questsShown = !!(window.ReactorQuests && window.ReactorQuests.menuEnabled && window.ReactorQuests.menuEnabled());
+        const nodes = this.upgradeMenuQuests(upgraded, questsShown).map(node => this.normalizeNode(node));
         const ids = new Set();
         const unique = [];
         for (const node of nodes) {
@@ -2159,7 +2345,8 @@
         this._uiBitmap = null;
         this._uiFontScale = 1;
         // A label with no token ({...}), no escape code and no expression reads the same on every frame.
-        this._uiDynamicText = !!node.labelScript || /[\\{\x1b]/.test(String(node.text == null ? "" : node.text));
+        // (A Terms word, \TERM[...], is the same for the whole game: it alone does not make a label change.)
+        this._uiDynamicText = !!node.labelScript || /[\\{\x1b]/.test(String(node.text == null ? "" : node.text).replace(/\\TERM\[[^\]]*\]/gi, ""));
         // Null for a node that does not move: every motion path below is behind this one field.
         this._uiMotion = node.motion ? ReactorUI.motionState(node) : null;
         // Placed by a pose: its own motion, or (set when the scene links its windows) an ancestor's motion or Angle.
@@ -2461,7 +2648,7 @@
         let size = node.fontSize > 0 ? node.fontSize : this.contents.fontSize;
         if (this._uiFontScale < 1) size = Math.max(ReactorUI.MIN_FONT_SIZE, Math.round(size * this._uiFontScale));
         this.contents.fontSize = size;
-        if (node.fontFace) this.contents.fontFace = node.fontFace;
+        if (node.fontFace) this.contents.fontFace = ReactorUI.fontFaceOf(node.fontFace);
         this.contents.fontBold = node.fontBold;
         this.contents.fontItalic = node.fontItalic;
         this.contents.outlineWidth = node.outline ? node.outlineWidth : 0;
@@ -2616,10 +2803,39 @@
         PMMP: actor => actor.mmp, PTP: actor => actor.tp
     };
 
+    /**
+     * The project's word for a Terms code, as the stock windows read it (TextManager's getters, which
+     * read System.json `terms`), or "" where the term is blank:
+     *   \TERM[basic,n]     Level, Lv, HP ... (terms.basic[n])
+     *   \TERM[command,n]   Item, Skill, Cancel ... (terms.commands[n])
+     *   \TERM[param,n]     Max HP ... (terms.params[n])
+     *   \TERM[message,key] a message by its key (terms.messages[key])
+     *   \TERM[quests]      the Quests page's menu command name
+     * The stock interfaces write their labels with these, so a word renamed on Terms is the word they show.
+     */
+    ReactorUI.termText = function(group, key) {
+        const manager = typeof TextManager !== "undefined" ? TextManager : null;
+        const terms = typeof $dataSystem !== "undefined" && $dataSystem && $dataSystem.terms || {};
+        const kind = String(group || "").toLowerCase();
+        const list = { basic: "basic", command: "commands", param: "params" }[kind];
+        let word = "";
+        if (list) {
+            const index = Number(key);
+            if (!(index >= 0) || !Number.isInteger(index)) return "";
+            word = manager && typeof manager[kind] === "function" ? manager[kind](index) : (terms[list] || [])[index];
+        } else if (kind === "message") {
+            word = manager && typeof manager.message === "function" ? manager.message(key) : (terms.messages || {})[key];
+        } else if (kind === "quests") {
+            word = window.ReactorQuests && window.ReactorQuests.settings ? window.ReactorQuests.settings().commandName : "";
+        }
+        return word == null ? "" : String(word);
+    };
+
     ReactorUI.convertPartyCodes = function(text) {
         let out = String(text == null ? "" : text);
         if (out.indexOf("\\") < 0) return out;
         out = out.replace(/\\\\/g, "\u0000");
+        out = out.replace(/\\TERM\[\s*(\w+)\s*(?:,\s*(\w+)\s*)?\]/gi, (match, group, key) => this.termText(group, key));
         out = out.replace(/\\GOLD/gi, () => typeof $gameParty !== "undefined" && $gameParty ? String($gameParty.gold()) : "0");
         out = out.replace(/\\(PLV|PCLASS|PHP|PMHP|PMP|PMMP|PTP)\[(\d+)\]/gi, (match, code, n) => {
             const member = this.partyMember(Number(n) - 1);
@@ -2662,7 +2878,9 @@
 
     ReactorUI.inCategory = function(item, category) {
         if (!item || category === "none") return false;
-        if (category === "all") return true;
+        // Everything the party carries that a player is shown: not Hidden Item A or B, which the stock
+        // item window never lists.
+        if (category === "all") return !(typeof DataManager !== "undefined" && DataManager.isItem && DataManager.isItem(item) && item.itypeId > 2);
         if (typeof DataManager === "undefined") return false;
         if (category === "weapon") return DataManager.isWeapon(item);
         if (category === "armor") return DataManager.isArmor(item);
@@ -2947,7 +3165,11 @@
                 break;
             }
             case "saveSlots": {
-                const first = node.includeAutosave ? 0 : 1;
+                // The autosave row follows the game's own setting, as the stock Load screen does: the
+                // record kept the setting as it stood when the record was made.
+                const autosave = typeof $gameSystem !== "undefined" && $gameSystem && $gameSystem.isAutosaveEnabled
+                    ? $gameSystem.isAutosaveEnabled() : true;
+                const first = node.includeAutosave && autosave ? 0 : 1;
                 const max = typeof DataManager !== "undefined" && DataManager.maxSavefiles ? DataManager.maxSavefiles() : 20;
                 for (let id = first; id < max; id++) {
                     const info = typeof DataManager !== "undefined" && DataManager.savefileInfo ? DataManager.savefileInfo(id) : null;
@@ -3727,7 +3949,7 @@
         Window_Base.prototype.resetFontSettings.call(this);
         const node = this._uiNode;
         if (node.fontSize > 0) this.contents.fontSize = node.fontSize;
-        if (node.fontFace) this.contents.fontFace = node.fontFace;
+        if (node.fontFace) this.contents.fontFace = ReactorUI.fontFaceOf(node.fontFace);
         this.contents.fontBold = node.fontBold;
         this.contents.fontItalic = node.fontItalic;
         this.contents.outlineWidth = node.outline ? node.outlineWidth : 0;
@@ -4668,6 +4890,15 @@
             return;
         }
         const background = this._interface ? this._interface.background : "blur";
+        // A title has nothing behind it: back from the game, the picture of the last map or menu showed
+        // through wherever the interface had no picture of its own.
+        if (this._role === "title") {
+            const black = new ScreenSprite();
+            black.setBlack();
+            black.opacity = 255;
+            this.addChild(black);
+            return;
+        }
         if (background === "blur") {
             Scene_MenuBase.prototype.createBackground.call(this);
             return;
@@ -4831,6 +5062,13 @@
 
     Scene_ReactorUI.prototype.start = function() {
         Scene_MenuBase.prototype.start.call(this);
+        // Skip Title Screen holds on the way back to the title too (Game End, a game over), as it does
+        // where the title is the stock one: the game has no title screen.
+        if (this._role === "title" && !ReactorUI.isPreview() && typeof $dataSystem !== "undefined" && $dataSystem && $dataSystem.rrSkipTitle) {
+            DataManager.setupNewGame();
+            SceneManager.goto(Scene_Map);
+            return;
+        }
         if (!this._interface) {
             console.warn("ReactorUI: user interface " + this._interfaceId + " does not exist");
             if (this._role) ReactorUI.gotoStockRole(this._role);
@@ -4899,7 +5137,15 @@
 
     Scene_ReactorUI.prototype.focusInitial = function() {
         const first = this._interface.firstFocus;
-        let index = this._nodeWindows.findIndex(window => window.node().id === first && this.canFocus(window));
+        let index = -1;
+        // A title opens on Continue when there is a save to continue, as the stock title does.
+        if (this._role === "title" && typeof DataManager !== "undefined" && DataManager.isAnySavefileExists && DataManager.isAnySavefileExists()) {
+            index = this._nodeWindows.findIndex(window => {
+                const action = window.node().action;
+                return !!action && action.type === "titleContinue" && this.canFocus(window);
+            });
+        }
+        if (index < 0) index = this._nodeWindows.findIndex(window => window.node().id === first && this.canFocus(window));
         if (index < 0) index = this._nodeWindows.findIndex(window => this.canFocus(window));
         this.setFocus(index);
     };
@@ -4993,7 +5239,7 @@
             if (!node || depth > authored.size) return false;
             let result = known.get(node);
             if (result !== undefined) return result;
-            if (!ReactorUI.evaluateCondition(node.visible, this)) result = false;
+            if (!ReactorUI.nodeVisible(node, this)) result = false;
             else {
                 const parent = authored.get(node.parent);
                 result = !parent || parent === node ? true : chain(parent, depth + 1);
@@ -5258,6 +5504,12 @@
             return;
         }
         if (this._role === "title" && SceneManager._stack.length === 0) {
+            // A title is not closed onto the stock title while it has a control to use (a blank record's
+            // On Cancel is Close: Esc swapped the game's title for the plain one). With none, that is the way out.
+            if (this._nodeWindows && this._nodeWindows.some(window => this.canFocus(window))) {
+                this.cancelClose();
+                return;
+            }
             ReactorUI._resumeStates.length = 0;
             ReactorUI.gotoStockTitle();
             return;
@@ -5425,8 +5677,7 @@
                 }
                 break;
             case "scene": {
-                const name = ReactorUI.SCENES[action.scene];
-                const sceneClass = name ? window[name] : null;
+                const sceneClass = ReactorUI.sceneClass(action.scene);
                 if (typeof sceneClass === "function") {
                     if (action.scene === "menu") Window_MenuCommand.initCommandPosition();
                     if (action.scene === "title") {
@@ -5491,6 +5742,46 @@
                 if (ReactorUI.isPreview()) ReactorUI.endPreview();
                 else SceneManager.goto(Scene_Title);
                 if (typeof Window_TitleCommand !== "undefined" && Window_TitleCommand.initCommandPosition) Window_TitleCommand.initCommandPosition();
+                break;
+            case "playSound": {
+                // Music and background sound play on past the interface, as Play BGM does; a sound effect or a
+                // music effect once (owner, 2026-12-06).
+                const sound = action.sound;
+                if (!sound || !sound.name) break;
+                const play = { se: "playSe", me: "playMe", bgm: "playBgm", bgs: "playBgs" }[action.soundKind] || "playSe";
+                AudioManager[play](Object.assign({}, sound), 0);
+                break;
+            }
+            case "nodeVisibility": {
+                // A node of this interface shown, hidden or turned over: everything inside it goes with it (the
+                // windows' pass asks each node's parents), until the interface opens again.
+                const node = this._interface && Array.isArray(this._interface.nodes) ? this._interface.nodes.find(entry => entry.id === action.id) : null;
+                if (!node) { SoundManager.playBuzzer(); break; }
+                const now = ReactorUI.nodeVisible(node, this);
+                ReactorUI._shown.set(node, action.visibility === "toggle" ? !now : action.visibility === "show");
+                break;
+            }
+            case "copyText": {
+                // The text read as the pressed control reads its own (text codes, actor and context tokens), then put
+                // on the clipboard; nothing to copy, or no clipboard, is the buzzer.
+                const window = this.focusedWindow();
+                const converted = window && window.convertEscapeCharacters ? window.convertEscapeCharacters(action.copyText) : action.copyText;
+                if (!ReactorUI.copyToClipboard(ReactorUI.plainText(converted)) && typeof SoundManager !== "undefined") SoundManager.playBuzzer();
+                break;
+            }
+            case "openUrl":
+                // The game stays as it is: the link opens beside it. A link that is not one is the buzzer.
+                if (!ReactorUI.openUrl(action.url) && typeof SoundManager !== "undefined") SoundManager.playBuzzer();
+                break;
+            case "exitGame":
+                // The game closes, as the title's Exit Game does (Scene_Title.rrCommandShutdown). In a browser a page
+                // cannot close itself: the buzzer, and nothing else (owner, 2026-12-06).
+                if (ReactorUI.isPreview()) { this._closing = true; ReactorUI._resumeStates.length = 0; ReactorUI.endPreview(); break; }
+                if (typeof Utils === "undefined" || !Utils.isNwjs()) { SoundManager.playBuzzer(); break; }
+                this._closing = true;
+                ReactorUI._resumeStates.length = 0;
+                if (this.fadeOutAll) this.fadeOutAll();
+                SceneManager.exit();
                 break;
             case "pluginCommand": {
                 const interpreter = $gameMap && $gameMap._interpreter ? $gameMap._interpreter : new Game_Interpreter();
@@ -5573,7 +5864,9 @@
         const user = use.user;
         const action = new Game_Action(user);
         action.setItemObject(item);
-        const targets = !action.isForFriend() ? [] : use.all ? $gameParty.members() : use.forUser ? [user] : actor ? [actor] : [];
+        let targets = !action.isForFriend() ? [] : use.all ? $gameParty.members() : use.forUser ? [user] : actor ? [actor] : [];
+        // "All Allies but User" leaves its user out, as the stock menu does.
+        if (use.all && action.isForAllAlliesButUser && action.isForAllAlliesButUser() && DataManager.isSkill(item)) targets = targets.filter(member => member !== user);
         if (!ReactorUI.canUseOn(user, item, targets)) {
             SoundManager.playBuzzer();
             if (window) window.activate();
@@ -5848,11 +6141,25 @@
                 this.fadeOutAll();
                 this.reloadMapIfUpdated();
                 ReactorUI._resumeStates.length = 0;
+                // What the stock Load screen does on a load: an online game goes online, and the map fades in.
+                if (typeof ReactorOnline !== "undefined" && ReactorOnline && ReactorOnline.onGameStarted) ReactorOnline.onGameStarted();
+                ReactorUI._loadedGame = true;
                 SceneManager.goto(Scene_Map);
                 this._loadSuccess = true;
             }
         }).catch(error => this.onFileFailure(type, window, error));
     };
+
+    // The map fades in after a load made through a Load interface, as after the stock Load screen.
+    if (typeof Scene_Map !== "undefined" && Scene_Map.prototype.needsFadeIn && !Scene_Map.prototype.needsFadeIn.__reactorUiLoad) {
+        const baseNeedsFadeIn = Scene_Map.prototype.needsFadeIn;
+        Scene_Map.prototype.needsFadeIn = function() {
+            const loaded = !!ReactorUI._loadedGame;
+            ReactorUI._loadedGame = false;
+            return loaded || baseNeedsFadeIn.apply(this, arguments);
+        };
+        Scene_Map.prototype.needsFadeIn.__reactorUiLoad = true;
+    }
 
     Scene_ReactorUI.prototype.onFileFailure = function(type, window, error) {
         this._filePending = false;
@@ -7074,7 +7381,7 @@
         win.x = x;
         win.y = y;
         if (node.fill === "none") win.opacity = 0;
-        const visible = !node.hideWindow && this.evaluateCondition(node.visible, scene) && hud._visibilityAlpha > 0;
+        const visible = !node.hideWindow && this.nodeVisible(node, scene) && hud._visibilityAlpha > 0;
         win.alpha = visible ? node.opacity / 255 * (hud._shotAlpha >= 0 ? hud._shotAlpha : 1) : 0;
     };
 
@@ -7447,7 +7754,7 @@
             if (!window._actionShown) window.visible = false;
         }
         for (const entry of hud._actionNodes) {
-            const shown = this.evaluateCondition(entry.node.visible, scene) && hud._visibilityAlpha > 0;
+            const shown = this.nodeVisible(entry.node, scene) && hud._visibilityAlpha > 0;
             if (entry.node.type === "actionCrosshair") this.updateActionCrosshair(hud, entry, data, state, shown);
             else if (entry.node.type === "actionBars") this.updateActionBars(hud, entry, data, state, shown);
             else this.updateActionDamage(hud, entry, data, state, shown);
@@ -7929,7 +8236,7 @@
         }
         const alpha = hud._visibilityAlpha, along = this.flightCameraAlong(scene);
         for (const entry of hud._actionNodes) {
-            const node = entry.node, shown = alpha > 0 && this.evaluateCondition(node.visible, scene);
+            const node = entry.node, shown = alpha > 0 && this.nodeVisible(node, scene);
             const opacity = node.opacity / 255 * alpha;
             if (node.type === "flightReticle") this.updateFlightReticle(hud, entry, data, state, shown && along, opacity);
             else if (node.type === "flightHull") this.updateFlightHull(hud, entry, data, state, shown, opacity);
@@ -8452,7 +8759,7 @@
         win.x = x;
         win.y = y;
         if (node.fill === "none") win.opacity = 0;
-        const visible = !node.hideWindow && this.evaluateCondition(node.visible, scene) && hud._visibilityAlpha > 0;
+        const visible = !node.hideWindow && this.nodeVisible(node, scene) && hud._visibilityAlpha > 0;
         win.alpha = visible ? node.opacity / 255 : 0;
         if (state.back) {
             state.back.visible = visible && shown;
@@ -8643,7 +8950,7 @@
             scene.addChild(state.root);
         }
         const target = this.battleTarget(scene, hud, node);
-        const visible = !!target && hud._visibilityAlpha > 0 && this.evaluateCondition(node.visible, scene);
+        const visible = !!target && hud._visibilityAlpha > 0 && this.nodeVisible(node, scene);
         if (!visible) { state.root.visible = false; state.at = null; return; }
         const arrow = state.arrow;
         // Allies and enemies can have their own cursor; a missing picture keeps the plain arrow.
@@ -8669,7 +8976,7 @@
             const name = state.name.bitmap;
             name.clear();
             name.fontSize = node.fontSize > 0 ? node.fontSize : Math.max(16, $gameSystem.mainFontSize() - 4);
-            if (node.fontFace) name.fontFace = node.fontFace;
+            if (node.fontFace) name.fontFace = ReactorUI.fontFaceOf(node.fontFace);
             name.drawText(target.battler.name(), 0, 0, name.width, name.height, "center");
         }
         state.name.y = -(arrow.height || 28) - 2;

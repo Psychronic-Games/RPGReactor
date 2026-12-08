@@ -111,7 +111,8 @@ test('the trait list words a trait as its dialog does', () => {
     const source = read('src/database/DatabaseCommonUI.js');
     const dialog = read('src/database/DatabaseTraitEditor.js');
     // A Parameter trait shows the percent that was typed.
-    assert.match(source, /\* \$\{Math\.round\(trait\.value \* 100\)\}%/);
+    // (to two decimals since 2026-12-03: 107.5% is not shown as 108%)
+    assert.match(source, /\* \$\{Math\.round\(trait\.value \* 10000\) \/ 100\}%/);
     assert.doesNotMatch(source, /trait\.value - 1\) \* 100/);
     for (const name of ['Evasion Rate', 'Critical Evasion', 'Magic Evasion', 'Magic Reflection', 'Counter Attack', 'HP Regeneration', 'MP Regeneration', 'TP Regeneration', 'Guard Effect', 'Recovery Effect']) {
         assert.ok(source.includes(`'${name}'`) && dialog.includes(`'${name}'`), name);

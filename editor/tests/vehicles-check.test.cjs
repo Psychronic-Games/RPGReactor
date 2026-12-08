@@ -171,10 +171,10 @@ test('a type with no model, a model file that is missing, a kind that is none', 
     assert.deepEqual(told(none)[0], ['fix', 'Motorcycle has no model.']);
     assert.deepEqual([lineOf(none, 'noModel').file, lineOf(none, 'noModel').path], ['data/ReactorVehicles.json', '[1].model']);
     const missing = check(project({ types: [null, record({ model: { name: 'Vehicles/gone' } })] }));
-    assert.deepEqual(told(missing)[0], ['fix', 'Motorcycle: the model file 3d/Vehicles/gone/source/gone.glb is missing.']);
+    assert.deepEqual(told(missing)[0], ['fix', 'Motorcycle: the model file 3d/Vehicles/gone/gone.glb is missing.']);
     assert.equal(lineOf(missing, 'modelMissing').path, '[1].model.name');
     const named = check(project({ types: [null, record({ model: { name: 'Vehicles/gone', file: 'other', ext: '.obj' } })] }));
-    assert.equal(lineOf(named, 'modelMissing').args.path, '3d/Vehicles/gone/source/other.obj', 'the file the record names');
+    assert.equal(lineOf(named, 'modelMissing').args.path, '3d/Vehicles/gone/other.obj', 'the file the record names');
     const kind = check(project({ types: [null, record({ kind: 'unicycle' })] }));
     assert.deepEqual(told(kind), [['fix', 'Motorcycle: unicycle is not a kind of vehicle.']]);
     assert.deepEqual([lineOf(kind, 'badKind').path, lineOf(kind, 'badKind').value], ['[1].kind', 'motorcycle'], 'the game treats it as a motorcycle');
@@ -916,7 +916,7 @@ function catalog() {
 //-----------------------------------------------------------------------------
 // The game's own code, on the Demo motorcycle's fixture.
 
-const NINJA = path.join(repoRoot, 'template', 'Demo', '3d', 'Vehicles', 'kawashaki_ninja_h2', 'source', 'kawashaki_ninja_h2.glb');
+const NINJA = path.join(repoRoot, 'template', 'Demo', '3d', 'Vehicles', 'kawashaki_ninja_h2', 'kawashaki_ninja_h2.glb');
 // The Demo's starting party: the actor's number, its name, its model's folder and file.
 const PARTY = [[1, 'Fleagus Gustafario', 'Actors/Fleagus', 'Fleagus'], [2, 'Carol Everson', 'Actors/Captain_Carol_Everson_Reduced', 'Captain_Carol_Everson_Reduced'], [3, 'Jolt Eagle', 'Actors/Jolt Eagle', 'Jolt Eagle']];
 
@@ -939,7 +939,7 @@ test.after(() => {
 function ninjaProject({ party = false } = {}) {
     const demo = path.join(repoRoot, 'template', 'Demo');
     if (!fs.existsSync(NINJA)) return null;
-    if (party && !PARTY.every(actor => fs.existsSync(path.join(demo, '3d', ...actor[2].split('/'), 'source', actor[3] + '.glb')))) return null;
+    if (party && !PARTY.every(actor => fs.existsSync(path.join(demo, '3d', ...actor[2].split('/'), actor[3] + '.glb')))) return null;
     const write = (name, data) => fs.writeFileSync(path.join(ninjaFolder, 'data', name), JSON.stringify(data));
     if (!ninjaFolder) {
         ninjaFolder = fs.mkdtempSync(path.join(os.tmpdir(), 'rr-vehicle-check-'));

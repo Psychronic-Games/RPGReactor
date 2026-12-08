@@ -14,7 +14,7 @@ const { realWorld } = require('./helpers/fight-real-world.cjs');
 const repo = path.resolve(__dirname, '..', '..');
 const fixtures = path.join(__dirname, 'fixtures', 'vehicles');
 const fixture = name => JSON.parse(fs.readFileSync(path.join(fixtures, name), 'utf8'));
-const NINJA = path.join(repo, 'template', 'Demo', '3d', 'Vehicles', 'kawashaki_ninja_h2', 'source', 'kawashaki_ninja_h2.glb');
+const NINJA = path.join(repo, 'template', 'Demo', '3d', 'Vehicles', 'kawashaki_ninja_h2', 'kawashaki_ninja_h2.glb');
 const real = fs.existsSync(NINJA) ? {} : { skip: 'the Demo motorcycle model is not in this tree' };
 const DEG = Math.PI / 180;
 const plain = value => JSON.parse(JSON.stringify(value));

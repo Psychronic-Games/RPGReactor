@@ -32,6 +32,9 @@
     };
 
     const fileNameFor = mapId => `Map${String(mapId).padStart(3, '0')}${SUFFIX}`;
+    // The size resizeSidecar has just fitted a sidecar to ("WxH"), kept on the sidecar unseen (not listed, not
+    // saved) until `ensure` advances its recorded size: so the same resize is not applied twice.
+    const FITTED = '_rrFittedTo';
 
     /**
      * The sidecar for a map, created in memory if it has none.
@@ -47,6 +50,16 @@
             sidecar = { version: VERSION, mode: MODE_3D };
             mapData.reactor3d = sidecar;
         }
+        // A map resized outside the editor (RPG Maker, a hand edit) keeps a sidecar recorded at the old size:
+        // everything in it that is laid out by the map's rows (ground paint, foliage, 3D object cells) is
+        // refitted from that size, the old corner kept, or each row would be read at the wrong width. A resize
+        // made in Map Properties has done this already (resizeSidecar marks the sidecar it fitted).
+        const recordedW = Math.floor(Number(sidecar.width)) || 0, recordedH = Math.floor(Number(sidecar.height)) || 0;
+        if (recordedW > 0 && recordedH > 0 && (recordedW !== mapData.width || recordedH !== mapData.height)
+            && sidecar[FITTED] !== mapData.width + 'x' + mapData.height) {
+            resizeSidecar(mapData, recordedW, recordedH, 0, 0);
+        }
+        delete sidecar[FITTED];
         if (!Array.isArray(sidecar.elevation) || sidecar.elevation.length !== plane) {
             // A resized map keeps what it can: the cells that still exist hold
             // their height, and new ground starts at zero.
@@ -394,7 +407,11 @@
         const bordered = !!(sidecar3d && sidecar3d.surround && typeof sidecar3d.surround === 'object');
         // A battle mode or start an older map keeps here, which the game still reads.
         const fought = !!(sidecar3d && sidecar3d.battle && typeof sidecar3d.battle === 'object' && Object.keys(sidecar3d.battle).length);
-        if (isFlat(mapData) && !grouped && !media && !modeled && !lifted && !previewed && !roomed && !propped && !built && !lit && !sized && !physical && !planted
+        // Settings written by hand that the game reads: a map with no ground under it (space), how far its
+        // cut-outs lean, and a sidecar that holds a noted map flat ("mode": "2d").
+        const said = !!(sidecar3d && (sidecar3d.space === true || sidecar3d.noGround === true || Number.isFinite(sidecar3d.billboardTilt)
+            || (typeof sidecar3d.mode === 'string' && sidecar3d.mode !== MODE_3D)));
+        if (isFlat(mapData) && !said && !grouped && !media && !modeled && !lifted && !previewed && !roomed && !propped && !built && !lit && !sized && !physical && !planted
             && !grounded && !bordered && !fought && !(sidecar3d && sidecar3d.camera)) {
             if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
             return true;
@@ -404,18 +421,22 @@
         const json = api.stringifySidecar(sidecar);
         if (writeAtomic) writeAtomic(fs, filePath, json, 'utf8');
         else fs.writeFileSync(filePath, json, 'utf8');
+        // `linkBack` (a map saved while it is not the open one; the open map's save does this itself): the maps
+        // this one names past its border, over and under it are given, or kept in step with, their way back.
+        if (options.linkBack && sidecar.surround && root.RRMapEdges && root.RRMapEdges.linkBack) {
+            root.RRMapEdges.linkBack(fs, path, projectPath, mapData, writeAtomic ? (file, text) => writeAtomic(fs, file, text, 'utf8') : null);
+        }
         return true;
     };
 
     /*
      * The note is the switch; the sidecar is the data.
      *
-     * The runtime only asks for `Map###.r3d.json` when the map's note carries
-     * `<3d>` — which is what keeps a project with no 3D maps from issuing a
-     * request per map for a file that is not there. So a map with a painted
-     * height field and no note renders flat in game however much elevation it
-     * has, and the sidecar's own `mode` never gets read, because nothing
-     * fetched it. The note also survives a round trip through RPG Maker
+     * The runtime asks every map for its `Map###.r3d.json` (lights, props and
+     * screens belong to flat maps too), but only the note `<3d>` makes a map
+     * draw in 3D. So a map with a painted height field and no note renders
+     * flat in game however much elevation it has. The note also survives a
+     * round trip through RPG Maker
      * itself, which the sidecar does not.
      */
     const NOTE_TAG = '<3d>';
@@ -571,17 +592,23 @@
 
     const normalizeCamera = values => {
         const source = values && typeof values === 'object' ? values : {};
+        // What the camera looks at (`focus`, and the event when it is one): the game reads them and no form here
+        // sets them, so they are kept as written. "auto" is the mode's own and is not stored.
+        const focus = typeof source.focus === 'string' && source.focus.trim() && source.focus.trim().toLowerCase() !== 'auto' ? source.focus.trim() : '';
+        const eventId = Math.max(0, Math.floor(Number(source.eventId) || 0));
         return {
             mode: cameraMode(source.mode),
             pitch: cameraNumber(source.pitch, CAMERA_LIMITS.pitch),
             yaw: cameraNumber(source.yaw, CAMERA_LIMITS.yaw),
             distance: cameraNumber(source.distance, CAMERA_LIMITS.distance),
-            fov: cameraNumber(source.fov, CAMERA_LIMITS.fov)
+            fov: cameraNumber(source.fov, CAMERA_LIMITS.fov),
+            ...(focus ? { focus } : {}),
+            ...(focus && eventId ? { eventId } : {})
         };
     };
 
     const isDefaultCamera = camera => camera.mode === CAMERA_MODES[0]
-        && camera.pitch === null && camera.yaw === null && camera.distance === null && camera.fov === null;
+        && camera.pitch === null && camera.yaw === null && camera.distance === null && camera.fov === null && !camera.focus;
 
     /** The map's default camera, defaults filled in. */
     const camera = mapData => normalizeCamera(mapData && mapData.reactor3d && mapData.reactor3d.camera);
@@ -589,8 +616,10 @@
     /** Set the default camera, dropping it from the sidecar when it is the stock view. */
     const setCamera = (mapData, values) => {
         if (!mapData) return false;
-        const next = normalizeCamera(values);
-        if (JSON.stringify(camera(mapData)) === JSON.stringify(next)) return false;
+        // Values that say nothing of the focus (Map Properties has no field for it) leave the map's own.
+        const had = camera(mapData);
+        const next = normalizeCamera(Object.assign({}, had.focus ? { focus: had.focus, eventId: had.eventId } : {}, values));
+        if (JSON.stringify(had) === JSON.stringify(next)) return false;
         if (isDefaultCamera(next)) {
             if (mapData.reactor3d) delete mapData.reactor3d.camera;
             return true;
@@ -602,6 +631,8 @@
         for (const key of ['pitch', 'yaw', 'distance', 'fov']) {
             if (next[key] !== null) stored[key] = next[key];
         }
+        if (next.focus) stored.focus = next.focus;
+        if (next.eventId) stored.eventId = next.eventId;
         sidecar.camera = stored;
         return true;
     };
@@ -1886,7 +1917,41 @@
                 .filter(sheet => sheet && (!sheet.mask || sheet.mask.includes('1')));
             if (!sidecar.water.length) delete sidecar.water;
         }
+        // The maps past the border and over or under this one are placed by this map's tiles: they keep their
+        // place against the content. A north or south neighbor's shift runs along x, an east or west one's along
+        // y; a level's `x`, `y` and its openings are tiles of this map. (The other maps' way back follows when
+        // this one is saved: RRMapEdges.linkBack.)
+        const surround = sidecar.surround;
+        if ((dx || dy) && surround && typeof surround === 'object') {
+            if (surround.neighbors && typeof surround.neighbors === 'object') {
+                const neighbors = {};
+                for (const [side, entry] of Object.entries(surround.neighbors)) {
+                    const by = side === 'north' || side === 'south' ? dx : side === 'east' || side === 'west' ? dy : 0;
+                    if (!by || entry === null || entry === undefined) { neighbors[side] = entry; continue; }
+                    // A bare map id is a neighbor with no shift.
+                    const said = typeof entry === 'object', shift = (said ? Number(entry.shift) || 0 : 0) + by;
+                    const next = Object.assign({}, said ? entry : { map: entry });
+                    if (shift) next.shift = shift; else delete next.shift;
+                    neighbors[side] = next;
+                }
+                surround.neighbors = neighbors;
+            }
+            if (surround.levels && typeof surround.levels === 'object') {
+                const levels = {};
+                for (const [side, entry] of Object.entries(surround.levels)) {
+                    if (entry === null || entry === undefined) { levels[side] = entry; continue; }
+                    const said = typeof entry === 'object', next = Object.assign({}, said ? entry : { map: entry });
+                    next.x = (Number(next.x) || 0) + dx;
+                    next.y = (Number(next.y) || 0) + dy;
+                    if (Array.isArray(next.openings)) next.openings = next.openings.map(o => o && typeof o === 'object' ? Object.assign({}, o, { x: (Number(o.x) || 0) + dx, y: (Number(o.y) || 0) + dy }) : o);
+                    levels[side] = next;
+                }
+                surround.levels = levels;
+            }
+        }
         // The recorded size stays the old one: it is how Map Properties knows the sidecar changed and writes it.
+        // `ensure` is told the sidecar is already fitted to this size, so it does not fit it again.
+        Object.defineProperty(sidecar, FITTED, { value: W + 'x' + H, enumerable: false, configurable: true, writable: true });
         return true;
     };
 

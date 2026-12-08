@@ -61,7 +61,9 @@ class DatabaseCharacterCreationEditor {
                 form.choice('character-quality', tt('Model quality'), [['standard', tt('Standard: smaller and faster')], ['high', tt('High: more detail, larger files')]], settings.quality))}`);
 
         const list = container.querySelector('#character-actors');
-        for (const actor of (this.databaseManager.getActors() || []).filter(entry => entry && entry.name)) {
+        // Named actors, and any ticked one whose name has since been cleared: the game still offers
+        // that one, so it stays on the list (by number) where it can be unticked.
+        for (const actor of (this.databaseManager.getActors() || []).filter(entry => entry && (entry.name || settings.actors.includes(entry.id)))) {
             const row = document.createElement('label');
             row.style.cssText = 'display: flex; gap: 6px; align-items: center; cursor: pointer; color: var(--color-text); font-size: 12px; min-width: 0;';
             const box = document.createElement('input');
@@ -74,7 +76,7 @@ class DatabaseCharacterCreationEditor {
                 settings.actors = chosen.sort((a, b) => a - b);
             });
             const name = document.createElement('span');
-            name.textContent = actor.name;
+            name.textContent = actor.name || `#${String(actor.id).padStart(4, '0')}`;
             name.style.cssText = 'overflow: hidden; text-overflow: ellipsis; white-space: nowrap;';
             row.append(box, name);
             list.appendChild(row);

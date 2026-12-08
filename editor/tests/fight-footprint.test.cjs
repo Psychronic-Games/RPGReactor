@@ -115,7 +115,7 @@ test('a party member is as big as the model its actor wears; one whose model has
 });
 
 test('the Demo\'s tank: its real model and Database binding make a body of seven by twelve cells, long the way it faces', t => {
-    const glb = path.join(repo, 'template/Demo/3d/Vehicles/Oth97_CNO_Consul/source/Oth97_CNO_Consul.glb');
+    const glb = path.join(repo, 'template/Demo/3d/Vehicles/Oth97_CNO_Consul/Oth97_CNO_Consul.glb');
     const bindings = path.join(repo, 'template/Demo/data/Database.r3d.json');
     if (!fs.existsSync(glb) || !fs.existsSync(bindings)) return t.skip('the Demo\'s tank is not in this checkout');
     const spec = JSON.parse(fs.readFileSync(bindings, 'utf8')).enemies['2'];
@@ -148,7 +148,7 @@ test('the Demo\'s tank: its real model and Database binding make a body of seven
 });
 
 test('the Demo\'s tank bound smaller: its body is its hull, three cells by five, and its gun is over the two cells ahead of it', t => {
-    const glb = path.join(repo, 'template/Demo/3d/Vehicles/Oth97_CNO_Consul/source/Oth97_CNO_Consul.glb');
+    const glb = path.join(repo, 'template/Demo/3d/Vehicles/Oth97_CNO_Consul/Oth97_CNO_Consul.glb');
     const bindings = path.join(repo, 'scratchpad/ux-pass/baseline/demo-data/Database.r3d.json');
     if (!fs.existsSync(glb) || !fs.existsSync(bindings)) return t.skip('the Demo\'s tank is not in this checkout');
     const spec = Object.assign({}, JSON.parse(fs.readFileSync(bindings, 'utf8')).enemies['2'], { size: 6 });
@@ -466,7 +466,7 @@ test('on a flat map too: a model\'s body by the same rule, and a picture wider t
 
 const baseline = path.join(repo, 'scratchpad/ux-pass/baseline/demo-data');
 const demoData = fs.existsSync(path.join(baseline, 'Map005.r3d.json')) ? baseline : path.join(repo, 'template/Demo/data');
-const tankFile = path.join(repo, 'template/Demo/3d/Vehicles/Oth97_CNO_Consul/source/Oth97_CNO_Consul.glb');
+const tankFile = path.join(repo, 'template/Demo/3d/Vehicles/Oth97_CNO_Consul/Oth97_CNO_Consul.glb');
 const unitComment = c => (c.code === 108 || c.code === 408) && /<unit/i.test(String(c.parameters[0]));
 
 function northHaven(events, start = [80, 58], size = 0) {

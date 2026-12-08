@@ -464,7 +464,7 @@ test('Reactor commands with a dialog of their own show no raw-argument triangle,
     const scene = section('tab3', 'Scene Control');
     assert.equal(data.tab3.name, 'Battle & System');
     assert.deepEqual(scene.slice(0, 2).map(command => command.name), ['Battle Processing', 'Start Battle on Map']);
-    assert.deepEqual(scene[1], { name: 'Start Battle on Map', code: 357, reactor: 'StartMapBattle' });
+    assert.deepEqual(scene[1], { name: 'Start Battle on Map', code: 357, reactor: 'StartMapBattle', feature: 'mapBattles' });
     assert.deepEqual(section('tab4', 'Battles on the Map').map(command => command.reactor),
         ['StartMapBattle', 'SpawnUnit', 'ChangeUnitSide', 'RemoveUnit', 'EndMapBattle', 'ChangeBattleGoal', 'ChangeBattleMode', 'SetTerrainCost']);
     assert.deepEqual(section('tab4', 'Battles on the Map').map(command => command.name), section('tab4', 'Battles on the Map').map(command => FightCommandEditor.LABELS[command.reactor]));

@@ -750,7 +750,8 @@ test('screen layers lie where the game puts them on a map smaller than its scree
 
 test('Map Properties leaves the image layers exactly as they are on Save', () => {
     const project = read('src/ProjectController.js');
-    assert.doesNotMatch(project, /rrImageLayers|RRMapImageLayersEditor|map-image-layers-section/);
+    // (A resize that moves the map's content moves pictures placed at a tile with it, 2026-12-03: the only place the list is named.)
+    assert.doesNotMatch(project, /RRMapImageLayersEditor|map-image-layers-section/);
     // What the dialog saves starts as every field the map has, the same values: the list is carried, not rebuilt.
     const carry = project.match(/const carried = \{\};\s*for \(const \[key, value\] of Object\.entries\(this\.currentEditingMap \|\| \{\}\)\) \{\s*if \(!key\.startsWith\('_'\)\) carried\[key\] = value;\s*\}/);
     assert.ok(carry, 'the save carries the map\'s own fields through');

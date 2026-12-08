@@ -20,6 +20,8 @@ const Wardrobe = load('CharacterWardrobe');
 const Model = load('CharacterModel');
 const DATA = path.join(dir, 'data', 'outfits');
 const ACTORS = path.join(root, '..', 'template', 'Demo', '3d', 'Actors');
+/** A Demo actor as the Builder reads it: its file, and its rig from Database › 3D Models beside it where the file has none. */
+const actor = (folder, file) => { const at = path.join(ACTORS, folder, file); return Transfer.readModel(fs.readFileSync(at), Transfer.rigBeside(at)); };
 
 const BODIES = [
     {}, { gender: 0 }, { gender: 1, muscle: 0.7 },
@@ -166,10 +168,10 @@ test('an outfit reads back as it was written', () => {
 });
 
 test('taking an outfit gives the same outfit every time', () => {
-    const model = Transfer.readModel(fs.readFileSync(path.join(ACTORS, 'Max Triton', 'source', 'Max-Triton.glb')));
+    const model = actor('Max Triton', 'Max-Triton.glb');
     const options = () => ({ recipe: { gender: 1 }, gap: 0.004, reach: 0.003, swell: 0, triangles: 12000, headClear: 1, hang: false, parts: [{ id: null, test: i => i.arm > 2.95 }, { id: 'armor' }] });
     const a = Transfer.transfer(pack, model, options());
-    const b = Transfer.transfer(pack, Transfer.readModel(fs.readFileSync(path.join(ACTORS, 'Max Triton', 'source', 'Max-Triton.glb'))), options());
+    const b = Transfer.transfer(pack, actor('Max Triton', 'Max-Triton.glb'), options());
     const ea = Transfer.encode(a, {}), eb = Transfer.encode(b, {});
     assert.equal(Buffer.compare(Buffer.from(ea.bytes), Buffer.from(eb.bytes)), 0, 'the same bytes');
     assert.deepEqual(ea.json, eb.json);
@@ -181,15 +183,17 @@ test('taking an outfit gives the same outfit every time', () => {
 });
 
 test('a model reads in meters, standing on the floor, facing +z, its parts named', () => {
-    const model = Transfer.readModel(fs.readFileSync(path.join(ACTORS, 'Vay Drokan', 'source', 'Vay Drokan.glb')));
+    const model = actor('Vay Drokan', 'Vay Drokan.glb');
     let lo = Infinity, hi = -Infinity;
     for (let i = 1; i < model.positions.length; i += 3) { lo = Math.min(lo, model.positions[i]); hi = Math.max(hi, model.positions[i]); }
     assert.ok(Math.abs(lo) < 1e-6 && hi > 1.4 && hi < 2.2, 'height ' + hi);
     const at = role => model.bones[model.roles.indexOf(role)].head;
     assert.ok(at('LeftArm')[0] > 0 && at('RightArm')[0] < 0, 'left at +x');
     assert.ok(at('LeftToeBase')[2] > at('LeftFoot')[2], 'facing +z');
-    assert.equal(model.image.mime, 'image/jpeg');
-    assert.equal(Transfer.isHumanoid(fs.readFileSync(path.join(ACTORS, 'Vay Drokan', 'source', 'Vay Drokan.glb'))), true);
+    assert.ok(/^image\/(png|jpeg)$/.test(model.image.mime), model.image.mime);
+    // Rigged in Database › 3D Models: no skin in the file, its rig beside it, and offered to From Model all the same.
+    assert.equal(Transfer.isHumanoid(fs.readFileSync(path.join(ACTORS, 'Vay Drokan', 'Vay Drokan.glb'))), false);
+    assert.ok(Transfer.listModels(path.join(ACTORS, '..', '..')).some(m => m.name === 'Vay Drokan'));
 });
 
 test('colors move the outfit\'s own colors and keep their shading', () => {
@@ -338,4 +342,24 @@ test('Captain lining follows the finished jacket and shares its weights, includi
             let clearance=0,normal=0;for(let c=0;c<3;c++){clearance+=(outer.positions[o*3+c]-part.positions[v*3+c])*outer.normals[o*3+c];normal+=outer.normals[o*3+c]*part.normals[v*3+c];}
             assert.ok(clearance>.0007*scale&&clearance<.0015*scale,'lining remains within cloth thickness');assert.ok(normal<-.99,'inward-facing normals');for(let k=0;k<4;k++){assert.equal(part.joints[v*4+k],outer.joints[o*4+k]);assert.equal(part.weights[v*4+k],outer.weights[o*4+k]);}}
     }
+});
+
+test('a model rigged in Database › 3D Models (its rig beside its file) is listed and read for its outfit (owner, 2026-12-06: Carol and the others were missing from From Model)', () => {
+    const demo = path.join(root, '..', 'template', 'Demo');
+    const listed = Transfer.listModels(demo).map(m => m.name);
+    for (const name of ['Captain_Carol_Everson_Reduced', 'Jolt Eagle', 'Max Triton', 'Vay Drokan']) assert.ok(listed.includes(name), name + ' is offered');
+    const jolt = Transfer.listModels(demo).find(m => m.name === 'Jolt Eagle');
+    const model = Transfer.readModel(fs.readFileSync(jolt.file), Transfer.rigBeside(jolt.file));
+    assert.ok(model, 'read with the rig beside it');
+    assert.equal(model.joints.length, model.positions.length / 3 * 4);
+    const roles = new Set(Object.values(model.roles));
+    for (const role of ['Hips', 'Head', 'LeftArm', 'RightForeArm', 'LeftUpLeg', 'RightLeg']) assert.ok(roles.has(role), role);
+    // A person's height (the file is in units of its own), and its bones where its body is: the hips about halfway up,
+    // the head near the top (the game's frame, stood on y = 0).
+    let top = 0; for (let i = 1; i < model.positions.length; i += 3) top = Math.max(top, model.positions[i]);
+    assert.ok(Math.abs(top - 1.7) < 1e-3, 'stood 1.7 m tall: ' + top);
+    const hips = model.bones.find(b => b.name === 'Hips').head[1] / top, head = model.bones.find(b => b.name === 'Head').head[1] / top;
+    assert.ok(hips > 0.45 && hips < 0.7, 'hips at ' + hips.toFixed(2));
+    assert.ok(head > 0.75 && head < 0.97, 'head at ' + head.toFixed(2));
+    assert.equal(Transfer.readModel(fs.readFileSync(jolt.file)), null, 'without its rig it has none');
 });

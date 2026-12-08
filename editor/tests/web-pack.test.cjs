@@ -322,7 +322,7 @@ test('the editor\'s own worker reads a packed project under browser-saved edits,
     const fetchAt = worker.indexOf("self.addEventListener('fetch'");
     const handler = worker.slice(fetchAt);
     assert.ok(handler.indexOf('storedFile(relativePath)') < handler.indexOf('projectPacks.respond('), 'an edit saved in the browser comes first');
-    assert.ok(handler.indexOf('projectPacks.respond(') < handler.lastIndexOf('fetch(event.request)'), 'then the packs, then the server');
+    assert.ok(handler.indexOf('projectPacks.respond(') < handler.lastIndexOf('fresh(event.request)'), 'then the packs, then the server');
     const dist = read('editor/build-scripts/dist-editor-worker.js');
     assert.match(dist, /packed: !!packWebFiles,/, 'the manifest says the project is packed');
     assert.ok(dist.indexOf("fs.writeFileSync(path.join(webRoot, 'web', 'project-manifest.json')") < dist.indexOf('webPack.packFolder(projectRoot)'), 'packed after the manifest and the file index are written');

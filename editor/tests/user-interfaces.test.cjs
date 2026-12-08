@@ -709,6 +709,154 @@ test('replacement scenes keep title lifecycle and stock Game End to-title orderi
     assert.deepEqual(calls, ['fade-out', 'goto-title', 'init-title-command']);
 });
 
+test('Exit Game closes the game as the title\'s Exit Game does; in a browser it plays the buzzer; in a preview it ends the preview', () => {
+    // (Owner, 2026-12-06: a title screen button had To Title and nothing that closed the game.)
+    const run = (nwjs, preview) => {
+        const calls = [];
+        const sandbox = loadRuntimeUI({ globals: { Utils: { isNwjs: () => nwjs }, SoundManager: { playBuzzer: () => calls.push('buzzer') } } });
+        sandbox.SceneManager.exit = () => calls.push('exit');
+        sandbox.ReactorUI.isPreview = () => preview;
+        sandbox.ReactorUI.endPreview = () => calls.push('end-preview');
+        const scene = Object.create(sandbox.Scene_ReactorUI.prototype);
+        scene._closing = false;
+        scene.focusedWindow = () => null;
+        scene.fadeOutAll = () => calls.push('fade-out');
+        scene.runAction(sandbox.ReactorUI.normalizeAction({ type: 'exitGame' }));
+        return calls;
+    };
+    assert.deepEqual(run(true, false), ['fade-out', 'exit']);
+    assert.deepEqual(run(false, false), ['buzzer']);
+    assert.deepEqual(run(true, true), ['end-preview']);
+    // The editor offers it, and a captured title's Exit Game command becomes it.
+    const source = read('editor/src/database/DatabaseUserInterfaceEditor.js');
+    assert.match(source, /\['exitGame', tt\('Exit Game'\)\]/);
+    assert.match(source, /shutdown: 'exitGame'/);
+});
+
+test('Open link opens the player\'s browser at an http, https or mailto link, and nothing else', () => {
+    // (Owner, 2026-12-06: a button to join the game's Discord.)
+    const opened = [], calls = [];
+    const sandbox = loadRuntimeUI({ globals: { URL, SoundManager: { playBuzzer: () => calls.push('buzzer') },
+        nw: { App: { argv: [] }, Shell: { openExternal: url => opened.push(['system', url]) } } } });
+    const UI = sandbox.ReactorUI;
+    assert.equal(UI.safeUrl('https://discord.gg/abc'), 'https://discord.gg/abc');
+    assert.equal(UI.safeUrl('discord.gg/abc'), 'https://discord.gg/abc', 'no scheme: https');
+    assert.equal(UI.safeUrl('mailto:hello@example.com'), 'mailto:hello@example.com');
+    for (const bad of ['javascript:alert(1)', 'file:///etc/passwd', 'ftp://example.com', '', '   ', 'https://']) assert.equal(UI.safeUrl(bad), '', JSON.stringify(bad));
+    const scene = Object.create(sandbox.Scene_ReactorUI.prototype);
+    scene._closing = false;
+    scene.focusedWindow = () => null;
+    scene.runAction(UI.normalizeAction({ type: 'openUrl', url: ' https://discord.gg/abc ' }));
+    assert.deepEqual(opened, [['system', 'https://discord.gg/abc']], 'the desktop game hands it to the system\'s browser');
+    assert.equal(scene._closing, false, 'and stays as it is');
+    scene.runAction(UI.normalizeAction({ type: 'openUrl', url: 'javascript:alert(1)' }));
+    assert.deepEqual(calls, ['buzzer'], 'a link that is not one: the buzzer');
+    assert.equal(opened.length, 1);
+    // On the web: a new tab, the game's page not handed to it.
+    const web = loadRuntimeUI({ globals: { URL, nw: undefined } });
+    web.open = (url, target, features) => { opened.push([url, target, features]); return {}; };
+    assert.equal(web.ReactorUI.openUrl('https://example.com/store'), true);
+    assert.deepEqual(opened[1], ['https://example.com/store', '_blank', 'noopener,noreferrer']);
+    // The editor offers it, with a field for the link.
+    const source = read('editor/src/database/DatabaseUserInterfaceEditor.js');
+    assert.match(source, /\['openUrl', tt\('Open link'\)\]/);
+    assert.match(source, /case 'openUrl': target\.url = q\('url'\) \? q\('url'\)\.value\.trim\(\) : ''; break;/);
+});
+
+test('Play sound plays a sound effect, a music effect, music or a background sound; Show or hide a node turns a node over until the interface opens again', () => {
+    // (Owner, 2026-12-06: behaviors to make interfaces livelier.)
+    const played = [], calls = [];
+    const play = kind => (sound, pos) => played.push([kind, sound.name, sound.volume, sound.pitch, sound.pan, pos]);
+    const sandbox = loadRuntimeUI({ globals: { AudioManager: { playSe: play('se'), playMe: play('me'), playBgm: play('bgm'), playBgs: play('bgs') },
+        SoundManager: { playBuzzer: () => calls.push('buzzer') } } });
+    const UI = sandbox.ReactorUI;
+    const scene = Object.create(sandbox.Scene_ReactorUI.prototype);
+    scene._closing = false;
+    scene.focusedWindow = () => null;
+    const run = raw => scene.runAction(UI.normalizeAction(raw));
+    run({ type: 'playSound', soundKind: 'bgm', sound: { name: 'Battle1', volume: 80, pitch: 100, pan: 0 } });
+    run({ type: 'playSound', sound: { name: 'Coin', volume: 90, pitch: 110, pan: -20 } });
+    run({ type: 'playSound', soundKind: 'bgs', sound: null });
+    assert.deepEqual(played, [['bgm', 'Battle1', 80, 100, 0, 0], ['se', 'Coin', 90, 110, -20, 0]], 'its kind, a sound effect by default; none, nothing');
+    // Show or hide: a panel and a tab button. The panel starts hidden by its own Visible condition.
+    const record = UI.normalizeInterface({ id: 1, nodes: [
+        { id: 1, type: 'box', visible: { type: 'never' } },
+        { id: 2, type: 'button', visible: { type: 'always' } }] });
+    scene._interface = record;
+    const [panel, tab] = record.nodes;
+    assert.equal(UI.nodeVisible(panel, scene), false, 'Never: hidden');
+    run({ type: 'nodeVisibility', id: 1, visibility: 'toggle' });
+    assert.equal(UI.nodeVisible(panel, scene), true, 'toggled: shown, whatever its condition says');
+    run({ type: 'nodeVisibility', id: 1 });
+    assert.equal(UI.nodeVisible(panel, scene), false, 'toggled again');
+    run({ type: 'nodeVisibility', id: 2, visibility: 'hide' });
+    run({ type: 'nodeVisibility', id: 2, visibility: 'hide' });
+    assert.equal(UI.nodeVisible(tab, scene), false, 'Hide twice: hidden');
+    run({ type: 'nodeVisibility', id: 2, visibility: 'show' });
+    assert.equal(UI.nodeVisible(tab, scene), true);
+    run({ type: 'nodeVisibility', id: 99, visibility: 'show' });
+    assert.deepEqual(calls, ['buzzer'], 'a node the interface does not have: the buzzer');
+    // Opened again: its nodes are made anew, and each is as its condition says.
+    const again = UI.normalizeInterface({ id: 1, nodes: [{ id: 1, type: 'box', visible: { type: 'never' } }] });
+    assert.equal(UI.nodeVisible(again.nodes[0], scene), false);
+    // The windows, the HUDs and the overlays ask through it: nothing reads a node's condition on its own.
+    const runtime = read('runtime/reactor_ui.js');
+    assert.equal((runtime.match(/evaluateCondition\([^)]*node\.visible/g) || []).length, 1, 'only nodeVisible itself');
+    const source = read('editor/src/database/DatabaseUserInterfaceEditor.js');
+    assert.match(source, /\['playSound', tt\('Play sound'\)\], \['nodeVisibility', tt\('Show or hide a node'\)\]/);
+});
+
+test('Copy to clipboard copies its text as the pressed control reads it, codes read and drawing codes taken out', async () => {
+    // (Owner, 2026-12-06: a friend code or an invite a player can paste.)
+    const copied = [], calls = [];
+    const sandbox = loadRuntimeUI({ globals: { SoundManager: { playBuzzer: () => calls.push('buzzer') },
+        nw: { App: { argv: [] }, Clipboard: { get: () => ({ set: (text, kind) => copied.push([text, kind]) }) } } } });
+    const UI = sandbox.ReactorUI;
+    assert.equal(UI.plainText('\x1bC[2]Code: \x1bI[87]AB-1234\x1b{\x1b.'), 'Code: AB-1234');
+    const scene = Object.create(sandbox.Scene_ReactorUI.prototype);
+    scene._closing = false;
+    // The pressed button reads its codes as a label does (here \V[3] is 42).
+    scene.focusedWindow = () => ({ node: () => ({ id: 1, type: 'button', action: {} }), convertEscapeCharacters: text => String(text).replace(/\\V\[(\d+)\]/g, (m, n) => '\x1bC[3]' + sandbox.$gameVariables.value(Number(n))) });
+    scene.runAction(UI.normalizeAction({ type: 'copyText', copyText: 'Friend code: \\V[3]' }));
+    assert.deepEqual(copied, [['Friend code: 42', 'text']], 'the desktop game: its own clipboard');
+    scene.runAction(UI.normalizeAction({ type: 'copyText', copyText: '' }));
+    assert.deepEqual(calls, ['buzzer'], 'nothing to copy: the buzzer');
+    // On the web: the browser's clipboard.
+    const written = [];
+    const web = loadRuntimeUI({ globals: { nw: undefined, navigator: { clipboard: { writeText: text => { written.push(text); return Promise.resolve(); } } } } });
+    assert.equal(web.ReactorUI.copyToClipboard('discord.gg/abc'), true);
+    assert.deepEqual(written, ['discord.gg/abc']);
+    const source = read('editor/src/database/DatabaseUserInterfaceEditor.js');
+    assert.match(source, /\['copyText', tt\('Copy to clipboard'\)\]/);
+    assert.match(source, /case 'copyText': target\.copyText = q\('copyText'\) \? q\('copyText'\)\.value : ''; break;/);
+});
+
+test('a node\'s font is a file of the fonts folder, loaded under a family of its own before the game starts, the game font behind it', async () => {
+    // (Owner, 2026-12-06: the font should be chosen from the project's fonts folder, the game font the default.)
+    const faces = [], loads = [];
+    class FontFace { constructor(family, source) { this.family = family; this.source = source; faces.push(this); }
+        load() { return new Promise((resolve, reject) => loads.push({ face: this, resolve, reject })); } }
+    const sandbox = loadRuntimeUI({ globals: { FontFace, document: { fonts: { add() {} } }, FontManager: { makeUrl: file => 'fonts/' + encodeURIComponent(file) } } });
+    sandbox.$gameSystem.mainFontFace = () => 'rmmz-mainfont, Verdana, sans-serif';
+    const UI = sandbox.ReactorUI;
+    assert.equal(UI.fontFaceOf(''), 'rmmz-mainfont, Verdana, sans-serif', 'blank: the game font');
+    assert.equal(UI.fontFaceOf('Georgia'), 'Georgia', 'a family name, as before');
+    sandbox.$dataUserInterfaces = [null, { id: 1, nodes: [{ id: 1, type: 'text', fontFace: 'FontGin.ttf' }, { id: 2, type: 'button', fontFace: '' },
+        { id: 3, type: 'actorPanel', actorElements: { name: { fontFace: 'Missing Font.otf' } } }] }];
+    UI._state = 'done';
+    assert.equal(UI.isReady(), false, 'the game waits for the fonts the interfaces name');
+    assert.deepEqual(faces.map(face => [face.family, face.source]), [['rr-ui-font-FontGin_ttf', 'url(fonts/FontGin.ttf)'], ['rr-ui-font-Missing_Font_otf', 'url(fonts/Missing%20Font.otf)']]);
+    loads[0].resolve(); loads[1].reject(new Error('404'));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(UI.isReady(), true, 'loaded, or let go when it is not there: the game font draws it');
+    assert.equal(UI.fontFaceOf('FontGin.ttf'), '"rr-ui-font-FontGin_ttf", rmmz-mainfont, Verdana, sans-serif');
+    assert.equal(faces.length, 2, 'each file loaded once');
+    // The editor lists the fonts folder, the game font first (blank, what new nodes have).
+    const source = read('editor/src/database/DatabaseUserInterfaceEditor.js');
+    assert.match(source, /return this\.selectControl\(cls, value \|\| '', \[\['', file \? `\$\{game\} \(\$\{file\}\)` : game\], \.\.\.this\.projectFonts\(\)/);
+    assert.equal((source.match(/this\.fontFaceControl\('p-fontFace'/g) || []).length, 3, 'every node with text');
+});
+
 test('overlay records attach to Scene_Map, remain nonfocusable, and update from their visibility condition', () => {
     const runtime = read('runtime/reactor_ui.js');
     assert.match(runtime, /Scene_Map\.prototype\.createReactorUIOverlays/);
@@ -727,7 +875,10 @@ test('Use As holds every bounded replacement role; the System pages hold none', 
         'reactorFlightInterfaceId', 'reactorVictoryInterfaceId']);
     for (const page of ['DatabaseSystem1Editor.js', 'DatabaseSystem2Editor.js']) {
         const source = read('editor/src/database/' + page);
-        assert.doesNotMatch(source, /reactor[A-Za-z]+InterfaceId/, page + ' neither reads nor writes a binding');
+        // System 1 names the title and menu bindings once, to say on their old cards that an interface has the
+        // screen (Database audit 2026-12-03, decision 1); it reads them and writes none.
+        const named = page === 'DatabaseSystem1Editor.js' ? source.replace(/field: 'reactor(Title|Menu)InterfaceId', line:/g, '') : source;
+        assert.doesNotMatch(named, /reactor[A-Za-z]+InterfaceId/, page + ' writes no binding');
         assert.doesNotMatch(source, /Stock \(default\)/, page);
     }
     assert.match(read('runtime/reactor_ui.js'), /this\.storedMode\(raw\) === "scene" && roles\.includes\(role\)/);
@@ -754,8 +905,10 @@ test('changing a node parent or anchor keeps it where it is on the canvas', () =
     assert.match(source, /const reparent = parent !== node\.parent && !this\.wouldCycle\(node\.id, parent\);/);
     assert.match(source, /node\.x = Math\.round\(before\.x - \(parentRect\.x \+ parentRect\.width \* ax - before\.width \* ax\)\);/);
     assert.match(source, /if \(reparent \|\| reanchor\) this\.syncPositionFields\(node\);/);
-    // The preview draws with the project's own font and MZ's line metrics.
-    assert.match(source, /new FontFace\(family, `url\("\$\{url\}"\)`\)/);
+    // The preview draws with the project's own font and MZ's line metrics: the font is loaded into the window the
+    // preview draws in (the Database window), not the editor's (owner, 2026-12-06: the preview drew in Verdana).
+    assert.match(source, /const doc = \(this\.canvas && this\.canvas\.ownerDocument\) \|\| document;/);
+    assert.match(source, /doc\.fonts\.add\(loaded\);/);
     assert.match(source, /baseline = Math\.round\(y \+ line\.height \/ 2 \+ run\.size \* 0\.35\)/);
     const runtime = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_ui.js'), 'utf8');
     assert.match(runtime, /ReactorUI\.compileScript = function\(source\)/);
@@ -1088,7 +1241,9 @@ test('System 1 and System 2 offer no interface pickers, and their pages leave th
 
     const read = file => fs.readFileSync(path.join(editorRoot, 'src', 'database', file), 'utf8');
     for (const gone of ['createCustomInterfacesSection', 'userInterfaceOptions', 'bindUserInterface', 'sys2-interface', 'InterfaceId']) assert.ok(!read('DatabaseSystem2Editor.js').includes(gone), gone);
-    for (const gone of ['system-title-interface', 'userInterfaceOptions', 'InterfaceId']) assert.ok(!read('DatabaseSystem1Editor.js').includes(gone), gone);
+    for (const gone of ['system-title-interface', 'userInterfaceOptions']) assert.ok(!read('DatabaseSystem1Editor.js').includes(gone), gone);
+    // The two bindings System 1 reads, to say which interface has the title screen or the main menu; it sets neither.
+    assert.equal((read('DatabaseSystem1Editor.js').match(/InterfaceId/g) || []).length, 2);
 });
 
 test('resume snapshots preserve role, focus, List identity/top row, and contexts in one stack', () => {

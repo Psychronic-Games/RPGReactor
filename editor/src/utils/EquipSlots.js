@@ -188,7 +188,68 @@
         return now;
     };
 
-    const api = { LAYOUT_BASE, featureOn, layouts, storedLayouts, layoutAt, slotTypeOf, layoutFor, cleanLayout, layoutUses, removeLayout, parseClassSlots, resolve, resolveInitialBindings, named, standard, classSlots, isDualWield, remapEquips, moveSlot, setClassSlots, settle };
+    // Starting equipment is kept by slot position (`equips[i]` is what slot i holds, and the game reads it
+    // so), so whatever changes the slots a record has must move its equipment with them. The slots are
+    // worked out for every holder before a change and again after it, whatever the change was: a layout
+    // edited or deleted on the Types page, a Slot Type trait put on, changed or taken off.
+    /** The slots a record (an actor or a vehicle) has in `data`, as `resolve` answers them. */
+    const slotsOfRecord = (data, record) => {
+        const system = (data && data.system) || null, equipTypes = system && system.equipTypes;
+        if (!equipTypes) return [1, 2, 3, 4, 5];
+        const classEntry = (record && data.classes && data.classes[record.classId]) || null;
+        const layout = layoutFor(system, record, classEntry);
+        if (layout) return layout.slots.slice();
+        const own = classSlots(classEntry, system);
+        if (own) return own.slice();
+        const custom = parseClassSlots(classEntry && classEntry.note, equipTypes);
+        if (custom.length) return custom;
+        const slots = defaultSlots(equipTypes);
+        if (slots.length >= 2 && isDualWield(record, classEntry)) slots[1] = 1;
+        return slots;
+    };
+    /**
+     * Everything that keeps `equips` by slot position, with the record whose slots it follows: each actor
+     * and vehicle (its own), and each battle-test member (its actor's: the game equips the actor from it).
+     */
+    const slotHolders = data => {
+        const holders = [];
+        for (const list of [data && data.actors, data && data.vehicles]) for (const record of list || []) if (record && Array.isArray(record.equips)) holders.push({ holder: record, record });
+        const actors = (data && data.actors) || [];
+        for (const member of (data && data.system && data.system.testBattlers) || []) if (member && Array.isArray(member.equips) && actors[member.actorId]) holders.push({ holder: member, record: actors[member.actorId] });
+        return holders;
+    };
+    /** Every holder's slots as they are now, to hand to `followSlots` after a change. */
+    const slotSnapshot = data => slotHolders(data).map(entry => ({
+        holder: entry.holder, slots: slotsOfRecord(data, entry.record),
+        layout: !!layoutFor(data.system, entry.record, (data.classes || [])[entry.record.classId] || null)
+    }));
+    /**
+     * After a change: each holder whose slots are no longer those in `before` has its equipment carried to
+     * the new slots by type (`remapEquips`); one whose slots are the same is not touched. Only where a slot
+     * layout is in it, before or after: Dual Wield alone keeps the places RPG Maker MZ gives it. Returns
+     * the holders that were moved.
+     */
+    const followSlots = (data, before) => {
+        const moved = [], seen = new Map((before || []).map(entry => [entry.holder, entry]));
+        for (const { holder, record } of slotHolders(data)) {
+            const was = seen.get(holder);
+            if (!was) continue;
+            const now = slotsOfRecord(data, record);
+            if (was.slots.length === now.length && was.slots.every((id, i) => id === now[i])) continue;
+            if (!was.layout && !layoutFor(data.system, record, (data.classes || [])[record.classId] || null)) continue;
+            holder.equips = remapEquips(was.slots, now, holder.equips);
+            moved.push(holder);
+        }
+        return moved;
+    };
+    /** Make `change` and move the starting equipment of whoever's slots it changed. Returns what `change` returned. */
+    const changeSlots = (data, change) => {
+        const before = slotSnapshot(data), result = change();
+        followSlots(data, before);
+        return result;
+    };
+
+    const api = { slotsOfRecord, slotHolders, slotSnapshot, followSlots, changeSlots, LAYOUT_BASE, featureOn, layouts, storedLayouts, layoutAt, slotTypeOf, layoutFor, cleanLayout, layoutUses, removeLayout, parseClassSlots, resolve, resolveInitialBindings, named, standard, classSlots, isDualWield, remapEquips, moveSlot, setClassSlots, settle };
     root.RREquipSlots = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : window);

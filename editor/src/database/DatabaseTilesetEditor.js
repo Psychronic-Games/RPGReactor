@@ -124,6 +124,19 @@ class DatabaseTilesetEditor {
         return fill(tileset);
     }
 
+    /**
+     * The empty tile (B's first) of `tileset` put back to a plain star when it holds anything else.
+     * `onView`: the record is being opened, which the Database does not count as an edit.
+     * Returns whether the flag changed.
+     */
+    clearEmptyTileFlags(tileset, { onView = false } = {}) {
+        if (!tileset || !Array.isArray(tileset.flags) || tileset.flags[0] === DatabaseTilesetEditor.EMPTY_TILE_FLAG) return false;
+        const clear = entry => DatabaseTilesetEditor.normalizeEmptyTile(entry.flags);
+        const database = this.parentEditor;
+        if (onView && database && typeof database.normalizeOnView === 'function') return database.normalizeOnView('tilesets', tileset, clear);
+        return clear(tileset);
+    }
+
     notifyTilesetSaved() {
         if (typeof this.onTilesetSaved === 'function') {
             this.onTilesetSaved(this.currentTileset);
@@ -149,7 +162,8 @@ class DatabaseTilesetEditor {
      * The live classification store.
      *
      * The database owns it when there is one, so the modal's OK/Cancel covers
-     * 3D classes along with everything else. Standalone (the old constructor
+     * 3D classes along with everything else: an edit here changes the store in
+     * memory and OK or Apply writes it. Standalone (the old constructor
      * signature, and tests) it is read from disk once and written by
      * `saveTileset3DFile`.
      */
@@ -196,16 +210,23 @@ class DatabaseTilesetEditor {
         }));
     }
 
-    /** Persist classification alongside Tilesets.json: through the database when there is one. */
+    /**
+     * Called after each 3D edit. With a database the edit stays in memory, as
+     * every other edit on this page does: the Database's OK and Apply write
+     * Tilesets.r3d.json and Cancel puts the store back. Writing here on every
+     * stroke meant Cancel could not discard a shape, a roof or an object.
+     * Standalone, this is the only save there is, so it writes the file.
+     */
     saveTileset3DFile() {
         const classes = this.tileset3DClasses();
         if (!classes || !this.fs) return;
         const projectPath = this.getProjectPath();
         if (!projectPath) return;
+        // The open 3D map previews the edit as it is made, saved or not.
         this.notifyTileset3DSaved();
 
-        if (this.databaseManager && typeof this.databaseManager.saveTileset3D === 'function') {
-            this.databaseManager.saveTileset3D(projectPath);
+        if (this.databaseManager && typeof this.databaseManager.getTileset3D === 'function') {
+            this.parentEditor?._markDatabaseMutation?.();
             return;
         }
 
@@ -238,6 +259,7 @@ class DatabaseTilesetEditor {
         // A tile without a flag (a short array, or a hole JSON wrote as null) gets its starting flag.
         // Opening the record is not an edit.
         this.fillMissingFlags(tileset, { onView: true });
+        this.clearEmptyTileFlags(tileset, { onView: true });
 
         // Debug: Log initialization details
         console.debug('=== Initializing Compact Tileset UI ===');
@@ -340,6 +362,16 @@ class DatabaseTilesetEditor {
                                 <p style="font-size: 8px; color: var(--color-text-dim); margin: 8px 0 0 0; line-height: 1.3;">
                                     ${tt('Select flag, click layer, then click tiles')}
                                 </p>
+                            </div>
+                        </div>
+
+                        <!-- Note: the record's note, where plugins read a tileset's tags. Last in the column, clear of the sheet. -->
+                        <div style="flex: 0 0 auto; display: flex; flex-direction: column; border-top: 1px solid var(--color-border);">
+                            <div class="rr-db-fold-header" data-section-key="note" style="padding: 8px; border-bottom: 1px solid var(--color-border); background-color: var(--color-bg-panel);">
+                                <h4 style="margin: 0; font-size: 11px; font-weight: 600; color: var(--color-text);">${tt('Note')}</h4>
+                            </div>
+                            <div style="padding: 8px;">
+                                <textarea class="database-field-value" id="compact-tileset-note-input" rows="4" style="width: 100%; box-sizing: border-box; resize: vertical;" data-field="note" aria-label="${rrEscapeHtml(tt('Note'))}">${rrEscapeHtml(tileset.note || '')}</textarea>
                             </div>
                         </div>
                     </div>
@@ -1062,6 +1094,10 @@ class DatabaseTilesetEditor {
                 this.parentEditor?.refreshDatabaseListLabel?.(this.currentTileset, 'tilesets');
             });
         }
+        // The note is kept as it is typed, like the name; the Database's OK and Apply write it.
+        document.getElementById('compact-tileset-note-input')?.addEventListener('input', (e) => {
+            this.currentTileset.note = e.target.value;
+        });
         // World (0) or Area (1): the game asks it for a battle's overworld battleback.
         document.getElementById('compact-tileset-mode-select')?.addEventListener('change', (e) => {
             this.currentTileset.mode = e.target.value === '0' ? 0 : 1;
@@ -2084,6 +2120,13 @@ class DatabaseTilesetEditor {
         // the drag handler owns it entirely. A plain click is a 1x1 drag.
         if (this.currentEditMode === 'tile3d') return;
 
+        // The empty tile takes no flags: the click does nothing and says why.
+        document.getElementById('flag-mode-key')?.querySelector('.empty-tile-notice')?.remove();
+        if (tileIndex === 0) {
+            this.noteEmptyTile();
+            return;
+        }
+
         // Apply the selected edit mode
         switch (this.currentEditMode) {
             case 'passability':
@@ -2467,10 +2510,35 @@ class DatabaseTilesetEditor {
     /**
      * Tile 0 is the empty tile of every unpainted upper layer: its passage stays a star,
      * or checkPassage stops at it and every wall under it turns walkable (O) or every
-     * floor solid (X). Its other flags are free to edit.
+     * floor solid (X). It takes no other flag either: the game reads Bush, Ladder, Counter,
+     * Damage Floor and the terrain tag from every layer of a cell, the empty ones too, so
+     * one set here applied to almost every cell of every map.
      */
+    static get EMPTY_TILE_FLAG() { return 0x10; }
+
     static keepEmptyTileStar(tileIndex, flag) {
-        return tileIndex === 0 ? (flag & ~0x1F) | 0x10 : flag;
+        return tileIndex === 0 ? DatabaseTilesetEditor.EMPTY_TILE_FLAG : flag;
+    }
+
+    /** A stored flag on the empty tile put back to the plain star. Returns whether it changed. */
+    static normalizeEmptyTile(flags) {
+        if (!Array.isArray(flags) || flags[0] === DatabaseTilesetEditor.EMPTY_TILE_FLAG) return false;
+        flags[0] = DatabaseTilesetEditor.EMPTY_TILE_FLAG;
+        return true;
+    }
+
+    /** Say on the Key and in the status line why a click on the empty tile did nothing. */
+    noteEmptyTile() {
+        const tt = text => (typeof window !== 'undefined' && window.I18n) ? window.I18n.tText(text) : text;
+        const message = tt('This is the empty tile: it stays a star and takes no other flags.');
+        this.updateStatus(message);
+        const host = typeof document !== 'undefined' ? document.getElementById('flag-mode-key') : null;
+        if (!host || host.querySelector('.empty-tile-notice')) return;
+        const notice = document.createElement('p');
+        notice.className = 'empty-tile-notice';
+        notice.style.cssText = 'font-size:9px;line-height:1.4;color:var(--color-accent-bright);margin:6px 0 0 0;';
+        notice.textContent = message;
+        host.appendChild(notice);
     }
 
     /** The flag a passage brush writes, over whatever the tile had. */

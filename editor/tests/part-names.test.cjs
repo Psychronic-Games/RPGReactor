@@ -27,7 +27,7 @@ test('the words an exporter damaged are left out, and what tells two parts apart
 });
 
 test('the Demo motorcycle is such a file: every damaged name of it reads, and no two read alike', () => {
-    const file = path.join(root, 'template/Demo/3d/Vehicles/kawashaki_ninja_h2/source/kawashaki_ninja_h2.glb');
+    const file = path.join(root, 'template/Demo/3d/Vehicles/kawashaki_ninja_h2/kawashaki_ninja_h2.glb');
     if (!fs.existsSync(file)) return;
     const bytes = fs.readFileSync(file), json = JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)).toString('utf8'));
     const names = Array.from(new Set((json.nodes || []).map(node => node.name).filter(Boolean)));
@@ -43,7 +43,8 @@ test('the Motion editor and the 3D Models page show the readable name and store 
     assert.match(motion, /const partName = part => part === '' \? tt\('Whole model'\) : typeof RRPartNames !== 'undefined' \? RRPartNames\.readable\(part\) : part;/);
     assert.match(motion, /<option value="\$\{rrEscapeHtml\(p\)\}">\$\{rrEscapeHtml\(partName\(p\)\)\}<\/option>/, 'the value is the stored name');
     const models = fs.readFileSync(path.join(root, 'editor/src/database/Database3DEditor.js'), 'utf8');
-    assert.match(models, /items: parts\.map\(name => \(\{ id: name, label: Database3DEditor\.partLabel\(name\) \}\)\)/);
+    assert.match(models, /items: parts\.map\(name => \(\{ id: name, label: this\._partLabel\(name\) \}\)\)/);
+    assert.match(models, /_partLabel\(name\) \{[\s\S]{0,200}return Database3DEditor\.partLabel\(name\);/, 'a part keeps its readable name; the rest of a carved model reads as such');
     assert.match(models, /label\.textContent = Database3DEditor\.partLabel\(name\);/);
     const html = fs.readFileSync(path.join(root, 'editor/index.html'), 'utf8');
     assert.ok(html.indexOf('src/utils/PartNames.js') > 0 && html.indexOf('src/utils/PartNames.js') < html.indexOf('src/database/MotionEditor.js'));

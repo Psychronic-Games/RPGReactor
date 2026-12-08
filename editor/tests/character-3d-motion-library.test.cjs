@@ -20,7 +20,9 @@ require(path.join(root, 'runtime', 'reactor_rig_motions.js'));
 const Library = require(path.join(root, 'runtime', 'reactor_3d_motions.js'));
 require(path.join(root, 'runtime', 'reactor_3d_models.js'));
 
-const carol = JSON.parse(fs.readFileSync(path.join(root, 'template', 'Demo', '3d', 'Actors', 'Captain_Carol_Everson_Reduced', 'model.json'), 'utf8')).rig;
+// A 17-bone humanoid rig, 1.7 units tall (the Demo's Carol's before her model was made again): the tests measure in
+// those units, so they read this fixed copy, not whatever model the Demo holds now.
+const carol = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'humanoid-rig-17.json'), 'utf8')).rig;
 const rigOf = () => R.readModelRig({ rig: { template: 'humanoid', bones: carol.bones } });
 const headOf = name => carol.bones.find(b => b.name === name).head;
 
@@ -84,15 +86,15 @@ function fileModel() {
 const libraryClips = object => (object.__reactorClips || []).filter(clip => clip.__reactorLibrary);
 const defaultsOf = rules => [...new Set(rules.filter(rule => rule.defaultMotion).map(rule => rule.name))];
 
-test('a rigged humanoid plays the library in every state it has no motion for; the rig keeps idle and riding', () => {
+test('a rigged humanoid plays the library in every state it has no motion for, standing still too (since 2026-12-06); the rig keeps riding', () => {
     const object = plainModel();
-    assert.deepEqual(libraryClips(object).filter(clip => clip.__reactorLibrary.state).map(clip => clip.__reactorLibrary.state), ['walking', 'dashing', 'jumping', 'swimming', 'treading', 'climbing']);
+    assert.deepEqual(libraryClips(object).filter(clip => clip.__reactorLibrary.state).map(clip => clip.__reactorLibrary.state), ['idle', 'walking', 'dashing', 'jumping', 'swimming', 'treading', 'climbing']);
     const rules = R.readModelAnimationRules({ animations: [], rig: carol }, object.__reactorClips);
     const byState = Object.fromEntries(rules.filter(rule => rule.defaultMotion && rule.type === 'clip').map(rule => [rule.trigger, rule.name]));
-    assert.deepEqual(byState, { walking: 'Walk', dashing: 'Run', jumping: 'Jump', swimming: 'Swim', treading: 'Tread Water', climbing: 'Climb' });
+    assert.deepEqual(byState, { idle: 'Idle', walking: 'Walk', dashing: 'Run', jumping: 'Jump', swimming: 'Swim', treading: 'Tread Water', climbing: 'Climb' });
     // The procedural defaults are left for what the library has nothing for.
     const procedural = [...new Set(rules.filter(rule => rule.defaultMotion && rule.type !== 'clip').map(rule => rule.trigger))];
-    assert.deepEqual(procedural.sort(), ['idle', 'riding']);
+    assert.deepEqual(procedural.sort(), ['riding']);
     // Turned off in the sidecar, neither plays.
     assert.deepEqual(defaultsOf(R.readModelAnimationRules({ animations: [], rig: carol, defaultMotions: false }, object.__reactorClips)), []);
     // The clips hold nothing until they play.
@@ -126,7 +128,7 @@ test('the model\'s own clips and animations win over the library', () => {
     assert.deepEqual(playing('dashing'), ['Run']);
     assert.deepEqual(playing('climbing'), ['Climb']);
     // The Motion editor lists them with the rig's defaults.
-    assert.ok(defaultsOf(rules).includes('Climb') && defaultsOf(rules).includes('Breathe'));
+    assert.ok(defaultsOf(rules).includes('Climb') && defaultsOf(rules).includes('Idle'));
 });
 
 /** Joint places in the model's frame, by the library's name for each. */
@@ -349,4 +351,56 @@ test('a library climber stands where its hands meet the rungs, and each hand clo
     const models = fs.readFileSync(path.join(root, 'runtime', 'reactor_3d_models.js'), 'utf8');
     assert.match(models, /if \(character\._reactorOnLadder\) Reactor3D\.climbGrip\(holder, character\._reactorAlt\);/);
     assert.match(models, /Number\.isFinite\(holder\.rungReach\) \? Reactor3D\.LADDER_RUNGS - holder\.rungReach : Reactor3D\.LADDER_RUNGS - Reactor3D\.LADDER_CHEST_GAP/);
+});
+
+test('a rigged model\'s skeleton (no finger joints: the game adds them) builds every library motion, the hamstring stretch too (owner, 2026-12-05: it did nothing on Carol)', () => {
+    const L = require(path.join(root, 'runtime', 'reactor_3d_motions.js'));
+    const Rig = require(path.join(root, 'editor', 'src', 'database', 'ModelRigger.js'));
+    const rig = Rig.bonesFromMarkers(Rig.defaultMarkers({ x: 0.6, y: 1.7, z: 0.3 }), 'humanoid');
+    const names = R.LIBRARY_BONE_NAMES, order = [], at = new Map();
+    rig.forEach((bone, i) => { if (names[bone.name]) { at.set(i, order.length); order.push({ name: names[bone.name], head: bone.head, from: i }); } });
+    const bones = order.map(entry => {
+        let parent = rig[entry.from].parent;
+        while (parent >= 0 && !at.has(parent)) parent = rig[parent].parent;
+        return { name: entry.name, parent: parent >= 0 ? at.get(parent) : -1, head: entry.head };
+    });
+    assert.ok(!bones.some(bone => /HandMiddle/.test(bone.name)), 'no finger joints');
+    for (const pose of L.POSES) {
+        let motion = null;
+        assert.doesNotThrow(() => { motion = L.stateClip(bones, pose.id); }, pose.id);
+        assert.ok(motion && motion.times.length > 1, pose.id + ' is a motion');
+    }
+});
+
+test('a rigged model with no idle of its own stands with its arms down, not in its bind pose (owner, 2026-12-06: Jolt and Max stood arms out)', () => {
+    const L = require(path.join(root, 'runtime', 'reactor_3d_motions.js'));
+    const Rig = require(path.join(root, 'editor', 'src', 'database', 'ModelRigger.js'));
+    assert.deepEqual(L.STATE_MOTIONS.find(m => m.state === 'idle'), { state: 'idle', id: 'stand', name: 'Idle' });
+    assert.ok(!L.POSES.some(p => p.id === 'stand'), "not in the builder's pose list, which makes its own Idle");
+    // A T-posed skeleton (arms straight out), mapped to the library's names as the game maps a rig.
+    const markers = Rig.defaultMarkers({ x: 1.6, y: 1.7, z: 0.3 });
+    for (const S of ['L', 'R']) { const sign = S === 'L' ? 1 : -1, y = markers['shoulder' + S][1]; markers['elbow' + S] = [sign * 0.45, y, 0]; markers['wrist' + S] = [sign * 0.7, y, 0]; }
+    const rig = Rig.bonesFromMarkers(markers, 'humanoid'), names = R.LIBRARY_BONE_NAMES, order = [], at = new Map();
+    rig.forEach((bone, i) => { if (names[bone.name]) { at.set(i, order.length); order.push({ name: names[bone.name], head: bone.head, from: i }); } });
+    const bones = order.map(entry => {
+        let parent = rig[entry.from].parent;
+        while (parent >= 0 && !at.has(parent)) parent = rig[parent].parent;
+        return { name: entry.name, parent: parent >= 0 ? at.get(parent) : -1, head: entry.head };
+    });
+    const motion = L.stateClip(bones, 'stand');
+    assert.ok(motion && motion.loop && motion.times[motion.times.length - 1] >= 3.9, 'a loop of about four seconds');
+    const index = name => bones.findIndex(b => b.name === name);
+    const keyAt = (bone, f) => { const t = motion.tracks.find(x => x.bone === bone && !x.path); const times = t.times || motion.times, k = Math.min(f, times.length - 1); return Array.from(t.values.slice(k * 4, k * 4 + 4)); };
+    const mul = (a, b) => [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0], a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];
+    const rot = (q, v) => { const [x, y, z, w] = q, ix = w * v[0] + y * v[2] - z * v[1], iy = w * v[1] + z * v[0] - x * v[2], iz = w * v[2] + x * v[1] - y * v[0], iw = -x * v[0] - y * v[1] - z * v[2]; return [ix * w + iw * -x + iy * -z - iz * -y, iy * w + iw * -y + iz * -x - ix * -z, iz * w + iw * -z + ix * -y - iy * -x]; };
+    const world = bone => { let q = [0, 0, 0, 1]; const chain = []; for (let b = bone; b >= 0; b = bones[b].parent) chain.unshift(b); for (const b of chain) if (motion.tracks.some(x => x.bone === b && !x.path)) q = mul(q, keyAt(b, 0)); return q; };
+    for (const S of ['Left', 'Right']) {
+        const sign = S === 'Left' ? 1 : -1, arm = index(S + 'Arm'), fore = index(S + 'ForeArm'), hand = index(S + 'Hand');
+        const along = (a, b) => { const v = rot(world(a), bones[b].head.map((x, k) => x - bones[a].head[k])), l = Math.hypot(...v); return v.map(x => x / l); };
+        const u = along(arm, fore), d = along(fore, hand);
+        const down = v => Math.acos(-v[1]) * 180 / Math.PI;
+        assert.ok(down(u) > 7 && down(u) < 22, S + ' upper arm hangs 8 to 20 degrees off vertical: ' + down(u).toFixed(1));
+        assert.ok(u[0] * sign > 0, S + ' upper arm a little out from the side, not into the body');
+        assert.ok(down(d) < 30 && d[2] > 0, S + ' forearm hangs down, the elbow a little bent forward: ' + down(d).toFixed(1));
+    }
 });

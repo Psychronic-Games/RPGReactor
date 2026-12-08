@@ -266,13 +266,15 @@ test('what an event\'s data names is worked out once per data object, and a page
     assert.match(lookUnit.slice(0, 900), /if \(!data \|\| event\._erased\) return null;\s+const page = typeof event\.page === "function" \? event\.page\(\) : null;/);
 });
 
-test('units spawned for a battle that fell leave the map when it ends: event, sprite and self switches; the living and the authored stay', () => {
+test('units spawned for a battle leave the map when it ends: event, sprite and self switches; one made to stay and the authored stay', () => {
     const { fightWorld, event } = require('./helpers/fight-world.cjs');
     const w = fightWorld({ events: [event(1, 9, 9, { note: '<unit: enemy 1>' })] });
     const fight = w.$gameFight, F = w.ReactorFight;
     assert.ok(fight.start({ mode: 'tactical', canEscape: true, canLose: true }));
     const fallen = fight.spawn({ record: 'enemy', id: 1, team: 'enemy', x: 12, y: 3 });
-    const living = fight.spawn({ record: 'enemy', id: 1, team: 'enemy', x: 13, y: 3 });
+    const living = fight.spawn({ record: 'enemy', id: 1, team: 'enemy', x: 13, y: 3, stay: true });
+    // One still standing that was not made to stay leaves with the battle (owner, 2026-12-03).
+    const leaverId = fight.spawn({ record: 'enemy', id: 1, team: 'enemy', x: 14, y: 3 }).eventId;
     const fallenId = fallen.eventId, livingId = living.eventId;
     assert.ok(w.$gameMap.event(fallenId) && w.$gameMap._rrSpawned[fallenId] && w.$dataMap.events[fallenId]);
     // A sprite stands for each, as the map's spriteset would make it.
@@ -293,7 +295,8 @@ test('units spawned for a battle that fell leave the map when it ends: event, sp
     assert.deepEqual(removed, [fallenId, 'destroyed ' + fallenId]);
     assert.equal(w.SceneManager._scene._spriteset._characterSprites.length, 2);
     assert.equal(w.$gameSelfSwitches.value([w.$gameMap.mapId(), fallenId, 'A']), false);
-    assert.ok(w.$gameMap.event(livingId) && w.$gameMap._rrSpawned[livingId], 'one still standing stays where it is');
+    assert.ok(w.$gameMap.event(livingId) && w.$gameMap._rrSpawned[livingId], 'one made to stay stays where it is');
+    assert.ok(!w.$gameMap.event(leaverId) || w.$gameMap.event(leaverId)._erased, 'one not made to stay is gone');
     assert.ok(w.$gameMap.event(1), 'an authored event stays');
     // The next battle's spawns take the freed id, and one that was still fading at the end goes at the next start.
     w.$gameMap.event(livingId).erase();

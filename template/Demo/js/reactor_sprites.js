@@ -6672,6 +6672,8 @@ Spriteset_Map.prototype.updateReactor3D = function() {
     if (this._reactor3dPending && !this._reactor3dFailed) {
         this.createReactor3D();
     }
+    // Change Tileset: built again from the new sheets, here so that the frame drawn below is the new world's.
+    if (this._reactor3dRetile) this.retileReactor3D();
 
     const state = this._reactor3d;
     if (!state) return;
@@ -7253,7 +7255,31 @@ Spriteset_Map.prototype.createWeather = function() {
 Spriteset_Map.prototype.updateTileset = function() {
     if (this._tileset !== $gameMap.tileset()) {
         this.loadTileset();
+        // Change Tileset on a 3D map: the flat tilemap redraws itself from the new sheets, and a 3D world was
+        // built from the old ones. One that stands is built again (`retileReactor3D`); one still waiting for
+        // its sheets is built from the new ones when they are in, as it is.
+        if (this._reactor3d) this._reactor3dRetile = true;
     }
+};
+
+/**
+ * The 3D world built again from the tileset the map has now, once its sheets are in; the world built from the
+ * old ones is drawn until then. Asked each frame by `updateReactor3D` while a change is owed, and done once:
+ * the same giving back and building as a menu closing, in a spriteset that stays. The models keep their place
+ * in their animations (`pauseModelPlayback`), a battle, the lights and the camera find the new world as they
+ * do then, and a video or picture shown in the world is put on it again.
+ */
+Spriteset_Map.prototype.retileReactor3D = function() {
+    const state = this._reactor3d;
+    if (!state) { this._reactor3dRetile = false; return; }
+    // Not while its pieces are still being laid, nor while it is being handed over a border: the next frame.
+    if (state.arrival || (Reactor3D.Neighbors && Reactor3D.Neighbors.crossing) || !this.isReactor3DTilesetReady()) return;
+    this._reactor3dRetile = false;
+    // Surfaces in the world hold the world they were put on: let go first, as when a spriteset is destroyed.
+    const media = typeof RPGReactorMediaSurfaces !== "undefined" && RPGReactorMediaSurfaces ? RPGReactorMediaSurfaces.manager : null;
+    if (media && media._spriteset === this && media.teardownRuntime) media.teardownRuntime("suspend");
+    this.releaseReactor3D(true);
+    this.createReactor3D();
 };
 
 Spriteset_Map.prototype.updateParallax = function() {
