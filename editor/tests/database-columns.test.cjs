@@ -186,3 +186,42 @@ test('the Note card closes the last column and takes up its spare height; the Cl
     assert.match(block, /flex: 0 0 auto;/);
     assert.match(read('src/database/DatabaseClassEditor.js'), /wrapper\.style\.cssText = 'display: flex; flex-direction: column; height: 100%; padding: 16px; overflow-y: auto; box-sizing: border-box;';/);
 });
+
+test('every card a page of columns makes goes into one of its columns, and one left beside them joins the last', () => {
+    // Opening Gun (2026-12-08) was made and added to Weapons and Armors but left out of the column lists: it stood
+    // beside the whole left column, stretched to its height, a few fields over an empty card.
+    for (const file of ['DatabaseItemEditor.js', 'DatabaseWeaponEditor.js', 'DatabaseArmorEditor.js']) {
+        const source = read(path.join('src', 'database', file));
+        const placed = (source.match(/(?:leftColumn|rightColumn)\.append\(([^;]*)\);/g) || []).join(' ');
+        for (const [, name] of source.matchAll(/gridWrapper\.appendChild\((\w+)\)/g)) {
+            assert.match(placed, new RegExp(`\\b${name}\\b`), `${file}: ${name} is in a column`);
+        }
+    }
+    // The shell puts a card left beside a page's columns into its last one.
+    const { createElement, matches } = require('./helpers/mini-dom.cjs');
+    const el = (tag, className, text) => {
+        const node = createElement(tag);
+        node.nodeType = 1;
+        if (className) node.className = className;
+        if (text) node.textContent = text;
+        node.matches = selector => matches(node, selector);
+        node.getBoundingClientRect = () => ({ top: 0, height: 100, width: 500 });
+        return node;
+    };
+    const card = title => { const section = el('div', 'database-section'); section.append(el('div', 'database-section-header', title), el('div', 'database-section-content')); return section; };
+    const host = el('div'), set = el('div', 'database-sections-grid database-item-columns');
+    set.removeAttribute = () => {};
+    set.style.removeProperty = () => {};
+    set.style.setProperty = () => {};
+    host.appendChild(set);
+    const stray = card('Opening Gun'), left = el('div', 'database-item-column'), right = el('div', 'database-item-column');
+    left.append(card('General'), card('Note'));
+    right.append(card('Traits'));
+    set.append(stray, left, right);
+    const view = { getComputedStyle: () => ({ gridTemplateColumns: '500px 500px', columnGap: '16px' }), CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init && init.detail; } } };
+    const sections = S.attach(host, { store: S.createStore({ storage: { getItem: () => null, setItem() {} } }), view, page: () => 'weapons', project: () => '/game' });
+    sections.refresh();
+    assert.equal(stray.parentNode, right);
+    assert.equal(Array.from(set.children).filter(child => child.className.includes('database-section')).length, 0);
+    sections.dispose();
+});

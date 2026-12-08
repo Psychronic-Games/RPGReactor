@@ -236,7 +236,7 @@ class DatabaseArmorEditor {
         const leftColumn = document.createElement('div'), rightColumn = document.createElement('div');
         leftColumn.className = rightColumn.className = 'database-item-column';
         leftColumn.append(generalSection, paramsSection, noteSection);
-        rightColumn.append(...[traitsSection, passiveSection, tacticsSection, grappleSection].filter(Boolean));
+        rightColumn.append(...[traitsSection, passiveSection, tacticsSection, grappleSection, openingGunSection].filter(Boolean));
         gridWrapper.append(leftColumn, rightColumn);
         wrapper.appendChild(gridWrapper);
         container.appendChild(wrapper);

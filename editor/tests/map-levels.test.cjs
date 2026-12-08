@@ -655,7 +655,8 @@ test('holding a ladder under the 3D camera, forward is up and back is down where
     const at = source.indexOf('Game_Player.prototype.moveByInput = function() {\n                const state = currentState();');
     assert.ok(at > 0);
     const body = source.slice(at, source.indexOf('Game_Player.prototype.moveByInput.__reactorCamera3d = true;', at));
-    assert.match(body, /if \(forward && this\._reactorOnLadder && Reactor3D\.ladderAt && typeof \$dataMap !== "undefined" && \$dataMap\) \{/);
+    // (And in the air on a ladder's cell, forward takes hold of it: 2026-12-08.)
+    assert.match(body, /if \(forward && \(this\._reactorOnLadder \|\| reaching\) && Reactor3D\.ladderAt && typeof \$dataMap !== "undefined" && \$dataMap\) \{/);
     assert.match(body, /this\.executeMove\(forward > 0 \? ladder\.dir : 10 - ladder\.dir\);\n\s*return;/);
     // Before the view's own turn of the keys is used, in both the over-the-shoulder and the isometric views.
     assert.ok(body.indexOf('this._reactorOnLadder') < body.indexOf('if (!move && $gameTemp.isDestinationValid())'));

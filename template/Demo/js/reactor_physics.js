@@ -213,6 +213,51 @@
         return ladder;
     };
 
+
+    /**
+     * A ladder a body in the air can take hold of (owner, 2026-12-08: "if I jump to the ladder, I should be able
+     * to grab it too"): on a ladder's cell, between its foot and its top, off the ground, once the rise is over.
+     * The way into its rungs (forward, in the views behind the player) takes hold and keeps the jumper over the
+     * ladder (`Game_Player.prototype.moveStraight`): a jump whose way carried it on past the ladder's cells before
+     * its rise ended was held by nothing (`ladderHeld` holds only a body over a ladder as it starts to fall).
+     */
+    ReactorPhysics.ladderInReach = function(character) {
+        if (!character || character._reactorOnLadder || !this.isAirborne(character)) return null;
+        if (typeof Reactor3D === "undefined" || !Reactor3D.ladderAt || typeof $dataMap === "undefined" || !$dataMap) return null;
+        const ladder = Reactor3D.ladderAt($dataMap, character.x, character.y);
+        const alt = character._reactorAlt;
+        if (!ladder || !Number.isFinite(alt) || alt < ladder.bottom - 0.01 || alt > ladder.top - 0.01) return null;
+        // Still rising, the jump goes on: the ladder is caught at its top.
+        if ((Number(character._reactorVz) || 0) > 0) return null;
+        return ladder;
+    };
+
+    /** Takes hold of a ladder from the air: no more rise or fall, held where it is (a fall onto it hurts nobody). */
+    ReactorPhysics.grabLadder = function(character, ladder) {
+        character._reactorLeap = false;
+        character._reactorVz = 0;
+        character._reactorPeak = undefined;
+        character._reactorOnLadder = true;
+        character._reactorAlt = Math.max(ladder.bottom, Math.min(ladder.top, character._reactorAlt));
+    };
+
+    /**
+     * Whether a follower's step onto a ladder's cell waits: someone of the party holds that ladder within a body
+     * length of where the follower would take hold, so the two would stand in one another (owner, 2026-12-08: the
+     * followers "climb up and clip through each other and the player's actor"). It steps on once the one there has
+     * climbed a body length on.
+     */
+    ReactorPhysics.ladderStepWaits = function(character, x2, y2) {
+        if (typeof Reactor3D === "undefined" || !Reactor3D.ladderAt || typeof $dataMap === "undefined" || !$dataMap || typeof $gamePlayer === "undefined") return false;
+        const ladder = Reactor3D.ladderAt($dataMap, x2, y2);
+        if (!ladder) return false;
+        const own = Number.isFinite(character._reactorAlt) ? character._reactorAlt : Number(character._reactorGround) || 0;
+        const at = Math.max(ladder.bottom, Math.min(ladder.top, own));
+        const party = [$gamePlayer].concat($gamePlayer.followers ? $gamePlayer.followers()._data || [] : []);
+        return party.some(other => other !== character && other._reactorOnLadder && other.x === x2 && other.y === y2
+            && !(other.isVisible && !other.isVisible()) && Number.isFinite(other._reactorAlt) && Math.abs(other._reactorAlt - at) < this.LADDER_GAP - 0.05);
+    };
+
     /**
      * The character a follower walks behind: the nearest one before it in the
      * line that follows and is seen, or the player. One out of the line (told
@@ -514,7 +559,8 @@
         const followerClimb = alt !== null && !character._reactorLeap ? this.followerLadderTarget(character) : null;
         if (followerClimb) {
             const to = followerClimb.target;
-            height = to > height ? Math.min(to, height + this.LADDER_SPEED * 1.2) : Math.max(to, height - this.LADDER_SPEED * 1.2);
+            // At the pace the player climbs: faster, it ran up the ladder ahead of the one it follows.
+            height = to > height ? Math.min(to, height + this.LADDER_SPEED) : Math.max(to, height - this.LADDER_SPEED);
             if (height > ground + 0.02) {
                 character._reactorOnLadder = true;
                 character._reactorSwim = false;
@@ -2048,6 +2094,14 @@
                 if (this._reactorLadderWay === d && d === 10 - ladder.dir) d = arguments[0] = ladder.dir;
                 else this._reactorLadderWay = 0;
                 const up = d === ladder.dir, down = d === 10 - ladder.dir;
+                // In the air on the ladder's cell (a jump to it, a fall past it), the way into its rungs takes hold
+                // as the rise ends; until then it only turns to the rungs.
+                if (up && !this._reactorOnLadder && ReactorPhysics.isAirborne(this)) {
+                    const reach = ReactorPhysics.ladderInReach(this);
+                    if (reach) ReactorPhysics.grabLadder(this, reach);
+                    this.setDirection(ladder.dir);
+                    return;
+                }
                 if (up && alt < ladder.top - 0.01) {
                     this.setDirection(ladder.dir);
                     this._reactorAlt = Math.min(ladder.top, alt + ReactorPhysics.LADDER_SPEED);
@@ -2111,6 +2165,25 @@
         };
         // A follower still climbing does not step on yet; it catches up once there.
         if (typeof Game_Follower !== "undefined") {
+            // Onto a ladder somebody of the party holds close by: the step waits (asked again each frame while its
+            // leader climbs, `Game_Follower.prototype.update` below).
+            const _followerStraight = Game_Follower.prototype.moveStraight, _followerDiagonal = Game_Follower.prototype.moveDiagonally;
+            Game_Follower.prototype.moveStraight = function(d) {
+                if (typeof $gameMap !== "undefined" && ReactorPhysics.ladderStepWaits(this, $gameMap.roundXWithDirection(this.x, d), $gameMap.roundYWithDirection(this.y, d))) {
+                    this.setMovementSuccess(false);
+                    this._reactorChaseLater = true;
+                    return;
+                }
+                return _followerStraight.apply(this, arguments);
+            };
+            Game_Follower.prototype.moveDiagonally = function(horz, vert) {
+                if (typeof $gameMap !== "undefined" && ReactorPhysics.ladderStepWaits(this, $gameMap.roundXWithDirection(this.x, horz), $gameMap.roundYWithDirection(this.y, vert))) {
+                    this.setMovementSuccess(false);
+                    this._reactorChaseLater = true;
+                    return;
+                }
+                return _followerDiagonal.apply(this, arguments);
+            };
             const _chase = Game_Follower.prototype.chaseCharacter;
             Game_Follower.prototype.chaseCharacter = function(character) {
                 // A flag, not the leader itself: a character held here made the save circular ("Object too deep").

@@ -875,9 +875,18 @@
         /** The columns of a set and its cards in the page's order: [{ element, column (where it stands now), home, order }]. */
         function readSet(set) {
             const flat = matches(set, FLAT_SETS);
-            const children = Array.from(set.children || []);
-            const columns = children.filter(child => (flat ? hasClass(child, COLUMN) : !matches(child, SECTIONS)));
+            let children = Array.from(set.children || []);
+            let columns = children.filter(child => (flat ? hasClass(child, COLUMN) : !matches(child, SECTIONS)));
             const own = columns.filter(column => !hasClass(column, MADE_COLUMN)).length;
+            // A card the page's code left beside its columns, not in one, would stand as a column of its own,
+            // stretched to the height of the others with an empty card under its fields: it joins the page's last column.
+            const stray = flat ? [] : children.filter(child => matches(child, SECTIONS));
+            if (stray.length && own > 0) {
+                const last = columns.filter(column => !hasClass(column, MADE_COLUMN))[own - 1];
+                stray.forEach(card => last.appendChild(card));
+                children = Array.from(set.children || []);
+                columns = children.filter(child => !matches(child, SECTIONS));
+            }
             const units = [];
             const see = (element, column, home, order) => {
                 let known = homes.get(element);

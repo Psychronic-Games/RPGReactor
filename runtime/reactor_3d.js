@@ -13299,8 +13299,10 @@ Reactor3D.renderBlocker = function(mapData) {
                 } else { forward = (held.has("forward") ? 1 : 0) - (held.has("back") ? 1 : 0); move = relativeMove(); }
                 // Holding a ladder, forward is up and back is down, wherever the camera has been turned to: the keys
                 // were turned into map directions by the view, so from the ladder's other side W climbed down
-                // (owner, 2026-11-14). At the top, forward steps off as the ladder leads; sideways is as it was.
-                if (forward && this._reactorOnLadder && Reactor3D.ladderAt && typeof $dataMap !== "undefined" && $dataMap) {
+                // (owner, 2026-11-14). At the top, forward steps off as the ladder leads; sideways is as it was. In the
+                // air on a ladder's cell, forward takes hold of it (owner, 2026-12-08: a jump to a ladder grabs it).
+                const reaching = forward > 0 && !this._reactorOnLadder && typeof ReactorPhysics !== "undefined" && ReactorPhysics.isAirborne && ReactorPhysics.isAirborne(this);
+                if (forward && (this._reactorOnLadder || reaching) && Reactor3D.ladderAt && typeof $dataMap !== "undefined" && $dataMap) {
                     const ladder = Reactor3D.ladderAt($dataMap, this.x, this.y);
                     if (ladder) {
                         $gameTemp.clearDestination();

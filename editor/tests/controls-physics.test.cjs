@@ -504,3 +504,58 @@ test('the menu stays shut while a fatal fall holds the game over', () => {
     c.$gameTemp._reactorFatalFall = { frame: 1 };
     assert.equal(scene.isMenuEnabled(), false, 'no menu (or save) over the limp party');
 });
+
+test('a jump to a ladder takes hold of it as the rise ends, and holds there; under its foot nothing is held', () => {
+    const c = sandbox();
+    c.Graphics = { frameCount: 100 };
+    c.Reactor3D = { isMap3D: () => true, TERRAIN_SLOPE_LIMIT: 0.75, groundHeightAt: () => 0, ceilingAt: () => Infinity,
+        ladderAt: (m, x, y) => (x === 5 && y === 6 ? { dir: 8, bottom: 2, top: 8 } : null) };
+    c.$dataMap = { width: 10, height: 10, reactor3d: {} };
+    const P = c.ReactorPhysics;
+    // A ladder whose foot hangs two tiles up: off the ground, out of reach of a walk.
+    const who = { x: 5, y: 6, _realX: 5, _realY: 6, _reactorGround: 0, _reactorAlt: 0 };
+    assert.equal(P.ladderInReach(who), null, 'on the ground nothing is caught');
+    who._reactorVz = 0.3; who._reactorLeap = true; who._reactorJumped = true; who._reactorAlt = 0.5; who._reactorAir = 0.5;
+    assert.equal(P.ladderInReach(who), null, 'still rising, the jump goes on');
+    who._reactorVz = -0.01; who._reactorLeap = false; who._reactorAlt = 2.6; who._reactorAir = 2.6; who._reactorPeak = 2.7;
+    const ladder = P.ladderInReach(who);
+    assert.ok(ladder, 'at the top of the jump, between its foot and its top');
+    P.grabLadder(who, ladder);
+    assert.equal(who._reactorOnLadder, true);
+    assert.equal(who._reactorPeak, undefined, 'a fall onto a ladder hurts nobody');
+    for (let i = 0; i < 30; i++) P.update(who);
+    assert.ok(Math.abs(who._reactorAlt - 2.6) < 1e-6, 'held where it took hold');
+    who._reactorOnLadder = false; who._reactorVz = -0.01; who._reactorAir = 2.6;
+    who._reactorAlt = 1.5;
+    assert.equal(P.ladderInReach(who), null, 'under its foot there is nothing to hold');
+});
+
+test('a follower steps onto a ladder only a body length from whoever of the party holds it, and climbs at the player\'s pace', () => {
+    const c = sandbox();
+    class Game_Follower {}
+    c.Game_Follower = Game_Follower;
+    c.Reactor3D = { isMap3D: () => true, TERRAIN_SLOPE_LIMIT: 0.75, groundHeightAt: () => 0, ladderAt: (m, x, y) => (x === 5 && y === 6 ? { dir: 8, bottom: 0, top: 9 } : null) };
+    c.$dataMap = { reactor3d: {} };
+    const follower = Object.assign(new Game_Follower(), { x: 5, y: 7, _reactorAlt: 0, isVisible: () => true });
+    const second = Object.assign(new Game_Follower(), { x: 5, y: 8, _reactorAlt: 0, isVisible: () => true });
+    const player = { x: 5, y: 6, _reactorAlt: 0.4, _reactorOnLadder: true, followers: () => ({ _data: [follower, second] }) };
+    c.$gamePlayer = player;
+    const P = c.ReactorPhysics;
+    assert.equal(P.ladderStepWaits(follower, 5, 6), true, 'the player is just off the foot: the follower would stand in it');
+    player._reactorAlt = P.LADDER_GAP + 0.1;
+    assert.equal(P.ladderStepWaits(follower, 5, 6), false, 'a body length up: room under it');
+    assert.equal(P.ladderStepWaits(follower, 5, 5), false, 'no ladder there');
+    // On the ladder now, the next follower waits for it in turn.
+    Object.assign(follower, { y: 6, _reactorOnLadder: true, _reactorAlt: 0.2 });
+    assert.equal(P.ladderStepWaits(second, 5, 6), true);
+    player._reactorOnLadder = false;
+    // As fast as the player climbs, no faster.
+    Object.assign(follower, { _realX: 5, _realY: 6, _reactorGround: 0, _reactorAlt: 0, direction: () => 8, isMoving: () => false, setDirection() {} });
+    Object.assign(player, { y: 5, _reactorAlt: 9 });
+    P.update(follower);
+    assert.ok(Math.abs(follower._reactorAlt - P.LADDER_SPEED) < 1e-9, `${follower._reactorAlt}`);
+    const physics = read('runtime/reactor_physics.js');
+    assert.match(physics, /Game_Follower\.prototype\.moveStraight = function\(d\) \{\n\s+if \(typeof \$gameMap !== "undefined" && ReactorPhysics\.ladderStepWaits\(this/);
+    assert.match(physics, /const reaching = forward > 0|if \(up && !this\._reactorOnLadder && ReactorPhysics\.isAirborne\(this\)\) \{\n\s+const reach = ReactorPhysics\.ladderInReach\(this\);\n\s+if \(reach\) ReactorPhysics\.grabLadder\(this, reach\);/);
+    assert.match(read('runtime/reactor_3d.js'), /if \(forward && \(this\._reactorOnLadder \|\| reaching\) && Reactor3D\.ladderAt/);
+});
