@@ -6703,6 +6703,8 @@ Spriteset_Map.prototype.updateReactor3D = function() {
     if (Reactor3D.Neighbors) Reactor3D.Neighbors.update(state, this._tilemap.bitmaps);
     // The map over or under this one, seen through the openings between them.
     if (Reactor3D.Levels) Reactor3D.Levels.update(state);
+    // The custom openings of this map, and the Stargate Gun's ends on it.
+    if (Reactor3D.Openings && Reactor3D.Openings.update) Reactor3D.Openings.update(state);
     if (state.scene.updateSky) state.scene.updateSky(state.viewport.camera ? state.viewport.camera() : null, Graphics.frameCount);
     if (state.scene.updateWater) state.scene.updateWater(Graphics.frameCount);
     if (state.scene.updateRipples) {

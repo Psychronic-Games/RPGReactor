@@ -79,6 +79,8 @@ Reactor3D.terrainHeightAt = function(mapData, wx, wz) {
 Reactor3D.groundHeightAt = function(mapData, wx, wz, near) {
     // Over an opening to the map under this one, the ground is that map's (Reactor3D.groundThroughLevel).
     if (this.groundThroughLevel) { const through = this.groundThroughLevel(mapData, wx, wz, near); if (through !== null) return through; }
+    // Over a custom opening in the floor there is nothing to stand on (Reactor3D.Openings).
+    if (this.Openings && this.Openings.enabled) { const open = this.Openings.groundAt(mapData, wx, wz, near); if (open !== null) return open; }
     // On a vehicle's deck in a battle on the grid (reactor_vehicles_mount.js): its top, for one at or over it.
     if (this.groundDeck) { const deck = this.groundDeck(mapData, wx, wz, near); if (deck !== null) return deck; }
     const base = this.elevationAt(mapData, Math.floor(wx), Math.floor(wz)) + this.terrainHeightAt(mapData, wx, wz);

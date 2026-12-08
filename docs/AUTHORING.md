@@ -257,14 +257,14 @@ For borders that read as one world, give both maps the same height along the sha
 
 ### Maps above and below
 
-**Beyond the Border › Above and Below** puts a map under this one, over it, or both. Choose the map, then set:
+**Beyond the Border › Above and Below** puts a map under this one, over it, or both. **Map above** and **Map below** each have their own block. Choose the map, then set:
 
 - **Space between (tiles)**: 0 by default. At 0 the lower map's top (its room height) sits one tile of floor under the upper map's ground at the first opening, wherever that ground is; on a hilltop the room lies inside the hill. A larger number moves the maps apart.
-- **The first opening comes out at** (**Across**, **Down**): the tile of the other map the first opening leads to, which places the two maps. Type where the party should land. With no opening yet, **Across** and **Down** say which tile of this map the other map's top-left tile lies under.
+- **Comes out on the other map at** (**Across**, **Down**): the tile of the other map the first opening leads to, which places the two maps. Type where the party should land. With no opening yet, **Across** and **Down** say which tile of this map the other map's top-left tile lies under.
 
-**Openings** are rectangles of this map's tiles (**Across**, **Down**, **Width**, **Height**) with no ground between the maps: a hatch or a stairwell. Inside one, the upper ground and lower ceiling are not drawn, and what is stood on is the map below. With nothing there the player falls; with a stair or ladder built below, as tall as the grounds are apart, the player steps onto it and walks down. An opening not over the other map leads nowhere.
+**Openings** are rectangles of this map's tiles (**Across**, **Down**, **Width**, **Height**) with no ground between the maps: a hatch or a stairwell. Each side takes up to 8; **Add opening** makes one at the cursor. The height of an opening is not set: it comes out in the ground of the map above, wherever that ground stands, and in the ceiling of the map below, at its room height. For an opening at a height you choose, use a [custom opening](#custom-openings). Inside one, the upper ground and lower ceiling are not drawn, and what is stood on is the map below. With nothing there the player falls; with a stair or ladder built below, as tall as the grounds are apart, the player steps onto it and walks down. An opening not over the other map leads nowhere.
 
-Once the other map is built through an opening, the player passes into it with no fade, the map left behind stays in view, and the party follows. Before then, and without an opening, it is a transfer with a fade.
+Once the other map is built through an opening, the player passes into it with no fade, the map left behind stays in view, and the party follows. A player who reaches the crossing before the other map is built waits there, held still, for up to a second; a map still not built then, or a level with no opening, is entered with a fade. Two maps can lead into each other (the Reactor Room under the High Lake and the High Lake under the Reactor Room) for a fall without end: the map just left serves as the map ahead.
 
 **Lining of the openings** is what the shaft walls wear: the lower room's walls (default), its ceiling, or **None** (open). A larger Space between makes a longer shaft.
 
@@ -272,11 +272,50 @@ Once the other map is built through an opening, the player passes into it with n
 
 In the editor each opening is outlined in both views (blue down, yellow up). The 3D view draws the shaft, cuts the ground, and shows the other map as last saved: all of the map below, and of the map above what lies within 3 tiles of an opening. The 2D view names the map an opening leads to. The **Surroundings** tick hides the other map.
 
-Without an opening, height decides. **Down:** a pit deeper than half the distance between the grounds drops the player into the lower map on the matching tile. **Up:** a ladder or stair reaching half that distance brings them up into the upper map on the matching tile.
+Without an opening, height decides. **Down:** a pit deeper than half the distance between the grounds drops the player into the lower map on the matching tile. **Up:** a ladder or stair reaching half that distance brings them up into the upper map on the matching tile. In a room with a ceiling, only the ceiling's height counts up, so nothing inside the room crosses up except through an opening. From inside such a room, the map above is not drawn past the room's walls below its ceiling.
 
-Fall damage counts the whole drop, so a fall into a tall room can knock the party out. Give the drop a stair, ladder or water, or turn fall damage off for the map.
+Fall damage counts the whole drop, so a fall into a tall room can knock the party out. Give the drop a stair, ladder or water, or turn fall damage off for the map. A falling body stops gaining speed at 55 metres a second (about 1.5 tiles a frame).
 
 Saving keeps both maps in step: a map set as Below gets this one as its Above, with the same openings.
+
+### Custom openings
+
+A custom opening is a doorway in a wall, a floor or a ceiling that leads to a place on the same map or on another map, at any height: a vent halfway up a wall, a hatch into another building, a hole in the floor that drops you out of the sky. Make one in **Beyond the Border › Custom Openings**:
+
+1. Put the cursor on a tile and click **Add custom opening**.
+2. In the new card, pick its **Side**: **North wall**, **East wall**, **South wall**, **West wall**, **Floor** or **Ceiling** of that tile.
+3. Under **Leads to**, pick the **Map** (**This map** or another), the tile (**Across**, **Down**) and the **Side** it comes out of there.
+4. Save the map.
+
+Each card also has:
+
+- **Bottom at (tiles)** (**Height** for a floor or ceiling): **Automatic** is the ground of the tile; a ceiling's is the room's height. Type a number to raise a wall opening off the floor.
+- **Width (tiles)** and **Tall (tiles)** (**Length** for a floor or ceiling). A wall opening is 3.5 tiles tall by default, room for a character.
+- **Glow**: the colour of the opening's surface and sparks.
+- **Animation on arrival**: a Database animation played on whoever comes out.
+- **Both ways**: on by default. Saving writes the other end into the other map, leading back here. An opening to another place on the same map leads back without a second card.
+
+What happens going through:
+
+- **Into a wall**: walk into it; you walk out of the other end, facing away from its wall. Come out of a raised wall opening and you drop to the floor.
+- **Into a floor**: step onto it and fall in. Out of a ceiling, you fall at the speed you went in; out of a floor, you are thrown up as fast as you fell (a walk in throws you about a jump high). A floor opening under a ceiling opening makes a fall without end.
+- **Into a ceiling**: jump into it.
+
+The whole party goes along. Another map an opening leads to is built ahead while you are on this one, so you go into it with no fade; the map you left stays built for the way back. Arriving before it is built, you wait at the opening for it (a few seconds at most). The 3D editor view draws each opening where it is.
+
+### Opening guns (the Stargate Gun)
+
+An opening gun makes two linked openings in play. The Demo's **Stargate Gun** lies a few tiles north of the start in the Reactor Room; picking it up equips it as an accessory.
+
+With it equipped by the party leader on a 3D map:
+
+- **F** (a gamepad's right trigger) opens the blue end where your shot meets the first wall in front of you.
+- **G** (the left trigger) opens the orange end.
+- Hold **Shift** to open either end in the floor in front of you.
+
+Each end leads to the other once both are open, on one map or across two. Firing again moves that end. The ends are saved with the game.
+
+Any weapon or armor can be an opening gun: turn on **Database › Weapons** (or **Armors**) **› Opening Gun** and set its **Reach** (tiles), **Shot sound**, **Going through sound**, **Shot animation** and **Going through animation**.
 
 ## Time of day
 
@@ -482,6 +521,7 @@ A class without `rrEquipSlots` has one slot per type, with Dual Wield turning th
 | Class equipment slots | `data/Classes.json` › `rrEquipSlots` | Database › Classes › Equipment Slots |
 | Battle settings of a record | `rrBattle` on skills, items, weapons, armors, states, actors, classes, enemies ([Battle modes](BATTLE-MODES.md#a-records-battle-settings)) | The record's **Combat** section |
 | An armor's grapple | `data/Armors.json` › `rrGrapple`: `{ range, height, uses, cooldown, cost: "move" \| "action", moveCost }` | Database › Armors › Grapple |
+| An opening gun | `rrOpeningGun` on a weapon or armor: `{ range, fire, through, fireAnimation, throughAnimation }` (sounds as `{ name, volume, pitch, pan }`), or `<Opening Gun>` in its note; its two ends in the save (`$gameSystem._rrGunOpenings`) | Database › Weapons or Armors › Opening Gun |
 
 ### Pieces
 
@@ -720,12 +760,30 @@ A ground type has a `material` (with its companions), `tint`, `scale` (tiles per
 | `haze` | 0-1, how far the far land fades into the sky |
 | `neighbors` | The map past each side |
 | `levels` | Maps above and below, with their openings |
+| `openings` | Custom openings (below) |
 
 ```json
 "surround": { "style": "continue", "neighbors": { "north": { "map": 7 }, "east": { "map": 9, "shift": 12 } } }
 ```
 
 `shift` defaults to 0.
+
+```json
+"surround": { "style": "none", "openings": [
+  { "id": "vent", "x": 12, "y": 4, "z": 6, "side": "north", "w": 2, "h": 3.5, "color": "#46e0d0", "animation": 96,
+    "to": { "map": 3, "x": 8, "y": 20, "side": "ceiling" } } ] }
+```
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Its name; the other end on another map has the same one |
+| `x`, `y` | The tile it is on |
+| `side` | `floor`, `ceiling`, `north`, `east`, `south` or `west` |
+| `z` | Its bottom (a wall's), floor or ceiling height in tiles; left out: the tile's ground, a ceiling's room height |
+| `w`, `h` | Width, and height (a wall's) or length (a floor's or ceiling's) in tiles |
+| `color`, `animation` | Its glow, and the Database animation played on arrival |
+| `oneWay` | `true`: no way back is made |
+| `to` | Where it leads: `map`, `x`, `y`, `side`, and `z` as above |
 
 ### Foliage data
 

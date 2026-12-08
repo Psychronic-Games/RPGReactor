@@ -2090,38 +2090,93 @@ class BuildHotbar {
         const levelSize = id => this.mapSize(id);
         const levelNumber = (side, key, label, value, min, max) => `<label class="rr-build-field rr-build-sfield"><span>${escape(tt(label))}</span>`
             + `<input type="number" class="database-field-value rr-build-lnum" data-side="${side}" data-key="${key}" value="${value}" min="${min}" max="${max}" step="1"></label>`;
-        const levels = ``
-            + `<div class="rr-build-sgrid">${edges.LEVELS.map(side => `<label class="rr-build-field rr-build-sfield"><span>${escape(tt(edges.LEVEL_LABEL[side]))}</span>`
-                + `<select class="database-field-value rr-build-lmap" data-side="${side}">${mapOptions(view.levels[side])}</select></label>`
-                + (!view.levels[side] ? '' : levelNumber(side, 'gap', 'Space between (tiles)', view.levels[side].gap, usualGap.min, usualGap.max)
-                    // Open sky: nothing at all between the two maps (a sky over a landscape, space over the sky); the other map is drawn whole and flown into without a fade.
-                    + `<label class="rr-build-check" title="${escape(tt('Nothing between the two maps: the other map is drawn whole and crossed without a fade.'))}"><input type="checkbox" class="rr-build-lsky" data-side="${side}"${view.levels[side].sky ? ' checked' : ''}> ${escape(tt('Open sky'))}</label>`
-                    // What the sides of the openings wear between the lower map's ceiling and the upper map's ground.
-                    + (view.levels[side].sky ? '' : `<label class="rr-build-field rr-build-sfield"><span>${escape(tt('Lining of the openings'))}</span><select class="database-field-value rr-build-llining" data-side="${side}">${[['walls', "The room's walls"], ['ceiling', "The room's ceiling"], ['none', 'None']].map(([value, label]) => `<option value="${value}"${(view.levels[side].lining || 'walls') === value ? ' selected' : ''}>${escape(tt(label))}</option>`).join('')}</select></label>`)
-                    // With an opening the maps are placed by where it comes out (below, with the openings); without one, by the tile the other map's corner lies under.
-                    + (view.levels[side].openings.length ? '' : levelNumber(side, 'x', 'Across (tiles)', view.levels[side].x, -9999, 9999)
-                        + levelNumber(side, 'y', 'Down (tiles)', view.levels[side].y, -9999, 9999)))).join('')}</div>`
-            // The openings of each level: where there is no ground between the two maps. Each is a rectangle of this map's tiles.
-            + edges.LEVELS.filter(side => view.levels[side]).map(side => `<div class="rr-build-lopenings" data-side="${side}"><div class="rr-build-note rr-build-wrap"><b>${escape(tt('Openings'))} · ${escape(tt(edges.LEVEL_LABEL[side]))}</b></div>`
-                + view.levels[side].openings.map((o, i) => `<div class="rr-build-sgrid rr-build-lopening">`
-                    + [['x', 'Across (tiles)', -9999, 9999], ['y', 'Down (tiles)', -9999, 9999], ['w', 'Width', 1, 64], ['h', 'Height', 1, 64]].map(([key, label, min, max]) => `<label class="rr-build-field rr-build-sfield"><span>${escape(tt(label))}</span>`
-                        + `<input type="number" class="database-field-value rr-build-lopen" data-side="${side}" data-index="${i}" data-key="${key}" value="${o[key]}" min="${min}" max="${max}" step="1"></label>`).join('')
-                    + `<button type="button" class="rr-build-chip rr-build-lopen-remove" data-side="${side}" data-index="${i}"><span>${escape(tt('Remove'))}</span></button></div>`).join('')
-                + (() => {
-                    const land = edges.landing(view.levels[side]), size = levelSize(view.levels[side].map);
-                    if (!land) return '';
-                    return `<div class="rr-build-note rr-build-wrap">${escape(tt('The first opening comes out at this tile of the other map:'))}${size ? ' (' + size.width + ' × ' + size.height + ')' : ''}</div><div class="rr-build-sgrid">`
-                        + [['x', 'Across (tiles)', size ? size.width - 1 : 9999], ['y', 'Down (tiles)', size ? size.height - 1 : 9999]].map(([key, label, max]) => `<label class="rr-build-field rr-build-sfield"><span>${escape(tt(label))}</span>`
-                            + `<input type="number" class="database-field-value rr-build-lland" data-side="${side}" data-key="${key}" value="${land[key]}" min="0" max="${max}" step="1"></label>`).join('') + '</div>';
-                })()
-                + (view.levels[side].openings.length < (window.Reactor3D?.LEVEL_OPENINGS || 8) ? `<button type="button" class="rr-btn-secondary rr-build-lopen-add" data-side="${side}">${escape(tt('Add opening'))}</button>` : '') + '</div>').join('')
-            ;
+        // One block for each side, under its own heading: the map there, how it is joined (the space between, open
+        // sky, the lining), then its openings, each numbered with its own Remove, where the first comes out, and a
+        // line on the height. (One grid for both sides read as the same settings twice, owner, 2026-12-07: "dense",
+        // "confusing", "sections that repeat like the open sky checkbox".)
+        const openingNumbers = (side, o, i) => [['x', 'Across (tiles)', -9999, 9999], ['y', 'Down (tiles)', -9999, 9999], ['w', 'Width', 1, 64], ['h', 'Height', 1, 64]]
+            .map(([key, label, min, max]) => `<label class="rr-build-field rr-build-sfield"><span>${escape(tt(label))}</span>`
+                + `<input type="number" class="database-field-value rr-build-lopen" data-side="${side}" data-index="${i}" data-key="${key}" value="${o[key]}" min="${min}" max="${max}" step="1"></label>`).join('');
+        const landing = side => {
+            const land = edges.landing(view.levels[side]), size = levelSize(view.levels[side].map);
+            if (!land) return '';
+            return `<div class="rr-build-level-sub">${escape(tt('Comes out on the other map at'))}${size ? `<span class="rr-build-level-meta">${size.width} × ${size.height}</span>` : ''}</div><div class="rr-build-sgrid">`
+                + [['x', 'Across (tiles)', size ? size.width - 1 : 9999], ['y', 'Down (tiles)', size ? size.height - 1 : 9999]].map(([key, label, max]) => `<label class="rr-build-field rr-build-sfield"><span>${escape(tt(label))}</span>`
+                    + `<input type="number" class="database-field-value rr-build-lland" data-side="${side}" data-key="${key}" value="${land[key]}" min="0" max="${max}" step="1"></label>`).join('') + '</div>';
+        };
+        const heightNote = side => `<div class="rr-build-note rr-build-wrap rr-build-level-height">${escape(tt(side === 'above'
+            ? 'Height: it comes out in the ground of the map above, wherever that ground stands. Space between adds room under it.'
+            : 'Height: it comes out in the ceiling of the map below, at that map\'s room height. Space between adds room over it.'))}</div>`;
+        const levelBlock = side => {
+            const level = view.levels[side], max = window.Reactor3D?.LEVEL_OPENINGS || 8;
+            let html = `<div class="rr-build-level" data-side="${side}"><div class="rr-build-level-head">${escape(tt(side === 'above' ? 'Map above' : 'Map below'))}</div>`
+                + `<div class="rr-build-sgrid"><label class="rr-build-field rr-build-sfield"><span>${escape(tt('Map'))}</span>`
+                + `<select class="database-field-value rr-build-lmap" data-side="${side}">${mapOptions(level)}</select></label>`;
+            if (!level) return html + '</div></div>';
+            html += levelNumber(side, 'gap', 'Space between (tiles)', level.gap, usualGap.min, usualGap.max)
+                // What the sides of the openings wear between the lower map's ceiling and the upper map's ground.
+                + (level.sky ? '' : `<label class="rr-build-field rr-build-sfield"><span>${escape(tt('Lining of the openings'))}</span><select class="database-field-value rr-build-llining" data-side="${side}">${[['walls', "The room's walls"], ['ceiling', "The room's ceiling"], ['none', 'None']].map(([value, label]) => `<option value="${value}"${(level.lining || 'walls') === value ? ' selected' : ''}>${escape(tt(label))}</option>`).join('')}</select></label>`)
+                // With an opening the maps are placed by where it comes out (below, with the openings); without one, by the tile the other map's corner lies under.
+                + (level.openings.length ? '' : levelNumber(side, 'x', 'Across (tiles)', level.x, -9999, 9999) + levelNumber(side, 'y', 'Down (tiles)', level.y, -9999, 9999))
+                + '</div>'
+                // Open sky: nothing at all between the two maps (a sky over a landscape, space over the sky); the other map is drawn whole and flown into without a break.
+                + `<label class="rr-build-check" title="${escape(tt('Nothing between the two maps: the other map is drawn whole and crossed without a fade.'))}"><input type="checkbox" class="rr-build-lsky" data-side="${side}"${level.sky ? ' checked' : ''}> ${escape(tt('Open sky'))}</label>`;
+            // The openings: where there is no ground between the two maps, each a rectangle of this map's tiles. Under open sky there is no ground to open (shown still if some were made before).
+            if (level.sky && !level.openings.length) return html + '</div>';
+            html += `<div class="rr-build-level-sub">${escape(tt('Openings'))}<span class="rr-build-level-meta">${level.openings.length} / ${max}</span></div>`
+                + (level.openings.length ? '' : `<div class="rr-build-note rr-build-wrap">${escape(tt('None yet. Add opening cuts one where the cursor is.'))}</div>`)
+                + level.openings.map((o, i) => `<div class="rr-build-lopening"><div class="rr-build-lopening-head"><span>${escape(tt('Opening'))} ${i + 1}</span>`
+                    + `<button type="button" class="rr-build-chip rr-build-lopen-remove" data-side="${side}" data-index="${i}"><span>${escape(tt('Remove'))}</span></button></div>`
+                    + `<div class="rr-build-sgrid">${openingNumbers(side, o, i)}</div></div>`).join('')
+                + (level.openings.length < max ? `<div class="rr-build-actions"><button type="button" class="rr-btn-secondary rr-build-lopen-add" data-side="${side}">${escape(tt('Add opening'))}</button></div>` : '')
+                + landing(side)
+                + (level.sky ? '' : heightNote(side));
+            return html + '</div>';
+        };
+        const levels = edges.LEVELS.map(levelBlock).join('');
+        // Custom openings (Reactor3D.Openings): each a card, where it is on this map and where it leads (this map or
+        // another), both ways unless said, its glow and the animation played on whoever comes out of it. The ways back
+        // are not cards: one on this map is worked out, one on another map is written there on saving.
+        const hereMap = this.currentMap(), openSides = [['north', 'North wall'], ['east', 'East wall'], ['south', 'South wall'], ['west', 'West wall'], ['floor', 'Floor'], ['ceiling', 'Ceiling']];
+        const sideSelect = (i, key, value) => `<select class="database-field-value rr-build-copen-side" data-index="${i}" data-key="${key}">${openSides.map(([v, label]) => `<option value="${v}"${v === value ? ' selected' : ''}>${escape(tt(label))}</option>`).join('')}</select>`;
+        const copenNumber = (i, key, label, value, min, max, step = 1, auto = false) => `<label class="rr-build-field rr-build-sfield"><span>${escape(tt(label))}</span>`
+            + `<input type="number" class="database-field-value rr-build-copen" data-index="${i}" data-key="${key}" value="${value === undefined || value === null ? '' : value}" min="${min}" max="${max}" step="${step}"${auto ? ` placeholder="${escape(tt('Automatic'))}"` : ''}></label>`;
+        const animations = (window.reactor?.projectController?.databaseManager || window.reactor?.databaseManager)?.getAnimations?.() || [];
+        const customList = view.openings || [];
+        const customCard = (o, i) => {
+            const flat = o.side === 'floor' || o.side === 'ceiling', to = o.to || { map: 0, x: 0, y: 0, side: 'north' }, there = to.map ? levelSize(to.map) : null;
+            const mapPick = `<select class="database-field-value rr-build-copen-map" data-index="${i}"><option value="0">${escape(tt('None'))}</option>`
+                + (hereMap ? `<option value="${hereMap.id}"${to.map === hereMap.id ? ' selected' : ''}>${escape(tt('This map'))}</option>` : '')
+                + maps.map(m => `<option value="${m.id}"${to.map === m.id ? ' selected' : ''}>${escape(mapName(m.id))}</option>`).join('') + '</select>';
+            return `<div class="rr-build-lopening rr-build-copening"><div class="rr-build-lopening-head"><span>${escape(o.name || (tt('Opening') + ' ' + (i + 1)))}</span>`
+                + `<button type="button" class="rr-build-chip rr-build-copen-remove" data-index="${i}"><span>${escape(tt('Remove'))}</span></button></div>`
+                + `<div class="rr-build-sgrid"><label class="rr-build-field rr-build-sfield"><span>${escape(tt('Side'))}</span>${sideSelect(i, 'side', o.side)}</label>`
+                + copenNumber(i, 'x', 'Across (tiles)', o.x, 0, (hereMap?.width || 9999) - 1) + copenNumber(i, 'y', 'Down (tiles)', o.y, 0, (hereMap?.height || 9999) - 1)
+                + copenNumber(i, 'z', flat ? 'Height (tiles)' : 'Bottom at (tiles)', o.z, -200, 400, 0.5, true)
+                + copenNumber(i, 'w', 'Width (tiles)', o.w, 1, 16) + copenNumber(i, 'h', flat ? 'Length (tiles)' : 'Tall (tiles)', o.h, 1, flat ? 16 : 40, flat ? 1 : 0.5) + '</div>'
+                + `<div class="rr-build-level-sub">${escape(tt('Leads to'))}${there ? `<span class="rr-build-level-meta">${there.width} × ${there.height}</span>` : ''}</div>`
+                + `<div class="rr-build-sgrid"><label class="rr-build-field rr-build-sfield"><span>${escape(tt('Map'))}</span>${mapPick}</label>`
+                + (!to.map ? '' : `<label class="rr-build-field rr-build-sfield"><span>${escape(tt('Side'))}</span>${sideSelect(i, 'to.side', to.side)}</label>`
+                    + copenNumber(i, 'to.x', 'Across (tiles)', to.x, 0, there ? there.width - 1 : 9999) + copenNumber(i, 'to.y', 'Down (tiles)', to.y, 0, there ? there.height - 1 : 9999)
+                    + copenNumber(i, 'to.z', to.side === 'floor' || to.side === 'ceiling' ? 'Height (tiles)' : 'Bottom at (tiles)', to.z, -200, 400, 0.5, true))
+                + `<label class="rr-build-field rr-build-sfield"><span>${escape(tt('Glow'))}</span><input type="color" class="rr-build-copen-color" data-index="${i}" value="${o.color || (window.Reactor3D?.Openings?.COLORS.map || '#46e0d0')}"></label>`
+                + `<label class="rr-build-field rr-build-sfield"><span>${escape(tt('Animation on arrival'))}</span><select class="database-field-value rr-build-copen-anim" data-index="${i}"><option value="0">${escape(tt('None'))}</option>`
+                + animations.filter(a => a && a.id).map(a => `<option value="${a.id}"${o.animation === a.id ? ' selected' : ''}>${escape(String(a.id).padStart(4, '0') + ' ' + (a.name || ''))}</option>`).join('') + '</select></label></div>'
+                + (to.map ? `<label class="rr-build-check"><input type="checkbox" class="rr-build-copen-both" data-index="${i}"${o.oneWay ? '' : ' checked'}> ${escape(tt('Both ways'))}</label>` : '')
+                + '</div>';
+        };
+        const customs = `<div class="rr-build-note rr-build-wrap">${escape(tt('An opening in a wall, a floor or a ceiling that leads to a place on this map or another. Walk, fall or jump in, and come out of the other end going on as you went.'))}</div>`
+            + `<div class="rr-build-level-sub">${escape(tt('Openings'))}<span class="rr-build-level-meta">${customList.length} / ${window.Reactor3D?.Openings?.MOST || 32}</span></div>`
+            + customList.map(customCard).join('')
+            + `<div class="rr-build-actions"><button type="button" class="rr-btn-secondary rr-build-copen-add">${escape(tt('Add custom opening'))}</button></div>`
+            + `<div class="rr-build-note rr-build-wrap">${escape(tt('Bottom at and Height: Automatic is the ground of the tile (a ceiling: the room\'s height). Saving writes the other end into the other map, leading back here.'))}</div>`;
         return lead + noFloor + hidden
             + section(tt('Style'), tiles, escape(tt(picked.label)))
             + section(this._t('build.settings'), distance + hills)
             // Folded until a side has a map or the author opens it: the panel fits a small window without it.
             + `<details class="lit-section rr-build-section rr-build-more" data-more="neighbors"${this.moreOpen('neighbors') || edges.SIDES.some(side => view.neighbors[side]) ? ' open' : ''}><summary class="lit-section-header">${tt('Neighboring Maps')}</summary><div class="lit-section-body">${neighbors}</div></details>`
             + `<details class="lit-section rr-build-section rr-build-more" data-more="levels"${this.moreOpen('levels') || edges.LEVELS.some(side => view.levels[side]) ? ' open' : ''}><summary class="lit-section-header">${tt('Above and Below')}</summary><div class="lit-section-body">${levels}</div></details>`
+            + `<details class="lit-section rr-build-section rr-build-more" data-more="customs"${this.moreOpen('customs') || customList.length ? ' open' : ''}><summary class="lit-section-header">${tt('Custom Openings')}</summary><div class="lit-section-body">${customs}</div></details>`
             + `<details class="lit-section rr-build-section rr-build-more" data-more="surround"${this.moreOpen('surround') ? ' open' : ''}><summary class="lit-section-header">${tt('Advanced')}</summary><div class="lit-section-body"><div class="rr-build-sgrid">${sides}${numbers}</div></div></details>`;
     }
 
@@ -2212,6 +2267,48 @@ class BuildHotbar {
             if (!land || !/^-?\d+$/.test(el.value.trim())) { redraw(focus); return; }
             commit({ levels: { [side]: edges.withLanding(now, Object.assign({}, land, { [el.dataset.key]: Number(el.value) }), sizeFor(side)) } }, focus);
         }));
+        // Custom openings: each change is a step; the panel is drawn again (a side or a map changes which numbers show).
+        const customsOf = () => (edges.read(this.currentMap()).openings || []).map(o => Object.assign({}, o, o.to ? { to: Object.assign({}, o.to) } : {}));
+        const customs = (change, focus) => { const list = customsOf(); if (change(list) === false) return; commit({ openings: list }, focus); };
+        const setKey = (o, key, value) => { if (key.startsWith('to.')) { o.to = o.to || { map: this.currentMap()?.id || 0, x: 0, y: 0, side: 'north' }; o.to[key.slice(3)] = value; } else o[key] = value; };
+        panel.querySelector('.rr-build-copen-add')?.addEventListener('click', () => customs(list => {
+            const map = this.currentMap(), at = terrain.cursorTile?.() || { x: Math.floor((map?.width || 2) / 2), y: Math.floor((map?.height || 2) / 2) };
+            let n = list.length + 1;
+            while (list.some(o => o.id === 'o' + n)) n++;
+            // A door-sized opening in the north wall of the tile under the cursor, leading to the tile two across on this map.
+            list.push({ id: 'o' + n, x: at.x, y: at.y, side: 'north', w: 1, h: window.Reactor3D?.Openings?.WALL_TALL || 3.5,
+                to: { map: map?.id || 0, x: Math.min((map?.width || 3) - 1, at.x + 2), y: at.y, side: 'north' } });
+        }));
+        panel.querySelectorAll('.rr-build-copen-remove').forEach(el => el.addEventListener('click', () => customs(list => { list.splice(Number(el.dataset.index), 1); })));
+        panel.querySelectorAll('.rr-build-copen').forEach(el => el.addEventListener('change', () => {
+            const i = Number(el.dataset.index), key = el.dataset.key, text = el.value.trim(), focus = `.rr-build-copen[data-index="${i}"][data-key="${key}"]`;
+            customs(list => {
+                const o = list[i];
+                if (!o) return false;
+                // A height left empty is the ground's (Automatic).
+                if (key === 'z' || key === 'to.z') { if (text === '') { if (key === 'z') delete o.z; else if (o.to) delete o.to.z; return; } }
+                if (!Number.isFinite(Number(text)) || text === '') { redraw(focus); return false; }
+                setKey(o, key, Number(text));
+            }, focus);
+        }));
+        panel.querySelectorAll('.rr-build-copen-side').forEach(el => el.addEventListener('change', () => customs(list => {
+            const o = list[Number(el.dataset.index)];
+            if (!o) return false;
+            const flatSide = side => side === 'floor' || side === 'ceiling', was = flatSide(o.side);
+            setKey(o, el.dataset.key, el.value);
+            // (From a wall to a floor or a ceiling: a tile long; back to a wall: as tall as a body walks through.)
+            if (el.dataset.key === 'side' && was !== flatSide(el.value)) o.h = was ? (window.Reactor3D?.Openings?.WALL_TALL || 3.5) : 1;
+        })));
+        panel.querySelectorAll('.rr-build-copen-map').forEach(el => el.addEventListener('change', () => customs(list => {
+            const o = list[Number(el.dataset.index)];
+            if (!o) return false;
+            const map = Number(el.value);
+            if (!(map > 0)) { delete o.to; return; }
+            o.to = Object.assign({ x: 0, y: 0, side: 'north' }, o.to, { map });
+        })));
+        panel.querySelectorAll('.rr-build-copen-both').forEach(el => el.addEventListener('change', () => customs(list => { const o = list[Number(el.dataset.index)]; if (!o) return false; if (el.checked) delete o.oneWay; else o.oneWay = true; })));
+        panel.querySelectorAll('.rr-build-copen-anim').forEach(el => el.addEventListener('change', () => customs(list => { const o = list[Number(el.dataset.index)]; if (!o) return false; const id = Number(el.value); if (id > 0) o.animation = id; else delete o.animation; })));
+        panel.querySelectorAll('.rr-build-copen-color').forEach(el => el.addEventListener('change', () => customs(list => { const o = list[Number(el.dataset.index)]; if (!o) return false; o.color = el.value; })));
         // The map past a side: picking one is a step; its shift gathers like the numbers.
         const neighborOf = side => edges.read(this.currentMap()).neighbors[side];
         panel.querySelectorAll('.rr-build-nmap').forEach(el => el.addEventListener('change', () => {

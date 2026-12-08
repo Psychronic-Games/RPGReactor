@@ -1588,6 +1588,9 @@ class TerrainManager {
         this.syncHistoryButtons();
         const mapEditor = window.reactor?.mapEditor;
         if (typeof mapEditor?.onElevationChanged === 'function') mapEditor.onElevationChanged(this.currentMap());
+        // Its custom openings drawn again where they now are (the scene itself is not built again for this).
+        const view = window.reactor?.mapEditor3D;
+        if (view) { try { globalThis.Reactor3D?.Openings?.drawEditor?.(view); view.requestRender?.(); } catch (error) { console.warn('Custom openings:', error); } }
         if (typeof document === 'undefined' || typeof CustomEvent !== 'function') return;
         document.dispatchEvent(new CustomEvent('rr-map-edited', { detail: { mapId: this.currentMap()?.id, surround: true } }));
     }

@@ -210,6 +210,10 @@ class DatabaseWeaponEditor {
         const tacticsSection = window.RRTactics?.createSection({ kind: 'weapon', record: weapon, databaseManager: this.databaseManager });
         if (tacticsSection) gridWrapper.appendChild(tacticsSection);
 
+        // Opening Gun: makes two linked custom openings on the map (the Demo's Stargate Gun).
+        const openingGunSection = window.RROpeningGun?.createSection({ kind: 'weapon', record: weapon, databaseManager: this.databaseManager });
+        if (openingGunSection) gridWrapper.appendChild(openingGunSection);
+
         // Note Section
         const noteSection = document.createElement('div');
         noteSection.className = 'database-section';

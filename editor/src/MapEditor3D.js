@@ -1119,6 +1119,8 @@ class MapEditor3D {
         globalThis.RRMapNeighborView?.sync(this);
         // The map over and under it, through the openings between them (RRMapLevelView).
         try { globalThis.RRMapLevelView?.sync(this); } catch (error) { console.warn('Maps above and below:', error); }
+        // Its custom openings (Beyond the Border › Custom Openings), where they are.
+        try { globalThis.Reactor3D?.Openings?.drawEditor?.(this); } catch (error) { console.warn('Custom openings:', error); }
         this.buildGrid(mapData);
         this.buildHoverCell();
         if (!await this.buildEvents(mapData, request)) return false;

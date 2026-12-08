@@ -72,6 +72,8 @@
             if (normal.water) out.water = normal.water;
             if (normal.neighbors && Object.keys(normal.neighbors).length) out.neighbors = normal.neighbors;
             if (normal.levels && Object.keys(normal.levels).length) out.levels = normal.levels;
+            // Custom openings: each as the runtime keeps it, only what is said (a height left to the ground is not written).
+            if (normal.openings && normal.openings.length) out.openings = normal.openings.map(o => { const c = Object.assign({}, o); if (!c.to) delete c.to; return c; });
             return out;
         },
 
@@ -92,6 +94,8 @@
             // The map over and the map under (`{ map, x, y, gap }`), null where there is none.
             view.levels = {};
             for (const side of LEVELS) { const n = kept && kept.levels && kept.levels[side]; view.levels[side] = n ? { map: n.map, x: n.x || 0, y: n.y || 0, gap: n.gap, sky: n.sky === true, lining: n.lining || 'walls', openings: (n.openings || []).map(o => ({ x: o.x, y: o.y, w: o.w, h: o.h })) } : null; }
+            // Its custom openings, each a copy (its `to` too).
+            view.openings = (kept && kept.openings || []).map(o => Object.assign({}, o, o.to ? { to: Object.assign({}, o.to) } : {}));
             return view;
         },
 
@@ -159,6 +163,7 @@
                         else delete raw.levels[side];
                     }
                 }
+                else if (key === 'openings') { if (Array.isArray(value) && value.length) raw.openings = value; else delete raw.openings; }
                 else if (key === 'style') raw.style = value;
                 else if (!numbers.includes(key)) continue;
                 else if (blank(value) || !Number.isFinite(Number(value))) delete raw[key];
@@ -265,6 +270,42 @@
                     if (typeof write === 'function') write(filePath, text); else fs.writeFileSync(filePath, text, 'utf8');
                     linked.push(level.map);
                 } catch (error) { console.warn('Map above or below:', error); }
+            }
+            // A custom opening to another map (not one way): that map gets the other end, leading back here, under the same name.
+            const write1 = (mapId, change) => {
+                const stem = path.join(projectPath, 'data', 'Map' + String(mapId).padStart(3, '0'));
+                if (!fs.existsSync(stem + '.json')) return;
+                const filePath = stem + '.r3d.json';
+                let sidecar = { version: 1 };
+                try { if (fs.existsSync(filePath)) sidecar = (root.RRJson ? root.RRJson.parse(fs.readFileSync(filePath)) : JSON.parse(fs.readFileSync(filePath, 'utf8'))); } catch (error) { return; }
+                if (!sidecar || typeof sidecar !== 'object' || Array.isArray(sidecar)) return;
+                const surround = sidecar.surround && typeof sidecar.surround === 'object' ? sidecar.surround : { style: 'none' };
+                const before = JSON.stringify(surround.openings || []);
+                const list = change(Array.isArray(surround.openings) ? surround.openings.map(o => Object.assign({}, o)) : []);
+                if (JSON.stringify(list) === before) return;
+                if (list.length) surround.openings = list; else delete surround.openings;
+                sidecar.surround = surround;
+                try {
+                    const text = stringify(sidecar);
+                    if (typeof write === 'function') write(filePath, text); else fs.writeFileSync(filePath, text, 'utf8');
+                    if (!linked.includes(mapId)) linked.push(mapId);
+                } catch (error) { console.warn('Custom opening:', error); }
+            };
+            const customs = R()?.Openings ? R().Openings.of(mapData) : [];
+            for (const o of customs) {
+                if (!o.to || o.to.map === id || o.oneWay) continue;
+                const back = { id: o.id, x: o.to.x, y: o.to.y };
+                if (Number.isFinite(o.to.z)) back.z = o.to.z;
+                back.side = o.to.side; back.w = o.w; back.h = o.h;
+                for (const key of ['color', 'animation', 'name']) if (o[key]) back[key] = o[key];
+                back.to = { map: id, x: o.x, y: o.y };
+                if (Number.isFinite(o.z)) back.to.z = o.z;
+                back.to.side = o.side;
+                write1(o.to.map, list => {
+                    const at = list.findIndex(e => e && e.id === o.id && e.to && Number(e.to.map) === id);
+                    if (at >= 0) list[at] = back; else list.push(back);
+                    return list;
+                });
             }
             for (const side of SIDES) {
                 const neighbor = mine[side];

@@ -65,6 +65,10 @@ test('web distribution uses the bundled Demo, staged runtime, and current artifa
 
         const archive = path.join(outputDir, `RPGReactor-v${appVersion}-web.zip`);
         const firstHash = crypto.createHash('sha256').update(fs.readFileSync(archive)).digest('hex');
+        // Every file readable by all: a web server answers 403 for one only its owner may read (0.99.8.3's MonitorArm FBX).
+        const unreadable = execFileSync('zipinfo', [archive], { encoding: 'utf8', maxBuffer: 64 * 1048576 }).split('\n')
+            .filter(line => /^-/.test(line) && line[7] !== 'r').map(line => line.split(/\s+/).slice(8).join(' '));
+        assert.deepEqual(unreadable, [], 'files in the web zip that only their owner may read');
         const archivedManagers = execFileSync('unzip', ['-p', archive, 'project/js/reactor_managers.js']);
         assert.deepEqual(archivedManagers, fs.readFileSync(path.resolve(editorRoot, '..', 'runtime', 'reactor_managers.js')));
         const archived3D = execFileSync('unzip', ['-p', archive, 'project/js/reactor_3d.js']);
@@ -237,5 +241,5 @@ test('a new upload is used at once by a browser that had been there: files check
     assert.match(worker, /url\.pathname\.startsWith\(scope\.pathname\)\) event\.respondWith\(fresh\(event\.request\)\);/, 'and the editor\'s own files, not only the project\'s');
     const dist = fs.readFileSync(path.join(__dirname, '../build-scripts/dist-editor-worker.js'), 'utf8');
     assert.match(dist, /fs\.writeFileSync\(path\.join\(webRoot, '\.htaccess'\)/, 'an Apache host sends no-cache');
-    assert.match(dist, /normalizeArchiveTimestamps\(sourceDir, webPackageTime\(\)\);/, 'the web package is dated by its commit, not 2000-01-01');
+    assert.match(dist, /normalizeArchiveEntries\(sourceDir, webPackageTime\(\)\);/, 'the web package is dated by its commit, not 2000-01-01');
 });

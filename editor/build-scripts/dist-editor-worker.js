@@ -465,12 +465,23 @@ async function acquireRuntime(platform, targetDir, pBase, pSpan, flat) {
 }
 
 // ── Archive creation ────────────────────────────────────────────────
-function normalizeArchiveTimestamps(root, when = new Date('2000-01-01T00:00:00.000Z')) {
+/**
+ * Every entry of a folder about to be archived: one date (`when`), and readable by everyone. A file only its owner
+ * could read (the 0.99.8.3 Demo's MonitorArm FBX was -rw-------) kept that mode in the zip, and the web server it
+ * was unpacked on answered 403 for it: the web editor showed every placed arm as a missing model.
+ */
+function normalizeArchiveEntries(root, when = new Date('2000-01-01T00:00:00.000Z')) {
     const timestamp = when;
     const visit = target => {
         const stats = fs.lstatSync(target);
         if (stats.isDirectory()) {
             for (const entry of fs.readdirSync(target).sort()) visit(path.join(target, entry));
+        }
+        if (!stats.isSymbolicLink() && process.platform !== 'win32') {
+            // Read for all; a folder, or a file its owner may run, also opened (run) by all.
+            const mode = stats.mode & 0o7777;
+            const wanted = mode | (stats.isDirectory() || (mode & 0o100) ? 0o755 : 0o644);
+            if (wanted !== mode) fs.chmodSync(target, wanted);
         }
         if (stats.isSymbolicLink() && fs.lutimesSync) fs.lutimesSync(target, timestamp, timestamp);
         else if (!stats.isSymbolicLink()) fs.utimesSync(target, timestamp, timestamp);
@@ -486,7 +497,7 @@ function createArchive(archiveName, sourceDir, innerDirName, preserveSymlinks) {
     // output directory would keep files deleted since the last build (and
     // the checksum step would bless them). Always start from scratch.
     if (fs.existsSync(outPath)) fs.rmSync(outPath, { force: true });
-    normalizeArchiveTimestamps(path.join(sourceDir, innerDirName));
+    normalizeArchiveEntries(path.join(sourceDir, innerDirName));
     if (archiveName.endsWith('.tar.gz')) {
         execFileSync('tar', ['czf', outPath, '-C', sourceDir, innerDirName], {
             env: { ...process.env, TZ: 'UTC' }, stdio: 'pipe'
@@ -534,7 +545,7 @@ function assertWindowsSafeNames(dir, offenders = [], base = dir) {
 function createNwPackage(sourceDir, destPath) {
     assertWindowsSafeNames(sourceDir);
     if (fs.existsSync(destPath)) fs.rmSync(destPath, { force: true });
-    normalizeArchiveTimestamps(sourceDir);
+    normalizeArchiveEntries(sourceDir);
     if (process.platform === 'win32') {
         execFileSync('tar', ['-a', '-c', '-f', destPath, '-C', sourceDir, '.'], {
             env: { ...process.env, TZ: 'UTC' }, stdio: 'pipe'
@@ -581,7 +592,7 @@ function flatZipOrder(sourceDir) {
 function createFlatZip(sourceDir, destPath) {
     assertWindowsSafeNames(sourceDir);
     if (fs.existsSync(destPath)) fs.rmSync(destPath, { force: true });
-    normalizeArchiveTimestamps(sourceDir, webPackageTime());
+    normalizeArchiveEntries(sourceDir, webPackageTime());
     const order = flatZipOrder(sourceDir);
     if (process.platform === 'win32') {
         const list = destPath + '.files';

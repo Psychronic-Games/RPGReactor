@@ -85,16 +85,19 @@ test('every new setting is off by default, and an old record is read as before',
             ['', 'stretch', '', '', '', '', '', ''], type);
         assert.notEqual(node.fill, 'picture');
     }
-    // The Demo's own interfaces use none of it: no node moves and none is filled with a picture.
+    // The Demo's own interfaces are read as they are: no node moves, and a picture one is filled with (its title
+    // screen's Discord, Steam and YouTube buttons, owner, 2026-12-07) is in its pictures.
     const demo = JSON.parse(read('template/Demo/data/UserInterfaces.json'));
+    const pictures = fs.readdirSync(path.join(root, 'template/Demo/img/pictures'));
     let nodes = 0;
     for (const record of demo) {
         if (!record) continue;
         for (const node of ReactorUI.normalizeInterface(record).nodes) {
             nodes++;
             assert.equal(node.motion, null);
-            assert.notEqual(node.fill, 'picture');
-            assert.equal(node.fillImage + node.focusedImage + node.pressedImage + node.disabledImage + node.rowImage + node.gaugeImage + node.gaugeBackImage, '');
+            for (const name of [node.fillImage, node.focusedImage, node.pressedImage, node.disabledImage, node.rowImage, node.gaugeImage, node.gaugeBackImage].filter(Boolean)) {
+                assert.ok(pictures.some(file => file === name || file.replace(/\.[^.]+$/, '') === name), name + ' is in the Demo\'s pictures');
+            }
         }
     }
     assert.ok(nodes > 50);

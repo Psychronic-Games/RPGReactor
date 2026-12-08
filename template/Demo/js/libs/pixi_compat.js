@@ -47,6 +47,18 @@
         });
     }
 
+    // Pixi v5 marked a destroyed display object `_destroyed`; v8 calls it `destroyed`. A plugin that skips
+    // destroyed sprites by the old name (Sang Hendrix's 3D Light and Shadow debug view: `if (!s._frame ||
+    // s._destroyed) continue;`) read undefined, went on, and threw on the destroyed sprite's null `scale`.
+    // Reads say whether it is destroyed; a plugin's own `_destroyed = ...` is kept apart and never destroys it.
+    if (PIXI.Container && !("_destroyed" in PIXI.Container.prototype)) {
+        Object.defineProperty(PIXI.Container.prototype, "_destroyed", {
+            configurable: true,
+            get() { return !!this.destroyed || !!this.__rrOwnDestroyed; },
+            set(value) { this.__rrOwnDestroyed = value; }
+        });
+    }
+
     // -------------------------------------------------------------------------
     // v8 ships a `name` getter/setter on Container.prototype that delegates to
     // `label` (and emits a deprecation warning). MZ corescript later does

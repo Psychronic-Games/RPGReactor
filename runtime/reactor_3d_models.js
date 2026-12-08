@@ -12045,7 +12045,10 @@ Reactor3D.ownModelMaterials = function(holder) {
         swapped = true;
         // (The mesh draws with another material from here: the one left and the one taken are both stamped.)
         Reactor3D.touchMaterial(mat);
-        return Reactor3D.touchMaterial(Reactor3D.instanceModelMaterial(mat.__rrSource));
+        const copy = Reactor3D.instanceModelMaterial(mat.__rrSource);
+        // Marked as the instance is (a ridden vehicle, a battle's body): its flags say so, and nothing marks it again.
+        if (Reactor3D.cutawayHandOver) Reactor3D.cutawayHandOver(object, mat, copy);
+        return Reactor3D.touchMaterial(copy);
     };
     object.traverse(child => {
         if (!child.isMesh || !child.material) return;

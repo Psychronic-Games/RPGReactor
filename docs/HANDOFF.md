@@ -4,9 +4,9 @@ Read [STATUS.md](STATUS.md) for open work. Earlier: [archive/handoff](archive/ha
 
 Changes belong in the editor changelog; behavior goes in the commit message and the guides. Size limits and the rollover are in [README.md](README.md#keeping-status-and-handoff-short); `docs-budget.test.cjs` enforces them.
 
-## Where things stand (2026-12-06)
+## Where things stand (2026-12-07)
 
-- **Development:** **0.99.8.3** released 2026-12-07 UTC; the next work opens 0.99.8.4. Runtime **20261206.15**, synced into all 18 (MZ Map Set, git-ignored, is the 18th). NW.js **0.120.0** everywhere.
+- **Development:** **0.99.8.4** open (2026-12-06; 0.99.8.3 released 2026-12-07 UTC). Runtime **20261207.5**, synced into all 18. Web zip files now readable by all (an owner-only FBX was 403 on web.rpgreactor.org); Pixi `_destroyed` for Hendrix Light and Shadow; a hit vehicle stays a body to the cutaway; a fall looped through two maps waits for the next instead of a fade; the map over a room is hidden past its walls; custom openings (Beyond the Border, into another map without a fade) and the Demo's Stargate Gun.
 - **CI:** green on main ([47726148556](https://github.com/Psychronic-Games/RPGReactor/actions/runs/47726148556), the commit 0.99.8.3 was cut from). Pull requests 114 to 119 (Xehanort88) merged; 116 to 119 read before merging (2026-12-06).
 - **Windows machines:** the Iris Xe laptop (i5-1145G7), the Demo only; the MSI, RTX 3060 Laptop and Intel UHD (i5-10500H), all 16.
 - **Published:** [0.99.8.3](https://github.com/Psychronic-Games/RPGReactor/releases/tag/v0.99.8.3), Latest (2026-12-07 UTC); the whole suite before the cut: 10,899 passed, 12 skipped. The 0.99.8.2 [itch devlog](https://psychronic.itch.io/rpg-reactor/devlog/1827314/rpg-reactor-09982-released) is posted; the 0.99.8.3 one is drafted (`docs/posts/itch-devlog-0.99.8.3.md`), waiting for the owner's yes.

@@ -104,6 +104,13 @@
         return Math.max(this.DEFAULTS.stepUpReach, (jumpHeight > 0 ? jumpHeight : this.DEFAULTS.jumpHeight) + limit);
     };
 
+    /**
+     * The fastest a body falls, in tiles a frame: a falling person's 55 metres a second (a tile is 0.6 m), reached
+     * after some 257 tiles. A fall without end through two maps went on gathering speed, 16 tiles a frame after two
+     * minutes, a map every third frame (owner, 2026-12-07). What a fall hurts is the height fallen, not this.
+     */
+    ReactorPhysics.TERMINAL_FALL = 55 / 0.6 / 60;
+
     /** Gravity in tiles per frame squared (the game runs 60 frames a second). */
     ReactorPhysics.gravityPerFrame = function(settings = this.settings()) {
         return settings.gravity * this.EARTH / 3600;
@@ -434,6 +441,12 @@
     };
 
     ReactorPhysics.update = function(character) {
+        // Gone on into the map under or over this one with a fade (Game_Player.leaveByLevel): held where it crossed
+        // until it is there, at the height and speed it crossed with. It fell on under the fade, and could land on
+        // the ground past the opening before it left (owner, 2026-12-07). So too while it waits for that map to
+        // stand built (`_levelWait`).
+        // (And gone into a custom opening to another map, `_openingArrival`, or waiting at one for it, `_openingPending`.)
+        if (typeof $gamePlayer !== "undefined" && character === $gamePlayer && (character._levelWait > 0 || character._openingPending || ((character._levelArrival || character._openingArrival) && character.isTransferring()))) return;
         // An event at rest (`atRest`): nothing to work out.
         let rest = null;
         if (this.RESTS && typeof Game_Event !== "undefined" && character instanceof Game_Event) {
@@ -578,7 +591,7 @@
             character._reactorClimb = false;
         } else if (height > ground + 1e-3 || vz > 0) {
             const settings = this.settings();
-            vz -= this.gravityPerFrame(settings);
+            vz = Math.max(-this.TERMINAL_FALL, vz - this.gravityPerFrame(settings));
             if (vz <= 0) character._reactorLeap = false;
             // Rising under something built: the head stops at its underside.
             if (vz > 0) {

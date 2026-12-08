@@ -2203,6 +2203,24 @@ Reactor3D.cutawayMarkRide = function(object, on) {
     });
     return true;
 };
+/**
+ * A model instance takes its own copy of a material it shared (Reactor3D.ownModelMaterials, for a hit's flash): the
+ * copy is marked as the instance is, a body or a ride, and the shared one counts that ride no more. The copy is made
+ * from the model's unmarked source, and the instance's own flags (`__rrCutRide`, `__rrCutBody`) say it is marked
+ * already, so nothing would mark it again: a Shuttle hit in a battle was scenery to the fades from then on, its back
+ * half thinned away between the eye and its rider (owner, 2026-12-07).
+ */
+Reactor3D.cutawayHandOver = function(object, shared, own) {
+    if (!object || !own || (!object.__rrCutRide && !object.__rrCutBody)) return;
+    const d = own.userData = own.userData || {}, body = object.__rrCutBody ? 1 : 0;
+    if (object.__rrCutRide) { d.rrCutRides = 1; d.rrCutWas = body; d.rrCutBody = { value: 2 }; }
+    else { delete d.rrCutRides; delete d.rrCutWas; d.rrCutBody = { value: 1 }; }
+    const s = object.__rrCutRide && shared && shared.userData;
+    if (s && s.rrCutRides > 0 && --s.rrCutRides === 0 && s.rrCutBody && s.rrCutBody.value >= 2) {
+        s.rrCutBody.value = s.rrCutWas || 0;
+        this.touchMaterial(shared);
+    }
+};
 /** Every material of a model is told it is a body's. */
 Reactor3D.cutawayMarkMaterials = function(object) {
     object.traverse(node => {
@@ -2664,9 +2682,11 @@ Reactor3D.injectLevelCut = function(material, shader) {
     if (shader.fragmentShader.indexOf("uniform int rrLvlCount;") >= 0) return;
     this.injectWorldNormal(shader);
     const n = levels.CUTS;
-    shader.fragmentShader = "uniform vec4 rrLvlBox[" + n + "];\nuniform vec4 rrLvlBand[" + n + "];\nuniform int rrLvlCount;\nuniform vec2 rrLvlOver;\n" + shader.fragmentShader.replace(
+    shader.fragmentShader = "uniform vec4 rrLvlBox[" + n + "];\nuniform vec4 rrLvlBand[" + n + "];\nuniform int rrLvlCount;\nuniform vec2 rrLvlOver;\nuniform vec4 rrLvlRoom;\nuniform vec2 rrLvlRock;\n" + shader.fragmentShader.replace(
         "#include <map_fragment>",
         [
+            // (A room played under a map: past its walls, up to its ceiling, is ground. Levels.rock.)
+            "if (vRRWorldPos.y > rrLvlRock.x && vRRWorldPos.y < rrLvlRock.y && (vRRWorldPos.x < rrLvlRoom.x || vRRWorldPos.z < rrLvlRoom.y || vRRWorldPos.x > rrLvlRoom.z || vRRWorldPos.z > rrLvlRoom.w)) discard;",
             "if (rrLvlCount > 0) {",
             "\tfor (int rrLi = 0; rrLi < " + n + "; rrLi++) {",
             "\t\tif (rrLi >= rrLvlCount) break;",

@@ -7070,6 +7070,17 @@ details.mp-section:not([open]) > .mp-section-body { display:none; }
 /* Advanced: every row on one label | field grid, the field wide enough for a side's style; the names' column is as wide as the longest word in it, in any language. */
 .rr-build-sgrid { display: grid; grid-template-columns: minmax(min-content, 1fr) minmax(0, 150px); gap: 6px; align-items: center; }
 .rr-build-sgrid > .rr-build-field.rr-build-sfield { grid-column: 1 / -1; grid-template-columns: subgrid; }
+/* Beyond the Border > Above and Below: a block for each side under its own heading, its openings numbered in cards. */
+.rr-build-level { display: flex; flex-direction: column; gap: 6px; }
+.rr-build-level + .rr-build-level { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--color-border-subtle); }
+.rr-build-level-head { font-size: 12px; font-weight: 600; color: var(--color-text-strong); }
+.rr-build-level-sub { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; margin-top: 4px; font-size: 11px; font-weight: 600; color: var(--color-text); }
+.rr-build-level-meta { font-weight: 400; color: var(--color-text-muted); }
+.rr-build-level > .rr-build-check { margin: 0; }
+.rr-build-lopening { display: flex; flex-direction: column; gap: 6px; padding: 6px; border: 1px solid var(--color-border-subtle); border-radius: 4px; background: var(--color-bg-deep); }
+.rr-build-lopening-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 11px; color: var(--color-text-muted); }
+.rr-build-lopening-head > .rr-build-chip { padding: 2px 8px; }
+.rr-build-level > .rr-build-actions { margin: 0; }
 /* A trait's or an effect's row that is not the selected one: its dropdown and number wait, greyed. */
 .rr-trait-row.is-off > :not(input[type="radio"]):not(.rr-trait-label), .rr-trait-subrow.is-off { opacity: 0.38; }
 .rr-trait-row .rr-trait-label { cursor: pointer; }

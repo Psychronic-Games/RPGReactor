@@ -128,7 +128,7 @@ test('flown out of a battle in the air over a border or a level, the battle is e
     assert.equal(retreats, 1, 'an escape is asked for');
     run(fight({ canRetreat: () => false })); run(fight({ _air: null })); run(fight({ _ending: true }));
     assert.equal(retreats, 1, 'not where it cannot be escaped, on the ground, or already ending');
-    assert.equal((source.match(/if \(this\.fightHolds\(\)\) return false;/g) || []).length, 2, 'the border and the level both ask, after finding their exit');
+    assert.equal((source.match(/if \(this\.fightHolds\(\)\) return false;/g) || []).length, 3, 'the border, the level and a custom opening all ask, after finding their exit');
 });
 
 test('under open sky only the map played draws a sky, and near a crossing the two meet half and half', () => {

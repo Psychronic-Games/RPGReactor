@@ -3070,6 +3070,8 @@ Game_Player.prototype.reserveTransfer = function(mapId, x, y, d, fadeType) {
     this._fadeType = fadeType;
     this._borderArrival = null;
     this._levelArrival = null;
+    this._openingArrival = null;
+    this._openingPending = null;
     // A transfer reserved over a border crossing is a transfer like any other.
     if (typeof Reactor3D !== "undefined" && Reactor3D.Neighbors) Reactor3D.Neighbors.crossing = null;
 };
@@ -3112,7 +3114,22 @@ Game_Player.prototype.leaveByBorder = function(d, reach) {
 // upper map's ground, Reactor3D.levelMiddle) goes on in the other map, at the same
 // place and height, still falling or climbing as it was: down a pit dug deep enough, up a ladder or a stair
 // that reaches high enough. Without a break once that map stands built through an opening (Reactor3D.Levels); else with a fade.
+/** Whether the map's scene is only fading (in after a transfer): nothing else holds the player. */
+Game_Player.prototype.crossesWhileFading = function() {
+    const scene = typeof SceneManager !== "undefined" ? SceneManager._scene : null;
+    return !!(scene && typeof Scene_Map !== "undefined" && scene instanceof Scene_Map && scene.isActive() && scene.isFading && scene.isFading());
+};
+
+/**
+ * The most frames a crossing waits for the map there to stand built (`Reactor3D.Levels.coming`) before it goes with
+ * a fade. Above and Below is crossed without a break; the fade is for a map that cannot be shown in time.
+ */
+Game_Player.LEVEL_WAIT = 60;
+
 Game_Player.prototype.leaveByLevel = function() {
+    // (A wait for the map there goes on only while the crossing is still asked for, frame after frame.)
+    const waited = this._levelWait || 0;
+    if (waited) this._levelWait = undefined;
     // Riding one of Reactor's vehicles the party goes on with it (below); a boat, a ship and an airship stay on their map.
     const riding = this.isInVehicle();
     if (this.isTransferring() || this.isMoveRouteForcing() || (riding && this._vehicleType !== "reactor")) return false;
@@ -3131,6 +3148,14 @@ Game_Player.prototype.leaveByLevel = function() {
     // map under stands built; else with a fade and onto the ground there. The rider had stayed on the map above
     // while the vehicle lay on the floor of the map below (owner, 2026-11-14).
     const N = Reactor3D.Neighbors, whole = !!(N && N.ready && N.ready(exit.side));
+    // The map there not built yet but on its way: the body waits where it crossed (ReactorPhysics holds it) for up
+    // to LEVEL_WAIT frames, not a fade. A fall without end through two maps, the Reactor room and the Lake under
+    // each other, went with a fade after a short fall through the Lake (owner, 2026-12-07: "the point of these
+    // options is that there wouldn't be a fade").
+    if (!whole && !riding && waited < Game_Player.LEVEL_WAIT && Reactor3D.Levels && Reactor3D.Levels.coming && Reactor3D.Levels.coming(exit.side)) {
+        this._levelWait = waited + 1;
+        return false;
+    }
     const drive = riding && whole ? this._rrDrive : null;
     if (drive) { drive.crossV = drive.v; drive.crossYaw = drive.yaw; drive.crossSteer = drive.steer;
         drive.crossFall = { alt: alt + exit.rise, vz: Number(drive.vz) || 0, peak: Number.isFinite(drive.peak) ? drive.peak + exit.rise : alt + exit.rise }; }
@@ -3154,6 +3179,177 @@ Game_Player.prototype.arriveByLevel = function(level) {
         const ground = Reactor3D.groundHeightAt($dataMap, this._realX + 0.5, this._realY + 0.5, level.alt);
         if (Number.isFinite(ground) && ground <= level.alt + 0.6) this._reactorGround = ground;
     }
+};
+
+// Custom openings (Reactor3D.Openings: Beyond the Border › Custom Openings, and the Stargate Gun's two ends). Walked
+// into one in a wall, fallen into one in a floor or jumped into one in a ceiling, the player comes out of the other end,
+// on this map or another, going on as it went: out of a wall walking, out of a ceiling falling, up out of a floor
+// thrown as fast as it went in. The party comes too.
+Game_Player.prototype.enterOpening = function(end, body) {
+    const O = typeof Reactor3D !== "undefined" ? Reactor3D.Openings : null;
+    if (!O || !end || !end.to || this.isTransferring()) return false;
+    if (typeof $dataMapInfos === "undefined" || !$dataMapInfos || !$dataMapInfos[end.to.map]) return false;
+    if (this.fightHolds()) return false;
+    const here = $gameMap.mapId(), N = Reactor3D.Neighbors;
+    const record = end.to.map === here ? null : (N && N.request ? N.request(end.to.map) : null);
+    const there = end.to.map === here ? $dataMap : (record && record.state === "ready" ? record.map : null);
+    const exit = O.exit(end, body, there);
+    if (!exit) return false;
+    // Another map: gone into without a break once its world stands built (Reactor3D.Openings.begin). Until then the
+    // party waits at the opening, held, while it is built (a few seconds at most); only one that cannot be is gone
+    // into with a fade. Owner, 2026-12-07: "there shouldn't be any fade".
+    const whole = exit.map !== here && !!(O.ready && O.ready(exit.map));
+    if (exit.map !== here && !whole) {
+        const pending = this._openingPending, waited = pending && pending.end.id === end.id ? pending.waited : 0;
+        if (waited < Game_Player.OPENING_WAIT && O.coming && O.coming(exit.map)) { this._openingPending = { end, body, waited: waited + 1 }; return true; }
+    }
+    this._openingPending = null;
+    if (typeof $gameTemp !== "undefined" && $gameTemp) $gameTemp.clearDestination();
+    O.stats.crossed++;
+    // (The sound of going through, and the animation played on whoever comes out where the opening has none: the
+    // gun's, when the leader carries one that has them.)
+    const spec = this.openingGunSpec();
+    if (spec && spec.through && typeof ReactorPhysics !== "undefined" && ReactorPhysics.playSe) ReactorPhysics.playSe(spec.through);
+    if (!exit.animation && spec && spec.throughAnimation > 0) exit.animation = spec.throughAnimation;
+    if (O.flare) O.flare(end.id);
+    if (exit.map === here) { this.arriveByOpening(exit); return true; }
+    this.reserveTransfer(exit.map, exit.x, exit.y, exit.d, whole ? 2 : 0);
+    if (whole) O.begin(exit.map, here);
+    this._openingArrival = exit;
+    return true;
+};
+
+/** The most frames a crossing into another map waits for that map's world to stand built before it goes with a fade. */
+Game_Player.OPENING_WAIT = 180;
+
+// Come out of an opening: on its tile, facing out, at the height and with the fall it came out with. Its end is not
+// gone into again for a moment (thrown up out of a floor, it falls back into it after).
+Game_Player.prototype.arriveByOpening = function(exit) {
+    // (The map there was not read when it left: the height of an end whose height is the ground's is worked out here.)
+    if (!exit.known && typeof Reactor3D !== "undefined" && Reactor3D.Openings && $dataMap) {
+        exit.alt += Reactor3D.Openings.zOf($dataMap, { x: exit.x, y: exit.y, side: exit.side }) - exit.base;
+        exit.known = true;
+    }
+    this.setDirection(exit.d);
+    this.locate(exit.x, exit.y);
+    this._reactorAlt = exit.alt;
+    this._reactorVz = exit.vz;
+    this._reactorPeak = exit.alt;
+    this._reactorOnLadder = false; this._reactorSwim = false;
+    if (typeof Reactor3D !== "undefined" && Reactor3D.groundHeightAt && $dataMap) {
+        const ground = Reactor3D.groundHeightAt($dataMap, exit.x + 0.5, exit.y + 0.5, exit.alt);
+        if (Number.isFinite(ground)) this._reactorGround = Math.min(ground, exit.alt);
+    }
+    for (const follower of this._followers && this._followers._data || []) {
+        if (!follower) continue;
+        follower._reactorAlt = exit.alt; follower._reactorVz = exit.vz; follower._reactorGround = this._reactorGround; follower._reactorPeak = exit.alt;
+    }
+    this._rrOpeningRest = { map: $gameMap.mapId(), x: exit.x, y: exit.y, side: exit.side, until: (typeof Graphics !== "undefined" ? Graphics.frameCount : 0) + Reactor3D.Openings.REST };
+    // The end come out of flares, and the animation is played on the player.
+    const O = Reactor3D.Openings, out = O.here($dataMap).find(end => end.side === exit.side && O.covers(end, exit.x, exit.y));
+    if (out && O.flare) O.flare(out.id);
+    if (exit.animation > 0 && typeof $dataAnimations !== "undefined" && $dataAnimations[exit.animation] && typeof $gameTemp !== "undefined") $gameTemp.requestAnimation([this], exit.animation);
+    if (exit.walk) Game_Character.prototype.moveStraight.call(this, exit.d);
+};
+
+/** The wall opening on side `d` of the player's tile at its height, gone into: true when it was. */
+Game_Player.prototype.goIntoWallOpening = function(d) {
+    const O = typeof Reactor3D !== "undefined" ? Reactor3D.Openings : null;
+    if (!O || !O.enabled || typeof $dataMap === "undefined" || !$dataMap || this.isTransferring()) return false;
+    if (this.isInVehicle() && this._vehicleType !== "reactor") return false;
+    const side = { 8: "north", 6: "east", 2: "south", 4: "west" }[d];
+    if (!side || !O.here($dataMap).length) return false;
+    const alt = Number.isFinite(this._reactorAlt) ? this._reactorAlt : Number(this._reactorGround) || 0;
+    const end = O.wallAt($dataMap, this.x, this.y, side, alt);
+    if (!end) return false;
+    this.setDirection(d);
+    return this.enterOpening(end, { x: this.x, y: this.y, over: Math.max(0, alt - O.zOf($dataMap, end)), vz: 0, d });
+};
+
+/** A floor opening fallen into deep enough, or a ceiling opening jumped into: gone through. */
+Game_Player.prototype.goThroughOpening = function() {
+    const O = typeof Reactor3D !== "undefined" ? Reactor3D.Openings : null;
+    if (!O || !O.enabled || typeof $dataMap === "undefined" || !$dataMap || this.isTransferring() || this.isMoveRouteForcing()) return false;
+    if (this.isInVehicle() && this._vehicleType !== "reactor") return false;
+    if (!Number.isFinite(this._reactorAlt) || !O.here($dataMap).length) return false;
+    const tx = Math.round(this._realX), ty = Math.round(this._realY), vz = Number(this._reactorVz) || 0;
+    const body = typeof ReactorPhysics !== "undefined" ? ReactorPhysics.BODY_HEIGHT : 3;
+    const end = O.verticalAt($dataMap, tx, ty, this._reactorAlt, vz, body);
+    if (!end) return false;
+    const rest = this._rrOpeningRest, now = typeof Graphics !== "undefined" ? Graphics.frameCount : 0;
+    if (rest && rest.map === $gameMap.mapId() && rest.side === end.side && now < rest.until && O.covers(end, rest.x, rest.y)) return false;
+    return this.enterOpening(end, { x: tx, y: ty, over: 0, vz, d: this.direction() });
+};
+
+// The Stargate Gun: anything the leader has equipped (a weapon, an accessory) marked as one: `rrOpeningGun` on it (true,
+// or `{ range, fire, through, fireAnimation, throughAnimation }`: how far it reaches, the sounds of a shot and of going
+// through, and the Database animations played on the player then), or `<Opening Gun>` in its note. On a 3D map, F (a pad's right trigger) makes the blue end and G (its left trigger) the orange one where
+// the shot meets a wall ahead, or, with Shift held, in the floor ahead. Each leads to the other once both are made,
+// on this map or another; made again, an end moves. Kept with the game (`$gameSystem._rrGunOpenings`).
+Game_Player.OPENING_GUN = { RANGE: 40, KEYS: { 70: "rrGunA", 71: "rrGunB" }, BUTTONS: { 7: "rrGunA", 6: "rrGunB" }, CLIFF: 1.5 };
+
+Game_Player.prototype.openingGun = function() {
+    const leader = typeof $gameParty !== "undefined" && $gameParty.leader ? $gameParty.leader() : null;
+    if (!leader || !leader.equips) return null;
+    return leader.equips().find(w => w && ((w.rrOpeningGun && typeof w.rrOpeningGun === "object") || w.rrOpeningGun === true || /<\s*opening\s*gun\s*>/i.test(w.note || ""))) || null;
+};
+
+/** The gun's settings: `{ range, fire, through, fireAnimation, throughAnimation }` (any may be missing), or null without one. */
+Game_Player.prototype.openingGunSpec = function() {
+    const gun = this.openingGun();
+    if (!gun) return null;
+    return gun.rrOpeningGun && typeof gun.rrOpeningGun === "object" ? gun.rrOpeningGun : {};
+};
+
+Game_Player.prototype.updateOpeningGun = function() {
+    if (typeof Reactor3D === "undefined" || !Reactor3D.Openings || !Reactor3D.isMap3D || !$dataMap || !Reactor3D.isMap3D($dataMap)) return;
+    if (!this.canMove() || this.isMoving() || this.isTransferring()) return;
+    if (!this.openingGun()) return;
+    const G = Game_Player.OPENING_GUN;
+    // Its keys, where nothing else has them (a battle in action takes F and G for its own while it lasts).
+    if (typeof Input !== "undefined") {
+        for (const [code, name] of Object.entries(G.KEYS)) if (Input.keyMapper[code] === undefined) Input.keyMapper[code] = name;
+        for (const [button, name] of Object.entries(G.BUTTONS)) if (Input.gamepadMapper[button] === undefined) Input.gamepadMapper[button] = name;
+        if (Input.isTriggered("rrGunA")) this.fireOpeningGun("a");
+        else if (Input.isTriggered("rrGunB")) this.fireOpeningGun("b");
+    }
+};
+
+/** Where the gun's shot meets something, from the player's tile and the way it faces: an end `{ map, x, y, z, side, w, h }`, or null. */
+Game_Player.prototype.openingGunTarget = function(floor) {
+    const O = Reactor3D.Openings, G = Game_Player.OPENING_GUN, spec = this.openingGunSpec() || {}, range = Number(spec.range) > 0 ? Math.min(99, Math.round(spec.range)) : G.RANGE, d4 = [2, 4, 6, 8].includes(this.direction()) ? this.direction() : 2;
+    const step = { 2: [0, 1], 4: [-1, 0], 6: [1, 0], 8: [0, -1] }[d4], side = { 8: "north", 6: "east", 2: "south", 4: "west" }[d4];
+    const map = $gameMap.mapId(), ground = (x, y) => O.zOf($dataMap, { x, y, side: "floor" });
+    if (floor) {
+        const x = this.x + step[0], y = this.y + step[1];
+        if (!$gameMap.isValid(x, y)) return null;
+        return { map, x, y, z: Math.round(ground(x, y) * 100) / 100, side: "floor", w: 1, h: 1 };
+    }
+    let x = this.x, y = this.y;
+    for (let i = 0; i < range; i++) {
+        const nx = x + step[0], ny = y + step[1], here = ground(x, y);
+        const blocked = !$gameMap.isValid(nx, ny) || !this.isMapPassable(x, y, d4) || ground(nx, ny) - here > G.CLIFF;
+        if (blocked) return { map, x, y, z: Math.round(here * 100) / 100, side, w: 1, h: O.WALL_TALL };
+        x = nx; y = ny;
+    }
+    return null;
+};
+
+Game_Player.prototype.fireOpeningGun = function(key) {
+    const O = Reactor3D.Openings, sounds = this.openingGunSpec();
+    const floor = typeof Input !== "undefined" && Input.isPressed("shift");
+    const end = this.openingGunTarget(floor);
+    if (!end) { if (typeof SoundManager !== "undefined") SoundManager.playBuzzer(); return false; }
+    const ends = Object.assign({ a: null, b: null }, O.gunEnds());
+    // Both ends in one place lead nowhere: the other one moves off it.
+    const other = ends[key === "a" ? "b" : "a"];
+    if (other && other.map === end.map && other.x === end.x && other.y === end.y && other.side === end.side) ends[key === "a" ? "b" : "a"] = null;
+    ends[key] = end;
+    $gameSystem._rrGunOpenings = ends;
+    O.version++;
+    if (sounds && sounds.fire && typeof ReactorPhysics !== "undefined" && ReactorPhysics.playSe) ReactorPhysics.playSe(sounds.fire);
+    if (sounds && sounds.fireAnimation > 0 && typeof $dataAnimations !== "undefined" && $dataAnimations[sounds.fireAnimation]) $gameTemp.requestAnimation([this], sounds.fireAnimation);
+    return true;
 };
 
 // Passed into the map over or under without a break: everyone is where they were, in the entered map's own
@@ -3234,6 +3430,9 @@ Game_Player.prototype.performTransfer = function() {
         // From the map over or under: the same tile, held to this map's size (its data is loaded).
         const level = this._levelArrival || null;
         this._levelArrival = null;
+        // Out of a custom opening on this map (Reactor3D.Openings): there as it would have come out on the map it left.
+        const opening = this._openingArrival || null;
+        this._openingArrival = null;
         if (level && $dataMap) {
             this._newX = Math.max(0, Math.min($dataMap.width - 1, this._newX));
             this._newY = Math.max(0, Math.min($dataMap.height - 1, this._newY));
@@ -3273,6 +3472,7 @@ Game_Player.prototype.performTransfer = function() {
             for (const follower of this._followers && this._followers._data || []) if (follower) follower._reactorGround = reloadFloor;
         }
         if (level && !level.riding) this.arriveByLevel(level);
+        if (opening) this.arriveByOpening(opening);
         this.refresh();
         this.clearTransferInfo();
     }
@@ -3504,8 +3704,15 @@ Game_Player.prototype.update = function(sceneActive) {
         this.moveByInput();
     }
     Game_Character.prototype.update.call(this);
-    // Fallen or climbed out of this map into the one under or over it.
-    if (sceneActive) this.leaveByLevel();
+    // Fallen or climbed out of this map into the one under or over it. Also while the screen fades in after a
+    // crossing with a fade: the fall goes on under the fade, and held back until it ended the next crossing came
+    // 13 tiles late, later each time, until a fall without end through two maps ended on the ground (owner, 2026-12-07).
+    if (sceneActive || this.crossesWhileFading()) this.leaveByLevel();
+    // Fallen into a custom opening in the floor, or jumped into one in the ceiling; and the Stargate Gun fired.
+    // (A crossing into a map still being built waits at its opening, asked again each frame.)
+    if ((sceneActive || this.crossesWhileFading()) && this._openingPending && !this.isTransferring()) this.enterOpening(this._openingPending.end, this._openingPending.body);
+    else if (sceneActive || this.crossesWhileFading()) this.goThroughOpening();
+    if (sceneActive) this.updateOpeningGun();
     this.updateScroll(lastScrolledX, lastScrolledY);
     this.updateVehicle();
     if (!this.isMoving()) {
@@ -3811,6 +4018,11 @@ Game_Player.prototype.isOnDamageFloor = function() {
 };
 
 Game_Player.prototype.moveStraight = function(d) {
+    // Into a custom opening in the wall that way (Reactor3D.Openings): through it.
+    if (this.goIntoWallOpening(d)) {
+        this.setMovementSuccess(false);
+        return;
+    }
     if (this.leaveByBorder(d)) {
         this.setMovementSuccess(false);
         return;

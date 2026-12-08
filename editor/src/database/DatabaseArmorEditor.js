@@ -214,6 +214,10 @@ class DatabaseArmorEditor {
         const grappleSection = window.RRGrapple?.createSection({ record: armor, databaseManager: this.databaseManager });
         if (grappleSection) gridWrapper.appendChild(grappleSection);
 
+        // Opening Gun: makes two linked custom openings on the map (the Demo's Stargate Gun).
+        const openingGunSection = window.RROpeningGun?.createSection({ kind: 'armor', record: armor, databaseManager: this.databaseManager });
+        if (openingGunSection) gridWrapper.appendChild(openingGunSection);
+
         // Note Section
         const noteSection = document.createElement('div');
         noteSection.className = 'database-section';

@@ -96,3 +96,26 @@ test('a ridden vehicle is a body to the see-through fades for as long as it is r
     Reactor3D.cutawayMarkRide(a, false);
     assert.equal(material.userData.rrCutBody.value, 1);
 });
+
+test('a ridden vehicle that takes its own materials for a hit\'s flash stays its rider\'s body', () => {
+    // (Owner, 2026-12-07: the Shuttle hit in a battle in Orbit, then flown on, had its back half thinned away.)
+    const template = new THREE.Group();
+    template.add(new THREE.Mesh(new THREE.BufferGeometry(), Reactor3D.litMaterial ? Reactor3D.litMaterial(new THREE.MeshBasicMaterial()) : new THREE.MeshBasicMaterial()));
+    const a = Reactor3D.cloneModelTemplate(template, { shareKey: 'probe' }), b = Reactor3D.cloneModelTemplate(template, { shareKey: 'probe' });
+    const materialOf = object => { let found = null; object.traverse(node => { if (node.isMesh) found = node.material; }); return found; };
+    const shared = materialOf(a);
+    assert.equal(materialOf(b), shared, 'the two instances share one material');
+    assert.ok(shared.__rrShared && shared.__rrSource, 'a shared copy, made from the model\'s own');
+    Reactor3D.cutawayMarkRide(a, true);
+    Reactor3D.ownModelMaterials({ object: a });
+    const own = materialOf(a);
+    assert.notEqual(own, shared, 'its own copy now');
+    assert.equal(own.userData.rrCutBody.value, 2, 'the copy is the rider\'s body still');
+    assert.equal(shared.userData.rrCutBody.value, 0, 'the parked one left sharing the material is scenery');
+    Reactor3D.cutawayMarkRide(a, false);
+    assert.equal(own.userData.rrCutBody.value, 0, 'left, scenery again');
+    // A battle's body (not ridden) is a body in its copy too.
+    Reactor3D.cutawayMarkMaterials(b); b.__rrCutBody = true;
+    Reactor3D.ownModelMaterials({ object: b });
+    assert.equal(materialOf(b).userData.rrCutBody.value, 1);
+});
