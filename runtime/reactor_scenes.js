@@ -3212,6 +3212,11 @@ Scene_Battle.prototype.initialize = function() {
 Scene_Battle.prototype.create = function() {
     Scene_Message.prototype.create.call(this);
     this.createDisplayObjects();
+    // The effects this battle can play load behind its start (the scene waits for them): EffectManager.preloadBattle.
+    // A 3D battle room draws its effects in its own scene, which loads them its own way.
+    if (!this._reactorUsesBattleRoom) {
+        try { EffectManager.preloadBattle(); } catch (error) { console.warn("EffectManager: the battle's effects could not be loaded ahead.", error); }
+    }
 };
 
 Scene_Battle.prototype.start = function() {

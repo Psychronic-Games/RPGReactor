@@ -1574,6 +1574,9 @@ function EffectManager() {
 EffectManager._cache = {};
 EffectManager._errorUrls = [];
 EffectManager._softLoadErrors = new Map();
+// Effects whose HDR sidecar has been followed this map, and the sidecars still being read (name -> deadline).
+EffectManager._hdrFollowed = new Set();
+EffectManager._hdrReads = new Map();
 
 EffectManager.load = function(filename, onError) {
     if (filename) {
@@ -1615,6 +1618,9 @@ EffectManager.clear = function() {
     }
     this._cache = {};
     this._softLoadErrors.clear();
+    // The HDR extras are followed again for the next map: its effects are loaded anew.
+    this._hdrFollowed.clear();
+    this._hdrReads.clear();
     // The in-scene layer's effects go once the next map has named its own
     // (preloadMap): what both maps play stays loaded.
     this._sceneEffectsStale = true;
@@ -1654,6 +1660,11 @@ EffectManager.isReady = function() {
     this.checkErrors();
     const layer = this.sceneLayer();
     if (layer && !layer.isReady()) return false;
+    // An HDR sidecar still being read names effects not loading yet (preloadHdrExtras): up to PRELOAD_WAIT_MS.
+    if (this._hdrReads.size) {
+        const now = performance.now();
+        for (const deadline of this._hdrReads.values()) if (now < deadline) return false;
+    }
     for (const url in this._cache) {
         const effect = this._cache[url];
         if (!effect.isLoaded) {
@@ -1738,11 +1749,122 @@ EffectManager.mapAnimationIds = function(mapData) {
 };
 
 /**
+ * The effects a battle can play, loaded while its scene opens: the scene
+ * waits for them (`isReady`) behind the battle's start, as a map's scene waits
+ * for `preloadMap`. Unlike the map's guess, the battle is known: each battle
+ * member's attack, guard and every skill, the items the party can use in
+ * battle, the attacks and actions of every enemy in the troop (those that
+ * appear halfway included), and the Show Animation and Show Battle Animation
+ * commands of the troop's battle events. What the map loaded already is not
+ * loaded again. `preloadWithBattle = false` loads each effect when it is
+ * first played.
+ */
+EffectManager.preloadWithBattle = true;
+EffectManager.preloadBattle = function() {
+    if (!this.preloadWithBattle || !Graphics.effekseer) return 0;
+    const names = new Set();
+    for (const id of this.battleAnimationIds()) {
+        const animation = typeof $dataAnimations !== "undefined" && $dataAnimations ? $dataAnimations[id] : null;
+        if (animation && animation.effectName) names.add(animation.effectName);
+    }
+    let started = 0;
+    for (const name of names) if (this.preload(name)) started++;
+    return started;
+};
+
+/** The animations the battle about to start can show: see `preloadBattle`. */
+EffectManager.battleAnimationIds = function() {
+    const ids = new Set();
+    if (typeof $dataSkills === "undefined" || !$dataSkills) return ids;
+    // An action's animation; -1 is the subject's normal attack: an actor's weapons, an enemy's weapon.
+    const add = (item, subject) => {
+        if (!item) return;
+        if (item.animationId > 0) ids.add(item.animationId);
+        else if (item.animationId < 0 && subject) {
+            if (subject.attackAnimationId1) ids.add(subject.attackAnimationId1());
+            if (subject.attackAnimationId2) ids.add(subject.attackAnimationId2());
+            if (subject.rrWeaponAnimationId) ids.add(subject.rrWeaponAnimationId());
+        }
+    };
+    const party = typeof $gameParty !== "undefined" ? $gameParty : null;
+    if (party && party.battleMembers) {
+        for (const actor of party.battleMembers()) {
+            if (!actor) continue;
+            add($dataSkills[actor.attackSkillId()], actor);
+            add($dataSkills[actor.guardSkillId()], actor);
+            for (const skill of actor.skills ? actor.skills() : []) add(skill, actor);
+        }
+        const leader = party.leader ? party.leader() : null;
+        for (const item of party.items ? party.items() : []) {
+            if (item && (item.occasion === 0 || item.occasion === 1)) add(item, leader);
+        }
+    }
+    const troop = typeof $gameTroop !== "undefined" ? $gameTroop : null;
+    if (troop && troop.members) {
+        for (const enemy of troop.members()) {
+            const data = enemy && enemy.enemy ? enemy.enemy() : null;
+            if (!data) continue;
+            add($dataSkills[enemy.attackSkillId()], enemy);
+            for (const action of data.actions || []) add($dataSkills[action.skillId], enemy);
+        }
+        const record = troop.troop ? troop.troop() : null;
+        for (const page of (record && record.pages) || []) {
+            for (const command of (page && page.list) || []) {
+                if (command && (command.code === 212 || command.code === 337)) ids.add(command.parameters[1]);
+            }
+        }
+    }
+    ids.delete(0); ids.delete(-1);
+    return ids;
+};
+
+/**
  * One effect loaded ahead of its first play; false when it is loaded or
  * loading already. One let go that loads after all is released, unless it
- * is the cached one by then.
+ * is the cached one by then. An HDR effect brings the effects its sidecar
+ * names (`preloadHdrExtras`).
  */
 EffectManager.preload = function(filename) {
+    const started = this.preloadFile(filename);
+    this.preloadHdrExtras(filename);
+    return started;
+};
+
+/**
+ * An HDR effect plays with two effects its animation does not name: the
+ * companion it draws with and the fallback twin that plays where HDR cannot
+ * run (ReactorHdrOverlay). The overlay reads the sidecar and loads them when
+ * the effect is first cast, and the cast waits for them: an effect preloaded
+ * without them still stopped the game for the companion's load. The sidecar
+ * is read now, through the overlay's own cache (the cast does not read it
+ * again), and both are preloaded; the scene waits for the read up to
+ * PRELOAD_WAIT_MS. An effect already loaded is still followed once a map:
+ * its extras may not be.
+ */
+EffectManager.preloadHdrExtras = function(filename) {
+    const hdr = globalThis.ReactorHdrOverlay;
+    if (!filename || !Graphics.effekseer || !hdr || typeof hdr.request !== "function") return;
+    if (this._hdrFollowed.has(filename)) return;
+    this._hdrFollowed.add(filename);
+    let entry = null;
+    try { entry = hdr.request(filename); } catch (error) { return; }
+    if (!entry) return;
+    const follow = () => {
+        const sidecar = entry.sidecar;
+        if (!sidecar) return;
+        const folder = filename.slice(0, filename.lastIndexOf("/") + 1);
+        for (const other of [sidecar.companion, sidecar.fallback]) {
+            // As the overlay resolves them: a bare name is beside the effect, one with "/" is under effects/.
+            if (typeof other === "string" && other) this.preload(other.includes("/") ? other : folder + other);
+        }
+    };
+    if (entry.ready) { follow(); return; }
+    if (!entry.promise || typeof entry.promise.then !== "function") return;
+    this._hdrReads.set(filename, performance.now() + this.PRELOAD_WAIT_MS);
+    entry.promise.then(follow).catch(() => {}).then(() => { this._hdrReads.delete(filename); });
+};
+
+EffectManager.preloadFile = function(filename) {
     // Screen animations play inside PIXI's scene: load there, not into the overlay's context.
     const layer = this.sceneLayer();
     if (layer) return layer.preload(filename);

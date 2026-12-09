@@ -364,8 +364,11 @@ test('EffectManager preloads into the scene layer while screen animations play t
     const overlayLoads = [];
     const c = { Graphics: { effekseer: { loadEffect: url => { overlayLoads.push(url); return {}; } } }, Sprite_Animation: { SceneLayer: null }, EffectManager: function() {}, setTimeout() {} };
     vm.createContext(c);
-    vm.runInContext(['EffectManager.sceneLayer = function(', 'EffectManager.preload = function(', 'EffectManager.isReady = function('].map(s => slice(managers, s)).join(''), c);
+    vm.runInContext(['EffectManager.sceneLayer = function(', 'EffectManager.preload = function(', 'EffectManager.preloadHdrExtras = function(',
+        'EffectManager.preloadFile = function(', 'EffectManager.isReady = function('].map(s => slice(managers, s)).join(''), c);
     c.EffectManager._cache = {};
+    c.EffectManager._hdrFollowed = new Set();
+    c.EffectManager._hdrReads = new Map();
     c.EffectManager.checkErrors = () => {};
     c.EffectManager.makeUrl = n => n;
     const preloaded = [];
