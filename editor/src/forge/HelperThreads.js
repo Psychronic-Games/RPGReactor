@@ -11,7 +11,7 @@
  */
 (function(root) {
     'use strict';
-    const T = { MOST: 6, IDLE_MS: 60000, TIMEOUT_MS: 60000, force: false, _pool: undefined, _idle: null, why: '', runs: 0 };
+    const T = { MOST: 6, IDLE_MS: 60000, TIMEOUT_MS: 60000, force: false, _pool: undefined, _idle: null, _activeDone: null, why: '', runs: 0 };
     const node = typeof process !== 'undefined' && !!(process.versions && process.versions.node) && typeof require === 'function';
 
     /**
@@ -38,20 +38,47 @@
             const code = "const { parentPort } = require('worker_threads'); const mods = new Map();"
                 + "parentPort.on('message', m => { try { let mod = mods.get(m.file); if (!mod) mods.set(m.file, mod = require(m.file)); mod.threadTasks[m.task](m.job, m.shared); }"
                 + " catch (e) { Atomics.store(m.done, 1, 1); try { console.error('[HelperThreads]', m.task, e); } catch (_) {} } Atomics.add(m.done, 0, 1); Atomics.notify(m.done, 0); });";
-            T._pool = Array.from({ length: n }, () => {
-                // (A smaller young generation: some 100 MB less held by six helpers, at 5% of their speed.)
-                const w = new Worker(code, { eval: true, resourceLimits: { maxYoungGenerationSizeMb: 8 } });
-                w.unref(); w.on('error', () => T.close());
-                return { worker: w, memo: {} };
-            });
+            const created = [];
+            const onDead = () => {
+                if (T._pool !== created) return;
+                if (T._activeDone) {
+                    Atomics.store(T._activeDone, 1, 1);
+                    Atomics.add(T._activeDone, 0, 1);
+                    Atomics.notify(T._activeDone, 0);
+                }
+                T.close();
+            };
+            try {
+                for (let i = 0; i < n; i++) {
+                    // (A smaller young generation: some 100 MB less held by six helpers, at 5% of their speed.)
+                    const w = new Worker(code, { eval: true, resourceLimits: { maxYoungGenerationSizeMb: 8 } });
+                    created.push({ worker: w, memo: {} });
+                    w.unref();
+                    w.on('error', onDead);
+                    w.on('exit', onDead);
+                }
+                T._pool = created;
+            } catch (spawnErr) {
+                for (const h of created) h.worker.terminate().catch(() => {});
+                throw spawnErr;
+            }
         } catch (e) { T._pool = null; T.why = 'pool: ' + (e && e.message); }
         return T._pool;
     };
 
+    function armIdle() {
+        clearTimeout(T._idle);
+        T._idle = setTimeout(T.close, T.IDLE_MS);
+        if (T._idle && T._idle.unref) T._idle.unref();
+    }
+
     T.close = function() {
         clearTimeout(T._idle);
-        if (T._pool) for (const h of T._pool) h.worker.terminate().catch(() => {});
+        T._idle = null;
+        T._activeDone = null;
+        const pool = T._pool;
         T._pool = undefined;
+        if (pool) for (const h of pool) h.worker.terminate().catch(() => {});
     };
 
     /** How many helpers there are (0: none), making them if they are not made yet. */
@@ -68,12 +95,19 @@
         clearTimeout(T._idle);
         const done = new Int32Array(T.shared(8), 0, 2);
         let parts = 0;
-        for (let k = 0; k < pool.length; k++) {
-            const job = jobOf(k, pool[k].memo);
-            if (job == null) continue;
-            pool[k].worker.postMessage({ file, task, job, shared, done });
-            parts++;
+        try {
+            for (let k = 0; k < pool.length; k++) {
+                const job = jobOf(k, pool[k].memo);
+                if (job == null) continue;
+                pool[k].worker.postMessage({ file, task, job, shared, done });
+                parts++;
+            }
+        } catch (e) {
+            if (parts > 0) T.close();
+            else armIdle();
+            throw e;
         }
+        T._activeDone = done;
         return { wait: () => finish(done, parts) };
     };
     /** Runs it and waits: true when every helper finished, false where there are none or one failed. */
@@ -81,14 +115,14 @@
     function finish(done, parts) {
         const until = Date.now() + T.TIMEOUT_MS;
         let ok = true;
-        for (let now = Atomics.load(done, 0); now < parts; now = Atomics.load(done, 0)) {
+        for (let now = Atomics.load(done, 0); now < parts && !Atomics.load(done, 1); now = Atomics.load(done, 0)) {
             if (Date.now() >= until) { ok = false; break; }
             Atomics.wait(done, 0, now, Math.max(1, until - Date.now()));
         }
+        if (T._activeDone === done) T._activeDone = null;
         if (!ok || Atomics.load(done, 1)) { T.why = ok ? 'a helper failed' : 'timed out'; T.close(); return false; }
         T.runs++;
-        T._idle = setTimeout(T.close, T.IDLE_MS);
-        if (T._idle && T._idle.unref) T._idle.unref();
+        armIdle();
         return true;
     }
 

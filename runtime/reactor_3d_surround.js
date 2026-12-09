@@ -476,7 +476,7 @@
         for (const key of ["a", "b"]) {
             const end = ends[key], other = ends[key === "a" ? "b" : "a"];
             if (!end || end.map !== id) continue;
-            const made = { id: "gun-" + key, gun: key, x: end.x, y: end.y, side: end.side, w: end.w || 1, h: end.h || O.WALL_TALL, color: O.COLORS[key],
+            const made = { id: "gun-" + key, gun: key, x: end.x, y: end.y, side: end.side, w: end.w || 1, h: end.h || O.WALL_TALL, color: end.color || O.COLORS[key],
                 to: other ? { map: other.map, x: other.x, y: other.y, z: other.z, side: other.side } : null };
             if (Number.isFinite(end.z)) made.z = end.z;
             list.push(made);

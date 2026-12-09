@@ -2970,6 +2970,7 @@
     async function keepPrepared(Wardrobe, prepared, thumbnail) {
         if (!prepared || prepared.state !== 'prepared') throw new Error('Outfit is not prepared');
         const fs = require('fs'), path = require('path');
+        if (typeof fs.mkdtempSync !== 'function') throw new Error('Saving imported outfits requires the desktop editor.');
         const { outfit, picture: pic, file, projectPath, label } = prepared;
         const stem = label.replace(/[\\/:*?"<>|]+/g, ' ').replace(/^\.+|\.+$/g, '').trim().slice(0, 80) || 'Outfit';
         const top = path.join(projectPath, '3d', 'Outfits');
@@ -3008,6 +3009,7 @@
     function removeProject(Wardrobe, projectPath, key) {
         if (typeof key !== 'string' || !key.startsWith('project:')) throw new Error('Only project outfits can be deleted');
         const fs = require('fs'), path = require('path');
+        if (typeof fs.mkdtempSync !== 'function') throw new Error('Removing project outfits requires the desktop editor.');
         const name = key.slice(8);
         if (!name || name === '.' || name === '..' || /[\\/]/.test(name)) throw new Error('Invalid outfit folder');
         const top = path.resolve(projectPath, '3d', 'Outfits'), dir = path.join(top, name);

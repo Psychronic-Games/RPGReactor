@@ -176,39 +176,66 @@
     }
 
     /**
-     * Helper threads for big pictures (Node and NW.js, from a thread that may wait: the Prop Builder's preview
-     * worker, Node; never a page's own thread, which may not). A picture of 2048 by 1024 or more is painted in bands
-     * of rows, one per helper, into shared memory, and the caller waits for them all. One less than the processor's
-     * threads, at most six; let go after twenty seconds unused. Anything that goes wrong paints on one thread as before.
+     * Helper threads for big pictures (Node and NW.js, via RRHelperThreads, from a thread that may wait: the Prop
+     * Builder's preview worker, Node; never a page's own thread, which may not). A picture of 2048 by 1024 or more is
+     * painted in bands of rows, one per helper, into shared memory, and the caller waits for them all. Anything that
+     * goes wrong (or when RRHelperThreads is unavailable) paints on one thread as before.
      */
-    const Rows = { LEAST: 2048 * 1024, MOST: 6, IDLE_MS: 20000, TIMEOUT_MS: 60000, _pool: undefined, _idle: null, why: '' };
+    let requiredHelpers;
+    function helperThreads() {
+        const globalT = (typeof globalThis !== 'undefined' && globalThis.RRHelperThreads) || root.RRHelperThreads || null;
+        if (globalT) return globalT;
+        if (requiredHelpers === undefined) {
+            requiredHelpers = null;
+            if (typeof require === 'function') {
+                try {
+                    requiredHelpers = require(typeof __dirname !== 'undefined' ? require('path').join(__dirname, '..', 'HelperThreads.js') : '../HelperThreads.js');
+                } catch (_) { requiredHelpers = null; }
+            }
+        }
+        return requiredHelpers;
+    }
+
+    const Rows = {
+        LEAST: 2048 * 1024,
+        _why: '',
+        get _pool() { const T = helperThreads(); return T ? T._pool : undefined; },
+        set _pool(value) {
+            const T = helperThreads();
+            if (!T) return;
+            T._pool = Array.isArray(value) ? value.map(w => (w && w.worker ? w : { worker: w })) : value;
+        },
+        get _idle() { const T = helperThreads(); return T ? T._idle : null; },
+        set _idle(value) { const T = helperThreads(); if (T) T._idle = value; },
+        get why() {
+            if (this._why) return this._why;
+            const T = helperThreads();
+            return T ? T.why : '';
+        },
+        set why(value) { this._why = value; },
+    };
     /**
-     * Memory the helpers share, `bytes` long or more. In NW.js a worker thread has no SharedArrayBuffer constructor
-     * (Chromium keeps it from a context that is not cross-origin isolated) while a WebAssembly memory made shared still
-     * is one: its buffer, in 64 KiB pages. Read with views of the length wanted.
+     * Memory the helpers share, `bytes` long or more. Delegates to RRHelperThreads.shared when available, with the
+     * same SharedArrayBuffer / shared WebAssembly.Memory fallback otherwise.
      */
-    Rows.shared = bytes => (typeof SharedArrayBuffer !== 'undefined' ? new SharedArrayBuffer(bytes)
-        : new WebAssembly.Memory({ initial: Math.ceil(bytes / 65536), maximum: Math.ceil(bytes / 65536), shared: true }).buffer);
+    Rows.shared = bytes => {
+        const T = helperThreads();
+        if (T && typeof T.shared === 'function') return T.shared(bytes);
+        return typeof SharedArrayBuffer !== 'undefined' ? new SharedArrayBuffer(Math.max(8, bytes))
+            : new WebAssembly.Memory({ initial: Math.max(1, Math.ceil(bytes / 65536)), maximum: Math.max(1, Math.ceil(bytes / 65536)), shared: true }).buffer;
+    };
     Rows.pool = function() {
-        if (Rows._pool !== undefined) return Rows._pool;
-        Rows._pool = null;
-        try {
-            if (typeof require !== 'function' || typeof __filename === 'undefined' || typeof Atomics === 'undefined') { Rows.why = 'no ' + (typeof require !== 'function' ? 'require' : typeof __filename === 'undefined' ? '__filename' : 'Atomics'); return null; }
-            // Shared memory, on a thread that may wait (a page's own thread throws).
-            try { Atomics.wait(new Int32Array(Rows.shared(8), 0, 2), 0, 1, 0); } catch (e) { Rows.why = 'may not wait: ' + (e && e.message); return null; }
-            const { Worker } = require('worker_threads'), os = require('os');
-            const n = Math.min(Rows.MOST, (os.availableParallelism ? os.availableParallelism() : os.cpus().length) - 1);
-            if (n < 2) return null;
-            const code = "const { parentPort, workerData } = require('worker_threads'); const Paint = require(workerData.paint);"
-                + "parentPort.on('message', m => { try { Paint.rowTasks[m.task](m.o, m.W, m.H, m.j0, m.j1, ...m.fields.map((b, i) => m.wide[i] ? new Float64Array(b, 0, m.W * m.H) : new Float32Array(b, 0, m.W * m.H))); }"
-                + " catch (e) { Atomics.store(m.done, 1, 1); } Atomics.add(m.done, 0, 1); Atomics.notify(m.done, 0); });";
-            Rows._pool = Array.from({ length: n }, () => { const w = new Worker(code, { eval: true, workerData: { paint: __filename } }); w.unref(); w.on('error', () => Rows.close()); return w; });
-        } catch (e) { Rows._pool = null; Rows.why = 'pool: ' + (e && e.message); }
-        return Rows._pool;
+        const T = helperThreads();
+        if (!T || typeof __filename === 'undefined') {
+            Rows._why = !T ? 'no HelperThreads' : 'no __filename';
+            return null;
+        }
+        Rows._why = '';
+        return T.pool();
     };
     Rows.close = function() {
-        if (Rows._pool) for (const w of Rows._pool) w.terminate().catch(() => {});
-        Rows._pool = undefined;
+        const T = helperThreads();
+        if (T && typeof T.close === 'function') T.close();
     };
     /**
      * Fields of W by H painted by `task` (a rowTasks name) on the helpers, one per entry of `wide` (true: a
@@ -216,30 +243,35 @@
      */
     Rows.run = function(task, o, W, H, wide) {
         if (W * H < Rows.LEAST) return null;
-        const pool = Rows.pool();
-        if (!pool) return null;
-        clearTimeout(Rows._idle);
-        const fields = wide.map(w => Rows.shared(W * H * (w ? 8 : 4))), done = new Int32Array(Rows.shared(8), 0, 2);
-        const band = Math.ceil(H / pool.length);
-        let parts = 0;
-        for (let k = 0; k < pool.length; k++) {
-            const j0 = k * band, j1 = Math.min(H, j0 + band);
-            if (j0 >= j1) break;
-            pool[k].postMessage({ task, o, W, H, j0, j1, fields, wide, done });
-            parts++;
+        const T = helperThreads();
+        if (!T || typeof __filename === 'undefined') {
+            Rows._why = !T ? 'no HelperThreads' : 'no __filename';
+            return null;
         }
-        const until = Date.now() + Rows.TIMEOUT_MS;
-        let ok = true;
-        for (let now = Atomics.load(done, 0); now < parts; now = Atomics.load(done, 0)) {
-            if (Date.now() >= until) { ok = false; break; }
-            Atomics.wait(done, 0, now, Math.max(1, until - Date.now()));
+        Rows._why = '';
+        const count = typeof T.count === 'function' ? T.count() : (T.pool() ? T.pool().length : 0);
+        if (count < 2) return null;
+        try {
+            const fields = wide.map(w => Rows.shared(W * H * (w ? 8 : 4)));
+            const band = Math.ceil(H / count);
+            const ok = T.run(__filename, 'rowBand', k => {
+                const j0 = k * band, j1 = Math.min(H, j0 + band);
+                return j0 < j1 ? { task, o, W, H, j0, j1, wide } : null;
+            }, fields);
+            if (!ok) return null;
+            return fields.map((b, i) => (wide[i] ? new Float64Array(b, 0, W * H) : new Float32Array(b, 0, W * H)));
+        } catch (e) {
+            Rows._why = 'run: ' + (e && e.message);
+            return null;
         }
-        if (!ok || Atomics.load(done, 1)) { Rows.why = ok ? 'a helper failed' : 'timed out'; Rows.close(); return null; }
-        Rows._idle = setTimeout(Rows.close, Rows.IDLE_MS);
-        if (Rows._idle && Rows._idle.unref) Rows._idle.unref();
-        return fields.map((b, i) => (wide[i] ? new Float64Array(b, 0, W * H) : new Float32Array(b, 0, W * H)));
     };
     const rowTasks = { rockyFields, cloudFields };
+    const threadTasks = {
+        rowBand(job, shared) {
+            const views = shared.map((b, i) => (job.wide[i] ? new Float64Array(b, 0, job.W * job.H) : new Float32Array(b, 0, job.W * job.H)));
+            rowTasks[job.task](job.o, job.W, job.H, job.j0, job.j1, ...views);
+        }
+    };
 
     function rocky(o) {
         const W = o.W, H = o.H, g = grid(W, H), N = Kit.noise(o.seed), n3 = N.n3, fbm3 = N.fbm3;
@@ -502,7 +534,7 @@
         return { albedo, normal: normalMap(o.prefix + '-normal.png', heights, W, H, g, 0.25), surface };
     }
 
-    const api = { Rows, rowTasks, rockyFields, dir, grid, quantile, craterList, craterShape, stampCraters, normalMap, rocky, gas, clouds, star, starColor, starTint, starHex, rings, rock };
+    const api = { Rows, rowTasks, threadTasks, rockyFields, dir, grid, quantile, craterList, craterShape, stampCraters, normalMap, rocky, gas, clouds, star, starColor, starTint, starHex, rings, rock };
     root.RRSpacePaint = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

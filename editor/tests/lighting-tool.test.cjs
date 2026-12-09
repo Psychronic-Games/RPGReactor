@@ -390,3 +390,89 @@ test('an undo puts the lights back as they were written and where they stood in 
     MapLights.restore(map, saved);
     assert.deepEqual(Object.keys(map.reactor3d), ['version', 'lights', 'lighting', 'props', 'pieces', 'water']);
 });
+
+/** The lighting manager on a map with one light, its DOM and views stood in for. */
+function lightingStage(extra = {}) {
+    const vm = require('node:vm');
+    const handlers = {};
+    const context = { RRMapLights: MapLights, window: { addEventListener(type, fn) { handlers[type] = fn; }, removeEventListener() {} }, ...extra };
+    const Manager = vm.runInNewContext(read('src/LightingManager.js') + '\nLightingManager;', context);
+    const manager = Object.create(Manager.prototype);
+    const map = { width: 20, height: 15 };
+    MapLights.add(map, { x: 4, y: 5, radius: 3 });
+    Object.assign(manager, { _undo: [], _redo: ['later'], active: true, selectedId: 'light1' });
+    manager.map = () => map;
+    for (const name of ['render', '_sync3D', '_syncPanel', '_syncAmbientControls', '_changed', 'select']) manager[name] = () => {};
+    return { manager, map, handlers };
+}
+
+test('ambient light: one undo step per slider drag, colour pick and preset', () => {
+    const { manager, map } = lightingStage();
+    // The panel's controls, stood in for so their listeners can be fired.
+    const made = [];
+    const element = () => {
+        const el = { listeners: {}, style: {}, value: '', append() {}, appendChild() {}, setAttribute() {},
+            addEventListener(type, fn) { (el.listeners[type] ||= []).push(fn); },
+            fire(type) { for (const fn of el.listeners[type] || []) fn(); } };
+        made.push(el);
+        return el;
+    };
+    let colour;
+    Object.assign(manager, { _k: key => key, _el: element, _row: () => ({}), _trackFill() {},
+        _section: () => ({ body: element(), section: {} }),
+        _colour: (value, onLive, onDone) => (colour = { onLive, onDone }) });
+    manager.ambient = () => MapLights.ambient(map);
+    manager._buildAmbientSection();
+    const level = made.find(el => el.type === 'range');
+    const start = MapLights.snapshot(map);
+
+    for (const value of ['60', '45', '30']) { level.value = value; level.fire('input'); }
+    assert.equal(manager._undo.length, 0, 'not a step per input event');
+    level.fire('change');
+    assert.equal(manager._undo.length, 1, 'one step for the drag');
+    assert.equal(manager._undo[0], start, 'holding the light as it was before the drag');
+    assert.equal(MapLights.ambient(map).ambient, 0.3);
+
+    colour.onLive('#ff0000'); colour.onLive('#00ff00'); colour.onDone('#0000ff');
+    assert.equal(manager._undo.length, 2, 'one step for a colour pick');
+
+    const day = made.find(el => el.listeners.click && el !== level);
+    day.fire('click');
+    assert.equal(manager._undo.length, 3, 'one step for a preset');
+    day.fire('click');
+    assert.equal(manager._undo.length, 3, 'a preset that changes nothing is no step');
+
+    // Undo walks the ambient light back, one gesture at a time.
+    manager.syncHistoryButtons = () => {};
+    manager._end3DDrag = () => {};
+    manager.undo(); manager.undo(); manager.undo();
+    assert.equal(MapLights.snapshot(map), start);
+});
+
+test('a click on a light that only selects it leaves no undo step, in 2D and in 3D', () => {
+    const { manager, map, handlers } = lightingStage();
+    const container = {};
+    const press = { data: { button: 0, getLocalPosition: () => ({ x: 4 * 48, y: 5 * 48 }), originalEvent: {} } };
+    manager.tileSize = () => 48;
+    manager._grabAt = () => ({ id: 'light1', mode: 'move', offsetX: 0, offsetY: 0, anchor: { x: 4, y: 5 } });
+    manager._pointerDown(press, container);
+    assert.equal(manager._undo.length, 1, 'the step is taken at the press');
+    manager._pointerUp();
+    assert.equal(manager._undo.length, 0, 'and dropped when the release finds nothing changed');
+    assert.deepEqual(manager._redo, ['later'], 'Redo keeps what it had');
+
+    manager._pointerDown(press, container);
+    MapLights.moveFixture(map, 'light1', { x: 6, y: 5 });
+    manager._pointerUp();
+    assert.equal(manager._undo.length, 1, 'a drag that moved the light is one step');
+
+    // The 3D view: a press on the light, then a release with no move.
+    const before = manager._undo.length;
+    Object.assign(manager, { placing: null, _pickGizmo3D: () => null, _tileFromClient: () => ({ x: 6, y: 5 }),
+        _lightNear: () => MapLights.get(map, 'light1'), _lightAnchor: () => ({ x: 6, y: 5 }),
+        mapEditor3D: () => ({ groundPointAt: () => ({ x: 6, y: 5 }) }) });
+    manager._pointer3DDown({ button: 0, clientX: 1, clientY: 1, preventDefault() {}, stopImmediatePropagation() {} });
+    assert.equal(manager._undo.length, before + 1);
+    handlers.pointerup();
+    assert.equal(manager._undo.length, before, 'the 3D click is no step either');
+});

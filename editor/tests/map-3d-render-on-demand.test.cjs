@@ -311,7 +311,7 @@ test('every edit counts toward revision and asks both views for a frame', () => 
     assert.ok(h.requests.view3d >= 2, 'feeding the compositor asks for a 3D frame');
     // _changed, undo/redo, the ambient and live slider edits all route through render().
     assert.match(lightingSource, /_changed\(\) \{\s*this\.render\(\);/);
-    assert.match(lightingSource, /_setAmbient\(values\) \{[\s\S]*?this\.render\(\);\s*this\._sync3D\(\);/);
+    assert.match(lightingSource, /_setAmbient\(values, done = false\) \{[\s\S]*?this\.render\(\);\s*this\._sync3D\(\);/);
     assert.match(lightingSource, /_liveUpdate\(patch\) \{[\s\S]*?this\.render\(\);\s*this\._sync3D\(\);/);
     assert.match(lightingSource, /_timeTravel\(from, to\) \{[\s\S]*?this\._changed\(\);/);
 });

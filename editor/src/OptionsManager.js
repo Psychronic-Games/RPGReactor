@@ -236,7 +236,9 @@ class OptionsManager {
             en: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 16"><rect width="24" height="16" fill="#fff"/><path stroke="#b22234" stroke-width="1.23" d="M0 .6h24M0 3.1h24M0 5.5h24M0 8h24M0 10.5h24M0 12.9h24M0 15.4h24"/><rect width="10.5" height="8.6" fill="#3c3b6e"/></svg>',
             ja: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 16"><rect width="24" height="16" fill="#fff"/><circle cx="12" cy="8" r="4.2" fill="#bc002d"/></svg>',
             es: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 16"><rect width="24" height="16" fill="#c60b1e"/><rect y="4" width="24" height="8" fill="#ffc400"/></svg>',
-            'zh-Hant': '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 16"><rect width="24" height="16" fill="#fe0000"/><rect width="10.5" height="8.5" fill="#000095"/><circle cx="5.25" cy="4.25" r="2.1" fill="#fff"/></svg>',
+            // Traditional Chinese: the script's own character on a plain tile, not a flag (Steam review, 2026-12-08:
+            // the Taiwan flag would keep the editor out of China).
+            'zh-Hant': '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 16"><rect width="24" height="16" fill="#4a5568"/><text x="12" y="12.4" font-size="11.5" text-anchor="middle" fill="#fff" font-weight="bold" font-family="sans-serif">繁</text></svg>',
             'zh-Hans': '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 16"><rect width="24" height="16" fill="#de2910"/><polygon points="5,2 5.7,4.2 8,4.2 6.1,5.5 6.8,7.7 5,6.4 3.2,7.7 3.9,5.5 2,4.2 4.3,4.2" fill="#ffde00"/></svg>',
             ru: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 16"><rect width="24" height="16" fill="#fff"/><rect y="5.33" width="24" height="5.34" fill="#0039a6"/><rect y="10.67" width="24" height="5.33" fill="#d52b1e"/></svg>',
             pt: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 16"><rect width="9.6" height="16" fill="#006600"/><rect x="9.6" width="14.4" height="16" fill="#ff0000"/><circle cx="9.6" cy="8" r="3" fill="#ffcc00"/></svg>',

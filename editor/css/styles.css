@@ -416,6 +416,12 @@
             gap: 8px;
         }
 
+        /* An odd link out spans the row rather than sitting alone in half of it. */
+        .welcome-links > a:last-child:nth-child(odd),
+        .rr-about-link-grid > a:last-child:nth-child(odd) {
+            grid-column: 1 / -1;
+        }
+
         .welcome-links a {
             display: flex;
             align-items: center;
@@ -2256,6 +2262,35 @@
             grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr));
         }
 
+        /* A record's ticks on one line under its fields (Can't be sold, 3D Model and its model): not each on a
+         * row of its own, nor under one field where it made that field's column taller than its row. */
+        .db-form > .db-row-options {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px 22px;
+            min-height: 28px;
+        }
+        .db-form > .db-row-options:not(:has(*)) { display: none; }
+        .db-row-options > .db-option,
+        .db-row-options > .rr-3d-binding-row > label {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            margin: 0;
+            font-size: 12px;
+            color: var(--color-text);
+            cursor: pointer;
+            white-space: nowrap;
+        }
+        .db-row-options input[type="checkbox"] { margin: 0; }
+        .db-row-options > * { min-height: 26px; }
+        .db-row-options > .rr-3d-binding-row { gap: 8px; align-items: center; margin-bottom: 0; }
+        /* Four short fields (Items: type, price, scope, occasion) two by two, never three and one left alone. */
+        .db-general-grid .db-row-cols:has([data-field="price"]):has(> .db-col:nth-child(4):last-child) {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+
         /* Keep each label+field pair together when the row wraps. */
         .db-row-inline .db-inline-group {
             display: flex;
@@ -2753,7 +2788,8 @@
             background-color: var(--color-bg-deep);
         }
 
-        .database-field-value:read-only {
+        /* (A button matches :read-only too: pickers drawn as fields keep the editable look, below.) */
+        .database-field-value:read-only:not(button) {
             background-color: var(--color-bg-menubar);
             color: var(--color-text-muted);
         }
@@ -2791,18 +2827,31 @@
         }
         .database-skill-invocation .db-form { row-gap: 8px; }
 
-        /* Animation-picker triggers are <button>s styled as fields; buttons
-           also match :read-only, so restore the editable-field look. */
-        button.database-field-value.db-anim-picker {
+        /* Pickers drawn as fields (an animation, a sound) are <button>s; a button
+           also matches :read-only, which greyed them as if they could not be
+           changed. They look like the editable fields beside them, and grey
+           only when switched off. */
+        button.database-field-value {
             background-color: var(--color-bg-panel);
             color: var(--color-text-strong);
             text-align: left;
             cursor: pointer;
-            width: 100%;
             overflow: hidden;
             text-overflow: ellipsis;
             white-space: nowrap;
         }
+        button.database-field-value:hover:not(:disabled) { border-color: var(--color-accent-bright); }
+        button.database-field-value:disabled {
+            background-color: var(--color-bg-menubar);
+            color: var(--color-text-muted);
+            cursor: default;
+        }
+        button.database-field-value.db-anim-picker { width: 100%; }
+        .rr-grapple-sound, .rr-opening-gun-sound { min-width: 160px; max-width: 260px; }
+        .rr-opening-gun-colors { gap: 14px; }
+        .rr-opening-gun-color { display: flex; align-items: center; gap: 6px; color: var(--color-text-muted); font-size: 12px; font-weight: 600; }
+        .rr-opening-gun-color input[type="color"] { width: 44px; height: 24px; padding: 0 2px; border: 1px solid var(--color-border-input); border-radius: 3px; background: var(--color-bg-panel); cursor: pointer; }
+        .rr-opening-gun-color input[type="color"]:disabled { opacity: 0.45; cursor: default; }
 
         /* Textareas (description, note, profile) — constrain to vertical-only
            resize and box-sizing so they stay inside the parent card. The

@@ -6,11 +6,11 @@
 
 Each area keeps its latest check.
 
-- **Release:** [0.99.8.2](https://github.com/Psychronic-Games/RPGReactor/releases/tag/v0.99.8.2) is Latest source (2026-12-03). Native binaries: [release checklist](RELEASE-CHECKLIST.md).
-- **Runtime:** **0.99.8.4**, revision **20261208.1**, NW.js **0.120.0** (`nwjs-win`, `nwjs-linux` and, since 2026-11-29, `nwjs-mac`), PixiJS **8.22.0**, Three.js **0.187.0**; synced into all 17 bundled projects (2026-12-06).
+- **Release:** [0.99.8.3](https://github.com/Psychronic-Games/RPGReactor/releases/tag/v0.99.8.3) is Latest source (2026-12-07 UTC). Native binaries: [release checklist](RELEASE-CHECKLIST.md).
+- **Runtime:** **0.99.8.4**, revision **20261209.3**, NW.js **0.120.0** (`nwjs-win`, `nwjs-linux` and, since 2026-11-29, `nwjs-mac`), PixiJS **8.22.0**, Three.js **0.187.0**; synced into all 18 bundled projects, the Demo among them (2026-12-09).
 - **Legacy imports** (2026-10-29): timer/event logic, BMP/XYZ art, RTP discovery, nested assets and repeat imports refined; source gaps are reported. [Audit and limits](IMPORTING-LEGACY-PROJECTS.md#reliability-audit).
-- **Node suites, local** (2026-12-02, before the 0.99.8.2 cut): the whole suite, 10,479 passed, 12 skipped, none failed.
-- **Node suites, CI** (2026-12-03): main green on [run 47017617891](https://github.com/Psychronic-Games/RPGReactor/actions/runs/47017617891), the commit 0.99.8.2 was cut from.
+- **Node suites, local** (2026-12-06, before the 0.99.8.3 cut): the whole suite, 10,899 passed, 12 skipped, none failed.
+- **Node suites, CI** (2026-12-07): main green on [run 47726148556](https://github.com/Psychronic-Games/RPGReactor/actions/runs/47726148556), the commit 0.99.8.3 was cut from.
 - **Editor performance** (2026-10-19): inactive previews pause; thumbnails/skin builds are faster; steady lights/cameras skip repeat work. Streaming grass merges 388→55 times, with identical final geometry. 160 focused tests and native game/map/Forge checks pass. Generic matrix caching was not a consistent win and is removed. Shaders/large jobs/traversal remain; weak-PC/two-monitor checks await owner. [Measurements](PERFORMANCE.md).
 - **CI** (`.github/workflows/ci.yml`, on every push): clean checkout, audit and the eight Node shards. The GUI smokes are a separate workflow started by hand before a release (`gui-smokes.yml`, since 2026-11-21): on GitHub's runners they hung at random. Main's own run is the proof.
 - **Web build:** with Don't bundle unused files ticked, a game deploy of the Demo is 887 files and 271 MB (1,160 and 450 MB shipped whole); played on its first map under NW.js with the playtest record on, 148 assets loaded and none missing (2026-10-26). `release-editor.cjs --target web --pack-web true` packs the project into archives. Forge web authoring now passes packed/trimmed export checks; [details](CHARACTER-BUILDER.md#web-editor).

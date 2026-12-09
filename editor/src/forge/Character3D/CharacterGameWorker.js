@@ -140,12 +140,15 @@ importScripts('../../database/ModelRigger.js', '../../database/ModelAutoRig.js',
     }
 
     const forge = scope.onmessage;
+    let pending = Promise.resolve();
     scope.onmessage = event => {
         const message = event.data;
         if (message.type === 'tabs') { scope.postMessage({ id: message.id, value: Controls.tabs(message.rules) }); ready().catch(() => null); return; }
         if (message.type === 'warm') { ready().then(() => scope.postMessage({ id: message.id, value: true }), error => scope.postMessage({ id: message.id, error: String(error && error.message || error) })); return; }
         if (message.type !== 'build') { forge(event); return; }
-        build(message).then(({ value, transfer }) => scope.postMessage({ id: message.id, value }, transfer),
-            error => scope.postMessage({ id: message.id, error: String(error && error.message || error) }));
+        pending = pending.then(() => build(message).then(
+            ({ value, transfer }) => scope.postMessage({ id: message.id, value }, transfer),
+            error => scope.postMessage({ id: message.id, error: String(error && error.message || error) })
+        ));
     };
 })(self);

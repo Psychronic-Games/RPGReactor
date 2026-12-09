@@ -5095,8 +5095,15 @@ class Database3DEditor {
         if (!this._transformWork) return;
         // The three keys the game reads: the work also carries the surface and look its reader hands back.
         const { offset, rotate, scale } = this._transformWork;
+        const before = this.rawTransform;
         this.rawTransform = JSON.parse(JSON.stringify({ offset, rotate, scale }));
-        this.saveRules();
+        try {
+            this.saveRules();
+        } catch (error) {
+            // Not written: the old value stays the saved one, so the change still shows as unsaved.
+            this.rawTransform = before;
+            throw error;
+        }
         if (!quiet) this.renderEditCard();
         this._refreshUnsaved();
     }
@@ -9370,36 +9377,55 @@ class Database3DEditor {
      */
     static withRiderSeats(block, list, hardpoints) {
         const plain = value => !!value && typeof value === 'object' && !Array.isArray(value);
+        const round3 = value => Math.round(value * 1000) / 1000;
         const out = plain(block) ? JSON.parse(JSON.stringify(block)) : {};
         const before = Array.isArray(out.seats) ? out.seats : [];
+        const beforeSeats = before.map(seat => {
+            if (!plain(seat)) return seat;
+            const copy = JSON.parse(JSON.stringify(seat));
+            for (const key of Database3DEditor.RIDER_POINTS) {
+                if (plain(copy[key]) && Array.isArray(copy[key].at) && copy[key].at.length === 3 && copy[key].at.every(Number.isFinite)) copy[key].at = copy[key].at.map(round3);
+            }
+            return copy;
+        });
         out.seats = (list || []).map(entry => {
             const from = entry && Number.isInteger(entry.from) ? before[entry.from] : null;
             const seat = plain(from) ? JSON.parse(JSON.stringify(from)) : {};
             for (const key of Database3DEditor.RIDER_POINTS) {
                 const at = entry && entry.markers && entry.markers[key];
                 if (!Array.isArray(at) || at.length !== 3 || !at.every(Number.isFinite)) continue;
-                seat[key] = Object.assign({}, plain(seat[key]) ? seat[key] : {}, { at: at.map(value => Math.round(value * 1000) / 1000) });
+                seat[key] = Object.assign({}, plain(seat[key]) ? seat[key] : {}, { at: at.map(round3) });
             }
             return seat;
         });
+        const hadGuessedSeats = Array.isArray(out.guessed) && out.guessed.includes('seats');
         if (Array.isArray(out.guessed)) {
             out.guessed = out.guessed.filter(name => name !== 'seats');
             if (!out.guessed.length) delete out.guessed;
         }
+        if (hadGuessedSeats || JSON.stringify(out.seats) !== JSON.stringify(beforeSeats)) out.seatsEdited = true;
         // Hardpoints, when given: `hardpoints` alone is written (the day's `guns` it replaces goes), each entry keeping
         // the other keys of the one it came from; none leaves no key.
         if (Array.isArray(hardpoints)) {
+            const beforeHardpoints = (Array.isArray(out.hardpoints) ? out.hardpoints : []).map(entry => {
+                if (!plain(entry)) return entry;
+                const copy = JSON.parse(JSON.stringify(entry));
+                if (Array.isArray(copy.at) && copy.at.length === 3 && copy.at.every(Number.isFinite)) copy.at = copy.at.map(round3);
+                return copy;
+            });
+            const hadGuns = Array.isArray(out.guns) && out.guns.length > 0;
             const source = { hardpoints: Array.isArray(out.hardpoints) ? out.hardpoints : [], guns: Array.isArray(out.guns) ? out.guns : [] };
             const written = hardpoints.filter(point => point && Array.isArray(point.at) && point.at.length === 3 && point.at.every(Number.isFinite)).map(point => {
                 const from = point.from && source[point.from.key] ? source[point.from.key][point.from.index] : null;
                 const entry = plain(from) ? JSON.parse(JSON.stringify(from)) : {};
                 delete entry.slot;
                 const result = Number.isInteger(point.slot) && point.slot >= 0 ? { slot: point.slot } : {};
-                return Object.assign(result, entry, { at: point.at.map(value => Math.round(value * 1000) / 1000) });
+                return Object.assign(result, entry, { at: point.at.map(round3) });
             });
             delete out.guns;
             if (written.length) out.hardpoints = written;
             else delete out.hardpoints;
+            if (hadGuns || JSON.stringify(written) !== JSON.stringify(beforeHardpoints)) out.hardpointsEdited = true;
         }
         return out;
     }

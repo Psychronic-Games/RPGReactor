@@ -383,7 +383,7 @@
         name: 'Aurora',
         category: 'Energy',
         continuous: true,
-        prewarm: 150,
+        prewarm: (p) => p.life,
         textures: ['streak', 'spark', 'noise', 'glow_soft'],
         params: [
             { key: 'color',    label: 'Curtain Color', type: 'color', default: '#52ffb8' },
@@ -403,6 +403,7 @@
             const bindAlways = { translationBindType: 2, rotationBindType: 2, scalingBindType: 2 };
             const W = p.width * 0.5;
             const D = p.life;
+            const lifeScale = D / 150;   // 1.0 at default life = 150
 
             // SIGNATURE: undulating light curtains — tall shimmering
             // panels that breathe and drift, main color banded with the
@@ -418,11 +419,11 @@
                     const spacing = 2 * W / p.curtains;
                     const x = -W + (i + 0.5) * spacing + xShift;
                     const h = (4.6 + ((i * 53) % 5) * 0.7) * hMul;
-                    const cycle = 60 + ((i * 37) % 50);
+                    const cycle = Math.max(12, Math.round((60 + ((i * 37) % 50)) * lifeScale));
                     kids.push(B.makeNode(RR_EfkFormat.NODE_TYPE.SPRITE, {
                         commonValues: { ...bindAlways, maxGeneration: 99999, life: rf(cycle),
-                                        generationTime: rf(Math.round(cycle / 2)),
-                                        generationTimeOffset: rf((i * 13) % 40) },
+                                        generationTime: rf(Math.max(1, Math.round(cycle / 2))),
+                                        generationTimeOffset: rf(Math.round(((i * 13) % 40) * lifeScale)) },
                         translation: {
                             type: 1, refEqP: rf(-1), refEqV: rf(-1), refEqA: rf(-1),
                             location: rv3(v3(x - 0.3, 1.4, zBase - 0.2), v3(x + 0.3, 2.1, zBase + 0.2)),
@@ -440,9 +441,9 @@
                     }));
                     // shimmer striation riding each panel
                     kids.push(B.makeNode(RR_EfkFormat.NODE_TYPE.SPRITE, {
-                        commonValues: { ...bindAlways, maxGeneration: 99999, life: rf(Math.round(cycle * 0.7)),
-                                        generationTime: rf(Math.round(cycle * 0.35)),
-                                        generationTimeOffset: rf((i * 23) % 30) },
+                        commonValues: { ...bindAlways, maxGeneration: 99999, life: rf(Math.max(8, Math.round(cycle * 0.7))),
+                                        generationTime: rf(Math.max(1, Math.round(cycle * 0.35))),
+                                        generationTimeOffset: rf(Math.round(((i * 23) % 30) * lifeScale)) },
                         translation: { type: 0, refEq: -1, position: v3(x, 1.75, zBase + 0.1) },
                         scaling: { type: 4, start: rf(spacing * 0.5), end: rf(spacing * 0.9), params: [0, 0, 1] },
                         rendererCommon: {
@@ -470,7 +471,8 @@
             }));
             if (p.stars > 0) {
                 kids.push(B.makeNode(RR_EfkFormat.NODE_TYPE.SPRITE, {
-                    commonValues: { ...bindAlways, maxGeneration: 99999, life: rf(20, 45),
+                    commonValues: { ...bindAlways, maxGeneration: 99999,
+                                    life: rf(Math.max(6, Math.round(20 * lifeScale)), Math.max(12, Math.round(45 * lifeScale))),
                                     generationTime: rf(Math.max(1, 60 / p.stars)) },
                     generationLocation: { type: 0, location: rv3(v3(-W * 1.2, 0.5, -2), v3(W * 1.2, 4.5, -1)) },
                     scaling: { type: 4, start: rf(0.12, 0.3), end: rf(0.05), params: [0, 0, 1] },

@@ -675,6 +675,10 @@ class MapEditor {
         // right-click does: Shift+click then stamps that corner verbatim. A
         // sampled *area* is a different gesture and is handled below.
         if (start.x === current.x && start.y === current.y
+            && this.selectPickedRegion(start.x, start.y)) {
+            return;
+        }
+        if (start.x === current.x && start.y === current.y
             && this.selectPickedAutotile(start.x, start.y)) {
             return;
         }
@@ -706,6 +710,21 @@ class MapEditor {
     pasteTileClipboard() {
         if (!MapEditor.tileClipboard || !this.tilemapManager?.currentMap) return false;
         this.activateMapStamp(JSON.parse(JSON.stringify(MapEditor.tileClipboard)));
+        return true;
+    }
+
+    /**
+     * On the Regions tab a right-click picks the region under the cell to paint
+     * with, as a right-click elsewhere picks the tile (it picked a tile and left
+     * the palette's tab A under the Regions tab). Region 0, a cell with none,
+     * is the region eraser. An area dragged is still a stamp of every layer.
+     */
+    selectPickedRegion(x, y) {
+        const map = this.tilemapManager.currentMap;
+        if (!map || this.tilesetPaletteViewer?.currentLayer !== 'R' || !this.regionManager?.selectRegion) return false;
+        const layerSize = map.width * map.height;
+        const regionId = Number(map.data[5 * layerSize + y * map.width + x]) || 0;
+        this.regionManager.selectRegion(Math.max(0, Math.min(255, regionId)));
         return true;
     }
 
@@ -1617,30 +1636,32 @@ class MapEditor {
                 return;
             }
             if (!this.isDrawing) return;
-
-            const pos = event.data.getLocalPosition(container);
-            const tileX = Math.floor(pos.x / this.tilemapManager.TILE_WIDTH);
-            const tileY = Math.floor(pos.y / this.tilemapManager.TILE_HEIGHT);
-
-            this.preserveAutotileShape = Boolean(event.data.originalEvent.shiftKey) &&
-                this.canPreserveAutotileShape();
-            this.circleFromCenter = Boolean(event.data.originalEvent.altKey);
-
-            if (this.currentTool === 'rectangle') {
-                this.paintRectangle(this.drawStart, { x: tileX, y: tileY });
-            } else if (this.currentTool === 'circle') {
-                this.paintCircle(this.drawStart, { x: tileX, y: tileY });
-            }
-
+            finishShape(event);
             this.resetDrawingState(true);
         });
 
-        _rrOn('pointerupoutside', () => {
+        // A rectangle or ellipse ends where it was released, held to the map: one released past
+        // the map's edge reaches the edge (it drew nothing before), as a drag-pick does.
+        const finishShape = (event) => {
+            if (this.currentTool !== 'rectangle' && this.currentTool !== 'circle') return;
+            if (!this.drawStart || !this.tilemapManager.currentMap) return;
+            const tile = mapTileFromEvent(event, true);
+            const original = event.data?.originalEvent || {};
+            this.preserveAutotileShape = Boolean(original.shiftKey) && this.canPreserveAutotileShape();
+            this.circleFromCenter = Boolean(original.altKey);
+            if (this.currentTool === 'rectangle') this.paintRectangle(this.drawStart, { x: tile.x, y: tile.y });
+            else this.paintCircle(this.drawStart, { x: tile.x, y: tile.y });
+        };
+
+        _rrOn('pointerupoutside', (event) => {
             if (this.mapSampleDrag) {
                 this.finishMapSampling();
                 return;
             }
             if (!this.isDrawing) return;
+            // Only the button that drew (the left): a right or middle release outside is no shape's end.
+            const button = event?.data?.originalEvent?.button;
+            if (event?.data && (button === undefined || button === 0)) finishShape(event);
             this.resetDrawingState(true);
         });
 

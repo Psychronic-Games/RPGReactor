@@ -123,7 +123,10 @@
     function sidecar(result) {
         const out = { transform: { offset: origin(result) } };
         if (result.sidecarExtra) Object.assign(out, result.sidecarExtra);
-        if (result.clips.length) out.animations = result.clips.map(c => ({ type: 'clip', trigger: 'always', name: c.name, clip: c.name, part: '' }));
+        if (result.clips && result.clips.length) {
+            const clipAnims = result.clips.map(c => ({ type: 'clip', trigger: 'always', name: c.name, clip: c.name, part: '' }));
+            out.animations = Array.isArray(out.animations) ? out.animations.concat(clipAnims) : clipAnims;
+        }
         return out;
     }
 

@@ -593,7 +593,11 @@ class DistEditorManager {
                 }
             });
 
+            // A cancelled build's worker still reports (its exit comes after the cancel and may end the next build): only this build's own count.
+            const worker = this.worker;
+            const current = () => this.worker === worker;
             this.worker.on('message', (msg) => {
+                if (!current()) return;
                 if (msg.type === 'log') {
                     this.log(this.workerText(msg.phrase, msg.message), msg.color || 'var(--color-text)');
                 } else if (msg.type === 'progress') {
@@ -610,6 +614,7 @@ class DistEditorManager {
             });
 
             this.worker.on('error', (err) => {
+                if (!current()) return;
                 this.log('', 'var(--color-text)');
                 this.log('========================================', 'var(--color-danger-bright)');
                 this.log(tt('Worker error:'), 'var(--color-danger-bright)');
@@ -619,6 +624,7 @@ class DistEditorManager {
             });
 
             this.worker.on('exit', (code) => {
+                if (!current()) return;
                 if (code !== 0 && this.isBuilding) {
                     this.log(`${tt('Worker exited with code')} ${code}`, 'var(--color-danger-bright)');
                 }

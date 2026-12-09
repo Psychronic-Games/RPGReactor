@@ -52,7 +52,7 @@ Jolt Eagle and Max Triton rigged in the Demo. A rigged model with no idle of its
 
 ## The decisions
 
-Each as a scene, with what I would do.
+Held by the owner (2026-12-06): none is needed before launch; item 8 is declined (builds stay where they are). Each as a scene, with what I would do.
 
 1. **The project open on two machines.** You leave the editor open on the desktop and open the same Dropbox project on the laptop. The laptop takes the lock without a word, and both editors save over each other: a map added on one drops out of the map list on the other's next save. **I would** have the lock say which machine holds it, and ask "This project is open on DESKTOP. Open it anyway?" before taking it.
 2. **No autosave or backups in the editor.** The editor crashes after an hour's work since the last Ctrl+S: all of it is gone. A saved mistake (a map deleted, a Change Maximum) cannot be taken back. **I would** keep a recovery copy every few minutes in a separate folder, offered at the next open, and keep the last five saves of each file. And mark the window title when anything is unsaved.

@@ -60,3 +60,43 @@ test('a cancelled build\'s late exit does not end the build started after it', a
     assert.equal(manager.isBuilding, true, 'the new build is still running');
     assert.equal(manager.worker, workers[1]);
 });
+
+// Deploy Editor had the same fault (listed 2026-11-06): its old worker's exit ended the build started after the cancel.
+test('Deploy Editor: a cancelled build\'s late exit does not end the build started after it', async () => {
+    const editorSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'DistEditorManager.js'), 'utf8');
+    const elements = new Map();
+    const element = id => {
+        if (!elements.has(id)) elements.set(id, { id, value: id === 'dist-output-path' ? '/out' : id === 'dist-nw-version-policy' ? 'same' : '', checked: false, style: {}, appendChild() {}, scrollTop: 0, scrollHeight: 0, innerHTML: '', textContent: '' });
+        return elements.get(id);
+    };
+    const workers = [];
+    class Worker {
+        constructor() { this.handlers = {}; this.terminated = false; workers.push(this); }
+        on(type, fn) { this.handlers[type] = fn; return this; }
+        terminate() { this.terminated = true; }
+    }
+    const context = {
+        console, __dirname: '/app', process: { versions: { nw: '0.120.0' }, execPath: '/nw', cwd: () => '/app', env: {} },
+        localStorage: { getItem: () => null, setItem() {} },
+        require: name => name === 'worker_threads' ? { Worker } : name === 'fs' ? { existsSync: () => true } : require(name),
+        document: { getElementById: element, createElement: () => element('x' + Math.random()) },
+        window: {}
+    };
+    vm.createContext(context);
+    vm.runInContext(editorSource + '\n;globalThis.DistEditorManager = DistEditorManager;', context);
+    const manager = Object.create(context.DistEditorManager.prototype);
+    Object.assign(manager, { isBuilding: false, worker: null, downloadProgressRows: new Map(),
+        modal: { querySelector: selector => ({ value: selector.includes('package-type') ? 'platform' : 'full' }) } });
+    element('dist-platform-linux').checked = true;
+    await manager.startBuild();
+    const old = workers[0];
+    manager.cancelBuild();
+    assert.equal(old.terminated, true);
+    await manager.startBuild();
+    assert.equal(workers.length, 2);
+    old.handlers.exit(1);
+    assert.equal(manager.isBuilding, true, 'the new build is still running');
+    assert.equal(manager.worker, workers[1]);
+    workers[1].handlers.exit(0);
+    assert.equal(manager.isBuilding, false, 'its own exit ends it');
+});

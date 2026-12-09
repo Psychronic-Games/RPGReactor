@@ -42,7 +42,7 @@ test('the controls are the Forge\'s own: everything it adds, the game gains', ()
     assert.deepEqual(shapes, Targets.SLIDERS.map(slider => slider.key).sort(), 'every Forge slider, once');
     assert.equal(tabs.hair.find(control => control.path === 'hair.style').options.length, Hair.STYLES.length);
     assert.equal(tabs.outfit[0].options.length, Wardrobe.PRESETS.length);
-    assert.equal(tabs.species[0].options.length, Species.SPECIES.length);
+    assert.equal(tabs.species[0].options.length, Species.SPECIES.filter(s => s.id !== 'slimefolk').length);
     for (const file of ['../runtime/reactor_character_creator.js', 'src/database/DatabaseCharacterCreationEditor.js']) {
         assert.equal(/longWavy|sidePart|torsoLength|tshirt/.test(read(file)), false, `${file} lists none of the Forge's catalog`);
     }

@@ -152,7 +152,7 @@ test('right-drag selects a stamp without touching undo, then left-click places i
         const pointer = (button, x, y) => ({
             data: {
                 button,
-                originalEvent: { shiftKey: false, preventDefault() {} },
+                originalEvent: { button, shiftKey: false, preventDefault() {} },
                 getLocalPosition: () => ({ x: x * 48 + 4, y: y * 48 + 4 })
             },
             stopPropagation() {}
@@ -169,6 +169,24 @@ test('right-drag selects a stamp without touching undo, then left-click places i
         container.handlers.get('pointerup')(pointer(0, 2, 1));
         assert.equal(editor.undoStack.length, 1);
         assert.ok(updates.length > 0);
+
+        // A rectangle or ellipse released past the map's edge reaches the edge (it drew nothing before).
+        const shapes = [];
+        editor.paintRectangle = (start, end) => shapes.push(['rectangle', start, end]);
+        editor.paintCircle = (start, end) => shapes.push(['circle', start, end]);
+        for (const [tool, release] of [['rectangle', 'pointerupoutside'], ['circle', 'pointerupoutside'], ['rectangle', 'pointerup']]) {
+            editor.currentTool = tool;
+            editor.isDrawing = true;
+            editor.drawStart = { x: 1, y: 1 };
+            container.handlers.get(release)(pointer(0, 9, -3));
+            assert.deepEqual(shapes.pop(), [tool, { x: 1, y: 1 }, { x: 3, y: 0 }], `${tool} on ${release}`);
+            assert.equal(editor.isDrawing, false);
+        }
+        editor.currentTool = 'rectangle';
+        editor.isDrawing = true;
+        editor.drawStart = { x: 1, y: 1 };
+        container.handlers.get('pointerupoutside')(pointer(2, 9, 9));
+        assert.equal(shapes.length, 0, 'a right button released outside is no shape\'s end');
     } finally {
         global.PIXI = previousPixi;
     }
@@ -214,4 +232,25 @@ test('deselecting an event takes its highlight with it', () => {
     const body = select.slice(0, select.indexOf('\n    }'));
     assert.match(body, /this\.selectedTileX = null;/);
     assert.match(body, /this\.selectedTileY = null;/);
+});
+
+test('a right-click on the Regions tab picks the region under the cell', () => {
+    const map = makeMap(3, 2, (layer, x, y) => layer === 5 ? (x === 2 && y === 1 ? 17 : 0) : 2048);
+    const editor = makeDataEditor(map);
+    const picked = [];
+    editor.regionManager = { selectRegion: id => picked.push(id) };
+    editor.tilesetPaletteViewer = { currentLayer: 'R' };
+    let autotile = 0;
+    editor.selectPickedAutotile = () => { autotile++; return true; };
+    editor.clearPreview = () => {};
+    editor.mapSampleDrag = { start: { x: 2, y: 1 }, current: { x: 2, y: 1 } };
+    editor.finishMapSampling();
+    editor.mapSampleDrag = { start: { x: 0, y: 0 }, current: { x: 0, y: 0 } };
+    editor.finishMapSampling();
+    assert.deepEqual(picked, [17, 0], 'the region there, and 0 (the eraser) where there is none');
+    assert.equal(autotile, 0, 'no tile is picked behind the Regions tab');
+    editor.tilesetPaletteViewer.currentLayer = 'A';
+    editor.mapSampleDrag = { start: { x: 2, y: 1 }, current: { x: 2, y: 1 } };
+    editor.finishMapSampling();
+    assert.equal(autotile, 1, 'on a tile tab the tile is picked as before');
 });

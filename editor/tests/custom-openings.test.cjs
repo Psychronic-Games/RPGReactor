@@ -205,13 +205,20 @@ test('Beyond the Border keeps the custom openings, and a save writes the other e
 
 test('the Database\'s Opening Gun section reads and writes a record\'s gun; the panel and the Demo have theirs', () => {
     const S = require(path.join(root, 'editor', 'src', 'database', 'OpeningGunSection.js'));
+    const read = rel => fs.readFileSync(path.join(root, rel), 'utf8');
     assert.equal(S.read({}), null);
     assert.deepEqual(S.read({ rrOpeningGun: true }), { range: 40 });
     const record = { id: 1 };
     assert.deepEqual(S.write(record, { range: 500, fireAnimation: 124, fire: { name: 'beam', volume: 300 } }), { range: 99, fire: { name: 'beam', volume: 100, pitch: 100, pan: 0 }, fireAnimation: 124 });
     assert.deepEqual(S.write(record, { fireAnimation: null }), { range: 99, fire: { name: 'beam', volume: 100, pitch: 100, pan: 0 } });
     assert.equal(S.write(record, null, false), null); assert.equal('rrOpeningGun' in record, false);
-    const read = rel => fs.readFileSync(path.join(root, rel), 'utf8');
+    // The size and the glow of its openings (owner, 2026-12-08: "there's no specs for the size of the opening").
+    assert.deepEqual(S.read({ rrOpeningGun: { width: 30, height: 0.2, colorA: '#ABCDEF', colorB: 'red' } }), { range: 40, width: 16, height: 1, colorA: '#abcdef' });
+    assert.deepEqual(S.read({ rrOpeningGun: { width: 2.6, height: 4.25 } }), { range: 40, width: 3, height: 4.25 });
+    const target = read('runtime/reactor_objects_map.js');
+    assert.match(target, /const from = \(at, size\) => Math\.max\(0, Math\.min\(size - wide, at - Math\.floor\(\(wide - 1\) \/ 2\)\)\);/, 'centred on the tile met, held to the map');
+    assert.match(target, /side, w: wide, h: tall \}\);/);
+    assert.match(read('runtime/reactor_3d_surround.js'), /color: end\.color \|\| O\.COLORS\[key\]/);
     assert.match(read('editor/index.html'), /<script src="src\/database\/OpeningGunSection\.js"><\/script>/);
     assert.match(read('editor/src/database/DatabaseArmorEditor.js'), /window\.RROpeningGun\?\.createSection\(\{ kind: 'armor', record: armor/);
     assert.match(read('editor/src/database/DatabaseWeaponEditor.js'), /window\.RROpeningGun\?\.createSection\(\{ kind: 'weapon', record: weapon/);

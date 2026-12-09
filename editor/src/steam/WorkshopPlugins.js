@@ -48,9 +48,10 @@
 
     /** A plain file (no link, no folder) of at most `max` bytes: its stat, else null. */
     function plain(file, max) {
+        const io = fs();
         let stat;
-        try { stat = fs().lstatSync(file); } catch (_) { return null; }
-        return stat.isFile() && !stat.isSymbolicLink() && stat.size <= max ? stat : null;
+        try { stat = typeof io.lstatSync === 'function' ? io.lstatSync(file) : io.statSync(file); } catch (_) { return null; }
+        return stat.isFile() && !(typeof stat.isSymbolicLink === 'function' && stat.isSymbolicLink()) && stat.size <= max ? stat : null;
     }
 
     /** What a plugin's header says: { description, author, targets, parameters (each @param at its @default) }. */

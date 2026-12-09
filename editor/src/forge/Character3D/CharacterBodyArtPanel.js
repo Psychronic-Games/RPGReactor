@@ -153,8 +153,10 @@
         if (art.eye.side !== 'none') html += this._select('bodyArt.eye.style', 'Eye style', A.EYE_STYLES) + this._select('bodyArt.eye.cyber', 'Finish', A.CYBER_STYLES.map(s => [s.id, s.label])) + this._color('bodyArt.eye.glow', 'Glow color', ['#38e6ff', '#ff3d3d', '#7cff6a', '#ffb23a'], true);
         html += this._select('bodyArt.face.studs', 'Implant studs', A.FACE_STUDS) + this._select('bodyArt.face.plate', 'Implant plate', A.FACE_PLATES);
         if (art.face.studs !== 'none' || art.face.plate !== 'none') html += this._select('bodyArt.face.side', 'Side', A.SIDES) + this._select('bodyArt.face.style', 'Finish', A.CYBER_STYLES.map(s => [s.id, s.label])) + this._color('bodyArt.face.glow', 'Glow color', ['#38e6ff', '#ff3df0', '#ff9a3a'], true);
-        // The cyber variants of the species features, here as well as in Body.
-        html += `<div class="rr-c3d-subhead">${this._t('Cyber tail, wings, horns and ears')}</div>` + ['tail', 'wings', 'horns', 'ears'].map(key => this._bodyFeature(key)).join('');
+        // The cyber variants of the species features, here as well as in Body (no extra tail on Merfolk or Centaur).
+        const noTail = this.recipe.species === 'merfolk' || this.recipe.species === 'centaur';
+        const cyberKeys = noTail ? ['wings', 'horns', 'ears'] : ['tail', 'wings', 'horns', 'ears'];
+        html += `<div class="rr-c3d-subhead">${this._t(noTail ? 'Cyber wings, horns and ears' : 'Cyber tail, wings, horns and ears')}</div>` + cyberKeys.map(key => this._bodyFeature(key)).join('');
         return html;
     };
 

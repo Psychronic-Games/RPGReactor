@@ -1,0 +1,19 @@
+--- napi-sys-2.4.0/src/functions.rs	2006-07-23 18:21:28.000000000 -0700
++++ napi-sys-2.4.0/src/functions.rs	2026-12-08 16:57:34.157596430 -0800
+@@ -782,8 +782,15 @@
+ 
+ #[cfg(any(windows, feature = "dyn-symbols"))]
+ pub(super) unsafe fn load_all() -> Result<libloading::Library, libloading::Error> {
++  // NW.js keeps Node in node.dll, not in the executable: when the executable has no Node-API, take node.dll's.
+   #[cfg(windows)]
+-  let host = libloading::os::windows::Library::this()?.into();
++  let host: libloading::Library = {
++    let this = libloading::os::windows::Library::this()?;
++    let has = this.get::<unsafe extern "C" fn()>(b"napi_create_function\0").is_ok();
++    if has { this.into() } else {
++      match libloading::os::windows::Library::open_already_loaded("node.dll") { Ok(node) => node.into(), Err(_) => this.into() }
++    }
++  };
+ 
+   #[cfg(unix)]
+   let host = libloading::os::unix::Library::this().into();

@@ -467,6 +467,8 @@ class ProjectController {
         if (scope === 'project') {
             const eventEditor = this.eventManager?.eventEditor;
             if (eventEditor?.closeForMapChange && !await eventEditor.closeForMapChange({ ask: true })) return false;
+            const forge = typeof window !== 'undefined' ? window.reactor?.forgeManager : null;
+            if (forge?._holdsWork?.() && !await forge._confirmDiscard()) return false;
         }
         if (!this.hasUnsavedChanges(scope)) return true;
 
@@ -4681,7 +4683,12 @@ class ProjectController {
             delete newMapData.id;
             delete newMapData.name;
             delete newMapData.reactor3d;
-            if (payload.tileset) newMapData.tilesetId = await this.importCopiedTileset(payload.tileset);
+            // Within the project it was copied from, the map keeps its own tileset while that is still there: a tileset
+            // edited since the copy matched nothing by content and was imported again as a duplicate.
+            const sameProject = !!payload.sourceProjectPath && !!targetProject.path
+                && require('path').resolve(payload.sourceProjectPath) === require('path').resolve(targetProject.path);
+            if (sameProject && newMapData.tilesetId && this.databaseManager.getTileset(newMapData.tilesetId)) { /* kept */ }
+            else if (payload.tileset) newMapData.tilesetId = await this.importCopiedTileset(payload.tileset);
             else if (!this.databaseManager.getTileset(newMapData.tilesetId)) newMapData.tilesetId = this.databaseManager.getTilesets()[0]?.id || 1;
             if (this.currentProject !== targetProject) return;
 

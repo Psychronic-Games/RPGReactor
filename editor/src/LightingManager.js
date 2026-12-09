@@ -181,13 +181,35 @@ class LightingManager {
     //-------------------------------------------------------------------------
     // Undo
 
-    pushUndo() {
+    pushUndo(snapshot = null) {
         const map = this.map();
         if (!map || typeof RRMapLights === 'undefined') return;
-        this._undo.push(RRMapLights.snapshot(map));
+        // Any other step ends an ambient gesture: its starting state would be out of date.
+        this._ambientBefore = null;
+        this._undo.push(snapshot || RRMapLights.snapshot(map));
         if (this._undo.length > 100) this._undo.shift();
         this._redo = [];
         this.syncHistoryButtons();
+    }
+
+    /** Before a press that may change a light: its undo step, and what _dropIdleUndo needs to take it back. */
+    _holdUndo() {
+        const redo = this._redo;
+        this.pushUndo();
+        return this._undo.length ? { entry: this._undo[this._undo.length - 1], depth: this._undo.length, redo } : null;
+    }
+
+    /** On release: a step held by a press that changed nothing (a click that only selected) comes off again. */
+    _dropIdleUndo(hold) {
+        const map = this.map();
+        if (!hold || !map || typeof RRMapLights === 'undefined') return false;
+        // An undo during the drag already took the step.
+        if (this._undo.length !== hold.depth || this._undo[hold.depth - 1] !== hold.entry) return false;
+        if (hold.entry !== RRMapLights.snapshot(map)) return false;
+        this._undo.pop();
+        this._redo = hold.redo;
+        this.syncHistoryButtons();
+        return true;
     }
 
     // Ctrl+Z / Ctrl+Y and the toolbar's Undo and Redo reach these through UIManager while the tool is up.
@@ -215,6 +237,7 @@ class LightingManager {
         // A drag in progress ends here, or it would keep moving the restored light.
         this.drag = null;
         this._end3DDrag();
+        this._ambientBefore = null;
         // A rename also rewrote the map's event commands that named the light: the step carries the pair of ids,
         // and going back (or forward again) rewrites them the other way.
         const renamed = this._renamedIn(from[from.length - 1]);
@@ -899,8 +922,7 @@ class LightingManager {
         if (!this.placing) {
             const hold = this._pickGizmo3D(event.clientX, event.clientY);
             if (hold) {
-                this.pushUndo();
-                this._start3DDrag({ gizmo: hold });
+                this._start3DDrag({ gizmo: hold, undo: this._holdUndo() });
                 event.preventDefault();
                 event.stopImmediatePropagation();
                 return;
@@ -924,9 +946,9 @@ class LightingManager {
             return;
         }
         if (hit.id !== this.selectedId) this.select(hit.id);
-        this.pushUndo();
+        const undo = this._holdUndo();
         const anchor = this._lightAnchor(hit) || at;
-        this._start3DDrag({ id: hit.id, offsetX: at.x - anchor.x, offsetY: at.y - anchor.y });
+        this._start3DDrag({ id: hit.id, offsetX: at.x - anchor.x, offsetY: at.y - anchor.y, undo });
         event.preventDefault();
         event.stopImmediatePropagation();
     }
@@ -934,7 +956,8 @@ class LightingManager {
     _start3DDrag(state) {
         this._drag3d = state;
         this._on3DMove = e => this._pointer3DMove(e);
-        this._on3DUp = () => this._end3DDrag();
+        // Only a release drops a step that changed nothing; an undo mid-drag ends the drag through _end3DDrag alone.
+        this._on3DUp = () => { this._dropIdleUndo(this._drag3d?.undo); this._end3DDrag(); };
         window.addEventListener('pointermove', this._on3DMove, true);
         window.addEventListener('pointerup', this._on3DUp, true);
     }
@@ -1136,7 +1159,7 @@ class LightingManager {
             return;
         }
         if (grab.id !== this.selectedId) this.select(grab.id);
-        this.pushUndo();
+        grab.undo = this._holdUndo();
         this.drag = grab;
         container.cursor = 'grabbing';
     }
@@ -1264,6 +1287,7 @@ class LightingManager {
 
     _pointerUp() {
         if (!this.drag) return;
+        this._dropIdleUndo(this.drag.undo);
         this.drag = null;
         const container = this.tilemapManager?.container;
         if (container) container.cursor = 'default';
@@ -1947,11 +1971,13 @@ class LightingManager {
             this._setAmbient({ ambient: Number(level.value) / 100 });
         };
         level.addEventListener('input', applyLevel);
+        // The drag's end (or a key's step) closes its one undo step.
+        level.addEventListener('change', () => this._setAmbient({ ambient: Number(level.value) / 100 }, true));
         box.appendChild(this._row(this._k('lit.brightness'), levelWrap));
 
         const colour = this._colour(ambient.ambientColour,
             hex => this._setAmbient({ ambientColour: hex }),
-            hex => this._setAmbient({ ambientColour: hex }));
+            hex => this._setAmbient({ ambientColour: hex }, true));
         box.appendChild(this._row(this._k('lit.color'), colour));
 
         const presets = this._el('div');
@@ -1966,7 +1992,7 @@ class LightingManager {
             button.type = 'button';
             button.style.cssText = 'padding:3px 8px;font-size:11px;';
             button.addEventListener('click', () => {
-                this._setAmbient(values);
+                this._setAmbient(values, true);
             });
             presets.appendChild(button);
         }
@@ -1975,10 +2001,21 @@ class LightingManager {
         return card.section;
     }
 
-    _setAmbient(values) {
+    /**
+     * Ambient light, live or at a gesture's end (`done`). The state before the gesture's first change is kept and
+     * becomes one undo step when it ends with something changed: one step per slider drag, colour pick or preset.
+     */
+    _setAmbient(values, done = false) {
         const map = this.map();
         if (!map || typeof RRMapLights === 'undefined') return;
+        // (Kept with its map: a gesture left open, as by Escape in the colour picker, never carries to another.)
+        if (this._ambientBefore?.map !== map) this._ambientBefore = { map, snapshot: RRMapLights.snapshot(map) };
         RRMapLights.setAmbient(map, values);
+        if (done) {
+            const before = this._ambientBefore.snapshot;
+            this._ambientBefore = null;
+            if (before !== RRMapLights.snapshot(map)) this.pushUndo(before);
+        }
         this._syncAmbientControls();
         this.render();
         this._sync3D();

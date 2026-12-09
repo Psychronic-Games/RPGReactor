@@ -114,8 +114,9 @@
         // How many of a species to each one of the others: whole numbers, 1 unless said.
         const shares = {};
         for (const id of species) { const n = clamp(Math.round(number(s.shares && s.shares[id], 1)), 1, 9); if (n !== 1) shares[id] = n; }
+        const cleanName = String(s.name || '').replace(/[\x00-\x1f\x7f]+/g, '').replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, ' ').trim().replace(/^\.+|\.+$/g, '').trim().slice(0, 40).replace(/\.+$/g, '').trim();
         return {
-            name: String(s.name || '').trim().replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, ' ').slice(0, 40) || DEFAULT.name,
+            name: !cleanName || cleanName === '.' || cleanName === '..' ? DEFAULT.name : cleanName,
             count: clamp(Math.round(number(s.count, DEFAULT.count)), 1, MOST),
             seed: Math.round(number(s.seed, 1)) >>> 0,
             species: species.length ? species : ['human'], shares,
@@ -322,7 +323,7 @@
         const host = options.mount || (builder.root && builder.root.querySelector('.rr-c3d-view'));
         if (!host) return null;
         const old = host.querySelector('.rr-c3d-gen');
-        if (old) { if (!old.dataset.busy && !options.page) old.remove(); return options.page ? old : null; }
+        if (old) { if (!old.dataset.busy && !options.page) { old._dispose?.(); old.remove(); } return options.page ? old : null; }
         // The sprite workspace gives the view back before the group's panel takes it.
         const sprites = host.querySelector('.rr-c3d-spriteview');
         if (sprites && sprites._close) sprites._close(); else host.querySelector('.rr-c3d-export')?.remove();
@@ -775,6 +776,7 @@
                 try { if (faces && made.some(entry => entry.face)) write(faceAt(faces.sheet), await Sheet.toPng(faces)); } catch (error) { console.warn('[RRCharacterGroups] face sheet', error); }
                 // Who is in the group and where each one's pictures are: for the author, and for placing them later.
                 try { if (made.length) write(path.join(groupsDir(builder), state.name + '.json'), JSON.stringify({ builder: 'character3d-group', version: 1, spec: state, members: made.map(({ recipe, ...rest }) => rest) }, null, 2) + '\n'); } catch (error) { console.warn('[RRCharacterGroups] record', error); }
+                try { await root.RPGReactorHost?.flush?.(); } catch (_) {}
                 delete panel.dataset.busy;
                 if (builder.root === rootElement && builder._view === view) {
                     builder.name = before.name; builder.designGroup = before.group; builder._openedDesign = before.opened;
@@ -838,7 +840,7 @@
         try { const old = JSON.parse(fs.readFileSync(path.join(groupsDir(builder), 'last.json'), 'utf8')); return old && !old.builder ? old : null; } catch (error) { return null; }
     }
     function writeSpec(builder, spec) {
-        try { const fs = require('fs'), dir = require('path').join(groupsDir(builder), 'page'); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(require('path').join(dir, 'last.json'), JSON.stringify(spec, null, 2) + '\n'); } catch (error) { /* a project that cannot be written keeps the description for the session */ }
+        try { const fs = require('fs'), dir = require('path').join(groupsDir(builder), 'page'); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(require('path').join(dir, 'last.json'), JSON.stringify(spec, null, 2) + '\n'); root.RPGReactorHost?.flush?.(); } catch (error) { /* a project that cannot be written keeps the description for the session */ }
     }
 
     /**
@@ -848,6 +850,13 @@
     class Tool {
         renderInto(containerEl, projectController) {
             this.detach();
+            const project = projectController && (projectController.getCurrentProject?.() || projectController.currentProject);
+            if (!project) {
+                const t = typeof root.rrT === 'function' ? root.rrT : s => s;
+                const escHtml = root.rrEscapeHtml || (s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
+                containerEl.innerHTML = `<div class="rr-c3d-empty">${escHtml(t('Open a project to use Forge tools.'))}</div>`;
+                return;
+            }
             // A page of its own: the description and the members fill it. A builder stands by out of sight (its view,
             // its workers, its studio) to draw what is made; it is never the page.
             containerEl.innerHTML = `<div class="rr-c3d-genpage"><div class="rr-c3d-genpage-main"><p class="rr-c3d-note rr-c3d-genpage-wait">…</p></div><div class="rr-c3d-genpage-stage" aria-hidden="true"></div></div>`;
@@ -855,7 +864,6 @@
             const builder = this.builder = new root.Character3DBuilder();
             // The description stays with this entry while the Forge is open (and in the project between sessions).
             // It is one project's: another project opened since reads its own.
-            const project = projectController && (projectController.getCurrentProject?.() || projectController.currentProject);
             const projectPath = (project && project.path) || '';
             if (this.specProject !== projectPath) this.spec = null;
             this.specProject = projectPath;
@@ -885,8 +893,19 @@
             const forge = root.reactor && root.reactor.forgeManager;
             if (!forge || !root.Character3DBuilder) return;
             const real = forge.character3dBuilder || (forge.character3dBuilder = new root.Character3DBuilder());
-            if (real.root && real._view && typeof real._selectPreset === 'function') { real.name = member.name; real._openedDesign = null; real._selectPreset(member.recipe); }
-            else Object.assign(real, { recipe: Model().normalize(member.recipe), name: member.name, cache: {}, pose: 'idle', extreme: false, _openedDesign: null });
+            const recipe = Model().normalize(member.recipe);
+            const extreme = !!(typeof root.Character3DBuilder.needsExtreme === 'function' && root.Character3DBuilder.needsExtreme(recipe));
+            if (real.root && real._view && typeof real._selectPreset === 'function') {
+                real.name = member.name; real._openedDesign = null;
+                const input = real.root.querySelector('.rr-c3d-name-input');
+                if (input) input.value = member.name;
+                real._selectPreset(recipe, extreme);
+            } else {
+                Object.assign(real, {
+                    recipe, name: member.name, cache: {}, pose: 'idle', extreme, _openedDesign: null,
+                    _committed: JSON.stringify(recipe), _undo: [], _redo: []
+                });
+            }
             forge.openTool('character-3d-builder');
         }
         detach() {

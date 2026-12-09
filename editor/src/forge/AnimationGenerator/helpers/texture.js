@@ -24,6 +24,29 @@
 // ─── Texture cache (filename → HTMLImageElement | gif object) ──────────────
 const TEXTURE_CACHE = new Map();
 
+/** Clear all cached textures (e.g., on project switch). */
+function clearTextureCache() {
+    TEXTURE_CACHE.clear();
+}
+
+/**
+ * Convert a local filesystem path into a properly encoded file:/// URL,
+ * handling spaces, '#', '?', '%', Windows drive letters, and UNC paths.
+ */
+function _toFileUrl(absPath) {
+    if (typeof absPath !== 'string' || !absPath) return '';
+    if (/^(?:file|data|blob|https?):/i.test(absPath)) return absPath;
+    const normalized = absPath.replace(/\\/g, '/');
+    const isWinDrive = /^[A-Za-z]:\//.test(normalized);
+    const encoded = normalized.split('/').map((seg, idx) => {
+        if (isWinDrive && idx === 0) return seg; // preserve drive letter "C:"
+        return encodeURIComponent(seg);
+    }).join('/');
+    if (isWinDrive) return 'file:///' + encoded;
+    if (normalized.startsWith('//')) return 'file:' + encoded;
+    return 'file://' + (encoded.startsWith('/') ? encoded : '/' + encoded);
+}
+
 /**
  * Internal: parse an animated GIF synchronously from a file path and
  * build per-frame composited canvases (handling disposal types 1/2/3).
@@ -161,6 +184,7 @@ function _loadVideoTexture(absPath, onLoad) {
 
     const onError = (e) => {
         console.error('Video texture load failed:', absPath, e);
+        if (TEXTURE_CACHE.get(absPath) === stub) TEXTURE_CACHE.delete(absPath);
     };
     video.addEventListener('error', onError);
 
@@ -170,6 +194,7 @@ function _loadVideoTexture(absPath, onLoad) {
         const dur = video.duration;
         if (!isFinite(dur) || dur <= 0 || W === 0 || H === 0) {
             console.error('Video metadata invalid:', absPath, { dur, W, H });
+            if (TEXTURE_CACHE.get(absPath) === stub) TEXTURE_CACHE.delete(absPath);
             return;
         }
         const FPS_TARGET = 24;
@@ -217,7 +242,7 @@ function _loadVideoTexture(absPath, onLoad) {
         captureNext();
     }, { once: true });
 
-    video.src = 'file://' + absPath.replace(/\\/g, '/');
+    video.src = _toFileUrl(absPath);
     video.load();
 
     return stub;
@@ -290,8 +315,13 @@ function getTextureImage(absPath, onLoad) {
     }
 
     const img = new Image();
-    img.src = 'file://' + absPath.replace(/\\/g, '/');
-    if (typeof onLoad === 'function') img.addEventListener('load', onLoad);
+    if (typeof img.addEventListener === 'function') {
+        if (typeof onLoad === 'function') img.addEventListener('load', onLoad);
+        img.addEventListener('error', () => {
+            if (TEXTURE_CACHE.get(absPath) === img) TEXTURE_CACHE.delete(absPath);
+        });
+    }
+    img.src = _toFileUrl(absPath);
     TEXTURE_CACHE.set(absPath, img);
     return img;
 }

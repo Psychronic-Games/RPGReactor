@@ -191,7 +191,11 @@
     async function loopAction(builder) {
         const view = builder._view, result = builder._result, M = root.RRPropModel;
         if (M && M.moves(result)) {
-            if (!(builder.motion === 'loop' && view.action)) builder._playLoop(await builder._bake(result));
+            if (!(builder.motion === 'loop' && view.action)) {
+                const loop = await builder._bake(result);
+                if (builder._view !== view) return null;
+                builder._playLoop(loop);
+            }
             return view.action;
         }
         return view.clipAction || null;
@@ -207,42 +211,53 @@
         const cells = plan(d, n), size = grid(d, n);
         const renderer = view.renderer, canvas = renderer.domElement;
         const saved = { ratio: renderer.getPixelRatio(), size: renderer.getSize(new THREE.Vector2()), floor: view.floor.visible, blob: view.blob.visible, wall: view.wall.visible, wall2: view.wall2 ? view.wall2.visible : false, visibility: canvas.style.visibility, clear: renderer.getClearAlpha(), exposure: renderer.toneMappingExposure, motion: builder.motion };
-        // The view's frames stop only once the loop is in hand: a refused bake leaves before the
-        // `finally` below, which is what starts them again.
-        const action = await loopAction(builder);
-        cancelAnimationFrame(view.loop); view.loop = 0;
-        const duration = action ? action.getClip().duration : 0;
-        canvas.style.visibility = 'hidden';
-        renderer.toneMappingExposure = saved.exposure * 1.2;
-        // Seen small on a bright map: a fill from the camera's side and an even ambient over the studio's key, so
-        // a crown's underside and a cloth's far side keep their colour, and a rim from behind; no cast shadows,
-        // which leave them black at this size. The key still shades one side.
-        const e0 = elevation * Math.PI / 180;
-        const fill = new THREE.DirectionalLight(0xfff8f0, 1.5), rim = new THREE.DirectionalLight(0xe8f0ff, 0.8), ambient = new THREE.AmbientLight(0xffffff, 0.7);
-        fill.position.set(0.8, Math.sin(e0) * 3 + 0.6, Math.cos(e0) * 3); rim.position.set(0.6, 2.6, -3);
-        view.scene.add(fill, rim, ambient);
-        saved.shadows = view.key.castShadow;
-        view.key.castShadow = false;
-        view.floor.visible = false; view.blob.visible = false; view.wall.visible = false;
-        if (view.wall2) view.wall2.visible = false;
-        // The prop in the frame it is built and saved in, turned about the middle of its footprint.
-        view.group.rotation.set(0, 0, 0); view.group.position.set(0, 0, 0); view.group.updateMatrixWorld(true);
-        const box = builder._shownBox(result), mid = footprint(result.parts, box.min.y, box.max.y);
-        const posed = c => {
-            const yaw = c.yaw * Math.PI / 180, cos = Math.cos(yaw), sin = Math.sin(yaw);
-            view.group.rotation.set(0, yaw, 0);
-            view.group.position.set(-(mid.x * cos + mid.z * sin), 0, -(-mid.x * sin + mid.z * cos));
-            if (action && duration > 0) { action.paused = false; action.time = c.u * duration; view.mixer.update(0); }
-            view.group.updateMatrixWorld(true);
+        const checkAlive = () => {
+            if (builder._view !== view) {
+                const err = new Error('Export cancelled because the prop builder was closed.');
+                err.code = 'EXPORT_ABORTED';
+                throw err;
+            }
         };
-        const total = cells.length * 2;
-        let done = 0, budget = performance.now();
-        const breathe = async () => {
-            done++;
-            if (performance.now() - budget > 14) { if (progress) progress(done, total); await new Promise(r => setTimeout(r, 0)); budget = performance.now(); }
-        };
+        builder._exporting = true;
+        let fill = null, rim = null, ambient = null, startedRender = false;
         let sheet, h, shrunk = 1;
         try {
+            // The view's frames stop only once the loop is in hand: a refused bake leaves before
+            // the render starts, and the `finally` below resets `_exporting`.
+            const action = await loopAction(builder);
+            checkAlive();
+            startedRender = true;
+            cancelAnimationFrame(view.loop); view.loop = 0;
+            const duration = action ? action.getClip().duration : 0;
+            canvas.style.visibility = 'hidden';
+            renderer.toneMappingExposure = saved.exposure * 1.2;
+            // Seen small on a bright map: a fill from the camera's side and an even ambient over the studio's key, so
+            // a crown's underside and a cloth's far side keep their colour, and a rim from behind; no cast shadows,
+            // which leave them black at this size. The key still shades one side.
+            const e0 = elevation * Math.PI / 180;
+            fill = new THREE.DirectionalLight(0xfff8f0, 1.5); rim = new THREE.DirectionalLight(0xe8f0ff, 0.8); ambient = new THREE.AmbientLight(0xffffff, 0.7);
+            fill.position.set(0.8, Math.sin(e0) * 3 + 0.6, Math.cos(e0) * 3); rim.position.set(0.6, 2.6, -3);
+            view.scene.add(fill, rim, ambient);
+            saved.shadows = view.key.castShadow;
+            view.key.castShadow = false;
+            view.floor.visible = false; view.blob.visible = false; view.wall.visible = false;
+            if (view.wall2) view.wall2.visible = false;
+            // The prop in the frame it is built and saved in, turned about the middle of its footprint.
+            view.group.rotation.set(0, 0, 0); view.group.position.set(0, 0, 0); view.group.updateMatrixWorld(true);
+            const box = builder._shownBox(result), mid = footprint(result.parts, box.min.y, box.max.y);
+            const posed = c => {
+                const yaw = c.yaw * Math.PI / 180, cos = Math.cos(yaw), sin = Math.sin(yaw);
+                view.group.rotation.set(0, yaw, 0);
+                view.group.position.set(-(mid.x * cos + mid.z * sin), 0, -(-mid.x * sin + mid.z * cos));
+                if (action && duration > 0) { action.paused = false; action.time = c.u * duration; view.mixer.update(0); }
+                view.group.updateMatrixWorld(true);
+            };
+            const total = cells.length * 2;
+            let done = 0, budget = performance.now();
+            const breathe = async () => {
+                done++;
+                if (performance.now() - budget > 14) { if (progress) progress(done, total); await new Promise(r => setTimeout(r, 0)); budget = performance.now(); checkAlive(); }
+            };
             const bounds = [];
             for (const c of cells) { posed(c); const b = S.measure(view, elevation); b.kind = 'move'; bounds.push(b); await breathe(); }
             // The width chosen (pixels), else the character sheets' scale: the prop as big beside a character as in the world.
@@ -285,21 +300,24 @@
             if (pixelArt) S.quantize(sheet, 32);
             sheet = { data: sheet, width, height };
         } finally {
-            view.scene.remove(fill, rim, ambient);
-            fill.dispose(); rim.dispose(); ambient.dispose();
-            view.key.castShadow = saved.shadows;
-            renderer.toneMappingExposure = saved.exposure;
-            renderer.setPixelRatio(saved.ratio);
-            renderer.setSize(saved.size.x, saved.size.y, false);
-            renderer.setClearColor(0x000000, saved.clear);
-            view.floor.visible = saved.floor; view.blob.visible = saved.blob; view.wall.visible = saved.wall;
-            if (view.wall2) view.wall2.visible = saved.wall2;
-            // The wind loop was only borrowed: a live cloth goes back to running.
-            if (saved.motion !== 'loop' && view.action && root.RRPropModel && root.RRPropModel.moves(result)) { view.action.stop(); view.action = null; }
-            builder._pose(result);
-            canvas.style.visibility = saved.visibility;
-            builder._tick();
-            builder._draw();
+            builder._exporting = false;
+            if (fill) { view.scene.remove(fill, rim, ambient); fill.dispose(); rim.dispose(); ambient.dispose(); }
+            if (startedRender && builder._view === view) {
+                view.key.castShadow = saved.shadows;
+                renderer.toneMappingExposure = saved.exposure;
+                renderer.setPixelRatio(saved.ratio);
+                renderer.setSize(saved.size.x, saved.size.y, false);
+                renderer.setClearColor(0x000000, saved.clear);
+                view.floor.visible = saved.floor; view.blob.visible = saved.blob; view.wall.visible = saved.wall;
+                if (view.wall2) view.wall2.visible = saved.wall2;
+                // The wind loop was only borrowed: a live cloth goes back to running.
+                if (saved.motion !== 'loop' && view.action && root.RRPropModel && root.RRPropModel.moves(result)) { view.action.stop(); view.action = null; }
+                builder._pose(result);
+                canvas.style.visibility = saved.visibility;
+                if (typeof view.resizeToHost === 'function') view.resizeToHost();
+                builder._tick();
+                builder._draw();
+            }
         }
         return { data: sheet.data, width: sheet.width, height: sheet.height, frameWidth: w, frameHeight: h, shrunk };
     }
@@ -432,9 +450,11 @@
         try {
             const sheet = await render(builder, state, (done, total) => { bar.firstElementChild.style.width = Math.round(done / total * 100) + '%'; });
             const png = await S.toPng(sheet);
+            if (!panel.isConnected || !builder._view) return;
             const atomic = root.RRWriteFileAtomicSync || ((io, target, data) => io.writeFileSync(target, data));
             fs.mkdirSync(path.dirname(file), { recursive: true });
             atomic(fs, file, png);
+            await root.RPGReactorHost?.flush?.();
             const seconds = ((performance.now() - started) / 1000).toFixed(1);
             status.textContent = t('Saved img/{folder}/{file} ({s} s).', { folder: 'characters', file: path.basename(file), s: seconds })
                 + ' ' + t('Frames are {w} × {h}.', { w: sheet.frameWidth, h: sheet.frameHeight })
@@ -503,6 +523,7 @@
             if(fs.existsSync(file) && !await root.RRDialog.confirm(t('Replace {file}?',{file:'img/pictures/'+name+'.png'}),{title:t('Export Picture'),ok:t('Replace'),danger:true}))return;
             panel.dataset.busy='1'; go.disabled=true;
             try { const image=renderPicture(builder,state), bytes=Buffer.from(image.dataURL.split(',')[1],'base64'); fs.mkdirSync(path.dirname(file),{recursive:true}); (root.RRWriteFileAtomicSync || ((io,p,b)=>io.writeFileSync(p,b)))(fs,file,bytes);
+                await root.RPGReactorHost?.flush?.();
                 const preview=panel.querySelector('img');preview.src=image.dataURL;preview.hidden=false;status.textContent=t('Saved img/{folder}/{file} ({s} s).',{folder:'pictures',file:name+'.png',s:'0.0'});status.dataset.kind='ok';
             } catch(error) { console.error('[RRPropSpriteSheet] picture',error);status.textContent=t('The picture could not be made.');status.dataset.kind='error'; }
             finally {delete panel.dataset.busy;go.disabled=false;}

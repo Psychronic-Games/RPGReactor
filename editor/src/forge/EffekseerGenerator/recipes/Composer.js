@@ -105,7 +105,7 @@
             const U = RR_EfkRecipeUtil;
             const L = RR_EfkLayers;
             const { rf, v3 } = B;
-            const layers = Array.isArray(p.layers) && p.layers.length ? p.layers : DEFAULT_LAYERS;
+            const layers = Array.isArray(p.layers) ? p.layers : DEFAULT_LAYERS;
 
             const nodes = layers
                 .filter((ly) => LAYER_SCHEMAS[ly.kind])

@@ -326,18 +326,29 @@ class DatabaseAnimationEditor {
     }
 
     /**
-     * How many cells of a sprite animation sheet (5 columns of 192 px cells) are in use: up to
-     * the last one with a visible pixel, at most 100. `alphaAt(x, y, w, h)` answers whether a
-     * region has any visible pixel.
+     * Cell size of a 5-column MV animation sprite sheet: width / 5 when width is
+     * positive and divisible by 5 (960 -> 192, 1280 -> 256, 1920 -> 384,
+     * 2560 -> 512), falling back to 192 otherwise.
      */
-    static usedSheetCells(width, height, alphaAt, cellSize = 192, columns = 5) {
-        const rows = Math.floor(height / cellSize);
+    static sheetCellSize(width) {
+        const w = Number(width);
+        return (w > 0 && w % 5 === 0) ? (w / 5) : 192;
+    }
+
+    /**
+     * How many cells of a sprite animation sheet (5 columns of `sheetCellSize` px cells)
+     * are in use: up to the last one with a visible pixel, at most 100. `alphaAt(x, y, w, h)`
+     * answers whether a region has any visible pixel.
+     */
+    static usedSheetCells(width, height, alphaAt, cellSize = DatabaseAnimationEditor.sheetCellSize(width), columns = 5) {
+        const size = cellSize > 0 ? cellSize : DatabaseAnimationEditor.sheetCellSize(width);
+        const rows = Math.floor(height / size);
         const total = Math.min(100, rows * columns);
         let used = 0;
         for (let pattern = 0; pattern < total; pattern++) {
-            const x = (pattern % columns) * cellSize, y = Math.floor(pattern / columns) * cellSize;
-            if (x + cellSize > width) continue;
-            if (alphaAt(x, y, cellSize, cellSize)) used = pattern + 1;
+            const x = (pattern % columns) * size, y = Math.floor(pattern / columns) * size;
+            if (x + size > width) continue;
+            if (alphaAt(x, y, size, size)) used = pattern + 1;
         }
         return used;
     }
@@ -2810,9 +2821,15 @@ class DatabaseAnimationEditor {
         const ctx = canvas.getContext('2d');
         ctx.imageSmoothingEnabled = false;
 
-        const sourceCellSize = 192; // Size in sprite sheet
-        const displayCellSize = 72; // Compact preview size; source cells remain 192px.
+        const displayCellSize = 72; // Compact preview size; source cells use sheetCellSize (width / 5).
         const cols = 5;
+        const sheetCellSize = (sheet) => DatabaseAnimationEditor.sheetCellSize(sheet ? (sheet.naturalWidth || sheet.width) : 0);
+        const sheetRows = (sheet) => {
+            if (!sheet) return 0;
+            const cs = sheetCellSize(sheet);
+            const h = sheet.naturalHeight || sheet.height || 0;
+            return Math.min(20, Math.floor(h / cs));
+        };
 
         let spriteSheet1 = null;
         let spriteSheet2 = null;
@@ -2872,13 +2889,13 @@ class DatabaseAnimationEditor {
             let cells2 = 0;
 
             if (spriteSheet1) {
-                const rows1 = Math.ceil(spriteSheet1.height / sourceCellSize);
+                const rows1 = sheetRows(spriteSheet1);
                 cells1 = cols * rows1;
                 totalCells += cells1;
             }
 
             if (spriteSheet2) {
-                const rows2 = Math.ceil(spriteSheet2.height / sourceCellSize);
+                const rows2 = sheetRows(spriteSheet2);
                 cells2 = cols * rows2;
                 totalCells += cells2;
             }
@@ -2912,15 +2929,16 @@ class DatabaseAnimationEditor {
             // Draw Animation 1 cells
             if (spriteSheet1) {
                 ctx.filter = hue1 ? `hue-rotate(${hue1}deg)` : 'none';
-                const rows1 = Math.ceil(spriteSheet1.height / sourceCellSize);
+                const cs1 = sheetCellSize(spriteSheet1);
+                const rows1 = sheetRows(spriteSheet1);
                 for (let row = 0; row < rows1; row++) {
                     for (let col = 0; col < cols; col++) {
-                        const srcX = col * sourceCellSize;
-                        const srcY = row * sourceCellSize;
+                        const srcX = col * cs1;
+                        const srcY = row * cs1;
 
                         ctx.drawImage(
                             spriteSheet1,
-                            srcX, srcY, sourceCellSize, sourceCellSize,
+                            srcX, srcY, cs1, cs1,
                             currentX, 0, displayCellSize, displayCellSize
                         );
 
@@ -2942,15 +2960,16 @@ class DatabaseAnimationEditor {
             // Draw Animation 2 cells (continues from where Animation 1 left off)
             if (spriteSheet2) {
                 ctx.filter = hue2 ? `hue-rotate(${hue2}deg)` : 'none';
-                const rows2 = Math.ceil(spriteSheet2.height / sourceCellSize);
+                const cs2 = sheetCellSize(spriteSheet2);
+                const rows2 = sheetRows(spriteSheet2);
                 for (let row = 0; row < rows2; row++) {
                     for (let col = 0; col < cols; col++) {
-                        const srcX = col * sourceCellSize;
-                        const srcY = row * sourceCellSize;
+                        const srcX = col * cs2;
+                        const srcY = row * cs2;
 
                         ctx.drawImage(
                             spriteSheet2,
-                            srcX, srcY, sourceCellSize, sourceCellSize,
+                            srcX, srcY, cs2, cs2,
                             currentX, 0, displayCellSize, displayCellSize
                         );
 
@@ -2994,7 +3013,7 @@ class DatabaseAnimationEditor {
 
                 // Determine if it's from sheet 1 or sheet 2
                 if (spriteSheet1 && spriteSheet2) {
-                    const rows1 = Math.ceil(spriteSheet1.height / sourceCellSize);
+                    const rows1 = sheetRows(spriteSheet1);
                     const cells1 = cols * rows1;
 
                     if (pattern >= cells1) {
@@ -3034,12 +3053,13 @@ class DatabaseAnimationEditor {
                 const sheet = pattern >= 100 ? spriteSheet2 : spriteSheet1;
 
                 if (sheet) {
-                    const srcX = (cellPattern % cols) * sourceCellSize;
-                    const srcY = Math.floor(cellPattern / cols) * sourceCellSize;
+                    const cs = sheetCellSize(sheet);
+                    const srcX = (cellPattern % cols) * cs;
+                    const srcY = Math.floor(cellPattern / cols) * cs;
 
                     previewCtx.drawImage(
                         sheet,
-                        srcX, srcY, sourceCellSize, sourceCellSize,
+                        srcX, srcY, cs, cs,
                         0, 0, displayCellSize, displayCellSize
                     );
                 }
@@ -3329,8 +3349,8 @@ class DatabaseAnimationEditor {
 
                 const cellPattern = pattern % 100;
 
-                // RPG Maker MZ animation sprite sheets are 5 columns × 5 rows (192px cells)
-                const cellSize = 192;
+                // 5-column MV animation sheet (192px for 960px sheets, width / 5 for larger sheets)
+                const cellSize = DatabaseAnimationEditor.sheetCellSize(sheet.naturalWidth || sheet.width);
                 const cols = 5;
                 const srcX = (cellPattern % cols) * cellSize;
                 const srcY = Math.floor(cellPattern / cols) * cellSize;
@@ -3410,7 +3430,7 @@ class DatabaseAnimationEditor {
         const isPixelVisible = (sheet, pattern, mouseX, mouseY, cellX, cellY, scale, rotation, mirror) => {
             if (!sheet) return false;
 
-            const cellSize = 192;
+            const cellSize = DatabaseAnimationEditor.sheetCellSize(sheet.naturalWidth || sheet.width);
             const cols = 5;
             const cellPattern = pattern % 100;
 
@@ -3476,7 +3496,6 @@ class DatabaseAnimationEditor {
             if (!frameData) return -1;
 
             const anchor = editorSelf._previewAnchor(animation, canvas);
-            const cellSize = 192;
 
             let visibleCells = [];
             let boundingBoxCells = [];
@@ -3488,6 +3507,10 @@ class DatabaseAnimationEditor {
                 const [pattern, x, y, scale, rotation, mirror, opacity, blendMode] = frameData[i];
                 if (pattern < 0) continue;
 
+                // Determine which sprite sheet to use
+                const sheet = pattern < 100 ? spriteSheet1 : spriteSheet2;
+                const cellSize = DatabaseAnimationEditor.sheetCellSize(sheet ? (sheet.naturalWidth || sheet.width) : 0);
+
                 const spriteX = anchor.x + x;
                 const spriteY = anchor.y + y;
                 const scaledSize = (cellSize * scale) / 100;
@@ -3495,9 +3518,6 @@ class DatabaseAnimationEditor {
                 // Bounding box check
                 if (mouseX >= spriteX - scaledSize / 2 && mouseX <= spriteX + scaledSize / 2 &&
                     mouseY >= spriteY - scaledSize / 2 && mouseY <= spriteY + scaledSize / 2) {
-
-                    // Determine which sprite sheet to use
-                    const sheet = pattern < 100 ? spriteSheet1 : spriteSheet2;
 
                     // Check if pixel is visible
                     if (isPixelVisible(sheet, pattern, mouseX, mouseY, x, y, scale, rotation, mirror)) {
@@ -4307,7 +4327,64 @@ class DatabaseAnimationEditor {
         return drew;
     }
 
+    /**
+     * Scale, speed, rotation, offset, display type and Align Bottom save into
+     * the record whether or not the Effekseer runtime is ready: they were
+     * wired only once the preview was, so an edit made while it loaded (or
+     * after it never did) was dropped. The preview, once there, hears of each
+     * edit through _effekseerFieldsChanged. Each field is wired once, though
+     * the playback setup runs again on every retry.
+     */
+    _wireEffekseerFields(animation) {
+        const scaleInput = document.getElementById('effekseer-scale');
+        const speedInput = document.getElementById('effekseer-speed');
+        const rotXInput = document.getElementById('effekseer-rotation-x');
+        const rotYInput = document.getElementById('effekseer-rotation-y');
+        const rotZInput = document.getElementById('effekseer-rotation-z');
+        const offsetXInput = document.getElementById('effekseer-offset-x');
+        const offsetYInput = document.getElementById('effekseer-offset-y');
+        const displayTypeSelect = document.getElementById('effekseer-display-type');
+        const alignBottomInput = document.getElementById('effekseer-align-bottom');
+
+        const updateAnimation = () => {
+            const clampInput = (input, fallback, min, max) => {
+                const parsed = parseInt(input?.value, 10);
+                const value = Math.max(min, Math.min(max, Number.isFinite(parsed) ? parsed : fallback));
+                if (input) input.value = String(value);
+                return value;
+            };
+            // Update animation data
+            const speedBefore = animation.speed || 100;
+            animation.scale = clampInput(scaleInput, 100, 1, 1000);
+            animation.speed = clampInput(speedInput, 100, 1, 1000);
+            animation.displayType = displayTypeSelect ? parseInt(displayTypeSelect.value) : (animation.displayType || 0);
+            // A record that never had the key reads as off, and gains it only when ticked.
+            if (alignBottomInput && (alignBottomInput.checked || animation.alignBottom !== undefined)) {
+                animation.alignBottom = alignBottomInput.checked;
+            }
+            animation.rotation = {
+                x: clampInput(rotXInput, 0, -360, 360),
+                y: clampInput(rotYInput, 0, -360, 360),
+                z: clampInput(rotZInput, 0, -360, 360)
+            };
+            animation.offsetX = parseInt(offsetXInput?.value) || 0;
+            animation.offsetY = parseInt(offsetYInput?.value) || 0;
+
+            // Persist to database
+            this.databaseManager?.updateAnimation?.(animation.id, animation);
+            this._effekseerFieldsChanged?.({ speedChanged: animation.speed !== speedBefore });
+            console.debug('Updated Effekseer animation parameters:', animation);
+        };
+
+        for (const input of [scaleInput, speedInput, rotXInput, rotYInput, rotZInput, offsetXInput, offsetYInput, displayTypeSelect, alignBottomInput]) {
+            if (!input || input._rrEffekseerFieldWired) continue;
+            input._rrEffekseerFieldWired = true;
+            input.addEventListener('change', updateAnimation);
+        }
+    }
+
     setupEffekseerAnimationPlayback(animation, expectedGeneration = this._previewSetupGeneration) {
+        this._wireEffekseerFields(animation);
         const canvasContainer = document.getElementById('animation-preview-canvas');
         const playBtn = document.getElementById('animation-play-btn');
         const stopBtn = document.getElementById('animation-stop-btn');
@@ -5187,92 +5264,42 @@ class DatabaseAnimationEditor {
             if (effect.rrHdr) effect.rrHdr.sidecar = sidecar;
         });
 
-        // Store stop function for cleanup when switching animations
-        const editorSelf2 = this;
-        const setupEffekseerControls = () => {
-            const scaleInput = document.getElementById('effekseer-scale');
-            const speedInput = document.getElementById('effekseer-speed');
-            const rotXInput = document.getElementById('effekseer-rotation-x');
-            const rotYInput = document.getElementById('effekseer-rotation-y');
-            const rotZInput = document.getElementById('effekseer-rotation-z');
-            const offsetXInput = document.getElementById('effekseer-offset-x');
-            const offsetYInput = document.getElementById('effekseer-offset-y');
-            const displayTypeSelect = document.getElementById('effekseer-display-type');
-            const alignBottomInput = document.getElementById('effekseer-align-bottom');
+        // The fields save themselves (_wireEffekseerFields); this shows an
+        // edit in the preview.
+        const previewFieldChange = ({ speedChanged }) => {
+            if (speedChanged) lengthStale = true;
+            // A paused effect is shown again at its frame with the new
+            // values, as a scrub back to it would show it; a new speed is
+            // measured first, while no handle plays.
+            if (isPaused) {
+                effekseerContext?._makeContextCurrent?.();
+                if (handle) { handle.stop(); handle = null; }
+                if (lengthStale) measureLength();
+                seekTo(currentFrame, true);
+            } else if (!isPlaying && lengthStale) {
+                measureLength();
+                updateCounter();
+                syncControls();
+            }
 
-            const updateAnimation = () => {
-                const clampInput = (input, fallback, min, max) => {
-                    const parsed = parseInt(input?.value, 10);
-                    const value = Math.max(min, Math.min(max, Number.isFinite(parsed) ? parsed : fallback));
-                    if (input) input.value = String(value);
-                    return value;
-                };
-                // Update animation data
-                const speedBefore = animation.speed || 100;
-                animation.scale = clampInput(scaleInput, 100, 1, 1000);
-                animation.speed = clampInput(speedInput, 100, 1, 1000);
-                if (animation.speed !== speedBefore) lengthStale = true;
-                animation.displayType = displayTypeSelect ? parseInt(displayTypeSelect.value) : (animation.displayType || 0);
-                // A record that never had the key reads as off, and gains it only when ticked.
-                if (alignBottomInput && (alignBottomInput.checked || animation.alignBottom !== undefined)) {
-                    animation.alignBottom = alignBottomInput.checked;
-                }
-                animation.rotation = {
-                    x: clampInput(rotXInput, 0, -360, 360),
-                    y: clampInput(rotYInput, 0, -360, 360),
-                    z: clampInput(rotZInput, 0, -360, 360)
-                };
-                animation.offsetX = parseInt(offsetXInput?.value) || 0;
-                animation.offsetY = parseInt(offsetYInput?.value) || 0;
+            // Update live effect if playing
+            if (handle && isPlaying && !isPaused) {
+                const scale = animation.scale / 100;
+                const speed = animation.speed / 100;
+                const rx = (animation.rotation.x * Math.PI) / 180;
+                const ry = (animation.rotation.y * Math.PI) / 180;
+                const rz = (animation.rotation.z * Math.PI) / 180;
 
-                // Persist to database
-                if (editorSelf2.databaseManager && editorSelf2.databaseManager.updateAnimation) {
-                    editorSelf2.databaseManager.updateAnimation(animation.id, animation);
-                }
-
-                // A paused effect is shown again at its frame with the new
-                // values, as a scrub back to it would show it; a new speed is
-                // measured first, while no handle plays.
-                if (isPaused) {
-                    effekseerContext?._makeContextCurrent?.();
-                    if (handle) { handle.stop(); handle = null; }
-                    if (lengthStale) measureLength();
-                    seekTo(currentFrame, true);
-                } else if (!isPlaying && lengthStale) {
-                    measureLength();
-                    updateCounter();
-                    syncControls();
-                }
-
-                // Update live effect if playing
-                if (handle && isPlaying && !isPaused) {
-                    const scale = animation.scale / 100;
-                    const speed = animation.speed / 100;
-                    const rx = (animation.rotation.x * Math.PI) / 180;
-                    const ry = (animation.rotation.y * Math.PI) / 180;
-                    const rz = (animation.rotation.z * Math.PI) / 180;
-
-                    // The offsets reach the next frame through drawEffect's viewport.
-                    handle.setRotation(rx, ry, rz);
-                    handle.setScale(scale, scale, scale);
-                    handle.setSpeed(speed);
-                }
-
-                console.debug('Updated Effekseer animation parameters:', animation);
-            };
-
-            scaleInput?.addEventListener('change', updateAnimation);
-            speedInput?.addEventListener('change', updateAnimation);
-            rotXInput?.addEventListener('change', updateAnimation);
-            rotYInput?.addEventListener('change', updateAnimation);
-            rotZInput?.addEventListener('change', updateAnimation);
-            offsetXInput?.addEventListener('change', updateAnimation);
-            offsetYInput?.addEventListener('change', updateAnimation);
-            displayTypeSelect?.addEventListener('change', updateAnimation);
-            alignBottomInput?.addEventListener('change', updateAnimation);
+                // The offsets reach the next frame through drawEffect's viewport.
+                handle.setRotation(rx, ry, rz);
+                handle.setScale(scale, scale, scale);
+                handle.setSpeed(speed);
+            }
         };
-
-        setupEffekseerControls();
+        this._effekseerFieldsChanged = previewFieldChange;
+        this._registerDetailCleanup(() => {
+            if (this._effekseerFieldsChanged === previewFieldChange) this._effekseerFieldsChanged = null;
+        });
 
         // Set up 3D rotation sphere control
         const setupRotationSphere = () => {

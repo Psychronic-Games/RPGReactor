@@ -44,18 +44,28 @@
             + parts.map(([id, label]) => `<label><input type="checkbox" data-part="${esc(id)}"${chosen.has(id) ? ' checked' : ''}> ${esc(t(label))}</label>`).join('');
     }
 
+    const activeBindings = new Set();
+    function pruneDisconnected() {
+        for (const entry of activeBindings) {
+            if (entry.el.isConnected === false) entry.dispose();
+        }
+    }
+
     function bind(el, onChange) {
-        if (!el || el._bound) return;
+        pruneDisconnected();
+        if (!el) return null;
+        if (el._bound) return el._dispose || null;
         el._bound = true;
         const toggle = el.querySelector('.rr-random-parts-toggle'), menu = el.querySelector('.rr-random-parts-menu');
+        const doc = el.ownerDocument;
         const close = () => { menu.hidden = true; toggle.setAttribute('aria-expanded', 'false'); };
-        toggle.addEventListener('click', event => {
+        const onToggleClick = event => {
             event.stopPropagation();
             menu.hidden = !menu.hidden;
             toggle.setAttribute('aria-expanded', String(!menu.hidden));
-        });
-        menu.addEventListener('click', event => event.stopPropagation());
-        menu.addEventListener('change', event => {
+        };
+        const onMenuClick = event => event.stopPropagation();
+        const onMenuChange = event => {
             const box = event.target.closest('input[data-part]');
             if (!box) return;
             const parts = el._parts || [], chosen = new Set(el._chosen || []);
@@ -63,9 +73,44 @@
             else if (box.checked) chosen.add(box.dataset.part); else chosen.delete(box.dataset.part);
             render(el, parts, chosen, el._t || (x => x));
             onChange(chosen);
-        });
-        el.ownerDocument.addEventListener('click', close);
-        el.ownerDocument.addEventListener('keydown', event => { if (event.key === 'Escape') close(); });
+        };
+        let entry = null;
+        const dispose = () => {
+            if (!el._bound) return;
+            el._bound = false;
+            el._dispose = null;
+            if (entry) activeBindings.delete(entry);
+            toggle.removeEventListener('click', onToggleClick);
+            menu.removeEventListener('click', onMenuClick);
+            menu.removeEventListener('change', onMenuChange);
+            if (doc) {
+                doc.removeEventListener('click', onDocClick);
+                doc.removeEventListener('keydown', onDocKeydown, true);
+            }
+        };
+        const onDocClick = () => {
+            if (el.isConnected === false) { dispose(); return; }
+            close();
+        };
+        const onDocKeydown = event => {
+            if (el.isConnected === false) { dispose(); return; }
+            if (event.key === 'Escape' && !menu.hidden) {
+                event.preventDefault();
+                event.stopPropagation();
+                close();
+            }
+        };
+        toggle.addEventListener('click', onToggleClick);
+        menu.addEventListener('click', onMenuClick);
+        menu.addEventListener('change', onMenuChange);
+        if (doc) {
+            doc.addEventListener('click', onDocClick);
+            doc.addEventListener('keydown', onDocKeydown, true);
+        }
+        entry = { el, dispose };
+        activeBindings.add(entry);
+        el._dispose = dispose;
+        return dispose;
     }
 
     function load(key, parts) {

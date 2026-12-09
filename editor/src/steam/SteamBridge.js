@@ -21,11 +21,25 @@
         return e.RR_STEAM === '1' || String(e.SteamAppId || '') === String(APP_ID) || String(e.SteamGameId || '') === String(APP_ID);
     }
 
+    /**
+     * On Windows, whether the addon is the build that finds Node-API in NW.js's node.dll (build-scripts/steamworks-nw).
+     * The npm build ends the whole process as it loads, past any catch, so it is never required.
+     */
+    function loadsInNw() {
+        if (typeof process === 'undefined' || process.platform !== 'win32') return true;
+        try {
+            const fs = require('fs'), path = require('path');
+            const file = path.join(path.dirname(require.resolve('steamworks.js')), 'dist', 'win64', 'steamworksjs.win32-x64-msvc.node');
+            return fs.readFileSync(file).includes('node.dll');
+        } catch (_) { return false; }
+    }
+
     function init() {
         if (tried) return client;
         tried = true;
         if (typeof require !== 'function' || typeof nw === 'undefined') { why = 'not-desktop'; return null; }
         if (!launchedBySteam()) { why = 'not-steam'; return null; }
+        if (!loadsInNw()) { why = 'init-failed'; console.warn('[Steam] the Windows addon is the npm build, which stops NW.js; see build-scripts/steamworks-nw'); return null; }
         try {
             client = require('steamworks.js').init(APP_ID);
             why = '';

@@ -768,9 +768,17 @@ class ModelPropsManager {
         const current = this.model ? Object.assign({}, this.model, {
             size: this.fields.size, yaw: this.fields.yaw, pitch: this.fields.pitch, roll: this.fields.roll
         }) : null;
+        const initialSize = current ? current.size : 2;
         picker.show(current, spec => {
             if (!spec || !spec.name) return;
-            this.fields.size = spec.size > 0 ? spec.size : this.fields.size;
+            const sameModel = !!(this.model && this.model.name === spec.name && this.model.file === spec.file);
+            const projectPath = this.project()?.path;
+            const spanSize = ModelPropsManager.modelDefaultPlaceSize(projectPath, spec.name);
+            const prevSpanSize = this.model ? ModelPropsManager.modelDefaultPlaceSize(projectPath, this.model.name) : null;
+            const userChangedSize = spec.size > 0 && Math.abs(spec.size - initialSize) > 1e-6;
+            if (!sameModel && !userChangedSize && spanSize != null) this.fields.size = spanSize;
+            else if (!sameModel && !userChangedSize && prevSpanSize != null) this.fields.size = 2;
+            else this.fields.size = spec.size > 0 ? spec.size : this.fields.size;
             this.fields.yaw = Number(spec.yaw) || 0;
             this.fields.pitch = Number(spec.pitch) || 0;
             this.fields.roll = Number(spec.roll) || 0;
@@ -839,6 +847,20 @@ class ModelPropsManager {
             return names;
         } catch (error) {
             return [];
+        }
+    }
+
+    /** Default placement size declared by a model's sidecar (e.g. `span.placeSize`), or null when absent/invalid. */
+    static modelDefaultPlaceSize(projectPath, modelName) {
+        if (!projectPath || !modelName || typeof require !== 'function') return null;
+        const fs = require('fs');
+        const path = require('path');
+        try {
+            const parsed = JSON.parse(fs.readFileSync(path.join(projectPath, '3d', ...String(modelName).split('/'), 'model.json'), 'utf8'));
+            const placeSize = parsed?.span?.placeSize;
+            return typeof placeSize === 'number' && Number.isFinite(placeSize) && placeSize > 0 ? placeSize : null;
+        } catch (error) {
+            return null;
         }
     }
 
@@ -963,7 +985,8 @@ class ModelPropsManager {
             this.fields.animations = [];
             this.fields.effects = [];
             // Its size and turn too: a tree sized 2.8 and turned 45 degrees does not hand them to the next model.
-            Object.assign(this.fields, { size: 2, scale: 1, stretch: [1, 1, 1], direction: 2, z: 0, yaw: 0, pitch: 0, roll: 0 });
+            const defaultSize = ModelPropsManager.modelDefaultPlaceSize(this.project()?.path, model && model.name) ?? 2;
+            Object.assign(this.fields, { size: defaultSize, scale: 1, stretch: [1, 1, 1], direction: 2, z: 0, yaw: 0, pitch: 0, roll: 0 });
         }
         this.render();
         this._syncPanel();

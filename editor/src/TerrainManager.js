@@ -1681,6 +1681,9 @@ class TerrainManager {
         if (this._groundStroke) return point ? this.groundDab(point, false) : false;
         if (this._foliageStroke) return point ? this.foliageDab(point, false) : false;
         if (!this._stroke || !point) return false;
+        // Flatten's Line and Rectangle are laid again from the start on every move (their own quarter-tile check):
+        // the brush's spacing would leave the shape short of where the pointer let go.
+        if (this._stroke.shape) { this._stroke.pointer = { x: point.x, y: point.y }; return this.dab(point); }
         const last = this._stroke.last;
         const spacing = Math.max(0.35, this.radius * 0.25);
         if (last && Math.hypot(point.x - last.x, point.y - last.y) < spacing) return false;
@@ -1708,6 +1711,9 @@ class TerrainManager {
     endStroke() {
         if (this._groundStroke) { this.endGround(); return; }
         if (this._foliageStroke) { this.endFoliage(); return; }
+        // A Line or Rectangle ends where the pointer last was, even a step too small to have laid it again.
+        const shape = this._stroke && this._stroke.shape, pointer = this._stroke && this._stroke.pointer, last = this._stroke && this._stroke.last;
+        if (shape && pointer && (!last || last.x !== pointer.x || last.y !== pointer.y)) { this._stroke.last = null; this.flattenShapeAt(pointer); }
         if (this._stroke && !this._stroke.moved) this.undoStack.pop();
         else if (this._stroke) {
             // A sheet the stroke reached is laid again even when its outline held: its depth is the ground's.
@@ -1723,10 +1729,12 @@ class TerrainManager {
 
     // Ctrl+Z / Ctrl+Y and the toolbar's Undo and Redo reach these through the editor's one undo shortcut (UIManager) while the tool is up.
     // A stroke still being drawn closes first: it is the step undone. So does anything still gathering (a water look too).
-    undo() { this._settleGathered(); if (this._stroke || this._foliageStroke || this._groundStroke) this.endStroke(); this._swap(this.undoStack, this.redoStack); }
-    redo() { this._settleGathered(); if (this._stroke || this._foliageStroke || this._groundStroke) this.endStroke(); this._swap(this.redoStack, this.undoStack); }
-    canUndo() { return this.undoStack.length > 0; }
-    canRedo() { return this.redoStack.length > 0; }
+    // A curved road being clicked out is drawn from the ground as it was before it, again on every move: Ctrl+Z takes
+    // off its last point (as Backspace does), and Ctrl+Y waits, since a step undone under it would be painted back over.
+    undo() { if (this._pathCurve) { this.undoPathPoint(); return; } this._settleGathered(); if (this._stroke || this._foliageStroke || this._groundStroke) this.endStroke(); this._swap(this.undoStack, this.redoStack); }
+    redo() { if (this._pathCurve) return; this._settleGathered(); if (this._stroke || this._foliageStroke || this._groundStroke) this.endStroke(); this._swap(this.redoStack, this.undoStack); }
+    canUndo() { return this.undoStack.length > 0 || this.pathPending(); }
+    canRedo() { return this.redoStack.length > 0 && !this._pathCurve; }
     syncHistoryButtons() {
         const ui = window.reactor?.uiManager;
         if (this.active && ui?.updateUndoRedoButtons) ui.updateUndoRedoButtons(this.canUndo(), this.canRedo());

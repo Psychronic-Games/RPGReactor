@@ -273,14 +273,12 @@
                         <section class="welcome-card welcome-community">
                             <h2 data-i18n="about.linksTitle">Psychronic Links</h2>
                             <div class="welcome-links">
-                                <a class="external-link" href="https://psychronic.itch.io" target="_blank" rel="noreferrer" data-i18n="about.itch">Itch.io - Plugins And Tools</a>
                                 <a class="external-link" href="https://store.steampowered.com/developer/psychronic" target="_blank" rel="noreferrer" data-i18n="about.steam">Steam - Psychronic Games</a>
                                 <a class="external-link" href="https://github.com/Psychronic-Games?tab=repositories" target="_blank" rel="noreferrer" data-i18n="about.github">GitHub - Other Projects</a>
                                 <a class="external-link" href="https://www.youtube.com/@PsychronicGames" target="_blank" rel="noreferrer" data-i18n="about.youtube">YouTube - Psychronic Games</a>
                                 <a class="external-link" href="https://www.youtube.com/@RarelyTypicalPlayers" target="_blank" rel="noreferrer" data-i18n="about.rarelyTypicalPlayers">RTP Podcast - Get Your Game Reviewed</a>
                                 <a class="external-link" href="https://discord.gg/hXacc38PTw" target="_blank" rel="noreferrer" data-i18n="about.discord">Psychronic Discord - Join The Community</a>
                                 <a class="external-link" href="https://rpgcatalyst.com" target="_blank" rel="noreferrer" data-i18n="about.catalyst">RPG Catalyst Forums</a>
-                                <a class="external-link" href="https://rpgreactor.org" target="_blank" rel="noreferrer" data-i18n="about.website">RPGReactor.org - Engine, Assets And Documentation</a>
                             </div>
                         </section>
                     </div>
@@ -806,14 +804,12 @@
                 <section class="rr-about-links" aria-labelledby="about-links-title">
                     <h3 id="about-links-title" data-i18n="about.linksTitle">Psychronic Links</h3>
                     <div class="rr-about-link-grid">
-                        <a class="external-link" href="https://psychronic.itch.io" target="_blank" rel="noreferrer" data-i18n="about.itch">Itch.io - Plugins And Tools</a>
                         <a class="external-link" href="https://store.steampowered.com/developer/psychronic" target="_blank" rel="noreferrer" data-i18n="about.steam">Steam - Psychronic Games</a>
                         <a class="external-link" href="https://github.com/Psychronic-Games?tab=repositories" target="_blank" rel="noreferrer" data-i18n="about.github">GitHub - Other Projects</a>
                         <a class="external-link" href="https://www.youtube.com/@PsychronicGames" target="_blank" rel="noreferrer" data-i18n="about.youtube">YouTube - Psychronic Games</a>
                         <a class="external-link" href="https://www.youtube.com/@RarelyTypicalPlayers" target="_blank" rel="noreferrer" data-i18n="about.rarelyTypicalPlayers">RTP Podcast - Get Your Game Reviewed</a>
                         <a class="external-link" href="https://discord.gg/hXacc38PTw" target="_blank" rel="noreferrer" data-i18n="about.discord">Psychronic Discord - Join The Community</a>
                         <a class="external-link" href="https://rpgcatalyst.com" target="_blank" rel="noreferrer" data-i18n="about.catalyst">RPG Catalyst Forums</a>
-                        <a class="external-link" href="https://rpgreactor.org" target="_blank" rel="noreferrer" data-i18n="about.website">RPGReactor.org - Engine, Assets And Documentation</a>
                     </div>
                 </section>
             </div>
@@ -1133,7 +1129,10 @@
                 for (const candidate of candidates) {
                     if (!fs.existsSync(candidate)) continue;
                     const worker = path.join(path.dirname(candidate), 'gif.worker.js');
-                    if (fs.existsSync(worker)) window.RR_GIF_WORKER_SCRIPT = 'file://' + worker.replace(/\\/g, '/');
+                    if (fs.existsSync(worker)) {
+                        try { window.RR_GIF_WORKER_SCRIPT = require('url').pathToFileURL(worker).href; }
+                        catch (_) { window.RR_GIF_WORKER_SCRIPT = 'file:///' + worker.replace(/\\/g, '/').replace(/^\/+/, ''); }
+                    }
                     const script = document.createElement('script');
                     script.text = fs.readFileSync(candidate, 'utf8') + `\n//# sourceURL=file://${candidate.replace(/\\/g, '/')}`;
                     document.head.appendChild(script);

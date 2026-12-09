@@ -20,39 +20,31 @@ Started 2026-12-03. The aim: find real bugs, things that look finished but are n
 | Battle modes and vehicles | `AUDIT-2026-12-03-BATTLES.md` | fixed, 22 decisions built |
 | Map editor and 3D maps | `AUDIT-2026-12-03-MAPS.md` | fixed, 6 decisions built |
 | Saving, building, plugins, Steam | `AUDIT-2026-12-06-SAVING.md` | fixed, 8 decisions open |
+| Forge tools | `AUDIT-2026-12-09-FORGE.md` | fixed, 11 decisions built |
 
-Not yet seen in a running game or editor: nearly all of the battle, vehicle and map changes. The lists of what to look at are in the BATTLES and MAPS files. Saving was done out of order (owner, 2026-12-06: saves not losing state come first); Forge tools are next.
+Not yet seen in a running game or editor: nearly all of the battle, vehicle, map and Forge changes. The lists of what to look at are in the BATTLES, MAPS and FORGE files. Online play is next.
 
 ## Left, in order
 
-### 1. Forge tools
-
-`editor/src/forge/`. Suggested parts, one reviewer each:
-
-- **Character Builder** (`Character3D/`), without the face files, which belong to another model: body, clothes, hair, export to a project, what the game loads.
-- **Prop Builder and Workshop** (`Props/`, `Workshop/`): build, save, export, use on a map.
-- **Animation Generator and Effekseer Generator**: what is made against what the Database and the game play.
-- **Sound Effect Generator**: rebuilt this week; check export formats, the library, Randomize, and that the project's files match the list.
-- **Project Tools, designs and the Forge window itself** (`ProjectTools/`, `ForgeDesigns.js`, `ForgeWindow.js`, `ForgeManager.js`, `HelperThreads.js`): saving designs, pop-out windows, worker threads left running.
-
-### 3. Online play
+### 1. Online play
 
 `runtime/reactor_online*.js` and the server. Left out of the battle audit on purpose. Known from other areas: other players do not see a boat, ship or airship ride; a craft destroyed outside a battle respawns the party aboard a destroyed craft. Test bots use `E2E…` accounts only.
 
-### 4. Importing older projects
+### 2. Importing older projects
 
 `editor/src/legacy/`: RPG Maker 2000/2003, XP, VX, VX Ace, MV and MZ imports. Check one real project of each kind end to end if the files are on this machine.
 
-### 5. The rest of the editor
+### 3. The rest of the editor
 
 Global Search, the Audio Player, Options, language switching, the welcome and Help pages, keyboard shortcuts, pop-out windows.
 
-### 6. Performance while playing (last)
+### 4. Performance while playing (last)
 
 Start from the lists already collected:
 
 - `AUDIT-2026-12-03-BATTLES.md`, "For the performance pass".
 - `AUDIT-2026-12-03-MAPS.md`, "For the performance pass".
+- `AUDIT-2026-12-09-FORGE.md`, "For the performance pass".
 
 Measure before changing anything (F2 in the game; compare within one session; both machines before a fix counts). The low-end PC is the target.
 

@@ -216,7 +216,8 @@ test('all Effekseer surfaces use authored X rotation and aspect-neutral positive
     assert.match(event, /ReactorBattleData\.effekseerProjection\(canvas\.width, canvas\.height,/);
     // The animation editor's two previews draw in the game's square viewport (_effekseerPreviewViewport).
     assert.equal((database.match(/ReactorBattleData\.effekseerProjection\(view\.side, view\.side,/g) || []).length, 2);
-    assert.match(forge, /setProjectionMatrix\(\[1, 0, 0, 0, 0, 1,/);
+    assert.match(forge, /effekseerProjection\(w, h, screen, scale\)/);
+    assert.match(forge, /setProjectionMatrix\(\s*EffekseerGenerator\.previewProjection\(/);
     // The game's overlay draws through the shared projection: positive Y, the same pixels on both axes.
     assert.match(sprites, /ReactorBattleData\.effekseerProjection\(side, side, height, 1, mirror\)/);
     assert.match(fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_battle_data.js'), 'utf8'), /\(mirror \? -1 : 1\) \* scale \* frame \/ width, 0, 0, 0,\s*0, scale \* frame \/ height, 0, 0,/);

@@ -3315,21 +3315,33 @@ Game_Player.prototype.updateOpeningGun = function() {
     }
 };
 
-/** Where the gun's shot meets something, from the player's tile and the way it faces: an end `{ map, x, y, z, side, w, h }`, or null. */
-Game_Player.prototype.openingGunTarget = function(floor) {
+/**
+ * Where the gun's shot meets something, from the player's tile and the way it faces: an end `{ map, x, y, z, side, w,
+ * h, color? }`, or null. As wide as the gun says (`width`, centred on the tile met, held to the map), as tall in a wall
+ * (`height`); a floor's as long as it is wide. Its glow is the gun's for that end (`colorA`, `colorB`).
+ */
+Game_Player.prototype.openingGunTarget = function(floor, key) {
     const O = Reactor3D.Openings, G = Game_Player.OPENING_GUN, spec = this.openingGunSpec() || {}, range = Number(spec.range) > 0 ? Math.min(99, Math.round(spec.range)) : G.RANGE, d4 = [2, 4, 6, 8].includes(this.direction()) ? this.direction() : 2;
+    const wide = Number(spec.width) >= 1 ? Math.min(O.WIDEST, Math.round(spec.width)) : 1, tall = Number(spec.height) >= 1 ? Math.min(40, Math.round(spec.height * 100) / 100) : O.WALL_TALL;
+    const color = typeof spec[key === "b" ? "colorB" : "colorA"] === "string" && /^#[0-9a-f]{6}$/i.test(spec[key === "b" ? "colorB" : "colorA"]) ? spec[key === "b" ? "colorB" : "colorA"] : null;
+    // From the tile met, back by half the width, and no further than the map lets it run.
+    const from = (at, size) => Math.max(0, Math.min(size - wide, at - Math.floor((wide - 1) / 2)));
+    const end = made => (color ? Object.assign(made, { color }) : made);
     const step = { 2: [0, 1], 4: [-1, 0], 6: [1, 0], 8: [0, -1] }[d4], side = { 8: "north", 6: "east", 2: "south", 4: "west" }[d4];
     const map = $gameMap.mapId(), ground = (x, y) => O.zOf($dataMap, { x, y, side: "floor" });
     if (floor) {
         const x = this.x + step[0], y = this.y + step[1];
         if (!$gameMap.isValid(x, y)) return null;
-        return { map, x, y, z: Math.round(ground(x, y) * 100) / 100, side: "floor", w: 1, h: 1 };
+        return end({ map, x: from(x, $gameMap.width()), y: from(y, $gameMap.height()), z: Math.round(ground(x, y) * 100) / 100, side: "floor", w: wide, h: wide });
     }
     let x = this.x, y = this.y;
     for (let i = 0; i < range; i++) {
         const nx = x + step[0], ny = y + step[1], here = ground(x, y);
         const blocked = !$gameMap.isValid(nx, ny) || !this.isMapPassable(x, y, d4) || ground(nx, ny) - here > G.CLIFF;
-        if (blocked) return { map, x, y, z: Math.round(here * 100) / 100, side, w: 1, h: O.WALL_TALL };
+        if (blocked) {
+            const across = side === "north" || side === "south";
+            return end({ map, x: across ? from(x, $gameMap.width()) : x, y: across ? y : from(y, $gameMap.height()), z: Math.round(here * 100) / 100, side, w: wide, h: tall });
+        }
         x = nx; y = ny;
     }
     return null;
@@ -3338,7 +3350,7 @@ Game_Player.prototype.openingGunTarget = function(floor) {
 Game_Player.prototype.fireOpeningGun = function(key) {
     const O = Reactor3D.Openings, sounds = this.openingGunSpec();
     const floor = typeof Input !== "undefined" && Input.isPressed("shift");
-    const end = this.openingGunTarget(floor);
+    const end = this.openingGunTarget(floor, key);
     if (!end) { if (typeof SoundManager !== "undefined") SoundManager.playBuzzer(); return false; }
     const ends = Object.assign({ a: null, b: null }, O.gunEnds());
     // Both ends in one place lead nowhere: the other one moves off it.

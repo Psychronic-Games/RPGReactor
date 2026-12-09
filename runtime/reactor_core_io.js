@@ -1346,12 +1346,26 @@ WebAudio.prototype._readableBuffer = function() {
     }
 };
 
+WebAudio._isOggOpus = function(arrayBuffer) {
+    if (!arrayBuffer || arrayBuffer.byteLength < 36) return false;
+    const b = new Uint8Array(arrayBuffer);
+    // OggS magic at byte 0, segment count at byte 26, first packet starts at 27 + nSeg.
+    if (b[0] !== 0x4f || b[1] !== 0x67 || b[2] !== 0x67 || b[3] !== 0x53) return false;
+    const off = 27 + b[26];
+    if (off + 8 > b.length) return false;
+    return (
+        b[off] === 0x4f && b[off + 1] === 0x70 && b[off + 2] === 0x75 && b[off + 3] === 0x73 &&
+        b[off + 4] === 0x48 && b[off + 5] === 0x65 && b[off + 6] === 0x61 && b[off + 7] === 0x64
+    );
+};
+
 WebAudio.prototype._decodeAudioData = function(arrayBuffer) {
-    if (this._shouldUseDecoder()) {
+    if (this._shouldUseDecoder() && !WebAudio._isOggOpus(arrayBuffer)) {
         if (this._decoder) {
             this._decoder.send(arrayBuffer, this._isLoaded);
         }
     } else {
+        if (this._decoder) this._destroyDecoder();
         // [Note] Make a temporary copy of arrayBuffer because
         //   decodeAudioData() detaches it.
         // Streamed loads decode a growing prefix of the file repeatedly.

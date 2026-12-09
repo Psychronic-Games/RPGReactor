@@ -291,6 +291,8 @@ function steamworksForGame(gameRoot, appDest, nwPlatform) {
     }
     copyDirRecursive(path.join(source, 'dist', system), path.join(dest, 'dist', system));
     fs.rmSync(path.join(dest, 'dist', system, 'steam_api64.lib'), { force: true });
+    // The npm Windows addon stops NW.js the moment it loads; ours finds Node-API in node.dll (build-scripts/steamworks-nw).
+    if (system === 'win64') fs.copyFileSync(path.join(__dirname, 'steamworks-nw', 'steamworksjs.win32-x64-msvc.node'), path.join(dest, 'dist', system, 'steamworksjs.win32-x64-msvc.node'));
     return { appId };
 }
 

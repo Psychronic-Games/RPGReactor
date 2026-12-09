@@ -4026,15 +4026,25 @@ Sprite_AnimationMV.prototype.updateAllCellSprites = function(frame) {
     }
 };
 
+// 5-column MV/MZ animation sheets derive cell size from width / 5 so sheets
+// larger than 192×192 (e.g. 256×256 or 512×512 per frame) slice cleanly while
+// standard 960 px sheets stay 192×192.
+Sprite_AnimationMV.sheetCellSize = function(bitmap) {
+    const w = bitmap && bitmap.width > 0 ? bitmap.width : 0;
+    return w > 0 && w % 5 === 0 ? w / 5 : 192;
+};
+
 Sprite_AnimationMV.prototype.updateCellSprite = function(sprite, cell) {
     const pattern = cell[0];
     if (pattern >= 0) {
-        const sx = (pattern % 5) * 192;
-        const sy = Math.floor((pattern % 100) / 5) * 192;
+        const bitmap = pattern < 100 ? this._bitmap1 : this._bitmap2;
+        const cellSize = Sprite_AnimationMV.sheetCellSize(bitmap);
+        const sx = (pattern % 5) * cellSize;
+        const sy = Math.floor((pattern % 100) / 5) * cellSize;
         const mirror = this._mirror;
-        sprite.bitmap = pattern < 100 ? this._bitmap1 : this._bitmap2;
+        sprite.bitmap = bitmap;
         sprite.setHue(pattern < 100 ? this._hue1 : this._hue2);
-        sprite.setFrame(sx, sy, 192, 192);
+        sprite.setFrame(sx, sy, cellSize, cellSize);
         sprite.x = cell[1];
         sprite.y = cell[2];
         sprite.rotation = (cell[4] * Math.PI) / 180;

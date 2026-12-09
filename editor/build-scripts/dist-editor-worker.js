@@ -1381,6 +1381,9 @@ function buildWeb(stageRoot, stagingDir) {
     if (!steamworksPath) throw new Error('Editor runtime dependencies are missing. Run npm ci before packaging the editor.');
     copyDirRecursive(steamworksPath, path.join(stageRoot, 'node_modules', 'steamworks.js'));
     fs.rmSync(path.join(stageRoot, 'node_modules', 'steamworks.js', 'dist', 'win64', 'steam_api64.lib'), { force: true });
+    // The npm Windows addon stops NW.js the moment it loads; ours finds Node-API in node.dll (build-scripts/steamworks-nw).
+    fs.copyFileSync(path.join(__dirname, 'steamworks-nw', 'steamworksjs.win32-x64-msvc.node'),
+        path.join(stageRoot, 'node_modules', 'steamworks.js', 'dist', 'win64', 'steamworksjs.win32-x64-msvc.node'));
 
     // Copy runtime corescript used for newly created projects.
     const runtimeCandidates = [

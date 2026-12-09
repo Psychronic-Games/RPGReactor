@@ -327,9 +327,9 @@ const SYMBOLS = {
         ];
     },
     // Baldwin 1966 trefoil, sampled from the same SVG paths the standard
-    // Animation Generator renders (6 filled pieces; the gaps between them
-    // are the emblem's negative space).
-    biohazard: () => biohazardParts().map(pts => P(pts)),
+    // Animation Generator renders (3 inner ring crescents as secondary +
+    // 3 outer trefoil lobes as primary; gaps are negative space).
+    biohazard: () => biohazardParts().map((pts, i) => P(pts, { role: i < 3 ? 'secondary' : 'primary' })),
     'yin-yang': () => {
         const rightHalf = [
             ...arc(0, 0, 1, -90, 90, 24),          // outer right

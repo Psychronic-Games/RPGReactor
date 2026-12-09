@@ -77,11 +77,6 @@ class DatabaseItemEditor {
                         <span class="db-col">
                             <label>${tt('Price')}</label>
                             <input type="number" class="database-field-value" value="${rrEscapeHtml(item.price || 0)}" min="0" data-field="price" data-item-id="${item.id}">
-                            ${noSell ? `
-                            <span class="db-no-sell" style="display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 11px; color: var(--color-text-muted);">
-                                <input type="checkbox" class="system-checkbox" id="item-no-sell-${item.id}" ${item.rrNoSell ? 'checked' : ''} data-field="rrNoSell" data-item-id="${item.id}">
-                                <label for="item-no-sell-${item.id}" style="margin: 0; cursor: pointer;">${tt("Can't be sold")}</label>
-                            </span>` : ''}
                         </span>
                         <span class="db-col">
                             <label>${tt('Scope')}</label>
@@ -96,14 +91,9 @@ class DatabaseItemEditor {
                             </select>
                         </span>
                     </div>
-                    <div class="db-row-cols">
-                        <span class="db-col">
-                            <label>${tt('Consumable')}</label>
-                            <span style="display: flex; align-items: center; gap: 8px;">
-                                <input type="checkbox" class="system-checkbox" ${item.consumable ? 'checked' : ''} data-field="consumable" data-item-id="${item.id}">
-                                <span style="color: var(--color-text-muted); font-size: 11px;">${tt('Item is removed from inventory after use')}</span>
-                            </span>
-                        </span>
+                    <div class="db-row-options">
+                        <label class="db-option" title="${rrEscapeHtml(tt('Item is removed from inventory after use'))}"><input type="checkbox" class="system-checkbox" ${item.consumable ? 'checked' : ''} data-field="consumable" data-item-id="${item.id}">${tt('Consumable')}</label>
+                        ${noSell ? `<label class="db-option"><input type="checkbox" class="system-checkbox" ${item.rrNoSell ? 'checked' : ''} data-field="rrNoSell" data-item-id="${item.id}">${tt("Can't be sold")}</label>` : ''}
                     </div>
                 </div></div>
             </div>

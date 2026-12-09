@@ -90,6 +90,7 @@ class AnimationGenerator {
         // Live preview state.
         this.previewFrame = 0;
         this.playing = true;
+        this.previewFps = 15; // Matches RPG Maker MV in-game 2D animation speed (_rate = 4); toggleable to 30 fps
         this._playTimer = null;
 
         // Animation list filters.
@@ -146,6 +147,7 @@ class AnimationGenerator {
         // would otherwise write into it (a project without a config keeps whatever was loaded).
         if (this._loadedProjectPath !== this.projectPath) {
             this._resetProjectState();
+            if (typeof clearTextureCache === 'function') clearTextureCache();
             this._loadedProjectPath = this.projectPath;
         }
         this._ensureFolders();
@@ -186,6 +188,13 @@ class AnimationGenerator {
         if (this._sheetUpdateTimer) { clearTimeout(this._sheetUpdateTimer); this._sheetUpdateTimer = null; }
         this._sheetRenderGen = (this._sheetRenderGen || 0) + 1;   // stops an async sheet render in flight
         this._mounted = false;
+        if (this._activeGif) {
+            if (typeof this._activeGif._rrCancel === 'function') this._activeGif._rrCancel();
+            else try { this._activeGif.abort?.(); } catch (e) {}
+            this._activeGif = null;
+        }
+        if (this._gizmo) { this._gizmo.dispose(); this._gizmo = null; }
+        this._closeColorPicker({ skipSheetUpdate: true });
         this._closeGallery?.();
         // Closing the Forge writes the last tweaks; after a project switch they belong to the
         // previous project and are dropped. Play/pause is the user's and survives a close.
@@ -206,7 +215,7 @@ class AnimationGenerator {
     _resetProjectState() {
         const fresh = new AnimationGenerator();
         for (const key of ['frameWidth', 'frameHeight', 'frameCount', 'layers', 'activeLayerId',
-            'previewMode', 'previewSingle', 'previewFrame', 'interpolation',
+            'previewMode', 'previewSingle', 'previewFrame', 'previewFps', 'interpolation',
             'outputName', 'designGroup', '_openedDesign']) {
             this[key] = fresh[key];
         }
@@ -265,6 +274,7 @@ class AnimationGenerator {
             if (cfg.frameWidth)  this.frameWidth  = parseInt(cfg.frameWidth)  || this.frameWidth;
             if (cfg.frameHeight) this.frameHeight = parseInt(cfg.frameHeight) || this.frameHeight;
             if (cfg.frameCount)  this.frameCount  = Math.max(1, Math.min(MAX_FRAMES, parseInt(cfg.frameCount) || this.frameCount));
+            if (cfg.previewFps === 15 || cfg.previewFps === 30) this.previewFps = cfg.previewFps;
             if (cfg.interpolation === 'nearest' || cfg.interpolation === 'linear') this.interpolation = cfg.interpolation;
             if (typeof cfg.outputName === 'string') this.outputName = AnimationGenerator.cleanOutputName(cfg.outputName);
             if (cfg.previewMode === 'single' || cfg.previewMode === 'composite') this.previewMode = cfg.previewMode;
@@ -345,15 +355,19 @@ class AnimationGenerator {
                     }
                 }
                 const id = this._newLayerId();
-                this.layers = [{
+                const layer = {
                     id,
                     categoryId: cfg.activeCategoryId,
                     animationId: animId,
+                    keyframes: [params],
+                    activeKeyframe: 0,
                     params,
                     blend: (anim && anim.defaultBlend) || 'source-over',
                     opacity: 1,
                     visible: true
-                }];
+                };
+                this._relinkLayerParams(layer);
+                this.layers = [layer];
                 this.activeLayerId = id;
             }
         } catch (e) { /* first run */ }
@@ -376,6 +390,7 @@ class AnimationGenerator {
                 frameWidth: this.frameWidth,
                 frameHeight: this.frameHeight,
                 frameCount: this.frameCount,
+                previewFps: this.previewFps,
                 interpolation: this.interpolation,
                 outputName: this.outputName,
                 layers: layersForSave,
@@ -649,11 +664,12 @@ class AnimationGenerator {
         if (this._rafHandle) { cancelAnimationFrame(this._rafHandle); this._rafHandle = null; }
         if (this._playTimer) { clearInterval(this._playTimer); this._playTimer = null; }
         this._lastTickTime = null;
-        const tickInterval = 1000 / 30; // 30 fps target
         const loop = (now) => {
             if (!this.root) return;
             this._rafHandle = requestAnimationFrame(loop);
             if (!this.playing) return;
+            const fps = this.previewFps === 30 ? 30 : 15;
+            const tickInterval = 1000 / fps;
             // First tick: just record the start time, don't advance yet.
             if (this._lastTickTime === null) { this._lastTickTime = now; return; }
             if (now - this._lastTickTime < tickInterval) return;
@@ -762,11 +778,15 @@ class AnimationGenerator {
                                     <div style="background: var(--color-bg-deep); border: 1px solid var(--color-border-input); border-radius: 4px; padding: 10px;">
                                         <canvas class="rr-ag-preview" width="${this.frameWidth}" height="${this.frameHeight}" style="width: ${previewDisp}px; height: ${previewDisp * this.frameHeight / this.frameWidth}px; image-rendering: ${this.interpolation === 'nearest' ? 'pixelated' : 'auto'}; display: block;"></canvas>
                                     </div>
-                                    <div style="display: flex; gap: 6px; margin-top: 2px;">
+                                    <div style="display: flex; gap: 6px; margin-top: 2px; align-items: center; flex-wrap: wrap; justify-content: center;">
                                     <button class="rr-ag-play rr-btn-chip" style="padding: 4px 12px; display: inline-flex; align-items: center; gap: 5px;">${this.playing
                                         ? `<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="0.5"/><rect x="14" y="4" width="4" height="16" rx="0.5"/></svg> ${this._tx('Pause')}`
                                         : `<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true"><polygon points="6,4 20,12 6,20"/></svg> ${this._tx('Play')}`}</button>
                                     <button class="rr-ag-step rr-btn-chip" style="padding: 4px 12px; display: inline-flex; align-items: center; gap: 5px;"><svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true"><polygon points="4,4 16,12 4,20"/><rect x="17" y="4" width="3" height="16" rx="0.3"/></svg> ${this._tx('Step')}</button>
+                                    <div class="rr-ag-fps-toggle" role="group" aria-label="${this._tx('Preview FPS')}" style="display: inline-flex; gap: 2px;" title="${this._tx('Preview playback and GIF speed (RPG Maker plays 2D animations at 15 fps)')}">
+                                        <button type="button" class="rr-ag-fps-btn rr-btn-chip" data-fps="15" aria-pressed="${this.previewFps !== 30 ? 'true' : 'false'}" style="padding: 4px 8px; font-size: 10px;${this.previewFps !== 30 ? ' color: var(--color-accent-bright); border-color: var(--color-accent-border-strong); font-weight: 700;' : ''}">${this._tx('15 fps (in-game)')}</button>
+                                        <button type="button" class="rr-ag-fps-btn rr-btn-chip" data-fps="30" aria-pressed="${this.previewFps === 30 ? 'true' : 'false'}" style="padding: 4px 8px; font-size: 10px;${this.previewFps === 30 ? ' color: var(--color-accent-bright); border-color: var(--color-accent-border-strong); font-weight: 700;' : ''}">${this._tx('30 fps')}</button>
+                                    </div>
                                     </div>
                                 </div>
 
@@ -1137,6 +1157,16 @@ class AnimationGenerator {
             this._drawPreviewCanvas();
             this._render();
         });
+        root.querySelectorAll('.rr-ag-fps-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const fps = Number(btn.dataset.fps) === 30 ? 30 : 15;
+                if (this.previewFps === fps) return;
+                this.previewFps = fps;
+                this._lastTickTime = null;
+                this._saveConfig();
+                this._render();
+            });
+        });
         root.querySelector('.rr-ag-bake').addEventListener('click', () => this._drawSheetCanvas());
         root.querySelector('.rr-ag-reset').addEventListener('click', () => {
             // Reset whichever target is currently being edited (single-preview
@@ -1316,6 +1346,8 @@ class AnimationGenerator {
         );
         if (!hasTilts) {
             col.style.display = 'none';
+            const resetBtn = root.querySelector('.rr-ag-gizmo-reset');
+            if (resetBtn) resetBtn.onclick = null;
             return;
         }
         col.style.display = '';
@@ -1350,7 +1382,7 @@ class AnimationGenerator {
 
         const resetBtn = root.querySelector('.rr-ag-gizmo-reset');
         if (resetBtn) {
-            resetBtn.addEventListener('click', () => {
+            resetBtn.onclick = () => {
                 const tgt = (this.previewMode === 'single') ? this.previewSingle : this._activeLayer();
                 if (!tgt) return;
                 tgt.params.tiltX = 0; tgt.params.tiltY = 0; tgt.params.tiltZ = 0;
@@ -1364,7 +1396,7 @@ class AnimationGenerator {
                 this._saveConfig();
                 this._drawPreviewCanvas();
                 this._scheduleSheetUpdate();
-            });
+            };
         }
     }
 
@@ -1395,7 +1427,8 @@ class AnimationGenerator {
             const listEl = root.querySelector('.rr-ag-anim-list');
             if (!listEl) return;
             // Preserve search focus + caret position across the partial re-render.
-            const wasFocused = document.activeElement === searchInput;
+            const ownerDoc = searchInput?.ownerDocument || this.root?.ownerDocument || document;
+            const wasFocused = ownerDoc.activeElement === searchInput;
             const caret = wasFocused ? searchInput.selectionStart : null;
             listEl.innerHTML = this._renderAnimationList();
             this._wireAnimationListEvents();
@@ -1675,7 +1708,9 @@ class AnimationGenerator {
         let [r0, g0, b0] = hexToRgb(initialColor);
         let [curH, curS, curV] = rgbToHsv(r0, g0, b0);
 
-        const popup = document.createElement('div');
+        const doc = swatchEl?.ownerDocument || this.root?.ownerDocument || document;
+        const win = doc.defaultView || window;
+        const popup = doc.createElement('div');
         popup.className = 'rr-color-popup';
         popup.innerHTML = `
             <div class="rr-color-popup-row">
@@ -1689,7 +1724,7 @@ class AnimationGenerator {
                 <div class="rr-color-popup-hue-cursor"></div>
             </div>
         `;
-        document.body.appendChild(popup);
+        doc.body.appendChild(popup);
 
         const hexInput  = popup.querySelector('.rr-color-popup-hex');
         const preview   = popup.querySelector('.rr-color-popup-preview');
@@ -1764,11 +1799,11 @@ class AnimationGenerator {
             onSvDrag(e);
             const move = (e) => onSvDrag(e);
             const up = () => {
-                document.removeEventListener('mousemove', move);
-                document.removeEventListener('mouseup', up);
+                doc.removeEventListener('mousemove', move);
+                doc.removeEventListener('mouseup', up);
             };
-            document.addEventListener('mousemove', move);
-            document.addEventListener('mouseup', up);
+            doc.addEventListener('mousemove', move);
+            doc.addEventListener('mouseup', up);
         });
 
         // Hue strip drag: x = hue (0-360°).
@@ -1785,11 +1820,11 @@ class AnimationGenerator {
             onHueDrag(e);
             const move = (e) => onHueDrag(e);
             const up = () => {
-                document.removeEventListener('mousemove', move);
-                document.removeEventListener('mouseup', up);
+                doc.removeEventListener('mousemove', move);
+                doc.removeEventListener('mouseup', up);
             };
-            document.addEventListener('mousemove', move);
-            document.addEventListener('mouseup', up);
+            doc.addEventListener('mousemove', move);
+            doc.addEventListener('mouseup', up);
         });
 
         // Position the popup centered below the swatch, clamped to viewport.
@@ -1799,8 +1834,8 @@ class AnimationGenerator {
         const rect = swatchEl.getBoundingClientRect();
         let px = rect.left + rect.width / 2 - popW / 2;
         let py = rect.bottom + 6;
-        px = Math.max(8, Math.min(px, window.innerWidth  - popW - 8));
-        py = Math.max(8, Math.min(py, window.innerHeight - popH - 8));
+        px = Math.max(8, Math.min(px, win.innerWidth  - popW - 8));
+        py = Math.max(8, Math.min(py, win.innerHeight - popH - 8));
         popup.style.left = `${px}px`;
         popup.style.top  = `${py}px`;
 
@@ -1808,21 +1843,30 @@ class AnimationGenerator {
             if (popup.contains(e.target) || e.target === swatchEl) return;
             this._closeColorPicker();
         };
-        setTimeout(() => document.addEventListener('click', closeHandler), 0);
+        popup._doc = doc;
         popup._closeHandler = closeHandler;
+        popup._closeTimer = setTimeout(() => {
+            popup._closeTimer = null;
+            if (this._colorPopup === popup) doc.addEventListener('click', closeHandler);
+        }, 0);
         this._colorPopup = popup;
     }
 
-    _closeColorPicker() {
+    _closeColorPicker(opts = {}) {
         if (!this._colorPopup) return;
-        if (this._colorPopup._closeHandler) {
-            document.removeEventListener('click', this._colorPopup._closeHandler);
-        }
-        this._colorPopup.remove();
+        const popup = this._colorPopup;
         this._colorPopup = null;
+        if (popup._closeTimer) {
+            clearTimeout(popup._closeTimer);
+            popup._closeTimer = null;
+        }
+        if (popup._closeHandler) {
+            (popup._doc || document).removeEventListener('click', popup._closeHandler);
+        }
+        popup.remove();
         // Save + debounced sheet redraw on close (color commit).
         this._saveConfig();
-        this._scheduleSheetUpdate();
+        if (!opts.skipSheetUpdate) this._scheduleSheetUpdate();
     }
 
     /**
@@ -1836,42 +1880,65 @@ class AnimationGenerator {
      * bytes; a different file of the same name becomes name-2, name-3… so the layers using the
      * first keep it.
      */
-    static textureFileName(destDir, srcPath) {
+    static _bytesEqual(a, b) {
+        if (!a || !b || a.length !== b.length) return false;
+        if (typeof Buffer !== 'undefined' && Buffer.isBuffer(a) && Buffer.isBuffer(b)) return a.equals(b);
+        for (let i = 0; i < a.length; i++) {
+            if (a[i] !== b[i]) return false;
+        }
+        return true;
+    }
+
+    static textureFileName(destDir, srcPath, srcBytes = null) {
         const fs = require('fs');
         const path = require('path');
         const ext = path.extname(srcPath);
-        const stem = path.basename(srcPath, ext);
-        let bytes = null;
+        const stem = path.basename(srcPath, ext) || 'texture';
+        let bytes = srcBytes || null;
         for (let n = 1; ; n++) {
             const name = n === 1 ? stem + ext : `${stem}-${n}${ext}`;
             const candidate = path.join(destDir, name);
-            if (!fs.existsSync(candidate) || path.resolve(candidate) === path.resolve(srcPath)) return name;
+            if (!fs.existsSync(candidate) || (!srcBytes && path.resolve(candidate) === path.resolve(srcPath))) return name;
             if (!bytes) bytes = fs.readFileSync(srcPath);
-            if (bytes.equals(fs.readFileSync(candidate))) return name;
+            if (AnimationGenerator._bytesEqual(bytes, fs.readFileSync(candidate))) return name;
         }
     }
 
     _pickTexture(key) {
-        const input = document.createElement('input');
+        const ownerDoc = this.root?.ownerDocument || document;
+        const input = ownerDoc.createElement('input');
         input.type = 'file';
         input.accept = 'image/png,image/jpeg,image/gif,image/webp,image/jxl,.jxl,image/bmp,'
                      + 'video/mp4,video/webm,video/quicktime,video/ogg';
-        input.addEventListener('change', (e) => {
+        input.addEventListener('change', async (e) => {
             const file = e.target.files && e.target.files[0];
             if (!file) return;
-            const srcPath = file.path;
+            const srcPath = file.path || null;
             const fs = require('fs');
             const path = require('path');
             const destDir = this._texturesDir();
+            if (!destDir) return;
             try {
                 fs.mkdirSync(destDir, { recursive: true });
-                const baseName = AnimationGenerator.textureFileName(destDir, srcPath);
-                const destPath = path.join(destDir, baseName);
-                if (path.resolve(srcPath) !== path.resolve(destPath)) {
-                    fs.copyFileSync(srcPath, destPath);
+                let baseName;
+                let destPath;
+                if (srcPath) {
+                    baseName = AnimationGenerator.textureFileName(destDir, srcPath);
+                    destPath = path.join(destDir, baseName);
+                    if (path.resolve(srcPath) !== path.resolve(destPath)) {
+                        fs.copyFileSync(srcPath, destPath);
+                    }
+                } else {
+                    const rawBytes = new Uint8Array(await file.arrayBuffer());
+                    const rawName = AnimationGenerator.cleanTextureName(path.basename(file.name || '')) || 'texture.png';
+                    baseName = AnimationGenerator.textureFileName(destDir, rawName, rawBytes);
+                    destPath = path.join(destDir, baseName);
+                    if (!fs.existsSync(destPath)) {
+                        fs.writeFileSync(destPath, rawBytes);
+                    }
                 }
                 // Invalidate cache so re-imported bytes are picked up.
-                TEXTURE_CACHE.delete(destPath);
+                if (typeof TEXTURE_CACHE !== 'undefined') TEXTURE_CACHE.delete(destPath);
                 const target = (this.previewMode === 'single')
                     ? this.previewSingle
                     : this._activeLayer();
@@ -2253,7 +2320,7 @@ class AnimationGenerator {
         if (!this.root) return;
         const canvas = this.root.querySelector('.rr-ag-sheet');
         if (!canvas) return;
-        const gen = this._sheetRenderGen || 0;
+        const gen = (this._sheetRenderGen = (this._sheetRenderGen || 0) + 1);
         const ctx = canvas.getContext('2d');
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         const frameTmp = document.createElement('canvas');
@@ -2304,11 +2371,26 @@ class AnimationGenerator {
         }
     }
 
+    /**
+     * Non-blocking note shown when saving a non-square sprite sheet into
+     * img/animations/ (in-game 5-column sheets slice square width/5 × width/5
+     * cells). Square sheets of any size (including >192×192) return ''.
+     */
+    static nonSquareSheetWarning(frameWidth, frameHeight, targetPath, tx = (s, v) => {
+        let out = s;
+        if (v) for (const k in v) out = out.split('{' + k + '}').join(String(v[k]));
+        return out;
+    }) {
+        if (!frameWidth || !frameHeight || frameWidth === frameHeight) return '';
+        const norm = String(targetPath || '').replace(/\\/g, '/');
+        if (!/(?:^|\/)img\/animations(?:\/|$)/i.test(norm)) return '';
+        return tx('Note: {w}×{h} frames are non-square. In-game 5-column animation sheets slice square cells (width / 5 × width / 5).', { w: frameWidth, h: frameHeight });
+    }
+
     async _saveSheet() {
         const input = this.root.querySelector('.rr-ag-name');
-        let name = (input.value || '').trim();
+        let name = AnimationGenerator.cleanOutputName(input.value || '').replace(/\.{2,}/g, '').replace(/^\.+/, '').trim();
         if (!name) { RRDialog.alert(this._tx('Enter a name for the animation sheet.'), { title: this._dialogTitle(), kind: 'warning' }); return; }
-        name = name.replace(/\.png$/i, '');
 
         // Re-bake the sheet synchronously so toDataURL() sees the full image.
         this._sheetRenderGen = (this._sheetRenderGen || 0) + 1; // cancel any async render
@@ -2328,9 +2410,16 @@ class AnimationGenerator {
                     suggestedName: `${name}.png`,
                     mimeType: 'image/png',
                 });
-                if (result) RRDialog.alert(result.project
-                    ? this._tx('Saved {file} to {path}').replace('{file}', `${name}.png`).replace('{path}', 'img/animations/')
-                    : this._tx('Saved → {path}').replace('{path}', result.path), { title: this._dialogTitle() });
+                if (result) {
+                    const savedPath = result.project
+                        ? (projectPath ? path.join(projectPath, 'img', 'animations', `${name}.png`) : `img/animations/${name}.png`)
+                        : result.path;
+                    const note = AnimationGenerator.nonSquareSheetWarning(this.frameWidth, this.frameHeight, savedPath, (s, v) => this._tx(s, v));
+                    const msg = result.project
+                        ? this._tx('Saved {file} to {path}').replace('{file}', `${name}.png`).replace('{path}', 'img/animations/')
+                        : this._tx('Saved → {path}').replace('{path}', result.path);
+                    RRDialog.alert(note ? `${msg}\n\n${note}` : msg, { title: this._dialogTitle(), ...(note ? { kind: 'warning' } : {}) });
+                }
             } catch (err) {
                 console.error('AnimationGenerator save:', err);
                 RRDialog.alert(this._tx('Failed to save:') + ' ' + err.message, { title: this._dialogTitle(), kind: 'error' });
@@ -2359,7 +2448,9 @@ class AnimationGenerator {
             if (!file || !file.path) { picker.remove(); return; } // user cancelled
             try {
                 fs.writeFileSync(file.path, pngBuf);
-                RRDialog.alert(this._tx('Saved → {path}').replace('{path}', file.path), { title: this._dialogTitle() });
+                const note = AnimationGenerator.nonSquareSheetWarning(this.frameWidth, this.frameHeight, file.path, (s, v) => this._tx(s, v));
+                const msg = this._tx('Saved → {path}').replace('{path}', file.path);
+                RRDialog.alert(note ? `${msg}\n\n${note}` : msg, { title: this._dialogTitle(), ...(note ? { kind: 'warning' } : {}) });
             } catch (err) {
                 console.error('AnimationGenerator save:', err);
                 RRDialog.alert(this._tx('Failed to save:') + ' ' + err.message, { title: this._dialogTitle(), kind: 'error' });
@@ -2394,8 +2485,7 @@ class AnimationGenerator {
             if (!projectPath) return;
         }
         const input = this.root.querySelector('.rr-ag-name');
-        let name = (input.value || '').trim() || 'animation';
-        name = name.replace(/\.gif$/i, '');
+        let name = AnimationGenerator.cleanOutputName((input.value || '').replace(/\.gif$/i, '')).replace(/\.{2,}/g, '').replace(/^\.+/, '').trim() || 'animation';
 
         const path = require('path');
         const defaultDir = projectPath ? path.join(projectPath, 'img', 'animations') : null;
@@ -2407,10 +2497,10 @@ class AnimationGenerator {
         // resolves URLs against the loaded HTML's directory.
         const workerScript = window.RR_GIF_WORKER_SCRIPT || 'libs/gif.worker.js';
 
-        // Build the encoder. Each frame's delay matches the user's
-        // active loop length / frame count, so the GIF plays at the
+        // Build the encoder. Each frame's delay matches the selected preview
+        // FPS (15 fps in-game default, or 30 fps), so the GIF plays at the
         // same speed as the in-tool preview.
-        const targetFps = 24;
+        const targetFps = this.previewFps === 30 ? 30 : 15;
         const delayMs = Math.max(20, Math.round(1000 / targetFps));
         // gif.js drops the alpha channel and quantizes to a 256-colour
         // palette, so true alpha can't survive. Instead, we chroma-key:
@@ -2420,6 +2510,11 @@ class AnimationGenerator {
         // to collide with anything natural in our animation palettes.
         const CHROMA_R = 0xFE, CHROMA_G = 0x00, CHROMA_B = 0xFE;
         const CHROMA_HEX = (CHROMA_R << 16) | (CHROMA_G << 8) | CHROMA_B;
+        if (this._activeGif) {
+            if (typeof this._activeGif._rrCancel === 'function') this._activeGif._rrCancel();
+            else try { this._activeGif.abort?.(); } catch (e) {}
+            this._activeGif = null;
+        }
         const gif = new GIF({
             workers:      2,
             quality:      10,           // 1..30, lower = better
@@ -2430,6 +2525,12 @@ class AnimationGenerator {
             transparent:  CHROMA_HEX,
             background:   '#' + CHROMA_HEX.toString(16).padStart(6, '0')
         });
+        let aborted = false;
+        gif._rrCancel = () => {
+            aborted = true;
+            try { gif.abort?.(); } catch (e) {}
+        };
+        this._activeGif = gif;
 
         // Disable the button + show progress while encoding.
         const originalText = btn ? btn.textContent : this._tx('Save GIF');
@@ -2463,9 +2564,15 @@ class AnimationGenerator {
         }
 
         gif.on('progress', (p) => {
+            if (aborted || !this._mounted) return;
             setLabel(`${this._tx('Encoding')} ${Math.round(p * 100)}%`);
         });
         gif.on('finished', async (blob) => {
+            if (this._activeGif === gif) this._activeGif = null;
+            if (aborted || !this._mounted) {
+                if (btn) { btn.disabled = false; setLabel(originalText); }
+                return;
+            }
             setLabel(this._tx('Saving…'));
             if (webHost) {
                 try {
@@ -2489,6 +2596,10 @@ class AnimationGenerator {
             // Convert blob → Buffer for fs writing.
             const reader = new FileReader();
             reader.onloadend = () => {
+                if (aborted || !this._mounted) {
+                    if (btn) { btn.disabled = false; setLabel(originalText); }
+                    return;
+                }
                 const gifBuf = Buffer.from(reader.result);
                 const fs = require('fs');
                 const picker = document.createElement('input');
@@ -2886,18 +2997,21 @@ class AnimationGenerator {
         box.hidden = false;
         // One Escape listener at a time: drawing the gallery again drops the one before.
         this._closeGallery?.();
-        const close = () => { box.hidden = true; document.removeEventListener('keydown', onKey, true); if (this._closeGallery === close) this._closeGallery = null; };
+        const galleryDoc = box.ownerDocument || document;
+        const close = () => { box.hidden = true; galleryDoc.removeEventListener('keydown', onKey, true); if (this._closeGallery === close) this._closeGallery = null; };
         const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
-        document.addEventListener('keydown', onKey, true);
+        galleryDoc.addEventListener('keydown', onKey, true);
         this._closeGallery = close;
         box.onclick = e => {
             if (e.target.closest('[data-close]')) { close(); return; }
             const remove = e.target.closest('[data-delete]');
             if (remove) {
                 const group = remove.dataset.group || '', name = remove.dataset.delete;
-                RRForgeDesigns.remove(this._designsDir(), group, name, t).then(done => {
+                const base = this._designsDir();
+                RRForgeDesigns.remove(base, group, name, t).then(done => {
                     if (!done) return;
                     if (this._openedDesign && this._openedDesign.group === group && this._openedDesign.name === name) this._openedDesign = null;
+                    if (this.designGroup && !RRForgeDesigns.groups(base).includes(this.designGroup)) this.designGroup = '';
                     this._renderDesignGroups();
                     this._showGallery();
                 });

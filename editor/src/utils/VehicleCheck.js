@@ -79,7 +79,7 @@
         // Read by later versions; named, not refused.
         later: ['onBoard', 'onLeave', 'fire', 'battle'],
         block: {
-            forward: true, guessed: true, stand: ['lean', 'side'],
+            forward: true, guessed: true, seatsEdited: true, hardpointsEdited: true, stand: ['lean', 'side'],
             wheels: ['part', 'with', 'at', 'radius', 'side'],
             controls: ['input', 'shape', 'part', 'at', 'axis', 'degrees', 'degreesAtSpeed'],
             seats: ['posture', 'seat', 'handL', 'handR', 'footL', 'footR'],

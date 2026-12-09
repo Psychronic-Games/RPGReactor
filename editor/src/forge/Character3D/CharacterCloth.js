@@ -1530,6 +1530,19 @@
         } catch (error) { worker = null; }
         return worker;
     }
+    /** Terminates the cloth worker and clears cached build snapshots when the builder detaches. */
+    function dispose() {
+        const w = worker;
+        worker = undefined;
+        if (w) { try { w.terminate(); } catch (_) {} }
+        const error = new Error('cloth worker disposed'); error.name = 'AbortError';
+        for (const item of waiting.values()) item.reject(error);
+        waiting.clear();
+        pending.clear();
+        resident.clear();
+        builds.clear();
+        sent = new WeakMap();
+    }
     /** What the bake reads, copied once by postMessage: hair and eyes left out (their places kept). */
     function slim(result) {
         return {
@@ -2129,7 +2142,7 @@
     }
 
 
-    const api = { LIMITS, QUALITY, COLLIDERS, rig, bake, baked, bakeAsync, bakeAll, bakeAllAsync, _serve: serve, colliders, collidersAt, pose, skin, inside, loops, floors, frameQuat };
+    const api = { LIMITS, QUALITY, COLLIDERS, rig, bake, baked, bakeAsync, bakeAll, bakeAllAsync, dispose, _serve: serve, colliders, collidersAt, pose, skin, inside, loops, floors, frameQuat };
     root.RRCharacterCloth = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

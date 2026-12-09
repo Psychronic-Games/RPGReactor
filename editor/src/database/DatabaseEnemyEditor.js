@@ -1537,8 +1537,12 @@ class DatabaseEnemyEditor {
         // A row that uses an item has no skill. With Enemy Items off the row
         // is kept as it is unless a skill is chosen for it.
         const heldItemId = typeof RREnemyItems !== 'undefined' ? RREnemyItems.patternItemId(action) : 0;
+        // A skill no longer in the list is shown as missing and stays chosen: with no choice for it,
+        // the list showed the first skill and OK saved that one.
+        const missingSkill = draft.skillId > 0 && !skills.some(s => s && s.id === draft.skillId);
         const skillOptions = (heldItemId && !itemsOn
             ? `<option value="0" selected>${this.escapeHTML(`${tt('Item')} #${heldItemId}`)}</option>` : '')
+            + (missingSkill ? `<option value="${Number(draft.skillId)}" selected>#${Number(draft.skillId)} (${tt('Missing')})</option>` : '')
             + skills
             .filter(s => s && s.id > 0)
             .map(s => `<option value="${s.id}" ${s.id === draft.skillId ? 'selected' : ''}>#${s.id} ${this.escapeHTML(s.name || '')}</option>`)

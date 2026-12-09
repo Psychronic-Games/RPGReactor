@@ -225,7 +225,7 @@ test('the Circle tool fills the ellipse that fits the drag; with Alt it grows fr
     assert.deepEqual(centered.box, [3, 4, 7, 6]);
     assert.deepEqual(centered.rows, ['.###.', '#####', '.###.']);
     const editor = read('src/MapEditor.js');
-    assert.equal((editor.match(/this\.circleFromCenter = Boolean\(event\.data\.originalEvent\.altKey\);/g) || []).length, 2, 'read on move and on release');
+    assert.equal((editor.match(/this\.circleFromCenter = Boolean\((?:event\.data\.originalEvent|original)\.altKey\);/g) || []).length, 2, 'read on move and on release');
     assert.doesNotMatch(editor.slice(editor.indexOf('    paintCircle(start, end) {'), editor.indexOf('    paintCircle(start, end) {') + 4000), /radius/);
 });
 

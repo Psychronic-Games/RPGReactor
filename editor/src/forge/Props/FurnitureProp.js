@@ -121,11 +121,15 @@
         // bezel-less displays with a halo, thick light strips, seams, fins and pedestal or wall bases.
         const sci=r.style==='scifi'&&['fridge','microwave','tv','computer','wallPanel','console','serverRack'].includes(r.form);
         const L=(p,s)=>box('light',p,s,.003),seam=(p,s)=>box('dark',p,s,.0005);
-        const holo=(o,w,h,glow=true)=>{const F=CM.frame(o,[1,0,0],[0,1,0]);box('trim',[o[0],o[1],o[2]-.012],[w+.012,h+.012,.018],.008);put('screen',CM.plate(F,0,0,w,h,.0015));
-            if(glow){box('trim',[o[0],o[1],o[2]-.024],[w*.92,h*.88,.004],.002);for(const s of [-1,1]){L([o[0],o[1]+s*h*.45,o[2]-.027],[w*.86,.006,.003]);L([o[0]+s*w*.45,o[1],o[2]-.027],[.006,h*.86,.003]);}L([o[0],o[1]-h/2-.009,o[2]-.004],[w*.8,.012,.008]);}};
+        const holo=(o,w,h,glow=true)=>{const F=CM.frame(o,[1,0,0],[0,1,0]);box('trim',[o[0],o[1],o[2]-.012],[w+.012,h+.012,.018],.008);const m=put('screen',CM.plate(F,0,0,w,h,.0015));
+            if(glow){box('trim',[o[0],o[1],o[2]-.024],[w*.92,h*.88,.004],.002);for(const s of [-1,1]){L([o[0],o[1]+s*h*.45,o[2]-.027],[w*.86,.006,.003]);L([o[0]+s*w*.45,o[1],o[2]-.027],[.006,h*.86,.003]);}L([o[0],o[1]-h/2-.009,o[2]-.004],[w*.8,.012,.008]);}return m;};
         const fins=(x,y,z,w,h,n,axis='x')=>{for(let i=0;i<n;i++){const t=(i/(n-1)-.5);box('trim',axis==='x'?[x+t*w,y,z]:[x,y+t*h,z],axis==='x'?[.012,h,.02]:[w,.012,.02],.003);}};
         const ring=(c,rad,y0,y1,kind='light')=>put(kind,CM.revolveOn(CM.frame(c,[1,0,0],[0,0,-1]),0,0,[[rad*.9,y0],[rad,y0],[rad,y1],[rad*.9,y1],[rad*.9,y0]],40));
         const disc=(c,rad,h,kind='trim')=>put(kind,CM.revolveOn(CM.frame(c,[1,0,0],[0,0,-1]),0,0,[[0,0],[rad,0],[rad,h*.6],[rad*.85,h],[0,h]],40));
+        // Craft is the casework for every style but two: a Sci-fi television or computer keeps its own holo build below.
+        const crafted=Craft.IDS.has(r.form)&&!(sci&&['tv','computer'].includes(r.form));
+        const joined=Joinery.IDS.has(r.form);
+        if(!crafted&&!joined){
         if(sci&&r.form==='fridge'){
             // A rounded cryo cabinet: one tall door with a frosted viewport, a status display, a recessed lit grip.
             feet(.05);box('paint',[0,H/2+.025,0],[W,H-.05,D],.09);
@@ -151,7 +155,7 @@
         }
         if(sci&&r.form==='tv'){
             // A thin bezel-less panel floating over a light-ringed pedestal.
-            const sy=H*.6,sh=H*.68,bottom=sy-sh/2;holo([0,sy,0],W*.98,sh*.97);
+            const sy=H*.6,sh=H*.68,bottom=sy-sh/2;liveScreens.push(holo([0,sy,0],W*.98,sh*.97));
             disc([0,0,0],Math.min(W*.2,.24),.03);ring([0,0,0],Math.min(W*.2,.24)+.004,.006,.02);
             box('trim',[0,(bottom-.05+.03)/2,-.02],[.05,bottom-.05-.03,.035],.012);
             put('light',CM.revolveOn(CM.frame([0,bottom-.05,-.02],[1,0,0],[0,0,-1]),0,0,[[0,0],[.03,0],[.03,.012],[0,.012]],24));
@@ -159,7 +163,7 @@
         }
         if(sci&&r.form==='computer'){
             // A floating holo monitor on an arm, a sleek finned tower with a lit spine, a low keyboard slab.
-            const x=-W*.17,cy=H*.66,mw=W*.63,mh=H*.61;holo([x,cy,-D*.12],mw*.98,mh*.95);liveScreens.push(groups.get('screen').at(-1));
+            const x=-W*.17,cy=H*.66,mw=W*.63,mh=H*.61;liveScreens.push(holo([x,cy,-D*.12],mw*.98,mh*.95));
             disc([x,0,-D*.13],Math.min(.12,mw*.2),.022);bar('trim',[x,.02,-D*.15],[x,cy-mh/2-.03,-D*.15],.014);ring([x,0,-D*.13],Math.min(.12,mw*.2)+.004,.004,.016);
             box('paint',[W*.35,H*.46,-D*.1],[W*.22,H*.86,D*.66],.05);L([W*.35,H*.46,D*.235],[.016,H*.74,.01]);
             for(const s of [-1,1])fins(W*.35+s*W*.112,H*.46,-D*.1,.02,H*.6,8,'y');
@@ -204,7 +208,7 @@
             if(r.details)textures['furniture-key-legends.png']=Keycaps.build({...Fd,o:add(Fd.o,scale(normal,.031))},W*.74,reach*.48,r.keyRows,put,.009);
             if(r.details)for(let j=0;j<r.hardware;j++)put('light',CM.revolveOn({...Fd,o:add(Fd.o,scale(normal,.032))},(j-(r.hardware-1)/2)*W*.10,reach*.37,[[.012,0],[.012,.006],[.010,.009],[0,.009]],12));
             const sw=W*.92/r.screens,sh=Math.min(H*.27,sw*.62),sy=Math.max(H*.92,top+sh*.6);
-            for(let j=0;j<r.screens;j++){const x=(j-(r.screens-1)/2)*sw;bar('trim',[x,top-.02,-D*.28],[x,sy-sh/2-.02,-D*.28],.012);holo([x,sy,-D*.28],sw*.9,sh*.9);}
+            for(let j=0;j<r.screens;j++){const x=(j-(r.screens-1)/2)*sw;bar('trim',[x,top-.02,-D*.28],[x,sy-sh/2-.02,-D*.28],.012);liveScreens.push(holo([x,sy,-D*.28],sw*.9,sh*.9));}
         }
         if(['chair','bench','table','desk'].includes(r.form)){
             const seatY=r.form==='chair'?H*.47:r.form==='bench'?H-.07:H-.055;legs(seatY);
@@ -323,17 +327,15 @@
         }
         if(['sofa','armchair','bed'].includes(r.form)&&r.style==='scifi')box('accent',[0,H*.22,D*.49],[W*.80,.012,.006],.003);
         Expansion.build({r,W,H,D,box,bar,pad,put,bolt,screen,groups});
+        }
         let motion=null;
-        // Craft is the casework for every style but two: a Sci-fi television or computer keeps its own holo build above.
-        const crafted=Craft.IDS.has(r.form)&&!(sci&&['tv','computer'].includes(r.form));
         if(crafted){
-            groups.clear();liveScreens.length=0;
             const keycaps=(F,w,d,capHeight)=>{textures['furniture-key-legends.png']=Keycaps.build(F,w,d,r.keyRows,put,capHeight);};
             motion=Craft.build({r,W,H,D,box,bar,pad,put,bolt,screen,groups,keycaps});
         }
-        if(Joinery.IDS.has(r.form)){groups.clear();Joinery.build({r,W,H,D,put,box,bar,pad,feet});}
+        if(joined){Joinery.build({r,W,H,D,put,box,bar,pad,feet});}
         Joinery.details({r,W,H,D,put,box,bar,pad});
-        const construction=Joinery.IDS.has(r.form)?['joinery-'+r.form]:crafted?['crafted-'+r.form]:Construction.assemble({recipe:r,r,W,H,D,box,bar,pad,put,bolt});
+        const construction=joined?['joinery-'+r.form]:crafted?['crafted-'+r.form]:Construction.assemble({recipe:r,r,W,H,D,box,bar,pad,put,bolt});
         if(!construction.length&&Expansion.IDS.has(r.form))construction.push('expansion-'+r.form);
         const key=JSON.stringify([r.color,r.frame,r.trim,r.accent]);
         if(cache.surfaceKey!==key){
@@ -350,8 +352,9 @@
             cache.surfaces={'furniture-wood.png':{...wood,name:'furniture-wood.png',repeat:true},'furniture-fabric.png':{...weave,name:'furniture-fabric.png',repeat:true},'furniture-fabric-normal.png':{width:128,height:128,data:normal,name:'furniture-fabric-normal.png',repeat:true}};cache.surfaceKey=key;
         }
         if(groups.has('screen')){
-            const screenKey=JSON.stringify([r.screenStyle,r.screen,r.screenText,r.animateScreen,r.screenReadout]);
-            if(cache.screenKey!==screenKey){cache.screenPicture=screenPicture(r.screenStyle,r.screen,r.screenText,r.animateScreen&&r.screenStyle!=='landscape',r.screenReadout);cache.screenKey=screenKey;}
+            const live=r.animateScreen&&r.screenStyle!=='landscape'&&liveScreens.length>0;
+            const screenKey=JSON.stringify([r.screenStyle,r.screen,r.screenText,live,r.screenReadout]);
+            if(cache.screenKey!==screenKey){cache.screenPicture=screenPicture(r.screenStyle,r.screen,r.screenText,live,r.screenReadout);cache.screenKey=screenKey;}
             cache.surfaces['furniture-screen.png']=cache.screenPicture;
         }
         const parts=[],materials={ceramic:{color:r.color,roughness:.23,metalness:0},seatShell:{color:'#e8e7df',roughness:.35,metalness:0},fluid:{color:'#b0d8db',roughness:.20,metalness:0},tube:{color:'#b5c8cf',roughness:.35,metalness:0},legends:{texture:'furniture-key-legends.png',cutout:true,alphaCutoff:.5,roughness:.82},wood:{texture:'furniture-wood.png',roughness:.67},fabric:{kind:'cloth',texture:'furniture-fabric.png',normalTexture:'furniture-fabric-normal.png',normalScale:.25,roughness:.94},seam:{color:r.color,roughness:.96},metal:{color:'#8d969e',roughness:.32,metalness:.75},trim:{color:r.trim,roughness:.52,metalness:.18},dark:{color:'#090f15',roughness:.78},paint:{color:r.color,roughness:.40,metalness:.23},frame:{texture:'furniture-wood.png',roughness:r.roughness},glass:{color:'#102129',roughness:.16,metalness:.18},keys:{color:'#343e46',roughness:.72},screen:{texture:'furniture-screen.png',emissive:'#ffffff',emissiveTexture:'furniture-screen.png',emissiveIntensity:r.screen?.45:0,roughness:.35},accent:{color:r.accent,roughness:.48,emissive:r.style==='scifi'?r.accent:null,emissiveIntensity:.25},light:{color:r.accent,roughness:.3,emissive:r.accent,emissiveIntensity:1.6},iron:{color:'#2f2b29',roughness:.6,metalness:.6}};
@@ -406,24 +409,24 @@
     Catalog.category({id:'interiors',label:'Furniture & Interiors',order:50});
     for(const [id,label,order]of [['furniture','Furniture',50],['appliances','Appliances',51],['electronics','Electronics',52],['medical','Medical',52],['scifi-interiors','Sci-fi interiors',53]])Catalog.category({id,label:id==='scifi-interiors'?'Panels & Fixtures':label,order,parent:'interiors'});
     const icons={chair:'chair',armchair:'sofa',sofa:'sofa',bench:'table',table:'table',desk:'table',bed:'bed',cabinet:'cabinet',bookshelf:'cabinet',fridge:'appliance',microwave:'appliance',tv:'screen',computer:'screen',wallPanel:'console',console:'console',serverRack:'server'};
-    for(const f of FORMS)Catalog.add({id:'furniture-'+f[0],label:f[1],kind:'furniture',genre:f[6]|| (f[2]==='scifi-interiors'?'scifi':['throne','tavernTable'].includes(f[0])?'fantasy':'modern'),category:['console','serverRack'].includes(f[0])?'electronics':f[2],icon:icons[f[0]]||(f[2]==='appliances'?'appliance':f[2]==='electronics'?'screen':'chair'),keywords:f[0]+' furniture room interior '+(['medBed','ivStand','patientMonitor','medTrolley','surgicalLamp','scanner','medStation','cryoPod'].includes(f[0])?'medical hospital clinic treatment ':'')+(f[0]==='sofa'?'couch lounge':f[0]==='fridge'?'fridge kitchen':f[0]==='tv'?'TV screen display':f[0]==='console'?'scifi terminal control panel':f[0]==='cryoPod'?'cryogenic stasis chamber':f[0]==='floorLamp'?{color:'#ddd3b7',accent:'#ffd29a',frame:'#8d969e',frameMaterial:'metal',roughness:.42}:f[0]==='officeChair'?'executive ergonomic office chair':''),start:()=>fromPreset(f[0]),matches:r=>r.form===f[0]});
+    for(const f of FORMS)Catalog.add({id:'furniture-'+f[0],label:f[1],kind:'furniture',genre:f[6]|| (f[2]==='scifi-interiors'?'scifi':['throne','tavernTable'].includes(f[0])?'fantasy':'modern'),category:['console','serverRack'].includes(f[0])?'electronics':f[2],icon:icons[f[0]]||(f[2]==='appliances'?'appliance':f[2]==='electronics'?'screen':'chair'),keywords:f[0]+' furniture room interior '+(['medBed','ivStand','patientMonitor','medTrolley','surgicalLamp','scanner','medStation','cryoPod'].includes(f[0])?'medical hospital clinic treatment ':'')+(f[0]==='sofa'?'couch lounge':f[0]==='fridge'?'fridge kitchen':f[0]==='tv'?'TV screen display':f[0]==='console'?'scifi terminal control panel':f[0]==='cryoPod'?'cryogenic stasis chamber':f[0]==='floorLamp'?'floor lamp standing light lighting shade':f[0]==='officeChair'?'executive ergonomic office chair':''),start:()=>fromPreset(f[0]),matches:r=>r.form===f[0]});
     Catalog.ui('furniture',{placeholder:'Furniture',tabs:[['shape','Shape'],['look','Look'],['details','Details']],panel(tab){
         if(tab==='shape')return this._section('Dimensions')+['width','height','depth'].map(k=>this._slider({path:k,label:k[0].toUpperCase()+k.slice(1),range:k==='height'?[.2,3]:k==='width'?[.25,4]:[.08,2.5],step:.01,format:'m'})).join('');
         if(tab==='look')return this._select('style','Style',STYLES)+(['smartToilet','toilet','bath','sink'].includes(this.recipe.form)?this._select('shellFinish','Shell finish',[['standard','Standard'],['chrome','Chrome']]):'')+this._select('frameMaterial','Frame material',[['wood','Wood'],['metal','Metal'],['painted','Painted']])+this._color('color','Color')+this._color('frame','Frame')+this._color('trim','Trim')+this._color('accent','Accent')+this._slider({path:'roughness',label:'Roughness',range:[this.recipe.shellFinish==='chrome'?.06:.2,.95]})+this._slider({path:'roundness',label:'Edge rounding',range:[.4,1.6]});
-        const f=this.recipe.form,slider=(path,label,range,step=.01)=>this._slider({path,label,range,step});
+        const f=this.recipe.form,slider=(path,label,range,step=.01,format)=>this._slider({path,label,range,step,format});
         let out=this._check('details','Details');if(f==='holoTable')out+=this._check('hologram','Holographic display');
         if(['sofa','armchair','bed','bench','chair','stool','officeChair','medBed'].includes(f)&&!(f==='chair'&&this.recipe.style==='rustic'))out+=slider('padding','Cushion thickness',[.65,1.5])+this._select('upholstery','Upholstery',[['plain','Plain'],['tufted','Tufted'],['channel','Channel stitched']]);
         if(['sofa','armchair','bed','bench','chair','stool','officeChair','medBed'].includes(f))out+=this._select('upholsteryMaterial','Cushion material',[['fabric','Fabric'],['leather','Leather']]);
         if(['sofa','armchair','bed'].includes(f))out+=slider('backHeight','Back height',[.65,1.2]);
-        if(f==='medBed')out+=slider('recline','Backrest recline',[0,75],1);
-        if(f==='sofa')out+=slider('seats','Seat cushions',[1,5],1);
+        if(f==='medBed')out+=slider('recline','Backrest recline',[0,75],1,'deg');
+        if(f==='sofa')out+=slider('seats','Seat cushions',[1,5],1,'int');
         if(['sofa','armchair'].includes(f))out+=slider('armSize','Arm width',[.65,1.4]);
-        if(f==='bookshelf')out+=slider('shelves','Shelves',[2,7],1)+(this.recipe.details?slider('bookFill','Book fill',[0,1]):'');
-        if(f==='cabinet')out+=slider('sections','Doors',[1,4],1);
-        if(f==='desk')out+=slider('drawers','Drawers',[1,5],1);
+        if(f==='bookshelf')out+=slider('shelves','Shelves',[2,7],1,'int')+(this.recipe.details?slider('bookFill','Book fill',[0,1]):'');
+        if(f==='cabinet')out+=slider('sections','Doors',[1,4],1,'int');
+        if(f==='desk')out+=slider('drawers','Drawers',[1,5],1,'int');
         if(['sofa','armchair','bed','cabinet','bookshelf','fridge','console','serverRack'].includes(f))out+=this._select('baseStyle','Base',[['feet','Feet'],['plinth','Plinth']]);
-        if(f==='console')out+=slider('deckAngle','Keyboard angle',[15,50],1)+slider('screens','Screens',[1,3],1)+(this.recipe.details?slider('hardware','Control knobs',[0,6],1):'');
-        if(this.recipe.details&&['computer','console'].includes(f))out+=slider('keyRows','Keyboard rows',[3,6],1);
+        if(f==='console')out+=slider('deckAngle','Keyboard angle',[15,50],1,'deg')+slider('screens','Screens',[1,3],1,'int')+(this.recipe.details?slider('hardware','Control knobs',[0,6],1,'int'):'');
+        if(this.recipe.details&&['computer','console'].includes(f))out+=slider('keyRows','Keyboard rows',[3,6],1,'int');
         if(['tv','computer','console','wallPanel','microwave','patientMonitor','medStation','medBed','smartToilet','fabricator','holoTable','scanner','cryoPod'].includes(f))out+=this._check('screen','Screen')+(this.recipe.screen?(this.recipe.screenStyle==='landscape'?'':this._check('animateScreen','Animated display')+(this.recipe.animateScreen?slider('displaySpeed','Display speed',[.25,3]):''))+this._select('screenStyle','Screen design',[['status','Status display'],['radar','Radar'],['landscape','Landscape'],['vitals','Vital signs']])+`<label class="rr-c3d-row"><span class="rr-c3d-label">${this._t('Screen text')}</span><input type="text" class="rr-input rr-prop-text" data-path="screenText" maxlength="32" value="${this.recipe.screenText.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}" spellcheck="false"></label>`:'');
         if(this.recipe.screen&&['computer','console','wallPanel','patientMonitor','medStation','medBed','smartToilet','fabricator','holoTable','scanner','cryoPod'].includes(f))out+=`<label class="rr-c3d-row"><span class="rr-c3d-label">${this._t('Display readout')}</span><input class="rr-input rr-prop-text" data-path="screenReadout" maxlength="64" value="${this.recipe.screenReadout.replace(/&/g,'&amp;').replace(/"/g,'&quot;')}"></label>`;return out;
     },

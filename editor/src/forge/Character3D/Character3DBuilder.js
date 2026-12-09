@@ -13,6 +13,7 @@
 class Character3DBuilder {
     constructor() {
         this.projectController = null;
+        this.projectPath = null;
         this.root = null;
         this.recipe = RRCharacterModel.normalize({});
         this.name = '';
@@ -27,6 +28,8 @@ class Character3DBuilder {
         this._undo = [];
         this._redo = [];
         this._committed = JSON.stringify(this.recipe);
+        this._savedRecipeKey = this._committed;
+        this._savingDesign = false;
         this.openPicker = null;
         this.folded = {};
         this._thumbs = new Map();
@@ -45,16 +48,43 @@ class Character3DBuilder {
         return project && project.path ? project : null;
     }
 
-    holdsWork() { return false; }
+    _recipeKey(recipe = this.recipe) {
+        return JSON.stringify(recipe);
+    }
+
+    _markSaved(recipe = this.recipe) {
+        this._savedRecipeKey = this._recipeKey(recipe);
+    }
+
+    _hasUnsavedEdits() {
+        return this._savedRecipeKey != null && this._recipeKey() !== this._savedRecipeKey;
+    }
+
+    holdsWork() {
+        return !!(this._savingModel || this._savingDesign || this._sheetExporting
+            || this.root?.querySelector?.('.rr-c3d-gen[data-busy]')
+            || this._hasUnsavedEdits());
+    }
 
     renderInto(containerEl, projectController) {
         this._closeOutfitImport?.();
         this._stopThumbs();
         this.projectController = projectController;
-        if (this._heldProject !== this._project()?.path) this._heldName = '';
-        this._heldProject = this._project()?.path;
+        const nextProject = this._project()?.path || null;
+        if (this.projectPath !== nextProject || this._heldProject !== nextProject) {
+            this._markSaved();
+        }
+        this.projectPath = nextProject;
+        if (this._heldProject !== nextProject) this._heldName = '';
+        this._heldProject = nextProject;
         if (this._outfitProjectPath !== this._project()?.path) this._outfitUndo = null;
         this._outfitProjectPath = this._project()?.path;
+        if (this._artProject !== this._project()?.path) {
+            this._artProject = this._project()?.path;
+            this._artPictures = new Map();
+            this._artPending = new Map();
+            this._artFailed = new Set();
+        }
         this.root = containerEl;
         this._bindPreviewActivity();
         if (!this._project()) {
@@ -68,25 +98,25 @@ class Character3DBuilder {
     detach() {
         this._rangeDrag = this._rangeSettle = null;
         clearTimeout(this._settle); this._settle = 0;
+        clearTimeout(this._shadeTimer); this._shadeTimer = 0;
         if (this._pending) cancelAnimationFrame(this._pending);
         this._pending = 0;
+        if (this._scrollFrame) cancelAnimationFrame(this._scrollFrame);
+        this._scrollFrame = 0;
+        if (this._talk) { try { this._talk.stop(); } catch (_) {} this._talk = null; }
         this._closeOutfitImport?.();
         this._stopThumbs();
         // The outfit store's listener holds this builder (its last build, its caches); `_start` registers it again.
         this._takenPictures?.(); this._takenPictures = null;
         this._galleryClose?.();
-        const view = this._view;
-        if (!view) return;
-        this._dropHeldPreview();
-        cancelAnimationFrame(view.frame);
-        cancelAnimationFrame(view.loop);
-        view.clock?.dispose?.();
-        view.resize?.disconnect();
-        this._clearModel();
-        for (const t of view.textures.values()) t.texture.dispose();
+        this.root?.querySelector('.rr-c3d-spriteview')?._close?.();
+        const gen = this.root?.querySelector('.rr-c3d-gen');
+        if (gen) { gen._dispose?.(); gen.remove?.(); }
         if (this._worker) { this._worker.terminate(); this._worker = undefined; }
         if (this._skinWorkerRef) { this._skinWorkerRef.terminate(); this._skinWorkerRef = undefined; this._painter = null; }
         if (this._shapeWorkerRef) { this._shapeWorkerRef.terminate(); this._shapeWorkerRef = undefined; this._shapeJob = null; }
+        window.RRCharacterCloth?.dispose?.();
+        this._liveFailed = false;
         for (const t of this._envTargets || []) t.dispose();
         this._envTargets = [];
         if (this._thumbView) {
@@ -103,7 +133,18 @@ class Character3DBuilder {
             if (thumbnails.pending) thumbnails.pending.then(release);
             else release();
         }
-        clearTimeout(this._shadeTimer);
+        const view = this._view;
+        if (!view) return;
+        this._dropHeldPreview();
+        cancelAnimationFrame(view.frame);
+        cancelAnimationFrame(view.loop);
+        view.clock?.dispose?.();
+        view.resize?.disconnect();
+        this._clearModel();
+        if (view.floor) { view.floor.geometry?.dispose?.(); view.floor.material?.dispose?.(); }
+        if (view.blob) { view.blob.geometry?.dispose?.(); view.blob.material?.dispose?.(); }
+        if (view.merRock) { view.scene?.remove?.(view.merRock); view.merRock.geometry?.dispose?.(); view.merRock.material?.dispose?.(); view.merRock = null; }
+        for (const t of view.textures.values()) t.texture.dispose();
         view.renderer.dispose();
         view.renderer.forceContextLoss?.();
         this._view = null;
@@ -127,11 +168,12 @@ class Character3DBuilder {
             o = o[keys[i]];
         }
         o[keys[keys.length - 1]] = value;
-        // Ancestry is a mix: moving one slider rebalances the other two.
-        if (keys[0] === 'ancestry') {
+        // Ancestry is a mix: moving one slider rebalances the other two and clears any fixed heritage preset.
+        if (keys[0] === 'ancestry' && keys[1] !== 'people') {
             const others = RRHumanBody.ANCESTRY.filter(a => a !== keys[1]);
             const rest = others.reduce((s, a) => s + next.ancestry[a], 0);
             others.forEach(a => { next.ancestry[a] = rest > 0 ? next.ancestry[a] / rest * (1 - value) : (1 - value) / 2; });
+            delete next.ancestry.people;
         }
         this.recipe = RRCharacterModel.normalize(next);
     }
@@ -240,7 +282,7 @@ class Character3DBuilder {
                     <button class="rr-btn-chip rr-c3d-keep" title="${this._t('Keep this character\'s settings in the Forge to open and change later. No model is made.')}">${this._t('Save Design')}</button>
                     <span class="rr-c3d-spacer"></span>
                     <span class="rr-c3d-status" aria-live="polite"></span>
-                    ${this.human && !this.slime ? `<button class="rr-btn-chip rr-c3d-crowd" title="${this._t('Many characters at once to one description: a town, an army, a people')}">${this._t('Generate Group')}</button>` : ''}
+                    <button class="rr-btn-chip rr-c3d-crowd"${this.human && !this.slime ? '' : ' hidden'} title="${this._t('Many characters at once to one description: a town, an army, a people')}">${this._t('Generate Group')}</button>
                     <button class="rr-btn-chip rr-c3d-sheet">${this._t('Export Sprite Sheet')}</button>
                     <button class="rr-btn-chip rr-c3d-save">${this._t('Export Model To Project')}</button>
                 </div>
@@ -290,7 +332,8 @@ class Character3DBuilder {
         // One sprite workspace, from either button: the chip shows it or goes back to the model, Export Sprite Sheet shows it.
         const sprites = keep => {
             if (!window.RRCharacterSpriteSheet || !this._view) return;
-            this.root.querySelector('.rr-c3d-gen:not([data-busy])')?.remove();
+            const gen = this.root.querySelector('.rr-c3d-gen:not([data-busy])');
+            if (gen) { gen._dispose?.(); gen.remove(); }
             if (this.root.querySelector('.rr-c3d-gen')) return;
             if (keep && this.root.querySelector('.rr-c3d-spriteview')) return;
             RRCharacterSpriteSheet.openPanel(this);
@@ -334,7 +377,12 @@ class Character3DBuilder {
 
     _renderPanel() {
         this._shownSex = RRHumanBody.sexOf(this.recipe);
+        this._shownFur = !!(this.recipe.bodyHair && this.recipe.bodyHair.fur > 0);
+        this._shownEarHoles = !!(this.recipe.morph && this.recipe.morph.earsAway > 0.6);
+        this._shownEyeshadow = !!(this.recipe.skinPattern && this.recipe.skinPattern.eyeshadow);
         if (!this.root) return;
+        const crowd = this.root.querySelector('.rr-c3d-crowd');
+        if (crowd) crowd.hidden = !(this.human && !this.slime);
         const tabs = this._tabs();
         if (!tabs.some(t => t[0] === this.tab)) this.tab = 'species';
         const groups = this._tabGroups(), current = groups.find(g => g.tabs.some(t => t[0] === this.tab)) || groups[0];
@@ -636,6 +684,11 @@ class Character3DBuilder {
             this._syncSliders(); if (committed) this._commit();
             this._bounceChanged(path); return;
         }
+        // Moving an Ancestry slider clears the Heritage preset; reflect Mixed in the select.
+        if (path.startsWith('ancestry.') && path !== 'ancestry.people') {
+            const select = this.root?.querySelector('select[data-path="ancestry.people"]');
+            if (select && select.value !== 'mixed') select.value = 'mixed';
+        }
         // Moving a region by hand makes the pattern Custom (the select says so once the slider is let go).
         if (path.startsWith('bodyHair.regions.')) {
             const was = this.recipe.bodyHair.pattern;
@@ -651,6 +704,9 @@ class Character3DBuilder {
         // Gender carried across the middle: the sex the body shows changes, and the controls for it (genitals,
         // a woman's own hair patterns) with it.
         if (committed && path === 'gender' && RRHumanBody.sexOf(this.recipe) !== this._shownSex) this._renderPanel();
+        if (committed && path === 'bodyHair.fur' && !!(this.recipe.bodyHair && this.recipe.bodyHair.fur > 0) !== this._shownFur) this._renderPanel();
+        if (committed && path === 'morph.earsAway' && !!(this.recipe.morph && this.recipe.morph.earsAway > 0.6) !== this._shownEarHoles) this._renderPanel();
+        if (committed && path === 'skinPattern.eyeshadow' && !!(this.recipe.skinPattern && this.recipe.skinPattern.eyeshadow) !== this._shownEyeshadow) this._renderPanel();
         // A body slider moving: the fast path while the drag lasts, the whole character when it ends.
         if (el.type === 'range' && Character3DBuilder.bodyPath(path) && this.human) {
             if (!committed && this._fastShape()) { clearTimeout(this._settle); this._settle = setTimeout(() => { this._settle = 0; this._queueRebuild(); }, 220); return; }
@@ -723,7 +779,7 @@ class Character3DBuilder {
                     if (path.startsWith('emotion.')) { this._emotionChanged(path); return; }
                     this._queueRebuild();
                 },
-                onChange: hex => { if (b.isConnected === false) return; this._set(path, hex); b.style.setProperty('--rr-c3d-swatch', hex); b.title = hex; this._commit(); if (path.startsWith('emotion.')) this._emotionChanged(path); else this._queueRebuild(); }
+                onChange: hex => { if (b.isConnected === false) return; this._set(path, hex); b.style.setProperty('--rr-c3d-swatch', hex); b.title = hex; this._commit(); if (path === 'skinPattern.eyeshadow' && !!(this.recipe.skinPattern && this.recipe.skinPattern.eyeshadow) !== this._shownEyeshadow) this._renderPanel(); if (path.startsWith('emotion.')) this._emotionChanged(path); else this._queueRebuild(); }
             });
             return;
         }
@@ -750,7 +806,6 @@ class Character3DBuilder {
             if (!id) return;
             if (act === 'add-garment') r.outfit = r.outfit.concat([{ id }]); else r.props = r.props.concat([{ id }]);
             this.openPicker = null;
-        this.folded = {};
             this._replace(r);
         }
     }
@@ -1100,7 +1155,8 @@ class Character3DBuilder {
     _propsTab() {
         this._loadOutfitEmblems();
         const P = RRCharacterProps;
-        const add = this._addPicker('prop', 'Add an accessory', P.PROPS.filter(p => RRCharacterModel.fitsProp(this.recipe,p.id)&&(!this.slime || RRSlimeBody.fits(p.id))).map(p => ({ id: p.id, label: p.label, group: p.group })), 'add-prop');
+        const cen = this.recipe.species === 'centaur' && window.RRCharacterCentaur;
+        const add = this._addPicker('prop', 'Add an accessory', P.PROPS.filter(p => RRCharacterModel.fitsProp(this.recipe, p.id) && (!this.slime || RRSlimeBody.fits(p.id)) && (!cen || cen.fitsProp(p.id))).map(p => ({ id: p.id, label: p.label, group: p.group })), 'add-prop');
         const knobs = { size: ['Size', [0.6, 1.5], [0.3, 3]], height: ['Height', [0.5, 1.6], [0.3, 3]], length: ['Length', [0, 1]], width: ['Width', [0.6, 1.5]], up: ['Raised', [0, 1]] };
         // Cyberware (RRCharacterCyberGear): whole looks to put on at once, one style each.
         const looks = window.RRCharacterCyberGear && this.human && !this.slime ? this._addPicker('cyberlook', 'Cyber looks', RRCharacterCyberGear.LOOKS.map(l => ({ id: l.id, label: l.label })), 'cyber-look') : '';
@@ -1195,7 +1251,9 @@ class Character3DBuilder {
             const found = ModelGraphicPicker.resolveModelFile(project.path, model);
             if (!found) return;
             const file = found.filePath;
-            const data = await fs.promises.readFile(file);
+            const data = fs.promises?.readFile ? await fs.promises.readFile(file)
+                : typeof fs.readFileAsync === 'function' ? await fs.readFileAsync(file)
+                : fs.readFileSync(file);
             if (!current()) return;
             object = await Reactor3D.readModelAsync(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), model.ext, path.dirname(file) + '/', '', { beforeBuild: () => { if (!current()) throw new Error('Preview superseded'); } });
             if (!current()) { Character3DBuilder.disposeHeldPreview(object); return; }
@@ -1619,7 +1677,7 @@ class Character3DBuilder {
             } finally {
                 if (this._thumbJob === item) { this._thumbJob = null; this._pumpThumbs(); }
             }
-        }, 16);
+        }, wait);
     }
 
     _previewPool() {
@@ -2405,7 +2463,7 @@ class Character3DBuilder {
             if (ready) made = ready;
             else RRCharacterCloth.bakeAsync(result, made, { quality: 'preview' })
                 .then(() => this._clothReady(id, result))
-                .catch(error => console.error('[Character3DBuilder] cloth preview', error));
+                .catch(error => { if (error?.name !== 'AbortError') console.error('[Character3DBuilder] cloth preview', error); });
         }
         // A track turns its bone, or with a path moves it ('translation') or squashes it ('scale').
         const tracks = made.tracks.map(t => new (t.path ? THREE.VectorKeyframeTrack : THREE.QuaternionKeyframeTrack)(view.bones[t.bone].name + (t.path === 'scale' ? '.scale' : t.path === 'translation' ? '.position' : '.quaternion'), Array.from(t.times || made.times), Array.from(t.values)));
@@ -2788,6 +2846,7 @@ class Character3DBuilder {
         const epoch = this._thumbEpoch, recipe = JSON.parse(JSON.stringify(this.recipe)), drag = this._rangeDrag;
         (async () => {
             this._loadOutfitEmblems?.();
+            this._loadArtPictures?.(recipe);
             await this._configurePreview(pool, recipe, '_liveMarks');
             return pool.build({ key: 'live', cacheKey: 'live', recipe, options: { live: true, ...this._buildOptions() } });
         })().then(result => {
@@ -2834,6 +2893,7 @@ class Character3DBuilder {
         let result;
         try {
             this._loadOutfitEmblems?.();
+            this._loadArtPictures?.(this.recipe);
             result = RRCharacterModel.build(this.pack, this.recipe, this.cache, { ...this._buildOptions(), eyeSource: this.eyeSource, paintSkin: (key, args) => this._paintSkin(key, args) });
         } catch (error) {
             console.error('[Character3DBuilder] build', error);
@@ -3489,7 +3549,18 @@ class Character3DBuilder {
 
     // ── files ──────────────────────────────────────────────────────────────
     _folderName(name) {
-        return String(name || '').trim().replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, ' ').slice(0, 48);
+        if (typeof RRForgeDesigns !== 'undefined') return RRForgeDesigns.folderName(name);
+        const clean = String(name || '').replace(/[\x00-\x1f\x7f]+/g, '').replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, ' ').trim().replace(/^\.+|\.+$/g, '').trim().slice(0, 48).replace(/\.+$/g, '').trim();
+        return clean === '.' || clean === '..' ? '' : clean;
+    }
+
+    _toBase64(bytes) {
+        if (!bytes) return '';
+        if (typeof Buffer !== 'undefined' && Buffer.isBuffer(bytes)) return bytes.toString('base64');
+        const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+        let bin = '';
+        for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode(...u8.subarray(i, i + 0x8000));
+        return btoa(bin);
     }
 
     _charactersDir() {
@@ -3498,7 +3569,7 @@ class Character3DBuilder {
     }
 
     /**
-     * Designs kept in the Forge (Save Design): a character's settings and its picture, no model, in groups of the
+     * Designs kept in the Forge (RRForgeDesigns): a character's settings and its picture, no model, in groups of the
      * author's own. They live under forge/character_3d/characters/ (a group is a folder there), apart from 3d/,
      * where every folder is a model the 3D Models page lists.
      */
@@ -3506,17 +3577,21 @@ class Character3DBuilder {
         const project = this._project();
         if (!project) return null;
         const path = require('path'), base = path.join(project.path, 'forge', 'character_3d', 'characters');
-        return group ? path.join(base, group) : base;
+        if (!group) return base;
+        return typeof RRForgeDesigns !== 'undefined' ? RRForgeDesigns.dir(base, group) : path.join(base, group);
     }
 
     /** The groups made so far, by name. */
     _designGroups() {
-        const fs = require('fs'), dir = this._designsDir();
+        const dir = this._designsDir();
+        if (typeof RRForgeDesigns !== 'undefined') return RRForgeDesigns.groups(dir);
+        const fs = require('fs');
         if (!dir || !fs.existsSync(dir)) return [];
         return fs.readdirSync(dir, { withFileTypes: true }).filter(e => e.isDirectory()).map(e => e.name).sort((a, b) => a.localeCompare(b));
     }
 
     _designNames(group = '') {
+        if (typeof RRForgeDesigns !== 'undefined') return RRForgeDesigns.names(this._designsDir(), group);
         const fs = require('fs'), dir = this._designsDir(group);
         if (!dir || !fs.existsSync(dir)) return [];
         return fs.readdirSync(dir).filter(f => /\.json$/i.test(f)).map(f => f.replace(/\.json$/i, '')).sort((a, b) => a.localeCompare(b));
@@ -3526,6 +3601,10 @@ class Character3DBuilder {
     _renderDesignGroups() {
         const select = this.root?.querySelector('.rr-c3d-design-group');
         if (!select) return;
+        if (typeof RRForgeDesigns !== 'undefined') {
+            RRForgeDesigns.renderGroups(select, this._designsDir(), this.designGroup, s => this._t(s));
+            return;
+        }
         const groups = this._designGroups();
         if (this.designGroup && !groups.includes(this.designGroup)) groups.push(this.designGroup);
         select.innerHTML = `<option value="">${rrEscapeHtml(this._t('No Group'))}</option>`
@@ -3535,9 +3614,9 @@ class Character3DBuilder {
     }
 
     async _chooseDesignGroup(value) {
-        // ("::new::": a value no group's folder can be named. It was a NUL character, which markup cannot carry: the
-        // browser put U+FFFD there, this test never matched, and New Group made a group named "\uFFFDnew" unasked.)
-        if (value === '::new::') {
+        if (typeof RRForgeDesigns !== 'undefined') {
+            this.designGroup = await RRForgeDesigns.chooseGroup(value, this.designGroup, (s, v) => this._t(s, v));
+        } else if (value === '::new::') {
             const name = this._folderName(await RRDialog.prompt(this._t('Name the new group:'), { title: this._t('New Group'), value: '' }));
             if (name) this.designGroup = name;
         } else this.designGroup = value || '';
@@ -3549,42 +3628,61 @@ class Character3DBuilder {
         if (!this._project()) return;
         // The design's picture is taken from the view, which a sheet being drawn holds in one of its own poses.
         if (this._sheetExporting) { this._status(this._t('The sprite sheet is being drawn. Try again in a moment.'), 'error'); return; }
-        const fs = require('fs'), path = require('path');
-        let name = this._folderName(this.name);
-        if (!name) {
-            name = this._folderName(await RRDialog.prompt(this._t('Name this character:'), { title: this._t('Save Design'), value: this._t('Villager') }));
-            if (!name) return;
-            this.name = name;
-            const input = this.root.querySelector('.rr-c3d-name-input');
-            if (input) input.value = name;
-        }
-        const group = this.designGroup || '', dir = this._designsDir(group), file = path.join(dir, name + '.json');
-        if (fs.existsSync(file) && !(this._openedDesign && this._openedDesign.group === group && this._openedDesign.name === name)
-            && !await RRDialog.confirm(this._t('Replace the design {name}?', { name }), { title: this._t('Save Design'), ok: this._t('Replace'), danger: true })) return;
+        this._savingDesign = true;
         try {
-            const atomic = window.RRWriteFileAtomicSync || ((io, target, data) => io.writeFileSync(target, data));
-            fs.mkdirSync(dir, { recursive: true });
-            atomic(fs, file, JSON.stringify({ builder: 'character3d', version: 2, recipe: this.recipe }, null, 2) + '\n');
-            const thumb = this._thumbnail();
-            if (thumb) atomic(fs, path.join(dir, name + '.png'), thumb);
-            // Opened from another group (or under another name) and saved here: it moved, it isn't copied.
-            const was = this._openedDesign;
-            if (was && (was.group !== group || was.name !== name) && was.name === name) {
-                for (const ext of ['.json', '.png']) fs.rmSync(path.join(this._designsDir(was.group), name + ext), { force: true });
+            let name = this._folderName(this.name);
+            if (!name) {
+                name = this._folderName(await RRDialog.prompt(this._t('Name this character:'), { title: this._t('Save Design'), value: this._t('Villager') }));
+                if (!name) return;
+                this.name = name;
+                const input = this.root?.querySelector?.('.rr-c3d-name-input');
+                if (input) input.value = name;
             }
-            this._openedDesign = { group, name };
-            this._renderDesignGroups();
-            this._status(this._t('Design {name} saved.', { name }), 'ok');
-        } catch (error) {
-            console.error('[Character3DBuilder] save design', error);
-            this._status(this._t('{name} could not be saved.', { name }), 'error');
+            const group = this.designGroup || '', record = { builder: 'character3d', version: 2, recipe: this.recipe };
+            const thumb = this._thumbnail(), t = (s, v) => this._t(s, v);
+            try {
+                if (typeof RRForgeDesigns !== 'undefined') {
+                    const kept = await RRForgeDesigns.save(this._designsDir(), group, name, record, thumb, this._openedDesign, t);
+                    if (!kept) return;
+                } else {
+                    const fs = require('fs'), path = require('path');
+                    const dir = this._designsDir(group), file = path.join(dir, name + '.json');
+                    if (fs.existsSync(file) && !(this._openedDesign && this._openedDesign.group === group && this._openedDesign.name === name)
+                        && !await RRDialog.confirm(this._t('Replace the design {name}?', { name }), { title: this._t('Save Design'), ok: this._t('Replace'), danger: true })) return;
+                    const atomic = window.RRWriteFileAtomicSync || ((io, target, data) => io.writeFileSync(target, data));
+                    fs.mkdirSync(dir, { recursive: true });
+                    atomic(fs, file, JSON.stringify(record, null, 2) + '\n');
+                    if (thumb) atomic(fs, path.join(dir, name + '.png'), thumb);
+                    // Opened from another group (or under another name) and saved here: it moved, it isn't copied.
+                    // Compare case-insensitively so a case-only group rename on Windows/macOS never deletes the file just written.
+                    const was = this._openedDesign;
+                    if (was && was.name === name && was.group !== group && was.group.toLowerCase() !== group.toLowerCase()) {
+                        const oldDir = this._designsDir(was.group), oldPng = path.join(oldDir, name + '.png');
+                        if (!thumb && fs.existsSync(oldPng)) {
+                            try { atomic(fs, path.join(dir, name + '.png'), fs.readFileSync(oldPng)); } catch (_) {}
+                        }
+                        for (const ext of ['.json', '.png']) fs.rmSync(path.join(oldDir, name + ext), { force: true });
+                    }
+                }
+                await window.RPGReactorHost?.flush?.();
+                this._openedDesign = { group, name };
+                this._markSaved(record.recipe);
+                this._renderDesignGroups();
+                this._status(this._t('Design {name} saved.', { name }), 'ok');
+            } catch (error) {
+                console.error('[Character3DBuilder] save design', error);
+                this._status(this._t('{name} could not be saved.', { name }), 'error');
+            }
+        } finally {
+            this._savingDesign = false;
         }
     }
 
     _openDesign(group, name) {
-        const fs = require('fs'), path = require('path');
         try {
-            const data = JSON.parse(fs.readFileSync(path.join(this._designsDir(group), name + '.json'), 'utf8'));
+            const data = typeof RRForgeDesigns !== 'undefined'
+                ? RRForgeDesigns.read(this._designsDir(), group, name)
+                : JSON.parse(require('fs').readFileSync(require('path').join(this._designsDir(group), name + '.json'), 'utf8'));
             this._openRecord(name, data);
             this._openedDesign = { group, name };
             this.designGroup = group;
@@ -3596,10 +3694,18 @@ class Character3DBuilder {
     }
 
     async _deleteDesign(group, name) {
-        if (!await RRDialog.confirm(this._t('Delete the design {name}?', { name }), { title: this._t('Save Design'), ok: this._t('Delete'), danger: true })) return false;
-        const fs = require('fs'), path = require('path');
-        for (const ext of ['.json', '.png']) fs.rmSync(path.join(this._designsDir(group), name + ext), { force: true });
+        const t = (s, v) => this._t(s, v);
+        if (typeof RRForgeDesigns !== 'undefined') {
+            if (!await RRForgeDesigns.remove(this._designsDir(), group, name, t)) return false;
+        } else {
+            if (!await RRDialog.confirm(this._t('Delete the design {name}?', { name }), { title: this._t('Save Design'), ok: this._t('Delete'), danger: true })) return false;
+            const fs = require('fs'), path = require('path');
+            for (const ext of ['.json', '.png']) fs.rmSync(path.join(this._designsDir(group), name + ext), { force: true });
+        }
+        await window.RPGReactorHost?.flush?.();
         if (this._openedDesign && this._openedDesign.group === group && this._openedDesign.name === name) this._openedDesign = null;
+        if (group && this.designGroup === group && !this._designGroups().includes(group)) this.designGroup = '';
+        this._renderDesignGroups();
         return true;
     }
 
@@ -3614,22 +3720,32 @@ class Character3DBuilder {
 
     /** Saved characters as pictures to pick from: the designs kept in the Forge by group, then the models exported to the project. */
     _showGallery() {
-        const fs = require('fs'), path = require('path');
+        const fs = require('fs'), path = require('path'), t = (s, v) => this._t(s, v);
         const box = this.root.querySelector('.rr-c3d-gallery');
-        const picture = file => fs.existsSync(file) ? 'data:image/png;base64,' + fs.readFileSync(file).toString('base64') : '';
-        const card = (name, src, kind, group = '') => `<div class="rr-c3d-saved-card"><button class="rr-c3d-saved" data-name="${rrEscapeHtml(name)}" data-kind="${kind}" data-group="${rrEscapeHtml(group)}">${src ? `<img src="${src}" alt="">` : '<span class="rr-c3d-nothumb">?</span>'}<span>${rrEscapeHtml(name)}</span></button>`
-            + (kind === 'design' ? `<button class="rr-c3d-saved-delete" data-delete="${rrEscapeHtml(name)}" data-group="${rrEscapeHtml(group)}" title="${this._t('Delete')}">✕</button>` : '') + '</div>';
-        const designs = group => this._designNames(group).map(name => card(name, picture(path.join(this._designsDir(group), name + '.png')), 'design', group)).join('');
-        const loose = designs(''), groups = this._designGroups().map(group => ({ group, cards: designs(group) }));
-        const models = this._savedNames().map(name => card(name, picture(path.join(this._charactersDir(), name, 'thumbnail.png')), 'model')).join('');
-        const section = (title, cards, empty) => `<div class="rr-c3d-gallery-sub">${rrEscapeHtml(title)}</div><div class="rr-c3d-gallery-grid">${cards || `<p class="rr-c3d-note">${empty}</p>`}</div>`;
-        const none = !loose && !groups.some(g => g.cards);
-        box.innerHTML = `<div class="rr-c3d-gallery-head"><span>${this._t('Open a saved character')}</span><button class="rr-c3d-remove" data-close title="${this._t('Close')}">✕</button></div>
-            <div class="rr-c3d-gallery-scroll">`
-            + (none ? section(this._t('Designs'), '', this._t('No designs yet. Save Design keeps a character here without making a model.'))
+        const noDesigns = this._t('No designs yet. Save Design keeps a character here without making a model.');
+        const noModels = this._t('No models exported from this project yet. Export Model To Project puts one here.');
+        let bodyHtml;
+        if (typeof RRForgeDesigns !== 'undefined') {
+            const models = this._savedNames().map(name => RRForgeDesigns.card(name, RRForgeDesigns.picture(path.join(this._charactersDir(), name, 'thumbnail.png')), 'model', '', t)).join('');
+            bodyHtml = RRForgeDesigns.gallery(this._designsDir(), models, { noDesigns, noModels }, t);
+        } else {
+            const picture = file => {
+                try { return fs.existsSync(file) ? 'data:image/png;base64,' + this._toBase64(fs.readFileSync(file)) : ''; }
+                catch (_) { return ''; }
+            };
+            const card = (name, src, kind, group = '') => `<div class="rr-c3d-saved-card"><button class="rr-c3d-saved" data-name="${rrEscapeHtml(name)}" data-kind="${kind}" data-group="${rrEscapeHtml(group)}">${src ? `<img src="${src}" alt="">` : '<span class="rr-c3d-nothumb">?</span>'}<span>${rrEscapeHtml(name)}</span></button>`
+                + (kind === 'design' ? `<button class="rr-c3d-saved-delete" data-delete="${rrEscapeHtml(name)}" data-group="${rrEscapeHtml(group)}" title="${this._t('Delete')}">✕</button>` : '') + '</div>';
+            const designs = group => this._designNames(group).map(name => card(name, picture(path.join(this._designsDir(group), name + '.png')), 'design', group)).join('');
+            const loose = designs(''), groups = this._designGroups().map(group => ({ group, cards: designs(group) }));
+            const models = this._savedNames().map(name => card(name, picture(path.join(this._charactersDir(), name, 'thumbnail.png')), 'model')).join('');
+            const section = (title, cards, empty) => `<div class="rr-c3d-gallery-sub">${rrEscapeHtml(title)}</div><div class="rr-c3d-gallery-grid">${cards || `<p class="rr-c3d-note">${empty}</p>`}</div>`;
+            const none = !loose && !groups.some(g => g.cards);
+            bodyHtml = (none ? section(this._t('Designs'), '', noDesigns)
                 : (loose ? section(this._t('Designs'), loose) : '') + groups.filter(g => g.cards).map(g => section(g.group, g.cards)).join(''))
-            + section(this._t('Exported Models'), models, this._t('No models exported from this project yet. Export Model To Project puts one here.'))
-            + '</div>';
+                + section(this._t('Exported Models'), models, noModels);
+        }
+        box.innerHTML = `<div class="rr-c3d-gallery-head"><span>${this._t('Open a saved character')}</span><button class="rr-c3d-remove" data-close title="${this._t('Close')}">✕</button></div>
+            <div class="rr-c3d-gallery-scroll">${bodyHtml}</div>`;
         // One Escape listener however often the gallery is shown: the one before goes first, and `detach` takes the last.
         this._galleryClose?.();
         box.hidden = false;
@@ -3816,6 +3932,9 @@ class Character3DBuilder {
 
     /** Fit an imported mesh in an expendable worker; closing the picker terminates it. */
     _computeOutfitImport(model, picture, recipe, parts, trackCancel) {
+        if (typeof process === 'undefined' || !process?.versions?.node || typeof require !== 'function') {
+            return Promise.reject(new Error('Importing outfits from models requires the desktop editor.'));
+        }
         return new Promise((resolve, reject) => {
             const fs = require('fs'), path = require('path');
             const dir = path.join(RRHumanBody.dataFolder(), '..');
@@ -3877,7 +3996,7 @@ class Character3DBuilder {
         const fs = require('fs');
         const cards = models.map((m, k) => {
             let src = '';
-            if (m.thumbnail) { try { src = 'data:image/png;base64,' + fs.readFileSync(m.thumbnail).toString('base64'); } catch (error) { /* The model remains selectable without a thumbnail. */ } }
+            if (m.thumbnail) { try { src = 'data:image/png;base64,' + this._toBase64(fs.readFileSync(m.thumbnail)); } catch (error) { /* The model remains selectable without a thumbnail. */ } }
             return `<button class="rr-c3d-saved rr-c3d-import-model" data-model="${k}" title="${rrEscapeHtml(m.name)}">${src ? `<img src="${src}" alt="">` : '<span class="rr-c3d-nothumb">3D</span>'}<span>${rrEscapeHtml(m.name)}</span></button>`;
         }).join('');
         box.classList.add('rr-c3d-importer');
@@ -4022,13 +4141,14 @@ class Character3DBuilder {
     /** A saved character's record (a model's character.json or a kept recipe) in the builder, under its name. */
     _openRecord(name, data) {
         this.name = name;
-        const input = this.root.querySelector('.rr-c3d-name-input');
+        const input = this.root?.querySelector?.('.rr-c3d-name-input');
         if (input) input.value = name;
         const recipe = RRCharacterModel.normalize(data.recipe || data);
         // A recipe past the natural ranges opens with Extreme on, so its sliders reach its values.
-        const extreme = this.extreme || JSON.stringify(RRHumanBody.naturalRecipe ? RRHumanBody.naturalRecipe(recipe) : recipe) !== JSON.stringify(RRHumanBody.normalizeRecipe(recipe));
+        const extreme = this.extreme || Character3DBuilder.needsExtreme(recipe);
         this._status(this._t('Opening {name}…', { name }));
         this._selectPreset(recipe, extreme);
+        this._markSaved();
         // Named by the recipe the builder took, so "Opened" is said when that one is shown (the build is a frame away).
         this._openingDesign = { name, recipe: JSON.stringify(this.recipe) };
     }
@@ -4077,14 +4197,13 @@ class Character3DBuilder {
             // One export describes one design, even if the controls change while
             // skin painting, cloth baking or PNG encoding yields to the editor.
             const recipe = JSON.parse(JSON.stringify(this.recipe)), motions = this.motions || 'useful';
-            const eyeSource = this.eyeSource, bodyArtPictures = new Map(this._artPictures || []);
-            const emblemPictures = new Map(this.cache?.wardrobe?.emblemPictures || []);
+            const eyeSource = this.eyeSource;
             const thumb = this._thumbnail();
             await this._loadOutfitEmblems?.(recipe);
             await this._loadArtPictures?.(recipe);
             if (!current()) return false;
-            for (const [name, picture] of this._artPictures || []) bodyArtPictures.set(name, picture);
-            for (const [name, picture] of this.cache?.wardrobe?.emblemPictures || []) emblemPictures.set(name, picture);
+            const bodyArtPictures = new Map((!this._artProject || this._artProject === project.path) ? (this._artPictures || []) : []);
+            const emblemPictures = new Map(this.cache?.wardrobe?.emblemPictures || []);
             const requiredPictures=[...(recipe.outfit||[]),...(recipe.props||[])].flatMap(item=>[item.pattern==='emblem'?item.emblemPicture:'',item.mark?.shape==='picture'?item.mark.picture:'']).filter(Boolean);
             if(requiredPictures.some(name=>!emblemPictures.has(name)))throw new Error('Emblem picture could not be loaded.');
             const cache = { wardrobe: { emblemPictures } };
@@ -4109,23 +4228,35 @@ class Character3DBuilder {
             atomic(fs, file, glb);
             atomic(fs, path.join(folder, 'character.json'), JSON.stringify({ builder: 'character3d', version: 2, recipe }, null, 2) + '\n');
             if (thumb) atomic(fs, path.join(folder, 'thumbnail.png'), thumb);
+            const rigFile = path.join(folder, 'model.rig.bin');
             if (result.sidecar || ready) {
                 // A creature's rig, or a person's rig and motions, go in its model.json; what else the 3D Models page
-                // keeps there stays, an animation edited there by hand among it.
+                // keeps there stays, while Builder-owned rig/animations/creature fields are replaced for this body plan.
                 const sidecarFile = path.join(folder, 'model.json');
                 let kept = {};
                 try { kept = JSON.parse(fs.readFileSync(sidecarFile, 'utf8')); } catch (_) { kept = {}; }
-                const next = Object.assign(kept, result.sidecar || {});
+                const next = Object.assign({}, kept);
+                delete next.animations;
+                delete next.rig;
+                delete next.creature;
+                if (result.sidecar) Object.assign(next, result.sidecar);
                 if (ready) {
-                    const own = Array.isArray(kept.animations) ? kept.animations.filter(a => a && typeof a === 'object') : [], have = new Set(own.map(a => a.name));
-                    next.animations = own.concat(ready.sidecar.animations.filter(a => !have.has(a.name)));
+                    if (Array.isArray(ready.sidecar.animations)) next.animations = ready.sidecar.animations;
                     if (ready.sidecar.rig) next.rig = ready.sidecar.rig;
                 }
+                const custom = Array.isArray(kept.animations) ? kept.animations.filter(a => a && typeof a === 'object' && a.type !== 'clip') : [];
+                if (custom.length) {
+                    const base = Array.isArray(next.animations) ? next.animations : [];
+                    const have = new Set(base.map(a => a.name));
+                    next.animations = base.concat(custom.filter(a => !have.has(a.name)));
+                }
                 atomic(fs, sidecarFile, JSON.stringify(next, null, 2) + '\n');
-                if (ready && ready.rigBinary) atomic(fs, path.join(folder, 'model.rig.bin'), Buffer.from(ready.rigBinary));
             }
+            if (ready && ready.rigBinary) atomic(fs, rigFile, Buffer.from(ready.rigBinary));
+            else fs.rmSync(rigFile, { force: true });
             await window.RPGReactorHost?.flush?.();
             window.dispatchEvent(new CustomEvent('rr-models-changed', { detail: { name: 'Characters/' + name } }));
+            if (project) this._markSaved(recipe);
             return !!project;
         }
     }
@@ -4290,6 +4421,63 @@ Character3DBuilder.disposeHeldPreview = function(object) {
     for (const g of geometry) g.dispose();
     for (const m of materials) m.dispose();
     for (const t of textures) { t.dispose(); t.image?.close?.(); }
+};
+
+/** True when any slider in `recipe` sits outside its natural range (across human, slime, and creature body plans). */
+Character3DBuilder.needsExtreme = function(recipe) {
+    if (!recipe || typeof recipe !== 'object') return false;
+    const outOf = (v, lo, hi) => typeof v === 'number' && Number.isFinite(v) && (v < lo - 1e-6 || v > hi + 1e-6);
+    if (recipe.plan === 'slime') {
+        return outOf(recipe.size, 0.5, 1.6) || outOf(recipe.eyes?.size, 0.6, 1.5);
+    }
+    if (recipe.plan === 'quadruped') {
+        const C = typeof RRCreatureBody !== 'undefined' ? RRCreatureBody : null;
+        if (C) {
+            const sliders = typeof C.slidersFor === 'function' ? C.slidersFor(recipe) : (C.SLIDERS || []);
+            for (const s of sliders) if (s.natural && outOf(recipe[s.key], s.natural[0], s.natural[1])) return true;
+            if (recipe.anatomy?.detail && typeof C.anatomySliders === 'function') {
+                for (const s of C.anatomySliders(recipe)) if (s.natural && outOf(recipe.anatomy[s.key], s.natural[0], s.natural[1])) return true;
+            }
+        }
+        return false;
+    }
+    if (typeof RRHumanBody !== 'undefined' && RRHumanBody.naturalRecipe && RRHumanBody.normalizeRecipe) {
+        if (JSON.stringify(RRHumanBody.naturalRecipe(recipe)) !== JSON.stringify(RRHumanBody.normalizeRecipe(recipe))) return true;
+    }
+    if (outOf(recipe.headSize, 0.8, 1.25)) return true;
+    const m = recipe.morph || {};
+    for (const [k, lo, hi] of [
+        ['toes', 0.7, 1.5], ['cranialRidges', 0, 1.5], ['noseFolds', 0, 1.5], ['cranialLobes', 0, 1.5],
+        ['earBowls', 0, 1], ['foreheadSpoon', 0, 1.5], ['facialRidges', 0, 1.5], ['neckWebbing', 0, 1.5],
+        ['snout', 0, 1], ['eyeWide', 0.7, 1.4], ['eyeTall', 0.7, 1.4]
+    ]) if (outOf(m[k], lo, hi)) return true;
+    const a = recipe.anatomy || {};
+    if (a.detail) {
+        for (const [k, lo, hi] of [
+            ['areola', 0.6, 1.6], ['nipple', 0.3, 2], ['nippleProjection', 0, 2],
+            ['length', -1, 1], ['girth', -1, 1], ['testicles', -1, 1],
+            ['mons', 0, 2], ['labia', 0, 2], ['innerLabia', 0, 2], ['clitoris', 0, 2]
+        ]) if (outOf(a[k], lo, hi)) return true;
+    }
+    for (const [key, f] of Object.entries(recipe.features || {})) {
+        if (!f || !f.type || f.type === 'none') continue;
+        if (key !== 'machinery' && outOf(f.size, 0.5, 1.6)) return true;
+        if (key === 'tail' && outOf(f.length, 0.5, 1.6)) return true;
+    }
+    if (recipe.bodyHair?.fur > 0 && outOf(recipe.bodyHair.length, 0.5, 1.6)) return true;
+    if (recipe.hair?.brows?.style && recipe.hair.brows.style !== 'none' && outOf(recipe.hair.brows.height, -0.5, 0.5)) return true;
+    if (outOf(recipe.eyes?.size, 0.7, 1.3) || outOf(recipe.eyes?.pupilSize, 0.5, 1.6)) return true;
+    if (recipe.species === 'merfolk' && recipe.merfolk && typeof RRMerfolkBody !== 'undefined' && RRMerfolkBody.LENGTH?.natural) {
+        if (outOf(recipe.merfolk.length, RRMerfolkBody.LENGTH.natural[0], RRMerfolkBody.LENGTH.natural[1])) return true;
+    }
+    if (recipe.species === 'centaur' && recipe.centaur && typeof RRCharacterCentaur !== 'undefined' && RRCharacterCentaur.SLIDERS) {
+        for (const s of RRCharacterCentaur.SLIDERS) if (s.natural && outOf(recipe.centaur[s.key], s.natural[0], s.natural[1])) return true;
+    }
+    for (const p of recipe.props || []) {
+        if (!p) continue;
+        if (outOf(p.size, 0.6, 1.5) || outOf(p.height, 0.5, 1.6) || outOf(p.width, 0.6, 1.5)) return true;
+    }
+    return false;
 };
 
 if (typeof window !== 'undefined') window.Character3DBuilder = Character3DBuilder;

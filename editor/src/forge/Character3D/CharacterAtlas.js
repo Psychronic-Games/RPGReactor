@@ -937,16 +937,18 @@
         const anId = idOf(an), len = size * size * 4;
         const shared = [Threads.shared(len), Threads.shared(size * size), luminous ? Threads.shared(len) : null];
         let run;
+        const touched = [];
         try { run = Threads.start(__filename, 'paintCharts', (k, memo) => {
             if (!bins[k].length) return null;
             const charts = bins[k].sort((a, b) => a - b).map(i => [all[i].entry, place[i], all[i].at[0], all[i].at[1]]);
             const pieces = {};
             for (const [ei] of charts) pieces[ei] = entries[ei];
             const job = { anId, anatomy: memo.anId === anId ? null : an, entries: pieces, size, scale, charts };
+            touched.push([memo, memo.anId]);
             memo.anId = anId;
             return job;
-        }, shared); } catch (e) { return null; }   // (anything else that cannot be sent: painted here)
-        if (!run) return null;
+        }, shared); } catch (e) { for (const [memo, prev] of touched) memo.anId = prev; return null; }   // (anything else that cannot be sent: painted here)
+        if (!run) { for (const [memo, prev] of touched) memo.anId = prev; return null; }
         return { wait: () => run.wait() ? { data: new Uint8Array(new Uint8Array(shared[0], 0, len)), filled: new Uint8Array(new Uint8Array(shared[1], 0, size * size)), emission: luminous ? new Uint8Array(new Uint8Array(shared[2], 0, len)) : null } : null };
     }
     let helpers;
@@ -1106,13 +1108,22 @@
         const Threads = W >= 512 && typeof __filename !== 'undefined' ? helperThreads() : null, n = Threads ? Threads.count() : 0;
         if (n >= 2) {
             const shared = [Threads.shared(W * Hh * 4), Threads.shared(W * Hh)], id = idOf(t.paint), band = Math.ceil(Hh / n);
-            const ok = Threads.run(__filename, 'shoeRows', (k, memo) => {
-                const j0 = k * band, j1 = Math.min(Hh, j0 + band);
-                if (j0 >= j1) return null;
-                const job = { id, paint: memo.shoe === id ? null : t.paint, look, W, j0, j1 };
-                memo.shoe = id;
-                return job;
-            }, shared);
+            const touched = [];
+            let ok = false;
+            try {
+                ok = Threads.run(__filename, 'shoeRows', (k, memo) => {
+                    const j0 = k * band, j1 = Math.min(Hh, j0 + band);
+                    if (j0 >= j1) return null;
+                    const job = { id, paint: memo.shoe === id ? null : t.paint, look, W, j0, j1 };
+                    touched.push([memo, memo.shoe]);
+                    memo.shoe = id;
+                    return job;
+                }, shared);
+            } catch (e) {
+                for (const [memo, prev] of touched) memo.shoe = prev;
+                ok = false;
+            }
+            if (!ok) { for (const [memo, prev] of touched) memo.shoe = prev; }
             if (ok) { data = new Uint8Array(new Uint8Array(shared[0], 0, W * Hh * 4)); filled = new Uint8Array(new Uint8Array(shared[1], 0, W * Hh)); }
         }
         if (!data) { data = new Uint8Array(W * Hh * 4); filled = new Uint8Array(W * Hh); shoeTexels(t.paint, look, W, data, filled, 0, Hh); }

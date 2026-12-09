@@ -9,7 +9,7 @@ const RR_LANGUAGES = [
     { id: 'en', name: 'English', nativeName: 'English', flag: '🇺🇸' },
     { id: 'ja', name: 'Japanese', nativeName: '日本語', flag: '🇯🇵' },
     { id: 'es', name: 'Spanish', nativeName: 'Español', flag: '🇪🇸' },
-    { id: 'zh-Hant', name: 'Traditional Chinese', nativeName: '繁體中文', flag: '🇹🇼' },
+    { id: 'zh-Hant', name: 'Traditional Chinese', nativeName: '繁體中文', flag: '' },
     { id: 'zh-Hans', name: 'Simplified Chinese', nativeName: '简体中文', flag: '🇨🇳' },
     { id: 'ru', name: 'Russian', nativeName: 'Русский', flag: '🇷🇺' },
     { id: 'pt', name: 'Portuguese (Brazil)', nativeName: 'Português (Brasil)', flag: '🇧🇷' },

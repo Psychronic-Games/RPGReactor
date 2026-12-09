@@ -137,6 +137,10 @@ test('a desktop build of a game that uses Steam carries steamworks.js for that o
     assert.deepEqual(fs.readdirSync(path.join(out, 'node_modules', 'steamworks.js', 'dist')), ['win64'], 'only the system being built');
     assert.ok(fs.existsSync(path.join(out, 'node_modules', 'steamworks.js', 'dist', 'win64', 'steam_api64.dll')));
     assert.ok(!fs.existsSync(path.join(out, 'node_modules', 'steamworks.js', 'dist', 'win64', 'steam_api64.lib')));
+    const ours = fs.readFileSync(path.join(editorRoot, 'build-scripts', 'steamworks-nw', 'steamworksjs.win32-x64-msvc.node'));
+    assert.ok(ours.equals(fs.readFileSync(path.join(out, 'node_modules', 'steamworks.js', 'dist', 'win64', 'steamworksjs.win32-x64-msvc.node'))),
+        'the Windows addon is the one that finds Node-API in NW.js\'s node.dll, not the npm one that stops NW.js');
+    assert.ok(ours.includes(Buffer.from('node.dll')), 'it names node.dll');
 });
 
 test('a playtest does not pass for RPG Reactor on Steam, and is told where the editor\'s steamworks.js is', () => {

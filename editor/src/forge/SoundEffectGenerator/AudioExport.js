@@ -70,10 +70,19 @@
     function loadLame(requireFn) {
         const req = requireFn || (typeof require === 'function' ? require : null);
         if (!req) return null;
-        const scope = typeof window !== 'undefined' ? window : globalThis;
+        // NW.js runs browser and Node contexts separately: install lamejs's
+        // undeclared globals on both Node's `global` and browser `globalThis`/`window`.
+        const scopes = [];
+        if (typeof global !== 'undefined' && global) scopes.push(global);
+        if (typeof globalThis !== 'undefined' && globalThis && !scopes.includes(globalThis)) scopes.push(globalThis);
+        if (typeof window !== 'undefined' && window && !scopes.includes(window)) scopes.push(window);
         for (const name of ['MPEGMode', 'Lame', 'BitStream']) {
-            if (scope[name]) continue;
-            try { scope[name] = req('lamejs/src/js/' + name + '.js'); } catch (error) { /* an older package has them inside */ }
+            if (scopes.every(s => s[name])) continue;
+            let mod = scopes.map(s => s[name]).find(Boolean);
+            if (!mod) {
+                try { mod = req('lamejs/src/js/' + name + '.js'); } catch (error) { /* an older package has them inside */ }
+            }
+            if (mod) for (const s of scopes) if (!s[name]) s[name] = mod;
         }
         return req('lamejs');
     }
@@ -117,20 +126,9 @@
         return crc >>> 0;
     }
 
-    /**
-     * One Ogg page holding whole packets. `granule` is the page's granule
-     * position (a BigInt or a number), `flags` the header type (2 first
-     * page, 4 last page).
-     */
-    function oggPage(packets, { serial, sequence, granule, flags = 0 }) {
-        const lacing = [];
-        for (const packet of packets) {
-            let left = packet.length;
-            while (left >= 255) { lacing.push(255); left -= 255; }
-            lacing.push(left);
-        }
+    function oggRawPage(lacing, chunks, { serial, sequence, granule, flags = 0 }) {
         if (lacing.length > 255) throw new Error('too many packet segments for one Ogg page');
-        const payload = packets.reduce((n, p) => n + p.length, 0);
+        const payload = chunks.reduce((n, p) => n + p.length, 0);
         const page = new Uint8Array(27 + lacing.length + payload), view = new DataView(page.buffer);
         page.set([0x4f, 0x67, 0x67, 0x53], 0);
         page[4] = 0;
@@ -142,9 +140,24 @@
         page[26] = lacing.length;
         page.set(lacing, 27);
         let at = 27 + lacing.length;
-        for (const packet of packets) { page.set(packet, at); at += packet.length; }
+        for (const chunk of chunks) { page.set(chunk, at); at += chunk.length; }
         view.setUint32(22, oggCrc(page), true);
         return page;
+    }
+
+    /**
+     * One Ogg page holding whole packets. `granule` is the page's granule
+     * position (a BigInt or a number), `flags` the header type (2 first
+     * page, 4 last page).
+     */
+    function oggPage(packets, opts) {
+        const lacing = [];
+        for (const packet of packets) {
+            let left = packet.length;
+            while (left >= 255) { lacing.push(255); left -= 255; }
+            lacing.push(left);
+        }
+        return oggRawPage(lacing, packets, opts);
     }
 
     function opusHead(channels, preSkip, inputSampleRate) {
@@ -173,19 +186,65 @@
      * An Ogg Opus file from encoded packets: [{data: Uint8Array, samples}]
      * (samples at 48 kHz per packet), the OpusHead bytes (from the encoder's
      * decoder description, or built here), and the pre-skip in samples.
+     * When `totalSamples` (source length at 48 kHz) is provided, RFC 7845
+     * granule positions start from 0 and the EOS page is trimmed to
+     * `preSkip + totalSamples` so encoder flush padding is discarded.
      */
-    function oggOpusFile(packets, { head, preSkip = 312, channels = 1, inputSampleRate = 48000, serial = 0x52524f50, perPage = 50 } = {}) {
+    function oggOpusFile(packets, { head, preSkip = 312, channels = 1, inputSampleRate = 48000, serial = 0x52524f50, perPage = 50, totalSamples } = {}) {
         const pages = [];
         let sequence = 0;
         pages.push(oggPage([head || opusHead(channels, preSkip, inputSampleRate)], { serial, sequence: sequence++, granule: 0, flags: 2 }));
         pages.push(oggPage([opusTags()], { serial, sequence: sequence++, granule: 0 }));
-        let granule = BigInt(preSkip);
-        for (let i = 0; i < packets.length; i += perPage) {
-            const group = packets.slice(i, i + perPage);
-            for (const p of group) granule += BigInt(p.samples || 0);
-            const last = i + perPage >= packets.length;
-            pages.push(oggPage(group.map(p => p.data), { serial, sequence: sequence++, granule, flags: last ? 4 : 0 }));
+        const hasTotal = typeof totalSamples === 'number' && Number.isFinite(totalSamples) && totalSamples >= 0;
+        const targetEnd = hasTotal ? BigInt(preSkip) + BigInt(Math.round(totalSamples)) : null;
+        let granule = hasTotal ? 0n : BigInt(preSkip);
+        let prevGranule = 0n;
+        let group = [];
+        let groupSegments = 0;
+        const flushGroup = (isLast) => {
+            if (!group.length) return;
+            let pageGranule = granule;
+            if (isLast && targetEnd !== null) {
+                pageGranule = targetEnd < prevGranule ? prevGranule : (targetEnd > granule ? granule : targetEnd);
+            }
+            pages.push(oggPage(group.map(p => p.data), { serial, sequence: sequence++, granule: pageGranule, flags: isLast ? 4 : 0 }));
+            prevGranule = pageGranule;
+            group = [];
+            groupSegments = 0;
+        };
+        for (let i = 0; i < packets.length; i++) {
+            const p = packets[i];
+            const segs = Math.floor(p.data.length / 255) + 1;
+            const isLast = i === packets.length - 1;
+            if (segs > 255) {
+                flushGroup(false);
+                granule += BigInt(p.samples || 0);
+                let offset = 0;
+                let cont = 0;
+                const fullLacing = new Array(255).fill(255);
+                while (p.data.length - offset >= 255 * 255) {
+                    const slice = p.data.subarray(offset, offset + 255 * 255);
+                    pages.push(oggRawPage(fullLacing, [slice], { serial, sequence: sequence++, granule: -1n, flags: cont }));
+                    offset += 255 * 255;
+                    cont = 1;
+                }
+                const tail = p.data.subarray(offset);
+                let pageGranule = granule;
+                if (isLast && targetEnd !== null) {
+                    pageGranule = targetEnd < prevGranule ? prevGranule : (targetEnd > granule ? granule : targetEnd);
+                }
+                pages.push(oggPage([tail], { serial, sequence: sequence++, granule: pageGranule, flags: cont | (isLast ? 4 : 0) }));
+                prevGranule = pageGranule;
+                continue;
+            }
+            if (group.length > 0 && (group.length >= perPage || groupSegments + segs > 255)) {
+                flushGroup(false);
+            }
+            group.push(p);
+            groupSegments += segs;
+            granule += BigInt(p.samples || 0);
         }
+        flushGroup(true);
         if (!packets.length) pages.push(oggPage([], { serial, sequence: sequence++, granule: 0, flags: 4 }));
         const total = pages.reduce((n, p) => n + p.length, 0), out = new Uint8Array(total);
         let at = 0;
@@ -222,7 +281,7 @@
                 if (description && !head) head = new Uint8Array(description instanceof ArrayBuffer ? description : description.buffer.slice(description.byteOffset, description.byteOffset + description.byteLength));
                 const data = new Uint8Array(chunk.byteLength);
                 chunk.copyTo(data);
-                packets.push({ data, samples: Math.round((chunk.duration || 20000) * sampleRate / 1e6) });
+                packets.push({ data, samples: Math.round((chunk.duration || 20000) * 48000 / 1e6) });
             },
             error: error => { failure = error; }
         });
@@ -242,7 +301,8 @@
         let preSkip = 312;
         if (head && head.length >= 12 && String.fromCharCode(...head.subarray(0, 8)) === 'OpusHead') preSkip = new DataView(head.buffer, head.byteOffset, head.byteLength).getUint16(10, true);
         else head = null;
-        return oggOpusFile(packets, { head, preSkip, channels, inputSampleRate: buffer.sampleRate });
+        const totalSamples = Math.round(source.length * 48000 / sampleRate);
+        return oggOpusFile(packets, { head, preSkip, channels, inputSampleRate: buffer.sampleRate, totalSamples });
     }
 
     /** The file bytes for a format, as an ArrayBuffer. `lame` is the lamejs module when MP3 is wanted. */

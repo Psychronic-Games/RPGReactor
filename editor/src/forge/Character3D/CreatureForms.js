@@ -1906,10 +1906,10 @@
     }
     function sidecar(built) {
         const land = ['arthropod', 'worm', 'avian', 'bat', 'reptile'].includes(built.form);
-        const clips = [['Idle', 'idle'], [land ? 'Walk' : 'Swim', land ? 'walking' : 'swimming'], [land ? 'Run' : 'Glide', land ? 'dashing' : 'treading'], ['Attack', 'action']];
-        if (built.clips.some(c => c.name === 'Fly')) clips.push(['Fly', 'jumping'], ['Glide', 'action']);
-        else if (land && built.clips.some(c => c.name === 'Swim')) clips.push(['Swim', 'swimming'], ['Glide', 'treading']);
-        return { rig: null, creature: { form: built.form, habitat: land ? 'land' : 'aquatic' }, animations: clips.map(([name, trigger]) => ({ name, trigger, type: 'clip', clip: name })) };
+        const clips = [['Idle', 'idle', 'Idle'], [land ? 'Walk' : 'Swim', land ? 'walking' : 'swimming', land ? 'Walk' : 'Swim'], [land ? 'Run' : 'Glide', land ? 'dashing' : 'treading', land ? 'Run' : 'Glide'], ['attack', 'action', 'Attack']];
+        if (built.clips.some(c => c.name === 'Fly')) clips.push(['Fly', 'jumping', 'Fly'], ['Glide', 'action', 'Glide']);
+        else if (land && built.clips.some(c => c.name === 'Swim')) clips.push(['Swim', 'swimming', 'Swim'], ['Glide', 'treading', 'Glide']);
+        return { rig: null, creature: { form: built.form, habitat: land ? 'land' : 'aquatic' }, animations: clips.map(([name, trigger, clip]) => ({ name, trigger, type: 'clip', clip })) };
     }
     const api = { FORMS, SLIDERS, KINDS, MARINE_TYPES, WORM_TYPES, VARIANT_TYPES, variantsFor, withVariant, normalize, build, surfacePictures, POSES, poseClip, sidecar };
     root.RRCreatureForms = api;

@@ -156,7 +156,7 @@ test('penguins swim on flippers and exported assignments are accepted by the act
             assert.equal(rule.trigger,assignment.trigger,assignment.name+' must not fall back to always');
             assert.ok(b.clips.some(c=>c.name===rule.clip),rule.clip+' exists in the model');
         }
-        assert.equal(rules.find(r=>r.name==='Attack').trigger,'action');
+        assert.equal(rules.find(r=>r.name==='attack').trigger,'action');
     }
 });
 test('new creature names, variants and controls have explicit translations in every supported locale', () => {

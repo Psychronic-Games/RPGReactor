@@ -458,6 +458,7 @@ Scene_CharacterChoice.prototype.onBack = function() {
 
 /** Done: into the game when this began a new game, else back where the event called it from. */
 ReactorCharacters.finish = function() {
+    this._savedActor = null;
     if (typeof ReactorOnline !== "undefined") ReactorOnline.announceCharacter();
     if (this.starting) {
         this.starting = false;
@@ -470,6 +471,14 @@ ReactorCharacters.finish = function() {
 };
 
 ReactorCharacters.leave = function() {
+    if (this._savedActor) {
+        const saved = this._savedActor;
+        this._savedActor = null;
+        if (saved.actor) {
+            saved.actor.setName(saved.name);
+            saved.actor.setFaceImage(saved.faceName, saved.faceIndex);
+        }
+    }
     if (this.starting) {
         this.starting = false;
         if (typeof ReactorOnline !== "undefined") ReactorOnline.gameStarted = false;
@@ -494,9 +503,11 @@ ReactorCharacters.worker = function() {
             if (call) { if (event.data.error) call.reject(new Error(event.data.error)); else call.resolve(event.data.value); }
         };
         this._worker.onerror = event => {
+            const failed = this._worker;
+            this._worker = null;
+            try { failed?.terminate?.(); } catch (error) { /* already stopped */ }
             for (const call of this._calls.values()) call.reject(new Error(event.message || "The character builder's files did not load."));
             this._calls.clear();
-            this._worker = null;
         };
     }
     return this._worker;
@@ -577,6 +588,7 @@ class ReactorCharacterStudio {
         for (const key of keys) at = at[key] || (at[key] = {});
         at[last] = value;
         this.edits = (this.edits || 0) + 1;
+        (this._editedPaths = this._editedPaths || new Set()).add(path);
     }
 
     /** A slider's value, or where it rests until the Forge has given one. */
@@ -640,6 +652,7 @@ class ReactorCharacterStudio {
         let request = null;
         try {
             const edits = this.edits || 0, generation = this.generation || 0, triedAtStart = this._tried;
+            this._editedPaths = new Set();
             request = this.request;
             this.request = {};
             this._lookDue = false;
@@ -657,7 +670,27 @@ class ReactorCharacterStudio {
             // The worker's recipe is the whole of it, a new species' defaults among them; a change
             // made while it was building is newer, and the rebuild that follows carries it.
             if ((this.edits || 0) === edits) this.recipe = made.recipe;
-            else if (request.species || request.preset) { const kept = this.recipe; this.recipe = Object.assign(made.recipe, kept, { species: made.recipe.species, outfit: made.recipe.outfit }); }
+            else if (request.species) {
+                // Keep the new species' plan and defaults; replay only fields explicitly edited while it was building (when same body plan).
+                const kept = this.recipe;
+                const edited = this._editedPaths;
+                this.recipe = made.recipe;
+                if (edited && edited.size && (kept.plan || "human") === (made.recipe.plan || "human")) {
+                    for (const path of edited) {
+                        if (path === "plan" || path === "species") continue;
+                        const val = path.split(".").reduce((v, k) => (v == null ? v : v[k]), kept);
+                        if (val !== undefined) {
+                            const keys = path.split("."), last = keys.pop();
+                            let at = this.recipe;
+                            for (const key of keys) at = at[key] || (at[key] = {});
+                            at[last] = val;
+                        }
+                    }
+                }
+            } else if (request.preset) {
+                const kept = this.recipe;
+                this.recipe = Object.assign(made.recipe, kept, { outfit: made.recipe.outfit });
+            }
             await this.show(made);
             if (this.closed) return;
             this.status("");
@@ -744,8 +777,14 @@ class ReactorCharacterStudio {
     /** The newest build in the view; the last goes only once this one is ready to replace it. */
     async show(made) {
         const template = await ReactorCharacters.template(made.glb, 0, true);
-        if (this.closed) return;
+        if (this.closed) { this.dispose(template); return; }
         const model = Reactor3D.cloneModelTemplate(template);
+        // cloneModelTemplate gives `model` its own material instances while sharing geometry & textures:
+        // dispose only `template`'s unused material objects so they don't leak per rebuild.
+        template.traverse(child => {
+            if (!child.isMesh || !child.material) return;
+            for (const material of [].concat(child.material)) material?.dispose?.();
+        });
         const box = new THREE.Box3().setFromObject(model), height = Math.max(0.5, box.max.y - box.min.y);
         model.position.y = -box.min.y;
         if (this.model) { this.scene.remove(this.model); this.dispose(this.model); }
@@ -1384,6 +1423,14 @@ Scene_CharacterCreator.prototype.openName = async function() {
     this._openingName = true;
     try {
         const id = ReactorCharacters.baseActorId(), actor = $gameActors.actor(id);
+        if (actor && !ReactorCharacters._savedActor) {
+            ReactorCharacters._savedActor = {
+                actor,
+                name: actor.name(),
+                faceName: actor.faceName(),
+                faceIndex: actor.faceIndex()
+            };
+        }
         if (this._studio.name) actor.setName(this._studio.name);
         const url = typeof this._studio.portrait === "function" ? this._studio.portrait() : "";
         if (url) await ReactorCharacters.wearPreviewFace(actor, url).catch(() => null);

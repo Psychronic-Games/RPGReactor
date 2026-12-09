@@ -60,25 +60,25 @@
 
     /** The clips each cell asks for, best first; the first one the character has is used, else Idle. */
     const CLIPS = {
-        walk: ['walk'],
-        run: ['run', 'trot', 'gallop'],
+        walk: ['walk', 'crawl', 'glide', 'swim'],
+        run: ['run', 'trot', 'gallop', 'swimFast', 'fly', 'swim', 'glide', 'crawl', 'walk'],
         lift: ['carry', 'lift', 'armsUp'],
-        attack: ['sword', 'swordSwing', 'swing', 'slash', 'attack', 'punch', 'fight'],
-        thrust: ['swordThrust', 'thrust', 'stab', 'spear', 'lunge', 'sword', 'fight'],
+        attack: ['sword', 'swordSwing', 'swing', 'slash', 'attack', 'pounce', 'punch', 'fight'],
+        thrust: ['swordThrust', 'thrust', 'stab', 'spear', 'lunge', 'sword', 'attack', 'fight'],
         missile: ['bow', 'bowShot', 'archery', 'shootBow', 'throw', 'shoot', 'pistol', 'rifle'],
         guard: ['defend', 'guard', 'block', 'fight'],
         cast: ['cast', 'spell', 'chant', 'armsUp'],
         spell: ['spell', 'cast', 'armsUp'],
         hit: ['hit', 'hurt', 'damage', 'flinch', 'fall'],
         dodge: ['dodge', 'evade', 'sidestep', 'backstep', 'backflip', 'jump'],
-        skill: ['skill', 'special', 'throw', 'cast', 'fight'],
+        skill: ['skill', 'special', 'throw', 'cast', 'attack', 'fight'],
         item: ['item', 'use', 'drink', 'wave'],
         victory: ['victory', 'cheer', 'celebrate', 'armsUp', 'wave'],
         weak: ['weak', 'dying', 'tired', 'kneel', 'crouch'],
         abnormal: ['dizzy', 'abnormal', 'stagger', 'crouch', 'kneel'],
-        sleep: ['sleep', 'lieSide', 'lieBack'],
-        dead: ['death', 'dead', 'ko', 'lieBack', 'lieSide'],
-        jump: ['jump'],
+        sleep: ['sleep', 'lieSide', 'lieBack', 'lieDown'],
+        dead: ['death', 'dead', 'ko', 'lieBack', 'lieSide', 'lieDown'],
+        jump: ['jump', 'fly', 'pounce', 'rear'],
         kneel: ['kneel', 'crouch']
     };
 
@@ -1238,6 +1238,24 @@
         }
     }
 
+    /** The pose list available for the character's active body plan and species. */
+    function posesFor(builder, view) {
+        const defs = view && view.boneDefs;
+        if (view && view.plan === 'slime') return (root.RRSlimeBody && root.RRSlimeBody.POSES) || [];
+        if (view && view.plan === 'quadruped') {
+            const C = root.RRCreatureBody;
+            if (!C) return [];
+            return typeof C.posesFor === 'function' && builder && builder.recipe ? C.posesFor(builder.recipe) : (C.POSES || []);
+        }
+        if (defs && root.RRCharacterCentaur && root.RRCharacterCentaur.hasHorse && root.RRCharacterCentaur.hasHorse(defs)) {
+            return root.RRCharacterCentaur.POSES || [];
+        }
+        if (defs && root.RRMerfolkBody && root.RRMerfolkBody.hasTail && root.RRMerfolkBody.hasTail(defs)) {
+            return root.RRMerfolkBody.POSES || [];
+        }
+        return (root.RRCharacterPoses && root.RRCharacterPoses.POSES) || [];
+    }
+
     async function renderSheet(builder, settings, progress) {
         const THREE = root.THREE, view = builder._view;
         const rootElement = builder.root;
@@ -1247,7 +1265,7 @@
         const shrink = restore ? enlarge(view, builder._result) : null;
         const elevation = settings.layout === 'face' ? l.elevation : Math.max(0, Math.min(75, Number.isFinite(settings.elevation) ? settings.elevation : l.elevation));
         const cells = plan(settings.layout, { expressions: settings.expressions, view: settings.view, frames: settings.frames, face: settings.face, only: settings.only });
-        const poses = view.plan === 'quadruped' ? (root.RRCreatureBody && root.RRCreatureBody.POSES) : (root.RRCharacterPoses && root.RRCharacterPoses.POSES);
+        const poses = posesFor(builder, view);
         const ids = new Set((poses || []).map(p => p.id));
         const has = id => id === 'idle' || (ids.has(id) && !!builder._poseAction(id));
         for (const c of cells) { c.clipId = resolveClip(c.clip, has); if (c.upper) c.upperId = resolveClip(c.upper, has); }
@@ -1256,7 +1274,7 @@
         const cel = settings.look === 'cel' && settings.layout !== 'face';
         const k = Math.max(2, Math.min(6, Math.floor(512 / size)));
         const renderer = view.renderer, canvas = renderer.domElement;
-        const saved = { ratio: renderer.getPixelRatio(), size: renderer.getSize(new THREE.Vector2()), action: view.action, yaw: view.group.rotation.y, floor: view.floor.visible, blob: view.blob.visible, visibility: canvas.style.visibility, clear: renderer.getClearAlpha() };
+        const saved = { ratio: renderer.getPixelRatio(), size: renderer.getSize(new THREE.Vector2()), action: view.action, yaw: view.group.rotation.y, floor: view.floor.visible, blob: view.blob.visible, merRock: view.merRock ? view.merRock.visible : null, expression: builder.expression || 'neutral', visibility: canvas.style.visibility, clear: renderer.getClearAlpha() };
         cancelAnimationFrame(view.loop); view.loop = 0;
         cancelAnimationFrame(view.frame); view.frame = 0;
         builder._sheetExporting.drawing = true;
@@ -1275,6 +1293,7 @@
         // A portrait's head gets its inside drawn too (`headInside`), so an open mouth is never a hole in the sheet.
         const inside = l.id === 'face' ? headInside(builder, view, renderer, THREE) : null;
         view.floor.visible = false; view.blob.visible = false;
+        if (view.merRock) view.merRock.visible = false;
         const pose = poser(builder);
         const upperBones = view.bones.filter(b => /^(Spine1|Spine2|Neck|Head|(Left|Right)(Shoulder|Arm|ForeArm|Hand))/.test(b.name));
         const posed = c => {
@@ -1352,7 +1371,6 @@
                 blit(sheet, width, px, size, size, c.col, c.row);
                 await breathe();
             }
-            if (faceSpan) setExpression(builder, 'neutral');
             if (pixelArt) quantize(sheet, 32);
             if (cel) {
                 const drawn = celDraw(celCells, Math.max(4, Math.min(32, Math.round(settings.colors) || 12)));
@@ -1361,6 +1379,7 @@
             // The shadow last, under the finished figure and its outline; a face has none.
             if (settings.shadow && !faceSpan && l.id !== 'face') castShadows(sheet, width, height, size, settings.shadowAngle, pixelArt || cel, settings.shadowDistance / 100);
         } finally {
+            if (portrait && builder._view === view) setExpression(builder, saved.expression);
             if (flat) flat.dispose();
             if (inside) inside.dispose();
             view.scene.remove(fill, rim);
@@ -1372,6 +1391,7 @@
                 renderer.setClearColor(0x000000, saved.clear);
             }
             view.floor.visible = saved.floor; view.blob.visible = saved.blob;
+            if (view.merRock && saved.merRock !== null) view.merRock.visible = saved.merRock;
             view.group.rotation.y = saved.yaw;
             view.mixer.stopAllAction();
             view.action = restore ? null : saved.action;
@@ -1604,6 +1624,7 @@
             const presets = facePresets();
             const frames = framesOf(l.id, state.frames), anim = faceAnimOf(state), cols = face ? l.columns * anim.frames : columnsOf(l.id, frames), file = fileName(l.id, name, frames, state);
             const presetOptions = presets.map(p => `<option value="${p.id}"${p.id === state.preset ? ' selected' : ''}>${esc(t(p.label))}</option>`).join('');
+            const plan = builder.recipe?.plan || builder._result?.plan || (builder.human === false ? 'quadruped' : 'human');
             const keep = panel.scrollTop;
             panel.innerHTML = `
                 <div class="lit-section rr-c3d-card-sec rr-c3d-sheet-sec"><div class="lit-section-header rr-c3d-sechead rr-c3d-sheet-head"><span class="r3d-sec-title">${esc(t('Sprite sheet'))}</span><button class="rr-btn-chip" data-x="close" title="${esc(t('Back to the 3D model'))}">◂ ${esc(t('3D model'))}</button></div><div class="lit-section-body rr-c3d-secbody">
@@ -1624,7 +1645,7 @@
                 ${anim.mouths.map((id, i) => `<label class="rr-c3d-row rr-c3d-choice"><span class="rr-c3d-label">${esc(t('Frame {n}', { n: i + 2 }))}</span><select class="rr-select" data-x="mouth" data-i="${i}">${MOUTH_SHAPES.map(m => `<option value="${m}"${m === id ? ' selected' : ''}>${esc(t(mouthLabel(m)))}</option>`).join('')}</select></label>`).join('')}` : ''}` : ''}
                 <div class="rr-c3d-row rr-c3d-colorrow"><span class="rr-c3d-label">${esc(t('Background'))}</span><select class="rr-select" data-x="bgmode"><option value=""${state.background ? '' : ' selected'}>${esc(t('Transparent'))}</option><option value="color"${state.background ? ' selected' : ''}>${esc(t('Color'))}</option></select><button class="rr-c3d-color" data-x="bgcolor" style="--rr-c3d-swatch:${esc(state.background || '#3a3f4b')}" title="${esc(state.background || '')}"${state.background ? '' : ' hidden'}></button></div>`
                 : `
-                ${builder.human === false ? '' : `<label class="rr-c3d-row rr-c3d-choice"><span class="rr-c3d-label">${esc(t('Style'))}</span><select class="rr-select" data-x="style">${STYLES.map(o => `<option value="${o.id}"${o.id === state.style ? ' selected' : ''}>${esc(t(o.label))}</option>`).join('')}</select></label>`}
+                ${plan !== 'human' ? '' : `<label class="rr-c3d-row rr-c3d-choice"><span class="rr-c3d-label">${esc(t('Style'))}</span><select class="rr-select" data-x="style">${STYLES.map(o => `<option value="${o.id}"${o.id === state.style ? ' selected' : ''}>${esc(t(o.label))}</option>`).join('')}</select></label>`}
                 <label class="rr-c3d-row"><span class="rr-c3d-label">${esc(t('Camera angle'))}</span><input type="range" data-x="elevation" min="0" max="60" step="1" value="${state.elevation}"><span class="rr-c3d-value">${state.elevation}°</span></label>
                 <label class="rr-c3d-row rr-c3d-choice"><span class="rr-c3d-label">${esc(t('Look'))}</span><select class="rr-select" data-x="look">${LOOKS.map(o => `<option value="${o.id}"${o.id === state.look ? ' selected' : ''}>${esc(t(o.label))}</option>`).join('')}</select></label>
                 ${state.look === 'cel' ? `<label class="rr-c3d-row" title="${esc(t('How many surface colors the whole sheet is drawn in; each has its own shadow and light.'))}"><span class="rr-c3d-label">${esc(t('Colors'))}</span><input type="range" data-x="colors" min="4" max="24" step="1" value="${state.colors}"><span class="rr-c3d-value">${state.colors}</span></label>` : ''}
@@ -1710,7 +1731,7 @@
         const idle = () => { const P = builder._painter; return !!(builder._result && builder._view && !builder._pending && !builder._rebuildOwed && !(builder._liveJob && builder._liveJob.busy) && !(P && (P.busy || P.next)) && !builder._settle && !builder._sheetExporting); };
         const tick = async () => {
             if (!el.isConnected) { clearInterval(live.timer); return; }
-            if (live.busy || panel.dataset.busy) return;
+            if (live.busy || live.exporting || panel.dataset.busy) return;
             const settings = settingsOf(state), want = JSON.stringify([builder.recipe, settings]);
             // The picture on the stage is of the character and settings it was drawn for. From the moment either
             // changes until the new sheet is in (seconds for a large one), it is dimmed and says so: a Dog still
@@ -1747,6 +1768,8 @@
         el._close = () => {
             clearInterval(live.timer); cancelAnimationFrame(live.frame);
             if (watch) watch.disconnect();
+            const img = preview(panel);
+            if (img && img.src && img.src.startsWith('blob:')) { URL.revokeObjectURL(img.src); img.removeAttribute('src'); }
             el.remove();
             if (chip) chip.classList.remove('is-active');
         };
@@ -1819,10 +1842,13 @@
             else if (b.dataset.x === 'size') { state.frame = Number(b.dataset.n); draw(); }
             else if (b.dataset.x === 'bgcolor' && root.RRColorPopover) {
                 root.RRColorPopover.open(b, { value: state.background || '#3a3f4b', onInput: hex => { state.background = hex; b.style.setProperty('--rr-c3d-swatch', hex); }, onChange: hex => { state.background = hex; b.style.setProperty('--rr-c3d-swatch', hex); b.title = hex; } });
-            } else if (b.dataset.x === 'export' && !panel.dataset.busy) {
-                // The picture being drawn is let finish; the sheet saved is drawn from the settings as they stand.
-                for (let i = 0; i < 400 && live.busy; i++) await new Promise(done => setTimeout(done, 50));
-                if (el.isConnected && !panel.dataset.busy) exportNow(builder, panel, state, preview);
+            } else if (b.dataset.x === 'export' && !live.exporting && !panel.dataset.busy) {
+                live.exporting = true;
+                try {
+                    // The picture being drawn is let finish; the sheet saved is drawn from the settings as they stand.
+                    for (let i = 0; i < 400 && live.busy; i++) await new Promise(done => setTimeout(done, 50));
+                    if (el.isConnected && !panel.dataset.busy) await exportNow(builder, panel, state, preview);
+                } finally { live.exporting = false; }
             }
         });
         draw();
@@ -1844,36 +1870,38 @@
         const rootElement = builder.root, view = builder._view;
         const current = () => builder.root === rootElement && builder._view === view && builder._project?.()?.path === project?.path;
         const status = panel.querySelector('.rr-c3d-export-status');
-        if (!project) return;
-        let name = safeName(builder.name);
-        if (!name) {
-            name = safeName(await root.RRDialog.prompt(t('Name this character:'), { title: t('Export Sprite Sheet'), value: t('Villager') }));
-            if (!name || !current()) return;
-            builder.name = name;
-            const input = builder.root.querySelector('.rr-c3d-name-input');
-            if (input) input.value = name;
-        }
-        const fs = require('fs'), path = require('path'), l = layout(state.layout);
-        const frames = framesOf(l.id, state.frames);
-        const file = path.join(project.path, 'img', l.folder, fileName(l.id, name, frames, state));
-        if (fs.existsSync(file) && !await root.RRDialog.confirm(t('Replace {file}?', { file: 'img/' + l.folder + '/' + path.basename(file) }), { title: t('Export Sprite Sheet'), ok: t('Replace'), danger: true })) return;
-        if (!current()) return;
+        if (!project || panel.dataset.busy) return;
         const bar = panel.querySelector('.rr-c3d-export-progress'), go = panel.querySelector('.rr-c3d-export-go');
         panel.dataset.busy = '1';
-        builder.root.classList.add('is-exporting');
-        bar.hidden = false; go.disabled = true;
-        status.textContent = t('Rendering…');
-        status.dataset.kind = '';
-        const started = performance.now();
+        if (go) go.disabled = true;
         try {
+            let name = safeName(builder.name);
+            if (!name) {
+                name = safeName(await root.RRDialog.prompt(t('Name this character:'), { title: t('Export Sprite Sheet'), value: t('Villager') }));
+                if (!name || !current()) return;
+                builder.name = name;
+                const input = builder.root.querySelector('.rr-c3d-name-input');
+                if (input) input.value = name;
+            }
+            const fs = require('fs'), path = require('path'), l = layout(state.layout);
+            const frames = framesOf(l.id, state.frames);
+            const file = path.join(project.path, 'img', l.folder, fileName(l.id, name, frames, state));
+            if (fs.existsSync(file) && !await root.RRDialog.confirm(t('Replace {file}?', { file: 'img/' + l.folder + '/' + path.basename(file) }), { title: t('Export Sprite Sheet'), ok: t('Replace'), danger: true })) return;
+            if (!current()) return;
+            builder.root.classList.add('is-exporting');
+            if (bar) bar.hidden = false;
+            status.textContent = t('Rendering…');
+            status.dataset.kind = '';
+            const started = performance.now();
             const settings = settingsOf(state);
-            const sheet = await render(builder, settings, (done, total) => { bar.firstElementChild.style.width = Math.round(done / total * 100) + '%'; });
+            const sheet = await render(builder, settings, (done, total) => { if (bar && bar.firstElementChild) bar.firstElementChild.style.width = Math.round(done / total * 100) + '%'; });
             const png = await toPng(sheet);
             if (!current()) return;
             const seconds = ((performance.now() - started) / 1000).toFixed(1);
             const atomic = root.RRWriteFileAtomicSync || ((io, target, data) => io.writeFileSync(target, data));
             fs.mkdirSync(path.dirname(file), { recursive: true });
             atomic(fs, file, png);
+            await root.RPGReactorHost?.flush?.();
             status.textContent = t('Saved img/{folder}/{file} ({s} s).', { folder: l.folder, file: path.basename(file), s: seconds });
             status.dataset.kind = 'ok';
             const img = preview(panel);
@@ -1889,14 +1917,15 @@
         } finally {
             delete panel.dataset.busy;
             rootElement.classList.remove('is-exporting');
-            bar.hidden = true; go.disabled = false;
+            if (bar) bar.hidden = true;
+            if (go) go.disabled = false;
         }
     }
 
     const api = {
         LAYOUTS, CLIPS, SV_MOTIONS, SV_CLIPS, FACE_PRESETS, YAW, SV_YAW, CARDINAL, DIAGONAL,
         STYLES, LOOKS, STANDARD_HEIGHT, pixelsPerMeter, FRAME_CHOICES, frameTag, framesOf, faceAnimOf, faceTag, frameFace, mouthOpen, talkFrame, MOUTH_SHAPES, MOUTH_NAMES, columnsOf, layout, plan, resolveClip, blockOrigin, cellMetrics, fit, fitFace, frustum, project,
-        downsample, outline, softOutline, closeHoles, shadowStep, shadowFit, shadowed, castShadows, loadGuide, saveGuide, grade, skinLike, threshold, quantize, clusters, celCell, celRamp, celDraw, SPRITE_VIEW_HINT, settingsOf, dialRow, watchDial, facePresets, SHADOW, strips, tileZoom, gridZoom, chibiRecipe, headScale, headMeasure, blit, alphaBounds, fileName, safeName, measure, toPng, render, openPanel, expressionList
+        downsample, outline, softOutline, closeHoles, shadowStep, shadowFit, shadowed, castShadows, loadGuide, saveGuide, grade, skinLike, threshold, quantize, clusters, celCell, celRamp, celDraw, SPRITE_VIEW_HINT, settingsOf, dialRow, watchDial, facePresets, posesFor, SHADOW, strips, tileZoom, gridZoom, chibiRecipe, headScale, headMeasure, blit, alphaBounds, fileName, safeName, measure, toPng, render, openPanel, expressionList
     };
     root.RRCharacterSpriteSheet = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

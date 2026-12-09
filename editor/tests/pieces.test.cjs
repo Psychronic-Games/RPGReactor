@@ -261,7 +261,7 @@ test('the scene lays pieces down per material and can lay them again alone', () 
     assert.ok(chunked._pieceMeshes.includes(far), 'the far chunk was left alone');
     assert.ok(!chunked._pieceMeshes.includes(near), 'the edited chunk was replaced');
     assert.equal(chunked._pieceMeshes.length, 2);
-    assert.match(read('editor/src/PieceBuilderManager.js'), /this\.announce\(false, \{ x0: target\.x - 1, y0: target\.y - 1, x1: target\.x \+ 1, y1: target\.y \+ 1 \}\)/, 'a dab names its cells');
+    assert.match(read('editor/src/PieceBuilderManager.js'), /this\.announce\(false, this\._withErased\(\{ x0: target\.x - 1, y0: target\.y - 1, x1: target\.x \+ 1, y1: target\.y \+ 1 \}\)\)/, 'a dab names its cells (and the pieces it took)');
     assert.match(read('editor/src/MapEditor3D.js'), /scene\.updatePieces\(mapData, name => materials\[name\] \|\| null, region\);/);
     // The game's default loader asks ImageManager for img/materials.
     assert.match(source3D(), /ImageManager\.loadBitmap\("img\/materials\/", name\)/);

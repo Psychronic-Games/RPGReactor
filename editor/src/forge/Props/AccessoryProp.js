@@ -238,7 +238,7 @@
                 const label=OPTION_LABELS[key]||key;
                 if(spec==='check')html+=this._check('accessory.'+key,label);
                 else if(Array.isArray(spec[0]))html+=this._select('accessory.'+key,label,spec);
-                else html+=this._slider({path:'accessory.'+key,label,range:spec,step:key==='pockets'||key==='vents'?1:.05});
+                else { const isInt=key==='pockets'||key==='vents'; html+=this._slider({path:'accessory.'+key,label,range:spec,step:isInt?1:.05,format:isInt?'int':''}); }
             }
             if(r.accessory.id==='earScouter')html+=this._check('accessory.animate','Animated display')+`<label class="rr-c3d-row"><span class="rr-c3d-label">${this._t('Display readout')}</span><input class="rr-input rr-prop-text" data-path="accessory.displayText" maxlength="32" value="${String(r.accessory.displayText).replace(/&/g,'&amp;').replace(/"/g,'&quot;')}"></label>`;
             html+=this._section('Look')+this._color('accessory.color','Color');

@@ -56,7 +56,7 @@ class DatabaseCharacterCreationEditor {
                 form.check('character-outfit', tt('Outfit'), rules.outfit !== false),
                 form.check('character-colors', tt('Colors'), rules.colors !== false),
                 form.check('character-extreme', tt('Extreme proportions'), !!rules.extreme),
-                form.check('character-anatomy', tt('Anatomical detail'), !!rules.anatomy, tt('Off by default. Consider who plays your game before turning this on.')),
+                // Anatomical detail is hidden until in-game anatomy controls exist; any saved rules.anatomy value is preserved in ReactorCharacters.json.
                 form.choice('character-species', tt('Species'), [['human', tt('Human only')], ['all', tt('All species')]], rules.species === 'all' ? 'all' : 'human'),
                 form.choice('character-quality', tt('Model quality'), [['standard', tt('Standard: smaller and faster')], ['high', tt('High: more detail, larger files')]], settings.quality))}`);
 
@@ -101,7 +101,7 @@ class DatabaseCharacterCreationEditor {
             const value = Math.round(Number(event.target.value));
             settings.nameLength = event.target.value = Number.isFinite(value) ? Math.max(1, Math.min(24, value)) : 16;
         });
-        for (const key of ['body', 'face', 'hair', 'outfit', 'colors', 'extreme', 'anatomy']) {
+        for (const key of ['body', 'face', 'hair', 'outfit', 'colors', 'extreme']) {
             field('character-' + key).addEventListener('change', event => { rules[key] = event.target.checked; });
         }
         field('character-species').addEventListener('change', event => { rules.species = event.target.value; });

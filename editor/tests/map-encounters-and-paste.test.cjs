@@ -89,3 +89,36 @@ test('placement after a map, and at the end of the top level', () => {
     assert.deepEqual({ ...controller.getMapInsertPlacement(2) }, { parentId: 0, order: 1.5 });
     assert.deepEqual({ ...controller.getMapInsertPlacement(null) }, { parentId: 0, order: 3 });
 });
+
+// Audit 2026-11-06: a map pasted in the project it came from, after its tileset was edited, was given a duplicate
+// tileset (its copy matched nothing by content). It keeps its own; from another project the tileset is still imported.
+test('Paste Map within its own project keeps the map\'s tileset; from another project it imports it', async () => {
+    const run = async sourcePath => {
+        const tilesets = [null, { id: 1, name: 'Edited since the copy', flags: [1] }];
+        const written = [];
+        let imported = 0;
+        const Controller = vm.runInNewContext(`${controllerSource}\nProjectController;`, {
+            console, process, require, nw: {}, document: { getElementById: () => null },
+            RRDialog: { alert: async message => { throw new Error('alert: ' + message); } },
+            ReactorClipboard: { read: async () => ({ payload: {
+                sourceProjectPath: sourcePath, mapId: 1, mapInfo: { name: 'Town' },
+                mapData: { width: 1, height: 1, data: [0, 0, 0, 0, 0, 0], tilesetId: 1 },
+                tileset: { id: 1, name: 'As copied', flags: [0] } } }) }
+        });
+        const controller = Object.create(Controller.prototype);
+        Object.assign(controller, {
+            currentProject: { path: path.join(root, 'no-such-project'), maps: [] },
+            databaseManager: { data: { tilesets }, getTileset: id => tilesets[id], getTilesets: () => tilesets.filter(Boolean), saveJSON: async () => true },
+            projectManager: { saveMapInfos: () => true },
+            _t: key => key, _tt: text => text,
+            _writeFileAtomic: (fsModule, file, text) => written.push(JSON.parse(text)),
+            bumpVersionId() {}, renderMapsList() {}
+        });
+        const importer = controller.importCopiedTileset;
+        controller.importCopiedTileset = function(...args) { imported++; return importer.apply(this, args); };
+        await controller.pasteMap(null);
+        return { tilesetId: written[0]?.tilesetId, imported, tilesets: controller.databaseManager.data.tilesets.filter(Boolean).length };
+    };
+    assert.deepEqual(await run(path.join(root, 'no-such-project')), { tilesetId: 1, imported: 0, tilesets: 1 });
+    assert.deepEqual(await run(path.join(root, 'another-project')), { tilesetId: 2, imported: 1, tilesets: 2 });
+});

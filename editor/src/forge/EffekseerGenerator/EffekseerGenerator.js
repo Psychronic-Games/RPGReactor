@@ -79,6 +79,10 @@ class EffekseerGenerator {
         this._gizmo = null;
         this._modelCache = new Map();    // model path → { bytes, dataUrl }
         this._customTexCache = new Map();   // basename → dataUrl (from project file)
+        this._customTexProject = null;      // projectPath owning _customTexCache
+        this._loadedProjectPath = null;     // last non-null projectPath mounted
+        this._customExportName = false;     // true once user edits or opens a named design
+        this._lastAutoExportName = '';
         this._bakeCache = new Map();     // baked AG sprite sheets (per layer/params)
         this._updateTick = 0;            // total simulation updates (drives deferred release)
         this._retiredEffects = [];       // [{ effect, tick }] — released ≥2 updates after stop
@@ -384,10 +388,23 @@ class EffekseerGenerator {
     /** Point the gizmo (and the live-drag delta) at the active keyframe's
      *  stored orientation — call whenever the active layer/keyframe changes. */
     _syncTiltUI() {
-        this._displayTilt = this._activeTilt();
-        this._tiltDelta = { x: 0, y: 0, z: 0 };
+        const t = this._activeTilt();
+        const simple = this._stack.length === 1 && (this._layer().keyframes || []).length <= 1;
+        if (simple) {
+            // Single layer + single keyframe skips rebuilds on drag, so the
+            // loaded effect still has _displayTilt baked in. Keep _displayTilt
+            // intact and preserve the live handle delta instead of snapping back.
+            this._tiltDelta = EffekseerGenerator.orientDeltaZXY(
+                this._displayTilt, t, this._tiltDelta);
+        } else {
+            const hasPendingTilt = Math.abs(this._tiltDelta.x) > 1e-4
+                || Math.abs(this._tiltDelta.y) > 1e-4
+                || Math.abs(this._tiltDelta.z) > 1e-4;
+            this._displayTilt = t;
+            this._tiltDelta = { x: 0, y: 0, z: 0 };
+            if (hasPendingTilt && !this._rebuildPending) this._scheduleRebuild();
+        }
         if (this._gizmo) {
-            const t = this._displayTilt;
             this._gizmo.setRotation(t.x, t.y, t.z);
         }
     }
@@ -552,29 +569,12 @@ class EffekseerGenerator {
         for (const entry of this._stack) {
             const recipe = this._recipeOf(entry);
             if (!recipe || entry.hidden) continue;
-            const params = RR_EfkRecipeUtil.resolveParams(recipe, entry.values);
-
-            const texMap = this._resolveTextures(recipe, params).map((path) => {
-                if (!texIndex.has(path)) {
-                    texIndex.set(path, textures.length);
-                    textures.push(path);
-                }
-                return texIndex.get(path);
-            });
-            const layerModels = this._recipeModels(recipe, params);
-            const modelMap = layerModels.map((m) => {
-                if (!modelIndex.has(m.path)) {
-                    modelIndex.set(m.path, models.length);
-                    models.push(m);
-                }
-                return modelIndex.get(m.path);
-            });
 
             // Keyframed layers: topology comes from KEYFRAME 1; the
             // transition to the LAST keyframe is applied natively below
             // (size via eased wrapper scale, opacity via eased colors).
-            const kfs = Array.isArray(entry.keyframes) ? entry.keyframes : null;
-            const paramsA = kfs && kfs.length > 1 ? RR_EfkRecipeUtil.resolveParams(recipe, kfs[0]) : params;
+            const kfs = Array.isArray(entry.keyframes) && entry.keyframes.length ? entry.keyframes : null;
+            const paramsA = RR_EfkRecipeUtil.resolveParams(recipe, kfs ? kfs[0] : (entry.values || {}));
 
             // Per-keyframe orientation (degrees) → baked onto the layer
             // wrapper below: fixed rotation when uniform, FCurve tween
@@ -595,6 +595,8 @@ class EffekseerGenerator {
                 crossfade = texKeys.some((k2) => kfs.some((kf) => (kf[k2] || '') !== (kfs[0][k2] || '')));
             }
             let layerNodes;
+            let texMap = null;
+            let modelMap = null;
             if (crossfade) {
                 const K = kfs.length;
                 const startAbs = entry.start || 0;
@@ -696,6 +698,21 @@ class EffekseerGenerator {
                     };
                 }
             } else {
+                texMap = this._resolveTextures(recipe, paramsA).map((path) => {
+                    if (!texIndex.has(path)) {
+                        texIndex.set(path, textures.length);
+                        textures.push(path);
+                    }
+                    return texIndex.get(path);
+                });
+                const layerModels = this._recipeModels(recipe, paramsA);
+                modelMap = layerModels.map((m) => {
+                    if (!modelIndex.has(m.path)) {
+                        modelIndex.set(m.path, models.length);
+                        models.push(m);
+                    }
+                    return modelIndex.get(m.path);
+                });
                 layerNodes = recipe.build(paramsA);
             }
             if (!crossfade) (function remap(list) {
@@ -1025,6 +1042,32 @@ class EffekseerGenerator {
 
     // ── UI ───────────────────────────────────────────────────────────────
 
+    _syncCustomTexProject(projectPath) {
+        const next = projectPath || null;
+        if (this._customTexProject !== next) {
+            this._customTexCache.clear();
+            this._customTexProject = next;
+        }
+    }
+
+    _resetProjectState() {
+        const firstCat = buildEfkRecipeCategories().values().next().value;
+        const firstId = firstCat && firstCat[0] ? firstCat[0].id
+            : (RR_EFK_RECIPE_REGISTRY[0] ? RR_EFK_RECIPE_REGISTRY[0].id : null);
+        this._stack = [{ recipeId: firstId, values: {}, start: 0, end: 0 }];
+        this._activeLayer = 0;
+        this._effectDuration = 120;
+        this._loopPreview = true;
+        this._tiltDelta = { x: 0, y: 0, z: 0 };
+        this._displayTilt = { x: 0, y: 0, z: 0 };
+        this._openedDesign = null;
+        this.designGroup = '';
+        this._pendingName = null;
+        this._customExportName = false;
+        this._lastAutoExportName = '';
+        this._bakeCache.clear();
+    }
+
     renderInto(contentEl, projectController) {
         // Fresh DOM → the old canvas (and its GL context) is going away.
         this._teardownPreview();
@@ -1032,6 +1075,14 @@ class EffekseerGenerator {
 
         this.projectController = projectController;
         this.contentEl = contentEl;
+        const nextProjectPath = projectController && projectController.getCurrentProject
+            ? (projectController.getCurrentProject()?.path || null)
+            : null;
+        this._syncCustomTexProject(nextProjectPath);
+        if (this._loadedProjectPath !== null && nextProjectPath && this._loadedProjectPath !== nextProjectPath) {
+            this._resetProjectState();
+        }
+        if (nextProjectPath) this._loadedProjectPath = nextProjectPath;
         // Re-rendering must not jump the recipe list back to the top.
         const prevSidebar = contentEl.querySelector ? contentEl.querySelector('.rr-efk-sidebar') : null;
         this._sidebarScroll = prevSidebar ? prevSidebar.scrollTop : (this._sidebarScroll || 0);
@@ -1202,10 +1253,23 @@ class EffekseerGenerator {
 
         const nameInput = contentEl.querySelector('.rr-efk-name');
         const recipe = this._recipe();
+        const defName = recipe ? this._defaultExportName() : '';
+        this._lastAutoExportName = defName;
         // A design opened before the page was drawn keeps the name it was opened with.
-        if (this._pendingName != null) nameInput.value = this._pendingName;
-        else if (recipe) nameInput.value = this._defaultExportName();
+        if (this._pendingName != null) {
+            nameInput.value = this._pendingName;
+            this._customExportName = !!this._pendingName && this._pendingName !== defName;
+        } else if (recipe) {
+            nameInput.value = defName;
+            this._customExportName = false;
+        }
         this._pendingName = null;
+        if (nameInput) {
+            nameInput.addEventListener('input', () => {
+                const v = (nameInput.value || '').trim();
+                this._customExportName = !!v && v !== this._lastAutoExportName;
+            });
+        }
 
         const sidebarEl = contentEl.querySelector('.rr-efk-sidebar');
         if (sidebarEl) sidebarEl.scrollTop = this._sidebarScroll;
@@ -1240,7 +1304,13 @@ class EffekseerGenerator {
         this._renderParams();
         this._refreshPresetList();
         const nameInput = this.contentEl.querySelector('.rr-efk-name');
-        if (nameInput) nameInput.value = this._defaultExportName();
+        const nextDefault = this._defaultExportName();
+        if (nameInput) {
+            const cur = (nameInput.value || '').trim();
+            const isAuto = !this._customExportName && (!cur || cur === this._lastAutoExportName);
+            if (isAuto) nameInput.value = nextDefault;
+        }
+        this._lastAutoExportName = nextDefault;
     }
 
     /**
@@ -1406,6 +1476,8 @@ class EffekseerGenerator {
             applyDrag: (cur, yawDeg, pitchDeg, rollDeg) =>
                 EffekseerGenerator.orientApplyDrag(cur, yawDeg, pitchDeg, rollDeg),
         });
+        this._displayTilt = this._activeTilt();
+        this._tiltDelta = { x: 0, y: 0, z: 0 };
         this._syncTiltUI();
         const resetBtn = this.contentEl.querySelector('.rr-efk-gizmo-reset');
         if (resetBtn) {
@@ -1455,11 +1527,12 @@ class EffekseerGenerator {
             mode = null;
             canvas.style.cursor = 'grab';
         };
-        window.addEventListener('mousemove', onOrbitMouseMove);
-        window.addEventListener('mouseup', onOrbitMouseUp);
+        const orbitWin = (canvas && canvas.ownerDocument && canvas.ownerDocument.defaultView) || window;
+        orbitWin.addEventListener('mousemove', onOrbitMouseMove);
+        orbitWin.addEventListener('mouseup', onOrbitMouseUp);
         this._orbitCleanup = () => {
-            window.removeEventListener('mousemove', onOrbitMouseMove);
-            window.removeEventListener('mouseup', onOrbitMouseUp);
+            orbitWin.removeEventListener('mousemove', onOrbitMouseMove);
+            orbitWin.removeEventListener('mouseup', onOrbitMouseUp);
             this._orbitCleanup = null;
         };
         canvas.addEventListener('wheel', (e) => {
@@ -1469,6 +1542,31 @@ class EffekseerGenerator {
             // inside a wireframe reads as "rotation/zoom stopped working".
             this._camDist = Math.max(6, Math.min(60, this._camDist));
         }, { passive: false });
+    }
+
+    /**
+     * Projection matrix matching the game & Database › Animations preview scale
+     * (ReactorBattleData.effekseerProjection), with an identical fallback when
+     * ReactorBattleData is not loaded.
+     */
+    static previewProjection(width, height, screenHeight = height) {
+        const w = width > 0 ? width : 720;
+        const h = height > 0 ? height : 720;
+        const screen = screenHeight > 0 ? screenHeight : h;
+        const scale = h / screen;
+        const rbd = typeof ReactorBattleData !== 'undefined'
+            ? ReactorBattleData
+            : (typeof globalThis !== 'undefined' ? globalThis.ReactorBattleData : null);
+        if (rbd && typeof rbd.effekseerProjection === 'function') {
+            return rbd.effekseerProjection(w, h, screen, scale);
+        }
+        const frame = 4096;
+        return [
+            scale * frame / w, 0, 0, 0,
+            0, scale * frame / h, 0, 0,
+            0, 0, 1, -(frame / screen),
+            0, 0, 0, 1,
+        ];
     }
 
     /** Column-major orbit view matrix: T(0,0,-dist) · Rx(pitch) · Ry(yaw). */
@@ -1673,26 +1771,30 @@ class EffekseerGenerator {
         if (!recipe) return;
         if (!project) { this._status(this._t('efk.noProject'), true); return; }
 
-        const input = document.createElement('input');
+        const ownerDoc = this.contentEl?.ownerDocument || document;
+        const input = ownerDoc.createElement('input');
         input.type = 'file';
         input.accept = 'image/png,image/jpeg';
-        input.addEventListener('change', (e) => {
+        input.addEventListener('change', async (e) => {
             const file = e.target.files && e.target.files[0];
             if (!file) return;
             try {
                 const fs = require('fs');
                 const path = require('path');
+                this._syncCustomTexProject(project.path);
                 // Hash-stamp the copied filename: the runtime caches
                 // textures by PATH, so re-using a name would show the old
                 // pixels until restart.
                 // Every byte and the length: a sample of every 997th byte gave
                 // every PNG under 1 KB the same name, so a second small texture
                 // of the same name was never written and the first one showed.
-                const raw = fs.readFileSync(file.path);
+                const srcPath = file.path || null;
+                const raw = srcPath ? fs.readFileSync(srcPath) : new Uint8Array(await file.arrayBuffer());
                 let h = 5381 ^ raw.length;
                 for (let i = 0; i < raw.length; i++) h = ((h << 5) + h + raw[i]) >>> 0;
-                const ext = path.extname(file.path);
-                const stem = path.basename(file.path, ext).replace(/[^A-Za-z0-9_-]/g, '');
+                const sourceName = srcPath || file.name || 'texture.png';
+                const ext = path.extname(sourceName) || '.png';
+                const stem = path.basename(sourceName, ext).replace(/[^A-Za-z0-9_-]/g, '') || 'texture';
                 const baseName = `${stem}_${h.toString(36)}${ext}`;
                 const destDir = path.join(project.path, 'effects', 'Texture');
                 fs.mkdirSync(destDir, { recursive: true });
@@ -1704,11 +1806,14 @@ class EffekseerGenerator {
                 this._values()[key] = baseName;
                 // A texture only visibly wraps the shape in Solid style —
                 // on a wireframe it just tints the struts. Flip the Style
-                // dropdown so picking a texture "just works".
+                // dropdown across all keyframes so picking a texture "just works"
+                // without desyncing structural params.
                 const styleParam = recipe.params.find(s =>
                     s.key === 'style' && s.type === 'select' &&
                     s.options.some(o => o.value === 'solid'));
-                if (styleParam) this._values().style = 'solid';
+                if (styleParam) {
+                    for (const kf of this._layer().keyframes) kf.style = 'solid';
+                }
                 this._renderParams();   // refresh dropdown + texture name
                 this._scheduleRebuild();
             } catch (err) {
@@ -1767,30 +1872,49 @@ class EffekseerGenerator {
         return entry;
     }
 
-    /** path → {text, mode} map of every layer's user-text textures
-     *  (Display Text strips + Paragraph Text pages). */
+    /** path → {text, mode} map of every visible layer's user-text textures
+     *  (Display Text strips + Paragraph Text pages) across all keyframes. */
     _userTextMap() {
         const map = new Map();
         for (const entry of this._stack) {
             const r = this._recipeOf(entry);
-            if (!r || !r.textTextures) continue;
-            const lp = RR_EfkRecipeUtil.resolveParams(r, entry.values);
-            for (const t of r.textTextures(lp)) map.set(t.path, { text: t.text, mode: t.mode || 'strip' });
+            if (!r || !r.textTextures || entry.hidden) continue;
+            const kfs = Array.isArray(entry.keyframes) && entry.keyframes.length ? entry.keyframes : [entry.values || {}];
+            for (const kf of kfs) {
+                const lp = RR_EfkRecipeUtil.resolveParams(r, kf);
+                for (const t of r.textTextures(lp)) map.set(t.path, { text: t.text, mode: t.mode || 'strip' });
+            }
         }
         return map;
     }
 
+    /** Encode Buffer or Uint8Array to base64 safely (works on WebHost Uint8Array). */
+    static _bytesToBase64(bytes) {
+        if (typeof Buffer !== 'undefined' && Buffer.isBuffer(bytes)) return bytes.toString('base64');
+        const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+        if (typeof Buffer !== 'undefined' && typeof Buffer.from === 'function') {
+            const buf = Buffer.from(u8.buffer, u8.byteOffset, u8.byteLength);
+            if (Buffer.isBuffer(buf)) return buf.toString('base64');
+        }
+        let bin = '';
+        for (let i = 0; i < u8.length; i += 8192) {
+            bin += String.fromCharCode.apply(null, u8.subarray(i, i + 8192));
+        }
+        return btoa(bin);
+    }
+
     /** Data URL for a custom texture living at <project>/effects/Texture/<name>. */
     _customTextureDataUrl(baseName) {
+        const project = this.projectController && this.projectController.getCurrentProject();
+        if (!project) return null;
+        this._syncCustomTexProject(project.path);
         if (!this._customTexCache.has(baseName)) {
-            const project = this.projectController && this.projectController.getCurrentProject();
-            if (!project) return null;
             try {
                 const fs = require('fs');
                 const path = require('path');
                 const bytes = fs.readFileSync(path.join(project.path, 'effects', 'Texture', baseName));
                 const mime = /\.jpe?g$/i.test(baseName) ? 'image/jpeg' : 'image/png';
-                this._customTexCache.set(baseName, `data:${mime};base64,${bytes.toString('base64')}`);
+                this._customTexCache.set(baseName, `data:${mime};base64,${EffekseerGenerator._bytesToBase64(bytes)}`);
             } catch (e) {
                 console.error('EffekseerGenerator: custom texture read failed:', e);
                 return null;
@@ -1932,7 +2056,9 @@ class EffekseerGenerator {
         let [r0, g0, b0] = hexToRgb(initialColor);
         let [curH, curS, curV] = rgbToHsv(r0, g0, b0);
 
-        const popup = document.createElement('div');
+        const doc = swatchEl?.ownerDocument || this.contentEl?.ownerDocument || document;
+        const win = doc.defaultView || window;
+        const popup = doc.createElement('div');
         popup.className = 'rr-color-popup';
         popup.innerHTML = `
             <div class="rr-color-popup-row">
@@ -1946,7 +2072,7 @@ class EffekseerGenerator {
                 <div class="rr-color-popup-hue-cursor"></div>
             </div>
         `;
-        document.body.appendChild(popup);
+        doc.body.appendChild(popup);
 
         const hexInput  = popup.querySelector('.rr-color-popup-hex');
         const preview   = popup.querySelector('.rr-color-popup-preview');
@@ -2002,11 +2128,11 @@ class EffekseerGenerator {
                 apply(e);
                 const move = (ev) => apply(ev);
                 const up = () => {
-                    document.removeEventListener('mousemove', move);
-                    document.removeEventListener('mouseup', up);
+                    doc.removeEventListener('mousemove', move);
+                    doc.removeEventListener('mouseup', up);
                 };
-                document.addEventListener('mousemove', move);
-                document.addEventListener('mouseup', up);
+                doc.addEventListener('mousemove', move);
+                doc.addEventListener('mouseup', up);
             });
         };
         drag(svArea, (e) => {
@@ -2029,8 +2155,8 @@ class EffekseerGenerator {
         const rect = swatchEl.getBoundingClientRect();
         let px = rect.left + rect.width / 2 - popW / 2;
         let py = rect.bottom + 6;
-        px = Math.max(8, Math.min(px, window.innerWidth  - popW - 8));
-        py = Math.max(8, Math.min(py, window.innerHeight - popH - 8));
+        px = Math.max(8, Math.min(px, win.innerWidth  - popW - 8));
+        py = Math.max(8, Math.min(py, win.innerHeight - popH - 8));
         popup.style.left = `${px}px`;
         popup.style.top  = `${py}px`;
 
@@ -2038,18 +2164,27 @@ class EffekseerGenerator {
             if (popup.contains(e.target) || e.target === swatchEl) return;
             this._closeColorPicker();
         };
-        setTimeout(() => document.addEventListener('click', closeHandler), 0);
+        popup._doc = doc;
         popup._closeHandler = closeHandler;
+        popup._closeTimer = setTimeout(() => {
+            popup._closeTimer = null;
+            if (this._colorPopup === popup) doc.addEventListener('click', closeHandler);
+        }, 0);
         this._colorPopup = popup;
     }
 
     _closeColorPicker() {
         if (!this._colorPopup) return;
-        if (this._colorPopup._closeHandler) {
-            document.removeEventListener('click', this._colorPopup._closeHandler);
-        }
-        this._colorPopup.remove();
+        const popup = this._colorPopup;
         this._colorPopup = null;
+        if (popup._closeTimer) {
+            clearTimeout(popup._closeTimer);
+            popup._closeTimer = null;
+        }
+        if (popup._closeHandler) {
+            (popup._doc || document).removeEventListener('click', popup._closeHandler);
+        }
+        popup.remove();
     }
 
     _renderLayerCards(recipe) {
@@ -2203,7 +2338,7 @@ class EffekseerGenerator {
         const names = Object.keys(this._loadPresets()[recipe.id] || {}).sort();
         sel.innerHTML = [
             `<option value="">${this._t('efk.presets')}…</option>`,
-            ...names.map((n) => `<option value="${n.replace(/"/g, '&quot;')}" ${n === selected ? 'selected' : ''}>${n}</option>`),
+            ...names.map((n) => `<option value="${this._escapeHtml(n)}" ${n === selected ? 'selected' : ''}>${this._escapeHtml(n)}</option>`),
         ].join('');
     }
 
@@ -2212,9 +2347,20 @@ class EffekseerGenerator {
         if (!recipe || !name) return;
         const preset = (this._loadPresets()[recipe.id] || {})[name];
         if (!preset) return;
+        const STRUCTURAL = new Set(['select', 'toggle', 'text', 'textarea']);
+        const layer = this._layer();
         const target = this._values();
         for (const k of Object.keys(target)) delete target[k];
-        Object.assign(target, preset);
+        Object.assign(target, JSON.parse(JSON.stringify(preset)));
+        if (layer.keyframes.length > 1) {
+            for (const s of recipe.params) {
+                if (!STRUCTURAL.has(s.type)) continue;
+                for (const kf of layer.keyframes) {
+                    if (Object.prototype.hasOwnProperty.call(target, s.key)) kf[s.key] = target[s.key];
+                    else delete kf[s.key];
+                }
+            }
+        }
         this._renderParams();
         this._scheduleRebuild();
     }
@@ -2531,7 +2677,7 @@ class EffekseerGenerator {
         if (syncLoaded) finish();
         const visLayers = this._stack.filter(e => !e.hidden).length;
         const tracks = (this._lastComposed && this._lastComposed.kfTracks) || 0;
-        this._status(`${bytes.byteLength} B · ${visLayers}L · ${tracks} ${this._tx('KF tracks')} · r16`);
+        this._status(`${bytes.byteLength} B · ${visLayers}L · ${tracks} ${this._tx('KF tracks')}`);
     }
 
     /** Retire the old effect and start the new one — mid-playback. */
@@ -2675,9 +2821,15 @@ class EffekseerGenerator {
         gl.clearColor(0, 0, 0, 1);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
-        // MZ-style projection (as AnimationPicker) + orbit camera.
-        const p = -((canvas.height * 1.2) / canvas.height);
-        this._efkContext.setProjectionMatrix([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, p, 0, 0, 0, 1]);
+        // Game-accurate projection (matching Database › Animations & battles) + orbit camera.
+        const sys = this.projectController?.databaseManager?.getSystem?.()
+            || this.projectController?.databaseManager?.data?.system
+            || globalThis.reactor?.databaseManager?.getSystem?.()
+            || globalThis.reactor?.databaseManager?.data?.system;
+        const screenHeight = Number(sys?.advanced?.screenHeight) || canvas.height;
+        this._efkContext.setProjectionMatrix(
+            EffekseerGenerator.previewProjection(canvas.width, canvas.height, screenHeight)
+        );
         this._efkContext.setCameraMatrix(this._cameraMatrix());
 
         this._efkContext.beginDraw();
@@ -2891,8 +3043,12 @@ class EffekseerGenerator {
         this._activeLayer = clean.activeLayer;
         this._effectDuration = clean.duration;
         this._loopPreview = clean.loop;
+        this._displayTilt = this._activeTilt();
         this._tiltDelta = { x: 0, y: 0, z: 0 };
-        const shownName = clean.name || String(fallbackName || '').replace(/[^A-Za-z0-9_\-]/g, '') || this._defaultExportName();
+        const defName = this._defaultExportName();
+        const shownName = clean.name || String(fallbackName || '').replace(/[^A-Za-z0-9_\-]/g, '') || defName;
+        this._lastAutoExportName = defName;
+        this._customExportName = !!shownName && shownName !== defName;
         const page = this.contentEl && this.contentEl.querySelector && this.contentEl.querySelector('.rr-efk-layout');
         if (page) {
             this._closeColorPicker();
@@ -3033,6 +3189,7 @@ class EffekseerGenerator {
             name = RRForgeDesigns.folderName(await RRDialog.prompt(this._td('Name this effect:'), { title: this._td('Save Design'), value: this._defaultExportName() }));
             if (!name) return false;
             if (input) input.value = name;
+            this._customExportName = name !== this._defaultExportName();
         }
         const group = this.designGroup || '';
         try {
@@ -3065,9 +3222,10 @@ class EffekseerGenerator {
         box.hidden = false;
         // One Escape listener at a time (as the Prop Builder's gallery).
         this._closeGallery?.();
-        const close = () => { box.hidden = true; document.removeEventListener('keydown', onKey, true); if (this._closeGallery === close) this._closeGallery = null; };
+        const galleryDoc = box.ownerDocument || document;
+        const close = () => { box.hidden = true; galleryDoc.removeEventListener('keydown', onKey, true); if (this._closeGallery === close) this._closeGallery = null; };
         const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
-        document.addEventListener('keydown', onKey, true);
+        galleryDoc.addEventListener('keydown', onKey, true);
         this._closeGallery = close;
         box.onclick = e => {
             if (e.target.closest('[data-close]')) { close(); return; }
@@ -3077,6 +3235,7 @@ class EffekseerGenerator {
                 RRForgeDesigns.remove(base, group, name, t).then(done => {
                     if (!done) return;
                     if (this._openedDesign && this._openedDesign.group === group && this._openedDesign.name === name) this._openedDesign = null;
+                    if (this.designGroup && !RRForgeDesigns.groups(base).includes(this.designGroup)) this.designGroup = '';
                     this._renderDesignGroups();
                     this._showGallery();
                 });
@@ -3104,39 +3263,69 @@ class EffekseerGenerator {
         const nameInput = this.contentEl.querySelector('.rr-efk-name');
         const name = (nameInput.value || this._defaultExportName()).replace(/[^A-Za-z0-9_\-]/g, '');
         if (!name) { this._status(this._t('efk.badName'), true); return; }
+        if (/-hdr$/i.test(name)) {
+            this._status(this._tx('Effect names cannot end with "-hdr" (reserved for HDR effects).'), true);
+            return;
+        }
 
         try {
             const path = require('path');
+            const fs = require('fs');
             // Built-in procedural textures are written on every export;
             // custom (uploaded) textures were already copied into
-            // effects/Texture/ when picked; baked AG sprite sheets are
-            // rendered fresh from each layer's current params.
+            // effects/Texture/ when picked (and bundled on Web download);
+            // baked AG sprite sheets are rendered fresh from each layer's
+            // keyframe params.
             const bytes = this._buildBytes();   // per-keyframe tilt bakes in _composeStack (also refreshes the merge)
+            if (!bytes) {
+                this._status(this._tx('No visible layers to export.'), true);
+                return;
+            }
             const files = new Map();
             const addFile = (filePath, data, mimeType = 'application/octet-stream') => {
                 files.set(filePath, { path: filePath, data, mimeType });
             };
+            const composedTextures = new Set((this._lastComposed && this._lastComposed.textures) || []);
             const textOwners = this._userTextMap();
             for (const entry of this._stack) {
                 const r = this._recipeOf(entry);
-                if (!r) continue;
-                const lp = RR_EfkRecipeUtil.resolveParams(r, entry.values);
-                for (const texPath of this._resolveTextures(r, lp)) {
-                    if (r.bake && /rr_bake_/.test(texPath)) {
-                        const baked = this._bakedSheet(r, lp);
-                        if (baked) {
-                            addFile(texPath, baked.dataUrl, 'image/png');
+                if (!r || entry.hidden) continue;
+                const kfs = Array.isArray(entry.keyframes) && entry.keyframes.length ? entry.keyframes : [entry.values || {}];
+                for (const kf of kfs) {
+                    const lp = RR_EfkRecipeUtil.resolveParams(r, kf);
+                    for (const texPath of this._resolveTextures(r, lp)) {
+                        if (composedTextures.size && !composedTextures.has(texPath)) continue;
+                        if (files.has(texPath)) continue;
+                        if (r.bake && /rr_bake_/.test(texPath)) {
+                            const baked = this._bakedSheet(r, lp);
+                            if (baked) {
+                                addFile(texPath, baked.dataUrl, 'image/png');
+                            }
+                            continue;
                         }
-                        continue;
+                        if (textOwners.has(texPath)) {
+                            const t = textOwners.get(texPath);
+                            addFile(texPath, RR_EfkTextures.userTextPngBytes(t.text, t.mode), 'image/png');
+                            continue;
+                        }
+                        const builtin = /rr_([a-z0-9_]+)\.png$/i.exec(texPath);
+                        if (builtin) {
+                            addFile(texPath, RR_EfkTextures.pngBytes(builtin[1]), 'image/png');
+                            continue;
+                        }
+                        if (webHost && project && project.path) {
+                            const baseName = path.basename(texPath);
+                            const srcFile = path.join(project.path, 'effects', 'Texture', baseName);
+                            try {
+                                if (fs.existsSync(srcFile)) {
+                                    const mime = /\.jpe?g$/i.test(baseName) ? 'image/jpeg' : 'image/png';
+                                    addFile(texPath, fs.readFileSync(srcFile), mime);
+                                }
+                            } catch (readErr) {
+                                console.error('EffekseerGenerator: custom texture bundle read failed:', readErr);
+                            }
+                        }
                     }
-                    if (textOwners.has(texPath)) {
-                        const t = textOwners.get(texPath);
-                        addFile(texPath, RR_EfkTextures.userTextPngBytes(t.text, t.mode), 'image/png');
-                        continue;
-                    }
-                    const builtin = /rr_([a-z0-9_]+)\.png$/i.exec(texPath);
-                    if (!builtin) continue;
-                    addFile(texPath, RR_EfkTextures.pngBytes(builtin[1]), 'image/png');
                 }
             }
             const models = (this._lastComposed && this._lastComposed.models) || [];
@@ -3155,7 +3344,6 @@ class EffekseerGenerator {
                 return;
             }
 
-            const fs = require('fs');
             const effectsDir = path.join(project.path, 'effects');
             const mainPath = path.join(effectsDir, `${name}.efkefc`);
             if (fs.existsSync(mainPath) &&
@@ -3181,6 +3369,7 @@ class EffekseerGenerator {
     }
 
     detach() {
+        this._closeColorPicker();
         this._closeGallery?.();
         this._teardownPreview();
     }

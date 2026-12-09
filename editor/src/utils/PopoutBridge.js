@@ -47,8 +47,37 @@
             // only the window they were made for: relayed, the editor window's moves and clicks
             // moved the map's tile cursor and clicked the map.
             if (INPUT_EVENTS.has(type) && listener && !fromLibrary()) {
-                recorded[kind].push({ type, listener, options });
-                for (const child of children.keys()) mirrorTarget(kind, child).addEventListener(type, listener, options);
+                const list = recorded[kind];
+                const cap = capture(options);
+                const existing = list.findIndex(entry => entry.type === type && entry.listener === listener && capture(entry.options) === cap);
+                if (existing >= 0) return add.call(this, type, list[existing].bound, options);
+                const entry = { type, listener, options, bound: listener };
+                const cleanup = () => {
+                    const idx = list.indexOf(entry);
+                    if (idx >= 0) list.splice(idx, 1);
+                    try { remove.call(target, type, entry.bound, options); } catch (error) { /* gone */ }
+                    for (const child of children.keys()) {
+                        try { mirrorTarget(kind, child).removeEventListener(type, entry.bound, options); } catch (error) { /* closed */ }
+                    }
+                };
+                if (isOnce(options)) {
+                    let fired = false;
+                    entry.bound = function(...args) {
+                        if (fired) return;
+                        fired = true;
+                        cleanup();
+                        return typeof listener === 'function' ? listener.apply(this, args) : listener.handleEvent?.apply(listener, args);
+                    };
+                }
+                if (options && typeof options === 'object' && options.signal) {
+                    if (options.signal.aborted) return add.call(this, type, listener, options);
+                    if (typeof options.signal.addEventListener === 'function') {
+                        options.signal.addEventListener('abort', cleanup, { once: true });
+                    }
+                }
+                list.push(entry);
+                for (const child of children.keys()) mirrorTarget(kind, child).addEventListener(type, entry.bound, options);
+                return add.call(this, type, entry.bound, options);
             }
             return add.call(this, type, listener, options);
         };
@@ -56,15 +85,18 @@
             if (INPUT_EVENTS.has(type)) {
                 const list = recorded[kind];
                 const at = list.findIndex(entry => entry.type === type && entry.listener === listener && capture(entry.options) === capture(options));
+                const actual = at >= 0 ? list[at].bound : listener;
                 if (at >= 0) list.splice(at, 1);
                 for (const child of children.keys()) {
-                    try { mirrorTarget(kind, child).removeEventListener(type, listener, options); } catch (error) { /* closed */ }
+                    try { mirrorTarget(kind, child).removeEventListener(type, actual, options); } catch (error) { /* closed */ }
                 }
+                return remove.call(this, type, actual, options);
             }
             return remove.call(this, type, listener, options);
         };
     }
     const capture = options => !!(typeof options === 'boolean' ? options : options && options.capture);
+    const isOnce = options => !!(options && typeof options === 'object' && options.once);
     // The registering code is a bundled library when the frame that called addEventListener is one:
     // a file under node_modules or libs, or code injected as script text (the editor loads PIXI so,
     // and its frames read "<anonymous>"). The editor's own scripts all load from files.
@@ -93,7 +125,9 @@
 
     /** The pop-out being worked in: the one a task named, else the one with the focus; or null. */
     function focusedChild() {
-        for (let i = preferred.length - 1; i >= 0; i--) if (children.has(preferred[i])) return preferred[i];
+        for (let i = preferred.length - 1; i >= 0; i--) {
+            if (children.has(preferred[i]) && !asleep.has(preferred[i])) return preferred[i];
+        }
         for (const child of children.keys()) {
             if (asleep.has(child)) continue;
             try { if (child.document.hasFocus() && child.document.visibilityState !== 'hidden') return child; } catch (error) { /* closed */ }
@@ -194,7 +228,7 @@
         const cleanups = [];
         children.set(childWindow, cleanups);
         for (const kind of ['document', 'window']) {
-            for (const { type, listener, options } of recorded[kind]) mirrorTarget(kind, childWindow).addEventListener(type, listener, options);
+            for (const { type, bound, options } of recorded[kind]) mirrorTarget(kind, childWindow).addEventListener(type, bound, options);
         }
         if (children.size === 1) patchDocument();
         for (const hook of attachHooks) {
@@ -221,7 +255,7 @@
         for (const cleanup of cleanups) { try { cleanup(); } catch (error) { /* the window is gone */ } }
         try {
             for (const kind of ['document', 'window']) {
-                for (const { type, listener, options } of recorded[kind]) mirrorTarget(kind, childWindow).removeEventListener(type, listener, options);
+                for (const { type, bound, options } of recorded[kind]) mirrorTarget(kind, childWindow).removeEventListener(type, bound, options);
             }
         } catch (error) { /* the window is already gone */ }
         children.delete(childWindow);
@@ -250,18 +284,19 @@
             }
             childDoc.head.appendChild(copy);
         }
-        for (const name of ['data-theme', 'lang', 'dir']) {
-            const value = document.documentElement.getAttribute(name);
-            if (value) childDoc.documentElement.setAttribute(name, value);
-        }
-        // The theme follows the main window while the pop-out is open.
+        const syncedAttrs = ['data-theme', 'lang', 'dir'];
+        const syncRootAttrs = () => {
+            for (const name of syncedAttrs) {
+                const value = document.documentElement.getAttribute(name);
+                if (value) childDoc.documentElement.setAttribute(name, value);
+                else childDoc.documentElement.removeAttribute(name);
+            }
+        };
+        syncRootAttrs();
+        // The theme, language and text direction follow the main window while the pop-out is open.
         if (typeof MutationObserver === 'function') {
-            const observer = new MutationObserver(() => {
-                const theme = document.documentElement.getAttribute('data-theme');
-                if (theme) childDoc.documentElement.setAttribute('data-theme', theme);
-                else childDoc.documentElement.removeAttribute('data-theme');
-            });
-            observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+            const observer = new MutationObserver(syncRootAttrs);
+            observer.observe(document.documentElement, { attributes: true, attributeFilter: syncedAttrs });
             childDoc.defaultView?.addEventListener('unload', () => observer.disconnect(), { once: true });
         }
         return Promise.all(loading);

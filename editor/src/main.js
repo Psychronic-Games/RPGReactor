@@ -149,6 +149,13 @@ class RPGReactor {
         });
         document.fonts?.ready?.then?.(() => this.scaleToolbarIcons());
 
+        // Re-exporting a character or prop from the Forge replaces its GLB/sidecar on disk: drop cached templates and refresh the open map view.
+        window.addEventListener('rr-models-changed', () => {
+            if (typeof RREventPreviewModels !== 'undefined' && RREventPreviewModels.clear) RREventPreviewModels.clear();
+            this.projectController?.refreshMap3DView?.();
+            if (this.mapEditor?.tilemapManager?.currentMap) this.mapEditor.render?.();
+        });
+
         // Initialize Project Controller
         this.projectController = new ProjectController(
             this.projectManager,

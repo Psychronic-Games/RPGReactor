@@ -138,7 +138,8 @@
                 (root.Node ? root.Node.prototype.appendChild : doc.body.appendChild).call(doc.body, dock);
                 dockElement = dock;
             }
-            const say = text => (root.I18n && typeof root.I18n.t === 'function' ? root.I18n.t(text) : text);
+            const say = text => (root.I18n && typeof root.I18n.tText === 'function' ? root.I18n.tText(text)
+                : root.I18n && typeof root.I18n.t === 'function' ? root.I18n.t(text) : text);
             const escape = text => String(text).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
             dock.setAttribute('aria-label', say('Open windows'));
             dock.innerHTML = `<span class="rr-window-dock-label">${escape(say('Windows'))}</span>` + shown.map(win => {
@@ -236,10 +237,12 @@
             const end = () => {
                 document.removeEventListener('pointermove', move);
                 document.removeEventListener('pointerup', end);
+                document.removeEventListener('pointercancel', end);
                 write(STORAGE_KEY, current(panel));
             };
             document.addEventListener('pointermove', move);
             document.addEventListener('pointerup', end);
+            document.addEventListener('pointercancel', end);
         }
 
         // --- A window of its own ---------------------------------------------------------------
@@ -437,7 +440,8 @@
             fit: '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M2.5 2.5h11v11h-11zM4 5v7h8V5z" fill="currentColor" fill-rule="evenodd"/></svg>',
             restore: '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M5 2.5h8.5V11H12V4H5zM2.5 5H11v8.5H2.5zM4 7.5V12h5.5V7.5z" fill="currentColor" fill-rule="evenodd"/></svg>'
         };
-        const say = text => (root.I18n && typeof root.I18n.t === 'function' ? root.I18n.t(text) : text);
+        const say = text => (root.I18n && typeof root.I18n.tText === 'function' ? root.I18n.tText(text)
+            : root.I18n && typeof root.I18n.t === 'function' ? root.I18n.t(text) : text);
 
         /** The header's window buttons, made once and kept through every opening, before its ×. */
         function addWindowControls(overlay) {
@@ -513,11 +517,11 @@
                 grip.dataset.edge = edge;
                 grip.addEventListener('pointerdown', event => {
                     if (event.button !== 0) return;
+                    // Maximized, its size is the window manager's.
+                    if (popped && popped.maximized) return;
                     event.preventDefault();
                     try { grip.setPointerCapture(event.pointerId); } catch (error) { /* the document still hears the moves */ }
                     const startX = event.screenX, startY = event.screenY, start = { left: win.x, top: win.y, width: win.width, height: win.height };
-                    // Maximized, its size is the window manager's.
-                    if (popped && popped.maximized) return;
                     // On a Wayland desktop the app sets the size alone, and KWin (where it is the window manager)
                     // holds the far side; the moves that arrive before it has begun wait for it.
                     const desktop = !placesItself();
@@ -716,7 +720,9 @@
                 overlay.classList.remove(config.poppedClass);
                 const panel = panelOf(overlay);
                 if (panel) panel.style.cssText = state.panelStyle;
-                document.body.appendChild(overlay);
+                const appendToMain = (document.body.__rrPopout_appendChild && document.body.__rrPopout_appendChild.original)
+                    || (root.Node && document.body instanceof root.Node ? root.Node.prototype.appendChild : document.body.appendChild);
+                appendToMain.call(document.body, overlay);
                 if (isOpen() && panel) apply(panel, clamp(current(panel), viewport()));
                 if (sizeObserver && panel) (root.requestAnimationFrame || setTimeout)(() => sizeObserver.observe(panel));
             }
@@ -733,10 +739,16 @@
 
         async function closeFromFrame(state) {
             if (!isOpen()) { hidePopout(state); return; }
-            // Asked in its own window, which raised it.
-            const close = () => config.closeFromFrame();
-            if (root.RRPopoutBridge) await root.RRPopoutBridge.inPopout(close, state.child); else await close();
-            if (!isOpen()) hidePopout(state);
+            if (state.closingFromFrame) return;
+            state.closingFromFrame = true;
+            try {
+                // Asked in its own window, which raised it.
+                const close = () => config.closeFromFrame();
+                if (root.RRPopoutBridge) await root.RRPopoutBridge.inPopout(close, state.child); else await close();
+                if (!isOpen()) hidePopout(state);
+            } finally {
+                state.closingFromFrame = false;
+            }
         }
 
         /** The dialog closed: its window hides and keeps its place for the next opening. */
@@ -767,9 +779,10 @@
         /** Up and in front, from wherever it was: minimized, or behind the editor. */
         function raise() {
             if (!popped) return;
+            const wasMinimized = !!popped.minimized;
             showPopout();
             // A Wayland app may not un-minimize or raise its own window; KWin does it for it.
-            if (onKWin()) kwinScript(`(function() { const w = workspace.windowList().find(x => x.caption === ${JSON.stringify(title())}); if (w) { w.minimized = false; workspace.activeWindow = w; } })();\n`);
+            if (!wasMinimized && onKWin() && popped.ready) kwinScript(`(function() { const w = workspace.windowList().find(x => x.caption === ${JSON.stringify(title())}); if (w) { w.minimized = false; workspace.activeWindow = w; } })();\n`);
         }
 
         /** It opens again: its window comes back where it was. */
@@ -783,6 +796,8 @@
             try { if (wasMinimized) popped.win.restore(); popped.win.show(); popped.win.focus(); } catch (error) { /* gone */ }
             popped.minimized = false;
             refreshDock();
+            // On Wayland, win.restore()/show()/focus() cannot un-minimize a minimized pop-out on its own; ask KWin.
+            if (wasMinimized && onKWin() && popped.ready) kwinScript(`(function() { const w = workspace.windowList().find(x => x.caption === ${JSON.stringify(title())}); if (w) { w.minimized = false; workspace.activeWindow = w; } })();\n`);
             // Shown again, a Wayland window is a new one to its desktop: a pin is asked for again, once it is up.
             if (pinned() && onKWin()) { const state = popped; root.setTimeout(() => { if (popped === state) pinThroughDesktop(state, true); }, 400); }
             // A dialog first opened while its window was still being made had its focus refused there
@@ -868,13 +883,19 @@
             if (popped && popped.decide) popped.decide();
         }
 
-        const api = { install, open, place, isOpen, ownsKeys, owns, focused, decideInFront, clamp, defaultRect, windowRect, popOut, dock, isPoppedOut, popoutWindow, hidePopout, showPopout, separateWindows, seeThrough, pinned, setPinned, canPin, placesItself, toggleFit, minimize, edgeRect, isShown, isMinimized, title, raise,
+        const api = { install, open, place, isOpen, ownsKeys, owns, focused, decideInFront, clamp, defaultRect, windowRect, popOut, dock, isPoppedOut, popoutWindow, hidePopout, showPopout, separateWindows, seeThrough, pinned, setPinned, canPin, placesItself, toggleFit, minimize, edgeRect, isShown, isMinimized, title, raise, refreshControls: showControls,
             MIN_WIDTH, MIN_HEIGHT, STORAGE_KEY, POPOUT_KEY };
         windows.push(api);
         return api;
     }
 
     const windows = [];
+    if (typeof root.addEventListener === 'function') {
+        root.addEventListener('rr-language-changed', () => {
+            for (const win of windows) win.refreshControls?.();
+            refreshDock();
+        });
+    }
 
     const RRDetachedWindow = {
         create,

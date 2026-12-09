@@ -862,7 +862,7 @@
                 }
                 if (tab === 'parts') {
                     return this._section('Parts') + this._select('magazine', 'Magazine', MAGAZINES) + (r.magazine !== 'none' ? this._slider({ path: 'magSize', label: 'Magazine size', range: [0.4, 2], format: 'x' }) : '')
-                        + this._check('fasteners','Fasteners') + this._slider({path:'gripRibs',label:'Grip ribs',range:[0,16],step:1}) + this._select('stock', 'Stock', STOCKS) + this._select('sight', 'Sight', SIGHTS) + this._check('rails', 'Rails') + this._check('forend', 'Forend')
+                        + this._check('fasteners','Fasteners') + this._slider({path:'gripRibs',label:'Grip ribs',range:[0,16],step:1,format:'int'}) + this._select('stock', 'Stock', STOCKS) + this._select('sight', 'Sight', SIGHTS) + this._check('rails', 'Rails') + this._check('forend', 'Forend')
                         + this._section('Sci-fi') + (r.barrelBuild === 'rails' ? '' : this._slider({ path: 'coils', label: 'Glowing coils', range: [0, 8], step: 1, format: 'int' })) + this._slider({ path: 'capacitors', label: 'Capacitor banks', range: [0, 6], step: 1, format: 'int' }) + this._check('vents', 'Vents');
                 }
                 return this._section('Materials') + this._select('frame', 'Body finish', FRAMES) + this._select('furniture', 'Grip and stock', FURNITURE)

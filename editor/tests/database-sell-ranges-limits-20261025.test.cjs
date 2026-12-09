@@ -98,7 +98,7 @@ for (const [file, attr, update] of [
     ['database/DatabaseWeaponEditor.js', 'data-weapon-id', 'updateWeaponField'],
     ['database/DatabaseArmorEditor.js', 'data-armor-id', 'updateArmorField']
 ]) {
-    test(`${path.basename(file)} offers Can't be sold beside the price and stores it only when on`, () => {
+    test(`${path.basename(file)} offers Can't be sold on the row of ticks and stores it only when on`, () => {
         const source = src(file);
         assert.match(source, new RegExp(`data-field="rrNoSell" ${attr}=`), 'the checkbox is there');
         assert.match(source, /tt\("Can't be sold"\)/, 'with its label routed through i18n');
@@ -116,7 +116,8 @@ for (const [file, attr, update] of [
         assert.equal('rrNoSell' in record, false, 'unticked leaves a stock record stock');
         // Unsellable Items off in Reactor Features: the box is not drawn (a stored flag stays on the record).
         assert.match(source, /const noSell = !window\.ReactorFeatures \|\| window\.ReactorFeatures\.on\('unsellableItems', /);
-        assert.match(source, /\$\{noSell \? `\n\s+<span class="db-no-sell"/);
+        // On the options row under the fields (2026-12-08: under Price it made that column taller than its row).
+        assert.match(source, /<div class="db-row-options">[^]*?\$\{noSell \? `<label class="db-option"><input type="checkbox" class="system-checkbox"/);
     });
 }
 

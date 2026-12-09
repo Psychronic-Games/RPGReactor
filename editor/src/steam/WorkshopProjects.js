@@ -150,15 +150,16 @@
      */
     function readItem(folder) {
         const io = fs(), file = path().join(folder, MANIFEST);
+        const lstat = f => (typeof io.lstatSync === 'function' ? io.lstatSync(f) : io.statSync(f));
         let stat;
-        try { stat = io.lstatSync(file); } catch (_) { return null; }
+        try { stat = lstat(file); } catch (_) { return null; }
         if (!stat.isFile() || stat.size > MAX_MANIFEST) return new Error('This Workshop item is not a project RPG Reactor can open.');
         let manifest;
         try { manifest = JSON.parse(io.readFileSync(file, 'utf8')); } catch (_) { return new Error('This Workshop item is not a project RPG Reactor can open.'); }
         if (!manifest || manifest.format !== FORMAT || !(manifest.version >= 1)) return new Error('This Workshop item is not a project RPG Reactor can open.');
         if (manifest.version > VERSION) return new Error('This project needs a newer RPG Reactor.');
         let system;
-        try { system = io.lstatSync(path().join(folder, 'data', 'System.json')); } catch (_) { system = null; }
+        try { system = lstat(path().join(folder, 'data', 'System.json')); } catch (_) { system = null; }
         if (!system || !system.isFile()) return new Error('This Workshop item is not a project RPG Reactor can open.');
         const name = String(manifest.title || '').trim().replace(/[\\/:*?"<>|\x00-\x1f]+/g, '').replace(/^\.+/, '').slice(0, 64) || 'Workshop Project';
         return { kind: 'project', name, mvCompat: manifest.mvCompat === true, plugins: Array.isArray(manifest.plugins) ? manifest.plugins.map(String).slice(0, 500) : [], folder };
@@ -192,7 +193,7 @@
                 if (entry.isSymbolicLink()) { left++; continue; }
                 if (entry.isDirectory()) { if (!entry.name.startsWith('.')) walk(full, childRel); continue; }
                 if (!entry.isFile() || excluded(childRel)) { left++; continue; }
-                if (Object.keys(hashes).length && /\.(png|jpe?g|webp|ogg|m4a|mp3|wav|efkefc|efkmodel|efkmat|mp4|webm)$/i.test(entry.name) && hashes[fingerprint(full)]) { left++; continue; }
+                if (Object.keys(hashes).length && /\.(png|jpe?g|webp|ogg|m4a|mp3|wav|efkefc|efkmodel|efkmat|mp4|webm|rpgmvp|rpgmvo|rpgmvm)$/i.test(entry.name) && hashes[fingerprint(full)]) { left++; continue; }
                 const to = p.join(destination, ...childRel.split('/'));
                 io.mkdirSync(p.dirname(to), { recursive: true });
                 if (childRel.startsWith('js/') && PLUGIN_LISTS.includes(childRel.slice(3))) {

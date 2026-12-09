@@ -75,7 +75,10 @@ class BattlePresentationEditor {
             const sequences=(this.db.data.actionSequences||[]).filter(s=>s&&B.purpose(s)==='action');
             // "None" says where the action comes from instead, level by level down the chain.
             const noneLabel=kind==='skills'||kind==='items'?'None (the weapon, class or battler’s)':kind==='weapons'?'None (the class or battler’s)':kind==='classes'?'None (the battler’s own)':'None (the built-in action)';
-            const options=[['inherit',noneLabel],['existing','Use Engine / Plugin Action'],...(current.mode==='phases'?[['phases','Per-phase assignments (older)']]:[]),...sequences.map(s=>['sequence:'+s.id,sequenceLabel(s.id),true])];
+            // The older per-phase picks stay on the record when another choice is made (the game ignores them
+            // then): the choice stays listed while any are kept, so they can be seen and chosen again.
+            const keptPhases=Object.values(current.phases||{}).some(p=>p?.mode&&p.mode!=='inherit');
+            const options=[['inherit',noneLabel],['existing','Use Engine / Plugin Action'],...(current.mode==='phases'||keptPhases?[['phases','Per-phase assignments (older)']]:[]),...sequences.map(s=>['sequence:'+s.id,sequenceLabel(s.id),true])];
             if(current.mode==='sequence'&&!this.db.data.actionSequences?.[current.sequenceId])options.push(['sequence:'+current.sequenceId,this.message('Missing Sequence #{id}',{id:current.sequenceId})]);
             const controls=this.element('div','rr-battle-assignment-controls');row.append(controls);
             const pick=this.select(options,current.mode==='sequence'?'sequence:'+current.sequenceId:current.mode==='existing'?'existing':current.mode==='phases'?'phases':'inherit',id=>{

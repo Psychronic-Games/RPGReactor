@@ -74,12 +74,10 @@ class DatabaseArmorEditor {
                         <span class="db-col">
                             <label>${tt('Price')}</label>
                             <input type="number" class="database-field-value" value="${rrEscapeHtml(armor.price || 0)}" min="0" data-field="price" data-armor-id="${armor.id}">
-                            ${noSell ? `
-                            <span class="db-no-sell" style="display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 11px; color: var(--color-text-muted);">
-                                <input type="checkbox" class="system-checkbox" id="armor-no-sell-${armor.id}" ${armor.rrNoSell ? 'checked' : ''} data-field="rrNoSell" data-armor-id="${armor.id}">
-                                <label for="armor-no-sell-${armor.id}" style="margin: 0; cursor: pointer;">${tt("Can't be sold")}</label>
-                            </span>` : ''}
                         </span>
+                    </div>
+                    <div class="db-row-options">
+                        ${noSell ? `<label class="db-option"><input type="checkbox" class="system-checkbox" ${armor.rrNoSell ? 'checked' : ''} data-field="rrNoSell" data-armor-id="${armor.id}">${tt("Can't be sold")}</label>` : ''}
                     </div>
                 </div></div>
             </div>

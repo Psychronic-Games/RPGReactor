@@ -75,12 +75,20 @@
         // The pictures download and decode together; only drawing them out stays one at a time.
         const garments = [...clothes.garments.values()];
         const bitmaps = await Promise.all(garments.map(g => fetch(base + '/' + g.texture).then(r => r.blob()).then(blob => createImageBitmap(blob))));
-        for (const [i, g] of garments.entries()) {
-            const bitmap = bitmaps[i];
-            const canvas = typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(bitmap.width, bitmap.height) : Object.assign(document.createElement('canvas'), { width: bitmap.width, height: bitmap.height });
-            const ctx = canvas.getContext('2d');
-            ctx.drawImage(bitmap, 0, 0);
-            clothes.pictures.set(g.id, { width: bitmap.width, height: bitmap.height, data: new Uint8Array(ctx.getImageData(0, 0, bitmap.width, bitmap.height).data.buffer) });
+        let next = 0;
+        try {
+            for (let i = 0; i < garments.length; i++) {
+                next = i + 1;
+                const g = garments[i], bitmap = bitmaps[i];
+                try {
+                    const canvas = typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(bitmap.width, bitmap.height) : Object.assign(document.createElement('canvas'), { width: bitmap.width, height: bitmap.height });
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(bitmap, 0, 0);
+                    clothes.pictures.set(g.id, { width: bitmap.width, height: bitmap.height, data: new Uint8Array(ctx.getImageData(0, 0, bitmap.width, bitmap.height).data.buffer) });
+                } finally { bitmap?.close?.(); }
+            }
+        } finally {
+            for (let i = next; i < bitmaps.length; i++) bitmaps[i]?.close?.();
         }
         pack._clothes = clothes;
         return clothes;

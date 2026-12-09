@@ -100,7 +100,7 @@
      * body that is not a humanoid's.
      */
     function savedModel(result, set) {
-        if (!result || !result.bones || !result.bones.some(b => b.name === 'LeftArm')) return null;
+        if (!result || result.plan === 'slime' || !result.bones || !result.bones.some(b => b.name === 'LeftArm')) return null;
         const body = (result.parts || []).find(p => p.name === 'Body');
         // Centaur hook (RRCharacterCentaur): the horse stands under the humanoid motions; its own gaits are the build's clips.
         // Looked up when called (CharacterModel has loaded it by the time a centaur is built), so load order does not matter.

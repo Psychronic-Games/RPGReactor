@@ -40,15 +40,17 @@ class RotationGizmo3D {
         this.dragMode = null;  // 'rotate' | 'roll'
         this.lastMouse = null;
 
+        this._doc = canvas.ownerDocument || document;
         // Bound handlers so we can remove them in dispose().
         this._onDown = (e) => this._handleDown(e);
+        this._onContextMenu = (e) => e.preventDefault();
         this._onMove = (e) => this._handleMove(e);
         this._onUp   = (e) => this._handleUp(e);
 
         canvas.addEventListener('mousedown', this._onDown);
-        canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-        document.addEventListener('mousemove', this._onMove);
-        document.addEventListener('mouseup',   this._onUp);
+        canvas.addEventListener('contextmenu', this._onContextMenu);
+        this._doc.addEventListener('mousemove', this._onMove);
+        this._doc.addEventListener('mouseup',   this._onUp);
 
         this.draw();
     }
@@ -62,8 +64,10 @@ class RotationGizmo3D {
 
     dispose() {
         this.canvas.removeEventListener('mousedown', this._onDown);
-        document.removeEventListener('mousemove', this._onMove);
-        document.removeEventListener('mouseup',   this._onUp);
+        this.canvas.removeEventListener('contextmenu', this._onContextMenu);
+        const doc = this._doc || document;
+        doc.removeEventListener('mousemove', this._onMove);
+        doc.removeEventListener('mouseup',   this._onUp);
     }
 
     _handleDown(e) {
@@ -140,7 +144,10 @@ class RotationGizmo3D {
         ctx.clearRect(0, 0, w, h);
 
         // Background disc.
-        const bg = getComputedStyle(canvas).getPropertyValue('--color-bg-deep') || '#10141c';
+        const win = (this._doc && this._doc.defaultView) || window;
+        const bg = (win && typeof win.getComputedStyle === 'function'
+            ? win.getComputedStyle(canvas).getPropertyValue('--color-bg-deep')
+            : '') || '#10141c';
         ctx.fillStyle = bg.trim() || '#10141c';
         ctx.beginPath();
         ctx.arc(cx, cy, radius * 1.18, 0, Math.PI * 2);

@@ -193,12 +193,12 @@
         const modHidden = BodyMods && r.bodyArt ? BodyMods.hiddenSkin(pack, r.bodyArt, r.outfit) : null;
         if (modHidden && modHidden.size) strandHidden = new Set([...(strandHidden || []), ...modHidden]);
         // Skin detail under clothes isn't drawn: cloth makes its own peak over a raised nipple (RRCharacterFit), and a plate covers it.
-        if (r.anatomy.detail && outfit.parts?.length) {
+        if (r.anatomy.detail && Fit && outfit.parts?.length) {
             const skinNormals = Body.vertexNormals(pack, built.shaped), S = built.shaped, ids = pack._bodyIds || (pack._bodyIds = [...new Set(pack.body.source)]);
             for (const nip of Body.anatomyFields(pack).nipples) {
                 const at = [S[nip.v * 3], S[nip.v * 3 + 1], S[nip.v * 3 + 2]], out = [skinNormals[nip.v * 3], skinNormals[nip.v * 3 + 1], skinNormals[nip.v * 3 + 2]];
                 // Looked for from under the skin: the shape already holds the raised tip, which may stand past the cloth.
-                if (outfit.hidden.has(nip.v) || !Fit.covered(at.map((c, k) => c - out[k] * 0.012), out, outfit.parts, 0.06)) continue;
+                if (outfit.hidden.has(nip.v) || !(Fit && Fit.covered(at.map((c, k) => c - out[k] * 0.012), out, outfit.parts, 0.06))) continue;
                 for (const v of ids) if (Math.hypot(S[v * 3] - at[0], S[v * 3 + 1] - at[1], S[v * 3 + 2] - at[2]) < 0.03) outfit.hidden.add(v);
             }
         }
@@ -1423,6 +1423,7 @@
         // A gender held (Randomize with Gender unticked): everything else rolled for it, the outfit and hair too.
         if (Number.isFinite(o.gender)) body.gender = o.gender;
         const r = Object.assign({}, body);
+        const speciesDef = o.species && o.species !== 'human' ? (Species.BY_ID.get(o.species)?.recipe || null) : null;
         if (o.species && o.species !== 'human') Object.assign(r, withSpecies(r, o.species));
         const tones = Species.skinTones(r.species);
         if (tones.length) r.skin = pick(tones);
@@ -1440,7 +1441,10 @@
             r.hair.brows = { ...r.hair.brows, color: '#e5e7e5' };
             r.hair.facial = { ...r.hair.facial, color: '#f3f2ec' };
         }
-        r.props = dressed.props;
+        // Keep species signature props (e.g., an Angel's halo) alongside the rolled outfit's accessories.
+        const speciesProps = speciesDef && Array.isArray(speciesDef.props) ? JSON.parse(JSON.stringify(speciesDef.props)) : [];
+        const speciesPropIds = new Set(speciesProps.map(p => p.id));
+        r.props = speciesProps.concat((dressed.props || []).filter(p => !speciesPropIds.has(p.id)));
         // Cyberware (RRCharacterCyberGear): a sci-fi character sometimes wears a cyber look, drawn from its own
         // sequence so the rest of the roll stays as it was.
         const Cyber = root.RRCharacterCyberGear || (typeof require === 'function' ? require('./CharacterCyberGear.js') : null);
@@ -1451,8 +1455,10 @@
         }
         const skinTones = ['#f1d3bd', '#e5b897', '#c69c7f', '#a8795a', '#8a5a3c', '#5e3b26', '#3f2618'];
         if (!o.species || o.species === 'human') r.skin = body.skin || pick(skinTones);
-        // Eye colors as they occur in the character's people.
-        r.eyes = Object.assign({}, r.eyes, { color: Body.irisFor(r.ancestry && r.ancestry.people, rand()) });
+        // Eye colors as they occur in the character's people, unless the species carries its own signature eye color.
+        if (!(speciesDef && speciesDef.eyes && speciesDef.eyes.color)) {
+            r.eyes = Object.assign({}, r.eyes, { color: Body.irisFor(r.ancestry && r.ancestry.people, rand()) });
+        }
         // Centaur hook: a coat and build of the horse's own, from a sequence of their own.
         if (o.species === 'centaur' && Centaur) { let c = scramble(seed + 11); r.centaur = Centaur.randomCentaur(() => { c ^= c << 13; c >>>= 0; c ^= c >> 17; c ^= c << 5; c >>>= 0; return c / 4294967296; }); }
         r.seed = seed >>> 0;

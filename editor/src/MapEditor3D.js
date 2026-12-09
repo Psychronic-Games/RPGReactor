@@ -4124,9 +4124,11 @@ class MapEditor3D {
             const manager = this.propsManager();
             if (key === 'c') return manager.copySelected();
             if (key === 'd') { const id = manager.duplicateSelected(); this.selectProp(manager.selectedId); return !!id; }
-            const ground = at ? this.groundPointAt(at.x, at.y) : null;
-            if (key === 'v' && ground) { const id = manager.pasteAt(ground.x, ground.y); this.selectProp(manager.selectedId); return !!id; }
-            return false;
+            if (key !== 'v') return false;
+            // With the 3D view off there is no ground to read: the flat map's pointer gives the tile.
+            const ground = !this.isEnabled() ? this.flatPasteTile() : at ? this.groundPointAt(at.x, at.y) : null;
+            if (!ground) return false;
+            const id = manager.pasteAt(ground.x, ground.y); this.selectProp(manager.selectedId); return !!id;
         }
         if (this.canEditPieces() && this.pieceManager().mode === 'select') {
             const manager = this.pieceManager();
@@ -4136,6 +4138,39 @@ class MapEditor3D {
             if (key === 'v' && place) return manager.pasteAt(place);
         }
         return false;
+    }
+
+    /**
+     * Where a paste lands on the flat map (the 3D view off): the tile under the pointer when it is over the map's
+     * canvas and on the map, read from the 2D stage's own record of the pointer (the models tool turns the map
+     * editor's off). Otherwise the tile in the middle of what the view shows, kept on the map. Null with no map.
+     */
+    flatPasteTile() {
+        const tm = this.projectController?.getTilemapManager?.() || this.projectController?.tilemapManager;
+        const mapData = tm?.currentMap;
+        if (!mapData || !(mapData.width > 0) || !(mapData.height > 0)) return null;
+        const tw = tm.TILE_WIDTH || tm.TILE_SIZE || 48, th = tm.TILE_HEIGHT || tw;
+        const app = tm.app, container = tm.container, rect = app?.canvas?.getBoundingClientRect?.();
+        if (container?.toLocal && rect?.width && rect?.height) {
+            const screen = app.renderer?.screen;
+            const tileAt = (clientX, clientY) => {
+                const local = container.toLocal({
+                    x: (clientX - rect.left) * (screen?.width || rect.width) / rect.width,
+                    y: (clientY - rect.top) * (screen?.height || rect.height) / rect.height
+                });
+                return { x: Math.floor(local.x / tw), y: Math.floor(local.y / th) };
+            };
+            const client = app.renderer?.events?.pointer?.client;
+            if (client && client.x >= rect.left && client.x < rect.right && client.y >= rect.top && client.y < rect.bottom) {
+                const tile = tileAt(client.x, client.y);
+                if (tile.x >= 0 && tile.y >= 0 && tile.x < mapData.width && tile.y < mapData.height) return tile;
+            }
+            const middle = tileAt(rect.left + rect.width / 2, rect.top + rect.height / 2);
+            if (Number.isFinite(middle.x) && Number.isFinite(middle.y)) {
+                return { x: Math.max(0, Math.min(mapData.width - 1, middle.x)), y: Math.max(0, Math.min(mapData.height - 1, middle.y)) };
+            }
+        }
+        return { x: Math.floor(mapData.width / 2), y: Math.floor(mapData.height / 2) };
     }
 
     /**
@@ -4303,6 +4338,8 @@ class MapEditor3D {
         const spec = Reactor3D.normalizeModelSpec(ModelPropsManager.specOf(Object.assign({}, prop, { [grab.axis]: value })));
         if (object && spec && Reactor3D.applyEventModelPose) {
             Reactor3D.applyEventModelPose(object, spec, prop.direction, { preview: true, faceYaw: 0 });
+            // The click box turns with the model, or a click on where it now reaches misses it (placeProp does the same).
+            if (object.userData.pickBox) object.userData.pickBox.setFromObject(object);
         }
         this._propRingPending = { id: prop.id, axis: grab.axis, value };
         manager.elevation()?.updateProp(manager.currentMap, prop.id, { [grab.axis]: value });
@@ -4378,7 +4415,39 @@ class MapEditor3D {
         this._propMoved = true;
     }
 
+    /**
+     * The undo step a press on a model (or its rings, arrows or size cube) takes before it moves anything, with
+     * what dropIdlePropsUndo needs to take it back when the press only selected. The step lives in the map
+     * editor's history when the models share it, else in the models tool's own.
+     */
+    holdPropsUndo(manager) {
+        if (!manager?.pushUndo) return null;
+        const mapEditor = manager._mapEditor?.();
+        const shared = !!(mapEditor && typeof mapEditor.recordPropsState === 'function');
+        const owner = shared ? mapEditor : manager;
+        const redoKey = shared ? 'redoStack' : '_redo', undoKey = shared ? 'undoStack' : '_undo';
+        const redo = owner[redoKey];
+        manager.pushUndo();
+        const stack = owner[undoKey];
+        if (!Array.isArray(stack) || !stack.length) return null;
+        return { owner, shared, stack, entry: stack[stack.length - 1], redo, redoKey };
+    }
+
+    /** On release: a step held by a press that changed nothing comes off again, and the redo it cleared comes back. */
+    dropIdlePropsUndo(hold, manager = this.propsManager()) {
+        if (!hold || !manager?.snapshotProps) return false;
+        const { owner, stack, entry } = hold;
+        // An undo during the drag already took the step: nothing to drop.
+        if (owner[hold.shared ? 'undoStack' : '_undo'] !== stack || stack[stack.length - 1] !== entry) return false;
+        if ((hold.shared ? entry.data : entry) !== manager.snapshotProps()) return false;
+        stack.pop();
+        if (Array.isArray(hold.redo)) owner[hold.redoKey] = hold.redo;
+        if (hold.shared) owner.notifyUndoStateChange?.();
+        return true;
+    }
+
     finishPropDrag(drag = null) {
+        if (drag?.propUndo) this.dropIdlePropsUndo(drag.propUndo);
         if (this.canvas) this.canvas.style.cursor = 'default';
         if (this.propRings) RRPoseRings3D.emphasize(this.propRings, null, false);
         if (this.propArrows && typeof RRAxisArrows3D !== 'undefined') RRAxisArrows3D.emphasize(this.propArrows, null, false);
@@ -5311,16 +5380,17 @@ class MapEditor3D {
                     : null;
                 const sizeGrab = this.pickPropSize(event.clientX, event.clientY);
                 const ring = arrow || sizeGrab ? null : this.pickPropRing(event.clientX, event.clientY);
+                // Each hold's undo step is taken now, and dropped on release if the press only selected (finishPropDrag).
                 if (sizeGrab) {
-                    manager.pushUndo?.();
+                    this.pointer.propUndo = this.holdPropsUndo(manager);
                     this.pointer.propSize = sizeGrab;
                 } else if (arrow) {
                     const prop = manager.prop(this.selectedPropId);
-                    manager.pushUndo?.();
+                    this.pointer.propUndo = this.holdPropsUndo(manager);
                     this.pointer.propArrow = { grab: arrow, id: this.selectedPropId, startX: prop.x, startY: prop.y, startZ: prop.z || 0 };
                     RRAxisArrows3D.emphasize(this.propArrows, arrow.axis, true);
                 } else if (ring) {
-                    manager.pushUndo?.();
+                    this.pointer.propUndo = this.holdPropsUndo(manager);
                     this.pointer.propRing = ring;
                 } else {
                     const hitId = this.propAt(event.clientX, event.clientY, true);
@@ -5332,7 +5402,7 @@ class MapEditor3D {
                         this.selectProp(hitId);
                         const prop = manager.prop(hitId);
                         const point = this.groundPointAt(event.clientX, event.clientY);
-                        manager.pushUndo?.();
+                        this.pointer.propUndo = this.holdPropsUndo(manager);
                         this.pointer.propDrag = { id: hitId, offsetX: point ? point.x - prop.x : 0, offsetY: point ? point.y - prop.y : 0 };
                         if (this.canvas) this.canvas.style.cursor = 'grabbing';
                     } else {

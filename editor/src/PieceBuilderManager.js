@@ -734,7 +734,8 @@ class PieceBuilderManager {
                 if (event) event.note = (String(event.note || '').replace(SP.EVENT_TAG, '').trim() + ' ' + SP.eventTag(group, spot)).trim();
             }
         }
-        if (!this._lay(map, plan, { group, plan: file, x: x0, y: y0, rot: 0, scale: 1 })) { this.undoStack.push(saved); this.undo(); return false; }
+        // Made one building where it stands: the ground under it and the pieces beside it that were not selected stay.
+        if (!this._lay(map, plan, { group, plan: file, x: x0, y: y0, rot: 0, scale: 1 }, { keep: true, pad: result.pad })) { this.undoStack.push(saved); this.undo(); return false; }
         saved.foliage = this._clearFoliage(map, piece => piece.group === group);
         this.undoStack.push(saved); if (this.undoStack.length > 50) this.undoStack.shift(); this.redoStack.length = 0;
         this.selectedIds = []; this.selected = 0;
@@ -1585,8 +1586,13 @@ class PieceBuilderManager {
         return true;
     }
 
-    /** Build a plan's pieces for a structure record: the pad levelled, the footprint cleared, models pushed off. */
-    _lay(map, plan, record) {
+    /**
+     * Build a plan's pieces for a structure record: the pad levelled, the footprint cleared, models pushed off.
+     * `keep` (a selection made one building in place): the ground and whatever else stands in the box are left
+     * as they are, the pieces going back on the cells they came from; `pad` is the ground height the plan was
+     * captured over, which its water's level is counted from.
+     */
+    _lay(map, plan, record, { keep = false, pad: keptPad = null } = {}) {
         const elevation = this.elevation(), SP = typeof RRStructurePlan !== 'undefined' ? RRStructurePlan : null;
         if (!elevation || !SP) return false;
         const shaped = SP.transform(plan, record.rot, record.scale, name => this.resolvePlan(name));
@@ -1596,10 +1602,12 @@ class PieceBuilderManager {
         record.x = X0; record.y = Y0;
         // The cells it covers: the 3D view lays only these again (announce).
         this._laid = { x0: X0, y0: Y0, x1: X0 + W - 1, y1: Y0 + H - 1 };
-        this._levelPad(map, X0, Y0, W, H);
-        elevation.relocatePropsOff(map, X0, Y0, W, H, record.group);
+        if (!keep) {
+            this._levelPad(map, X0, Y0, W, H);
+            elevation.relocatePropsOff(map, X0, Y0, W, H, record.group);
+        }
         const all = elevation.pieces(map);
-        const kept = all.filter(piece => piece.group !== record.group && !(piece.x >= X0 && piece.x < X0 + W && piece.y >= Y0 && piece.y < Y0 + H));
+        const kept = all.filter(piece => piece.group !== record.group && (keep || !(piece.x >= X0 && piece.x < X0 + W && piece.y >= Y0 && piece.y < Y0 + H)));
         // A building laid again keeps its pieces' numbers (a door's lock and what a script said of it are kept by
         // them): the new ones are numbered above every piece there was, then given the old numbers back, kind by kind.
         const had = all.filter(piece => piece.group === record.group);
@@ -1612,7 +1620,8 @@ class PieceBuilderManager {
         // Its screens, lights and animations: surfaces and lights on the map, animations as events.
         const effects = SP.effectsOf(shaped, X0, Y0, name => this.resolvePlan(name));
         // Water the plan brings stands at its height above the pad, which is now level at the corner.
-        const pad = elevation.hasTerrain(map) ? Number(elevation.terrain(map)[Y0 * (map.width + 1) + X0]) || 0 : 0;
+        const pad = keep && Number.isFinite(Number(keptPad)) ? Number(keptPad)
+            : elevation.hasTerrain(map) ? Number(elevation.terrain(map)[Y0 * (map.width + 1) + X0]) || 0 : 0;
         for (const fx of effects) if (fx.type === 'mapWater') fx.base = pad;
         if (effects.length || SP.removeGroupEffects(map, record.group)) {
             for (const request of SP.placeEffects(map, record.group, effects)) wanted.push(request);
@@ -1912,6 +1921,47 @@ class PieceBuilderManager {
             else if (!left.has(k)) out.splice(cursor++, 0, sheet);
         }
         return out;
+    }
+
+    /**
+     * Lights or screens (`current`) with one step taken back: the rows it brought go, the rows it took come
+     * back, and a row it changed is as it was unless edited since. Every other row is left as it is now: the
+     * Lighting and Screens tools keep their own undo, which a Build undo must not roll back. Rows answer to
+     * their id. Without `after` (the step never finished) the list is put back whole.
+     */
+    static mergeEffects(current, before, after) {
+        if (!Array.isArray(after)) return Array.isArray(before) ? before.slice() : null;
+        const key = row => (row && row.id != null ? 'id:' + row.id : 'row:' + JSON.stringify(row));
+        const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+        const was = new Map((before || []).filter(Boolean).map(row => [key(row), row]));
+        const left = new Map(after.filter(Boolean).map(row => [key(row), row]));
+        const out = [];
+        for (const row of current || []) {
+            const k = key(row), stepped = left.get(k), old = was.get(k);
+            if (stepped && !old) continue;
+            out.push(stepped && old && !same(stepped, old) && same(row, stepped) ? JSON.parse(JSON.stringify(old)) : row);
+        }
+        // A row that comes back takes its old place; an id taken since by a new row gives it a new one.
+        let index = 0;
+        for (const [k, row] of was) {
+            index++;
+            if (left.has(k)) continue;
+            const taken = out.find(other => key(other) === k);
+            if (taken && same(taken, row)) continue;
+            const back = JSON.parse(JSON.stringify(row));
+            if (taken) back.id = PieceBuilderManager._freeEffectId(out, row.id);
+            out.splice(Math.min(index - 1, out.length), 0, back);
+        }
+        return out;
+    }
+
+    /** An id no row in `rows` has: one above the highest for numbered rows (screens), the next `lightN` for named ones. */
+    static _freeEffectId(rows, id) {
+        if (typeof id === 'number') return rows.reduce((max, row) => Math.max(max, Number(row && row.id) || 0), 0) + 1;
+        const stem = String(id).replace(/\d+$/, '') || 'light', used = new Set(rows.map(row => row && String(row.id)));
+        let n = 1;
+        while (used.has(stem + n)) n++;
+        return stem + n;
     }
 
     /**
@@ -2301,8 +2351,9 @@ class PieceBuilderManager {
         // each (the run is its width); a stair stays a step a cell, the run being the stair that is drawn.
         const single = cells.length === 1;
         let reach = 1;
+        const erased = [];
         for (const cell of cells) {
-            if (this._stroke.mode === 'erase') { if (this.eraseAt(map, cell)) changed = true; continue; }
+            if (this._stroke.mode === 'erase') { if (this.eraseAt(map, cell)) { changed = true; erased.push(...this._erased); } continue; }
             const piece = this.pieceFor(cell);
             if (group) piece.group = group;
             const run = piece.kind === 'ladder' && (this.ladderHeight !== 1 || this.ladderWidth !== 1)
@@ -2322,7 +2373,11 @@ class PieceBuilderManager {
         }
         this._lastList = map.reactor3d?.pieces;
         this._stroke.moved = true;
-        this.announce(false, { x0: x0 - reach, y0: y0 - reach, x1: x1 + reach, y1: y1 + reach });
+        this._erased = erased;
+        // The rectangle drawn on the move before is drawn again too: a smaller one gives its cells back.
+        const region = this._withErased({ x0: x0 - reach, y0: y0 - reach, x1: x1 + reach, y1: y1 + reach });
+        this.announce(false, PieceBuilderManager.unionRegion(region, this._stroke.drawn || region));
+        this._stroke.drawn = region;
         return changed;
     }
 
@@ -2387,7 +2442,8 @@ class PieceBuilderManager {
         if (changed) {
             this._stroke.moved = true;
             const reach = this.isShape(piece.kind) ? Math.ceil(Math.max(...(piece.size || [1, 1, 1])) / 2) + 1 : Math.max(1, this.stairSteps, this.stairWidth, piece.kind === 'ladder' ? this.ladderWidth : 1, piece.kind === 'floor' ? this.floorBrush : 1);
-            this.announce(false, { x0: target.x - reach, y0: target.y - reach, x1: target.x + reach, y1: target.y + reach });
+            const region = { x0: target.x - reach, y0: target.y - reach, x1: target.x + reach, y1: target.y + reach };
+            this.announce(false, this._stroke.mode === 'erase' ? this._withErased(region) : region);
         }
         return changed;
     }
@@ -2522,8 +2578,29 @@ class PieceBuilderManager {
         return changed;
     }
 
-    /** Take the piece at the level, else the top piece on the cell. */
+    /**
+     * Take the piece at the level, else the top piece on the cell. The pieces taken are kept in `_erased`:
+     * a shape struck away from its anchor cell is drawn in the anchor's chunk, so the redraw goes round them.
+     */
     eraseAt(map, target) {
+        const elevation = this.elevation(), before = elevation.pieces(map);
+        const hit = this._eraseOne(map, target);
+        const left = hit ? new Set(elevation.pieces(map).map(piece => piece.id)) : null;
+        this._erased = hit ? before.filter(piece => !left.has(piece.id)) : [];
+        return hit;
+    }
+
+    /** The cells to draw again round an edit's own `region`: it grown by the pieces just erased, each by its reach. */
+    _withErased(region) {
+        let out = region;
+        for (const piece of this._erased || []) {
+            const reach = this.isShape(piece.kind) ? Math.ceil(Math.max(...(piece.size || [1, 1, 1])) / 2) + 1 : 1;
+            out = PieceBuilderManager.unionRegion(out, { x0: piece.x - reach, y0: piece.y - reach, x1: piece.x + reach, y1: piece.y + reach });
+        }
+        return out;
+    }
+
+    _eraseOne(map, target) {
         const elevation = this.elevation();
         // Only some kinds: every one of them standing in the cell, whatever its level; nothing else.
         if (this.eraseOnly) {
@@ -2605,7 +2682,7 @@ class PieceBuilderManager {
         this.undoStack.push(saved);
         this.redoStack.length = 0;
         this._pruneSelection();
-        this.announce(false, { x0: target.x - 1, y0: target.y - 1, x1: target.x + 1, y1: target.y + 1 });
+        this.announce(false, this._withErased({ x0: target.x - 1, y0: target.y - 1, x1: target.x + 1, y1: target.y + 1 }));
         this.refreshStatus();
         return true;
     }
@@ -2725,10 +2802,16 @@ class PieceBuilderManager {
             if (water) elevation.restoreWater(map, water);
             elevation.restoreStructures(map, entry.structures);
             if (effects) {
+                // Only the lights and screens the step took, brought or moved change back (mergeEffects); the redo
+                // takes the undo's own change again, from the lists as they stood before it and after.
                 const sidecar = map.reactor3d || (map.reactor3d = { version: 1 });
-                const surfaces = JSON.parse(entry.surfaces), lights = JSON.parse(entry.lights);
-                if (surfaces) sidecar.mediaSurfaces = surfaces; else delete sidecar.mediaSurfaces;
-                if (lights) sidecar.lights = lights; else delete sidecar.lights;
+                const after = saved => (saved !== undefined ? JSON.parse(saved) || [] : undefined);
+                const surfaces = PieceBuilderManager.mergeEffects(sidecar.mediaSurfaces, JSON.parse(entry.surfaces), after(entry.surfacesAfter));
+                const lights = PieceBuilderManager.mergeEffects(sidecar.lights, JSON.parse(entry.lights), after(entry.lightsAfter));
+                back.surfacesAfter = JSON.stringify(surfaces && surfaces.length ? surfaces : null);
+                back.lightsAfter = JSON.stringify(lights && lights.length ? lights : null);
+                if (surfaces && surfaces.length) sidecar.mediaSurfaces = surfaces; else delete sidecar.mediaSurfaces;
+                if (lights && lights.length) sidecar.lights = lights; else delete sidecar.lights;
                 this._effectsChanged();
             }
             if (allEvents) { map.events = JSON.parse(entry.allEvents); this._eventsChanged = true; }
@@ -2765,6 +2848,14 @@ class PieceBuilderManager {
         // A step that levelled ground keeps the ground it left, for its undo (_swap).
         const top = terrainToo && this.undoStack[this.undoStack.length - 1];
         if (top && 'terrain' in top && top.terrainAfter === undefined) top.terrainAfter = this.elevation()?.terrainSnapshot(this.currentMap()) ?? null;
+        // And the lights and screens it left, so its undo changes back only its own (mergeEffects). A hammer
+        // stroke takes them one by one: its record follows the stroke to its end.
+        const last = this.undoStack[this.undoStack.length - 1];
+        if (last && last.surfaces !== undefined && (last.lightsAfter === undefined || (this._stroke && this._stroke.entry === last))) {
+            const sidecar = this.currentMap()?.reactor3d || {};
+            last.surfacesAfter = JSON.stringify(sidecar.mediaSurfaces || null);
+            last.lightsAfter = JSON.stringify(sidecar.lights || null);
+        }
         const mapEditor = window.reactor?.mapEditor;
         if (typeof mapEditor?.onElevationChanged === 'function') mapEditor.onElevationChanged(this.currentMap());
         if (typeof document === 'undefined' || typeof CustomEvent !== 'function') return;

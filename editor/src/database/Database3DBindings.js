@@ -190,7 +190,7 @@
         row.style.cssText = 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;';
         row.innerHTML = `
             <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--color-text);cursor:pointer;">
-                <input type="checkbox" class="rr-3d-binding-check">${tt('3D Model')}
+                <input type="checkbox" class="system-checkbox rr-3d-binding-check">${tt('3D Model')}
             </label>
             <span class="rr-3d-binding-name database-field-value" style="display:inline-block;max-width:170px;padding:4px 6px;background:var(--color-bg-menubar);border:1px solid var(--color-border-input);border-radius:3px;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" data-rr-i18n-skip></span>
             <button type="button" class="rr-btn-chip rr-3d-binding-change">${tt('Change Model')}</button>
@@ -318,7 +318,9 @@
             afterSync: null
         };
         sync();
-        host.appendChild(row);
+        // Beside the record's other ticks (Can't be sold) where its page has a row of them, else a row of its own.
+        const ticks = typeof host.querySelector === 'function' ? host.querySelector(':scope > .db-row-options') : null;
+        if (ticks) { row.style.marginTop = '0'; ticks.appendChild(row); } else host.appendChild(row);
         return row;
     }
 

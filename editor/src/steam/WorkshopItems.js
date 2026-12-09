@@ -126,14 +126,60 @@
         atomic(io, file, JSON.stringify(data, null, 2) + '\n');
     }
 
-    /** The project picture a picture prop shows, if it is a plain image file in img/pictures. */
-    function propPicture(projectPath, record) {
-        const name = record && record.recipe && typeof record.recipe.image === 'string' ? record.recipe.image : '';
-        if (!name || /[\\/]|\.\./.test(name)) return '';
+    /** Every [object, key] slot where a prop3d recipe names a picture in img/pictures. */
+    function propPictureSlots(recipe) {
+        if (!recipe || typeof recipe !== 'object') return [];
+        const slots = [];
+        const add = (obj, key) => { if (obj && typeof obj[key] === 'string' && obj[key]) slots.push([obj, key]); };
+        const addDesign = d => {
+            if (!d || typeof d !== 'object') return;
+            if (d.field && d.field.layout === 'image') add(d, 'image');
+            for (const l of Array.isArray(d.layers) ? d.layers : []) if (l && l.source === 'picture') add(l, 'image');
+        };
+        if (recipe.kind === 'picture' || (!recipe.kind && typeof recipe.image === 'string')) add(recipe, 'image');
+        const item = recipe.garment || recipe.accessory;
+        if (item && item.pattern === 'emblem') add(item, 'emblemPicture');
+        if (item && item.mark && item.mark.shape === 'picture') add(item.mark, 'picture');
+        if ((recipe.kind === 'planet' || recipe.kind === 'star' || recipe.kind === 'moon') && recipe.texture === 'picture') add(recipe, 'picture');
+        if (recipe.kind === 'flag' || recipe.kind === 'shield' || recipe.kind === 'span') addDesign(recipe.design);
+        if (recipe.kind === 'span' && recipe.banners && recipe.banners.alternate) addDesign(recipe.design2);
+        if (recipe.kind === 'vehicle' && recipe.insignia && Array.isArray(recipe.insignia.layers)) {
+            for (const l of recipe.insignia.layers) if (l && l.source === 'picture') add(l, 'image');
+        }
+        if (recipe.kind === 'container') {
+            add(recipe.marks, 'image');
+            if (recipe.display && recipe.display.mode === 'picture') add(recipe.display, 'image');
+        }
+        return slots;
+    }
+
+    /** Resolve a plain image name from img/pictures to its on-disk file, or ''. */
+    function findPropPicture(projectPath, name) {
+        if (typeof name !== 'string' || !name || /[\\/\u0000-\u001f]|\.\./.test(name)) return '';
         const io = fs(), p = path();
         for (const ext of PICTURE_EXTENSIONS) {
             const file = p.join(projectPath, 'img', 'pictures', name + ext);
-            if (io.existsSync(file) && io.statSync(file).size <= MAX_PICTURE) return file;
+            try {
+                if (io.existsSync(file)) {
+                    const st = io.statSync(file);
+                    if (st.isFile() && st.size <= MAX_PICTURE) return file;
+                }
+            } catch (_) {}
+        }
+        return '';
+    }
+
+    /** The project picture a prop shows, if it is a plain image file in img/pictures. */
+    function propPicture(projectPath, record) {
+        const recipe = record && record.recipe;
+        if (!recipe || typeof recipe !== 'object') return '';
+        if (typeof recipe.image === 'string' && recipe.image) {
+            const found = findPropPicture(projectPath, recipe.image);
+            if (found) return found;
+        }
+        for (const [obj, key] of propPictureSlots(recipe)) {
+            const found = findPropPicture(projectPath, obj[key]);
+            if (found) return found;
         }
         return '';
     }
@@ -149,11 +195,31 @@
         const folder = p.join(stageRoot, `${design.kind}-${Date.now().toString(36)}`), content = p.join(folder, 'content');
         io.mkdirSync(content, { recursive: true });
         const item = { format: FORMAT, version: VERSION, kind: design.kind, name: design.name, record };
-        const picture = design.kind === 'prop3d' ? propPicture(projectPath, record) : '';
-        if (picture) {
-            const ext = p.extname(picture).toLowerCase();
-            io.copyFileSync(picture, p.join(content, 'picture' + ext));
-            item.picture = 'picture' + ext;
+        if (design.kind === 'prop3d') {
+            const primaryName = typeof record.recipe.image === 'string' ? record.recipe.image : '';
+            const primary = primaryName ? findPropPicture(projectPath, primaryName) : '';
+            if (primary) {
+                const ext = p.extname(primary).toLowerCase();
+                io.copyFileSync(primary, p.join(content, 'picture' + ext));
+                item.picture = 'picture' + ext;
+            }
+            const extraNames = [...new Set(propPictureSlots(record.recipe).map(([o, k]) => o[k]).filter(n => n && n !== primaryName))];
+            if (extraNames.length) {
+                const carriedPics = [], usedFiles = new Set();
+                for (const name of extraNames.slice(0, MAX_TEXTURES)) {
+                    const file = findPropPicture(projectPath, name);
+                    if (!file) continue;
+                    const ext = p.extname(file).toLowerCase();
+                    const stem = cleanName(name) || 'Picture';
+                    let fileName = stem + ext;
+                    for (let n = 2; usedFiles.has(fileName.toLowerCase()); n++) fileName = `${stem.slice(0, 40)}-${n}${ext}`;
+                    usedFiles.add(fileName.toLowerCase());
+                    io.mkdirSync(p.join(content, 'pictures'), { recursive: true });
+                    io.copyFileSync(file, p.join(content, 'pictures', fileName));
+                    carriedPics.push({ name, file: fileName });
+                }
+                if (carriedPics.length) item.pictures = carriedPics;
+            }
         }
         const spec = CARRIED[design.kind];
         if (spec) {
@@ -170,10 +236,15 @@
         }
         io.writeFileSync(p.join(content, 'item.json'), JSON.stringify(item, null, 2) + '\n');
         let previewPath = '';
-        if (design.picture && io.statSync(design.picture).size <= MAX_PREVIEW) {
-            io.copyFileSync(design.picture, p.join(content, 'preview.png'));
-            previewPath = p.join(folder, 'preview.png');
-            io.copyFileSync(design.picture, previewPath);
+        if (design.picture) {
+            try {
+                const st = io.existsSync(design.picture) ? io.statSync(design.picture) : null;
+                if (st && st.isFile() && st.size <= MAX_PREVIEW) {
+                    io.copyFileSync(design.picture, p.join(content, 'preview.png'));
+                    previewPath = p.join(folder, 'preview.png');
+                    io.copyFileSync(design.picture, previewPath);
+                }
+            } catch (_) { previewPath = ''; }
         }
         return { contentPath: content, previewPath, folder };
     }
@@ -182,8 +253,8 @@
     function plainFile(folder, name, max) {
         const io = fs(), file = path().join(folder, name);
         let stat;
-        try { stat = io.lstatSync(file); } catch (_) { return null; }
-        if (!stat.isFile() || stat.isSymbolicLink() || stat.size > max) return null;
+        try { stat = typeof io.lstatSync === 'function' ? io.lstatSync(file) : io.statSync(file); } catch (_) { return null; }
+        if (!stat.isFile() || (typeof stat.isSymbolicLink === 'function' && stat.isSymbolicLink()) || stat.size > max) return null;
         return file;
     }
 
@@ -208,6 +279,16 @@
         const preview = plainFile(folder, 'preview.png', MAX_PREVIEW) || '';
         let picture = '';
         if (typeof item.picture === 'string' && /^picture\.(png|jpe?g|webp)$/i.test(item.picture)) picture = plainFile(folder, item.picture, MAX_PICTURE) || '';
+        const pictures = [];
+        if (item.kind === 'prop3d' && Array.isArray(item.pictures)) {
+            for (const entry of item.pictures.slice(0, MAX_TEXTURES)) {
+                if (!entry || typeof entry.name !== 'string' || !entry.name || typeof entry.file !== 'string') continue;
+                if (/[\\/:*?"<>|\u0000-\u001f]/.test(entry.file) || entry.file.startsWith('.') || entry.file.includes('..')) continue;
+                if (!PICTURE_EXTENSIONS.includes(path().extname(entry.file).toLowerCase())) continue;
+                const resolved = plainFile(path().join(folder, 'pictures'), entry.file, MAX_PICTURE);
+                if (resolved && !pictures.some(pic => pic.name === entry.name)) pictures.push({ name: entry.name, file: resolved });
+            }
+        }
         // The files its recipe names (CARRIED): only names a recipe may hold, each a plain file in the item's textures/.
         const textures = [];
         if (CARRIED[item.kind] && Array.isArray(item.textures)) {
@@ -217,7 +298,7 @@
                 if (file && !textures.some(t => t.name === name)) textures.push({ name, file });
             }
         }
-        return { kind: item.kind, name, record, preview, picture, textures };
+        return { kind: item.kind, name, record, preview, picture, pictures, textures };
     }
 
     /** A name not yet taken among `taken` (lower-cased): "Name", "Name 2", "Name 3"... */
@@ -245,6 +326,30 @@
             const name = freeName(stem, taken);
             io.copyFileSync(item.picture, p.join(folder, name + ext));
             record.recipe.image = name;
+        }
+        if (item.kind === 'prop3d' && Array.isArray(item.pictures) && item.pictures.length) {
+            const folder = p.join(projectPath, 'img', 'pictures');
+            io.mkdirSync(folder, { recursive: true });
+            const taken = new Set(io.readdirSync(folder).map(f => f.replace(/\.[^.]+$/, '').toLowerCase()));
+            const renamed = new Map();
+            for (const pic of item.pictures) {
+                const ext = p.extname(pic.file).toLowerCase();
+                const stem = cleanName(pic.name) || 'Picture';
+                const incoming = io.readFileSync(pic.file);
+                const samePath = p.join(folder, stem + ext);
+                let target = stem;
+                if (io.existsSync(samePath) && io.statSync(samePath).isFile() && io.readFileSync(samePath).equals(incoming)) {
+                    target = stem;
+                } else {
+                    target = freeName(stem, taken);
+                    taken.add(target.toLowerCase());
+                    io.writeFileSync(p.join(folder, target + ext), incoming);
+                }
+                if (target !== pic.name) renamed.set(pic.name, target);
+            }
+            for (const [obj, key] of propPictureSlots(record.recipe)) {
+                if (renamed.has(obj[key])) obj[key] = renamed.get(obj[key]);
+            }
         }
         const spec = CARRIED[item.kind];
         if (spec && item.textures && item.textures.length) {
@@ -277,7 +382,7 @@
         return { kind: item.kind, group: IMPORT_GROUP, name };
     }
 
-    const api = { FORMAT, VERSION, KINDS, IMPORT_GROUP, MAX_PREVIEW, TEXTURE_FOLDER, cleanName, textureName, designsDir, listDesigns, designKey, readPublished, writePublished, propPicture, stage, readItem, importItem };
+    const api = { FORMAT, VERSION, KINDS, IMPORT_GROUP, MAX_PREVIEW, TEXTURE_FOLDER, cleanName, textureName, designsDir, listDesigns, designKey, readPublished, writePublished, propPictureSlots, propPicture, stage, readItem, importItem };
     root.RRWorkshopItems = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

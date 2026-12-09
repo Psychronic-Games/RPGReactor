@@ -133,6 +133,12 @@ test('the Forge lists the Workshop page, and the desktop packages carry steamwor
     for (const file of ['src/steam/SteamBridge.js', 'src/steam/SteamAchievements.js', 'src/steam/WorkshopItems.js', 'src/forge/Workshop/WorkshopTool.js']) assert.ok(html.includes(`<script src="${file}"></script>`), file);
     assert.equal(JSON.parse(read('package.json')).dependencies['steamworks.js'], '0.4.0', 'an exact version');
     assert.match(read('build-scripts/dist-editor-worker.js'), /copyDirRecursive\(steamworksPath, path\.join\(stageRoot, 'node_modules', 'steamworks\.js'\)\)/);
+    assert.match(read('build-scripts/dist-editor-worker.js'), /copyFileSync\(path\.join\(__dirname, 'steamworks-nw', 'steamworksjs\.win32-x64-msvc\.node'\),\s*path\.join\(stageRoot, 'node_modules', 'steamworks\.js', 'dist', 'win64', 'steamworksjs\.win32-x64-msvc\.node'\)\)/,
+        'the editor package carries the Windows addon that loads in NW.js');
+    const bridge = read('src/steam/SteamBridge.js');
+    assert.ok(bridge.indexOf('if (!loadsInNw())') > 0 && bridge.indexOf('if (!loadsInNw())') < bridge.indexOf("require('steamworks.js').init"),
+        'on Windows the npm addon, which ends NW.js as it loads, is never required');
+    assert.match(bridge, /readFileSync\(file\)\.includes\('node\.dll'\)/);
 });
 
 test('a shared project is its data, assets and plugins (plugins come back off), never the engine, saves, links or programs', t => {

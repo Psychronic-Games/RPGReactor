@@ -761,7 +761,7 @@
     async function exportToProject(projectDir, name, recipe, options = {}) {
         const fs = require('fs'), path = require('path'), Model = need('RRPropModel', './PropModel.js');
         const encode = options.encode || (() => { const { PNG } = require('pngjs'); return t => { const p = new PNG({ width: t.width, height: t.height }); p.data = Buffer.from(t.data.buffer, t.data.byteOffset, t.data.byteLength); return PNG.sync.write(p); }; })();
-        const clean = String(name || '').trim().replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, ' ').slice(0, 48);
+        const clean = String(name || '').replace(/[\x00-\x1f\\/:*?"<>|]+/g, '').replace(/\s+/g, ' ').trim().replace(/^\.+|\.+$/g, '').trim().slice(0, 48).replace(/\.+$/g, '').trim();
         if (!clean) throw new Error('A prop needs a name.');
         const normalized = Model.normalize(recipe), kind = Model.kindOf(normalized);
         if (kind.prepare) await kind.prepare();
@@ -778,7 +778,9 @@
         let had = {};
         try { had = JSON.parse(fs.readFileSync(sidecarFile, 'utf8')); } catch (_) { had = {}; }
         const own = Model.sidecar(result);
-        if (!own.animations) delete had.animations;
+        for (const key of ['animations', 'effects', 'wear', 'vehicle', 'rig', 'parts', 'pivots', 'span']) {
+            if (!Object.hasOwn(own, key)) delete had[key];
+        }
         // (Replaced whole or not at all: a crash mid-write leaves the old model.json, FsAtomic.js.)
         const RRWriteFileAtomicSync = need('RRWriteFileAtomicSync', '../../utils/FsAtomic.js');
         RRWriteFileAtomicSync(fs, sidecarFile, JSON.stringify(Object.assign(had, own, { transform: Object.assign({}, had.transform || {}, own.transform) }), null, 2) + '\n');

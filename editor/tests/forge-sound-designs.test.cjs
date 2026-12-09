@@ -213,7 +213,7 @@ test('the waveform picture stays inside its square, with nothing to draw or a cl
 test('the toolbar has Open, Group and Save Design, and play and bake use the sound\'s seed', () => {
     for (const cls of ['rr-sfx-open', 'rr-sfx-design-group', 'rr-sfx-keep', 'rr-c3d-gallery']) assert.match(source, new RegExp(cls));
     // Play and Bake & Save take one render of the layers, each from its own seed.
-    assert.match(source, /this\.synth\.renderOffline\(this\.layers\)/);
+    assert.match(source, /this\.synth\.renderOffline\((?:this\.layers|layers|renderLayers)\)/);
     assert.match(source, /renderPatternOffline\(this\.pattern, this\.layers, this\.bpm\)/);
     assert.match(source, /this\._buildGraph\(offline, layer\.params, start, offline\.destination, this\._rand\(layer\.seed\)\)/);
     assert.match(source, /this\.synth\.playBuffer\(sound\.buffer/);

@@ -62,6 +62,13 @@ class ProjectTools {
         'Tilesets.json', 'CommonEvents.json', 'System.json'
     ];
 
+    // RPG Maker array database files (1-based indexing with index 0 === null).
+    static ARRAY_DB_FILES = new Set([
+        'Actors.json', 'Classes.json', 'Skills.json', 'Items.json', 'Weapons.json',
+        'Armors.json', 'Enemies.json', 'Troops.json', 'States.json', 'Animations.json',
+        'Tilesets.json', 'CommonEvents.json', 'MapInfos.json'
+    ]);
+
     constructor() {
         this.projectController = null;
         this.projectPath = null;
@@ -72,6 +79,7 @@ class ProjectTools {
         this._ownership = null;
         this._baselines = new Map();
         this._saveInFlight = null;
+        this._backRequest = null;
     }
 
     _t(text) {
@@ -175,6 +183,15 @@ class ProjectTools {
         } finally { fs.closeSync(fd); }
     }
 
+    async _readFileAsync(relative, encoding = null) {
+        const fs = require('fs');
+        const filename = this._safePath(relative);
+        const expected = fs.statSync(filename);
+        if (!expected.isFile()) throw new Error('Not a regular project file');
+        if (typeof fs.readFileAsync === 'function') return await fs.readFileAsync(filename, encoding);
+        return this._readFile(relative, encoding);
+    }
+
     _diskData(file) {
         const filename = this._safePath(`data/${file}`, true);
         return require('fs').existsSync(filename) ? this._readFile(`data/${file}`, 'utf8') : null;
@@ -230,12 +247,14 @@ class ProjectTools {
         }
 
         this.root.innerHTML = `
-            <div style="padding: 24px; max-width: 760px; margin: 0 auto;">
-                <div style="background: var(--color-bg-input); border: 1px solid var(--color-border); border-left: 3px solid var(--color-warning, #e0af68); padding: 12px 14px; margin-bottom: 18px; font-size: 12px; line-height: 1.6; color: var(--color-text-muted);">
-                    <strong style="color: var(--color-text);">${esc(this._t('Tools run code from this project.'))}</strong><br>
-                    ${esc(this._t('A tool runs sandboxed with no file access, and can only read and write database files through the editor. Only run tools you trust.'))}
+            <div style="flex: 1; min-height: 0; overflow-y: auto; width: 100%;">
+                <div style="padding: 24px; max-width: 760px; margin: 0 auto;">
+                    <div style="background: var(--color-bg-input); border: 1px solid var(--color-border); border-left: 3px solid var(--color-warning, #e0af68); padding: 12px 14px; margin-bottom: 18px; font-size: 12px; line-height: 1.6; color: var(--color-text-muted);">
+                        <strong style="color: var(--color-text);">${esc(this._t('Tools run code from this project.'))}</strong><br>
+                        ${esc(this._t('A tool runs sandboxed with no file access, and can only read and write database files through the editor. Only run tools you trust.'))}
+                    </div>
+                    <div id="pt-list" style="display: flex; flex-direction: column; gap: 8px;"></div>
                 </div>
-                <div id="pt-list" style="display: flex; flex-direction: column; gap: 8px;"></div>
             </div>`;
 
         const list = this.root.querySelector('#pt-list');
@@ -269,7 +288,44 @@ class ProjectTools {
     async _confirmAndOpen(tool) {
         const message = `${this._t('Run this project tool?')}\n\n${tool.relPath}\n\n${this._t('A tool runs sandboxed with no file access, and can only read and write database files through the editor. Only run tools you trust.')}`;
         if (!(await RRDialog.confirm(message, { title: this._t('Run Project Tool'), ok: this._t('Run Tool') }))) return;
-        this._openTool(tool);
+        await this._openTool(tool);
+    }
+
+    _toolTitle() {
+        if (window.I18n && typeof window.I18n.t === 'function') {
+            const label = window.I18n.t('menu.projectTools');
+            if (label && label !== 'menu.projectTools') return label;
+        }
+        return this._t('Project Tools');
+    }
+
+    async _confirmAndBack() {
+        if (this._backRequest) return this._backRequest;
+        if (!this.holdsWork()) {
+            this._closeTool();
+            if (this.root) this._renderList();
+            return true;
+        }
+        if (typeof RRDialog === 'undefined') return false;
+        const frame = this.frame;
+        const ownership = this._ownership;
+        const pending = (async () => {
+            try {
+                const discard = await RRDialog.confirm(
+                    `${this._t('Discard the unsaved changes in')} ${this._toolTitle()}?`,
+                    { title: this._t('Unsaved Changes'), ok: this._t('Discard Changes'), danger: true }
+                );
+                if (!discard) return false;
+                if (this.frame !== frame || this._ownership !== ownership || !this.root) return false;
+                this._closeTool();
+                this._renderList();
+                return true;
+            } finally {
+                if (this._backRequest === pending) this._backRequest = null;
+            }
+        })();
+        this._backRequest = pending;
+        return pending;
     }
 
     // ── Hosting ───────────────────────────────────────────────────────────────
@@ -280,10 +336,24 @@ class ProjectTools {
             this._verifyProject();
             html = this._readFile(tool.relPath, 'utf8');
         } catch (err) {
+            const fs = require('fs');
+            if (typeof fs.readFileAsync === 'function') {
+                const ownership = this._ownership;
+                return this._readFileAsync(tool.relPath, 'utf8').then(asyncHtml => {
+                    if (this._ownership !== ownership || !this.root) return;
+                    this._verifyProject();
+                    this._mountTool(tool, asyncHtml);
+                }, asyncErr => {
+                    RRDialog.alert(`${this._t('Could not read the tool file.')}\n\n${tool.relPath}\n${asyncErr.message}`, { title: this._t('Run Project Tool'), kind: 'error' });
+                });
+            }
             RRDialog.alert(`${this._t('Could not read the tool file.')}\n\n${tool.relPath}\n${err.message}`, { title: this._t('Run Project Tool'), kind: 'error' });
             return;
         }
+        this._mountTool(tool, html);
+    }
 
+    _mountTool(tool, html) {
         this._closeTool();
         this.activeTool = tool;
         this.root.innerHTML = '';
@@ -294,7 +364,7 @@ class ProjectTools {
         back.className = 'rr-button';
         back.textContent = this._t('Back to tools');
         back.style.cssText = 'padding:4px 12px; cursor:pointer;';
-        back.addEventListener('click', () => { this._closeTool(); this._renderList(); });
+        back.addEventListener('click', () => this._confirmAndBack());
         const label = document.createElement('div');
         label.style.cssText = 'font-size:11px; color:var(--color-text-muted); overflow:hidden; text-overflow:ellipsis;';
         label.textContent = tool.relPath;
@@ -331,6 +401,7 @@ class ProjectTools {
         this.activeTool = null;
         this._baselines = new Map();
         this._saveInFlight = null;
+        this._backRequest = null;
     }
 
     // ── Bridge ────────────────────────────────────────────────────────────────
@@ -396,27 +467,77 @@ class ProjectTools {
      * frame never receives a filesystem path, only bytes it asked for by name.
      */
     _handleImage(msg) {
-        const path = require('path');
-        const reply = (ok, extra) => this._post(Object.assign({ type: 'reactor:image', request: msg.path, ok }, extra || {}));
+        const fs = require('fs'), path = require('path');
+        const MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.jxl': 'image/jxl', '.gif': 'image/gif' };
+        const frame = this.frame;
+        const reply = (ok, extra) => {
+            if (this.frame === frame) this._post(Object.assign({ type: 'reactor:image', request: msg.path, ok }, extra || {}));
+        };
 
         const raw = String(msg.path || '');
         if (!raw || raw.includes('\0')) return reply(false, { error: 'Bad path' });
 
-        const candidates = /\.[a-z0-9]+$/i.test(raw)
+        const rawExt = path.extname(raw).toLowerCase();
+        const candidates = MIME[rawExt]
             ? [raw]
-            : ['.png', '.jpg', '.jpeg', '.webp', '.jxl', '.gif'].map(ext => raw + ext);
+            : Object.keys(MIME).map(ext => raw + ext);
 
+        let asyncFallback = false;
         for (const rel of candidates) {
             try {
                 this._verifyProject();
                 const ext = path.extname(rel).toLowerCase();
-                const mime = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.jxl': 'image/jxl', '.gif': 'image/gif' }[ext];
+                const mime = MIME[ext];
                 if (!mime) continue;
                 const b64 = Buffer.from(this._readFile(`img/${rel}`)).toString('base64');
                 return reply(true, { dataUrl: `data:${mime};base64,${b64}` });
-            } catch { /* try the next candidate extension */ }
+            } catch {
+                if (!asyncFallback && typeof fs.readFileAsync === 'function') {
+                    try {
+                        if (fs.existsSync(this._safePath(`img/${rel}`))) asyncFallback = true;
+                    } catch { /* ignore invalid candidate */ }
+                }
+            }
+        }
+        if (asyncFallback) {
+            return (async () => {
+                for (const rel of candidates) {
+                    try {
+                        this._verifyProject();
+                        const ext = path.extname(rel).toLowerCase();
+                        const mime = MIME[ext];
+                        if (!mime) continue;
+                        const bytes = await this._readFileAsync(`img/${rel}`);
+                        if (this.frame !== frame) return;
+                        this._verifyProject();
+                        const b64 = Buffer.from(bytes).toString('base64');
+                        return reply(true, { dataUrl: `data:${mime};base64,${b64}` });
+                    } catch { /* try next candidate */ }
+                }
+                return reply(false, { error: 'Not found' });
+            })();
         }
         return reply(false, { error: 'Not found' });
+    }
+
+    _validateDatabasePayload(file, candidate) {
+        if (file === 'System.json') {
+            if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)
+                || !Array.isArray(candidate.partyMembers)
+                || !Array.isArray(candidate.switches)
+                || !Array.isArray(candidate.variables)) {
+                throw new Error('Invalid System.json data: expected an object with partyMembers, switches, and variables arrays');
+            }
+            return;
+        }
+        if (ProjectTools.ARRAY_DB_FILES.has(file)) {
+            if (!Array.isArray(candidate) || candidate.length < 1 || candidate[0] !== null
+                || candidate.some(row => row !== null && (typeof row !== 'object' || Array.isArray(row)))) {
+                throw new Error(`Invalid ${file} data: expected a non-empty array starting with null`);
+            }
+            return;
+        }
+        throw new Error('Invalid database data');
     }
 
     async _handleSave(msg) {
@@ -459,11 +580,7 @@ class ProjectTools {
             };
             validate();
             const candidate = JSON.parse(JSON.stringify(msg.data));
-            if (file === 'System.json' ? !candidate || Array.isArray(candidate) || typeof candidate !== 'object'
-                : !Array.isArray(candidate) || (candidate.length > 0 && candidate[0] !== null)
-                    || candidate.some(row => row !== null && (typeof row !== 'object' || Array.isArray(row)))) {
-                throw new Error('Invalid database data');
-            }
+            this._validateDatabasePayload(file, candidate);
             const confirmMsg = `${this._t('Save changes from this tool?')}\n\ndata/${file}`;
             if (!(await RRDialog.confirm(confirmMsg, { title: this._t('Save Tool Changes'), ok: this._t('Save') }))) return reply(false, 'Cancelled');
             validate();
@@ -498,6 +615,16 @@ class ProjectTools {
             keys.forEach((key, i) => {
                 if (db.serialize(db.data[key]) === written[i]) db.captureSavedState(key);
             });
+            try {
+                controller.updateWindowTitle?.();
+                if (file === 'Tilesets.json') {
+                    if (typeof controller.refreshTilesetSurfaces === 'function') {
+                        Promise.resolve(controller.refreshTilesetSurfaces(null)).catch(() => {});
+                    } else if (typeof document !== 'undefined' && typeof CustomEvent === 'function') {
+                        document.dispatchEvent(new CustomEvent('rr-tileset-saved', { detail: { tilesetId: null } }));
+                    }
+                }
+            } catch { /* editor view refresh is best-effort */ }
             reply(true);
         } catch (err) {
             reply(false, err.message);

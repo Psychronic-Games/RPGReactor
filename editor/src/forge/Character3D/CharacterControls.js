@@ -19,14 +19,32 @@
     const Hair = () => load('RRCharacterHair', './CharacterHair.js');
     const Wardrobe = () => load('RRCharacterWardrobe', './CharacterWardrobe.js');
     const Species = () => load('RRCharacterSpecies', './CharacterSpecies.js');
+    const Merfolk = () => { try { return load('RRMerfolkBody', './MerfolkBody.js'); } catch (_) { return null; } };
+    const Centaur = () => { try { return load('RRCharacterCentaur', './CharacterCentaur.js'); } catch (_) { return null; } };
+
+    function fitsSpeciesGarment(speciesId, garmentId) {
+        if (speciesId === 'slimefolk') return false;
+        if (speciesId === 'merfolk') { const M = Merfolk(); return !M || M.fitsGarment(garmentId); }
+        if (speciesId === 'centaur') { const C = Centaur(); return !C || C.fitsGarment(garmentId); }
+        return true;
+    }
+
+    function presetsForSpecies(speciesIds) {
+        const all = Wardrobe().PRESETS;
+        if (!speciesIds.length) return [];
+        if (speciesIds.every(sp => sp === 'slimefolk')) return [];
+        return all.filter(p => !p.items.length || speciesIds.some(sp => p.items.some(item => fitsSpeciesGarment(sp, item.id))));
+    }
 
     const TABS = [['species', 'Species'], ['body', 'Body'], ['face', 'Face'], ['hair', 'Hair'], ['outfit', 'Outfit'], ['colors', 'Colors']];
     /** Everything a player may change unless the project says otherwise. */
     const DEFAULT_RULES = Object.freeze({ species: 'human', body: true, face: true, hair: true, outfit: true, colors: true, extreme: false, anatomy: false });
 
     const rulesOf = rules => Object.assign({}, DEFAULT_RULES, rules);
+    // Slimefolk uses its own body plan (RRSlimeBody) and does not yet have dedicated in-game tabs/controls.
+    const UNSUPPORTED_IN_GAME_SPECIES = new Set(['slimefolk']);
     const allowedSpecies = rules => {
-        const all = Species().SPECIES.map(s => s.id), wanted = rulesOf(rules).species;
+        const all = Species().SPECIES.map(s => s.id).filter(id => !UNSUPPORTED_IN_GAME_SPECIES.has(id)), wanted = rulesOf(rules).species;
         if (wanted === 'all') return all;
         const list = Array.isArray(wanted) ? wanted : [wanted];
         return list.filter(id => all.includes(id));
@@ -72,8 +90,10 @@
         ];
     }
 
-    function outfitControls() {
-        return [{ kind: 'select', path: 'outfitPreset', label: 'Outfit', options: Wardrobe().PRESETS.map(p => ({ id: p.id, label: p.label, group: p.group })) }];
+    function outfitControls(rules) {
+        const presets = presetsForSpecies(allowedSpecies(rules));
+        if (!presets.length) return [];
+        return [{ kind: 'select', path: 'outfitPreset', label: 'Outfit', options: presets.map(p => ({ id: p.id, label: p.label, group: p.group })) }];
     }
 
     const COLORS = [['skin', 'Skin'], ['eyes.color', 'Eyes'], ['skinPattern.lips', 'Lips']];
@@ -89,7 +109,7 @@
             body: () => r.body ? bodyControls(r) : [],
             face: () => r.face ? shapeControls(r, section => FACE_SECTIONS.has(section)) : [],
             hair: () => r.hair ? hairControls() : [],
-            outfit: () => r.outfit ? outfitControls() : [],
+            outfit: () => r.outfit ? outfitControls(r) : [],
             colors: () => r.colors ? COLORS.map(([path, label]) => ({ kind: 'color', path, label })) : []
         };
         return TABS.map(([id, label]) => ({ id, label, controls: made[id]() })).filter(tab => tab.controls.length);
@@ -100,6 +120,9 @@
         const r = rulesOf(rules), allowed = allowedSpecies(r);
         const out = JSON.parse(JSON.stringify(recipe || {}));
         if (!allowed.includes(out.species || 'human')) out.species = allowed[0] || 'human';
+        const specDef = Species().BY_ID.get(out.species);
+        const expectedPlan = (specDef && specDef.plan) || 'human';
+        if (out.plan !== expectedPlan) out.plan = expectedPlan;
         if (!r.anatomy) { out.anatomy = Object.assign({}, out.anatomy, { detail: false }); }
         if (!r.extreme) {
             for (const key of Object.keys(Body().MACRO_RANGES)) {
@@ -111,9 +134,16 @@
         }
         if (typeof out.age === 'number') out.age = Math.max(18, Math.min(90, out.age));
         // A game that has not allowed anatomical detail starts its players dressed, and keeps them so.
-        if (!r.anatomy && !(Array.isArray(out.outfit) && out.outfit.length) && out.species !== 'slimefolk') {
-            const everyday = Wardrobe().PRESETS.find(preset => preset.group === 'Everyday') || Wardrobe().PRESETS[0];
-            out.outfit = JSON.parse(JSON.stringify(everyday.items));
+        if (!r.anatomy && out.species !== 'slimefolk') {
+            const compatible = items => items.filter(item => item && fitsSpeciesGarment(out.species, typeof item === 'string' ? item : item.id));
+            const current = Array.isArray(out.outfit) ? compatible(out.outfit) : [];
+            if (!current.length) {
+                const presets = presetsForSpecies([out.species]);
+                const everyday = presets.find(preset => preset.group === 'Everyday' && preset.items.length) || presets.find(preset => preset.items.length) || Wardrobe().PRESETS.find(preset => preset.group === 'Everyday') || Wardrobe().PRESETS[0];
+                const female = Body().sexOf ? Body().sexOf(out) === 'female' : (typeof out.gender === 'number' ? out.gender < 0.5 : false);
+                const dressed = Wardrobe().dressFor ? Wardrobe().dressFor(everyday.items, female) : everyday.items;
+                out.outfit = JSON.parse(JSON.stringify(compatible(dressed)));
+            }
         }
         return out;
     }

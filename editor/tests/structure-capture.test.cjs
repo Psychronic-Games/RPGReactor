@@ -185,6 +185,36 @@ test('Save as structure: the file, the Database record, overwrite only when aske
     assert.equal(E.props(map).filter(p => p.structure).length, 0);
 });
 
+test('made one building where it stands: the ground is not levelled, a piece left out of the selection stays, and nothing moves', () => {
+    const ctx = context(), E = ctx.RRMapElevation;
+    const project = fs.mkdtempSync(path.join(os.tmpdir(), 'rr-save-structure-keep-'));
+    try {
+        const map = village(E);
+        // A slope under the house: a stamp would level it.
+        const grid = E.ensureTerrain(map);
+        for (let z = 0; z <= 40; z++) for (let x = 0; x <= 40; x++) grid[z * 41 + x] = Math.round((x * 0.3 + z * 0.15) * 1000) / 1000;
+        const ground = Array.from(grid);
+        const manager = new ctx.PieceBuilderManager({ getTilemapManager: () => ({ currentMap: map }), getCurrentProject: () => ({ path: project }), databaseManager: { data: { structures: [null] }, _structureFiles: new Set(), savedState: {} } });
+        manager.setMode('select');
+        manager.selectAt({ x: 12, y: 14, z: 1, height: 1.5, door: E.pieces(map).find(p => p.kind === 'door').id });
+        manager.selectConnectedAt(null);
+        // One floor inside the house's box left out of the selection.
+        const left = E.pieces(map).find(p => p.kind === 'floor' && p.x === 11);
+        manager.selectedIds = manager.selectionIds().filter(id => id !== left.id);
+        const where = () => E.pieces(map).map(p => [p.kind, p.x, p.y, p.z, p.rot].join()).sort();
+        const before = where();
+        assert.ok(manager.saveSelectionAsStructure({ name: 'Slope House', replace: true }));
+        const record = E.structures(map).find(entry => entry.plan === 'Slope-House.json');
+        assert.ok(record, 'one building');
+        same(Array.from(E.terrain(map)), ground, 'the ground under it is as it was');
+        same(where(), before, 'every piece where it stood, the one left out included');
+        const kept = E.pieces(map).find(p => p.kind === 'floor' && p.x === 11);
+        assert.ok(kept && !kept.group, 'the floor left out is still there, not the building\'s');
+        same(map.reactor3d.lights.filter(l => l.type !== 'sun').map(l => [l.x, l.y, l.height]), [[12.5, 15.5, 2.5]]);
+        same(E.water(map).map(w => [w.x0, w.y0, w.x1, w.y1, w.level]), [[11, 15, 12, 15, 0.4]], 'the fountain\'s water at its own level');
+    } finally { fs.rmSync(project, { recursive: true, force: true }); }
+});
+
 test('save-structure.cjs: writes a box of a map, refuses a name taken unless --force, --check writes nothing', () => {
     const ctx = context(), E = ctx.RRMapElevation;
     const project = fs.mkdtempSync(path.join(os.tmpdir(), 'rr-save-structure-cli-'));

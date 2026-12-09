@@ -19,6 +19,11 @@ class ForgeWorkshop {
         this.selected = null;
         this.busy = false;
         this._ownership = null;
+        this._pictureChoice = null;
+        this._progressHide = null;
+        this._openPollTimer = null;
+        this._openPollTarget = null;
+        this._openPollForge = null;
     }
 
     _t(text, params) {
@@ -32,17 +37,33 @@ class ForgeWorkshop {
         this.projectController = projectController;
         this.root = containerEl;
         const project = projectController?.getCurrentProject?.() || projectController?.currentProject;
-        if (this.projectPath !== (project?.path || null)) this.selected = null;
+        if (this.projectPath !== (project?.path || null)) {
+            this.selected = null;
+            this._pictureChoice = null;
+            this._cancelOpenPoll();
+        }
         this.projectPath = project?.path || null;
         this._ownership = this.projectPath && projectController.captureProjectOwnership ? projectController.captureProjectOwnership() : null;
         if (!this.projectPath) {
+            this._cancelOpenPoll();
             this.root.innerHTML = `<div class="rr-workshop-empty">${this._esc(this._t('Open a project to use Forge tools.'))}</div>`;
             return;
         }
         this._render();
     }
 
-    detach() {}
+    _cancelOpenPoll() {
+        clearTimeout(this._openPollTimer);
+        this._openPollTimer = null;
+        this._openPollTarget = null;
+        this._openPollForge = null;
+    }
+
+    detach() {
+        clearTimeout(this._progressHide);
+        this._progressHide = null;
+        if (!this._openPollForge || this._openPollForge.activeToolId !== this._openPollTarget) this._cancelOpenPoll();
+    }
 
     /** An upload in progress would be cut off by leaving the page. */
     holdsWork() { return this.busy; }
@@ -352,9 +373,23 @@ class ForgeWorkshop {
     }
 
     /** What the Workshop shows for `design` when no picture is chosen: its own picture, or a plugin's drawn card. */
-    _defaultPictureUrl(design) {
-        if (design.kind === 'plugin') { try { return this._pluginCanvas(design, null).toDataURL('image/jpeg', 0.85); } catch (_) { return ''; } }
+    _defaultPictureUrl(design, image = null) {
+        if (design.kind === 'plugin') { try { return this._pluginCanvas(design, image).toDataURL('image/jpeg', 0.85); } catch (_) { return ''; } }
         return design.picture ? RRForgeDesigns.picture(design.picture) : '';
+    }
+
+    /** Decode a plugin's icon (if any) and draw the same card `_pluginPreview` uploads. */
+    async _loadPluginDefaultPicture(design) {
+        if (!design || design.kind !== 'plugin' || !design.picture) return '';
+        try {
+            const image = new Image();
+            image.src = RRForgeDesigns.picture(design.picture);
+            await image.decode();
+            return this._defaultPictureUrl(design, image);
+        } catch (error) {
+            console.warn('[ForgeWorkshop] plugin icon', error);
+            return '';
+        }
     }
 
     _renderShare() {
@@ -449,6 +484,12 @@ class ForgeWorkshop {
         const shown = custom ? RRForgeDesigns.picture(custom) : this._defaultPictureUrl(design);
         const img = form.querySelector('.rr-workshop-picture img'), none = form.querySelector('.rr-workshop-picture .rr-workshop-nopic');
         if (shown) { img.src = shown; img.hidden = false; none.hidden = true; }
+        if (!custom && design.kind === 'plugin' && design.picture) {
+            this._loadPluginDefaultPicture(design).then(url => {
+                if (!url || !img.isConnected || this.selected !== design || this._customPicture(design, shared)) return;
+                img.src = url; img.hidden = false; none.hidden = true;
+            });
+        }
         const keep = () => {
             const fields = {};
             form.querySelectorAll('[data-f]').forEach(el => { fields[el.dataset.f] = el.value; });
@@ -705,14 +746,24 @@ class ForgeWorkshop {
         button.className = 'rr-button rr-workshop-open-design';
         button.textContent = this._t('Open in {builder}', { builder });
         button.addEventListener('click', () => {
+            this._cancelOpenPoll();
+            const from = forge.activeToolId, projectPath = this.projectPath, started = Date.now();
+            this._openPollTarget = kind.tool;
+            this._openPollForge = forge;
             forge.openTool(kind.tool);
             // The tool is made as it opens; when another tool first asks whether to drop its work, that comes later.
-            const started = Date.now();
             const tryOpen = () => {
+                this._openPollTimer = null;
+                if (this._openPollTarget !== kind.tool || this._openPollForge !== forge) return;
+                const currentProject = (this.projectController?.getCurrentProject?.() || this.projectController?.currentProject)?.path || null;
+                if (projectPath && currentProject !== projectPath) { this._cancelOpenPoll(); return; }
+                if (forge.workspaceModal && forge.workspaceModal.style && forge.workspaceModal.style.display === 'none') { this._cancelOpenPoll(); return; }
+                if (forge.activeToolId !== kind.tool && forge.activeToolId !== from) { this._cancelOpenPoll(); return; }
                 const tool = forge.activeToolId === kind.tool ? forge[kind.getter] : null;
                 const open = tool && (tool.openDesign || tool._openDesign);
-                if (typeof open === 'function') open.call(tool, added.group, added.name);
-                else if (Date.now() - started < 60000) setTimeout(tryOpen, 300);
+                if (typeof open === 'function') { this._cancelOpenPoll(); open.call(tool, added.group, added.name); }
+                else if (Date.now() - started < 60000) this._openPollTimer = setTimeout(tryOpen, 300);
+                else this._cancelOpenPoll();
             };
             tryOpen();
         });

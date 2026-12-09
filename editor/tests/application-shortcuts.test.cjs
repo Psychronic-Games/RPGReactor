@@ -216,7 +216,6 @@ test('application shell exposes menu commands and the responsive welcome screen'
 
     for (const href of [
         'https://rpgcatalyst.com',
-        'https://psychronic.itch.io',
         'https://store.steampowered.com/developer/psychronic',
         'https://github.com/Psychronic-Games?tab=repositories',
         'https://www.youtube.com/@PsychronicGames',
@@ -226,6 +225,8 @@ test('application shell exposes menu commands and the responsive welcome screen'
         assert.match(welcome, new RegExp(`href="${href.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"[^>]*target="_blank"`));
     }
 
+    assert.doesNotMatch(html, /href="https?:\/\/[^"]*itch\.io/, 'no link to another store: Steam build review, 2026-12-08');
+    assert.doesNotMatch(html, /data-i18n="about\.website"/, 'RPGReactor.org is left out of the links until Steam approves the build (owner, 2026-12-08)');
     const catalystLinks = html.match(/href="https:\/\/rpgcatalyst\.com"/g) || [];
     assert.equal(catalystLinks.length, 3, 'Help, welcome, and About expose RPG Catalyst');
     assert.match(html, /id="submenu-help"[\s\S]*?class="html-menu-option external-link" href="https:\/\/rpgcatalyst\.com"/);
@@ -421,4 +422,14 @@ test('the New Project flow and list context menus no longer reach window dialogs
         assert.match(svg, /#d7318f/i, `${icon} uses magenta trim`);
         assert.match(svg, /#ffd52[0-9a-f]/i, `${icon} uses a gold core`);
     }
+});
+
+test('the language picker shows no Taiwan flag: Traditional Chinese has its own character on a plain tile', () => {
+    const options = fs.readFileSync(path.join(editorRoot, 'src', 'OptionsManager.js'), 'utf8');
+    const tile = options.match(/'zh-Hant': '(<svg[^']*<\/svg>)'/);
+    assert.ok(tile, 'Traditional Chinese has a tile');
+    assert.doesNotMatch(tile[1], /#fe0000|#000095/i, 'not the Taiwan flag (Steam build review, 2026-12-08)');
+    assert.match(tile[1], />繁<\/text>/);
+    const i18n = fs.readFileSync(path.join(editorRoot, 'src', 'I18nManager.js'), 'utf8');
+    assert.ok(!i18n.includes('🇹🇼'), 'no Taiwan flag emoji in the language list');
 });

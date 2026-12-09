@@ -1038,7 +1038,18 @@
      * own clips play.
      */
     function sidecar(r) {
-        return { surface: { reflect: 0.45, gloss: 0.9, metal: 0, tint: '#ffffff', texture: 1 } };
+        return {
+            rig: null,
+            surface: { reflect: 0.45, gloss: 0.9, metal: 0, tint: '#ffffff', texture: 1 },
+            animations: [
+                { name: 'Idle', type: 'clip', trigger: 'idle', clip: 'Idle' },
+                { name: 'Walk', type: 'clip', trigger: 'moving', clip: 'Walk' },
+                { name: 'attack', type: 'clip', trigger: 'action', clip: 'Attack' },
+                { name: 'damage', type: 'clip', trigger: 'action', clip: 'Hit' },
+                { name: 'dead', type: 'clip', trigger: 'action', clip: 'Death' },
+                { name: 'talk', type: 'clip', trigger: 'action', clip: 'Talk' }
+            ]
+        };
     }
 
     // ── motion ─────────────────────────────────────────────────────────────
