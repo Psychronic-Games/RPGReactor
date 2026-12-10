@@ -2198,6 +2198,13 @@ Reactor3D.pieceGeometry = function(pieces, mapData) {
 
 /** The mesh grid, in tiles. */
 Reactor3D.ROCK_STEP = 0.5;
+/** Coarser rock mesh step on weak GPUs in-game (4x fewer triangles, 4-8x faster meshing; collision unchanged). 0 disables. */
+Reactor3D.WEAK_ROCK_STEP = 1.0;
+/** Skip negligible triplanar texture taps (< 0.02 weight) on rock faces. */
+Reactor3D.TRIPLANAR_FAST = true;
+Reactor3D.rockMeshStep = function() {
+    return this.WEAK_ROCK_STEP > 0 && typeof ConfigManager !== "undefined" && this.tier && this.tier() === "weak" ? this.WEAK_ROCK_STEP : this.ROCK_STEP;
+};
 /** How far neighbouring rocks melt into one another, in tiles. */
 Reactor3D.ROCK_BLEND = 1.6;
 /** How far a rock standing on the ground reaches down into it, so no bump lifts its foot off a slope. */
@@ -2338,7 +2345,7 @@ Reactor3D.rockField = function(frames, x, y, z, near) {
  */
 Reactor3D.rockMesh = function(frames, box, bucketFor, groundFloor) {
     if (!frames.length) return;
-    const s = this.ROCK_STEP;
+    const s = this.rockMeshStep ? this.rockMeshStep() : this.ROCK_STEP;
     const live = frames.filter(f => f.max[0] >= box.x0 - 1 && f.min[0] <= box.x1 + 1 && f.max[2] >= box.z0 - 1 && f.min[2] <= box.z1 + 1);
     if (!live.length) return;
     const ylo = Math.floor(Math.min(...live.map(f => f.min[1])) / s) * s - s, yhi = Math.ceil(Math.max(...live.map(f => f.max[1])) / s) * s + s;
@@ -2496,16 +2503,27 @@ Reactor3D.triplanarMaterial = function(material, tiles) {
         shader.vertexShader = shader.vertexShader
             .replace("#include <common>", "#include <common>\nvarying vec3 vRRTriPos;\nvarying vec3 vRRTriNormal;")
             .replace("#include <project_vertex>", "#include <project_vertex>\nvRRTriPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvRRTriNormal = normalize(mat3(modelMatrix) * normal);");
+        const triFast = Reactor3D.TRIPLANAR_FAST !== false;
         shader.fragmentShader = shader.fragmentShader
             .replace("#include <common>", "#include <common>\nvarying vec3 vRRTriPos;\nvarying vec3 vRRTriNormal;\nuniform float rrTriScale;")
-            .replace("#include <map_fragment>", [
+            .replace("#include <map_fragment>", (triFast ? [
+                "#ifdef USE_MAP",
+                "\tvec3 rrTriW = pow(abs(normalize(vRRTriNormal)), vec3(4.0));",
+                "\trrTriW /= max(rrTriW.x + rrTriW.y + rrTriW.z, 1e-4);",
+                "\tvec4 sampledDiffuseColor = vec4(0.0);",
+                "\tif (rrTriW.x > 0.02) sampledDiffuseColor += texture2D(map, vRRTriPos.zy * rrTriScale, rrMipBias) * rrTriW.x;",
+                "\tif (rrTriW.y > 0.02) sampledDiffuseColor += texture2D(map, vRRTriPos.xz * rrTriScale, rrMipBias) * rrTriW.y;",
+                "\tif (rrTriW.z > 0.02) sampledDiffuseColor += texture2D(map, vRRTriPos.xy * rrTriScale, rrMipBias) * rrTriW.z;",
+                "\tdiffuseColor *= sampledDiffuseColor;",
+                "#endif"
+            ] : [
                 "#ifdef USE_MAP",
                 "\tvec3 rrTriW = pow(abs(normalize(vRRTriNormal)), vec3(4.0));",
                 "\trrTriW /= max(rrTriW.x + rrTriW.y + rrTriW.z, 1e-4);",
                 "\tvec4 sampledDiffuseColor = texture2D(map, vRRTriPos.zy * rrTriScale, rrMipBias) * rrTriW.x + texture2D(map, vRRTriPos.xz * rrTriScale, rrMipBias) * rrTriW.y + texture2D(map, vRRTriPos.xy * rrTriScale, rrMipBias) * rrTriW.z;",
                 "\tdiffuseColor *= sampledDiffuseColor;",
                 "#endif"
-            ].join("\n"));
+            ]).join("\n"));
     };
     const earlierKey = material.customProgramCacheKey;
     material.customProgramCacheKey = function() { return (typeof earlierKey === "function" ? earlierKey.call(this) : "") + "|triplanar"; };
@@ -2884,6 +2902,7 @@ Reactor3D.MapScene.prototype.materialTexture = function(name, load) {
         // A rock's "ground" cap is mapped in tiles: its image repeats at the room floor's scale.
         if (name === Reactor3D.ROCK_GROUND && this._roomFloor) texture.repeat.set(48 / (source.width || 48), 48 / (source.height || 48));
         texture.needsUpdate = true;
+        if (this._drawBatches) this._drawBatches.tick = -1;
     };
     if (bitmap.isReady && !bitmap.isReady()) {
         if (typeof bitmap.addLoadListener === "function") bitmap.addLoadListener(fill);
@@ -3084,6 +3103,7 @@ Reactor3D.MapScene.prototype.materialDetail = function(name, load) {
         detail.params.value.z = s.reflect;
         detail.uvScale.value = s.scale ? 1 / s.scale : 1;
         detail.triScale.value = 1 / (s.scale || Reactor3D.ROCK_UV);
+        if (this._layeredPieces) this._layeredPieces.paramsDirty = true;
     };
     apply(settings);
     const build = this._build;
@@ -3103,7 +3123,12 @@ Reactor3D.MapScene.prototype.materialDetail = function(name, load) {
             // (Shared between scenes, it is not this scene's to dispose of.)
             if (!(texture.userData && texture.userData.rrSharedDetail)) this._textures.push(texture);
             detail.map.value = texture;
-            detail.params.value.w = 1;
+            detail._hasTexture = true;
+            const on = !Reactor3D.Quality || !Reactor3D.Quality.detailMaps || Reactor3D.Quality.detailMaps();
+            detail.params.value.w = on ? 1 : 0;
+            if (!Reactor3D._activeDetails) Reactor3D._activeDetails = new Set();
+            Reactor3D._activeDetails.add(detail);
+            if (this._layeredPieces) { this._layeredPieces.detailDirty = true; if (this._drawBatches) this._drawBatches.tick = -1; }
         };
         for (const bitmap of bitmaps) if (bitmap.isReady && !bitmap.isReady() && typeof bitmap.addLoadListener === "function") bitmap.addLoadListener(pack);
         pack();
@@ -3167,6 +3192,19 @@ Reactor3D.DETAIL_FUNCTIONS_GLSL = [
  * is set (before the light, so a material the light is worked out apart from —
  * HalfLight — keeps it).
  */
+Reactor3D.syncMaterialDetails = function() {
+    const on = !this.Quality || !this.Quality.detailMaps || this.Quality.detailMaps();
+    if (this._detailsLastOn === on) return;
+    this._detailsLastOn = on;
+    const list = this._activeDetails;
+    if (list && list.size) {
+        for (const detail of list) {
+            if (detail && detail.params && detail.params.value) detail.params.value.w = (on && detail._hasTexture) ? 1 : 0;
+        }
+    }
+    if (this.LayeredPieces && this.LayeredPieces.syncDetail) this.LayeredPieces.syncDetail(on);
+};
+
 Reactor3D.injectMaterialDetail = function(material, shader) {
     const detail = material && material.userData && material.userData.rrDetail;
     if (!detail || shader.fragmentShader.indexOf("uniform vec4 rrDetailParams;") >= 0) return;
@@ -3624,10 +3662,12 @@ Reactor3D.rockWorkerSource = function() {
     const kernel = fn => "const " + fn.name + " = " + fn.toString() + ";";
     const R = {};
     for (const name of ["ROCK_STEP", "ROCK_BLEND", "ROCK_WARP", "ROCK_UV", "ROCK_CAP_UV", "ROCK_GROUND"]) R[name] = this[name];
+    R.ROCK_MESH_STEP = this.rockMeshStep ? this.rockMeshStep() : this.ROCK_STEP;
     return [
         "'use strict';",
         kernel(rockHash), kernel(rockOctave), kernel(rockBoxDistance),
         "const R = " + JSON.stringify(R) + ";",
+        "R.rockMeshStep = function() { return R.ROCK_MESH_STEP; };",
         "R.rockNoise = " + this.rockNoise.toString() + ";",
         "R.rockField = " + this.rockField.toString() + ";",
         "R.rockMesh = " + this.rockMesh.toString() + ";",
@@ -3770,9 +3810,20 @@ Reactor3D.MapScene.prototype.addPieceChunkMesh = function(key, name, surface, ge
         ghost.userData.pieceChunk = key;
         ghost.renderOrder = 4;
         ghost.visible = !!this._cutLook;
-        group.add(ghost);
+        // Group all ghosts under one hidden group so inactive ghosts are skipped in O(1) during scene traversal.
+        if (!this._pieceGhostGroup || this._pieceGhostGroup.parent !== group) {
+            this._pieceGhostGroup = new THREE.Group();
+            this._pieceGhostGroup.name = "piece-ghosts";
+            this._pieceGhostGroup.visible = !!this._cutLook;
+            this._pieceGhostGroup.matrixAutoUpdate = false;
+            this._pieceGhostGroup.updateMatrix();
+            group.add(this._pieceGhostGroup);
+            this._pieceGhostGroup.updateWorldMatrix(true, false);
+        }
+        this._pieceGhostGroup.add(ghost);
         ghost.updateMatrix();
         ghost.matrixAutoUpdate = false;
+        ghost.updateWorldMatrix(true, false);
         (this._pieceGhosts = this._pieceGhosts || []).push(ghost);
     }
     return mesh;
@@ -3796,9 +3847,350 @@ Reactor3D.MapScene.prototype.addPieceChunkMesh = function(key, name, surface, ge
 // finish, glass and anything see-through keep their own draws.
 // North Haven at 144 Hz: 605 to 211 draws a frame, frame median 13.9 to 6.9 ms.
 
+/**
+ * Merges opaque textured piece chunks across materials in the same region into
+ * one draw per surface mode (standard, double-sided cap, triplanar rock) using
+ * WebGL2 `sampler2DArray` atlases for albedo and optional detail maps.
+ */
+Reactor3D.LayeredPieces = {
+    /** The kill switch: false falls back to per-material DrawBatches on the next flush. */
+    enabled: true,
+    /** Texture layer side in pixels (power of two). */
+    MAX_SIZE: 512,
+    /** Region side in tiles for layered piece super-batches (wider than per-material REGION since all materials share one draw). */
+    REGION: 256,
+    /** Region side in tiles for batched glass pieces. */
+    GLASS_REGION: 256,
+    /** Maximum distinct piece materials packed per scene atlas (excess stay per-material). */
+    MAX_LAYERS: 48,
+    _active: new Set(),
+
+    supported() {
+        return !!(this.enabled && typeof THREE !== "undefined" && typeof THREE.DataArrayTexture === "function" && typeof document !== "undefined");
+    },
+
+    dummyMap() {
+        if (this._dummyMap) return this._dummyMap;
+        const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat);
+        t.needsUpdate = true;
+        return (this._dummyMap = t);
+    },
+
+    eligible(mesh, mapScene) {
+        if (!this.supported() || !mesh || !mesh.userData) return false;
+        if (!mesh.userData.pieces || mesh.userData.rrFoliageChunk || mesh.userData.rrBushChunk !== undefined) return false;
+        const m = mesh.material;
+        if (!m || !m.isMeshBasicMaterial || !m.__reactorPieces || m.transparent || m.__reactorSelfLit) return false;
+        if (m.color && (m.color.r !== 1 || m.color.g !== 1 || m.color.b !== 1)) return false;
+        if (Reactor3D.shineOf && Reactor3D.shineOf(m)) return false;
+        const map = m.map;
+        if (!map || !map.isTexture || map.isCompressedTexture || map.isDataArrayTexture || map.isCubeTexture || map.isVideoTexture) return false;
+        const img = map.image;
+        if (!img || !((img.naturalWidth || img.width) > 0) || !((img.naturalHeight || img.height) > 0)) return false;
+        const lp = mapScene && mapScene._layeredPieces;
+        if (lp && !lp.byMat.has(m) && lp.list.length >= this.MAX_LAYERS) return false;
+        return true;
+    },
+
+    modeOf(mesh) {
+        const m = mesh.material;
+        if (m.__reactorTriplanar) return 2;
+        if (m.side === THREE.DoubleSide) return m.__reactorRock ? 3 : 1;
+        return 0;
+    },
+
+    stateOf(mapScene) {
+        let lp = mapScene._layeredPieces;
+        if (lp) return lp;
+        const max = this.MAX_LAYERS;
+        const on = !Reactor3D.Quality || !Reactor3D.Quality.detailMaps || Reactor3D.Quality.detailMaps();
+        lp = mapScene._layeredPieces = {
+            list: [],
+            byMat: new Map(),
+            size: this.MAX_SIZE,
+            albedo: null,
+            detail: null,
+            albedoCount: 0,
+            detailCount: 0,
+            detailDirty: true,
+            paramsDirty: true,
+            uniforms: {
+                rrPieceMaps: { value: new THREE.DataArrayTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, 1) },
+                rrPieceDetails: { value: new THREE.DataArrayTexture(new Uint8Array([128, 128, 255, 0]), 1, 1, 1) },
+                rrPieceUvXform: { value: (() => { const a = new Float32Array(max * 4); for (let i = 0; i < max; i++) { a[i * 4] = 1; a[i * 4 + 1] = 1; } return a; })() },
+                rrPieceDetParams: { value: (() => { const a = new Float32Array(max * 4); for (let i = 0; i < max; i++) { a[i * 4] = 1; a[i * 4 + 2] = 0.5; } return a; })() },
+                rrPieceTriScale: { value: new Float32Array(max).fill(1 / (Reactor3D.ROCK_UV || 2)) },
+                rrPieceDetailOn: { value: on ? 1 : 0 }
+            },
+            materials: [null, null, null, null]
+        };
+        lp.uniforms.rrPieceMaps.value.colorSpace = THREE.SRGBColorSpace;
+        lp.uniforms.rrPieceMaps.value.needsUpdate = true;
+        lp.uniforms.rrPieceDetails.value.needsUpdate = true;
+        this._active.add(lp);
+        return lp;
+    },
+
+    register(mapScene, material) {
+        const lp = this.stateOf(mapScene);
+        let idx = lp.byMat.get(material);
+        if (idx !== undefined) return idx;
+        if (lp.list.length >= this.MAX_LAYERS) return -1;
+        idx = lp.list.length;
+        lp.list.push(material);
+        lp.byMat.set(material, idx);
+        lp.detailDirty = true;
+        lp.paramsDirty = true;
+        return idx;
+    },
+
+    _canvas(size) {
+        if (!this._scratchCanvas) this._scratchCanvas = document.createElement("canvas");
+        const c = this._scratchCanvas;
+        if (c.width !== size || c.height !== size) { c.width = size; c.height = size; }
+        return c;
+    },
+
+    syncParams(lp) {
+        const u = lp.uniforms, uv = u.rrPieceUvXform.value, dp = u.rrPieceDetParams.value;
+        for (let i = 0; i < lp.list.length; i++) {
+            const m = lp.list[i], map = m.map, detail = m.userData && m.userData.rrDetail;
+            const uvScale = (detail && m.userData.rrDetailUv !== false && detail.uvScale) ? detail.uvScale.value : 1;
+            const rx = map && map.repeat ? map.repeat.x : 1, ry = map && map.repeat ? map.repeat.y : 1;
+            const ox = map && map.offset ? map.offset.x : 0, oy = map && map.offset ? map.offset.y : 0;
+            const k = i * 4;
+            uv[k] = rx * uvScale; uv[k + 1] = ry * uvScale; uv[k + 2] = ox; uv[k + 3] = oy;
+            if (detail && detail.params && detail.params.value) {
+                const p = detail.params.value;
+                dp[k] = p.x; dp[k + 1] = p.y; dp[k + 2] = p.z; dp[k + 3] = detail._hasTexture ? 1 : 0;
+            } else {
+                dp[k] = 1; dp[k + 1] = 0; dp[k + 2] = 0.5; dp[k + 3] = 0;
+            }
+            u.rrPieceTriScale.value[i] = (detail && detail.triScale) ? detail.triScale.value : (m.__reactorTriplanar || (1 / (Reactor3D.ROCK_UV || 2)));
+        }
+        lp.paramsDirty = false;
+    },
+
+    syncTextures(mapScene) {
+        const lp = mapScene._layeredPieces;
+        if (!lp || !lp.list.length) return;
+        const count = lp.list.length, size = lp.size;
+        if (lp.albedoCount !== count) {
+            const canvas = this._canvas(size);
+            const ctx = canvas.getContext("2d", { willReadFrequently: true });
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = "high";
+            const layerBytes = size * size * 4;
+            const data = new Uint8Array(layerBytes * count);
+            for (let i = 0; i < count; i++) {
+                const img = lp.list[i].map && lp.list[i].map.image;
+                ctx.clearRect(0, 0, size, size);
+                if (img) {
+                    ctx.save();
+                    ctx.translate(0, size);
+                    ctx.scale(1, -1);
+                    ctx.drawImage(img, 0, 0, size, size);
+                    ctx.restore();
+                }
+                data.set(ctx.getImageData(0, 0, size, size).data, i * layerBytes);
+            }
+            const old = lp.albedo;
+            const arr = new THREE.DataArrayTexture(data, size, size, count);
+            arr.format = THREE.RGBAFormat;
+            arr.type = THREE.UnsignedByteType;
+            arr.colorSpace = THREE.SRGBColorSpace;
+            arr.wrapS = arr.wrapT = THREE.RepeatWrapping;
+            arr.magFilter = THREE.LinearFilter;
+            arr.minFilter = THREE.LinearMipmapLinearFilter;
+            arr.generateMipmaps = true;
+            arr.flipY = false;
+            arr.onUpdate = () => { if (arr.image) arr.image.data = null; };
+            arr.needsUpdate = true;
+            lp.albedo = arr;
+            lp.albedoCount = count;
+            lp.uniforms.rrPieceMaps.value = arr;
+            if (old) old.dispose();
+        }
+        const wantDetail = lp.uniforms.rrPieceDetailOn.value > 0.5;
+        if (wantDetail && (lp.detailDirty || lp.detailCount !== count)) {
+            const detSize = Math.min(size, Reactor3D.MATERIAL_DETAIL_SIZE ? Reactor3D.MATERIAL_DETAIL_SIZE[Reactor3D.isWeakGpu() ? "weak" : "full"] : 512);
+            const layerBytes = detSize * detSize * 4;
+            const data = new Uint8Array(layerBytes * count);
+            let anyDetail = false;
+            const canvas = this._canvas(detSize);
+            const ctx = canvas.getContext("2d", { willReadFrequently: true });
+            for (let i = 0; i < count; i++) {
+                const detail = lp.list[i].userData && lp.list[i].userData.rrDetail;
+                const tex = detail && detail._hasTexture && detail.map && detail.map.value;
+                const img = tex && tex.image;
+                const off = i * layerBytes;
+                if (img && img.data && img.width === detSize && img.height === detSize) {
+                    data.set(img.data, off);
+                    anyDetail = true;
+                } else if (img && img.data && img.width > 0 && img.height > 0) {
+                    const tmp = document.createElement("canvas");
+                    tmp.width = img.width; tmp.height = img.height;
+                    tmp.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(img.data.buffer, img.data.byteOffset, img.data.byteLength), img.width, img.height), 0, 0);
+                    ctx.clearRect(0, 0, detSize, detSize);
+                    ctx.drawImage(tmp, 0, 0, detSize, detSize);
+                    data.set(ctx.getImageData(0, 0, detSize, detSize).data, off);
+                    anyDetail = true;
+                } else {
+                    for (let p = off; p < off + layerBytes; p += 4) { data[p] = 128; data[p + 1] = 128; data[p + 2] = 255; data[p + 3] = 0; }
+                }
+            }
+            const old = lp.detail;
+            if (anyDetail) {
+                const arr = new THREE.DataArrayTexture(data, detSize, detSize, count);
+                arr.format = THREE.RGBAFormat;
+                arr.type = THREE.UnsignedByteType;
+                arr.wrapS = arr.wrapT = THREE.RepeatWrapping;
+                arr.magFilter = THREE.LinearFilter;
+                arr.minFilter = THREE.LinearMipmapLinearFilter;
+                arr.generateMipmaps = true;
+                arr.flipY = false;
+                arr.onUpdate = () => { if (arr.image) arr.image.data = null; };
+                arr.needsUpdate = true;
+                lp.detail = arr;
+                lp.uniforms.rrPieceDetails.value = arr;
+                if (old) old.dispose();
+            }
+            lp.detailCount = count;
+            lp.detailDirty = false;
+        }
+        if (lp.paramsDirty) this.syncParams(lp);
+    },
+
+    materialFor(mapScene, mode) {
+        const lp = this.stateOf(mapScene);
+        if (lp.materials[mode]) return lp.materials[mode];
+        const triplanar = mode === 2;
+        const doubleSide = mode !== 0;
+        const rock = mode === 2 || mode === 3;
+        const max = this.MAX_LAYERS;
+        const u = lp.uniforms;
+        const mat = new THREE.MeshBasicMaterial({
+            map: this.dummyMap(),
+            color: 0xffffff,
+            vertexColors: true,
+            side: doubleSide ? THREE.DoubleSide : THREE.FrontSide,
+            transparent: false,
+            depthWrite: true
+        });
+        mat.__reactorShaded = true;
+        mat.__reactorPieces = true;
+        mat.__reactorLayeredPieces = true;
+        if (rock) mat.__reactorRock = true;
+        if (triplanar) mat.__reactorTriplanar = 1 / (Reactor3D.ROCK_UV || 2);
+        const triFast = Reactor3D.TRIPLANAR_FAST !== false;
+        mat.onBeforeCompile = function(shader) {
+            if (Reactor3D.MipBias) Reactor3D.MipBias.install();
+            shader.uniforms.rrPieceMaps = u.rrPieceMaps;
+            shader.uniforms.rrPieceDetails = u.rrPieceDetails;
+            shader.uniforms.rrPieceDetParams = u.rrPieceDetParams;
+            shader.uniforms.rrPieceDetailOn = u.rrPieceDetailOn;
+            if (triplanar) {
+                shader.uniforms.rrPieceTriScale = u.rrPieceTriScale;
+                shader.vertexShader = shader.vertexShader
+                    .replace("#include <common>", "#include <common>\nattribute float rrPieceLayer;\nvarying float vRRPieceLayer;\nvarying vec3 vRRTriPos;\nvarying vec3 vRRTriNormal;")
+                    .replace("#include <project_vertex>", "#include <project_vertex>\nvRRPieceLayer = rrPieceLayer;\nvRRTriPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvRRTriNormal = normalize(mat3(modelMatrix) * normal);");
+                shader.fragmentShader = shader.fragmentShader
+                    .replace("#include <common>", "#include <common>\nuniform highp sampler2DArray rrPieceMaps;\nuniform highp sampler2DArray rrPieceDetails;\nuniform vec4 rrPieceDetParams[" + max + "];\nuniform float rrPieceTriScale[" + max + "];\nuniform float rrPieceDetailOn;\nvarying float vRRPieceLayer;\nvarying vec3 vRRTriPos;\nvarying vec3 vRRTriNormal;\n" + Reactor3D.DETAIL_FUNCTIONS_GLSL)
+                    .replace("#include <map_fragment>", [
+                        "#ifdef USE_MAP",
+                        "\tint rrPL = int(vRRPieceLayer + 0.5);",
+                        "\tfloat rrPLf = float(rrPL);",
+                        "\tvec3 rrTriNg = normalize(vRRTriNormal);",
+                        "\tvec3 rrTriW = pow(abs(rrTriNg), vec3(4.0));",
+                        "\trrTriW /= max(rrTriW.x + rrTriW.y + rrTriW.z, 1e-4);",
+                        "\tvec3 rrTriP = vRRTriPos * rrPieceTriScale[rrPL];",
+                        "\tvec3 rrTriDx = dFdx(rrTriP), rrTriDy = dFdy(rrTriP);",
+                        "\tvec4 sampledDiffuseColor = vec4(0.0);",
+                        triFast ? "\tif (rrTriW.x > 0.02) sampledDiffuseColor += textureGrad(rrPieceMaps, vec3(rrTriP.zy, rrPLf), rrTriDx.zy, rrTriDy.zy) * rrTriW.x;" : "\tsampledDiffuseColor += textureGrad(rrPieceMaps, vec3(rrTriP.zy, rrPLf), rrTriDx.zy, rrTriDy.zy) * rrTriW.x;",
+                        triFast ? "\tif (rrTriW.y > 0.02) sampledDiffuseColor += textureGrad(rrPieceMaps, vec3(rrTriP.xz, rrPLf), rrTriDx.xz, rrTriDy.xz) * rrTriW.y;" : "\tsampledDiffuseColor += textureGrad(rrPieceMaps, vec3(rrTriP.xz, rrPLf), rrTriDx.xz, rrTriDy.xz) * rrTriW.y;",
+                        triFast ? "\tif (rrTriW.z > 0.02) sampledDiffuseColor += textureGrad(rrPieceMaps, vec3(rrTriP.xy, rrPLf), rrTriDx.xy, rrTriDy.xy) * rrTriW.z;" : "\tsampledDiffuseColor += textureGrad(rrPieceMaps, vec3(rrTriP.xy, rrPLf), rrTriDx.xy, rrTriDy.xy) * rrTriW.z;",
+                        "\tdiffuseColor *= sampledDiffuseColor;",
+                        "#endif"
+                    ].join("\n"))
+                    .replace("#include <color_fragment>", [
+                        "#include <color_fragment>",
+                        "#ifdef USE_MAP",
+                        "if (rrPieceDetailOn > 0.5) {",
+                        "\tvec4 rrDP = rrPieceDetParams[rrPL];",
+                        "\tif (rrDP.w > 0.5) {",
+                        "\t\tvec3 rrDNg = dot(rrTriNg, cameraPosition - vRRTriPos) < 0.0 ? -rrTriNg : rrTriNg;",
+                        "\t\tvec3 rrDSum = vec3(0.0); float rrDR = 0.0, rrDTot = 0.0;",
+                        "\t\tif (rrTriW.x > 0.02) { vec4 rrC = textureGrad(rrPieceDetails, vec3(rrTriP.zy, rrPLf), rrTriDx.zy, rrTriDy.zy); rrDSum += rrDetailAxis(rrC, rrDNg, 0, rrDP.x) * rrTriW.x; rrDR += rrC.a * rrTriW.x; rrDTot += rrTriW.x; }",
+                        "\t\tif (rrTriW.y > 0.02) { vec4 rrC = textureGrad(rrPieceDetails, vec3(rrTriP.xz, rrPLf), rrTriDx.xz, rrTriDy.xz); rrDSum += rrDetailAxis(rrC, rrDNg, 1, rrDP.x) * rrTriW.y; rrDR += rrC.a * rrTriW.y; rrDTot += rrTriW.y; }",
+                        "\t\tif (rrTriW.z > 0.02) { vec4 rrC = textureGrad(rrPieceDetails, vec3(rrTriP.xy, rrPLf), rrTriDx.xy, rrTriDy.xy); rrDSum += rrDetailAxis(rrC, rrDNg, 2, rrDP.x) * rrTriW.z; rrDR += rrC.a * rrTriW.z; rrDTot += rrTriW.z; }",
+                        "\t\tdiffuseColor.rgb = rrDetailShade(diffuseColor.rgb, rrDNg, normalize(rrDSum), rrDR / max(rrDTot, 1e-4), vRRTriPos, rrDP);",
+                        "\t}",
+                        "}",
+                        "#endif"
+                    ].join("\n"));
+            } else {
+                shader.uniforms.rrPieceUvXform = u.rrPieceUvXform;
+                shader.vertexShader = shader.vertexShader
+                    .replace("#include <common>", "#include <common>\nattribute float rrPieceLayer;\nuniform vec4 rrPieceUvXform[" + max + "];\nvarying float vRRPieceLayer;")
+                    .replace("#include <uv_vertex>", "#include <uv_vertex>\nvRRPieceLayer = rrPieceLayer;\n#ifdef USE_MAP\n\tvec4 rrUX = rrPieceUvXform[int(rrPieceLayer + 0.5)];\n\tvMapUv = vMapUv * rrUX.xy + rrUX.zw;\n#endif");
+                shader.fragmentShader = shader.fragmentShader
+                    .replace("#include <common>", "#include <common>\nuniform highp sampler2DArray rrPieceMaps;\nuniform highp sampler2DArray rrPieceDetails;\nuniform vec4 rrPieceDetParams[" + max + "];\nuniform float rrPieceDetailOn;\nvarying float vRRPieceLayer;\n" + Reactor3D.DETAIL_FUNCTIONS_GLSL)
+                    .replace("#include <map_fragment>", [
+                        "#ifdef USE_MAP",
+                        "\tint rrPL = int(vRRPieceLayer + 0.5);",
+                        "\tvec4 sampledDiffuseColor = texture(rrPieceMaps, vec3(vMapUv, float(rrPL)), rrMipBias);",
+                        "\tdiffuseColor *= sampledDiffuseColor;",
+                        "#endif"
+                    ].join("\n"))
+                    .replace("#include <color_fragment>", [
+                        "#include <color_fragment>",
+                        "#ifdef USE_MAP",
+                        "if (rrPieceDetailOn > 0.5) {",
+                        "\tvec4 rrDP = rrPieceDetParams[rrPL];",
+                        "\tif (rrDP.w > 0.5) {",
+                        "\t\tvec3 rrDNg = normalize(cross(dFdx(vRRWorldPos), dFdy(vRRWorldPos)));",
+                        "\t\tif (dot(rrDNg, cameraPosition - vRRWorldPos) < 0.0) rrDNg = -rrDNg;",
+                        "\t\tvec4 rrDC = texture(rrPieceDetails, vec3(vMapUv, float(rrPL)));",
+                        "\t\tvec3 rrDA = abs(rrDNg);",
+                        "\t\tint rrDAxis = rrDA.y >= rrDA.x && rrDA.y >= rrDA.z ? 1 : rrDA.x >= rrDA.z ? 0 : 2;",
+                        "\t\tvec3 rrDN = normalize(rrDetailAxis(rrDC, rrDNg, rrDAxis, rrDP.x));",
+                        "\t\tdiffuseColor.rgb = rrDetailShade(diffuseColor.rgb, rrDNg, rrDN, rrDC.a, vRRWorldPos, rrDP);",
+                        "\t}",
+                        "}",
+                        "#endif"
+                    ].join("\n"));
+            }
+        };
+        mat.customProgramCacheKey = function() { return "rr-layered-pieces-" + mode + (triFast ? "-f" : ""); };
+        Reactor3D.litMaterial(mat);
+        lp.materials[mode] = mat;
+        return mat;
+    },
+
+    syncDetail(on) {
+        const val = on ? 1 : 0;
+        for (const lp of this._active) {
+            lp.uniforms.rrPieceDetailOn.value = val;
+            if (on && lp.detailDirty) lp.needDetailSync = true;
+        }
+    },
+
+    dispose(mapScene) {
+        const lp = mapScene && mapScene._layeredPieces;
+        if (!lp) return;
+        this._active.delete(lp);
+        if (lp.albedo) lp.albedo.dispose();
+        if (lp.detail) lp.detail.dispose();
+        for (const m of lp.materials) if (m) m.dispose();
+        mapScene._layeredPieces = null;
+    }
+};
+
 Reactor3D.DrawBatches = {
     /** The kill switch: false draws every chunk as laid (the batches are taken apart on the next frame). */
     enabled: true,
+    /** Move hidden batched piece chunks into one `visible = false` holder group so Three.js skips them in O(1). */
+    HIDE_IN_GROUP: true,
     /** The side of a region, in cells: a multiple of PIECE_CHUNK and FOLIAGE_CHUNK. 128 drew more off-screen than it saved. */
     REGION: 64,
     COALESCE_STREAMING: true,
@@ -3841,7 +4233,7 @@ Reactor3D.DrawBatches = {
     },
 
     /** What must match for chunk meshes to share a draw: group, region, material, order, layers, shadow, hooks and array layout. */
-    keyOf(mesh) {
+    keyOf(mesh, mapScene) {
         const cell = mesh.userData.rrBatchCell, region = this.REGION;
         const geometry = mesh.geometry;
         let layout = geometry.isInstancedBufferGeometry ? "i" : geometry.index ? "x" : "n";
@@ -3853,7 +4245,12 @@ Reactor3D.DrawBatches = {
         }
         if (geometry.isInstancedBufferGeometry && geometry.index) layout += "|index#" + this.idOf(geometry.index);
         const hook = mesh.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender ? this.idOf(mesh.onBeforeRender) : 0;
-        return mesh.parent.id + "/" + Math.floor(cell.x / region) + "," + Math.floor(cell.y / region) + "/" + mesh.material.id + "/" + mesh.renderOrder
+        const LP = Reactor3D.LayeredPieces;
+        const layered = !!(LP && LP.eligible(mesh, mapScene));
+        const glass = !layered && mesh.material && mesh.material.transparent && mesh.userData && mesh.userData.pieces && LP && LP.GLASS_REGION > 0;
+        const useRegion = layered && LP.REGION > 0 ? LP.REGION : glass ? LP.GLASS_REGION : region;
+        const matKey = layered ? ("LP:" + LP.modeOf(mesh)) : mesh.material.id;
+        return mesh.parent.id + "/" + Math.floor(cell.x / useRegion) + "," + Math.floor(cell.y / useRegion) + "/" + matKey + "/" + mesh.renderOrder
             + "/" + mesh.layers.mask + "/" + (mesh.castShadow ? 1 : 0) + (mesh.receiveShadow ? 1 : 0) + "/" + mesh.frustumCulled + "/" + hook + "/" + layout;
     },
     idOf(object) {
@@ -3912,6 +4309,16 @@ Reactor3D.DrawBatches = {
             if (state.batches.size) this.release(mapScene, false);
             return;
         }
+        const LP = Reactor3D.LayeredPieces;
+        const lpOn = !!(LP && LP.supported());
+        if (state.layeredOn !== lpOn) {
+            state.layeredOn = lpOn;
+            if (state.batches.size) this.release(mapScene, false);
+        }
+        if (lpOn && mapScene._layeredPieces && (mapScene._layeredPieces.needDetailSync || mapScene._layeredPieces.paramsDirty)) {
+            mapScene._layeredPieces.needDetailSync = false;
+            LP.syncTextures(mapScene);
+        }
         // Looked over only when something may have changed: chunks laid, a group holding batches gained or
         // lost a child (a chunk taken away, a batch's mesh removed with the plants), and once a second
         // whatever happened (a chunk given another material). Looking every frame cost 0.2 ms a refresh.
@@ -3926,15 +4333,20 @@ Reactor3D.DrawBatches = {
         // A chunk taken away (an edit, the plants laid again) or given another material leaves its batch.
         for (const batch of state.batches.values()) {
             const members = batch.members;
+            const hiddenGroup = batch.parent && batch.parent._rrBatchedChunks;
             let kept = 0;
             for (let i = 0; i < members.length; i++) {
                 const m = members[i];
-                if (m.parent === batch.parent && m.material === batch.material && m.userData.rrBatchedIn === batch) { members[kept++] = m; continue; }
+                const inParent = m.parent === batch.parent || (hiddenGroup && m.parent === hiddenGroup);
+                const matOk = batch.layered
+                    ? (m.userData.rrBatchedMat === m.material && lpOn && LP.eligible(m, mapScene))
+                    : (m.material === batch.material && !(lpOn && LP.eligible(m, mapScene)));
+                if (inParent && matOk && m.userData.rrBatchedIn === batch) { members[kept++] = m; continue; }
                 this.leave(m, batch);
                 batch.dirty = true;
                 batch.lost = true;
                 batch.job = null;
-                // Still standing (a new material): it may join another batch.
+                // Still standing (a new material, or texture finished loading for LayeredPieces): it may join another batch.
                 if (m.parent) state.fresh.push(m);
             }
             members.length = kept;
@@ -3945,11 +4357,13 @@ Reactor3D.DrawBatches = {
             state.fresh = [];
             for (const m of fresh) {
                 if (!m.parent || m.userData.rrBatchedIn || !this.eligible(m)) continue;
-                const key = this.keyOf(m);
+                const layered = lpOn && LP.eligible(m, mapScene);
+                const key = this.keyOf(m, mapScene);
                 let batch = state.batches.get(key);
-                if (!batch) state.batches.set(key, batch = { key, parent: m.parent, material: m.material, members: [], mesh: null, dirty: true });
+                if (!batch) state.batches.set(key, batch = { key, parent: m.parent, material: m.material, layered, mode: layered ? LP.modeOf(m) : -1, members: [], mesh: null, dirty: true });
                 batch.members.push(m);
                 m.userData.rrBatchedIn = batch;
+                m.userData.rrBatchedMat = m.material;
                 batch.dirty = true;
                 batch.job = null;
             }
@@ -4000,15 +4414,19 @@ Reactor3D.DrawBatches = {
             if (!batch.members.length) { state.batches.delete(key); continue; }
             // One chunk alone in its region is drawn as itself, and stays listed for a neighbour to join.
             if (batch.members.length < 2) { if (hidden) this.reveal(batch.members[0]); continue; }
-            this.build(batch, ready);
+            this.build(batch, ready, mapScene);
             made++;
             built++;
             if (batch.mesh) builtMeshes.push(batch.mesh);
         }
+        if (lpOn && mapScene._layeredPieces) LP.syncTextures(mapScene);
         if (builtMeshes.length && Reactor3D.Shadows && Reactor3D.Shadows.invalidate) Reactor3D.Shadows.invalidate(builtMeshes);
         if (built) state.builds = (state.builds || 0) + built;
         state.counts.clear();
-        for (const batch of state.batches.values()) state.counts.set(batch.parent, batch.parent.children.length);
+        for (const batch of state.batches.values()) {
+            state.counts.set(batch.parent, batch.parent.children.length);
+            if (batch.parent._rrBatchedChunks) state.counts.set(batch.parent._rrBatchedChunks, batch.parent._rrBatchedChunks.children.length);
+        }
     },
 
     /** Refreshes between looks at a scene's batches when nothing seemed to change. */
@@ -4023,9 +4441,23 @@ Reactor3D.DrawBatches = {
     },
 
     /** A batch's mesh made from its members' arrays, the members hidden. */
-    build(batch, made) {
+    build(batch, made, mapScene) {
         const members = batch.members, first = members[0];
-        const geometry = made || (first.geometry.isInstancedBufferGeometry ? this.mergeInstanced(members) : this.merge(members));
+        let material = batch.material;
+        let layerIds = null;
+        if (batch.layered && mapScene && Reactor3D.LayeredPieces) {
+            const LP = Reactor3D.LayeredPieces;
+            layerIds = new Int16Array(members.length);
+            let ok = true;
+            for (let i = 0; i < members.length; i++) {
+                const id = LP.register(mapScene, members[i].material);
+                if (id < 0) { ok = false; break; }
+                layerIds[i] = id;
+            }
+            if (ok) material = LP.materialFor(mapScene, batch.mode);
+            else layerIds = null;
+        }
+        const geometry = made || (first.geometry.isInstancedBufferGeometry ? this.mergeInstanced(members) : this.merge(members, layerIds));
         if (this.FREE_ARRAYS) {
             // Only the batch's own arrays: an instanced template is the chunks' shared one.
             for (const name in geometry.attributes) {
@@ -4034,7 +4466,7 @@ Reactor3D.DrawBatches = {
             }
             if (geometry.index && !first.geometry.isInstancedBufferGeometry) geometry.index.onUploadCallback = this._dropArray;
         }
-        const mesh = new THREE.Mesh(geometry, batch.material);
+        const mesh = new THREE.Mesh(geometry, material);
         mesh.name = first.name || "batch";
         mesh.renderOrder = first.renderOrder;
         mesh.layers.mask = first.layers.mask;
@@ -4046,6 +4478,16 @@ Reactor3D.DrawBatches = {
         mesh.raycast = function() {};
         mesh.userData.rrBatch = batch;
         if (first.userData.pieces) { mesh.userData.pieces = true; mesh.userData.pieceMaterial = first.userData.pieceMaterial; }
+        if (first.userData.rrBushChunk !== undefined) {
+            const info = { x0: Infinity, z0: Infinity, x1: -Infinity, z1: -Infinity, y0: Infinity, y1: -Infinity };
+            for (const m of members) {
+                const c = m.userData.rrBushBounds;
+                if (!c) continue;
+                info.x0 = Math.min(info.x0, c.x0); info.z0 = Math.min(info.z0, c.z0); info.x1 = Math.max(info.x1, c.x1); info.z1 = Math.max(info.z1, c.z1);
+                info.y0 = Math.min(info.y0, c.y0); info.y1 = Math.max(info.y1, c.y1);
+            }
+            if (Number.isFinite(info.x0)) mesh.userData.rrBushBounds = info;
+        }
         if (first.userData.rrFoliageChunk) {
             // The region's footprint, for the distance cull and the thinning (key -1: no chunk's, so an edit's removal by key passes it by).
             const info = { count: geometry.instanceCount, x0: Infinity, z0: Infinity, x1: -Infinity, z1: -Infinity, y0: Infinity, y1: -Infinity, layer: first.userData.rrFoliageChunk.layer, key: -1 };
@@ -4058,11 +4500,29 @@ Reactor3D.DrawBatches = {
         }
         mesh.matrixAutoUpdate = false;
         batch.parent.add(mesh);
-        mesh.updateMatrixWorld(true);
+        // Forced: a mesh that never had its matrix made is not marked for an update, and three's walk passes it by
+        // in a world that stands still (Reactor3D.Neighbors.still): unforced, a neighbour's batch stood at the map's
+        // own origin, its rocks inside the map played (owner, 2026-12-09).
+        mesh.updateWorldMatrix(true, false, true);
         batch.mesh = mesh;
         const S = Reactor3D.Shadows;
         const casts = first.userData.reactorShadowCaster === "static" && S && S.markCaster;
         if (casts) S.markCaster(mesh, false);
+        const hideInGroup = this.HIDE_IN_GROUP && first.userData.pieces && !first.userData.rrFoliageChunk && first.userData.rrBushChunk === undefined;
+        let holder = null;
+        if (hideInGroup) {
+            holder = batch.parent._rrBatchedChunks;
+            if (!holder || holder.parent !== batch.parent) {
+                holder = batch.parent._rrBatchedChunks = new THREE.Group();
+                holder.name = "batched-chunks";
+                holder.visible = false;
+                holder.matrixAutoUpdate = false;
+                holder.updateMatrix();
+                batch.parent.add(holder);
+                holder.updateMatrixWorld(true);
+                holder.matrixWorldAutoUpdate = false;
+            }
+        }
         for (const m of members) {
             m.visible = false;
             // Its batch draws it: three's walk of the scene's matrices passes it by until it is drawn as itself again
@@ -4070,6 +4530,10 @@ Reactor3D.DrawBatches = {
             // never moves (the laptop, 2026-11-08). Its world matrix is brought up to date first.
             m.updateMatrixWorld(true);
             m.matrixWorldAutoUpdate = false;
+            if (holder && m.parent === batch.parent) {
+                m.userData.rrBatchOrigin = batch.parent;
+                holder.add(m);
+            }
             if (casts && S._static) S._static.delete(m);
         }
     },
@@ -4092,6 +4556,11 @@ Reactor3D.DrawBatches = {
 
     /** A chunk drawn as itself, and casting as itself. */
     reveal(m) {
+        const origin = m.userData && m.userData.rrBatchOrigin;
+        if (origin && m.parent && m.parent === origin._rrBatchedChunks) {
+            origin.add(m);
+        }
+        if (m.userData && m.userData.rrBatchOrigin) delete m.userData.rrBatchOrigin;
         m.visible = true;
         if (m.matrixWorldAutoUpdate === false) { m.matrixWorldAutoUpdate = true; m.updateMatrixWorld(true); }
         const S = Reactor3D.Shadows;
@@ -4121,7 +4590,7 @@ Reactor3D.DrawBatches = {
     },
 
     /** Plain meshes end to end: each attribute copied, an index offset by the vertices before it. */
-    merge(members) {
+    merge(members, layerIds) {
         const first = members[0].geometry, names = Object.keys(first.attributes);
         let vertices = 0, indices = 0;
         for (const m of members) { vertices += m.geometry.attributes.position.count; if (first.index) indices += m.geometry.index.count; }
@@ -4132,6 +4601,16 @@ Reactor3D.DrawBatches = {
             let at = 0;
             for (const m of members) { const src = m.geometry.attributes[name].array; array.set(src.length === m.geometry.attributes[name].count * a.itemSize ? src : src.subarray(0, m.geometry.attributes[name].count * a.itemSize), at); at += m.geometry.attributes[name].count * a.itemSize; }
             geometry.setAttribute(name, new THREE.BufferAttribute(array, a.itemSize, a.normalized));
+        }
+        if (layerIds) {
+            const layers = new Float32Array(vertices);
+            let at = 0;
+            for (let i = 0; i < members.length; i++) {
+                const count = members[i].geometry.attributes.position.count;
+                layers.fill(layerIds[i], at, at + count);
+                at += count;
+            }
+            geometry.setAttribute("rrPieceLayer", new THREE.BufferAttribute(layers, 1));
         }
         if (first.index) {
             const index = vertices > 65535 ? new Uint32Array(indices) : new Uint16Array(indices);
@@ -4263,6 +4742,7 @@ if (typeof Reactor3D.MapScene.prototype.clear === "function" && !Reactor3D.MapSc
     const clear = Reactor3D.MapScene.prototype.clear;
     Reactor3D.MapScene.prototype.clear = function() {
         Reactor3D.DrawBatches.release(this, true);
+        if (Reactor3D.LayeredPieces) Reactor3D.LayeredPieces.dispose(this);
         return clear.apply(this, arguments);
     };
     Reactor3D.MapScene.prototype.clear.__rrBatches = true;
@@ -5441,6 +5921,7 @@ Reactor3D.MapScene.prototype.addFalls = function(region, load, sheet) {
             this.piecesGroup().add(mesh);
             mesh.updateMatrix();
             mesh.matrixAutoUpdate = false;
+            mesh.updateWorldMatrix(true, false);
             this._materials.push(mesh.material);
             this._waterFalls.push(mesh);
         }
@@ -5539,6 +6020,7 @@ Reactor3D.riverHalfWidth = function(region, x, z, ux, uz) {
 };
 
 /** Each frame: the waves run and the image drifts. `focus` (a world point) picks the water volumes nearest it. */
+Reactor3D.WATER_DETAIL_CULL = 70;
 Reactor3D.MapScene.prototype.updateWater = function(frame, focus) {
     if (!focus && typeof $gamePlayer !== "undefined" && $gamePlayer && this._waterVolumeAll && this._waterVolumeAll.length > Reactor3D.WATER_VOLUME_MAX) {
         const point = this._waterFocusPoint || (this._waterFocusPoint = new THREE.Vector3());
@@ -5553,6 +6035,25 @@ Reactor3D.MapScene.prototype.updateWater = function(frame, focus) {
         if (!texture) continue;
         texture.offset.x = (frame * 0.0015) % 1;
         texture.offset.y = (frame * 0.0009) % 1;
+    }
+    if (this._waterFalls && this._waterFalls.length) {
+        const Q = Reactor3D.Quality;
+        const cullDist = Reactor3D.WATER_DETAIL_CULL > 0 && Q && (Q.g >= 5 || Q.c >= 4) ? Reactor3D.WATER_DETAIL_CULL : 0;
+        const vp = Reactor3D._viewport, cam = vp && vp.camera ? vp.camera() : null;
+        if (cullDist > 0 && cam && cam.position) {
+            const cx = cam.position.x, cy = cam.position.y, cz = cam.position.z, limSq = cullDist * cullDist;
+            for (let i = 0; i < this._waterFalls.length; i++) {
+                const m = this._waterFalls[i];
+                if (m.renderOrder < 7) continue;
+                const dx = m.position.x - cx, dy = m.position.y - cy, dz = m.position.z - cz;
+                m.visible = dx * dx + dy * dy + dz * dz <= limSq;
+            }
+        } else {
+            for (let i = 0; i < this._waterFalls.length; i++) {
+                const m = this._waterFalls[i];
+                if (m.renderOrder >= 7 && !m.visible) m.visible = true;
+            }
+        }
     }
 };
 
@@ -5584,11 +6085,14 @@ Reactor3D.MapScene.prototype.updateRipples = function(frame, characters) {
     };
     for (const character of characters || []) {
         if (!character || !mapData) continue;
+        const splash = character._reactorSplash;
+        const hasSplash = !!(splash && splash.frame !== character._reactorSplashSeen);
+        const swimming = !!(character._reactorSwim && !((character._reactorDive || 0) > 0.3));
+        if (!hasSplash && !swimming) continue;
         const x = character._realX + 0.5, z = character._realY + 0.5;
         const level = Reactor3D.waterLevelAt(mapData, Math.floor(x), Math.floor(z));
         if (level === null) continue;
-        const splash = character._reactorSplash;
-        if (splash && splash.frame !== character._reactorSplashSeen) {
+        if (hasSplash) {
             character._reactorSplashSeen = splash.frame;
             const burst = Math.min(1, 0.4 + splash.speed * 2);
             spawn(x, z, level + 0.1, 2.6 * burst + 1, 50, 0.85);
@@ -5596,7 +6100,7 @@ Reactor3D.MapScene.prototype.updateRipples = function(frame, characters) {
             character._reactorRippleAt = frame;
         }
         // Rings are the surface's: a diver under it leaves none.
-        if (!character._reactorSwim || (character._reactorDive || 0) > 0.3) continue;
+        if (!swimming) continue;
         const moving = character.isMoving && character.isMoving();
         const every = moving ? 14 : 48;
         if (character._reactorRippleAt !== undefined && frame - character._reactorRippleAt < every && frame >= character._reactorRippleAt) continue;

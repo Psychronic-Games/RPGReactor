@@ -559,3 +559,28 @@ test('a follower steps onto a ladder only a body length from whoever of the part
     assert.match(physics, /const reaching = forward > 0|if \(up && !this\._reactorOnLadder && ReactorPhysics\.isAirborne\(this\)\) \{\n\s+const reach = ReactorPhysics\.ladderInReach\(this\);\n\s+if \(reach\) ReactorPhysics\.grabLadder\(this, reach\);/);
     assert.match(read('runtime/reactor_3d.js'), /if \(forward && \(this\._reactorOnLadder \|\| reaching\) && Reactor3D\.ladderAt/);
 });
+
+test('a falling body can steer within a multi-tile level opening or onto a ladder in reach, but not across a 1-tile floor pit', () => {
+    const c = sandbox();
+    c.Reactor3D = {
+        isMap3D: () => true,
+        TERRAIN_SLOPE_LIMIT: 0.75,
+        groundHeightAt: () => 0,
+        ladderAt: (m, x, y) => (x === 25 && y === 25 ? { dir: 2, bottom: 0, top: 27 } : null),
+        levelOpening: (m, side, x, y) => (side === 'below' && x >= 24 && x < 27 && y >= 23 && y < 26 ? { map: 12 } : null)
+    };
+    c.$dataMap = { width: 50, height: 50, reactor3d: {} };
+    const P = c.ReactorPhysics;
+    const faller = { x: 25, y: 23, _realX: 25, _realY: 23, _reactorGround: -20, _reactorAlt: 15, _reactorAir: 35, _reactorVz: -0.8, _reactorJumped: false };
+    assert.equal(P.fellOff(faller), true);
+    assert.equal(P.canSteerFall(faller, 25, 23, 25, 24), true, 'can steer inside a multi-tile opening toward the ladder');
+    assert.equal(P.canSteerFall(faller, 25, 24, 25, 25), true, 'can steer onto the ladder tile in reach');
+    assert.equal(P.canSteerFall(faller, 25, 23, 25, 22), false, 'cannot step out of the opening onto solid floor');
+    // Beside a ladder outside any opening: can steer onto the ladder while in its height band, not above/below it.
+    assert.equal(P.canSteerFall(faller, 24, 25, 25, 25), true);
+    faller._reactorAlt = 30;
+    assert.equal(P.canSteerFall(faller, 25, 26, 25, 25), false, 'above the ladder top and outside the opening');
+    P.FALL_STEER_LADDER = false;
+    faller._reactorAlt = 15;
+    assert.equal(P.canSteerFall(faller, 25, 23, 25, 24), false, 'kill switch disables fall steering');
+});

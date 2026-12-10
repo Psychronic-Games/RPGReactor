@@ -128,6 +128,25 @@ class PlaytestManager {
         this.playtestProcess = null;
         this.lastResolveDebug = null;
         this.lastLaunchError = null;
+        this._installFocusListeners();
+    }
+
+    _installFocusListeners() {
+        if (this._focusListenersInstalled || typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+        this._focusListenersInstalled = true;
+        const onFocusChange = () => { if (this.isRunning()) this._notifyState(); };
+        window.addEventListener('focus', onFocusChange);
+        window.addEventListener('blur', onFocusChange);
+    }
+
+    _notifyState() {
+        if (typeof window === 'undefined') return;
+        try { window.RRDetachedWindow?.syncPlaytest?.(); } catch (_) {}
+        try {
+            if (typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+                window.dispatchEvent(new CustomEvent('rr-playtest-state', { detail: { running: this.isRunning(), ownsGpu: this.ownsGpu() } }));
+            }
+        } catch (_) {}
     }
 
     /** Whether a playtest window is open. */
@@ -421,16 +440,17 @@ class PlaytestManager {
             windowsHide: false
         });
         this.playtestProcess = child;
+        this._notifyState();
 
         child.on('error', (err) => {
             console.error('Failed to launch playtest:', err);
-            if (this.playtestProcess === child) this.playtestProcess = null;
+            if (this.playtestProcess === child) { this.playtestProcess = null; this._notifyState(); }
             this._tellLaunchFailed(`The game could not be started: ${err && err.message ? err.message : err}`);
         });
 
         child.on('exit', (code, signal) => {
             console.log('Playtest process exited:', code, signal);
-            if (this.playtestProcess === child) this.playtestProcess = null;
+            if (this.playtestProcess === child) { this.playtestProcess = null; this._notifyState(); }
         });
 
         console.log('Playtest process launched with PID:', child.pid);

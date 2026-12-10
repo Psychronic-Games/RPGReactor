@@ -714,3 +714,43 @@ test('a mirror picture read a little past its drawn area gives its edge; a refle
     const core = fs.readFileSync(path.join(root, 'runtime/reactor_3d.js'), 'utf8');
     assert.match(core, /F\._owed = owed;\n\s*\} else if \(!\(reflections && !F\.idle\(\) && F\.SPARE_REFRESH && F\._ready\)\) F\._owed = null;/);
 });
+
+test('a closed room clips level bodies inside the room and windows them through openings, and mid-step crossings keep their target tile', () => {
+    const L = R.Levels, cut = L.cutUniforms();
+    const room = { width: 50, height: 50, data: [], reactor3d: { room: { height: 25, ceiling: 'Walls', floor: 'Floor' },
+        surround: { levels: { above: { map: 12, gap: 0, openings: [{ x: 24, y: 23, w: 3, h: 3 }] }, below: { map: 12, gap: 0, openings: [{ x: 24, y: 23, w: 3, h: 3 }] } } } } };
+    const openAir = { width: 120, height: 120, data: [], reactor3d: { room: { height: 30, ceiling: '' } } };
+    L.rock(cut, room);
+    assert.ok(cut.rrLvlRock.value[0] <= -1e8, 'past a closed room\'s walls, below-floor level geometry is hidden too');
+    assert.ok(Math.abs(cut.rrLvlRock.value[1] - 25.06) < 1e-4);
+    assert.deepEqual(L.clipRange('above', room, room.reactor3d.surround.levels.above), [0, 25, 1]);
+    assert.deepEqual(L.clipRange('below', room, room.reactor3d.surround.levels.below), [0, 25, -1]);
+    assert.deepEqual(L.clipRange('below', openAir, null), [0, 0, 0], 'open-air map leaves level bodies unclipped');
+    // Shared materials between above and below merge to mode 2, and __rrLvlClip lives on the material (not userData).
+    const sharedMat = { userData: {} }, aboveOnly = { userData: {} }, belowOnly = { userData: {} };
+    const seen = new Set();
+    L.applyClip({ _scene: { children: [{ material: sharedMat }, { material: aboveOnly }] } }, 0, 25, 1, false, seen);
+    L.applyClip({ _scene: { children: [{ material: sharedMat }, { material: belowOnly }] } }, 0, 25, -1, false, seen);
+    assert.deepEqual(Array.from(aboveOnly.__rrLvlClip.value), [0, 25, 1]);
+    assert.deepEqual(Array.from(belowOnly.__rrLvlClip.value), [0, 25, -1]);
+    assert.deepEqual(Array.from(sharedMat.__rrLvlClip.value), [0, 25, 2]);
+    assert.equal('rrLvlClip' in sharedMat.userData, false, 'not in userData so Material.clone() JSON copy cannot corrupt it');
+    const shader = { uniforms: {}, vertexShader: '#include <project_vertex>', fragmentShader: 'varying vec3 vRRWorldPos;\nvoid main() {\n#include <map_fragment>\n}' };
+    const mat = {};
+    R.injectLevelCut(mat, shader);
+    assert.equal(shader.uniforms.rrLvlClip, mat.__rrLvlClip);
+    assert.match(shader.fragmentShader, /uniform vec3 rrLvlClip;/);
+    // Mid-step seamless crossing keeps the target tile (tx, ty) instead of rounding _realY backwards.
+    const ctx = world({ below: { map: 2, gap: 1, x: 2, y: 1, openings: [{ x: 5, y: 4, w: 1, h: 2 }] } }, { party: [1] });
+    const E = ctx.Reactor3D, N = E.Neighbors, p = ctx.$gamePlayer;
+    N.records.set(2, { mapId: 2, state: 'ready', map: { width: 8, height: 8, reactor3d: { room: { height: 8 } } }, text: ['{}', ''], used: 1 });
+    const main = { _scene: {} }; N.live = { scene: main }; E.Levels.main = main;
+    E.Levels.bodies = { below: { mapId: 2, side: 'below', stage: 0, offset: { x: 2, z: 1 }, rise: -10, scene: {}, group: {} } };
+    p._x = 5; p._y = 5; p._realX = 5; p._realY = 4.25; p._reactorAlt = -5.5; p._reactorVz = -1.2;
+    assert.equal(p.leaveByLevel(), true);
+    assert.deepEqual([p._levelArrival.tx, p._levelArrival.ty], [5, 5]);
+    ctx.$dataMap = Object.assign(plain(ctx.$dataMap), { width: 8, height: 8, data: new Array(8 * 8 * 6).fill(0), reactor3d: undefined });
+    p.performTransfer();
+    assert.deepEqual([p.x, p.y, p._realY], [3, 4, 3.25], 'target tile (5-2, 5-1) preserved so step finishes forward');
+    N.crossing = null; N.live = null; E.Levels.bodies = null; E.Levels.main = null; N.records.delete(2);
+});

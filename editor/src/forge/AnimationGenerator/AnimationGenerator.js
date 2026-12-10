@@ -666,6 +666,18 @@ class AnimationGenerator {
         this._lastTickTime = null;
         const loop = (now) => {
             if (!this.root) return;
+            if (typeof window !== 'undefined' && window.reactor?.playtestManager?.ownsGpu?.()) {
+                this._rafHandle = null;
+                this._lastTickTime = null;
+                const onWake = () => {
+                    if (!window.reactor?.playtestManager?.ownsGpu?.() && this.root && !this._rafHandle) {
+                        window.removeEventListener?.('rr-playtest-state', onWake);
+                        this._rafHandle = requestAnimationFrame(loop);
+                    }
+                };
+                window.addEventListener?.('rr-playtest-state', onWake);
+                return;
+            }
             this._rafHandle = requestAnimationFrame(loop);
             if (!this.playing) return;
             const fps = this.previewFps === 30 ? 30 : 15;

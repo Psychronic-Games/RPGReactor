@@ -78,6 +78,8 @@ class PropBuilder {
         this._minis.clear();
         if (!view) return;
         cancelAnimationFrame(view.loop);
+        view._wakeOff?.();
+        view._wakeOff = null;
         view.clock?.dispose?.();
         cancelAnimationFrame(view.frame);
         view.resize?.disconnect();
@@ -596,8 +598,11 @@ class PropBuilder {
         if (!view) return;
         view.clock.reset();
         let carried = 0;
+        const paused = () => (typeof document !== 'undefined' && document.hidden)
+            || (typeof window !== 'undefined' && (window.reactor?.playtestManager?.ownsGpu?.() || window.RRDetachedWindow?.previewActive?.(this._root) === false));
         const step = () => {
             if (!this._view) return;
+            if (paused()) { view.loop = 0; return; }
             view.loop = requestAnimationFrame(step);
             const dt = Math.min(0.1, view.clock.update().getDelta());
             carried += dt;
@@ -606,7 +611,24 @@ class PropBuilder {
             carried = 0;
             if (moving) this._render();
         };
-        view.loop = requestAnimationFrame(step);
+        const wake = () => {
+            if (this._view === view && !view.loop && !paused()) {
+                view.clock.reset();
+                carried = 0;
+                view.loop = requestAnimationFrame(step);
+            }
+        };
+        if (typeof window !== 'undefined' && !view._wakeOff) {
+            const offActivity = window.RRDetachedWindow?.onPreviewActivity?.(wake);
+            window.addEventListener?.('rr-playtest-state', wake);
+            document?.addEventListener?.('visibilitychange', wake);
+            view._wakeOff = () => {
+                offActivity?.();
+                window.removeEventListener?.('rr-playtest-state', wake);
+                document?.removeEventListener?.('visibilitychange', wake);
+            };
+        }
+        if (!paused()) view.loop = requestAnimationFrame(step);
     }
 
     _advance(dt) {

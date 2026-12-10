@@ -767,3 +767,38 @@ test('a blank project has every img/system picture the runtime loads, cut the wa
         fs.rmSync(tempRoot, { recursive: true, force: true });
     }
 });
+
+test('opening a 0.99.0 blank project replaces its flat dark window skin, and only that one (itch.io, 2026-12-09)', async () => {
+    // 0.99.0 wrote Window.png as one colour, (32, 32, 40), text colours included: messages drew dark on
+    // dark, and Show Text lines in the event list showed only when selected.
+    const ProjectManager = loadBrowserClass(path.join(repoRoot, 'src', 'ProjectManager.js'), 'ProjectManager');
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'rpg-reactor-old-skin-'));
+    const targetPath = path.join(tempRoot, 'Old Blank');
+    const previousCwd = process.cwd();
+    process.chdir(repoRoot);
+    try {
+        const manager = new ProjectManager();
+        assert.equal(await manager.createNewProject(targetPath, 'Old Blank', { blank: true }), true);
+        const skin = path.join(targetPath, 'img', 'system', 'Window.png');
+        const textColour = () => {
+            const png = fs.readFileSync(skin), raw = require('node:zlib').inflateSync(png.subarray(png.indexOf('IDAT') + 4, png.indexOf('IEND') - 8));
+            const at = 150 * (192 * 4 + 1) + 1 + 102 * 4;
+            return [raw[at], raw[at + 1], raw[at + 2]];
+        };
+        assert.deepEqual(textColour(), [255, 255, 255], 'a blank project made now has white normal text');
+
+        manager.writeSolidPng(skin, 192, 192, [32, 32, 40, 255]);
+        assert.deepEqual(textColour(), [32, 32, 40]);
+        assert.ok(await manager.loadProject(targetPath));
+        assert.deepEqual(textColour(), [255, 255, 255], 'opened, the 0.99.0 skin is the starter skin');
+
+        // An author's own skin, even a flat one of another colour, is theirs.
+        manager.writeSolidPng(skin, 192, 192, [32, 32, 41, 255]);
+        const own = fs.readFileSync(skin);
+        assert.ok(await manager.loadProject(targetPath));
+        assert.deepEqual(fs.readFileSync(skin), own);
+    } finally {
+        process.chdir(previousCwd);
+        fs.rmSync(tempRoot, { recursive: true, force: true });
+    }
+});

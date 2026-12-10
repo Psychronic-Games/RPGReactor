@@ -44,6 +44,7 @@ class MapRenderScheduler {
         this.renders = 0;
         this._covered = false;
         this._rendering = false;
+        this._pausedTicker = false;
         this._sceneStamp = null;
         this._textureStamp = -1;
         this._listeners = [];
@@ -114,7 +115,11 @@ class MapRenderScheduler {
         // Coming back from the 3D view (which stops the ticker) repaints.
         const start = app.start;
         if (typeof start === 'function') {
-            app.start = (...args) => { this.dirty = true; return start.apply(app, args); };
+            app.start = (...args) => { this._pausedTicker = false; this.dirty = true; return start.apply(app, args); };
+        }
+        const stop = app.stop;
+        if (typeof stop === 'function') {
+            app.stop = (...args) => { this._pausedTicker = false; return stop.apply(app, args); };
         }
 
         const renderer = app.renderer;
@@ -156,14 +161,67 @@ class MapRenderScheduler {
         }
         if (typeof window !== 'undefined') {
             for (const type of ['keydown', 'keyup', 'resize', 'focus']) listen(window, type, { passive: true, capture: true });
+            const syncCover = () => this._syncTicker();
+            for (const type of ['focus', 'blur', 'rr-playtest-state']) {
+                window.addEventListener?.(type, syncCover);
+                this._listeners.push(() => window.removeEventListener?.(type, syncCover));
+            }
+            const activityOff = window.RRDetachedWindow?.onPreviewActivity?.(syncCover);
+            if (typeof activityOff === 'function') this._listeners.push(activityOff);
         }
-        if (typeof document !== 'undefined') listen(document, 'visibilitychange');
+        if (typeof document !== 'undefined') {
+            listen(document, 'visibilitychange');
+            const onVis = () => this._syncTicker();
+            document.addEventListener?.('visibilitychange', onVis);
+            this._listeners.push(() => document.removeEventListener?.('visibilitychange', onVis));
+        }
         listen(app.canvas, 'webglcontextrestored');
         return this;
     }
 
+    /** Stop PIXI's rAF tickers (app, shared, system) while covered (playtest, hidden, modal) so the editor burns 0% CPU/GPU. */
+    _syncTicker() {
+        const ticker = this.app?.ticker;
+        const pixi = typeof PIXI !== 'undefined' ? PIXI : (typeof window !== 'undefined' ? window.PIXI : null);
+        const sys = pixi?.Ticker?.system;
+        const shared = pixi?.Ticker?.shared;
+        const hidden = typeof document !== 'undefined' && document.hidden === true;
+        const covered = hidden || this.isCovered();
+        if (covered) {
+            this._covered = true;
+            if (ticker && typeof ticker.stop === 'function' && ticker.started) {
+                this._pausedTicker = true;
+                ticker.stop();
+            }
+            if (sys && sys !== ticker && typeof sys.stop === 'function' && sys.started) {
+                this._pausedSystemTicker = true;
+                sys.stop();
+            }
+            if (shared && shared !== ticker && shared !== sys && typeof shared.stop === 'function' && shared.started) {
+                this._pausedSharedTicker = true;
+                shared.stop();
+            }
+        } else {
+            if (this._pausedTicker && ticker && typeof ticker.start === 'function') {
+                this._pausedTicker = false;
+                this._covered = false;
+                this.dirty = true;
+                if (!ticker.started) ticker.start();
+            }
+            if (this._pausedSystemTicker && sys && typeof sys.start === 'function') {
+                this._pausedSystemTicker = false;
+                if (!sys.started) sys.start();
+            }
+            if (this._pausedSharedTicker && shared && typeof shared.start === 'function') {
+                this._pausedSharedTicker = false;
+                if (!shared.started) shared.start();
+            }
+        }
+    }
+
     requestRender() {
         this.dirty = true;
+        if (this._pausedTicker && !this.isCovered()) this._syncTicker();
     }
 
     setAnimating(key, active) {
@@ -185,6 +243,7 @@ class MapRenderScheduler {
         if (!this.app?.renderer || !this.app.stage) return;
         if (this.isCovered()) {
             this._covered = true;
+            this._syncTicker();
             return;
         }
         if (this._covered) {
@@ -211,6 +270,15 @@ class MapRenderScheduler {
 
     destroy() {
         for (const remove of this._listeners.splice(0)) remove();
+        const pixi = typeof PIXI !== 'undefined' ? PIXI : (typeof window !== 'undefined' ? window.PIXI : null);
+        if (this._pausedSystemTicker && pixi?.Ticker?.system && !pixi.Ticker.system.started) {
+            this._pausedSystemTicker = false;
+            pixi.Ticker.system.start();
+        }
+        if (this._pausedSharedTicker && pixi?.Ticker?.shared && !pixi.Ticker.shared.started) {
+            this._pausedSharedTicker = false;
+            pixi.Ticker.shared.start();
+        }
         this.app?.ticker?.remove(this.tick, this);
     }
 }
@@ -2928,6 +2996,7 @@ class TilemapManager {
         const framesPerUpdate = 30; // Update every 30 frames (~0.5 seconds at 60fps)
 
         this.animationTicker = () => {
+            if (this.app?.renderScheduler?.isCovered?.()) return;
             frameCounter++;
             if (frameCounter >= framesPerUpdate) {
                 frameCounter = 0;

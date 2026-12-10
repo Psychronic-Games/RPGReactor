@@ -901,6 +901,8 @@ Reactor3D.spawnAnchoredAnimation = function(effect, character, holder) {
                 ((animation.rotation && animation.rotation.z) || 0) + (effect.rotate ? effect.rotate[2] : 0)
             ];
             sprite.visible = false;
+            // Populate play.world/scale/rotation immediately so the handle never ticks at (0,0,0) on catch-up frames.
+            this.EffekseerScene.sync(play, holder, effect, entry.axes, entry.rotate);
         }
     }
     holder.anchored.push(entry);
@@ -1464,6 +1466,7 @@ Reactor3D.EffekseerScene = {
         // The sprite keeps its hands off the handle: the anchor owns its place.
         sprite._reactorInScene = true;
         const play = { scene, viewport, animation, sprite, scratch, done: false, quad, world: new THREE.Vector3(), scale: [1, 1, 1], rotation: [0, 0, 0], placed: false, ready: false, track: this.boxTracker(), frames: 0, lastLit: 0 };
+        sprite._reactorFxPlay = play;
         this._live.push(play);
         return play;
     },
@@ -1483,11 +1486,19 @@ Reactor3D.EffekseerScene = {
         const r = Math.PI / 180;
         play.rotation = [rotate[0] * r, rotate[1] * r, rotate[2] * r];
         play.placed = true;
+        // Apply to a live handle right away so Effekseer never advances a frame at (0,0,0) before render().
+        const handle = play.sprite && play.sprite._handle;
+        if (handle && handle.exists) {
+            handle.setLocation(play.world.x, play.world.y, play.world.z);
+            handle.setScale(play.scale[0], play.scale[1], play.scale[2]);
+            handle.setRotation(play.rotation[0], play.rotation[1], play.rotation[2]);
+        }
     },
 
     stop(play) {
         if (!play || play.done) return;
         play.done = true;
+        if (play.sprite && play.sprite._reactorFxPlay === play) play.sprite._reactorFxPlay = null;
         if (play._gpuEffectTarget) { play._gpuEffectTarget.dispose(); play._gpuEffectTarget = null; }
         if (play._gpuColourTarget) { play._gpuColourTarget.dispose(); play._gpuColourTarget = null; }
         // Where this play's picture ended: the next loop starts over there.

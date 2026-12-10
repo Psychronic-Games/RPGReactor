@@ -2751,6 +2751,18 @@ class EffekseerGenerator {
 
         const render = () => {
             if (!this._efkContext || !this._gl) return;
+            if (typeof window !== 'undefined' && window.reactor?.playtestManager?.ownsGpu?.()) {
+                this._rafId = null;
+                const onWake = () => {
+                    if (!window.reactor?.playtestManager?.ownsGpu?.() && this._efkContext && this._gl && !this._rafId) {
+                        window.removeEventListener?.('rr-playtest-state', onWake);
+                        lastTime = Date.now();
+                        this._rafId = requestAnimationFrame(render);
+                    }
+                };
+                window.addEventListener?.('rr-playtest-state', onWake);
+                return;
+            }
 
             // A runtime throw (WASM assert, GL loss) must never kill the
             // RAF loop — a dead loop looks like "the effect never loads".

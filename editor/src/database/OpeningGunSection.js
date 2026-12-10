@@ -96,11 +96,17 @@
         const soundButtons = Array.from(section.querySelectorAll('.rr-opening-gun-sound')), animSelects = Array.from(section.querySelectorAll('.rr-opening-gun-anim'));
         const show = () => {
             const spec = read(target());
+            section.classList.toggle('rr-section-disabled', !spec);
             on.checked = !!spec;
             range.value = String((spec || DEFAULTS).range);
             range.disabled = !spec;
             for (const input of sizes.concat(colors)) { input.value = String((spec && spec[input.dataset.gun]) || SHOWN[input.dataset.gun]); input.disabled = !spec; }
-            for (const button of soundButtons) { const one = spec && spec[button.dataset.sound]; button.textContent = one ? one.name : tt('(None)'); button.disabled = !spec; }
+            for (const button of soundButtons) {
+                const one = spec && spec[button.dataset.sound];
+                button.textContent = one ? one.name : tt('(None)');
+                button.disabled = !spec;
+                button.title = !spec ? tt('Enable Opening Gun above to choose a sound') : '';
+            }
             for (const select of animSelects) { select.value = String((spec && spec[select.dataset.gun]) || 0); select.disabled = !spec; }
         };
         const save = (patch, keep = true) => {
@@ -117,7 +123,8 @@
         for (const input of colors) input.addEventListener('change', () => save({ [input.dataset.gun]: input.value }));
         for (const select of animSelects) select.addEventListener('change', () => save({ [select.dataset.gun]: Number(select.value) > 0 ? Number(select.value) : null }));
         for (const button of soundButtons) button.addEventListener('click', () => {
-            const project = root.reactor && root.reactor.projectController && root.reactor.projectController.currentProject;
+            const pc = root.reactor && root.reactor.projectController;
+            const project = pc && (pc.getCurrentProject ? pc.getCurrentProject() : pc.currentProject);
             if (!project || !project.path || !root.RRAudioPickerModal || !root.RRAssetFiles) return;
             const path = require('path'), fs = require('fs'), folder = path.join(project.path, 'audio', 'se');
             const key = button.dataset.sound, current = (read(target()) || {})[key] || {};
@@ -127,7 +134,7 @@
                 files: fs.existsSync(folder) ? root.RRAssetFiles.listUnique(folder, root.RRAssetFiles.AUDIO_EXTENSIONS) : [],
                 selected: current.name || '',
                 levels: { volume: current.volume !== undefined ? current.volume : 90, pitch: current.pitch !== undefined ? current.pitch : 100, pan: current.pan !== undefined ? current.pan : 0 },
-                zIndex: 10010,
+                zIndex: 21000,
                 onOk: result => save({ [key]: result && result.name ? { name: result.name, volume: result.volume, pitch: result.pitch, pan: result.pan } : null })
             });
         });

@@ -582,6 +582,7 @@ class EventPageEditor {
                         canvas.animationInterval = null;
                         return;
                     }
+                    if (document.hidden || window.reactor?.playtestManager?.ownsGpu?.()) return;
                     drawFrame(frames[frameIndex]);
                     frameIndex = (frameIndex + 1) % frames.length;
                 };

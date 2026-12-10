@@ -137,6 +137,26 @@
     };
 
     /**
+     * Whether a falling body that did not jump may still steer from (x, y) to (x2, y2): onto a ladder within
+     * vertical reach, or across the tiles of a multi-tile level opening (so a fall down a shaft can move over to
+     * its ladder without letting a walker step across a 1-tile floor pit).
+     */
+    ReactorPhysics.FALL_STEER_LADDER = true;
+    ReactorPhysics.canSteerFall = function(character, x, y, x2, y2) {
+        if (!this.FALL_STEER_LADDER || !character || typeof Reactor3D === "undefined" || typeof $dataMap === "undefined" || !$dataMap) return false;
+        const alt = Number.isFinite(character._reactorAlt) ? character._reactorAlt : character._reactorGround;
+        if (Reactor3D.ladderAt && Number.isFinite(alt)) {
+            const ladder = Reactor3D.ladderAt($dataMap, x2, y2);
+            if (ladder && alt >= ladder.bottom - 0.01 && alt <= ladder.top + 0.05) return true;
+        }
+        if (Reactor3D.levelOpening) {
+            if (Reactor3D.levelOpening($dataMap, "below", x + 0.5, y + 0.5) && Reactor3D.levelOpening($dataMap, "below", x2 + 0.5, y2 + 0.5)) return true;
+            if (Reactor3D.levelOpening($dataMap, "above", x + 0.5, y + 0.5) && Reactor3D.levelOpening($dataMap, "above", x2 + 0.5, y2 + 0.5)) return true;
+        }
+        return false;
+    };
+
+    /**
      * Whether a character is falling without having jumped: it walked off an
      * edge (or the ground went from under it) and is more than a step over
      * what is below. It takes no step on through the air.
@@ -2262,7 +2282,7 @@
                 if (!$gameMap.isValid(x2, y2)) return false;
                 // A walker that stepped off an edge comes down where it stepped off: only a jump carries a body on
                 // through the air. A hole one tile wide in a floor is fallen into, not walked across.
-                if (ReactorPhysics.fellOff(this)) return false;
+                if (ReactorPhysics.fellOff(this) && !ReactorPhysics.canSteerFall(this, x, y, x2, y2)) return false;
                 return !ReactorPhysics.airBlocks(this, x2, y2);
             }
             // Off the edge of a roof or a wall, where the fall is safe: stepped off, and gravity has it.

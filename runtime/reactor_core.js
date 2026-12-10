@@ -2025,7 +2025,7 @@ Graphics.FrameLimit = {
     wait(now) {
         this.look(now);
         if (!(this.rate() > 0) || this.vsync()) { this._next = 0; return false; }
-        if (this._next > 0 && now < this._next) { this.skipped++; this.arm(); return true; }
+        if (this._next > 0 && now < this._next) { this.skipped++; if (typeof Graphics !== "undefined" && Graphics._fpsCounter) Graphics._fpsCounter.duration = 0; this.arm(); return true; }
         return false;
     },
     /** A frame is begun now: when the next is due. */
@@ -2253,7 +2253,7 @@ Graphics.GpuPace = {
         if (pending.length < this.MOST) {
             this._since = 0;
             // Still owed a frame: the next keeps the going pace, so frames are begun evenly and not in pairs.
-            if (pending.length > 0 && this.EVEN > 0 && this._period > 0 && this._begunAt > 0 && now - this._begunAt < this._period * this.EVEN) { this.waited++; return true; }
+            if (pending.length > 0 && this.EVEN > 0 && this._period > 0 && this._begunAt > 0 && now - this._begunAt < this._period * this.EVEN) { this.waited++; if (typeof Graphics !== "undefined" && Graphics._fpsCounter) Graphics._fpsCounter.duration = 0; return true; }
             this.begun(now);
             return false;
         }
@@ -2265,6 +2265,7 @@ Graphics.GpuPace = {
             return false;
         }
         this.waited++;
+        if (typeof Graphics !== "undefined" && Graphics._fpsCounter) Graphics._fpsCounter.duration = 0;
         return true;
     },
     /** A frame's drawing has been handed over: its marker. */

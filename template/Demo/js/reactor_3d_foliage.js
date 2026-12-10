@@ -912,6 +912,9 @@
         const mesh = new THREE.Mesh(geometry, this._bushMaterial);
         mesh.name = "foliage:bushes";
         mesh.userData.rrBushChunk = cx * 65536 + cy;
+        geometry.computeBoundingBox();
+        const bb = geometry.boundingBox;
+        if (bb) mesh.userData.rrBushBounds = { x0: bb.min.x, z0: bb.min.z, x1: bb.max.x, z1: bb.max.z, y0: bb.min.y, y1: bb.max.y };
         mesh.onBeforeRender = beforeBush;
         mesh.matrixAutoUpdate = false;
         mesh.updateMatrix();
@@ -1095,15 +1098,31 @@
             const at = eye.cull || (eye.cull = new THREE.Vector3());
             at.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(eye.inverse.copy(group.matrixWorld).invert());
             const far = lodOf().far + 2;
-            for (const mesh of group.children) {
-                const info = mesh.userData.rrFoliageChunk;
-                // A chunk drawn in its region's batch stays hidden; the batch is culled by the region. A chunk alone
-                // in its region is listed in a batch that never makes a mesh: it is drawn as itself, and culled here
-                // like any other (skipped, one hidden as it was laid far off stayed hidden however near one came).
-                const batch = mesh.userData.rrBatchedIn;
-                if (!info || (batch && batch.mesh)) continue;
-                const dx = Math.max(info.x0 - at.x, 0, at.x - info.x1), dz = Math.max(info.z0 - at.z, 0, at.z - info.z1), dy = Math.max(info.y0 - at.y, 0, at.y - info.y1);
-                mesh.visible = dx * dx + dy * dy + dz * dz < far * far;
+            const bushFar = R.BUSH_CULL !== false ? Math.max(24, far * 1.4) : Infinity;
+            const bushFarSq = bushFar * bushFar;
+            const cache = R.FOLIAGE_CULL_CACHE !== false ? (group.userData._rrCullCache || (group.userData._rrCullCache = { x: NaN, y: NaN, z: NaN, far: -1, bFar: -1, len: -1 })) : null;
+            const len = group.children.length;
+            const moved = !cache || cache.len !== len || cache.far !== far || cache.bFar !== bushFar
+                || Math.abs(at.x - cache.x) > 0.05 || Math.abs(at.y - cache.y) > 0.05 || Math.abs(at.z - cache.z) > 0.05;
+            if (moved) {
+                if (cache) { cache.x = at.x; cache.y = at.y; cache.z = at.z; cache.far = far; cache.bFar = bushFar; cache.len = len; }
+                const farSq = far * far;
+                for (let ci = 0; ci < len; ci++) {
+                    const mesh = group.children[ci];
+                    const batch = mesh.userData.rrBatchedIn;
+                    if (batch && batch.mesh) continue;
+                    const info = mesh.userData.rrFoliageChunk;
+                    if (info) {
+                        const dx = Math.max(info.x0 - at.x, 0, at.x - info.x1), dz = Math.max(info.z0 - at.z, 0, at.z - info.z1), dy = Math.max(info.y0 - at.y, 0, at.y - info.y1);
+                        mesh.visible = dx * dx + dy * dy + dz * dz < farSq;
+                        continue;
+                    }
+                    const bb = mesh.userData.rrBushBounds;
+                    if (bb && Number.isFinite(bushFarSq)) {
+                        const dx = Math.max(bb.x0 - at.x, 0, at.x - bb.x1), dz = Math.max(bb.z0 - at.z, 0, at.z - bb.z1), dy = Math.max(bb.y0 - at.y, 0, at.y - bb.y1);
+                        mesh.visible = dx * dx + dy * dy + dz * dz < bushFarSq;
+                    }
+                }
             }
         }
         const pushers = this.foliageOwn().rrFolPush.value;

@@ -2317,7 +2317,7 @@
     // break (N.begin, L.adopt), as over a border: its world becomes the map's own and the world left stands on
     // over it (or under).
 
-    const L = R.Levels = { enabled: true, bodies: null, main: null, cut: null, CUTS: 4, stats: { built: 0 } };
+    const L = R.Levels = { enabled: true, ROOM_CLIP: true, bodies: null, main: null, cut: null, CUTS: 4, stats: { built: 0 } };
     L.cutUniforms = function() {
         // `rrLvlOver`: above its first height only what lies within its second of an opening is drawn (the editor's
         // view of the map over the one being edited: the part around the opening, not a lid over the whole map).
@@ -2548,6 +2548,8 @@
         L.shade(old.scene, back, record && record.map);
         // (`key`: worked out against the entered map's own entry on its first frame, L.update.)
         L.bodies = { [back]: { mapId: cross.from, side: back, scene: old.scene, group, offset: at, at, rise: place.y, record, props: null, ahead: null, settle: 0, stage: 0, masks: 0, key: null, played: true } };
+        scene._rrLvlClipSig = null;
+        old.scene._rrLvlClipSig = null;
         L.main = scene;
         N.leftMap = null;
         L.stats.adopted = (L.stats.adopted || 0) + 1;
@@ -2597,8 +2599,57 @@
         const room = R.roomFor ? R.roomFor(mapData) : null;
         if (!room || !room.ceiling) return;
         cut.rrLvlRoom.value.set([-0.5, -0.5, mapData.width + 0.5, mapData.height + 0.5]);
-        cut.rrLvlRock.value[0] = -0.5;
+        // Past a closed room's walls, hide both the map over it below the ceiling and any map under it.
+        cut.rrLvlRock.value[0] = L.ROOM_CLIP ? -1e9 : -0.5;
         cut.rrLvlRock.value[1] = R.levelTop(mapData) + 0.06;
+    };
+
+    /**
+     * Closed-room level-body clip `(floor, top, mode)` for `injectLevelCut`:
+     * mode `0` off, `1` above body (clipped below ceiling & windowed through ceiling openings),
+     * `-1` below body (clipped above floor & windowed through floor openings), `2` shared by both.
+     */
+    L.clipRange = function(side, mapData, level) {
+        if (!L.ROOM_CLIP || !side || !mapData) return [0, 0, 0];
+        const room = R.roomFor ? R.roomFor(mapData) : null;
+        if (!room || !room.ceiling) return [0, 0, 0];
+        const floor = Math.min(0, level && level.openings && level.openings.length && R.levelBase ? R.levelBase(mapData, side, level) : 0);
+        const top = R.levelTop(mapData);
+        if (side === "above") return [floor, top, 1];
+        if (side === "below") return [floor, top, -1];
+        return [0, 0, 0];
+    };
+
+    /** Write `(floor, top, mode)` into every material of `scene._scene` (skipping nested `level:*` groups on the played scene).
+     *  When `seen` is provided, a material shared by both `above` and `below` gets mode `2` so neither body clobbers the other. */
+    L.applyClip = function(scene, floor, top, mode, skipLevels, seen) {
+        if (!scene || !scene._scene) return;
+        const setMat = mat => {
+            if (!mat) return;
+            const u = mat.__rrLvlClip || (mat.__rrLvlClip = { value: new Float32Array(3) });
+            if (seen && seen.has(mat)) {
+                const prev = u.value[2];
+                if (prev !== mode && prev !== 0 && mode !== 0) {
+                    u.value[0] = Math.min(u.value[0], floor);
+                    u.value[1] = Math.max(u.value[1], top);
+                    u.value[2] = 2;
+                }
+            } else {
+                u.value[0] = floor; u.value[1] = top; u.value[2] = mode;
+                if (seen) seen.add(mat);
+            }
+        };
+        const walk = obj => {
+            if (!obj) return;
+            if (skipLevels && obj.name && obj.name.indexOf("level:") === 0) return;
+            if (obj.material) {
+                if (Array.isArray(obj.material)) for (let i = 0; i < obj.material.length; i++) setMat(obj.material[i]);
+                else setMat(obj.material);
+            }
+            const kids = obj.children;
+            if (kids) for (let i = 0; i < kids.length; i++) walk(kids[i]);
+        };
+        walk(scene._scene);
     };
 
     /** The boxes and heights the opening of a level cuts this frame, added to what is cut. */
@@ -2732,6 +2783,14 @@
         cut.rrLvlRock.value[0] = 0; cut.rrLvlRock.value[1] = 0;
         if (!L.enabled || !scene || !scene._scene || !mapData) { if (!L.enabled) L.drop(); return; }
         const levels = R.levelsOf(mapData);
+        const hasLevels = levels !== R.NO_LEVELS && (levels.above || levels.below);
+        // Reset main's clip once after adopting a former level body (zero work on maps without levels).
+        if (scene._rrLvlClipSig !== "main") {
+            L.applyClip(scene, 0, 0, 0, true, null);
+            scene._rrLvlClipSig = "main";
+        }
+        const clipSeen = hasLevels ? (L._clipSeen || (L._clipSeen = new Set())) : null;
+        if (clipSeen) clipSeen.clear();
         let blend = 1;
         for (const side of R.LEVEL_SIDES) {
             const level = levels[side], sky = !!(level && level.sky), open = !!(level && level.openings && level.openings.length) || sky;
@@ -2754,7 +2813,7 @@
             // Open sky: the whole map there, seen from anywhere, with no cut, no lining and no sky of its own.
             // (Open sky: the map played draws the one sky; the other's is not stood round anything.)
             // Near the crossing its sky shows behind this one's, which fades to half at the middle (L.skyBlend).
-            if (sky) { body.group.visible = true; L.unline(side); blend = Math.min(blend, L.skyBlend(body, mapData, side, level, record.map, live.camera ? live.camera.position : null)); continue; }
+            if (sky) { body.group.visible = true; L.unline(side); L.applyClip(body.scene, 0, 0, 0, false, clipSeen); blend = Math.min(blend, L.skyBlend(body, mapData, side, level, record.map, live.camera ? live.camera.position : null)); continue; }
             const overhead = L.overhead(mapData, side, live.camera ? live.camera.position : null);
             body.group.visible = !overhead;
             L.cutFor(cut, mapData, side, level, record.map);
@@ -2763,7 +2822,9 @@
             const lining = L.linings[side];
             if (lining && lining.mesh && side === "above") lining.mesh.visible = !overhead;
             if (side === "below") L.under(cut, body, record.map);
-            else L.rock(cut, mapData);
+            L.rock(cut, mapData);
+            const clip = L.clipRange(side, mapData, level);
+            L.applyClip(body.scene, clip[0], clip[1], clip[2], false, clipSeen);
             // Its sky is laid with its world a few frames after it is stood, so it is seen to each frame: the map
             // under shows none, the map over shows its own up through the openings only (L.sky). (Shown whole, the
             // upper map's sky covered the picture of a room under it, 2026-11-13.)

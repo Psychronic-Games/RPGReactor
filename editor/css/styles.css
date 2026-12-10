@@ -2825,6 +2825,31 @@
         .rr-number-stepper-auto:has(> .database-field-value) .rr-number-stepper-buttons button:hover {
             background: var(--color-accent-tint-25);
         }
+        /* Disabled number steppers, custom select shims, and gated section forms dim together so an unchecked card
+           (Grapple, Opening Gun) reads clearly as off instead of showing bright active-looking controls. */
+        .rr-number-stepper-auto:has(> input:disabled) {
+            background: var(--color-bg-menubar);
+            border-color: var(--color-border-input);
+            opacity: 0.55;
+            cursor: default;
+        }
+        .rr-number-stepper-auto:has(> input:disabled) > input,
+        .rr-number-stepper-auto:has(> input:disabled) .rr-number-stepper-buttons button {
+            background: var(--color-bg-menubar);
+            color: var(--color-text-muted);
+            border-color: var(--color-border-input);
+            cursor: default;
+        }
+        .rr-shim-wrapper:has(> select:disabled) > .rr-shim-trigger {
+            background: var(--color-bg-menubar) !important;
+            border-color: var(--color-border-input) !important;
+            color: var(--color-text-muted) !important;
+            opacity: 0.55;
+            cursor: default !important;
+        }
+        .rr-section-disabled .rr-controls-form > :not(.rr-controls-check) {
+            opacity: 0.55;
+        }
         .database-skill-invocation .db-form { row-gap: 8px; }
 
         /* Pickers drawn as fields (an animation, a sound) are <button>s; a button
@@ -2843,6 +2868,7 @@
         button.database-field-value:hover:not(:disabled) { border-color: var(--color-accent-bright); }
         button.database-field-value:disabled {
             background-color: var(--color-bg-menubar);
+            border-color: var(--color-border-input);
             color: var(--color-text-muted);
             cursor: default;
         }

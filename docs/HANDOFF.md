@@ -6,7 +6,7 @@ Changes belong in the editor changelog; behavior goes in the commit message and 
 
 ## Where things stand (2026-12-09)
 
-- **Development:** **0.99.8.4** open (2026-12-06; 0.99.8.3 released 2026-12-07 UTC). Runtime **20261209.3**, synced into all 18. This cycle: the Steam build review's three fixes (the Windows editor's Steam addon, the itch.io link, the Taiwan flag), custom openings and the Stargate Gun, falls and ladders through Above and Below, the Opening Gun card, pull requests 120 and 121 (battle effects load as a battle opens; the animation preview's square viewport), 17 editor bugs left from the 2026-11-06 audit, and the Forge tools pre-release audit plus all 11 decisions built (tests only, not seen in the editor). Main is ahead of GitHub, not pushed (owner, 2026-12-09).
+- **Development:** **0.99.8.4** open (2026-12-06; 0.99.8.3 released 2026-12-07 UTC). Runtime **20261209.10**, synced into all 18. This cycle: the Steam build review's three fixes, custom openings and the Stargate Gun, Above and Below, pull requests 120 and 121, the 2026-11-06 audit's last editor bugs, the Forge tools audit, a weak-hardware performance batch, and two itch.io reports. Main is ahead of GitHub, not pushed; the work since 652a57a8 is not committed.
 - **Steam:** release Thursday 21 January 2027, 10:00 PT. The first build review failed (2026-12-08); 0.99.8.4 carries the fixes and should be uploaded by mid-December ([OPEN-ITEMS](OPEN-ITEMS.md) A).
 - **CI:** green on main ([47726148556](https://github.com/Psychronic-Games/RPGReactor/actions/runs/47726148556), the commit 0.99.8.3 was cut from).
 - **Windows machines:** the Iris Xe laptop (i5-1145G7), the Demo only; the MSI, RTX 3060 Laptop and Intel UHD (i5-10500H), all bundled projects.
@@ -15,4 +15,12 @@ Changes belong in the editor changelog; behavior goes in the commit message and 
 - **Forge:** humans have the new head since 2026-11-29; Props **62**, clothing Preview 61. Next: [CHARACTER-ASSEMBLY.md](CHARACTER-ASSEMBLY.md) step 1.
 - **Pre-release audit:** commands, Database, battles, maps, saving, building and Forge tools done (saving's 8 decisions held by the owner; Forge's 11 decisions built, `docs/AUDIT-2026-12-09-FORGE.md`). Next: Online play (`docs/AUDIT-PLAN.md`).
 - **Faces:** the owner's separate session with another model; leave face code alone.
-- **Resume:** moving to the weak Windows laptop (Iris Xe) for performance optimizations (`docs/perf-round2/prop-batching.md`, [PERFORMANCE.md](PERFORMANCE.md), [OPEN-ITEMS.md](OPEN-ITEMS.md) E); open work is in [OPEN-ITEMS.md](OPEN-ITEMS.md) and [STATUS.md](STATUS.md#open-work).
+- **Resume:** [OPEN-ITEMS.md](OPEN-ITEMS.md) C1 (the owner's checks of runtime 20261209.10) and E1 (measuring the performance batch); then the Iris Xe performance work ([PERFORMANCE.md](PERFORMANCE.md)).
+
+## 2026-12-09: performance batch, neighbour rocks, two itch.io reports
+
+- **Performance batch:** made by the owner with another model (runtime 20261209.8), reviewed here, not rewritten. Its switches are on for every machine; measuring them is [OPEN-ITEMS](OPEN-ITEMS.md) E1. Its one bug found so far, a neighbouring map's rock batches drawn inside the map played, is fixed (20261209.9).
+- **itch.io:** replies to 121542650 and Opti_Prime were drafted in the session for the owner to post (OPEN-ITEMS A5). Opti_Prime's cause is not known; send their plugin list through the plugin check before guessing again.
+- **A plugin's own three.js** (`PluginManager.ownThree`): a plugin is wrapped only if its source names `THREE` and a three.js file. If another plugin turns up that the check misses, widen `LOADS_THREE`; don't make the global `THREE` return the plugin's copy, because about 118 `typeof THREE` checks in the runtime take any copy for the engine's.
+- **Probes (desktop harness):** `~/.cache/rr-tests/opti/` holds the probes used for this (sidecar lights and a placed model on MZ Map Set's Bar, a blank project, the message window, decoding Hendrix's keys). `nw-hidden.cjs` gained `RR_PRE=<script>` (run on the copy before the game starts) and takes an absolute `RR_PROJECT`.
+

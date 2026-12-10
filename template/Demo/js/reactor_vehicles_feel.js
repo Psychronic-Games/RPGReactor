@@ -773,8 +773,12 @@
                 advance(aboard ? player._rrDrive : null, null, null);
             }
             if (!cam.live) return placed;
-            // A catch-up tick's camera is never drawn from: the one laid over is the drawn tick's.
-            if (typeof SceneManager !== "undefined" && SceneManager && typeof SceneManager.isFinalUpdateOfFrame === "function"
+            // A catch-up tick's camera is never drawn from, unless FramePacing is active:
+            // FramePacing.beforeUpdate() snapshots `camera` right before the final update of a
+            // multi-update frame, so leaving the base camera un-laid on the preceding catch-up tick
+            // would interpolate between the base on-foot perspective and the vehicle view.
+            const pacingActive = typeof Graphics !== "undefined" && Graphics && Graphics.FramePacing && Graphics.FramePacing._active;
+            if (!pacingActive && typeof SceneManager !== "undefined" && SceneManager && typeof SceneManager.isFinalUpdateOfFrame === "function"
                 && !SceneManager.isFinalUpdateOfFrame()) return placed;
             lay(this, spriteset, player, aboard);
             return placed;

@@ -8,6 +8,7 @@ The working list for 0.99.8.4. [STATUS.md](STATUS.md#open-work) holds the standi
 2. **Store page:** public as Coming Soon by 7 January at the latest (owner, in Steamworks).
 3. **The live demo** (demo.rpgreactor.org) runs runtime 20261115.12. Deploy a current Demo before pointing anyone at it, and clear the test leftovers there (sleepers, chat, characters); keep the `E2E…` accounts (was 14).
 4. **The 0.99.8.3 itch devlog** is drafted (`docs/posts/itch-devlog-0.99.8.3.md`), waiting for the owner's yes.
+5. **Two itch.io reports (2026-12-09),** replies drafted for the owner to post: 121542650's invisible event text (fixed: a 0.99.0 blank project's flat window skin is replaced on open; why their new project says 0.99.0 is unknown, ask for Help › About) and Opti_Prime's missing floors and walls (ask for js/plugins.js and F12 errors; see B5).
 
 ## B. Bugs to fix
 
@@ -15,20 +16,24 @@ The working list for 0.99.8.4. [STATUS.md](STATUS.md#open-work) holds the standi
 2. **Database close and reopen froze both editor pages** once on the RTX 5070 (ANGLE OpenGL, 2026-10-29); not seen since, no fix (was 9).
 3. **Online characters:** at standard quality, clothing shows white patches (jeans waist, coat pockets); a cause and a fix were found in the 2026-11-10 audit, not yet confirmed by making a character. Sleeping players sink into the floor (was 14, 19).
 4. **NW.js smoke scripts** (was 17): five scripts still click in the main window while the Database has its own (switch to its window handle); a few lose inputs at the hidden display's low frame rate. Their pictures still go to `/tmp/rr-*`: small files, and the hand-run GUI workflow on GitHub collects them from there, so they stay.
-5. **Grazing roof contact** where a tilted verge board lies on a gable ramp (mostly the two-storey house at North Haven (21, 86)) and a chapel column (was 10).
+5. **Opti_Prime's MZ game without floors and walls** after Install Reactor Runtime (itch.io, 2026-12-09): not reproduced. A plugin's own three.js taking the engine's place was found and fixed on the way (MZ Map Set, Hendrix r149); whether that is their cause waits on their plugin list.
+6. **Flat lighting at darkness 0:** on a 2D map the lights add a glow over black and never show the floor under them; the lit look needs the lights in the multiply layer (found 2026-12-09, not changed).
+7. **A placed model on MZ Map Set's Bar** (2D map) was not drawn in the 2026-12-09 probe, with or without Hendrix; may be the probe's own prop record, not checked.
+8. **Grazing roof contact** where a tilted verge board lies on a gable ramp (mostly the two-storey house at North Haven (21, 86)) and a chapel column (was 10).
 
 ## C. Built, waiting for the owner to see it
 
 Each was checked by tests or on the hidden display only. None blocks anything; listed so they are not forgotten.
 
-1. **This cycle:** custom openings and the Stargate Gun, the glow and sparks especially (the hidden display draws the Reactor room white); jumping onto a ladder and the party climbing a body length apart; the endless fall through two maps; Opening Gun's size and glow in the Database (was 32); Forge tools audit fixes, all 11 decisions, and high-res (>192×192) 5-column 2D animation sheets ([AUDIT-2026-12-09-FORGE.md](AUDIT-2026-12-09-FORGE.md)).
-2. **Rigged models:** Jolt Eagle, Max Triton and Vay Drokan walking and running in a game; clothing on Carol and Vay walking, dashing and swimming, with wind on a map with foliage (was 30).
-3. **The online server fixes of 2026-11-15:** weapons on the 2D drill map, the motorcycle over a border, a created character in battle, the admin page's Ban and Delete buttons (was 27). From the owner's 2026-11-04 play: whether "Connecting…" still stays in the corner, the light outline round characters in the first Reactor room, and the in-game creator's speed (was 15).
-4. **0.99.6 presentation:** the Game Over picture and battle HUD art, the Battle Camera option, click-to-walk with the button held, a talking face in the message window (was 22). The audits of 2026-11-10 and 11-11 fixed over 440 findings covered by tests only ([AUDIT-2026-11-10.md](AUDIT-2026-11-10.md), [AUDIT-2026-11-11.md](AUDIT-2026-11-11.md)) (was 19, 20).
-5. **Graphics backends on Windows:** a playtest from the editor on OpenGL and on Vulkan, F2's rows, the Graphics Backend settings (was 26); a pop-out panel window and the folder browser on a Windows laptop (NW.js 0.120, was 28).
-6. **Battles and the camera:** how the Cinematic Cuts camera and slow motion feel (was 23); whether the party still looks choppy turning near the Reactor room's ladder, and the flickering shadow on the party's backs when riding (was 24 (k), (n)).
-7. **Talking animals** in the real Builder or a game (was 4); faces' expressions on the new head: smile crease, teeth, tears (was 3, face session).
-8. **Physical refresh:** a 180 Hz town walk, a vehicle ride and a sustained low-end check by eye (was 7).
+1. **Runtime 20261209.10:** fly the Shuttle across a border (the neighbouring map's rocks inside the map played, fixed in 20261209.9); MZ Map Set and Sang Hendrix - Lighting play as before with Hendrix on, its own three.js kept apart. Hendrix's flat shading is misplaced over a map made 3D (no 2D project meets it).
+2. **This cycle:** custom openings and the Stargate Gun, the glow and sparks especially (the hidden display draws the Reactor room white); jumping onto a ladder and the party climbing a body length apart; the endless fall through two maps; Opening Gun's size and glow in the Database (was 32); Forge tools audit fixes, all 11 decisions, and high-res (>192×192) 5-column 2D animation sheets ([AUDIT-2026-12-09-FORGE.md](AUDIT-2026-12-09-FORGE.md)).
+3. **Rigged models:** Jolt Eagle, Max Triton and Vay Drokan walking and running in a game; clothing on Carol and Vay walking, dashing and swimming, with wind on a map with foliage (was 30).
+4. **The online server fixes of 2026-11-15:** weapons on the 2D drill map, the motorcycle over a border, a created character in battle, the admin page's Ban and Delete buttons (was 27). From the owner's 2026-11-04 play: whether "Connecting…" still stays in the corner, the light outline round characters in the first Reactor room, and the in-game creator's speed (was 15).
+5. **0.99.6 presentation:** the Game Over picture and battle HUD art, the Battle Camera option, click-to-walk with the button held, a talking face in the message window (was 22). The audits of 2026-11-10 and 11-11 fixed over 440 findings covered by tests only ([AUDIT-2026-11-10.md](AUDIT-2026-11-10.md), [AUDIT-2026-11-11.md](AUDIT-2026-11-11.md)) (was 19, 20).
+6. **Graphics backends on Windows:** a playtest from the editor on OpenGL and on Vulkan, F2's rows, the Graphics Backend settings (was 26); a pop-out panel window and the folder browser on a Windows laptop (NW.js 0.120, was 28).
+7. **Battles and the camera:** how the Cinematic Cuts camera and slow motion feel (was 23); whether the party still looks choppy turning near the Reactor room's ladder, and the flickering shadow on the party's backs when riding (was 24 (k), (n)).
+8. **Talking animals** in the real Builder or a game (was 4); faces' expressions on the new head: smile crease, teeth, tears (was 3, face session).
+9. **Physical refresh:** a 180 Hz town walk, a vehicle ride and a sustained low-end check by eye (was 7).
 
 ## D. Unfinished features
 
@@ -42,10 +47,11 @@ Each was checked by tests or on the hidden display only. None blocks anything; l
 
 ## E. Performance, measured and not done
 
-1. **Weak GPUs** (Iris Xe goal: 60 fps; was 18): a machine's first session still runs on Direct3D 11; a processor far too slow reaches 13-15 fps in North Haven's square; cold arrivals give frames of 0.7-0.8 s; an Options choice for the target frame rate; shimmer on fine textures at low Auto levels.
-2. **Cold start** (was 26): a first start on Direct3D 11 compiles about 30 lit programs at 0.5-0.7 s each; a warm Direct3D start still builds 8 to 30; the first room takes 5 to 8 s to show on every backend.
-3. **Battle start** (was 23): the first two seconds stop for 0.4 to 0.8 s; Classic battles have no warm-up of skills and animations like map battles (`ReactorFight.Stage.warm`). Effekseer effects now load with the battle (pull request 120).
-4. **The party's seven models are 3.0 million triangles,** drawn every frame; stops of 30-59 ms while the camera turns at 600 fps in the Reactor room (was 24 (i), (l)).
+1. **The weak-hardware batch of 2026-12-09** (runtime 20261209.8, made with another model): every switch is on for every machine, and the desktop was not benchmarked with `--toggle` for `Reactor3D.LayeredPieces` and the rest; the 512 px texture cut, Forest Road and the Reactor room were not measured. The owner sees better frame rates on both machines.
+2. **Weak GPUs** (Iris Xe goal: 60 fps; was 18): a machine's first session still runs on Direct3D 11; a processor far too slow reaches 13-15 fps in North Haven's square; cold arrivals give frames of 0.7-0.8 s; an Options choice for the target frame rate; shimmer on fine textures at low Auto levels.
+3. **Cold start** (was 26): a first start on Direct3D 11 compiles about 30 lit programs at 0.5-0.7 s each; a warm Direct3D start still builds 8 to 30; the first room takes 5 to 8 s to show on every backend.
+4. **Battle start** (was 23): the first two seconds stop for 0.4 to 0.8 s; Classic battles have no warm-up of skills and animations like map battles (`ReactorFight.Stage.warm`). Effekseer effects now load with the battle (pull request 120).
+5. **The party's seven models are 3.0 million triangles,** drawn every frame; stops of 30-59 ms while the camera turns at 600 fps in the Reactor room (was 24 (i), (l)).
 
 ## F. Elsewhere or parked
 

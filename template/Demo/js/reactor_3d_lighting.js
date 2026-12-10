@@ -2297,6 +2297,7 @@ Reactor3D.sightBuilt = function(mapData, from, to, reach) {
     return false;
 };
 Reactor3D.MapScene.prototype.setCutLook = function(on) {
+    if (this._pieceGhostGroup) this._pieceGhostGroup.visible = on;
     for (const ghost of this._pieceGhosts || []) ghost.visible = on;
     this._cutLook = on;
     this._cutGhostsHidden = null;
@@ -2679,14 +2680,58 @@ Reactor3D.injectLevelCut = function(material, shader) {
     if (!levels || !material || !shader || shader.fragmentShader.indexOf("vRRWorldPos") < 0) return;
     const shared = levels.cutUniforms();
     for (const name of Object.keys(shared)) shader.uniforms[name] = shared[name];
+    // Stored directly on the material (not userData) so Material.clone()'s JSON copy cannot corrupt the Float32Array.
+    // `rrLvlClip` = (floor, top, mode): mode 0 off, 1 above body, -1 below body, 2 shared by both.
+    const clip = material.__rrLvlClip || (material.__rrLvlClip = { value: new Float32Array(3) });
+    shader.uniforms.rrLvlClip = clip;
     if (shader.fragmentShader.indexOf("uniform int rrLvlCount;") >= 0) return;
     this.injectWorldNormal(shader);
     const n = levels.CUTS;
-    shader.fragmentShader = "uniform vec4 rrLvlBox[" + n + "];\nuniform vec4 rrLvlBand[" + n + "];\nuniform int rrLvlCount;\nuniform vec2 rrLvlOver;\nuniform vec4 rrLvlRoom;\nuniform vec2 rrLvlRock;\n" + shader.fragmentShader.replace(
+    shader.fragmentShader = "uniform vec4 rrLvlBox[" + n + "];\nuniform vec4 rrLvlBand[" + n + "];\nuniform int rrLvlCount;\nuniform vec2 rrLvlOver;\nuniform vec4 rrLvlRoom;\nuniform vec2 rrLvlRock;\nuniform vec3 rrLvlClip;\n" + shader.fragmentShader.replace(
         "#include <map_fragment>",
         [
             // (A room played under a map: past its walls, up to its ceiling, is ground. Levels.rock.)
             "if (vRRWorldPos.y > rrLvlRock.x && vRRWorldPos.y < rrLvlRock.y && (vRRWorldPos.x < rrLvlRoom.x || vRRWorldPos.z < rrLvlRoom.y || vRRWorldPos.x > rrLvlRoom.z || vRRWorldPos.z > rrLvlRoom.w)) discard;",
+            // (A level body of a closed room: never pokes into the room outside openings, and past the floor or ceiling
+            // is seen only along sightlines that pass through an opening.)
+            "if (rrLvlClip.z != 0.0) {",
+            "\tbool rrLclipIn = (rrLvlClip.z > 1.5 && vRRWorldPos.y >= rrLvlClip.x && vRRWorldPos.y <= rrLvlClip.y) || (rrLvlClip.z > 0.5 && rrLvlClip.z < 1.5 && vRRWorldPos.y <= rrLvlClip.y) || (rrLvlClip.z < -0.5 && vRRWorldPos.y >= rrLvlClip.x);",
+            "\tif (rrLclipIn) {",
+            "\t\tbool rrLopen = false;",
+            "\t\tfor (int rrLi = 0; rrLi < " + n + "; rrLi++) {",
+            "\t\t\tif (rrLi >= rrLvlCount) break;",
+            "\t\t\tvec4 rrLb = rrLvlBox[rrLi];",
+            "\t\t\tif (vRRWorldPos.x > rrLb.x && vRRWorldPos.z > rrLb.y && vRRWorldPos.x < rrLb.z && vRRWorldPos.z < rrLb.w) { rrLopen = true; break; }",
+            "\t\t}",
+            "\t\tif (!rrLopen) discard;",
+            "\t}",
+            "\tif (rrLvlClip.z < -0.5 || rrLvlClip.z > 1.5) {",
+            "\t\tif (cameraPosition.y > rrLvlClip.x && vRRWorldPos.y < rrLvlClip.x) {",
+            "\t\t\tfloat rrWt = (rrLvlClip.x - cameraPosition.y) / (vRRWorldPos.y - cameraPosition.y);",
+            "\t\t\tvec2 rrWh = cameraPosition.xz + (vRRWorldPos.xz - cameraPosition.xz) * rrWt;",
+            "\t\t\tbool rrWok = false;",
+            "\t\t\tfor (int rrLi = 0; rrLi < " + n + "; rrLi++) {",
+            "\t\t\t\tif (rrLi >= rrLvlCount) break;",
+            "\t\t\t\tvec4 rrLb = rrLvlBox[rrLi];",
+            "\t\t\t\tif (rrWh.x > rrLb.x - 0.08 && rrWh.y > rrLb.y - 0.08 && rrWh.x < rrLb.z + 0.08 && rrWh.y < rrLb.w + 0.08) { rrWok = true; break; }",
+            "\t\t\t}",
+            "\t\t\tif (!rrWok) discard;",
+            "\t\t}",
+            "\t}",
+            "\tif (rrLvlClip.z > 0.5) {",
+            "\t\tif (cameraPosition.y < rrLvlClip.y && vRRWorldPos.y > rrLvlClip.y) {",
+            "\t\t\tfloat rrWt = (rrLvlClip.y - cameraPosition.y) / (vRRWorldPos.y - cameraPosition.y);",
+            "\t\t\tvec2 rrWh = cameraPosition.xz + (vRRWorldPos.xz - cameraPosition.xz) * rrWt;",
+            "\t\t\tbool rrWok = false;",
+            "\t\t\tfor (int rrLi = 0; rrLi < " + n + "; rrLi++) {",
+            "\t\t\t\tif (rrLi >= rrLvlCount) break;",
+            "\t\t\t\tvec4 rrLb = rrLvlBox[rrLi];",
+            "\t\t\t\tif (rrWh.x > rrLb.x - 0.08 && rrWh.y > rrLb.y - 0.08 && rrWh.x < rrLb.z + 0.08 && rrWh.y < rrLb.w + 0.08) { rrWok = true; break; }",
+            "\t\t\t}",
+            "\t\t\tif (!rrWok) discard;",
+            "\t\t}",
+            "\t}",
+            "}",
             "if (rrLvlCount > 0) {",
             "\tfor (int rrLi = 0; rrLi < " + n + "; rrLi++) {",
             "\t\tif (rrLi >= rrLvlCount) break;",
@@ -9525,10 +9570,13 @@ Reactor3D.LightVolume = {
     _scene: null,
     _generation: -1,
 
+    /** Skip unused flicker/pulse 3D texture fetches when the baked volume has no lights in those channels. */
+    SKIP_EMPTY_CHANNELS: true,
     uniforms() {
         const u = Reactor3D.lightUniforms();
         if (!u.rrVolumeOn) {
             u.rrVolumeOn = { value: 0 };
+            u.rrVolumeMask = { value: 3 };
             u.rrVolumeStatic = { value: null };
             u.rrVolumeFlicker = { value: null };
             u.rrVolumeOrigin = { value: new Float32Array(3) };
@@ -9570,7 +9618,7 @@ Reactor3D.LightVolume = {
         for (let k = 0; k < this.PULSE_SLOTS; k++) pulse.push("\t\t\t{ float rrPF = max(0.0, 1.0 - rrVP[" + k + "] / max(rrVolumePulseRadius[" + k + "], 0.001)); sum += rrVolumePulseColor[" + k + "] * rrPF * rrPF; }\n");
         return source
             .replace("uniform uint rrLightGridSpill;", "uniform uint rrLightGridSpill;\n"
-                + "uniform int rrVolumeOn;\nuniform highp sampler3D rrVolumeStatic;\nuniform highp sampler3D rrVolumeFlicker;\n"
+                + "uniform int rrVolumeOn;\nuniform int rrVolumeMask;\nuniform highp sampler3D rrVolumeStatic;\nuniform highp sampler3D rrVolumeFlicker;\n"
                 + "uniform vec3 rrVolumeOrigin;\nuniform vec3 rrVolumeInvSize;\nuniform float rrVolumeOffset;\n"
                 + "uniform vec3 rrVolumeFlickerColor[" + slots + "];\nuniform uint rrLightCached;\nuniform uint rrLightAll;\n"
                 + "uniform highp sampler3D rrVolumePulse;\nuniform vec3 rrVolumePulseColor[" + this.PULSE_SLOTS + "];\nuniform float rrVolumePulseRadius[" + this.PULSE_SLOTS + "];\n"
@@ -9590,14 +9638,20 @@ Reactor3D.LightVolume = {
                 + "\tvec3 rrVNn = rrVL > 0.0 ? rrVN / rrVL : vec3(0.0);\n"
                 + "\tif (dot(rrVNn, cameraPosition - p) < 0.0) rrVNn = -rrVNn;\n"
                 + "\tvec3 rrVP0 = p + rrVNn * rrVolumeOffset;\n"
+                + "\tbool rrInVol = false;\n"
                 + "\tif (rrVolumeOn != 0) {\n"
                 + "\t\tvec3 rrQ = (rrVP0 - rrVolumeOrigin) * rrVolumeInvSize;\n"
                 + "\t\tif (all(greaterThanEqual(rrQ, vec3(0.0))) && all(lessThanEqual(rrQ, vec3(1.0)))) {\n"
+                + "\t\t\trrInVol = true;\n"
                 + "\t\t\tsum += texture(rrVolumeStatic, rrQ).rgb;\n"
-                + "\t\t\tvec4 rrVF = texture(rrVolumeFlicker, rrQ);\n"
-                + "\t\t\tsum += " + flick.join(" + ") + ";\n"
-                + "\t\t\tvec4 rrVP = texture(rrVolumePulse, rrQ);\n"
+                + "\t\t\tif ((rrVolumeMask & 1) != 0) {\n"
+                + "\t\t\t\tvec4 rrVF = texture(rrVolumeFlicker, rrQ);\n"
+                + "\t\t\t\tsum += " + flick.join(" + ") + ";\n"
+                + "\t\t\t}\n"
+                + "\t\t\tif ((rrVolumeMask & 2) != 0) {\n"
+                + "\t\t\t\tvec4 rrVP = texture(rrVolumePulse, rrQ);\n"
                 + pulse.join("")
+                + "\t\t\t}\n"
                 + "\t\t\tif (grid) mask &= ~rrLightCached; else { grid = true; mask = rrLightAll & ~rrLightCached; }\n"
                 + "\t\t}\n"
                 + "\t}\n"
@@ -9605,20 +9659,17 @@ Reactor3D.LightVolume = {
                 // larger than it (the far banks of a lake), over or under it, or with the volume set aside.
                 // The volume's share (as its bake faded it toward its edge) and this one make one light.
                 + "\tif (rrWaterFarEdge > 0.0) {\n"
-                + "\t\tfloat rrWB = 0.0;\n"
-                + "\t\tif (rrVolumeOn != 0) {\n"
-                + "\t\t\tvec3 rrWQ = (rrVP0 - rrVolumeOrigin) * rrVolumeInvSize;\n"
-                + "\t\t\tif (all(greaterThanEqual(rrWQ, vec3(0.0))) && all(lessThanEqual(rrWQ, vec3(1.0))))\n"
-                + "\t\t\t\trrWB = clamp(1.0 + min(min(rrVP0.x - rrWaterFarBox.x, rrWaterFarBox.z - rrVP0.x), min(rrVP0.z - rrWaterFarBox.y, rrWaterFarBox.w - rrVP0.z)) / rrWaterFarEdge, 0.0, 1.0);\n"
-                + "\t\t}\n"
-                + "\t\tvec2 rrWU = rrVP0.xz * rrWaterFarMap.xy;\n"
+                + "\t\tfloat rrWB = rrInVol ? clamp(1.0 + min(min(rrVP0.x - rrWaterFarBox.x, rrWaterFarBox.z - rrVP0.x), min(rrVP0.z - rrWaterFarBox.y, rrWaterFarBox.w - rrVP0.z)) / rrWaterFarEdge, 0.0, 1.0) : 0.0;\n"
+                + "\t\tif (rrWB < 1.0 || rrWaterSheen > 0.0) {\n"
+                + "\t\t\tvec2 rrWU = rrVP0.xz * rrWaterFarMap.xy;\n"
                 // The picture is read wherever water glows on the map, the volume's box included: all of the water's
                 // light at the point is kept for the sheen, and the share the volume does not hold joins the sum.
-                + "\t\tif (all(greaterThanEqual(rrWU, vec2(0.0))) && all(lessThanEqual(rrWU, vec2(1.0)))) {\n"
-                + "\t\t\tvec4 rrWL = textureLod(rrWaterFar, rrWU, 0.0);\n"
-                + "\t\t\tfloat rrWY = rrVP0.y - rrWL.a;\n"
-                + "\t\t\trrWaterShone = rrWL.rgb * pow(max(0.0, 1.0 - (rrWY >= 0.0 ? rrWY / rrWaterFarMap.z : -rrWY / rrWaterFarMap.w)), 1.5);\n"
-                + "\t\t\tsum += rrWaterShone * (1.0 - rrWB);\n"
+                + "\t\t\tif (all(greaterThanEqual(rrWU, vec2(0.0))) && all(lessThanEqual(rrWU, vec2(1.0)))) {\n"
+                + "\t\t\t\tvec4 rrWL = textureLod(rrWaterFar, rrWU, 0.0);\n"
+                + "\t\t\t\tfloat rrWY = rrVP0.y - rrWL.a;\n"
+                + "\t\t\t\trrWaterShone = rrWL.rgb * pow(max(0.0, 1.0 - (rrWY >= 0.0 ? rrWY / rrWaterFarMap.z : -rrWY / rrWaterFarMap.w)), 1.5);\n"
+                + "\t\t\t\tsum += rrWaterShone * (1.0 - rrWB);\n"
+                + "\t\t\t}\n"
                 + "\t\t}\n"
                 + "\t}\n"
                 // The moving lights, baked this frame into slices laid side by side:
@@ -10482,6 +10533,7 @@ Reactor3D.LightVolume = {
         u.rrVolumePulse.value = front.pulse ? front.pulse.texture : null;
         u.rrLightCached.value = cached >>> 0;
         u.rrLightAll.value = (count >= 32 ? 0xffffffff : (1 << count) - 1) >>> 0;
+        if (u.rrVolumeMask) u.rrVolumeMask.value = this.SKIP_EMPTY_CHANNELS ? ((front.want.flickers && front.want.flickers.length ? 1 : 0) | (pulses.length ? 2 : 0)) : 3;
         u.rrVolumeOn.value = 1;
     }
 };

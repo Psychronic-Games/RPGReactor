@@ -3164,6 +3164,9 @@ Game_Player.prototype.leaveByLevel = function() {
     this._levelArrival = { side: exit.side, alt: alt + exit.rise, vz: Number(this._reactorVz) || 0,
         peak: Number.isFinite(this._reactorPeak) ? this._reactorPeak + exit.rise : undefined,
         rise: exit.rise, realX, realY, riding, whole: whole && N.begin(exit, fromMapId) };
+    // Preserve an in-progress horizontal step's target tile across seamless level crossings so falling at terminal
+    // speed does not snap a player steering toward a ladder back to the tile they left.
+    if (this._levelArrival.whole && this.isMoving()) { this._levelArrival.tx = this.x; this._levelArrival.ty = this.y; }
     if (drive && !this._levelArrival.whole) { delete drive.crossV; delete drive.crossYaw; delete drive.crossSteer; delete drive.crossFall; }
     return true;
 };
@@ -3369,14 +3372,16 @@ Game_Player.prototype.fireOpeningGun = function(key) {
 Game_Player.prototype.arriveThroughLevel = function(level) {
     const cross = Reactor3D.Neighbors.crossing, ox = cross.offset.x, oy = cross.offset.z;
     const realX = level.realX - ox, realY = level.realY - oy;
-    this.setPosition(this._newX, this._newY);
+    const tx = Number.isFinite(level.tx) && $dataMap ? Math.max(0, Math.min($dataMap.width - 1, level.tx - ox)) : this._newX;
+    const ty = Number.isFinite(level.ty) && $dataMap ? Math.max(0, Math.min($dataMap.height - 1, level.ty - oy)) : this._newY;
+    this.setPosition(tx, ty);
     this._realX = realX; this._realY = realY;
     this.center(realX, realY);
     this.makeEncounterCount();
     // A follower still beside the opening comes through it, not through the floor between the two maps: it is
     // stood over the opening's nearest tile, at the height it had.
     const back = level.side === "below" ? "above" : "below", mine = Reactor3D.levelsOf($dataMap)[back];
-    const x = this._newX, y = this._newY;
+    const x = tx, y = ty;
     const opening = mine && mine.openings ? mine.openings.find(o => x >= o.x && x < o.x + o.w && y >= o.y && y < o.y + o.h) : null;
     this._followers.rrShift(-ox, -oy, level.rise, opening || null);
 };

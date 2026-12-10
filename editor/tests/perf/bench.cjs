@@ -138,7 +138,7 @@ async function runMap(map, angle) {
     const profile = path.join(CACHE, "profiles", "bench" + Date.now());
     fs.mkdirSync(profile, { recursive: true });
     fs.rmSync(path.join(COPY, "save"), { recursive: true, force: true });
-    const args = [`--user-data-dir=${profile}`, `--remote-debugging-port=${PORT}`, "--mute-audio", ...(angle ? [`--use-angle=${angle}`] : []),
+    const args = [`--user-data-dir=${profile}`, `--remote-debugging-port=${PORT}`, "--mute-audio", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", ...(angle ? [`--use-angle=${angle}`] : []),
         ...(flag("capped") ? [] : ["--disable-gpu-vsync", "--disable-frame-rate-limit"]), ".", "test"];
     const child = spawn(NW, args, { cwd: COPY, stdio: "ignore", detached: true });
     child.unref();

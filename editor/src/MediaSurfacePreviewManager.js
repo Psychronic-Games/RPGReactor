@@ -295,7 +295,8 @@ class MediaSurfacePreviewManager {
     }
 
     _syncPreviewPlayback() {
-        this._previewActivityPaused = window.RRDetachedWindow?.previewActive?.() === false;
+        this._previewActivityPaused = window.RRDetachedWindow?.previewActive?.() === false
+            || !!window.reactor?.playtestManager?.ownsGpu?.();
         for (const owners of [this.pixiOwners, this.threeOwners, this.domOwners]) {
             for (const owner of owners.values()) {
                 if (owner.source && 'autoPlay' in owner.source) owner.source.autoPlay = !this._previewActivityPaused;

@@ -560,6 +560,110 @@
     //-------------------------------------------------------------------------
     // The scene: a group of leaves, swung each frame of the game
 
+    /**
+     * Batch shut door leaves (`angle === 0`) per material into one merged mesh in `_doorGroup`, keeping
+     * individual closed leaves inside a hidden group and popping a door out only while it is swinging/open.
+     */
+    R.DoorBatch = {
+        enabled: true,
+        rebuild(mapScene) {
+            if (!mapScene || !mapScene._doorGroup || !mapScene._doors || typeof THREE === "undefined") return;
+            const group = mapScene._doorGroup;
+            if (mapScene._doorBatchMeshes) {
+                for (const m of mapScene._doorBatchMeshes) {
+                    if (m.parent) m.parent.remove(m);
+                    if (R.Shadows && R.Shadows._static) R.Shadows._static.delete(m);
+                    m.geometry.dispose();
+                }
+                mapScene._doorBatchMeshes = null;
+            }
+            if (!this.enabled) {
+                if (mapScene._doorRestingGroup) {
+                    for (const door of mapScene._doors) for (const leaf of door.leaves) {
+                        if (leaf.mesh.parent !== group) group.add(leaf.mesh);
+                        leaf.mesh.visible = true;
+                    }
+                    if (mapScene._doorRestingGroup.parent) mapScene._doorRestingGroup.parent.remove(mapScene._doorRestingGroup);
+                    mapScene._doorRestingGroup = null;
+                }
+                return;
+            }
+            let resting = mapScene._doorRestingGroup;
+            if (!resting || resting.parent !== group) {
+                resting = mapScene._doorRestingGroup = new THREE.Group();
+                resting.name = "doors-resting";
+                resting.visible = false;
+                resting.matrixAutoUpdate = false;
+                resting.updateMatrix();
+                group.add(resting);
+                resting.updateWorldMatrix(true, false);
+            }
+            const byMat = new Map();
+            for (const door of mapScene._doors) {
+                const shut = Math.abs(door.angle) < 1e-4;
+                for (const leaf of door.leaves) {
+                    const mesh = leaf.mesh;
+                    if (!shut) {
+                        if (mesh.parent !== group) group.add(mesh);
+                        mesh.visible = true;
+                        continue;
+                    }
+                    let list = byMat.get(mesh.material);
+                    if (!list) byMat.set(mesh.material, list = []);
+                    list.push(mesh);
+                }
+            }
+            const batches = [];
+            const v = new THREE.Vector3(), n = new THREE.Vector3(), nm = new THREE.Matrix3();
+            for (const [material, list] of byMat) {
+                if (list.length < 2) {
+                    for (const m of list) {
+                        if (m.parent !== group) group.add(m);
+                        m.visible = true;
+                    }
+                    continue;
+                }
+                let verts = 0;
+                for (const m of list) verts += m.geometry.attributes.position.count;
+                const pos = new Float32Array(verts * 3), nrm = new Float32Array(verts * 3), uv = new Float32Array(verts * 2), col = new Float32Array(verts * 3);
+                let vo = 0;
+                for (const m of list) {
+                    m.updateMatrix();
+                    nm.getNormalMatrix(m.matrix);
+                    const g = m.geometry, gp = g.attributes.position.array, gn = g.attributes.normal.array, gu = g.attributes.uv.array, gc = g.attributes.color.array;
+                    const count = g.attributes.position.count;
+                    for (let i = 0; i < count; i++) {
+                        const i3 = i * 3, i2 = i * 2, o3 = (vo + i) * 3, o2 = (vo + i) * 2;
+                        v.set(gp[i3], gp[i3 + 1], gp[i3 + 2]).applyMatrix4(m.matrix);
+                        pos[o3] = v.x; pos[o3 + 1] = v.y; pos[o3 + 2] = v.z;
+                        n.set(gn[i3], gn[i3 + 1], gn[i3 + 2]).applyMatrix3(nm).normalize();
+                        nrm[o3] = n.x; nrm[o3 + 1] = n.y; nrm[o3 + 2] = n.z;
+                        uv[o2] = gu[i2]; uv[o2 + 1] = gu[i2 + 1];
+                        col[o3] = gc[i3]; col[o3 + 1] = gc[i3 + 1]; col[o3 + 2] = gc[i3 + 2];
+                    }
+                    vo += count;
+                    m.visible = false;
+                    if (m.parent !== resting) resting.add(m);
+                }
+                const geo = new THREE.BufferGeometry();
+                geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+                geo.setAttribute("normal", new THREE.BufferAttribute(nrm, 3));
+                geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+                geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
+                geo.computeBoundingSphere();
+                const batchMesh = new THREE.Mesh(geo, material);
+                batchMesh.name = "door-batch";
+                batchMesh.matrixAutoUpdate = false;
+                batchMesh.updateMatrix();
+                batchMesh.raycast = function() {};
+                group.add(batchMesh);
+                batchMesh.updateWorldMatrix(true, false);
+                batches.push(batchMesh);
+            }
+            mapScene._doorBatchMeshes = batches;
+        }
+    };
+
     R.MapScene.prototype.addDoors = function(mapData, load) {
         this.removeDoors();
         const doors = R.piecesOf(mapData).filter(piece => piece.kind === "door");
@@ -597,9 +701,10 @@
                 leaves.push({ mesh, yaw, mirror: !!leaf.mirror, hinge: [wx, wz], along: [U2[0] * along, U2[1] * along], length: leaf.length });
             }
             const middle = R.doorPoint(piece, (piece.width || 1) / 2, 0.5);
-            this._doors.push({ piece, leaves, x: middle[0], z: middle[1], base, angle: 0 });
+            this._doors.push({ piece, leaves, x: middle[0], z: middle[1], base, angle: 0, _scene: this });
         }
         this._syncDoorStates(mapData, doors);
+        R.DoorBatch.rebuild(this);
     };
 
     // The states last given to a map's doors and the game they were given in, for as long as that map's data lives.
@@ -642,11 +747,14 @@
         const group = this._doorGroup;
         if (group) {
             if (group.parent) group.parent.remove(group);
-            for (const mesh of group.children) mesh.geometry.dispose();
+            group.traverse(o => { if (o.isMesh && o.geometry) o.geometry.dispose(); });
         }
         this._doorGroup = null;
+        this._doorRestingGroup = null;
+        this._doorBatchMeshes = null;
         this._doors = [];
         if (R._doorScene === this) { R._doorScene = null; }
+        if (R.DoorRest) R.DoorRest._dirty++;
     };
 
     /** The angle (degrees) a door stands open at swing `t` (0 shut, 1 open), eased. */
@@ -659,11 +767,14 @@
     const swingTo = (door, t, dir) => {
         const angle = angleAt(t) * Math.PI / 180 * (dir || -1);
         if (Math.abs(angle - door.angle) < 1e-4) return;
+        const wasShut = Math.abs(door.angle) < 1e-4;
+        const nowShut = Math.abs(angle) < 1e-4;
         door.angle = angle;
         for (const leaf of door.leaves) {
             leaf.mesh.rotation.y = leaf.yaw + (leaf.mirror ? angle : -angle);
             leaf.mesh.updateMatrix();
         }
+        if (wasShut !== nowShut && door._scene) R.DoorBatch.rebuild(door._scene);
     };
 
     /** How wide a character stands for a swinging leaf to miss (tiles). */
@@ -818,6 +929,7 @@
         state.open = open;
         state.idle = 0;
         state.by = by || null;
+        if (R.DoorRest) R.DoorRest._dirty++;
         if (open) { playDoorSound(door, "open"); if (feed()) ReactorEvents.emit("doorOpened", notice(door, by)); }
     };
 
@@ -880,6 +992,12 @@
      */
     R.DoorRest = {
         enabled: true,
+        STATIONARY_SKIP: true,
+        _dirty: 0,
+        _allRest: false,
+        _lastDirty: -1,
+        _lastSig: null,
+        _lastCount: 0,
         /** The walkers' places this frame, read once: [x, z] per walker, NaN for none. */
         _at: new Float64Array(64),
         _count: 0,
@@ -924,6 +1042,17 @@
         // The farthest any walker can be noticed from this frame (below: 1.2 tiles beyond the door plus the
         // swing at their pace): a shut door at rest with nobody within that of it has nothing to do this frame.
         const walkers = characters || NO_WALKERS;
+        if (R.DoorRest.enabled && R.DoorRest.STATIONARY_SKIP && R.DoorRest._allRest && R.DoorRest._lastDirty === R.DoorRest._dirty
+            && R.DoorRest._lastScene === this && R.DoorRest._lastCount === walkers.length) {
+            const sig = R.DoorRest._lastSig;
+            let same = !!sig;
+            for (let i = 0; same && i < walkers.length; i++) {
+                const c = walkers[i], k = i * 3;
+                if (!c) { if (sig[k] === sig[k]) same = false; }
+                else if (sig[k] !== c._realX || sig[k + 1] !== c._realY || sig[k + 2] !== (c._direction || 0)) same = false;
+            }
+            if (same) return;
+        }
         if (R.DoorRest.enabled) R.DoorRest.gather(walkers);
         let noticeFrom = 0;
         for (let i = 0; i < walkers.length; i++) {
@@ -933,6 +1062,7 @@
             const reach = 1.2 + pace * R.DOOR_SWING_FRAMES * 1.3;
             if (reach > noticeFrom) noticeFrom = reach;
         }
+        let allRest = true;
         for (const door of this._doors) {
             const state = states.get(door.piece.id);
             if (!state) continue;
@@ -943,6 +1073,7 @@
                 state.wait = false;
                 continue;
             }
+            allRest = false;
             // Someone walking up to an automatic door (or the player turned to it), or standing in it: it opens for
             // them and stays open while anyone is in the doorway. Someone merely standing beside it does not hold it.
             // A walker is noticed early enough that the leaf is clear of their way before they reach it:
@@ -986,6 +1117,19 @@
             state.wait = state.open && state.t === 0 && clear < 20 && !inside;
             swingTo(door, state.t, state.dir);
             if (before > 0 && state.t === 0) { playDoorSound(door, "close"); if (feed()) ReactorEvents.emit("doorClosed", notice(door, state.by)); }
+        }
+        R.DoorRest._allRest = allRest;
+        if (allRest && R.DoorRest.STATIONARY_SKIP) {
+            R.DoorRest._lastDirty = R.DoorRest._dirty;
+            R.DoorRest._lastScene = this;
+            R.DoorRest._lastCount = walkers.length;
+            let sig = R.DoorRest._lastSig;
+            if (!sig || sig.length < walkers.length * 3) sig = R.DoorRest._lastSig = new Float64Array(Math.max(64, walkers.length * 6));
+            for (let i = 0; i < walkers.length; i++) {
+                const c = walkers[i], k = i * 3;
+                if (!c) { sig[k] = NaN; sig[k + 1] = NaN; sig[k + 2] = NaN; }
+                else { sig[k] = c._realX; sig[k + 1] = c._realY; sig[k + 2] = c._direction || 0; }
+            }
         }
     };
 

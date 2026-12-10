@@ -2963,6 +2963,7 @@ class DatabaseEditorUI {
                     }
                     // A folded card shows nothing: the walk waits for it to open.
                     if (canvas.closest('.database-section.is-collapsed')) return;
+                    if (document.hidden || window.reactor?.playtestManager?.ownsGpu?.()) return;
                     animate();
                 }, 125);
                 animate();

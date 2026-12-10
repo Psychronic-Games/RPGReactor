@@ -1647,7 +1647,13 @@
         }
 
         _syncClock() {
-            const wanted = !!this.panel && !document.hidden && this._drifts();
+            const playtest = !!root.reactor?.playtestManager?.ownsGpu?.();
+            const wanted = !!this.panel && !document.hidden && !playtest && this._drifts();
+            if (!this._playtestClockBound && typeof root.addEventListener === 'function') {
+                this._playtestClockBound = true;
+                this._onPlaytestClock = () => this._syncClock();
+                root.addEventListener('rr-playtest-state', this._onPlaytestClock);
+            }
             if (wanted && this._frame === null) {
                 this._clockBase = performance.now() - this.clock * 1000;
                 this._frame = requestAnimationFrame(this._tick);
@@ -1666,7 +1672,7 @@
         /** One frame of the preview. Whether a layer still scrolls is asked by _syncClock when something changes, not here. */
         _onFrame(now) {
             this._frame = null;
-            if (!this.panel || document.hidden) return;
+            if (!this.panel || document.hidden || root.reactor?.playtestManager?.ownsGpu?.()) return;
             this.clock = (now - this._clockBase) / 1000;
             if (this._screen.length) this._placeScreen();
             else this.tilemap()?.requestRender?.();

@@ -125,10 +125,12 @@
         const soundButtons = Array.from(section.querySelectorAll('.rr-grapple-sound'));
         const show = () => {
             const spec = read(target()), shown = spec || DEFAULTS;
+            section.classList.toggle('rr-section-disabled', !spec);
             for (const button of soundButtons) {
                 const one = spec && spec.sounds && spec.sounds[button.dataset.sound];
                 button.textContent = one ? one.name : tt('(None)');
                 button.disabled = !spec;
+                button.title = !spec ? tt('Enable Grapple above to choose a sound') : '';
             }
             on.checked = !!spec;
             for (const input of inputs) { input.value = String(shown[input.dataset.grapple]); input.disabled = !spec; }
@@ -148,7 +150,8 @@
         for (const input of inputs) input.addEventListener('change', () => save({ [input.dataset.grapple]: input.value }));
         // A sound: the project's sound effects to pick from (None clears it).
         for (const button of soundButtons) button.addEventListener('click', () => {
-            const project = root.reactor && root.reactor.projectController && root.reactor.projectController.currentProject;
+            const pc = root.reactor && root.reactor.projectController;
+            const project = pc && (pc.getCurrentProject ? pc.getCurrentProject() : pc.currentProject);
             if (!project || !project.path || !root.RRAudioPickerModal || !root.RRAssetFiles) return;
             const path = require('path'), fs = require('fs'), folder = path.join(project.path, 'audio', 'se');
             const key = button.dataset.sound, spec = read(target()), current = (spec && spec.sounds && spec.sounds[key]) || {};
@@ -158,7 +161,7 @@
                 files: fs.existsSync(folder) ? root.RRAssetFiles.listUnique(folder, root.RRAssetFiles.AUDIO_EXTENSIONS) : [],
                 selected: current.name || '',
                 levels: { volume: current.volume !== undefined ? current.volume : 90, pitch: current.pitch !== undefined ? current.pitch : 100, pan: current.pan !== undefined ? current.pan : 0 },
-                zIndex: 10010,
+                zIndex: 21000,
                 onOk: result => {
                     const picked = result && result.name ? { name: result.name, volume: result.volume, pitch: result.pitch, pan: result.pan } : null;
                     const all = Object.assign({}, (read(target()) || {}).sounds || {});

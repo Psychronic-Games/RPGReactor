@@ -44,15 +44,27 @@
     let previewForeground = true;
     const previewListeners = new Set();
 
+    let previewPlaytest = false;
+
     function activatePreview(owner, foreground = true) {
-        if (previewWindow === owner && previewForeground === foreground) return;
+        const playtest = !!root.reactor?.playtestManager?.ownsGpu?.();
+        if (previewWindow === owner && previewForeground === foreground && previewPlaytest === playtest) return;
         previewWindow = owner;
         previewForeground = foreground;
+        previewPlaytest = playtest;
+        for (const listener of previewListeners) listener();
+    }
+
+    function syncPlaytest() {
+        const playtest = !!root.reactor?.playtestManager?.ownsGpu?.();
+        if (previewPlaytest === playtest) return;
+        previewPlaytest = playtest;
         for (const listener of previewListeners) listener();
     }
 
     function previewActive(element = null) {
         if (!previewForeground) return false;
+        if (root.reactor?.playtestManager?.ownsGpu?.()) return false;
         const active = previewWindow?.isOpen() ? previewWindow : null;
         const owner = element ? windows.find(win => win.isOpen() && win.owns(element)) || null : null;
         return active === owner;
@@ -906,6 +918,7 @@
         lastWorked,
         previewActive,
         onPreviewActivity,
+        syncPlaytest,
         refreshDock
     };
     root.RRDetachedWindow = RRDetachedWindow;

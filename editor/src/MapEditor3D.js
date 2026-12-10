@@ -6397,16 +6397,19 @@ class MapEditor3D {
     }
 
     syncPreviewActivity() {
-        const paused = typeof window !== 'undefined' && window.RRDetachedWindow?.previewActive?.() === false;
-        if (paused === this._previewPaused) return;
-        this._previewPaused = paused;
-        clearTimeout(this._previewParkTimer);
-        this._previewParkTimer = null;
-        if (paused && MapEditor3D.PARK_AFTER_MS > 0 && MapEditor3D.playtestRunning()) {
+        const paused = (typeof window !== 'undefined' && window.RRDetachedWindow?.previewActive?.() === false)
+            || MapEditor3D.playtestRunning();
+        if (paused && MapEditor3D.PARK_AFTER_MS > 0 && MapEditor3D.playtestRunning() && !this._parked && !this._previewParkTimer) {
             this._previewParkTimer = setTimeout(() => {
                 this._previewParkTimer = null;
-                if (this.enabled && this._previewPaused && MapEditor3D.playtestRunning()) this.park();
+                if (this.enabled && (this._previewPaused || MapEditor3D.playtestRunning()) && MapEditor3D.playtestRunning()) this.park();
             }, MapEditor3D.PARK_AFTER_MS);
+        }
+        if (paused === this._previewPaused) return;
+        this._previewPaused = paused;
+        if (!paused) {
+            clearTimeout(this._previewParkTimer);
+            this._previewParkTimer = null;
         }
         for (const play of this.effectPlays || []) {
             play.layer?.setWorkspaceActive?.(!paused);
@@ -6473,6 +6476,7 @@ class MapEditor3D {
             this.renderer.setRenderTarget(null);
             this.renderer.clear(true, true, true);
             this._sharedPixiRenderer?.resetState?.();
+            this._sharedPixiRenderer?.textureGC?.run?.();
         } catch (error) { console.error('Could not clear the parked 3D view:', error); }
         return true;
     }

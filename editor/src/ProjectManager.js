@@ -916,6 +916,53 @@ class ProjectManager {
         this.writePng(filePath, width, height, () => rgba);
     }
 
+    /**
+     * A blank project made by 0.99.0 has a window skin of one flat dark colour (32, 32, 40), text
+     * colours included: its messages draw dark on dark in the game, and its Show Text lines in the
+     * event list show only when selected (itch.io, 2026-12-09). Such a file is replaced with the
+     * starter skin; any other Window.png, the author's own, is left as it is.
+     */
+    repairStarterWindowSkin(projectPath) {
+        if (typeof window !== 'undefined' && window.RPGReactorHost?.mode === 'web') return { ok: true, repaired: false };
+        try {
+            const file = this.path.join(projectPath, 'img', 'system', 'Window.png');
+            if (!this.fs.existsSync(file) || this.fs.statSync(file).size > 4096) return { ok: true, repaired: false };
+            const bytes = this.fs.readFileSync(file);
+            if (!ProjectManager.isFlatPng(bytes, 192, 192, [32, 32, 40, 255])) return { ok: true, repaired: false };
+            this.writeStarterWindowSkin(file);
+            return { ok: true, repaired: true };
+        } catch (error) {
+            return { ok: false, repaired: false, error: error.message || String(error) };
+        }
+    }
+
+    /** Whether `bytes` is a width x height 8-bit RGBA PNG, not interlaced, every pixel `rgba`. */
+    static isFlatPng(bytes, width, height, rgba) {
+        if (!bytes || bytes.length < 33 || bytes.readUInt32BE(0) !== 0x89504e47) return false;
+        if (bytes.toString('ascii', 12, 16) !== 'IHDR' || bytes.readUInt32BE(16) !== width || bytes.readUInt32BE(20) !== height
+            || bytes[24] !== 8 || bytes[25] !== 6 || bytes[28] !== 0) return false;
+        const parts = [];
+        for (let at = 8; at + 8 <= bytes.length;) {
+            const length = bytes.readUInt32BE(at), type = bytes.toString('ascii', at + 4, at + 8);
+            if (type === 'IDAT') parts.push(bytes.subarray(at + 8, at + 8 + length));
+            if (type === 'IEND') break;
+            at += 12 + length;
+        }
+        let pixels;
+        try { pixels = require('zlib').inflateSync(require('buffer').Buffer.concat(parts)); } catch (error) { return false; }
+        const rowSize = width * 4 + 1;
+        if (pixels.length !== rowSize * height) return false;
+        for (let y = 0; y < height; y++) {
+            // Filter 0 only: what writePng writes. With a filter the bytes are not the pixels.
+            if (pixels[y * rowSize] !== 0) return false;
+            for (let x = 0; x < width; x++) {
+                const at = y * rowSize + 1 + x * 4;
+                if (pixels[at] !== rgba[0] || pixels[at + 1] !== rgba[1] || pixels[at + 2] !== rgba[2] || pixels[at + 3] !== rgba[3]) return false;
+            }
+        }
+        return true;
+    }
+
     /** A PNG whose pixel at (x, y) is what `pixel` answers: [red, green, blue, alpha]. */
     writePng(filePath, width, height, pixel) {
         const zlib = require('zlib');
@@ -1467,6 +1514,10 @@ class ProjectManager {
             } else {
                 projectData.maps = [];
             }
+
+            const skin = this.repairStarterWindowSkin(projectPath);
+            if (skin.repaired) console.log('Replaced the flat window skin of a 0.99.0 blank project with the starter skin.');
+            else if (!skin.ok) console.warn('Could not check the window skin:', skin.error);
 
             return projectData;
         } catch (error) {

@@ -5805,12 +5805,116 @@ PluginManager.loadScript = function(filename) {
     const url = this.makeUrl(filename);
     const script = document.createElement("script");
     script.type = "text/javascript";
-    script.src = url;
+    script.src = this.ownThree.scriptUrl(url) || url;
     script.async = false;
     script.defer = true;
     script.onerror = this.onError.bind(this);
     script._url = url;
     document.body.appendChild(script);
+};
+
+/**
+ * A plugin that brings its own three.js, and the engine's, side by side.
+ *
+ * An MZ plugin may load a three.js of its own into the global THREE: Sang Hendrix's 3D Light and Shadow loads
+ * r149 from js/libs/three.min.js. The engine's 3D needs its own r187, and where the plugin's copy came first the
+ * engine took it for its own and drew with it: a placed model threw "initRenderTarget is not a function" every
+ * frame and the map stayed black (Opti_Prime on itch.io, 2026-12-09). Neither runs on the other's release, so
+ * each has its own: the global THREE is only ever the engine's, and a plugin that loads a three.js runs inside a
+ * scope where THREE, and window.THREE, are the copy it loaded (the engine's until it has loaded one).
+ *
+ * Such a plugin is found by its source: it names THREE and a three.js file. It is then run from a copy of its
+ * source wrapped in `with`, which keeps it in its place in the plugin order; `let`, `const` and `class` at its
+ * top level are its own, and `document.currentScript.src` is the copy's address. Every other plugin is loaded
+ * as before, and a project without such a plugin keeps the plain global THREE.
+ */
+PluginManager.ownThree = {
+    LOADS_THREE: /three(?:\.min|\.module)?\.js|three\.min\.|three@\d/i,
+    USES_THREE: /\bTHREE\b/,
+    engine: undefined,
+    plugin: undefined,
+    installed: false,
+    _scope: null,
+
+    /** The address to load the plugin at `url` from: a wrapped copy, or null to load it as it is. */
+    scriptUrl(url) {
+        if (typeof XMLHttpRequest === "undefined" || typeof Blob === "undefined" || typeof URL === "undefined") return null;
+        const source = this.readSource(url);
+        if (!source || !this.USES_THREE.test(source) || !this.LOADS_THREE.test(source)) return null;
+        this.install();
+        const named = new URL(url, document.baseURI).href;
+        const text = "with (PluginManager.ownThree.scope()) {\n" + source + "\n}\n//# sourceURL=" + named + "\n";
+        return URL.createObjectURL(new Blob([text], { type: "text/javascript" }));
+    },
+
+    readSource(url) {
+        try {
+            const xhr = new XMLHttpRequest();
+            xhr.open("GET", url, false);
+            xhr.overrideMimeType("text/plain");
+            xhr.send();
+            return xhr.status === 200 || (xhr.status === 0 && xhr.responseText) ? xhr.responseText : null;
+        } catch (error) {
+            return null;
+        }
+    },
+
+    /** The global THREE from here on: the engine's copy, whatever else a script writes there. */
+    install() {
+        if (this.installed) return;
+        this.installed = true;
+        const held = globalThis.THREE;
+        if (held) {
+            const engine = typeof Reactor3D !== "undefined" && String(held.REVISION) === Reactor3D.THREE_REVISION;
+            if (engine) this.engine = held;
+            else this.plugin = held;
+        }
+        Object.defineProperty(globalThis, "THREE", {
+            configurable: true,
+            enumerable: false,
+            get: () => this.engine,
+            set: value => {
+                // The engine's three.js is loaded by a script Reactor3D.ensureLoaded marks; anything else is a plugin's.
+                const script = typeof document !== "undefined" ? document.currentScript : null;
+                if (script && script._rrThree) this.engine = value;
+                else this.plugin = value;
+            }
+        });
+    },
+
+    /** The THREE a plugin sees: the copy it loaded, or the engine's while it has none. */
+    forPlugins() {
+        return this.plugin || this.engine;
+    },
+
+    /** What a wrapped plugin's own names resolve through first: THREE, and window by the names it is known by. */
+    scope() {
+        if (this._scope) return this._scope;
+        const own = this, bound = new WeakMap();
+        const view = new Proxy(window, {
+            get(target, key) {
+                if (key === "THREE") return own.forPlugins();
+                const value = Reflect.get(target, key);
+                // A built-in such as window.open or addEventListener needs the window as `this`, not this view.
+                if (typeof value !== "function" || value.prototype) return value;
+                if (!bound.has(value)) bound.set(value, value.bind(target));
+                return bound.get(value);
+            },
+            set(target, key, value) {
+                if (key === "THREE") own.plugin = value;
+                else Reflect.set(target, key, value);
+                return true;
+            },
+            has(target, key) {
+                return key === "THREE" || Reflect.has(target, key);
+            }
+        });
+        const scope = Object.create(null);
+        Object.defineProperty(scope, "THREE", { get: () => own.forPlugins(), set: value => { own.plugin = value; } });
+        for (const name of ["window", "self", "globalThis"]) Object.defineProperty(scope, name, { value: view });
+        this._scope = scope;
+        return scope;
+    }
 };
 
 PluginManager.onError = function(e) {

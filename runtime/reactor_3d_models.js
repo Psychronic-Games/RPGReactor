@@ -390,7 +390,37 @@ Reactor3D._hasEventModelsNow = function(mapData) {
     });
 };
 
+Reactor3D.CACHE_MODEL_SPEC = true;
 Reactor3D.characterModelSpec = function(character) {
+    if (!character) return null;
+    if (!this.CACHE_MODEL_SPEC) return this.variantSpecOf(character, this._characterModelSpec(character));
+    const map = typeof $dataMap !== "undefined" ? $dataMap : null;
+    const variant = character._reactorModelVariant || "";
+    const cache = character._rrSpecCache;
+    if (typeof character.event === "function") {
+        const page = character._pageIndex != null ? character._pageIndex : 0;
+        if (cache && cache.map === map && cache.page === page && cache.variant === variant && cache.sidecar === (map && map.reactor3d)) {
+            return cache.spec;
+        }
+        const spec = this.variantSpecOf(character, this._characterModelSpec(character));
+        const rec = cache || { map: null, page: -1, variant: "", sidecar: null, spec: null };
+        rec.map = map; rec.page = page; rec.variant = variant; rec.sidecar = map && map.reactor3d; rec.spec = spec;
+        if (!cache) try { Object.defineProperty(character, "_rrSpecCache", { value: rec, enumerable: false, configurable: true, writable: true }); } catch (e) {}
+        return spec;
+    }
+    if ((typeof Game_Player !== "undefined" && character instanceof Game_Player) || (typeof Game_Follower !== "undefined" && character instanceof Game_Follower)) {
+        const actor = (typeof Game_Player !== "undefined" && character instanceof Game_Player)
+            ? (typeof $gameParty !== "undefined" && $gameParty ? $gameParty.leader() : null)
+            : (character.actor ? character.actor() : null);
+        const actorId = actor ? actor.actorId() : 0;
+        const db = this._databaseSidecar;
+        if (cache && cache.actorId === actorId && cache.variant === variant && cache.db === db) return cache.spec;
+        const spec = this.variantSpecOf(character, this._characterModelSpec(character));
+        const rec = cache || { actorId: -1, variant: "", db: null, spec: null };
+        rec.actorId = actorId; rec.variant = variant; rec.db = db; rec.spec = spec;
+        if (!cache) try { Object.defineProperty(character, "_rrSpecCache", { value: rec, enumerable: false, configurable: true, writable: true }); } catch (e) {}
+        return spec;
+    }
     return this.variantSpecOf(character, this._characterModelSpec(character));
 };
 
@@ -6403,11 +6433,18 @@ Reactor3D.Worn = {
         if (key === (holder.wornKey || "")) return;
         this.clear(holder);
         holder.wornKey = key;
+        holder.skeletons = null;
+        if (holder.object) { holder.object.__rrHeld = false; holder.matricesHeld = false; }
         for (const entry of list) {
             Promise.all([Reactor3D.loadModel(entry.spec.name, entry.spec.ext, entry.spec.file), Reactor3D.loadModelSidecar(entry.spec.name)]).then(([template, json]) => {
                 if (holder.wornKey !== key || !template || !holder.object) return;
                 const worn = this.put(holder, template, json, entry.spec, scene);
-                if (worn) (holder.worn || (holder.worn = [])).push(worn);
+                if (worn) {
+                    (holder.worn || (holder.worn = [])).push(worn);
+                    holder.skeletons = null;
+                    holder.object.__rrHeld = false;
+                    holder.matricesHeld = false;
+                }
             }).catch(error => console.warn("Reactor3D: worn equipment could not be put on.", error));
         }
     },
@@ -11497,6 +11534,10 @@ Reactor3D.ClothChains = {
 
     /** Whether a far body's clothing takes one step a sample (`step`, `state.far`). False: as many as the frames between, up to 6. */
     FAR_ONE_STEP: true,
+    /** Optimized zero-closure cloth solver with single-walk matrices and stationary sleep. */
+    FAST_STEP: true,
+    /** Scale cloth solver iterations and cadence at lower CPU quality levels. */
+    QUALITY_SCALE: true,
 
     /**
      * Seated riders' clothing waiting for the rider pass (binding, state, binding, state...), or null where no rider
@@ -11535,6 +11576,73 @@ Reactor3D.ClothChains = {
         }).filter(Boolean);
         const colliders = spec.colliders.map(c => ({ a: nodes.get(c.bone), b: nodes.get(c.to), radius: c.radius })).filter(c => c.a && c.b);
         return { spec, chains, colliders, frame: null, scratch: { a: V(), b: V(), c: V(), d: V(), q: new THREE.Quaternion(), p: new THREE.Quaternion(), w: new THREE.Quaternion(), s: V() } };
+    },
+
+    /**
+     * Fast zero-closure collision push using precomputed collider segments (`colData`: 8 floats per collider:
+     * fx, fy, fz, dx, dy, dz, invLenSq, rad) and squared-distance early-out.
+     */
+    _collideFast(chain, j, sim, colData, colCount, axisFx, axisFy, axisFz, axisUx, axisUy, axisUz, hasAxis) {
+        const point = chain.points[j], above = chain.points[j - 1];
+        let px = point.x, py = point.y, pz = point.z;
+        if (!sim.water && py < sim.ground) py = sim.ground;
+        const ax = above.x, ay = above.y, az = above.z;
+        const clearJ = chain.clearance[j], clearPrev = chain.clearance[j - 1];
+        const scale = sim.scale;
+        for (let k = 0; k < colCount; k++) {
+            const off = k * 8;
+            const fx = colData[off], fy = colData[off + 1], fz = colData[off + 2];
+            const dx = colData[off + 3], dy = colData[off + 4], dz = colData[off + 5];
+            const inv = colData[off + 6], rad = colData[off + 7];
+            const reach = clearJ[k];
+            let t = ((px - fx) * dx + (py - fy) * dy + (pz - fz) * dz) * inv;
+            if (t < 0) t = 0; else if (t > 1) t = 1;
+            let nx = fx + dx * t, ny = fy + dy * t, nz = fz + dz * t;
+            let rx = px - nx, ry = py - ny, rz = pz - nz;
+            let distSq = rx * rx + ry * ry + rz * rz;
+            if (distSq < reach * reach) {
+                const at = Math.sqrt(distSq);
+                let dirX, dirY, dirZ;
+                if (at > 1e-6) { const ia = 1 / at; dirX = rx * ia; dirY = ry * ia; dirZ = rz * ia; }
+                else { dirX = 0; dirY = 0; dirZ = 1; }
+                let outX = 0, outY = 0, outZ = 0, hasOut = false;
+                if (hasAxis) {
+                    const bx = px - axisFx, by = py - axisFy, bz = pz - axisFz;
+                    const proj = bx * axisUx + by * axisUy + bz * axisUz;
+                    outX = bx - axisUx * proj; outY = by - axisUy * proj; outZ = bz - axisUz * proj;
+                    const sp = Math.hypot(outX, outY, outZ);
+                    if (sp > 1e-6) { const is = 1 / sp; outX *= is; outY *= is; outZ *= is; hasOut = true; }
+                }
+                if (hasOut && (dirX * outX + dirY * outY + dirZ * outZ) < -0.1 && at < rad * scale) {
+                    px = nx + outX * reach; py = ny + outY * reach; pz = nz + outZ * reach;
+                } else {
+                    const ndx = dirX, ndy = dirY, ndz = dirZ;
+                    let lx = dirX, ly = dirY, lz = dirZ;
+                    if (hasOut) {
+                        lx += outX; ly += outY; lz += outZ;
+                        const ll = Math.hypot(lx, ly, lz);
+                        if (ll > 1e-6) { const il = 1 / ll; lx *= il; ly *= il; lz *= il; }
+                    }
+                    const dot = lx * ndx + ly * ndy + lz * ndz;
+                    const push = (reach - at) / (dot > 0.35 ? dot : 0.35);
+                    px += lx * push; py += ly * push; pz += lz * push;
+                }
+            }
+            const mx = (px + ax) * 0.5, my = (py + ay) * 0.5, mz = (pz + az) * 0.5;
+            const inner = reach < clearPrev[k] ? reach : clearPrev[k];
+            t = ((mx - fx) * dx + (my - fy) * dy + (mz - fz) * dz) * inv;
+            if (t < 0) t = 0; else if (t > 1) t = 1;
+            nx = fx + dx * t; ny = fy + dy * t; nz = fz + dz * t;
+            rx = mx - nx; ry = my - ny; rz = mz - nz;
+            distSq = rx * rx + ry * ry + rz * rz;
+            if (distSq < inner * inner) {
+                const at = Math.sqrt(distSq);
+                const push = (inner - at) * 2;
+                if (at > 1e-6) { const f = push / at; px += rx * f; py += ry * f; pz += rz * f; }
+                else pz += push;
+            }
+        }
+        point.x = px; point.y = py; point.z = pz;
     },
 
     /**
@@ -11834,6 +11942,20 @@ Reactor3D.ClothChains = {
         return dir;
     },
 
+    /** Re-apply the last solved local cloth bone quaternions when a step is skipped after animation reset them. */
+    _reapplyChain(chain) {
+        const saved = chain._lastQuats;
+        if (!saved) return;
+        const bones = chain.bones, n = bones.length;
+        for (let j = 0; j < n; j++) {
+            const o = j * 4;
+            bones[j].quaternion.set(saved[o], saved[o + 1], saved[o + 2], saved[o + 3]);
+        }
+    },
+    _reapplyAll(sim) {
+        for (let i = 0; i < sim.chains.length; i++) this._reapplyChain(sim.chains[i]);
+    },
+
     step(binding, state) {
         const spec = this.specOf(binding);
         if (!spec || typeof THREE === "undefined") return;
@@ -11844,11 +11966,19 @@ Reactor3D.ClothChains = {
         // A far body (small on screen or out of view: `state.far`) takes one step whatever the frames between: its
         // clothing's swing is under a pixel there, and a crowd's coats were most of what a crowd cost the main thread
         // (owner, 2026-12-06: twelve Carols in North Haven, the colliders' test the costliest of their work).
-        const steps = sim.frame == null || frame == null ? 1 : Math.max(0, Math.min(state && state.far && this.FAR_ONE_STEP ? 1 : 6, frame - sim.frame));
-        sim.frame = frame;
+        let steps = sim.frame == null || frame == null ? 1 : Math.max(0, Math.min(state && state.far && this.FAR_ONE_STEP ? 1 : 6, frame - sim.frame));
         const reset = !!(state && state.seek);
+        const cpuLevel = this.QUALITY_SCALE && Reactor3D.Quality ? Reactor3D.Quality.c : 0;
+        if (cpuLevel >= 4 && !reset && sim._pushedOnce && frame != null) {
+            const stride = cpuLevel >= 5 ? 3 : 2;
+            if (steps < stride) { this._reapplyAll(sim); return; }
+            steps = 1;
+        }
+        sim.frame = frame;
+        if (this.FAST_STEP && steps === 0 && !reset && sim._pushedOnce) { this._reapplyAll(sim); return; }
         const root = binding.root;
-        root.updateWorldMatrix(true, false);
+        if (this.FAST_STEP) root.updateMatrixWorld(true);
+        else root.updateWorldMatrix(true, false);
         const scale = root.getWorldScale(sim.scratch.s).y || 1;
         const height = spec.height * scale;
         sim.height = height;
@@ -11867,6 +11997,7 @@ Reactor3D.ClothChains = {
         const time = (frame || 0) / 60;
         const gust = wind ? wind.strength * (0.7 + 0.3 * Math.sin(time * 1.7) * Math.sin(time * 0.63 + 1.3) * (wind.gust || 0)) : 0;
         const blow = wind && !water ? height * 0.0009 * gust : 0, angle = wind ? wind.dir * Math.PI / 180 : 0;
+        const blowX = blow ? Math.cos(angle) * blow : 0, blowZ = blow ? Math.sin(angle) * blow : 0;
         const stiffness = (0.4 + spec.stiffness * 1.2) * (water ? 1.8 : 1);
         const { a, b, c, d, q, p, w } = sim.scratch;
         // The ground the model stands on (its own origin; the body's root group is the animation's).
@@ -11874,18 +12005,45 @@ Reactor3D.ClothChains = {
         holder.getWorldPosition(sim.scratch.s);
         sim.ground = sim.scratch.s.y + height * 0.004;
         // The legs and the hips where the animation put them this frame.
-        for (const collider of sim.colliders) {
-            collider.from = collider.from || new THREE.Vector3(); collider.end = collider.end || new THREE.Vector3();
-            collider.a.updateWorldMatrix(true, false); collider.b.updateWorldMatrix(true, false);
+        const colCount = sim.colliders.length;
+        let colData = null;
+        if (this.FAST_STEP) {
+            if (!sim._colData || sim._colData.length < colCount * 8) sim._colData = new Float64Array(Math.max(8, colCount * 8));
+            colData = sim._colData;
+        }
+        let colChanged = !sim._pushedOnce || reset || water || blow !== 0 || Math.abs((sim._lastKeep || 0) - sim.keep) > 1e-4;
+        for (let k = 0; k < colCount; k++) {
+            const collider = sim.colliders[k];
+            const prevFrom = collider.from, prevEnd = collider.end;
+            const ox = prevFrom ? prevFrom.x : NaN, oy = prevFrom ? prevFrom.y : NaN, oz = prevFrom ? prevFrom.z : NaN;
+            const ex = prevEnd ? prevEnd.x : NaN, ey = prevEnd ? prevEnd.y : NaN, ez = prevEnd ? prevEnd.z : NaN;
+            collider.from = prevFrom || new THREE.Vector3(); collider.end = prevEnd || new THREE.Vector3();
+            if (!this.FAST_STEP) { collider.a.updateWorldMatrix(true, false); collider.b.updateWorldMatrix(true, false); }
             collider.a.getWorldPosition(collider.from); collider.b.getWorldPosition(collider.end);
+            const fx = collider.from.x, fy = collider.from.y, fz = collider.from.z;
+            const tx = collider.end.x, ty = collider.end.y, tz = collider.end.z;
+            if (!colChanged && (Math.abs(fx - ox) > 1e-5 || Math.abs(fy - oy) > 1e-5 || Math.abs(fz - oz) > 1e-5
+                || Math.abs(tx - ex) > 1e-5 || Math.abs(ty - ey) > 1e-5 || Math.abs(tz - ez) > 1e-5)) colChanged = true;
+            if (colData) {
+                const dx = tx - fx, dy = ty - fy, dz = tz - fz;
+                const off = k * 8;
+                colData[off] = fx; colData[off + 1] = fy; colData[off + 2] = fz;
+                colData[off + 3] = dx; colData[off + 4] = dy; colData[off + 5] = dz;
+                colData[off + 6] = 1 / ((dx * dx + dy * dy + dz * dz) || 1e-9);
+                colData[off + 7] = collider.radius;
+            }
         }
         // The body's own line, up through the hips and the spine: clothing is pushed out from it as well as from a
         // limb, so a leg kicked through a coat lifts the coat over it instead of parting it.
-        const trunk = sim.colliders.find(collider => collider.a.name === "Hips");
+        const trunk = sim._trunk !== undefined ? sim._trunk : (sim._trunk = sim.colliders.find(collider => collider.a.name === "Hips") || null);
+        let axisFx = 0, axisFy = 0, axisFz = 0, axisUx = 0, axisUy = 1, axisUz = 0, hasAxis = false;
         if (trunk) {
             sim.axis = sim.axis || { from: new THREE.Vector3(), up: new THREE.Vector3() };
             sim.axis.from.copy(trunk.from);
             sim.axis.up.subVectors(trunk.end, trunk.from).normalize();
+            axisFx = sim.axis.from.x; axisFy = sim.axis.from.y; axisFz = sim.axis.from.z;
+            axisUx = sim.axis.up.x; axisUy = sim.axis.up.y; axisUz = sim.axis.up.z;
+            hasAxis = true;
         }
         // How far a point is from a collider's line, and the nearest point on it (into d).
         const offLine = (point, collider) => {
@@ -11895,10 +12053,15 @@ Reactor3D.ClothChains = {
             d.multiplyScalar(t).add(collider.from);
             return point.distanceTo(d);
         };
+        const useFast = this.FAST_STEP;
+        const damp = water ? this.DAMPING * 0.8 : this.DAMPING;
+        let anyMoved = colChanged;
         for (const chain of sim.chains) {
             const n = chain.bones.length;
             // Where the body's motion carries each joint (the chain as the animation left it).
-            chain.bones[0].updateWorldMatrix(true, true);
+            if (!useFast) chain.bones[0].updateWorldMatrix(true, true);
+            const prevT0x = chain.target[0].x, prevT0y = chain.target[0].y, prevT0z = chain.target[0].z;
+            const prevTnx = chain.target[n].x, prevTny = chain.target[n].y, prevTnz = chain.target[n].z;
             for (let j = 0; j < n; j++) chain.bones[j].getWorldPosition(chain.target[j]);
             chain.target[n].copy(chain.tipLocal).applyMatrix4(chain.bones[n - 1].matrixWorld);
             if (!chain.lengths.length) for (let j = 1; j <= n; j++) chain.lengths.push(chain.target[j].distanceTo(chain.target[j - 1]));
@@ -11933,49 +12096,97 @@ Reactor3D.ClothChains = {
                     return Math.max(width, Math.min(width * 2.5, offLine(point, collider) * 0.95));
                 }));
                 chain.ready = true;
+                chain._settled = false;
+                anyMoved = true;
             }
+            // Fast sleep: if body & targets did not move, no wind, and cloth velocities settled, keep existing poses.
+            if (useFast && !colChanged && chain._settled && chain._lastQuats
+                && Math.abs(chain.target[0].x - prevT0x) <= 1e-5 && Math.abs(chain.target[0].y - prevT0y) <= 1e-5 && Math.abs(chain.target[0].z - prevT0z) <= 1e-5
+                && Math.abs(chain.target[n].x - prevTnx) <= 1e-5 && Math.abs(chain.target[n].y - prevTny) <= 1e-5 && Math.abs(chain.target[n].z - prevTnz) <= 1e-5) {
+                this._reapplyChain(chain);
+                continue;
+            }
+            anyMoved = true;
+            let maxVelSq = 0;
             for (let s = 0; s < steps; s++) {
                 chain.points[0].copy(chain.target[0]);
                 chain.prev[0].copy(chain.target[0]);
                 for (let j = 1; j <= n; j++) {
                     const point = chain.points[j], before = chain.prev[j];
-                    a.subVectors(point, before).multiplyScalar(water ? this.DAMPING * 0.8 : this.DAMPING);
-                    before.copy(point);
-                    point.add(a);
-                    point.y -= fall;
-                    if (blow) { point.x += Math.cos(angle) * blow; point.z += Math.sin(angle) * blow; }
+                    const vx = (point.x - before.x) * damp, vy = (point.y - before.y) * damp, vz = (point.z - before.z) * damp;
+                    before.x = point.x; before.y = point.y; before.z = point.z;
+                    point.x += vx + blowX;
+                    point.y += vy - fall;
+                    point.z += vz + blowZ;
                     const pull = Math.min(1, (this.STIFF_TOP + (this.STIFF_HEM - this.STIFF_TOP) * (j / n)) * stiffness);
-                    point.lerp(chain.target[j], pull);
+                    const tgt = chain.target[j];
+                    point.x += (tgt.x - point.x) * pull;
+                    point.y += (tgt.y - point.y) * pull;
+                    point.z += (tgt.z - point.z) * pull;
                 }
-                for (let it = 0; it < this.ITERATIONS; it++) {
+                const iters = cpuLevel >= 2 ? Math.min(2, this.ITERATIONS) : this.ITERATIONS;
+                for (let it = 0; it < iters; it++) {
                     for (let j = 1; j <= n; j++) {
-                        const point = chain.points[j];
-                        // Its length from the joint above it.
-                        a.subVectors(point, chain.points[j - 1]);
-                        const length = a.length() || 1e-6;
-                        point.copy(chain.points[j - 1]).addScaledVector(a, chain.lengths[j - 1] / length);
-                        this._collide(chain, j, sim, offLine, a, c, d);
+                        const point = chain.points[j], prevPt = chain.points[j - 1];
+                        const dx = point.x - prevPt.x, dy = point.y - prevPt.y, dz = point.z - prevPt.z;
+                        const length = Math.hypot(dx, dy, dz) || 1e-6;
+                        const kLen = chain.lengths[j - 1] / length;
+                        point.x = prevPt.x + dx * kLen;
+                        point.y = prevPt.y + dy * kLen;
+                        point.z = prevPt.z + dz * kLen;
+                        if (useFast) this._collideFast(chain, j, sim, colData, colCount, axisFx, axisFy, axisFz, axisUx, axisUy, axisUz, hasAxis);
+                        else this._collide(chain, j, sim, offLine, a, c, d);
                     }
                 }
                 // Last, out of the body once more: a leg through the clothing shows; a link a little long does not.
-                for (let j = 1; j <= n; j++) this._collide(chain, j, sim, offLine, a, c, d);
+                for (let j = 1; j <= n; j++) {
+                    if (useFast) this._collideFast(chain, j, sim, colData, colCount, axisFx, axisFy, axisFz, axisUx, axisUy, axisUz, hasAxis);
+                    else this._collide(chain, j, sim, offLine, a, c, d);
+                }
+            }
+            if (useFast) {
+                for (let j = 1; j <= n; j++) {
+                    const pt = chain.points[j], bp = chain.prev[j];
+                    const vx = pt.x - bp.x, vy = pt.y - bp.y, vz = pt.z - bp.z;
+                    const vs = vx * vx + vy * vy + vz * vz;
+                    if (vs > maxVelSq) maxVelSq = vs;
+                }
+                chain._settled = !colChanged && maxVelSq < 1e-9;
             }
             // Each bone turned to lie along its joints, from the waist down.
+            const saved = chain._lastQuats && chain._lastQuats.length === n * 4 ? chain._lastQuats : (chain._lastQuats = new Float32Array(n * 4));
             for (let j = 0; j < n; j++) {
                 const bone = chain.bones[j];
-                bone.updateWorldMatrix(true, false);
+                if (!useFast) bone.updateWorldMatrix(true, false);
                 bone.getWorldPosition(a);
                 if (j + 1 < n) chain.bones[j + 1].getWorldPosition(b); else b.copy(chain.tipLocal).applyMatrix4(bone.matrixWorld);
                 b.sub(a); c.subVectors(chain.points[j + 1], a);
-                if (b.lengthSq() < 1e-12 || c.lengthSq() < 1e-12) continue;
-                q.setFromUnitVectors(b.normalize(), c.normalize());
-                bone.getWorldQuaternion(w);
-                if (bone.parent) bone.parent.getWorldQuaternion(p); else p.identity();
-                bone.quaternion.copy(p.invert().multiply(q.multiply(w)));
-                bone.updateMatrixWorld(true);
+                if (b.lengthSq() >= 1e-12 && c.lengthSq() >= 1e-12) {
+                    q.setFromUnitVectors(b.normalize(), c.normalize());
+                    bone.getWorldQuaternion(w);
+                    if (bone.parent) bone.parent.getWorldQuaternion(p); else p.identity();
+                    bone.quaternion.copy(p.invert().multiply(q.multiply(w)));
+                }
+                const o = j * 4;
+                saved[o] = bone.quaternion.x; saved[o + 1] = bone.quaternion.y; saved[o + 2] = bone.quaternion.z; saved[o + 3] = bone.quaternion.w;
+                if (useFast) {
+                    bone.updateMatrix();
+                    if (bone.parent) bone.matrixWorld.multiplyMatrices(bone.parent.matrixWorld, bone.matrix);
+                    else bone.matrixWorld.copy(bone.matrix);
+                    for (let ci = j + 1; ci < n; ci++) {
+                        const child = chain.bones[ci];
+                        if (child.parent) child.matrixWorld.multiplyMatrices(child.parent.matrixWorld, child.matrix);
+                    }
+                } else {
+                    bone.updateMatrixWorld(true);
+                }
             }
         }
-        this._pushUniforms(sim, scale);
+        sim._lastKeep = sim.keep;
+        if (!useFast || anyMoved || !sim._pushedOnce) {
+            this._pushUniforms(sim, scale);
+            sim._pushedOnce = true;
+        }
     }
 };
 
@@ -14157,6 +14368,7 @@ Reactor3D.mirrorImageInView = function(object, span, camera, out) {
  * body and one playing an action asked of it always are; the rest by their
  * stride, each on its own frame of it so a crowd's samples are spread.
  */
+Reactor3D.IDLE_ANIM_STRIDE = 4;
 Reactor3D.animationDue = function(holder, character, object, camera) {
     holder.sampled = true;
     holder.poseHeld = false;
@@ -14176,8 +14388,13 @@ Reactor3D.animationDue = function(holder, character, object, camera) {
     holder.posedOnce = true;
     // A Quality level may animate what is not the party (props, machines, NPCs) every other update or less often.
     const Q = Reactor3D.Quality, floor = !Q || !Q.animationStride ? 1 : Reactor3D.partyCharacter(character) ? (Q.partyStride ? Q.partyStride() : 1) : Q.animationStride();
-    const stride = Math.max(floor, image ? Reactor3D.animationStride(image.x, image.y, image.z, span, camera)
+    let stride = Math.max(floor, image ? Reactor3D.animationStride(image.x, image.y, image.z, span, camera)
         : Reactor3D.animationStride(object.position.x, object.position.y + span / 2, object.position.z, span, camera));
+    // At the deepest CPU level, standing-still followers/NPCs step idle breathing at a gentler cadence until they move.
+    if (Reactor3D.IDLE_ANIM_STRIDE > 1 && Q && Q.c >= 5 && holder.stillNow
+        && !(character.isMoving && character.isMoving()) && !Reactor3D.isAirborne(character)) {
+        stride = Math.max(stride, Reactor3D.IDLE_ANIM_STRIDE);
+    }
     if (stride === 1) return true;
     holder.blendPose = false;
     if (holder.strideAt === undefined) holder.strideAt = (Reactor3D._strideSeed = (Reactor3D._strideSeed || 0) + 1);
@@ -14479,9 +14696,13 @@ Reactor3D.BareBones = {
  * `Reactor3D.holdUnsampled = false`: only the asleep and the out of view, as before.
  */
 Reactor3D.holdUnsampled = true;
+Reactor3D.holdStaticProps = true;
+Reactor3D.holdWornUnsampled = true;
+Reactor3D.STATIC_PROP_EVERY = 12;
 Reactor3D.holdModelMatrices = function(holder, character, object) {
-    const held = !!(holder.stillNow && (holder.poseHeld || Reactor3D.holdUnsampled !== false) && holder.sampled === false && object.visible
-        && !character._reactorKnockedOut && !character._reactorRagdoll && !holder.wornRest && !holder.mantlePose
+    const unsampled = holder.sampled === false || (Reactor3D.holdStaticProps !== false && !(holder.binding && holder.rules && holder.rules.length));
+    const held = !!(holder.stillNow && (holder.poseHeld || Reactor3D.holdUnsampled !== false) && unsampled && object.visible
+        && !character._reactorKnockedOut && !character._reactorRagdoll && (!holder.wornRest || Reactor3D.holdWornUnsampled !== false) && !holder.mantlePose
         && !(holder.effects && holder.effects.length));
     if (held === !!holder.matricesHeld) return;
     // three walks every child with force once any parent recomputes, so the walk is stopped at the body itself. Held,
@@ -14498,7 +14719,8 @@ Reactor3D.holdModelMatrices = function(holder, character, object) {
         object.__rrHoldable = true;
     }
     if (held) {
-        object.updateMatrixWorld(true);
+        // Forced, as updateMatrixWorld(true) was: in a world that stands still nothing of it is marked for an update.
+        object.updateWorldMatrix(true, true, true);
         object.__rrHeldUnder = (object.__rrHeldUnder || new THREE.Matrix4()).copy(object.parent ? object.parent.matrixWorld : new THREE.Matrix4());
     }
     object.__rrHeld = held;
@@ -14535,6 +14757,7 @@ Reactor3D.MapScene.prototype.syncCharacterModels = function(characters) {
     const tick = typeof Graphics !== "undefined" ? Graphics.frameCount : 0;
     const crowdTiers = Reactor3D.CrowdTiers, offEvery = crowdTiers.enabled ? crowdTiers.OFF_VIEW_EVERY : 1;
     const bareBones = Reactor3D.BareBones;
+    const staticEvery = Reactor3D.STATIC_PROP_EVERY > 1 ? Reactor3D.STATIC_PROP_EVERY : 1;
     for (const character of characters || []) {
         // Out of view (its pose held, see animationDue) and not the party: placed every few updates only.
         if (offEvery > 1) {
@@ -14542,23 +14765,34 @@ Reactor3D.MapScene.prototype.syncCharacterModels = function(characters) {
             if (crowd && crowd.off && crowd.holder.object && this._modelInstances.get(crowd.key) === crowd.holder
                 && crowd.page === character._pageIndex && ((tick + crowd.seed) % offEvery) !== 0) { live.add(crowd.key); crowdTiers.skipped++; continue; }
         }
-        if (propEvery > 1) {
+        if (propEvery > 1 || staticEvery > 1) {
             const kept = character && character._rrPropSkip;
             if (kept && kept.holder && kept.holder.stillNow && kept.holder.object && this._modelInstances.get(kept.key) === kept.holder
-                && kept.page === character._pageIndex && ((tick + kept.seed) % propEvery) !== 0) { live.add(kept.key); continue; }
+                && kept.page === character._pageIndex) {
+                const isStatic = staticEvery > 1 && !(kept.holder.rules && kept.holder.rules.length) && !(kept.holder.effects && kept.holder.effects.length)
+                    && kept.x === character._realX && kept.y === character._realY && kept.dir === character._direction
+                    && kept.trans === !!(character.isTransparent && character.isTransparent())
+                    && !character._reactorKnockedOut && !character._reactorRagdoll;
+                const stride = isStatic ? Math.max(propEvery, staticEvery) : propEvery;
+                if (stride > 1 && ((tick + kept.seed) % stride) !== 0) { live.add(kept.key); continue; }
+            }
         }
         const spec = Reactor3D.characterModelSpec(character);
         if (!spec) continue;
         const key = Reactor3D.modelInstanceKey(character);
         live.add(key);
         let holder = this._modelInstances.get(key);
-        if (propEvery > 1 && holder && character && !Reactor3D.partyCharacter(character)) {
+        if ((propEvery > 1 || staticEvery > 1) && holder && character && !Reactor3D.partyCharacter(character)) {
             let kept = character._rrPropSkip;
             if (!kept) {
-                kept = { key, holder, page: character._pageIndex, seed: (this._propSeed = (this._propSeed || 0) + 1) };
+                kept = { key, holder, page: character._pageIndex, x: character._realX, y: character._realY, dir: character._direction, trans: false, seed: (this._propSeed = (this._propSeed || 0) + 1) };
                 try { Object.defineProperty(character, "_rrPropSkip", { value: kept, enumerable: false, configurable: true, writable: true }); } catch (error) { kept = null; }
             }
-            if (kept) { kept.key = key; kept.holder = holder; kept.page = character._pageIndex; }
+            if (kept) {
+                kept.key = key; kept.holder = holder; kept.page = character._pageIndex;
+                kept.x = character._realX; kept.y = character._realY; kept.dir = character._direction;
+                kept.trans = !!(character.isTransparent && character.isTransparent());
+            }
         }
         const specKey = Reactor3D.modelCacheKey(spec.name, spec.ext, spec.file);
         // Another model for the same character (a page turned to one, a party member swapped in): the one
@@ -14829,7 +15063,15 @@ Reactor3D.MapScene.prototype.syncCharacterModels = function(characters) {
     Reactor3D.MapScene.prototype.syncCharacterModels = function() {
         const out = sync.apply(this, arguments);
         try {
-            if (Reactor3D.ClosedMouth.enabled && this._modelInstances) for (const holder of this._modelInstances.values()) if (holder.character && holder.object) Reactor3D.ClosedMouth.update(holder.object);
+            if (Reactor3D.ClosedMouth.enabled && this._modelInstances) {
+                for (const holder of this._modelInstances.values()) {
+                    const obj = holder.object;
+                    if (!holder.character || !obj) continue;
+                    const rec = obj.userData && obj.userData.rrMouth;
+                    if (rec && !rec.inside.length && rec.of === obj.children.length) continue;
+                    Reactor3D.ClosedMouth.update(obj);
+                }
+            }
         } catch (error) { console.warn("Reactor3D.ClosedMouth", error); Reactor3D.ClosedMouth.enabled = false; }
         // A climber's fingers (Reactor3D.climbGrip) ease shut and open: turned here where nothing held on the map turns
         // them (MapHeld), and for a little after the last hand let go, so they open again.
@@ -15315,6 +15557,8 @@ Reactor3D.StillParts = {
     BUDGET: 3,
     // A model whose groups were made this many times gives up and draws its parts.
     MAX_BUILDS: 12,
+    /** On lower CPU quality levels, verify settled still-part groups every few ticks instead of every tick. */
+    CHECK_STRIDE: true,
     _records: new Set(),
     _shared: new Map(),
     _tick: 0,
@@ -16219,11 +16463,18 @@ Reactor3D.StillParts = {
         let started = 0, made = 0;
         const room = () => made === 0 || clock.now() - started < this.BUDGET;
         const merged = () => { if (!made) started = clock.now(); made++; };
+        const cLevel = this.CHECK_STRIDE && Reactor3D.Quality ? Reactor3D.Quality.c : 0;
+        const checkEvery = cLevel >= 5 ? 16 : cLevel >= 4 ? 8 : cLevel >= 2 ? 4 : 1;
         for (const holder of instances.values()) {
             const object = holder.object;
             if (!object || !holder.binding || !object.parent) continue;
             const record = holder.rrStillParts || this.start(holder);
             if (record.skip) continue;
+            if (checkEvery > 1 && record.groups.length && !record.planned.length
+                && !record.groups.some(g => g.warming || g.resting)
+                && ((this._tick + (record._strideSeed || (record._strideSeed = ++this._serial))) % checkEvery) !== 0) {
+                continue;
+            }
             this.check(record);
             if (record.skip) continue;
             if (record.groups.length) this.rest(record, room, merged);

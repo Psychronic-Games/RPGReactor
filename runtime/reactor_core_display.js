@@ -732,8 +732,14 @@ Tilemap.prototype.update = function() {
     }
 };
 
+Tilemap.SKIP_HIDDEN_V8_SYNC = true;
 Tilemap.prototype._prepareV8Frame = function() {
     this._v8PreparedFrame = Graphics.frameCount;
+    const layersHidden = Tilemap.SKIP_HIDDEN_V8_SYNC && this._lowerLayer && this._lowerLayer.visible === false
+        && this._upperLayer && this._upperLayer.visible === false && !this._rrChunks;
+    if (layersHidden && this._rrHiddenSynced && !this._needsRepaint && this._rrHiddenChildCount === this.children.length) {
+        return;
+    }
     // The try/catch matches the onRender bridge's semantics: plugin
     // updateTransform chains that end in the legacy no-args
     // PIXI.Container.updateTransform (UltraMode7 does) throw on v8 after
@@ -745,6 +751,8 @@ Tilemap.prototype._prepareV8Frame = function() {
     // the map) skips the chunk check: its blocks go, and the stats say why.
     if (this._rrCheckedFrame !== this._v8PreparedFrame) this._rrChunksSkipped();
     this._syncV8TileLayers();
+    this._rrHiddenSynced = layersHidden;
+    this._rrHiddenChildCount = this.children.length;
 };
 
 Tilemap.prototype._rrChunksSkipped = function() {
@@ -4060,9 +4068,13 @@ Window.prototype.destroy = function() {
 /**
  * Updates the window for each frame.
  */
+Window.SKIP_CLOSED_UPDATE = true;
 Window.prototype.update = function() {
     if (this.active) {
         this._animationCount++;
+    }
+    if (Window.SKIP_CLOSED_UPDATE && (!this.visible || (this._openness <= 0 && !this._opening && !this._closing))) {
+        return;
     }
     // Indexed: runs every frame for every node, and allocates nothing.
     const children = this.children;
@@ -5236,13 +5248,16 @@ ColorFilter._sceneBlendsKeepBackdrop = function(node) {
 // the scene scan across the three filters only for that draw; colour matrices
 // and explicit enabled changes are still checked on every query.
 ColorFilter._scenePassChecks = new WeakMap();
+ColorFilter.SCENE_PASS_STRIDE = 8;
 ColorFilter.canSkipScenePass = function(owner) {
     const scene = globalThis.SceneManager?._scene, renderer = globalThis.Graphics?._app?.renderer;
     if (!renderer || !scene || (owner !== scene && owner !== scene._spriteset)) return false;
     if (!Number.isFinite(renderer.tick)) return ColorFilter._scenePassCanSkip(owner);
     let cached = ColorFilter._scenePassChecks.get(renderer);
-    if (!cached || cached.tick !== renderer.tick || cached.scene !== scene) {
-        cached = { tick: renderer.tick, scene, allowed: ColorFilter._scenePassCanSkip(owner) };
+    const stride = ColorFilter.SCENE_PASS_STRIDE > 1 ? ColorFilter.SCENE_PASS_STRIDE : 1;
+    const chLen = scene.children ? scene.children.length : 0;
+    if (!cached || cached.scene !== scene || cached.chLen !== chLen || renderer.tick - cached.tick >= stride || renderer.tick < cached.tick) {
+        cached = { tick: renderer.tick, scene, chLen, allowed: ColorFilter._scenePassCanSkip(owner) };
         ColorFilter._scenePassChecks.set(renderer, cached);
     }
     return cached.allowed;

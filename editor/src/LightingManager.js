@@ -1337,9 +1337,20 @@ class LightingManager {
     // is a few property reads a frame, where resolving every light each
     // frame and redrawing every sixth used to be.
 
+    _tickPaused() {
+        if (typeof document !== 'undefined' && document.hidden) return true;
+        if (this.mapEditor3D()?.suspended) return true;
+        if (typeof window !== 'undefined') {
+            if (window.reactor?.playtestManager?.ownsGpu?.()) return true;
+            if (window.RRDetachedWindow?.previewActive?.() === false) return true;
+        }
+        return false;
+    }
+
     _startTicking() {
         // Called on every map load: whatever the lights show is drawn again.
         this._needsDraw = true;
+        this._ticking = true;
         if (!this._onMapContentChanged && typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
             // Another tool moved an event a light rides on, or changed the
             // map's sidecar: the lights may resolve differently now.
@@ -1351,10 +1362,23 @@ class LightingManager {
             document.addEventListener('rr-events-changed', this._onMapContentChanged);
             document.addEventListener('rr-map-edited', this._onMapContentChanged);
         }
+        if (!this._onTickWake && typeof document !== 'undefined') {
+            this._onTickWake = () => {
+                if (this._ticking && !this._raf && this._tickFn && !this._tickPaused()) {
+                    this._raf = requestAnimationFrame(this._tickFn);
+                }
+            };
+            document.addEventListener?.('visibilitychange', this._onTickWake);
+            if (typeof window !== 'undefined') {
+                window.addEventListener?.('focus', this._onTickWake);
+                window.addEventListener?.('rr-playtest-state', this._onTickWake);
+                this._previewWakeOff = window.RRDetachedWindow?.onPreviewActivity?.(this._onTickWake) || null;
+            }
+        }
         if (this._raf) return;
         const tick = () => {
+            if (!this._ticking || this._tickPaused()) { this._raf = null; return; }
             this._raf = requestAnimationFrame(tick);
-            if (document.hidden || this.mapEditor3D()?.suspended) return;
             if (this.active && this._surface3D() !== this._bound3D) {
                 this._unbind3DPointer();
                 this._bind3DPointer();
@@ -1412,12 +1436,25 @@ class LightingManager {
                 this._draw(this._frame);
             }
         };
-        this._raf = requestAnimationFrame(tick);
+        this._tickFn = tick;
+        if (!this._tickPaused()) this._raf = requestAnimationFrame(tick);
     }
 
     _stopTicking() {
+        this._ticking = false;
         if (this._raf) cancelAnimationFrame(this._raf);
         this._raf = null;
+        this._tickFn = null;
+        if (this._onTickWake) {
+            if (typeof document !== 'undefined') document.removeEventListener?.('visibilitychange', this._onTickWake);
+            if (typeof window !== 'undefined') {
+                window.removeEventListener?.('focus', this._onTickWake);
+                window.removeEventListener?.('rr-playtest-state', this._onTickWake);
+            }
+            this._previewWakeOff?.();
+            this._previewWakeOff = null;
+            this._onTickWake = null;
+        }
         if (this._onMapContentChanged && typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
             document.removeEventListener('rr-events-changed', this._onMapContentChanged);
             document.removeEventListener('rr-map-edited', this._onMapContentChanged);

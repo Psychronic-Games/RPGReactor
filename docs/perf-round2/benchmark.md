@@ -146,6 +146,29 @@ The Reactor Room after its computer and tower were rebuilt in the Demo the same 
 | Reactor Room | Medium | g3c1, 0.62 | 15.9 (15.9-17.0) | 13.6 (10.4-20.8) | 63 | 53.4 | 33 | 74 |
 | Reactor Room | High | g0c0, 1 | 22.0 (21.9-22.0) | 28.5 (25.2-29.7) | 35 | 40.6 | 37 | 82 |
 
+### Iris Xe laptop (i5-1145G7), 2026-12-09, runtime 20261209.4
+
+OpenGL, weak tier, 1920x1080, uncapped, 3 rounds of 4 seconds, standing (after `LayeredPieces`, `DoorBatch`, `LightVolume.SKIP_EMPTY_CHANNELS`, weak-tier terrain/rock/LOD/detail-map/upscale cuts, `FrustumCullHolders`, lazy `SceneWalk`, `holdStaticProps`/`holdWornUnsampled`, and 2D/UI fast skips). Same-session pre-optimization baseline on North Haven (`20261209.3`): Low `18.87 / 19.03 ms` (`allows 60.6`, `135` draws), Medium `32.57 / 31.44 ms` (`allows 36.7`, `165` draws), High `38.65 / 57.80 ms` (`allows 17.4`, `166` draws).
+
+| Map | Quality | Levels, size | Main ms (range) | Card ms (range) | Allows | Pictures | Gap 95 | Draws |
+|---|---|---|---|---|---|---|---|---|
+| North Haven | Low | g6c5, 0.38 | 9.65 (9.63-11.21) | 11.08 (9.83-11.46) | 89.2 | 59.9 | 29.6 | 61 |
+| North Haven | Medium | g3c1, 0.62 | 15.64 (15.52-17.17) | 15.78 (12.52-16.71) | 59.9 | 48.2 | 33.8 | 96 |
+| North Haven | High | g0c0, 1 | 18.03 (17.92-18.85) | 20.86 (18.24-21.85) | 47.9 | 42.7 | 37.0 | 98 |
+| Forest Road | Low | g6c5, 0.38 | 6.67 (6.50-6.74) | 8.69 (8.54-9.23) | 115.1 | 67.1 | 27.5 | 70 |
+| Forest Road | Medium | g3c1, 0.62 | 9.95 (9.56-10.59) | 17.72 (16.98-27.15) | 56.4 | 49.8 | 32.0 | 79 |
+| Forest Road | High | g0c0, 1 | 9.64 (9.54-9.97) | 35.80 (34.89-57.06) | 27.9 | 39.1 | 32.8 | 80 |
+| Reactor Room | Low | g6c5, 0.38 | 7.57 (7.41-7.86) | 9.46 (9.27-9.63) | 105.8 | 61.7 | 30.5 | 86 |
+| Reactor Room | Medium | g3c1, 0.62 | 15.05 (14.94-15.24) | 24.70 (23.95-26.29) | 40.5 | 43.0 | 38.1 | 109 |
+| Reactor Room | High | g0c0, 1 | 14.55 (14.50-14.72) | 67.75 (59.40-77.27) | 14.8 | 28.1 | 54.3 | 115 |
+
+Additional 2026-12-09 Iris Xe checks on North Haven (1920x1080, uncapped):
+
+- **Walking (`--walk`, 2 rounds x 4 s, OpenGL):** Low `main 13.59 ms`, `card 8.11 ms`, `allows 78`, `69.1` pictures, `67` draws; Medium `main 18.80 ms`, `card 11.91 ms`, `allows 54`, `50.6` pictures, `108` draws.
+- **Low-only without Medium/High thermal soak (OpenGL):** `card 5.96 ms`, `main 7.60-8.97 ms` in turbo boost and `11.56-12.13 ms` under sustained 15W PL1 throttle (`~1.9 ms/pic` total JS in V8 CPU profile).
+- **Vulkan (`--angle=vulkan`, Intel Vulkan 1.4.323, Low):** `main 10.56 ms (9.56-10.56)`, `card 9.83 ms`, **`allows 104.6`, `78.4` pictures**, `61` draws.
+- **Direct3D 11 (`--angle=d3d11`, Low, warm steady-state, zero GL errors):** `main 22.05 ms`, `card 15.86 ms`, `allows 45.4` (down from `89-115 ms` with `LayeredPieces` off due to fewer FXC shader compiles; remaining gap vs OpenGL/Vulkan is Chromium ANGLE D3D11 GPU-process CPU translation starving the shared 15W CPU+iGPU TDP budget).
+
 ### Desktop (Linux, RTX 5070)
 
 Not run.
