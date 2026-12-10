@@ -661,7 +661,8 @@ test('a repeating layer drifts in the editor only while the tool is open, and on
     const still = { width: 21, height: 15, rrImageLayers: [{ name: 'Ground', layer: 'ground', fit: 'repeat', drift: [5, 0] }] };
     assert.equal(makeManager(still, { is3D: true }).manager._drifts(), false, 'a layer the 3D map does not draw');
     const source = read('src/MapImageLayersManager.js');
-    assert.match(source, /const wanted = !!this\.panel && !document\.hidden && this\._drifts\(\);/);
+    // Not while a playtest is in front either (the editor rests then, runtime 20261209.8).
+    assert.match(source, /const wanted = !!this\.panel && !document\.hidden && !playtest && this\._drifts\(\);/);
     assert.equal((source.match(/requestAnimationFrame\(/g) || []).length, 2, 'one frame loop: started in one place, continued in one');
     // A frame of the preview moves what scrolls and looks at nothing else: no layer is read again, no file asked for.
     const frame = source.slice(source.indexOf('_onFrame(now) {'), source.indexOf('root.MapImageLayersManager = MapImageLayersManager;'));

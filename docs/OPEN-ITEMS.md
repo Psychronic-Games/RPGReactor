@@ -8,7 +8,7 @@ The working list for 0.99.8.4. [STATUS.md](STATUS.md#open-work) holds the standi
 2. **Store page:** public as Coming Soon by 7 January at the latest (owner, in Steamworks).
 3. **The live demo** (demo.rpgreactor.org) runs runtime 20261115.12. Deploy a current Demo before pointing anyone at it, and clear the test leftovers there (sleepers, chat, characters); keep the `E2E…` accounts (was 14).
 4. **The 0.99.8.3 itch devlog** is drafted (`docs/posts/itch-devlog-0.99.8.3.md`), waiting for the owner's yes.
-5. **Two itch.io reports (2026-12-09),** replies drafted for the owner to post: 121542650's invisible event text (fixed: a 0.99.0 blank project's flat window skin is replaced on open; why their new project says 0.99.0 is unknown, ask for Help › About) and Opti_Prime's missing floors and walls (ask for js/plugins.js and F12 errors; see B5).
+5. **Two itch.io reports (2026-12-09),** replies drafted for the owner to post: 121542650's invisible event text (fixed: a 0.99.0 blank project's flat window skin is replaced on open; why their new project says 0.99.0 is unknown, ask for Help › About) and Opti_Prime's missing floors and walls (Cyclone Tile Priority, fixed in 20261210.3; their roof clipping is B5).
 
 ## B. Bugs to fix
 
@@ -16,7 +16,7 @@ The working list for 0.99.8.4. [STATUS.md](STATUS.md#open-work) holds the standi
 2. **Database close and reopen froze both editor pages** once on the RTX 5070 (ANGLE OpenGL, 2026-10-29); not seen since, no fix (was 9).
 3. **Online characters:** at standard quality, clothing shows white patches (jeans waist, coat pockets); a cause and a fix were found in the 2026-11-10 audit, not yet confirmed by making a character. Sleeping players sink into the floor (was 14, 19).
 4. **NW.js smoke scripts** (was 17): five scripts still click in the main window while the Database has its own (switch to its window handle); a few lose inputs at the hidden display's low frame rate. Their pictures still go to `/tmp/rr-*`: small files, and the hand-run GUI workflow on GitHub collects them from there, so they stay.
-5. **Opti_Prime's MZ game without floors and walls** after Install Reactor Runtime (itch.io, 2026-12-09): not reproduced. A plugin's own three.js taking the engine's place was found and fixed on the way (MZ Map Set, Hendrix r149); whether that is their cause waits on their plugin list.
+5. **Opti_Prime's roofs cut at the screen's right and bottom edges** with Hendrix 3D Light and Shadow on (itch.io, 2026-12-10). Their black screen and missing floors and walls were Cyclone Tile Priority, fixed (runtime 20261210.3). Not reproduced on MZ Map Set: Hendrix's houses come from their own maps. Ask for the map file, `data/Tilesets.json` and the tileset pictures.
 6. **Flat lighting at darkness 0:** on a 2D map the lights add a glow over black and never show the floor under them; the lit look needs the lights in the multiply layer (found 2026-12-09, not changed).
 7. **A placed model on MZ Map Set's Bar** (2D map) was not drawn in the 2026-12-09 probe, with or without Hendrix; may be the probe's own prop record, not checked.
 8. **Grazing roof contact** where a tilted verge board lies on a gable ramp (mostly the two-storey house at North Haven (21, 86)) and a chapel column (was 10).
@@ -52,6 +52,7 @@ Each was checked by tests or on the hidden display only. None blocks anything; l
 3. **Cold start** (was 26): a first start on Direct3D 11 compiles about 30 lit programs at 0.5-0.7 s each; a warm Direct3D start still builds 8 to 30; the first room takes 5 to 8 s to show on every backend.
 4. **Battle start** (was 23): the first two seconds stop for 0.4 to 0.8 s; Classic battles have no warm-up of skills and animations like map battles (`ReactorFight.Stage.warm`). Effekseer effects now load with the battle (pull request 120).
 5. **The party's seven models are 3.0 million triangles,** drawn every frame; stops of 30-59 ms while the camera turns at 600 fps in the Reactor room (was 24 (i), (l)).
+6. **Very large pictures on the card** (runtime 20261210.2): only the squares of a picture over the texture limit that are near the screen are on the graphics card (79 to 91 MB of a 6500 x 17000 parallax at a dash, against 442). The tuned version is measured on the Iris Xe under OpenGL only: measure it under Direct3D 11 (`scratchpad/bigpar-laptop/README.md`), then remove its five switches.
 
 ## F. Elsewhere or parked
 

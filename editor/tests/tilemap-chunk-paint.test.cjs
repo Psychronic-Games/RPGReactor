@@ -96,6 +96,7 @@ function viewOf(tilemap) {
 
 // Runs a plugin's source in the runtime's context the way the game loads
 // one: as the current script, js/plugins/<name>.js.
+// A plugin as PluginManager.loadScript runs it: its script, then its load event, before the next plugin.
 function loadPlugin(context, name, source) {
     context.document = { currentScript: { src: 'file:///game/js/plugins/' + name + '.js' } };
     try {
@@ -103,6 +104,8 @@ function loadPlugin(context, name, source) {
     } finally {
         delete context.document;
     }
+    const C = context.Tilemap.ChunkPaint;
+    C.note(C.scriptName('js/plugins/' + name + '.js'));
 }
 
 function pair(map = testMap(), plugins = []) {
@@ -568,7 +571,8 @@ test('painting methods are watched only until the first paint; instance assignme
     const context = loadRuntimeTilemap();
     const { Tilemap } = context;
     const C = Tilemap.ChunkPaint;
-    assert.equal(typeof Object.getOwnPropertyDescriptor(Tilemap.prototype, '_addSpot').get, 'function');
+    // Plain methods all along, while watched too: a patcher reading descriptors finds the function.
+    for (const name of C.HOOKS) assert.equal(typeof Object.getOwnPropertyDescriptor(Tilemap.prototype, name).value, 'function', name);
     const tilemap = makeTilemap(context, testMap());
     loadPlugin(context, 'SomePlugin', 'globalThis.made = function() {}; Tilemap.prototype._addSpot = made;');
     const own = function() {};
@@ -679,3 +683,36 @@ test('a mesh rewritten twice before it is drawn sends everything it ever held', 
         return JSON.stringify([sizes, uv, quads.used]); })()`, stock);
     assert.deepEqual(JSON.parse(sizes), [[1600, 1600, 1600, 1600], [1600, 1600, 1600, 1600], 0]);
 });
+
+// A patcher that keeps the method it replaces by copying its property descriptor (the pattern of Cyclone's
+// patcher, used by Cyclone Tile Priority): a function's value is kept as the function, anything else as the
+// descriptor. Opti_Prime on itch.io, 2026-12-10: with the painting methods watched through accessors the copy was
+// a descriptor, `$super._addNormalTile.call` threw, and the map was black (or lost its tiles where it was caught).
+const DESCRIPTOR_PATCHER = `
+(function() {
+    const $super = {};
+    const desc = Object.getOwnPropertyDescriptor(Tilemap.prototype, '_addNormalTile');
+    $super._addNormalTile = typeof desc.value === 'function' ? desc.value : desc;
+    globalThis.skipped = 0;
+    Tilemap.prototype._addNormalTile = function(layer, tileId, dx, dy) {
+        if (layer === this._upperLayer && tileId === 5) { globalThis.skipped++; return; }
+        $super._addNormalTile.call(this, layer, tileId, dx, dy);
+    };
+})();
+`;
+
+test('a plugin that copies a painting method by its descriptor calls the real method, and the map keeps its tiles', () => {
+    const { stock, chunked, a, b } = pair(testMap(), [['TilePriorityLike', DESCRIPTOR_PATCHER]]);
+    const C = chunked.Tilemap.ChunkPaint;
+    assert.equal(C.origins.get(chunked.Tilemap.prototype._addNormalTile), 'TilePriorityLike');
+    for (let f = 0; f < 3; f++) {
+        assert.doesNotThrow(() => step(stock, a, f * 40, f * 30));
+        assert.doesNotThrow(() => step(chunked, b, f * 40, f * 30));
+    }
+    // Its hook is not a pass-through, so the map is painted in full, through it.
+    assert.match(chunked.$reactorTilemapStats.chunkFallback, /_addNormalTile/);
+    let quads = 0;
+    for (const layer of b._lowerLayer.children) quads += typeof layer.size === 'function' ? layer.size() : 0;
+    assert.ok(quads > 0, 'the lower layer has its tiles');
+});
+

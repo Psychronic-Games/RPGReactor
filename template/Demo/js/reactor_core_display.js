@@ -329,6 +329,7 @@ Sprite.prototype._onBitmapChange = function() {
         this._bitmap.addLoadListener(this._onBitmapLoad.bind(this));
     } else {
         this._refreshFrame = false;
+        if (this._rrBig) this._rrLeaveBig();
         if (PIXI.TextureSource) {
             // v8: assigning texture.frame refreshes neither the UVs nor the
             // source, so a sprite whose bitmap is cleared kept drawing the old
@@ -377,6 +378,12 @@ Sprite.prototype._refresh = function() {
     const realY = Math.min(Math.max(frameY, 0), baseTextureH);
     const realW = Math.min(Math.max(frameW - realX + frameX, 0), baseTextureW - realX);
     const realH = Math.min(Math.max(frameH - realY + frameY, 0), baseTextureH - realY);
+    // A picture too big for one texture is drawn in squares (Bitmap.bigTilesOf).
+    if ((baseTextureW > 2048 || baseTextureH > 2048) && this._bitmap.isOversized()) {
+        this._rrRefreshBig(frameX, frameY, realX, realY, realW, realH);
+        return;
+    }
+    if (this._rrBig) this._rrLeaveBig();
     if (texture) {
         this.pivot.x = frameX - realX;
         this.pivot.y = frameY - realY;
@@ -439,6 +446,47 @@ Sprite.prototype._refresh = function() {
         }
         texture._updateID++;
     }
+};
+
+/**
+ * The frame of an oversized bitmap: the squares it covers, under a clear
+ * texture of the frame's size that keeps the sprite's size and anchor. The
+ * squares follow the anchor as it stood at the last refresh (a frame set, a
+ * bitmap loaded).
+ */
+Sprite.prototype._rrRefreshBig = function(frameX, frameY, realX, realY, realW, realH) {
+    const tiles = Bitmap.bigTilesOf(this._bitmap);
+    if (!tiles) return;
+    this.pivot.x = frameX - realX;
+    this.pivot.y = frameY - realY;
+    const old = this.texture;
+    const clear = BigTileLayer.clearTexture(old, realW, realH);
+    if (clear !== old) {
+        this.texture = clear;
+        if (old && old.__rrSpriteOwned && !old.destroyed) old.destroy();
+    }
+    if (!this._rrBig) {
+        this._rrBig = new BigTileLayer(this, false);
+        // Each frame, before it is drawn: which squares are on the screen (a sprite moves without a refresh).
+        // A callback the sprite already had is kept and called first.
+        const before = this.onRender;
+        this._rrBigBefore = before || null;
+        this._rrBigWatch = renderer => {
+            if (before) before.call(this, renderer);
+            if (this._rrBig) this._rrBig.watch();
+        };
+        this.onRender = this._rrBigWatch;
+    }
+    this._rrBig.tiles = tiles;
+    this._rrBig.lay(realW, realH, realX, realY, -this.anchor.x * realW, -this.anchor.y * realH);
+};
+
+Sprite.prototype._rrLeaveBig = function() {
+    this._rrBig.destroy(this);
+    this._rrBig = null;
+    if (this.onRender === this._rrBigWatch) this.onRender = this._rrBigBefore;
+    this._rrBigWatch = null;
+    this._rrBigBefore = null;
 };
 
 Sprite.prototype._createColorFilter = function() {
@@ -1055,11 +1103,13 @@ Tilemap.ChunkPaint._rejudged = false;
 Tilemap.ChunkPaint._stockTraces = new Map();
 Tilemap.ChunkPaint._watched = null;
 
-/** The file name of the script running now ("" outside one): a plugin while it loads. */
-Tilemap.ChunkPaint.scriptName = function() {
-    const script = typeof document !== "undefined" ? document.currentScript : null;
-    const src = script ? String(script._url || script.src || "") : "";
-    const match = /([^/\\?#]+?)(?:\.js)?(?:[?#].*)?$/.exec(src);
+/** The file name of a script's address (by default the script running now; "" outside one). */
+Tilemap.ChunkPaint.scriptName = function(src) {
+    if (src === undefined) {
+        const script = typeof document !== "undefined" ? document.currentScript : null;
+        src = script ? String(script._url || script.src || "") : "";
+    }
+    const match = /([^/\\?#]+?)(?:\.js)?(?:[?#].*)?$/.exec(String(src || ""));
     if (!match) return "";
     try {
         return decodeURIComponent(match[1]);
@@ -1068,48 +1118,45 @@ Tilemap.ChunkPaint.scriptName = function() {
     }
 };
 
-// Until settle(), notes which script assigns each of these methods. An
-// assignment through an instance or a subclass prototype lands there as its
-// own property, as it would on a plain property.
+// Until settle(), notes which plugin installs each of these methods. They
+// stay plain properties: a plugin's patcher may copy their descriptors to
+// call the method it replaced (Cyclone's does, and a getter copied in a
+// method's place left Tile Priority calling a descriptor: "$super._addNormalTile.call
+// is not a function", the map black or without its tiles; Opti_Prime on
+// itch.io, 2026-12-10). Plugins load in order, each script's load event
+// before the next one runs (PluginManager.loadScript), and at each `note`
+// gives the methods that changed that plugin as their origin. A method put
+// on an instance or a subclass prototype is that object's own, not watched.
 Tilemap.ChunkPaint.watch = function(targets) {
-    const C = this;
     const watched = [];
     for (const [proto, names] of targets) {
         for (const name of names) {
             const desc = Object.getOwnPropertyDescriptor(proto, name);
-            if (!desc || !("value" in desc) || !desc.configurable) continue;
-            const slot = { proto, name, value: desc.value, enumerable: desc.enumerable, get: null };
-            slot.get = function() { return slot.value; };
-            Object.defineProperty(proto, name, {
-                configurable: true,
-                enumerable: desc.enumerable,
-                get: slot.get,
-                set(value) {
-                    if (typeof value === "function" && !C.origins.has(value)) {
-                        const origin = C.scriptName();
-                        if (origin) C.origins.set(value, origin);
-                    }
-                    if (this === proto) slot.value = value;
-                    else Object.defineProperty(this, name, { value, writable: true, configurable: true, enumerable: true });
-                }
-            });
-            watched.push(slot);
+            if (!desc || !("value" in desc)) continue;
+            watched.push({ proto, name, value: desc.value });
         }
     }
     this._watched = watched;
 };
 
-/** The watched methods back to plain properties, holding what plugins left there. */
-Tilemap.ChunkPaint.settle = function() {
+/** After a plugin script has run: the watched methods it changed came from `origin` (its file name). */
+Tilemap.ChunkPaint.note = function(origin) {
     const watched = this._watched;
-    this._watched = null;
     if (!watched) return;
     for (const slot of watched) {
         const desc = Object.getOwnPropertyDescriptor(slot.proto, slot.name);
-        if (!desc || desc.get !== slot.get) continue;
-        Object.defineProperty(slot.proto, slot.name,
-            { value: slot.value, writable: true, configurable: true, enumerable: slot.enumerable });
+        const value = desc ? ("value" in desc ? desc.value : desc.get) : undefined;
+        if (value === slot.value) continue;
+        slot.value = value;
+        if (origin && typeof value === "function" && !this.origins.has(value)) this.origins.set(value, origin);
     }
+};
+
+/** No more watching: what changed since the last plugin has no known origin. */
+Tilemap.ChunkPaint.settle = function() {
+    if (!this._watched) return;
+    this.note("");
+    this._watched = null;
 };
 
 /** The reason while a plugin in GATES draws the map itself, else null. */
@@ -3544,6 +3591,7 @@ TilingSprite.prototype.setFrame = function(x, y, width, height) {
 TilingSprite.prototype.updateTransform = function() {
     this.tilePosition.x = Math.round(-this.origin.x);
     this.tilePosition.y = Math.round(-this.origin.y);
+    if (this._rrBig) this._rrLayBigTiles();
     // v8: PIXI.TilingSprite has no own updateTransform; inherits from
     // Container whose v8 updateTransform(opts) is a property-setter that
     // throws on no-args. v8 cascades transforms automatically.
@@ -3556,11 +3604,17 @@ TilingSprite.prototype._onBitmapChange = function() {
     if (this._bitmap) {
         this._bitmap.addLoadListener(this._onBitmapLoad.bind(this));
     } else {
+        this._rrLeaveBigTiles();
         this.texture.frame = new Rectangle();
     }
 };
 
 TilingSprite.prototype._onBitmapLoad = function() {
+    if (this._rrUseBigTiles()) {
+        this._rrEnterBigTiles();
+        return;
+    }
+    this._rrLeaveBigTiles();
     // v8: REPLACE the whole texture so cached bounds (from the initial 1x1
     // empty stub) get reset. Mutating .source alone leaves the sprite
     // rendering at 1x1. v5/v6/v7 can use the legacy mutation pattern.
@@ -3582,6 +3636,8 @@ TilingSprite.prototype._onBitmapLoad = function() {
 };
 
 TilingSprite.prototype._refresh = function() {
+    // A picture in squares is drawn whole; a frame within it is not kept.
+    if (this._rrBig) return;
     const texture = this.texture;
     const frame = this._frame.clone();
     if (frame.width === 0 && frame.height === 0 && this._bitmap) {
@@ -3616,6 +3672,299 @@ TilingSprite.prototype._refresh = function() {
         }
         texture._updateID++;
     }
+};
+
+//-----------------------------------------------------------------------------
+// A picture bigger than one texture (see `Bitmap.bigTilesOf`): its squares
+// drawn as sprites in a container of the sprite that shows it. `lay` places
+// the squares that show a view of the picture (`Bitmap.bigTileCells`), each
+// cropped to the view, shifted by (shiftX, shiftY); it does nothing when
+// nothing changed, and allocates only when a square comes into view.
+//
+// Only what is on the screen goes to the graphics card. `watch`, once a
+// frame before the picture is drawn, shows the squares on the screen (and
+// `SLACK` past it, for a camera that moved since), sends one square a frame
+// that lies within `MARGIN` of the screen to the card ahead of need, and marks
+// those as wanted; `Bitmap.sweepBigTiles` takes off the card a square not
+// wanted for `Bitmap.BIG_KEEP` ms. A 6500 x 17000 picture is 442 MB on the
+// card whole; at 1920 x 1080 the screen and its margin hold about 40 of its
+// 768 px squares, under 100 MB (91 MB measured at a dash, 2026-12-10).
+
+function BigTileLayer(owner, repeat) {
+    this.container = new PIXI.Container();
+    this.container.__rrUpdatesChildren = true;
+    this.container.label = "big picture";
+    owner.addChildAt(this.container, 0);
+    this.repeat = !!repeat;
+    this.tiles = null;
+    this.sprites = [];
+    this.cells = [];
+    this.near = [];
+    this.count = 0;
+    this.laid = [null, NaN, NaN, NaN, NaN, NaN, NaN];
+    this._watchKey = [NaN, NaN, NaN, NaN, NaN, NaN, false, false];
+    this._watchSeenAt = 0;
+    this._nearCount = 0;
+    this._lastFocusX = NaN;
+    this._lastFocusY = NaN;
+}
+
+BigTileLayer.SLACK = 256;
+BigTileLayer.MARGIN = 768;
+BigTileLayer.PRIORITY_AHEAD = true;
+BigTileLayer.REUSE_TEXTURES = true;
+BigTileLayer.CACHE_WATCH = true;
+BigTileLayer._matrix = null;
+BigTileLayer._point = null;
+
+BigTileLayer.prototype.lay = function(viewWidth, viewHeight, ox, oy, shiftX, shiftY) {
+    const tiles = this.tiles;
+    const laid = this.laid;
+    if (laid[0] === tiles && laid[1] === viewWidth && laid[2] === viewHeight && laid[3] === ox && laid[4] === oy
+        && laid[5] === shiftX && laid[6] === shiftY) return;
+    laid[0] = tiles;
+    laid[1] = viewWidth;
+    laid[2] = viewHeight;
+    laid[3] = ox;
+    laid[4] = oy;
+    laid[5] = shiftX;
+    laid[6] = shiftY;
+    const count = tiles ? Bitmap.bigTileCells(tiles.list, tiles.width, tiles.height, viewWidth, viewHeight, ox, oy, this.cells) : 0;
+    this.count = count;
+    const sprites = this.sprites;
+    // Reuse existing sprites whose texture already references the same square source so crossing a square
+    // seam does not destroy and allocate new PIXI.Texture objects every tile boundary.
+    if (BigTileLayer.REUSE_TEXTURES && count > 0 && sprites.length > 0) {
+        for (let n = 0; n < count; n++) {
+            const source = tiles.list[this.cells[n].tile].source;
+            if (sprites[n] && sprites[n].texture.source === source) continue;
+            for (let m = n + 1; m < sprites.length; m++) {
+                if (sprites[m].texture.source === source) {
+                    const tmp = sprites[n];
+                    sprites[n] = sprites[m];
+                    sprites[m] = tmp;
+                    break;
+                }
+            }
+        }
+    }
+    for (let n = 0; n < count; n++) {
+        const cell = this.cells[n];
+        const source = tiles.list[cell.tile].source;
+        let sprite = sprites[n];
+        if (!sprite || sprite.texture.source !== source) {
+            const texture = new PIXI.Texture({
+                source, frame: new PIXI.Rectangle(cell.fx, cell.fy, cell.w, cell.h), dynamic: true
+            });
+            if (sprite) {
+                const old = sprite.texture;
+                sprite.texture = texture;
+                old.destroy();
+            } else {
+                sprite = new PIXI.Sprite(texture);
+                sprites.push(sprite);
+                this.container.addChild(sprite);
+            }
+        } else {
+            const frame = sprite.texture.frame;
+            if (frame.x !== cell.fx || frame.y !== cell.fy || frame.width !== cell.w || frame.height !== cell.h) {
+                frame.x = cell.fx;
+                frame.y = cell.fy;
+                frame.width = cell.w;
+                frame.height = cell.h;
+                sprite.texture.update();
+            }
+        }
+        sprite.position.set(cell.x + shiftX, cell.y + shiftY);
+    }
+    for (let n = count; n < sprites.length; n++) sprites[n].visible = false;
+    this._watchKey[7] = false;
+    this.watch();
+};
+
+/** The squares on the screen shown, those near it sent ahead and kept (see above). */
+BigTileLayer.prototype.watch = function() {
+    const tiles = this.tiles;
+    if (!tiles || this.container.destroyed) return;
+    const laid = this.laid;
+    const viewWidth = laid[1], viewHeight = laid[2], ox = laid[3], oy = laid[4], shiftX = laid[5], shiftY = laid[6];
+    // The screen in the view's own space: a box round its corners, from the transform as it stands now.
+    const matrix = this.container.getGlobalTransform(BigTileLayer._matrix || (BigTileLayer._matrix = new PIXI.Matrix()), false);
+    const point = BigTileLayer._point || (BigTileLayer._point = new PIXI.Point());
+    const screenWidth = typeof Graphics !== "undefined" && Graphics.width || 816;
+    const screenHeight = typeof Graphics !== "undefined" && Graphics.height || 624;
+    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+    for (let corner = 0; corner < 4; corner++) {
+        point.set(corner & 1 ? screenWidth : 0, corner & 2 ? screenHeight : 0);
+        matrix.applyInverse(point, point);
+        left = Math.min(left, point.x - shiftX);
+        right = Math.max(right, point.x - shiftX);
+        top = Math.min(top, point.y - shiftY);
+        bottom = Math.max(bottom, point.y - shiftY);
+    }
+    if (!(right > left) || !(bottom > top)) return;
+    const now = performance.now();
+    const list = tiles.list;
+    // A sprite hidden or off the stage wants nothing: its squares go after BIG_KEEP.
+    const shown = this.container.worldVisible && !!this.container.parent;
+    const wk = this._watchKey;
+    if (BigTileLayer.CACHE_WATCH && wk[7] && wk[6] === shown && wk[0] === left && wk[1] === top && wk[2] === right
+        && wk[3] === bottom && wk[4] === ox && wk[5] === oy) {
+        if (shown && now - this._watchSeenAt >= 200) {
+            this._watchSeenAt = now;
+            for (let n = 0; n < this.count; n++) {
+                if (this.sprites[n].visible) list[this.cells[n].tile].seen = now;
+            }
+            for (let n = 0; n < this._nearCount; n++) list[this.near[n].tile].seen = now;
+            Bitmap.watchBigTiles(tiles);
+        }
+        return;
+    }
+    const slack = BigTileLayer.SLACK;
+    for (let n = 0; n < this.count; n++) {
+        const cell = this.cells[n];
+        const on = shown && cell.x < right + slack && cell.x + cell.w > left - slack
+            && cell.y < bottom + slack && cell.y + cell.h > top - slack;
+        const sprite = this.sprites[n];
+        if (sprite.visible !== on) sprite.visible = on;
+        if (on) {
+            const tile = list[cell.tile];
+            tile.seen = now;
+            tile.onCard = true;
+        }
+    }
+    if (!shown) {
+        wk[0] = left; wk[1] = top; wk[2] = right; wk[3] = bottom; wk[4] = ox; wk[5] = oy; wk[6] = false; wk[7] = true;
+        this._nearCount = 0;
+        return;
+    }
+    // The squares within MARGIN of the screen; for a sprite's frame, inside the frame.
+    const margin = BigTileLayer.MARGIN;
+    let x0 = left - margin, y0 = top - margin, x1 = right + margin, y1 = bottom + margin;
+    if (!this.repeat) {
+        x0 = Math.max(0, x0);
+        y0 = Math.max(0, y0);
+        x1 = Math.min(viewWidth, x1);
+        y1 = Math.min(viewHeight, y1);
+    }
+    if (!(x1 > x0) || !(y1 > y0)) return;
+    const count = Bitmap.bigTileCells(list, tiles.width, tiles.height, Math.ceil(x1 - x0), Math.ceil(y1 - y0),
+        Math.floor(ox + x0), Math.floor(oy + y0), this.near);
+    this._nearCount = count;
+    // Pick the un-uploaded square closest to the screen center, biased in the direction of scroll so
+    // squares about to enter view are always uploaded before squares behind the camera.
+    let ahead = null, pending = 0;
+    if (BigTileLayer.PRIORITY_AHEAD) {
+        const cx = (left + right) * 0.5, cy = (top + bottom) * 0.5;
+        const fx = ox + cx, fy = oy + cy;
+        let dx = Number.isFinite(this._lastFocusX) ? fx - this._lastFocusX : 0;
+        let dy = Number.isFinite(this._lastFocusY) ? fy - this._lastFocusY : 0;
+        // Ignore wrap-around jumps larger than half the picture.
+        if (Math.abs(dx) > tiles.width * 0.5) dx = 0;
+        if (Math.abs(dy) > tiles.height * 0.5) dy = 0;
+        this._lastFocusX = fx;
+        this._lastFocusY = fy;
+        const bias = margin * 0.75;
+        const aimX = (cx - x0) + Math.max(-bias, Math.min(bias, dx * 6));
+        const aimY = (cy - y0) + Math.max(-bias, Math.min(bias, dy * 6));
+        let bestDist = Infinity;
+        for (let n = 0; n < count; n++) {
+            const cell = this.near[n];
+            const tile = list[cell.tile];
+            tile.seen = now;
+            if (!tile.onCard) {
+                pending++;
+                const tx = cell.x + cell.w * 0.5 - aimX, ty = cell.y + cell.h * 0.5 - aimY;
+                const dist = tx * tx + ty * ty;
+                if (dist < bestDist) { bestDist = dist; ahead = tile; }
+            }
+        }
+    } else {
+        for (let n = 0; n < count; n++) {
+            const tile = list[this.near[n].tile];
+            tile.seen = now;
+            if (!tile.onCard) { pending++; if (!ahead) ahead = tile; }
+        }
+    }
+    // One square a frame for every picture, so a row coming into reach is spread over a few frames.
+    if (ahead && Bitmap._aheadFrame !== Graphics.frameCount) {
+        const renderer = Graphics.app && Graphics.app.renderer;
+        if (renderer && renderer.texture && typeof renderer.texture.initSource === "function") {
+            Bitmap._aheadFrame = Graphics.frameCount;
+            renderer.texture.initSource(ahead.source);
+            ahead.onCard = true;
+            pending--;
+        }
+    }
+    wk[0] = left; wk[1] = top; wk[2] = right; wk[3] = bottom; wk[4] = ox; wk[5] = oy; wk[6] = true;
+    wk[7] = pending === 0;
+    this._watchSeenAt = now;
+    Bitmap.watchBigTiles(tiles);
+};
+
+BigTileLayer.prototype.destroy = function(owner) {
+    owner.removeChild(this.container);
+    // The squares' sources are their bitmap's; each sprite's texture is its own.
+    this.container.destroy({ children: true, texture: true });
+    this.sprites.length = 0;
+};
+
+/**
+ * A clear texture for a sprite that shows its picture in squares: it keeps
+ * the sprite's size (its `orig`, w x h) and draws nothing. Reused while the
+ * sprite has it.
+ */
+BigTileLayer.clearTexture = function(texture, width, height) {
+    if (texture && texture.__rrBigClear && !texture.destroyed) {
+        if (texture.orig.width !== width || texture.orig.height !== height) {
+            texture.orig.width = width;
+            texture.orig.height = height;
+            texture.update();
+        }
+        return texture;
+    }
+    const made = new PIXI.Texture({
+        source: Bitmap.clearSource(), frame: new PIXI.Rectangle(0, 0, 1, 1),
+        orig: new PIXI.Rectangle(0, 0, width, height), dynamic: true
+    });
+    made.__rrSpriteOwned = true;
+    made.__rrBigClear = true;
+    return made;
+};
+
+TilingSprite.prototype._rrUseBigTiles = function() {
+    return !!PIXI.TextureSource && !!this._bitmap && this._bitmap.isOversized();
+};
+
+TilingSprite.prototype._rrEnterBigTiles = function() {
+    const tiles = Bitmap.bigTilesOf(this._bitmap);
+    if (!tiles) return;
+    if (!this._rrBig) {
+        this._rrBig = new BigTileLayer(this, true);
+        const old = this.texture;
+        this.texture = new PIXI.Texture({ source: Bitmap.clearSource() });
+        this.texture.__rrSpriteOwned = true;
+        if (old && old.__rrSpriteOwned && !old.destroyed) old.destroy();
+    }
+    this._rrBig.tiles = tiles;
+    this._rrLayBigTiles();
+};
+
+TilingSprite.prototype._rrLeaveBigTiles = function() {
+    if (!this._rrBig) return;
+    this._rrBig.destroy(this);
+    this._rrBig = null;
+};
+
+/** A tiling sprite's squares: its size, from `origin`, the picture repeated both ways. */
+TilingSprite.prototype._rrLayBigTiles = function() {
+    const big = this._rrBig;
+    const laid = big.laid;
+    const width = Math.max(0, Math.round(this._width)), height = Math.max(0, Math.round(this._height));
+    const ox = Math.round(this.origin.x), oy = Math.round(this.origin.y);
+    // `lay` watches when it lays; a still frame is watched here (the camera, or the sprite, may have moved).
+    if (laid[0] === big.tiles && laid[1] === width && laid[2] === height && laid[3] === ox && laid[4] === oy) big.watch();
+    else big.lay(width, height, ox, oy, 0, 0);
 };
 
 //-----------------------------------------------------------------------------

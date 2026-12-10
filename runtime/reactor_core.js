@@ -4499,7 +4499,250 @@ Bitmap.prototype.destroy = function() {
         this._baseTexture.destroy();
         this._baseTexture = null;
     }
+    Bitmap.releaseBigTiles(this);
     this._destroyCanvas();
+};
+
+//-----------------------------------------------------------------------------
+// A picture bigger than one texture.
+//
+// A graphics card takes a texture up to MAX_TEXTURE_SIZE a side: 16384 on most
+// Windows machines and on Intel graphics. A parallax or an image layer drawn
+// over a whole map passes that easily (6500 x 17000 for a map of 135 x 354
+// tiles of 48 px); uploaded whole it fails, and the map shows black. Such a
+// picture is cut once into squares that fit (`BIG_TILE` a side, a whole number
+// of 16, 24, 32, 48 and 64 px tiles), kept with its bitmap, and a sprite or a
+// tiling sprite that shows it draws the squares in view in place of its own
+// texture (`BigTileLayer`). Only the squares on or near the screen are on the
+// graphics card (`BigTileLayer.prototype.watch`, `Bitmap.sweepBigTiles`); the
+// squares are small so that sending one there is short. A picture that fits is
+// drawn as before. A picture drawn on after it was cut keeps the squares it had.
+
+Bitmap.BIG_TILE = 768;
+// How long a square no sprite wants stays on the card, in ms: walking back and
+// forth over a square's edge does not send it again each time.
+Bitmap.BIG_KEEP = 2000;
+// Paced GPU eviction: unload at most BIG_SWEEP_MAX expired squares per BIG_SWEEP_MS
+// so fast movement never destroys dozens of textures in one frame.
+Bitmap.BIG_SWEEP_MAX = 4;
+Bitmap.BIG_SWEEP_MS = 100;
+Bitmap.BIG_GRID_FAST = true;
+Bitmap._bigLive = new Set();
+Bitmap._bigSweeper = null;
+Bitmap._bigSweptAt = 0;
+Bitmap._aheadFrame = -1;
+// The largest side drawn as one texture; 0 asks the graphics card. Set lower
+// to see the squares on a card that takes more.
+Bitmap.maxTextureSide = 0;
+Bitmap._limitGl = null;
+Bitmap._limit = 0;
+Bitmap._clearSource = null;
+
+Bitmap.textureLimit = function() {
+    if (Bitmap.maxTextureSide > 0) return Bitmap.maxTextureSide;
+    const renderer = typeof Graphics !== "undefined" && Graphics.app && Graphics.app.renderer;
+    const gl = renderer && renderer.gl;
+    // A lost context answers null; most cards take 16384.
+    if (!gl || (typeof gl.isContextLost === "function" && gl.isContextLost())) return Bitmap._limit || 16384;
+    if (Bitmap._limitGl !== gl) {
+        Bitmap._limitGl = gl;
+        Bitmap._limit = Number(gl.getParameter(gl.MAX_TEXTURE_SIZE)) || 16384;
+    }
+    return Bitmap._limit;
+};
+
+/** Whether this loaded, still picture is too big for one texture and is drawn in squares. */
+Bitmap.prototype.isOversized = function() {
+    if (!PIXI.TextureSource || this._animation || !this.isReady()) return false;
+    const width = this.width, height = this.height;
+    // WebGL 2 promises 2048: nothing smaller asks the card.
+    if (width <= 2048 && height <= 2048) return false;
+    const limit = Bitmap.textureLimit();
+    return width > limit || height > limit;
+};
+
+/** A clear pixel: the texture of a sprite whose picture is drawn in squares. */
+Bitmap.clearSource = function() {
+    if (!Bitmap._clearSource) {
+        Bitmap._clearSource = new PIXI.BufferImageSource({
+            resource: new Uint8Array(4), width: 1, height: 1, label: "clear"
+        });
+    }
+    return Bitmap._clearSource;
+};
+
+/** The squares of an oversized bitmap, cut once and kept with it (`Bitmap.destroy` lets them go). */
+Bitmap.bigTilesOf = function(bitmap) {
+    const image = bitmap && (bitmap._canvas || bitmap._image);
+    const width = bitmap ? bitmap.width : 0;
+    const height = bitmap ? bitmap.height : 0;
+    if (!image || !(width > 0) || !(height > 0)) return null;
+    const held = bitmap._rrBigTiles;
+    if (held && held.image === image && held.width === width && held.height === height) return held;
+    Bitmap.releaseBigTiles(bitmap);
+    const side = Bitmap.BIG_TILE;
+    const scaleMode = bitmap.smooth ? "linear" : "nearest";
+    const list = [];
+    list.side = side;
+    list.cols = Math.ceil(width / side);
+    list.rows = Math.ceil(height / side);
+    const tiles = { image, width, height, side, list };
+    for (let y = 0; y < height; y += side) {
+        for (let x = 0; x < width; x += side) {
+            const w = Math.min(side, width - x);
+            const h = Math.min(side, height - y);
+            const canvas = document.createElement("canvas");
+            canvas.width = w;
+            canvas.height = h;
+            // Kept in memory, not on the card: the card holds only the squares in reach.
+            canvas.getContext("2d", { willReadFrequently: true }).drawImage(image, x, y, w, h, 0, 0, w, h);
+            const source = new PIXI.CanvasSource({
+                resource: canvas,
+                scaleMode,
+                addressMode: "clamp-to-edge",
+                autoGenerateMipmaps: false,
+                label: (bitmap._url || "bitmap") + " @" + x + "," + y
+            });
+            list.push({ x, y, w, h, source, seen: 0, onCard: false });
+        }
+    }
+    bitmap._rrBigTiles = tiles;
+    return tiles;
+};
+
+/** A picture with squares a sprite wants: swept from now on, once a frame, before the frame is drawn. */
+Bitmap.watchBigTiles = function(tiles) {
+    Bitmap._bigLive.add(tiles);
+    const renderer = typeof Graphics !== "undefined" && Graphics.app && Graphics.app.renderer;
+    if (!renderer || !renderer.runners || !renderer.runners.prerender) return;
+    if (Bitmap._bigSweeper && Bitmap._bigSweeper.renderer === renderer) return;
+    Bitmap._bigSweeper = { renderer, prerender: () => Bitmap.sweepBigTiles(performance.now()) };
+    renderer.runners.prerender.add(Bitmap._bigSweeper);
+};
+
+/** Take off the card the squares no sprite has wanted for BIG_KEEP ms, paced per sweep to avoid destroy spikes. */
+Bitmap.sweepBigTiles = function(now) {
+    const interval = Bitmap.BIG_SWEEP_MS > 0 ? Bitmap.BIG_SWEEP_MS : 250;
+    if (now - Bitmap._bigSweptAt < interval) return;
+    Bitmap._bigSweptAt = now;
+    const budget = Bitmap.BIG_SWEEP_MAX > 0 ? Bitmap.BIG_SWEEP_MAX : Infinity;
+    let unloaded = 0;
+    for (const tiles of Bitmap._bigLive) {
+        let left = 0;
+        for (const tile of tiles.list) {
+            if (!tile.onCard) continue;
+            if (now - tile.seen > Bitmap.BIG_KEEP && unloaded < budget) {
+                tile.onCard = false;
+                unloaded++;
+                if (!tile.source.destroyed) tile.source.unload();
+            } else {
+                left++;
+            }
+        }
+        if (!left) Bitmap._bigLive.delete(tiles);
+    }
+};
+
+/** Let go of an oversized bitmap's squares. */
+Bitmap.releaseBigTiles = function(bitmap) {
+    const tiles = bitmap && bitmap._rrBigTiles;
+    if (!tiles) return;
+    bitmap._rrBigTiles = null;
+    Bitmap._bigLive.delete(tiles);
+    for (const tile of tiles.list) {
+        const canvas = tile.source.resource;
+        tile.source.destroy();
+        if (canvas) {
+            canvas.width = 0;
+            canvas.height = 0;
+        }
+    }
+};
+
+/**
+ * The places of a picture's squares in a view: `list` the squares ({x, y, w, h}
+ * in the picture), the picture `width` x `height` repeated both ways, its pixel
+ * (ox, oy) at the view's top left. Each place is written into `out` (reused):
+ * which square, where in the view, and the part of the square shown. Returns
+ * how many. A view inside the picture (a sprite's frame) is the same rule with
+ * nothing repeated.
+ */
+Bitmap.bigTileCells = function(list, width, height, viewWidth, viewHeight, ox, oy, out) {
+    if (!(viewWidth > 0) || !(viewHeight > 0) || !list.length) return 0;
+    ox = ((ox % width) + width) % width;
+    oy = ((oy % height) + height) % height;
+    let count = 0;
+    // O(visible) uniform-grid fast path when the view does not lap the picture: visits the exact same
+    // tiles in row-major order without scanning off-screen squares.
+    const side = Bitmap.BIG_GRID_FAST !== false ? list.side : 0;
+    if (side > 0 && list.cols > 0 && list.rows > 0 && viewWidth < width && viewHeight < height) {
+        const cols = list.cols, rows = list.rows;
+        const rWrap = oy + viewHeight > height, cWrap = ox + viewWidth > width;
+        const rA0 = 0, rA1 = rWrap ? Math.floor((oy + viewHeight - height - 1e-6) / side) : -1;
+        const rB0 = Math.floor(oy / side), rB1 = rWrap ? rows - 1 : Math.min(rows - 1, Math.floor((oy + viewHeight - 1e-6) / side));
+        const cA0 = 0, cA1 = cWrap ? Math.floor((ox + viewWidth - width - 1e-6) / side) : -1;
+        const cB0 = Math.floor(ox / side), cB1 = cWrap ? cols - 1 : Math.min(cols - 1, Math.floor((ox + viewWidth - 1e-6) / side));
+        for (let rPass = 0; rPass < 2; rPass++) {
+            const r0 = rPass === 0 ? rA0 : rB0, r1 = rPass === 0 ? rA1 : rB1;
+            if (r1 < r0) continue;
+            const yShift = rPass === 0 ? height - oy : -oy;
+            for (let r = r0; r <= r1; r++) {
+                const rowBase = r * cols;
+                for (let cPass = 0; cPass < 2; cPass++) {
+                    const c0 = cPass === 0 ? cA0 : cB0, c1 = cPass === 0 ? cA1 : cB1;
+                    if (c1 < c0) continue;
+                    const xShift = cPass === 0 ? width - ox : -ox;
+                    for (let c = c0; c <= c1; c++) {
+                        const i = rowBase + c;
+                        const tile = list[i];
+                        const x = tile.x + xShift, y = tile.y + yShift;
+                        const left = x > 0 ? x : 0, right = x + tile.w < viewWidth ? x + tile.w : viewWidth;
+                        if (right <= left) continue;
+                        const top = y > 0 ? y : 0, bottom = y + tile.h < viewHeight ? y + tile.h : viewHeight;
+                        if (bottom <= top) continue;
+                        const cell = out[count] || (out[count] = { tile: 0, x: 0, y: 0, fx: 0, fy: 0, w: 0, h: 0 });
+                        cell.tile = i;
+                        cell.x = left;
+                        cell.y = top;
+                        cell.fx = left - x;
+                        cell.fy = top - y;
+                        cell.w = right - left;
+                        cell.h = bottom - top;
+                        count++;
+                    }
+                }
+            }
+        }
+        return count;
+    }
+    for (let i = 0; i < list.length; i++) {
+        const tile = list[i];
+        // The first lap of this square whose right (bottom) edge is in view.
+        let x0 = tile.x - ox;
+        while (x0 + tile.w - width > 0) x0 -= width;
+        let y0 = tile.y - oy;
+        while (y0 + tile.h - height > 0) y0 -= height;
+        for (let x = x0; x < viewWidth; x += width) {
+            const left = Math.max(0, x);
+            const right = Math.min(viewWidth, x + tile.w);
+            if (right <= left) continue;
+            for (let y = y0; y < viewHeight; y += height) {
+                const top = Math.max(0, y);
+                const bottom = Math.min(viewHeight, y + tile.h);
+                if (bottom <= top) continue;
+                const cell = out[count] || (out[count] = { tile: 0, x: 0, y: 0, fx: 0, fy: 0, w: 0, h: 0 });
+                cell.tile = i;
+                cell.x = left;
+                cell.y = top;
+                cell.fx = left - x;
+                cell.fy = top - y;
+                cell.w = right - left;
+                cell.h = bottom - top;
+                count++;
+            }
+        }
+    }
+    return count;
 };
 
 /**

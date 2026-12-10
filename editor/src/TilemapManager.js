@@ -3281,28 +3281,33 @@ class TilemapManager {
             if (this.destroyed || generation !== this._mapLoadGeneration ||
                 this.currentMap !== map || this.layers.parallax !== parallaxLayer) return;
 
-            // MZ semantics: the parallax ALWAYS repeats to fill the map —
-            // in-game it's a screen-filling TilingSprite and the MZ editor
-            // tiles it across the whole map. The loop flags only control
-            // SCROLLING, not whether the image tiles. Nearest sampling
-            // keeps zoomed parallax consistent with the pixel-art tiles.
-            texture.source.style.addressMode = 'repeat';
-            texture.source.style.scaleMode = 'nearest';
-
             const mapPixelWidth = map.width * this.TILE_WIDTH;
             const mapPixelHeight = map.height * this.TILE_HEIGHT;
 
-            this.parallaxSprite = new PIXI.TilingSprite({
-                texture: texture,
-                width: mapPixelWidth,
-                height: mapPixelHeight
-            });
+            if (globalThis.RRBigPicture?.isBig(texture, this.app?.renderer?.gl)) {
+                // Too big for one texture: drawn in squares (utils/BigPicture.js).
+                this.parallaxSprite = RRBigPicture.create(texture, { repeat: true, width: mapPixelWidth, height: mapPixelHeight });
+            } else {
+                // MZ semantics: the parallax ALWAYS repeats to fill the map —
+                // in-game it's a screen-filling TilingSprite and the MZ editor
+                // tiles it across the whole map. The loop flags only control
+                // SCROLLING, not whether the image tiles. Nearest sampling
+                // keeps zoomed parallax consistent with the pixel-art tiles.
+                texture.source.style.addressMode = 'repeat';
+                texture.source.style.scaleMode = 'nearest';
+
+                this.parallaxSprite = new PIXI.TilingSprite({
+                    texture: texture,
+                    width: mapPixelWidth,
+                    height: mapPixelHeight
+                });
+
+                // Initialize tilePosition for scrolling (wraps via texture
+                // repeat, so the sprite never needs to be oversized)
+                this.parallaxSprite.tilePosition = { x: 0, y: 0 };
+            }
             this.parallaxSprite.x = 0;
             this.parallaxSprite.y = 0;
-
-            // Initialize tilePosition for scrolling (wraps via texture
-            // repeat, so the sprite never needs to be oversized)
-            this.parallaxSprite.tilePosition = { x: 0, y: 0 };
 
             // Add to parallax layer
             this.layers.parallax.addChild(this.parallaxSprite);

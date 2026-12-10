@@ -474,11 +474,13 @@ test('the far banks of a glowing lake are lit: where the volume does not hold th
     // The lit shader: one more lookup, only where the volume's share is not whole, with the bake's own falloff.
     const glsl = R.LightGrid.glsl(R.lightGlsl(false));
     assert.match(glsl, /uniform highp sampler2D rrWaterFar;\nuniform vec4 rrWaterFarMap;\nuniform vec4 rrWaterFarBox;\nuniform float rrWaterFarEdge;/);
-    assert.match(glsl, /if \(rrWaterFarEdge > 0\.0\) \{\n\t\tfloat rrWB = 0\.0;\n\t\tif \(rrVolumeOn != 0\) \{/);
-    assert.match(glsl, /rrWB = clamp\(1\.0 \+ min\(min\(rrVP0\.x - rrWaterFarBox\.x, rrWaterFarBox\.z - rrVP0\.x\), min\(rrVP0\.z - rrWaterFarBox\.y, rrWaterFarBox\.w - rrVP0\.z\)\) \/ rrWaterFarEdge, 0\.0, 1\.0\);/, 'the volume\'s share, as its bake faded it');
+    assert.match(glsl, /if \(rrWaterFarEdge > 0\.0\) \{\n\t\tfloat rrWB = rrInVol \? clamp\(/, 'the volume\'s share only inside its box (rrInVol: on, and the point within it)');
+    assert.match(glsl, /bool rrInVol = false;\n\tif \(rrVolumeOn != 0\) \{\n\t\tvec3 rrQ = \(rrVP0 - rrVolumeOrigin\) \* rrVolumeInvSize;\n\t\tif \(all\(greaterThanEqual\(rrQ, vec3\(0\.0\)\)\) && all\(lessThanEqual\(rrQ, vec3\(1\.0\)\)\)\) \{\n\t\t\trrInVol = true;/);
+    assert.match(glsl, /: 0\.0;\n\t\tif \(rrWB < 1\.0 \|\| rrWaterSheen > 0\.0\) \{/, 'no lookup where the volume holds it all and no sheen wants it');
+    assert.match(glsl, /rrWB = rrInVol \? clamp\(1\.0 \+ min\(min\(rrVP0\.x - rrWaterFarBox\.x, rrWaterFarBox\.z - rrVP0\.x\), min\(rrVP0\.z - rrWaterFarBox\.y, rrWaterFarBox\.w - rrVP0\.z\)\) \/ rrWaterFarEdge, 0\.0, 1\.0\) : 0\.0;/, 'the volume\'s share, as its bake faded it');
     assert.match(W.BAKE_GLSL, /float edge = min\(min\(p\.x - rrBakeWaterBox\.x, rrBakeWaterBox\.z - p\.x\), min\(p\.z - rrBakeWaterBox\.y, rrBakeWaterBox\.w - p\.z\)\);\n\treturn e\.rgb \* \(f \* clamp\(1\.0 \+ edge \/ rrBakeWaterEdge, 0\.0, 1\.0\)\);/, 'the same measure in the bake');
-    assert.match(glsl, /if \(all\(greaterThanEqual\(rrWU, vec2\(0\.0\)\)\) && all\(lessThanEqual\(rrWU, vec2\(1\.0\)\)\)\) \{\n\t\t\tvec4 rrWL = textureLod\(rrWaterFar, rrWU, 0\.0\);/, 'read wherever water glows on the map (the sheen takes all of it), never past the map');
-    assert.match(glsl, /rrWaterShone = rrWL\.rgb \* pow\(max\(0\.0, 1\.0 - \(rrWY >= 0\.0 \? rrWY \/ rrWaterFarMap\.z : -rrWY \/ rrWaterFarMap\.w\)\), 1\.5\);\n\t\t\tsum \+= rrWaterShone \* \(1\.0 - rrWB\);/, 'the share the volume does not hold joins the light, with the bake\'s falloff over and under the water');
+    assert.match(glsl, /if \(all\(greaterThanEqual\(rrWU, vec2\(0\.0\)\)\) && all\(lessThanEqual\(rrWU, vec2\(1\.0\)\)\)\) \{\n\t\t\t\tvec4 rrWL = textureLod\(rrWaterFar, rrWU, 0\.0\);/, 'read wherever water glows on the map (the sheen takes all of it), never past the map');
+    assert.match(glsl, /rrWaterShone = rrWL\.rgb \* pow\(max\(0\.0, 1\.0 - \(rrWY >= 0\.0 \? rrWY \/ rrWaterFarMap\.z : -rrWY \/ rrWaterFarMap\.w\)\), 1\.5\);\n\t\t\t\tsum \+= rrWaterShone \* \(1\.0 - rrWB\);/, 'the share the volume does not hold joins the light, with the bake\'s falloff over and under the water');
     assert.match(W.BAKE_GLSL, /float f = pow\(max\(0\.0, 1\.0 - \(dy >= 0\.0 \? dy \/ rrBakeWaterMap\.z : -dy \/ rrBakeWaterMap\.w\)\), 1\.5\);/);
     assert.ok(glsl.indexOf('rrWaterFarEdge > 0.0') > glsl.indexOf('texture(rrVolumeStatic, rrQ)') && glsl.indexOf('rrWaterFarEdge > 0.0') < glsl.indexOf('rrDynOn != 0'), 'after the volume is read');
 

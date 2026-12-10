@@ -5810,6 +5810,11 @@ PluginManager.loadScript = function(filename) {
     script.defer = true;
     script.onerror = this.onError.bind(this);
     script._url = url;
+    // Run before the next plugin does: the map painting methods this one changed are its own (Tilemap.ChunkPaint.note).
+    script.addEventListener("load", () => {
+        const paint = typeof Tilemap !== "undefined" && Tilemap.ChunkPaint;
+        if (paint && paint.note) paint.note(paint.scriptName(url));
+    });
     document.body.appendChild(script);
 };
 
