@@ -4298,6 +4298,7 @@ Object.defineProperty(Window.prototype, "opacity", {
     },
     set: function(value) {
         this._container.alpha = Math.min(Math.max(value, 0), 255) / 255;
+        if (Window.HIDE_CLOSED_CONTAINER) this._container.visible = this._openness > 0 && this._container.alpha > 0;
     },
     configurable: true
 });
@@ -4340,6 +4341,9 @@ Object.defineProperty(Window.prototype, "contentsOpacity", {
  * @type number
  * @name Window#openness
  */
+/** The kill switch: false leaves closed windows' zero-height _container visible in PIXI v8. */
+Window.HIDE_CLOSED_CONTAINER = true;
+
 Object.defineProperty(Window.prototype, "openness", {
     get: function() {
         return this._openness;
@@ -4349,6 +4353,7 @@ Object.defineProperty(Window.prototype, "openness", {
             this._openness = Math.min(Math.max(value, 0), 255);
             this._container.scale.y = this._openness / 255;
             this._container.y = (this.height / 2) * (1 - this._openness / 255);
+            if (Window.HIDE_CLOSED_CONTAINER) this._container.visible = this._openness > 0 && this._container.alpha > 0;
         }
     },
     configurable: true
@@ -4639,6 +4644,7 @@ Window.prototype._createAllParts = function() {
 Window.prototype._createContainer = function() {
     this._container = new PIXI.Container();
     this._container.__rrUpdatesChildren = true;
+    if (Window.HIDE_CLOSED_CONTAINER) this._container.visible = this._openness > 0;
     this.addChild(this._container);
 };
 
@@ -5539,7 +5545,7 @@ ColorFilter.isNeutralSceneMatrix = function(filter) {
     for (let i = 0; i < 20; i++) if (m[i] !== (i === 0 || i === 6 || i === 12 || i === 18 ? 1 : 0)) return false;
     return true;
 };
-ColorFilter._scenePassCanSkip = function(owner) {
+ColorFilter._scenePassCanSkip = function(owner, walk = true) {
     const scene = globalThis.SceneManager?._scene, ss = scene?._spriteset;
     const app = globalThis.Graphics?._app, renderer = app?.renderer;
     if (!ss || !renderer || (owner !== scene && owner !== ss) || app.stage !== scene || scene.parent ||
@@ -5575,7 +5581,7 @@ ColorFilter._scenePassCanSkip = function(owner) {
     // Destination-out/erase/custom blending can punch holes in the backdrop.
     // Keep isolation whenever such content is present. Normal, additive,
     // multiply and screen blending all keep an opaque destination opaque.
-    return ColorFilter._sceneBlendsKeepBackdrop(scene);
+    return walk ? ColorFilter._sceneBlendsKeepBackdrop(scene) : true;
 };
 // The walk above, once per draw over every visible node of the scene: plain
 // functions, and no empty array made for each node without filters or
@@ -5596,6 +5602,11 @@ ColorFilter._sceneBlendsKeepBackdrop = function(node) {
 // PIXI increments renderer.tick for each render, including snapshots. Share
 // the scene scan across the three filters only for that draw; colour matrices
 // and explicit enabled changes are still checked on every query.
+// The chain from the scene to the backdrop and its filters are checked every
+// draw, so a fade, a hidden backdrop or a plugin's change keeps its pass on
+// that frame. The walk of the whole scene for a blend that cuts the backdrop
+// is the costly part: it runs every SCENE_PASS_STRIDE draws, and at once when
+// the chain changed or a child was added to the scene or its spriteset.
 ColorFilter._scenePassChecks = new WeakMap();
 ColorFilter.SCENE_PASS_STRIDE = 8;
 ColorFilter.canSkipScenePass = function(owner) {
@@ -5603,12 +5614,19 @@ ColorFilter.canSkipScenePass = function(owner) {
     if (!renderer || !scene || (owner !== scene && owner !== scene._spriteset)) return false;
     if (!Number.isFinite(renderer.tick)) return ColorFilter._scenePassCanSkip(owner);
     let cached = ColorFilter._scenePassChecks.get(renderer);
+    if (cached && cached.scene === scene && cached.tick === renderer.tick) return cached.allowed;
     const stride = ColorFilter.SCENE_PASS_STRIDE > 1 ? ColorFilter.SCENE_PASS_STRIDE : 1;
-    const chLen = scene.children ? scene.children.length : 0;
-    if (!cached || cached.scene !== scene || cached.chLen !== chLen || renderer.tick - cached.tick >= stride || renderer.tick < cached.tick) {
-        cached = { tick: renderer.tick, scene, chLen, allowed: ColorFilter._scenePassCanSkip(owner) };
-        ColorFilter._scenePassChecks.set(renderer, cached);
+    // The scene's and the spriteset's own children: a layer added there (an effect drawn with erase) is walked at once.
+    const ss = scene._spriteset, chLen = (scene.children ? scene.children.length : 0) * 65536 + (ss && ss.children ? ss.children.length : 0);
+    const shallow = ColorFilter._scenePassCanSkip(owner, false);
+    const same = cached && cached.scene === scene && cached.chLen === chLen && cached.shallow;
+    let blends = false, walkTick = renderer.tick;
+    if (shallow) {
+        if (same && renderer.tick - cached.walkTick < stride && renderer.tick >= cached.walkTick) { blends = cached.blends; walkTick = cached.walkTick; }
+        else blends = ColorFilter._sceneBlendsKeepBackdrop(scene);
     }
+    cached = { tick: renderer.tick, walkTick, scene, chLen, shallow, blends, allowed: shallow && blends };
+    ColorFilter._scenePassChecks.set(renderer, cached);
     return cached.allowed;
 };
 

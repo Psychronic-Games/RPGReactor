@@ -1243,7 +1243,8 @@ test('every page the shell draws has its sections put back as they were left', (
     assert.match(shell, /class="rr-types-panel rr-db-fold" data-category="\$\{category\.key\}" data-section-key="\$\{category\.key\}"/);
     assert.equal((shell.match(/class="rr-terms-panel[^"]* rr-db-fold" data-section-key="/g) || []).length, 6, "Basic Statuses, Parameters, Commands, Battles on the Map, RPG Reactor's Words, Messages");
     // The walking sprite on the Actors page does not draw into a folded card.
-    assert.match(shell, /if \(canvas\.closest\('\.database-section\.is-collapsed'\)\) return;\s*animate\(\);/);
+    // (Nor while the editor is hidden or a playtest holds the graphics card, runtime 20261209.8.)
+    assert.match(shell, /if \(canvas\.closest\('\.database-section\.is-collapsed'\)\) return;\s*if \(document\.hidden \|\| window\.reactor\?\.playtestManager\?\.ownsGpu\?\.\(\)\) return;\s*animate\(\);/);
 });
 
 test('the helper loads before the shell, and the Tactics card is a card like the others', () => {

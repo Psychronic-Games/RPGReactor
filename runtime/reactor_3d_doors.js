@@ -1018,13 +1018,64 @@
             }
             this._count = walkers.length;
         },
+        /** Spatial hash (8-tile cells) so resting doors skip O(doors * walkers) scans while walking. */
+        GRID_CULL: true,
+        /** When all doors are at rest, only query the grid for walkers that moved (plus the player) and iterate only near doors. */
+        NEAR_ONLY_LOOP: true,
+        _gridTick: 0,
+        _nearList: [],
+        _movedIdx: [],
+        markNear(doors, notice, movedOnly) {
+            let grid = doors._rrGrid;
+            if (!grid || doors._rrGridLen !== doors.length) {
+                grid = new Map();
+                for (let i = 0; i < doors.length; i++) {
+                    const d = doors[i];
+                    const cx = Math.floor(d.x / 8), cz = Math.floor(d.z / 8);
+                    const key = (cx + 16384) * 32768 + (cz + 16384);
+                    let bucket = grid.get(key);
+                    if (!bucket) grid.set(key, bucket = []);
+                    bucket.push(d);
+                }
+                doors._rrGrid = grid;
+                doors._rrGridLen = doors.length;
+            }
+            const tick = ++this._gridTick;
+            const pad = Math.max(1, Math.ceil((notice + 3) / 8));
+            const at = this._at, nearList = this._nearList;
+            nearList.length = 0;
+            const probe = (i2) => {
+                const wx = at[i2], wz = at[i2 + 1];
+                if (!(wx === wx && wz === wz)) return;
+                const cx0 = Math.floor(wx / 8), cz0 = Math.floor(wz / 8);
+                for (let dx = -pad; dx <= pad; dx++) {
+                    const row = (cx0 + dx + 16384) * 32768;
+                    for (let dz = -pad; dz <= pad; dz++) {
+                        const bucket = grid.get(row + cz0 + dz + 16384);
+                        if (!bucket) continue;
+                        for (let b = 0; b < bucket.length; b++) {
+                            const d = bucket[b];
+                            if (d._rrNearTick !== tick) { d._rrNearTick = tick; nearList.push(d); }
+                        }
+                    }
+                }
+            };
+            if (movedOnly) {
+                const moved = this._movedIdx;
+                for (let m = 0; m < moved.length; m++) probe(moved[m] * 2);
+            } else {
+                const n = this._count * 2;
+                for (let i = 0; i < n; i += 2) probe(i);
+            }
+            return tick;
+        },
         /** Whether any walker gathered this frame stands within `notice` tiles of the door's doorway (its width counted in). */
         walkerNear(door, notice) {
-            const reach = notice + (door.piece.width || 1) * 0.5 + 1, at = this._at, n = this._count * 2;
+            const reach = notice + (door.piece.width || 1) * 0.5 + 1, reachSq = reach * reach, at = this._at, n = this._count * 2;
             const x = door.x, z = door.z;
             for (let i = 0; i < n; i += 2) {
                 const dx = at[i] - x, dz = at[i + 1] - z;
-                if (dx * dx + dz * dz <= reach * reach) return true;
+                if (dx * dx + dz * dz <= reachSq) return true;
             }
             return false;
         }
@@ -1042,33 +1093,60 @@
         // The farthest any walker can be noticed from this frame (below: 1.2 tiles beyond the door plus the
         // swing at their pace): a shut door at rest with nobody within that of it has nothing to do this frame.
         const walkers = characters || NO_WALKERS;
-        if (R.DoorRest.enabled && R.DoorRest.STATIONARY_SKIP && R.DoorRest._allRest && R.DoorRest._lastDirty === R.DoorRest._dirty
-            && R.DoorRest._lastScene === this && R.DoorRest._lastCount === walkers.length) {
+        const restValid = R.DoorRest.enabled && R.DoorRest._allRest && R.DoorRest._lastDirty === R.DoorRest._dirty
+            && R.DoorRest._lastScene === this && R.DoorRest._lastCount === walkers.length && !!R.DoorRest._lastSig;
+        const movedIdx = R.DoorRest._movedIdx;
+        movedIdx.length = 0;
+        if (restValid && (R.DoorRest.STATIONARY_SKIP || R.DoorRest.NEAR_ONLY_LOOP)) {
             const sig = R.DoorRest._lastSig;
-            let same = !!sig;
-            for (let i = 0; same && i < walkers.length; i++) {
+            let same = true;
+            for (let i = 0; i < walkers.length; i++) {
                 const c = walkers[i], k = i * 3;
-                if (!c) { if (sig[k] === sig[k]) same = false; }
-                else if (sig[k] !== c._realX || sig[k + 1] !== c._realY || sig[k + 2] !== (c._direction || 0)) same = false;
+                if (!c) {
+                    if (sig[k] === sig[k]) { same = false; movedIdx.push(i); }
+                } else {
+                    const rx = c._realX, ry = c._realY, dir = c._direction || 0;
+                    if (sig[k] !== rx || sig[k + 1] !== ry || sig[k + 2] !== dir) {
+                        same = false;
+                        movedIdx.push(i);
+                    } else if (c === player) {
+                        movedIdx.push(i);
+                    }
+                }
             }
-            if (same) return;
+            if (same && R.DoorRest.STATIONARY_SKIP) return;
         }
         if (R.DoorRest.enabled) R.DoorRest.gather(walkers);
         let noticeFrom = 0;
-        for (let i = 0; i < walkers.length; i++) {
-            const c = walkers[i];
-            if (!c) continue;
-            const pace = c.isMoving && c.isMoving() && c.distancePerFrame ? c.distancePerFrame() : 0.0625;
-            const reach = 1.2 + pace * R.DOOR_SWING_FRAMES * 1.3;
-            if (reach > noticeFrom) noticeFrom = reach;
+        const nearOnly = restValid && R.DoorRest.GRID_CULL && R.DoorRest.NEAR_ONLY_LOOP;
+        if (nearOnly) {
+            noticeFrom = 1.2 + 0.0625 * R.DOOR_SWING_FRAMES * 1.3;
+            for (let m = 0; m < movedIdx.length; m++) {
+                const c = walkers[movedIdx[m]];
+                if (!c) continue;
+                const pace = c.isMoving && c.isMoving() && c.distancePerFrame ? c.distancePerFrame() : 0.0625;
+                const reach = 1.2 + pace * R.DOOR_SWING_FRAMES * 1.3;
+                if (reach > noticeFrom) noticeFrom = reach;
+            }
+        } else {
+            for (let i = 0; i < walkers.length; i++) {
+                const c = walkers[i];
+                if (!c) continue;
+                const pace = c.isMoving && c.isMoving() && c.distancePerFrame ? c.distancePerFrame() : 0.0625;
+                const reach = 1.2 + pace * R.DOOR_SWING_FRAMES * 1.3;
+                if (reach > noticeFrom) noticeFrom = reach;
+            }
         }
+        const nearTick = R.DoorRest.enabled && R.DoorRest.GRID_CULL ? R.DoorRest.markNear(this._doors, noticeFrom, nearOnly) : -1;
+        const doorList = nearOnly ? R.DoorRest._nearList : this._doors;
         let allRest = true;
-        for (const door of this._doors) {
+        for (let di = 0; di < doorList.length; di++) {
+            const door = doorList[di];
             const state = states.get(door.piece.id);
             if (!state) continue;
             const piece = door.piece;
             if (R.DoorRest.enabled && state.t === 0 && !state.open && !(state.bump > 0) && state.dir && door.angle === 0
-                && !R.DoorRest.walkerNear(door, noticeFrom)) {
+                && (nearTick > 0 ? door._rrNearTick !== nearTick || !R.DoorRest.walkerNear(door, noticeFrom) : !R.DoorRest.walkerNear(door, noticeFrom))) {
                 if (piece.opens === "auto" || (piece.opens === "locked" && !R.doorLocked(piece, state))) state.idle = 0;
                 state.wait = false;
                 continue;
@@ -1119,7 +1197,7 @@
             if (before > 0 && state.t === 0) { playDoorSound(door, "close"); if (feed()) ReactorEvents.emit("doorClosed", notice(door, state.by)); }
         }
         R.DoorRest._allRest = allRest;
-        if (allRest && R.DoorRest.STATIONARY_SKIP) {
+        if (allRest && (R.DoorRest.STATIONARY_SKIP || R.DoorRest.NEAR_ONLY_LOOP)) {
             R.DoorRest._lastDirty = R.DoorRest._dirty;
             R.DoorRest._lastScene = this;
             R.DoorRest._lastCount = walkers.length;

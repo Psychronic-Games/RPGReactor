@@ -2728,8 +2728,10 @@ Reactor3D.prepareNearRockChunks = function(mapData, focus) {
 Reactor3D.Arrival = {
     /** Off: the whole map is laid in the frame it opens. */
     enabled: true,
-    /** Milliseconds of laying a frame of the wait (one chunk at least). */
-    BUDGET_MS: 10,
+    /** Milliseconds of laying a frame of the wait (one chunk at least). Higher while loading behind a dark screen so maps open faster while the spinner stays smooth. */
+    BUDGET_MS: 32,
+    /** Defer neighbor-map loading during unseen arrival draws so the current map opens first. */
+    SKIP_NEIGHBORS_WARM: true,
     /** The longest the wait holds for the background measuring; past it the map is laid without it. */
     PREPARE_MS: 6000,
     _ready: true,
@@ -3192,6 +3194,9 @@ Reactor3D.DETAIL_FUNCTIONS_GLSL = [
  * is set (before the light, so a material the light is worked out apart from —
  * HalfLight — keeps it).
  */
+/** Sync painted ground detail maps with Quality.detailMaps() on weak GPUs. */
+Reactor3D.GROUND_DETAIL_SYNC = true;
+
 Reactor3D.syncMaterialDetails = function() {
     const on = !this.Quality || !this.Quality.detailMaps || this.Quality.detailMaps();
     if (this._detailsLastOn === on) return;
@@ -3202,6 +3207,7 @@ Reactor3D.syncMaterialDetails = function() {
             if (detail && detail.params && detail.params.value) detail.params.value.w = (on && detail._hasTexture) ? 1 : 0;
         }
     }
+    if (this._groundDetailOn) this._groundDetailOn.value = (on || !this.GROUND_DETAIL_SYNC) ? 1 : 0;
     if (this.LayeredPieces && this.LayeredPieces.syncDetail) this.LayeredPieces.syncDetail(on);
 };
 
@@ -3863,7 +3869,11 @@ Reactor3D.LayeredPieces = {
     GLASS_REGION: 256,
     /** Maximum distinct piece materials packed per scene atlas (excess stay per-material). */
     MAX_LAYERS: 48,
+    /** Cache resampled RGBA layer bytes per source image so atlas growth and map revisits do not redraw on 2D canvas. */
+    CACHE_LAYERS: true,
     _active: new Set(),
+    _layerCache: new WeakMap(),
+    _detailCache: new WeakMap(),
 
     supported() {
         return !!(this.enabled && typeof THREE !== "undefined" && typeof THREE.DataArrayTexture === "function" && typeof document !== "undefined");
@@ -3976,14 +3986,22 @@ Reactor3D.LayeredPieces = {
         if (!lp || !lp.list.length) return;
         const count = lp.list.length, size = lp.size;
         if (lp.albedoCount !== count) {
-            const canvas = this._canvas(size);
-            const ctx = canvas.getContext("2d", { willReadFrequently: true });
-            ctx.imageSmoothingEnabled = true;
-            ctx.imageSmoothingQuality = "high";
             const layerBytes = size * size * 4;
             const data = new Uint8Array(layerBytes * count);
+            let ctx = null;
             for (let i = 0; i < count; i++) {
                 const img = lp.list[i].map && lp.list[i].map.image;
+                let cached = this.CACHE_LAYERS && img && typeof img === "object" ? this._layerCache.get(img) : null;
+                if (cached && cached.size === size && cached.bytes && cached.bytes.byteLength === layerBytes) {
+                    data.set(cached.bytes, i * layerBytes);
+                    continue;
+                }
+                if (!ctx) {
+                    const canvas = this._canvas(size);
+                    ctx = canvas.getContext("2d", { willReadFrequently: true });
+                    ctx.imageSmoothingEnabled = true;
+                    ctx.imageSmoothingQuality = "medium";
+                }
                 ctx.clearRect(0, 0, size, size);
                 if (img) {
                     ctx.save();
@@ -3992,7 +4010,11 @@ Reactor3D.LayeredPieces = {
                     ctx.drawImage(img, 0, 0, size, size);
                     ctx.restore();
                 }
-                data.set(ctx.getImageData(0, 0, size, size).data, i * layerBytes);
+                const pixels = ctx.getImageData(0, 0, size, size).data;
+                data.set(pixels, i * layerBytes);
+                if (this.CACHE_LAYERS && img && typeof img === "object") {
+                    this._layerCache.set(img, { size, bytes: new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength).slice() });
+                }
             }
             const old = lp.albedo;
             const arr = new THREE.DataArrayTexture(data, size, size, count);
@@ -4017,8 +4039,7 @@ Reactor3D.LayeredPieces = {
             const layerBytes = detSize * detSize * 4;
             const data = new Uint8Array(layerBytes * count);
             let anyDetail = false;
-            const canvas = this._canvas(detSize);
-            const ctx = canvas.getContext("2d", { willReadFrequently: true });
+            let ctx = null;
             for (let i = 0; i < count; i++) {
                 const detail = lp.list[i].userData && lp.list[i].userData.rrDetail;
                 const tex = detail && detail._hasTexture && detail.map && detail.map.value;
@@ -4028,12 +4049,25 @@ Reactor3D.LayeredPieces = {
                     data.set(img.data, off);
                     anyDetail = true;
                 } else if (img && img.data && img.width > 0 && img.height > 0) {
-                    const tmp = document.createElement("canvas");
-                    tmp.width = img.width; tmp.height = img.height;
-                    tmp.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(img.data.buffer, img.data.byteOffset, img.data.byteLength), img.width, img.height), 0, 0);
-                    ctx.clearRect(0, 0, detSize, detSize);
-                    ctx.drawImage(tmp, 0, 0, detSize, detSize);
-                    data.set(ctx.getImageData(0, 0, detSize, detSize).data, off);
+                    const cached = this.CACHE_LAYERS ? this._detailCache.get(img) : null;
+                    if (cached && cached.size === detSize && cached.bytes && cached.bytes.byteLength === layerBytes) {
+                        data.set(cached.bytes, off);
+                    } else {
+                        if (!ctx) {
+                            const canvas = this._canvas(detSize);
+                            ctx = canvas.getContext("2d", { willReadFrequently: true });
+                        }
+                        const tmp = document.createElement("canvas");
+                        tmp.width = img.width; tmp.height = img.height;
+                        tmp.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(img.data.buffer, img.data.byteOffset, img.data.byteLength), img.width, img.height), 0, 0);
+                        ctx.clearRect(0, 0, detSize, detSize);
+                        ctx.drawImage(tmp, 0, 0, detSize, detSize);
+                        const pixels = ctx.getImageData(0, 0, detSize, detSize).data;
+                        data.set(pixels, off);
+                        if (this.CACHE_LAYERS) {
+                            this._detailCache.set(img, { size: detSize, bytes: new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength).slice() });
+                        }
+                    }
                     anyDetail = true;
                 } else {
                     for (let p = off; p < off + layerBytes; p += 4) { data[p] = 128; data[p + 1] = 128; data[p + 2] = 255; data[p + 3] = 0; }
@@ -4379,12 +4413,14 @@ Reactor3D.DrawBatches = {
         let made = 0, built = 0;
         const builtMeshes = [];
         const clock = () => (typeof performance !== "undefined" ? performance.now() : Date.now()), started = clock();
+        const unseenWarm = !!(Reactor3D.ShaderWarmup && Reactor3D.ShaderWarmup.unseenUntil > started);
+        const buildMs = unseenWarm && this.UNSEEN_BUILD_MS > 0 ? this.UNSEEN_BUILD_MS : this.BUILD_MS;
         for (const [key, batch] of state.batches) {
             if (!batch.dirty) continue;
             // At most BUILD_MS of merging a refresh (one batch at least): after a border crossing every region's
             // batches were made again in one frame, 8 to 19 ms a frame for several frames (2026-11-07). One left
             // for a later frame draws as it did, or, having lost a chunk, as its chunks until it is made again.
-            if (made && clock() - started >= this.BUILD_MS) {
+            if (made && clock() - started >= buildMs) {
                 if (batch.mesh && batch.lost) { this.drop(batch); for (const member of batch.members) this.reveal(member); }
                 state.more = true;
                 continue;
@@ -4403,7 +4439,7 @@ Reactor3D.DrawBatches = {
                 if (batch.mesh && batch.lost) { this.drop(batch); for (const member of batch.members) this.reveal(member); batch.lost = false; }
                 if (!batch.job) batch.job = this.mergeInstancedJob(batch.members);
                 made++;
-                if (!batch.job.step(started + this.BUILD_MS)) { state.more = true; continue; }
+                if (!batch.job.step(started + buildMs)) { state.more = true; continue; }
                 ready = batch.job.geometry;
                 batch.job = null;
             }
@@ -4433,6 +4469,8 @@ Reactor3D.DrawBatches = {
     CHECK_EVERY: 60,
     /** Milliseconds of batches made in one refresh; the rest on the refreshes after. */
     BUILD_MS: 2,
+    /** Milliseconds of batching per frame during unseen arrival loads so LayeredPieces packs in 1-2 passes instead of 30+ (0: BUILD_MS). */
+    UNSEEN_BUILD_MS: 24,
 
     /** Whether a group holding batches has another number of children than at the last look, or has left its scene. */
     groupsChanged(state) {
@@ -6486,7 +6524,7 @@ Reactor3D.groundTypesHeaderGLSL = function(g) {
         "uniform highp sampler2D rrGroundInfo;",
         "uniform vec2 rrGroundSize;",
         "uniform vec4 rrGroundKey;",
-        g.detail ? "uniform sampler2DArray rrGroundDetail;\n" + Reactor3D.DETAIL_FUNCTIONS_GLSL : ""
+        g.detail ? "uniform sampler2DArray rrGroundDetail;\nuniform float rrGroundDetailOn;\n" + Reactor3D.DETAIL_FUNCTIONS_GLSL : ""
     ].filter(Boolean).join("\n");
 };
 
@@ -6534,7 +6572,7 @@ Reactor3D.groundTypesBodyGLSL = function(g) {
         "\t\t\t\tif (rrGW.x + rrGW.z > 0.01) rrTC = textureGrad(rrGroundArray, vec3(rrTP.zy, rrTL), rrTdx.zy, rrTdy.zy) * rrGW.x + rrTC * rrGW.y + textureGrad(rrGroundArray, vec3(rrTP.xy, rrTL), rrTdx.xy, rrTdy.xy) * rrGW.z;",
         "\t\t\t\trrTC.rgb *= rrGT.rgb * rrGShade;",
         g.detail ? [
-            "\t\t\t\tif (rrGI.z > 0.5) {",
+            "\t\t\t\tif (rrGI.z > 0.5 && rrGroundDetailOn > 0.5) {",
             "\t\t\t\t\tvec4 rrGD = texelFetch(rrGroundInfo, ivec2(i, 2), 0);",
             "\t\t\t\t\tvec4 rrTD = textureGrad(rrGroundDetail, vec3(rrTP.xz, rrTL), rrTdx.xz, rrTdy.xz);",
             "\t\t\t\t\trrTC.rgb = rrDetailShade(rrTC.rgb, rrGN, normalize(rrDetailAxis(rrTD, rrGN, 1, rrGD.x)), rrTD.a, vRRGroundPos, rrGD);",
@@ -6556,7 +6594,13 @@ Reactor3D.groundTypesUniforms = function(shader, g) {
     // The key light the lit materials share (the map's sun, else a direction from above), under this shader's own name.
     const lights = Reactor3D.lightUniforms ? Reactor3D.lightUniforms() : null;
     shader.uniforms.rrGroundKey = { value: lights && lights.rrKeyLight ? lights.rrKeyLight.value : new Float32Array(Reactor3D.KEY_LIGHT_DEFAULT || [0.35, 1, 0.3, 0]) };
-    if (g.detail) shader.uniforms.rrGroundDetail = { value: g.detail };
+    if (g.detail) {
+        shader.uniforms.rrGroundDetail = { value: g.detail };
+        const on = !this.GROUND_DETAIL_SYNC || !this.Quality || !this.Quality.detailMaps || this.Quality.detailMaps();
+        const uOn = this._groundDetailOn || (this._groundDetailOn = { value: on ? 1 : 0 });
+        uOn.value = on ? 1 : 0;
+        shader.uniforms.rrGroundDetailOn = uOn;
+    }
 };
 
 //-----------------------------------------------------------------------------

@@ -712,7 +712,7 @@ test('a held mesh attached after caster registration gets a depth material befor
 
 test('a Quality level without shadows keeps the shadow programs and only stops drawing and reading the rows', () => {
     const S = Reactor3D.Shadows, Q = Reactor3D.Quality;
-    const savedThree = global.THREE, saved = { ensure: S._ensureAtlas, sentinel: S._sentinel, active: S._active, renderer: S._renderer, atlas: S._atlas, held: S.held, gen: S._generation, shadows: Q.shadows, refresh: S.refreshMaterials };
+    const savedThree = global.THREE, saved = { ensure: S._ensureAtlas, sentinel: S._sentinel, active: S._active, renderer: S._renderer, atlas: S._atlas, held: S.held, staticLow: S.STATIC_ONLY_ON_LOW, gen: S._generation, shadows: Q.shadows, refresh: S.refreshMaterials };
     global.THREE = {};
     const sentinel = { parent: null };
     const scene = { add(o) { o.parent = this; }, remove(o) { o.parent = null; }, matrixWorldAutoUpdate: false };
@@ -720,7 +720,7 @@ test('a Quality level without shadows keeps the shadow programs and only stops d
     let refreshed = 0;
     try {
         S._ensureAtlas = function(r) { this._renderer = r; this._atlas = {}; };
-        S._sentinel = sentinel; S._active = false; S.held = false; S.refreshMaterials = () => { refreshed++; };
+        S._sentinel = sentinel; S._active = false; S.held = false; S.STATIC_ONLY_ON_LOW = false; S.refreshMaterials = () => { refreshed++; };
         Q.shadows = () => false;
         const uniforms = Reactor3D.lightUniforms();
         uniforms.rrLightShadow.value.fill(3);
@@ -746,6 +746,7 @@ test('a Quality level without shadows keeps the shadow programs and only stops d
         assert.equal(refreshed, 2);
     } finally {
         S.keepPrograms = true;
+        S.STATIC_ONLY_ON_LOW = saved.staticLow;
         S._ensureAtlas = saved.ensure; S._sentinel = saved.sentinel; S._active = saved.active; S._renderer = saved.renderer; S._atlas = saved.atlas;
         S.held = saved.held; S._generation = saved.gen; S.refreshMaterials = saved.refresh; Q.shadows = saved.shadows;
         Reactor3D.lightUniforms().rrLightShadow.value.fill(-1);

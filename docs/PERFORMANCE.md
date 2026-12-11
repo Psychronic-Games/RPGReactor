@@ -2,6 +2,26 @@
 
 > **GPU level numbers changed on 2026-11-11 (runtime 20261111.4).** A full-size level was added at the top of Auto quality's GPU ladder, so every GPU level named below in notes written before that date is one number higher now ("GPU 2" then is GPU 3 now). CPU levels are unchanged.
 
+## Intel Iris Xe laptop: freezes, load times, throughput, Low shadows and reflections (2026-12-10, runtimes 20261210.5 to 20261210.7)
+
+HP EliteBook 840 G8 (i5-1145G7, Iris Xe 15 W TDP, 1920x1080, weak tier), the Demo in one muted NW.js window, uncapped, measured with `bench.cjs --walk` (3 rounds x 4 s) and live map-load probes. Details and kill switches for each change are in [editor/changelog/0.99.8.4.md](../editor/changelog/0.99.8.4.md).
+
+- **20261210.5 (serial-driver freezes and map loads, OpenGL):** restored per-target/layer `ShaderWarmup.SKIP_SETTLED`, capped blocking shader reads and recompiles on drivers without `KHR_parallel_shader_compile`, paced static shadow depth compilation (`Shadows.warmStaticDepth`), disabled synchronous `LayeredParts.warmNow` on serial drivers, cached `LayeredPieces` texture arrays (`38 -> 2` rebuilds during arrival), and raised dark-screen arrival budgets. North Haven walking Low `gap 95` fell from `908.7` to `22.4 ms` (Medium `111.5 -> 32.8 ms`), live Auto-walk rose `42.6 -> 51.2 fps` (p99 `127.8 -> 65.5 ms`, zero 1 s freezes), and map loads fell: Reactor Room `11.5 -> 7.8-9.0 s`, Forest Road `3.5 -> 2.2 s`, North Haven return `7.1 -> 6.0 s`.
+- **20261210.6 (throughput and frame pacing):** hid closed PIXI v8 window containers and faded map-name windows (`12 -> 2` PIXI draws on North Haven), compacted weak-tier skinned LODs (`COMPACT_SHAPED`, `COMPACT_WEAK_MIN_VERTICES`), added main-pass skeleton epochs (`SkeletonUpdates.MAIN_EPOCH`), lighter weak-tier foliage cards/blades/fronds and `GROUND_DETAIL_SYNC`, `StillGroup.holdStatic` on foliage, `LightVolume.REGION_STEP_WEAK = 16`, grid-culled doors, and billboard/still-part/model-sync CPU cuts. Zero WebGL shader errors (`probes/shader-errors.js`, 100 programs, 2,057 materials).
+- **20261210.7 (Low static + blob shadows and weak-GPU single-bounce reflections):** kept static building, tree, prop, and sun shadows cached on Low in one 48-tile static sun cascade (`Shadows.STATIC_ONLY_ON_LOW`, zero dynamic shadow-map draws) paired with one-draw instanced directional `Reactor3D.BlobShadows`; added one-time 64 px static reflection cube-map capture per map (`0 ms/frame` steady state) and single-bounce planar mirrors (`Mirrors.WEAK_SINGLE_BOUNCE`, `Quality.LOW_MIRRORS`, `WEAK_WATER_MIRRORS = false`).
+
+| Runtime and backend | Map (walking, 1920x1080) | Low (`main / card ms`, `allows`, `gap 95`) | Medium (`main / card ms`, `allows`, `gap 95`) |
+| --- | --- | --- | --- |
+| 20261210.6 Vulkan | North Haven | `11.35 / 8.52`, `88.1`, `16.0 ms` | `17.47 / 12.77`, `57.2`, `22.3 ms` |
+| 20261210.6 Vulkan | Forest Road | `9.82 / 7.21`, `101.8`, `14.3 ms` | `14.85 / 10.99`, `67.3`, `19.0 ms` |
+| 20261210.6 Vulkan | Reactor Room | `8.89 / 7.34`, `112.5` (round 1 `7.69 / 6.44`) | n/a |
+| 20261210.6 OpenGL | North Haven | `12.93 / 7.64`, `77.3`, `23.0 ms` | `19.14 / 9.85`, `52.2`, `23.9 ms` |
+| 20261210.6 OpenGL | Forest Road | `10.96 / 6.21`, `91.2`, `17.6 ms` | n/a |
+| 20261210.6 OpenGL | Reactor Room | `11.82 / 5.11`, `84.6`, `20.9 ms` | `17.29 / 7.64`, `57.8` |
+| 20261210.7 Vulkan (with Low shadows + reflections) | Mirror Room (`Map002`) | `5.78 / 4.16`, `173.1` (`148.3` pics/s), `9.7 ms` | `8.95 / 6.62`, `111.7` |
+| 20261210.7 Vulkan (with Low shadows + reflections) | North Haven | `12.92 / 9.69`, `77.4`, `18.1 ms` | `18.09 / 12.75`, `55.3` |
+| 20261210.7 Vulkan (with Low shadows + reflections) | Forest Road | `7.68 / 10.83`, `92.3` | n/a |
+
 ## The same laptop a day later: the full-size level, the editor's backend, a machine that swings (2026-11-11, runtime 20261111.8)
 
 The EliteBook again, the Demo in one muted NW.js window on OpenGL, the owner's editor open beside it for most of the session. Frames by `performance.now()`.

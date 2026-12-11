@@ -233,10 +233,23 @@ test('a still body in view keeps its matrices on an update its motion is not sam
     assert.equal(holder.matricesHeld, false);
     assert.equal(bones[1].matrixWorld.elements[12], 5, 'sampled again, it is walked that update');
     // What else moves a body's joints keeps it in the walk, sampled or not.
-    for (const extra of [{ wornRest: {} }, { mantlePose: {} }, { effects: [{}] }]) {
+    for (const extra of [{ mantlePose: {} }, { effects: [{}] }]) {
         const other = body(), h = Object.assign({ stillNow: true, poseHeld: false, sampled: false }, extra);
         Reactor3D.holdModelMatrices(h, {}, other.root);
         assert.equal(!!h.matricesHeld, false, Object.keys(extra)[0]);
+    }
+    // Worn clothing is bent by the wearer's own skeleton, so it stands still with it (holdWornUnsampled, runtime
+    // 20261209.8); switched off, a body wearing it is walked every update, as before.
+    {
+        const other = body(), h = { stillNow: true, poseHeld: false, sampled: false, wornRest: {} };
+        Reactor3D.holdModelMatrices(h, {}, other.root);
+        assert.equal(h.matricesHeld, true, 'wornRest');
+        Reactor3D.holdWornUnsampled = false;
+        try {
+            const off = body(), g = { stillNow: true, poseHeld: false, sampled: false, wornRest: {} };
+            Reactor3D.holdModelMatrices(g, {}, off.root);
+            assert.equal(!!g.matricesHeld, false, 'wornRest, switched off');
+        } finally { Reactor3D.holdWornUnsampled = true; }
     }
     for (const character of [{ _reactorKnockedOut: true }, { _reactorRagdoll: {} }]) {
         const other = body(), h = { stillNow: true, poseHeld: false, sampled: false };

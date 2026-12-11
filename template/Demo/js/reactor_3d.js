@@ -667,8 +667,14 @@ Reactor3D.Quality = {
     volumeEvery() { return Math.max(this.GPU[this.g].volumeEvery || 1, this.CPU[this.c].volumeEvery || 1); },
     /** Whether shining surfaces draw their halo (Reactor3D.Halo). */
     halo() { return this.GPU[this.g].halo !== false; },
+    /** Allow single-bounce real mirror walls (not water) on weak GPUs at Low when Mirrors.WEAK_SINGLE_BOUNCE is on. */
+    LOW_MIRRORS: true,
     /** Whether mirror finishes and still water draw their planar pictures (MapScene.mirrorCandidates). */
-    mirrors() { return this.GPU[this.g].mirrors !== false; },
+    mirrors() {
+        if (this.GPU[this.g].mirrors !== false) return true;
+        return !!(this.LOW_MIRRORS && Reactor3D.Mirrors && Reactor3D.Mirrors.WEAK_SINGLE_BOUNCE
+            && Reactor3D.isWeakGpu && Reactor3D.isWeakGpu());
+    },
     /** Whether material detail normal/roughness maps run on this GPU level (0 disables cut). */
     DETAIL_MAPS_CUT: 4,
     detailMaps() {
@@ -1864,10 +1870,13 @@ Reactor3D.GeometryDetail = {
      * and a built character's part row (`rrLayer`, LayeredParts), which the simplifier weighs so no edge
      * collapses from one part into another.
      */
+    /** Opt-in: skinned clothing meshes carrying ClothChains attributes (`rrCloth`, `rrClear`). Off by default because simplifying a coat independently from the body underneath lets limbs poke through simplified chords. */
+    CLOTH_LEVELS: false,
     detailAttribute(k, skinned) {
         if (k === "position" || k === "normal" || k === "tangent" || k === "color" || k === "uv" || k === "rrLayer") return true;
         // (A hair card's direction, per vertex, for its sheen: carried as the other vertex data is.)
-        if (skinned && (k === "skinIndex" || k === "skinWeight" || k === "rrHairDir" || k === "rrCover")) return true;
+        if (skinned && (k === "skinIndex" || k === "skinWeight" || k === "rrHairDir" || k === "rrCover"
+            || (this.CLOTH_LEVELS && (k === "rrCloth" || k === "rrClear")))) return true;
         if (k.length < 3 || k.charCodeAt(0) !== 117 || k.charCodeAt(1) !== 118) return false;
         for (let i = 2; i < k.length; i++) { const c = k.charCodeAt(i); if (c < 48 || c > 57) return false; }
         return true;
@@ -1959,6 +1968,10 @@ Reactor3D.GeometryDetail = {
     COMPACT: true,
     COMPACT_SHARE: 0.6,
     COMPACT_MIN_VERTICES: 16384,
+    /** On weak GPUs, compact simplified levels of smaller meshes (outfits, cloth) down to this vertex count; 0 keeps COMPACT_MIN_VERTICES. */
+    COMPACT_WEAK_MIN_VERTICES: 4096,
+    /** Simplified levels drop morph targets already (`SHAPED_LEVELS`), so compacting a shaped source's level is safe and cuts body vertex fetch dramatically. */
+    COMPACT_SHAPED: true,
     COMPACT_MS: 1.5,
     _compactQueue: [],
     _compactFrame: -1,
@@ -1968,7 +1981,9 @@ Reactor3D.GeometryDetail = {
         if (this.COMPACT && !level.whole && !level.compactAsked && !state.dead && state.source && state.source.attributes && state.source.attributes.position && level.geometry.index) {
             level.compactAsked = true;
             const source = state.source, count = source.attributes.position.count;
-            let plain = count >= this.COMPACT_MIN_VERTICES && !source.morphAttributes?.position?.length;
+            const minVerts = this.COMPACT_WEAK_MIN_VERTICES > 0 && Reactor3D.tier && Reactor3D.tier() === "weak"
+                ? Math.min(this.COMPACT_MIN_VERTICES, this.COMPACT_WEAK_MIN_VERTICES) : this.COMPACT_MIN_VERTICES;
+            let plain = count >= minVerts && (this.COMPACT_SHAPED || !source.morphAttributes?.position?.length);
             for (const k in source.attributes) if (source.attributes[k].isInterleavedBufferAttribute) plain = false;
             if (plain) this._compactQueue.push({ state, level, step: 0, at: 0, n: 0 });
         }
@@ -2341,7 +2356,9 @@ Reactor3D.GeometryDetail = {
             const pixels = this.pixelsPerUnit(object, camera, height);
             const hairBoost = this.WEAK_HAIR_MULTIPLIER > 1 && object.isSkinnedMesh && object.material && object.material.alphaTest > 0
                 && Reactor3D.tier && Reactor3D.tier() === "weak" && Reactor3D.Quality.detail() >= 3 ? this.WEAK_HAIR_MULTIPLIER : 1;
-            const aMax = allowed * hairBoost, lMax = looseAllowed * Math.min(2, hairBoost);
+            // A level made across texture seams (`loose`) stays under its own pixel whatever is boosted: drawn coarser,
+            // its seams showed as brown patches (runtime 20261115.2).
+            const aMax = allowed * hairBoost, lMax = looseAllowed;
             let pick = null;
             for (const level of state.levels) if (level.error * pixels <= (level.loose ? lMax : aMax)) pick = level;
             if (!pick) return;
@@ -2366,6 +2383,8 @@ Reactor3D.GeometryDetail = {
 /** Avoid rebuilding and uploading an unchanged bone palette for every pass. */
 Reactor3D.SkeletonUpdates = {
     enabled: true,
+    /** Reuse each skeleton's palette across all meshes sharing it within one main color/depth render pass. */
+    MAIN_EPOCH: true,
     /**
      * Non-zero while nothing may move a bone (the shadow flush: every face of every row is a render of its own, and
      * three updates each skin's skeleton once a render). A palette checked in this epoch is not checked again; 0: every call checks.
@@ -2574,6 +2593,8 @@ Reactor3D.SceneWalk = {
  */
 Reactor3D.StillGroup = {
     enabled: true,
+    /** Skip recursing into static-only held subtrees (`holdStatic`) when unchanged and no children were added/removed. */
+    SKIP_STATIC_WALK: true,
     _matrix: null,
     _world: null,
     hold(group) {
@@ -2591,6 +2612,27 @@ Reactor3D.StillGroup = {
             if (!w.equals(this.matrixWorld)) this.matrixWorldNeedsUpdate = true;
         };
         return group;
+    },
+    holdStatic(group) {
+        this.hold(group);
+        if (!group || group.__rrStillStatic || typeof THREE === "undefined" || !THREE.Matrix4) return group;
+        group.__rrStillStatic = true;
+        const S = this, orig = group.updateMatrixWorld;
+        group.updateMatrixWorld = function(force) {
+            if (!S.enabled || !S.SKIP_STATIC_WALK) {
+                orig.call(this, force);
+                this._rrStaticLen = this.children.length;
+                return;
+            }
+            if (this.matrixAutoUpdate) this.updateMatrix();
+            const w = S._world || (S._world = new THREE.Matrix4());
+            if (this.parent) w.multiplyMatrices(this.parent.matrixWorld, this.matrix); else w.copy(this.matrix);
+            const changed = this.matrixWorldNeedsUpdate || !w.equals(this.matrixWorld);
+            if (!changed && this._rrStaticLen === this.children.length) return;
+            orig.call(this, changed || force);
+            this._rrStaticLen = this.children.length;
+        };
+        return group;
     }
 };
 
@@ -2599,11 +2641,15 @@ Reactor3D.EmptyPass = {
     enabled: true,
     // The kill switch for not compositing an empty pass's sprite.
     hideEmpty: true,
+    /** Indexed traversal and skip foliage subtrees when layer 0 is not active. */
+    FAST_SKIP: true,
     hasWork(scene, camera) {
         if (scene.background || scene.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender
             || scene.onAfterRender !== THREE.Object3D.prototype.onAfterRender) return true;
+        const fast = this.FAST_SKIP, layer0 = !!(camera.layers.mask & 1);
         const visit = object => {
             if (!object.visible) return false;
+            if (fast && !layer0 && object.name === "foliage") return false;
             if (object.layers.test(camera.layers)) {
                 if (object === Reactor3D.Shadows._sentinel) {
                     if (Reactor3D.Shadows._pending) return true;
@@ -2613,7 +2659,8 @@ Reactor3D.EmptyPass = {
                 const g = object.geometry;
                 if (g && (g.index?.count || g.attributes?.position?.count) > 0 && g.drawRange.count !== 0) return true;
             }
-            for (const child of object.children) if (visit(child)) return true;
+            const ch = object.children;
+            for (let i = 0, n = ch.length; i < n; i++) if (visit(ch[i])) return true;
             return false;
         };
         return visit(scene);
@@ -2800,8 +2847,14 @@ Reactor3D.ShaderWarmup = {
     UPLOAD_BYTES_PER_FRAME: 4 * 1024 * 1024,
     // A weak GPU's budget (0: the one above): about 15 ms of upload on an Intel UHD 630.
     WEAK_UPLOAD_BYTES_PER_FRAME: 4 * 1024 * 1024,
+    // While a map loads behind a dark screen (`unseenUntil`), upload faster so arrival does not trickle textures 4 MB at a time (0: normal budget).
+    UNSEEN_UPLOAD_BYTES_PER_FRAME: 32 * 1024 * 1024,
     bands: true,
     uploadBudget() {
+        if (this.UNSEEN_UPLOAD_BYTES_PER_FRAME > 0 && this.unseenUntil > 0) {
+            const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+            if (now < this.unseenUntil) return this.UNSEEN_UPLOAD_BYTES_PER_FRAME;
+        }
         const weak = this.WEAK_UPLOAD_BYTES_PER_FRAME > 0 && typeof Reactor3D.isWeakGpu === "function" && Reactor3D.isWeakGpu();
         return weak ? this.WEAK_UPLOAD_BYTES_PER_FRAME : this.UPLOAD_BYTES_PER_FRAME;
     },
@@ -3241,7 +3294,26 @@ Reactor3D.ShaderWarmup = {
     _toRead: [],
     /** Until when (performance.now) nothing drawn is seen (Spriteset_Map.updateReactor3DWarm): reads go UNSEEN_READS at a time. */
     unseenUntil: 0,
-    UNSEEN_READS: 12,
+    UNSEEN_READS: 24,
+    /** Milliseconds of program-uniform reads per idle tick during live play (0: uncapped). Stops 4x blocking reads stacking into 150-900 ms hitches on Intel OpenGL. */
+    READ_BUDGET_MS: 4,
+    /** Drain queued program-uniform reads right now while loading behind a dark screen (`unseenUntil`), so `readsOwed()` does not stall arrival warming for 100 ms per batch. */
+    drainUnseenReads() {
+        const list = this._toRead;
+        if (!list.length || !this.quiet()) return 0;
+        const clock = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+        if (!(clock() < this.unseenUntil)) return 0;
+        let done = 0;
+        while (list.length && done < this.UNSEEN_READS) {
+            const program = list.shift();
+            if (!program.program || program.__rrUniformsRead) continue;
+            try { program.getUniforms(); program.getAttributes(); } catch (error) { /* drawn as before */ }
+            program.__rrUniformsRead = true;
+            done++;
+        }
+        if (!list.length) this._readScheduled = false;
+        return done;
+    },
     /** Queues a linked program's read; true once it has been read (or there is nothing to read). */
     readSoon(program) {
         if (!this.readEarly || !program || program.__rrUniformsRead || !program.program || typeof program.getUniforms !== "function") return true;
@@ -3250,10 +3322,15 @@ Reactor3D.ShaderWarmup = {
         this._toRead.push(program);
         if (this._readScheduled) return false;
         this._readScheduled = true;
-        const later = typeof requestIdleCallback === "function" ? fn => requestIdleCallback(fn, { timeout: 100 }) : fn => setTimeout(fn, 0);
         const clock = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+        const later = fn => {
+            if (clock() < this.unseenUntil) { setTimeout(fn, 0); return; }
+            if (typeof requestIdleCallback === "function") requestIdleCallback(fn, { timeout: 100 });
+            else setTimeout(fn, 0);
+        };
         const run = deadline => {
             const list = this._toRead;
+            if (!list.length) { this._readScheduled = false; return; }
             // Not while a compile is in flight (`readWhenQuiet`), for QUIET_WAIT_MS at most.
             if (!this.quiet()) {
                 if (!this._readHeldFrom) this._readHeldFrom = clock();
@@ -3261,8 +3338,14 @@ Reactor3D.ShaderWarmup = {
             }
             this._readHeldFrom = 0;
             // A few at a time, while the frame's idle time lasts; more while nothing is seen (a map's unseen draws).
-            const unseen = clock() < this.unseenUntil, most = unseen ? this.UNSEEN_READS : 4;
-            for (let n = 0; list.length && n < most && (unseen || !deadline || deadline.didTimeout || deadline.timeRemaining() > 3); n++) {
+            // During play, on a serial driver (no parallel compile) or after didTimeout, read at most one program per tick
+            // and stop once READ_BUDGET_MS is spent so gl.getProgramParameter never stacks multiple stalls in one frame.
+            const t0 = clock(), unseen = t0 < this.unseenUntil;
+            const serial = !unseen && !!this._serialActive;
+            const most = unseen ? this.UNSEEN_READS : (serial || (deadline && deadline.didTimeout)) ? 1 : 4;
+            const budgetMs = unseen ? 0 : this.READ_BUDGET_MS;
+            for (let n = 0; list.length && n < most && (n === 0 || unseen || !deadline || deadline.didTimeout || deadline.timeRemaining() > 3); n++) {
+                if (n > 0 && budgetMs > 0 && clock() - t0 >= budgetMs) break;
                 const program = list.shift();
                 // A program destroyed while it waited has nothing to read.
                 if (!program.program || program.__rrUniformsRead) continue;
@@ -3361,6 +3444,8 @@ Reactor3D.ShaderWarmup = {
     CHANGING_MS: 1000,
     /** New programs begun a frame for such rebuilds (one a frame measured no better than six: 1.1 s against 0.6 s in frames over 100 ms, a run each). */
     RECOMPILES_PER_FRAME: 6,
+    /** On a driver without parallel compile, start fewer live recompiles per frame (old program stays drawn seamlessly meanwhile). */
+    SERIAL_RECOMPILES_PER_FRAME: 1,
     _recompiles: new WeakMap(),
     _recompileMs: 0,
     held: 0,
@@ -3379,7 +3464,9 @@ Reactor3D.ShaderWarmup = {
             job = { old: job ? job.old : props.currentProgram, version: material.version, state: null, asked: now };
         }
         this._recompiles.set(material, job);
-        if (!job.state && this._startedThisFrame < this.RECOMPILES_PER_FRAME && this._recompileMs < this.RECOMPILE_MS && !this.readsOwed()) {
+        const maxRecompiles = (now >= this.unseenUntil && this.SERIAL_RECOMPILES_PER_FRAME > 0 && this.serial(renderer))
+            ? this.SERIAL_RECOMPILES_PER_FRAME : this.RECOMPILES_PER_FRAME;
+        if (!job.state && this._startedThisFrame < maxRecompiles && this._recompileMs < this.RECOMPILE_MS && !this.readsOwed()) {
             const clock = typeof performance !== "undefined" ? performance : Date, from = clock.now();
             const programs = renderer.info && renderer.info.programs ? renderer.info.programs.length : -1;
             job.state = this.start(renderer, material, mesh, scene, camera, now, null);
@@ -3426,11 +3513,16 @@ Reactor3D.ShaderWarmup = {
             return ready;
         } catch (error) { return false; }
     },
-    /** Skip redundant per-frame ShaderWarmup tree scans once a scene has settled (re-checked every SETTLED_STRIDE frames or on scene change). */
+    /**
+     * Skip the full SceneWalk once a scene has settled (re-checked every SETTLED_STRIDE frames or on scene/shadow/quality
+     * change), while still checking the flat list of active settled materials every frame (~3 us vs ~380 us on Iris Xe) so
+     * any `material.needsUpdate = true`, `map` swap, or shadow/quality toggle triggers a full scan on that exact frame.
+     */
     SKIP_SETTLED: true,
-    SETTLED_STRIDE: 15,
+    SETTLED_STRIDE: 60,
     hide(renderer, scene, camera) {
         if (!this.enabled || !this.supported(renderer)) return null;
+        this._serialActive = this.serial(renderer);
         const now = typeof performance !== "undefined" ? performance.now() : Date.now();
         // The budget is a frame's, not a pass's: hide runs once per render (below, above, lights, battlers).
         const frame = typeof Graphics !== "undefined" && Graphics && Number.isFinite(Graphics.frameCount) ? Graphics.frameCount : null;
@@ -3443,15 +3535,43 @@ Reactor3D.ShaderWarmup = {
         const busy = !!(queue && (queue.list.length || (queue.bands && queue.bands.length)));
         if (busy) this.pump(renderer);
         const cg = scene && (scene._rrModelsGroup || (scene._rrModelsGroup = scene.getObjectByName("character-models")));
-        const sceneSig = (scene ? scene.children.length : 0) + ((cg ? cg.children.length : 0) << 12);
-        if (this.SKIP_SETTLED && !busy && this.lastHidden === 0 && !this._unlinked.size && !this._recompiles.size
-            && this._settledScene === scene && this._settledRenderer === renderer
-            && this._settledSig === sceneSig && this._settledForgotten === this.forgotten
-            && this._settledSkipLeft > 0) {
-            this._settledSkipLeft--;
-            return null;
+        const Q = Reactor3D.Quality;
+        const rt = renderer && typeof renderer.getRenderTarget === "function" ? renderer.getRenderTarget() : null;
+        const camLayers = camera && camera.layers ? (camera.layers.mask | 0) : 0;
+        const halfOn = Reactor3D.HalfLight && Reactor3D.HalfLight._inPass ? 1 : 0;
+        const sh = (renderer && renderer.shadowMap && renderer.shadowMap.enabled ? 1 : 0)
+            | (Reactor3D.Shadows && Reactor3D.Shadows.enabled ? 2 : 0)
+            | (halfOn << 2)
+            | (((Q ? (Q.g | 0) : 0) & 7) << 3)
+            | (((Q ? (Q.c | 0) : 0) & 7) << 6);
+        const sceneSig = (scene ? scene.children.length : 0) + ((cg ? cg.children.length : 0) << 12) + (sh << 20);
+        const slotKey = rt || renderer;
+        let slot = this._settledSlots ? this._settledSlots.get(slotKey) : null;
+        if (this.SKIP_SETTLED && !busy && this.lastHidden === 0 && slot
+            && slot.scene === scene && slot.renderer === renderer && slot.layers === camLayers
+            && slot.sig === sceneSig && slot.forgotten === this.forgotten
+            && slot.skipLeft > 0) {
+            const mats = slot.mats;
+            let dirty = !mats;
+            if (!dirty) {
+                const refreshSeen = now - (slot.seenAt || 0) >= 100;
+                for (let i = 0; i < mats.length; i++) {
+                    const m = mats[i];
+                    if (m.__rrWarm !== m.version || m.__rrWarmMap !== m.map) { dirty = true; break; }
+                    if (refreshSeen) m.__rrSeen = now;
+                }
+                if (!dirty && refreshSeen) slot.seenAt = now;
+            }
+            if (!dirty) {
+                slot.skipLeft--;
+                return null;
+            }
         }
         let hidden = null;
+        let anyUnsettled = false;
+        const trackMats = this.SKIP_SETTLED && !busy;
+        const matSet = trackMats ? (this._settledMatSet || (this._settledMatSet = new Set())) : null;
+        if (matSet) matSet.clear();
         // True passes over the subtree of what sits out.
         Reactor3D.SceneWalk.each(scene, object => {
             if ((object.isMesh || object.isSprite || object.isPoints || object.isLine) && object.material) {
@@ -3464,15 +3584,21 @@ Reactor3D.ShaderWarmup = {
                     // material never drawn never had the program version the check wanted.)
                     if (!material || !material.visible) continue;
                     // When it was last drawn (SEEN_MS): only once it may be.
-                    if (material.__rrWarm === material.version && material.__rrWarmMap === material.map) { material.__rrSeen = now; continue; }
+                    if (material.__rrWarm === material.version && material.__rrWarmMap === material.map) {
+                        material.__rrSeen = now;
+                        if (matSet) matSet.add(material);
+                        continue;
+                    }
                     this._unsettled = false;
                     const drawable = this.materialReady(renderer, material, object, scene, camera, now), unsettled = this._unsettled;
+                    if (unsettled) anyUnsettled = true;
                     if (!drawable) ready = false;
                     else if (!this.picturesReady(renderer, material)) ready = false;
                     // Still drawn with its old program (`recompile`): asked again next draw.
                     else if (unsettled) material.__rrSeen = now;
                     else {
                         material.__rrWarm = material.version; material.__rrWarmMap = material.map; material.__rrSeen = now;
+                        if (matSet) matSet.add(material);
                         if (!Object.prototype.hasOwnProperty.call(material, "__rrWarmWatch")) this.watch(material);
                         // Drawn from here on: its program is read by that draw at the latest (another material's check asks).
                         // (Only one whose table is taken in at its read, cacheUniformArrays: the mark alone would have it read there.)
@@ -3490,14 +3616,20 @@ Reactor3D.ShaderWarmup = {
         const update = typeof Graphics !== "undefined" ? Graphics.frameCount : 0, count = hidden ? hidden.length : 0;
         if (this._hiddenFrame !== update) { this._hiddenFrame = update; this.lastHidden = count; }
         else if (count > this.lastHidden) this.lastHidden = count;
-        if (this.SKIP_SETTLED && count === 0 && !busy) {
-            this._settledScene = scene;
-            this._settledRenderer = renderer;
-            this._settledSig = sceneSig;
-            this._settledForgotten = this.forgotten;
-            this._settledSkipLeft = this.SETTLED_STRIDE - 1;
-        } else {
-            this._settledSkipLeft = 0;
+        if (this.SKIP_SETTLED && count === 0 && !busy && !anyUnsettled) {
+            if (!this._settledSlots) this._settledSlots = new WeakMap();
+            if (!slot) this._settledSlots.set(slotKey, slot = { mats: [] });
+            slot.scene = scene;
+            slot.renderer = renderer;
+            slot.layers = camLayers;
+            slot.sig = sceneSig;
+            slot.forgotten = this.forgotten;
+            slot.skipLeft = this.SETTLED_STRIDE - 1;
+            slot.seenAt = now;
+            slot.mats.length = 0;
+            if (matSet) { for (const mat of matSet) slot.mats.push(mat); matSet.clear(); }
+        } else if (slot) {
+            slot.skipLeft = 0;
         }
         return hidden;
     },
@@ -3667,8 +3799,11 @@ Reactor3D.DepthFirst = {
  */
 Reactor3D.SmallCull = {
     enabled: true,
-    /** Reuse the culled object list for Quality.detailEvery() frames while the camera is still. */
+    /** Reuse the culled object list for Quality.detailEvery() frames while the camera moves less than CACHE_MOVE tiles. */
     KEEP_FRAMES: true,
+    /** Walk only character-models groups when present instead of the entire 2,000+ node scene. */
+    MODELS_ONLY: true,
+    CACHE_MOVE: 0.35,
     _hidden: [],
     _center: null,
     _cache: null,
@@ -3680,10 +3815,10 @@ Reactor3D.SmallCull = {
         const hidden = this._hidden;
         const every = this.KEEP_FRAMES && Q && Q.detailEvery ? Q.detailEvery() : 1;
         const cp = camera.position, cq = camera.quaternion;
-        const c = this._cache;
+        const c = this._cache, tol = this.CACHE_MOVE > 0 ? this.CACHE_MOVE : 0.08;
         if (every > 1 && c && c.left > 0 && c.scene === scene && c.camera === camera && c.px === px && c.height === height
-            && Math.abs(cp.x - c.x) < 0.08 && Math.abs(cp.y - c.y) < 0.08 && Math.abs(cp.z - c.z) < 0.08
-            && Math.abs(cq.x * c.qx + cq.y * c.qy + cq.z * c.qz + cq.w * c.qw) > 0.9999) {
+            && Math.abs(cp.x - c.x) < tol && Math.abs(cp.y - c.y) < tol && Math.abs(cp.z - c.z) < tol
+            && Math.abs(cq.x * c.qx + cq.y * c.qy + cq.z * c.qz + cq.w * c.qw) > 0.999) {
             c.left--;
             let count = 0;
             for (let i = 0; i < c.list.length; i++) {
@@ -3696,7 +3831,7 @@ Reactor3D.SmallCull = {
         const focal = height * 0.5 * Math.abs(camera.projectionMatrix.elements[5]);
         const view = camera.matrixWorldInverse.elements, center = this._center || (this._center = new THREE.Vector3());
         let count = 0;
-        Reactor3D.SceneWalk.each(scene, object => {
+        const visit = object => {
             if (object.name === "pieces" || object.name === "foliage" || object.name === "doors") return true;
             if (!object.isMesh || object.isSkinnedMesh || object.isInstancedMesh || !object.visible || !(object.layers.mask & 1)) return;
             const material = Array.isArray(object.material) ? object.material[0] : object.material;
@@ -3712,7 +3847,21 @@ Reactor3D.SmallCull = {
             if (radius * focal / depth * 2 >= px) return;
             object.visible = false;
             hidden[count++] = object;
-        });
+        };
+        const mg = this.MODELS_ONLY && scene ? (scene._rrModelsGroup || (scene._rrModelsGroup = scene.getObjectByName("character-models"))) : null;
+        if (mg) {
+            if (mg.visible) Reactor3D.SceneWalk.each(mg, visit);
+            const ch = scene.children;
+            for (let i = 0; i < ch.length; i++) {
+                const child = ch[i];
+                if (child !== mg && child.visible && child.name && child.name.startsWith("neighbor:")) {
+                    const nmg = child._rrModelsGroup || (child._rrModelsGroup = child.getObjectByName("character-models"));
+                    if (nmg && nmg.visible) Reactor3D.SceneWalk.each(nmg, visit);
+                }
+            }
+        } else {
+            Reactor3D.SceneWalk.each(scene, visit);
+        }
         if (every > 1) {
             const cache = this._cache || (this._cache = { list: [] });
             cache.list.length = count;
@@ -3748,7 +3897,9 @@ Reactor3D._renderScene = function(renderer, scene, camera) {
         const auto = scene.matrixWorldAutoUpdate;
         try {
             if (auto) { scene.updateMatrixWorld(); scene.matrixWorldAutoUpdate = false; }
-            return this.DepthFirst.draw(renderer, scene, camera);
+            return this.SkeletonUpdates.MAIN_EPOCH
+                ? this.SkeletonUpdates.still(() => this.DepthFirst.draw(renderer, scene, camera))
+                : this.DepthFirst.draw(renderer, scene, camera);
         } finally { scene.matrixWorldAutoUpdate = auto; this.noteDrawnTriangles(renderer, scene, false); }
     }
     const sceneAuto = scene.matrixWorldAutoUpdate, cameraAuto = camera.matrixWorldAutoUpdate;
@@ -3764,7 +3915,9 @@ Reactor3D._renderScene = function(renderer, scene, camera) {
         // The game's picture (a pass of the viewport) keeps its levels between draws; a preview or a capture asks each time.
         swaps = detail.begin(scene, camera, height, this._keepLevels || null);
         detail._active = swaps;
-        return this.DepthFirst.draw(renderer, scene, camera);
+        return this.SkeletonUpdates.MAIN_EPOCH
+            ? this.SkeletonUpdates.still(() => this.DepthFirst.draw(renderer, scene, camera))
+            : this.DepthFirst.draw(renderer, scene, camera);
     } finally {
         detail.end(swaps); detail._active = previous;
         scene.matrixWorldAutoUpdate = sceneAuto; camera.matrixWorldAutoUpdate = cameraAuto;

@@ -22,7 +22,7 @@ function previews({ name, width, height, system = {} }) {
     }
     const projectController = { currentProject: { path: '/unused' } };
     const context = vm.createContext({
-        window: { reactor: { databaseManager: { data: { system } } } }, require, Image,
+        window: { reactor: { databaseManager: { data: { system } } } }, document: { hidden: false }, require, Image,
         console: { log() {}, error() {} }, RRVehicles: { vehicleOf: () => null },
         PIXI: { Texture, Sprite, Rectangle: class { constructor(x, y, width, height) { Object.assign(this, { x, y, width, height }); } } },
         setInterval(fn) { timers.push(fn); return timers.length; }, clearInterval() {}

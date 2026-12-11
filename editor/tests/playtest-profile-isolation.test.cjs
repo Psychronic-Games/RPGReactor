@@ -46,7 +46,7 @@ test('playtest launches pass the source project to universal profile isolation',
         'Linux and macOS receive explicit Reactor-owned profile roots');
     assert.match(source, /rpg-reactor-playtest-profile/,
         'profile isolation has a writable temporary fallback');
-    assert.match(source, /if \(this\.playtestProcess === child\) this\.playtestProcess = null/g,
+    assert.match(source, /if \(this\.playtestProcess === child\) \{ this\.playtestProcess = null;/g,
         'stale child callbacks must not clear a newer playtest process');
     assert.match(source, /ensureProjectPackageMetadata\(projectPath\)/,
         'desktop playtest validates package metadata before spawning NW.js');

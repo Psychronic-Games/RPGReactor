@@ -352,7 +352,10 @@
         // Vertex colours are linear, and the daylight brightens them (FOLIAGE_LIGHT).
         const lin = c => c.map(v => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)) * R.FOLIAGE_LIGHT * 1.6);
         const colour = lin(rgb(bush.colour)), bloom = bush.bloom ? lin(rgb(bush.bloom)) : null;
-        const cards = Math.round(clamp(60 + bush.size * 60, 40, 320));
+        /** On weak GPUs, reduce overlapping alpha-tested bush leaf cards to this share (scaling cards slightly wider to keep volume); 1 keeps full density. */
+        const weakBush = R.BUSH_WEAK_CARDS > 0 && R.BUSH_WEAK_CARDS < 1 && R.isWeakGpu && R.isWeakGpu();
+        const cards = Math.round(clamp((60 + bush.size * 60) * (weakBush ? R.BUSH_WEAK_CARDS : 1), 24, 320));
+        const bushCardBoost = weakBush ? Math.min(1.35, 0.92 / Math.sqrt(R.BUSH_WEAK_CARDS)) : 1;
         const cy = ground + height * 0.52;
         const push = (px, py, pz, u, v, r, g, b, sway) => {
             out.position.push(px, py, pz);
@@ -401,7 +404,7 @@
             // A bush sits on the ground: flatten the bottom of its ball.
             const px = bush.x + nx * radius * shell, pz = bush.y + nz * radius * shell;
             const py = Math.max(ground + 0.08, cy + ny * height * 0.5 * shell);
-            const card = (0.45 + random() * 0.35) * Math.sqrt(bush.size) * 0.6;
+            const card = (0.45 + random() * 0.35) * Math.sqrt(bush.size) * 0.6 * bushCardBoost;
             // The card's two edges: one roughly round the bush, one tilted toward up.
             const ax = -nz, az = nx;
             const tilt = random() * Math.PI * 2;
@@ -473,6 +476,11 @@
         return own;
     };
 
+    /** Weak-tier foliage geometry controls (1 / false restores full detail). */
+    R.BUSH_WEAK_CARDS = 0.55;
+    R.FOLIAGE_WEAK_GRASS = true;
+    R.FOLIAGE_WEAK_FERN = true;
+    R.FOLIAGE_CULL_MOVE = 0.5;
     /** A kind's clump, built in the shader from these: (side or u, height share t or v, which blade) and the part (0 blade, 1 flower head, 2 cattail, 3 bulb). */
     R.foliageTemplate = function(kind) {
         const pos = [], part = [], index = [];
@@ -483,8 +491,9 @@
             for (let r = 0; r + 1 < rows.length; r++) { const a = start + r * 2; index.push(a, a + 1, a + 2, a + 2, a + 1, a + 3); }
             if (tip) { const a = start + (rows.length - 1) * 2; index.push(a, a + 1, a + 2); }
         };
-        if (kind === "grass") for (let b = 0; b < 3; b++) blade(b, [0, 0.35, 0.68], true);
-        else if (kind === "fern") for (let b = 0; b < 6; b++) blade(b, [0, 0.12, 0.24, 0.36, 0.48, 0.6, 0.72, 0.84, 0.93], true);
+        const weak = !!(R.isWeakGpu && R.isWeakGpu());
+        if (kind === "grass") for (let b = 0; b < 3; b++) blade(b, weak && R.FOLIAGE_WEAK_GRASS ? [0, 0.45] : [0, 0.35, 0.68], true);
+        else if (kind === "fern") for (let b = 0; b < 6; b++) blade(b, weak && R.FOLIAGE_WEAK_FERN ? [0, 0.22, 0.44, 0.66, 0.86] : [0, 0.12, 0.24, 0.36, 0.48, 0.6, 0.72, 0.84, 0.93], true);
         else if (kind === "tendrils") for (let b = 0; b < 3; b++) blade(b, [0, 0.12, 0.24, 0.36, 0.48, 0.6, 0.7, 0.8, 0.88, 0.95], true);
         // Three shards, each two crossed cards: wide at the shoulder, to a point.
         else if (kind === "crystals") for (let b = 0; b < 6; b++) blade(b, [0, 0.55], true);
@@ -827,6 +836,7 @@
             this._foliageGroup = new THREE.Group();
             this._foliageGroup.name = "foliage";
             R.StillGroup.hold(this._foliageGroup);
+            if (R.StillGroup.holdStatic) R.StillGroup.holdStatic(this._foliageGroup);
             this.piecesGroup().add(this._foliageGroup);
             liveGroups.add(this._foliageGroup);
         }
@@ -1102,8 +1112,9 @@
             const bushFarSq = bushFar * bushFar;
             const cache = R.FOLIAGE_CULL_CACHE !== false ? (group.userData._rrCullCache || (group.userData._rrCullCache = { x: NaN, y: NaN, z: NaN, far: -1, bFar: -1, len: -1 })) : null;
             const len = group.children.length;
+            const tol = R.FOLIAGE_CULL_MOVE > 0 ? R.FOLIAGE_CULL_MOVE : 0.05;
             const moved = !cache || cache.len !== len || cache.far !== far || cache.bFar !== bushFar
-                || Math.abs(at.x - cache.x) > 0.05 || Math.abs(at.y - cache.y) > 0.05 || Math.abs(at.z - cache.z) > 0.05;
+                || Math.abs(at.x - cache.x) > tol || Math.abs(at.y - cache.y) > tol || Math.abs(at.z - cache.z) > tol;
             if (moved) {
                 if (cache) { cache.x = at.x; cache.y = at.y; cache.z = at.z; cache.far = far; cache.bFar = bushFar; cache.len = len; }
                 const farSq = far * far;

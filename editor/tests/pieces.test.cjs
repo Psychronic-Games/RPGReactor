@@ -1440,7 +1440,15 @@ test('rock tops, tints and the rock brush: rows, filled areas, each rock its own
     const shader = { uniforms: {}, vertexShader: '#include <common>\n#include <project_vertex>', fragmentShader: '#include <common>\n#include <map_fragment>' };
     shaded.onBeforeCompile(shader);
     // (Each lookup takes the view's mip bias: Reactor3D.MipBias, zero at full size.)
-    assert.match(shader.fragmentShader, /texture2D\(map, vRRTriPos\.zy \* rrTriScale, rrMipBias\) \* rrTriW\.x \+ texture2D\(map, vRRTriPos\.xz \* rrTriScale, rrMipBias\) \* rrTriW\.y/);
+    // A side turned almost away is not looked up at all (TRIPLANAR_FAST, runtime 20261209.8).
+    assert.match(shader.fragmentShader, /if \(rrTriW\.x > 0\.02\) sampledDiffuseColor \+= texture2D\(map, vRRTriPos\.zy \* rrTriScale, rrMipBias\) \* rrTriW\.x;\n\tif \(rrTriW\.y > 0\.02\) sampledDiffuseColor \+= texture2D\(map, vRRTriPos\.xz \* rrTriScale, rrMipBias\) \* rrTriW\.y;/);
+    R.TRIPLANAR_FAST = false;
+    try {
+        const plain = {}; R.triplanarMaterial(plain, 5);
+        const old = { uniforms: {}, vertexShader: '#include <common>\n#include <project_vertex>', fragmentShader: '#include <common>\n#include <map_fragment>' };
+        plain.onBeforeCompile(old);
+        assert.match(old.fragmentShader, /texture2D\(map, vRRTriPos\.zy \* rrTriScale, rrMipBias\) \* rrTriW\.x \+ texture2D\(map, vRRTriPos\.xz \* rrTriScale, rrMipBias\) \* rrTriW\.y/, 'switched off: all three, as before');
+    } finally { R.TRIPLANAR_FAST = true; }
     assert.equal(shader.uniforms.rrTriScale.value, 0.2);
     assert.match(shaded.customProgramCacheKey(), /\|triplanar$/);
     // The brush: a drag lays one rock each spacing, a Ctrl rectangle fills a grid, each rock varies by its seed.

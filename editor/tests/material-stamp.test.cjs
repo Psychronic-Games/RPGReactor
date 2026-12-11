@@ -49,6 +49,11 @@ const EXEMPT = [
     ['reactor_vehicles_combat.js', 's.material.opacity = 1;', 'a combat effect (spark, blast) of its own pool'],
     ['reactor_vehicles_combat.js', 's.material.opacity = 1 - t * t;', 'a combat effect (spark, blast) fading out'],
     ['reactor_vehicles_combat.js', 'm.visible = false; m.castShadow = false;', 'a combat effect mesh made hidden (a mesh, not its material)'],
+    ['reactor_3d.js', 'm.transparent = false;', 'a room floor proven opaque (CoveredFloor.OPAQUE_FLOOR_MATERIAL): the map\'s floor, never a model part'],
+    ['reactor_3d.js', 'm.alphaTest = 0;', 'a room floor proven opaque (CoveredFloor.OPAQUE_FLOOR_MATERIAL)'],
+    ['reactor_3d_doors.js', 'm.visible = true;', 'a door mesh left out of a batch (DoorBatch): a mesh, not its material'],
+    ['reactor_3d_doors.js', 'm.visible = false;', 'a door mesh merged into a batch (DoorBatch): a mesh, not its material'],
+    ['reactor_3d_world.js', 'm.visible = dx * dx + dy * dy + dz * dz <= limSq;', 'a far waterfall\'s foam culled (WATER_DETAIL_CULL): a mesh, not its material'],
     // --- A material while it is made (nothing has drawn it or copied it yet) ---
     ['reactor_3d_models.js', 'material.transparent = true;', 'made: an FBX material with an alpha'],
     ['reactor_3d_models.js', 'material.opacity = def.opacity < 1', 'made: an FBX material with an alpha'],

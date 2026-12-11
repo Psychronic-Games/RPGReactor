@@ -6,7 +6,7 @@ Changes belong in the editor changelog; behavior goes in the commit message and 
 
 ## Where things stand (2026-12-10)
 
-- **Development:** **0.99.8.4** open (2026-12-06; 0.99.8.3 released 2026-12-07 UTC). Runtime **20261210.3**, synced into all 18. This cycle: the Steam build review's three fixes, custom openings and the Stargate Gun, Above and Below, pull requests 120 and 121, the 2026-11-06 audit's last editor bugs, the Forge tools audit, a weak-hardware performance batch, three itch.io reports, very large pictures, and Cyclone Tile Priority. Main is ahead of GitHub, not pushed.
+- **Development:** **0.99.8.4** open (2026-12-06; 0.99.8.3 released 2026-12-07 UTC). Runtime **20261210.7**, synced on this laptop (re-run `sync-runtime.cjs` on the MSI for its extra bundled projects). This cycle: the Steam build review's three fixes, custom openings and the Stargate Gun, Above and Below, pull requests 120 and 121, the 2026-11-06 audit's last editor bugs, the Forge tools audit, weak-hardware performance and Low shadows/reflections, three itch.io reports, very large pictures, and Cyclone Tile Priority. Main is ahead of GitHub, not pushed.
 - **Steam:** release Thursday 21 January 2027, 10:00 PT. The first build review failed (2026-12-08); 0.99.8.4 carries the fixes and should be uploaded by mid-December ([OPEN-ITEMS](OPEN-ITEMS.md) A).
 - **CI:** green on main ([47726148556](https://github.com/Psychronic-Games/RPGReactor/actions/runs/47726148556), the commit 0.99.8.3 was cut from).
 - **Windows machines:** the Iris Xe laptop (i5-1145G7), the Demo only; the MSI, RTX 3060 Laptop and Intel UHD (i5-10500H), all bundled projects.
@@ -20,6 +20,8 @@ Changes belong in the editor changelog; behavior goes in the commit message and 
 ## 2026-12-10: very large pictures, Cyclone Tile Priority
 
 - **Big pictures:** a picture over the graphics card's limit (16384 px on Direct3D 11 and Intel) drew black. The game and the editor now cut it into squares and keep only those near the screen on the card. Tuned on the Iris Xe by Gemini Neon, reviewed here; Direct3D 11 is not measured yet (OPEN-ITEMS E6). Laptop kit: `scratchpad/bigpar-laptop/`.
+- **Performance batch tests:** the 18 that failed at 93c8b30f pass; eight were real faults of the batch, fixed in 20261210.4 (editor changelog). `ShaderWarmup.SKIP_SETTLED` was switched off there, then restored per render target and layer in 20261210.5.
+- **Iris Xe freezes, load times, throughput, Low shadows and reflections (20261210.5 to 20261210.7):** eliminated 1 s serial-driver compile freezes on OpenGL (North Haven Low `gap 95` 908.7 to 22.4 ms) and cut map loads by 1 to 3.7 s; cut PIXI v8 overlay draws (`12 -> 2`), compacted weak-tier skinned LODs, added main-pass skeleton epochs, lighter weak foliage/ground detail, and scene/entity CPU cuts; added cached static shadows plus one-draw instanced directional blob shadows on Low, one-time 64 px static reflection cube-map capture on weak GPUs, and single-bounce planar mirrors (water stays on the static cube-map). Measurements in [PERFORMANCE.md](PERFORMANCE.md) and `editor/changelog/0.99.8.4.md`.
 - **Opti_Prime:** the black screen and missing tiles were our map-drawing watch breaking Cyclone's patcher; fixed (20261210.3). Their roof clipping is not reproduced (OPEN-ITEMS B5). Probes: `~/.cache/rr-tests/opti2/`, `~/.cache/rr-tests/bigpar/`.
 
 ## 2026-12-09: performance batch, neighbour rocks, two itch.io reports

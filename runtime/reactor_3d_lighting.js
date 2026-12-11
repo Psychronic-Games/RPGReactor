@@ -1102,6 +1102,7 @@ Reactor3D.SceneUniformBlock = {
             ["rrLightDynamic", "uint", 0, "light"],
             ["rrWaterFarEdge", "float", 0, "light"],
             ["rrWaterSheen", "float", 0, "light"],
+            ["rrVolumeMask", "int", 0, "light"],
             ["rrCutFocusCount", "int", 0, "cut"],
             ["rrOpenCount", "int", 0, "cut"],
             ["rrOpenFeet", "int", 0, "cut"],
@@ -3054,13 +3055,23 @@ Reactor3D.Reflections = {
         return this._uniforms;
     },
 
+    /** On weak GPUs, capture the 6 cube faces once per map at WEAK_SIZE and reuse statically (0 ms/frame steady state). */
+    WEAK_STATIC_CAPTURE: true,
+    WEAK_SIZE: 64,
+
+    _captureSize() {
+        if (this.WEAK_STATIC_CAPTURE && Reactor3D.isWeakGpu && Reactor3D.isWeakGpu()) return this.WEAK_SIZE || 64;
+        return Reactor3D.reflectionSize();
+    },
+
     enabled() {
-        return this.wanted && typeof THREE !== "undefined" && !(Reactor3D.isWeakGpu && Reactor3D.isWeakGpu());
+        const weak = !!(Reactor3D.isWeakGpu && Reactor3D.isWeakGpu());
+        return this.wanted && typeof THREE !== "undefined" && (!weak || this.WEAK_STATIC_CAPTURE);
     },
 
     _ensure() {
         if (this._target) return;
-        this._target = new THREE.WebGLCubeRenderTarget(Reactor3D.reflectionSize(), {
+        this._target = new THREE.WebGLCubeRenderTarget(this._captureSize(), {
             generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter
         });
         Reactor3D.sharePassOutput(this._target);
@@ -3174,7 +3185,7 @@ Reactor3D.Reflections = {
         if (uniforms.rrEnvMap.value === texture) return;
         uniforms.rrEnvMap.value = texture;
         uniforms.rrEnvFlip.value = live ? 1 : -1;
-        uniforms.rrEnvMaxLod.value = live ? Math.log2(Reactor3D.reflectionSize()) : 0;
+        uniforms.rrEnvMaxLod.value = live ? Math.log2(this._captureSize()) : 0;
     },
 
     /**
@@ -3207,6 +3218,7 @@ Reactor3D.Reflections = {
      * something shiny shows, the capture goes on.
      */
     idle() {
+        if (this._ready && this.WEAK_STATIC_CAPTURE && Reactor3D.isWeakGpu && Reactor3D.isWeakGpu()) return true;
         return !!this._ready && this._shownFrame < this._frame - 1;
     },
 
@@ -4248,13 +4260,25 @@ Reactor3D.Mirrors = {
      * their objects) facing it, up to MIRROR_SLOTS (`_chosen`), each one's whole picture (`renderCovers`), then the
      * pictures of those on screen and of those seen in them (`plan`). With none, every slot off.
      */
+    /** Allow single-bounce (no nested recursion) low-res planar mirrors on weak GPUs. */
+    WEAK_SINGLE_BOUNCE: true,
+    WEAK_MAX_PLANES_LOW: 1,
+    WEAK_MAX_PLANES_MED: 2,
+    WEAK_SCALE: 0.75,
+    /** Keep rippled water on the zero-cost static cube map on weak GPUs (real mirror walls still get live single-bounce planar reflections). */
+    WEAK_WATER_MIRRORS: false,
+
     update(renderer, scene, camera, candidates, hidden, subject, scale, bodies) {
         this.clear();
         this._applied = null;
         this.active = false;
-        if (!renderer || !scene || !camera || !camera.isPerspectiveCamera || (Reactor3D.isWeakGpu && Reactor3D.isWeakGpu())) return;
+        const weak = !!(Reactor3D.isWeakGpu && Reactor3D.isWeakGpu());
+        if (!renderer || !scene || !camera || !camera.isPerspectiveCamera || (weak && !this.WEAK_SINGLE_BOUNCE)) return;
         // Nothing mirrors here (most maps, every frame): nothing to weigh, and no earlier plane held on to.
         if (!candidates || !candidates.length) { this._live = null; this._last = null; this._chosen = null; return; }
+        const weakLow = weak && !!(Reactor3D.Quality && Reactor3D.Quality.g >= 4);
+        const maxPlanes = weak ? (weakLow ? (this.WEAK_MAX_PLANES_LOW || 1) : (this.WEAK_MAX_PLANES_MED || 2))
+            : (Reactor3D.tier() === "full" ? Reactor3D.MIRROR_PLANES : 2);
         camera.updateMatrixWorld(true);
         // The weighing's working values, kept: each is done with before the next statement that names it, and none
         // is held past the weighing (a plane that is scored takes copies of its normal and point). Made new, they
@@ -4289,6 +4313,7 @@ Reactor3D.Mirrors = {
             // A water sheet names its own plane: level, facing up.
             const own = object.userData && object.userData.rrMirrorPlane;
             if (own) {
+                if (weak && !this.WEAK_WATER_MIRRORS) continue;
                 // A sheet with no pixel on screen has nothing to show a picture in.
                 if (Reactor3D.WaterSight && !Reactor3D.WaterSight.seen(object)) continue;
                 if (S.a.copy(camPos).sub(own.point).dot(own.normal) > 0.05) {
@@ -4355,44 +4380,35 @@ Reactor3D.Mirrors = {
         const first = scored.find(p => p.primary);
         if (first) {
             planes.push(first);
-            // The second: one facing the first (a house of mirrors) before any other.
-            const facingFirst = scored.find(p => p !== first && p.normal.dot(first.normal) < -0.9 && Math.abs(p.d + first.d) > 0.2);
-            // Never the first plane again from another chunk (one long wall is one mirror: the shader
-            // takes every fragment on the plane, whichever chunk drew it).
-            const samePlane = p => p.normal.dot(first.normal) > 0.999 && Math.abs(p.d - first.d) < 0.05;
-            const next = facingFirst || scored.find(p => p !== first && p.primary && !samePlane(p) && (p.object !== first.object || Math.abs(p.normal.dot(first.normal)) < 0.9));
-            if (next) planes.push(next);
-            // Then the next largest in view, each plane once (a long wall is one mirror whatever its chunks).
-            const known = p => planes.some(q => p.normal.dot(q.normal) > 0.999 && Math.abs(p.d - q.d) < 0.05);
-            for (const p of scored) {
-                // A middling GPU draws the first two only (each plane is another draw of the scene).
-                if (planes.length >= (Reactor3D.tier() === "full" ? Reactor3D.MIRROR_PLANES : 2)) break;
-                // Past the first two, only what fills a real share of the view (half a percent: not a wall's top strip).
-                // Read from the share itself: last frame's 1.5x on the score passed any kept plane.
-                if (p.primary && !known(p) && p.share >= 5) planes.push(p);
-            }
-            // Then what is seen only in a mirror already taken (a house of mirrors' side walls, the wall behind the
-            // eye): a plane whose box, reflected in that mirror's plane, lies in the view. Left to the capture, a room
-            // walled with mirrors showed sky down both sides of its reflection.
-            for (const p of scored) {
-                if (planes.length >= (Reactor3D.tier() === "full" ? Reactor3D.MIRROR_PLANES : 2)) break;
-                if (!known(p) && p.box && planes.some(q => this.seenIn(q, p.box, frustum))) planes.push(p);
-            }
-            // Then the rest of the mirrors about, while the frame takes more (`plan` draws only those a picture shows):
-            // in a room of mirrors each wall shows in the others a reflection or two in. Facing the north wall from
-            // against it in the Mirror Room, the west wall was in neither the view nor the first reflection, and in the
-            // deeper ones it was the capture's blur (owner, 2026-11-25).
-            // (Glass of a square tile or more, a door's jamb included: not a speck far off.)
-            const glass = box => { const s = box.getSize(S.d); return Math.max(s.x * s.y, s.y * s.z, s.x * s.z); };
-            for (const p of scored) {
-                if (planes.length >= (Reactor3D.tier() === "full" ? Reactor3D.MIRROR_PLANES : 2)) break;
-                if (!known(p) && p.box && glass(p.box) >= 1) planes.push(p);
-            }
-            // And those seen edge-on from here, which the reflections see squarely: a door's jamb, edge-on from the
-            // middle of the room, had no picture at all and read the capture in every reflection of the doorway.
-            for (const p of edgeOn) {
-                if (planes.length >= (Reactor3D.tier() === "full" ? Reactor3D.MIRROR_PLANES : 2)) break;
-                if (!known(p) && glass(p.box) >= 1) planes.push({ normal: p.normal, point: p.normal.clone().multiplyScalar(p.d), d: p.d, box: p.box, score: 0, share: 0, primary: false, object: null });
+            if (maxPlanes > 1) {
+                // The second: one facing the first (a house of mirrors) before any other.
+                const facingFirst = !weak && scored.find(p => p !== first && p.normal.dot(first.normal) < -0.9 && Math.abs(p.d + first.d) > 0.2);
+                // Never the first plane again from another chunk (one long wall is one mirror: the shader
+                // takes every fragment on the plane, whichever chunk drew it).
+                const samePlane = p => p.normal.dot(first.normal) > 0.999 && Math.abs(p.d - first.d) < 0.05;
+                const next = facingFirst || scored.find(p => p !== first && p.primary && !samePlane(p) && (p.object !== first.object || Math.abs(p.normal.dot(first.normal)) < 0.9));
+                if (next) planes.push(next);
+                // Then the next largest in view, each plane once (a long wall is one mirror whatever its chunks).
+                const known = p => planes.some(q => p.normal.dot(q.normal) > 0.999 && Math.abs(p.d - q.d) < 0.05);
+                for (const p of scored) {
+                    if (planes.length >= maxPlanes) break;
+                    if (p.primary && !known(p) && p.share >= 5) planes.push(p);
+                }
+                if (!weak) {
+                    for (const p of scored) {
+                        if (planes.length >= maxPlanes) break;
+                        if (!known(p) && p.box && planes.some(q => this.seenIn(q, p.box, frustum))) planes.push(p);
+                    }
+                    const glass = box => { const s = box.getSize(S.d); return Math.max(s.x * s.y, s.y * s.z, s.x * s.z); };
+                    for (const p of scored) {
+                        if (planes.length >= maxPlanes) break;
+                        if (!known(p) && p.box && glass(p.box) >= 1) planes.push(p);
+                    }
+                    for (const p of edgeOn) {
+                        if (planes.length >= maxPlanes) break;
+                        if (!known(p) && glass(p.box) >= 1) planes.push({ normal: p.normal, point: p.normal.clone().multiplyScalar(p.d), d: p.d, box: p.box, score: 0, share: 0, primary: false, object: null });
+                    }
+                }
             }
         }
         if (!planes.length) { this._live = null; this._last = null; this._chosen = null; return; }
@@ -4413,7 +4429,8 @@ Reactor3D.Mirrors = {
         // and in North Haven's square it was 6 ms and 600 draws a frame of a crowd. A real mirror keeps its size.
         const water = planes.every(p => p.object && p.object.userData && p.object.userData.rrMirrorPlane);
         const waterScale = water && Reactor3D.MIRROR_WATER_SCALE > 0 ? Math.min(1, Reactor3D.MIRROR_WATER_SCALE) : 1;
-        const height = Math.max(16, Math.round(Math.min(1080, size.y) * (Reactor3D.MIRROR_AT_VIEW_SCALE !== false && scale > 0 && scale < 1 ? scale : 1) * waterScale)), width = Math.round(height * (camera.aspect || size.x / size.y));
+        const weakScale = weak && this.WEAK_SCALE > 0 && this.WEAK_SCALE < 1 ? this.WEAK_SCALE : 1;
+        const height = Math.max(16, Math.round(Math.min(1080, size.y) * (Reactor3D.MIRROR_AT_VIEW_SCALE !== false && scale > 0 && scale < 1 ? scale : 1) * waterScale * weakScale)), width = Math.round(height * (camera.aspect || size.x / size.y));
         const shadowSentinel = Reactor3D.Shadows && Reactor3D.Shadows._sentinel;
         const hide = (hidden || []).concat(shadowSentinel ? [shadowSentinel] : []).filter(object => object && object.visible);
         this._eye = camera;
@@ -4427,8 +4444,8 @@ Reactor3D.Mirrors = {
             }
         }
         this._chosen = planes;
-        // Each level's picture size, a share of the view's (MIRROR_LEVEL_SCALE).
-        const sizes = this._sizes || (this._sizes = []), scales = Reactor3D.MIRROR_LEVEL_SCALE, deepest = Reactor3D.MIRROR_DEPTH + 1;
+        // Each level's picture size, a share of the view's (MIRROR_LEVEL_SCALE). Weak GPUs draw 1 bounce only (no nested reflections).
+        const sizes = this._sizes || (this._sizes = []), scales = Reactor3D.MIRROR_LEVEL_SCALE, deepest = weak ? 1 : Reactor3D.MIRROR_DEPTH + 1;
         sizes.length = deepest;
         for (let level = 0; level < deepest; level++) {
             const share = scales[Math.min(level, scales.length - 1)] || 1, entry = sizes[level] || (sizes[level] = { width: 0, height: 0 });
@@ -4437,14 +4454,10 @@ Reactor3D.Mirrors = {
         this._rendering = true;
         let top = [], moved = null;
         try {
-            // First each mirror finish's whole picture, small (`renderCovers`), its own mirrors at the last frame's:
-            // the reflections past the tree's (MIRROR_FEEDBACK) read them, this frame's. Not water's (a lake reflects
-            // no other mirror face to face, and its picture is cut to the water in view).
-            // (Every plane taken, up to MIRROR_PLANES. Only the four largest had one, and a door's jamb with no picture
-            // of its own in the tree read the capture: a tall blurred stand-in beside the doorway, owner, 2026-11-25.)
             moved = this.clearOfGlass(planes, bodies);
-            this._last = Reactor3D.MIRROR_FEEDBACK ? this.renderCovers(renderer, scene, camera, this.largest(planes, Reactor3D.MIRROR_PLANES), hide) : null;
-            top = this.plan(camera, planes, Reactor3D.tier() === "full" ? Reactor3D.MIRROR_DRAWS : Reactor3D.MIRROR_DRAWS_MIDDLING, deepest);
+            this._last = !weak && Reactor3D.MIRROR_FEEDBACK ? this.renderCovers(renderer, scene, camera, this.largest(planes, Reactor3D.MIRROR_PLANES), hide) : null;
+            const budget = weak ? maxPlanes : (Reactor3D.tier() === "full" ? Reactor3D.MIRROR_DRAWS : Reactor3D.MIRROR_DRAWS_MIDDLING);
+            top = this.plan(camera, planes, budget, deepest);
             for (const node of top) this.renderNode(renderer, scene, node, sizes, hide);
         } finally { this._rendering = false; if (moved) this.restoreBodies(moved); }
         // The frame's tree, for a look from the console; the pictures the view itself reads: the mirrors on screen.
@@ -6144,6 +6157,14 @@ Reactor3D.Shadows = {
     backlog: 0,
     /** Whether a Quality level without shadows holds them (`render`): the programs kept, no row drawn or read. */
     held: false,
+    /** On Low quality (`Quality.shadows() === false`), keep cached static shadows (buildings/trees/sun) and skip dynamic caster rows (paired with BlobShadows). */
+    STATIC_ONLY_ON_LOW: true,
+    /** Wider static sun-cascade recenter margin in static-only Low mode so walking rarely re-bakes static sun cascades. */
+    STATIC_LOW_RECENTER: 0.35,
+    /** Single wide cached sun cascade span (tiles) in static-only Low mode so walking town never re-bakes a tight 16-tile cascade; 0 uses quality.sunSpans. */
+    STATIC_LOW_SUN_SPAN: 48,
+    /** True while running in static-only Low mode (dynamic character shadow maps off, static baked shadows on). */
+    staticOnly: false,
     /** The kill switch: false builds every lit program again without shadows when a Quality level turns them off, as before. */
     keepPrograms: true,
 
@@ -7117,15 +7138,19 @@ Reactor3D.Shadows = {
         // Shadows come on here, before the pass, with the atlas made and bound (`_ensureAtlas`), and not at the
         // first rows' draw inside it (`activate`).
         this.activate(scene);
-        // Held by the Quality levels: the programs stay as they are, no light reads a row and none is drawn. The rows
-        // hold what they held; once shadows are back every static row is drawn again at its own pace (what moved while
-        // held is not tracked), and the moving rows at their next draw.
-        if (keep && Reactor3D.Quality && !Reactor3D.Quality.shadows()) {
+        // Held by the Quality levels: in static-only mode (STATIC_ONLY_ON_LOW) static building/tree/sun shadows stay
+        // baked and cached (0 ms/frame steady CPU) while all dynamic character shadow rows are skipped in favor of
+        // instanced BlobShadows. With STATIC_ONLY_ON_LOW false, all shadows are held off as before.
+        const qualityOff = !!(keep && Reactor3D.Quality && !Reactor3D.Quality.shadows());
+        if (qualityOff && !this.STATIC_ONLY_ON_LOW) {
             if (!this.held) { this.held = true; this._sun = null; }
+            this.staticOnly = false;
             (this._lightSet || uniforms).rrLightShadow.value.fill(-1);
             if (this._sentinel.parent) this._sentinel.parent.remove(this._sentinel);
             return;
         }
+        const staticOnly = qualityOff;
+        this.staticOnly = staticOnly;
         if (this.held) { this.held = false; this._generation++; }
         if (scene.matrixWorldAutoUpdate !== false) scene.updateMatrixWorld();
         const quality = this.quality();
@@ -7137,11 +7162,10 @@ Reactor3D.Shadows = {
         const rush = !!this._rush;
         this._rush = false;
         // Which characters can afford to cast, and whether any of them has
-        // moved or animated since the rows were drawn. Both must run before
-        // the row loop: the budget decides what the change list even holds.
+        // moved or animated since the rows were drawn. Skipped completely in static-only Low mode.
         const focus = (options && options.focus) || this._focusPoint(scene);
-        this.lastBudget = this._budgetDynamic(focus);
-        const dynamicChange = this._changedDynamics();
+        this.lastBudget = staticOnly ? null : this._budgetDynamic(focus);
+        const dynamicChange = staticOnly ? { all: false, points: [] } : this._changedDynamics();
 
         // Only a light with something in reach wants a row, and the rows go
         // first to the lights that actually land on the player.
@@ -7203,7 +7227,9 @@ Reactor3D.Shadows = {
                 }
                 if (staticChange.all || this._touches(staticChange.points, tile.origin, tile.far)) tile.dirty = true;
             }
-            if ((!sunJobs || quality.dynamicRowsWithSun !== false) && this._dynamicWithin(candidate, far)) dynWanted.push({ id: candidate.id, gap: candidate.gap, rank: candidate.rank, tile: k });
+            if (!staticOnly) {
+                if ((!sunJobs || quality.dynamicRowsWithSun !== false) && this._dynamicWithin(candidate, far)) dynWanted.push({ id: candidate.id, gap: candidate.gap, rank: candidate.rank, tile: k });
+            }
         }
         // The dynamic rows go to the best-ranked of those lights with a
         // character in reach, and follow their light's static row.
@@ -7329,10 +7355,10 @@ Reactor3D.Shadows = {
         uniforms.rrSunShade.value = drawn ? this.sunShade(this._lightSet || uniforms, sun.candidate.index) : 0;
         if (drawn) {
             const dir = uniforms.rrSunShadowDir.value, texel = uniforms.rrSunShadowTexel.value, band = this._atlas ? this._atlas.band : 512;
-            const pose = sun.cascades[0].pose || sun.cascades[1].pose;
+            const pose = sun.cascades[0].pose || (sun.cascades[1] && sun.cascades[1].pose);
             if (pose) { dir[0] = pose.dir[0]; dir[1] = pose.dir[1]; dir[2] = pose.dir[2]; }
             texel[0] = sun.cascades[0].span / band;
-            texel[1] = sun.cascades[1].span / band;
+            texel[1] = (sun.cascades[1] ? sun.cascades[1].span : sun.cascades[0].span) / band;
             texel[2] = Reactor3D.SUN_SHADOW_BLEND;
         }
     },
@@ -7378,6 +7404,7 @@ Reactor3D.Shadows = {
      */
     _planSun(sun, focus, scene, staticChange, dynamicChange, quality, rush = false) {
         if (!sun || !focus || !Number.isFinite(focus.x)) { this._sun = null; return null; }
+        const staticOnly = !!this.staticOnly;
         // Directional: its own direction when it has one, else from the focus toward where it stands.
         const lx = sun.dir ? sun.dir[0] : sun.x - focus.x, ly = sun.dir ? sun.dir[1] : (sun.lightY !== undefined ? sun.lightY : sun.y) - focus.y;
         const lz = sun.dir ? sun.dir[2] : sun.z - focus.z;
@@ -7385,7 +7412,9 @@ Reactor3D.Shadows = {
         // A sun at or under the focus's own level lights it from the side or below: nothing to cast down.
         if (!(length > 0.001) || ly <= 0) { this._sun = null; return null; }
         let state = this._sun;
-        const spans = (quality.sunSpans || [24, 96]).slice(0, 2);
+        const spans = (staticOnly && this.STATIC_LOW_SUN_SPAN > 0)
+            ? [this.STATIC_LOW_SUN_SPAN]
+            : (quality.sunSpans || [24, 96]).slice(0, 2);
         if (!state || state.id !== sun.id || state.scene !== scene || state.cascades.length !== spans.length) {
             state = this._sun = { id: sun.id, scene, candidate: sun, dir: null, cascades: spans.map(span => ({
                 span, valid: false, dynValid: false, hasDyn: false, dirty: true, dynDirty: true, want: null,
@@ -7409,7 +7438,7 @@ Reactor3D.Shadows = {
         // Each cascade is laid a share of its span ahead of the eye along the ground (SUN_SHADOW_AHEAD), not round
         // the party: the half behind the camera was shadows nobody looked at, and trees ahead lacked them.
         const ahead = this._sunAhead();
-        const recenter = Reactor3D.SUN_SHADOW_RECENTER, reach = Reactor3D.SUN_SHADOW_REACH;
+        const recenter = staticOnly && this.STATIC_LOW_RECENTER > 0 ? Math.max(Reactor3D.SUN_SHADOW_RECENTER, this.STATIC_LOW_RECENTER) : Reactor3D.SUN_SHADOW_RECENTER, reach = Reactor3D.SUN_SHADOW_REACH;
         // Kept on the state: read by this frame's flush, filled again by the next frame's plan.
         const jobs = state.jobs || (state.jobs = { statics: [], dynamics: [] });
         jobs.statics.length = 0;
@@ -7438,8 +7467,9 @@ Reactor3D.Shadows = {
         // Nothing yet first, then the nearest cascade.
         let chosen = null;
         for (const cascade of state.cascades) {
+            if (staticOnly) { cascade.dynValid = false; cascade.hasDyn = false; cascade.dynDirty = false; }
             // (A cut just changed: every cascade it left stale, this frame.)
-            if (rush && cascade.dirty) { jobs.statics.push(cascade); jobs.dynamics.push(cascade); continue; }
+            if (rush && cascade.dirty) { jobs.statics.push(cascade); if (!staticOnly) jobs.dynamics.push(cascade); continue; }
             if (!cascade.dirty || (cascade.valid && this._frame - cascade.stamp < interval && !cascade.want)) continue;
             // An undrawn one first, then the one drawn longest ago: the nearest first every time starved the far
             // cascade while the near one strayed and changes came in as the party rode.
@@ -7447,13 +7477,15 @@ Reactor3D.Shadows = {
         }
         if (chosen && !rush) {
             jobs.statics.push(chosen);
-            jobs.dynamics.push(chosen);
+            if (!staticOnly) jobs.dynamics.push(chosen);
         }
-        for (let k = 0; k < state.cascades.length; k++) {
-            const cascade = state.cascades[k];
-            if (cascade === chosen || jobs.statics.includes(cascade) || !cascade.valid || !cascade.dynDirty) continue;
-            if (this._frame - cascade.dynStamp < dynInterval * (k + 1)) continue;
-            jobs.dynamics.push(cascade);
+        if (!staticOnly) {
+            for (let k = 0; k < state.cascades.length; k++) {
+                const cascade = state.cascades[k];
+                if (cascade === chosen || jobs.statics.includes(cascade) || !cascade.valid || !cascade.dynDirty) continue;
+                if (this._frame - cascade.dynStamp < dynInterval * (k + 1)) continue;
+                jobs.dynamics.push(cascade);
+            }
         }
         return jobs;
     },
@@ -7656,12 +7688,20 @@ Reactor3D.Shadows = {
      * The still casters' rows are kept once drawn, so those are drawn as before.
      */
     waitForDepth: true,
+    /**
+     * Warm static-caster depth shaders before baking static shadow rows / sun cascades so enabling shadows
+     * mid-play does not synchronously compile 20+ depth programs in one frame (1.0-1.1 s freeze on Intel OpenGL).
+     * Static rows remain dirty until all static depth programs are ready, so the baked shadow row is always whole.
+     */
+    warmStaticDepth: true,
+    STATIC_DEPTH_COMPILES_PER_FRAME: 2,
     depthWaits: 0,
-    casterReady(renderer, scene, caster, child) {
+    casterReady(renderer, scene, caster, child, budget) {
         const W = Reactor3D.ShaderWarmup;
         if (!this.waitForDepth || !W || !W.enabled || !W.supported(renderer) || !W.compileGuarded) return true;
         const morph = child.geometry && child.geometry.morphAttributes, shapes = morph && (morph.position || morph.normal || morph.color);
-        const kind = (child.isSkinnedMesh ? 1 : 0) + (child.isInstancedMesh ? 2 : 0) + (child.isBatchedMesh ? 4 : 0) + (shapes ? shapes.length * 8 : 0);
+        const sideKey = (caster.side | 0) & 3;
+        const kind = (child.isSkinnedMesh ? 1 : 0) + (child.isInstancedMesh ? 2 : 0) + (child.isBatchedMesh ? 4 : 0) + (sideKey << 3) + (shapes ? shapes.length * 32 : 0);
         const records = caster.__rrDepthReady || (caster.__rrDepthReady = new Map());
         const now = typeof performance !== "undefined" ? performance.now() : Date.now();
         let record = records.get(kind);
@@ -7669,7 +7709,9 @@ Reactor3D.Shadows = {
         if (record.ready) return true;
         if (now - record.started > W.TIMEOUT_MS) { record.ready = true; return true; }
         if (record.begun || (W.readsOwed && W.readsOwed())) return false;
+        if (budget && budget.left <= 0) return false;
         record.begun = true;
+        if (budget) budget.left--;
         // Compiled for this mesh alone (not what hangs under it), with a picture bound as the rows are.
         const stand = Object.create(child);
         stand.children = [];
@@ -7684,6 +7726,32 @@ Reactor3D.Shadows = {
         } catch (error) { record.ready = true; }
         finally { renderer.setRenderTarget(before); }
         return record.ready;
+    },
+    /** True once every visible static caster in `swapped` has its depth shader ready; starts a few compiles per frame when not. */
+    _staticCastersReady(renderer, scene, swapped, includeSunSide) {
+        const W = Reactor3D.ShaderWarmup;
+        if (!this.warmStaticDepth || !this.waitForDepth || !W || !W.enabled || !W.supported(renderer) || !W.compileGuarded) return true;
+        const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+        const unseen = now < (W.unseenUntil || 0);
+        const limit = unseen ? Math.max(8, this.STATIC_DEPTH_COMPILES_PER_FRAME) : (W.serial && W.serial(renderer) ? 1 : this.STATIC_DEPTH_COMPILES_PER_FRAME);
+        const budget = { left: limit };
+        let allReady = true;
+        const checkAll = () => {
+            for (let i = 0; i < swapped.length; i += 2) {
+                const child = swapped[i];
+                if (!child || !child.visible) continue;
+                const caster = child.material;
+                if (!caster || !caster.__rrCaster) continue;
+                if (!this.casterReady(renderer, scene, caster, child, budget)) allReady = false;
+            }
+        };
+        checkAll();
+        if (includeSunSide && Reactor3D.SUN_CASTER_SIDE !== null) {
+            const pieces = this.sunPieceCasters(), sides = pieces.map(m => m.side);
+            for (const m of pieces) m.side = Reactor3D.SUN_CASTER_SIDE;
+            try { checkAll(); } finally { pieces.forEach((m, i) => { m.side = sides[i]; }); }
+        }
+        return allReady;
     },
 
     _unswap(swapped) {
@@ -7864,9 +7932,11 @@ Reactor3D.Shadows = {
             scene.background = null;
             try {
                 if (statics.length || sunStatics.length) {
+                    let staticDrawn = false;
                     const swapped = this._swapCasters(this._static);
                     try {
                         this._atCoarsestLod(() => {
+                            if (!this._staticCastersReady(renderer, scene, swapped, sunStatics.length > 0)) return;
                             const others = this._hideNonCasters(scene, Reactor3D.SHADOW_LAYER_STATIC);
                             try {
                                 for (const tile of statics) {
@@ -7883,11 +7953,12 @@ Reactor3D.Shadows = {
                             } finally {
                                 this._showAgain(others);
                             }
+                            staticDrawn = true;
                         });
                     } finally {
                         this._unswap(swapped);
                     }
-                    for (const tile of statics) {
+                    if (staticDrawn) for (const tile of statics) {
                         // Drawn again where it was already valid at the same key: what it shadows changed (a static
                         // change, a storey cut). A light taking a row afresh draws what it drew before.
                         const redrawn = tile.valid && !tile.want;
@@ -9554,6 +9625,8 @@ Reactor3D.LightVolume = {
      * holding it still shifts no sample. 0 follows tile by tile, as before.
      */
     REGION_STEP: 8,
+    /** On weak GPUs, reuse the baked static light volume until focus moves this many tiles; 0 uses REGION_STEP. */
+    REGION_STEP_WEAK: 16,
     STABLE_FRAMES: 30,
     LAYERS_PER_FRAME: 8,
     FLICKER_SLOTS: 4,
@@ -10458,6 +10531,7 @@ Reactor3D.LightVolume = {
         // The volume shown (or being laid) stays where it is while the focus is near where it was laid.
         const laid = this._back ? this._back.region : this._front ? this._front.region : null;
         if (laid && this.REGION_STEP > 0 && this.near(laid, region, this.REGION_STEP)) region = laid;
+        else if (laid && this.REGION_STEP_WEAK > 0 && Reactor3D.tier && Reactor3D.tier() === "weak" && this.near(laid, region, this.REGION_STEP_WEAK)) region = laid;
         // (Kept on the region: one laid stays the same object, and nothing moves a region once its key is read.)
         const regionKey = region.key || (region.key = region.origin.join(",") + "/" + region.dims.join(","));
         const base = want.signature + "/" + regionKey;

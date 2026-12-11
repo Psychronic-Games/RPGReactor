@@ -6092,14 +6092,16 @@ Spriteset_Map.prototype.updateReactor2DCamera = function() {
 // `window.$reactorDisableCulling` to true to turn this off for debugging.
 Spriteset_Map.CULL_ONCE_A_FRAME = true;
 Spriteset_Map.CULL_STILL_STRIDE = 6;
+/** On a 3D map, the 384 px (8-tile) culling margin safely allows running offscreen culling every N frames while walking (1: every frame). */
+Spriteset_Map.CULL_WALK_STRIDE = 4;
 Spriteset_Map.prototype.updateOffscreenCulling = function() {
     const disabled = typeof window !== "undefined" && window.$reactorDisableCulling;
-    if (!disabled && this._reactor3d && Spriteset_Map.CULL_STILL_STRIDE > 1 && this._rrCullHolder && this._characterSprites) {
+    if (!disabled && this._reactor3d && this._rrCullHolder && this._characterSprites) {
         const cam = this._reactor3d.viewport && this._reactor3d.viewport.camera ? this._reactor3d.viewport.camera() : null;
         if (cam && typeof $gamePlayer !== "undefined" && $gamePlayer) {
             const p = cam.position, q = cam.quaternion, pl = $gamePlayer;
-            const st = this._rrCullStill || (this._rrCullStill = { x: NaN, y: NaN, z: NaN, qx: 0, qy: 0, qz: 0, qw: 1, px: NaN, py: NaN, n: -1, left: 0 });
-            if (st.left > 0 && st.n === this._characterSprites.length
+            const st = this._rrCullStill || (this._rrCullStill = { x: NaN, y: NaN, z: NaN, qx: 0, qy: 0, qz: 0, qw: 1, px: NaN, py: NaN, n: -1, left: 0, walkLeft: 0 });
+            if (Spriteset_Map.CULL_STILL_STRIDE > 1 && st.left > 0 && st.n === this._characterSprites.length
                 && Math.abs(p.x - st.x) < 0.04 && Math.abs(p.y - st.y) < 0.04 && Math.abs(p.z - st.z) < 0.04
                 && Math.abs(q.x * st.qx + q.y * st.qy + q.z * st.qz + q.w * st.qw) > 0.9999
                 && st.px === pl._realX && st.py === pl._realY) {
@@ -6107,9 +6109,17 @@ Spriteset_Map.prototype.updateOffscreenCulling = function() {
                 this.updateParkedWindows();
                 return;
             }
+            if (Spriteset_Map.CULL_WALK_STRIDE > 1 && st.walkLeft > 0 && st.n === this._characterSprites.length
+                && Math.abs(p.x - st.x) < 1.5 && Math.abs(p.y - st.y) < 1.5 && Math.abs(p.z - st.z) < 1.5
+                && Math.abs(q.x * st.qx + q.y * st.qy + q.z * st.qz + q.w * st.qw) > 0.995) {
+                st.walkLeft--;
+                this.updateParkedWindows();
+                return;
+            }
             st.x = p.x; st.y = p.y; st.z = p.z; st.qx = q.x; st.qy = q.y; st.qz = q.z; st.qw = q.w;
             st.px = pl._realX; st.py = pl._realY; st.n = this._characterSprites.length;
             st.left = Spriteset_Map.CULL_STILL_STRIDE - 1;
+            st.walkLeft = Spriteset_Map.CULL_WALK_STRIDE - 1;
         }
     }
     if (!this._rrCullHolder) {
@@ -6737,7 +6747,10 @@ Spriteset_Map.prototype.updateReactor3DWarm = function(job) {
     if (warmup && A.WARM_COMPILES) warmup.COMPILES_PER_FRAME = Math.max(pace, A.WARM_COMPILES);
     if (warmup && A.WARM_SERIAL_COMPILES) warmup.SERIAL_COMPILES_PER_FRAME = Math.max(serial, A.WARM_SERIAL_COMPILES);
     // (And the reads between these draws go more at a time: `ShaderWarmup.readSoon`. It lapses by itself.)
-    if (warmup) warmup.unseenUntil = performance.now() + 250;
+    if (warmup) {
+        warmup.unseenUntil = performance.now() + 250;
+        if (warmup.drainUnseenReads) warmup.drainUnseenReads();
+    }
     state.warming = true;
     try { this.updateReactor3D(); } finally { state.warming = false; if (warmup) { warmup.COMPILES_PER_FRAME = pace; warmup.SERIAL_COMPILES_PER_FRAME = serial; } }
     // (The wait is counted from the end of the first draw, which builds what cannot be built in the background.)
@@ -6795,7 +6808,8 @@ Spriteset_Map.prototype.updateReactor3D = function() {
     // The camera is aimed once per update, at the top of `update`: every aim
     // steps a camera transition and the turn ease by one frame.
     // The maps past the borders the player is near: read, built beside this one, let go when left behind.
-    if (Reactor3D.Neighbors) Reactor3D.Neighbors.update(state, this._tilemap.bitmaps);
+    // Skipped while unseen arrival draws warm the current map so neighbor building does not delay map entry.
+    if (Reactor3D.Neighbors && !(state.warming && Reactor3D.Arrival && Reactor3D.Arrival.SKIP_NEIGHBORS_WARM)) Reactor3D.Neighbors.update(state, this._tilemap.bitmaps);
     // The map over or under this one, seen through the openings between them.
     if (Reactor3D.Levels) Reactor3D.Levels.update(state);
     // The custom openings of this map, and the Stargate Gun's ends on it.
@@ -7792,6 +7806,13 @@ Spriteset_Map.prototype.initialize = function() {
     _reactorSpritesetMapInitialize.apply(this, arguments);
 };
 
+// Each priority set (a page's, or a command's) is counted, so the spriteset knows to look for sorted-above events again.
+const _reactorSetPriorityType = Game_CharacterBase.prototype.setPriorityType;
+Game_CharacterBase.prototype.setPriorityType = function(priorityType) {
+    if (priorityType !== this._priorityType) Game_CharacterBase._rrPrioritySerial = (Game_CharacterBase._rrPrioritySerial || 0) + 1;
+    return _reactorSetPriorityType.apply(this, arguments);
+};
+
 const _reactorSpritesetMapStaleUpdate = Spriteset_Map.prototype.update;
 Spriteset_Map.prototype.update = function() {
     if (this._reactorBuiltForMapId && typeof $gameMap !== "undefined" && $gameMap
@@ -7800,15 +7821,19 @@ Spriteset_Map.prototype.update = function() {
     }
     // The sorted-above events, looked up by every character sprite this frame.
     // One list for the spriteset's life, refilled in place.
+    // On a 3D map with none, it is looked for again only when a priority is set (a page turned) or a sprite comes or goes.
     const sprites = this._characterSprites || [];
     const sorted = this._reactorSortedAbove || (this._reactorSortedAbove = []);
-    if (!this._reactor3d || this._rrHasSortedAbove !== false) {
+    const serial = Game_CharacterBase._rrPrioritySerial || 0;
+    if (!this._reactor3d || this._rrHasSortedAbove !== false || this._rrSortedSerial !== serial || this._rrSortedCount !== sprites.length) {
         sorted.length = 0;
         for (let i = 0; i < sprites.length; i++) {
             const character = sprites[i]._character;
             if (character && character.isSortedAbovePriority && character.isSortedAbovePriority()) sorted.push(sprites[i]);
         }
-        if (this._reactor3d) this._rrHasSortedAbove = sorted.length > 0;
+        this._rrHasSortedAbove = sorted.length > 0;
+        this._rrSortedSerial = serial;
+        this._rrSortedCount = sprites.length;
     }
     _reactorSpritesetMapStaleUpdate.apply(this, arguments);
     // Where the sprites were just put, for the frames drawn between updates (Graphics.FramePacing.posed).

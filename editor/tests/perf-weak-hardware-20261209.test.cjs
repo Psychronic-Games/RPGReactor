@@ -442,3 +442,253 @@ test('EffekseerScene and Sprite_Animation place anchored handles immediately on 
     assert.equal(play.placed, true);
     assert.ok(calls.some(c => c[0] === 'loc' && Math.abs(c[1] - 24.5) < 1e-4 && Math.abs(c[2] - 10) < 1e-4 && Math.abs(c[3] - 14.5) < 1e-4), 'sync pushes anchor location to live handle immediately');
 });
+
+test('20261210.5 smoothness & map-load switches: per-target SKIP_SETTLED, unseen budgets, static shadow warmup, serial warmNow gate', () => {
+    const W = R.ShaderWarmup;
+    assert.equal(W.SKIP_SETTLED, true, 'SKIP_SETTLED re-enabled with per-target/material dirty checks');
+    assert.equal(W.SERIAL_RECOMPILES_PER_FRAME, 1, 'serial drivers pace live recompiles to 1/frame');
+    assert.equal(W.READ_BUDGET_MS, 4, 'live readSoon time-capped to avoid stacked getProgramParameter stalls');
+    assert.equal(W.UNSEEN_UPLOAD_BYTES_PER_FRAME, 32 * 1024 * 1024, 'dark-screen arrival uploads use 32 MB/frame budget');
+    assert.equal(typeof W.drainUnseenReads, 'function', 'drainUnseenReads helper exposed');
+    assert.equal(R.Arrival.BUDGET_MS, 32, 'dark-screen piece laying budget raised to 32 ms');
+    assert.equal(R.Arrival.SKIP_NEIGHBORS_WARM, true, 'neighbor streaming deferred during unseen arrival draws');
+    assert.equal(R.ModelJoins.ARRIVAL_BUDGET, 32, 'dark-screen model joins use 32 ms budget');
+    assert.equal(R.LayeredPieces.CACHE_LAYERS, true, 'LayeredPieces caches resampled layer bytes per image');
+    assert.equal(R.DrawBatches.UNSEEN_BUILD_MS, 24, 'DrawBatches coalesces faster during unseen arrival');
+    assert.equal(R.Shadows.warmStaticDepth, true, 'static shadow depth shaders warm before baking static rows');
+    assert.equal(R.LayeredParts.WARM_ON_SERIAL, false, 'LayeredParts.warmNow skipped on serial drivers');
+
+    // Verify per-target SKIP_SETTLED catches a renderTarget switch (e.g. HalfLight split.albedo) immediately
+    const props = new Map();
+    const compiles = [];
+    let activeTarget = { id: 'main' };
+    const r = {
+        extensions: { has: name => name === 'KHR_parallel_shader_compile' },
+        properties: { get: t => props.get(t) || (props.set(t, {}), props.get(t)) },
+        getRenderTarget: () => activeTarget,
+        compile(mesh) {
+            compiles.push(mesh.material);
+            for (const m of [].concat(mesh.material)) this.properties.get(m).currentProgram = { isReady: () => false };
+            return new Set([].concat(mesh.material));
+        },
+        compileAsync() { return Promise.resolve(); }
+    };
+    const scene = new THREE.Scene();
+    const matA = new THREE.MeshBasicMaterial();
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(), matA);
+    scene.add(mesh);
+    r.properties.get(matA).currentProgram = { isReady: () => true, __rrUniformsRead: true };
+    r.properties.get(matA).__version = matA.version;
+    assert.equal(W.hide(r, scene, {}), null, 'main target settles');
+    // HalfLight swaps material and switches to split.albedo target on the very next draw
+    const matUnlit = new THREE.MeshBasicMaterial();
+    mesh.material = matUnlit;
+    activeTarget = { id: 'albedo' };
+    const held = W.hide(r, scene, {});
+    assert.ok(held && held.includes(mesh), 'new renderTarget triggers full scan immediately instead of skipping');
+    W.show(held);
+    assert.ok(compiles.includes(matUnlit), 'swapped unlit material queued for compile on frame 0');
+});
+
+test('20261210.6 weak-hardware throughput & smoothness switches have expected defaults and behaviors', () => {
+    const displaySrc = readRuntime('reactor_core_display.js');
+    const windowsSrc = readRuntime('reactor_windows.js');
+    const spritesSrc = readRuntime('reactor_sprites.js');
+    assert.match(displaySrc, /Window\.HIDE_CLOSED_CONTAINER = true;/);
+    assert.match(windowsSrc, /Window_MapName\.HIDE_FADED = true;/);
+    assert.match(spritesSrc, /Spriteset_Map\.CULL_WALK_STRIDE = 4;/);
+
+    assert.equal(R.ShaderWarmup.SETTLED_STRIDE, 60);
+    assert.equal(R.SmallCull.MODELS_ONLY, true);
+    assert.equal(R.SmallCull.CACHE_MOVE, 0.35);
+    assert.equal(R.GeometryDetail.COMPACT_SHAPED, true);
+    assert.equal(R.GeometryDetail.COMPACT_WEAK_MIN_VERTICES, 4096);
+    assert.equal(R.GeometryDetail.CLOTH_LEVELS, false);
+    assert.equal(R.SkeletonUpdates.MAIN_EPOCH, true);
+    assert.equal(R.StillGroup.SKIP_STATIC_WALK, true);
+    assert.equal(R.EmptyPass.FAST_SKIP, true);
+    assert.equal(R.DoorRest.GRID_CULL, true);
+    assert.equal(R.DoorRest.NEAR_ONLY_LOOP, true);
+    assert.equal(R.StillParts.SKIP_WAITING_CHECK, true);
+    assert.equal(R.StillParts.STRIDE_RESTING, true);
+    assert.equal(R.BILLBOARD_FAST_SKIP, true);
+    assert.equal(R.GROUND_DETAIL_SYNC, true);
+    assert.equal(R.LightVolume.REGION_STEP_WEAK, 16);
+    assert.equal(R.BUSH_WEAK_CARDS, 0.55);
+    assert.equal(R.FOLIAGE_WEAK_GRASS, true);
+    assert.equal(R.FOLIAGE_WEAK_FERN, true);
+    assert.equal(R.FOLIAGE_CULL_MOVE, 0.5);
+
+    // GeometryDetail.drawn compacts simplified levels of shaped sources when COMPACT_SHAPED is true
+    const GD = R.GeometryDetail;
+    const savedQueue = GD._compactQueue.slice();
+    const savedTier = R.tier;
+    GD._compactQueue.length = 0;
+    R.tier = () => 'weak';
+    try {
+        const src = new THREE.BufferGeometry();
+        src.setAttribute('position', new THREE.BufferAttribute(new Float32Array(5000 * 3), 3));
+        src.morphAttributes.position = [new THREE.BufferAttribute(new Float32Array(5000 * 3), 3)];
+        const lvlGeo = new THREE.BufferGeometry();
+        lvlGeo.setIndex(new THREE.BufferAttribute(new Uint16Array([0, 1, 2]), 1));
+        const level = { geometry: lvlGeo, whole: false, compact: null, compactAsked: false };
+        GD.drawn({ source: src, dead: false }, level);
+        assert.equal(GD._compactQueue.length, 1, 'shaped source simplified level is queued for compaction on weak tier');
+
+        GD._compactQueue.length = 0;
+        GD.COMPACT_SHAPED = false;
+        const level2 = { geometry: lvlGeo, whole: false, compact: null, compactAsked: false };
+        GD.drawn({ source: src, dead: false }, level2);
+        assert.equal(GD._compactQueue.length, 0, 'COMPACT_SHAPED=false preserves legacy skip for shaped sources');
+    } finally {
+        GD.COMPACT_SHAPED = true;
+        GD._compactQueue.length = 0;
+        GD._compactQueue.push(...savedQueue);
+        R.tier = savedTier;
+    }
+
+    // StillGroup.holdStatic skips unchanged static subtree walks and re-runs on child add or force
+    const root = new THREE.Scene();
+    const grp = new THREE.Group();
+    const child = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+    child.matrixAutoUpdate = false;
+    let childWalks = 0;
+    const origChildUpd = child.updateMatrixWorld.bind(child);
+    child.updateMatrixWorld = function(f) { childWalks++; return origChildUpd(f); };
+    grp.add(child);
+    R.StillGroup.holdStatic(grp);
+    root.add(grp);
+    root.updateMatrixWorld(true);
+    const afterFirst = childWalks;
+    root.updateMatrixWorld(false);
+    root.updateMatrixWorld(false);
+    assert.equal(childWalks, afterFirst, 'holdStatic skips unchanged child matrix walks');
+    const child2 = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+    grp.add(child2);
+    root.updateMatrixWorld(false);
+    assert.ok(childWalks > afterFirst, 'holdStatic updates children when a child is added');
+
+    // syncMaterialDetails propagates detail-map toggle to rrGroundDetailOn uniform
+    R._groundDetailOn = { value: 1 };
+    R._detailsLastOn = undefined;
+    const savedDM = R.Quality.detailMaps;
+    try {
+        R.Quality.detailMaps = () => false;
+        R.syncMaterialDetails();
+        assert.equal(R._groundDetailOn.value, 0, 'syncMaterialDetails disables ground detail when Quality.detailMaps() is false');
+        R.Quality.detailMaps = () => true;
+        R.syncMaterialDetails();
+        assert.equal(R._groundDetailOn.value, 1, 'syncMaterialDetails re-enables ground detail when Quality.detailMaps() is true');
+    } finally {
+        R.Quality.detailMaps = savedDM;
+        R._detailsLastOn = undefined;
+    }
+});
+
+test('20261210.7 Low-preset static+blob shadows and weak-GPU static cube-map / single-bounce mirrors', () => {
+    const F = R.Reflections, M = R.Mirrors, S = R.Shadows, B = R.BlobShadows, Q = R.Quality;
+    assert.equal(F.WEAK_STATIC_CAPTURE, true);
+    assert.equal(F.WEAK_SIZE, 64);
+    assert.equal(M.WEAK_SINGLE_BOUNCE, true);
+    assert.equal(M.WEAK_MAX_PLANES_LOW, 1);
+    assert.equal(M.WEAK_MAX_PLANES_MED, 2);
+    assert.equal(M.WEAK_SCALE, 0.75);
+    assert.equal(M.WEAK_WATER_MIRRORS, false);
+    assert.equal(Q.LOW_MIRRORS, true);
+    assert.equal(S.STATIC_ONLY_ON_LOW, true);
+    assert.equal(S.STATIC_LOW_RECENTER, 0.35);
+    assert.equal(S.STATIC_LOW_SUN_SPAN, 48);
+    assert.equal(B.enabled, true);
+    assert.equal(B.ONLY_WITHOUT_DYNAMIC, true);
+
+    // Weak GPU static cube-map: enabled while wanted, idles permanently once _ready
+    const savedWeak = R.isWeakGpu, savedWanted = F.wanted, savedReady = F._ready;
+    R.isWeakGpu = () => true;
+    try {
+        F.wanted = true;
+        F._ready = false;
+        assert.equal(F.enabled(), true, 'weak GPU enables static cube-map capture');
+        assert.equal(F._captureSize(), 64, 'weak GPU uses 64px static cube-map');
+        assert.equal(F.idle(), false, 'captures initial 6 faces before ready');
+        F._ready = true;
+        assert.equal(F.idle(), true, 'idles permanently once 6 static faces are captured');
+        F.WEAK_STATIC_CAPTURE = false;
+        assert.equal(F.enabled(), false, 'WEAK_STATIC_CAPTURE=false disables weak GPU capture');
+    } finally {
+        F.WEAK_STATIC_CAPTURE = true;
+        F.wanted = savedWanted;
+        F._ready = savedReady;
+        R.isWeakGpu = savedWeak;
+    }
+
+    // Quality.mirrors() stays on at Low on weak GPUs when LOW_MIRRORS & WEAK_SINGLE_BOUNCE are true
+    const savedG = Q.g;
+    R.isWeakGpu = () => true;
+    try {
+        Q.g = 6;
+        assert.equal(Q.mirrors(), true, 'Low enables single-bounce mirrors on weak GPU');
+        Q.LOW_MIRRORS = false;
+        assert.equal(Q.mirrors(), false, 'LOW_MIRRORS=false restores Low mirror cut');
+    } finally {
+        Q.LOW_MIRRORS = true;
+        Q.g = savedG;
+        R.isWeakGpu = savedWeak;
+    }
+
+    // Shadows._publish handles a single-cascade sun (STATIC_LOW_SUN_SPAN) cleanly without throwing
+    const savedSun = S._sun, savedAtlas = S._atlas;
+    try {
+        S._atlas = { size: 256, band: 768 };
+        S._sun = {
+            candidate: { index: 0 },
+            cascades: [{ span: 48, valid: true, dynValid: false, hasDyn: false, matrix: new Float32Array(16), bias: 0.01, pose: { dir: [0.3, 0.9, 0.3] } }]
+        };
+        const u = R.lightUniforms();
+        S._publish(u);
+        assert.equal(u.rrSunShadowInfo.value[3], 1, 'single static sun cascade publishes bitmask 1');
+        assert.equal(u.rrSunShadowInfo.value[2], 0, 'no dynamic sun cascade in static-only mode');
+        assert.ok(Math.abs(u.rrSunShadowTexel.value[0] - 48 / 768) < 1e-5);
+        assert.equal(u.rrSunShadowTexel.value[1], u.rrSunShadowTexel.value[0], 'second texel falls back safely to cascade 0');
+    } finally {
+        S._sun = savedSun;
+        S._atlas = savedAtlas;
+    }
+
+    // BlobShadows places instanced discs for dynamic characters when dynamic shadows are off, and hides when on
+    const savedStaticOnly = S.staticOnly, savedActive = S._active, savedHeld = S.held;
+    try {
+        S._active = true; S.held = false; S.staticOnly = true;
+        assert.equal(B.active(), true, 'BlobShadows active during static-only Low shadows');
+        const scene = new THREE.Scene();
+        const charObj = new THREE.Group();
+        charObj.position.set(10, 0, 12);
+        charObj.userData = { glbSize: { x: 1, y: 2, z: 1 }, reactorShadowCaster: 'dynamic' };
+        const propObj = new THREE.Group();
+        propObj.position.set(14, 0, 12);
+        propObj.userData = { glbSize: { x: 2, y: 2, z: 2 }, reactorShadowCaster: 'static' };
+        const mapScene = {
+            _scene: scene,
+            _modelInstances: new Map([
+                ['c1', { object: charObj, character: { _reactorAir: 0 }, cameraBaseY: 0 }],
+                ['p1', { object: propObj, character: { _reactorAir: 0 }, cameraBaseY: 0 }]
+            ])
+        };
+        B.sync(mapScene);
+        assert.ok(mapScene._blobShadowMesh && mapScene._blobShadowMesh.visible, 'blob shadow mesh created and visible');
+        assert.equal(mapScene._blobShadowMesh.count, 1, 'draws blob for dynamic character only when static shadows are active');
+
+        S.staticOnly = false;
+        const savedQSh = Q.shadows;
+        Q.shadows = () => true;
+        try {
+            B.sync(mapScene);
+            assert.equal(mapScene._blobShadowMesh.visible, false, 'BlobShadows hides automatically when dynamic shadow maps are active');
+        } finally { Q.shadows = savedQSh; }
+        B.dispose(mapScene);
+        assert.equal(mapScene._blobShadowMesh, null, 'dispose clears blob shadow mesh');
+    } finally {
+        S.staticOnly = savedStaticOnly;
+        S._active = savedActive;
+        S.held = savedHeld;
+    }
+});

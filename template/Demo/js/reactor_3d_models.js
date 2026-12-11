@@ -399,12 +399,17 @@ Reactor3D.characterModelSpec = function(character) {
     const cache = character._rrSpecCache;
     if (typeof character.event === "function") {
         const page = character._pageIndex != null ? character._pageIndex : 0;
-        if (cache && cache.map === map && cache.page === page && cache.variant === variant && cache.sidecar === (map && map.reactor3d)) {
+        // The page's own entry too: a model set on the event in place (setEventModelSpec, the Change Model command)
+        // writes a new one into the same sidecar.
+        const events = map && map.reactor3d && map.reactor3d.events, id = character.eventId ? character.eventId() : 0;
+        const entry = events && events[id] ? events[id][page] : undefined;
+        if (cache && cache.map === map && cache.page === page && cache.variant === variant && cache.sidecar === (map && map.reactor3d)
+            && cache.entry === entry) {
             return cache.spec;
         }
         const spec = this.variantSpecOf(character, this._characterModelSpec(character));
-        const rec = cache || { map: null, page: -1, variant: "", sidecar: null, spec: null };
-        rec.map = map; rec.page = page; rec.variant = variant; rec.sidecar = map && map.reactor3d; rec.spec = spec;
+        const rec = cache || { map: null, page: -1, variant: "", sidecar: null, entry: undefined, spec: null };
+        rec.map = map; rec.page = page; rec.variant = variant; rec.sidecar = map && map.reactor3d; rec.entry = entry; rec.spec = spec;
         if (!cache) try { Object.defineProperty(character, "_rrSpecCache", { value: rec, enumerable: false, configurable: true, writable: true }); } catch (e) {}
         return spec;
     }
@@ -14209,6 +14214,26 @@ Reactor3D.StillModels = {
             && r.x === placed.rx && r.y === placed.ry && r.z === placed.rz && r.order === placed.order
             && s.x === placed.sx && s.y === placed.sy && s.z === placed.sz;
     },
+    /**
+     * Whether the character's own side of the last placement still holds: where it stands, its lift, air, pose,
+     * fall and Transform 3D Model, and the model untouched since (`settled` without the spec, size and ground).
+     * A prop skipped between syncs (STATIC_PROP_EVERY) is skipped only while this is so: a lift, a ladder or a
+     * transform from an event is placed on its frame, not up to 11 frames later.
+     */
+    unchanged(holder, character) {
+        const placed = holder.placed, object = holder.object;
+        if (!placed || placed.object !== object || !object || !placed.yawSettled || !placed.eligible || !this.eligible(character)) return false;
+        if (placed.realX !== character._realX || placed.realY !== character._realY
+            || placed.lift !== (character._reactorLift || 0) || placed.air !== (character._reactorAir || 0)
+            || placed.pitch !== (character._reactorPosePitch || 0) || placed.spin !== (character._reactorSpin || 0)
+            || placed.fallYaw !== (character._reactorFallYaw ?? null)
+            || placed.smoothYaw !== holder.smoothYaw
+            || ((character._reactorTransform || placed.transform) && !this.sameTransform(placed, character._reactorTransform))) return false;
+        const p = object.position, q = object.quaternion, s = object.scale;
+        return p.x === placed.px && p.y === placed.py && p.z === placed.pz
+            && q.x === placed.qx && q.y === placed.qy && q.z === placed.qz && q.w === placed.qw
+            && s.x === placed.sx && s.y === placed.sy && s.z === placed.sz;
+    },
     eligible(character) {
         return !character._reactorRagdoll && !character._reactorOnLadder
             && !(typeof $gamePlayer !== "undefined" && character === $gamePlayer);
@@ -14536,8 +14561,13 @@ Reactor3D.ClosedMouth = {
  */
 Reactor3D.ModelJoins = {
     BUDGET: 4,
+    /** Higher budget per frame while a map loads behind a dark screen (`Arrival.pacing`) so model joins do not stretch across 60+ frames (0: BUDGET). */
+    ARRIVAL_BUDGET: 32,
     spent: 0,
     queue: [],
+    budget() {
+        return Reactor3D.Arrival && Reactor3D.Arrival.pacing && this.ARRIVAL_BUDGET > 0 ? this.ARRIVAL_BUDGET : this.BUDGET;
+    },
     limited() {
         if (Reactor3D.Arrival && Reactor3D.Arrival.pacing) return true;
         // A map in plain view: what joins it (an event's new page, players arriving online, a crowd of
@@ -14557,7 +14587,7 @@ Reactor3D.ModelJoins = {
     },
     /** A model whose files are in: built now, or after those already waiting. */
     add(job) {
-        if (this.limited() && (this.queue.length || this.spent >= this.BUDGET)) { this.queue.push(job); return; }
+        if (this.limited() && (this.queue.length || this.spent >= this.budget())) { this.queue.push(job); return; }
         const start = this.now();
         try { job(); } finally { this.spent += this.now() - start; }
     },
@@ -14567,7 +14597,8 @@ Reactor3D.ModelJoins = {
         // drains from it. A map laid while the screen is dark (Arrival) takes it again at each ask.
         const frame = typeof Graphics !== "undefined" && Graphics && Number.isFinite(Graphics.frameCount) ? Graphics.frameCount : null;
         if (frame === null || frame !== this._frame || (Reactor3D.Arrival && Reactor3D.Arrival.pacing)) { this._frame = frame; this.spent = 0; }
-        while (this.queue.length && (this.spent < this.BUDGET || !this.limited())) {
+        const limit = this.budget();
+        while (this.queue.length && (this.spent < limit || !this.limited())) {
             const start = this.now();
             try { this.queue.shift()(); } catch (error) { console.error("Reactor3D: a model could not join the map", error); }
             this.spent += this.now() - start;
@@ -14700,7 +14731,9 @@ Reactor3D.holdStaticProps = true;
 Reactor3D.holdWornUnsampled = true;
 Reactor3D.STATIC_PROP_EVERY = 12;
 Reactor3D.holdModelMatrices = function(holder, character, object) {
-    const unsampled = holder.sampled === false || (Reactor3D.holdStaticProps !== false && !(holder.binding && holder.rules && holder.rules.length));
+    // A prop with no motion of its own (holdStaticProps) is held as an unsampled body is; one sampled this update
+    // (animationDue said so) never: its joints were just written.
+    const unsampled = holder.sampled === false || (Reactor3D.holdStaticProps !== false && holder.sampled !== true && !(holder.binding && holder.rules && holder.rules.length));
     const held = !!(holder.stillNow && (holder.poseHeld || Reactor3D.holdUnsampled !== false) && unsampled && object.visible
         && !character._reactorKnockedOut && !character._reactorRagdoll && (!holder.wornRest || Reactor3D.holdWornUnsampled !== false) && !holder.mantlePose
         && !(holder.effects && holder.effects.length));
@@ -14740,7 +14773,8 @@ Reactor3D.MapScene.prototype.syncCharacterModels = function(characters) {
     const group = this.modelsGroup();
     Reactor3D.ModelJoins.drain();
     if (!this._modelInstances) this._modelInstances = new Map();
-    const live = new Set();
+    const live = this._liveKeys || (this._liveKeys = new Set());
+    live.clear();
     // The camera is aimed for this frame before the models are synced;
     // distance levels are picked against where it stands.
     const lodViewport = Reactor3D.viewport();
@@ -14771,8 +14805,10 @@ Reactor3D.MapScene.prototype.syncCharacterModels = function(characters) {
                 && kept.page === character._pageIndex) {
                 const isStatic = staticEvery > 1 && !(kept.holder.rules && kept.holder.rules.length) && !(kept.holder.effects && kept.holder.effects.length)
                     && kept.x === character._realX && kept.y === character._realY && kept.dir === character._direction
+                    && kept.dir8 === (character._reactorDir8 || 0)
                     && kept.trans === !!(character.isTransparent && character.isTransparent())
-                    && !character._reactorKnockedOut && !character._reactorRagdoll;
+                    && !character._reactorKnockedOut && !character._reactorRagdoll
+                    && still.enabled && still.unchanged(kept.holder, character);
                 const stride = isStatic ? Math.max(propEvery, staticEvery) : propEvery;
                 if (stride > 1 && ((tick + kept.seed) % stride) !== 0) { live.add(kept.key); continue; }
             }
@@ -14791,6 +14827,7 @@ Reactor3D.MapScene.prototype.syncCharacterModels = function(characters) {
             if (kept) {
                 kept.key = key; kept.holder = holder; kept.page = character._pageIndex;
                 kept.x = character._realX; kept.y = character._realY; kept.dir = character._direction;
+                kept.dir8 = character._reactorDir8 || 0;
                 kept.trans = !!(character.isTransparent && character.isTransparent());
             }
         }
@@ -14880,6 +14917,9 @@ Reactor3D.MapScene.prototype.syncCharacterModels = function(characters) {
         } else {
             still.thaw(holder, object);
             holder.stillNow = false;
+            // Let go of a hold before placing: a held body's world matrices stand still, so a placement measuring it
+            // (LyingLift's box, posed down) read where it was, not where it is going (holdStaticProps holds props too).
+            if (holder.matricesHeld) Reactor3D.holdModelMatrices(holder, character, object);
             const stretch = spec.stretch || STILL_NO_STRETCH;
             object.scale.set(scale * stretch[0], scale * stretch[1], scale * stretch[2]);
             const lodSpan = Reactor3D.instanceSpan(object);
@@ -15055,6 +15095,177 @@ Reactor3D.MapScene.prototype.syncCharacterModels = function(characters) {
         Reactor3D.releaseModelHolder(holder);
         this._modelInstances.delete(key);
     }
+    if (Reactor3D.BlobShadows) Reactor3D.BlobShadows.sync(this);
+};
+
+/**
+ * Instanced soft ground-contact shadows for moving characters and vehicles when
+ * dynamic shadow maps are off (e.g. Low quality static-only shadows). One draw
+ * call total for the whole cast, subtly offset and elongated away from the
+ * map's sun or key-light direction, with zero per-frame shadow-map math.
+ */
+Reactor3D.BlobShadows = {
+    enabled: true,
+    /** Hide blobs automatically when full/lite dynamic character shadow maps are active. */
+    ONLY_WITHOUT_DYNAMIC: true,
+    MAX: 128,
+    OPACITY: 0.50,
+    LIGHT_OFFSET: 0.34,
+    _texture: null,
+    _geometry: null,
+    _material: null,
+    _textureFor() {
+        if (this._texture) return this._texture;
+        if (typeof document === "undefined" || typeof THREE === "undefined") return null;
+        const size = 64, canvas = document.createElement("canvas");
+        canvas.width = canvas.height = size;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return null;
+        const half = size * 0.5;
+        const grad = ctx.createRadialGradient(half, half, 0, half, half, half);
+        grad.addColorStop(0.0, "rgba(0,0,0,0.92)");
+        grad.addColorStop(0.45, "rgba(0,0,0,0.62)");
+        grad.addColorStop(0.78, "rgba(0,0,0,0.18)");
+        grad.addColorStop(1.0, "rgba(0,0,0,0.0)");
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, size, size);
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.generateMipmaps = false;
+        tex.minFilter = THREE.LinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        tex.needsUpdate = true;
+        this._texture = tex;
+        return tex;
+    },
+    _ensureMesh(mapScene) {
+        if (mapScene._blobShadowMesh && mapScene._blobShadowMesh.parent === mapScene._scene) return mapScene._blobShadowMesh;
+        if (!mapScene || !mapScene._scene || typeof THREE === "undefined") return null;
+        if (!this._geometry) {
+            this._geometry = new THREE.PlaneGeometry(1, 1);
+            this._geometry.rotateX(-Math.PI / 2);
+        }
+        if (!this._material) {
+            const map = this._textureFor();
+            this._material = new THREE.MeshBasicMaterial({
+                color: 0x000000,
+                map: map || null,
+                transparent: true,
+                opacity: this.OPACITY,
+                depthWrite: false,
+                depthTest: true,
+                polygonOffset: true,
+                polygonOffsetFactor: -2,
+                polygonOffsetUnits: -2,
+                fog: false
+            });
+        }
+        const mesh = new THREE.InstancedMesh(this._geometry, this._material, this.MAX);
+        mesh.name = "blob-shadows";
+        mesh.frustumCulled = false;
+        mesh.castShadow = false;
+        mesh.receiveShadow = false;
+        mesh.renderOrder = 1;
+        mesh.matrixAutoUpdate = false;
+        mesh.updateMatrix();
+        mesh.count = 0;
+        mesh.visible = false;
+        mapScene._scene.add(mesh);
+        mapScene._blobShadowMesh = mesh;
+        return mesh;
+    },
+    active() {
+        if (!this.enabled) return false;
+        if (!this.ONLY_WITHOUT_DYNAMIC) return true;
+        const S = Reactor3D.Shadows;
+        if (!S || !S.active() || S.held || S.staticOnly) return true;
+        const Q = Reactor3D.Quality;
+        return !!(Q && Q.shadows && !Q.shadows());
+    },
+    _lightInfo() {
+        const S = Reactor3D.Shadows;
+        if (S && S._sun && S._sun.dir) return { x: S._sun.dir[0], y: S._sun.dir[1], z: S._sun.dir[2], point: false };
+        const u = Reactor3D.lightUniforms ? Reactor3D.lightUniforms() : null;
+        const k = u && u.rrKeyLight ? u.rrKeyLight.value : null;
+        if (k && k.length >= 3 && (k[0] * k[0] + k[1] * k[1] + k[2] * k[2]) > 0.001) {
+            return { x: k[0], y: k[1], z: k[2], point: !!(k[3] > 0.5) };
+        }
+        const d = Reactor3D.KEY_LIGHT_DEFAULT || [0.35, 1, 0.3];
+        return { x: d[0], y: d[1], z: d[2], point: false };
+    },
+    sync(mapScene) {
+        if (!mapScene || !mapScene._modelInstances) return;
+        const on = this.active();
+        const existing = mapScene._blobShadowMesh;
+        if (!on) {
+            if (existing) { existing.count = 0; existing.visible = false; }
+            return;
+        }
+        const mesh = this._ensureMesh(mapScene);
+        if (!mesh) return;
+        const S = Reactor3D.Shadows;
+        const hasStaticShadows = !!(S && S.active() && !S.held);
+        const light = this._lightInfo();
+        const dirY = Math.max(0.45, Math.abs(light.y || 0.8));
+        const dirH = Math.hypot(light.x || 0, light.z || 0);
+        const dirSx = dirH > 0.01 ? -(light.x / dirH) : 0;
+        const dirSz = dirH > 0.01 ? -(light.z / dirH) : 0;
+        const dirLean = Math.min(0.65, dirH / dirY);
+        const arr = mesh.instanceMatrix.array;
+        const max = this.MAX;
+        let count = 0;
+        for (const holder of mapScene._modelInstances.values()) {
+            if (count >= max) break;
+            const obj = holder.object, ch = holder.character;
+            if (!obj || !obj.visible || !ch) continue;
+            if (ch.isTransparent && ch.isTransparent()) continue;
+            if (hasStaticShadows && obj.userData.reactorShadowCaster !== "dynamic" && !Reactor3D.partyCharacter(ch)) continue;
+            const air = Math.max(0, ch._reactorAir || 0);
+            if (air > 6) continue;
+            const ext = obj.userData.glbSize;
+            const sc = obj.scale;
+            const wx = ext ? Math.abs(ext.x * sc.x) : 0.9;
+            const wz = ext ? Math.abs(ext.z * sc.z) : 0.9;
+            const wy = ext ? Math.abs(ext.y * sc.y) : 1.8;
+            const baseR = Math.max(0.7, Math.min(3.2, Math.max(wx, wz) * 1.05));
+            const airFade = 1 / (1 + air * 0.35);
+            let sx = dirSx, sz = dirSz, lean = dirLean, hasDir = dirH > 0.01;
+            if (light.point) {
+                const lx = light.x - obj.position.x, ly = Math.max(0.6, light.y - (obj.position.y + wy * 0.5)), lz = light.z - obj.position.z;
+                const lh = Math.hypot(lx, lz);
+                hasDir = lh > 0.05;
+                sx = hasDir ? -(lx / lh) : 0;
+                sz = hasDir ? -(lz / lh) : 0;
+                lean = Math.min(0.65, lh / ly);
+            }
+            const stretch = 1 + lean * 0.45;
+            const shiftMul = this.LIGHT_OFFSET * lean;
+            const ca = hasDir ? sx : 1, sa = hasDir ? sz : 0;
+            const rx = baseR * stretch * airFade;
+            const rz = baseR * airFade;
+            const off = Math.min(1.2, wy * shiftMul * 0.55 + air * shiftMul * 0.5);
+            const px = obj.position.x + sx * off;
+            const py = (holder.cameraBaseY !== undefined ? holder.cameraBaseY - air : obj.position.y - air) + 0.03;
+            const pz = obj.position.z + sz * off;
+            const o = count * 16;
+            // Column-major Y-rotation by (ca, sa) with non-uniform XZ scale (rx, 1, rz) and translation (px, py, pz).
+            arr[o]      =  ca * rx; arr[o + 1]  = 0; arr[o + 2]  = sa * rx; arr[o + 3]  = 0;
+            arr[o + 4]  =  0;       arr[o + 5]  = 1; arr[o + 6]  = 0;       arr[o + 7]  = 0;
+            arr[o + 8]  = -sa * rz; arr[o + 9]  = 0; arr[o + 10] = ca * rz; arr[o + 11] = 0;
+            arr[o + 12] =  px;      arr[o + 13] = py; arr[o + 14] = pz;     arr[o + 15] = 1;
+            count++;
+        }
+        mesh.count = count;
+        mesh.visible = count > 0;
+        if (count > 0) mesh.instanceMatrix.needsUpdate = true;
+    },
+    dispose(mapScene) {
+        const mesh = mapScene && mapScene._blobShadowMesh;
+        if (mesh) {
+            if (mesh.parent) mesh.parent.remove(mesh);
+            if (mesh.dispose) mesh.dispose();
+            mapScene._blobShadowMesh = null;
+        }
+    }
 };
 
 // After syncCharacterModels is defined (a wrapper above it was overwritten by it): closed mouths.
@@ -15136,6 +15347,9 @@ Reactor3D.releaseModelHolder = function(holder) {
     if (entry && entry.template) this.releaseModelInstance(holder.object, entry.template);
 };
 
+/** Fast-skip sprites already drawn by a 3D model and reuse the live Set in syncCharacterBillboards. */
+Reactor3D.BILLBOARD_FAST_SKIP = true;
+
 Reactor3D.MapScene.prototype.syncCharacterBillboards = function(sprites) {
     if (typeof THREE === "undefined") return;
     if (typeof $dataMap === "undefined" || !Reactor3D.hasEventModels($dataMap)) {
@@ -15144,10 +15358,15 @@ Reactor3D.MapScene.prototype.syncCharacterBillboards = function(sprites) {
     }
     const group = this.modelsGroup();
     if (!this._billboards) this._billboards = new Map();
-    const live = new Set();
-    for (const sprite of sprites || []) {
+    const live = this._billboardLive || (this._billboardLive = new Set());
+    live.clear();
+    const fastSkip = Reactor3D.BILLBOARD_FAST_SKIP;
+    for (let si = 0, sn = sprites ? sprites.length : 0; si < sn; si++) {
+        const sprite = sprites[si];
         const character = sprite && sprite._character;
         if (!character) continue;
+        if (fastSkip && sprite._rrDrawnByModel) continue;
+        if (fastSkip && sprite.isEmptyCharacter && sprite.isEmptyCharacter()) continue;
         if (Reactor3D.hasCharacterModel(character)) continue;
         if (typeof character.eventId === "function" && Reactor3D.isEventProp(character.eventId())) continue;
         if (sprite.isEmptyCharacter && sprite.isEmptyCharacter()) continue;
@@ -15471,6 +15690,7 @@ Reactor3D.MapScene.prototype.clear = function() {
         this._modelsGroup.parent.remove(this._modelsGroup);
     }
     this._modelsGroup = null;
+    if (Reactor3D.BlobShadows) Reactor3D.BlobShadows.dispose(this);
     if (this._aboveBillboardsGroup && this._aboveBillboardsGroup.parent) {
         this._aboveBillboardsGroup.parent.remove(this._aboveBillboardsGroup);
     }
@@ -15559,6 +15779,10 @@ Reactor3D.StillParts = {
     MAX_BUILDS: 12,
     /** On lower CPU quality levels, verify settled still-part groups every few ticks instead of every tick. */
     CHECK_STRIDE: true,
+    /** Also stride StillParts checks on records waiting for their next buildAt window. */
+    SKIP_WAITING_CHECK: true,
+    /** Stride StillParts checks on resting groups while their holder stands still (only warming groups check every tick). */
+    STRIDE_RESTING: true,
     _records: new Set(),
     _shared: new Map(),
     _tick: 0,
@@ -16470,8 +16694,9 @@ Reactor3D.StillParts = {
             if (!object || !holder.binding || !object.parent) continue;
             const record = holder.rrStillParts || this.start(holder);
             if (record.skip) continue;
-            if (checkEvery > 1 && record.groups.length && !record.planned.length
-                && !record.groups.some(g => g.warming || g.resting)
+            if (checkEvery > 1 && !record.planned.length
+                && ((record.groups.length && !record.groups.some(g => g.warming || (g.resting && !(this.STRIDE_RESTING && holder.stillNow))))
+                    || (this.SKIP_WAITING_CHECK !== false && !record.groups.length && this._tick < record.buildAt - this.SETTLE))
                 && ((this._tick + (record._strideSeed || (record._strideSeed = ++this._serial))) % checkEvery) !== 0) {
                 continue;
             }
@@ -17711,11 +17936,15 @@ Reactor3D.LayeredParts = {
         return turn;
     },
 
+    /** On a driver without parallel shader compile (Intel OpenGL on Windows), compileAsync + render in warmNow builds 20+ skinned programs synchronously in one 1 s freeze; let ShaderWarmup.hide pace them instead. */
+    WARM_ON_SERIAL: false,
     async warmNow(template) {
         const viewport = Reactor3D.viewport && Reactor3D.viewport(), renderer = viewport && viewport._renderer;
         const camera = viewport && typeof viewport.camera === "function" ? viewport.camera() : null;
         const target = viewport && typeof viewport.scene === "function" ? viewport.scene() : null;
         if (!this.WARM || !renderer || !camera || typeof renderer.compileAsync !== "function" || !template || template.parent) return;
+        const W0 = Reactor3D.ShaderWarmup;
+        if (!this.WARM_ON_SERIAL && W0 && typeof W0.serial === "function" && W0.serial(renderer)) return;
         const scene = this._warmScene || (this._warmScene = new THREE.Scene());
         // Set up as the view's own target is (Viewport: sRGB written in the shader, RGBA8): a plain target makes three
         // write linear colour, another program for every material, compiled on the spot and waited for.

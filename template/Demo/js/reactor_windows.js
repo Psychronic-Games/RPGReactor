@@ -5556,12 +5556,25 @@ function Window_MapName() {
 Window_MapName.prototype = Object.create(Window_Base.prototype);
 Window_MapName.prototype.constructor = Window_MapName;
 
+/** Skip PIXI v8 rendering (including its stencil mask) while the map name banner is completely faded out. */
+Window_MapName.HIDE_FADED = true;
+
+Window_MapName.prototype._syncFadedRenderable = function() {
+    if (!Window_MapName.HIDE_FADED) {
+        if (this.renderable === false) this.renderable = true;
+        return;
+    }
+    const want = this._showCount > 0 || this.contentsOpacity > 0 || this.opacity > 0;
+    if (this.renderable !== want) this.renderable = want;
+};
+
 Window_MapName.prototype.initialize = function(rect) {
     Window_Base.prototype.initialize.call(this, rect);
     this.opacity = 0;
     this.contentsOpacity = 0;
     this._showCount = 0;
     this.refresh();
+    this._syncFadedRenderable();
 };
 
 Window_MapName.prototype.update = function() {
@@ -5572,6 +5585,7 @@ Window_MapName.prototype.update = function() {
     } else {
         this.updateFadeOut();
     }
+    this._syncFadedRenderable();
 };
 
 Window_MapName.prototype.updateFadeIn = function() {
@@ -5585,10 +5599,12 @@ Window_MapName.prototype.updateFadeOut = function() {
 Window_MapName.prototype.open = function() {
     this.refresh();
     this._showCount = 150;
+    this._syncFadedRenderable();
 };
 
 Window_MapName.prototype.close = function() {
     this._showCount = 0;
+    this._syncFadedRenderable();
 };
 
 Window_MapName.prototype.refresh = function() {
