@@ -662,3 +662,128 @@ test('after a battle on the battle screen nobody rides a wreck out of it, and a 
     kept.V.Mount.afterClassic(true);
     assert.deepEqual([kept.$gamePlayer._vehicleType, y.hp, kept.vehicle(31)._rrWreck], ['walk', 0, true]);
 });
+
+// Crews on the battle screen (owner, 2026-12-11: vehicles that carry more than one, in Classic battles).
+/** The battle screen with crews formed from who rides where; `aboard`: followers riding unseen with the leader. */
+function crewScreen(w, aboard = []) {
+    const scene = screen(w);
+    const followers = w.$gamePlayer._followers._data;
+    for (const index of aboard) { const f = followers[index]; f._rrAboard = true; f._rrSeated = false; f._rrRide = null; }
+    w.V.Mount.formCrews();
+    return scene;
+}
+const seatsOf = (w, crew) => Array.from(crew.seats);
+const commandRows = (w, scene, actor) => {
+    const win = scene._actorCommandWindow;
+    win._actor = actor;
+    win.makeCommandList();
+    win.paint();
+    return Array.from(win._list, row => row.symbol + (row.enabled ? '' : ' (off)'));
+};
+
+test('a battle on the battle screen begun aboard has a crew for each vehicle: the leader drives, followers sit in its seats', () => {
+    const w = world(), M = w.V.Mount, party = Array.from(w.$gameParty.battleMembers());
+    w.$dataReactorVehicles[1].seats = 3;
+    const scene = crewScreen(w, [1]);
+    const crews = M.crews();
+    // The leader's, with the follower who rode along in it; and the first follower's own motorcycle.
+    assert.equal(crews.length, 2);
+    assert.deepEqual(seatsOf(w, crews[0]), [party[0].actorId(), party[2].actorId(), 0]);
+    assert.deepEqual(seatsOf(w, crews[1]).slice(0, 1), [party[1].actorId()]);
+    assert.deepEqual([M.seatOf(party[0]).seat, M.seatOf(party[2]).seat, M.seatOf(party[1]).seat], [0, 1, 0]);
+    assert.equal(M.rideOf(party[2])._eventId, 31, 'a passenger rides it too');
+    assert.equal(M.battlerOf(party[2]), null, 'only its driver commands it');
+    assert.equal(M.battlerOf(party[0]), w.V.battler(31));
+    // Its own command, under its name, after Attack; Dismount for whoever is aboard; Mount for one on foot with a seat free.
+    assert.deepEqual(commandRows(w, scene, party[0]), ['attack', 'rrVehicle', 'guard', 'rrGetOut']);
+    assert.equal(scene._actorCommandWindow._list[1].name, 'Motorcycle');
+    assert.deepEqual(commandRows(w, scene, party[2]), ['attack', 'guard', 'rrGetOut']);
+    assert.equal(M.getOut(party[1]), true);
+    assert.deepEqual(commandRows(w, scene, party[1]), ['attack', 'guard', 'rrGetIn'], 'on foot, with a seat free');
+    // A Seats of 1 leaves the follower on foot.
+    w.$dataReactorVehicles[1].seats = 1;
+    M.formCrews();
+    assert.deepEqual(seatsOf(w, M.crews()[0]), [party[0].actorId()]);
+    assert.equal(M.seatOf(party[2]), null);
+});
+
+test('Dismount, Mount and Drive change who sits where; a wreck puts its crew out', () => {
+    const w = world(), M = w.V.Mount, party = Array.from(w.$gameParty.battleMembers());
+    w.$dataReactorVehicles[1].seats = 3;
+    const scene = crewScreen(w, [1]), crew = M.crews()[0];
+    assert.equal(M.getOut(party[0]), true);
+    assert.deepEqual(seatsOf(w, crew), [0, party[2].actorId(), 0]);
+    assert.ok(commandRows(w, scene, party[2]).includes('rrDrive'), 'the driver\'s seat is empty: a passenger may take it');
+    assert.equal(M.drive(party[2]), true);
+    assert.deepEqual(seatsOf(w, crew), [party[2].actorId(), 0, 0]);
+    assert.equal(M.getIn(party[0], M.boardableCrew()), true);
+    assert.deepEqual(seatsOf(w, crew), [party[2].actorId(), party[0].actorId(), 0], 'the first seat free');
+    assert.equal(M.getIn(party[0], crew), false, 'one aboard does not get in again');
+    M.eject(crew);
+    assert.deepEqual(seatsOf(w, crew), [0, 0, 0]);
+    w.V.battler(31).addState(w.V.battler(31).deathStateId());
+    assert.equal(M.boardable(crew), false, 'nobody gets into a wreck');
+});
+
+test('aboard, only the driver of a small vehicle goes up to what it strikes; a large one shields its crew', () => {
+    const w = world(), M = w.V.Mount, party = Array.from(w.$gameParty.battleMembers());
+    w.$dataReactorVehicles[1].seats = 3;
+    crewScreen(w, [1]);
+    // An attack whose sequence goes up to its target.
+    w.ReactorBattlePresentation = { sequence: () => ({ steps: [{ type: 'move', role: 'user', anchor: 'approach' }] }) };
+    const attack = w.$dataSkills[1];
+    M.sizeOf = () => ({ front: 1.2, rear: 1.2, half: 0.4 });
+    assert.equal(M.small(w.V.Mount.crewEvent(M.crews()[0])), true);
+    assert.deepEqual([M.ridesUp(party[0]), M.ridesUp(party[2])], [true, false]);
+    assert.deepEqual([party[0].canUse(attack), party[2].canUse(attack), party[1].canUse(attack)], [true, false, true]);
+    assert.deepEqual([M.pinned(party[0]), M.pinned(party[2]), M.pinned(party[1])], [false, true, false]);
+    // Large: nobody aboard goes up to strike, and the other side strikes the vehicle.
+    M.sizeOf = () => ({ front: 6.6, rear: 6.6, half: 2 });
+    assert.deepEqual([M.ridesUp(party[0]), party[0].canUse(attack), M.pinned(party[0])], [false, false, true]);
+    const event = M.crewEvent(M.crews()[0]);
+    assert.equal(M.shields(event), true);
+    const foe = { isEnemy: () => true, isActor: () => false };
+    const action = new w.Game_Action(party[1]); action.setAttack(); action.subject = () => foe;
+    action.isForOpponent = () => true; action.isForOne = () => true; action.isForAll = () => false; action.isForDeadFriend = () => false;
+    assert.deepEqual(Array.from(M.withVehicles(action, [party[2]])), [w.V.battler(31)]);
+});
+
+test('in a battle room a small vehicle stands at its driver\'s place, a large one side on behind the line', () => {
+    const w = world(), M = w.V.Mount;
+    w.$dataReactorVehicles[1].seats = 3;
+    crewScreen(w, [1]);
+    w.ReactorBattleData = { position: (settings, side, index) => ({ x: 10, y: index * 2, z: 0, facing: -90 }) };
+    const crew = M.crews()[0], event = M.crewEvent(crew);
+    M.sizeOf = () => ({ front: 1.2, rear: 1.2, half: 0.4 });
+    assert.deepEqual(list(M.placeOf({}, crew, event)), { x: 10, y: 0, z: 0, facing: -90 });
+    M.sizeOf = () => ({ front: 6.6, rear: 6.6, half: 2 });
+    const place = M.placeOf({}, crew, event);
+    // Its middle at its crew's places' middle (slots 0 and 2), half its width and BEHIND back from the line, side on.
+    assert.deepEqual([place.x, place.y, place.facing].map(v => +v.toFixed(6)), [10 + 2 + M.BEHIND, 2, 0]);
+    assert.deepEqual(Array.from(M.partyVehicles(), v => v._rrVehicleIdentity), ['1:31', '1:32'], 'the leader\'s and the follower\'s own');
+});
+
+test('a Tactical battle begun aboard keeps passengers in their seats: they go with the vehicle, hold no cell, and can get out or drive', () => {
+    const w = world(), M = w.V.Mount;
+    w.$dataReactorVehicles[1].seats = 2;
+    const fight = begin(w);
+    const party = Array.from(w.$gameParty.battleMembers());
+    const unitOf = actor => fight._units.find(unit => unit.party && unit.actorId === actor.actorId());
+    const driver = unitOf(party[0]), passenger = unitOf(party[2]);
+    assert.deepEqual([passenger.aboard, passenger.seat, driver.mount], [31, 1, 31], 'the follower who rode along is a passenger of the leader\'s vehicle');
+    assert.equal(w.F.moveOf(passenger), 0, 'it goes where the vehicle goes');
+    assert.equal(fight.isShielded(passenger), true, 'inside: the other side\'s actions do not land on it');
+    const at = fight.character(driver);
+    assert.equal(fight.unitAt(at.x, at.y), driver, 'it holds no cell of its own');
+    assert.deepEqual(symbols(fight, passenger), ['dismount']);
+    // The driver gets off: the passenger may take the wheel.
+    menuOf(w, driver.id);
+    assert.equal(fight.commandDismount(), true);
+    assert.equal(M.riddenBy(fight, w.$gameMap.event(31)), null);
+    if (fight._act.unitId !== passenger.id) { fight.commandWait && fight.commandWait(); w.run(600, () => fight.awaitsPlayer()); }
+    menuOf(w, passenger.id);
+    assert.deepEqual(symbols(fight, passenger), ['drive', 'dismount']);
+    assert.equal(fight.commandDrive(), true);
+    assert.deepEqual([passenger.aboard, passenger.mount], [0, 31], 'it drives from here');
+    assert.equal(M.seatsFree(fight, w.$gameMap.event(31)), 1, 'two seats, one driver');
+});

@@ -7,8 +7,8 @@ const path = require('node:path');
 const test = require('node:test');
 
 const css = fs.readFileSync(path.join(__dirname, '../css/theme.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-const LIGHTS = ['light', 'bubblegum-light', 'ocean-light', 'cascadia-light', 'underworld-light', 'creamsicle-light', 'royalty-light'];
-const THEMES = ['dark', 'bubblegum-dark', 'ocean-dark', 'cascadia-dark', 'underworld-dark', 'creamsicle-dark', 'royalty-dark', ...LIGHTS];
+const LIGHTS = ['light', 'bubblegum-light', 'ocean-light', 'cascadia-light', 'underworld-light', 'creamsicle-light', 'royalty-light', 'wasteland-light'];
+const THEMES = ['dark', 'bubblegum-dark', 'ocean-dark', 'cascadia-dark', 'underworld-dark', 'creamsicle-dark', 'royalty-dark', 'wasteland-dark', ...LIGHTS];
 
 /** A selector list split at its own commas, not those inside :is(...). */
 function topLevel(selectors) {

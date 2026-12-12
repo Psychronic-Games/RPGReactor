@@ -18,7 +18,7 @@ function luminance(hex) {
         .reduce((sum,v,i)=>sum+v*[0.2126,0.7152,0.0722][i],0);
 }
 function contrast(a,b) {a=luminance(a);b=luminance(b);return (Math.max(a,b)+0.05)/(Math.min(a,b)+0.05);}
-for(const palette of ['gold','bubblegum','ocean','cascadia','underworld','creamsicle','royalty'])for(const mode of ['dark','light']) {
+for(const palette of ['gold','bubblegum','ocean','cascadia','underworld','creamsicle','royalty','wasteland'])for(const mode of ['dark','light']) {
     const theme=palette==='gold'?mode:`${palette}-${mode}`;
     test(`${theme}: modal body, warning and error text remain readable on nested input surfaces`,()=>{
         const colors=tokens(theme);
@@ -46,7 +46,7 @@ test('editor theme references resolve instead of silently using unrelated fallba
 });
 
 test('primary button foregrounds remain readable at rest and on hover in every palette',()=>{
- for(const palette of ['gold','bubblegum','ocean','cascadia','underworld','creamsicle','royalty'])for(const mode of ['dark','light']){
+ for(const palette of ['gold','bubblegum','ocean','cascadia','underworld','creamsicle','royalty','wasteland'])for(const mode of ['dark','light']){
   const theme=palette==='gold'?mode:palette+'-'+mode,c=tokens(theme),base=c['--color-accent'];
   const hover='#'+[1,3,5].map(i=>Math.round(parseInt(base.slice(i,i+2),16)*.9).toString(16).padStart(2,'0')).join('');
   for(const background of [base,hover])assert.ok(contrast(c['--color-accent-on'],background)>=4.5,theme+' primary button contrast');

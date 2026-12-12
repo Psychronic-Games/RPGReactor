@@ -33,6 +33,7 @@ Guides for authoring with the engine, the current verified state, and maintainer
 - [How a Forge character is put together](CHARACTER-ASSEMBLY.md): the body as a fixed map; replacements, attachments and rigid pieces.
 - [Character quality coverage](CHARACTER-QUALITY.md) and [Claude continuation tracker](CLAUDE-QUALITY-TRACKER.md): catalog/slider sweeps, inherited agent issues, reproduced fixes, validation evidence and remaining appearance limits.
 - [3D Prop Builder](PROP-BUILDER.md): flags and hanging banners in the wind, props made from a picture, frames, swords, firearms and wearables, saved as models.
+- [Voiceover Studio](VOICEOVER-STUDIO.md): lines of dialogue from text to speech, a microphone or a sound file, turned into any voice and saved to the project.
 - [Human face handoff](HUMAN-FACE-HANDOFF.md): the unfinished default human faces, how they are built and what remains.
 - [Face and head redesign](FACE-REDESIGN.md): the plan to replace the human head and face with a new design of our own.
 - [Audio formats and loop points](AUDIO-LOOP-POINTS.md): which audio files the game finds, where each format keeps its loop, making a looping Opus track, and what changed for older games and tools.

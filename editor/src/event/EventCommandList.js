@@ -2008,10 +2008,12 @@ class EventCommandList {
                 const mapId = params[1] || 1;
                 const x = params[2] !== undefined ? params[2] : 0;
                 const y = params[3] !== undefined ? params[3] : 0;
-                const direction = params[4] || 0;
+                // (A diagonal is kept after the fade: `{ rrDir8 }`.)
+                const diagonal6 = params[6] && typeof params[6] === 'object' && [1, 3, 7, 9].includes(Number(params[6].rrDir8)) ? Number(params[6].rrDir8) : 0;
+                const direction = diagonal6 || params[4] || 0;
                 const fadeType = params[5] || 0;
 
-                const directionNames = { 0: 'Retain', 2: 'Down', 4: 'Left', 6: 'Right', 8: 'Up' };
+                const directionNames = { 0: 'Retain', 2: 'Down', 4: 'Left', 6: 'Right', 8: 'Up', 1: 'Lower Left', 3: 'Lower Right', 7: 'Upper Left', 9: 'Upper Right' };
                 const fadeNames = { 0: 'Black', 1: 'White', 2: 'None' };
 
                 // Get map name from database
@@ -2039,6 +2041,8 @@ class EventCommandList {
             case 203: {
                 // Set Event Location
                 const characterId = params[0] !== undefined ? params[0] : -1;
+                // (A diagonal is kept after the direction: `{ rrDir8 }`.)
+                const diagonal5 = params[5] && typeof params[5] === 'object' && [1, 3, 7, 9].includes(Number(params[5].rrDir8)) ? Number(params[5].rrDir8) : 0;
                 const type = params[1] || 0;
 
                 let charName = '';
@@ -2054,15 +2058,15 @@ class EventCommandList {
                     // Direct designation
                     const x = params[2] || 0;
                     const y = params[3] || 0;
-                    const direction = params[4] || 0;
-                    const directionNames = { 0: '', 2: ' ▼', 4: ' ◄', 6: ' ►', 8: ' ▲' };
+                    const direction = diagonal5 || params[4] || 0;
+                    const directionNames = { 0: '', 2: ' ▼', 4: ' ◄', 6: ' ►', 8: ' ▲', 1: ' ◣', 3: ' ◢', 7: ' ◤', 9: ' ◥' };
                     description = `${charName} → (${x}, ${y})${directionNames[direction]}`;
                 } else if (type === 1) {
                     // Variable designation
                     const xVar = params[2] || 1;
                     const yVar = params[3] || 1;
-                    const direction = params[4] || 0;
-                    const directionNames = { 0: '', 2: ' ▼', 4: ' ◄', 6: ' ►', 8: ' ▲' };
+                    const direction = diagonal5 || params[4] || 0;
+                    const directionNames = { 0: '', 2: ' ▼', 4: ' ◄', 6: ' ►', 8: ' ▲', 1: ' ◣', 3: ' ◢', 7: ' ◤', 9: ' ◥' };
                     description = `${charName} → (${this._fmtVarBracket(xVar)}, ${this._fmtVarBracket(yVar)})${directionNames[direction]}`;
                 } else if (type === 2) {
                     // Exchange with event: params[2] is the event swapped with (0 = this event), as the interpreter reads it.

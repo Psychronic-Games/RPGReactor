@@ -4898,6 +4898,11 @@ Reactor3D.Viewport.prototype.renderPass = function(mapScene, which, slot) {
             if (!(owed && owed.shadows) && this.shadowsFollowRefresh() && mapScene.renderShadows) mapScene.renderShadows(this._renderer, null, undefined);
         }
     }
+    // The far side of each custom opening in sight, from there (once a refresh, the whole scene still shown).
+    if (scene && Reactor3D.Openings && Reactor3D.Openings.prepareViews) {
+        try { Reactor3D.Openings.prepareViews(this._renderer, mapScene, scene, this._camera); }
+        catch (error) { if (!this._viewWarned) { this._viewWarned = true; console.warn("Reactor3D: the view through an opening could not be drawn.", error); } }
+    }
     mapScene.setPass(which);
     // Anchored effects belong with the world's depth, not over the overlay.
     if (Reactor3D.EffekseerScene) Reactor3D.EffekseerScene.setPass(which);

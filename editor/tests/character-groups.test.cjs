@@ -222,8 +222,8 @@ test('a group can create 3D models through the builder\'s own export, and the ca
     const fs = require('fs'), path = require('path');
     const source = fs.readFileSync(path.join(__dirname, '../src/forge/Character3D/CharacterGroups.js'), 'utf8');
     const builder = fs.readFileSync(path.join(__dirname, '../src/forge/Character3D/Character3DBuilder.js'), 'utf8');
-    assert.match(builder, /async _writeModel\(name, current\) \{/);
-    assert.match(builder, /if \(!await this\._writeModel\(name, current\)\) return;/);
+    assert.match(builder, /async _writeModel\(name, current(?:, outside = null)?\) \{/);
+    assert.match(builder, /if \(!await this\._writeModel\(name, current(?:, outside)?\)\) return;/);
     assert.match(source, /if \(await builder\._writeModel\(modelName\(m\), alive\)\) entry\.model = '3d\/Characters\/' \+ modelName\(m\);/);
     assert.match(source, /!state\.designs && !state\.models && !state\.walk/);
     // The baked pictures the builder's own tiles use: no model is built to show the catalog.

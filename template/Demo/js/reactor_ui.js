@@ -70,7 +70,7 @@
         partyCommand: ["fight", "escape", "commonEvent"]
     };
     ReactorUI.GAUGE_KINDS = ["hp", "mp", "tp", "exp", "mhp", "mmp", "atk", "def", "mat", "mdf", "agi", "luk", "variable"];
-    ReactorUI.LIST_SOURCES = ["party", "inventory", "skills", "actorParameters", "actorEquipment", "actorStates", "options", "saveSlots", "variableRange", "literal",
+    ReactorUI.LIST_SOURCES = ["party", "vehicles", "inventory", "skills", "actorParameters", "actorEquipment", "actorStates", "options", "saveSlots", "variableRange", "literal",
         "itemCategories", "skillTypes", "equipCandidates", "shopGoods", "shopSell"];
     ReactorUI.INVENTORY_CATEGORIES = ["all", "item", "weapon", "armor", "keyItem"];
     ReactorUI.IMAGE_SOURCES = ["picture", "system", "face", "character", "icon", "partyFace", "title1", "title2"];
@@ -1146,7 +1146,15 @@
             actorElements: this.normalizeActorElements(source.actorElements),
             actorLayoutVersion: 3,
             actorFields: Array.isArray(source.actorFields) ? source.actorFields.filter(key => ["portrait","name","class","level","hp","mp","tp","exp","states","atb"].includes(key)) : ["portrait","name","class","level","hp","mp","exp","states"],
-            dataSource: source.rowLayout === "actorPanel" ? "party" : oneOf(source.dataSource, this.LIST_SOURCES, "literal"),
+            // An Actor Panel shows the party, or the vehicles the party rides (a Battle HUD's vehicle box).
+            dataSource: source.rowLayout === "actorPanel" ? (source.panelSource === "vehicles" ? "vehicles" : "party") : oneOf(source.dataSource, this.LIST_SOURCES, "literal"),
+            // Which of the vehicles a list shows: from the nth, every mth, at most so many (0: all there are). A box
+            // each side of the party's for the 1st and the 2nd, and a box outside each for the rest, odd and even
+            // (owner, 2026-12-11). `vehicleRows` odd/even (the same day) reads as from 1 or 2, every 2.
+            vehicleFrom: Math.max(1, Math.floor(finite(source.vehicleFrom, source.vehicleRows === "even" ? 2 : 1))),
+            vehicleEvery: Math.max(1, Math.floor(finite(source.vehicleEvery, source.vehicleRows === "odd" || source.vehicleRows === "even" ? 2 : 1))),
+            vehicleMost: Math.max(0, Math.floor(finite(source.vehicleMost, 0))),
+            stackUp: !!source.stackUp,
             category: oneOf(source.category, this.INVENTORY_CATEGORIES, "all"),
             actorMode: oneOf(source.actorMode, ["party", "actor"], "party"),
             actorId: Math.max(1, Math.floor(finite(source.actorId, 1))),
@@ -2978,6 +2986,16 @@
                 }
                 break;
             }
+            case "vehicles": {
+                // The vehicles the party rides: each crew's in a battle (reactor_vehicles_mount.js), else the ridden ones.
+                const Mount = typeof ReactorVehicles !== "undefined" && ReactorVehicles && ReactorVehicles.Mount;
+                const from = (node.vehicleFrom || 1) - 1, every = node.vehicleEvery || 1, most = node.vehicleMost || Infinity;
+                const list = (Mount && typeof Mount.partyVehicles === "function" ? Mount.partyVehicles() : [])
+                    .filter((vehicle, index) => index >= from && (index - from) % every === 0).slice(0, most);
+                list.forEach((vehicle, index) => add({ key: "vehicle:" + (vehicle._rrVehicleIdentity || index), kind: "vehicle", id: index + 1, value: index + 1,
+                    name: vehicle.name(), level: vehicle.level, data: vehicle, defaultText: "{name}" }));
+                break;
+            }
             case "inventory": {
                 const party = typeof $gameParty !== "undefined" && $gameParty;
                 const items = party && party.allItems ? party.allItems() : [];
@@ -3965,6 +3983,13 @@
     Window_ReactorUIList.prototype.convertEscapeCharacters = Window_ReactorUINode.prototype.convertEscapeCharacters;
     Window_ReactorUIList.prototype.maxItems = function() { return this._uiRows.length; };
     Window_ReactorUIList.prototype.itemHeight = function() { return this._uiNode.rowHeight; };
+    // Rows from the bottom up (`stackUp`): the first at the foot of the list, each next one over it.
+    const listItemRect = Window_ReactorUIList.prototype.itemRect;
+    Window_ReactorUIList.prototype.itemRect = function(index) {
+        const rect = listItemRect.call(this, index);
+        if (this._uiNode && this._uiNode.stackUp) rect.y = this.innerHeight - rect.y - rect.height;
+        return rect;
+    };
     Window_ReactorUIList.prototype.rowSpacing = function() { return 0; };
     Window_ReactorUIList.prototype.colSpacing = function() { return 0; };
     Window_ReactorUIList.prototype.selectedRow = function() { return this._uiRows[this.index()] || null; };
@@ -4459,7 +4484,9 @@
             if (!actor) continue;
             const rect = this.itemRect(index);
             const active = ReactorUI.isActiveActor(actor);
-            const id = actor.actorId ? actor.actorId() : index;
+            // (A vehicle, Game_ReactorVehicle, has no actor id of its own: each is kept by its identity, or every vehicle's
+            // box shared one set of sprites and only the last drew its frame and bars.)
+            const id = actor._rrVehicleIdentity ? "vehicle:" + actor._rrVehicleIdentity : actor.actorId ? actor.actorId() : index;
             let entry = actors.get(id);
             if (!entry) {
                 entry = { sprites: [], stamp: 0 };

@@ -59,7 +59,16 @@ test('an opening to a place on the same map leads back from there; one way does 
 test('where a body comes out: out of a wall walking, out of a ceiling falling as fast as it went in, up out of a floor', () => {
     const wall = { id: 'w', x: 4, y: 4, side: 'north', w: 3, h: 3.5, to: { map: 2, x: 10, y: 20, z: 6, side: 'east' } };
     // Walked into the middle of three, a tile over its bottom: out of the middle of the other, a tile over its bottom, facing away (west).
-    assert.deepEqual(plain(O.exit(wall, { x: 5, y: 4, over: 1, vz: 0, d: 8 })), { map: 2, x: 10, y: 21, d: 4, alt: 7, vz: 0, walk: true, side: 'east', base: 6, known: true, from: 'w' });
+    assert.deepEqual(plain(O.exit(wall, { x: 5, y: 4, over: 1, vz: 0, d: 8 })), { map: 2, x: 10, y: 21, d: 4, alt: 7, vz: 0, walk: true, side: 'east', base: 6, known: true, from: 'w', turn: 270 });
+    // North wall to west wall: a quarter turn right (the view turns with it: Game_Player.turnViewThroughOpening), and
+    // the walker's left edge comes out at its left: in at the west end of the north one, out at the north end of the west one.
+    const quarter = O.exit({ id: 'q', x: 4, y: 4, side: 'north', w: 3, h: 3.5, to: { map: 2, x: 0, y: 10, z: 0, side: 'west' } }, { x: 4, y: 4, over: 0, vz: 0, d: 8 });
+    assert.deepEqual([quarter.d, quarter.turn, quarter.x, quarter.y], [6, 90, 0, 10]);
+    // North into north: facing away from the other, its left is the east end (counted from the west, it came out mirrored).
+    const same = O.exit({ id: 's', x: 4, y: 4, side: 'north', w: 3, h: 3.5, to: { map: 2, x: 10, y: 10, z: 0, side: 'north' } }, { x: 4, y: 4, over: 0, vz: 0, d: 8 });
+    assert.deepEqual([same.d, same.turn, same.x], [2, 180, 12]);
+    // Out of a wall from a floor: the view faces out of it.
+    assert.equal(O.exit({ id: 'u', x: 0, y: 0, side: 'floor', w: 1, h: 1, to: { map: 1, x: 3, y: 3, z: 0, side: 'west' } }, { x: 0, y: 0, vz: -0.5 }).faceOut, true);
     const floor = { id: 'f', x: 1, y: 1, side: 'floor', w: 2, h: 2, animation: 58, to: { map: 1, x: 8, y: 8, z: 20, side: 'ceiling' } };
     const out = O.exit(floor, { x: 2, y: 2, over: 0, vz: -1.2, d: 2 });
     assert.deepEqual([out.x, out.y, out.vz, out.animation], [9, 9, -1.2, 58], 'the same place across it, still falling');
@@ -160,11 +169,11 @@ test('the Stargate Gun: equipped, its shots open its two ends where they meet a 
     assert.deepEqual([ends.b.x, ends.b.y, ends.b.side], [5, 8, 'south'], 'the map\'s own edge, down');
     const here = ctx.Reactor3D.Openings.here(ctx.$dataMap);
     assert.deepEqual(plain(here.map(e => [e.id, e.to && e.to.side])), [['gun-a', 'south'], ['gun-b', 'north']]);
-    // Shift held: the floor ahead.
+    // Shift held: upright at the front edge of the player's own tile, facing them, wall or none.
     shift(true);
     p.setDirection(6);
     assert.equal(p.fireOpeningGun('a'), true);
-    assert.deepEqual(plain(ctx.$gameSystem._rrGunOpenings.a), { map: 1, x: 6, y: 4, z: 0, side: 'floor', w: 1, h: 1 });
+    assert.deepEqual(plain(ctx.$gameSystem._rrGunOpenings.a), { map: 1, x: 5, y: 4, z: 0, side: 'east', w: 1, h: O.WALL_TALL });
     shift(false);
     // An end made where the other is takes its place.
     const at = plain(ctx.$gameSystem._rrGunOpenings.a);

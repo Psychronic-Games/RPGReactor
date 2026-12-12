@@ -289,3 +289,33 @@ test('a neighbor\'s map is the map everything reads only where a game holds one'
     assert.equal(N.within(theirs, null, () => ctx.$dataMap), theirs);
     assert.equal(ctx.$dataMap.id, 5);
 });
+
+test('where this map ends is marked on each side with a map past it: a band on its ground and the neighbor named', async () => {
+    const { V, editor, R, view } = world();
+    R.groundHeightAt = (map, x, z) => (x > 199 ? 3 : 0) + z / 100;
+    editor.rebuild();
+    await settle_(editor);
+    const state = V.state(editor), marks = state.marks;
+    assert.ok(marks, 'marked');
+    assert.equal(marks.parent, editor.mapScene._scene);
+    // The east side only: its band and its line (the label is a picture, made where there is a document).
+    assert.equal(marks.children.length, 2);
+    const band = marks.children[0].geometry.getAttribute('position');
+    assert.equal(band.count, 2 * 201, 'a foot and a top a tile apart along the side');
+    assert.deepEqual([band.getX(0), +band.getY(0).toFixed(4), band.getZ(0)], [200, 3.0001, 0], 'on this map\'s ground just inside its edge');
+    assert.equal(+(band.getY(1) - band.getY(0)).toFixed(3), V.BORDER_HEIGHT);
+    // Its points run along the side; the neighbor's label names it.
+    const points = V.borderPoints(editor.map, 'east');
+    assert.deepEqual([points[0][0], points[0][1], points[200][1]], [200, 0, 200]);
+    editor.databaseManager = { getMapInfos: () => [null, { id: 8, name: 'Open Road: Forest' }] };
+    assert.equal(V.labelText(editor, 8), 'Neighboring map: 008 Open Road: Forest');
+    // The Surroundings tick hides them; a rebuild takes them down and puts them back.
+    view.shown = false;
+    V.setVisible(editor, false);
+    assert.equal(marks.visible, false);
+    view.shown = true;
+    editor.rebuild();
+    assert.notEqual(state.marks, marks);
+    assert.equal(marks.parent, null);
+});
+async function settle_(editor) { for (let i = 0; i < 40; i++) await new Promise(resolve => setImmediate(resolve)); }

@@ -514,6 +514,192 @@ class ProjectManager {
         }
     }
 
+    /**
+     * Whether a project still plays on RPG Maker's runtime: its js/ holds the MV or MZ
+     * corescript and its index.html does not load the Reactor runtime. Opening one offers
+     * the upgrade (ProjectController._offerRuntimeUpgrade).
+     */
+    needsReactorRuntime(projectPath) {
+        if (!this.fs || !this.path || !projectPath) return false;
+        if (typeof window !== 'undefined' && window.RPGReactorHost?.mode === 'web') return false;
+        try {
+            const indexPath = this.path.join(projectPath, 'index.html');
+            if (this.fs.existsSync(indexPath) && /js\/reactor_main\.js/.test(this.fs.readFileSync(indexPath, 'utf8'))) return false;
+            const js = this.path.join(projectPath, 'js');
+            return ['rpg_core.js', 'rmmz_core.js'].some(name => this.fs.existsSync(this.path.join(js, name)));
+        } catch (error) {
+            return false;
+        }
+    }
+
+    /** The project's files for a backup, relative with forward slashes, and their total size; the editor lock is left out. */
+    async listProjectFiles(projectPath) {
+        const fsp = this.fs.promises;
+        const files = [];
+        let bytes = 0;
+        const walk = async (dir, rel) => {
+            for (const entry of await fsp.readdir(dir, { withFileTypes: true })) {
+                const relPath = rel ? `${rel}/${entry.name}` : entry.name;
+                if (relPath === '.rpgreactor.lock') continue;
+                const full = this.path.join(dir, entry.name);
+                if (entry.isDirectory()) { await walk(full, relPath); continue; }
+                if (!entry.isFile()) continue;
+                const stat = await fsp.stat(full);
+                files.push({ rel: relPath, full, size: stat.size, mtime: stat.mtime });
+                bytes += stat.size;
+            }
+        };
+        await walk(projectPath, '');
+        return { files, bytes };
+    }
+
+    /** Where a backup of the project goes: beside its folder, named with today's date, never over something there. */
+    backupTargetPath(projectPath, kind, date = new Date()) {
+        const folder = this.path.resolve(projectPath);
+        const parent = this.path.dirname(folder);
+        const base = this.path.basename(folder);
+        const day = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+        const name = counter => {
+            const suffix = counter > 1 ? ` ${counter}` : '';
+            return kind === 'zip' ? `${base} backup ${day}${suffix}.zip` : `${base} (backup ${day}${suffix})`;
+        };
+        let counter = 1;
+        while (this.fs.existsSync(this.path.join(parent, name(counter)))) counter++;
+        return this.path.join(parent, name(counter));
+    }
+
+    /**
+     * A backup of the whole project beside its folder, before the runtime upgrade: `kind` is
+     * "zip" (one archive holding the project's folder) or "folder" (a copy of it). Written
+     * under a temporary name and renamed when whole, so a failed or stopped backup leaves
+     * nothing. options.onProgress({ done, total, bytesDone, bytes }) after each file;
+     * options.shouldStop() true stops it. Resolves { ok, path, files, bytes } or { ok: false, error, stopped }.
+     */
+    async backupProject(projectPath, kind, options = {}) {
+        const tt = text => (typeof window !== 'undefined' && window.I18n) ? window.I18n.tText(text) : text;
+        if (!this.fs || !this.path) return { ok: false, error: tt('File system not available.') };
+        const fsp = this.fs.promises;
+        const target = this.backupTargetPath(projectPath, kind);
+        const partial = `${target}.partial-${Date.now()}`;
+        const stopped = new Error('stopped');
+        try {
+            const { files, bytes } = await this.listProjectFiles(projectPath);
+            if (kind === 'zip' && (files.length > 0xfffe || bytes + files.length * 200 > 0xfffffffe)) {
+                return { ok: false, error: tt('The project is too large for a zip file (over 4 GB or 65,535 files). Choose the folder copy instead.') };
+            }
+            if (typeof fsp.statfs === 'function') {
+                const disk = await fsp.statfs(this.path.dirname(target));
+                if (disk.bavail * disk.bsize < bytes + 64 * 1024 * 1024) {
+                    return { ok: false, error: tt('There is not enough free space beside the project for a backup.') };
+                }
+            }
+            const progress = { done: 0, total: files.length, bytesDone: 0, bytes };
+            const step = file => {
+                progress.done++;
+                progress.bytesDone += file.size;
+                if (typeof options.onProgress === 'function') options.onProgress({ ...progress });
+            };
+            const top = this.path.basename(this.path.resolve(projectPath));
+            if (kind === 'zip') {
+                await this.writeZipStream(partial, files.map(file => ({ ...file, name: `${top}/${file.rel}` })), { onFile: step, shouldStop: options.shouldStop, stopped });
+            } else {
+                for (const file of files) {
+                    if (options.shouldStop?.()) throw stopped;
+                    const to = this.path.join(partial, ...file.rel.split('/'));
+                    await fsp.mkdir(this.path.dirname(to), { recursive: true });
+                    await fsp.copyFile(file.full, to);
+                    step(file);
+                }
+                if (!files.length) await fsp.mkdir(partial, { recursive: true });
+            }
+            if (this.fs.existsSync(target)) throw new Error(this._t('Project target already exists and is not empty.'));
+            await fsp.rename(partial, target);
+            return { ok: true, path: target, files: files.length, bytes };
+        } catch (error) {
+            try { await fsp.rm(partial, { recursive: true, force: true }); } catch (cleanup) { /* left for the author */ }
+            if (error === stopped) return { ok: false, stopped: true };
+            console.error('Project backup failed:', error);
+            return { ok: false, error: error.message || String(error) };
+        }
+    }
+
+    /**
+     * A zip written file by file, each read, compressed off the main thread and appended, so a
+     * project of a few gigabytes never sits in memory whole and the editor keeps drawing.
+     * Pictures, sound, video and archives are already compressed and are stored as they are.
+     * entries: [{ name, full, mtime }]; options.onFile(entry) after each.
+     */
+    async writeZipStream(zipPath, entries, options = {}) {
+        const zlib = require('zlib');
+        const { promisify } = require('util');
+        const deflateRaw = promisify(zlib.deflateRaw);
+        const Buffer = require('buffer').Buffer;
+        const fsp = this.fs.promises;
+        const STORED = /\.(png|jpe?g|webp|gif|ogg|m4a|mp3|opus|wav_|webm|mp4|ogv|zip|7z|rar|gz|woff2?|rpgmvp|rpgmvo|rpgmvm|png_|ogg_|m4a_|efkefc_)$/i;
+        const handle = await fsp.open(zipPath, 'w');
+        const central = [];
+        let offset = 0;
+        const write = async buffer => { await handle.write(buffer, 0, buffer.length); offset += buffer.length; };
+        try {
+            for (const entry of entries) {
+                if (options.shouldStop?.()) throw options.stopped || new Error('stopped');
+                const data = await fsp.readFile(entry.full);
+                let method = 0, body = data;
+                if (!STORED.test(entry.name) && data.length) {
+                    const deflated = await deflateRaw(data);
+                    if (deflated.length < data.length) { method = 8; body = deflated; }
+                }
+                const when = entry.mtime instanceof Date ? entry.mtime : new Date();
+                const dosTime = ((when.getHours() << 11) | (when.getMinutes() << 5) | Math.floor(when.getSeconds() / 2)) & 0xffff;
+                const dosDate = ((Math.max(0, when.getFullYear() - 1980) << 9) | ((when.getMonth() + 1) << 5) | when.getDate()) & 0xffff;
+                const name = Buffer.from(entry.name.replace(/\\/g, '/'), 'utf8');
+                // Node's own checksum (22.2 and later); the byte-by-byte one takes seconds a file on video.
+                const crc = typeof zlib.crc32 === 'function' ? zlib.crc32(data) >>> 0 : this.crc32(data);
+                const local = Buffer.alloc(30);
+                local.writeUInt32LE(0x04034b50, 0);
+                local.writeUInt16LE(20, 4);
+                local.writeUInt16LE(0x0800, 6); // UTF-8 file names
+                local.writeUInt16LE(method, 8);
+                local.writeUInt16LE(dosTime, 10);
+                local.writeUInt16LE(dosDate, 12);
+                local.writeUInt32LE(crc, 14);
+                local.writeUInt32LE(body.length, 18);
+                local.writeUInt32LE(data.length, 22);
+                local.writeUInt16LE(name.length, 26);
+                const header = Buffer.alloc(46);
+                header.writeUInt32LE(0x02014b50, 0);
+                header.writeUInt16LE(20, 4);
+                header.writeUInt16LE(20, 6);
+                header.writeUInt16LE(0x0800, 8);
+                header.writeUInt16LE(method, 10);
+                header.writeUInt16LE(dosTime, 12);
+                header.writeUInt16LE(dosDate, 14);
+                header.writeUInt32LE(crc, 16);
+                header.writeUInt32LE(body.length, 20);
+                header.writeUInt32LE(data.length, 24);
+                header.writeUInt16LE(name.length, 28);
+                header.writeUInt32LE(offset, 42);
+                central.push(header, name);
+                await write(Buffer.concat([local, name]));
+                await write(body);
+                if (offset > 0xfffffffe) throw new Error('The zip file grew past 4 GB.');
+                if (typeof options.onFile === 'function') options.onFile(entry);
+            }
+            const centralStart = offset;
+            const directory = Buffer.concat(central);
+            await write(directory);
+            const end = Buffer.alloc(22);
+            end.writeUInt32LE(0x06054b50, 0);
+            end.writeUInt16LE(entries.length, 8);
+            end.writeUInt16LE(entries.length, 10);
+            end.writeUInt32LE(directory.length, 12);
+            end.writeUInt32LE(centralStart, 16);
+            await write(end);
+        } finally {
+            await handle.close();
+        }
+    }
+
     getRuntimePath() {
         if (!this.fs || !this.path || typeof process === 'undefined') return null;
 

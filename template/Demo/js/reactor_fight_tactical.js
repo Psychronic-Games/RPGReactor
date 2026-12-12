@@ -376,6 +376,8 @@
     /** Tiles a unit moves in a turn: its event's own Move when it sets one, else its tags, else 4. */
     F.moveOf = function(unit) {
         if (!unit) return 0;
+        // A passenger aboard a vehicle (`unit.aboard`, its event's id: reactor_vehicles_mount.js) goes where it goes.
+        if (unit.aboard > 0) return 0;
         // A unit on a vehicle moves as the vehicle does (reactor_vehicles_mount.js).
         const ridden = typeof F.mountOf === "function" ? F.mountOf(unit) : null;
         if (ridden) return F.mountMove(unit, ridden);
@@ -384,6 +386,7 @@
 
     /** Levels a unit climbs in one step (3D maps). */
     F.jumpOf = function(unit) {
+        if (unit && unit.aboard > 0) return 0;
         if (unit && typeof F.mountOf === "function" && F.mountOf(unit)) return F.mountJump(unit);
         return unit ? unitStat(unit, "jump", F.DEFAULT_JUMP) : 0;
     };
@@ -439,7 +442,7 @@
     /** The grapple a unit wears (the furthest reaching of its equipment's), whether or not it may use it now; null without one or on a vehicle. */
     F.grappleOf = function(fight, unit) {
         const battler = fight && unit ? fight.battler(unit) : null;
-        if (!battler || !(battler.isActor && battler.isActor()) || (typeof F.mountOf === "function" && F.mountOf(unit))) return null;
+        if (!battler || !(battler.isActor && battler.isActor()) || unit.aboard > 0 || (typeof F.mountOf === "function" && F.mountOf(unit))) return null;
         let best = null;
         for (const item of battler.equips()) {
             const spec = item ? F.grappleSpec(item) : null;
@@ -1572,7 +1575,7 @@
     F.overhangAt = function(fight, x, y, except, h) {
         if (!anyOver) return null;
         for (const unit of fight._units) {
-            if (unit === except || unit.gone) continue;
+            if (unit === except || unit.gone || unit.aboard > 0) continue;
             const over = F.overhang(unit), c = over ? fight.character(unit) : null;
             if (!c || !(unit.team === "neutral" || fight.isAlive(unit))) continue;
             if (Number.isFinite(h) && Math.abs(G.heightOf(c) - h) >= LEVEL_GAP) continue;
@@ -1629,7 +1632,8 @@
         gOcc.fill(0);
         gOccMore.length = 0;
         for (const other of fight._units) {
-            if (other === unit || other.gone) continue;
+            // (A passenger is inside its vehicle, whose rider's body or parked place holds the cells.)
+            if (other === unit || other.gone || other.aboard > 0) continue;
             const character = fight.character(other);
             if (!character || !$gameMap.isValid(character.x, character.y)) continue;
             if (other.team !== "neutral" && !fight.isAlive(other)) continue;
@@ -1891,7 +1895,7 @@
         let anyone = false;
         const whole = F.footprintFacing(unit, d), span = far + Math.max(whole.w, whole.h);
         for (const other of fight._units) {
-            if (other.gone || other === unit || other.team === unit.team || other.team === "neutral" || !fight.isAlive(other)) continue;
+            if (other.gone || other.aboard > 0 || other === unit || other.team === unit.team || other.team === "neutral" || !fight.isAlive(other)) continue;
             const oc = fight.character(other);
             if (!oc) continue;
             anyone = true;
@@ -2096,13 +2100,13 @@
                 || (!!fight._act && fight._act.unitId === unit.id && (fight._act.stage === "walk" || !!fight._act.path));
         };
         for (const unit of fight._units) {
-            if (unit.gone || (only && !only.includes(unit.id)) || !(unit.team === "neutral" || fight.isAlive(unit))) continue;
+            if (unit.gone || unit.aboard > 0 || (only && !only.includes(unit.id)) || !(unit.team === "neutral" || fight.isAlive(unit))) continue;
             if (!F.isBig(unit)) continue;
             if (busy(unit)) { if (!unsettled.includes(unit.id)) unsettled.push(unit.id); continue; }
             if (F.settleUnit(fight, unit, false, asPut)) moved++;
         }
         for (const unit of fight._units) {
-            if (unit.gone || F.isBig(unit) || busy(unit) || !(unit.team === "neutral" || fight.isAlive(unit))) continue;
+            if (unit.gone || unit.aboard > 0 || F.isBig(unit) || busy(unit) || !(unit.team === "neutral" || fight.isAlive(unit))) continue;
             if (F.settleOut(fight, unit)) moved++;
         }
         if (moved) fight.touch();
@@ -2755,6 +2759,8 @@
         const from = own ? (F.isFlyer(unit) ? G.heightOf(own) : G.groundAt(ux, uy, G.heightOf(own))) : 0;
         for (const other of fight._units) {
             if (!affects(fight, unit, action, other)) continue;
+            // A passenger is inside its vehicle: only an action for everyone reaches it there (and its own for itself).
+            if (other.aboard > 0 && other !== unit && area.shape !== "all") continue;
             const character = fight.character(other);
             const x = other === unit ? ux : character.x, y = other === unit ? uy : character.y;
             if (area.shape === "all") { out.push(other); continue; }
@@ -3461,7 +3467,7 @@
     Game_Fight.prototype.walksAside = function(unit, character, steps) {
         const last = steps[steps.length - 1];
         for (const other of this._units) {
-            if (other.gone || other.team === unit.team || other.team === "neutral" || !this.isAlive(other)) continue;
+            if (other.gone || other.aboard > 0 || other.team === unit.team || other.team === "neutral" || !this.isAlive(other)) continue;
             const c = this.character(other);
             if (!c) continue;
             if (F.stepsTo(other, c.x, c.y, character.x, character.y) <= F.ASIDE || F.stepsTo(other, c.x, c.y, last.x, last.y) <= F.ASIDE) return false;
@@ -3859,7 +3865,7 @@
         if (!character) return;
         let best = null, bestDistance = Infinity;
         for (const other of this._units) {
-            if (other.gone || other.team === unit.team || other.team === "neutral" || !this.isAlive(other)) continue;
+            if (other.gone || other.aboard > 0 || other.team === unit.team || other.team === "neutral" || !this.isAlive(other)) continue;
             const c = this.character(other), d = F.stepsTo(other, c.x, c.y, character.x, character.y);
             if (d < bestDistance) { bestDistance = d; best = F.nearestCell(other, c.x, c.y, character.x, character.y); best = { x: best.x, y: best.y }; }
         }
@@ -4054,7 +4060,7 @@
     Game_Fight.prototype.unitAt = function(x, y, except, h) {
         let found = null, gap = Infinity;
         for (const unit of this._units) {
-            if (unit === except || unit.gone) continue;
+            if (unit === except || unit.gone || unit.aboard > 0) continue;
             const character = this.character(unit);
             if (!character || !(unit.team === "neutral" || this.isAlive(unit))) continue;
             if (!(character.x === x && character.y === y) && !F.covers(unit, character.x, character.y, x, y)) continue;
@@ -4311,7 +4317,7 @@
             for (let i = 0; i < levels; i++) if (reachedOut[i * 2 + 1] <= act.steps) add(reachedOut[i * 2]);
         }
         for (const unit of this._units) {
-            const c = unit.gone ? null : this.character(unit);
+            const c = unit.gone || unit.aboard > 0 ? null : this.character(unit);
             if (c && c.x === cursor.x && c.y === cursor.y && (unit.team === "neutral" || this.isAlive(unit))) add(G.heightOf(c));
         }
         if (heights.length < 2) for (const h of G.levelHeights(cursor.x, cursor.y)) add(h);
@@ -9378,6 +9384,7 @@
             const relist = done => { if (done) { command._fightShown = false; command._fightUnit = 0; } else command.activate(); };
             command.setHandler("mount", () => relist(fight().commandMount()));
             command.setHandler("dismount", () => relist(fight().commandDismount()));
+            command.setHandler("drive", () => relist(fight().commandDrive()));
             command.setHandler("grapple", () => { if (!fight().commandGrapple()) command.activate(); });
             command.setHandler("wait", () => fight().commandWait());
             // End Turn asks first when units that could still act would lose their turn.

@@ -1492,6 +1492,8 @@ Reactor3D.EffekseerScene = {
             handle.setLocation(play.world.x, play.world.y, play.world.z);
             handle.setScale(play.scale[0], play.scale[1], play.scale[2]);
             handle.setRotation(play.rotation[0], play.rotation[1], play.rotation[2]);
+            // A tint and see-through asked of the play (a custom opening's portal effect: Openings.updateEffects).
+            if (play.rrColor && handle.setAllColor) handle.setAllColor(play.rrColor[0], play.rrColor[1], play.rrColor[2], play.rrColor[3]);
         }
     },
 
@@ -1915,7 +1917,11 @@ Reactor3D.EffekseerScene = {
                     play.quad.texture.needsUpdate = true;
                     renderer.initTexture(play.quad.texture);
                 }
-                this.standQuad(play.quad.mesh, play.world, camera);
+                // A play lying on a surface (a custom opening's portal effect: `rrPlane`, a pose a little in front of it) has
+                // its quad in that surface's plane: turned to the camera, a quad on a wall went into the wall seen from aside,
+                // and the half behind it was lost. The picture is looked up by screen position, so the quad only has to cover it.
+                if (play.rrPlane) { play.quad.mesh.position.copy(play.rrPlane.position); play.quad.mesh.quaternion.copy(play.rrPlane.quaternion); play.quad.mesh.updateMatrixWorld(); }
+                else this.standQuad(play.quad.mesh, play.world, camera);
                 const uniforms = play.quad.material.uniforms;
                 uniforms.resolution.value.set(size.width, size.height);
                 // The box the quad samples has to be the box that was

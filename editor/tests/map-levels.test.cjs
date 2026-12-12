@@ -131,7 +131,8 @@ test('an event\'s transfer, a forced route, a battle on the map or a map with no
     ctx = world({}); p = ctx.$gamePlayer; p._reactorAlt = -50;
     assert.equal(p.leaveByLevel(), false);
     const source = fs.readFileSync(path.join(root, 'runtime/reactor_objects_map.js'), 'utf8');
-    assert.match(source, /if \(sceneActive \|\| this\.crossesWhileFading\(\)\) this\.leaveByLevel\(\);/, 'asked each update the player is played, and while the screen fades in');
+    // (Not while a transfer is under way already: an opening's crossing, checked first, has the step.)
+    assert.match(source, /if \(\(sceneActive \|\| this\.crossesWhileFading\(\)\) && !this\.isTransferring\(\) && !this\._openingPending\) this\.leaveByLevel\(\);/, 'asked each update the player is played, and while the screen fades in');
 });
 
 function edges() {

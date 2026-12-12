@@ -1152,6 +1152,13 @@ class EventPageEditor {
      * Create Trigger section
      */
     createTriggerSection(page, pageIndex) {
+        // The Proximity trigger (5) of 2026-12-11 is Player Touch with a range now: a page saved with it is shown so.
+        if (page.trigger === 5) {
+            page.trigger = 1;
+            page.rrTouchRange = Number(page.rrProximity) >= 0 && page.rrProximity !== undefined ? Number(page.rrProximity) : 3;
+            if (!(page.rrTouchRange > 0)) delete page.rrTouchRange;
+            delete page.rrProximity; delete page.rrProximityWho;
+        }
         const section = document.createElement('div');
         section.className = 'event-section trigger-section';
         section.style.backgroundColor = 'var(--color-bg-input)';
@@ -1173,6 +1180,14 @@ class EventPageEditor {
                     <option value="4" ${page.trigger === 4 ? 'selected' : ''}>${this._t('event.parallel')}</option>
                 </select>
             </div>
+            <label class="trigger-range" ${page.trigger <= 2 ? '' : 'hidden'}
+                   style="display: ${page.trigger <= 2 ? 'flex' : 'none'}; align-items: center; gap: 6px; margin-top: 4px; font-size: 11px;"
+                   title="${rrEscapeHtml(this._t('event.touchRangeHint'))}">
+                <span style="flex: 1;">${this._t('event.touchRange')}</span>
+                <input type="number" class="trigger-range-tiles" data-page-index="${pageIndex}" min="0" max="99" step="0.5"
+                       value="${Number(page.rrTouchRange) > 0 ? Number(page.rrTouchRange) : 0}"
+                       style="width: 56px; padding: 2px 4px; font-size: 11px;">
+            </label>
         `;
 
         // Add event listeners
@@ -1736,6 +1751,18 @@ class EventPageEditor {
                 const page = this.parentEditor.currentEvent.pages[pageIndex];
 
                 page[field] = parseInt(e.target.value);
+                // Action Button, Player Touch and Event Touch reach as far as their range: shown for them, kept only on them.
+                const ranged = page[field] <= 2;
+                section.querySelectorAll('.trigger-range').forEach(row => { row.hidden = !ranged; row.style.display = ranged ? 'flex' : 'none'; });
+                if (!ranged) delete page.rrTouchRange;
+            });
+        });
+        section.querySelectorAll('.trigger-range-tiles').forEach(element => {
+            element.addEventListener('change', (e) => {
+                const page = this.parentEditor.currentEvent.pages[parseInt(e.target.dataset.pageIndex)];
+                const n = Number(e.target.value);
+                if (Number.isFinite(n) && n > 0) page.rrTouchRange = Math.min(99, n); else delete page.rrTouchRange;
+                e.target.value = page.rrTouchRange || 0;
             });
         });
     }

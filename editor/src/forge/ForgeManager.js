@@ -46,6 +46,9 @@ const FORGE_ICONS = {
     // Speaker with two sound waves.
     soundEffectGenerator: (size) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" style="display: block;" aria-hidden="true"><path d="M11 5 L7 9 H3 V15 H7 L11 19 Z" fill="currentColor"/><path d="M15 9c1.6 1.6 1.6 4.4 0 6"/><path d="M18 6c3.2 3.2 3.2 8.8 0 12"/></svg>`,
 
+    // A microphone on its stand: lines of dialogue, recorded or spoken.
+    voiceoverStudio: (size) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" style="display: block;" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/><path d="M8.5 21h7"/></svg>`,
+
     // Particle burst — core dot with radiating sparks of varied length.
     effekseerGenerator: (size) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" style="display: block;" aria-hidden="true"><circle cx="12" cy="12" r="2.4" fill="currentColor" stroke="none"/><line x1="12" y1="7.5" x2="12" y2="3.5"/><line x1="12" y1="16.5" x2="12" y2="20.5"/><line x1="7.5" y1="12" x2="3.5" y2="12"/><line x1="16.5" y1="12" x2="20.5" y2="12"/><line x1="8.8" y1="8.8" x2="6.6" y2="6.6"/><line x1="15.2" y1="15.2" x2="17.4" y2="17.4"/><line x1="15.2" y1="8.8" x2="16.8" y2="7.2"/><line x1="8.8" y1="15.2" x2="7.2" y2="16.8"/></svg>`,
 
@@ -104,6 +107,14 @@ const FORGE_TOOLS = [
         icon: FORGE_ICONS.soundEffectGenerator,
         ctor: () => new SoundEffectGenerator(),
         getter: 'soundEffectGenerator'
+    },
+    {
+        id: 'voiceover-studio',
+        nameKey: 'menu.voiceoverStudio',
+        descriptionKey: 'forge.voiceoverStudio.description',
+        icon: FORGE_ICONS.voiceoverStudio,
+        ctor: () => new VoiceoverStudio(),
+        getter: 'voiceoverStudio'
     },
     {
         id: 'steam-workshop',
@@ -215,16 +226,18 @@ class ForgeManager {
     requestClose() {
         if (this._closeRequest) return this._closeRequest;
         if (!this.workspaceModal || this.workspaceModal.style.display === 'none') return Promise.resolve(false);
-        this._closeRequest = (async () => {
-            try {
-                if (this._holdsWork() && !await this._confirmDiscard()) return false;
-                this.close();
-                return true;
-            } finally {
-                this._closeRequest = null;
-            }
+        // Cleared once it has settled. Cleared from inside it, it was not: with nothing held the close runs through
+        // without waiting, its `finally` came before the promise was stored, and the promise stood for good. Every
+        // close after the first answered "closed" and did nothing (owner, 2026-12-11: "close it exactly one time").
+        const request = (async () => {
+            if (this._holdsWork() && !await this._confirmDiscard()) return false;
+            this.close();
+            return true;
         })();
-        return this._closeRequest;
+        this._closeRequest = request;
+        const clear = () => { if (this._closeRequest === request) this._closeRequest = null; };
+        request.then(clear, clear);
+        return request;
     }
 
     /** The open tool has work a close or a switch to another tool would throw away. */

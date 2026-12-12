@@ -149,5 +149,6 @@ null,
 {"name":"","flashTimings":[],"soundTimings":[],"effectName":"","displayType":0,"offsetX":0,"offsetY":0,"rotation":{"x":0,"y":0,"z":0},"scale":100,"speed":100,"id":147},
 {"name":"","flashTimings":[],"soundTimings":[],"effectName":"","displayType":0,"offsetX":0,"offsetY":0,"rotation":{"x":0,"y":0,"z":0},"scale":100,"speed":100,"id":148},
 {"name":"","flashTimings":[],"soundTimings":[],"effectName":"","displayType":0,"offsetX":0,"offsetY":0,"rotation":{"x":0,"y":0,"z":0},"scale":100,"speed":100,"id":149},
-{"name":"","flashTimings":[],"soundTimings":[],"effectName":"","displayType":0,"offsetX":0,"offsetY":0,"rotation":{"x":0,"y":0,"z":0},"scale":100,"speed":100,"id":150}
+{"name":"","flashTimings":[],"soundTimings":[],"effectName":"","displayType":0,"offsetX":0,"offsetY":0,"rotation":{"x":0,"y":0,"z":0},"scale":100,"speed":100,"id":150},
+{"name":"Stargate Portal","flashTimings":[],"soundTimings":[],"effectName":"RR-Stargate-Portal","displayType":0,"offsetX":0,"offsetY":0,"rotation":{"x":0,"y":0,"z":0},"scale":100,"speed":100,"id":151}
 ]

@@ -284,7 +284,7 @@
             }
             childDoc.head.appendChild(copy);
         }
-        const syncedAttrs = ['data-theme', 'lang', 'dir'];
+        const syncedAttrs = ['data-theme', 'lang', 'dir', 'data-rr-still'];
         const syncRootAttrs = () => {
             for (const name of syncedAttrs) {
                 const value = document.documentElement.getAttribute(name);

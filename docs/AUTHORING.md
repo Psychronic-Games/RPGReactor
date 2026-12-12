@@ -239,7 +239,7 @@ Set **Distance** (or **Automatic**) and **Hills**. **Advanced** gives each side 
 
 ### Neighboring maps
 
-A neighbor is a map past one side of this one, entered without a break. Set it in **Beyond the Border › Neighboring Maps**, one map per side, on a 3D or 2D map. **Shift (tiles)** is the tile of this map the neighbor's first tile lies against; the 3D view shows the neighbor past the border and moves it as Shift changes. Saving writes the way back into each neighbor whose facing side names no map; to make a one-way border, clear or change the way back on the other map.
+A neighbor is a map past one side of this one, entered without a break. Set it in **Beyond the Border › Neighboring Maps**, one map per side, on a 3D or 2D map. **Shift (tiles)** is the tile of this map the neighbor's first tile lies against; the 3D view shows the neighbor past the border and moves it as Shift changes. A glowing band along this map's edge, with a label naming the neighbor, marks where this map ends and the neighbor begins. An event just inside that band belongs to this map, and its triggers run only while the player is on this map. Saving writes the way back into each neighbor whose facing side names no map; to make a one-way border, clear or change the way back on the other map.
 
 In the game:
 
@@ -309,13 +309,14 @@ An opening gun makes two linked openings in play. The Demo's **Stargate Gun** li
 
 With it equipped by the party leader on a 3D map:
 
-- **F** (a gamepad's right trigger) opens the blue end where your shot meets the first wall in front of you.
-- **G** (the left trigger) opens the orange end.
-- Hold **Shift** to open either end in the floor in front of you.
+- **F** (a gamepad's right trigger) opens the blue end where you aim, and **G** (the left trigger) the orange one. In third and first person you aim with the camera: look down at the floor to open the floor, at a wall to open the wall, up at a room's ceiling to open the ceiling. In the other views the shot goes straight ahead to the first wall.
+- Hold **Shift** to open the end standing upright right in front of you, wherever you stand, wall or not.
 
 Each end leads to the other once both are open, on one map or across two. Firing again moves that end. The ends are saved with the game.
 
-Any weapon or armor can be an opening gun: turn on **Database › Weapons** (or **Armors**) **› Opening Gun** and set its **Reach** (tiles), **Shot sound**, **Going through sound**, **Shot animation** and **Going through animation**.
+Each end shows what is on the other side, under its swirl. Walk, fall or jump in and you come out of the other end turned the way it faces: in by a north wall and out of a west one, you walk out heading east, and in third and first person the camera turns with you. Fall into a floor end and out of a wall one, and you are thrown out of the wall as fast as you fell; walk into a wall end and out of a floor one, and you rise out of the floor. Vehicles drive and flying craft fly through ends in walls, keeping their speed.
+
+Any weapon or armor can be an opening gun: turn on **Database › Weapons** (or **Armors**) **› Opening Gun** and set its **Reach** (tiles), **Width** and **Tall**, the **Glow** of each end, **Shot sound**, **Going through sound**, **Shot animation**, **Going through animation** and **Portal animation**, the animation played over each end (the Demo's gun plays a stargate portal made in the Forge).
 
 ## Time of day
 
@@ -327,6 +328,14 @@ The map's ambient light sets the time of day, and a sun follows it. Use the **Li
 - Untick a sun's **Follows time of day** to keep its light fixed.
 
 A sun is directional: its position and radius set how far its light reaches, and its yaw and pitch aim it like a spotlight (yaw 0 shines south; pitch −40 shines down at 40 degrees). A level sun (pitch 0, as the Sun preset makes it) stands 50 degrees up, and at yaw 0 it shines mostly east, so shadows fall to the side in views facing north or south. The brightest sun casts shadows around the player; shade also loses part of the ambient, so it reads clearly but never goes black.
+
+## Trigger range
+
+**Action Button**, **Player Touch** and **Event Touch** have a **Range (tiles)** under the trigger. At 0, they work as in RPG Maker. Above 0:
+- **Player Touch and Event Touch** start when the player and the event come within that many tiles, measured from the event's middle (on a 3D map, height counts too).
+- **Action Button** starts when the player presses the button within range, facing the event.
+
+A touch page with a range starts once, and again only after the player has gone out of range and come back. If another event is running, it starts as soon as that one ends, if the player is still near. A page that turns a self switch on, and so shows another such page, doesn't start the new page until the player leaves and returns.
 
 ## Event size
 
@@ -453,9 +462,20 @@ Equipment works as for actors: the class's [Equipment Slots](#class-equipment-sl
 
 ### Vehicles in battle
 
-**Tactical battles** keep the party on land vehicles. A mounted unit moves the vehicle's range (its or its class's `<move: N>` note, or 0.4 tiles per tile-per-second of top speed, from 4 to 12) and climbs nothing. **Dismount** and **Mount** each take the unit's move. When the battle ends the leader rides on and others retake the nearest vehicle; if the leader is on foot, vehicles stay put.
+**Tactical battles** keep the party on land vehicles. A mounted unit moves the vehicle's range (its or its class's `<move: N>` note, or 0.4 tiles per tile-per-second of top speed, from 4 to 12) and climbs nothing. **Dismount** and **Mount** each take the unit's move. Members who rode with the leader keep its passenger seats, as many as its **Seats** allow. A passenger goes where the vehicle goes and can't be struck while it stands. On its turn it can act from there, **Dismount** to a cell beside it, or **Drive** when nobody does. **Mount** beside a driven vehicle with a free seat takes that seat. When the battle ends the leader rides on and others retake the nearest vehicle; if the leader is on foot, vehicles stay put.
 
-On the battle screen (Classic) and in a Battle Room the party stays aboard. A vehicle with a class, traits, skills or equipment fights too: **Attack** asks who attacks, and the vehicle's skills follow the rider's under its name, using its own strength, MP and TP. In a Battle Room a rider who closes in for a weapon strike leaves the vehicle to make it.
+**Classic battles** keep the party aboard, each vehicle with a crew: the driver, and the members who rode with it in its passenger seats, as many as its **Seats** allow. Members with no seat start on foot.
+- **The driver's turn** has a command named after the vehicle, with its attack and its skills. They use the vehicle's own strength, MP and TP. Its attack and physical skills fire bolts from the model's hardpoints, or from two guns at its nose. **Attack** and the skill commands are the driver's own.
+- **Dismount** puts anyone aboard on foot at their own place. **Mount** seats someone on foot in a vehicle with a free seat. **Drive** lets a passenger take an empty driver's seat. Each is free: the same member then chooses an action.
+- **A small vehicle** (one that fits a member's place, such as a motorcycle) stands where its driver does. Its driver rides it up to what they strike. Anyone else aboard keeps their seat, and close-up attacks aren't offered to them.
+- **A larger vehicle** stands side on behind the party's line, its crew in their seats (hidden if they ride inside). Nobody aboard leaves it: close-up attacks aren't offered, and enemies strike the vehicle instead of the crew.
+- **A wrecked vehicle** puts its crew on foot.
+
+When the battle ends, everyone rides as they did before it.
+
+**Seats** (Database › Vehicles › General) is how many ride, driver included. **Automatic** counts the driver plus each passenger seat placed on the model. On the map, members past the last placed seat ride unseen.
+
+**Vehicle boxes.** In **Database › User Interfaces**, an **Actor Panel** with **Shows: Vehicles the party rides** has a box for each vehicle, with its HP, MP and TP. **From vehicle**, **Every** and **At most** say which vehicles a box shows (At most 0 shows all), so several boxes can share them, and **Rows from the bottom up** grows a box upward. The Demo's Battle HUD puts the 1st and 2nd vehicles in boxes beside the party's, and the rest at the screen's two ends (3rd, 5th and so on at the left; 4th, 6th and so on at the right), stacking upward.
 
 Action and First Person battles, and boats or aircraft in Tactical battles, put the party on foot.
 

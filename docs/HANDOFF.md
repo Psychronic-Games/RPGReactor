@@ -4,9 +4,9 @@ Read [STATUS.md](STATUS.md) for open work. Earlier: [archive/handoff](archive/ha
 
 Changes belong in the editor changelog; behavior goes in the commit message and the guides. Size limits and the rollover are in [README.md](README.md#keeping-status-and-handoff-short); `docs-budget.test.cjs` enforces them.
 
-## Where things stand (2026-12-10)
+## Where things stand (2026-12-11)
 
-- **Development:** **0.99.8.4** open (2026-12-06; 0.99.8.3 released 2026-12-07 UTC). Runtime **20261210.7**, synced on this laptop (re-run `sync-runtime.cjs` on the MSI for its extra bundled projects). This cycle: the Steam build review's three fixes, custom openings and the Stargate Gun, Above and Below, pull requests 120 and 121, the 2026-11-06 audit's last editor bugs, the Forge tools audit, weak-hardware performance and Low shadows/reflections, three itch.io reports, very large pictures, and Cyclone Tile Priority. Main is ahead of GitHub, not pushed.
+- **Development:** **0.99.8.4** open (2026-12-06; 0.99.8.3 released 2026-12-07 UTC). Runtime **20261211.14**, synced on the desktop (re-run `sync-runtime.cjs` on the MSI for its extra bundled projects). This cycle: the Steam build review's three fixes, custom openings and the Stargate Gun, Above and Below, pull requests 120 and 121, the 2026-11-06 audit's last editor bugs, the Forge tools audit, weak-hardware performance and Low shadows/reflections, three itch.io reports, very large pictures, and Cyclone Tile Priority. Main is ahead of GitHub, not pushed.
 - **Steam:** release Thursday 21 January 2027, 10:00 PT. The first build review failed (2026-12-08); 0.99.8.4 carries the fixes and should be uploaded by mid-December ([OPEN-ITEMS](OPEN-ITEMS.md) A).
 - **CI:** green on main ([47726148556](https://github.com/Psychronic-Games/RPGReactor/actions/runs/47726148556), the commit 0.99.8.3 was cut from).
 - **Windows machines:** the Iris Xe laptop (i5-1145G7), the Demo only; the MSI, RTX 3060 Laptop and Intel UHD (i5-10500H), all bundled projects.
@@ -15,7 +15,16 @@ Changes belong in the editor changelog; behavior goes in the commit message and 
 - **Forge:** humans have the new head since 2026-11-29; Props **62**, clothing Preview 61. Next: [CHARACTER-ASSEMBLY.md](CHARACTER-ASSEMBLY.md) step 1.
 - **Pre-release audit:** commands, Database, battles, maps, saving, building and Forge tools done (saving's 8 decisions held by the owner; Forge's 11 decisions built, `docs/AUDIT-2026-12-09-FORGE.md`). Next: Online play (`docs/AUDIT-PLAN.md`).
 - **Faces:** the owner's separate session with another model; leave face code alone.
-- **Resume:** [OPEN-ITEMS.md](OPEN-ITEMS.md) C1 (the owner's checks of runtime 20261209.10), E1 (measuring the performance batch) and E6 (big pictures under Direct3D 11 on the Iris Xe); then the Iris Xe performance work ([PERFORMANCE.md](PERFORMANCE.md)).
+- **Resume:** [OPEN-ITEMS.md](OPEN-ITEMS.md) C10 and C11 (the owner's checks of 2026-12-11), C1 (the owner's checks of runtime 20261209.10), E1 (measuring the performance batch) and E6 (big pictures under Direct3D 11 on the Iris Xe); then the Iris Xe performance work ([PERFORMANCE.md](PERFORMANCE.md)).
+
+## 2026-12-11: portals, vehicle crews, trigger ranges, battles on the map, Voiceover Studio
+
+- **Openings:** the portal shows the other side and plays its Effekseer effect in the wall's plane, behind the party; vehicles keep speed, height and flight through an opening to another map. Runtime 20261211.3 to .7.
+- **Vehicle crews:** a vehicle's **Seats** (Database › Vehicles); in Classic battles the crew rides it (small vehicles at the driver's slot, large ones side-on behind the line), with Dismount, Mount and Drive and the vehicle's own command; guns fire from hardpoints (the motorcycle's Twin Bike Cannons, weapon 66). Vehicle boxes in the battle HUD (From, Every, At most, rows from the bottom). Tactical battles carry passengers.
+- **Events:** the Proximity trigger was replaced, at the owner's word, by a range in tiles for Player Touch, Event Touch and Action Button, counting height on 3D maps. Turning toward or away from a character uses 8 directions; move routes, Transfer Player and Set Event Location gained diagonals; toward and away steps go diagonally.
+- **Battles on the map:** a troop's Battle Room can be **The map the battle starts on**; Troops lists each place the troop is fought and keeps a layout per place, party and enemies, placed in the preview by drag, keys or numbers. A Battle Room now draws with its own map's level cuts: the editor's stacked-map crop had cut Map 8 to a patch (20261211.14).
+- **Forge:** the **Voiceover Studio** (text to speech with Kokoro in `editor/libs/kokoro`, recording, a voice changer, Save Voice and the Workshop's Voice kind) and **Export To Folder** in the Character Builder, Prop Builder and Effekseer generator. Guide: `docs/VOICEOVER-STUDIO.md`. The Forge closes again after its first close.
+- **Open:** the owner's checks (OPEN-ITEMS C10, C11) and a Voice tag in Steamworks (A6). Harness: `~/.cache/rr-tests/editor-job.cjs` runs a long editor job with progress (`--start`, `--after`, `--shot`, `--win=forge`); `here-battle.cjs` and `room-battle.cjs` fight on map 8 and in the Reactor room. Not committed: `editor/images/splash-screen-01-old.png` and `splash-screen-06.png`, the owner's pictures, not used by the build.
 
 ## 2026-12-10: very large pictures, Cyclone Tile Priority
 

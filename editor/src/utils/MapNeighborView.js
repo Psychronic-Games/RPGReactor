@@ -171,6 +171,7 @@
 
         /** The scene is about to be destroyed: the worlds beside it leave it whole, to stand in the next one. */
         hold(editor) {
+            this.unmark(editor);
             const N = R()?.Neighbors, scene = editor.mapScene, bodies = scene && scene._neighborBodies;
             if (!N || !bodies) return;
             const state = this.state(editor);
@@ -194,6 +195,7 @@
 
         /** Every world and every map read is let go (the view closes, or shows another map). */
         dispose(editor) {
+            this.unmark(editor);
             const N = R()?.Neighbors, state = this.state(editor), scene = editor.mapScene;
             for (const side of Object.keys((N && scene && scene._neighborBodies) || {})) {
                 const body = N.detach(scene, side);
@@ -257,8 +259,125 @@
                 changed = true;
             }
             if (waiting || (shown && Object.values(bodies).some(entry => entry.stage || !entry.propsAsked))) this.soon(editor);
+            if (this.mark(editor, scene, map, named, shown)) changed = true;
             if (changed) editor.requestRender?.();
             return laid;
+        },
+
+        //---------------------------------------------------------------------
+        // Where this map ends. Owner, 2026-12-11: an event at the very edge of Open Road: Forest looked as if it stood
+        // in the map beside it ("it wasn't immediately apparent when looking at it in the editor").
+
+        /** The border's band: its colour, how high it rises over the ground, in tiles, and how see-through at its foot. */
+        BORDER_COLOR: 0x58d6ff,
+        BORDER_HEIGHT: 2.5,
+        BORDER_ALPHA: 0.42,
+
+        /** The name a neighbor's label carries: its number and its name. */
+        labelText(editor, mapId) {
+            let infos = null;
+            try { infos = editor.databaseManager?.getMapInfos?.() || root.reactor?.projectController?.databaseManager?.getMapInfos?.() || null; } catch (error) { infos = null; }
+            const info = Array.isArray(infos) ? infos.find(entry => entry && entry.id === mapId) : null;
+            const tt = text => (root.I18n && typeof root.I18n.tText === 'function' ? root.I18n.tText(text) : text);
+            return `${tt('Neighboring map')}: ${String(mapId).padStart(3, '0')}${info && info.name ? ' ' + info.name : ''}`;
+        },
+
+        /** The points of a side's border, `[x, z, ground]` a tile apart, this map's ground at each (just inside it). */
+        borderPoints(map, side) {
+            const E = R(), w = map.width || 0, h = map.height || 0, out = [];
+            const along = side === 'north' || side === 'south' ? w : h;
+            const ground = (x, z) => { try { const g = E.groundHeightAt(map, x, z); return Number.isFinite(g) ? g : 0; } catch (error) { return 0; } };
+            for (let i = 0; i <= along; i++) {
+                const t = Math.min(i, along - 0.01) + (i === 0 ? 0.01 : 0);
+                const x = side === 'east' ? w : side === 'west' ? 0 : i, z = side === 'south' ? h : side === 'north' ? 0 : i;
+                const gx = side === 'east' ? w - 0.05 : side === 'west' ? 0.05 : t, gz = side === 'south' ? h - 0.05 : side === 'north' ? 0.05 : t;
+                out.push([x, z, ground(gx, gz)]);
+            }
+            return out;
+        },
+
+        /**
+         * Each side with a map past it: a glowing band along this map's edge, standing on its ground and fading
+         * upward, and over the middle of that side, just past it, a label with the neighbor's number and name. Made
+         * again when the map, its size or its neighbors change, or the scene is another; shown with the worlds past
+         * the border. True when they were made again.
+         */
+        mark(editor, scene, map, named, shown) {
+            const T = root.THREE, state = this.state(editor);
+            if (!T || !scene?._scene) return false;
+            const sides = SIDES.filter(side => named[side]);
+            const key = JSON.stringify([map.id, map.width, map.height, sides.map(side => [side, named[side].map, named[side].shift || 0])]);
+            if (state.marks && state.marksKey === key && state.marks.parent === scene._scene) { state.marks.visible = !!shown; return false; }
+            this.unmark(editor);
+            state.marksKey = key;
+            if (!sides.length) return true;
+            const group = new T.Group();
+            group.name = 'neighbor-marks';
+            for (const side of sides) {
+                const points = this.borderPoints(map, side), positions = [], alphas = [], index = [], line = [];
+                points.forEach(([x, z, g], i) => {
+                    positions.push(x, g, z, x, g + this.BORDER_HEIGHT, z);
+                    alphas.push(this.BORDER_ALPHA, 0);
+                    line.push(x, g + 0.04, z);
+                    if (i) { const a = (i - 1) * 2; index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+                });
+                const band = new T.BufferGeometry();
+                band.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
+                band.setAttribute('alpha', new T.Float32BufferAttribute(alphas, 1));
+                band.setIndex(index);
+                const material = new T.ShaderMaterial({
+                    uniforms: { color: { value: new T.Color(this.BORDER_COLOR) } },
+                    vertexShader: 'attribute float alpha; varying float vAlpha; void main() { vAlpha = alpha; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+                    fragmentShader: 'uniform vec3 color; varying float vAlpha; void main() { gl_FragColor = vec4(color, vAlpha); }',
+                    transparent: true, depthWrite: false, side: T.DoubleSide
+                });
+                const mesh = new T.Mesh(band, material);
+                mesh.renderOrder = 9980;
+                group.add(mesh);
+                const edge = new T.BufferGeometry();
+                edge.setAttribute('position', new T.Float32BufferAttribute(line, 3));
+                group.add(Object.assign(new T.Line(edge, new T.LineBasicMaterial({ color: this.BORDER_COLOR, transparent: true, opacity: 0.95 })), { renderOrder: 9981 }));
+                // The label over the middle of the side, a tile past it, a little over the band.
+                const mid = points[Math.floor(points.length / 2)], out = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] }[side];
+                const sprite = this.labelSprite(this.labelText(editor, named[side].map));
+                if (sprite) { sprite.position.set(mid[0] + out[0] * 1.5, mid[2] + this.BORDER_HEIGHT + 0.6, mid[1] + out[1] * 1.5); group.add(sprite); }
+            }
+            group.visible = !!shown;
+            scene._scene.add(group);
+            state.marks = group;
+            return true;
+        },
+
+        /** A label as a picture facing the view: the words on a dark tile with the band's colour round it. */
+        labelSprite(text) {
+            const T = root.THREE;
+            if (!T || typeof document === 'undefined') return null;
+            const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d'), font = '600 40px system-ui, sans-serif';
+            ctx.font = font;
+            const width = Math.ceil(ctx.measureText(text).width) + 48, height = 72;
+            canvas.width = width; canvas.height = height;
+            ctx.font = font;
+            ctx.fillStyle = 'rgba(10, 18, 28, 0.82)';
+            ctx.strokeStyle = '#58d6ff'; ctx.lineWidth = 4;
+            ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(2, 2, width - 4, height - 4, 12); else ctx.rect(2, 2, width - 4, height - 4); ctx.fill(); ctx.stroke();
+            ctx.fillStyle = '#e8f8ff'; ctx.textBaseline = 'middle'; ctx.fillText(text, 24, height / 2 + 1);
+            const texture = new T.CanvasTexture(canvas);
+            if (T.SRGBColorSpace) texture.colorSpace = T.SRGBColorSpace;
+            const sprite = new T.Sprite(new T.SpriteMaterial({ map: texture, transparent: true, depthTest: false, depthWrite: false }));
+            const scale = 0.9 / height * 1.0;
+            sprite.scale.set(width * scale * 1.6, height * scale * 1.6, 1);
+            sprite.renderOrder = 9990;
+            return sprite;
+        },
+
+        /** The border's marks are let go. */
+        unmark(editor) {
+            const state = this.state(editor), group = state.marks;
+            state.marks = null;
+            state.marksKey = '';
+            if (!group) return;
+            group.parent?.remove(group);
+            group.traverse(child => { child.geometry?.dispose?.(); if (child.material) { child.material.map?.dispose?.(); child.material.dispose?.(); } });
         },
 
         /** The next part of a world: its pieces, a few chunks a part, then its water with its land and plants (Reactor3D.Neighbors.stage). */
@@ -341,12 +460,15 @@
         setVisible(editor, visible) {
             const bodies = editor?.mapScene?._neighborBodies || {};
             for (const side of Object.keys(bodies)) this.show(bodies[side], visible);
+            const marks = editor && this.state(editor).marks;
+            if (marks) marks.visible = !!visible;
             if (visible && editor?.mapScene) { try { this.sync(editor); } catch (error) { console.warn('Neighboring maps:', error); } }
         },
 
         /** A pass that clears depth and draws over the frame (the star tiles, the overlay) leaves the worlds out; `on` puts them back. */
         pass(editor, on) {
-            const bodies = editor.mapScene && editor.mapScene._neighborBodies;
+            const bodies = editor.mapScene && editor.mapScene._neighborBodies, marks = this.state(editor).marks;
+            if (marks) marks.visible = !!on && this.shown();
             if (!bodies) return;
             const visible = !!on && this.shown();
             for (const side in bodies) bodies[side].group.visible = visible;

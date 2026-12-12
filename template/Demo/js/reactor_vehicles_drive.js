@@ -372,6 +372,72 @@
         seenX = player._realX; seenY = player._realY;
     };
 
+    /**
+     * A custom opening (Reactor3D.Openings) in the wall the vehicle's nose meets, at the height it is at: it goes
+     * through, as a walker does, its speed kept and its heading turned with the way out (Game_Player.
+     * turnViewThroughOpening). `wx`, `wz`: its middle in world tiles (a tile's middle at +0.5); `fx`, `fz`: the way
+     * it moves; `reach`: its middle to its nose that way. On the same map it comes out a body's length clear of the
+     * wall; to another map it goes as the walker does (the ride carried as over a border). Until 2026-12-11 the walls
+     * held every vehicle: the openings were tried only on a walker's tile steps.
+     */
+    /** Tiles past a vehicle's nose within which an opening it is held at takes it through. */
+    Drive.OPENING_REACH = 2;
+    Drive.throughOpening = function(player, d, wx, wz, fx, fz, reach, alt) {
+        const R = world(), O = R && R.Openings, map = typeof root.$dataMap !== "undefined" ? root.$dataMap : null;
+        if (!O || !O.enabled || !map || !player || typeof player.enterOpening !== "function" || player.isTransferring()) return false;
+        if (!O.here(map).length) return false;
+        const n = Math.hypot(fx, fz);
+        if (!(n > 1e-6)) return false;
+        const ux = fx / n, uz = fz / n;
+        // Along its middle line from its middle to `OPENING_REACH` past its nose, the first tile edge with an opening
+        // there. (A long craft's nose is already past a wall when its wider body is held, and a craft's wider body
+        // may be held short of an opening by what stands before it: the Shuttle is 13 tiles long and 4 wide.)
+        let end = null, ix = Math.floor(wx), iz = Math.floor(wz), side = "";
+        for (let t = 0.25; t <= reach + Drive.OPENING_REACH && !end; t += 0.25) {
+            const ox = Math.floor(wx + ux * t), oz = Math.floor(wz + uz * t);
+            if (ox === ix && oz === iz) continue;
+            side = ox !== ix ? (ox > ix ? "east" : "west") : (oz > iz ? "south" : "north");
+            end = O.wallAt(map, ix, iz, side, alt);
+            if (!end && ox !== ix && oz !== iz) { const other = oz > iz ? "south" : "north"; end = O.wallAt(map, ix, iz, other, alt); if (end) side = other; }
+            if (!end) { ix = ox; iz = oz; }
+        }
+        if (!end) return false;
+        const body = { x: ix, y: iz, over: Math.max(0, alt - O.zOf(map, end)), vz: 0, d: O.WALLS[side][2] };
+        // (Out clear of the wall at its speed, on this map or another: Game_Player.arriveByOpening, Drive.outOfOpening.
+        // Kept aside: a ride carried to another map starts there at a standstill.)
+        player._rrOpeningSpeed = d.v; player._rrOpeningAir = d.air;
+        return !!player.enterOpening(end, body);
+    };
+
+    /**
+     * Out of an opening's far end, ridden: the vehicle's tail just clear of the wall, at `speed` (the speed it went in),
+     * heading out (turned on arrival, Game_Player.turnViewThroughOpening). The player stands a step out of the wall,
+     * which is the vehicle's middle: to another map a Shuttle came out with its back half in the wall (owner,
+     * 2026-12-11: "appeared halfway through the wall"). Game_Player.arriveByOpening for another map, the crossing above
+     * for this one.
+     */
+    Drive.outOfOpening = function(player, speed) {
+        const d = player && player._rrDrive, event = player ? riddenBy(player) : null;
+        if (!d || !event) return false;
+        shapeFor(event, typeFor(event));
+        const out = { 8: [0, -1], 6: [1, 0], 2: [0, 1], 4: [-1, 0] }[player.direction()] || [0, 0];
+        const clear = SHAPE.rear + 0.3;
+        player._realX += out[0] * clear; player._realY += out[1] * clear;
+        player._x = Math.round(player._realX); player._y = Math.round(player._realY);
+        // (A craft keeps its height out of the opening and its speed: seating it put it on the ground at a standstill.)
+        // (Its flying is kept aside with its speed: on another map the ride starts on the ground.)
+        const air = player._rrOpeningAir !== undefined ? player._rrOpeningAir : d.air;
+        player._rrOpeningAir = undefined;
+        const flying = !!air && Number.isFinite(player._reactorAlt), alt = player._reactorAlt;
+        Drive.seat(player);
+        if (Number.isFinite(speed)) d.v = speed;
+        // (Over ground higher than the end it came out of, it is lifted clear of it.)
+        if (flying) { d.alt = Math.max(alt, Number.isFinite(player._reactorGround) ? player._reactorGround + 1 : alt); d.air = 1; }
+        // For a transfer to another map, which seats the ride again after this (Game_Player.performTransfer below).
+        player._rrOpeningOut = { v: d.v, air: d.air, alt: d.alt, thr: d.thr };
+        return true;
+    };
+
     /** The state the tick works on, adopted when it is one the tick has not met (a new ride, a loaded save). */
     function stateOf(player, event) {
         const d = player._rrDrive;
@@ -1760,6 +1826,8 @@
         // Turned where it stands with no move to make (hovering), its turn is still asked of its body.
         if (!walled && bodied && x === player._realX && y === player._realY
             && (Math.abs(hx - h0x) > 1e-6 || Math.abs(hz - h0z) > 1e-6) && bodyInside(R, data, x + 0.5, y + 0.5, hx, hz, alt, whole) > inside0) walled = true;
+        // Flown into a custom opening in a wall: through it (its nose the way it flies).
+        if ((walled || hit) && !debug && Drive.throughOpening(player, d, player._realX + 0.5, player._realY + 0.5, vx, vz, SHAPE.front, d.alt)) { last.entered = 1; return; }
         // Refused by its body: it keeps the attitude it had (a turn into a wall is not made) and stays where it was.
         if (walled) {
             d.fx = f0x; d.fy = f0y; d.fz = f0z; d.ux = u0x; d.uy = u0y; d.uz = u0z;
@@ -1966,6 +2034,8 @@
             let code = refuse(R, map, player, d, nx, nz, fx, fz, hx, hz, dir, wx, wz);
             if (code) {
                 last.refused = code;
+                // Driven into a custom opening in a wall: through it.
+                if (Drive.throughOpening(player, d, wx, wz, fx, fz, dir > 0 ? SHAPE.front : SHAPE.rear, d.alt)) { last.entered = 1; return; }
                 // Driven square at the border of a side with a neighboring map: the ride goes on into that map.
                 if (code === 1 && typeof player.leaveByBorder === "function") {
                     const out = (fx < 0 ? -fx : fx) > (fz < 0 ? -fz : fz) ? (fx > 0 ? 6 : 4) : (fz > 0 ? 2 : 8);
@@ -2399,8 +2469,13 @@
                     const level = d && d.fly > 0 && this._levelArrival && Number.isFinite(this._levelArrival.alt) ? this._levelArrival.alt : NaN;
                     const crossedLevel = this._levelArrival && typeof this._levelArrival.side === "string" ? this._levelArrival.side : "";
                     if (d) { delete d.crossV; delete d.crossYaw; delete d.crossSteer; delete d.crossFall; delete d.crossFly; delete d.crossAt; }
+                    this._rrOpeningOut = null;
                     const result = _performTransfer.apply(this, arguments);
                     this._rrVehicleTransfer = null;
+                    // Come out of an opening's far end (Drive.outOfOpening): it goes on at the speed it went in, flying
+                    // if it flew. Taken for one an event put here, a Shuttle arrived level, its throttle shut, and sank.
+                    const opening = this._rrOpeningOut;
+                    this._rrOpeningOut = null;
                     const event = ReactorVehicles.bind();
                     if (!event) return result;
                     this._rrMount = null; this._rrDrive = d;
@@ -2415,8 +2490,9 @@
                     // Put here by an event (Transfer Player): a craft in free flight arrives facing as the transfer
                     // says, level, its throttle closed. One ridden or flown over a border, or up or down into the
                     // map over or under, flies on as it was: its nose, its speed and its throttle are kept.
-                    if (!ride && flown !== flown && level !== level) placeFlight(d);
+                    if (!ride && !opening && flown !== flown && level !== level) placeFlight(d);
                     if (ride) { d.v = ride.v; d.steer = ride.steer; }
+                    if (opening) { d.v = opening.v; if (Number.isFinite(opening.thr)) d.thr = opening.thr; if (opening.air) { d.alt = opening.alt; d.air = 1; d.fh = d.alt - d.gm; } }
                     // Through an opening to the map under or over (`leaveByLevel`): still in the air, at the height it had
                     // in this map's measure and falling as it was. It lands on this map's floor by the drive's own rules.
                     if (ride && ride.fall) { d.alt = ride.fall.alt; d.air = 1; d.vz = ride.fall.vz; d.peak = ride.fall.peak; }
@@ -2428,7 +2504,7 @@
                     if (d.fly > 0 && crossedLevel) { d.alt += crossedLevel === "above" ? Drive.FLY.levelPast : -Drive.FLY.levelPast; d.fh = d.alt - d.gm; }
                     arrived(this, d);
                     ReactorVehicles.refresh();
-                    if (!ride && !(flown > 0.02) && level !== level && (ReactorVehicles.scenery(event) || !fitsAt(event, this, this._x, this._y, d.yaw))) standDown(this);
+                    if (!ride && !opening && !(flown > 0.02) && level !== level && (ReactorVehicles.scenery(event) || !fitsAt(event, this, this._x, this._y, d.yaw))) standDown(this);
                     else ReactorVehicles.bind();
                     return result;
                 }

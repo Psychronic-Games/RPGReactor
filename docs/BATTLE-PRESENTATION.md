@@ -13,6 +13,25 @@ Both are optional. A troop without a room uses its battleback as usual, and a ba
 
 To go back to a flat battle, set **Battle Scene** to **Battleback**.
 
+## A battle where it begins
+
+To fight a troop on the map the player is on instead of a separate arena, choose **The map the battle starts on** in place of a map. When the battle starts:
+
+- The party stands in a line where the player stands, facing the way the player faces. The enemies stand ahead of them, further off and wider apart when they are large (a tank).
+- Each battler stands on the ground under it, and the camera looks at the fight from behind the party, raised over any hill in the way.
+- The map's events stay where they are at that moment. The event that started the battle, and any erased event, are not shown.
+
+Below the choice, the Troops screen lists every place the troop is fought: each map event with a **Battle Processing** for it, and each map whose random encounters include it. Click a place to show it in the preview. Moving anyone in that place's preview gives the place a layout of its own; **Set Up Here** opens the full room setup there, with the camera. **Use Automatic** goes back to the automatic layout. A battle from a random encounter always uses the automatic layout.
+
+### Placing units in the preview
+
+In the Troops preview of any Battle Room, party slots are marked **P1**, **P2**… in blue and enemies **E1**, **E2**… in red. The picked one is yellow, with a short line showing which way it faces.
+
+- Drag a marker to move it.
+- With one picked, the arrow keys move it a tenth of a tile, and **Q** and **E** turn it 15°. Hold **Shift** for a whole tile and 45°.
+- **Position**, below the Battle Scene settings, shows the picked unit's **X**, **Y**, **Z** and **Facing** to type exactly. Choose any unit in its **Unit** list.
+- On the map the battle starts on, a unit stays on the ground as it moves. **Stand on Ground** puts it back on the ground after you have typed a Z.
+
 ## Battle party size
 
 **Database › System 1 › Starting Party › Max Battle Members** sets how many party members fight (1 to 99). The rest of the party are reserves. Battle Room setup offers that many party slots, including slots the starting party does not fill.

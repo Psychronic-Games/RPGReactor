@@ -2189,9 +2189,32 @@ Game_Character.prototype.moveRandom = function() {
     }
 };
 
+/**
+ * Whether a character's toward and away steps may go diagonally: on a 3D map, or drawn from an 8-direction sheet.
+ * RPG Maker's own steps go straight, one way and then the other, and a model turned with each step and back (owner,
+ * 2026-12-11: the Mascot "jitters back and forth instead of smoothly diagonal"). A 2D map's four-way sprites keep them.
+ */
+Game_Character.prototype.rrStepsDiagonally = function() {
+    if (typeof Reactor3D !== "undefined" && Reactor3D.isMap3D && typeof $dataMap !== "undefined" && $dataMap && Reactor3D.isMap3D($dataMap)) return true;
+    return !!this._characterName && typeof ImageManager !== "undefined" && typeof ImageManager.isEightDirCharacter === "function"
+        && ImageManager.isEightDirCharacter(this._characterName);
+};
+/**
+ * A diagonal step toward (`sign` 1) or away from (-1) the cell `sx`, `sy` off (deltaXFrom's signs), where the other
+ * is off a straight line by more than 22.5 degrees (Game_Character.DIAGONAL_SHARE). True when it was taken.
+ */
+Game_Character.prototype.rrDiagonalStep = function(sx, sy, sign) {
+    const ax = Math.abs(sx), ay = Math.abs(sy);
+    if (!ax || !ay || Math.min(ax, ay) < Math.max(ax, ay) * Game_Character.DIAGONAL_SHARE || !this.rrStepsDiagonally()) return false;
+    const horz = (sx > 0) === (sign > 0) ? 4 : 6, vert = (sy > 0) === (sign > 0) ? 8 : 2;
+    this.moveDiagonally(horz, vert);
+    return this.isMovementSucceeded();
+};
+
 Game_Character.prototype.moveTowardCharacter = function(character) {
     const sx = this.deltaXFrom(character.x);
     const sy = this.deltaYFrom(character.y);
+    if (this.rrDiagonalStep(sx, sy, 1)) return;
     if (Math.abs(sx) > Math.abs(sy)) {
         this.moveStraight(sx > 0 ? 4 : 6);
         if (!this.isMovementSucceeded() && sy !== 0) {
@@ -2208,6 +2231,7 @@ Game_Character.prototype.moveTowardCharacter = function(character) {
 Game_Character.prototype.moveAwayFromCharacter = function(character) {
     const sx = this.deltaXFrom(character.x);
     const sy = this.deltaYFrom(character.y);
+    if (this.rrDiagonalStep(sx, sy, -1)) return;
     if (Math.abs(sx) > Math.abs(sy)) {
         this.moveStraight(sx > 0 ? 6 : 4);
         if (!this.isMovementSucceeded() && sy !== 0) {
@@ -2229,6 +2253,7 @@ Game_Character.prototype.turnTowardCharacter = function(character) {
     } else if (sy !== 0) {
         this.setDirection(sy > 0 ? 8 : 2);
     }
+    this.faceDiagonallyToward(character, 1);
 };
 
 Game_Character.prototype.turnAwayFromCharacter = function(character) {
@@ -2239,6 +2264,41 @@ Game_Character.prototype.turnAwayFromCharacter = function(character) {
     } else if (sy !== 0) {
         this.setDirection(sy > 0 ? 2 : 8);
     }
+    this.faceDiagonallyToward(character, -1);
+};
+
+/**
+ * A move route's Turn to a diagonal (the editor's Turn list: 1 lower left, 3 lower right, 7 upper left, 9 upper right,
+ * saved as a guarded Script step). A character that shows diagonals (a 3D model, an 8-direction sheet) faces the
+ * diagonal itself. Its four-way direction (what a four-way sheet shows) follows a diagonal step's rule
+ * (moveDiagonally): it stays one of the diagonal's two ways if it already is one, and from the way opposite one of
+ * them turns to it. Owner, 2026-12-11: "if it's a 4D sprite but they choose a diagonal direction, it makes a choice
+ * based on the previous motion". Direction Fix holds it.
+ */
+Game_CharacterBase.prototype.reactorFace8 = function(d) {
+    const horz = { 1: 4, 7: 4, 3: 6, 9: 6 }[d], vert = { 1: 2, 3: 2, 7: 8, 9: 8 }[d];
+    if (!horz) { if ([2, 4, 6, 8].includes(d)) this.setDirection(d); return; }
+    const was = this.direction();
+    const four = was === horz || was === vert ? was : was === this.reverseDir(horz) ? horz : was === this.reverseDir(vert) ? vert : horz;
+    this.setDirection(four);
+    if (!this.isDirectionFixed() && this._reactorCanFace(d)) this._reactorDir8 = d;
+};
+
+/** How far off a straight line a character may be and still be faced straight on: tan 22.5°, the middle between two of eight ways. */
+Game_Character.DIAGONAL_SHARE = Math.tan(Math.PI / 8);
+/**
+ * Turned toward (`sign` 1) or away from (-1) a character, among eight ways where this one can show them (a 3D model,
+ * an 8-direction sheet: `_reactorCanFace`): the diagonal nearest the line between them, from where they stand now.
+ * Its four-way direction stays the one RPG Maker gives, for whatever reads it. Owner, 2026-12-11: "It could use 8
+ * directions since we already have upper left/lower right".
+ */
+Game_Character.prototype.faceDiagonallyToward = function(character, sign) {
+    if (!character || (typeof this.isDirectionFixed === "function" && this.isDirectionFixed())) return;
+    const dx = $gameMap.deltaX(character._realX, this._realX) * sign, dy = $gameMap.deltaY(character._realY, this._realY) * sign;
+    const ax = Math.abs(dx), ay = Math.abs(dy);
+    if (!(ax > 1e-6 && ay > 1e-6) || Math.min(ax, ay) < Math.max(ax, ay) * Game_Character.DIAGONAL_SHARE) return;
+    const d8 = dy > 0 ? (dx > 0 ? 3 : 1) : (dx > 0 ? 9 : 7);
+    if (this._reactorCanFace(d8)) this._reactorDir8 = d8;
 };
 
 Game_Character.prototype.turnTowardPlayer = function() {
@@ -3067,6 +3127,8 @@ Game_Player.prototype.reserveTransfer = function(mapId, x, y, d, fadeType) {
     this._newX = x;
     this._newY = y;
     this._newDirection = d;
+    // A diagonal to face on arrival (Transfer Player's `{ rrDir8 }`): set after this by the command, cleared by any other transfer.
+    this._rrNewDir8 = 0;
     this._fadeType = fadeType;
     this._borderArrival = null;
     this._levelArrival = null;
@@ -3222,6 +3284,20 @@ Game_Player.prototype.enterOpening = function(end, body) {
     return true;
 };
 
+/** A facing's step. */
+Game_Player.OPENING_STEP = { 2: [0, 1], 4: [-1, 0], 6: [1, 0], 8: [0, -1] };
+/** Out of a wall from a fall: tiles of leap a tile a frame of fall speed gives, the least speed that leaps, and the longest leap. */
+Game_Player.OPENING_FLING = { PER_SPEED: 12, LEAST: 0.12, MOST: 8 };
+/** How many tiles out of the wall `exit` throws the player (0: none), as far as the way is open. */
+Game_Player.prototype.openingFlingTiles = function(exit) {
+    const F = Game_Player.OPENING_FLING, step = Game_Player.OPENING_STEP[exit.d];
+    if (!step || !(exit.fling >= F.LEAST)) return 0;
+    let n = 0, x = exit.x, y = exit.y;
+    const most = Math.min(F.MOST, Math.max(1, Math.round(exit.fling * F.PER_SPEED)));
+    while (n < most && $gameMap.isValid(x + step[0], y + step[1]) && this.isMapPassable(x, y, exit.d)) { x += step[0]; y += step[1]; n++; }
+    return n;
+};
+
 /** The most frames a crossing into another map waits for that map's world to stand built before it goes with a fade. */
 Game_Player.OPENING_WAIT = 180;
 
@@ -3234,6 +3310,7 @@ Game_Player.prototype.arriveByOpening = function(exit) {
         exit.known = true;
     }
     this.setDirection(exit.d);
+    this.turnViewThroughOpening(exit);
     this.locate(exit.x, exit.y);
     this._reactorAlt = exit.alt;
     this._reactorVz = exit.vz;
@@ -3252,7 +3329,49 @@ Game_Player.prototype.arriveByOpening = function(exit) {
     const O = Reactor3D.Openings, out = O.here($dataMap).find(end => end.side === exit.side && O.covers(end, exit.x, exit.y));
     if (out && O.flare) O.flare(out.id);
     if (exit.animation > 0 && typeof $dataAnimations !== "undefined" && $dataAnimations[exit.animation] && typeof $gameTemp !== "undefined") $gameTemp.requestAnimation([this], exit.animation);
-    if (exit.walk) Game_Character.prototype.moveStraight.call(this, exit.d);
+    // (A ridden vehicle drives out on its own speed: Reactor3D Drive.throughOpening.) Come from another map, it is put
+    // clear of the wall here, as one crossing on the same map is (Drive.outOfOpening).
+    const riding = this._rrFree && this._vehicleType === "reactor";
+    const drive = typeof ReactorVehicles !== "undefined" && ReactorVehicles.Drive;
+    if (riding && drive && typeof drive.outOfOpening === "function") drive.outOfOpening(this, Number.isFinite(this._rrOpeningSpeed) ? this._rrOpeningSpeed : this._rrDrive ? this._rrDrive.v : NaN);
+    this._rrOpeningSpeed = undefined;
+    // Fallen in through a floor (or up through a ceiling) and out of a wall: thrown out of it as fast as it fell,
+    // a leap of up to FLING_MOST tiles, cut short by what stands in the way. Walked in, it steps out.
+    const fling = riding ? 0 : this.openingFlingTiles(exit);
+    if (fling > 0) this.jump(Game_Player.OPENING_STEP[exit.d][0] * fling, Game_Player.OPENING_STEP[exit.d][1] * fling);
+    else if (exit.walk && !riding) Game_Character.prototype.moveStraight.call(this, exit.d);
+};
+
+/**
+ * The view turns with the way through an opening where it turns with the player (third and first person): by the
+ * turn between the two walls, or to face out of the wall come out of. In by a north wall and out of a west one, the
+ * view kept looking north and forward walked along the wall (owner, 2026-12-11). Views fixed on the map (the 2D map,
+ * the HD-2D, top-down and isometric cameras) stay: there only the character's facing turns. A vehicle ridden turns too.
+ */
+Game_Player.prototype.turnViewThroughOpening = function(exit) {
+    const camera = typeof Reactor3D !== "undefined" ? Reactor3D.Camera : null, look = camera && camera.look;
+    const turn = Number(exit.turn) || 0;
+    if (look && camera.currentState) {
+        const mode = camera.currentState().mode;
+        if (mode === "thirdPerson" || mode === "firstPerson") {
+            if (turn) look.yaw = ((look.yaw + turn) % 360 + 360) % 360;
+            else if (exit.faceOut && Reactor3D.Openings.YAW[exit.d] !== undefined) look.yaw = Reactor3D.Openings.YAW[exit.d];
+        }
+    }
+    // The vehicle ridden: its heading turns with the way out (Drive keeps it in radians, north 0, turning east).
+    const drive = this._rrDrive;
+    if (drive && Number.isFinite(drive.yaw)) {
+        const was = drive.yaw;
+        if (turn) drive.yaw += turn * Math.PI / 180;
+        else if (exit.faceOut && Reactor3D.Openings.YAW[exit.d] !== undefined) drive.yaw = Reactor3D.Openings.YAW[exit.d] * Math.PI / 180;
+        // A craft that flies steers by its axes (forward and up, north being -z): they turn about the vertical by as much.
+        const a = drive.yaw - was;
+        if (a && Number.isFinite(drive.fx) && Number.isFinite(drive.fz)) {
+            const c = Math.cos(a), s = Math.sin(a);
+            const fx = drive.fx, fz = drive.fz; drive.fx = fx * c - fz * s; drive.fz = fx * s + fz * c;
+            if (Number.isFinite(drive.ux) && Number.isFinite(drive.uz)) { const ux = drive.ux, uz = drive.uz; drive.ux = ux * c - uz * s; drive.uz = ux * s + uz * c; }
+        }
+    }
 };
 
 /** The wall opening on side `d` of the player's tile at its height, gone into: true when it was. */
@@ -3323,42 +3442,115 @@ Game_Player.prototype.updateOpeningGun = function() {
  * h, color? }`, or null. As wide as the gun says (`width`, centred on the tile met, held to the map), as tall in a wall
  * (`height`); a floor's as long as it is wide. Its glow is the gun's for that end (`colorA`, `colorB`).
  */
-Game_Player.prototype.openingGunTarget = function(floor, key) {
-    const O = Reactor3D.Openings, G = Game_Player.OPENING_GUN, spec = this.openingGunSpec() || {}, range = Number(spec.range) > 0 ? Math.min(99, Math.round(spec.range)) : G.RANGE, d4 = [2, 4, 6, 8].includes(this.direction()) ? this.direction() : 2;
+// Where a shot of the gun opens an end. `mode`:
+// - "aim" (F, G): where the player looks. In third and first person the shot follows the camera's own line of sight
+//   (the middle of the screen) from where it passes the player: the floor it comes down on, the wall or the rise of
+//   more than CLIFF it meets, or the room's ceiling it reaches; in the views fixed on the map, straight ahead to the
+//   first wall. (Until 2026-12-11 a floor took Shift; owner: "it should work seamlessly whether I fire it at the
+//   wall, or the floor".)
+// - "front" (Shift+F, Shift+G): an end standing upright at the front edge of the player's own tile, facing them,
+//   wall or none ("if you're in the center of a room and want the portal to appear right in front of you").
+Game_Player.prototype.openingGunTarget = function(mode, key) {
+    const O = Reactor3D.Openings, G = Game_Player.OPENING_GUN, spec = this.openingGunSpec() || {}, range = Number(spec.range) > 0 ? Math.min(99, Math.round(spec.range)) : G.RANGE;
     const wide = Number(spec.width) >= 1 ? Math.min(O.WIDEST, Math.round(spec.width)) : 1, tall = Number(spec.height) >= 1 ? Math.min(40, Math.round(spec.height * 100) / 100) : O.WALL_TALL;
     const color = typeof spec[key === "b" ? "colorB" : "colorA"] === "string" && /^#[0-9a-f]{6}$/i.test(spec[key === "b" ? "colorB" : "colorA"]) ? spec[key === "b" ? "colorB" : "colorA"] : null;
     // From the tile met, back by half the width, and no further than the map lets it run.
     const from = (at, size) => Math.max(0, Math.min(size - wide, at - Math.floor((wide - 1) / 2)));
     const end = made => (color ? Object.assign(made, { color }) : made);
-    const step = { 2: [0, 1], 4: [-1, 0], 6: [1, 0], 8: [0, -1] }[d4], side = { 8: "north", 6: "east", 2: "south", 4: "west" }[d4];
-    const map = $gameMap.mapId(), ground = (x, y) => O.zOf($dataMap, { x, y, side: "floor" });
-    if (floor) {
-        const x = this.x + step[0], y = this.y + step[1];
-        if (!$gameMap.isValid(x, y)) return null;
-        return end({ map, x: from(x, $gameMap.width()), y: from(y, $gameMap.height()), z: Math.round(ground(x, y) * 100) / 100, side: "floor", w: wide, h: wide });
+    const map = $gameMap.mapId(), ground = (x, y) => O.zOf($dataMap, { x, y, side: "floor" }), round = v => Math.round(v * 100) / 100;
+    const camera = typeof Reactor3D !== "undefined" ? Reactor3D.Camera : null, mode3 = camera && camera.currentState ? camera.currentState().mode : "";
+    const relative = mode3 === "thirdPerson" || mode3 === "firstPerson";
+    // The way the player faces: in third and first person the look's, else the character's.
+    const d4 = relative && camera.look ? [8, 6, 2, 4][Math.round((((camera.look.yaw % 360) + 360) % 360) / 90) % 4] : ([2, 4, 6, 8].includes(this.direction()) ? this.direction() : 2);
+    const SIDE = { 8: "north", 6: "east", 2: "south", 4: "west" }, STEP = { 2: [0, 1], 4: [-1, 0], 6: [1, 0], 8: [0, -1] };
+    const wall = (x, y, side, z) => {
+        const across = side === "north" || side === "south";
+        return end({ map, x: across ? from(x, $gameMap.width()) : x, y: across ? y : from(y, $gameMap.height()), z: round(z), side, w: wide, h: tall });
+    };
+    // A floor's or a ceiling's end on the tile met, round it; one that would take in the player's own tile goes on along the way
+    // they look till it does not (opened under them, the player fell in at once), unless that tile is the one met.
+    const flat = (x, y, side, z) => {
+        let ex = from(x, $gameMap.width()), ey = from(y, $gameMap.height());
+        const under = (ax, ay) => this.x >= ax && this.x < ax + wide && this.y >= ay && this.y < ay + wide;
+        if (!(x === this.x && y === this.y)) {
+            const sx = Math.sign(x - this.x), sy = Math.sign(y - this.y);
+            for (let i = 0; i < wide && under(ex, ey); i++) { ex = Math.max(0, Math.min($gameMap.width() - wide, ex + sx)); ey = Math.max(0, Math.min($gameMap.height() - wide, ey + sy)); }
+        }
+        return end({ map, x: ex, y: ey, z: round(z), side, w: wide, h: wide });
+    };
+    if (mode === "front") {
+        if (relative) this.setDirection(d4);
+        return wall(this.x, this.y, SIDE[d4], ground(this.x, this.y));
     }
+    const sight = relative ? this.openingGunSight() : null;
+    if (sight) return this.openingGunRay(sight, range, { wall, flat, ground });
+    // A view fixed on the map: straight ahead to the first wall, or rise of more than CLIFF.
+    const step = STEP[d4], side = SIDE[d4];
     let x = this.x, y = this.y;
     for (let i = 0; i < range; i++) {
         const nx = x + step[0], ny = y + step[1], here = ground(x, y);
         const blocked = !$gameMap.isValid(nx, ny) || !this.isMapPassable(x, y, d4) || ground(nx, ny) - here > G.CLIFF;
-        if (blocked) {
-            const across = side === "north" || side === "south";
-            return end({ map, x: across ? from(x, $gameMap.width()) : x, y: across ? y : from(y, $gameMap.height()), z: Math.round(here * 100) / 100, side, w: wide, h: tall });
-        }
+        if (blocked) return wall(x, y, side, here);
         x = nx; y = ny;
+    }
+    return null;
+};
+
+/** The camera's line of sight from where it passes the player: `{ ox, oy, oz, dx, dy, dz }` in tiles (x east, y up, z south), or null. */
+Game_Player.prototype.openingGunSight = function() {
+    const view = typeof Reactor3D !== "undefined" && Reactor3D._viewport ? Reactor3D._viewport : null, cam = view && (view._camera || (view.camera && view.camera()));
+    if (!cam || typeof THREE === "undefined") return null;
+    cam.updateMatrixWorld();
+    const o = new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld), d = new THREE.Vector3();
+    cam.getWorldDirection(d);
+    // From the point of the line nearest the player's chest: what stands between the camera and the player is not shot.
+    const alt = Number.isFinite(this._reactorAlt) ? this._reactorAlt : (Number(this._reactorGround) || 0);
+    const chest = new THREE.Vector3(this._realX + 0.5, alt + 1.5, this._realY + 0.5);
+    const t = Math.max(0, chest.clone().sub(o).dot(d));
+    o.addScaledVector(d, t);
+    return { ox: o.x, oy: o.y, oz: o.z, dx: d.x, dy: d.y, dz: d.z };
+};
+
+/** Along a line of sight, the first floor, wall (or rise of more than CLIFF) or ceiling it meets, as an end; null within `range` tiles. */
+Game_Player.prototype.openingGunRay = function(sight, range, make) {
+    const O = Reactor3D.Openings, G = Game_Player.OPENING_GUN, STEP = 0.08;
+    const room = Reactor3D.roomFor ? Reactor3D.roomFor($dataMap) : null, ceiling = room && room.ceiling && Reactor3D.levelTop ? Reactor3D.levelTop($dataMap) : Infinity;
+    let px = Math.floor(sight.ox), pz = Math.floor(sight.oz);
+    if (!$gameMap.isValid(px, pz)) return null;
+    let under = make.ground(px, pz);
+    for (let t = 0; t <= range; t += STEP) {
+        const x = sight.ox + sight.dx * t, y = sight.oy + sight.dy * t, z = sight.oz + sight.dz * t;
+        const tx = Math.floor(x), tz = Math.floor(z);
+        if (tx !== px || tz !== pz) {
+            // Into the next tile: a wall of the tile it leaves, where that way is closed or the ground rises past a step
+            // over the line. (Aslant, the side it crossed first: the one its line reaches sooner.)
+            const sx = tx - px, sz = tz - pz;
+            const across = sx !== 0 && (sz === 0 || Math.abs((px + (sx > 0 ? 1 : 0) - sight.ox) / (sight.dx || 1e-9)) <= Math.abs((pz + (sz > 0 ? 1 : 0) - sight.oz) / (sight.dz || 1e-9)));
+            const d = across ? (sx > 0 ? 6 : 4) : (sz > 0 ? 2 : 8), side = { 8: "north", 6: "east", 2: "south", 4: "west" }[d];
+            const nx = px + (across ? Math.sign(sx) : 0), nz = pz + (across ? 0 : Math.sign(sz));
+            if (!$gameMap.isValid(nx, nz)) return make.wall(px, pz, side, under);
+            const next = make.ground(nx, nz);
+            if (!this.isMapPassable(px, pz, d) || (next - under > G.CLIFF && y < next)) return make.wall(px, pz, side, under);
+            px = nx; pz = nz; under = next;
+            if (tx !== px || tz !== pz) { t -= STEP; continue; }   // crossed a corner: the other edge, the same point again
+        }
+        if (y <= under + 0.02) return make.flat(px, pz, "floor", under);
+        if (y >= ceiling - 0.02) return make.flat(px, pz, "ceiling", ceiling);
     }
     return null;
 };
 
 Game_Player.prototype.fireOpeningGun = function(key) {
     const O = Reactor3D.Openings, sounds = this.openingGunSpec();
-    const floor = typeof Input !== "undefined" && Input.isPressed("shift");
-    const end = this.openingGunTarget(floor, key);
+    const front = typeof Input !== "undefined" && Input.isPressed("shift");
+    const end = this.openingGunTarget(front ? "front" : "aim", key);
     if (!end) { if (typeof SoundManager !== "undefined") SoundManager.playBuzzer(); return false; }
     const ends = Object.assign({ a: null, b: null }, O.gunEnds());
     // Both ends in one place lead nowhere: the other one moves off it.
     const other = ends[key === "a" ? "b" : "a"];
     if (other && other.map === end.map && other.x === end.x && other.y === end.y && other.side === end.side) ends[key === "a" ? "b" : "a"] = null;
+    // The end wears the gun's portal animation (kept with the end: it stays as made when the gun is put away).
+    if (sounds && Number(sounds.portalAnimation) > 0) end.portalAnimation = Math.round(Number(sounds.portalAnimation));
     ends[key] = end;
     $gameSystem._rrGunOpenings = ends;
     O.version++;
@@ -3442,6 +3634,7 @@ Game_Player.prototype.fadeType = function() {
 Game_Player.prototype.performTransfer = function() {
     if (this.isTransferring()) {
         this.setDirection(this._newDirection);
+        if (this._rrNewDir8) { this.reactorFace8(this._rrNewDir8); this._rrNewDir8 = 0; }
         const border = typeof Reactor3D !== "undefined" && Reactor3D.neighborArrival ? this._borderArrival : null;
         this._borderArrival = null;
         // From the map over or under: the same tile, held to this map's size (its data is loaded).
@@ -3724,11 +3917,12 @@ Game_Player.prototype.update = function(sceneActive) {
     // Fallen or climbed out of this map into the one under or over it. Also while the screen fades in after a
     // crossing with a fade: the fall goes on under the fade, and held back until it ended the next crossing came
     // 13 tiles late, later each time, until a fall without end through two maps ended on the ground (owner, 2026-12-07).
-    if (sceneActive || this.crossesWhileFading()) this.leaveByLevel();
     // Fallen into a custom opening in the floor, or jumped into one in the ceiling; and the Stargate Gun fired.
-    // (A crossing into a map still being built waits at its opening, asked again each frame.)
+    // (A crossing into a map still being built waits at its opening, asked again each frame.) Asked before the map
+    // under or over: a fall into a floor end of a room with a map under it went to that map instead (2026-12-11).
     if ((sceneActive || this.crossesWhileFading()) && this._openingPending && !this.isTransferring()) this.enterOpening(this._openingPending.end, this._openingPending.body);
     else if (sceneActive || this.crossesWhileFading()) this.goThroughOpening();
+    if ((sceneActive || this.crossesWhileFading()) && !this.isTransferring() && !this._openingPending) this.leaveByLevel();
     if (sceneActive) this.updateOpeningGun();
     this.updateScroll(lastScrolledX, lastScrolledY);
     this.updateVehicle();
@@ -3856,8 +4050,31 @@ Game_Player.prototype.triggerButtonAction = function() {
         if ($gameMap.setupStartingEvent()) {
             return true;
         }
+        if (this.startEventInRange()) {
+            return true;
+        }
     }
     return false;
+};
+
+/** Facing within this of the way to an Action Button event with a range, its cosine (60 degrees either side). */
+Game_Player.RANGE_FACING = 0.5;
+/** The button pressed: the nearest Action Button event with a range (`page.rrTouchRange`) within it, in front. */
+Game_Player.prototype.startEventInRange = function() {
+    if (!this.canStartLocalEvents() || $gameMap.isEventRunning()) return false;
+    const d = this.direction(), fx = d === 6 ? 1 : d === 4 ? -1 : 0, fy = d === 2 ? 1 : d === 8 ? -1 : 0;
+    let best = null, least = Infinity;
+    for (const event of $gameMap.events()) {
+        if (!event || event._erased || event._trigger !== 0 || !(event._rrTouchRange > 0)) continue;
+        const dx = $gameMap.deltaX(event._realX, this._realX), dy = $gameMap.deltaY(event._realY, this._realY), away = Math.hypot(dx, dy);
+        // (Up or down counts too on a 3D map.)
+        if (event.playerDistance() > event._rrTouchRange + 1e-3) continue;
+        if (away > 1e-3 && (dx * fx + dy * fy) / away < Game_Player.RANGE_FACING) continue;
+        if (away < least) { least = away; best = event; }
+    }
+    if (!best) return false;
+    best.start();
+    return $gameMap.setupStartingEvent();
 };
 
 Game_Player.prototype.triggerTouchAction = function() {
@@ -4877,6 +5094,10 @@ Game_Event.prototype.setupPageSettings = function() {
     this.reactorSetupPageImage(page);
     this._moveType = page.moveType;
     this._trigger = page.trigger;
+    // A page saved with the Proximity trigger (5) of runtime 20261211.6 is Player Touch with that range.
+    if (this._trigger === 5) this._trigger = 1;
+    // Action Button, Player Touch and Event Touch reach as far as the page's range (Game_Event.touchRangeOf).
+    this._rrTouchRange = this._trigger <= 2 ? Game_Event.touchRangeOf(page) : 0;
     if (this._trigger === 4) {
         this._interpreter = new Game_Interpreter();
     } else {
@@ -4895,7 +5116,7 @@ Game_Event.prototype.resetPattern = function() {
 Game_Event.prototype.checkEventTriggerTouch = function(x, y) {
     if (!$gameMap.isEventRunning()) {
         // An event touches with its whole body: the step it was refused would have put a tile of it on the player.
-        if (this._trigger === 2 && (typeof Reactor3D !== "undefined" && Reactor3D.bodyTouchesPlayer
+        if (this._trigger === 2 && !(this._rrTouchRange > 0) && (typeof Reactor3D !== "undefined" && Reactor3D.bodyTouchesPlayer
             ? Reactor3D.bodyTouchesPlayer(this, x, y) : $gamePlayer.pos(x, y))) {
             if (!this.isJumping() && this.isNormalPriority()) {
                 this.start();
@@ -4907,7 +5128,70 @@ Game_Event.prototype.checkEventTriggerTouch = function(x, y) {
 Game_Event.prototype.checkEventTriggerAuto = function() {
     if (this._trigger === 3) {
         this.start();
+    } else if ((this._trigger === 1 || this._trigger === 2) && this._rrTouchRange > 0) {
+        this.checkEventTriggerInRange();
     }
+};
+
+/**
+ * A page's range (`page.rrTouchRange`, tiles, 0 to 99): how far Action Button, Player Touch and Event Touch reach,
+ * straight across from the event's middle to the player's. 0 (unset) is RPG Maker's own: a touch, or the button facing
+ * the event beside it. With a range, Player Touch and Event Touch start when the two come within it, once, and again
+ * only after they have been out of it (`_rrNear`, kept over a change of page: a page that turns a self switch on and
+ * so shows another such page does not start it at once); one that comes near while another event runs starts when that
+ * one is done, if still near. Action Button starts at the press, within the range and in front of the player
+ * (Game_Player.startEventInRange). Owner, 2026-12-11: "Maybe we don't need proximity at all, maybe we just have number
+ * of tiles for player touch, event touch and action button."
+ */
+Game_Event.TOUCH_RANGE_MOST = 99;
+Game_Event.touchRangeOf = function(page) {
+    // (A page of the Proximity trigger kept its tiles in `rrProximity`, 3 unset.)
+    const raw = page && page.trigger === 5 ? (page.rrProximity === undefined ? 3 : page.rrProximity) : page && page.rrTouchRange;
+    const n = Number(raw);
+    return Number.isFinite(n) && n > 0 ? Math.min(Game_Event.TOUCH_RANGE_MOST, n) : 0;
+};
+/**
+ * How high a character stands, in tiles, on a 3D map: its height in the air, else its ground, and its own lift (an
+ * event's Z). NaN on a flat map, where a range is counted across the ground alone.
+ */
+Game_Event.heightOf = function(character) {
+    const R = typeof Reactor3D !== "undefined" ? Reactor3D : null;
+    if (!character || !R || typeof R.isMap3D !== "function" || typeof $dataMap === "undefined" || !R.isMap3D($dataMap)) return NaN;
+    const lift = Number(character._reactorLift) || 0;
+    if (Number.isFinite(character._reactorAlt)) return character._reactorAlt + lift;
+    const ground = Number.isFinite(character._reactorGround) ? character._reactorGround
+        : typeof R.characterGround === "function" ? R.characterGround($dataMap, character) : 0;
+    return (Number(ground) || 0) + lift;
+};
+/** Tiles between the player and the event, straight across, and up or down too on a 3D map (owner: "5 tiles z-wise in 3d as well"). */
+Game_Event.prototype.playerDistance = function() {
+    const player = $gamePlayer;
+    const flat = Math.hypot($gameMap.deltaX(player._realX, this._realX), $gameMap.deltaY(player._realY, this._realY));
+    const up = Game_Event.heightOf(player) - Game_Event.heightOf(this);
+    return Number.isFinite(up) ? Math.hypot(flat, up) : flat;
+};
+Game_Event.prototype.checkEventTriggerInRange = function() {
+    const player = typeof $gamePlayer !== "undefined" ? $gamePlayer : null;
+    if (!player || this._erased) return;
+    // (A hair over the range: a player at exactly 3 tiles, standing still, is within 3.)
+    const near = this.playerDistance() <= this._rrTouchRange + 1e-3;
+    if (!near) { this._rrNear = false; return; }
+    if (this._rrNear || this._starting || $gameMap.isEventRunning() || player.isTransferring()) return;
+    this._rrNear = true;
+    this.start();
+};
+// A touch page with a range is started by its range alone: stepped onto or bumped as well, it ran twice. (Only the
+// player's own step and bump checks pass it by: `start` asks the same question to turn the event to the player.)
+let steppingOnEvents = false;
+const _Game_Event_isTriggerIn_range = Game_Event.prototype.isTriggerIn;
+Game_Event.prototype.isTriggerIn = function(triggers) {
+    if (steppingOnEvents && this._rrTouchRange > 0 && (this._trigger === 1 || this._trigger === 2)) return false;
+    return _Game_Event_isTriggerIn_range.call(this, triggers);
+};
+const _Game_Player_startMapEvent_range = Game_Player.prototype.startMapEvent;
+Game_Player.prototype.startMapEvent = function() {
+    steppingOnEvents = true;
+    try { return _Game_Player_startMapEvent_range.apply(this, arguments); } finally { steppingOnEvents = false; }
 };
 
 Game_Event.prototype.update = function() {

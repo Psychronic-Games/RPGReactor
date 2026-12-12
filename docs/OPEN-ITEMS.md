@@ -9,6 +9,7 @@ The working list for 0.99.8.4. [STATUS.md](STATUS.md#open-work) holds the standi
 3. **The live demo** (demo.rpgreactor.org) runs runtime 20261115.12. Deploy a current Demo before pointing anyone at it, and clear the test leftovers there (sleepers, chat, characters); keep the `E2E…` accounts (was 14).
 4. **The 0.99.8.3 itch devlog** is drafted (`docs/posts/itch-devlog-0.99.8.3.md`), waiting for the owner's yes.
 5. **Two itch.io reports (2026-12-09),** replies drafted for the owner to post: 121542650's invisible event text (fixed: a 0.99.0 blank project's flat window skin is replaced on open; why their new project says 0.99.0 is unknown, ask for Help › About) and Opti_Prime's missing floors and walls (Cyclone Tile Priority, fixed in 20261210.3; their roof clipping is B5).
+6. **A Voice tag in Steamworks › Workshop › Tags** before anyone shares a Voiceover Studio voice (owner, 2026-12-11).
 
 ## B. Bugs to fix
 
@@ -20,6 +21,7 @@ The working list for 0.99.8.4. [STATUS.md](STATUS.md#open-work) holds the standi
 6. **Flat lighting at darkness 0:** on a 2D map the lights add a glow over black and never show the floor under them; the lit look needs the lights in the multiply layer (found 2026-12-09, not changed).
 7. **A placed model on MZ Map Set's Bar** (2D map) was not drawn in the 2026-12-09 probe, with or without Hendrix; may be the probe's own prop record, not checked.
 8. **Grazing roof contact** where a tilted verge board lies on a gable ramp (mostly the two-storey house at North Haven (21, 86)) and a chapel column (was 10).
+9. **Two tests fail since 304b17d1** (2026-12-10, the Iris Xe batch; the same on a clean copy of that commit): `frame-waste.test.cjs` ("a sheet is watched as it is laid, and the mirrors pass by one out of sight": the mirror code it reads changed) and `border-crossing-frame.test.cjs` ("a program changed while out of sight waits for its compile…": `ShaderWarmup.hide` no longer holds it back). Decide whether the code or the test is right.
 
 ## C. Built, waiting for the owner to see it
 
@@ -34,16 +36,20 @@ Each was checked by tests or on the hidden display only. None blocks anything; l
 7. **Battles and the camera:** how the Cinematic Cuts camera and slow motion feel (was 23); whether the party still looks choppy turning near the Reactor room's ladder, and the flickering shadow on the party's backs when riding (was 24 (k), (n)).
 8. **Talking animals** in the real Builder or a game (was 4); faces' expressions on the new head: smile crease, teeth, tears (was 3, face session).
 9. **Physical refresh:** a 180 Hz town walk, a vehicle ride and a sustained low-end check by eye (was 7).
+10. **2026-12-11, runtime 20261211.14 and the editor:** the portal view and its Effekseer effect, vehicles and momentum through openings (the Shuttle to another map); vehicle crews in Classic and Tactical battles (Seats, Dismount, Mount, Drive, the vehicle boxes, the motorcycle cannons); trigger ranges in tiles with height on 3D maps; 8-direction turning and diagonal steps (the Mascot on map 8); a troop fought on the map the battle starts on, with the party and enemies placed per place in Troops, which now draws the whole forest map; the neighbouring-map band in the 3D editor; the Forge closing more than once.
+11. **Forge › Voiceover Studio (2026-12-11):** listen to the voices: the changer was measured on a synthetic voice only, never heard. Recording was tried with the browser's fake microphone only; try a real one, on Windows too. Text to speech downloads its 92 MB model on first use.
 
 ## D. Unfinished features
 
-1. **Maps above and below and custom openings** (was 24, 32): the other level's models, events and lights; no view into the other side through an opening; an opening removed from a map leaves its other end; followers gathered, not walked through; riding through an opening not tried; a ladder's last stretch into a dark ceiling seen from below; the camera cuts at the change of map; the opening's lining takes only the room's walls or ceiling; a dragged line of stairs is a step a cell.
+1. **Maps above and below and custom openings** (was 24, 32): the other level's models, events and lights; an opening removed from a map leaves its other end; followers gathered, not walked through; a ladder's last stretch into a dark ceiling seen from below; the camera cuts at the change of map; the opening's lining takes only the room's walls or ceiling; a dragged line of stairs is a step a cell.
 2. **Held-weapon poses** play unaimed on a skeleton read without fingers (pistol, rifle, sword, bow, cast, tread) (was 24 (f)).
 3. **Clothing limits:** a fast kick can poke through for a moment; capes and clothing hung from the shoulders get no chains; flat plates with an open edge are left open by Fill holes (was 30).
 4. **Clothes on extreme bodies:** plate armor holds to about 300% weight, cloth breaks up at 600% (was 21).
 5. **Imported wearable art:** Carol, Jolt, Max and Vay have rough source panel cuts that need asset work (was 11).
 6. **Demo models:** regenerate the Builder-made GLBs and sprite sheets before judging them or a release (was 5). Chibi style quality pass, later (was 6).
 7. **Online worlds:** player-built structures are next; two real PCs over the internet, a real shared host, real microphones and crowds of custom models are untested (was 14).
+8. **Voiceover Studio:** text to speech is English only (Kokoro's 28 voices); Piper would add other languages. It runs on one thread (7.9 s of speech took 9.8 s). The Character and Prop sprite sheets have no Export To Folder yet.
+9. **Classic vehicle crews:** riders inside a large vehicle cannot use close-up attacks; Tactical lets them (offered 2026-12-11, no answer).
 
 ## E. Performance, measured and not done
 

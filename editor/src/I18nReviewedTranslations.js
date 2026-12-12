@@ -15797,6 +15797,8 @@ Object.assign(globalThis.RR_REVIEWED_TRANSLATIONS.keyed['zh-Hans'], {
   "theme.creamsicle.description": "暖奶油色上的橘子橙色",
   "theme.royalty.name": "皇家紫",
   "theme.royalty.description": "皇家紫主色搭配金色镶边",
+  "theme.wasteland.name": "废土",
+  "theme.wasteland.description": "绿色磷光终端，琥珀色警示",
   "forge.characterGenerator.description": "从分层部件构建角色精灵表。",
   "forge.animationGenerator.description": "烘焙程序化动画精灵表（几何、粒子等）。",
   "forge.soundEffectGenerator.description": "程序化音效合成器——sfxr 风格原型 + Web Audio。",

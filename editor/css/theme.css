@@ -234,31 +234,31 @@
      *   than buttons and selection fills so the interactive states stand out.
      * --------------------------------------------------------------------- */
     --color-bg-deep:              #ffffff;        /* extreme: paper white */
-    --color-bg-base:              #fff6ca;
-    --color-bg-panel:             #ffeb89;
+    --color-bg-base:              #f3f0e7;
+    --color-bg-panel:             #f8f6ee;
     --color-bg-surface:           #ffffff;        /* pure white (content area / modal body) */
-    --color-bg-menubar:           #ffffff;
-    --color-bg-toolbar:           #ffe078;
+    --color-bg-menubar:           #fbfaf5;
+    --color-bg-toolbar:           #f2eee2;
     --color-bg-input:             #ffffff;
-    --color-bg-input-alt:         #fff6ca;
-    --color-bg-button:            #ffda3d;
-    --color-bg-button-hover:      #ffd020;
-    --color-bg-button-active:     #f4bd16;
+    --color-bg-input-alt:         #f8f6ef;
+    --color-bg-button:            #ece8db;
+    --color-bg-button-hover:      #e4decb;
+    --color-bg-button-active:     #ddd4ba;
     --color-bg-list-item:         #ffffff;
-    --color-bg-list-item-alt:     #f2f4f7;
-    --color-bg-hover:             #ffea8a;
-    --color-bg-selected:          #ffdc38;
+    --color-bg-list-item-alt:     #faf8f3;
+    --color-bg-hover:             #f8eed2;
+    --color-bg-selected:          #f3db96;
 
     /* ---------- Borders / dividers (neutral grays) ----------------------- */
-    --color-border:               #87919f;
-    --color-border-input:         #765400;
-    --color-border-subtle:        #87919f;
+    --color-border:               #cdc9be;
+    --color-border-input:         #aea796;
+    --color-border-subtle:        #dfdcd4;
 
     /* ---------- Text (dark on light) ------------------------------------- */
     --color-text:                 #202633;
     --color-text-strong:          #101722;
-    --color-text-muted:           #353c47;
-    --color-text-dim:             #424956;
+    --color-text-muted:           #5b5545;
+    --color-text-dim:             #746e60;
     /* --color-text-link inherits the same var() expression — resolves to
        the light-theme --color-accent-bright (#b8860b) automatically. */
 
@@ -293,13 +293,15 @@
 :root[data-theme="creamsicle-light"] select,
 :root[data-theme="creamsicle-light"] input,
 :root[data-theme="royalty-light"] select,
-:root[data-theme="royalty-light"] input {
+:root[data-theme="wasteland-light"] select,
+:root[data-theme="royalty-light"] input,
+:root[data-theme="wasteland-light"] input {
     color-scheme: light;
 }
 
 /* Tokens every light palette shares: colors drawn as text or lines on white and pastel surfaces,
  * the same hues as the dark theme's, deep enough to read, and the placeholder gray. */
-:root:is([data-theme="light"], [data-theme="bubblegum-light"], [data-theme="ocean-light"], [data-theme="cascadia-light"], [data-theme="underworld-light"], [data-theme="creamsicle-light"], [data-theme="royalty-light"]) {
+:root:is([data-theme="light"], [data-theme="bubblegum-light"], [data-theme="ocean-light"], [data-theme="cascadia-light"], [data-theme="underworld-light"], [data-theme="creamsicle-light"], [data-theme="royalty-light"], [data-theme="wasteland-light"]) {
     --color-param-0:              #c8143f;
     --color-param-1:              #0a6f9c;
     --color-param-2:              #a8500a;
@@ -515,6 +517,26 @@
     --color-accent-deep:          #5b2c70;
     --color-text-link:            var(--color-accent-bright);
 }
+:root[data-theme="wasteland-light"] .rr-dark-surface {
+    --color-accent:               #1aff7a;
+    --color-accent-bright:        #66ffa6;
+    --color-accent-hover:         #4dff94;
+    --color-accent-shadow:        #02180a;
+    --color-accent-on:            #021006;
+    --color-accent-hover-on:      #021006;
+    --color-accent-tint-10:       rgba(26, 255, 122, 0.10);
+    --color-accent-tint-15:       rgba(26, 255, 122, 0.15);
+    --color-accent-tint-25:       rgba(26, 255, 122, 0.25);
+    --color-accent-tint-30:       rgba(26, 255, 122, 0.30);
+    --color-accent-tint-35:       rgba(26, 255, 122, 0.35);
+    --color-accent-tint-40:       rgba(26, 255, 122, 0.40);
+    --color-accent-border:        rgba(26, 255, 122, 0.45);
+    --color-accent-border-mid:    rgba(26, 255, 122, 0.60);
+    --color-accent-border-strong: rgba(26, 255, 122, 0.80);
+    --color-accent-muted:         #4cba78;
+    --color-accent-deep:          #0f9e4b;
+    --color-text-link:            var(--color-accent-bright);
+}
 
 /* -----------------------------------------------------------------------------
  * BUBBLEGUM DARK — pink/cute on dark with slightly pink-tinted surfaces. Same
@@ -619,31 +641,31 @@
 
     /* ---------- Surfaces (pink-tinted white / light) --------------------- */
     --color-bg-deep:              #ffffff;
-    --color-bg-base:              #ffe5f1;
-    --color-bg-panel:             #ffbfdd;
+    --color-bg-base:              #f6edf1;
+    --color-bg-panel:             #faf4f7;
     --color-bg-surface:           #ffffff;
-    --color-bg-menubar:           #ffffff;
-    --color-bg-toolbar:           #ffbedc;
+    --color-bg-menubar:           #fdf8fa;
+    --color-bg-toolbar:           #f4ebef;
     --color-bg-input:             #ffffff;
-    --color-bg-input-alt:         #ffe5f1;
-    --color-bg-button:            #ff9dcb;
-    --color-bg-button-hover:      #ff86be;
-    --color-bg-button-active:     #ff7bb7;
+    --color-bg-input-alt:         #faf4f6;
+    --color-bg-button:            #f0e4e9;
+    --color-bg-button-hover:      #e9d9e0;
+    --color-bg-button-active:     #e3cdd7;
     --color-bg-list-item:         #ffffff;
-    --color-bg-list-item-alt:     #f2f4f7;
-    --color-bg-hover:             #ffd8ea;
-    --color-bg-selected:          #ff95c5;
+    --color-bg-list-item-alt:     #fcf7f9;
+    --color-bg-hover:             #ffe7f2;
+    --color-bg-selected:          #ffcae4;
 
     /* ---------- Borders -------------------------------------------------- */
-    --color-border:               #a36b87;
-    --color-border-input:         #a00051;
-    --color-border-subtle:        #a36b87;
+    --color-border:               #cfc6ca;
+    --color-border-input:         #b2a3aa;
+    --color-border-subtle:        #e1dadd;
 
     /* ---------- Text (dark on light) ------------------------------------- */
     --color-text:                 #202633;
     --color-text-strong:          #101722;
-    --color-text-muted:           #353c47;
-    --color-text-dim:             #424956;
+    --color-text-muted:           #5e5157;
+    --color-text-dim:             #776b70;
 
     /* ---------- Semantic status colors (light tints) --------------------- */
     --color-success:              #d5ecd5;
@@ -761,31 +783,31 @@
 
     /* ---------- Surfaces (cool blue-gray tints) -------------------------- */
     --color-bg-deep:              #ffffff;
-    --color-bg-base:              #daf0ff;
-    --color-bg-panel:             #a5dcff;
+    --color-bg-base:              #ebf1f7;
+    --color-bg-panel:             #f2f6fb;
     --color-bg-surface:           #ffffff;
-    --color-bg-menubar:           #ffffff;
-    --color-bg-toolbar:           #abddff;
+    --color-bg-menubar:           #f7fafd;
+    --color-bg-toolbar:           #e7eff6;
     --color-bg-input:             #ffffff;
-    --color-bg-input-alt:         #daf0ff;
-    --color-bg-button:            #86ceff;
-    --color-bg-button-hover:      #69c4ff;
-    --color-bg-button-active:     #4bb8ff;
+    --color-bg-input-alt:         #f2f6fa;
+    --color-bg-button:            #e1e9f1;
+    --color-bg-button-hover:      #d4e0eb;
+    --color-bg-button-active:     #c6d7e6;
     --color-bg-list-item:         #ffffff;
-    --color-bg-list-item-alt:     #f2f4f7;
-    --color-bg-hover:             #c8eaff;
-    --color-bg-selected:          #69c4ff;
+    --color-bg-list-item-alt:     #f5f9fc;
+    --color-bg-hover:             #dff1ff;
+    --color-bg-selected:          #b7e2ff;
 
     /* ---------- Borders -------------------------------------------------- */
-    --color-border:               #628ca8;
-    --color-border-input:         #00639e;
-    --color-border-subtle:        #628ca8;
+    --color-border:               #c3cad0;
+    --color-border-input:         #9ea9b4;
+    --color-border-subtle:        #d8dde2;
 
     /* ---------- Text (dark on light) ------------------------------------- */
     --color-text:                 #202633;
     --color-text-strong:          #101722;
-    --color-text-muted:           #353c47;
-    --color-text-dim:             #424956;
+    --color-text-muted:           #4c5760;
+    --color-text-dim:             #667079;
 
     /* ---------- Semantic status colors ----------------------------------- */
     --color-success:              #d5ecd5;
@@ -904,31 +926,31 @@
 
     /* ---------- Surfaces (cool green-gray tints) ------------------------- */
     --color-bg-deep:              #ffffff;
-    --color-bg-base:              #d8f6e5;
-    --color-bg-panel:             #a2eac0;
+    --color-bg-base:              #ebf2ed;
+    --color-bg-panel:             #f2f7f3;
     --color-bg-surface:           #ffffff;
-    --color-bg-menubar:           #ffffff;
-    --color-bg-toolbar:           #a8ecc4;
+    --color-bg-menubar:           #f7fbf8;
+    --color-bg-toolbar:           #e8f0ea;
     --color-bg-input:             #ffffff;
-    --color-bg-input-alt:         #d8f6e5;
-    --color-bg-button:            #85e6ac;
-    --color-bg-button-hover:      #64dc96;
-    --color-bg-button-active:     #48ce82;
+    --color-bg-input-alt:         #f2f7f3;
+    --color-bg-button:            #e1ebe3;
+    --color-bg-button-hover:      #d5e2d8;
+    --color-bg-button-active:     #c7dacc;
     --color-bg-list-item:         #ffffff;
-    --color-bg-list-item-alt:     #f2f4f7;
-    --color-bg-hover:             #c5f0d5;
-    --color-bg-selected:          #64dc96;
+    --color-bg-list-item-alt:     #f6faf6;
+    --color-bg-hover:             #e0f5e5;
+    --color-bg-selected:          #baebc7;
 
     /* ---------- Borders -------------------------------------------------- */
-    --color-border:               #628f76;
-    --color-border-input:         #006d3b;
-    --color-border-subtle:        #628f76;
+    --color-border:               #c3cbc5;
+    --color-border-input:         #9faca2;
+    --color-border-subtle:        #d8ded9;
 
     /* ---------- Text (dark on light) ------------------------------------- */
     --color-text:                 #202633;
     --color-text-strong:          #101722;
-    --color-text-muted:           #353c47;
-    --color-text-dim:             #424956;
+    --color-text-muted:           #4d5950;
+    --color-text-dim:             #67726a;
 
     /* ---------- Semantic status colors ----------------------------------- */
     --color-success:              #d5ecd5;
@@ -1037,29 +1059,29 @@
     --color-syntax-comment:       #008000;
 
     --color-bg-deep:              #ffffff;
-    --color-bg-base:              #ffe7e9;
-    --color-bg-panel:             #ffc4c8;
+    --color-bg-base:              #f6eeed;
+    --color-bg-panel:             #fbf4f3;
     --color-bg-surface:           #ffffff;
-    --color-bg-menubar:           #ffffff;
-    --color-bg-toolbar:           #ffc1c8;
+    --color-bg-menubar:           #fdf9f8;
+    --color-bg-toolbar:           #f5ebea;
     --color-bg-input:             #ffffff;
-    --color-bg-input-alt:         #ffe7e9;
-    --color-bg-button:            #ffabb4;
-    --color-bg-button-hover:      #ff9ca3;
-    --color-bg-button-active:     #ff858f;
+    --color-bg-input-alt:         #faf4f4;
+    --color-bg-button:            #f0e5e4;
+    --color-bg-button-hover:      #eadad8;
+    --color-bg-button-active:     #e5cecd;
     --color-bg-list-item:         #ffffff;
-    --color-bg-list-item-alt:     #f2f4f7;
-    --color-bg-hover:             #ffd5dc;
-    --color-bg-selected:          #ff9ca3;
+    --color-bg-list-item-alt:     #fcf7f7;
+    --color-bg-hover:             #ffe8e6;
+    --color-bg-selected:          #ffcdc9;
 
-    --color-border:               #a2737d;
-    --color-border-input:         #a8172b;
-    --color-border-subtle:        #a2737d;
+    --color-border:               #d0c6c6;
+    --color-border-input:         #b3a4a2;
+    --color-border-subtle:        #e2dada;
 
     --color-text:                 #202633;
     --color-text-strong:          #101722;
-    --color-text-muted:           #353c47;
-    --color-text-dim:             #424956;
+    --color-text-muted:           #5f5251;
+    --color-text-dim:             #786b6a;
 
     --color-success:              #d5ecd5;
     --color-success-border:       #5cb85c;
@@ -1167,29 +1189,29 @@
     --color-syntax-comment:       #008000;
 
     --color-bg-deep:              #ffffff;
-    --color-bg-base:              #ffeed6;
-    --color-bg-panel:             #ffd29d;
+    --color-bg-base:              #f8eee5;
+    --color-bg-panel:             #fcf4ed;
     --color-bg-surface:           #ffffff;
-    --color-bg-menubar:           #ffffff;
-    --color-bg-toolbar:           #ffd09b;
+    --color-bg-menubar:           #fef9f4;
+    --color-bg-toolbar:           #f7ece1;
     --color-bg-input:             #ffffff;
-    --color-bg-input-alt:         #ffeed6;
-    --color-bg-button:            #ffc078;
-    --color-bg-button-hover:      #ffb45c;
-    --color-bg-button-active:     #ffa43d;
+    --color-bg-input-alt:         #fbf4ee;
+    --color-bg-button:            #f3e5d9;
+    --color-bg-button-hover:      #eddac8;
+    --color-bg-button-active:     #e9cfb6;
     --color-bg-list-item:         #ffffff;
-    --color-bg-list-item-alt:     #f2f4f7;
-    --color-bg-hover:             #ffe0b6;
-    --color-bg-selected:          #ffb45c;
+    --color-bg-list-item-alt:     #fdf7f2;
+    --color-bg-hover:             #ffe9cd;
+    --color-bg-selected:          #ffce8b;
 
-    --color-border:               #a48660;
-    --color-border-input:         #a03e00;
-    --color-border-subtle:        #a48660;
+    --color-border:               #d2c7bc;
+    --color-border-input:         #b6a493;
+    --color-border-subtle:        #e3dbd3;
 
     --color-text:                 #202633;
     --color-text-strong:          #101722;
-    --color-text-muted:           #353c47;
-    --color-text-dim:             #424956;
+    --color-text-muted:           #625243;
+    --color-text-dim:             #7b6c5d;
 
     --color-success:              #d5ecd5;
     --color-success-border:       #5cb85c;
@@ -1312,31 +1334,31 @@
 
     /* ---------- Surfaces (light purple pastel) --------------------------- */
     --color-bg-deep:              #ffffff;
-    --color-bg-base:              #f4eaff;
-    --color-bg-panel:             #e4ceff;
+    --color-bg-base:              #efeff7;
+    --color-bg-panel:             #f5f5fb;
     --color-bg-surface:           #ffffff;
-    --color-bg-menubar:           #ffffff;
-    --color-bg-toolbar:           #dfc2ff;
+    --color-bg-menubar:           #f9f9fd;
+    --color-bg-toolbar:           #ededf6;
     --color-bg-input:             #ffffff;
-    --color-bg-input-alt:         #f4eaff;
-    --color-bg-button:            #dbbaff;
-    --color-bg-button-hover:      #d2adff;
-    --color-bg-button-active:     #c79aff;
+    --color-bg-input-alt:         #f5f5fa;
+    --color-bg-button:            #e7e7f1;
+    --color-bg-button-hover:      #dddceb;
+    --color-bg-button-active:     #d3d2e6;
     --color-bg-list-item:         #ffffff;
-    --color-bg-list-item-alt:     #f2f4f7;
-    --color-bg-hover:             #ebd6ff;
-    --color-bg-selected:          #d2adff;
+    --color-bg-list-item-alt:     #f8f8fc;
+    --color-bg-hover:             #edecff;
+    --color-bg-selected:          #d9d6ff;
 
     /* ---------- GOLD TRIM: panel/input borders are gold ------------------ */
-    --color-border:               #9e852b;
-    --color-border-input:         #66229b;
-    --color-border-subtle:        #9e852b;
+    --color-border:               #c8c8d0;
+    --color-border-input:         #a7a6b4;
+    --color-border-subtle:        #dcdbe2;
 
     /* ---------- Text (dark on light) ------------------------------------- */
     --color-text:                 #202633;
     --color-text-strong:          #101722;
-    --color-text-muted:           #353c47;
-    --color-text-dim:             #424956;
+    --color-text-muted:           #545460;
+    --color-text-dim:             #6e6d79;
 
     /* ---------- Semantic status colors ----------------------------------- */
     --color-success:              #d5ecd5;
@@ -1352,6 +1374,175 @@
     --shadow-popup:               0 4px 12px rgba(0, 0, 0, 0.15);
     --shadow-modal:               0 8px 32px rgba(0, 0, 0, 0.22);
     --shadow-inset:               inset 0 0 0 1px rgba(0, 0, 0, 0.06);
+}
+
+:root[data-theme="wasteland-dark"] {
+    /* WASTELAND DARK: a green phosphor terminal. Near-black glass, soft phosphor
+       lettering, bright phosphor for accents and inverted selections (black on
+       green), amber for alerts. The type, panels and glass are further down. */
+    --color-accent:               #1aff7a;
+    --color-accent-bright:        #66ffa6;
+    --color-accent-hover:         #4dff94;
+    --color-accent-shadow:        #02180a;
+    --color-accent-on:            #021006;
+    --color-accent-hover-on:      #021006;
+    --color-accent-bright-on:     #021006;
+    --color-accent-tint-10:       rgba(26, 255, 122, 0.10);
+    --color-accent-tint-15:       rgba(26, 255, 122, 0.15);
+    --color-accent-tint-25:       rgba(26, 255, 122, 0.25);
+    --color-accent-tint-30:       rgba(26, 255, 122, 0.30);
+    --color-accent-tint-35:       rgba(26, 255, 122, 0.35);
+    --color-accent-tint-40:       rgba(26, 255, 122, 0.40);
+    --color-accent-border:        rgba(26, 255, 122, 0.45);
+    --color-accent-border-mid:    rgba(26, 255, 122, 0.60);
+    --color-accent-border-strong: rgba(26, 255, 122, 0.80);
+    --color-accent-muted:         #4cba78;
+    --color-accent-deep:          #0f9e4b;
+
+    --color-link:                 #6dffb0;
+    --color-link-bright:          #c2ffdc;
+    --color-warning-text:         #ffc24d;
+    --color-danger-bright:        #ff7b6e;
+    --color-danger-light:         #ff9a8f;
+    --color-danger-soft:          #d9534f;
+    --color-danger-pressed:       #ff5a4a;
+    --color-danger-bg-deep:       #2a0d0a;
+    --color-syntax-keyword:       #66ffa6;
+    --color-syntax-type:          #4de0c0;
+    --color-syntax-function:      #ffd27a;
+    --color-syntax-string:        #ffb642;
+    --color-syntax-comment:       #4cba78;
+    --color-model-preview-bg:     #06110a;
+
+    /* ---------- Surfaces (near-black glass, a green cast) --------------- */
+    --color-bg-deep:              #010402;
+    --color-bg-base:              #030a05;
+    --color-bg-panel:             #061008;
+    --color-bg-surface:           #0a170d;
+    --color-bg-menubar:           #040c06;
+    --color-bg-toolbar:           #071209;
+    --color-bg-input:             #020703;
+    --color-bg-input-alt:         #0d1f12;
+    --color-bg-button:            #0b1a0f;
+    --color-bg-button-hover:      #143521;
+    --color-bg-button-active:     #1d4d2e;
+    --color-bg-list-item:         #071209;
+    --color-bg-list-item-alt:     #091610;
+    --color-bg-hover:             #10291a;
+    --color-bg-selected:          #1a5a33;
+
+    /* ---------- Phosphor borders ----------------------------------------- */
+    --color-border:               #1d4d2e;
+    --color-border-input:         #2a6b41;
+    --color-border-subtle:        #143521;
+
+    /* ---------- Phosphor lettering ---------------------------------------- */
+    --color-text:                 #a6ffc8;
+    --color-text-strong:          #d4ffe4;
+    --color-text-muted:           #6be79c;
+    --color-text-dim:             #4cba78;
+    --color-text-placeholder:     #4cba78;
+
+    --color-success:              #12401f;
+    --color-success-border:       #7dff5a;
+    --color-info:                 #0d2f2a;
+    --color-info-border:          #4de0c0;
+    --color-warning:              #3a2a08;
+    --color-warning-border:       #ffb642;
+
+    --wl-glow:                    0 0 6px rgba(26, 255, 122, 0.45);
+    --wl-header-bg:               #1b4a2c;
+    --wl-header-bg-hover:         #24603a;
+    --wl-amber:                   #ffb642;
+    --wl-amber-on:                #1a0e00;
+}
+
+:root[data-theme="wasteland-light"] {
+    /* WASTELAND LIGHT: the same terminal's printout. Pale green paper, deep
+       green ink, solid green blocks with white lettering, amber-brown alerts. */
+    --color-accent-hover-on:      #ffffff;
+    --color-model-preview-bg:     #e2ebdc;
+    --color-asset-preview-bg:     #e2ebdc;
+    --color-tileset-checker-secondary: #555555;
+    --color-accent:               #0b6b33;
+    --color-accent-bright:        #0b6b33;
+    --color-accent-hover:         #095a2b;
+    --color-accent-shadow:        #d2e3c9;
+    --color-accent-on:            #ffffff;
+    --color-accent-tint-10:       rgba(11, 107, 51, 0.10);
+    --color-accent-tint-15:       rgba(11, 107, 51, 0.15);
+    --color-accent-tint-25:       rgba(11, 107, 51, 0.25);
+    --color-accent-tint-30:       rgba(11, 107, 51, 0.30);
+    --color-accent-tint-35:       rgba(11, 107, 51, 0.35);
+    --color-accent-tint-40:       rgba(11, 107, 51, 0.40);
+    --color-accent-border:        rgba(11, 107, 51, 0.55);
+    --color-accent-border-mid:    rgba(11, 107, 51, 0.70);
+    --color-accent-border-strong: rgba(11, 107, 51, 0.85);
+    --color-accent-muted:         #0b6b33;
+    --color-accent-deep:          #064220;
+
+    --color-link:                 #0a5a2b;
+    --color-link-bright:          #127a3e;
+    --color-selection-deep:       var(--color-bg-selected);
+    --color-selection-mid:        var(--color-accent-tint-25);
+
+    --color-warning-text:         #7d5000;
+    --color-danger-bright:        #b3261e;
+    --color-danger-light:         #b02a2a;
+    --color-danger-soft:          #a22020;
+    --color-danger-pressed:       #b30000;
+    --color-danger-bg-deep:       #fde2e2;
+
+    --color-syntax-keyword:       #0b6b33;
+    --color-syntax-type:          #1d5a9e;
+    --color-syntax-function:      #6b4a00;
+    --color-syntax-string:        #a31515;
+    --color-syntax-comment:       #4d6b57;
+
+    /* ---------- Surfaces (green-grey paper) ------------------------------ */
+    --color-bg-deep:              #ffffff;
+    --color-bg-base:              #dfe9d7;
+    --color-bg-panel:             #eef4ea;
+    --color-bg-surface:           #fbfdf8;
+    --color-bg-menubar:           #f6faf3;
+    --color-bg-toolbar:           #e2ecdc;
+    --color-bg-input:             #ffffff;
+    --color-bg-input-alt:         #f1f6ee;
+    --color-bg-button:            #e4eedf;
+    --color-bg-button-hover:      #d6e5ce;
+    --color-bg-button-active:     #c6d9bb;
+    --color-bg-list-item:         #fbfdf8;
+    --color-bg-list-item-alt:     #f3f8ef;
+    --color-bg-hover:             #e7f1e1;
+    --color-bg-selected:          #c3e3cc;
+
+    --color-border:               #b7cbae;
+    --color-border-input:         #8aa680;
+    --color-border-subtle:        #cfdcc8;
+
+    --color-text:                 #0c2615;
+    --color-text-strong:          #06180c;
+    --color-text-muted:           #3b5a45;
+    --color-text-dim:             #4d6b57;
+
+    --color-success:              #d5ecd5;
+    --color-success-border:       #18601f;
+    --color-danger:               #fadbd8;
+    --color-danger-border:        #b3261e;
+    --color-info:                 #d6e6f5;
+    --color-info-border:          #1d5a9e;
+    --color-warning:              #fbeccd;
+    --color-warning-border:       #7d5000;
+
+    --shadow-popup:               0 4px 12px rgba(0, 0, 0, 0.15);
+    --shadow-modal:               0 8px 32px rgba(0, 0, 0, 0.22);
+    --shadow-inset:               inset 0 0 0 1px rgba(0, 0, 0, 0.06);
+
+    --wl-glow:                    none;
+    --wl-header-bg:               #d2e3c9;
+    --wl-header-bg-hover:         #c3d8b8;
+    --wl-amber:                   #7a4700;
+    --wl-amber-on:                #ffffff;
 }
 
 /* Placeholder for future palette additions — copy a block above and edit
@@ -1498,6 +1689,172 @@ option:hover {
     background: var(--color-accent-tint-15);
     color: var(--color-text-strong);
 }
+
+/* ── Options dialog (OptionsManager.js) ─────────────────────────────
+   The accent-strip header the Forge, Plugin Manager and Lighting panel
+   carry; each section a surface-tone card on the panel tone, its header
+   in the toolbar tone with the strip and a line icon. */
+.rr-options {
+    width: min(560px, calc(100vw - 24px));
+    max-height: calc(100vh - 32px);
+    display: flex;
+    flex-direction: column;
+    background: var(--color-bg-panel);
+    border: 1px solid var(--color-border);
+    border-radius: 6px;
+    box-shadow: var(--shadow-modal);
+    overflow: hidden;
+}
+.rr-options-header {
+    flex: 0 0 auto;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 16px 12px 15px;
+    background: var(--color-bg-toolbar);
+    border-left: 3px solid var(--color-accent);
+    border-bottom: 1px solid var(--color-border);
+}
+.rr-options-heading {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+.rr-options-brand {
+    display: inline-flex;
+    color: var(--color-accent-bright);
+}
+.rr-options-brand .rr-opt-icon { width: 18px; height: 18px; }
+.rr-options-header .rr-modal-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--color-text-strong);
+}
+.rr-options-header .rr-modal-close {
+    background: none;
+    border: none;
+    color: var(--color-text-muted);
+    font-size: 22px;
+    line-height: 1;
+    padding: 0 4px;
+    cursor: pointer;
+}
+.rr-options-header .rr-modal-close:hover { color: var(--color-text-strong); }
+.rr-options-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px;
+    overflow-x: visible;
+    overflow-y: auto;
+}
+.rr-opt-icon { flex: 0 0 auto; display: block; }
+.rr-opt-section {
+    flex: 0 0 auto;
+    background: var(--color-bg-surface);
+    border: 1px solid var(--color-border);
+    border-radius: 4px;
+}
+.rr-opt-section-head {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 10px 6px 9px;
+    background: var(--color-bg-toolbar);
+    border-left: 3px solid var(--color-accent);
+    border-bottom: 1px solid var(--color-border);
+    border-radius: 3px 3px 0 0;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--color-text-strong);
+    user-select: none;
+}
+.rr-opt-section-head .rr-opt-icon { color: var(--color-accent-bright); }
+.rr-opt-grid {
+    display: grid;
+    grid-template-columns: 130px minmax(0, 1fr);
+    gap: 8px 16px;
+    align-items: center;
+    padding: 12px 14px;
+}
+.rr-opt-label {
+    font-size: 12px;
+    color: var(--color-text);
+}
+.rr-opt-note {
+    grid-column: 2;
+    margin: -3px 0 4px;
+    font-size: 11px;
+    line-height: 1.45;
+    color: var(--color-text-muted);
+}
+.rr-opt-grid > :is(select, input[type="number"], input[type="checkbox"]) { justify-self: start; font-size: 12px; }
+.rr-opt-grid > select { min-width: 220px; max-width: 100%; }
+.rr-opt-grid > input[type="number"] { width: 90px; }
+.rr-opt-grid > input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var(--color-accent-bright); }
+.rr-opt-section-foot {
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    padding: 7px 12px;
+    background: var(--color-bg-deep);
+    border-top: 1px solid var(--color-border-subtle);
+    border-radius: 0 0 3px 3px;
+    font-size: 11px;
+    line-height: 1.45;
+    color: var(--color-text-muted);
+}
+.rr-opt-section-foot .rr-opt-icon { margin-top: 1px; color: var(--color-accent-bright); }
+/* A segmented switch: the chosen button wears the accent, as the 3D model page's switches do. */
+.rr-opt-seg {
+    justify-self: start;
+    display: inline-flex;
+    max-width: 100%;
+    border: 1px solid var(--color-border-input);
+    border-radius: 4px;
+    overflow: hidden;
+}
+.rr-opt-seg > button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    flex: 0 1 auto;
+    min-width: 0;
+    padding: 6px 12px;
+    border: 0;
+    border-left: 1px solid var(--color-border-input);
+    background: var(--color-bg-input);
+    color: var(--color-text);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.25;
+    text-align: center;
+    white-space: normal;
+    cursor: pointer;
+    transition: background var(--ease-base), color var(--ease-base);
+}
+.rr-opt-seg > button:first-child { border-left: 0; }
+.rr-opt-seg > button:hover { background: var(--color-bg-button-hover); color: var(--color-text-strong); }
+.rr-opt-seg > button[aria-pressed="true"] { background: var(--color-accent); color: var(--color-accent-on); }
+.rr-opt-seg > button:focus-visible { outline: 2px solid var(--color-accent-bright); outline-offset: -2px; }
+.rr-opt-database-list-labels > button { padding: 6px 9px; font-size: 11px; }
+.rr-options-footer {
+    flex: 0 0 auto;
+    display: flex;
+    justify-content: flex-end;
+    padding: 10px 16px;
+    background: var(--color-bg-toolbar);
+    border-top: 1px solid var(--color-border);
+}
+.rr-options-footer .rr-opt-done { padding: 6px 20px; color: var(--color-accent-bright); }
 
 .rr-opt-palette-wrap {
     position: relative;
@@ -4422,3 +4779,172 @@ input.rr-color-swatch[type="color"]::-webkit-color-swatch {
 .rr-model-cost-badge[data-cost="light"] { background:#7bdd99;color:#132018; }
 .rr-model-cost-badge[data-cost="warning"] { background:#ffcf54;color:#302100; }
 .rr-model-cost-badge[data-cost="heavy"] { background:#ff9a9a;color:#3b0b12; }
+
+/* =============================================================================
+ * WASTELAND: a retro-futuristic terminal, from the theme of the same name in the
+ * owner's other web project. Dark is a green phosphor CRT, light its printout.
+ * The colours are the two token blocks above; this adds the terminal's type,
+ * panels and keys, inverted selection and (dark only) the glass.
+ * - VT323 (OFL) for headings, menus, tabs and keys; Share Tech Mono (OFL), a
+ *   readable terminal monospace, for everything else. Both ship in css/fonts.
+ * - The glass (scanlines, a vignette, a refresh band) is paint only. It moves as a CRT's
+ *   does, in steps; it stands still while a playtest has the screen and with the
+ *   "reduce motion" system setting, and is off with "more contrast".
+ * ========================================================================== */
+@font-face {
+    font-family: 'VT323';
+    src: url('fonts/vt323/vt323-latin.woff2') format('woff2');
+    font-weight: 400;
+    font-style: normal;
+    font-display: block;
+    /* VT323's small x-height brought up to the interface's, so nothing grows or shrinks around it. */
+    size-adjust: 130%;
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+    font-family: 'VT323';
+    src: url('fonts/vt323/vt323-latin-ext.woff2') format('woff2');
+    font-weight: 400;
+    font-style: normal;
+    font-display: block;
+    size-adjust: 130%;
+    unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+    font-family: 'Share Tech Mono';
+    src: url('fonts/share-tech-mono/share-tech-mono-latin.woff2') format('woff2');
+    font-weight: 400;
+    font-style: normal;
+    font-display: block;
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+:root:is([data-theme="wasteland-dark"], [data-theme="wasteland-light"]) {
+    /* Letters outside the fonts (Japanese, Arabic, Thai…) fall through to the system's own. */
+    --wl-font: 'VT323', 'Courier New', ui-monospace, monospace;
+    --wl-body-font: 'Share Tech Mono', ui-monospace, 'DejaVu Sans Mono', Consolas, monospace;
+    --font-mono: var(--wl-body-font);
+    caret-color: var(--color-accent-bright);
+    accent-color: var(--color-accent);
+    scrollbar-color: var(--color-border-input) var(--color-bg-deep);
+}
+
+/* ---- Type ---- */
+:root:is([data-theme="wasteland-dark"], [data-theme="wasteland-light"]) :is(body, input, select, textarea, button, .rr-shim-trigger) {
+    font-family: var(--wl-body-font);
+}
+:root:is([data-theme="wasteland-dark"], [data-theme="wasteland-light"]) :is(
+    #html-menu-bar > .html-menu-item > span, .sidebar-header, .map-tab, .rr-plugin-tab,
+    .database-section-header, .database-nav-category, .lit-section-header, .rr-modal-title, .rr-opt-section-head,
+    .database-header, .event-commands-banner, .rr-build-panel-head, .mp-section-title, .rr-step-picker-head,
+    .rr-workshop-section-head, .r3d-model-list > .r3d-folder-head, .traits-table th, .rr-modal-footer button,
+    .database-footer-btn, .rr-opt-seg > button, h1, h2, h3) {
+    font-family: var(--wl-font);
+    letter-spacing: 0.06em;
+    font-weight: 400;
+}
+:root:is([data-theme="wasteland-dark"], [data-theme="wasteland-light"]) :is(.rr-modal-title, .database-header, h1, h2) {
+    text-transform: uppercase;
+}
+
+/* ---- Panels, fields and keys: square terminal corners ---- */
+:root:is([data-theme="wasteland-dark"], [data-theme="wasteland-light"]) :is(button, input, select, textarea, .rr-shim-trigger, .rr-btn-chip, .database-footer-btn) {
+    border-radius: 2px;
+}
+:root:is([data-theme="wasteland-dark"], [data-theme="wasteland-light"]) :is(.rr-modal, .rr-options, .database-section, .lit-section, .rr-opt-section) {
+    border-color: var(--color-border-input);
+}
+:root:is([data-theme="wasteland-dark"], [data-theme="wasteland-light"]) :is(input, select, textarea):focus {
+    border-color: var(--color-accent);
+    box-shadow: 0 0 0 2px var(--color-accent-tint-25);
+    outline: none;
+}
+/* A dialog's keys are bracketed, as on the terminal: [ OK ]. Decoration only: the
+   empty alternative text keeps the brackets out of each button's accessible name. */
+:root:is([data-theme="wasteland-dark"], [data-theme="wasteland-light"]) :is(.rr-modal-footer button, .database-footer-btn)::before { content: '[ ' / ''; }
+:root:is([data-theme="wasteland-dark"], [data-theme="wasteland-light"]) :is(.rr-modal-footer button, .database-footer-btn)::after { content: ' ]' / ''; }
+/* Close keys in the terminal's alert amber. */
+:root:is([data-theme="wasteland-dark"], [data-theme="wasteland-light"]) :is(.rr-modal-close, .rr-forge-close, #database-close-btn) {
+    color: var(--wl-amber) !important;
+}
+
+/* Section headers are a band of their own, as the web theme's card headers are: on the
+   near-black (and pale paper) surfaces the panel tone left them nearly invisible. */
+:root:is([data-theme="wasteland-dark"], [data-theme="wasteland-light"]) :is(.database-section-header, .sidebar-header, .lit-section-header, .rr-opt-section-head) {
+    background-color: var(--wl-header-bg) !important;
+    color: var(--color-text-strong);
+}
+:root:is([data-theme="wasteland-dark"], [data-theme="wasteland-light"]) :is(.database-section-header, .sidebar-header):hover {
+    background-color: var(--wl-header-bg-hover) !important;
+}
+
+/* ---- Selection is inverted: a phosphor block with dark lettering ---- */
+:root:is([data-theme="wasteland-dark"], [data-theme="wasteland-light"]) ::selection {
+    background: var(--color-accent);
+    color: var(--color-accent-on);
+}
+:root[data-theme="wasteland-dark"] :is(.tree-item.selected, .database-list-item.selected, .database-nav-item.active) {
+    background-color: var(--color-accent) !important;
+    color: var(--color-accent-on) !important;
+    box-shadow: none !important;
+}
+:root[data-theme="wasteland-dark"] :is(.tree-item.selected, .database-list-item.selected, .database-nav-item.active) :not(img, canvas, svg, svg *) {
+    color: inherit !important;
+}
+
+/* ---- Dark: the glass. Glow on headings, scanlines and a vignette over each window. ---- */
+:root[data-theme="wasteland-dark"] :is(.sidebar-header, .database-section-header, .lit-section-header, .rr-modal-title, .rr-opt-section-head, .database-header, .event-commands-banner, h1, h2) {
+    text-shadow: var(--wl-glow);
+}
+:root[data-theme="wasteland-dark"] body::after {
+    content: '';
+    position: fixed;
+    /* 3px taller than the window so the lines can creep down one period and loop seamlessly. */
+    inset: -3px 0 0 0;
+    pointer-events: none;
+    /* Under the dialogs (100100), which keep to the top of every layer (themed-dialogs.test.cjs). */
+    z-index: 100000;
+    background:
+        repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0.14) 0 1px, transparent 1px 3px),
+        radial-gradient(ellipse at center, transparent 62%, rgba(0, 0, 0, 0.30) 100%);
+    /* As on a real CRT: the lines creep down (a sixth of a pixel a step, 30 steps a second) and the glass flickers
+       under 3% now and then; in steps, not every frame, to keep the redraws down. */
+    animation: wl-scan-creep 0.6s steps(18, end) infinite, wl-flicker 4s steps(1, end) infinite;
+    will-change: transform, opacity;
+}
+/* The refresh band: a soft lighter strip rolling down the glass every 7 seconds, on the lines' clock. Its size and
+   travel are shares of its own box, not of the window, so a resize mid-roll keeps it whole. */
+:root[data-theme="wasteland-dark"] body::before {
+    content: '';
+    position: fixed;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 18%;
+    pointer-events: none;
+    z-index: 99999;
+    background: linear-gradient(to bottom, transparent, rgba(26, 255, 122, 0.045) 45%, rgba(26, 255, 122, 0.06) 50%, transparent);
+    transform: translateY(-111.2%);
+    animation: wl-refresh 7s steps(210, end) infinite;
+    will-change: transform;
+}
+@keyframes wl-scan-creep { from { transform: translateY(0); } to { transform: translateY(3px); } }
+@keyframes wl-refresh { from { transform: translateY(-111.2%); } to { transform: translateY(566.7%); } }
+@keyframes wl-flicker { 0%, 100% { opacity: 1; } 31% { opacity: 0.975; } 33% { opacity: 1; } 72% { opacity: 0.98; } 74% { opacity: 1; } }
+/* Still while a playtest has the screen (`data-rr-still`, OptionsManager.js): the editor does no work behind a game. */
+:root[data-theme="wasteland-dark"][data-rr-still] body::after,
+:root[data-theme="wasteland-dark"][data-rr-still] body::before { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) {
+    :root[data-theme="wasteland-dark"] body::after { animation: none; }
+    :root[data-theme="wasteland-dark"] body::before { display: none; }
+}
+@media (prefers-contrast: more) {
+    :root[data-theme="wasteland-dark"] body::after, :root[data-theme="wasteland-dark"] body::before { display: none; }
+    :root[data-theme="wasteland-dark"] * { text-shadow: none !important; }
+}
+/* The main toolbar fits with a few pixels to spare in the interface's own font, and its
+   five labels came out 39 px wider in the terminal's: they keep the interface's font,
+   as the map bar beneath does, so the last button stays on the row. */
+:root:is([data-theme="wasteland-dark"], [data-theme="wasteland-light"]) #toolbar .toolbar-label {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
+}

@@ -1503,6 +1503,21 @@
         return n;
     };
 
+    /** The most a vehicle seats, its driver too. */
+    V.SEATS_MOST = 16;
+    /**
+     * How many ride a vehicle, its driver too: its record's Seats (Database › Vehicles), else one and each passenger
+     * seat its model places. On the map those past the last seat placed ride unseen; in a battle on the battle screen
+     * those past its Seats start on foot (reactor_vehicles_mount.js, crews).
+     */
+    V.seatsOf = function(event) {
+        if (!event || !(event._rrVehicle > 0)) return 1;
+        const record = root.$dataReactorVehicles ? root.$dataReactorVehicles[event._rrVehicle] : null;
+        const own = record ? Math.floor(Number(record.seats)) : 0;
+        if (own >= 1) return Math.min(V.SEATS_MOST, own);
+        return Math.min(V.SEATS_MOST, 1 + V.passengerSeats(event));
+    };
+
     /**
      * The followers riding unseen with the leader take the passenger seats of the leader's vehicle, in the party's
      * order (`_rrPassenger`: 1, 2, ...), and are drawn seated there; those past the last seat stay unseen. Not while
@@ -1511,7 +1526,8 @@
     const seatPassengers = function(event, p) {
         const followers = p._followers && Array.isArray(p._followers._data) ? p._followers._data : null;
         if (!followers) return;
-        const room = p._rrMount ? 0 : V.passengerSeats(event);
+        // (No more than its Seats allow: a model with six seats set to carry three seats two passengers.)
+        const room = p._rrMount ? 0 : Math.min(V.passengerSeats(event), V.seatsOf(event) - 1);
         let next = 1;
         for (const follower of followers) {
             const aboard = !!follower._rrAboard && !follower._rrSeated && !follower._rrOrder && !follower._rrHidden && !!(follower.actor && follower.actor());

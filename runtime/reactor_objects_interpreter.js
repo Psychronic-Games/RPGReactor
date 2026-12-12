@@ -1065,8 +1065,17 @@ Game_Interpreter.prototype.command201 = function(params) {
         y = $gameVariables.value(params[3]);
     }
     $gamePlayer.reserveTransfer(mapId, x, y, params[4], params[5]);
+    // A diagonal, kept after the fade (`{ rrDir8 }`: the editor's Direction list; RPG Maker reads params[4], its four-way half).
+    const diagonal = Game_Interpreter.diagonalOf(params[6]);
+    if (diagonal) $gamePlayer._rrNewDir8 = diagonal;
     this.setWaitMode("transfer");
     return true;
+};
+
+/** The diagonal a command's marker (`{ rrDir8: 1 | 3 | 7 | 9 }`, after its four-way direction) names, else 0. */
+Game_Interpreter.diagonalOf = function(value) {
+    const d = value && typeof value === "object" ? Number(value.rrDir8) : 0;
+    return d === 1 || d === 3 || d === 7 || d === 9 ? d : 0;
 };
 
 // Set Vehicle Location
@@ -1117,6 +1126,9 @@ Game_Interpreter.prototype.command203 = function(params) {
         if (params[4] > 0) {
             character.setDirection(params[4]);
         }
+        // A diagonal, kept after the direction (`{ rrDir8 }`): faced where the character can show it.
+        const diagonal = Game_Interpreter.diagonalOf(params[5]);
+        if (diagonal && typeof character.reactorFace8 === "function") character.reactorFace8(diagonal);
     }
     return true;
 };
@@ -1513,6 +1525,17 @@ Game_Interpreter.prototype.command285 = function(params) {
 };
 
 // Battle Processing
+// A battle's origin: the map and event its Battle Processing ran from (`_rrFrom`), or none (an encounter, a script).
+if (typeof BattleManager !== "undefined" && typeof BattleManager.setup === "function" && !BattleManager.setup.__rrFrom) {
+    const setupFrom = BattleManager.setup;
+    BattleManager.setup = function() {
+        this._rrFrom = this._rrFromNext || null;
+        this._rrFromNext = null;
+        return setupFrom.apply(this, arguments);
+    };
+    BattleManager.setup.__rrFrom = true;
+}
+
 Game_Interpreter.prototype.command301 = function(params) {
     if (!$gameParty.inBattle()) {
         let troopId;
@@ -1527,6 +1550,8 @@ Game_Interpreter.prototype.command301 = function(params) {
             troopId = $gamePlayer.makeEncounterTroopId();
         }
         if ($dataTroops[troopId]) {
+            // Where it began, for a battle on the map it starts on (ReactorBattlePresentation.resolveRoom): taken by setup.
+            BattleManager._rrFromNext = { map: $gameMap.mapId(), event: this._eventId || 0 };
             BattleManager.setup(troopId, params[2], params[3]);
             BattleManager.setEventCallback(n => {
                 this._branch[this._indent] = n;

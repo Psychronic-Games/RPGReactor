@@ -1173,6 +1173,7 @@ class EffekseerGenerator {
                         <button class="rr-efk-keep rr-btn-chip" title="${this._escapeHtml(this._td('Keep this effect\'s settings in the Forge to open and change later. No file is exported.'))}" style="padding: 4px 12px;">${this._escapeHtml(this._td('Save Design'))}</button>
                         <input class="rr-efk-name rr-input" type="text" placeholder="${this._t('efk.effectName')}" style="width: 150px; font-size: 12px; padding: 5px 8px;">
                         <button class="rr-efk-export rr-btn-chip" style="padding: 5px 14px; font-size: 12px; font-weight: 700; color: var(--color-accent-bright); border-color: var(--color-accent-border-strong); white-space: nowrap;">${this._t('efk.export')}</button>
+                        <button class="rr-efk-export-to rr-btn-chip rr-forge-save-to" aria-label="${rrEscapeHtml(this._tx('Export To Folder…'))}" title="${rrEscapeHtml(this._tx('Export To Folder…') + ' · ' + this._tx('Write the effect and its textures into a folder you choose, outside the project too'))}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10v6"/><path d="M9 13l3 3 3-3"/></svg></button>
                     </div>
                 </div>
                 <div class="rr-efk-right rr-accent-scrollbar" style="background: var(--color-bg-panel); border-left: 1px solid var(--color-border); overflow-y: auto; display: flex; flex-direction: column;">
@@ -1226,6 +1227,7 @@ class EffekseerGenerator {
             this._camYaw = 0; this._camPitch = 0; this._camDist = 10;
         });
         contentEl.querySelector('.rr-efk-export').addEventListener('click', () => this._export());
+        contentEl.querySelector('.rr-efk-export-to')?.addEventListener('click', () => RRForgeSaveAs.folder(this._lastExportDir || null, chosen => { this._lastExportDir = chosen; this._export({ folder: chosen }); }));
         contentEl.querySelector('.rr-efk-duration').addEventListener('input', (e) => {
             this._effectDuration = this._durationFrames(e.target.value);
             this._scheduleRebuild();
@@ -3262,8 +3264,9 @@ class EffekseerGenerator {
 
     // ── Export ───────────────────────────────────────────────────────────
 
-    async _export() {
-        const recipe = this._recipe();
+    /** Export to the project's effects/, or (`folder`) Export To Folder: the effect and its textures laid out the same way there. */
+    async _export(options = {}) {
+        const recipe = this._recipe(), outside = options.folder || null;
         const project = this.projectController && this.projectController.getCurrentProject();
         const webHost = window.RPGReactorHost?.mode === 'web' ? window.RPGReactorHost : null;
         if (!recipe) return;
@@ -3356,10 +3359,10 @@ class EffekseerGenerator {
                 return;
             }
 
-            const effectsDir = path.join(project.path, 'effects');
+            const effectsDir = outside || path.join(project.path, 'effects');
             const mainPath = path.join(effectsDir, `${name}.efkefc`);
             if (fs.existsSync(mainPath) &&
-                !(await RRDialog.confirm(this._tx('{file} already exists in this project. Overwrite it?').replace('{file}', () => `effects/${name}.efkefc`),
+                !(await RRDialog.confirm(outside ? this._tx('{file} already exists there. Overwrite it?').replace('{file}', () => mainPath) : this._tx('{file} already exists in this project. Overwrite it?').replace('{file}', () => `effects/${name}.efkefc`),
                     { title: this._tx('Overwrite File'), ok: this._tx('Overwrite'), danger: true }))) {
                 // The line may still say "Exported" from an earlier export of this file.
                 this._status(this._tx('Export canceled'));
@@ -3373,7 +3376,7 @@ class EffekseerGenerator {
                     : Buffer.from(file.data);
                 fs.writeFileSync(outPath, data);
             }
-            this._status(`${this._t('efk.exported')} effects/${name}.efkefc`);
+            this._status(`${this._t('efk.exported')} ${outside ? mainPath : `effects/${name}.efkefc`}`);
         } catch (e) {
             console.error('EffekseerGenerator: export failed:', e);
             this._status(`${this._t('efk.exportFailed')}: ${e.message}`, true);

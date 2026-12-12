@@ -285,6 +285,7 @@ class Character3DBuilder {
                     <button class="rr-btn-chip rr-c3d-crowd"${this.human && !this.slime ? '' : ' hidden'} title="${this._t('Many characters at once to one description: a town, an army, a people')}">${this._t('Generate Group')}</button>
                     <button class="rr-btn-chip rr-c3d-sheet">${this._t('Export Sprite Sheet')}</button>
                     <button class="rr-btn-chip rr-c3d-save">${this._t('Export Model To Project')}</button>
+                    <button class="rr-btn-chip rr-forge-save-to rr-c3d-save-to" aria-label="${rrEscapeHtml(this._t('Export To Folder…'))}" title="${rrEscapeHtml(this._t('Export To Folder…') + ' · ' + this._t('Write the model (its GLB, rig, picture and design) into a folder you choose, outside the project too'))}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10v6"/><path d="M9 13l3 3 3-3"/></svg></button>
                 </div>
                 <div class="rr-c3d-body">
                     <div class="rr-c3d-side">
@@ -326,6 +327,7 @@ class Character3DBuilder {
         q('.rr-c3d-design-group').addEventListener('change', e => this._chooseDesignGroup(e.target.value));
         this._renderDesignGroups();
         q('.rr-c3d-save').addEventListener('click', () => this.save());
+        q('.rr-c3d-save-to')?.addEventListener('click', () => RRForgeSaveAs.folder(this._lastExportDir || null, chosen => { this._lastExportDir = chosen; this.save({ folder: chosen }); }));
         // Export sprite sheet: the panel and the rendering live in RRCharacterSpriteSheet.
         // The sprite view's wording is the sheet module's, and English only for now (as its panel's).
         if (window.RRCharacterSpriteSheet && RRCharacterSpriteSheet.SPRITE_VIEW_HINT) q('.rr-c3d-spritebtn').title = this._t(RRCharacterSpriteSheet.SPRITE_VIEW_HINT);
@@ -4174,12 +4176,13 @@ class Character3DBuilder {
         return Buffer.from(c.toDataURL('image/png').split(',')[1], 'base64');
     }
 
-    async save() {
+    /** Export Model To Project, or (`folder`) Export To Folder: the same files, in `<folder>/<name>/`. */
+    async save(options = {}) {
         this._stopPreviewTween();
         if (this._savingModel) return;
         if (this._sheetExporting) { this._status(this._t('The sprite sheet is being drawn. Try again in a moment.'), 'error'); return; }
         this._savingModel = true;
-        try { await this._saveModel(); }
+        try { await this._saveModel(options.folder || null); }
         finally { this._savingModel = false; }
     }
 
@@ -4188,10 +4191,10 @@ class Character3DBuilder {
      * design, thumbnail and rig. False when `current()` stopped holding on the way. Export Model To Project and a
      * character group's 3D models both write through here.
      */
-    async _writeModel(name, current) {
+    async _writeModel(name, current, outside = null) {
         const project = this._project(), fs = require('fs'), path = require('path');
         // A model is its folder: the GLB beside its design, thumbnail and rig (an old source/ folder moved over first).
-        const folder = path.join(this._charactersDir(), name), file = path.join(folder, name + '.glb');
+        const folder = path.join(outside || this._charactersDir(), name), file = path.join(folder, name + '.glb');
         if (typeof RRModelFolders !== 'undefined' && fs.existsSync(path.join(folder, 'source'))) RRModelFolders.flatten(folder);
         {
             // One export describes one design, even if the controls change while
@@ -4255,16 +4258,18 @@ class Character3DBuilder {
             if (ready && ready.rigBinary) atomic(fs, rigFile, Buffer.from(ready.rigBinary));
             else fs.rmSync(rigFile, { force: true });
             await window.RPGReactorHost?.flush?.();
+            // A copy written outside the project changes nothing the project lists, and leaves its saved state alone.
+            if (outside) return true;
             window.dispatchEvent(new CustomEvent('rr-models-changed', { detail: { name: 'Characters/' + name } }));
             if (project) this._markSaved(recipe);
             return !!project;
         }
     }
 
-    async _saveModel() {
+    async _saveModel(outside = null) {
         const project = this._project();
         if (!project || !this.pack) return;
-        const root = this.root, view = this._view, directory = this._charactersDir();
+        const root = this.root, view = this._view, directory = outside || this._charactersDir();
         const current = () => this.root === root && this._view === view && this._project()?.path === project.path;
         let name = this._folderName(this.name);
         if (!name) {
@@ -4281,8 +4286,8 @@ class Character3DBuilder {
         if (!current()) return;
         this._status(this._t('Saving…'));
         try {
-            if (!await this._writeModel(name, current)) return;
-            this._status(this._t('Saved to 3D Models › Characters/{name}.', { name }), 'ok');
+            if (!await this._writeModel(name, current, outside)) return;
+            this._status(outside ? this._t('Saved to {path}.', { path: path.join(outside, name) }) : this._t('Saved to 3D Models › Characters/{name}.', { name }), 'ok');
             window.RRAchievements?.earn('FORGE_CHARACTER');
         } catch (error) {
             console.error('[Character3DBuilder] save', error);

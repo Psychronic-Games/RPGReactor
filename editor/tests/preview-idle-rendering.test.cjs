@@ -188,7 +188,7 @@ test('the preview loops are wired to their invalidation, not a timer', () => {
     assert.match(db3d, /if \(sizeDirty \|\| !this\._unwatchPreviewSize\) \{/, 'the Database 3D canvas is measured on a resize only');
 
     const battle = read('battle', 'BattlePresentationEditor.js');
-    assert.match(battle, /const scale=canvas\.width\/\(sizeObserver\?cssWidth:Math\.max\(1,canvas\.clientWidth\)\);/,
+    assert.match(battle, /const scale=canvas\.width\/\(sizeObserver\?cssWidth:Math\.max\(1,canvas\.clientWidth\)\)[;,]/,
         'the troop preview reads its CSS width on a resize, not every frame');
     assert.match(battle, /if\(!stageSize\|\|!stageObserver\)stageSize=\{width:Math\.max\(1,stage\.clientWidth\),height:Math\.max\(1,stage\.clientHeight\)\};/,
         'the room setup dialog measures its stage on a resize, not every frame');

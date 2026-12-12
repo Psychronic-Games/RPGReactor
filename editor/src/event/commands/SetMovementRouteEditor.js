@@ -553,6 +553,7 @@ class SetMovementRouteEditor {
         col.style.cssText = 'flex: 1; display: flex; flex-direction: column; gap: 3px;';
 
         buttons.forEach(btn => {
+            if (btn.kind === 'turn') { col.appendChild(this._turnSelect(btn)); return; }
             const el = document.createElement('button');
             el.textContent = this._t(btn.label);
             el.style.cssText = `
@@ -576,6 +577,32 @@ class SetMovementRouteEditor {
         });
 
         return col;
+    }
+
+    /** Turn: a list of the eight directions; choosing one adds the step and the list reads "Turn to:" again. */
+    _turnSelect(btn) {
+        const select = document.createElement('select');
+        select.className = 'route-turn-select';
+        select.title = this._t('Turn to a direction');
+        select.style.cssText = 'padding: 4px; background-color: var(--color-bg-input); color: var(--color-text); border: 1px solid var(--color-border); border-radius: 3px; font-size: 11px; cursor: pointer;';
+        const head = document.createElement('option');
+        head.value = '';
+        head.textContent = this._t(btn.label);
+        select.appendChild(head);
+        for (const [dir] of SetMovementRouteEditor.TURN_CHOICES) {
+            const option = document.createElement('option');
+            option.value = String(dir);
+            option.textContent = this._t(SetMovementRouteEditor.DIRECTION_NAMES[dir]);
+            select.appendChild(option);
+        }
+        select.addEventListener('change', () => {
+            const dir = Number(select.value), choice = SetMovementRouteEditor.TURN_CHOICES.find(entry => entry[0] === dir);
+            select.value = '';
+            if (!choice) return;
+            if (choice[1] === 'face8') this._addCommand(45, SetMovementRouteEditor.routeCommand('face8', dir).parameters);
+            else this._addCommand(choice[1]);
+        });
+        return select;
     }
 
     // ----------------------------------------------------------------
@@ -606,12 +633,22 @@ class SetMovementRouteEditor {
 
     /** Rotate to a direction: the angle that points the picture's top that way. */
     static get ROTATE_DIRECTIONS() {
-        return { 8: 0, 6: 90, 2: 180, 4: 270 };
+        return { 8: 0, 9: 45, 6: 90, 3: 135, 2: 180, 1: 225, 4: 270, 7: 315 };
+    }
+
+    /** The eight directions by their numbers (the number pad's: 2 down, 7 upper left), as the editor names them. */
+    static get DIRECTION_NAMES() {
+        return { 1: 'Lower Left', 2: 'Down', 3: 'Lower Right', 4: 'Left', 6: 'Right', 7: 'Upper Left', 8: 'Up', 9: 'Upper Right' };
+    }
+
+    /** The Turn list: each direction and the step that turns that way (RPG Maker's own for the four straight ones). */
+    static get TURN_CHOICES() {
+        return [[2, 16], [4, 17], [6, 18], [8, 19], [1, 'face8'], [3, 'face8'], [7, 'face8'], [9, 'face8']];
     }
 
     /** The Reactor route steps a marked Script entry can be. */
     static get ROUTE_OPS() {
-        return ['rise', 'descend', 'height', 'faceceiling', 'faceground', 'standup', 'rotate', 'moveto', 'teleport',
+        return ['rise', 'descend', 'height', 'faceceiling', 'faceground', 'standup', 'rotate', 'moveto', 'teleport', 'face8',
             'mirroron', 'mirroroff', 'flipon', 'flipoff', 'resetimage'];
     }
 
@@ -625,6 +662,8 @@ class SetMovementRouteEditor {
         if (op === 'rise') return `if (typeof this.reactorRise === "function") this.reactorRise(${Number(data.n) || 1});`;
         if (op === 'descend') return `if (typeof this.reactorRise === "function") this.reactorRise(${-(Number(data.n) || 1)});`;
         if (op === 'height') return `if (typeof this.reactorSetHeight === "function") this.reactorSetHeight(${Number(data.n) || 0});`;
+        // Turn to a diagonal (1 lower left, 3 lower right, 7 upper left, 9 upper right): where the character shows one.
+        if (op === 'face8') return `if (typeof this.reactorFace8 === "function") this.reactorFace8(${[1, 3, 7, 9].includes(Number(data.n)) ? Number(data.n) : 3});`;
         if (op === 'faceceiling') return 'if (typeof this.reactorFacePose === "function") this.reactorFacePose(1);';
         if (op === 'faceground') return 'if (typeof this.reactorFacePose === "function") this.reactorFacePose(-1);';
         if (op === 'standup') return 'if (typeof this.reactorFacePose === "function") this.reactorFacePose(0);';
@@ -680,10 +719,11 @@ class SetMovementRouteEditor {
         const words = { rise: 'Rise', descend: 'Descend', faceceiling: 'Face Ceiling', faceground: 'Face Ground', standup: 'Stand Up',
             mirroron: 'Mirror ON', mirroroff: 'Mirror OFF', flipon: 'Flip ON', flipoff: 'Flip OFF', resetimage: 'Reset Image' };
         if (words[step.op]) return tt(words[step.op]);
+        if (step.op === 'face8') return `${tt('Turn')} ${tt(SetMovementRouteEditor.DIRECTION_NAMES[step.n] || 'Lower Right')}`;
         if (step.op === 'rotate') {
             const about = step.pivot === 'center' ? ` (${tt('About Center')})` : '';
             if (step.mode === 'by') return `${tt('Rotate by')} ${step.n >= 0 ? '+' : ''}${step.n}°${about}`;
-            const named = { 2: 'Down', 4: 'Left', 6: 'Right', 8: 'Up' }[step.dir];
+            const named = SetMovementRouteEditor.DIRECTION_NAMES[step.dir];
             if (step.mode === 'dir' && named) return `${tt('Rotate to')} ${tt(named)} (${step.n}°)${about}`;
             return `${tt('Rotate to')} ${step.n}°${about}`;
         }
@@ -878,7 +918,7 @@ class SetMovementRouteEditor {
         const dir = document.createElement('select');
         dir.className = 'dlg-rotate-dir';
         dir.style.cssText = fieldCss;
-        [[8, 'Up'], [6, 'Right'], [2, 'Down'], [4, 'Left']].forEach(([value, text]) => {
+        [[8, 'Up'], [9, 'Upper Right'], [6, 'Right'], [3, 'Lower Right'], [2, 'Down'], [1, 'Lower Left'], [4, 'Left'], [7, 'Upper Left']].forEach(([value, text]) => {
             const o = document.createElement('option');
             o.value = String(value);
             o.textContent = `${this._t(text)} (${SetMovementRouteEditor.ROTATE_DIRECTIONS[value]}°)`;
@@ -1500,7 +1540,6 @@ class SetMovementRouteEditor {
                 { code: 12, label: '1 Step Forward' },
                 { code: 13, label: '1 Step Back' },
                 { code: 14, label: 'Jump...' },
-                { code: 15, label: 'Wait...' },
                 { code: 45, reactor: 'rise', label: 'Rise' },
                 { code: 45, reactor: 'descend', label: 'Descend' },
                 { code: 45, reactor: 'height', label: 'Set Height...' },
@@ -1508,10 +1547,8 @@ class SetMovementRouteEditor {
                 { code: 45, reactor: 'teleport', label: 'Teleport to Tile...' },
             ],
             column2: [
-                { code: 16, label: 'Turn Down' },
-                { code: 17, label: 'Turn Left' },
-                { code: 18, label: 'Turn Right' },
-                { code: 19, label: 'Turn Up' },
+                // The eight ways to turn in one list (owner, 2026-12-11: "a dropdown or something so that all the options will fit").
+                { kind: 'turn', label: 'Turn to:' },
                 { code: 20, label: 'Turn 90\u00B0 R' },
                 { code: 21, label: 'Turn 90\u00B0 L' },
                 { code: 22, label: 'Turn 180\u00B0' },
@@ -1523,14 +1560,16 @@ class SetMovementRouteEditor {
                 { code: 28, label: 'Switch OFF...' },
                 { code: 29, label: 'Change Speed...' },
                 { code: 30, label: 'Change Freq...' },
+                { code: 15, label: 'Wait...' },
                 { code: 45, reactor: 'faceceiling', label: 'Face Ceiling' },
                 { code: 45, reactor: 'faceground', label: 'Face Ground' },
                 { code: 45, reactor: 'standup', label: 'Stand Up' },
                 { code: 45, reactor: 'rotate', label: 'Rotate...' },
-            ],
-            column3: [
+                // (The animation switches go on at the top of the next column.)
                 { code: 31, label: 'Walk Anim ON' },
                 { code: 32, label: 'Walk Anim OFF' },
+            ],
+            column3: [
                 { code: 33, label: 'Step Anim ON' },
                 { code: 34, label: 'Step Anim OFF' },
                 { code: 35, label: 'Dir Fix ON' },

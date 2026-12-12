@@ -35,8 +35,8 @@ test('on the shared context the room draws into a target PIXI samples: no readba
     assert.match(room, /const view=this\.view,sprite=view\.passSprite\(root\.Reactor3D\.GUEST_SLOT\);/);
     assert.match(r3d, /Reactor3D\.adoptGlTexture\(this\._pixi, source, handle\);\n\s+const texture = new PIXI\.Texture\(flip \? \{ source, rotate: PIXI\.groupD8\.MIRROR_VERTICAL/);
     // Its shadow rows and reflections with three's state forgotten first and PIXI's handed back after, effect passes too.
-    assert.match(room, /this\.renderer\.resetState\(\);\n[\s\S]{0,600}?this\.capturePace\(\);\n\s+try\{R\.prepareWorldFrame\([^\n]+\}\n\s+finally\{this\.renderer\.setRenderTarget\(null\);this\.view\._resetPixi\(\);\}\n\s+this\.drawPaced\(\);/);
-    assert.match(room, /try\{this\.view\.renderGuest\(this\.scene,this\.camera\);\}finally\{if\(blended\)this\.restorePace\(\);\}/, 'what a draw between updates moved is put back');
+    assert.match(room, /this\.renderer\.resetState\(\);\n[\s\S]{0,600}?this\.capturePace\(\);\n\s+try\{R\.prepareWorldFrame\([^\n]+\}\n\s+finally\{this\.renderer\.setRenderTarget\(null\);this\.view\._resetPixi\(\);(?:cuts\(\);)?\}\n\s+this\.drawPaced\(\);/);
+    assert.match(room, /try\{this\.view\.renderGuest\(this\.scene,this\.camera\);\}finally\{(?:cuts\(\);)?if\(blended\)this\.restorePace\(\);\}/, 'what a draw between updates moved is put back');
     // Lit from its own uniforms: the map's light split, which reads the map's, leaves the room's scene alone.
     assert.match(room, /this\.scene\.userData\.rrOwnLights = true;/);
     assert.match(read('runtime/reactor_3d_lighting.js'), /if \(scene\.userData && scene\.userData\.rrOwnLights\) return null;/);

@@ -812,6 +812,9 @@ class ProjectController {
     }
 
     async populateProjectUI() {
+        // An RPG Maker project still on RPG Maker's runtime is offered the Reactor runtime first, before its
+        // database and plugin list are read.
+        await this._offerRuntimeUpgrade();
         const runtimeRefresh = await this.projectManager.refreshReactorRuntime?.(
             this.currentProject.path,
             this.currentProject,
@@ -1631,6 +1634,82 @@ class ProjectController {
         });
     }
 
+    /** The projects whose authors kept RPG Maker's runtime when the upgrade was offered: not asked again on opening. */
+    _runtimeUpgradeDeclined(projectPath, remember = false) {
+        const key = 'rrRuntimeUpgradeDeclined';
+        let list = [];
+        try { list = JSON.parse(localStorage.getItem(key) || '[]'); } catch (error) { list = []; }
+        if (!Array.isArray(list)) list = [];
+        const id = require('path').resolve(projectPath);
+        if (!remember) return list.includes(id);
+        if (!list.includes(id)) list.push(id);
+        try { localStorage.setItem(key, JSON.stringify(list.slice(-200))); } catch (error) { /* asked again next time */ }
+        return true;
+    }
+
+    /**
+     * An RPG Maker MV or MZ project that still plays on RPG Maker's runtime is offered the Reactor runtime,
+     * with a backup of the whole project first (RuntimeUpgradeDialog). Kept, it is not asked again on
+     * opening; Build › Install Reactor Runtime… asks again (options.fromMenu). Resolves true when installed.
+     */
+    async _offerRuntimeUpgrade(options = {}) {
+        const pm = this.projectManager;
+        const project = this.currentProject;
+        const dialog = typeof window !== 'undefined' ? window.RRRuntimeUpgradeDialog : null;
+        if (!project?.path || !dialog || typeof pm.needsReactorRuntime !== 'function') return false;
+        if (!pm.needsReactorRuntime(project.path)) return false;
+        if (!options.fromMenu && this._runtimeUpgradeDeclined(project.path)) return false;
+        const engine = pm.isRpgMakerMvProject(project.path) ? 'RPG Maker MV' : 'RPG Maker MZ';
+        let gameTitle = this.databaseManager?.data?.system?.gameTitle || '';
+        if (!gameTitle) {
+            try { gameTitle = RRJson.parse(pm.fs.readFileSync(pm.path.join(project.path, 'data', 'System.json'))).gameTitle || ''; } catch (error) { /* the folder name */ }
+        }
+        const projectName = gameTitle || project.name || pm.path.basename(project.path);
+        this.logProjectOpen?.('runtime-upgrade:offered', { projectPath: project.path, engine });
+        const answer = await dialog.show({
+            projectName,
+            engine,
+            zipPath: pm.backupTargetPath(project.path, 'zip'),
+            folderPath: pm.backupTargetPath(project.path, 'folder'),
+            declineLabel: options.fromMenu ? this._tt('Cancel') : null,
+            menuPath: `${this._t('menu.build')} › ${this._runtimeInstallTitle()}`,
+            measure: () => pm.listProjectFiles(project.path).then(list => ({ files: list.files.length, bytes: list.bytes })),
+            upgrade: async (backup, report, stopped) => {
+                let backupResult = null;
+                if (backup === 'zip' || backup === 'folder') {
+                    const verb = backup === 'zip' ? this._tt('Zipping the project… {done} of {total} files') : this._tt('Copying the project… {done} of {total} files');
+                    backupResult = await pm.backupProject(project.path, backup, {
+                        shouldStop: stopped,
+                        onProgress: step => report(step.bytes ? 0.95 * step.bytesDone / step.bytes : 0.95 * step.done / Math.max(1, step.total),
+                            verb.split('{done}').join(step.done.toLocaleString()).split('{total}').join(step.total.toLocaleString()))
+                    });
+                    if (!backupResult.ok) return backupResult;
+                }
+                report(0.96, this._tt('Installing the RPG Reactor runtime…'));
+                const result = await pm.installReactorRuntime(project.path, projectName);
+                if (!result.ok) {
+                    return { ...result, error: `${this._tt('Could not install the Reactor runtime:')} ${result.error}`
+                        + (backupResult ? `\n${this._tt('The backup is at:')} ${backupResult.path}` : '') };
+                }
+                report(1, '');
+                return { ...result, backup: backupResult };
+            }
+        });
+        if (!answer.upgraded) {
+            this.logProjectOpen?.('runtime-upgrade:kept', { projectPath: project.path });
+            if (!options.fromMenu) this._runtimeUpgradeDeclined(project.path, true);
+            return false;
+        }
+        this.logProjectOpen?.('runtime-upgrade:installed', { projectPath: project.path, backup: answer.result.backup?.path || null });
+        window.RRAchievements?.earn('RUNTIME_INSTALL');
+        const lines = [this._tt('Reactor runtime installed. Playtest and deployment now use the RPG Reactor engine.')];
+        if (answer.result.backup?.path) lines.push(`${this._tt('The backup is at:')}\n${answer.result.backup.path}`);
+        if (answer.result.archivedTo) lines.push(`${this._tt('The previous RPG Maker runtime was archived to')} ${answer.result.archivedTo} ${this._tt('in the project folder.')}`);
+        // Not awaited: the project loads behind the notice.
+        RRDialog.alert(lines.join('\n\n'), { title: this._runtimeInstallTitle() });
+        return true;
+    }
+
     async installReactorRuntime() {
         const ui = this.uiManager;
         const title = this._runtimeInstallTitle();
@@ -1643,6 +1722,10 @@ class ProjectController {
         }
         const pm = this.projectManager;
         const projectPath = this.currentProject.path;
+        // A project still on RPG Maker's runtime gets the same offer as on opening, with its backup.
+        if (pm.needsReactorRuntime?.(projectPath) && typeof window !== 'undefined' && window.RRRuntimeUpgradeDialog) {
+            return this._offerRuntimeUpgrade({ fromMenu: true });
+        }
         const jsPath = pm.path.join(projectPath, 'js');
         const hasReactorManifest = pm.fs.existsSync(pm.path.join(jsPath, 'reactor_plugins.js'));
         const hasRpgMakerManifest = pm.fs.existsSync(pm.path.join(jsPath, 'plugins.js'));

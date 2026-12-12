@@ -101,6 +101,13 @@
             cut.rrLvlCount.value = 0;
             cut.rrLvlOver.value[0] = L.NO_CROP;
             cut.rrLvlTop.value = -1e9;
+            if (cut.rrLvlRock) { cut.rrLvlRock.value[0] = 0; cut.rrLvlRock.value[1] = 0; }
+            // A closed room's clip, as the game makes it (Reactor3D.Levels.update): the map under it is not drawn over its
+            // floor, nor the map over it under its ceiling, but through the openings. Without it the Lake's hills, set
+            // under the Reactor room as well as over it, stood up through the room's floor here and not in the game
+            // (owner, 2026-12-11). The edited map's own materials are reset once: one may have been a level body's.
+            const clipSeen = new Set();
+            if (L.applyClip && scene._rrLvlClipSig !== 'main') { L.applyClip(scene, 0, 0, 0, true, null); scene._rrLvlClipSig = 'main'; }
             let again = false, changed = false;
             const rises = {};
             for (const side of SIDES) {
@@ -137,6 +144,8 @@
                     L.cutFor(cut, map, side, level, record.map);
                     if (side === 'below') L.under(cut, body, record.map);
                     if (side === 'above') { cut.rrLvlOver.value[0] = this.cropAt(map, level, record.map); cut.rrLvlOver.value[1] = this.OVER_MARGIN; }
+                    if (L.rock) L.rock(cut, map);
+                    if (L.clipRange && L.applyClip) { const clip = L.clipRange(side, map, level); L.applyClip(body.scene, clip[0], clip[1], clip[2], false, clipSeen); }
                 }
             }
             if (this.mark(editor, scene, map, open, rises)) changed = true;

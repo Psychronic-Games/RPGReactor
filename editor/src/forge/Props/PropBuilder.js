@@ -181,6 +181,7 @@ class PropBuilder {
                     <button class="rr-btn-chip rr-prop-picture">${this._t('Export Picture')}</button>
                     <button class="rr-btn-chip rr-prop-sheet">${this._t('Export Sprite Sheet')}</button>
                     <button class="rr-btn-chip rr-c3d-save rr-prop-save">${this._t('Export Model To Project')}</button>
+                    <button class="rr-btn-chip rr-forge-save-to rr-prop-save-to" aria-label="${rrEscapeHtml(this._t('Export To Folder…'))}" title="${rrEscapeHtml(this._t('Export To Folder…') + ' · ' + this._t('Write the model (its GLB, picture and design) into a folder you choose, outside the project too'))}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10v6"/><path d="M9 13l3 3 3-3"/></svg></button>
                 </div>
                 <div class="rr-c3d-body rr-prop-body">
                     <div class="rr-prop-types">
@@ -231,6 +232,7 @@ class PropBuilder {
         });
         this._renderDesignGroups();
         q('.rr-prop-save').addEventListener('click', () => this.save());
+        q('.rr-prop-save-to')?.addEventListener('click', () => RRForgeSaveAs.folder(this._lastExportDir || null, chosen => { this._lastExportDir = chosen; this.save({ folder: chosen }); }));
         q('.rr-prop-picture').addEventListener('click', () => { if (window.RRPropSpriteSheet && this._view && this._result) { this._settle(); RRPropSpriteSheet.openPicturePanel(this); } });
         q('.rr-prop-sheet').addEventListener('click', () => { if (window.RRPropSpriteSheet && this._view && this._result) { this._settle(); RRPropSpriteSheet.openPanel(this); } });
         q('.rr-prop-motion').addEventListener('click', e => { const b = e.target.closest('[data-motion]'); if (b) this._setMotion(b.dataset.motion); });
@@ -599,7 +601,7 @@ class PropBuilder {
         view.clock.reset();
         let carried = 0;
         const paused = () => (typeof document !== 'undefined' && document.hidden)
-            || (typeof window !== 'undefined' && (window.reactor?.playtestManager?.ownsGpu?.() || window.RRDetachedWindow?.previewActive?.(this._root) === false));
+            || (typeof window !== 'undefined' && (window.reactor?.playtestManager?.ownsGpu?.() || window.RRDetachedWindow?.previewActive?.(this.root) === false));
         const step = () => {
             if (!this._view) return;
             if (paused()) { view.loop = 0; return; }
@@ -1565,8 +1567,9 @@ class PropBuilder {
         return Buffer.from(c.toDataURL('image/png').split(',')[1], 'base64');
     }
 
-    async save() {
-        const project = this._project();
+    /** Export Model To Project, or (`folder`) Export To Folder: the same files, in `<folder>/<name>/`. */
+    async save(options = {}) {
+        const project = this._project(), outside = options.folder || null;
         if (!project) return;
         let name = this._folderName(this.name);
         if (!name) {
@@ -1577,7 +1580,7 @@ class PropBuilder {
             if (input) input.value = name;
         }
         const fs = require('fs'), path = require('path');
-        const folder = path.join(this._propsDir(), name), file = path.join(folder, name + '.glb');
+        const folder = path.join(outside || this._propsDir(), name), file = path.join(folder, name + '.glb');
         if ([file, path.join(folder, 'source', name + '.glb')].some(at => fs.existsSync(at)) && !await RRDialog.confirm(this._t('Replace the saved prop {name}?', { name }), { title: this._t('Export Model To Project'), ok: this._t('Replace'), danger: true })) return;
         this._status(this._t('Saving…'));
         this._saving = true;
@@ -1640,6 +1643,7 @@ class PropBuilder {
             }
             atomic(fs, sidecarFile, JSON.stringify(Object.assign(kept, own, { transform: Object.assign({}, kept.transform || {}, own.transform) }, vehicle), null, 2) + '\n');
             await window.RPGReactorHost?.flush?.();
+            if (outside) { this._status(this._t('Saved to {path}.', { path: folder }), 'ok'); return; }
             this._status(this._t('Saved to 3D Models › Props/{name}.', { name }), 'ok');
             window.RRAchievements?.earn('FORGE_PROP');
             window.dispatchEvent(new CustomEvent('rr-models-changed', { detail: { name: 'Props/' + name } }));

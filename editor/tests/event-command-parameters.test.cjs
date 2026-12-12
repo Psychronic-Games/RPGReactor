@@ -86,6 +86,11 @@ const VARIABLE_LENGTH = new Set([111]);
 // so this stays excluded until there is enough authored data to explain it.
 const UNEXPLAINED_SHAPE = new Set([403]);
 
+// RPG Reactor's own trailing values after RPG Maker's parameters, written only when used, so a command
+// without them stays exactly as RPG Maker stores it: code → the first optional index. Transfer Player's
+// diagonal (`{ rrDir8 }` at params[6], 2026-12-11; the game reads it as absent when it is).
+const OPTIONAL_TAIL = new Map([[201, 6]]);
+
 test('every command editor emits enough parameters for the interpreter to read', () => {
     const arity = runtimeArity();
     const short = [];
@@ -93,8 +98,9 @@ test('every command editor emits enough parameters for the interpreter to read',
         const source = fs.readFileSync(path.join(commandsDir, file), 'utf8');
         for (const emitted of emittedCommands(source)) {
             if (VARIABLE_LENGTH.has(emitted.code)) continue;
-            const needed = arity.get(emitted.code);
+            let needed = arity.get(emitted.code);
             if (needed === undefined) continue;
+            if (OPTIONAL_TAIL.has(emitted.code)) needed = Math.min(needed, OPTIONAL_TAIL.get(emitted.code));
             if (emitted.count < needed) {
                 short.push(`${file}:${emitted.line} code ${emitted.code} emits ${emitted.count}, interpreter reads ${needed}`);
             }

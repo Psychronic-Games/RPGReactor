@@ -367,6 +367,8 @@
         /** A wall side: the step into it (across, down) and the direction a character faces walking into it. */
         WALLS: { north: [0, -1, 8], east: [1, 0, 6], south: [0, 1, 2], west: [-1, 0, 4] },
         BACK: { north: "south", south: "north", east: "west", west: "east", floor: "ceiling", ceiling: "floor" },
+        /** A facing's yaw in degrees (the camera's: north 0, east 90), and the way its right hand points along the walls (+1: east or south). */
+        YAW: { 8: 0, 6: 90, 2: 180, 4: 270 }, RIGHT: { 8: 1, 6: 1, 2: -1, 4: -1 },
         /** The most a map keeps, and how large one may be. */
         MOST: 32, WIDEST: 16,
         /** A wall opening a body walks through: as tall as a body and some. */
@@ -410,6 +412,9 @@
             // A Database animation played on whoever comes out of it (an effect made in the Effekseer forge, as any).
             const animation = Math.round(num(entry.animation, 0));
             if (animation > 0) shaped.animation = animation;
+            // A Database animation played over the opening, looped (the Stargate Gun's: the Forge's stargate portal).
+            const portal = Math.round(num(entry.portalAnimation, 0));
+            if (portal > 0) shaped.portalAnimation = portal;
             // One way only: the other end is not made a way back (on its map, or on this one).
             if (entry.oneWay === true) shaped.oneWay = true;
             const to = entry.to && typeof entry.to === "object" ? endOf(entry.to, false) : null;
@@ -479,6 +484,7 @@
             const made = { id: "gun-" + key, gun: key, x: end.x, y: end.y, side: end.side, w: end.w || 1, h: end.h || O.WALL_TALL, color: end.color || O.COLORS[key],
                 to: other ? { map: other.map, x: other.x, y: other.y, z: other.z, side: other.side } : null };
             if (Number.isFinite(end.z)) made.z = end.z;
+            if (end.portalAnimation > 0) made.portalAnimation = end.portalAnimation;
             list.push(made);
         }
         gunKept = { id, ends, own, list };
@@ -562,11 +568,15 @@
         const to = from.to;
         if (!to) return null;
         const fromWall = !!O.WALLS[from.side], toWall = !!O.WALLS[to.side];
-        // Across the opening: the same place along it, held to the other end.
+        // Across the opening: the same place along it, held to the other end. Between two walls it is counted from the
+        // walker's left on both sides (going in, and coming out facing away): counted from the west or north end of
+        // each, a north wall into another north wall came out mirrored, the left end out of the right.
         const along = fromWall ? (from.side === "north" || from.side === "south" ? body.x - from.x : body.y - from.y) : body.x - from.x;
         const down = fromWall ? 0 : body.y - from.y;
         const width = Math.max(1, from.w || 1), deep = toWall ? 1 : Math.max(1, from.h || 1);
-        const a = Math.max(0, Math.min(width - 1, Math.round(along))), b = Math.max(0, Math.min(deep - 1, Math.round(down)));
+        let a = Math.max(0, Math.min(width - 1, Math.round(along))), b = Math.max(0, Math.min(deep - 1, Math.round(down)));
+        const outFacing = toWall ? O.WALLS[O.BACK[to.side]][2] : 0;
+        if (fromWall && toWall && O.RIGHT[O.WALLS[from.side][2]] !== O.RIGHT[outFacing]) a = width - 1 - a;
         let x = to.x, y = to.y;
         if (toWall) { if (to.side === "north" || to.side === "south") x += a; else y += a; }
         else { x += a; y += b; }
@@ -575,9 +585,18 @@
         // `known`: the height there was said or worked out; else worked out on arrival from `base` (Game_Player.arriveByOpening).
         const out = { map: to.map, x, y, d: body.d || 2, alt: z, vz: 0, walk: false, side: to.side, base: z, known: Number.isFinite(to.z) || !!there, from: from.id };
         if (from.animation) out.animation = from.animation;
+        // How the way out is turned from the way in, for a view that turns with the player (third and first person:
+        // Game_Player.arriveByOpening): wall to wall, by the turn between the two walls (in by a north wall and out of
+        // a west one is a quarter turn right: forward is east now); out of a wall from a floor or a ceiling, the view
+        // faces out of it (`faceOut`). Into a floor or a ceiling the view stays.
+        if (fromWall && toWall) out.turn = ((O.YAW[outFacing] - O.YAW[O.WALLS[from.side][2]]) % 360 + 360) % 360;
+        else if (toWall) out.faceOut = true;
+        // Fallen into a floor (or up into a ceiling) and out of a wall: the fall's speed throws it out of the wall
+        // (Game_Player.arriveByOpening: a leap). Gravity is the world's own; the way the body goes turns with the ends.
+        if (!fromWall && toWall && speed > 0) out.fling = speed;
         if (toWall) {
             // Out of a wall: facing away from it, stepping out, as far over its bottom as it went in over the other's.
-            out.d = O.WALLS[O.BACK[to.side]][2];
+            out.d = outFacing;
             out.alt = z + Math.max(0, Number(body.over) || 0);
             out.walk = true;
         } else if (to.side === "floor") {
@@ -2876,10 +2895,14 @@
     O.material = function(color, linked) {
         const THREE = root.THREE;
         return new THREE.ShaderMaterial({
-            uniforms: { rrTime: O.time || (O.time = { value: 0 }), rrColor: { value: new THREE.Color(color) }, rrLinked: { value: linked ? 1 : 0 }, rrFlare: { value: 0 } },
+            uniforms: { rrTime: O.time || (O.time = { value: 0 }), rrColor: { value: new THREE.Color(color) }, rrLinked: { value: linked ? 1 : 0 }, rrFlare: { value: 0 },
+                // The other side, drawn from there (`O.prepareViews`): its picture, whether there is one this frame, and
+                // the pixels of the draw it is looked up by (the picture is the whole view, as the screen is).
+                rrView: { value: null }, rrViewOn: { value: 0 }, rrViewport: { value: new THREE.Vector4(0, 0, 1, 1) }, rrViewMix: O.viewMix || (O.viewMix = { value: O.VIEW_MIX }) },
             vertexShader: "varying vec2 vUv;\nvoid main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
             fragmentShader: [
                 "uniform float rrTime; uniform vec3 rrColor; uniform float rrLinked; uniform float rrFlare; varying vec2 vUv;",
+                "uniform sampler2D rrView; uniform float rrViewOn; uniform vec4 rrViewport; uniform float rrViewMix;",
                 "void main() {",
                 "  vec2 p = vUv * 2.0 - 1.0; float r = length(p); float a = atan(p.y, p.x);",
                 "  float edge = 1.0 - smoothstep(0.88, 1.0, r);",
@@ -2889,6 +2912,14 @@
                 "  vec3 col = mix(rrColor * 0.25, rrColor * 1.8, clamp(swirl * 0.55 + rim, 0.0, 1.0)) + vec3(rim * 0.35 + rrFlare * 0.8);",
                 "  col = mix(col, rrColor * 0.15 + vec3(0.02, 0.03, 0.06), core * 0.45);",
                 "  float alpha = edge * mix(0.3, 0.95, max(rim, swirl * rrLinked)) * mix(0.45, 1.0, rrLinked) + rrFlare * edge * 0.3;",
+                // The far side seen through it, under a veil of the swirl: most of it inside the rim, none at the rim.
+                "  if (rrViewOn > 0.5) {",
+                "    vec2 suv = (gl_FragCoord.xy - rrViewport.xy) / rrViewport.zw;",
+                "    float inner = edge * (1.0 - rim) * (1.0 - rrFlare * 0.5);",
+                "    vec3 far = texture2D(rrView, suv).rgb;",
+                "    col = mix(col, far + rrColor * swirl * 0.12 * (1.0 - step(0.999, rrViewMix)), inner * rrViewMix);",
+                "    alpha = max(alpha, inner * 0.97);",
+                "  }",
                 "  if (alpha < 0.02) discard;",
                 "  gl_FragColor = vec4(col, min(alpha, 1.0));",
                 "}"
@@ -2942,6 +2973,9 @@
         return { x: end.x + 1 - lift, y: mid, z: end.y + end.w / 2, w: end.w, h: t, rx: 0, ry: -Math.PI / 2 };
     };
     O.clear = function() {
+        if (R.extraViewFrustums) R.extraViewFrustums.length = 0;
+        if (O.stopEffects) O.stopEffects();
+        for (const mesh of O.group ? O.group.children : []) { const u = mesh.material && mesh.material.uniforms; if (u && u.rrViewOn) { u.rrViewOn.value = 0; u.rrView.value = null; } }
         if (O.group) {
             if (O.group.parent) O.group.parent.remove(O.group);
             O.group.traverse(child => { if (child.geometry) { try { child.geometry.dispose(); child.material.dispose(); } catch (error) { /* a renderer already gone */ } } });
@@ -2961,6 +2995,9 @@
             mesh.name = "opening:" + end.id;
             mesh.userData.rrOpening = end.id;
             mesh.userData.rrKey = [end.x, end.y, end.z, end.side, end.w, end.h].join(",");
+            mesh.userData.rrEnd = end;
+            // The pixels of the draw it is in, read as it is drawn (a pass's own target, or the canvas).
+            mesh.onBeforeRender = renderer => { const u = mesh.material.uniforms; if (u && u.rrViewOn.value) renderer.getCurrentViewport(u.rrViewport.value); };
             if (end.to) mesh.add(O.sparks(color, at.w, at.h));
             group.add(mesh);
         }
@@ -2988,7 +3025,7 @@
         if (!THREE || !scene || !mapData || !O.enabled) { if (O.group) O.clear(); return; }
         const list = O.here(mapData), frame = root.Graphics ? root.Graphics.frameCount : 0;
         const stamp = list.length ? list.map(e => [e.id, e.x, e.y, e.z, e.side, e.w, e.h, e.color, e.to ? e.to.map : 0].join(",")).join("|") : "";
-        if (O.scene !== scene || O.drawn !== stamp) {
+        if (O.scene !== scene || O.drawn !== stamp || (O.group && !O.group.parent)) {
             // (An end that was there before is not opened again: a map entered shows its ends open.)
             const fresh = O.scene === scene, before = new Map();
             if (O.group) for (const child of O.group.children) before.set(child.userData.rrOpening, child.userData.rrKey);
@@ -2997,7 +3034,11 @@
             if (!list.length) return;
             O.group = O.build(mapData, list);
             for (const mesh of O.group.children) if (fresh && before.get(mesh.userData.rrOpening) !== mesh.userData.rrKey) O.born.set(mesh.userData.rrOpening, frame);
-            scene.add(O.group);
+            // With the ground and the models (MapScene.belowGroup): under the scene itself it was drawn in every pass,
+            // over the characters in the passes drawn on a cleared depth (owner, 2026-12-11: "always playing on top
+            // of my team"). In the one depth with them, someone in front of an end stands in front of it.
+            const holder = live.scene.belowGroup ? live.scene.belowGroup() : scene;
+            holder.add(O.group);
         }
         if (O.time) O.time.value = frame / 60;
         // Opening (it grows from its middle) and flaring.
@@ -3012,8 +3053,221 @@
             mesh.material.uniforms.rrFlare.value = Math.max(flare, 1 - grow);
             for (const child of mesh.children) if (child.material && child.material.uniforms && child.material.uniforms.rrFlare) child.material.uniforms.rrFlare.value = flare;
         }
+        O.updateEffects(scene);
     };
 
+
+    // Each end that leads somewhere wears its portal animation (`portalAnimation`: the gun's, or the opening's own), looped
+    // over its surface: an Effekseer one is drawn in the scene where the end is (Reactor3D.spawnAnchoredAnimation, on a
+    // holder of the end's own standing at its middle, turned as its surface is). It plays see-through (PORTAL_ALPHA) and
+    // tinted toward the end's colour, so the far side shows through it. Owner, 2026-12-11: a portal effect from the
+    // Forge "super-imposed on top of the existing", chosen in the gun's settings.
+    O.PORTAL_ALPHA = 0.3;
+    /**
+     * Whether ends play their portal animations at all.
+     */
+    O.PORTAL_EFFECTS = true;
+    /** How far the effect's tint is toward white from the end's colour (a full tint multiplied the blue horizon into mud). */
+    O.PORTAL_TINT_WHITE = 0.7;
+    /** The portal effect's size against the end (its disc a little inside the rim). */
+    O.PORTAL_FILL = 0.9;
+    /**
+     * How many Effekseer units across a portal animation is taken to be, to fit it to its end: the Forge's Portal recipe
+     * at its own size (6) draws its surface 6.9 across (2.3 × size × 0.5). The animation's Scale in the Database sizes
+     * any other from there. (Taken as 2.3, the surface alone, it played three times too big: 20 tiles across a 7.)
+     */
+    O.PORTAL_UNITS = 6.9;
+    O.effects = new Map();
+    O.stopEffect = function(key) {
+        const held = O.effects.get(key);
+        O.effects.delete(key);
+        if (!held) return;
+        const spriteset = root.SceneManager && root.SceneManager._scene ? root.SceneManager._scene._spriteset : null;
+        for (const entry of held.holder.anchored || []) {
+            try { if (entry.fx3d && R.EffekseerScene) R.EffekseerScene.stop(entry.fx3d); } catch (error) { /* gone */ }
+            try { if (spriteset && spriteset.removeAnimation && entry.sprite && entry.sprite.parent) spriteset.removeAnimation(entry.sprite); } catch (error) { /* gone */ }
+            if (entry.standIn && entry.standIn.parent) entry.standIn.parent.removeChild(entry.standIn);
+        }
+        held.holder.anchored = [];
+        if (held.holder.object && held.holder.object.parent) held.holder.object.parent.remove(held.holder.object);
+    };
+    O.stopEffects = function() { for (const key of Array.from(O.effects.keys())) O.stopEffect(key); };
+    O.updateEffects = function(scene) {
+        const THREE = root.THREE, player = root.$gamePlayer, animations = root.$dataAnimations;
+        const live = new Set();
+        if (O.PORTAL_EFFECTS && THREE && scene && O.group && player && animations && R.spawnAnchoredAnimation && R.updateAnchoredAnimations) {
+            for (const mesh of O.group.children) {
+                const end = mesh.userData.rrEnd, id = end && end.to ? end.portalAnimation : 0;
+                if (!(id > 0) || !animations[id]) continue;
+                const key = mesh.userData.rrOpening + "|" + mesh.userData.rrKey + "|" + id;
+                live.add(key);
+                let held = O.effects.get(key);
+                if (!held) {
+                    const object = new THREE.Object3D();
+                    object.name = "opening-effect:" + end.id;
+                    // Only where the end is: its turn goes in `rotate` below. A holder turned as well was counted twice (the
+                    // anchored effect adds its holder's yaw to `rotate`), so an east or west end's 90° became 180° and its
+                    // disc stood square across the wall (owner, 2026-12-11: "perpendicular to the portal"). The end's turn
+                    // is YXZ, Effekseer's rotation the same order.
+                    object.position.copy(mesh.position);
+                    scene.add(object);
+                    object.updateMatrixWorld(true);
+                    const animation = animations[id], size = Math.min(end.w, end.h || end.w) * O.PORTAL_FILL;
+                    // The holder is as big as the end (its span: what the effect is sized and its screen box measured by,
+                    // EffekseerScene.sync). One Effekseer unit is span / 26 tiles at the record's scale, so the disc
+                    // (PORTAL_UNITS across) is `size` across at this factor.
+                    object.userData.glbSize = { x: size, y: size, z: size };
+                    const factor = 26 / O.PORTAL_UNITS * 100 / Math.max(1, animation.scale || 100);
+                    const rotate = [mesh.rotation.x * 180 / Math.PI, mesh.rotation.y * 180 / Math.PI, 0];
+                    held = { holder: { object, anchored: [] }, effect: { name: "opening:" + end.id, animation: id, loop: true, scale: factor, rotate, anchor: { offset: [0, 0, 0] } },
+                        color: new THREE.Color(end.color || O.COLORS.map).lerp(new THREE.Color(1, 1, 1), O.PORTAL_TINT_WHITE) };
+                    O.effects.set(key, held);
+                    try { R.spawnAnchoredAnimation(held.effect, player, held.holder); } catch (error) { if (typeof console !== "undefined") console.warn("Reactor3D: an opening's portal animation could not be played.", error); }
+                }
+                try { R.updateAnchoredAnimations(held.holder); } catch (error) { /* the next frame */ }
+                // Each play (a loop starts new ones) see-through and tinted.
+                if (!held.plane) {
+                    const out = new THREE.Vector3(0, 0, 1).applyQuaternion(mesh.quaternion);
+                    held.plane = { position: mesh.position.clone().addScaledVector(out, 0.06), quaternion: mesh.quaternion.clone() };
+                }
+                // Each play (a loop starts new ones) see-through and tinted, its quad lying on the end (EffekseerScene.render).
+                for (const entry of held.holder.anchored) if (entry.fx3d) { entry.fx3d.rrColor = [held.color.r * 255, held.color.g * 255, held.color.b * 255, O.PORTAL_ALPHA * 255]; entry.fx3d.rrPlane = held.plane; }
+            }
+        }
+        for (const key of Array.from(O.effects.keys())) if (!live.has(key)) O.stopEffect(key);
+    };
+    /** The quads the portal effects are drawn on, out of sight for a draw from elsewhere (a view through an end). */
+    O.effectQuads = function(visible) {
+        for (const held of O.effects.values()) for (const entry of held.holder.anchored) { const quad = entry.fx3d && entry.fx3d.quad; if (quad && quad.mesh) quad.mesh.visible = visible; }
+    };
+
+    // The far side of each end that leads somewhere, seen through it: the main camera carried through the two ends (the
+    // way in to the way out), drawn into a picture a frame before the frame's own draw (Viewport.renderPass), and shown
+    // through the swirl (O.material). The end come out of is the picture's near plane, so the wall round it is not
+    // drawn. An end leading to another map shows that map's world, built unseen where it stands (O.bodies): this map is
+    // hidden for that draw and that world shown. Owner, 2026-12-11: "I'd like to be able to see the other map from the
+    // other side (at least with animation over it so it might be semi-transparent)".
+    O.VIEWS = true;
+    /** The most ends seen through a frame (the nearest in sight), how far off one still is, and the picture's size against the screen's. */
+    O.VIEW_MOST = 2; O.VIEW_REACH = 40; O.VIEW_SCALE = 0.5; O.VIEW_SCALE_WEAK = 0.35;
+    /** How much of the far side shows inside the rim (the rest is the swirl over it). */
+    O.VIEW_MIX = 0.74;
+    O._viewTargets = new Map(); O._viewRefresh = -1; O._viewTick = 0;
+    O.dropViews = function() { for (const target of O._viewTargets.values()) target.dispose(); O._viewTargets.clear(); };
+    /** Where an end's surface stands, as a matrix (no scale): `pose` is O.placement's. */
+    O.poseMatrix = function(pose, out) {
+        const THREE = root.THREE, q = O._viewQ || (O._viewQ = new THREE.Quaternion()), e = O._viewE || (O._viewE = new THREE.Euler());
+        e.set(pose.rx, pose.ry, 0, "YXZ"); q.setFromEuler(e);
+        return out.compose(O._viewP || (O._viewP = new THREE.Vector3()).set(pose.x, pose.y, pose.z), q, O._viewS || (O._viewS = new THREE.Vector3(1, 1, 1)));
+    };
+    /** The far end of `end` as a pose, on the map it is on (`there`: that map's data), its size the near end's. */
+    O.farPose = function(end, there) {
+        const to = end.to;
+        return O.placement(there, { x: to.x, y: to.y, z: to.z, side: to.side, w: end.w, h: end.h });
+    };
+    O.prepareViews = function(renderer, mapScene, scene, camera) {
+        const THREE = root.THREE, group = O.group, mapData = root.$dataMap;
+        if (!O.VIEWS || !THREE || !renderer || !scene || !camera || !group || !group.parent || !mapData || !camera.isPerspectiveCamera) return;
+        const refresh = root.Graphics ? (root.Graphics.refreshCount !== undefined ? root.Graphics.refreshCount : root.Graphics.frameCount) : 0;
+        if (O._viewRefresh === refresh) return;
+        O._viewRefresh = refresh;
+        const weak = !!(root.Graphics && root.Graphics.gpuTier === "weak");
+        // (A weak card draws them every other refresh: the picture stays up between.)
+        if (weak && (O._viewTick++ & 1)) return;
+        const here = O.idOf(mapData), eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+        const frustum = O._frustum || (O._frustum = new THREE.Frustum()), m = O._viewM || (O._viewM = new THREE.Matrix4());
+        frustum.setFromProjectionMatrix(m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+        const wanted = [];
+        for (const mesh of group.children) {
+            const end = mesh.userData.rrEnd, u = mesh.material && mesh.material.uniforms;
+            if (!u) continue;
+            u.rrViewOn.value = 0;
+            if (!end || !end.to || !mesh.visible) continue;
+            // In sight, near enough, and seen from its front.
+            const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(mesh.quaternion);
+            if (normal.dot(new THREE.Vector3().subVectors(eye, mesh.position)) <= 0.05) continue;
+            const away = eye.distanceTo(mesh.position);
+            if (away > O.VIEW_REACH) continue;
+            if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
+            const sphere = (O._viewSphere || (O._viewSphere = new THREE.Sphere())).copy(mesh.geometry.boundingSphere).applyMatrix4(mesh.matrixWorld);
+            if (!frustum.intersectsSphere(sphere)) continue;
+            let there = null, body = null;
+            if (end.to.map === here) there = mapData;
+            else { body = O.bodies.get(end.to.map); if (!body || body.stage || !body.record || !body.record.map) continue; there = body.record.map; }
+            wanted.push({ mesh, end, there, body, away });
+        }
+        // The views' frustums, for the lights the next frame chooses (Reactor3D.extraViewFrustums): kept until a frame draws none.
+        const frustums = R.extraViewFrustums || (R.extraViewFrustums = []);
+        if (!wanted.length) { frustums.length = 0; return; }
+        wanted.sort((a, b) => a.away - b.away);
+        let used = 0;
+        const size = renderer.getDrawingBufferSize(O._viewSize || (O._viewSize = new THREE.Vector2()));
+        const scale = weak ? O.VIEW_SCALE_WEAK : O.VIEW_SCALE, w = Math.max(64, Math.round(size.x * scale)), h = Math.max(64, Math.round(size.y * scale));
+        const view = O._viewCamera || (O._viewCamera = new THREE.PerspectiveCamera());
+        const A = O._viewA || (O._viewA = new THREE.Matrix4()), B = O._viewB || (O._viewB = new THREE.Matrix4());
+        const turn = O._viewTurn || (O._viewTurn = new THREE.Matrix4().makeRotationY(Math.PI));
+        const previous = renderer.getRenderTarget();
+        renderer.resetState();
+        const kids = scene.children, shown = [];
+        try {
+            group.visible = false;
+            O.effectQuads(false);
+            for (let i = 0; i < wanted.length && i < O.VIEW_MOST; i++) {
+                const { mesh, end, there, body } = wanted[i];
+                const far = O.farPose(end, there);
+                // The eye carried through: out of the near end's frame, turned about, into the far end's.
+                O.poseMatrix(far, B);
+                A.compose(mesh.position, mesh.quaternion, O._viewS || new THREE.Vector3(1, 1, 1));
+                const carried = m.copy(B).multiply(turn).multiply(A.invert()).multiply(camera.matrixWorld);
+                carried.decompose(view.position, view.quaternion, view.scale);
+                view.fov = camera.fov; view.aspect = camera.aspect; view.near = camera.near; view.far = camera.far;
+                view.updateMatrixWorld(true);
+                const plain = (camera.userData && camera.userData.rrPlainProjection) || camera.projectionMatrix;
+                view.projectionMatrix.copy(plain);
+                // The far end's surface as the near plane: what stands behind it (its wall) is not drawn.
+                const n = new THREE.Vector3(0, 0, 1).applyMatrix4(new THREE.Matrix4().extractRotation(B)), p = new THREE.Vector3().setFromMatrixPosition(B);
+                const plane = (O._viewPlane || (O._viewPlane = new THREE.Plane())).setFromNormalAndCoplanarPoint(n, p).applyMatrix4(view.matrixWorldInverse);
+                const clip = (O._viewClip || (O._viewClip = new THREE.Vector4())).set(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant);
+                const e = view.projectionMatrix.elements;
+                const q = (O._viewQ4 || (O._viewQ4 = new THREE.Vector4())).set((Math.sign(clip.x) + e[8]) / e[0], (Math.sign(clip.y) + e[9]) / e[5], -1, (1 + e[10]) / e[14]);
+                clip.multiplyScalar(2 / clip.dot(q));
+                if (!O._viewNoClip) { e[2] = clip.x; e[6] = clip.y; e[10] = clip.z + 1 - 0.003; e[14] = clip.w; }
+                view.projectionMatrixInverse.copy(view.projectionMatrix).invert();
+                let target = O._viewTargets.get(i);
+                if (!target) { target = new THREE.WebGLRenderTarget(w, h, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false }); if (R.sharePassOutput) R.sharePassOutput(target); O._viewTargets.set(i, target); }
+                else if (target.width !== w || target.height !== h) target.setSize(w, h);
+                // Another map: only its world is drawn (this map's hidden for the draw), its sky round the eye.
+                if (body) {
+                    for (const child of kids) if (child !== body.group && child.visible) { child.visible = false; shown.push(child); }
+                    body.group.visible = true;
+                    const sky = body.scene && body.scene._sky;
+                    if (sky) { sky.visible = true; sky.position.copy(view.position); sky.updateMatrix(); sky.updateMatrixWorld(true); }
+                }
+                try {
+                    renderer.setRenderTarget(target);
+                    renderer.clear();
+                    if (R.withSkyAt) R.withSkyAt(scene, view.position, () => renderer.render(scene, view)); else renderer.render(scene, view);
+                } finally {
+                    if (body) {
+                        body.group.visible = false;
+                        if (body.scene && body.scene._sky) body.scene._sky.visible = false;
+                        for (const child of shown) child.visible = true;
+                        shown.length = 0;
+                    }
+                }
+                const u = mesh.material.uniforms;
+                u.rrView.value = target.texture; u.rrViewOn.value = 1;
+                const kept = frustums[used] || (frustums[used] = new THREE.Frustum());
+                kept.setFromProjectionMatrix(m.multiplyMatrices(view.projectionMatrix, view.matrixWorldInverse));
+                used++;
+            }
+        } finally {
+            group.visible = true;
+            O.effectQuads(true);
+            renderer.setRenderTarget(previous);
+            frustums.length = used;
+        }
+    };
 
     // ----------------------------------------------------------------------------------------------------------
     // Through a custom opening to another map without a break: the map it leads to stands built beforehand,

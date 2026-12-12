@@ -15,7 +15,7 @@ test('Set Event Location exchange writes the character the engine reads', () => 
     const source = read('src/event/commands/SetEventLocationEditor.js');
     assert.doesNotMatch(source, /this\.mapId = params\[2\]/, 'no map id is parsed from that slot');
     assert.match(source, /this\.exchangeCharacterId = params\[2\] \?\? 0;/);
-    assert.match(source, /params\.push\(this\.exchangeCharacterId, 0, this\.direction\)/);
+    assert.match(source, /params\.push\(this\.exchangeCharacterId, 0, four\)/);
 
     const objects = runtimeSource('reactor_objects.js');
     assert.match(objects, /const character2 = this\.character\(params\[2\]\);/);

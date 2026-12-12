@@ -5054,8 +5054,18 @@ Reactor3D.sphereInView = function(x, y, z, radius) {
     const sphere = this._cullSphere || (this._cullSphere = new THREE.Sphere());
     sphere.center.set(x, y, z);
     sphere.radius = radius;
-    return frustum.intersectsSphere(sphere);
+    if (frustum.intersectsSphere(sphere)) return true;
+    // Or on a picture of the world drawn this frame from elsewhere: the far side of a custom opening (Openings.prepareViews).
+    const extra = this.extraViewFrustums;
+    for (let i = 0; extra && i < extra.length; i++) if (extra[i].intersectsSphere(sphere)) return true;
+    return false;
 };
+/**
+ * Frustums of pictures of the world drawn from other cameras (the views through custom openings), set by whoever
+ * draws them: a light that reaches only into one of them is not culled (the floor by a far end came out unlit, black
+ * in the Reactor room). Empty when there are none.
+ */
+Reactor3D.extraViewFrustums = [];
 
 /** "auto" follows the GPU tier; "off" draws none anywhere. */
 Reactor3D.SHADOWS = "auto";
@@ -10410,7 +10420,9 @@ Reactor3D.LightVolume = {
     dynamicRegion(base, voxel = this.VOXEL) {
         const camera = Reactor3D.activeCamera(), frustum = Reactor3D.viewFrustum();
         const scene = this._scene && this._scene.scene ? this._scene.scene() : null;
-        if (!camera || !frustum || !scene || typeof THREE === "undefined") return voxel === this.VOXEL ? base : { origin: base.origin.slice(), dims: base.dims.map(d => Math.ceil(d * this.VOXEL / voxel)) };
+        // (Not narrowed to the view while a picture from elsewhere is drawn too: Reactor3D.extraViewFrustums.)
+        const elsewhere = Reactor3D.extraViewFrustums && Reactor3D.extraViewFrustums.length > 0;
+        if (!camera || !frustum || !scene || elsewhere || typeof THREE === "undefined") return voxel === this.VOXEL ? base : { origin: base.origin.slice(), dims: base.dims.map(d => Math.ceil(d * this.VOXEL / voxel)) };
         const v = voxel, [bx, by, bz] = base.origin;
         // The base's extent, counted in this grid's voxels.
         const bnx = Math.ceil(base.dims[0] * this.VOXEL / v), bny = Math.ceil(base.dims[1] * this.VOXEL / v), bnz = Math.ceil(base.dims[2] * this.VOXEL / v);

@@ -50,7 +50,10 @@
     };
     P.setupRoomEvents=function(room,ss){
         room.events=new Map();room.selfSwitches={};room.interpreters=[];room.eventSprites=new Map();room.balloons=[];
-        for(const data of room.map.events||[])if(data){const event=new RoomEvent(room,data),sprite=new RoomEventSprite(event);room.events.set(data.id,event);room.eventSprites.set(data.id,sprite);ss._battleField.addChild(sprite);}
+        for(const data of room.map.events||[])if(data){const event=new RoomEvent(room,data),sprite=new RoomEventSprite(event);room.events.set(data.id,event);room.eventSprites.set(data.id,sprite);ss._battleField.addChild(sprite);
+            // A battle on the map it starts on (P.resolveRoom): each event where it stands now; the one that began the battle, and any erased, gone.
+            const live=room.settings.liveEvents&&room.settings.liveEvents[data.id];
+            if(live){if(live.gone)event.erase();else{event._x=Math.round(live.x);event._y=Math.round(live.y);event._realX=live.x;event._realY=live.y;if(live.d)event.setDirection(live.d);}}}
         room.callEvent=function(id){const event=this.events.get(Number(id));if(!event?.page())return null;const interpreter=new Game_Interpreter();interpreter._reactorRoom=this;interpreter.setup(event.page().list,event.eventId());this.interpreters.push(interpreter);return interpreter;};
         for(const [id,mode] of Object.entries(room.settings.eventModes||{}))if(mode==='enter')room.callEvent(id);
         $gameTroop._interpreter._reactorRoom=room;

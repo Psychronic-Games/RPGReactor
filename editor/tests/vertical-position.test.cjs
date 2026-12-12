@@ -123,8 +123,9 @@ test('the event list names a route step; the dialog spreads them over its column
     assert.match(columns.column2, /reactor: 'rotate'/, 'rotate sits with the turns');
     assert.match(columns.column1, /reactor: 'teleport'/, 'teleport sits under Move to Tile');
     assert.doesNotMatch(columns.column3, /reactor: 'rise'/, 'no column carries them all');
-    const counts = Object.values(columns).map(c => (c.match(/\{ code:/g) || []).length);
-    assert.deepEqual(counts, [20, 19, 20], 'the columns come out even');
+    // A row is a step's button or the Turn to list (2026-12-11: the four turns became one list).
+    const counts = Object.values(columns).map(c => (c.match(/\{ (?:code|kind):/g) || []).length);
+    assert.deepEqual(counts, [19, 19, 18], 'the columns come out even');
     assert.match(columns.column3, /\{ code: 45, label: 'Script\.\.\.' \},\s*$/, 'Script is last, in the lower right');
 });
 

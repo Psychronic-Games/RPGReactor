@@ -280,7 +280,8 @@
         :root[data-theme="cascadia-light"] .tool-button.active,
         :root[data-theme="underworld-light"] .tool-button.active,
         :root[data-theme="creamsicle-light"] .tool-button.active,
-        :root[data-theme="royalty-light"] .tool-button.active {
+        :root[data-theme="royalty-light"] .tool-button.active,
+        :root[data-theme="wasteland-light"] .tool-button.active {
             background-color: var(--color-bg-button-active);
             border-color: var(--color-accent-deep);
             color: var(--color-text-strong);
@@ -568,7 +569,8 @@
         :root[data-theme="cascadia-light"] .sidebar-header,
         :root[data-theme="underworld-light"] .sidebar-header,
         :root[data-theme="creamsicle-light"] .sidebar-header,
-        :root[data-theme="royalty-light"] .sidebar-header {
+        :root[data-theme="royalty-light"] .sidebar-header,
+        :root[data-theme="wasteland-light"] .sidebar-header {
             background-color: var(--color-bg-input-alt);
             color: var(--color-text-strong);
             letter-spacing: 0.5px;
@@ -1859,7 +1861,8 @@
         :root[data-theme="cascadia-light"] .database-section-header,
         :root[data-theme="underworld-light"] .database-section-header,
         :root[data-theme="creamsicle-light"] .database-section-header,
-        :root[data-theme="royalty-light"] .database-section-header {
+        :root[data-theme="royalty-light"] .database-section-header,
+        :root[data-theme="wasteland-light"] .database-section-header {
             color: var(--color-accent-bright);
         }
 
@@ -5710,7 +5713,8 @@
         :root[data-theme="cascadia-light"] .lit-section-header,
         :root[data-theme="underworld-light"] .lit-section-header,
         :root[data-theme="creamsicle-light"] .lit-section-header,
-        :root[data-theme="royalty-light"] .lit-section-header {
+        :root[data-theme="royalty-light"] .lit-section-header,
+        :root[data-theme="wasteland-light"] .lit-section-header {
             background-color: var(--color-bg-input-alt);
             color: var(--color-text-strong);
         }
@@ -6103,6 +6107,21 @@ details.mp-section:not([open]) > .mp-section-body { display:none; }
 .rr-battle-navigation-hint { position:absolute;bottom:8px;left:8px;right:8px;z-index:1;padding:6px 8px;background:#111c;color:#eee;font-size:11px;line-height:1.5;pointer-events:none; }
 .rr-battle-markers:focus-visible { outline:2px solid var(--color-accent);outline-offset:-2px; }
 .rr-battle-room-settings { display:flex;flex-direction:column;gap:8px;margin-top:8px; }
+/* A troop fought on the map the battle starts on: the places it is fought, picked like tabs for the preview. */
+.rr-battle-here-places { display:flex;flex-direction:column;gap:4px; }
+.rr-battle-here-place { display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 8px;border:1px solid var(--color-border);border-radius:4px;font-size:12px;line-height:1.4; }
+.rr-battle-here-place[role=tab] { cursor:pointer; }
+.rr-battle-here-place[role=tab]:hover { border-color:var(--color-accent); }
+.rr-battle-here-place.is-picked { border-color:var(--color-accent);box-shadow:inset 3px 0 0 var(--color-accent); }
+.rr-battle-here-place:focus-visible { outline:2px solid var(--color-accent);outline-offset:1px; }
+.rr-battle-here-name { flex:1 1 160px;min-width:0;color:var(--color-text);overflow-wrap:anywhere; }
+.rr-battle-here-state { color:var(--color-text-muted);font-size:11px; }
+.rr-battle-here-place > button { padding:2px 8px;font-size:11px; }
+.rr-battle-unit-fields { display:flex;flex-direction:column;gap:6px;padding-top:6px;border-top:1px solid var(--color-border); }
+.rr-battle-unit-fields > h4 { margin:0;font-size:12px; }
+.rr-battle-unit-grid { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px; }
+.rr-battle-unit-grid .rr-battle-field input { width:100%;min-width:0; }
+.rr-battle-unit-fields > button { align-self:flex-start; }
 .rr-sequence-editor { padding:16px; }
 .rr-sequence-center { min-width:0; }
 .rr-sequence-preview { width:100%;aspect-ratio:720/340;border:1px solid var(--color-border);border-radius:4px;touch-action:none; }
@@ -6448,7 +6467,8 @@ details.mp-section:not([open]) > .mp-section-body { display:none; }
 :root[data-theme="cascadia-light"] #html-menu-bar,
 :root[data-theme="underworld-light"] #html-menu-bar,
 :root[data-theme="creamsicle-light"] #html-menu-bar,
-:root[data-theme="royalty-light"] #html-menu-bar {
+:root[data-theme="royalty-light"] #html-menu-bar,
+:root[data-theme="wasteland-light"] #html-menu-bar {
     background-color: var(--color-bg-menubar);
 }
 :root[data-theme="light"] #toolbar,
@@ -6457,9 +6477,10 @@ details.mp-section:not([open]) > .mp-section-body { display:none; }
 :root[data-theme="cascadia-light"] #toolbar,
 :root[data-theme="underworld-light"] #toolbar,
 :root[data-theme="creamsicle-light"] #toolbar,
-:root[data-theme="royalty-light"] #toolbar {
+:root[data-theme="royalty-light"] #toolbar,
+:root[data-theme="wasteland-light"] #toolbar {
     background-color: var(--color-bg-toolbar);
-    border-bottom-color: var(--color-border-input);
+    border-bottom-color: var(--color-border);
 }
 :root[data-theme="light"] #toolbar .tool-button,
 :root[data-theme="bubblegum-light"] #toolbar .tool-button,
@@ -6467,7 +6488,8 @@ details.mp-section:not([open]) > .mp-section-body { display:none; }
 :root[data-theme="cascadia-light"] #toolbar .tool-button,
 :root[data-theme="underworld-light"] #toolbar .tool-button,
 :root[data-theme="creamsicle-light"] #toolbar .tool-button,
-:root[data-theme="royalty-light"] #toolbar .tool-button {
+:root[data-theme="royalty-light"] #toolbar .tool-button,
+:root[data-theme="wasteland-light"] #toolbar .tool-button {
     background-color: var(--color-bg-surface);
     border-color: var(--color-border);
 }
@@ -6477,7 +6499,8 @@ details.mp-section:not([open]) > .mp-section-body { display:none; }
 :root[data-theme="cascadia-light"] #toolbar .tool-button:hover:not(:disabled),
 :root[data-theme="underworld-light"] #toolbar .tool-button:hover:not(:disabled),
 :root[data-theme="creamsicle-light"] #toolbar .tool-button:hover:not(:disabled),
-:root[data-theme="royalty-light"] #toolbar .tool-button:hover:not(:disabled) {
+:root[data-theme="royalty-light"] #toolbar .tool-button:hover:not(:disabled),
+:root[data-theme="wasteland-light"] #toolbar .tool-button:hover:not(:disabled) {
     background-color: var(--color-bg-button);
     border-color: var(--color-accent);
 }
@@ -6487,7 +6510,8 @@ details.mp-section:not([open]) > .mp-section-body { display:none; }
 :root[data-theme="cascadia-light"] #toolbar .tool-button.active,
 :root[data-theme="underworld-light"] #toolbar .tool-button.active,
 :root[data-theme="creamsicle-light"] #toolbar .tool-button.active,
-:root[data-theme="royalty-light"] #toolbar .tool-button.active {
+:root[data-theme="royalty-light"] #toolbar .tool-button.active,
+:root[data-theme="wasteland-light"] #toolbar .tool-button.active {
     background-color: var(--color-bg-selected);
     border-color: var(--color-accent);
     box-shadow: inset 0 -3px 0 var(--color-accent);
@@ -6498,7 +6522,8 @@ details.mp-section:not([open]) > .mp-section-body { display:none; }
 :root[data-theme="cascadia-light"] .database-section,
 :root[data-theme="underworld-light"] .database-section,
 :root[data-theme="creamsicle-light"] .database-section,
-:root[data-theme="royalty-light"] .database-section {
+:root[data-theme="royalty-light"] .database-section,
+:root[data-theme="wasteland-light"] .database-section {
     box-shadow: inset 0 0 0 1px var(--color-border);
 }
 :root[data-theme="light"] .database-list-item.selected,
@@ -6507,7 +6532,8 @@ details.mp-section:not([open]) > .mp-section-body { display:none; }
 :root[data-theme="cascadia-light"] .database-list-item.selected,
 :root[data-theme="underworld-light"] .database-list-item.selected,
 :root[data-theme="creamsicle-light"] .database-list-item.selected,
-:root[data-theme="royalty-light"] .database-list-item.selected {
+:root[data-theme="royalty-light"] .database-list-item.selected,
+:root[data-theme="wasteland-light"] .database-list-item.selected {
     background-color: var(--color-bg-selected);
     box-shadow: inset 3px 0 0 var(--color-accent);
 }
@@ -6517,7 +6543,8 @@ details.mp-section:not([open]) > .mp-section-body { display:none; }
 :root[data-theme="cascadia-light"] .traits-table th,
 :root[data-theme="underworld-light"] .traits-table th,
 :root[data-theme="creamsicle-light"] .traits-table th,
-:root[data-theme="royalty-light"] .traits-table th {
+:root[data-theme="royalty-light"] .traits-table th,
+:root[data-theme="wasteland-light"] .traits-table th {
     background-color: var(--color-bg-toolbar);
     color: var(--color-text-strong);
 }
@@ -6527,7 +6554,8 @@ details.mp-section:not([open]) > .mp-section-body { display:none; }
 :root[data-theme="cascadia-light"] .traits-table th.trait-indicator-heading,
 :root[data-theme="underworld-light"] .traits-table th.trait-indicator-heading,
 :root[data-theme="creamsicle-light"] .traits-table th.trait-indicator-heading,
-:root[data-theme="royalty-light"] .traits-table th.trait-indicator-heading {
+:root[data-theme="royalty-light"] .traits-table th.trait-indicator-heading,
+:root[data-theme="wasteland-light"] .traits-table th.trait-indicator-heading {
     background: transparent;
 }
 :root[data-theme="light"] :is(.tree-item.selected, .database-nav-item.active),
@@ -6536,7 +6564,8 @@ details.mp-section:not([open]) > .mp-section-body { display:none; }
 :root[data-theme="cascadia-light"] :is(.tree-item.selected, .database-nav-item.active),
 :root[data-theme="underworld-light"] :is(.tree-item.selected, .database-nav-item.active),
 :root[data-theme="creamsicle-light"] :is(.tree-item.selected, .database-nav-item.active),
-:root[data-theme="royalty-light"] :is(.tree-item.selected, .database-nav-item.active) {
+:root[data-theme="royalty-light"] :is(.tree-item.selected, .database-nav-item.active),
+:root[data-theme="wasteland-light"] :is(.tree-item.selected, .database-nav-item.active) {
     background-color: var(--color-bg-selected);
     color: var(--color-text-strong);
 }
@@ -6548,7 +6577,8 @@ details.mp-section:not([open]) > .mp-section-body { display:none; }
 :root[data-theme="cascadia-light"] :is(.database-field-value:not([type="checkbox"]):not([type="radio"]):not([readonly]), .rr-shim-trigger, .rr-number-stepper-auto:has(> .database-field-value)),
 :root[data-theme="underworld-light"] :is(.database-field-value:not([type="checkbox"]):not([type="radio"]):not([readonly]), .rr-shim-trigger, .rr-number-stepper-auto:has(> .database-field-value)),
 :root[data-theme="creamsicle-light"] :is(.database-field-value:not([type="checkbox"]):not([type="radio"]):not([readonly]), .rr-shim-trigger, .rr-number-stepper-auto:has(> .database-field-value)),
-:root[data-theme="royalty-light"] :is(.database-field-value:not([type="checkbox"]):not([type="radio"]):not([readonly]), .rr-shim-trigger, .rr-number-stepper-auto:has(> .database-field-value)) {
+:root[data-theme="royalty-light"] :is(.database-field-value:not([type="checkbox"]):not([type="radio"]):not([readonly]), .rr-shim-trigger, .rr-number-stepper-auto:has(> .database-field-value)),
+:root[data-theme="wasteland-light"] :is(.database-field-value:not([type="checkbox"]):not([type="radio"]):not([readonly]), .rr-shim-trigger, .rr-number-stepper-auto:has(> .database-field-value)) {
     background-color: var(--color-bg-input) !important;
     border-color: var(--color-border-input) !important;
 }
@@ -6558,20 +6588,23 @@ details.mp-section:not([open]) > .mp-section-body { display:none; }
 :root[data-theme="cascadia-light"] :is(.database-field-value:focus, .rr-shim-trigger:focus-visible),
 :root[data-theme="underworld-light"] :is(.database-field-value:focus, .rr-shim-trigger:focus-visible),
 :root[data-theme="creamsicle-light"] :is(.database-field-value:focus, .rr-shim-trigger:focus-visible),
-:root[data-theme="royalty-light"] :is(.database-field-value:focus, .rr-shim-trigger:focus-visible) {
+:root[data-theme="royalty-light"] :is(.database-field-value:focus, .rr-shim-trigger:focus-visible),
+:root[data-theme="wasteland-light"] :is(.database-field-value:focus, .rr-shim-trigger:focus-visible) {
     outline: 2px solid var(--color-accent);
     outline-offset: -2px;
 }
 
-/* Rich light-mode panels use stronger header fills and readable dark text. */
+/* Light-mode headers sit on the toolbar tone, a step darker than the panel, with
+   the accent strip and dark text: the selection fill is kept for what is selected. */
 :root[data-theme="light"] :is(.database-section-header, .sidebar-header, .lit-section-header, .rr-modal-header, .database-header, .event-commands-banner),
 :root[data-theme="bubblegum-light"] :is(.database-section-header, .sidebar-header, .lit-section-header, .rr-modal-header, .database-header, .event-commands-banner),
 :root[data-theme="ocean-light"] :is(.database-section-header, .sidebar-header, .lit-section-header, .rr-modal-header, .database-header, .event-commands-banner),
 :root[data-theme="cascadia-light"] :is(.database-section-header, .sidebar-header, .lit-section-header, .rr-modal-header, .database-header, .event-commands-banner),
 :root[data-theme="underworld-light"] :is(.database-section-header, .sidebar-header, .lit-section-header, .rr-modal-header, .database-header, .event-commands-banner),
 :root[data-theme="creamsicle-light"] :is(.database-section-header, .sidebar-header, .lit-section-header, .rr-modal-header, .database-header, .event-commands-banner),
-:root[data-theme="royalty-light"] :is(.database-section-header, .sidebar-header, .lit-section-header, .rr-modal-header, .database-header, .event-commands-banner) {
-    background-color: var(--color-bg-selected);
+:root[data-theme="royalty-light"] :is(.database-section-header, .sidebar-header, .lit-section-header, .rr-modal-header, .database-header, .event-commands-banner),
+:root[data-theme="wasteland-light"] :is(.database-section-header, .sidebar-header, .lit-section-header, .rr-modal-header, .database-header, .event-commands-banner) {
+    background-color: var(--color-bg-toolbar);
     color: var(--color-text-strong);
 }
 
@@ -6584,9 +6617,9 @@ details.mp-section:not([open]) > .mp-section-body { display:none; }
 
 /* The map controls have their own white strip in light mode, distinct from
    the colored main toolbar and sidebar section headings. */
-:root:is([data-theme="light"], [data-theme="bubblegum-light"], [data-theme="ocean-light"], [data-theme="cascadia-light"], [data-theme="underworld-light"], [data-theme="creamsicle-light"], [data-theme="royalty-light"]) #workspace-tabs {
+:root:is([data-theme="light"], [data-theme="bubblegum-light"], [data-theme="ocean-light"], [data-theme="cascadia-light"], [data-theme="underworld-light"], [data-theme="creamsicle-light"], [data-theme="royalty-light"], [data-theme="wasteland-light"]) #workspace-tabs {
     background-color: var(--color-bg-surface);
-    border-bottom-color: var(--color-border-input);
+    border-bottom-color: var(--color-border);
 }
 
 /* All Database sections remain reachable in shorter app windows. */
@@ -7329,6 +7362,30 @@ details.mp-section:not([open]) > .mp-section-body { display:none; }
 .rr-dialog .rr-modal-footer .rr-button-danger:focus { outline-color: var(--color-danger-bright); }
 /* End of RRDialog. */
 
+/* The runtime upgrade offered when an RPG Maker project opens (src/RuntimeUpgradeDialog.js). */
+.rr-runtime-upgrade { width: min(600px, calc(100vw - 32px)); max-height: calc(100vh - 32px); }
+.rr-runtime-upgrade .rr-modal-body { gap: var(--space-3); padding: var(--space-5); overflow-y: auto; }
+.rr-runtime-upgrade-text { margin: 0; color: var(--color-text); font-size: 13px; line-height: 1.55; }
+.rr-runtime-upgrade-warning { margin: 0; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-warning-border); border-radius: var(--radius-sm, 4px); background: color-mix(in srgb, var(--color-warning) 14%, transparent); color: var(--color-text); font-size: 13px; line-height: 1.55; }
+.rr-runtime-upgrade-backup { margin: 0; padding: var(--space-2) var(--space-3) var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-sm, 4px); display: flex; flex-direction: column; gap: var(--space-2); }
+.rr-runtime-upgrade-backup legend { padding: 0 4px; color: var(--color-text); font-size: 13px; font-weight: 600; }
+.rr-runtime-upgrade-choice { display: flex; align-items: flex-start; gap: var(--space-2); cursor: pointer; }
+.rr-runtime-upgrade-choice input { margin: 3px 0 0; flex: 0 0 auto; }
+.rr-runtime-upgrade-choice > span { display: flex; flex-direction: column; min-width: 0; }
+.rr-runtime-upgrade-choice-label { color: var(--color-text); font-size: 13px; }
+.rr-runtime-upgrade-note { color: var(--color-text-muted); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.rr-runtime-upgrade-progress { display: flex; flex-direction: column; gap: 6px; }
+.rr-runtime-upgrade-progress[hidden] { display: none; }
+.rr-runtime-upgrade-status { color: var(--color-text); font-size: 12px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.rr-runtime-upgrade-track { height: 10px; background: var(--color-bg-panel); border: 1px solid var(--color-border); border-radius: 4px; overflow: hidden; }
+.rr-runtime-upgrade-bar { height: 100%; width: 0%; background: linear-gradient(90deg, var(--color-accent-deep), var(--color-accent-hover)); transition: width 0.2s ease; }
+.rr-runtime-upgrade-error:empty { display: none; }
+.rr-runtime-upgrade .rr-modal-footer { flex-wrap: wrap; }
+.rr-runtime-upgrade .rr-modal-footer button { min-width: 84px; max-width: 100%; white-space: normal; }
+.rr-runtime-upgrade .rr-modal-footer button:disabled { opacity: 0.45; cursor: default; }
+.rr-runtime-upgrade .rr-modal-footer button:focus { outline: 2px solid var(--color-accent-bright); outline-offset: 2px; }
+/* End of the runtime upgrade. */
+
 /* ---------------------------------------------------------------------------
    Image Layers tool (MapImageLayersManager.js). The panel wears the Lighting
    panel's cards, rows and fields (.lighting-panel, .lit-*); these are its own
@@ -7602,6 +7659,13 @@ details.mp-section:not([open]) > .mp-section-body { display:none; }
 .vehicle-detail .vehicle-field:has(> input[type=checkbox]) { flex-direction:row; align-items:center; gap:6px; min-height:26px; }
 .vehicle-detail .vehicle-field:has(> input[type=checkbox]) > input { order:-1; margin:0; }
 .vehicle-detail .vehicle-field:has(> input[type=checkbox]) > span { font-size:12px; color:var(--color-text); }
+/* A field's box fits its cell (a number's stepper kept its own width: Roll rate's ran on under the Free flight box
+   beside it, Seats and Level past the General card's edge), and each box under the flight numbers has a row of its
+   own: its words are longer than a cell. */
+.vehicle-detail .vehicle-field > input:not([type=checkbox]),
+.vehicle-detail .vehicle-field > .rr-number-stepper,
+.vehicle-detail .vehicle-field > select { width:100% !important; max-width:100%; min-width:0; box-sizing:border-box; }
+.vehicle-detail .vehicle-medium-settings .vehicle-field:has(> input[type=checkbox]) { grid-column:1 / -1; }
 .vehicle-detail .vehicle-stock-bgm { margin-top:8px; width:100%; }
 /* Starting positions: one grid, so every row's number, place, direction and Delete line up whatever their text. */
 .vehicle-detail .vehicle-location-row { display:grid; grid-template-columns:1.6em minmax(0,1fr) 92px 80px; gap:6px; align-items:center; margin-bottom:6px; }
@@ -7647,10 +7711,10 @@ details.mp-section:not([open]) > .mp-section-body { display:none; }
 
 /* Show Text and Comment lines in the event list: in light themes, normal text takes the list's
    text color and \C[n] colors carry a dark outline, as the game draws message text. */
-:root:is([data-theme="light"], [data-theme="bubblegum-light"], [data-theme="ocean-light"], [data-theme="cascadia-light"], [data-theme="underworld-light"], [data-theme="creamsicle-light"], [data-theme="royalty-light"]) {
+:root:is([data-theme="light"], [data-theme="bubblegum-light"], [data-theme="ocean-light"], [data-theme="cascadia-light"], [data-theme="underworld-light"], [data-theme="creamsicle-light"], [data-theme="royalty-light"], [data-theme="wasteland-light"]) {
     --rr-message-normal-color: var(--color-text-strong);
 }
-:root:is([data-theme="light"], [data-theme="bubblegum-light"], [data-theme="ocean-light"], [data-theme="cascadia-light"], [data-theme="underworld-light"], [data-theme="creamsicle-light"], [data-theme="royalty-light"]) .rr-message-code-color {
+:root:is([data-theme="light"], [data-theme="bubblegum-light"], [data-theme="ocean-light"], [data-theme="cascadia-light"], [data-theme="underworld-light"], [data-theme="creamsicle-light"], [data-theme="royalty-light"], [data-theme="wasteland-light"]) .rr-message-code-color {
     text-shadow: -1px 0 rgba(0, 0, 0, 0.6), 1px 0 rgba(0, 0, 0, 0.6), 0 -1px rgba(0, 0, 0, 0.6), 0 1px rgba(0, 0, 0, 0.6);
 }
 
@@ -7854,7 +7918,7 @@ html.rr-web #database-viewer.rr-database-floating {
     color: var(--color-text-strong); font-weight: 600;
 }
 /* Keep the title band distinct in light palettes as in the other editor windows. */
-:root:is([data-theme="light"], [data-theme="bubblegum-light"], [data-theme="ocean-light"], [data-theme="cascadia-light"], [data-theme="underworld-light"], [data-theme="creamsicle-light"], [data-theme="royalty-light"]) #forge-workspace {
+:root:is([data-theme="light"], [data-theme="bubblegum-light"], [data-theme="ocean-light"], [data-theme="cascadia-light"], [data-theme="underworld-light"], [data-theme="creamsicle-light"], [data-theme="royalty-light"], [data-theme="wasteland-light"]) #forge-workspace {
     --rr-forge-header-bg: var(--color-bg-selected);
 }
 #forge-workspace.rr-forge-popped { pointer-events: auto; }
@@ -8001,7 +8065,7 @@ html.rr-detached-window.rr-repaint { clip-path: inset(0 round calc(var(--radius-
 }
 .rr-c3d-toolbar .rr-btn-chip { padding: 6px 14px; }
 .rr-c3d-name { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--color-text-muted); }
-.rr-c3d-name-input { width: 180px; padding: 4px 8px; font-size: 12px; }
+.rr-c3d-name-input { width: 160px; padding: 4px 8px; font-size: 12px; }
 .rr-c3d-open { max-width: 180px; }
 .rr-c3d-spacer { flex: 1 1 auto; }
 .rr-c3d-status { font-size: 11px; color: var(--color-text-muted); }
@@ -9513,3 +9577,30 @@ body.rr-workshop-open .html-menu-option:is([data-action="terrain-tool"], [data-a
 .r3d-library-chevron { flex: none; transition: transform 0.12s ease; }
 .r3d-library-chevron.is-open { transform: rotate(90deg); }
 .r3d-library-group { border-top: none; padding-top: 7px; font-weight: 500; }
+
+/* ── Voiceover Studio (Forge) ─────────────────────────────────────────────── */
+.rr-vo .rr-vo-params .rr-gen-cat { margin: 10px -12px 8px; }
+.rr-vo .rr-vo-params .rr-gen-cat:first-child { margin-top: 0; }
+.rr-vo-sources { align-self: flex-start; }
+.rr-vo-source { display: flex; flex-direction: column; gap: 8px; }
+.rr-vo-source[hidden] { display: none; }
+.rr-vo-script { width: 100%; min-height: 84px; resize: vertical; font-size: 13px; line-height: 1.45; padding: 8px 10px; box-sizing: border-box; }
+.rr-vo-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.rr-vo-row > label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--color-text-muted); }
+.rr-vo-row > label > select, .rr-vo-row > label > input { min-width: 0; font-size: 12px; padding: 4px 6px; }
+.rr-vo-speaker { min-width: 150px; }
+.rr-vo-speaker-speed { width: 80px; }
+.rr-vo-record.is-recording { background: var(--color-danger, #c0392b); border-color: var(--color-danger, #c0392b); color: #fff; }
+.rr-vo-record-time { font-size: 12px; color: var(--color-text-muted); font-variant-numeric: tabular-nums; align-self: center; }
+.rr-vo-meter { height: 6px; border-radius: 3px; background: var(--color-bg-panel); border: 1px solid var(--color-border); overflow: hidden; }
+.rr-vo-meter > span { display: block; height: 100%; width: 0; background: var(--color-accent); transition: width 60ms linear; }
+.rr-vo-wave-label { font-size: 11px; font-weight: 600; color: var(--color-text-muted); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: -6px; }
+.rr-vo-wave { width: 100%; height: 90px; border-radius: 4px; border: 1px solid var(--color-border); display: block; }
+.rr-vo-map { width: 100%; height: auto; aspect-ratio: 300 / 230; display: block; border-radius: 4px; background: var(--color-bg-panel); cursor: crosshair; touch-action: none; }
+.rr-vo-map:focus-visible { outline: 2px solid var(--color-accent-bright); outline-offset: 2px; }
+.rr-vo-slider { display: grid; grid-template-columns: minmax(0, 1fr) 54px; grid-template-rows: auto auto; column-gap: 8px; font-size: 11px; color: var(--color-text-muted); margin-bottom: 6px; }
+.rr-vo-slider > span { grid-column: 1 / -1; }
+.rr-vo-slider > input[type=range] { width: 100%; min-width: 0; }
+.rr-vo-slider > output { text-align: right; font-variant-numeric: tabular-nums; color: var(--color-text); }
+/* Export To Folder beside a Forge tool's export button: a folder with an arrow, as tall as its neighbours. */
+.rr-forge-save-to { display: inline-flex; align-items: center; justify-content: center; padding-left: 4px !important; padding-right: 4px !important; min-width: 0; align-self: stretch; }

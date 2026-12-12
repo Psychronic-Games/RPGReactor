@@ -43,7 +43,7 @@ class DatabaseActionSequenceEditor {
         // Scene is the backdrop: an empty grid, the project's battleback pair, or a Battle Room from Troops. Every choice is listed; one the project cannot offer is greyed and says why.
         this.scene||={kind:'grid'};const path=require('path'),projectPath=this.parent.currentProject.path;
         const floors=RRAssetFiles.listNames(path.join(projectPath,'img/battlebacks1'),['.png']),walls=RRAssetFiles.listNames(path.join(projectPath,'img/battlebacks2'),['.png']);
-        const rooms=Object.entries(U.settings().troops||{}).filter(([,t])=>t?.type==='room'&&t.mapId).map(([id])=>[ 'troop:'+id,U.message('Room: {name}',{name:this.db.data.troops?.[id]?.name||'#'+id})]);
+        const rooms=Object.entries(U.settings().troops||{}).filter(([,t])=>t?.type==='room'&&t.mapId>0).map(([id])=>[ 'troop:'+id,U.message('Room: {name}',{name:this.db.data.troops?.[id]?.name||'#'+id})]);
         const sceneChoices=[['grid','Grid'],['battleback','Battleback'],...(rooms.length?rooms:[['troop:none','Battle Room (none set up under Troops)']])];
         const sceneValue=this.scene.kind==='troop'?'troop:'+this.scene.id:this.scene.kind,keep=()=>({floor:this.scene.floor,wall:this.scene.wall,troop:this.scene.troop});
         const sceneSelect=U.field(cast,'Scene',U.select(sceneChoices,sceneChoices.some(c=>c[0]===sceneValue)?sceneValue:'grid',value=>{this.scene=value.startsWith('troop:')?{kind:'troop',id:Number(value.slice(6)),...keep()}:{kind:value,...keep()};showRows();this.savePrefs();this.loadCast();}));
@@ -739,7 +739,7 @@ class DatabaseActionSequenceEditor {
             this.sceneHomes=null;const scene=this.scene||{kind:'grid'};
             if(scene.kind==='troop'){
                 const troop=this.ui.settings().troops?.[scene.id];
-                if(troop?.type==='room'&&troop.mapId){
+                if(troop?.type==='room'&&troop.mapId>0){
                     map=await this.ui.readMap(troop.mapId);tileset=this.db.getTileset(map.tilesetId)||tileset;
                     settings=JSON.parse(JSON.stringify(troop));settings.projection=projection;
                     const homes={user:ReactorBattleData.position(troop,'actors',0)};for(let i=0;i<4;i++)homes['target'+i]=ReactorBattleData.position(troop,'enemies',i);

@@ -110,7 +110,7 @@ class DatabaseUserInterfaceEditor {
         return node && DatabaseUserInterfaceEditor.TURNABLE_TYPES.includes(node.type) ? Number(node.angle) || 0 : 0;
     }
     static get GAUGE_KINDS() { return ['hp', 'mp', 'tp', 'exp', 'mhp', 'mmp', 'atk', 'def', 'mat', 'mdf', 'agi', 'luk', 'variable']; }
-    static get LIST_SOURCES() { return ['party', 'inventory', 'skills', 'actorParameters', 'actorEquipment', 'actorStates', 'options', 'saveSlots', 'variableRange', 'literal',
+    static get LIST_SOURCES() { return ['party', 'vehicles', 'inventory', 'skills', 'actorParameters', 'actorEquipment', 'actorStates', 'options', 'saveSlots', 'variableRange', 'literal',
         'itemCategories', 'skillTypes', 'equipCandidates', 'shopGoods', 'shopSell']; }
     /** Sources whose rows follow another list's selection (filterContext). */
     static get FOLLOWING_SOURCES() { return ['inventory', 'skills', 'equipCandidates', 'shopSell']; }
@@ -805,8 +805,17 @@ class DatabaseUserInterfaceEditor {
                 if (merged.rowLayout==='actorPanel' && !node.actorLayoutVersion && node.rowHeight===192) merged.rowHeight=256;
                 merged.actorLayoutVersion=3;
                 merged.actorFields = Array.isArray(merged.actorFields) ? merged.actorFields.filter(key => ['portrait','name','class','level','hp','mp','tp','exp','states','atb'].includes(key)) : ['portrait','name','class','level','hp','mp','exp','states'];
+                // An Actor Panel shows the party, or the vehicles the party rides (`panelSource`, a Battle HUD's vehicle box).
+                merged.panelSource = merged.panelSource === 'vehicles' ? 'vehicles' : 'party';
+                // Which vehicles: from the nth, every mth, at most so many (0: all). (`vehicleRows` odd/even reads as from 1 or 2, every 2.)
+                const legacy = merged.vehicleRows;
+                merged.vehicleFrom = Math.max(1, Math.floor(Number(merged.vehicleFrom) || (legacy === 'even' ? 2 : 1)));
+                merged.vehicleEvery = Math.max(1, Math.floor(Number(merged.vehicleEvery) || (legacy === 'odd' || legacy === 'even' ? 2 : 1)));
+                merged.vehicleMost = Math.max(0, Math.floor(Number(merged.vehicleMost) || 0));
+                delete merged.vehicleRows;
+                merged.stackUp = !!merged.stackUp;
                 if (merged.rowLayout === 'actorPanel') {
-                    merged.dataSource = 'party';
+                    merged.dataSource = merged.panelSource;
                     if ((node.actorLayoutVersion || 0)<3 && !merged.actorFields.includes('states')) merged.actorFields.push('states');
                 }
             }
@@ -2637,6 +2646,15 @@ class DatabaseUserInterfaceEditor {
             const source = node.dataSource;
             html += this.group(node.rowLayout === 'actorPanel' ? tt('Actor Panel') : tt('Rows'));
             html += this.row(tt('Layout'), this.selectControl('p-rowLayout', node.rowLayout, [['text', tt('Text')], ['actorPanel', tt('Actor Panel')]]));
+            if (node.rowLayout === 'actorPanel') html += this.row(tt('Shows'), this.selectControl('p-panelSource', node.panelSource === 'vehicles' ? 'vehicles' : 'party',
+                [['party', tt('Party')], ['vehicles', tt('Vehicles the party rides')]]), tt('Vehicles: a box for each vehicle the party rides in a battle, with its HP, MP and TP.'));
+            if (node.rowLayout === 'actorPanel' && node.panelSource === 'vehicles') {
+                html += this.row(tt('From vehicle'), this.numberControl('p-vehicleFrom', node.vehicleFrom || 1, 1, 99));
+                html += this.row(tt('Every'), this.numberControl('p-vehicleEvery', node.vehicleEvery || 1, 1, 99));
+                html += this.row(tt('At most'), this.numberControl('p-vehicleMost', node.vehicleMost || 0, 0, 99),
+                    tt('Boxes share the vehicles: one beside the party\'s each side for the 1st and the 2nd (at most 1), one outside each for the rest (from 3 or 4, every 2). At most 0 shows all there are.'));
+            }
+            if (node.rowLayout === 'actorPanel') html += this.row('', this.checkControl('p-stackUp', !!node.stackUp, tt('Rows from the bottom up')), tt('The first row at the foot of the list, each next one over it.'));
             if (node.rowLayout === 'actorPanel') {
                 html += this.row(tt('Portrait size'), this.numberControl('p-portraitSize', node.portraitSize, 32, 144));
                 html += this.pair(tt('Padding'), this.numberControl('p-actorPadding', node.actorPadding, 0, 200), tt('Spacing'), this.numberControl('p-actorGap', node.actorGap, 0, 200));
@@ -3032,7 +3050,12 @@ class DatabaseUserInterfaceEditor {
                 node.portraitBreath = q('p-portraitBreath').checked;
                 panel.querySelector('.rr-ui-portrait-picture').hidden = node.portraitSource !== 'picture';
             }
-            node.dataSource = node.rowLayout === 'actorPanel' ? 'party' : q('p-dataSource').value;
+            if (q('p-panelSource')) node.panelSource = q('p-panelSource').value === 'vehicles' ? 'vehicles' : 'party';
+            if (q('p-vehicleFrom')) node.vehicleFrom = num('p-vehicleFrom', 1, 99, node.vehicleFrom || 1);
+            if (q('p-vehicleEvery')) node.vehicleEvery = num('p-vehicleEvery', 1, 99, node.vehicleEvery || 1);
+            if (q('p-vehicleMost')) node.vehicleMost = num('p-vehicleMost', 0, 99, node.vehicleMost || 0);
+            if (q('p-stackUp')) node.stackUp = q('p-stackUp').checked;
+            node.dataSource = node.rowLayout === 'actorPanel' ? (node.panelSource === 'vehicles' ? 'vehicles' : 'party') : q('p-dataSource').value;
             if (oldLayout !== node.rowLayout) { if (node.rowLayout === 'actorPanel') q('p-rowHeight').value = 256; queueMicrotask(() => this.renderProperties()); }
             node.category = q('p-category').value;
             this.readActorBinding(panel, node, num);
@@ -6483,6 +6506,12 @@ class DatabaseUserInterfaceEditor {
         if (node.dataSource === 'party') {
             rows = this.previewPartyActors().map(actor => row('actor', actor.id, actor.id, actor.name,
                 { description: actor.profile || '', level: Number(actor.initialLevel) || 1 }));
+        } else if (node.dataSource === 'vehicles') {
+            // The first vehicle the project has, as a battle aboard it would show it.
+            const from = (node.vehicleFrom || 1) - 1, every = node.vehicleEvery || 1, most = node.vehicleMost || 2;
+            rows = (data.vehicles || []).filter(entry => entry && entry.name)
+                .filter((entry, index) => index >= from && (index - from) % every === 0).slice(0, Math.min(2, most))
+                .map(vehicle => row('vehicle', vehicle.id, vehicle.id, vehicle.name, { level: Number(vehicle.initialLevel) || 1 }));
         } else if (node.dataSource === 'itemCategories') {
             const flags = (data.system && data.system.itemCategories) || [true, true, true, true];
             rows = [['item', commands[4] || 'Items'], ['weapon', commands[12] || 'Weapons'], ['armor', commands[13] || 'Armors'], ['keyItem', commands[14] || 'Key Items']]
@@ -6598,6 +6627,8 @@ class DatabaseUserInterfaceEditor {
         const columnWidth = area.width / columns;
         rows.slice(0, Math.ceil(area.height / node.rowHeight) * columns).forEach((entry, index) => {
             const rowRect = { x: area.x + (index % columns) * columnWidth, y: area.y + Math.floor(index / columns) * node.rowHeight, width: columnWidth, height: node.rowHeight };
+            // Rows from the bottom up, as the game lays them (Window_ReactorUIList.itemRect).
+            if (node.stackUp) rowRect.y = area.y + area.height - (rowRect.y - area.y) - rowRect.height;
             if (node.fill === 'window') {
                 const gradient = this.ctx.createLinearGradient(0, rowRect.y, 0, rowRect.y + rowRect.height);
                 gradient.addColorStop(0, 'rgba(32,32,32,0.5)');
@@ -6772,7 +6803,9 @@ class DatabaseUserInterfaceEditor {
 
     drawActorPanelRow(node, rect, index) {
         const actorNode={...node,actorSource:'partySlot',index,fill:'none',_previewFocused:false};
-        const actor=this.startingActor(actorNode), ctx=this.ctx;
+        // (A vehicle box previews the project's first vehicle: its name, no portrait.)
+        const vehicle=node.dataSource==='vehicles'?(this.listPreviewRows(node)[index]&&(this.databaseManager.data.vehicles||[])[this.listPreviewRows(node)[index].id]):null;
+        const actor=vehicle?{...vehicle,faceName:'',characterName:''}:this.startingActor(actorNode), ctx=this.ctx;
         const elements=DatabaseUserInterfaceEditor.actorPanelShown(node,rect.width,rect.height,this.fontSize(node),this.databaseManager.data.system);
         const basic=this.databaseManager.data.system?.terms?.basic || [];
         ctx.save(); ctx.beginPath(); ctx.rect(rect.x,rect.y,rect.width,rect.height); ctx.clip();

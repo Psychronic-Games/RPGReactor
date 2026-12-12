@@ -313,7 +313,7 @@ Procedural sfxr-style SFX and instrument generator built on Web Audio. Bakes str
 
 Switch the editor's look from **File → Options**:
 
-- **Palettes**: Default (gold), Bubblegum (pink), Ocean (blue), Cascadia (forest green), Underworld (red), Orange Creamsicle (orange/cream), Royalty (purple with gold trim)
+- **Palettes**: Default (gold), Bubblegum (pink), Ocean (blue), Cascadia (forest green), Underworld (red), Orange Creamsicle (orange/cream), Royalty (purple with gold trim), Wasteland (green phosphor terminal with amber alerts, in terminal lettering)
 - **Modes**: Dark and Light for every palette
 - **Palette picker**: Compact swatch dropdown with high-contrast themed rows and selected/hover highlights
 - **Map preview**: A persisted File → Options checkbox and compact synchronized `A1` checkbox beside the map zoom/coordinates can pause or resume water and waterfall animation without affecting the game runtime

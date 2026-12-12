@@ -170,7 +170,23 @@
         // (The ground: a ground vehicle's own; under an aircraft the lowest ground there, as a flyer's ceiling counts from.)
         const ground = ridden && !inAir(ridden) && Number.isFinite(Number(ridden._reactorGround)) ? Number(ridden._reactorGround)
             : f.Grid && f.Grid.groundAt ? f.Grid.groundAt(p.x, p.y, -1000) : NaN;
+        // Those who rode with the leader keep the passenger seats it has (V.seatsOf), in the party's order: each a
+        // unit aboard (`unit.aboard`, the vehicle's event id; `unit.seat`), which holds no cell and goes where it goes.
+        let seat = 1;
+        const seats = ridden ? V.seatsOf(ridden) : 0;
         for (const follower of followersOf(p)) {
+            if (!follower._rrAboard || follower._rrSeated || !(follower.actor && follower.actor()) || seat >= seats) continue;
+            const unit = unitOfCharacter(fight, follower);
+            if (!unit) continue;
+            unit.aboard = ridden._eventId;
+            unit.seat = seat++;
+            follower._rrLeave = 0; follower._rrAppear = 0;
+            follower._rrPassenger = unit.seat;
+            follower._rrFree = 0;
+        }
+        for (const follower of followersOf(p)) {
+            const aboard = unitOfCharacter(fight, follower);
+            if (aboard && aboard.aboard > 0) continue;
             if (!follower._rrAboard) continue;
             follower._rrAboard = false;
             follower._rrLeave = 0; follower._rrAppear = 0;
@@ -221,9 +237,28 @@
         character._rrPose = event._rrPose;
     };
 
-    /** Once a frame of a battle on the grid: each ridden vehicle goes with its rider. */
+    /**
+     * A passenger goes where its vehicle is, at its height, seen in its seat where the leader rides that vehicle and its
+     * model places that seat (the rider's file seats it: `_rrPassenger`), else unseen.
+     */
+    const carryPassenger = function(fight, unit) {
+        const character = fight.character(unit), event = $gameMap ? $gameMap.event(unit.aboard) : null;
+        if (!character || !event || event._erased) return;
+        character._realX = event._realX; character._realY = event._realY; character._x = event._x; character._y = event._y;
+        const height = Number.isFinite(event._reactorAlt) ? event._reactorAlt : event._reactorGround;
+        if (Number.isFinite(height)) { character._reactorGround = height; character._reactorAlt = height; }
+        character._reactorAir = 0; character._reactorVz = 0;
+        const p = player(), shown = !!p && p._vehicleType === "reactor" && V.ridden() === event && unit.seat <= V.passengerSeats(event) && !V.riderInside(event);
+        character._rrAboard = true;
+        character._rrPassenger = shown ? unit.seat : 0;
+        const opacity = shown ? 255 : 0;
+        if (character.opacity() !== opacity) character.setOpacity(opacity);
+    };
+
+    /** Once a frame of a battle on the grid: each ridden vehicle goes with its rider, and its passengers with it. */
     M.sync = function(fight) {
         if (!fight || !fight._active || !Array.isArray(fight._units)) return;
+        for (const unit of fight._units) if (unit.aboard > 0 && !unit.gone) carryPassenger(fight, unit);
         const p = player();
         for (const unit of fight._units) {
             if (!(unit.mount > 0)) continue;
@@ -721,6 +756,56 @@
         return true;
     };
 
+    /** A passenger gets out onto a cell: on foot there, seen. */
+    M.leave = function(fight, unit, x, y) {
+        const character = fight.character(unit);
+        if (!character || !(unit.aboard > 0)) return false;
+        unit.aboard = 0; unit.seat = 0;
+        character._rrAboard = false; character._rrPassenger = 0; character._rrFree = 0; character._reactorRiding = false;
+        const f = F(), grid = f && f.Grid, ground = grid && grid.groundAt ? grid.groundAt(x, y, Number(character._reactorGround) || 0) : NaN;
+        if (Number.isFinite(ground)) { character._reactorGround = ground; character._reactorAlt = ground; }
+        Game_CharacterBase.prototype.locate.call(character, x, y);
+        character.setOpacity(255);
+        character.setThrough(false);
+        return true;
+    };
+    /** Seats a vehicle has free in a battle on the grid: its seats less its rider and its passengers. */
+    M.seatsFree = function(fight, event) {
+        if (!event) return 0;
+        let taken = M.riddenBy(fight, event) ? 1 : 0;
+        for (const unit of fight._units) if (!unit.gone && unit.aboard === event._eventId) taken++;
+        return Math.max(0, V.seatsOf(event) - taken);
+    };
+    /** The unit that drives a vehicle in a battle on the grid, or null. */
+    M.riddenBy = function(fight, event) {
+        return fight._units.find(unit => !unit.gone && unit.mount === event._eventId && !(unit.aboard > 0)) || null;
+    };
+    /** The vehicle near a unit on foot that has a seat for it as a passenger (one driven or parked with passengers), or null. */
+    M.nearSeat = function(fight, unit) {
+        const character = fight.character(unit);
+        if (!character || !unit.party || unit.mount > 0 || unit.aboard > 0 || character === player()) return null;
+        let best = null, gap = M.REACH + 1e-6;
+        for (const event of V.list()) {
+            const battler = V.battler(event);
+            if (event._erased || (battler && battler.isDead()) || !(M.seatsFree(fight, event) > 0) || !M.riddenBy(fight, event)) continue;
+            const d = M.gap(event, character._realX, character._realY);
+            if (d < gap) { best = event; gap = d; }
+        }
+        return best;
+    };
+    /** A unit on foot takes a passenger seat (the first free). */
+    M.join = function(fight, unit, event) {
+        const character = fight.character(unit);
+        if (!character || !event || !(M.seatsFree(fight, event) > 0)) return false;
+        const used = new Set(fight._units.filter(other => !other.gone && other.aboard === event._eventId).map(other => other.seat));
+        let seat = 1;
+        while (used.has(seat)) seat++;
+        unit.aboard = event._eventId; unit.seat = seat;
+        character._rrAboard = true; character._rrFree = 0;
+        carryPassenger(fight, unit);
+        return true;
+    };
+
     const install = function() {
         const f = F();
         if (!f || typeof Game_Fight === "undefined" || Game_Fight.prototype.commandMount) return;
@@ -760,8 +845,13 @@
         Game_Fight.prototype.mountCommands = function(unit) {
             const list = [];
             if (!unit || !unit.party || !this.isPlayerUnit(unit)) return list;
-            if (M.of(unit)) list.push({ name: f.term("dismount"), symbol: "dismount", enabled: !this.commandReason("dismount") });
-            else if (M.near(this, unit)) list.push({ name: f.term("mount"), symbol: "mount", enabled: true });
+            if (unit.aboard > 0) {
+                // A passenger: Drive when nobody does (the vehicle left where it stood), and Dismount.
+                const event = $gameMap.event(unit.aboard), battler = event ? V.battler(event) : null;
+                if (event && !M.riddenBy(this, event) && !(battler && battler.isDead()) && this.character(unit) !== player()) list.push({ name: f.term("drive"), symbol: "drive", enabled: true });
+                list.push({ name: f.term("dismount"), symbol: "dismount", enabled: !this.commandReason("dismount") });
+            } else if (M.of(unit)) list.push({ name: f.term("dismount"), symbol: "dismount", enabled: !this.commandReason("dismount") });
+            else if (M.near(this, unit) || M.nearSeat(this, unit)) list.push({ name: f.term("mount"), symbol: "mount", enabled: true });
             return list;
         };
 
@@ -837,6 +927,8 @@
         };
         /** Whether a unit is kept inside what it rides, and that still stands: the other side's actions land on the vehicle. */
         Game_Fight.prototype.isShielded = function(unit) {
+            // A passenger is inside, while its vehicle stands.
+            if (unit && unit.aboard > 0) { const event = $gameMap.event(unit.aboard), battler = event ? V.battler(event) : null; return !battler || battler.isAlive(); }
             if (!unit || !(unit.mount > 0)) return false;
             const event = M.of(unit), battler = event ? V.battler(event) : null;
             return !!battler && battler.isAlive() && V.riderInside(event);
@@ -853,6 +945,11 @@
         Game_Fight.prototype.defeat = function(unit) {
             const was = unit && unit.defeated;
             const result = defeat.apply(this, arguments);
+            if (unit && !unit.vehicle && !was && unit.defeated && unit.aboard > 0) {
+                const character = this.character(unit), spot = character ? this.freeSpotNear(character.x, character.y, 1) || { x: character.x, y: character.y } : null;
+                if (spot) M.leave(this, unit, spot.x, spot.y);
+                this.touch();
+            }
             if (unit && !unit.vehicle && !was && unit.defeated && unit.mount > 0) {
                 const character = this.character(unit), event = M.of(unit);
                 if (character && event && M.dismount(this, unit, character.x, character.y)) { event._through = true; this.touch(); }
@@ -864,6 +961,12 @@
         Game_Fight.prototype.wreckVehicle = function(unit) {
             const event = $gameMap.event(unit.eventId), rider = this.vehicleRider(unit);
             if (!event) return;
+            // Its passengers are out on foot round it.
+            for (const other of this._units) {
+                if (other.gone || other.aboard !== unit.eventId) continue;
+                const spot = this.freeSpotNear(event.x, event.y, 1) || { x: event.x, y: event.y };
+                M.leave(this, other, spot.x, spot.y);
+            }
             if (rider) {
                 const character = this.character(rider);
                 const spot = character ? this.freeSpotNear(character.x, character.y, 1) || { x: character.x, y: character.y } : null;
@@ -935,7 +1038,26 @@
         Game_Fight.prototype.commandMount = function() {
             if (!this.playerStage("command") || !this.awaitsPlayer()) return false;
             const unit = this.unit(this._act.unitId), event = M.near(this, unit);
-            if (!event || !M.mount(this, unit, event)) return false;
+            if (event) { if (!M.mount(this, unit, event)) return false; }
+            else {
+                // Beside one that is driven with a seat free: in as a passenger.
+                const seat = M.nearSeat(this, unit);
+                if (!seat || !M.join(this, unit, seat)) return false;
+            }
+            settle(this, unit);
+            return true;
+        };
+
+        /** A passenger takes the wheel of a vehicle nobody drives: its rider from here, the vehicle its to move. */
+        Game_Fight.prototype.commandDrive = function() {
+            if (!this.playerStage("command") || !this.awaitsPlayer()) return false;
+            const unit = this.unit(this._act.unitId), event = unit && unit.aboard > 0 ? $gameMap.event(unit.aboard) : null;
+            const character = this.character(unit);
+            if (!event || !character || character === player() || M.riddenBy(this, event)) return false;
+            unit.aboard = 0; unit.seat = 0;
+            character._rrAboard = false; character._rrPassenger = 0;
+            character.setOpacity(255);
+            if (!M.mount(this, unit, event)) return false;
             settle(this, unit);
             return true;
         };
@@ -943,6 +1065,12 @@
         Game_Fight.prototype.commandDismount = function() {
             if (!this.playerStage("command") || !this.awaitsPlayer()) return false;
             const unit = this.unit(this._act.unitId), character = this.character(unit);
+            if (unit && unit.aboard > 0) {
+                const spot = character ? this.freeSpotNear(character.x, character.y, 1) : null;
+                if (!spot || !M.leave(this, unit, spot.x, spot.y)) return false;
+                settle(this, unit);
+                return true;
+            }
             const spot = character && M.of(unit) ? this.freeSpotNear(character.x, character.y, 1) : null;
             if (!spot || !M.dismount(this, unit, spot.x, spot.y)) return false;
             settle(this, unit);
@@ -993,12 +1121,13 @@
 
     /**
      * What a skill list shows from its next refresh: `actor` alone (`vehicle` null), or with the vehicle it rides.
-     * `mode`: "skills", "attack", or "whom" (an action aimed where a rider and its vehicle both are: `rider` and
-     * `vehicle` are those two, and the list asks which of them it is for).
+     * `mode`: "skills", "attack", "whom" (an action aimed where a rider and its vehicle both are: `rider` and
+     * `vehicle` are those two, and the list asks which of them it is for), or "vehicle" (the vehicle's own command on
+     * the battle screen: its attack and its skills alone, every one made by the vehicle).
      */
     M.list = function(win, actor, vehicle, mode, rider) {
         if (!win) return;
-        win._rrRide = vehicle ? { actor, vehicle, mode: mode === "attack" || mode === "whom" ? mode : "skills", rider: rider || null } : null;
+        win._rrRide = vehicle ? { actor, vehicle, mode: mode === "attack" || mode === "whom" || mode === "vehicle" ? mode : "skills", rider: rider || null } : null;
         win._rrVias = null;
     };
     const ridden = win => { const ride = win._rrVias ? win._rrRide : null; return ride && ride.vehicle ? ride : null; };
@@ -1028,6 +1157,13 @@
             if (ride.mode === "attack") {
                 this._data = [$dataSkills[ride.actor.attackSkillId()], $dataSkills[ride.vehicle.attackSkillId()]];
                 this._rrVias = ["", "vehicle"];
+                return;
+            }
+            if (ride.mode === "vehicle") {
+                const data = M.armed(ride.vehicle) ? [$dataSkills[ride.vehicle.attackSkillId()]] : [];
+                for (const skill of M.skillsOf(ride.vehicle)) data.push(skill);
+                this._data = data;
+                this._rrVias = data.map(() => "vehicle");
                 return;
             }
             if (ride.mode === "whom") {
@@ -1096,6 +1232,14 @@
             } else win.drawText(stats, rect.x, rect.y, rect.width, "right");
             return true;
         }
+        if (ride.mode === "vehicle" && item.id === ride.vehicle.attackSkillId()) {
+            // The vehicle's attack under its weapon's name (the list is the vehicle's: whose it is goes without saying).
+            const weapon = ride.vehicle.weapons()[0];
+            win.changePaintOpacity(M.rowEnabled(win, index));
+            win.drawItemName(weapon || item, rect.x, rect.y, rect.width);
+            win.changePaintOpacity(true);
+            return true;
+        }
         if (ride.mode === "attack") {
             // The weapon it is made with (the attack's own name without one), and whose it is.
             // Whose first, on the left where the eye starts: at the right edge the name was easy to miss, and two rows
@@ -1117,10 +1261,211 @@
     };
 
     //-------------------------------------------------------------------------
+    // Crews on the battle screen (Classic). Owner, 2026-12-11: a vehicle that carries more than one, in a Classic
+    // battle as in a Tactical one.
+    //
+    // A battle begun aboard has a crew for each vehicle the party rides: the leader's, the leader driving (seat 0) and
+    // the followers who rode with it in the passenger seats in the party's order, as many as it seats (V.seatsOf); and
+    // each follower's own. Who sits where is the battle's (`BattleManager._rrCrews`, plain data), changed by Get out,
+    // Get in and Drive; the ride on the map is as it was when the battle ends. The vehicle acts on its driver's turn,
+    // by a command of its own under its name. Aboard:
+    //   - a small vehicle (one that fits a party member's place: a motorcycle) stands where its driver does, and its
+    //     driver rides it up to what it strikes; anyone else aboard keeps a seat;
+    //   - a larger one stands side on behind the party's line with its crew seated in it (unseen where its riders sit
+    //     inside), and nobody aboard leaves it: no close-up attack is offered there, and the other side strikes the
+    //     vehicle, not whom it carries.
+    // A wreck puts its crew out on foot. Its guns fire from its hardpoints (model.json › vehicle.hardpoints), else
+    // from two at its nose.
+
+    /** How long and how wide a vehicle may be, in tiles, and still stand in one party member's place. */
+    M.SMALL_LENGTH = 3.2;
+    M.SMALL_WIDTH = 2.2;
+    /** How far behind the party's line a larger vehicle's side stands, in tiles. */
+    M.BEHIND = 1.2;
+
+    const inBattleNow = () => typeof $gameParty !== "undefined" && !!$gameParty && $gameParty.inBattle();
+    const sizes = new Map();
+    /** A vehicle's reach from its middle forward and back, and its half width, in tiles (Drive.axles, by its type and model). */
+    M.sizeOf = function(event) {
+        const known = sizes.get(event._rrVehicle);
+        if (known) return known;
+        const out = { front: 1.2, rear: 1.2, radius: 0.45 }, D = V.Drive;
+        if (D && typeof D.axles === "function") { try { D.axles(event, V.type(event._rrVehicle), out); } catch (error) { /* the guess */ } }
+        const size = { front: out.front, rear: out.rear, half: out.radius };
+        sizes.set(event._rrVehicle, size);
+        return size;
+    };
+    /** Whether a vehicle stands in one party member's place (a motorcycle), not behind the line. */
+    M.small = function(event) {
+        const size = M.sizeOf(event);
+        return size.front + size.rear <= M.SMALL_LENGTH && size.half * 2 <= M.SMALL_WIDTH;
+    };
+    /** Whether whom a vehicle carries is out of the other side's reach: kept inside it, or aboard a large one. */
+    M.shields = function(event) {
+        return !!event && (V.riderInside(event) || !M.small(event));
+    };
+
+    /** The crews of the battle on the battle screen (an array, empty on foot), or null outside one. */
+    M.crews = function() {
+        const list = typeof BattleManager !== "undefined" ? BattleManager._rrCrews : undefined;
+        return Array.isArray(list) && inBattleNow() ? list : null;
+    };
+    /** A crew's vehicle on this map, or null. */
+    M.crewEvent = function(crew) {
+        if (!crew || typeof $gameMap === "undefined" || !$gameMap || $gameMap.mapId() !== crew.map) return null;
+        const event = $gameMap.event(crew.id);
+        return event && event._rrVehicle > 0 && !event._erased ? event : null;
+    };
+    /** Where an actor sits in a battle on the battle screen: `{ crew, seat }` (seat 0 drives), or null on foot. */
+    M.seatOf = function(actor) {
+        const crews = M.crews();
+        const id = crews && actor && typeof actor.actorId === "function" && !actor._rrVehicleIdentity ? actor.actorId() : 0;
+        if (!id) return null;
+        for (const crew of crews) { const seat = crew.seats.indexOf(id); if (seat >= 0) return { crew, seat }; }
+        return null;
+    };
+    /** Whether an actor rides its vehicle up to what it strikes: the driver of a small one. */
+    M.ridesUp = function(actor) {
+        const at = M.seatOf(actor), event = at ? M.crewEvent(at.crew) : null;
+        return !!event && at.seat === 0 && M.small(event);
+    };
+
+    /** The battle begins: a crew for each vehicle the party rides, from who rides where on the map. */
+    M.formCrews = function() {
+        if (typeof BattleManager === "undefined") return;
+        BattleManager._rrCrews = [];
+        closeUps.clear();
+        sizes.clear();
+        const p = player(), fight = fightNow();
+        if (!p || p._vehicleType !== "reactor" || (fight && fight._active) || typeof $gameParty === "undefined" || typeof $gameMap === "undefined" || !$gameMap) return;
+        const members = $gameParty.battleMembers(), index = new Map(members.map((actor, i) => [actor.actorId(), i]));
+        const crews = BattleManager._rrCrews, mapId = $gameMap.mapId(), lead = V.ridden(), leader = $gameParty.leader();
+        if (lead) {
+            const seats = new Array(V.seatsOf(lead)).fill(0);
+            if (leader && index.has(leader.actorId())) seats[0] = leader.actorId();
+            let next = 1;
+            for (const follower of followersOf(p)) {
+                const actor = follower.actor && follower.actor();
+                if (next >= seats.length || !actor || !index.has(actor.actorId()) || !follower._rrAboard || follower._rrSeated || follower._rrHidden) continue;
+                seats[next++] = actor.actorId();
+            }
+            crews.push({ map: mapId, id: lead._eventId, seats, slot: seats[0] ? index.get(seats[0]) : 0, slots: seats.filter(Boolean).map(id => index.get(id)) });
+        }
+        for (const follower of followersOf(p)) {
+            const ride = follower._rrSeated ? follower._rrRide : null, actor = follower.actor && follower.actor();
+            const event = ride && ride.map === mapId ? $gameMap.event(ride.id) : null;
+            if (!event || !(event._rrVehicle > 0) || !actor || !index.has(actor.actorId())) continue;
+            const seats = new Array(V.seatsOf(event)).fill(0);
+            seats[0] = actor.actorId();
+            crews.push({ map: mapId, id: event._eventId, seats, slot: index.get(actor.actorId()), slots: [index.get(actor.actorId())] });
+        }
+    };
+
+    /** The battlers of the vehicles the party rides: each crew's in a battle on the battle screen, else the leader's and the followers' own. */
+    M.partyVehicles = function() {
+        const out = [], crews = M.crews();
+        const take = event => { const battler = event ? V.battler(event) : null; if (battler && out.indexOf(battler) < 0) out.push(battler); };
+        if (crews) { for (const crew of crews) take(M.crewEvent(crew)); return out; }
+        if (typeof $gameParty === "undefined" || !$gameParty) return out;
+        for (const actor of $gameParty.members()) take(M.rideOf(actor));
+        return out;
+    };
+
+    /** Whether a crew's vehicle takes one more: there, whole, with a seat free. */
+    M.boardable = function(crew) {
+        const event = M.crewEvent(crew), battler = event ? V.battler(event) : null;
+        return !!event && !(battler && battler.isDead()) && crew.seats.indexOf(0) >= 0;
+    };
+    /** The crew one on foot could get into: the first with a seat free. */
+    M.boardableCrew = function() {
+        const crews = M.crews();
+        return crews ? crews.find(M.boardable) || null : null;
+    };
+    /** One aboard is on foot from here, at its own place in the line. */
+    M.getOut = function(actor) {
+        const at = M.seatOf(actor);
+        if (!at) return false;
+        at.crew.seats[at.seat] = 0;
+        M.crewChanged(actor);
+        return true;
+    };
+    /** One on foot takes the first seat free (the driver's when it is empty). */
+    M.getIn = function(actor, crew) {
+        if (!crew || M.seatOf(actor) || !M.boardable(crew)) return false;
+        crew.seats[crew.seats.indexOf(0)] = actor.actorId();
+        M.crewChanged(actor);
+        return true;
+    };
+    /** A passenger takes the empty driver's seat. */
+    M.drive = function(actor) {
+        const at = M.seatOf(actor);
+        if (!at || at.seat === 0 || at.crew.seats[0]) return false;
+        at.crew.seats[0] = actor.actorId();
+        at.crew.seats[at.seat] = 0;
+        M.crewChanged(actor);
+        return true;
+    };
+    /** A wreck: everyone aboard is on foot. */
+    M.eject = function(crew) {
+        const members = typeof $gameParty !== "undefined" ? $gameParty.battleMembers() : [];
+        for (let seat = 0; seat < crew.seats.length; seat++) {
+            const id = crew.seats[seat];
+            if (!id) continue;
+            crew.seats[seat] = 0;
+            const actor = members.find(member => member.actorId() === id);
+            if (actor) M.crewChanged(actor);
+        }
+    };
+    /** Who sits where changed for `actor`: its place in the battle room is worked out again (B.position, from its seat). */
+    M.crewChanged = function(actor) {
+        const ss = typeof BattleManager !== "undefined" ? BattleManager._spriteset : null;
+        if (ss && typeof ss.findTargetSprite === "function") {
+            const sprite = ss.findTargetSprite(actor);
+            if (sprite) delete sprite._reactorRoomPosition;
+        }
+        if (typeof BattleManager !== "undefined" && BattleManager.refreshStatus) BattleManager.refreshStatus();
+        // A command window open on someone: what it offers is drawn again (a wreck leaves no vehicle to command).
+        const scene = typeof SceneManager !== "undefined" ? SceneManager._scene : null, win = scene && scene._actorCommandWindow;
+        if (win && win._actor && win.isOpen && win.isOpen()) win.refresh();
+    };
+
+    // Whether an actor's action goes up to its target (its sequence moves the user to it), by actor and item.
+    const closeUps = new Map();
+    /** Whether `item` used by `actor` goes up to the target: a move of the user to its target in the sequence it plays. */
+    M.closeUp = function(actor, item) {
+        const P = root.ReactorBattlePresentation;
+        if (!P || typeof P.sequence !== "function" || !item || typeof Game_Action === "undefined" || typeof DataManager === "undefined") return false;
+        const key = actor.actorId() + (DataManager.isSkill(item) ? ":s" : ":i") + item.id;
+        if (closeUps.has(key)) return closeUps.get(key);
+        let near = false;
+        try {
+            const action = new Game_Action(actor);
+            action.setItemObject(item);
+            const sequence = P.sequence(actor, action);
+            near = !!(sequence && Array.isArray(sequence.steps) && sequence.steps.some(step => step && step.type === "move"
+                && (!step.role || step.role === "user") && (step.anchor === "target" || step.anchor === "approach")));
+        } catch (error) { near = false; }
+        closeUps.set(key, near);
+        return near;
+    };
+    /**
+     * Whether a battler keeps its place in the battle room through its action (ReactorBattlePresentation.heldInPlace):
+     * one aboard, except the driver of a small vehicle at its own action (it rides up), and a driver whose vehicle acts.
+     */
+    M.pinned = function(battler) {
+        const at = battler && typeof battler.isActor === "function" && battler.isActor() ? M.seatOf(battler) : null;
+        if (!at) return false;
+        if (acting && acting.actor === battler) return true;
+        return !(at.seat === 0 && M.ridesUp(battler));
+    };
+
+    //-------------------------------------------------------------------------
     // The battle screen (Classic).
 
     /** The vehicle an actor rides while the party is aboard on the map: the leader's, or a follower's own. Null on foot. */
     M.rideOf = function(actor) {
+        // In a battle on the battle screen: the vehicle of the crew it is in, driving or not.
+        if (M.crews()) { const at = M.seatOf(actor); return at ? M.crewEvent(at.crew) : null; }
         const p = player(), fight = fightNow();
         if (!actor || !p || p._vehicleType !== "reactor" || typeof $gameParty === "undefined" || !$gameParty) return null;
         // (A battle on the map has units: `M.of`.)
@@ -1137,8 +1482,10 @@
         return null;
     };
 
-    /** That vehicle's battler while it can act: null on foot, for a vehicle with none, and for a wreck. */
+    /** That vehicle's battler while it can act, for its driver: null on foot, for a passenger, a vehicle with none, and a wreck. */
     M.battlerOf = function(actor) {
+        const at = M.crews() ? M.seatOf(actor) : null;
+        if (at && at.seat !== 0) return null;
         const event = M.rideOf(actor), battler = event ? V.battler(event) : null;
         return battler && !battler.isDead() ? battler : null;
     };
@@ -1167,7 +1514,8 @@
             if (!vehicle) { if (out) out.push(target); continue; }
             if (!out) out = targets.slice(0, i);
             const fits = dead ? vehicle.isDead() : vehicle.isAlive();
-            const inside = hostile && fits && V.riderInside(event);
+            // (Kept inside it, or aboard one too large to strike past: the vehicle is struck. M.shields.)
+            const inside = hostile && fits && (M.crews() ? M.shields(event) : V.riderInside(event));
             if (action.isForAll()) {
                 if (!inside) out.push(target);
                 if (fits && !out.includes(vehicle)) out.push(vehicle);
@@ -1214,10 +1562,102 @@
             return battler && battler.canAttack() && M.armed(battler) ? battler : null;
         };
 
-        /** Attack can be chosen by one who can attack, or whose vehicle can. */
+        /** Attack can be chosen by one who can attack, or (outside a battle with crews) whose vehicle can. */
         Window_ActorCommand.prototype.canChooseAttack = function() {
             const actor = this._actor;
+            if (M.crews()) return !!actor && actor.canAttack();
             return !!actor && (actor.canAttack() || !!M.attackerOf(actor));
+        };
+
+        // The vehicle's own command under its name for its driver, after Attack; Dismount for anyone aboard, Drive for
+        // a passenger when the driver's seat is empty, and Mount for one on foot when a vehicle has a seat free: before
+        // Escape. Added after the list is made, so a Battle HUD's own command list (ReactorUI) has them too.
+        M.crewCommands = function(win) {
+            const actor = win._actor, crews = M.crews();
+            if (!actor || !crews || !Array.isArray(win._list)) return;
+            const list = win._list, at = M.seatOf(actor), find = symbol => list.findIndex(row => row.symbol === symbol);
+            const beforeEscape = row => {
+                const escape = [find("escape"), find("rrEscape")].filter(i => i >= 0);
+                if (escape.length) list.splice(Math.min(...escape), 0, row); else list.push(row);
+            };
+            // Written as the rows round them are: with an icon where they have one (\I[n], a Battle HUD's labels), in
+            // capitals where they are.
+            const plain = row => String(row.name || "").replace(/\\i\[\d+\]/gi, "").trim();
+            const iconed = list.some(row => /^\s*\\i\[\d+\]/i.test(String(row.name || "")));
+            const worded = list.filter(row => /[a-z]/i.test(plain(row)));
+            const capitals = worded.length > 0 && worded.every(row => plain(row) === plain(row).toUpperCase());
+            const styled = (text, icon) => (iconed && icon > 0 ? "\\I[" + icon + "] " : "") + (capitals ? text.toUpperCase() : text);
+            const ICONS = { vehicle: 502, mount: 502, dismount: 575, drive: 502 };
+            const term = key => styled(F() && typeof F().term === "function" ? F().term(key) : key, ICONS[key]);
+            const vehicle = at && at.seat === 0 ? M.battlerOf(actor) : null;
+            if (vehicle && (M.armed(vehicle) || M.skillsOf(vehicle).length)) {
+                const weapon = vehicle.weapons()[0];
+                const row = { name: styled(vehicle.name(), weapon && weapon.iconIndex > 0 ? weapon.iconIndex : ICONS.vehicle), symbol: "rrVehicle", enabled: vehicle.canMove(), ext: null }, attack = find("attack");
+                if (attack >= 0) list.splice(attack + 1, 0, row); else list.unshift(row);
+            }
+            if (at) {
+                const event = M.crewEvent(at.crew), battler = event ? V.battler(event) : null;
+                if (at.seat > 0 && !at.crew.seats[0] && event && !(battler && battler.isDead())) beforeEscape({ name: term("drive"), symbol: "rrDrive", enabled: true, ext: null });
+                beforeEscape({ name: term("dismount"), symbol: "rrGetOut", enabled: true, ext: null });
+            } else if (actor.isAlive() && M.boardableCrew()) beforeEscape({ name: term("mount"), symbol: "rrGetIn", enabled: true, ext: null });
+        };
+        // Added as the list is drawn, once each time it is made: a project's plugin may replace the window's refresh
+        // (the Demo's PSYCHRONIC_ControlTextMZ does), and a Battle HUD its makeCommandList, but drawing reaches here.
+        const paintCommands = Window_ActorCommand.prototype.paint;
+        Window_ActorCommand.prototype.paint = function() {
+            if (Array.isArray(this._list) && !this._list.rrCrew && M.crews()) {
+                this._list.rrCrew = true;
+                try { M.crewCommands(this); } catch (error) { console.warn("Vehicle crew commands:", error); }
+            }
+            return typeof paintCommands === "function" ? paintCommands.apply(this, arguments) : undefined;
+        };
+
+        const createActorCommandWindow = Scene_Battle.prototype.createActorCommandWindow;
+        Scene_Battle.prototype.createActorCommandWindow = function() {
+            if (typeof createActorCommandWindow === "function") createActorCommandWindow.apply(this, arguments);
+            const win = this._actorCommandWindow;
+            if (!win) return;
+            win.setHandler("rrVehicle", this.rrCommandVehicle.bind(this));
+            win.setHandler("rrGetOut", () => this.rrCrewCommand("out"));
+            win.setHandler("rrGetIn", () => this.rrCrewCommand("in"));
+            win.setHandler("rrDrive", () => this.rrCrewCommand("drive"));
+        };
+        /** The vehicle's command: its attack and its skills, each made by the vehicle and paid for from its MP and TP. */
+        Scene_Battle.prototype.rrCommandVehicle = function() {
+            const actor = BattleManager.actor(), vehicle = M.battlerOf(actor), list = this._skillWindow;
+            if (!vehicle || !list) { this._actorCommandWindow.activate(); return; }
+            choose(null);
+            M.list(list, actor, vehicle, "vehicle");
+            list.setActor(actor);
+            list.refresh();
+            list.show();
+            list.activate();
+            let first = 0;
+            while (first < list.maxItems() - 1 && !M.rowEnabled(list, first)) first++;
+            if (list.forceSelect) list.forceSelect(first); else list.select(first);
+            this._statusWindow.hide();
+            this._actorCommandWindow.hide();
+        };
+        /** Dismount, Mount and Drive: who sits where changes at once, and the same actor chooses again. */
+        Scene_Battle.prototype.rrCrewCommand = function(kind) {
+            const actor = BattleManager.actor(), win = this._actorCommandWindow;
+            if (actor) {
+                if (kind === "out") M.getOut(actor);
+                else if (kind === "drive") M.drive(actor);
+                else M.getIn(actor, M.boardableCrew());
+            }
+            win.refresh();
+            win.select(Math.max(0, Math.min(win.index(), win.maxItems() - 1)));
+            win.activate();
+        };
+
+        // A battle begun aboard: its crews. Over: none.
+        const setupBattle = BattleManager.setup;
+        BattleManager.setup = function() {
+            const result = typeof setupBattle === "function" ? setupBattle.apply(this, arguments) : undefined;
+            try { M.formCrews(); } catch (error) { this._rrCrews = []; console.warn("Vehicle crews:", error); }
+            installPositions();
+            return result;
         };
         const addAttack = Window_ActorCommand.prototype.addAttackCommand;
         Window_ActorCommand.prototype.addAttackCommand = function() {
@@ -1236,7 +1676,8 @@
         // Attack by one whose vehicle can attack: the skill window lists the two attacks.
         const commandAttack = Scene_Battle.prototype.commandAttack;
         Scene_Battle.prototype.commandAttack = function() {
-            const actor = BattleManager.actor(), vehicle = M.attackerOf(actor), list = this._skillWindow;
+            // (With crews, Attack is the actor's own: the vehicle's is under the vehicle's own command.)
+            const actor = BattleManager.actor(), vehicle = M.crews() ? null : M.attackerOf(actor), list = this._skillWindow;
             choose(null);
             if (!vehicle || !list) { M.list(list, actor, null); return commandAttack.apply(this, arguments); }
             M.list(list, actor, vehicle, "attack");
@@ -1254,7 +1695,7 @@
         Scene_Battle.prototype.commandSkill = function() {
             const actor = BattleManager.actor();
             choose(null);
-            M.list(this._skillWindow, actor, M.battlerOf(actor), "skills");
+            M.list(this._skillWindow, actor, M.crews() ? null : M.battlerOf(actor), "skills");
             const result = commandSkill.apply(this, arguments);
             // (The same actor and skill type as last time is not listed again by itself.)
             if (this._skillWindow) { this._skillWindow.refresh(); if (this._skillWindow.selectLast) this._skillWindow.selectLast(); }
@@ -1331,7 +1772,8 @@
         // Backing out of a target chosen from the two attacks goes back to them.
         const back = function(scene) {
             const list = scene._skillWindow, ride = list && list._rrVias ? list._rrRide : null;
-            if (!ride || ride.mode !== "attack" || !scene._actorCommandWindow || scene._actorCommandWindow.currentSymbol() !== "attack") return;
+            const symbol = scene._actorCommandWindow ? scene._actorCommandWindow.currentSymbol() : "";
+            if (!ride || !((ride.mode === "attack" && symbol === "attack") || (ride.mode === "vehicle" && symbol === "rrVehicle"))) return;
             scene._actorCommandWindow.deactivate();
             scene._statusWindow.hide();
             list.show();
@@ -1374,6 +1816,8 @@
             const out = endBattle.apply(this, arguments);
             // A battle that was lost but goes on mends the vehicle as it gets the party up, as the same loss on the map does.
             M.afterClassic(result === 0 || (result === 2 && !!this._canLose));
+            // Its crews were its own: the ride on the map is as it was.
+            this._rrCrews = undefined;
             return out;
         };
 
@@ -1386,12 +1830,31 @@
             paying = acting;
             try { return startAction.apply(this, arguments); } finally { paying = null; }
         };
+        // Its attack, or a physical skill of its own, fires its guns at each target as the blow lands on it.
+        const invokeAction = BattleManager.invokeAction;
+        BattleManager.invokeAction = function(subject, target) {
+            const action = acting && subject === acting.actor ? this._action : null, item = action ? action.item() : null;
+            const room = this._spriteset && this._spriteset._reactorRoom;
+            if (item && room && (action.isAttack() || item.hitType === 1)) {
+                try { M.fireGuns(room, subject, [target]); } catch (error) { console.warn("Vehicle guns:", error); }
+            }
+            return typeof invokeAction === "function" ? invokeAction.apply(this, arguments) : undefined;
+        };
         const endAction = BattleManager.endAction;
         BattleManager.endAction = function() {
             const result = endAction.apply(this, arguments);
             acting = null;
             return result;
         };
+        // Aboard, nothing goes up to its target but the driver of a small vehicle riding it there (M.pinned).
+        if (typeof Game_Actor !== "undefined") {
+            const canUse = Game_Actor.prototype.canUse;
+            Game_Actor.prototype.canUse = function(item) {
+                if (!canUse.call(this, item)) return false;
+                if (this._rrVehicleIdentity || !M.crews() || !M.seatOf(this) || M.ridesUp(this)) return true;
+                return !M.closeUp(this, item);
+            };
+        }
         if (typeof Game_Battler !== "undefined") {
             const useItem = Game_Battler.prototype.useItem;
             Game_Battler.prototype.useItem = function(item) {
@@ -1413,96 +1876,250 @@
     };
 
     //-------------------------------------------------------------------------
-    // The Battle Room: an actor who rides sits on its vehicle's model.
+    // The Battle Room: each crew's vehicle where it stands, its crew in their seats, its guns firing.
 
     const rooms = new WeakMap();
     let roomWarned = false;
 
-    // Once a drawn frame, after the room's models were animated: each vehicle where its rider stands, heading as its
-    // rider faces, and the rider on its seat with the hands on its grips.
-    /** How far from its own place an actor is before it has left its vehicle (a step forward to strike), in tiles. */
-    M.ROOM_AWAY = 0.3;
+    // The battle data's own places, before a crew's are put over them (installPositions).
+    let basePosition = null;
+    /**
+     * Where a crew's vehicle stands in a battle room, and the way it faces: a small one at its driver's place, a larger
+     * one behind the party's line, its nose `BEHIND` tiles back from the place its driver had (`crew.slot`).
+     */
+    M.placeOf = function(settings, crew, event) {
+        const B = root.ReactorBattleData, base = basePosition || (B && B.position);
+        if (!base || !settings || !crew || !event) return null;
+        const home = base(settings, "actors", crew.slot || 0), facing = Number.isFinite(home.facing) ? home.facing : -90;
+        if (M.small(event)) return { x: home.x, y: home.y, z: home.z || 0, facing };
+        // Side on, behind the places its crew had in the line, its middle at theirs: nose first, a shuttle's middle
+        // stood eight tiles back, at the edge of a battle room's view.
+        let x = 0, y = 0, n = 0;
+        for (const index of crew.slots && crew.slots.length ? crew.slots : [crew.slot || 0]) { const at = base(settings, "actors", index); x += at.x; y += at.y; n++; }
+        const size = M.sizeOf(event), f = facing * Math.PI / 180, back = size.half + M.BEHIND;
+        return { x: x / n - Math.sin(f) * back, y: y / n - Math.cos(f) * back, z: home.z || 0, facing: facing + 90 };
+    };
+    /** Each actor aboard has its vehicle's place for its own in the battle room: what frames it, and where it acts from. */
+    const installPositions = function() {
+        const B = root.ReactorBattleData;
+        if (!B || typeof B.position !== "function" || B.position.__rrCrew) return;
+        basePosition = B.position;
+        B.position = function(settings, side, index) {
+            const at = basePosition.apply(this, arguments);
+            if (side !== "actors" || !M.crews() || typeof $gameParty === "undefined" || !$gameParty) return at;
+            const actor = $gameParty.battleMembers()[index], seat = actor ? M.seatOf(actor) : null, event = seat ? M.crewEvent(seat.crew) : null;
+            const place = event ? M.placeOf(settings, seat.crew, event) : null;
+            return place ? Object.assign({}, at, place) : at;
+        };
+        B.position.__rrCrew = true;
+    };
 
-    const seatRoom = function(room, rides) {
-        const R = root.Reactor3D, B = root.ReactorBattleData;
-        for (const [key, ride] of rides.map) {
-            const vehicle = room.models.get(key), actor = room.models.get(ride.actorKey);
-            if (!vehicle || !vehicle.object || !actor || !actor.object) continue;
-            const p = actor.position, holder = ride.holder;
-            // The vehicle stands at its rider's own place in the room. One who has left that place (it goes up to
-            // what it strikes) is off it, on its feet, until it is back.
-            const home = B && typeof B.position === "function" ? B.position(room.settings, "actors", ride.index) : null;
-            const at = home || p;
-            const battler = V.battler(ride.event), wrecked = !!battler && battler.isDead(), fallen = !!ride.actor && ride.actor.isDead();
-            // One who has fallen lies beside it, and nobody sits on a wreck.
-            const away = wrecked || fallen || (!!home && (Math.hypot(p.x - home.x, p.y - home.y) > M.ROOM_AWAY || Math.abs((p.z || 0) - (home.z || 0)) > M.ROOM_AWAY));
-            room.place(key, { x: at.x, y: at.y, z: at.z || 0, scale: p.scale });
-            const type = V.type(ride.event._rrVehicle);
-            const facing = away && Number.isFinite(at.facing) ? at.facing : (p.facing || 0) + (p.rotateY || 0);
-            // (A wreck that leans lies on its side, coming over in a few frames.)
-            ride.lean = wrecked && type && type.leans ? Math.min(M.WRECK_LEAN, (ride.lean || 0) + M.WRECK_LEAN / 14) : 0;
-            R.Vehicles.stand(vehicle.object, vehicle.spec, Math.PI - facing * Math.PI / 180, type ? type.kind : undefined, -ride.lean);
-            if (holder.object !== actor.object) {
-                if (holder.rider) R.Rider.release(holder);
-                holder.object = actor.object; holder.binding = actor.binding || null; holder.riderRefused = null;
+    // Bolts from a vehicle's guns to what its attack strikes (the vehicle's attack, or a physical skill of its own).
+    /** Bolts each muzzle fires at each target, frames between two of one muzzle, frames one flies, its length in tiles. */
+    M.GUN_BOLTS = 3;
+    M.GUN_EVERY = 5;
+    M.GUN_FLIGHT = 6;
+    M.GUN_LENGTH = 1.6;
+    M.GUN_COLOR = 0x9fe8ff;
+    let boltLook = null;
+
+    /** A vehicle's muzzles in world space now: its hardpoints (model.json › vehicle.hardpoints), else two at its nose. */
+    M.muzzlesOf = function(object, facing) {
+        const T = root.THREE, R = root.Reactor3D, out = [];
+        if (!T || !object) return out;
+        object.updateMatrixWorld(true);
+        const block = object.__reactorVehicle, count = block && Array.isArray(block.hardpoints) ? block.hardpoints.length : 0;
+        for (let h = 0; h < count; h++) {
+            const at = new T.Vector3();
+            if (R && R.Vehicles && typeof R.Vehicles.pointWorld === "function" && R.Vehicles.pointWorld(object, "hard." + h, at)) out.push(at);
+        }
+        if (out.length) return out;
+        const box = new T.Box3().setFromObject(object);
+        if (box.isEmpty()) return out;
+        // (A room's x and y are the world's x and z; a facing of f points along sin f, cos f.)
+        const c = box.getCenter(new T.Vector3()), size = box.getSize(new T.Vector3()), f = facing * Math.PI / 180, fx = Math.sin(f), fz = Math.cos(f);
+        const half = Math.abs(fx) * size.x / 2 + Math.abs(fz) * size.z / 2, side = Math.abs(fz) * size.x / 2 + Math.abs(fx) * size.z / 2;
+        const y = box.min.y + size.y * 0.5;
+        for (const k of [-1, 1]) out.push(new T.Vector3(c.x + fx * half * 0.95 + fz * side * 0.35 * k, y, c.z + fz * half * 0.95 - fx * side * 0.35 * k));
+        return out;
+    };
+
+    /** The vehicle `actor` drives fires at `targets` (battlers), from each muzzle in turn. */
+    M.fireGuns = function(room, actor, targets) {
+        const T = root.THREE, rides = room ? rooms.get(room) : null, ss = typeof BattleManager !== "undefined" ? BattleManager._spriteset : null;
+        if (!T || !rides || !ss || !actor || !Array.isArray(targets)) return 0;
+        let ride = null;
+        for (const entry of rides.map.values()) if (entry.crew.seats[0] === actor.actorId()) ride = entry;
+        if (!ride || !ride.vehicle.object) return 0;
+        const muzzles = M.muzzlesOf(ride.vehicle.object, Number.isFinite(ride.facing) ? ride.facing : -90);
+        if (!muzzles.length) return 0;
+        if (!boltLook) boltLook = {
+            geometry: new T.BoxGeometry(0.14, 0.14, M.GUN_LENGTH),
+            material: new T.MeshBasicMaterial({ color: M.GUN_COLOR, transparent: true, opacity: 0.95, blending: T.AdditiveBlending, depthWrite: false })
+        };
+        let fired = 0, delay = 0;
+        for (const target of [...new Set(targets)]) {
+            const sprite = ss.findTargetSprite(target), p = sprite && sprite._reactorRoomPosition;
+            if (!p) continue;
+            const to = new T.Vector3(p.x + 0.5, (p.z || 0) + 0.6 * room.modelHeight(sprite._reactorRoomKey), p.y + 0.5);
+            for (let n = 0; n < M.GUN_BOLTS; n++) for (const from of muzzles) {
+                const mesh = new T.Mesh(boltLook.geometry, boltLook.material);
+                mesh.visible = false;
+                mesh.frustumCulled = false;
+                mesh.renderOrder = 4000;
+                room.scene.add(mesh);
+                rides.bolts.push({ mesh, from: from.clone(), to: to.clone(), wait: delay, t: 0 });
+                delay += Math.max(1, Math.round(M.GUN_EVERY / muzzles.length));
+                fired++;
             }
-            if (away) { if (holder.rider) R.Rider.release(holder); continue; }
-            ride.vehicle.object = vehicle.object;
-            // While the actor's own action plays its arms are its own: the weapon in hand, the swing, the throw.
-            holder.character._rrArmsFree = typeof BattleManager !== "undefined" && BattleManager._phase === "action" && BattleManager._subject === ride.actor && !(acting && acting.actor === ride.actor);
-            R.Rider.seat(holder, holder.character, actor.object, ride.vehicle);
-            if (holder.rider) R.Rider.update(holder, ride.vehicle);
-            // A figure that cannot sit (no hips, arms and legs by name) stands in the seat.
-            else if (holder.riderRefused === actor.object) R.Rider.perch(holder, ride.vehicle);
+        }
+        return fired;
+    };
+
+    /** A drawn frame of the bolts in flight. */
+    const stepBolts = function(room, rides) {
+        for (let i = rides.bolts.length - 1; i >= 0; i--) {
+            const bolt = rides.bolts[i];
+            if (bolt.wait > 0) { bolt.wait--; continue; }
+            bolt.t += 1 / M.GUN_FLIGHT;
+            if (bolt.t >= 1) { bolt.mesh.parent && bolt.mesh.parent.remove(bolt.mesh); rides.bolts.splice(i, 1); continue; }
+            bolt.mesh.visible = true;
+            bolt.mesh.position.lerpVectors(bolt.from, bolt.to, bolt.t);
+            bolt.mesh.lookAt(bolt.to);
         }
     };
 
-    /** Each frame of a Battle Room: who rides has its vehicle's model under it; who does not has none. */
+    // Once a drawn frame, after the room's models were animated: each vehicle where its crew has it, heading its way,
+    // and each of its crew on its seat with the hands on its grips; unseen where it sits inside, past the seats its
+    // model places, or fallen aboard a large one.
+    const seatRoom = function(room, rides) {
+        const R = root.Reactor3D, members = typeof $gameParty !== "undefined" && $gameParty ? $gameParty.battleMembers() : [];
+        for (const [key, ride] of rides.map) {
+            const vehicle = room.models.get(key), crew = ride.crew, event = ride.event;
+            if (!vehicle || !vehicle.object || !event) continue;
+            const battler = V.battler(event), wrecked = !!battler && battler.isDead();
+            // A wreck puts its crew out on foot.
+            if (wrecked && crew.seats.some(Boolean)) M.eject(crew);
+            const place = M.placeOf(room.settings, crew, event);
+            if (!place) continue;
+            const small = M.small(event);
+            let at = place, facing = place.facing;
+            // The driver of a small vehicle gone up to strike rides it there, and back.
+            const driver = crew.seats[0] ? members.findIndex(actor => actor.actorId() === crew.seats[0]) : -1;
+            const driverRecord = driver >= 0 ? room.models.get("actor:" + driver) : null;
+            if (small && driverRecord && driverRecord.position && members[driver].isAlive()) {
+                at = driverRecord.position;
+                facing = (at.facing || 0) + (at.rotateY || 0);
+            }
+            room.place(key, { x: at.x, y: at.y, z: at.z || 0 });
+            const type = V.type(event._rrVehicle);
+            // (A wreck that leans lies on its side, coming over in a few frames.)
+            ride.lean = wrecked && type && type.leans ? Math.min(M.WRECK_LEAN, (ride.lean || 0) + M.WRECK_LEAN / 14) : 0;
+            R.Vehicles.stand(vehicle.object, vehicle.spec, Math.PI - facing * Math.PI / 180, type ? type.kind : undefined, -ride.lean);
+            ride.vehicle.object = vehicle.object;
+            ride.facing = facing;
+            // Its weapons drawn at its hardpoints, as on the map (Combat.mount: each hardpoint's slot's weapon model).
+            if (!ride.armed && vehicle.object.__reactorVehicle && V.Combat && typeof V.Combat.mount === "function") {
+                ride.armed = true;
+                const size = type && type.model && type.model.size > 0 ? type.model.size : 4;
+                try { V.Combat.mount({ battler, size, mounted: false, mountedOn: null, mounts: [] }, vehicle.object, vehicle.object.__reactorVehicle.hardpoints || []); } catch (error) { /* drawn without them */ }
+            }
+            const inside = V.riderInside(event), placed = inside ? -1 : V.passengerSeats(event), aboard = new Set();
+            for (let seat = 0; seat < crew.seats.length; seat++) {
+                const index = crew.seats[seat] ? members.findIndex(actor => actor.actorId() === crew.seats[seat]) : -1;
+                if (index < 0) continue;
+                const actorKey = "actor:" + index, actor = members[index], model = room.models.get(actorKey), record = model || room.billboards.get(actorKey);
+                aboard.add(actorKey);
+                let holder = ride.holders.get(actorKey);
+                const fallen = actor.isDead(), hide = inside || seat > placed || !model || (fallen && !small);
+                if (hide || fallen) {
+                    if (holder && holder.rider) R.Rider.release(holder);
+                    if (hide && record && record.object) { record.object.visible = false; ride.hidden.add(actorKey); }
+                    continue;
+                }
+                if (ride.hidden.delete(actorKey) && record.object) record.object.visible = true;
+                if (!holder) { holder = { object: null, binding: null, character: {}, rider: null, riderRefused: null }; ride.holders.set(actorKey, holder); }
+                holder.character._rrSeated = seat === 0;
+                holder.character._rrPassenger = seat;
+                if (holder.object !== model.object) {
+                    if (holder.rider) R.Rider.release(holder);
+                    holder.object = model.object; holder.binding = model.binding || null; holder.riderRefused = null;
+                }
+                // While the actor's own action plays its arms are its own: the weapon in hand, the swing, the throw.
+                holder.character._rrArmsFree = typeof BattleManager !== "undefined" && BattleManager._phase === "action" && BattleManager._subject === actor && !(acting && acting.actor === actor);
+                R.Rider.seat(holder, holder.character, model.object, ride.vehicle);
+                if (holder.rider) R.Rider.update(holder, ride.vehicle);
+                // A figure that cannot sit (no hips, arms and legs by name) stands in the seat.
+                else if (holder.riderRefused === model.object) R.Rider.perch(holder, ride.vehicle);
+            }
+            // Those no longer aboard: off their seats, and seen.
+            for (const [actorKey, holder] of [...ride.holders]) if (!aboard.has(actorKey)) { if (holder.rider) R.Rider.release(holder); ride.holders.delete(actorKey); }
+            for (const actorKey of [...ride.hidden]) {
+                if (aboard.has(actorKey)) continue;
+                const record = room.models.get(actorKey) || room.billboards.get(actorKey);
+                if (record && record.object) record.object.visible = true;
+                ride.hidden.delete(actorKey);
+            }
+        }
+        stepBolts(room, rides);
+    };
+
+    /** Each frame of a Battle Room: a model for each crew's vehicle; none for a crew with no vehicle here. */
     M.updateRoom = function(room) {
         const R = root.Reactor3D;
         if (!room || room.disposed || !R || !R.Rider || !R.Vehicles || typeof R.Vehicles.stand !== "function" || typeof R.characterModelSpec !== "function") return;
         let rides = rooms.get(room);
-        // On foot, with nothing kept of a ride in this room: nobody rides (`rideOf`), and there is nothing to take away.
-        const p = player();
-        if (!rides && (!p || p._vehicleType !== "reactor")) return;
-        const members = typeof $gameParty !== "undefined" && $gameParty ? $gameParty.battleMembers() : [];
+        const crews = M.crews();
+        // On foot, with nothing kept of a ride in this room: there is nothing to draw, and nothing to take away.
+        if (!rides && !(crews && crews.length)) return;
         const live = new Set();
-        for (let i = 0; i < members.length; i++) {
-            const actorKey = "actor:" + i, record = room.models.get(actorKey);
-            const event = record ? M.rideOf(members[i]) : null;
-            const spec = event ? R.characterModelSpec(event) : null;
+        for (let c = 0; crews && c < crews.length; c++) {
+            const crew = crews[c], event = M.crewEvent(crew), spec = event ? R.characterModelSpec(event) : null;
             if (!spec) continue;
-            const key = "extra:ride:" + i;
+            const key = "extra:ride:" + c;
             live.add(key);
             if (!rides) {
-                rides = { map: new Map(), update: null };
+                rides = { map: new Map(), update: null, bolts: [] };
                 rides.update = () => seatRoom(room, rides);
                 rooms.set(room, rides);
                 (room.sequenceVisualUpdates || (room.sequenceVisualUpdates = new Set())).add(rides.update);
             }
-            room.addModel(key, spec, { x: record.position.x, y: record.position.y, z: record.position.z || 0 });
+            const place = M.placeOf(room.settings, crew, event) || { x: 0, y: 0, z: 0 };
+            room.addModel(key, spec, { x: place.x, y: place.y, z: place.z || 0 });
             let ride = rides.map.get(key);
             if (!ride) {
-                ride = { actorKey, event, holder: { object: null, binding: null, character: { _rrSeated: true }, rider: null, riderRefused: null },
+                ride = { crew, event, holders: new Map(), hidden: new Set(), lean: 0, facing: place.facing,
                     vehicle: { object: null, character: { _rrVehicle: event._rrVehicle, _rrBoarded: true, _rrSteer: 0, _rrSpeed: 0 } } };
                 rides.map.set(key, ride);
             }
+            ride.crew = crew;
             ride.event = event;
-            ride.actor = members[i];
-            ride.index = i;
             ride.vehicle.character._rrVehicle = event._rrVehicle;
         }
         if (rides) for (const [key, ride] of [...rides.map]) {
             if (live.has(key)) continue;
-            if (ride.holder.rider) R.Rider.release(ride.holder);
+            for (const holder of ride.holders.values()) if (holder.rider) R.Rider.release(holder);
+            for (const actorKey of ride.hidden) { const record = room.models.get(actorKey) || room.billboards.get(actorKey); if (record && record.object) record.object.visible = true; }
             room.remove(key);
             rides.map.delete(key);
         }
     };
 
+    /** The vehicle model a battler rides up on in a room (its reach is the vehicle's, ReactorBattlePresentation.adapter), or null. */
+    M.rideRecordOf = function(room, battler) {
+        const rides = room ? rooms.get(room) : null;
+        if (!rides || !battler || !M.ridesUp(battler) || (acting && acting.actor === battler)) return null;
+        for (const [key, ride] of rides.map) if (ride.crew.seats[0] === battler.actorId()) return room.models.get(key) || null;
+        return null;
+    };
+
     const installRoom = function() {
+        installPositions();
         const P = root.ReactorBattlePresentation;
         if (!P || typeof P.updateRoom !== "function" || P.updateRoom.__rrMount) return;
+        // One aboard keeps its place through its action, and a driver who rides up reaches as far as its vehicle.
+        P.heldInPlace = battler => M.pinned(battler);
+        P.rideRecord = (room, battler) => M.rideRecordOf(room, battler);
         const updateRoom = P.updateRoom;
         P.updateRoom = function(ss) {
             const result = updateRoom.apply(this, arguments);

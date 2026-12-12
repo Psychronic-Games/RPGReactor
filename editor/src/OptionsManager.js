@@ -21,7 +21,8 @@ const THEME_PALETTES = [
     { id: 'cascadia',   nameKey: 'theme.cascadia.name',   descriptionKey: 'theme.cascadia.description',   colors: ['#4aa96c', '#10251b', '#c6f0d3'] },
     { id: 'underworld', nameKey: 'theme.underworld.name', descriptionKey: 'theme.underworld.description', colors: ['#c92535', '#1b080b', '#ffb3b9'] },
     { id: 'creamsicle', nameKey: 'theme.creamsicle.name', descriptionKey: 'theme.creamsicle.description', colors: ['#ff9f1c', '#fff0d6', '#6f3d00'] },
-    { id: 'royalty',    nameKey: 'theme.royalty.name',    descriptionKey: 'theme.royalty.description',    colors: ['#7b4dff', '#21123f', '#f4c95d'] }
+    { id: 'royalty',    nameKey: 'theme.royalty.name',    descriptionKey: 'theme.royalty.description',    colors: ['#7b4dff', '#21123f', '#f4c95d'] },
+    { id: 'wasteland',  nameKey: 'theme.wasteland.name',  descriptionKey: 'theme.wasteland.description',  colors: ['#1aff7a', '#030a05', '#ffb642'] }
 ];
 
 class OptionsManager {
@@ -326,13 +327,6 @@ class OptionsManager {
     _renderContent() {
         const tt = text => (window.I18n && typeof window.I18n.tText === 'function' ? window.I18n.tText(text) : text);
         const editorBackend = this.getEditorBackend();
-        const editorBackendRow = !this.editorBackendOffered() ? '' : `
-                        <label for="rr-opt-editor-backend" style="font-size: 12px; color: var(--color-text-muted);">${tt('Graphics Backend')}</label>
-                        <select id="rr-opt-editor-backend" class="rr-opt-editor-backend database-field-value" style="justify-self: start; font-size: 12px; min-width: 220px;">
-                            ${[['', 'Auto (best for this machine)'], ['d3d11', 'Direct3D 11'], ['d3d11on12', 'Direct3D 11 on 12'], ['gl', 'OpenGL'], ['vulkan', 'Vulkan']]
-                                .map(([value, label]) => `<option value="${value}"${value === editorBackend ? ' selected' : ''}>${tt(label)}</option>`).join('')}
-                        </select>
-                        <div style="grid-column: 2; font-size: 11px; color: var(--color-text-muted); margin-top: -2px;">${tt('How the editor reaches the graphics card. Auto uses what the game found fastest on this machine. A change is used from the next time the editor starts.')}</div>`;
         const { palette: currentPalette, mode: currentMode } = this._parseTheme(this.settings.theme);
         const animateAutotiles = this.getAnimateAutotiles();
         const databaseListLabels = this.getDatabaseListLabels();
@@ -362,90 +356,104 @@ class OptionsManager {
         const currentPaletteMeta = THEME_PALETTES.find(p => p.id === currentPalette) || THEME_PALETTES[0];
         const currentPaletteSwatches = swatchesHtml(currentPaletteMeta);
 
+        const icon = paths => `<svg class="rr-opt-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+        const gearIcon = icon('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>');
+        const paletteIcon = icon('<path d="M12 3a9 9 0 0 0 0 18c1 0 1.6-.8 1.6-1.6 0-.5-.2-.8-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.7-1.6 1.6-1.6H16a5 5 0 0 0 5-5c0-4.1-4-7.4-9-7.4z"/><circle cx="7.5" cy="11.5" r="1.2"/><circle cx="10.5" cy="7.5" r="1.2"/><circle cx="15" cy="7.8" r="1.2"/>');
+        const editorIcon = icon('<line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="8" cy="18" r="2"/>');
+        const moonIcon = icon('<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>');
+        const sunIcon = icon('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>');
+        const infoIcon = icon('<circle cx="12" cy="12" r="9"/><line x1="12" y1="11" x2="12" y2="16"/><line x1="12" y1="8" x2="12.01" y2="8"/>');
+        const editorBackendBlock = !this.editorBackendOffered() ? '' : `
+                            <label class="rr-opt-label" for="rr-opt-editor-backend">${tt('Graphics Backend')}</label>
+                            <select id="rr-opt-editor-backend" class="rr-opt-editor-backend database-field-value">
+                                ${[['', 'Auto (best for this machine)'], ['d3d11', 'Direct3D 11'], ['d3d11on12', 'Direct3D 11 on 12'], ['gl', 'OpenGL'], ['vulkan', 'Vulkan']]
+                                    .map(([value, label]) => `<option value="${value}"${value === editorBackend ? ' selected' : ''}>${tt(label)}</option>`).join('')}
+                            </select>
+                            <div class="rr-opt-note">${tt('How the editor reaches the graphics card. Auto uses what the game found fastest on this machine. A change is used from the next time the editor starts.')}</div>`;
+
         this.modal.innerHTML = `
-            <div class="rr-modal" style="width: min(520px, calc(100vw - 24px)); max-height: 80vh; background: var(--color-bg-surface); border: 1px solid var(--color-border); border-radius: 6px; display: flex; flex-direction: column; box-shadow: var(--shadow-modal);">
-                <div class="rr-modal-header" style="padding: 14px 18px; border-bottom: 1px solid var(--color-border-subtle); display: flex; justify-content: space-between; align-items: center; background: var(--color-bg-panel);">
-                    <div class="rr-modal-title" style="font-size: 16px; font-weight: 600; color: var(--color-text-strong);">${t('options.title')}</div>
-                    <button class="rr-modal-close" style="background: none; border: none; color: var(--color-text-muted); font-size: 22px; cursor: pointer; line-height: 1; padding: 0 4px;">&times;</button>
+            <div class="rr-modal rr-options">
+                <div class="rr-modal-header rr-options-header">
+                    <div class="rr-options-heading"><span class="rr-options-brand">${gearIcon}</span><span class="rr-modal-title">${t('options.title')}</span></div>
+                    <button class="rr-modal-close" type="button" aria-label="${tt('Close')}">&times;</button>
                 </div>
 
-                <div class="rr-modal-body" style="padding: 18px; overflow-x: visible; overflow-y: auto;">
-                    <div style="font-size: 11px; font-weight: 700; color: var(--color-accent-bright); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 12px; padding-bottom: 4px; border-bottom: 1px solid var(--color-accent-border-mid);">${t('options.appearance')}</div>
+                <div class="rr-modal-body rr-options-body">
+                    <section class="rr-opt-section">
+                        <div class="rr-opt-section-head">${paletteIcon}<span>${t('options.appearance')}</span></div>
+                        <div class="rr-opt-grid">
+                            <label class="rr-opt-label">${t('options.language')}</label>
+                            <div class="rr-opt-language-wrap" data-rr-i18n-skip="true">
+                                <input type="hidden" class="rr-opt-language" value="${currentLanguageId}">
+                                <button type="button" class="rr-opt-language-trigger">
+                                    <span class="rr-opt-language-trigger-content">
+                                        ${this._languageFlagHtml(currentLanguageMeta.id)}
+                                        <span class="rr-opt-language-trigger-label">${currentLanguageMeta.nativeName}</span>
+                                    </span>
+                                    <span class="rr-opt-language-caret">▼</span>
+                                </button>
+                                <div class="rr-opt-language-menu">
+                                    ${languageOptionsHtml}
+                                </div>
+                            </div>
+                            <div class="rr-opt-note">${t('options.languageNote')}</div>
 
-                    <div style="display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 12px 16px; align-items: center; padding: 6px 4px;">
-                        <label style="font-size: 12px; color: var(--color-text-muted);">${t('options.language')}</label>
-                        <div class="rr-opt-language-wrap" data-rr-i18n-skip="true">
-                            <input type="hidden" class="rr-opt-language" value="${currentLanguageId}">
-                            <button type="button" class="rr-opt-language-trigger">
-                                <span class="rr-opt-language-trigger-content">
-                                    ${this._languageFlagHtml(currentLanguageMeta.id)}
-                                    <span class="rr-opt-language-trigger-label">${currentLanguageMeta.nativeName}</span>
-                                </span>
-                                <span class="rr-opt-language-caret">▼</span>
-                            </button>
-                            <div class="rr-opt-language-menu">
-                                ${languageOptionsHtml}
+                            <label class="rr-opt-label">${t('options.palette')}</label>
+                            <div class="rr-opt-palette-wrap" data-rr-i18n-skip="true">
+                                <input type="hidden" class="rr-opt-palette" value="${currentPalette}">
+                                <button type="button" class="rr-opt-palette-trigger">
+                                    <span class="rr-opt-palette-trigger-content">
+                                        <span class="rr-opt-palette-trigger-swatches">${currentPaletteSwatches}</span>
+                                        <span class="rr-opt-palette-trigger-label">${t(currentPaletteMeta.nameKey)}</span>
+                                    </span>
+                                    <span class="rr-opt-palette-caret">▼</span>
+                                </button>
+                                <div class="rr-opt-palette-menu">
+                                    ${paletteOptionsHtml}
+                                </div>
+                            </div>
+                            <div class="rr-opt-note rr-opt-palette-desc">${t(currentPaletteMeta.descriptionKey)}</div>
+
+                            <label class="rr-opt-label">${t('options.mode')}</label>
+                            <div class="rr-opt-seg rr-opt-mode-toggle">
+                                <button type="button" data-mode="dark" class="rr-opt-mode-btn" aria-pressed="${currentMode === 'dark'}">${moonIcon}<span>${t('options.dark')}</span></button>
+                                <button type="button" data-mode="light" class="rr-opt-mode-btn" aria-pressed="${currentMode === 'light'}">${sunIcon}<span>${t('options.light')}</span></button>
                             </div>
                         </div>
+                        <div class="rr-opt-section-foot">${infoIcon}<span>${t('options.themeNote')}</span></div>
+                    </section>
 
-                        <div style="grid-column: 2; font-size: 11px; color: var(--color-text-muted); margin-top: -4px;">${t('options.languageNote')}</div>
+                    <section class="rr-opt-section">
+                        <div class="rr-opt-section-head">${editorIcon}<span>${t('options.editor')}</span></div>
+                        <div class="rr-opt-grid">
+                            <label class="rr-opt-label" for="rr-opt-animate-autotiles">${t('options.animateAutotiles')}</label>
+                            <input id="rr-opt-animate-autotiles" class="rr-opt-animate-autotiles" type="checkbox" ${animateAutotiles ? 'checked' : ''}>
+                            <div class="rr-opt-note">${t('options.animateAutotilesNote')}</div>
 
-                        <label style="font-size: 12px; color: var(--color-text-muted);">${t('options.palette')}</label>
-                        <div class="rr-opt-palette-wrap" data-rr-i18n-skip="true">
-                            <input type="hidden" class="rr-opt-palette" value="${currentPalette}">
-                            <button type="button" class="rr-opt-palette-trigger">
-                                <span class="rr-opt-palette-trigger-content">
-                                    <span class="rr-opt-palette-trigger-swatches">${currentPaletteSwatches}</span>
-                                    <span class="rr-opt-palette-trigger-label">${t(currentPaletteMeta.nameKey)}</span>
-                                </span>
-                                <span class="rr-opt-palette-caret">▼</span>
-                            </button>
-                            <div class="rr-opt-palette-menu">
-                                ${paletteOptionsHtml}
+                            <label class="rr-opt-label">${t('options.databaseListLabels')}</label>
+                            <div class="rr-opt-seg rr-opt-database-list-labels">
+                                <button type="button" data-value="editorFirst" class="rr-opt-database-list-labels-btn" aria-pressed="${databaseListLabels === 'editorFirst'}">${t('options.databaseListLabelsEditorFirst')}</button>
+                                <button type="button" data-value="gameFirst" class="rr-opt-database-list-labels-btn" aria-pressed="${databaseListLabels === 'gameFirst'}">${t('options.databaseListLabelsGameFirst')}</button>
+                                <button type="button" data-value="gameOnly" class="rr-opt-database-list-labels-btn" aria-pressed="${databaseListLabels === 'gameOnly'}">${t('options.databaseListLabelsGameOnly')}</button>
                             </div>
+                            <div class="rr-opt-note">${t('options.databaseListLabelsNote')}</div>
+
+                            <label class="rr-opt-label" for="rr-opt-major-grid">${tt('Major Grid Lines')}</label>
+                            <select id="rr-opt-major-grid" class="rr-opt-major-grid database-field-value">
+                                ${OptionsManager.MAJOR_GRID_CHOICES.map(value => `<option value="${value}"${value === majorGrid ? ' selected' : ''}>${majorGridLabel(value)}</option>`).join('')}
+                            </select>
+                            <div class="rr-opt-note">${tt('With the grid on, a stronger line every so many tiles. Game screen: as far as one screen of the game shows.')}</div>
+
+                            <label class="rr-opt-label" for="rr-opt-undo-steps">${tt('Undo Steps')}</label>
+                            <input id="rr-opt-undo-steps" class="rr-opt-undo-steps database-field-value" type="number" min="10" max="500" step="10" value="${undoSteps}">
+                            <div class="rr-opt-note">${tt('How many map edits Undo can take back. A very large map keeps fewer, so the history stays within 64 MB.')}</div>
+${editorBackendBlock}
                         </div>
-
-                        <label style="font-size: 12px; color: var(--color-text-muted);">${t('options.mode')}</label>
-                        <div class="rr-opt-mode-toggle" style="display: inline-flex; gap: 0; border: 1px solid var(--color-border-input); border-radius: 4px; overflow: hidden; align-self: start; justify-self: start; width: max-content; max-width: 100%;">
-                            <button type="button" data-mode="dark" class="rr-opt-mode-btn" style="padding: 6px 16px; background: ${currentMode === 'dark' ? 'var(--color-bg-button-active)' : 'var(--color-bg-button)'}; color: var(--color-text-strong); border: none; cursor: pointer; font-size: 12px; font-weight: 600; flex: 0 1 auto; min-width: 0; white-space: normal; text-align: center; line-height: 1.25;">${t('options.dark')}</button>
-                            <button type="button" data-mode="light" class="rr-opt-mode-btn" style="padding: 6px 16px; background: ${currentMode === 'light' ? 'var(--color-bg-button-active)' : 'var(--color-bg-button)'}; color: var(--color-text-strong); border: none; border-left: 1px solid var(--color-border-input); cursor: pointer; font-size: 12px; font-weight: 600; flex: 0 1 auto; min-width: 0; white-space: normal; text-align: center; line-height: 1.25;">${t('options.light')}</button>
-                        </div>
-
-                        <div style="grid-column: 2; font-size: 11px; color: var(--color-text-muted); margin-top: -4px;" class="rr-opt-palette-desc">${t(currentPaletteMeta.descriptionKey)}</div>
-                    </div>
-
-                    <div style="font-size: 10px; color: var(--color-text-muted); margin-top: 14px; padding: 8px 4px 0; border-top: 1px solid var(--color-border-subtle);">${t('options.themeNote')}</div>
-
-                    <div style="font-size: 11px; font-weight: 700; color: var(--color-accent-bright); text-transform: uppercase; letter-spacing: 0.5px; margin: 18px 0 12px; padding-bottom: 4px; border-bottom: 1px solid var(--color-accent-border-mid);">${t('options.editor')}</div>
-
-                    <div style="display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 8px 16px; align-items: center; padding: 6px 4px;">
-                        <label for="rr-opt-animate-autotiles" style="font-size: 12px; color: var(--color-text-muted);">${t('options.animateAutotiles')}</label>
-                        <input id="rr-opt-animate-autotiles" class="rr-opt-animate-autotiles" type="checkbox" ${animateAutotiles ? 'checked' : ''} style="justify-self: start; width: 16px; height: 16px; accent-color: var(--color-accent-bright);">
-                        <div style="grid-column: 2; font-size: 11px; color: var(--color-text-muted); margin-top: -2px;">${t('options.animateAutotilesNote')}</div>
-
-                        <label style="font-size: 12px; color: var(--color-text-muted);">${t('options.databaseListLabels')}</label>
-                        <div class="rr-opt-database-list-labels" style="display: inline-flex; gap: 0; border: 1px solid var(--color-border-input); border-radius: 4px; overflow: hidden; align-self: start; justify-self: start; width: max-content; max-width: 100%;">
-                            <button type="button" data-value="editorFirst" class="rr-opt-database-list-labels-btn" aria-pressed="${databaseListLabels === 'editorFirst'}" style="padding: 6px 8px; background: ${databaseListLabels === 'editorFirst' ? 'var(--color-bg-button-active)' : 'var(--color-bg-button)'}; color: var(--color-text-strong); border: none; cursor: pointer; font-size: 11px; font-weight: 600; flex: 0 1 auto; min-width: 0; white-space: normal; text-align: center; line-height: 1.25;">${t('options.databaseListLabelsEditorFirst')}</button>
-                            <button type="button" data-value="gameFirst" class="rr-opt-database-list-labels-btn" aria-pressed="${databaseListLabels === 'gameFirst'}" style="padding: 6px 8px; background: ${databaseListLabels === 'gameFirst' ? 'var(--color-bg-button-active)' : 'var(--color-bg-button)'}; color: var(--color-text-strong); border: none; border-left: 1px solid var(--color-border-input); cursor: pointer; font-size: 11px; font-weight: 600; flex: 0 1 auto; min-width: 0; white-space: normal; text-align: center; line-height: 1.25;">${t('options.databaseListLabelsGameFirst')}</button>
-                            <button type="button" data-value="gameOnly" class="rr-opt-database-list-labels-btn" aria-pressed="${databaseListLabels === 'gameOnly'}" style="padding: 6px 8px; background: ${databaseListLabels === 'gameOnly' ? 'var(--color-bg-button-active)' : 'var(--color-bg-button)'}; color: var(--color-text-strong); border: none; border-left: 1px solid var(--color-border-input); cursor: pointer; font-size: 11px; font-weight: 600; flex: 0 1 auto; min-width: 0; white-space: normal; text-align: center; line-height: 1.25;">${t('options.databaseListLabelsGameOnly')}</button>
-                        </div>
-                        <div style="grid-column: 2; font-size: 11px; color: var(--color-text-muted); margin-top: -2px;">${t('options.databaseListLabelsNote')}</div>
-
-                        <label for="rr-opt-major-grid" style="font-size: 12px; color: var(--color-text-muted);">${tt('Major Grid Lines')}</label>
-                        <select id="rr-opt-major-grid" class="rr-opt-major-grid database-field-value" style="justify-self: start; font-size: 12px; min-width: 160px;">
-                            ${OptionsManager.MAJOR_GRID_CHOICES.map(value => `<option value="${value}"${value === majorGrid ? ' selected' : ''}>${majorGridLabel(value)}</option>`).join('')}
-                        </select>
-                        <div style="grid-column: 2; font-size: 11px; color: var(--color-text-muted); margin-top: -2px;">${tt('With the grid on, a stronger line every so many tiles. Game screen: as far as one screen of the game shows.')}</div>
-
-                        <label for="rr-opt-undo-steps" style="font-size: 12px; color: var(--color-text-muted);">${tt('Undo Steps')}</label>
-                        <input id="rr-opt-undo-steps" class="rr-opt-undo-steps database-field-value" type="number" min="10" max="500" step="10" value="${undoSteps}" style="justify-self: start; width: 90px; font-size: 12px;">
-                        <div style="grid-column: 2; font-size: 11px; color: var(--color-text-muted); margin-top: -2px;">${tt('How many map edits Undo can take back. A very large map keeps fewer, so the history stays within 64 MB.')}</div>
-${editorBackendRow}
-                    </div>
+                    </section>
                 </div>
 
-                <div class="rr-modal-footer" style="padding: 12px 18px; border-top: 1px solid var(--color-border-subtle); background: var(--color-bg-panel); display: flex; justify-content: flex-end;">
-                    <button class="rr-opt-done rr-btn-chip" style="padding: 6px 18px; color: var(--color-accent-bright);">${t('common.done')}</button>
+                <div class="rr-modal-footer rr-options-footer">
+                    <button class="rr-opt-done rr-btn-chip" type="button">${t('common.done')}</button>
                 </div>
             </div>
         `;
@@ -547,7 +555,7 @@ ${editorBackendRow}
             btn.addEventListener('click', () => {
                 modeButtons.forEach(b => {
                     b.dataset.active = (b === btn) ? 'true' : 'false';
-                    b.style.background = (b === btn) ? 'var(--color-bg-button-active)' : 'var(--color-bg-button)';
+                    b.setAttribute('aria-pressed', String(b === btn));
                 });
                 applyCurrentSelection();
             });
@@ -569,7 +577,6 @@ ${editorBackendRow}
             btn.addEventListener('click', () => {
                 databaseListLabelButtons.forEach(button => {
                     const active = button === btn;
-                    button.style.background = active ? 'var(--color-bg-button-active)' : 'var(--color-bg-button)';
                     button.setAttribute('aria-pressed', String(active));
                 });
                 this.setDatabaseListLabels(btn.dataset.value);
@@ -594,3 +601,18 @@ OptionsManager.MAJOR_GRID_CHOICES = ['off', 'screen', '5', '8', '10', '16'];
         }
     } catch (e) { /* ignore */ }
 })();
+
+// The Wasteland theme's moving glass stands still while a playtest has the screen (`data-rr-still` on <html>; the
+// pop-out windows take it with the theme, PopoutBridge.dressLike): the editor does no work behind a running game.
+(function () {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    const sync = () => {
+        const still = !!(window.reactor && window.reactor.playtestManager && typeof window.reactor.playtestManager.ownsGpu === 'function' && window.reactor.playtestManager.ownsGpu());
+        if (document.documentElement.hasAttribute('data-rr-still') !== still) document.documentElement.toggleAttribute('data-rr-still', still);
+    };
+    // PlaytestManager tells when a playtest starts, takes or gives back the screen, and ends.
+    window.addEventListener('rr-playtest-state', sync);
+    window.addEventListener('focus', sync);
+    if (document.readyState === 'complete') sync(); else window.addEventListener('load', sync);
+})();
+

@@ -35,6 +35,8 @@ class SetEventLocationEditor {
         this.direction = 0;
         if (command && command.code === 203) {
             const params = command.parameters;
+            // A diagonal is kept after the direction (`{ rrDir8 }`, which RPG Maker passes by); params[4] holds its four-way half.
+            const diagonal = typeof TransferPlayerEditor !== 'undefined' ? TransferPlayerEditor.diagonalOf(params[5]) : 0;
             this.characterId = params[0] !== undefined ? params[0] : -1;
             this.type = params[1] || 0;
 
@@ -53,6 +55,7 @@ class SetEventLocationEditor {
                 this.exchangeCharacterId = params[2] ?? 0;
                 this.direction = params[4] || 0;
             }
+            if (diagonal) this.direction = diagonal;
         } else {
             this.characterId = -1;
             this.type = 0;
@@ -390,6 +393,10 @@ class SetEventLocationEditor {
             <option value="4">${window.I18n ? window.I18n.tText('Left') : 'Left'} ◄</option>
             <option value="6">${window.I18n ? window.I18n.tText('Right') : 'Right'} ►</option>
             <option value="8">${window.I18n ? window.I18n.tText('Up') : 'Up'} ▲</option>
+            <option value="1">${window.I18n ? window.I18n.tText('Lower Left') : 'Lower Left'} ◣</option>
+            <option value="3">${window.I18n ? window.I18n.tText('Lower Right') : 'Lower Right'} ◢</option>
+            <option value="7">${window.I18n ? window.I18n.tText('Upper Left') : 'Upper Left'} ◤</option>
+            <option value="9">${window.I18n ? window.I18n.tText('Upper Right') : 'Upper Right'} ◥</option>
         `;
         select.value = this.direction.toString();
         select.addEventListener('change', (e) => {
@@ -404,19 +411,22 @@ class SetEventLocationEditor {
 
     buildCommand() {
         const params = [this.characterId, this.type];
+        // A diagonal: its four-way half where RPG Maker reads the direction, the diagonal itself after it.
+        const diagonal = [1, 3, 7, 9].includes(this.direction), four = diagonal ? (this.direction === 1 || this.direction === 7 ? 4 : 6) : this.direction;
 
         if (this.type === 0) {
             // Direct designation
-            params.push(this.x, this.y, this.direction);
+            params.push(this.x, this.y, four);
         } else if (this.type === 1) {
             // Variable designation
-            params.push(this.xVariable, this.yVariable, this.direction);
+            params.push(this.xVariable, this.yVariable, four);
         } else if (this.type === 2) {
             // The engine reads params[2] as the other character and params[4]
             // as the direction; params[3] is unused but must be present so the
             // direction lands in the slot the engine looks at.
-            params.push(this.exchangeCharacterId, 0, this.direction);
+            params.push(this.exchangeCharacterId, 0, four);
         }
+        if (diagonal) params.push({ rrDir8: this.direction });
 
         return {
             code: 203,

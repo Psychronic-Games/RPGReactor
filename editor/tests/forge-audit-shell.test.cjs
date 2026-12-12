@@ -250,7 +250,7 @@ test('3a. PopoutBridge.dressLike dynamically syncs data-theme, lang, and dir (in
 
     assert.equal(child.document.documentElement.getAttribute('lang'), 'en');
     assert.equal(child.document.documentElement.getAttribute('dir'), 'ltr');
-    assert.deepEqual(Array.from(observers[0].options.attributeFilter), ['data-theme', 'lang', 'dir']);
+    assert.deepEqual(Array.from(observers[0].options.attributeFilter), ['data-theme', 'lang', 'dir', 'data-rr-still']);
 
     mainDoc.documentElement.setAttribute('lang', 'ar');
     mainDoc.documentElement.setAttribute('dir', 'rtl');

@@ -847,7 +847,7 @@ test('the ring of the picked frame stands out from the frames in every palette, 
     const ring = /\.rr-char-picker-frame\.selected::after\s*\{[^}]*border-color:\s*var\((--[\w-]+)\)/.exec(styles)[1];
     const behind = /\.rr-char-picker-frame\s*\{[^}]*background:\s*var\((--[\w-]+)\)/.exec(styles)[1];
     const themes = themeTokens();
-    assert.equal(Object.keys(themes).length, 14, 'seven palettes, dark and light');
+    assert.equal(Object.keys(themes).length, 16, 'eight palettes, dark and light (Wasteland since 2026-12-11)');
     for (const [theme, tokens] of Object.entries(themes)) {
         assert.match(tokens[ring], /^#[0-9a-f]{6}$/i, `${theme} ${ring}`);
         assert.match(tokens[behind], /^#[0-9a-f]{6}$/i, `${theme} ${behind}`);

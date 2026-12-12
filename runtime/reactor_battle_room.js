@@ -879,7 +879,9 @@
             const shown=this.cinematicShown;
             const soon=this.cinematicCutFrame!==undefined&&this.frame>=this.cinematicCutFrame&&this.frame-this.cinematicCutFrame<BattleRoomView.CUT_APART;
             this.cinematicTransition=shown?{from:{...shown},start:this.frame,duration:0,kind,soon,wide:this.cinematicWide!==false,pending:true}:null;
-            this.cinematicTrack=null;this.cinematicCutFrame=this.frame;
+            // The spring and the eye's distance start again from the new shot (a hit can land after this frame's
+            // camera was read: the distance kept for the frame was the old shot's, and the eye snapped a frame later).
+            this.cinematicTrack=null;this.cinematicEye=shown?{frame:this.frame-1,distance:shown.distance}:null;this.cinematicCutFrame=this.frame;
         }
         /** The eye of a camera state, in room tiles (x, y on the floor, z up). */
         static eyeOf(c){const yaw=c.yaw*Math.PI/180,pitch=(c.pitch||0)*Math.PI/180,d=c.distance||0;return {x:c.x-Math.sin(yaw)*Math.cos(pitch)*d,y:c.y+Math.cos(yaw)*Math.cos(pitch)*d,z:(c.z||0)+Math.sin(pitch)*d};}
@@ -888,20 +890,24 @@
             const V=BattleRoomView,from=transition.from,a=V.eyeOf(from),b=V.eyeOf(target);
             const travel=Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z),apart=Math.hypot(from.x-target.x,from.y-target.y,(from.z||0)-(target.z||0));
             const arc=Math.abs(((target.yaw-from.yaw)%360+540)%360-180);
-            const swoop=least=>Math.round(Math.max(least,Math.min(V.SWOOP_MOST,least+(travel-20)*.28)));
+            const swoop=least=>Math.round(Math.max(least,Math.min(V.SWOOP_MOST,least+(travel-20)*.4)));
             transition.pending=false;transition.swoop=false;
             if(transition.kind==='out'){transition.duration=swoop(V.SWOOP_OUT);transition.swoop=true;}
             else if(transition.kind==='in'){
                 if(transition.wide){transition.duration=swoop(V.SWOOP_IN);transition.swoop=true;}
                 else transition.duration=arc<=V.EASE_ARC?Math.round(Math.max(V.CUT_EASE,Math.min(30,V.CUT_EASE+apart*.8))):transition.soon?V.CUT_EASE:0;
             }
+            // A new framing within the actor's shot (over the shoulder to a run, a run to its arrival): eased across,
+            // longer for a wider turn. Followed by the spring alone, it whipped round at up to five tiles a frame.
+            else if(transition.kind==='reframe')transition.duration=Math.round(Math.max(V.CUT_EASE,Math.min(30,12+arc*.12+apart*.5)));
             else transition.duration=transition.soon||(apart<V.JUMP_REACH&&arc<V.JUMP_ARC)?V.CUT_EASE:0;
             return transition;
         }
         /** Frames for the move down from the overview and back up to it: the least, and the most for the longest way (as a battle on the map: ReactorFight.Camera.SWOOP_IN). */
         static get SWOOP_IN(){return 22;}
-        static get SWOOP_OUT(){return 26;}
-        static get SWOOP_MOST(){return 36;}
+        // The pull back takes longer than the move in: it ran at three tiles a frame over the Reactor room (2026-12-11).
+        static get SWOOP_OUT(){return 36;}
+        static get SWOOP_MOST(){return 48;}
         /** Between two close shots: a turn up to this many degrees is eased across, a wider one is a cut. */
         static get EASE_ARC(){return 100;}
         /** A cut to a shot this near the one shown (tiles between what they look at, degrees between where they stand) is an ease instead. */
@@ -919,13 +925,16 @@
          * battler, its room key so its height sizes the shot. The report holds
          * for a few frames; without one the shot falls back to user/targets.
          */
-        setCinematicFocus(points,{yawOffset,hold=3}={}){
+        setCinematicFocus(points,{yawOffset,kind,whole,hold=3}={}){
             const shot=this.cinematicShot;if(!shot)return;
             const clean=(points||[]).filter(p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y)).map(p=>({x:p.x,y:p.y,z:p.z||0,weight:p.weight>0?p.weight:1,key:p.key,height:p.height}));
-            shot.focus=clean.length?{points:clean,yawOffset,expires:this.frame+hold}:null;
+            // An actor that has run at its target keeps the run's side-on two-shot until the hit (see cinematicCamera).
+            if(kind==='run')shot.ran=true;
+            // `whole`: the shot holds every point however far apart (a two-shot of the actor and its target); else it widens only so far.
+            shot.focus=clean.length?{points:clean,yawOffset,kind,phase:shot.phase,spanCap:whole?Infinity:undefined,expires:this.frame+hold}:null;
         }
         /** The farthest the eye can stand back along a shot's yaw and pitch before it leaves the room, so a cut never looks in from behind a wall. */
-        distanceInsideRoom(c){
+        distanceInsideRoom(c,{props=true}={}){
             const width=this.settings?.width||this.map?.width||0,height=this.settings?.height||this.map?.height||0;if(!(width>2&&height>2))return c.distance;
             const yaw=c.yaw*Math.PI/180,pitch=(c.pitch||0)*Math.PI/180,dx=-Math.sin(yaw)*Math.cos(pitch),dy=Math.cos(yaw)*Math.cos(pitch),dz=Math.sin(pitch);
             let limit=c.distance;
@@ -936,6 +945,7 @@
             // And in front of the furniture: a ray from what the shot looks at
             // out to where the eye would stand stops at the first prop it meets.
             // The ray is cast every third frame and its answer kept between: the eye moves a fraction of a tile per frame.
+            if(!props)return Math.max(3,Math.min(c.distance,limit));
             const cache=this._eyeRayCache;if(cache&&this.frame-cache.frame<3&&Math.abs(cache.x-c.x)<.5&&Math.abs(cache.y-c.y)<.5&&Math.abs(cache.yaw-c.yaw)<3)return Math.max(3,Math.min(c.distance,limit,cache.limit));
             const T=root.THREE;if(T&&limit>3&&this.scene){
                 // The furniture as boxes, measured once per shot: the map's own objects, props and events, never the cast or what it holds or throws. A box the look-at point sits inside cannot say where its far side is and is left to the wall clamp.
@@ -949,6 +959,8 @@
             return Math.max(3,Math.min(c.distance,limit));
         }
         static get EYE_CEILING(){return 6;}
+        /** The most the eye's distance may change in a frame, as a share of itself, outside a cut (cinematicCamera). */
+        static get EYE_RATE(){return .12;}
         /** The most updates one picture moves the room's clock by (SceneManager.MAX_UPDATES). */
         static get CLOCK_MOST(){return 4;}
         /** How many frames behind its goal a cinematic shot follows (a critically damped spring: it starts and stops moving gently). */
@@ -1039,9 +1051,18 @@
                 if(shot.released){shot.released=false;this.cinematicMove('cut');shot.start=this.frame;}
                 shot.hit=this.frame;return;
             }
+            // A hit that lands while the camera is still coming down to the actor, or moments after, waits for the
+            // actor's shot to have been seen: that shot holds the target too, so the hit is seen landing in it, and the
+            // cut to the hit follows (cinematicCamera). Taken at once, it was an ease of 14 frames across the room, a
+            // whip pan at nearly four tiles a frame (Suppressing Fire, its first hit 14 frames in).
+            if(this.cinematicSettling()){if(shot.pendingImpact===undefined)shot.pendingImpact=this.frame;return;}
             this.cinematicMove('cut');
             shot.phase='impact';shot.start=shot.hit=this.frame;
         }
+        /** Whether the actor's shot is still arriving, or has been up less than `ACTOR_LEAST` frames since its move began. */
+        cinematicSettling(){return !!this.cinematicTransition||this.cinematicCutFrame!==undefined&&this.frame-this.cinematicCutFrame<BattleRoomView.ACTOR_LEAST;}
+        /** Frames the actor's shot is up (its move in included) before a hit may cut away from it. */
+        static get ACTOR_LEAST(){return 30;}
         /** A target died of this action's hit: the hit shot closes in on it (the battle slows meanwhile: ReactorBattlePresentation.slowMotion). */
         cinematicKill(){const shot=this.cinematicShot;if(shot&&shot.kill===undefined)shot.kill=this.frame;}
         /** How much nearer the hit shot stands on a kill, as a share of its distance. */
@@ -1067,8 +1088,11 @@
             for(const side of shot.overSide!==undefined?[shot.overSide]:[1,-1]){
                 const vx=u.x-dx*back-dy*side*aside-look.x,vy=u.y-dy*back+dx*side*aside-look.y,vz=(u.z||0)+up-look.z,d=Math.hypot(vx,vy,vz);
                 const state={...base,mode:'fixed',x:look.x,y:look.y,z:look.z,yaw:Math.atan2(-vx,vy)*180/Math.PI,pitch:Math.max(-10,Math.asin(Math.max(-1,Math.min(1,vz/d)))*180/Math.PI),distance:d};
-                if(this.distanceInsideRoom(state)>=d-.05){shot.overSide=side;return state;}
+                if(this.distanceInsideRoom(state)>=d-.05){shot.overSide=side;shot.overLast={state,x:u.x,y:u.y};return state;}
             }
+            // The shot has stood and its drift now meets a wall or a prop: it stays where it last stood (the actor
+            // still where it was). Dropped, the camera swung to another shot mid-wind-up (the tank, 2026-12-11).
+            const last=shot.overLast;if(last&&Math.hypot(last.x-u.x,last.y-u.y)<1)return {...last.state};
             shot.over=false;return null;
         }
         /** Tiles between an actor and who it aims at under which the shot is of the actor alone. */
@@ -1078,11 +1102,14 @@
         endCinematicAction(){
             if(!this.cinematicShot)return;
             // The shot the action ended on stays a moment, then the cut back to the overview; an action that follows at once goes straight to its own shot.
-            const last=this.cinematicEnabled()?this.cameraState():null;
+            // An action that ends while the camera is still moving to its shot (a short one) holds the shot the move was
+            // going to, and the move runs on into it: stopped where it was, the camera halted mid-move.
+            const moving=this.cinematicTransition&&!this.cinematicWide&&this.cinematicGoal?.frame>=this.frame-1;
+            const last=this.cinematicEnabled()?(moving?{...this.cinematicGoal.state}:this.cameraState()):null;
             // (An action that ended on the overview, its hit shot let go, has nothing to hold: the pull back goes on.)
             const wide=this.cinematicWide!==false;
             this.cinematicLinger=last&&!wide?{target:last,until:this.frame+BattleRoomView.CUT_LINGER}:null;
-            if(!wide)this.cinematicTransition=null;
+            if(!wide&&!moving)this.cinematicTransition=null;
             this.cinematicShot=null;this.cinematicTrack=null;
         }
         cinematicBlend(target){
@@ -1093,7 +1120,7 @@
             if(t===1){this.cinematicTransition=null;return target;}
             // A swoop is at rest at both ends, in speed and in acceleration, and the eye's distance goes by ratio: the
             // camera leaves the overview slowly and lands slowly. An ease between two close shots is the plain curve.
-            const ease=transition.swoop?t*t*t*(t*(t*6-15)+10):t*t*(3-2*t),from=transition.from,result={...target};
+            const ease=transition.swoop?t*t*t*(t*(t*6-15)+10):t*t*(3-2*t),from=transition.from,result={...target};transition.ease=ease;
             for(const key of ['x','y','z','pitch','fov'])result[key]=from[key]+(target[key]-from[key])*ease;
             result.distance=transition.swoop&&from.distance>0&&target.distance>0?Math.exp(Math.log(from.distance)+(Math.log(target.distance)-Math.log(from.distance))*ease):from.distance+(target.distance-from.distance)*ease;
             // Interpolate the short arc across +/-180, never spin around the room.
@@ -1107,15 +1134,19 @@
             if(!shot){
                 const linger=this.cinematicLinger;
                 if(linger){
-                    if(this.frame<linger.until&&this.frame>=linger.until-BattleRoomView.CUT_LINGER){this.cinematicWide=false;return {...linger.target};}
-                    // The last shot has stayed its moment: the camera pulls back to the overview.
-                    this.cinematicLinger=null;this.cinematicShown={...linger.target};this.cinematicMove('out');
+                    if(this.frame<linger.until&&this.frame>=linger.until-BattleRoomView.CUT_LINGER){this.cinematicWide=false;return this.cinematicTransition?this.cinematicEyeHeld(this.cinematicBlend({...linger.target})):{...linger.target};}
+                    // The last shot has stayed its moment: the camera pulls back to the overview, from what is shown.
+                    this.cinematicLinger=null;this.cinematicMove('out');
                 }
                 this.cinematicWide=true;
                 return this.cinematicBlend(base);
             }
+            // A hit held back while the actor's shot settled: its cut comes now.
+            if(shot.pendingImpact!==undefined&&shot.phase!=='impact'&&!this.cinematicSettling()){delete shot.pendingImpact;this.cinematicMove('cut');shot.phase='impact';shot.start=shot.hit=this.frame;}
             const record=key=>this.models.get(key)||this.billboards.get(key),user=record(shot.user);
-            const told=shot.focus&&shot.focus.expires>=this.frame?shot.focus:null;
+            // A focus told before the hit is not the hit's: until the sequence tells the new one (a frame or so), the shot
+            // is of the targets. Used, the cut at the hit landed on the actor and then slid across the room to the targets.
+            const told=shot.focus&&shot.focus.expires>=this.frame&&shot.focus.phase===shot.phase?shot.focus:null;
             // Yaw is where the eye sits: 180-yaw(user→target) is straight behind
             // the user looking at the target, and an offset swings the eye round
             // from there, so every shot sits on the user's side whatever way the
@@ -1156,14 +1187,30 @@
             // Bound the sweep so a long-running action cannot circle the room.
             const sweep=18*(1-Math.exp(-age/120));
             let target={...base,mode:'fixed',x,y,z:points.reduce((n,p)=>n+(p.z||0)*(p.weight||1),0)/weight+height*.5,yaw:180-shot.yaw+yawOffset+sweep,pitch:impact?15:20,distance};
-            // Before the hit, with someone to aim at: over the actor's shoulder, the target down the line.
-            const over=!told&&!impact?this.overShoulder(base,shot,user,age):null;
+            // Before the hit, with someone to aim at: over the actor's shoulder, the target down the line. It holds
+            // while a shot is fired and flies: the shot crosses the picture toward a target already in it. (Until
+            // 2026-12-11 a told focus replaced it from the action's second frame, and the camera chased each
+            // shot from the gun at a tile a frame, then turned back to the shooter as it landed, then cut to the
+            // target three frames later.) A runner is framed side-on by its told focus, and an actor that ran in
+            // keeps that two-shot until the hit: a turn to its back would swing the camera round half the room.
+            const over=!impact&&!shot.ran&&told?.kind!=='run'?this.overShoulder(base,shot,user,age):null;
+            const framing=over?'over':told?.kind||'plain';
+            // (Also while the move in is under way, from the picture it has reached: left to that move, the change of
+            // goal moved the picture by the share of the change the move had covered, in one frame. Not in the first
+            // third of a swoop down from the overview: it has covered little, and the swoop carries on.)
+            if(!impact&&shot.framing!==undefined&&shot.framing!==framing&&!(shot.framing==='flight'||framing==='flight'||shot.framing==='barrage'||framing==='barrage')&&this.cinematicTransition?.kind!=='reframe'&&!(this.cinematicTransition?.swoop&&!(this.cinematicTransition.ease>=.35))&&!(this.cinematicTransition&&this.frame-this.cinematicTransition.start<=3))this.cinematicMove('reframe');
+            shot.framing=framing;
             const wanted=target.distance;if(over)target=over;else target.distance=this.distanceInsideRoom(target);
             // A wall behind a big subject (the tank against the west wall) can leave the eye inside it: try the other side of the line, then the far side.
             const radius=height*.55;
             if(over){/* placed whole, its eye inside the room */}
-            else if(shot.side!==undefined){const kept={...target,yaw:180-shot.yaw+shot.side+sweep,distance:wanted};kept.distance=this.distanceInsideRoom(kept);target=kept;}
-            else if(target.distance<radius){for(const alt of [-yawOffset,180+yawOffset,180-yawOffset]){const other={...target,yaw:180-shot.yaw+alt+sweep,distance:wanted};other.distance=this.distanceInsideRoom(other);if(other.distance>target.distance){target=other;shot.side=alt;}if(target.distance>=radius)break;}}
+            else if(shot.side!==undefined&&shot.sidePhase===shot.phase){const kept={...target,yaw:180-shot.yaw+shot.side+sweep,distance:wanted};kept.distance=this.distanceInsideRoom(kept);target=kept;}
+            // A two-shot of the actor and its target that the room is too small to hold side-on (the eye cannot stand far
+            // enough back) looks along the line instead: from behind the actor, or from behind the target back at it.
+            else if(target.distance<radius||told&&told.spanCap===Infinity&&span>6&&target.distance<wanted*.75){
+                const enough=Math.max(radius,told&&told.spanCap===Infinity?wanted*.9:0);
+                for(const alt of [-yawOffset,180+yawOffset,180-yawOffset,0,180]){const other={...target,yaw:180-shot.yaw+alt+sweep,distance:wanted};other.distance=this.distanceInsideRoom(other);if(other.distance>target.distance){target=other;shot.side=alt;shot.sidePhase=shot.phase;}if(target.distance>=enough)break;}
+            }
             {
                 // The shot follows where it should be on a spring, one step per frame
                 // however often the camera is read: a focus that moves (a shot
@@ -1183,7 +1230,31 @@
                 }
             }
             // The ease in from the saved overview passes through the blend too, so it cannot carry the eye through the ceiling on its way down.
-            const blended=this.cinematicBlend(target);blended.distance=this.distanceInsideRoom(blended);return blended;
+            this.cinematicGoal={frame:this.frame,state:{...target}};
+            return this.cinematicEyeHeld(this.cinematicBlend(target));
+        }
+        /** The shown pose with the eye's distance held in the room, the same way for a shot and for the hold after it. */
+        cinematicEyeHeld(blended){
+            // The eye is held inside the walls and under the ceiling, and in front of the furniture:
+            // - holding still or following the action, the furniture is met before the spring (cinematicCamera), which eases the
+            //   eye in front of a prop; here only the walls and ceiling, which change smoothly as the shot turns (the
+            //   furniture met here as well moved the eye up to ten tiles in a frame as a prop entered the line of sight);
+            // - while a move carries the eye from one shot to the next, its path is held in front of the furniture too
+            //   (it passed through the reactor's machinery), and the distance that allows changes by at most EYE_RATE
+            //   of itself a frame; coming down from the saved overview, which stands outside the room, the hold eases
+            //   in with the swoop (at once, it moved the eye twelve tiles in the swoop's first frame). A cut takes its
+            //   distance at once.
+            const move=this.cinematicTransition,kept=this.cinematicEye;
+            if(kept&&kept.frame===this.frame){blended.distance=kept.distance;return blended;}
+            let limit=this.distanceInsideRoom(blended,{props:!!move});
+            if(move?.swoop&&move.kind==='in'&&move.ease<1)limit=blended.distance+(Math.min(blended.distance,limit)-blended.distance)*Math.min(1,move.ease*2.5);
+            let eye=Math.min(blended.distance,limit);
+            // (A cut's own frame takes its distance at once: its duration is 0, so no move is left by now.)
+            const cut=this.cinematicCutFrame===this.frame&&!move;
+            if(kept&&!cut&&this.frame>kept.frame&&this.frame-kept.frame<=BattleRoomView.CLOCK_MOST){const rate=BattleRoomView.EYE_RATE*(this.frame-kept.frame);eye=Math.max(kept.distance*(1-rate),Math.min(kept.distance*(1+rate),eye));}
+            this.cinematicEye={frame:this.frame,distance:eye};
+            blended.distance=eye;
+            return blended;
         }
         cameraState() {
             const Camera=root.Reactor3D.Camera,stored=this.settings.camera;
@@ -1319,18 +1390,36 @@
             if(this.view){
                 // PIXI has drawn since: three forgets what it thought was bound before it draws anything.
                 this.renderer.resetState();
+                const cuts=this.ownLevelCuts();
                 // The room's own shadow rows and reflections, then its picture as the view's guest: the map's work
                 // target and scale, the sharpening enlargement, the colour draw's culling, detail levels and
                 // shader warm-up, and the frame counted for Auto quality (Viewport.renderGuest).
                 this.capturePace();
                 try{R.prepareWorldFrame(this.renderer,this.world,this.scene,this.camera,shadowed?{mapData:this.map,lights:this.uniforms,focus}:false,this.view.upscaled()?this.view.scale():1);}
-                finally{this.renderer.setRenderTarget(null);this.view._resetPixi();}
+                finally{this.renderer.setRenderTarget(null);this.view._resetPixi();cuts();}
                 this.drawPaced();
                 return;
             }
-            R.prepareWorldFrame(this.renderer,this.world,this.scene,this.camera,shadowed?{mapData:this.map,lights:this.uniforms,focus}:false);
-            R.cacheUniformArrays?.(this.renderer);
-            this.renderer.render(this.scene,this.camera);
+            const cuts=this.ownLevelCuts();
+            try{
+                R.prepareWorldFrame(this.renderer,this.world,this.scene,this.camera,shadowed?{mapData:this.map,lights:this.uniforms,focus}:false);
+                R.cacheUniformArrays?.(this.renderer);
+                this.renderer.render(this.scene,this.camera);
+            }finally{cuts();}
+        }
+        /**
+         * The cuts between stacked maps (Reactor3D.Levels), which every lit material shares, as this room's own map
+         * would have them alone: no openings and no crop, and a closed room's rock past its walls (Levels.rock). They
+         * were whatever the map last drawn had written: the editor's view of the map over the one being edited drew
+         * only the ground round its opening, so a forest map's room showed a patch of itself. Gives back what puts
+         * the shared values back.
+         */
+        ownLevelCuts(){
+            const L=root.Reactor3D?.Levels,c=L&&L.cut;if(!c)return()=>{};
+            const saved={count:c.rrLvlCount.value,over:Float32Array.from(c.rrLvlOver.value),top:c.rrLvlTop.value,room:Float32Array.from(c.rrLvlRoom.value),rock:Float32Array.from(c.rrLvlRock.value)};
+            c.rrLvlCount.value=0;c.rrLvlOver.value[0]=L.NO_CROP??1e9;c.rrLvlTop.value=-1e9;c.rrLvlRoom.value.fill(0);c.rrLvlRock.value.fill(0);
+            try{L.rock?.(c,this.map);}catch(error){c.rrLvlRock.value.fill(0);}
+            return()=>{c.rrLvlCount.value=saved.count;c.rrLvlOver.value.set(saved.over);c.rrLvlTop.value=saved.top;c.rrLvlRoom.value.set(saved.room);c.rrLvlRock.value.set(saved.rock);};
         }
         /**
          * The room's picture on the game's context, at this refresh's moment. Where the screen refreshes faster than
@@ -1345,8 +1434,8 @@
             const R=root.Reactor3D,slow=this.slowScale<1,ease=slow&&this.paceList?1:(this.paceEase||0)/BattleRoomView.PACE_EASE;
             let alpha=ease>0?root.Graphics.FramePacing.alphaNow(ease):1;
             if(slow&&ease>0)alpha=Math.min(1,((this.slowSkipped||0)+alpha)*this.slowScale);
-            const blended=alpha<1&&this.blendPace(alpha);
-            try{this.view.renderGuest(this.scene,this.camera);}finally{if(blended)this.restorePace();}
+            const blended=alpha<1&&this.blendPace(alpha),cuts=this.ownLevelCuts();
+            try{this.view.renderGuest(this.scene,this.camera);}finally{cuts();if(blended)this.restorePace();}
             // Counted as a map's picture is: Auto quality judges a battle's frames and its levels act here.
             R.Quality?.worldTick?.(performance.now());
         }

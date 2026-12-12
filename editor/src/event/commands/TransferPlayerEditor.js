@@ -89,8 +89,29 @@ class TransferPlayerEditor {
         }
         values.direction = params[4] || 0;
         values.fadeType = params[5] || 0;
-        values.extraParams = params.slice(6);
+        // A diagonal is kept after the fade (`{ rrDir8 }`, which RPG Maker passes by); params[4] holds its four-way half.
+        const diagonal = TransferPlayerEditor.diagonalOf(params[6]);
+        if (diagonal) values.direction = diagonal;
+        values.extraParams = params.slice(diagonal ? 7 : 6);
         return values;
+    }
+
+    /** The diagonal a command's marker (`{ rrDir8: 1 | 3 | 7 | 9 }`) names, else 0. */
+    static diagonalOf(value) {
+        const d = value && typeof value === 'object' ? Number(value.rrDir8) : 0;
+        return [1, 3, 7, 9].includes(d) ? d : 0;
+    }
+
+    /** A direction as the command stores it: `[four-way direction, marker or null]`; a diagonal's four-way half is left or right. */
+    static storedDirection(d) {
+        if (![1, 3, 7, 9].includes(d)) return [d, null];
+        return [d === 1 || d === 7 ? 4 : 6, { rrDir8: d }];
+    }
+
+    /** The direction list's options: Retain, the four RPG Maker has, then the four diagonals. */
+    static directionOptions(t, selected) {
+        return [[0, 'Retain'], [2, 'Down'], [4, 'Left'], [6, 'Right'], [8, 'Up'], [1, 'Lower Left'], [3, 'Lower Right'], [7, 'Upper Left'], [9, 'Upper Right']]
+            .map(([value, text]) => `<option value="${value}" ${selected === value ? 'selected' : ''}>${t(text)}</option>`).join('');
     }
 
     /** Direct (false) or by variables (true). Each keeps its own numbers, so a switch there and back loses nothing. */
@@ -386,11 +407,7 @@ class TransferPlayerEditor {
             width: 150px;
         `;
         directionSelect.innerHTML = `
-            <option value="0" ${this.direction === 0 ? 'selected' : ''}>${t('Retain')}</option>
-            <option value="2" ${this.direction === 2 ? 'selected' : ''}>${t('Down')}</option>
-            <option value="4" ${this.direction === 4 ? 'selected' : ''}>${t('Left')}</option>
-            <option value="6" ${this.direction === 6 ? 'selected' : ''}>${t('Right')}</option>
-            <option value="8" ${this.direction === 8 ? 'selected' : ''}>${t('Up')}</option>
+            ${TransferPlayerEditor.directionOptions(t, this.direction)}
         `;
         directionSelect.addEventListener('change', (e) => {
             this.direction = parseInt(e.target.value);
@@ -1443,8 +1460,9 @@ class TransferPlayerEditor {
      * Build command from current data
      */
     buildCommand() {
-        // What the command stores after the fade is written back as it was read, in both modes.
-        const extra = Array.isArray(this.extraParams) ? this.extraParams : [];
+        // What the command stores after the fade is written back as it was read, in both modes; a diagonal first.
+        const [four, marker] = TransferPlayerEditor.storedDirection(this.direction);
+        const extra = (marker ? [marker] : []).concat(Array.isArray(this.extraParams) ? this.extraParams : []);
         // By variables: the three numbers are variable ids, never 0 (the game has no variable 0).
         if (this.designation && Array.isArray(this.variableIds)) {
             return {
@@ -1455,7 +1473,7 @@ class TransferPlayerEditor {
                     TransferPlayerEditor.variableId(this.variableIds[0]),
                     TransferPlayerEditor.variableId(this.variableIds[1]),
                     TransferPlayerEditor.variableId(this.variableIds[2]),
-                    this.direction,
+                    four,
                     this.fadeType
                 ].concat(extra)
             };
@@ -1468,7 +1486,7 @@ class TransferPlayerEditor {
                 this.mapId,
                 this.x,
                 this.y,
-                this.direction,
+                four,
                 this.fadeType
             ].concat(extra)
         };

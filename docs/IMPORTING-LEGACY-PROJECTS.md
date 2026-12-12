@@ -1,6 +1,6 @@
 # Importing Older RPG Maker Projects
 
-RPG Maker MV and MZ projects open in RPG Reactor as they are. Games made with RPG Maker 2000, 2003, XP, VX and VX Ace are imported instead: RPG Reactor converts the data and images into a **new project** set up to behave like the old engine. The original game is never changed.
+RPG Maker MV and MZ projects open in RPG Reactor as they are. One that still runs on RPG Maker's runtime is offered RPG Reactor's when it opens, with a zip or folder copy of the whole project made first if you choose. If you keep RPG Maker's runtime, the project still opens and you can edit it, but its playtests and exported games can't use RPG Reactor's own features, such as 3D maps and lighting. You can upgrade later with **Build › Install Reactor Runtime**. Games made with RPG Maker 2000, 2003, XP, VX and VX Ace are imported instead: RPG Reactor converts the data and images into a **new project** set up to behave like the old engine. The original game is never changed.
 
 This page covers running an import, the Import Report, what converts for each engine, and what cannot convert.
 

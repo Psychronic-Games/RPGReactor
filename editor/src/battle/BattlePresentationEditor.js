@@ -394,19 +394,108 @@ class BattlePresentationEditor {
             config={...config,type:value};settings.troops[id]=config;this.changed();draw();troopEditor.loadAndRenderCanvas?.();
         });body.append(type,details);
         const draw=()=>{
+            this.roomPanelRedraw=()=>{if(details.isConnected)draw();};
             details.replaceChildren();if(config.type!=='room')return;
             const maps=(this.parent.currentProject.maps||this.db.data.mapInfos||[]).filter(Boolean);
-            details.append(this.select([['0','Choose Map…'],...maps.map(m=>[m.id,m.name,true])],config.mapId||0,async value=>{
+            details.append(this.select([['0','Choose Map…'],['-1','The map the battle starts on'],...maps.map(m=>[m.id,m.name,true])],config.mapId||0,async value=>{
+                // The map the battle starts on (-1): the game stages it where it begins (ReactorBattlePresentation.resolveRoom);
+                // the places it is fought keep their own layouts.
+                if(Number(value)===-1){config={type:'room',mapId:-1,cameraSource:'custom',camera:{...(config.camera||{}),mode:config.camera?.mode||'cinematic'},actors:[],enemies:[],eventModes:{},places:config.places||{}};settings.troops[id]=config;this.changed();draw();troopEditor.loadAndRenderCanvas?.();return;}
                 const project=this.parent.currentProject,map=await this.readMap(Number(value));if(!map||this.parent.currentProject!==project||!panel.isConnected)return;
                 config=ReactorBattleData.room(map);settings.troops[id]=config;this.changed();draw();troopEditor.loadAndRenderCanvas?.();
             }));
-            const setup=this.button('Set Up Room',()=>this.roomDialog(config,troopEditor));setup.disabled=!config.mapId;details.append(setup);
-            if(config.mapId)this.readMap(config.mapId).then(map=>{if(!details.isConnected||config.type!=='room')return;for(const event of map.events.filter(Boolean)){
+            if(Number(config.mapId)===-1){this.herePanel(details,config,troopEditor);this.unitPanel(details,troopEditor);return;}
+            const setup=this.button('Set Up Room',()=>this.roomDialog(config,troopEditor));setup.disabled=!(config.mapId>0);details.append(setup);
+            if(config.mapId>0)this.unitPanel(details,troopEditor);
+            if(config.mapId>0)this.readMap(config.mapId).then(map=>{if(!details.isConnected||config.type!=='room')return;for(const event of map.events.filter(Boolean)){
                 this.field(details,this.message('Room Event: {name}',{name:event.name}),this.select([['called','Called Only'],['enter','On Room Enter'],['parallel','Parallel During Battle']],config.eventModes?.[event.id]||'called',mode=>{config.eventModes||={};config.eventModes[event.id]=mode;this.changed();}));
                 details.append(this.button(this.message('Add Call to Troop Page: {name}',{name:event.name}),()=>{const page=troopEditor.currentTroop.pages[troopEditor.currentBattlePageIndex];if(!page)return;page.list.splice(Math.max(0,page.list.length-1),0,{code:357,indent:0,parameters:['RPGReactor','BattleRoomEvent','Call Battle Room Event',{eventId:String(event.id)}]});troopEditor.persistTroop();const list=document.getElementById('battle-command-list');if(list)troopEditor.renderCommandList(list,page);}));
             }}).catch(error=>details.append(this.element('p','rr-battle-help',error.message)));
             details.append(this.element('p','rr-battle-help','Troop events and the battle HUD remain part of this battle. Room positions are separate from battleback positions.'));
         };draw();return panel;
+    }
+    /**
+     * A troop fought on the map the battle starts on: where it is fought (each Battle Processing for it in a map's
+     * events; the maps whose encounters name it), and for each event a layout of its own on that map, set up as a
+     * Battle Room is, kept in `config.places["map:event"]`; with none, the game lays it out round the player.
+     */
+    herePanel(details,config,troopEditor){
+        this.roomPanelKept=key=>!!(details.isConnected&&details.querySelector(`[data-place="${key}"][data-kept="1"]`));
+        const help=this.element('p','rr-battle-help','The battle is staged where it begins: the party where the player stands, the enemies ahead. Pick a place it is fought to see it in the preview; drag an enemy there, or set it up, to give that place a layout of its own.');
+        const list=this.element('div','rr-battle-here-places');list.append(this.element('p','rr-battle-help','Looking for where this troop is fought…'));
+        details.append(help,list);
+        this.troopUses(troopEditor.currentTroopId).then(uses=>{
+            if(!list.isConnected)return;list.replaceChildren();
+            const first=uses.find(use=>use.eventId),keys=uses.filter(use=>use.eventId).map(use=>use.mapId+':'+use.eventId);
+            const picked=keys.includes(this.herePreviewKey)?this.herePreviewKey:first?first.mapId+':'+first.eventId:null;
+            if(!uses.length){list.append(this.element('p','rr-battle-help','No map event or encounter list fights this troop yet.'));return;}
+            for(const use of uses){
+                const row=this.element('div','rr-battle-here-place'),label=this.element('span','rr-battle-here-name',use.label);row.append(label);
+                if(use.eventId){row.dataset.place=use.mapId+':'+use.eventId;row.dataset.kept=config.places?.[row.dataset.place]?'1':'0';}
+                if(use.eventId){
+                    const key=use.mapId+':'+use.eventId,kept=config.places&&config.places[key];
+                    // A row is a tab: the one picked is the one the preview shows (the first, else).
+                    row.tabIndex=0;row.setAttribute('role','tab');row.classList.toggle('is-picked',key===picked);
+                    const pick=()=>{this.herePreviewKey=key;for(const other of list.children)other.classList.toggle('is-picked',other===row);troopEditor.loadAndRenderCanvas?.();};
+                    row.onclick=e=>{if(!e.target.closest('button'))pick();};row.onkeydown=e=>{if((e.key==='Enter'||e.key===' ')&&e.target===row){e.preventDefault();pick();}};
+                    row.append(this.element('span','rr-battle-here-state',kept?'Own layout':'Automatic'));
+                    row.append(this.button(kept?'Edit Here':'Set Up Here',()=>this.setUpPlace(config,troopEditor,use,key)));
+                    if(kept)row.append(this.button('Use Automatic',()=>{delete config.places[key];this.changed();this.roomPanelRedraw?.();}));
+                }else row.append(this.element('span','rr-battle-here-state','Automatic'));
+                list.append(row);
+            }
+        }).catch(error=>{list.replaceChildren(this.element('p','rr-battle-help',error.message));});
+    }
+    /**
+     * Position: where one unit of the preview stands, exactly: pick a party slot or an enemy, type X, Y, Z and Facing.
+     * Filled by the preview once it is drawn (`previewApi`); on the map the battle starts on, **Stand on Ground** puts it
+     * back on the ground under it.
+     */
+    unitPanel(details,troopEditor){
+        const host=this.element('div','rr-battle-unit-fields');details.append(host);
+        this.drawUnitFields=()=>{
+            if(!host.isConnected){if(this.drawUnitFields===draw)this.drawUnitFields=null;return;}
+            host.replaceChildren(this.element('h4','','Position'));const api=this.previewApi;
+            if(!api){host.append(this.element('p','rr-battle-help','Shown once the preview is drawn.'));return;}
+            const {side,index}=api.selection(),p=api.position(side,index),members=troopEditor.currentTroop.members;
+            const units=[...Array(api.counts.actors)].map((_,i)=>['actors:'+i,this.message('Party Slot {n}',{n:i+1})]).concat([...Array(api.counts.enemies)].map((_,i)=>['enemies:'+i,this.message('Enemy {n}: {name}',{n:i+1,name:this.db.data.enemies?.[members[i]?.enemyId]?.name||''})]));
+            this.field(host,'Unit',this.select(units,side+':'+index,value=>{const [s,i]=value.split(':');api.select(s,Number(i));}));
+            const grid=this.element('div','rr-battle-unit-grid');host.append(grid);
+            for(const key of ['x','y','z','facing'])this.number(grid,key==='facing'?'Facing':key.toUpperCase(),Math.round((p[key]||0)*100)/100,value=>api.set(side,index,{[key]:value}),key==='facing'?15:.1);
+            if(api.ground){const g=api.ground(p.x,p.y);const b=this.button('Stand on Ground',()=>api.set(side,index,{z:g}));b.disabled=g===null||Math.abs((p.z||0)-g)<.001;host.append(b);}
+            host.append(this.element('p','rr-battle-help','Drag a marker in the preview (P: party, E: enemy). Arrow keys move the picked one, Q and E turn it; Shift for bigger steps.'));
+        };
+        const draw=this.drawUnitFields;draw();
+    }
+    /** Every place a troop is fought from a map: `[{ mapId, eventId, label }]`, a Battle Processing naming it, or an encounter list (eventId 0). */
+    async troopUses(troopId){
+        const out=[],infos=(this.parent.currentProject?.maps||this.db.data.mapInfos||[]).filter(Boolean);
+        for(const info of infos){
+            let map=null;try{map=await this.readMap(info.id);}catch(error){continue;}
+            for(const event of (map.events||[]).filter(Boolean)){
+                const fights=(event.pages||[]).some(page=>(page.list||[]).some(command=>command&&command.code===301&&command.parameters&&command.parameters[0]===0&&Number(command.parameters[1])===Number(troopId)));
+                if(fights)out.push({mapId:info.id,eventId:event.id,map,event,label:`${info.name||('Map '+info.id)} · ${String(event.id).padStart(3,'0')}: ${event.name||''} (${event.x}, ${event.y})`});
+            }
+            if((map.encounterList||[]).some(entry=>entry&&Number(entry.troopId)===Number(troopId)))out.push({mapId:info.id,eventId:0,label:`${info.name||('Map '+info.id)} · ${this.text('Random encounters')}`});
+        }
+        return out;
+    }
+    /** The layout the game would make at a place with none kept: the player before the event, facing it; the enemies where it stands. */
+    placeLayout(config,troopEditor,use){
+        const R=window.Reactor3D,map=use.map,event=use.event;
+        const faces=Number(event.pages?.[0]?.image?.direction)||2,d=10-faces,f=({2:[0,1],4:[-1,0],6:[1,0],8:[0,-1]})[d]||[0,-1],ahead=ReactorBattleData.HERE.ahead;
+        const ground=(x,y)=>{try{const g=R?.groundHeightAt?R.groundHeightAt(map,x+.5,y+.5):0;return Number.isFinite(g)?g:0;}catch(error){return 0;}};
+        const sizes=(troopEditor.currentTroop?.members||[]).map(member=>{try{const spec=R?.databaseModelSpec?R.databaseModelSpec('enemies',member.enemyId):null;return spec&&spec.size>0?spec.size:2;}catch(error){return 2;}});
+        const layout=ReactorBattleData.hereLayout({x:event.x-f[0]*ahead,y:event.y-f[1]*ahead,d,actors:this.db.getMaxBattleMembers(),enemySizes:sizes,ground,camera:config.camera});
+        return {type:'room',mapId:use.mapId,cameraSource:'custom',camera:layout.camera,actors:layout.actors,enemies:layout.enemies};
+    }
+    /** A place's layout, opened in the Battle Room setup on its map: kept, else laid out before the event (as the game would for a player there). */
+    async setUpPlace(config,troopEditor,use,key){
+        await this.assets();
+        const kept=config.places&&config.places[key],place=kept?JSON.parse(JSON.stringify(kept)):this.placeLayout(config,troopEditor,use);
+        this.herePreviewKey=key;
+        const R=window.Reactor3D,ground=(x,y)=>{try{const g=R?.groundHeightAt?R.groundHeightAt(use.map,Math.round(x)+.5,Math.round(y)+.5):null;return Number.isFinite(g)?g:null;}catch(error){return null;}};
+        await this.roomDialog(place,troopEditor,done=>{config.places||={};config.places[key]={type:'room',mapId:use.mapId,cameraSource:done.cameraSource||'custom',camera:done.camera,actors:done.actors,enemies:done.enemies};this.roomPanelRedraw?.();},{ground});
     }
     /** The open project: the Database's copy, else the editor's (the map picker's 3D view asks before the Database is opened). */
     project() { return this.parent.currentProject || window.reactor?.projectController?.getCurrentProject?.() || null; }
@@ -499,36 +588,69 @@ class BattlePresentationEditor {
         };
         try{
             if(!config?.mapId){message('Choose a Battle Room map.');return;}
-            const map=await this.readMap(config.mapId),assets=await this.assets();if(!current())return;
-            const settings=JSON.parse(JSON.stringify(config));
+            // The map the battle starts on: the picked place it is fought, with its own layout or the one the game would make.
+            let target=config,hereKey=null,map=null;
+            if(Number(config.mapId)===-1){
+                const uses=(await this.troopUses(troopEditor.currentTroopId)).filter(use=>use.eventId);if(!current())return;
+                const use=uses.find(u=>u.mapId+':'+u.eventId===this.herePreviewKey)||uses[0];
+                if(!use){message('Staged where the battle begins. No map event fights this troop yet.');return;}
+                hereKey=use.mapId+':'+use.eventId;target=config.places?.[hereKey]||this.placeLayout(config,troopEditor,use);map=use.map;
+            }
+            map||=await this.readMap(config.mapId);const assets=await this.assets();if(!current())return;
+            const settings=JSON.parse(JSON.stringify(target));
             view=new ReactorBattleRoomView(map,this.db.getTileset(map.tilesetId),settings,assets);await view.build();if(!current()){view.dispose();return;}
             const cast=await this.loadRoomCast(view,settings,troopEditor,assets);if(!current()){view.dispose();return;}
             troopEditor._roomPreviewView=view;view.resize(canvas.width,canvas.height);
+            // Every unit of the cast can be placed here, the party (P1…) as well as the enemies (E1…): dragged, moved with
+            // the arrow keys (Shift: a tile) and turned with Q and E (Shift: 45°), or typed in Position (unitFields).
+            // On the map the battle starts on, a unit stays on the ground as it moves.
+            const counts={actors:this.db.getMaxBattleMembers(),enemies:troopEditor.currentTroop.members.length};
+            const groundAt=hereKey&&window.Reactor3D?.groundHeightAt?(x,y)=>{try{const g=Reactor3D.groundHeightAt(map,Math.round(x)+.5,Math.round(y)+.5);return Number.isFinite(g)?Math.round(g*1000)/1000:null;}catch(error){return null;}}:null;
+            // A member picked in the Members list picks its enemy here too.
+            const selection=()=>{const s=this.previewSelection,member=troopEditor.selectedMemberIndex;
+                if(s&&s.index<counts[s.side]&&(member??null)===(s.member??null))return s;
+                return {side:'enemies',index:Math.max(0,Math.min(counts.enemies-1,member??0)),member};};
+            const select=(side,index)=>{this.previewSelection={side,index,member:side==='enemies'?index:troopEditor.selectedMemberIndex};if(side==='enemies'){troopEditor.selectedMemberIndex=index;troopEditor.highlightMemberRow?.(index);}this.drawUnitFields?.();};
+            const commit=(side,index)=>{const into=hereKey?((config.places||={})[hereKey]||=target):config;into[side]||=[];
+                for(let i=0;i<=index;i++)into[side][i]||=ReactorBattleData.position(settings,side,i);into[side][index]={...ReactorBattleData.position(settings,side,index)};
+                if(hereKey&&!this.roomPanelKept?.(hereKey))this.roomPanelRedraw?.();signature=JSON.stringify([config,troopEditor.currentTroop.members,party()]);this.changed();};
+            const setUnit=(side,index,change)=>{settings[side]||=[];for(let i=0;i<=index;i++)settings[side][i]||=ReactorBattleData.position(settings,side,i);
+                const p={...settings[side][index],...change};p.x=Math.round(p.x*100)/100;p.y=Math.round(p.y*100)/100;p.facing=((Math.round(p.facing||0)+540)%360+360)%360-180;
+                if(groundAt&&('x' in change||'y' in change)&&!('z' in change)){const g=groundAt(p.x,p.y);if(g!==null)p.z=g;}
+                settings[side][index]=p;return p;};
+            this.previewApi={counts,selection,select,position:(side,index)=>ReactorBattleData.position(settings,side,index),ground:groundAt,
+                set:(side,index,change)=>{setUnit(side,index,change);commit(side,index);this.drawUnitFields?.();}};
+            this.drawUnitFields?.();
             let drag=null;
             const pointer=e=>{const r=canvas.getBoundingClientRect();return {x:(e.clientX-r.left)*view.width/r.width,y:(e.clientY-r.top)*view.height/r.height};};
             const down=e=>{
                 if(e.button!==0||!current())return;
                 const at=pointer(e);let selected=null,distance=Infinity;
-                for(let i=0;i<troopEditor.currentTroop.members.length;i++){
-                    const p=view.project(ReactorBattleData.position(settings,'enemies',i)),bounds=view.bounds('cast:enemies:'+i),d=Math.hypot(at.x-p.x,at.y-p.y);
-                    if((d<18*view.width/canvas.clientWidth||bounds&&at.x>=bounds.x&&at.x<=bounds.x+bounds.width&&at.y>=bounds.y&&at.y<=bounds.y+bounds.height)&&d<distance){selected=i;distance=d;}
+                for(const side of ['enemies','actors'])for(let i=0;i<counts[side];i++){
+                    const p=view.project(ReactorBattleData.position(settings,side,i)),bounds=view.bounds('cast:'+side+':'+i),d=Math.hypot(at.x-p.x,at.y-p.y);
+                    if((d<18*view.width/canvas.clientWidth||bounds&&at.x>=bounds.x&&at.x<=bounds.x+bounds.width&&at.y>=bounds.y&&at.y<=bounds.y+bounds.height)&&d<distance){selected={side,index:i};distance=d;}
                 }
-                if(selected===null)return;e.preventDefault();canvas.focus({preventScroll:true});
-                const start=ReactorBattleData.position(settings,'enemies',selected),hit=view.pick(at.x,at.y,start.z||0);if(!hit)return;
-                drag={index:selected,start,hit,changed:false};view.cameraFollowFrozen=true;canvas.setPointerCapture(e.pointerId);canvas.style.cursor='grabbing';troopEditor.selectedMemberIndex=selected;troopEditor.highlightMemberRow(selected);
+                if(selected===null)return;e.preventDefault();canvas.focus({preventScroll:true});select(selected.side,selected.index);
+                const start=ReactorBattleData.position(settings,selected.side,selected.index),hit=view.pick(at.x,at.y,start.z||0);if(!hit)return;
+                drag={...selected,start,hit,changed:false};view.cameraFollowFrozen=true;canvas.setPointerCapture(e.pointerId);canvas.style.cursor='grabbing';
             };
             const move=e=>{
                 if(!drag)return;const at=pointer(e),hit=view.pick(at.x,at.y,drag.start.z||0);if(!hit)return;
-                const p={...drag.start,x:Math.round((drag.start.x+hit.x-drag.hit.x)*100)/100,y:Math.round((drag.start.y+hit.y-drag.hit.y)*100)/100};
-                settings.enemies[drag.index]=p;drag.changed=true;
+                setUnit(drag.side,drag.index,{x:drag.start.x+hit.x-drag.hit.x,y:drag.start.y+hit.y-drag.hit.y});drag.changed=true;
             };
             const up=e=>{if(!drag)return;const held=drag;drag=null;view.cameraFollowFrozen=false;view.cameraFollowResume=true;canvas.style.cursor='';
-                if(e.type==='pointercancel')settings.enemies[held.index]=held.start;
-                else if(held.changed){config.enemies||=[];config.enemies[held.index]={...settings.enemies[held.index]};signature=JSON.stringify([config,troopEditor.currentTroop.members,party()]);this.changed();}
+                if(e.type==='pointercancel'){settings[held.side][held.index]=held.start;}
+                else if(held.changed){commit(held.side,held.index);this.drawUnitFields?.();}
                 if(e.pointerId!==undefined&&canvas.hasPointerCapture(e.pointerId))canvas.releasePointerCapture(e.pointerId);
             };
+            const key=e=>{
+                if(!current()||e.ctrlKey||e.altKey||e.metaKey)return;const {side,index}=selection(),p=ReactorBattleData.position(settings,side,index),step=e.shiftKey?1:.1,turn=e.shiftKey?45:15;
+                const change=({ArrowLeft:{x:p.x-step},ArrowRight:{x:p.x+step},ArrowUp:{y:p.y-step},ArrowDown:{y:p.y+step}})[e.key]||(e.key.toLowerCase()==='q'?{facing:(p.facing||0)-turn}:e.key.toLowerCase()==='e'?{facing:(p.facing||0)+turn}:null);
+                if(!change)return;e.preventDefault();e.stopPropagation();this.previewApi.set(side,index,change);
+            };
+            canvas.addEventListener('keydown',key);
             for(const [type,fn] of [['pointerdown',down],['pointermove',move],['pointerup',up],['pointercancel',up],['lostpointercapture',up]])canvas.addEventListener(type,fn);
-            stopPlacement=()=>{for(const [type,fn] of [['pointerdown',down],['pointermove',move],['pointerup',up],['pointercancel',up],['lostpointercapture',up]])canvas.removeEventListener(type,fn);canvas.style.cursor='';};
+            stopPlacement=()=>{for(const [type,fn] of [['pointerdown',down],['pointermove',move],['pointerup',up],['pointercancel',up],['lostpointercapture',up],['keydown',key]])canvas.removeEventListener(type,fn);canvas.style.cursor='';if(this.previewApi?.counts===counts){this.previewApi=null;this.drawUnitFields?.();}};
             const clock={};
             // The canvas's CSS width sets the marker size; it is read when the
             // canvas reports a resize, not every frame (a forced layout each time).
@@ -543,9 +665,13 @@ class BattlePresentationEditor {
                     for(const item of cast)if(item.side==='enemies'){const record=view.models.get(item.key)||view.billboards.get(item.key);if(record?.object)record.object.visible=!troopEditor.currentTroop.members[item.index]?.hidden;}
                     for(let step=0;step<steps;step++)view.render();
                     ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(view.renderer.domElement,0,0,canvas.width,canvas.height);
-                    for(let i=0;i<troopEditor.currentTroop.members.length;i++){
-                        const p=view.project(ReactorBattleData.position(settings,'enemies',i));if(!p.visible)continue;
-                        const scale=canvas.width/(sizeObserver?cssWidth:Math.max(1,canvas.clientWidth));ctx.fillStyle=i===troopEditor.selectedMemberIndex?'#ffcc33':'#ff6680';ctx.beginPath();ctx.arc(p.x,p.y,5*scale,0,Math.PI*2);ctx.fill();ctx.font=(12*scale)+'px sans-serif';ctx.fillText('E'+(i+1),p.x+9*scale,p.y+4*scale);
+                    const scale=canvas.width/(sizeObserver?cssWidth:Math.max(1,canvas.clientWidth)),picked=selection();
+                    for(const side of ['actors','enemies'])for(let i=0;i<counts[side];i++){
+                        const at=ReactorBattleData.position(settings,side,i),p=view.project(at);if(!p.visible)continue;
+                        const chosen=picked.side===side&&picked.index===i;ctx.fillStyle=chosen?'#ffcc33':side==='actors'?'#5fb8ff':'#ff6680';
+                        // The one picked shows which way it faces: a short line from its marker.
+                        if(chosen){const r=(at.facing||0)*Math.PI/180,tip=view.project({...at,x:at.x+Math.sin(r)*.9,y:at.y+Math.cos(r)*.9});if(tip.visible){ctx.strokeStyle=ctx.fillStyle;ctx.lineWidth=2*scale;ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(tip.x,tip.y);ctx.stroke();}}
+                        ctx.beginPath();ctx.arc(p.x,p.y,5*scale,0,Math.PI*2);ctx.fill();ctx.font=(12*scale)+'px sans-serif';ctx.fillText((side==='actors'?'P':'E')+(i+1),p.x+9*scale,p.y+4*scale);
                     }
                     if(troopEditor.showBattleUI){const setup=troopEditor.battleUISetup||troopEditor.refreshBattleUISetup();if(setup)troopEditor.drawBattleUIOverlay(ctx,setup);}
                 }
@@ -574,7 +700,7 @@ class BattlePresentationEditor {
         for(const name of ['orbit','pan','zoom','stepFly'])navigation[name]=(...args)=>MapEditor3D.prototype[name].apply(navigation,args);
         return navigation;
     }
-    async roomDialog(config,troopEditor) {
+    async roomDialog(config,troopEditor,onOk,options={}) {
         const draft=JSON.parse(JSON.stringify(config)),{panel,body}=this.section('Battle Room Setup');
         const modal=this.element('div','rr-battle-room-modal');panel.classList.add('rr-battle-room-dialog');modal.append(panel);document.body.append(modal);
         const workspace=this.element('div','rr-battle-workspace'),stage=this.element('div','rr-battle-stage'),inspector=this.element('div','rr-battle-inspector');workspace.append(stage,inspector);body.append(workspace);
@@ -583,7 +709,7 @@ class BattlePresentationEditor {
         let view,raf=0,stopNavigation=()=>{},refreshLanguage=()=>{},selected={side:'actors',index:0},dragging=false,cameraNumbersOpen=false;
         const cleanup=()=>{cancelAnimationFrame(raf);stopNavigation();window.removeEventListener('rr-language-changed',refreshLanguage);view?.dispose();modal.remove();this.views.delete(cleanup);};this.views.add(cleanup);
         // Cancel and OK at the bottom right, as in every dialog.
-        const ok=this.button('OK',()=>{Object.assign(config,draft);this.changed();cleanup();troopEditor.loadAndRenderCanvas?.();});ok.className='rr-button-primary';
+        const ok=this.button('OK',()=>{Object.assign(config,draft);onOk?.(config);this.changed();cleanup();troopEditor.loadAndRenderCanvas?.();});ok.className='rr-button-primary';
         const footer=this.element('div','rr-battle-toolbar rr-battle-room-footer');footer.append(this.button('Cancel',cleanup),ok);body.append(footer);
         try{
             const map=await this.readMap(config.mapId),assets=await this.assets();if(!modal.isConnected)return;
@@ -655,8 +781,10 @@ class BattlePresentationEditor {
                 if(cameraDrag){const dx=e.clientX-cameraDrag.x,dy=e.clientY-cameraDrag.y;cameraDrag.x=e.clientX;cameraDrag.y=e.clientY;navigation[cameraDrag.pan?'pan':'orbit'](dx,dy);return;}
                 if(navigation.flying()){navigation.orbit(e.movementX,e.movementY);return;}
                 if(!dragging)return;
-                const r=overlay.getBoundingClientRect(),p=view.pick((e.clientX-r.left)*view.width/r.width,(e.clientY-r.top)*view.height/r.height);
-                if(p)Object.assign(position(),{x:Math.round(p.x*10)/10,y:Math.round(p.y*10)/10});
+                // Picked at the unit's own height (on a hill or a platform the floor at 0 lay off the cursor); on the map the
+                // battle starts on it stays on the ground.
+                const r=overlay.getBoundingClientRect(),unit=position(),p=view.pick((e.clientX-r.left)*view.width/r.width,(e.clientY-r.top)*view.height/r.height,unit.z||0);
+                if(p){Object.assign(unit,{x:Math.round(p.x*10)/10,y:Math.round(p.y*10)/10});const g=options.ground?.(unit.x,unit.y);if(Number.isFinite(g))unit.z=Math.round(g*1000)/1000;}
             };
             const endDrag=()=>{cameraDrag=null;if(!dragging)return;dragging=false;view.cameraFollowFrozen=false;view.cameraFollowResume=true;drawInspector();};
             overlay.onpointerup=endDrag;overlay.onpointercancel=endDrag;overlay.onlostpointercapture=endDrag;
@@ -674,7 +802,7 @@ class BattlePresentationEditor {
                 navigation.stepFly(now);this.drawRoomCast(view,draft,cast);
                 for(let step=0;step<steps;step++)view.render();
                 const ctx=overlay.getContext('2d');ctx.clearRect(0,0,width,height);
-                for(const side of ['actors','enemies'])for(let i=0;i<count(side);i++){const p=view.project(ReactorBattleData.position(draft,side,i));ctx.fillStyle=side==='actors'?'#55aaff':'#ff6677';ctx.beginPath();ctx.arc(p.x,p.y,selected.side===side&&selected.index===i?10:7,0,Math.PI*2);ctx.fill();ctx.fillStyle='#fff';ctx.font='12px sans-serif';ctx.fillText((side==='actors'?'A':'E')+(i+1),p.x+12,p.y+4);}raf=requestAnimationFrame(draw);};draw();
+                for(const side of ['actors','enemies'])for(let i=0;i<count(side);i++){const p=view.project(ReactorBattleData.position(draft,side,i));ctx.fillStyle=side==='actors'?'#55aaff':'#ff6677';ctx.beginPath();ctx.arc(p.x,p.y,selected.side===side&&selected.index===i?10:7,0,Math.PI*2);ctx.fill();ctx.fillStyle='#fff';ctx.font='12px sans-serif';ctx.fillText((side==='actors'?'P':'E')+(i+1),p.x+12,p.y+4);}raf=requestAnimationFrame(draw);};draw();
         }catch(error){message.textContent=String(error.message||error);stage.replaceChildren(message);}
     }
     dispose() { for(const cleanup of [...this.views])cleanup(); }

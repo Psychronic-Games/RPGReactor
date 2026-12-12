@@ -115,7 +115,8 @@
         // In a battle room each body as it is posed: how far a target reaches back toward the user, and the user toward it (B.moveGoal).
         if(room?.boxOf&&root.THREE&&homes.user)for(const [key,sprite] of Object.entries(roles)){
             if(!(key.startsWith('target')||key==='user')||!sprite||!homes[key])continue;
-            const record=room.models.get(sprite._reactorRoomKey);if(!record?.object)continue;
+            // (One who rides its vehicle up to what it strikes reaches as far as the vehicle does: reactor_vehicles_mount.js.)
+            const record=(key==='user'&&P.rideRecord?.(room,subject))||room.models.get(sprite._reactorRoomKey);if(!record?.object)continue;
             const box=room.boxOf(record);if(!box||box.isEmpty())continue;
             // A target's reach back toward the user; the user's own toward its target (its weapon in hand counts).
             if(key==='user'){if(homes.target&&homes.target!==homes.user)homes.user.reach=P.reachAlong(box,homes.target,homes.user);}
@@ -191,7 +192,9 @@
                     const p=B.visualPose(logical);
                     if(key==='camera'){if(!stateOnly&&room)Object.assign(room.settings.camera,p);continue;}
                     const sprite=roles[key];if(!sprite||posed.has(sprite))continue;posed.add(sprite);sprite._rrSequenceFacing=p.facing;
-                    if(room)sprite._reactorRoomPosition={...sprite._reactorRoomPosition,...p};
+                    // One aboard a vehicle keeps its place through the moves of its action (reactor_vehicles_mount.js: no
+                    // close-up attack is offered there, and a driver whose vehicle acts stays at the controls).
+                    if(room){const home=P.heldInPlace?.(sprite._battler)?homes[key]:null;sprite._reactorRoomPosition=home?{...sprite._reactorRoomPosition,...p,x:home.x,y:home.y,z:home.z||0}:{...sprite._reactorRoomPosition,...p};}
                     else{sprite._offsetX=p.x*48-sprite._homeX;sprite._offsetY=(p.y-p.z)*48-sprite._homeY;sprite.x=p.x*48;sprite.y=(p.y-p.z)*48;const old=saved.get(sprite);sprite.rotation=(old.rotation||0)+(old.model?0:(p.rotateZ||0)*Math.PI/180);if(old.model){old.model.rotation.set(old.modelRotation.x+(p.rotateX||0)*Math.PI/180,old.modelRotation.y+(p.rotateY||0)*Math.PI/180,old.modelRotation.z+(p.rotateZ||0)*Math.PI/180);old.model.scale.set(old.modelScale.x*(p.scaleX??1),old.modelScale.y*(p.scaleY??1),old.modelScale.z*(p.scaleZ??1));}const initialFacing=B.facingToward(homes[key],(key==='user'?homes.target:homes.user)||homes[key]),turn=!P.usesSheet(sprite)&&p.facing!==undefined&&Math.sign(p.facing)!==Math.sign(initialFacing)?-1:1;sprite.scale?.set(old.scaleX*turn*(p.scale??1)*(old.model?1:(p.scaleX??1)),old.scaleY*(p.scale??1)*(old.model?1:(p.scaleY??1)));}
                 }
             },
@@ -301,20 +304,28 @@
             const at=(sprite,weight)=>{const p=sprite?._reactorRoomPosition;return p?{x:p.x,y:p.y,z:p.z||0,weight,key:sprite._reactorRoomKey}:null;};
             const user=ss.findTargetSprite(subject),near=(a,b)=>a&&b&&Math.hypot(a.x-b.x,a.y-b.y)<=4;
             // Offsets swing the eye round from straight behind the user: 35 rides a shot, 90 is side-on for a run, 70 sees the hit land.
-            const live=flights.filter(f=>f.live&&f.point);let points=[],yawOffset;
-            // One shot is followed; a barrage (several in the air) is watched from the shooter, who is the picture, and the hit shot shows where they land.
+            const live=flights.filter(f=>f.live&&f.point);let points=[],yawOffset,kind;
+            // A fallen enemy is gone from the room; the shot stays with whoever is left.
+            const u=at(user,1),ts=[...new Set(targets)].filter(b=>!(b.isDead?.()&&b.isEnemy?.())).map(b=>at(ss.findTargetSprite(b),1)).filter(Boolean);
             if(live.length>1)barrageUntil=time+24;
-            if(live.length>1||time<barrageUntil){const u=at(user,3);if(u)points.push(u);for(const f of live)points.push({...f.point,weight:1,height:1});yawOffset=35;}
-            else if(live.length){for(const f of live){points.push({...f.point,weight:3,height:1});const t=at(f.target,1);if(t)points.push(t);}yawOffset=35;}
+            // Once a hit has landed the shot is of those hit (and the user beside them), whatever is still in the air:
+            // following the next shot out of the shooter's hands swung the camera back and forth between hits.
+            // Targets standing apart (a shot at two enemies across the room) are not squeezed into one picture: the
+            // eye stood beside the nearer one, which filled half the screen. The hit shot is of the first target then.
+            if(room.cinematicShot.phase==='impact'){const spread=ts.some(a=>ts.some(b=>Math.hypot(a.x-b.x,a.y-b.y)>8));points=spread?[ts[0]]:ts.length?ts:u?[u]:[];if(u&&points.some(t=>near(t,u)))points.push(u);yawOffset=70;kind='impact';}
+            // The runner is the picture, with room ahead of it toward whoever it runs at.
+            else if(time<approachUntil&&!live.length&&u&&ts[0]){points=[{...u,weight:4},ts[0]];yawOffset=90;kind='run';}
+            // Before the hit, the actor and whoever it aims at, held as one shot through the wind-up and every shot
+            // fired (the room's own over-the-shoulder shot comes first where it fits). A shot in the air crosses
+            // that picture: the camera does not ride it. It rode each shot at four to five tiles a frame, and the
+            // actor's shot before the firing held the actor alone, so the firing itself moved the camera.
             else{
-                // A fallen enemy is gone from the room; the shot stays with whoever is left.
-                const u=at(user,1),ts=[...new Set(targets)].filter(b=>!(b.isDead?.()&&b.isEnemy?.())).map(b=>at(ss.findTargetSprite(b),1)).filter(Boolean);
-                if(room.cinematicShot.phase==='impact'){points=ts.length?ts:u?[u]:[];if(u&&ts.some(t=>near(t,u)))points.push(u);yawOffset=70;}
-                // The runner is the picture, with room ahead of it toward whoever it runs at.
-                else if(time<approachUntil&&u&&ts[0]){points=[{...u,weight:4},ts[0]];yawOffset=90;}
-                else{points=u?[u]:[];if(u&&ts[0]&&near(ts[0],u))points.push(ts[0]);yawOffset=45;}
+                const aimed=[...new Set([...ts,...live.map(f=>at(f.target,1)).filter(Boolean)].map(p=>p.key))].map(key=>[...ts,...live.map(f=>at(f.target,1))].find(p=>p&&p.key===key)).filter(p=>p&&(!u||p.key!==u.key));
+                // After a run, the two-shot keeps the run's side-on angle: turned to 45 it swung the camera as the runner arrived.
+                points=u?[{...u,weight:2},...aimed]:aimed;yawOffset=approachUntil>=0?90:45;
+                kind=live.length>1||time<barrageUntil?'barrage':live.length?'flight':'actor';
             }
-            room.setCinematicFocus(points,{yawOffset});
+            room.setCinematicFocus(points,{yawOffset,kind,whole:kind!=='impact'});
         };
         (ss._rrSequenceVisualUpdates||=new Set()).add(update);if(room)(room.sequenceVisualUpdates||=new Set()).add(update);
         return {held,flights,point,
@@ -1096,7 +1107,8 @@
             room.slowSkipped=(room.slowSkipped||0)+1;
         };
         Scene_Battle.prototype.create=function(){
-            const config=P.settings.troops?.[$gameTroop._troopId];
+            // (The map the battle starts on, `mapId` -1, is this map: P.resolveRoom.)
+            const config=P.resolveRoom(P.settings.troops?.[$gameTroop._troopId]);
             // A room with no map chosen yet is no room: the battle keeps its battleback.
             this._reactorUsesBattleRoom=config?.type==='room'&&config.mapId>0;
             const previous=P._creatingBattleRoom;P._creatingBattleRoom=this._reactorUsesBattleRoom;
@@ -1134,6 +1146,29 @@
         }
         for(const spec of specs)Promise.resolve(R.loadModel(spec.name,spec.ext,spec.file,spec.texture)).catch(P.warn);
     };
+    /**
+     * A troop's Battle Room on the map the battle starts on (`mapId` -1; owner, 2026-12-11: "an option for a classic
+     * battle on the current map"): this map, its events where they stand now (the one that started the battle and any
+     * erased are gone), and the layout the troop keeps for that event on that map (`places["map:event"]`, set up in
+     * Database › Troops), else one round the player as it faces (ReactorBattleData.hereLayout).
+     * Any other room comes back as it is.
+     */
+    P.resolveRoom=function(config){
+        if(!config||config.type!=='room'||Number(config.mapId)!==-1)return config;
+        if(typeof $gameMap==='undefined'||!$gameMap||!($gameMap.mapId()>0)||typeof $gamePlayer==='undefined'||!$gamePlayer)return null;
+        const out=JSON.parse(JSON.stringify(config)),mapId=$gameMap.mapId(),from=BattleManager._rrFrom||{},R=root.Reactor3D;
+        out.mapId=mapId;out.here=true;delete out.places;
+        out.liveEvents={};
+        for(const event of $gameMap.events())out.liveEvents[event.eventId()]={x:event._realX,y:event._realY,d:event.direction(),gone:!!event._erased||(from.map===mapId&&from.event===event.eventId())};
+        const place=config.places&&config.places[mapId+':'+(from.map===mapId?from.event||0:0)];
+        if(place&&Number(place.mapId)===mapId){for(const key of ['camera','actors','enemies','cameraSource'])if(place[key]!==undefined)out[key]=JSON.parse(JSON.stringify(place[key]));return out;}
+        const ground=(x,y)=>{try{const g=R&&R.groundHeightAt&&typeof $dataMap!=='undefined'?R.groundHeightAt($dataMap,x+.5,y+.5):0;return Number.isFinite(g)?g:0;}catch(error){return 0;}};
+        const enemySizes=$gameTroop.members().map(enemy=>{let spec=null;try{spec=R&&R.databaseModelSpec?R.databaseModelSpec('enemies',enemy.enemyId()):null;}catch(error){spec=null;}return spec&&spec.size>0?spec.size:2;});
+        const layout=root.ReactorBattleData.hereLayout({x:$gamePlayer.x,y:$gamePlayer.y,d:$gamePlayer.direction(),actors:$gameParty.battleMembers().length,enemySizes,ground,camera:out.camera});
+        out.actors=layout.actors;out.enemies=layout.enemies;out.camera=layout.camera;
+        out.cameraSource='custom';
+        return out;
+    };
     P.createRoom=async function(scene,config,token){
         const map=await P.json('data/Map'+String(config.mapId).padStart(3,'0')+'.json');
         map.reactor3d=await P.json('data/Map'+String(config.mapId).padStart(3,'0')+'.r3d.json',true)||{};
@@ -1158,7 +1193,7 @@
      * wrong on the new context.
      */
     P.rebuildRoom=function(scene){
-        const ss=scene&&scene._spriteset,old=ss&&ss._reactorRoom,config=P.settings.troops?.[$gameTroop._troopId];
+        const ss=scene&&scene._spriteset,old=ss&&ss._reactorRoom,config=old&&old.settings&&old.settings.here?old.settings:P.settings.troops?.[$gameTroop._troopId];
         if(!old||config?.type!=='room'||!(config.mapId>0))return;
         scene._reactorRoomToken={};const token=scene._reactorRoomToken;
         old.dispose();ss._reactorRoom=null;

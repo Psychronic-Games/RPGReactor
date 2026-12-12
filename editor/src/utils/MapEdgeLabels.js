@@ -148,10 +148,12 @@
                         await editor.injectScript(editor.fs.readFileSync(full, 'utf8'), full);
                     }
                 } catch (error) { console.warn('Passage:', error); }
-                this._loading = null;
                 return !!root.ReactorPhysics;
             })();
-            return this._loading;
+            // Cleared once settled: an answer without a wait (no runtime yet) stood for good, and was never asked again.
+            const loading = this._loading, clear = () => { if (this._loading === loading) this._loading = null; };
+            loading.then(clear, clear);
+            return loading;
         },
 
         /** The pointer is over a tile (or nothing) in the 3D view: the words for the place under it. */

@@ -23,7 +23,8 @@
         prop3d: { tag: 'Prop', label: 'Prop', folder: ['forge', 'prop_3d', 'props'], tool: 'prop-builder', menu: 'menu.propBuilder', getter: 'propBuilder' },
         animation: { tag: 'Animation', label: 'Animation', folder: ['forge', 'animation_generator', 'designs'], tool: 'animation-generator', menu: 'menu.animationGenerator', getter: 'animationGenerator' },
         effekseer: { tag: 'Effect', label: 'Effect', folder: ['forge', 'effekseer_generator', 'designs'], tool: 'effekseer-generator', menu: 'menu.effekseerGenerator', getter: 'effekseerGenerator' },
-        sound: { tag: 'Sound', label: 'Sound', folder: ['forge', 'sound_effect_generator', 'designs'], tool: 'sound-effect-generator', menu: 'menu.soundEffectGenerator', getter: 'soundEffectGenerator' }
+        sound: { tag: 'Sound', label: 'Sound', folder: ['forge', 'sound_effect_generator', 'designs'], tool: 'sound-effect-generator', menu: 'menu.soundEffectGenerator', getter: 'soundEffectGenerator' },
+        voice: { tag: 'Voice', label: 'Voice', folder: ['forge', 'voiceover_studio', 'designs'], tool: 'voiceover-studio', menu: 'menu.voiceoverStudio', getter: 'voiceoverStudio' }
     };
     const IMPORT_GROUP = 'Workshop';
     const MAX_ITEM_JSON = 4 * 1024 * 1024;
