@@ -64,5 +64,6 @@ Each was checked by tests or on the hidden display only. None blocks anything; l
 
 1. **Faces** belong to the owner's session with another model: visual acceptance, expressions, the under-chin shadow (OWNER-QUESTIONS C4), and removing the retired `FaceFieldData.js` once the face is accepted (was 2, 3, 13, 29).
 2. **Hendrix 3D Light and Shadow:** two marked trees sharing a cell, parked by the owner (was 31).
+3. **Splash pictures by the hundred** (owner, 2026-12-11): the editor shows every picture in `editor/images/splash/` as a deck. Two things for later: size (the six PNGs are 3.7 to 5 MB each, so 1,000 would be about 4.5 GB in the install; WebP at high quality is about a tenth of that, a choice for the owner), and the owner's idea of players making splash pictures on the Steam Workshop, the approved ones added to the folder in an update.
 3. **Star Shift Rebellion** on its full plugin stack stops at `MOG_VariableHud.maxValue`; the Braver port has no full playthrough; detached editor windows' transparency on Linux; a long play with the unused-files record on (was 12, 25).
 4. **CI leftovers:** exercise and floor poses go through `limitLegs`, which moves feet 1.7 to 6 cm in ten poses, not looked at by the owner; a real `nwbuild` has not run on the `glob` and `minimatch` overrides (was 1).

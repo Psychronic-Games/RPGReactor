@@ -26,12 +26,16 @@
             z-index: 10000;
             flex-direction: column;
         ">
-            <img id="splash-image" data-splash-images="splash-screen-01.png,splash-screen-02.png,splash-screen-03.png" alt="RPG Reactor" width="1920" height="1200" style="width: 100%; height: auto; margin-bottom: 24px;">
+            <img id="splash-image" data-splash-images="splash/splash-screen-01.png,splash/splash-screen-02.png,splash/splash-screen-03.png" alt="RPG Reactor" width="1920" height="1200" style="width: 100%; height: auto; margin-bottom: 24px;">
             <script>
                 (() => {
+                    // Every picture in images/splash/ (any name; PNG, JPG or WebP), however many there are. Each launch
+                    // shows the next of a shuffled deck kept between launches, so every picture is seen once before any
+                    // comes again; a picture added joins the deck at a random place, one removed leaves it. The web
+                    // build cannot list a folder: its packaging writes the list into data-splash-images.
                     const image = document.getElementById('splash-image');
-                    // Web packaging fills this list; desktop launches discover new art directly.
-                    let images = image.dataset.splashImages.split(',').filter(Boolean);
+                    const PICTURE = /\.(png|jpe?g|webp)$/i, DECK = 'rrSplashDeck';
+                    let names = image.dataset.splashImages.split(',').filter(Boolean);
                     try {
                         if (typeof nw !== 'undefined' && typeof require === 'function') {
                             const fs = require('fs');
@@ -47,16 +51,34 @@
                             ].filter(Boolean);
                             const folder = roots.map(root => path.join(root, 'images'))
                                 .find(candidate => fs.existsSync(path.join(candidate, 'icon.png')));
-                            const discovered = !folder ? [] : fs.readdirSync(folder, { withFileTypes: true })
-                                .filter(entry => entry.isFile() && /^splash-screen-\d+\.png$/i.test(entry.name))
-                                .map(entry => entry.name).sort();
-                            if (discovered.length) images = discovered;
+                            const discovered = !folder || !fs.existsSync(path.join(folder, 'splash')) ? [] : fs.readdirSync(path.join(folder, 'splash'), { withFileTypes: true })
+                                .filter(entry => entry.isFile() && PICTURE.test(entry.name) && !entry.name.startsWith('.'))
+                                .map(entry => 'splash/' + entry.name);
+                            if (discovered.length) names = discovered;
                         }
                     } catch (_) { /* The packaged list also works without filesystem access. */ }
+                    // The deck: last launch's order, without pictures gone, with new ones slipped in at random places.
+                    // (`known`: every picture the deck was dealt from, so one already shown this round is not taken for new.)
+                    const all = new Set(names);
+                    let deck = [], known = [];
+                    try {
+                        const kept = JSON.parse(localStorage.getItem(DECK) || '{}');
+                        if (kept && Array.isArray(kept.deck) && Array.isArray(kept.known)) { deck = kept.deck.filter(name => all.has(name)); known = kept.known; }
+                    } catch (_) { deck = []; known = []; }
+                    if (!deck.length) known = [];
+                    const seen = new Set(known);
+                    for (const name of names) if (!seen.has(name)) deck.splice(Math.floor(Math.random() * (deck.length + 1)), 0, name);
+                    known = names.slice();
+                    // A new deck never starts with the picture the last one ended on.
+                    let last = '';
+                    try { last = localStorage.getItem(DECK + 'Last') || ''; } catch (_) {}
+                    if (deck.length > 1 && deck[0] === last) deck.push(deck.shift());
+                    const save = shown => { try { localStorage.setItem(DECK, JSON.stringify({ deck, known })); if (shown) localStorage.setItem(DECK + 'Last', shown); } catch (_) {} };
                     const showNext = () => {
-                        if (!images.length) { image.style.display = 'none'; return; }
-                        const index = Math.floor(Math.random() * images.length);
-                        image.src = 'images/' + images.splice(index, 1)[0];
+                        if (!deck.length) { image.style.display = 'none'; save(); return; }
+                        const shown = deck.shift();
+                        image.src = 'images/' + shown;
+                        save(shown);
                     };
                     // A missing or damaged image should not leave a broken-image icon at startup.
                     image.onerror = showNext;

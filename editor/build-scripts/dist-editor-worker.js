@@ -1166,9 +1166,10 @@ function buildWeb(stageRoot, stagingDir) {
 
     let webHtml = sourceHtml.replace(scriptPattern, '');
     // Browsers cannot list the images directory; bake the available splash art into the page.
-    const splashImages = fs.readdirSync(path.join(webRoot, 'images'), { withFileTypes: true })
-        .filter(entry => entry.isFile() && /^splash-screen-\d+\.png$/i.test(entry.name))
-        .map(entry => entry.name).sort();
+    const splashFolder = path.join(webRoot, 'images', 'splash');
+    const splashImages = !fs.existsSync(splashFolder) ? [] : fs.readdirSync(splashFolder, { withFileTypes: true })
+        .filter(entry => entry.isFile() && /\.(png|jpe?g|webp)$/i.test(entry.name) && !entry.name.startsWith('.'))
+        .map(entry => 'splash/' + entry.name).sort();
     webHtml = webHtml.replace(/data-splash-images="[^"]*"/, `data-splash-images="${splashImages.join(',')}"`);
     webHtml = webHtml.replace('</head>', [
         '    <script src="libs/pixi.js"></script>',
