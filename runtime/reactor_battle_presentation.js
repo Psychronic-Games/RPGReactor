@@ -126,6 +126,14 @@
         // Where each battler's posed parts stand, so a pose step starts from
         // the last one and the motion after a pose brings the parts home.
         const media=[],poseState=new Map();
+        // A battler state's sequence cut short (an action, a reaction, a change of motion) resumes when it plays again while
+        // the state lasts: an animation or sound it had already started is not started again, so a start piece before a loop
+        // plays once for each time the state is added. A held animation is taken back instead (below). A sequence that ended
+        // by itself plays all of them when it repeats. `started` is what this play started, or passed over as already played.
+        const stateOwner=stateOnly?manager._rrStateOwner:null,resume=stateOwner&&roles.user?._rrStateResume,started=new Set();
+        const resumed=resume&&resume.stateId===stateOwner.stateId&&resume.sequenceId===stateOwner.sequenceId?resume.steps:null;
+        if(resumed)delete roles.user._rrStateResume;
+        const playedBefore=step=>{if(!stateOwner)return false;const before=!!resumed?.has(step.id)&&!started.has(step.id);started.add(step.id);return before;};
         const adapter={media,context:{homes,target:homes.target,direction:homes.target&&homes.user&&homes.target.x<homes.user.x?-1:1},
             cue(step,start){
                 const chosen=step._chosen|| (step.role==='allTargets'?visibleTargets:step.role==='target'?[visibleTargets[step.targetIndex??0]]:[subject]);
@@ -134,6 +142,7 @@
                     adapter.pendingImpact=true;adapter.resolveNext();
                 }else if(step.type==='camera'&&room){Object.assign(room.settings.camera,room.cameraState());room.settings.cameraSource='custom';}
                 else if(step.type==='sound'&&step.audio?.name){
+                    if(playedBefore(step)){const ticket={isPlaying:()=>false,cancel(){}};media.push(ticket);return ticket;}
                     const before=new Set(AudioManager._seBuffers||[]);AudioManager.playSe(step.audio);
                     const buffers=(AudioManager._seBuffers||[]).filter(b=>!before.has(b)),created=Date.now();
                     const ticket={isPlaying:()=>buffers.some(b=>!b.isError?.()&&(b.isReady?.()===false?Date.now()-created<15000:b.isPlaying())),cancel:()=>buffers.forEach(b=>b.stop())};
@@ -142,8 +151,9 @@
                 else if(step.type==='animation'&&step.animationId>0){
                     // A battler state's animation still playing from an earlier play of this sequence (held when an action or
                     // a reaction cut the sequence short; P.updateHeldAnimations) goes on instead of starting again.
-                    const holder=stateOnly?manager._rrStateOwner:null,heldKey=holder?holder.sequenceId+':'+step.id:null,held=heldKey&&roles.user?._rrHeldAnimations?.get(heldKey);
+                    const holder=stateOwner,heldKey=holder?holder.sequenceId+':'+step.id:null,held=heldKey&&roles.user?._rrHeldAnimations?.get(heldKey),before=playedBefore(step);
                     if(held){roles.user._rrHeldAnimations.delete(heldKey);if(held.ticket.isPlaying()){media.push(held.ticket);return held.ticket;}}
+                    if(before){const ticket={kind:'animation',targets:[],isPlaying:()=>false,cancel(){}};media.push(ticket);return ticket;}
                     if(root.$dataAnimations&&!root.$dataAnimations[step.animationId]){const ticket={kind:'animation',targets:[],isPlaying:()=>false,cancel(){}};media.push(ticket);return ticket;}
                     const targetsList=chosen.filter(Boolean),tickets=[],flat=[];
                     // As on the battle screen: one effect a target, or one for them all when the animation is set to the centre of the targets
@@ -216,6 +226,8 @@
                     }
                     P.releaseTicket(ticket);
                 }
+                if(cancelled&&stateOnly&&!adapter.cut&&stateOwner?.stateId>0&&roles.user&&(started.size||resumed?.size))
+                    roles.user._rrStateResume={stateId:stateOwner.stateId,sequenceId:stateOwner.sequenceId,steps:new Set([...(resumed||[]),...started])};
                 if(!stateOnly)room?.endCinematicAction?.();
                 for(const [sprite,old] of saved){if(old.model){old.model.rotation.copy(old.modelRotation);old.model.scale.copy(old.modelScale);}delete sprite._rrSequenceFacing;sprite.rotation=old.rotation;sprite.scale?.set(old.scaleX,old.scaleY);Object.assign(sprite,{x:old.x,y:old.y,_offsetX:old.offsetX,_offsetY:old.offsetY});if(room){const role=Object.keys(roles).find(k=>roles[k]===sprite);sprite._reactorRoomPosition={...homes[role],...(old.room?{x:old.room.x,y:old.room.y}:{})};}}// A home moved by Set Home Position lasts for the sequence, as in a flat battle.
                 if(!stateOnly&&room&&camera){Object.assign(room.settings.camera,camera);room.settings.cameraSource=cameraSource;}
@@ -1013,7 +1025,7 @@
             if(gone||!battler.isStateAffected?.(entry.stateId)){held.delete(key);P.releaseTicket(entry.ticket);}
         }
     };
-    P.cutHeldAnimations=sprite=>{const held=sprite._rrHeldAnimations;if(!held)return;for(const entry of held.values())entry.ticket.cancel?.();held.clear();};
+    P.cutHeldAnimations=sprite=>{sprite._rrStateResume=null;const held=sprite._rrHeldAnimations;if(!held)return;for(const entry of held.values())entry.ticket.cancel?.();held.clear();};
     // Pictures a battler state left on its sprite go at the end of the battle.
     P.clearBattlerLayers=ss=>{for(const sprite of ss?.battlerSprites?.()||[]){for(const entry of sprite._rrLayers?.values()||[]){entry.graphic.removeFromParent();entry.graphic.destroy();}sprite._rrLayers=null;}};
     P.updateStates=ss=>{
@@ -1023,6 +1035,8 @@
             // A state's sequence ends with its state, or the battler, even while it waits on its own animation (a loop).
             const owner=sprite._rrStateOwner;
             if(sprite._rrStatePlayer&&owner?.stateId>0&&(!battler.isStateAffected?.(owner.stateId)||battler.isDead?.()||battler.isHidden?.())){sprite._rrStatePlayer.cancel();sprite._rrStatePlayer=null;sprite._rrStateOwner=null;sprite._rrStateFinished=false;}
+            // What a cut-short sequence had played is forgotten when its state goes: added again, the state starts it afresh.
+            const resume=sprite._rrStateResume;if(resume&&(!battler.isStateAffected?.(resume.stateId)||battler.isDead?.()||battler.isHidden?.()))sprite._rrStateResume=null;
             P.updateHeldAnimations(sprite,battler);
             // A state added while nothing plays is looked at again: one with a sequence of its own starts it (it waited for
             // the battler's next change of motion).
