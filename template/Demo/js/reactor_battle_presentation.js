@@ -140,6 +140,10 @@
                     media.push(ticket);return ticket;
                 }
                 else if(step.type==='animation'&&step.animationId>0){
+                    // A battler state's animation still playing from an earlier play of this sequence (held when an action or
+                    // a reaction cut the sequence short; P.updateHeldAnimations) goes on instead of starting again.
+                    const holder=stateOnly?manager._rrStateOwner:null,heldKey=holder?holder.sequenceId+':'+step.id:null,held=heldKey&&roles.user?._rrHeldAnimations?.get(heldKey);
+                    if(held){roles.user._rrHeldAnimations.delete(heldKey);if(held.ticket.isPlaying()){media.push(held.ticket);return held.ticket;}}
                     if(root.$dataAnimations&&!root.$dataAnimations[step.animationId]){const ticket={kind:'animation',targets:[],isPlaying:()=>false,cancel(){}};media.push(ticket);return ticket;}
                     const targetsList=chosen.filter(Boolean),tickets=[],flat=[];
                     // As on the battle screen: one effect a target, or one for them all when the animation is set to the centre of the targets
@@ -163,11 +167,13 @@
                                     }
                                     return this.sprites.some(s=>P.isSequenceSpritePlaying(s,ss));
                                 },
-                                cancel(){this.pending=false;const queue=root.$gameTemp?._animationQueue,i=queue?queue.indexOf(request):-1;if(i>=0){queue.splice(i,1);for(const b of request.targets)b.endAnimation?.();}for(const sprite of this.sprites){if(ss?._animationSprites?.includes(sprite)&&ss.removeAnimation)ss.removeAnimation(sprite);sprite._playing=false;sprite._duration=0;}}};
+                                cancel(){this.pending=false;const queue=root.$gameTemp?._animationQueue,i=queue?queue.indexOf(request):-1;if(i>=0){queue.splice(i,1);for(const b of request.targets)b.endAnimation?.();}for(const sprite of this.sprites){if(ss?._animationSprites?.includes(sprite)&&ss.removeAnimation)ss.removeAnimation(sprite);sprite._playing=false;sprite._duration=0;}},
+                                // Ended by letting it play out (Sprite_Animation.release); a sheet animation, or one not yet created, is cut.
+                                release(){if(this.pending)return this.cancel();for(const sprite of this.sprites){if(typeof sprite.release==='function'&&!sprite.destroyed){sprite.release();continue;}if(ss?._animationSprites?.includes(sprite)&&ss.removeAnimation)ss.removeAnimation(sprite);sprite._playing=false;sprite._duration=0;}}};
                             request._reactorSequenceMedia=ticket;tickets.push(ticket);
                         }
                     }
-                    const ticket={kind:'animation',targets:targetsList,isPlaying:()=>tickets.some(t=>t.isPlaying()),cancel:()=>tickets.forEach(t=>t.cancel?.())};media.push(ticket);return ticket;
+                    const ticket={kind:'animation',targets:targetsList,heldKey,isPlaying:()=>tickets.some(t=>t.isPlaying()),cancel:()=>tickets.forEach(t=>t.cancel?.()),release:()=>tickets.forEach(t=>t.release?t.release():t.cancel?.())};media.push(ticket);return ticket;
                 }
                 else if(step.type==='motion')for(const battler of chosen.filter(Boolean)){
                     // A part pose is played by rules made for this step from
@@ -197,7 +203,19 @@
             },
             resolveNext(){if(manager._targets.length)manager.invokeAction(subject,manager._targets.shift());adapter.pendingImpact=manager._targets.length>0;},
             cleanup(cancelled){
-                if(cancelled)for(const ticket of media)ticket.cancel?.();
+                // A battler state's sequence cut short (an action, a reaction, a change of motion) does not cut its animations:
+                // one the state's own record plays is held while the state lasts (P.updateHeldAnimations), any other plays out.
+                // The battle's end (P.cancelStates with cut) still cuts them.
+                if(cancelled)for(const ticket of media){
+                    if(!stateOnly||adapter.cut||ticket.kind!=='animation'||!ticket.isPlaying()){ticket.cancel?.();continue;}
+                    const owner=roles.user,holder=manager._rrStateOwner;
+                    if(owner&&holder?.stateId>0&&ticket.heldKey){
+                        const held=owner._rrHeldAnimations||(owner._rrHeldAnimations=new Map()),prior=held.get(ticket.heldKey);
+                        if(prior&&prior.ticket!==ticket)P.releaseTicket(prior.ticket);
+                        held.set(ticket.heldKey,{ticket,stateId:holder.stateId});continue;
+                    }
+                    P.releaseTicket(ticket);
+                }
                 if(!stateOnly)room?.endCinematicAction?.();
                 for(const [sprite,old] of saved){if(old.model){old.model.rotation.copy(old.modelRotation);old.model.scale.copy(old.modelScale);}delete sprite._rrSequenceFacing;sprite.rotation=old.rotation;sprite.scale?.set(old.scaleX,old.scaleY);Object.assign(sprite,{x:old.x,y:old.y,_offsetX:old.offsetX,_offsetY:old.offsetY});if(room){const role=Object.keys(roles).find(k=>roles[k]===sprite);sprite._reactorRoomPosition={...homes[role],...(old.room?{x:old.room.x,y:old.room.y}:{})};}}// A home moved by Set Home Position lasts for the sequence, as in a flat battle.
                 if(!stateOnly&&room&&camera){Object.assign(room.settings.camera,camera);room.settings.cameraSource=cameraSource;}
@@ -981,21 +999,42 @@
             const perform=Class.prototype.performAction;Class.prototype.performAction=function(action){const result=perform?.call(this,action),sprite=SceneManager._scene?._spriteset?.findTargetSprite(this);if(sprite)P.requestGraphicMotion(sprite,action.isAttack?.()?'attack':action.isGuard?.()?'guard':action.isItem?.()?'item':action.isMagical?.()?'cast':'skill');return result;};
         }
     };
-    P.cancelStates=ss=>{for(const sprite of ss?.battlerSprites?.()||[]){sprite._rrStatePlayer?.cancel();sprite._rrStatePlayer=null;}};
+    // `cut` (the battle's end, the scene's) ends their animations at once; otherwise (an action starting) a state's
+    // animations are held and others play out.
+    P.cancelStates=(ss,cut=false)=>{for(const sprite of ss?.battlerSprites?.()||[]){const player=sprite._rrStatePlayer;if(player&&cut)player.adapter.cut=true;player?.cancel();sprite._rrStatePlayer=null;sprite._rrStateOwner=null;if(cut)P.cutHeldAnimations(sprite);}};
+    P.releaseTicket=ticket=>ticket.release?ticket.release():ticket.cancel?.();
+    // A battler state's animations held over from its sequence: kept while the state lasts, then played out when the
+    // state goes or the battler falls, hides or leaves (Sprite_Animation.release). One that ended on its own is dropped.
+    P.updateHeldAnimations=(sprite,battler)=>{
+        const held=sprite._rrHeldAnimations;if(!held?.size)return;
+        const gone=!battler||battler.isDead?.()||battler.isHidden?.();
+        for(const [key,entry] of [...held]){
+            if(!entry.ticket.isPlaying()){held.delete(key);continue;}
+            if(gone||!battler.isStateAffected?.(entry.stateId)){held.delete(key);P.releaseTicket(entry.ticket);}
+        }
+    };
+    P.cutHeldAnimations=sprite=>{const held=sprite._rrHeldAnimations;if(!held)return;for(const entry of held.values())entry.ticket.cancel?.();held.clear();};
     // Pictures a battler state left on its sprite go at the end of the battle.
     P.clearBattlerLayers=ss=>{for(const sprite of ss?.battlerSprites?.()||[]){for(const entry of sprite._rrLayers?.values()||[]){entry.graphic.removeFromParent();entry.graphic.destroy();}sprite._rrLayers=null;}};
     P.updateStates=ss=>{
         if(P.enginePlugins().states)return;
         for(const sprite of ss.battlerSprites?.()||[]){
             const battler=sprite._battler||sprite._actor||sprite._enemy;if(!battler)continue;
+            // A state's sequence ends with its state, or the battler, even while it waits on its own animation (a loop).
+            const owner=sprite._rrStateOwner;
+            if(sprite._rrStatePlayer&&owner?.stateId>0&&(!battler.isStateAffected?.(owner.stateId)||battler.isDead?.()||battler.isHidden?.())){sprite._rrStatePlayer.cancel();sprite._rrStatePlayer=null;sprite._rrStateOwner=null;sprite._rrStateFinished=false;}
+            P.updateHeldAnimations(sprite,battler);
+            // A state added while nothing plays is looked at again: one with a sequence of its own starts it (it waited for
+            // the battler's next change of motion).
+            const stateKey=(battler._states||[]).join(',');if(sprite._rrStateKey!==stateKey){sprite._rrStateKey=stateKey;if(!sprite._rrStatePlayer)sprite._rrStateFinished=false;}
             if(BattleManager._reactorSequence?.adapter.owns(sprite)){sprite._rrStatePlayer?.cancel();sprite._rrStatePlayer=null;continue;}
             const identity=P.battlerIdentity(battler),state=battler._rrReaction||(sprite._rrStatePlayer&&!['idle','moving','input','ready','chant','guard','abnormal','sleep','dying','dead'].includes(sprite._rrStateName)?sprite._rrStateName:!sprite._rrEntered?'entry':P.battlerState(battler,sprite));
             const reaction=!!battler._rrReaction||!sprite._rrEntered;sprite._rrEntered=true;
             if(battler._rrReaction)delete battler._rrReaction;
             if(state!==sprite._rrStateName||reaction){sprite._rrStatePlayer?.cancel();sprite._rrStatePlayer=null;sprite._rrStateName=state;sprite._rrStateFinished=false;}
             if(!sprite._rrStatePlayer&&!sprite._rrStateFinished){
-                const action=BattleManager._action,item=action?.item?.(),binding=item?P.settings[DataManager.isSkill(item)?'skills':'items']?.[item.id]:null;const sequence=B.resolveState(P.settings,P.sequences,identity.kind,identity.id,state,identity.classId,binding,(battler.states?.()||[]).map(s=>s.id));
-                if(sequence){const manager={_spriteset:ss,_targets:[],_logWindow:BattleManager._logWindow};sprite._rrStatePlayer=new B.Player(sequence,P.adapter(manager,battler,[],true));}
+                const action=BattleManager._action,item=action?.item?.(),binding=item?P.settings[DataManager.isSkill(item)?'skills':'items']?.[item.id]:null;const resolved=B.resolveStateBinding(P.settings,P.sequences,identity.kind,identity.id,state,identity.classId,binding,(battler.states?.()||[]).map(s=>s.id));
+                if(resolved){const manager={_spriteset:ss,_targets:[],_logWindow:BattleManager._logWindow,_rrStateOwner:{stateId:resolved.stateId,sequenceId:resolved.sequenceId}};sprite._rrStateOwner=manager._rrStateOwner;sprite._rrStatePlayer=new B.Player(resolved.sequence,P.adapter(manager,battler,[],true));}
                 else sprite._rrStateFinished=true;
             }
             const player=sprite._rrStatePlayer;if(player){try{player.update();}catch(error){P.warn(error);player.cancel();}if(player.done){sprite._rrStatePlayer=null;sprite._rrStateFinished=!['idle','moving','input','ready','chant','guard','abnormal','sleep','dying','dead'].includes(state);}}
@@ -1077,7 +1116,7 @@
             try{if(player.adapter.pendingImpact){player.adapter.resolveNext();return;}player.update(1);}catch(error){P.warn(error);player.cancel();this._reactorSequence=null;return;}
             if(player.done&&!player.adapter.pendingImpact){this._reactorSequence=null;this.endAction();}
         };
-        BattleManager.endBattle=function(...args){P.cancelStates(this._spriteset);this._spriteset?._reactorRoom?.endCinematicAction?.();this._reactorSequence?.cancel();this._reactorSequence=null;return end.apply(this,args);};
+        BattleManager.endBattle=function(...args){P.cancelStates(this._spriteset,true);this._spriteset?._reactorRoom?.endCinematicAction?.();this._reactorSequence?.cancel();this._reactorSequence=null;return end.apply(this,args);};
         const force=BattleManager.forceAction;
         BattleManager.forceAction=function(...args){this._spriteset?._reactorRoom?.endCinematicAction?.();if(this._reactorSequence){this._reactorSequence.cancel();this._targets=[];}this._reactorSequence=null;return force.apply(this,args);};
         const create=Scene_Battle.prototype.create,ready=Scene_Battle.prototype.isReady,terminate=Scene_Battle.prototype.terminate;
@@ -1106,7 +1145,7 @@
                 P.createRoom(this,config,token).catch(P.warn).finally(()=>{if(this._reactorRoomToken===token)this._reactorRoomLoading=false;});}
         };
         Scene_Battle.prototype.isReady=function(){return !this._reactorRoomLoading&&ready.call(this);};
-        Scene_Battle.prototype.terminate=function(){P.resetSlow();P.cancelStates(this._spriteset);P.clearBattlerLayers(this._spriteset);this._reactorRoomToken=null;{const holder=this._spriteset?._reactorRoomSprite;if(holder?._rrPass){holder._rrPass.removeFromParent();holder._rrPass.destroy();holder._rrPass=null;holder._rrPassGeneration=-1;}}this._spriteset?._reactorRoom?.dispose();BattleManager._reactorSequence?.cancel();BattleManager._reactorSequence=null;return terminate.call(this);};
+        Scene_Battle.prototype.terminate=function(){P.resetSlow();P.cancelStates(this._spriteset,true);P.clearBattlerLayers(this._spriteset);this._reactorRoomToken=null;{const holder=this._spriteset?._reactorRoomSprite;if(holder?._rrPass){holder._rrPass.removeFromParent();holder._rrPass.destroy();holder._rrPass=null;holder._rrPassGeneration=-1;}}this._spriteset?._reactorRoom?.dispose();BattleManager._reactorSequence?.cancel();BattleManager._reactorSequence=null;return terminate.call(this);};
         const updateSprites=Spriteset_Battle.prototype.update;
         Spriteset_Battle.prototype.update=function(){updateSprites.call(this);P.updateStates(this);if(this._reactorRoom)P.updateRoom(this);else for(const update of this._rrSequenceVisualUpdates||[])update();};
         PluginManager.registerCommand('RPGReactor','BattleSequenceSkip',()=>{const player=BattleManager._reactorSequence;if(player){player.skip();while(player.adapter.pendingImpact)player.adapter.resolveNext();}});

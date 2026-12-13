@@ -2751,6 +2751,9 @@ Sprite_Animation.prototype.setup = function(
 
 Sprite_Animation.prototype.update = function() {
     Sprite.prototype.update.call(this);
+    // Released (Sprite_Animation.prototype.release): what is alive plays out; nothing starts again, not even a
+    // twin an HDR fallback would start over from its first frame.
+    if (this._reactorRelease && !this.updateRelease()) return;
     // The effect's own clock in frames: what this update's Effekseer step moved its handle by (battle slow
     // motion included), at the animation's speed. HDR sidecars key their bloom intensity to it.
     if (this._started) this._effectFrame += (globalThis.SceneManager?._effekseerStep ?? 1) * this._animation.speed / 100;
@@ -2785,6 +2788,49 @@ Sprite_Animation.prototype.update = function() {
             this.updateFlash();
         }
     }
+};
+
+/**
+ * End the animation by letting it play out instead of cutting it: its effect
+ * spawns nothing more (Effekseer's stopRoot, on its HDR companion too) and
+ * the particles already alive finish their lives; the sprite ends when none
+ * is left (checkEnd), so a loop built for it fades out as it would at its own
+ * end. A battler state's animation ends this way when the state goes or the
+ * battler falls. What is still alive `cap` frames later (an effect whose
+ * emitters do not hang off its root) fades its colour out over `fade` frames
+ * and stops: nothing drawn is cut. An animation that has not started yet, or
+ * a sheet animation, has nothing to play out and ends at once.
+ */
+Sprite_Animation.prototype.release = function(cap = 300, fade = 30) {
+    if (this._reactorRelease) return;
+    this._reactorRelease = { left: Math.max(0, cap), fade: Math.max(1, fade), faded: 0 };
+    if (!this._started || !this._effect) { this._playing = false; return; }
+    this.forEachEffectHandle(handle => { try { handle.stopRoot(); } catch (e) { /* a lost context: checkEnd ends it */ } });
+};
+
+Sprite_Animation.prototype.isReleased = function() {
+    return !!this._reactorRelease;
+};
+
+/** One update of a release; false once the sprite has ended. */
+Sprite_Animation.prototype.updateRelease = function() {
+    const release = this._reactorRelease;
+    if (!this._started || !(this._handle?.exists || this._companionHandle?.exists)) {
+        this._playing = false;
+        return false;
+    }
+    if (release.left > 0) {
+        release.left -= globalThis.SceneManager?._effekseerStep ?? 1;
+        return true;
+    }
+    release.faded++;
+    const alpha = Math.max(0, Math.round(255 * (1 - release.faded / release.fade)));
+    this.forEachEffectHandle(handle => handle.setAllColor?.(255, 255, 255, alpha));
+    if (release.faded >= release.fade) {
+        this._playing = false;
+        return false;
+    }
+    return true;
 };
 
 Sprite_Animation.prototype.canStart = function() {

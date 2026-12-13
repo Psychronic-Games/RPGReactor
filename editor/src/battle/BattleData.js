@@ -199,15 +199,19 @@
     };
     // States afflicting the battler (highest priority first) may carry their
     // own reaction sequence, which replaces the idle-type motions while present.
-    B.resolveState = (settings,sequences,kind,id,state,classId=0,actionBinding=null,stateIds=[]) => {
+    B.resolveState = (...args) => B.resolveStateBinding(...args)?.sequence || null;
+    // The same choice, with where it came from: the state whose record gave the sequence (`stateId`, 0 for a
+    // battler's, class's or action's own) and its number, so the battler's state animations can outlast a
+    // replay of the sequence (ReactorBattlePresentation's held animations).
+    B.resolveStateBinding = (settings,sequences,kind,id,state,classId=0,actionBinding=null,stateIds=[]) => {
         if(['idle','abnormal','sleep','dying','wait','ready'].includes(state))for(const stateId of stateIds){
             const binding=settings?.states?.[stateId]?.reaction;if(binding?.mode!=='sequence')continue;
-            const sequence=sequences?.[binding.sequenceId];if(sequence&&B.purpose(sequence)==='motion'&&!B.validateSequence(sequence).length)return sequence;
+            const sequence=sequences?.[binding.sequenceId];if(sequence&&B.purpose(sequence)==='motion'&&!B.validateSequence(sequence).length)return {sequence,stateId,sequenceId:binding.sequenceId};
         }
         for(const entry of [actionBinding,kind==='actors'?settings?.classes?.[classId]:null,settings?.[kind]?.[id]]){
             const binding=entry?.states?.[state];if(!binding||binding.mode==='inherit')continue;
             if(binding.mode==='existing')return null;
-            const sequence=sequences?.[binding.sequenceId];return sequence&&B.purpose(sequence)==='motion'&&!B.validateSequence(sequence).length?sequence:null;
+            const sequence=sequences?.[binding.sequenceId];return sequence&&B.purpose(sequence)==='motion'&&!B.validateSequence(sequence).length?{sequence,stateId:0,sequenceId:binding.sequenceId}:null;
         }
         return null;
     };
@@ -976,7 +980,9 @@
         }
         finish(cancelled = false) { if (!this.done) { this.done = true; this.adapter.cleanup?.(cancelled); } }
         skip() { this.waiting = null; this.skipping = true; this.update(this.duration + 1); }
-        cancel() { this.waiting?.cancel?.(); this.waiting = null; this.finish(true); }
+        // Media the adapter keeps (adapter.media) are its cleanup's to end: an action's are cut there, a battler state's
+        // animation is held or played out (ReactorBattlePresentation.adapter). Anything else waited on is cut here.
+        cancel() { const waiting = this.waiting; this.waiting = null; if (!this.adapter?.media?.includes?.(waiting)) waiting?.cancel?.(); this.finish(true); }
 
     };
     root.ReactorBattleData = B;

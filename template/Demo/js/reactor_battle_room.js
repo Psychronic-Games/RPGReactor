@@ -1653,6 +1653,8 @@
                     if(play.failed || play.pending && Date.now()-play.createdAt>15000){this.stopEffect(play);this.effectPlays.delete(play.id);continue;}
                     if(play.pending)continue;
                     if(play.transient&&!this.effectsPaused)this.advanceCue(play,this.effectsDelta??1);
+                    // A released play ends with its last particle, or its fade (releaseStep); it never starts over.
+                    if(play.release&&(!play.handle?.exists||(!this.effectsPaused&&this.releaseStep(play,this.effectsDelta??1)))){this.stopEffect(play);this.effectPlays.delete(play.id);continue;}
                     if(!play.handle?.exists) {
                         if(play.started&&!play.effect.loop){if(play.transient){if(this.cueOver(play)){this.stopEffect(play);this.effectPlays.delete(play.id);}else if(play.quad)play.quad.mesh.visible=false;}else if(play.quad)play.quad.mesh.visible=false;continue;}
                         play.handle=entry.context.play(play.native,0,0,0);play.started=true;
@@ -1713,7 +1715,23 @@
             if(!this.queueEffect(id,owner,{animation:animationId,anchor:{part:'',offset:[0,rise,0]},scale:transform.scale??1,rotate:[0,0,0],loop:false},true))return false;
             const play=this.effectPlays.get(id);play.offset={...transform};if(transform.span>0)play.span=transform.span;else play.cue=true;
             return {isPlaying:()=>!this.disposed&&this.effectPlays.has(id)&&!play.failed&&(!play.pending||Date.now()-play.createdAt<15000),
-                cancel:()=>{if(this.effectPlays.has(id)){this.stopEffect(play);this.effectPlays.delete(id);}}};
+                cancel:()=>{if(this.effectPlays.has(id)){this.stopEffect(play);this.effectPlays.delete(id);}},
+                // Ended by letting it play out, as Sprite_Animation.release: the effect spawns nothing more and ends with its
+                // last particle; `cap` frames on, what is left fades its colour out over `fade` frames. One not started yet is cut.
+                release:(cap=300,fade=30)=>{
+                    if(!this.effectPlays.has(id)||play.release)return;
+                    if(play.pending||!play.handle?.exists){this.stopEffect(play);this.effectPlays.delete(id);return;}
+                    play.release={left:Math.max(0,cap),fade:Math.max(1,fade),faded:0};
+                    try{this.effectContext?.context._makeContextCurrent();play.handle.stopRoot();}catch(error){/* a lost context: the play ends with it */}finally{root.Reactor3D.GpuEffects.restoreDefault();}
+                }};
+        }
+        /** One update of a released play (playAnimation's release); true once it is over. */
+        releaseStep(play,delta) {
+            const release=play.release;
+            if(release.left>0){release.left-=delta;return false;}
+            release.faded+=delta;
+            play.handle.setAllColor?.(255,255,255,Math.max(0,Math.round(255*(1-release.faded/release.fade))));
+            return release.faded>=release.fade;
         }
         /**
          * One frame of a battle animation's timings, as the battle screen plays them (Sprite_Animation): its sounds, and
