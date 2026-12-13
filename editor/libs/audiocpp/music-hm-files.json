@@ -1,0 +1,13 @@
+{
+ "repo": "audio-cpp/audio.cpp-gguf",
+ "revision": "d10b30545a7488e023baf7e34833c26a431734d7",
+ "family": "heartmula",
+ "files": [
+  {
+   "path": "heartmula-q8_0.gguf",
+   "size": 7659762592,
+   "sha256": "5c3e42171ec012ba7420e3841e2a36e68e36177863b5e76793393afecd10cfbd",
+   "source": "HeartMuLa-GGUF/heartmula-q8_0.gguf"
+  }
+ ]
+}

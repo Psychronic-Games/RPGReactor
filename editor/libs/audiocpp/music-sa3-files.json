@@ -1,0 +1,13 @@
+{
+ "repo": "audio-cpp/audio.cpp-gguf",
+ "revision": "d10b30545a7488e023baf7e34833c26a431734d7",
+ "family": "stable_audio",
+ "files": [
+  {
+   "path": "stable-audio-3-small-music-q8_0.gguf",
+   "source": "Stable-Audio-3-Small-Music-GGUF/stable-audio-3-small-music-q8_0.gguf",
+   "size": 1683576608,
+   "sha256": "a6d9176e11b857409b28cf5a69f4fefd8f3e61907b3b10d867f1f4c0a7eb9418"
+  }
+ ]
+}

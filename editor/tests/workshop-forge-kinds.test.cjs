@@ -29,7 +29,8 @@ test('each generator is a Workshop kind with its own Type tag, Forge tool and de
         animation: ['Animation', 'animation-generator', 'animationGenerator', ['forge', 'animation_generator', 'designs']],
         effekseer: ['Effect', 'effekseer-generator', 'effekseerGenerator', ['forge', 'effekseer_generator', 'designs']],
         sound: ['Sound', 'sound-effect-generator', 'soundEffectGenerator', ['forge', 'sound_effect_generator', 'designs']],
-        voice: ['Voice', 'voiceover-studio', 'voiceoverStudio', ['forge', 'voiceover_studio', 'designs']]
+        voice: ['Voice', 'voiceover-studio', 'voiceoverStudio', ['forge', 'voiceover_studio', 'designs']],
+        music: ['Music', 'music-generator', 'musicGenerator', ['forge', 'music_generator', 'designs']]
     };
     for (const [kind, [tag, tool, getter, folder]] of Object.entries(expect)) {
         const k = Items.KINDS[kind];
@@ -40,7 +41,7 @@ test('each generator is a Workshop kind with its own Type tag, Forge tool and de
         assert.deepEqual(k.folder, folder);
     }
     // The tags are the ones set up in Steamworks › Workshop › Tags (Type).
-    assert.deepEqual(Object.values(Items.KINDS).map(k => k.tag).sort(), ['Animation', 'Character', 'Effect', 'Prop', 'Sound', 'Voice']);
+    assert.deepEqual(Object.values(Items.KINDS).map(k => k.tag).sort(), ['Animation', 'Character', 'Effect', 'Music', 'Prop', 'Sound', 'Voice']);
 });
 
 test('designs of every generator are listed for sharing', t => {
@@ -131,4 +132,26 @@ test('an effect carries its custom textures from effects/Texture the same way', 
     assert.equal(fs.readFileSync(path.join(other, 'effects', 'Texture', 'glow.png'), 'utf8'), 'their glow');
     assert.equal(Items.textureName('clip.webm', 'effekseer'), '', 'an effect takes pictures only');
     assert.equal(Items.textureName('my glow.png', 'effekseer'), '', 'nor a name its generator would refuse');
+});
+
+test('a piece of music carries its take (a FLAC over 8 MB too); added twice, the second copy gets its own file', t => {
+    const author = tempDir(t), stageRoot = tempDir(t), other = tempDir(t);
+    const audio = path.join(author, 'forge', 'music_generator', 'audio');
+    fs.mkdirSync(audio, { recursive: true });
+    fs.writeFileSync(path.join(audio, 'take-abc123.flac'), Buffer.alloc(9 * 1024 * 1024, 7));
+    writeDesign(author, 'music', 'Boss Theme', { model: 'yue2', prompt: 'boss battle', audio: 'take-abc123.flac' });
+    const design = Items.listDesigns(author).find(d => d.kind === 'music');
+    const staged = Items.stage(stageRoot, author, design);
+    assert.equal(fs.statSync(path.join(staged.contentPath, 'textures', 'take-abc123.flac')).size, 9 * 1024 * 1024);
+    const item = Items.readItem(staged.contentPath);
+    assert.equal(item.textures.length, 1);
+    Items.importItem(other, item);
+    const otherAudio = path.join(other, 'forge', 'music_generator', 'audio');
+    fs.writeFileSync(path.join(otherAudio, 'take-abc123.flac'), 'a different take');
+    const second = Items.importItem(other, Items.readItem(staged.contentPath));
+    const record = JSON.parse(fs.readFileSync(path.join(Items.designsDir(other, 'music'), Items.IMPORT_GROUP, second.name + '.json'), 'utf8'));
+    assert.equal(record.recipe.audio, 'take-abc123-2.flac');
+    assert.equal(fs.statSync(path.join(otherAudio, 'take-abc123-2.flac')).size, 9 * 1024 * 1024);
+    assert.equal(Items.textureName('../x.flac', 'music'), '');
+    assert.equal(Items.textureName('take-abc.mp3', 'music'), '');
 });

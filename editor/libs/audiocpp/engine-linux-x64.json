@@ -1,0 +1,14 @@
+{
+ "engine": "audio.cpp",
+ "version": "main",
+ "commit": "b3195ac",
+ "build": "Vulkan, families ace_step, stable_audio, omnivoice, yue2, heartmula, magenta_realtime_2, magenta_realtime_3, ace_music, minimax_music3; stripped",
+ "files": [
+  {
+   "path": "audiocpp_server",
+   "size": 80010088,
+   "sha256": "096b3038c9586541557fb47aa941767759944fc8a83561e93b2cfd4b5df2b575",
+   "executable": true
+  }
+ ]
+}

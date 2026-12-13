@@ -1,16 +1,22 @@
 /**
  * AudioExport - a rendered AudioBuffer as a file in one of the formats the
- * game plays: WAV (16-bit PCM, lossless), MP3 (through lamejs, a bitrate
- * from the quality setting), or OGG (Opus through the browser's own
- * AudioEncoder, packed into an Ogg container here, a bitrate from the
- * quality setting). The Ogg writer is pure so it can be tested without a
+ * game plays: WAV (16-bit PCM, lossless), FLAC (16-bit, lossless and about
+ * half the size, written here), MP3 (through lamejs, a bitrate from the
+ * quality setting), or OGG (Opus through the browser's own AudioEncoder,
+ * packed into an Ogg container here, a bitrate from the quality setting).
+ * The Ogg and FLAC writers are pure so they can be tested without a
  * browser; the Opus encoding needs WebCodecs, which NW.js has.
+ *
+ * A loop ({ start, length } in samples of the buffer) is written where the
+ * game reads one: LOOPSTART/LOOPLENGTH comments in FLAC and OGG, a sampler
+ * chunk in WAV. MP3 carries none.
  */
 (function(root) {
     'use strict';
 
     const FORMATS = [
         { id: 'wav', label: 'WAV (lossless)', extension: '.wav', mimeType: 'audio/wav', lossy: false },
+        { id: 'flac', label: 'FLAC (lossless, smaller)', extension: '.flac', mimeType: 'audio/flac', lossy: false },
         // Named for what is in the file: Opus sound in an Ogg file, not Vorbis.
         { id: 'ogg', label: 'OGG (Opus)', extension: '.ogg', mimeType: 'audio/ogg', lossy: true },
         { id: 'mp3', label: 'MP3', extension: '.mp3', mimeType: 'audio/mpeg', lossy: true }
@@ -34,16 +40,25 @@
     function toInt16(samples) {
         const out = new Int16Array(samples.length);
         for (let i = 0; i < samples.length; i++) {
+            // The browser's decoder reads 16-bit n as n / 32768 below zero and n / 32767 above (measured on a FLAC the
+            // editor made): the same scales, rounded, write it out as n again, so a kept track exported again is the
+            // same file, sample for sample (cut off, not rounded, about one sample in a hundred came out a step lower).
             const v = Math.max(-1, Math.min(1, samples[i]));
-            out[i] = v < 0 ? v * 0x8000 : v * 0x7FFF;
+            out[i] = Math.round(v < 0 ? v * 0x8000 : v * 0x7FFF);
         }
         return out;
     }
 
-    /** 16-bit PCM WAV of every channel the buffer has (one or two). */
-    function encodeWav(buffer) {
+    /** The loop comments the game reads (RPG Maker's pair), or none. */
+    function loopComments(loop) {
+        return loop && loop.length > 0 ? [`LOOPSTART=${Math.round(loop.start)}`, `LOOPLENGTH=${Math.round(loop.length)}`] : [];
+    }
+
+    /** 16-bit PCM WAV of every channel the buffer has (one or two); a loop as a sampler (smpl) chunk. */
+    function encodeWav(buffer, loop) {
         const channels = channelData(buffer), numChannels = channels.length, sampleRate = buffer.sampleRate, numSamples = buffer.length;
-        const blockAlign = numChannels * 2, dataSize = numSamples * blockAlign, totalSize = 44 + dataSize;
+        const smpl = loop && loop.length > 0 ? 8 + 60 : 0;
+        const blockAlign = numChannels * 2, dataSize = numSamples * blockAlign, totalSize = 44 + dataSize + smpl;
         const ab = new ArrayBuffer(totalSize), view = new DataView(ab);
         let offset = 0;
         const writeStr = s => { for (let i = 0; i < s.length; i++) view.setUint8(offset++, s.charCodeAt(i)); };
@@ -59,7 +74,234 @@
         writeStr('data'); view.setUint32(offset, dataSize, true); offset += 4;
         const ints = channels.map(toInt16);
         for (let i = 0; i < numSamples; i++) for (let c = 0; c < numChannels; c++) { view.setInt16(offset, ints[c][i], true); offset += 2; }
+        if (smpl) {
+            // The game reads the loop's first sample and (start + length) at bytes 44 and 48 of the chunk.
+            writeStr('smpl'); view.setUint32(offset, 60, true); offset += 4;
+            const at = offset;
+            view.setUint32(at + 12, Math.round(1e9 / sampleRate), true); // sample period, ns
+            view.setUint32(at + 16, 60, true);                            // MIDI unity note
+            view.setUint32(at + 28, 1, true);                             // one loop
+            view.setUint32(at + 44, Math.round(loop.start), true);
+            view.setUint32(at + 48, Math.round(loop.start + loop.length), true);
+            offset += 60;
+        }
         return ab;
+    }
+
+    // ---- FLAC -------------------------------------------------------------------------------------------
+    // A plain encoder: 4096-sample blocks, the best of the fixed predictors (orders 0..4) per channel, the
+    // cheapest of left/right, left/side, right/side and mid/side per block, partitioned Rice residuals. It
+    // makes files close to `flac -5` (within a few per cent) without a library.
+
+    const FLAC_BLOCK = 4096;
+
+    class BitWriter {
+        constructor(size) { this.bytes = new Uint8Array(size || 65536); this.pos = 0; this.acc = 0; this.n = 0; }
+        _room(extra) {
+            if (this.pos + extra < this.bytes.length) return;
+            const grown = new Uint8Array(Math.max(this.bytes.length * 2, this.pos + extra + 1024)); grown.set(this.bytes); this.bytes = grown;
+        }
+        /** Up to 24 bits at once; more are split. */
+        write(value, bits) {
+            if (bits > 24) { this.write(Math.floor(value / 0x1000000) & ((1 << (bits - 24)) - 1), bits - 24); this.write(value & 0xFFFFFF, 24); return; }
+            if (!bits) return;
+            this._room(4);
+            this.acc = ((this.acc << bits) | (value & ((1 << bits) - 1))) >>> 0; this.n += bits;
+            while (this.n >= 8) { this.n -= 8; this.bytes[this.pos++] = (this.acc >>> this.n) & 0xFF; }
+            this.acc &= (1 << this.n) - 1;
+        }
+        signed(value, bits) { this.write(value < 0 ? value + 2 ** bits : value, bits); }
+        /** `q` zero bits and a one. */
+        unary(q) {
+            while (q >= 16) { this.write(0, 16); q -= 16; }
+            this.write(1, q + 1);
+        }
+        align() { if (this.n) this.write(0, 8 - this.n); }
+    }
+
+    const CRC8 = new Uint8Array(256), CRC16 = new Uint16Array(256);
+    for (let i = 0; i < 256; i++) {
+        let c8 = i; for (let b = 0; b < 8; b++) c8 = (c8 & 0x80 ? (c8 << 1) ^ 0x07 : c8 << 1) & 0xFF; CRC8[i] = c8;
+        let c16 = i << 8; for (let b = 0; b < 8; b++) c16 = (c16 & 0x8000 ? (c16 << 1) ^ 0x8005 : c16 << 1) & 0xFFFF; CRC16[i] = c16;
+    }
+    const crc8 = (bytes, from, to) => { let c = 0; for (let i = from; i < to; i++) c = CRC8[c ^ bytes[i]]; return c; };
+    const crc16 = (bytes, from, to) => { let c = 0; for (let i = from; i < to; i++) c = ((c << 8) & 0xFFFF) ^ CRC16[(c >> 8) ^ bytes[i]]; return c; };
+
+    /** Residuals of fixed predictor `order` over x[0..n), the first `order` samples left out. */
+    function fixedResidual(x, n, order, out) {
+        for (let i = order; i < n; i++) {
+            let p;
+            if (order === 0) p = 0;
+            else if (order === 1) p = x[i - 1];
+            else if (order === 2) p = 2 * x[i - 1] - x[i - 2];
+            else if (order === 3) p = 3 * x[i - 1] - 3 * x[i - 2] + x[i - 3];
+            else p = 4 * x[i - 1] - 6 * x[i - 2] + 4 * x[i - 3] - x[i - 4];
+            out[i - order] = x[i] - p;
+        }
+        return n - order;
+    }
+    /** The best Rice parameter for zig-zagged residuals summing to `sum` over `count`, and its bits. */
+    function riceCost(sum, count) {
+        if (!count) return { k: 0, bits: 0 };
+        let best = null;
+        const guess = Math.max(0, Math.min(14, Math.floor(Math.log2(Math.max(1, sum / count)))));
+        for (let k = Math.max(0, guess - 1); k <= Math.min(14, guess + 1); k++) {
+            const bits = count * (k + 1) + Math.floor(sum / 2 ** k); // close enough to pick by
+            if (!best || bits < best.bits) best = { k, bits };
+        }
+        return best;
+    }
+    /** The cheapest partitioning of a residual: { order, ks, bits }. */
+    function planResidual(res, count, predictorOrder, blockSize) {
+        const zig = new Float64Array(count);
+        for (let i = 0; i < count; i++) zig[i] = res[i] >= 0 ? 2 * res[i] : -2 * res[i] - 1;
+        let best = null;
+        for (let order = 0; order <= 6; order++) {
+            const parts = 1 << order;
+            if (blockSize % parts || (blockSize >> order) <= predictorOrder) break;
+            const ks = [], per = blockSize >> order; let bits = 2 + 4, at = 0;
+            for (let p = 0; p < parts; p++) {
+                const n = p === 0 ? per - predictorOrder : per;
+                let sum = 0; for (let i = 0; i < n; i++) sum += zig[at + i];
+                const r = riceCost(sum, n); ks.push(r.k); bits += 4 + r.bits; at += n;
+            }
+            if (!best || bits < best.bits) best = { order, ks, bits };
+        }
+        return { ...best, zig };
+    }
+    /** The cheapest subframe for one channel: { order, plan, bits }. */
+    function planSubframe(x, n, bps) {
+        let constant = true; for (let i = 1; i < n && constant; i++) constant = x[i] === x[0];
+        if (constant) return { constant: true, bits: 8 + bps };
+        const res = new Int32Array(n);
+        let best = null;
+        for (let order = 0; order <= Math.min(4, n - 1); order++) {
+            const count = fixedResidual(x, n, order, res);
+            const plan = planResidual(res, count, order, n);
+            const bits = 8 + order * bps + plan.bits;
+            if (!best || bits < best.bits) best = { order, plan, bits, verbatim: false };
+        }
+        const verbatimBits = 8 + n * bps;
+        return best.bits < verbatimBits ? best : { verbatim: true, bits: verbatimBits };
+    }
+    function writeSubframe(w, x, n, bps, plan) {
+        w.write(0, 1);
+        if (plan.constant) { w.write(0, 6); w.write(0, 1); w.signed(x[0], bps); return; }
+        if (plan.verbatim) { w.write(1, 6); w.write(0, 1); for (let i = 0; i < n; i++) w.signed(x[i], bps); return; }
+        w.write(8 | plan.order, 6); w.write(0, 1);
+        for (let i = 0; i < plan.order; i++) w.signed(x[i], bps);
+        const { order, ks, zig } = plan.plan, per = n >> order;
+        w.write(0, 2); w.write(order, 4);
+        let at = 0;
+        for (let p = 0; p < ks.length; p++) {
+            const k = ks[p], count = p === 0 ? per - plan.order : per, scale = 2 ** k;
+            w.write(k, 4);
+            for (let i = 0; i < count; i++) {
+                const u = zig[at + i], q = Math.floor(u / scale);
+                w.unary(q); if (k) w.write(u - q * scale, k);
+            }
+            at += count;
+        }
+    }
+    /** The frame number as FLAC's UTF-8-like code. */
+    function writeUtf8(w, v) {
+        if (v < 0x80) { w.write(v, 8); return; }
+        const bytes = []; let first = 0x80, room = 0x3F;
+        while (v > room) { bytes.unshift(0x80 | (v & 0x3F)); v = Math.floor(v / 64); first = (first >> 1) | 0x80; room >>= 1; }
+        w.write(first | v, 8); for (const b of bytes) w.write(b, 8);
+    }
+
+    /**
+     * Album art as a FLAC PICTURE block's body (front cover), the form FLAC stores and Ogg carries base64-encoded in a
+     * METADATA_BLOCK_PICTURE comment. `cover`: { bytes: Uint8Array (JPEG or PNG), mime, width, height }.
+     */
+    function pictureBlock(cover) {
+        const enc = new TextEncoder(), mime = enc.encode(cover.mime || 'image/jpeg'), data = cover.bytes;
+        const out = new Uint8Array(32 + mime.length + data.length), view = new DataView(out.buffer);
+        let at = 0;
+        const u32 = v => { view.setUint32(at, v >>> 0, false); at += 4; };
+        u32(3); u32(mime.length); out.set(mime, at); at += mime.length;
+        u32(0); u32(cover.width || 0); u32(cover.height || 0); u32(24); u32(0);
+        u32(data.length); out.set(data, at);
+        return out;
+    }
+    function base64(bytes) {
+        if (typeof Buffer !== 'undefined') return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64');
+        let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+        return btoa(s);
+    }
+    /** The comments of an Ogg file: the loop, and the cover when there is one. */
+    function oggComments(loop, cover) {
+        const list = loopComments(loop);
+        if (cover && cover.bytes && cover.bytes.length) list.push('METADATA_BLOCK_PICTURE=' + base64(pictureBlock(cover)));
+        return list;
+    }
+    /** An ID3v2.3 tag holding the cover (APIC, front cover), put before an MP3's frames. */
+    function id3Cover(cover) {
+        const enc = new TextEncoder(), mime = enc.encode(cover.mime || 'image/jpeg'), data = cover.bytes;
+        const body = 1 + mime.length + 1 + 1 + 1 + data.length;
+        const tag = new Uint8Array(10 + 10 + body), view = new DataView(tag.buffer);
+        tag.set([0x49, 0x44, 0x33, 3, 0, 0], 0);
+        const size = 10 + body; tag[6] = (size >>> 21) & 0x7f; tag[7] = (size >>> 14) & 0x7f; tag[8] = (size >>> 7) & 0x7f; tag[9] = size & 0x7f;
+        tag.set([0x41, 0x50, 0x49, 0x43], 10); view.setUint32(14, body, false);
+        let at = 20;
+        tag[at++] = 0; tag.set(mime, at); at += mime.length; tag[at++] = 0; tag[at++] = 3; tag[at++] = 0;
+        tag.set(data, at);
+        return tag;
+    }
+
+    /** 16-bit FLAC of every channel the buffer has (one or two), with the loop as comments and the cover when given. */
+    function encodeFlac(buffer, loop, cover) {
+        const channels = channelData(buffer).map(toInt16), numChannels = channels.length, total = buffer.length, rate = buffer.sampleRate;
+        const w = new BitWriter(Math.max(65536, total * numChannels));
+        w.write(0x664C6143, 32); // fLaC
+        // STREAMINFO
+        w.write(0, 1); w.write(0, 7); w.write(34, 24);
+        w.write(FLAC_BLOCK, 16); w.write(FLAC_BLOCK, 16); w.write(0, 24); w.write(0, 24);
+        w.write(rate, 20); w.write(numChannels - 1, 3); w.write(15, 5);
+        w.write(Math.floor(total / 2 ** 32), 4); w.write(total >>> 0, 32);
+        for (let i = 0; i < 4; i++) w.write(0, 32); // no MD5 (allowed: "unknown")
+        // VORBIS_COMMENT, the last metadata block
+        const enc = new TextEncoder(), vendor = enc.encode('RPG Reactor'), comments = loopComments(loop).map(c => enc.encode(c));
+        const size = 4 + vendor.length + 4 + comments.reduce((s, c) => s + 4 + c.length, 0);
+        const picture = cover && cover.bytes && cover.bytes.length ? pictureBlock(cover) : null;
+        w.write(picture ? 0 : 1, 1); w.write(4, 7); w.write(size, 24);
+        const le32 = v => { w.write(v & 0xFF, 8); w.write((v >>> 8) & 0xFF, 8); w.write((v >>> 16) & 0xFF, 8); w.write((v >>> 24) & 0xFF, 8); };
+        le32(vendor.length); for (const b of vendor) w.write(b, 8);
+        le32(comments.length); for (const c of comments) { le32(c.length); for (const b of c) w.write(b, 8); }
+        if (picture) { w.write(1, 1); w.write(6, 7); w.write(picture.length, 24); for (const b of picture) w.write(b, 8); }
+        // Frames
+        const L = new Int32Array(FLAC_BLOCK), Rr = new Int32Array(FLAC_BLOCK), M = new Int32Array(FLAC_BLOCK), S = new Int32Array(FLAC_BLOCK);
+        for (let frame = 0, at = 0; at < total; frame++, at += FLAC_BLOCK) {
+            const n = Math.min(FLAC_BLOCK, total - at);
+            const start = w.pos;
+            let assignment, subs;
+            if (numChannels === 1) {
+                for (let i = 0; i < n; i++) L[i] = channels[0][at + i];
+                assignment = 0; subs = [[L, 16, planSubframe(L, n, 16)]];
+            } else {
+                for (let i = 0; i < n; i++) { const l = channels[0][at + i], r = channels[1][at + i]; L[i] = l; Rr[i] = r; M[i] = (l + r) >> 1; S[i] = l - r; }
+                const pl = planSubframe(L, n, 16), pr = planSubframe(Rr, n, 16), pm = planSubframe(M, n, 16), ps = planSubframe(S, n, 17);
+                const options = [
+                    [1, pl.bits + pr.bits, [[L, 16, pl], [Rr, 16, pr]]],
+                    [8, pl.bits + ps.bits, [[L, 16, pl], [S, 17, ps]]],
+                    [9, ps.bits + pr.bits, [[S, 17, ps], [Rr, 16, pr]]],
+                    [10, pm.bits + ps.bits, [[M, 16, pm], [S, 17, ps]]]
+                ].sort((a, b) => a[1] - b[1]);
+                assignment = options[0][0]; subs = options[0][2];
+            }
+            w.write(0x3FFE, 14); w.write(0, 1); w.write(0, 1);  // sync, reserved, fixed block size
+            w.write(7, 4); w.write(0, 4);                       // block size: 16 bits at the end; rate from STREAMINFO
+            w.write(assignment, 4); w.write(4, 3); w.write(0, 1); // 16-bit samples
+            writeUtf8(w, frame);
+            w.write(n - 1, 16);
+            w.write(crc8(w.bytes, start, w.pos), 8);
+            for (const [x, bps, plan] of subs) writeSubframe(w, x, n, bps, plan);
+            w.align();
+            w.write(crc16(w.bytes, start, w.pos), 16);
+        }
+        w.align();
+        return w.bytes.buffer.slice(0, w.pos);
     }
 
     /**
@@ -172,13 +414,15 @@
         return head;
     }
 
-    function opusTags(vendor) {
-        const text = new TextEncoder().encode(vendor || 'RPG Reactor');
-        const tags = new Uint8Array(8 + 4 + text.length + 4), view = new DataView(tags.buffer);
+    function opusTags(vendor, comments = []) {
+        const enc = new TextEncoder(), text = enc.encode(vendor || 'RPG Reactor'), list = comments.map(c => enc.encode(c));
+        const tags = new Uint8Array(8 + 4 + text.length + 4 + list.reduce((s, c) => s + 4 + c.length, 0)), view = new DataView(tags.buffer);
         tags.set([0x4f, 0x70, 0x75, 0x73, 0x54, 0x61, 0x67, 0x73], 0);
         view.setUint32(8, text.length, true);
         tags.set(text, 12);
-        view.setUint32(12 + text.length, 0, true);
+        let at = 12 + text.length;
+        view.setUint32(at, list.length, true); at += 4;
+        for (const c of list) { view.setUint32(at, c.length, true); tags.set(c, at + 4); at += 4 + c.length; }
         return tags;
     }
 
@@ -190,11 +434,20 @@
      * granule positions start from 0 and the EOS page is trimmed to
      * `preSkip + totalSamples` so encoder flush padding is discarded.
      */
-    function oggOpusFile(packets, { head, preSkip = 312, channels = 1, inputSampleRate = 48000, serial = 0x52524f50, perPage = 50, totalSamples } = {}) {
+    function oggOpusFile(packets, { head, preSkip = 312, channels = 1, inputSampleRate = 48000, serial = 0x52524f50, perPage = 50, totalSamples, comments = [] } = {}) {
         const pages = [];
         let sequence = 0;
         pages.push(oggPage([head || opusHead(channels, preSkip, inputSampleRate)], { serial, sequence: sequence++, granule: 0, flags: 2 }));
-        pages.push(oggPage([opusTags()], { serial, sequence: sequence++, granule: 0 }));
+        // The tags packet: a cover makes it larger than one page holds (255 segments of 255 bytes), so it runs on over
+        // continued pages; only the page where it ends has a granule (0), the others -1 (RFC 3533).
+        const tags = opusTags(undefined, comments);
+        for (let start = 0, first = true; ; first = false) {
+            const lacing = [], from = start;
+            while (lacing.length < 255) { const n = Math.min(255, tags.length - start); lacing.push(n); start += n; if (n < 255) break; }
+            const ends = lacing[lacing.length - 1] < 255;
+            pages.push(oggRawPage(lacing, [tags.subarray(from, start)], { serial, sequence: sequence++, granule: ends ? 0 : -1, flags: first ? 0 : 1 }));
+            if (ends) break;
+        }
         const hasTotal = typeof totalSamples === 'number' && Number.isFinite(totalSamples) && totalSamples >= 0;
         const targetEnd = hasTotal ? BigInt(preSkip) + BigInt(Math.round(totalSamples)) : null;
         let granule = hasTotal ? 0n : BigInt(preSkip);
@@ -266,7 +519,7 @@
     }
 
     /** Ogg Opus through WebCodecs. Rejects when the browser has no Opus encoder. */
-    async function encodeOggOpus(buffer, kbps) {
+    async function encodeOggOpus(buffer, kbps, loop, cover) {
         if (typeof AudioEncoder === 'undefined' || typeof AudioData === 'undefined') throw new Error('This build cannot encode Opus; save as WAV or MP3.');
         const source = await resampleTo48k(buffer);
         const channels = Math.max(1, Math.min(2, source.numberOfChannels || 1)), sampleRate = source.sampleRate;
@@ -302,17 +555,56 @@
         if (head && head.length >= 12 && String.fromCharCode(...head.subarray(0, 8)) === 'OpusHead') preSkip = new DataView(head.buffer, head.byteOffset, head.byteLength).getUint16(10, true);
         else head = null;
         const totalSamples = Math.round(source.length * 48000 / sampleRate);
-        return oggOpusFile(packets, { head, preSkip, channels, inputSampleRate: buffer.sampleRate, totalSamples });
+        // The game reads an Opus file's loop counts at the rate OpusHead records: the buffer's own.
+        return oggOpusFile(packets, { head, preSkip, channels, inputSampleRate: buffer.sampleRate, totalSamples, comments: oggComments(loop, cover) });
     }
 
-    /** The file bytes for a format, as an ArrayBuffer. `lame` is the lamejs module when MP3 is wanted. */
-    async function encode(buffer, format, quality, lame) {
-        if (format === 'mp3') return encodeMp3(buffer, bitrateFor('mp3', quality), lame);
-        if (format === 'ogg') return encodeOggOpus(buffer, bitrateFor('ogg', quality));
-        return encodeWav(buffer);
+    /**
+     * The file bytes for a format, as an ArrayBuffer. `lame` is the lamejs module when MP3 is wanted; `loop`
+     * ({ start, length } in samples) is written into the formats that carry one.
+     */
+    async function encode(buffer, format, quality, lame, loop, cover) {
+        cover = cover && cover.bytes && cover.bytes.length ? cover : null;
+        if (format === 'mp3') {
+            const frames = encodeMp3(buffer, bitrateFor('mp3', quality), lame);
+            if (!cover) return frames;
+            const tag = id3Cover(cover), out = new Uint8Array(tag.length + frames.byteLength);
+            out.set(tag, 0); out.set(new Uint8Array(frames), tag.length);
+            return out.buffer;
+        }
+        if (format === 'ogg') return encodeOggOpus(buffer, bitrateFor('ogg', quality), loop, cover);
+        if (format === 'flac' || format === 'wav') return encodeOffThread(buffer, format, loop, cover);
+        return encodeWav(buffer, loop);
     }
 
-    const api = { FORMATS, bitrateFor, loadLame, encodeWav, encodeMp3, encodeOggOpus, encode, oggCrc, oggPage, oggOpusFile, opusHead, opusTags };
+    /**
+     * WAV or FLAC made on a worker thread, so a long track does not hold up the editor (FLAC: about 25 ms per second
+     * of stereo music, 6 s for a 4-minute take). Resolves to an ArrayBuffer.
+     */
+    function encodeOffThread(buffer, format, loop, cover) {
+        if (typeof Worker === 'undefined' || !scriptUrl) return Promise.resolve(format === 'flac' ? encodeFlac(buffer, loop, cover) : encodeWav(buffer, loop));
+        const channels = channelData(buffer).map(c => c.slice());
+        return new Promise((resolve, reject) => {
+            const worker = new Worker(scriptUrl);
+            worker.onmessage = e => { worker.terminate(); if (e.data && e.data.error) reject(new Error(e.data.error)); else resolve(e.data.bytes); };
+            worker.onerror = e => { worker.terminate(); reject(new Error(e.message || 'the encoder stopped')); };
+            worker.postMessage({ format, loop, cover: format === 'flac' && cover ? cover : null, rate: buffer.sampleRate, length: buffer.length, channels }, channels.map(c => c.buffer));
+        });
+    }
+    const scriptUrl = typeof document !== 'undefined' && document.currentScript ? document.currentScript.src : null;
+    // Run as that worker: encode what is sent and send the bytes back.
+    if (typeof WorkerGlobalScope !== 'undefined' && typeof self !== 'undefined' && self instanceof WorkerGlobalScope) {
+        self.onmessage = e => {
+            try {
+                const { format, loop, cover, rate, length, channels } = e.data;
+                const buffer = { sampleRate: rate, length, numberOfChannels: channels.length, getChannelData: c => channels[c] };
+                const bytes = format === 'flac' ? encodeFlac(buffer, loop, cover) : encodeWav(buffer, loop);
+                self.postMessage({ bytes }, [bytes]);
+            } catch (error) { self.postMessage({ error: String(error && error.message || error) }); }
+        };
+    }
+
+    const api = { FORMATS, bitrateFor, loadLame, encodeWav, encodeFlac, encodeOffThread, encodeMp3, encodeOggOpus, encode, oggCrc, oggPage, oggOpusFile, opusHead, opusTags, pictureBlock, id3Cover };
     root.RRAudioExport = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

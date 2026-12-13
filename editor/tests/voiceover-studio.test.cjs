@@ -62,10 +62,14 @@ test('settings and recipes from anywhere are cleaned; presets are valid settings
     for (const p of D.PRESETS) assert.deepEqual(D.clean(p.settings), D.clean(D.clean(p.settings)), p.id);
     assert.equal(new Set(D.PRESETS.map(p => p.id)).size, D.PRESETS.length);
     const src = read('src/forge/VoiceoverStudio/VoiceoverStudio.js');
-    const clean = new Function('RRVoiceDSP', src.match(/const VO_SPEAKERS = [\s\S]*?\n\];/)[0] + '\nconst VO_SPEAKER_IDS = new Set(VO_SPEAKERS.flatMap(g => g.voices.map(v => v[0])));\n'
+    const clean = new Function('RRVoiceDSP', src.match(/const VO_SPEAKERS = [\s\S]*?\n\];/)[0] + '\n' + src.match(/const VO_LANGUAGES = [^\n]*\n/)[0] + 'const VO_SPEAKER_IDS = new Set(VO_SPEAKERS.flatMap(g => g.voices.map(v => v[0])));\n'
+        + src.match(/const VO_OMNI = \{[\s\S]*?\n\};/)[0] + '\n' + src.match(/const VO_OMNI_CHARACTERS = \[[\s\S]*?\n\];/)[0] + '\n' + src.match(/function voCleanOmni[\s\S]*?\n\}\n/)[0]
         + src.match(/function voCleanRecipe\(raw\) \{[\s\S]*?\n\}/)[0] + '\nreturn voCleanRecipe;')(D);
     const r = clean({ settings: { pitch: -40 }, script: 7, speaker: 'nobody', speakerSpeed: 9 });
     assert.equal(r.settings.pitch, -24); assert.equal(r.script, ''); assert.equal(r.speaker, 'am_michael'); assert.equal(r.speakerSpeed, 2);
+    assert.equal(r.language, '');
+    assert.equal(clean({ language: 'j' }).language, 'j');
+    assert.equal(clean({ language: 'toString' }).language, '');
 });
 
 test('trim and level', () => {
@@ -84,7 +88,7 @@ test('the tool is in the Forge and the Workshop, and its speech runs on a worker
     for (const file of ['src/forge/ForgeSaveAs.js', 'src/forge/VoiceoverStudio/VoiceDSP.js', 'src/forge/VoiceoverStudio/VoiceoverStudio.js']) assert.ok(index.includes(`<script src="${file}"></script>`), file);
     const worker = read('src/forge/VoiceoverStudio/SpeechWorker.js');
     assert.match(worker, /splitter\.push\(text\);\s*splitter\.close\(\);/);
-    assert.match(worker, /env\.wasmPaths = new URL\('\.\.\/\.\.\/\.\.\/libs\/kokoro\/', import\.meta\.url\)\.href/);
+    assert.match(worker, /const LIBS = new URL\('\.\.\/\.\.\/\.\.\/libs\/kokoro\/', import\.meta\.url\)\.href;[\s\S]*env\.wasmPaths = LIBS;/);
     for (const file of ['kokoro.web.js', 'ort-wasm-simd-threaded.jsep.mjs', 'ort-wasm-simd-threaded.jsep.wasm']) assert.ok(fs.existsSync(path.join(__dirname, '..', 'libs', 'kokoro', file)), file);
     const tool = read('src/forge/VoiceoverStudio/VoiceoverStudio.js');
     assert.match(tool, /builder: 'voice', version: VO_DESIGN_VERSION, recipe: this\.designRecipe\(\)/);

@@ -81,3 +81,10 @@ template/*/save/
 /docs/steam/trailer/
 /docs/steam/screenshots/replaced-*/
 /docs/steam/description-media/
+
+# Voiceover Studio speech model (115 MB): fetched by editor/build-scripts/fetch-speech-model.cjs, shipped in the builds
+/editor/libs/kokoro/model/
+# Forge music models and the per-platform audio engine: fetched by the build or downloaded by the tool
+/editor/libs/music/
+/editor/libs/audiocpp/*/
+!/editor/libs/audiocpp/web/

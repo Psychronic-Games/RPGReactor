@@ -22,6 +22,8 @@ const webFileIndex = require('./web-file-index.cjs');
 const webPack = require('./web-pack.cjs');
 const unusedAssets = require('./unused-assets.cjs');
 const { copyWebForgeAssets } = require('./web-forge-assets.cjs');
+const { fetchForgeModels } = require('./fetch-forge-models.cjs');
+const ForgeModels = require('../src/forge/ForgeModels.js');
 const { phrase, isPhrase, render, pick } = require('./build-phrases.cjs');
 
 // ── Logging ──────────────────────────────────────────────────────────
@@ -86,10 +88,14 @@ const {
     nativeSigning = { mode: 'unsigned' },
     allowBundledRuntime = true,
     includeDemo = true,     // false: the desktop package leaves out the Demo (new projects start blank)
+    includeModels = null,   // the Forge model packs to ship (ids); null: all. One left out is downloaded by its tool on first use
     downloadNwOnLaunch = true, // Minimal only. false: no NW.js and no download; the user puts NW.js beside the editor
 } = workerData;
 // A package without the Demo says so in its file names.
 const demoSuffix = includeDemo ? '' : '-no-demo';
+const shippablePacks = ForgeModels.PACKS.filter(p => p.ship !== false);
+const shippedModels = Array.isArray(includeModels) ? shippablePacks.filter(p => includeModels.includes(p.id)) : shippablePacks;
+const leftOutModels = shippablePacks.filter(p => !shippedModels.includes(p)); // its tool downloads it on first use
 let nwVersion = requestedNwVersion;
 let nwVersionResolved = false;
 
@@ -1271,12 +1277,31 @@ function buildWeb(stageRoot, stagingDir) {
     logInfo(phrase('Staging editor files...'));
     progress(2, phrase('Staging editor files...'));
 
+    // The Forge's model packs are not in git: those this package ships are fetched into libs/ (and the others
+    // left out after the copy below; their tools download them on first use).
+    if (shippedModels.length) {
+        try {
+            const got = await fetchForgeModels(shippedModels.map(p => p.id), { log: () => {} });
+            if (got.files) logInfo(phrase('Forge models: {count} files downloaded ({mb} MB)', { count: got.files, mb: (got.bytes / 1048576).toFixed(1) }));
+        } catch (error) {
+            logWarn(phrase('Forge models not included ({error}). Their tools will download them on first use.', { error: error.message }));
+        }
+    }
+    for (const pack of leftOutModels) logInfo(phrase('Left out: {name}, downloaded by its tool on first use', { name: phrase(pack.name) }));
+
     // Copy whitelisted top-level directories
     for (const dir of INCLUDE_DIRS) {
         const src = path.join(appRoot, dir);
         if (fs.existsSync(src)) {
             copyDirRecursive(src, path.join(stageRoot, dir));
         }
+    }
+    for (const pack of leftOutModels) fs.rmSync(ForgeModels.shippedDir(pack, stageRoot), { recursive: true, force: true });
+    // Packs never shipped (the music models: gigabytes; per-platform engines): always downloaded by their tool.
+    for (const pack of ForgeModels.PACKS.filter(p => p.ship === false)) fs.rmSync(ForgeModels.shippedDir(pack, stageRoot), { recursive: true, force: true });
+    // Native engines built here for testing (libs/audiocpp/<platform>) go too; the browser engine (web/) ships.
+    for (const name of fs.existsSync(path.join(stageRoot, 'libs', 'audiocpp')) ? fs.readdirSync(path.join(stageRoot, 'libs', 'audiocpp')) : []) {
+        if (name !== 'web' && fs.statSync(path.join(stageRoot, 'libs', 'audiocpp', name)).isDirectory()) fs.rmSync(path.join(stageRoot, 'libs', 'audiocpp', name), { recursive: true, force: true });
     }
 
     // The repository-scoped authored Demo accompanies every editor package,

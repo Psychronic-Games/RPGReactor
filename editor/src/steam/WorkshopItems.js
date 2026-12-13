@@ -24,7 +24,8 @@
         animation: { tag: 'Animation', label: 'Animation', folder: ['forge', 'animation_generator', 'designs'], tool: 'animation-generator', menu: 'menu.animationGenerator', getter: 'animationGenerator' },
         effekseer: { tag: 'Effect', label: 'Effect', folder: ['forge', 'effekseer_generator', 'designs'], tool: 'effekseer-generator', menu: 'menu.effekseerGenerator', getter: 'effekseerGenerator' },
         sound: { tag: 'Sound', label: 'Sound', folder: ['forge', 'sound_effect_generator', 'designs'], tool: 'sound-effect-generator', menu: 'menu.soundEffectGenerator', getter: 'soundEffectGenerator' },
-        voice: { tag: 'Voice', label: 'Voice', folder: ['forge', 'voiceover_studio', 'designs'], tool: 'voiceover-studio', menu: 'menu.voiceoverStudio', getter: 'voiceoverStudio' }
+        voice: { tag: 'Voice', label: 'Voice', folder: ['forge', 'voiceover_studio', 'designs'], tool: 'voiceover-studio', menu: 'menu.voiceoverStudio', getter: 'voiceoverStudio' },
+        music: { tag: 'Music', label: 'Music', folder: ['forge', 'music_generator', 'designs'], tool: 'music-generator', menu: 'menu.musicGenerator', getter: 'musicGenerator' }
     };
     const IMPORT_GROUP = 'Workshop';
     const MAX_ITEM_JSON = 4 * 1024 * 1024;
@@ -71,6 +72,15 @@
                 }
                 return slots;
             }
+        },
+        // A Music Generator piece carries its take (forge/music_generator/audio/take-….flac): a few minutes of FLAC
+        // can pass 8 MB, so up to 64 MB.
+        music: {
+            folder: ['forge', 'music_generator', 'audio'], copyName: (stem, n, ext) => `${stem}-${n}${ext}`,
+            extensions: ['.flac', '.jpg'], maxSize: 64 * 1024 * 1024,
+            rule: /^take-[A-Za-z0-9-]{1,40}(?:-\d+)?\.(?:flac|jpg)$/,
+            // The take, and its album art when it has one.
+            slots(recipe) { return ['audio', 'cover'].filter(k => typeof recipe[k] === 'string' && recipe[k]).map(k => [recipe, k]); }
         }
     };
     /** A file name as a recipe may hold one: plain (the generators' own rule), no leading dot, of a carried kind. */
@@ -228,7 +238,7 @@
             const carried = [];
             for (const name of names.slice(0, MAX_TEXTURES)) {
                 const file = p.join(projectPath, ...spec.folder, name);
-                if (!io.existsSync(file) || !io.statSync(file).isFile() || io.statSync(file).size > MAX_TEXTURE) continue;
+                if (!io.existsSync(file) || !io.statSync(file).isFile() || io.statSync(file).size > (spec.maxSize || MAX_TEXTURE)) continue;
                 io.mkdirSync(p.join(content, 'textures'), { recursive: true });
                 io.copyFileSync(file, p.join(content, 'textures', name));
                 carried.push(name);
@@ -295,7 +305,7 @@
         if (CARRIED[item.kind] && Array.isArray(item.textures)) {
             for (const raw of item.textures.slice(0, MAX_TEXTURES)) {
                 const name = textureName(raw, item.kind);
-                const file = name && plainFile(path().join(folder, 'textures'), name, MAX_TEXTURE);
+                const file = name && plainFile(path().join(folder, 'textures'), name, CARRIED[item.kind].maxSize || MAX_TEXTURE);
                 if (file && !textures.some(t => t.name === name)) textures.push({ name, file });
             }
         }

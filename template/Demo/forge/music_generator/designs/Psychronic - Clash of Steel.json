@@ -1,0 +1,25 @@
+{
+  "builder": "music",
+  "version": 1,
+  "recipe": {
+    "model": "sa3m",
+    "prompt": "intense boss battle music, choir, pounding drums, dark brass, urgent strings, dramatic",
+    "lyrics": " [instrumental]",
+    "instrumental": true,
+    "vocals": "any",
+    "seconds": 60,
+    "bpm": 150,
+    "keyscale": "",
+    "seed": 1971702518,
+    "loopMode": "loop",
+    "tune": {},
+    "audio": "take-mxl4mqoq9ve-mxl8e582.flac",
+    "cover": "",
+    "coverSize": null,
+    "track": {
+      "loops": true,
+      "start": 0,
+      "end": 2677666
+    }
+  }
+}

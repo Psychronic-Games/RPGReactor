@@ -79,7 +79,7 @@ test('Deploy Editor: a cancelled build\'s late exit does not end the build start
         console, __dirname: '/app', process: { versions: { nw: '0.120.0' }, execPath: '/nw', cwd: () => '/app', env: {} },
         localStorage: { getItem: () => null, setItem() {} },
         require: name => name === 'worker_threads' ? { Worker } : name === 'fs' ? { existsSync: () => true } : require(name),
-        document: { getElementById: element, createElement: () => element('x' + Math.random()) },
+        document: { getElementById: element, createElement: () => element('x' + Math.random()), querySelectorAll: () => [] },
         window: {}
     };
     vm.createContext(context);

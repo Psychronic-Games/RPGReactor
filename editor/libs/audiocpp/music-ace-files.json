@@ -1,0 +1,13 @@
+{
+ "repo": "audio-cpp/audio.cpp-gguf",
+ "revision": "d10b30545a7488e023baf7e34833c26a431734d7",
+ "family": "ace_step",
+ "files": [
+  {
+   "path": "ace-step-1.5-turbo-q8_0.gguf",
+   "source": "ACE-Step1.5-GGUF/turbo/ace-step-1.5-turbo-q8_0.gguf",
+   "size": 6185468096,
+   "sha256": "1f0015f81c10a1182531e6207c7aeaa060b8cad3470a2f88daa3cb74ed636e63"
+  }
+ ]
+}

@@ -66,6 +66,7 @@ RPGReactor/
 - [3D Character Builder](docs/CHARACTER-BUILDER.md): shaping a character and saving it as a rigged model or sprite sheet.
 - [3D Prop Builder](docs/PROP-BUILDER.md): props, weapons, wearables, furniture and vehicles saved as models.
 - [Voiceover Studio](docs/VOICEOVER-STUDIO.md): spoken lines from text, a microphone or a file, made into any voice.
+- [Music Generator](docs/MUSIC-GENERATOR.md): game music from a description, made on your computer.
 - [Media surface guide](docs/MEDIA-SURFACES.md): image/video placement, transforms, proportions, and legacy command support.
 - [Custom user interfaces design](docs/DESIGN-USER-INTERFACES.md): the User Interfaces database section, its runtime, how it stays invisible to RPG Maker, twelve opt-in stock-scene replacements, the Battle HUD, and what stays stock.
 - [3D worlds design](docs/DESIGN-3D-WORLDS.md): the tileset-class and facing model behind HD-2D maps, with its phasing table marked to what shipped.

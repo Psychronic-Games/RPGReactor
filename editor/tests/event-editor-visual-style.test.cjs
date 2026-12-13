@@ -13,7 +13,7 @@ test('Event Editor uses themed note and command-banner treatments', () => {
     assert.match(source, /database-section-header event-commands-banner/);
     assert.match(source, /event\.commandsTotal/);
     assert.match(css, /\.event-commands-banner\s*\{[\s\S]*?var\(--color-bg-toolbar\)[\s\S]*?border-left: 3px solid var\(--color-accent\)[\s\S]*?var\(--color-border\)/);
-    assert.match(css, /textarea\.database-field-value::\-webkit-resizer/);
+    assert.match(css, /textarea(?:\.database-field-value)?::\-webkit-resizer/, 'every text box\'s resize corner is themed (since 2026-12-12), the Database\'s among them');
 });
 
 test('the Event Editor top is a band of fields over the page strip, styled from classes', () => {

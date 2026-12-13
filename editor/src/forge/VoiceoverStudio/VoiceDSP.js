@@ -11,6 +11,9 @@
  * Expression scales each moment's pitch about the take's average (0: one note, a robot; 2: twice as sung), and
  * Wobble adds vibrato. Then the colour: breath, grit, growl and metal, done here sample by sample; filters, echo,
  * room and chorus are the effect chain's (VoiceoverStudio.renderEffects), on the Web Audio graph.
+ * Emotion: parts of the take (moments, in the take's seconds) can carry an emotion (EMOTIONS) at a strength. Each is a
+ * change on top of the voice's settings (higher or lower, more or less pitch movement, faster or slower, louder or
+ * softer, breath, grit, trembling) that fades in and out over EMOTION_FADE seconds at its edges.
  */
 (function(root) {
     'use strict';
@@ -19,7 +22,7 @@
     VoiceDSP.HOP_SECONDS = 0.01;
     VoiceDSP.MIN_F0 = 50;
     VoiceDSP.MAX_F0 = 900;
-    VoiceDSP.YIN_THRESHOLD = 0.15;
+    VoiceDSP.YIN_THRESHOLD = 0.25; // 0.15 heard a pitch in 23% of an OmniVoice take; 0.25 cleaner pitch changes on its deep voices, Kokoro unharmed (2026-12-12)
     /** Grains of unvoiced sound: this long apart (seconds). */
     VoiceDSP.UNVOICED_PERIOD = 0.008;
 
@@ -157,21 +160,25 @@
     };
 
     /**
-     * The pitch marks: one per period where voiced (snapped to the period's strongest peak), one per UNVOICED_PERIOD
-     * elsewhere. `[{ at (sample), period (samples), voiced, f0 }]`.
+     * The pitch marks: one per period where voiced, one per UNVOICED_PERIOD elsewhere. `[{ at (sample), period
+     * (samples), voiced, f0 }]`. A voiced mark goes on the period's highest point of a copy low-passed just above the
+     * voice's average pitch, where the fundamental alone is left and each period has one clear peak; snapping to the
+     * strongest peak of the sound itself jumped between a period's two or three similar peaks (marks 5.5% uneven
+     * period to period on a spoken take), and grains laid that unevenly sound rough, like vocal fry, when lowered.
      */
     VoiceDSP.pitchMarks = function(samples, rate, track) {
         const marks = [], n = samples.length, unvoiced = Math.max(16, Math.round(VoiceDSP.UNVOICED_PERIOD * rate));
         const f0At = t => { const i = Math.min(track.f0.length - 1, Math.max(0, Math.round(t / track.hop))); return track.f0[i]; };
+        const mean = VoiceDSP.averagePitch(track) || 120;
+        const guide = lowpass(samples, Math.min(0.45 * rate, Math.max(120, mean * 1.4)), rate);
         let t = 0;
         while (t < n) {
             const f = f0At(t);
             if (f > 0) {
-                const period = rate / f, reach = Math.floor(period * 0.25);
-                let best = Math.round(t), peak = -1;
+                const period = rate / f, reach = Math.floor(period * 0.3);
+                let best = Math.round(t), peak = -Infinity;
                 for (let j = Math.max(0, Math.round(t) - reach); j <= Math.min(n - 1, Math.round(t) + reach); j++) {
-                    const v = Math.abs(samples[j]);
-                    if (v > peak) { peak = v; best = j; }
+                    if (guide[j] > peak) { peak = guide[j]; best = j; }
                 }
                 // The snap may not walk backwards past the previous mark.
                 const prev = marks.length ? marks[marks.length - 1].at : -Infinity;
@@ -193,12 +200,15 @@
      */
     VoiceDSP.psola = function(samples, rate, track, stretch, scaleAt) {
         const marks = VoiceDSP.pitchMarks(samples, rate, track);
-        const length = Math.max(1, Math.round(samples.length * stretch));
+        // `stretch` is a number, or a time map (VoiceDSP.timeMap) when the speed changes along the take.
+        const map = typeof stretch === 'number' ? null : stretch;
+        const length = map ? map.length : Math.max(1, Math.round(samples.length * stretch));
+        const toIn = map ? map.toIn : ts => ts / stretch;
         const out = new Float32Array(length), weight = new Float32Array(length);
         if (!marks.length) return out;
-        let ts = marks[0].at * stretch, k = 0;
+        let ts = map ? map.toOut(marks[0].at) : marks[0].at * stretch, k = 0;
         while (ts < length) {
-            const ta = ts / stretch;
+            const ta = toIn(ts);
             while (k + 1 < marks.length && Math.abs(marks[k + 1].at - ta) <= Math.abs(marks[k].at - ta)) k++;
             const m = marks[k], half = Math.max(2, Math.round(m.period)), centre = Math.round(ts);
             for (let j = -half; j <= half; j++) {
@@ -214,34 +224,101 @@
         return out;
     };
 
+    /**
+     * The voice whispered: soft noise through the shape of the mouth, slice by slice. Each 25 ms slice (Hann, half
+     * overlapping) gets its spectral envelope by linear prediction (autocorrelation, Levinson-Durbin, order about one
+     * per kHz plus four) from the slice pre-emphasised, and noise run through that all-pole filter at the slice's own
+     * loudness: the words stay, the pitch and the voice's darkness go (a whisper's sound centres near 3.5 kHz, as
+     * OmniVoice's own does; the effect before 2026-12-12 kept the voice's 650 Hz and was not heard as a whisper). Noise at the voice's loudness (the first Breath) was heard as static; the phases of a
+     * Fourier transform scrambled (the second) as distortion.
+     */
+    VoiceDSP.WHISPER_EMPHASIS = 0.95;
+    VoiceDSP.whisper = function(samples, rate, rand) {
+        const n = samples.length, out = new Float32Array(n);
+        const size = Math.max(64, Math.round(0.025 * rate)) & ~1, hop = size >> 1, order = Math.min(40, Math.round(rate / 1000) + 4);
+        const win = new Float64Array(size);
+        for (let i = 0; i < size; i++) win[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * (i + 0.5) / size);
+        const frame = new Float64Array(size), r = new Float64Array(order + 1), a = new Float64Array(order + 1), tmp = new Float64Array(order + 1);
+        const warm = 2 * order, y = new Float64Array(size + warm);
+        const noise = () => (rand() * 2 - 1) * 1.7320508; // unit power
+        for (let start = -hop; start < n; start += hop) {
+            // Pre-emphasised (1 - 0.95 z^-1) before the envelope is read: the voice's downward tilt comes from its buzz,
+            // which a whisper has none of, so the whisper keeps the mouth's shape but not the voice's darkness.
+            let target = 0; // the slice's own loudness, which its whisper keeps
+            for (let i = 0; i < size; i++) { const s = start + i, v = s >= 0 && s < n ? samples[s] : 0, p = s - 1 >= 0 && s - 1 < n ? samples[s - 1] : 0; frame[i] = (v - VoiceDSP.WHISPER_EMPHASIS * p) * win[i]; target += (v * win[i]) ** 2; }
+            for (let k = 0; k <= order; k++) { let sum = 0; for (let i = k; i < size; i++) sum += frame[i] * frame[i - k]; r[k] = sum; }
+            if (r[0] <= 1e-10) continue;
+            r[0] *= 1.0001; // a little white floor keeps the filter steady
+            // A broad envelope, not the harmonics: lag-windowed (60 Hz of smoothing), so a high voice's harmonics do
+            // not come through as a buzz in the whisper (heard: "doesn't really sound like a whisper").
+            for (let k = 1; k <= order; k++) r[k] *= Math.exp(-0.5 * Math.pow(2 * Math.PI * 60 * k / rate, 2));
+            // Levinson-Durbin: the predictor a[1..order] and the leftover error.
+            a.fill(0); a[0] = 1; let err = r[0];
+            for (let m = 1; m <= order; m++) {
+                let acc = r[m]; for (let j = 1; j < m; j++) acc += a[j] * r[m - j];
+                const k = -acc / err; tmp.set(a);
+                for (let j = 1; j < m; j++) a[j] = tmp[j] + k * tmp[m - j];
+                a[m] = k; err *= 1 - k * k;
+                if (err <= 0) { err = 1e-12; break; }
+            }
+            y.fill(0);
+            for (let i = 0; i < size + warm; i++) {
+                let v = noise(); for (let j = 1; j <= order; j++) v -= a[j] * (i - j >= 0 ? y[i - j] : 0);
+                y[i] = v;
+            }
+            let made = 0; for (let i = 0; i < size; i++) made += (y[i + warm] * win[i]) ** 2;
+            const gain = made > 0 ? Math.sqrt(target / made) : 0;
+            for (let i = 0; i < size; i++) { const s = start + i; if (s >= 0 && s < n) out[s] += gain * y[i + warm] * win[i]; }
+        }
+        // A whisper has little below 300 Hz (no voice to make it) and its air higher up: a gentle high-pass, loudness kept.
+        const k = Math.exp(-2 * Math.PI * 300 / rate);
+        let prevIn = 0, prevOut = 0, before = 0, after = 0;
+        for (let i = 0; i < n; i++) { const v = out[i]; before += v * v; const o = k * (prevOut + v - prevIn); prevIn = v; prevOut = o; out[i] = o; after += o * o; }
+        if (after > 0) { const g = Math.sqrt(before / after); for (let i = 0; i < n; i++) out[i] *= g; }
+        return out;
+    };
+
     /** A seeded random number source (the same take and settings always give the same sound). */
     function random(seed) { let s = seed >>> 0 || 1; return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return ((s >>> 0) / 4294967296); }; }
 
-    /** Breath, grit, growl and metal, sample by sample. */
-    VoiceDSP.colour = function(samples, rate, settings) {
+    /**
+     * Breath, grit, growl and metal, sample by sample. `extraAt(seconds)`, when given, adds to breath, grit and growl
+     * along the sound ({breath, grit, growl}: an emotion's), read every 256 samples.
+     */
+    VoiceDSP.colour = function(samples, rate, settings, extraAt) {
         const out = Float32Array.from(samples), rand = random(0x5eed);
-        if (settings.breath > 0) {
-            // Noise shaped to the voice's own loudness, brightened (a breathy, half-whispered voice).
-            const k = Math.exp(-1 / (0.012 * rate)); let env = 0, prev = 0;
+        const amounts = key => {
+            if (!extraAt) return null;
+            const a = new Float32Array(Math.ceil(out.length / 256) + 1);
+            for (let b = 0; b < a.length; b++) a[b] = Math.min(1, Math.max(0, settings[key] + (extraAt(b * 256 / rate)[key] || 0)));
+            return a;
+        };
+        const breath = amounts('breath'), growl = amounts('growl'), grit = amounts('grit');
+        const most = (a, base) => (a ? a.reduce((m, v) => Math.max(m, v), 0) : base);
+        if (most(breath, settings.breath) > 0) {
+            // The voice and its own whisper, blended: breathy at a little, a whisper at all of it.
+            const airy = VoiceDSP.whisper(samples, rate, rand);
             for (let i = 0; i < out.length; i++) {
-                env = Math.max(Math.abs(samples[i]), env * k);
-                const white = rand() * 2 - 1, bright = white - prev; prev = white;
-                out[i] = out[i] * (1 - 0.5 * settings.breath) + bright * env * 1.1 * settings.breath;
+                const amount = breath ? breath[i >> 8] : settings.breath;
+                out[i] = out[i] * (1 - amount) + airy[i] * amount;
             }
         }
-        if (settings.growl > 0) {
+        if (most(growl, settings.growl) > 0) {
             // A rough, uneven flutter in loudness at 25 to 60 Hz: a rasp from the throat.
             let phase = 0, rateHz = 40, jitter = 0;
             for (let i = 0; i < out.length; i++) {
                 if (i % 256 === 0) { jitter = jitter * 0.7 + (rand() - 0.5) * 0.6; rateHz = 25 + 35 * rand(); }
                 phase += 2 * Math.PI * rateHz / rate;
                 const flutter = 0.5 + 0.5 * Math.sin(phase + jitter * 3);
-                out[i] *= 1 - settings.growl * 0.85 * flutter;
+                out[i] *= 1 - (growl ? growl[i >> 8] : settings.growl) * 0.85 * flutter;
             }
         }
-        if (settings.grit > 0) {
-            const drive = 1 + settings.grit * 14, norm = Math.tanh(drive);
-            for (let i = 0; i < out.length; i++) out[i] = out[i] * (1 - settings.grit) + settings.grit * Math.tanh(out[i] * drive) / norm;
+        if (most(grit, settings.grit) > 0) {
+            for (let i = 0; i < out.length; i++) {
+                const amount = grit ? grit[i >> 8] : settings.grit; if (amount <= 0) continue;
+                const drive = 1 + amount * 14;
+                out[i] = out[i] * (1 - amount) + amount * Math.tanh(out[i] * drive) / Math.tanh(drive);
+            }
         }
         if (settings.metal > 0) {
             // Ring modulation: a robot's or an alien's ring.
@@ -251,12 +328,108 @@
         return out;
     };
 
+    /** How long an emotion takes to come in and to go (seconds), centred on each edge of its moment. */
+    VoiceDSP.EMOTION_FADE = 0.12;
+
+    /**
+     * Emotions a part of the take can carry, as changes over the voice's own settings at full strength: pitch
+     * (semitones, added), expression and speed (multiplied), volume (dB, added), breath, grit, growl and wobble (added),
+     * wobbleRate (Hz, used where the voice has no wobble of its own). `name` is shown (translated).
+     */
+    VoiceDSP.EMOTIONS = [
+        { id: 'happy', name: 'Happy', change: { pitch: 3, expression: 1.6, speed: 1.1, volume: 2 } },
+        { id: 'excited', name: 'Excited', change: { pitch: 5, expression: 1.9, speed: 1.2, volume: 4 } },
+        { id: 'calm', name: 'Calm', change: { pitch: -1, expression: 0.6, speed: 0.88, volume: -2 } },
+        { id: 'sad', name: 'Sad', change: { pitch: -3.5, expression: 0.45, speed: 0.78, volume: -5, breath: 0.25 } },
+        { id: 'angry', name: 'Angry', change: { pitch: 1.5, expression: 1.5, speed: 1.12, volume: 6, grit: 0.45, growl: 0.15 } },
+        { id: 'scared', name: 'Scared', change: { pitch: 4.5, expression: 1.4, speed: 1.18, wobble: 0.6, wobbleRate: 7, breath: 0.3 } },
+        { id: 'whisper', name: 'Whisper', change: { volume: -6, breath: 1 } }, // no pitch or pace change: a whisper has no pitch to move
+        { id: 'shout', name: 'Shout', change: { pitch: 4.5, expression: 1.4, speed: 1.05, volume: 8, grit: 0.35 } }
+    ];
+    /** How strong a moment's emotion can be made: twice its own changes. */
+    VoiceDSP.EMOTION_MAX = 2;
+    const EMOTION_BY_ID = new Map(VoiceDSP.EMOTIONS.map(e => [e.id, e]));
+
+    /** Moments from anywhere made safe: known emotions, start before end, strength 0 to EMOTION_MAX, in time order, at most 200. They may overlap. */
+    VoiceDSP.cleanMoments = function(raw) {
+        if (!Array.isArray(raw)) return [];
+        return raw.filter(m => m && EMOTION_BY_ID.has(m.emotion) && Number.isFinite(Number(m.start)) && Number.isFinite(Number(m.end)))
+            .map(m => ({ start: Math.max(0, Number(m.start)), end: Number(m.end), emotion: m.emotion, strength: Math.min(VoiceDSP.EMOTION_MAX, Math.max(0, Number.isFinite(Number(m.strength)) ? Number(m.strength) : 1)) }))
+            .filter(m => m.end - m.start > 0.01)
+            .sort((a, b) => a.start - b.start).slice(0, 200);
+    };
+
+    /**
+     * The emotions' change at `seconds` of the take: `{pitch, expression, speed, volume, breath, grit, growl, wobble,
+     * wobbleRate}`, nothing changed where no moment reaches (pitch 0, expression and speed 1...). Overlapping moments
+     * add up (angry and sad at once).
+     */
+    VoiceDSP.emotionAt = function(moments, seconds) {
+        const out = { pitch: 0, expression: 1, speed: 1, volume: 0, breath: 0, grit: 0, growl: 0, wobble: 0, wobbleRate: 0 };
+        const fade = VoiceDSP.EMOTION_FADE;
+        for (const m of moments) {
+            if (seconds < m.start - fade / 2 || seconds > m.end + fade / 2) continue;
+            const rise = Math.min(1, Math.max(0, (seconds - m.start + fade / 2) / fade));
+            const fall = Math.min(1, Math.max(0, (m.end + fade / 2 - seconds) / fade));
+            const w = Math.min(rise, fall) * m.strength, c = EMOTION_BY_ID.get(m.emotion).change;
+            out.pitch += w * (c.pitch || 0);
+            out.volume += w * (c.volume || 0);
+            for (const key of ['breath', 'grit', 'growl', 'wobble']) out[key] += w * (c[key] || 0);
+            out.expression *= Math.pow(c.expression || 1, w);
+            out.speed *= Math.pow(c.speed || 1, w);
+            if (c.wobbleRate && w > 0) out.wobbleRate = c.wobbleRate;
+        }
+        return out;
+    };
+
+    /**
+     * A time map for a take whose speed changes along it: `stretchAt(inputSample)` is how many output samples each
+     * input sample becomes. `{ length, toOut(inputSample), toIn(outputSample) }`, linear between 5 ms steps.
+     */
+    VoiceDSP.timeMap = function(inputLength, rate, stretchAt) {
+        const step = Math.max(1, Math.round(rate * 0.005)), n = Math.ceil(inputLength / step) + 1;
+        const outAt = new Float64Array(n + 1);
+        for (let k = 0; k < n; k++) outAt[k + 1] = outAt[k] + step * stretchAt(k * step);
+        const toOut = i => { const k = Math.min(n - 1, Math.max(0, Math.floor(i / step))); return outAt[k] + (i - k * step) * (outAt[k + 1] - outAt[k]) / step; };
+        const length = Math.max(1, Math.round(toOut(inputLength)));
+        let hint = 0;
+        const toIn = o => {
+            if (o < outAt[hint]) hint = 0;
+            while (hint < n - 1 && outAt[hint + 1] <= o) hint++;
+            const span = outAt[hint + 1] - outAt[hint];
+            return hint * step + (span > 0 ? (o - outAt[hint]) / span * step : 0);
+        };
+        return { length, toOut, toIn };
+    };
+
     /**
      * The take as the voice: size, then pitch, expression, wobble and speed, then colour. Returns a new Float32Array
-     * at the same rate. `track` may be passed in (it depends only on the take after the size step).
+     * at the same rate. `moments` (the take's emotions, in its seconds) change those along the take. `timing`, when
+     * given, is filled with `toOut(takeSeconds)` and `toIn(outputSeconds)`: where a moment of the take lands in the voice.
      */
-    VoiceDSP.transform = function(samples, rate, raw) {
+    /**
+     * Samples a speech model can be trusted with: anything not a number made silent and the rest held to ±1. A single
+     * NaN running through the filters turns everything after it into NaN (a 7-minute take on the graphics card,
+     * 2026-12-12: silent from 4:20). Returns the array itself when it is already sound.
+     */
+    VoiceDSP.sanitize = function(samples) {
+        let bad = false;
+        for (let i = 0; i < samples.length; i++) { const v = samples[i]; if (!(v >= -1 && v <= 1)) { bad = true; break; } }
+        if (!bad) return samples;
+        const out = new Float32Array(samples.length);
+        for (let i = 0; i < samples.length; i++) { const v = samples[i]; out[i] = v !== v ? 0 : v > 1 ? 1 : v < -1 ? -1 : v; }
+        return out;
+    };
+    /** Whether a model's sentence came out broken: not a number somewhere, or far past full scale (23× measured). */
+    VoiceDSP.broken = function(samples) {
+        for (let i = 0; i < samples.length; i++) { const v = samples[i]; if (!(v >= -1.5 && v <= 1.5)) return true; }
+        return false;
+    };
+
+    VoiceDSP.transform = function(samples, rate, raw, moments, timing) {
+        samples = VoiceDSP.sanitize(samples);
         const settings = VoiceDSP.clean(raw);
+        const feel = VoiceDSP.cleanMoments(moments);
         const formant = Math.pow(2, -settings.size / 12); // a bigger voice: formants down, so played slower
         const resized = VoiceDSP.resample(samples, formant, rate);
         const track = VoiceDSP.trackPitch(resized, rate);
@@ -264,27 +437,55 @@
         const pitch = Math.pow(2, settings.pitch / 12);
         // The pitch after resizing is the take's times `formant`; the target is the take's times `pitch`.
         const base = pitch / formant, wobbleDepth = settings.wobble;
+        if (!feel.length) {
+            const scaleAt = (mark, seconds) => {
+                const shaped = mean * Math.pow(mark.f0 / mean, settings.expression); // pitch about the average
+                const vibrato = wobbleDepth > 0 ? Math.pow(2, wobbleDepth * Math.sin(2 * Math.PI * settings.wobbleRate * seconds) / 12) : 1;
+                return base * (shaped / mark.f0) * vibrato;
+            };
+            const plainPitch = settings.pitch === 0 && settings.expression === 1 && settings.wobble === 0 && settings.size === 0 && settings.speed === 1;
+            const stretch = formant / settings.speed; // back to the take's length, then the speed
+            if (timing) { const k = plainPitch ? 1 : settings.speed; timing.toOut = s => s / k; timing.toIn = s => s * k; }
+            const shifted = plainPitch ? Float32Array.from(samples) : VoiceDSP.psola(resized, rate, track, stretch, scaleAt);
+            return VoiceDSP.colour(shifted, rate, settings);
+        }
+        // With emotions: a resized sample i is the take's second i * formant / rate.
+        const takeSeconds = i => i * formant / rate;
+        const map = VoiceDSP.timeMap(resized.length, rate, i => formant / (settings.speed * VoiceDSP.emotionAt(feel, takeSeconds(i)).speed));
         const scaleAt = (mark, seconds) => {
-            const shaped = mean * Math.pow(mark.f0 / mean, settings.expression); // pitch about the average
-            const vibrato = wobbleDepth > 0 ? Math.pow(2, wobbleDepth * Math.sin(2 * Math.PI * settings.wobbleRate * seconds) / 12) : 1;
-            return base * (shaped / mark.f0) * vibrato;
+            const e = VoiceDSP.emotionAt(feel, takeSeconds(mark.at));
+            const shaped = mean * Math.pow(mark.f0 / mean, settings.expression * e.expression);
+            const depth = wobbleDepth + e.wobble, wobbleRate = settings.wobble > 0 || !e.wobbleRate ? settings.wobbleRate : e.wobbleRate;
+            const vibrato = depth > 0 ? Math.pow(2, depth * Math.sin(2 * Math.PI * wobbleRate * seconds) / 12) : 1;
+            return base * Math.pow(2, e.pitch / 12) * (shaped / mark.f0) * vibrato;
         };
-        const plainPitch = settings.pitch === 0 && settings.expression === 1 && settings.wobble === 0 && settings.size === 0 && settings.speed === 1;
-        const stretch = formant / settings.speed; // back to the take's length, then the speed
-        const shifted = plainPitch ? Float32Array.from(samples) : VoiceDSP.psola(resized, rate, track, stretch, scaleAt);
-        return VoiceDSP.colour(shifted, rate, settings);
+        const shifted = VoiceDSP.psola(resized, rate, track, map, scaleAt);
+        if (timing) { timing.toOut = s => map.toOut(s * rate / formant) / rate; timing.toIn = s => map.toIn(s * rate) * formant / rate; }
+        // Colour and loudness go by the output's time: back to the take's through the map.
+        const atOutput = seconds => VoiceDSP.emotionAt(feel, takeSeconds(map.toIn(seconds * rate)));
+        const coloured = VoiceDSP.colour(shifted, rate, settings, atOutput);
+        for (let b = 0; b < coloured.length; b += 256) {
+            const gain = Math.pow(10, atOutput(b / rate).volume / 20);
+            if (gain !== 1) for (let i = b; i < Math.min(coloured.length, b + 256); i++) coloured[i] *= gain;
+        }
+        return coloured;
     };
 
     /** The take without its quiet start and end (below `threshold` of its peak), leaving `pad` seconds of each. */
     VoiceDSP.trim = function(samples, rate, threshold = 0.02, pad = 0.05) {
+        const [start, end] = VoiceDSP.trimRange(samples, rate, threshold, pad);
+        return start === 0 && end === samples.length ? Float32Array.from(samples) : samples.slice(start, end);
+    };
+    /** Where trim cuts: `[start, end)` in samples. */
+    VoiceDSP.trimRange = function(samples, rate, threshold = 0.02, pad = 0.05) {
         let peak = 0;
         for (const v of samples) peak = Math.max(peak, Math.abs(v));
-        if (!peak) return Float32Array.from(samples);
+        if (!peak) return [0, samples.length];
         const limit = peak * threshold, keep = Math.round(pad * rate);
         let a = 0, b = samples.length - 1;
         while (a < b && Math.abs(samples[a]) < limit) a++;
         while (b > a && Math.abs(samples[b]) < limit) b--;
-        return samples.slice(Math.max(0, a - keep), Math.min(samples.length, b + keep + 1));
+        return [Math.max(0, a - keep), Math.min(samples.length, b + keep + 1)];
     };
 
     /** The take levelled to a peak of `peak`, then `db` louder or softer. */

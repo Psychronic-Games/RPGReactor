@@ -109,7 +109,7 @@ In `art/`, at Steam's exact sizes. Capsules carry only the art and the title, as
 | Community Icon | `community_icon.jpg` | 184 x 184 |
 | Client Icon | `client_icon.ico` (also `client_icon_32.png`) | 32 x 32 and up |
 
-Made from `editor/images/splash/splash-screen-01.png` (the art above its painted title) and the title lettering cut from `editor/images/logo.png`; the script is `~/.cache/rr-tests/demo-assets/steam_art.py` on the desktop.
+Made from `editor/images/splash/splash-screen-01.png`. The wide capsules are the splash cropped, its painted title in place; the tall ones, the Library Logo and the Workshop branding use the title cut out of the splash (gold letters on their dark slab). Scripts on the desktop: `~/.cache/rr-tests/steam-art/cut_title.py` then `steam_art.py`.
 
 ## Languages
 

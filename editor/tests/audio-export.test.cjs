@@ -58,3 +58,47 @@ test('WAV keeps both channels and MP3 through lamejs yields MPEG frames sized by
     assert.equal(Export.bitrateFor('ogg', 10), 192);
     assert.equal(Export.bitrateFor('wav', 5), 0);
 });
+
+test('album art: a FLAC PICTURE block after the comments, an ID3 cover before MP3 frames, an Ogg picture comment over several pages', () => {
+    const X = require('../src/forge/SoundEffectGenerator/AudioExport.js');
+    const rate = 8000, n = 4000, ch = [new Float32Array(n)];
+    for (let i = 0; i < n; i++) ch[0][i] = 0.2 * Math.sin(i / 5);
+    const buf = { sampleRate: rate, length: n, numberOfChannels: 1, getChannelData: c => ch[c] };
+    const cover = { bytes: new Uint8Array([0xff, 0xd8, 1, 2, 3, 0xff, 0xd9]), mime: 'image/jpeg', width: 2, height: 3 };
+    const flac = new Uint8Array(X.encodeFlac(buf, { start: 10, length: 100 }, cover));
+    // STREAMINFO (34), VORBIS_COMMENT not last, then PICTURE (type 6) last
+    let at = 4 + 4 + 34;
+    assert.equal(flac[at] & 0x7f, 4); assert.equal(flac[at] & 0x80, 0);
+    at += 4 + ((flac[at + 1] << 16) | (flac[at + 2] << 8) | flac[at + 3]);
+    assert.equal(flac[at], 0x86, 'PICTURE, the last block');
+    const pic = X.pictureBlock(cover), view = new DataView(pic.buffer);
+    assert.equal(view.getUint32(0), 3, 'front cover');
+    assert.deepEqual([...pic.subarray(pic.length - 7)], [...cover.bytes]);
+    const id3 = X.id3Cover(cover);
+    assert.equal(String.fromCharCode(...id3.subarray(0, 3)), 'ID3'); assert.equal(String.fromCharCode(...id3.subarray(10, 14)), 'APIC');
+    // A 200 KB picture comment runs over continued pages; the runtime's reader joins them.
+    const big = 'METADATA_BLOCK_PICTURE=' + Buffer.from(X.pictureBlock({ bytes: new Uint8Array(200000), width: 1, height: 1 })).toString('base64');
+    const pages = X.oggOpusFile([{ data: new Uint8Array([0xf8, 0xff, 0xfe]), samples: 960 }], { channels: 1, comments: ['LOOPSTART=5', 'LOOPLENGTH=7', big] });
+    const bytes = new Uint8Array(pages), list = [];
+    for (let at = 0; at + 27 <= bytes.length;) {
+        const segs = bytes[at + 26], lacing = bytes.subarray(at + 27, at + 27 + segs), size = lacing.reduce((s, v) => s + v, 0);
+        list.push({ flags: bytes[at + 5], granule: new DataView(bytes.buffer, at + 6, 8).getBigInt64(0, true), lacing, body: bytes.subarray(at + 27 + segs, at + 27 + segs + size) });
+        at += 27 + segs + size;
+    }
+    const tags = list.slice(1, -1);
+    assert.ok(tags.length >= 5, 'several pages');
+    assert.ok(tags.slice(1).every(p => p.flags & 1), 'each after the first continues the packet');
+    assert.ok(tags.slice(0, -1).every(p => p.granule === -1n) && tags[tags.length - 1].granule === 0n);
+    // Joined as the runtime's _readOggPackets joins segments: one OpusTags packet holding the loop and the picture.
+    const packet = Buffer.concat(tags.map(p => Buffer.from(p.body))).toString('latin1');
+    assert.ok(packet.startsWith('OpusTags') && packet.includes('LOOPSTART=5') && packet.includes('LOOPLENGTH=7') && packet.endsWith(big.slice(-20)));
+});
+
+test('16-bit samples survive a round trip as the browser decodes them (n / 32768 below zero, n / 32767 above)', () => {
+    const X = require('../src/forge/SoundEffectGenerator/AudioExport.js');
+    const ints = [-32768, -12345, -1, 0, 1, 12345, 16592, 18231, 32767], data = new Float32Array(ints.map(n => n < 0 ? n / 32768 : n / 32767));
+    const bytes = new Uint8Array(X.encodeWav({ sampleRate: 8000, length: data.length, numberOfChannels: 1, getChannelData: () => data }));
+    const at = Buffer.from(bytes).indexOf('data') + 8, view = new DataView(bytes.buffer);
+    const back = []; for (let i = 0; i < ints.length; i++) back.push(view.getInt16(at + i * 2, true));
+    assert.deepEqual(back, ints);
+});

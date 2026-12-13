@@ -1,0 +1,13 @@
+{
+ "repo": "audio-cpp/audio.cpp-gguf",
+ "revision": "d10b30545a7488e023baf7e34833c26a431734d7",
+ "family": "omnivoice",
+ "files": [
+  {
+   "path": "omnivoice-q8_0.gguf",
+   "source": "OmniVoice-GGUF/omnivoice-q8_0.gguf",
+   "size": 1350296096,
+   "sha256": "0e5a721edd1b08d9067ef66f40ded609a6b14f5a8445c703f9869736cabd350a"
+  }
+ ]
+}

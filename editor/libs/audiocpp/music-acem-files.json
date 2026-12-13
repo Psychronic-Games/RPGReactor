@@ -1,0 +1,12 @@
+{
+ "repo": "audio-cpp/ACE-Music-V1-Flash-GGUF",
+ "revision": "64e7b49ec800af688b0c7d7670d9274eb51fd8ec",
+ "family": "ace_music",
+ "files": [
+  {
+   "path": "ace-music-v1-flash-q8_0.gguf",
+   "size": 6772986560,
+   "sha256": "ba4214d5165a7868c36971936d96da79d521d120c6bbadaa79bf7952400ea485"
+  }
+ ]
+}

@@ -1,0 +1,12 @@
+{
+ "repo": "audio-cpp/Magenta-RealTime-2-GGUF",
+ "revision": "16ebc99233e394fdb673ca1de94f1c81b560b5a0",
+ "family": "magenta_realtime_2",
+ "files": [
+  {
+   "path": "magenta-rt2-base-q8_0.gguf",
+   "size": 3665006528,
+   "sha256": "4b4068b02a2cabd31a3731f3f0730fbdf983f4fc8113f0e23a43ee7efca80db3"
+  }
+ ]
+}

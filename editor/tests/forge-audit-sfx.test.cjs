@@ -126,7 +126,7 @@ test('Finding 1: Web mode hides MP3 format and falls back from saved mp3 config'
     gen._render = () => {};
     gen.renderInto({ innerHTML: '', querySelector: () => null }, { getCurrentProject: () => project });
 
-    assert.deepEqual(gen._availableFormats().map(f => f.id), ['wav', 'ogg']);
+    assert.deepEqual(gen._availableFormats().map(f => f.id), ['wav', 'flac', 'ogg'], 'FLAC is encoded in JavaScript, so the web editor has it too');
     assert.equal(gen.saveFormat, 'ogg', 'Web mode falls back from mp3 to ogg');
     assert.equal(gen._formatChosen, false, 'Web fallback allows OGG->WAV browser fallback');
 });

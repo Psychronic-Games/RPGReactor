@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<!--
+  The Voiceover Studio's speech helper (Linux): a second, windowless NW.js process the studio starts so speech can run on
+  the graphics card. Chromium on Linux offers WebGPU only with Vulkan switched on, and on Wayland Vulkan cannot draw the
+  editor's own windows ("'--ozone-platform=wayland' is not compatible with Vulkan": the editor stuck at its splash). This
+  process has no window to draw, runs on X11 (XWayland) with the switches, and runs the same speech worker there.
+
+  It is copied by the studio into the user's cache as an app of its own (package.json with window.show false), beside
+  links to the editor's src/ and libs/. It talks to the studio over a local socket (RR_HELPER_SOCKET), one JSON message
+  per line, the studio's token first; audio comes back as base64. It quits when the studio closes the socket.
+-->
+<html><head><meta charset="utf-8"></head><body>
+<script src="src/forge/ForgeModels.js"></script>
+<script>
+'use strict';
+const net = require('net');
+const socket = net.connect(process.env.RR_HELPER_SOCKET);
+const send = message => socket.write(JSON.stringify(message) + '\n');
+socket.on('error', () => nw.App.quit());
+socket.on('close', () => nw.App.quit());
+socket.on('connect', () => send({ type: 'hello', token: process.env.RR_HELPER_TOKEN }));
+
+const worker = new Worker(`src/forge/VoiceoverStudio/SpeechWorker.js?${process.env.RR_HELPER_QUERY || ''}`, { type: 'module' });
+worker.onerror = event => send({ type: 'helper-error', error: String(event.message || 'speech worker failed') });
+worker.onmessage = event => {
+    const m = event.data || {};
+    if (m.type === 'file') {
+        // A model file this package does not ship: the copy downloaded into the user's models folder.
+        let data = null;
+        try {
+            const found = RRForgeModels.locate(RRForgeModels.pack('speech'), m.path);
+            if (found) { const bytes = require('fs').readFileSync(found); data = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength); }
+        } catch (error) { /* left to the mirrors */ }
+        worker.postMessage({ type: 'file', ask: m.ask, data }, data ? [data] : []);
+        return;
+    }
+    if (m.data instanceof Float32Array) m.data = { f32: Buffer.from(m.data.buffer, m.data.byteOffset, m.data.byteLength).toString('base64') };
+    send(m);
+};
+
+let pending = '';
+socket.on('data', chunk => {
+    pending += chunk.toString('utf8');
+    let line;
+    while ((line = pending.indexOf('\n')) >= 0) {
+        const text = pending.slice(0, line); pending = pending.slice(line + 1);
+        if (!text.trim()) continue;
+        try { worker.postMessage(JSON.parse(text)); } catch (error) { send({ type: 'helper-error', error: String(error.message) }); }
+    }
+});
+</script>
+</body></html>

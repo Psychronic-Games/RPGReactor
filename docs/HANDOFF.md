@@ -4,7 +4,7 @@ Read [STATUS.md](STATUS.md) for open work. Earlier: [archive/handoff](archive/ha
 
 Changes belong in the editor changelog; behavior goes in the commit message and the guides. Size limits and the rollover are in [README.md](README.md#keeping-status-and-handoff-short); `docs-budget.test.cjs` enforces them.
 
-## Where things stand (2026-12-11)
+## Where things stand (2026-12-12)
 
 - **Development:** **0.99.8.4** open (2026-12-06; 0.99.8.3 released 2026-12-07 UTC). Runtime **20261211.14**, synced on the desktop (re-run `sync-runtime.cjs` on the MSI for its extra bundled projects). This cycle: the Steam build review's three fixes, custom openings and the Stargate Gun, Above and Below, pull requests 120 and 121, the 2026-11-06 audit's last editor bugs, the Forge tools audit, weak-hardware performance and Low shadows/reflections, three itch.io reports, very large pictures, and Cyclone Tile Priority. Main is ahead of GitHub, not pushed.
 - **Steam:** release Thursday 21 January 2027, 10:00 PT. The first build review failed (2026-12-08); 0.99.8.4 carries the fixes and should be uploaded by mid-December ([OPEN-ITEMS](OPEN-ITEMS.md) A).
@@ -15,7 +15,17 @@ Changes belong in the editor changelog; behavior goes in the commit message and 
 - **Forge:** humans have the new head since 2026-11-29; Props **62**, clothing Preview 61. Next: [CHARACTER-ASSEMBLY.md](CHARACTER-ASSEMBLY.md) step 1.
 - **Pre-release audit:** commands, Database, battles, maps, saving, building and Forge tools done (saving's 8 decisions held by the owner; Forge's 11 decisions built, `docs/AUDIT-2026-12-09-FORGE.md`). Next: Online play (`docs/AUDIT-PLAN.md`).
 - **Faces:** the owner's separate session with another model; leave face code alone.
-- **Resume:** [OPEN-ITEMS.md](OPEN-ITEMS.md) C10 and C11 (the owner's checks of 2026-12-11), C1 (the owner's checks of runtime 20261209.10), E1 (measuring the performance batch) and E6 (big pictures under Direct3D 11 on the Iris Xe); then the Iris Xe performance work ([PERFORMANCE.md](PERFORMANCE.md)).
+- **Resume:** [OPEN-ITEMS.md](OPEN-ITEMS.md) C12 (the Music Generator, 2026-12-12), C10 and C11 (the owner's checks of 2026-12-11 and the Voiceover Studio), C1 (the owner's checks of runtime 20261209.10), E1 (measuring the performance batch) and E6 (big pictures under Direct3D 11 on the Iris Xe); then the Iris Xe performance work ([PERFORMANCE.md](PERFORMANCE.md)).
+
+## 2026-12-12: the Music Generator, speech in nine languages, Workshop music in 19 languages
+
+- **Forge › Music Generator** (guide `docs/MUSIC-GENERATOR.md`): audio.cpp as a hidden local server on Linux (Vulkan), the WebAssembly/WebGPU build elsewhere. Nine models chosen and downloaded in the tool, with Delete; mirrored on rpgreactor.org: Stable Audio 3 Small and Medium, ACE-Step 1.5, Magenta RealTime 2 and 3, ACE-Music V1 Flash, HeartMuLa, MiniMax Music 3 and YuE2 3B (with its instrumental add-on). Stable Audio 3 Medium is marked **Recommended** (`MG_RECOMMENDED`). HeartMuLa only sings: it has no instrumental mode, so it no longer offers Instrumental. Seamless loops, sliders per model, progress and Cancel, styles of your own, a **Quality** slider, **Save Music**/**Open**, and **album art** written into OGG, FLAC and MP3.
+- **Kept music is the finished track:** Save Music stores the exported FLAC (loop points and cover inside), so it never changes when models do. It is shared on the Steam Workshop as the **Music** kind; a subscriber opens it in the Forge with the original prompt and the identical take, and saves it in any format.
+- **Graphics memory:** a model too large for the card's free memory keeps what fits on the card and the rest in system memory (`GGML_VK_ALLOW_SYSMEM_FALLBACK`). MiniMax, 30 s: 82 s with room, 187 s with 5.2 GB free, over 25 minutes on the processor. The engine's temp files moved from `/tmp` to its cache folder. Harness: `~/.cache/rr-tests/mm3-offload.cjs <card|fallback|hostmem|cpu> <seconds>`.
+- **Voiceover Studio:** the speech model and its 54 voices ship (`libs/kokoro/model/`, fetched by the build); speech reads nine languages, any voice in any of them. One Play, a timeline, **Emotion** parts on the take, and OmniVoice (every language, described voices).
+- **Steam:** store and library art remade from the new splash and uploaded (store page not published). The Workshop is published with **Voice**, **Music** and **Plugin** tags, music in its description, and its title, description, tag names and "Type" heading in 19 languages (Arabic keeps English: Steam's Workshop has no Arabic). Words: `~/.cache/rr-tests/steam/workshop-*.json`; method: `docs/steam/ACHIEVEMENTS.md`.
+- **Disk:** model caches and old test leftovers removed (`~/.cache/rr-music` except clips, most of `~/.cache/rr-tests`; trailer material kept). The Demo's generated takes (118 MB of music, a 12 MB voice take) are left out of git.
+- **Open:** the owner's listening (OPEN-ITEMS C11, C12); native engines for Windows and macOS and the browser build's missing families (D8).
 
 ## 2026-12-11: portals, vehicle crews, trigger ranges, battles on the map, Voiceover Studio
 
