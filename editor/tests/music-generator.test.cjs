@@ -359,7 +359,7 @@ test('Save Music keeps the chosen take with its settings; Open brings both back 
 test('album art: chosen or dropped on a take, kept beside it, written into saved files and carried by a kept piece', () => {
     const src = read('src/forge/MusicGenerator/MusicGenerator.js');
     assert.match(src, /class="rr-mg-take-cover/);
-    assert.match(src, /exporter\.encode\(buffer, format\.id, this\.quality, lame, loop, cover\)/);
+    assert.match(src, /exporter\.encode\(buffer, format\.id, this\.quality, lame, loop, cover, \{ seamless: !!looped\.loops \}\)/);
     assert.match(src, /'drop'/);
     const Generator = loadGenerator(), g = new Generator();
     g.takes = [{ id: 'take-x1', model: 'sa3', prompt: 'p', seed: 1, cover: { file: 'take-x1.jpg', width: 900, height: 900 } }]; g.picked = 0;

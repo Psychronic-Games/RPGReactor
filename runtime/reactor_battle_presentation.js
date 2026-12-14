@@ -44,10 +44,19 @@
         warn:P.warn
     };
     P.sequence=function(subject,action){
-        const sequence=B.resolve(P.settings,P.sequences,{kind:DataManager.isSkill(action.item())?'skills':'items',itemId:action.item().id,
+        const context={kind:DataManager.isSkill(action.item())?'skills':'items',itemId:action.item().id,
             isAttack:action.isAttack(),weaponIds:subject.weapons?.().map(w=>w.id)||[],
             classId:subject.isActor()?subject.currentClass?.()?.id:0,magical:action.isMagical?.(),animationId:action.item().animationId>0?action.item().animationId:subject.attackAnimationId1?.()||0,
-            battlerKind:subject.isActor()?'actors':'enemies',battlerId:subject.isActor()?subject.actorId():subject.enemyId()});
+            battlerKind:subject.isActor()?'actors':'enemies',battlerId:subject.isActor()?subject.actorId():subject.enemyId()};
+        let sequence=B.resolve(P.settings,P.sequences,context);
+        // In a Battle Room, an actor's attack with nothing set anywhere (no sequence on its weapon, the Attack skill, the
+        // actor or its class) played the engine's own: a flat battle's step forward and swing, so the model stood still
+        // while its target was hit (Elija with a Wooden Staff, troop 9, 2026-12-13). It plays the built-in phases
+        // instead: to the target, the attack motion, the hit, back home. One set to the engine's own keeps it.
+        if(!sequence&&context.isAttack&&subject.isActor()&&BattleManager._spriteset?._reactorRoom&&!B.resolvePresentation(P.settings,P.sequences,context).source){
+            const actors={...(P.settings?.actors||{}),[context.battlerId]:{...(P.settings?.actors?.[context.battlerId]||{}),mode:'phases',phases:{}}};
+            sequence=B.resolve({...(P.settings||{}),actors},P.sequences,context);
+        }
         if(sequence?.steps.some(s=>(s.type==='animation'||s.type==='projectile'&&s.iconSource==='animation')&&s.animationId>0&&!$dataAnimations[s.animationId])){P.warn('A sequence animation is missing; existing action behavior is retained.');return null;}try{return sequence?B.expandCalls(sequence,P.sequences):null;}catch(error){P.warn(error);return null;}
     };
     // Whether a battler is drawn from a character sheet (rows per facing) rather than a side-view sheet (mirrored to turn).
@@ -197,8 +206,8 @@
                         // A release still plays the motion it names, under the release's own action.
                         if(releasing)kept.push(...B.releaseMotionRules({releases:{[step.id]:step.motion||'idle'},actions:{[step.id]:actionName}},step.id,rules));
                         rules.length=0;rules.push(...kept);};
-                    const state=sprite?._reactorBattler;if(state){root.ReactorBattleRoomView.prepareMotions(state);join(state.rules);const rule=state.rules?.find(r=>r.trigger==='action'&&r.name.toLowerCase()===actionName?.toLowerCase());state.action=actionName==='idle'?null:{name:rule?.name||actionName,frame:state.frame};if(actionName==='idle'&&state.binding)state.binding.movingAt=undefined;}
-                    const model=room?.models.get(sprite?._reactorRoomKey);if(model){join(model.rules);model.action=actionName==='idle'?null:{name:actionName,start:room.frame};if(actionName==='idle'&&model.binding)model.binding.movingAt=undefined;}
+                    const state=sprite?._reactorBattler;if(state){root.ReactorBattleRoomView.prepareMotions(state);root.ReactorBattleRoomView.libraryRule(state,actionName);join(state.rules);const rule=state.rules?.find(r=>r.trigger==='action'&&r.name.toLowerCase()===actionName?.toLowerCase());state.action=actionName==='idle'?null:P.continuedAction(state.action,rule,rule?.name||actionName,'frame',state.frame);if(actionName==='idle'&&state.binding)state.binding.movingAt=undefined;}
+                    const model=room?.models.get(sprite?._reactorRoomKey);if(model){root.ReactorBattleRoomView.libraryRule(model,actionName);join(model.rules);model.action=actionName==='idle'?null:P.continuedAction(model.action,model.rules?.find(r=>r.trigger==='action'&&r.name.toLowerCase()===actionName?.toLowerCase()),actionName,'start',room.frame);if(actionName==='idle'&&model.binding)model.binding.movingAt=undefined;}
                 }
                 // Weapon and projectile steps never come here: the sequence visuals of extendAdapter draw them.
             },
@@ -234,11 +243,35 @@
                 if(!stateOnly)room?.endCinematicAction?.();
                 for(const [sprite,old] of saved){if(old.model){old.model.rotation.copy(old.modelRotation);old.model.scale.copy(old.modelScale);}delete sprite._rrSequenceFacing;sprite.rotation=old.rotation;sprite.scale?.set(old.scaleX,old.scaleY);Object.assign(sprite,{x:old.x,y:old.y,_offsetX:old.offsetX,_offsetY:old.offsetY});if(room){const role=Object.keys(roles).find(k=>roles[k]===sprite);sprite._reactorRoomPosition={...homes[role],...(old.room?{x:old.room.x,y:old.room.y}:{})};}}// A home moved by Set Home Position lasts for the sequence, as in a flat battle.
                 if(!stateOnly&&room&&camera){Object.assign(room.settings.camera,camera);room.settings.cameraSource=cameraSource;}
-                for(const sprite of saved.keys()){sprite.refreshMotion?.();if(sprite._reactorBattler){sprite._reactorBattler.action=null;const binding=sprite._reactorBattler.binding;if(binding){binding.latch={};binding.angles={};}}const model=room?.models.get(sprite._reactorRoomKey);if(model){model.action=null;if(model.binding){model.binding.latch={};model.binding.angles={};}}}
+                // An idle or stance sequence that ends (to start again, or for a state that plays the same sequence) keeps a
+                // looping motion playing (P.keepsLoop), so the next run goes on from where it is: let go for that one frame,
+                // the stance began again from its first, a jolt every second or two (Fleagus's Fighting stance, 2026-12-13).
+                // The state update lets it go when nothing plays for the battler next (P.updateStateMotions).
+                for(const sprite of saved.keys()){sprite.refreshMotion?.();const keep=stateOnly;
+                    if(sprite._reactorBattler){const b=sprite._reactorBattler;if(!(keep&&P.keepsLoop(b,b.action))){b.action=null;const binding=b.binding;if(binding){binding.latch={};binding.angles={};}}else sprite._rrKeptLoop=true;}
+                    const model=room?.models.get(sprite._reactorRoomKey);if(model){if(!(keep&&P.keepsLoop(model,model.action))){model.action=null;if(model.binding){model.binding.latch={};model.binding.angles={};}}else sprite._rrKeptLoop=true;}}
             }
         };adapter.owns=sprite=>saved.has(sprite);return P.extendAdapter(adapter,{manager,subject,targets,ss,room,roles,homes,saved,stateOnly});
     };
-    P.sequenceVisuals=function({ss,room,subject,manager,targets}){
+    /**
+     * The action a motion step gives a model: a motion that loops (its rule repeats), asked for again while it plays,
+     * goes on from where it is. An idle or stance sequence starts over each time it ends, and each start played its
+     * motion again from the first frame: Fleagus's Fighting stance jolted back every second (7.3° in a frame against
+     * 0.7°, owner, 2026-12-13). A motion that plays once starts over, as an attack swung twice does.
+     */
+    /** Whether a model's current action is a looping motion (its rule repeats), kept between runs of a state sequence. */
+    P.keepsLoop=function(record,action){return !!(action&&record?.rules?.find(r=>r.trigger==='action'&&r.name===action.name)?.repeat);};
+    /** A looping motion kept between runs of a state sequence, let go: the battler's state changed, or an action takes it. */
+    P.releaseKeptLoop=function(sprite,room){
+        if(!sprite._rrKeptLoop)return;delete sprite._rrKeptLoop;
+        if(sprite._reactorBattler)sprite._reactorBattler.action=null;
+        const model=room?.models.get(sprite._reactorRoomKey);if(model)model.action=null;
+    };
+    P.continuedAction=function(current,rule,name,key,frame){
+        if(current&&current.name===name&&rule?.repeat)return current;
+        return {name,[key]:frame};
+    };
+    P.sequenceVisuals=function({ss,room,subject,manager,targets,stateOnly}){
         const prefix='extra:sequence:'+(P._visualSerial=(P._visualSerial||0)+1)+':',held=new Map(),flights=[];let serial=0,time=0,closed=false,approachUntil=-1,barrageUntil=-1;
         const point=(sprite,step,height)=>{
             if(!sprite)return null;
@@ -329,8 +362,11 @@
         // in flight with its target, the user and the target it runs at (or
         // stands beside), the targets at the hit with the user when adjacent,
         // else the user. The room glides its shot after these points.
+        // Only an action's own sequence says where the action is: a battler's idle or reaction sequence (`stateOnly`) runs
+        // beside it, and told the hit shot it was at that battler, who had no targets: Fleagus, given a ready stance for his
+        // idle, was framed as the one hit when he attacked the Psychronic (owner, 2026-12-13).
         const reportFocus=()=>{
-            if(!room?.cinematicShot||closed)return;
+            if(!room?.cinematicShot||closed||stateOnly)return;
             const at=(sprite,weight)=>{const p=sprite?._reactorRoomPosition;return p?{x:p.x,y:p.y,z:p.z||0,weight,key:sprite._reactorRoomKey}:null;};
             const user=ss.findTargetSprite(subject),near=(a,b)=>a&&b&&Math.hypot(a.x-b.x,a.y-b.y)<=4;
             // Offsets swing the eye round from straight behind the user: 35 rides a shot, 90 is side-on for a run, 70 sees the hit land.
@@ -626,9 +662,17 @@
      * its picture, in canvas pixels. A model in a room is projected through
      * the room's camera; a flat sprite is measured from its frame.
      */
-    P.battlerScreenBox=function(battler){
+    P.battlerScreenBox=function(battler,{atRest=false}={}){
         const ss=BattleManager._spriteset,sprite=ss?.findTargetSprite?.(battler);if(!sprite)return null;
         const room=ss._reactorRoom;
+        // `atRest`: in the room's resting picture (BattleRoomView.projectAtRest), the overview a cinematic battle comes back to.
+        if(room&&sprite._reactorRoomPosition&&atRest&&room.projectAtRest&&room.cinematicEnabled?.()){
+            const at=sprite._reactorRoomPosition,record=sprite._reactorRoomKey?(room.models.get(sprite._reactorRoomKey)||room.billboards.get(sprite._reactorRoomKey)):null;
+            const tall=record&&room.focusSize?room.focusSize(record).height:2,foot=room.projectAtRest(at),top=room.projectAtRest({...at,z:(at.z||0)+tall});
+            const toGlobal=p=>ss._reactorRoomSprite?.toGlobal?ss._reactorRoomSprite.toGlobal(new PIXI.Point(p.x,p.y)):{x:p.x,y:p.y};
+            const f=toGlobal(foot),t=toGlobal(top);
+            return {x:f.x,top:t.y,bottom:f.y};
+        }
         if(room&&sprite._reactorRoomPosition){
             const foot=room.project(sprite._reactorRoomPosition),bounds=sprite._reactorRoomKey?room.bounds(sprite._reactorRoomKey):null;
             const toGlobal=p=>ss._reactorRoomSprite?.toGlobal?ss._reactorRoomSprite.toGlobal(new PIXI.Point(p.x,p.y)):{x:p.x,y:p.y};
@@ -647,11 +691,15 @@
      * (MOG_BattleHud slides it to the actor's box) is overruled every frame.
      */
     P.anchorCommandWindow=function(window){
-        const actor=BattleManager.actor?.();if(!actor||!(window.visible||window.active))return;
-        const box=P.battlerScreenBox(actor);if(!box||!Number.isFinite(box.x)||!Number.isFinite(box.top))return;
+        const actor=BattleManager.actor?.();if(!(window.visible||window.active))return;
+        // Chosen, it closes where it stood: let go, it jumped to the screen's corner for its closing frames (2026-12-13).
+        if(!actor){const kept=window._rrAnchored;if(kept&&window.openness>0){window.x=kept.x;window.y=kept.y;}return;}
+        // Placed by the battle's resting picture, not a cinematic shot under way (BattleRoomView.projectAtRest).
+        const box=P.battlerScreenBox(actor,{atRest:true});if(!box||!Number.isFinite(box.x)||!Number.isFinite(box.top))return;
         const layerX=(Graphics.width-Graphics.boxWidth)/2,layerY=(Graphics.height-Graphics.boxHeight)/2;
         const x=Math.round(box.x-layerX-window.width/2),y=Math.round(box.top-layerY-window.height-8);
         window.x=Math.max(0,Math.min(Graphics.boxWidth-window.width,x));window.y=Math.max(0,Math.min(Graphics.boxHeight-window.height,y));
+        window._rrAnchored={x:window.x,y:window.y};
     };
     P.installCommandWindowAnchor=function(){
         if(typeof Window_ActorCommand==='undefined')return;
@@ -1022,6 +1070,52 @@
             const perform=Class.prototype.performAction;Class.prototype.performAction=function(action){const result=perform?.call(this,action),sprite=SceneManager._scene?._spriteset?.findTargetSprite(this);if(sprite)P.requestGraphicMotion(sprite,action.isAttack?.()?'attack':action.isGuard?.()?'guard':action.isItem?.()?'item':action.isMagical?.()?'cast':'skill');return result;};
         }
     };
+    /**
+     * Battlers in a Battle Room carry their equipped weapon (owner, 2026-12-13: as units do in a Tactical battle; it was
+     * seen only while a sequence showed it). The weapon's 3D model (Database › Weapons) is held as the battler's own
+     * attack shows it first (the first Show step of its weapon in the sequence its attack resolves to), else in the right
+     * fist. A battler that wields two carries the second in the left hand: as its attack shows the second weapon (Equip
+     * Index 2), else the first one's hold in the other hand (owner: dual wield, a short sword in each hand). They are put
+     * away while the battler's own action shows a weapon of its own, and when it falls. BattlePresentation
+     * "carryWeapons": false (System 1 › Options) turns it off.
+     */
+    P.carryStep=function(battler,index=0){
+        const weapon=battler?.weapons?.()?.[index],R=root.Reactor3D;if(!weapon||!R?.databaseModelSpec?.('weapons',weapon.id))return null;
+        let sequence=null;
+        try{sequence=B.resolve(P.settings,P.sequences,{kind:'skills',itemId:battler.attackSkillId?.()||1,isAttack:true,weaponIds:battler.weapons().map(w=>w.id),classId:battler.isActor?.()?battler.currentClass?.()?.id:0,magical:false,animationId:0,battlerKind:battler.isActor?.()?'actors':'enemies',battlerId:battler.isActor?.()?battler.actorId():battler.enemyId?.()});}catch(error){sequence=null;}
+        const shows=n=>sequence?.steps?.find(st=>st.type==='weapon'&&B.weaponMode(st)==='show'&&(st.iconSource||'weapon')==='weapon'&&(st.equipIndex||1)===n&&['rightHand','leftHand'].includes(st.attachment)&&st.weaponGraphic!=='sheet');
+        let authored=shows(index+1);
+        // The second weapon with no hold of its own: the first one's, in the other hand, held in one hand.
+        if(!authored&&index>0){const first=shows(1);if(first)authored={...first,attachment:first.attachment==='leftHand'?'rightHand':'leftHand',equipIndex:index+1,hands:'one',bone:undefined};}
+        const step={...(authored||B.step('weapon',{mode:'show',attachment:index>0?'leftHand':'rightHand',iconSource:'weapon',equipIndex:index+1,...(index>0?{hands:'one'}:{})})),role:'user',duration:0};
+        // Two carried at once: each in its own hand.
+        if(index===0&&battler.weapons().length>1&&step.hands==='both')step.hands='one';
+        return {step,weaponId:weapon.id};
+    };
+    P.updateCarried=ss=>{
+        const room=ss?._reactorRoom;if(!room)return;
+        const on=P.settings?.carryWeapons!==false,own=BattleManager._reactorSequence?.adapter;
+        for(const sprite of ss.battlerSprites?.()||[]){
+            const battler=sprite._battler||sprite._actor||sprite._enemy,alive=on&&battler&&!battler.isDead?.()&&sprite._reactorRoomKey&&room.models.has(sprite._reactorRoomKey);
+            const weapons=alive?(battler.weapons?.()||[]).slice(0,2):[],carries=sprite._rrCarry||(sprite._rrCarry=[]),busy=!!(own?.owns?.(sprite)&&own.visuals?.held?.has(sprite));
+            sprite._rrCarryNone||=[];
+            for(let index=0;index<2;index++){
+                const weaponId=weapons[index]?.id||0;let carry=carries[index];
+                if(carry&&carry.weaponId!==weaponId){carry.visuals.cleanup();carry=carries[index]=null;}
+                if(!weaponId||sprite._rrCarryNone[index]===weaponId)continue;
+                if(!carry){
+                    const want=P.carryStep(battler,index);if(!want){sprite._rrCarryNone[index]=weaponId;continue;}
+                    const visuals=P.sequenceVisuals({ss,room,subject:battler,manager:BattleManager,targets:[],stateOnly:true});
+                    visuals.cue(want.step,0,[battler]);carry=carries[index]={visuals,weaponId,frame:0};
+                }
+                // Put away while the battler's own sequence holds a weapon of its own.
+                const entry=carry.visuals.held.get(sprite),record=entry&&room.models.get(entry.key);
+                if(busy){if(record?.object)record.object.visible=false;carry.hidden=true;continue;}
+                carry.hidden=false;carry.visuals.pose(++carry.frame);
+            }
+        }
+    };
+    P.dropCarried=ss=>{for(const sprite of ss?.battlerSprites?.()||[]){for(const carry of sprite._rrCarry||[])carry?.visuals.cleanup();sprite._rrCarry=null;delete sprite._rrCarryNone;}};
     // `cut` (the battle's end, the scene's) ends their animations at once; otherwise (an action starting) a state's
     // animations are held and others play out.
     P.cancelStates=(ss,cut=false)=>{for(const sprite of ss?.battlerSprites?.()||[]){const player=sprite._rrStatePlayer;if(player&&cut)player.adapter.cut=true;player?.cancel();sprite._rrStatePlayer=null;sprite._rrStateOwner=null;if(cut)P.cutHeldAnimations(sprite);}};
@@ -1052,7 +1146,7 @@
             // A state added while nothing plays is looked at again: one with a sequence of its own starts it (it waited for
             // the battler's next change of motion).
             const stateKey=(battler._states||[]).join(',');if(sprite._rrStateKey!==stateKey){sprite._rrStateKey=stateKey;if(!sprite._rrStatePlayer)sprite._rrStateFinished=false;}
-            if(BattleManager._reactorSequence?.adapter.owns(sprite)){sprite._rrStatePlayer?.cancel();sprite._rrStatePlayer=null;continue;}
+            if(BattleManager._reactorSequence?.adapter.owns(sprite)){sprite._rrStatePlayer?.cancel();sprite._rrStatePlayer=null;P.releaseKeptLoop(sprite,ss._reactorRoom);continue;}
             const identity=P.battlerIdentity(battler),state=battler._rrReaction||(sprite._rrStatePlayer&&!['idle','moving','input','ready','chant','guard','abnormal','sleep','dying','dead'].includes(sprite._rrStateName)?sprite._rrStateName:!sprite._rrEntered?'entry':P.battlerState(battler,sprite));
             const reaction=!!battler._rrReaction||!sprite._rrEntered;sprite._rrEntered=true;
             if(battler._rrReaction)delete battler._rrReaction;
@@ -1063,6 +1157,8 @@
                 else sprite._rrStateFinished=true;
             }
             const player=sprite._rrStatePlayer;if(player){try{player.update();}catch(error){P.warn(error);player.cancel();}if(player.done){sprite._rrStatePlayer=null;sprite._rrStateFinished=!['idle','moving','input','ready','chant','guard','abnormal','sleep','dying','dead'].includes(state);}}
+            // A looping motion kept from the last state sequence: a sequence playing now has it (and sets its own motion); with none, let go.
+            if(sprite._rrKeptLoop&&!sprite._rrStatePlayer&&sprite._rrStateFinished)P.releaseKeptLoop(sprite,ss._reactorRoom);else if(sprite._rrStatePlayer&&!sprite._rrStatePlayer.done)delete sprite._rrKeptLoop;
         }
     };
     P.install=function(){
@@ -1171,9 +1267,9 @@
                 P.createRoom(this,config,token).catch(P.warn).finally(()=>{if(this._reactorRoomToken===token)this._reactorRoomLoading=false;});}
         };
         Scene_Battle.prototype.isReady=function(){return !this._reactorRoomLoading&&ready.call(this);};
-        Scene_Battle.prototype.terminate=function(){P.resetSlow();P.cancelStates(this._spriteset,true);P.clearBattlerLayers(this._spriteset);this._reactorRoomToken=null;{const holder=this._spriteset?._reactorRoomSprite;if(holder?._rrPass){holder._rrPass.removeFromParent();holder._rrPass.destroy();holder._rrPass=null;holder._rrPassGeneration=-1;}}this._spriteset?._reactorRoom?.dispose();BattleManager._reactorSequence?.cancel();BattleManager._reactorSequence=null;return terminate.call(this);};
+        Scene_Battle.prototype.terminate=function(){P.resetSlow();P.dropCarried(this._spriteset);P.cancelStates(this._spriteset,true);P.clearBattlerLayers(this._spriteset);this._reactorRoomToken=null;{const holder=this._spriteset?._reactorRoomSprite;if(holder?._rrPass){holder._rrPass.removeFromParent();holder._rrPass.destroy();holder._rrPass=null;holder._rrPassGeneration=-1;}}this._spriteset?._reactorRoom?.dispose();BattleManager._reactorSequence?.cancel();BattleManager._reactorSequence=null;return terminate.call(this);};
         const updateSprites=Spriteset_Battle.prototype.update;
-        Spriteset_Battle.prototype.update=function(){updateSprites.call(this);P.updateStates(this);if(this._reactorRoom)P.updateRoom(this);else for(const update of this._rrSequenceVisualUpdates||[])update();};
+        Spriteset_Battle.prototype.update=function(){updateSprites.call(this);P.updateStates(this);if(this._reactorRoom){P.updateCarried(this);P.updateRoom(this);}else for(const update of this._rrSequenceVisualUpdates||[])update();};
         PluginManager.registerCommand('RPGReactor','BattleSequenceSkip',()=>{const player=BattleManager._reactorSequence;if(player){player.skip();while(player.adapter.pendingImpact)player.adapter.resolveNext();}});
         PluginManager.registerCommand('RPGReactor','BattleRoomCamera',function(args){const room=SceneManager._scene?._spriteset?._reactorRoom;if(room){Object.assign(room.settings.camera,room.cameraState());room.settings.cameraSource='custom';for(const key of ['x','y','z','yaw','pitch','distance'])if(args[key]!==undefined&&Number.isFinite(Number(args[key])))room.settings.camera[key]=Number(args[key]);}});
     };

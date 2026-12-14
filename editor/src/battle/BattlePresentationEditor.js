@@ -14,7 +14,52 @@ class BattlePresentationEditor {
     changed() { this.db.mutationGeneration++;this.parent.updateStatus(this.text('Modified')); }
     settings() { return this.db.data.battlePresentation ||= ReactorBattleData.empty(); }
     element(tag,classes,text,raw=false) { const e=document.createElement(tag);e.className=classes||'';if(text!==undefined)this.setText(e,text,raw);return e; }
-    select(options,value,onChange) {const s=this.element('select','database-field-value');for(const [id,name,raw] of options){const o=this.element('option','',name,raw);o.value=id;s.append(o);}s.value=String(value);s.onchange=()=>onChange(s.value);return s;}
+    // An entry is [id, name, raw], or { group, options } for a labelled group of them.
+    select(options,value,onChange) {const s=this.element('select','database-field-value');const add=(host,[id,name,raw])=>{const o=this.element('option','',name,raw);o.value=id;host.append(o);};for(const entry of options){if(entry&&!Array.isArray(entry)&&entry.group){const g=this.element('optgroup');g.label=this.text(entry.group);entry.options.forEach(o=>add(g,o));s.append(g);}else add(s,entry);}s.value=String(value);s.onchange=()=>onChange(s.value);return s;}
+    /**
+     * A Battler Motion sequence that plays one motion of the shared motion library and nothing else (`library:<id>`),
+     * made the first time it is chosen for a battler's idle, reaction or other state and found again after: picked
+     * straight from the motion library, without building a sequence first (owner, 2026-12-13).
+     */
+    /**
+     * A sequence as every picker lists it: its number first, four digits, then its name, so the numbers stand in one
+     * column however long the names are (owner, 2026-12-13: the name-then-number lists zigzagged).
+     */
+    sequenceName(id){const s=this.db.data.actionSequences?.[id];return `${String(id).padStart(4,'0')}: ${s?.name||''}`.trim();}
+    /**
+     * The battler's own 3D model's animations a reaction or idle can play: those set to play while standing (Idle)
+     * and those played by name (action). Read from its model.json; [] for a sprite battler or anything else.
+     * (Owner, 2026-12-13: Elija's Idle was not among the choices, while another battler's "Fleagus — Idle" was.)
+     */
+    modelAnimations(kind,record){
+        try{
+            if(!['actors','enemies'].includes(kind)||typeof RRDatabase3DBindings==='undefined')return null;
+            const project=this.project();if(!project?.path)return null;
+            const binding=RRDatabase3DBindings.get(project.path,kind,record.id,kind==='actors'?'battler':undefined);
+            const graphic=ReactorBattleData.graphic(this.settings(),kind,record.id,record,binding),name=graphic?.type==='model'&&graphic.model?.name;
+            if(!name)return null;
+            const fs=require('fs'),path=require('path'),file=path.join(project.path,'3d',...String(name).split('/'),'model.json');
+            const animations=JSON.parse(fs.readFileSync(file,'utf8')).animations||[];
+            const seen=new Set(),list=[];
+            for(const a of animations){const n=String(a?.name||'').trim();if(!n||seen.has(n.toLowerCase())||!['idle','action'].includes(a.trigger))continue;seen.add(n.toLowerCase());list.push({name:n,idle:a.trigger==='idle'});}
+            return {model:String(name).split('/').pop(),animations:list};
+        }catch(error){return null;}
+    }
+    /** The motion sequence that plays one of a model's own animations, made the first time it is chosen and found again after. */
+    modelSequence(model,animation){
+        const B=ReactorBattleData,records=this.db.data.actionSequences||=[null],motion=animation.idle?'idle':animation.name,name=`${model} — ${animation.name}`;
+        const found=records.find(s=>s&&B.purpose(s)==='motion'&&s.name===name&&s.steps?.length===1&&s.steps[0].type==='motion'&&s.steps[0].motion===motion);
+        if(found)return found.id;
+        const id=records.length;records.push({id,version:1,purpose:'motion',name,steps:[B.step('motion',{motion,duration:60})]});
+        return id;
+    }
+    librarySequence(value){
+        const B=ReactorBattleData,records=this.db.data.actionSequences||=[null];
+        const found=records.find(s=>s&&B.purpose(s)==='motion'&&s.steps?.length===1&&s.steps[0].type==='motion'&&s.steps[0].motion===value&&!(s.steps[0].parts||[]).length);
+        if(found)return found.id;
+        const id=records.length;records.push({id,version:1,purpose:'motion',name:B.libraryMotionLabel(value),steps:[B.step('motion',{motion:value,duration:60})]});
+        return id;
+    }
     field(host,label,input) {const row=this.element('label','rr-battle-field');row.append(this.element('span','',label),input);host.append(row);return input;}
     number(host,label,value,change,step=.1) {const input=this.element('input','database-field-value');input.type='number';input.step=step;input.value=value;input.onchange=()=>{if(Number.isFinite(input.valueAsNumber))change(input.valueAsNumber);};return this.field(host,label,input);}
     button(label,fn,raw=false) {const b=this.element('button','rr-btn-secondary',label,raw);b.type='button';b.onclick=fn;return b;}
@@ -41,7 +86,7 @@ class BattlePresentationEditor {
         const value=()=>settings[kind]?.[record.id]||{mode:'inherit'};
         const assignedCount=()=>{const v=value();if(v.mode==='sequence'||v.mode==='existing')return 1;return Object.values(v.phases||{}).filter(p=>p?.mode&&p.mode!=='inherit').length+Object.values(v.states||{}).filter(p=>p?.mode&&p.mode!=='inherit').length;};
         // A sequence is named as the Action Sequences list names it: its name, then its number.
-        const sequenceLabel=id=>{const s=this.db.data.actionSequences?.[id];return s?`${s.name||''} #${id}`.trim():'#'+id;};
+        const sequenceLabel=id=>this.sequenceName(id);
         const describe=()=>{const v=value(),count=assignedCount();status.textContent=v.mode==='sequence'?this.text(this.message('Sequence: {name}',{name:sequenceLabel(v.sequenceId)})):v.mode==='existing'?this.text('Engine / plugin action'):count?this.text(this.message('{n} assigned',{n:count})):this.text('Using defaults');};
         panel.open=assignedCount()>0;panel.ontoggle=()=>{this.assignmentOpen=panel.open;};if(this.assignmentOpen!==undefined)panel.open=this.assignmentOpen;
         const set=binding=>{settings[kind]||={};settings[kind][record.id]=binding;this.changed();};
@@ -106,7 +151,7 @@ class BattlePresentationEditor {
                 const binding=current.phases?.[phase]||{mode:'inherit'},line=this.element('div','rr-battle-phase-row');list.append(line);
                 const cap=this.element('div','rr-battle-phase-caption');cap.append(this.element('span','rr-battle-phase-number',String(B.actionPhases.findIndex(p=>p[0]===phase)+1),true),this.element('strong','',label));line.append(cap);
                 cap.title=this.text(help);line.classList.add('rr-battle-phase-compact');
-                const choices=[['inherit','Inherit'],['existing','Built-in'],...(this.db.data.actionSequences||[]).filter(s=>s&&B.purpose(s)===phase).map(s=>['sequence:'+s.id,s.name||'#'+s.id,true])];
+                const choices=[['inherit','Inherit'],['existing','Built-in'],...(this.db.data.actionSequences||[]).filter(s=>s&&B.purpose(s)===phase).map(s=>['sequence:'+s.id,this.sequenceName(s.id),true])];
                 if(binding.mode==='sequence'&&!choices.some(o=>o[0]==='sequence:'+binding.sequenceId))choices.push(['sequence:'+binding.sequenceId,this.message('Missing or Incompatible Sequence #{id}',{id:binding.sequenceId})]);
                 const row=this.element('div','rr-battle-assignment-controls');line.append(row);
                 row.append(this.select(choices,binding.mode==='sequence'?'sequence:'+binding.sequenceId:binding.mode,id=>{
@@ -118,11 +163,20 @@ class BattlePresentationEditor {
             }
             }
             if(['actors','enemies','classes','skills','items'].includes(kind)){
+                const ownModel=this.modelAnimations(kind,record);
                 const details=this.element('details','rr-battle-motion-details');details.append(this.element('summary','','Reactions and Idle Motions'));body.append(details);
                 details.append(this.element('p','rr-battle-help','Separate from the action phases above: how the battler stands, gets hit, evades, or falls. These never apply damage.'));
                 for(const [state,label] of B.battlerStates.filter(([state])=>!['abnormal','sleep'].includes(state)&&(!['skills','items'].includes(kind)||['damage','evade','magicEvade','collapse'].includes(state)))){
-                    const binding=value().states?.[state]||{mode:'inherit'},options=[['inherit','Follow Battler Defaults'],['existing','Use Built-in Motion'],...(this.db.data.actionSequences||[]).filter(s=>s&&B.purpose(s)==='motion').map(s=>['sequence:'+s.id,s.name||'#'+s.id,true])];
+                    // The battler's own model's animations, the motion sequences (shared by every battler), then the whole
+                    // motion library: an animation or a library motion chosen becomes a sequence of its own (modelSequence,
+                    // librarySequence).
+                    const binding=value().states?.[state]||{mode:'inherit'},options=[['inherit','Follow Battler Defaults'],['existing','Use Built-in Motion'],
+                        ...(ownModel?.animations.length?[{group:this.message('3D Model: {name}',{name:ownModel.model}),options:ownModel.animations.map(a=>['model:'+a.name,a.name,true])}]:[]),
+                        {group:'Motion Sequences (any battler)',options:(this.db.data.actionSequences||[]).filter(s=>s&&B.purpose(s)==='motion').map(s=>['sequence:'+s.id,this.sequenceName(s.id),true])},
+                        ...(B.libraryMotionGroups?.()||[]).map(g=>({group:this.message('Motion Library: {group}',{group:this.text(g.label)}),options:g.motions.map(m=>[m.value,m.label,true])}))];
                     const row=this.element('div','rr-battle-phase-row');details.append(row);row.append(this.element('strong','',label));const controls=this.element('div','rr-battle-assignment-controls');row.append(controls);controls.append(this.select(options,binding.mode==='sequence'?'sequence:'+binding.sequenceId:binding.mode,id=>{
+                        if(id.startsWith(B.LIBRARY_MOTION))id='sequence:'+this.librarySequence(id);
+                        if(id.startsWith('model:')){const animation=ownModel?.animations.find(a=>a.name===id.slice(6));if(!animation)return;id='sequence:'+this.modelSequence(ownModel.model,animation);}
                         set({...value(),states:{...value().states,[state]:id.startsWith('sequence:')?{mode:'sequence',sequenceId:Number(id.slice(9))}:{mode:id}}});draw();
                     }));
                     controls.querySelector('select').setAttribute('aria-label',this.text(label));
@@ -354,7 +408,7 @@ class BattlePresentationEditor {
             motionRow.replaceChildren();const binding=reaction(),own=get().motion;
             const options=STOCK.map((name,index)=>['stock:'+index,name]).concat(OTHER.map(name=>['sprite:'+name,label(name)]));
             if(own&&!OTHER.includes(own))options.push(['sprite:'+own,own,true]);
-            options.push(...(this.db.data.actionSequences||[]).filter(s=>s&&B.purpose(s)==='motion').map(s=>['sequence:'+s.id,s.name||'#'+s.id,true]));
+            options.push(...(this.db.data.actionSequences||[]).filter(s=>s&&B.purpose(s)==='motion').map(s=>['sequence:'+s.id,this.sequenceName(s.id),true]));
             if(binding.mode==='sequence'&&!this.db.data.actionSequences?.[binding.sequenceId])options.push(['sequence:'+binding.sequenceId,this.message('Missing Sequence #{id}',{id:binding.sequenceId})]);
             const select=this.select(options,chosen(),value=>{
                 const [kind,rest]=[value.slice(0,value.indexOf(':')),value.slice(value.indexOf(':')+1)];
@@ -421,7 +475,7 @@ class BattlePresentationEditor {
      */
     herePanel(details,config,troopEditor){
         this.roomPanelKept=key=>!!(details.isConnected&&details.querySelector(`[data-place="${key}"][data-kept="1"]`));
-        const help=this.element('p','rr-battle-help','The battle is staged where it begins: the party where the player stands, the enemies ahead. Pick a place it is fought to see it in the preview; drag an enemy there, or set it up, to give that place a layout of its own.');
+        const help=this.element('p','rr-battle-help','This battle is fought on the map, where it starts. Unless you set it up, the party stands where the player is and the enemies ahead. Click a place below to see it in the preview, then Set Up Battle to choose the camera and where everyone stands there.');
         const list=this.element('div','rr-battle-here-places');list.append(this.element('p','rr-battle-help','Looking for where this troop is fought…'));
         details.append(help,list);
         this.troopUses(troopEditor.currentTroopId).then(uses=>{
@@ -438,9 +492,10 @@ class BattlePresentationEditor {
                     row.tabIndex=0;row.setAttribute('role','tab');row.classList.toggle('is-picked',key===picked);
                     const pick=()=>{this.herePreviewKey=key;for(const other of list.children)other.classList.toggle('is-picked',other===row);troopEditor.loadAndRenderCanvas?.();};
                     row.onclick=e=>{if(!e.target.closest('button'))pick();};row.onkeydown=e=>{if((e.key==='Enter'||e.key===' ')&&e.target===row){e.preventDefault();pick();}};
-                    row.append(this.element('span','rr-battle-here-state',kept?'Own layout':'Automatic'));
-                    row.append(this.button(kept?'Edit Here':'Set Up Here',()=>this.setUpPlace(config,troopEditor,use,key)));
-                    if(kept)row.append(this.button('Use Automatic',()=>{delete config.places[key];this.changed();this.roomPanelRedraw?.();}));
+                    // Automatic: the game places everyone round the player; Custom: the camera and places set up here.
+                    row.append(this.element('span','rr-battle-here-state',kept?'Custom':'Automatic'));
+                    const setUp=this.button('Set Up Battle',()=>this.setUpPlace(config,troopEditor,use,key));setUp.title=this.text('Choose the camera and where everyone stands when this battle starts here.');row.append(setUp);
+                    if(kept){const reset=this.button('Reset to Automatic',()=>{delete config.places[key];this.changed();this.roomPanelRedraw?.();troopEditor.loadAndRenderCanvas?.();});reset.title=this.text('Forget this setup: the party stands where the player is and the enemies ahead.');row.append(reset);}
                 }else row.append(this.element('span','rr-battle-here-state','Automatic'));
                 list.append(row);
             }
@@ -463,7 +518,7 @@ class BattlePresentationEditor {
             const grid=this.element('div','rr-battle-unit-grid');host.append(grid);
             for(const key of ['x','y','z','facing'])this.number(grid,key==='facing'?'Facing':key.toUpperCase(),Math.round((p[key]||0)*100)/100,value=>api.set(side,index,{[key]:value}),key==='facing'?15:.1);
             if(api.ground){const g=api.ground(p.x,p.y);const b=this.button('Stand on Ground',()=>api.set(side,index,{z:g}));b.disabled=g===null||Math.abs((p.z||0)-g)<.001;host.append(b);}
-            host.append(this.element('p','rr-battle-help','Drag a marker in the preview (P: party, E: enemy). Arrow keys move the picked one, Q and E turn it; Shift for bigger steps.'));
+            host.append(this.element('p','rr-battle-help','Drag a marker in the preview (P: party, E: enemy), or draw a box round several to move them together; Shift-click adds or removes one. Arrow keys move the picked ones, Q and E turn them; Shift for bigger steps.'));
         };
         const draw=this.drawUnitFields;draw();
     }
@@ -495,7 +550,7 @@ class BattlePresentationEditor {
         const kept=config.places&&config.places[key],place=kept?JSON.parse(JSON.stringify(kept)):this.placeLayout(config,troopEditor,use);
         this.herePreviewKey=key;
         const R=window.Reactor3D,ground=(x,y)=>{try{const g=R?.groundHeightAt?R.groundHeightAt(use.map,Math.round(x)+.5,Math.round(y)+.5):null;return Number.isFinite(g)?g:null;}catch(error){return null;}};
-        await this.roomDialog(place,troopEditor,done=>{config.places||={};config.places[key]={type:'room',mapId:use.mapId,cameraSource:done.cameraSource||'custom',camera:done.camera,actors:done.actors,enemies:done.enemies};this.roomPanelRedraw?.();},{ground});
+        await this.roomDialog(place,troopEditor,done=>{config.places||={};config.places[key]={type:'room',mapId:use.mapId,cameraSource:done.cameraSource||'custom',camera:done.camera,actors:done.actors,enemies:done.enemies};this.roomPanelRedraw?.();},{ground,title:'Battle Setup'});
     }
     /** The open project: the Database's copy, else the editor's (the map picker's 3D view asks before the Database is opened). */
     project() { return this.parent.currentProject || window.reactor?.projectController?.getCurrentProject?.() || null; }
@@ -520,7 +575,8 @@ class BattlePresentationEditor {
             animation:id=>this.db.data.animations[id],effectUrl:name=>'file://'+path.join(project.path,'effects',name+'.efkefc'),
             image:(kind,name)=>new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>resolve({image:img,width:img.naturalWidth,height:img.naturalHeight,isReady:()=>true,addLoadListener:fn=>fn()});img.onerror=()=>reject(Error('Missing '+kind+'/'+name));img.src=RRAssetFiles.imageUrlFor(path.join(project.path,'img',kind),name);}),
             model:async spec=>{
-                const template=await editor._loadTemplate({name:spec.name,ext:spec.ext,file:spec.file,texture:spec.texture});
+                // As the game draws it, not in the 3D Models page's studio form (Database3DEditor._loadTemplate).
+                const template=await editor._loadTemplate({name:spec.name,ext:spec.ext,file:spec.file,texture:spec.texture},{studio:false});
                 const file=path.join(project.path,'3d',spec.name,'model.json');
                 return {template,sidecar:fs.existsSync(file)?RRJson.parse(fs.readFileSync(file)):{}};
             },warn:console.warn
@@ -561,6 +617,34 @@ class BattlePresentationEditor {
         const steps=Math.floor(clock.owed/step);
         clock.owed-=steps*step;
         return steps;
+    }
+    /**
+     * One picture of a room preview per refresh. The room's clock advances by the 60ths owed (`steps`, once, as the
+     * game's own room does with `owed`); on a refresh that owes none, the room is drawn again at the same moment, and
+     * only when something moved (`moved`): the camera, or a unit being placed. The previews drew only on whole 60ths,
+     * so on a 180 Hz screen the camera moved on every third refresh while it was dragged (troop 9's place on the map,
+     * measured 2026-12-13: 540 refreshes, 180 pictures of 1.2 ms each), and a late refresh drew two to four pictures.
+     */
+    drawRoomFrame(view,steps,moved) {
+        if(steps){view.owed=steps;view.render();return true;}
+        if(!moved)return false;
+        // The same moment again: the clock is put back the one frame render() adds, and effects are held.
+        const paused=view.effectsPaused;view.effectsPaused=true;view.frame-=1;
+        try{view.render();}finally{view.effectsPaused=paused;}
+        return true;
+    }
+    /**
+     * Several units at once (owner, 2026-12-13: move all seven party members together). The units whose markers lie
+     * inside a box drawn on a preview: `points` [{side,index,x,y,visible}] in the preview's pixels, `a` and `b` its corners.
+     */
+    static unitsInBox(points,a,b) {
+        const left=Math.min(a.x,b.x),right=Math.max(a.x,b.x),top=Math.min(a.y,b.y),bottom=Math.max(a.y,b.y);
+        return points.filter(p=>p.visible!==false&&p.x>=left&&p.x<=right&&p.y>=top&&p.y<=bottom).map(p=>({side:p.side,index:p.index}));
+    }
+    /** The box being drawn, dashed over a light wash, in the preview's pixels. */
+    drawSelectionBox(ctx,box,scale=1) {
+        if(!box)return;const x=Math.min(box.x0,box.x1),y=Math.min(box.y0,box.y1),w=Math.abs(box.x1-box.x0),h=Math.abs(box.y1-box.y0);
+        ctx.save();ctx.fillStyle='rgba(255,204,51,0.12)';ctx.fillRect(x,y,w,h);ctx.strokeStyle='#ffcc33';ctx.lineWidth=1.5*scale;ctx.setLineDash([6*scale,4*scale]);ctx.strokeRect(x+.5,y+.5,w,h);ctx.restore();
     }
     drawRoomCast(view,settings,cast) {
         for(const item of cast){
@@ -621,37 +705,61 @@ class BattlePresentationEditor {
             this.previewApi={counts,selection,select,position:(side,index)=>ReactorBattleData.position(settings,side,index),ground:groundAt,
                 set:(side,index,change)=>{setUnit(side,index,change);commit(side,index);this.drawUnitFields?.();}};
             this.drawUnitFields?.();
-            let drag=null;
+            let drag=null,box=null;
+            // Several units at once: a box drawn on empty space (or Shift-drag anywhere) picks every unit inside it, and
+            // Shift-click adds one or takes it out. Dragging one of them, the arrow keys and Q/E move or turn them all.
+            let group=[];
+            const inGroup=(side,index)=>group.some(u=>u.side===side&&u.index===index);
+            const members=()=>{const s=selection();return group.length>1&&inGroup(s.side,s.index)?group:[{side:s.side,index:s.index}];};
             const pointer=e=>{const r=canvas.getBoundingClientRect();return {x:(e.clientX-r.left)*view.width/r.width,y:(e.clientY-r.top)*view.height/r.height};};
-            const down=e=>{
-                if(e.button!==0||!current())return;
-                const at=pointer(e);let selected=null,distance=Infinity;
+            const markerAt=at=>{let found=null,distance=Infinity;
                 for(const side of ['enemies','actors'])for(let i=0;i<counts[side];i++){
                     const p=view.project(ReactorBattleData.position(settings,side,i)),bounds=view.bounds('cast:'+side+':'+i),d=Math.hypot(at.x-p.x,at.y-p.y);
-                    if((d<18*view.width/canvas.clientWidth||bounds&&at.x>=bounds.x&&at.x<=bounds.x+bounds.width&&at.y>=bounds.y&&at.y<=bounds.y+bounds.height)&&d<distance){selected={side,index:i};distance=d;}
+                    if((d<18*view.width/canvas.clientWidth||bounds&&at.x>=bounds.x&&at.x<=bounds.x+bounds.width&&at.y>=bounds.y&&at.y<=bounds.y+bounds.height)&&d<distance){found={side,index:i};distance=d;}
+                }return found;};
+            const down=e=>{
+                if(e.button!==0||!current())return;
+                const at=pointer(e),selected=markerAt(at);e.preventDefault();canvas.focus({preventScroll:true});
+                if(e.shiftKey&&selected){
+                    if(inGroup(selected.side,selected.index)){group=group.filter(u=>u.side!==selected.side||u.index!==selected.index);const s=selection();if(s.side===selected.side&&s.index===selected.index&&group.length)select(group[0].side,group[0].index);}
+                    else{const s=selection();if(!group.length&&(s.side!==selected.side||s.index!==selected.index))group=[{side:s.side,index:s.index}];group.push(selected);select(selected.side,selected.index);}
+                    moved=true;return;
                 }
-                if(selected===null)return;e.preventDefault();canvas.focus({preventScroll:true});select(selected.side,selected.index);
+                if(!selected||e.shiftKey){box={x0:at.x,y0:at.y,x1:at.x,y1:at.y,add:e.shiftKey};canvas.setPointerCapture(e.pointerId);moved=true;return;}
+                if(!inGroup(selected.side,selected.index))group=[];
+                select(selected.side,selected.index);
                 const start=ReactorBattleData.position(settings,selected.side,selected.index),hit=view.pick(at.x,at.y,start.z||0);if(!hit)return;
-                drag={...selected,start,hit,changed:false};view.cameraFollowFrozen=true;canvas.setPointerCapture(e.pointerId);canvas.style.cursor='grabbing';
+                drag={hit,start,units:members().map(u=>({...u,start:{...ReactorBattleData.position(settings,u.side,u.index)}})),changed:false};
+                view.cameraFollowFrozen=true;canvas.setPointerCapture(e.pointerId);canvas.style.cursor='grabbing';
             };
             const move=e=>{
+                if(box){const at=pointer(e);box.x1=at.x;box.y1=at.y;moved=true;return;}
                 if(!drag)return;const at=pointer(e),hit=view.pick(at.x,at.y,drag.start.z||0);if(!hit)return;
-                setUnit(drag.side,drag.index,{x:drag.start.x+hit.x-drag.hit.x,y:drag.start.y+hit.y-drag.hit.y});drag.changed=true;
+                for(const u of drag.units)setUnit(u.side,u.index,{x:u.start.x+hit.x-drag.hit.x,y:u.start.y+hit.y-drag.hit.y});drag.changed=true;moved=true;
             };
-            const up=e=>{if(!drag)return;const held=drag;drag=null;view.cameraFollowFrozen=false;view.cameraFollowResume=true;canvas.style.cursor='';
-                if(e.type==='pointercancel'){settings[held.side][held.index]=held.start;}
-                else if(held.changed){commit(held.side,held.index);this.drawUnitFields?.();}
+            const up=e=>{
                 if(e.pointerId!==undefined&&canvas.hasPointerCapture(e.pointerId))canvas.releasePointerCapture(e.pointerId);
+                if(box){const held=box;box=null;moved=true;if(e.type==='pointercancel')return;
+                    const points=[];for(const side of ['actors','enemies'])for(let i=0;i<counts[side];i++)points.push({side,index:i,...view.project(ReactorBattleData.position(settings,side,i))});
+                    const inside=Math.hypot(held.x1-held.x0,held.y1-held.y0)<4?[]:BattlePresentationEditor.unitsInBox(points,{x:held.x0,y:held.y0},{x:held.x1,y:held.y1});
+                    group=held.add?[...group,...inside.filter(u=>!inGroup(u.side,u.index))]:inside;
+                    const s=selection();if(group.length&&!inGroup(s.side,s.index))select(group[0].side,group[0].index);
+                    return;}
+                if(!drag)return;const held=drag;drag=null;view.cameraFollowFrozen=false;view.cameraFollowResume=true;canvas.style.cursor='';
+                if(e.type==='pointercancel'){for(const u of held.units)settings[u.side][u.index]=u.start;moved=true;}
+                else if(held.changed){for(const u of held.units)commit(u.side,u.index);this.drawUnitFields?.();}
             };
             const key=e=>{
-                if(!current()||e.ctrlKey||e.altKey||e.metaKey)return;const {side,index}=selection(),p=ReactorBattleData.position(settings,side,index),step=e.shiftKey?1:.1,turn=e.shiftKey?45:15;
-                const change=({ArrowLeft:{x:p.x-step},ArrowRight:{x:p.x+step},ArrowUp:{y:p.y-step},ArrowDown:{y:p.y+step}})[e.key]||(e.key.toLowerCase()==='q'?{facing:(p.facing||0)-turn}:e.key.toLowerCase()==='e'?{facing:(p.facing||0)+turn}:null);
-                if(!change)return;e.preventDefault();e.stopPropagation();this.previewApi.set(side,index,change);
+                if(!current()||e.ctrlKey||e.altKey||e.metaKey)return;const step=e.shiftKey?1:.1,turn=e.shiftKey?45:15,k=e.key.toLowerCase();
+                const changeFor=p=>({ArrowLeft:{x:p.x-step},ArrowRight:{x:p.x+step},ArrowUp:{y:p.y-step},ArrowDown:{y:p.y+step}})[e.key]||(k==='q'?{facing:(p.facing||0)-turn}:k==='e'?{facing:(p.facing||0)+turn}:null);
+                const units=members();if(!changeFor(ReactorBattleData.position(settings,units[0].side,units[0].index)))return;e.preventDefault();e.stopPropagation();
+                for(const u of units){setUnit(u.side,u.index,changeFor(ReactorBattleData.position(settings,u.side,u.index)));commit(u.side,u.index);}
+                this.drawUnitFields?.();moved=true;
             };
             canvas.addEventListener('keydown',key);
             for(const [type,fn] of [['pointerdown',down],['pointermove',move],['pointerup',up],['pointercancel',up],['lostpointercapture',up]])canvas.addEventListener(type,fn);
             stopPlacement=()=>{for(const [type,fn] of [['pointerdown',down],['pointermove',move],['pointerup',up],['pointercancel',up],['lostpointercapture',up],['keydown',key]])canvas.removeEventListener(type,fn);canvas.style.cursor='';if(this.previewApi?.counts===counts){this.previewApi=null;this.drawUnitFields?.();}};
-            const clock={};
+            const clock={};let moved=false;
             // The canvas's CSS width sets the marker size; it is read when the
             // canvas reports a resize, not every frame (a forced layout each time).
             let cssWidth=Math.max(1,canvas.clientWidth);
@@ -660,19 +768,20 @@ class BattlePresentationEditor {
             const draw=(now=performance.now())=>{if(!current()){cleanup();return;}
                 const steps=this.roomFrameSteps(clock,now);
                 // The setup dialog owns the visible renderer while open.
-                if(steps&&!document.querySelector('.rr-battle-room-modal')){
+                if((steps||moved)&&!document.querySelector('.rr-battle-room-modal')){
                     this.drawRoomCast(view,settings,cast);
                     for(const item of cast)if(item.side==='enemies'){const record=view.models.get(item.key)||view.billboards.get(item.key);if(record?.object)record.object.visible=!troopEditor.currentTroop.members[item.index]?.hidden;}
-                    for(let step=0;step<steps;step++)view.render();
+                    this.drawRoomFrame(view,steps,moved);moved=false;
                     ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(view.renderer.domElement,0,0,canvas.width,canvas.height);
                     const scale=canvas.width/(sizeObserver?cssWidth:Math.max(1,canvas.clientWidth)),picked=selection();
                     for(const side of ['actors','enemies'])for(let i=0;i<counts[side];i++){
                         const at=ReactorBattleData.position(settings,side,i),p=view.project(at);if(!p.visible)continue;
-                        const chosen=picked.side===side&&picked.index===i;ctx.fillStyle=chosen?'#ffcc33':side==='actors'?'#5fb8ff':'#ff6680';
+                        const chosen=picked.side===side&&picked.index===i||group.length>1&&inGroup(side,i)&&inGroup(picked.side,picked.index);ctx.fillStyle=chosen?'#ffcc33':side==='actors'?'#5fb8ff':'#ff6680';
                         // The one picked shows which way it faces: a short line from its marker.
                         if(chosen){const r=(at.facing||0)*Math.PI/180,tip=view.project({...at,x:at.x+Math.sin(r)*.9,y:at.y+Math.cos(r)*.9});if(tip.visible){ctx.strokeStyle=ctx.fillStyle;ctx.lineWidth=2*scale;ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(tip.x,tip.y);ctx.stroke();}}
                         ctx.beginPath();ctx.arc(p.x,p.y,5*scale,0,Math.PI*2);ctx.fill();ctx.font=(12*scale)+'px sans-serif';ctx.fillText((side==='actors'?'P':'E')+(i+1),p.x+9*scale,p.y+4*scale);
                     }
+                    this.drawSelectionBox(ctx,box,scale);
                     if(troopEditor.showBattleUI){const setup=troopEditor.battleUISetup||troopEditor.refreshBattleUISetup();if(setup)troopEditor.drawBattleUIOverlay(ctx,setup);}
                 }
                 raf=requestAnimationFrame(draw);
@@ -701,7 +810,7 @@ class BattlePresentationEditor {
         return navigation;
     }
     async roomDialog(config,troopEditor,onOk,options={}) {
-        const draft=JSON.parse(JSON.stringify(config)),{panel,body}=this.section('Battle Room Setup');
+        const draft=JSON.parse(JSON.stringify(config)),{panel,body}=this.section(options.title||'Battle Room Setup');
         const modal=this.element('div','rr-battle-room-modal');panel.classList.add('rr-battle-room-dialog');modal.append(panel);document.body.append(modal);
         const workspace=this.element('div','rr-battle-workspace'),stage=this.element('div','rr-battle-stage'),inspector=this.element('div','rr-battle-inspector');workspace.append(stage,inspector);body.append(workspace);
         const message=this.element('p','','Loading…');stage.append(message);
@@ -727,7 +836,7 @@ class BattlePresentationEditor {
             const cast=await this.loadRoomCast(view,draft,troopEditor,assets);
             if(!modal.isConnected){view.dispose();return;}
             const drawInspector=()=>{
-                this.setText(navigationHint,draft.cameraSource==='custom'?'Drag empty space to orbit · Ctrl-drag to orbit over markers · Shift or right-drag to pan · Scroll to zoom · WASD move · Q/E height':'Use Map Camera · Choose Override for This Troop to navigate the camera');
+                this.setText(navigationHint,draft.cameraSource==='custom'?'Drag empty space to orbit · Ctrl-drag to orbit over markers · Right-drag to pan · Shift-drag to pick several · Scroll to zoom · WASD move · Q/E height':'Use Map Camera · Choose Override for This Troop to navigate the camera');
                 inspector.replaceChildren();this.field(inspector,'Selection',this.select([...Array(count('actors'))].map((_,i)=>['actors:'+i,this.message('Party Slot {n}',{n:i+1})]).concat([...Array(count('enemies'))].map((_,i)=>['enemies:'+i,this.message('Enemy {n}',{n:i+1})])),selected.side+':'+selected.index,value=>{const [side,index]=value.split(':');selected={side,index:Number(index)};drawInspector();}));
                 for(const key of ['x','y','z','facing'])this.number(inspector,key==='facing'?'Facing':key.toUpperCase(),position()[key],value=>position()[key]=value,key==='facing'?1:.1);
                 inspector.append(this.element('h4','','Camera'));
@@ -741,16 +850,21 @@ class BattlePresentationEditor {
                     const input=this.number(numbers,({yaw:'Yaw',pitch:'Pitch',distance:'Distance',fov:'Field of View'})[key]||key.toUpperCase(),Math.round((draft.cameraSource==='map'?effective[key]:draft.camera[key]??effective[key])*1000)/1000,value=>draft.camera[key]=key==='distance'?Math.max(.5,value):key==='fov'?Math.max(5,Math.min(150,value)):key==='pitch'?Math.max(-89,Math.min(89,value)):value);
                     input.dataset.cameraField=key;input.disabled=draft.cameraSource==='map'&&['yaw','pitch','distance','fov'].includes(key);
                 }
-                inspector.append(this.button('Reset Formation',()=>{draft.actors=[];draft.enemies=[];materializeFormation();drawInspector();}));
-                inspector.append(this.element('p','rr-battle-help','Drag a marker to place it. Z sets height; camera controls change the view.'));
+                inspector.append(this.button('Reset Formation',()=>{draft.actors=[];draft.enemies=[];materializeFormation();moved=true;drawInspector();}));
+                inspector.append(this.element('p','rr-battle-help','Drag a marker to place it; Shift-drag a box round several, or Shift-click them, to move them together. Z sets height; camera controls change the view.'));
             };drawInspector();refreshLanguage=drawInspector;window.addEventListener('rr-language-changed',refreshLanguage);
             const syncCameraFields=()=>{
                 const mode=[...inspector.querySelectorAll('select')].find(s=>[...s.options].some(o=>o.value==='fixed'));
                 if(mode)mode.value=draft.camera.mode;
                 for(const input of inspector.querySelectorAll('[data-camera-field]'))if(document.activeElement!==input)input.value=Math.round(draft.camera[input.dataset.cameraField]*1000)/1000;
             };
-            const navigation=this.cameraNavigation(view,syncCameraFields);
-            let cameraDrag=null;
+            // The camera's numbers are written once a picture, not on every pointer event (a mouse can send 1,000 a second).
+            let moved=true;
+            const navigation=this.cameraNavigation(view,()=>{moved=true;});
+            let cameraDrag=null,box=null,dragUnits=null,group=[];
+            // Several units at once: Shift-drag draws a box that picks every unit inside it, Shift-click adds one or takes
+            // it out, and dragging one of the group moves them all (a plain drag on empty space still turns the camera).
+            const inGroup=(side,index)=>group.some(u=>u.side===side&&u.index===index);
             const stopFly=()=>{navigation.flyKeys.clear();navigation._flewAt=null;};
             window.addEventListener('blur',stopFly);overlay.onblur=stopFly;
             stopNavigation=()=>{stopFly();window.removeEventListener('blur',stopFly);};
@@ -769,24 +883,47 @@ class BattlePresentationEditor {
                 overlay.focus({preventScroll:true});stopFly();
                 const rect=overlay.getBoundingClientRect(),x=(e.clientX-rect.left)*view.width/rect.width,y=(e.clientY-rect.top)*view.height/rect.height;
                 let nearest=null,dist=20;
-                if(e.button===0&&!e.ctrlKey&&!e.shiftKey)for(const side of ['actors','enemies'])for(let i=0;i<count(side);i++){
+                if(e.button===0&&!e.ctrlKey)for(const side of ['actors','enemies'])for(let i=0;i<count(side);i++){
                     const p=view.project(ReactorBattleData.position(draft,side,i)),d=Math.hypot(p.x-x,p.y-y);if(d<dist){dist=d;nearest={side,index:i};}
                 }
-                if(nearest){selected=nearest;dragging=true;view.cameraFollowFrozen=true;drawInspector();}
-                else if(navigation.begin())cameraDrag={x:e.clientX,y:e.clientY,pan:e.button!==0||e.shiftKey};
+                if(e.button===0&&e.shiftKey&&!e.ctrlKey&&nearest){
+                    if(inGroup(nearest.side,nearest.index)){group=group.filter(u=>u.side!==nearest.side||u.index!==nearest.index);if(selected.side===nearest.side&&selected.index===nearest.index&&group.length)selected={...group[0]};}
+                    else{if(!group.length&&(selected.side!==nearest.side||selected.index!==nearest.index))group=[{...selected}];group.push(nearest);selected=nearest;}
+                    moved=true;drawInspector();e.preventDefault();e.stopPropagation();return;
+                }
+                if(e.button===0&&e.shiftKey&&!e.ctrlKey)box={x0:x,y0:y,x1:x,y1:y};
+                else if(nearest){
+                    if(!inGroup(nearest.side,nearest.index))group=[];
+                    selected=nearest;dragging=true;view.cameraFollowFrozen=true;
+                    const units=group.length>1?group:[nearest];
+                    dragUnits=units.map(u=>{draft[u.side]||=[];const unit=draft[u.side][u.index]||=ReactorBattleData.position(draft,u.side,u.index);return {unit,x:unit.x,y:unit.y};});
+                    drawInspector();
+                }
+                else if(navigation.begin())cameraDrag={x:e.clientX,y:e.clientY,pan:e.button!==0};
                 else return;
                 e.preventDefault();e.stopPropagation();overlay.setPointerCapture(e.pointerId);
             };
             overlay.onpointermove=e=>{
                 if(cameraDrag){const dx=e.clientX-cameraDrag.x,dy=e.clientY-cameraDrag.y;cameraDrag.x=e.clientX;cameraDrag.y=e.clientY;navigation[cameraDrag.pan?'pan':'orbit'](dx,dy);return;}
                 if(navigation.flying()){navigation.orbit(e.movementX,e.movementY);return;}
+                const r=overlay.getBoundingClientRect(),px=(e.clientX-r.left)*view.width/r.width,py=(e.clientY-r.top)*view.height/r.height;
+                if(box){box.x1=px;box.y1=py;moved=true;return;}
                 if(!dragging)return;
                 // Picked at the unit's own height (on a hill or a platform the floor at 0 lay off the cursor); on the map the
-                // battle starts on it stays on the ground.
-                const r=overlay.getBoundingClientRect(),unit=position(),p=view.pick((e.clientX-r.left)*view.width/r.width,(e.clientY-r.top)*view.height/r.height,unit.z||0);
-                if(p){Object.assign(unit,{x:Math.round(p.x*10)/10,y:Math.round(p.y*10)/10});const g=options.ground?.(unit.x,unit.y);if(Number.isFinite(g))unit.z=Math.round(g*1000)/1000;}
+                // battle starts on it stays on the ground. The rest of a group move by the same step.
+                const unit=position(),lead=dragUnits?.find(u=>u.unit===unit)||{unit,x:unit.x,y:unit.y},p=view.pick(px,py,unit.z||0);
+                if(p){const dx=Math.round(p.x*10)/10-lead.x,dy=Math.round(p.y*10)/10-lead.y;
+                    for(const u of dragUnits||[lead]){Object.assign(u.unit,{x:Math.round((u.x+dx)*10)/10,y:Math.round((u.y+dy)*10)/10});const g=options.ground?.(u.unit.x,u.unit.y);if(Number.isFinite(g))u.unit.z=Math.round(g*1000)/1000;}
+                    moved=true;}
             };
-            const endDrag=()=>{cameraDrag=null;if(!dragging)return;dragging=false;view.cameraFollowFrozen=false;view.cameraFollowResume=true;drawInspector();};
+            const endDrag=()=>{cameraDrag=null;
+                if(box){const held=box;box=null;moved=true;
+                    const points=[];for(const side of ['actors','enemies'])for(let i=0;i<count(side);i++)points.push({side,index:i,...view.project(ReactorBattleData.position(draft,side,i))});
+                    const inside=Math.hypot(held.x1-held.x0,held.y1-held.y0)<4?[]:BattlePresentationEditor.unitsInBox(points,{x:held.x0,y:held.y0},{x:held.x1,y:held.y1});
+                    group=[...group,...inside.filter(u=>!inGroup(u.side,u.index))];
+                    if(group.length&&!inGroup(selected.side,selected.index))selected={...group[0]};
+                    drawInspector();return;}
+                if(!dragging)return;dragging=false;dragUnits=null;view.cameraFollowFrozen=false;view.cameraFollowResume=true;drawInspector();};
             overlay.onpointerup=endDrag;overlay.onpointercancel=endDrag;overlay.onlostpointercapture=endDrag;
             const clock={};
             // The stage is measured when it reports a resize rather than every frame.
@@ -795,14 +932,18 @@ class BattlePresentationEditor {
             stageObserver?.observe(stage);const stopDialogNavigation=stopNavigation;stopNavigation=()=>{stageObserver?.disconnect();stopDialogNavigation();};
             const draw=(now=performance.now())=>{if(!modal.isConnected){cleanup();return;}
                 const steps=this.roomFrameSteps(clock,now);
-                if(!steps){raf=requestAnimationFrame(draw);return;}
                 if(!stageSize||!stageObserver)stageSize={width:Math.max(1,stage.clientWidth),height:Math.max(1,stage.clientHeight)};
                 const {width,height}=stageSize;
-                if(view.width!==width||view.height!==height){view.resize(width,height);overlay.width=width;overlay.height=height;}
-                navigation.stepFly(now);this.drawRoomCast(view,draft,cast);
-                for(let step=0;step<steps;step++)view.render();
+                if(view.width!==width||view.height!==height){view.resize(width,height);overlay.width=width;overlay.height=height;moved=true;}
+                navigation.stepFly(now);
+                const changed=moved;moved=false;
+                if(changed)syncCameraFields();
+                this.drawRoomCast(view,draft,cast);
+                if(!this.drawRoomFrame(view,steps,changed)){raf=requestAnimationFrame(draw);return;}
                 const ctx=overlay.getContext('2d');ctx.clearRect(0,0,width,height);
-                for(const side of ['actors','enemies'])for(let i=0;i<count(side);i++){const p=view.project(ReactorBattleData.position(draft,side,i));ctx.fillStyle=side==='actors'?'#55aaff':'#ff6677';ctx.beginPath();ctx.arc(p.x,p.y,selected.side===side&&selected.index===i?10:7,0,Math.PI*2);ctx.fill();ctx.fillStyle='#fff';ctx.font='12px sans-serif';ctx.fillText((side==='actors'?'P':'E')+(i+1),p.x+12,p.y+4);}raf=requestAnimationFrame(draw);};draw();
+                // The picked unit is larger; the rest of a group are outlined in the same yellow as on the Troops page.
+                for(const side of ['actors','enemies'])for(let i=0;i<count(side);i++){const p=view.project(ReactorBattleData.position(draft,side,i)),picked=selected.side===side&&selected.index===i;ctx.fillStyle=side==='actors'?'#55aaff':'#ff6677';ctx.beginPath();ctx.arc(p.x,p.y,picked?10:7,0,Math.PI*2);ctx.fill();if(group.length>1&&inGroup(side,i)){ctx.strokeStyle='#ffcc33';ctx.lineWidth=2.5;ctx.stroke();}ctx.fillStyle='#fff';ctx.font='12px sans-serif';ctx.fillText((side==='actors'?'P':'E')+(i+1),p.x+12,p.y+4);}
+                this.drawSelectionBox(ctx,box);raf=requestAnimationFrame(draw);};draw();
         }catch(error){message.textContent=String(error.message||error);stage.replaceChildren(message);}
     }
     dispose() { for(const cleanup of [...this.views])cleanup(); }

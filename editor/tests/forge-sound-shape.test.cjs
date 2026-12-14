@@ -410,3 +410,33 @@ test('a sound can end above silence, and the envelope picture holds still while 
     gen._graphDrag = null;
     assert.doesNotMatch(source, /_envSpan = null|_pitchRange = null/, 'no scale is thrown away when a drag begins or ends');
 });
+
+// Owner, 2026-12-13: "I don't see anything for breaking, shattering or cracking". Scatter plays a layer again as
+// Fragments at random times (within Scatter Time, most early) and pitches (Pitch Spread), quieter later (Fragment
+// Fade), from the layer's own seed: none at 0, the same shower from the same seed.
+test('Scatter plays a layer again as fragments, and Breaking & Debris has the sounds made with it', () => {
+    const synth = new M.SfxSynth(), calls = [], effects = [];
+    synth._buildGraph = (ctx, p, t0) => calls.push({ t0, freq: p.baseFreq, volume: p.volume, wet: p.reverb + p.echoMix });
+    synth._effects = (ctx, p) => effects.push(p.reverb);
+    const ctx = { createGain: () => ({}) };
+    const run = (params, seed) => { calls.length = 0; effects.length = 0; synth._buildLayer(ctx, { ...M.SFX_BASE, baseFreq: 1000, volume: 1, ...params }, 0.5, {}, M.sfxRandom(seed)); return calls.map(c => ({ ...c })); };
+    assert.equal(run({}, 1).length, 1, 'no fragments: the layer once, as before');
+    const shower = run({ scatterCount: 20, scatterTime: 0.8, scatterPitch: 12, scatterFade: 1 }, 7);
+    assert.equal(shower.length, 21);
+    assert.deepEqual(shower[0], { t0: 0.5, freq: 1000, volume: 1, wet: M.SFX_BASE.reverb }, 'the first strike is the layer itself');
+    // The fragments are dry, and go through the layer's echo and reverb once, together (one convolver, not 20).
+    assert.ok(shower.slice(1).every(f => f.wet === 0));
+    assert.deepEqual(effects, [M.SFX_BASE.reverb]);
+    for (const f of shower.slice(1)) {
+        assert.ok(f.t0 >= 0.5 && f.t0 <= 1.3, 'within Scatter Time');
+        assert.ok(f.freq >= 499 && f.freq <= 2001, 'within an octave either way');
+        assert.ok(f.volume <= 1);
+    }
+    assert.ok(shower.slice(1).filter(f => f.t0 < 0.9).length > 10, 'most fragments fall early');
+    assert.deepEqual(run({ scatterCount: 20, scatterTime: 0.8, scatterPitch: 12, scatterFade: 1 }, 7), shower, 'one seed, one shower');
+    assert.ok(M.sfxUnused('scatterTime', { ...M.SFX_BASE }, 1) && !M.sfxUnused('scatterTime', { ...M.SFX_BASE, scatterCount: 3 }, 1));
+    assert.ok(M.SFX_CATEGORIES.includes('Breaking & Debris'));
+    const breaking = M.ARCHETYPES.filter(a => a.category === 'Breaking & Debris').map(a => a.id);
+    assert.deepEqual(breaking, ['glass-shatter', 'digital-shatter', 'crack', 'crumble', 'wood-splinter']);
+    for (const a of M.ARCHETYPES.filter(a => a.category === 'Breaking & Debris')) assert.ok([a.params, ...a.layers].some(p => p.scatterCount >= 1), a.id);
+});

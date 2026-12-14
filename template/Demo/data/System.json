@@ -56,7 +56,7 @@
     {"name":"equip-01","pan":0,"pitch":100,"volume":90},
     {"name":"approve-03","pan":0,"pitch":100,"volume":90},
     {"name":"approve-03","pan":0,"pitch":100,"volume":90},
-    {"name":"powerup-01","pan":0,"pitch":100,"volume":90},
+    {"name":"powerup-01","pan":0,"pitch":100,"volume":90,"variants":[{"name":"Shatter-02","volume":100,"pitch":100,"pan":0}],"variantPlay":"together"},
     {"name":"","pan":0,"pitch":100,"volume":90},
     {"name":"slash-01","pan":0,"pitch":100,"volume":90},
     {"name":"hit-02","pan":0,"pitch":100,"volume":90},
@@ -90,7 +90,7 @@
   "titleBgm": {"name":"Psychronic - Forest Trek","pan":0,"pitch":100,"volume":90},
   "titleCommandWindow": {"background":0,"offsetX":0,"offsetY":0},
   "variables": ["","Battle result","","","","","","","","","","","","","","","","","","",""],
-  "versionId": 514813,
+  "versionId": 15740494,
   "victoryMe": {"name":"Victory1","pan":0,"pitch":100,"volume":90},
   "weaponTypes": ["","Dagger","Sword","Flail","Axe","Whip","Staff","Bow","Crossbow","Gun","Claw","Glove","Spear","Pistol","Rifle","Shotgun","Cannon"],
   "windowTone": [0,0,0,0],
@@ -111,5 +111,7 @@
   "reactorPhysics": {"gravity":1,"jumpHeight":1.25,"fallDamage":true,"fallFrom":6,"fallPercent":10,"fallCommonEvent":0,"swim":true,"swimDepth":2.2,"splashSe":{"name":"Splash-01","volume":100,"pitch":100,"pan":0},"landSe":null,"hardLandSe":{"name":"Bone-Crack-01","volume":90,"pitch":100,"pan":0},"ragdoll":true,"mantle":true,"mantleReach":3,"stepUp":true,"stepUpReach":1.5},
   "reactorBattle": {"mode":"classic","turns":"initiative","heightReach":{"levels":1,"most":10}},
   "reactorVictoryInterfaceId": 9,
-  "reactorParty": {"formation":"scattered","spacing":2,"straggle":20}
+  "reactorParty": {"formation":"scattered","spacing":2,"straggle":20},
+  "reactorDiagonalMove": true,
+  "rrBattleTransition": "shatter"
 }

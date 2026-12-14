@@ -102,3 +102,23 @@ test('16-bit samples survive a round trip as the browser decodes them (n / 32768
     const back = []; for (let i = 0; i < ints.length; i++) back.push(view.getInt16(at + i * 2, true));
     assert.deepEqual(back, ints);
 });
+
+// Owner, 2026-12-13: a seamless loop saved as MP3 had "a slight silence for a split second" at its end or start.
+// Measured: an MP3 from lamejs decodes with 1105 samples before the sound and padding after; the loop is written as
+// TXXX LOOPSTART/LOOPLENGTH past that padding, where the game reads an MP3's loop.
+test('an MP3 loop carries TXXX loop points past the encoder padding', () => {
+    const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
+    const scope = { TextEncoder, TextDecoder, Uint8Array, DataView, console };
+    scope.window = scope; scope.globalThis = scope;
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'src/forge/SoundEffectGenerator/AudioExport.js'), 'utf8'), scope);
+    const X = scope.RRAudioExport;
+    assert.equal(X.MP3_DELAY, 1105);
+    const tag = X.id3Tag(null, { start: X.MP3_DELAY, length: 96000 }), text = Buffer.from(tag).toString('latin1');
+    assert.equal(text.slice(0, 3), 'ID3');
+    assert.match(text, /TXXX[\s\S]{6}\0LOOPSTART\x001105/);
+    assert.match(text, /TXXX[\s\S]{6}\0LOOPLENGTH\x0096000/);
+    assert.equal(X.id3Tag(null, null), null, 'nothing to say: no tag');
+    // The game's own reader finds them.
+    const io = fs.readFileSync(path.join(__dirname, '..', '..', 'runtime/reactor_core_io.js'), 'utf8');
+    assert.match(io, /if \(text\.name === "LOOPSTART"\)/);
+});

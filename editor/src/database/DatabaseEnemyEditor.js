@@ -600,7 +600,7 @@ class DatabaseEnemyEditor {
                             </div>
                             <div style="display: ${drop.kind === 0 ? 'none' : 'flex'}; align-items: center; gap: 4px; flex: 1 1 140px; min-width: 140px;" id="enemy-drop-dataid-wrapper-${enemy.id}-${i}">
                                 <label class="database-field-label" style="font-size: 11px;">${tt('Item:')}</label>
-                                <select class="database-field-value" style="flex: 1 1 auto; min-width: 0; font-size: 11px;"
+                                <select class="database-field-value" data-rr-search="always" style="flex: 1 1 auto; min-width: 0; font-size: 11px;"
                                         data-field="dropItems" data-drop-index="${i}" data-drop-field="dataId" data-enemy-id="${enemy.id}"
                                         id="enemy-drop-dataid-${enemy.id}-${i}">
                                     ${this.getDropDataIdOptions(drop.kind, drop.dataId)}

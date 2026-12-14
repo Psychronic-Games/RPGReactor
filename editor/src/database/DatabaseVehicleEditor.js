@@ -318,7 +318,7 @@ class DatabaseVehicleEditor {
                 if (!allowed.length && !equipped) return;
                 const label=system.equipTypes[etypeId]+(slots.filter(slot=>slot.etypeId===etypeId).length>1 ? ' '+(slots.slice(0,index+1).filter(slot=>slot.etypeId===etypeId).length) : '');
                 const row=document.createElement('label'); row.className='vehicle-equipment-row';
-                row.innerHTML=`<span>${rrEscapeHtml(label)}</span><select class="vehicle-equip" data-slot="${index}"><option value="0">${tt('(None)')}</option>${allowed.map(item => `<option value="${item.id}" ${item.id===equipped?'selected':''}>${rrEscapeHtml(item.name)}</option>`).join('')}${equipped && !items[index] ? `<option value="${equipped}" selected>#${equipped} (${t('vehicle.incompatible')})</option>` : ''}</select>`;
+                row.innerHTML=`<span>${rrEscapeHtml(label)}</span><select class="vehicle-equip" data-slot="${index}" data-rr-search="always"><option value="0">${tt('(None)')}</option>${allowed.map(item => `<option value="${item.id}" ${item.id===equipped?'selected':''}>${rrEscapeHtml(item.name)}</option>`).join('')}${equipped && !items[index] ? `<option value="${equipped}" selected>#${equipped} (${t('vehicle.incompatible')})</option>` : ''}</select>`;
                 row.querySelector('select').onchange=event => { live.equips=[...(live.equips || [])]; live.equips[index]=Number(event.target.value); save(); fillEquipment(); };
                 host.appendChild(row);
             });

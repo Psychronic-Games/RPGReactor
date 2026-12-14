@@ -2287,7 +2287,14 @@ Game_Actor.prototype.ownEquipSlots = function() {
 Game_Actor.prototype.equipSlots = function() {
     const own = this.ownEquipSlots();
     if (own) {
-        return own.slice();
+        // Dual Wield on a class's own list: its first Shield slot holds a second weapon, as the stock slots do,
+        // unless the list has a second Weapon slot already (a Swordsman given Dual Wield kept one sword, 2026-12-13).
+        const slots = own.slice();
+        if (this.isDualWield() && slots.filter(etype => etype === 1).length < 2) {
+            const shield = slots.indexOf(2);
+            if (shield >= 0) slots[shield] = 1;
+        }
+        return slots;
     }
     const slots = [];
     for (let i = 1; i < $dataSystem.equipTypes.length; i++) {

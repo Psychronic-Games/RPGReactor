@@ -236,6 +236,50 @@
         if (cover && cover.bytes && cover.bytes.length) list.push('METADATA_BLOCK_PICTURE=' + base64(pictureBlock(cover)));
         return list;
     }
+    /**
+     * An ID3v2.3 tag put before an MP3's frames: the loop as TXXX frames LOOPSTART and LOOPLENGTH (where the game reads
+     * an MP3's loop: WebAudio._readMp3LoopComments) and the cover (APIC). Null with neither.
+     */
+    function id3Tag(cover, loop) {
+        const enc = new TextEncoder(), frames = [];
+        const frame = (id, body) => { const f = new Uint8Array(10 + body.length); f.set(enc.encode(id), 0); new DataView(f.buffer).setUint32(4, body.length, false); f.set(body, 10); frames.push(f); };
+        for (const text of loopComments(loop)) { const [name, value] = text.split('='); frame('TXXX', new Uint8Array([0, ...enc.encode(name), 0, ...enc.encode(value)])); }
+        if (cover && cover.bytes && cover.bytes.length) frames.push(id3Cover(cover).subarray(10));
+        if (!frames.length) return null;
+        const size = frames.reduce((n, f) => n + f.length, 0), tag = new Uint8Array(10 + size);
+        tag.set([0x49, 0x44, 0x33, 3, 0, 0], 0); tag[6] = (size >>> 21) & 0x7f; tag[7] = (size >>> 14) & 0x7f; tag[8] = (size >>> 7) & 0x7f; tag[9] = size & 0x7f;
+        let at = 10; for (const f of frames) { tag.set(f, at); at += f.length; }
+        return tag;
+    }
+
+    /**
+     * Samples the decoder puts before the sound of an encoded file, at the buffer's rate: the decoded file matched
+     * against the buffer it was made from, on its loudest stretch of the first three seconds (a quiet opening matches
+     * anywhere). The editor decodes as the game does (one Chromium). Null when it cannot tell.
+     *   Measured 2026-12-13 (a 2 s tone, 48 kHz): MP3 1105 before (lamejs's 576 and the decoder's 529) and 692 of padding
+     *   after; Ogg Opus 109 before, its last 109 lost; FLAC none. Loop points that ignore them left a gap at the loop:
+     *   37 ms in an MP3 (owner: "a slight silence for a split second" in a saved seamless loop).
+     */
+    async function decodedOffset(bytes, buffer, most = 4096) {
+        if (typeof OfflineAudioContext === 'undefined' || !buffer || buffer.length < 16384) return null;
+        let decoded;
+        try { decoded = await new OfflineAudioContext(1, 1, buffer.sampleRate).decodeAudioData(bytes.slice(0)); } catch (error) { return null; }
+        const ref = buffer.getChannelData(0), got = decoded.getChannelData(0), win = 4096;
+        let at = -1, loudest = 1e-6;
+        for (let i = most; i + win + most < Math.min(ref.length, buffer.sampleRate * 3 + win); i += 1024) {
+            let e = 0; for (let k = 0; k < win; k += 4) e += ref[i + k] * ref[i + k];
+            if (e > loudest) { loudest = e; at = i; }
+        }
+        if (at < 0) return null;
+        let lag = null, best = Infinity;
+        for (let l = -most; l <= most; l++) {
+            if (at + l < 0 || at + l + win > got.length) continue;
+            let e = 0; for (let k = 0; k < win && e < best; k += 2) { const v = got[at + l + k] - ref[at + k]; e += v * v; }
+            if (e < best) { best = e; lag = l; }
+        }
+        return lag;
+    }
+
     /** An ID3v2.3 tag holding the cover (APIC, front cover), put before an MP3's frames. */
     function id3Cover(cover) {
         const enc = new TextEncoder(), mime = enc.encode(cover.mime || 'image/jpeg'), data = cover.bytes;
@@ -329,6 +373,8 @@
         return req('lamejs');
     }
 
+    /** Samples an MP3 from lamejs decodes to before its sound: lamejs's 576 and the decoder's 529 (decodedOffset). */
+    const MP3_DELAY = 1105;
     /** MP3 through lamejs (`lame` is the module from loadLame). */
     function encodeMp3(buffer, kbps, lame) {
         if (!lame || !lame.Mp3Encoder) throw new Error('The MP3 encoder (lamejs) is not available.');
@@ -519,9 +565,18 @@
     }
 
     /** Ogg Opus through WebCodecs. Rejects when the browser has no Opus encoder. */
-    async function encodeOggOpus(buffer, kbps, loop, cover) {
+    async function encodeOggOpus(buffer, kbps, loop, cover, seamless) {
         if (typeof AudioEncoder === 'undefined' || typeof AudioData === 'undefined') throw new Error('This build cannot encode Opus; save as WAV or MP3.');
-        const source = await resampleTo48k(buffer);
+        const resampled = await resampleTo48k(buffer);
+        // A loop is encoded with what follows its end when it plays, the loop's own start, after it: the encoder's last
+        // packets then hold the end whole (its pre-skip set right below, the last 2 ms decoded as silence). The file
+        // still ends where the sound does (its granule).
+        let source = resampled;
+        if (seamless) {
+            const tail = 4800, from = Math.min(resampled.length - 1, Math.round((loop ? loop.start : 0) * 48000 / buffer.sampleRate));
+            const data = []; for (let c = 0; c < resampled.numberOfChannels; c++) { const src = resampled.getChannelData(c), out = new Float32Array(resampled.length + tail); out.set(src); for (let i = 0; i < tail; i++) out[resampled.length + i] = src[Math.min(src.length - 1, from + i)]; data.push(out); }
+            source = { length: resampled.length + tail, sampleRate: resampled.sampleRate, numberOfChannels: resampled.numberOfChannels, getChannelData: c => data[c] };
+        }
         const channels = Math.max(1, Math.min(2, source.numberOfChannels || 1)), sampleRate = source.sampleRate;
         const config = { codec: 'opus', sampleRate, numberOfChannels: channels, bitrate: (kbps || 96) * 1000 };
         const support = await AudioEncoder.isConfigSupported(config).catch(() => ({ supported: false }));
@@ -554,25 +609,49 @@
         let preSkip = 312;
         if (head && head.length >= 12 && String.fromCharCode(...head.subarray(0, 8)) === 'OpusHead') preSkip = new DataView(head.buffer, head.byteOffset, head.byteLength).getUint16(10, true);
         else head = null;
-        const totalSamples = Math.round(source.length * 48000 / sampleRate);
+        // The decoder (Chromium's) gives the last 3 ms of an Opus file as silence: a loop keeps 20 ms of what follows
+        // its end, its own start, and its loop points say where it ends (the game loops on them; measured 2026-12-13).
+        const totalSamples = Math.round(resampled.length * 48000 / sampleRate) + (seamless ? 960 : 0);
+        if (seamless && !loop) loop = { start: 0, length: buffer.length };
         // The game reads an Opus file's loop counts at the rate OpusHead records: the buffer's own.
-        return oggOpusFile(packets, { head, preSkip, channels, inputSampleRate: buffer.sampleRate, totalSamples, comments: oggComments(loop, cover) });
+        const wrap = extra => {
+            let h = head;
+            if (h && extra) { h = h.slice(); const v = new DataView(h.buffer, h.byteOffset, h.byteLength); v.setUint16(10, Math.max(0, v.getUint16(10, true) + extra), true); }
+            return oggOpusFile(packets, { head: h, preSkip: Math.max(0, preSkip + extra), channels, inputSampleRate: buffer.sampleRate, totalSamples, comments: oggComments(loop, cover) });
+        };
+        let bytes = wrap(0);
+        // A loop: the pre-skip set to what the decoder really puts before the sound, so the file decodes to the
+        // buffer sample for sample and its loop meets itself (it came 109 samples late, its end cut: decodedOffset).
+        if (seamless) {
+            const lag = await decodedOffset(bytes, buffer);
+            if (lag) bytes = wrap(Math.round(lag * 48000 / buffer.sampleRate));
+        }
+        return bytes;
     }
 
     /**
      * The file bytes for a format, as an ArrayBuffer. `lame` is the lamejs module when MP3 is wanted; `loop`
      * ({ start, length } in samples) is written into the formats that carry one.
      */
-    async function encode(buffer, format, quality, lame, loop, cover) {
+    async function encode(buffer, format, quality, lame, loop, cover, { seamless = false } = {}) {
         cover = cover && cover.bytes && cover.bytes.length ? cover : null;
         if (format === 'mp3') {
             const frames = encodeMp3(buffer, bitrateFor('mp3', quality), lame);
-            if (!cover) return frames;
-            const tag = id3Cover(cover), out = new Uint8Array(tag.length + frames.byteLength);
+            // `seamless`: the sound loops (from `loop.start`, else from its start). MP3 pads both ends with silence, so
+            // the loop is written as TXXX loop points past the padding, where the game loops it.
+            let mp3Loop = null;
+            if (seamless || loop) {
+                const lag = await decodedOffset(frames, buffer);
+                const pad = lag === null ? MP3_DELAY : lag;
+                mp3Loop = loop ? { start: loop.start + pad, length: loop.length } : { start: pad, length: buffer.length };
+            }
+            const tag = id3Tag(cover, mp3Loop);
+            if (!tag) return frames;
+            const out = new Uint8Array(tag.length + frames.byteLength);
             out.set(tag, 0); out.set(new Uint8Array(frames), tag.length);
             return out.buffer;
         }
-        if (format === 'ogg') return encodeOggOpus(buffer, bitrateFor('ogg', quality), loop, cover);
+        if (format === 'ogg') return encodeOggOpus(buffer, bitrateFor('ogg', quality), loop, cover, seamless || !!loop);
         if (format === 'flac' || format === 'wav') return encodeOffThread(buffer, format, loop, cover);
         return encodeWav(buffer, loop);
     }
@@ -604,7 +683,7 @@
         };
     }
 
-    const api = { FORMATS, bitrateFor, loadLame, encodeWav, encodeFlac, encodeOffThread, encodeMp3, encodeOggOpus, encode, oggCrc, oggPage, oggOpusFile, opusHead, opusTags, pictureBlock, id3Cover };
+    const api = { FORMATS, bitrateFor, loadLame, encodeWav, encodeFlac, encodeOffThread, encodeMp3, encodeOggOpus, encode, oggCrc, oggPage, oggOpusFile, opusHead, opusTags, pictureBlock, id3Cover, id3Tag, decodedOffset, MP3_DELAY };
     root.RRAudioExport = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

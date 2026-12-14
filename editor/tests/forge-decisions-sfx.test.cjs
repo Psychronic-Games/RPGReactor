@@ -246,7 +246,7 @@ test('Decision 4: Web mode renders SE/BGS/ME/BGM picker, defaults to bgs when lo
     assert.match(gen.root.innerHTML, /<option value="me" selected>ME<\/option>/);
     assert.match(gen.root.innerHTML, /saves to audio\/me\/ in your project/);
 
-    // Desktop mode does not show Web folder picker and keeps desktop hint
+    // Desktop has the folder too (owner, 2026-12-13: Save to Project and Save As, as the Music Generator has)
     const deskM = loadSfx();
     const dgen = new deskM.SoundEffectGenerator();
     dgen._wireEvents = () => {};
@@ -256,8 +256,11 @@ test('Decision 4: Web mode renders SE/BGS/ME/BGM picker, defaults to bgs when lo
     dgen._refreshVisualizers = () => {};
     dgen.root = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [], contains: () => false };
     dgen._render();
-    assert.doesNotMatch(dgen.root.innerHTML, /rr-sfx-folder/);
-    assert.match(dgen.root.innerHTML, /pick any location in the dialog/);
+    assert.match(dgen.root.innerHTML, /class="rr-sfx-folder rr-input"/);
+    assert.match(dgen.root.innerHTML, /saves to audio\/se\/ in your project/);
+    assert.match(dgen.root.innerHTML, /class="rr-sfx-save-as rr-btn-chip"[^>]*>Save As…</);
+    assert.match(dgen.root.innerHTML, /class="rr-sfx-save rr-btn-chip rr-sfx-primary"[^>]*>Save to Project</);
+    assert.doesNotMatch(dgen.root.innerHTML, /Bake &amp; Save|Bake & Save/);
 });
 
 test('Decision 4: Web mode _saveSfx saves into audio/${folder}/${safeName}.${ext} for se, bgs, me, bgm', async t => {

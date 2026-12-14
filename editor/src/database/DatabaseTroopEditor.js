@@ -1848,7 +1848,7 @@ class DatabaseTroopEditor {
         `;
 
         const items = [
-            { label: 'Insert Command', action: () => { const idx = this.selectedCommandIndices.length > 0 ? Math.max(...this.selectedCommandIndices) : page.list.length - 1; this.insertNewCommand(page, idx); } },
+            { label: 'Insert Command', action: () => this.insertNewCommand(page, null) },
             { label: 'Edit', action: () => { if (this.selectedCommandIndices.length === 1) { const idx = this.selectedCommandIndices[0]; this.editCommandSimple(page.list[idx], idx, page); } }, disabled: this.selectedCommandIndices.length !== 1 || (this.selectedCommandIndices.length === 1 && page.list[this.selectedCommandIndices[0]].code === 0) },
             { divider: true },
             { label: 'Cut', action: () => this.cutCommands(page, container) },
@@ -1893,14 +1893,18 @@ class DatabaseTroopEditor {
         this.commandPicker.show((command) => {
             if (!isCurrent()) return;
             const ECL = this._eventCommandListClass();
-            const insertIndex = ECL.safeInsertionIndex(page.list, insertBeforeIndex);
+            // Above the selection (or the row double-clicked), as New and Paste go in every command list (owner, 2026-12-13);
+        // the selection stays on its rows.
+        const kept = insertBeforeIndex === null || insertBeforeIndex === undefined ? [...this.selectedCommandIndices] : [insertBeforeIndex];
+        const insertIndex = ECL.insertAboveIndex(page.list, kept);
             const insertCommands = commands => {
                 if (!isCurrent()) return;
                 if (!commands?.length) return;
                 ECL.rebaseInsertIndent(commands, ECL.insertionIndent(page.list, insertIndex));
                 commands.forEach((cmd, i) => page.list.splice(insertIndex + i, 0, cmd));
+                const inserted = commands.length;
                 this.persistTroop();
-                this.selectedCommandIndices = [insertIndex];
+                this.selectedCommandIndices = ECL.selectionAfterInsert(kept, insertIndex, inserted);
                 const container = document.getElementById('battle-command-list');
                 if (container) this.renderCommandList(container, page);
             };
@@ -2548,15 +2552,14 @@ class DatabaseTroopEditor {
             return;
         }
         ECL.ensureTerminator(page.list);
-        const selectedIndex = selected.length > 0 ? Math.max(...selected) : -1;
-        let insertAt = selectedIndex >= 0 ? selectedIndex + 1 : page.list.length - 1;
-        insertAt = ECL.safeInsertionIndex(page.list, insertAt);
+        // Above the selection, as in every command list (owner, 2026-12-13); the selection stays on its rows.
+        const insertAt = ECL.insertAboveIndex(page.list, selected);
         const baseIndent = ECL.insertionIndent(page.list, insertAt);
         ECL.rebaseInsertIndent(pasted, baseIndent);
         pasted.forEach((cmd, i) => {
             page.list.splice(insertAt + i, 0, cmd);
         });
-        this.selectedCommandIndices = pasted.map((_, index) => insertAt + index);
+        this.selectedCommandIndices = ECL.selectionAfterInsert(selected, insertAt, pasted.length);
         this.commandSelectionAnchor = this.selectedCommandIndices[0] ?? null;
         this.persistTroop();
         if (container) this.renderCommandList(container, page);

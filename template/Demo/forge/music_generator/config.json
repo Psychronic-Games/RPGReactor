@@ -1,7 +1,7 @@
 {
   "model": "sa3m",
-  "styleId": "scifi-battle",
-  "prompt": "dark synthwave mixed with heavy metal, sci-fi space battle theme, distorted guitars, driving analog bass, arpeggiated synths, double-kick drums",
+  "styleId": "",
+  "prompt": "intense boss battle music, choir, pounding drums, dark brass, urgent strings, dramatic",
   "lyrics": " [instrumental]",
   "instrumental": true,
   "seconds": 60,
@@ -27,6 +27,6 @@
   "vocals": "any",
   "name": "Psychronic - Clash of Steel",
   "folder": "bgm",
-  "format": "mp3",
+  "format": "ogg",
   "quality": 9
 }

@@ -1,0 +1,16 @@
+{
+  "builder": "prop",
+  "version": 1,
+  "recipe": {
+    "kind": "staff",
+    "preset": "energy",
+    "length": 1.8,
+    "size": 1,
+    "shape": 0.5,
+    "wood": "walnut",
+    "metal": "gold",
+    "gem": "#58c8ff",
+    "glow": true,
+    "light": true
+  }
+}

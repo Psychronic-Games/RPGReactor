@@ -20,16 +20,27 @@
     "echoTime": 0.22,
     "room": 0,
     "roomSize": 1.2,
-    "volume": 0
+    "volume": 5
   },
-  "script": "",
-  "speaker": "am_michael",
+  "script": "Hey kids, do you want some candy? I got some candy for you. It's delicious and nutricious!",
+  "speaker": "af_sarah",
   "speakerSpeed": 1,
-  "source": "record",
-  "name": "",
+  "language": "",
+  "omni": {
+    "character": "custom",
+    "gender": "male",
+    "age": "middle-aged",
+    "pitch": "low pitch",
+    "accent": "american accent",
+    "whisper": false,
+    "seed": 69
+  },
+  "source": "speech",
+  "name": "Psychronic-NoChoiceButToRetaliate-01",
   "folder": "se",
   "format": "ogg",
   "quality": 6,
   "trim": true,
-  "presetId": "natural"
+  "presetId": "natural",
+  "moments": []
 }

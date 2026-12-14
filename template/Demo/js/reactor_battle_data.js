@@ -58,6 +58,18 @@
     ];
     B.purposes = [['action','Complete Action'], ...B.actionPhases.map(([id,label])=>[id,label]), ['motion','Battler State / Reaction'], ['routine','Reusable Routine']];
     B.purpose = sequence => sequence?.purpose || 'action';
+    // The shared motion library's motions, as a Battler Motion step names them (`library:<id>`: BattleRoomView.libraryRule),
+    // by the groups the 3D Character Builder lists them under: [{ id, label, motions: [{ value, id, label }] }]. None
+    // before the library is in (Reactor3D.motionLibrary).
+    B.LIBRARY_MOTION = 'library:';
+    B.libraryMotionGroups = () => {
+        const R=typeof Reactor3D!=='undefined'?Reactor3D:root.Reactor3D,library=R?.motionLibrary?R.motionLibrary():null;
+        if(!library||!Array.isArray(library.POSES))return [];
+        const groups=(library.GROUPS||[]).map(g=>({id:g.id,label:g.label,motions:[]})),byId=new Map(groups.map(g=>[g.id,g]));
+        for(const pose of library.POSES){let group=byId.get(pose.group);if(!group){group={id:pose.group,label:String(pose.group||'Other'),motions:[]};byId.set(pose.group,group);groups.push(group);}group.motions.push({value:B.LIBRARY_MOTION+pose.id,id:pose.id,label:pose.label||pose.id});}
+        return groups.filter(g=>g.motions.length);
+    };
+    B.libraryMotionLabel = value => { const id=String(value||'').startsWith(B.LIBRARY_MOTION)?String(value).slice(B.LIBRARY_MOTION.length):''; if(!id)return ''; for(const g of B.libraryMotionGroups())for(const m of g.motions)if(m.id===id)return m.label; return id; };
     // The kinds a sequence is used as. Phases are no longer separate
     // sequences: an action sequence marks each step with the phase it
     // belongs to, and the phases it provides are exactly the ones a record

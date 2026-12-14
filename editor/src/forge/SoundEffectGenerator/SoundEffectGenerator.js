@@ -694,6 +694,35 @@ const ARCHETYPES = [
     { id: 'shield', name: 'Shield Up', category: 'Combat',
         params: { waveform: 'sine', baseFreq: 220, freqSlide: 1, fmDepth: 1.5, fmRatio: 2, attack: 0.05, decay: 0.1, sustain: 0.2, release: 0.4, sustainLevel: 0.7, tremoloDepth: 0.3, tremoloRate: 14, lowpassFreq: 2000, lowpassEnd: 7000, lowpassQ: 6, highpassFreq: 100, reverb: 0.4, reverbDecay: 1.8, volume: 0.4 } },
 
+    // Breaking & Debris (owner, 2026-12-13: a digital shatter for the battle transition, and nothing could break):
+    // a strike, then its Fragments (Scatter) for the pieces.
+    { id: 'glass-shatter', name: 'Glass Shatter', category: 'Breaking & Debris', lockedParams: ['waveform', 'attack'],
+        params: { waveform: 'noise', attack: 0.001, decay: 0.025, sustain: 0, release: 0.12, sustainLevel: 0.3, lowpassFreq: 14000, lowpassEnd: 6000, highpassFreq: 1800, distortion: 0.25, reverb: 0.25, reverbDecay: 1.2, volume: 0.8 },
+        layers: [
+            { waveform: 'sine', baseFreq: 3400, fmDepth: 1.6, fmRatio: 2.76, attack: 0.001, decay: 0.05, sustain: 0, release: 0.14, sustainLevel: 0.15, lowpassFreq: 12000, lowpassEnd: 8000, highpassFreq: 1200, reverb: 0.3, reverbDecay: 1.2, scatterCount: 30, scatterTime: 0.9, scatterPitch: 10, scatterFade: 0.75, volume: 0.45 },
+            { waveform: 'noise', attack: 0.001, decay: 0.008, sustain: 0, release: 0.02, sustainLevel: 0.2, lowpassFreq: 12000, lowpassEnd: 9000, highpassFreq: 4000, reverb: 0.15, scatterCount: 24, scatterTime: 0.5, scatterPitch: 8, scatterFade: 0.6, volume: 0.5 },
+            { waveform: 'sine', baseFreq: 180, pitchPeak: 10, pitchDecayTime: 0.03, attack: 0.001, decay: 0.05, sustain: 0, release: 0.08, sustainLevel: 0.3, noiseMix: 0.3, lowpassFreq: 1500, lowpassEnd: 400, highpassFreq: 60, reverb: 0.1, volume: 0.5 }
+        ] },
+    { id: 'digital-shatter', name: 'Digital Shatter', category: 'Breaking & Debris', lockedParams: ['waveform', 'attack'],
+        params: { waveform: 'noise', attack: 0.001, decay: 0.03, sustain: 0.02, release: 0.2, sustainLevel: 0.4, bitCrush: 0.65, distortion: 0.3, lowpassFreq: 12000, lowpassEnd: 3000, highpassFreq: 900, reverb: 0.2, reverbDecay: 1, volume: 0.8 },
+        layers: [
+            { waveform: 'square', baseFreq: 2200, squareDuty: 0.25, bitCrush: 0.45, attack: 0.001, decay: 0.03, sustain: 0, release: 0.06, sustainLevel: 0.2, lowpassFreq: 10000, lowpassEnd: 10000, highpassFreq: 600, echoMix: 0.2, echoTime: 0.07, echoFeedback: 0.3, scatterCount: 32, scatterTime: 0.8, scatterPitch: 14, scatterFade: 0.7, reverb: 0.1, volume: 0.4 },
+            { waveform: 'sawtooth', baseFreq: 1400, freqSlide: -3, bitCrush: 0.5, attack: 0.001, decay: 0.1, sustain: 0.1, release: 0.3, sustainLevel: 0.5, tremoloDepth: 0.6, tremoloRate: 30, tremoloShape: 'square', lowpassFreq: 8000, lowpassEnd: 1500, highpassFreq: 100, reverb: 0.15, volume: 0.45 },
+            { waveform: 'sine', baseFreq: 1600, fmDepth: 3, fmRatio: 3.5, attack: 0.001, decay: 0.08, sustain: 0, release: 0.2, sustainLevel: 0.1, lowpassFreq: 9000, lowpassEnd: 5000, highpassFreq: 300, scatterCount: 10, scatterTime: 0.6, scatterPitch: 12, scatterFade: 0.6, reverb: 0.4, reverbDecay: 1.2, volume: 0.3 }
+        ] },
+    { id: 'crack', name: 'Crack', category: 'Breaking & Debris', lockedParams: ['waveform', 'attack'],
+        params: { waveform: 'noise', noiseColor: 'pink', attack: 0.001, decay: 0.01, sustain: 0, release: 0.04, sustainLevel: 0.2, distortion: 0.4, lowpassFreq: 9000, lowpassEnd: 4000, highpassFreq: 600, scatterCount: 7, scatterTime: 0.15, scatterPitch: 5, scatterFade: 0.4, reverb: 0.15, reverbDecay: 0.8, volume: 0.8 },
+        layers: [{ waveform: 'sine', baseFreq: 220, pitchPeak: 8, pitchDecayTime: 0.02, attack: 0.001, decay: 0.04, sustain: 0, release: 0.08, sustainLevel: 0.3, noiseMix: 0.4, noiseColor: 'brown', lowpassFreq: 2000, lowpassEnd: 600, highpassFreq: 60, reverb: 0.1, volume: 0.5 }] },
+    { id: 'crumble', name: 'Crumble', category: 'Breaking & Debris', lockedParams: ['waveform'],
+        params: { waveform: 'noise', noiseColor: 'brown', attack: 0.002, decay: 0.03, sustain: 0, release: 0.06, sustainLevel: 0.3, distortion: 0.3, lowpassFreq: 2500, lowpassEnd: 1200, highpassFreq: 80, scatterCount: 36, scatterTime: 1.4, scatterPitch: 9, scatterFade: 0.7, reverb: 0.2, reverbDecay: 1.2, volume: 0.7 },
+        layers: [
+            { waveform: 'noise', noiseColor: 'brown', attack: 0.02, decay: 0.3, sustain: 0.3, release: 0.8, sustainLevel: 0.5, lowpassFreq: 600, lowpassEnd: 200, highpassFreq: 30, reverb: 0.2, volume: 0.5 },
+            { waveform: 'sine', baseFreq: 70, pitchPeak: 14, pitchDecayTime: 0.06, attack: 0.001, decay: 0.1, sustain: 0, release: 0.3, sustainLevel: 0.4, distortion: 0.3, lowpassFreq: 700, lowpassEnd: 150, highpassFreq: 25, reverb: 0.15, volume: 0.6 }
+        ] },
+    { id: 'wood-splinter', name: 'Wood Splinter', category: 'Breaking & Debris',
+        params: { waveform: 'karplus', baseFreq: 260, ksDampening: 0.96, distortion: 0.7, attack: 0.001, decay: 0.03, sustain: 0, release: 0.1, sustainLevel: 0.3, lowpassFreq: 6000, lowpassEnd: 2500, highpassFreq: 150, scatterCount: 8, scatterTime: 0.25, scatterPitch: 7, scatterFade: 0.5, reverb: 0.15, reverbDecay: 0.8, volume: 0.7 },
+        layers: [{ waveform: 'noise', noiseColor: 'pink', attack: 0.001, decay: 0.015, sustain: 0, release: 0.05, sustainLevel: 0.2, distortion: 0.3, lowpassFreq: 7000, lowpassEnd: 3000, highpassFreq: 500, scatterCount: 5, scatterTime: 0.2, scatterPitch: 4, scatterFade: 0.5, reverb: 0.1, volume: 0.6 }] },
+
     // Weapons & Sci-Fi
     { id: 'gunshot', name: 'Gunshot', category: 'Weapons & Sci-Fi', lockedParams: ['waveform', 'attack'],
         params: { waveform: 'noise', attack: 0.001, decay: 0.03, sustain: 0.01, release: 0.25, sustainLevel: 0.35, lowpassFreq: 9000, lowpassEnd: 900, highpassFreq: 150, distortion: 0.6, reverb: 0.3, reverbDecay: 1.2, volume: 0.7 },
@@ -953,12 +982,13 @@ const ARCHETYPES = [
 const SFX_BASE = Object.freeze({
     ...ARCHETYPES[0].params,
     delay: 0, bitCrush: 0, fmDepth: 0, fmRatio: 2, tremoloShape: 'sine', noiseColor: 'white',
-    echoMix: 0, echoTime: 0.18, echoFeedback: 0.35, endLevel: 0
+    echoMix: 0, echoTime: 0.18, echoFeedback: 0.35, endLevel: 0,
+    scatterCount: 0, scatterTime: 0.6, scatterPitch: 7, scatterFade: 0.6
 });
 // The most sounds one design layers together.
 const SFX_MAX_LAYERS = 4;
 // The list's sections, in the order shown.
-const SFX_CATEGORIES = ['Starter', 'Interface', 'Pickups & Rewards', 'Combat', 'Weapons & Sci-Fi', 'Magic', 'Movement',
+const SFX_CATEGORIES = ['Starter', 'Interface', 'Pickups & Rewards', 'Combat', 'Breaking & Debris', 'Weapons & Sci-Fi', 'Magic', 'Movement',
     'Doors & Machines', 'Vehicles', 'Nature & Ambience', 'Creatures & Voices', 'Alarms & Signals', 'Instrument'];
 for (const a of ARCHETYPES) {
     a.params = { ...SFX_BASE, ...a.params };
@@ -1044,7 +1074,14 @@ const PARAM_SCHEMA = [
     { key: 'reverbDecay',  label: 'Reverb Decay',  type: 'slider', group: 'Texture', min: 0.1,  max: 4,   step: 0.05, unit: 's', lo: 'small room', hi: 'huge hall', description: 'How long the reverb tail lasts (seconds).' },
     { key: 'echoMix',      label: 'Echo Amount',   type: 'slider', group: 'Texture', min: 0,    max: 1,   step: 0.01, lo: 'none', hi: 'loud repeats', amount: true, description: 'Repeats of the sound after it, like a shout in a canyon.' },
     { key: 'echoTime',     label: 'Echo Time',     type: 'slider', group: 'Texture', min: 0.02, max: 0.6, step: 0.01, scale: 'log', unit: 's', lo: 'tight', hi: 'far apart', description: 'The gap between one repeat and the next (seconds).' },
-    { key: 'echoFeedback', label: 'Echo Repeats',  type: 'slider', group: 'Texture', min: 0,    max: 0.9, step: 0.01, lo: 'one', hi: 'many', description: 'How much of each repeat feeds the next: higher gives more repeats.' }
+    { key: 'echoFeedback', label: 'Echo Repeats',  type: 'slider', group: 'Texture', min: 0,    max: 0.9, step: 0.01, lo: 'one', hi: 'many', description: 'How much of each repeat feeds the next: higher gives more repeats.' },
+
+    // Scatter (owner, 2026-12-13: nothing in the generator could break, shatter or crack): the layer played again as
+    // many fragments at random times and pitches after its first strike, for glass, debris, crackle and sparks.
+    { key: 'scatterCount', label: 'Fragments',      type: 'slider', group: 'Scatter', min: 0,    max: 48,  step: 1,    lo: 'one', hi: 'a shower', amount: true, description: 'How many more times the layer sounds after its first strike, at random times and pitches: shards of glass, falling debris, crackle, sparks.' },
+    { key: 'scatterTime',  label: 'Scatter Time',   type: 'slider', group: 'Scatter', min: 0.02, max: 3,   step: 0.01, scale: 'log', unit: 's', lo: 'one burst', hi: 'a long trickle', description: 'How long the fragments keep coming (seconds). Most fall early, fewer later, as debris settles.' },
+    { key: 'scatterPitch', label: 'Pitch Spread',   type: 'slider', group: 'Scatter', min: 0,    max: 24,  step: 0.5,  unit: 'st', lo: 'all alike', hi: 'all different', description: 'How far each fragment\'s pitch and brightness may stray from the layer\'s, up or down (semitones).' },
+    { key: 'scatterFade',  label: 'Fragment Fade',  type: 'slider', group: 'Scatter', min: 0,    max: 1,   step: 0.01, lo: 'even', hi: 'dies away', description: 'How much quieter the later fragments are than the first.' }
 ];
 const SFX_SCHEMA = new Map(PARAM_SCHEMA.map(schema => [schema.key, schema]));
 
@@ -1098,6 +1135,7 @@ function sfxUnused(key, p, layerCount, mode = 'sound') {
         case 'reverbDecay': return !(p.reverb > 0.005);
         case 'echoTime': case 'echoFeedback': return !(p.echoMix > 0.005);
         case 'delay': return layerCount < 2;
+        case 'scatterTime': case 'scatterPitch': case 'scatterFade': return !(p.scatterCount >= 1);
         default: return false;
     }
 }
@@ -1165,6 +1203,9 @@ function sfxFillNoise(data, color, rand) {
 
 /** A sound's own length (s), without what rings on after it. */
 function sfxDuration(p) { return p.attack + p.decay + p.sustain + p.release; }
+
+/** How much later than its first strike a layer's last fragment may start (s): Scatter Time when it has fragments. */
+function sfxScatterSpan(p) { return p.scatterCount >= 1 ? (p.scatterTime || 0) : 0; }
 
 /** How long a sound rings on after its envelope closes (s): the reverb's tail and the echo's repeats. */
 function sfxTail(p) {
@@ -1340,7 +1381,7 @@ class SfxSynth {
             const step = parseInt(cell.split(',')[1]);
             if (step > lastStep) lastStep = step;
         }
-        const longest = starts.reduce((max, { layer, start }) => Math.max(max, start + sfxDuration(layer.params) + sfxTail(layer.params)), 0);
+        const longest = starts.reduce((max, { layer, start }) => Math.max(max, start + sfxScatterSpan(layer.params) + sfxDuration(layer.params) + sfxTail(layer.params)), 0);
         const total = (lastStep + 1) * stepDur + longest + 0.05;
         const sampleRate = 44100;
         const offline = new OfflineAudioContext(2, Math.ceil(total * sampleRate), sampleRate);
@@ -1350,7 +1391,7 @@ class SfxSynth {
             const ratio = Math.pow(2, ((PATTERN_ROWS - 1) - row) / 12);
             starts.forEach(({ layer, start }, i) => {
                 const noteParams = { ...layer.params, baseFreq: layer.params.baseFreq * ratio, freqSlide: 0 };
-                this._buildGraph(offline, noteParams, step * stepDur + start, offline.destination, streams[i]);
+                this._buildLayer(offline, noteParams, step * stepDur + start, offline.destination, streams[i]);
             });
         }
         return await offline.startRendering();
@@ -1359,11 +1400,41 @@ class SfxSynth {
     /** The sound as audio: every layer that is not muted, each from its own seed, mixed. */
     async renderOffline(layers, seed) {
         const starts = sfxStarts(sfxAsLayers(layers, seed));
-        const total = starts.reduce((max, { layer, start }) => Math.max(max, start + sfxDuration(layer.params) + sfxTail(layer.params)), 0) + 0.05;
+        const total = starts.reduce((max, { layer, start }) => Math.max(max, start + sfxScatterSpan(layer.params) + sfxDuration(layer.params) + sfxTail(layer.params)), 0) + 0.05;
         const sampleRate = 44100;
         const offline = new OfflineAudioContext(2, Math.ceil(total * sampleRate), sampleRate);
-        for (const { layer, start } of starts) this._buildGraph(offline, layer.params, start, offline.destination, this._rand(layer.seed));
+        for (const { layer, start } of starts) this._buildLayer(offline, layer.params, start, offline.destination, this._rand(layer.seed));
         return await offline.startRendering();
+    }
+
+    /**
+     * One layer: its sound at `t0`, then its Fragments, each the same sound at a random time within Scatter Time
+     * (most early: the time is the square of a random share), its pitch and filters moved together by up to Pitch
+     * Spread either way, a random loudness under a fade over the scatter. The fragments draw from the layer's own
+     * seeded stream after the first strike, so a layer with none sounds exactly as before and a seed repeats a shower.
+     */
+    _buildLayer(ctx, p, t0, dest, rand = Math.random) {
+        this._buildGraph(ctx, p, t0, dest, rand);
+        const count = Math.round(p.scatterCount || 0), span = Math.max(0, p.scatterTime || 0);
+        if (count < 1) return;
+        const fade = Math.max(0, Math.min(1, p.scatterFade || 0)), spread = Math.max(0, p.scatterPitch || 0);
+        const clamp = (key, v) => { const schema = SFX_SCHEMA.get(key); return Math.max(schema.min, Math.min(schema.max, v)); };
+        const bus = ctx.createGain();
+        for (let i = 0; i < count; i++) {
+            const share = rand(), at = span * share * share;
+            const ratio = Math.pow(2, (rand() * 2 - 1) * spread / 12);
+            const loud = (1 - fade * (at / Math.max(0.001, span))) * (0.35 + 0.65 * rand());
+            this._buildGraph(ctx, {
+                ...p,
+                baseFreq: clamp('baseFreq', p.baseFreq * ratio),
+                lowpassFreq: clamp('lowpassFreq', p.lowpassFreq * ratio),
+                lowpassEnd: clamp('lowpassEnd', (p.lowpassEnd !== undefined ? p.lowpassEnd : p.lowpassFreq) * ratio),
+                highpassFreq: clamp('highpassFreq', (p.highpassFreq || 0) * ratio),
+                volume: Math.max(0.0001, p.volume * loud),
+                reverb: 0, echoMix: 0
+            }, t0 + at, bus, rand);
+        }
+        this._effects(ctx, p, bus, dest, rand);
     }
 
     _makeImpulse(ctx, duration, decayPower, rand = Math.random) {
@@ -1379,13 +1450,56 @@ class SfxSynth {
         return buffer;
     }
 
+    /**
+     * The layer's echo and reverb after `signalOut`, into `dest`; answers the nodes made. Both act on a mix as on each
+     * of its parts, so a layer's Fragments go through them once, together (_buildLayer).
+     */
+    _effects(ctx, p, signalOut, dest, rand = Math.random) {
+        const nodes = [];
+        const reverbAmount = p.reverb !== undefined ? p.reverb : 0;
+        const reverbDecay = p.reverbDecay !== undefined ? p.reverbDecay : 1.5;
+        // ── Echo (a delay line feeding itself) ────────────────────────────────
+        if ((p.echoMix || 0) > 0.005 && ctx.createDelay) {
+            const line = ctx.createDelay(1);
+            line.delayTime.value = Math.max(0.02, Math.min(0.6, p.echoTime || 0.18));
+            const feedback = ctx.createGain();
+            feedback.gain.value = Math.max(0, Math.min(0.9, p.echoFeedback || 0));
+            const repeats = ctx.createGain();
+            repeats.gain.value = p.echoMix;
+            const sum = ctx.createGain();
+            signalOut.connect(sum);
+            signalOut.connect(line);
+            line.connect(feedback);
+            feedback.connect(line);
+            line.connect(repeats);
+            repeats.connect(sum);
+            nodes.push(line, feedback, repeats, sum);
+            signalOut = sum;
+        }
+
+        // ── Reverb / dry output ───────────────────────────────────────────────
+        if (reverbAmount > 0.005) {
+            const conv = ctx.createConvolver();
+            conv.buffer = this._makeImpulse(ctx, reverbDecay, 2, rand);
+            const wetGain = ctx.createGain();
+            wetGain.gain.value = reverbAmount;
+            const dryGain = ctx.createGain();
+            dryGain.gain.value = 1 - reverbAmount * 0.4;
+            signalOut.connect(dryGain).connect(dest);
+            signalOut.connect(conv).connect(wetGain).connect(dest);
+            nodes.push(conv, wetGain, dryGain);
+        } else {
+            signalOut.connect(dest);
+        }
+
+        return nodes;
+    }
+
     _buildGraph(ctx, p, t0, dest, rand = Math.random) {
         const duration = sfxDuration(p);
         const nodes = [];
         const lpEnd = p.lowpassEnd !== undefined ? p.lowpassEnd : p.lowpassFreq;
         const noiseMix = p.noiseMix !== undefined ? p.noiseMix : 0;
-        const reverbAmount = p.reverb !== undefined ? p.reverb : 0;
-        const reverbDecay = p.reverbDecay !== undefined ? p.reverbDecay : 1.5;
         const noiseDuration = duration + 0.05;
         const pitchPeak = p.pitchPeak || 0;
         const pitchDecayTime = p.pitchDecayTime || 0;
@@ -1595,39 +1709,7 @@ class SfxSynth {
             signalOut = tremoloGain;
         }
 
-        // ── Echo (a delay line feeding itself) ────────────────────────────────
-        if ((p.echoMix || 0) > 0.005 && ctx.createDelay) {
-            const line = ctx.createDelay(1);
-            line.delayTime.value = Math.max(0.02, Math.min(0.6, p.echoTime || 0.18));
-            const feedback = ctx.createGain();
-            feedback.gain.value = Math.max(0, Math.min(0.9, p.echoFeedback || 0));
-            const repeats = ctx.createGain();
-            repeats.gain.value = p.echoMix;
-            const sum = ctx.createGain();
-            signalOut.connect(sum);
-            signalOut.connect(line);
-            line.connect(feedback);
-            feedback.connect(line);
-            line.connect(repeats);
-            repeats.connect(sum);
-            nodes.push(line, feedback, repeats, sum);
-            signalOut = sum;
-        }
-
-        // ── Reverb / dry output ───────────────────────────────────────────────
-        if (reverbAmount > 0.005) {
-            const conv = ctx.createConvolver();
-            conv.buffer = this._makeImpulse(ctx, reverbDecay, 2, rand);
-            const wetGain = ctx.createGain();
-            wetGain.gain.value = reverbAmount;
-            const dryGain = ctx.createGain();
-            dryGain.gain.value = 1 - reverbAmount * 0.4;
-            signalOut.connect(dryGain).connect(dest);
-            signalOut.connect(conv).connect(wetGain).connect(dest);
-            nodes.push(conv, wetGain, dryGain);
-        } else {
-            signalOut.connect(dest);
-        }
+        nodes.push(...this._effects(ctx, p, signalOut, dest, rand));
 
         nodes.push(mixer, hp, lp, shaper, env, ...sources);
 
@@ -2204,7 +2286,7 @@ class SoundEffectGenerator {
         return window.RPGReactorHost?.mode === 'web' ? all.filter(f => f.id !== 'mp3') : all;
     }
 
-    /** Project audio subfolder in Web mode: user choice if set, else bgs when Loop is on and se otherwise. */
+    /** The project audio folder Save to Project writes into: the user's choice if set, else bgs when Loop is on and se otherwise. */
     _effectiveSaveFolder() {
         if (this._folderChosen && SFX_AUDIO_FOLDERS.some(f => f.id === this.saveFolder)) return this.saveFolder;
         return this.loop ? 'bgs' : 'se';
@@ -2414,14 +2496,9 @@ class SoundEffectGenerator {
         const esc = rrEscapeHtml;
         const on = flag => (flag ? ' is-on' : '');
         const inPattern = this.mode === 'pattern';
-        const isWeb = window.RPGReactorHost?.mode === 'web';
         const saveFolder = this._effectiveSaveFolder();
-        const folderPicker = isWeb
-            ? `<label>${this._t('Folder:')}</label><select class="rr-sfx-folder rr-input" style="padding: 4px 6px; font-size: 12px;" title="${esc(this._t('Project audio folder to save into'))}">${SFX_AUDIO_FOLDERS.map(f => `<option value="${f.id}"${f.id === saveFolder ? ' selected' : ''}>${f.label}</option>`).join('')}</select>`
-            : '';
-        const footerHint = isWeb
-            ? this._t('saves to {path} in your project').replace('{path}', `audio/${saveFolder}/`)
-            : this._t('defaults to {path} - pick any location in the dialog').replace('{path}', 'audio/se/');
+        const folderPicker = `<label>${this._t('Folder:')}</label><select class="rr-sfx-folder rr-input" style="padding: 4px 6px; font-size: 12px;" title="${esc(this._t('Project audio folder to save into'))}">${SFX_AUDIO_FOLDERS.map(f => `<option value="${f.id}"${f.id === saveFolder ? ' selected' : ''}>${f.label}</option>`).join('')}</select>`;
+        const footerHint = this._t('saves to {path} in your project').replace('{path}', `audio/${saveFolder}/`);
         const jitterBtns = Object.keys(JITTER_STRENGTHS).map(k =>
             `<button class="rr-sfx-jitter-btn${on(this.jitterStrength === k)}" data-strength="${k}" title="${esc(this._t('How far Randomize moves the sound'))}" style="text-transform: capitalize;">${this._t(k)}</button>`
         ).join('');
@@ -2471,7 +2548,8 @@ class SoundEffectGenerator {
                     <label class="rr-sfx-quality-row" style="display: ${this.saveFormat === 'wav' ? 'none' : 'inline-flex'}; align-items: center; gap: 6px;">${this._t('Quality:')}<input type="range" class="rr-sfx-quality" min="1" max="10" step="1" value="${this.saveQuality}" style="width: 90px;"><span class="rr-sfx-quality-label" style="font-variant-numeric: tabular-nums; min-width: 60px;">${this._qualityLabel()}</span></label>
                     <div class="rr-sfx-hint rr-sfx-save-hint">${footerHint}</div>
                     <div class="rr-sfx-save-status"></div>
-                    <button class="rr-sfx-save rr-btn-chip rr-sfx-primary" style="margin-left: auto;">${this._t('Bake & Save...')}</button>
+                    <button class="rr-sfx-save-as rr-btn-chip" style="margin-left: auto;" title="${esc(this._t('Save the sound to any folder on this computer'))}">${this._t('Save As…')}</button>
+                    <button class="rr-sfx-save rr-btn-chip rr-sfx-primary" title="${esc(this._t('The project audio folder Save to Project writes into'))}">${this._t('Save to Project')}</button>
                 </div>
             </div>
         `;
@@ -3221,7 +3299,8 @@ class SoundEffectGenerator {
             else if (hit('.rr-sfx-reset')) this._seedFromArchetype(this.activeArchetypeId);
             else if (hit('.rr-sfx-undo')) this._undoStep(-1);
             else if (hit('.rr-sfx-redo')) this._undoStep(1);
-            else if (hit('.rr-sfx-save')) this._saveSfx();
+            else if (hit('.rr-sfx-save-as')) this._saveSfx(true);
+            else if (hit('.rr-sfx-save')) this._saveSfx(false);
             else if (hit('.rr-sfx-open')) this._showGallery();
             else if (hit('.rr-sfx-keep')) this.saveDesign();
             else if (hit('.rr-sfx-vary')) this._makeVariations();
@@ -3412,7 +3491,8 @@ class SoundEffectGenerator {
         this.root.querySelectorAll('.rr-sfx-p').forEach(row => row.classList.toggle('is-off', sfxUnused(row.dataset.key, p, count, this.mode)));
     }
 
-    async _saveSfx() {
+    /** Save to Project (`anywhere` false: into the project's audio folder) or Save As (true: anywhere on this computer). */
+    async _saveSfx(anywhere = false) {
         const webHost = window.RPGReactorHost?.mode === 'web' ? window.RPGReactorHost : null;
         const projectPath = this._syncProjectPath();
         if (!projectPath && !webHost && !this._requireProjectPath()) return;
@@ -3444,7 +3524,8 @@ class SoundEffectGenerator {
                 if (!lame) throw new Error(this._t('The MP3 encoder is not installed in this build.'));
             }
             try {
-                wav = exporter ? await exporter.encode(buffer, format.id, this.saveQuality, lame) : audioBufferToWav(buffer);
+                // A baked loop (an engine, wind) meets itself without a gap in MP3 and OGG too (AudioExport, `seamless`).
+                wav = exporter ? await exporter.encode(buffer, format.id, this.saveQuality, lame, null, null, { seamless: !!this.loop }) : audioBufferToWav(buffer);
             } catch (e) {
                 // OGG is the default, and not every browser can make it: the sound is saved as WAV there, and says so.
                 if (format.id !== 'ogg' || this._formatChosen) throw e;
@@ -3461,35 +3542,26 @@ class SoundEffectGenerator {
         const extension = format.extension;
 
         const path = require('path');
-        const folder = webHost ? this._effectiveSaveFolder() : 'se';
+        const folder = this._effectiveSaveFolder(), file = `${rawName}${extension}`;
         const defaultDir = projectPath ? path.join(projectPath, 'audio', folder) : null;
+        const confirmOverwrite = async exists => !exists || await RRDialog.confirm(
+            this._t('Overwrite existing file {name}?', { name: file }),
+            { title: this._dialogTitle(), ok: this._t('Overwrite'), kind: 'warning' });
         if (webHost) {
-            const targetPath = projectPath ? path.join(defaultDir, `${rawName}${extension}`) : null;
+            // Save to Project writes into the project's audio folder; Save As lets the browser ask where.
+            const targetPath = !anywhere && projectPath ? path.join(defaultDir, file) : null;
             if (targetPath) {
                 let exists = false;
                 try {
                     const hostFs = webHost.fs || (typeof require === 'function' ? require('fs') : null);
                     exists = !!(hostFs && typeof hostFs.existsSync === 'function' && hostFs.existsSync(targetPath));
                 } catch (e) {}
-                if (exists) {
-                    const ok = await RRDialog.confirm(
-                        this._t('Overwrite existing file {name}?', { name: `${rawName}${extension}` }),
-                        { title: this._dialogTitle(), ok: this._t('Overwrite'), kind: 'warning' }
-                    );
-                    if (!ok) return;
-                }
+                if (!(await confirmOverwrite(exists))) return;
             }
             try {
-                const result = await webHost.saveFile({
-                    data: wav,
-                    projectPath: targetPath,
-                    suggestedName: `${rawName}${extension}`,
-                    mimeType: format.mimeType,
-                });
+                const result = await webHost.saveFile({ data: wav, projectPath: targetPath, suggestedName: file, mimeType: format.mimeType });
                 if (result) window.RRAchievements?.earn('FORGE_SOUND');
-                if (result) this._showSaveStatus((result.project
-                    ? `${this._t('Saved:')} audio/${folder}/${rawName}${extension}`
-                    : `${this._t('Saved:')} ${result.path}`) + note);
+                if (result) this._showSaveStatus((result.project ? `${this._t('Saved:')} audio/${folder}/${file}` : `${this._t('Saved:')} ${result.path}`) + note);
             } catch (err) {
                 console.error('SoundEffectGenerator save:', err);
                 RRDialog.alert(`${this._t('Failed to save:')} ${err.message}`, { title: this._dialogTitle(), kind: 'error' });
@@ -3498,29 +3570,37 @@ class SoundEffectGenerator {
         }
 
         const fs = require('fs');
-        try { fs.mkdirSync(defaultDir, { recursive: true }); } catch (e) {}
-
-        const picker = document.createElement('input');
-        picker.type = 'file';
-        picker.style.display = 'none';
-        picker.setAttribute('nwsaveas', `${rawName}${extension}`);
-        picker.setAttribute('nwworkingdir', defaultDir);
-        picker.accept = extension;
-        picker.addEventListener('change', (e) => {
-            const file = e.target.files && e.target.files[0];
-            if (!file || !file.path) return;
+        const write = target => {
             try {
-                const targetPath = sfxNormalizeSavePath(file.path, extension);
-                sfxWriteFileAtomicSync(fs, targetPath, Buffer.from(wav));
+                fs.mkdirSync(path.dirname(target), { recursive: true });
+                sfxWriteFileAtomicSync(fs, target, Buffer.from(wav));
                 window.RRAchievements?.earn('FORGE_SOUND');
-                this._showSaveStatus(`${this._t('Saved:')} ${targetPath}${note}`);
+                const inProject = path.relative(projectPath, target);
+                this._showSaveStatus(`${this._t('Saved:')} ${inProject.startsWith('..') || path.isAbsolute(inProject) ? target : inProject.split(path.sep).join('/')}${note}`);
             } catch (err) {
                 console.error('SoundEffectGenerator save:', err);
                 RRDialog.alert(`${this._t('Failed to save:')} ${err.message}`, { title: this._dialogTitle(), kind: 'error' });
-            } finally {
-                picker.remove();
             }
-        });
+        };
+        // Save to Project: straight into audio/<folder>/ under the name, asking only before overwriting a file.
+        if (!anywhere) {
+            const target = path.join(defaultDir, file);
+            if (!(await confirmOverwrite(fs.existsSync(target)))) return;
+            write(target);
+            return;
+        }
+        // Save As: the system's save dialog, anywhere on this computer, starting where the last one went.
+        const start = this._lastSaveDir || defaultDir;
+        try { fs.mkdirSync(defaultDir, { recursive: true }); } catch (e) {}
+        const picked = target => { const chosen = sfxNormalizeSavePath(target, extension); this._lastSaveDir = path.dirname(chosen); write(chosen); };
+        if (window.RRForgeSaveAs) { window.RRForgeSaveAs.pick(file, start, extension, picked); return; }
+        const picker = document.createElement('input');
+        picker.type = 'file';
+        picker.style.display = 'none';
+        picker.setAttribute('nwsaveas', file);
+        picker.setAttribute('nwworkingdir', start);
+        picker.accept = extension;
+        picker.addEventListener('change', e => { const chosen = e.target.files && e.target.files[0]; picker.remove(); if (chosen && chosen.path) picked(chosen.path); });
         // Dismissing the dialog fires `cancel`, not `change`.
         picker.addEventListener('cancel', () => picker.remove());
         document.body.appendChild(picker);

@@ -51,7 +51,7 @@ test('the preview places the party as well as the enemies, by drag, keys or type
     assert.match(E, /for\(const side of \['enemies','actors'\]\)for\(let i=0;i<counts\[side\];i\+\+\)/);
     assert.match(E, /\(side==='actors'\?'P':'E'\)\+\(i\+1\)/);
     assert.match(E, /ArrowLeft:\{x:p\.x-step\}/);
-    assert.match(E, /e\.key\.toLowerCase\(\)==='q'\?\{facing:\(p\.facing\|\|0\)-turn\}/);
+    assert.match(E, /k==='q'\?\{facing:\(p\.facing\|\|0\)-turn\}/, 'Q turns the picked units (one, or a group: 2026-12-13)');
     // On the map the battle starts on, a moved unit stays on the ground under it.
     assert.match(E, /if\(groundAt&&\('x' in change\|\|'y' in change\)&&!\('z' in change\)\)/);
     assert.match(E, /unitPanel\(details,troopEditor\)\{/);

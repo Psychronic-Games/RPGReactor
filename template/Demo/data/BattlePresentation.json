@@ -78,9 +78,8 @@
     },
     "9": {
       "type": "room",
-      "mapId": 4,
+      "mapId": -1,
       "cameraSource": "custom",
-      "projection": "3d",
       "camera": {
         "x": 29.079173828614557,
         "y": 33.77465980501853,
@@ -91,65 +90,84 @@
         "mode": "cinematic",
         "fov": 40
       },
-      "actors": [
-        {
-          "x": 33,
-          "y": 27.8,
-          "z": 0,
-          "facing": -90
-        },
-        {
-          "x": 33,
-          "y": 32.9,
-          "z": 0,
-          "facing": -90
-        },
-        {
-          "x": 33,
-          "y": 38.2,
-          "z": 0,
-          "facing": -90
-        },
-        {
-          "x": 36.2,
-          "y": 31.5,
-          "z": 0,
-          "facing": -90
-        },
-        {
-          "x": 35.9,
-          "y": 34.9,
-          "z": 0,
-          "facing": -90
-        },
-        {
-          "x": 36.1,
-          "y": 28.1,
-          "z": 0,
-          "facing": -90
-        },
-        {
-          "x": 38.1,
-          "y": 31.5,
-          "z": 0,
-          "facing": -90
+      "actors": [],
+      "enemies": [],
+      "eventModes": {},
+      "places": {
+        "8:1": {
+          "type": "room",
+          "mapId": 8,
+          "cameraSource": "custom",
+          "camera": {
+            "x": 71.25650498819655,
+            "y": 56.59046560774563,
+            "z": 3.956249999999841,
+            "yaw": 151.50567121918883,
+            "pitch": 21.39453125000032,
+            "distance": 39.8601225000001,
+            "mode": "cinematic",
+            "fov": 40
+          },
+          "actors": [
+            {
+              "x": 78.4,
+              "y": 48.8,
+              "z": 2.779,
+              "facing": 0
+            },
+            {
+              "x": 75.3,
+              "y": 48.3,
+              "z": 2.742,
+              "facing": 0
+            },
+            {
+              "x": 71.9,
+              "y": 48,
+              "z": 2.71,
+              "facing": 0
+            },
+            {
+              "x": 68.6,
+              "y": 47.5,
+              "z": 2.682,
+              "facing": 0
+            },
+            {
+              "x": 65.5,
+              "y": 47.4,
+              "z": 2.649,
+              "facing": 0
+            },
+            {
+              "x": 62.9,
+              "y": 47.4,
+              "z": 2.62,
+              "facing": 0
+            },
+            {
+              "x": 60.4,
+              "y": 47.9,
+              "z": 2.589,
+              "facing": 0
+            }
+          ],
+          "enemies": [
+            {
+              "x": 81.8,
+              "y": 76.2,
+              "z": 3.173,
+              "facing": -180
+            },
+            {
+              "x": 70.7,
+              "y": 70.5,
+              "z": 3.036,
+              "facing": -180
+            }
+          ]
         }
-      ],
-      "enemies": [
-        {
-          "x": 12.6,
-          "y": 25.7,
-          "z": 0,
-          "facing": 90
-        },
-        {
-          "x": 11.7,
-          "y": 34.6,
-          "z": 0,
-          "facing": 90
-        }
-      ],
-      "eventModes": {}
+      }
     }
   },
   "skills": {
@@ -445,6 +463,10 @@
       "mode": "sequence",
       "sequenceId": 18
     },
+    "7": {
+      "mode": "sequence",
+      "sequenceId": 43
+    },
     "49": {
       "mode": "sequence",
       "sequenceId": 19
@@ -512,24 +534,62 @@
   },
   "actors": {
     "1": {
-      "mode": "inherit"
+      "mode": "inherit",
+      "states": {
+        "idle": {
+          "mode": "inherit"
+        }
+      }
     },
     "2": {
-      "mode": "inherit"
+      "mode": "inherit",
+      "states": {
+        "idle": {
+          "mode": "inherit"
+        }
+      }
     },
     "3": {
-      "mode": "inherit"
+      "mode": "inherit",
+      "states": {
+        "idle": {
+          "mode": "inherit"
+        }
+      }
     },
     "4": {
-      "mode": "inherit"
+      "mode": "inherit",
+      "states": {
+        "idle": {
+          "mode": "inherit"
+        }
+      }
     },
     "5": {
-      "mode": "inherit"
+      "mode": "inherit",
+      "states": {
+        "idle": {
+          "mode": "inherit"
+        }
+      }
     },
     "6": {
       "mode": "inherit",
       "graphic": {
         "mode": "auto"
+      },
+      "states": {
+        "idle": {
+          "mode": "inherit"
+        }
+      }
+    },
+    "7": {
+      "mode": "inherit",
+      "states": {
+        "idle": {
+          "mode": "inherit"
+        }
       }
     }
   },

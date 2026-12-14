@@ -87,7 +87,7 @@ test('the slot modal auditions through the live pitch controls, not the draft', 
     // draft.pitchRandom is only written on OK, so reading it here would ignore
     // a Random Pitch toggle the user just made.
     assert.match(modalSource, /const livePitchRange = \(\) => \(enabled\.checked/);
-    assert.match(modalSource, /auditionPick\(draft\.sounds, livePitchRange\(\)\)/);
+    assert.match(modalSource, /auditionTakes\(draft\.sounds, livePitchRange\(\), draft\.play, turn\+\+\)/);
 
     // Chromium caps live AudioContexts per page; every close path releases it.
     assert.match(modalSource, /const releaseAudio = \(\) => \{/);

@@ -484,6 +484,10 @@ class DatabaseSystem1Editor {
                     <input type="checkbox" class="system-checkbox" ${this.databaseManager.data.battlePresentation?.escapeMessages !== false ? 'checked' : ''} data-presentation="escapeMessages">
                     ${tt('Show escape messages')}
                 </label>
+                <label style="display: flex; align-items: center; gap: 8px; color: var(--color-text); font-size: 12px; cursor: pointer;" title="${tt('In a Battle Room, battlers hold their equipped weapon\'s 3D model all battle, not only while attacking.')}">
+                    <input type="checkbox" class="system-checkbox" ${this.databaseManager.data.battlePresentation?.carryWeapons !== false ? 'checked' : ''} data-presentation="carryWeapons">
+                    ${tt('Battlers carry their equipped weapons')}
+                </label>
                 <label style="display: flex; align-items: center; gap: 8px; color: var(--color-text); font-size: 12px; cursor: pointer;">
                     <input type="checkbox" class="system-checkbox" ${system.optTransparent ? 'checked' : ''} data-field="optTransparent">
                     ${tt('Start Transparent')}
@@ -1016,6 +1020,10 @@ class DatabaseSystem1Editor {
                 <select id="system-battle-system" class="database-field-value system-battle-system">
                     ${options([[0, 'Turn-based'], [1, 'Time progress (active)'], [2, 'Time progress (wait)']], [1, 2].includes(system.battleSystem) ? system.battleSystem : 0)}
                 </select>
+                <label for="system-battle-transition"${lit('Battle transition')}</label>
+                <select id="system-battle-transition" class="database-field-value system-battle-transition">
+                    ${options([['zoom', 'Zoom (RPG Maker)'], ['shatter', 'Shattered glass'], ['fade', 'Fade to black']], ['shatter', 'fade'].includes(system.rrBattleTransition) ? system.rrBattleTransition : 'zoom')}
+                </select>
                 <div class="system-battle-group" data-tactical${tactical}${lit('Tactical Battles')}</div>
                 <div class="system-battle-mode-hint" data-tactical-elsewhere${used.has('tactical') && mode !== 'tactical' ? '' : ' hidden'}${keyed('db.battles.tacticalElsewhere')}</div>
                 <label for="system-battle-turns" data-tactical${tactical}${lit('Turn order')}</label>
@@ -1102,6 +1110,8 @@ class DatabaseSystem1Editor {
         const find = selector => container.querySelector(selector);
         const touched = () => { this.databaseManager.mutationGeneration = (this.databaseManager.mutationGeneration || 0) + 1; };
         find('.system-battle-screen')?.addEventListener('change', event => { system.optSideView = event.target.value === 'side'; touched(); });
+        // How the map gives way to the battle screen (Scene_Map's encounter effect): RPG Maker's zoom is the absence of the key.
+        find('.system-battle-transition')?.addEventListener('change', event => { if (event.target.value === 'zoom') delete system.rrBattleTransition; else system.rrBattleTransition = event.target.value; touched(); });
         find('.system-battle-system')?.addEventListener('change', event => {
             system.battleSystem = Math.max(0, Math.min(2, Math.floor(Number(event.target.value)) || 0));
             touched();
@@ -1344,7 +1354,9 @@ class DatabaseSystem1Editor {
             // catalog already carries in all 17 locales.
             const inheritsRecovery = (idx === 24 || idx === 25) && !system.sounds?.[idx];
             const shownName = inheritsRecovery ? `(${tt('Recovery')})` : (se.name || tt('(None)'));
-            const details = `${shownName}${variants ? ` +${variants}` : ''}${range ? `  P${range.min}-${range.max}` : ''}`;
+            // How several sounds play, when it is not one at random (RRSystemSoundSlotModal.PLAY_MODES).
+            const play = variants ? ({ turns: 'Each in turn', together: 'All at once' })[se.variantPlay] : null;
+            const details = `${shownName}${variants ? ` +${variants}` : ''}${play ? ` (${tt(play)})` : ''}${range ? `  P${range.min}-${range.max}` : ''}`;
             soundRows += `
                 <tr class="sound-row" data-sound-index="${idx}" style="cursor: pointer;">
                     <td>${tt(soundLabels[idx])}</td>

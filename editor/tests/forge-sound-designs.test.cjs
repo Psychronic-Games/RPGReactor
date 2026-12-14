@@ -215,7 +215,7 @@ test('the toolbar has Open, Group and Save Design, and play and bake use the sou
     // Play and Bake & Save take one render of the layers, each from its own seed.
     assert.match(source, /this\.synth\.renderOffline\((?:this\.layers|layers|renderLayers)\)/);
     assert.match(source, /renderPatternOffline\(this\.pattern, this\.layers, this\.bpm\)/);
-    assert.match(source, /this\._buildGraph\(offline, layer\.params, start, offline\.destination, this\._rand\(layer\.seed\)\)/);
+    assert.match(source, /this\._buildLayer\(offline, layer\.params, start, offline\.destination, this\._rand\(layer\.seed\)\)/);
     assert.match(source, /this\.synth\.playBuffer\(sound\.buffer/);
     assert.doesNotMatch(source.replace(/function sfxNewSeed[^\n]*\n/, '').replace(/rand = Math\.random/g, '').replace(/: Math\.random; \}/, ''),
         /Math\.random\(\) \* 2 - 1/, 'no unseeded noise left');

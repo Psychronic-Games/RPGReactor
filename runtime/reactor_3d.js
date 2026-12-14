@@ -12972,8 +12972,22 @@ Reactor3D.renderBlocker = function(mapData) {
         yaw: [-360, 360],
         distance: [0.5, 1024],
         fov: [5, 150],
-        duration: [0, 6000]
+        duration: [0, 6000],
+        height: [-10, 60],
+        turns: [0, 20]
     };
+    /*
+     * How a commanded change travels (owner, 2026-12-13: cutscene cameras with cinematic moves). Every one ends on
+     * the state the command sets; they differ on the way there (`blend`):
+     *   ease    Each number eases from where it was to where it goes, the turn by the short way (as before).
+     *   cut     At once, whatever the duration.
+     *   sweep   Swings round the focus by the short way while it eases, standing out and rising in the middle of
+     *           the move, so the camera curves round to the new side rather than sliding there.
+     *   orbit   Circles the focus the way `spin` says (1: to the right, yaw rising; -1: to the left) and `turns`
+     *           more whole times round first.
+     * `easing`: "smooth" (slow in, slow out) or "linear" (an even pace: a slow establishing circle).
+     */
+    const MOVES = ["ease", "cut", "sweep", "orbit"];
 
     /** The player's eye above the ground, in tiles, for first person. */
     const EYE_HEIGHT = MODES.firstPerson.lift;
@@ -13202,7 +13216,9 @@ Reactor3D.renderBlocker = function(mapData) {
             distance: numberOrNull(source.distance, LIMITS.distance),
             fov: numberOrNull(source.fov, LIMITS.fov),
             focus: focusName(source.focus),
-            eventId: Math.max(0, Math.floor(Number(source.eventId) || 0))
+            eventId: Math.max(0, Math.floor(Number(source.eventId) || 0)),
+            // How high above the focus's ground the camera looks, in tiles (a face, not the feet); null: the mode's own.
+            height: numberOrNull(source.height, LIMITS.height)
         };
         normalized.add(normal);
         return normal;
@@ -13212,7 +13228,7 @@ Reactor3D.renderBlocker = function(mapData) {
     function isDefaultState(state) {
         const normal = normalizeState(state);
         return normal.mode === DEFAULT_MODE && normal.pitch === null && normal.yaw === null
-            && normal.distance === null && normal.fov === null && normal.focus === "auto";
+            && normal.distance === null && normal.fov === null && normal.focus === "auto" && normal.height === null;
     }
 
     /** The map's own camera, from its sidecar. */
@@ -13232,12 +13248,31 @@ Reactor3D.renderBlocker = function(mapData) {
             }
         }
         const truthy = value => value === true || value === "true" || value === 1 || value === "1";
+        const move = MOVES.indexOf(String(source.move || "")) >= 0 ? String(source.move) : "ease";
         return {
             state: state,
-            duration: Math.round(numberOrNull(source.duration, LIMITS.duration) || 0),
+            duration: move === "cut" ? 0 : Math.round(numberOrNull(source.duration, LIMITS.duration) || 0),
             wait: truthy(source.wait),
-            keep: truthy(source.keep)
+            keep: truthy(source.keep),
+            motion: {
+                move: move,
+                spin: Number(source.spin) < 0 ? -1 : 1,
+                turns: Math.round(numberOrNull(source.turns, LIMITS.turns) || 0),
+                easing: source.easing === "linear" ? "linear" : "smooth"
+            },
+            // The yaw counts from the way the focus faces (0 behind it looking where it looks, 180 at its face),
+            // turned into the world's yaw once, when the command runs (`fromFacing`).
+            angleFrom: source.angleFrom === "target" ? "target" : "world"
         };
+    }
+
+    /** A yaw counted from the way a character faces (`direction`, 2/4/6/8), as the world's yaw. */
+    function fromFacing(yaw, direction) {
+        const base = yawForDirection[direction] !== undefined ? yawForDirection[direction] : 180;
+        let value = (base + (Number(yaw) || 0)) % 360;
+        if (value > 180) value -= 360;
+        if (value < -180) value += 360;
+        return value;
     }
 
     const yawForDirection = { 8: 0, 2: 180, 4: 270, 6: 90 };
@@ -13287,7 +13322,7 @@ Reactor3D.renderBlocker = function(mapData) {
         let distance = normal.distance !== null ? normal.distance : defaults.distance;
         if (distance === null) distance = frameDistance(fov);
         const eyePoint = eye && anchor.eyes;
-        const y = eyePoint ? eyePoint.y : (anchor.elevation || 0) + (defaults.lift || 0);
+        const y = eyePoint ? eyePoint.y : (anchor.elevation || 0) + (normal.height !== null && normal.height !== undefined ? normal.height : (defaults.lift || 0));
         if (playerRelative && !eye && pitch < 0) {
             const t = Math.min(1, pitch / (LOOK_PITCH.thirdPerson[0] || -1));
             distance = Math.max(MIN_THIRD_PERSON_DISTANCE, distance * (1 - LOOK_UP_CLOSE * t));
@@ -13319,6 +13354,37 @@ Reactor3D.renderBlocker = function(mapData) {
         return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
     }
 
+    /** The turn from one yaw to another going round the way `spin` says (1: yaw rising), `turns` more whole times. */
+    function orbitArc(from, to, spin, turns) {
+        const ahead = (((to - from) % 360) + 360) % 360;
+        const arc = spin < 0 ? (ahead === 0 ? 0 : ahead - 360) : ahead;
+        return arc + (spin < 0 ? -1 : 1) * 360 * (turns || 0);
+    }
+
+    /**
+     * Where a commanded change stands a share `t` (0 to 1) of the way from `from` to `to`, two resolved views, by
+     * its `motion` (MOVES above). The game's camera and the editor's preview of the command both go through here.
+     */
+    function blend(from, to, t, motion) {
+        const m = motion || {};
+        const e = m.easing === "linear" ? t : easeInOut(t);
+        const next = Object.assign({}, to);
+        next.pitch = from.pitch + (to.pitch - from.pitch) * e;
+        next.yaw = from.yaw + (m.move === "orbit" ? orbitArc(from.yaw, to.yaw, m.spin, m.turns) : shortestArc(from.yaw, to.yaw)) * e;
+        next.distance = from.distance + (to.distance - from.distance) * e;
+        next.fov = from.fov + (to.fov - from.fov) * e;
+        next.x = from.x + (to.x - from.x) * e;
+        next.y = from.y + (to.y - from.y) * e;
+        next.z = from.z + (to.z - from.z) * e;
+        if (m.move === "sweep") {
+            // Out and up through the middle of the swing: it curves round, never through what it circles.
+            const arch = Math.sin(Math.PI * e);
+            next.distance *= 1 + 0.35 * arch;
+            next.pitch = Math.min(LIMITS.pitch[1], next.pitch + 10 * arch);
+        }
+        return next;
+    }
+
     /**
      * Move `current` towards `target`.
      *
@@ -13334,15 +13400,7 @@ Reactor3D.renderBlocker = function(mapData) {
         if (tween && tween.total > 0 && tween.frames > 0) {
             // Counted down first, so the last frame lands exactly on the target.
             tween.frames--;
-            const t = easeInOut(1 - tween.frames / tween.total);
-            next.pitch = tween.from.pitch + (target.pitch - tween.from.pitch) * t;
-            next.yaw = tween.from.yaw + shortestArc(tween.from.yaw, target.yaw) * t;
-            next.distance = tween.from.distance + (target.distance - tween.from.distance) * t;
-            next.fov = tween.from.fov + (target.fov - tween.from.fov) * t;
-            next.x = tween.from.x + (target.x - tween.from.x) * t;
-            next.y = tween.from.y + (target.y - tween.from.y) * t;
-            next.z = tween.from.z + (target.z - tween.from.z) * t;
-            return next;
+            return Object.assign(next, blend(tween.from, target, 1 - tween.frames / tween.total, tween.motion));
         }
         if (target.playerRelative && current.playerRelative && current.mode === target.mode && !look.locked) {
             // Without the mouse, the camera still eases when something else
@@ -13595,12 +13653,12 @@ Reactor3D.renderBlocker = function(mapData) {
      * The "from" side of the tween is whatever the camera is showing right
      * now, which only the spriteset knows; it is captured on the next update.
      */
-    function change(state, duration, keep) {
+    function change(state, duration, keep, motion) {
         if (typeof $gameMap === "undefined" || !$gameMap) return;
         const normal = normalizeState(state);
         $gameMap._reactorCamera3d = normal;
         $gameMap._reactorCamera3dTween = duration > 0
-            ? { frames: duration, total: duration, from: null } : null;
+            ? { frames: duration, total: duration, from: null, motion: motion && motion.move !== "ease" || motion && motion.easing === "linear" ? Object.assign({}, motion) : null } : null;
         if (typeof $gameSystem !== "undefined" && $gameSystem) {
             if (keep) $gameSystem._reactorCamera3d = Object.assign({}, normal);
             else delete $gameSystem._reactorCamera3d;
@@ -13645,7 +13703,15 @@ Reactor3D.renderBlocker = function(mapData) {
             // A pitch the command gives is the view's pitch: the angle the mouse left the look at no
             // longer stands in for it (it did from the first mouse move on, in first and third person).
             if (parsed.state && parsed.state.pitch !== null && parsed.state.pitch !== undefined) look.pitch = null;
-            change(parsed.state, parsed.duration, parsed.keep);
+            // An angle counted from the focus's facing becomes the world's now: the camera keeps it if the focus turns.
+            // (Not in Third or First Person: there the yaw turns the view from behind the player, whichever way it faces.)
+            if (parsed.angleFrom === "target" && parsed.state.yaw !== null && !isRelativeMode(parsed.state.mode) && typeof $gameMap !== "undefined" && $gameMap) {
+                const focus = parsed.state.focus;
+                const who = focus === "event" && parsed.state.eventId > 0 ? $gameMap.event(parsed.state.eventId)
+                    : (focus === "player" || focus === "event" ? (typeof $gamePlayer !== "undefined" ? $gamePlayer : null) : null);
+                if (who && who.direction) parsed.state.yaw = fromFacing(parsed.state.yaw, who.direction());
+            }
+            change(parsed.state, parsed.duration, parsed.keep, parsed.motion);
             if (parsed.wait && parsed.duration > 0 && interpreter.setWaitMode) {
                 interpreter.setWaitMode(WAIT_MODE);
             }
@@ -13894,6 +13960,10 @@ Reactor3D.renderBlocker = function(mapData) {
         normalizeArgs: normalizeArgs,
         resolve: resolve,
         step: step,
+        blend: blend,
+        orbitArc: orbitArc,
+        fromFacing: fromFacing,
+        MOVES: MOVES,
         place: place,
         frameDistance: frameDistance,
         playerEyes: playerEyes,

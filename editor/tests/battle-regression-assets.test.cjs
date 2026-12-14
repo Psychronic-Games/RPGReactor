@@ -6,7 +6,7 @@ function audio(dir){
  const context={require,process:{mainModule:{filename:path.join(dir,'index.html')}},console:{warn:m=>warnings.push(m)},window:{},navigator:{userAgent:''},Graphics:{frameCount:1}};
  vm.runInNewContext(core.slice(core.indexOf('function Utils()'),core.indexOf('function Graphics()')),context);
  context.Utils.isNwjs=()=>true;context.Utils.hasEncryptedAudio=()=>false;
- context.AudioManager={_path:'audio/',_seBuffers:[],resolveSeVariant:se=>se,audioFileExt:()=>'.ogg',updateSeParameters(){},cleanupSe(){},createBuffer(folder,name){created.push(name);return {name,frameCount:context.Graphics.frameCount,play(){}};}};
+ context.AudioManager={_path:'audio/',_seBuffers:[],resolveSeVariant:se=>se,resolveSeTakes:se=>[se],audioFileExt:()=>'.ogg',updateSeParameters(){},cleanupSe(){},createBuffer(folder,name){created.push(name);return {name,frameCount:context.Graphics.frameCount,play(){}};}};
  vm.runInNewContext(managers.slice(managers.indexOf('AudioManager.playSe ='),managers.indexOf('AudioManager.updateSeParameters =')),context);
  return {...context,warnings,created};
 }

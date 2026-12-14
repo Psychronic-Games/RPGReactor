@@ -12,7 +12,7 @@ const editorRoot = path.resolve(__dirname, '..');
 const ChangeEquipmentEditor = require(path.join(editorRoot, 'src', 'event', 'commands', 'ChangeEquipmentEditor.js'));
 
 class FakeElement {
-    constructor(tag) { this.tagName = tag; this.children = []; this.style = {}; this.textContent = ''; this.selected = false; this.listeners = {}; }
+    constructor(tag) { this.tagName = tag; this.children = []; this.style = {}; this.dataset = {}; this.textContent = ''; this.selected = false; this.listeners = {}; }
     appendChild(child) { this.children.push(child); return child; }
     addEventListener(type, listener) { this.listeners[type] = listener; }
     querySelector() { return new FakeElement('div'); }
@@ -59,14 +59,16 @@ test('the equipment types are the project\'s, numbered from 1', () => {
     assert.ok(ChangeEquipmentEditor.equipTypes(database, 9).some(type => type.value === 9), 'a saved id System lacks stays');
 });
 
-test('a dual wielder\'s type 2 is a second weapon, as the game reads it; not under a class\'s own slots', () => {
+test('a dual wielder\'s type 2 is a second weapon, as the game reads it; under a class\'s own slots too, unless it has two Weapon slots', () => {
     const dual = { code: 55, dataId: 1 };
-    const classes = { 1: { id: 1, traits: [] }, 2: { id: 2, traits: [], rrEquipSlots: [1, 2, 3] } };
+    const classes = { 1: { id: 1, traits: [] }, 2: { id: 2, traits: [], rrEquipSlots: [1, 2, 3] }, 3: { id: 3, traits: [], rrEquipSlots: [1, 1, 2] } };
     const db = Object.assign({}, database, { getClass: id => classes[id], data: Object.assign({}, database.data, {
-        actors: [null, { id: 1, classId: 1, traits: [dual] }, { id: 2, classId: 1, traits: [] }, { id: 3, classId: 2, traits: [dual] }] }) });
+        actors: [null, { id: 1, classId: 1, traits: [dual] }, { id: 2, classId: 1, traits: [] }, { id: 3, classId: 2, traits: [dual] }, { id: 4, classId: 3, traits: [dual] }] }) });
     assert.equal(ChangeEquipmentEditor.isWeaponSlot(db, 1, 2), true);
     assert.equal(ChangeEquipmentEditor.isWeaponSlot(db, 2, 2), false);
-    assert.equal(ChangeEquipmentEditor.isWeaponSlot(db, 3, 2), false, 'the game does not apply Dual Wield to a class with its own slots');
+    // Since 2026-12-13 the game gives a class list's first Shield slot to Dual Wield's second weapon (Game_Actor.equipSlots).
+    assert.equal(ChangeEquipmentEditor.isWeaponSlot(db, 3, 2), true, 'a class list\'s Shield slot holds the second weapon');
+    assert.equal(ChangeEquipmentEditor.isWeaponSlot(db, 4, 2), false, 'a list with two Weapon slots keeps its Shield');
     assert.equal(ChangeEquipmentEditor.isWeaponSlot(db, 2, 1), true);
     assert.equal(ChangeEquipmentEditor.equipTypes(db, 2, 1).find(type => type.value === 2).label, 'Blade 2');
     assert.equal(ChangeEquipmentEditor.equipTypes(db, 2, 2).find(type => type.value === 2).label, 'Buckler');

@@ -2688,6 +2688,7 @@ class DatabaseAnimationEditor {
         const extras = {};
         if (Array.isArray(se?.variants) && se.variants.length > 0) extras.variants = se.variants;
         if (se?.pitchRandom) extras.pitchRandom = se.pitchRandom;
+        if (extras.variants && (se.variantPlay === 'turns' || se.variantPlay === 'together')) extras.variantPlay = se.variantPlay;
         return extras;
     }
 

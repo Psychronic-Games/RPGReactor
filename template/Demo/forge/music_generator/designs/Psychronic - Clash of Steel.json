@@ -13,9 +13,12 @@
     "seed": 1971702518,
     "loopMode": "loop",
     "tune": {},
-    "audio": "take-mxl4mqoq9ve-mxl8e582.flac",
-    "cover": "",
-    "coverSize": null,
+    "audio": "take-mxl4mqoq9ve-mxl8e582-mxm2y9xh.flac",
+    "cover": "take-mxl4mqoq9ve-mxl8e582-mxm2y9xh.jpg",
+    "coverSize": {
+      "width": 1000,
+      "height": 1000
+    },
     "track": {
       "loops": true,
       "start": 0,

@@ -609,7 +609,8 @@ test('the 3D database can optimize a model already in the project', () => {
     assert.match(editor, /filePath \+ '\.orig'/);
     assert.match(editor, /if \(!fs\.existsSync\(backup\)\) fs\.copyFileSync\(filePath, backup\);/);
     // Stale geometry must not survive the swap.
-    assert.match(editor, /delete this\._templates\[entry\.name\];/);
+    // Both forms of the model let go: the page's own and the game's (Database3DEditor.gameKey).
+    assert.match(editor, /for \(const key of \[entry\.name, Database3DEditor\.gameKey\(entry\.name\)\]\) \{ this\._releaseTemplate\(key, true\); delete this\._templates\[key\]; \}/);
     // Proves the result loads before it replaces the only copy of a model.
     assert.match(editor, /ResourceManager\.validateModelBytes\(bytes, '\.glb', window\.Reactor3D\)/);
     // Carved parts are re-derived, and a failure falls back rather than

@@ -267,13 +267,14 @@ test('MP and TP recovery fall back to Recovery only when their slot is absent', 
 test('both SE players resolve the variant pool before they look at the name', () => {
     // The depth is the feature. Resolving inside SoundManager reaches only the
     // 26 system sound slots; resolving here reaches every SE the engine plays.
-    for (const player of ['playSe', 'playStaticSe']) {
+    // Each plays the takes resolveSeTakes gives (one, or all of a slot that plays them together), and each take is
+    // what resolveSeVariant picked.
+    for (const [player, one] of [['playSe', 'playOneSe'], ['playStaticSe', 'playOneStaticSe']]) {
         const body = slice(`AudioManager.${player} = function(se) {`, '\n};', player);
-        const resolveAt = body.indexOf('this.resolveSeVariant(se)');
-        const nameAt = body.indexOf('se.name');
-        assert.ok(resolveAt >= 0, `${player} resolves the variant`);
-        assert.ok(resolveAt < nameAt, `${player} resolves before it reads the name`);
+        assert.match(body, new RegExp(`for \\(const take of this\\.resolveSeTakes\\(se\\)\\) this\\.${one}\\(take\\);`));
     }
+    const takes = slice('AudioManager.resolveSeTakes = function(se) {', '\n};', 'resolveSeTakes');
+    assert.match(takes, /return \[this\.resolveSeVariant\(se\)\];/);
 });
 
 test('an animation timing SE draws from its pool, not only a system slot', () => {
@@ -365,4 +366,26 @@ test('every animation SE preview turns preservesPitch off', () => {
     const preserves = source.match(/\.preservesPitch = false/g) || [];
     assert.equal(preserves.length, rates.length,
         'every path that sets a playback rate also turns off pitch preservation');
+});
+
+// Owner, 2026-12-13: Battle Start with two sounds played one of them, and both were wanted at once. A slot's sounds
+// play one at random (as before), each in turn, or all at once (`variantPlay`), chosen beside the dialog's Play.
+test('a slot plays its sounds one at random, each in turn, or all at once', () => {
+    const slot = mode => ({ name: 'A', volume: 90, pitch: 100, pan: 0, variants: [{ name: 'B', volume: 80, pitch: 100, pan: 0 }], ...(mode ? { variantPlay: mode } : {}) });
+    const run = (mode, presses) => {
+        const harness = soundManager({ sounds: [null, null, null, null, null, null, null, slot(mode)] }, [0.9]);
+        for (let i = 0; i < presses; i++) harness.SoundManager.playSystemSound(7);
+        return harness.played.map(se => se.name);
+    };
+    assert.deepEqual(run(undefined, 2), ['B', 'B'], 'one at random (the draw pinned)');
+    assert.deepEqual(run('turns', 3), ['A', 'B', 'A'], 'each in turn');
+    assert.deepEqual(run('together', 2), ['A', 'B', 'A', 'B'], 'both at once, every time');
+    // The dialog keeps the choice only where there is a second sound, and auditions it the same way.
+    const draft = modal.draftFor(slot('together'));
+    assert.equal(draft.play, 'together');
+    assert.equal(modal.applyDraft(slot(), draft).variantPlay, 'together');
+    assert.equal('variantPlay' in modal.applyDraft(slot(), { ...draft, play: 'random' }), false);
+    assert.equal('variantPlay' in modal.applyDraft({ name: 'A' }, { sounds: [{ name: 'A' }], play: 'together' }), false);
+    assert.deepEqual(modal.auditionTakes(draft.sounds, null, 'together', 0).map(t => t.sound.name), ['A', 'B']);
+    assert.deepEqual([0, 1, 2].map(turn => modal.auditionTakes(draft.sounds, null, 'turns', turn)[0].sound.name), ['A', 'B', 'A']);
 });

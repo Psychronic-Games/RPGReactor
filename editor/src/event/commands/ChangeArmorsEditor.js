@@ -114,6 +114,7 @@ class ChangeArmorsEditor {
         armorLabel.style.cssText = 'color: var(--color-text); font-size: 13px; min-width: 80px;';
 
         const armorSelect = document.createElement('select');
+        armorSelect.dataset.rrSearch = 'always';
         armorSelect.style.cssText = `
             padding: 6px 10px;
             background-color: var(--color-bg-input);

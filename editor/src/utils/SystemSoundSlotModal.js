@@ -72,13 +72,42 @@
         return { sound: chosen.sound, index: chosen.index, pitch };
     }
 
+    // How a slot with several sounds plays them (`variantPlay`; AudioManager.seVariantPlay in the runtime): one at
+    // random each time (absent), each in turn, or all at once.
+    const PLAY_MODES = [['random', 'One at random'], ['turns', 'Each in turn'], ['together', 'All at once']];
+    function playMode(value) { return value === 'turns' || value === 'together' ? value : 'random'; }
+
+    /**
+     * What one press plays, as the game would: every named sound for "together" (each its own pitch from the range),
+     * the `turn`-th for "turns", else auditionPick's random one. A list of { sound, index, pitch }.
+     */
+    function auditionTakes(sounds, range, mode, turn, random) {
+        const draw = typeof random === 'function' ? random : Math.random;
+        const named = (Array.isArray(sounds) ? sounds : [])
+            .map((sound, index) => ({ sound: audioValue(sound), index }))
+            .filter(entry => entry.sound.name);
+        if (named.length === 0) return [];
+        const bounds = pitchRange(range);
+        const pitchOf = entry => (bounds
+            ? bounds.min + Math.min(bounds.max - bounds.min, Math.floor(draw() * (bounds.max - bounds.min + 1)))
+            : entry.sound.pitch);
+        if (named.length > 1 && playMode(mode) === 'together') return named.map(entry => ({ ...entry, pitch: pitchOf(entry) }));
+        if (named.length > 1 && playMode(mode) === 'turns') {
+            const entry = named[(Math.max(0, Math.floor(turn) || 0)) % named.length];
+            return [{ ...entry, pitch: pitchOf(entry) }];
+        }
+        const pick = auditionPick(sounds, range, draw);
+        return pick ? [pick] : [];
+    }
+
     function draftFor(slot) {
         const source = slot && typeof slot === 'object' ? slot : {};
         return {
             sounds: [audioValue(source)].concat(
                 Array.isArray(source.variants) ? source.variants.map(audioValue) : []
             ),
-            pitchRandom: pitchRange(source.pitchRandom)
+            pitchRandom: pitchRange(source.pitchRandom),
+            play: playMode(source.variantPlay)
         };
     }
 
@@ -87,6 +116,8 @@
         const variants = draft.sounds.slice(1).map(audioValue).filter(sound => sound.name);
         if (variants.length > 0) next.variants = variants;
         else delete next.variants;
+        if (variants.length > 0 && playMode(draft.play) !== 'random') next.variantPlay = playMode(draft.play);
+        else delete next.variantPlay;
         const range = pitchRange(draft.pitchRandom);
         if (range) next.pitchRandom = range;
         else delete next.pitchRandom;
@@ -381,9 +412,13 @@
             }
         };
 
+        // The other sounds of a slot that plays them all at once, each in an element of its own.
+        let together = [];
         const stopAudition = () => {
             audio.pause();
             audio.currentTime = 0;
+            for (const extra of together) { try { extra.pause(); } catch (error) {} }
+            together = [];
         };
 
         const releaseAudio = () => {
@@ -400,9 +435,22 @@
         auditionResult.setAttribute('role', 'status');
         auditionResult.textContent = tt('Auditions the slot the way the game plays it.');
 
+        let turn = 0;
         const playAudition = () => {
-            const pick = auditionPick(draft.sounds, livePitchRange());
-            if (!pick) return;
+            const takes = auditionTakes(draft.sounds, livePitchRange(), draft.play, turn++);
+            if (takes.length === 0) return;
+            stopAudition();
+            for (const extra of takes.slice(1)) {
+                const record = files.find(file => file.name === extra.sound.name);
+                if (!record?.absolutePath) continue;
+                const element = new Audio(root.RRAssetFiles.toUrl(record.absolutePath));
+                element.volume = Math.max(0, Math.min(1, extra.sound.volume / 100));
+                element.playbackRate = Math.max(0.5, Math.min(1.5, extra.pitch / 100));
+                element.preservesPitch = false;
+                element.play().catch(error => console.error('Error playing audio:', error));
+                together.push(element);
+            }
+            const pick = takes[0];
             const record = files.find(file => file.name === pick.sound.name);
             if (!record?.absolutePath) {
                 auditionResult.textContent = tt('No preview');
@@ -425,8 +473,9 @@
             if (audioContext?.state === 'suspended') audioContext.resume().catch(() => {});
             audio.play().catch(error => console.error('Error playing audio:', error));
 
-            auditionResult.textContent =
-                `${tt('Sound')} ${pick.index + 1} · ${pick.sound.name} · ${tt('Pitch')} ${pick.pitch}`;
+            auditionResult.textContent = takes.length > 1
+                ? takes.map(take => `${tt('Sound')} ${take.index + 1}`).join(' + ')
+                : `${tt('Sound')} ${pick.index + 1} · ${pick.sound.name} · ${tt('Pitch')} ${pick.pitch}`;
         };
 
         const playButton = iconButton('Play', 'M8 5v14l11-7z', playAudition);
@@ -438,6 +487,24 @@
         auditionButtons.appendChild(playButton);
         auditionButtons.appendChild(stopButton);
         auditionPanel.appendChild(auditionButtons);
+        // How several sounds play: beside Play, so a press tries the choice at once.
+        const modeLabel = document.createElement('label');
+        modeLabel.className = 'rr-system-sound-mode';
+        const modeCaption = document.createElement('span');
+        modeCaption.textContent = tt('Several sounds:');
+        const modeSelect = document.createElement('select');
+        modeSelect.className = 'rr-input rr-system-sound-mode-select';
+        for (const [value, label] of PLAY_MODES) {
+            const option = document.createElement('option');
+            option.value = value;
+            option.textContent = tt(label);
+            modeSelect.appendChild(option);
+        }
+        modeSelect.value = draft.play;
+        modeSelect.addEventListener('change', () => { draft.play = playMode(modeSelect.value); turn = 0; });
+        modeLabel.appendChild(modeCaption);
+        modeLabel.appendChild(modeSelect);
+        auditionPanel.appendChild(modeLabel);
         auditionPanel.appendChild(auditionResult);
         body.appendChild(auditionPanel);
 
@@ -445,6 +512,10 @@
         // sound that is still ringing after its row was removed.
         syncAudition = () => {
             playButton.disabled = !draft.sounds.some(sound => sound.name);
+            const several = draft.sounds.filter(sound => sound.name).length > 1;
+            modeSelect.disabled = !several;
+            modeLabel.classList.toggle('is-disabled', !several);
+            modeLabel.title = several ? '' : tt('Add a second sound to choose how they play.');
         };
         syncAudition();
 
@@ -514,7 +585,7 @@
         setTimeout(() => closeButton.focus(), 0);
     }
 
-    const api = { SOUND_LABELS, SOUND_ORDER, applyDraft, audioValue, auditionPick, draftFor, open, pitchRange };
+    const api = { SOUND_LABELS, SOUND_ORDER, PLAY_MODES, applyDraft, audioValue, auditionPick, auditionTakes, draftFor, open, pitchRange, playMode };
     root.RRSystemSoundSlotModal = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

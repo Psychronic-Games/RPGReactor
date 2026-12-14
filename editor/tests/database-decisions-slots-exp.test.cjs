@@ -217,3 +217,38 @@ test('"Use the formula instead" drops the table only on OK', () => {
     // The day's other edits stand.
     assert.match(source, /createSliderControl\(tt\('Acceleration B'\), params\[3\], 3, 1, 100\)/);
 });
+
+// Owner, 2026-12-13: Fleagus, a Swordsman (the class lists its own slots), given Dual Wield kept one sword: a class's
+// own list ignored it. Under Dual Wield its first Shield slot holds a second weapon, as the stock slots do, unless the
+// list has two Weapon slots already.
+test('Dual Wield turns a class list\'s first Shield slot into a second Weapon slot', () => {
+    const fs = require('node:fs'), path = require('node:path');
+    const source = fs.readFileSync(path.join(__dirname, '..', '..', 'runtime/reactor_objects_battlers.js'), 'utf8');
+    const start = source.indexOf('Game_Actor.prototype.equipSlots = function');
+    const Game_Actor = function() {}, $dataSystem = { equipTypes: ['', 'Weapon', 'Shield', 'Head', 'Body', 'Accessory'] };
+    new Function('Game_Actor', '$dataSystem', source.slice(start, source.indexOf('\n};', start) + 3))(Game_Actor, $dataSystem);
+    const actor = (own, dual) => Object.assign(new Game_Actor(), { ownEquipSlots: () => own, isDualWield: () => dual });
+    assert.deepEqual(actor([1, 2, 3, 4, 5, 6], true).equipSlots(), [1, 1, 3, 4, 5, 6]);
+    assert.deepEqual(actor([1, 2, 3, 4, 5, 6], false).equipSlots(), [1, 2, 3, 4, 5, 6]);
+    assert.deepEqual(actor([1, 1, 2, 3], true).equipSlots(), [1, 1, 2, 3], 'two Weapon slots already');
+    assert.deepEqual(actor([1, 3, 4], true).equipSlots(), [1, 3, 4], 'no Shield slot to give');
+    assert.deepEqual(actor(null, true).equipSlots(), [1, 1, 3, 4, 5], 'the stock slots, as before');
+});
+
+// The editor answers as the game does: Fleagus's Equipment section showed no second weapon slot under Dual Wield, set on
+// him or on his class (owner, 2026-12-13), nor did Change Equipment read his Shield slot's item as a weapon.
+test('the editor gives a class list\'s Dual Wield actor its second weapon slot, as the game does', () => {
+    const path = require('node:path');
+    const slots = require(path.join(__dirname, '..', 'src/utils/EquipSlots.js'));
+    const RREquipSlots = slots && slots.dualWieldList ? slots : globalThis.RREquipSlots;
+    assert.deepEqual(RREquipSlots.dualWieldList([1, 2, 3, 4, 5, 6], true), [1, 1, 3, 4, 5, 6]);
+    assert.deepEqual(RREquipSlots.dualWieldList([1, 1, 2], true), [1, 1, 2]);
+    const system = { equipTypes: ['', 'Weapon', 'Shield', 'Head', 'Body', 'Accessory', 'Wheels'] };
+    const swordsman = { id: 1, rrEquipSlots: [1, 2, 3, 4, 5, 6], traits: [] };
+    const data = { system, classes: [null, swordsman] };
+    const fleagus = { id: 1, classId: 1, traits: [{ code: 55, dataId: 1, value: 1 }] };
+    assert.deepEqual(RREquipSlots.slotsOfRecord(data, fleagus), [1, 1, 3, 4, 5, 6], 'Dual Wield on the actor');
+    assert.deepEqual(RREquipSlots.slotsOfRecord(data, { id: 2, classId: 1, traits: [] }), [1, 2, 3, 4, 5, 6]);
+    const manager = { getSystem: () => system, getClass: () => ({ ...swordsman, traits: [{ code: 55, dataId: 1 }] }) };
+    assert.deepEqual(RREquipSlots.resolve(manager, null, { id: 2, classId: 1, traits: [] }, true), [1, 1, 3, 4, 5, 6], 'Dual Wield on the class');
+});

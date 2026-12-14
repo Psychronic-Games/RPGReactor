@@ -7,7 +7,7 @@
   "autoplayBgm": true,
   "autoplayBgs": false,
   "bgm": {
-    "name": "Psychronic - Emerald Hills",
+    "name": "Psychronic - Celtic Winds",
     "volume": 90,
     "pitch": 100,
     "pan": 0
@@ -132,6 +132,47 @@
           "trigger": 1,
           "walkAnime": true,
           "list": [
+            {
+              "code": 357,
+              "indent": 0,
+              "parameters": [
+                "RPGReactor",
+                "ChangeFollowerFormation",
+                "Change Follower Formation",
+                {
+                  "formation": "rank",
+                  "spacing": 1,
+                  "straggle": 0
+                }
+              ]
+            },
+            {
+              "code": 357,
+              "indent": 0,
+              "parameters": [
+                "RPGReactor",
+                "ChangeCamera3D",
+                "Change 3D Camera",
+                {
+                  "mode": "fixed",
+                  "pitch": "6",
+                  "yaw": "180",
+                  "distance": "2",
+                  "fov": "35",
+                  "focus": "event",
+                  "eventId": "0",
+                  "duration": "120",
+                  "wait": "true",
+                  "keep": "false",
+                  "height": "3.4",
+                  "angleFrom": "target",
+                  "move": "sweep",
+                  "spin": "1",
+                  "turns": "0",
+                  "easing": "smooth"
+                }
+              ]
+            },
             {
               "code": 205,
               "indent": 0,
@@ -315,11 +356,11 @@
                 {
                   "operation": "speak",
                   "target": "0",
-                  "audio": "psychronic-get-out-my-reactor",
+                  "audio": "Psychronic-Offers-Candy-01",
                   "volume": "100",
                   "pitch": "100",
                   "pan": "0",
-                  "wait": "true"
+                  "wait": "false"
                 }
               ]
             },
@@ -338,7 +379,173 @@
               "code": 401,
               "indent": 0,
               "parameters": [
-                "Hey,\\. do you want some candy?\\. I got some candy for you."
+                "Hey kids,\\. do you want some candy?\\. I got some candy for you. "
+              ]
+            },
+            {
+              "code": 401,
+              "indent": 0,
+              "parameters": [
+                "It's delicious and nutricious!"
+              ]
+            },
+            {
+              "code": 357,
+              "indent": 0,
+              "parameters": [
+                "RPGReactor",
+                "ChangeCamera3D",
+                "Change 3D Camera",
+                {
+                  "mode": "fixed",
+                  "pitch": "6",
+                  "yaw": "180",
+                  "distance": "3",
+                  "fov": "35",
+                  "focus": "player",
+                  "eventId": "0",
+                  "duration": "120",
+                  "wait": "true",
+                  "keep": "false",
+                  "height": "2.2",
+                  "angleFrom": "target",
+                  "move": "sweep",
+                  "spin": "1",
+                  "turns": "0",
+                  "easing": "smooth"
+                }
+              ]
+            },
+            {
+              "code": 357,
+              "indent": 0,
+              "parameters": [
+                "RPGReactor",
+                "SpeakModel3D",
+                "Speak 3D Dialogue",
+                {
+                  "operation": "speak",
+                  "target": "-1",
+                  "audio": "Psychronic-Fleagus-Refuses-Candy-01",
+                  "volume": "100",
+                  "pitch": "100",
+                  "pan": "0",
+                  "wait": "false"
+                }
+              ]
+            },
+            {
+              "code": 101,
+              "indent": 0,
+              "parameters": [
+                "Actor1",
+                3,
+                0,
+                2,
+                "Fleagus"
+              ]
+            },
+            {
+              "code": 401,
+              "indent": 0,
+              "parameters": [
+                "No, I don't want your \"candy\".\\. "
+              ]
+            },
+            {
+              "code": 401,
+              "indent": 0,
+              "parameters": [
+                "You scared the shit out of me when you jumped out of the bushes like that.\\. "
+              ]
+            },
+            {
+              "code": 401,
+              "indent": 0,
+              "parameters": [
+                "Get out of my way!"
+              ]
+            },
+            {
+              "code": 357,
+              "indent": 0,
+              "parameters": [
+                "RPGReactor",
+                "ChangeCamera3D",
+                "Change 3D Camera",
+                {
+                  "mode": "fixed",
+                  "pitch": "6",
+                  "yaw": "180",
+                  "distance": "2",
+                  "fov": "35",
+                  "focus": "event",
+                  "eventId": "0",
+                  "duration": "60",
+                  "wait": "true",
+                  "keep": "false",
+                  "height": "3.5",
+                  "angleFrom": "target",
+                  "move": "sweep",
+                  "spin": "1",
+                  "turns": "0",
+                  "easing": "smooth"
+                }
+              ]
+            },
+            {
+              "code": 357,
+              "indent": 0,
+              "parameters": [
+                "RPGReactor",
+                "SpeakModel3D",
+                "Speak 3D Dialogue",
+                {
+                  "operation": "speak",
+                  "target": "0",
+                  "audio": "Psychronic-NoChoiceButToRetaliate-01",
+                  "volume": "100",
+                  "pitch": "100",
+                  "pan": "0",
+                  "wait": "false"
+                }
+              ]
+            },
+            {
+              "code": 101,
+              "indent": 0,
+              "parameters": [
+                "Psychronic",
+                0,
+                0,
+                2,
+                "Psychronic"
+              ]
+            },
+            {
+              "code": 401,
+              "indent": 0,
+              "parameters": [
+                "It would be extremely unwise to refuse the candy...\\."
+              ]
+            },
+            {
+              "code": 401,
+              "indent": 0,
+              "parameters": [
+                "You leave me no other choice than to retaliate."
+              ]
+            },
+            {
+              "code": 132,
+              "indent": 0,
+              "parameters": [
+                {
+                  "name": "Psychronic - Clash of Steel",
+                  "volume": 90,
+                  "pitch": 100,
+                  "pan": 0
+                }
               ]
             },
             {
@@ -349,6 +556,33 @@
                 9,
                 false,
                 false
+              ]
+            },
+            {
+              "code": 357,
+              "indent": 0,
+              "parameters": [
+                "RPGReactor",
+                "ChangeCamera3D",
+                "Change 3D Camera",
+                {
+                  "mode": "thirdPerson",
+                  "pitch": "",
+                  "yaw": "",
+                  "distance": "",
+                  "fov": "",
+                  "focus": "player",
+                  "eventId": "0",
+                  "duration": "60",
+                  "wait": "true",
+                  "keep": "false",
+                  "height": "",
+                  "angleFrom": "world",
+                  "move": "sweep",
+                  "spin": "1",
+                  "turns": "0",
+                  "easing": "smooth"
+                }
               ]
             },
             {

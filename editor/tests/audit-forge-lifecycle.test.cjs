@@ -140,7 +140,7 @@ test('Sound Effect Generator: cancelling Save As leaves no hidden file input beh
     gen.projectController = { getCurrentProject: () => project };
     gen.root = { querySelector: (selector) => (selector === '.rr-sfx-name' ? { value: 'Blip' } : null) };
     gen.synth.renderOffline = async () => ({ sampleRate: 44100, length: 4, numberOfChannels: 1, getChannelData: () => new Float32Array(4) });
-    await gen._saveSfx();
+    await gen._saveSfx(true);
     assert.equal(body.length, 1);
     body[0].fire('cancel');
     assert.equal(body.length, 0);

@@ -254,7 +254,7 @@ class DatabaseActorEditor {
                 <tr>
                     <td style="width: 120px;">${this.commonUI.nameHtml(slotName)}</td>
                     <td>
-                        <select class="database-field-value equipment-select"
+                        <select class="database-field-value equipment-select" data-rr-search="always"
                                 data-actor-id="${actor.id}"
                                 data-slot-index="${slotIndex}"
                                 style="width: 100%;">

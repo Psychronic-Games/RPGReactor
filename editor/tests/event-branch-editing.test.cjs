@@ -103,7 +103,8 @@ test('newCommand inserts inside the first choice and battle branches', () => {
     for (const [header, marker, end] of [[102, 402, 404], [301, 601, 604]]) {
         const page = { list: [cmd(header, 0), cmd(marker, 0), cmd(end, 0), cmd(0, 0)] };
         const ecl = Object.create(EventCommandList.prototype);
-        ecl.selectedIndices = [0];
+        // Above the first branch's row: between the header and it, where nothing may go, so inside that branch.
+        ecl.selectedIndices = [1];
         ecl.commandPicker = { show: callback => callback({ code: 230 }) };
         ecl.waitEditor = { show: (_command, callback) => callback(cmd(230, 0, [30])) };
         ecl.refreshCommandList = () => {};
@@ -113,7 +114,7 @@ test('newCommand inserts inside the first choice and battle branches', () => {
         assert.deepEqual(page.list, [
             cmd(header, 0), cmd(marker, 0), cmd(230, 1, [30]), cmd(end, 0), cmd(0, 0)
         ]);
-        assert.deepEqual(ecl.selectedIndices, [2]);
+        assert.deepEqual(ecl.selectedIndices, [1], 'the selection stays on its row');
     }
 });
 
@@ -658,7 +659,7 @@ test('common-event audio and default insertion use the shared safe insertion pat
     const DatabaseCommonEventEditor = require(path.join(
         editorRoot, 'src', 'database', 'DatabaseCommonEventEditor.js'));
     const source = DatabaseCommonEventEditor.prototype.insertNewCommand.toString();
-    assert.match(source, /safeInsertionIndex\(event\.list, insertBeforeIndex\)/);
+    assert.match(source, /insertAboveIndex\(event\.list, kept\)/);
     assert.match(source, /editor\.show\(null, code,[\s\S]*?insertAndRefresh\(\[editedCommand\]\)/);
     assert.match(source, /const cmds = this\.buildCommandStructure\(code\);\s*insertAndRefresh\(cmds\)/);
 });
@@ -687,14 +688,14 @@ test('a new Conditional Branch holds an empty row in each body, and the list kee
     // Made inside another branch: every row one level in.
     const page = { list: [cmd(111, 0, [0, 1, 0]), cmd(412, 0), cmd(0, 0)] };
     const ecl = makeList(made);
-    ecl.selectedIndices = [0];
+    ecl.selectedIndices = [1]; // above the outer Branch End: in its body
     ecl.commandPicker = { show: callback => callback({ code: 111 }) };
     ecl.newCommand(page, 0);
     assert.deepEqual(page.list.map(c => [c.code, c.indent]),
         [[111, 0], [111, 1], [0, 2], [411, 1], [0, 2], [412, 1], [412, 0], [0, 0]]);
 
-    // A command added with the new branch's header selected goes above the empty row, in the body.
-    ecl.selectedIndices = [1];
+    // A command added with the new branch's empty row selected goes above it, in the body.
+    ecl.selectedIndices = [2];
     ecl.commandPicker = { show: callback => callback({ code: 230 }) };
     ecl.waitEditor = { show: (_command, callback) => callback(cmd(230, 0, [30])) };
     ecl.newCommand(page, 0);
@@ -896,4 +897,33 @@ test('right-click selects a continuation row through its parent', () => {
     assert.match(source, /addEventListener\('contextmenu'[^]{0,600}ownerIndex/);
     const list = [{ code: 101 }, { code: 401 }, { code: 357 }, { code: 657 }, { code: 108 }, { code: 408 }, { code: 0 }];
     assert.deepEqual([1, 3, 5].map(index => EventCommandList.ownerIndex(list, index)), [0, 2, 4]);
+});
+
+// Owner, 2026-12-13: with a command selected, New and Paste put the new one underneath it; as in RPG Maker, above.
+// The selection stays on the row it was on, so a second New goes between the first and it, in order.
+test('New and Paste go above the selected command, and the selection stays on it', async () => {
+    const page = { list: [cmd(121, 0, [1, 1, 0]), cmd(230, 0, [10]), cmd(0, 0)] };
+    const ecl = Object.create(EventCommandList.prototype);
+    ecl.selectedIndices = [1];
+    ecl.refreshCommandList = () => {};
+    ecl.commandPicker = { show: callback => callback({ code: 230 }) };
+    let wait = 20;
+    ecl.waitEditor = { show: (_command, callback) => callback(cmd(230, 0, [wait++])) };
+    ecl.newCommand(page, 0);
+    ecl.newCommand(page, 0);
+    assert.deepEqual(page.list.map(c => [c.code, c.parameters[0]]), [[121, 1], [230, 20], [230, 21], [230, 10], [0, undefined]]);
+    assert.deepEqual(ecl.selectedIndices, [3], 'still the Wait 10 that was selected');
+
+    // Paste: above the selection too.
+    ecl.currentPage = page;
+    ecl.clipboard = [cmd(250, 0, [{ name: 'Bell' }])];
+    await ecl.pasteCommands(page, 0);
+    assert.deepEqual(page.list.map(c => c.code), [121, 230, 230, 250, 230, 0]);
+    assert.deepEqual(ecl.selectedIndices, [4]);
+
+    // The second line of a Show Text selected: above the whole message.
+    const text = { list: [cmd(101, 0, ['', 0, 0, 2]), cmd(401, 0, ['one']), cmd(401, 0, ['two']), cmd(0, 0)] };
+    assert.equal(EventCommandList.insertAboveIndex(text.list, [2]), 0);
+    // Nothing selected: before the End.
+    assert.equal(EventCommandList.insertAboveIndex(text.list, []), 3);
 });

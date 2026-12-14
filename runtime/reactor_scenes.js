@@ -1255,9 +1255,126 @@ Scene_Map.prototype.stopAudioOnBattleStart = function() {
 Scene_Map.prototype.startEncounterEffect = function() {
     this._spriteset.hideCharacters();
     this._encounterEffectDuration = this.encounterEffectSpeed();
+    // Database › System 1 › Battles › Battle transition ($dataSystem.rrBattleTransition): RPG Maker's zoom unless set.
+    this._encounterStyle = ["shatter", "fade"].includes($dataSystem && $dataSystem.rrBattleTransition) ? $dataSystem.rrBattleTransition : "zoom";
+    if (this._encounterStyle === "shatter") this.startShatterEffect();
+};
+
+/**
+ * Shattered glass (owner, 2026-12-13): the picture as it stands cracks from the player out, flashes white, and its
+ * shards fall and spin away into black; the battle's music comes in as they fall and the screen fades into the
+ * battle. The shards are the frozen picture (the snap the battle's background is made from) cut by polygon masks:
+ * rings round the impact crossed by jittered rays, each cell split into two triangles that scatter on their own.
+ */
+Scene_Map.prototype.startShatterEffect = function() {
+    this.snapForBattleBackground();
+    const bitmap = SceneManager.backgroundBitmap();
+    if (!bitmap || typeof PIXI === "undefined" || !PIXI.Graphics) { this._encounterStyle = "zoom"; return; }
+    const width = Graphics.width, height = Graphics.height;
+    const cx = Math.max(0, Math.min(width, $gamePlayer.screenX())), cy = Math.max(0, Math.min(height, $gamePlayer.screenY() - 24));
+    const layer = new Sprite();
+    const black = new Sprite(new Bitmap(width, height));
+    black.bitmap.fillAll("#000000");
+    layer.addChild(black);
+    // Rings round the impact crossed by rays, every vertex nudged, each cell split along one of its diagonals into
+    // two triangles (owner, 2026-12-13: more triangles): small splinters at the impact, larger plates further out.
+    const rays = 22, reach = Math.hypot(Math.max(cx, width - cx), Math.max(cy, height - cy)) * 1.15;
+    const radii = [0, 0.06, 0.15, 0.27, 0.42, 0.62, 1].map(r => r * reach);
+    let seed = 20261213;
+    const random = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+    const angles = [];
+    for (let i = 0; i < rays; i++) angles.push((i + (random() - 0.5) * 0.7) / rays * Math.PI * 2);
+    const point = (ring, ray) => {
+        if (ring === 0) return [cx, cy];
+        const outer = ring === radii.length - 1;
+        const a = angles[ray] + (outer ? 0 : (random() - 0.5) * 0.22), r = radii[ring] * (outer ? 1 : 0.8 + random() * 0.4);
+        return [cx + Math.cos(a) * r, cy + Math.sin(a) * r];
+    };
+    const grid = radii.map((_, ring) => angles.map((__, ray) => point(ring, ray)));
+    const pieces = [];
+    for (let ring = 0; ring < radii.length - 1; ring++) {
+        for (let ray = 0; ray < rays; ray++) {
+            const next = (ray + 1) % rays;
+            if (ring === 0) { pieces.push({ ring, corners: [grid[0][0], grid[1][ray], grid[1][next]] }); continue; }
+            const a = grid[ring][ray], b = grid[ring][next], c = grid[ring + 1][next], d = grid[ring + 1][ray];
+            if (random() < 0.5) pieces.push({ ring, corners: [a, b, c] }, { ring, corners: [a, c, d] });
+            else pieces.push({ ring, corners: [a, b, d] }, { ring, corners: [b, c, d] });
+        }
+    }
+    const cracks = new PIXI.Graphics();
+    this._shards = [];
+    for (const piece of pieces) {
+        const corners = piece.corners, ring = piece.ring;
+        const mx = (corners[0][0] + corners[1][0] + corners[2][0]) / 3, my = (corners[0][1] + corners[1][1] + corners[2][1]) / 3;
+        const shard = new Sprite();
+        shard.x = mx; shard.y = my;
+        const picture = new Sprite(bitmap);
+        picture.x = -mx; picture.y = -my;
+        const mask = new PIXI.Graphics();
+        mask.poly(corners.flatMap(p => [p[0] - mx, p[1] - my])).fill(0xffffff);
+        shard.addChild(picture); shard.addChild(mask); picture.mask = mask;
+        // A scatter: out from the impact but up to ±60° off it, at a speed of its own, the near pieces fastest; a
+        // spin either way and a tumble (its width swinging through zero, as a flat piece turning over shows it).
+        const out = Math.atan2(my - cy, mx - cx) + (random() - 0.5) * 2.1, near = 1 - ring / radii.length;
+        const speed = 1.5 + random() * (4 + 9 * near);
+        this._shards.push({
+            sprite: shard, vx: Math.cos(out) * speed, vy: Math.sin(out) * speed - 1 - random() * 5,
+            spin: (random() - 0.5) * (0.25 + 0.35 * near), tumble: 0.06 + random() * 0.22, phase: random() * Math.PI * 2,
+            gravity: 0.35 + random() * 0.5, shrink: 0.004 + random() * 0.012, delay: 6 + Math.floor(ring * 2 + random() * 9)
+        });
+        cracks.poly(corners.flatMap(p => p)).stroke({ width: 1.2, color: 0xffffff, alpha: 0.8 });
+    }
+    // Small pieces drawn above large ones, so the splinters fly over the plates.
+    for (const shard of this._shards.slice().reverse()) layer.addChild(shard.sprite);
+    layer.addChild(cracks);
+    this._shatterLayer = layer; this._shatterCracks = cracks;
+    this.addChild(layer);
+    this.startFlashForEncounter(10);
+};
+
+Scene_Map.prototype.updateShatterEffect = function(n, speed) {
+    for (const shard of this._shards || []) {
+        if (n < shard.delay) continue;
+        const s = shard.sprite, t = n - shard.delay;
+        shard.vy += shard.gravity;
+        shard.vx *= 0.985;
+        s.x += shard.vx; s.y += shard.vy; s.rotation += shard.spin;
+        const size = Math.max(0.3, 1 - shard.shrink * t);
+        s.scale.x = size * Math.cos(shard.phase + t * shard.tumble);
+        s.scale.y = size;
+        if (n > speed * 0.55) s.alpha = Math.max(0, s.alpha - 0.05);
+    }
+    if (this._shatterCracks) this._shatterCracks.alpha = Math.max(0, 1 - Math.max(0, n - 6) / 6);
+    if (n === Math.floor(speed / 2)) BattleManager.playBattleBgm();
+    if (n === Math.floor(speed * 0.6)) this.startFadeOut(this.fadeSpeed());
+};
+
+Scene_Map.prototype.clearShatterEffect = function() {
+    if (!this._shatterLayer) return;
+    this.removeChild(this._shatterLayer);
+    this._shatterLayer.destroy({ children: true });
+    this._shatterLayer = null; this._shatterCracks = null; this._shards = null;
+};
+
+// The shards go with the map's scene (the battle screen comes in its place).
+const _Scene_Map_terminateShatter = Scene_Map.prototype.terminate;
+Scene_Map.prototype.terminate = function() {
+    this.clearShatterEffect();
+    return _Scene_Map_terminateShatter.apply(this, arguments);
 };
 
 Scene_Map.prototype.updateEncounterEffect = function() {
+    if (this._encounterEffectDuration > 0 && this._encounterStyle && this._encounterStyle !== "zoom") {
+        this._encounterEffectDuration--;
+        const speed = this.encounterEffectSpeed(), n = speed - this._encounterEffectDuration;
+        if (this._encounterStyle === "shatter") this.updateShatterEffect(n, speed);
+        else {
+            // Fade to black: the picture as it is, the screen fading out over the effect, the battle's music halfway.
+            if (n === 1) { this.snapForBattleBackground(); this.startFadeOut(Math.floor(speed * 0.8)); }
+            if (n === Math.floor(speed / 2)) BattleManager.playBattleBgm();
+        }
+        return;
+    }
     if (this._encounterEffectDuration > 0) {
         this._encounterEffectDuration--;
         const speed = this.encounterEffectSpeed();

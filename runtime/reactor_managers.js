@@ -2193,6 +2193,13 @@ AudioManager.rollSePitch = function(range) {
 // nothing. Otherwise it returns a *fresh* object: the pool entries are live
 // $dataSystem/$dataAnimations objects, and writing a rolled pitch back into one
 // would persist it on the editor's next save.
+// How a slot with more than one sound plays them (`variantPlay`, owner 2026-12-13: two sounds wanted at once for
+// Battle Start): "random" (absent: one of them at random each time, as before), "turns" (each in turn, from the
+// first: the count is kept per slot object while the game runs), "together" (all of them at once, layered).
+AudioManager.seVariantPlay = function(se) {
+    return se && (se.variantPlay === "turns" || se.variantPlay === "together") ? se.variantPlay : "random";
+};
+
 AudioManager.resolveSeVariant = function(se) {
     if (!se || (!se.variants && !se.pitchRandom)) {
         return se;
@@ -2201,9 +2208,17 @@ AudioManager.resolveSeVariant = function(se) {
     if (pool.length === 0) {
         return se;
     }
-    const picked = pool.length === 1
-        ? pool[0]
-        : pool[Math.floor(Math.random() * pool.length)];
+    let picked;
+    if (pool.length === 1) {
+        picked = pool[0];
+    } else if (this.seVariantPlay(se) === "turns") {
+        this._seTurns = this._seTurns || new WeakMap();
+        const turn = this._seTurns.get(se) || 0;
+        picked = pool[turn % pool.length];
+        this._seTurns.set(se, turn + 1);
+    } else {
+        picked = pool[Math.floor(Math.random() * pool.length)];
+    }
     const pitch = this.rollSePitch(se.pitchRandom);
     // Nothing to vary: one take and no usable range. Returning the SE itself
     // keeps a cleared pitch control indistinguishable from never having set
@@ -2219,9 +2234,27 @@ AudioManager.resolveSeVariant = function(se) {
     };
 };
 
+// The sounds to play for `se`: every take of a slot set to play together (each its own pitch from the range), else
+// the one resolveSeVariant picks.
+AudioManager.resolveSeTakes = function(se) {
+    if (se && this.seVariantPlay(se) === "together") {
+        const pool = this.seVariantPool(se);
+        if (pool.length > 1) {
+            return pool.map(take => {
+                const pitch = this.rollSePitch(se.pitchRandom);
+                return { name: take.name, volume: take.volume, pitch: pitch === null ? take.pitch : pitch, pan: take.pan };
+            });
+        }
+    }
+    return [this.resolveSeVariant(se)];
+};
+
 AudioManager.playSe = function(se) {
-    se = this.resolveSeVariant(se);
-    if (se.name) {
+    for (const take of this.resolveSeTakes(se)) this.playOneSe(take);
+};
+
+AudioManager.playOneSe = function(se) {
+    if (se && se.name) {
         if (this.isMissingLocalSe(se.name)) return;
         // [Note] Do not play the same sound in the same frame.
         const latestBuffers = this._seBuffers.filter(
@@ -2284,8 +2317,11 @@ AudioManager.stopSe = function() {
 };
 
 AudioManager.playStaticSe = function(se) {
-    se = this.resolveSeVariant(se);
-    if (se.name) {
+    for (const take of this.resolveSeTakes(se)) this.playOneStaticSe(take);
+};
+
+AudioManager.playOneStaticSe = function(se) {
+    if (se && se.name) {
         this.loadStaticSe(se);
         for (const buffer of this._staticBuffers) {
             if (buffer.name === se.name) {
@@ -5117,6 +5153,12 @@ BattleManager.checkTpbInputClose = function() {
 };
 
 BattleManager.checkTpbInputOpen = function() {
+    // Time Progress (Wait): the next actor's commands open once the action under way has played out, its return home
+    // included. They opened mid-attack whenever two turns came close on the timeline (owner, 2026-12-13: 4 of 16 in
+    // troop 9's battle). Active keeps the engine's way: choosing while others act is what it is for.
+    if (!this.isActiveTpb() && this.isTpbActionPlaying()) {
+        return;
+    }
     if (this.isPartyTpbInputtable()) {
         if (this._tpbNeedsPartyCommand) {
             this._inputting = true;
@@ -5125,6 +5167,11 @@ BattleManager.checkTpbInputOpen = function() {
             this.selectNextCommand();
         }
     }
+};
+
+// Whether a battler's action is still playing: its phase, a battler still acting, or what it shows still busy.
+BattleManager.isTpbActionPlaying = function() {
+    return this._phase === "action" || !!this._subject || this.isBusy();
 };
 
 BattleManager.isPartyTpbInputtable = function() {

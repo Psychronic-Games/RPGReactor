@@ -8,7 +8,7 @@ The working list for 0.99.8.4. [STATUS.md](STATUS.md#open-work) holds the standi
 2. **Store page:** public as Coming Soon by 7 January at the latest (owner, in Steamworks).
 3. **The live demo** (demo.rpgreactor.org) runs runtime 20261115.12. Deploy a current Demo before pointing anyone at it, and clear the test leftovers there (sleepers, chat, characters); keep the `E2E…` accounts (was 14).
 4. **The 0.99.8.3 itch devlog** is drafted (`docs/posts/itch-devlog-0.99.8.3.md`), waiting for the owner's yes.
-5. **Two itch.io reports (2026-12-09),** replies drafted for the owner to post: 121542650's invisible event text (fixed: a 0.99.0 blank project's flat window skin is replaced on open; why their new project says 0.99.0 is unknown, ask for Help › About) and Opti_Prime's missing floors and walls (Cyclone Tile Priority, fixed in 20261210.3; their roof clipping is B5).
+5. **Two itch.io reports (2026-12-09),** replies drafted for the owner to post: 121542650's invisible event text (fixed: a 0.99.0 blank project's flat window skin is replaced on open; why their new project says 0.99.0 is unknown, ask for Help › About) and Opti_Prime's missing floors and walls (Cyclone Tile Priority, fixed in 20261210.3) and roof clipping (fixed in 20261213.12, B5).
 
 ## B. Bugs to fix
 
@@ -16,11 +16,11 @@ The working list for 0.99.8.4. [STATUS.md](STATUS.md#open-work) holds the standi
 2. **Database close and reopen froze both editor pages** once on the RTX 5070 (ANGLE OpenGL, 2026-10-29); not seen since, no fix (was 9).
 3. **Online characters:** at standard quality, clothing shows white patches (jeans waist, coat pockets); a cause and a fix were found in the 2026-11-10 audit, not yet confirmed by making a character. Sleeping players sink into the floor (was 14, 19).
 4. **NW.js smoke scripts** (was 17): five scripts still click in the main window while the Database has its own (switch to its window handle); a few lose inputs at the hidden display's low frame rate. Their pictures still go to `/tmp/rr-*`: small files, and the hand-run GUI workflow on GitHub collects them from there, so they stay.
-5. **Opti_Prime's roofs cut at the screen's right and bottom edges** with Hendrix 3D Light and Shadow on (itch.io, 2026-12-10). Their black screen and missing floors and walls were Cyclone Tile Priority, fixed (runtime 20261210.3). Not reproduced on MZ Map Set: Hendrix's houses come from their own maps. Ask for the map file, `data/Tilesets.json` and the tileset pictures.
+5. **Opti_Prime's roofs cut at the screen's right and bottom edges:** fixed in runtime 20261213.12 (a filter area read in the layer's own coordinates; see the editor changelog). Reproduced and checked on their project (`template/Aurora Odyssey`, map 4) with placeholders for the six pictures and two maps it lacks. To tell them.
 6. **Flat lighting at darkness 0:** on a 2D map the lights add a glow over black and never show the floor under them; the lit look needs the lights in the multiply layer (found 2026-12-09, not changed).
 7. **A placed model on MZ Map Set's Bar** (2D map) was not drawn in the 2026-12-09 probe, with or without Hendrix; may be the probe's own prop record, not checked.
 8. **Grazing roof contact** where a tilted verge board lies on a gable ramp (mostly the two-storey house at North Haven (21, 86)) and a chapel column (was 10).
-9. **Two tests fail since 304b17d1** (2026-12-10, the Iris Xe batch; the same on a clean copy of that commit): `frame-waste.test.cjs` ("a sheet is watched as it is laid, and the mirrors pass by one out of sight": the mirror code it reads changed) and `border-crossing-frame.test.cjs` ("a program changed while out of sight waits for its compile…": `ShaderWarmup.hide` no longer holds it back). Decide whether the code or the test is right.
+9. **A shader change made out of sight compiles inside the draw** since the weak-hardware batch (304b17d1): ShaderWarmup's settled-scene skip does not see an object come back into view (`border-crossing-frame`, now a todo naming this item). Decide: keep the skip's saving, or walk for visibility. (`frame-waste`'s failure was the test's wording; fixed.)
 
 ## C. Built, waiting for the owner to see it
 

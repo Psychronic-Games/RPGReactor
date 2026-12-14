@@ -119,6 +119,8 @@ function makeTroopEditor(DatabaseTroopEditor, code) {
         simpleCommandEditor: EventCommandList.simpleCommandEditor.bind(EventCommandList),
         isNoParamCommand: EventCommandList.isNoParamCommand.bind(EventCommandList),
         safeInsertionIndex: (list, index) => index,
+        insertAboveIndex: (list, selected) => selected.length ? Math.min(...selected) : list.length - 1,
+        selectionAfterInsert: (selected, at, count) => selected.length ? selected.map(i => i >= at ? i + count : i) : [at + count],
         insertionIndent: () => 0,
         rebaseInsertIndent: () => {},
         commandBlock: value => Array.isArray(value) ? value : value ? [value] : [],

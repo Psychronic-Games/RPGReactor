@@ -1,0 +1,61 @@
+{
+  "transform": {
+    "offset": [
+      0,
+      0,
+      0
+    ]
+  },
+  "rig": {
+    "template": "blade",
+    "markers": {
+      "gripBottom": [
+        0.1025,
+        0.095,
+        0
+      ],
+      "gripTop": [
+        0.2025,
+        0.095,
+        0
+      ],
+      "tip": [
+        0.8895,
+        0.095,
+        0
+      ],
+      "edge": [
+        0.7935,
+        0.095,
+        0.09
+      ]
+    }
+  },
+  "effects": [
+    {
+      "name": "Glow light",
+      "type": "light",
+      "trigger": "always",
+      "occlude": false,
+      "anchor": {
+        "part": "",
+        "offset": [
+          0.7935,
+          0.095,
+          0
+        ]
+      },
+      "light": {
+        "type": "point",
+        "radius": 3,
+        "color": "#58c8ff",
+        "intensity": 0.9,
+        "pulse": {
+          "min": 0.75,
+          "max": 1,
+          "period": 150
+        }
+      }
+    }
+  ]
+}

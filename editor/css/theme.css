@@ -3007,6 +3007,21 @@ input[type="number"]::-webkit-outer-spin-button {
     border-radius: var(--radius-md);
     background: var(--color-bg-panel);
 }
+.rr-system-sound-mode {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: 0 0 auto;
+    color: var(--color-text-muted);
+    font-size: 11px;
+}
+.rr-system-sound-mode.is-disabled {
+    opacity: 0.5;
+}
+.rr-system-sound-mode-select {
+    padding: 3px 6px;
+    font-size: 12px;
+}
 .rr-system-sound-audition-result {
     min-width: 0;
     overflow: hidden;

@@ -114,6 +114,7 @@ class ChangeWeaponsEditor {
         weaponLabel.style.cssText = 'color: var(--color-text); font-size: 13px; min-width: 80px;';
 
         const weaponSelect = document.createElement('select');
+        weaponSelect.dataset.rrSearch = 'always';
         weaponSelect.style.cssText = `
             padding: 6px 10px;
             background-color: var(--color-bg-input);

@@ -650,8 +650,13 @@ class DatabaseActionSequenceEditor {
             // A model's own poses come first and take the names they share with sprite motions.
             if(spec)addGroup('Custom',[[B.POSE_MOTION,'Pose Parts']]);
             addGroup(spec?U.message('Model Poses and Clips: {name}',{name:spec.name}):'Model Poses and Clips',modelRules.map(name=>[name,name,true]));
+            // The shared motion library (the 3D Character Builder's motion capture), which every rigged humanoid can
+            // play without it being added to its model first (BattleRoomView.libraryRule), by group as the builder lists it.
+            const library=ReactorBattleData.libraryMotionGroups?.()||[];
+            for(const group of library)addGroup(U.message('Motion Library: {group}',{group:U.text(group.label)}),group.motions.map(m=>[m.value,m.label,true]));
+            const libraryValues=new Set(library.flatMap(g=>g.motions.map(m=>m.value)));
             addGroup('Sprite Motions',Object.entries(this.motionLabels()).filter(([id])=>!modelSet.has(id.toLowerCase())));
-            if(step.motion&&step.motion!==B.POSE_MOTION&&!known.has(step.motion)&&!modelSet.has(step.motion.toLowerCase()))addGroup('Other',[[step.motion,step.motion,true]]);
+            if(step.motion&&step.motion!==B.POSE_MOTION&&!known.has(step.motion)&&!modelSet.has(step.motion.toLowerCase())&&!libraryValues.has(step.motion))addGroup('Other',[[step.motion,step.motion,true]]);
             select.value=step.motion||'idle';select.onchange=()=>{this.edit(()=>{step.motion=select.value;if(select.value===B.POSE_MOTION)step.parts||=[];else {delete step.parts;delete step.resetPose;}});this.drawInspector();if(select.value===B.POSE_MOTION)this.openFold(step.id+':pose');this.showPoseFrame();this.paint();};U.field(this.inspector,'Motion',select);
             if(spec){const edit=U.button('Edit Model Poses…',()=>this.openModelPoses(spec));edit.classList.add('rr-sequence-edit-poses');advanced.append(edit);
                 advanced.append(U.element('p','rr-battle-help','Poses and clips are rigged per part in Database › 3D Models and play here by name over this step’s frames.'));

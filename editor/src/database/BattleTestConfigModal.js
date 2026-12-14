@@ -399,6 +399,8 @@ class BattleTestConfigModal {
             }
 
             const select = document.createElement('select');
+            // Every equipment list can be searched, however short (a game can have hundreds of weapons and armors).
+            select.dataset.rrSearch = 'always';
             select.style.cssText = 'width:100%;min-width:0;background:var(--color-bg-menubar);border:1px solid var(--color-border-input);color:var(--color-text);padding:4px;border-radius:3px;font-size:12px;';
             const noneOption = document.createElement('option');
             noneOption.value = '0';

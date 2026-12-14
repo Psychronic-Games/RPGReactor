@@ -73,6 +73,24 @@
                 }
             });
         }
+        /** What a Battler Motion step names to play a motion of the shared motion library: `library:` and its id. */
+        static get LIBRARY_MOTION(){return 'library:';}
+        /**
+         * A motion of the shared motion library named by a Battler Motion step (`library:<id>`), played by a rigged
+         * humanoid that carries the library (Reactor3D.attachLibraryMotions) without a rule of the model's own for it:
+         * the rule is added to this battler's own list, once, looping until another motion takes over (owner,
+         * 2026-12-13: any motion of the library should be choosable for a battler, its idle among them).
+         */
+        static libraryRule(record,name){
+            const R=root.Reactor3D,prefix=BattleRoomView.LIBRARY_MOTION,text=String(name||'');
+            if(!text.startsWith(prefix)||!record?.binding||!Array.isArray(record.rules)||!R?.readModelAnimationRules)return;
+            if(record.rules.some(r=>r.trigger==='action'&&r.name===text))return;
+            const id=text.slice(prefix.length),clip=(R.LIBRARY_CLIP_PREFIX||'')+id;
+            if(!(record.binding.clips||[]).some(c=>c&&c.name===clip))return;
+            record.rules.push(...R.readModelAnimationRules({animations:[{type:'clip',trigger:'action',name:text,library:id,repeat:true}]},record.binding.clips));
+            // The binding keeps its clip rules by the list they came from (applyModelAnimation): read again.
+            record.binding._clipRulesFor=null;
+        }
         static prepareMotions(record) {
             if (!record?.binding || record._battleMotionsReady) return;
             record._battleMotionsReady=true;
@@ -949,10 +967,23 @@
             const cache=this._eyeRayCache;if(cache&&this.frame-cache.frame<3&&Math.abs(cache.x-c.x)<.5&&Math.abs(cache.y-c.y)<.5&&Math.abs(cache.yaw-c.yaw)<3)return Math.max(3,Math.min(c.distance,limit,cache.limit));
             const T=root.THREE;if(T&&limit>3&&this.scene){
                 // The furniture as boxes, measured once per shot: the map's own objects, props and events, never the cast or what it holds or throws. A box the look-at point sits inside cannot say where its far side is and is left to the wall clamp.
+                // A box is only the first test: the ray is then cast at the shapes inside it. A tree's box is ten tiles
+                // across and mostly air, and on a forest map the boxes alone pulled the eye in to its least, three tiles,
+                // in a third of the close shots: a hit shot of the Psychronic filled the picture with its chest (troop 9
+                // on Open Road: Forest, 2026-12-13). A box the look-at point stands inside (under a tree's crown) is
+                // tested the same way; the box alone could not say where its far side was.
                 const boxes=this.eyeBlockers();
                 if(boxes.length){
-                    const origin=new T.Vector3(c.x+.5,c.z||0,c.y+.5),ray=this._eyeRay3||(this._eyeRay3=new T.Ray());ray.set(origin,new T.Vector3(dx,dz,dy).normalize());const point=new T.Vector3();
-                    for(const box of boxes){if(box.containsPoint(origin))continue;if(ray.intersectBox(box,point))limit=Math.min(limit,Math.max(0,point.distanceTo(origin)-.6));}
+                    const direction=new T.Vector3(dx,dz,dy).normalize(),origin=new T.Vector3(c.x+.5,c.z||0,c.y+.5),ray=this._eyeRay3||(this._eyeRay3=new T.Ray());ray.set(origin,direction);const point=new T.Vector3();
+                    const caster=this._eyeCaster||(this._eyeCaster=new T.Raycaster());caster.set(origin,direction);caster.near=0;
+                    for(const box of boxes){
+                        const inside=box.containsPoint(origin);if(!inside&&!ray.intersectBox(box,point))continue;
+                        if(!inside&&point.distanceTo(origin)-.6>=limit)continue;
+                        if(!box.rrObject){limit=Math.min(limit,inside?limit:Math.max(0,point.distanceTo(origin)-.6));continue;}
+                        caster.far=limit+.6;
+                        const hit=caster.intersectObject(box.rrObject,true).find(h=>BattleRoomView.shownInScene(h.object));
+                        if(hit)limit=Math.min(limit,Math.max(0,hit.distance-.6));
+                    }
                 }
             }
             this._eyeRayCache={frame:this.frame,x:c.x,y:c.y,yaw:c.yaw,limit};
@@ -970,12 +1001,16 @@
             const omega=2/Math.max(.5,tau),k=1/(1+omega+.48*omega*omega+.235*omega*omega*omega);
             for(let i=0;i<target.length;i++){const change=state.x[i]-target[i],temp=state.v[i]+omega*change;state.v[i]=(state.v[i]-omega*temp)*k;state.x[i]=target[i]+(change+temp)*k;}
         }
-        /** World boxes of everything a cut must not look through, cached for the shot. */
+        /** Whether an object and everything it hangs from are shown (a ray may meet a hidden part). */
+        static shownInScene(object){for(let o=object;o;o=o.parent)if(o.visible===false)return false;return true;}
+        /** World boxes of everything a cut must not look through, cached for the shot; each knows its object (`rrObject`), whose shapes the eye's ray is cast at. */
         eyeBlockers(){
             if(this._eyeBoxes&&this._eyeBoxesShot===this.cinematicShot)return this._eyeBoxes;
             const T=root.THREE,skip=new Set();for(const [key,r] of [...this.models,...this.billboards])if(!(key.startsWith('prop:')||key.startsWith('event:'))){if(r.object)skip.add(r.object);if(r.shadow)skip.add(r.shadow);}
-            const boxes=[];const add=o=>{if(!o||skip.has(o)||o.visible===false||o.isLight||o.isCamera)return;const box=new T.Box3().setFromObject(o);if(!box.isEmpty())boxes.push(box);};
-            for(const o of this.scene?.children||[]){if(o.isGroup&&o.children.length>4&&!this.models.has(o.name)){for(const child of o.children)add(child);}else add(o);}
+            // Nor the shadow casters that stand in for the cast (Reactor3D.Shadows' caster group): battlers too, and
+            // measuring their posed shapes held the first close shot 51 ms (troop 9 on Open Road: Forest, 2026-12-13).
+            const boxes=[];const add=o=>{if(!o||skip.has(o)||o.visible===false||o.isLight||o.isCamera||o.userData?.rrCasterGroup)return;const box=new T.Box3().setFromObject(o);if(!box.isEmpty()){box.rrObject=o;boxes.push(box);}};
+            for(const o of this.scene?.children||[]){if(o.userData?.rrCasterGroup)continue;if(o.isGroup&&o.children.length>4&&!this.models.has(o.name)){for(const child of o.children)add(child);}else add(o);}
             this._eyeBoxes=boxes;this._eyeBoxesShot=this.cinematicShot;return boxes;
         }
         /**
@@ -1095,6 +1130,10 @@
             const last=shot.overLast;if(last&&Math.hypot(last.x-u.x,last.y-u.y)<1)return {...last.state};
             shot.over=false;return null;
         }
+        /** The least height a close shot shows, as a share of its tallest subject's height. */
+        static get HEADROOM(){return 1.45;}
+        /** An eye pushed in to less than this share of its shot's distance looks for another side first. */
+        static get CLOSE_SHARE(){return .75;}
         /** Tiles between an actor and who it aims at under which the shot is of the actor alone. */
         static get OVER_LEAST(){return 1.5;}
         /** Frames the hit shot stays after the last hit landed; the rest of the action (the walk home) is watched from the overview. */
@@ -1182,7 +1221,10 @@
             const fill=impact?1.15*(1-.1*(1-Math.exp(-age/45))):1.3;
             // A hit that kills is pushed in on, as the battle slows.
             const push=impact&&shot.kill!==undefined?1-BattleRoomView.KILL_PUSH*(1-Math.exp(-Math.max(0,this.frame-shot.kill)/8)):1;
-            const distance=Math.max(told?6:5,Math.max(height+Math.min(span,across)/Math.min(1,aspect),across/aspect)/(2*Math.tan(base.fov*Math.PI/360))*fill)*push;
+            // However close the shot comes, its tallest subject fits with room above and below (HEADROOM): a hit on the
+            // Psychronic, four tiles tall, filled the picture with its chest and, looked down on, lost its head (troop
+            // 9 on Open Road: Forest, 2026-12-13). A battler of three tiles or less is framed as before.
+            const distance=Math.max(told?6:5,Math.max(height+Math.min(span,across)/Math.min(1,aspect),across/aspect)/(2*Math.tan(base.fov*Math.PI/360))*fill,height*BattleRoomView.HEADROOM/(2*Math.tan(base.fov*Math.PI/360)))*push;
             // A restrained orbit keeps both shots on the same side of the action.
             // Bound the sweep so a long-running action cannot circle the room.
             const sweep=18*(1-Math.exp(-age/120));
@@ -1207,8 +1249,12 @@
             else if(shot.side!==undefined&&shot.sidePhase===shot.phase){const kept={...target,yaw:180-shot.yaw+shot.side+sweep,distance:wanted};kept.distance=this.distanceInsideRoom(kept);target=kept;}
             // A two-shot of the actor and its target that the room is too small to hold side-on (the eye cannot stand far
             // enough back) looks along the line instead: from behind the actor, or from behind the target back at it.
-            else if(target.distance<radius||told&&told.spanCap===Infinity&&span>6&&target.distance<wanted*.75){
-                const enough=Math.max(radius,told&&told.spanCap===Infinity?wanted*.9:0);
+            // So does a shot of a subject (the hit, or the actor alone) whose eye a tree, a prop or a wall pushes in well
+            // short of where it would stand: from another side it is seen whole, where from this one the picture was its
+            // chest. Not a two-shot that rides with the action (a run): swung to another side as it ran, the camera
+            // jolted across the room (the Reactor room, 2026-12-13).
+            else if(target.distance<radius||told&&told.spanCap===Infinity&&span>6&&target.distance<wanted*.75||!(told&&told.spanCap===Infinity)&&target.distance<wanted*BattleRoomView.CLOSE_SHARE){
+                const enough=Math.max(radius,told&&told.spanCap===Infinity?wanted*.9:wanted*BattleRoomView.CLOSE_SHARE);
                 for(const alt of [-yawOffset,180+yawOffset,180-yawOffset,0,180]){const other={...target,yaw:180-shot.yaw+alt+sweep,distance:wanted};other.distance=this.distanceInsideRoom(other);if(other.distance>target.distance){target=other;shot.side=alt;shot.sidePhase=shot.phase;}if(target.distance>=enough)break;}
             }
             {
@@ -1257,6 +1303,28 @@
             return blended;
         }
         cameraState() {
+            const c=this.restingCameraState();
+            // What is shown this frame, for the next move to start from (the first reading of a frame: later ones are the same).
+            const shown=this.cinematicCamera(c);
+            if(this.cinematicEnabled())this.cinematicShown=shown;else{this.cinematicShown=null;this.cinematicWide=true;}
+            return shown;
+        }
+        /**
+         * Where a place is on the screen in the battle's resting picture: on Cinematic Cuts, the overview the camera comes
+         * back to, not the shot shown now. What stands by a battler for the player to use, the actor's command window,
+         * is placed by it: placed by the moving camera, the window flew across the screen with each swoop and stuck to
+         * its edges (troop 9, 2026-12-13: from x 1011 to the right edge and the top in 20 frames). Otherwise `project`.
+         */
+        projectAtRest(position){
+            if(!this.cinematicEnabled()||!root.THREE||!this.camera?.isPerspectiveCamera)return this.project(position);
+            const c=this.restingCameraState(),camera=this._restCamera||(this._restCamera=this.camera.clone());
+            camera.fov=c.fov;camera.aspect=this.camera.aspect;camera.near=this.camera.near;camera.far=this.camera.far;camera.updateProjectionMatrix();
+            root.Reactor3D.aimCamera(camera,{x:c.x,y:c.z||0,z:c.y},{yaw:c.yaw,pitch:c.pitch,distance:c.distance});camera.updateMatrixWorld(true);
+            const p=new root.THREE.Vector3(position.x+.5,position.z||0,position.y+.5).project(camera);
+            return {x:(p.x+1)*this.width/2,y:(1-p.y)*this.height/2,visible:p.z>=-1&&p.z<=1};
+        }
+        /** The camera as set for the battle, before a cinematic shot takes it (cameraState). */
+        restingCameraState() {
             const Camera=root.Reactor3D.Camera,stored=this.settings.camera;
             const inherited=this.settings.cameraSource==='map';
             const normal=Camera.normalizeState(inherited?this.map.reactor3d?.camera:stored.mode==='cinematic'?{...stored,mode:'fixed'}:stored),defaults=Camera.MODES[normal.mode];
@@ -1267,12 +1335,11 @@
                 const anchor=this.models.get('actor:0')?.position||this.billboards.get('actor:0')?.position||this.models.get('cast:actors:0')?.position||this.billboards.get('cast:actors:0')?.position||this.settings.actors?.[0]||root.ReactorBattleData?.position(this.settings,'actors',0)||stored;
                 c.x=anchor.x;c.y=anchor.y;c.z=(anchor.z||0)+(defaults.lift||0);c.yaw+=(anchor.facing||0);
             }
-            // What is shown this frame, for the next move to start from (the first reading of a frame: later ones are the same).
-            const shown=this.cinematicCamera(c);
-            if(this.cinematicEnabled())this.cinematicShown=shown;else{this.cinematicShown=null;this.cinematicWide=true;}
-            return shown;
+            return c;
         }
         aim() {
+            // Placed by its owner instead (the editor's preview of a Change 3D Camera command places it as the game would).
+            if(this.cameraOverride){this.cameraOverride(this.camera);this.camera.updateMatrixWorld(true);return;}
             const c=this.followCamera(this.cameraState());this.effectiveCamera=c;
             if (this.camera.isOrthographicCamera) {
                 const span=Math.max(1,c.distance||24),aspect=this.width/this.height;
@@ -1365,6 +1432,7 @@
             for(const r of [...this.models.values(),...this.billboards.values()])if(r.shadow)this.updateShadow(r);
             const lights=this.roomLights();let lightSeed=1000;
             for(const r of this.models.values())if(r.object){
+                if(r.action?.name)BattleRoomView.libraryRule(r,r.action.name);
                 const motion=r.action?.name,rule=r.rules.find(rule=>rule.trigger==='action'&&rule.name.toLowerCase()===motion?.toLowerCase());
                 const action=r.sequence?.length?this.propAction(r):r.action?{name:rule?.name||motion,frame:r.action.start}:null;
                 if(r.binding&&r.rules.length)R.applyModelAnimation(r.binding,r.rules,{frame:r.sequence?.length?r.animationFrame:this.frame,moving:!!r.moving,dashing:motion==='run',distance:0,scale:r.scale,action,seek:!!this.seekAnimations});

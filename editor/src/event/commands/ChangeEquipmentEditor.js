@@ -167,6 +167,7 @@ class ChangeEquipmentEditor {
         equipLabel.style.cssText = 'color: var(--color-text); font-size: 13px; min-width: 100px;';
 
         const equipSelect = document.createElement('select');
+        equipSelect.dataset.rrSearch = 'always';
         equipSelect.style.cssText = 'padding:6px 10px; background-color:var(--color-bg-input); color:var(--color-text); border:1px solid var(--color-border-input); border-radius:3px; font-size:12px; flex:1;';
 
         // None option
@@ -255,8 +256,9 @@ class ChangeEquipmentEditor {
 
     /**
      * Whether the game gives this actor a second weapon in place of the second slot: its Slot Type
-     * (the highest of the actor's and its class's) is Dual Wield and it has the stock slots. Under a
-     * slot layout or a class's own list the game does not apply Dual Wield (Game_Actor.equipSlots).
+     * (the highest of the actor's and its class's) is Dual Wield, with the stock slots or a class's own list
+     * whose first Shield slot becomes the second weapon's (a list with two Weapon slots keeps its Shield);
+     * a slot layout is not Dual Wield (Game_Actor.equipSlots).
      * Dual Wield from equipment or a state is not known here.
      */
     static dualWields(databaseManager, actorId) {
@@ -273,7 +275,7 @@ class ChangeEquipmentEditor {
             const slots = typeof globalThis !== 'undefined' ? globalThis.RREquipSlots : null;
             const system = typeof databaseManager.getSystem === 'function' ? databaseManager.getSystem() : null;
             const own = slots && slots.classSlots ? slots.classSlots(actorClass, system) : (actorClass && Array.isArray(actorClass.rrEquipSlots) ? actorClass.rrEquipSlots : null);
-            return !own;
+            return !own || (own.filter(type => type === 1).length < 2 && own.includes(2));
         } catch (error) { return false; }
     }
 

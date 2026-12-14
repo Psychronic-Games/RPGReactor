@@ -1022,7 +1022,8 @@ class MusicGenerator {
         const projectPath = this._requireProjectPath(); if (!projectPath) return;
         const looped = this._loopedTake(); if (!looped) { this._status(this._t('Generate a take first.')); return; }
         const buffer = looped.buffer, style = this._style(this.styleId);
-        // The loop where the game reads it (FLAC and OGG comments, a WAV sampler chunk); MP3 carries none, and loops whole.
+        // The loop where the game reads it (FLAC and OGG comments, a WAV sampler chunk, MP3 TXXX frames). A loop from
+        // the start needs none, but MP3 and OGG are made to meet themselves without a gap (`seamless`: AudioExport).
         const loop = looped.loops && looped.startSample > 0 ? { start: looped.startSample, length: looped.endSample - looped.startSample } : null;
         const name = sfxSafeFileName(this.name) || sfxSafeFileName(style ? style.name : '') || 'Music';
         const exporter = window.RRAudioExport;
@@ -1031,7 +1032,7 @@ class MusicGenerator {
             let lame = null;
             if (format.id === 'mp3') lame = exporter.loadLame(typeof require === 'function' ? require : null);
             const cover = this._coverBytes(this.takes[this.picked]);
-            try { data = await exporter.encode(buffer, format.id, this.quality, lame, loop, cover); }
+            try { data = await exporter.encode(buffer, format.id, this.quality, lame, loop, cover, { seamless: !!looped.loops }); }
             catch (e) { if (format.id !== 'ogg') throw e; format = exporter.FORMATS.find(f => f.id === 'wav'); data = await exporter.encode(buffer, 'wav', this.quality, null, loop); }
         } catch (error) { RRDialog.alert(`${this._t('Failed to encode:')} ${error.message}`, { title: this._dialogTitle(), kind: 'error' }); return; }
         const fs = require('fs'), path = require('path'), file = name + format.extension, dir = path.join(projectPath, 'audio', this.folder);
@@ -1040,7 +1041,7 @@ class MusicGenerator {
                 fs.mkdirSync(path.dirname(target), { recursive: true });
                 sfxWriteFileAtomicSync(fs, target, Buffer.from(data));
                 const inProject = path.relative(projectPath, target);
-                this._status(`${this._t('Saved:')} ${inProject.startsWith('..') ? target : inProject.split(path.sep).join('/')}` + (loop && format.id === 'mp3' ? ' ' + this._t('(MP3 cannot hold a loop point: the game loops it from the start. Use OGG or FLAC for an intro.)') : ''));
+                this._status(`${this._t('Saved:')} ${inProject.startsWith('..') ? target : inProject.split(path.sep).join('/')}`);
                 window.RRAchievements?.earn?.('FORGE_SOUND');
             } catch (error) { RRDialog.alert(`${this._t('Failed to save:')} ${error.message}`, { title: this._dialogTitle(), kind: 'error' }); }
         };

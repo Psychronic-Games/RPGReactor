@@ -642,10 +642,36 @@ test('a room preview advances at 60 frames a second whatever the monitor does', 
     roomFrameSteps(clock, 0);
     assert.equal(roomFrameSteps(clock, 5000), 4, 'a backgrounded tab does not fast-forward the room');
 
-    // And both loops step the renderer rather than calling it once per frame.
-    assert.equal((source.match(/for\(let step=0;step<steps;step\+\+\)view\.render\(\);/g) || []).length, 2,
+    // And both loops draw through drawRoomFrame rather than calling render once per frame.
+    assert.equal((source.match(/this\.drawRoomFrame\(view,steps,(?:moved|changed)\)/g) || []).length, 2,
         'the troop preview and the setup dialog both pace the room');
     assert.doesNotMatch(source, /this\.drawRoomCast\(view,draft,cast\);view\.render\(\);/, 'no unpaced render is left');
+    assert.doesNotMatch(source, /for\(let step=0;step<steps;step\+\+\)view\.render\(\);/, 'never several pictures in one refresh');
+});
+
+// The setup dialog drew only on whole 60ths: on a 180 Hz screen the camera moved on every third refresh while it was
+// dragged (troop 9's place on the map, 2026-12-13: 540 refreshes, 180 pictures). A picture per refresh while something
+// moves, the room's clock still at 60 a second, one picture however many 60ths a refresh owes.
+test('a room preview draws on every refresh while the camera moves, its clock still at 60', () => {
+    const fs = require('node:fs'), path = require('node:path');
+    const source = fs.readFileSync(path.join(__dirname, '..', 'src/battle/BattlePresentationEditor.js'), 'utf8');
+    const body = source.slice(source.indexOf('    drawRoomFrame(view,steps,moved) {'));
+    const drawRoomFrame = new Function(`return function ${body.slice(0, body.indexOf('\n    }') + 6).trim()}`)();
+    // The room's render() as the runtime has it: the clock advances by what is owed (at least one), effects unless held.
+    const view = { frame: 100, owed: 0, effectsPaused: false, pictures: 0, effectSteps: 0,
+        render() { this.frame += Math.max(1, Math.min(4, this.owed || 1)); this.owed = 0; if (!this.effectsPaused) this.effectSteps++; this.pictures++; } };
+    assert.equal(drawRoomFrame(view, 0, false), false, 'nothing owed and nothing moved: no picture');
+    assert.equal(view.pictures, 0);
+    assert.equal(drawRoomFrame(view, 0, true), true, 'the camera moved: a picture');
+    assert.deepEqual([view.frame, view.pictures, view.effectSteps, view.effectsPaused], [100, 1, 0, false], 'at the same moment, effects held, then let go');
+    assert.equal(drawRoomFrame(view, 3, true), true);
+    assert.deepEqual([view.frame, view.pictures, view.effectSteps], [103, 2, 1], 'three 60ths owed: the clock moves three, one picture');
+    // A 180 Hz screen for one second with the camera dragged throughout: 180 pictures, 60 frames of the room.
+    const clock = {}, steps = new Function(`return function ${source.slice(source.indexOf('    roomFrameSteps(clock,now) {')).slice(0, source.slice(source.indexOf('    roomFrameSteps(clock,now) {')).indexOf('\n    }') + 6).trim()}`)();
+    const start = view.frame, pictures = view.pictures;
+    for (let i = 1; i <= 180; i++) drawRoomFrame(view, steps(clock, i * 1000 / 180), true);
+    assert.equal(view.pictures - pictures, 180, 'a picture on every refresh');
+    assert.ok(Math.abs(view.frame - start - 60) <= 1, `the room advanced ${view.frame - start} frames in a second`);
 });
 
 test('BattlePresentation.json "escapeMessages": false escapes and fails to escape without a message box',()=>{
@@ -764,4 +790,146 @@ test('flat 2D float, fall, jump and leap keep vertical lift across Sprite_Battle
  const pLeap=new B.Player({version:1,steps:[B.step('leap',{role:'user',x:100,y:0,height:4,duration:10}),B.step('impact')]},scope.ReactorBattlePresentation.adapter(scope.BattleManager,user,[target]));
  pLeap.update(5);userSprite.updatePosition();assert.ok(userSprite._rrLift>0);const lift=userSprite._rrLift;assert.equal(userSprite._offsetY,12-lift*48);assert.equal(userSprite.y,487+12-lift*48);
  pLeap.update(20);pLeap.update(5);userSprite.updatePosition();assert.equal(pLeap.done,true);assert.equal(userSprite._rrLift,0);assert.equal(userSprite._offsetY,12);assert.equal(userSprite.y,499);
+});
+
+// Owner, 2026-12-13: move all seven party members at once. A box drawn on a preview picks the units whose markers lie
+// inside it, whichever corner it was drawn from, and never one that is off the screen.
+test('a box drawn on a room preview picks the units inside it', () => {
+    const fs = require('node:fs'), path = require('node:path');
+    const source = fs.readFileSync(path.join(__dirname, '..', 'src/battle/BattlePresentationEditor.js'), 'utf8');
+    const body = source.slice(source.indexOf('    static unitsInBox(points,a,b) {'));
+    const unitsInBox = new Function(`return function ${body.slice('    static '.length, body.indexOf('\n    }') + 6).trim()}`)();
+    const points = [
+        { side: 'actors', index: 0, x: 10, y: 10 }, { side: 'actors', index: 1, x: 50, y: 60 },
+        { side: 'enemies', index: 0, x: 200, y: 20 }, { side: 'actors', index: 2, x: 30, y: 30, visible: false }
+    ];
+    assert.deepEqual(unitsInBox(points, { x: 0, y: 0 }, { x: 100, y: 100 }), [{ side: 'actors', index: 0 }, { side: 'actors', index: 1 }]);
+    assert.deepEqual(unitsInBox(points, { x: 100, y: 100 }, { x: 0, y: 0 }), [{ side: 'actors', index: 0 }, { side: 'actors', index: 1 }], 'drawn from the other corner');
+    assert.deepEqual(unitsInBox(points, { x: 150, y: 0 }, { x: 250, y: 40 }), [{ side: 'enemies', index: 0 }]);
+    // Both previews: Shift-drag draws the box; the Troops page also on a plain drag over empty space.
+    assert.match(source, /if\(!selected\|\|e\.shiftKey\)\{box=/, 'the Troops page: empty space or Shift');
+    assert.match(source, /if\(e\.button===0&&e\.shiftKey&&!e\.ctrlKey\)box=/, 'the setup: Shift-drag');
+});
+
+// Owner, 2026-12-13: Elija (a Wooden Staff, nothing set on it, the Attack skill, Elija or the Priest class) just stood
+// there to attack in a Battle Room: with nothing set anywhere the engine's own attack played, a flat battle's step
+// forward and swing. In a room an actor's attack set nowhere plays the built-in phases; set to the engine's own, it stays.
+test('an actor attack set nowhere plays the built-in phases in a Battle Room', () => {
+    const fs = require('node:fs'), path = require('node:path');
+    const context = { kind: 'skills', itemId: 1, isAttack: true, weaponIds: [7], classId: 3, magical: false, animationId: 1, battlerKind: 'actors', battlerId: 7 };
+    const settings = { skills: {}, weapons: {}, actors: { 7: { mode: 'inherit' } }, classes: {} };
+    assert.equal(B.resolvePresentation(settings, [], context).source, null, 'nothing set anywhere');
+    assert.equal(B.resolve(settings, [], context), null, 'the engine\'s own attack');
+    const built = B.resolve({ ...settings, actors: { 7: { mode: 'phases', phases: {} } } }, [], context);
+    assert.ok(built, 'the built-in phases');
+    assert.ok(built.steps.some(s => s.phase === 'movement' && s.type === 'move'), 'runs to the target');
+    assert.ok(built.steps.some(s => s.type === 'motion' && s.motion === 'attack'), 'the attack motion');
+    assert.ok(built.steps.some(s => s.type === 'impact' || s.type === 'action'), 'the hit');
+    assert.ok(built.steps.some(s => s.phase === 'return'), 'and back home');
+    // Set to the engine's own on purpose: kept.
+    assert.notEqual(B.resolvePresentation({ ...settings, weapons: { 7: { mode: 'existing' } } }, [], context).source, null);
+    const source = fs.readFileSync(path.join(__dirname, '..', '..', 'runtime/reactor_battle_presentation.js'), 'utf8');
+    assert.match(source, /if\(!sequence&&context\.isAttack&&subject\.isActor\(\)&&BattleManager\._spriteset\?\._reactorRoom&&!B\.resolvePresentation\(P\.settings,P\.sequences,context\)\.source\)\{/);
+});
+
+// Owner, 2026-12-13: any motion of the shared motion library should be choosable for a battler (an idle that looks
+// ready to fight) beside the custom ones. A Battler Motion step names one as `library:<id>`; the battle adds the rule
+// that plays it to that battler's own list (BattleRoomView.libraryRule), once, and the binding reads its rules again.
+test('a Battler Motion step plays a motion of the shared library by name', () => {
+    const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
+    const added = [];
+    const scope = { THREE: {}, document: {}, effekseer: {}, Reactor3D: { LIBRARY_CLIP_PREFIX: '__reactor_motion_',
+        readModelAnimationRules: json => json.animations.map(a => { added.push(a); return { ...a, clip: '__reactor_motion_' + a.library }; }) } };
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'runtime/reactor_battle_room.js'), 'utf8'), scope);
+    const View = scope.ReactorBattleRoomView;
+    const record = { rules: [{ trigger: 'action', name: 'attack', type: 'clip' }], binding: { clips: [{ name: '__reactor_motion_fight' }], _clipRulesFor: 'old' } };
+    View.libraryRule(record, 'library:fight');
+    assert.deepEqual(JSON.parse(JSON.stringify(added)), [{ type: 'clip', trigger: 'action', name: 'library:fight', library: 'fight', repeat: true }]);
+    assert.equal(record.rules.at(-1).name, 'library:fight');
+    assert.equal(record.binding._clipRulesFor, null, 'the clip rules are read again');
+    View.libraryRule(record, 'library:fight');
+    assert.equal(added.length, 1, 'once');
+    View.libraryRule(record, 'library:nonesuch'); View.libraryRule(record, 'attack');
+    assert.equal(added.length, 1, 'not a motion the model carries, nor a name of its own');
+    // The editor lists the library by group, and a choice for a state becomes a motion sequence of its own (found again after).
+    const editor = fs.readFileSync(path.join(__dirname, '..', 'src/battle/BattlePresentationEditor.js'), 'utf8');
+    assert.match(editor, /if\(id\.startsWith\(B\.LIBRARY_MOTION\)\)id='sequence:'\+this\.librarySequence\(id\);/);
+    const sequences = fs.readFileSync(path.join(__dirname, '..', 'src/database/DatabaseActionSequenceEditor.js'), 'utf8');
+    assert.match(sequences, /ReactorBattleData\.libraryMotionGroups\?\.\(\)/);
+    const groups = (() => { const saved = globalThis.Reactor3D; globalThis.Reactor3D = { motionLibrary: () => ({ GROUPS: [{ id: 'fight', label: 'Fight' }], POSES: [{ id: 'fight', label: 'Fighting stance', group: 'fight' }] }) };
+        try { return B.libraryMotionGroups(); } finally { globalThis.Reactor3D = saved; } })();
+    assert.deepEqual(JSON.parse(JSON.stringify(groups)), [{ id: 'fight', label: 'Fight', motions: [{ value: 'library:fight', id: 'fight', label: 'Fighting stance' }] }]);
+});
+
+// Owner, 2026-12-13: with a ready stance for Fleagus's idle, a hit on the Psychronic framed Fleagus. Each battler's idle
+// or reaction sequence runs beside the action (`stateOnly`) and told the camera the action was at it, with no targets:
+// troop 9, every other battler's hit on an enemy aimed at Fleagus in 847 of 1,195 frames; after, 0 of 1,340. Only an
+// action's own sequence says where the action is.
+test('a battler\'s idle or reaction sequence never tells the cinematic camera where the action is', () => {
+    const fs = require('node:fs'), path = require('node:path');
+    const source = fs.readFileSync(path.join(__dirname, '..', '..', 'runtime/reactor_battle_presentation.js'), 'utf8');
+    assert.match(source, /P\.sequenceVisuals=function\(\{ss,room,subject,manager,targets,stateOnly\}\)\{/);
+    assert.match(source, /const reportFocus=\(\)=>\{\s*if\(!room\?\.cinematicShot\|\|closed\|\|stateOnly\)return;/);
+    assert.match(source, /return P\.extendAdapter\(adapter,\{manager,subject,targets,ss,room,roles,homes,saved,stateOnly\}\);/, 'the state players are made stateOnly');
+    // (Pull request 122: the sequence comes with the state that gave it, `resolveStateBinding`.)
+    assert.match(source, /new B\.Player\(resolved\.sequence,P\.adapter\(manager,battler,\[\],true\)\)/);
+});
+
+// Owner, 2026-12-13: Fleagus's Fighting stance idle played once, jolted and played again. A state sequence that ends
+// (to run again, or for a state playing the same sequence) keeps a looping motion, a repeat asked for again goes on
+// from where it is, and the stance is let go only when nothing plays for the battler next. Measured: 8 jolts of 7.3°
+// in 8 s (against 0.7° a frame), then none.
+test('a looping stance carries on through its idle sequence starting again', () => {
+    const fs = require('node:fs'), path = require('node:path');
+    const source = fs.readFileSync(path.join(__dirname, '..', '..', 'runtime/reactor_battle_presentation.js'), 'utf8');
+    const grab = name => { const start = source.indexOf(`    P.${name}=function`); return source.slice(start, source.indexOf('\n    };', start) + 7); };
+    const P = {};
+    new Function('P', grab('keepsLoop') + grab('releaseKeptLoop') + grab('continuedAction'))(P);
+    const loop = { trigger: 'action', name: 'library:fight', repeat: true }, once = { trigger: 'action', name: 'attack' };
+    const held = { name: 'library:fight', start: 10 };
+    assert.equal(P.continuedAction(held, loop, 'library:fight', 'start', 70), held, 'the same looping motion goes on');
+    assert.deepEqual(P.continuedAction({ name: 'attack', start: 10 }, once, 'attack', 'start', 70), { name: 'attack', start: 70 }, 'a motion that plays once starts over');
+    assert.equal(P.keepsLoop({ rules: [loop] }, held), true);
+    assert.equal(P.keepsLoop({ rules: [once] }, { name: 'attack' }), false);
+    const model = { action: held }, sprite = { _rrKeptLoop: true, _reactorRoomKey: 'actor:0' }, room = { models: new Map([['actor:0', model]]) };
+    P.releaseKeptLoop(sprite, room);
+    assert.equal(model.action, null, 'let go when nothing plays next');
+    assert.match(source, /if\(sprite\._rrKeptLoop&&!sprite\._rrStatePlayer&&sprite\._rrStateFinished\)P\.releaseKeptLoop\(sprite,ss\._reactorRoom\);/);
+    assert.match(source, /P\.releaseKeptLoop\(sprite,ss\._reactorRoom\);continue;\}/, 'an action taking the battler lets it go');
+});
+
+// Owner, 2026-12-13: battlers in a Classic battle hold their equipped weapon only while attacking; as in a Tactical
+// battle they should carry it. In a Battle Room each battler whose weapon has a 3D model holds it as its own attack
+// shows it first, puts it away while its own sequence holds a weapon, and drops it when it falls; System 1 › Options
+// "Battlers carry their equipped weapons" (BattlePresentation "carryWeapons": false) turns it off. Seen on troop 9:
+// six of seven party members carry theirs (the Wooden Staff has no model); over Fleagus's actions never two at once.
+test('battlers in a Battle Room carry their equipped weapons', () => {
+    const fs = require('node:fs'), path = require('node:path');
+    const source = fs.readFileSync(path.join(__dirname, '..', '..', 'runtime/reactor_battle_presentation.js'), 'utf8');
+    const grab = name => { const start = source.indexOf(`    P.${name}=function`); return source.slice(start, source.indexOf('\n    };', start) + 7); };
+    const P = { settings: {}, sequences: [] }, Bstub = { ...B };
+    const sword = { type: 'weapon', mode: 'show', attachment: 'rightHand', iconSource: 'weapon', rotation: 110, duration: 20, role: 'user' };
+    Bstub.resolve = () => ({ steps: [{ type: 'motion' }, sword] });
+    const root = { Reactor3D: { databaseModelSpec: (kind, id) => id === 1 ? { name: 'Short Sword' } : null } };
+    new Function('P', 'B', 'root', grab('carryStep'))(P, Bstub, root);
+    const actor = id => ({ weapons: () => [{ id }], isActor: () => true, actorId: () => 1, currentClass: () => ({ id: 1 }), attackSkillId: () => 1 });
+    const carried = P.carryStep(actor(1));
+    assert.equal(carried.weaponId, 1);
+    assert.deepEqual({ ...carried.step }, { ...sword, duration: 0 }, 'held as the attack shows it first, at once');
+    assert.equal(P.carryStep(actor(2)), null, 'a weapon with no 3D model is not carried');
+    Bstub.resolve = () => null;
+    assert.equal(P.carryStep(actor(1)).step.attachment, 'rightHand', 'with no sequence, in the right hand');
+    assert.match(source, /busy=!!\(own\?\.owns\?\.\(sprite\)&&own\.visuals\?\.held\?\.has\(sprite\)\)/, 'put away while its own sequence holds a weapon');
+    assert.match(source, /if\(busy\)\{if\(record\?\.object\)record\.object\.visible=false;/);
+    // Two weapons (Dual Wield): the second in the left hand, the first one's hold mirrored when the attack shows no second.
+    const dual = { ...actor(1), weapons: () => [{ id: 1 }, { id: 1 }] };
+    Bstub.resolve = () => ({ steps: [sword] });
+    const left = P.carryStep(dual, 1);
+    assert.deepEqual([left.step.attachment, left.step.equipIndex, left.step.hands], ['leftHand', 2, 'one']);
+    assert.equal(P.carryStep(dual, 0).step.attachment, 'rightHand');
+    assert.match(source, /P\.settings\?\.carryWeapons!==false/);
+    assert.match(source, /if\(this\._reactorRoom\)\{P\.updateCarried\(this\);P\.updateRoom\(this\);\}/);
+    assert.match(source, /Scene_Battle\.prototype\.terminate=function\(\)\{P\.resetSlow\(\);P\.dropCarried\(this\._spriteset\);/);
+    const system = fs.readFileSync(path.join(__dirname, '..', 'src/database/DatabaseSystem1Editor.js'), 'utf8');
+    assert.match(system, /data-presentation="carryWeapons"/);
 });

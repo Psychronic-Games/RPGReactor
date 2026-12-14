@@ -622,9 +622,23 @@ test('Finding 8: _saveSfx sanitizes Web names, confirms overwrite, normalizes De
     dgen._formatChosen = true;
     dgen._renderSound = async () => ({ buffer: makeBuf([new Float32Array(100)], 8000), peak: 0.5, looped: false });
     dgen.root = { querySelector: s => (s === '.rr-sfx-name' ? { value: 'Hero' } : null) };
-    await dgen._saveSfx();
-    assert.deepEqual(atomicWrites, [path.join(seDir, 'Hero.wav')], 'normalized .WAV -> .wav and wrote atomically');
+    await dgen._saveSfx(true);
+    assert.deepEqual(atomicWrites, [path.join(seDir, 'Hero.wav')], 'Save As: normalized .WAV -> .wav and wrote atomically');
     assert.ok(fs.existsSync(path.join(seDir, 'Hero.wav')));
+    // Save to Project: straight into audio/se/ under the name, no dialog; asks before overwriting.
+    let asked = 0;
+    dgen.root = { querySelector: s => (s === '.rr-sfx-name' ? { value: 'Shatter' } : null) };
+    await dgen._saveSfx(false);
+    assert.deepEqual(atomicWrites.slice(1), [path.join(seDir, 'Shatter.wav')]);
+    const deskAsk = loadSfx({
+        RRDialog: { confirm: async () => { asked++; return false; }, alert() {} },
+        window: { addEventListener() {}, removeEventListener() {}, RRAudioExport: AudioExport, RRWriteFileAtomicSync: (io, target, data) => { atomicWrites.push(target); io.writeFileSync(target, data); } }
+    });
+    const again = new deskAsk.SoundEffectGenerator();
+    Object.assign(again, { projectController: dgen.projectController, saveFormat: 'wav', _formatChosen: true, _renderSound: dgen._renderSound, root: dgen.root });
+    await again._saveSfx(false);
+    assert.equal(asked, 1, 'asked before overwriting');
+    assert.equal(atomicWrites.length, 2, 'declined: nothing written');
 });
 
 test('Finding 8: every archetype has all numeric params strictly within PARAM_SCHEMA bounds', () => {

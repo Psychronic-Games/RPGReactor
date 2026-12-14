@@ -166,7 +166,7 @@ test('the weak tier asks nothing (no mirror is drawn there), and a sheet taken a
 test('a sheet is watched as it is laid, and the mirrors pass by one out of sight', () => {
     assert.match(source('reactor_3d_world.js'), /this\._waterMeshes\.push\(mesh\);\n\s*if \(Reactor3D\.WaterSight\) Reactor3D\.WaterSight\.watch\(mesh\);/);
     assert.match(source('reactor_3d.js'), /if \(Reactor3D\.WaterSight\) Reactor3D\.WaterSight\.begin\(camera\);/, 'each frame names the camera whose draws count');
-    assert.match(source('reactor_3d_lighting.js'), /const own = object\.userData && object\.userData\.rrMirrorPlane;\n\s*if \(own\) \{\n\s*\/\/[^\n]*\n\s*if \(Reactor3D\.WaterSight && !Reactor3D\.WaterSight\.seen\(object\)\) continue;/);
+    assert.match(source('reactor_3d_lighting.js'), /const own = object\.userData && object\.userData\.rrMirrorPlane;\n\s*if \(own\) \{\n(?:\s*if \(weak && !this\.WEAK_WATER_MIRRORS\) continue;\n)?\s*\/\/[^\n]*\n\s*if \(Reactor3D\.WaterSight && !Reactor3D\.WaterSight\.seen\(object\)\) continue;/);
 });
 
 test('mirror pictures are drawn at the size the frame is', () => {

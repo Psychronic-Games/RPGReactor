@@ -183,7 +183,7 @@ test('safe insertion skips complete plugin-command and script continuation block
 
 test('map insertion accepts a plugin block and rebases every row', () => {
     const list = Object.create(EventCommandList.prototype);
-    list.selectedIndices = [0];
+    list.selectedIndices = [1]; // above the Branch End: in the branch's body
     list.expandedPluginCommands = new Set();
     list.commandPicker = { show: callback => callback({ code: 357 }) };
     list.pluginCommandEditor = {
@@ -246,13 +246,15 @@ test('map, common-event, and troop insertion cannot split existing continuation 
     const end = { code: 0, indent: 0, parameters: [] };
 
     const map = Object.create(EventCommandList.prototype);
-    map.selectedIndices = [0];
+    // A plugin command's own row selected: the new command goes above the whole command (New goes above the
+    // selection, 2026-12-13).
+    map.selectedIndices = [1];
     map.expandedPluginCommands = new Set();
     map.commandPicker = { show: callback => callback({ code: 115, indent: 0, parameters: [] }) };
     map.refreshCommandList = () => {};
     const mapPage = { list: [pluginParent(), continuation('one'), continuation('two'), end] };
     map.newCommand(mapPage, 0);
-    assert.deepEqual(mapPage.list.map(command => command.code), [357, 657, 657, 115, 0]);
+    assert.deepEqual(mapPage.list.map(command => command.code), [115, 357, 657, 657, 0]);
 
     const DatabaseCommonEventEditor = loadBrowserEditor(
         'src/database/DatabaseCommonEventEditor.js', 'DatabaseCommonEventEditor');
@@ -263,7 +265,7 @@ test('map, common-event, and troop insertion cannot split existing continuation 
     common.persistEvent = () => {};
     const event = { list: [pluginParent(), continuation('one'), continuation('two'), boundary, end] };
     common.insertNewCommand(event, 1);
-    assert.deepEqual(event.list.map(command => command.code), [357, 657, 657, 115, 230, 0]);
+    assert.deepEqual(event.list.map(command => command.code), [115, 357, 657, 657, 230, 0]);
 
     const DatabaseTroopEditor = loadBrowserEditor(
         'src/database/DatabaseTroopEditor.js', 'DatabaseTroopEditor');
@@ -274,7 +276,7 @@ test('map, common-event, and troop insertion cannot split existing continuation 
     troop.persistTroop = () => {};
     const page = { list: [pluginParent(), continuation('one'), continuation('two'), end] };
     troop.insertNewCommand(page, 2);
-    assert.deepEqual(page.list.map(command => command.code), [357, 657, 657, 115, 0]);
+    assert.deepEqual(page.list.map(command => command.code), [115, 357, 657, 657, 0]);
 });
 
 test('common-event and troop paste cannot split existing continuation blocks', async () => {
@@ -290,7 +292,7 @@ test('common-event and troop paste cannot split existing continuation blocks', a
     common._eventCommandListClass = () => EventCommandList;
     common.persistEvent = () => {};
     await common.pasteCommands(event, null);
-    assert.deepEqual(event.list.map(command => command.code), [357, 657, 657, 230, 0]);
+    assert.deepEqual(event.list.map(command => command.code), [230, 357, 657, 657, 0]);
 
     const DatabaseTroopEditor = loadBrowserEditor(
         'src/database/DatabaseTroopEditor.js', 'DatabaseTroopEditor');
@@ -303,7 +305,7 @@ test('common-event and troop paste cannot split existing continuation blocks', a
     troop._eventCommandListClass = () => EventCommandList;
     troop.persistTroop = () => {};
     await troop.pasteCommands(page, null);
-    assert.deepEqual(page.list.map(command => command.code), [357, 657, 657, 230, 0]);
+    assert.deepEqual(page.list.map(command => command.code), [230, 357, 657, 657, 0]);
 });
 
 test('editing replaces exact plugin blocks on map, common events, and troops', () => {

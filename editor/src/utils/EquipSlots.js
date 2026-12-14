@@ -92,9 +92,9 @@
         // A layout the Slot Type picks comes first, before the class's own list.
         const layout = layoutFor(system, actor, actorClass);
         if (layout) return layout.slots.slice();
-        // The class's own list is the whole answer: a type as many times as it has slots of it.
+        // The class's own list: a type as many times as it has slots of it, Dual Wield's second weapon in its first Shield slot.
         const own = classSlots(actorClass, system);
-        if (own) return own.slice();
+        if (own) return dualWieldList(own, dualWield);
         const customSlots = parseClassSlots(actorClass?.note, equipTypes);
         const slots = customSlots.length > 0 ? customSlots : defaultSlots(equipTypes);
 
@@ -122,6 +122,16 @@
     const standard = system => named(system).filter(id => id <= 5);
     /** A class's own list of slots, or null (also while Class Equipment Slots is off in `system`). */
     const classSlots = (classEntry, system) => (classEntry && Array.isArray(classEntry.rrEquipSlots) && featureOn('classEquipSlots', system) ? classEntry.rrEquipSlots : null);
+    /**
+     * A class's own list under Dual Wield: its first Shield slot holds a second weapon, as the stock slots' second does,
+     * unless the list has two Weapon slots already (the game's Game_Actor.equipSlots; owner, 2026-12-13: Fleagus, a
+     * Swordsman given Dual Wield, showed no second weapon slot).
+     */
+    const dualWieldList = (own, dualWield) => {
+        const slots = own.slice();
+        if (dualWield && slots.filter(type => type === 1).length < 2) { const shield = slots.indexOf(2); if (shield >= 0) slots[shield] = 1; }
+        return slots;
+    };
     const isDualWield = (record, classEntry) => [record, classEntry].some(owner => (owner && owner.traits || []).some(trait => trait && trait.code === 55 && trait.dataId === 1));
     /**
      * Starting equipment carried from one list of slots to another: each new slot takes the first thing
@@ -200,7 +210,7 @@
         const layout = layoutFor(system, record, classEntry);
         if (layout) return layout.slots.slice();
         const own = classSlots(classEntry, system);
-        if (own) return own.slice();
+        if (own) return dualWieldList(own, isDualWield(record, classEntry));
         const custom = parseClassSlots(classEntry && classEntry.note, equipTypes);
         if (custom.length) return custom;
         const slots = defaultSlots(equipTypes);
@@ -249,7 +259,7 @@
         return result;
     };
 
-    const api = { slotsOfRecord, slotHolders, slotSnapshot, followSlots, changeSlots, LAYOUT_BASE, featureOn, layouts, storedLayouts, layoutAt, slotTypeOf, layoutFor, cleanLayout, layoutUses, removeLayout, parseClassSlots, resolve, resolveInitialBindings, named, standard, classSlots, isDualWield, remapEquips, moveSlot, setClassSlots, settle };
+    const api = { dualWieldList, slotsOfRecord, slotHolders, slotSnapshot, followSlots, changeSlots, LAYOUT_BASE, featureOn, layouts, storedLayouts, layoutAt, slotTypeOf, layoutFor, cleanLayout, layoutUses, removeLayout, parseClassSlots, resolve, resolveInitialBindings, named, standard, classSlots, isDualWield, remapEquips, moveSlot, setClassSlots, settle };
     root.RREquipSlots = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : window);

@@ -3216,6 +3216,10 @@ class EventCommandList {
                 const focus = String(a.focus || 'auto');
                 if (focus === 'event') parts.push(who(a.eventId));
                 else if (focus !== 'auto') parts.push(key('cam3d.focus.' + focus));
+                // How it gets there, when it is not the plain ease (a command saved before 2026-12-13 has none).
+                if (a.move === 'cut') return parts.join(', ') + ', ' + tt('Cut') + waits(a.wait);
+                if (a.move === 'sweep') parts.push(tt('Sweep'));
+                if (a.move === 'orbit') parts.push(`${tt('Circle around')} ${Number(a.spin) < 0 ? tt('To the left') : tt('To the right')}`);
                 return parts.join(', ') + over(a.duration) + waits(a.wait);
             }
             case 'TransformModel3D': {
@@ -3326,6 +3330,24 @@ class EventCommandList {
         const name = text => (i18n && i18n.tEventCommandName ? i18n.tEventCommandName(text) : text);
         return RRDialog.confirm(EventCommandList.lostBranchWords([{ code: 411 }], () => name('Else'), t),
             { title: name('Conditional Branch'), ok: t('Delete'), danger: true });
+    }
+
+    /**
+     * Where New and Paste put commands: above the first selected row, as in RPG Maker (owner, 2026-12-13: they went
+     * below it), and above the whole command when that row is one of its own lines (a Show Text's second line).
+     * With nothing selected, before the list's End. Then made safe (`safeInsertionIndex`): above a branch's closing
+     * row it goes at the end of that branch's body.
+     */
+    static insertAboveIndex(list, selected) {
+        const rows = (selected || []).filter(index => Number.isInteger(index) && index >= 0 && index < (list?.length || 0));
+        const index = rows.length ? EventCommandList.ownerIndex(list, Math.min(...rows)) : (list?.length || 1) - 1;
+        return EventCommandList.safeInsertionIndex(list, index);
+    }
+
+    /** The selection after `count` rows went in at `insertIndex`: the same rows, moved down; none, the list's End. */
+    static selectionAfterInsert(selected, insertIndex, count) {
+        if (!selected || !selected.length) return [insertIndex + count];
+        return selected.map(index => index >= insertIndex ? index + count : index);
     }
 
     static safeInsertionIndex(list, insertIndex) {
@@ -4260,29 +4282,11 @@ class EventCommandList {
      */
     newCommand(page, pageIndex) {
         this.commandPicker.show((command) => {
-            let insertIndex;
-            if (this.selectedIndices.length > 0) {
-                const maxSelected = Math.max(...this.selectedIndices);
-                // If the End command (code 0) is selected, insert before it, not after
-                if (page.list[maxSelected] && page.list[maxSelected].code === 0) {
-                    insertIndex = maxSelected;
-                } else {
-                    insertIndex = maxSelected + 1;
-                    // A folded block's header: the new command goes after the block, where it can be seen
-                    // (inside, it went into the hidden body and only the count badge changed).
-                    const opener = page.list[maxSelected];
-                    if (opener && this.collapsedBlocks?.has(opener)) {
-                        const end = EventCommandList.findBlockEndIndex(page.list, maxSelected);
-                        if (end > maxSelected) insertIndex = end + 1;
-                    }
-                }
-            } else {
-                insertIndex = page.list.length - 1; // Before the final End command
-            }
-            // Clamp so we never insert past the End command
-            insertIndex = Math.min(insertIndex, page.list.length - 1);
-            insertIndex = EventCommandList.safeInsertionIndex(page.list, insertIndex);
+            // Above the selection, as in RPG Maker (owner, 2026-12-13); the selection stays on the row it was on.
+            const insertIndex = EventCommandList.insertAboveIndex(page.list, this.selectedIndices);
             const baseIndent = EventCommandList.insertionIndent(page.list, insertIndex);
+            const kept = [...this.selectedIndices], lengthBefore = page.list.length;
+            const keepSelection = () => EventCommandList.selectionAfterInsert(kept, insertIndex, page.list.length - lengthBefore);
 
             const code = command.code;
 
@@ -4292,7 +4296,7 @@ class EventCommandList {
                     if (!edited) return;
                     const block = this._rebaseInsertIndent(BattleProcessingEditor.block(edited), baseIndent);
                     page.list.splice(insertIndex, 0, ...block);
-                    this.selectedIndices = [insertIndex];
+                    this.selectedIndices = keepSelection();
                     this.refreshCommandList(page, pageIndex);
                 });
                 return;
@@ -4306,7 +4310,7 @@ class EventCommandList {
                 this[simple.editor].show(null, (edited) => {
                     if (!edited) return;
                     page.list.splice(insertIndex, 0, this._rebaseInsertIndent([edited], baseIndent)[0]);
-                    this.selectedIndices = [insertIndex];
+                    this.selectedIndices = keepSelection();
                     this.refreshCommandList(page, pageIndex);
                 }, simple.options);
                 return;
@@ -4314,7 +4318,7 @@ class EventCommandList {
             // Skip (109) is in that set but the picker never offers it.
             if (code !== 109 && EventCommandList.isNoParamCommand(code)) {
                 page.list.splice(insertIndex, 0, { code, indent: baseIndent, parameters: [] });
-                this.selectedIndices = [insertIndex];
+                this.selectedIndices = keepSelection();
                 this.refreshCommandList(page, pageIndex);
                 return;
             }
@@ -4328,7 +4332,7 @@ class EventCommandList {
                         commands.forEach((cmd, i) => {
                             page.list.splice(insertIndex + i, 0, cmd);
                         });
-                        this.selectedIndices = [insertIndex];
+                        this.selectedIndices = keepSelection();
                         this.refreshCommandList(page, pageIndex);
                     }
                 });
@@ -4344,7 +4348,7 @@ class EventCommandList {
                         commands.forEach((cmd, i) => {
                             page.list.splice(insertIndex + i, 0, cmd);
                         });
-                        this.selectedIndices = [insertIndex];
+                        this.selectedIndices = keepSelection();
                         this.refreshCommandList(page, pageIndex);
                     }
                 });
@@ -4360,7 +4364,7 @@ class EventCommandList {
                         commands.forEach((cmd, i) => {
                             page.list.splice(insertIndex + i, 0, cmd);
                         });
-                        this.selectedIndices = [insertIndex];
+                        this.selectedIndices = keepSelection();
                         this.refreshCommandList(page, pageIndex);
                     }
                 });
@@ -4376,7 +4380,7 @@ class EventCommandList {
                         commands.forEach((cmd, i) => {
                             page.list.splice(insertIndex + i, 0, cmd);
                         });
-                        this.selectedIndices = [insertIndex];
+                        this.selectedIndices = keepSelection();
                         this.refreshCommandList(page, pageIndex);
                     }
                 });
@@ -4389,7 +4393,7 @@ class EventCommandList {
                     if (commands && commands.length > 0) {
                         this._rebaseInsertIndent(commands, baseIndent);
                         commands.forEach((cmd, i) => page.list.splice(insertIndex + i, 0, cmd));
-                        this.selectedIndices = [insertIndex];
+                        this.selectedIndices = keepSelection();
                         this.refreshCommandList(page, pageIndex);
                     }
                 });
@@ -4414,7 +4418,7 @@ class EventCommandList {
                             });
                             inserted++;
                         }
-                        this.selectedIndices = [insertIndex];
+                        this.selectedIndices = keepSelection();
                         this.refreshCommandList(page, pageIndex);
                     }
                 });
@@ -4427,7 +4431,7 @@ class EventCommandList {
                 this.balloonIconEditor.show(null, (command) => {
                     if (command) {
                         page.list.splice(insertIndex, 0, this._rebaseInsertIndent([command], baseIndent)[0]);
-                        this.selectedIndices = [insertIndex];
+                        this.selectedIndices = keepSelection();
                         this.refreshCommandList(page, pageIndex);
                     }
                 }, eventData);
@@ -4440,7 +4444,7 @@ class EventCommandList {
                     if (editedCommand) {
                         page.list.splice(insertIndex, 0,
                             this._rebaseInsertIndent([editedCommand], baseIndent)[0]);
-                        this.selectedIndices = [insertIndex];
+                        this.selectedIndices = keepSelection();
                         this.refreshCommandList(page, pageIndex);
                     }
                 }, { commands: page.list, index: insertIndex });
@@ -4451,13 +4455,15 @@ class EventCommandList {
             // get their purpose-built dialogs.
             const reactorEditor = this._reactorCommandEditor(command.reactor);
             if (reactorEditor) {
+                // The camera's preview plays from the camera before it, and knows which event is "This event".
+                if (reactorEditor === this.camera3DEditor) this.camera3DEditor.listContext = { list: page.list, index: insertIndex, eventId: this.eventEditor && this.eventEditor.currentEvent ? this.eventEditor.currentEvent.id : 0 };
                 reactorEditor.show(null, (built) => {
                     // One command, or a command with the rows that belong to it.
                     const commands = EventCommandList.commandBlock(built);
                     if (commands.length > 0) {
                         this._rebaseInsertIndent(commands, baseIndent);
                         page.list.splice(insertIndex, 0, ...commands);
-                        this.selectedIndices = [insertIndex];
+                        this.selectedIndices = keepSelection();
                         this.refreshCommandList(page, pageIndex);
                     }
                 }, command.reactor, reactorEditor === this.videoSurfaceEditor
@@ -4472,7 +4478,7 @@ class EventCommandList {
                     if (commands.length > 0) {
                         this._rebaseInsertIndent(commands, baseIndent);
                         page.list.splice(insertIndex, 0, ...commands);
-                        this.selectedIndices = [insertIndex];
+                        this.selectedIndices = keepSelection();
                         // Expand plugin commands by default
                         this.expandedPluginCommands.add(insertIndex);
                         this.refreshCommandList(page, pageIndex);
@@ -4490,7 +4496,7 @@ class EventCommandList {
                         commands.forEach((cmd, i) => {
                             page.list.splice(insertIndex + i, 0, cmd);
                         });
-                        this.selectedIndices = [insertIndex];
+                        this.selectedIndices = keepSelection();
                         this.refreshCommandList(page, pageIndex);
                     }
                 });
@@ -4508,7 +4514,7 @@ class EventCommandList {
                         // the body run even when the condition is false.
                         page.list.splice(insertIndex, 0,
                             this._rebaseInsertIndent([editedCommand], baseIndent)[0]);
-                        this.selectedIndices = [insertIndex];
+                        this.selectedIndices = keepSelection();
                         this.refreshCommandList(page, pageIndex);
                     }
                 });
@@ -4523,7 +4529,7 @@ class EventCommandList {
                         commands.forEach((cmd, i) => {
                             page.list.splice(insertIndex + i, 0, cmd);
                         });
-                        this.selectedIndices = [insertIndex];
+                        this.selectedIndices = keepSelection();
                         this.refreshCommandList(page, pageIndex);
                     }
                 });
@@ -4538,7 +4544,7 @@ class EventCommandList {
                         commands.forEach((cmd, i) => {
                             page.list.splice(insertIndex + i, 0, cmd);
                         });
-                        this.selectedIndices = [insertIndex];
+                        this.selectedIndices = keepSelection();
                         this.refreshCommandList(page, pageIndex);
                     }
                 });
@@ -4553,7 +4559,7 @@ class EventCommandList {
             };
 
             page.list.splice(insertIndex, 0, newCommand);
-            this.selectedIndices = [insertIndex];
+            this.selectedIndices = keepSelection();
             this.refreshCommandList(page, pageIndex);
         });
     }
@@ -4885,6 +4891,7 @@ class EventCommandList {
             const context = battleStart
                 ? { beforeStore: async block => (drop = await this.confirmLostBranches(page.list, index, block)) }
                 : (reactorEditor === this.videoSurfaceEditor ? this._videoSurfaceContext(page, pageIndex, index, true) : undefined);
+            if (reactorEditor === this.camera3DEditor) this.camera3DEditor.listContext = { list: page.list, index, eventId: this.eventEditor && this.eventEditor.currentEvent ? this.eventEditor.currentEvent.id : 0 };
             reactorEditor.show(command, (editedCommand) => {
                 if (EventCommandList.commandBlock(editedCommand).length > 0) {
                     if (battleStart) {
@@ -5329,28 +5336,14 @@ class EventCommandList {
         }
 
         EventCommandList.ensureTerminator(page.list);
-        let insertIndex;
-        if (selected.length > 0) {
-            // After the selection, where a new command goes too, and as the common event and troop page
-            // lists paste (owner, 2026-12-03: one rule everywhere; it went before the selection here).
-            // On an empty row (a body's own, or the list's End) it takes that row's place.
-            const maxSelected = Math.max(...selected);
-            insertIndex = page.list[maxSelected] && page.list[maxSelected].code === 0 ? maxSelected : maxSelected + 1;
-        } else {
-            // No selection - insert at end
-            insertIndex = page.list.length - 1;
-        }
-
-        insertIndex = EventCommandList.safeInsertionIndex(page.list, insertIndex);
+        // Above the selection, where a new command goes too, in every command list (owner, 2026-12-03: one rule
+        // everywhere; 2026-12-13: above, as in RPG Maker, not below). The selection stays on its rows.
+        const insertIndex = EventCommandList.insertAboveIndex(page.list, selected);
         this._rebaseInsertIndent(pasted, EventCommandList.insertionIndent(page.list, insertIndex));
         pasted.forEach((cmd, i) => {
             page.list.splice(insertIndex + i, 0, cmd);
         });
-
-        this.selectedIndices = [];
-        for (let i = 0; i < pasted.length; i++) {
-            this.selectedIndices.push(insertIndex + i);
-        }
+        this.selectedIndices = EventCommandList.selectionAfterInsert(selected, insertIndex, pasted.length);
 
         this.refreshCommandList(page, pageIndex);
     }

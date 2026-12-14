@@ -88,11 +88,12 @@ test('a common event may have no switch; a switch past the maximum offers the hi
     assert.match(runtime('reactor_objects_map.js'), /commonEvent\.switchId === 0/, 'the game runs a common event with switch 0');
 });
 
-test('Enable Message Skip ends a wait written into a message; a paste lands after the selection', () => {
+test('Enable Message Skip ends a wait written into a message; a paste lands above the selection', () => {
     const windows = runtime('reactor_windows.js');
     const wait = windows.slice(windows.indexOf('Window_Message.prototype.updateWait = function'));
     assert.match(wait.slice(0, 700), /\$dataSystem\.optMessageSkip && this\.isTriggered\(\)\) \{\n\s*this\._waitCount = 0;/);
     const list = read('event', 'EventCommandList.js');
-    assert.match(list, /insertIndex = page\.list\[maxSelected\] && page\.list\[maxSelected\]\.code === 0 \? maxSelected : maxSelected \+ 1;/);
+    // Above the selection since 2026-12-13 (owner: as in RPG Maker; it went below).
+    assert.match(list, /const insertIndex = EventCommandList\.insertAboveIndex\(page\.list, selected\);/);
     assert.match(read('MapEditor3D.js'), /manager\.projectPath === projectPath \? manager\.data\?\.tileset3d : null/, 'the open 3D map draws the Database\'s copy of the 3D tile data');
 });

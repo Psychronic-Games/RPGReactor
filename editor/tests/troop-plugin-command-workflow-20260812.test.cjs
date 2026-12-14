@@ -34,6 +34,8 @@ function makeEditor(DatabaseTroopEditor, PluginCommandEditorStub, pickedCode) {
     editor.selectedCommandIndices = [];
     editor._eventCommandListClass = () => ({
         safeInsertionIndex: (list, index) => index,
+        insertAboveIndex: (list, selected) => selected.length ? Math.min(...selected) : list.length - 1,
+        selectionAfterInsert: (selected, at, count) => selected.length ? selected.map(i => i >= at ? i + count : i) : [at + count],
         insertionIndent: () => 2,
         rebaseInsertIndent: (commands, indent) => commands.forEach(command => { command.indent = indent; }),
         commandBlock: value => Array.isArray(value) ? value : value ? [value] : [],

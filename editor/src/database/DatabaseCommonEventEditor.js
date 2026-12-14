@@ -395,7 +395,7 @@ class DatabaseCommonEventEditor {
         `;
 
         const items = [
-            { label: 'Insert Command', action: () => { const idx = this.selectedCommandIndices.length > 0 ? Math.max(...this.selectedCommandIndices) : event.list.length - 1; this.insertNewCommand(event, idx); } },
+            { label: 'Insert Command', action: () => this.insertNewCommand(event, null) },
             { label: 'Edit', action: () => { if (this.selectedCommandIndices.length === 1) { let targetIdx = this.selectedCommandIndices[0]; const c = event.list[targetIdx]; if (c.code === 401 || c.code === 405 || c.code === 408 || c.code === 655) { targetIdx = this.findParentCommandIndex(targetIdx, event); } this.editCommand(targetIdx, event); } }, disabled: this.selectedCommandIndices.length !== 1 || (this.selectedCommandIndices.length === 1 && event.list[this.selectedCommandIndices[0]].code === 0) },
             { divider: true },
             { label: 'Cut', action: () => this.cutCommands(event, container) },
@@ -441,14 +441,18 @@ class DatabaseCommonEventEditor {
         };
 
         const ECL = this._eventCommandListClass();
-        const insertIndex = ECL.safeInsertionIndex(event.list, insertBeforeIndex);
+        // Above the selection (or the row double-clicked), as New and Paste go in every command list (owner, 2026-12-13);
+        // the selection stays on its rows.
+        const kept = insertBeforeIndex === null || insertBeforeIndex === undefined ? [...this.selectedCommandIndices] : [insertBeforeIndex];
+        const insertIndex = ECL.insertAboveIndex(event.list, kept);
         const insertAndRefresh = (built) => {
             if (!isCurrent()) return;
             const commands = ECL.commandBlock(built);
             if (commands.length > 0) {
                 ECL.rebaseInsertIndent(commands, ECL.insertionIndent(event.list, insertIndex));
                 commands.forEach((cmd, i) => event.list.splice(insertIndex + i, 0, cmd));
-                this.selectedCommandIndices = [insertIndex];
+                const inserted = commands.length;
+                this.selectedCommandIndices = ECL.selectionAfterInsert(kept, insertIndex, inserted);
                 refreshList();
             }
         };
@@ -1431,15 +1435,14 @@ class DatabaseCommonEventEditor {
             return;
         }
         ECL.ensureTerminator(event.list);
-        const selectedIndex = selected.length > 0 ? Math.max(...selected) : -1;
-        let insertAt = selectedIndex >= 0 ? selectedIndex + 1 : event.list.length - 1;
-        insertAt = ECL.safeInsertionIndex(event.list, insertAt);
+        // Above the selection, as in every command list (owner, 2026-12-13); the selection stays on its rows.
+        const insertAt = ECL.insertAboveIndex(event.list, selected);
         const baseIndent = ECL.insertionIndent(event.list, insertAt);
         ECL.rebaseInsertIndent(pasted, baseIndent);
         pasted.forEach((cmd, i) => {
             event.list.splice(insertAt + i, 0, cmd);
         });
-        this.selectedCommandIndices = pasted.map((_, index) => insertAt + index);
+        this.selectedCommandIndices = ECL.selectionAfterInsert(selected, insertAt, pasted.length);
         this.persistEvent();
         if (container) this.renderCommandList(container, event);
     }

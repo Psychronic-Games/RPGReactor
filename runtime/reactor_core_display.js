@@ -5155,7 +5155,53 @@ Window.prototype._localizeFilterArea = function() {
     // transforms use 1 so a hidden zero-scale window cannot produce Infinity.
     filterArea.width /= (Math.hypot(wt.a, wt.b) || 1);
     filterArea.height /= (Math.hypot(wt.c, wt.d) || 1);
+    // Already in the container's own coordinates: the filter system below takes it as it is (a mark not listed
+    // among the rectangle's own values).
+    if (!filterArea.__rrLocal) Object.defineProperty(filterArea, "__rrLocal", { value: true, writable: true, configurable: true });
 };
+
+/**
+ * A filter area in screen coordinates, as RPG Maker's PIXI (v5) and every MZ plugin take it.
+ *
+ * v8 reads `container.filterArea` in the container's own coordinates and applies the world transform itself
+ * (FilterSystem._calculateFilterArea, above). A plugin that sets a filter area of the screen on a layer that does
+ * not sit at the screen's corner gets it moved by the layer's offset. Hendrix 3D Light and Shadow puts its filters
+ * on the tilemap's upper layer with a filter area of (0, 0, screen width, screen height); that layer sits a tile's
+ * margin up and left of the screen, so everything filtered past screen width minus the offset was cut: roofs ended
+ * about 60 px before the right edge and some 20 px before the bottom, wherever the player stood (Opti_Prime,
+ * itch.io, 2026-12-10; OPEN-ITEMS B5). Here the screen rectangle is turned into the container's own before v8's
+ * own code runs, then put back; a rectangle already made local (Window._localizeFilterArea) is left alone.
+ */
+(function installScreenFilterArea() {
+    if (typeof PIXI === "undefined") return;
+    const local = new Rectangle();
+    const corner = new PIXI.Point(), at = new PIXI.Point();
+    for (const System of [PIXI.FilterSystem, PIXI.CanvasFilterSystem]) {
+        const proto = System && System.prototype;
+        if (!proto || typeof proto._calculateFilterArea !== "function" || proto._rrScreenFilterArea) continue;
+        const original = proto._calculateFilterArea;
+        proto._rrScreenFilterArea = true;
+        proto._calculateFilterArea = function(instruction, bounds) {
+            const effect = instruction && instruction.filterEffect;
+            const area = effect && effect.filterArea, container = instruction && instruction.container;
+            const wt = container && container.worldTransform;
+            if (instruction.renderables || !area || area.__rrLocal || !wt || typeof wt.applyInverse !== "function") {
+                return original.call(this, instruction, bounds);
+            }
+            // The screen rectangle's four corners in the container's own coordinates, boxed.
+            let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+            for (let i = 0; i < 4; i++) {
+                corner.set(area.x + (i & 1 ? area.width : 0), area.y + (i & 2 ? area.height : 0));
+                wt.applyInverse(corner, at);
+                minX = Math.min(minX, at.x); minY = Math.min(minY, at.y); maxX = Math.max(maxX, at.x); maxY = Math.max(maxY, at.y);
+            }
+            if (!isFinite(minX) || !isFinite(minY) || !isFinite(maxX) || !isFinite(maxY)) return original.call(this, instruction, bounds);
+            local.x = minX; local.y = minY; local.width = maxX - minX; local.height = maxY - minY;
+            effect.filterArea = local;
+            try { return original.call(this, instruction, bounds); } finally { effect.filterArea = area; }
+        };
+    }
+})();
 
 //-----------------------------------------------------------------------------
 /**

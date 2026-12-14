@@ -4,9 +4,9 @@ Read [STATUS.md](STATUS.md) for open work. Earlier: [archive/handoff](archive/ha
 
 Changes belong in the editor changelog; behavior goes in the commit message and the guides. Size limits and the rollover are in [README.md](README.md#keeping-status-and-handoff-short); `docs-budget.test.cjs` enforces them.
 
-## Where things stand (2026-12-12)
+## Where things stand (2026-12-13)
 
-- **Development:** **0.99.8.4** open (2026-12-06; 0.99.8.3 released 2026-12-07 UTC). Runtime **20261211.14**, synced on the desktop (re-run `sync-runtime.cjs` on the MSI for its extra bundled projects). This cycle: the Steam build review's three fixes, custom openings and the Stargate Gun, Above and Below, pull requests 120 and 121, the 2026-11-06 audit's last editor bugs, the Forge tools audit, weak-hardware performance and Low shadows/reflections, three itch.io reports, very large pictures, and Cyclone Tile Priority. Main is ahead of GitHub, not pushed.
+- **Development:** **0.99.8.4** open (2026-12-06; 0.99.8.3 released 2026-12-07 UTC). Runtime **20261213.13**, synced on the desktop (re-run `sync-runtime.cjs` on the MSI for its extra bundled projects). This cycle: the Steam build review's three fixes, custom openings and the Stargate Gun, Above and Below, pull requests 120 and 121, the 2026-11-06 audit's last editor bugs, the Forge tools audit, weak-hardware performance and Low shadows/reflections, three itch.io reports, very large pictures, and Cyclone Tile Priority. Main is ahead of GitHub, not pushed.
 - **Steam:** release Thursday 21 January 2027, 10:00 PT. The first build review failed (2026-12-08); 0.99.8.4 carries the fixes and should be uploaded by mid-December ([OPEN-ITEMS](OPEN-ITEMS.md) A).
 - **CI:** green on main ([47726148556](https://github.com/Psychronic-Games/RPGReactor/actions/runs/47726148556), the commit 0.99.8.3 was cut from).
 - **Windows machines:** the Iris Xe laptop (i5-1145G7), the Demo only; the MSI, RTX 3060 Laptop and Intel UHD (i5-10500H), all bundled projects.
@@ -16,6 +16,14 @@ Changes belong in the editor changelog; behavior goes in the commit message and 
 - **Pre-release audit:** commands, Database, battles, maps, saving, building and Forge tools done (saving's 8 decisions held by the owner; Forge's 11 decisions built, `docs/AUDIT-2026-12-09-FORGE.md`). Next: Online play (`docs/AUDIT-PLAN.md`).
 - **Faces:** the owner's separate session with another model; leave face code alone.
 - **Resume:** [OPEN-ITEMS.md](OPEN-ITEMS.md) C12 (the Music Generator, 2026-12-12), C10 and C11 (the owner's checks of 2026-12-11 and the Voiceover Studio), C1 (the owner's checks of runtime 20261209.10), E1 (measuring the performance batch) and E6 (big pictures under Direct3D 11 on the Iris Xe); then the Iris Xe performance work ([PERFORMANCE.md](PERFORMANCE.md)).
+
+## 2026-12-13: battles on the map, cutscene cameras, battle transitions, the 0.99.8.4 release
+
+- **Battles:** Battle Setup for a troop fought where it starts; box-select of battler pins; carried weapons and dual wield; library motions and the model's own animations for idles and reactions; seamless stances; Cinematic Cuts steadier. Pull request 122 (state auras play out) merged.
+- **Cutscenes:** Change 3D Camera with a live preview, shots, Sweep and Circle around; the preview replays the event's routes and shows the player. A shattered-glass and a fade battle transition (System 1 › Battles).
+- **Forge:** Scatter and Breaking & Debris sounds; Save to Project and Save As in the Sound Effect Generator; several system sounds at random, in turn or at once.
+- **Reports:** Opti_Prime's roofs (Hendrix) fixed by reading filter areas in screen coordinates; their project in `template/Aurora Odyssey` boots with placeholders (`~/.cache/rr-tests/cam3d/aurora-pre.cjs`).
+- **Steam page** announced in the 0.99.8.4 notes and README.
 
 ## 2026-12-12: the Music Generator, speech in nine languages, Workshop music in 19 languages
 
