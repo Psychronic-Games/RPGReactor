@@ -127,7 +127,8 @@ for (const [file, attr, update] of [
 
 function loadEnemy(data, system) {
     const context = system ? withFeatures(runtimeContext({ $dataSystem: system })) : runtimeContext();
-    for (const name of ['setup', 'rrRoll', 'paramBase', 'exp', 'gold', 'makeDropItems', 'rrDropCount']) {
+    // makeDropItems also asks Enemy Items for what is left to drop: nothing, with that feature off.
+    for (const name of ['setup', 'rrRoll', 'paramBase', 'exp', 'gold', 'makeDropItems', 'rrDropCount', 'rrItemsOn', 'rrLeftoverDrops']) {
         vm.runInContext(lift(objects, `Game_Enemy.prototype.${name} = function`), context);
     }
     const proto = context.Game_Enemy.prototype;
