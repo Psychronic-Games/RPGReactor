@@ -32,23 +32,30 @@ jobs:
     steps:
       - name: Fetch audio.cpp
         run: git clone https://github.com/0xShug0/audio.cpp src && git -C src checkout "${{ inputs.audiocpp_ref }}"
-      - name: Compiler, Vulkan loader and shader compiler; current Vulkan and SPIR-V headers
+      # Ubuntu 22.04 has no glslc package (it came with 24.04), and its Vulkan headers are too old: the LunarG SDK, the
+      # same version the Windows job installs, brings the shader compiler and current Vulkan and SPIR-V headers. The SDK
+      # has no loader library to link against: the system's (libvulkan-dev) is linked, any version.
+      - name: Compiler, Vulkan loader, and the Vulkan SDK (shader compiler, headers)
         run: |
           sudo apt-get update
-          sudo apt-get install -y g++-12 cmake glslc libvulkan-dev
-          git clone --depth 1 https://github.com/KhronosGroup/Vulkan-Headers vk
-          git clone --depth 1 https://github.com/KhronosGroup/SPIRV-Headers spirv
+          sudo apt-get install -y g++-12 cmake libvulkan-dev
+          curl -sSfL -o "$RUNNER_TEMP/vulkansdk.tar.xz" "https://sdk.lunarg.com/sdk/download/${VULKAN_VERSION}/linux/vulkansdk-linux-x86_64-${VULKAN_VERSION}.tar.xz"
+          mkdir -p "$RUNNER_TEMP/vulkansdk"
+          tar -xJf "$RUNNER_TEMP/vulkansdk.tar.xz" -C "$RUNNER_TEMP/vulkansdk"
+          sdk="$(find "$RUNNER_TEMP/vulkansdk" -maxdepth 2 -type d -name x86_64 | head -1)"
+          "$sdk/bin/glslc" --version
+          echo "VULKAN_SDK=$sdk" >> "$GITHUB_ENV"
+          echo "$sdk/bin" >> "$GITHUB_PATH"
       - name: Build
         working-directory: src
         run: |
-          export VULKAN_SDK="$GITHUB_WORKSPACE/vk"
-          export CPLUS_INCLUDE_PATH="$GITHUB_WORKSPACE/spirv/include:$GITHUB_WORKSPACE/vk/include"
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc-12 -DCMAKE_CXX_COMPILER=g++-12 \
             -DAUDIOCPP_DEPLOYMENT_BUILD=ON -DAUDIOCPP_MODEL_SET=custom -DAUDIOCPP_MODELS="${{ inputs.models }}" \
             -DENGINE_ENABLE_CUDA=OFF -DENGINE_ENABLE_VULKAN=ON -DENGINE_ENABLE_NATIVE_CPU=OFF
           cmake --build build --config Release --parallel "$(nproc)" --target audiocpp_server
           strip build/bin/audiocpp_server
           echo "needs: $(objdump -T build/bin/audiocpp_server | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1)"
+          ldd build/bin/audiocpp_server | grep -i vulkan || true
           git rev-parse --short=7 HEAD > build/bin/audiocpp-commit.txt
       - uses: actions/upload-artifact@v4
         with:
