@@ -376,6 +376,21 @@ class BuildHotbar {
 
     icon(name, size = 26) { return BuildHotbar.icon(name, size); }
 
+    /**
+     * The wall a custom opening at `x`, `y` stands in when that tile is on an edge of its map (`size`: `{ width, height }`),
+     * or null (not on an edge, a floor or ceiling opening, or no size known). In a corner a wall it is already on is kept.
+     */
+    static edgeWall(x, y, size, side) {
+        if (!size || !(size.width > 0) || !(size.height > 0) || side === 'floor' || side === 'ceiling') return null;
+        const walls = [];
+        if (y === 0) walls.push('north');
+        if (x === size.width - 1) walls.push('east');
+        if (y === size.height - 1) walls.push('south');
+        if (x === 0) walls.push('west');
+        if (!walls.length) return null;
+        return walls.includes(side) ? side : walls[0];
+    }
+
     static icon(name, size = 26) {
         const M = typeof PieceBuilderManager !== 'undefined' ? PieceBuilderManager.ICONS : {};
         const own = {
@@ -390,6 +405,8 @@ class BuildHotbar {
             fillEdge: 'M4 6h16v12H4z M7 9h10v6H7z',
             diagStraight: 'M4 19L20 5 M4 21L20 7',
             diagStepped: 'M3 21v-4h4v-4h4v-4h4v-4h4v-2',
+            // A place picked on a map: a pin.
+            target: 'M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11z M12 7.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z',
             shape: 'M4 17a8 8 0 0 1 16 0 M4 17h16v3H4z',
             screen: 'M3 5h18v11H3z M9 20h6 M10 9l5 2.5-5 2.5z',
             light: 'M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8',
@@ -469,13 +486,15 @@ class BuildHotbar {
         // The key that picks a slot (1 to 9, then 0; the Eraser's X) is in its tooltip: no badge on some slots and not the rest.
         const keyOf = (slot, index) => slot === 'hammer' ? 'X' : index < 10 ? String((index + 1) % 10) : '';
         const escape = text => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+        // Each shortcut in the hint stays on one line ("Q/E level" never splits); the line breaks between them.
+        const keys = text => String(text).split(' · ').map(part => `<span class="rr-build-key">${part}</span>`).join(' · ');
         const buttons = BuildHotbar.slotsHtml(slots.map((slot, index) => ({ id: slot, label: this.label(slot), icon: face(slot), key: keyOf(slot, index) })), active);
         root.innerHTML = `
             ${this.is3D() ? '' : `<div class="rr-build-note">${this._t('build.needs3D')}</div>`}
             <div class="rr-build-row rr-build-slots">
                 <div class="rr-build-groups" role="radiogroup">${BuildHotbar.GROUPS.map(g => `<button type="button" class="rr-build-group" data-group="${g}" role="radio" aria-checked="${g === group}" title="${escape(this._t('build.group.' + g))}" aria-label="${escape(this._t('build.group.' + g))}">${this.icon(g, 18)}<span>${escape(this._t('build.group.' + g))}</span></button>`).join('')}</div>
                 ${buttons}</div>
-            <div class="rr-build-hint" tabindex="0">${terrain || group === 'foliage' ? `<span class="rr-build-keys">${this._t('terrain.keys')}</span>` : group === 'models' ? `<span class="rr-build-keys">${this._t('build.modelKeys')}</span>` : `<span class="rr-build-height" title="${escape(this._tt('Height above the ground for the next piece. Zero places it on the ground. Q lowers it; E raises it.'))}">${this._tt('Placement height')}: <b class="rr-build-level">${manager.level}</b> ${this._tt('above ground')}</span><span class="rr-build-keys"> · ${this._tt(manager.mode === 'select' ? BuildHotbar.SELECT_HINT : manager.mode === 'erase' ? BuildHotbar.ERASE_HINT : BuildHotbar.KEYS_HINT)}</span>`}</div>`;
+            <div class="rr-build-hint" tabindex="0">${terrain || group === 'foliage' ? `<span class="rr-build-keys">${keys(this._t('terrain.keys'))}</span>` : group === 'models' ? `<span class="rr-build-keys">${keys(this._t('build.modelKeys'))}</span>` : `<span class="rr-build-height" title="${escape(this._tt('Height above the ground for the next piece. Zero places it on the ground. Q lowers it; E raises it.'))}">${this._tt('Placement height')}: <b class="rr-build-level-now">${manager.level}</b> ${this._tt('above ground')}</span><span class="rr-build-keys"> · ${keys(this._tt(manager.mode === 'select' ? BuildHotbar.SELECT_HINT : manager.mode === 'erase' ? BuildHotbar.ERASE_HINT : BuildHotbar.KEYS_HINT))}</span>`}</div>`;
         this._slotsKey = slots.join('|');
         BuildHotbar.bindSlots(root, slot => this.press(slot));
         root.querySelectorAll('.rr-build-group').forEach(el => el.addEventListener('click', () => {
@@ -1046,9 +1065,19 @@ class BuildHotbar {
         // Fit a nearly-full row before wrapping a single tool onto a mostly empty row.
         const slots = root.querySelectorAll('.rr-build-slot').length;
         const groups = root.querySelector('.rr-build-groups');
+        const row = root.querySelector('.rr-build-slots');
+        if (row) row.style.maxWidth = '';
         if (compact && slots) {
-            const available = width - 24 - 14 - (groups ? groups.getBoundingClientRect().width + 4 : 0) - slots * 4;
-            root.style.setProperty('--rr-build-slot-width', Math.max(38, Math.min(46, Math.floor(available / slots))) + 'px');
+            const groupsWidth = groups ? groups.getBoundingClientRect().width + 4 : 0;
+            const available = width - 24 - 14 - groupsWidth - slots * 4;
+            const fit = Math.floor(available / slots);
+            root.style.setProperty('--rr-build-slot-width', Math.max(38, Math.min(46, fit)) + 'px');
+            // Too many for one row: rows of about the same length, not a full row and two strays under it.
+            if (fit < 38 && row) {
+                const perRow = Math.max(1, Math.floor((available + slots * 4) / 42));
+                const each = Math.ceil(slots / Math.ceil(slots / perRow));
+                row.style.maxWidth = Math.ceil(14 + groupsWidth + each * 42) + 'px';
+            }
         } else root.style.removeProperty('--rr-build-slot-width');
         panel.classList.toggle('is-compact', compact);
         panel.classList.toggle('is-narrow', narrow);
@@ -2143,6 +2172,7 @@ class BuildHotbar {
             + `<input type="number" class="database-field-value rr-build-copen" data-index="${i}" data-key="${key}" value="${value === undefined || value === null ? '' : value}" min="${min}" max="${max}" step="${step}"${auto ? ` placeholder="${escape(tt('Automatic'))}"` : ''}></label>`;
         const animations = (window.reactor?.projectController?.databaseManager || window.reactor?.databaseManager)?.getAnimations?.() || [];
         const customList = view.openings || [];
+        const pickButton = (i, end, label) => `<div class="rr-build-actions"><button type="button" class="rr-btn-secondary rr-build-copen-pick" data-index="${i}" data-end="${end}">${this.icon('target', 16)}<span>${escape(tt(label))}</span></button></div>`;
         const customCard = (o, i) => {
             const flat = o.side === 'floor' || o.side === 'ceiling', to = o.to || { map: 0, x: 0, y: 0, side: 'north' }, there = to.map ? levelSize(to.map) : null;
             const mapPick = `<select class="database-field-value rr-build-copen-map" data-index="${i}"><option value="0">${escape(tt('None'))}</option>`
@@ -2154,14 +2184,23 @@ class BuildHotbar {
                 + copenNumber(i, 'x', 'Across (tiles)', o.x, 0, (hereMap?.width || 9999) - 1) + copenNumber(i, 'y', 'Down (tiles)', o.y, 0, (hereMap?.height || 9999) - 1)
                 + copenNumber(i, 'z', flat ? 'Height (tiles)' : 'Bottom at (tiles)', o.z, -200, 400, 0.5, true)
                 + copenNumber(i, 'w', 'Width (tiles)', o.w, 1, 16) + copenNumber(i, 'h', flat ? 'Length (tiles)' : 'Tall (tiles)', o.h, 1, flat ? 16 : 40, flat ? 1 : 0.5) + '</div>'
+                + pickButton(i, 'here', 'Pick on this map…')
                 + `<div class="rr-build-level-sub">${escape(tt('Leads to'))}${there ? `<span class="rr-build-level-meta">${there.width} × ${there.height}</span>` : ''}</div>`
                 + `<div class="rr-build-sgrid"><label class="rr-build-field rr-build-sfield"><span>${escape(tt('Map'))}</span>${mapPick}</label>`
                 + (!to.map ? '' : `<label class="rr-build-field rr-build-sfield"><span>${escape(tt('Side'))}</span>${sideSelect(i, 'to.side', to.side)}</label>`
                     + copenNumber(i, 'to.x', 'Across (tiles)', to.x, 0, there ? there.width - 1 : 9999) + copenNumber(i, 'to.y', 'Down (tiles)', to.y, 0, there ? there.height - 1 : 9999)
                     + copenNumber(i, 'to.z', to.side === 'floor' || to.side === 'ceiling' ? 'Height (tiles)' : 'Bottom at (tiles)', to.z, -200, 400, 0.5, true))
+                + '</div>' + pickButton(i, 'there', to.map ? 'Pick on the map…' : 'Pick a map and place…')
+                + `<div class="rr-build-level-sub">${escape(tt('Look'))}</div><div class="rr-build-sgrid">`
+                + `<label class="rr-build-field rr-build-sfield"><span>${escape(tt('Shape'))}</span><select class="database-field-value rr-build-copen-shape" data-index="${i}">${[['round', 'Round'], ['square', 'Square'], ['triangle', 'Triangle']].map(([v, label]) => `<option value="${v}"${(o.shape || 'round') === v ? ' selected' : ''}>${escape(tt(label))}</option>`).join('')}</select></label>`
                 + `<label class="rr-build-field rr-build-sfield"><span>${escape(tt('Glow'))}</span><input type="color" class="rr-build-copen-color" data-index="${i}" value="${o.color || (window.Reactor3D?.Openings?.COLORS.map || '#46e0d0')}"></label>`
                 + `<label class="rr-build-field rr-build-sfield"><span>${escape(tt('Animation on arrival'))}</span><select class="database-field-value rr-build-copen-anim" data-index="${i}"><option value="0">${escape(tt('None'))}</option>`
-                + animations.filter(a => a && a.id).map(a => `<option value="${a.id}"${o.animation === a.id ? ' selected' : ''}>${escape(String(a.id).padStart(4, '0') + ' ' + (a.name || ''))}</option>`).join('') + '</select></label></div>'
+                + animations.filter(a => a && a.id).map(a => `<option value="${a.id}"${o.animation === a.id ? ' selected' : ''}>${escape(String(a.id).padStart(4, '0') + ' ' + (a.name || ''))}</option>`).join('') + '</select></label>'
+                + `<div class="rr-build-field rr-build-sfield"><span>${escape(tt('Sound going through'))}</span><div class="rr-build-sound-row">`
+                + `<button type="button" class="rr-btn-secondary rr-build-copen-sound" data-index="${i}" title="${escape(o.sound ? o.sound.name : '')}">${escape(o.sound ? o.sound.name : tt('None'))}</button>`
+                + `<button type="button" class="rr-btn-secondary rr-build-copen-play" data-index="${i}" title="${escape(tt('Preview'))}"${o.sound ? '' : ' disabled'}>▶</button>`
+                + `<button type="button" class="rr-btn-secondary rr-build-copen-mute" data-index="${i}" title="${escape(tt('None'))}"${o.sound ? '' : ' disabled'}>↺</button></div></div></div>`
+                + `<label class="rr-build-check" title="${escape(tt('The glowing swirl and sparks. Off: a plain opening that shows the other side.'))}"><input type="checkbox" class="rr-build-copen-portal" data-index="${i}"${o.plain ? '' : ' checked'}> ${escape(tt('Show the portal'))}</label>`
                 + (to.map ? `<label class="rr-build-check"><input type="checkbox" class="rr-build-copen-both" data-index="${i}"${o.oneWay ? '' : ' checked'}> ${escape(tt('Both ways'))}</label>` : '')
                 + '</div>';
         };
@@ -2308,6 +2347,47 @@ class BuildHotbar {
         })));
         panel.querySelectorAll('.rr-build-copen-both').forEach(el => el.addEventListener('change', () => customs(list => { const o = list[Number(el.dataset.index)]; if (!o) return false; if (el.checked) delete o.oneWay; else o.oneWay = true; })));
         panel.querySelectorAll('.rr-build-copen-anim').forEach(el => el.addEventListener('change', () => customs(list => { const o = list[Number(el.dataset.index)]; if (!o) return false; const id = Number(el.value); if (id > 0) o.animation = id; else delete o.animation; })));
+        panel.querySelectorAll('.rr-build-copen-shape').forEach(el => el.addEventListener('change', () => customs(list => { const o = list[Number(el.dataset.index)]; if (!o) return false; if (el.value && el.value !== 'round') o.shape = el.value; else delete o.shape; })));
+        // The sound going through: a sound effect of the project's, as a door's are picked.
+        panel.querySelectorAll('.rr-build-copen-sound').forEach(el => el.addEventListener('click', () => {
+            const files = this.seFiles(), i = Number(el.dataset.index);
+            if (!files || typeof RRAudioPickerModal === 'undefined') return;
+            const current = (customsOf()[i] || {}).sound || null;
+            RRAudioPickerModal.open({
+                title: this._tt('Sound going through'), folderLabel: 'SE', files, selected: current ? current.name : '',
+                levels: { volume: current ? current.volume ?? 90 : 90, pitch: current ? current.pitch ?? 100 : 100, pan: 0 }, loopDefault: false, zIndex: 21000,
+                onOk: result => customs(list => {
+                    const o = list[i]; if (!o) return false;
+                    if (result && result.name) o.sound = { name: result.name, volume: result.volume ?? 90, pitch: result.pitch ?? 100 }; else delete o.sound;
+                })
+            });
+        }));
+        panel.querySelectorAll('.rr-build-copen-play').forEach(el => el.addEventListener('click', () => { const o = customsOf()[Number(el.dataset.index)]; if (o && o.sound) this.previewSe(o.sound); }));
+        panel.querySelectorAll('.rr-build-copen-mute').forEach(el => el.addEventListener('click', () => customs(list => { const o = list[Number(el.dataset.index)]; if (!o || !o.sound) return false; delete o.sound; })));
+        panel.querySelectorAll('.rr-build-copen-portal').forEach(el => el.addEventListener('change', () => customs(list => { const o = list[Number(el.dataset.index)]; if (!o) return false; if (el.checked) delete o.plain; else o.plain = true; })));
+        // An end placed on a map in the map picker: this end on this map, the other on any map (its map chosen there too).
+        panel.querySelectorAll('.rr-build-copen-pick').forEach(el => el.addEventListener('click', () => {
+            const i = Number(el.dataset.index), there = el.dataset.end === 'there', o = customsOf()[i];
+            if (!o) return;
+            const here = this.currentMap(), end = there ? (o.to || null) : o;
+            const mapId = there ? (end && end.map > 0 ? end.map : (here?.id || 0)) : (here?.id || 0);
+            const controller = window.reactor?.projectController, tt = text => this._tt(text);
+            if (!controller || typeof TransferPlayerEditor === 'undefined' || !(mapId > 0)) return;
+            new TransferPlayerEditor(controller.databaseManager || window.reactor?.databaseManager, controller).showMapPicker({
+                mapId, x: end ? end.x : 0, y: end ? end.y : 0, thisMapOnly: !there,
+                title: tt(there ? 'Where the opening comes out' : 'Where the opening is on this map'),
+                onConfirm: picked => customs(list => {
+                    const now = list[i];
+                    if (!now || !Number.isInteger(picked?.x) || !Number.isInteger(picked?.y)) return false;
+                    const target = there ? (now.to = Object.assign({ side: 'north' }, now.to, { map: Number(picked.mapId) > 0 ? Number(picked.mapId) : mapId })) : now;
+                    target.x = picked.x; target.y = picked.y;
+                    // Picked on an edge of its map: the wall of that edge (a corner keeps a wall it is already on).
+                    const size = there ? this.mapSize(target.map) : here;
+                    const wall = BuildHotbar.edgeWall(target.x, target.y, size, target.side);
+                    if (wall) target.side = wall;
+                })
+            });
+        }));
         panel.querySelectorAll('.rr-build-copen-color').forEach(el => el.addEventListener('change', () => customs(list => { const o = list[Number(el.dataset.index)]; if (!o) return false; o.color = el.value; })));
         // The map past a side: picking one is a step; its shift gathers like the numbers.
         const neighborOf = side => edges.read(this.currentMap()).neighbors[side];
@@ -2679,7 +2759,7 @@ class BuildHotbar {
         // A rock taken up or put down turns the bar to Terrain or back.
         if (wasActive !== active || this.root.querySelector('.rr-build-group[aria-checked="true"]')?.dataset.group !== this.group()) { this.render(); return; }
         const manager = this.manager();
-        const level = this.root.querySelector('.rr-build-level');
+        const level = this.root.querySelector('.rr-build-level-now');
         if (level) level.textContent = String(manager.level);
         // A selection change or a live drag redraws the panel, without stealing a field being typed in.
         if (document.activeElement && this.panel.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;

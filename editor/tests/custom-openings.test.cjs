@@ -243,3 +243,73 @@ test('the Database\'s Opening Gun section reads and writes a record\'s gun; the 
     assert.ok(pickup.pages[0].list.some(c => c.code === 128 && c.parameters[0] === gun.id), 'it gives the gun');
     assert.ok(pickup.pages[0].list.some(c => c.code === 319 && c.parameters[2] === gun.id), 'and equips it');
 });
+
+// Owner, 2026-12-14: the portal look optional, round, square or triangular openings, and each end placed in the map picker.
+test('an opening keeps its shape and a plain look, and its way back wears the same; a pick on an edge takes that wall', () => {
+    const list = O.normalize([
+        { id: 's', x: 1, y: 1, side: 'north', shape: 'square', plain: true, to: { map: 1, x: 5, y: 5, side: 'south' } },
+        { id: 't', x: 2, y: 2, side: 'floor', shape: 'triangle' },
+        { id: 'r', x: 3, y: 3, side: 'east', shape: 'round', plain: 'yes' },
+        { id: 'x', x: 4, y: 4, side: 'east', shape: 'hexagon' }
+    ]);
+    assert.deepEqual(list.map(o => [o.shape, o.plain]), [['square', true], ['triangle', undefined], [undefined, undefined], [undefined, undefined]], 'round is left unsaid; only true is plain');
+    const back = O.withBacks(list, 1).find(o => o.back);
+    assert.deepEqual([back.shape, back.plain], ['square', true]);
+    assert.deepEqual(O.SHAPES.map(O.shapeIndex), [0, 1, 2]);
+    // The surface: the shape picked in its shader, and a plain one has no sparks.
+    const src = fs.readFileSync(path.join(root, 'runtime/reactor_3d_surround.js'), 'utf8');
+    assert.match(src, /O\.material\(color, !!end\.to, end\.shape, end\.plain\)/);
+    assert.match(src, /if \(end\.to && !end\.plain\) mesh\.add\(O\.sparks\(color, at\.w, at\.h, end\.shape\)\)/);
+    // The other end written into the other map on saving wears them too.
+    assert.match(fs.readFileSync(path.join(root, 'editor/src/utils/MapEdges.js'), 'utf8'), /\['color', 'animation', 'name', 'shape', 'plain', 'sound'\]/);
+    // The panel: Shape, Show the portal, and a map picker for each end.
+    const hotbar = fs.readFileSync(path.join(root, 'editor/src/BuildHotbar.js'), 'utf8');
+    for (const name of ['rr-build-copen-shape', 'rr-build-copen-portal', 'rr-build-copen-pick']) assert.ok(hotbar.includes(name), name);
+    global.window = global.window || {};
+    const BuildHotbar = require(path.join(root, 'editor/src/BuildHotbar.js'));
+    const size = { width: 10, height: 8 };
+    assert.equal(BuildHotbar.edgeWall(4, 0, size, 'south'), 'north');
+    assert.equal(BuildHotbar.edgeWall(9, 3, size, 'north'), 'east');
+    assert.equal(BuildHotbar.edgeWall(0, 7, size, 'south'), 'south', 'a corner keeps a wall it is on');
+    assert.equal(BuildHotbar.edgeWall(0, 7, size, 'north'), 'south');
+    assert.equal(BuildHotbar.edgeWall(4, 4, size, 'north'), null, 'not on an edge');
+    assert.equal(BuildHotbar.edgeWall(0, 0, size, 'floor'), null, 'a floor stays a floor');
+});
+
+test('the view through each opening is drawn from where its own far end stands, not the first one worked out', () => {
+    const vm = require('node:vm');
+    const ctx = { console, module: { exports: {} }, require, process, setTimeout, performance: { now: () => 0 } };
+    ctx.globalThis = ctx; ctx.self = ctx;
+    vm.createContext(ctx);
+    vm.runInContext(fs.readFileSync(path.join(root, 'runtime', 'libs', 'three.js'), 'utf8'), ctx);
+    const was = global.THREE;
+    global.THREE = ctx.THREE || ctx.module.exports;
+    try {
+        const at = pose => Array.from(new global.THREE.Vector3().setFromMatrixPosition(O.poseMatrix(pose, new global.THREE.Matrix4())).toArray(), n => +n.toFixed(4));
+        // The Demo's pair: Map002's west wall, then Map001's north wall (the way back, after going through).
+        assert.deepEqual(at({ x: 0.03, y: 2.5, z: 8.5, rx: 0, ry: Math.PI / 2 }), [0.03, 2.5, 8.5]);
+        assert.deepEqual(at({ x: 46.5, y: 2.5, z: 0.03, rx: 0, ry: 0 }), [46.5, 2.5, 0.03]);
+    } finally { global.THREE = was; }
+});
+
+test('a custom opening plays its own sound going through, and never the opening gun\'s; the editor sees through it', () => {
+    const [one] = O.normalize([{ x: 1, y: 0, side: 'north', sound: { name: 'Door1', volume: 300, pitch: 20 }, to: { map: 2, x: 0, y: 7, side: 'west' } }]);
+    assert.deepEqual(plain(one.sound), { name: 'Door1', volume: 100, pitch: 50 });
+    assert.equal(O.normalize([{ x: 1, y: 0, side: 'north', sound: { name: '' } }])[0].sound, undefined, 'no file: no sound');
+    const back = O.withBacks(O.normalize([{ x: 1, y: 0, side: 'north', sound: { name: 'Door1' }, to: { map: 7, x: 4, y: 4, side: 'south' } }]), 7).find(end => end.back);
+    assert.equal(back.sound.name, 'Door1', 'the way back sounds the same');
+    assert.equal(O.exit(one, { x: 1, y: 0, d: 8 }, null).sound.name, 'Door1');
+    const game = fs.readFileSync(path.join(root, 'runtime/reactor_objects_map.js'), 'utf8');
+    assert.match(game, /const spec = end\.gun \? this\.openingGunSpec\(\) : null;/, 'the gun\'s sound and animation only through its own ends');
+    assert.match(fs.readFileSync(path.join(root, 'editor/src/utils/MapEdges.js'), 'utf8'), /'plain', 'sound'\]/);
+    const panel = fs.readFileSync(path.join(root, 'editor/src/BuildHotbar.js'), 'utf8');
+    for (const name of ['rr-build-copen-sound', 'rr-build-copen-play', 'rr-build-copen-mute']) assert.ok(panel.includes(name), name);
+    assert.match(fs.readFileSync(path.join(root, 'editor/index.html'), 'utf8'), /src\/utils\/MapOpeningView\.js/);
+    const view = require(path.join(root, 'editor/src/utils/MapOpeningView.js'));
+    // (Its `root` is the window where there is one: an earlier test made one.)
+    const host = global.window || global, was = host.Reactor3D;
+    host.Reactor3D = R;
+    try {
+        assert.deepEqual(view.targets({ id: 1, reactor3d: { surround: { openings: [{ x: 1, y: 0, side: 'north', to: { map: 2, x: 0, y: 7, side: 'west' } }, { x: 3, y: 0, side: 'north', to: { map: 1, x: 9, y: 9, side: 'south' } }] } } }), [2], 'another map, not this one');
+    } finally { host.Reactor3D = was; }
+});

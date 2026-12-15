@@ -284,15 +284,20 @@ A custom opening is a doorway in a wall, a floor or a ceiling that leads to a pl
 
 1. Put the cursor on a tile and click **Add custom opening**.
 2. In the new card, pick its **Side**: **North wall**, **East wall**, **South wall**, **West wall**, **Floor** or **Ceiling** of that tile.
-3. Under **Leads to**, pick the **Map** (**This map** or another), the tile (**Across**, **Down**) and the **Side** it comes out of there.
+3. Under **Leads to**, pick the **Map** (**This map** or another), the tile (**Across**, **Down**) and the **Side** it comes out of there. Or click **Pick on the map…** and click the tile in the map picker, which also lists the maps: no need to open the other map to find the spot. **Pick on this map…** does the same for this end. A tile picked on the edge of a map takes the wall on that edge.
 4. Save the map.
+
+The 3D map view shows the other side through the opening, as the game does: the other map as last saved.
 
 Each card also has:
 
 - **Bottom at (tiles)** (**Height** for a floor or ceiling): **Automatic** is the ground of the tile; a ceiling's is the room's height. Type a number to raise a wall opening off the floor.
 - **Width (tiles)** and **Tall (tiles)** (**Length** for a floor or ceiling). A wall opening is 3.5 tiles tall by default, room for a character.
+- **Shape**: **Round**, **Square** or **Triangle**.
 - **Glow**: the colour of the opening's surface and sparks.
+- **Show the portal**: on by default, the glowing swirl and sparks. Off, the opening is plain: it shows the other side through it and nothing else.
 - **Animation on arrival**: a Database animation played on whoever comes out.
+- **Sound going through**: a sound effect played as you go through. **None** plays nothing, even when the leader carries the opening gun (the gun's own sounds are for the openings it makes).
 - **Both ways**: on by default. Saving writes the other end into the other map, leading back here. An opening to another place on the same map leads back without a second card.
 
 What happens going through:

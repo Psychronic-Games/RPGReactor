@@ -3271,10 +3271,12 @@ Game_Player.prototype.enterOpening = function(end, body) {
     this._openingPending = null;
     if (typeof $gameTemp !== "undefined" && $gameTemp) $gameTemp.clearDestination();
     O.stats.crossed++;
-    // (The sound of going through, and the animation played on whoever comes out where the opening has none: the
-    // gun's, when the leader carries one that has them.)
-    const spec = this.openingGunSpec();
-    if (spec && spec.through && typeof ReactorPhysics !== "undefined" && ReactorPhysics.playSe) ReactorPhysics.playSe(spec.through);
+    // The sound of going through and the animation played on whoever comes out: the opening's own; through the gun's
+    // ends, the gun's where it says none. A custom opening is only ever what its settings say (owner, 2026-12-14: an
+    // animation and a sound played through one set to none, the gun's, carried by the leader).
+    const spec = end.gun ? this.openingGunSpec() : null;
+    const sound = exit.sound || (spec && spec.through) || null;
+    if (sound && typeof ReactorPhysics !== "undefined" && ReactorPhysics.playSe) ReactorPhysics.playSe(sound);
     if (!exit.animation && spec && spec.throughAnimation > 0) exit.animation = spec.throughAnimation;
     if (O.flare) O.flare(end.id);
     if (exit.map === here) { this.arriveByOpening(exit); return true; }

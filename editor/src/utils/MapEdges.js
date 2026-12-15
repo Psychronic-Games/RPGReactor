@@ -297,7 +297,7 @@
                 const back = { id: o.id, x: o.to.x, y: o.to.y };
                 if (Number.isFinite(o.to.z)) back.z = o.to.z;
                 back.side = o.to.side; back.w = o.w; back.h = o.h;
-                for (const key of ['color', 'animation', 'name']) if (o[key]) back[key] = o[key];
+                for (const key of ['color', 'animation', 'name', 'shape', 'plain', 'sound']) if (o[key]) back[key] = o[key];
                 back.to = { map: id, x: o.x, y: o.y };
                 if (Number.isFinite(o.z)) back.to.z = o.z;
                 back.to.side = o.side;

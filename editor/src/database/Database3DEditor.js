@@ -384,6 +384,9 @@ class Database3DEditor {
         this.rawVariants = [];
         this._variant = '';
         this.variantsPanel = typeof ModelVariantsPanel !== 'undefined' ? new ModelVariantsPanel(this) : null;
+        // The Door card (the Animate chooser's Door): its settings are model.json › door.
+        this.doorPanel = typeof ModelDoorPanel !== 'undefined' ? new ModelDoorPanel(this) : null;
+        this.rawDoor = null;
         this._cardMode = 'part';
         this._modelTab = 'transform';
         this._fxTab = 'offset';
@@ -494,7 +497,7 @@ class Database3DEditor {
                         <div class="r3d-rig-bar" style="display:none;"></div>
                         <div class="r3d-sim-bar r3d-preview-states" role="group"></div>
                         <div class="r3d-marquee" style="position:absolute;display:none;border:1px dashed var(--color-accent);background:color-mix(in srgb, var(--color-accent) 15%, transparent);pointer-events:none;"></div>
-                        <svg class="r3d-lasso" style="position:absolute;inset:0;width:100%;height:100%;display:none;pointer-events:none;overflow:visible;"><polygon class="r3d-lasso-shape"/><polyline class="r3d-lasso-rubber"/></svg>
+                        <svg class="r3d-lasso" style="position:absolute;inset:0;width:100%;height:100%;display:none;pointer-events:none;overflow:visible;"><polyline class="r3d-lasso-shape"/><polyline class="r3d-lasso-rubber"/><circle class="r3d-lasso-start" r="4"/><circle class="r3d-lasso-snap" r="3.5"/></svg>
                         <div class="r3d-card" style="position:absolute;right:10px;top:10px;width:280px;max-width:calc(100% - 56px);box-sizing:border-box;display:none;background:var(--color-bg-panel);border:1px solid var(--color-border);border-radius:6px;padding:10px 12px;box-shadow:0 4px 18px rgba(0,0,0,0.35);"></div>
                         <div class="r3d-stats-card" style="position:absolute;left:8px;bottom:8px;width:272px;max-width:calc(100% - 16px);max-height:55%;display:flex;flex-direction:column;border:1px solid var(--color-border);border-radius:6px;box-shadow:0 4px 18px rgba(0,0,0,0.35);overflow:hidden;">
                             <div class="sidebar-header r3d-sec-header" data-sec="stats" style="display:flex;align-items:center;gap:6px;cursor:pointer;padding:5px 10px 5px 7px;font-size:11px;">
@@ -665,6 +668,14 @@ class Database3DEditor {
                 consume();
                 return;
             }
+            // The polygon's last corner taken back; none left drops it.
+            if (this._lassoOpen && event.key === 'Backspace') {
+                this._lassoOpen.points.pop();
+                if (this._lassoOpen.points.length) this._drawLasso(this._lassoOpen.points, this._lassoPointer || null);
+                else this._dropLasso();
+                consume();
+                return;
+            }
             if (event.key === 'Escape') {
                 this.cancelSelectMode();
                 this.setTool('orbit');
@@ -692,6 +703,11 @@ class Database3DEditor {
                 consume();
                 return;
             }
+        }
+        if (event.key === 'Escape' && this._cardMode === 'door' && this.doorPanel) {
+            this.doorPanel.close();
+            consume();
+            return;
         }
         if (event.key === 'Escape' && (this._cardMode === 'effect' || this._cardMode === 'look') && !(this.motionEditor && this.motionEditor.active)) {
             if (this._tool === 'fxanchor') this.setTool('orbit');
@@ -2191,6 +2207,8 @@ class Database3DEditor {
         this.rawVariants = (Array.isArray(parsed.variants) ? parsed.variants : []).filter(v => v && typeof v === 'object' && typeof v.name === 'string' && v.name.trim());
         this._variant = '';
         if (this._cardMode === 'look') this._cardMode = 'part';
+        this.rawDoor = parsed.door && typeof parsed.door === 'object' && !Array.isArray(parsed.door) ? parsed.door : null;
+        if (this._cardMode === 'door') this._cardMode = 'part';
         // A media surface a variant left off the first way is now the effect's own list: the next save of the variants writes both.
         this._wornMigrated = typeof ModelVariantsPanel !== 'undefined' && ModelVariantsPanel.migrateOff(this.rawEffects, this.rawVariants);
         this.variantsPanel?.render();
@@ -2239,7 +2257,7 @@ class Database3DEditor {
      * preserving any keys other tools may have put there. Pure, so the
      * write path is testable without a project on disk.
      */
-    static mergeSidecar(previousText, animations, parts, pivots, effects, transform, collision, surface) {
+    static mergeSidecar(previousText, animations, parts, pivots, effects, transform, collision, surface, door) {
         let json = {};
         if (previousText) {
             const parsed = JSON.parse(previousText);
@@ -2276,6 +2294,11 @@ class Database3DEditor {
         else delete json.parts;
         if (pivots && Object.keys(pivots).length) json.pivots = pivots;
         else delete json.pivots;
+        // The Door card's settings (ModelDoorPanel): kept while there is a door, gone with it; undefined leaves them.
+        if (door !== undefined) {
+            if (door && typeof door === 'object') json.door = door;
+            else delete json.door;
+        }
         return (typeof RRJson !== 'undefined' && RRJson.stringify ? RRJson.stringify(json) : JSON.stringify(json, null, 2)) + '\n';
     }
 
@@ -2285,7 +2308,7 @@ class Database3DEditor {
         try {
             const previous = this._readSidecarForUpdate(fs);
             this._writeFileAtomic(fs, this.rulesPath(),
-                Database3DEditor.mergeSidecar(previous, this.rawAnimations, this.customParts, this.customPivots, this.rawEffects, this.rawTransform, this.rawCollision, this.rawSurface));
+                Database3DEditor.mergeSidecar(previous, this.rawAnimations, this.customParts, this.customPivots, this.rawEffects, this.rawTransform, this.rawCollision, this.rawSurface, this.rawDoor));
         } catch (error) {
             this._reportModelSaveError(error);
             throw error;
@@ -2721,6 +2744,7 @@ class Database3DEditor {
                     for (const axis of ['x', 'y', 'z']) this._view.pan[axis] += (this._viewGoal.pan[axis] - this._view.pan[axis]) * k;
                 }
                 Reactor3D.aimCamera(this._camera, this._orbitCenter(this._view.pan), this._view);
+                this.doorPanel?.frame();
                 this._updateRigHover();
                 this._updateRigOverlay();
                 this._previewDirty = false;
@@ -3225,6 +3249,8 @@ class Database3DEditor {
     applySelection() {
         const part = this._selectedPartDef();
         if (!part) return;
+        const doorPick = this._doorPick;
+        this._doorPick = false;
         // A part just made asks for its name: its row opens for typing once its triangles are in.
         const named = this._freshPart === part.name;
         this._freshPart = null;
@@ -3252,7 +3278,9 @@ class Database3DEditor {
         this._healAllAnchorBindings();
         this.setTool('orbit');
         this.renderSelectBar();
-        this.renderPartList();        // Flow straight into posing what was just carved.
+        this.renderPartList();        // A door's leaf picked by hand: the Door card keeps the pick from now on, and is back.
+        if (this.doorPanel && this.doorPanel.leafPicked(part.name, doorPick)) return;
+        // Flow straight into posing what was just carved.
         this.selectPartByName(part.name);
     }
 
@@ -3272,6 +3300,11 @@ class Database3DEditor {
         }
         this._rebuildInstance();
         this.renderSelectBar();
+        // A leaf's pick left from the Door card goes back to the card as it was.
+        if (this._doorPick) {
+            this._doorPick = false;
+            if (this._cardMode === 'door') { this.setTool('orbit'); this.renderEditCard(); }
+        }
     }
 
     renderSelectBar() {
@@ -3285,11 +3318,13 @@ class Database3DEditor {
         let count = 0;
         for (const set of this._selection.values()) count += set.size;
         const shape = this._selectShape || 'box';
-        const how = shape === 'lasso' ? this._t('drag round, or click points and click the first again; Alt removes')
+        const how = shape === 'lasso' ? this._t('drag round what to take, then let go; Alt removes')
+            : shape === 'polygon' ? this._t('click each corner, then the first again; Shift: no snapping; Alt removes')
             : shape === 'circle' ? this._t('drag from the middle outward; Alt removes') : this._t('drag adds, Alt-drag removes');
         bar.innerHTML = `<span class="r3d-select-shapes" role="group">${[['box', this._t('Box'), '<rect x="2.5" y="3.5" width="11" height="9" stroke-dasharray="2.2 1.8"/>'],
             ['circle', this._t('Circle'), '<circle cx="8" cy="8" r="5.5" stroke-dasharray="2.2 1.8"/>'],
-            ['lasso', this._t('Lasso'), '<path d="M3 9c-1-4 3-6.5 7-5.5s4.5 4.5 1 6.5-6 1-7.5-.5M4.5 9.5l-1 4" stroke-dasharray="2.2 1.8"/>']].map(([id, label, icon]) =>
+            ['lasso', this._t('Lasso'), '<path d="M3 9c-1-4 3-6.5 7-5.5s4.5 4.5 1 6.5-6 1-7.5-.5M4.5 9.5l-1 4" stroke-dasharray="2.2 1.8"/>'],
+            ['polygon', this._t('Polygon lasso'), '<path d="M3 12.5L4.5 3.5l8.5 2.5-2 7z" stroke-dasharray="2.2 1.8"/><circle cx="3" cy="12.5" r="1.1" fill="currentColor" stroke="none"/><circle cx="4.5" cy="3.5" r="1.1" fill="currentColor" stroke="none"/><circle cx="13" cy="6" r="1.1" fill="currentColor" stroke="none"/>']].map(([id, label, icon]) =>
             `<button type="button" class="r3d-select-shape${id === shape ? ' is-on' : ''}" data-shape="${id}" title="${label}" aria-label="${label}" aria-pressed="${id === shape}"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${icon}</svg></button>`).join('')}</span>
             <span class="r3d-select-hint">${count} ${this._t('triangles')} — ${how}</span>`;
         bar.querySelectorAll('.r3d-select-shape').forEach(button => button.addEventListener('click', () => {
@@ -3738,6 +3773,7 @@ class Database3DEditor {
         if (name === null || name === undefined) return;
         if (this._cardMode === 'effect') this._leaveEffectMode();
         else if (this._cardMode === 'look') this.variantsPanel.closeCard();
+        else if (this._cardMode === 'door') this._cardMode = 'part';
         this.selectedPartName = name;
         const custom = this.customParts.findIndex(part => part.name === name);
         if (custom >= 0 && this.selectedPart !== custom) {
@@ -3793,7 +3829,7 @@ class Database3DEditor {
     deselectPart() {
         if (this._cardMode === 'effect') this._leaveEffectMode();
         else if (this._cardMode === 'look') this.variantsPanel.closeCard();
-        if (this._cardMode === 'choose') this._cardMode = 'part';
+        if (this._cardMode === 'choose' || this._cardMode === 'door') this._cardMode = 'part';
         this.selectedPartName = null;
         this._editingRule = -1;
         this.selectedRule = -1;
@@ -4291,6 +4327,14 @@ class Database3DEditor {
             card.style.width = '300px';
             card.style.padding = '0';
             this.variantsPanel.renderCard(card);
+            return;
+        }
+        // The Door card stands before any part is made: it makes them.
+        if (this._cardMode === 'door' && this.doorPanel && !this._selectMode) {
+            card.style.display = 'block';
+            card.style.width = '300px';
+            card.style.padding = '0';
+            this.doorPanel.renderCard(card);
             return;
         }
         if (this._selectMode || !hasParts) {
@@ -5833,7 +5877,7 @@ class Database3DEditor {
         try {
             const previous = this._readSidecarForUpdate(fs);
             this._writeFileAtomic(fs, this.rulesPath(),
-                Database3DEditor.mergeSidecar(previous, this.rawAnimations, this.customParts, this.customPivots, this.rawEffects, this.rawTransform, this.rawCollision, this.rawSurface));
+                Database3DEditor.mergeSidecar(previous, this.rawAnimations, this.customParts, this.customPivots, this.rawEffects, this.rawTransform, this.rawCollision, this.rawSurface, this.rawDoor));
         } catch (error) {
             this._reportModelSaveError(error);
             return;
@@ -8040,7 +8084,9 @@ class Database3DEditor {
         canvas.addEventListener('pointermove', event => {
             if (!this._lassoOpen || mode) return;
             const rect = canvas.getBoundingClientRect();
-            this._drawLasso(this._lassoOpen.points, [event.clientX - rect.left, event.clientY - rect.top]);
+            const at = this._polygonPoint(event.clientX - rect.left, event.clientY - rect.top, event.shiftKey);
+            this._lassoPointer = at;
+            this._drawLasso(this._lassoOpen.points, at);
         });
         let mode = null;
         let lastX = 0;
@@ -8172,6 +8218,11 @@ class Database3DEditor {
                     return;
                 }
             }
+            // The Door card's area: its edges and middle line drag on the model.
+            if (this.doorPanel && this.doorPanel.press(event)) {
+                event.preventDefault();
+                return;
+            }
             this._dragging = true;
             this._lastInputAt = performance.now();
             if (event.button === 1 || (orbit && event.shiftKey)) {
@@ -8188,9 +8239,11 @@ class Database3DEditor {
                 startY = event.clientY - rect.top;
                 const shape = this._selectShape || 'box';
                 if (shape === 'lasso') {
-                    // A drag draws the outline freehand; clicks add its corners one at a time (this._lassoOpen).
-                    lassoStroke = this._lassoOpen ? this._lassoOpen.points : [[startX, startY]];
-                    if (!this._lassoOpen) removing = event.altKey; else removing = this._lassoOpen.removing;
+                    // A drag draws the outline freehand, closed when the button comes up.
+                    lassoStroke = [[startX, startY]];
+                } else if (shape === 'polygon') {
+                    // Corners are added as the button comes up (this._lassoOpen), one a click.
+                    if (this._lassoOpen) removing = this._lassoOpen.removing;
                 } else {
                     marquee.style.display = 'block';
                     marquee.style.borderRadius = shape === 'circle' ? '50%' : '0';
@@ -8207,6 +8260,7 @@ class Database3DEditor {
         canvas.addEventListener('pointermove', event => {
             this._pointer = { x: event.clientX, y: event.clientY };
             this._pointerMovedAt = performance.now();
+            if (!mode && this._cardMode === 'door' && this.doorPanel && !this.doorPanel.hover(event, canvas)) canvas.style.cursor = this._tool === 'orbit' ? 'grab' : 'crosshair';
             // A motion's handle lights under the pointer too.
             if (this._motionGizmo && this._motionGizmo.turn.visible && !mode) {
                 const hold = this._pickMotionGizmo(event.clientX, event.clientY);
@@ -8240,7 +8294,9 @@ class Database3DEditor {
                 const x = event.clientX - rect.left;
                 const y = event.clientY - rect.top;
                 const shape = this._selectShape || 'box';
-                if (shape === 'lasso') {
+                if (shape === 'polygon') {
+                    // (The corner goes in where the button comes up.)
+                } else if (shape === 'lasso') {
                     const last = lassoStroke[lassoStroke.length - 1];
                     if (!last || Math.hypot(x - last[0], y - last[1]) >= 3) lassoStroke.push([x, y]);
                     this._drawLasso(lassoStroke);
@@ -8286,27 +8342,26 @@ class Database3DEditor {
                 const endY = event.clientY - rect.top;
                 const shape = this._selectShape || 'box';
                 if (shape === 'lasso') {
+                    // Drawn freehand: only its line shows while it is drawn (owner, 2026-12-14: a line joining its ends
+                    // all the way felt awkward), and it closes as the button comes up. A stroke that went nowhere takes nothing.
                     const points = lassoStroke || [];
                     lassoStroke = null;
-                    // A stroke that went somewhere was drawn, even if it ends where it began (a loop drawn round).
+                    this._drawLasso(null);
                     const drawn = points.some(p => Math.hypot(p[0] - startX, p[1] - startY) >= 6);
-                    if (drawn && !this._lassoOpen) {
-                        // Drawn freehand: closed as the button comes up.
-                        this._drawLasso(null);
-                        if (points.length >= 3) this._selectInOutline(points, removing);
-                    } else {
-                        // Clicked: the first corner, then a corner a click, until one lands on the first corner (or on
-                        // the last again: a double-click), which closes it.
-                        const created = !this._lassoOpen;
-                        const open = this._lassoOpen || (this._lassoOpen = { points, removing });
-                        const first = open.points[0], last = open.points[open.points.length - 1];
-                        const closes = !created && open.points.length >= 3
-                            && (Math.hypot(endX - first[0], endY - first[1]) <= 8 || (!drawn && Math.hypot(endX - last[0], endY - last[1]) <= 4));
-                        if (closes) this._closeLasso();
-                        else {
-                            if (!created && Math.hypot(endX - last[0], endY - last[1]) > 4) open.points.push([endX, endY]);
-                            this._drawLasso(open.points, [endX, endY]);
-                        }
+                    if (drawn && points.length >= 3) this._selectInOutline(points, removing);
+                } else if (shape === 'polygon') {
+                    // A corner a click, snapped to the model's nearest corner (Shift: where it is); a click on the first
+                    // corner, or on the last again (a double-click), closes it.
+                    const at = this._polygonPoint(endX, endY, event.shiftKey);
+                    const open = this._lassoOpen || (this._lassoOpen = { points: [], removing: event.altKey });
+                    const first = open.points[0], last = open.points[open.points.length - 1];
+                    const closes = open.points.length >= 3
+                        && (Math.hypot(endX - first[0], endY - first[1]) <= 8 || Math.hypot(at[0] - last[0], at[1] - last[1]) <= 3);
+                    if (closes) this._closeLasso();
+                    else {
+                        if (!last || Math.hypot(at[0] - last[0], at[1] - last[1]) > 3) open.points.push(at);
+                        this._lassoPointer = at;
+                        this._drawLasso(open.points, at);
                     }
                 } else if (shape === 'circle') {
                     const r = Math.hypot(endX - startX, endY - startY);
@@ -8451,7 +8506,7 @@ class Database3DEditor {
         // mesh a dismissal, and the video surface's placement panel seemed
         // to simply vanish. Parts are still reached through their list and
         // the card's chooser; the anchor tool keeps the canvas. A look's card stays up the same way.
-        if (this._cardMode === 'effect' || this._cardMode === 'look') return;
+        if (this._cardMode === 'effect' || this._cardMode === 'look' || this._cardMode === 'door') return;
         const found = this._partUnderPointer(event.clientX, event.clientY);
         // With a motion open, a click on the model picks that part's track.
         if (this.motionEditor && this.motionEditor.active) {
@@ -8539,9 +8594,84 @@ class Database3DEditor {
         if (!svg) return;
         svg.style.display = points && points.length ? 'block' : 'none';
         const shape = svg.querySelector('.r3d-lasso-shape'), rubber = svg.querySelector('.r3d-lasso-rubber');
+        // The line as drawn so far, never joined back to its start until it closes.
         shape.setAttribute('points', (points || []).map(p => p.join(',')).join(' '));
         const last = points && points[points.length - 1];
         rubber.setAttribute('points', last && pointer ? `${last.join(',')} ${pointer.join(',')}` : '');
+        // A polygon's first corner, lit when the pointer is close enough for a click there to close it; the dot
+        // where a corner would snap to the model.
+        const start = svg.querySelector('.r3d-lasso-start'), snap = svg.querySelector('.r3d-lasso-snap');
+        const polygon = !!(this._lassoOpen && points === this._lassoOpen.points && points.length);
+        if (start) {
+            start.style.display = polygon ? '' : 'none';
+            if (polygon) {
+                start.setAttribute('cx', points[0][0]); start.setAttribute('cy', points[0][1]);
+                // Judged from where the pointer is, not the corner it would snap to (as the click that closes is).
+                const at = pointer && (pointer.raw || pointer);
+                const near = !!at && points.length >= 3 && Math.hypot(at[0] - points[0][0], at[1] - points[0][1]) <= 8;
+                start.classList.toggle('is-near', near);
+            }
+        }
+        if (snap) {
+            const snapped = polygon && pointer && pointer.snapped;
+            snap.style.display = snapped ? '' : 'none';
+            if (snapped) { snap.setAttribute('cx', pointer[0]); snap.setAttribute('cy', pointer[1]); }
+        }
+    }
+
+    /**
+     * Where a polygon corner goes for a click at (x, y) on the canvas: the nearest corner of the model within 8 pixels
+     * on screen (the array marked `snapped`), or the point itself with Shift held, nothing near, or a model too large
+     * to search. The model's corners are put on screen once per view and kept in 16-pixel cells.
+     */
+    _polygonPoint(x, y, free) {
+        const point = [x, y];
+        if (free || !this._object || !this._camera || typeof THREE === 'undefined') return point;
+        const canvas = this._detail && this._detail.querySelector('.r3d-db-canvas');
+        if (!canvas) return point;
+        const rect = canvas.getBoundingClientRect();
+        this._camera.updateMatrixWorld(true);
+        const key = this._camera.matrixWorld.elements.concat(this._camera.projectionMatrix.elements).map(n => n.toFixed(5)).join(',') + '|' + rect.width + 'x' + rect.height + '|' + this._object.uuid;
+        if (!this._snapCells || this._snapCells.key !== key) {
+            const cells = new Map();
+            let total = 0;
+            const meshes = Reactor3D.carveTargetMeshes(this._object);
+            for (const mesh of meshes) total += (mesh.geometry.getAttribute('position') || { count: 0 }).count;
+            if (total <= 300000) {
+                this._object.updateMatrixWorld(true);
+                const v = new THREE.Vector3();
+                for (const mesh of meshes) {
+                    const position = mesh.geometry.getAttribute('position');
+                    if (!position) continue;
+                    for (let i = 0; i < position.count; i++) {
+                        v.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld).project(this._camera);
+                        if (v.z > 1 || v.z < -1) continue;
+                        const sx = (v.x + 1) / 2 * rect.width, sy = (1 - v.y) / 2 * rect.height;
+                        const cell = Math.floor(sx / 16) + ',' + Math.floor(sy / 16);
+                        let list = cells.get(cell);
+                        if (!list) cells.set(cell, list = []);
+                        list.push(sx, sy);
+                    }
+                }
+            }
+            this._snapCells = { key, cells };
+        }
+        let best = null, near = 8;
+        const cx = Math.floor(x / 16), cy = Math.floor(y / 16);
+        for (let i = cx - 1; i <= cx + 1; i++) {
+            for (let j = cy - 1; j <= cy + 1; j++) {
+                const list = this._snapCells.cells.get(i + ',' + j);
+                if (!list) continue;
+                for (let k = 0; k < list.length; k += 2) {
+                    const d = Math.hypot(list[k] - x, list[k + 1] - y);
+                    if (d < near) { near = d; best = [list[k], list[k + 1]]; }
+                }
+            }
+        }
+        if (!best) return point;
+        best.snapped = true;
+        best.raw = point;
+        return best;
     }
 
     /** The outline clicked point by point so far is closed and selects what it holds (Enter, or a click on its first point). */
@@ -11781,7 +11911,10 @@ class Database3DEditor {
             { id: 'bob', label: this._t('Bob'), about: this._t('Rises and falls, like something floating.'),
                 picture: svg('<rect x="17" y="9" width="14" height="10" rx="2"/><path d="M24 2v4M21 4l3-3 3 3M24 26v4M21 28l3 3 3-3"/><path d="M8 24c3-2 5-2 8 0s5 2 8 0 5-2 8 0 5 2 8 0"/>') },
             { id: 'poses', label: this._t('Poses'), about: this._t('Bend parts into poses, one after another.'),
-                picture: svg('<rect x="3" y="6" width="12" height="20" rx="1.5"/><rect x="18" y="6" width="12" height="20" rx="1.5"/><rect x="33" y="6" width="12" height="20" rx="1.5"/><path d="M9 12v7l-2 4M24 12l3 6-2 5M39 12l-3 6 3 5"/>') }
+                picture: svg('<rect x="3" y="6" width="12" height="20" rx="1.5"/><rect x="18" y="6" width="12" height="20" rx="1.5"/><rect x="33" y="6" width="12" height="20" rx="1.5"/><path d="M9 12v7l-2 4M24 12l3 6-2 5M39 12l-3 6 3 5"/>') },
+            // The whole model made a door in one go (ModelDoorPanel): it carves the part that opens itself.
+            ...(typeof ModelDoorPanel !== 'undefined' ? [{ id: 'door', label: this._t('Door'), about: this._t('Slides or swings open, and closes again.'), wide: true,
+                picture: svg('<rect x="14" y="3" width="20" height="27" rx="1"/><path d="M24 3v27"/><path d="M20 16h-9M13 14l-2 2 2 2M28 16h9M35 14l2 2-2 2"/>') }] : [])
         ];
     }
 
@@ -11800,7 +11933,7 @@ class Database3DEditor {
                 <span class="r3d-choose-title" data-rr-i18n-skip="1">${escape(this._t('Animate {part}', { part: this._partLabel(part) }))}</span>
                 <button type="button" class="r3d-card-close" title="${escape(this._t('Close'))}">×</button></div>
             <div class="r3d-choose-note">${escape(part ? this._t('What should it do?') : this._t('Click a part of the model to animate it alone, or choose for the whole model.'))}</div>
-            <div class="r3d-choose-grid">${this._animateChoices().map(choice => `<button type="button" class="r3d-choose-tile" data-kind="${choice.id}">
+            <div class="r3d-choose-grid">${this._animateChoices().map(choice => `<button type="button" class="r3d-choose-tile${choice.wide ? ' is-wide' : ''}" data-kind="${choice.id}">
                 <span class="r3d-choose-picture">${choice.picture}</span><span class="r3d-choose-name">${escape(choice.label)}</span><span class="r3d-choose-about">${escape(choice.about)}</span></button>`).join('')}</div>
             ${mine.length ? `<div class="r3d-choose-own"><span class="r3d-choose-own-label">${escape(this._t('Its animations'))}</span>${mine.map(entry =>
                 `<button type="button" class="r3d-fchip r3d-choose-open" data-index="${entry.index}" data-rr-i18n-skip="1">${rrEscapeHtml(entry.raw.name || '?')}</button>`).join('')}</div>` : ''}
@@ -11821,6 +11954,10 @@ class Database3DEditor {
      */
     startAnimation(kind, part) {
         const name = part || '';
+        if (kind === 'door') {
+            if (this.doorPanel) this.doorPanel.open();
+            return;
+        }
         if (kind === 'poses') {
             if (!this.motionEditor) return;
             this.deselectPart();

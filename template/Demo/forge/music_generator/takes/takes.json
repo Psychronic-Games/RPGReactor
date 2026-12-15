@@ -1,0 +1,110 @@
+[
+  {
+    "id": "take-mxp51ksx9dv",
+    "file": "take-mxp51ksx9dv.flac",
+    "model": "sa3m",
+    "prompt": "dark synthwave, space battle theme, driving analog bass, sweeping melody, epic synths, double-kick drums",
+    "seed": 17820009,
+    "ms": 10807,
+    "backend": "vulkan"
+  },
+  {
+    "id": "take-mxp503jr7hk",
+    "file": "take-mxp503jr7hk.flac",
+    "model": "sa3m",
+    "prompt": "dark synthwave, sci-fi heavy metal, space battle theme, driving analog bass, sweeping melody, epic synths, double-kick drums",
+    "seed": 383458050,
+    "ms": 10853,
+    "backend": "vulkan"
+  },
+  {
+    "id": "take-mxp4yv31ce8",
+    "file": "take-mxp4yv31ce8.flac",
+    "model": "sa3m",
+    "prompt": "dark synthwave, heavy metal, sci-fi, space battle theme, driving analog bass, sweeping melody, epic synths, double-kick drums",
+    "seed": 683303272,
+    "ms": 10819,
+    "backend": "vulkan"
+  },
+  {
+    "id": "take-mxp4xfserbm",
+    "file": "take-mxp4xfserbm.flac",
+    "model": "sa3m",
+    "prompt": "dark synthwave, heavy metal, sci-fi, space battle theme, driving analog bass, arpeggiated synths, double-kick drums",
+    "seed": 684640674,
+    "ms": 11170,
+    "backend": "vulkan"
+  },
+  {
+    "id": "take-mxp4vwelzr3",
+    "file": "take-mxp4vwelzr3.flac",
+    "model": "sa3m",
+    "prompt": "dark synthwave, heavy metal, sci-fi, space battle theme, driving analog bass, arpeggiated synths, double-kick drums",
+    "seed": 1143466019,
+    "ms": 11080,
+    "backend": "vulkan"
+  },
+  {
+    "id": "take-mxp4up8j0rg",
+    "file": "take-mxp4up8j0rg.flac",
+    "model": "sa3m",
+    "prompt": "short triumphant victory fanfare, Psychedelic trance, bright brass, timpani, celebratory",
+    "seed": 900027408,
+    "ms": 3678,
+    "backend": "vulkan"
+  },
+  {
+    "id": "take-mxp4tciebks",
+    "file": "take-mxp4tciebks.flac",
+    "model": "sa3m",
+    "prompt": "short triumphant victory fanfare, bright brass, timpani, celebratory",
+    "seed": 836674940,
+    "ms": 4032,
+    "backend": "vulkan"
+  },
+  {
+    "id": "take-mxp4sfzdy0b",
+    "file": "take-mxp4sfzdy0b.flac",
+    "model": "sa3m",
+    "prompt": "peaceful village theme, acoustic guitar, flute, soft harp, gentle and calm",
+    "seed": 289372775,
+    "ms": 11138,
+    "backend": "vulkan"
+  },
+  {
+    "id": "take-mxp4ruzux2p",
+    "file": "take-mxp4ruzux2p.flac",
+    "model": "sa3m",
+    "prompt": "peaceful village theme, acoustic guitar, flute, soft harp, gentle and calm",
+    "seed": 95820483,
+    "ms": 11145,
+    "backend": "vulkan"
+  },
+  {
+    "id": "take-mxp4ra2wj7e",
+    "file": "take-mxp4ra2wj7e.flac",
+    "model": "sa3m",
+    "prompt": "peaceful village theme, acoustic guitar, flute, soft harp, gentle and calm",
+    "seed": 121863568,
+    "ms": 11170,
+    "backend": "vulkan"
+  },
+  {
+    "id": "take-mxp4qa9kwvq",
+    "file": "take-mxp4qa9kwvq.flac",
+    "model": "sa3m",
+    "prompt": "peaceful village theme, acoustic guitar, flute, soft harp, gentle and calm",
+    "seed": 1765815798,
+    "ms": 10745,
+    "backend": "vulkan"
+  },
+  {
+    "id": "take-mxp4p14leqi",
+    "file": "take-mxp4p14leqi.flac",
+    "model": "sa3m",
+    "prompt": "peaceful village theme, acoustic guitar, flute, soft harp, gentle and calm",
+    "seed": 1259615744,
+    "ms": 47357,
+    "backend": "vulkan"
+  }
+]

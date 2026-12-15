@@ -4869,6 +4869,10 @@ input.rr-color-swatch[type="color"]::-webkit-color-swatch {
 :root:is([data-theme="wasteland-dark"], [data-theme="wasteland-light"]) :is(.rr-modal, .rr-options, .database-section, .lit-section, .rr-opt-section) {
     border-color: var(--color-border-input);
 }
+:root:is([data-theme="wasteland-dark"], [data-theme="wasteland-light"]) .rr-build-slot .rr-build-slot-label {
+    /* The terminal font runs wide: a little tighter, so "Blueprint" fits a compact slot whole. */
+    letter-spacing: -0.04em;
+}
 :root:is([data-theme="wasteland-dark"], [data-theme="wasteland-light"]) :is(input, select, textarea):focus {
     border-color: var(--color-accent);
     box-shadow: 0 0 0 2px var(--color-accent-tint-25);

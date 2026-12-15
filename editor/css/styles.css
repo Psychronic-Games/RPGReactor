@@ -4495,8 +4495,8 @@
         .rr-build-field select, .rr-build-field input[type="text"] { width: 100%; min-width: 0; box-sizing: border-box; }
         .rr-build-field.rr-build-sound { grid-template-columns: 56px 1fr; }
         .rr-build-sound-row { display: flex; gap: 4px; min-width: 0; }
-        .rr-build-sound-row .rr-build-door-sound { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; padding: 3px 6px; font-size: 11px; }
-        .rr-build-sound-row .rr-build-door-play, .rr-build-sound-row .rr-build-door-reset { flex: 0 0 26px; padding: 3px 0; font-size: 11px; }
+        .rr-build-sound-row :is(.rr-build-door-sound, .rr-build-copen-sound) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; padding: 3px 6px; font-size: 11px; }
+        .rr-build-sound-row :is(.rr-build-door-play, .rr-build-door-reset, .rr-build-copen-play, .rr-build-copen-mute) { flex: 0 0 26px; padding: 3px 0; font-size: 11px; }
         /* Materials: a compact grid that scrolls inside itself past two rows, the chosen one named in the card's corner. */
         /* A material in use, large (the Build panel, Database > Structures): its picture, its name, a mark that it swaps. */
         .rr-material-tile { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; padding: 4px 8px 4px 4px; border: 1px solid var(--color-border-input); border-radius: 6px; background: var(--color-bg-input); color: var(--color-text); font-size: 12px; text-align: left; cursor: pointer; }
@@ -4606,10 +4606,11 @@
         .rr-build-note { font-size: 11px; color: var(--color-text-muted); padding: 0 6px; white-space: nowrap; }
         /* A note meant to wrap does, whatever order the two rules come in. */
         .rr-build-note.rr-build-wrap { white-space: normal; overflow-wrap: anywhere; padding: 0; }
-        /* Two lines at most, wrapped rather than cut: a laptop-width window still shows every shortcut. */
-        .rr-build-hint { font-size: 13px; line-height: 19px; color: var(--color-text); background: var(--color-bg-panel); border: 1px solid var(--color-border); border-radius: 5px; padding: 5px 9px; white-space: normal; max-width: 100%; max-height: 60px; overflow-y: auto; text-align: center; pointer-events: auto; text-shadow: none; box-sizing: border-box; }
+        /* Three lines at most, wrapped rather than cut: a laptop-width window (or a wide font) still shows every shortcut. */
+        .rr-build-hint { font-size: 13px; line-height: 19px; color: var(--color-text); background: var(--color-bg-panel); border: 1px solid var(--color-border); border-radius: 5px; padding: 5px 9px; white-space: normal; max-width: 100%; max-height: 69px; overflow-y: auto; text-align: center; pointer-events: auto; text-shadow: none; box-sizing: border-box; }
         .rr-build-hint b { color: var(--color-text-strong); font-weight: 700; }
-        .rr-build-height { color: var(--color-text-strong); font-weight: 600; }
+        .rr-build-height { color: var(--color-text-strong); font-weight: 600; white-space: nowrap; }
+        .rr-build-key { white-space: nowrap; }
         .rr-build-flash {
             font-size: 12px;
             color: var(--color-text-strong);
@@ -9572,7 +9573,10 @@ body.rr-workshop-open .html-menu-option:is([data-action="terrain-tool"], [data-a
     background: none; color: var(--color-text-muted); cursor: pointer; }
 .r3d-select-shape:hover, .r3d-select-shape:focus-visible { color: var(--color-text); outline: none; }
 .r3d-select-shape.is-on { background: var(--color-accent); color: var(--color-accent-on); }
-.r3d-lasso-shape { fill: color-mix(in srgb, var(--color-accent) 15%, transparent); stroke: var(--color-accent); stroke-width: 1; stroke-dasharray: 4 3; }
+.r3d-lasso-shape { fill: none; stroke: var(--color-accent); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+.r3d-lasso-start { fill: var(--color-bg-panel); stroke: var(--color-accent); stroke-width: 1.5; }
+.r3d-lasso-start.is-near { fill: var(--color-accent); }
+.r3d-lasso-snap { fill: var(--color-accent); stroke: var(--color-bg-panel); stroke-width: 1; }
 .r3d-lasso-rubber { fill: none; stroke: var(--color-accent); stroke-width: 1; stroke-dasharray: 2 3; opacity: 0.8; }
 /* Motion editor: a one-way motion's end on the storyboard (Then: Stay in the last pose), in place of the time back to rest. */
 .r3d-motion-stays { flex: 0 0 auto; align-self: center; margin-left: 4px; padding: 3px 8px; border: 1px dashed var(--color-accent-tint-35); border-radius: var(--radius-md);
@@ -9759,3 +9763,30 @@ body.rr-workshop-open .html-menu-option:is([data-action="terrain-tool"], [data-a
 .rr-mg-style-remove:hover { color: var(--color-text); }
 .rr-mg-no-styles { padding: 8px 12px; }
 .rr-mg-vocals-box[hidden] { display: none; }
+
+/* Database › 3D Models: the Door card (ModelDoorPanel) and the area it draws on the model. The chooser's Door tile is
+   the width of the grid, its picture beside its words. */
+.r3d-choose-tile.is-wide { grid-column: 1 / -1; flex-direction: row; justify-content: flex-start; gap: 10px; padding: 8px 10px; text-align: left; }
+.r3d-choose-tile.is-wide .r3d-choose-name { flex: 0 0 auto; }
+.r3d-choose-tile.is-wide .r3d-choose-about { flex: 1 1 auto; min-width: 0; }
+.r3d-door-kinds { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; padding: 10px 12px 2px; }
+.r3d-door-kind { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; padding: 6px 2px 5px; border: 1px solid var(--color-border);
+    border-radius: 5px; background: var(--color-bg-deep); color: var(--color-text-muted); font: inherit; font-size: 10px; line-height: 1.15; text-align: center; cursor: pointer; }
+.r3d-door-kind span { overflow-wrap: anywhere; }
+.r3d-door-kind:hover, .r3d-door-kind:focus-visible { border-color: var(--color-accent); color: var(--color-text); outline: none; }
+.r3d-door-kind[aria-pressed="true"] { border-color: var(--color-accent); background: color-mix(in srgb, var(--color-accent) 16%, var(--color-bg-deep)); color: var(--color-text); }
+.r3d-door-kind svg { color: var(--color-accent-bright); }
+.r3d-door-names { display: flex; gap: 6px; min-width: 0; }
+.r3d-door-names input { flex: 1 1 0; min-width: 0; }
+.r3d-door-picks { display: flex; gap: 6px; min-width: 0; width: 100%; }
+.r3d-door-picks > button { flex: 1 1 0; min-width: 0; padding-left: 6px; padding-right: 6px; white-space: nowrap; }
+.r3d-door-play, .r3d-door-foot { display: flex; gap: 6px; padding: 0 12px 8px; }
+.r3d-door-play > button, .r3d-door-foot > button { flex: 1 1 0; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+.r3d-door-play > button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.r3d-door-note { padding: 0 12px 8px; font-size: 11px; line-height: 1.35; color: var(--color-text-muted); }
+.r3d-door-foot { padding-bottom: 12px; }
+.r3d-door-area { position: absolute; inset: 0; width: 100%; height: 100%; display: none; pointer-events: none; overflow: visible; }
+.r3d-door-rect { fill: color-mix(in srgb, var(--color-accent) 8%, transparent); stroke: var(--color-accent); stroke-width: 1.5; stroke-dasharray: 5 3; }
+.r3d-door-split { stroke: var(--color-accent); stroke-width: 1.5; stroke-dasharray: 2 3; }
+.r3d-door-grip { fill: var(--color-bg-panel); stroke: var(--color-accent); stroke-width: 1.5; }
+.r3d-door-grip.is-hot { fill: var(--color-accent); }

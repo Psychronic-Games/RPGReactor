@@ -87,16 +87,36 @@ An animation in the Animations list set for a state wins over both.
 
 ## Adding motions
 
-**+** (Animations), a click on a part of the model, or a click on a part's row asks **Animate** that part, with four pictures:
+**+** (Animations), a click on a part of the model, or a click on a part's row asks **Animate** that part, with five pictures:
 
 - **Swing**: rocks back and forth about its pivot.
 - **Spin**: turns round and round, like a wheel or a fan.
 - **Bob**: rises and falls, like something floating.
 - **Poses**: opens the Motion editor with the part ready to bend.
+- **Door**: makes the whole model a door that opens and closes (below).
 
 Swing, Spin and Bob are made at once on their card, where Axis, Degrees, Speed, Duration and **Play when** shape them. A change is saved as it is made; Ctrl+Z undoes it. The part's pivot is the yellow dot on the model: drag it, and it snaps to the centre, top, bottom and each side of the part (the grey dots). The chooser also lists the part's own animations to open, and **Ready-made motions…** where the model has them. With no part chosen, the four apply to the whole model.
 
-**Carving a part.** **+** under **Parts** starts choosing its triangles. The bar over the model offers three shapes: **Box** (drag a rectangle; it takes every triangle it touches), **Circle** (drag from the middle outward; it takes what it touches) and **Lasso** (drag round an outline, or click its corners one at a time and click the first again, double-click or press Enter to close; it takes the triangles whose middle is inside, so an outline drawn along a seam takes nothing across it). Alt with any of them removes instead of adding. Only what can be seen is taken unless **Through** is on. **Apply** makes the part, and its row asks for a name. What carving leaves of a one-piece model is called **Rest of the model**.
+**Doors.** **Door** turns the view to the model's front and finds the part that opens: on a framed door, the leaves inside the frame. A dashed yellow outline on the model shows it. Drag its edges to fit, and for two leaves drag the dotted middle line to where they part. What is outside the outline stays still. The card then sets:
+
+- **How it opens:** Slide apart, Slide aside, Slide up, Swing, or Swing apart.
+- **Slides to** or **Hinge:** left or right, for one leaf.
+- **Opens:** away from you or toward you, for a swing.
+- **How far** and **Duration.**
+- **Names:** the two animations it makes, **open** and **close** by default.
+
+Each change is saved as it is made and plays the door open. The **▶** buttons play open and close. An event plays them with **Play Model Animation**, and open stays open until close is played. **Fit again** goes back to the first guess. **Remove door** takes away the parts (door, or door-left and door-right) and both animations.
+
+When the outline can't fit the door (an arched or round door, or a door set in a wall of the same mesh), **Pick by hand** chooses a leaf's triangles with the selection shapes below, starting from what it has now. **Apply** brings back the Door card. The card then keeps the leaves as picked, hides the outline, and puts the hinge and the slide at the leaves' own edges. A triangle given to one leaf leaves the other. Editing door-left, door-right or door from **Parts** does the same. **Fit again** goes back to the outline.
+
+**Carving a part.** **+** under **Parts** starts choosing its triangles. The bar over the model offers four shapes:
+
+- **Box:** drag a rectangle. It takes every triangle it touches.
+- **Circle:** drag from the middle outward. It takes what it touches.
+- **Lasso:** drag round an outline and let go to close it.
+- **Polygon lasso:** click each corner, then click the first corner again (or double-click, or press Enter) to close. Corners snap to the model's nearest corner; hold Shift to place one anywhere. Backspace takes the last corner back.
+
+Both lassos take the triangles whose middle is inside, so an outline drawn along a seam takes nothing across it. Alt with any shape removes instead of adding. Only what can be seen is taken unless **Through** is on. **Apply** makes the part, and its row asks for a name. What carving leaves of a one-piece model is called **Rest of the model**.
 
 **Motions…** and **Ready-made motions…** open **Add a motion**.
 
