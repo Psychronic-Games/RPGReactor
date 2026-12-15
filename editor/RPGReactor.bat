@@ -40,4 +40,4 @@ if exist "%LOCALAPPDATA%\RPGReactor\editor-angle.txt" set /p RR_ANGLE=<"%LOCALAP
 if /i "%RR_ANGLE%"=="gl" set "RR_ANGLE_ARGS=--use-angle=gl --rr-editor-angle=gl"
 if /i "%RR_ANGLE%"=="d3d11on12" set "RR_ANGLE_ARGS=--use-angle=d3d11on12 --rr-editor-angle=d3d11on12"
 if /i "%RR_ANGLE%"=="vulkan" set "RR_ANGLE_ARGS=--use-angle=vulkan --disable-direct-composition --disable-angle-features=supportsGraphicsPipelineLibrary,supportsSwapchainMaintenance1 --rr-editor-angle=vulkan"
-start "" "%NW_BINARY%" . %RR_ANGLE_ARGS%
+start "" "%NW_BINARY%" . %RR_ANGLE_ARGS% %*

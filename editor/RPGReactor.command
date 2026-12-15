@@ -22,4 +22,4 @@ cd "$APP_DIR"
 
 # Launch the application using macOS-specific NW.js binaries
 # macOS uses .app bundle structure
-"$NW_BINARY" .
+"$NW_BINARY" . "$@"

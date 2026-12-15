@@ -8,7 +8,7 @@ class RPGReactor {
 
     constructor() {
         this.instanceBroker = typeof EditorInstanceBroker !== 'undefined'
-            ? EditorInstanceBroker.startForCurrentApp()
+            ? EditorInstanceBroker.startForCurrentApp({ claimProject: folder => !!this.projectController?.raiseIfOpen(folder) })
             : null;
 
         // Core managers (data layer)
@@ -1772,7 +1772,7 @@ class RPGReactor {
                 try { fs.rmSync(note, { force: true }); } catch (error) { /* the next start asks again */ }
                 const keep = args.filter(a => !/^--(use-angle|rr-editor-angle)=/.test(a) && a !== '--disable-direct-composition' && !/^--disable-angle-features=supportsGraphicsPipelineLibrary(,supportsSwapchainMaintenance1)?$/.test(a));
                 const main = process.mainModule && process.mainModule.filename ? path.dirname(process.mainModule.filename) : '';
-                const next = [...(main && !keep.some(a => !a.startsWith('--')) ? [main] : []), ...keep, '--rr-editor-angle=default'];
+                const next = [...(main && !keep.some(a => !a.startsWith('--') && !EditorInstanceBroker.isProjectFile(a)) ? [main] : []), ...keep, '--rr-editor-angle=default'];
                 const quote = a => '"' + String(a).replace(/"/g, '') + '"';
                 // After a moment: two windows on one profile at once would be taken for a second start of the same editor.
                 const line = 'ping -n 2 127.0.0.1 >nul & start "" ' + quote(process.execPath) + ' ' + next.map(quote).join(' ');
