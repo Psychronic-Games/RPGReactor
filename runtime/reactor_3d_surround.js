@@ -381,6 +381,8 @@
         POP: 0.16,
         /** The gun's ends: blue and orange. An opening made in the editor glows the colour it is given (this one unless said). */
         COLORS: { a: "#3aa0ff", b: "#ff8a1f", map: "#46e0d0" },
+        /** An end's outline: round (the first, unless said), square or triangular (pointing up, or away along a floor's length). */
+        SHAPES: ["round", "square", "triangle"],
         enabled: true, version: 0, stats: { crossed: 0 }
     };
     const sideOf = value => (O.SIDES.indexOf(value) >= 0 ? value : "north");
@@ -409,9 +411,15 @@
             shaped.h = flat ? Math.round(clamp(num(entry.h, 1), 1, O.WIDEST)) : Math.round(clamp(num(entry.h, O.WALL_TALL), 1, 40) * 100) / 100;
             if (typeof entry.color === "string" && /^#[0-9a-f]{6}$/i.test(entry.color)) shaped.color = entry.color.toLowerCase();
             if (typeof entry.name === "string" && entry.name.trim()) shaped.name = entry.name.trim().slice(0, 60);
+            // Its outline (round unless said) and whether it wears the portal (the swirl, its glow and sparks) or is a plain opening.
+            if (O.SHAPES.indexOf(entry.shape) > 0) shaped.shape = entry.shape;
+            if (entry.plain === true) shaped.plain = true;
             // A Database animation played on whoever comes out of it (an effect made in the Effekseer forge, as any).
             const animation = Math.round(num(entry.animation, 0));
             if (animation > 0) shaped.animation = animation;
+            // The sound played going through it (a sound effect of the project's: `{ name, volume, pitch }`).
+            const sound = entry.sound && typeof entry.sound === "object" && typeof entry.sound.name === "string" && entry.sound.name ? entry.sound : null;
+            if (sound) shaped.sound = { name: sound.name, volume: Math.round(clamp(num(sound.volume, 90), 0, 100)), pitch: Math.round(clamp(num(sound.pitch, 100), 50, 150)) };
             // A Database animation played over the opening, looped (the Stargate Gun's: the Forge's stargate portal).
             const portal = Math.round(num(entry.portalAnimation, 0));
             if (portal > 0) shaped.portalAnimation = portal;
@@ -464,7 +472,7 @@
             const back = { id: end.id + "~back", x: end.to.x, y: end.to.y, side: end.to.side, w: end.w, h: end.h, back: true, to: { map: id, x: end.x, y: end.y, side: end.side } };
             if (Number.isFinite(end.to.z)) back.z = end.to.z;
             if (Number.isFinite(end.z)) back.to.z = end.z;
-            for (const key of ["color", "animation", "name"]) if (end[key]) back[key] = end[key];
+            for (const key of ["color", "animation", "name", "shape", "plain", "sound"]) if (end[key]) back[key] = end[key];
             out.push(back);
         }
         backsKept.set(list, { id, list: out });
@@ -585,6 +593,7 @@
         // `known`: the height there was said or worked out; else worked out on arrival from `base` (Game_Player.arriveByOpening).
         const out = { map: to.map, x, y, d: body.d || 2, alt: z, vz: 0, walk: false, side: to.side, base: z, known: Number.isFinite(to.z) || !!there, from: from.id };
         if (from.animation) out.animation = from.animation;
+        if (from.sound) out.sound = from.sound;
         // How the way out is turned from the way in, for a view that turns with the player (third and first person:
         // Game_Player.arriveByOpening): wall to wall, by the turn between the two walls (in by a north wall and out of
         // a west one is a quarter turn right: forward is east now); out of a wall from a floor or a ceiling, the view
@@ -2892,19 +2901,44 @@
     O.group = null; O.scene = null; O.drawn = null; O.time = null; O.born = new Map(); O.flares = new Map();
     /** Frames an end takes to open, and a flare to fade; sparks round each end. */
     O.OPEN_FRAMES = 24; O.FLARE_FRAMES = 30; O.SPARKS = 36;
-    O.material = function(color, linked) {
+    /** Shader lines: `p` (-1 to 1 across the surface) measured from the shape's middle, 0 there and 1 at its outline (`rrShape`: 0 round, 1 square, 2 triangle). */
+    O.SHAPE_GLSL = [
+        "uniform float rrShape;",
+        // The triangle's corners (-1,-1), (1,-1), (0,1): its middle the centre of its inner circle, 0.618 across to each side.
+        "vec2 rrShapeMid() { return rrShape > 1.5 ? vec2(0.0, -0.382) : vec2(0.0); }",
+        "float rrShapeR(vec2 p) {",
+        "  if (rrShape > 1.5) { float d = min(1.0 + p.y, (1.0 - 2.0 * abs(p.x) - p.y) / 2.2360680); return 1.0 - d / 0.618034; }",
+        "  if (rrShape > 0.5) return max(abs(p.x), abs(p.y));",
+        "  return length(p);",
+        "}"
+    ].join("\n");
+    O.shapeIndex = shape => Math.max(0, O.SHAPES.indexOf(shape));
+    O.material = function(color, linked, shape, plain) {
         const THREE = root.THREE;
         return new THREE.ShaderMaterial({
             uniforms: { rrTime: O.time || (O.time = { value: 0 }), rrColor: { value: new THREE.Color(color) }, rrLinked: { value: linked ? 1 : 0 }, rrFlare: { value: 0 },
+                rrShape: { value: O.shapeIndex(shape) }, rrPlain: { value: plain ? 1 : 0 },
                 // The other side, drawn from there (`O.prepareViews`): its picture, whether there is one this frame, and
                 // the pixels of the draw it is looked up by (the picture is the whole view, as the screen is).
                 rrView: { value: null }, rrViewOn: { value: 0 }, rrViewport: { value: new THREE.Vector4(0, 0, 1, 1) }, rrViewMix: O.viewMix || (O.viewMix = { value: O.VIEW_MIX }) },
             vertexShader: "varying vec2 vUv;\nvoid main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
             fragmentShader: [
                 "uniform float rrTime; uniform vec3 rrColor; uniform float rrLinked; uniform float rrFlare; varying vec2 vUv;",
-                "uniform sampler2D rrView; uniform float rrViewOn; uniform vec4 rrViewport; uniform float rrViewMix;",
+                "uniform sampler2D rrView; uniform float rrViewOn; uniform vec4 rrViewport; uniform float rrViewMix; uniform float rrPlain;",
+                O.SHAPE_GLSL,
                 "void main() {",
-                "  vec2 p = vUv * 2.0 - 1.0; float r = length(p); float a = atan(p.y, p.x);",
+                "  vec2 p = vUv * 2.0 - 1.0; float r = rrShapeR(p); vec2 q = p - rrShapeMid(); float a = atan(q.y, q.x);",
+                // A plain opening: no swirl, glow or sparks. The far side fills it to its outline (a dark hole while there is no picture of it).
+                "  if (rrPlain > 0.5) {",
+                "    float inside = 1.0 - smoothstep(0.97, 1.0, r);",
+                "    vec3 hole = rrColor * 0.06 + vec3(0.015, 0.02, 0.03);",
+                "    float shut = mix(0.55, 0.92, rrLinked);",
+                "    if (rrViewOn > 0.5) { hole = texture2D(rrView, (gl_FragCoord.xy - rrViewport.xy) / rrViewport.zw).rgb; shut = 1.0; }",
+                "    vec3 lit = hole + vec3(rrFlare * 0.6);",
+                "    if (inside * shut < 0.02) discard;",
+                "    gl_FragColor = vec4(lit, inside * shut);",
+                "    return;",
+                "  }",
                 "  float edge = 1.0 - smoothstep(0.88, 1.0, r);",
                 "  float swirl = 0.5 + 0.5 * sin(a * 3.0 + r * 9.0 - rrTime * 3.0);",
                 "  float rim = smoothstep(0.7, 0.93, r) * edge;",
@@ -2928,20 +2962,25 @@
         });
     };
     /** Sparks going round an end's rim and drifting out of it (in the surface's own measure: across, up, out). */
-    O.sparks = function(color, w, h) {
+    O.sparks = function(color, w, h, shape) {
         const THREE = root.THREE, n = O.SPARKS, seeds = new Float32Array(n * 3);
         for (let i = 0; i < n; i++) { seeds[i * 3] = Math.random(); seeds[i * 3 + 1] = Math.random(); seeds[i * 3 + 2] = Math.random(); }
         const geometry = new THREE.BufferGeometry();
         geometry.setAttribute("position", new THREE.BufferAttribute(seeds, 3));
         const material = new THREE.ShaderMaterial({
-            uniforms: { rrTime: O.time, rrColor: { value: new THREE.Color(color) }, rrHalf: { value: new THREE.Vector2(w / 2, h / 2) }, rrFlare: { value: 0 } },
+            uniforms: { rrTime: O.time, rrColor: { value: new THREE.Color(color) }, rrHalf: { value: new THREE.Vector2(w / 2, h / 2) }, rrFlare: { value: 0 }, rrShape: { value: O.shapeIndex(shape) } },
             vertexShader: [
-                "uniform float rrTime; uniform vec2 rrHalf; uniform float rrFlare; varying float vFade;",
+                "uniform float rrTime; uniform vec2 rrHalf; uniform float rrFlare; uniform float rrShape; varying float vFade;",
                 "void main() {",
                 "  vec3 s = position; float life = fract(s.y + rrTime * (0.35 + 0.3 * s.z));",
                 "  float a = s.x * 6.2832 + rrTime * (0.6 + s.z);",
                 "  float ring = 0.92 + 0.12 * sin(rrTime * 2.0 + s.y * 20.0) + rrFlare * 0.3;",
-                "  vec3 at = vec3(cos(a) * rrHalf.x * ring, sin(a) * rrHalf.y * ring, life * (0.5 + rrFlare));",
+                // Round its outline: a circle's, a square's, or the triangle's from its middle.
+                "  vec2 d = vec2(cos(a), sin(a)), mid = vec2(0.0);",
+                "  if (rrShape > 1.5) { mid = vec2(0.0, -0.382); float t = 1000.0; if (d.y < 0.0) t = min(t, (mid.y + 1.0) / -d.y); float den = 2.0 * abs(d.x) + d.y; if (den > 0.0) t = min(t, (1.0 - mid.y) / den); d *= t; }",
+                "  else if (rrShape > 0.5) d /= max(abs(d.x), abs(d.y));",
+                "  vec2 o = mid + d * ring;",
+                "  vec3 at = vec3(o.x * rrHalf.x, o.y * rrHalf.y, life * (0.5 + rrFlare));",
                 "  vFade = (1.0 - life) * smoothstep(0.0, 0.15, life);",
                 "  vec4 mv = modelViewMatrix * vec4(at, 1.0);",
                 "  gl_PointSize = clamp((6.0 + 6.0 * s.z) * (1.0 + rrFlare) * 30.0 / max(1.0, -mv.z), 1.5, 24.0);",
@@ -2988,7 +3027,7 @@
         group.name = "custom-openings";
         for (const end of list) {
             const at = O.placement(mapData, end), color = end.color || O.COLORS.map;
-            const mesh = new THREE.Mesh(new THREE.PlaneGeometry(at.w, at.h), O.material(color, !!end.to));
+            const mesh = new THREE.Mesh(new THREE.PlaneGeometry(at.w, at.h), O.material(color, !!end.to, end.shape, end.plain));
             mesh.position.set(at.x, at.y, at.z);
             mesh.rotation.set(at.rx, at.ry, 0, "YXZ");
             mesh.renderOrder = 5;
@@ -2998,7 +3037,7 @@
             mesh.userData.rrEnd = end;
             // The pixels of the draw it is in, read as it is drawn (a pass's own target, or the canvas).
             mesh.onBeforeRender = renderer => { const u = mesh.material.uniforms; if (u && u.rrViewOn.value) renderer.getCurrentViewport(u.rrViewport.value); };
-            if (end.to) mesh.add(O.sparks(color, at.w, at.h));
+            if (end.to && !end.plain) mesh.add(O.sparks(color, at.w, at.h, end.shape));
             group.add(mesh);
         }
         return group;
@@ -3024,7 +3063,7 @@
         const THREE = root.THREE, scene = live && live.scene && live.scene._scene, mapData = root.$dataMap;
         if (!THREE || !scene || !mapData || !O.enabled) { if (O.group) O.clear(); return; }
         const list = O.here(mapData), frame = root.Graphics ? root.Graphics.frameCount : 0;
-        const stamp = list.length ? list.map(e => [e.id, e.x, e.y, e.z, e.side, e.w, e.h, e.color, e.to ? e.to.map : 0].join(",")).join("|") : "";
+        const stamp = list.length ? list.map(e => [e.id, e.x, e.y, e.z, e.side, e.w, e.h, e.color, e.to ? e.to.map : 0, e.shape, e.plain].join(",")).join("|") : "";
         if (O.scene !== scene || O.drawn !== stamp || (O.group && !O.group.parent)) {
             // (An end that was there before is not opened again: a map entered shows its ends open.)
             const fresh = O.scene === scene, before = new Map();
@@ -3097,7 +3136,7 @@
         const live = new Set();
         if (O.PORTAL_EFFECTS && THREE && scene && O.group && player && animations && R.spawnAnchoredAnimation && R.updateAnchoredAnimations) {
             for (const mesh of O.group.children) {
-                const end = mesh.userData.rrEnd, id = end && end.to ? end.portalAnimation : 0;
+                const end = mesh.userData.rrEnd, id = end && end.to && !end.plain ? end.portalAnimation : 0;
                 if (!(id > 0) || !animations[id]) continue;
                 const key = mesh.userData.rrOpening + "|" + mesh.userData.rrKey + "|" + id;
                 live.add(key);
@@ -3152,28 +3191,31 @@
     O.VIEW_MOST = 2; O.VIEW_REACH = 40; O.VIEW_SCALE = 0.5; O.VIEW_SCALE_WEAK = 0.35;
     /** How much of the far side shows inside the rim (the rest is the swirl over it). */
     O.VIEW_MIX = 0.74;
-    O._viewTargets = new Map(); O._viewRefresh = -1; O._viewTick = 0;
-    O.dropViews = function() { for (const target of O._viewTargets.values()) target.dispose(); O._viewTargets.clear(); };
+    O._viewTargets = new Map(); O._viewRefresh = -1; O._viewTick = 0; O._edViewSig = ""; O._edViewTick = 0;
+    O.dropViews = function() { for (const target of O._viewTargets.values()) target.dispose(); O._viewTargets.clear(); O._edViewSig = ""; };
     /** Where an end's surface stands, as a matrix (no scale): `pose` is O.placement's. */
     O.poseMatrix = function(pose, out) {
         const THREE = root.THREE, q = O._viewQ || (O._viewQ = new THREE.Quaternion()), e = O._viewE || (O._viewE = new THREE.Euler());
         e.set(pose.rx, pose.ry, 0, "YXZ"); q.setFromEuler(e);
-        return out.compose(O._viewP || (O._viewP = new THREE.Vector3()).set(pose.x, pose.y, pose.z), q, O._viewS || (O._viewS = new THREE.Vector3(1, 1, 1)));
+        return out.compose((O._viewP || (O._viewP = new THREE.Vector3())).set(pose.x, pose.y, pose.z), q, O._viewS || (O._viewS = new THREE.Vector3(1, 1, 1)));
     };
     /** The far end of `end` as a pose, on the map it is on (`there`: that map's data), its size the near end's. */
     O.farPose = function(end, there) {
         const to = end.to;
         return O.placement(there, { x: to.x, y: to.y, z: to.z, side: to.side, w: end.w, h: end.h });
     };
-    O.prepareViews = function(renderer, mapScene, scene, camera) {
-        const THREE = root.THREE, group = O.group, mapData = root.$dataMap;
+    /** `editor`: the editor's map view (RRMapOpeningView), `{ group, mapData }`: its ends and its map, drawn each frame it draws. */
+    O.prepareViews = function(renderer, mapScene, scene, camera, editor) {
+        const THREE = root.THREE, group = editor ? editor.group : O.group, mapData = editor ? editor.mapData : root.$dataMap;
         if (!O.VIEWS || !THREE || !renderer || !scene || !camera || !group || !group.parent || !mapData || !camera.isPerspectiveCamera) return;
-        const refresh = root.Graphics ? (root.Graphics.refreshCount !== undefined ? root.Graphics.refreshCount : root.Graphics.frameCount) : 0;
-        if (O._viewRefresh === refresh) return;
-        O._viewRefresh = refresh;
-        const weak = !!(root.Graphics && root.Graphics.gpuTier === "weak");
-        // (A weak card draws them every other refresh: the picture stays up between.)
-        if (weak && (O._viewTick++ & 1)) return;
+        const weak = !!(R.isWeakGpu ? R.isWeakGpu() : (root.Graphics && root.Graphics.gpuTier === "weak"));
+        if (!editor) {
+            const refresh = root.Graphics ? (root.Graphics.refreshCount !== undefined ? root.Graphics.refreshCount : root.Graphics.frameCount) : 0;
+            if (O._viewRefresh === refresh) return;
+            O._viewRefresh = refresh;
+            // (A weak card draws them every other refresh: the picture stays up between.)
+            if (weak && (O._viewTick++ & 1)) return;
+        }
         const here = O.idOf(mapData), eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
         const frustum = O._frustum || (O._frustum = new THREE.Frustum()), m = O._viewM || (O._viewM = new THREE.Matrix4());
         frustum.setFromProjectionMatrix(m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
@@ -3203,6 +3245,28 @@
         let used = 0;
         const size = renderer.getDrawingBufferSize(O._viewSize || (O._viewSize = new THREE.Vector2()));
         const scale = weak ? O.VIEW_SCALE_WEAK : O.VIEW_SCALE, w = Math.max(64, Math.round(size.x * scale)), h = Math.max(64, Math.round(size.y * scale));
+        // In the editor, reuse the already-rendered portal texture when the camera and opening set are unchanged
+        // (and draw every other moving frame on weak GPUs) so background animations don't re-render adjacent maps every frame.
+        if (editor) {
+            const q = camera.quaternion;
+            const limit = Math.min(wanted.length, O.VIEW_MOST);
+            let sig = `${here}|${w}x${h}|${Math.round(eye.x * 1e3)},${Math.round(eye.y * 1e3)},${Math.round(eye.z * 1e3)},${Math.round(q.x * 1e3)},${Math.round(q.y * 1e3)},${Math.round(q.z * 1e3)},${Math.round(q.w * 1e3)}|${Math.round(camera.fov * 10)}|${Math.round(camera.aspect * 1e3)}`;
+            let allReady = true;
+            for (let i = 0; i < limit; i++) {
+                const wi = wanted[i], t = O._viewTargets.get(i);
+                sig += `|${wi.end.id || i}:${wi.end.to.map}:${wi.body ? wi.body.viewKey || '' : ''}`;
+                if (!t || t.width !== w || t.height !== h) allReady = false;
+            }
+            const unchanged = sig === O._edViewSig;
+            if (allReady && (unchanged || (weak && (O._edViewTick++ & 1)))) {
+                for (let i = 0; i < limit; i++) {
+                    const u = wanted[i].mesh.material.uniforms, t = O._viewTargets.get(i);
+                    u.rrView.value = t.texture; u.rrViewOn.value = 1;
+                }
+                return;
+            }
+            O._edViewSig = sig;
+        }
         const view = O._viewCamera || (O._viewCamera = new THREE.PerspectiveCamera());
         const A = O._viewA || (O._viewA = new THREE.Matrix4()), B = O._viewB || (O._viewB = new THREE.Matrix4());
         const turn = O._viewTurn || (O._viewTurn = new THREE.Matrix4().makeRotationY(Math.PI));
@@ -3298,14 +3362,18 @@
         } catch (error) { /* a renderer already gone */ }
     };
     O.dropBodies = function() { for (const mapId of Array.from(O.bodies.keys())) O.removeBody(mapId); O.main = null; };
-    /** A map's world built unseen in the scene played, at its own place (nothing of it is drawn until it is entered). */
-    O.addBody = function(main, record) {
-        const map = record.map, tileset = root.$dataTilesets && root.$dataTilesets[map.tilesetId];
+    /**
+     * A map's world built unseen in the scene played, at its own place (nothing of it is drawn until it is entered).
+     * The editor's map view hands its own pictures and settings (`bitmaps`, `host`: RRMapOpeningView), as for a level's.
+     */
+    O.addBody = function(main, record, bitmaps, host) {
+        const map = record.map, tileset = host ? null : root.$dataTilesets && root.$dataTilesets[map.tilesetId];
+        const flags = (host ? host.flags : tileset && tileset.flags) || undefined;
         let scene = null;
         try {
             scene = N.inBody(map, ZERO, null, () => {
-                const made = new R.MapScene(map, tilesetBitmaps(map), { body: true, staged: true, deferTiles: true, tilesetId: map.tilesetId, flags: tileset && tileset.flags || undefined,
-                    surroundNone: { north: true, east: true, south: true, west: true }, surroundOrigin: { x: 0, z: 0 } });
+                const made = new R.MapScene(map, bitmaps || tilesetBitmaps(map), Object.assign({}, host && host.settings, { body: true, staged: true, deferTiles: true, tilesetId: map.tilesetId, flags,
+                    surroundNone: { north: true, east: true, south: true, west: true }, surroundOrigin: { x: 0, z: 0 } }));
                 made._neighborGlobals = globalsOf();
                 return made;
             });
@@ -3322,6 +3390,7 @@
         main._scene.add(group);
         if (scene._sky) scene._sky.visible = false;
         const body = { mapId: record.mapId, scene, group, offset: ZERO, at: ZERO, rise: 0, record, props: null, ahead: null, settle: N.SETTLE, stage: 1, masks: 0 };
+        if (host && host.settings && host.settings.loadMaterial) body.load = host.settings.loadMaterial;
         O.bodies.set(record.mapId, body);
         return body;
     };

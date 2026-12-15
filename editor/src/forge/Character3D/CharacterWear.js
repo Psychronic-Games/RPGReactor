@@ -180,107 +180,130 @@
      * slubs a few centimeters long, the warp runs in faint streaks, and the cloth was dyed in lots
      * that left broad bands a shade apart. The weave's own relief is the cloth's tile; this is its color.
      */
-    function homespun(rgb, look, p, L, seed) {
-        if (!Number.isFinite(p.cu) || !Number.isFinite(p.cv)) return rgb;
+    function homespunScale(look, p, L, seed) {
+        if (!Number.isFinite(p.cu) || !Number.isFinite(p.cv)) return 1;
         const coarse = look.material === 'wool' ? 1.5 : look.material === 'canvas' ? 1.15 : 1;
         const pitch = 0.003 * coarse, row = Math.floor(p.cv / pitch), col = Math.floor(p.cu / pitch);
         const sd = seed % 9973;
-        // The weft: every yarn its own take of the dye; a slub (a thick, lighter or darker run) on one row in five.
         const len = 0.035 * coarse, at = p.cu / len + ihash(row, 17, sd) * 9, seg = Math.floor(at), inSeg = fract(at);
         const slub = ihash(row, seg, sd + 31) < 0.2 ? (ihash(row, seg, sd + 37) < 0.5 ? -1 : 1) * Math.sin(Math.PI * inSeg) : 0;
-        // The warp: long faint streaks down the cloth, a yarn's dye drifting along its length.
         const warp = ihash(col, Math.floor(p.cv / 0.09 + ihash(col, 3, sd) * 5), sd + 41) - 0.5;
-        // Dye lots: bands across the cloth, 4 to 9 cm.
         const bandAt = p.cv / 0.065 + 0.35 * Math.sin(p.cu / 0.21 + sd);
         const band = ihash(Math.floor(bandAt), 5, sd + 53) - 0.5;
-        const k = 1 + (0.05 + 0.07 * L) * (ihash(row, 7, sd) - 0.5) + (0.08 + 0.1 * L) * slub + (0.035 + 0.03 * L) * warp + (0.05 + 0.07 * L) * band;
-        return [rgb[0] * k, rgb[1] * k, rgb[2] * k];
+        return 1 + (0.05 + 0.07 * L) * (ihash(row, 7, sd) - 0.5) + (0.08 + 0.1 * L) * slub + (0.035 + 0.03 * L) * warp + (0.05 + 0.07 * L) * band;
     }
 
     /**
      * A texel of the outfit picture, weathered by its piece's `look.wearInfo`: [r, g, b, alpha].
-     * `p`: RRCharacterAtlas's texel (rest position, chain, angle, distance from the cut edge
-     * `vm`, chart meters `cu`/`cv`, meters per texel `px`).
+     * Pure scalar math (zero per-texel array/closure allocations) mutating `rgb` in-place when passed.
      */
     function paint(rgb, look, p) {
         const W = look && look.wearInfo;
         if (!W) return rgb;
-        const L = W.level, R = p.rest, sd = (W.seed % 997) * 0.37;
+        const L = W.level, R = p.rest, rx = R[0], ry = R[1], rz = R[2], sd = (W.seed % 997) * 0.37;
         const hard = look.material === 'metal' || look.material === 'gold';
         const leatherish = look.material === 'leather' || look.material === 'suede' || look.material === 'rubber';
         const edge = p.vm >= 0 ? 1 - ss(0, 0.06, p.vm) : 0.7;
-        const low = 1 - ss(0.04, 0.8, R[1]);
-        // Rubbed and scuffed where a body bends and leans: knees, elbows, seat, cuffs.
+        const low = 1 - ss(0.04, 0.8, ry);
         let joint = 0;
-        if (p.fam === 3 || p.fam === 4) joint = Math.exp(-(((p.s - 1) / 0.16) ** 2)) * (0.4 + 0.6 * Math.max(0, Math.cos(p.ang)));
-        else if (p.fam === 1 || p.fam === 2) joint = Math.exp(-(((p.s - 2) / 0.17) ** 2)) * (0.4 + 0.6 * Math.max(0, -Math.cos(p.ang))) + ss(2.7, 2.95, p.s) * 0.7;
-        else if (R[2] < 0 && R[1] < 1.0 && R[1] > 0.7) joint = 0.5 * Math.exp(-(((R[1] - 0.82) / 0.07) ** 2));
-        const n1 = fbm3(R[0] * 6 + sd, R[1] * 6, R[2] * 6), n2 = noise3(R[0] * 40 + sd, R[1] * 40, R[2] * 40);
-        let out = rgb.slice(0, 3);
-        // Uneven with age: the dye a little lighter and darker in broad drifts.
-        out = out.map(c => c * (1 + L * 0.16 * (n1 - 0.5)));
-        if (!hard && !leatherish) out = homespun(out, look, p, L, W.seed);
+        if (p.fam === 3 || p.fam === 4) { const d = (p.s - 1) / 0.16; joint = Math.exp(-(d * d)) * (0.4 + 0.6 * Math.max(0, Math.cos(p.ang))); }
+        else if (p.fam === 1 || p.fam === 2) { const d = (p.s - 2) / 0.17; joint = Math.exp(-(d * d)) * (0.4 + 0.6 * Math.max(0, -Math.cos(p.ang))) + ss(2.7, 2.95, p.s) * 0.7; }
+        else if (rz < 0 && ry < 1.0 && ry > 0.7) { const d = (ry - 0.82) / 0.07; joint = 0.5 * Math.exp(-(d * d)); }
+        const n1 = fbm3(rx * 6 + sd, ry * 6, rz * 6), n2 = noise3(rx * 40 + sd, ry * 40, rz * 40);
+        const drift = (1 + L * 0.16 * (n1 - 0.5)) * (!hard && !leatherish ? homespunScale(look, p, L, W.seed) : 1);
+        let r = rgb[0] * drift, g = rgb[1] * drift, b = rgb[2] * drift;
         // Sun-bleached over the shoulders and upper back, faded all over a little.
-        const top = ss(1.02, 1.42, R[1]) * (0.6 + 0.8 * (noise3(R[0] * 3 + sd, R[1] * 3, R[2] * 3) - 0.3));
-        const fade = Math.min(0.7, L * (0.14 + 0.55 * Math.max(0, top))) * (hard ? 0.3 : 1);
-        if (fade > 0) { const g = lum(out); out = mix3(out, [g * 1.22 + 0.03, g * 1.16 + 0.027, g * 1.04 + 0.02], fade); }
+        const top = ry > 1.02 ? ss(1.02, 1.42, ry) * (0.6 + 0.8 * (noise3(rx * 3 + sd, ry * 3, rz * 3) - 0.3)) : 0;
+        const fade = Math.min(0.7, L * (0.14 + 0.55 * (top > 0 ? top : 0))) * (hard ? 0.3 : 1);
+        if (fade > 0) {
+            const lm = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            r += (lm * 1.22 + 0.03 - r) * fade;
+            g += (lm * 1.16 + 0.027 - g) * fade;
+            b += (lm * 1.04 + 0.02 - b) * fade;
+        }
         // Grime: settled dust, heavier low down and toward the hems, worked in at the joints.
         let grime = L * (0.08 + 0.55 * low + 0.6 * edge * edge + 0.5 * joint) * (0.8 + 0.45 * (n1 - 0.5) + 0.25 * (n2 - 0.5));
-        grime = Math.max(0, Math.min(0.85, grime));
-        out = mix3(out, DUST, grime * 0.5);
-        out = out.map(c => c * (1 - grime * 0.25));
+        if (grime < 0) grime = 0; else if (grime > 0.85) grime = 0.85;
+        const gMix = grime * 0.5, gDark = 1 - grime * 0.25;
+        r = (r + (DUST[0] - r) * gMix) * gDark;
+        g = (g + (DUST[1] - g) * gMix) * gDark;
+        b = (b + (DUST[2] - b) * gMix) * gDark;
         // Mud splashed up from the ground: specks on the lowest hems and the shins.
-        if (R[1] < 0.6) {
-            const speck = ss(0.68, 0.74, noise3(R[0] * 90 + sd, R[1] * 70, R[2] * 90)) * ss(0.6, 0.05, R[1]) * L;
-            if (speck > 0) out = mix3(out, MUD, Math.min(0.75, speck * 1.3));
+        if (ry < 0.6) {
+            const speck = ss(0.68, 0.74, noise3(rx * 90 + sd, ry * 70, rz * 90)) * ss(0.6, 0.05, ry) * L;
+            if (speck > 0) {
+                const sm = speck * 1.3 < 0.75 ? speck * 1.3 : 0.75;
+                r += (MUD[0] - r) * sm; g += (MUD[1] - g) * sm; b += (MUD[2] - b) * sm;
+            }
         }
         // Sweat at the collar and under the arms: a faint yellowed halo.
-        const pit = (p.fam === 1 || p.fam === 2) ? Math.exp(-(((p.s - 1.05) / 0.2) ** 2)) * Math.max(0, -Math.sin(p.ang)) : p.fam === 0 ? Math.exp(-(((R[1] - 1.27) / 0.05) ** 2)) * Math.exp(-(((Math.abs(R[0]) - 0.15) / 0.04) ** 2)) : 0;
-        const collar = p.fam === 0 && R[1] > 1.33 && p.vm >= 0 ? (1 - ss(0.0, 0.05, p.vm)) : 0;
-        const sweat = L * 0.5 * Math.max(pit, collar) * (0.6 + 0.8 * n2);
-        if (sweat > 0.02) out = mix3(out, out.map((c, i) => c * [0.82, 0.74, 0.5][i]), Math.min(0.7, sweat));
-        // Stains: a few small spills and smears with a darker tide line (grease, rust, earth); hands wiped
-        // down the fronts of the thighs.
+        let pit = 0;
+        if (p.fam === 1 || p.fam === 2) { const d = (p.s - 1.05) / 0.2; pit = Math.exp(-(d * d)) * Math.max(0, -Math.sin(p.ang)); }
+        else if (p.fam === 0) { const dy = (ry - 1.27) / 0.05, dx = ((rx < 0 ? -rx : rx) - 0.15) / 0.04; pit = Math.exp(-(dy * dy) - (dx * dx)); }
+        const collar = p.fam === 0 && ry > 1.33 && p.vm >= 0 ? (1 - ss(0.0, 0.05, p.vm)) : 0;
+        const sweat = L * 0.5 * (pit > collar ? pit : collar) * (0.6 + 0.8 * n2);
+        if (sweat > 0.02) {
+            const sw = sweat < 0.7 ? sweat : 0.7;
+            r *= 1 - 0.18 * sw; g *= 1 - 0.26 * sw; b *= 1 - 0.5 * sw;
+        }
+        // Stains: a few small spills and smears with a darker tide line; hands wiped on thighs.
         if (L > 0.2) {
-            const v = noise3(R[0] * 16 - sd, R[1] * 16 + 3.1, R[2] * 16 + 1.7) * 0.75 + noise3(R[0] * 45, R[1] * 45 - sd, R[2] * 45) * 0.25;
-            const on = ss(0.745, 0.775, v), tide = on * (1 - ss(0.775, 0.8, v));
-            if (on > 0) {
-                const kind = noise3(R[0] * 2.1 + sd, R[1] * 2.1 + 9, R[2] * 2.1), tint = kind < 0.45 ? OIL : kind < 0.72 ? RUST : MUD;
+            const v = noise3(rx * 16 - sd, ry * 16 + 3.1, rz * 16 + 1.7) * 0.75 + noise3(rx * 45, ry * 45 - sd, rz * 45) * 0.25;
+            if (v > 0.745) {
+                const on = ss(0.745, 0.775, v), tide = on * (1 - ss(0.775, 0.8, v));
+                const kind = noise3(rx * 2.1 + sd, ry * 2.1 + 9, rz * 2.1), tint = kind < 0.45 ? OIL : kind < 0.72 ? RUST : MUD;
                 const k = Math.min(0.7, (L - 0.2) * 1.1) * (0.3 * on + 0.25 * tide);
-                out = mix3(out, tint, k);
+                r += (tint[0] - r) * k; g += (tint[1] - g) * k; b += (tint[2] - b) * k;
             }
             if ((p.fam === 3 || p.fam === 4) && p.s < 0.75) {
-                const wipe = Math.exp(-(((p.s - 0.35) / 0.18) ** 2)) * Math.max(0, Math.cos(p.ang - (p.fam === 3 ? 0.5 : -0.5))) * ss(0.5, 0.75, noise3(p.cu * 140 + sd, p.cv * 9, 1.5));
-                if (wipe > 0) out = mix3(out, OIL, Math.min(0.5, wipe * (L - 0.2) * 0.9));
+                const ws = (p.s - 0.35) / 0.18;
+                const wipe = Math.exp(-(ws * ws)) * Math.max(0, Math.cos(p.ang - (p.fam === 3 ? 0.5 : -0.5))) * ss(0.5, 0.75, noise3(p.cu * 140 + sd, p.cv * 9, 1.5));
+                if (wipe > 0) {
+                    const wk = Math.min(0.5, wipe * (L - 0.2) * 0.9);
+                    r += (OIL[0] - r) * wk; g += (OIL[1] - g) * wk; b += (OIL[2] - b) * wk;
+                }
             }
         }
         // A worn edge: the cloth thinned and lighter along the hem, fibres showing.
-        if (p.vm >= 0 && L > 0.25 && !hard) {
+        if (p.vm >= 0 && p.vm < 0.012 && L > 0.25 && !hard) {
             const rub = (1 - ss(0.0, 0.012, p.vm)) * (L - 0.25) * (0.6 + 0.8 * noise3(p.cu * 60, p.cv * 60, sd));
-            if (rub > 0) { const g = lum(out); out = mix3(out, [g * 1.6 + 0.05, g * 1.5 + 0.045, g * 1.3 + 0.035], Math.min(0.6, rub)); }
+            if (rub > 0) {
+                const rk = rub < 0.6 ? rub : 0.6, lm = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+                r += (lm * 1.6 + 0.05 - r) * rk; g += (lm * 1.5 + 0.045 - g) * rk; b += (lm * 1.3 + 0.035 - b) * rk;
+            }
         }
-        // Leather cracks lighter in its creases; plain cloth pills and thins in patches.
-        if (leatherish && L > 0.3) { const crack = ss(0.62, 0.66, noise3(p.cu * 140, p.cv * 140, sd)) * (L - 0.3); if (crack > 0) out = mix3(out, out.map(c => c * 1.7 + 0.03), crack * 0.7); }
+        if (leatherish && L > 0.3) {
+            const crack = ss(0.62, 0.66, noise3(p.cu * 140, p.cv * 140, sd)) * (L - 0.3);
+            if (crack > 0) { const ck = crack * 0.7; r += (r * 0.7 + 0.03) * ck; g += (g * 0.7 + 0.03) * ck; b += (b * 0.7 + 0.03) * ck; }
+        }
         // Holes: the cloth torn through, threads across them; frayed lighter and darker round them.
         let alpha = 1;
-        if (W.holes.length && p.val >= 0 && p.vm > 0.004) for (const h of W.holes) {
-            const o = spotOffset(h, p);
+        if (W.holes.length && p.val >= 0 && p.vm > 0.004) for (let hi = 0; hi < W.holes.length; hi++) {
+            const h = W.holes[hi], o = spotOffset(h, p);
             if (!o || Math.abs(o[0]) > h.r * 3.2 || Math.abs(o[1]) > h.r * 3.2) continue;
             const d = holeEdge(h, o[0], o[1]);
             if (d < 0) {
-                // Loose threads of the weave hanging into the hole from its edge, each its own length.
                 const ta = fract(p.cu / 0.003), tb = fract(p.cv / 0.003), ia = Math.floor(p.cu / 0.003), ib = Math.floor(p.cv / 0.003);
                 const ka = ihash(ia, 7, W.seed) < 0.3 && -d < 0.004 + 0.012 * ihash(ia, 9, W.seed);
                 const kb = ihash(ib, 11, W.seed) < 0.25 && -d < 0.003 + 0.009 * ihash(ib, 13, W.seed);
-                if ((ka && ta < 0.45) || (kb && tb < 0.45)) { const g = lum(out); out = mix3(out, [g * 1.5 + 0.04, g * 1.45 + 0.035, g * 1.3 + 0.03], 0.6); alpha = 1; }
-                else alpha = 0;
+                if ((ka && ta < 0.45) || (kb && tb < 0.45)) {
+                    const lm = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+                    r += (lm * 1.5 + 0.04 - r) * 0.6; g += (lm * 1.45 + 0.035 - g) * 0.6; b += (lm * 1.3 + 0.03 - b) * 0.6;
+                    alpha = 1;
+                } else alpha = 0;
             } else if (d < 0.012) {
-                // Fibres pulled out (lighter) at the very edge, grime ground into the ring round it.
-                const t = d / 0.012, g = lum(out);
-                out = t < 0.25 ? mix3(out, [g * 1.5 + 0.04, g * 1.45 + 0.035, g * 1.3 + 0.03], 0.75 * (1 - t / 0.25)) : out.map(c => c * (0.78 + 0.22 * ss(0.25, 1, t)));
+                const t = d / 0.012;
+                if (t < 0.25) {
+                    const lm = 0.2126 * r + 0.7152 * g + 0.0722 * b, k = 0.75 * (1 - t * 4);
+                    r += (lm * 1.5 + 0.04 - r) * k; g += (lm * 1.45 + 0.035 - g) * k; b += (lm * 1.3 + 0.03 - b) * k;
+                } else {
+                    const k = 0.78 + 0.22 * ss(0.25, 1, t);
+                    r *= k; g *= k; b *= k;
+                }
             }
         }
-        return [out[0], out[1], out[2], alpha];
+        rgb[0] = r; rgb[1] = g; rgb[2] = b; rgb[3] = alpha;
+        return rgb;
     }
 
     /** A shoe's picture weathered: dust on the welt and toe, scuffed lighter at the toe, creased at the flex. */
@@ -400,20 +423,23 @@
         const FW = 512, FH = 256, fray = new Uint8Array(FW * FH * 4);
         const cols = [];
         { const r = stream(4242); let x = 0; while (x < FW) { const w = 6 + Math.floor(r() * 30); cols.push({ x0: x, w, len: 0.28 + 0.72 * r() ** 0.8, tip: r(), gap: r() < 0.45, shade: 0.85 + 0.2 * r() }); x += w; } }
-        for (let y = 0; y < FH; y++) for (let x = 0; x < FW; x++) {
-            const c = cols.find(q => x >= q.x0 && x < q.x0 + q.w) || cols[0], o = (y * FW + x) * 4, v = y / FH;
-            const t = (x - c.x0 + 0.5) / c.w, mid = Math.abs(t - 0.5) * 2;
-            // A torn end: pointed or ragged across the tatter.
-            const end = c.len * (1 - 0.35 * mid * (0.5 + c.tip)) - 0.05 * Math.abs(Math.sin(x * 1.7 + c.tip * 9)) - 0.03 * ihash(x, 3, 5);
-            let a = v < 0.06 ? 1 : v < end ? 1 : 0;
-            if (c.gap && (t < 0.08 || t > 0.94) && v > 0.12) a = 0;
-            // Loose threads past the ends.
-            const thread = ihash(x, 17, 3) < 0.12 && v < end + 0.18 * ihash(x, 23, 5) + 0.04;
-            if (!a && thread) a = 1;
-            const weaveLine = (x % 3 === 0 ? 0.88 : 1) * (y % 4 === 0 ? 0.92 : 1);
-            const k = (a ? c.shade * weaveLine * (1 - 0.35 * ss(0.4, 1, v / Math.max(0.1, end))) : 0.7) * (thread && v > end ? 1.1 : 1);
-            const g = Math.round(Math.min(1, k) * 235);
-            fray[o] = g; fray[o + 1] = g; fray[o + 2] = g; fray[o + 3] = a ? 255 : 0;
+        const colAtX = new Array(FW);
+        { let ci = 0; for (let x = 0; x < FW; x++) { while (ci + 1 < cols.length && x >= cols[ci].x0 + cols[ci].w) ci++; colAtX[x] = cols[ci]; } }
+        for (let y = 0; y < FH; y++) {
+            const v = y / FH, yw = y % 4 === 0 ? 0.92 : 1, rowOff = y * FW;
+            for (let x = 0; x < FW; x++) {
+                const c = colAtX[x], o = (rowOff + x) * 4;
+                const t = (x - c.x0 + 0.5) / c.w, mid = Math.abs(t - 0.5) * 2;
+                const end = c.len * (1 - 0.35 * mid * (0.5 + c.tip)) - 0.05 * Math.abs(Math.sin(x * 1.7 + c.tip * 9)) - 0.03 * ihash(x, 3, 5);
+                let a = v < 0.06 ? 1 : v < end ? 1 : 0;
+                if (c.gap && (t < 0.08 || t > 0.94) && v > 0.12) a = 0;
+                const thread = ihash(x, 17, 3) < 0.12 && v < end + 0.18 * ihash(x, 23, 5) + 0.04;
+                if (!a && thread) a = 1;
+                const weaveLine = (x % 3 === 0 ? 0.88 : 1) * yw;
+                const k = (a ? c.shade * weaveLine * (1 - 0.35 * ss(0.4, 1, v / (end > 0.1 ? end : 0.1))) : 0.7) * (thread && v > end ? 1.1 : 1);
+                const g = Math.round((k < 1 ? k : 1) * 235);
+                fray[o] = g; fray[o + 1] = g; fray[o + 2] = g; fray[o + 3] = a ? 255 : 0;
+            }
         }
         // Patches: eight 256 cells (4 x 2). The patch fills the middle 80% of its cell.
         const PW = 1024, PH = 512, S = 256, rgba = new Uint8Array(PW * PH * 4), nrm = new Uint8Array(PW * PH * 4), orm = new Uint8Array(PW * PH * 4);
@@ -463,18 +489,32 @@
             return { rgb, h, r, m };
         };
         PATCH_KINDS.forEach((kind, i) => {
-            const ox = (i % 4) * S, oy = Math.floor(i / 4) * S;
-            for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-                const u = (x + 0.5) / S, v = (y + 0.5) / S, o = (oy + y) * PW + ox + x, d = design(kind, u, v, kind === 'self' ? 0.7 : 0.3);
-                if (!d) { rgba.set([128, 128, 128, 0], o * 4); orm.set([255, 230, 0, 255], o * 4); continue; }
-                rgba.set([toByte(d.rgb[0]), toByte(d.rgb[1]), toByte(d.rgb[2]), 255], o * 4);
-                orm.set([255, Math.round(clamp01(d.r) * 255), Math.round(clamp01(d.m) * 255), 255], o * 4);
-                height[o] = d.h;
+            const ox = (i % 4) * S, oy = Math.floor(i / 4) * S, invS = 1 / S, rnd = kind === 'self' ? 0.7 : 0.3;
+            for (let y = 0; y < S; y++) {
+                const v = (y + 0.5) * invS, rowOff = (oy + y) * PW + ox;
+                for (let x = 0; x < S; x++) {
+                    const u = (x + 0.5) * invS, o = rowOff + x, o4 = o * 4, d = design(kind, u, v, rnd);
+                    if (!d) {
+                        rgba[o4] = 128; rgba[o4 + 1] = 128; rgba[o4 + 2] = 128; rgba[o4 + 3] = 0;
+                        orm[o4] = 255; orm[o4 + 1] = 230; orm[o4 + 2] = 0; orm[o4 + 3] = 255;
+                        continue;
+                    }
+                    const rgb = d.rgb;
+                    rgba[o4] = toByte(rgb[0]); rgba[o4 + 1] = toByte(rgb[1]); rgba[o4 + 2] = toByte(rgb[2]); rgba[o4 + 3] = 255;
+                    orm[o4] = 255; orm[o4 + 1] = Math.round(clamp01(d.r) * 255); orm[o4 + 2] = Math.round(clamp01(d.m) * 255); orm[o4 + 3] = 255;
+                    height[o] = d.h;
+                }
             }
         });
-        for (let y = 0; y < PH; y++) for (let x = 0; x < PW; x++) {
-            const o = y * PW + x, hx = (height[y * PW + Math.min(PW - 1, x + 1)] - height[y * PW + Math.max(0, x - 1)]) * 0.9, hy = (height[Math.min(PH - 1, y + 1) * PW + x] - height[Math.max(0, y - 1) * PW + x]) * 0.9, l = Math.hypot(hx, hy, 1);
-            nrm.set([Math.round(127.5 - 127.5 * hx / l), Math.round(127.5 + 127.5 * hy / l), Math.round(127.5 + 127.5 / l), 255], o * 4);
+        for (let y = 0; y < PH; y++) {
+            const ym = (y > 0 ? y - 1 : 0) * PW, y0 = y * PW, yp = (y + 1 < PH ? y + 1 : PH - 1) * PW;
+            for (let x = 0; x < PW; x++) {
+                const o = y0 + x, o4 = o * 4;
+                const hx = (height[y0 + (x + 1 < PW ? x + 1 : PW - 1)] - height[y0 + (x > 0 ? x - 1 : 0)]) * 0.9;
+                const hy = (height[yp + x] - height[ym + x]) * 0.9;
+                const invL = 127.5 / Math.sqrt(hx * hx + hy * hy + 1);
+                nrm[o4] = Math.round(127.5 - hx * invL); nrm[o4 + 1] = Math.round(127.5 + hy * invL); nrm[o4 + 2] = Math.round(127.5 + invL); nrm[o4 + 3] = 255;
+            }
         }
         pictures = {
             fray: { name: 'wear-fray.png', width: FW, height: FH, data: fray, repeat: true },

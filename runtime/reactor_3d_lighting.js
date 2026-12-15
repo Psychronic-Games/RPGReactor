@@ -4979,7 +4979,9 @@ Reactor3D.fastShadingOverride = null;
 Reactor3D.FAST_SHADING_GPU_PATTERN = /\bIntel\b.*\b(?:Xe|Arc)\b/i;
 Reactor3D.fastShading = function() {
     if (this.fastShadingOverride !== null) return !!this.fastShadingOverride;
-    const description = typeof Graphics !== "undefined" && Graphics.gpuDescription ? String(Graphics.gpuDescription) : "";
+    const description = (typeof Graphics !== "undefined" && Graphics.gpuDescription)
+        ? String(Graphics.gpuDescription)
+        : (this.gpuDescription ? String(this.gpuDescription) : "");
     if (this._fastShadingFor !== description) {
         this._fastShadingFor = description;
         this._fastShading = !!description && this.FAST_SHADING_GPU_PATTERN.test(description);

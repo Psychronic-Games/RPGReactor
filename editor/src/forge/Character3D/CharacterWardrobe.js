@@ -805,7 +805,7 @@
         // What laying needs of this body (its normals, the tights on its skin, a lookup of its vertices)
         // is worked out once per build and never kept: the next build is another body.
         // (`quality`: how finely soft pieces are draped, RRCharacterDrape: 'preview' in the builder's view.)
-        const frame = { quality: cache.quality, fullLining:!!cache.fullLining,sourceRest:!!cache.sourceRest };
+        const frame = { quality: cache.quality, fullLining:!!cache.fullLining,sourceRest:!!cache.sourceRest, ...(cache.quickOutfit ? { noDrape: true } : {}) };
         const covered = new Float32Array(pack.vertexCount).fill(-1);
         const modeledItems = [], shoeParts = [], shoeTextures = [], takenItems = [], fieldGear = [], aprons = [], wasteGear = [];
         const cyberGear = [], shapedCaps = [];
@@ -949,6 +949,7 @@
                     spec.cutKey.push('folds');
                 }
                 if (plated) { spec.drapeCloth = false; spec.cutKey.push('undraped'); }
+                if (cache.quickOutfit) { spec.noRefine = true; spec.cutKey.push('quick'); }
                 if (spec.structured) spec.liftAt = withShoulders(spec.liftAt);
                 // A tailored coat's sleeves hang open from a padded shoulder; a bell sleeve is open too.
                 if (spec.hang && (spec.structured || spec.liftAt)) spec.hang = Object.assign({}, spec.hang, { cuff: 0 }, spec.structured ? { sag: 1, chest: 1, slope: 0.12 } : {});
@@ -993,7 +994,7 @@
                     const bodice=entries.find(e=>e.garment===item.id&&!e.skirt&&!e.lining);
                     if(bodice)seamsToSew.push([bodice.laid,laid,item,g.label]);
                 }
-                entries.push({ laid, look, item, garment:item.id, lining:!!spec.lining, skirt: spec.surface === 'skirt', name: g.label+(spec.lining?' lining':''), roughness, metalness, doubleSided: true });
+                entries.push({ laid, look, item, garment:item.id, cutKey:spec.cutKey, lining:!!spec.lining, skirt: spec.surface === 'skirt', name: g.label+(spec.lining?' lining':''), roughness, metalness, doubleSided: true });
                 // The skin a tight piece covers is not drawn (a skirt hangs free of the legs).
                 if (spec.surface !== 'skirt' && spec.hides !== false) markCovered(pack, O, spec, covered);
             });
@@ -1022,7 +1023,7 @@
             }
             // LAYERED runs from the skin out: what is worn over what, whatever order the outfit lists them in.
             cache.fitReport=Fit.settle(entries,built.parts[0],O.triangleNormals,bumps,e=>{const at=order.indexOf(BY_ID.get(e.garment)?.slot);return at<0?order.length:at;},
-                e=>SHOWS_POINT.has(BY_ID.get(e.garment)?.slot)&&!e.lining,!!cache.thumb);
+                e=>SHOWS_POINT.has(BY_ID.get(e.garment)?.slot)&&!e.lining,!!(cache.thumb||cache.quickOutfit));
         }
         // Sewn last: a waist seam is made from where the fit left the cloth it joins.
         for(const [top,skirt,item,label] of seamsToSew){const seam=waistSeam(top,skirt,item,label,O,built);if(seam)shoeParts.push(seam);}
@@ -1080,29 +1081,60 @@
                 for (const v of made.hidden) hidden.add(v);
             }
         }
-        modeledParts.push(...shoeParts, ...garmentFasteners(entries,built), ...trimBands(entries,built), ...(Details&&!cache.thumb?Details.build(pack,built,entries):[])); textures.push(...shoeTextures);
-        if(Details)textures.push(...Details.armorFinish(modeledParts,built),...Details.leatherFinish(modeledParts,built),...(Details.pictures?Details.pictures(modeledParts):[]));
+        const quick = !!cache.quickOutfit;
+        modeledParts.push(...shoeParts, ...(quick ? [] : garmentFasteners(entries,built)), ...(quick ? [] : trimBands(entries,built)), ...(Details&&!cache.thumb&&!quick?Details.build(pack,built,entries):[])); textures.push(...shoeTextures);
+        if (Fit && Fit.clearParts && !cache.thumb && built.parts?.[0]?.index && modeledParts.length) {
+            Fit.clearParts(modeledParts, built.parts[0], O.triangleNormals);
+        }
+        if(Details && !quick)textures.push(...Details.armorFinish(modeledParts,built),...Details.leatherFinish(modeledParts,built),...(Details.pictures?Details.pictures(modeledParts):[]));
         // Worn garments' frayed hems, sewn patches and tape (RRCharacterWear), on their laid cloth.
-        if (entries.length && WearMod()) { const worn = WearMod().build(pack, built, entries, { repairsOff: item => detailsOf(item).repairs === false, garmentOf: id => BY_ID.get(id) }); modeledParts.push(...worn.parts); textures.push(...worn.textures); }
+        if (entries.length && WearMod() && !quick) { const worn = WearMod().build(pack, built, entries, { repairsOff: item => detailsOf(item).repairs === false, garmentOf: id => BY_ID.get(id) }); modeledParts.push(...worn.parts); textures.push(...worn.textures); }
         // The cut garments' parts, their picture kept while the body changes (it depends on the outfit only).
         let cutParts = [], atlasTexture = null, key = null;
         if (entries.length) {
             const Atlas = root.RRCharacterAtlas || require('./CharacterAtlas.js');
-            key = JSON.stringify([items.filter(i => !BY_ID.get(i.id).modeled && !BY_ID.get(i.id).transfer).map(i => Object.fromEntries(Object.entries(i).filter(([k]) => !DETAIL_KEYS.has(k)))), atlasSize(cache), detailedCuts,
-                // Two things the layout reads that the items above do not show: whether anything is on the feet (a
-                // suit's legs then end at the ankle, though the shoe itself is a modeled item and left out above), and
-                // each trouser's style (tailored takes suiting, not denim). Without them a layout made for other
-                // vertices was applied: the part scrambled in the view, and the view differed from the export.
-                anyShoes, items.map(i => i.trouserStyle || '')]);
-            const store = cache.atlas || (cache.atlas = { key: null, layout: null });
-            if (store.key !== key) { store.layout = Atlas.layout(pack, entries, { size: atlasSize(cache) }); store.key = key; }
+            const targetAtlasSize = quick ? 256 : atlasSize(cache);
+            // Key strictly on the cut entries that Atlas.layout actually packs and paints (plus atlas size and
+            // detailedCuts/fullLining). Non-cut items (shoes, belts, helmets, pauldrons, modeled/transfer items)
+            // never bust outfit.png unless they changed a cut entry's `cutKey` (e.g. a footed suit cut at ankle).
+            key = JSON.stringify([
+                entries.map(e => [
+                    e.garment,
+                    e.cutKey,
+                    e.lining,
+                    e.skirt,
+                    e.roughness,
+                    e.metalness,
+                    e.doubleSided,
+                    Object.fromEntries(Object.entries(e.item).filter(([k]) => !DETAIL_KEYS.has(k))),
+                    e.item.trouserStyle || '',
+                    e.laid.piece.verts.length,
+                    e.laid.piece.index.length
+                ]),
+                targetAtlasSize,
+                detailedCuts,
+                !!cache.fullLining,
+                quick
+            ]);
+            const store = cache.atlas || (cache.atlas = { key: null, layout: null, lru: new Map() });
+            if (!store.lru) store.lru = new Map();
+            let layout = store.key === key ? store.layout : store.lru.get(key);
+            if (layout) {
+                store.lru.delete(key); store.lru.set(key, layout);
+                store.key = key; store.layout = layout;
+            } else {
+                layout = Atlas.layout(pack, entries, { size: targetAtlasSize, quick });
+                store.key = key; store.layout = layout;
+                store.lru.set(key, layout);
+                while (store.lru.size > 6) store.lru.delete(store.lru.keys().next().value);
+            }
             cutParts = Atlas.apply(store.layout, entries);
             atlasTexture = store.layout.texture;
             if (store.layout.emission) textures.push(store.layout.emission);
             for (const map of store.layout.maps || [store.layout.normal]) if (map) textures.push(map);
         }
         // The garments' insides near their open edges, dark (and open where the picture tears a hole).
-        if (entries.length) {
+        if (entries.length && !quick) {
             const linings=garmentLinings(entries,built,cutParts,atlasTexture,!!cache.fullLining);
             const Fabric=root.RRCharacterFabric||require('./CharacterFabric.js');
             for(const part of linings)Fabric.applyTo(part,'poplin',textures,{albedo:true,normalScale:.22,roughness:.92});
@@ -1111,7 +1143,7 @@
         // Authored helper shells and textile carriers do not pass through the
         // cut-cloth atlas. Give those base surfaces the same physical fabric finish.
         const Fabric=root.RRCharacterFabric||require('./CharacterFabric.js');
-        for(const part of modeledParts){
+        if (!quick) for(const part of modeledParts){
             if(part.name==='Sewn garment edges'||part.name==='Tailored seams and pockets'){Fabric.applyTo(part,'canvas',textures,{albedo:true,normalScale:.4,roughness:.9});continue;}
             const item=items.find(item=>BY_ID.get(item.id)?.label===part.name);
             const carrier=/textile carrier|bindings and stitching|undersuit|glove|^hood$|wrap/i.test(part.name),leather=part.name==='Leather apron panels',scrap=/^Scrap (armor plates|pauldrons)$/.test(part.name),pouches=part.name==='Field utility pouches'&&items.some(i=>i.id==='tacvest');
@@ -1124,14 +1156,15 @@
             if(finish)Fabric.applyTo(part,finish,textures,{albedo:true,normalScale:.35,roughness:part.roughness});
         }
         // Only skin a garment really covers stays hidden: none is left out under a slit, an opening or a tear.
+        // Keep O.uncovered active even in Stage 1 quick preview (~10-18ms) so open collars/cuffs/ankles never show holes.
         for (const v of O.uncovered(pack, built, cutParts.concat(modeledParts), hidden, frame)) hidden.delete(v);
         if (Fit) {
             // What a garment is there to cover stays covered, however near an edge it lies.
             const A = (root.RRHumanBody || require('./HumanBody.js')).anatomyFields(pack), keep = new Set([A.low, ...A.nipples.flatMap(n => [n.v, ...(n.near || [])]), ...(Array.isArray(A.vulva) ? A.vulva : [])]);
-            Fit.reveal(hidden, built.shaped, entries, keep);
+            Fit.reveal(hidden, built.shaped, entries, keep, quick ? 0.036 : 0.022);
         }
         // Skin behind a torn garment's holes, where nothing else is worn over it (RRCharacterWear).
-        if (WearMod()) WearMod().unhide(pack, built, entries, hidden, entries.map(e => e.laid).concat(modeledParts.filter(p => !p.clothDetail)), frame);
+        if (!quick && WearMod()) WearMod().unhide(pack, built, entries, hidden, entries.map(e => e.laid).concat(modeledParts.filter(p => !p.clothDetail)), frame);
         // Skin under a garment and just past its edge, where no body hair or fur grows (it would poke out under a
         // cuff or over a boot's top).
         const noHair = new Set(hidden);
@@ -1442,57 +1475,118 @@
      * surface points and outward normals in a grid, by the layer each is in.
      */
     function underLayers() {
-        const cell = 0.03, map = new Map(), key = (x, y, z) => x + ',' + y + ',' + z;
-        const pts = [],sections=new Map(),faces=[];
+        const cell = 0.03, invCell = 1 / cell, map = new Map();
+        const key = (x, y, z) => ((x + 1024) * 2048 + (y + 1024)) * 2048 + (z + 1024);
+        // Flat storage avoids per-vertex { p:[], n:[] } and per-triangle subarray allocations.
+        const px = [], py = [], pz = [], nx = [], ny = [], nz = [], pLayer = [], pPiece = [], pFam = [];
+        const sections = new Map(), faces = []; // each face: [ax,ay,az, bx,by,bz, cx,cy,cz, layer]
         let pieces = 0;
+        const bestD = new Float64Array(64), bestIdx = new Int32Array(64).fill(-1), touchedP = new Int32Array(64);
+        const nearOut = [];
         return {
             count: 0,
             add(laid, layer) {
-                const P = laid.positions, N = laid.normals, piece = ++pieces;
-                for (let i = 0; i < laid.rimStart; i++) {
-                    const k = key(Math.floor(P[i * 3] / cell), Math.floor(P[i * 3 + 1] / cell), Math.floor(P[i * 3 + 2] / cell));
+                const P = laid.positions, N = laid.normals, B = laid.base, field = laid.field;
+                const piece = ++pieces, rim = laid.rimStart;
+                for (let i = 0; i < rim; i++) {
+                    const i3 = i * 3, x = P[i3], y = P[i3 + 1], z = P[i3 + 2];
+                    const k = key(Math.floor(x * invCell), Math.floor(y * invCell), Math.floor(z * invCell));
                     let list = map.get(k); if (!list) map.set(k, list = []);
-                    list.push(pts.length);
-                    // Outward: the way the piece was lifted off the body (a skirt's faces may turn either way).
-                    const B = laid.base, out = (P[i * 3] - B[i * 3]) * N[i * 3] + (P[i * 3 + 1] - B[i * 3 + 1]) * N[i * 3 + 1] + (P[i * 3 + 2] - B[i * 3 + 2]) * N[i * 3 + 2];
+                    list.push(px.length);
+                    const nnx = N[i3], nny = N[i3 + 1], nnz = N[i3 + 2];
+                    const out = (x - B[i3]) * nnx + (y - B[i3 + 1]) * nny + (z - B[i3 + 2]) * nnz;
                     const s = out < 0 ? -1 : 1;
-                    pts.push({ p: [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]], n: [N[i * 3] * s, N[i * 3 + 1] * s, N[i * 3 + 2] * s], layer, piece,fam:laid.field?.[i]?.fam });
+                    px.push(x); py.push(y); pz.push(z);
+                    nx.push(nnx * s); ny.push(nny * s); nz.push(nnz * s);
+                    pLayer.push(layer); pPiece.push(piece);
+                    pFam.push(field && field[i] ? field[i].fam : -1);
                     this.count++;
                 }
-                if(laid.index&&laid.field)for(let t=0;t<laid.index.length;t+=3){
-                    const ids=Array.from(laid.index.subarray(t,t+3));if(ids.some(v=>v>=laid.rimStart||laid.field[v].fam===1||laid.field[v].fam===2))continue;
-                    const points=ids.map(v=>Array.from(P.subarray(v*3,v*3+3))),lo=Math.floor(Math.min(...points.map(p=>p[1]))/cell),hi=Math.floor(Math.max(...points.map(p=>p[1]))/cell);
-                    if(hi-lo>512)continue;
-                    const face={points,layer};faces.push(face);for(let k=lo;k<=hi;k++){if(!sections.has(k))sections.set(k,[]);sections.get(k).push(face);}
+                const I = laid.index;
+                if (I && field) {
+                    for (let t = 0, len = I.length; t < len; t += 3) {
+                        const v0 = I[t], v1 = I[t + 1], v2 = I[t + 2];
+                        if (v0 >= rim || v1 >= rim || v2 >= rim) continue;
+                        const f0 = field[v0].fam, f1 = field[v1].fam, f2 = field[v2].fam;
+                        if (f0 === 1 || f0 === 2 || f1 === 1 || f1 === 2 || f2 === 1 || f2 === 2) continue;
+                        const a3 = v0 * 3, b3 = v1 * 3, c3 = v2 * 3;
+                        const ay = P[a3 + 1], by = P[b3 + 1], cy = P[c3 + 1];
+                        const minY = ay < by ? (ay < cy ? ay : cy) : (by < cy ? by : cy);
+                        const maxY = ay > by ? (ay > cy ? ay : cy) : (by > cy ? by : cy);
+                        const lo = Math.floor(minY * invCell), hi = Math.floor(maxY * invCell);
+                        if (hi - lo > 512) continue;
+                        const face = [P[a3], ay, P[a3 + 2], P[b3], by, P[b3 + 2], P[c3], cy, P[c3 + 2], layer];
+                        faces.push(face);
+                        for (let k = lo; k <= hi; k++) {
+                            let sl = sections.get(k); if (!sl) sections.set(k, sl = []);
+                            sl.push(face);
+                        }
+                    }
                 }
             },
-            *probes(layer){
-                for(const p of pts)if(p.layer<layer&&p.fam!==1&&p.fam!==2)yield p.p;
-                for(const face of faces)if(face.layer<layer)yield[0,1,2].map(k=>face.points.reduce((s,p)=>s+p[k],0)/3);
+            *probes(layer) {
+                for (let i = 0, n = px.length; i < n; i++) if (pLayer[i] < layer && pFam[i] !== 1 && pFam[i] !== 2) yield [px[i], py[i], pz[i]];
+                for (let i = 0, n = faces.length; i < n; i++) {
+                    const f = faces[i];
+                    if (f[9] < layer) yield [(f[0] + f[3] + f[6]) / 3, (f[1] + f[4] + f[7]) / 3, (f[2] + f[5] + f[8]) / 3];
+                }
             },
-            radius(nx,nz,y,layer){
-                let radius=0;
-                for(const face of sections.get(Math.floor(y/cell))||[]){if(face.layer>=layer)continue;const hits=[];
-                    for(let k=0;k<3;k++){const a=face.points[k],b=face.points[(k+1)%3];if(y<Math.min(a[1],b[1])||y>Math.max(a[1],b[1])||Math.abs(a[1]-b[1])<1e-9)continue;const t=(y-a[1])/(b[1]-a[1]);hits.push([a[0]+(b[0]-a[0])*t,a[2]+(b[2]-a[2])*t]);}
-                    if(hits.length<2)continue;const[a,b]=hits,dx=b[0]-a[0],dz=b[1]-a[1],den=nx*dz-nz*dx;if(Math.abs(den)<1e-9)continue;
-                    const r=(a[0]*dz-a[1]*dx)/den,u=(a[0]*nz-a[1]*nx)/den;if(r>0&&u>=0&&u<=1)radius=Math.max(radius,r);
-                }return radius;
+            radius(rx, rz, y, layer) {
+                let radius = 0;
+                const list = sections.get(Math.floor(y * invCell));
+                if (!list) return 0;
+                for (let fi = 0, fl = list.length; fi < fl; fi++) {
+                    const f = list[fi];
+                    if (f[9] >= layer) continue;
+                    let h0x = 0, h0z = 0, h1x = 0, h1z = 0, hc = 0;
+                    for (let k = 0; k < 3; k++) {
+                        const a = k * 3, b = ((k + 1) % 3) * 3;
+                        const ay = f[a + 1], by = f[b + 1], dy = by - ay;
+                        if (dy > -1e-9 && dy < 1e-9) continue;
+                        const lo = ay < by ? ay : by, hi = ay > by ? ay : by;
+                        if (y < lo || y > hi) continue;
+                        const t = (y - ay) / dy, hx = f[a] + (f[b] - f[a]) * t, hz = f[a + 2] + (f[b + 2] - f[a + 2]) * t;
+                        if (hc === 0) { h0x = hx; h0z = hz; hc = 1; }
+                        else { h1x = hx; h1z = hz; hc = 2; break; }
+                    }
+                    if (hc < 2) continue;
+                    const dx = h1x - h0x, dz = h1z - h0z, den = rx * dz - rz * dx;
+                    if (den > -1e-9 && den < 1e-9) continue;
+                    const r = (h0x * dz - h0z * dx) / den, u = (h0x * rz - h0z * rx) / den;
+                    if (r > radius && u >= 0 && u <= 1) radius = r;
+                }
+                return radius;
             },
             /** The nearest point of each garment piece under `layer` within 4 cm. */
             near(x, y, z, layer) {
-                const cx = Math.floor(x / cell), cy = Math.floor(y / cell), cz = Math.floor(z / cell);
-                const best = new Map();
+                const cx = Math.floor(x * invCell), cy = Math.floor(y * invCell), cz = Math.floor(z * invCell);
+                let nt = 0;
                 for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (let k = -1; k <= 1; k++) {
-                    for (const q of map.get(key(cx + i, cy + j, cz + k)) || []) {
-                        const e = pts[q];
-                        if (e.layer >= layer) continue;
-                        const d = (e.p[0] - x) ** 2 + (e.p[1] - y) ** 2 + (e.p[2] - z) ** 2;
+                    const list = map.get(key(cx + i, cy + j, cz + k));
+                    if (!list) continue;
+                    for (let li = 0, ll = list.length; li < ll; li++) {
+                        const q = list[li];
+                        if (pLayer[q] >= layer) continue;
+                        const dx = px[q] - x, dy = py[q] - y, dz = pz[q] - z;
+                        const d = dx * dx + dy * dy + dz * dz;
                         if (d > 0.0016) continue;
-                        const b = best.get(e.piece);
-                        if (!b || d < b.d) best.set(e.piece, { d, e });
+                        const pc = pPiece[q];
+                        if (pc < 64) {
+                            if (bestIdx[pc] < 0) { bestIdx[pc] = q; bestD[pc] = d; touchedP[nt++] = pc; }
+                            else if (d < bestD[pc]) { bestIdx[pc] = q; bestD[pc] = d; }
+                        }
                     }
                 }
-                return [...best.values()].map(b => b.e);
+                nearOut.length = nt;
+                for (let i = 0; i < nt; i++) {
+                    const pc = touchedP[i], q = bestIdx[pc];
+                    bestIdx[pc] = -1;
+                    let slot = nearOut[i];
+                    if (!slot) slot = nearOut[i] = { p: [0, 0, 0], n: [0, 0, 0] };
+                    slot.p[0] = px[q]; slot.p[1] = py[q]; slot.p[2] = pz[q];
+                    slot.n[0] = nx[q]; slot.n[1] = ny[q]; slot.n[2] = nz[q];
+                }
+                return nearOut;
             }
         };
     }
@@ -1744,16 +1838,20 @@
         if(laid.tailored){
             // Clear actual inner surfaces between the outer mesh's corners.
             // A nearest-vertex test misses a shirt crossing a broad coat face.
-            const cell=.04,grid=new Map(),at=(v,k)=>P[v*3+k]+push[v*3+k];
+            const cell=.04,invC=1/cell,grid=new Map(),at=(v,k)=>P[v*3+k]+push[v*3+k],gk=(x,y)=>(x+32768)*65536+(y+32768);
             for(let t=0;t<laid.index.length;t+=3){
-                const ids=Array.from(laid.index.subarray(t,t+3));if(ids.some(v=>v>=n||laid.field[v].fam===1||laid.field[v].fam===2))continue;
-                const lo=[0,1].map(k=>Math.floor(Math.min(...ids.map(v=>at(v,k)))/cell)),hi=[0,1].map(k=>Math.floor(Math.max(...ids.map(v=>at(v,k)))/cell));
-                if((hi[0]-lo[0]+1)*(hi[1]-lo[1]+1)>4096)continue;
-                for(let x=lo[0];x<=hi[0];x++)for(let y=lo[1];y<=hi[1];y++){const key=x+','+y;if(!grid.has(key))grid.set(key,[]);grid.get(key).push(ids);}
+                const a=laid.index[t],b=laid.index[t+1],c=laid.index[t+2];
+                if(a>=n||b>=n||c>=n||laid.field[a].fam===1||laid.field[a].fam===2||laid.field[b].fam===1||laid.field[b].fam===2||laid.field[c].fam===1||laid.field[c].fam===2)continue;
+                const ax=at(a,0),bx=at(b,0),cx=at(c,0),ay=at(a,1),by=at(b,1),cy=at(c,1);
+                const lo0=Math.floor((ax<bx?(ax<cx?ax:cx):(bx<cx?bx:cx))*invC),hi0=Math.floor((ax>bx?(ax>cx?ax:cx):(bx>cx?bx:cx))*invC);
+                const lo1=Math.floor((ay<by?(ay<cy?ay:cy):(by<cy?by:cy))*invC),hi1=Math.floor((ay>by?(ay>cy?ay:cy):(by>cy?by:cy))*invC);
+                if((hi0-lo0+1)*(hi1-lo1+1)>4096)continue;
+                const ids=[a,b,c];
+                for(let x=lo0;x<=hi0;x++)for(let y=lo1;y<=hi1;y++){const key=gk(x,y);let l=grid.get(key);if(!l)grid.set(key,l=[]);l.push(ids);}
             }
             for(const point of under.probes(laid.layer)){
                 const[x,y,z]=point;if(y<laid.tailorFloor)continue;const side=z<0?-1:1;let front=-Infinity,face=null,bary=null;
-                for(const ids of grid.get(Math.floor(x/cell)+','+Math.floor(y/cell))||[]){
+                for(const ids of grid.get(gk(Math.floor(x*invC),Math.floor(y*invC)))||[]){
                     const[a,b,c]=ids,d=(at(b,1)-at(c,1))*(at(a,0)-at(c,0))+(at(c,0)-at(b,0))*(at(a,1)-at(c,1));if(d*side<1e-10)continue;
                     const u=((at(b,1)-at(c,1))*(x-at(c,0))+(at(c,0)-at(b,0))*(y-at(c,1)))/d,v=((at(c,1)-at(a,1))*(x-at(c,0))+(at(a,0)-at(c,0))*(y-at(c,1)))/d;if(u<0||v<0||u+v>1)continue;
                     const hit=side*(at(a,2)*u+at(b,2)*v+at(c,2)*(1-u-v));if(hit>front){front=hit;face=ids;bary=[u,v,1-u-v];}
@@ -1821,22 +1919,44 @@
             }
             extra = Float32Array.from(pts);
         }
-        const made = O.shoes(pack, built, raw.shoe, extra, frame);
+        // Cache shoe geometry per (built.shaped, raw.shoe) when there is no trouser-tuck `extra` point cloud,
+        // avoiding rebuilding the exact same shoe mesh across Stage 1 -> Stage 2 and across outfits sharing footwear.
+        let made = null, shoeGeoKey = null, shoeGeoStore = null;
+        if (!extra && built.shaped) {
+            let byBody = cache._shoeGeoByBody;
+            if (!byBody) byBody = cache._shoeGeoByBody = new WeakMap();
+            shoeGeoStore = byBody.get(built.shaped);
+            if (!shoeGeoStore) byBody.set(built.shaped, shoeGeoStore = new Map());
+            shoeGeoKey = JSON.stringify(raw.shoe);
+            made = shoeGeoStore.get(shoeGeoKey) || null;
+        }
+        if (!made) {
+            made = O.shoes(pack, built, raw.shoe, extra, frame);
+            if (shoeGeoStore && shoeGeoKey) {
+                shoeGeoStore.set(shoeGeoKey, made);
+                while (shoeGeoStore.size > 8) shoeGeoStore.delete(shoeGeoStore.keys().next().value);
+            }
+        }
         // Trouser legs that bulge between the shaft's rings are kept inside it.
         if (extra) for (const e of entries) if (!e.skirt && made.tuck(e.laid.positions, e.laid)) e.laid.normals = O.triangleNormals(e.laid.positions, e.laid.index);
         const Atlas = root.RRCharacterAtlas || require('./CharacterAtlas.js');
         // An armored boot's liner wears its own look (leather under the plates).
         if (raw.look) item = Object.assign({}, item, raw.look);
         const look = { kind: raw.kind, color: item.color, color2: item.color2, trim: item.trim, material: item.material, laces: !!raw.shoe.laces, lames: raw.shoe.lames, ...(item.wear > 0 ? { wear: item.wear } : {}) };
-        const pictureSize = cache.pictureSize || globalThis.RR_DEFAULT_PICTURES?.picture || 512;
-        const key = JSON.stringify([made.template.key, look, pictureSize]);
+        const fullPicSize = cache.pictureSize || globalThis.RR_DEFAULT_PICTURES?.picture || 512;
+        const pictureSize = cache.quickOutfit ? 256 : fullPicSize;
         const store = cache.shoes || (cache.shoes = new Map());
         const name = 'shoes' + (n ? n + 1 : '') + '.png';
+        // If Stage 1 quick preview is requested but the full-res shoe picture is already cached, reuse it directly in 0 ms!
+        const fullKey = JSON.stringify([made.template.key, look, fullPicSize]);
+        const key = (cache.quickOutfit && store.has(fullKey)) ? fullKey : JSON.stringify([made.template.key, look, pictureSize]);
         let picture = store.get(key);
-        if (!picture) {
+        if (picture) {
+            store.delete(key); store.set(key, picture);
+        } else {
             picture = Object.assign(Atlas.shoePicture(made.template, look, pictureSize), { name });
-            if (store.size > 6) store.clear();
             store.set(key, picture);
+            while (store.size > 12) store.delete(store.keys().next().value);
         }
         if (picture.name !== name) picture = Object.assign({}, picture, { name });
         const [roughness, metalness] = MATERIAL[item.material] || MATERIAL.cloth;
@@ -1895,10 +2015,11 @@
         for (const e of entries) if (!e.lining && made.cinch && made.cinch(e.laid.positions, v => { const f = e.laid.field[v]; return !f || f.fam === 0; })) e.laid.normals = O.triangleNormals(e.laid.positions, e.laid.index);
         const Atlas = root.RRCharacterAtlas || require('./CharacterAtlas.js');
         const look = { color: item.color, buckle: item.color2, material: item.material, physicalBuckle:true };
-        const key = JSON.stringify(['belt', look]);
+        const beltSize = cache.quickOutfit ? 256 : (cache.pictureSize || 1024);
+        const key = JSON.stringify(['belt', look, beltSize]);
         const store = cache.shoes || (cache.shoes = new Map());
         let picture = store.get(key);
-        if (!picture) { picture = Object.assign(Atlas.beltPicture(look, 1024), { name: 'belt.png' }); store.set(key, picture); }
+        if (!picture) { picture = Object.assign(Atlas.beltPicture(look, beltSize), { name: 'belt.png' }); store.set(key, picture); }
         const [roughness, metalness] = MATERIAL[item.material] || MATERIAL.cloth;
         const part={name:g.label,positions:made.positions,normals:made.normals,uvs:made.uvs,index:made.index,joints:made.joints,weights:made.weights,source:made.source,texture:'belt.png',roughness,metalness};
         const Props=root.RRCharacterProps||require('./CharacterProps.js'),Fabric=root.RRCharacterFabric||require('./CharacterFabric.js'),textures={},hardware=new Props.Mesh(),thread=new Props.Mesh();

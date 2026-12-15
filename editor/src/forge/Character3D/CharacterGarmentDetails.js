@@ -612,6 +612,26 @@
         const den=1/(va+vb+vc),v=vb*den,w=vc*den;return [1-v-w,v,w];
     }
 
+    /** Scalar barycentric weights of the point of triangle (ax..cz) nearest (px,py,pz), written into out[0..2]. */
+    function closestBaryCoords(px,py,pz,ax,ay,az,bx,by,bz,cx,cy,cz,out){
+        const abx=bx-ax,aby=by-ay,abz=bz-az,acx=cx-ax,acy=cy-ay,acz=cz-az;
+        const apx=px-ax,apy=py-ay,apz=pz-az;
+        const d1=abx*apx+aby*apy+abz*apz,d2=acx*apx+acy*apy+acz*apz;
+        if(d1<=0&&d2<=0){out[0]=1;out[1]=0;out[2]=0;return;}
+        const bpx=px-bx,bpy=py-by,bpz=pz-bz,d3=abx*bpx+aby*bpy+abz*bpz,d4=acx*bpx+acy*bpy+acz*bpz;
+        if(d3>=0&&d4<=d3){out[0]=0;out[1]=1;out[2]=0;return;}
+        const vc=d1*d4-d3*d2;
+        if(vc<=0&&d1>=0&&d3<=0){const v=d1/(d1-d3);out[0]=1-v;out[1]=v;out[2]=0;return;}
+        const cpx=px-cx,cpy=py-cy,cpz=pz-cz,d5=abx*cpx+aby*cpy+abz*cpz,d6=acx*cpx+acy*cpy+acz*cpz;
+        if(d6>=0&&d5<=d6){out[0]=0;out[1]=0;out[2]=1;return;}
+        const vb=d5*d2-d1*d6;
+        if(vb<=0&&d2>=0&&d6<=0){const w=d2/(d2-d6);out[0]=1-w;out[1]=0;out[2]=w;return;}
+        const va=d3*d6-d5*d4;
+        if(va<=0&&d4-d3>=0&&d5-d6>=0){const w=(d4-d3)/((d4-d3)+(d5-d6));out[0]=0;out[1]=1-w;out[2]=w;return;}
+        const den=1/(va+vb+vc),v=vb*den,w=vc*den;out[0]=1-v-w;out[1]=v;out[2]=w;
+    }
+    const gridKey=(x,y,z)=>((x+1024)*2048+(y+1024))*2048+(z+1024);
+
     /**
      * A garment piece's laid cloth for placing details on: its outer faces (not the turned hem),
      * smooth normals turned out from the body, and a grid of its triangles for nearest-point
@@ -622,35 +642,54 @@
         // Band widths and stitch offsets are measured on the finished cloth.
         // Rest-mesh distances left a scalloped inner edge after draping or smoothing.
         if(L.edge&&!L._finishedEdgeDistance){
-            const Atlas=need('RRCharacterAtlas','./CharacterAtlas.js'),field=Atlas?.edgeField(null,L.piece,.12*scale,L);
-            if(field)for(let v=0;v<n;v++){
-                const d=field.at(Array.from(L.positions.subarray(v*3,v*3+3)),field.forTriangle([v]));
-                L.edge[v]=Number.isFinite(d)?d:.12*scale;
+            const Atlas=need('RRCharacterAtlas','./CharacterAtlas.js'),maxReach=.12*scale,field=Atlas?.edgeField(null,L.piece,maxReach,L);
+            if(field){
+                const P=L.positions,pt=[0,0,0],hasFast=typeof field.forTriangleOrNull==='function';
+                for(let v=0;v<n;v++){
+                    const cand=hasFast?field.forTriangleOrNull(v):field.forTriangle([v]);
+                    if(!cand||!cand.size){L.edge[v]=maxReach;continue;}
+                    pt[0]=P[v*3];pt[1]=P[v*3+1];pt[2]=P[v*3+2];
+                    const d=field.at(pt,cand);
+                    L.edge[v]=Number.isFinite(d)?d:maxReach;
+                }
             }
             L._finishedEdgeDistance=true;
         }
         for(let t=0;t<I.length;t+=3)if(I[t]<n&&I[t+1]<n&&I[t+2]<n)tris.push(I[t],I[t+1],I[t+2]);
-        const S={entry,index,L,n,tris,scale,N:null,grid:null,cell:.03*scale,stamp:new Int32Array(tris.length/3),query:0};
+        const triArr=Int32Array.from(tris);
+        const S={entry,index,L,n,tris:triArr,scale,N:null,grid:null,cell:.03*scale,stamp:new Int32Array(triArr.length/3),query:0};
         S.refresh=()=>{
             const P=L.positions,N=new Float32Array(n*3);
-            for(let t=0;t<tris.length;t+=3){
-                const a=tris[t]*3,b=tris[t+1]*3,c=tris[t+2]*3;
+            for(let t=0;t<triArr.length;t+=3){
+                const a=triArr[t]*3,b=triArr[t+1]*3,c=triArr[t+2]*3;
                 const ux=P[b]-P[a],uy=P[b+1]-P[a+1],uz=P[b+2]-P[a+2],vx=P[c]-P[a],vy=P[c+1]-P[a+1],vz=P[c+2]-P[a+2];
                 const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
-                for(const s of [a,b,c]){N[s]+=nx;N[s+1]+=ny;N[s+2]+=nz;}
+                N[a]+=nx;N[a+1]+=ny;N[a+2]+=nz;
+                N[b]+=nx;N[b+1]+=ny;N[b+2]+=nz;
+                N[c]+=nx;N[c+1]+=ny;N[c+2]+=nz;
             }
             // Out from the body: the way the piece was lifted off it (most of its vertices agree).
             let vote=0;
-            for(let v=0;v<n;v++){const l=Math.hypot(N[v*3],N[v*3+1],N[v*3+2])||1;N[v*3]/=l;N[v*3+1]/=l;N[v*3+2]/=l;
-                if(L.base)vote+=Math.sign((P[v*3]-L.base[v*3])*N[v*3]+(P[v*3+1]-L.base[v*3+1])*N[v*3+1]+(P[v*3+2]-L.base[v*3+2])*N[v*3+2]);}
+            const base=L.base;
+            for(let v=0;v<n;v++){
+                const o=v*3,l=Math.hypot(N[o],N[o+1],N[o+2])||1;
+                N[o]/=l;N[o+1]/=l;N[o+2]/=l;
+                if(base){const dp=(P[o]-base[o])*N[o]+(P[o+1]-base[o+1])*N[o+1]+(P[o+2]-base[o+2])*N[o+2];if(dp>0)vote++;else if(dp<0)vote--;}
+            }
             if(vote<0)for(let k=0;k<N.length;k++)N[k]=-N[k];
             S.N=N;
-            const grid=new Map(),cell=S.cell;
-            for(let t=0;t<tris.length;t+=3){
-                let lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
-                for(let k=0;k<3;k++)for(let q=0;q<3;q++){const x=P[tris[t+k]*3+q];if(x<lo[q])lo[q]=x;if(x>hi[q])hi[q]=x;}
-                for(let x=Math.floor(lo[0]/cell);x<=Math.floor(hi[0]/cell);x++)for(let y=Math.floor(lo[1]/cell);y<=Math.floor(hi[1]/cell);y++)for(let z=Math.floor(lo[2]/cell);z<=Math.floor(hi[2]/cell);z++){
-                    const key=x+','+y+','+z;let list=grid.get(key);if(!list)grid.set(key,list=[]);list.push(t/3);
+            const grid=new Map(),invCell=1/S.cell;
+            for(let t=0;t<triArr.length;t+=3){
+                const a=triArr[t]*3,b=triArr[t+1]*3,c=triArr[t+2]*3,f=t/3;
+                const ax=P[a],ay=P[a+1],az=P[a+2],bx=P[b],by=P[b+1],bz=P[b+2],cx=P[c],cy=P[c+1],cz=P[c+2];
+                const x0=Math.floor((ax<bx?(ax<cx?ax:cx):(bx<cx?bx:cx))*invCell);
+                const y0=Math.floor((ay<by?(ay<cy?ay:cy):(by<cy?by:cy))*invCell);
+                const z0=Math.floor((az<bz?(az<cz?az:cz):(bz<cz?bz:cz))*invCell);
+                const x1=Math.floor((ax>bx?(ax>cx?ax:cx):(bx>cx?bx:cx))*invCell);
+                const y1=Math.floor((ay>by?(ay>cy?ay:cy):(by>cy?by:cy))*invCell);
+                const z1=Math.floor((az>bz?(az>cz?az:cz):(bz>cz?bz:cz))*invCell);
+                for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++)for(let z=z0;z<=z1;z++){
+                    const key=gridKey(x,y,z);let list=grid.get(key);if(!list)grid.set(key,list=[]);list.push(f);
                 }
             }
             S.grid=grid;
@@ -658,34 +697,61 @@
         S.refresh();
         S.p=v=>[L.positions[v*3],L.positions[v*3+1],L.positions[v*3+2]];
         S.nv=v=>[S.N[v*3],S.N[v*3+1],S.N[v*3+2]];
+        const tmpBary=[0,0,0],tmpIds=[0,0,0];
         /** The nearest point of the cloth to x within `reach` (optionally only triangles `accept` takes). */
         S.closest=(x,reach=.05*scale,accept=null)=>{
-            const cell=S.cell,r=Math.max(1,Math.ceil(reach/cell)),cx=Math.floor(x[0]/cell),cy=Math.floor(x[1]/cell),cz=Math.floor(x[2]/cell),stamp=++S.query;
-            let best=null,bd=reach*reach;
+            const cell=S.cell,invCell=1/cell,r=Math.max(1,Math.ceil(reach*invCell));
+            const px=x[0],py=x[1],pz=x[2],cx=Math.floor(px*invCell),cy=Math.floor(py*invCell),cz=Math.floor(pz*invCell),stamp=++S.query;
+            const P=L.positions,grid=S.grid,st=S.stamp;
+            let bestF=-1,bw0=0,bw1=0,bw2=0,bd=reach*reach;
             for(let i=-r;i<=r;i++)for(let j=-r;j<=r;j++)for(let k=-r;k<=r;k++){
-                const list=S.grid.get((cx+i)+','+(cy+j)+','+(cz+k));if(!list)continue;
-                for(const f of list){
-                    if(S.stamp[f]===stamp)continue;S.stamp[f]=stamp;
-                    const ids=[tris[f*3],tris[f*3+1],tris[f*3+2]];if(accept&&!accept(ids))continue;
-                    const A=S.p(ids[0]),B=S.p(ids[1]),C=S.p(ids[2]),w=closestBary(x,A,B,C);
-                    const q=[A[0]*w[0]+B[0]*w[1]+C[0]*w[2],A[1]*w[0]+B[1]*w[1]+C[1]*w[2],A[2]*w[0]+B[2]*w[1]+C[2]*w[2]],d=(q[0]-x[0])**2+(q[1]-x[1])**2+(q[2]-x[2])**2;
-                    if(d<bd){bd=d;best={S,ids,bary:w,d:Math.sqrt(d)};}
+                const list=grid.get(gridKey(cx+i,cy+j,cz+k));if(!list)continue;
+                for(let li=0;li<list.length;li++){
+                    const f=list[li];
+                    if(st[f]===stamp)continue;st[f]=stamp;
+                    const f3=f*3,i0=triArr[f3],i1=triArr[f3+1],i2=triArr[f3+2];
+                    if(accept){tmpIds[0]=i0;tmpIds[1]=i1;tmpIds[2]=i2;if(!accept(tmpIds))continue;}
+                    const a=i0*3,b=i1*3,c=i2*3;
+                    const ax=P[a],ay=P[a+1],az=P[a+2],bx=P[b],by=P[b+1],bz=P[b+2],cx0=P[c],cy0=P[c+1],cz0=P[c+2];
+                    closestBaryCoords(px,py,pz,ax,ay,az,bx,by,bz,cx0,cy0,cz0,tmpBary);
+                    const w0=tmpBary[0],w1=tmpBary[1],w2=tmpBary[2];
+                    const dx=ax*w0+bx*w1+cx0*w2-px,dy=ay*w0+by*w1+cy0*w2-py,dz=az*w0+bz*w1+cz0*w2-pz;
+                    const d=dx*dx+dy*dy+dz*dz;
+                    if(d<bd){bd=d;bestF=f;bw0=w0;bw1=w1;bw2=w2;}
                 }
             }
-            return best;
+            if(bestF<0)return null;
+            const f3=bestF*3;
+            return {S,ids:[triArr[f3],triArr[f3+1],triArr[f3+2]],bary:[bw0,bw1,bw2],d:Math.sqrt(bd)};
         };
         return S;
     }
     /** A bound point's place on the cloth now: position, normal and a tangent frame (t1 up the cloth). */
     function frameOf(a){
-        const S=a.S,p=[0,0,0],nn=[0,0,0];
-        for(let k=0;k<3;k++){const v=a.ids[k],w=a.bary[k];if(!w)continue;const q=S.p(v),m=S.nv(v);for(let c=0;c<3;c++){p[c]+=q[c]*w;nn[c]+=m[c]*w;}}
-        const n=a.liftNormal||unit(nn,[0,0,1]),up=Math.abs(n[1])>.95?[0,0,1]:[0,1,0],t1=unit(along(up,n)),t2=cross(n,t1);
-        return {p,n,t1,t2};
+        const S=a.S,P=S.L.positions,SN=S.N,ids=a.ids,bary=a.bary;
+        let px=0,py=0,pz=0,nx=0,ny=0,nz=0;
+        for(let k=0;k<3;k++){
+            const w=bary[k];if(!w)continue;
+            const o=ids[k]*3;
+            px+=P[o]*w;py+=P[o+1]*w;pz+=P[o+2]*w;
+            nx+=SN[o]*w;ny+=SN[o+1]*w;nz+=SN[o+2]*w;
+        }
+        let fnx,fny,fnz;
+        if(a.liftNormal){fnx=a.liftNormal[0];fny=a.liftNormal[1];fnz=a.liftNormal[2];}
+        else{const nl=Math.hypot(nx,ny,nz);if(nl>1e-9){fnx=nx/nl;fny=ny/nl;fnz=nz/nl;}else{fnx=0;fny=0;fnz=1;}}
+        const upx=0,upy=Math.abs(fny)>.95?0:1,upz=Math.abs(fny)>.95?1:0;
+        const dn=upx*fnx+upy*fny+upz*fnz;
+        let t1x=upx-fnx*dn,t1y=upy-fny*dn,t1z=upz-fnz*dn;
+        const t1l=Math.hypot(t1x,t1y,t1z);
+        if(t1l>1e-9){t1x/=t1l;t1y/=t1l;t1z/=t1l;}else{t1x=0;t1y=1;t1z=0;}
+        const t2x=fny*t1z-fnz*t1y,t2y=fnz*t1x-fnx*t1z,t2z=fnx*t1y-fny*t1x;
+        return {p:[px,py,pz],n:[fnx,fny,fnz],t1:[t1x,t1y,t1z],t2:[t2x,t2y,t2z]};
     }
     const anchorAt=(S,ids,bary)=>({S,ids,bary});
     const vertexAnchor=(S,v)=>({S,ids:[v,v,v],bary:[1,0,0]});
 
+    // Scratch buffers for zero-alloc skin blending inside kit.v (max 12 joint entries per triangle).
+    const _vJ=new Int32Array(12),_vW=new Float32Array(12);
     /**
      * Geometry by finish: cloth of a kind (its fabric tile), buttons, metal hardware, seam grooves,
      * top-stitching. Each vertex carries its binding, its skin and an outward hint for its normal.
@@ -696,17 +762,56 @@
             group(key,props){let g=groups.get(key);if(!g)groups.set(key,g=Object.assign({p:[],h:[],c:[],j:[],w:[],uv:[],uv1:[],refs:[],roots:[],hang:[],anc:[],i:[]},props));return g;},
             /** A vertex at p (world), bound to anchor a, colored, with an outward hint for its normal. */
             v(g,p,hint,color,a,uv,uv1){
-                const k=g.p.length/3,S=a.S,L=S.L;
-                g.p.push(p[0],p[1],p[2]);g.h.push(hint[0],hint[1],hint[2]);g.c.push(color[0],color[1],color[2]);
-                g.uv.push(uv?uv[0]:0,uv?uv[1]:0);g.uv1.push(uv1?uv1[0]:p[0],uv1?uv1[1]:p[1]);
-                const m=new Map();
-                for(let q=0;q<3;q++){const v=a.ids[q],b=a.bary[q];if(b<=0)continue;for(let s=0;s<4;s++){const j=L.joints[v*4+s],w=L.weights[v*4+s]*b;if(w>0)m.set(j,(m.get(j)||0)+w);}}
-                const top=[...m].sort((x,y)=>y[1]-x[1]).slice(0,4),tot=top.reduce((s,q)=>s+q[1],0)||1;
-                for(let q=0;q<4;q++){g.j.push(top[q]?top[q][0]:0);g.w.push(top[q]?top[q][1]/tot:0);}
-                let dom=0;for(let q=1;q<3;q++)if(a.bary[q]>a.bary[dom])dom=q;dom=a.ids[dom];
-                g.refs.push(L.fabricEntry,dom);g.roots.push(L.positions[dom*3],L.positions[dom*3+1],L.positions[dom*3+2]);g.hang.push(L.hang?.[dom]??-1);
-                const f=frameOf({...a,liftNormal:null}),q=sub(p,f.p);
-                g.anc.push(S.index,a.ids[0],a.ids[1],a.ids[2],a.bary[0],a.bary[1],a.bary[2],dot(q,f.t1),dot(q,f.t2),dot(q,f.n));
+                const k=g.p.length/3,S=a.S,L=S.L,ids=a.ids,bary=a.bary;
+                const px=p[0],py=p[1],pz=p[2];
+                g.p.push(px,py,pz);g.h.push(hint[0],hint[1],hint[2]);g.c.push(color[0],color[1],color[2]);
+                g.uv.push(uv?uv[0]:0,uv?uv[1]:0);g.uv1.push(uv1?uv1[0]:px,uv1?uv1[1]:py);
+                // Zero-alloc skin joint accumulation (at most 12 entries across 3 triangle corners x 4 joints).
+                const LJ=L.joints,LW=L.weights;
+                let cnt=0;
+                for(let q=0;q<3;q++){
+                    const b=bary[q];if(b<=0)continue;
+                    const v4=ids[q]*4;
+                    for(let s=0;s<4;s++){
+                        const w=LW[v4+s]*b;if(w<=0)continue;
+                        const j=LJ[v4+s];
+                        let found=false;
+                        for(let u=0;u<cnt;u++){if(_vJ[u]===j){_vW[u]+=w;found=true;break;}}
+                        if(!found){_vJ[cnt]=j;_vW[cnt]=w;cnt++;}
+                    }
+                }
+                // Partial selection sort for top 4 weights.
+                const topN=cnt<4?cnt:4;
+                let tot=0;
+                for(let q=0;q<topN;q++){
+                    let best=q;
+                    for(let u=q+1;u<cnt;u++)if(_vW[u]>_vW[best])best=u;
+                    if(best!==q){const tj=_vJ[q],tw=_vW[q];_vJ[q]=_vJ[best];_vW[q]=_vW[best];_vJ[best]=tj;_vW[best]=tw;}
+                    tot+=_vW[q];
+                }
+                const invTot=tot>0?1/tot:0;
+                for(let q=0;q<4;q++){g.j.push(q<topN?_vJ[q]:0);g.w.push(q<topN?_vW[q]*invTot:0);}
+                let dom=0;if(bary[1]>bary[dom])dom=1;if(bary[2]>bary[dom])dom=2;dom=ids[dom];
+                const LP=L.positions,SN=S.N;
+                g.refs.push(L.fabricEntry,dom);g.roots.push(LP[dom*3],LP[dom*3+1],LP[dom*3+2]);g.hang.push(L.hang?L.hang[dom]:-1);
+                // Inline anchor frame calculation without object/array allocations.
+                let fx=0,fy=0,fz=0,nx=0,ny=0,nz=0;
+                for(let q=0;q<3;q++){
+                    const w=bary[q];if(!w)continue;
+                    const o=ids[q]*3;
+                    fx+=LP[o]*w;fy+=LP[o+1]*w;fz+=LP[o+2]*w;
+                    nx+=SN[o]*w;ny+=SN[o+1]*w;nz+=SN[o+2]*w;
+                }
+                const nl=Math.hypot(nx,ny,nz);
+                if(nl>1e-9){nx/=nl;ny/=nl;nz/=nl;}else{nx=0;ny=0;nz=1;}
+                const upy=Math.abs(ny)>.95?0:1,upz=Math.abs(ny)>.95?1:0;
+                const dn=upy*ny+upz*nz;
+                let t1x=-nx*dn,t1y=upy-ny*dn,t1z=upz-nz*dn;
+                const t1l=Math.hypot(t1x,t1y,t1z);
+                if(t1l>1e-9){t1x/=t1l;t1y/=t1l;t1z/=t1l;}else{t1x=0;t1y=1;t1z=0;}
+                const t2x=ny*t1z-nz*t1y,t2y=nz*t1x-nx*t1z,t2z=nx*t1y-ny*t1x;
+                const qx=px-fx,qy=py-fy,qz=pz-fz;
+                g.anc.push(S.index,ids[0],ids[1],ids[2],bary[0],bary[1],bary[2],qx*t1x+qy*t1y+qz*t1z,qx*t2x+qy*t2y+qz*t2z,qx*nx+qy*ny+qz*nz);
                 return k;
             },
             /** A triangle, wound so it faces the way its vertices' hints point. */
@@ -1173,8 +1278,8 @@
                 {p:free(0,-T*.7),n:mul(U,-1),a:st.a,shade:.6},
                 {p:free(stand,-T*.15),n:mul(Ov,-1),a:st.a},
                 {p:free(stand+r*.8,T*.55),n:U,a:st.a},
-                {p:free(stand,T*1.7+y.roll+flare*y.collar*.3),n:Ov,a:st.a},
-                {p:free(stand*.45,T*1.9+y.roll+flare*y.collar*.75),n:Ov,a:st.a},
+                {p:free(stand+r*.35*(1-y.collar),T*(1.35+.35*y.collar)+y.roll+flare*y.collar*.3),n:Ov,a:st.a},
+                {p:free(stand*.45+r*.12*(1-y.collar),T*(1.35+.55*y.collar)+y.roll+flare*y.collar*.75),n:Ov,a:st.a},
                 surf(0,top(0)),surf(y.W*.35,top(y.W*.35)),surf(y.W*.7,top(y.W*.7)),surf(y.W,top(y.W)),
                 surf(y.W+T*.5,T*.7),surf(y.W+T*.35,.00025*s)];
             if(pts.some(q=>!q)){sections.push(null);continue;}
@@ -1279,7 +1384,7 @@
                     shape:(u,v)=>{const r=.012*s,yy=-v*spec.pocketH*s,xx=(u-.5)*W;return [xx,yy+(v>.85?Math.max(0,Math.abs(xx)-(W/2-r))*(v-.85)/.15*.6:0)];}});
             }else{
                 // The jetted mouth: a dark slit between two narrow lips.
-                ribbonLine(kit,PS,[locate(-W/2,0),locate(0,0),locate(W/2,0)],{width:.0035*s,lift:.0005*s,color:tone(color,.25)});
+                ribbonLine(kit,PS,[locate(-W/2,0),locate(0,0),locate(W/2,0)],{width:.0035*s,lift:.00075*s,color:tone(color,.25)});
                 for(const off of [.0035,-.0035])ribbonLine(kit,PS,[locate(-W/2,off*s),locate(0,off*s),locate(W/2,off*s)],{width:.0034*s,lift:T*.7,color:tone(color,1.04),cloth:entry,kit});
                 if(d.pockets==='flap')flapPanel(kit,PS,{origin:fr.origin,ex:[1,0,0],ey:[0,1,0],w:W*1.02,h:spec.flapH*s,lift:lift+.0008*s,entry,color,thread,locate:(px,py)=>locate(px,py+.002*s),cols:7,rowsN:3,stitch:spec.stitchFlaps!==false,
                     shape:(u,v)=>{const xx=(u-.5)*W*1.02,yy=-v*spec.flapH*s,r=.007*s;return [xx*(1-.02*v),yy+(v>.8?Math.max(0,Math.abs(xx)-(W*.51-r))*.9*(v-.8)/.2:0)];}});
@@ -1290,7 +1395,7 @@
             const side=1,y=yAt(spec.chestWelt[0]),x=cx+side*spec.chestWelt[1]*s,W=.1*s,H=.022*s,slope=.12;
             const locate=(px,py)=>front(x+px*side,y+py+px*slope);
             flapPanel(kit,S,{origin:[x,y,0],ex:[1,0,0],ey:[0,1,0],w:W,h:H,lift:T*1.1,entry,color,thread,locate:(px,py)=>locate(px,py+H),stitch:false,cols:6,rowsN:2,shape:(u,v)=>[(u-.5)*W,-v*H]});
-            ribbonLine(kit,S,[locate(-W/2,H+.001*s),locate(0,H+.001*s),locate(W/2,H+.001*s)],{width:.002*s,lift:.0004*s,color:tone(color,.3)});
+            ribbonLine(kit,S,[locate(-W/2,H+.001*s),locate(0,H+.001*s),locate(W/2,H+.001*s)],{width:.002*s,lift:.0007*s,color:tone(color,.3)});
         }
         // Sleeve buttons on the back of each cuff, overlapping a little.
         if(spec.sleeveButtons)for(const fam of [1,2]){
@@ -1392,7 +1497,7 @@
             for(let k=0;k<=14;k++){const t=k/14,x=jeans?mix(start[0],sideX,Math.sin(t*Math.PI/2)):mix(start[0],sideX-side*.02*s,t),y=jeans?start[1]-drop*(1-Math.cos(t*Math.PI/2)):start[1]-drop*t;curve.push([x,y]);}
             const lip=curve.map(([x,y])=>front(x,y)).filter(Boolean);if(lip.length<4)continue;
             // The mouth's shadow, then the front panel's turned lip over it, stitched.
-            ribbonLine(kit,S,lip,{width:.0026*s,lift:.0004*s,color:tone(color,.35)});
+            ribbonLine(kit,S,lip,{width:.0026*s,lift:.0007*s,color:tone(color,.35)});
             const inward=[-side*.7,-.7],lipIn=curve.map(([x,y])=>front(x+inward[0]*.009*s,y+inward[1]*.009*s));
             const strip=lip.map((a,k)=>lipIn[k]?[a,lipIn[k]]:null).filter(Boolean);
             for(let k=0;k+1<strip.length;k++){
@@ -1479,7 +1584,7 @@
         // A pressed crease down the front of each leg (tailored).
         if(style==='tailored')for(const fam of [3,4]){
             const ok=ids=>ids.every(v=>F[v].fam===fam&&F[v].s>.25);
-            for(const run of isoLines(S,v=>F[v].la,ok))if(run.length>3)ribbon(kit,kit.group('crease',{name:'Garment creases',flat:true,roughness:.8}),run.map(a=>({a,lift:.0004*s})),{width:.0016*s,color:tone(color,1.25)});
+            for(const run of isoLines(S,v=>F[v].la,ok))if(run.length>3)ribbon(kit,kit.group('crease',{name:'Garment creases',flat:true,roughness:.8}),run.map(a=>({a,lift:.00075*s})),{width:.0016*s,color:tone(color,1.25)});
         }
     }
 
@@ -2008,24 +2113,42 @@
      * worn over it lies just outside it.
      */
     function hidden(kit,entries,surf){
-        const s=kit.scale;
+        const s=kit.scale,probe=[0,0,0];
+        // Precompute which outer entries cover each entry so we skip the inner loop completely on top-layer garments!
+        const outers=entries.map((own,e)=>{
+            const list=[];
+            if(own&&!own.lining)for(let j=0;j<entries.length;j++){
+                const o=entries[j];if(j===e||o.lining||!(o.laid.layer>own.laid.layer)||o.garment===own.garment)continue;
+                list.push(j);
+            }
+            return list;
+        });
+        const reach=.02*s,off=.01*s,minUp=-.004*s,maxUp=.03*s,maxLat2=(.008*s)*(.008*s);
         for(const g of kit.groups.values()){
             if(!g.i.length)continue;
-            const keep=[],A=g.anc,P=g.p,H=g.h;
-            for(let t=0;t<g.i.length;t+=3){
-                const ids=[g.i[t],g.i[t+1],g.i[t+2]],e=A[ids[0]*10],own=entries[e];
+            const keep=[],A=g.anc,P=g.p,H=g.h,I=g.i;
+            for(let t=0,tl=I.length;t<tl;t+=3){
+                const i0=I[t],i1=I[t+1],i2=I[t+2],e=A[i0*10],list=outers[e];
                 let covered=false;
-                if(own){
-                    const c=[0,1,2].map(k=>(P[ids[0]*3+k]+P[ids[1]*3+k]+P[ids[2]*3+k])/3),n=unit([0,1,2].map(k=>H[ids[0]*3+k]+H[ids[1]*3+k]+H[ids[2]*3+k]));
-                    for(let j=0;j<entries.length&&!covered;j++){
-                        const o=entries[j];if(j===e||o.lining||!(o.laid.layer>own.laid.layer)||o.garment===own.garment)continue;
-                        // Over it, or so close it would show through the outer cloth: under it either way.
-                        const hit=surf(j).closest(add(c,mul(n,.01*s)),.02*s);if(!hit)continue;
-                        const q=sub(frameOf(anchorAt(surf(j),hit.ids,hit.bary)).p,c),up=dot(q,n);
-                        if(up>-.004*s&&up<.03*s&&len(sub(q,mul(n,up)))<.008*s)covered=true;
+                if(list&&list.length){
+                    const a0=i0*3,a1=i1*3,a2=i2*3;
+                    const cx=(P[a0]+P[a1]+P[a2])/3,cy=(P[a0+1]+P[a1+1]+P[a2+1])/3,cz=(P[a0+2]+P[a1+2]+P[a2+2])/3;
+                    let nx=H[a0]+H[a1]+H[a2],ny=H[a0+1]+H[a1+1]+H[a2+1],nz=H[a0+2]+H[a1+2]+H[a2+2];
+                    const nl=Math.hypot(nx,ny,nz);
+                    if(nl>1e-9){nx/=nl;ny/=nl;nz/=nl;}else{nx=0;ny=1;nz=0;}
+                    probe[0]=cx+nx*off;probe[1]=cy+ny*off;probe[2]=cz+nz*off;
+                    for(let li=0;li<list.length&&!covered;li++){
+                        const Sj=surf(list[li]),hit=Sj.closest(probe,reach);if(!hit)continue;
+                        const SP=Sj.L.positions,h0=hit.ids[0]*3,h1=hit.ids[1]*3,h2=hit.ids[2]*3,b0=hit.bary[0],b1=hit.bary[1],b2=hit.bary[2];
+                        const qx=SP[h0]*b0+SP[h1]*b1+SP[h2]*b2-cx,qy=SP[h0+1]*b0+SP[h1+1]*b1+SP[h2+1]*b2-cy,qz=SP[h0+2]*b0+SP[h1+2]*b1+SP[h2+2]*b2-cz;
+                        const up=qx*nx+qy*ny+qz*nz;
+                        if(up>minUp&&up<maxUp){
+                            const lx=qx-nx*up,ly=qy-ny*up,lz=qz-nz*up;
+                            if(lx*lx+ly*ly+lz*lz<maxLat2)covered=true;
+                        }
                     }
                 }
-                if(!covered)keep.push(ids[0],ids[1],ids[2]);
+                if(!covered)keep.push(i0,i1,i2);
             }
             g.i=keep;
         }

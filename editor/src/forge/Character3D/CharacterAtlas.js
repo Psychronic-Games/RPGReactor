@@ -32,7 +32,11 @@
     const Wear = root.RRCharacterWear || (typeof require === 'function' ? require('./CharacterWear.js') : null);
     const Marks=root.RRCharacterMarks||(typeof require==='function'?require('./CharacterMarks.js'):null);
     const TAU = Math.PI * 2;
-    const toByte = c => Math.max(0, Math.min(255, Math.round((c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055) * 255)));
+    const SRGB_N = 4095, SRGB_LUT = Uint8Array.from({ length: SRGB_N + 1 }, (_, i) => {
+        const c = i / SRGB_N;
+        return Math.round((c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055) * 255);
+    });
+    const toByte = c => c <= 0 ? 0 : c >= 1 ? 255 : SRGB_LUT[(c * SRGB_N + 0.5) | 0];
     const fract = x => x - Math.floor(x);
     const smoothstep = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
     const hash = (x, y) => fract(Math.sin(x * 127.1 + y * 311.7) * 43758.5453);
@@ -110,13 +114,17 @@
             const next = list.map(([v, [a, b]]) => [0, 1, 2].map(k => 0.5 * pts[v * 3 + k] + 0.25 * (pts[a * 3 + k] + pts[b * 3 + k])));
             list.forEach(([v], i) => pts.set(next[i], v * 3));
         }
-        const segs = new Float32Array(border.length * 6), cell = Math.max(0.01, reach), grid = new Map();
-        const keyOf = (x, y, z) => x + ',' + y + ',' + z;
+        const segs = new Float32Array(border.length * 6), cell = Math.max(0.01, reach), invCell = 1 / cell, grid = new Map();
+        const keyOf = (x, y, z) => ((x + 1024) * 2048 + (y + 1024)) * 2048 + (z + 1024);
         border.forEach(([a, b], s) => {
             for (let k = 0; k < 3; k++) { segs[s * 6 + k] = pts[a * 3 + k]; segs[s * 6 + 3 + k] = pts[b * 3 + k]; }
-            const lo = [0, 1, 2].map(k => Math.floor((Math.min(pts[a * 3 + k], pts[b * 3 + k]) - reach) / cell));
-            const hi = [0, 1, 2].map(k => Math.floor((Math.max(pts[a * 3 + k], pts[b * 3 + k]) + reach) / cell));
-            for (let x = lo[0]; x <= hi[0]; x++) for (let y = lo[1]; y <= hi[1]; y++) for (let z = lo[2]; z <= hi[2]; z++) {
+            const lo0 = Math.floor((Math.min(pts[a * 3], pts[b * 3]) - reach) * invCell);
+            const lo1 = Math.floor((Math.min(pts[a * 3 + 1], pts[b * 3 + 1]) - reach) * invCell);
+            const lo2 = Math.floor((Math.min(pts[a * 3 + 2], pts[b * 3 + 2]) - reach) * invCell);
+            const hi0 = Math.floor((Math.max(pts[a * 3], pts[b * 3]) + reach) * invCell);
+            const hi1 = Math.floor((Math.max(pts[a * 3 + 1], pts[b * 3 + 1]) + reach) * invCell);
+            const hi2 = Math.floor((Math.max(pts[a * 3 + 2], pts[b * 3 + 2]) + reach) * invCell);
+            for (let x = lo0; x <= hi0; x++) for (let y = lo1; y <= hi1; y++) for (let z = lo2; z <= hi2; z++) {
                 const k = keyOf(x, y, z);
                 let at = grid.get(k);
                 if (!at) grid.set(k, at = []);
@@ -155,34 +163,56 @@
             }
             return near;
         };
+        const EMPTY_CANDIDATES = new Set();
         const field = {
             reach,
-            forTriangle(ids) {
-                // Only edges reachable across this cloth can trim the face.
-                // A folded lapel or an overlapping open front must not stamp
-                // its cut onto a different panel just behind it.
-                // (Each vertex's borders within four steps across the cloth are worked out once for the piece, outward
-                // from the border's own vertices; a face's are its three corners' together. Walking the cloth out
-                // from every face anew was a third of laying an outfit's picture.)
-                const near=nearBorders||(nearBorders=bordersNear());
-                const candidates=new Set();
-                for(const v of ids){const list=near.get(v);if(list)for(const id of list)candidates.add(id);}
-                return candidates;
+            forTriangle(v0, v1, v2) {
+                const near = nearBorders || (nearBorders = bordersNear());
+                if (Array.isArray(v0)) {
+                    const candidates = new Set();
+                    for (let i = 0; i < v0.length; i++) {
+                        const list = near.get(v0[i]);
+                        if (list) for (const id of list) candidates.add(id);
+                    }
+                    return candidates.size ? candidates : EMPTY_CANDIDATES;
+                }
+                const l0 = near.get(v0), l1 = near.get(v1), l2 = near.get(v2);
+                if (!l0 && !l1 && !l2) return EMPTY_CANDIDATES;
+                const candidates = new Set();
+                if (l0) for (const id of l0) candidates.add(id);
+                if (l1) for (const id of l1) candidates.add(id);
+                if (l2) for (const id of l2) candidates.add(id);
+                return candidates.size ? candidates : EMPTY_CANDIDATES;
+            },
+            forTriangleOrNull(v0, v1, v2) {
+                // Returns null when no border is within 4 steps (majority of interior cloth faces) so callers skip edge.at().
+                const near = nearBorders || (nearBorders = bordersNear());
+                const l0 = near.get(v0), l1 = v1 !== undefined ? near.get(v1) : null, l2 = v2 !== undefined ? near.get(v2) : null;
+                if (!l0 && !l1 && !l2) return null;
+                const candidates = new Set();
+                if (l0) for (const id of l0) candidates.add(id);
+                if (l1) for (const id of l1) candidates.add(id);
+                if (l2) for (const id of l2) candidates.add(id);
+                return candidates.size ? candidates : null;
             },
             at(p, candidates, detail=null) {
-                const list = grid.get(keyOf(Math.floor(p[0] / cell), Math.floor(p[1] / cell), Math.floor(p[2] / cell)));
+                if (candidates && candidates.size === 0) return Infinity;
+                const px = p[0], py = p[1], pz = p[2];
+                const list = grid.get(keyOf(Math.floor(px * invCell), Math.floor(py * invCell), Math.floor(pz * invCell)));
                 if (!list) return Infinity;
-                let best = Infinity,along=0,loopLength=0;
-                for (const s of list) {
-                    if(candidates&&!candidates.has(s))continue;
+                let best = Infinity, along = 0, loopLength = 0;
+                for (let li = 0; li < list.length; li++) {
+                    const s = list[li];
+                    if (candidates && !candidates.has(s)) continue;
                     const o = s * 6, ax = segs[o], ay = segs[o + 1], az = segs[o + 2];
                     const bx = segs[o + 3] - ax, by = segs[o + 4] - ay, bz = segs[o + 5] - az;
                     const l2 = bx * bx + by * by + bz * bz || 1e-12;
-                    const t = Math.max(0, Math.min(1, ((p[0] - ax) * bx + (p[1] - ay) * by + (p[2] - az) * bz) / l2));
-                    const dx = p[0] - ax - bx * t, dy = p[1] - ay - by * t, dz = p[2] - az - bz * t, d = dx * dx + dy * dy + dz * dz;
-                    if (d < best) {best = d;along=phase[s]+advance[s]*t;loopLength=perimeter[s];}
+                    let t = ((px - ax) * bx + (py - ay) * by + (pz - az) * bz) / l2;
+                    if (t < 0) t = 0; else if (t > 1) t = 1;
+                    const dx = px - ax - bx * t, dy = py - ay - by * t, dz = pz - az - bz * t, d = dx * dx + dy * dy + dz * dz;
+                    if (d < best) { best = d; along = phase[s] + advance[s] * t; loopLength = perimeter[s]; }
                 }
-                if(detail){detail.edgeAlong=along;detail.edgeLoopLength=loopLength;}
+                if (detail) { detail.edgeAlong = along; detail.edgeLoopLength = loopLength; }
                 const d = Math.sqrt(best);
                 return d <= reach ? d : Infinity;
             }
@@ -264,66 +294,100 @@
                 loops.set(loop++,u);
             }
         }
+        const P = laid.positions, F = laid.field, V = laid.vals, E = laid.edge, O = laid.origin, IT = laid.internalTrim;
+        const nv = P.length / 3, rimStart = laid.rimStart;
+        const hasHem = hemUV.size > 0;
+        // Cache per-(vertex, fam) chainValue and per-vertex surface position: each vertex is shared by ~6 triangles.
+        const cvCache = [new Array(nv), new Array(nv), new Array(nv), new Array(nv), new Array(nv)];
+        const surfCache = new Array(nv);
+        const getCV = (v, f) => {
+            const row = cvCache[f];
+            let val = row[v];
+            if (!val) {
+                val = chainValue(an, laid, v, f);
+                if (f === 0 && Number.isFinite(F[v].spineAng)) val.ang = F[v].spineAng;
+                row[v] = val;
+            }
+            return val;
+        };
+        const getSurf = v => {
+            let s = surfCache[v];
+            if (!s) { const o = v * 3; surfCache[v] = s = [P[o], P[o + 1], P[o + 2]]; }
+            return s;
+        };
+        const armLX = Math.abs(an.chains.armL[1][0]) * 0.98, armRX = Math.abs(an.chains.armR[1][0]) * 0.98;
+        const projKeys = ['0:-1', '0:1', '1:-1', '1:1', '2:-1', '2:1'];
         for (let t = 0; t < I.length; t += 3) {
-            const c = [I[t], I[t + 1], I[t + 2]];
+            const v0 = I[t], v1 = I[t + 1], v2 = I[t + 2];
             let fam;
             if (skirt) fam = 5;
             else {
-                const count = [0, 0, 0, 0, 0];
-                for (const v of c) count[laid.field[v].fam]++;
-                fam = count.indexOf(Math.max(...count));
-                if(fam===1||fam===2){
-                    const x=c.reduce((sum,v)=>sum+chainValue(an,laid,v,0).rest[0]/3,0),shoulder=an.chains[fam===1?'armL':'armR'][1];
-                    if(Math.abs(x)<Math.abs(shoulder[0])*.98)fam=0;
+                const f0 = F[v0].fam, f1 = F[v1].fam, f2 = F[v2].fam;
+                if (f0 === f1 || f0 === f2) fam = f0;
+                else if (f1 === f2) fam = f1;
+                else fam = f0 < f1 ? (f0 < f2 ? f0 : f2) : (f1 < f2 ? f1 : f2);
+                if (fam === 1 || fam === 2) {
+                    const x = (getCV(v0, 0).rest[0] + getCV(v1, 0).rest[0] + getCV(v2, 0).rest[0]) / 3;
+                    if (Math.abs(x) < (fam === 1 ? armLX : armRX)) fam = 0;
                 }
             }
-            const values = c.map(v => {
-                const value=chainValue(an,laid,v,fam===5?0:fam);
-                // Below the hips the body's blended chain angle turns toward
-                // each leg. Fabric wrapping the trunk/skirt needs its own
-                // continuous bearing, or rear prints collapse into a fan.
-                if((fam===0||fam===5)&&Number.isFinite(laid.field[v].spineAng))value.ang=laid.field[v].spineAng;
-                return value;
-            });
-            // A triangle across the seam behind: carried round so its corners sit together.
-            const angs = values.map(x => x.ang);
-            if (Math.max(...angs) - Math.min(...angs) > Math.PI) values.forEach(x => { if (x.ang < 0) x.ang += TAU; });
-            // The spine lies near the back of the body. A cylindrical chart around it
-            // overlaps the upper chest/shoulders, repainting triangles on top of each other.
-            // Use separate planar panels on limbs too. Cylindrical sleeve charts
-            // overlap at bent shoulders/elbows and repaint one face with another
-            // face's pattern, producing broken diamonds and zigzag trim.
-            let projection=null;
-            {const P=laid.positions,[a,b,d]=c.map(v=>v*3),u=[0,1,2].map(k=>P[b+k]-P[a+k]),v=[0,1,2].map(k=>P[d+k]-P[a+k]);
-                // The actual face, rather than its smoothed shading normal:
-                // a tiny shoulder face can face sideways under a front-facing
-                // vertex normal, collapsing its weave into a bright sliver.
-                const normal=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]],axis=normal.map(Math.abs).indexOf(Math.max(...normal.map(Math.abs))),sign=normal[axis]<0?-1:1;projection={axis,sign,key:axis+':'+sign};}
-            const R = an.radius[fam] * (fam === 0 ? 1.35 : 1.15), U = an.unit[fam];
-            const corners = values.map((x, k) => {const surface=Array.from(laid.positions.subarray(c[k]*3,c[k]*3+3));return {
-                printU:x.ang*R,printV:(fam===5?x.u:x.s)*U,trimSuppressed:laid.internalTrim?.[laid.origin[c[k]]] ? 1 : 0,surface, v: c[k], cu: projection ? (projection.axis===0?surface[2]*projection.sign:surface[0]*projection.sign) : x.ang * R, cv: projection ? (projection.axis===1?surface[2]:surface[1]) : (fam === 5 ? x.u : x.s) * U, s: x.s, ang: x.ang, rest: x.rest,
-                y: surface[1], val: laid.vals[c[k]], vm: laid.internalTrim?.[laid.origin[c[k]]] ? .03 : laid.edge ? (laid.vals[c[k]] < 0 ? -0.001 : laid.edge[c[k]]) : laid.vals[c[k]] * (fam === 5 ? an.unit[5] / 4 : an.unit[fam]), fam: fam === 5 ? 0 : fam, u: x.u,
-                // Meters per unit along the chain and round it: how fast a print's bands change over one texel.
-                su: an.unit[fam === 5 ? 0 : fam], rad: R
-            };});
-            // A triangle of the cloth itself (not its folded rim) is measured from the cut edge per texel: a sewn
-            // waist's band too, from the waist seam, so it runs even rather than in the steps of its marked vertices.
-            if (c.every(v => (laid.rimStart == null || v < laid.rimStart) && laid.vals[v] >= 0)) corners.exact = true;
-            let chartKey=projection?fam+':'+projection.key:fam;
-            if(c.some(v=>v>=laid.rimStart)&&c.every(v=>hemUV.has(v))){
-                const points=c.map(v=>hemUV.get(v)),length=loops.get(points[0].loop),us=points.map(p=>p.u);
-                if(Math.max(...us)-Math.min(...us)>length*.5)for(let k=0;k<3;k++)if(us[k]<length*.5)us[k]+=length;
-                const bucket=Math.floor(Math.min(...us)/.30),key='hem:'+points[0].loop+':'+bucket;
-                corners.forEach((q,k)=>{q.cu=us[k]-bucket*.30;q.cv=points[k].v;});
-                corners.exact=false;projection={key};chartKey=key;
+            const cfam = fam === 5 ? 0 : fam;
+            const x0 = getCV(v0, cfam), x1 = getCV(v1, cfam), x2 = getCV(v2, cfam);
+            let a0 = x0.ang, a1 = x1.ang, a2 = x2.ang;
+            const minA = a0 < a1 ? (a0 < a2 ? a0 : a2) : (a1 < a2 ? a1 : a2);
+            const maxA = a0 > a1 ? (a0 > a2 ? a0 : a2) : (a1 > a2 ? a1 : a2);
+            if (maxA - minA > Math.PI) { if (a0 < 0) a0 += TAU; if (a1 < 0) a1 += TAU; if (a2 < 0) a2 += TAU; }
+            const o0 = v0 * 3, o1 = v1 * 3, o2 = v2 * 3;
+            const ux = P[o1] - P[o0], uy = P[o1 + 1] - P[o0 + 1], uz = P[o1 + 2] - P[o0 + 2];
+            const vx = P[o2] - P[o0], vy = P[o2 + 1] - P[o0 + 1], vz = P[o2 + 2] - P[o0 + 2];
+            const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+            const ax = nx < 0 ? -nx : nx, ay = ny < 0 ? -ny : ny, az = nz < 0 ? -nz : nz;
+            const axis = ax >= ay && ax >= az ? 0 : ay >= az ? 1 : 2;
+            const nVal = axis === 0 ? nx : axis === 1 ? ny : nz;
+            const sign = nVal < 0 ? -1 : 1;
+            let pKey = projKeys[axis * 2 + (sign > 0 ? 1 : 0)];
+            const R = an.radius[fam] * (fam === 0 ? 1.35 : 1.15), U = an.unit[fam], su = an.unit[cfam];
+            const edgeScale = fam === 5 ? an.unit[5] / 4 : U;
+            const s0 = getSurf(v0), s1 = getSurf(v1), s2 = getSurf(v2);
+            const makeCorner = (v, x, ang, surface) => {
+                const sup = IT && IT[O[v]] ? 1 : 0;
+                const val = V[v];
+                return {
+                    printU: ang * R, printV: (fam === 5 ? x.u : x.s) * U, trimSuppressed: sup, surface, v,
+                    cu: (axis === 0 ? surface[2] : surface[0]) * sign, cv: axis === 1 ? surface[2] : surface[1],
+                    s: x.s, ang, rest: x.rest, y: surface[1], val,
+                    vm: sup ? 0.03 : E ? (val < 0 ? -0.001 : E[v]) : val * edgeScale,
+                    fam: cfam, u: x.u, su, rad: R
+                };
+            };
+            const q0 = makeCorner(v0, x0, a0, s0), q1 = makeCorner(v1, x1, a1, s1), q2 = makeCorner(v2, x2, a2, s2);
+            const corners = [q0, q1, q2];
+            if ((rimStart == null || (v0 < rimStart && v1 < rimStart && v2 < rimStart)) && V[v0] >= 0 && V[v1] >= 0 && V[v2] >= 0) corners.exact = true;
+            let chartKey = fam + ':' + pKey;
+            if (hasHem && (v0 >= rimStart || v1 >= rimStart || v2 >= rimStart)) {
+                const h0 = hemUV.get(v0), h1 = hemUV.get(v1), h2 = hemUV.get(v2);
+                if (h0 && h1 && h2) {
+                    const length = loops.get(h0.loop), half = length * 0.5;
+                    let u0 = h0.u, u1 = h1.u, u2 = h2.u;
+                    const minU = u0 < u1 ? (u0 < u2 ? u0 : u2) : (u1 < u2 ? u1 : u2);
+                    const maxU = u0 > u1 ? (u0 > u2 ? u0 : u2) : (u1 > u2 ? u1 : u2);
+                    if (maxU - minU > half) { if (u0 < half) u0 += length; if (u1 < half) u1 += length; if (u2 < half) u2 += length; }
+                    const mU = u0 < u1 ? (u0 < u2 ? u0 : u2) : (u1 < u2 ? u1 : u2);
+                    const bucket = Math.floor(mU / 0.30), bOff = bucket * 0.30;
+                    q0.cu = u0 - bOff; q0.cv = h0.v; q1.cu = u1 - bOff; q1.cv = h1.v; q2.cu = u2 - bOff; q2.cv = h2.v;
+                    corners.exact = false; pKey = 'hem:' + h0.loop + ':' + bucket; chartKey = pKey;
+                }
             }
             let chart = byKey.get(chartKey);
-            if (!chart) byKey.set(chartKey, chart = { fam, projection:projection?.key, tris: [], min: [Infinity, Infinity], max: [-Infinity, -Infinity] });
+            if (!chart) byKey.set(chartKey, chart = { fam, projection: pKey, tris: [], min: [Infinity, Infinity], max: [-Infinity, -Infinity] });
             chart.tris.push(corners);
-            for (const k of corners) {
-                chart.min[0] = Math.min(chart.min[0], k.cu); chart.min[1] = Math.min(chart.min[1], k.cv);
-                chart.max[0] = Math.max(chart.max[0], k.cu); chart.max[1] = Math.max(chart.max[1], k.cv);
-            }
+            const cmin = chart.min, cmax = chart.max;
+            if (q0.cu < cmin[0]) cmin[0] = q0.cu; if (q0.cu > cmax[0]) cmax[0] = q0.cu;
+            if (q1.cu < cmin[0]) cmin[0] = q1.cu; if (q1.cu > cmax[0]) cmax[0] = q1.cu;
+            if (q2.cu < cmin[0]) cmin[0] = q2.cu; if (q2.cu > cmax[0]) cmax[0] = q2.cu;
+            if (q0.cv < cmin[1]) cmin[1] = q0.cv; if (q0.cv > cmax[1]) cmax[1] = q0.cv;
+            if (q1.cv < cmin[1]) cmin[1] = q1.cv; if (q1.cv > cmax[1]) cmax[1] = q1.cv;
+            if (q2.cv < cmin[1]) cmin[1] = q2.cv; if (q2.cv > cmax[1]) cmax[1] = q2.cv;
         }
         const charts=[];
         for(const chart of byKey.values()){
@@ -332,16 +396,39 @@
             // upward-facing shoulder and a fold near the waist, for example.
             // Packing them together lets one panel repaint the other's texels.
             // Keep each edge-connected panel in its own rectangle.
-            const parent=chart.tris.map((_,i)=>i),edges=new Map();
-            const find=i=>{while(parent[i]!==i){parent[i]=parent[parent[i]];i=parent[i];}return i;};
-            chart.tris.forEach((tri,i)=>{for(let k=0;k<3;k++){const a=tri[k].v,b=tri[(k+1)%3].v,key=Math.min(a,b)+':'+Math.max(a,b);if(edges.has(key)){const x=find(i),y=find(edges.get(key));parent[x]=y;}else edges.set(key,i);}});
-            const panels=new Map();
-            chart.tris.forEach((tri,i)=>{const key=find(i);if(!panels.has(key))panels.set(key,[]);panels.get(key).push(tri);});
-            let panel=0;
-            for(const tris of panels.values()){
-                const out={fam:chart.fam,projection:chart.projection+':panel'+panel++,tris,min:[Infinity,Infinity],max:[-Infinity,-Infinity]};
-                for(const tri of tris)for(const q of tri){out.min[0]=Math.min(out.min[0],q.cu);out.min[1]=Math.min(out.min[1],q.cv);out.max[0]=Math.max(out.max[0],q.cu);out.max[1]=Math.max(out.max[1],q.cv);}
-                charts.push(out);
+            const nt = chart.tris.length, parent = new Int32Array(nt), edges = new Map();
+            for (let i = 0; i < nt; i++) parent[i] = i;
+            const find = i => { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; };
+            for (let i = 0; i < nt; i++) {
+                const tri = chart.tris[i], v0 = tri[0].v, v1 = tri[1].v, v2 = tri[2].v;
+                for (let k = 0; k < 3; k++) {
+                    const a = k === 0 ? v0 : k === 1 ? v1 : v2;
+                    const b = k === 0 ? v1 : k === 1 ? v2 : v0;
+                    const ekey = a < b ? a * 1048576 + b : b * 1048576 + a;
+                    const prev = edges.get(ekey);
+                    if (prev !== undefined) { parent[find(i)] = find(prev); }
+                    else edges.set(ekey, i);
+                }
+            }
+            const panels = new Map();
+            for (let i = 0; i < nt; i++) {
+                const rootId = find(i);
+                let list = panels.get(rootId);
+                if (!list) panels.set(rootId, list = []);
+                list.push(chart.tris[i]);
+            }
+            let panel = 0;
+            for (const tris of panels.values()) {
+                let min0 = Infinity, min1 = Infinity, max0 = -Infinity, max1 = -Infinity;
+                for (let ti = 0, tl = tris.length; ti < tl; ti++) {
+                    const tri = tris[ti];
+                    for (let k = 0; k < 3; k++) {
+                        const q = tri[k];
+                        if (q.cu < min0) min0 = q.cu; if (q.cu > max0) max0 = q.cu;
+                        if (q.cv < min1) min1 = q.cv; if (q.cv > max1) max1 = q.cv;
+                    }
+                }
+                charts.push({ fam: chart.fam, projection: chart.projection + ':panel' + panel++, tris, min: [min0, min1], max: [max0, max1] });
             }
         }
         return charts;
@@ -550,14 +637,15 @@
      * RRCharacterFabric), hip (the average body's hip height) } for the wear
      * the cloth takes.
      */
-    function shade(look, colors, p, fab) {
-        const [c1, c2, trim] = colors;
+    function shade(look, colors, p, fab, outBuf, quick) {
+        const c1 = colors[0], c2 = colors[1], trim = colors[2];
         let t = 0, direct = null;
-        const sc = look.scale || 1, px = p.px || 0,printU=p.printU??p.cu,printV=p.printV??p.cv;
+        const sc = look.scale || 1, px = p.px || 0, printU = p.printU ?? p.cu, printV = p.printV ?? p.cv;
         const s = (p.fam === 0 ? p.y * 7.3 : p.s * 1.2) * sc, a = p.ang;
         // One texel's width in the print's own measure: around the body (meters) and along it.
         const wu = px * sc, ws = px * sc * (p.fam === 0 ? 7.3 : 1.2 / Math.max(p.su || 0.25, 1e-3));
-        switch (look.pattern) {
+        const pat = look.pattern;
+        if (pat && pat !== 'solid') switch (pat) {
             case 'fleet': case 'officer': case 'technical': case 'expedition': case 'pressure': direct = futuristic(look, colors, p); break;
             case 'stripes': t = pulse(p.y * 14.6 * sc, 0.5, px * 14.6 * sc); break;
             case 'pinstripes': t = pulse(s * 6, 0.12, ws * 6); break;
@@ -660,18 +748,29 @@
             case 'emblem': direct = emblem(p, look, c1, c2, trim); break;
             default: t = 0;
         }
-        let rgb = direct || (t <= 0 ? c1 : t >= 1 ? c2 : mixc(c1, c2, t));
-        if(look.mark)rgb=Marks.garment(rgb,look.mark,p);
+        const out = outBuf || [0, 0, 0];
+        let r0, g0, b0;
+        if (direct) { r0 = direct[0]; g0 = direct[1]; b0 = direct[2]; }
+        else if (t <= 0) { r0 = c1[0]; g0 = c1[1]; b0 = c1[2]; }
+        else if (t >= 1) { r0 = c2[0]; g0 = c2[1]; b0 = c2[2]; }
+        else { r0 = c1[0] + (c2[0] - c1[0]) * t; g0 = c1[1] + (c2[1] - c1[1]) * t; b0 = c1[2] + (c2[2] - c1[2]) * t; }
+        if (look.mark) { out[0] = r0; out[1] = g0; out[2] = b0; const mr = Marks.garment(out, look.mark, p); r0 = mr[0]; g0 = mr[1]; b0 = mr[2]; }
         // Edges filtered over a texel (never less than half a millimeter).
-        const aa = Math.max(0.0005, px * 0.6);
+        const aa = px * 0.6 > 0.0005 ? px * 0.6 : 0.0005;
         // A trim: an even band in from the cut edge (its width in the garment's own units, about 15 cm each),
         // its inner edge a clean line rather than a stair of texels.
-        const bindingWidth=look.bindingWidth??look.trimWidth*.15;
-        const edgeDistance=look.surfaceBinding&&p.val<0?p.cv:p.vm;
-        const trimAllowed=1-smoothstep(.1,.9,p.trimSuppressed||0);
-        const band = (!look.physicalBinding||look.surfaceBinding)&&look.trimWidth&&edgeDistance>=0?(1-smoothstep(bindingWidth-aa,bindingWidth+aa,edgeDistance))*trimAllowed:0;
-        if (band > 0) rgb = mixc(rgb, trim, band);
-        const materialU=p.rest[0]+p.rest[2]*.6,materialV=p.rest[1];
+        const bindingWidth = look.bindingWidth ?? look.trimWidth * 0.15;
+        const edgeDistance = look.surfaceBinding && p.val < 0 ? p.cv : p.vm;
+        const trimAllowed = 1 - smoothstep(0.1, 0.9, p.trimSuppressed || 0);
+        const band = (!look.physicalBinding || look.surfaceBinding) && look.trimWidth && edgeDistance >= 0 ? (1 - smoothstep(bindingWidth - aa, bindingWidth + aa, edgeDistance)) * trimAllowed : 0;
+        if (band > 0) { r0 += (trim[0] - r0) * band; g0 += (trim[1] - g0) * band; b0 += (trim[2] - b0) * band; }
+        if (quick) {
+            const kq = p.val < 0 ? 0.6 : 1;
+            out[0] = r0 * kq; out[1] = g0 * kq; out[2] = b0 * kq; out.length = 3;
+            return out;
+        }
+        const pRest = p.rest;
+        const materialU = pRest[0] + pRest[2] * 0.6, materialV = pRest[1];
         const kind = fab && fab.kind;
         const hard = look.material === 'metal' || look.material === 'gold';
         let k;
@@ -684,35 +783,33 @@
             k = leather
                 ? 0.95 + 0.05 * noise(materialU * 60, materialV * 60) + 0.05 * noise(materialU * 14, materialV * 14)
                 : 0.97 + 0.025 * noise(materialU * 160, materialV * 160) + 0.015 * noise(materialU * 9, materialV * 9);
-            // Coarse fold shading painted in the rest pose stays glued to a
-            // bending garment. Let its actual drape supply those light changes;
-            // keep only a quiet material grain in the color picture.
             // A hem: the edge turned under (a little darker for the double layer), stitched a finger's width in.
             if (p.vm >= 0 && p.vm < 0.014 + aa) {
                 const hem = (1 - smoothstep(0.014 - aa, 0.014 + aa, p.vm)) * (1 - band) * trimAllowed;
                 k *= 1 - 0.05 * hem;
-                const stitch = line(p.vm - 0.006, 0.00055, aa) * pulse((p.edgeAlong??p.cu) / 0.003, 0.55, px / 0.003) * hem;
+                const stitch = line(p.vm - 0.006, 0.00055, aa) * pulse((p.edgeAlong ?? p.cu) / 0.003, 0.55, px / 0.003) * hem;
                 if (stitch > 0) {
-                    const lum = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+                    const lum = 0.2126 * r0 + 0.7152 * g0 + 0.0722 * b0;
                     k *= 1 + ((lum > 0.25 ? 0.72 : 1.45) - 1) * stitch;
                 }
             }
             // Leather and rubber: the cut edge burnished darker.
             if (leather && p.vm >= 0) k *= 1 - 0.22 * (1 - smoothstep(0.003 - aa, 0.003 + aa, p.vm));
-            if (p.vm >= 0) rgb = wear(rgb, kind, p, fab, look);
+            if (p.vm >= 0) {
+                out[0] = r0; out[1] = g0; out[2] = b0;
+                wearInPlace(out, kind, p, fab, look);
+                r0 = out[0]; g0 = out[1]; b0 = out[2];
+            }
             // New cloth's own character at a distance (a worn piece's is RRCharacterWear's).
             if (!look.wearInfo) {
-                // A dark cloth shows its yarns' unevenness more (a charcoal worsted's lighter fibres), not less.
-                const lum = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2], t = clothTone(kind, p) - 1;
-                k *= 1 + t * (1 + .8 * (1 - smoothstep(0.015, 0.15, lum)));
-                // Resolvable yarn bundles and dye flecks give pale cloth a material
-                // character too. Sub-texel fibres remain in the repeating relief map.
-                k *= Fabric?.dye ? Fabric.dye(kind,p.surface||p.rest,px) : 1;
+                const lum = 0.2126 * r0 + 0.7152 * g0 + 0.0722 * b0, ct = clothTone(kind, p) - 1;
+                k *= 1 + ct * (1 + 0.8 * (1 - smoothstep(0.015, 0.15, lum)));
+                k *= Fabric?.dye ? Fabric.dye(kind, p.surface || pRest, px) : 1;
             }
         }
         // The rim's inner face, toward the body, in shadow.
         if (p.val < 0) k *= 0.6;
-        const out = [rgb[0] * k, rgb[1] * k, rgb[2] * k];
+        out[0] = r0 * k; out[1] = g0 * k; out[2] = b0 * k; out.length = 3;
         // A worn piece (its look's `wearInfo`): weathered, its holes cut out of the picture's alpha.
         return look.wearInfo && Wear ? Wear.paint(out, look, p) : out;
     }
@@ -744,30 +841,46 @@
         }
     }
 
-    function wear(rgb, kind, p, fab, look) {
+    function wearInPlace(rgb, kind, p, fab, look) {
         const R = p.rest, edge = 1 - smoothstep(0, 0.016, p.vm);
+        let r = rgb[0], g = rgb[1], b = rgb[2];
         if (kind === 'denim') {
             const leg = p.fam === 3 || p.fam === 4;
-            const knee = leg ? smoothstep(0.1, 0.8, Math.cos(p.ang)) * Math.exp(-(((p.s - 1) / 0.2) ** 2)) : 0;
+            const ks = (p.s - 1) / 0.2;
+            const knee = leg ? smoothstep(0.1, 0.8, Math.cos(p.ang)) * Math.exp(-(ks * ks)) : 0;
             const hip = fab && fab.hip || 0.885;
-            const seat = p.fam === 0 && R[2] < -0.02 ? Math.exp(-(((R[1] - hip + 0.09) / 0.06) ** 2)) * smoothstep(-0.02, -0.07, R[2]) : 0;
-            // The front of the thighs, under the pockets.
-            const thigh = leg ? smoothstep(0.3, 0.9, Math.cos(p.ang)) * Math.exp(-(((p.s - 0.25) / 0.18) ** 2)) * 0.6 : 0;
-            const faded = Math.min(1, Math.max(edge * 0.75, knee, seat * 0.8, thigh));
-            const streak = (noise((R[0]+R[2]*.6)*230,R[1]*24)-.5)*.022;
-            const lum = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
-            const washed = [0, 1, 2].map(c => Math.min(1, (rgb[c] * 0.8 + lum * 0.2) * 1.9 + 0.03));
-            rgb = mixc(rgb, washed, faded * 0.06).map(c => c * (1 + streak));
+            let seat = 0;
+            if (p.fam === 0 && R[2] < -0.02) { const sy = (R[1] - hip + 0.09) / 0.06; seat = Math.exp(-(sy * sy)) * smoothstep(-0.02, -0.07, R[2]); }
+            const ts = (p.s - 0.25) / 0.18;
+            const thigh = leg ? smoothstep(0.3, 0.9, Math.cos(p.ang)) * Math.exp(-(ts * ts)) * 0.6 : 0;
+            let faded = edge * 0.75;
+            if (knee > faded) faded = knee;
+            if (seat * 0.8 > faded) faded = seat * 0.8;
+            if (thigh > faded) faded = thigh;
+            if (faded > 1) faded = 1;
+            const streak = 1 + (noise((R[0] + R[2] * 0.6) * 230, R[1] * 24) - 0.5) * 0.022;
+            const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            const wr = Math.min(1, (r * 0.8 + lum * 0.2) * 1.9 + 0.03);
+            const wg = Math.min(1, (g * 0.8 + lum * 0.2) * 1.9 + 0.03);
+            const wb = Math.min(1, (b * 0.8 + lum * 0.2) * 1.9 + 0.03);
+            const wf = faded * 0.06;
+            r = (r + (wr - r) * wf) * streak;
+            g = (g + (wg - g) * wf) * streak;
+            b = (b + (wb - b) * wf) * streak;
         } else if (kind === 'leather' || kind === 'suede') {
-            // Rubbed lighter at the elbows and knees, along the edges the hand touches.
-            const joint = (p.fam === 1 || p.fam === 2) ? Math.exp(-(((p.s - 2) / 0.18) ** 2)) : (p.fam === 3 || p.fam === 4) ? Math.exp(-(((p.s - 1) / 0.18) ** 2)) * smoothstep(0, 0.8, Math.cos(p.ang)) : 0;
-            const rub = Math.max(joint * 0.6, edge * 0.25) * (kind === 'suede' ? 0.5 : 1);
-            rgb = rgb.map(c => c * (1 + 0.22 * rub));
+            let joint = 0;
+            if (p.fam === 1 || p.fam === 2) { const js = (p.s - 2) / 0.18; joint = Math.exp(-(js * js)); }
+            else if (p.fam === 3 || p.fam === 4) { const js = (p.s - 1) / 0.18; joint = Math.exp(-(js * js)) * smoothstep(0, 0.8, Math.cos(p.ang)); }
+            const rub = (joint * 0.6 > edge * 0.25 ? joint * 0.6 : edge * 0.25) * (kind === 'suede' ? 0.5 : 1);
+            const mul = 1 + 0.22 * rub;
+            r *= mul; g *= mul; b *= mul;
         }
-        // Dust along a hem low on the leg or the skirt (faint on new clothes: a pale band read as a stain on a dark suit).
-        const low = 1 - smoothstep(0.22, 0.45, R[1]);
-        const dust = (1 - smoothstep(0, 0.07, p.vm)) * low * (look && !look.wearInfo ? 0.04 : 0.16);
-        return dust > 0 ? mixc(rgb, [0.3, 0.26, 0.21], dust) : rgb;
+        if (R[1] < 0.45 && p.vm < 0.07) {
+            const low = 1 - smoothstep(0.22, 0.45, R[1]);
+            const dust = (1 - smoothstep(0, 0.07, p.vm)) * low * (look && !look.wearInfo ? 0.04 : 0.16);
+            if (dust > 0) { r += (0.3 - r) * dust; g += (0.26 - g) * dust; b += (0.21 - b) * dust; }
+        }
+        rgb[0] = r; rgb[1] = g; rgb[2] = b;
     }
 
     /**
@@ -797,16 +910,17 @@
             }
         }
 
+        const quick = !!(options && options.quick);
         const luminous = entries.some(e => e.look.lightStyle && e.look.lightStyle !== 'none' && e.look.lightIntensity > 0);
-        // The cloth's own tiles (a full-size picture only: a thumbnail's is too small to show a weave).
-        const tiled = size >= 1024 && !!Fabric;
+        // The cloth's own repeating tiles on TEXCOORD_1 (512+ previews and 2048 saves; 256 thumbnails and Stage 1 quick skip tiles).
+        const tiled = !quick && size >= 512 && !!Fabric;
         const fabs = entries.map(e => fabricOf(an, e));
         // Painted on helper threads where there are some (RRHelperThreads), each its share of the charts, while the parts'
         // vertices are listed here; else here, chart by chart.
-        const helping = paintOnHelpers(an, entries, all, size, scale, luminous);
+        const helping = quick ? null : paintOnHelpers(an, entries, all, size, scale, luminous);
         let data = helping ? null : new Uint8Array(size * size * 4), filled = helping ? null : new Uint8Array(size * size);
         let emission = !helping && luminous ? new Uint8Array(size * size * 4) : null;
-        const edges = helping ? null : entries.map(e => edgeOf(an, e));
+        const edges = (helping || quick) ? null : entries.map(e => edgeOf(an, e));
         const groups = new Map(), maps = [];
         for (const c of all) {
             const e = entries[c.entry], fab = fabs[c.entry];
@@ -846,7 +960,7 @@
                 return i;
             };
             for (const tri of c.tris) g.index.push(vertexFor(tri[0]), vertexFor(tri[1]), vertexFor(tri[2]));
-            if (!helping) paintChart(c, e, fab, edges[c.entry], scale, size, data, filled, emission);
+            if (!helping) paintChart(c, e, fab, edges ? edges[c.entry] : null, scale, size, data, filled, emission, quick);
         }
         if (helping) {
             const painted = helping.wait();
@@ -885,19 +999,20 @@
     const edgeOf = (an, e) => edgeField(an, e.laid.piece, Math.max(0.02, (e.look.trimWidth || 0) * 0.15 + 0.004), e.laid);
 
     /** Paints one chart's texels: its triangles in order (where two meet, the later one's texel stands). */
-    function paintChart(c, e, fab, edge, scale, size, data, filled, emission) {
+    function paintChart(c, e, fab, edge, scale, size, data, filled, emission, quick) {
         const colors = [Outfit.linear(e.look.color), Outfit.linear(e.look.color2 || e.look.color), Outfit.linear(e.look.trim || e.look.color2 || e.look.color)];
         const glow = Outfit.linear(e.look.lightColor || '#70dfff').map(v => v * (e.look.lightIntensity || 0));
-        const px = 1 / scale;
+        const px = 1 / scale, edgeReach = edge ? edge.reach : 0, outRgb = [0, 0, 0], outGlow = [0, 0, 0];
         const color = p => {
             // The cut edge's distance at this very texel, not drawn straight across a triangle three centimeters wide.
-            if (p.exact && edge) p.vm = Math.min(edge.reach, edge.at(p.surface,p.edgeCandidates,p));
+            if (p.exact && edge) p.vm = p.edgeCandidates ? Math.min(edgeReach, edge.at(p.surface, p.edgeCandidates, p)) : edgeReach;
             p.px = px;
-            return shade(e.look, colors, p, fab);
+            return shade(e.look, colors, p, fab, outRgb, quick);
         };
-        const light = p => { const mask = lightMask(e.look, p); return glow.map(v => v * mask); };
-        for (const tri of c.tris) {
-            if(tri.exact&&edge)tri.edgeCandidates=edge.forTriangle(tri.map(q=>q.v));
+        const light = p => { const mask = lightMask(e.look, p); outGlow[0] = glow[0] * mask; outGlow[1] = glow[1] * mask; outGlow[2] = glow[2] * mask; return outGlow; };
+        for (let ti = 0; ti < c.tris.length; ti++) {
+            const tri = c.tris[ti];
+            if (tri.exact && edge) tri.edgeCandidates = edge.forTriangleOrNull(tri[0].v, tri[1].v, tri[2].v);
             raster(tri, c, scale, size, data, filled, color, emission, light);
         }
     }
@@ -910,7 +1025,9 @@
      */
     function paintOnHelpers(an, entries, all, size, scale, luminous) {
         const Threads = helperThreads();
-        if (!Threads || size < 1024 || all.length < 8 || typeof __filename === 'undefined') return null;
+        // Below 2048, structured-cloning entries and re-running charts()+edgeOf() across worker threads costs more than
+        // painting single-threaded on weak/mid CPUs; keep helper threads for 2048+ save/export atlases.
+        if (!Threads || size < 2048 || all.length < 8 || typeof __filename === 'undefined') return null;
         // (A garment whose picture is made by its own code, a light pattern's glowMask, cannot be sent to a helper.)
         if (entries.some(e => e && Object.values(e.look || {}).some(v => typeof v === 'function'))) return null;
         const n = Threads.count();
@@ -1023,37 +1140,61 @@
 
     /** Paints one chart triangle's texels. */
     function raster(tri, chart, scale, size, data, filled, color, emission, light) {
-        const px = tri.map(k => chart.at[0] + (k.cu - chart.min[0]) * scale), py = tri.map(k => chart.at[1] + (k.cv - chart.min[1]) * scale);
-        const area = (px[1] - px[0]) * (py[2] - py[0]) - (px[2] - px[0]) * (py[1] - py[0]);
+        const A = tri[0], B = tri[1], C = tri[2], at0 = chart.at[0], at1 = chart.at[1], min0 = chart.min[0], min1 = chart.min[1];
+        const px0 = at0 + (A.cu - min0) * scale, px1 = at0 + (B.cu - min0) * scale, px2 = at0 + (C.cu - min0) * scale;
+        const py0 = at1 + (A.cv - min1) * scale, py1 = at1 + (B.cv - min1) * scale, py2 = at1 + (C.cv - min1) * scale;
+        const area = (px1 - px0) * (py2 - py0) - (px2 - px0) * (py1 - py0);
         if (Math.abs(area) < 1e-9) return;
-        const x0 = Math.max(0, Math.floor(Math.min(...px)) - 1), x1 = Math.min(size - 1, Math.ceil(Math.max(...px)) + 1);
-        const y0 = Math.max(0, Math.floor(Math.min(...py)) - 1), y1 = Math.min(size - 1, Math.ceil(Math.max(...py)) + 1);
-        const A = tri[0], B = tri[1], C = tri[2], tol = -0.75 / Math.sqrt(Math.abs(area));
-        const p = { edgeCandidates:tri.edgeCandidates, fam: tri[0].fam, s: 0, ang: 0, cu: 0, cv: 0, y: 0, val: 0, vm: 0, u: 0, printU:0,printV:0,trimSuppressed:0, rest: [0, 0, 0], surface:[0,0,0], su: tri[0].su, rad: tri[0].rad, exact: !!tri.exact, px: 1 / scale };
-        for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-            const cx = x + 0.5, cy = y + 0.5;
-            let w0 = ((px[1] - cx) * (py[2] - cy) - (px[2] - cx) * (py[1] - cy)) / area;
-            let w1 = ((px[2] - cx) * (py[0] - cy) - (px[0] - cx) * (py[2] - cy)) / area;
-            let w2 = 1 - w0 - w1;
-            // Half a texel past the edge too, so neighboring triangles meet without a gap.
-            if (w0 < tol || w1 < tol || w2 < tol) continue;
-            const o = y * size + x;
-            if (filled[o] === 2) continue;
-            const inside = w0 >= 0 && w1 >= 0 && w2 >= 0;
-            w0 = Math.max(0, w0); w1 = Math.max(0, w1); w2 = Math.max(0, w2);
-            const ws = w0 + w1 + w2; w0 /= ws; w1 /= ws; w2 /= ws;
-            // Written out, not looked up by name: this runs once per texel of a 2048 picture.
-            p.printU = A.printU * w0 + B.printU * w1 + C.printU * w2; p.printV = A.printV * w0 + B.printV * w1 + C.printV * w2;
-            p.trimSuppressed = A.trimSuppressed * w0 + B.trimSuppressed * w1 + C.trimSuppressed * w2;
-            p.s = A.s * w0 + B.s * w1 + C.s * w2; p.ang = A.ang * w0 + B.ang * w1 + C.ang * w2;
-            p.cu = A.cu * w0 + B.cu * w1 + C.cu * w2; p.cv = A.cv * w0 + B.cv * w1 + C.cv * w2;
-            p.y = A.y * w0 + B.y * w1 + C.y * w2; p.val = A.val * w0 + B.val * w1 + C.val * w2;
-            p.vm = A.vm * w0 + B.vm * w1 + C.vm * w2; p.u = A.u * w0 + B.u * w1 + C.u * w2;
-            for (let q = 0; q < 3; q++) { p.rest[q] = A.rest[q] * w0 + B.rest[q] * w1 + C.rest[q] * w2; p.surface[q] = A.surface[q] * w0 + B.surface[q] * w1 + C.surface[q] * w2; }
-            const rgb = color(p);
-            data[o * 4] = toByte(rgb[0]); data[o * 4 + 1] = toByte(rgb[1]); data[o * 4 + 2] = toByte(rgb[2]); data[o * 4 + 3] = rgb.length > 3 ? Math.round(Math.max(0, Math.min(1, rgb[3])) * 255) : 255;
-            if (emission) { const glow = light(p); for (let k = 0; k < 3; k++) emission[o * 4 + k] = toByte(glow[k]); emission[o * 4 + 3] = 255; }
-            filled[o] = inside ? 2 : 1;
+        const invArea = 1 / area;
+        const minPx = px0 < px1 ? (px0 < px2 ? px0 : px2) : (px1 < px2 ? px1 : px2);
+        const maxPx = px0 > px1 ? (px0 > px2 ? px0 : px2) : (px1 > px2 ? px1 : px2);
+        const minPy = py0 < py1 ? (py0 < py2 ? py0 : py2) : (py1 < py2 ? py1 : py2);
+        const maxPy = py0 > py1 ? (py0 > py2 ? py0 : py2) : (py1 > py2 ? py1 : py2);
+        const x0 = Math.max(0, Math.floor(minPx) - 1), x1 = Math.min(size - 1, Math.ceil(maxPx) + 1);
+        const y0 = Math.max(0, Math.floor(minPy) - 1), y1 = Math.min(size - 1, Math.ceil(maxPy) + 1);
+        const tol = -0.75 / Math.sqrt(Math.abs(area));
+        const aRest = A.rest, bRest = B.rest, cRest = C.rest, aSurf = A.surface, bSurf = B.surface, cSurf = C.surface;
+        const pRest = [0, 0, 0], pSurf = [0, 0, 0];
+        const p = { edgeCandidates: tri.edgeCandidates, fam: A.fam, s: 0, ang: 0, cu: 0, cv: 0, y: 0, val: 0, vm: 0, u: 0, printU: 0, printV: 0, trimSuppressed: 0, rest: pRest, surface: pSurf, su: A.su, rad: A.rad, exact: !!tri.exact, px: 1 / scale };
+        const aPU = A.printU, bPU = B.printU, cPU = C.printU, aPV = A.printV, bPV = B.printV, cPV = C.printV;
+        const aTS = A.trimSuppressed, bTS = B.trimSuppressed, cTS = C.trimSuppressed;
+        const aS = A.s, bS = B.s, cS = C.s, aAng = A.ang, bAng = B.ang, cAng = C.ang;
+        const aCu = A.cu, bCu = B.cu, cCu = C.cu, aCv = A.cv, bCv = B.cv, cCv = C.cv;
+        const aY = A.y, bY = B.y, cY = C.y, aVal = A.val, bVal = B.val, cVal = C.val;
+        const aVm = A.vm, bVm = B.vm, cVm = C.vm, aU = A.u, bU = B.u, cU = C.u;
+        const ar0 = aRest[0], ar1 = aRest[1], ar2 = aRest[2], br0 = bRest[0], br1 = bRest[1], br2 = bRest[2], cr0 = cRest[0], cr1 = cRest[1], cr2 = cRest[2];
+        const as0 = aSurf[0], as1 = aSurf[1], as2 = aSurf[2], bs0 = bSurf[0], bs1 = bSurf[1], bs2 = bSurf[2], cs0 = cSurf[0], cs1 = cSurf[1], cs2 = cSurf[2];
+        for (let y = y0; y <= y1; y++) {
+            const cy = y + 0.5, rowOff = y * size;
+            for (let x = x0; x <= x1; x++) {
+                const cx = x + 0.5;
+                let w0 = ((px1 - cx) * (py2 - cy) - (px2 - cx) * (py1 - cy)) * invArea;
+                if (w0 < tol) continue;
+                let w1 = ((px2 - cx) * (py0 - cy) - (px0 - cx) * (py2 - cy)) * invArea;
+                if (w1 < tol) continue;
+                let w2 = 1 - w0 - w1;
+                if (w2 < tol) continue;
+                const o = rowOff + x;
+                if (filled[o] === 2) continue;
+                const inside = w0 >= 0 && w1 >= 0 && w2 >= 0;
+                if (!inside) {
+                    if (w0 < 0) w0 = 0; if (w1 < 0) w1 = 0; if (w2 < 0) w2 = 0;
+                    const invWs = 1 / (w0 + w1 + w2); w0 *= invWs; w1 *= invWs; w2 *= invWs;
+                }
+                p.printU = aPU * w0 + bPU * w1 + cPU * w2; p.printV = aPV * w0 + bPV * w1 + cPV * w2;
+                p.trimSuppressed = aTS * w0 + bTS * w1 + cTS * w2;
+                p.s = aS * w0 + bS * w1 + cS * w2; p.ang = aAng * w0 + bAng * w1 + cAng * w2;
+                p.cu = aCu * w0 + bCu * w1 + cCu * w2; p.cv = aCv * w0 + bCv * w1 + cCv * w2;
+                p.y = aY * w0 + bY * w1 + cY * w2; p.val = aVal * w0 + bVal * w1 + cVal * w2;
+                p.vm = aVm * w0 + bVm * w1 + cVm * w2; p.u = aU * w0 + bU * w1 + cU * w2;
+                pRest[0] = ar0 * w0 + br0 * w1 + cr0 * w2; pRest[1] = ar1 * w0 + br1 * w1 + cr1 * w2; pRest[2] = ar2 * w0 + br2 * w1 + cr2 * w2;
+                pSurf[0] = as0 * w0 + bs0 * w1 + cs0 * w2; pSurf[1] = as1 * w0 + bs1 * w1 + cs1 * w2; pSurf[2] = as2 * w0 + bs2 * w1 + cs2 * w2;
+                const rgb = color(p), o4 = o * 4;
+                data[o4] = toByte(rgb[0]); data[o4 + 1] = toByte(rgb[1]); data[o4 + 2] = toByte(rgb[2]);
+                data[o4 + 3] = rgb.length > 3 ? Math.round(Math.max(0, Math.min(1, rgb[3])) * 255) : 255;
+                if (emission) { const glow = light(p); emission[o4] = toByte(glow[0]); emission[o4 + 1] = toByte(glow[1]); emission[o4 + 2] = toByte(glow[2]); emission[o4 + 3] = 255; }
+                filled[o] = inside ? 2 : 1;
+            }
         }
     }
 
@@ -1105,7 +1246,7 @@
         // On helper threads where there are some, each a band of rows (every triangle, in order, on the rows it owns:
         // the same texels to the byte); else here.
         let data = null, filled = null;
-        const Threads = W >= 512 && typeof __filename !== 'undefined' ? helperThreads() : null, n = Threads ? Threads.count() : 0;
+        const Threads = W >= 1024 && typeof __filename !== 'undefined' ? helperThreads() : null, n = Threads ? Threads.count() : 0;
         if (n >= 2) {
             const shared = [Threads.shared(W * Hh * 4), Threads.shared(W * Hh)], id = idOf(t.paint), band = Math.ceil(Hh / n);
             const touched = [];
@@ -1139,57 +1280,86 @@
         const c1 = Outfit.linear(look.color), c2 = Outfit.linear(look.color2 || look.color), trim = Outfit.linear(look.trim || look.color2 || look.color);
         const kind = look.kind || 'dress';
         const metal = look.material === 'metal' || look.material === 'gold';
-        const keys = ['f', 'fm', 'l', 'y', 'row', 'col', 'below', 'ring', 'depth', 'k'];
-        const pt = {};
+        const hasWear = !!(look.wear > 0 && Wear);
+        const pt = { f: 0, fm: 0, l: 0, y: 0, row: 0, col: 0, below: 0, ring: 0, depth: 0, k: 0, region: '' };
         const paint = (p, tx, ty) => {
             const grain = metal ? 0.95 + 0.07 * noise(tx * 0.08, ty * 1.6) : 0.9 + 0.08 * noise(tx * 0.9, ty * 0.9) + 0.05 * noise(tx * 0.12, ty * 0.12);
-            const side = Math.abs(p.l);
             let rgb;
-            // The lining in a shade of the shoe's own color (a tan lining read as bare skin in a dark boot's top).
             if (p.region === 'lining') rgb = kind === 'sneaker' ? scale3(c2, 0.55) : scale3(c1, 0.55);
             else if (p.region === 'roll') rgb = kind === 'sneaker' ? c2 : kind === 'boot' && look.trim ? trim : scale3(c1, 0.82);
             else if (p.region === 'bed') {
-                // The footbed: lighter, worn darker where the heel and the ball press.
                 const worn = Math.exp(-((p.f - 0.2) ** 2) / 0.01) + Math.exp(-((p.f - 0.7) ** 2) / 0.012);
                 rgb = scale3(mix3(c1, [0.6, 0.45, 0.3], 0.25), 1.15 - 0.2 * Math.min(1, worn));
             } else if (p.region === 'sole' || p.region === 'tread') rgb = soleColor(p, kind, c1, c2, trim, metal);
             else rgb = upperColor(p, kind, c1, c2, trim, metal, tx, look);
             const k = p.region === 'tread' ? 0.85 : grain;
-            // A worn shoe (its look's `wear`, RRCharacterWear): dusty, scuffed at the toe, creased.
-            return look.wear > 0 && Wear ? Wear.shoe(scale3(rgb, k), p, look) : scale3(rgb, k);
+            return hasWear ? Wear.shoe(scale3(rgb, k), p, look) : scale3(rgb, k);
         };
         for (let tI = 0; tI < I.length; tI += 3) {
-            const c = [I[tI], I[tI + 1], I[tI + 2]];
-            const px = c.map(v => U[v * 2] * W), py = c.map(v => U[v * 2 + 1] * Hh);
-            const area = (px[1] - px[0]) * (py[2] - py[0]) - (px[2] - px[0]) * (py[1] - py[0]);
+            const c0 = I[tI], c1i = I[tI + 1], c2i = I[tI + 2];
+            const px0 = U[c0 * 2] * W, px1 = U[c1i * 2] * W, px2 = U[c2i * 2] * W;
+            const py0 = U[c0 * 2 + 1] * Hh, py1 = U[c1i * 2 + 1] * Hh, py2 = U[c2i * 2 + 1] * Hh;
+            const area = (px1 - px0) * (py2 - py0) - (px2 - px0) * (py1 - py0);
             if (Math.abs(area) < 1e-9) continue;
-            const x0 = Math.max(0, Math.floor(Math.min(...px)) - 1), x1 = Math.min(W - 1, Math.ceil(Math.max(...px)) + 1);
-            const y0 = Math.max(j0, Math.floor(Math.min(...py)) - 1), y1 = Math.min(j1 - 1, Hh - 1, Math.ceil(Math.max(...py)) + 1);
+            const invArea = 1 / area;
+            const minPx = px0 < px1 ? (px0 < px2 ? px0 : px2) : (px1 < px2 ? px1 : px2);
+            const maxPx = px0 > px1 ? (px0 > px2 ? px0 : px2) : (px1 > px2 ? px1 : px2);
+            const minPy = py0 < py1 ? (py0 < py2 ? py0 : py2) : (py1 < py2 ? py1 : py2);
+            const maxPy = py0 > py1 ? (py0 > py2 ? py0 : py2) : (py1 > py2 ? py1 : py2);
+            const x0 = Math.max(0, Math.floor(minPx) - 1), x1 = Math.min(W - 1, Math.ceil(maxPx) + 1);
+            const y0 = Math.max(j0, Math.floor(minPy) - 1), y1 = Math.min(j1 - 1, Hh - 1, Math.ceil(maxPy) + 1);
             if (y0 > y1) continue;
             const tol = -0.75 / Math.sqrt(Math.abs(area));
-            for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-                const cx = x + 0.5, cy = y + 0.5;
-                let w0 = ((px[1] - cx) * (py[2] - cy) - (px[2] - cx) * (py[1] - cy)) / area;
-                let w1 = ((px[2] - cx) * (py[0] - cy) - (px[0] - cx) * (py[2] - cy)) / area;
-                let w2 = 1 - w0 - w1;
-                if (w0 < tol || w1 < tol || w2 < tol) continue;
-                const o = y * W + x;
-                if (filled[o] === 2) continue;
-                const inside = w0 >= 0 && w1 >= 0 && w2 >= 0;
-                w0 = Math.max(0, w0); w1 = Math.max(0, w1); w2 = Math.max(0, w2);
-                const ws = w0 + w1 + w2; w0 /= ws; w1 /= ws; w2 /= ws;
-                const a = A[c[0]], b = A[c[1]], d = A[c[2]];
-                for (const key of keys) pt[key] = (a[key] ?? 0) * w0 + (b[key] ?? 0) * w1 + (d[key] ?? 0) * w2;
-                pt.region=a.region;
-                let rgb=paint(pt,x,y);
-                if(a.region!==b.region||a.region!==d.region){
-                    // Blend the narrow transition row between materials. Picking
-                    // the nearest corner painted triangular teeth into the rim.
-                    pt.region=b.region;const B=paint(pt,x,y);pt.region=d.region;const D=paint(pt,x,y);
-                    rgb=rgb.map((v,k)=>v*w0+B[k]*w1+D[k]*w2);
+            const a = A[c0], b = A[c1i], d = A[c2i];
+            const af = a.f || 0, bf = b.f || 0, df = d.f || 0;
+            const afm = a.fm || 0, bfm = b.fm || 0, dfm = d.fm || 0;
+            const al = a.l || 0, bl = b.l || 0, dl = d.l || 0;
+            const ay = a.y || 0, by = b.y || 0, dy = d.y || 0;
+            const arow = a.row || 0, brow = b.row || 0, drow = d.row || 0;
+            const acol = a.col || 0, bcol = b.col || 0, dcol = d.col || 0;
+            const abel = a.below || 0, bbel = b.below || 0, dbel = d.below || 0;
+            const aring = a.ring || 0, bring = b.ring || 0, dring = d.ring || 0;
+            const adep = a.depth || 0, bdep = b.depth || 0, ddep = d.depth || 0;
+            const ak = a.k || 0, bk = b.k || 0, dk = d.k || 0;
+            const regA = a.region, regB = b.region, regD = d.region, mixReg = regA !== regB || regA !== regD;
+            for (let y = y0; y <= y1; y++) {
+                const cy = y + 0.5, rowOff = y * W;
+                for (let x = x0; x <= x1; x++) {
+                    const cx = x + 0.5;
+                    let w0 = ((px1 - cx) * (py2 - cy) - (px2 - cx) * (py1 - cy)) * invArea;
+                    if (w0 < tol) continue;
+                    let w1 = ((px2 - cx) * (py0 - cy) - (px0 - cx) * (py2 - cy)) * invArea;
+                    if (w1 < tol) continue;
+                    let w2 = 1 - w0 - w1;
+                    if (w2 < tol) continue;
+                    const o = rowOff + x;
+                    if (filled[o] === 2) continue;
+                    const inside = w0 >= 0 && w1 >= 0 && w2 >= 0;
+                    if (!inside) {
+                        if (w0 < 0) w0 = 0; if (w1 < 0) w1 = 0; if (w2 < 0) w2 = 0;
+                        const invWs = 1 / (w0 + w1 + w2); w0 *= invWs; w1 *= invWs; w2 *= invWs;
+                    }
+                    pt.f = af * w0 + bf * w1 + df * w2;
+                    pt.fm = afm * w0 + bfm * w1 + dfm * w2;
+                    pt.l = al * w0 + bl * w1 + dl * w2;
+                    pt.y = ay * w0 + by * w1 + dy * w2;
+                    pt.row = arow * w0 + brow * w1 + drow * w2;
+                    pt.col = acol * w0 + bcol * w1 + dcol * w2;
+                    pt.below = abel * w0 + bbel * w1 + dbel * w2;
+                    pt.ring = aring * w0 + bring * w1 + dring * w2;
+                    pt.depth = adep * w0 + bdep * w1 + ddep * w2;
+                    pt.k = ak * w0 + bk * w1 + dk * w2;
+                    pt.region = regA;
+                    let rgb = paint(pt, x, y);
+                    if (mixReg) {
+                        pt.region = regB; const B = paint(pt, x, y);
+                        pt.region = regD; const D = paint(pt, x, y);
+                        rgb = [rgb[0] * w0 + B[0] * w1 + D[0] * w2, rgb[1] * w0 + B[1] * w1 + D[1] * w2, rgb[2] * w0 + B[2] * w1 + D[2] * w2];
+                    }
+                    const o4 = o * 4;
+                    data[o4] = toByte(rgb[0]); data[o4 + 1] = toByte(rgb[1]); data[o4 + 2] = toByte(rgb[2]); data[o4 + 3] = 255;
+                    filled[o] = inside ? 2 : 1;
                 }
-                data[o * 4] = toByte(rgb[0]); data[o * 4 + 1] = toByte(rgb[1]); data[o * 4 + 2] = toByte(rgb[2]); data[o * 4 + 3] = 255;
-                filled[o] = inside ? 2 : 1;
             }
         }
     }

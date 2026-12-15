@@ -21,6 +21,649 @@
     const MOUTH_PARTS = new Set(['Teeth', 'Tongue', 'Mouth inside']);
     const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
+    // Fast 3D dense spatial grid (linked-list over Int32Array); falls back to Map if bounds exceed 2M cells.
+    function buildPointGrid(P, ids, cell) {
+        const count = ids ? ids.length : (P.length / 3) | 0;
+        let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+        for (let k = 0; k < count; k++) {
+            const v = ids ? ids[k] : k, x = P[v * 3], y = P[v * 3 + 1], z = P[v * 3 + 2];
+            if (x < minX) minX = x; if (x > maxX) maxX = x;
+            if (y < minY) minY = y; if (y > maxY) maxY = y;
+            if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+        }
+        const inv = 1 / cell;
+        const ox = count ? Math.floor(minX * inv) : 0, oy = count ? Math.floor(minY * inv) : 0, oz = count ? Math.floor(minZ * inv) : 0;
+        const nx = count ? Math.floor(maxX * inv) - ox + 1 : 1;
+        const ny = count ? Math.floor(maxY * inv) - oy + 1 : 1;
+        const nz = count ? Math.floor(maxZ * inv) - oz + 1 : 1;
+        const total = nx * ny * nz;
+        if (total > 0 && total <= 2000000) {
+            const head = new Int32Array(total).fill(-1);
+            const next = new Int32Array(count);
+            const vals = ids ? (ids instanceof Int32Array ? ids : Int32Array.from(ids)) : null;
+            const nxy = nx * ny;
+            for (let k = 0; k < count; k++) {
+                const v = vals ? vals[k] : k;
+                const cx = Math.floor(P[v * 3] * inv) - ox;
+                const cy = Math.floor(P[v * 3 + 1] * inv) - oy;
+                const cz = Math.floor(P[v * 3 + 2] * inv) - oz;
+                const ci = cz * nxy + cy * nx + cx;
+                next[k] = head[ci];
+                head[ci] = k;
+            }
+            return { dense: true, cell, inv, ox, oy, oz, nx, ny, nz, nxy, head, next, vals };
+        }
+        const map = new Map();
+        const hk = (x, y, z) => (x * 73856093) ^ (y * 19349663) ^ (z * 83492791);
+        for (let k = 0; k < count; k++) {
+            const v = ids ? ids[k] : k;
+            const h = hk(Math.floor(P[v * 3] * inv), Math.floor(P[v * 3 + 1] * inv), Math.floor(P[v * 3 + 2] * inv));
+            let l = map.get(h); if (!l) map.set(h, l = []); l.push(v);
+        }
+        return { dense: false, cell, inv, map, hk };
+    }
+
+    /** Zero-allocation Ericson 5.1.5 closest point barycentric weights on triangle ABC to Q -> out[0..2]. */
+    function closestTriBary(qx, qy, qz, ax, ay, az, bx, by, bz, cx, cy, cz, out) {
+        const abx = bx - ax, aby = by - ay, abz = bz - az;
+        const acx = cx - ax, acy = cy - ay, acz = cz - az;
+        const apx = qx - ax, apy = qy - ay, apz = qz - az;
+        const d1 = abx * apx + aby * apy + abz * apz, d2 = acx * apx + acy * apy + acz * apz;
+        if (d1 <= 0 && d2 <= 0) { out[0] = 1; out[1] = 0; out[2] = 0; return; }
+        const bpx = qx - bx, bpy = qy - by, bpz = qz - bz;
+        const d3 = abx * bpx + aby * bpy + abz * bpz, d4 = acx * bpx + acy * bpy + acz * bpz;
+        if (d3 >= 0 && d4 <= d3) { out[0] = 0; out[1] = 1; out[2] = 0; return; }
+        const vc = d1 * d4 - d3 * d2;
+        if (vc <= 0 && d1 >= 0 && d3 <= 0) { const v = d1 / (d1 - d3); out[0] = 1 - v; out[1] = v; out[2] = 0; return; }
+        const cpx = qx - cx, cpy = qy - cy, cpz = qz - cz;
+        const d5 = abx * cpx + aby * cpy + abz * cpz, d6 = acx * cpx + acy * cpy + acz * cpz;
+        if (d6 >= 0 && d5 <= d6) { out[0] = 0; out[1] = 0; out[2] = 1; return; }
+        const vb = d5 * d2 - d1 * d6;
+        if (vb <= 0 && d2 >= 0 && d6 <= 0) { const w = d2 / (d2 - d6); out[0] = 1 - w; out[1] = 0; out[2] = w; return; }
+        const va = d3 * d6 - d5 * d4;
+        if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) { const w = (d4 - d3) / ((d4 - d3) + (d5 - d6)); out[0] = 0; out[1] = 1 - w; out[2] = w; return; }
+        const den = 1 / (va + vb + vc), v = vb * den, w = vc * den;
+        out[0] = 1 - v - w; out[1] = v; out[2] = w;
+    }
+
+    /** Cached CSR head vertex adjacency (same multiplicity as pushing both endpoints of each triangle edge). */
+    function headAdj(data, n) {
+        if (data._adj && data._adj.n === n) return data._adj;
+        const I = data.index, deg = new Int32Array(n);
+        for (let t = 0; t < I.length; t += 3) {
+            deg[I[t]] += 2; deg[I[t + 1]] += 2; deg[I[t + 2]] += 2;
+        }
+        const off = new Uint32Array(n + 1);
+        for (let i = 0; i < n; i++) off[i + 1] = off[i] + deg[i];
+        const flat = new Int32Array(off[n]), cur = Uint32Array.from(off);
+        for (let t = 0; t < I.length; t += 3) {
+            const a = I[t], b = I[t + 1], c = I[t + 2];
+            flat[cur[a]++] = b; flat[cur[b]++] = a;
+            flat[cur[b]++] = c; flat[cur[c]++] = b;
+            flat[cur[c]++] = a; flat[cur[a]++] = c;
+        }
+        return (data._adj = { n, off, flat });
+    }
+
+    /** Cached open boundary edges of data.index (edge count === 1), as flat [a0, b0, a1, b1, ...]. */
+    function headBoundaryEdges(data) {
+        if (data._boundaryEdges) return data._boundaryEdges;
+        const I = data.index, hc = new Map();
+        for (let t = 0; t < I.length; t += 3) {
+            for (let j = 0; j < 3; j++) {
+                const a = I[t + j], b = I[t + (j + 1) % 3];
+                const lo = a < b ? a : b, hi = a < b ? b : a;
+                const k = lo * 65536 + hi;
+                hc.set(k, (hc.get(k) || 0) + 1);
+            }
+        }
+        const edges = [];
+        for (const [k, c] of hc) if (c === 1) edges.push((k / 65536) | 0, k & 65535);
+        return (data._boundaryEdges = Int32Array.from(edges));
+    }
+
+    /** Cached MakeHuman vertex -> body triangle offset CSR (constant per pack). */
+    function bodyTriOf(pack) {
+        if (pack._bodyTriOf) return pack._bodyTriOf;
+        const BI = pack.body.index, src = pack.body.source, nv = pack.vertexCount;
+        const deg = new Int32Array(nv);
+        for (let t = 0; t < BI.length; t += 3) {
+            deg[src[BI[t]]]++; deg[src[BI[t + 1]]]++; deg[src[BI[t + 2]]]++;
+        }
+        const off = new Uint32Array(nv + 1);
+        for (let i = 0; i < nv; i++) off[i + 1] = off[i] + deg[i];
+        const list = new Int32Array(off[nv]), cur = Uint32Array.from(off);
+        for (let t = 0; t < BI.length; t += 3) {
+            list[cur[src[BI[t]]]++] = t;
+            list[cur[src[BI[t + 1]]]++] = t;
+            list[cur[src[BI[t + 2]]]++] = t;
+        }
+        return (pack._bodyTriOf = { off, list });
+    }
+
+    /** Cached 1024x1024 UV rasterization & 4-pass edge-pad plan for data.uv/data.uvIndex (constant across all characters). */
+    function uvRasterPlan(data, W, Hh) {
+        if (data._uvRaster && data._uvRaster.W === W && data._uvRaster.Hh === Hh) return data._uvRaster;
+        const I = data.index, UI = data.uvIndex, UVd = data.uv, triCount = (I.length / 3) | 0;
+        const totalPix = W * Hh;
+        const done = new Uint8Array(totalPix);
+        const triStart = new Uint32Array(triCount + 1);
+        const rawOff = new Int32Array(totalPix), rawW0 = new Float32Array(totalPix), rawW1 = new Float32Array(totalPix);
+        let pCount = 0;
+        for (let ti = 0, t = 0; ti < triCount; ti++, t += 3) {
+            triStart[ti] = pCount;
+            const c0 = UI[t], c1 = UI[t + 1], c2 = UI[t + 2];
+            const px0 = UVd[c0 * 2] * W, px1 = UVd[c1 * 2] * W, px2 = UVd[c2 * 2] * W;
+            const py0 = (1 - UVd[c0 * 2 + 1]) * Hh, py1 = (1 - UVd[c1 * 2 + 1]) * Hh, py2 = (1 - UVd[c2 * 2 + 1]) * Hh;
+            const area = (px1 - px0) * (py2 - py0) - (px2 - px0) * (py1 - py0);
+            if (Math.abs(area) < 1e-9) continue;
+            const invArea = 1 / area;
+            const x0 = Math.max(0, Math.floor(Math.min(px0, px1, px2)) - 1), x1 = Math.min(W - 1, Math.ceil(Math.max(px0, px1, px2)) + 1);
+            const y0 = Math.max(0, Math.floor(Math.min(py0, py1, py2)) - 1), y1 = Math.min(Hh - 1, Math.ceil(Math.max(py0, py1, py2)) + 1);
+            for (let yy = y0; yy <= y1; yy++) {
+                const qy = yy + 0.5, rowOff = yy * W;
+                for (let xx = x0; xx <= x1; xx++) {
+                    const qx = xx + 0.5;
+                    const w0 = ((px1 - qx) * (py2 - qy) - (px2 - qx) * (py1 - qy)) * invArea;
+                    if (w0 < -0.01) continue;
+                    const w1 = ((px2 - qx) * (py0 - qy) - (px0 - qx) * (py2 - qy)) * invArea;
+                    if (w1 < -0.01 || 1 - w0 - w1 < -0.01) continue;
+                    const o = rowOff + xx;
+                    if (done[o]) continue;
+                    done[o] = 1;
+                    rawOff[pCount] = o; rawW0[pCount] = w0; rawW1[pCount] = w1; pCount++;
+                }
+            }
+        }
+        triStart[triCount] = pCount;
+        // Precompute exact 4-pass edge padding copy pairs once.
+        const padDst = [], padSrc = [];
+        let front = [];
+        for (let o = 0; o < totalPix; o++) {
+            if (done[o]) continue;
+            const xx = o % W, yy = (o / W) | 0;
+            if ((xx > 0 && done[o - 1]) || (xx < W - 1 && done[o + 1]) || (yy > 0 && done[o - W]) || (yy < Hh - 1 && done[o + W])) front.push(o);
+        }
+        for (let pass = 0; pass < 4 && front.length; pass++) {
+            const add = [];
+            for (let fi = 0; fi < front.length; fi++) {
+                const o = front[fi]; if (done[o]) continue;
+                const xx = o % W, yy = (o / W) | 0;
+                const from = xx > 0 && done[o - 1] ? o - 1 : xx < W - 1 && done[o + 1] ? o + 1 : yy > 0 && done[o - W] ? o - W : yy < Hh - 1 && done[o + W] ? o + W : -1;
+                if (from >= 0) add.push(o, from);
+            }
+            const next = [];
+            for (let k = 0; k < add.length; k += 2) {
+                const o = add[k]; padDst.push(o * 4); padSrc.push(add[k + 1] * 4); done[o] = 2;
+            }
+            for (let k = 0; k < add.length; k += 2) {
+                const o = add[k], xx = o % W, yy = (o / W) | 0;
+                if (xx > 0 && !done[o - 1]) next.push(o - 1);
+                if (xx < W - 1 && !done[o + 1]) next.push(o + 1);
+                if (yy > 0 && !done[o - W]) next.push(o - W);
+                if (yy < Hh - 1 && !done[o + W]) next.push(o + W);
+            }
+            front = next;
+        }
+        return (data._uvRaster = {
+            W, Hh, triStart,
+            pixOff: rawOff.slice(0, pCount),
+            pixW0: rawW0.slice(0, pCount),
+            pixW1: rawW1.slice(0, pCount),
+            padDst: Int32Array.from(padDst),
+            padSrc: Int32Array.from(padSrc)
+        });
+    }
+
+    // 2048-entry Gaussian LUT for CAV crease shade (SIG = 0.005, RC = 0.012 -> exact to < 5e-5).
+    const CAV_SIG = 0.005, CAV_RC = 0.012, CAV_RC2 = CAV_RC * CAV_RC, CAV_LUT_N = 2048;
+    const CAV_EXP_LUT = new Float32Array(CAV_LUT_N + 1);
+    for (let i = 0; i <= CAV_LUT_N; i++) CAV_EXP_LUT[i] = Math.exp(-(i / CAV_LUT_N) * CAV_RC2 / (2 * CAV_SIG * CAV_SIG));
+    const CAV_LUT_SCALE = CAV_LUT_N / CAV_RC2;
+
+    /** Under-hair shading mask: nearest hair point within 8 mm per head vertex (early-out at <= 2 mm). */
+    function computeUnderHair(pos, n, origin, E, hairParts, adjOff, adjFlat, ears) {
+        const UNDER = new Float32Array(n);
+        const cellU = 0.008, r2Max = 0.008 * 0.008, r2Sat = 0.002 * 0.002;
+        let hMinX = Infinity, hMinY = Infinity, hMinZ = Infinity, hMaxX = -Infinity, hMaxY = -Infinity, hMaxZ = -Infinity;
+        for (let i = 0; i < n; i++) {
+            const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2];
+            if (x < hMinX) hMinX = x; if (x > hMaxX) hMaxX = x;
+            if (y < hMinY) hMinY = y; if (y > hMaxY) hMaxY = y;
+            if (z < hMinZ) hMinZ = z; if (z > hMaxZ) hMaxZ = z;
+        }
+        const low = origin[1] - 1.45 * E;
+        const bx0 = hMinX - cellU, bx1 = hMaxX + cellU, by0 = Math.max(low, hMinY - cellU), by1 = hMaxY + cellU, bz0 = hMinZ - cellU, bz1 = hMaxZ + cellU;
+        let maxPts = 0;
+        for (let pi = 0; pi < hairParts.length; pi++) maxPts += ((hairParts[pi].positions.length / 3) | 0) + ((hairParts[pi].index.length / 3) | 0);
+        const hPts = new Float32Array(maxPts * 3);
+        let hCount = 0;
+        for (let pi = 0; pi < hairParts.length; pi++) {
+            const P = hairParts[pi].positions, PI = hairParts[pi].index;
+            for (let j = 0; j < P.length; j += 3) {
+                const x = P[j], y = P[j + 1], z = P[j + 2];
+                if (y > low && x >= bx0 && x <= bx1 && y >= by0 && y <= by1 && z >= bz0 && z <= bz1) {
+                    const o3 = hCount * 3; hPts[o3] = x; hPts[o3 + 1] = y; hPts[o3 + 2] = z; hCount++;
+                }
+            }
+            for (let t = 0; t < PI.length; t += 3) {
+                const A = PI[t] * 3, B = PI[t + 1] * 3, C = PI[t + 2] * 3;
+                if (P[A + 1] < low && P[B + 1] < low) continue;
+                const x = (P[A] + P[B] + P[C]) / 3, y = (P[A + 1] + P[B + 1] + P[C + 1]) / 3, z = (P[A + 2] + P[B + 2] + P[C + 2]) / 3;
+                if (x >= bx0 && x <= bx1 && y >= hMinY - cellU && y <= by1 && z >= bz0 && z <= bz1) {
+                    const o3 = hCount * 3; hPts[o3] = x; hPts[o3 + 1] = y; hPts[o3 + 2] = z; hCount++;
+                }
+            }
+        }
+        if (hCount > 0) {
+            const hgH = buildPointGrid(hPts.subarray(0, hCount * 3), null, cellU);
+            if (hgH.dense) {
+                const { nx, ny, nz, nxy, head, next, inv, ox, oy, oz } = hgH;
+                for (let i = 0; i < n; i++) {
+                    const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2];
+                    const cx = Math.floor(x * inv) - ox, cy = Math.floor(y * inv) - oy, cz = Math.floor(z * inv) - oz;
+                    const x0 = Math.max(0, cx - 1), x1 = Math.min(nx - 1, cx + 1);
+                    const y0 = Math.max(0, cy - 1), y1 = Math.min(ny - 1, cy + 1);
+                    const z0 = Math.max(0, cz - 1), z1 = Math.min(nz - 1, cz + 1);
+                    if (x0 > x1 || y0 > y1 || z0 > z1) continue;
+                    let bestD2 = r2Max;
+                    outer: for (let gz = z0; gz <= z1; gz++) {
+                        const zOff = gz * nxy;
+                        for (let gy = y0; gy <= y1; gy++) {
+                            const yzOff = zOff + gy * nx;
+                            for (let gx = x0; gx <= x1; gx++) {
+                                for (let k = head[yzOff + gx]; k >= 0; k = next[k]) {
+                                    const k3 = k * 3, dx = hPts[k3] - x, dy = hPts[k3 + 1] - y, dz = hPts[k3 + 2] - z;
+                                    const d2 = dx * dx + dy * dy + dz * dz;
+                                    if (d2 < bestD2) { bestD2 = d2; if (d2 <= r2Sat) break outer; }
+                                }
+                            }
+                        }
+                    }
+                    if (bestD2 < r2Max) UNDER[i] = 1 - smooth(0.002, 0.008, Math.sqrt(bestD2));
+                }
+            } else {
+                for (let i = 0; i < n; i++) {
+                    const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2];
+                    const cx = Math.floor(x * hgH.inv), cy = Math.floor(y * hgH.inv), cz = Math.floor(z * hgH.inv);
+                    let bestD2 = r2Max;
+                    outer2: for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) {
+                        const l = hgH.map.get(hgH.hk(cx + a, cy + b, cz + c)); if (!l) continue;
+                        for (let li = 0; li < l.length; li++) {
+                            const k3 = l[li] * 3, dx = hPts[k3] - x, dy = hPts[k3 + 1] - y, dz = hPts[k3 + 2] - z, d2 = dx * dx + dy * dy + dz * dz;
+                            if (d2 < bestD2) { bestD2 = d2; if (d2 <= r2Sat) break outer2; }
+                        }
+                    }
+                    if (bestD2 < r2Max) UNDER[i] = 1 - smooth(0.002, 0.008, Math.sqrt(bestD2));
+                }
+            }
+        }
+        const uTmp = new Float32Array(n);
+        for (let pass = 0; pass < 2; pass++) {
+            for (let i = 0; i < n; i++) { const s0 = adjOff[i], e0 = adjOff[i + 1]; let m = UNDER[i]; for (let j = s0; j < e0; j++) m += UNDER[adjFlat[j]]; uTmp[i] = Math.max(UNDER[i] * 0.7, m / (e0 - s0 + 1)); }
+            UNDER.set(uTmp);
+        }
+        if (ears) for (let i = 0; i < ears.length; i++) UNDER[ears[i]] *= 0.3;
+        return UNDER;
+    }
+
+    /** Crease/cavity shading (CAV): Gaussian-weighted 5 mm surface smoothing via dense 3D grid + LUT. */
+    function computeCavityShade(pos, N, index, n, origin, E, lift) {
+        const CAV = new Float32Array(n), AR = new Float32Array(n);
+        for (let t = 0; t < index.length; t += 3) {
+            const a = index[t], b = index[t + 1], c = index[t + 2], a3 = a * 3, b3 = b * 3, c3 = c * 3;
+            const e1x = pos[b3] - pos[a3], e1y = pos[b3 + 1] - pos[a3 + 1], e1z = pos[b3 + 2] - pos[a3 + 2];
+            const e2x = pos[c3] - pos[a3], e2y = pos[c3 + 1] - pos[a3 + 1], e2z = pos[c3 + 2] - pos[a3 + 2];
+            const ar = Math.hypot(e1y * e2z - e1z * e2y, e1z * e2x - e1x * e2z, e1x * e2y - e1y * e2x) / 6;
+            AR[a] += ar; AR[b] += ar; AR[c] += ar;
+        }
+        const cg = buildPointGrid(pos, null, CAV_RC);
+        const swArr = new Float32Array(n), qxArr = new Float32Array(n), qyArr = new Float32Array(n), qzArr = new Float32Array(n);
+        if (cg.dense) {
+            const { nx, ny, nz, nxy, head, next, inv, ox, oy, oz } = cg;
+            for (let i = 0; i < n; i++) {
+                const i3 = i * 3, x = pos[i3], y = pos[i3 + 1], z = pos[i3 + 2], ari = AR[i];
+                const gx = Math.floor(x * inv) - ox, gy = Math.floor(y * inv) - oy, gz = Math.floor(z * inv) - oz;
+                const x0 = Math.max(0, gx - 1), x1 = Math.min(nx - 1, gx + 1);
+                const y0 = Math.max(0, gy - 1), y1 = Math.min(ny - 1, gy + 1);
+                const z0 = Math.max(0, gz - 1), z1 = Math.min(nz - 1, gz + 1);
+                let sw = 0, qx = 0, qy = 0, qz = 0;
+                if (ari > 0) { sw = ari; qx = ari * x; qy = ari * y; qz = ari * z; }
+                for (let cz = z0; cz <= z1; cz++) {
+                    const zOff = cz * nxy;
+                    for (let cy = y0; cy <= y1; cy++) {
+                        const yzOff = zOff + cy * nx;
+                        for (let cx = x0; cx <= x1; cx++) {
+                            for (let j = head[yzOff + cx]; j >= 0; j = next[j]) {
+                                if (j <= i) continue;
+                                const j3 = j * 3, px = pos[j3], py = pos[j3 + 1], pz = pos[j3 + 2];
+                                const dx = px - x, dy = py - y, dz = pz - z, d2 = dx * dx + dy * dy + dz * dz;
+                                if (d2 > CAV_RC2) continue;
+                                const g = CAV_EXP_LUT[(d2 * CAV_LUT_SCALE + 0.5) | 0];
+                                const arj = AR[j];
+                                if (arj > 0) { const wj = arj * g; sw += wj; qx += wj * px; qy += wj * py; qz += wj * pz; }
+                                if (ari > 0) { const wi = ari * g; swArr[j] += wi; qxArr[j] += wi * x; qyArr[j] += wi * y; qzArr[j] += wi * z; }
+                            }
+                        }
+                    }
+                }
+                swArr[i] += sw; qxArr[i] += qx; qyArr[i] += qy; qzArr[i] += qz;
+            }
+        } else {
+            for (let i = 0; i < n; i++) {
+                const i3 = i * 3, x = pos[i3], y = pos[i3 + 1], z = pos[i3 + 2];
+                const gx = Math.floor(x * cg.inv), gy = Math.floor(y * cg.inv), gz = Math.floor(z * cg.inv);
+                let sw = 0, qx = 0, qy = 0, qz = 0;
+                for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) {
+                    const l = cg.map.get(cg.hk(gx + a, gy + b, gz + c)); if (!l) continue;
+                    for (let li = 0; li < l.length; li++) {
+                        const j = l[li], arj = AR[j]; if (!arj) continue;
+                        const j3 = j * 3, dx = pos[j3] - x, dy = pos[j3 + 1] - y, dz = pos[j3 + 2] - z, d2 = dx * dx + dy * dy + dz * dz;
+                        if (d2 > CAV_RC2) continue;
+                        const w = arj * CAV_EXP_LUT[(d2 * CAV_LUT_SCALE + 0.5) | 0];
+                        sw += w; qx += w * pos[j3]; qy += w * pos[j3 + 1]; qz += w * pos[j3 + 2];
+                    }
+                }
+                swArr[i] = sw; qxArr[i] = qx; qyArr[i] = qy; qzArr[i] = qz;
+            }
+        }
+        const cavHi = origin[1] - (1.05 - lift) * E, cavLo = origin[1] - (1.2 - lift) * E;
+        for (let i = 0; i < n; i++) {
+            const i3 = i * 3, sw = swArr[i];
+            if (sw <= 0) continue;
+            const invS = 1 / sw;
+            const dot = (qxArr[i] * invS - pos[i3]) * N[i3] + (qyArr[i] * invS - pos[i3 + 1]) * N[i3 + 1] + (qzArr[i] * invS - pos[i3 + 2]) * N[i3 + 2];
+            CAV[i] = (1 - smooth(cavHi, cavLo, pos[i3 + 1])) * smooth(0.0008, 0.006, dot);
+        }
+        return CAV;
+    }
+
+    /** Transfer MakeHuman body skin UVs onto head vertices via nearest body triangle (zero-alloc scalar). */
+    function computeSkinTransferUV(pos, n, S, body, src, pack, sgG, origin, E, lift, knots) {
+        const mhUV = new Float32Array(pack.vertexCount * 2).fill(-1);
+        const buv0 = body.uvs;
+        for (let i = 0; i < src.length; i++) { const v = src[i]; if (mhUV[v * 2] < 0) { mhUV[v * 2] = buv0[i * 2]; mhUV[v * 2 + 1] = buv0[i * 2 + 1]; } }
+        const inv = knots.map(([a, b]) => [b, a]);
+        const toMH = y => { const d = y - origin[1]; if (d >= 0) return y; for (let k = 1; k < inv.length; k++) if (d >= inv[k][0]) { const [a0, b0] = inv[k - 1], [a1, b1] = inv[k]; return origin[1] + b0 + (b1 - b0) * (d - a0) / ((a1 - a0) || 1e-9); } return y; };
+        const BI0 = pack.body.index, bT = bodyTriOf(pack), btOff = bT.off, btList = bT.list;
+        const baryOut = new Float64Array(3), hUV = new Float32Array(n * 2).fill(-1);
+        const yFadeLo = origin[1] - (1.42 - lift) * E, yFadeHi = origin[1] - (1.1 - lift) * E;
+        for (let i = 0; i < n; i++) {
+            const x = pos[i * 3], y0 = pos[i * 3 + 1], y = y0 + (toMH(y0) - y0) * smooth(yFadeLo, yFadeHi, y0), z = pos[i * 3 + 2];
+            let best = -1, bd = Infinity;
+            if (sgG.dense) {
+                const gx = Math.floor(x * sgG.inv) - sgG.ox, gy = Math.floor(y * sgG.inv) - sgG.oy, gz = Math.floor(z * sgG.inv) - sgG.oz;
+                const { nx, ny, nz, nxy, head, next, vals } = sgG;
+                for (let rr = 1; rr <= 3 && best < 0; rr++) {
+                    const x0 = Math.max(0, gx - rr), x1 = Math.min(nx - 1, gx + rr);
+                    const y0c = Math.max(0, gy - rr), y1c = Math.min(ny - 1, gy + rr);
+                    const z0 = Math.max(0, gz - rr), z1 = Math.min(nz - 1, gz + rr);
+                    for (let cz = z0; cz <= z1; cz++) {
+                        const zOff = cz * nxy;
+                        for (let cy = y0c; cy <= y1c; cy++) {
+                            const yzOff = zOff + cy * nx;
+                            for (let cx = x0; cx <= x1; cx++) {
+                                for (let k = head[yzOff + cx]; k >= 0; k = next[k]) {
+                                    const v = vals[k]; if (mhUV[v * 2] < 0) continue;
+                                    const dx = S[v * 3] - x, dy = S[v * 3 + 1] - y, dz = S[v * 3 + 2] - z, d = dx * dx + dy * dy + dz * dz;
+                                    if (d < bd) { bd = d; best = v; }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                const gx = Math.floor(x * sgG.inv), gy = Math.floor(y * sgG.inv), gz = Math.floor(z * sgG.inv);
+                for (let rr = 1; rr <= 3 && best < 0; rr++) for (let a = -rr; a <= rr; a++) for (let b = -rr; b <= rr; b++) for (let c = -rr; c <= rr; c++) {
+                    const l = sgG.map.get(sgG.hk(gx + a, gy + b, gz + c)); if (!l) continue;
+                    for (let li = 0; li < l.length; li++) { const v = l[li]; if (mhUV[v * 2] < 0) continue; const dx = S[v * 3] - x, dy = S[v * 3 + 1] - y, dz = S[v * 3 + 2] - z, d = dx * dx + dy * dy + dz * dz; if (d < bd) { bd = d; best = v; } }
+                }
+            }
+            if (best < 0) continue;
+            let bt = -1, bw0 = 0, bw1 = 0, bw2 = 0, bdd = Infinity;
+            for (let ti = btOff[best], te = btOff[best + 1]; ti < te; ti++) {
+                const t = btList[ti];
+                const a3 = src[BI0[t]] * 3, b3 = src[BI0[t + 1]] * 3, c3 = src[BI0[t + 2]] * 3;
+                const ax = S[a3], ay = S[a3 + 1], az = S[a3 + 2], bx = S[b3], by = S[b3 + 1], bz = S[b3 + 2], cx = S[c3], cy = S[c3 + 1], cz = S[c3 + 2];
+                closestTriBary(x, y, z, ax, ay, az, bx, by, bz, cx, cy, cz, baryOut);
+                const w0 = baryOut[0], w1 = baryOut[1], w2 = baryOut[2];
+                const ex = ax * w0 + bx * w1 + cx * w2 - x, ey = ay * w0 + by * w1 + cy * w2 - y, ez = az * w0 + bz * w1 + cz * w2 - z;
+                const dd = ex * ex + ey * ey + ez * ez;
+                if (dd < bdd) { bdd = dd; bt = t; bw0 = w0; bw1 = w1; bw2 = w2; }
+            }
+            if (bt >= 0) {
+                const i0 = BI0[bt] * 2, i1 = BI0[bt + 1] * 2, i2 = BI0[bt + 2] * 2;
+                hUV[i * 2] = buv0[i0] * bw0 + buv0[i1] * bw1 + buv0[i2] * bw2;
+                hUV[i * 2 + 1] = buv0[i0 + 1] * bw0 + buv0[i1 + 1] * bw1 + buv0[i2 + 1] * bw2;
+            } else { hUV[i * 2] = mhUV[best * 2]; hUV[i * 2 + 1] = mhUV[best * 2 + 1]; }
+        }
+        return hUV;
+    }
+
+    /** Standalone TurboFan-friendly head.png 1024x1024 pixel painter + 4-pass pad using cached uvRasterPlan. */
+    function paintHeadTexture(data, index, pos, n, UV, hUV, F, amount, INSIDE, CAV, UNDER, NW, NC, HP, origin, mouth, sc, hc, lipstick, skinTx, lp) {
+        const W = 1024, Hh = 1024, img = new Uint8Array(W * Hh * 4);
+        const raster = uvRasterPlan(data, W, Hh);
+        const { triStart, pixOff, pixW0, pixW1, padDst, padSrc } = raster;
+        const lipFront = new Uint8Array(n);
+        const ox0 = origin[0], oz0 = origin[2], mHalf16 = mouth.half * 1.6;
+        for (let i = 0; i < n; i++) lipFront[i] = pos[i * 3 + 2] > oz0 && Math.abs(pos[i * 3] - ox0) < mHalf16 ? 1 : 0;
+        const SW = skinTx ? skinTx.width : 0, SH = skinTx ? skinTx.height : 0, SD = skinTx ? skinTx.data : null;
+        const sc0 = sc[0], sc1 = sc[1], sc2 = sc[2];
+        const sInv0 = 1 / Math.max(0.02, sc0), sInv1 = 1 / Math.max(0.02, sc1), sInv2 = 1 / Math.max(0.02, sc2);
+        const darkSkin = 1 - smooth(0.22, 0.48, 0.3 * sc0 + 0.55 * sc1 + 0.15 * sc2);
+        const hc0 = hc ? hc[0] : 0, hc1 = hc ? hc[1] : 0, hc2 = hc ? hc[2] : 0;
+        const lipR = lipstick ? lipstick[0] : 0, lipG = lipstick ? lipstick[1] : 0, lipB = lipstick ? lipstick[2] : 0;
+        const hasLipstick = !!lipstick;
+        const DK0 = 0.085, DK1 = 0.032, DK2 = 0.03;
+        const inv255 = 1 / 255, lipW = LIP.W, lipH = LIP.H, lipU = LIP.U, lipV = LIP.V;
+        const triCount = (index.length / 3) | 0;
+        for (let ti = 0, t = 0; ti < triCount; ti++, t += 3) {
+            const pStart = triStart[ti], pEnd = triStart[ti + 1];
+            if (pStart >= pEnd) continue;
+            const v0 = index[t], v1 = index[t + 1], v2 = index[t + 2];
+            const onLipsTri = lipFront[v0] && lipFront[v1] && lipFront[v2];
+            const lipFrontTri = lipFront[v0] || lipFront[v1] || lipFront[v2];
+            const lu0 = UV[v0 * 2], lu1 = UV[v1 * 2], lu2 = UV[v2 * 2], lv0 = UV[v0 * 2 + 1], lv1 = UV[v1 * 2 + 1], lv2 = UV[v2 * 2 + 1];
+            const hasH = !!(hUV && hUV[v0 * 2] >= 0 && hUV[v1 * 2] >= 0 && hUV[v2 * 2] >= 0);
+            const hu0 = hasH ? hUV[v0 * 2] : 0, hu1 = hasH ? hUV[v1 * 2] : 0, hu2 = hasH ? hUV[v2 * 2] : 0, hv0 = hasH ? hUV[v0 * 2 + 1] : 0, hv1 = hasH ? hUV[v1 * 2 + 1] : 0, hv2 = hasH ? hUV[v2 * 2 + 1] : 0;
+            const hClose = hasH && Math.max(hu0, hu1, hu2) - Math.min(hu0, hu1, hu2) < 0.03 && Math.max(hv0, hv1, hv2) - Math.min(hv0, hv1, hv2) < 0.03;
+            const F0 = F ? F[v0] + 3 : 0, F1 = F ? F[v1] + 3 : 0, F2 = F ? F[v2] + 3 : 0, anyHair = !!(F && (F0 > -3.5 || F1 > -3.5 || F2 > -3.5));
+            const I0 = INSIDE[v0], I1 = INSIDE[v1], I2 = INSIDE[v2], anyIn = I0 > 0 || I1 > 0 || I2 > 0;
+            const K0 = CAV[v0], K1 = CAV[v1], K2 = CAV[v2], anyCav = K0 > 0 || K1 > 0 || K2 > 0;
+            const U0 = UNDER ? UNDER[v0] : 0, U1 = UNDER ? UNDER[v1] : 0, U2 = UNDER ? UNDER[v2] : 0, anyUnder = U0 > 0 || U1 > 0 || U2 > 0;
+            const hasNW = !!(NW && (NW[v0] > 0 || NW[v1] > 0 || NW[v2] > 0));
+            const nw0 = hasNW ? NW[v0] : 0, nw1 = hasNW ? NW[v1] : 0, nw2 = hasNW ? NW[v2] : 0;
+            const hpy0 = HP[v0 * 3 + 1], hpy1 = HP[v1 * 3 + 1], hpy2 = HP[v2 * 3 + 1];
+            const X0 = pos[v0 * 3], X1 = pos[v1 * 3], X2 = pos[v2 * 3], Y0 = pos[v0 * 3 + 1], Y1 = pos[v1 * 3 + 1], Y2 = pos[v2 * 3 + 1], Z0 = pos[v0 * 3 + 2], Z1 = pos[v1 * 3 + 2], Z2 = pos[v2 * 3 + 2];
+            for (let pi = pStart; pi < pEnd; pi++) {
+                const w0 = pixW0[pi], w1 = pixW1[pi], w2 = 1 - w0 - w1;
+                let r0 = sc0, r1 = sc1, r2 = sc2, f0 = 1, f1 = 1, f2 = 1;
+                if (onLipsTri) {
+                    const lu = lu0 * w0 + lu1 * w1 + lu2 * w2, lv = lv0 * w0 + lv1 * w1 + lv2 * w2;
+                    let lx = Math.floor(lu * lipW), ly = Math.floor(lv * lipH);
+                    if (lx < 0) lx = 0; else if (lx >= lipW) lx = lipW - 1;
+                    if (ly < 0) ly = 0; else if (ly >= lipH) ly = lipH - 1;
+                    const lo = (ly * lipW + lx) * 4;
+                    f0 = lp[lo] * inv255; f1 = lp[lo + 1] * inv255; f2 = lp[lo + 2] * inv255;
+                }
+                const fMin = f0 < f1 ? (f0 < f2 ? f0 : f2) : (f1 < f2 ? f1 : f2);
+                if (hasH) {
+                    let mu, mv;
+                    if (hClose) { mu = hu0 * w0 + hu1 * w1 + hu2 * w2; mv = hv0 * w0 + hv1 * w1 + hv2 * w2; }
+                    else if (w0 >= w1 && w0 >= w2) { mu = hu0; mv = hv0; } else if (w1 >= w2) { mu = hu1; mv = hv1; } else { mu = hu2; mv = hv2; }
+                    let sx = Math.floor(mu * SW), sy = Math.floor(mv * SH);
+                    if (sx < 0) sx = 0; else if (sx >= SW) sx = SW - 1;
+                    if (sy < 0) sy = 0; else if (sy >= SH) sy = SH - 1;
+                    const so = (sy * SW + sx) * 4;
+                    let keep = SD[so + 3] < 128 || SD[so] + SD[so + 1] + SD[so + 2] < 24 ? 0 : 1 - Math.min(1, (1 - fMin) * 12);
+                    if (keep > 0) keep *= smooth(-1.12, -1.0, hpy0 * w0 + hpy1 * w1 + hpy2 * w2);
+                    if (keep > 0 && lipFrontTri) { const u = Math.abs(((lu0 * w0 + lu1 * w1 + lu2 * w2) * 2 - 1) * lipU), sv = lipV - (lv0 * w0 + lv1 * w1 + lv2 * w2) * 2 * lipV, v = Math.abs(sv);
+                        keep *= 1 - (1 - smooth(1.15, 1.5, u)) * (1 - (sv < 0 ? smooth(2.6, 2.95, v) : smooth(1.3, 1.8, v))); }
+                    if (keep > 0) {
+                        r0 *= 1 + (Math.max(0.35, Math.min(1.6, SD[so] * inv255 * sInv0)) - 1) * keep;
+                        r1 *= 1 + (Math.max(0.35, Math.min(1.6, SD[so + 1] * inv255 * sInv1)) - 1) * keep;
+                        r2 *= 1 + (Math.max(0.35, Math.min(1.6, SD[so + 2] * inv255 * sInv2)) - 1) * keep;
+                    }
+                }
+                r0 *= f0; r1 *= f1; r2 *= f2;
+                if (fMin < 0.985) { const a = smooth(0.985, 0.86, fMin) * darkSkin * 0.45;
+                    if (a > 0) { r0 += (0.5 * (0.7 + 0.3 * f0) - r0) * a; r1 += (0.29 * (0.7 + 0.3 * f1) - r1) * a; r2 += (0.27 * (0.7 + 0.3 * f2) - r2) * a; } }
+                if (hasNW) { const nw = nw0 * w0 + nw1 * w1 + nw2 * w2;
+                    if (nw > 0) { const inw = 1 - nw; r0 = r0 * inw + NC[v0 * 3] * w0 + NC[v1 * 3] * w1 + NC[v2 * 3] * w2; r1 = r1 * inw + NC[v0 * 3 + 1] * w0 + NC[v1 * 3 + 1] * w1 + NC[v2 * 3 + 1] * w2; r2 = r2 * inw + NC[v0 * 3 + 2] * w0 + NC[v1 * 3 + 2] * w1 + NC[v2 * 3 + 2] * w2; } }
+                if (hasLipstick && fMin < 0.985) { const on = smooth(0.985, 0.9, fMin) * 0.85; r0 += (lipR * (0.75 + 0.25 * f0) - r0) * on; r1 += (lipG * (0.75 + 0.25 * f1) - r1) * on; r2 += (lipB * (0.75 + 0.25 * f2) - r2) * on; }
+                if (anyHair) {
+                    let cover = smooth(-3.5, 3, F0 * w0 + F1 * w1 + F2 * w2);
+                    if (cover > 0) {
+                        const X = X0 * w0 + X1 * w1 + X2 * w2, Y = Y0 * w0 + Y1 * w1 + Y2 * w2, Z = Z0 * w0 + Z1 * w1 + Z2 * w2;
+                        if (cover < 1) cover *= Math.min(1, 0.2 + 1.6 * cover * (0.35 + 0.65 * vnoise(X * 1100, Y * 140, Z * 1100)));
+                        const streak = vnoise(X * 700, Y * 90, Z * 700) * 0.65 + vnoise(X * 1500, Y * 200, Z * 1500) * 0.35, m = cover * (0.82 + 0.15 * streak) * amount, g = 0.78 + 0.4 * streak;
+                        r0 += (hc0 * g - r0) * m; r1 += (hc1 * g - r1) * m; r2 += (hc2 * g - r2) * m;
+                    }
+                }
+                if (anyIn) { const ins = smooth(0.1, 0.55, I0 * w0 + I1 * w1 + I2 * w2) * 0.97;
+                   if (ins > 0) { r0 += (DK0 - r0) * ins; r1 += (DK1 - r1) * ins; r2 += (DK2 - r2) * ins; } }
+                if (anyCav) { const cv = K0 * w0 + K1 * w1 + K2 * w2; if (cv > 0) { const k2 = 1 - 0.5 * cv; r0 *= k2; r1 *= k2; r2 *= k2; } }
+                if (anyUnder) { const u2 = U0 * w0 + U1 * w1 + U2 * w2; if (u2 > 0) { const m = u2 * 0.85; r0 += (hc0 * 0.62 - r0) * m; r1 += (hc1 * 0.62 - r1) * m; r2 += (hc2 * 0.62 - r2) * m; } }
+                const ob = pixOff[pi] * 4;
+                img[ob] = r0 <= 0 ? 0 : r0 >= 1 ? 255 : (r0 * 255 + 0.5) | 0;
+                img[ob + 1] = r1 <= 0 ? 0 : r1 >= 1 ? 255 : (r1 * 255 + 0.5) | 0;
+                img[ob + 2] = r2 <= 0 ? 0 : r2 >= 1 ? 255 : (r2 * 255 + 0.5) | 0;
+                img[ob + 3] = 255;
+            }
+        }
+        for (let k = 0, len = padDst.length; k < len; k++) {
+            const d = padDst[k], s = padSrc[k];
+            img[d] = img[s]; img[d + 1] = img[s + 1]; img[d + 2] = img[s + 2]; img[d + 3] = img[s + 3];
+        }
+        return { width: W, height: Hh, data: img, name: 'head.png' };
+    }
+
+    /** Standalone TurboFan-friendly 8-pass interpolation smoother (fixed-8-slot typed arrays on active band). */
+    function smoothFollowMap(Fm, cP, cI, cS, corner, origin, E, lift, mouth, INSIDE) {
+        const m = (cP.length / 3) | 0, I = Uint32Array.from(cI), nb = Array.from({ length: m }, () => new Set());
+        for (let t = 0; t < I.length; t += 3) for (let j = 0; j < 3; j++) { nb[I[t + j]].add(I[t + (j + 1) % 3]); nb[I[t + j]].add(I[t + (j + 2) % 3]); }
+        const at = new Map();
+        for (let i = 0; i < m; i++) {
+            const k = cP[i * 3].toFixed(5) + ',' + cP[i * 3 + 1].toFixed(5) + ',' + cP[i * 3 + 2].toFixed(5) + ',' + (cS[i] || 0);
+            const o = at.get(k);
+            if (o === undefined) at.set(k, i);
+            else { for (const x of nb[i]) nb[o].add(x); nb[i] = nb[o]; }
+        }
+        const dataOfC = new Int32Array(m); for (const [k, at0] of corner) dataOfC[at0] = Math.floor(k / 65536);
+        const band = new Float32Array(m), activeBand = [];
+        for (let i = 0; i < m; i++) {
+            const q = (cP[i * 3 + 1] - origin[1]) / E;
+            let bv = smooth(-0.85, -1.0, q) * (1 - smooth(-1.2 + lift, -1.3 + lift, q));
+            if (mouth) {
+                const dx = cP[i * 3] - origin[0], u = Math.abs(dx) / mouth.half, dy = Math.abs(cP[i * 3 + 1] - (mouth.y0 + mouth.c * dx * dx)) / (0.08 * E);
+                bv = Math.max(bv, (1 - smooth(1.0, 1.25, u)) * (1 - smooth(1.5, 2.5, dy)) * 0.8, smooth(0.75, 0.95, u) * (1 - smooth(1.3, 1.6, u)) * (1 - smooth(0.5, 1, dy)), INSIDE[dataOfC[i]] > 0.5 ? smooth(0.55, 0.8, u) * (1 - smooth(1.5, 2.5, dy)) : 0);
+            }
+            band[i] = bv;
+            if (bv > 0 && nb[i].size) activeBand.push(i);
+        }
+        const nbArr = new Array(m), K = 8, inBand = new Uint8Array(m), needFlat = new Uint8Array(m);
+        for (let ai = 0; ai < activeBand.length; ai++) {
+            const i = activeBand[ai], arr = Int32Array.from(nb[i]);
+            nbArr[i] = arr; inBand[i] = 1; needFlat[i] = 1;
+            for (let ni = 0; ni < arr.length; ni++) needFlat[arr[ni]] = 1;
+        }
+        let curV = new Int32Array(m * K), curW = new Float32Array(m * K), curN = new Uint8Array(m);
+        let nxtV = new Int32Array(m * K), nxtW = new Float32Array(m * K), nxtN = new Uint8Array(m);
+        const accV = new Int32Array(256), accW = new Float32Array(256);
+        const nonBandExtra = new Map();
+        for (let i = 0; i < m; i++) {
+            let cnt = 0;
+            for (let j = Fm.offsets[i], e = Fm.offsets[i + 1]; j < e; j++) {
+                const v = Fm.vertices[j], w = Fm.weights[j];
+                let found = -1;
+                for (let p = 0; p < cnt; p++) if (accV[p] === v) { found = p; break; }
+                if (found >= 0) accW[found] += w;
+                else if (cnt < 256) { accV[cnt] = v; accW[cnt] = w; cnt++; }
+            }
+            if (!inBand[i] && cnt > K) nonBandExtra.set(i, { v: accV.slice(0, cnt), w: accW.slice(0, cnt) });
+            if (needFlat[i] || !inBand[i]) {
+                const take = cnt < K ? cnt : K;
+                if (cnt > K && inBand[i]) {
+                    for (let s = 0; s < K; s++) {
+                        let bi = s; for (let p = s + 1; p < cnt; p++) if (accW[p] > accW[bi]) bi = p;
+                        if (bi !== s) { const tv = accV[s]; accV[s] = accV[bi]; accV[bi] = tv; const tw = accW[s]; accW[s] = accW[bi]; accW[bi] = tw; }
+                    }
+                }
+                curN[i] = take;
+                const base = i * K;
+                for (let p = 0; p < take; p++) { curV[base + p] = accV[p]; curW[base + p] = accW[p]; }
+            }
+        }
+        nxtV.set(curV); nxtW.set(curW); nxtN.set(curN);
+        for (let pass = 0; pass < 8; pass++) {
+            for (let ai = 0; ai < activeBand.length; ai++) {
+                const i = activeBand[ai], a = band[i], nbs = nbArr[i], nbLen = nbs.length;
+                const keep = 1 - 0.5 * a, kw = 0.5 * a / nbLen, base = i * K, ownN = curN[i];
+                let cnt = 0;
+                for (let p = 0; p < ownN; p++) { accV[cnt] = curV[base + p]; accW[cnt] = curW[base + p] * keep; cnt++; }
+                for (let ni = 0; ni < nbLen; ni++) {
+                    const j = nbs[ni];
+                    const ex = !inBand[j] ? nonBandExtra.get(j) : null;
+                    if (ex) {
+                        for (let p = 0; p < ex.v.length; p++) {
+                            const v = ex.v[p], w = ex.w[p] * kw;
+                            let found = -1;
+                            for (let q = 0; q < cnt; q++) if (accV[q] === v) { found = q; break; }
+                            if (found >= 0) accW[found] += w;
+                            else if (cnt < 256) { accV[cnt] = v; accW[cnt] = w; cnt++; }
+                        }
+                    } else {
+                        const jBase = j * K, jN = curN[j];
+                        for (let p = 0; p < jN; p++) {
+                            const v = curV[jBase + p], w = curW[jBase + p] * kw;
+                            let found = -1;
+                            for (let q = 0; q < cnt; q++) if (accV[q] === v) { found = q; break; }
+                            if (found >= 0) accW[found] += w;
+                            else if (cnt < 256) { accV[cnt] = v; accW[cnt] = w; cnt++; }
+                        }
+                    }
+                }
+                const take = cnt < K ? cnt : K;
+                if (cnt > K) {
+                    for (let s = 0; s < K; s++) {
+                        let bi = s; for (let p = s + 1; p < cnt; p++) if (accW[p] > accW[bi]) bi = p;
+                        if (bi !== s) { const tv = accV[s]; accV[s] = accV[bi]; accV[bi] = tv; const tw = accW[s]; accW[s] = accW[bi]; accW[bi] = tw; }
+                    }
+                }
+                let sum = 0; for (let p = 0; p < take; p++) sum += accW[p];
+                const invS = sum ? 1 / sum : 1;
+                nxtN[i] = take;
+                for (let p = 0; p < take; p++) { nxtV[base + p] = accV[p]; nxtW[base + p] = accW[p] * invS; }
+            }
+            const tV = curV; curV = nxtV; nxtV = tV;
+            const tW = curW; curW = nxtW; nxtW = tW;
+            const tN = curN; curN = nxtN; nxtN = tN;
+            if (pass < 7) {
+                for (let ai = 0; ai < activeBand.length; ai++) {
+                    const i = activeBand[ai], base = i * K, cn = curN[i];
+                    nxtN[i] = cn;
+                    for (let p = 0; p < cn; p++) { nxtV[base + p] = curV[base + p]; nxtW[base + p] = curW[base + p]; }
+                }
+            }
+        }
+        let total = 0;
+        for (let i = 0; i < m; i++) { const ex = nonBandExtra.get(i); total += ex ? ex.v.length : curN[i]; }
+        const offs = new Uint32Array(m + 1), vs = new Int32Array(total), ws = new Float32Array(total);
+        let ptr = 0;
+        for (let i = 0; i < m; i++) {
+            const ex = nonBandExtra.get(i);
+            if (ex) {
+                for (let p = 0; p < ex.v.length; p++) { vs[ptr] = ex.v[p]; ws[ptr] = ex.w[p]; ptr++; }
+            } else {
+                const base = i * K, cn = curN[i];
+                for (let p = 0; p < cn; p++) { vs[ptr] = curV[base + p]; ws[ptr] = curW[base + p]; ptr++; }
+            }
+            offs[i + 1] = ptr;
+        }
+        return { offsets: offs, vertices: vs, weights: ws };
+    }
+
     /**
      * One eye fitted to its opening, and the lids folded over it (`pos`, the head's points, changed in place): the eye in the
      * middle of the opening between both lids, its size the eyeball's (`R`, up and down and in depth), its depth where the
@@ -122,21 +765,52 @@
      * where there is one); `near` is that point.
      */
     function bindToBody(pack, S, F, origin, E, pos, n) {
-        const ids = [...new Set(pack.body.source)];
-        const cell = 0.01, grid = new Map(), key = (x, y, z) => x * 73856093 ^ y * 19349663 ^ z * 83492791;
-        for (const v of ids) { if (S[v * 3 + 1] < origin[1] - 2.2 * E) continue; const k = key(Math.floor(S[v * 3] / cell), Math.floor(S[v * 3 + 1] / cell), Math.floor(S[v * 3 + 2] / cell)); let l = grid.get(k); if (!l) grid.set(k, l = []); l.push(v); }
+        const ids = [];
+        const seen = new Uint8Array(pack.vertexCount), src = pack.body.source, minY = origin[1] - 2.2 * E;
+        for (let i = 0; i < src.length; i++) {
+            const v = src[i];
+            if (!seen[v]) { seen[v] = 1; if (S[v * 3 + 1] >= minY) ids.push(v); }
+        }
+        const cell = 0.01, G = buildPointGrid(S, ids, cell);
         const joints = new Uint8Array(n * 4), weights = new Float32Array(n * 4), near = new Int32Array(n).fill(-1);
+        const sJ = pack.skinJoints, sW = pack.skinWeights;
         for (let i = 0; i < n; i++) {
-            const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2], cx = Math.floor(x / cell), cy = Math.floor(y / cell), cz = Math.floor(z / cell);
+            const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2];
             let best = -1, bd = Infinity;
-            for (let rr = 1; rr <= 8 && best < 0; rr++) for (let a = -rr; a <= rr; a++) for (let b = -rr; b <= rr; b++) for (let c = -rr; c <= rr; c++) {
-                const l = grid.get(key(cx + a, cy + b, cz + c)); if (!l) continue;
-                for (const v of l) { const d = (S[v * 3] - x) ** 2 + (S[v * 3 + 1] - y) ** 2 + (S[v * 3 + 2] - z) ** 2; if (d < bd) { bd = d; best = v; } }
+            if (G.dense) {
+                const cx = Math.floor(x * G.inv) - G.ox, cy = Math.floor(y * G.inv) - G.oy, cz = Math.floor(z * G.inv) - G.oz;
+                const { nx, ny, nz, nxy, head, next, vals } = G;
+                for (let rr = 1; rr <= 8 && best < 0; rr++) {
+                    const x0 = Math.max(0, cx - rr), x1 = Math.min(nx - 1, cx + rr);
+                    const y0 = Math.max(0, cy - rr), y1 = Math.min(ny - 1, cy + rr);
+                    const z0 = Math.max(0, cz - rr), z1 = Math.min(nz - 1, cz + rr);
+                    for (let gz = z0; gz <= z1; gz++) {
+                        const zOff = gz * nxy;
+                        for (let gy = y0; gy <= y1; gy++) {
+                            const yzOff = zOff + gy * nx;
+                            for (let gx = x0; gx <= x1; gx++) {
+                                for (let k = head[yzOff + gx]; k >= 0; k = next[k]) {
+                                    const v = vals[k], dx = S[v * 3] - x, dy = S[v * 3 + 1] - y, dz = S[v * 3 + 2] - z;
+                                    const d = dx * dx + dy * dy + dz * dz;
+                                    if (d < bd) { bd = d; best = v; }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                const cx = Math.floor(x * G.inv), cy = Math.floor(y * G.inv), cz = Math.floor(z * G.inv);
+                for (let rr = 1; rr <= 8 && best < 0; rr++) for (let a = -rr; a <= rr; a++) for (let b = -rr; b <= rr; b++) for (let c = -rr; c <= rr; c++) {
+                    const l = G.map.get(G.hk(cx + a, cy + b, cz + c)); if (!l) continue;
+                    for (let li = 0; li < l.length; li++) { const v = l[li], dx = S[v * 3] - x, dy = S[v * 3 + 1] - y, dz = S[v * 3 + 2] - z, d = dx * dx + dy * dy + dz * dz; if (d < bd) { bd = d; best = v; } }
+                }
             }
             near[i] = best;
-            if (best < 0) { joints[i * 4] = F.head; weights[i * 4] = 1; continue; }
-            joints.set(pack.skinJoints.subarray(best * 4, best * 4 + 4), i * 4);
-            weights.set(pack.skinWeights.subarray(best * 4, best * 4 + 4), i * 4);
+            const i4 = i * 4;
+            if (best < 0) { joints[i4] = F.head; weights[i4] = 1; continue; }
+            const b4 = best * 4;
+            joints[i4] = sJ[b4]; joints[i4 + 1] = sJ[b4 + 1]; joints[i4 + 2] = sJ[b4 + 2]; joints[i4 + 3] = sJ[b4 + 3];
+            weights[i4] = sW[b4]; weights[i4 + 1] = sW[b4 + 1]; weights[i4 + 2] = sW[b4 + 2]; weights[i4 + 3] = sW[b4 + 3];
         }
         return { joints, weights, near };
     }
@@ -263,11 +937,38 @@
                 else if (innerS.has(v)) { const a = innerS.get(v) * TAU; uv.set(v, [Math.cos(a), Math.sin(a)]); }
                 else { const a = start(v) * TAU; uv.set(v, [1.5 * Math.cos(a), 1.5 * Math.sin(a)]); }
             }
-            const free = [...nb.keys()].filter(v => !outerS.has(v) && !innerS.has(v)), lists = new Map(free.map(v => [v, [...nb.get(v)].map(w => [w, wt.get(wk(v, w)) || 1e-6])]));
-            for (let it = 0; it < 1500; it++) { let moved = 0;
-                for (const v of free) { const l = lists.get(v), p = uv.get(v); let x = 0, y = 0, sw = 0; for (const [w, c] of l) { const q = uv.get(w); x += q[0] * c; y += q[1] * c; sw += c; } x /= sw; y /= sw;
-                    const nx = p[0] + (x - p[0]) * 1.7, ny = p[1] + (y - p[1]) * 1.7; moved = Math.max(moved, Math.abs(nx - p[0]) + Math.abs(ny - p[1])); p[0] = nx; p[1] = ny; }
-                if (moved < 1e-6) break; }
+            const free = [...nb.keys()].filter(v => !outerS.has(v) && !innerS.has(v));
+            // Dense flat SOR solver: replaces Map.get() inside the 1500-iteration relaxation loop.
+            const allV = [...nb.keys()], idxOf = new Map();
+            for (let i = 0; i < allV.length; i++) idxOf.set(allV[i], i);
+            const K = allV.length, ux = new Float64Array(K), uy = new Float64Array(K);
+            for (let i = 0; i < K; i++) { const p = uv.get(allV[i]); ux[i] = p[0]; uy[i] = p[1]; }
+            const fn = free.length, fIdx = new Int32Array(fn), fOff = new Uint32Array(fn + 1);
+            let totalN = 0;
+            for (let i = 0; i < fn; i++) { fIdx[i] = idxOf.get(free[i]); totalN += nb.get(free[i]).size; fOff[i + 1] = totalN; }
+            const fNb = new Int32Array(totalN), fWt = new Float64Array(totalN);
+            let ptr = 0;
+            for (let i = 0; i < fn; i++) {
+                const v = free[i];
+                for (const w of nb.get(v)) { fNb[ptr] = idxOf.get(w); fWt[ptr] = wt.get(wk(v, w)) || 1e-6; ptr++; }
+            }
+            for (let it = 0; it < 1500; it++) {
+                let moved = 0;
+                for (let i = 0; i < fn; i++) {
+                    const vi = fIdx[i];
+                    let x = 0, y = 0, sw = 0;
+                    for (let j = fOff[i], e = fOff[i + 1]; j < e; j++) {
+                        const ni = fNb[j], c = fWt[j];
+                        x += ux[ni] * c; y += uy[ni] * c; sw += c;
+                    }
+                    const px = ux[vi], py = uy[vi], nx = px + (x / sw - px) * 1.7, ny = py + (y / sw - py) * 1.7;
+                    const dm = Math.abs(nx - px) + Math.abs(ny - py);
+                    if (dm > moved) moved = dm;
+                    ux[vi] = nx; uy[vi] = ny;
+                }
+                if (moved < 1e-6) break;
+            }
+            for (let i = 0; i < K; i++) { const p = uv.get(allV[i]); p[0] = ux[i]; p[1] = uy[i]; }
             return uv;
         };
         // The body's band.
@@ -461,11 +1162,23 @@
     }
 
     /** Smooth value noise in 0..1 (a hash on the integer lattice, eased between). */
+    function vhash(i, j, k) {
+        let n = (i * 374761393 + j * 668265263 + k * 1274126177) | 0;
+        n = ((n ^ (n >>> 13)) * 1274126177) | 0;
+        return ((n ^ (n >>> 16)) >>> 0) * 2.3283064365386963e-10;
+    }
     function vnoise(x, y, z) {
-        const h = (i, j, k) => { let n = (i * 374761393 + j * 668265263 + k * 1274126177) | 0; n = (n ^ (n >>> 13)) * 1274126177 | 0; return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
         const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z), xf = x - xi, yf = y - yi, zf = z - zi;
-        const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf), w = zf * zf * (3 - 2 * zf), L = (a, b, t) => a + (b - a) * t;
-        return L(L(L(h(xi, yi, zi), h(xi + 1, yi, zi), u), L(h(xi, yi + 1, zi), h(xi + 1, yi + 1, zi), u), v), L(L(h(xi, yi, zi + 1), h(xi + 1, yi, zi + 1), u), L(h(xi, yi + 1, zi + 1), h(xi + 1, yi + 1, zi + 1), u), v), w);
+        const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf), w = zf * zf * (3 - 2 * zf);
+        const x1 = xi + 1, y1 = yi + 1, z1 = zi + 1;
+        const a00 = vhash(xi, yi, zi), a10 = vhash(x1, yi, zi);
+        const a01 = vhash(xi, y1, zi), a11 = vhash(x1, y1, zi);
+        const b00 = vhash(xi, yi, z1), b10 = vhash(x1, yi, z1);
+        const b01 = vhash(xi, y1, z1), b11 = vhash(x1, y1, z1);
+        const c00 = a00 + (a10 - a00) * u, c01 = a01 + (a11 - a01) * u;
+        const c10 = b00 + (b10 - b00) * u, c11 = b01 + (b11 - b01) * u;
+        const d0 = c00 + (c01 - c00) * v, d1 = c10 + (c11 - c10) * v;
+        return d0 + (d1 - d0) * w;
     }
 
     /** The recipe's face sliders (RRCharacterModel's `shapes` that shape the head and face). */
@@ -493,26 +1206,87 @@
         const knots = [[0, 0], [-E, -E]];
         if (nw && mh) knots.splice(1, 0, [nw[0], mh[0]], ...(nwMouth && mhMouth !== null ? [[nwMouth.y0 - origin[1], mhMouth]] : []));
         const toMH = y => { const d = y - origin[1]; if (d >= 0) return y; for (let k = 1; k < knots.length; k++) if (d >= knots[k][0]) { const [a0, b0] = knots[k - 1], [a1, b1] = knots[k]; return origin[1] + b0 + (b1 - b0) * (d - a0) / ((a1 - a0) || 1e-9); } return y; };
-        const cell = 0.01, grid = new Map(), key = (x, y, z) => x * 73856093 ^ y * 19349663 ^ z * 83492791;
-        for (const v of skin) { const k = key(Math.floor(SN[v * 3] / cell), Math.floor(SN[v * 3 + 1] / cell), Math.floor(SN[v * 3 + 2] / cell)); let l = grid.get(k); if (!l) grid.set(k, l = []); l.push(v); }
-        let D = new Float32Array(n * 3);
+        const cell = 0.01, G = buildPointGrid(SN, skin, cell);
+        let D = new Float32Array(n * 3), D2 = new Float32Array(n * 3);
         for (let i = 0; i < n; i++) {
-            const x = pos[i * 3], y = toMH(pos[i * 3 + 1]), z = pos[i * 3 + 2], cx = Math.floor(x / cell), cy = Math.floor(y / cell), cz = Math.floor(z / cell), near = [];
-            for (let rr = 1; rr <= 4 && near.length < 4; rr++) { near.length = 0; for (let a = -rr; a <= rr; a++) for (let b = -rr; b <= rr; b++) for (let c = -rr; c <= rr; c++) { const l = grid.get(key(cx + a, cy + b, cz + c)); if (l) for (const v of l) near.push([(SN[v * 3] - x) ** 2 + (SN[v * 3 + 1] - y) ** 2 + (SN[v * 3 + 2] - z) ** 2, v]); } }
-            if (!near.length) continue;
-            near.sort((p, q) => p[0] - q[0]);
-            let wsum = 0; for (const [d, v] of near.slice(0, 4)) { const w = 1 / (Math.sqrt(d) + 0.001); for (let k = 0; k < 3; k++) D[i * 3 + k] += DM[v * 3 + k] * w; wsum += w; }
-            for (let k = 0; k < 3; k++) D[i * 3 + k] /= wsum;
+            const x = pos[i * 3], y = toMH(pos[i * 3 + 1]), z = pos[i * 3 + 2];
+            let d0 = Infinity, d1 = Infinity, d2 = Infinity, d3 = Infinity;
+            let v0 = -1, v1 = -1, v2 = -1, v3 = -1, found = 0;
+            const consider = v => {
+                const dx = SN[v * 3] - x, dy = SN[v * 3 + 1] - y, dz = SN[v * 3 + 2] - z, d = dx * dx + dy * dy + dz * dz;
+                found++;
+                if (d < d3) {
+                    if (d < d0) { d3 = d2; v3 = v2; d2 = d1; v2 = v1; d1 = d0; v1 = v0; d0 = d; v0 = v; }
+                    else if (d < d1) { d3 = d2; v3 = v2; d2 = d1; v2 = v1; d1 = d; v1 = v; }
+                    else if (d < d2) { d3 = d2; v3 = v2; d2 = d; v2 = v; }
+                    else { d3 = d; v3 = v; }
+                }
+            };
+            if (G.dense) {
+                const cx = Math.floor(x * G.inv) - G.ox, cy = Math.floor(y * G.inv) - G.oy, cz = Math.floor(z * G.inv) - G.oz;
+                const { nx, ny, nz, nxy, head, next, vals } = G;
+                for (let rr = 1; rr <= 4 && found < 4; rr++) {
+                    d0 = d1 = d2 = d3 = Infinity; v0 = v1 = v2 = v3 = -1; found = 0;
+                    const x0 = Math.max(0, cx - rr), x1 = Math.min(nx - 1, cx + rr);
+                    const y0 = Math.max(0, cy - rr), y1 = Math.min(ny - 1, cy + rr);
+                    const z0 = Math.max(0, cz - rr), z1 = Math.min(nz - 1, cz + rr);
+                    for (let gz = z0; gz <= z1; gz++) {
+                        const zOff = gz * nxy;
+                        for (let gy = y0; gy <= y1; gy++) {
+                            const yzOff = zOff + gy * nx;
+                            for (let gx = x0; gx <= x1; gx++) {
+                                for (let k = head[yzOff + gx]; k >= 0; k = next[k]) consider(vals[k]);
+                            }
+                        }
+                    }
+                }
+            } else {
+                const cx = Math.floor(x * G.inv), cy = Math.floor(y * G.inv), cz = Math.floor(z * G.inv);
+                for (let rr = 1; rr <= 4 && found < 4; rr++) {
+                    d0 = d1 = d2 = d3 = Infinity; v0 = v1 = v2 = v3 = -1; found = 0;
+                    for (let a = -rr; a <= rr; a++) for (let b = -rr; b <= rr; b++) for (let c = -rr; c <= rr; c++) {
+                        const l = G.map.get(G.hk(cx + a, cy + b, cz + c)); if (!l) continue;
+                        for (let li = 0; li < l.length; li++) consider(l[li]);
+                    }
+                }
+            }
+            if (v0 < 0) continue;
+            let sx = 0, sy = 0, sz = 0, wsum = 0;
+            const addV = (d, v) => { if (v < 0) return; const w = 1 / (Math.sqrt(d) + 0.001); sx += DM[v * 3] * w; sy += DM[v * 3 + 1] * w; sz += DM[v * 3 + 2] * w; wsum += w; };
+            addV(d0, v0); addV(d1, v1); addV(d2, v2); addV(d3, v3);
+            D[i * 3] = sx / wsum; D[i * 3 + 1] = sy / wsum; D[i * 3 + 2] = sz / wsum;
         }
-        const nbs = Array.from({ length: n }, () => []);
-        for (let t = 0; t < data.index.length; t += 3) for (let j = 0; j < 3; j++) { const a = data.index[t + j], b = data.index[t + (j + 1) % 3]; nbs[a].push(b); nbs[b].push(a); }
+        const adj = headAdj(data, n), adjOff = adj.off, adjFlat = adj.flat;
         // Where the lips meet they stay met: a point at that line moves neither up nor down, more so the nearer it is (over
         // 4 mm), so fuller lips grow away from it (before the moves are eased, and fading out past the corners, so the corners do
         // not crease). (Moved as MakeHuman's lips move, the upper lip's edge rose and the
         // lower's fell, and fuller lips stood apart at rest with the teeth showing between them.)
         if (nwMouth) for (let i = 0; i < n; i++) { const dx = pos[i * 3] - origin[0], u = Math.abs(dx) / nwMouth.half; if (u > 1.5) continue;
             const dy = Math.abs(pos[i * 3 + 1] - (nwMouth.y0 + nwMouth.c * dx * dx)); D[i * 3 + 1] *= smooth(0, 0.004, dy) + (1 - smooth(0, 0.004, dy)) * smooth(1.1, 1.5, u); }
-        for (let pass = 0; pass < 4; pass++) { const nx = new Float32Array(n * 3); for (let i = 0; i < n; i++) { const l = nbs[i]; for (let k = 0; k < 3; k++) { let m = D[i * 3 + k]; for (const w of l) m += D[w * 3 + k]; nx[i * 3 + k] = m / (l.length + 1); } } D = nx; }
+        for (let pass = 0; pass < 4; pass++) {
+            for (let i = 0; i < n; i++) {
+                const s0 = adjOff[i], e0 = adjOff[i + 1], inv = 1 / (e0 - s0 + 1), i3 = i * 3;
+                let mx = D[i3], my = D[i3 + 1], mz = D[i3 + 2];
+                for (let j = s0; j < e0; j++) { const w3 = adjFlat[j] * 3; mx += D[w3]; my += D[w3 + 1]; mz += D[w3 + 2]; }
+                D2[i3] = mx * inv; D2[i3 + 1] = my * inv; D2[i3 + 2] = mz * inv;
+            }
+            const tmp = D; D = D2; D2 = tmp;
+        }
+        const smoothMasked = (mask, passes) => {
+            const active = [];
+            for (let i = 0; i < n; i++) if (mask[i] > 0 && adjOff[i + 1] > adjOff[i]) active.push(i);
+            if (!active.length) return;
+            for (let pass = 0; pass < passes; pass++) {
+                D2.set(D);
+                for (let ai = 0; ai < active.length; ai++) {
+                    const i = active[ai], a = mask[i] * 0.5, ia = 1 - a, s0 = adjOff[i], e0 = adjOff[i + 1], inv = a / (e0 - s0), i3 = i * 3;
+                    let mx = 0, my = 0, mz = 0;
+                    for (let j = s0; j < e0; j++) { const w3 = adjFlat[j] * 3; mx += D[w3]; my += D[w3 + 1]; mz += D[w3 + 2]; }
+                    D2[i3] = D[i3] * ia + mx * inv; D2[i3 + 1] = D[i3 + 1] * ia + my * inv; D2[i3 + 2] = D[i3 + 2] * ia + mz * inv;
+                }
+                const tmp = D; D = D2; D2 = tmp;
+            }
+        };
         // And twenty passes more under the chin (from 0.95 eye-to-chin under the eyes in front, wholly 0.15 lower), each half its own and
         // half its neighbours': there the head's skin nearest each point lies along the throat's middle, and a heavy body's
         // move came out with a crease down the front of the neck.
@@ -521,7 +1295,7 @@
         // the ear into a ridge along the jaw.)
         { const cw = new Float32Array(n); for (let i = 0; i < n; i++) { const back = 1 - smooth(origin[2] - 0.1 * E, origin[2] + 0.15 * E, pos[i * 3 + 2]), top = 0.95 - 0.2 * back;
             cw[i] = smooth(origin[1] - top * E, origin[1] - (top + 0.15) * E, pos[i * 3 + 1]); }
-          for (let pass = 0; pass < 20; pass++) { const nx = Float32Array.from(D); for (let i = 0; i < n; i++) { const a = cw[i], l = nbs[i]; if (a <= 0 || !l.length) continue; for (let k = 0; k < 3; k++) { let m = 0; for (const w of l) m += D[w * 3 + k]; nx[i * 3 + k] = D[i * 3 + k] * (1 - 0.5 * a) + m / l.length * 0.5 * a; } } D = nx; } }
+          smoothMasked(cw, 20); }
         // (Points at one place, the scan's seams, take one move: each copy evened alone, they parted along the seam in a crease.)
         { const at = new Map(); for (let i = 0; i < n; i++) { const k = pos[i * 3].toFixed(6) + ',' + pos[i * 3 + 1].toFixed(6) + ',' + pos[i * 3 + 2].toFixed(6); let l = at.get(k); if (!l) at.set(k, l = []); l.push(i); }
           for (const l of at.values()) { if (l.length < 2) continue; const m = [0, 0, 0]; for (const i of l) for (let k = 0; k < 3; k++) m[k] += D[i * 3 + k] / l.length; for (const i of l) for (let k = 0; k < 3; k++) D[i * 3 + k] = m[k]; } }
@@ -529,7 +1303,7 @@
         // lips join: there neighbouring points took very different moves, and fuller lips opened the corner in a jagged
         // gash with a tooth showing.
         if (nwMouth) { const cw = new Float32Array(n); for (let i = 0; i < n; i++) { const dx = pos[i * 3] - origin[0], u = Math.abs(dx) / nwMouth.half, dy = Math.abs(pos[i * 3 + 1] - (nwMouth.y0 + nwMouth.c * dx * dx)); cw[i] = smooth(0.8, 1.0, u) * (1 - smooth(1.35, 1.6, u)) * (1 - smooth(0.1 * E, 0.2 * E, dy)); }
-            for (let pass = 0; pass < 12; pass++) { const nx = Float32Array.from(D); for (let i = 0; i < n; i++) { const a = cw[i], l = nbs[i]; if (a <= 0 || !l.length) continue; for (let k = 0; k < 3; k++) { let m = 0; for (const w of l) m += D[w * 3 + k]; nx[i * 3 + k] = D[i * 3 + k] * (1 - 0.5 * a) + m / l.length * 0.5 * a; } } D = nx; } }
+            smoothMasked(cw, 12); }
         // Where the lips touch at rest they stay touching: each point of the upper lip within 2 mm of the lower lip moves
         // as its nearest lower-lip point does, both by their mean (which lip a point is on: which side of the line where
         // they meet it connects to over this head's surface, within 15 mm). (Moved each by its own lip, an East Asian
@@ -539,12 +1313,11 @@
         // differed point to point there, and the line came out jagged, folds at the corners and the mouth a little open.
         if (nwMouth) { const lw = new Float32Array(n); for (let i = 0; i < n; i++) { const dx = pos[i * 3] - origin[0], u = Math.abs(dx) / nwMouth.half; if (u > 1.4) continue;
                 lw[i] = (1 - smooth(0.003, 0.006, Math.abs(pos[i * 3 + 1] - (nwMouth.y0 + nwMouth.c * dx * dx)))) * (1 - smooth(1.15, 1.4, u)); }
-            for (let pass = 0; pass < 15; pass++) { const nx = Float32Array.from(D); for (let i = 0; i < n; i++) { const a = lw[i], l = nbs[i]; if (a <= 0 || !l.length) continue; for (let k = 0; k < 3; k++) { let m = 0; for (const w of l) m += D[w * 3 + k]; nx[i * 3 + k] = D[i * 3 + k] * (1 - 0.5 * a) + m / l.length * 0.5 * a; } } D = nx; } }
+            smoothMasked(lw, 15); }
         if (data.lipSide) {
-            const side = new Int8Array(n), nb = Array.from({ length: n }, () => []);
-            for (let t = 0; t < data.index.length; t += 3) for (let j = 0; j < 3; j++) { const a = data.index[t + j], b = data.index[t + (j + 1) % 3]; nb[a].push(b); nb[b].push(a); }
+            const side = new Int8Array(n);
             for (const sd of [1, -1]) { const seen = new Map(), q = []; for (let i = 0; i < n; i++) if (data.lipSide[i] === sd) { seen.set(i, i); q.push(i); }
-                for (let k = 0; k < q.length; k++) { const a = q[k], o = seen.get(a); for (const b of nb[a]) { if (seen.has(b) || (data.lipSide[b] && data.lipSide[b] !== sd)) continue; if (Math.hypot(pos[b * 3] - pos[o * 3], pos[b * 3 + 1] - pos[o * 3 + 1], pos[b * 3 + 2] - pos[o * 3 + 2]) > 0.015) continue; seen.set(b, o); q.push(b); } }
+                for (let k = 0; k < q.length; k++) { const a = q[k], o = seen.get(a); for (let j = adjOff[a], e0 = adjOff[a + 1]; j < e0; j++) { const b = adjFlat[j]; if (seen.has(b) || (data.lipSide[b] && data.lipSide[b] !== sd)) continue; if (Math.hypot(pos[b * 3] - pos[o * 3], pos[b * 3 + 1] - pos[o * 3 + 1], pos[b * 3 + 2] - pos[o * 3 + 2]) > 0.015) continue; seen.set(b, o); q.push(b); } }
                 for (const i of seen.keys()) side[i] = side[i] && side[i] !== sd ? 2 : sd; }
             const lows = []; for (let i = 0; i < n; i++) if (side[i] === -1) lows.push(i);
             for (let i = 0; i < n; i++) { if (side[i] !== 1) continue; let best = -1, bd = 0.002 * 0.002;
@@ -574,14 +1347,24 @@
             const w0 = ((pos[b + 1] - pos[c + 1]) * (x - pos[c]) + (pos[c] - pos[b]) * (y - pos[c + 1])) / den, w1 = ((pos[c + 1] - pos[a + 1]) * (x - pos[c]) + (pos[a] - pos[c]) * (y - pos[c + 1])) / den, w2 = 1 - w0 - w1;
             if (w0 < 0 || w1 < 0 || w2 < 0) continue; z = Math.max(z, w0 * pos[a + 2] + w1 * pos[b + 2] + w2 * pos[c + 2]); } return z; };
         const down = new Float32Array(n), up = new Float32Array(n), STEP = 0.0002;
+        // Pre-filter mouth-band vertices once instead of scanning all `n` head vertices per 1 mm column.
+        const mouthVerts = [], xSpan = mouth.half * 0.95 + 0.0012;
+        for (let i = 0; i < n; i++) {
+            const dx = pos[i * 3] - origin[0];
+            if (Math.abs(dx) <= xSpan && Math.abs(pos[i * 3 + 1] - (mouth.y0 + mouth.c * dx * dx)) < 0.012) mouthVerts.push(i);
+        }
         for (let x = origin[0] - mouth.half * 0.95; x <= origin[0] + mouth.half * 0.95; x += 0.001) {
             const ym = mouth.y0 + mouth.c * (x - origin[0]) ** 2; let front = -Infinity; const col = [];
             for (let y = ym - 0.006; y <= ym + 0.006; y += STEP) { const z = depth(x, y); col.push([y, z]); front = Math.max(front, z); }
             let top = null, bot = null; for (let k = 0; k < col.length; k++) { if (front - col[k][1] > 0.006) { if (bot === null) bot = col[Math.max(0, k - 1)][0]; top = col[Math.min(col.length - 1, k + 1)][0]; } }
-            if (bot === null) continue; const mid = (top + bot) / 2, g = top - bot;
-            for (let i = 0; i < n; i++) { if (Math.abs(pos[i * 3] - x) > 0.0012 || pos[i * 3 + 2] < front - 0.006) continue; const y = pos[i * 3 + 1];
+            if (bot === null) continue; const mid = (top + bot) / 2;
+            for (let mi = 0; mi < mouthVerts.length; mi++) {
+                const i = mouthVerts[mi];
+                if (Math.abs(pos[i * 3] - x) > 0.0012 || pos[i * 3 + 2] < front - 0.006) continue;
+                const y = pos[i * 3 + 1];
                 if (y >= mid && y < top + 0.003) down[i] = Math.max(down[i], (y - mid + 0.0002) * (1 - Math.max(0, y - top) / 0.003));
-                else if (y < mid && y > bot - 0.003) up[i] = Math.max(up[i], (mid - y + 0.0002) * (1 - Math.max(0, bot - y) / 0.003)); }
+                else if (y < mid && y > bot - 0.003) up[i] = Math.max(up[i], (mid - y + 0.0002) * (1 - Math.max(0, bot - y) / 0.003));
+            }
         }
         for (let i = 0; i < n; i++) pos[i * 3 + 1] += up[i] - down[i];
     }
@@ -684,11 +1467,19 @@
         // (And build: a heavy or muscular body's fuller face and thicker neck, as MakeHuman's; the head kept the scan's
         // slim neck and the body's thick one stood out past it in spikes.)
         const buildOn = Math.abs((r.weight ?? 0.5) - 0.5) > 0.02 || Math.abs((r.muscle ?? 0.5) - 0.5) > 0.02;
+        const shapeFloored = recipe => {
+            const shaped = Body.shape(pack, recipe);
+            let floor = Infinity;
+            const bsrc0 = pack.body.source;
+            for (let i = 0; i < bsrc0.length; i++) { const y = shaped[bsrc0[i] * 3 + 1]; if (y < floor) floor = y; }
+            if (Number.isFinite(floor)) for (let i = 1; i < shaped.length; i += 3) shaped[i] -= floor;
+            return shaped;
+        };
         let SB = S, rB = r;
         if (data.eyeIndex && faceOn) {
             rB = Object.assign({}, r, { shapes: Object.assign({}, shapes) });
             for (const k of Object.keys(rB.shapes)) if (FACE_KEYS.has(k)) rB.shapes[k] = 0;
-            SB = Body.build(pack, rB).shaped;
+            SB = shapeFloored(rB);
         }
         const frameOf = X => {
             const eyeC = [1, -1].map(side => { const own = F.eyeIds.filter(v => Math.sign(X[v * 3]) === side), c = [0, 0, 0]; for (const v of own) for (let k = 0; k < 3; k++) c[k] += X[v * 3 + k] / own.length; return c; });
@@ -709,7 +1500,7 @@
         let neckRef = null, faceRef = SB;
         if (data.eyeIndex && (peopleOn || ageOn || buildOn)) {
             const rN = Object.assign({}, rB, { ancestry: Object.assign({}, NEUTRAL, { people: '' }), age: 25, weight: 0.5, muscle: 0.5 });
-            const SP = Body.build(pack, rN).shaped, fN = frameOf(SP);
+            const SP = shapeFloored(rN), fN = frameOf(SP);
             // (The face's moves found by its place on that neutral body, in this frame: by the body as built, a heavy body's
             // double chin hung lower than the head's own chin, its points were taken for the jaw's, and the chin folded in a V.)
             // Only under the chin (from 0.95 eye-to-chin under the eyes, wholly by 1.05): above it the face is found as before.
@@ -719,20 +1510,24 @@
             // more muscular body's neck thicker; its people and age it keeps as the face does, and the scan's neck is already
             // slim. From the middle of everything, or thinned too, an old thin man's neck bulged under the jaw.)
             const wR = Math.min(r.weight ?? 0.5, 0.5), mR = Math.min(r.muscle ?? 0.5, 0.5);
-            if (Math.abs((r.weight ?? 0.5) - wR) > 0.02 || Math.abs((r.muscle ?? 0.5) - mR) > 0.02) { const SW = Body.build(pack, Object.assign({}, rB, { weight: wR, muscle: mR })).shaped; neckRef = { SP: SW, fN: frameOf(SW) }; }
+            if (Math.abs((r.weight ?? 0.5) - wR) > 0.02 || Math.abs((r.muscle ?? 0.5) - mR) > 0.02) { const SW = shapeFloored(Object.assign({}, rB, { weight: wR, muscle: mR })); neckRef = { SP: SW, fN: frameOf(SW) }; }
             if (!DM) DM = new Float32Array(S.length);
             // (Round the lips, 25 % of it, for every people alike: MakeHuman's ancestry blends overdraw the lips, and on
             // this head's own, already a real mouth's, a Sub-Saharan African face came out with an upper lip twice as
             // thick as any other people's. The lips' area: MakeHuman's own lip shape targets.)
-            const lipMask = new Float32Array(pack.vertexCount);
-            for (const name of ['shape/upperLip-incr', 'shape/lowerLip-incr']) { const t = pack.targets && pack.targets.get(name); if (!t) continue; let max = 0; for (let i = 0; i < t.index.length; i++) max = Math.max(max, Math.hypot(t.delta[i * 3], t.delta[i * 3 + 1], t.delta[i * 3 + 2]));
-                for (let i = 0; i < t.index.length; i++) lipMask[t.index[i]] = Math.max(lipMask[t.index[i]], smooth(0, 0.35, Math.hypot(t.delta[i * 3], t.delta[i * 3 + 1], t.delta[i * 3 + 2]) / (max || 1))); }
-            // (And the skin round them likewise, fading out over about a centimetre: held back on the lips alone, a
-            // Sub-Saharan African face's mouth came forward round lips that stayed, the upper lip a bulge of skin with no
-            // edge and the lip color a thin line where they meet.)
-            { const BI = pack.body.index, src = pack.body.source, nb = new Map();
-              for (let t = 0; t < BI.length; t += 3) for (let j = 0; j < 3; j++) { const a = src[BI[t + j]]; let l = nb.get(a); if (!l) nb.set(a, l = new Set()); l.add(src[BI[t + (j + 1) % 3]]); l.add(src[BI[t + (j + 2) % 3]]); }
-              for (let round = 0; round < 4; round++) { const nx = Float32Array.from(lipMask); for (const [v, l] of nb) for (const w of l) if (lipMask[w] * 0.75 > nx[v]) nx[v] = lipMask[w] * 0.75; lipMask.set(nx); } }
+            let lipMask = pack._headSwapLipMask;
+            if (!lipMask) {
+                lipMask = new Float32Array(pack.vertexCount);
+                for (const name of ['shape/upperLip-incr', 'shape/lowerLip-incr']) { const t = pack.targets && pack.targets.get(name); if (!t) continue; let max = 0; for (let i = 0; i < t.index.length; i++) max = Math.max(max, Math.hypot(t.delta[i * 3], t.delta[i * 3 + 1], t.delta[i * 3 + 2]));
+                    for (let i = 0; i < t.index.length; i++) lipMask[t.index[i]] = Math.max(lipMask[t.index[i]], smooth(0, 0.35, Math.hypot(t.delta[i * 3], t.delta[i * 3 + 1], t.delta[i * 3 + 2]) / (max || 1))); }
+                // (And the skin round them likewise, fading out over about a centimetre: held back on the lips alone, a
+                // Sub-Saharan African face's mouth came forward round lips that stayed, the upper lip a bulge of skin with no
+                // edge and the lip color a thin line where they meet.)
+                const BI = pack.body.index, src = pack.body.source, nb = new Map();
+                for (let t = 0; t < BI.length; t += 3) for (let j = 0; j < 3; j++) { const a = src[BI[t + j]]; let l = nb.get(a); if (!l) nb.set(a, l = new Set()); l.add(src[BI[t + (j + 1) % 3]]); l.add(src[BI[t + (j + 2) % 3]]); }
+                for (let round = 0; round < 4; round++) { const nx = Float32Array.from(lipMask); for (const [v, l] of nb) for (const w of l) if (lipMask[w] * 0.75 > nx[v]) nx[v] = lipMask[w] * 0.75; lipMask.set(nx); }
+                pack._headSwapLipMask = lipMask;
+            }
             for (const v of pack.body.source) if (F.w[v] > 0.3) for (let k = 0; k < 3; k++) {
                 const own = (SB[v * 3 + k] - origin[k]) / E, neutral = (SP[v * 3 + k] - fN.o[k]) / fN.E;
                 DM[v * 3 + k] += (own - neutral) * E * (1 - 0.75 * lipMask[v]);
@@ -783,8 +1578,15 @@
             const angOf = (x, z) => Math.atan2(z - az, x - ax), ringAng = loop.map(v => angOf(S[v * 3], S[v * 3 + 2]));
             // The head's open bottom edge: its edges used by one triangle, below 1.15 eye-to-chin in its own shape (as it
             // stands, the neck carried onto a muscular body's lifted part of it over that line, and only part was laid on the ring).
-            const hc = new Map(); const DI = data.index; for (let t = 0; t < DI.length; t += 3) for (let j = 0; j < 3; j++) { const k = ek(DI[t + j], DI[t + (j + 1) % 3]); hc.set(k, (hc.get(k) || 0) + 1); }
-            const edge = new Set(); for (const [k, c] of hc) { if (c !== 1) continue; const [a, b] = k.split(',').map(Number); if (head.P[a * 3 + 1] < -1.15 && head.P[b * 3 + 1] < -1.15) { edge.add(a); edge.add(b); } }
+            const bEdges = headBoundaryEdges(data), edge = new Set(), enb = new Map();
+            for (let ei = 0; ei < bEdges.length; ei += 2) {
+                const a = bEdges[ei], b = bEdges[ei + 1];
+                if (head.P[a * 3 + 1] < -1.15 && head.P[b * 3 + 1] < -1.15) {
+                    edge.add(a); edge.add(b);
+                    (enb.get(a) || enb.set(a, []).get(a)).push(b);
+                    (enb.get(b) || enb.set(b, []).get(b)).push(a);
+                }
+            }
             if (loop.length >= 8 && edge.size >= loop.length) {
                 const L = loop.length, onRing = ang => { // the ring's point at angle `ang`: [a, b, s]
                     for (let k = 0; k < L; k++) { const a0 = ringAng[k], a1 = ringAng[(k + 1) % L]; let d = a1 - a0; if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; let e = ang - a0; if (e > Math.PI) e -= 2 * Math.PI; if (e < -Math.PI) e += 2 * Math.PI;
@@ -792,7 +1594,6 @@
                     let best = 0, bd = Infinity; for (let k = 0; k < L; k++) { let e = Math.abs(ang - ringAng[k]); if (e > Math.PI) e = 2 * Math.PI - e; if (e < bd) { bd = e; best = k; } } return [loop[best], loop[best], 0]; };
                 // (The edge walked in its own order and laid along the ring by the distance walked, its start where it
                 // lies round the neck: matched point by point by angle, its ragged run came out of order and folded.)
-                const enb = new Map(); for (const [k, c] of hc) { if (c !== 1) continue; const [a, b] = k.split(',').map(Number); if (!edge.has(a) || !edge.has(b)) continue; (enb.get(a) || enb.set(a, []).get(a)).push(b); (enb.get(b) || enb.set(b, []).get(b)).push(a); }
                 let walk = []; for (const st0 of enb.keys()) { const l = [st0]; let prev = -1, cur = st0; for (;;) { const nx = (enb.get(cur) || []).find(x => x !== prev && !l.includes(x)); if (nx === undefined) break; l.push(nx); prev = cur; cur = nx; } if (l.length > walk.length) walk = l; }
                 const E2 = walk.length >= L ? walk : [...edge], eAng = E2.map(i => angOf(pos[i * 3], pos[i * 3 + 2])), place = new Map();
                 const placeRaw = new Map(); let ringOrder = null, ringDir = 1;
@@ -935,6 +1736,144 @@
         return { pack, built, r, Body, data, S, F, origin, E, lift, head, n, pos, eyeFits, bind, stand, seamOn, onBody, lashRim: data.lids ? lashRim : null };
     }
 
+    /** Fast zero-alloc raycast against head triangles in `gridT` along direction `(dx, dy, dz)` within `[-reach, reach]`. */
+    function castHeadRay(gridT, hidx, pos, N, cell, key, triMark, stamp, ox, oy, oz, dx, dy, dz, reach, out) {
+        const invC = 1 / cell, step = cell * 0.5;
+        let bestAbs = Infinity, hit = false;
+        let bpx = 0, bpy = 0, bpz = 0, bnx = 0, bny = 0, bnz = 0;
+        for (let s0 = -reach; s0 <= reach; s0 += step) {
+            const k = key(Math.floor((ox + dx * s0) * invC), Math.floor((oy + dy * s0) * invC), Math.floor((oz + dz * s0) * invC));
+            const l = gridT.get(k);
+            if (!l) continue;
+            for (let li = 0, ll = l.length; li < ll; li++) {
+                const t = l[li], ti = (t / 3) | 0;
+                if (triMark[ti] === stamp) continue;
+                triMark[ti] = stamp;
+                const a = hidx[t], b = hidx[t + 1], c = hidx[t + 2];
+                const A = a * 3, B = b * 3, C = c * 3;
+                const ax = pos[A], ay = pos[A + 1], az = pos[A + 2];
+                const e1x = pos[B] - ax, e1y = pos[B + 1] - ay, e1z = pos[B + 2] - az;
+                const e2x = pos[C] - ax, e2y = pos[C + 1] - ay, e2z = pos[C + 2] - az;
+                const pvx = dy * e2z - dz * e2y, pvy = dz * e2x - dx * e2z, pvz = dx * e2y - dy * e2x;
+                const det = e1x * pvx + e1y * pvy + e1z * pvz;
+                if (det > -1e-14 && det < 1e-14) continue;
+                const invDet = 1 / det;
+                const tvx = ox - ax, tvy = oy - ay, tvz = oz - az;
+                const u = (tvx * pvx + tvy * pvy + tvz * pvz) * invDet;
+                if (u < 0 || u > 1) continue;
+                const qvx = tvy * e1z - tvz * e1y, qvy = tvz * e1x - tvx * e1z, qvz = tvx * e1y - tvy * e1x;
+                const w = (dx * qvx + dy * qvy + dz * qvz) * invDet;
+                if (w < 0 || u + w > 1) continue;
+                const s1 = (e2x * qvx + e2y * qvy + e2z * qvz) * invDet;
+                const absS = s1 < 0 ? -s1 : s1;
+                if (absS > reach || absS >= bestAbs) continue;
+                const uw = 1 - u - w;
+                const nnx = N[A] * uw + N[B] * u + N[C] * w;
+                const nny = N[A + 1] * uw + N[B + 1] * u + N[C + 1] * w;
+                const nnz = N[A + 2] * uw + N[B + 2] * u + N[C + 2] * w;
+                const l2 = Math.hypot(nnx, nny, nnz) || 1;
+                if ((nnx * dx + nny * dy + nnz * dz) / l2 < 0.3) continue;
+                bestAbs = absS; hit = true;
+                bpx = ox + dx * s1; bpy = oy + dy * s1; bpz = oz + dz * s1;
+                const invL = 1 / l2;
+                bnx = nnx * invL; bny = nny * invL; bnz = nnz * invL;
+            }
+        }
+        if (!hit) return false;
+        out[0] = bpx; out[1] = bpy; out[2] = bpz;
+        out[3] = bnx; out[4] = bny; out[5] = bnz;
+        return true;
+    }
+
+    /** Hides swapped-head and painted-eye triangles covered by `hidden` MakeHuman vertices (preserving visible ears). */
+    function applyHeadHidden(data, pos, origin, swapPart, eyesPart, parts, hidden, followMapFn) {
+        if (!hidden || !hidden.size || !swapPart || !swapPart.interpolation) return eyesPart;
+        const goneBy = Fm => {
+            const g = new Uint8Array(Fm.offsets.length - 1);
+            for (let i = 0; i < g.length; i++) {
+                const s0 = Fm.offsets[i], s1 = Fm.offsets[i + 1];
+                let all = s1 > s0;
+                for (let j = s0; j < s1 && all; j++) if (!hidden.has(Fm.vertices[j])) all = false;
+                g[i] = all ? 1 : 0;
+            }
+            return g;
+        };
+        const g = goneBy(swapPart.interpolation);
+        const J = swapPart._unhiddenIndex || swapPart.index;
+        const cornerData = swapPart._cornerData;
+        if (data.ears && data.ears.length && cornerData) {
+            let earMinY = Infinity, earMaxY = -Infinity;
+            for (let i = 0; i < data.ears.length; i++) {
+                const ey = pos[data.ears[i] * 3 + 1];
+                if (ey < earMinY) earMinY = ey; if (ey > earMaxY) earMaxY = ey;
+            }
+            const yLo = earMinY - 0.04, yHi = earMaxY + 0.04;
+            const triBuf = [];
+            for (let k = 2; k < parts.length; k++) {
+                const p = parts[k];
+                if (!p || !p.positions || !p.index || p.headSwap || p.grownOnHead || p.kind === 'teeth' || p.kind === 'eye') continue;
+                const P = p.positions, I = p.index;
+                for (let t = 0; t < I.length; t += 3) {
+                    const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3;
+                    const ay = P[a + 1], by = P[b + 1], cy = P[c + 1];
+                    if ((ay < yLo && by < yLo && cy < yLo) || (ay > yHi && by > yHi && cy > yHi)) continue;
+                    triBuf.push(P[a], ay, P[a + 2], P[b] - P[a], by - ay, P[b + 2] - P[a + 2], P[c] - P[a], cy - ay, P[c + 2] - P[a + 2]);
+                }
+            }
+            const tris = Float32Array.from(triBuf), nTris9 = tris.length;
+            const blocked = (ox, oy, oz, dx, dy, dz) => {
+                for (let t = 0; t < nTris9; t += 9) {
+                    const e1x = tris[t + 3], e1y = tris[t + 4], e1z = tris[t + 5];
+                    const e2x = tris[t + 6], e2y = tris[t + 7], e2z = tris[t + 8];
+                    const pvx = dy * e2z - dz * e2y, pvy = dz * e2x - dx * e2z, pvz = dx * e2y - dy * e2x;
+                    const det = e1x * pvx + e1y * pvy + e1z * pvz;
+                    if (det > -1e-12 && det < 1e-12) continue;
+                    const invDet = 1 / det;
+                    const tvx = ox - tris[t], tvy = oy - tris[t + 1], tvz = oz - tris[t + 2];
+                    const u = (tvx * pvx + tvy * pvy + tvz * pvz) * invDet;
+                    if (u < 0 || u > 1) continue;
+                    const qvx = tvy * e1z - tvz * e1y, qvy = tvz * e1x - tvx * e1z, qvz = tvx * e1y - tvy * e1x;
+                    const w = (dx * qvx + dy * qvy + dz * qvz) * invDet;
+                    if (w < 0 || u + w > 1) continue;
+                    if ((e2x * qvx + e2y * qvy + e2z * qvz) * invDet > 0.001) return true;
+                }
+                return false;
+            };
+            const earMask = new Uint8Array((pos.length / 3) | 0);
+            for (let i = 0; i < data.ears.length; i++) earMask[data.ears[i]] = 1;
+            let seenPos = false, seenNeg = false;
+            for (const sd of [1, -1]) {
+                const pts = data.ears.filter(v => Math.sign(pos[v * 3] - origin[0]) === sd);
+                for (let j = 0; j < pts.length; j += 6) {
+                    const v = pts[j], ox = pos[v * 3], oy = pos[v * 3 + 1], oz = pos[v * 3 + 2];
+                    if (!blocked(ox, oy, oz, 0, 0, 1) || !blocked(ox, oy, oz, sd, 0, 0) || !blocked(ox, oy, oz, sd * 0.7071, 0, 0.7071)) {
+                        if (sd > 0) seenPos = true; else seenNeg = true;
+                        break;
+                    }
+                }
+            }
+            if (seenPos || seenNeg) {
+                for (let at = 0, len = cornerData.length; at < len; at++) {
+                    const v = cornerData[at];
+                    if (!earMask[v]) continue;
+                    const dx = pos[v * 3] - origin[0];
+                    if ((dx > 0 && seenPos) || (dx < 0 && seenNeg)) g[at] = 0;
+                }
+            }
+        }
+        const kept = [];
+        for (let t = 0; t < J.length; t += 3) if (!(g[J[t]] && g[J[t + 1]] && g[J[t + 2]])) kept.push(J[t], J[t + 1], J[t + 2]);
+        swapPart.index = kept.length < J.length ? Uint32Array.from(kept) : J;
+        if (eyesPart && eyesPart.stillEyes && eyesPart.positions && followMapFn) {
+            const ef = eyesPart._eyeFollow || (eyesPart._eyeFollow = followMapFn(eyesPart.positions));
+            const eg = goneBy(ef);
+            let allGone = true;
+            for (let i = 0; i < eg.length; i++) if (!eg[i]) { allGone = false; break; }
+            if (allGone) return Object.assign({}, eyesPart, { index: new Uint32Array(0) });
+        }
+        return eyesPart;
+    }
+
     /** The swap's second half, once every part is made: `parts` (the body first and the eyes second) changed in place. */
     function finish(st, parts, textures, HairModule) {
         if (!st) return false;
@@ -1026,13 +1965,32 @@
                 offsets.push(vertices.length);
             }
             // (Laid on the body's band, `onBody`: the body's shade at its very place, as far as it follows the body.)
+            // Pin exact ring-edge vertices 1:1 to their body ring vertex so preview/fast-shape neck snapping is gap-free.
+            const exactPin = new Int32Array(n).fill(-1);
+            for (let si = 0; si < st.seamOn.length; si++) {
+                const e = st.seamOn[si];
+                if (e[1] === e[2] || e[3] === 0) exactPin[e[0]] = e[1];
+            }
             if (st.onBody) { const offs = [0], vs = [], ws = [], fd = new Float32Array(n);
-                for (let i = 0; i < n; i++) { const c = st.onBody.get(i);
-                    if (c && c.f >= fade[i]) { fd[i] = c.f; for (let m = 0; m < 3; m++) { vs.push(c.tri[m]); ws.push(c.w[m]); } }
-                    else { fd[i] = fade[i]; for (let j = offsets[i]; j < offsets[i + 1]; j++) { vs.push(vertices[j]); ws.push(wts[j]); } }
-                    offs.push(vs.length); }
+                for (let i = 0; i < n; i++) {
+                    if (exactPin[i] >= 0) { fd[i] = 1; vs.push(exactPin[i]); ws.push(1); }
+                    else {
+                        const c = st.onBody.get(i);
+                        if (c && c.f >= fade[i]) { fd[i] = c.f; for (let m = 0; m < 3; m++) { vs.push(c.tri[m]); ws.push(c.w[m]); } }
+                        else { fd[i] = fade[i]; for (let j = offsets[i]; j < offsets[i + 1]; j++) { vs.push(vertices[j]); ws.push(wts[j]); } }
+                    }
+                    offs.push(vs.length);
+                }
                 swap.seamShade = { offsets: Uint32Array.from(offs), vertices: Int32Array.from(vs), weights: Float32Array.from(ws), fade: fd };
-            } else swap.seamShade = { offsets: Uint32Array.from(offsets), vertices: Int32Array.from(vertices), weights: Float32Array.from(wts), fade };
+            } else {
+                const offs = [0], vs = [], ws = [], fd = new Float32Array(n);
+                for (let i = 0; i < n; i++) {
+                    if (exactPin[i] >= 0) { fd[i] = 1; vs.push(exactPin[i]); ws.push(1); }
+                    else { fd[i] = fade[i]; for (let j = offsets[i]; j < offsets[i + 1]; j++) { vs.push(vertices[j]); ws.push(wts[j]); } }
+                    offs.push(vs.length);
+                }
+                swap.seamShade = { offsets: Uint32Array.from(offs), vertices: Int32Array.from(vs), weights: Float32Array.from(ws), fade: fd };
+            }
         }
 
         // The eyes, fitted to the lids as they stand on this character (whatever shapes them): each a smooth, slightly
@@ -1084,20 +2042,64 @@
         // then along the way the skin faces onto this head's surface. Worked out on this character's shapes as built,
         // whatever the sliders made of either head.
         const skin = ids.filter(v => F.w[v] > 0.3 && S[v * 3 + 1] > cutY);
-        const skinSet = new Set(skin);
-        // MakeHuman's skin normals (its body triangles, by source point).
-        const SN = new Map(); for (const v of skin) SN.set(v, [0, 0, 0]);
-        { const I0 = pack.body.index; for (let t = 0; t < I0.length; t += 3) { const tri = [src[I0[t]], src[I0[t + 1]], src[I0[t + 2]]]; if (!tri.some(v => skinSet.has(v))) continue;
-            const e1 = [0, 1, 2].map(k => S[tri[1] * 3 + k] - S[tri[0] * 3 + k]), e2 = [0, 1, 2].map(k => S[tri[2] * 3 + k] - S[tri[0] * 3 + k]);
-            const f = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
-            for (const v of tri) { const m = SN.get(v); if (m) for (let k = 0; k < 3; k++) m[k] += f[k]; } } }
-        for (const m of SN.values()) { const l = Math.hypot(...m) || 1; for (let k = 0; k < 3; k++) m[k] /= l; }
+        const skinMask = new Uint8Array(pack.vertexCount);
+        for (let i = 0; i < skin.length; i++) skinMask[skin[i]] = 1;
+        // MakeHuman's skin normals (its body triangles, by source point) in a flat Float32Array.
+        const SNarr = new Float32Array(pack.vertexCount * 3);
+        { const I0 = pack.body.index;
+          for (let t = 0; t < I0.length; t += 3) {
+              const a = src[I0[t]], b = src[I0[t + 1]], c = src[I0[t + 2]];
+              if (!skinMask[a] && !skinMask[b] && !skinMask[c]) continue;
+              const a3 = a * 3, b3 = b * 3, c3 = c * 3;
+              const e1x = S[b3] - S[a3], e1y = S[b3 + 1] - S[a3 + 1], e1z = S[b3 + 2] - S[a3 + 2];
+              const e2x = S[c3] - S[a3], e2y = S[c3 + 1] - S[a3 + 1], e2z = S[c3 + 2] - S[a3 + 2];
+              const fx = e1y * e2z - e1z * e2y, fy = e1z * e2x - e1x * e2z, fz = e1x * e2y - e1y * e2x;
+              if (skinMask[a]) { SNarr[a3] += fx; SNarr[a3 + 1] += fy; SNarr[a3 + 2] += fz; }
+              if (skinMask[b]) { SNarr[b3] += fx; SNarr[b3 + 1] += fy; SNarr[b3 + 2] += fz; }
+              if (skinMask[c]) { SNarr[c3] += fx; SNarr[c3 + 1] += fy; SNarr[c3 + 2] += fz; }
+          }
+          for (let i = 0; i < skin.length; i++) {
+              const v3 = skin[i] * 3, l = Math.hypot(SNarr[v3], SNarr[v3 + 1], SNarr[v3 + 2]) || 1;
+              SNarr[v3] /= l; SNarr[v3 + 1] /= l; SNarr[v3 + 2] /= l;
+          } }
+        const hgG = buildPointGrid(pos, null, cell);
+        const nearestHead = (x, y, z) => {
+            let best = -1, bd = Infinity;
+            if (hgG.dense) {
+                const cx = Math.floor(x * hgG.inv) - hgG.ox, cy = Math.floor(y * hgG.inv) - hgG.oy, cz = Math.floor(z * hgG.inv) - hgG.oz;
+                const { nx, ny, nz, nxy, head, next } = hgG;
+                for (let rr = 1; rr <= 6 && best < 0; rr++) {
+                    const x0 = Math.max(0, cx - rr), x1 = Math.min(nx - 1, cx + rr);
+                    const y0 = Math.max(0, cy - rr), y1 = Math.min(ny - 1, cy + rr);
+                    const z0 = Math.max(0, cz - rr), z1 = Math.min(nz - 1, cz + rr);
+                    for (let gz = z0; gz <= z1; gz++) {
+                        const zOff = gz * nxy;
+                        for (let gy = y0; gy <= y1; gy++) {
+                            const yzOff = zOff + gy * nx;
+                            for (let gx = x0; gx <= x1; gx++) {
+                                for (let i = head[yzOff + gx]; i >= 0; i = next[i]) {
+                                    const dx = pos[i * 3] - x, dy = pos[i * 3 + 1] - y, dz = pos[i * 3 + 2] - z, d = dx * dx + dy * dy + dz * dz;
+                                    if (d < bd) { bd = d; best = i; }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                const cx = Math.floor(x * hgG.inv), cy = Math.floor(y * hgG.inv), cz = Math.floor(z * hgG.inv);
+                for (let rr = 1; rr <= 6 && best < 0; rr++) for (let a = -rr; a <= rr; a++) for (let b = -rr; b <= rr; b++) for (let c = -rr; c <= rr; c++) {
+                    const l = hgG.map.get(hgG.hk(cx + a, cy + b, cz + c)); if (!l) continue;
+                    for (let li = 0; li < l.length; li++) { const i = l[li], dx = pos[i * 3] - x, dy = pos[i * 3 + 1] - y, dz = pos[i * 3 + 2] - z, d = dx * dx + dy * dy + dz * dz; if (d < bd) { bd = d; best = i; } }
+                }
+            }
+            return best;
+        };
         // The landmarks on each head (landmarkTools).
         const { profile, findMouth } = landmarkTools(origin, E);
         const mh = profile(skin.length, i => [S[skin[i] * 3], S[skin[i] * 3 + 1], S[skin[i] * 3 + 2]]);
         const nw = profile(n, i => [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]]);
         const mouth = nw ? findMouth(nw[0], i => [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]], eachHeadEdge(swap.index)) : null;
-        const mhMouth = mh ? findMouth(mh[0], v => [S[v * 3], S[v * 3 + 1], S[v * 3 + 2]], cb => { const I0 = pack.body.index; for (let t = 0; t < I0.length; t += 3) for (let j = 0; j < 3; j++) { const a = src[I0[t + j]], b = src[I0[t + (j + 1) % 3]]; if (skinSet.has(a) && skinSet.has(b)) { cb(a, b); cb(b, a); } } }) : null;
+        const mhMouth = mh ? findMouth(mh[0], v => [S[v * 3], S[v * 3 + 1], S[v * 3 + 2]], cb => { const I0 = pack.body.index; for (let t = 0; t < I0.length; t += 3) for (let j = 0; j < 3; j++) { const a = src[I0[t + j]], b = src[I0[t + (j + 1) % 3]]; if (skinMask[a] && skinMask[b]) { cb(a, b); cb(b, a); } } }) : null;
         const mouthY = (m, prof) => m ? m.y0 - origin[1] : prof[1];
         // MakeHuman's own: where the points of its upper-lip and lower-lip shape targets meet (the finder above put it at
         // the fold under the lower lip, 0.69 eye-to-chin, and a moustache went 8 mm too high on this head).
@@ -1194,7 +2196,8 @@
                           const ry = d[1] > 0 ? ryUp : ryDown, x = cx + rx * d[0], y = cy + ry * d[1], z = cz + rz * d[2] - 0.012 * d[0] * d[0]; BP.push(x, y, z);   // (its sides 12 mm further back: level with its front at the mouth's corners, it came through the cheeks there as a smile drew them back, a dark line from each corner)
                           const nn = [-d[0] / rx, -d[1] / ry, -d[2] / rz], l = Math.hypot(...nn) || 1; BN.push(nn[0] / l, nn[1] / l, nn[2] / l);
                           BC.push(0.09, 0.022, 0.025);
-                          let best = 0, bd = Infinity; for (let i = 0; i < n; i++) { const dd = (pos[i * 3] - x) ** 2 + (pos[i * 3 + 1] - y) ** 2 + (pos[i * 3 + 2] - z) ** 2; if (dd < bd) { bd = dd; best = i; } }
+                          let best = nearestHead(x, y, z);
+                          if (best < 0) { best = 0; let bd = Infinity; for (let i = 0; i < n; i++) { const dd = (pos[i * 3] - x) ** 2 + (pos[i * 3 + 1] - y) ** 2 + (pos[i * 3 + 2] - z) ** 2; if (dd < bd) { bd = dd; best = i; } } }
                           for (let k2 = 0; k2 < 4; k2++) { BJ.push(st.bind.joints[best * 4 + k2]); BW.push(st.bind.weights[best * 4 + k2]); } }
                       for (let a = 0; a < NV; a++) for (let b = 0; b < NU; b++) { const i0 = a * (NU + 1) + b, i1 = i0 + 1, i2 = i0 + NU + 1, i3 = i2 + 1; BI.push(i0, i2, i1, i1, i2, i3); }
                       parts.push({ name: 'Mouth', positions: Float32Array.from(BP), normals: Float32Array.from(BN), index: Uint32Array.from(BI), colors: Float32Array.from(BC), keepColors: true, joints: Uint8Array.from(BJ), weights: Float32Array.from(BW), roughness: 1, envMapIntensity: 0.15, kind: 'teeth', mouth: true, doubleSided: true, noShade: true, headSwap: true });
@@ -1204,43 +2207,89 @@
         }
         if (typeof process !== 'undefined' && process.env && process.env.RR_EYE_DEBUG) console.log('knots', JSON.stringify(knots.map(k => k.map(v => +(v / E).toFixed(3)))), 'landmarks (eye-to-chin) nose', mh && (mh[0] / E).toFixed(3), nw && (nw[0] / E).toFixed(3), 'mouth', mhMouth ? ((mhMouth.y0 - origin[1]) / E).toFixed(3) + ' found' : mh && (mh[1] / E).toFixed(3) + ' profile', mouth ? ((mouth.y0 - origin[1]) / E).toFixed(3) + ' found' : 'none');
         const mapY = y => { const d = y - origin[1]; if (d >= 0) return y; for (let k = 1; k < knots.length; k++) if (d >= knots[k][0]) { const [a0, b0] = knots[k - 1], [a1, b1] = knots[k]; return origin[1] + b0 + (b1 - b0) * (d - a0) / ((a1 - a0) || 1e-9); } return y + (knots[knots.length - 1][1] - knots[knots.length - 1][0]); };
-        // This head's skin triangles in a grid, for casting along a normal.
-        const hidx = swap.index, tg = new Map();
-        for (let t = 0; t < hidx.length; t += 3) { let lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-            for (let j = 0; j < 3; j++) for (let k = 0; k < 3; k++) { const v = pos[hidx[t + j] * 3 + k]; lo[k] = Math.min(lo[k], v); hi[k] = Math.max(hi[k], v); }
-            for (let x = Math.floor(lo[0] / cell); x <= Math.floor(hi[0] / cell); x++) for (let y = Math.floor(lo[1] / cell); y <= Math.floor(hi[1] / cell); y++) for (let z = Math.floor(lo[2] / cell); z <= Math.floor(hi[2] / cell); z++) { const k = key(x, y, z); let l = tg.get(k); if (!l) tg.set(k, l = []); l.push(t); } }
-        const cast = (o, d, reach) => { const seen = new Set(); let best = null;
-            for (let s0 = -reach; s0 <= reach; s0 += cell * 0.5) { const k = key(Math.floor((o[0] + d[0] * s0) / cell), Math.floor((o[1] + d[1] * s0) / cell), Math.floor((o[2] + d[2] * s0) / cell)), l = tg.get(k); if (!l) continue;
-                for (const t of l) { if (seen.has(t)) continue; seen.add(t);
-                    const A = hidx[t] * 3, B = hidx[t + 1] * 3, C = hidx[t + 2] * 3, e1 = [pos[B] - pos[A], pos[B + 1] - pos[A + 1], pos[B + 2] - pos[A + 2]], e2 = [pos[C] - pos[A], pos[C + 1] - pos[A + 1], pos[C + 2] - pos[A + 2]];
-                    const pv = [d[1] * e2[2] - d[2] * e2[1], d[2] * e2[0] - d[0] * e2[2], d[0] * e2[1] - d[1] * e2[0]], det = e1[0] * pv[0] + e1[1] * pv[1] + e1[2] * pv[2]; if (Math.abs(det) < 1e-14) continue;
-                    const tv = [o[0] - pos[A], o[1] - pos[A + 1], o[2] - pos[A + 2]], u = (tv[0] * pv[0] + tv[1] * pv[1] + tv[2] * pv[2]) / det; if (u < 0 || u > 1) continue;
-                    const qv = [tv[1] * e1[2] - tv[2] * e1[1], tv[2] * e1[0] - tv[0] * e1[2], tv[0] * e1[1] - tv[1] * e1[0]], w = (d[0] * qv[0] + d[1] * qv[1] + d[2] * qv[2]) / det; if (w < 0 || u + w > 1) continue;
-                    const s1 = (e2[0] * qv[0] + e2[1] * qv[1] + e2[2] * qv[2]) / det; if (Math.abs(s1) > reach || (best && Math.abs(s1) >= Math.abs(best.s))) continue;
-                    const a = hidx[t], b = hidx[t + 1], c = hidx[t + 2], nn = [0, 1, 2].map(k2 => N[a * 3 + k2] * (1 - u - w) + N[b * 3 + k2] * u + N[c * 3 + k2] * w), l2 = Math.hypot(...nn) || 1;
-                    // (Only skin facing about the same way: from the upper lip the nearest surface was often the nose's
-                    // underside, and a moustache went there.)
-                    if ((nn[0] * d[0] + nn[1] * d[1] + nn[2] * d[2]) / l2 < 0.3) continue;
-                    best = { s: s1, p: [o[0] + d[0] * s1, o[1] + d[1] * s1, o[2] + d[2] * s1], n: nn.map(x => x / l2) }; } }
-            return best; };
-        const hg = new Map(); for (let i = 0; i < n; i++) { const k = key(Math.floor(pos[i * 3] / cell), Math.floor(pos[i * 3 + 1] / cell), Math.floor(pos[i * 3 + 2] / cell)); let l = hg.get(k); if (!l) hg.set(k, l = []); l.push(i); }
-        const nearestHead = (x, y, z) => { const cx = Math.floor(x / cell), cy = Math.floor(y / cell), cz = Math.floor(z / cell); let best = -1, bd = Infinity;
-            for (let rr = 1; rr <= 6 && best < 0; rr++) for (let a = -rr; a <= rr; a++) for (let b = -rr; b <= rr; b++) for (let c = -rr; c <= rr; c++) { const l = hg.get(key(cx + a, cy + b, cz + c)); if (!l) continue; for (const i of l) { const d = (pos[i * 3] - x) ** 2 + (pos[i * 3 + 1] - y) ** 2 + (pos[i * 3 + 2] - z) ** 2; if (d < bd) { bd = d; best = i; } } }
-            return best; };
+        // This head's skin triangles in a grid, built lazily only when headwear/glasses need `carryMaps()`.
+        const hidx = swap.index;
+        let tg = null, triMark = null, triStamp = 0;
+        const castOut = new Float64Array(6);
+        const ensureTriGrid = () => {
+            if (tg) return tg;
+            tg = new Map();
+            triMark = new Int32Array((hidx.length / 3) | 0);
+            const invC = 1 / cell;
+            for (let t = 0; t < hidx.length; t += 3) {
+                const a3 = hidx[t] * 3, b3 = hidx[t + 1] * 3, c3 = hidx[t + 2] * 3;
+                const x0 = Math.floor(Math.min(pos[a3], pos[b3], pos[c3]) * invC), x1 = Math.floor(Math.max(pos[a3], pos[b3], pos[c3]) * invC);
+                const y0 = Math.floor(Math.min(pos[a3 + 1], pos[b3 + 1], pos[c3 + 1]) * invC), y1 = Math.floor(Math.max(pos[a3 + 1], pos[b3 + 1], pos[c3 + 1]) * invC);
+                const z0 = Math.floor(Math.min(pos[a3 + 2], pos[b3 + 2], pos[c3 + 2]) * invC), z1 = Math.floor(Math.max(pos[a3 + 2], pos[b3 + 2], pos[c3 + 2]) * invC);
+                for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) { const k = key(x, y, z); let l = tg.get(k); if (!l) tg.set(k, l = []); l.push(t); }
+            }
+            return tg;
+        };
         // Each MakeHuman skin point's place on this head (and the way this head's skin faces there), as a move
         // smoothed over MakeHuman's skin so neighbouring points never part.
         // (Worked out only when some part is to be carried, a hat or glasses: hair, brows and lashes grow on this head.)
         const move = new Map(), face = new Map(), earMove = new Map(), earFace = new Map();
         const carryMaps = () => { if (move.size) return;
-            for (const v of skin) {
-                const o = [S[v * 3], mapY(S[v * 3 + 1]), S[v * 3 + 2]], nv = SN.get(v);
-                let hit = cast(o, nv, 0.03);
-                if (!hit) { const i = nearestHead(...o); hit = i < 0 ? { p: o, n: nv } : { p: [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]], n: [N[i * 3], N[i * 3 + 1], N[i * 3 + 2]] }; }
-                move.set(v, [hit.p[0] - S[v * 3], hit.p[1] - S[v * 3 + 1], hit.p[2] - S[v * 3 + 2]]); face.set(v, hit.n);
+            const gridT = ensureTriGrid();
+            const ns = skin.length;
+            const mv = new Float32Array(ns * 3), fc = new Float32Array(ns * 3);
+            const slotOf = new Int32Array(pack.vertexCount).fill(-1);
+            for (let si = 0; si < ns; si++) {
+                const v = skin[si], v3 = v * 3;
+                slotOf[v] = si;
+                const ox = S[v3], oy = mapY(S[v3 + 1]), oz = S[v3 + 2];
+                const nx = SNarr[v3], ny = SNarr[v3 + 1], nz = SNarr[v3 + 2];
+                triStamp++;
+                if (triStamp === 0x7fffffff) { triMark.fill(0); triStamp = 1; }
+                let px, py, pz, fnx, fny, fnz;
+                if (castHeadRay(gridT, hidx, pos, N, cell, key, triMark, triStamp, ox, oy, oz, nx, ny, nz, 0.03, castOut)) {
+                    px = castOut[0]; py = castOut[1]; pz = castOut[2];
+                    fnx = castOut[3]; fny = castOut[4]; fnz = castOut[5];
+                } else {
+                    const i = nearestHead(ox, oy, oz);
+                    if (i < 0) { px = ox; py = oy; pz = oz; fnx = nx; fny = ny; fnz = nz; }
+                    else { const i3 = i * 3; px = pos[i3]; py = pos[i3 + 1]; pz = pos[i3 + 2]; fnx = N[i3]; fny = N[i3 + 1]; fnz = N[i3 + 2]; }
+                }
+                const s3 = si * 3;
+                mv[s3] = px - S[v3]; mv[s3 + 1] = py - S[v3 + 1]; mv[s3 + 2] = pz - S[v3 + 2];
+                fc[s3] = fnx; fc[s3 + 1] = fny; fc[s3 + 2] = fnz;
             }
-            const nb = new Map(); { const I0 = pack.body.index; for (let t = 0; t < I0.length; t += 3) { const tri = [src[I0[t]], src[I0[t + 1]], src[I0[t + 2]]]; for (const a of tri) { if (!move.has(a)) continue; let l = nb.get(a); if (!l) nb.set(a, l = new Set()); for (const b of tri) if (b !== a && move.has(b)) l.add(b); } } }
-            for (const map of [move, face]) for (let pass = 0; pass < 4; pass++) { const next = new Map(); for (const [v, d] of map) { const l = nb.get(v); if (!l || !l.size) { next.set(v, d); continue; } const m = [0, 0, 0]; for (const w of l) { const e = map.get(w); for (let k = 0; k < 3; k++) m[k] += e[k] / l.size; } next.set(v, d.map((x, k) => x * 0.5 + m[k] * 0.5)); } for (const [v, d] of next) map.set(v, d); }
-            for (const m of face.values()) { const l = Math.hypot(...m) || 1; for (let k = 0; k < 3; k++) m[k] /= l; }
+            const nbSets = Array.from({ length: ns }, () => new Set());
+            const I0 = pack.body.index;
+            for (let t = 0, len = I0.length; t < len; t += 3) {
+                const a = slotOf[src[I0[t]]], b = slotOf[src[I0[t + 1]]], c = slotOf[src[I0[t + 2]]];
+                if (a >= 0) { if (b >= 0 && b !== a) nbSets[a].add(b); if (c >= 0 && c !== a) nbSets[a].add(c); }
+                if (b >= 0) { if (a >= 0 && a !== b) nbSets[b].add(a); if (c >= 0 && c !== b) nbSets[b].add(c); }
+                if (c >= 0) { if (a >= 0 && a !== c) nbSets[c].add(a); if (b >= 0 && b !== c) nbSets[c].add(b); }
+            }
+            const nbOff = new Int32Array(ns + 1);
+            let nbTot = 0;
+            for (let si = 0; si < ns; si++) { nbTot += nbSets[si].size; nbOff[si + 1] = nbTot; }
+            const nbFlat = new Int32Array(nbTot);
+            let np = 0;
+            for (let si = 0; si < ns; si++) for (const u of nbSets[si]) nbFlat[np++] = u;
+            const tmp = new Float32Array(ns * 3);
+            for (const buf of [mv, fc]) {
+                for (let pass = 0; pass < 4; pass++) {
+                    for (let si = 0; si < ns; si++) {
+                        const s0 = nbOff[si], s1 = nbOff[si + 1], s3 = si * 3, deg = s1 - s0;
+                        if (!deg) { tmp[s3] = buf[s3]; tmp[s3 + 1] = buf[s3 + 1]; tmp[s3 + 2] = buf[s3 + 2]; continue; }
+                        let mx = 0, my = 0, mz = 0;
+                        for (let j = s0; j < s1; j++) { const u3 = nbFlat[j] * 3; mx += buf[u3]; my += buf[u3 + 1]; mz += buf[u3 + 2]; }
+                        const invD = 0.5 / deg;
+                        tmp[s3] = buf[s3] * 0.5 + mx * invD;
+                        tmp[s3 + 1] = buf[s3 + 1] * 0.5 + my * invD;
+                        tmp[s3 + 2] = buf[s3 + 2] * 0.5 + mz * invD;
+                    }
+                    buf.set(tmp);
+                }
+            }
+            for (let si = 0; si < ns; si++) {
+                const v = skin[si], s3 = si * 3;
+                const fl = Math.hypot(fc[s3], fc[s3 + 1], fc[s3 + 2]) || 1, invF = 1 / fl;
+                move.set(v, [mv[s3], mv[s3 + 1], mv[s3 + 2]]);
+                face.set(v, [fc[s3] * invF, fc[s3 + 1] * invF, fc[s3 + 2] * invF]);
+            }
             // MakeHuman's ears (the points its ear-size shape target moves) onto this head's (marked in its data), side
             // by side: each by its place in its ear's box, then onto this ear's nearest point. (Cast along MakeHuman's
             // ear's facing they found this head's side, and an ear's rings hung 20 to 40 mm off this head's ear.) Kept
@@ -1265,55 +2314,156 @@
                 }
             }
         };
-        const sg = new Map(); for (const v of skin) { const k = key(Math.floor(S[v * 3] / cell), Math.floor(S[v * 3 + 1] / cell), Math.floor(S[v * 3 + 2] / cell)); let l = sg.get(k); if (!l) sg.set(k, l = []); l.push(v); }
+        const sgG = buildPointGrid(S, skin, cell);
         // How points on this head follow MakeHuman's skin when expressions, talking and blinking move it
         // (RRCharacterExpressions' `interpolation`): each its four nearest skin points, matched through the face's
         // landmarks, weighted by nearness. About the mouth each lip follows its own: a point over this head's crease only
         // MakeHuman's points over its crease, and under it under (mixing both, the lips tore open in a sawtooth).
         // MakeHuman's lips by its own upper-lip and lower-lip shape targets (by a flat line through its crease, points of
         // its curved lips near the corners fell to the wrong lip, and the open mouth's edge came out in spikes).
-        const mhLip = new Map();
-        for (const [name, sd] of [['shape/upperLip-incr', 1], ['shape/lowerLip-incr', -1]]) { const t = pack.targets && pack.targets.get(name); if (!t) continue; let max = 0; for (let i = 0; i < t.index.length; i++) max = Math.max(max, Math.hypot(t.delta[i * 3], t.delta[i * 3 + 1], t.delta[i * 3 + 2])); for (let i = 0; i < t.index.length; i++) if (Math.hypot(t.delta[i * 3], t.delta[i * 3 + 1], t.delta[i * 3 + 2]) >= max * 0.05 && !mhLip.has(t.index[i])) mhLip.set(t.index[i], sd); }
+        const mhLipArr = new Int8Array(pack.vertexCount);
+        for (const [name, sd] of [['shape/upperLip-incr', 1], ['shape/lowerLip-incr', -1]]) { const t = pack.targets && pack.targets.get(name); if (!t) continue; let max = 0; for (let i = 0; i < t.index.length; i++) max = Math.max(max, Math.hypot(t.delta[i * 3], t.delta[i * 3 + 1], t.delta[i * 3 + 2])); for (let i = 0; i < t.index.length; i++) if (Math.hypot(t.delta[i * 3], t.delta[i * 3 + 1], t.delta[i * 3 + 2]) >= max * 0.05 && !mhLipArr[t.index[i]]) mhLipArr[t.index[i]] = sd; }
         const followMap = (P, sides) => {
             const inv = knots.map(([a, b]) => [b, a]), mhCrease = knots.length >= 4 ? origin[1] + knots[2][0] : null;
             const toMH = y => { const d = y - origin[1]; if (d >= 0) return y; for (let k = 1; k < inv.length; k++) if (d >= inv[k][0]) { const [a0, b0] = inv[k - 1], [a1, b1] = inv[k]; return origin[1] + b0 + (b1 - b0) * (d - a0) / ((a1 - a0) || 1e-9); } return y; };
-            const m = P.length / 3, offsets = new Uint32Array(m + 1), vlist = [], wlist = [];
+            const m = (P.length / 3) | 0, offsets = new Uint32Array(m + 1);
+            const vlist = new Int32Array(m * 4), wlist = new Float32Array(m * 4);
+            let outLen = 0;
+            const mHalf14 = mouth ? mouth.half * 1.4 : 0, e03 = 0.3 * E, e012 = 0.12 * E, ox0 = origin[0];
             for (let i = 0; i < m; i++) {
-                const dx = P[i * 3] - origin[0], x = P[i * 3], y = toMH(P[i * 3 + 1]), z = P[i * 3 + 2], gx = Math.floor(x / cell), gy = Math.floor(y / cell), gz = Math.floor(z / cell), near = [];
+                const x = P[i * 3], dx = x - ox0, py0 = P[i * 3 + 1], y = toMH(py0), z = P[i * 3 + 2];
                 let side = 0;
-                if (mouth && mhCrease !== null && Math.abs(dx) < mouth.half * 1.4) { const rel = P[i * 3 + 1] - (mouth.y0 + mouth.c * dx * dx); if (Math.abs(rel) < 0.12 * E) side = rel >= 0 ? 1 : -1; }
+                if (mouth && mhCrease !== null && Math.abs(dx) < mHalf14) { const rel = py0 - (mouth.y0 + mouth.c * dx * dx); if (Math.abs(rel) < e012) side = rel >= 0 ? 1 : -1; }
                 // (Points on the lips' cut, both copies at one place, take the side the head's data gives them.)
                 if (sides && sides[i]) side = sides[i];
-                for (let rr = 1; rr <= 4 && near.length < 4; rr++) { near.length = 0; for (let a = -rr; a <= rr; a++) for (let b = -rr; b <= rr; b++) for (let c = -rr; c <= rr; c++) { const l = sg.get(key(gx + a, gy + b, gz + c)); if (l) for (const v of l) {
-                    // (MakeHuman's points inside its mouth, off its lip targets, by their side of its crease too, over a
-                    // wider band: matched to them, the lower lip's middle stayed up with the upper jaw as the mouth opened.)
-                    if (side) { const ms = mhLip.has(v) ? mhLip.get(v) : Math.abs(S[v * 3] - origin[0]) < mouth.half * 1.4 && Math.abs(S[v * 3 + 1] - mhCrease) < 0.3 * E ? (S[v * 3 + 1] >= mhCrease ? 1 : -1) : 0; if (ms && ms !== side) continue; }
-                    near.push([(S[v * 3] - x) ** 2 + (S[v * 3 + 1] - y) ** 2 + (S[v * 3 + 2] - z) ** 2, v]); } } }
-                // (The best four kept as found: sorting every candidate was most of the time this took.)
-                const use = []; for (const e of near) { if (use.length < 4) { use.push(e); use.sort((p, q) => p[0] - q[0]); } else if (e[0] < use[3][0]) { use[3] = e; use.sort((p, q) => p[0] - q[0]); } }
-                let ws = 0; const w = use.map(([d]) => { const x2 = 1 / (Math.sqrt(d) + 0.0015); ws += x2; return x2; });
-                use.forEach(([, v], k) => { vlist.push(v); wlist.push(w[k] / ws); });
-                offsets[i + 1] = vlist.length;
+                let d0 = Infinity, d1 = Infinity, d2 = Infinity, d3 = Infinity;
+                let v0 = -1, v1 = -1, v2 = -1, v3 = -1, found = 0;
+                const consider = v => {
+                    if (side) {
+                        const ml = mhLipArr[v];
+                        const ms = ml || (Math.abs(S[v * 3] - ox0) < mHalf14 && Math.abs(S[v * 3 + 1] - mhCrease) < e03 ? (S[v * 3 + 1] >= mhCrease ? 1 : -1) : 0);
+                        if (ms && ms !== side) return;
+                    }
+                    const ex = S[v * 3] - x, ey = S[v * 3 + 1] - y, ez = S[v * 3 + 2] - z, d = ex * ex + ey * ey + ez * ez;
+                    found++;
+                    if (d < d3) {
+                        if (d < d0) { d3 = d2; v3 = v2; d2 = d1; v2 = v1; d1 = d0; v1 = v0; d0 = d; v0 = v; }
+                        else if (d < d1) { d3 = d2; v3 = v2; d2 = d1; v2 = v1; d1 = d; v1 = v; }
+                        else if (d < d2) { d3 = d2; v3 = v2; d2 = d; v2 = v; }
+                        else { d3 = d; v3 = v; }
+                    }
+                };
+                if (sgG.dense) {
+                    const cx = Math.floor(x * sgG.inv) - sgG.ox, cy = Math.floor(y * sgG.inv) - sgG.oy, cz = Math.floor(z * sgG.inv) - sgG.oz;
+                    const { nx, ny, nz, nxy, head, next, vals } = sgG;
+                    for (let rr = 1; rr <= 4 && found < 4; rr++) {
+                        d0 = d1 = d2 = d3 = Infinity; v0 = v1 = v2 = v3 = -1; found = 0;
+                        const x0 = Math.max(0, cx - rr), x1 = Math.min(nx - 1, cx + rr);
+                        const y0 = Math.max(0, cy - rr), y1 = Math.min(ny - 1, cy + rr);
+                        const z0 = Math.max(0, cz - rr), z1 = Math.min(nz - 1, cz + rr);
+                        for (let gz = z0; gz <= z1; gz++) {
+                            const zOff = gz * nxy;
+                            for (let gy = y0; gy <= y1; gy++) {
+                                const yzOff = zOff + gy * nx;
+                                for (let gx = x0; gx <= x1; gx++) {
+                                    for (let k = head[yzOff + gx]; k >= 0; k = next[k]) consider(vals[k]);
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    const cx = Math.floor(x * sgG.inv), cy = Math.floor(y * sgG.inv), cz = Math.floor(z * sgG.inv);
+                    for (let rr = 1; rr <= 4 && found < 4; rr++) {
+                        d0 = d1 = d2 = d3 = Infinity; v0 = v1 = v2 = v3 = -1; found = 0;
+                        for (let a = -rr; a <= rr; a++) for (let b = -rr; b <= rr; b++) for (let c = -rr; c <= rr; c++) {
+                            const l = sgG.map.get(sgG.hk(cx + a, cy + b, cz + c)); if (!l) continue;
+                            for (let li = 0; li < l.length; li++) consider(l[li]);
+                        }
+                    }
+                }
+                if (v0 >= 0) {
+                    const w0 = 1 / (Math.sqrt(d0) + 0.0015);
+                    const w1 = v1 >= 0 ? 1 / (Math.sqrt(d1) + 0.0015) : 0;
+                    const w2 = v2 >= 0 ? 1 / (Math.sqrt(d2) + 0.0015) : 0;
+                    const w3 = v3 >= 0 ? 1 / (Math.sqrt(d3) + 0.0015) : 0;
+                    const invW = 1 / (w0 + w1 + w2 + w3);
+                    vlist[outLen] = v0; wlist[outLen++] = w0 * invW;
+                    if (v1 >= 0) { vlist[outLen] = v1; wlist[outLen++] = w1 * invW; }
+                    if (v2 >= 0) { vlist[outLen] = v2; wlist[outLen++] = w2 * invW; }
+                    if (v3 >= 0) { vlist[outLen] = v3; wlist[outLen++] = w3 * invW; }
+                }
+                offsets[i + 1] = outLen;
             }
-            return { offsets, vertices: Int32Array.from(vlist), weights: Float32Array.from(wlist) };
+            return { offsets, vertices: vlist.subarray(0, outLen).slice(), weights: wlist.subarray(0, outLen).slice() };
         };
         // A point worn over MakeHuman's skin, placed over this head's: from its four nearest skin points, each giving
         // the point at the same height over its carried place, blended by nearness.
-        const carry = (x, y, z) => { carryMaps(); const cx = Math.floor(x / cell), cy = Math.floor(y / cell), cz = Math.floor(z / cell), near = [];
-            for (let rr = 1; rr <= 8 && near.length < 4; rr++) { near.length = 0; for (let a = -rr; a <= rr; a++) for (let b = -rr; b <= rr; b++) for (let c = -rr; c <= rr; c++) { const l = sg.get(key(cx + a, cy + b, cz + c)); if (l) for (const v of l) near.push([(S[v * 3] - x) ** 2 + (S[v * 3 + 1] - y) ** 2 + (S[v * 3 + 2] - z) ** 2, v]); } }
-            if (!near.length) return null; near.sort((p, q) => p[0] - q[0]);
-            const o = [0, 0, 0]; let wsum = 0;
-            for (const [d, v] of near.slice(0, 4)) {
-                const rel = [x - S[v * 3], y - S[v * 3 + 1], z - S[v * 3 + 2]], w = 1 / (Math.sqrt(d) + 0.002), nv = SN.get(v);
-                let fv = face.get(v), mv = move.get(v);
-                // (On the ear, the ear's own move: within 4 mm of it wholly, past 12 mm not at all.)
-                if (earMove.has(v)) { const t = 1 - smooth(0.004, 0.012, Math.hypot(...rel)), em = earMove.get(v), ef = earFace.get(v); if (t > 0) { mv = mv.map((m, k) => m + (em[k] - m) * t); fv = fv.map((f, k) => f + (ef[k] - f) * t); } }
-                // (Turned with the skin's facing only near it: a long strand 20 cm out swung round by the turn, a spike.)
-                const h = rel[0] * nv[0] + rel[1] * nv[1] + rel[2] * nv[2], turn = h * (1 - smooth(0.008, 0.025, Math.hypot(...rel)));
-                for (let k = 0; k < 3; k++) o[k] += (S[v * 3 + k] + mv[k] + rel[k] + (fv[k] - nv[k]) * turn) * w;
-                wsum += w;
+        const carry = (x, y, z) => { carryMaps();
+            let d0 = Infinity, d1 = Infinity, d2 = Infinity, d3 = Infinity;
+            let v0 = -1, v1 = -1, v2 = -1, v3 = -1, found = 0;
+            const consider = v => {
+                const ex = S[v * 3] - x, ey = S[v * 3 + 1] - y, ez = S[v * 3 + 2] - z, d = ex * ex + ey * ey + ez * ez;
+                found++;
+                if (d < d3) {
+                    if (d < d0) { d3 = d2; v3 = v2; d2 = d1; v2 = v1; d1 = d0; v1 = v0; d0 = d; v0 = v; }
+                    else if (d < d1) { d3 = d2; v3 = v2; d2 = d1; v2 = v1; d1 = d; v1 = v; }
+                    else if (d < d2) { d3 = d2; v3 = v2; d2 = d; v2 = v; }
+                    else { d3 = d; v3 = v; }
+                }
+            };
+            if (sgG.dense) {
+                const cx = Math.floor(x * sgG.inv) - sgG.ox, cy = Math.floor(y * sgG.inv) - sgG.oy, cz = Math.floor(z * sgG.inv) - sgG.oz;
+                const { nx, ny, nz, nxy, head, next, vals } = sgG;
+                for (let rr = 1; rr <= 8 && found < 4; rr++) {
+                    d0 = d1 = d2 = d3 = Infinity; v0 = v1 = v2 = v3 = -1; found = 0;
+                    const x0 = Math.max(0, cx - rr), x1 = Math.min(nx - 1, cx + rr);
+                    const y0 = Math.max(0, cy - rr), y1 = Math.min(ny - 1, cy + rr);
+                    const z0 = Math.max(0, cz - rr), z1 = Math.min(nz - 1, cz + rr);
+                    for (let gz = z0; gz <= z1; gz++) {
+                        const zOff = gz * nxy;
+                        for (let gy = y0; gy <= y1; gy++) {
+                            const yzOff = zOff + gy * nx;
+                            for (let gx = x0; gx <= x1; gx++) {
+                                for (let k = head[yzOff + gx]; k >= 0; k = next[k]) consider(vals[k]);
+                            }
+                        }
+                    }
+                }
+            } else {
+                const cx = Math.floor(x * sgG.inv), cy = Math.floor(y * sgG.inv), cz = Math.floor(z * sgG.inv);
+                for (let rr = 1; rr <= 8 && found < 4; rr++) {
+                    d0 = d1 = d2 = d3 = Infinity; v0 = v1 = v2 = v3 = -1; found = 0;
+                    for (let a = -rr; a <= rr; a++) for (let b = -rr; b <= rr; b++) for (let c = -rr; c <= rr; c++) {
+                        const l = sgG.map.get(sgG.hk(cx + a, cy + b, cz + c)); if (!l) continue;
+                        for (let li = 0; li < l.length; li++) consider(l[li]);
+                    }
+                }
             }
-            return [o[0] / wsum, o[1] / wsum, o[2] / wsum]; };
+            if (v0 < 0) return null;
+            let ox = 0, oy = 0, oz = 0, wsum = 0;
+            const accCarry = (d, v) => {
+                if (v < 0) return;
+                const v3 = v * 3, rx = x - S[v3], ry = y - S[v3 + 1], rz = z - S[v3 + 2];
+                const rLen = Math.hypot(rx, ry, rz), w = 1 / (Math.sqrt(d) + 0.002);
+                const nvx = SNarr[v3], nvy = SNarr[v3 + 1], nvz = SNarr[v3 + 2];
+                const fv0 = face.get(v), mv0 = move.get(v);
+                let mvx = mv0[0], mvy = mv0[1], mvz = mv0[2], fvx = fv0[0], fvy = fv0[1], fvz = fv0[2];
+                if (earMove.has(v)) {
+                    const t = 1 - smooth(0.004, 0.012, rLen);
+                    if (t > 0) {
+                        const em = earMove.get(v), ef = earFace.get(v);
+                        mvx += (em[0] - mvx) * t; mvy += (em[1] - mvy) * t; mvz += (em[2] - mvz) * t;
+                        fvx += (ef[0] - fvx) * t; fvy += (ef[1] - fvy) * t; fvz += (ef[2] - fvz) * t;
+                    }
+                }
+                const h = rx * nvx + ry * nvy + rz * nvz, turn = h * (1 - smooth(0.008, 0.025, rLen));
+                ox += (S[v3] + mvx + rx + (fvx - nvx) * turn) * w;
+                oy += (S[v3 + 1] + mvy + ry + (fvy - nvy) * turn) * w;
+                oz += (S[v3 + 2] + mvz + rz + (fvz - nvz) * turn) * w;
+                wsum += w;
+            };
+            accCarry(d0, v0); accCarry(d1, v1); accCarry(d2, v2); accCarry(d3, v3);
+            return [ox / wsum, oy / wsum, oz / wsum]; };
         if (TM) TM('lip coords');
         // The lips: each point of this head given its place in the lips' picture (`lips`). Where the lips meet and how wide
         // the mouth is are found on this head as built: the points along the lips' inner edge, where the lips' front turns
@@ -1346,9 +2496,9 @@
             const frontWide = (x, y) => { const low = y < my(x - origin[0]); let f = -Infinity; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const k = sq(x + a * SQ, y + b * SQ), z = (low ? lowAt.get(k) : undefined) ?? frontAt.get(k); if (z !== undefined && z > f) f = z; } return f; };
             // How much each point faces up, eased over its neighbours (point by point the lip's top came out scalloped).
             let UPW = new Float32Array(n), DNW = new Float32Array(n); for (let i = 0; i < n; i++) { UPW[i] = smooth(0.3, 0.65, N[i * 3 + 1]); DNW[i] = smooth(0.45, 0.8, -N[i * 3 + 1]); }
-            { const I2 = swap.index, nbs = Array.from({ length: n }, () => []);
-              for (let t = 0; t < I2.length; t += 3) for (let j = 0; j < 3; j++) { const a = I2[t + j], b = I2[t + (j + 1) % 3]; nbs[a].push(b); nbs[b].push(a); }
-              const ease = A => { for (let pass = 0; pass < 3; pass++) { const nx = new Float32Array(n); for (let i = 0; i < n; i++) { let m = A[i]; for (const w of nbs[i]) m += A[w]; nx[i] = m / (nbs[i].length + 1); } A = nx; } return A; };
+            const adj = headAdj(data, n), adjOff = adj.off, adjFlat = adj.flat;
+            { const tmp = new Float32Array(n);
+              const ease = A => { for (let pass = 0; pass < 3; pass++) { for (let i = 0; i < n; i++) { const s0 = adjOff[i], e0 = adjOff[i + 1]; let m = A[i]; for (let j = s0; j < e0; j++) m += A[adjFlat[j]]; tmp[i] = m / (e0 - s0 + 1); } A.set(tmp); } return A; };
               UPW = ease(UPW); DNW = ease(DNW); }
             const UV = new Float32Array(n * 2), INSIDE = new Float32Array(n), BEH = new Float32Array(n), LIN = new Float32Array(n);   // (LIN: inside the lips' outline only, for how the lining moves)
             for (let i = 0; i < n; i++) {
@@ -1448,9 +2598,11 @@
                     F = new Float32Array(n); for (let i = 0; i < n; i++) { let best = -Infinity; for (const fn of fields) best = Math.max(best, fn(NM + i)); F[i] = Math.max(-12, best); }
                     // Never in the ears (the style's zone reaches into their bowls), eased off round them (set point by
                     // point, the hair's edge round the ear came out in steps).
-                    let ear = new Float32Array(n); for (const v of data.ears || []) ear[v] = 1;
-                    const nb2 = Array.from({ length: n }, () => []); for (let t = 0; t < index.length; t += 3) for (let j = 0; j < 3; j++) { const a = index[t + j], b = index[t + (j + 1) % 3]; nb2[a].push(b); nb2[b].push(a); }
-                    for (let pass = 0; pass < 3; pass++) { const nx = new Float32Array(n); for (let i = 0; i < n; i++) { let m = ear[i]; for (const w of nb2[i]) m += ear[w]; nx[i] = Math.max(ear[i] * 0.85, m / (nb2[i].length + 1)); } ear = nx; }
+                    let ear = new Float32Array(n), earTmp = new Float32Array(n); for (const v of data.ears || []) ear[v] = 1;
+                    for (let pass = 0; pass < 3; pass++) {
+                        for (let i = 0; i < n; i++) { const s0 = adjOff[i], e0 = adjOff[i + 1]; let m = ear[i]; for (let j = s0; j < e0; j++) m += ear[adjFlat[j]]; earTmp[i] = Math.max(ear[i] * 0.85, m / (e0 - s0 + 1)); }
+                        ear.set(earTmp);
+                    }
                     for (let i = 0; i < n; i++) F[i] -= 16 * Math.min(1, ear[i] * 1.6);
                 }
             }
@@ -1461,94 +2613,17 @@
             const hairParts = parts.filter(p => p.grownOnHead && /^Hair/.test(p.name) && p.name !== 'Hair soft' && p.positions);
             if (hairParts.length) {
                 const hcol = hex(hr && hr.color) || [0.17, 0.11, 0.08]; if (!hc) hc = hcol;
-                const cellU = 0.008, hgU = new Map(), kU = (x, y, z) => Math.floor(x / cellU) * 73856093 ^ Math.floor(y / cellU) * 19349663 ^ Math.floor(z / cellU) * 83492791;
-                for (let i = 0; i < n; i++) { const k = kU(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]); let l = hgU.get(k); if (!l) hgU.set(k, l = []); l.push(i); }
-                UNDER = new Float32Array(n);
-                // (Each triangle's corners, middle and edge middles: a lock's card is a few large triangles, and the skin
-                // under its middle lay out of reach of its corners.)
-                const mark = (x, y, z) => { for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) { const l = hgU.get(kU(x + a * cellU, y + b * cellU, z + c * cellU)); if (!l) continue;
-                    for (const i of l) { const d = Math.hypot(pos[i * 3] - x, pos[i * 3 + 1] - y, pos[i * 3 + 2] - z); if (d < 0.008) UNDER[i] = Math.max(UNDER[i], 1 - smooth(0.002, 0.008, d)); } } };
-                // (Each point once and each triangle's middle: its corners, shared, were marked over and over.)
-                const low = origin[1] - 1.45 * E;
-                for (const part of hairParts) { const P = part.positions, PI = part.index;
-                    for (let j = 0; j < P.length; j += 3) if (P[j + 1] > low) mark(P[j], P[j + 1], P[j + 2]);
-                    for (let t = 0; t < PI.length; t += 3) { const A = PI[t] * 3, B = PI[t + 1] * 3, C = PI[t + 2] * 3;
-                        if (P[A + 1] < low && P[B + 1] < low) continue;
-                        for (const w of [[1 / 3, 1 / 3, 1 / 3]]) mark(P[A] * w[0] + P[B] * w[1] + P[C] * w[2], P[A + 1] * w[0] + P[B + 1] * w[1] + P[C + 1] * w[2], P[A + 2] * w[0] + P[B + 2] * w[1] + P[C + 2] * w[2]); } }
-                const nb3 = Array.from({ length: n }, () => []); for (let t = 0; t < index.length; t += 3) for (let j = 0; j < 3; j++) { const a = index[t + j], b = index[t + (j + 1) % 3]; nb3[a].push(b); nb3[b].push(a); }
-                for (let pass = 0; pass < 2; pass++) { const nx = new Float32Array(n); for (let i = 0; i < n; i++) { let m = UNDER[i]; for (const w of nb3[i]) m += UNDER[w]; nx[i] = Math.max(UNDER[i] * 0.7, m / (nb3[i].length + 1)); } UNDER = nx; }
-                for (const v of data.ears || []) UNDER[v] *= 0.3;
+                UNDER = computeUnderHair(pos, n, origin, E, hairParts, adjOff, adjFlat, data.ears);
             }
         if (TM) TM('under-hair marks');
             // Creases in shade: how far each point lies below the surface smoothed round it (about a centimetre across),
-            // along its normal. The insides of the nostrils, the ears' bowls, the mouth's corners and the folds round the
-            // eyes darken (lit as evenly as the cheek, the nostrils' insides read lighter than the face round them).
-            const CAV = new Float32Array(n);
-            {
-                // The surface smoothed round each point by distance, each point weighted by its share of the surface
-                // (a Gaussian of 5 mm): by its mesh neighbours, 30 times over, the kept seam points' dense column on the
-                // head's simplified back read as a crease, dark marks behind the ears.
-                const AR = new Float32Array(n);
-                for (let t = 0; t < index.length; t += 3) { const a = index[t], b = index[t + 1], c = index[t + 2], e1 = [0, 1, 2].map(k => pos[b * 3 + k] - pos[a * 3 + k]), e2 = [0, 1, 2].map(k => pos[c * 3 + k] - pos[a * 3 + k]);
-                    const ar = Math.hypot(e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]) / 6; AR[a] += ar; AR[b] += ar; AR[c] += ar; }
-                const SIG = 0.005, RC = 0.012, cg = new Map(), ck = (x, y, z) => (x * 73856093) ^ (y * 19349663) ^ (z * 83492791);
-                for (let i = 0; i < n; i++) { if (!AR[i]) continue; const k = ck(Math.floor(pos[i * 3] / RC), Math.floor(pos[i * 3 + 1] / RC), Math.floor(pos[i * 3 + 2] / RC)); let l = cg.get(k); if (!l) cg.set(k, l = []); l.push(i); }
-                const Q = Float32Array.from(pos);
-                for (let i = 0; i < n; i++) {
-                    const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2], gx = Math.floor(x / RC), gy = Math.floor(y / RC), gz = Math.floor(z / RC);
-                    let sw = 0, qx = 0, qy = 0, qz = 0;
-                    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) { const l = cg.get(ck(gx + a, gy + b, gz + c)); if (!l) continue;
-                        for (const j of l) { const d2 = (pos[j * 3] - x) ** 2 + (pos[j * 3 + 1] - y) ** 2 + (pos[j * 3 + 2] - z) ** 2; if (d2 > RC * RC) continue; const w = AR[j] * Math.exp(-d2 / (2 * SIG * SIG)); sw += w; qx += w * pos[j * 3]; qy += w * pos[j * 3 + 1]; qz += w * pos[j * 3 + 2]; } }
-                    if (sw > 0) { Q[i * 3] = qx / sw; Q[i * 3 + 1] = qy / sw; Q[i * 3 + 2] = qz / sw; }
-                }
-                // (Not on the neck: the head's open edge there counted as a crease and showed dark where the two necks
-                // meet.)
-                for (let i = 0; i < n; i++) CAV[i] = (1 - smooth(origin[1] - (1.05 - lift) * E, origin[1] - (1.2 - lift) * E, pos[i * 3 + 1])) * smooth(0.0008, 0.006, (Q[i * 3] - pos[i * 3]) * N[i * 3] + (Q[i * 3 + 1] - pos[i * 3 + 1]) * N[i * 3 + 1] + (Q[i * 3 + 2] - pos[i * 3 + 2]) * N[i * 3 + 2]);
-            }
+            // along its normal.
+            const CAV = computeCavityShade(pos, N, index, n, origin, E, lift);
         if (TM) TM('crease shade');
             // MakeHuman's own skin picture carried over (RRCharacterSkin paints the face's features into it: stubble,
-            // freckles and other patterns, makeup, age, body art): each point of this head takes the place in that picture
-            // of MakeHuman's skin point matched to it (through the face's landmarks), and the head's picture reads it there.
+            // freckles and other patterns, makeup, age, body art).
             const skinTx = body.texture && textures[body.texture];
-            let hUV = null;
-            if (skinTx && skinTx.data && body.uvs) {
-                const mhUV = new Float32Array(pack.vertexCount * 2).fill(-1);
-                for (let i = 0; i < src.length; i++) { const v = src[i]; if (mhUV[v * 2] < 0) { mhUV[v * 2] = body.uvs[i * 2]; mhUV[v * 2 + 1] = body.uvs[i * 2 + 1]; } }
-                const inv = knots.map(([a, b]) => [b, a]);
-                const toMH = y => { const d = y - origin[1]; if (d >= 0) return y; for (let k = 1; k < inv.length; k++) if (d >= inv[k][0]) { const [a0, b0] = inv[k - 1], [a1, b1] = inv[k]; return origin[1] + b0 + (b1 - b0) * (d - a0) / ((a1 - a0) || 1e-9); } return y; };
-                // (Down the neck, from 1.1 eye-to-chin to the join, by its place as it stands, so the join takes the body's
-                // picture just where the body shows it: by MakeHuman's head's proportions all the way, it came out a shade off.)
-                // (The place on MakeHuman's nearest triangle, not its nearest point: taken point by point, the head's points
-                // shared places and freckles came out as little blocks.)
-                const BI0 = pack.body.index, triOf = new Map();
-                for (let t = 0; t < BI0.length; t += 3) for (let j = 0; j < 3; j++) { const v = src[BI0[t + j]]; let l = triOf.get(v); if (!l) triOf.set(v, l = []); l.push(t); }
-                const closest = (q, A, B, C) => { // closest point on triangle ABC to q: barycentric weights
-                    const ab = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], ac = [C[0] - A[0], C[1] - A[1], C[2] - A[2]], ap = [q[0] - A[0], q[1] - A[1], q[2] - A[2]];
-                    const d1 = ab[0] * ap[0] + ab[1] * ap[1] + ab[2] * ap[2], d2 = ac[0] * ap[0] + ac[1] * ap[1] + ac[2] * ap[2];
-                    if (d1 <= 0 && d2 <= 0) return [1, 0, 0];
-                    const bp = [q[0] - B[0], q[1] - B[1], q[2] - B[2]], d3 = ab[0] * bp[0] + ab[1] * bp[1] + ab[2] * bp[2], d4 = ac[0] * bp[0] + ac[1] * bp[1] + ac[2] * bp[2];
-                    if (d3 >= 0 && d4 <= d3) return [0, 1, 0];
-                    const vc = d1 * d4 - d3 * d2; if (vc <= 0 && d1 >= 0 && d3 <= 0) { const v2 = d1 / (d1 - d3); return [1 - v2, v2, 0]; }
-                    const cp = [q[0] - C[0], q[1] - C[1], q[2] - C[2]], d5 = ab[0] * cp[0] + ab[1] * cp[1] + ab[2] * cp[2], d6 = ac[0] * cp[0] + ac[1] * cp[1] + ac[2] * cp[2];
-                    if (d6 >= 0 && d5 <= d6) return [0, 0, 1];
-                    const vb = d5 * d2 - d1 * d6; if (vb <= 0 && d2 >= 0 && d6 <= 0) { const w2 = d2 / (d2 - d6); return [1 - w2, 0, w2]; }
-                    const va = d3 * d6 - d5 * d4; if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) { const w2 = (d4 - d3) / ((d4 - d3) + (d5 - d6)); return [0, 1 - w2, w2]; }
-                    const den = 1 / (va + vb + vc), v3 = vb * den, w3 = vc * den; return [1 - v3 - w3, v3, w3]; };
-                hUV = new Float32Array(n * 2).fill(-1);
-                for (let i = 0; i < n; i++) {
-                    const x = pos[i * 3], y0 = pos[i * 3 + 1], y = y0 + (toMH(y0) - y0) * smooth(origin[1] - (1.42 - lift) * E, origin[1] - (1.1 - lift) * E, y0), z = pos[i * 3 + 2], gx = Math.floor(x / cell), gy = Math.floor(y / cell), gz = Math.floor(z / cell);
-                    let best = -1, bd = Infinity;
-                    for (let rr = 1; rr <= 3 && best < 0; rr++) for (let a = -rr; a <= rr; a++) for (let b = -rr; b <= rr; b++) for (let c = -rr; c <= rr; c++) { const l = sg.get(key(gx + a, gy + b, gz + c)); if (!l) continue; for (const v of l) { const d = (S[v * 3] - x) ** 2 + (S[v * 3 + 1] - y) ** 2 + (S[v * 3 + 2] - z) ** 2; if (d < bd && mhUV[v * 2] >= 0) { bd = d; best = v; } } }
-                    if (best < 0) continue;
-                    let bt = -1, bw = null, bdd = Infinity; const q = [x, y, z];
-                    for (const t of triOf.get(best) || []) {
-                        const vs3 = [src[BI0[t]], src[BI0[t + 1]], src[BI0[t + 2]]], P3 = vs3.map(v => [S[v * 3], S[v * 3 + 1], S[v * 3 + 2]]), w = closest(q, P3[0], P3[1], P3[2]);
-                        const cpt = [0, 1, 2].map(k => P3[0][k] * w[0] + P3[1][k] * w[1] + P3[2][k] * w[2]), dd = (cpt[0] - x) ** 2 + (cpt[1] - y) ** 2 + (cpt[2] - z) ** 2;
-                        if (dd < bdd) { bdd = dd; bt = t; bw = w; } }
-                    if (bt >= 0) { for (let k = 0; k < 2; k++) hUV[i * 2 + k] = body.uvs[BI0[bt] * 2 + k] * bw[0] + body.uvs[BI0[bt + 1] * 2 + k] * bw[1] + body.uvs[BI0[bt + 2] * 2 + k] * bw[2]; }
-                    else { hUV[i * 2] = mhUV[best * 2]; hUV[i * 2 + 1] = mhUV[best * 2 + 1]; }
-                }
-            }
+            const hUV = (skinTx && skinTx.data && body.uvs) ? computeSkinTransferUV(pos, n, S, body, src, pack, sgG, origin, E, lift, knots) : null;
         if (TM) TM('skin transfer map');
             // At the join the body's own color there, round the neck by angle (each of the ring's places from the body's picture,
             // evened with its neighbours), fading to the plain skin over 0.3 eye-to-chin up. (In one plain tone the neck met the
@@ -1574,118 +2649,10 @@
                 }
             }
             if (data.uv && data.uvIndex) {
-                const W = 1024, Hh = 1024, img = new Uint8Array(W * Hh * 4), done = new Uint8Array(W * Hh), lp = lips().data;
                 const UVd = data.uv, UI = data.uvIndex;
                 const lipstick = r.skinPattern && r.skinPattern.lips ? hex(r.skinPattern.lips) : null;
-                const lipFront = new Uint8Array(n); for (let i = 0; i < n; i++) lipFront[i] = pos[i * 3 + 2] > origin[2] && Math.abs(pos[i * 3] - origin[0]) < mouth.half * 1.6 ? 1 : 0;
-                // (Each triangle's values taken once and each pixel worked in plain numbers: allocating per pixel this took
-                // three times as long.)
-                const SW = skinTx ? skinTx.width : 0, SH = skinTx ? skinTx.height : 0, SD = skinTx ? skinTx.data : null;
-                const sInv = [1 / Math.max(0.02, sc[0]), 1 / Math.max(0.02, sc[1]), 1 / Math.max(0.02, sc[2])];
-                const DK0 = 0.085, DK1 = 0.032, DK2 = 0.03;
-                for (let t = 0; t < index.length; t += 3) {
-                    const v0 = index[t], v1 = index[t + 1], v2 = index[t + 2], c0 = UI[t], c1 = UI[t + 1], c2 = UI[t + 2];
-                    const px0 = UVd[c0 * 2] * W, px1 = UVd[c1 * 2] * W, px2 = UVd[c2 * 2] * W, py0 = (1 - UVd[c0 * 2 + 1]) * Hh, py1 = (1 - UVd[c1 * 2 + 1]) * Hh, py2 = (1 - UVd[c2 * 2 + 1]) * Hh;
-                    const area = (px1 - px0) * (py2 - py0) - (px2 - px0) * (py1 - py0);
-                    if (Math.abs(area) < 1e-9) continue;
-                    const x0 = Math.max(0, Math.floor(Math.min(px0, px1, px2)) - 1), x1 = Math.min(W - 1, Math.ceil(Math.max(px0, px1, px2)) + 1), y0 = Math.max(0, Math.floor(Math.min(py0, py1, py2)) - 1), y1 = Math.min(Hh - 1, Math.ceil(Math.max(py0, py1, py2)) + 1);
-                    const onLipsTri = lipFront[v0] && lipFront[v1] && lipFront[v2];
-                    const lipFrontTri = lipFront[v0] || lipFront[v1] || lipFront[v2];
-                    const lu0 = UV[v0 * 2], lu1 = UV[v1 * 2], lu2 = UV[v2 * 2], lv0 = UV[v0 * 2 + 1], lv1 = UV[v1 * 2 + 1], lv2 = UV[v2 * 2 + 1];
-                    const hasH = hUV && hUV[v0 * 2] >= 0 && hUV[v1 * 2] >= 0 && hUV[v2 * 2] >= 0;
-                    const hu0 = hasH ? hUV[v0 * 2] : 0, hu1 = hasH ? hUV[v1 * 2] : 0, hu2 = hasH ? hUV[v2 * 2] : 0, hv0 = hasH ? hUV[v0 * 2 + 1] : 0, hv1 = hasH ? hUV[v1 * 2 + 1] : 0, hv2 = hasH ? hUV[v2 * 2 + 1] : 0;
-                    const hClose = hasH && Math.max(hu0, hu1, hu2) - Math.min(hu0, hu1, hu2) < 0.03 && Math.max(hv0, hv1, hv2) - Math.min(hv0, hv1, hv2) < 0.03;
-                    const F0 = F ? F[v0] + 3 : 0, F1 = F ? F[v1] + 3 : 0, F2 = F ? F[v2] + 3 : 0, anyHair = F && Math.max(F0, F1, F2) > -3.5;
-                    const I0 = INSIDE[v0], I1 = INSIDE[v1], I2 = INSIDE[v2], anyIn = I0 > 0 || I1 > 0 || I2 > 0;
-                    const K0 = CAV[v0], K1 = CAV[v1], K2 = CAV[v2], anyCav = K0 > 0 || K1 > 0 || K2 > 0;
-                    const U0 = UNDER ? UNDER[v0] : 0, U1 = UNDER ? UNDER[v1] : 0, U2 = UNDER ? UNDER[v2] : 0, anyUnder = U0 > 0 || U1 > 0 || U2 > 0;
-                    const X0 = pos[v0 * 3], X1 = pos[v1 * 3], X2 = pos[v2 * 3], Y0 = pos[v0 * 3 + 1], Y1 = pos[v1 * 3 + 1], Y2 = pos[v2 * 3 + 1], Z0 = pos[v0 * 3 + 2], Z1 = pos[v1 * 3 + 2], Z2 = pos[v2 * 3 + 2];
-                    for (let yy = y0; yy <= y1; yy++) for (let xx = x0; xx <= x1; xx++) {
-                        const qx = xx + 0.5, qy = yy + 0.5;
-                        const w0 = ((px1 - qx) * (py2 - qy) - (px2 - qx) * (py1 - qy)) / area, w1 = ((px2 - qx) * (py0 - qy) - (px0 - qx) * (py2 - qy)) / area, w2 = 1 - w0 - w1;
-                        if (w0 < -0.01 || w1 < -0.01 || w2 < -0.01) continue;
-                        const o = yy * W + xx; if (done[o]) continue; done[o] = 1;
-                        let r0 = sc[0], r1 = sc[1], r2 = sc[2], f0 = 1, f1 = 1, f2 = 1;
-                        // The lips: their picture's factor at this pixel's lip coordinates (front of the face only: points
-                        // round the back and the ears took the lips' color where their coordinates came out near them).
-                        if (onLipsTri) {
-                            const lu = lu0 * w0 + lu1 * w1 + lu2 * w2, lv = lv0 * w0 + lv1 * w1 + lv2 * w2;
-                            const lx = Math.min(LIP.W - 1, Math.max(0, Math.floor(lu * LIP.W))), ly = Math.min(LIP.H - 1, Math.max(0, Math.floor(lv * LIP.H))), lo = (ly * LIP.W + lx) * 4;
-                            f0 = lp[lo] / 255; f1 = lp[lo + 1] / 255; f2 = lp[lo + 2] / 255;
-                        }
-                        const fMin = Math.min(f0, f1, f2);
-                        // MakeHuman's skin picture at this pixel's matched place (between the three points' places, or the
-                        // nearest point's where they lie apart in that picture), as a factor on the plain skin; not on the
-                        // lips, which are this head's own.
-                        if (hasH) {
-                            let mu, mv;
-                            if (hClose) { mu = hu0 * w0 + hu1 * w1 + hu2 * w2; mv = hv0 * w0 + hv1 * w1 + hv2 * w2; }
-                            else if (w0 >= w1 && w0 >= w2) { mu = hu0; mv = hv0; } else if (w1 >= w2) { mu = hu1; mv = hv1; } else { mu = hu2; mv = hv2; }
-                            const sx = Math.min(SW - 1, Math.max(0, Math.floor(mu * SW))), sy = Math.min(SH - 1, Math.max(0, Math.floor(mv * SH))), so = (sy * SW + sx) * 4;
-                            // (Not from the empty space between that picture's charts, black: where this head's points fell on a
-                            // chart's edge, behind the ears, it painted dark marks.)
-                            let keep = SD[so + 3] < 128 || SD[so] + SD[so + 1] + SD[so + 2] < 24 ? 0 : 1 - Math.min(1, (1 - fMin) * 12);
-                            // (Not round the mouth, on the face's front: MakeHuman's picture has its own lips painted, and where they
-                            // fell off this head's, the upper lip's edge came out mottled, pink patches over it. This head's own
-                            // lips' picture alone draws them there.)
-                            // (Not below the jaw: the neck in the plain skin tone, measured at the ring. MakeHuman's picture
-                            // there has its own neck's and collarbone's painted shading, which on this neck, stretched down to
-                            // the ring, came out in pale streaks.)
-                            // (By its height in the head's own shape: as it stands, where the neck is carried onto a muscular body's the
-                            // fade was pressed thin and showed as a jagged line round the back of the neck.)
-                            if (keep > 0) keep *= smooth(-1.12, -1.0, head.P[v0 * 3 + 1] * w0 + head.P[v1 * 3 + 1] * w1 + head.P[v2 * 3 + 1] * w2);
-                            // (Below the lower lip further, to 2.6 lip heights: on a face whose lips lie higher than MakeHuman's,
-                            // an East Asian man's, MakeHuman's painted lower lip fell on the chin under ours in a red band.)
-                            if (keep > 0 && lipFrontTri) { const u = Math.abs(((lu0 * w0 + lu1 * w1 + lu2 * w2) * 2 - 1) * LIP.U), sv = LIP.V - (lv0 * w0 + lv1 * w1 + lv2 * w2) * 2 * LIP.V, v = Math.abs(sv);
-                                keep *= 1 - (1 - smooth(1.15, 1.5, u)) * (1 - (sv < 0 ? smooth(2.6, 2.95, v) : smooth(1.3, 1.8, v))); }
-                            if (keep > 0) {
-                                r0 *= 1 + (Math.max(0.35, Math.min(1.6, SD[so] / 255 * sInv[0])) - 1) * keep;
-                                r1 *= 1 + (Math.max(0.35, Math.min(1.6, SD[so + 1] / 255 * sInv[1])) - 1) * keep;
-                                r2 *= 1 + (Math.max(0.35, Math.min(1.6, SD[so + 2] / 255 * sInv[2])) - 1) * keep;
-                            }
-                        }
-                        r0 *= f0; r1 *= f1; r2 *= f2;
-                        // On dark skin the lips toward a muted rose-brown, the more the darker the skin (their picture darkens the skin's
-                        // own color, and on a Sub-Saharan African face the lips came out the skin's brown, hard to tell from it).
-                        if (fMin < 0.985) { const dark = 1 - smooth(0.22, 0.48, 0.3 * sc[0] + 0.55 * sc[1] + 0.15 * sc[2]), a = smooth(0.985, 0.86, fMin) * dark * 0.45;
-                            if (a > 0) { r0 += (0.5 * (0.7 + 0.3 * f0) - r0) * a; r1 += (0.29 * (0.7 + 0.3 * f1) - r1) * a; r2 += (0.27 * (0.7 + 0.3 * f2) - r2) * a; } }
-                        if (NW) { const nw = NW[v0] * w0 + NW[v1] * w1 + NW[v2] * w2;
-                            if (nw > 0) { r0 = r0 * (1 - nw) + NC[v0 * 3] * w0 + NC[v1 * 3] * w1 + NC[v2 * 3] * w2; r1 = r1 * (1 - nw) + NC[v0 * 3 + 1] * w0 + NC[v1 * 3 + 1] * w1 + NC[v2 * 3 + 1] * w2; r2 = r2 * (1 - nw) + NC[v0 * 3 + 2] * w0 + NC[v1 * 3 + 2] * w1 + NC[v2 * 3 + 2] * w2; } }
-                        // Lipstick (the makeup's lip color, RRCharacterSkin's `skinPattern.lips`) on this head's own lips.
-                        if (lipstick && fMin < 0.985) { const on = smooth(0.985, 0.9, fMin) * 0.85; r0 += (lipstick[0] * (0.75 + 0.25 * f0) - r0) * on; r1 += (lipstick[1] * (0.75 + 0.25 * f1) - r1) * on; r2 += (lipstick[2] * (0.75 + 0.25 * f2) - r2) * on; }
-                        // The scalp under the hair (a little past where the locks root, about 3 degrees: their roots along
-                        // the hairline ended on bare skin in a row of dark teeth; over fine short hairs they blend in).
-                        if (anyHair) {
-                            let cover = smooth(-3.5, 3, F0 * w0 + F1 * w1 + F2 * w2);
-                            if (cover > 0) {
-                                const X = X0 * w0 + X1 * w1 + X2 * w2, Y = Y0 * w0 + Y1 * w1 + Y2 * w2, Z = Z0 * w0 + Z1 * w1 + Z2 * w2;
-                                if (cover < 1) cover *= Math.min(1, 0.2 + 1.6 * cover * (0.35 + 0.65 * vnoise(X * 1100, Y * 140, Z * 1100)));
-                                const streak = vnoise(X * 700, Y * 90, Z * 700) * 0.65 + vnoise(X * 1500, Y * 200, Z * 1500) * 0.35, m = cover * (0.82 + 0.15 * streak) * amount, g = 0.78 + 0.4 * streak;
-                                r0 += (hc[0] * g - r0) * m; r1 += (hc[1] * g - r1) * m; r2 += (hc[2] * g - r2) * m;
-                            }
-                        }
-                        // (A deep, fixed dark: scaled to the skin, folds inside the mouth facing the light read as copper.)
-                        if (anyIn) { const ins = smooth(0.1, 0.55, I0 * w0 + I1 * w1 + I2 * w2) * 0.97;   // (darker sooner: the lips' inner faces lip-colored up to where the mouth's inside is cut off, its edge showed in steps)
-                           if (ins > 0) { r0 += (DK0 - r0) * ins; r1 += (DK1 - r1) * ins; r2 += (DK2 - r2) * ins; } }
-                        if (anyCav) { const cv = K0 * w0 + K1 * w1 + K2 * w2; if (cv > 0) { const k2 = 1 - 0.5 * cv; r0 *= k2; r1 *= k2; r2 *= k2; } }
-                        if (anyUnder) { const u2 = U0 * w0 + U1 * w1 + U2 * w2; if (u2 > 0) { const m = u2 * 0.85; r0 += (hc[0] * 0.62 - r0) * m; r1 += (hc[1] * 0.62 - r1) * m; r2 += (hc[2] * 0.62 - r2) * m; } }
-                        const ob = o * 4;
-                        img[ob] = r0 <= 0 ? 0 : r0 >= 1 ? 255 : Math.round(r0 * 255); img[ob + 1] = r1 <= 0 ? 0 : r1 >= 1 ? 255 : Math.round(r1 * 255); img[ob + 2] = r2 <= 0 ? 0 : r2 >= 1 ? 255 : Math.round(r2 * 255); img[ob + 3] = 255;
-                    }
-                }
+                textures['head.png'] = paintHeadTexture(data, index, pos, n, UV, hUV, F, amount, INSIDE, CAV, UNDER, NW, NC, head.P, origin, mouth, sc, hc, lipstick, skinTx, lips().data);
         if (TM) TM('paint pixels');
-                // Past the layout's edges, its neighbours' color (so no seam shows where the picture is sampled).
-                // (Grown out from the painted edge only, four steps: four passes over every pixel took 50 ms.)
-                { let front = []; for (let o = 0; o < W * Hh; o++) { if (done[o]) continue; const xx = o % W, yy = (o / W) | 0; if ((xx > 0 && done[o - 1]) || (xx < W - 1 && done[o + 1]) || (yy > 0 && done[o - W]) || (yy < Hh - 1 && done[o + W])) front.push(o); }
-                  for (let pass = 0; pass < 4 && front.length; pass++) {
-                      const add = [];
-                      for (const o of front) { if (done[o]) continue; const xx = o % W, yy = (o / W) | 0; const from = xx > 0 && done[o - 1] ? o - 1 : xx < W - 1 && done[o + 1] ? o + 1 : yy > 0 && done[o - W] ? o - W : yy < Hh - 1 && done[o + W] ? o + W : -1; if (from >= 0) add.push(o, from); }
-                      const next = [];
-                      for (let k = 0; k < add.length; k += 2) { const o = add[k]; img.copyWithin(o * 4, add[k + 1] * 4, add[k + 1] * 4 + 4); done[o] = 2; }
-                      for (let k = 0; k < add.length; k += 2) { const o = add[k], xx = o % W, yy = (o / W) | 0; if (xx > 0 && !done[o - 1]) next.push(o - 1); if (xx < W - 1 && !done[o + 1]) next.push(o + 1); if (yy > 0 && !done[o - W]) next.push(o - W); if (yy < Hh - 1 && !done[o + W]) next.push(o + W); }
-                      front = next;
-                  } }
-                textures['head.png'] = { width: W, height: Hh, data: img, name: 'head.png' };
                 // The head drawn with its own layout: a point on a seam of the picture once for each side of it (and which
                 // lip each point belongs to, `data.lipSide`, for the expressions).
         if (TM) TM('pad + texture');
@@ -1726,6 +2693,23 @@
                     }
                 }
                 Object.assign(swap, { positions: Float32Array.from(cP), normals: Float32Array.from(cN), uvs: Float32Array.from(cU), joints: Uint8Array.from(cJ), weights: Float32Array.from(cW), index: Uint32Array.from(cI), texture: 'head.png', colors: undefined, keepColors: false });
+                // Remap seamShade from pre-UV-split vertex IDs (0..n-1) to post-split corner IDs (0..cP/3-1) so AO blending,
+                // preview frame reuse, and live fast-shape neck snapping all index the exact drawn neck vertices.
+                if (swap.seamShade) {
+                    const m = (cP.length / 3) | 0, ss = swap.seamShade;
+                    const dataOfSS = new Int32Array(m);
+                    for (const [k, at] of corner) dataOfSS[at] = Math.floor(k / 65536);
+                    const offs = new Uint32Array(m + 1), vs = [], ws = [], fade = new Float32Array(m);
+                    for (let i = 0; i < m; i++) {
+                        const v = dataOfSS[i];
+                        fade[i] = ss.fade[v];
+                        for (let j = ss.offsets[v], e = ss.offsets[v + 1]; j < e; j++) {
+                            vs.push(ss.vertices[j]); ws.push(ss.weights[j]);
+                        }
+                        offs[i + 1] = vs.length;
+                    }
+                    swap.seamShade = { offsets: offs, vertices: Int32Array.from(vs), weights: Float32Array.from(ws), fade };
+                }
                 // Expressions, talking and blinking (RRCharacterExpressions): `followMap`.
                 // Which lip each point near the mouth follows: the lip whose copy of the line where they meet it reaches over
                 // this head's own surface (within 1 cm), never across that line; reached from both (round the corners), or
@@ -1777,93 +2761,60 @@
                 // by its place in it), wholly at the join. (By MakeHuman's head skin alone, the neck under the jaw went
                 // with the jaw as the mouth opened while the body's neck stayed, and a ragged step opened between them.)
                 {
-                    const m = cP.length / 3, BI0 = pack.body.index, G = 0.01, grid = new Map(), gk = (x, y, z) => x * 73856093 ^ y * 19349663 ^ z * 83492791;
+                    const m = (cP.length / 3) | 0, BI0 = pack.body.index, G = 0.01, grid = new Map(), gk = (x, y, z) => x * 73856093 ^ y * 19349663 ^ z * 83492791;
                     const top = origin[1] - (1.05 - lift * 0.3) * E, low = origin[1] - (1.3 - lift) * E;
                     for (let t = 0; t < BI0.length; t += 3) { const a = src[BI0[t]], b = src[BI0[t + 1]], c = src[BI0[t + 2]];
                         if (Math.max(S[a * 3 + 1], S[b * 3 + 1], S[c * 3 + 1]) < origin[1] - 1.7 * E || Math.min(S[a * 3 + 1], S[b * 3 + 1], S[c * 3 + 1]) > top + 0.03) continue;
                         if (hid(a, b, c)) continue;
                         const k = gk(Math.floor((S[a * 3] + S[b * 3] + S[c * 3]) / 3 / G), Math.floor((S[a * 3 + 1] + S[b * 3 + 1] + S[c * 3 + 1]) / 3 / G), Math.floor((S[a * 3 + 2] + S[b * 3 + 2] + S[c * 3 + 2]) / 3 / G));
                         let l = grid.get(k); if (!l) grid.set(k, l = []); l.push([a, b, c]); }
-                    const ar = (u, v, w) => Math.hypot((v[1] - u[1]) * (w[2] - u[2]) - (v[2] - u[2]) * (w[1] - u[1]), (v[2] - u[2]) * (w[0] - u[0]) - (v[0] - u[0]) * (w[2] - u[2]), (v[0] - u[0]) * (w[1] - u[1]) - (v[1] - u[1]) * (w[0] - u[0]));
-                    const Fm = swap.interpolation, offs = [0], vs = [], ws = [];
+                    const Fm = swap.interpolation, offs = new Uint32Array(m + 1), vs = [], ws = [], baryOut = new Float64Array(3);
                     for (let i = 0; i < m; i++) {
-                        const own = []; for (let j = Fm.offsets[i]; j < Fm.offsets[i + 1]; j++) own.push([Fm.vertices[j], Fm.weights[j]]);
                         const px = cP[i * 3], py = cP[i * 3 + 1], pz = cP[i * 3 + 2], t = smooth(top, low, py);
-                        let out = own;
+                        let best = null, bd = Infinity, bw0 = 0, bw1 = 0, bw2 = 0;
                         if (t > 0) {
-                            let best = null, bd = Infinity, bq = null;
                             const gx = Math.floor(px / G), gy = Math.floor(py / G), gz = Math.floor(pz / G);
-                            for (let rr = 1; rr <= 3 && !best; rr++) for (let a = -rr; a <= rr; a++) for (let b = -rr; b <= rr; b++) for (let c = -rr; c <= rr; c++) for (const tri of grid.get(gk(gx + a, gy + b, gz + c)) || []) {
-                                const A = tri.map(v => [S[v * 3], S[v * 3 + 1], S[v * 3 + 2]]), q = closestOnTri([px, py, pz], A[0], A[1], A[2]), d = (q[0] - px) ** 2 + (q[1] - py) ** 2 + (q[2] - pz) ** 2;
-                                if (d < bd) { bd = d; best = tri; bq = q; } }
-                            if (best) {
-                                const A = best.map(v => [S[v * 3], S[v * 3 + 1], S[v * 3 + 2]]), tot = ar(A[0], A[1], A[2]) || 1e-12;
-                                const w = [ar(bq, A[1], A[2]) / tot, ar(A[0], bq, A[2]) / tot, ar(A[0], A[1], bq) / tot], wsum = w[0] + w[1] + w[2] || 1;
-                                out = own.map(([v, x]) => [v, x * (1 - t)]); for (let j = 0; j < 3; j++) out.push([best[j], w[j] / wsum * t]);
+                            for (let rr = 1; rr <= 3 && !best; rr++) for (let a = -rr; a <= rr; a++) for (let b = -rr; b <= rr; b++) for (let c = -rr; c <= rr; c++) {
+                                const list = grid.get(gk(gx + a, gy + b, gz + c)); if (!list) continue;
+                                for (let li = 0; li < list.length; li++) {
+                                    const tri = list[li], a3 = tri[0] * 3, b3 = tri[1] * 3, c3 = tri[2] * 3;
+                                    const ax = S[a3], ay = S[a3 + 1], az = S[a3 + 2], bx = S[b3], by = S[b3 + 1], bz = S[b3 + 2], cx = S[c3], cy = S[c3 + 1], cz = S[c3 + 2];
+                                    closestTriBary(px, py, pz, ax, ay, az, bx, by, bz, cx, cy, cz, baryOut);
+                                    const qx = ax * baryOut[0] + bx * baryOut[1] + cx * baryOut[2] - px;
+                                    const qy = ay * baryOut[0] + by * baryOut[1] + cy * baryOut[2] - py;
+                                    const qz = az * baryOut[0] + bz * baryOut[1] + cz * baryOut[2] - pz;
+                                    const d = qx * qx + qy * qy + qz * qz;
+                                    if (d < bd) { bd = d; best = tri; bw0 = baryOut[0]; bw1 = baryOut[1]; bw2 = baryOut[2]; }
+                                }
                             }
                         }
-                        for (const [v, x] of out) { vs.push(v); ws.push(x); }
-                        offs.push(vs.length);
+                        if (best) {
+                            const it = 1 - t;
+                            for (let j = Fm.offsets[i], e = Fm.offsets[i + 1]; j < e; j++) { vs.push(Fm.vertices[j]); ws.push(Fm.weights[j] * it); }
+                            vs.push(best[0], best[1], best[2]); ws.push(bw0 * t, bw1 * t, bw2 * t);
+                        } else {
+                            for (let j = Fm.offsets[i], e = Fm.offsets[i + 1]; j < e; j++) { vs.push(Fm.vertices[j]); ws.push(Fm.weights[j]); }
+                        }
+                        offs[i + 1] = vs.length;
                     }
-                    swap.interpolation = { offsets: Uint32Array.from(offs), vertices: Int32Array.from(vs), weights: Float32Array.from(ws) };
+                    swap.interpolation = { offsets: offs, vertices: Int32Array.from(vs), weights: Float32Array.from(ws) };
                 }
                 // Each point's following evened with its neighbours' (eight passes, each half its own and half theirs, the
-                // eight strongest kept), where `band` says: under the jaw and down the neck, so the throat stretches evenly
-                // from the jaw that moves to the neck that stays; the lips themselves, each
-                // on its own side of the line where they meet (along the lower lip's inner edge neighbouring points 2 mm
-                // apart moved 4 and 8 mm, a sawtooth of folds as the face laughed); at the corners of the mouth near where
-                // the lips meet, and up and down the mouth's inside walls toward the corners, so they stretch smoothly as the mouth opens. (Each by its own four nearest points, the skin under
-                // the chin bunched in lumps, and points at the corners, some following the upper lip and some the lower,
-                // tore the corners into a sawtooth.)
-                {
-                    const m = cP.length / 3, I = Uint32Array.from(cI), nb = Array.from({ length: m }, () => new Set());
-                    for (let t = 0; t < I.length; t += 3) for (let j = 0; j < 3; j++) { nb[I[t + j]].add(I[t + (j + 1) % 3]); nb[I[t + j]].add(I[t + (j + 2) % 3]); }
-                    // (Copies of one point, split for the picture, as one.)
-                    const at = new Map(); for (let i = 0; i < m; i++) { const k = cP[i * 3].toFixed(5) + ',' + cP[i * 3 + 1].toFixed(5) + ',' + cP[i * 3 + 2].toFixed(5) + ',' + (cS[i] || 0); const o = at.get(k); if (o === undefined) at.set(k, i); else { for (const x of nb[i]) nb[o].add(x); nb[i] = nb[o]; } }   // (never the two lips' copies of the line where they meet as one: evened across it, the lips would close)
-                    const dataOfC = new Int32Array(m); for (const [k, at] of corner) dataOfC[at] = Math.floor(k / 65536);
-                    const band = new Float32Array(m); for (let i = 0; i < m; i++) { const q = (cP[i * 3 + 1] - origin[1]) / E; band[i] = smooth(-0.85, -1.0, q) * (1 - smooth(-1.2 + lift, -1.3 + lift, q));
-                        if (mouth) { const dx = cP[i * 3] - origin[0], u = Math.abs(dx) / mouth.half, dy = Math.abs(cP[i * 3 + 1] - (mouth.y0 + mouth.c * dx * dx)) / (0.08 * E); band[i] = Math.max(band[i], (1 - smooth(1.0, 1.25, u)) * (1 - smooth(1.5, 2.5, dy)) * 0.8, smooth(0.75, 0.95, u) * (1 - smooth(1.3, 1.6, u)) * (1 - smooth(0.5, 1, dy)), INSIDE[dataOfC[i]] > 0.5 ? smooth(0.55, 0.8, u) * (1 - smooth(1.5, 2.5, dy)) : 0); } }
-                    let maps = Array.from({ length: m }, (_, i) => { const o = new Map(); for (let j = swap.interpolation.offsets[i]; j < swap.interpolation.offsets[i + 1]; j++) o.set(swap.interpolation.vertices[j], (o.get(swap.interpolation.vertices[j]) || 0) + swap.interpolation.weights[j]); return o; });
-                    for (let pass = 0; pass < 8; pass++) {
-                        maps = maps.map((own, i) => {
-                            const a = band[i]; if (a <= 0 || !nb[i].size) return own;
-                            const o = new Map(); for (const [v, w] of own) o.set(v, w * (1 - 0.5 * a));
-                            const k = 0.5 * a / nb[i].size; for (const j of nb[i]) for (const [v, w] of maps[j]) o.set(v, (o.get(v) || 0) + w * k);
-                            const top = [...o].sort((p, q) => q[1] - p[1]).slice(0, 8), sum = top.reduce((x, e) => x + e[1], 0) || 1;
-                            return new Map(top.map(([v, w]) => [v, w / sum]));
-                        });
-                    }
-                    const offs = [0], vs = [], ws = []; for (const o of maps) { for (const [v, w] of o) { vs.push(v); ws.push(w); } offs.push(vs.length); }
-                    swap.interpolation = { offsets: Uint32Array.from(offs), vertices: Int32Array.from(vs), weights: Float32Array.from(ws) };
-                }
+                // eight strongest kept) via standalone TurboFan-compiled smoothFollowMap.
+                swap.interpolation = smoothFollowMap(swap.interpolation, cP, cI, cS, corner, origin, E, lift, mouth, INSIDE);
                 // Under a garment that hides the skin (a closed helmet, a mask), this head's skin there too: a triangle whose
                 // corners follow only hidden MakeHuman points is left out (the whole head was drawn inside a power
                 // helmet), and the painted eyes when all of theirs are.
+                const cornerData = new Int32Array((cP.length / 3) | 0);
+                for (const [k, at] of corner) cornerData[at] = Math.floor(k / 65536);
+                swap._unhiddenIndex = swap.index;
+                swap._cornerData = cornerData;
+                if (parts[1] && parts[1].stillEyes) parts[1]._unhiddenIndex = parts[1].index;
+                st._applyHidden = (swapPart, eyesPart, partsArr, hiddenSet) => applyHeadHidden(data, pos, origin, swapPart, eyesPart, partsArr, hiddenSet, followMap);
                 if (st.hidden && st.hidden.size) {
-                    const goneBy = Fm => { const g = new Uint8Array(Fm.offsets.length - 1); for (let i = 0; i < g.length; i++) { let all = Fm.offsets[i + 1] > Fm.offsets[i]; for (let j = Fm.offsets[i]; j < Fm.offsets[i + 1] && all; j++) if (!st.hidden.has(Fm.vertices[j])) all = false; g[i] = all ? 1 : 0; } return g; };
-                    const g = goneBy(swap.interpolation), J = swap.index, kept = [];
-                    // (Not an ear that can be seen: MakeHuman's are smaller and flatter, hidden under a hood that leaves
-                    // these in its opening, and left out they showed the hood's inside through holes. Seen: from some of
-                    // its points a line forward, outward or between escapes the garments worn; a closed helmet's ears,
-                    // sealed in, still go.)
-                    if (data.ears && data.ears.length) {
-                        const G = []; for (let k = 2; k < parts.length; k++) { const p = parts[k]; if (!p.positions || !p.index || p.headSwap || p.grownOnHead || p.kind === 'teeth' || p.kind === 'eye') continue; G.push(p); }
-                        const blocked = (o, d) => { for (const p of G) { const P = p.positions, I = p.index; for (let t = 0; t < I.length; t += 3) { const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3;
-                            const e1 = [P[b] - P[a], P[b + 1] - P[a + 1], P[b + 2] - P[a + 2]], e2 = [P[c] - P[a], P[c + 1] - P[a + 1], P[c + 2] - P[a + 2]], pv = [d[1] * e2[2] - d[2] * e2[1], d[2] * e2[0] - d[0] * e2[2], d[0] * e2[1] - d[1] * e2[0]], det = e1[0] * pv[0] + e1[1] * pv[1] + e1[2] * pv[2]; if (Math.abs(det) < 1e-12) continue;
-                            const tv = [o[0] - P[a], o[1] - P[a + 1], o[2] - P[a + 2]], u = (tv[0] * pv[0] + tv[1] * pv[1] + tv[2] * pv[2]) / det; if (u < 0 || u > 1) continue;
-                            const qv = [tv[1] * e1[2] - tv[2] * e1[1], tv[2] * e1[0] - tv[0] * e1[2], tv[0] * e1[1] - tv[1] * e1[0]], w = (d[0] * qv[0] + d[1] * qv[1] + d[2] * qv[2]) / det; if (w < 0 || u + w > 1) continue;
-                            if ((e2[0] * qv[0] + e2[1] * qv[1] + e2[2] * qv[2]) / det > 0.001) return true; } } return false; };
-                        const earSet = new Set(data.ears), seen = { 1: false, '-1': false };
-                        for (const sd of [1, -1]) { const pts = data.ears.filter(v => Math.sign(pos[v * 3] - origin[0]) === sd); for (let j = 0; j < pts.length && !seen[sd]; j += 6) { const v = pts[j], o = [pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]];
-                            for (const d of [[0, 0, 1], [sd, 0, 0], [sd * 0.7071, 0, 0.7071]]) if (!blocked(o, d)) { seen[sd] = true; break; } } }
-                        for (const [k, at] of corner) { const v = Math.floor(k / 65536); if (earSet.has(v) && seen[Math.sign(pos[v * 3] - origin[0])]) g[at] = 0; }
-                    }
-                    for (let t = 0; t < J.length; t += 3) if (!(g[J[t]] && g[J[t + 1]] && g[J[t + 2]])) kept.push(J[t], J[t + 1], J[t + 2]);
-                    if (kept.length < J.length) swap.index = Uint32Array.from(kept);
-                    const eyesPart = parts[1];
-                    if (eyesPart && eyesPart.stillEyes && eyesPart.positions && goneBy(followMap(eyesPart.positions)).every(x => x)) parts[1] = Object.assign({}, eyesPart, { index: new Uint32Array(0) });
+                    parts[1] = st._applyHidden(swap, parts[1], parts, st.hidden);
                 }
-                if (typeof process !== 'undefined' && process.env && process.env.RR_EYE_DEBUG) { const ids = new Int32Array(cP.length / 3); for (const [k, at] of corner) ids[at] = Math.floor(k / 65536); swap._dataIds = ids; swap._sides = cS; }
+                if (typeof process !== 'undefined' && process.env && process.env.RR_EYE_DEBUG) { swap._dataIds = cornerData; swap._sides = cS; }
             } else {
                 const pic = lipsOn(tone); textures[pic.name] = pic;
                 swap.uvs = UV; swap.texture = pic.name;
@@ -1874,7 +2825,7 @@
         // nearest point).
         const proud = (P, i, least) => { const h = nearestHead(P[i], P[i + 1], P[i + 2]); if (h < 0) return false;
             const nx = N[h * 3], ny = N[h * 3 + 1], nz = N[h * 3 + 2], d = (P[i] - pos[h * 3]) * nx + (P[i + 1] - pos[h * 3 + 1]) * ny + (P[i + 2] - pos[h * 3 + 2]) * nz;
-            if (d >= least) return false; P[i] += nx * (least - d); P[i + 1] += ny * (least - d); P[i + 2] += nz * (least - d); return true; };
+            if (d >= least || d < -0.032) return false; P[i] += nx * (least - d); P[i + 1] += ny * (least - d); P[i + 2] += nz * (least - d); return true; };
         // The ears' outer faces seen from the side: per 2 mm square (and its neighbours), how far out the ear reaches.
         const EC = 0.002, earKey = (sd, y, z) => (sd > 0 ? 1 : 2) * 1e10 + Math.floor(y / EC) * 100003 + Math.floor(z / EC);
         let earOut = null;
@@ -1922,18 +2873,51 @@
             if (earOut) for (let i = 0; i < P.length; i += 3) { const dx = P[i] - origin[0], o = earOut.get(earKey(Math.sign(dx), P[i + 1], P[i + 2])); if (o === undefined) continue;
                 const ax = Math.abs(dx); if (ax < o + 0.003 && ax > o - 0.025) { P[i] = origin[0] + Math.sign(dx) * (o + 0.003); moved++; } }
             // (The brows' and the facial hair's coarse cards span the skin between their points, which curves more on
-            // this head: 0.7 mm.)
-            const least = part.name === 'Brows' || part.name === 'Facial hair' || part.name === 'Facial hair soft' ? 0.0007 : 0;
-            if (least) for (let i = 0; i < P.length; i += 3) if (P[i + 1] > cutY && proud(P, i, least)) moved++;
+            // this head: 0.7 mm. Worn collars, scarves, capes and helmets above the neck cut clear the swapped head/neck
+            // by 2.2 mm so thick/extreme necks never poke through.)
+            const isFaceHair = part.name === 'Brows' || part.name === 'Facial hair' || part.name === 'Facial hair soft';
+            const skipClear = !!(part.rrLining || part.kind === 'teeth' || part.kind === 'eye' || part.mouth || part.name === 'Eyes' || part.name === 'Teeth' || part.name === 'Tongue' || part.name === 'Mouth');
+            const least = isFaceHair ? 0.0007 : !skipClear ? 0.0022 : 0;
+            if (least) {
+                const maxDx = 2.4 * E, ox0 = origin[0];
+                for (let i = 0; i < P.length; i += 3) if (P[i + 1] > cutY && Math.abs(P[i] - ox0) < maxDx && proud(P, i, least)) moved++;
+            }
             if (typeof process !== 'undefined' && process.env && process.env.RR_EYE_DEBUG && /Facial/.test(part.name)) {
                 const rng = A => { let lo = Infinity, hi = -Infinity, zl = Infinity, zh = -Infinity; for (let i = 0; i < A.length; i += 3) { lo = Math.min(lo, A[i + 1]); hi = Math.max(hi, A[i + 1]); zl = Math.min(zl, A[i + 2]); zh = Math.max(zh, A[i + 2]); } return 'y ' + ((lo - origin[1]) / E).toFixed(3) + '..' + ((hi - origin[1]) / E).toFixed(3) + ' z ' + ((zl - origin[2]) / E).toFixed(3) + '..' + ((zh - origin[2]) / E).toFixed(3); };
                 console.log(part.name, 'before', rng(part.positions), 'after', rng(P));
             }
             if (moved) parts[k] = Object.assign({}, part, { positions: P });
         }
+        st._carryPart = makeCarryPart(origin, E, cutY, carry, earOut, earKey, proud);
         if (TM) TM('carry parts');
         parts.splice(2, 0, swap);
         return true;
+    }
+
+    function makeCarryPart(origin, E, cutY, carry, earOut, earKey, proud) {
+        const cutLo = origin[1] - 1.2 * E, cutHi = origin[1] - 1.0 * E;
+        return part => {
+            if (!part || !part.positions || part.headSwap || part.grownOnHead) return part;
+            const P = Float32Array.from(part.positions); let moved = 0;
+            for (let i = 0; i < P.length; i += 3) {
+                const y = P[i + 1]; if (y < cutLo) continue;
+                const fade = smooth(cutLo, cutHi, y), q = carry(P[i], y, P[i + 2]); if (!q) continue;
+                P[i] += (q[0] - P[i]) * fade; P[i + 1] += (q[1] - y) * fade; P[i + 2] += (q[2] - P[i + 2]) * fade; moved++;
+            }
+            if (earOut) for (let i = 0; i < P.length; i += 3) {
+                const dx = P[i] - origin[0], o = earOut.get(earKey(Math.sign(dx), P[i + 1], P[i + 2]));
+                if (o === undefined) continue;
+                const ax = Math.abs(dx); if (ax < o + 0.003 && ax > o - 0.025) { P[i] = origin[0] + Math.sign(dx) * (o + 0.003); moved++; }
+            }
+            const isFaceHair = part.name === 'Brows' || part.name === 'Facial hair' || part.name === 'Facial hair soft';
+            const skipClear = !!(part.rrLining || part.kind === 'teeth' || part.kind === 'eye' || part.mouth || part.name === 'Eyes' || part.name === 'Teeth' || part.name === 'Tongue' || part.name === 'Mouth');
+            const least = isFaceHair ? 0.0007 : !skipClear ? 0.0022 : 0;
+            if (least) {
+                const maxDx = 2.4 * E, ox0 = origin[0];
+                for (let i = 0; i < P.length; i += 3) if (P[i + 1] > cutY && Math.abs(P[i] - ox0) < maxDx && proud(P, i, least)) moved++;
+            }
+            return moved ? Object.assign({}, part, { positions: P }) : part;
+        };
     }
 
     /** Both halves at once (no lashes from the head's own lids). */

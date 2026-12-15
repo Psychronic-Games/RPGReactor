@@ -506,33 +506,50 @@
 
     /** Edges used by one triangle only: the piece's open border, as [a, b] in winding order. */
     function borderEdges(index) {
-        const count = new Map();
-        for (let t = 0; t < index.length; t += 3) for (let k = 0; k < 3; k++) {
-            const a = index[t + k], b = index[t + (k + 1) % 3];
-            const key = a < b ? a + ',' + b : b + ',' + a;
-            const e = count.get(key);
-            if (e) e.n++; else count.set(key, { n: 1, a, b });
-        }
-        return [...count.values()].filter(e => e.n === 1).map(e => [e.a, e.b]);
-    }
-
-    /** Relaxes a per-pack-vertex scalar over the given surface's faces. */
-    function relaxScalar(surface, value, passes, count) {
-        const sets = new Map();
-        for (let t = 0; t < surface.index.length; t += 3) {
-            const v = [surface.source[surface.index[t]], surface.source[surface.index[t + 1]], surface.source[surface.index[t + 2]]];
+        const count = new Map(), aArr = [], bArr = [], nArr = [];
+        for (let t = 0, len = index.length; t < len; t += 3) {
+            const v0 = index[t], v1 = index[t + 1], v2 = index[t + 2];
             for (let k = 0; k < 3; k++) {
-                if (!sets.has(v[k])) sets.set(v[k], new Set());
-                sets.get(v[k]).add(v[(k + 1) % 3]).add(v[(k + 2) % 3]);
+                const a = k === 0 ? v0 : k === 1 ? v1 : v2;
+                const b = k === 0 ? v1 : k === 1 ? v2 : v0;
+                const key = a < b ? a * 1048576 + b : b * 1048576 + a;
+                const slot = count.get(key);
+                if (slot !== undefined) { nArr[slot]++; }
+                else { count.set(key, aArr.length); aArr.push(a); bArr.push(b); nArr.push(1); }
             }
         }
-        const list = [...sets.entries()].map(([v, s]) => [v, [...s]]);
+        const out = [];
+        for (let i = 0; i < aArr.length; i++) if (nArr[i] === 1) out.push([aArr[i], bArr[i]]);
+        return out;
+    }
+
+    /** Relaxes a per-pack-vertex scalar over the given surface's faces (adjacency cached per helper surface). */
+    function relaxScalar(surface, value, passes, count) {
+        let adj = surface._relaxAdj;
+        if (!adj) {
+            const sets = new Map(), I = surface.index, src = surface.source;
+            for (let t = 0; t < I.length; t += 3) {
+                const v0 = src[I[t]], v1 = src[I[t + 1]], v2 = src[I[t + 2]];
+                let s0 = sets.get(v0); if (!s0) sets.set(v0, s0 = new Set()); s0.add(v1); s0.add(v2);
+                let s1 = sets.get(v1); if (!s1) sets.set(v1, s1 = new Set()); s1.add(v0); s1.add(v2);
+                let s2 = sets.get(v2); if (!s2) sets.set(v2, s2 = new Set()); s2.add(v0); s2.add(v1);
+            }
+            const nv = sets.size, verts = new Int32Array(nv), off = new Int32Array(nv + 1);
+            let total = 0, idx = 0;
+            for (const [v, s] of sets) { verts[idx] = v; total += s.size; off[++idx] = total; }
+            const flat = new Int32Array(total);
+            let p = 0;
+            for (const s of sets.values()) for (const u of s) flat[p++] = u;
+            adj = surface._relaxAdj = { verts, off, flat, nv };
+        }
+        const { verts, off, flat, nv } = adj;
         let a = value, b = Float32Array.from(value);
         for (let p = 0; p < passes; p++) {
-            for (const [v, near] of list) {
+            for (let i = 0; i < nv; i++) {
+                const v = verts[i], s0 = off[i], s1 = off[i + 1];
                 let sum = 0;
-                for (const u of near) sum += a[u];
-                b[v] = 0.5 * a[v] + 0.5 * sum / near.length;
+                for (let q = s0; q < s1; q++) sum += a[flat[q]];
+                b[v] = 0.5 * a[v] + 0.5 * sum / (s1 - s0);
             }
             const x = a; a = b; b = x;
         }
@@ -567,22 +584,25 @@
         // Cloth that is draped (RRCharacterDrape) is refined wherever it is free to fold and seen; its folds are its own.
         const drapeProfile = Drape ? Drape.profile(spec) : null;
         piece.drapeProfile = drapeProfile;
-        // Over the nipples the cloth is fine enough to show a point: elsewhere its faces are wider than one.
-        if (spec.showsPoint && !spec.hard && spec.surface !== 'skirt' && Body?.anatomyFields) {
-            const tips = Body.anatomyFields(pack).nipples.map(nip => [an.rest[nip.v * 3], an.rest[nip.v * 3 + 1], an.rest[nip.v * 3 + 2]]);
-            // (Finer than this and the drape buckles the cloth under the bust into creases.)
-            refine(piece, an, (vert, p) => (tips.some(t => Math.hypot(p[0] - t[0], p[1] - t[1], p[2] - t[2]) < 0.036) ? 1 : 0), () => 0.009, 3);
-        }
-        if (drapeProfile) {
-            const limit = Drape.edgeLimit(drapeProfile);
-            refine(piece, an, vert => Drape.zone(drapeProfile, fieldOf(vert)) * hiddenScale(vert), () => limit, drapeProfile.passes);
-        } else if (spec.folds) {
-            const unitOf = f => an.unit[f.fam] || 0.13;
-            refine(piece, an, (vert) => {
-                const f = fieldOf(vert), proxy = Math.max(0, weightsOf(vert).reduce((s, [v, w]) => s + smooth[v] * w, 0)) * unitOf(f);
-                return foldAt(f, proxy, spec.folds)[0] * hiddenScale(vert);
-            // A bulky suit's broader folds (`cap`) are carried by coarser faces.
-            }, () => (spec.surface === 'skirt' ? 0.04 : 0.021 * Math.sqrt(spec.folds.cap ?? 1) * (1 + Math.max(0, (spec.folds.weight ?? 0.0012) - 0.0012) / 0.0023 * 0.5)), spec.folds.passes ?? (spec.surface === 'skirt' || (spec.folds.cap ?? 1) > 1 ? 1 : 2));
+        // Stage 1 quick outfit preview skips subdivision refinement (separate cutKey 'quick'), cutting vertex/tri counts ~3x.
+        if (!spec.noRefine) {
+            // Over the nipples the cloth is fine enough to show a point: elsewhere its faces are wider than one.
+            if (spec.showsPoint && !spec.hard && spec.surface !== 'skirt' && Body?.anatomyFields) {
+                const tips = Body.anatomyFields(pack).nipples.map(nip => [an.rest[nip.v * 3], an.rest[nip.v * 3 + 1], an.rest[nip.v * 3 + 2]]);
+                // (Finer than this and the drape buckles the cloth under the bust into creases.)
+                refine(piece, an, (vert, p) => (tips.some(t => Math.hypot(p[0] - t[0], p[1] - t[1], p[2] - t[2]) < 0.036) ? 1 : 0), () => 0.009, 3);
+            }
+            if (drapeProfile) {
+                const limit = Drape.edgeLimit(drapeProfile);
+                refine(piece, an, vert => Drape.zone(drapeProfile, fieldOf(vert)) * hiddenScale(vert), () => limit, drapeProfile.passes);
+            } else if (spec.folds) {
+                const unitOf = f => an.unit[f.fam] || 0.13;
+                refine(piece, an, (vert) => {
+                    const f = fieldOf(vert), proxy = Math.max(0, weightsOf(vert).reduce((s, [v, w]) => s + smooth[v] * w, 0)) * unitOf(f);
+                    return foldAt(f, proxy, spec.folds)[0] * hiddenScale(vert);
+                // A bulky suit's broader folds (`cap`) are carried by coarser faces.
+                }, () => (spec.surface === 'skirt' ? 0.044 : 0.026 * Math.sqrt(spec.folds.cap ?? 1) * (1 + Math.max(0, (spec.folds.weight ?? 0.0012) - 0.0012) / 0.0023 * 0.5)), spec.folds.passes ?? (spec.surface === 'skirt' || (spec.folds.cap ?? 1) > 1 ? 1 : 2));
+            }
         }
         piece.neighbors = pieceNeighbors(piece.verts.length, piece.index);
         piece.border = borderEdges(piece.index);
@@ -592,26 +612,58 @@
         // as an even band, never the coarse steps of the cut value between vertices.
         {
             const R = an.rest, n = piece.verts.length;
-            const at = i => { const out = [0, 0, 0]; for (const [v, w] of weightsOf(piece.verts[i])) for (let k = 0; k < 3; k++) out[k] += R[v * 3 + k] * w; return out; };
-            const pts = piece.verts.map((_, i) => at(i));
-            const edgeIds = [...new Set(piece.border.flat())];
-            // Measured from the edge as it is laid (eased along itself), so the band runs even with the hem.
             const flat = new Float32Array(n * 3);
-            pts.forEach((p, i) => flat.set(p, i * 3));
-            smoothBorder(piece, flat, new Float32Array(n * 3), 8);
-            pts.forEach((p, i) => { if (piece.onBorder[i]) { p[0] = flat[i * 3]; p[1] = flat[i * 3 + 1]; p[2] = flat[i * 3 + 2]; } });
-            piece.edgeDist = new Float32Array(n);
             for (let i = 0; i < n; i++) {
-                let best = Infinity;
-                const p = pts[i];
-                for (const e of piece.border) {
-                    const A = pts[e[0]], B = pts[e[1]];
-                    const ab = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], l2 = ab[0] ** 2 + ab[1] ** 2 + ab[2] ** 2 || 1e-12;
-                    const t = Math.max(0, Math.min(1, ((p[0] - A[0]) * ab[0] + (p[1] - A[1]) * ab[1] + (p[2] - A[2]) * ab[2]) / l2));
-                    const d = (p[0] - A[0] - ab[0] * t) ** 2 + (p[1] - A[1] - ab[1] * t) ** 2 + (p[2] - A[2] - ab[2] * t) ** 2;
-                    if (d < best) best = d;
+                const vert = piece.verts[i], o = i * 3;
+                if (vert.w) {
+                    let x = 0, y = 0, z = 0;
+                    for (let k = 0; k < vert.w.length; k++) { const vw = vert.w[k], v3 = vw[0] * 3, w = vw[1]; x += R[v3] * w; y += R[v3 + 1] * w; z += R[v3 + 2] * w; }
+                    flat[o] = x; flat[o + 1] = y; flat[o + 2] = z;
+                } else {
+                    const a3 = vert.a * 3, b3 = vert.b * 3, t = vert.t, mt = 1 - t;
+                    flat[o] = R[a3] * mt + R[b3] * t; flat[o + 1] = R[a3 + 1] * mt + R[b3 + 1] * t; flat[o + 2] = R[a3 + 2] * mt + R[b3 + 2] * t;
                 }
-                piece.edgeDist[i] = edgeIds.length ? Math.sqrt(best) : 1;
+            }
+            // Measured from the edge as it is laid (eased along itself), so the band runs even with the hem.
+            const smoothed = Float32Array.from(flat);
+            smoothBorder(piece, smoothed, new Float32Array(n * 3), 8);
+            const nb = piece.border.length;
+            piece.edgeDist = new Float32Array(n);
+            if (!nb) {
+                piece.edgeDist.fill(1);
+            } else {
+                // Pre-pack border segments with midpoint & half-length for fast bounding-sphere rejection.
+                const seg = new Float32Array(nb * 10);
+                for (let e = 0; e < nb; e++) {
+                    const a3 = piece.border[e][0] * 3, b3 = piece.border[e][1] * 3, s10 = e * 10;
+                    const ax = smoothed[a3], ay = smoothed[a3 + 1], az = smoothed[a3 + 2];
+                    const bx = smoothed[b3], by = smoothed[b3 + 1], bz = smoothed[b3 + 2];
+                    const abx = bx - ax, aby = by - ay, abz = bz - az;
+                    const l2 = abx * abx + aby * aby + abz * abz || 1e-12;
+                    seg[s10] = ax; seg[s10 + 1] = ay; seg[s10 + 2] = az;
+                    seg[s10 + 3] = abx; seg[s10 + 4] = aby; seg[s10 + 5] = abz;
+                    seg[s10 + 6] = 1 / l2;
+                    seg[s10 + 7] = (ax + bx) * 0.5; seg[s10 + 8] = (ay + by) * 0.5; seg[s10 + 9] = (az + bz) * 0.5;
+                }
+                const nb10 = nb * 10;
+                for (let i = 0; i < n; i++) {
+                    if (piece.onBorder[i]) { piece.edgeDist[i] = 0; continue; }
+                    const o = i * 3, px = flat[o], py = flat[o + 1], pz = flat[o + 2];
+                    let best = Infinity;
+                    for (let s = 0; s < nb10; s += 10) {
+                        const mx = px - seg[s + 7], my = py - seg[s + 8], mz = pz - seg[s + 9];
+                        const md = mx * mx + my * my + mz * mz;
+                        if (md > best * 1.6 + 0.0025) continue;
+                        const ax = seg[s], ay = seg[s + 1], az = seg[s + 2];
+                        const abx = seg[s + 3], aby = seg[s + 4], abz = seg[s + 5];
+                        let t = ((px - ax) * abx + (py - ay) * aby + (pz - az) * abz) * seg[s + 6];
+                        if (t < 0) t = 0; else if (t > 1) t = 1;
+                        const dx = px - ax - abx * t, dy = py - ay - aby * t, dz = pz - az - abz * t;
+                        const d = dx * dx + dy * dy + dz * dz;
+                        if (d < best) best = d;
+                    }
+                    piece.edgeDist[i] = Math.sqrt(best);
+                }
             }
         }
         // Fields at each piece vertex, for patterns: spine/limb position and angle, blended like the vertex.
@@ -1034,7 +1086,7 @@
      * { rows: Map(border vertex → [points]), turn: the first row under the edge }.
      */
     function hemRows(built, piece, spec, pos, base) {
-        const { thickness: T, facing: F } = hemThickness(built, spec), R = Math.max(2,Math.min(4,spec.hem?.segments??3));
+        const { thickness: T, facing: F } = hemThickness(built, spec), R = Math.max(2,Math.min(4,spec.hem?.segments??2));
         const N = triangleNormals(pos, piece.index);
         const outward = () => 1;
         const next = new Map(), prev = new Map();
@@ -1568,7 +1620,7 @@
      * sole, welt, heel (0 flat .. 1 a raised waist), spring, lames (rows to a
      * painted plate), sandal (straps on a footbed), lining }. Armor's plates are painted along the rows.
      */
-    const SHOE_COLS = 64, SHOE_DOME = 10, SHOE_WALL = 2;
+    const SHOE_COLS = 44, SHOE_DOME = 8, SHOE_WALL = 2;
 
     /** The foot's own frame: the ankle joint, forward along the floor toward the toe tip, outward. */
     function footFrame(built, side) {
@@ -1624,15 +1676,28 @@
         const x=circBlur(arc.map(p=>p[0]),64),y=circBlur(arc.map(p=>p[1]),64);
         const curve=arc.map((_,i)=>[x[i],y[i]]);
         const allowances=new Float64Array(n).fill(.00035);
-        for(const p of required){
-            let inside=false,distance=Infinity,nearest=0;
+        const cxArr=new Float64Array(n),cyArr=new Float64Array(n),sdxArr=new Float64Array(n),sdyArr=new Float64Array(n),sinvArr=new Float64Array(n),sinvYArr=new Float64Array(n);
+        for(let i=0;i<n;i++){
+            const a=curve[i],b=curve[(i+1)%n],dx=b[0]-a[0],dy=b[1]-a[1];
+            cxArr[i]=a[0];cyArr[i]=a[1];sdxArr[i]=dx;sdyArr[i]=dy;
+            sinvArr[i]=1/(dx*dx+dy*dy||1);sinvYArr[i]=dy?dx/dy:0;
+        }
+        const gauss=new Float64Array(17);
+        for(let q=-8;q<=8;q++)gauss[q+8]=Math.exp(-q*q/32);
+        for(let ri=0;ri<required.length;ri++){
+            const p=required[ri],px=p[0],py=p[1];
+            let inside=false,distSq=Infinity,nearest=0;
             for(let i=0;i<n;i++){
-                const a=curve[i],b=curve[(i+1)%n],dx=b[0]-a[0],dy=b[1]-a[1];
-                if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])inside=!inside;
-                const t=Math.max(0,Math.min(1,((p[0]-a[0])*dx+(p[1]-a[1])*dy)/(dx*dx+dy*dy||1)));
-                const d=Math.hypot(p[0]-a[0]-dx*t,p[1]-a[1]-dy*t);if(d<distance){distance=d;nearest=i;}
+                const ax=cxArr[i],ay=cyArr[i],dx=sdxArr[i],dy=sdyArr[i],by=ay+dy;
+                if((ay>py)!==(by>py)&&px<sinvYArr[i]*(py-ay)+ax)inside=!inside;
+                let t=((px-ax)*dx+(py-ay)*dy)*sinvArr[i];
+                if(t<0)t=0;else if(t>1)t=1;
+                const ex=px-ax-dx*t,ey=py-ay-dy*t,d2=ex*ex+ey*ey;
+                if(d2<distSq){distSq=d2;nearest=i;}
             }
-            const need=Math.max(.00035,(p[2]||0)+(inside?-distance:distance)+.00035);for(let q=-8;q<=8;q++){const k=(nearest+q+n)%n;allowances[k]=Math.max(allowances[k],need*Math.exp(-q*q/32));}
+            const distance=Math.sqrt(distSq);
+            const need=Math.max(.00035,(p[2]||0)+(inside?-distance:distance)+.00035);
+            for(let q=-8;q<=8;q++){const k=(nearest+q+n)%n,v=need*gauss[q+8];if(v>allowances[k])allowances[k]=v;}
         }
         const widened=Array.from(allowances,(a,i)=>Math.max(a,allowances[(i+1)%n],allowances[(i+n-1)%n])),soft=circBlur(widened,3);
         const outer=curve.map((p,i)=>{const allowance=Math.max(widened[i],soft[i]);
@@ -1778,24 +1843,41 @@
         const ease = style.ease ?? 0.008;
         const ringAt = (s, dirs) => {
             const c = legAxis(F, s), y = c[1], half = shaft ? 0.03 : 0.016;
-            const r = new Float64Array(dirs.length), rg = new Float64Array(dirs.length);
-            const win = Math.PI * 2 / dirs.length * 1.6;
-            const [cf, cl] = toPlan(F, c[0], c[2]);
+            const n = dirs.length, r = new Float64Array(n), rg = new Float64Array(n);
+            const win = Math.PI * 2 / n * 1.6, cosWin = Math.cos(win);
+            const cosDir = new Float64Array(n), sinDir = new Float64Array(n);
+            const BINS = 64, invBin = BINS / (Math.PI * 2), binHalf = Math.PI / BINS;
+            const buckets = Array.from({ length: BINS }, () => []);
+            for (let k = 0; k < n; k++) {
+                const a = dirs[k];
+                cosDir[k] = Math.cos(a); sinDir[k] = Math.sin(a);
+                let na = a % (Math.PI * 2); if (na < 0) na += Math.PI * 2;
+                const center = Math.floor(na * invBin) % BINS;
+                const span = Math.ceil((win + binHalf) * invBin);
+                for (let db = -span; db <= span; db++) buckets[(center + db + BINS * 4) % BINS].push(k);
+            }
+            const ax0 = F.ankle[0], az0 = F.ankle[2], fx = F.fwd[0], fz = F.fwd[1], lx = F.lat[0], lz = F.lat[1];
+            const cf = (c[0] - ax0) * fx + (c[2] - az0) * fz, cl = (c[0] - ax0) * lx + (c[2] - az0) * lz;
             const scan = (list, ownTo) => {
-                for (let i = 0; i < list.length; i += 3) {
-                    if (Math.abs(list[i + 1] - y) > half) continue;
-                    const [f, l] = toPlan(F, list[i], list[i + 2]);
-                    const df = f - cf, dl = l - cl, d = Math.hypot(df, dl), ang = Math.atan2(dl, df);
-                    const into = i < ownTo ? r : rg;
-                    for (let k = 0; k < dirs.length; k++) {
-                        let da = Math.abs(ang - dirs[k]); if (da > Math.PI) da = Math.PI * 2 - da;
-                        if (da < win) into[k] = Math.max(into[k], d * Math.cos(da));
+                for (let i = 0, len = list.length; i < len; i += 3) {
+                    const dy = list[i + 1] - y;
+                    if (dy > half || dy < -half) continue;
+                    const dx = list[i] - ax0, dz = list[i + 2] - az0;
+                    const df = dx * fx + dz * fz - cf, dl = dx * lx + dz * lz - cl;
+                    const d = Math.hypot(df, dl);
+                    if (d <= 0) continue;
+                    let ang = Math.atan2(dl, df); if (ang < 0) ang += Math.PI * 2;
+                    const b = buckets[(ang * invBin) | 0];
+                    const thresh = d * cosWin, into = i < ownTo ? r : rg;
+                    for (let bi = 0, bl = b.length; bi < bl; bi++) {
+                        const k = b[bi], proj = df * cosDir[k] + dl * sinDir[k];
+                        if (proj > thresh && proj > into[k]) into[k] = proj;
                     }
                 }
             };
             scan(pts, own);
             if (legFaces) scan(legFaces, Infinity);
-            const n = dirs.length, smg = circBlur(rg, 4);
+            const smg = circBlur(rg, 4);
             // The skin's reach round the leg, eased into one smooth line: widened a column each way, then
             // softened. Taken as the larger of each reading and its blur, every sparse skin point stood as its
             // own tooth up the counter and the shaft, and the heel came out rumpled.
@@ -2007,19 +2089,46 @@
 
     /** Vertices at the same place share one normal (the mean of theirs). */
     function weldNormals(P, N) {
-        const groups = new Map();
-        for (let i = 0; i < P.length / 3; i++) {
-            const k = Math.round(P[i * 3] * 1e5) + ',' + Math.round(P[i * 3 + 1] * 1e5) + ',' + Math.round(P[i * 3 + 2] * 1e5);
-            const g = groups.get(k);
-            if (g) g.push(i); else groups.set(k, [i]);
+        const n = (P.length / 3) | 0;
+        const buckets = new Map();
+        const ix = new Int32Array(n), iy = new Int32Array(n), iz = new Int32Array(n);
+        for (let i = 0; i < n; i++) {
+            const i3 = i * 3;
+            const a = Math.round(P[i3] * 1e5) | 0, b = Math.round(P[i3 + 1] * 1e5) | 0, c = Math.round(P[i3 + 2] * 1e5) | 0;
+            ix[i] = a; iy[i] = b; iz[i] = c;
+            const h = (Math.imul(a, 73856093) ^ Math.imul(b, 19349663) ^ Math.imul(c, 83492791)) | 0;
+            let g = buckets.get(h);
+            if (g) g.push(i); else buckets.set(h, [i]);
         }
-        for (const g of groups.values()) {
-            if (g.length < 2) continue;
-            let x = 0, y = 0, z = 0;
-            for (const i of g) { x += N[i * 3]; y += N[i * 3 + 1]; z += N[i * 3 + 2]; }
-            const l = Math.hypot(x, y, z);
-            if (l < 1e-6) continue;
-            for (const i of g) { N[i * 3] = x / l; N[i * 3 + 1] = y / l; N[i * 3 + 2] = z / l; }
+        for (const g of buckets.values()) {
+            const gl = g.length;
+            if (gl < 2) continue;
+            // Fast path: all vertices in this hash bucket share the exact same quantized position (99.99% of cases).
+            const g0 = g[0], a0 = ix[g0], b0 = iy[g0], c0 = iz[g0];
+            let uniform = true;
+            for (let k = 1; k < gl; k++) { const i = g[k]; if (ix[i] !== a0 || iy[i] !== b0 || iz[i] !== c0) { uniform = false; break; } }
+            if (uniform) {
+                let x = 0, y = 0, z = 0;
+                for (let k = 0; k < gl; k++) { const i3 = g[k] * 3; x += N[i3]; y += N[i3 + 1]; z += N[i3 + 2]; }
+                const l = Math.hypot(x, y, z);
+                if (l < 1e-6) continue;
+                const inv = 1 / l; x *= inv; y *= inv; z *= inv;
+                for (let k = 0; k < gl; k++) { const i3 = g[k] * 3; N[i3] = x; N[i3 + 1] = y; N[i3 + 2] = z; }
+            } else {
+                for (let k = 0; k < gl; k++) {
+                    const i = g[k], a = ix[i], b = iy[i], c = iz[i];
+                    let x = 0, y = 0, z = 0, cnt = 0;
+                    for (let j = 0; j < gl; j++) {
+                        const u = g[j];
+                        if (ix[u] === a && iy[u] === b && iz[u] === c) { const u3 = u * 3; x += N[u3]; y += N[u3 + 1]; z += N[u3 + 2]; cnt++; }
+                    }
+                    if (cnt < 2) continue;
+                    const l = Math.hypot(x, y, z);
+                    if (l < 1e-6) continue;
+                    const inv = 1 / l;
+                    N[i * 3] = x * inv; N[i * 3 + 1] = y * inv; N[i * 3 + 2] = z * inv;
+                }
+            }
         }
     }
 
@@ -2315,18 +2424,26 @@
         let moved = false;
         let nearestBoot = null;
         if (reskin) {
-            const B = reskin.boot.P, cell = 0.02, map = new Map(), key = (x, y, z) => x + ',' + y + ',' + z;
-            for (let v = 0; v < B.length / 3; v++) {
-                const k = key(Math.floor(B[v * 3] / cell), Math.floor(B[v * 3 + 1] / cell), Math.floor(B[v * 3 + 2] / cell));
+            const B = reskin.boot.P, cell = 0.02, invCell = 1 / cell, map = new Map();
+            const key = (x, y, z) => ((x + 1024) * 2048 + (y + 1024)) * 2048 + (z + 1024);
+            for (let v = 0, nb = B.length / 3; v < nb; v++) {
+                const k = key(Math.floor(B[v * 3] * invCell), Math.floor(B[v * 3 + 1] * invCell), Math.floor(B[v * 3 + 2] * invCell));
                 let list = map.get(k); if (!list) map.set(k, list = []); list.push(v);
             }
             // The boot's skin round a point: its points within 3 cm, the nearer the more (one nearest point's
             // weights changed in steps across the ankle's bend, and the cloth crossed the boot between them).
             nearestBoot = (x, y, z) => {
-                const cx = Math.floor(x / cell), cy = Math.floor(y / cell), cz = Math.floor(z / cell), found = [];
-                for (let r = 2; r <= 3 && !found.length; r++) for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) for (let c = -r; c <= r; c++) {
-                    const list = map.get(key(cx + a, cy + b, cz + c)); if (!list) continue;
-                    for (const v of list) { const d = Math.sqrt((B[v * 3] - x) ** 2 + (B[v * 3 + 1] - y) ** 2 + (B[v * 3 + 2] - z) ** 2); if (d < 0.03 * r / 2) found.push([v, 1 / (d + 0.004) ** 2]); }
+                const cx = Math.floor(x * invCell), cy = Math.floor(y * invCell), cz = Math.floor(z * invCell), found = [];
+                for (let r = 2; r <= 3 && !found.length; r++) {
+                    const lim = 0.03 * r * 0.5, lim2 = lim * lim;
+                    for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) for (let c = -r; c <= r; c++) {
+                        const list = map.get(key(cx + a, cy + b, cz + c)); if (!list) continue;
+                        for (let li = 0; li < list.length; li++) {
+                            const v = list[li], o = v * 3;
+                            const dx = B[o] - x, dy = B[o + 1] - y, dz = B[o + 2] - z, d2 = dx * dx + dy * dy + dz * dz;
+                            if (d2 < lim2) { const dd = Math.sqrt(d2) + 0.004; found.push([v, 1 / (dd * dd)]); }
+                        }
+                    }
                 }
                 return found;
             };
@@ -2388,36 +2505,68 @@
     /** Skin weights for points near the given skin (the lower legs by default): the skin round each point, weighted by nearness. */
     function skinPicker(pack, built, only) {
         const P = built.shaped, ids = only || [...legSkin(pack, 0), ...legSkin(pack, 1)];
-        const cell = 0.025, map = new Map(), key = (x, y, z) => x + ',' + y + ',' + z;
-        for (const v of ids) {
-            const k = key(Math.floor(P[v * 3] / cell), Math.floor(P[v * 3 + 1] / cell), Math.floor(P[v * 3 + 2] / cell));
+        const SJ = pack.skinJoints, SW = pack.skinWeights;
+        const cell = 0.025, invCell = 1 / cell, map = new Map();
+        const key = (x, y, z) => ((x + 1024) * 2048 + (y + 1024)) * 2048 + (z + 1024);
+        for (let idx = 0; idx < ids.length; idx++) {
+            const v = ids[idx], v3 = v * 3;
+            const k = key(Math.floor(P[v3] * invCell), Math.floor(P[v3 + 1] * invCell), Math.floor(P[v3 + 2] * invCell));
             let list = map.get(k); if (!list) map.set(k, list = []); list.push(v);
         }
+        // Scratch accumulator for bone weights (bone counts <= 256).
+        const boneW = new Float64Array(256), touched = new Int32Array(256);
         return (x, y, z) => {
-            const cx = Math.floor(x / cell), cy = Math.floor(Math.max(y, 0.002) / cell), cz = Math.floor(z / cell);
-            const sum = new Map();
-            let best = -1, bd = Infinity;
+            const yc = y > 0.002 ? y : 0.002;
+            const cx = Math.floor(x * invCell), cy = Math.floor(yc * invCell), cz = Math.floor(z * invCell);
+            let nTouched = 0, best = -1, bd = Infinity;
             for (let r = 1; r <= 4 && (best < 0 || r <= 1); r++) {
                 for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) for (let k = -r; k <= r; k++) {
-                    for (const v of map.get(key(cx + i, cy + j, cz + k)) || []) {
-                        const d = (P[v * 3] - x) ** 2 + (Math.max(y, 0.002) - P[v * 3 + 1]) ** 2 + (P[v * 3 + 2] - z) ** 2;
+                    if (r > 1 && Math.abs(i) < r && Math.abs(j) < r && Math.abs(k) < r) continue;
+                    const list = map.get(key(cx + i, cy + j, cz + k));
+                    if (!list) continue;
+                    for (let li = 0, ll = list.length; li < ll; li++) {
+                        const v = list[li], v3 = v * 3;
+                        const dx = P[v3] - x, dy = yc - P[v3 + 1], dz = P[v3 + 2] - z;
+                        const d = dx * dx + dy * dy + dz * dz;
                         if (d < bd) { bd = d; best = v; }
-                        if (d > 0.03 * 0.03) continue;
-                        const w = 1 / (d + 1e-4);
+                        if (d > 0.0009) continue;
+                        const w = 1 / (d + 1e-4), v4 = v * 4;
                         for (let q = 0; q < 4; q++) {
-                            const jt = pack.skinJoints[v * 4 + q], wt = pack.skinWeights[v * 4 + q] * w;
-                            if (wt > 0) sum.set(jt, (sum.get(jt) || 0) + wt);
+                            const wt = SW[v4 + q] * w;
+                            if (wt > 0) {
+                                const jt = SJ[v4 + q];
+                                if (boneW[jt] === 0) touched[nTouched++] = jt;
+                                boneW[jt] += wt;
+                            }
                         }
                     }
                 }
             }
-            if (!sum.size && best >= 0) for (let q = 0; q < 4; q++) if (pack.skinWeights[best * 4 + q] > 0) sum.set(pack.skinJoints[best * 4 + q], pack.skinWeights[best * 4 + q]);
-            const top = [...sum.entries()].sort((p, q) => q[1] - p[1]).slice(0, 4);
-            const total = top.reduce((s, e) => s + e[1], 0) || 1;
-            const joints = [0, 0, 0, 0], weights = [0, 0, 0, 0];
-            top.forEach(([j, w], k) => { joints[k] = j; weights[k] = w / total; });
-            if (!top.length) weights[0] = 1;
-            return { joints, weights, v: Math.max(0, best) };
+            if (!nTouched && best >= 0) {
+                const b4 = best * 4;
+                for (let q = 0; q < 4; q++) {
+                    const wt = SW[b4 + q];
+                    if (wt > 0) {
+                        const jt = SJ[b4 + q];
+                        if (boneW[jt] === 0) touched[nTouched++] = jt;
+                        boneW[jt] += wt;
+                    }
+                }
+            }
+            // Pick top 4 bone weights without allocating Maps or sorting arrays.
+            let j0 = 0, j1 = 0, j2 = 0, j3 = 0, w0 = 0, w1 = 0, w2 = 0, w3 = 0;
+            for (let t = 0; t < nTouched; t++) {
+                const jt = touched[t], wt = boneW[jt];
+                boneW[jt] = 0;
+                if (wt > w0) { j3 = j2; w3 = w2; j2 = j1; w2 = w1; j1 = j0; w1 = w0; j0 = jt; w0 = wt; }
+                else if (wt > w1) { j3 = j2; w3 = w2; j2 = j1; w2 = w1; j1 = jt; w1 = wt; }
+                else if (wt > w2) { j3 = j2; w3 = w2; j2 = jt; w2 = wt; }
+                else if (wt > w3) { j3 = jt; w3 = wt; }
+            }
+            const total = (w0 + w1 + w2 + w3) || 1;
+            if (!nTouched) return { joints: [0, 0, 0, 0], weights: [1, 0, 0, 0], v: Math.max(0, best) };
+            const inv = 1 / total;
+            return { joints: [j0, j1, j2, j3], weights: [w0 * inv, w1 * inv, w2 * inv, w3 * inv], v: Math.max(0, best) };
         };
     }
 
@@ -2435,7 +2584,7 @@
      * from the eyes' height) }, visor (the window holds a visor), open (the
      * window is left open, a face opening) }.
      */
-    const HELM_COLS = 44, HELM_RINGS = 20, HELM_CAP = 6, HOOD_COWL = 2;
+    const HELM_COLS = 36, HELM_RINGS = 16, HELM_CAP = 5, HOOD_COWL = 2;
 
     function headSkin(pack) {
         if (pack._headSkin) return pack._headSkin;
@@ -2805,10 +2954,19 @@
             const Q = part.positions, I = part.index;
             for (let k = 0; k < I.length; k += 3, t++) {
                 const a = I[k] * 3, b = I[k + 1] * 3, c = I[k + 2] * 3, o = t * 9;
-                T[o] = Q[a]; T[o + 1] = Q[a + 1]; T[o + 2] = Q[a + 2]; T[o + 3] = Q[b]; T[o + 4] = Q[b + 1]; T[o + 5] = Q[b + 2]; T[o + 6] = Q[c]; T[o + 7] = Q[c + 1]; T[o + 8] = Q[c + 2];
-                const x0 = Math.floor(Math.min(Q[a], Q[b], Q[c]) * inv), x1 = Math.floor(Math.max(Q[a], Q[b], Q[c]) * inv);
-                const y0 = Math.floor(Math.min(Q[a + 1], Q[b + 1], Q[c + 1]) * inv), y1 = Math.floor(Math.max(Q[a + 1], Q[b + 1], Q[c + 1]) * inv);
-                const z0 = Math.floor(Math.min(Q[a + 2], Q[b + 2], Q[c + 2]) * inv), z1 = Math.floor(Math.max(Q[a + 2], Q[b + 2], Q[c + 2]) * inv);
+                const ax = Q[a], ay = Q[a + 1], az = Q[a + 2];
+                const bx = Q[b], by = Q[b + 1], bz = Q[b + 2];
+                const cx = Q[c], cy = Q[c + 1], cz = Q[c + 2];
+                // Pre-store (A, E1 = B - A, E2 = C - A) so hits() avoids 6 subtractions per triangle test.
+                T[o] = ax; T[o + 1] = ay; T[o + 2] = az;
+                T[o + 3] = bx - ax; T[o + 4] = by - ay; T[o + 5] = bz - az;
+                T[o + 6] = cx - ax; T[o + 7] = cy - ay; T[o + 8] = cz - az;
+                const x0 = Math.floor((ax < bx ? (ax < cx ? ax : cx) : (bx < cx ? bx : cx)) * inv);
+                const x1 = Math.floor((ax > bx ? (ax > cx ? ax : cx) : (bx > cx ? bx : cx)) * inv);
+                const y0 = Math.floor((ay < by ? (ay < cy ? ay : cy) : (by < cy ? by : cy)) * inv);
+                const y1 = Math.floor((ay > by ? (ay > cy ? ay : cy) : (by > cy ? by : cy)) * inv);
+                const z0 = Math.floor((az < bz ? (az < cz ? az : cz) : (bz < cz ? bz : cz)) * inv);
+                const z1 = Math.floor((az > bz ? (az > cz ? az : cz) : (bz > cz ? bz : cz)) * inv);
                 // A huge triangle (a sole's fan) is filed under each cell it spans, up to a few on a side.
                 if ((x1 - x0) * (y1 - y0) * (z1 - z0) > 512) continue;
                 for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) {
@@ -2821,15 +2979,16 @@
         const seen = new Int32Array(total).fill(-1);
         let ray = 0;
         const hits = (ox, oy, oz, dx, dy, dz, list) => {
-            for (const id of list) {
+            for (let li = 0, ll = list.length; li < ll; li++) {
+                const id = list[li];
                 if (seen[id] === ray) continue;
                 seen[id] = ray;
                 const o = id * 9;
-                const e1x = T[o + 3] - T[o], e1y = T[o + 4] - T[o + 1], e1z = T[o + 5] - T[o + 2];
-                const e2x = T[o + 6] - T[o], e2y = T[o + 7] - T[o + 1], e2z = T[o + 8] - T[o + 2];
+                const e1x = T[o + 3], e1y = T[o + 4], e1z = T[o + 5];
+                const e2x = T[o + 6], e2y = T[o + 7], e2z = T[o + 8];
                 const px = dy * e2z - dz * e2y, py = dz * e2x - dx * e2z, pz = dx * e2y - dy * e2x;
                 const det = e1x * px + e1y * py + e1z * pz;
-                if (Math.abs(det) < 1e-12) continue;
+                if (det > -1e-12 && det < 1e-12) continue;
                 const f = 1 / det, tx = ox - T[o], ty = oy - T[o + 1], tz = oz - T[o + 2];
                 const u = (tx * px + ty * py + tz * pz) * f;
                 if (u < 0 || u > 1) continue;
@@ -3067,72 +3226,130 @@
      * Local axes also let limb equipment fit its sleeve or trouser surface.
      * Large triangles use a separate bounded list rather than filling a huge grid. */
     function projectedSurface(parts, options = {}) {
-        const cell = Math.max(.005, options.cell || .04), grid = new Map(), large = [];
-        const axes = options.axes, origin = options.origin || [0,0,0];
+        const cell = Math.max(.005, options.cell || .04), invCell = 1 / cell, grid = new Map(), large = [];
+        const axes = options.axes, origin = options.origin || [0,0,0], accept = options.accept;
+        const ox = origin[0], oy = origin[1], oz = origin[2];
+        const a0 = axes ? axes[0] : null, a1 = axes ? axes[1] : null, a2 = axes ? axes[2] : null;
+        const keyOf = (x, y) => (x + 32768) * 65536 + (y + 32768);
         let order = 0;
-        for (const part of parts) {
-            const P = part.positions, I = part.index;
-            const at = v => {
-                const p = [P[v*3],P[v*3+1],P[v*3+2]];
-                return axes ? axes.map(a => a.reduce((sum,q,k)=>sum+q*(p[k]-origin[k]),0)) : p;
-            };
-            const points = Array.from({length:P.length/3},(_,v)=>at(v));
-            for(let t=0;t<I.length;t+=3) {
-                const ids=[I[t],I[t+1],I[t+2]],p=ids.map(v=>points[v]);
-                if(options.accept && !options.accept(part,ids,p))continue;
-                const [a,b,c]=p,d=(b[1]-c[1])*(a[0]-c[0])+(c[0]-b[0])*(a[1]-c[1]);
-                if(Math.abs(d)<1e-12)continue;
-                const tri={part,ids,a,b,c,d,order:order++},lo=[0,1].map(k=>Math.min(...p.map(q=>q[k]))-1e-6),hi=[0,1].map(k=>Math.max(...p.map(q=>q[k]))+1e-6);
-                tri.lo=lo;tri.hi=hi;
-                const x0=Math.floor(lo[0]/cell),x1=Math.floor(hi[0]/cell),y0=Math.floor(lo[1]/cell),y1=Math.floor(hi[1]/cell);
-                if((x1-x0+1)*(y1-y0+1)>4096){large.push(tri);continue;}
-                for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
-                    const key=x+':'+y;if(!grid.has(key))grid.set(key,[]);grid.get(key).push(tri);
+        for (let pi = 0; pi < parts.length; pi++) {
+            const part = parts[pi], P = part.positions, I = part.index, nv = P.length / 3;
+            const pts = new Float32Array(nv * 3);
+            if (axes) {
+                const a00 = a0[0], a01 = a0[1], a02 = a0[2], a10 = a1[0], a11 = a1[1], a12 = a1[2], a20 = a2[0], a21 = a2[1], a22 = a2[2];
+                for (let v = 0; v < nv; v++) {
+                    const o = v * 3, dx = P[o] - ox, dy = P[o + 1] - oy, dz = P[o + 2] - oz;
+                    pts[o] = a00 * dx + a01 * dy + a02 * dz;
+                    pts[o + 1] = a10 * dx + a11 * dy + a12 * dz;
+                    pts[o + 2] = a20 * dx + a21 * dy + a22 * dz;
+                }
+            } else {
+                pts.set(P);
+            }
+            const tmpIds = [0, 0, 0], tmpP0 = [0, 0, 0], tmpP1 = [0, 0, 0], tmpP2 = [0, 0, 0], tmpP = [tmpP0, tmpP1, tmpP2];
+            for (let t = 0; t < I.length; t += 3) {
+                const i0 = I[t], i1 = I[t + 1], i2 = I[t + 2], o0 = i0 * 3, o1 = i1 * 3, o2 = i2 * 3;
+                const ax = pts[o0], ay = pts[o0 + 1], az = pts[o0 + 2];
+                const bx = pts[o1], by = pts[o1 + 1], bz = pts[o1 + 2];
+                const cx = pts[o2], cy = pts[o2 + 1], cz = pts[o2 + 2];
+                if (accept) {
+                    tmpIds[0] = i0; tmpIds[1] = i1; tmpIds[2] = i2;
+                    tmpP0[0] = ax; tmpP0[1] = ay; tmpP0[2] = az;
+                    tmpP1[0] = bx; tmpP1[1] = by; tmpP1[2] = bz;
+                    tmpP2[0] = cx; tmpP2[1] = cy; tmpP2[2] = cz;
+                    if (!accept(part, tmpIds, tmpP)) continue;
+                }
+                const d = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
+                if (d > -1e-12 && d < 1e-12) continue;
+                const lo0 = (ax < bx ? (ax < cx ? ax : cx) : (bx < cx ? bx : cx)) - 1e-6;
+                const hi0 = (ax > bx ? (ax > cx ? ax : cx) : (bx > cx ? bx : cx)) + 1e-6;
+                const lo1 = (ay < by ? (ay < cy ? ay : cy) : (by < cy ? by : cy)) - 1e-6;
+                const hi1 = (ay > by ? (ay > cy ? ay : cy) : (by > cy ? by : cy)) + 1e-6;
+                const tri = { part, i0, i1, i2, ax, ay, az, bx, by, bz, cx, cy, cz, invD: 1 / d, lo0, hi0, lo1, hi1, order: order++ };
+                const x0 = Math.floor(lo0 * invCell), x1 = Math.floor(hi0 * invCell), y0 = Math.floor(lo1 * invCell), y1 = Math.floor(hi1 * invCell);
+                if ((x1 - x0 + 1) * (y1 - y0 + 1) > 4096) { large.push(tri); continue; }
+                for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+                    const key = keyOf(x, y); let list = grid.get(key); if (!list) grid.set(key, list = []); list.push(tri);
                 }
             }
         }
-        function sample(x,y,side=1) {
-            let best=null,z=-Infinity,first=Infinity;
-            const test=t=>{
-                if(x<t.lo[0]||x>t.hi[0]||y<t.lo[1]||y>t.hi[1])return;
-                const {a,b,c,d}=t,u=((b[1]-c[1])*(x-c[0])+(c[0]-b[0])*(y-c[1]))/d,v=((c[1]-a[1])*(x-c[0])+(a[0]-c[0])*(y-c[1]))/d,w=1-u-v;
-                if(Math.min(u,v,w)<-1e-5)return;
-                const depth=a[2]*u+b[2]*v+c[2]*w,value=side*depth;
-                if(value<z||value===z&&t.order>=first)return;
-                z=value;first=t.order;best={part:t.part,ids:t.ids,bary:[u,v,w],depth};
-            };
-            for(const t of grid.get(Math.floor(x/cell)+':'+Math.floor(y/cell))||[])test(t);
-            for(const t of large)test(t);
-            return best;
+        function sample(x, y, side = 1) {
+            let bestTri = null, bestU = 0, bestV = 0, bestW = 0, bestDepth = 0, z = -Infinity, first = Infinity;
+            const list = grid.get(keyOf(Math.floor(x * invCell), Math.floor(y * invCell)));
+            for (let pass = 0; pass < 2; pass++) {
+                const arr = pass === 0 ? list : large;
+                if (!arr) continue;
+                for (let i = 0; i < arr.length; i++) {
+                    const t = arr[i];
+                    if (x < t.lo0 || x > t.hi0 || y < t.lo1 || y > t.hi1) continue;
+                    const dx = x - t.cx, dy = y - t.cy;
+                    const u = ((t.by - t.cy) * dx + (t.cx - t.bx) * dy) * t.invD;
+                    if (u < -1e-5) continue;
+                    const v = ((t.cy - t.ay) * dx + (t.ax - t.cx) * dy) * t.invD;
+                    if (v < -1e-5) continue;
+                    const w = 1 - u - v;
+                    if (w < -1e-5) continue;
+                    const depth = t.az * u + t.bz * v + t.cz * w, value = side * depth;
+                    if (value < z || (value === z && t.order >= first)) continue;
+                    z = value; first = t.order; bestTri = t; bestU = u; bestV = v; bestW = w; bestDepth = depth;
+                }
+            }
+            return bestTri ? { part: bestTri.part, ids: [bestTri.i0, bestTri.i1, bestTri.i2], bary: [bestU, bestV, bestW], depth: bestDepth } : null;
         }
-        return {sample,depth:(x,y,fallback,side=1)=>sample(x,y,side)?.depth??fallback};
+        return { sample, depth: (x, y, fallback, side = 1) => sample(x, y, side)?.depth ?? fallback };
     }
 
     /** Actual radial silhouette at a plane through a fitted garment. Axes
      * are [side, plane normal, front]; filtering excludes adjacent limbs. */
-    function crossSection(parts,origin,axes,accept=()=>true,scale=1) {
-        const segments=[];
-        for(const part of parts){
-            const P=part.positions,I=part.index,local=Array.from({length:P.length/3},(_,v)=>axes.map(a=>
-                a[0]*(P[v*3]-origin[0])+a[1]*(P[v*3+1]-origin[1])+a[2]*(P[v*3+2]-origin[2])));
-            for(let t=0;t<I.length;t+=3){
-                const ids=[I[t],I[t+1],I[t+2]];if(!ids.every(v=>accept(part,v)))continue;
-                const p=ids.map(v=>local[v]),hits=[];
-                for(let k=0;k<3;k++){
-                    const a=p[k],b=p[(k+1)%3];if((a[1]>0)===(b[1]>0))continue;
-                    const u=a[1]/(a[1]-b[1]);hits.push([a[0]+(b[0]-a[0])*u,a[2]+(b[2]-a[2])*u]);
-                }
-                if(hits.length===2)segments.push(hits);
+    function crossSection(parts, origin, axes, accept = null, scale = 1) {
+        const ox = origin[0], oy = origin[1], oz = origin[2];
+        const a0x = axes[0][0], a0y = axes[0][1], a0z = axes[0][2];
+        const a1x = axes[1][0], a1y = axes[1][1], a1z = axes[1][2];
+        const a2x = axes[2][0], a2y = axes[2][1], a2z = axes[2][2];
+        const segs = [];
+        for (let pi = 0; pi < parts.length; pi++) {
+            const part = parts[pi], P = part.positions, I = part.index, nv = P.length / 3;
+            // Compute ONLY the plane-normal coordinate for all vertices first; project side/front only on the ~1% of tris crossing y=0.
+            const ys = new Float32Array(nv);
+            for (let v = 0; v < nv; v++) {
+                const o = v * 3;
+                ys[v] = a1x * (P[o] - ox) + a1y * (P[o + 1] - oy) + a1z * (P[o + 2] - oz);
+            }
+            for (let t = 0; t < I.length; t += 3) {
+                const i0 = I[t], i1 = I[t + 1], i2 = I[t + 2];
+                const y0 = ys[i0], y1 = ys[i1], y2 = ys[i2];
+                const p0 = y0 > 0, p1 = y1 > 0, p2 = y2 > 0;
+                if (p0 === p1 && p1 === p2) continue;
+                if (accept && (!accept(part, i0) || !accept(part, i1) || !accept(part, i2))) continue;
+                const o0 = i0 * 3, o1 = i1 * 3, o2 = i2 * 3;
+                const d0x = P[o0] - ox, d0y = P[o0 + 1] - oy, d0z = P[o0 + 2] - oz;
+                const d1x = P[o1] - ox, d1y = P[o1 + 1] - oy, d1z = P[o1 + 2] - oz;
+                const d2x = P[o2] - ox, d2y = P[o2 + 1] - oy, d2z = P[o2 + 2] - oz;
+                const x0 = a0x * d0x + a0y * d0y + a0z * d0z, z0 = a2x * d0x + a2y * d0y + a2z * d0z;
+                const x1 = a0x * d1x + a0y * d1y + a0z * d1z, z1 = a2x * d1x + a2y * d1y + a2z * d1z;
+                const x2 = a0x * d2x + a0y * d2y + a0z * d2z, z2 = a2x * d2x + a2y * d2y + a2z * d2z;
+                let hc = 0, hx0 = 0, hz0 = 0, hx1 = 0, hz1 = 0;
+                if (p0 !== p1) { const u = y0 / (y0 - y1); hx0 = x0 + (x1 - x0) * u; hz0 = z0 + (z1 - z0) * u; hc = 1; }
+                if (p1 !== p2) { const u = y1 / (y1 - y2), hx = x1 + (x2 - x1) * u, hz = z1 + (z2 - z1) * u; if (hc === 0) { hx0 = hx; hz0 = hz; } else { hx1 = hx; hz1 = hz; } hc++; }
+                if (p2 !== p0) { const u = y2 / (y2 - y0), hx = x2 + (x0 - x2) * u, hz = z2 + (z0 - z2) * u; if (hc === 0) { hx0 = hx; hz0 = hz; } else { hx1 = hx; hz1 = hz; } hc++; }
+                if (hc === 2) segs.push(hx0, hz0, hx1, hz1);
             }
         }
-        return (angle,gap=.003*scale)=>{
-            const x=Math.sin(angle),z=Math.cos(angle);let radius=0;
-            for(const [a,b]of segments){
-                const dx=b[0]-a[0],dz=b[1]-a[1],d=x*dz-z*dx;if(Math.abs(d)<1e-10)continue;
-                const r=(a[0]*dz-a[1]*dx)/d,u=(a[0]*z-a[1]*x)/d;
-                if(r>0&&u>=-1e-6&&u<=1.000001)radius=Math.max(radius,r);
+        const segArr = Float32Array.from(segs), nSeg4 = segArr.length;
+        return (angle, gap = .003 * scale) => {
+            const x = Math.sin(angle), z = Math.cos(angle);
+            let radius = 0;
+            for (let s = 0; s < nSeg4; s += 4) {
+                const ax = segArr[s], az = segArr[s + 1], dx = segArr[s + 2] - ax, dz = segArr[s + 3] - az;
+                const d = x * dz - z * dx;
+                if (d > -1e-10 && d < 1e-10) continue;
+                const r = (ax * dz - az * dx) / d;
+                if (r <= radius) continue;
+                const u = (ax * z - az * x) / d;
+                if (u >= -1e-6 && u <= 1.000001) radius = r;
             }
-            return origin.map((q,i)=>q+(axes[0][i]*x+axes[2][i]*z)*(radius+gap));
+            const rg = radius + gap;
+            return [ox + (a0x * x + a2x * z) * rg, oy + (a0y * x + a2y * z) * rg, oz + (a0z * x + a2z * z) * rg];
         };
     }
 

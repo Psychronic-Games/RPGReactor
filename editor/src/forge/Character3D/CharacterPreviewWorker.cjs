@@ -213,10 +213,37 @@ async function serve() {
     // Arrays cross once; what the cache kept travels as a reference, so the view skips its upload.
     const packLive = createPacker();
     let liveCache = null;
+    const eyeSig = e => e ? `${e.width}x${e.height}:${e.data?.byteLength || 0}` : '';
+    const emblemSig = map => {
+        if (!map) return '';
+        const list = [];
+        for (const [k, v] of (typeof map.entries === 'function' ? map.entries() : Object.entries(map))) {
+            list.push(`${k}:${v ? (v.width || 0) + 'x' + (v.height || 0) + ':' + (v.version || 0) : 0}`);
+        }
+        return list.sort().join('|');
+    };
     const configure = next => {
+        const prev = context || {};
+        next = next || {};
+        const sameProject = (prev.projectPath || null) === (next.projectPath || null);
+        const sameEye = eyeSig(prev.eyeSource) === eyeSig(next.eyeSource);
+        const sameEmblems = emblemSig(prev.emblemPictures) === emblemSig(next.emblemPictures);
         for (const key of dynamic) Taken.unregister(Wardrobe, key);
-        dynamic.clear(); caches.clear(); liveCache = null;
-        context = next || {};
+        dynamic.clear(); caches.clear();
+        // Keep the live preview cache (Body, Skin, HeadSwap, Hair, Atlas, Shoes) warm when configure() only adds
+        // newly preloaded transferred outfits on the same project/eyes instead of nuking the entire cache.
+        if (!sameProject || !sameEye) {
+            liveCache = null;
+        } else if (liveCache) {
+            if (!liveCache.wardrobe) liveCache.wardrobe = {};
+            liveCache.wardrobe.emblemPictures = next.emblemPictures || new Map();
+            if (!sameEmblems) {
+                delete liveCache.wardrobe.atlas;
+                delete liveCache._wardrobeCache;
+                if (liveCache._wardrobeLru) liveCache._wardrobeLru.clear();
+            }
+        }
+        context = next;
         if (context.projectPath) {
             Taken.registerProject(Wardrobe, context.projectPath);
             for (const g of Wardrobe.GARMENTS) if (g.transfer?.startsWith('project:')) dynamic.add(g.transfer);

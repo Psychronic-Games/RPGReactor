@@ -2421,21 +2421,23 @@
      * that outward ray. Connected locks ease over plate edges. Head coverings
      * are left alone (hair under them is not drawn).
      */
-    function overClothes(H, mesh, parts) {
+    function overClothes(H, mesh, parts, quick = false) {
         const top = H.bones && H.built.bones[H.bones.neck] ? H.built.bones[H.bones.neck].head[1] + 0.02 * H.scale : H.shoulderY + 0.06;
         let low = Infinity;
         for (let i = 1; i < mesh.pos.length; i += 3) low = Math.min(low, mesh.pos[i]);
         // No strand reaches the clothing. Avoid indexing an entire outfit
         // for short hair, which the contact loop below would leave untouched.
         if (low > top) return;
-        const cell = 0.03, grid = new Map(), key = (x, y, z) => ((x + 1024) * 2048 + (y + 1024)) * 2048 + (z + 1024);
+        const cell = 0.03, invCell = 1 / cell, grid = new Map(), key = (x, y, z) => ((x + 1024) * 2048 + (y + 1024)) * 2048 + (z + 1024);
+        const yMin = low - 0.04, yMax = top + 0.04;
         for (const part of parts) {
             const Q = part.positions;
             for (let i = 0; i < Q.length; i += 3) {
-                if (Q[i + 1] > top + 0.04) continue;
-                const k = key(Math.floor(Q[i] / cell), Math.floor(Q[i + 1] / cell), Math.floor(Q[i + 2] / cell));
+                const qy = Q[i + 1];
+                if (qy > yMax || qy < yMin) continue;
+                const k = key(Math.floor(Q[i] * invCell), Math.floor(qy * invCell), Math.floor(Q[i + 2] * invCell));
                 let list = grid.get(k); if (!list) grid.set(k, list = []);
-                list.push(Q[i], Q[i + 1], Q[i + 2]);
+                list.push(Q[i], qy, Q[i + 2]);
             }
         }
         if (!grid.size) return;
@@ -2443,29 +2445,38 @@
         // a ponytail's root and tip stay visible while its center lies inside
         // the backpack. Query the actual garment faces along the same outward
         // skin normal as well, including thick and sparsely tessellated imports.
-        const queries = root.RRCharacterOutfitTransfer || (typeof require === 'function' ? require('./CharacterOutfitTransfer.js') : null);
+        const queries = !quick ? (root.RRCharacterOutfitTransfer || (typeof require === 'function' ? require('./CharacterOutfitTransfer.js') : null)) : null;
         const Q = [], faces = [];
+        const bones = H.built.bones, isArmBone = new Uint8Array(bones.length);
+        for (let b = 0; b < bones.length; b++) if (/Shoulder|Arm|Hand/.test(bones[b]?.name || '')) isArmBone[b] = 1;
         if (queries && low < top) for (const part of parts) {
             if (part.rrLining || !part.index) continue;
-            const P = part.positions, accepted = [];
-            for (let f = 0; f < part.index.length; f += 3) {
-                const a = part.index[f], b = part.index[f + 1], c = part.index[f + 2];
+            const P = part.positions, I = part.index, pJ = part.joints, pW = part.weights, hasSkin = !!(pJ && pW), accepted = [];
+            for (let f = 0; f < I.length; f += 3) {
+                const a = I[f], b = I[f + 1], c = I[f + 2];
+                const ay = P[a * 3 + 1], by = P[b * 3 + 1], cy = P[c * 3 + 1];
+                if ((ay > yMax && by > yMax && cy > yMax) || (ay < yMin && by < yMin && cy < yMin)) continue;
                 // A neck lock must clear the torso, not ride an outward ray
                 // all the way onto a sleeve or raised arm. Sparse backpacks
                 // still support the hair through their actual chest bindings.
-                if (part.joints && part.weights && [a,b,c].every(v => {
-                    let arm=0;
-                    for(let k=0;k<4;k++)if(/Shoulder|Arm|Hand/.test(H.built.bones[part.joints[v*4+k]]?.name||''))arm+=part.weights[v*4+k];
-                    return arm>.5;
-                })) continue;
-                if (Math.min(P[a * 3 + 1], P[b * 3 + 1], P[c * 3 + 1]) > top + 0.04 ||
-                    Math.max(P[a * 3 + 1], P[b * 3 + 1], P[c * 3 + 1]) < low - 0.04) continue;
+                if (hasSkin) {
+                    let armA = 0, armB = 0, armC = 0;
+                    const oa = a * 4, ob = b * 4, oc = c * 4;
+                    if (isArmBone[pJ[oa]]) armA += pW[oa]; if (isArmBone[pJ[oa + 1]]) armA += pW[oa + 1]; if (isArmBone[pJ[oa + 2]]) armA += pW[oa + 2]; if (isArmBone[pJ[oa + 3]]) armA += pW[oa + 3];
+                    if (armA > 0.5) {
+                        if (isArmBone[pJ[ob]]) armB += pW[ob]; if (isArmBone[pJ[ob + 1]]) armB += pW[ob + 1]; if (isArmBone[pJ[ob + 2]]) armB += pW[ob + 2]; if (isArmBone[pJ[ob + 3]]) armB += pW[ob + 3];
+                        if (armB > 0.5) {
+                            if (isArmBone[pJ[oc]]) armC += pW[oc]; if (isArmBone[pJ[oc + 1]]) armC += pW[oc + 1]; if (isArmBone[pJ[oc + 2]]) armC += pW[oc + 2]; if (isArmBone[pJ[oc + 3]]) armC += pW[oc + 3];
+                            if (armC > 0.5) continue;
+                        }
+                    }
+                }
                 accepted.push(a, b, c);
             }
             if (!accepted.length) continue;
             const base = Q.length / 3;
-            for (const value of P) Q.push(value);
-            for (const index of accepted) faces.push(base + index);
+            for (let i = 0; i < P.length; i++) Q.push(P[i]);
+            for (let i = 0; i < accepted.length; i++) faces.push(base + accepted[i]);
         }
         const solid = faces.length ? queries.triangleGrid(Q, faces, 0.04 * H.scale) : null;
         const lift = 0.004 * H.scale, P = mesh.pos;
@@ -2571,10 +2582,32 @@
         });
     }
 
+    /** Cached body head/grid measurement per `built.shaped` buffer so outfit switches don't rebuild vertexNormals + spatial hash. */
+    const measureCache = new WeakMap();
+    function measureCached(pack, built) {
+        const S = built.shaped;
+        let cached = measureCache.get(S);
+        if (cached && cached.pack === pack) return cached;
+        cached = measure(pack, built);
+        measureCache.set(S, cached);
+        return cached;
+    }
+
+    /** Push already-grown hair strands below the neck out over a changed outfit (~10-15 ms vs full Hair.build). */
+    function refitOverClothes(pack, built, hairParts, outfitParts, quick = false) {
+        if (!hairParts || !hairParts.length || !outfitParts || !outfitParts.length) return hairParts;
+        const H = measureCached(pack, built);
+        for (const p of hairParts) {
+            if (!p || !p.positions || !p.index || !/^Hair\b/.test(p.name)) continue;
+            overClothes(H, { pos: p.positions, idx: p.index }, outfitParts, quick);
+        }
+        return hairParts;
+    }
+
     const api = {
         BROW_BOX,
         lashTexture, hairTexture, browTexture,
-        STYLES, FACIAL, BROWS, PARTS, STYLE_FRINGE, withStyle, DEFAULT_HAIR, normalizeHair, randomHair, build,
+        STYLES, FACIAL, BROWS, PARTS, STYLE_FRINGE, withStyle, DEFAULT_HAIR, normalizeHair, randomHair, build, refitOverClothes,
         _internal: { measure, headCoords, cutSurface, facialField, scalpField, styleLayers, meshBuilder, addShell, addClump, addTube, addBlob, grow, curlStrand, scatter, tangent, rng, hash, linear }
     };
     root.RRCharacterHair = api;

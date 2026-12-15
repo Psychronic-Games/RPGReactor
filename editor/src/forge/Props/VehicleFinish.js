@@ -5,6 +5,9 @@
     const need=(n,f)=>root[n]||(typeof require==='function'?require(f):null),CM=need('RRContainerMesh','./ContainerMesh.js'),Paint=need('RRPropPaint','./PropPaint.js'),CP=need('RRContainerPaint','./ContainerPaint.js'),Typeface=need('RRVehicleTypeface','./VehicleTypeface.js'),Panels=need('RRVehiclePanels','./VehiclePanels.js'),Design=need('RRFlagDesign','./FlagDesign.js');
     const {add,sub,scale,dot,norm,cross}=CM.vec,clamp=v=>Math.max(0,Math.min(1,v)),mix=(a,b,t)=>a+(b-a)*t,fract=v=>v-Math.floor(v),mapsCache=new Map();
     const hash=(x,y,z=0)=>fract(Math.sin(x*127.1+y*311.7+z*74.7)*43758.5453),linear=c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4;
+    const LIN_BYTE=Float32Array.from({length:256},(_,b)=>linear(b/255));
+    const SRGB_N=4095,SRGB_LUT=Uint8Array.from({length:SRGB_N+1},(_,i)=>{const v=i/SRGB_N;return Math.round(255*(v<=.0031308?v*12.92:1.055*v**(1/2.4)-.055));});
+    const sRGBFast=v=>v<=0?0:v>=1?255:SRGB_LUT[(v*SRGB_N+.5)|0];
     const rgb=h=>Paint.hex(h).map(v=>v/255),lin=h=>rgb(h).map(linear);
     function maps(role){
         if(mapsCache.has(role))return mapsCache.get(role);
@@ -47,11 +50,38 @@
     /** One projection per triangle. Split only vertices shared by different
      * projections; smoothly curved normals must not change UV axes mid-face. */
     function unwrap(p){
-        const attrs=['positions','normals','joints','weights'],out=Object.fromEntries(attrs.filter(k=>p[k]).map(k=>[k,[]])),uv=[],indices=[],seen=new Map(),charts=[];
-        for(let k=0;k<p.index.length;k+=3){const ids=Array.from(p.index.subarray(k,k+3)),a=ids.map(i=>Array.from(p.positions.subarray(i*3,i*3+3))),f=cross(sub(a[1],a[0]),sub(a[2],a[0])),axis=f.map(Math.abs).indexOf(Math.max(...f.map(Math.abs))),axes=axis===0?[2,1]:axis===1?[0,2]:[0,1];
-            for(const old of ids){const chart=axis*2+(f[axis]<0?0:1),key=old*6+chart;let id=seen.get(key);if(id===undefined){id=uv.length/2;seen.set(key,id);charts.push(chart);for(const [name,data]of Object.entries(out)){const stride=name==='joints'||name==='weights'?4:3;for(let j=0;j<stride;j++)data.push(p[name][old*stride+j]);}uv.push(p.positions[old*3+axes[0]]*5,p.positions[old*3+axes[1]]*5);}indices.push(id);}
+        const P=p.positions,Nn=p.normals,J=p.joints,W=p.weights,I=p.index;
+        const outP=[],outN=Nn?[]:null,outJ=J?[]:null,outW=W?[]:null,uv=[],indices=[],seen=new Map(),charts=[];
+        for(let k=0,len=I.length;k<len;k+=3){
+            const i0=I[k],i1=I[k+1],i2=I[k+2],a0=i0*3,a1=i1*3,a2=i2*3;
+            const e1x=P[a1]-P[a0],e1y=P[a1+1]-P[a0+1],e1z=P[a1+2]-P[a0+2];
+            const e2x=P[a2]-P[a0],e2y=P[a2+1]-P[a0+1],e2z=P[a2+2]-P[a0+2];
+            const fx=e1y*e2z-e1z*e2y,fy=e1z*e2x-e1x*e2z,fz=e1x*e2y-e1y*e2x;
+            const ax=fx<0?-fx:fx,ay=fy<0?-fy:fy,az=fz<0?-fz:fz;
+            const axis=ax>=ay?(ax>=az?0:2):(ay>=az?1:2);
+            const fAxis=axis===0?fx:axis===1?fy:fz;
+            const uAxis=axis===0?2:0,vAxis=axis===1?2:1;
+            const chart=axis*2+(fAxis<0?0:1);
+            for(let m=0;m<3;m++){
+                const old=m===0?i0:m===1?i1:i2,key=old*6+chart;
+                let id=seen.get(key);
+                if(id===undefined){
+                    id=uv.length>>>1;seen.set(key,id);charts.push(chart);
+                    const o3=old*3;
+                    outP.push(P[o3],P[o3+1],P[o3+2]);
+                    if(outN)outN.push(Nn[o3],Nn[o3+1],Nn[o3+2]);
+                    if(outJ){const o4=old*4;outJ.push(J[o4],J[o4+1],J[o4+2],J[o4+3]);}
+                    if(outW){const o4=old*4;outW.push(W[o4],W[o4+1],W[o4+2],W[o4+3]);}
+                    uv.push(P[o3+uAxis]*5,P[o3+vAxis]*5);
+                }
+                indices.push(id);
+            }
         }
-        for(const [name,data]of Object.entries(out))p[name]=new p[name].constructor(data);p.uvs=Float32Array.from(uv);p.index=Uint32Array.from(indices);p._surfaceCharts=Uint8Array.from(charts);
+        p.positions=new p.positions.constructor(outP);
+        if(outN)p.normals=new p.normals.constructor(outN);
+        if(outJ)p.joints=new p.joints.constructor(outJ);
+        if(outW)p.weights=new p.weights.constructor(outW);
+        p.uvs=Float32Array.from(uv);p.index=Uint32Array.from(indices);p._surfaceCharts=Uint8Array.from(charts);
     }
     function bounds(p){const lo=[Infinity,Infinity,Infinity],hi=lo.map(()=>-Infinity);for(let i=0;i<p.positions.length;i++) {const k=i%3;lo[k]=Math.min(lo[k],p.positions[i]);hi[k]=Math.max(hi[k],p.positions[i]);}return{lo,hi,mid:lo.map((v,k)=>(v+hi[k])/2)};}
     function fittings(parts,r){
@@ -80,22 +110,45 @@
         for(const [meshes,name,color,role]of [[steel,'Seated panel fasteners','#9ca5a8','metal'],[recesses,'Fastener hex sockets','#20272b','dark']])if(meshes.length){const p=CM.merge(meshes);CM.skin(p,0);parts.push({...p,name,color,surfaceRole:role,roughness:.38,metalness:role==='metal'?.80:0});}
     }
     function colorSurface(p,r){
-        const own=lin(p.color),dirt=lin('#625345'),primer=lin('#5c6468'),bare=lin('#8d979b'),oxide=lin('#864421'),b=bounds(p),extent=b.hi.map((v,k)=>v-b.lo[k]),P=p.positions,N=p.normals,C=new Float32Array(P.length),painted=['paint','secondary','armor','cargo'].includes(p.surfaceRole);
-        const welded=new Map(),key=i=>[0,1,2].map(k=>Math.round(P[i*3+k]*1e4)).join(',');
-        if(painted)for(let i=0;i<P.length/3;i++){const k=key(i);let v=welded.get(k);if(!v){v=[0,0,0,0];welded.set(k,v);}for(let a=0;a<3;a++)v[a]+=N[i*3+a];v[3]++;}
-        for(let i=0;i<P.length/3;i++){
-            const x=P[i*3],y=P[i*3+1],z=P[i*3+2],n=Array.from(N.subarray(i*3,i*3+3)),axis=n.map(Math.abs).indexOf(Math.max(...n.map(Math.abs))),axes=[0,1,2].filter(a=>a!==axis&&extent[a]>.025),distance=Math.min(...axes.map(a=>Math.min(P[i*3+a]-b.lo[a],b.hi[a]-P[i*3+a]))),edge=clamp(1-distance/.018),v=painted?welded.get(key(i)):null,corner=v?clamp((1-Math.hypot(v[0],v[1],v[2])/v[3])*3):0;
-            // A part may carry zones (an armored shell's darker under-frame band).
-            const base=p.zone?p.zone(x,y,z)||own:own;
-            const a=hash(Math.floor(x*170),Math.floor(y*170),Math.floor(z*170)+r.surfaceSeed),blotch=hash(Math.floor(x*13),Math.floor(y*13),Math.floor(z*13)+r.surfaceSeed),low=clamp(1-y/(r.height*.55)),grime=r.grime*(.08+low*.70+edge*.16)*( .45+.55*blotch),scuff=painted?r.wear*Math.max(corner,edge*.65)*clamp((a-.40)*2):0;
-            for(let c=0;c<3;c++){
-                let value=base[c]*(1-r.wear*.05*(.3+blotch));
-                value=mix(value,mix(primer[c],bare[c],a),scuff*.76);
-                const rust=painted?(r.corrosion||0)*clamp((blotch-.37)*1.7+edge*.32):0;
-                value=mix(value,oxide[c]*(.7+a*.5),rust*.75);
-                value=mix(value,dirt[c]*.55,grime*.62);
-                C[i*3+c]=value;
+        const own=lin(p.color),dirt=lin('#625345'),primer=lin('#5c6468'),bare=lin('#8d979b'),oxide=lin('#864421'),b=bounds(p);
+        const lo0=b.lo[0],lo1=b.lo[1],lo2=b.lo[2],hi0=b.hi[0],hi1=b.hi[1],hi2=b.hi[2];
+        const ex0=hi0-lo0>.025,ex1=hi1-lo1>.025,ex2=hi2-lo2>.025;
+        const P=p.positions,N=p.normals,C=new Float32Array(P.length),nv=P.length/3,painted=['paint','secondary','armor','cargo'].includes(p.surfaceRole);
+        const welded=painted?new Map():null;
+        const wKey=(x,y,z)=>((Math.round(x*1e4)+524288)*1048576+(Math.round(y*1e4)+524288))*1048576+(Math.round(z*1e4)+524288);
+        if(painted){
+            for(let i=0;i<nv;i++){
+                const i3=i*3,k=wKey(P[i3],P[i3+1],P[i3+2]);
+                let v=welded.get(k);
+                if(!v){v=[0,0,0,0];welded.set(k,v);}
+                v[0]+=N[i3];v[1]+=N[i3+1];v[2]+=N[i3+2];v[3]++;
             }
+        }
+        const invH55=1/(r.height*.55),wear=r.wear,grimeR=r.grime,corr=r.corrosion||0,seed=r.surfaceSeed,zoneFn=p.zone;
+        const pr0=primer[0],pr1=primer[1],pr2=primer[2],ba0=bare[0],ba1=bare[1],ba2=bare[2];
+        const ox0=oxide[0],ox1=oxide[1],ox2=oxide[2],di0=dirt[0]*.55,di1=dirt[1]*.55,di2=dirt[2]*.55;
+        for(let i=0;i<nv;i++){
+            const i3=i*3,x=P[i3],y=P[i3+1],z=P[i3+2];
+            const nx=Math.abs(N[i3]),ny=Math.abs(N[i3+1]),nz=Math.abs(N[i3+2]);
+            const axis=nx>=ny?(nx>=nz?0:2):(ny>=nz?1:2);
+            let distance=Infinity;
+            if(axis!==0&&ex0){const d=Math.min(x-lo0,hi0-x);if(d<distance)distance=d;}
+            if(axis!==1&&ex1){const d=Math.min(y-lo1,hi1-y);if(d<distance)distance=d;}
+            if(axis!==2&&ex2){const d=Math.min(z-lo2,hi2-z);if(d<distance)distance=d;}
+            const edge=clamp(1-distance/.018);
+            const v=painted?welded.get(wKey(x,y,z)):null;
+            const corner=v?clamp((1-Math.hypot(v[0],v[1],v[2])/v[3])*3):0;
+            const base=zoneFn?zoneFn(x,y,z)||own:own;
+            const a=hash(Math.floor(x*170),Math.floor(y*170),Math.floor(z*170)+seed);
+            const blotch=hash(Math.floor(x*13),Math.floor(y*13),Math.floor(z*13)+seed);
+            const low=clamp(1-y*invH55);
+            const grime=grimeR*(.08+low*.70+edge*.16)*(.45+.55*blotch);
+            const scuff=painted?wear*Math.max(corner,edge*.65)*clamp((a-.40)*2):0;
+            const rust=painted?corr*clamp((blotch-.37)*1.7+edge*.32):0;
+            const dim=1-wear*.05*(.3+blotch),sc76=scuff*.76,ru75=rust*.75,gr62=grime*.62,oxS=.7+a*.5;
+            let v0=base[0]*dim;v0=mix(v0,mix(pr0,ba0,a),sc76);v0=mix(v0,ox0*oxS,ru75);C[i3]=mix(v0,di0,gr62);
+            let v1=base[1]*dim;v1=mix(v1,mix(pr1,ba1,a),sc76);v1=mix(v1,ox1*oxS,ru75);C[i3+1]=mix(v1,di1,gr62);
+            let v2=base[2]*dim;v2=mix(v2,mix(pr2,ba2,a),sc76);v2=mix(v2,ox2*oxS,ru75);C[i3+2]=mix(v2,di2,gr62);
         }
         p.colors=C;
     }
@@ -219,13 +272,24 @@
                 }
                 // 1. Rasterize the surface: position, vertex color and facing per texel.
                 const f=new Panels.Field(q.w,q.h,c.w/q.w,c.h/q.h,c.lo[0],c.lo[1]),n=q.w*q.h,PX=new Float32Array(n),PY=new Float32Array(n),PZ=new Float32Array(n),CR=new Float32Array(n),CG=new Float32Array(n),CB=new Float32Array(n);
-                for(const k of c.tris){
-                    const ids=[p.index[k],p.index[k+1],p.index[k+2]],P=ids.map(i=>Array.from(p.positions.subarray(i*3,i*3+3))),C=ids.map(i=>Array.from(p.colors.subarray(i*3,i*3+3))),Nn=ids.map(i=>Math.abs(p.normals[i*3+c.axis])),uv=P.map(v=>[(v[A0]-c.lo[0])/c.w*q.w,(v[A1]-c.lo[1])/c.h*q.h]),[a,b,d]=uv,den=(b[1]-d[1])*(a[0]-d[0])+(d[0]-b[0])*(a[1]-d[1]);if(Math.abs(den)<1e-7)continue;
-                    const x0=Math.max(0,Math.floor(Math.min(a[0],b[0],d[0]))),x1=Math.min(q.w-1,Math.ceil(Math.max(a[0],b[0],d[0]))),y0=Math.max(0,Math.floor(Math.min(a[1],b[1],d[1]))),y1=Math.min(q.h-1,Math.ceil(Math.max(a[1],b[1],d[1])));
-                    for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
-                        const u=((b[1]-d[1])*(x+.5-d[0])+(d[0]-b[0])*(y+.5-d[1]))/den,v=((d[1]-a[1])*(x+.5-d[0])+(a[0]-d[0])*(y+.5-d[1]))/den,w=1-u-v;if(u<-.00001||v<-.00001||w<-.00001)continue;
-                        const t=y*q.w+x;f.cover[t]=1;PX[t]=P[0][0]*u+P[1][0]*v+P[2][0]*w;PY[t]=P[0][1]*u+P[1][1]*v+P[2][1]*w;PZ[t]=P[0][2]*u+P[1][2]*v+P[2][2]*w;
-                        CR[t]=C[0][0]*u+C[1][0]*v+C[2][0]*w;CG[t]=C[0][1]*u+C[1][1]*v+C[2][1]*w;CB[t]=C[0][2]*u+C[1][2]*v+C[2][2]*w;f.face[t]=Nn[0]*u+Nn[1]*v+Nn[2]*w;
+                const pPos=p.positions,pCol=p.colors,pNor=p.normals,pIdx=p.index,cLo0=c.lo[0],cLo1=c.lo[1],sxU=q.w/c.w,syV=q.h/c.h,cAxis=c.axis,qw=q.w,qh=q.h;
+                for(let ti=0,tlen=c.tris.length;ti<tlen;ti++){
+                    const k=c.tris[ti],i0=pIdx[k]*3,i1=pIdx[k+1]*3,i2=pIdx[k+2]*3;
+                    const p0x=pPos[i0],p0y=pPos[i0+1],p0z=pPos[i0+2],p1x=pPos[i1],p1y=pPos[i1+1],p1z=pPos[i1+2],p2x=pPos[i2],p2y=pPos[i2+1],p2z=pPos[i2+2];
+                    const a0=(pPos[i0+A0]-cLo0)*sxU,a1=(pPos[i0+A1]-cLo1)*syV,b0=(pPos[i1+A0]-cLo0)*sxU,b1=(pPos[i1+A1]-cLo1)*syV,d0=(pPos[i2+A0]-cLo0)*sxU,d1=(pPos[i2+A1]-cLo1)*syV;
+                    const den=(b1-d1)*(a0-d0)+(d0-b0)*(a1-d1);if(Math.abs(den)<1e-7)continue;
+                    const invDen=1/den,bd1=b1-d1,db0=d0-b0,da1=d1-a1,ad0=a0-d0;
+                    const c0r=pCol[i0],c0g=pCol[i0+1],c0b=pCol[i0+2],c1r=pCol[i1],c1g=pCol[i1+1],c1b=pCol[i1+2],c2r=pCol[i2],c2g=pCol[i2+1],c2b=pCol[i2+2];
+                    const n0=Math.abs(pNor[i0+cAxis]),n1=Math.abs(pNor[i1+cAxis]),n2=Math.abs(pNor[i2+cAxis]);
+                    const x0=Math.max(0,Math.floor(Math.min(a0,b0,d0))),x1=Math.min(qw-1,Math.ceil(Math.max(a0,b0,d0))),y0=Math.max(0,Math.floor(Math.min(a1,b1,d1))),y1=Math.min(qh-1,Math.ceil(Math.max(a1,b1,d1)));
+                    for(let y=y0;y<=y1;y++){
+                        const dy=y+.5-d1,row=y*qw;
+                        for(let x=x0;x<=x1;x++){
+                            const dx=x+.5-d0;
+                            const u=(bd1*dx+db0*dy)*invDen,v=(da1*dx+ad0*dy)*invDen,w=1-u-v;if(u<-.00001||v<-.00001||w<-.00001)continue;
+                            const t=row+x;f.cover[t]=1;PX[t]=p0x*u+p1x*v+p2x*w;PY[t]=p0y*u+p1y*v+p2y*w;PZ[t]=p0z*u+p1z*v+p2z*w;
+                            CR[t]=c0r*u+c1r*v+c2r*w;CG[t]=c0g*u+c1g*v+c2g*w;CB[t]=c0b*u+c1b*v+c2b*w;f.face[t]=n0*u+n1*v+n2*w;
+                        }
                     }
                 }
                 // 2. Lettering and artwork stay clean.
@@ -241,22 +305,43 @@
                 for(let y=0;y<q.h;y++)for(let x=0;x<q.w;x++){const t=y*q.w+x;if(!edge[t])continue;let v=edge[t];if(x>0)v=Math.min(v,edge[t-1]+1);if(y>0)v=Math.min(v,edge[t-q.w]+1);if(x===0||y===0)v=Math.min(v,1);edge[t]=v;}
                 for(let y=q.h-1;y>=0;y--)for(let x=q.w-1;x>=0;x--){const t=y*q.w+x;if(!edge[t])continue;let v=edge[t];if(x<q.w-1)v=Math.min(v,edge[t+1]+1);if(y<q.h-1)v=Math.min(v,edge[t+q.w]+1);if(x===q.w-1||y===q.h-1)v=Math.min(v,1);edge[t]=v;}
                 // 5. Write albedo, tangent-space normal and packed roughness/metal.
-                for(let y=0;y<q.h;y++)for(let x=0;x<q.w;x++){
-                    const t=y*q.w+x;if(!f.cover[t])continue;
-                    const px=PX[t],py=PY[t],pz=PZ[t],a0=c.axis===0?pz:px,a1=c.axis===1?pz:py;
-                    const tx=((Math.floor(a0*5*mw)%mw)+mw)%mw,ty=((Math.floor(a1*5*mh)%mh)+mh)%mh,si=(ty*mw+tx)*4,out=((q.y+y)*width+q.x+x)*4;
-                    const variation=broad(px*.11+pz*.07,py*.10+pz*.037),streak=stain(px*.27+pz*.19,py*.025),low=clamp(1-py/(r.height*.72));
-                    const cav=blur[t]-H[t],concave=clamp(cav/.0012),convex=clamp(-cav/.0010),rim=clamp(1-(edge[t]-1)/3);
-                    const dust=clamp(r.grime*(clamp(low*.75+(streak-.40)*1.3)*.72+concave*.65)),worn=Math.max(rim*.8,convex),chips=r.wear*worn*clamp((hash(Math.floor(px*200+pz*71),Math.floor(py*220),r.surfaceSeed)-.52)*3),pigment=(1-r.wear*(.12+variation*.24))*(1+f.T[t]),gray=linear(m.albedo.data[si]/255);
-                    const rust=(r.corrosion||0)*clamp((streak-.36)*2.1+rim*.38+concave*.22);
-                    const color=[CR[t],CG[t],CB[t]],luma=color[0]*.21+color[1]*.72+color[2]*.07,inkC=luma>.30?inkDark:inkLight,inkA=f.S[t]*.92*(1-r.wear*.5*clamp((streak+variation)-.6));
-                    for(let k=0;k<3;k++){let v=color[k]*gray*pigment;v=mix(v,inkC[k],inkA);v*=f.A[t];v=mix(v,linear(.47+k*.025),chips*.80);v=mix(v,oxide[k]*(.65+variation*.7),rust*.85);v=mix(v,rgbLinear[k]*(.55+streak*.35),dust);albedo[out+k]=sRGB(v);}
-                    albedo[out+3]=255;
-                    const gx=x>0&&x<q.w-1&&f.cover[t-1]&&f.cover[t+1]?(H[t+1]-H[t-1])/(2*f.m0):0,gy=y>0&&y<q.h-1&&f.cover[t-q.w]&&f.cover[t+q.w]?(H[t+q.w]-H[t-q.w])/(2*f.m1):0;
-                    const mx=(m.normal.data[si]-128)/127*microScale,my=(m.normal.data[si+1]-128)/127*microScale,nx=Math.max(-2.5,Math.min(2.5,-gx))+mx,ny=Math.max(-2.5,Math.min(2.5,-gy))+my,l=Math.hypot(nx,ny,1);
-                    normal[out]=Math.round(128+nx/l*127);normal[out+1]=Math.round(128+ny/l*127);normal[out+2]=Math.round(128+127/l);normal[out+3]=255;
-                    const roughness=Math.max(.16,Math.min(.97,baseRough+r.wear*.14+dust*.30+rust*.25+(variation-.5)*r.wear*.20+f.R[t]-inkA*.05));
-                    surface.set([255,Math.round(clamp(roughness*m.surface.data[si+1]/255)*255),Math.round(mix(mix(metal,.80,Math.max(chips,f.M[t]*r.wear)),.06,rust)*255),255],out);
+                const mAlb=m.albedo.data,mNor=m.normal.data,mSur=m.surface.data,fCov=f.cover,fT=f.T,fS=f.S,fA=f.A,fR=f.R,fM=f.M;
+                const invH72=1/(r.height*.72),rGrime=r.grime,rWear=r.wear,rCorr=r.corrosion||0,rSeed=r.surfaceSeed;
+                const inv2m0=1/(2*f.m0),inv2m1=1/(2*f.m1),microInv127=microScale/127;
+                const chip0=linear(.47),chip1=linear(.495),chip2=linear(.52);
+                const ox0=oxide[0],ox1=oxide[1],ox2=oxide[2],dr0=rgbLinear[0],dr1=rgbLinear[1],dr2=rgbLinear[2];
+                const il0=inkLight[0],il1=inkLight[1],il2=inkLight[2],id0=inkDark[0],id1=inkDark[1],id2=inkDark[2];
+                const mw5=5*mw,mh5=5*mh,qy=q.y,qx=q.x;
+                for(let y=0;y<qh;y++){
+                    const rowT=y*qw,rowOut=(qy+y)*width+qx,yInner=y>0&&y<qh-1;
+                    for(let x=0;x<qw;x++){
+                        const t=rowT+x;if(!fCov[t])continue;
+                        const px=PX[t],py=PY[t],pz=PZ[t],a0=cAxis===0?pz:px,a1=cAxis===1?pz:py;
+                        let tx=(Math.floor(a0*mw5)%mw);if(tx<0)tx+=mw;
+                        let ty=(Math.floor(a1*mh5)%mh);if(ty<0)ty+=mh;
+                        const si=(ty*mw+tx)<<2,out=(rowOut+x)<<2;
+                        const variation=broad(px*.11+pz*.07,py*.10+pz*.037),streak=stain(px*.27+pz*.19,py*.025),low=clamp(1-py*invH72);
+                        const cav=blur[t]-H[t],concave=clamp(cav*(1/.0012)),convex=clamp(-cav*(1/.0010)),rim=clamp(1-(edge[t]-1)*(1/3));
+                        const dust=clamp(rGrime*(clamp(low*.75+(streak-.40)*1.3)*.72+concave*.65)),worn=rim*.8>convex?rim*.8:convex;
+                        const chips=rWear*worn*clamp((hash(Math.floor(px*200+pz*71),Math.floor(py*220),rSeed)-.52)*3);
+                        const pigment=(1-rWear*(.12+variation*.24))*(1+fT[t]),gray=LIN_BYTE[mAlb[si]];
+                        const rust=rCorr*clamp((streak-.36)*2.1+rim*.38+concave*.22);
+                        const c0=CR[t],c1=CG[t],c2=CB[t],luma=c0*.21+c1*.72+c2*.07,darkInk=luma>.30;
+                        const ink0=darkInk?id0:il0,ink1=darkInk?id1:il1,ink2=darkInk?id2:il2;
+                        const inkA=fS[t]*.92*(1-rWear*.5*clamp((streak+variation)-.6)),gp=gray*pigment,ao=fA[t],ch80=chips*.80,ru85=rust*.85,oxS=.65+variation*.7,drS=.55+streak*.35;
+                        let v0=c0*gp;v0=(v0+(ink0-v0)*inkA)*ao;v0+=((chip0-v0)*ch80);v0+=(ox0*oxS-v0)*ru85;v0+=(dr0*drS-v0)*dust;albedo[out]=sRGBFast(v0);
+                        let v1=c1*gp;v1=(v1+(ink1-v1)*inkA)*ao;v1+=((chip1-v1)*ch80);v1+=(ox1*oxS-v1)*ru85;v1+=(dr1*drS-v1)*dust;albedo[out+1]=sRGBFast(v1);
+                        let v2=c2*gp;v2=(v2+(ink2-v2)*inkA)*ao;v2+=((chip2-v2)*ch80);v2+=(ox2*oxS-v2)*ru85;v2+=(dr2*drS-v2)*dust;albedo[out+2]=sRGBFast(v2);
+                        albedo[out+3]=255;
+                        const gx=x>0&&x<qw-1&&fCov[t-1]&&fCov[t+1]?(H[t+1]-H[t-1])*inv2m0:0;
+                        const gy=yInner&&fCov[t-qw]&&fCov[t+qw]?(H[t+qw]-H[t-qw])*inv2m1:0;
+                        const mx=(mNor[si]-128)*microInv127,my=(mNor[si+1]-128)*microInv127;
+                        const nx=(-gx<-2.5?-2.5:-gx>2.5?2.5:-gx)+mx,ny=(-gy<-2.5?-2.5:-gy>2.5?2.5:-gy)+my,invL=127/Math.sqrt(nx*nx+ny*ny+1);
+                        normal[out]=Math.round(128+nx*invL);normal[out+1]=Math.round(128+ny*invL);normal[out+2]=Math.round(128+invL);normal[out+3]=255;
+                        const roughness=Math.max(.16,Math.min(.97,baseRough+rWear*.14+dust*.30+rust*.25+(variation-.5)*rWear*.20+fR[t]-inkA*.05));
+                        const fm=fM[t]*rWear,met=mix(mix(metal,.80,chips>fm?chips:fm),.06,rust);
+                        surface[out]=255;surface[out+1]=Math.round(clamp(roughness*mSur[si+1]*(1/255))*255);surface[out+2]=Math.round(met*255);surface[out+3]=255;
+                    }
                 }
             }
             resources=[albedo,normal,surface].map((data,i)=>({name:slotNames[i],width,height,data}));cache.vehicleCoating={key,size,layout:JSON.stringify(layout),resources};

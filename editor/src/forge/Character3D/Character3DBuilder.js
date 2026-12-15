@@ -98,7 +98,9 @@ class Character3DBuilder {
     detach() {
         this._rangeDrag = this._rangeSettle = null;
         clearTimeout(this._settle); this._settle = 0;
+        clearTimeout(this._dragDebounce); this._dragDebounce = 0;
         clearTimeout(this._shadeTimer); this._shadeTimer = 0;
+        clearTimeout(this._outfitRefineTimer); this._outfitRefineTimer = 0;
         if (this._pending) cancelAnimationFrame(this._pending);
         this._pending = 0;
         if (this._scrollFrame) cancelAnimationFrame(this._scrollFrame);
@@ -141,6 +143,8 @@ class Character3DBuilder {
         view.clock?.dispose?.();
         view.resize?.disconnect();
         this._clearModel();
+        if (view.keptMaterials) { for (const m of view.keptMaterials.values()) m.dispose(); view.keptMaterials = null; }
+        if (view.blankTex) { view.blankTex.dispose(); view.blankTex = null; }
         if (view.floor) { view.floor.geometry?.dispose?.(); view.floor.material?.dispose?.(); }
         if (view.blob) { view.blob.geometry?.dispose?.(); view.blob.material?.dispose?.(); }
         if (view.merRock) { view.scene?.remove?.(view.merRock); view.merRock.geometry?.dispose?.(); view.merRock.material?.dispose?.(); view.merRock = null; }
@@ -194,14 +198,18 @@ class Character3DBuilder {
         this.recipe = RRCharacterModel.normalize(recipe);
         if (this._openingDesign && this._openingDesign.recipe !== JSON.stringify(this.recipe)) this._openingDesign = null;
         this._commit();
-        if (rerender) this._renderPanel();
+        // Queue the off-page worker build before rebuilding the panel DOM so worker execution overlaps DOM layout.
         this._queueRebuild();
+        if (rerender === 'outfit') this._refreshOutfitGarments();
+        else if (rerender) this._renderPanel();
     }
 
     /** A catalog selection starts its own recipe and retires work from the previous body. */
     _selectPreset(recipe, extreme = false, keepView = false) {
         clearTimeout(this._settle); this._settle = 0;
+        clearTimeout(this._dragDebounce); this._dragDebounce = 0;
         clearTimeout(this._shadeTimer);
+        clearTimeout(this._outfitRefineTimer); this._outfitRefineTimer = 0;
         this._fast = null;
         // The shaper stays (it holds only the body pack, which no recipe changes, and starting one reads 13 MB on
         // this thread): with no job, `_shapeDone` drops whatever it was still shaping.
@@ -449,7 +457,10 @@ class Character3DBuilder {
         // The Face tab shows the choice once the face it fits is built (or hides it for one it does not fit).
         const can = this.human && X.supports(this.pack, this._result);
         if (this.tab === 'face' && this.root && !!this.root.querySelector('.rr-c3d-talk') !== can) this._renderPanel();
-        if (X.applyToView(this._view, this._result, this.pack, can ? this.expression || 'neutral' : 'neutral', 1, THREE, X.emotionOf(this.recipe))) this._draw();
+        if (X.applyToView(this._view, this._result, this.pack, can ? this.expression || 'neutral' : 'neutral', 1, THREE, X.emotionOf(this.recipe))) {
+            if (can && this.expression && this.expression !== 'neutral') this._view._geoMutated = true;
+            this._draw();
+        }
     }
 
     /** Talk: the face says a sample line, its mouth shaped letter by letter; again stops it. */
@@ -709,11 +720,25 @@ class Character3DBuilder {
         if (committed && path === 'bodyHair.fur' && !!(this.recipe.bodyHair && this.recipe.bodyHair.fur > 0) !== this._shownFur) this._renderPanel();
         if (committed && path === 'morph.earsAway' && !!(this.recipe.morph && this.recipe.morph.earsAway > 0.6) !== this._shownEarHoles) this._renderPanel();
         if (committed && path === 'skinPattern.eyeshadow' && !!(this.recipe.skinPattern && this.recipe.skinPattern.eyeshadow) !== this._shownEyeshadow) this._renderPanel();
-        // A body slider moving: the fast path while the drag lasts, the whole character when it ends.
+        // A body slider moving: the fast path while the drag lasts (and immediately on a click/commit so the user sees
+        // the new height/proportions/gender body in <30ms instead of waiting for the full worker), with the full character settled behind it.
+        clearTimeout(this._dragDebounce); this._dragDebounce = 0;
         if (el.type === 'range' && Character3DBuilder.bodyPath(path) && this.human) {
-            if (!committed && this._fastShape()) { clearTimeout(this._settle); this._settle = setTimeout(() => { this._settle = 0; this._queueRebuild(); }, 220); return; }
+            if (this._fastShape(path)) {
+                clearTimeout(this._settle);
+                if (!committed) { this._settle = setTimeout(() => { this._settle = 0; this._queueRebuild(); }, this._weak ? 450 : 220); return; }
+                this._settle = 0;
+                this._queueRebuild();
+                return;
+            }
             clearTimeout(this._settle); this._settle = 0;
             this._fast = null;
+        }
+        // On weak hardware, debounce non-fast range drags so the worker does not get trapped building a stale first-pixel
+        // sample (3-4s) while the user is still dragging to their target value.
+        if (this._weak && el.type === 'range' && !committed) {
+            this._dragDebounce = setTimeout(() => { this._dragDebounce = 0; this._queueRebuild(); }, 180);
+            return;
         }
         this._queueRebuild();
     }
@@ -789,10 +814,10 @@ class Character3DBuilder {
         if (act === 'clear') { this._set(b.dataset.path, ''); this._commit(); this._renderPanel(); this._queueRebuild(); return; }
         if (act === 'dress') {
             const preset = RRCharacterWardrobe.PRESETS.find(p => p.id === b.dataset.id);
-            if (preset) { r.outfit = JSON.parse(JSON.stringify(RRCharacterWardrobe.dressFor(preset.items, RRHumanBody.sexOf(r) === 'female'))); this._replace(r); }
+            if (preset) { r.outfit = JSON.parse(JSON.stringify(RRCharacterWardrobe.dressFor(preset.items, RRHumanBody.sexOf(r) === 'female'))); this._replace(r, 'outfit'); }
             return;
         }
-        if (act === 'remove-garment') { r.outfit = r.outfit.filter(i => i.id !== b.dataset.id); this._replace(r); return; }
+        if (act === 'remove-garment') { r.outfit = r.outfit.filter(i => i.id !== b.dataset.id); this._replace(r, 'outfit'); return; }
         if(act==='mark-picture'){this._chooseMarkPicture(b.dataset.path);return;}
         if (act === 'remove-prop') { r.props = r.props.filter(i => i.id !== b.dataset.id); this._replace(r); return; }
         if (act === 'picker') { this.openPicker = this.openPicker === b.dataset.id ? null : b.dataset.id; this._renderPanel(); return; }
@@ -808,7 +833,7 @@ class Character3DBuilder {
             if (!id) return;
             if (act === 'add-garment') r.outfit = r.outfit.concat([{ id }]); else r.props = r.props.concat([{ id }]);
             this.openPicker = null;
-            this._replace(r);
+            this._replace(r, act === 'add-garment' ? 'outfit' : true);
         }
     }
 
@@ -1150,8 +1175,73 @@ class Character3DBuilder {
         // [outfit transfer] An outfit taken off one of the project's own humanoid models.
         const take = window.RRCharacterOutfitTransfer && this._project() ? `<div class="rr-c3d-tiles"><button class="rr-c3d-tile rr-c3d-import-add" data-act="take-outfit"><span class="rr-c3d-nothumb">+</span><span class="rr-c3d-tile-label">${this._t('+ From model…')}</span></button></div>` : '';
         const undo = this._outfitUndo ? `<button class="rr-btn-chip" data-outfit-undo>${this._t('Undo')}</button>` : '';
-        return this._section('Dress as') + take + undo + presets + this._section('Garments') + add
+        return this._section('Dress as') + take + undo + presets
+            + `<div class="rr-c3d-garments-host">${this._outfitGarmentsHtml(add, items)}</div>`;
+    }
+
+    _outfitGarmentsHtml(add, items) {
+        if (!add) {
+            const W = RRCharacterWardrobe;
+            const fits = g => RRCharacterModel.fitsGarment(this.recipe,g.id)&&(!(window.RRMerfolkBody && this.recipe.species === 'merfolk') || RRMerfolkBody.fitsGarment(g.id))&&(!(window.RRCharacterCentaur && this.recipe.species === 'centaur') || RRCharacterCentaur.fitsGarment(g.id));
+            add = this._addPicker('garment', 'Add a garment', W.GARMENTS.filter(fits).map(g => ({ id: g.id, label: g.label, group: g.group })), 'add-garment');
+            const knobs = { sleeves: ['Sleeves', [0, 1]], length: ['Length', [0, 1], [0, 1.4]], fit: ['Looseness', [0, 1], [0, 1.5]], flare: ['Flare', [0, 1], [0, 1.5]], bell: ['Bell sleeves', [0, 1]], open: ['Open front', [0, 1]], face: ['Covers face', [0, 1]], bulk: ['Bulk', [0, 1], [0, 1.5]] };
+            items = this.recipe.outfit.map((item, i) => {
+                const g = W.BY_ID.get(item.id);
+                const wearable=window.RRGarmentProp?.supports(g.id)?`<button class="rr-btn-chip" data-act="garment-prop" data-index="${i}">${this._t('Edit as wearable prop')}</button>`:'';
+                const swatches = ['#f2f0ea', '#1f1f24', '#2f4468', '#7a3b3b', '#3e5a32', '#5a3d22', '#8a8e96', '#c9a35a'];
+                if (g.transfer) {
+                    const html = this._color(`outfit.${i}.color`, 'Color', swatches, true) + this._color(`outfit.${i}.color2`, 'Second color', [], true) + this._color(`outfit.${i}.trim`, 'Trim', [], true);
+                    return { id: item.id, label: g.label, html:html+wearable };
+                }
+                if (g.modeled) {
+                    const fitted = this.pack && typeof RRCharacterClothes !== 'undefined' && RRCharacterClothes.load(this.pack).garments.get(item.id);
+                    let html = this._color(`outfit.${i}.color`, 'Color', swatches, true);
+                    if (fitted && (fitted.regions > 1 || item.id==='mh_viking_tunic')) html += this._color(`outfit.${i}.color2`, item.id==='mh_viking_tunic'?'Mail color':'Second color', [], true);
+                    if(item.id==='mh_viking_tunic')html+=this._color(`outfit.${i}.trim`,'Embroidery color',[],true)+this._slider({path:`outfit.${i}.textureContrast`,label:'Fabric contrast',natural:[.5,1.5],extreme:[.5,1.5]});
+                    return { id: item.id, label: g.label, html:html+wearable };
+                }
+                let html = this._color(`outfit.${i}.color`, 'Color', swatches);
+                html += this._color(`outfit.${i}.color2`, 'Second color', []) + this._color(`outfit.${i}.trim`, 'Trim', [], true);
+                html += this._select(`outfit.${i}.pattern`, 'Pattern', W.PATTERNS.concat(item.pattern && !W.PATTERNS.some(p => p[0] === item.pattern) ? [[item.pattern, this._cap(item.pattern)]] : []));
+                if (item.pattern === 'emblem') html += `<div class="rr-c3d-row rr-c3d-emblem-row"><span class="rr-c3d-label">${this._t('Emblem picture')}</span><span class="rr-c3d-emblem-name" title="${rrEscapeHtml(item.emblemPicture || '')}"><img class="rr-c3d-emblem-thumb" src="${rrEscapeHtml(this._emblemThumb(item))}" alt=""><span>${rrEscapeHtml(item.emblemPicture || this._t('None'))}</span></span><button class="rr-btn-chip" data-outfit-emblem="${i}">${this._t('Choose…')}</button>${item.emblemPicture ? `<button class="rr-btn-chip" data-outfit-emblem-clear="${i}">${this._t('Clear')}</button>` : ''}</div>`;
+                html += this._select(`outfit.${i}.material`, 'Material', Object.keys(W.MATERIAL).map(m => [m, this._cap(m)]));
+                if (g.styles) html += this._select(`outfit.${i}.style`, 'Style', g.styles);
+                const chosen = W.detailsOf ? W.detailsOf(item) : {};
+                for (const d of g.details || []) html += d.toggle
+                    ? `<label class="rr-c3d-row rr-c3d-check"><span class="rr-c3d-label">${this._t(d.label)}</span><input type="checkbox" data-path="outfit.${i}.${d.id}"${chosen[d.id] ? ' checked' : ''}></label>`
+                    : this._select(`outfit.${i}.${d.id}`, d.label, d.choices, chosen[d.id]);
+                if (g.defaults.lightStyle != null) {
+                    html += this._select(`outfit.${i}.lightStyle`, 'Light layout', [['none', 'None'], ['badge', 'Badge'], ['strips', 'Light strips'], ['circuits', 'Circuit traces']]);
+                    html += this._color(`outfit.${i}.lightColor`, 'Light color', ['#70dfff', '#ffb65a', '#ef526c', '#7ce6ad', '#c39bff']);
+                    html += this._slider({ path: `outfit.${i}.lightIntensity`, label: 'Light brightness', natural: [0, 1] });
+                    html += this._slider({ path: `outfit.${i}.lightWidth`, label: 'Light width', natural: [0.4, 2.5], format: 'x' });
+                }
+                for (const k of g.knobs || Object.keys(knobs).filter(k => item[k] != null)) {
+                    if (k === 'neckline') { html += this._select(`outfit.${i}.neckline`, 'Neckline', W.NECKLINE_CHOICES); continue; }
+                    if (k === 'color2') continue;
+                    const [label, natural, extreme] = knobs[k] || [];
+                    if (label) html += this._slider({ path: `outfit.${i}.${k}`, label, natural, extreme: extreme || natural });
+                }
+                html += this._slider({ path: `outfit.${i}.trimWidth`, label: 'Trim width', natural: [0, 0.25] });
+                html += this._slider({ path: `outfit.${i}.wear`, label: 'Wear', natural: [0, 1] });
+                if(RRCharacterMarks.supports(g,item))html+=RRCharacterMarks.panel(this,`outfit.${i}.mark`,item.mark,{garment:true});
+                return { id: item.id, label: g.label, html:html+wearable };
+            });
+        }
+        return this._section('Garments') + add
             + (items.length ? this._cards(items, 'remove-garment') : `<p class="rr-c3d-note">${this._t('Nothing worn. Pick an outfit above or add garments one by one.')}</p>`);
+    }
+
+    /** Updates only the Garments section on the Outfit tab so 60+ preset tiles and thumbnail images stay intact in the DOM. */
+    _refreshOutfitGarments() {
+        if (!this.root || this.tab !== 'outfit') { this._renderPanel(); return; }
+        const host = this.root.querySelector('.rr-c3d-garments-host');
+        if (!host) { this._renderPanel(); return; }
+        host.innerHTML = this._outfitGarmentsHtml();
+        this._cardify(host);
+        this._syncSliders();
+        const u = this.root.querySelector('.rr-c3d-undo'); if (u) u.disabled = !this._undo.length;
+        const r = this.root.querySelector('.rr-c3d-redo'); if (r) r.disabled = !this._redo.length;
     }
 
     _propsTab() {
@@ -1657,6 +1747,11 @@ class Character3DBuilder {
             const index = this._thumbQueue.findIndex(q => keys.has(q.key));
             if (index < 0) return;
             if (!this._view || !this.pack || !this._result) { this._pumpThumbs(); return; }
+            // Never compete with an active live build, pending rebuild, or active drag for CPU on weak laptops.
+            if (this._liveJob?.busy || this._pending || this._settle || this._dragDebounce || this._rangeDrag || this._outfitRefineTimer || this._result?.quickOutfit) {
+                this._pumpThumbs(300);
+                return;
+            }
             // A change under 350 ms ago (a slider being dragged): one timer for what is left of it, not one every 16 ms.
             const rest = 350 - (Date.now() - this._lastChange);
             if (rest > 0) { this._pumpThumbs(Math.max(17, rest)); return; }
@@ -1848,7 +1943,8 @@ class Character3DBuilder {
             envMap: glossy ? reflections : null, combine: THREE.AddOperation, reflectivity: metal ? 0.65 : kind === 'goo' ? 0.4 : 0.12,
             side: part.doubleSided ? THREE.DoubleSide : THREE.FrontSide,
             transparent: !opaque, opacity: part.opacity ?? 1,
-            alphaTest: part.cutout ? (part.alphaCutoff ?? 0.5) : 0, depthWrite: opaque
+            alphaTest: part.cutout ? (part.alphaCutoff ?? 0.5) : 0, depthWrite: opaque,
+            ...(part.clothDetail && (part.cutout || part.name === 'Garment creases' || part.name === 'Garment construction shadows') ? { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 } : {})
         });
         const relief = part.normalTexture && result.textures[part.normalTexture];
         if(relief){
@@ -2124,8 +2220,14 @@ class Character3DBuilder {
         if (!this.root || this.root !== root || this._thumbEpoch !== epoch || !this.root.querySelector('.rr-c3d-canvas')) return;
         if (this._previewPaused) { this._startOwed = true; return; }
         this._makeView();
-        this._status('');
-        this._rebuild();
+        // When the live preview worker is available, build the initial character off-page so opening Character Builder
+        // never freezes the editor UI and the live worker cache is warm before the first slider drag.
+        if (this._view && this._livePool?.()) {
+            this._rebuildOffPage();
+        } else {
+            this._status('');
+            this._rebuild();
+        }
         if(this.tab==='outfit')this._renderPanel();
         this._refreshThumbs();
     }
@@ -2559,13 +2661,16 @@ class Character3DBuilder {
      * skeleton with the body's joints. No garment is cut, no hair grown, no
      * picture painted; the whole character is built once the slider rests.
      */
-    _fastShape() {
+    _fastShape(path) {
         const view = this._view, result = this._result, pack = this.pack;
-        // The shared human sculpt refits its offsets, eyes, lids and scalp
-        // with the recipe. Moving an earlier model by its old skin bindings
-        // shows a different face until release. Use the same off-page full
-        // build for input and change; the newest recipe is already coalesced.
-        if (window.RRHeadMesh?.applies(this.recipe) || this.recipe.shapes?.abs > 1) return false;
+        const hasHeadSwap = !!(result && result.parts && result.parts.some(p => p.headSwap));
+        // On legacy RRHeadMesh, or on face/gender/age/headSize sliders over HeadSwap, use the off-page full build so
+        // face offsets and scans are never stretched. Non-face body sliders (height, weight, muscle, proportions, etc.)
+        // on HeadSwap can update live at interactive frame rates and settle with a full build on release.
+        if (hasHeadSwap) {
+            if (!path || Character3DBuilder.HEAD_SWAP_NON_FAST.test(path)) return false;
+        } else if (window.RRHeadMesh?.applies(this.recipe)) return false;
+        if (this.recipe.shapes?.abs > 1) return false;
         // These fitted features change their rest skeleton or the shared cranial rim.
         // Rebuild them with the new body rather than temporarily stretching old fittings.
         if (this.recipe.head?.heads===2 || this.recipe.features?.arms?.type === 'insect' || this.recipe.features?.machinery?.type === 'android') return false;
@@ -2648,6 +2753,7 @@ class Character3DBuilder {
     _fastApply(shaped, normals, jointHeads) {
         const view = this._view, result = this._result, pack = this.pack, F = this._fast;
         if (!view || !F || F.result !== result) return;
+        view._geoMutated = true;
         this._stopPreviewTween();
         const translated = new Set((view.action?.getClip().tracks || []).filter(t => t.name.endsWith('.position')).map(t => t.name.slice(0, -9)));
         const posed = view.bones.map(b => ({ position: b.position.clone(), quaternion: b.quaternion.clone(), scale: b.scale.clone() }));
@@ -2655,8 +2761,46 @@ class Character3DBuilder {
         for (const v of pack.body.source) floor = Math.min(floor, shaped[v * 3 + 1]);
         const lift = F.floor - floor;
         let chest = null;
+        // Compute new head frame once when HeadSwap rigid parts exist (~0.05 ms).
+        let hf1 = null, hScale = 1;
+        if (F.headFrame) {
+            hf1 = Character3DBuilder._headFrame(pack, shaped);
+            hScale = hf1 && F.headFrame.E > 1e-4 ? hf1.E / F.headFrame.E : 1;
+        }
         result.parts.forEach((part, k) => {
             const map = F.maps[k], base = F.bases[k], g = view.meshes[k].geometry, pos = g.getAttribute('position'), a = pos.array;
+            if (F.headRigid && F.headRigid[k] && hf1 && F.headFrame) {
+                const f0 = F.headFrame, o0x = f0.o[0], o0y = f0.o[1] + F.modelLift, o0z = f0.o[2];
+                const o1x = hf1.o[0], o1y = hf1.o[1] + F.modelLift + lift, o1z = hf1.o[2];
+                for (let i = 0; i < a.length; i += 3) {
+                    a[i] = o1x + (base[i] - o0x) * hScale;
+                    a[i + 1] = o1y + (base[i + 1] - o0y) * hScale;
+                    a[i + 2] = o1z + (base[i + 2] - o0z) * hScale;
+                }
+                const ss = part.seamShade;
+                if (ss) {
+                    const offs = ss.offsets, verts = ss.vertices, wts = ss.weights, fade = ss.fade, S0 = F.shaped;
+                    const o0yS = f0.o[1], o1yS = hf1.o[1];
+                    for (let i = 0, n = fade.length; i < n; i++) {
+                        const w = fade[i];
+                        if (!(w > 0)) continue;
+                        let rx = 0, ry = 0, rz = 0, ws = 0;
+                        for (let j = offs[i], end = offs[i + 1]; j < end; j++) {
+                            const v3 = verts[j] * 3, wt = wts[j];
+                            rx += (shaped[v3] - (o1x + (S0[v3] - o0x) * hScale)) * wt;
+                            ry += (shaped[v3 + 1] - (o1yS + (S0[v3 + 1] - o0yS) * hScale)) * wt;
+                            rz += (shaped[v3 + 2] - (o1z + (S0[v3 + 2] - o0z) * hScale)) * wt;
+                            ws += wt;
+                        }
+                        if (ws > 0) {
+                            const kk = w / ws;
+                            a[i * 3] += rx * kk; a[i * 3 + 1] += ry * kk; a[i * 3 + 2] += rz * kk;
+                        }
+                    }
+                }
+                pos.needsUpdate = true;
+                return;
+            }
             if (part.chestDetail) {
                 chest ||= RRCharacterDetail.chestParts(pack, { shaped }, this.recipe, result.parts[0], part.chestReach, true);
                 const detail = part.decal ? chest.overlay : chest.base;
@@ -2796,9 +2940,18 @@ class Character3DBuilder {
             }
             return best;
         };
+        const hasHeadSwap = result.parts.some(p => p.headSwap);
+        const headFrame = hasHeadSwap ? Character3DBuilder._headFrame(pack, P) : null;
+        const headRigid = new Uint8Array(result.parts.length);
         const maps = result.parts.map((part, k) => {
             const n = part.positions.length / 3;
             if (k === 0) return Int32Array.from(pack.body.source);
+            // HeadSwap parts (Head, Eyes, Mouth, Teeth, Tongue, grown Hair/Brows/Lashes) transform rigidly with the
+            // head frame (and snap the neck via seamShade), avoiding expensive nearest-vertex searches over ~20k verts.
+            if (headFrame && (part.headSwap || part.grownOnHead || part.stillEyes)) {
+                headRigid[k] = 1;
+                return null;
+            }
             // Refined surfaces carry exact interpolation; this map only supplies their vertex count.
             if (part.interpolation) return Int32Array.from({ length: n }, (_, i) => part.interpolation.vertices[part.interpolation.offsets[i]]);
             if (part.name === 'Genitals') return Int32Array.from(pack.helpers.genital.source);
@@ -2809,7 +2962,7 @@ class Character3DBuilder {
             return m;
         });
         return {
-            result, maps, shaped: Float32Array.from(P), floor: floorBody,
+            result, maps, headFrame, headRigid, shaped: Float32Array.from(P), floor: floorBody,
             modelLift: result.parts[0].positions[1] - P[pack.body.source[0] * 3 + 1],
             bases: result.parts.map(p => Float32Array.from(p.positions)),
             joints: RRHumanBody.joints(pack, P).map(j => j.head.slice())
@@ -2845,12 +2998,16 @@ class Character3DBuilder {
         if (job.busy) { job.owed = true; return; }
         job.busy = true;
         this._rebuildOwed = false;
+        if (this._shadeTimer) { clearTimeout(this._shadeTimer); this._shadeTimer = 0; }
+        if (this._outfitRefineTimer) { clearTimeout(this._outfitRefineTimer); this._outfitRefineTimer = 0; }
         const epoch = this._thumbEpoch, recipe = JSON.parse(JSON.stringify(this.recipe)), drag = this._rangeDrag;
+        const outfitSig = JSON.stringify(recipe.outfit || []);
+        const wantQuickOutfit = !!(this._weak && this.human && !this.slime && !drag && recipe.outfit?.length && this._shownOutfitSig !== undefined && outfitSig !== this._shownOutfitSig);
         (async () => {
             this._loadOutfitEmblems?.();
             this._loadArtPictures?.(recipe);
             await this._configurePreview(pool, recipe, '_liveMarks');
-            return pool.build({ key: 'live', cacheKey: 'live', recipe, options: { live: true, ...this._buildOptions() } });
+            return pool.build({ key: 'live', cacheKey: 'live', recipe, options: { live: true, ...this._buildOptions(), ...(wantQuickOutfit ? { quickOutfit: true } : {}) } });
         })().then(result => {
             // Free again whatever became of the result: a build left "busy" (the epoch moved on while it ran: a swatch,
             // a scroll) would hold every later live build back until the tool was opened again.
@@ -2870,8 +3027,14 @@ class Character3DBuilder {
             if (this._settle) return;
             this.cache.skinKey = result.skinKey;
             if (result.textures?.['skin.png']) this.cache.skin = result.textures['skin.png'];
+            this._shownOutfitSig = outfitSig;
             this._applyBuild(result, recipe);
             if (!current || job.owed) { job.owed = false; this._queueRebuild(); }
+            else if (result.quickOutfit) {
+                // Stage 1 quick outfit preview is already on screen; automatically refine to full drape/seams/fabric off-page
+                // once the user pauses on a choice (750 ms avoids starting a heavy refine while clicking through presets).
+                this._outfitRefineTimer = setTimeout(() => { this._outfitRefineTimer = 0; if (this._view && !this._previewPaused) this._queueRebuild(); }, 750);
+            } else if (this._thumbQueue?.length) this._pumpThumbs?.(350);
         }, error => {
             job.busy = false;
             if (this._thumbEpoch !== epoch || !this._view) return;
@@ -2884,6 +3047,8 @@ class Character3DBuilder {
     }
 
     _buildOptions() {
+        // Keep crisp 1024px preview atlas/skin resolution on weak GPUs (2048px on desktop/saves) so detailed outfits
+        // (e.g. Space Marine, sci-fi suits) stay sharp; Stage 1 quickOutfit renders at 256px and refines to 1024px.
         return { quality: 'preview', bodyArtPictures: this._artPictures, atlasSize: this._weak ? 1024 : undefined, hairBudget: this._weak ? 0.45 : 1, draft: !!((this.slime || !this.human) && this._dragDraft) };
     }
 
@@ -2902,6 +3067,7 @@ class Character3DBuilder {
             this._status(this._t('This character could not be built.'), 'error');
             return;
         }
+        this._shownOutfitSig = JSON.stringify(this.recipe.outfit || []);
         this._applyBuild(result, this.recipe);
     }
 
@@ -2917,9 +3083,14 @@ class Character3DBuilder {
         const exact = this._builtFor === JSON.stringify(this.recipe);
         if (this._talk) this._talk.stop();
         this._show(result);
+        // Clear initial "Loading…" status once the first off-page build arrives.
+        if (this.root?.querySelector('.rr-c3d-status')?.textContent === this._t('Loading…')) this._status('');
         // The drag's fast path made ready while the page is idle, so the first move of a slider does not wait on it.
-        if (result.plan === 'human' && result.built && !(result.recipe?.shapes?.abs > 1) && !window.RRHeadMesh?.applies(result.recipe || this.recipe)) {
-            const ready = () => { if (this._result === result && this._view && (!this._fast || this._fast.result !== result)) this._fast = this._fastStart(result); };
+        if (result.plan === 'human' && result.built && !(result.recipe?.shapes?.abs > 1) && (result.parts.some(p => p.headSwap) || !window.RRHeadMesh?.applies(result.recipe || this.recipe))) {
+            const ready = () => {
+                if (this._result === result && this._view && (!this._fast || this._fast.result !== result)) this._fast = this._fastStart(result);
+                if (this._view && this.pack && !this._liveJob?.busy && this._shapeWorkerRef === undefined) this._shapeWorker();
+            };
             if (typeof requestIdleCallback === 'function') requestIdleCallback(ready, { timeout: 1500 }); else setTimeout(ready, 400);
         }
         this._showExpression();
@@ -3027,6 +3198,7 @@ class Character3DBuilder {
     _stepPreviewTween(now) {
         const tween = this._previewTween;
         if (!tween) return;
+        if (tween.view) tween.view._geoMutated = true;
         this._restorePreviewRig(tween);
         // A stream of samples must keep moving: restarting an ease-in for
         // every completed build repeatedly stopped the surface mid-drag.
@@ -3076,10 +3248,11 @@ class Character3DBuilder {
             }
             old.dispose();
         }
-        // The painted skin is in: no tint stands in for it any more.
-        const body = view.meshes[0];
-        if (body && body.material.userData.tinted && this.cache.skinKey !== body.material.userData.tintFrom) {
-            body.material.color.set(0xffffff); body.material.userData.tinted = false;
+        // The painted skin is in: no tint stands in for it any more (body and swapped head alike).
+        for (const m of view.meshes) {
+            if (m && m.material.userData.tinted && this.cache.skinKey !== m.material.userData.tintFrom) {
+                m.material.color.set(0xffffff); m.material.userData.tinted = false;
+            }
         }
     }
 
@@ -3093,13 +3266,43 @@ class Character3DBuilder {
         return true;
     }
 
-    _clearModel() {
+    _clearModel(keepGeos = null) {
         this._stopPreviewTween(false);
         const view = this._view;
         if (!view) return;
         view.held?.removeFromParent();
         if (view.mixer) { view.mixer.stopAllAction(); view.mixer.uncacheRoot(view.group); }
-        for (const m of view.meshes) { m.geometry.dispose(); m.material.dispose(); view.group.remove(m); }
+        // Retain one material per compiled shader variant (matching _drawThumb's kept pool) so ANGLE/D3D11
+        // on integrated GPUs never recompiles WebGL programs on every outfit switch.
+        const kept = view.keptMaterials || (view.keptMaterials = new Map());
+        const blank = view.blankTex || (view.blankTex = (() => {
+            const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat);
+            t.needsUpdate = true;
+            return t;
+        })());
+        for (const m of view.meshes) {
+            if (!keepGeos || !keepGeos.has(m.geometry)) m.geometry.dispose();
+            const mat = m.material;
+            const g = m.geometry;
+            const kind = mat ? [
+                mat.type, !!mat.map, !!mat.normalMap, mat.normalMap ? mat.normalMap.channel : 0,
+                !!mat.roughnessMap, !!mat.aoMap, !!mat.emissiveMap, !!mat.envMap, !!mat.vertexColors,
+                mat.alphaTest > 0, mat.side, !!mat.transparent, !!mat.alphaToCoverage,
+                !!g.getAttribute('uv1'), g.getAttribute('uv') ? 1 : 0, !!g.getAttribute('tangent')
+            ].join() : '';
+            if (kind && !kept.has(kind) && kept.size < 64) {
+                if (mat.map) mat.map = blank;
+                if (mat.normalMap) mat.normalMap = blank;
+                if (mat.roughnessMap) mat.roughnessMap = blank;
+                if (mat.metalnessMap) mat.metalnessMap = blank;
+                if (mat.aoMap) mat.aoMap = blank;
+                if (mat.emissiveMap) mat.emissiveMap = blank;
+                if (mat.sheenColorMap) mat.sheenColorMap = blank;
+                if (mat.iridescenceThicknessMap) mat.iridescenceThicknessMap = blank;
+                kept.set(kind, mat);
+            } else if (mat) mat.dispose();
+            view.group.remove(m);
+        }
         for (const b of view.bones) if (b.parent === view.group) view.group.remove(b);
         if (view.skeleton) view.skeleton.dispose();
         view.meshes = []; view.bones = []; view.skeleton = null; view.mixer = null; view.action = null;
@@ -3144,7 +3347,8 @@ class Character3DBuilder {
             roughness: part.roughness ?? 0.6, metalness: part.metalness ?? 0,
             side: part.doubleSided ? THREE.DoubleSide : THREE.FrontSide,
             transparent: !opaque, opacity: part.opacity ?? 1,
-            alphaTest: part.cutout ? (part.alphaCutoff ?? 0.5) : 0, depthWrite: opaque
+            alphaTest: part.cutout ? (part.alphaCutoff ?? 0.5) : 0, depthWrite: opaque,
+            ...(part.clothDetail && (part.cutout || part.name === 'Garment creases' || part.name === 'Garment construction shadows') ? { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 } : {})
         });
         const linearMap = name => {
             const pic = name && result.textures[name];
@@ -3224,6 +3428,24 @@ class Character3DBuilder {
         return result.plan + '|' + result.bones.map(b => b.name + ':' + b.parent).join(',') + '|' + result.parts.map(p => [p.name, p.positions.length, p.index.length, p.texture || '', p.normalTexture || '', p.emissiveTexture || '', p.metallicRoughnessTexture || '', p.iridescence || 0, p.iridescenceIOR || 0, String(p.iridescenceThicknessRange || ''), p.iridescenceThicknessTexture || '', p.roughness ?? .6, p.metalness ?? 0, JSON.stringify(p.skinFinish || null), p.normalScale ?? 1, p.kind || '', p.doubleSided ? 1 : 0, p.opacity ?? 1, !!p.uvs, !!p.uvs1, p.normalTexCoord || 0, p.occlusionTexture || '', p.fabric || '', p.sheen ? p.sheen.strength + '/' + p.sheen.roughness : '', !!p.colors, !!p.keepColors].join(':')).join(';');
     }
 
+    /** Fast rest-pose AABB directly from part position buffers (avoids Three.js Box3.setFromObject CPU skinning over ~100k verts). */
+    static _partsBounds(parts) {
+        let minX = Infinity, minY = Infinity, minZ = Infinity;
+        let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+        for (let k = 0; k < parts.length; k++) {
+            const p = parts[k].positions;
+            if (!p) continue;
+            for (let i = 0, len = p.length; i < len; i += 3) {
+                const x = p[i], y = p[i + 1], z = p[i + 2];
+                if (x < minX) minX = x; if (x > maxX) maxX = x;
+                if (y < minY) minY = y; if (y > maxY) maxY = y;
+                if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+            }
+        }
+        if (!Number.isFinite(minX)) return { min: { x: -0.3, y: 0, z: -0.2 }, max: { x: 0.3, y: 1.7, z: 0.2 } };
+        return { min: { x: minX, y: minY, z: minZ }, max: { x: maxX, y: maxY, z: maxZ } };
+    }
+
     /**
      * A slider moved and nothing was added or taken away: the same meshes take
      * the new positions and normals, the skeleton its new joints. No buffers,
@@ -3272,12 +3494,12 @@ class Character3DBuilder {
         view.idleClip = result.clips?.[0] || null;
         view.bodySkin = result.parts.find(p => p.name === 'Body') || null;
         this._restHeights(result.bones);
-        const box = new THREE.Box3().setFromObject(view.group);
+        const box = Character3DBuilder._partsBounds(result.parts);
         view.height = Math.max(0.2, result.height);
         view.bodyHeight = result.bodyHeight || result.height;
         this._faceFrame(result);
         view.depth = box.max.z;
-        view.bodyCenter = box.getCenter(new THREE.Vector3()).toArray();
+        view.bodyCenter = [(box.min.x + box.max.x) * 0.5, (box.min.y + box.max.y) * 0.5, (box.min.z + box.max.z) * 0.5];
         view.extent = Math.max(view.height, box.max.x - box.min.x, box.max.z - box.min.z);
         view.blob.scale.set(Math.max(0.25, (box.max.x - box.min.x) * 0.55), Math.max(0.25, (box.max.z - box.min.z) * 0.75 + 0.08), 1);
         view.blob.position.x = (box.max.x + box.min.x) / 2; view.blob.position.z = (box.max.z + box.min.z) / 2;
@@ -3310,7 +3532,31 @@ class Character3DBuilder {
         const structure = this._structure(result);
         if (view.structure === structure && view.meshes.length) { this._swapTextures(result); this._update(result); return; }
         const time = view.action ? view.action.time : 0;
-        this._clearModel();
+        // Reuse unchanged part BufferGeometries (e.g. HeadSwap, Hair, Eyes, Mouth) when switching outfits so
+        // unchanged ~40k-tri meshes skip typed-array copies and GPU VBO re-uploads.
+        const reusable = new Map(), keptGeos = new Set();
+        if (!view._geoMutated && view._partRefs && view._partRefs.length === view.meshes.length) {
+            for (let i = 0; i < view.meshes.length; i++) {
+                const oldP = view._partRefs[i], oldG = view.meshes[i]?.geometry;
+                if (oldP && oldG && !oldG.userData?.aoAdded && oldP.positions) {
+                    reusable.set(oldP.positions, { p: oldP, g: oldG });
+                }
+            }
+        }
+        const matchedGeos = new Array(result.parts.length);
+        for (let i = 0; i < result.parts.length; i++) {
+            const part = result.parts[i], prev = part.positions && reusable.get(part.positions);
+            if (prev && prev.p.index === part.index && prev.p.normals === part.normals && prev.p.uvs === part.uvs
+                && prev.p.uvs1 === part.uvs1 && prev.p.colors === part.colors && prev.p.joints === part.joints
+                && prev.p.weights === part.weights && prev.p.tangents === part.tangents) {
+                matchedGeos[i] = prev.g;
+                keptGeos.add(prev.g);
+                reusable.delete(part.positions);
+            }
+        }
+        this._clearModel(keptGeos);
+        view._geoMutated = false;
+        view._partRefs = result.parts;
         view.structure = structure;
         const bones = result.bones.map(b => { const bone = new THREE.Bone(); bone.name = b.name; return bone; });
         result.bones.forEach((b, i) => {
@@ -3321,23 +3567,27 @@ class Character3DBuilder {
         });
         view.group.updateMatrixWorld(true);
         const skeleton = new THREE.Skeleton(bones);
-        for (const part of result.parts) {
-            const g = new THREE.BufferGeometry();
-            g.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(part.positions), 3));
-            g.setAttribute('normal', new THREE.BufferAttribute(Float32Array.from(part.normals), 3));
-            if (part.uvs) g.setAttribute('uv', new THREE.BufferAttribute(Float32Array.from(part.uvs), 2));
-            // A cloth's tiles (RRCharacterFabric) on their own coordinates, as the saved file's TEXCOORD_1.
-            if (part.uvs1) g.setAttribute('uv1', new THREE.BufferAttribute(Float32Array.from(part.uvs1), 2));
-            if (part.colors) g.setAttribute('color', new THREE.BufferAttribute(Float32Array.from(part.colors), 3));
-            // The strand's direction, for highlights that run along the hair.
-            if (part.tangents && part.tangents.length === part.positions.length) {
-                const t4 = new Float32Array(part.positions.length / 3 * 4);
-                for (let i = 0; i < t4.length / 4; i++) { t4[i * 4] = part.tangents[i * 3]; t4[i * 4 + 1] = part.tangents[i * 3 + 1]; t4[i * 4 + 2] = part.tangents[i * 3 + 2]; t4[i * 4 + 3] = 1; }
-                g.setAttribute('tangent', new THREE.BufferAttribute(t4, 4));
+        for (let pi = 0; pi < result.parts.length; pi++) {
+            const part = result.parts[pi];
+            let g = matchedGeos[pi];
+            if (!g) {
+                g = new THREE.BufferGeometry();
+                g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(part.positions), 3));
+                g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(part.normals), 3));
+                if (part.uvs) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(part.uvs), 2));
+                // A cloth's tiles (RRCharacterFabric) on their own coordinates, as the saved file's TEXCOORD_1.
+                if (part.uvs1) g.setAttribute('uv1', new THREE.BufferAttribute(new Float32Array(part.uvs1), 2));
+                if (part.colors) g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(part.colors), 3));
+                // The strand's direction, for highlights that run along the hair.
+                if (part.tangents && part.tangents.length === part.positions.length) {
+                    const t4 = new Float32Array(part.positions.length / 3 * 4);
+                    for (let i = 0; i < t4.length / 4; i++) { t4[i * 4] = part.tangents[i * 3]; t4[i * 4 + 1] = part.tangents[i * 3 + 1]; t4[i * 4 + 2] = part.tangents[i * 3 + 2]; t4[i * 4 + 3] = 1; }
+                    g.setAttribute('tangent', new THREE.BufferAttribute(t4, 4));
+                }
+                g.setAttribute('skinIndex', new THREE.BufferAttribute(new Uint16Array(part.joints), 4));
+                g.setAttribute('skinWeight', new THREE.BufferAttribute(new Float32Array(part.weights), 4));
+                g.setIndex(new THREE.BufferAttribute(new Uint32Array(part.index), 1));
             }
-            g.setAttribute('skinIndex', new THREE.BufferAttribute(Uint16Array.from(part.joints), 4));
-            g.setAttribute('skinWeight', new THREE.BufferAttribute(Float32Array.from(part.weights), 4));
-            g.setIndex(new THREE.BufferAttribute(Uint32Array.from(part.index), 1));
             const mesh = new THREE.SkinnedMesh(g, this._material(part, result, null, view.scene));
             mesh.frustumCulled = false;
             // Hair finer than the shadow's own texels (body hair, brows, lashes) casts none.
@@ -3359,7 +3609,7 @@ class Character3DBuilder {
         view.resumeAt = time;
         this._restHeights(result.bones);
         // Frame what was built: its height, and for a creature its length.
-        const box = new THREE.Box3().setFromObject(view.group);
+        const box = Character3DBuilder._partsBounds(result.parts);
         // A new body plan, or a body far bigger or smaller than the last, is framed afresh.
         const firstFrame = !view.height || view.plan !== result.plan || Math.abs(Math.log(Math.max(0.2, result.height) / view.height)) > 0.35;
         view.plan = result.plan;
@@ -3367,7 +3617,7 @@ class Character3DBuilder {
         view.bodyHeight = result.bodyHeight || result.height;
         this._faceFrame(result);
         view.depth = box.max.z;
-        view.bodyCenter = box.getCenter(new THREE.Vector3()).toArray();
+        view.bodyCenter = [(box.min.x + box.max.x) * 0.5, (box.min.y + box.max.y) * 0.5, (box.min.z + box.max.z) * 0.5];
         view.extent = Math.max(view.height, box.max.x - box.min.x, box.max.z - box.min.z);
         if (firstFrame) this._frame('body');
         if (view.key.castShadow) {
@@ -3399,7 +3649,12 @@ class Character3DBuilder {
         clearTimeout(this._shadeTimer);
         this._shadingOwed = false;
         this._shadeTimer = setTimeout(() => {
+            this._shadeTimer = 0;
             if (this._previewPaused) { this._shadingOwed = true; return; }
+            if (this._liveJob?.busy || this._pending || this._settle || this._dragDebounce || this._rangeDrag || this._outfitRefineTimer || this._result?.quickOutfit) {
+                this._queueShading();
+                return;
+            }
             const result = this._result, view = this._view;
             if (!result || !view || result.shaded) return;
             const apply = ao => {
@@ -3413,6 +3668,7 @@ class Character3DBuilder {
                     const mesh = view.meshes[k];
                     if (!mesh || !part.colors) return;
                     mesh.geometry.setAttribute('color', new THREE.BufferAttribute(Float32Array.from(part.colors), 3));
+                    if (mesh.geometry.userData) mesh.geometry.userData.aoAdded = true;
                     if (!mesh.material.vertexColors) { mesh.material.vertexColors = true; mesh.material.needsUpdate = true; }
                 });
                 result.shaded = true;
@@ -3425,17 +3681,23 @@ class Character3DBuilder {
             const parts = result.parts.map(p => (p.noShade ? { positions: new Float32Array(0), normals: new Float32Array(0), index: new Uint32Array(0) } : { positions: Float32Array.from(p.positions), normals: Float32Array.from(p.normals), index: Uint32Array.from(p.index), doubleSided: !!p.doubleSided }));
             worker.onmessage = e => { if (e.data.id === id) apply(e.data.ao); };
             worker.postMessage({ id, parts });
-        }, 300);
+        }, this._weak ? 900 : 300);
     }
 
-    /** Tints the body's material from the skin it shows toward `hex`; false when there is nothing to tint. */
+    /** Tints the body (and swapped head) material from the skin it shows toward `hex`; false when there is nothing to tint. */
     _tintSkin(hex) {
         const view = this._view, mesh = view && view.meshes[0], painted = this._result && this._result.recipe.skin;
         if (!mesh || !painted || this.recipe.plan === 'quadruped') return false;
         const a = new THREE.Color(painted), b = new THREE.Color(hex);
-        mesh.material.color.setRGB(Math.min(4, b.r / Math.max(0.02, a.r)), Math.min(4, b.g / Math.max(0.02, a.g)), Math.min(4, b.b / Math.max(0.02, a.b)));
-        if (!mesh.material.userData.tinted) mesh.material.userData.tintFrom = this.cache.skinKey;
-        mesh.material.userData.tinted = true;
+        const rr = Math.min(4, b.r / Math.max(0.02, a.r)), gg = Math.min(4, b.g / Math.max(0.02, a.g)), bb = Math.min(4, b.b / Math.max(0.02, a.b));
+        const parts = this._result.parts || [];
+        for (let k = 0; k < view.meshes.length; k++) {
+            const m = view.meshes[k], p = parts[k];
+            if (k !== 0 && !(p && p.headSwap && p.kind === 'skin')) continue;
+            m.material.color.setRGB(rr, gg, bb);
+            if (!m.material.userData.tinted) m.material.userData.tintFrom = this.cache.skinKey;
+            m.material.userData.tinted = true;
+        }
         this._draw();
         return true;
     }
@@ -4377,6 +4639,34 @@ Character3DBuilder.fitThumbnailFrame = function(bounds, yaw, pitch, fov, aspect 
 /** Sliders that only reshape the body: the drag's fast path can follow them. */
 Character3DBuilder.bodyPath = function(path) {
     return /^(shapes\.|morph\.|anatomy\.(length|girth|testicles|mons|labia|innerLabia|clitoris|fold|nipple|nippleProjection)$|gender$|age$|height$|weight$|muscle$|cup$|firmness$|proportions$|headSize$)/.test(path);
+};
+
+/** Sliders that reshape the swapped head scan or face directly (always use full off-page build, never fast-shape). */
+Character3DBuilder.HEAD_SWAP_NON_FAST = /^(ancestry\.|morph\.|shapes\.(head|face|jaw|chin|cheek|nose|eye|brow|lip|mouth|ear|forehead|temple|skull|neck))/i;
+
+/** Eye-midpoint and eye-to-chin head frame on `shaped`, for rigid HeadSwap motion during body slider drags. */
+Character3DBuilder._headFrame = function(pack, X) {
+    if (!pack || !X || !window.RRHumanBody?.headFields) return null;
+    const F = RRHumanBody.headFields(pack);
+    let lx = 0, ly = 0, lz = 0, lc = 0, rx = 0, ry = 0, rz = 0, rc = 0;
+    for (let i = 0; i < F.eyeIds.length; i++) {
+        const v = F.eyeIds[i] * 3, x = X[v], y = X[v + 1], z = X[v + 2];
+        if (x > 0) { lx += x; ly += y; lz += z; lc++; }
+        else if (x < 0) { rx += x; ry += y; rz += z; rc++; }
+    }
+    const ox = (lc ? lx / lc : 0) * 0.5 + (rc ? rx / rc : 0) * 0.5;
+    const oy = (lc ? ly / lc : 0) * 0.5 + (rc ? ry / rc : 0) * 0.5;
+    const oz = (lc ? lz / lc : 0) * 0.5 + (rc ? rz / rc : 0) * 0.5;
+    let chin = Infinity;
+    const src = pack.body.source;
+    for (let i = 0; i < src.length; i++) {
+        const v = src[i];
+        if (F.w[v] > 0.3 && Math.abs(X[v * 3]) < 0.012 && X[v * 3 + 2] > oz) {
+            const y = X[v * 3 + 1];
+            if (y < chin) chin = y;
+        }
+    }
+    return Number.isFinite(chin) ? { o: [ox, oy, oz], E: oy - chin } : null;
 };
 
 /** Everything except the one value being dragged must still match. */

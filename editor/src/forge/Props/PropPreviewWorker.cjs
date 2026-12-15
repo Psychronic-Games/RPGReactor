@@ -23,6 +23,35 @@ function scriptFiles(editorDir = path.resolve(__dirname, '..', '..', '..')) {
 }
 
 const checksum = array => {
+    if (ArrayBuffer.isView(array)) {
+        const byteLen = array.byteLength, byteOff = array.byteOffset;
+        let h1 = (array.length ^ 2166136261) >>> 0, h2 = (byteLen ^ 0x9e3779b9) >>> 0;
+        const aligned = (byteOff & 3) === 0;
+        const n32 = aligned ? (byteLen >>> 2) : 0;
+        if (n32 > 0) {
+            const u32 = new Uint32Array(array.buffer, byteOff, n32);
+            for (let i = 0; i < n32; i++) {
+                const w = u32[i];
+                h1 = Math.imul(h1 ^ w, 16777619) >>> 0;
+                h2 = Math.imul(h2 + w, 2654435761) >>> 0;
+            }
+            const rem = byteLen & 3;
+            if (rem) {
+                const u8 = new Uint8Array(array.buffer, byteOff + (n32 << 2), rem);
+                for (let i = 0; i < rem; i++) {
+                    h1 = Math.imul(h1 ^ u8[i], 16777619) >>> 0;
+                    h2 = Math.imul(h2 + u8[i], 2654435761) >>> 0;
+                }
+            }
+        } else {
+            const u8 = new Uint8Array(array.buffer, byteOff, byteLen);
+            for (let i = 0; i < byteLen; i++) {
+                h1 = Math.imul(h1 ^ u8[i], 16777619) >>> 0;
+                h2 = Math.imul(h2 + u8[i], 2654435761) >>> 0;
+            }
+        }
+        return h1 * 4294967296 + h2;
+    }
     let sum = array.length;
     for (let i = 0; i < array.length; i++) sum = (sum * 31 + array[i] * 1024) % 4294967291;
     return sum;

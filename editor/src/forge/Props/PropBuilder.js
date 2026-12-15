@@ -26,7 +26,8 @@ class PropBuilder {
         this._view = null;
         this._pending = 0;
         this._offPageEpoch = 0;
-        this._slowKinds = new Set();
+        // Known heavy non-moving kinds start off-page right away so the first click never freezes the editor UI.
+        this._slowKinds = new Set(['vehicle', 'garment', 'planet', 'moon', 'nature', 'asteroid', 'shield', 'container']);
         this._pageKinds = new Set();
         this._images = {};
         this._failedImages = new Set();
@@ -66,6 +67,7 @@ class PropBuilder {
 
     detach() {
         const view = this._view;
+        clearTimeout(this._dragDebounce); this._dragDebounce = 0;
         if (this._pending > 0) { cancelAnimationFrame(this._pending); this._pending = 0; }
         const previewImg = this.root?.querySelector?.('.rr-c3d-export img');
         if (previewImg?.src?.startsWith('blob:')) URL.revokeObjectURL(previewImg.src);
@@ -440,7 +442,14 @@ class PropBuilder {
                 if (refocus && this.root) [...this.root.querySelectorAll('.rr-c3d-panel [data-path]')].find(n => n.dataset.path === path)?.focus?.({ preventScroll: true });
             }
         }
+        clearTimeout(this._dragDebounce); this._dragDebounce = 0;
         this._quick = !committed;
+        // On weak GPUs, debounce drags on slow prop kinds (vehicle, garment, planet, etc.) so the worker does not get
+        // trapped in an early mid-drag sample instead of building the value the user settled on.
+        if (this._weak && !committed && el.type === 'range' && this._slowKinds?.has(this.kind)) {
+            this._dragDebounce = setTimeout(() => { this._dragDebounce = 0; this._queueRebuild(); }, 120);
+            return;
+        }
         this._queueRebuild();
     }
 
@@ -514,6 +523,10 @@ class PropBuilder {
         this._renderPanel();
         this._rebuild();
         this._status('');
+        // Pre-warm the off-page preview worker during idle time so the first heavy prop or slider drag starts warm.
+        const warm = () => { if (this._view && this._previewClient === undefined) this._offPage(); };
+        if (typeof requestIdleCallback === 'function') requestIdleCallback(warm, { timeout: 1200 });
+        else setTimeout(warm, 300);
     }
 
     _makeView() {

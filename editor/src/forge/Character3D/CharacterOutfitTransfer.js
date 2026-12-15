@@ -650,7 +650,7 @@
                 list.push(t / 3);
             }
         }
-        return { map, cell, key, P, faces };
+        return { map, cell, key, P, faces, _mark: new Uint32Array(Math.ceil(faces.length / 3)), _stamp: 0 };
     }
 
     /** The closest point of triangle abc to p: { d2, bary }. */
@@ -675,56 +675,124 @@
     /** The nearest triangle of the grid to p (searching out to `reach` meters), or null. */
     function nearestTriangle(grid, p, reach, pick) {
         const { cell, map, key, P, faces } = grid;
-        const cx = Math.floor(p[0] / cell), cy = Math.floor(p[1] / cell), cz = Math.floor(p[2] / cell);
-        let best = null, bd = Infinity;
-        const seen = new Set();
+        const px = p[0], py = p[1], pz = p[2];
+        const cx = Math.floor(px / cell), cy = Math.floor(py / cell), cz = Math.floor(pz / cell);
+        let mark = grid._mark;
+        if (!mark) mark = grid._mark = new Uint32Array(Math.ceil(faces.length / 3));
+        let stamp = (grid._stamp = ((grid._stamp || 0) + 1) >>> 0);
+        if (stamp === 0) { mark.fill(0); stamp = grid._stamp = 1; }
+        let bestT = -1, bd = Infinity, b0 = 0, b1 = 0, b2 = 0, qx = 0, qy = 0, qz = 0;
         const rings = Math.ceil(reach / cell);
         for (let r = 0; r <= rings; r++) {
             for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) for (let k = -r; k <= r; k++) {
                 if (Math.max(Math.abs(i), Math.abs(j), Math.abs(k)) !== r) continue;
                 const list = map.get(key(cx + i, cy + j, cz + k));
                 if (!list) continue;
-                for (const t of list) {
-                    if (seen.has(t) || (pick && !pick(t))) continue;
-                    seen.add(t);
-                    const a = faces[t * 3] * 3, b = faces[t * 3 + 1] * 3, c = faces[t * 3 + 2] * 3;
-                    const hit = closestOnTriangle(p, [P[a], P[a + 1], P[a + 2]], [P[b], P[b + 1], P[b + 2]], [P[c], P[c + 1], P[c + 2]]);
-                    const d = (hit.q[0] - p[0]) ** 2 + (hit.q[1] - p[1]) ** 2 + (hit.q[2] - p[2]) ** 2;
-                    if (d < bd) { bd = d; best = { t, bary: hit.bary, q: hit.q, d: Math.sqrt(d) }; }
+                for (let li = 0, ll = list.length; li < ll; li++) {
+                    const t = list[li];
+                    if (mark[t] === stamp) continue;
+                    mark[t] = stamp;
+                    if (pick && !pick(t)) continue;
+                    const t3 = t * 3, a = faces[t3] * 3, b = faces[t3 + 1] * 3, c = faces[t3 + 2] * 3;
+                    const ax = P[a], ay = P[a + 1], az = P[a + 2];
+                    const bx = P[b], by = P[b + 1], bz = P[b + 2];
+                    const cx0 = P[c], cy0 = P[c + 1], cz0 = P[c + 2];
+                    const abx = bx - ax, aby = by - ay, abz = bz - az;
+                    const acx = cx0 - ax, acy = cy0 - ay, acz = cz0 - az;
+                    const apx = px - ax, apy = py - ay, apz = pz - az;
+                    const d1 = abx * apx + aby * apy + abz * apz;
+                    const d2 = acx * apx + acy * apy + acz * apz;
+                    let tx, ty, tz, u0, u1, u2;
+                    if (d1 <= 0 && d2 <= 0) {
+                        tx = ax; ty = ay; tz = az; u0 = 1; u1 = 0; u2 = 0;
+                    } else {
+                        const bpx = px - bx, bpy = py - by, bpz = pz - bz;
+                        const d3 = abx * bpx + aby * bpy + abz * bpz;
+                        const d4 = acx * bpx + acy * bpy + acz * bpz;
+                        if (d3 >= 0 && d4 <= d3) {
+                            tx = bx; ty = by; tz = bz; u0 = 0; u1 = 1; u2 = 0;
+                        } else {
+                            const vc = d1 * d4 - d3 * d2;
+                            if (vc <= 0 && d1 >= 0 && d3 <= 0) {
+                                const v = d1 / (d1 - d3);
+                                tx = ax + abx * v; ty = ay + aby * v; tz = az + abz * v;
+                                u0 = 1 - v; u1 = v; u2 = 0;
+                            } else {
+                                const cpx = px - cx0, cpy = py - cy0, cpz = pz - cz0;
+                                const d5 = abx * cpx + aby * cpy + abz * cpz;
+                                const d6 = acx * cpx + acy * cpy + acz * cpz;
+                                if (d6 >= 0 && d5 <= d6) {
+                                    tx = cx0; ty = cy0; tz = cz0; u0 = 0; u1 = 0; u2 = 1;
+                                } else {
+                                    const vb = d5 * d2 - d1 * d6;
+                                    if (vb <= 0 && d2 >= 0 && d6 <= 0) {
+                                        const w = d2 / (d2 - d6);
+                                        tx = ax + acx * w; ty = ay + acy * w; tz = az + acz * w;
+                                        u0 = 1 - w; u1 = 0; u2 = w;
+                                    } else {
+                                        const va = d3 * d6 - d5 * d4;
+                                        if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) {
+                                            const w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+                                            tx = bx + (cx0 - bx) * w; ty = by + (cy0 - by) * w; tz = bz + (cz0 - bz) * w;
+                                            u0 = 0; u1 = 1 - w; u2 = w;
+                                        } else {
+                                            const den = 1 / (va + vb + vc), v = vb * den, w = vc * den;
+                                            tx = ax + abx * v + acx * w; ty = ay + aby * v + acy * w; tz = az + abz * v + acz * w;
+                                            u0 = 1 - v - w; u1 = v; u2 = w;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    const dx = tx - px, dy = ty - py, dz = tz - pz;
+                    const d = dx * dx + dy * dy + dz * dz;
+                    if (d < bd) { bd = d; bestT = t; b0 = u0; b1 = u1; b2 = u2; qx = tx; qy = ty; qz = tz; }
                 }
             }
             // Anything nearer than the next ring's inner edge is the nearest.
-            if (best && best.d <= r * cell) break;
+            const lim = r * cell;
+            if (bestT >= 0 && bd <= lim * lim) break;
         }
-        return best;
+        return bestT >= 0 ? { t: bestT, bary: [b0, b1, b2], q: [qx, qy, qz], d: Math.sqrt(bd) } : null;
     }
 
     /** Hits of the ray o + s d (s in [lo, hi]) with the grid's triangles: [{ s, t }]. */
     function rayHits(grid, o, d, lo, hi) {
         const { cell, map, key, P, faces } = grid;
-        const out = [], seen = new Set();
+        const ox = o[0], oy = o[1], oz = o[2], dx = d[0], dy = d[1], dz = d[2];
+        const out = [];
+        let mark = grid._mark;
+        if (!mark) mark = grid._mark = new Uint32Array(Math.ceil(faces.length / 3));
+        let stamp = (grid._stamp = ((grid._stamp || 0) + 1) >>> 0);
+        if (stamp === 0) { mark.fill(0); stamp = grid._stamp = 1; }
         const steps = Math.ceil((hi - lo) / (cell * 0.5)) + 1;
         for (let k = 0; k <= steps; k++) {
             const s = lo + (hi - lo) * k / steps;
-            const x = o[0] + d[0] * s, y = o[1] + d[1] * s, z = o[2] + d[2] * s;
-            const list = map.get(key(Math.floor(x / cell), Math.floor(y / cell), Math.floor(z / cell)));
+            const list = map.get(key(Math.floor((ox + dx * s) / cell), Math.floor((oy + dy * s) / cell), Math.floor((oz + dz * s) / cell)));
             if (!list) continue;
-            for (const t of list) {
-                if (seen.has(t)) continue;
-                seen.add(t);
-                const a = faces[t * 3] * 3, b = faces[t * 3 + 1] * 3, c = faces[t * 3 + 2] * 3;
-                const e1 = [P[b] - P[a], P[b + 1] - P[a + 1], P[b + 2] - P[a + 2]], e2 = [P[c] - P[a], P[c + 1] - P[a + 1], P[c + 2] - P[a + 2]];
-                const pv = cross(d, e2), det = dot(e1, pv);
+            for (let li = 0, ll = list.length; li < ll; li++) {
+                const t = list[li];
+                if (mark[t] === stamp) continue;
+                mark[t] = stamp;
+                const t3 = t * 3, a = faces[t3] * 3, b = faces[t3 + 1] * 3, c = faces[t3 + 2] * 3;
+                const ax = P[a], ay = P[a + 1], az = P[a + 2];
+                const e1x = P[b] - ax, e1y = P[b + 1] - ay, e1z = P[b + 2] - az;
+                const e2x = P[c] - ax, e2y = P[c + 1] - ay, e2z = P[c + 2] - az;
+                const pvx = dy * e2z - dz * e2y, pvy = dz * e2x - dx * e2z, pvz = dx * e2y - dy * e2x;
+                const det = e1x * pvx + e1y * pvy + e1z * pvz;
                 if (Math.abs(det) < 1e-12) continue;
-                const tv = [o[0] - P[a], o[1] - P[a + 1], o[2] - P[a + 2]];
-                const u = dot(tv, pv) / det;
+                const inv = 1 / det;
+                const tvx = ox - ax, tvy = oy - ay, tvz = oz - az;
+                const u = (tvx * pvx + tvy * pvy + tvz * pvz) * inv;
                 if (u < 0 || u > 1) continue;
-                const qv = cross(tv, e1), v = dot(d, qv) / det;
+                const qvx = tvy * e1z - tvz * e1y, qvy = tvz * e1x - tvx * e1z, qvz = tvx * e1y - tvy * e1x;
+                const v = (dx * qvx + dy * qvy + dz * qvz) * inv;
                 if (v < 0 || u + v > 1) continue;
-                const sHit = dot(e2, qv) / det;
+                const sHit = (e2x * qvx + e2y * qvy + e2z * qvz) * inv;
                 if (sHit < lo || sHit > hi) continue;
-                const n = cross(e1, e2);
-                out.push({ s: sHit, t, facing: dot(n, d) / (len(n) || 1) });
+                const nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
+                out.push({ s: sHit, t, facing: (nx * dx + ny * dy + nz * dz) / (Math.hypot(nx, ny, nz) || 1) });
             }
         }
         return out;

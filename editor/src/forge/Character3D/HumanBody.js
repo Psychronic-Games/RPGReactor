@@ -2556,16 +2556,24 @@
         const bodyIds = pack._bodyIds || (pack._bodyIds = [...new Set(pack.body.source)]);
         const surface = (target, axis, sign, parents) => {
             let point = target, best = -Infinity;
-            for (const v of bodyIds) {
-                const p = Array.from(shaped.subarray(v * 3, v * 3 + 3));
-                if (Math.abs(p[1] - target[1]) > .10 * scale || Math.abs(p[axis === 0 ? 2 : 0] - target[axis === 0 ? 2 : 0]) > .13 * scale) continue;
-                if (axis === 0 && p[0] * sign <= 0) continue;
+            const ty = target[1], to = target[axis === 0 ? 2 : 0], invScale = 1 / scale;
+            const p0 = parents[0], p1 = parents.length > 1 ? parents[1] : -1, p2 = parents.length > 2 ? parents[2] : -1;
+            const sj = pack.skinJoints, sw = pack.skinWeights;
+            for (let bi = 0; bi < bodyIds.length; bi++) {
+                const v = bodyIds[bi], o = v * 3;
+                const px = shaped[o], py = shaped[o + 1], pz = shaped[o + 2];
+                const dy = py - ty;
+                if (dy > .10 * scale || dy < -.10 * scale) continue;
+                const po = axis === 0 ? pz : px, do_ = po - to;
+                if (do_ > .13 * scale || do_ < -.13 * scale) continue;
+                if (axis === 0 && px * sign <= 0) continue;
+                const o4 = v * 4;
                 let bound = 0;
-                for (let k = 0; k < 4; k++) if (parents.includes(pack.skinJoints[v * 4 + k])) bound += pack.skinWeights[v * 4 + k];
+                for (let k = 0; k < 4; k++) { const j = sj[o4 + k]; if (j === p0 || j === p1 || j === p2) bound += sw[o4 + k]; }
                 if (bound < .3) continue;
-                const other = axis === 0 ? 2 : 0;
-                const score = sign * p[axis] - (6 * (p[1] - target[1]) ** 2 + 4 * (p[other] - target[other]) ** 2) / scale;
-                if (score > best) { best = score; point = p; }
+                const pa = axis === 0 ? px : pz;
+                const score = sign * pa - (6 * dy * dy + 4 * do_ * do_) * invScale;
+                if (score > best) { best = score; point = [px, py, pz]; }
             }
             return point;
         };
@@ -2587,9 +2595,12 @@
                 });
             }
             let low = Infinity, high = -Infinity, width = 0, front = -Infinity;
-            for (const v of pack._bellyTissueIds) {
-                low = Math.min(low, shaped[v * 3 + 1]); high = Math.max(high, shaped[v * 3 + 1]);
-                width = Math.max(width, Math.abs(shaped[v * 3])); front = Math.max(front, shaped[v * 3 + 2]);
+            const bellyIds = pack._bellyTissueIds;
+            for (let bi = 0; bi < bellyIds.length; bi++) {
+                const o = bellyIds[bi] * 3, x = shaped[o], y = shaped[o + 1], z = shaped[o + 2];
+                if (y < low) low = y; if (y > high) high = y;
+                const ax = x < 0 ? -x : x; if (ax > width) width = ax;
+                if (z > front) front = z;
             }
             const c = [0, (low + high) / 2, front];
             add('FatBelly', c, spine, 'fat', 1, Math.max(.20 * scale, width * 1.1), Math.max(.16 * scale, (high - low) * .55),
@@ -2605,22 +2616,34 @@
                 follow(field, side + 'FatHipWaist', spine);
             }
         }
+        const sj = pack.skinJoints, sw = pack.skinWeights;
         if (!['merfolk', 'centaur'].includes(recipe.species)) for (const side of ['Left', 'Right']) for (const [region, top, bottom, radius, gain] of [
             ['Thigh', 'UpLeg', 'Leg', .14, .9], ['Calf', 'Leg', 'Foot', .105, .8]]) {
             const parent = bones.findIndex(b => b.name === side + top), end = bones.find(b => b.name === side + bottom);
             if (parent < 0 || !end) continue;
-            const a = bones[parent].head, d = end.head.map((v, k) => v - a[k]), length = Math.hypot(...d), c = a.map((v, k) => v + d[k] * .5);
+            const a = bones[parent].head, dx0 = end.head[0] - a[0], dy0 = end.head[1] - a[1], dz0 = end.head[2] - a[2];
+            const length = Math.hypot(dx0, dy0, dz0);
             if (length < 1e-5) continue;
-            const axis = d.map(v => v / length);
-            let extent = 0;
-            for (const v of bodyIds) {
+            const cx = a[0] + dx0 * .5, cy = a[1] + dy0 * .5, cz = a[2] + dz0 * .5, c = [cx, cy, cz];
+            const ax = dx0 / length, ay = dy0 / length, az = dz0 / length, axis = [ax, ay, az];
+            const halfLim = length * .45;
+            let extentSq = 0;
+            for (let bi = 0; bi < bodyIds.length; bi++) {
+                const v = bodyIds[bi], o4 = v * 4;
                 let bound = 0;
-                for (let k = 0; k < 4; k++) if (pack.skinJoints[v * 4 + k] === parent) bound += pack.skinWeights[v * 4 + k];
+                if (sj[o4] === parent) bound += sw[o4];
+                if (sj[o4 + 1] === parent) bound += sw[o4 + 1];
+                if (sj[o4 + 2] === parent) bound += sw[o4 + 2];
+                if (sj[o4 + 3] === parent) bound += sw[o4 + 3];
                 if (bound < .4) continue;
-                const delta = c.map((x, k) => shaped[v * 3 + k] - x), along = delta.reduce((sum, x, k) => sum + x * axis[k], 0);
-                if (Math.abs(along) > length * .45) continue;
-                extent = Math.max(extent, Math.hypot(...delta.map((x, k) => x - along * axis[k])));
+                const o = v * 3, ddx = shaped[o] - cx, ddy = shaped[o + 1] - cy, ddz = shaped[o + 2] - cz;
+                const along = ddx * ax + ddy * ay + ddz * az;
+                if (along > halfLim || along < -halfLim) continue;
+                const rx_ = ddx - along * ax, ry_ = ddy - along * ay, rz_ = ddz - along * az;
+                const r2 = rx_ * rx_ + ry_ * ry_ + rz_ * rz_;
+                if (r2 > extentSq) extentSq = r2;
             }
+            const extent = Math.sqrt(extentSq);
             add(side + 'Fat' + region, c, parent, 'fat', 1, Math.max(radius * scale, extent * 1.15 + .01 * scale), length * .46, mass * gain, recipe.muscle);
             const field = fields[fields.length - 1]; field.along = axis; field.region = region.toLowerCase(); field.plateau = .45;
         }
@@ -2631,63 +2654,134 @@
                 ? Math.min(field.ry * .30, field.rx * .35 + .01 * scale)
                 : Math.max(.025 * scale, Math.min(.06 * scale, Math.min(field.rx, field.ry) * .25));
         }
-        const smooth = x => { const t = Math.max(0, Math.min(1, x)); return t * t * (3 - 2 * t); };
-        parts.forEach((part, pi) => {
-            if (!part.joints || !part.weights || part.metalness >= .45 || ridesOneBone(part)) return;
-            let joints, weights;
-            for (let v = 0; v < part.positions.length / 3; v++) {
-                const p = [part.positions[v * 3], part.positions[v * 3 + 1], part.positions[v * 3 + 2]];
-                let chosen, share = 0, fatFade = 1;
-                for (const field of fields) {
-                    const { c, rx, ry, front, anchors, kind } = field;
-                    const sameSide = !c[0] || p[0] * c[0] > 0;
-                    if (!sameSide && kind === 'fat') continue;
-                    const axis = field.axis ?? 2, other = axis === 0 ? 2 : 0;
-                    const dy = (p[1] - c[1]) * (kind === 'fat' ? 1 : p[1] > c[1] ? 1.2 : .9);
-                    const delta = p.map((x, k) => x - c[k]), along = field.along ? delta.reduce((sum, x, k) => sum + x * field.along[k], 0) : 0;
-                    const radial = field.along ? delta.reduce((sum, x, k) => sum + (x - along * field.along[k]) ** 2, 0) : 0;
-                    const d2 = field.along ? (along / ry) ** 2 : field.region === 'belly'
-                        ? Math.sqrt(((p[other] - c[other]) / rx) ** 4 + (dy / ry) ** 4)
-                        : ((p[other] - c[other]) / rx) ** 2 + (dy / ry) ** 2;
-                    const layer = field.along ? 1 - smooth((Math.sqrt(radial) / rx - 1.1) / .4)
-                        : field.depthStart !== undefined ? smooth((p[2] - field.depthStart) / field.depthSpan)
-                        : smooth((front * (p[axis] - c[axis]) + .13 * scale) / (.08 * scale));
-                    // Keep dedicated bust/butt motion in charge of their own
-                    // volumes, with a smooth fade into the general fat fields.
-                    if (kind !== 'fat' && layer > .5) fatFade = Math.min(fatFade, smooth((d2 - 1) / .6));
-                    if (d2 >= 1 || !sameSide) continue;
-                    let bound = 0, anchor;
-                    for (const candidate of anchors) {
-                        let weight = 0;
-                        for (let k = 0; k < 4; k++) if (part.joints[v * 4 + k] === candidate.parent) weight += part.weights[v * 4 + k];
-                        if (weight > bound) { bound = weight; anchor = candidate; }
+        // Pre-unpack field constants so the per-vertex loop across all parts does pure scalar math with zero allocations.
+        const nf = fields.length;
+        const fCx = new Float64Array(nf), fCy = new Float64Array(nf), fCz = new Float64Array(nf);
+        const fInvRx = new Float64Array(nf), fInvRy = new Float64Array(nf), fFront = new Float64Array(nf);
+        const fIsFat = new Uint8Array(nf), fIsButt = new Uint8Array(nf), fIsBelly = new Uint8Array(nf), fAxis0 = new Uint8Array(nf);
+        const fHasAlong = new Uint8Array(nf), fAx = new Float64Array(nf), fAy = new Float64Array(nf), fAz = new Float64Array(nf);
+        const fHasDepth = new Uint8Array(nf), fDepthStart = new Float64Array(nf), fInvDepthSpan = new Float64Array(nf);
+        const fHasPlateau = new Uint8Array(nf), fPlateau = new Float64Array(nf), fInvPlateau = new Float64Array(nf);
+        const fHasMinZ = new Uint8Array(nf), fMinZ = new Float64Array(nf);
+        const fInvCenterX = new Float64Array(nf);
+        for (let fi = 0; fi < nf; fi++) {
+            const f = fields[fi];
+            fCx[fi] = f.c[0]; fCy[fi] = f.c[1]; fCz[fi] = f.c[2];
+            fInvRx[fi] = 1 / f.rx; fInvRy[fi] = 1 / f.ry; fFront[fi] = f.front;
+            fIsFat[fi] = f.kind === 'fat' ? 1 : 0;
+            fIsButt[fi] = f.kind === 'butt' ? 1 : 0;
+            fIsBelly[fi] = f.region === 'belly' ? 1 : 0;
+            fAxis0[fi] = (f.axis ?? 2) === 0 ? 1 : 0;
+            if (f.along) { fHasAlong[fi] = 1; fAx[fi] = f.along[0]; fAy[fi] = f.along[1]; fAz[fi] = f.along[2]; }
+            if (f.depthStart !== undefined) { fHasDepth[fi] = 1; fDepthStart[fi] = f.depthStart; fInvDepthSpan[fi] = 1 / f.depthSpan; }
+            if (f.plateau !== undefined) { fHasPlateau[fi] = 1; fPlateau[fi] = f.plateau; fInvPlateau[fi] = 1 / (1 - f.plateau); }
+            if (f.minZ !== undefined) { fHasMinZ[fi] = 1; fMinZ[fi] = f.minZ; }
+            fInvCenterX[fi] = 1 / Math.max(.01, Math.abs(f.c[0]) * .65);
+        }
+        const scale13 = .13 * scale, invScale08 = 1 / (.08 * scale), invScale05 = 1 / (.05 * scale);
+        const sjBuf = new Int32Array(5), swBuf = new Float64Array(5);
+        for (let pi = 0; pi < parts.length; pi++) {
+            const part = parts[pi];
+            if (!part.joints || !part.weights || part.metalness >= .45 || ridesOneBone(part)) continue;
+            const P = part.positions, pJ = part.joints, pW = part.weights, nv = P.length / 3;
+            let joints = null, weights = null;
+            for (let v = 0; v < nv; v++) {
+                const o3 = v * 3, px = P[o3], py = P[o3 + 1], pz = P[o3 + 2];
+                const o4 = v * 4, j0 = pJ[o4], j1 = pJ[o4 + 1], j2 = pJ[o4 + 2], j3 = pJ[o4 + 3];
+                const w0 = pW[o4], w1 = pW[o4 + 1], w2 = pW[o4 + 2], w3 = pW[o4 + 3];
+                let chosen = null, share = 0, fatFade = 1;
+                for (let fi = 0; fi < nf; fi++) {
+                    const cx = fCx[fi], isFat = fIsFat[fi];
+                    const sameSide = !cx || px * cx > 0;
+                    if (!sameSide && isFat) continue;
+                    const cy = fCy[fi], cz = fCz[fi];
+                    const dx = px - cx, rawDy = py - cy, dz = pz - cz;
+                    const dy = rawDy * (isFat ? 1 : py > cy ? 1.2 : .9);
+                    let d2, layer;
+                    if (fHasAlong[fi]) {
+                        const ax = fAx[fi], ay = fAy[fi], az = fAz[fi];
+                        const along = dx * ax + rawDy * ay + dz * az;
+                        const rdx = dx - along * ax, rdy = rawDy - along * ay, rdz = dz - along * az;
+                        const aRatio = along * fInvRy[fi];
+                        d2 = aRatio * aRatio;
+                        let lt = (Math.sqrt(rdx * rdx + rdy * rdy + rdz * rdz) * fInvRx[fi] - 1.1) * 2.5;
+                        if (lt < 0) lt = 0; else if (lt > 1) lt = 1;
+                        layer = 1 - lt * lt * (3 - 2 * lt);
+                    } else {
+                        const u = (fAxis0[fi] ? dz : dx) * fInvRx[fi], vv = dy * fInvRy[fi];
+                        if (fIsBelly[fi]) { const u2 = u * u, v2 = vv * vv; d2 = Math.sqrt(u2 * u2 + v2 * v2); }
+                        else d2 = u * u + vv * vv;
+                        let lt;
+                        if (fHasDepth[fi]) lt = (pz - fDepthStart[fi]) * fInvDepthSpan[fi];
+                        else lt = (fFront[fi] * (fAxis0[fi] ? dx : dz) + scale13) * invScale08;
+                        if (lt < 0) lt = 0; else if (lt > 1) lt = 1;
+                        layer = lt * lt * (3 - 2 * lt);
                     }
-                    const envelope = field.plateau === undefined ? (1 - d2) ** 2 : 1 - smooth((Math.sqrt(d2) - field.plateau) / (1 - field.plateau));
-                    const w = (kind === 'butt' ? .75 : .9) * envelope * layer * bound
-                        * (kind === 'fat' ? fatFade : smooth(Math.abs(p[0]) / Math.max(.01, Math.abs(c[0]) * .65)))
-                        * (field.minZ === undefined ? 1 : smooth((p[2] - field.minZ) / (.05 * scale)));
+                    if (!isFat && layer > .5) {
+                        let ft = (d2 - 1) / .6;
+                        if (ft < 0) ft = 0; else if (ft > 1) ft = 1;
+                        const fs = ft * ft * (3 - 2 * ft);
+                        if (fs < fatFade) fatFade = fs;
+                    }
+                    if (d2 >= 1 || !sameSide) continue;
+                    const anchors = fields[fi].anchors;
+                    let bound = 0, anchor = null;
+                    for (let ai = 0; ai < anchors.length; ai++) {
+                        const cand = anchors[ai], par = cand.parent;
+                        let wt = 0;
+                        if (j0 === par) wt += w0; if (j1 === par) wt += w1; if (j2 === par) wt += w2; if (j3 === par) wt += w3;
+                        if (wt > bound) { bound = wt; anchor = cand; }
+                    }
+                    if (bound <= 0) continue;
+                    let envelope;
+                    if (fHasPlateau[fi]) {
+                        let et = (Math.sqrt(d2) - fPlateau[fi]) * fInvPlateau[fi];
+                        if (et < 0) et = 0; else if (et > 1) et = 1;
+                        envelope = 1 - et * et * (3 - 2 * et);
+                    } else {
+                        const om = 1 - d2;
+                        envelope = om * om;
+                    }
+                    let sideGain;
+                    if (isFat) sideGain = fatFade;
+                    else {
+                        let st = (px < 0 ? -px : px) * fInvCenterX[fi];
+                        if (st > 1) st = 1;
+                        sideGain = st * st * (3 - 2 * st);
+                    }
+                    let zGain = 1;
+                    if (fHasMinZ[fi]) {
+                        let zt = (pz - fMinZ[fi]) * invScale05;
+                        if (zt < 0) zt = 0; else if (zt > 1) zt = 1;
+                        zGain = zt * zt * (3 - 2 * zt);
+                    }
+                    const w = (fIsButt[fi] ? .75 : .9) * envelope * layer * bound * sideGain * zGain;
                     if (w > share) { share = w; chosen = anchor; }
                 }
                 if (share < .0001) continue;
-                // Split only the anchor's influence. With no secondary offset
-                // its child transforms exactly as the original anchor did.
-                // Keep the strongest four influences on both skin and cloth.
-                // Skipping skin vertices that already used four joints left
-                // most of the cheeks rigid and created abrupt chest patches.
-                if (!joints) { joints = Uint16Array.from(part.joints); weights = Float32Array.from(part.weights); }
-                const skin = [[chosen.bone, share]];
-                let remaining = share;
-                for (let k = 0; k < 4; k++) {
-                    const joint = part.joints[v * 4 + k], weight = part.weights[v * 4 + k];
-                    const cut = joint === chosen.parent ? Math.min(weight, remaining) : 0;
-                    remaining -= cut; skin.push([joint, weight - cut]);
+                if (!joints) { joints = Uint16Array.from(pJ); weights = Float32Array.from(pW); }
+                const par = chosen.parent;
+                let rem = share;
+                sjBuf[0] = chosen.bone; swBuf[0] = share;
+                let c0 = j0 === par ? (w0 < rem ? w0 : rem) : 0; rem -= c0; sjBuf[1] = j0; swBuf[1] = w0 - c0;
+                let c1 = j1 === par ? (w1 < rem ? w1 : rem) : 0; rem -= c1; sjBuf[2] = j1; swBuf[2] = w1 - c1;
+                let c2 = j2 === par ? (w2 < rem ? w2 : rem) : 0; rem -= c2; sjBuf[3] = j2; swBuf[3] = w2 - c2;
+                let c3 = j3 === par ? (w3 < rem ? w3 : rem) : 0; sjBuf[4] = j3; swBuf[4] = w3 - c3;
+                // Insertion sort 5 elements descending by weight.
+                for (let a = 1; a < 5; a++) {
+                    const kw = swBuf[a], kj = sjBuf[a];
+                    let b = a - 1;
+                    while (b >= 0 && swBuf[b] < kw) { swBuf[b + 1] = swBuf[b]; sjBuf[b + 1] = sjBuf[b]; b--; }
+                    swBuf[b + 1] = kw; sjBuf[b + 1] = kj;
                 }
-                skin.sort((a, b) => b[1] - a[1]);
-                const sum = skin.slice(0, 4).reduce((s, x) => s + x[1], 0);
-                for (let k = 0; k < 4; k++) { joints[v * 4 + k] = skin[k][0]; weights[v * 4 + k] = skin[k][1] / sum; }
+                const invSum = 1 / (swBuf[0] + swBuf[1] + swBuf[2] + swBuf[3]);
+                joints[o4] = sjBuf[0]; weights[o4] = swBuf[0] * invSum;
+                joints[o4 + 1] = sjBuf[1]; weights[o4 + 1] = swBuf[1] * invSum;
+                joints[o4 + 2] = sjBuf[2]; weights[o4 + 2] = swBuf[2] * invSum;
+                joints[o4 + 3] = sjBuf[3]; weights[o4 + 3] = swBuf[3] * invSum;
             }
             if (joints) parts[pi] = { ...part, joints, weights };
-        });
+        }
         // The detailed chest replaces body triangles. Its outer endpoints
         // must have exactly the body's final bindings, including vertices
         // where the four-influence limit prevented a new tissue influence.

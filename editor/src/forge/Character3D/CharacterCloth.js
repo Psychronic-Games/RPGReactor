@@ -253,20 +253,29 @@
             const n = g.pts.length / 3;
             if (n < 8) continue;
             const u = unit(cross(e, Math.abs(e[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0])), w = cross(e, u);
+            const pts = g.pts, hx = head[0], hy = head[1], hz = head[2];
+            const ex = e[0], ey = e[1], ez = e[2], ux = u[0], uy = u[1], uz = u[2], wx = w[0], wy = w[1], wz = w[2];
             const T = new Float32Array(n);
-            for (let i = 0; i < n; i++) T[i] = (g.pts[i * 3] - head[0]) * e[0] + (g.pts[i * 3 + 1] - head[1]) * e[1] + (g.pts[i * 3 + 2] - head[2]) * e[2];
-            const sorted = Array.from(T).sort((x, y) => x - y);
+            for (let i = 0; i < n; i++) {
+                const o = i * 3;
+                T[i] = (pts[o] - hx) * ex + (pts[o + 1] - hy) * ey + (pts[o + 2] - hz) * ez;
+            }
+            const sorted = T.slice().sort();
             const t0 = sorted[Math.floor(n * 0.005)], t1 = sorted[Math.min(n - 1, Math.ceil(n * 0.995))];
+            const spanT = (t1 - t0) || 1, invSpanT = 1 / spanT;
             const slices = Math.max(2, Math.min(14, Math.round((t1 - t0) / 0.035))), r = new Float32Array(slices * AROUND);
+            const inv2Pi = AROUND / (2 * Math.PI);
             for (let i = 0; i < n; i++) {
                 const t = T[i];
                 if (t < t0 || t > t1) continue;
-                const d = [g.pts[i * 3] - head[0] - e[0] * t, g.pts[i * 3 + 1] - head[1] - e[1] * t, g.pts[i * 3 + 2] - head[2] - e[2] * t];
-                const a = dot(d, u), c = dot(d, w), rho = Math.hypot(a, c);
-                const si = Math.min(slices - 1, Math.floor((t - t0) / ((t1 - t0) || 1) * slices));
-                const ai = Math.round(((Math.atan2(c, a) + Math.PI) / (2 * Math.PI)) * AROUND) % AROUND;
-                const o = si * AROUND + ai;
-                if (rho > r[o]) r[o] = rho;
+                const o = i * 3;
+                const dx = pts[o] - hx - ex * t, dy = pts[o + 1] - hy - ey * t, dz = pts[o + 2] - hz - ez * t;
+                const a = dx * ux + dy * uy + dz * uz, c = dx * wx + dy * wy + dz * wz, rho = Math.sqrt(a * a + c * c);
+                let si = Math.floor((t - t0) * invSpanT * slices);
+                if (si >= slices) si = slices - 1;
+                const ai = Math.round((Math.atan2(c, a) + Math.PI) * inv2Pi) % AROUND;
+                const idx = si * AROUND + ai;
+                if (rho > r[idx]) r[idx] = rho;
             }
             // Empty bins from their neighbors round and along, then eased so one stray vertex is no spike.
             for (let pass = 0; pass < AROUND; pass++) {
@@ -275,8 +284,12 @@
                     const o = si * AROUND + ai;
                     if (r[o]) continue;
                     empty++;
-                    const near = [r[si * AROUND + (ai + 1) % AROUND], r[si * AROUND + (ai + AROUND - 1) % AROUND], si > 0 ? r[o - AROUND] : 0, si < slices - 1 ? r[o + AROUND] : 0].filter(Boolean);
-                    if (near.length) r[o] = Math.max(...near) * (pass ? 1 : 1);
+                    let best = 0;
+                    const r1 = r[si * AROUND + (ai + 1) % AROUND], r2 = r[si * AROUND + (ai + AROUND - 1) % AROUND];
+                    if (r1 > best) best = r1; if (r2 > best) best = r2;
+                    if (si > 0 && r[o - AROUND] > best) best = r[o - AROUND];
+                    if (si < slices - 1 && r[o + AROUND] > best) best = r[o + AROUND];
+                    if (best) r[o] = best;
                 }
                 if (!empty) break;
             }
@@ -288,17 +301,21 @@
             // Kept under the cloth lying over it: each bin no further out than the nearest cloth in it or beside it.
             const under = new Float32Array(slices * AROUND).fill(Infinity);
             for (let i = 0; i < cloth.length; i += 3) {
-                const d = [cloth[i] - head[0], cloth[i + 1] - head[1], cloth[i + 2] - head[2]], t = dot(d, e);
+                const dx = cloth[i] - hx, dy = cloth[i + 1] - hy, dz = cloth[i + 2] - hz, t = dx * ex + dy * ey + dz * ez;
                 if (t < t0 - 0.02 || t > t1 + 0.02) continue;
-                const a = dot(d, u), c = dot(d, w), rho = Math.hypot(a, c);
+                const a = dx * ux + dy * uy + dz * uz, c = dx * wx + dy * wy + dz * wz, rho = Math.sqrt(a * a + c * c);
                 if (rho > 0.4) continue;
-                const si = Math.max(0, Math.min(slices - 1, Math.floor((t - t0) / ((t1 - t0) || 1) * slices)));
-                const ai = Math.round(((Math.atan2(c, a) + Math.PI) / (2 * Math.PI)) * AROUND) % AROUND;
-                for (let ds = -1; ds <= 1; ds++) for (let da = -1; da <= 1; da++) {
+                let si = Math.floor((t - t0) * invSpanT * slices);
+                if (si < 0) si = 0; else if (si >= slices) si = slices - 1;
+                const ai = Math.round((Math.atan2(c, a) + Math.PI) * inv2Pi) % AROUND;
+                for (let ds = -1; ds <= 1; ds++) {
                     const ss = si + ds;
                     if (ss < 0 || ss >= slices) continue;
-                    const o = ss * AROUND + (ai + da + AROUND) % AROUND;
-                    if (rho < under[o]) under[o] = rho;
+                    const row = ss * AROUND;
+                    for (let da = -1; da <= 1; da++) {
+                        const o = row + (ai + da + AROUND) % AROUND;
+                        if (rho < under[o]) under[o] = rho;
+                    }
                 }
             }
             for (let o = 0; o < eased.length; o++) if (under[o] < Infinity) eased[o] = Math.max(eased[o] * 0.3, Math.min(eased[o], under[o] - 0.004));
@@ -576,42 +593,63 @@
             // Atlas seams duplicate vertices, not fabric. Keep their shared point together during draping.
             const coincident = new Map();
             for (let v = 0; v < n; v++) if (hang[v] >= 0) {
-                const key = [X0[v * 3], X0[v * 3 + 1], X0[v * 3 + 2]].map(q => q.toFixed(6)).join(',');
-                if (!coincident.has(key)) coincident.set(key, []);
-                coincident.get(key).push(v);
+                const kx = Math.round(X0[v * 3] * 1e5), ky = Math.round(X0[v * 3 + 1] * 1e5), kz = Math.round(X0[v * 3 + 2] * 1e5);
+                const key = ((kx + 500000) * 1000000 + (ky + 500000)) * 1000000 + (kz + 500000);
+                let g = coincident.get(key);
+                if (!g) coincident.set(key, g = []);
+                g.push(v);
             }
-            const seams = [...coincident.values()].filter(group => group.length > 1);
-            const seen = new Set(), E = [];
-            for (let t = 0; t < part.index.length; t += 3) for (const [a, b] of [[part.index[t], part.index[t + 1]], [part.index[t + 1], part.index[t + 2]], [part.index[t + 2], part.index[t]]]) {
-                if (!(free[a] + free[b]) || hang[a] < 0 || hang[b] < 0) continue;
-                const k = a < b ? a * n + b : b * n + a;
-                if (seen.has(k)) continue;
-                seen.add(k);
-                E.push(a, b, Math.hypot(X0[a * 3] - X0[b * 3], X0[a * 3 + 1] - X0[b * 3 + 1], X0[a * 3 + 2] - X0[b * 3 + 2]));
-            }
-            if (!E.length) continue;
-            for (let it = 0; it < 80; it++) {
-                for (let v = 0; v < n; v++) {
-                    if (!free[v]) continue;
-                    x[v * 3 + 1] -= 0.0015 * free[v];
-                    for (let c = 0; c < 3; c++) x[v * 3 + c] += (X0[v * 3 + c] - x[v * 3 + c]) * 0.03 * free[v];
+            const seamOff = [0], seamFlat = [];
+            for (const g of coincident.values()) if (g.length > 1) { for (let i = 0; i < g.length; i++) seamFlat.push(g[i]); seamOff.push(seamFlat.length); }
+            const seamOffA = Int32Array.from(seamOff), seamFlatA = Int32Array.from(seamFlat), seamCount = seamOffA.length - 1;
+            const seen = new Set(), eA = [], eB = [], eR = [];
+            const I = part.index;
+            for (let t = 0; t < I.length; t += 3) {
+                const i0 = I[t], i1 = I[t + 1], i2 = I[t + 2];
+                for (let ei = 0; ei < 3; ei++) {
+                    const a = ei === 0 ? i0 : ei === 1 ? i1 : i2, b = ei === 0 ? i1 : ei === 1 ? i2 : i0;
+                    if (!(free[a] + free[b]) || hang[a] < 0 || hang[b] < 0) continue;
+                    const k = a < b ? a * n + b : b * n + a;
+                    if (seen.has(k)) continue;
+                    seen.add(k);
+                    eA.push(a); eB.push(b);
+                    eR.push(Math.hypot(X0[a * 3] - X0[b * 3], X0[a * 3 + 1] - X0[b * 3 + 1], X0[a * 3 + 2] - X0[b * 3 + 2]));
                 }
-                for (let e = 0; e < E.length; e += 3) {
-                    const a = E[e], b = E[e + 1], rest = E[e + 2], wa = free[a], wb = free[b], ws = wa + wb;
-                    const dx = x[b * 3] - x[a * 3], dy = x[b * 3 + 1] - x[a * 3 + 1], dz = x[b * 3 + 2] - x[a * 3 + 2], d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-9;
+            }
+            const ne = eA.length;
+            if (!ne) continue;
+            const ea = Int32Array.from(eA), eb = Int32Array.from(eB), er = Float32Array.from(eR);
+            const freeList = [];
+            for (let v = 0; v < n; v++) if (free[v]) freeList.push(v);
+            const freeArr = Int32Array.from(freeList), nFree = freeArr.length, nCols = cols.length;
+            for (let it = 0; it < 80; it++) {
+                for (let fi = 0; fi < nFree; fi++) {
+                    const v = freeArr[fi], o = v * 3, fv = free[v], k3 = 0.03 * fv;
+                    x[o] += (X0[o] - x[o]) * k3;
+                    x[o + 1] = x[o + 1] - 0.0015 * fv + (X0[o + 1] - (x[o + 1] - 0.0015 * fv)) * k3;
+                    x[o + 2] += (X0[o + 2] - x[o + 2]) * k3;
+                }
+                for (let e = 0; e < ne; e++) {
+                    const a = ea[e], b = eb[e], rest = er[e], wa = free[a], wb = free[b], ws = wa + wb;
+                    const oa = a * 3, ob = b * 3;
+                    const dx = x[ob] - x[oa], dy = x[ob + 1] - x[oa + 1], dz = x[ob + 2] - x[oa + 2];
+                    const d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-9;
                     const goal = d > rest ? rest : d < rest * 0.7 ? rest * 0.7 : d;
                     if (goal === d) continue;
-                    const f = (d - goal) / d / ws;
-                    x[a * 3] += dx * f * wa; x[a * 3 + 1] += dy * f * wa; x[a * 3 + 2] += dz * f * wa;
-                    x[b * 3] -= dx * f * wb; x[b * 3 + 1] -= dy * f * wb; x[b * 3 + 2] -= dz * f * wb;
+                    const f = (d - goal) / (d * ws), fa = f * wa, fb = f * wb;
+                    x[oa] += dx * fa; x[oa + 1] += dy * fa; x[oa + 2] += dz * fa;
+                    x[ob] -= dx * fb; x[ob + 1] -= dy * fb; x[ob + 2] -= dz * fb;
                 }
-                if (it % 4 === 3 || it === 79) for (let v = 0; v < n; v++) {
-                    if (!free[v]) continue;
-                    for (let k = 0; k < cols.length; k++) if (insideAt(C, k, cols[k], 0.006, x[v * 3], x[v * 3 + 1], x[v * 3 + 2], push) < 1) { x[v * 3] = push[0]; x[v * 3 + 1] = push[1]; x[v * 3 + 2] = push[2]; }
+                if (it % 4 === 3 || it === 79) for (let fi = 0; fi < nFree; fi++) {
+                    const v = freeArr[fi], o = v * 3;
+                    for (let k = 0; k < nCols; k++) if (insideAt(C, k, cols[k], 0.006, x[o], x[o + 1], x[o + 2], push) < 1) { x[o] = push[0]; x[o + 1] = push[1]; x[o + 2] = push[2]; }
                 }
-                for (const group of seams) for (let k = 0; k < 3; k++) {
-                    const mean = group.reduce((sum, v) => sum + x[v * 3 + k], 0) / group.length;
-                    for (const v of group) x[v * 3 + k] = mean;
+                for (let s = 0; s < seamCount; s++) {
+                    const s0 = seamOffA[s], s1 = seamOffA[s + 1], invLen = 1 / (s1 - s0);
+                    let mx = 0, my = 0, mz = 0;
+                    for (let j = s0; j < s1; j++) { const o = seamFlatA[j] * 3; mx += x[o]; my += x[o + 1]; mz += x[o + 2]; }
+                    mx *= invLen; my *= invLen; mz *= invLen;
+                    for (let j = s0; j < s1; j++) { const o = seamFlatA[j] * 3; x[o] = mx; x[o + 1] = my; x[o + 2] = mz; }
                 }
             }
             result.parts[pi] = Object.assign({}, part, { positions: x, normals: normalsOf(x, part.index) });
@@ -890,29 +928,81 @@
      * rest draping and cloth rebinding, rather than simulating a second hem.
      * The small modeled thickness remains an offset from that surface. */
     function sewnDetails(result) {
-        const key=(p,o)=>[p[o],p[o+1],p[o+2]].map(v=>Math.round(v*1e6)).join(','),sources=new Map(),fabric=new Map(),attachments=[];
-        result.parts.forEach((p,pi)=>{
-            if(p.sewnRoots||p.clothDetail||!['cloth','metal'].includes(p.kind)||p.onSkin)return;
-            for(let v=0;v<p.positions.length/3;v++){const k=key(p.positions,v*3);if(!sources.has(k))sources.set(k,[pi,v]);if(p.fabricRefs)fabric.set(p.fabricRefs[v*2]+':'+p.fabricRefs[v*2+1],[pi,v]);}
-        });
-        result.parts.forEach((p,pi)=>{
-            if(!p.sewnRoots)return;
-            const refs=[];
-            for(let v=0;v<p.positions.length/3;v++){
-                const source=p.sewnRefs?fabric.get(p.sewnRefs[v*2]+':'+p.sewnRefs[v*2+1]):sources.get(key(p.sewnRoots,v*3));if(!source)continue;
-                refs.push([v,...source,...[0,1,2].map(k=>p.positions[v*3+k]-p.sewnRoots[v*3+k])]);
-            }
-            attachments.push([pi,refs]);
-        });
-        return geometry=>{
-            for(const [pi,refs]of attachments){
-                // A cape lining follows the final settled surface as well as its bones.
-                const p=result.parts[pi],followGeometry=geometry||p.clothLining,positions=followGeometry?Float32Array.from(p.positions):p.positions,roots=followGeometry?Float32Array.from(p.sewnRoots):p.sewnRoots,joints=Uint8Array.from(p.joints),weights=Float32Array.from(p.weights);
-                for(const [v,from,index,dx,dy,dz]of refs){const source=result.parts[from];
-                    if(followGeometry){positions[v*3]=source.positions[index*3]+dx;positions[v*3+1]=source.positions[index*3+1]+dy;positions[v*3+2]=source.positions[index*3+2]+dz;for(let k=0;k<3;k++)roots[v*3+k]=source.positions[index*3+k];}
-                    for(let k=0;k<4;k++){joints[v*4+k]=source.joints[index*4+k];weights[v*4+k]=source.weights[index*4+k];}
+        const parts = result.parts;
+        let needCoords = false, hasAnySewn = false;
+        for (let pi = 0; pi < parts.length; pi++) {
+            const p = parts[pi];
+            if (!p.sewnRoots) continue;
+            hasAnySewn = true;
+            if (!p.sewnRefs) needCoords = true;
+        }
+        if (!hasAnySewn) return () => {};
+        const coordKey = (p, o) => Math.round(p[o] * 1e6) + ',' + Math.round(p[o + 1] * 1e6) + ',' + Math.round(p[o + 2] * 1e6);
+        const sources = needCoords ? new Map() : null;
+        const fabPi = new Map(), fabV = new Map();
+        for (let pi = 0; pi < parts.length; pi++) {
+            const p = parts[pi];
+            if (p.sewnRoots || p.clothDetail || (p.kind !== 'cloth' && p.kind !== 'metal') || p.onSkin) continue;
+            const P = p.positions, n = P.length / 3, fr = p.fabricRefs;
+            if (fr) {
+                for (let v = 0; v < n; v++) {
+                    const fk = fr[v * 2] * 1048576 + fr[v * 2 + 1];
+                    fabPi.set(fk, pi); fabV.set(fk, v);
                 }
-                result.parts[pi]=Object.assign({},p,{positions,sewnRoots:roots,joints,weights,...(followGeometry?{normals:normalsOf(positions,p.index)}:{})});
+            }
+            if (needCoords) {
+                for (let v = 0; v < n; v++) {
+                    const k = coordKey(P, v * 3);
+                    if (!sources.has(k)) sources.set(k, pi * 1048576 + v);
+                }
+            }
+        }
+        const attachments = [];
+        for (let pi = 0; pi < parts.length; pi++) {
+            const p = parts[pi];
+            if (!p.sewnRoots) continue;
+            const P = p.positions, R = p.sewnRoots, n = P.length / 3, sr = p.sewnRefs;
+            const rIdx = new Int32Array(n * 3), rOff = new Float32Array(n * 3);
+            let count = 0;
+            for (let v = 0; v < n; v++) {
+                let sPi = -1, sV = -1;
+                if (sr) {
+                    const fk = sr[v * 2] * 1048576 + sr[v * 2 + 1];
+                    const fp = fabPi.get(fk);
+                    if (fp !== undefined) { sPi = fp; sV = fabV.get(fk); }
+                } else {
+                    const packed = sources.get(coordKey(R, v * 3));
+                    if (packed !== undefined) { sPi = Math.floor(packed / 1048576); sV = packed - sPi * 1048576; }
+                }
+                if (sPi < 0) continue;
+                const c3 = count * 3, v3 = v * 3;
+                rIdx[c3] = v; rIdx[c3 + 1] = sPi; rIdx[c3 + 2] = sV;
+                rOff[c3] = P[v3] - R[v3]; rOff[c3 + 1] = P[v3 + 1] - R[v3 + 1]; rOff[c3 + 2] = P[v3 + 2] - R[v3 + 2];
+                count++;
+            }
+            attachments.push({ pi, count, rIdx, rOff });
+        }
+        return geometry => {
+            for (let ai = 0; ai < attachments.length; ai++) {
+                const { pi, count, rIdx, rOff } = attachments[ai];
+                // A cape lining follows the final settled surface as well as its bones.
+                const p = result.parts[pi], followGeometry = geometry || p.clothLining;
+                const positions = followGeometry ? Float32Array.from(p.positions) : p.positions;
+                const roots = followGeometry ? Float32Array.from(p.sewnRoots) : p.sewnRoots;
+                const joints = Uint8Array.from(p.joints), weights = Float32Array.from(p.weights);
+                for (let i = 0, lim = count * 3; i < lim; i += 3) {
+                    const v = rIdx[i], source = result.parts[rIdx[i + 1]], index = rIdx[i + 2];
+                    if (followGeometry) {
+                        const v3 = v * 3, s3 = index * 3, sp = source.positions;
+                        const sx = sp[s3], sy = sp[s3 + 1], sz = sp[s3 + 2];
+                        positions[v3] = sx + rOff[i]; positions[v3 + 1] = sy + rOff[i + 1]; positions[v3 + 2] = sz + rOff[i + 2];
+                        roots[v3] = sx; roots[v3 + 1] = sy; roots[v3 + 2] = sz;
+                    }
+                    const v4 = v * 4, s4 = index * 4, sj = source.joints, sw = source.weights;
+                    joints[v4] = sj[s4]; joints[v4 + 1] = sj[s4 + 1]; joints[v4 + 2] = sj[s4 + 2]; joints[v4 + 3] = sj[s4 + 3];
+                    weights[v4] = sw[s4]; weights[v4 + 1] = sw[s4 + 1]; weights[v4 + 2] = sw[s4 + 2]; weights[v4 + 3] = sw[s4 + 3];
+                }
+                result.parts[pi] = Object.assign({}, p, { positions, sewnRoots: roots, joints, weights, ...(followGeometry ? { normals: normalsOf(positions, p.index) } : {}) });
             }
         };
     }
@@ -923,29 +1013,55 @@
      * 4 cm cells, for finding what lies under a point.
      */
     function surfaceOf(parts, exclude) {
-        const cell = 0.04, grid = new Map(), pts = [];
-        parts.forEach((p, pi) => {
-            if (SKIP_KIND.has(p.kind) || SKIP_NAME.has(p.name) || p.cloth || p.sewnRoots || !p.normals) return;
-            const skip = exclude.get(pi), n = p.positions.length / 3;
+        const cell = 0.04, invCell = 1 / cell, grid = new Map();
+        const keyOf = (x, y, z) => ((x + 1024) * 2048 + (y + 1024)) * 2048 + (z + 1024);
+        let total = 0;
+        for (let pi = 0; pi < parts.length; pi++) {
+            const p = parts[pi];
+            if (SKIP_KIND.has(p.kind) || SKIP_NAME.has(p.name) || p.cloth || p.sewnRoots || !p.normals) continue;
+            total += p.positions.length / 3;
+        }
+        const ptsF = new Float32Array(total * 6), ptsI = new Int32Array(total * 2);
+        let count = 0;
+        for (let pi = 0; pi < parts.length; pi++) {
+            const p = parts[pi];
+            if (SKIP_KIND.has(p.kind) || SKIP_NAME.has(p.name) || p.cloth || p.sewnRoots || !p.normals) continue;
+            const skip = exclude.get(pi), P = p.positions, N = p.normals, n = P.length / 3;
             for (let v = 0; v < n; v++) {
                 if (skip && skip[v]) continue;
-                const x = p.positions[v * 3], y = p.positions[v * 3 + 1], z = p.positions[v * 3 + 2];
-                const key = Math.floor(x / cell) + ',' + Math.floor(y / cell) + ',' + Math.floor(z / cell);
-                let list = grid.get(key);
-                if (!list) grid.set(key, list = []);
-                list.push(pts.length);
-                pts.push([x, y, z, p.normals[v * 3], p.normals[v * 3 + 1], p.normals[v * 3 + 2], pi, v]);
+                const o = v * 3, x = P[o], y = P[o + 1], z = P[o + 2];
+                const k = keyOf(Math.floor(x * invCell), Math.floor(y * invCell), Math.floor(z * invCell));
+                let list = grid.get(k);
+                if (!list) grid.set(k, list = []);
+                const id = count++;
+                list.push(id);
+                const f6 = id * 6, i2 = id * 2;
+                ptsF[f6] = x; ptsF[f6 + 1] = y; ptsF[f6 + 2] = z;
+                ptsF[f6 + 3] = N[o]; ptsF[f6 + 4] = N[o + 1]; ptsF[f6 + 5] = N[o + 2];
+                ptsI[i2] = pi; ptsI[i2 + 1] = v;
             }
-        });
+        }
+        const out = [0, 0, 0, 0, 0, 0, 0, 0];
         /** The nearest surface point within two cells, or null. */
         const nearest = (x, y, z) => {
-            const cx = Math.floor(x / cell), cy = Math.floor(y / cell), cz = Math.floor(z / cell);
-            let best = null, bd = Infinity;
+            const cx = Math.floor(x * invCell), cy = Math.floor(y * invCell), cz = Math.floor(z * invCell);
+            let best = -1, bd = Infinity;
             for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (let k = -1; k <= 1; k++) {
-                const list = grid.get((cx + i) + ',' + (cy + j) + ',' + (cz + k));
-                if (list) for (const q of list) { const p = pts[q], d = (p[0] - x) ** 2 + (p[1] - y) ** 2 + (p[2] - z) ** 2; if (d < bd) { bd = d; best = p; } }
+                const list = grid.get(keyOf(cx + i, cy + j, cz + k));
+                if (!list) continue;
+                for (let li = 0; li < list.length; li++) {
+                    const id = list[li], f6 = id * 6;
+                    const dx = ptsF[f6] - x, dy = ptsF[f6 + 1] - y, dz = ptsF[f6 + 2] - z;
+                    const d = dx * dx + dy * dy + dz * dz;
+                    if (d < bd) { bd = d; best = id; }
+                }
             }
-            return best;
+            if (best < 0) return null;
+            const f6 = best * 6, i2 = best * 2;
+            out[0] = ptsF[f6]; out[1] = ptsF[f6 + 1]; out[2] = ptsF[f6 + 2];
+            out[3] = ptsF[f6 + 3]; out[4] = ptsF[f6 + 4]; out[5] = ptsF[f6 + 5];
+            out[6] = ptsI[i2]; out[7] = ptsI[i2 + 1];
+            return out;
         };
         return { nearest, parts };
     }

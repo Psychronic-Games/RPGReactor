@@ -137,6 +137,190 @@
 
     function textureKey(name, settings) { return name + ':' + JSON.stringify(settings); }
 
+    /** Helper: eye-midpoint & eye-to-chin head frame on `shaped` (matches CharacterHeadSwap). */
+    function headFrameOf(pack, X) {
+        const F = Body.headFields(pack);
+        let lx = 0, ly = 0, lz = 0, lc = 0, rx = 0, ry = 0, rz = 0, rc = 0;
+        for (let i = 0; i < F.eyeIds.length; i++) {
+            const v = F.eyeIds[i] * 3, x = X[v], y = X[v + 1], z = X[v + 2];
+            if (x > 0) { lx += x; ly += y; lz += z; lc++; }
+            else if (x < 0) { rx += x; ry += y; rz += z; rc++; }
+        }
+        const ox = (lc ? lx / lc : 0) * 0.5 + (rc ? rx / rc : 0) * 0.5;
+        const oy = (lc ? ly / lc : 0) * 0.5 + (rc ? ry / rc : 0) * 0.5;
+        const oz = (lc ? lz / lc : 0) * 0.5 + (rc ? rz / rc : 0) * 0.5;
+        let chin = Infinity;
+        const src = pack.body.source;
+        for (let i = 0; i < src.length; i++) {
+            const v = src[i];
+            if (F.w[v] > 0.3 && Math.abs(X[v * 3]) < 0.012 && X[v * 3 + 2] > oz) {
+                const y = X[v * 3 + 1];
+                if (y < chin) chin = y;
+            }
+        }
+        return { o: [ox, oy, oz], E: oy - chin };
+    }
+
+    /** Whether MakeHuman's head/neck matches a pure frame scale+translate from S0 to S1 within preview tolerance. */
+    function headNeckMatchesFrame(pack, S0, S1, f0, f1) {
+        if (!S0 || !S1 || !f0 || !f1 || !(f0.E > 1e-4) || !(f1.E > 1e-4)) return false;
+        const sc = f1.E / f0.E, ids = pack._bodyIds || (pack._bodyIds = [...new Set(pack.body.source)]);
+        const o0x = f0.o[0], o0y = f0.o[1], o0z = f0.o[2], o1x = f1.o[0], o1y = f1.o[1], o1z = f1.o[2];
+        const minY = o0y - 1.6 * f0.E, splitY = o0y - 1.0 * f0.E;
+        const maxHead2 = 0.0035 * 0.0035, maxNeck2 = 0.003 * 0.003;
+        for (let i = 0; i < ids.length; i++) {
+            const v = ids[i] * 3, y0 = S0[v + 1];
+            if (y0 < minY) continue;
+            const dx = (o1x + (S0[v] - o0x) * sc) - S1[v];
+            const dy = (o1y + (y0 - o0y) * sc) - S1[v + 1];
+            const dz = (o1z + (S0[v + 2] - o0z) * sc) - S1[v + 2];
+            const d2 = dx * dx + dy * dy + dz * dz;
+            if (y0 > splitY ? d2 > maxHead2 : d2 > maxNeck2) return false;
+        }
+        return true;
+    }
+
+    /** Clone a part safely, optionally rigidly transforming positions into a new head frame and snapping seamShade. */
+    function cloneCachedPart(part, f0, f1, S0, S1) {
+        if (!f0 || !f1) return Object.assign({}, part, part.positions ? { positions: Float32Array.from(part.positions) } : {});
+        const sc = f1.E / f0.E, P0 = part.positions, P = new Float32Array(P0.length);
+        const o0x = f0.o[0], o0y = f0.o[1], o0z = f0.o[2], o1x = f1.o[0], o1y = f1.o[1], o1z = f1.o[2];
+        for (let i = 0; i < P.length; i += 3) {
+            P[i] = o1x + (P0[i] - o0x) * sc;
+            P[i + 1] = o1y + (P0[i + 1] - o0y) * sc;
+            P[i + 2] = o1z + (P0[i + 2] - o0z) * sc;
+        }
+        const ss = part.seamShade;
+        if (ss && S0 && S1) {
+            const offs = ss.offsets, verts = ss.vertices, wts = ss.weights, fade = ss.fade;
+            for (let i = 0, n = fade.length; i < n; i++) {
+                const w = fade[i];
+                if (!(w > 0)) continue;
+                let rx = 0, ry = 0, rz = 0, ws = 0;
+                for (let j = offs[i], end = offs[i + 1]; j < end; j++) {
+                    const v3 = verts[j] * 3, wt = wts[j];
+                    rx += (S1[v3] - (o1x + (S0[v3] - o0x) * sc)) * wt;
+                    ry += (S1[v3 + 1] - (o1y + (S0[v3 + 1] - o0y) * sc)) * wt;
+                    rz += (S1[v3 + 2] - (o1z + (S0[v3 + 2] - o0z) * sc)) * wt;
+                    ws += wt;
+                }
+                if (ws > 0) {
+                    const k = w / ws;
+                    P[i * 3] += rx * k; P[i * 3 + 1] += ry * k; P[i * 3 + 2] += rz * k;
+                }
+            }
+        }
+        return Object.assign({}, part, { positions: P });
+    }
+
+    const MOUTH_PART_NAMES = new Set(['Teeth', 'Tongue', 'Mouth inside']);
+    /** True headwear/facewear above the lower face/ears (hats, glasses, masks, hoods, horns). Collars sit below this. */
+    function hasFaceOrHeadwearPart(parts, origin, E) {
+        const cut = origin[1] - 0.55 * E;
+        for (let k = 2; k < parts.length; k++) {
+            const p = parts[k];
+            if (!p || !p.positions || p.headSwap || p.grownOnHead || p.artDetail || MOUTH_PART_NAMES.has(p.name)) continue;
+            const P = p.positions;
+            for (let i = 1; i < P.length; i += 3) if (P[i] >= cut) return true;
+        }
+        return false;
+    }
+
+    /** Build a fast lookup of MakeHuman neck-skin -> HeadSwap neck displacement for carrying collars on cache hits. */
+    function buildNeckCarryField(pack, shaped, headPos, origin, E) {
+        const loY = origin[1] - 1.35 * E, hiY = origin[1] - 0.45 * E;
+        const hPts = [];
+        for (let i = 0; i < headPos.length; i += 3) {
+            const y = headPos[i + 1];
+            if (y >= loY - 0.04 && y <= hiY + 0.04) hPts.push(headPos[i], y, headPos[i + 2]);
+        }
+        if (!hPts.length) return null;
+        const ids = pack._bodyIds || (pack._bodyIds = [...new Set(pack.body.source)]);
+        const pts = [], del = [];
+        for (let idx = 0; idx < ids.length; idx++) {
+            const v = ids[idx] * 3, x = shaped[v], y = shaped[v + 1], z = shaped[v + 2];
+            if (y < loY || y > hiY) continue;
+            let bd = Infinity, bx = x, by = y, bz = z;
+            for (let j = 0; j < hPts.length; j += 3) {
+                const dx = hPts[j] - x, dy = hPts[j + 1] - y, dz = hPts[j + 2] - z;
+                const d = dx * dx + dy * dy + dz * dz;
+                if (d < bd) { bd = d; bx = hPts[j]; by = hPts[j + 1]; bz = hPts[j + 2]; }
+            }
+            if (bd < 0.035 * 0.035) { pts.push(x, y, z); del.push(bx - x, by - y, bz - z); }
+        }
+        return pts.length ? { pts: Float32Array.from(pts), del: Float32Array.from(del) } : null;
+    }
+
+    /** Carry collar vertices in [origin.y - 1.2*E, origin.y - 0.55*E] onto the swapped neck (~0.3 ms). */
+    function applyNeckCarry(parts, field, f0, f1) {
+        if (!field) return;
+        const sc = f0 && f1 ? f1.E / f0.E : 1;
+        const o0 = f0 ? f0.o : f1.o, o1 = f1.o, E1 = f1.E;
+        const cutLo = o1[1] - 1.2 * E1, cutHi = o1[1] - 1.0 * E1, invSpan = 1 / Math.max(1e-6, cutHi - cutLo);
+        const pts = field.pts, del = field.del, nPts = pts.length;
+        const invSc = 1 / sc;
+        for (let k = 2; k < parts.length; k++) {
+            const part = parts[k];
+            if (!part || !part.positions || part.headSwap || part.grownOnHead || part.artDetail || MOUTH_PART_NAMES.has(part.name)) continue;
+            const P0 = part.positions;
+            let any = false;
+            for (let i = 1; i < P0.length; i += 3) if (P0[i] >= cutLo) { any = true; break; }
+            if (!any) continue;
+            const P = Float32Array.from(P0);
+            for (let i = 0; i < P.length; i += 3) {
+                const y = P[i + 1];
+                if (y < cutLo) continue;
+                const t = Math.max(0, Math.min(1, (y - cutLo) * invSpan)), fade = t * t * (3 - 2 * t);
+                const qx = o0[0] + (P[i] - o1[0]) * invSc, qy = o0[1] + (y - o1[1]) * invSc, qz = o0[2] + (P[i + 2] - o1[2]) * invSc;
+                let bd = Infinity, bi = -1;
+                for (let j = 0; j < nPts; j += 3) {
+                    const dx = pts[j] - qx, dy = pts[j + 1] - qy, dz = pts[j + 2] - qz;
+                    const d = dx * dx + dy * dy + dz * dz;
+                    if (d < bd) { bd = d; bi = j; }
+                }
+                if (bi >= 0 && bd < 0.04 * 0.04) {
+                    const f = fade * sc;
+                    P[i] += del[bi] * f; P[i + 1] += del[bi + 1] * f; P[i + 2] += del[bi + 2] * f;
+                }
+            }
+            parts[k] = Object.assign({}, part, { positions: P });
+        }
+    }
+
+    function headHiddenSig(pack, shaped, origin, E, hiddenSet) {
+        if (!hiddenSet || !hiddenSet.size) return '';
+        // Only vertices above the chin (helmets, hoods, masks); lower neck/collarbone hiding belongs to shirts/coats.
+        const cut = origin[1] - 0.9 * E, out = [];
+        for (const v of hiddenSet) if (shaped[v * 3 + 1] >= cut) out.push(v);
+        if (!out.length) return '';
+        out.sort((a, b) => a - b);
+        return out.join(',');
+    }
+
+    function buildEarOut(data, pos, origin) {
+        if (!data || !data.ears || !data.ears.length) return null;
+        const EC = 0.002, earKey = (sd, y, z) => (sd > 0 ? 1 : 2) * 1e10 + Math.floor(y / EC) * 100003 + Math.floor(z / EC);
+        const earOut = new Map();
+        for (const v of data.ears) {
+            const dx = pos[v * 3] - origin[0], sd = Math.sign(dx);
+            for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+                const k = earKey(sd, pos[v * 3 + 1] + a * EC, pos[v * 3 + 2] + b * EC), o = earOut.get(k);
+                if (o === undefined || Math.abs(dx) > o) earOut.set(k, Math.abs(dx));
+            }
+        }
+        return earOut;
+    }
+
+    function emblemSig(map) {
+        if (!map) return '';
+        if (typeof map.entries === 'function') {
+            const out = [];
+            for (const [k, v] of map.entries()) out.push(k + ':' + (v ? (v.width || 0) + 'x' + (v.height || 0) + ':' + (v.version || 0) : '0'));
+            return out.sort().join('|');
+        }
+        return Object.keys(map).sort().map(k => { const v = map[k]; return k + ':' + (v ? (v.width || 0) + 'x' + (v.height || 0) + ':' + (v.version || 0) : '0'); }).join('|');
+    }
+
     /**
      * Builds a character. `cache` (an object kept by the caller) holds the
      * outfit's cut and picture and the painted skin and eyes; `options`:
@@ -154,7 +338,18 @@
             if (o.quality === 'save' || o.quality == null || o.shade) shade(built.parts, pack);
             return { recipe: r, parts: built.parts, bones: built.bones, height: built.height, textures: built.textures || {}, clips: built.clips, sidecar: Creature.sidecar(built), plan: 'quadruped' };
         }
-        const built = Body.build(pack, r);
+        const stageCache = api.STAGE_CACHE !== false;
+        const bodyKey = stageCache ? JSON.stringify([r.species, r.gender, r.age, r.weight, r.muscle, r.height, r.cup, r.firmness, r.proportions, r.ancestry, r.shapes, r.headSize, r.anatomy, r.morph]) : '';
+        let built, skinNormals;
+        if (stageCache && cache._bodyCache && cache._bodyCache.key === bodyKey) {
+            const c = cache._bodyCache;
+            built = Object.assign({}, c.built, { parts: c.built.parts.slice() });
+            skinNormals = c.skinNormals;
+        } else {
+            built = Body.build(pack, r);
+            skinNormals = Body.vertexNormals(pack, built.shaped);
+            if (stageCache) cache._bodyCache = { key: bodyKey, built: Object.assign({}, built, { parts: built.parts.slice() }), skinNormals };
+        }
         const textures = {};
         const graftKind = r.head ? r.head.kind : null;
         // Insect head hook (RRCharacterSpecies insectHead): a shell in place of the person's head, which is left out.
@@ -176,14 +371,63 @@
         cache.wardrobe = cache.wardrobe || {};
         // Test runs set smaller defaults (tests/helpers/small-pictures.cjs); nothing in the editor does.
         const small = globalThis.RR_DEFAULT_PICTURES;
-        cache.wardrobe.pictureSize = o.static ? o.atlasSize || 256 : small?.picture || 1024;
-        cache.wardrobe.atlasSize = o.atlasSize || (o.static?256:small?.atlas || 2048);
+        const fullPictureSize = o.pictureSize || (o.static ? o.atlasSize || 256 : small?.picture || (o.quality === 'preview' && o.atlasSize && o.atlasSize <= 1024 ? 512 : 1024));
+        const fullAtlasSize = o.atlasSize || (o.static ? 256 : small?.atlas || 2048);
         cache.wardrobe.quality = o.quality === 'preview' || o.static ? 'preview' : 'save';
         // A catalog picture (`thumb`): a still, drawn a hundred pixels high. What cannot be seen at that size is left
         // out of its build: sewn details, the last pass that keeps knuckles under gloves, and every rig.
         cache.wardrobe.thumb = !!o.thumb;
         cache.wardrobe.anatomy = r.anatomy; cache.wardrobe.female = Body.sexOf(r) === 'female';
-        const outfit = Wardrobe.build(pack, built, r.outfit, cache.wardrobe);
+        const wardrobeLru = stageCache ? (cache._wardrobeLru || (cache._wardrobeLru = new Map())) : null;
+        const embSig = stageCache ? emblemSig(cache.wardrobe.emblemPictures) : '';
+        const fullWardrobeKey = stageCache ? JSON.stringify([bodyKey, r.outfit, fullPictureSize, fullAtlasSize, cache.wardrobe.quality, cache.wardrobe.thumb, cache.wardrobe.anatomy, cache.wardrobe.female, !!cache.wardrobe.fullLining, !!cache.wardrobe.sourceRest, embSig, false]) : '';
+        // If quickOutfit was requested (first-stage weak-GPU preview) but the full wardrobe is already cached in LRU,
+        // serve the full cached outfit immediately with zero draft downgrade!
+        const fullCachedWc = stageCache ? (cache._wardrobeCache && cache._wardrobeCache.key === fullWardrobeKey ? cache._wardrobeCache.result : wardrobeLru.get(fullWardrobeKey)) : null;
+        const useQuickOutfit = !!(o.quickOutfit && o.quality === 'preview' && !o.thumb && !o.static && !fullCachedWc && r.outfit && r.outfit.length);
+        cache.wardrobe.quickOutfit = useQuickOutfit;
+        cache.wardrobe.pictureSize = useQuickOutfit ? Math.min(fullPictureSize, 256) : fullPictureSize;
+        cache.wardrobe.atlasSize = useQuickOutfit ? Math.min(fullAtlasSize, 256) : fullAtlasSize;
+        const wardrobeKey = useQuickOutfit
+            ? JSON.stringify([bodyKey, r.outfit, cache.wardrobe.pictureSize, cache.wardrobe.atlasSize, cache.wardrobe.quality, cache.wardrobe.thumb, cache.wardrobe.anatomy, cache.wardrobe.female, !!cache.wardrobe.fullLining, !!cache.wardrobe.sourceRest, embSig, true])
+            : fullWardrobeKey;
+        let outfit;
+        const cachedWc = fullCachedWc || (stageCache ? (cache._wardrobeCache && cache._wardrobeCache.key === wardrobeKey ? cache._wardrobeCache.result : wardrobeLru.get(wardrobeKey)) : null);
+        if (cachedWc) {
+            const hitKey = fullCachedWc ? fullWardrobeKey : wardrobeKey;
+            wardrobeLru.delete(hitKey); wardrobeLru.set(hitKey, cachedWc);
+            cache._wardrobeCache = { key: hitKey, result: cachedWc };
+            const wc = cachedWc;
+            const hasCap = !!(wc.caps && wc.caps.length);
+            outfit = {
+                parts: wc.parts.map(p => hasCap && (p.fabricRefs || p.sewnRefs) ? Object.assign({}, p, { positions: Float32Array.from(p.positions), normals: Float32Array.from(p.normals) }) : Object.assign({}, p)),
+                hidden: new Set(wc.hidden),
+                noHair: wc.noHair ? new Set(wc.noHair) : null,
+                items: wc.items,
+                texture: wc.texture,
+                textureKey: wc.textureKey,
+                textures: wc.textures,
+                caps: hasCap ? wc.caps.map(c => Object.assign({}, c, c.positions ? { positions: Float32Array.from(c.positions) } : {})) : wc.caps
+            };
+        } else {
+            outfit = Wardrobe.build(pack, built, r.outfit, cache.wardrobe);
+            if (stageCache && !useQuickOutfit) {
+                const hasCap = !!(outfit.caps && outfit.caps.length);
+                const snap = {
+                    parts: outfit.parts.map(p => hasCap && (p.fabricRefs || p.sewnRefs) ? Object.assign({}, p, { positions: Float32Array.from(p.positions), normals: Float32Array.from(p.normals) }) : Object.assign({}, p)),
+                    hidden: new Set(outfit.hidden),
+                    noHair: outfit.noHair ? new Set(outfit.noHair) : null,
+                    items: outfit.items,
+                    texture: outfit.texture,
+                    textureKey: outfit.textureKey,
+                    textures: outfit.textures,
+                    caps: hasCap ? outfit.caps.map(c => Object.assign({}, c, c.positions ? { positions: Float32Array.from(c.positions) } : {})) : outfit.caps
+                };
+                cache._wardrobeCache = { key: wardrobeKey, result: snap };
+                wardrobeLru.set(wardrobeKey, snap);
+                while (wardrobeLru.size > 6) wardrobeLru.delete(wardrobeLru.keys().next().value);
+            }
+        }
         if (outfit.texture) textures[outfit.texture.name] = outfit.texture;
         for (const t of outfit.textures || []) textures[t.name] = t;
 
@@ -229,11 +473,12 @@
         const anatomy = { detail: r.anatomy.detail, female: sex === 'female', cup: 0, areola: r.anatomy.areola, areolaColor: r.anatomy.areolaColor, fold: r.anatomy.fold };
         const bodyHair = Object.assign({}, r.bodyHair, { color: r.bodyHair.color || r.hair.color });
         const earHoles = r.morph.earsAway > 0.6 && r.morph.earHoles > 0;
-        // A style with hair over the scalp colors the scalp under it (not for the shortest crops or a bald head).
-        const scalp = r.hair.style !== 'bald' && !r.outfit.some(i => HAIR_COVERS.has(i.id)) ? { color: r.hair.color, recede: r.hair.hairline || 0, style: r.hair.style } : null;
-        // Facial hair paints its zone into the skin under it (not under a closed helmet).
+        // A style with hair over the scalp colors the scalp under it (not for the shortest crops or a bald head, and
+        // not on MakeHuman's discarded scalp triangles when HeadSwap replaces the head from the neck up).
+        const scalp = !swapOn && r.hair.style !== 'bald' && !r.outfit.some(i => HAIR_COVERS.has(i.id)) ? { color: r.hair.color, recede: r.hair.hairline || 0, style: r.hair.style } : null;
+        // Facial hair paints its zone into the skin under it (not under a closed helmet or on MakeHuman's discarded face under HeadSwap).
         // Masks and cyber faces over the lower face (`hidesBeard`) leave the beard out while worn; the recipe keeps it.
-        const facial = r.hair.facial.style !== 'none' && !r.outfit.some(i => FACE_COVERS.has(i.id)) && !r.props.some(i => Props.BY_ID.get(i.id)?.hidesBeard) ? { style: r.hair.facial.style, color: r.hair.facial.color || r.hair.color } : null;
+        const facial = !swapOn && r.hair.facial.style !== 'none' && !r.outfit.some(i => FACE_COVERS.has(i.id)) && !r.props.some(i => Props.BY_ID.get(i.id)?.hidesBeard) ? { style: r.hair.facial.style, color: r.hair.facial.color || r.hair.color } : null;
         // Body art hook: the painted layers (and the scarring round a cyber limb's socket), their project pictures, and
         // the finer charts under the art for a full-size picture.
         const art = BodyArt && r.bodyArt ? r.bodyArt.layers.concat(BodyMods ? BodyMods.skinLayers(r.bodyArt) : []) : [];
@@ -280,7 +525,7 @@
             if (forehead) parts.push(forehead);
         }
         // Body hair and fur: strands grown out of the uncovered skin.
-        const skinNormals = Body.vertexNormals(pack, built.shaped);
+        // (`skinNormals` already computed or reused from `_bodyCache`.)
         // Body hair: single strands where it grows; fur: dense tufts over it.
         const budget = o.hairBudget || 1;
         if (bodyHair.amount > 0.01 && bodyHair.fur <= 0.05) {
@@ -369,19 +614,103 @@
         const capped = !!(outfit.caps && outfit.caps.length) && hairRecipe.style !== 'bald';
         if (capped) hairRecipe = Object.assign({}, hairRecipe, { volume: Math.min(hairRecipe.volume ?? 0.5, 0.3) });
         // A head of our own (RRCharacterHeadSwap, a test: RR_HEAD_SWAP): placed before the hair, whose lashes grow on its lids.
-        const headSwap = (() => {
-            if (!swapOn) return null;
-            const state = swapOn.Swap.prepare(pack, built, r, Body, swapOn.data);
-            return state ? { Swap: swapOn.Swap, state } : null;
-        })();
-        // (On a swapped head, grown on that head itself: its stand-in, RRCharacterHeadSwap.)
-        const grownOn = headSwap && headSwap.state.stand;
-        const hair = Hair.build(grownOn ? grownOn.pack : pack, grownOn ? grownOn.built : built, hairRecipe, { seed: r.seed, skin: r.skin, budget: o.hairBudget, gender: r.gender, outfitParts: outfit.parts, lashRim: headSwap ? headSwap.state.lashRim : headSkin ? HeadMesh.lashRim(headSkin, r) : null });
-        if (grownOn) for (const p of hair) p.grownOnHead = true;
-        if (headSkin && !grownOn) { const at = hair.findIndex(p => p.name === 'Brows'); if (at >= 0) hair[at] = HeadMesh.browPart(headSkin, hair[at], r, Hair.BROW_BOX); }
-        // (On a head of our own the cap is carried onto it after this, and the hair already grows there: pressed after.)
-        if (capped && !headSwap) capHair(built, outfit, hair.filter(p => /^Hair\b/.test(p.name)));
-        if (mer && r.merfolk.wetHair) Merfolk.wetHair(hair);
+        // Stage cache: reuse HeadSwap (and its grown hair) when head/face/skin inputs are unchanged and no non-head part
+        // reaches above the chin carry cutoff. Preview-only frame scaling snaps the neck seam via `seamShade`; saves stay exact.
+        const headFrame = swapOn && stageCache ? headFrameOf(pack, built.shaped) : null;
+        const hairCovered = covers.some(id => HAIR_COVERS.has(id));
+        const faceCovered = covers.some(id => FACE_COVERS.has(id));
+        const makeHeadInputKey = hr => JSON.stringify([
+            r.gender, r.age, r.weight, r.muscle, r.ancestry, r.shapes, r.morph,
+            r.skin, r.skinPattern, r.eyes,
+            hr.style, hr.color, hr.hairline, hr.part, hr.fringe, hr.volume, hr.facial,
+            cache.skinKey, cache.eyeKey, r.bodyArt ? r.bodyArt.layers : null, !!o.noLips, !!o.static
+        ]);
+        const headInputKey = swapOn && stageCache ? makeHeadInputKey(hairRecipe) : '';
+        // Under a helmet/hood/beanie the head/face/neck itself is unchanged, so an existing HeadSwap for the
+        // uncovered hair can be reused (with dynamic triangle hiding via `applyHidden`, and `capHair` for beanies).
+        const headInputKeyFallback = swapOn && stageCache && ((hairCovered && (faceCovered || o.quickOutfit)) || capped) ? makeHeadInputKey(r.hair) : '';
+        const hairBuildKey = stageCache ? JSON.stringify([hairRecipe, r.seed, o.hairBudget, r.gender, hairRecipe.facial && hairRecipe.facial.style !== 'none' ? r.skin : '', capped, !!swapOn, !!(mer && r.merfolk.wetHair)]) : '';
+        const hsLru = stageCache ? (cache._headSwapLru || (cache._headSwapLru = new Map())) : null;
+        let prevHS = null;
+        const lookupHS = hk => {
+            if (!hk) return null;
+            const exactKey = bodyKey + '|' + hk;
+            if (hsLru.has(exactKey)) {
+                const e = hsLru.get(exactKey);
+                hsLru.delete(exactKey); hsLru.set(exactKey, e);
+                return e;
+            }
+            if (cache._headSwapCache && cache._headSwapCache.headInputKey === hk) return cache._headSwapCache;
+            for (const entry of hsLru.values()) if (entry.headInputKey === hk) return entry;
+            return null;
+        };
+        if (stageCache && headInputKey) {
+            prevHS = lookupHS(headInputKey) || (headInputKeyFallback ? lookupHS(headInputKeyFallback) : null);
+        }
+        const hsEligible = !!(stageCache && swapOn && !o.static && !mer && !cen && !graftKind && !insectHeaded && prevHS && (prevHS.headInputKey === headInputKey || (headInputKeyFallback && prevHS.headInputKey === headInputKeyFallback)));
+        const hsExactBody = hsEligible && prevHS.bodyKey === bodyKey;
+        const hsPreviewFrame = hsEligible && !hsExactBody && o.quality === 'preview' && headNeckMatchesFrame(pack, prevHS.shaped, built.shaped, prevHS.frame, headFrame);
+        const hsMayReuse = hsExactBody || hsPreviewFrame;
+        const neckY = (built.bones.find(b => b.name === 'Neck')?.head?.[1] ?? (headFrame ? headFrame.o[1] - 1.2 * headFrame.E : 1.4));
+        const outfitShapeKey = stageCache ? JSON.stringify(r.outfit.map(i => [i.id, i.fit, i.length, i.sleeves, i.neckline, i.open, i.bulk, i.style])) : '';
+        const sameOutfitForHair = prevHS && (prevHS.wardrobeKey === wardrobeKey || prevHS.outfitPartsKey === outfitShapeKey);
+        const canReuseHsHair = hsMayReuse && (prevHS.hairBuildKey === hairBuildKey || (capped && o.quickOutfit)) && (sameOutfitForHair || prevHS.hairMinY > neckY + 0.03 || (o.quality === 'preview' && typeof Hair.refitOverClothes === 'function'));
+
+        let headSwap = null;
+        let hair;
+        let reusedHsHair = false;
+        if (canReuseHsHair) {
+            // Use the un-pushed base hair if outfit changed so refitOverClothes pushes cleanly from the body surface.
+            const srcHair = (!sameOutfitForHair && prevHS.hairMinY <= neckY + 0.03 && prevHS.hairBaseParts) ? prevHS.hairBaseParts : prevHS.hairParts;
+            hair = srcHair.map(p => cloneCachedPart(p, hsPreviewFrame ? prevHS.frame : null, hsPreviewFrame ? headFrame : null));
+            if (!sameOutfitForHair && prevHS.hairMinY <= neckY + 0.03 && outfit.parts.length && typeof Hair.refitOverClothes === 'function') {
+                Hair.refitOverClothes(pack, built, hair, outfit.parts, !!o.quickOutfit);
+            }
+            reusedHsHair = true;
+        } else {
+            headSwap = (() => {
+                if (!swapOn) return null;
+                if (hsExactBody && prevHS.prepared) return { Swap: swapOn.Swap, state: prevHS.prepared };
+                const prep = stageCache ? cache._headSwapPrepared : null;
+                if (prep && prep.bodyKey === bodyKey && prep.data === swapOn.data) {
+                    const state = Object.assign({}, prep.state, { r, pos: Float32Array.from(prep.pos0), hidden: undefined });
+                    return { Swap: swapOn.Swap, state };
+                }
+                const state = swapOn.Swap.prepare(pack, built, r, Body, swapOn.data);
+                if (state && stageCache) cache._headSwapPrepared = { bodyKey, data: swapOn.data, state, pos0: Float32Array.from(state.pos) };
+                return state ? { Swap: swapOn.Swap, state } : null;
+            })();
+            // (On a swapped head, grown on that head itself: its stand-in, RRCharacterHeadSwap.)
+            const grownOn = headSwap && headSwap.state.stand;
+            const hairLru = stageCache ? (cache._hairLru || (cache._hairLru = new Map())) : null;
+            const hairExactKey = stageCache ? JSON.stringify([bodyKey, hairBuildKey, !!headSkin, !!grownOn, outfitShapeKey]) : '';
+            const hairBaseKey = stageCache ? JSON.stringify([bodyKey, hairBuildKey, !!headSkin, !!grownOn]) : '';
+            const hitExact = hairLru && hairLru.get(hairExactKey);
+            const hitBase = !hitExact && hairLru && hairLru.get(hairBaseKey);
+            if (hitExact && (!capped || hitExact.capped === capped)) {
+                hairLru.delete(hairExactKey); hairLru.set(hairExactKey, hitExact);
+                hair = hitExact.parts.map(p => cloneCachedPart(p));
+            } else if (hitBase && (!capped || hitBase.capped === capped) && (hitBase.wardrobeKey === wardrobeKey || hitBase.minY > neckY + 0.03)) {
+                hairLru.delete(hairBaseKey); hairLru.set(hairBaseKey, hitBase);
+                hair = hitBase.parts.map(p => cloneCachedPart(p));
+            } else {
+                hair = Hair.build(grownOn ? grownOn.pack : pack, grownOn ? grownOn.built : built, hairRecipe, { seed: r.seed, skin: r.skin, budget: o.hairBudget, gender: r.gender, outfitParts: outfit.parts, lashRim: headSwap ? headSwap.state.lashRim : headSkin ? HeadMesh.lashRim(headSkin, r) : null });
+                if (grownOn) for (const p of hair) p.grownOnHead = true;
+                if (headSkin && !grownOn) { const at = hair.findIndex(p => p.name === 'Brows'); if (at >= 0) hair[at] = HeadMesh.browPart(headSkin, hair[at], r, Hair.BROW_BOX); }
+                // (On a head of our own the cap is carried onto it after this, and the hair already grows there: pressed after.)
+                if (capped && !headSwap) capHair(built, outfit, hair.filter(p => /^Hair\b/.test(p.name)));
+                if (mer && r.merfolk.wetHair) Merfolk.wetHair(hair);
+                if (stageCache && !capped) {
+                    let minY = Infinity;
+                    for (const p of hair) if (p.positions) for (let i = 1; i < p.positions.length; i += 3) if (p.positions[i] < minY) minY = p.positions[i];
+                    const hEntry = { key: hairBaseKey, wardrobeKey, minY, capped: !!capped, parts: hair.map(p => cloneCachedPart(p)) };
+                    cache._hairCache = hEntry;
+                    hairLru.delete(hairBaseKey); hairLru.set(hairBaseKey, hEntry);
+                    if (grownOn && minY <= neckY + 0.03) { hairLru.delete(hairExactKey); hairLru.set(hairExactKey, hEntry); }
+                    while (hairLru.size > 6) hairLru.delete(hairLru.keys().next().value);
+                }
+            }
+        }
         if (hair.some(p => p.texture === 'lashes.png')) textures['lashes.png'] = cache.lashes || (cache.lashes = Hair.lashTexture(128));
         if (hair.some(p => p.texture === 'hair.png')) textures['hair.png'] = cache.hairStrands || (cache.hairStrands = Hair.hairTexture(256));
         if (hair.some(p => p.texture === 'brows.png')) {
@@ -504,18 +833,180 @@
         parts.push(...outfit.parts, ...hair, ...props.parts, ...features.parts);
         // A head of our own from the neck up (RRCharacterHeadSwap, a test while it is judged: RR_HEAD_SWAP holds the head).
         // (The skin the outfit hides, which hides this head's skin over it too.)
-        if (headSwap) { headSwap.state.hidden = outfit.hidden; headSwap.Swap.finish(headSwap.state, parts, textures, Hair); }
+        if (swapOn) {
+            const hasHeadwear = stageCache && headFrame ? hasFaceOrHeadwearPart(parts, headFrame.o, headFrame.E) : true;
+            const exactCollarOk = hsExactBody && prevHS && prevHS.wardrobeKey === wardrobeKey;
+            const canCarryHeadwear = hasHeadwear && hsExactBody && !!(prevHS && prevHS.prepared && prevHS.prepared._carryPart);
+            const canUseCachedHS = hsMayReuse && (!hasHeadwear || canCarryHeadwear) && (reusedHsHair || hsExactBody) && (o.quality === 'preview' || exactCollarOk);
+            if (canUseCachedHS) {
+                // Fast cached HeadSwap application:
+                // 1. Apply the neck cut to parts[0] (and artDetail parts) using the cached cut vertex set.
+                const cutMask = prevHS.bodyCutRemoved, src = pack.body.source, I = parts[0].index, keep = [];
+                for (let t = 0; t < I.length; t += 3) {
+                    if (cutMask[src[I[t]]] || cutMask[src[I[t + 1]]] || cutMask[src[I[t + 2]]]) continue;
+                    keep.push(I[t], I[t + 1], I[t + 2]);
+                }
+                parts[0] = Object.assign({}, parts[0], { index: Uint32Array.from(keep) });
+                for (let k = 1; k < parts.length; k++) {
+                    const p = parts[k]; if (!p.artDetail || !p.source || !p.index) continue;
+                    const J = p.index, S2 = p.source, kept = [];
+                    for (let t = 0; t < J.length; t += 3) { if (cutMask[S2[J[t]]] || cutMask[S2[J[t + 1]]] || cutMask[S2[J[t + 2]]]) continue; kept.push(J[t], J[t + 1], J[t + 2]); }
+                    if (kept.length < J.length) parts[k] = Object.assign({}, p, { index: Uint32Array.from(kept) });
+                }
+                // 2. Carry headwear/collar vertices onto the swapped head/neck:
+                if (canCarryHeadwear) {
+                    const carryPart = prevHS.prepared._carryPart;
+                    for (let k = 2; k < parts.length; k++) {
+                        const part = parts[k];
+                        if (!part || !part.positions || part.headSwap || part.grownOnHead || MOUTH_PART_NAMES.has(part.name)) continue;
+                        parts[k] = carryPart(part);
+                    }
+                } else if (exactCollarOk && prevHS.carriedDeltas) {
+                    for (let k = 2; k < parts.length; k++) {
+                        const part = parts[k];
+                        if (!part || !part.positions || part.headSwap || part.grownOnHead) continue;
+                        const delta = prevHS.carriedDeltas.get(part.name + ':' + part.positions.length);
+                        if (!delta) continue;
+                        const P = Float32Array.from(part.positions);
+                        for (let j = 0; j < delta.idx.length; j++) {
+                            const o3 = delta.idx[j] * 3;
+                            P[o3] += delta.d[j * 3]; P[o3 + 1] += delta.d[j * 3 + 1]; P[o3 + 2] += delta.d[j * 3 + 2];
+                        }
+                        parts[k] = Object.assign({}, part, { positions: P });
+                    }
+                } else {
+                    applyNeckCarry(parts, prevHS.neckField, prevHS.frame, headFrame);
+                }
+                // 3. If long hair was rebuilt over a changed outfit on the exact same body, apply earOut + source remap
+                //    and keep cached Brows/Lashes followSkin interpolation.
+                if (!reusedHsHair && prevHS.prepared) {
+                    const st = prevHS.prepared, earOut = prevHS.earOut, origX = prevHS.frame.o[0];
+                    const EC = 0.002, earKey = (sd, y, z) => (sd > 0 ? 1 : 2) * 1e10 + Math.floor(y / EC) * 100003 + Math.floor(z / EC);
+                    const cachedBrows = prevHS.hairParts.find(p => p.name === 'Brows');
+                    const cachedLashes = prevHS.hairParts.find(p => p.name === 'Lashes');
+                    for (let k = 2; k < parts.length; k++) {
+                        let part = parts[k];
+                        if (!part.grownOnHead) continue;
+                        if (part.name === 'Brows' && cachedBrows) { parts[k] = cloneCachedPart(cachedBrows); continue; }
+                        if (part.name === 'Lashes' && cachedLashes) { parts[k] = cloneCachedPart(cachedLashes); continue; }
+                        if (earOut && part.positions) {
+                            const P = Float32Array.from(part.positions); let pushed = 0;
+                            for (let i = 0; i < P.length; i += 3) {
+                                const dx = P[i] - origX, o2 = earOut.get(earKey(Math.sign(dx), P[i + 1], P[i + 2]));
+                                if (o2 === undefined) continue;
+                                const ax = Math.abs(dx);
+                                if (ax < o2 + 0.002 && ax > o2 - 0.025) { P[i] = origX + Math.sign(dx) * (o2 + 0.002); pushed++; }
+                            }
+                            if (pushed) parts[k] = part = Object.assign({}, part, { positions: P });
+                        }
+                        if (part.source && st.stand && st.bind) {
+                            const NM = st.stand.NM, s2 = Int32Array.from(part.source);
+                            for (let i = 0; i < s2.length; i++) if (s2[i] >= NM) s2[i] = Math.max(0, st.bind.near[s2[i] - NM]);
+                            parts[k] = Object.assign({}, part, { source: s2 });
+                        }
+                    }
+                }
+                // 4. Replace Eyes, drop MakeHuman face parts, replace moved mouth parts, add Mouth & Head.
+                const f0 = hsPreviewFrame ? prevHS.frame : null, f1 = hsPreviewFrame ? headFrame : null;
+                if (prevHS.eyesPart) {
+                    parts[1] = cloneCachedPart(prevHS.eyesPart, f0, f1);
+                    if (prevHS.fullEyesIndex) parts[1].index = prevHS.fullEyesIndex;
+                }
+                for (let k = parts.length - 1; k >= 2; k--) {
+                    const nm = parts[k].name;
+                    if (nm === 'Head skin' || nm === 'Eyelids' || nm === 'Lips') parts.splice(k, 1);
+                    else if (MOUTH_PART_NAMES.has(nm) && prevHS.mouthMoved.has(nm)) parts[k] = cloneCachedPart(prevHS.mouthMoved.get(nm), f0, f1);
+                }
+                if (prevHS.mouthPart) parts.push(cloneCachedPart(prevHS.mouthPart, f0, f1));
+                const clonedSwap = cloneCachedPart(prevHS.swapPart, f0, f1, hsPreviewFrame ? prevHS.shaped : null, hsPreviewFrame ? built.shaped : null);
+                if (prevHS.fullSwapIndex) { clonedSwap.index = prevHS.fullSwapIndex; clonedSwap._unhiddenIndex = prevHS.fullSwapIndex; }
+                if (prevHS.cornerData) clonedSwap._cornerData = prevHS.cornerData;
+                if (outfit.hidden && outfit.hidden.size && prevHS.applyHidden) {
+                    parts[1] = prevHS.applyHidden(clonedSwap, parts[1], parts, outfit.hidden);
+                }
+                parts.splice(2, 0, clonedSwap);
+                for (const [tName, tVal] of Object.entries(prevHS.textures)) textures[tName] = tVal;
+            } else {
+                if (!headSwap) {
+                    const state = swapOn.Swap.prepare(pack, built, r, Body, swapOn.data);
+                    headSwap = state ? { Swap: swapOn.Swap, state } : null;
+                }
+                if (headSwap) {
+                    const preTexKeys = stageCache ? new Set(Object.keys(textures)) : null;
+                    const preBodyIdx = stageCache ? parts[0].index : null;
+                    const preCarried = stageCache && !hasHeadwear ? new Map(parts.slice(2).filter(p => p && p.positions && !p.headSwap && !p.grownOnHead && !MOUTH_PART_NAMES.has(p.name)).map(p => [p.name + ':' + p.positions.length, p.positions])) : null;
+                    headSwap.state.hidden = outfit.hidden;
+                    headSwap.Swap.finish(headSwap.state, parts, textures, Hair);
+                    if (stageCache && !o.static && !mer && !cen && !graftKind && !insectHeaded && !capped && !hasHeadwear) {
+                        const swapPart = parts.find(p => p.name === 'Head' && p.headSwap);
+                        if (swapPart) {
+                            const keptVerts = new Uint8Array(pack.vertexCount), removedMask = new Uint8Array(pack.vertexCount);
+                            const postIdx = parts[0].index, src = pack.body.source;
+                            for (let i = 0; i < postIdx.length; i++) keptVerts[src[postIdx[i]]] = 1;
+                            for (let i = 0; i < preBodyIdx.length; i++) { const v = src[preBodyIdx[i]]; if (!keptVerts[v]) removedMask[v] = 1; }
+                            const addedTex = {};
+                            for (const k of Object.keys(textures)) if (!preTexKeys.has(k) || k === 'head.png') addedTex[k] = textures[k];
+                            const mouthMoved = new Map(), carriedDeltas = new Map();
+                            let mouthPart = null;
+                            const hsHairParts = [];
+                            let hairMinY = Infinity;
+                            for (let k = 2; k < parts.length; k++) {
+                                const p = parts[k];
+                                if (MOUTH_PART_NAMES.has(p.name) && p.headSwap) mouthMoved.set(p.name, cloneCachedPart(p));
+                                else if (p.name === 'Mouth' && p.headSwap) mouthPart = cloneCachedPart(p);
+                                else if (p.grownOnHead) {
+                                    hsHairParts.push(cloneCachedPart(p));
+                                    if (p.positions) for (let i = 1; i < p.positions.length; i += 3) if (p.positions[i] < hairMinY) hairMinY = p.positions[i];
+                                } else if (preCarried && p.positions) {
+                                    const key = p.name + ':' + p.positions.length, before = preCarried.get(key);
+                                    if (before && before !== p.positions) {
+                                        const idx = [], d = [];
+                                        for (let i = 0; i < before.length; i += 3) {
+                                            const dx = p.positions[i] - before[i], dy = p.positions[i + 1] - before[i + 1], dz = p.positions[i + 2] - before[i + 2];
+                                            if (dx || dy || dz) { idx.push(i / 3); d.push(dx, dy, dz); }
+                                        }
+                                        if (idx.length) carriedDeltas.set(key, { idx: Int32Array.from(idx), d: Float32Array.from(d) });
+                                    }
+                                }
+                            }
+                            const hsEntry = {
+                                bodyKey, headInputKey, hairBuildKey, wardrobeKey, outfitPartsKey: outfitShapeKey,
+                                frame: headFrame, shaped: Float32Array.from(built.shaped),
+                                prepared: headSwap.state, bodyCutRemoved: removedMask,
+                                earOut: buildEarOut(swapOn.data, headSwap.state.pos, headFrame.o),
+                                neckField: buildNeckCarryField(pack, built.shaped, headSwap.state.pos, headFrame.o, headFrame.E),
+                                carriedDeltas,
+                                eyesPart: parts[1] ? cloneCachedPart(parts[1]) : null,
+                                fullEyesIndex: parts[1] ? (parts[1]._unhiddenIndex || parts[1].index) : null,
+                                swapPart: cloneCachedPart(swapPart),
+                                fullSwapIndex: swapPart._unhiddenIndex || swapPart.index,
+                                cornerData: swapPart._cornerData || null,
+                                applyHidden: headSwap.state._applyHidden || null,
+                                mouthMoved, mouthPart,
+                                hairParts: hsHairParts, hairMinY, textures: addedTex
+                            };
+                            cache._headSwapCache = hsEntry;
+                            if (hsLru) {
+                                const lruKey = bodyKey + '|' + headInputKey;
+                                hsLru.delete(lruKey); hsLru.set(lruKey, hsEntry);
+                                while (hsLru.size > 4) hsLru.delete(hsLru.keys().next().value);
+                            }
+                        }
+                    }
+                }
+            }
+        }
         // The cap as carried (a carried part is a copy sharing its triangles, `index`, with the one built), the hair under it.
-        if (headSwap && capped) {
+        if (swapOn && capped) {
             const carried = q => parts.find(p => p.index === q.index && p.name === q.name) || q;
             const caps = outfit.caps.map(c => c.part ? Object.assign({}, c, { part: carried(c.part), positions: carried(c.part).positions }) : c);
             capHair(built, { caps, parts: parts.filter(p => p.fabricRefs || p.sewnRefs) }, parts.filter(p => /^Hair\b/.test(p.name)));
         }
-        const bones = built.bones.concat(features.bones.map(b => ({ ...b })));
+        const bones = built.bones.map(b => ({ ...b })).concat(features.bones.map(b => ({ ...b })));
         // Merfolk hook: the leg bones carry no skin; what they held, the hips hold.
         // Before the soft tissue: skin and tail then share the same bindings along the cut.
         if (mer) parts.splice(0, parts.length, ...Merfolk.liftLegs(parts, bones));
-        if (!o.thumb) Body.rigSoftTissue(pack, parts, bones, built.shaped, r);
+        if (!o.thumb && !useQuickOutfit) Body.rigSoftTissue(pack, parts, bones, built.shaped, r);
         // Centaur hook: the person onto a horse's body at the waist; the horse's bones first, the person's under its chest.
         const horse = cen ? Centaur.build(pack, built, r, parts, bones, { skinNormals, quality: o.quality || 'save', hairBudget: o.hairBudget, textures, cache }) : null;
         if (horse) Object.assign(textures, horse.textures);
@@ -532,14 +1023,14 @@
             for (const b of bones) { b.head = [b.head[0], b.head[1] - floor, b.head[2]]; if (b.tail) b.tail = [b.tail[0], b.tail[1] - floor, b.tail[2]]; }
         }
         // Loose cloth (a cape, a skirt, a robe, a coat's tails) on cloth bones of its own, the cape settled where it hangs.
-        const hung = Cloth ? { plan: 'human', parts, bones } : null;
+        const hung = Cloth && !useQuickOutfit ? { plan: 'human', parts, bones } : null;
         if (hung && !o.thumb && Cloth.rig(hung)) parts.splice(0, parts.length, ...hung.parts);
         let height = 0;
         for (const p of parts) for (let i = 1; i < p.positions.length; i += 3) height = Math.max(height, p.positions[i]);
         // Occlusion in the vertex colors: always in a file, in the view once the sliders rest (`shade`).
         // (`shade: false` leaves it out of a build made only to be measured: the shading changes colours, never a shape.)
         if ((o.quality === 'save' && o.shade !== false) || o.shade) shade(parts, pack);
-        const result = { recipe: r, parts, bones, height, bodyHeight: built.height - Math.min(0, floor), textures, clips: o.static ? [] : clipsFor(bones, r, built, pack), plan: 'human', built, cloth: hung ? hung.cloth : null };
+        const result = { recipe: r, parts, bones, height, bodyHeight: built.height - Math.min(0, floor), textures, clips: o.static ? [] : clipsFor(bones, r, built, pack), plan: 'human', built, cloth: hung ? hung.cloth : null, ...(useQuickOutfit ? { quickOutfit: true } : {}) };
         // Expressions hook: a saved file carries the expressions and visemes as named morph targets.
         if (Expressions && (o.quality === 'save' || o.quality == null || o.morphs)) result.morphs = Expressions.morphTargets(pack, result);
         return result;
@@ -1510,7 +2001,7 @@
         return Object.fromEntries(Object.entries(bounds).filter(([, b]) => Number.isFinite(b.min[0])));
     }
 
-    const api = { normalize, withSpecies, build, shade, toGlb, random, armAngle, clipsFor, previewBounds, fitsGarment, fitsProp };
+    const api = { normalize, withSpecies, build, shade, toGlb, random, armAngle, clipsFor, previewBounds, fitsGarment, fitsProp, STAGE_CACHE: true };
     root.RRCharacterModel = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

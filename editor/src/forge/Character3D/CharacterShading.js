@@ -92,7 +92,7 @@
                         let ce = -(nrm[j * 3] * dx + nrm[j * 3 + 1] * dy + nrm[j * 3 + 2] * dz) / d;
                         if (two[j]) ce = Math.abs(ce);
                         else ce = Math.max(0, ce) * 0.75 + 0.25;
-                        const solid = 1 - 1 / Math.sqrt(1 + area[j] * o.step / (Math.PI * d2));
+                        const solid = 1 - 1 / Math.sqrt(1 + area[j] * o.step / (Math.PI * (d2 + 0.00004)));
                         // Fade toward the radius, so the grid's reach leaves no edge.
                         const fade = 1 - d2 / r2max;
                         occ += solid * ce * Math.min(1, 4 * cr) * fade * (weight ? weight[j] : 1);
@@ -109,9 +109,81 @@
         parts.forEach((p, k) => {
             const n = p.positions.length / 3, ao = new Float32Array(n);
             for (let v = 0; v < n; v++) ao[v] = Math.max(o.floor, Math.min(1, 1 - second[starts[k] + v] * o.strength));
+            // Smooth AO across coarse cloth/garment triangles (normal-aware & UV-seam welded) so shadow boundaries
+            // under lapels, jacket hems, pockets, and collars transition softly instead of stepping along triangle edges.
+            if (p.doubleSided && p.index && p.index.length && n > 3) smoothPartAO(p, ao, 2);
             result[k] = ao;
         });
         return result;
+    }
+
+    /** Normal-aware, seam-welded Laplacian AO smoothing for double-sided cloth/garment parts. */
+    function smoothPartAO(part, ao, passes) {
+        const P = part.positions, N = part.normals, I = part.index, n = ao.length;
+        if (!P || !N || !I || n <= 3) return;
+        // Weld coincident vertices (UV seams) via 0.2 mm integer buckets so smoothing crosses chart seams cleanly.
+        const posKey = new Map();
+        const canon = new Int32Array(n);
+        let nc = 0;
+        for (let v = 0; v < n; v++) {
+            const v3 = v * 3;
+            const kx = Math.round(P[v3] * 5000), ky = Math.round(P[v3 + 1] * 5000), kz = Math.round(P[v3 + 2] * 5000);
+            const k = ((kx + 32768) * 65536 + (ky + 32768)) * 65536 + (kz + 32768);
+            let id = posKey.get(k);
+            if (id === undefined) { id = nc++; posKey.set(k, id); }
+            canon[v] = id;
+        }
+        // Build unique canonical adjacency edges weighted by vertex normal agreement (keeps sharp folds/hems crisp).
+        const cAO = new Float32Array(nc), cCnt = new Float32Array(nc);
+        const cNx = new Float32Array(nc), cNy = new Float32Array(nc), cNz = new Float32Array(nc);
+        for (let v = 0; v < n; v++) {
+            const id = canon[v], v3 = v * 3;
+            cAO[id] += ao[v]; cCnt[id]++;
+            cNx[id] += N[v3]; cNy[id] += N[v3 + 1]; cNz[id] += N[v3 + 2];
+        }
+        for (let c = 0; c < nc; c++) {
+            const inv = 1 / (cCnt[c] || 1);
+            cAO[c] *= inv;
+            const nl = Math.hypot(cNx[c], cNy[c], cNz[c]) || 1;
+            cNx[c] /= nl; cNy[c] /= nl; cNz[c] /= nl;
+        }
+        const adjCount = new Int32Array(nc);
+        const tl = I.length;
+        for (let t = 0; t < tl; t += 3) {
+            const a = canon[I[t]], b = canon[I[t + 1]], c = canon[I[t + 2]];
+            if (a !== b) { adjCount[a]++; adjCount[b]++; }
+            if (b !== c) { adjCount[b]++; adjCount[c]++; }
+            if (c !== a) { adjCount[c]++; adjCount[a]++; }
+        }
+        const off = new Int32Array(nc + 1);
+        for (let c = 0; c < nc; c++) off[c + 1] = off[c] + adjCount[c];
+        const nb = new Int32Array(off[nc]);
+        const cur = off.slice(0, nc);
+        for (let t = 0; t < tl; t += 3) {
+            const a = canon[I[t]], b = canon[I[t + 1]], c = canon[I[t + 2]];
+            if (a !== b) { nb[cur[a]++] = b; nb[cur[b]++] = a; }
+            if (b !== c) { nb[cur[b]++] = c; nb[cur[c]++] = b; }
+            if (c !== a) { nb[cur[c]++] = a; nb[cur[a]++] = c; }
+        }
+        let src = cAO, dst = new Float32Array(nc);
+        for (let pass = 0; pass < passes; pass++) {
+            for (let c = 0; c < nc; c++) {
+                const s0 = off[c], s1 = off[c + 1];
+                const nx = cNx[c], ny = cNy[c], nz = cNz[c];
+                let sum = src[c] * 1.25, wsum = 1.25;
+                for (let q = s0; q < s1; q++) {
+                    const u = nb[q];
+                    const nd = nx * cNx[u] + ny * cNy[u] + nz * cNz[u];
+                    if (nd <= 0.65) continue;
+                    const w = (nd - 0.65) * 2.857;
+                    sum += src[u] * w;
+                    wsum += w;
+                }
+                dst[c] = sum / wsum;
+            }
+            const tmp = src; src = dst; dst = tmp;
+        }
+        for (let v = 0; v < n; v++) ao[v] = src[canon[v]];
     }
 
     /**

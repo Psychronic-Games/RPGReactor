@@ -13,6 +13,28 @@
  * the game will draw.
  */
 class MapEditor3D {
+    /**
+     * Fast world-space bounding box for a placed 3D model using each mesh's cached
+     * `geometry.boundingBox` (8 corners per mesh instead of walking hundreds of thousands
+     * of vertices via `Box3.setFromObject`). Falls back to `setFromObject` if empty.
+     */
+    static boundsOf(object, target = new THREE.Box3()) {
+        target.makeEmpty();
+        if (!object) return target;
+        if (object.updateWorldMatrix) object.updateWorldMatrix(true, true);
+        const box = MapEditor3D._tmpBoundsBox || (MapEditor3D._tmpBoundsBox = new THREE.Box3());
+        object.traverse(node => {
+            if (!node.isMesh || !node.geometry) return;
+            const g = node.geometry;
+            if (!g.boundingBox && g.computeBoundingBox) g.computeBoundingBox();
+            if (!g.boundingBox || g.boundingBox.isEmpty()) return;
+            box.copy(g.boundingBox).applyMatrix4(node.matrixWorld);
+            target.union(box);
+        });
+        if (target.isEmpty() && target.setFromObject) target.setFromObject(object);
+        return target;
+    }
+
     /** The most pixels an in-scene effect is drawn at per frame in this view (a 1920x1080 view). */
     static EFFECT_PIXELS = 1920 * 1080;
     /**
@@ -633,7 +655,7 @@ class MapEditor3D {
                     const own = child.userData;
                     if (!own || (own.propId === undefined && !own.modelPreview)) continue;
                     if (event && own.event && own.event.id === event.id) continue;
-                    const box = own.pickBox || (own.pickBox = new THREE.Box3().setFromObject(child));
+                    const box = own.pickBox || (own.pickBox = MapEditor3D.boundsOf(child));
                     const limit = Math.min(reach, nearest);
                     // Boxes first: a model's own triangles are asked only where the ray crosses its box before anything nearer.
                     if (!box.containsPoint(eye) && (!ray.intersectBox(box, at) || at.distanceTo(eye) >= limit)) continue;
@@ -693,7 +715,7 @@ class MapEditor3D {
             console.error('Could not completely clear the 3D scene:', error);
         }
         // The maps past the border were kept for the next scene: there is none.
-        try { globalThis.RRMapNeighborView?.dispose(this); globalThis.RRMapLevelView?.dispose(this); } catch (error) {
+        try { globalThis.RRMapNeighborView?.dispose(this); globalThis.RRMapLevelView?.dispose(this); globalThis.RRMapOpeningView?.dispose(this); } catch (error) {
             console.error('Could not clear the neighboring maps:', error);
         }
         const sharedPixiRenderer = this._sharedPixiRenderer;
@@ -853,9 +875,9 @@ class MapEditor3D {
                 powerPreference: 'high-performance'
             });
             if (typeof RRModelRelease !== 'undefined') RRModelRelease.track(this.renderer, 'map-3d');
-            this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
-            if (THREE.SRGBColorSpace) this.renderer.outputColorSpace = THREE.SRGBColorSpace;
             this.reportGpuTier();
+            this.renderer.setPixelRatio(this._isWeakGpu() ? 1 : Math.min(2, window.devicePixelRatio || 1));
+            if (THREE.SRGBColorSpace) this.renderer.outputColorSpace = THREE.SRGBColorSpace;
             this.camera = Reactor3D.createCamera({ fov: 40 });
             this.resize();
             this.attachInput();
@@ -913,9 +935,9 @@ class MapEditor3D {
             throw error;
         }
         if (typeof RRModelRelease !== 'undefined') RRModelRelease.track(this.renderer, 'map-3d');
-        this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
-        if (THREE.SRGBColorSpace) this.renderer.outputColorSpace = THREE.SRGBColorSpace;
         this.reportGpuTier();
+        this.renderer.setPixelRatio(this._isWeakGpu() ? 1 : Math.min(2, window.devicePixelRatio || 1));
+        if (THREE.SRGBColorSpace) this.renderer.outputColorSpace = THREE.SRGBColorSpace;
         this.camera = Reactor3D.createCamera({ fov: 40 });
         this.resize();
         this.attachInput();
@@ -935,6 +957,10 @@ class MapEditor3D {
      * cannot disagree; an unreadable renderer leaves the override unset and
      * the runtime keeps its sharp-first default.
      */
+    _isWeakGpu() {
+        return typeof Reactor3D !== 'undefined' && !!(Reactor3D.isWeakGpu ? Reactor3D.isWeakGpu() : Reactor3D.gpuTierOverride === 'weak');
+    }
+
     reportGpuTier() {
         try {
             if (typeof Reactor3D === 'undefined' || !Reactor3D.classifyGpu) return;
@@ -944,6 +970,23 @@ class MapEditor3D {
             if (tier === 'unknown') return;
             Reactor3D.gpuTierOverride = tier;
             Reactor3D.gpuDescription = description;
+            // Intel Xe / Arc cards shade full-res faster than the quarter-res HalfLight split.
+            if (Reactor3D.FAST_SHADING_GPU_PATTERN) {
+                Reactor3D.fastShadingOverride = Reactor3D.FAST_SHADING_GPU_PATTERN.test(description);
+            }
+            // On weak GPUs in the editor (where ConfigManager is absent so Quality otherwise sits at PLAIN [1, 0]),
+            // use a responsive weak-GPU profile ([3, 2]: lite shadows, 2x LOD tolerance, 3-frame LightVolume cadence,
+            // 15fps video uploads, 0.83x render scale) so complex maps like Reactor Room stay smooth while keeping
+            // shadows, lighting haze, and reflections visible.
+            if (Reactor3D.Quality && typeof ConfigManager === 'undefined') {
+                if (tier === 'weak') {
+                    Reactor3D.Quality.g = 3;
+                    Reactor3D.Quality.c = 2;
+                    Reactor3D.Quality.h = false;
+                } else {
+                    Reactor3D.Quality.refresh?.();
+                }
+            }
             // Costs already settled against the old answer are re-derived.
             if (Reactor3D.Shadows) Reactor3D.Shadows._quality = null;
         } catch (error) {
@@ -1121,6 +1164,8 @@ class MapEditor3D {
         try { globalThis.RRMapLevelView?.sync(this); } catch (error) { console.warn('Maps above and below:', error); }
         // Its custom openings (Beyond the Border › Custom Openings), where they are.
         try { globalThis.Reactor3D?.Openings?.drawEditor?.(this); } catch (error) { console.warn('Custom openings:', error); }
+        // And the maps they lead to, seen through them (RRMapOpeningView).
+        try { globalThis.RRMapOpeningView?.sync(this); } catch (error) { console.warn('Custom openings:', error); }
         this.buildGrid(mapData);
         this.buildHoverCell();
         if (!await this.buildEvents(mapData, request)) return false;
@@ -3261,7 +3306,7 @@ class MapEditor3D {
             if (marker) { marker.userData.model = object; marker.userData.modelShown = true; this.eventBoxOnTop(marker.userData.box, true); }
             // Clickable by its box, like a prop: a raycast through a heavy
             // mesh on every hover is what jitters.
-            object.userData.pickBox = new THREE.Box3().setFromObject(object);
+            object.userData.pickBox = MapEditor3D.boundsOf(object);
             // A unit is its model: the stand-in cube inside it is not drawn (it still takes a click), and the ring goes round the model.
             if (marker && marker.userData.unit) {
                 if (!marker.material?.map) marker.visible = false;
@@ -3328,7 +3373,7 @@ class MapEditor3D {
                     const marker = this.missingPropMarker(prop);
                     this.poseProp(marker, prop, mapData);
                     group.add(marker);
-                    marker.userData.pickBox = new THREE.Box3().setFromObject(marker);
+                    marker.userData.pickBox = MapEditor3D.boundsOf(marker);
                     this.requestRender();
                     if (this.selectedPropId === prop.id) this.selectProp(prop.id);
                     return;
@@ -3343,7 +3388,7 @@ class MapEditor3D {
                 this.requestRender();
                 // Picking tests the box, not the mesh: a raycast through a
                 // million triangles on every mouse move is what jitters.
-                object.userData.pickBox = new THREE.Box3().setFromObject(object);
+                object.userData.pickBox = MapEditor3D.boundsOf(object);
                 const names = Reactor3D.propAnimationList ? Reactor3D.propAnimationList(prop) : (prop.animation ? [prop.animation] : []);
                 const driver = this.animateModel(object, template, names.length ? { names, repeat: !!prop.repeat, speed: prop.animationSpeed ?? 100 } : { speed: prop.animationSpeed ?? 100 });
                 // A prop that moves by its own rules is a moving caster too,
@@ -3379,7 +3424,7 @@ class MapEditor3D {
             ? Reactor3D.groundHeightAt(mapData, prop.x + 0.5, prop.y + 0.5)
             : Reactor3D.elevationAt(mapData, Math.round(prop.x), Math.round(prop.y));
         object.position.set(prop.x + 0.5, elevation + prop.z, prop.y + 0.5);
-        if (object.userData.pickBox) object.userData.pickBox.setFromObject(object);
+        if (object.userData.pickBox) MapEditor3D.boundsOf(object, object.userData.pickBox);
     }
 
     /**
@@ -3641,7 +3686,8 @@ class MapEditor3D {
         // the latest picture each render). Past EFFECT_PIXELS the canvas
         // is drawn smaller.
         const area = size.x * size.y;
-        const scale = area > MapEditor3D.EFFECT_PIXELS ? Math.sqrt(MapEditor3D.EFFECT_PIXELS / area) : 1;
+        const maxEffectPixels = this._isWeakGpu() ? Math.min(MapEditor3D.EFFECT_PIXELS, 960 * 540) : MapEditor3D.EFFECT_PIXELS;
+        const scale = area > maxEffectPixels ? Math.sqrt(maxEffectPixels / area) : 1;
         const rect = { x: 0, y: 0, w: size.x, h: size.y, scale };
         play.layer.setWorld({ renderer: this.renderer,
             projection: camera.projectionMatrix.elements,
@@ -3767,6 +3813,7 @@ class MapEditor3D {
         this._lastModelTick = now;
         this._modelFrame = (this._modelFrame || 0) + Math.min(10, (now - last) / (1000 / 60));
         const frame = Math.floor(this._modelFrame);
+        const frustum = this.viewFrustum?.() || null;
         for (const driver of drivers) {
             driver.previewFrame = (driver.previewFrame ?? frame) + (frame - (driver.previewRealFrame ?? frame)) * (driver.speed ?? 1);
             driver.previewRealFrame = frame;
@@ -3787,6 +3834,8 @@ class MapEditor3D {
                     driver.action = action;
                 }
             }
+            // Skip skinning/bone updates for animated props outside the camera frustum; playFrame stays clock-synced.
+            if (frustum && !this.modelInView(driver.object, frustum)) continue;
             Reactor3D.applyModelAnimation(driver.binding, driver.rules, {
                 frame: playFrame, moving: false, dashing: false, distance: 0, scale: 1, playbackRate: driver.speed,
                 action: action ? { name: action.name, frame: action.frame } : null
@@ -3992,7 +4041,7 @@ class MapEditor3D {
         let best = null;
         for (const child of this.propGroup.children) {
             if (child.userData.propId === undefined) continue;
-            const box = child.userData.pickBox || (child.userData.pickBox = new THREE.Box3().setFromObject(child));
+            const box = child.userData.pickBox || (child.userData.pickBox = MapEditor3D.boundsOf(child));
             if (!ray.intersectBox(box, point)) continue;
             let distance = point.distanceTo(ray.origin);
             if (precise) {
@@ -4339,7 +4388,7 @@ class MapEditor3D {
         if (object && spec && Reactor3D.applyEventModelPose) {
             Reactor3D.applyEventModelPose(object, spec, prop.direction, { preview: true, faceYaw: 0 });
             // The click box turns with the model, or a click on where it now reaches misses it (placeProp does the same).
-            if (object.userData.pickBox) object.userData.pickBox.setFromObject(object);
+            if (object.userData.pickBox) MapEditor3D.boundsOf(object, object.userData.pickBox);
         }
         this._propRingPending = { id: prop.id, axis: grab.axis, value };
         manager.elevation()?.updateProp(manager.currentMap, prop.id, { [grab.axis]: value });
@@ -5214,6 +5263,7 @@ class MapEditor3D {
             // The maps past the border are not this scene's to destroy: they stand in the next one.
             globalThis.RRMapNeighborView?.hold(this);
             globalThis.RRMapLevelView?.hold(this);
+            globalThis.RRMapOpeningView?.hold(this);
             this.mapScene.destroy();
             this.mapScene = null;
         }
@@ -6374,7 +6424,8 @@ class MapEditor3D {
                 const active = this.previewActive(now) || stepped;
                 // While the view moves, the reflection capture takes a face every other draw (`render`).
                 this._drawActive = active;
-                if (MapEditor3D.shouldRender({ now, active, animating: this.animating(), lastRenderAt: this._lastRenderAt, idleInterval: this.idleInterval(lightsLive) })) {
+                const animInterval = this._isWeakGpu() ? 30 : MapEditor3D.ANIMATION_INTERVAL_MS;
+                if (MapEditor3D.shouldRender({ now, active, animating: this.animating(), lastRenderAt: this._lastRenderAt, idleInterval: this.idleInterval(lightsLive), animationInterval: animInterval })) {
                     this._lastRenderAt = now;
                     this.render(now);
                 }
@@ -6463,7 +6514,7 @@ class MapEditor3D {
         clearTimeout(this._rebuildTimer);
         this._rebuildTimer = null;
         try { this.clearScene(); } catch (error) { console.error('Could not completely clear the 3D scene:', error); }
-        try { globalThis.RRMapNeighborView?.dispose(this); globalThis.RRMapLevelView?.dispose(this); } catch (error) { console.error('Could not clear the neighboring maps:', error); }
+        try { globalThis.RRMapNeighborView?.dispose(this); globalThis.RRMapLevelView?.dispose(this); globalThis.RRMapOpeningView?.dispose(this); } catch (error) { console.error('Could not clear the neighboring maps:', error); }
         try { this.lastPark = this.releaseGraphics(this.renderer); } catch (error) { console.error('Could not release the 3D view\'s models:', error); }
         try { this.unbindGraphics(); } catch (error) { console.error('Could not unbind the 3D view\'s graphics:', error); }
         // A frame from each renderer: the GPU process gives deleted things back when a frame is
@@ -6547,10 +6598,10 @@ class MapEditor3D {
      * only once `idleInterval` has — once a second by default, the safety
      * net described above.
      */
-    static shouldRender({ now, active, animating = false, lastRenderAt, idleInterval = MapEditor3D.IDLE_INTERVAL_MS }) {
+    static shouldRender({ now, active, animating = false, lastRenderAt, idleInterval = MapEditor3D.IDLE_INTERVAL_MS, animationInterval = MapEditor3D.ANIMATION_INTERVAL_MS }) {
         if (active) return true;
         if (!(lastRenderAt > 0)) return true;
-        return now - lastRenderAt >= (animating ? Math.min(MapEditor3D.ANIMATION_INTERVAL_MS, idleInterval) : idleInterval);
+        return now - lastRenderAt >= (animating ? Math.min(animationInterval, idleInterval) : idleInterval);
     }
 
     /**
@@ -6862,6 +6913,7 @@ class MapEditor3D {
         // A face of the reflection capture, as the game takes it.
         // A frame after one that showed nothing shiny takes none, once the cube is whole (`Reflections.idle`).
         const reflections = typeof Reactor3D !== 'undefined' ? Reactor3D.Reflections : null;
+        const weakGpu = this._isWeakGpu();
         if (reflections && this.camera) {
             if (reflections.enabled()) reflections._frame++;
             const moving = this._drawActive && MapEditor3D.PROBE_HALF_WHILE_MOVING;
@@ -6873,19 +6925,28 @@ class MapEditor3D {
             const key = [p.x, p.y, p.z, q.x, q.y, q.z, q.w].map(v => Math.round(v * 1000)).join(',');
             if (key !== this._probeKey) { this._probeKey = key; this._probeOwed = MapEditor3D.PROBE_SETTLE_FACES; }
             if (!reflections.idle() && (!moving || this._probeTurn)) {
-                // Every other face the one behind the camera: what a mirror ahead of it shows.
-                const behind = this._probeBehind || (this._probeBehind = new THREE.Vector3());
-                this.camera.getWorldDirection(behind);
-                behind.multiplyScalar(-10).add(p);
-                reflections.update(this.renderer, scene, p, this.mapScene.reflectionHidden?.(), behind);
-                if (this._probeOwed > 0) this._probeOwed--;
+                const skipWeakProbe = weakGpu && moving && (this._weakProbeSkip = !this._weakProbeSkip);
+                if (!skipWeakProbe) {
+                    // Every other face the one behind the camera: what a mirror ahead of it shows.
+                    const behind = this._probeBehind || (this._probeBehind = new THREE.Vector3());
+                    this.camera.getWorldDirection(behind);
+                    behind.multiplyScalar(-10).add(p);
+                    reflections.update(this.renderer, scene, p, this.mapScene.reflectionHidden?.(), behind);
+                    if (this._probeOwed > 0) this._probeOwed--;
+                }
             }
             if (this._probeOwed > 0 && reflections.enabled() && !reflections.idle()) this.requestRender();
         }
         // Mirror pieces and reflective water show their sharp mirrors here as in the game.
+        // On weak GPUs, refresh planar mirrors every other moving frame to keep orbit/pan smooth.
         if (typeof Reactor3D !== 'undefined' && Reactor3D.Mirrors && this.camera && this.mapScene.mirrorCandidates) {
-            Reactor3D.Mirrors.update(this.renderer, scene, this.camera, this.mapScene.mirrorCandidates(this.camera), null, null);
+            const skipMirror = weakGpu && this._drawActive && ((this._mirrorMoveTick = ((this._mirrorMoveTick || 0) + 1) & 1) === 1);
+            if (!skipMirror) {
+                Reactor3D.Mirrors.update(this.renderer, scene, this.camera, this.mapScene.mirrorCandidates(this.camera), null, null);
+            }
         }
+        // The other side of each custom opening in sight, as the game draws it.
+        try { globalThis.RRMapOpeningView?.render(this, scene); } catch (error) { if (!this._openingViewWarned) { this._openingViewWarned = true; console.warn('Custom openings:', error); } }
         const background = scene.background;
         const autoClear = this.renderer.autoClear;
         const eventVisible = this.eventGroup ? this.eventGroup.visible : null;
@@ -6974,11 +7035,20 @@ class MapEditor3D {
         // budget half of the rule was skipped and every prop stayed at full
         // detail — the distance half alone can never coarsen a large model
         // on a small map. Computed once for the whole group, not per prop.
-        let screen = null;
+        let screen = null, sw = 0, sh = 0;
         if (Reactor3D.lodScreen && this.renderer) {
-            const size = this.renderer.getSize(new THREE.Vector2());
-            screen = Reactor3D.lodScreen(this.camera, size.x, size.y);
+            const size = this.renderer.getSize(this._lodSize || (this._lodSize = new THREE.Vector2()));
+            sw = size.x; sh = size.y;
+            screen = Reactor3D.lodScreen(this.camera, sw, sh);
         }
+        // Skip redundant per-frame LOD sweeps when camera, viewport size, and prop count haven't changed.
+        const count = (group ? group.children.length : 0) + (beside ? 100000 : 0);
+        const ls = this._lodSeen || (this._lodSeen = [NaN, NaN, NaN, -1, -1, -1]);
+        if (Math.abs(eye.x - ls[0]) < 1e-3 && Math.abs(eye.y - ls[1]) < 1e-3 && Math.abs(eye.z - ls[2]) < 1e-3
+            && sw === ls[3] && sh === ls[4] && count === ls[5]) {
+            return;
+        }
+        ls[0] = eye.x; ls[1] = eye.y; ls[2] = eye.z; ls[3] = sw; ls[4] = sh; ls[5] = count;
         for (const object of group ? group.children : []) {
             if (object.userData && object.userData.lodKey) {
                 Reactor3D.pickLod(object, Reactor3D.instanceSpan(object), eye, undefined, screen);
@@ -7031,7 +7101,8 @@ class MapEditor3D {
         const gl = this.renderer.getContext();
         if (!(typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext)) return null;
         const size = this.renderer.getDrawingBufferSize(this._drawSize || (this._drawSize = new THREE.Vector2()));
-        const scale = Math.min(1, Math.max(0.25, R3.renderScale || 1));
+        const qScale = R3.Quality && typeof R3.Quality.viewScale === 'function' ? R3.Quality.viewScale() : (R3.renderScale || 1);
+        const scale = Math.min(1, Math.max(0.25, qScale));
         const width = Math.max(1, Math.round(size.x * scale)), height = Math.max(1, Math.round(size.y * scale));
         let target = this._mainTarget;
         if (target && target.width === width && target.height === height) return target;

@@ -77,7 +77,7 @@
         save: { substeps: 150, dt: 1 / 300, refresh: 6, smooth: 2 },
         // The builder's view: fewer steps, and while sliders move it starts from the last drape of the same piece
         // (`warm`), so the cloth only has to settle the change. A saved file always settles from the laid shell.
-        preview: { substeps: 80, warm: 32, dt: 1 / 300, refresh: 5, smooth: 1 }
+        preview: { substeps: 48, warm: 24, dt: 1 / 240, refresh: 6, smooth: 1 }
     };
     const REFERENCE_STEPS = QUALITY.save.substeps;
     const GRAVITY = 9.81;
@@ -205,22 +205,280 @@
 
     /** The nearest grid point to x (searching the 2x2x2 cells round it, then 3x3x3), or -1. */
     function nearestPoint(g, x, y, z) {
-        const fx = (x - g.lo[0]) / g.cell, fy = (y - g.lo[1]) / g.cell, fz = (z - g.lo[2]) / g.cell;
-        const D = g.dims, P = g.P;
+        const invCell = 1 / g.cell;
+        const fx = (x - g.lo[0]) * invCell, fy = (y - g.lo[1]) * invCell, fz = (z - g.lo[2]) * invCell;
+        const D = g.dims, d0 = D[0] - 1, d1 = D[1], d1m = d1 - 1, d2 = D[2], d2m = d2 - 1;
+        const P = g.P, start = g.start, items = g.items;
         let best = -1, bd = Infinity;
-        const scan = (x0, x1, y0, y1, z0, z1) => {
-            for (let i = Math.max(0, x0); i <= Math.min(D[0] - 1, x1); i++) for (let j = Math.max(0, y0); j <= Math.min(D[1] - 1, y1); j++) for (let k = Math.max(0, z0); k <= Math.min(D[2] - 1, z1); k++) {
-                const c = (i * D[1] + j) * D[2] + k;
-                for (let q = g.start[c], e = g.start[c + 1]; q < e; q++) {
-                    const v = g.items[q], dx = P[v * 3] - x, dy = P[v * 3 + 1] - y, dz = P[v * 3 + 2] - z, d = dx * dx + dy * dy + dz * dz;
-                    if (d < bd) { bd = d; best = v; }
+        const ix = Math.floor(fx - 0.5), iy = Math.floor(fy - 0.5), iz = Math.floor(fz - 0.5);
+        const x0 = ix < 0 ? 0 : ix, x1 = ix + 1 > d0 ? d0 : ix + 1;
+        const y0 = iy < 0 ? 0 : iy, y1 = iy + 1 > d1m ? d1m : iy + 1;
+        const z0 = iz < 0 ? 0 : iz, z1 = iz + 1 > d2m ? d2m : iz + 1;
+        for (let i = x0; i <= x1; i++) {
+            const id1 = i * d1;
+            for (let j = y0; j <= y1; j++) {
+                const base = (id1 + j) * d2;
+                for (let k = z0; k <= z1; k++) {
+                    const c = base + k;
+                    for (let q = start[c], e = start[c + 1]; q < e; q++) {
+                        const v = items[q], o = v * 3;
+                        const dx = P[o] - x, dy = P[o + 1] - y, dz = P[o + 2] - z;
+                        const d = dx * dx + dy * dy + dz * dz;
+                        if (d < bd) { bd = d; best = v; }
+                    }
                 }
             }
-        };
-        const ix = Math.floor(fx - 0.5), iy = Math.floor(fy - 0.5), iz = Math.floor(fz - 0.5);
-        scan(ix, ix + 1, iy, iy + 1, iz, iz + 1);
-        if (best < 0 || bd > (g.cell * 0.5) ** 2) { const cx = Math.floor(fx), cy = Math.floor(fy), cz = Math.floor(fz); scan(cx - 1, cx + 1, cy - 1, cy + 1, cz - 1, cz + 1); }
+        }
+        const halfSq = g.cell * g.cell * 0.25;
+        if (best < 0 || bd > halfSq) {
+            const cx = Math.floor(fx), cy = Math.floor(fy), cz = Math.floor(fz);
+            const sx0 = cx - 1 < 0 ? 0 : cx - 1, sx1 = cx + 1 > d0 ? d0 : cx + 1;
+            const sy0 = cy - 1 < 0 ? 0 : cy - 1, sy1 = cy + 1 > d1m ? d1m : cy + 1;
+            const sz0 = cz - 1 < 0 ? 0 : cz - 1, sz1 = cz + 1 > d2m ? d2m : cz + 1;
+            for (let i = sx0; i <= sx1; i++) {
+                const id1 = i * d1;
+                for (let j = sy0; j <= sy1; j++) {
+                    const base = (id1 + j) * d2;
+                    for (let k = sz0; k <= sz1; k++) {
+                        const c = base + k;
+                        for (let q = start[c], e = start[c + 1]; q < e; q++) {
+                            const v = items[q], o = v * 3;
+                            const dx = P[o] - x, dy = P[o + 1] - y, dz = P[o + 2] - z;
+                            const d = dx * dx + dy * dy + dz * dz;
+                            if (d < bd) { bd = d; best = v; }
+                        }
+                    }
+                }
+            }
+        }
         return best;
+    }
+
+    function contactGrid(g, x, y, z, scale, out, tmp) {
+        const v = nearestPoint(g, x, y, z);
+        if (v < 0 || !closestOnFan(g, v, x, y, z, tmp)) return false;
+        // Past the open edge of a garment under it (beyond its hem): not over it, except just past it, where
+        // cloth over the edge bridges it (no dip back to the skin right over a waistband's edge).
+        if (g.border && g.border[v] && !tmp[7] && tmp[6] > 0.05) return false;
+        out[0] = tmp[0]; out[1] = tmp[1]; out[2] = tmp[2]; out[3] = tmp[3];
+        out[4] = tmp[4]; out[5] = tmp[5]; out[6] = tmp[6]; out[7] = tmp[7];
+        out[8] = g.extra ? g.extra[v] * scale : 0;
+        return true;
+    }
+
+    function neighborsCSR(piece) {
+        if (piece._drapeNb) return piece._drapeNb;
+        const N_ = piece.neighbors, n = N_.length;
+        const off = new Int32Array(n + 1);
+        for (let i = 0; i < n; i++) off[i + 1] = off[i] + N_[i].length;
+        const flat = new Int32Array(off[n]);
+        let p = 0;
+        for (let i = 0; i < n; i++) {
+            const row = N_[i];
+            for (let k = 0; k < row.length; k++) flat[p++] = row[k];
+        }
+        return (piece._drapeNb = { off, flat });
+    }
+
+    /** Standalone hot-loop solver extracted from `drape()` so V8 TurboFan compiles it without bytecode-size bailout. */
+    function solveDrapeSubsteps(
+        S, ramp, n, ne, nb, iterations, ftl, dt, damp, settleFactor,
+        kCompress, kBend, kLap, mu, gap, layerGap, scale, reachMax, refreshMod,
+        X, X0, P, V, FTL, inv, holdK, lowest, n0, L0, nbOff, nbFlat,
+        ordA, ordB, ordL0, ordDL, bendC, bendD, bendB0, bendDB,
+        body, layers, cb, cl, hasB, hasL, lastQ, tmp,
+        bearing, bearSin, bearCos, support, supportR0, supportDir, supportAt
+    ) {
+        const hasLayers = !!layers;
+        const hasBearing = !!bearing;
+        const bHipY = hasBearing ? bearing.hip[1] : 0;
+        const bInvDY = hasBearing ? 1 / (bearing.neck[1] - bearing.hip[1]) : 0;
+        const bHipZ = hasBearing ? bearing.hip[2] : 0;
+        const bDZ = hasBearing ? bearing.neck[2] - bearing.hip[2] : 0;
+        const hasSupport = !!support;
+        const invDt = 1 / dt;
+
+        for (let step = 0; step < S; step++) {
+            const r = Math.min(1, (step + 1) / ramp);
+            const gravity = GRAVITY * (1 - (1 - settleFactor) * smoothstep(0.45, 0.9, step / S));
+            const gStep = gravity * dt;
+            // Predict: gravity on the free cloth, damped.
+            for (let i = 0; i < n; i++) {
+                const o = i * 3;
+                if (!inv[i]) { P[o] = X[o]; P[o + 1] = X[o + 1]; P[o + 2] = X[o + 2]; continue; }
+                const vx = V[o] * damp, vy = V[o + 1] * damp - gStep, vz = V[o + 2] * damp;
+                V[o] = vx; V[o + 1] = vy; V[o + 2] = vz;
+                P[o] = X[o] + vx * dt; P[o + 1] = X[o + 1] + vy * dt; P[o + 2] = X[o + 2] + vz * dt;
+            }
+            // Stretch and compression, pre-ordered from top down.
+            for (let it = 0; it < iterations; it++) {
+                const later = it > 0;
+                for (let q = 0; q < ne; q++) {
+                    const a = ordA[q], b = ordB[q], wa = inv[a], wb = inv[b], w = wa + wb;
+                    if (!w) continue;
+                    const A = a * 3, Bq = b * 3;
+                    const dx = P[Bq] - P[A], dy = P[Bq + 1] - P[A + 1], dz = P[Bq + 2] - P[A + 2];
+                    const d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-12;
+                    const L = ordL0[q] + ordDL[q] * r, C = d - L;
+                    if (later && C <= 0) continue;
+                    const k = C > 0 ? 1 : kCompress;
+                    let fa = wa / w;
+                    if (later && ftl && wa && wb) {
+                        const slope = (dy / d) * 2;
+                        fa = 0.5 + 0.5 * (slope < -1 ? -1 : slope > 1 ? 1 : slope);
+                    }
+                    const fb = 1 - fa;
+                    const s = k * C / d;
+                    const sfa = s * fa, sfb = s * fb;
+                    const dxa = dx * sfa, dya = dy * sfa, dza = dz * sfa;
+                    const dxb = dx * sfb, dyb = dy * sfb, dzb = dz * sfb;
+                    P[A] += dxa; P[A + 1] += dya; P[A + 2] += dza;
+                    P[Bq] -= dxb; P[Bq + 1] -= dyb; P[Bq + 2] -= dzb;
+                    if (later) {
+                        FTL[A] += dxa; FTL[A + 1] += dya; FTL[A + 2] += dza;
+                        FTL[Bq] -= dxb; FTL[Bq + 1] -= dyb; FTL[Bq + 2] -= dzb;
+                    }
+                }
+            }
+            // Bending.
+            for (let q = 0; q < nb; q++) {
+                const c = bendC[q], dd = bendD[q], wa = inv[c], wb = inv[dd], w = wa + wb;
+                if (!w) continue;
+                const A = c * 3, Bq = dd * 3;
+                const dx = P[Bq] - P[A], dy = P[Bq + 1] - P[A + 1], dz = P[Bq + 2] - P[A + 2];
+                const d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-12;
+                const L = bendB0[q] + bendDB[q] * r, s = kBend * (d - L) / (d * w);
+                const swa = s * wa, swb = s * wb;
+                P[A] += dx * swa; P[A + 1] += dy * swa; P[A + 2] += dz * swa;
+                P[Bq] -= dx * swb; P[Bq + 1] -= dy * swb; P[Bq + 2] -= dz * swb;
+            }
+            // Smoothness (CSR adjacency).
+            if (kLap) {
+                for (let i = 0; i < n; i++) {
+                    if (!inv[i]) continue;
+                    const s0 = nbOff[i], s1 = nbOff[i + 1], deg = s1 - s0;
+                    if (deg < 3) continue;
+                    const o = i * 3;
+                    let sx = 0, sy = 0, sz = 0;
+                    for (let p = s0; p < s1; p++) { const jo = nbFlat[p] * 3; sx += P[jo]; sy += P[jo + 1]; sz += P[jo + 2]; }
+                    const invDeg = 1 / deg;
+                    const n0x = n0[o], n0y = n0[o + 1], n0z = n0[o + 2];
+                    const d = ((sx * invDeg - P[o] - L0[o]) * n0x + (sy * invDeg - P[o + 1] - L0[o + 1]) * n0y + (sz * invDeg - P[o + 2] - L0[o + 2]) * n0z) * kLap;
+                    P[o] += n0x * d; P[o + 1] += n0y * d; P[o + 2] += n0z * d;
+                }
+            }
+            // Kept shape.
+            for (let i = 0; i < n; i++) {
+                if (!inv[i]) continue;
+                const k = holdK[i];
+                if (k) {
+                    const o = i * 3;
+                    P[o] += (X0[o] - P[o]) * k; P[o + 1] += (X0[o + 1] - P[o + 1]) * k; P[o + 2] += (X0[o + 2] - P[o + 2]) * k;
+                }
+            }
+            // Contact & collisions.
+            const fresh = step > 0 && step % refreshMod === 0;
+            for (let i = 0; i < n; i++) {
+                if (!inv[i]) continue;
+                const o = i * 3;
+                let px = P[o], py = P[o + 1], pz = P[o + 2];
+                if (fresh || Math.abs(px - lastQ[o]) + Math.abs(py - lastQ[o + 1]) + Math.abs(pz - lastQ[o + 2]) >= 0.004) {
+                    lastQ[o] = px; lastQ[o + 1] = py; lastQ[o + 2] = pz;
+                    const vb = nearestPoint(body, px, py, pz);
+                    if (vb >= 0 && closestOnFan(body, vb, px, py, pz, tmp) && tmp[6] < 0.08) {
+                        hasB[i] = 1;
+                        const c = i * 9;
+                        cb[c] = tmp[0]; cb[c + 1] = tmp[1]; cb[c + 2] = tmp[2];
+                        cb[c + 3] = tmp[3]; cb[c + 4] = tmp[4]; cb[c + 5] = tmp[5];
+                        cb[c + 6] = tmp[6]; cb[c + 7] = tmp[7]; cb[c + 8] = 0;
+                    } else {
+                        hasB[i] = 0;
+                    }
+                    if (hasLayers) {
+                        const vl = nearestPoint(layers, px, py, pz);
+                        if (vl >= 0 && closestOnFan(layers, vl, px, py, pz, tmp) && !(layers.border && layers.border[vl] && !tmp[7] && tmp[6] > 0.05) && tmp[6] < 0.06) {
+                            hasL[i] = 1;
+                            const c = i * 9;
+                            cl[c] = tmp[0]; cl[c + 1] = tmp[1]; cl[c + 2] = tmp[2];
+                            cl[c + 3] = tmp[3]; cl[c + 4] = tmp[4]; cl[c + 5] = tmp[5];
+                            cl[c + 6] = tmp[6]; cl[c + 7] = tmp[7];
+                            cl[c + 8] = layers.extra ? layers.extra[vl] * scale : 0;
+                        } else {
+                            hasL[i] = 0;
+                        }
+                    }
+                }
+                if (py < lowest[i]) py = lowest[i];
+                if (reachMax) {
+                    const dx = px - X0[o], dy = py - X0[o + 1], dz = pz - X0[o + 2], d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+                    if (d > reachMax) { const k = reachMax / d; px = X0[o] + dx * k; py = X0[o + 1] + dy * k; pz = X0[o + 2] + dz * k; }
+                }
+                if (hasB[i]) {
+                    const c = i * 9;
+                    const nx = cb[c + 3], ny = cb[c + 4], nz = cb[c + 5];
+                    const d = (px - cb[c]) * nx + (py - cb[c + 1]) * ny + (pz - cb[c + 2]) * nz;
+                    if (d < gap) {
+                        const k = gap - d;
+                        px += nx * k; py += ny * k; pz += nz * k;
+                        const mx = px - X[o], my = py - X[o + 1], mz = pz - X[o + 2], mn = mx * nx + my * ny + mz * nz;
+                        px -= (mx - nx * mn) * mu; py -= (my - ny * mn) * mu; pz -= (mz - nz * mn) * mu;
+                    }
+                }
+                if (hasLayers && hasL[i]) {
+                    const c = i * 9;
+                    const nx = cl[c + 3], ny = cl[c + 4], nz = cl[c + 5];
+                    const g = layerGap + cl[c + 8];
+                    const d = (px - cl[c]) * nx + (py - cl[c + 1]) * ny + (pz - cl[c + 2]) * nz;
+                    if (d < g && d >= -0.045) {
+                        const k = g - d;
+                        px += nx * k; py += ny * k; pz += nz * k;
+                        const mx = px - X[o], my = py - X[o + 1], mz = pz - X[o + 2], mn = mx * nx + my * ny + mz * nz;
+                        px -= (mx - nx * mn) * mu; py -= (my - ny * mn) * mu; pz -= (mz - nz * mn) * mu;
+                    }
+                }
+                if (hasBearing) {
+                    let t = (py - bHipY) * bInvDY;
+                    if (t < 0) t = 0; else if (t > 1) t = 1;
+                    const cz = bHipZ + bDZ * t;
+                    const sa = bearSin[i], ca = bearCos[i];
+                    const rr = Math.max(0.01, px * sa + (pz - cz) * ca);
+                    px = sa * rr; pz = cz + ca * rr;
+                }
+                if (hasSupport && support[i] > 0) {
+                    const s2 = i * 2, ux = supportDir[s2], uz = supportDir[s2 + 1];
+                    const rr = (px - supportAt[s2]) * ux + (pz - supportAt[s2 + 1]) * uz;
+                    const si = support[i], sr0 = supportR0[i];
+                    const want = si > sr0 ? sr0 + (si - sr0) * r : si;
+                    if (rr < want) { px += ux * (want - rr); pz += uz * (want - rr); }
+                }
+                P[o] = px; P[o + 1] = py; P[o + 2] = pz;
+            }
+            for (let i = 0, len = n * 3; i < len; i++) {
+                const pi = P[i];
+                V[i] = (pi - X[i] - FTL[i]) * invDt;
+                X[i] = pi;
+                FTL[i] = 0;
+            }
+        }
+    }
+
+    function isFoldedTri(I, F, pos, P, t) {
+        const i0 = I[t], i1 = I[t + 1], i2 = I[t + 2];
+        const f0 = F[i0], f1 = F[i1], f2 = F[i2];
+        if (f0.fam !== 0 || f1.fam !== 0 || f2.fam !== 0) return false;
+        const sm = (f0.s + f1.s + f2.s) / 3;
+        if (sm < 2.25 || sm > 3.45) return false;
+        const a = i0 * 3, b = i1 * 3, c = i2 * 3;
+        const u0x = pos[b] - pos[a], u0y = pos[b + 1] - pos[a + 1], u0z = pos[b + 2] - pos[a + 2];
+        const v0x = pos[c] - pos[a], v0y = pos[c + 1] - pos[a + 1], v0z = pos[c + 2] - pos[a + 2];
+        const bnx = u0y * v0z - u0z * v0y, bny = u0z * v0x - u0x * v0z, bnz = u0x * v0y - u0y * v0x;
+        const area0 = Math.sqrt(bnx * bnx + bny * bny + bnz * bnz);
+        if (area0 <= 1e-10) return false;
+        const u1x = P[b] - P[a], u1y = P[b + 1] - P[a + 1], u1z = P[b + 2] - P[a + 2];
+        const v1x = P[c] - P[a], v1y = P[c + 1] - P[a + 1], v1z = P[c + 2] - P[a + 2];
+        const anx = u1y * v1z - u1z * v1y, any = u1z * v1x - u1x * v1z, anz = u1x * v1y - u1y * v1x;
+        const area1 = Math.sqrt(anx * anx + any * any + anz * anz);
+        return area1 < area0 * 0.08 || (Math.abs(bnz) > area0 * 0.75 && (bnx * anx + bny * any + bnz * anz) < -0.5 * area0 * area1);
     }
 
     /**
@@ -277,25 +535,33 @@
         return bd < Infinity;
     }
 
-    /** The body as a collider (its skin's triangles at this shape), worked out once per build. */
+    /** Cached body collider per `built.shaped` Float32Array (switching outfits on the same body reuses it in 0 ms). */
+    const bodyColliderCache = new WeakMap();
+    /** The body as a collider (its skin's triangles at this shape), worked out once per body shape. */
     function bodyCollider(pack, built, frame) {
         if (frame.drapeBody && frame.drapeBody.built === built) return frame.drapeBody;
+        const P = built.shaped;
+        const cached = P && bodyColliderCache.get(P);
+        if (cached && cached.pack === pack) return (frame.drapeBody = cached);
         const src = pack.body.source, idx = pack.body.index;
         const tris = new Int32Array(idx.length);
         for (let i = 0; i < idx.length; i++) tris[i] = src[idx[i]];
-        const P = built.shaped, N = new Float32Array(P.length);
+        const N = new Float32Array(P.length);
         for (let t = 0; t < tris.length; t += 3) {
             const a = tris[t] * 3, b = tris[t + 1] * 3, c = tris[t + 2] * 3;
             const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2], vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
             const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-            for (const s of [a, b, c]) { N[s] += nx; N[s + 1] += ny; N[s + 2] += nz; }
+            N[a] += nx; N[a + 1] += ny; N[a + 2] += nz;
+            N[b] += nx; N[b + 1] += ny; N[b + 2] += nz;
+            N[c] += nx; N[c + 1] += ny; N[c + 2] += nz;
         }
         for (let i = 0; i < N.length; i += 3) { const l = Math.hypot(N[i], N[i + 1], N[i + 2]) || 1; N[i] /= l; N[i + 1] /= l; N[i + 2] /= l; }
         const ids = pack._drapeBodyIds || (pack._drapeBodyIds = Int32Array.from(new Set(src)));
         let floor = Infinity;
-        for (const v of ids) floor = Math.min(floor, P[v * 3 + 1]);
+        for (let i = 0; i < ids.length; i++) { const y = P[ids[i] * 3 + 1]; if (y < floor) floor = y; }
         const g = surfaceGrid(P, N, ids, tris, 0.04);
-        g.built = built; g.floor = floor; g.border = null;
+        g.built = built; g.pack = pack; g.floor = floor; g.border = null;
+        if (P) bodyColliderCache.set(P, g);
         return (frame.drapeBody = g);
     }
 
@@ -492,16 +758,7 @@
 
         // ── contact ──
         const tmp = new Float64Array(8);
-        const contact = (g, x, y, z, out) => {
-            const v = nearestPoint(g, x, y, z);
-            if (v < 0 || !closestOnFan(g, v, x, y, z, tmp)) return false;
-            // Past the open edge of a garment under it (beyond its hem): not over it, except just past it, where
-            // cloth over the edge bridges it (no dip back to the skin right over a waistband's edge).
-            if (g.border && g.border[v] && !tmp[7] && tmp[6] > 0.05) return false;
-            for (let k = 0; k < 8; k++) out[k] = tmp[k];
-            out[8] = g.extra ? g.extra[v] * scale : 0;
-            return true;
-        };
+        const contact = (g, x, y, z, out) => contactGrid(g, x, y, z, scale, out, tmp);
         const gap = prof.gap * scale, layerGap = (0.0065 + prof.weight * 0.5) * scale;
 
         // Held edges are snug: on the skin (or the layer under them) by the cloth's own gap, never further in.
@@ -739,6 +996,19 @@
             const at = e => -Math.max(X[E[e * 2] * 3 + 1], X[E[e * 2 + 1] * 3 + 1]);
             order.sort((x, y) => (at(x) - at(y)) || (x - y));
         }
+        // Pre-pack ordered edge and bend constraint arrays so the substep solver reads stride-1 sequentially.
+        const ordA = new Int32Array(ne), ordB = new Int32Array(ne), ordL0 = new Float64Array(ne), ordDL = new Float64Array(ne);
+        for (let q = 0; q < ne; q++) {
+            const e = order[q];
+            ordA[q] = E[e * 2]; ordB[q] = E[e * 2 + 1];
+            ordL0[q] = len0[e]; ordDL[q] = len1[e] - len0[e];
+        }
+        const bendC = new Int32Array(nb), bendD = new Int32Array(nb), bendDB = new Float64Array(nb);
+        for (let q = 0; q < nb; q++) {
+            bendC[q] = B[q * 4 + 2]; bendD[q] = B[q * 4 + 3];
+            bendDB[q] = bend1[q] - bend0[q];
+        }
+        const csr = neighborsCSR(piece);
         // Contacts: the nearest body plane (and layer plane) per vertex, refreshed as the cloth moves.
         const cb = new Float64Array(n * 9), cl = new Float64Array(n * 9), hasB = new Uint8Array(n), hasL = new Uint8Array(n), lastQ = new Float64Array(n * 3).fill(1e9);
         const out = new Float64Array(9);
@@ -753,6 +1023,11 @@
         const floorY = body.floor + 0.002 * scale;
         const reachMax = (prof.reach || 0) * scale;
         const bearing = prof.role === 'skirt' && frame.tailorNeeded ? { hip: built.bones.find(b => b.name === 'Hips').head, neck: built.bones.find(b => b.name === 'Neck').head } : null;
+        let bearSin = null, bearCos = null;
+        if (bearing) {
+            bearSin = new Float64Array(n); bearCos = new Float64Array(n);
+            for (let i = 0; i < n; i++) { const a = F[i].spineAng; bearSin[i] = Math.sin(a); bearCos[i] = Math.cos(a); }
+        }
         const lowest = new Float64Array(n);
         for (let i = 0; i < n; i++) lowest[i] = Math.max(floorY, X0[i * 3 + 1] - prof.drop * scale * (piece.under ? 1 - piece.under[i] : 1));
         const collideOne = (i, friction) => {
@@ -779,15 +1054,12 @@
                 }
             }
             if (bearing) {
-                // (On a tailored body a skirt keeps each vertex at its chart's bearing round the trunk: its folds move
-                // in and out, never across, so its panels stay in order through the sewn waistband.)
                 const t = clamp((P[o + 1] - bearing.hip[1]) / (bearing.neck[1] - bearing.hip[1]), 0, 1), cz = bearing.hip[2] * (1 - t) + bearing.neck[2] * t;
-                const sa = Math.sin(F[i].spineAng), ca = Math.cos(F[i].spineAng), r = Math.max(0.01, P[o] * sa + (P[o + 2] - cz) * ca);
+                const sa = bearSin[i], ca = bearCos[i], r = Math.max(0.01, P[o] * sa + (P[o + 2] - cz) * ca);
                 P[o] = sa * r; P[o + 2] = cz + ca * r;
             }
             if (support && support[i] > 0) {
                 const ux = supportDir[i * 2], uz = supportDir[i * 2 + 1], r = (P[o] - supportAt[i * 2]) * ux + (P[o + 2] - supportAt[i * 2 + 1]) * uz;
-                // (Filled out gradually over the first steps where it lies out beyond the laid shell.)
                 const want = support[i] > supportR0[i] ? supportR0[i] + (support[i] - supportR0[i]) * supportRamp : support[i];
                 if (r < want) { P[o] += ux * (want - r); P[o + 2] += uz * (want - r); }
             }
@@ -796,90 +1068,28 @@
         for (let i = 0; i < n; i++) refresh(i, true);
 
         const ramp = warm ? 1 : Math.max(1, Math.round(S * 0.3));
-        for (let step = 0; step < S; step++) {
-            const r = Math.min(1, (step + 1) / ramp);
-            supportRamp = r;
-            // Gravity eases off over the last steps: the folds it made stay, the stretch it put in the cloth comes back out.
-            const gravity = GRAVITY * (1 - (1 - (prof.settle ?? 0.15)) * smoothstep(0.45, 0.9, step / S));
-            // Predict: gravity on the free cloth, damped.
-            for (let i = 0; i < n; i++) {
-                const o = i * 3;
-                if (!inv[i]) { P[o] = X[o]; P[o + 1] = X[o + 1]; P[o + 2] = X[o + 2]; continue; }
-                V[o] *= damp; V[o + 1] = V[o + 1] * damp - gravity * dt; V[o + 2] *= damp;
-                P[o] = X[o] + V[o] * dt; P[o + 1] = X[o + 1] + V[o + 1] * dt; P[o + 2] = X[o + 2] + V[o + 2] * dt;
-            }
-            // Stretch (stiff) and compression (softer: the cloth gives a little before it buckles), alternating sweep.
-            // Swept out from the holds, so their support reaches the hem in one pass (the cloth never sags by stretching).
-            for (let it = 0; it < iterations; it++) for (let q = 0; q < ne; q++) {
-                const e = order[q], a = E[e * 2], b = E[e * 2 + 1], wa = inv[a], wb = inv[b], w = wa + wb;
-                if (!w) continue;
-                const A = a * 3, Bq = b * 3;
-                const dx = P[Bq] - P[A], dy = P[Bq + 1] - P[A + 1], dz = P[Bq + 2] - P[A + 2], d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-12;
-                const L = len0[e] + (len1[e] - len0[e]) * r, C = d - L;
-                if (it && C <= 0) continue;
-                const k = C > 0 ? 1 : kCompress;
-                // Later passes follow the leader: the higher vertex holds, the lower one is pulled up to it (cloth hangs
-                // from above), eased by the edge's slope so no line of the cloth leads one way and its neighbor the other.
-                let fa = wa / w;
-                if (it && ftl && wa && wb) fa = 0.5 + 0.5 * clamp((P[Bq + 1] - P[A + 1]) / d * 2, -1, 1);
-                const fb = 1 - fa;
-                const s = k * C / d;
-                P[A] += dx * s * fa; P[A + 1] += dy * s * fa; P[A + 2] += dz * s * fa;
-                P[Bq] -= dx * s * fb; P[Bq + 1] -= dy * s * fb; P[Bq + 2] -= dz * s * fb;
-                // (Its pull is position only: kept out of the cloth's speed, or the hem would be flung.)
-                if (it) { FTL[A] += dx * s * fa; FTL[A + 1] += dy * s * fa; FTL[A + 2] += dz * s * fa; FTL[Bq] -= dx * s * fb; FTL[Bq + 1] -= dy * s * fb; FTL[Bq + 2] -= dz * s * fb; }
-            }
-            // Bending.
-            for (let q = 0; q < nb; q++) {
-                const c = B[q * 4 + 2], dd = B[q * 4 + 3], wa = inv[c], wb = inv[dd], w = wa + wb;
-                if (!w) continue;
-                const A = c * 3, Bq = dd * 3;
-                const dx = P[Bq] - P[A], dy = P[Bq + 1] - P[A + 1], dz = P[Bq + 2] - P[A + 2], d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-12;
-                const L = bend0[q] + (bend1[q] - bend0[q]) * r, s = kBend * (d - L) / (d * w);
-                P[A] += dx * s * wa; P[A + 1] += dy * s * wa; P[A + 2] += dz * s * wa;
-                P[Bq] -= dx * s * wb; P[Bq + 1] -= dy * s * wb; P[Bq + 2] -= dz * s * wb;
-            }
-            // Smoothness: no new bump narrower than a few faces (a fold's width grows with the cloth's weight). Each
-            // vertex's offset from its neighbors' middle, across the cloth, is drawn back toward what it was laid with.
-            if (kLap) for (let i = 0; i < n; i++) {
-                if (!inv[i]) continue;
-                const near = N_[i], o = i * 3;
-                if (near.length < 3) continue;
-                let x = 0, y = 0, z = 0;
-                for (const j of near) { x += P[j * 3]; y += P[j * 3 + 1]; z += P[j * 3 + 2]; }
-                const k = 1 / near.length;
-                const d = (x * k - P[o] - L0[o]) * n0[o] + (y * k - P[o + 1] - L0[o + 1]) * n0[o + 1] + (z * k - P[o + 2] - L0[o + 2]) * n0[o + 2];
-                P[o] += n0[o] * d * kLap; P[o + 1] += n0[o + 1] * d * kLap; P[o + 2] += n0[o + 2] * d * kLap;
-            }
-            // Kept shape.
-            for (let i = 0; i < n; i++) {
-                if (!inv[i]) continue;
-                const o = i * 3;
-                const k = holdK[i];
-                if (k) { P[o] += (X0[o] - P[o]) * k; P[o + 1] += (X0[o + 1] - P[o + 1]) * k; P[o + 2] += (X0[o + 2] - P[o + 2]) * k; }
-            }
-            // Contact.
-            const fresh = step > 0 && step % (Q.refresh * 4) === 0;
-            for (let i = 0; i < n; i++) {
-                if (!inv[i]) continue;
-                refresh(i, fresh);
-                collideOne(i, true);
-            }
-            for (let i = 0; i < n * 3; i++) { V[i] = (P[i] - X[i] - FTL[i]) / dt; X[i] = P[i]; FTL[i] = 0; }
-        }
+        supportRamp = 1;
+        solveDrapeSubsteps(
+            S, ramp, n, ne, nb, iterations, ftl, dt, damp, prof.settle ?? 0.15,
+            kCompress, kBend, kLap, mu, gap, layerGap, scale, reachMax, Q.refresh * 4,
+            X, X0, P, V, FTL, inv, holdK, lowest, n0, L0, csr.off, csr.flat,
+            ordA, ordB, ordL0, ordDL, bendC, bendD, bend0, bendDB,
+            body, layers, cb, cl, hasB, hasL, lastQ, tmp,
+            bearing, bearSin, bearCos, support, supportR0, supportDir, supportAt
+        );
 
         // Settled: eased of single-face ripples (Taubin: no shrinking), then out of the body and the layers once more.
-        const N = piece.neighbors;
+        const nbOff = csr.off, nbFlat = csr.flat;
         const tmpP = new Float64Array(n * 3);
         for (let pass = 0; pass < Q.smooth * 2; pass++) {
             const lam = pass % 2 === 0 ? 0.5 : -0.53;
             for (let i = 0; i < n; i++) {
-                const o = i * 3, near = N[i];
-                if (!inv[i] || !near.length || piece.onBorder[i]) { tmpP[o] = X[o]; tmpP[o + 1] = X[o + 1]; tmpP[o + 2] = X[o + 2]; continue; }
-                let x = 0, y = 0, z = 0;
-                for (const j of near) { x += X[j * 3]; y += X[j * 3 + 1]; z += X[j * 3 + 2]; }
-                const k = 1 / near.length;
-                tmpP[o] = X[o] + (x * k - X[o]) * lam; tmpP[o + 1] = X[o + 1] + (y * k - X[o + 1]) * lam; tmpP[o + 2] = X[o + 2] + (z * k - X[o + 2]) * lam;
+                const o = i * 3, s0 = nbOff[i], s1 = nbOff[i + 1], deg = s1 - s0;
+                if (!inv[i] || !deg || piece.onBorder[i]) { tmpP[o] = X[o]; tmpP[o + 1] = X[o + 1]; tmpP[o + 2] = X[o + 2]; continue; }
+                let sx = 0, sy = 0, sz = 0;
+                for (let p = s0; p < s1; p++) { const jo = nbFlat[p] * 3; sx += X[jo]; sy += X[jo + 1]; sz += X[jo + 2]; }
+                const k = 1 / deg;
+                tmpP[o] = X[o] + (sx * k - X[o]) * lam; tmpP[o + 1] = X[o + 1] + (sy * k - X[o + 1]) * lam; tmpP[o + 2] = X[o + 2] + (sz * k - X[o + 2]) * lam;
             }
             X.set(tmpP);
         }
@@ -889,24 +1099,16 @@
         // Preserve each course's orientation. A few collapsed/reversed faces were hidden
         // by average strain, leaving a hard tear across the chest or a knee. Ease only
         // the affected neighborhood back toward its sound cut, retaining the surrounding drape.
-        const folded=t=>{const fs=[F[I[t]],F[I[t+1]],F[I[t+2]]];if(fs.some(f=>f.fam!==0)||fs.reduce((v,f)=>v+f.s/3,0)<2.25||fs.reduce((v,f)=>v+f.s/3,0)>3.45)return false;const a=I[t]*3,b=I[t+1]*3,c=I[t+2]*3;
-            const normal=Q=>{const ux=Q[b]-Q[a],uy=Q[b+1]-Q[a+1],uz=Q[b+2]-Q[a+2],vx=Q[c]-Q[a],vy=Q[c+1]-Q[a+1],vz=Q[c+2]-Q[a+2];return[uy*vz-uz*vy,uz*vx-ux*vz,ux*vy-uy*vx];};
-            const before=normal(pos),after=normal(P),area0=Math.hypot(...before),area1=Math.hypot(...after);
-            // A side panel can turn through a right angle in a legitimate fold.
-            // Correct collapsed faces and strongly reversed front/back courses;
-            // leave those curved underarm and open-coat folds in their settled shape.
-            return area0>1e-10&&(area1<area0*.08||(Math.abs(before[2])>area0*.75&&(before[0]*after[0]+before[1]*after[1]+before[2]*after[2])<-.5*area0*area1));
-        };
         let foldedFaces=0,remainingFoldedFaces=0;
         for(let pass=0;pass<6;pass++){
             const restore=new Float32Array(n);let count=0;
-            for(let t=0;t<I.length;t+=3)if(folded(t)){count++;for(let j=0;j<3;j++)restore[I[t+j]]=1;}
+            for(let t=0;t<I.length;t+=3)if(isFoldedTri(I,F,pos,P,t)){count++;for(let j=0;j<3;j++)restore[I[t+j]]=1;}
             if(!pass)foldedFaces=count;if(!count)break;
-            for(const weight of [.75,.45,.20]){const core=restore.slice();for(let i=0;i<n;i++)if(core[i]>weight)for(const j of N[i])restore[j]=Math.max(restore[j],weight);}
+            for(const weight of [.75,.45,.20]){const core=restore.slice();for(let i=0;i<n;i++)if(core[i]>weight)for(let p=nbOff[i],pe=nbOff[i+1];p<pe;p++)restore[nbFlat[p]]=Math.max(restore[nbFlat[p]],weight);}
             for(let i=0;i<n;i++)if(restore[i]&&!held[i])for(let k=0;k<3;k++)P[i*3+k]+=(pos[i*3+k]-P[i*3+k])*restore[i];
         }
         if(foldedFaces)for(let i=0;i<n;i++){if(!inv[i])continue;refresh(i,true);collideOne(i,false);}
-        for(let t=0;t<I.length;t+=3)if(folded(t))remainingFoldedFaces++;
+        for(let t=0;t<I.length;t+=3)if(isFoldedTri(I,F,pos,P,t))remainingFoldedFaces++;
 
         // How far the settled cloth is from its cut lengths (mean and worst stretch, as fractions).
         let strain = 0, squeeze = 0, worst = 0, worstAt = -1;
@@ -916,11 +1118,24 @@
             if (x > worst) { worst = x; worstAt = E[e * 2]; }
         }
         // Left under a layer it should lie over, or in the body (counted, for the harness and the tests).
+        // Record body contact coordinates in the same pass so ctx.base doesn't re-query the body grid a second time.
         let inLayer = 0, inBody = 0;
+        const baseOut = ctx.base ? new Float32Array(n * 3) : null;
+        const baseOk = ctx.base ? new Uint8Array(n) : null;
         for (let i = 0; i < n; i++) {
             const o = i * 3;
-            if (contact(body, P[o], P[o + 1], P[o + 2], out) && (P[o] - out[0]) * out[3] + (P[o + 1] - out[1]) * out[4] + (P[o + 2] - out[2]) * out[5] < 0) inBody++;
-            if (layers && contact(layers, P[o], P[o + 1], P[o + 2], out)) { const d = (P[o] - out[0]) * out[3] + (P[o + 1] - out[1]) * out[4] + (P[o + 2] - out[2]) * out[5]; if (d < 0 && d > -0.045) inLayer++; }
+            if (contact(body, P[o], P[o + 1], P[o + 2], out)) {
+                const sd = (P[o] - out[0]) * out[3] + (P[o + 1] - out[1]) * out[4] + (P[o + 2] - out[2]) * out[5];
+                if (sd < 0) inBody++;
+                else if (baseOut && out[6] < 0.12 && sd > 0) {
+                    baseOut[o] = out[0]; baseOut[o + 1] = out[1]; baseOut[o + 2] = out[2];
+                    baseOk[i] = 1;
+                }
+            }
+            if (layers && contact(layers, P[o], P[o + 1], P[o + 2], out)) {
+                const d = (P[o] - out[0]) * out[3] + (P[o + 1] - out[1]) * out[4] + (P[o + 2] - out[2]) * out[5];
+                if (d < 0 && d > -0.045) inLayer++;
+            }
         }
         // The body point under each vertex is where it now lies over (the laid piece's `base`: what is laid
         // over it later, and its own turned hem, read "outward" from it).
@@ -937,11 +1152,10 @@
                 if (d < gap && d > -0.08) for (let k = 0; k < 3; k++) P[o + k] += out[3 + k] * (gap - d);
             }
         }
-        if (ctx.base && !rejected) for (let i = 0; i < n; i++) {
+        if (baseOut && !rejected) for (let i = 0; i < n; i++) {
+            if (!baseOk[i]) continue;
             const o = i * 3;
-            if (contact(body, P[o], P[o + 1], P[o + 2], out) && out[6] < 0.12 && (P[o] - out[0]) * out[3] + (P[o + 1] - out[1]) * out[4] + (P[o + 2] - out[2]) * out[5] > 0) {
-                ctx.base[o] = out[0]; ctx.base[o + 1] = out[1]; ctx.base[o + 2] = out[2];
-            }
+            ctx.base[o] = baseOut[o]; ctx.base[o + 1] = baseOut[o + 1]; ctx.base[o + 2] = baseOut[o + 2];
         }
         let moved = 0, drop = 0;
         for (let i = 0; i < n; i++) {

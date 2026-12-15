@@ -33,7 +33,11 @@
     const fract = x => x - Math.floor(x);
     const srgb = c => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
     const linear = hex => { const n = parseInt(String(hex || '#808080').slice(1), 16); return [srgb(((n >> 16) & 255) / 255), srgb(((n >> 8) & 255) / 255), srgb((n & 255) / 255)]; };
-    const toByte = c => Math.max(0, Math.min(255, Math.round((c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055) * 255)));
+    const SRGB_N = 4095, SRGB_LUT = Uint8Array.from({ length: SRGB_N + 1 }, (_, i) => {
+        const c = i / SRGB_N;
+        return Math.round((c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055) * 255);
+    });
+    const toByte = c => c <= 0 ? 0 : c >= 1 ? 255 : SRGB_LUT[(c * SRGB_N + 0.5) | 0];
     const tone = (c, k) => c.map(x => Math.min(1, x * k));
     const Y = [0, 1, 0];
     function ihash(x, y, z) { let h = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(z | 0, 1442695041)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16; return (h >>> 0) / 4294967296; }
@@ -153,24 +157,49 @@
         const body = built.parts[0], src = pack.body.source, bones = built.bones;
         const bone = name => bones.find(b => b.name === name), joint = name => Math.max(0, bones.findIndex(b => b.name === name));
         const hips = bone('Hips').head, neck = bone('Neck').head, head = bone('Head').head;
-        // Body vertices in a grid, for skins.
-        const cell = 0.03, grid = new Map(), key = (x, y, z) => x + ',' + y + ',' + z;
+        // Body vertices in a grid, for skins (separate trunk-only grid avoids scanning non-trunk verts on every call).
+        const cell = 0.03, invCell = 1 / cell, grid = new Map(), trunkGrid = new Map(), key = (x, y, z) => ((x + 1024) * 2048 + (y + 1024)) * 2048 + (z + 1024);
         const BP = body.positions, nb = BP.length / 3;
-        for (let v = 0; v < nb; v++) { const k = key(Math.floor(BP[v * 3] / cell), Math.floor(BP[v * 3 + 1] / cell), Math.floor(BP[v * 3 + 2] / cell)); let l = grid.get(k); if (!l) grid.set(k, l = []); l.push(v); }
+        const trunkV = v => an.member[src[v] * 5] > 0.5;
+        for (let v = 0; v < nb; v++) {
+            const k = key(Math.floor(BP[v * 3] * invCell), Math.floor(BP[v * 3 + 1] * invCell), Math.floor(BP[v * 3 + 2] * invCell));
+            let l = grid.get(k); if (!l) grid.set(k, l = []); l.push(v);
+            if (trunkV(v)) { let tl = trunkGrid.get(k); if (!tl) trunkGrid.set(k, tl = []); tl.push(v); }
+        }
         const nearestBody = (p, accept) => {
-            const cx = Math.floor(p[0] / cell), cy = Math.floor(p[1] / cell), cz = Math.floor(p[2] / cell);
+            const px = p[0], py = p[1], pz = p[2];
+            const cx = Math.floor(px * invCell), cy = Math.floor(py * invCell), cz = Math.floor(pz * invCell);
+            const useMap = accept === trunkV ? trunkGrid : grid;
+            const filter = accept === trunkV ? null : accept;
             for (let r = 1; r <= 6; r++) {
                 let best = -1, bd = Infinity;
                 for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) for (let k = -r; k <= r; k++) {
                     if (Math.max(Math.abs(i), Math.abs(j), Math.abs(k)) !== r && r > 1) continue;
-                    for (const v of grid.get(key(cx + i, cy + j, cz + k)) || []) { if (accept && !accept(v)) continue; const d = (BP[v * 3] - p[0]) ** 2 + (BP[v * 3 + 1] - p[1]) ** 2 + (BP[v * 3 + 2] - p[2]) ** 2; if (d < bd) { bd = d; best = v; } }
+                    const list = useMap.get(key(cx + i, cy + j, cz + k));
+                    if (!list) continue;
+                    for (let li = 0; li < list.length; li++) {
+                        const v = list[li];
+                        if (filter && !filter(v)) continue;
+                        const dx = BP[v * 3] - px, dy = BP[v * 3 + 1] - py, dz = BP[v * 3 + 2] - pz, d = dx * dx + dy * dy + dz * dz;
+                        if (d < bd) { bd = d; best = v; }
+                    }
                 }
                 if (best >= 0) return best;
             }
             return 0;
         };
-        const skinOf = v => ({ joints: Array.from(body.joints.subarray(v * 4, v * 4 + 4)), weights: Array.from(body.weights.subarray(v * 4, v * 4 + 4)) });
-        const trunkV = v => an.member[src[v] * 5] > 0.5;
+        const skinCache = new Array(nb);
+        const skinOf = v => {
+            let s0 = skinCache[v];
+            if (!s0) {
+                const v4 = v * 4;
+                s0 = skinCache[v] = {
+                    joints: [body.joints[v4], body.joints[v4 + 1], body.joints[v4 + 2], body.joints[v4 + 3]],
+                    weights: [body.weights[v4], body.weights[v4 + 1], body.weights[v4 + 2], body.weights[v4 + 3]]
+                };
+            }
+            return s0;
+        };
         const skinAt = (p, trunk) => skinOf(nearestBody(p, trunk ? trunkV : null));
         const rigid = name => ({ joints: [joint(name), 0, 0, 0], weights: [1, 0, 0, 0] });
         const axisAt = y => { const t = clamp01((y - hips[1]) / (neck[1] - hips[1])); return [hips[0] + (neck[0] - hips[0]) * t, y, hips[2] + (neck[2] - hips[2]) * t]; };
@@ -216,11 +245,11 @@
         const radialNormal = (a, y) => { const e = 0.01 * s, p = radialAt(a, y), pa = radialAt(a + e / Math.max(0.05, len(sub(p, axisAt(y)))), y), py = radialAt(a, y + e); let n = norm(cross(sub(pa, p), sub(py, p))); if (dot(n, [Math.sin(a), 0, Math.cos(a)]) < 0) n = mul(n, -1); return n; };
         const addLayer = part => { addPart(part); smooth = null; };
         // The tops of the shoulders: the highest trunk (and soft cloth) point over each spot, below the neck.
-        const topCell = 0.012 * s, top = new Map();
-        const topPut = (x, y, z) => { if (y > neck[1] + 0.01 * s || y < neck[1] - 0.25 * s) return; const k = Math.floor(x / topCell) + ':' + Math.floor(z / topCell); if (!(top.get(k) >= y)) top.set(k, y); };
+        const topCell = 0.012 * s, invTopCell = 1 / topCell, top = new Map(), topKey = (x, z) => (x + 32768) * 65536 + (z + 32768);
+        const topPut = (x, y, z) => { if (y > neck[1] + 0.01 * s || y < neck[1] - 0.25 * s) return; const k = topKey(Math.floor(x * invTopCell), Math.floor(z * invTopCell)); if (!(top.get(k) >= y)) top.set(k, y); };
         for (let v = 0; v < nb; v++) if (an.member[src[v] * 5] > 0.3 || an.s[src[v] * 5 + 1] < 1.3 || an.s[src[v] * 5 + 2] < 1.3) topPut(BP[v * 3], BP[v * 3 + 1], BP[v * 3 + 2]);
         for (const e of entries || []) { const L = e.laid; for (let v = 0; v < L.positions.length / 3; v++) topPut(L.positions[v * 3], L.positions[v * 3 + 1], L.positions[v * 3 + 2]); }
-        const topAt = (x, z) => { let best = -Infinity; const cx = Math.floor(x / topCell), cz = Math.floor(z / topCell); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const y = top.get((cx + i) + ':' + (cz + j)); if (y > best) best = y; } return best; };
+        const topAt = (x, z) => { let best = -Infinity; const cx = Math.floor(x * invTopCell), cz = Math.floor(z * invTopCell); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const y = top.get(topKey(cx + i, cz + j)); if (y > best) best = y; } return best; };
         return { pack, built, an, s, O, bone, joint, hips, neck, head, skinAt, skinOf, nearestBody, rigid, axisAt, radialAt, radialNormal, addLayer, topAt, entries };
     }
 
@@ -326,101 +355,145 @@
     // ── the scrap sheet ───────────────────────────────────────────────────
     // Eight cells of 256 (4 x 2) in 1024 x 512: what was cut and hammered into armor.
     const SCRAP = { signYellow: 0, signStripe: 1, panelTeal: 2, panelRed: 3, rust: 4, corrugated: 5, hubcap: 6, tire: 7 };
-    let sheet = null;
+    const sheets = new Map();
     /** The scrap sheet: albedo, relief and finish (occlusion, roughness, metal) for each cell. */
-    function pictures() {
-        if (sheet) return sheet;
-        const W = 1024, H = 512, S = 256, rgba = new Uint8Array(W * H * 4), orm = new Uint8Array(W * H * 4), height = new Float32Array(W * H);
-        const RUST = [0.16, 0.05, 0.016], RUSTD = [0.055, 0.022, 0.01];
-        const cellPaint = (cell, u, v) => {
-            // u, v 0..1 over the cell; edges are the plate's cut edges; v grows downward.
-            const edge = Math.min(u, 1 - u, v, 1 - v), sd = cell * 17 + 3;
-            const n1 = fbm2(u * 5, v * 5, sd), n2 = noise2(u * 42, v * 42, sd + 5), n3 = fbm2(u * 11, v * 11, sd + 9), grain = noise2(u * 140, v * 140, sd + 7);
-            let rgb, h = 0, r = 0.62, m = 0;
-            // Rust: in from the cut edges, in blooms where the paint failed, and run down in streaks below them.
-            const streak = noise2(u * 34, v * 2.4, sd + 13) * 0.7 + noise2(u * 70, v * 5, sd + 14) * 0.3;
-            const pit = ss(0.55, 0.75, noise2(u * 60, v * 60, sd + 15));
-            let rust = ss(0.52, 0.8, n1 * 0.5 + n3 * 0.3 + (1 - ss(0, 0.09, edge)) * 0.55) + ss(0.68, 0.82, streak) * ss(0.25, 0.9, v) * 0.45 * ss(0.4, 0.6, n1);
-            // Scratches: short, thin, through the paint.
-            let scr = 0;
-            for (let k = 0; k < 16; k++) { const a = ihash(k, cell, 1) * Math.PI, ox = ihash(k, cell, 2), oy = ihash(k, cell, 3), L = 0.04 + 0.12 * ihash(k, cell, 4); const dx = u - ox, dy = v - oy, al = dx * Math.cos(a) + dy * Math.sin(a), ac = -dx * Math.sin(a) + dy * Math.cos(a); if (Math.abs(al) < L && Math.abs(ac) < 0.0016) scr = Math.max(scr, (1 - Math.abs(ac) / 0.0016) * (1 - Math.abs(al) / L)); }
-            const dent = fbm2(u * 3.5, v * 3.5, sd + 21), ding = ss(0.62, 0.7, noise2(u * 16, v * 16, sd + 23));
-            h = 0.7 * (dent - 0.5) - 0.6 * ding;
-            const muted = (c, k = 0.55) => { const g = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; return mix(c, [g, g, g], k); };
-            switch (cell) {
-                case SCRAP.signYellow: {
-                    // A diamond warning sign, sun-faded: amber, a black border, a chevron band across it.
-                    const x = u - 0.5, y = v - 0.5, dia = Math.abs(x) + Math.abs(y);
-                    rgb = muted([0.5, 0.27, 0.025], 0.25);
-                    if (dia > 0.42 && dia < 0.47) rgb = [0.02, 0.018, 0.016];
-                    if (fract((x * 1.0 + Math.abs(y) * 1.4) * 4.5) < 0.5 && Math.abs(y) < 0.13 && dia < 0.41) rgb = [0.02, 0.018, 0.016];
-                    if (dia > 0.47) rgb = muted([0.35, 0.3, 0.2], 0.4);
-                    rgb = rgb.map(c => c * (0.9 + 0.12 * grain));
-                    r = 0.55; break;
-                }
-                case SCRAP.signStripe: rgb = fract((u + v * 0.5) * 3) < 0.5 ? muted([0.34, 0.035, 0.025], 0.3) : muted([0.5, 0.48, 0.42], 0.2); r = 0.55; break;
-                case SCRAP.panelTeal: rgb = muted([0.03, 0.13, 0.12], 0.35); r = 0.45 + 0.2 * n2; break;
-                case SCRAP.panelRed: rgb = muted([0.24, 0.05, 0.03], 0.3); r = 0.48 + 0.2 * n2; break;
-                case SCRAP.rust: rgb = [0.12, 0.05, 0.022]; rust = Math.max(rust, 0.55 + 0.35 * n1 + 0.2 * pit); r = 0.8; m = 0.3; h += 0.8 * (pit - 0.5); break;
-                case SCRAP.corrugated: { const wave = Math.sin(u * TAU * 7); rgb = [0.22, 0.225, 0.23].map(c => c * (0.85 + 0.15 * wave)); h = 2.2 * wave + 0.3 * (dent - 0.5); r = 0.55; m = 0.8; rust *= 0.8; break; }
-                case SCRAP.hubcap: {
-                    // A hubcap: radial vents, pressed rings, a raised center; dull and pitted.
-                    const x = u - 0.5, y = v - 0.5, rr = Math.hypot(x, y), th = Math.atan2(y, x);
-                    rgb = [0.34, 0.34, 0.35]; m = 0.9; r = 0.42 + 0.2 * n2 + 0.1 * grain;
-                    h = 1.4 * Math.sin(rr * 60) * ss(0.15, 0.2, rr) * (1 - ss(0.38, 0.42, rr));
-                    if (rr > 0.2 && rr < 0.36 && fract(th / TAU * 10) < 0.35) { rgb = [0.025, 0.022, 0.02]; h = -1.5; r = 0.85; m = 0.2; }
-                    if (rr < 0.09) { h = 1.2; rgb = [0.38, 0.38, 0.39]; }
-                    if (rr > 0.46) { rgb = [0.2, 0.2, 0.2]; h = 0.6; }
-                    rust = rust * 0.7 * ss(0.25, 0.5, rr) + 0.2 * ss(0.65, 0.8, n3); break;
-                }
-                case SCRAP.tire: {
-                    // Tire tread: blocks between grooves, a zigzag center rib, dust packed in the grooves.
-                    const gx = fract(u * 6), gy = fract(v * 9 + (Math.floor(u * 6) % 2) * 0.5), zig = Math.abs(fract(v * 9) - 0.5) * 0.18;
-                    const groove = gx < 0.12 || gy < 0.14 || Math.abs(u - 0.5 - zig + 0.09) < 0.025;
-                    rgb = groove ? [0.012, 0.012, 0.013] : [0.034, 0.032, 0.03];
-                    rgb = rgb.map(c => c * (0.85 + 0.3 * n2));
-                    h = groove ? -1.6 : 0.4 * n2; r = groove ? 0.95 : 0.8 - 0.1 * ss(0.5, 0.9, n3); m = 0; rust = 0;
-                    if (groove) rgb = mix(rgb, [0.16, 0.13, 0.09], 0.45 * n1);
-                    else rgb = mix(rgb, [0.09, 0.08, 0.065], 0.35 * ss(0.4, 0.9, n3));
-                    break;
-                }
-            }
-            if (cell !== SCRAP.tire) {
-                // Paint chipped back to bare metal at the edges and in flecks, then rusted.
-                const painted = cell !== SCRAP.rust && cell !== SCRAP.corrugated && cell !== SCRAP.hubcap;
-                // Chips: small flecks, crowded toward the edges.
-                const chip = ss(0.7, 0.74, noise2(u * 48, v * 48, sd + 31) * 0.7 + noise2(u * 9, v * 9, sd + 32) * 0.3 + (1 - ss(0, 0.05, edge)) * 0.3);
-                if (painted) { rgb = mix(rgb, [0.11, 0.105, 0.1], chip); if (chip > 0.5) { m = 0.75; r = 0.55; h -= 0.35; } }
-                rgb = mix(rgb, mix(mix(RUST, RUSTD, n2 * 0.6 + grain * 0.4), [0.09, 0.06, 0.035], pit * 0.5), Math.min(0.94, rust));
-                if (rust > 0.3) { r = Math.max(r, 0.82); m *= 1 - rust; h += 0.6 * (grain - 0.5) * rust; }
-                if (scr > 0) { rgb = mix(rgb, [0.4, 0.4, 0.42], scr * 0.55); m = Math.max(m, scr * 0.9); r = Math.min(r, 0.45); }
-                // Grime: dark in the dents and settled toward the bottom, dusty in the hollows.
-                rgb = rgb.map(c => c * (0.78 + 0.3 * dent) * (1 - 0.3 * ss(0.55, 1, v)) * (1 - 0.25 * ding));
-                rgb = mix(rgb, [0.12, 0.1, 0.075], 0.25 * ss(0.5, 0.85, fbm2(u * 7, v * 7, sd + 41)));
-            }
-            return { rgb, h, r, m };
-        };
-        const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+    function pictures(cellSize = 256) {
+        const S = cellSize || 256;
+        if (sheets.has(S)) return sheets.get(S);
+        const W = S * 4, H = S * 2, rgba = new Uint8Array(W * H * 4), orm = new Uint8Array(W * H * 4), height = new Float32Array(W * H);
+        const RUST0 = 0.16, RUST1 = 0.05, RUST2 = 0.016, RUSTD0 = 0.055, RUSTD1 = 0.022, RUSTD2 = 0.01;
+        // Precompute static muted colors and per-cell scratch geometry once (not 65,536x per cell).
+        const mute3 = (r, g, b, k) => { const l = 0.2126 * r + 0.7152 * g + 0.0722 * b; return [r + (l - r) * k, g + (l - g) * k, b + (l - b) * k]; };
+        const YEL = mute3(0.5, 0.27, 0.025, 0.25), YELB = mute3(0.35, 0.3, 0.2, 0.4);
+        const RED = mute3(0.34, 0.035, 0.025, 0.3), WHT = mute3(0.5, 0.48, 0.42, 0.2);
+        const TEAL = mute3(0.03, 0.13, 0.12, 0.35), PRED = mute3(0.24, 0.05, 0.03, 0.3);
+        const scrC = new Float64Array(16), scrS = new Float64Array(16), scrOx = new Float64Array(16), scrOy = new Float64Array(16), scrL = new Float64Array(16);
+        const invS = 1 / S, invScrW = 1 / 0.0016;
         for (let cell = 0; cell < 8; cell++) {
-            const ox = (cell % 4) * S, oy = Math.floor(cell / 4) * S;
-            for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-                const d = cellPaint(cell, (x + 0.5) / S, (y + 0.5) / S), o = (oy + y) * W + ox + x;
-                rgba.set([toByte(d.rgb[0]), toByte(d.rgb[1]), toByte(d.rgb[2]), 255], o * 4);
-                orm.set([255, Math.round(clamp01(d.r) * 255), Math.round(clamp01(d.m) * 255), 255], o * 4);
-                height[o] = d.h;
+            const ox = (cell % 4) * S, oy = Math.floor(cell / 4) * S, sd = cell * 17 + 3;
+            const isTire = cell === SCRAP.tire;
+            const painted = cell !== SCRAP.rust && cell !== SCRAP.corrugated && cell !== SCRAP.hubcap;
+            if (!isTire) {
+                for (let k = 0; k < 16; k++) {
+                    const a = ihash(k, cell, 1) * Math.PI;
+                    scrC[k] = Math.cos(a); scrS[k] = Math.sin(a);
+                    scrOx[k] = ihash(k, cell, 2); scrOy[k] = ihash(k, cell, 3);
+                    scrL[k] = 0.04 + 0.12 * ihash(k, cell, 4);
+                }
+            }
+            for (let y = 0; y < S; y++) {
+                const v = (y + 0.5) * invS, rowOff = (oy + y) * W + ox;
+                const ev = v < 1 - v ? v : 1 - v;
+                const vFade = !isTire ? 1 - 0.3 * ss(0.55, 1, v) : 1;
+                const vStreak = !isTire ? ss(0.25, 0.9, v) * 0.45 : 0;
+                for (let x = 0; x < S; x++) {
+                    const u = (x + 0.5) * invS;
+                    const eu = u < 1 - u ? u : 1 - u, edge = eu < ev ? eu : ev;
+                    const n1 = fbm2(u * 5, v * 5, sd), n2 = noise2(u * 42, v * 42, sd + 5), n3 = fbm2(u * 11, v * 11, sd + 9);
+                    let cr = 0, cg = 0, cb = 0, h = 0, r = 0.62, m = 0, rust = 0;
+                    if (isTire) {
+                        const gx = fract(u * 6), gy = fract(v * 9 + (Math.floor(u * 6) % 2) * 0.5), zig = Math.abs(fract(v * 9) - 0.5) * 0.18;
+                        const groove = gx < 0.12 || gy < 0.14 || Math.abs(u - 0.5 - zig + 0.09) < 0.025;
+                        const mul2 = 0.85 + 0.3 * n2;
+                        if (groove) {
+                            const t = 0.45 * n1;
+                            cr = 0.012 * mul2; cg = 0.012 * mul2; cb = 0.013 * mul2;
+                            cr += (0.16 - cr) * t; cg += (0.13 - cg) * t; cb += (0.09 - cb) * t;
+                            h = -1.6; r = 0.95;
+                        } else {
+                            const t = 0.35 * ss(0.4, 0.9, n3);
+                            cr = 0.034 * mul2; cg = 0.032 * mul2; cb = 0.03 * mul2;
+                            cr += (0.09 - cr) * t; cg += (0.08 - cg) * t; cb += (0.065 - cb) * t;
+                            h = 0.4 * n2; r = 0.8 - 0.1 * ss(0.5, 0.9, n3);
+                        }
+                    } else {
+                        const grain = noise2(u * 140, v * 140, sd + 7);
+                        const streak = noise2(u * 34, v * 2.4, sd + 13) * 0.7 + noise2(u * 70, v * 5, sd + 14) * 0.3;
+                        const pit = ss(0.55, 0.75, noise2(u * 60, v * 60, sd + 15));
+                        rust = ss(0.52, 0.8, n1 * 0.5 + n3 * 0.3 + (1 - ss(0, 0.09, edge)) * 0.55) + ss(0.68, 0.82, streak) * vStreak * ss(0.4, 0.6, n1);
+                        let scr = 0;
+                        for (let k = 0; k < 16; k++) {
+                            const dx = u - scrOx[k], dy = v - scrOy[k], L = scrL[k];
+                            if (dx > L || dx < -L || dy > L || dy < -L) continue;
+                            const c = scrC[k], s = scrS[k];
+                            const al = dx * c + dy * s, aal = al < 0 ? -al : al;
+                            if (aal >= L) continue;
+                            const ac = -dx * s + dy * c, aac = ac < 0 ? -ac : ac;
+                            if (aac < 0.0016) { const val = (1 - aac * invScrW) * (1 - aal / L); if (val > scr) scr = val; }
+                        }
+                        const dent = fbm2(u * 3.5, v * 3.5, sd + 21), ding = ss(0.62, 0.7, noise2(u * 16, v * 16, sd + 23));
+                        h = 0.7 * (dent - 0.5) - 0.6 * ding;
+                        switch (cell) {
+                            case SCRAP.signYellow: {
+                                const dx = u - 0.5, dy = v - 0.5, ady = dy < 0 ? -dy : dy, dia = (dx < 0 ? -dx : dx) + ady;
+                                if (dia > 0.47) { cr = YELB[0]; cg = YELB[1]; cb = YELB[2]; }
+                                else if ((dia > 0.42 && dia < 0.47) || (fract((dx + ady * 1.4) * 4.5) < 0.5 && ady < 0.13 && dia < 0.41)) { cr = 0.02; cg = 0.018; cb = 0.016; }
+                                else { cr = YEL[0]; cg = YEL[1]; cb = YEL[2]; }
+                                const gm = 0.9 + 0.12 * grain; cr *= gm; cg *= gm; cb *= gm; r = 0.55; break;
+                            }
+                            case SCRAP.signStripe: { const c = fract((u + v * 0.5) * 3) < 0.5 ? RED : WHT; cr = c[0]; cg = c[1]; cb = c[2]; r = 0.55; break; }
+                            case SCRAP.panelTeal: cr = TEAL[0]; cg = TEAL[1]; cb = TEAL[2]; r = 0.45 + 0.2 * n2; break;
+                            case SCRAP.panelRed: cr = PRED[0]; cg = PRED[1]; cb = PRED[2]; r = 0.48 + 0.2 * n2; break;
+                            case SCRAP.rust: cr = 0.12; cg = 0.05; cb = 0.022; { const rr = 0.55 + 0.35 * n1 + 0.2 * pit; if (rr > rust) rust = rr; } r = 0.8; m = 0.3; h += 0.8 * (pit - 0.5); break;
+                            case SCRAP.corrugated: { const wave = Math.sin(u * TAU * 7), wm = 0.85 + 0.15 * wave; cr = 0.22 * wm; cg = 0.225 * wm; cb = 0.23 * wm; h = 2.2 * wave + 0.3 * (dent - 0.5); r = 0.55; m = 0.8; rust *= 0.8; break; }
+                            case SCRAP.hubcap: {
+                                const dx = u - 0.5, dy = v - 0.5, rr = Math.hypot(dx, dy);
+                                cr = 0.34; cg = 0.34; cb = 0.35; m = 0.9; r = 0.42 + 0.2 * n2 + 0.1 * grain;
+                                h = 1.4 * Math.sin(rr * 60) * ss(0.15, 0.2, rr) * (1 - ss(0.38, 0.42, rr));
+                                if (rr > 0.2 && rr < 0.36 && fract(Math.atan2(dy, dx) / TAU * 10) < 0.35) { cr = 0.025; cg = 0.022; cb = 0.02; h = -1.5; r = 0.85; m = 0.2; }
+                                if (rr < 0.09) { h = 1.2; cr = 0.38; cg = 0.38; cb = 0.39; }
+                                if (rr > 0.46) { cr = 0.2; cg = 0.2; cb = 0.2; h = 0.6; }
+                                rust = rust * 0.7 * ss(0.25, 0.5, rr) + 0.2 * ss(0.65, 0.8, n3); break;
+                            }
+                        }
+                        if (painted) {
+                            const chip = ss(0.7, 0.74, noise2(u * 48, v * 48, sd + 31) * 0.7 + noise2(u * 9, v * 9, sd + 32) * 0.3 + (1 - ss(0, 0.05, edge)) * 0.3);
+                            if (chip > 0) { cr += (0.11 - cr) * chip; cg += (0.105 - cg) * chip; cb += (0.1 - cb) * chip; if (chip > 0.5) { m = 0.75; r = 0.55; h -= 0.35; } }
+                        }
+                        const rt = rust < 0.94 ? rust : 0.94;
+                        if (rt > 0) {
+                            const rn = n2 * 0.6 + grain * 0.4, p5 = pit * 0.5;
+                            const rr0 = (RUST0 + (RUSTD0 - RUST0) * rn), rr1 = (RUST1 + (RUSTD1 - RUST1) * rn), rr2 = (RUST2 + (RUSTD2 - RUST2) * rn);
+                            cr += (rr0 + (0.09 - rr0) * p5 - cr) * rt;
+                            cg += (rr1 + (0.06 - rr1) * p5 - cg) * rt;
+                            cb += (rr2 + (0.035 - rr2) * p5 - cb) * rt;
+                            if (rust > 0.3) { if (r < 0.82) r = 0.82; m *= 1 - rust; h += 0.6 * (grain - 0.5) * rust; }
+                        }
+                        if (scr > 0) {
+                            const s55 = scr * 0.55;
+                            cr += (0.4 - cr) * s55; cg += (0.4 - cg) * s55; cb += (0.42 - cb) * s55;
+                            if (scr * 0.9 > m) m = scr * 0.9; if (r > 0.45) r = 0.45;
+                        }
+                        const grMul = (0.78 + 0.3 * dent) * vFade * (1 - 0.25 * ding);
+                        cr *= grMul; cg *= grMul; cb *= grMul;
+                        const dt = 0.25 * ss(0.5, 0.85, fbm2(u * 7, v * 7, sd + 41));
+                        if (dt > 0) { cr += (0.12 - cr) * dt; cg += (0.1 - cg) * dt; cb += (0.075 - cb) * dt; }
+                    }
+                    const o = rowOff + x, o4 = o * 4;
+                    rgba[o4] = toByte(cr); rgba[o4 + 1] = toByte(cg); rgba[o4 + 2] = toByte(cb); rgba[o4 + 3] = 255;
+                    orm[o4] = 255; orm[o4 + 1] = Math.round(clamp01(r) * 255); orm[o4 + 2] = Math.round(clamp01(m) * 255); orm[o4 + 3] = 255;
+                    height[o] = h;
+                }
             }
         }
         const nrm = new Uint8Array(W * H * 4);
-        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-            const o = y * W + x, hx = (height[y * W + Math.min(W - 1, x + 1)] - height[y * W + Math.max(0, x - 1)]) * 0.6, hy = (height[Math.min(H - 1, y + 1) * W + x] - height[Math.max(0, y - 1) * W + x]) * 0.6, l = Math.hypot(hx, hy, 1);
-            nrm.set([Math.round(127.5 - 127.5 * hx / l), Math.round(127.5 + 127.5 * hy / l), Math.round(127.5 + 127.5 / l), 255], o * 4);
+        for (let y = 0; y < H; y++) {
+            const ym = (y > 0 ? y - 1 : 0) * W, y0 = y * W, yp = (y + 1 < H ? y + 1 : H - 1) * W;
+            for (let x = 0; x < W; x++) {
+                const o = y0 + x, o4 = o * 4;
+                const hx = (height[y0 + (x + 1 < W ? x + 1 : W - 1)] - height[y0 + (x > 0 ? x - 1 : 0)]) * 0.6;
+                const hy = (height[yp + x] - height[ym + x]) * 0.6;
+                const invL = 127.5 / Math.sqrt(hx * hx + hy * hy + 1);
+                nrm[o4] = (128 - hx * invL) | 0; nrm[o4 + 1] = (128 + hy * invL) | 0; nrm[o4 + 2] = (128 + invL) | 0; nrm[o4 + 3] = 255;
+            }
         }
-        sheet = {
+        const made = {
             albedo: { name: 'scrap-sheet.png', width: W, height: H, data: rgba },
             normal: { name: 'scrap-sheet-n.png', width: W, height: H, data: nrm },
             finish: { name: 'scrap-sheet-orm.png', width: W, height: H, data: orm }
         };
-        return sheet;
+        sheets.set(S, made);
+        return made;
     }
     /** Texture coordinates of a point (u, v in 0..1) in a scrap cell, kept off the cell's border. */
     const cellUv = (cell, u, v) => [((cell % 4) + 0.02 + 0.96 * clamp01(u)) / 4, (Math.floor(cell / 4) + 0.02 + 0.96 * clamp01(v)) / 2];
@@ -469,17 +542,19 @@
     }
     // Small rigid hardware (rivets, bolts, buckles), vertex-colored metal.
     function rivet(m, at, normal, r, color, skin) {
+        const sk = typeof skin === 'function' ? skin(at) : skin;
         const x = norm(cross(normal, Math.abs(normal[1]) < 0.9 ? Y : [1, 0, 0])), y = cross(normal, x), base = m.p.length / 3;
         const ring = (h, k) => Array.from({ length: 5 }, (_, i) => add(add(at, mul(normal, h)), add(mul(x, Math.cos(i / 5 * TAU) * k), mul(y, Math.sin(i / 5 * TAU) * k))));
-        m.grid([ring(-r * 0.3, r), ring(r * 0.5, r * 0.62)], color, skin, () => sub(at, mul(normal, r * 2)), { closed: true });
-        m.disc(add(at, mul(normal, r * 0.62)), normal, r * 0.62, tone(color, 1.12), skin, 5);
+        m.grid([ring(-r * 0.3, r), ring(r * 0.5, r * 0.62)], color, sk, () => sub(at, mul(normal, r * 2)), { closed: true });
+        m.disc(add(at, mul(normal, r * 0.62)), normal, r * 0.62, tone(color, 1.12), sk, 5);
         return base;
     }
     function buckle(m, center, a, b, w, h, bar, normal, color, skin) {
+        const sk = typeof skin === 'function' ? skin(center) : skin;
         const ring = (dw, dh, lift) => [[1, 1], [-1, 1], [-1, -1], [1, -1]].map(([x, y]) => add(add(center, mul(normal, lift)), add(mul(a, x * (w / 2 + dw)), mul(b, y * (h / 2 + dh)))));
         const rows = [ring(0, 0, 0), ring(0, 0, bar), ring(-bar, -bar, bar), ring(-bar, -bar, 0)];
-        m.grid(rows.concat([rows[0]]), color, skin, () => sub(center, mul(normal, bar * 4)), { closed: true });
-        m.tube([add(add(center, mul(b, h * 0.45)), mul(normal, bar)), add(add(center, mul(b, -h * 0.4)), mul(normal, bar * 1.6))], bar * 0.45, 5, tone(color, 1.1), skin, { caps: false });
+        m.grid(rows.concat([rows[0]]), color, sk, () => sub(center, mul(normal, bar * 4)), { closed: true });
+        m.tube([add(add(center, mul(b, h * 0.45)), mul(normal, bar)), add(add(center, mul(b, -h * 0.4)), mul(normal, bar * 1.6))], bar * 0.45, 5, tone(color, 1.1), sk, { caps: false });
     }
 
     // ── the gear ──────────────────────────────────────────────────────────
@@ -562,19 +637,20 @@
             buckle(hw, add(mid.p, mul(mid.n, th + 0.001 * s)), tng, norm(cross(mid.n, tng)), 0.022 * s, 0.03 * s, 0.0028 * s, mid.n, metalC, skin);
         }
         const parts = [];
-        const sh = pictures();
+        const sh = pictures(C.scrapCell);
         if (!m.empty) parts.push(Object.assign(m.part('Scrap armor plates', { texture: sh.albedo.name, keepColors: true, roughness: 1, metalness: 1, trunkGear: true }),
             { normalTexture: sh.normal.name, normalTexCoord: 1, normalScale: 1, metallicRoughnessTexture: sh.finish.name, metallicRoughnessTexCoord: 1 }));
-        if (!straps.empty) parts.push(fabricPart(straps, 'Scrap armor straps', 'leatherWorn', 0.7, item));
+        if (!straps.empty) parts.push(fabricPart(straps, 'Scrap armor straps', 'leatherWorn', 0.7, item, C.quick));
         if (!hw.empty) parts.push(hw.part('Scrap armor rivets', { roughness: 0.45, metalness: 0.8 }));
         for (const p of parts) if (p.uvs && p.texture === sh.albedo.name) p.uvs1 = Float32Array.from(p.uvs);
         out.textures.push(sh.albedo, sh.normal, sh.finish);
         return parts;
     }
 
+    let buildQuick = false;
     /** A part on a cloth or leather tile (RRCharacterFabric) in meters along its own coordinates, vertex-colored. */
-    function fabricPart(mesh, name, kind, roughness, item) {
-        const Fabric = need('RRCharacterFabric', './CharacterFabric.js');
+    function fabricPart(mesh, name, kind, roughness, item, quick) {
+        const Fabric = !(quick || buildQuick) && need('RRCharacterFabric', './CharacterFabric.js');
         const part = mesh.part(name, { roughness, metalness: 0 });
         if (Fabric) {
             const t = Fabric.tile(kind);
@@ -1375,9 +1451,9 @@
             }
             void a; void b;
         }
-        const sh = pictures(), parts = [];
+        const sh = pictures(C.scrapCell), parts = [];
         if (!m.empty) { const p = Object.assign(m.part('Scrap pauldrons', { texture: sh.albedo.name, keepColors: true, roughness: 1, metalness: 1, limb: true }), { normalTexture: sh.normal.name, normalTexCoord: 1, normalScale: 1, metallicRoughnessTexture: sh.finish.name, metallicRoughnessTexCoord: 1 }); p.uvs1 = Float32Array.from(p.uvs); parts.push(p); out.textures.push(sh.albedo, sh.normal, sh.finish); }
-        if (!straps.empty) parts.push(fabricPart(straps, 'Pauldron straps', 'leatherWorn', 0.7, item));
+        if (!straps.empty) parts.push(fabricPart(straps, 'Pauldron straps', 'leatherWorn', 0.7, item, C.quick));
         if (!hw.empty) parts.push(hw.part('Pauldron rivets', { roughness: 0.45, metalness: 0.8, limb: true }));
         if (!chain.empty) parts.push(Object.assign(chain.part('Scrap chain', { roughness: 0.55, metalness: 0.75 }), { limb: true }));
         return parts;
@@ -1427,21 +1503,29 @@
         const out = { parts: [], textures: [], hidden: new Set() };
         if (!gear || !gear.length) return out;
         const C = context(pack, built, entries, shoeParts);
+        C.quick = !!(cache && cache.quickOutfit);
+        C.scrapCell = C.quick ? 128 : 256;
         const Wear = need('RRCharacterWear', './CharacterWear.js');
         const sorted = gear.slice().sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
-        for (const g of sorted) {
-            const make = MAKERS[g.kind];
-            if (!make) continue;
-            let parts = [];
-            try { parts = make(C, Object.assign({ label: g.garment && g.garment.label }, g.item), out, shoeParts) || []; }
-            catch (err) { if (root.RR_WASTELAND_STRICT) throw err; parts = []; }
-            parts = parts.filter(p => p && p.index && p.index.length);
-            // A part with no picture of its own carries no picture coordinates.
-            for (const p of parts) if (!p.texture && !p.normalTexture && !p.metallicRoughnessTexture) delete p.uvs;
-            if (Wear && g.item.wear > 0) Wear.weatherParts(parts.filter(p => !p.texture), g.item, built);
-            for (const p of parts) { if (p.trunkGear) { C.addLayer(p); (C.trunkParts || (C.trunkParts = [])).push(p); } out.parts.push(p); }
+        const prevQuick = buildQuick;
+        buildQuick = C.quick;
+        try {
+            for (const g of sorted) {
+                const make = MAKERS[g.kind];
+                if (!make) continue;
+                let parts = [];
+                try { parts = make(C, Object.assign({ label: g.garment && g.garment.label }, g.item), out, shoeParts) || []; }
+                catch (err) { if (root.RR_WASTELAND_STRICT) throw err; parts = []; }
+                parts = parts.filter(p => p && p.index && p.index.length);
+                // A part with no picture of its own carries no picture coordinates.
+                for (const p of parts) if (!p.texture && !p.normalTexture && !p.metallicRoughnessTexture) delete p.uvs;
+                if (Wear && !C.quick && g.item.wear > 0) Wear.weatherParts(parts.filter(p => !p.texture), g.item, built);
+                for (const p of parts) { if (p.trunkGear) { C.addLayer(p); (C.trunkParts || (C.trunkParts = [])).push(p); } out.parts.push(p); }
+            }
+        } finally {
+            buildQuick = prevQuick;
         }
-        out.textures.push(...tilePictures(out.parts));
+        if (!C.quick) out.textures.push(...tilePictures(out.parts));
         out.textures = [...new Map(out.textures.map(t => [t.name, t])).values()];
         return out;
     }

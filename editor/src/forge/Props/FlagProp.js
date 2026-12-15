@@ -157,8 +157,8 @@
         const line = 1.2 / tw, lineV = 1.2 / th;
         const canvas = Paint.hex('#e9e4d6');
         const data = new Uint8ClampedArray(tw * th * 4), s = [0, 0, 0, 255];
-        // A picture as the whole field, nothing over it: read once a pixel (it is smooth already).
-        const one = r.design.field.layout === 'image' && !P.layers.length;
+        // A picture as the whole field, nothing over it, or a quick drag preview (size <= 512): read once a pixel.
+        const one = size <= 512 || (r.design.field.layout === 'image' && !P.layers.length);
         for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++) {
             const u = (x + 0.5) / tw, v = (y + 0.5) / th;
             let R = 0, G = 0, B = 0, A = 0;
