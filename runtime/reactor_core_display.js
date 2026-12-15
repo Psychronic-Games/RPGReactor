@@ -5608,6 +5608,11 @@ ColorFilter._scenePassCanSkip = function(owner, walk = true) {
             node.skew.x !== 0 || node.skew.y !== 0 || node.pivot.x !== 0 || node.pivot.y !== 0 ||
             (node.blendMode !== 'normal' && node.blendMode !== 'inherit')) return false;
         for (const f of node.filters || []) {
+            // A filter that is switched off draws nothing, so one a plugin leaves
+            // here between its effects costs no pass. The engine's own colour
+            // filters answer `enabled` by asking this very check: read what was
+            // asked of them instead.
+            if ((f._neutralRequestedEnabled ?? f.enabled) === false) continue;
             // Every enclosing pass must retain the opaque backdrop. Read the
             // matrix itself so direct plugin edits take effect on this draw.
             const shader = f._neutralSceneShader;
