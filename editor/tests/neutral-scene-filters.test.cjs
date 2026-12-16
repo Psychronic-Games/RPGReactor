@@ -40,3 +40,18 @@ test('a blend that cuts the backdrop deep in the scene is found within SCENE_PAS
 });
 
 test('legacy oversaturation keeps the scene colour pass even with a neutral final matrix',()=>{const x=fixture(),tone=x.filters[2];tone.setLegacyTone(true);tone.setColorTone([0,0,0,-255]);assert.equal(x.draw()[2],true);tone.setColorTone([0,0,0,0]);assert.equal(x.draw()[2],false);});
+
+test('a plugin filter left on a layer costs no pass while it is switched off, and has its isolation back on the frame it is on',()=>{
+ for(const layer of ['scene','ss','base']){
+  const x=fixture(),f={blendMode:'normal',enabled:false};x[layer].filters.push(f);assert.deepEqual(x.draw(),[false,false,false],layer+': off');
+  f.enabled=true;assert.deepEqual(x.draw(),[true,true,true],layer+': on');
+  f.enabled=false;assert.deepEqual(x.draw(),[false,false,false],layer+': off again');
+  x[layer].filterArea={};assert.deepEqual(x.draw(),[true,true,true],layer+': a filterArea still keeps the passes');
+ }
+ const x=fixture(),own=new x.C();own.enabled=false;own.alpha=.5;x.base.filters.push(own);assert.deepEqual(x.draw(),[false,false,false],'a ColorFilter of a plugin, off');
+ own.enabled=true;assert.deepEqual(x.draw(),[true,true,true],'the same, on');
+});
+test('an engine colour pass that is switched off does not hold up the others',()=>{
+ const x=fixture(),tone=x.filters[2];tone.matrix[18]=.5;assert.deepEqual(x.draw(),[true,true,true]);
+ tone.enabled=false;assert.deepEqual(x.draw(),[false,false,false]);
+});
