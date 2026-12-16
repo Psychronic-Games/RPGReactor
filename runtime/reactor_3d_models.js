@@ -5764,10 +5764,11 @@ Reactor3D.readGlbClips = function(json, bin, nodes) {
             let values = this._glbAccessor(json, bin, sampler.output);
             if (!times || !values || !times.length) continue;
             const itemSize = path === "rotation" ? 4 : 3;
+            let picked = null;
             if (sampler.interpolation === "CUBICSPLINE") {
                 // Values come as [in-tangent, value, out-tangent] triplets;
                 // keep the value and play it linearly.
-                const picked = new Float32Array(times.length * itemSize);
+                picked = new Float32Array(times.length * itemSize);
                 for (let k = 0; k < times.length; k++) {
                     for (let c = 0; c < itemSize; c++) {
                         picked[k * itemSize + c] = values[(k * 3 + 1) * itemSize + c];
@@ -12119,13 +12120,16 @@ Reactor3D.ClothChains = {
             }
             // The colliders are this mesh's own (two copies of a model may share a material): set on the material just
             // before the mesh draws, and sent again.
-            const own = { rrClothA: { value: Array.from({ length: max }, () => new THREE.Vector4()) }, rrClothB: { value: Array.from({ length: max }, () => new THREE.Vector4()) }, rrClothCount: { value: 0 },
+            const own = { _rev: 0, rrClothA: { value: Array.from({ length: max }, () => new THREE.Vector4()) }, rrClothB: { value: Array.from({ length: max }, () => new THREE.Vector4()) }, rrClothCount: { value: 0 },
                 rrClothAxisP: { value: new THREE.Vector3() }, rrClothAxisU: { value: new THREE.Vector3(0, 1, 0) }, rrClothDepth: { value: 0 }, rrClothKeep: { value: 1 } };
             const before = node.onBeforeRender;
             node.onBeforeRender = function(renderer, scene, camera, geometry, material, group) {
                 if (before) before.call(this, renderer, scene, camera, geometry, material, group);
                 const target = material && material.userData && material.userData.rrClothUniforms;
                 if (!target) return;
+                if (target._lastOwn === own && target._lastRev === own._rev) return;
+                target._lastOwn = own;
+                target._lastRev = own._rev;
                 for (let i = 0; i < max; i++) { target.rrClothA.value[i].copy(own.rrClothA.value[i]); target.rrClothB.value[i].copy(own.rrClothB.value[i]); }
                 target.rrClothCount.value = own.rrClothCount.value;
                 target.rrClothAxisP.value.copy(own.rrClothAxisP.value);
@@ -12163,6 +12167,7 @@ Reactor3D.ClothChains = {
                 point.copy(sim.axis.from).add(sim.axis.up).applyMatrix4(inverse);
                 uniforms.rrClothAxisU.value.copy(point).sub(uniforms.rrClothAxisP.value).normalize();
             }
+            uniforms._rev = (uniforms._rev || 0) + 1;
         }
     },
 
@@ -15340,6 +15345,25 @@ Reactor3D.MapScene.prototype.syncCharacterModels = function(characters) {
             }
         }
         Reactor3D.holdModelMatrices(holder, character, object);
+        // Demote stationary unboarded rigid Game_Events (parked vehicles, pickups, trees, shut doors) to static shadow rows
+        // after resting, and promote back immediately on movement, boarding, or active animation.
+        if (Reactor3D.DEMOTE_RESTING_EVENT_SHADOWS !== false && Reactor3D.Shadows && character
+            && !(typeof character.eventId === "function" && character.eventId() >= Reactor3D.PROP_EVENT_BASE)
+            && !(Reactor3D.partyCharacter && Reactor3D.partyCharacter(character))) {
+            const continuous = Array.isArray(holder.rules) && holder.rules.some(r => r && (r.trigger === "always" || r.trigger === "idle"));
+            const activeEvent = !!character._rrBoarded || !holder.stillNow || !!holder.action
+                || !!(character.isMoving && character.isMoving()) || continuous
+                || !!(Reactor3D.Shadows._isCharacter && Reactor3D.Shadows._isCharacter(object));
+            if (activeEvent) {
+                holder._stillShadowFrames = 0;
+                if (object.userData.reactorShadowCaster === "static") Reactor3D.Shadows.markCaster(object, true);
+            } else {
+                holder._stillShadowFrames = (holder._stillShadowFrames || 0) + 1;
+                if (holder._stillShadowFrames >= 20 && object.userData.reactorShadowCaster === "dynamic") {
+                    Reactor3D.Shadows.markCaster(object, false);
+                }
+            }
+        }
         if (offEvery > 1 && character) crowdTiers.note(character, key, holder);
         // Its joints with nothing to draw under them leave the visible tree (BareBones): at once, then every so often.
         if (holder.bareAt === undefined || tick - holder.bareAt >= bareBones.EVERY || tick < holder.bareAt) { holder.bareAt = tick; bareBones.apply(object); }
@@ -15394,8 +15418,11 @@ Reactor3D.BlobShadows = {
         return tex;
     },
     _ensureMesh(mapScene) {
-        if (mapScene._blobShadowMesh && mapScene._blobShadowMesh.parent === mapScene._scene) return mapScene._blobShadowMesh;
         if (!mapScene || !mapScene._scene || typeof THREE === "undefined") return null;
+        // Attach under belowGroup() so blob shadows share the world's depth pass and are never
+        // redrawn on a cleared depth buffer in the "above" pass over characters, walls, or props.
+        const parent = mapScene.belowGroup ? mapScene.belowGroup() : mapScene._scene;
+        if (mapScene._blobShadowMesh && mapScene._blobShadowMesh.parent === parent) return mapScene._blobShadowMesh;
         if (!this._geometry) {
             this._geometry = new THREE.PlaneGeometry(1, 1);
             this._geometry.rotateX(-Math.PI / 2);
@@ -15425,7 +15452,7 @@ Reactor3D.BlobShadows = {
         mesh.updateMatrix();
         mesh.count = 0;
         mesh.visible = false;
-        mapScene._scene.add(mesh);
+        parent.add(mesh);
         mapScene._blobShadowMesh = mesh;
         return mesh;
     },
@@ -16944,7 +16971,8 @@ Reactor3D.StillParts = {
         const room = () => made === 0 || clock.now() - started < this.BUDGET;
         const merged = () => { if (!made) started = clock.now(); made++; };
         const cLevel = this.CHECK_STRIDE && Reactor3D.Quality ? Reactor3D.Quality.c : 0;
-        const checkEvery = cLevel >= 5 ? 16 : cLevel >= 4 ? 8 : cLevel >= 2 ? 4 : 1;
+        const weakCheck = this.CHECK_STRIDE && Reactor3D.isWeakGpu && Reactor3D.isWeakGpu() ? 4 : 1;
+        const checkEvery = Math.max(weakCheck, cLevel >= 5 ? 16 : cLevel >= 4 ? 8 : cLevel >= 2 ? 4 : 1);
         for (const holder of instances.values()) {
             const object = holder.object;
             if (!object || !holder.binding || !object.parent) continue;

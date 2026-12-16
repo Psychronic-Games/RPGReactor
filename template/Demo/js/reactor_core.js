@@ -2231,7 +2231,8 @@ Graphics.GpuPace = {
         // frames faster than its card finishes them: the limit paces it, and marking its frames as well gave an
         // RTX 5070 held to 180 about 52 frames a second, 22 ms apart (a marker is looked for only on a tick the
         // limit lets through; 2026-11-14). A 60 Hz monitor's 16.7 ms is also over UNDER_MS on any machine.
-        if (typeof Graphics !== "undefined" && Graphics.FrameLimit && Graphics.FrameLimit.spare()) return false;
+        const fl = typeof Graphics !== "undefined" ? Graphics.FrameLimit : null;
+        if (fl && ((fl.spare && fl.spare()) || (fl.vsync && fl.vsync()))) return false;
         if (now < this._armedUntil) {
             // Paced, frames come as fast as the card finishes them: one that finishes over 200 a second for a
             // second running was not what stopped (a fast machine's stops as a map arrives), and is let go.

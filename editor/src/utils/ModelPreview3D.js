@@ -371,8 +371,28 @@ class ModelPreview3D {
         // reading its rectangle forces a layout, and the loop runs at the
         // display's refresh rate whether or not anything moved.
         this.unwatchSize = ModelPreview3D.watchSize(this.canvas, () => { this.sizeDirty = true; });
+        this._wakeOnPlaytest = () => {
+            if (this.disposed || !this.renderer || this.raf) return;
+            const hidden = typeof document !== 'undefined' && document.hidden;
+            const playtest = typeof window !== 'undefined' && !!window.reactor?.playtestManager?.ownsGpu?.();
+            if (!hidden && !playtest) {
+                this.lastFrameAt = 0;
+                this.raf = requestAnimationFrame(this.tick);
+            }
+        };
+        if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+            window.addEventListener('rr-playtest-state', this._wakeOnPlaytest);
+        }
+        if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+            document.addEventListener('visibilitychange', this._wakeOnPlaytest);
+        }
         this.tick = now => {
-            if (this.disposed || !this.renderer) return;
+            if (this.disposed || !this.renderer) { this.raf = 0; return; }
+            if ((typeof document !== 'undefined' && document.hidden)
+                || (typeof window !== 'undefined' && window.reactor?.playtestManager?.ownsGpu?.())) {
+                this.raf = 0;
+                return;
+            }
             if (this.sizeDirty || !this.unwatchSize) {
                 this.sizeDirty = false;
                 const rect = this.canvas.getBoundingClientRect();
@@ -465,6 +485,15 @@ class ModelPreview3D {
         this.raf = 0;
         this.unwatchSize?.();
         this.unwatchSize = null;
+        if (this._wakeOnPlaytest) {
+            if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+                window.removeEventListener('rr-playtest-state', this._wakeOnPlaytest);
+            }
+            if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+                document.removeEventListener('visibilitychange', this._wakeOnPlaytest);
+            }
+            this._wakeOnPlaytest = null;
+        }
         this.textures = [];
         this.canvas.removeEventListener('pointerdown', this.pointerDown);
         window.removeEventListener('pointermove', this.pointerMove);

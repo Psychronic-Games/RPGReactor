@@ -261,9 +261,9 @@ test('LayeredPieces exposes syncDetail, dispose, flat Float32Array uniforms, and
 test('Weak-tier terrain, rock, and LOD switches have expected defaults', () => {
     assert.equal(R.ChunkedGround.enabled, true);
     assert.equal(R.ChunkedGround.WEAK_STEP, 1);
-    assert.equal(R.WEAK_ROCK_STEP, 1.0);
+    assert.equal(R.WEAK_ROCK_STEP, 0);
     assert.equal(R.GeometryDetail.WEAK_MIN_INDICES, 9000);
-    assert.equal(R.GeometryDetail.WEAK_SKINNED_MIN_INDICES, 9000);
+    assert.equal(R.GeometryDetail.WEAK_SKINNED_MIN_INDICES, 30000);
     assert.equal(R.CoveredFloor.OPAQUE_FLOOR_MATERIAL, true);
     assert.equal(R.DoorRest.STATIONARY_SKIP, true);
     assert.equal(R.ClothChains.FAST_STEP, true);
@@ -815,4 +815,115 @@ test('20261215.1 gameplay regression guards: no propEvery animation freeze, no w
     R.DrawBatches._buildGen = ((R.DrawBatches._buildGen || 0) + 1) | 0;
     const sig4 = W._sceneSig(scene, 0);
     assert.notEqual(sig4, sig3, 'DrawBatches._buildGen increment changes _sceneSig');
+});
+
+test('readGlbClips parses LINEAR, STEP, and CUBICSPLINE tracks without dropping linear clips', () => {
+    // Regression test for Elija.glb linear Walk/Run clips dropped when `picked` was block-scoped inside CUBICSPLINE.
+    const times = new Float32Array([0, 0.5]);
+    const linRot = new Float32Array([0, 0, 0, 1, 0, 0.7071, 0, 0.7071]);
+    const cubicPos = new Float32Array([
+        0, 0, 0,  1, 2, 3,  0, 0, 0,
+        0, 0, 0,  4, 5, 6,  0, 0, 0
+    ]);
+    const totalBytes = times.byteLength + linRot.byteLength + cubicPos.byteLength;
+    const bin = new Uint8Array(totalBytes);
+    let off = 0;
+    bin.set(new Uint8Array(times.buffer), off); const offTimes = off; off += times.byteLength;
+    bin.set(new Uint8Array(linRot.buffer), off); const offLin = off; off += linRot.byteLength;
+    bin.set(new Uint8Array(cubicPos.buffer), off); const offCubic = off;
+    const json = {
+        bufferViews: [
+            { buffer: 0, byteOffset: offTimes, byteLength: times.byteLength },
+            { buffer: 0, byteOffset: offLin, byteLength: linRot.byteLength },
+            { buffer: 0, byteOffset: offCubic, byteLength: cubicPos.byteLength }
+        ],
+        accessors: [
+            { bufferView: 0, componentType: 5126, count: 2, type: 'SCALAR' },
+            { bufferView: 1, componentType: 5126, count: 2, type: 'VEC4' },
+            { bufferView: 2, componentType: 5126, count: 6, type: 'VEC3' }
+        ],
+        animations: [
+            {
+                name: 'Walk',
+                samplers: [{ input: 0, output: 1, interpolation: 'LINEAR' }],
+                channels: [{ sampler: 0, target: { node: 0, path: 'rotation' } }]
+            },
+            {
+                name: 'Hop',
+                samplers: [{ input: 0, output: 2, interpolation: 'CUBICSPLINE' }],
+                channels: [{ sampler: 0, target: { node: 0, path: 'translation' } }]
+            }
+        ]
+    };
+    const clips = R.readGlbClips(json, bin, [{ name: 'LeftUpLeg' }]);
+    assert.equal(clips.length, 2, 'both LINEAR and CUBICSPLINE clips are returned');
+    assert.equal(clips[0].name, 'Walk');
+    assert.equal(clips[0].tracks.length, 1);
+    assert.equal(clips[0].tracks[0].name, 'LeftUpLeg.quaternion');
+    assert.equal(clips[0].tracks[0].values.length, 8);
+    assert.equal(clips[1].name, 'Hop');
+    assert.equal(clips[1].tracks.length, 1);
+    assert.equal(clips[1].tracks[0].name, 'LeftUpLeg.position');
+    assert.deepEqual(Array.from(clips[1].tracks[0].values), [1, 2, 3, 4, 5, 6]);
+    assert.equal(R.HalfHaze.WEAK_REUSE_EVERY, undefined, 'HalfHaze does not skip redraws with autoClear active');
+});
+
+test('20261216.6 regression guards: custom opening matrix, pooled Effekseer target texture, and VSync GpuPace', () => {
+    const surroundSrc = readRuntime('reactor_3d_surround.js');
+    const effectsSrc = readRuntime('reactor_3d_effects.js');
+    const coreSrc = readRuntime('reactor_core.js');
+    // 1. Custom openings compute their transform matrix on build and never freeze at identity before updateMatrix.
+    assert.match(surroundSrc, /mesh\.rotation\.set\(at\.rx,\s*at\.ry,\s*0,\s*"YXZ"\);\s*mesh\.updateMatrix\(\);/);
+    assert.doesNotMatch(surroundSrc, /if \(open >= 1 && mesh\.matrixAutoUpdate\) mesh\.matrixAutoUpdate = false;/);
+    // 2. EffekseerScene.stop and GpuEffects.bindQuad never dispose pooled WebGLRenderTarget textures.
+    assert.match(effectsSrc, /if \(quad\.texture && !quad\.texture\.isRenderTargetTexture\) quad\.texture\.dispose\(\);/);
+    assert.match(effectsSrc, /if \(target\.width !== source\.width \|\| target\.height !== source\.height\)/);
+    // 3. GpuPace does not arm under monitor VSync.
+    assert.match(coreSrc, /if \(fl && \(\(fl\.spare && fl\.spare\(\)\) \|\| \(fl\.vsync && fl\.vsync\(\)\)\)\) return false;/);
+    // 4. GeometryDetail does not coerce lean characters or cutout hair on High.
+    assert.equal(R.GeometryDetail.WEAK_DETAIL_FLOOR, undefined);
+    assert.equal(R.FarParts.WEAK_SOFT_HAIR_HEIGHT, undefined);
+    // 5. BlobShadows attaches under mapScene.belowGroup() so it never redraws on a cleared depth in the "above" pass.
+    const below = new THREE.Group(), scene = new THREE.Scene();
+    scene.add(below);
+    const fakeMapScene = { _scene: scene, belowGroup: () => below };
+    const blobMesh = R.BlobShadows._ensureMesh(fakeMapScene);
+    assert.equal(blobMesh.parent, below, 'BlobShadows mesh lives under belowGroup(), not directly under _scene');
+    R.BlobShadows.dispose(fakeMapScene);
+});
+
+test('20261216.11 model video effects respawn when returning through a seamless custom opening', () => {
+    const savedSurfaces = global.RPGReactorMediaSurfaces;
+    const savedSpawn = R.spawnVideoEffect;
+    const spawned = [];
+    const activeIds = new Set();
+    try {
+        global.RPGReactorMediaSurfaces = {
+            manager: {
+                descriptor: id => activeIds.has(id) ? { id } : null
+            }
+        };
+        R.spawnVideoEffect = function(effect, character, holder) {
+            spawned.push(effect.name);
+            const id = 900123;
+            activeIds.add(id);
+            (holder.videos || (holder.videos = {}))[effect.name] = id;
+        };
+        const holder = {
+            effects: [{ name: 'Static Video', type: 'video', trigger: 'always', video: { file: 'static.mp4', width: 16, height: 9, loop: true } }],
+            videos: { 'Static Video': 900123 },
+            videosAsked: { 'Static Video': true }
+        };
+        // Simulate returning to Map 1 after Game_Map.setup wiped the media store (activeIds empty, stale holder.videos present)
+        R.updateTriggeredEffects(holder, { eventId: () => 6 }, {});
+        assert.deepEqual(spawned, ['Static Video'], 'stale holder.videos id is cleared and video effect respawns');
+        assert.equal(holder.videos['Static Video'], 900123);
+        // Once live in the store, subsequent updates must not respawn it again
+        R.updateTriggeredEffects(holder, { eventId: () => 6 }, {});
+        assert.equal(spawned.length, 1, 'live video effect is not respawned once present in store');
+    } finally {
+        R.spawnVideoEffect = savedSpawn;
+        if (savedSurfaces === undefined) delete global.RPGReactorMediaSurfaces;
+        else global.RPGReactorMediaSurfaces = savedSurfaces;
+    }
 });

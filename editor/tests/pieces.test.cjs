@@ -1441,8 +1441,8 @@ test('rock tops, tints and the rock brush: rows, filled areas, each rock its own
     const shader = { uniforms: {}, vertexShader: '#include <common>\n#include <project_vertex>', fragmentShader: '#include <common>\n#include <map_fragment>' };
     shaded.onBeforeCompile(shader);
     // (Each lookup takes the view's mip bias: Reactor3D.MipBias, zero at full size.)
-    // A side turned almost away is not looked up at all (TRIPLANAR_FAST, runtime 20261209.8).
-    assert.match(shader.fragmentShader, /if \(rrTriW\.x > 0\.02\) sampledDiffuseColor \+= texture2D\(map, vRRTriPos\.zy \* rrTriScale, rrMipBias\) \* rrTriW\.x;\n\tif \(rrTriW\.y > 0\.02\) sampledDiffuseColor \+= texture2D\(map, vRRTriPos\.xz \* rrTriScale, rrMipBias\) \* rrTriW\.y;/);
+    // A side turned almost away is not looked up at all (TRIPLANAR_FAST, explicit gradients before the branch).
+    assert.match(shader.fragmentShader, /vec3 rrTriDx = dFdx\(rrTriP\) \* rrTriMip, rrTriDy = dFdy\(rrTriP\) \* rrTriMip;\n\tvec4 sampledDiffuseColor = vec4\(0\.0\);\n\tif \(rrTriW\.x > 0\.02\) sampledDiffuseColor \+= textureGrad\(map, rrTriP\.zy, rrTriDx\.zy, rrTriDy\.zy\) \* rrTriW\.x;\n\tif \(rrTriW\.y > 0\.02\) sampledDiffuseColor \+= textureGrad\(map, rrTriP\.xz, rrTriDx\.xz, rrTriDy\.xz\) \* rrTriW\.y;/);
     R.TRIPLANAR_FAST = false;
     try {
         const plain = {}; R.triplanarMaterial(plain, 5);

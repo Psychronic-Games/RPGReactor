@@ -986,6 +986,7 @@ class MapEditor3D {
                     Reactor3D.Quality.g = 3;
                     Reactor3D.Quality.c = 2;
                     Reactor3D.Quality.h = false;
+                    if (typeof Reactor3D.Quality.viewScale === 'function') Reactor3D.renderScale = Reactor3D.Quality.viewScale();
                 } else {
                     Reactor3D.Quality.refresh?.();
                 }
@@ -3786,7 +3787,7 @@ class MapEditor3D {
         // the latest picture each render). Past EFFECT_PIXELS the canvas
         // is drawn smaller.
         const area = size.x * size.y;
-        const maxEffectPixels = this._isWeakGpu() ? Math.min(MapEditor3D.EFFECT_PIXELS, 960 * 540) : MapEditor3D.EFFECT_PIXELS;
+        const maxEffectPixels = this._isWeakGpu?.() ? Math.min(MapEditor3D.EFFECT_PIXELS, 960 * 540) : MapEditor3D.EFFECT_PIXELS;
         const scale = area > maxEffectPixels ? Math.sqrt(maxEffectPixels / area) : 1;
         const rect = { x: 0, y: 0, w: size.x, h: size.y, scale };
         play.layer.setWorld({ renderer: this.renderer,
@@ -6533,7 +6534,7 @@ class MapEditor3D {
             const playtest = MapEditor3D.playtestRunning();
             if (playtest) this.parkForPlaytest(now);
             else this._playtestSince = null;
-            if (this.suspended || MapEditor3D.coveredByDatabase() || playtest) { this._covered = true; this.frame = requestAnimationFrame(tick); return; }
+            if (this.suspended || MapEditor3D.coveredByDatabase() || playtest) { this._covered = true; if (playtest) { this.frame = null; this.syncPreviewActivity(); return; } this.frame = requestAnimationFrame(tick); return; }
             if (this._parked) this.unpark();
             this.frame = null;
             try {
@@ -6573,10 +6574,11 @@ class MapEditor3D {
         const paused = (typeof window !== 'undefined' && window.RRDetachedWindow?.previewActive?.() === false)
             || MapEditor3D.playtestRunning();
         if (paused && MapEditor3D.PARK_AFTER_MS > 0 && MapEditor3D.playtestRunning() && !this._parked && !this._previewParkTimer) {
+            const parkDelay = this._isWeakGpu?.() ? Math.min(1500, MapEditor3D.PARK_AFTER_MS) : MapEditor3D.PARK_AFTER_MS;
             this._previewParkTimer = setTimeout(() => {
                 this._previewParkTimer = null;
                 if (this.enabled && (this._previewPaused || MapEditor3D.playtestRunning()) && MapEditor3D.playtestRunning()) this.park();
-            }, MapEditor3D.PARK_AFTER_MS);
+            }, parkDelay);
         }
         if (paused === this._previewPaused) return;
         this._previewPaused = paused;
@@ -7231,8 +7233,7 @@ class MapEditor3D {
         const gl = this.renderer.getContext();
         if (!(typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext)) return null;
         const size = this.renderer.getDrawingBufferSize(this._drawSize || (this._drawSize = new THREE.Vector2()));
-        const qScale = R3.Quality && typeof R3.Quality.viewScale === 'function' ? R3.Quality.viewScale() : (R3.renderScale || 1);
-        const scale = Math.min(1, Math.max(0.25, qScale));
+        const scale = Math.min(1, Math.max(0.25, R3.renderScale || 1));
         const width = Math.max(1, Math.round(size.x * scale)), height = Math.max(1, Math.round(size.y * scale));
         let target = this._mainTarget;
         if (target && target.width === width && target.height === height) return target;

@@ -1954,6 +1954,16 @@
         return !!(scene && scene._fadeDuration > 0 && scene._fadeSign > 0);
     };
 
+    /** Whether the played map is still streaming its own pieces, model joins, shader uniform reads, or heavy initial LOD queue. */
+    N.mainBusy = function(scene) {
+        if (!scene) return false;
+        if (scene._pieceQueue && scene._pieceQueue.length > 0) return true;
+        if (R.ModelJoins && R.ModelJoins._queue && R.ModelJoins._queue.length > 0) return true;
+        if (R.ShaderWarmup && R.ShaderWarmup.readsOwed && R.ShaderWarmup.readsOwed()) return true;
+        if (R.GeometryDetail && R.GeometryDetail._queue && R.GeometryDetail._queue.length > 4) return true;
+        return false;
+    };
+
     /** Whether one more part of a world may be built this frame. */
     N.spend = function(frame) {
         if (N._dark) return typeof performance === "undefined" || performance.now() - N._burstFrom < N.BURST_MS;
@@ -1990,7 +2000,7 @@
     N.keep = function(body, depth, frame) {
         if (body.scene._sky && body.scene._sky.visible) body.scene._sky.visible = false;
         if (!body.record) { const record = N.request(body.mapId); if (record.state === "ready") body.record = record; }
-        if (body.stage) { if (N.spend(frame)) N.stage(body); return; }
+        if (body.stage) { if ((N._dark || !N.mainBusy(N.live && N.live.scene)) && N.spend(frame)) N.stage(body); return; }
         // Beside the map played: what its own combine of the light draws with is compiled ahead (Reactor3D.HalfLight),
         // so crossing into it compiles nothing.
         if (depth === 1 && R.HalfLight && R.HalfLight.expect) R.HalfLight.expect();
@@ -2195,6 +2205,7 @@
                 if (record.state !== "ready" || !N.measured(record)) continue;
                 const sheets = tilesetBitmaps(record.map);
                 if (sheets.some(bitmap => bitmap && bitmap.isReady && !bitmap.isReady())) continue;
+                if (!N._dark && N.mainBusy(scene)) continue;
                 if (!N.spend(frame)) continue;
                 if (N.addBody(want.host.scene, want.host.map, want.side, want.entry, record, sheets.length ? sheets : bitmaps, null, want.host.body)) { standing.add(want.entry.map); count++; }
             }
@@ -2354,7 +2365,7 @@
     // break (N.begin, L.adopt), as over a border: its world becomes the map's own and the world left stands on
     // over it (or under).
 
-    const L = R.Levels = { enabled: true, ROOM_CLIP: true, bodies: null, main: null, cut: null, CUTS: 4, stats: { built: 0 } };
+    const L = R.Levels = { enabled: true, ROOM_CLIP: true, CULL_OPENINGS: true, bodies: null, main: null, cut: null, CUTS: 4, stats: { built: 0 } };
     L.cutUniforms = function() {
         // `rrLvlOver`: above its first height only what lies within its second of an opening is drawn (the editor's
         // view of the map over the one being edited: the part around the opening, not a lid over the whole map).
@@ -2462,6 +2473,10 @@
         const group = new THREE.Group();
         group.name = "level:" + side;
         group.position.set(offset.x, offset.y, offset.z);
+        group.updateMatrixWorld = function(force) {
+            if (!this.visible && !force) return;
+            THREE.Group.prototype.updateMatrixWorld.call(this, force);
+        };
         scene._scene.matrixWorldAutoUpdate = true;
         group.add(scene._scene);
         main._scene.add(group);
@@ -2573,6 +2588,10 @@
         const group = new THREE.Group();
         group.name = "level:" + back;
         group.position.set(place.x, place.y, place.z);
+        group.updateMatrixWorld = function(force) {
+            if (!this.visible && !force) return;
+            THREE.Group.prototype.updateMatrixWorld.call(this, force);
+        };
         old.scene._scene.matrixWorldAutoUpdate = true;
         group.add(old.scene._scene);
         scene._scene.add(group);
@@ -2808,6 +2827,56 @@
         return side === "above" && !!eye && Number.isFinite(eye.y) && eye.y > R.levelTop(mapData);
     };
 
+    /**
+     * Whether any opening to `side` on a closed room could be seen from `camera` (or an active portal/mirror frustum).
+     * Inside an enclosed room with opaque walls and ceiling/floor, every sight ray into `level:above` (`y >= top`) or
+     * `level:below` (`y <= floor`) must pass through one of the opening apertures. When every aperture box lies outside
+     * the view frustum, hiding `body.group` skips projecting, culling, and shading the entire adjacent map.
+     */
+    L.openingsInView = function(mapData, side, level, other, camera) {
+        if (!level || level.sky || !Array.isArray(level.openings) || !level.openings.length) return true;
+        const room = R.roomFor ? R.roomFor(mapData) : null;
+        if (side === "above" && !(room && room.ceiling)) return true;
+        if (side === "below" && !(room && room.floor)) return true;
+        const THREE = root.THREE;
+        if (!THREE || !camera || !camera.projectionMatrix || !camera.matrixWorldInverse) return true;
+        if (R.Reflections && R.Reflections.enabled && R.Reflections.enabled() && R.Reflections.idle && !R.Reflections.idle()) return true;
+        const pos = camera.position;
+        if (!pos || pos.x < -0.5 || pos.x > mapData.width + 0.5 || pos.z < -0.5 || pos.z > mapData.height + 0.5) return true;
+        const top = R.levelTop(mapData);
+        const floorY = Math.min(0, R.levelBase ? R.levelBase(mapData, side, level) : 0);
+        if (side === "above" && !(pos.y < top - 0.25)) return true;
+        if (side === "below" && !(pos.y > floorY + 0.25)) return true;
+        if (camera.updateMatrixWorld) camera.updateMatrixWorld();
+        const mat = L._cullMat || (L._cullMat = new THREE.Matrix4());
+        const frustum = L._cullFrustum || (L._cullFrustum = new THREE.Frustum());
+        const box = L._cullBox || (L._cullBox = new THREE.Box3());
+        frustum.setFromProjectionMatrix(mat.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+        const rise = R.levelRise(mapData, side, level, other) || (side === "above" ? top : 0);
+        const extras = R.extraViewFrustums;
+        const player = root.$gamePlayer;
+        for (let i = 0; i < level.openings.length; i++) {
+            const o = level.openings[i];
+            if (pos.x >= o.x - 3 && pos.x <= o.x + o.w + 3 && pos.z >= o.y - 3 && pos.z <= o.y + o.h + 3) return true;
+            if (player && player._realX >= o.x - 3 && player._realX <= o.x + o.w + 3 && player._realY >= o.y - 3 && player._realY <= o.y + o.h + 3) {
+                const alt = Number(player._reactorAlt) || 0;
+                if (side === "above" ? (alt > top * 0.35 || player._reactorOnLadder) : alt < floorY + 2) return true;
+            }
+            if (side === "above") {
+                box.min.set(o.x - 2, top - 2, o.y - 2);
+                box.max.set(o.x + o.w + 2, Math.max(top, rise) + 4, o.y + o.h + 2);
+            } else {
+                box.min.set(o.x - 2, Math.min(floorY, -rise) - 2, o.y - 2);
+                box.max.set(o.x + o.w + 2, floorY + 2, o.y + o.h + 2);
+            }
+            if (frustum.intersectsBox(box)) return true;
+            if (extras && extras.length) {
+                for (let k = 0; k < extras.length; k++) if (extras[k] && extras[k].intersectsBox(box)) return true;
+            }
+        }
+        return false;
+    };
+
     /** How far under and over the upper map's ground what faces up is cut inside an opening (its floor's picture and its tiles lie a little under it). */
     L.GROUND_UNDER = 0.12;
     L.GROUND_OVER = 0.04;
@@ -2828,8 +2897,11 @@
             L.applyClip(scene, 0, 0, 0, true, null);
             scene._rrLvlClipSig = "main";
         }
-        const clipSeen = hasLevels ? (L._clipSeen || (L._clipSeen = new Set())) : null;
+        const bothSides = !!(levels.above && levels.below);
+        const clipSeen = hasLevels && bothSides ? (L._clipSeen || (L._clipSeen = new Set())) : null;
         if (clipSeen) clipSeen.clear();
+        const frame = root.Graphics ? root.Graphics.frameCount : 0;
+        const cam = (live && live.camera) || (live && live.viewport && live.viewport.camera ? live.viewport.camera() : null);
         let blend = 1;
         for (const side of R.LEVEL_SIDES) {
             const level = levels[side], sky = !!(level && level.sky), open = !!(level && level.openings && level.openings.length) || sky;
@@ -2839,35 +2911,55 @@
             if (!open || N.crossing) continue;
             const record = N.request(level.map);
             if (!record || record.state !== "ready" || !record.map) continue;
+            // Always keep the played map's ceiling/floor opening cuts and wall linings active even before the other level's world finishes staging.
+            if (!sky) {
+                const preOverhead = L.overhead(mapData, side, live.camera ? live.camera.position : null);
+                L.cutFor(cut, mapData, side, level, record.map);
+                if (side === "below" && body) L.under(cut, body, record.map);
+                L.rock(cut, mapData);
+                if (body && !(L.linings[side] && L.linings[side].key === null && (L._lineTick = (L._lineTick || 0) + 1) % 20)) L.line(scene, mapData, side, level, record.map, body);
+                const preLining = L.linings[side];
+                if (preLining && preLining.mesh && side === "above") preLining.mesh.visible = !preOverhead;
+            }
+            if (!N.measured(record)) continue;
+            const inView = sky || !L.CULL_OPENINGS || L.openingsInView(mapData, side, level, record.map, cam);
+            const deferBuild = !inView && !!(live.warming || (!N._dark && N.mainBusy(scene)));
             const key = levelKey(level, R.levelRise(mapData, side, level, record.map));
             // (The world left through the opening: it stands where this map's entry says the map there does.)
             if (body && body.key === null && body.mapId === level.map) body.key = key;
             if (body && body.key !== key) { L.remove(side); body = null; }
-            if (!body) body = L.add(scene, mapData, side, level, record);
+            if (!body) {
+                if (deferBuild || (!inView && !N.spend(frame))) continue;
+                const sheets = tilesetBitmaps(record.map);
+                if (!inView && sheets.some(bitmap => bitmap && bitmap.isReady && !bitmap.isReady())) continue;
+                body = L.add(scene, mapData, side, level, record);
+            }
             if (!body) continue;
             // The world of the map over this one as it was played: the light one is built and takes its place.
             if (body.played && side === "above" && !sky) body = L.lighten(scene, mapData, side, level, record, body, key);
             else if (L.fresh && L.fresh.side === side) L.unfresh();
-            if (body.stage) { try { N.stage(body); } catch (error) { body.stage = 0; } }
+            if (body.stage && !deferBuild && N.spend(frame)) { try { N.stage(body); } catch (error) { body.stage = 0; } }
             // Open sky: the whole map there, seen from anywhere, with no cut, no lining and no sky of its own.
             // (Open sky: the map played draws the one sky; the other's is not stood round anything.)
             // Near the crossing its sky shows behind this one's, which fades to half at the middle (L.skyBlend).
             if (sky) { body.group.visible = true; L.unline(side); L.applyClip(body.scene, 0, 0, 0, false, clipSeen); blend = Math.min(blend, L.skyBlend(body, mapData, side, level, record.map, live.camera ? live.camera.position : null)); continue; }
             const overhead = L.overhead(mapData, side, live.camera ? live.camera.position : null);
             body.group.visible = !overhead;
-            L.cutFor(cut, mapData, side, level, record.map);
-            // (Asked for a picture not laid yet: again every twentieth frame, not every one.)
-            if (!(L.linings[side] && L.linings[side].key === null && (L._lineTick = (L._lineTick || 0) + 1) % 20)) L.line(scene, mapData, side, level, record.map, body);
+            if (body.group.visible && !inView) body.group.visible = false;
+            if (!(L.linings[side] && L.linings[side].key === null && (L._lineTick || 0) % 20)) L.line(scene, mapData, side, level, record.map, body);
             const lining = L.linings[side];
             if (lining && lining.mesh && side === "above") lining.mesh.visible = !overhead;
             if (side === "below") L.under(cut, body, record.map);
-            L.rock(cut, mapData);
             const clip = L.clipRange(side, mapData, level);
-            L.applyClip(body.scene, clip[0], clip[1], clip[2], false, clipSeen);
+            const clipSig = bothSides ? null : `${clip[0]},${clip[1]},${clip[2]}|${body.stage}|${body.scene._meshes ? body.scene._meshes.length : 0}|${body.scene._materials ? body.scene._materials.length : 0}`;
+            if (bothSides || body.scene._rrLvlClipSig !== clipSig) {
+                L.applyClip(body.scene, clip[0], clip[1], clip[2], false, clipSeen);
+                body.scene._rrLvlClipSig = clipSig;
+            }
             // Its sky is laid with its world a few frames after it is stood, so it is seen to each frame: the map
             // under shows none, the map over shows its own up through the openings only (L.sky). (Shown whole, the
             // upper map's sky covered the picture of a room under it, 2026-11-13.)
-            L.sky(body, live.camera ? live.camera.position : null);
+            if (body.group.visible) L.sky(body, live.camera ? live.camera.position : null);
         }
         L.fade(scene._sky, blend);
     };
@@ -3041,6 +3133,7 @@
             const mesh = new THREE.Mesh(new THREE.PlaneGeometry(at.w, at.h), O.material(color, !!end.to, end.shape, end.plain));
             mesh.position.set(at.x, at.y, at.z);
             mesh.rotation.set(at.rx, at.ry, 0, "YXZ");
+            mesh.updateMatrix();
             mesh.renderOrder = 5;
             mesh.name = "opening:" + end.id;
             mesh.userData.rrOpening = end.id;
@@ -3100,10 +3193,7 @@
             const s = Math.max(0.02, grow);
             if (mesh.scale.x !== s || mesh.scale.y !== s || mesh.scale.z !== 1) {
                 mesh.scale.set(s, s, 1);
-                mesh.updateMatrix();
             }
-            if (open >= 1 && mesh.matrixAutoUpdate) mesh.matrixAutoUpdate = false;
-            else if (open < 1 && !mesh.matrixAutoUpdate) mesh.matrixAutoUpdate = true;
             const flare = flared === undefined ? 0 : Math.max(0, 1 - (frame - flared) / O.FLARE_FRAMES);
             if (flared !== undefined && flare <= 0) O.flares.delete(id);
             mesh.material.uniforms.rrFlare.value = Math.max(flare, 1 - grow);
@@ -3234,8 +3324,6 @@
             const refresh = root.Graphics ? (root.Graphics.refreshCount !== undefined ? root.Graphics.refreshCount : root.Graphics.frameCount) : 0;
             if (O._viewRefresh === refresh) return;
             O._viewRefresh = refresh;
-            // (A weak card draws them every other refresh: the picture stays up between.)
-            if (weak && (O._viewTick++ & 1)) return;
         }
         const here = O.idOf(mapData), eye = (O._viewEye || (O._viewEye = new THREE.Vector3())).setFromMatrixPosition(camera.matrixWorld);
         const frustum = O._frustum || (O._frustum = new THREE.Frustum()), m = O._viewM || (O._viewM = new THREE.Matrix4());
@@ -3267,7 +3355,36 @@
         wanted.sort((a, b) => a.away - b.away);
         let used = 0;
         const size = renderer.getDrawingBufferSize(O._viewSize || (O._viewSize = new THREE.Vector2()));
-        const scale = weak ? O.VIEW_SCALE_WEAK : O.VIEW_SCALE, w = Math.max(64, Math.round(size.x * scale)), h = Math.max(64, Math.round(size.y * scale));
+        const nearest = wanted[0].away;
+        const scale = weak ? (nearest > 18 ? 0.25 : O.VIEW_SCALE_WEAK) : O.VIEW_SCALE;
+        const w = Math.max(64, Math.round(size.x * scale)), h = Math.max(64, Math.round(size.y * scale));
+        // On weak GPUs in gameplay: near moving openings redraw every frame (zero parallax jitter against the wall);
+        // only reuse the previous portal texture when the camera is completely still (refreshing every 4th frame for
+        // far-side animations) or when the opening is far (> 18 tiles away in the distance).
+        if (!editor && weak) {
+            const q = camera.quaternion;
+            const limit = Math.min(wanted.length, O.VIEW_MOST);
+            let allReady = true, ids = `${here}|${w}x${h}`;
+            for (let i = 0; i < limit; i++) {
+                const wi = wanted[i], t = O._viewTargets.get(i);
+                ids += `|${wi.end.id || i}:${wi.end.to.map}`;
+                if (!t || t.width !== w || t.height !== h) allReady = false;
+            }
+            const prev = O._gameViewState;
+            const still = !!(prev && prev.ids === ids
+                && Math.abs(eye.x - prev.ex) < 0.004 && Math.abs(eye.y - prev.ey) < 0.004 && Math.abs(eye.z - prev.ez) < 0.004
+                && Math.abs(q.x * prev.qx + q.y * prev.qy + q.z * prev.qz + q.w * prev.qw) > 0.99999);
+            const canSkip = still || nearest > 18;
+            if (allReady && canSkip && prev && prev.ids === ids && prev.skipLeft > 0) {
+                prev.skipLeft--;
+                for (let i = 0; i < limit; i++) {
+                    const u = wanted[i].mesh.material.uniforms, t = O._viewTargets.get(i);
+                    u.rrView.value = t.texture; u.rrViewOn.value = 1;
+                }
+                return;
+            }
+            O._gameViewState = { ids, ex: eye.x, ey: eye.y, ez: eye.z, qx: q.x, qy: q.y, qz: q.z, qw: q.w, skipLeft: still ? 3 : (nearest > 18 ? 1 : 0) };
+        }
         // In the editor, reuse the already-rendered portal texture when the camera and opening set are unchanged
         // (and draw every other moving frame on weak GPUs) so background animations don't re-render adjacent maps every frame.
         if (editor) {
@@ -3333,11 +3450,16 @@
                     const sky = body.scene && body.scene._sky;
                     if (sky) { sky.visible = true; sky.position.copy(view.position); sky.updateMatrix(); sky.updateMatrixWorld(true); }
                 }
+                let hiddenPortal = null;
                 try {
                     renderer.setRenderTarget(target);
                     renderer.clear();
+                    if (R.ShaderWarmup && R.ShaderWarmup.passHide) {
+                        hiddenPortal = R.ShaderWarmup.passHide(renderer, body ? body.group : scene, view, "opening");
+                    }
                     if (R.withSkyAt) R.withSkyAt(scene, view.position, () => renderer.render(scene, view)); else renderer.render(scene, view);
                 } finally {
+                    if (hiddenPortal && R.ShaderWarmup && R.ShaderWarmup.show) R.ShaderWarmup.show(hiddenPortal);
                     if (body) {
                         body.group.visible = false;
                         if (body.scene && body.scene._sky) body.scene._sky.visible = false;
@@ -3433,6 +3555,8 @@
             O.main = scene || null;
         }
         if (!scene || !scene._scene || !mapData || !N.enabled || !O.enabled || N.crossing) return;
+        const frame = root.Graphics ? root.Graphics.frameCount : 0;
+        const holdOff = !!(live.warming || (!N._dark && N.mainBusy(scene)));
         const wanted = O.targets(mapData);
         for (const mapId of Array.from(O.bodies.keys())) if (wanted.indexOf(mapId) < 0) O.removeBody(mapId);
         for (const mapId of wanted) {
@@ -3440,12 +3564,16 @@
             let body = O.bodies.get(mapId);
             if (!body) {
                 const record = N.request(mapId);
-                if (!record || record.state !== "ready" || !record.map) continue;
+                if (!record || record.state !== "ready" || !record.map || !N.measured(record)) continue;
+                if (holdOff) continue;
+                const sheets = tilesetBitmaps(record.map);
+                if (sheets.some(bitmap => bitmap && bitmap.isReady && !bitmap.isReady())) continue;
+                if (!N.spend(frame)) continue;
                 body = O.addBody(scene, record);
                 if (!body) continue;
             }
             delete body.adopted;
-            if (body.stage) { try { N.stage(body); } catch (error) { body.stage = 0; } }
+            if (body.stage && !holdOff && N.spend(frame)) { try { N.stage(body); } catch (error) { body.stage = 0; } }
         }
     };
     /** Whether the map `mapId` can be gone into through an opening without a break now: its world stands built and its files are read. */

@@ -655,18 +655,6 @@
           },
           "list": [
             {
-              "code": 201,
-              "indent": 0,
-              "parameters": [
-                0,
-                7,
-                10,
-                0,
-                0,
-                0
-              ]
-            },
-            {
               "code": 0,
               "indent": 0,
               "parameters": []

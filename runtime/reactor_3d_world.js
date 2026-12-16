@@ -2253,8 +2253,8 @@ Reactor3D.pieceGeometry = function(pieces, mapData, indexed) {
 
 /** The mesh grid, in tiles. */
 Reactor3D.ROCK_STEP = 0.5;
-/** Coarser rock mesh step on weak GPUs in-game (4x fewer triangles, 4-8x faster meshing; collision unchanged). 0 disables. */
-Reactor3D.WEAK_ROCK_STEP = 1.0;
+/** Optional coarser rock mesh step on weak GPUs (0 keeps authored ROCK_STEP = 0.5 so cliffs never tear at chunk seams or coarsen beside waterfalls). */
+Reactor3D.WEAK_ROCK_STEP = 0;
 /** Skip negligible triplanar texture taps (< 0.02 weight) on rock faces. */
 Reactor3D.TRIPLANAR_FAST = true;
 Reactor3D.rockMeshStep = function() {
@@ -2401,7 +2401,8 @@ Reactor3D.rockField = function(frames, x, y, z, near) {
 Reactor3D.rockMesh = function(frames, box, bucketFor, groundFloor) {
     if (!frames.length) return;
     const s = this.rockMeshStep ? this.rockMeshStep() : this.ROCK_STEP;
-    const live = frames.filter(f => f.max[0] >= box.x0 - 1 && f.min[0] <= box.x1 + 1 && f.max[2] >= box.z0 - 1 && f.min[2] <= box.z1 + 1);
+    const pad = Math.max(1, Math.ceil(s * 2));
+    const live = frames.filter(f => f.max[0] >= box.x0 - pad && f.min[0] <= box.x1 + pad && f.max[2] >= box.z0 - pad && f.min[2] <= box.z1 + pad);
     if (!live.length) return;
     const ylo = Math.floor(Math.min(...live.map(f => f.min[1])) / s) * s - s, yhi = Math.ceil(Math.max(...live.map(f => f.max[1])) / s) * s + s;
     const nx = Math.round((box.x1 - box.x0) / s), nz = Math.round((box.z1 - box.z0) / s), ny = Math.round((yhi - ylo) / s);
@@ -2565,10 +2566,13 @@ Reactor3D.triplanarMaterial = function(material, tiles) {
                 "#ifdef USE_MAP",
                 "\tvec3 rrTriW = pow(abs(normalize(vRRTriNormal)), vec3(4.0));",
                 "\trrTriW /= max(rrTriW.x + rrTriW.y + rrTriW.z, 1e-4);",
+                "\tvec3 rrTriP = vRRTriPos * rrTriScale;",
+                "\tfloat rrTriMip = exp2(rrMipBias);",
+                "\tvec3 rrTriDx = dFdx(rrTriP) * rrTriMip, rrTriDy = dFdy(rrTriP) * rrTriMip;",
                 "\tvec4 sampledDiffuseColor = vec4(0.0);",
-                "\tif (rrTriW.x > 0.02) sampledDiffuseColor += texture2D(map, vRRTriPos.zy * rrTriScale, rrMipBias) * rrTriW.x;",
-                "\tif (rrTriW.y > 0.02) sampledDiffuseColor += texture2D(map, vRRTriPos.xz * rrTriScale, rrMipBias) * rrTriW.y;",
-                "\tif (rrTriW.z > 0.02) sampledDiffuseColor += texture2D(map, vRRTriPos.xy * rrTriScale, rrMipBias) * rrTriW.z;",
+                "\tif (rrTriW.x > 0.02) sampledDiffuseColor += textureGrad(map, rrTriP.zy, rrTriDx.zy, rrTriDy.zy) * rrTriW.x;",
+                "\tif (rrTriW.y > 0.02) sampledDiffuseColor += textureGrad(map, rrTriP.xz, rrTriDx.xz, rrTriDy.xz) * rrTriW.y;",
+                "\tif (rrTriW.z > 0.02) sampledDiffuseColor += textureGrad(map, rrTriP.xy, rrTriDx.xy, rrTriDy.xy) * rrTriW.z;",
                 "\tdiffuseColor *= sampledDiffuseColor;",
                 "#endif"
             ] : [
@@ -3521,7 +3525,8 @@ Reactor3D.rockChunkPlan = function(mapData, rocks, wanted) {
         if (wanted && !wanted.has(key)) continue;
         const cx = Math.floor(key / 65536), cy = key % 65536;
         const box = { x0: cx * size, z0: cy * size, x1: cx * size + size, z1: cy * size + size };
-        const reaching = frames.filter(f => f.max[0] >= box.x0 - 1 && f.min[0] <= box.x1 + 1 && f.max[2] >= box.z0 - 1 && f.min[2] <= box.z1 + 1);
+        const pad = Math.max(1, Math.ceil((Reactor3D.rockMeshStep ? Reactor3D.rockMeshStep() : Reactor3D.ROCK_STEP) * 2));
+        const reaching = frames.filter(f => f.max[0] >= box.x0 - pad && f.min[0] <= box.x1 + pad && f.max[2] >= box.z0 - pad && f.min[2] <= box.z1 + pad);
         const sig = reaching.map(signature).sort().join("|") + "|" + Reactor3D.rockGroundSignature(floor, box);
         chunks.push({ key, box, reaching, sig });
     }

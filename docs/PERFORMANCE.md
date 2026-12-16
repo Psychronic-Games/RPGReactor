@@ -2,6 +2,22 @@
 
 > **GPU level numbers changed on 2026-11-11 (runtime 20261111.4).** A full-size level was added at the top of Auto quality's GPU ladder, so every GPU level named below in notes written before that date is one number higher now ("GPU 2" then is GPU 3 now). CPU levels are unchanged.
 
+## Intel Iris Xe laptop: VSync pacing, Vulkan/DX11 startup stalls, and 3D visual/lifecycle fixes (2026-12-16, runtimes 20261216.1 to 20261216.11)
+
+HP EliteBook 840 G8 (i5-1145G7, Iris Xe 15 W TDP, 1920x1080, 60 Hz display, weak tier), measured live in NW.js across OpenGL, Vulkan, and Direct3D 11 on Reactor Room (`Map001`), Mirror Room (`Map002`), and North Haven (`Map012`). Full engineering breakdown in [editor/changelog/0.99.8.5.md](../editor/changelog/0.99.8.5.md).
+
+- **60 Hz VSync pacing & editor playtest parking (`20261216.6`):** `Graphics.GpuPace.armed()` was skipping 20–30% of ticks under 60 Hz VSync (`30–34 fps` when the GPU could sustain `50–60 fps`). Bypassing `GpuPace` when `Graphics.FrameLimit.vsync()` is active, stopping `MapEditor3D` and `ModelPreview3D` rAF immediately during playtest (parking `MapEditor3D` after 1.5 s on weak GPUs), and skipping hidden-layer `Tilemap._prepareV8Frame` syncs restored smooth 60 Hz pacing with `gpuPaceWaited: 0`:
+  - **Reactor Room (60 Hz VSync, OpenGL):** High `34.5 → 49.6` presented fps (`29.5 → 54.3` F2 fps), Medium `45.2 → 54.0` fps, Auto `57.2` fps, Low `59.9` fps.
+- **Cold-cache Vulkan / DX11 shader warmup stalls (`20261216.8`):** capped weak-GPU shader warmup bursts (`WEAK_COMPILES_PER_FRAME: 3`, `WEAK_PASS_COMPILES_PER_FRAME: 4`, `WEAK_MAX_IN_FLIGHT: 6`) and wrapped custom opening portal draws in `ShaderWarmup.passHide`/`show`:
+  - **Vulkan (High, 60 Hz VSync, cold cache):** `maxFreezeMs` `1,200 → 433 ms` (-64%), `totalFreezeMs` `5,650 → 1,432 ms` (-75%), settled **59.8 fps** (`gapP50: 16.7 ms`, `gapP95: 16.7 ms`).
+  - **Direct3D 11 (High, 60 Hz VSync, cold cache):** `maxFreezeMs` `4,833 → 3,233 ms`, `totalFreezeMs` `16,116 → 10,949 ms` (-32%), settled `gapP50` `49.9 → 33.3 ms`, `gapP95` `466.4 → 83.2 ms`.
+  - **OpenGL (High, 60 Hz VSync, cold cache):** `maxFreezeMs: 1,233 ms`, settled `gapP50: 16.7 ms`.
+- **Visual & gameplay correctness fixes verified live on Intel Iris Xe (`20261216.5–.11`):**
+  - Fixed linear GLB clip loading (`let picked = null;` outside `CUBICSPLINE` in `readGlbClips`, restoring `Elija`'s 72 clips) and removed `HalfHaze.WEAK_REUSE_EVERY` / `ClothChains.WEAK_FOLLOWER_STRIDE` / overly aggressive party-model LODs (`WEAK_SKINNED_MIN_INDICES = 30000`).
+  - Eliminated Effekseer Reactor Core white-sheet flashes (`GpuEffects.convert` emits `vec4(0.0)` outside `uvMax` instead of clamping edge pixels, removed partial scissor, `reuseTargets = false`, per-frame `batch = false`, guarded `isRenderTargetTexture` disposal; `0` white spikes across 200-frame centered scans).
+  - Fixed custom opening placement (`mesh.updateMatrix()`, unfreezing `matrixAutoUpdate`), walking wall-jitter (redraw nearby openings `<= 18` tiles every moving frame, reuse when still or far), and monitor/console video respawn after returning through a seamless custom opening (`updateTriggeredEffects` clears stale `holder.videos`/`videosAsked` when `manager.descriptor(videoId)` is absent; `14/14` Reactor Room media surfaces restored on `Map 1 → Map 2 → Map 1`).
+  - Fixed Low-preset `blob-shadows` depth occlusion (parented under `mapScene.belowGroup()`), excluded character-attached lights (`attached: !!light.attach`) from `LightVolume` voxel bakes (eliminating grey `"torch"` smudging on Fleagus's hair and unnecessary walking voxel bakes), redrew near sun dynamic cascade (`k === 0`) every dirty frame (`minGap = 1`, eliminating 30 Hz self-shadow strobing on walking characters' backs in North Haven), and fixed North Haven waterfall cliff chunk seams and black vertical strips (`WEAK_ROCK_STEP = 0`, widened chunk-neighbor padding, pre-branch `dFdx`/`dFdy` + `textureGrad` in `triplanarMaterial`).
+
 ## Intel Iris Xe laptop: 3D lighting, shadows, reflections, editor, Forge, and playtest fixes (2026-12-15, runtime 20261215.1)
 
 HP EliteBook 840 G8 (i5-1145G7, Iris Xe 15 W TDP, 1920x1080, weak tier), measured across live NW.js gameplay probes, `bench.cjs --walk`, `nw-game-profile.cjs`, and `nw-3d-profile.cjs`. Full engineering list in [editor/changelog/0.99.8.5.md](../editor/changelog/0.99.8.5.md).

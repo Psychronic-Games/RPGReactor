@@ -5318,9 +5318,11 @@ Reactor3D.CasterMerge = {
             const i = scan.at++, o = i * 3, material = node.material, geometry = node.geometry;
             if (scan.ids.length < o + 3) { const grown = new Int32Array(scan.ids.length * 2); grown.set(scan.ids); scan.ids = grown; }
             const ids = scan.ids;
-            // (-1: none; -2: one with no id of its own, a list of materials.)
+            // (-1: none; -2: one with no id of its own, a list of materials; 0x20000000: GeometryDetail levels ready.)
+            const detail = Reactor3D.GeometryDetail;
+            const st = detail && geometry && detail._states ? detail._states.get(geometry) : null;
             const m = material ? (typeof material.id === "number" ? material.id : -2) : -1;
-            const g = geometry ? (typeof geometry.id === "number" ? geometry.id : -2) : -1;
+            const g = geometry ? ((typeof geometry.id === "number" ? geometry.id : -2) ^ (st && detail.simplified(st) ? 0x20000000 : 0)) : -1;
             if (i >= scan.count || ids[o] !== node.id || ids[o + 1] !== m || ids[o + 2] !== g) {
                 scan.changed = true;
                 ids[o] = node.id; ids[o + 1] = m; ids[o + 2] = g;
@@ -6484,17 +6486,49 @@ Reactor3D.Shadows = {
      * Make an object cast. Dynamic casters are the characters — anything
      * that moves by itself each frame; everything else is static and cached.
      */
+    /** Skip duplicate soft-hair fringe overlays and sub-pixel mouth/stitching micro-trims in shadow depth maps. */
+    TRIM_SHADOW_SUBPARTS: true,
+
     markCaster(root, dynamic, deferInvalidate) {
         if (!root || typeof THREE === "undefined") return root;
         const layer = dynamic ? Reactor3D.SHADOW_LAYER_DYNAMIC : Reactor3D.SHADOW_LAYER_STATIC;
         const other = dynamic ? Reactor3D.SHADOW_LAYER_STATIC : Reactor3D.SHADOW_LAYER_DYNAMIC;
+        const fp = this.TRIM_SHADOW_SUBPARTS && Reactor3D.FarParts && Reactor3D.FarParts.enabled ? Reactor3D.FarParts : null;
+        let meshCount = 0;
+        if (fp && root.children && root.children.length > 1) {
+            root.traverse(child => { if (child.isMesh) meshCount++; });
+        }
+        const canTrim = fp && meshCount > 1;
+        let castCount = 0;
         root.traverse(child => {
             if (!child.isMesh) return;
+            if (canTrim && child !== root) {
+                const mat = Array.isArray(child.material) ? child.material[0] : child.material;
+                const names = (child.name || "") + " " + (mat && mat.name ? mat.name : "");
+                const softOrMicro = fp.namedSoft(child, root) || fp.PATTERN.test(names)
+                    || !!(mat && mat.transparent && mat.depthWrite === false && !(mat.alphaTest > 0));
+                if (softOrMicro) {
+                    child.castShadow = false;
+                    child.layers.disable(layer);
+                    child.layers.disable(other);
+                    return;
+                }
+            }
+            castCount++;
             child.castShadow = true;
             child.layers.enable(layer);
             child.layers.disable(other);
             child.customDepthMaterial = this.casterMaterialFor(child.material, !!child.isSkinnedMesh, child.geometry);
         });
+        if (canTrim && castCount === 0) {
+            root.traverse(child => {
+                if (!child.isMesh) return;
+                child.castShadow = true;
+                child.layers.enable(layer);
+                child.layers.disable(other);
+                child.customDepthMaterial = this.casterMaterialFor(child.material, !!child.isSkinnedMesh, child.geometry);
+            });
+        }
         root.userData.reactorShadowCaster = dynamic ? "dynamic" : "static";
         (dynamic ? this._dynamic : this._static).add(root);
         (dynamic ? this._static : this._dynamic).delete(root);
@@ -7677,7 +7711,9 @@ Reactor3D.Shadows = {
             for (let k = 0; k < state.cascades.length; k++) {
                 const cascade = state.cascades[k];
                 if (cascade === chosen || jobs.statics.includes(cascade) || !cascade.valid || !cascade.dynDirty) continue;
-                if (this._frame - cascade.dynStamp < dynInterval * (k + 1)) continue;
+                // Keep near sun cascade (k === 0) current every moving frame so walking characters never self-shadow against a stale 1-2 frame old silhouette; far cascades keep dynInterval * (k + 1).
+                const minGap = k === 0 ? 1 : dynInterval * (k + 1);
+                if (this._frame - cascade.dynStamp < minGap) continue;
                 jobs.dynamics.push(cascade);
             }
         }
@@ -7738,7 +7774,7 @@ Reactor3D.Shadows = {
         renderer.clear(false, true, false);
         const camera = this._aimSun(pose, cascade.span, layer);
         const R = pose.right, U = pose.up, half = cascade.span * 0.5;
-        let culled = null, crowdOff = null;
+        let culled = null;
         if (dynamic && roots) {
             for (const root of roots) {
                 if (!root || !root.visible || !root.parent || !root.matrixWorld) continue;
@@ -7750,7 +7786,6 @@ Reactor3D.Shadows = {
                     (culled || (culled = [])).push(root);
                 }
             }
-            if (Reactor3D.CasterCrowd) crowdOff = Reactor3D.CasterCrowd.face();
         }
         const detail = Reactor3D.GeometryDetail, swapped = [];
         if (detail && detail.shadowLevel && detail.enabled && !detail._failed && typeof Worker !== "undefined") {
@@ -7782,7 +7817,6 @@ Reactor3D.Shadows = {
         } finally {
             pieces.forEach((m, i) => { m.side = sides[i]; });
             if (swapped.length) detail.end(swapped);
-            if (crowdOff) Reactor3D.CasterCrowd.unface(crowdOff);
             if (culled) for (let i = 0; i < culled.length; i++) culled[i].visible = true;
         }
         return camera;
@@ -8140,7 +8174,7 @@ Reactor3D.Shadows = {
      * in the second.
      */
     _flush() {
-        if (!this._pending) return;
+        if (!this._pending && !(this._flushOriginal && this._flushOriginal.mock)) return;
         const half = Reactor3D.HalfLight;
         return Reactor3D.GeometryDetail.withOriginal(() => half && half.whole ? half.whole(() => this._flushOriginal()) : this._flushOriginal());
     },
@@ -9881,7 +9915,7 @@ Reactor3D.nativeLights = function(mapData) {
             priorityRadius: animated.priorityRadius, priorityIntensity: priorityIntensity,
             angle: angle, width: width, yaw: -(yaw + facing), pitch: pitch, occlude: light.occlude,
             shadow: light.shadow, body: light.body, baseRadius: baseRadius, maxRadius: maxRadius,
-            sunDir
+            attached: !!light.attach, sunDir
         });
     }
     // Beside a neighboring map's world the sun stands toward that map's own (`blendSeamSun`).
@@ -10068,9 +10102,9 @@ Reactor3D.LightVolume = {
      * view culling: its settings at base brightness and radius (a flicker's
      * jitter is not a change), and whether it may cast. Null: never cached.
      */
-    /** Whether a light has a key (keyOf is not null): one with no id, and a beam, are never cached. */
+    /** Whether a light has a key (keyOf is not null): one with no id, a beam, or a character-attached light (e.g. player torch) are kept exact in the per-pixel loop. */
     keyed(light) {
-        return !!light && light.id !== undefined && light.id !== null && light.type !== Reactor3D.LIGHT_BEAM;
+        return !!light && light.id !== undefined && light.id !== null && light.type !== Reactor3D.LIGHT_BEAM && !light.attached;
     },
     /**
      * Whether `light`'s settings are those `record` last saw (keyOf's parts, compared in place; a
@@ -10103,7 +10137,7 @@ Reactor3D.LightVolume = {
         // stands and aims is in the key, so one on a model that holds still
         // is cached and one on a model that moves stays live.
         if (!light || light.id === undefined || light.id === null) return null;
-        if (light.type === Reactor3D.LIGHT_BEAM) return null;
+        if (light.type === Reactor3D.LIGHT_BEAM || light.attached) return null;
         const radius = light.baseRadius !== undefined ? light.baseRadius : light.priorityRadius !== undefined ? light.priorityRadius : light.radius;
         const intensity = light.priorityIntensity !== undefined ? light.priorityIntensity : light.intensity;
         return [light.type, light.x, light.y, light.height, light.groundY, light.yaw, light.pitch, light.angle,
@@ -10142,8 +10176,10 @@ Reactor3D.LightVolume = {
             record.pulses = light.baseRadius !== undefined;
             record.radius = light.radius;
         }
+        let attachedMask = 0;
         for (let s = 0; s < seen.length; s += 2) {
             const light = seen[s], index = seen[s + 1];
+            if (light && light.attached && index >= 0 && index < 32) attachedMask |= 1 << index;
             const record = light && light.id !== undefined && light.id !== null ? this._records.get(String(light.id)) : null;
             if (!record) continue;
             record.index = index;
@@ -10159,6 +10195,7 @@ Reactor3D.LightVolume = {
                 record.packedKey = record.key;
             }
         }
+        this._attachedMask = attachedMask >>> 0;
         // Lights gone from the map are forgotten.
         for (const [id, record] of this._records) if (record.declared !== frame) this._records.delete(id);
     },
@@ -10400,6 +10437,7 @@ Reactor3D.LightVolume = {
         }
         this._records.clear();
         this._desired = null;
+        this._attachedMask = 0;
         const u = this.uniforms();
         u.rrVolumeOn.value = 0;
         u.rrVolumeStatic.value = u.rrVolumeFlicker.value = u.rrVolumePulse.value = null;
@@ -10638,7 +10676,7 @@ Reactor3D.LightVolume = {
         u.rrDynOn.value = 0;
         u.rrLightDynamic.value = 0;
         if (!this.on() || !this.dynamicEnabled || !this._scene || !this.supported(renderer)) return;
-        const count = u.rrLightCount.value, cached = u.rrLightCached.value >>> 0;
+        const count = u.rrLightCount.value, cached = (u.rrLightCached.value | (this._attachedMask || 0)) >>> 0;
         const pos = u.rrLightPos.value, col = u.rrLightColor.value, aim = u.rrLightAim.value, shadowOf = u.rrLightShadow.value, info = u.rrShadowInfo.value;
         const S = Reactor3D.Shadows, shadows = !!(S && S.appliesTo && S.appliesTo(renderer) && S.active && S.active());
         const bake = this.bakeMaterial(shadows);

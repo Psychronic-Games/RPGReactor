@@ -650,8 +650,10 @@ Reactor3D.Quality = {
 
     /** The share of `Reactor3D.renderScale` the world is drawn at. */
     scale() { return this.GPU[this.g].scale; },
+    /** On weak integrated GPUs, High keeps the 0.75 CAS-sharpened PLAIN scale (with full shadows, reflections, mirrors, haze, halo, and MipBias) instead of unscaled 1080p/4K. */
+    WEAK_HIGH_PLAIN: true,
     /** Whether the world is drawn at the game's whole size, whatever `Reactor3D.renderScale` says (the top level). */
-    full() { return this.GPU[this.g].full === true; },
+    full() { return this.GPU[this.g].full === true && !(this.WEAK_HIGH_PLAIN && Reactor3D.isWeakGpu && Reactor3D.isWeakGpu()); },
     /** The share of the game's size the world is drawn at: the whole of it at the top level, else `renderScale` times the level's. */
     viewScale() { return this.full() ? 1 : (Reactor3D.renderScale || 1) * this.scale(); },
     /** How many times `GeometryDetail.pixelError` a model's level may stray. */
@@ -663,8 +665,13 @@ Reactor3D.Quality = {
     },
     SHADOW_MODES: ["full", "lite", "off"],
     shadows() { return this.shadowMode() !== "off"; },
+    /** Weak-GPU minimum cadence for dynamic moving-light volume slices; 1 updates every frame. */
+    WEAK_VOLUME_EVERY: 2,
     /** Frames the moving lights' bake is kept while only they move (LightVolume.frameDynamic). */
-    volumeEvery() { return Math.max(this.GPU[this.g].volumeEvery || 1, this.CPU[this.c].volumeEvery || 1); },
+    volumeEvery() {
+        const base = Math.max(this.GPU[this.g].volumeEvery || 1, this.CPU[this.c].volumeEvery || 1);
+        return this.WEAK_VOLUME_EVERY > base && Reactor3D.isWeakGpu && Reactor3D.isWeakGpu() ? this.WEAK_VOLUME_EVERY : base;
+    },
     /** Whether shining surfaces draw their halo (Reactor3D.Halo). */
     halo() { return this.GPU[this.g].halo !== false; },
     /** Allow single-bounce real mirror walls (not water) on weak GPUs at Low when Mirrors.WEAK_SINGLE_BOUNCE is on. */
@@ -682,30 +689,72 @@ Reactor3D.Quality = {
     },
     /** Whether the lamps and spotlights draw their haze (HalfHaze). */
     haze() { return this.CPU[this.c].haze !== false; },
+    /** Weak-GPU minimum cadence for updating hidden 2D sprites whose 3D models draw them; 1 updates every frame. */
+    WEAK_SPRITE_EVERY: 6,
     /** Updates between two updates of a sprite its model draws (Sprite_Character.throttleModelSprites). */
-    spriteEvery() { return Math.max(1, this.CPU[this.c].sprites || 1); },
+    spriteEvery() {
+        const base = Math.max(1, this.CPU[this.c].sprites || 1);
+        return this.WEAK_SPRITE_EVERY > base && Reactor3D.isWeakGpu && Reactor3D.isWeakGpu() ? this.WEAK_SPRITE_EVERY : base;
+    },
+    /** Weak-GPU minimum cadence for gathering and sorting map lights; 1 updates every frame. */
+    WEAK_LIGHTS_EVERY: 1,
     /** Updates between two gatherings of the map's lights (Spriteset_Map.updateReactor3DLights). */
-    lightsEvery() { return Math.max(1, this.CPU[this.c].lights || 1); },
+    lightsEvery() {
+        const base = Math.max(1, this.CPU[this.c].lights || 1);
+        return this.WEAK_LIGHTS_EVERY > base && Reactor3D.isWeakGpu && Reactor3D.isWeakGpu() ? this.WEAK_LIGHTS_EVERY : base;
+    },
     /** The fewest updates between two poses of the party's followers (Reactor3D.animationDue; never the player). */
     partyStride() { return Math.max(1, this.CPU[this.c].party || 1); },
+    /** Weak-GPU minimum sub-pixel rigid piece cull threshold (pixels across; 0 keeps 0 on High/Medium). */
+    WEAK_MIN_CULL_PIXELS: 2,
     /** Pixels across under which a model's rigid piece is left out of the colour draw (Reactor3D.SmallCull); 0 draws all. */
-    cullPixels() { return Math.max(this.GPU[this.g].cull || 0, this.CPU[this.c].cull || 0); },
+    cullPixels() {
+        const c = Math.max(this.GPU[this.g].cull || 0, this.CPU[this.c].cull || 0);
+        if (c > 0) return c;
+        return this.WEAK_MIN_CULL_PIXELS > 0 && Reactor3D.isWeakGpu && Reactor3D.isWeakGpu() ? this.WEAK_MIN_CULL_PIXELS : 0;
+    },
+    /** Weak-GPU minimum cadence for re-syncing stationary props/events without rules or effects; 1 syncs every frame. */
+    WEAK_PROP_EVERY: 3,
     /** Frames between two syncs of a prop that stood still (MapScene.syncCharacterModels); never the party. */
-    propEvery() { return Math.max(1, this.CPU[this.c].props || 1); },
+    propEvery() {
+        const base = Math.max(1, this.CPU[this.c].props || 1);
+        return this.WEAK_PROP_EVERY > base && Reactor3D.isWeakGpu && Reactor3D.isWeakGpu() ? this.WEAK_PROP_EVERY : base;
+    },
     /** Whether looping videos that no event waits on hold still (reactor_media_surfaces.js budgetVideos): their decoding was the laptop's hitches. */
     stillVideos() { return !!this.CPU[this.c].stillVideo; },
+    /** Weak-GPU video upload rate cap (fps) when CPU quality level specifies 0 (uncapped); 0 disables. */
+    WEAK_VIDEO_FPS: 20,
     /** The most frames a second a playing video sends to the GPU (reactor_media_surfaces.js capVideoUploads); 0 every frame. */
-    videoFps() { return this.CPU[this.c].video || 0; },
+    videoFps() {
+        const cap = this.CPU[this.c].video || 0;
+        if (cap > 0) return cap;
+        return this.WEAK_VIDEO_FPS > 0 && Reactor3D.isWeakGpu && Reactor3D.isWeakGpu() ? this.WEAK_VIDEO_FPS : 0;
+    },
+    /** Weak-GPU minimum draw cadence for keeping chosen LOD levels on High/Medium; 1 chooses every draw. */
+    WEAK_DETAIL_EVERY: 2,
     /** Main draws a mesh's distance level is kept before every mesh is asked again (GeometryDetail.begin's `keep`). */
-    detailEvery() { return Math.max(1, this.CPU[this.c].levels || 1); },
+    detailEvery() {
+        const base = Math.max(1, this.CPU[this.c].levels || 1);
+        return this.WEAK_DETAIL_EVERY > base && Reactor3D.isWeakGpu && Reactor3D.isWeakGpu() ? this.WEAK_DETAIL_EVERY : base;
+    },
     /** Updates between two placings of the video surfaces (reactor_media_surfaces.js). */
     mediaEvery() { return Math.max(1, this.CPU[this.c].media || 1); },
+    /** Weak-GPU minimum beam landing cache cadence (stationary beams reuse hits; moving beams recompute immediately). */
+    WEAK_BEAM_EVERY: 2,
     /** Updates a beam's landing is kept (MapScene.syncVolumeLights). */
-    beamEvery() { return Math.max(1, this.CPU[this.c].beams || 1); },
+    beamEvery() {
+        const base = Math.max(1, this.CPU[this.c].beams || 1);
+        return this.WEAK_BEAM_EVERY > base && Reactor3D.isWeakGpu && Reactor3D.isWeakGpu() ? this.WEAK_BEAM_EVERY : base;
+    },
     /** Whether every body leaves out its small parts and its hair's soft pass (Reactor3D.FarParts), near or far. */
     trimParts() { return !!(this.CPU[this.c].trim || this.GPU[this.g].trim); },
+    /** Weak-GPU minimum animation sampling stride for non-party props/machines/NPCs (party stays at stride 1). */
+    WEAK_ANIM_STRIDE: 2,
     /** The fewest updates between two poses of a body that is not the party's (Reactor3D.animationDue). */
-    animationStride() { return Math.max(1, this.CPU[this.c].stride || 1); },
+    animationStride() {
+        const base = Math.max(1, this.CPU[this.c].stride || 1);
+        return this.WEAK_ANIM_STRIDE > base && Reactor3D.isWeakGpu && Reactor3D.isWeakGpu() ? this.WEAK_ANIM_STRIDE : base;
+    },
     depthFirst() { return this.CPU[this.c].depthFirst; },
     /** The share of the foliage's distances kept, and of its clumps. */
     foliageReach() { return this.CPU[this.c].reach; },
@@ -1807,9 +1856,9 @@ Reactor3D.GeometryDetail = {
     // of 15-34k, a body, an actor of 15k) sat under the old 30k (skinned) and 33k (rigid) triangles.
     SKINNED_MIN_INDICES: 30000,
     MIN_INDICES: 30000,
-    /** Lower index threshold on weak GPUs (3k tris) so mid-size characters/props get LODs and vertex-cache order too; 0 disables. */
+    /** Lower index threshold on weak GPUs for rigid props (3k tris); keep skinned characters at 30k (10k tris) so lean hero models like Fleagus never enter seam-crossing LODs. */
     WEAK_MIN_INDICES: 9000,
-    WEAK_SKINNED_MIN_INDICES: 9000,
+    WEAK_SKINNED_MIN_INDICES: 30000,
     minIndices(skinned) {
         if (Reactor3D.tier && Reactor3D.tier() === "weak") {
             const w = skinned ? this.WEAK_SKINNED_MIN_INDICES : this.WEAK_MIN_INDICES;
@@ -2340,6 +2389,9 @@ Reactor3D.GeometryDetail = {
      * holds its frames choose every draw).
      */
     _keptBy: null,
+    /** Gentle chord-error floor on weak integrated GPUs ONLY for ultra-dense opaque submeshes (>= 10k tris, e.g. 30k-tri Character Builder coats/machines), keeping lean characters and all hair/cutouts at exact 1 px. */
+    WEAK_DENSE_FLOOR: 1.4,
+    WEAK_DENSE_MIN_INDICES: 30000,
     /** Extra error allowance on skinned cutout hair at weak GPU low quality to avoid sub-pixel hair overdraw. */
     WEAK_HAIR_MULTIPLIER: 3,
     /** Walk only character-models groups (and neighbor character-models) instead of gathering the full static scene tree. */
@@ -2381,8 +2433,15 @@ Reactor3D.GeometryDetail = {
             const state = this.state(object.geometry);
             if (!state.levels.length || !this.shapesAtRest(object)) return;
             const pixels = this.pixelsPerUnit(object, camera, height);
-            const hairBoost = this.WEAK_HAIR_MULTIPLIER > 1 && object.isSkinnedMesh && object.material && object.material.alphaTest > 0
+            const mat = object.material;
+            const isCutoutOrBlend = !!(mat && (mat.alphaTest > 0 || mat.transparent));
+            let hairBoost = this.WEAK_HAIR_MULTIPLIER > 1 && object.isSkinnedMesh && mat && mat.alphaTest > 0
                 && Reactor3D.tier && Reactor3D.tier() === "weak" && Reactor3D.Quality.detail() >= 3 ? this.WEAK_HAIR_MULTIPLIER : 1;
+            if (this.WEAK_DENSE_FLOOR > 1 && !isCutoutOrBlend
+                && state.sourceIndex && state.sourceIndex.length >= this.WEAK_DENSE_MIN_INDICES
+                && Reactor3D.isWeakGpu && Reactor3D.isWeakGpu()) {
+                hairBoost = Math.max(hairBoost, (this.pixelError * this.WEAK_DENSE_FLOOR) / Math.max(1e-6, allowed));
+            }
             // A level made across texture seams (`loose`) stays under its own pixel whatever is boosted: drawn coarser,
             // its seams showed as brown patches (runtime 20261115.2).
             const aMax = allowed * hairBoost, lMax = looseAllowed;
@@ -3245,7 +3304,11 @@ Reactor3D.ShaderWarmup = {
             if (!Array.isArray(value)) for (const inner in value) take(value[inner]);
         }
         for (const texture of textures) {
-            if (!texture || !texture.isTexture || texture.isVideoTexture || texture.isRenderTargetTexture || texture.isDataTexture || texture.isData3DTexture) continue;
+            if (!texture || !texture.isTexture || texture.isRenderTargetTexture || texture.isDataTexture || texture.isData3DTexture) continue;
+            if (texture.isVideoTexture) {
+                if (texture.image && typeof texture.image.readyState === "number" && texture.image.readyState < 2) ready = false;
+                continue;
+            }
             // A picture still being made (a compressed copy in the transcoder, or an async material/GLB image) holds what wears it.
             if (texture.userData && texture.userData.rrPending) {
                 if (typeof texture.userData.rrPendingCheck === "function" && texture.userData.rrPendingCheck()) {
@@ -3448,6 +3511,10 @@ Reactor3D.ShaderWarmup = {
     // Programs started a frame at most: building each one's source is CPU
     // work too (a map's first frame spent 200 ms on it).
     COMPILES_PER_FRAME: 6,
+    /** Weak-GPU per-frame and concurrent in-flight compile caps so DX11/Vulkan/GL drivers never stall for seconds under 30+ parallel compiles. */
+    WEAK_COMPILES_PER_FRAME: 3,
+    WEAK_PASS_COMPILES_PER_FRAME: 4,
+    WEAK_MAX_IN_FLIGHT: 6,
     // A reflection pass's own programs begun a frame (passHide): the driver builds them on its threads, and a
     // map's few hundred materials come into the reflection over a few frames rather than a hundred.
     PASS_COMPILES_PER_FRAME: 24,
@@ -3496,6 +3563,8 @@ Reactor3D.ShaderWarmup = {
         // variant the draw will ask for. The timeout runs from the first ask.
         if (!state || state.version !== material.version || (returning && !state.returning)) {
             if (!material.__rrUrgent && (this._startedThisFrame >= this.COMPILES_PER_FRAME || this.readsOwed())) return false;
+            if (!material.__rrUrgent && Reactor3D.isWeakGpu && Reactor3D.isWeakGpu()
+                && (this._startedThisFrame >= this.WEAK_COMPILES_PER_FRAME || this._inFlight >= this.WEAK_MAX_IN_FLIGHT)) return false;
             if (!material.__rrUrgent && this._startedThisFrame >= this.SERIAL_COMPILES_PER_FRAME && this.serial(renderer)) return false;
             state = this.start(renderer, material, mesh, scene, camera, now, returning ? null : state);
             state.returning = returning;
@@ -3790,7 +3859,9 @@ Reactor3D.ShaderWarmup = {
                 if (!(material.__rrWarm === material.version && material.__rrWarmMap === material.map) && !this.picturesReady(renderer, material)) ready = false;
                 if (entry && entry.version === material.version && (entry.ready || now - entry.started > this.TIMEOUT_MS)) continue;
                 if (!entry || entry.version !== material.version) {
-                    if (started >= this.PASS_COMPILES_PER_FRAME || this.readsOwed()) { ready = false; continue; }
+                    const weak = !!(Reactor3D.isWeakGpu && Reactor3D.isWeakGpu());
+                    const passCap = weak ? this.WEAK_PASS_COMPILES_PER_FRAME : this.PASS_COMPILES_PER_FRAME;
+                    if (started >= passCap || this.readsOwed() || (weak && this._inFlight >= this.WEAK_MAX_IN_FLIGHT)) { ready = false; continue; }
                     started++;
                     entry = passes[kind] = { version: material.version, ready: false, started: now };
                     try { this.compileGuarded(renderer, object, camera, scene).then(() => { entry.ready = true; }, () => { entry.ready = true; }); }
@@ -4961,6 +5032,7 @@ Reactor3D.Viewport.prototype.runOwedWork = function(mapScene) {
  */
 Reactor3D.Viewport.prototype.renderPass = function(mapScene, which, slot) {
     if (!mapScene || !mapScene.setPass) return this.render(slot);
+    if (Reactor3D.EffekseerScene) Reactor3D.EffekseerScene.setPass("none");
     // World matrices once a frame, not once a pass. three recomposes every
     // object's matrix inside `render`, and a map with two or three passes
     // paid for the whole graph — every bone of every skinned model
@@ -5029,7 +5101,7 @@ Reactor3D.Viewport.prototype.renderPass = function(mapScene, which, slot) {
     // Anchored effects belong with the world's depth, not over the overlay.
     if (Reactor3D.EffekseerScene) Reactor3D.EffekseerScene.setPass(which);
     const empty = this.render(slot);
-    if (Reactor3D.EffekseerScene) Reactor3D.EffekseerScene.setPass("all");
+    if (Reactor3D.EffekseerScene) Reactor3D.EffekseerScene.setPass("none");
     mapScene.setPass("all");
     (this._slotDrawn || (this._slotDrawn = {}))[slot] = frame;
     return empty === true;

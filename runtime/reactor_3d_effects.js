@@ -699,15 +699,19 @@ Reactor3D.hasLiveEffectLights = function() {
  * This frame's lights from every placed model's live light effects, in
  * the compositor's shape, at their anchors, breathing like the map's own.
  */
+Reactor3D.STABILIZE_WEAK_PROP_LIGHTS = true;
+
 Reactor3D.modelEffectLights = function() {
     const instances = this.modelInstances();
     if (!instances) return [];
     const out = [];
     const frame = this.currentFrame();
+    const stabilizeProps = !!(this.STABILIZE_WEAK_PROP_LIGHTS && this.isWeakGpu && this.isWeakGpu());
     let seed = 1000;
     for (const [key, holder] of instances) {
         const lights = holder && holder.lights;
         if (!lights || !holder.object) continue;
+        const isProp = stabilizeProps && typeof key === "string" && key.charAt(0) === "e" && Number(key.slice(1)) >= this.PROP_EVENT_BASE;
         for (const name in lights) {
             const entry = lights[name];
             seed++;
@@ -717,6 +721,24 @@ Reactor3D.modelEffectLights = function() {
             if (entry.idOf !== key) { entry.idOf = key; entry.id = key + ":" + name; }
             const light = this.effectLight(holder.object, entry.effect, entry.id);
             if (!light) continue;
+            if (isProp && !holder.flat && entry.effect.trigger === "always" && holder.object.position) {
+                const pos = holder.object.position, rot = holder.object.rotation, sc = holder.object.scale;
+                const held = entry._weakHeld;
+                if (held && held.ox === pos.x && held.oy === pos.y && held.oz === pos.z
+                    && held.ry === (rot ? rot.y : 0) && held.sy === (sc ? sc.y : 1)) {
+                    light.x = held.x;
+                    light.y = held.y;
+                    light.height = held.height;
+                    light.yaw = held.yaw;
+                    light.pitch = held.pitch;
+                } else if (holder.settled || holder.placed) {
+                    entry._weakHeld = {
+                        ox: pos.x, oy: pos.y, oz: pos.z,
+                        ry: rot ? rot.y : 0, sy: sc ? sc.y : 1,
+                        x: light.x, y: light.y, height: light.height, yaw: light.yaw, pitch: light.pitch
+                    };
+                }
+            }
             if (holder.flat) {
                 const point = this.flatModelAnchor(holder, entry.effect, this._flatLightPoint || (this._flatLightPoint = {}));
                 if (!point) continue;
@@ -1056,31 +1078,51 @@ Reactor3D.GpuEffects = {
         const step = v => Math.max(64, Math.ceil(v / 64) * 64);
         const W = step(width), H = step(height);
         let target = holder[key];
+        if (!target && holder && holder.scene && Reactor3D.EffekseerScene && Reactor3D.EffekseerScene.reuseTargets) {
+            const pools = Reactor3D.EffekseerScene._targetPools.get(holder.scene);
+            const list = pools && (colour ? pools.colour : pools.effect);
+            while (list && list.length) {
+                const candidate = list.pop();
+                if (entry.targets.has(candidate) && candidate.samples === (colour ? 0 : entry.samples)) {
+                    target = holder[key] = candidate;
+                    target._rrNeedsClear = true;
+                    break;
+                }
+            }
+        }
         if (!target) {
             target = holder[key] = new THREE.WebGLRenderTarget(W, H, {
                 minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: !colour,
                 stencilBuffer: false, generateMipmaps: false, samples: colour ? 0 : entry.samples
             });
             if (colour) target.texture.colorSpace = THREE.SRGBColorSpace;
+            target._rrNeedsClear = true;
             entry.targets.add(target);
             target.addEventListener('dispose', () => entry.targets.delete(target));
         } else if (target.width < width || target.height < height || target.width > W * 2 || target.height > H * 2) {
             target.setSize(W, H);
+            target._rrNeedsClear = true;
             entry.targets.add(target);
         }
         if (target._rrUsed) { target._rrUsed[0] = width; target._rrUsed[1] = height; }
         else target._rrUsed = [width, height];
         return target;
     },
-    draw(entry, holder, width, height, box, projection, view, handle, premultiplied = false) {
+    draw(entry, holder, width, height, box, projection, view, handle, premultiplied = false, batch = false) {
         if (entry.disposed || entry.gl.isContextLost()) return null;
         const renderer = entry.renderer, gl = entry.gl, context = entry.context;
-        const previous = renderer.getRenderTarget(), target = this.target(entry, holder, width, height);
+        const previous = batch ? null : renderer.getRenderTarget(), target = this.target(entry, holder, width, height);
         try {
             renderer.resetState(); renderer.setRenderTarget(target);
             gl.disable(gl.STENCIL_TEST); gl.disable(gl.RASTERIZER_DISCARD);
             gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE); gl.disable(gl.SAMPLE_COVERAGE);
             gl.colorMask(true, true, true, true); gl.depthMask(true); gl.clearDepth(1);
+            if (target._rrNeedsClear) {
+                target._rrNeedsClear = false;
+                gl.disable(gl.SCISSOR_TEST);
+                gl.viewport(0, 0, target.width, target.height);
+                gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+            }
             gl.viewport(box.x, box.y, box.width, box.height);
             gl.enable(gl.SCISSOR_TEST); gl.scissor(0, 0, width, height);
             gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -1095,25 +1137,32 @@ Reactor3D.GpuEffects = {
             }
             return this.convert(entry, holder, target, premultiplied);
         } finally {
-            renderer.resetState(); renderer.setRenderTarget(previous);
-            entry.viewport?._resetPixi(); this.restoreDefault();
+            if (!batch) {
+                renderer.resetState(); renderer.setRenderTarget(previous);
+                entry.viewport?._resetPixi(); this.restoreDefault();
+            }
         }
     },
     convert(entry, holder, source, premultiplied) {
         const renderer = entry.renderer;
         const target = this.target(entry, holder, source.width, source.height, true);
+        if (target.width !== source.width || target.height !== source.height) {
+            target.setSize(source.width, source.height);
+            target._rrNeedsClear = true;
+            entry.targets.add(target);
+        }
         const used = source._rrUsed;
         const usedW = used ? used[0] : source.width, usedH = used ? used[1] : source.height;
         if (target._rrUsed) { target._rrUsed[0] = usedW; target._rrUsed[1] = usedH; }
         else target._rrUsed = [usedW, usedH];
         if (!entry.colourMaterial) {
             entry.colourMaterial = new THREE.ShaderMaterial({
-                uniforms: { map: { value: null }, premultiplied: { value: 0 } },
+                uniforms: { map: { value: null }, premultiplied: { value: 0 }, uvMax: { value: new THREE.Vector2(1, 1) } },
                 vertexShader: 'varying vec2 tc;void main(){tc=uv;gl_Position=vec4(position.xy,0.0,1.0);}',
                 // A linear native attachment keeps Effekseer's encoded bytes unchanged.
                 // Decode once at its own resolution, then let the sRGB attachment encode
                 // for storage. The quad can use the original hardware sRGB filtering.
-                fragmentShader: 'varying vec2 tc;uniform sampler2D map;uniform float premultiplied;void main(){vec4 c=texture2D(map,tc);' +
+                fragmentShader: 'varying vec2 tc;uniform sampler2D map;uniform float premultiplied;uniform vec2 uvMax;void main(){if(tc.x>uvMax.x||tc.y>uvMax.y){gl_FragColor=vec4(0.0);return;}vec4 c=texture2D(map,tc);' +
                     'if(premultiplied>0.5)c.rgb=c.a>0.0?clamp(floor(c.rgb/c.a*255.0+0.5)/255.0,0.0,1.0):vec3(0.0);' +
                     'c.rgb=mix(pow(c.rgb*0.9478672986+0.0521327014,vec3(2.4)),c.rgb*0.0773993808,lessThanEqual(c.rgb,vec3(0.04045)));gl_FragColor=c;}',
                 depthTest: false, depthWrite: false, blending: THREE.NoBlending
@@ -1125,17 +1174,19 @@ Reactor3D.GpuEffects = {
         }
         entry.colourMaterial.uniforms.map.value = source.texture;
         entry.colourMaterial.uniforms.premultiplied.value = premultiplied ? 1 : 0;
-        const partial = usedW < target.width || usedH < target.height;
-        if (partial) { target.scissor.set(0, 0, usedW, usedH); target.scissorTest = true; }
-        else target.scissorTest = false;
+        entry.colourMaterial.uniforms.uvMax.value.set(
+            (Math.max(1, usedW) - 0.5) / Math.max(1, target.width),
+            (Math.max(1, usedH) - 0.5) / Math.max(1, target.height)
+        );
         const block = Reactor3D.SceneUniformBlock;
         if (block) block._skip++;
         try {
-            renderer.resetState(); renderer.setRenderTarget(target);
+            renderer.resetState();
+            target.scissorTest = false;
+            renderer.setRenderTarget(target);
             renderer.render(entry.colourScene, entry.colourCamera);
         } finally {
             if (block) block._skip--;
-            if (partial) target.scissorTest = false;
         }
         return target;
     },
@@ -1143,7 +1194,8 @@ Reactor3D.GpuEffects = {
         const used = target._rrUsed, scale = quad.material.uniforms.uvScale;
         if (scale) scale.value.set(used ? used[0] / target.width : 1, used ? used[1] / target.height : 1);
         if (quad.texture === target.texture) return;
-        quad.texture.dispose(); quad.texture = target.texture;
+        if (quad.texture && !quad.texture.isRenderTargetTexture) quad.texture.dispose();
+        quad.texture = target.texture;
         quad.material.uniforms.map.value = target.texture;
         quad.material.uniforms.flip.value = 0;
     },
@@ -1186,15 +1238,28 @@ Reactor3D.GpuEffects = {
         timer = setTimeout(poll, 4); return true;
     },
     downsample(pixels, width, height, mw, mh) {
-        const source = this._source || (this._source = document.createElement('canvas'));
-        const mini = this._mini || (this._mini = document.createElement('canvas'));
-        source.width = width; source.height = height; mini.width = mw; mini.height = mh;
-        const flipped = new Uint8ClampedArray(pixels.length), row = width * 4;
-        for (let y = 0; y < height; y++) flipped.set(pixels.subarray(y * row, (y + 1) * row), (height - y - 1) * row);
-        source.getContext('2d').putImageData(new ImageData(flipped, width, height), 0, 0);
-        const context = mini.getContext('2d', { willReadFrequently: true });
-        context.drawImage(source, 0, 0, mw, mh);
-        return context.getImageData(0, 0, mw, mh).data;
+        const out = new Uint8ClampedArray(mw * mh * 4);
+        if (!(width > 0 && height > 0 && mw > 0 && mh > 0) || !pixels || pixels.length < width * height * 4) return out;
+        for (let dy = 0; dy < mh; dy++) {
+            const top0 = Math.floor(dy * height / mh);
+            const top1 = Math.max(top0 + 1, Math.min(height, Math.floor((dy + 1) * height / mh)));
+            const gy0 = Math.max(0, height - top1);
+            const gy1 = Math.min(height, height - top0);
+            for (let dx = 0; dx < mw; dx++) {
+                const sx0 = Math.floor(dx * width / mw);
+                const sx1 = Math.max(sx0 + 1, Math.min(width, Math.floor((dx + 1) * width / mw)));
+                let maxA = 0;
+                for (let gy = gy0; gy < gy1 && maxA < 255; gy++) {
+                    const rowBase = gy * width * 4 + 3;
+                    for (let sx = sx0; sx < sx1; sx++) {
+                        const a = pixels[rowBase + sx * 4];
+                        if (a > maxA) { maxA = a; if (maxA >= 255) break; }
+                    }
+                }
+                out[(dy * mw + dx) * 4 + 3] = maxA;
+            }
+        }
+        return out;
     },
     measure(play, entry, target, rect, width, height, anchor, pxPerUnit, limit, upY) {
         const M = Reactor3D.EffectMeasure, track = play.track;
@@ -1219,7 +1284,8 @@ Reactor3D.GpuEffects = {
             } catch (_) { M.fail(); }
             M.finish(id);
             const data = this.downsample(pixels, sourceWidth, sourceHeight, mw, mh);
-            if (Reactor3D.EffekseerScene.measurePixels(track, data, mw, mh, ...job.args)) play.lastLit = job.frame;
+            const lit = Reactor3D.EffekseerScene.measurePixels(track, data, mw, mh, ...job.args);
+            Reactor3D.EffekseerScene.noteLit(play, job.frame, lit, !!(job.args && job.args[0] && job.args[0].clipped));
         });
         if (!queued) M.finish(id);
     }
@@ -1268,7 +1334,7 @@ Reactor3D.EffectMeasure = {
         if (message.error) return this.fail();
         if (!job || job.play.done || job.play.track !== job.track) return;
         const lit = Reactor3D.EffekseerScene.measurePixels(job.track, message.pixels, job.mw, job.mh, ...job.args);
-        if (lit) job.play.lastLit = job.frame;
+        Reactor3D.EffekseerScene.noteLit(job.play, job.frame, lit, !!(job.args && job.args[0] && job.args[0].clipped));
     },
     fail() {
         this._failed = true;
@@ -1381,7 +1447,9 @@ Reactor3D.EffekseerScene = {
     followPassSize: true,
     EARLY_LOOK_SETTLED: false,
     reuseQuads: true,
+    reuseTargets: false,
     _quadPools: new WeakMap(),
+    _targetPools: new WeakMap(),
 
     /** The screen-sized quad that carries one effect's picture at its anchor's depth. */
     quadFor(scratch, scene) {
@@ -1533,15 +1601,60 @@ Reactor3D.EffekseerScene = {
         }
     },
 
+    /** Require consecutive unclipped dark looks after lastLit (and no pending end probe) before truncating loop length. */
+    noteLit(play, frame, lit, clipped) {
+        if (!play || !(frame > 0)) return;
+        play._hadMeasure = true;
+        if (lit) {
+            if (frame >= (play.lastLit || 0)) {
+                play.lastLit = frame;
+                play._darkCount = 0;
+                play._darkAfter = false;
+            }
+            const t = play.track;
+            if (t && t.visibleFrames > 0 && frame > t.visibleFrames) {
+                t.visibleFrames = (t.endIndex > 0 && frame >= t.endIndex - this.learnInterval()) ? null : frame;
+            }
+        } else if (!clipped && (play.lastLit || 0) > 0 && frame > play.lastLit) {
+            play._darkCount = (play._darkCount || 0) + 1;
+            if (play._darkCount >= 2) play._darkAfter = true;
+        }
+    },
+
     stop(play) {
         if (!play || play.done) return;
         play.done = true;
         if (play.sprite && play.sprite._reactorFxPlay === play) play.sprite._reactorFxPlay = null;
-        if (play._gpuEffectTarget) { play._gpuEffectTarget.dispose(); play._gpuEffectTarget = null; }
-        if (play._gpuColourTarget) { play._gpuColourTarget.dispose(); play._gpuColourTarget = null; }
+        if (play._gpuEffectTarget || play._gpuColourTarget) {
+            const canPool = this.reuseTargets && play.scene;
+            let pools = canPool && this._targetPools.get(play.scene);
+            if (play._gpuEffectTarget) {
+                const t = play._gpuEffectTarget;
+                play._gpuEffectTarget = null;
+                if (canPool && t.isWebGLRenderTarget && (!pools || pools.effect.length < 6)) {
+                    if (!pools) this._targetPools.set(play.scene, pools = { effect: [], colour: [] });
+                    t._rrNeedsClear = true;
+                    pools.effect.push(t);
+                } else {
+                    t.dispose();
+                }
+            }
+            if (play._gpuColourTarget) {
+                const t = play._gpuColourTarget;
+                play._gpuColourTarget = null;
+                if (canPool && t.isWebGLRenderTarget && (!pools || pools.colour.length < 6)) {
+                    if (!pools) this._targetPools.set(play.scene, pools = { effect: [], colour: [] });
+                    t._rrNeedsClear = true;
+                    pools.colour.push(t);
+                } else {
+                    t.dispose();
+                }
+            }
+        }
         // Where this play's picture ended: the next loop starts over there.
         // The longest seen, since a play the camera looked away from ends
         // early on screen and the picture's length does not change.
+        if (play._hadMeasure && (!play._darkAfter || (play.track && play.track._measurePending))) play.lastLit = 0;
         if (play.track && play.lastLit > 0) play.track.visibleFrames = Math.max(play.track.visibleFrames || 0, play.lastLit);
         // And the update its sprite ended on, for a loop whose picture was
         // never measured: the effect's own length, whatever was on screen.
@@ -1550,7 +1663,7 @@ Reactor3D.EffekseerScene = {
         const quad = play.quad;
         if (quad) {
             if (quad.mesh.parent) quad.mesh.parent.remove(quad.mesh);
-            quad.texture.dispose();
+            if (quad.texture && !quad.texture.isRenderTargetTexture) quad.texture.dispose();
             // Never retain a play's native image, GPU target or scratch canvas.
             // The pool is bounded per owning scene and drained by stopScene.
             let pool = play.scene && this._quadPools.get(play.scene);
@@ -1593,6 +1706,12 @@ Reactor3D.EffekseerScene = {
                 quad.mesh.geometry.dispose();
                 quad.material.dispose();
             }
+        }
+        const targets = this._targetPools.get(scene);
+        if (targets) {
+            this._targetPools.delete(scene);
+            for (const t of targets.effect) t.dispose();
+            for (const t of targets.colour) t.dispose();
         }
     },
 
@@ -1699,7 +1818,8 @@ Reactor3D.EffekseerScene = {
         if (x1 - x0 < 1 || y1 - y0 < 1) return null;
         const area = (x1 - x0) * (y1 - y0);
         const scale = budget > 0 && area > budget ? Math.sqrt(budget / area) : 1;
-        return { x: x0, y: y0, w: x1 - x0, h: y1 - y0, scale, reach, below, above };
+        const clipped = frame.x0 < 0 || frame.y0 < 0 || frame.x1 > width || frame.y1 > height;
+        return { x: x0, y: y0, w: x1 - x0, h: y1 - y0, scale, reach, below, above, clipped };
     },
 
     /** As `trackedRect` with no tracker: the whole frame box. */
@@ -1861,6 +1981,8 @@ Reactor3D.EffekseerScene = {
         const size = viewport.targetSize ? viewport.targetSize() : { width: screenW, height: screenH };
         camera.updateMatrixWorld();
         const clip = this._clip || (this._clip = new THREE.Vector4());
+        const prevTarget = renderer.getRenderTarget ? renderer.getRenderTarget() : null;
+        let usedGpuBatch = null;
         try {
             for (const play of this._live) {
                 if (play.done || !play.placed || play.viewport !== viewport || play.scene !== viewport._scene) continue;
@@ -1885,9 +2007,22 @@ Reactor3D.EffekseerScene = {
                 // work: the sync is what costs, not the pixels, so a 96 px
                 // look every frame measured worse than the full-size copy
                 // it replaced (41 ms a frame against 24).
+                const simFrame = play.sprite && play.sprite._frameIndex > 0 ? play.sprite._frameIndex : 0;
+                const prevFrames = play.frames;
+                const nextFrames = simFrame > 0
+                    ? Math.max(prevFrames, simFrame)
+                    : (play._lastSimFrame === 0 && prevFrames > 0 ? prevFrames + 1 : Math.max(1, prevFrames + 1));
+                let measureDue = false;
+                if (nextFrames > prevFrames) {
+                    const from = Math.max(prevFrames + 1, nextFrames - 5);
+                    for (let f = from; f <= nextFrames; f++) {
+                        if (this.shouldMeasure(f, play.track)) { measureDue = true; break; }
+                    }
+                }
                 const empty = play.track && play.track.misses >= this.EMPTY_AFTER;
-                if (empty && !this.shouldMeasure(play.frames + 1, play.track)) {
-                    play.frames++;
+                if (empty && !measureDue) {
+                    play.frames = nextFrames;
+                    play._lastSimFrame = simFrame;
                     play.ready = false;
                     play.quad.mesh.visible = false;
                     continue;
@@ -1901,15 +2036,31 @@ Reactor3D.EffekseerScene = {
                 // projection honest; the scissor limits the work to the box.
                 const entry = play.sprite._effectContext;
                 if (entry) {
-                    const target = Reactor3D.GpuEffects.draw(entry, play, drawW, drawH,
-                        { x: -drawX, y: -drawY, width: Math.round(screenW * s), height: Math.round(screenH * s) },
-                        camera.projectionMatrix.elements, camera.matrixWorldInverse.elements, handle);
+                    const camEl = camera.matrixWorldInverse.elements, projEl = camera.projectionMatrix.elements;
+                    const lp = play._lastPose || (play._lastPose = new Float64Array(15));
+                    const samePose = simFrame > 0 && simFrame === play._lastSimFrame && !measureDue && play._gpuColourTarget
+                        && lp[0] === simFrame && lp[1] === drawX && lp[2] === drawY && lp[3] === drawW && lp[4] === drawH
+                        && Math.abs(lp[5] - play.world.x) < 1e-3 && Math.abs(lp[6] - play.world.y) < 1e-3 && Math.abs(lp[7] - play.world.z) < 1e-3
+                        && Math.abs(lp[8] - camEl[12]) < 1e-3 && Math.abs(lp[9] - camEl[13]) < 1e-3 && Math.abs(lp[10] - camEl[14]) < 1e-3
+                        && Math.abs(lp[11] - camEl[0]) < 1e-4 && Math.abs(lp[12] - camEl[5]) < 1e-4
+                        && Math.abs(lp[13] - projEl[0]) < 1e-4 && Math.abs(lp[14] - projEl[5]) < 1e-4;
+                    let target = samePose ? play._gpuColourTarget : null;
+                    if (!target) {
+                        target = Reactor3D.GpuEffects.draw(entry, play, drawW, drawH,
+                            { x: -drawX, y: -drawY, width: Math.round(screenW * s), height: Math.round(screenH * s) },
+                            projEl, camEl, handle, false, false);
+                        lp[0] = simFrame; lp[1] = drawX; lp[2] = drawY; lp[3] = drawW; lp[4] = drawH;
+                        lp[5] = play.world.x; lp[6] = play.world.y; lp[7] = play.world.z;
+                        lp[8] = camEl[12]; lp[9] = camEl[13]; lp[10] = camEl[14];
+                        lp[11] = camEl[0]; lp[12] = camEl[5]; lp[13] = projEl[0]; lp[14] = projEl[5];
+                    }
                     if (!target) { play.ready = false; play.quad.mesh.visible = false; continue; }
                     Reactor3D.GpuEffects.bindQuad(play.quad, target);
-                    play.frames++;
-                    if (this.shouldMeasure(play.frames, play.track)) {
+                    play.frames = nextFrames;
+                    play._lastSimFrame = simFrame;
+                    if (measureDue) {
                         const anchor = { x: (clip.x / clip.w + 1) * 0.5 * screenW, y: (clip.y / clip.w + 1) * 0.5 * screenH };
-                        const pxPerUnit = camera.projectionMatrix.elements[5] * screenH * 0.5 / (camera.isPerspectiveCamera ? clip.w : 1);
+                        const pxPerUnit = projEl[5] * screenH * 0.5 / (camera.isPerspectiveCamera ? clip.w : 1);
                         Reactor3D.GpuEffects.measure(play, entry, target, rect, screenW, screenH, anchor, pxPerUnit, play.radius || 1, camera.matrixWorld.elements[5]);
                     }
                 } else {
@@ -1943,12 +2094,16 @@ Reactor3D.EffekseerScene = {
                     const ctx = scratch.getContext("2d");
                     ctx.clearRect(0, 0, drawW, drawH);
                     ctx.drawImage(overlay, drawX, overlay.height - drawY - drawH, drawW, drawH, 0, 0, drawW, drawH);
-                    play.frames++;
-                    if (this.shouldMeasure(play.frames, play.track)) {
+                    play.frames = nextFrames;
+                    play._lastSimFrame = simFrame;
+                    if (measureDue) {
                         const anchor = { x: (clip.x / clip.w + 1) * 0.5 * screenW, y: (clip.y / clip.w + 1) * 0.5 * screenH };
                         const pxPerUnit = camera.projectionMatrix.elements[5] * screenH * 0.5 / (camera.isPerspectiveCamera ? clip.w : 1);
                         const queued = Reactor3D.EffectMeasure.request(play, scratch, rect, screenW, screenH, anchor, pxPerUnit, play.radius || 1, camera.matrixWorld.elements[5]);
-                        if (!queued && this.measure(play.track, scratch, rect, screenW, screenH, anchor, pxPerUnit, play.radius || 1, camera.matrixWorld.elements[5])) play.lastLit = play.frames;
+                        if (!queued) {
+                            const lit = this.measure(play.track, scratch, rect, screenW, screenH, anchor, pxPerUnit, play.radius || 1, camera.matrixWorld.elements[5]);
+                            this.noteLit(play, play.frames, lit, !!rect.clipped);
+                        }
                     }
                     play.quad.texture.needsUpdate = true;
                     renderer.initTexture(play.quad.texture);
@@ -1971,11 +2126,19 @@ Reactor3D.EffekseerScene = {
                 // scale was 1 and plain once a weak GPU drew these smaller.
                 uniforms.rectMin.value.set((drawX / s) / screenW, (drawY / s) / screenH);
                 uniforms.rectSize.value.set((drawW / s) / screenW, (drawH / s) / screenH);
-                play.ready = true;
-                play.quad.mesh.visible = this._pass === "all" || this._pass === "world" || this._pass === "below";
+                const stillEmpty = !!(play.track && play.track.misses >= this.EMPTY_AFTER);
+                play.ready = !stillEmpty;
+                play.quad.mesh.visible = !stillEmpty && (this._pass === "all" || this._pass === "world" || this._pass === "below");
             }
         } catch (error) {
             console.error("Reactor3D: Effekseer scene draw failed:", error);
+        } finally {
+            if (usedGpuBatch) {
+                renderer.resetState();
+                if (renderer.setRenderTarget) renderer.setRenderTarget(prevTarget);
+                usedGpuBatch.viewport?._resetPixi();
+                Reactor3D.GpuEffects.restoreDefault();
+            }
         }
     }
 };
@@ -2139,7 +2302,20 @@ Reactor3D.updateTriggeredEffects = function(holder, character, state) {
             || (effect.trigger === "climbing" && state.climbing)
             || (effect.trigger === "idle" && Reactor3D.isIdleState(state));
         if (isVideo) {
-            let playing = !!(holder.videos && holder.videos[effect.name]);
+            let videoId = holder.videos && holder.videos[effect.name];
+            // A scene kept across a seamless crossing (custom opening, border, level) still carries its old
+            // `holder.videos` ids after `Game_Map.setup` cleared the map's media surface store: verify the surface
+            // still exists so returning to the map respawns its model videos cleanly.
+            if (videoId) {
+                const surfaces = typeof RPGReactorMediaSurfaces !== "undefined" ? RPGReactorMediaSurfaces : null;
+                const mgr = surfaces && surfaces.manager;
+                if (mgr && typeof mgr.descriptor === "function" && !mgr.descriptor(videoId)) {
+                    delete holder.videos[effect.name];
+                    if (holder.videosAsked) delete holder.videosAsked[effect.name];
+                    videoId = 0;
+                }
+            }
+            let playing = !!videoId;
             // (Only to stop it: one that should be playing is shown again as before, with the effect as it is now.)
             if (!playing && !active && !(holder.videosAsked && holder.videosAsked[effect.name])) playing = this.adoptVideoEffect(effect, character, holder);
             if (active && !playing) this.spawnVideoEffect(effect, character, holder);

@@ -785,7 +785,7 @@ Tilemap.prototype._prepareV8Frame = function() {
     this._v8PreparedFrame = Graphics.frameCount;
     const layersHidden = Tilemap.SKIP_HIDDEN_V8_SYNC && this._lowerLayer && this._lowerLayer.visible === false
         && this._upperLayer && this._upperLayer.visible === false && !this._rrChunks;
-    if (layersHidden && this._rrHiddenSynced && !this._needsRepaint && this._rrHiddenChildCount === this.children.length) {
+    if (layersHidden && this._rrHiddenSynced && this._rrHiddenChildCount === this.children.length) {
         return;
     }
     // The try/catch matches the onRender bridge's semantics: plugin
