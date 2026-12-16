@@ -2196,6 +2196,7 @@ class Character3DBuilder {
     async _start() {
         const root = this.root, epoch = this._thumbEpoch;
         this._status(this._t('Loading…'));
+        if (!this._previewPaused) this._livePool?.();
         const ready = (window.THREE) || (this.projectController?.mapEditor3D?.ensureLibraries && await this.projectController.mapEditor3D.ensureLibraries());
         if (this.root !== root || this._thumbEpoch !== epoch) return;
         if (!ready || !window.THREE) { this._status(this._t('The 3D libraries could not be loaded.'), 'error'); return; }
@@ -2497,7 +2498,7 @@ class Character3DBuilder {
             // 22 ms through half a second) draws every other frame, the animation's time kept whole, until the
             // pose changes.
             const gaps = [];
-            view.halfRate = false;
+            view.halfRate = !!this._weak;
             const tick = () => {
                 view.loop = 0;
                 if (this._previewPaused || this._view !== view) return;
@@ -3115,11 +3116,12 @@ class Character3DBuilder {
     _previewSnapshot() {
         const view = this._view, tween = this._previewTween;
         if (!view || !this._result) return null;
+        const partRefs = !view._geoMutated ? view._partRefs : null;
         const snapshot = { view, bones: (view.bones || []).map((bone, i) => ({ name: bone.name,
             rest: bone.userData.rest.p.clone().add(tween?.rig[i]?.offset || new THREE.Vector3()),
             inverse: view.skeleton.boneInverses[i].clone() })),
             camera: view.target && { target: view.target.clone(), distance: view.distance },
-            parts: view.meshes.map((mesh, i) => ({ part: this._result.parts[i], name: this._result.parts[i]?.name,
+            parts: view.meshes.map((mesh, i) => ({ part: this._result.parts[i], partRef: partRefs ? partRefs[i] : null, name: this._result.parts[i]?.name,
             positions: Float32Array.from(mesh.geometry.getAttribute('position').array),
             normals: Float32Array.from(mesh.geometry.getAttribute('normal').array),
             attributes: Object.fromEntries(['uv', 'uv1', 'skinWeight', 'skinIndex'].flatMap(name => {
@@ -3162,8 +3164,14 @@ class Character3DBuilder {
         const equal = (a, b) => a === b || (!!a && !!b && a.length === b.length && a.every((v, i) => v === b[i]));
         const parts = [];
         view.meshes.forEach((mesh, i) => {
-            const before = previous.parts[i], current = this._result.parts[i], g = mesh.geometry, position = g.getAttribute('position'), normal = g.getAttribute('normal');
-            if (!before || before.name !== this._result.parts[i]?.name || before.positions.length !== position.array.length || before.normals.length !== normal.array.length || before.index.length !== g.index.array.length || before.index.some((v, k) => v !== g.index.array[k])) return;
+            const before = previous.parts[i], current = this._result.parts[i];
+            if (!before || !current || before.name !== current.name) return;
+            const pr = before.partRef;
+            if (pr && pr.positions === current.positions && pr.normals === current.normals
+                && pr.uvs === current.uvs && pr.uvs1 === current.uvs1 && pr.weights === current.weights
+                && pr.joints === current.joints && pr.index === current.index) return;
+            const g = mesh.geometry, position = g.getAttribute('position'), normal = g.getAttribute('normal');
+            if (before.positions.length !== position.array.length || before.normals.length !== normal.array.length || before.index.length !== g.index.array.length || before.index.some((v, k) => v !== g.index.array[k])) return;
             // Equal counts alone do not identify corresponding skin vertices
             // or procedurally resampled strands.
             if (!equal(before.part?.source, current.source) || !equal(before.part?.seamMap, current.seamMap)) return;
@@ -3254,6 +3262,26 @@ class Character3DBuilder {
                 m.material.color.set(0xffffff); m.material.userData.tinted = false;
             }
         }
+        this._pruneTextures(result);
+    }
+
+    _pruneTextures(result) {
+        const view = this._view;
+        if (!view || !view.textures || view.textures.size <= 8) return;
+        const active = result && result.textures ? result.textures : null;
+        const used = new Set();
+        for (const mesh of view.meshes) {
+            const mat = mesh && mesh.material;
+            if (!mat) continue;
+            for (const key of ['map', 'normalMap', 'emissiveMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'sheenColorMap', 'iridescenceThicknessMap']) {
+                if (mat[key]) used.add(mat[key]);
+            }
+        }
+        for (const [name, entry] of [...view.textures.entries()]) {
+            if ((active && active[name]) || used.has(entry.texture)) continue;
+            entry.texture.dispose();
+            view.textures.delete(name);
+        }
     }
 
     /** Whether the pictures a build shows are the ones the meshes already carry. */
@@ -3314,6 +3342,13 @@ class Character3DBuilder {
         const view = this._view;
         const kept = view.textures.get(name);
         if (kept && kept.data === tex.data) return kept.texture;
+        const wantWrap = tex.repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+        if (kept && kept.texture.image.width === tex.width && kept.texture.image.height === tex.height && kept.texture.wrapS === wantWrap) {
+            kept.texture.image.data = tex.data;
+            kept.texture.needsUpdate = true;
+            kept.data = tex.data;
+            return kept.texture;
+        }
         if (kept) kept.texture.dispose();
         const t = new THREE.DataTexture(tex.data, tex.width, tex.height, THREE.RGBAFormat);
         t.colorSpace = THREE.SRGBColorSpace;
@@ -3446,6 +3481,13 @@ class Character3DBuilder {
         return { min: { x: minX, y: minY, z: minZ }, max: { x: maxX, y: maxY, z: maxZ } };
     }
 
+    static _snapshotPartRefs(parts) {
+        return parts.map(p => ({
+            positions: p.positions, normals: p.normals, uvs: p.uvs, uvs1: p.uvs1,
+            colors: p.colors, joints: p.joints, weights: p.weights, tangents: p.tangents, index: p.index
+        }));
+    }
+
     /**
      * A slider moved and nothing was added or taken away: the same meshes take
      * the new positions and normals, the skeleton its new joints. No buffers,
@@ -3454,6 +3496,7 @@ class Character3DBuilder {
     _update(result) {
         const view = this._view;
         const priorExtent = view.extent || view.height;
+        const prevRefs = !view._geoMutated && view._partRefs && view._partRefs.length === result.parts.length ? view._partRefs : null;
         view.group.position.y = 0;
         result.bones.forEach((b, i) => {
             const parent = b.parent >= 0 ? result.bones[b.parent].head : [0, 0, 0];
@@ -3464,32 +3507,47 @@ class Character3DBuilder {
         });
         view.group.updateMatrixWorld(true);
         view.skeleton.calculateInverses();
+        const arrayDiffers = (a, b) => {
+            if (a === b) return false;
+            for (let i = 0, len = a.length; i < len; i++) if (a[i] !== b[i]) return true;
+            return false;
+        };
         result.parts.forEach((part, k) => {
-            const mesh = view.meshes[k], g = mesh.geometry;
+            const mesh = view.meshes[k], g = mesh.geometry, prev = prevRefs ? prevRefs[k] : null;
             if (part.emissive) {
                 mesh.material.emissive.set(part.emissive);
                 mesh.material.emissiveIntensity = Number.isFinite(part.emissiveIntensity) ? Math.max(0,part.emissiveIntensity) : 1;
             }
-            g.getAttribute('position').array.set(part.positions); g.getAttribute('position').needsUpdate = true;
-            g.getAttribute('normal').array.set(part.normals); g.getAttribute('normal').needsUpdate = true;
+            if (!prev || prev.positions !== part.positions) {
+                g.getAttribute('position').array.set(part.positions); g.getAttribute('position').needsUpdate = true;
+            }
+            if (!prev || prev.normals !== part.normals) {
+                g.getAttribute('normal').array.set(part.normals); g.getAttribute('normal').needsUpdate = true;
+            }
             // A new build may have the same counts with a different coat atlas, triangle order or
             // skinning. Keeping the old buffers scrambled pictures and left reused parts on old bones.
-            for (const [name, data] of [['uv', part.uvs], ['uv1', part.uvs1], ['skinIndex', part.joints], ['skinWeight', part.weights]]) {
+            for (const [name, field, data] of [['uv', 'uvs', part.uvs], ['uv1', 'uvs1', part.uvs1], ['skinIndex', 'joints', part.joints], ['skinWeight', 'weights', part.weights]]) {
                 const attribute = g.getAttribute(name);
-                if (!attribute || !data) continue;
-                if (attribute.array.some((q, i) => q !== data[i])) { attribute.array.set(data); attribute.needsUpdate = true; }
+                if (!attribute || !data || (prev && prev[field] === data)) continue;
+                if (arrayDiffers(attribute.array, data)) { attribute.array.set(data); attribute.needsUpdate = true; }
             }
-            if (g.index.array.some((q, i) => q !== part.index[i])) { g.index.array.set(part.index); g.index.needsUpdate = true; }
+            if (!prev || prev.index !== part.index) {
+                if (arrayDiffers(g.index.array, part.index)) { g.index.array.set(part.index); g.index.needsUpdate = true; }
+            }
             const c = g.getAttribute('color');
             // Shading worked out for the last shape stays until this one's comes: it hardly differs.
-            if (c && part.colors && part.colors.length === c.array.length && (!part.texture || part.keepColors)) { c.array.set(part.colors); c.needsUpdate = true; }
+            if (c && part.colors && part.colors.length === c.array.length && (!part.texture || part.keepColors)) {
+                if (!prev || prev.colors !== part.colors) { c.array.set(part.colors); c.needsUpdate = true; }
+            }
             // A reused topology can change from a small fish to a whale. Both
             // BufferGeometry and SkinnedMesh cache bounds independently.
             g.boundingBox = null;
+            g.boundingSphere = null;
             if ('boundingBox' in mesh) mesh.boundingBox = null;
             if ('boundingSphere' in mesh) mesh.boundingSphere = null;
-            g.computeBoundingSphere();
         });
+        view._partRefs = Character3DBuilder._snapshotPartRefs(result.parts);
+        view._geoMutated = false;
         view.boneDefs = result.bones;
         view.idleClip = result.clips?.[0] || null;
         view.bodySkin = result.parts.find(p => p.name === 'Body') || null;
@@ -3538,7 +3596,7 @@ class Character3DBuilder {
         if (!view._geoMutated && view._partRefs && view._partRefs.length === view.meshes.length) {
             for (let i = 0; i < view.meshes.length; i++) {
                 const oldP = view._partRefs[i], oldG = view.meshes[i]?.geometry;
-                if (oldP && oldG && !oldG.userData?.aoAdded && oldP.positions) {
+                if (oldP && oldG && oldP.positions) {
                     reusable.set(oldP.positions, { p: oldP, g: oldG });
                 }
             }
@@ -3549,6 +3607,15 @@ class Character3DBuilder {
             if (prev && prev.p.index === part.index && prev.p.normals === part.normals && prev.p.uvs === part.uvs
                 && prev.p.uvs1 === part.uvs1 && prev.p.colors === part.colors && prev.p.joints === part.joints
                 && prev.p.weights === part.weights && prev.p.tangents === part.tangents) {
+                if (prev.g.userData?.aoAdded) {
+                    if (!part.colors) prev.g.deleteAttribute('color');
+                    else {
+                        const ca = prev.g.getAttribute('color');
+                        if (ca && ca.array.length === part.colors.length) { ca.array.set(part.colors); ca.needsUpdate = true; }
+                        else prev.g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(part.colors), 3));
+                    }
+                    prev.g.userData.aoAdded = false;
+                }
                 matchedGeos[i] = prev.g;
                 keptGeos.add(prev.g);
                 reusable.delete(part.positions);
@@ -3556,7 +3623,7 @@ class Character3DBuilder {
         }
         this._clearModel(keptGeos);
         view._geoMutated = false;
-        view._partRefs = result.parts;
+        view._partRefs = Character3DBuilder._snapshotPartRefs(result.parts);
         view.structure = structure;
         const bones = result.bones.map(b => { const bone = new THREE.Bone(); bone.name = b.name; return bone; });
         result.bones.forEach((b, i) => {
@@ -3597,6 +3664,7 @@ class Character3DBuilder {
             view.group.add(mesh);
             view.meshes.push(mesh);
         }
+        this._pruneTextures(result);
         view.bones = bones;
         view.skeleton = skeleton;
         // The poses' clips are made when first chosen (_poseAction); the one playing carries on from its time.
@@ -3667,7 +3735,7 @@ class Character3DBuilder {
                     result.parts[k] = part;
                     const mesh = view.meshes[k];
                     if (!mesh || !part.colors) return;
-                    mesh.geometry.setAttribute('color', new THREE.BufferAttribute(Float32Array.from(part.colors), 3));
+                    mesh.geometry.setAttribute('color', new THREE.BufferAttribute(part.colors, 3));
                     if (mesh.geometry.userData) mesh.geometry.userData.aoAdded = true;
                     if (!mesh.material.vertexColors) { mesh.material.vertexColors = true; mesh.material.needsUpdate = true; }
                 });
@@ -3678,9 +3746,17 @@ class Character3DBuilder {
             const worker = this._shadingWorker();
             if (!worker) { apply(RRCharacterShading.ambientOcclusion(result.parts)); return; }
             const id = (this._shadeJob = (this._shadeJob || 0) + 1);
-            const parts = result.parts.map(p => (p.noShade ? { positions: new Float32Array(0), normals: new Float32Array(0), index: new Uint32Array(0) } : { positions: Float32Array.from(p.positions), normals: Float32Array.from(p.normals), index: Uint32Array.from(p.index), doubleSided: !!p.doubleSided }));
+            const transfer = [];
+            const parts = result.parts.map(p => {
+                if (p.noShade) return { positions: new Float32Array(0), normals: new Float32Array(0), index: new Uint32Array(0) };
+                const positions = Float32Array.from(p.positions), normals = Float32Array.from(p.normals), index = Uint32Array.from(p.index);
+                if (positions.byteLength) transfer.push(positions.buffer);
+                if (normals.byteLength) transfer.push(normals.buffer);
+                if (index.byteLength) transfer.push(index.buffer);
+                return { positions, normals, index, doubleSided: !!p.doubleSided };
+            });
             worker.onmessage = e => { if (e.data.id === id) apply(e.data.ao); };
-            worker.postMessage({ id, parts });
+            worker.postMessage({ id, parts }, transfer);
         }, this._weak ? 900 : 300);
     }
 
@@ -3785,7 +3861,7 @@ class Character3DBuilder {
             const units = window.RRCharacterExpressions?.units(this.pack);
             // The skin's photo detail (RRCharacterSkin.loadDetailMaps): read here, the worker has no files.
             const detail = window.RRCharacterSkin?.loadDetailMaps?.() || null;
-            worker.postMessage({ init: true, json: JSON.parse(fs.readFileSync(path.join(data, 'human.json'), 'utf8')), bin: buffer, units, detail });
+            worker.postMessage({ init: true, json: JSON.parse(fs.readFileSync(path.join(data, 'human.json'), 'utf8')), bin: buffer, units, detail }, [buffer]);
             this._skinWorkerRef = worker;
         } catch (error) {
             console.warn('[Character3DBuilder] skin painter', error);
@@ -3802,7 +3878,7 @@ class Character3DBuilder {
             const fs = require('fs'), path = require('path');
             const file = [path.join(RRHumanBody.dataFolder(), '..', 'CharacterShading.js')].find(f => fs.existsSync(f));
             const source = fs.readFileSync(file, 'utf8') + `
-                self.onmessage = e => { const ao = self.RRCharacterShading.ambientOcclusion(e.data.parts); self.postMessage({ id: e.data.id, ao }); };`;
+                self.onmessage = e => { const ao = self.RRCharacterShading.ambientOcclusion(e.data.parts); const xfer = []; for (const k in ao) if (ao[k] && ao[k].byteLength) xfer.push(ao[k].buffer); self.postMessage({ id: e.data.id, ao }, xfer); };`;
             this._worker = (() => { const url = URL.createObjectURL(new Blob([source.replace("typeof window !== 'undefined' ? window : globalThis", 'self')], { type: 'text/javascript' })); const made = new Worker(url); URL.revokeObjectURL(url); return made; })();
         } catch (error) {
             console.warn('[Character3DBuilder] shading worker', error);
@@ -4475,7 +4551,12 @@ class Character3DBuilder {
             // A full-quality build in its own cache, independent of later preview edits.
             // The full-size skin painted off the page first, then the file built with it.
             let wanted = null;
-            RRCharacterModel.build(this.pack, recipe, cache, { quality: 'save', eyeSource, bodyArtPictures, paintSkin: (key, args) => { wanted = { key, args }; return null; } });
+            const probeStop = { __rrSkinProbe: true };
+            try {
+                RRCharacterModel.build(this.pack, recipe, cache, { quality: 'save', eyeSource, bodyArtPictures, paintSkin: (key, args) => { wanted = { key, args }; throw probeStop; } });
+            } catch (err) {
+                if (err !== probeStop) throw err;
+            }
             const skin = wanted ? await this._paintSkinNow(wanted.args) : null;
             if (!current()) return false;
             const result = RRCharacterModel.build(this.pack, recipe, cache, { quality: 'save', eyeSource, bodyArtPictures, paintSkin: skin ? () => skin : undefined });

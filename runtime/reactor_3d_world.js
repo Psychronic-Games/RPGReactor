@@ -119,6 +119,15 @@ Reactor3D.characterGround = function(mapData, character) {
     let y = (Number.isFinite(character._realY) ? character._realY : character.y || 0) + 0.5;
     // The point of a diagonal step that floors into neither of its two cells is read in one of them.
     if (physics && physics.groundPoint) { const point = physics.groundPoint(character); if (Number.isFinite(point[0]) && Number.isFinite(point[1])) { x = point[0]; y = point[1]; } }
+    const piecesRef = mapData && mapData.reactor3d ? mapData.reactor3d.pieces : null;
+    const terrainRef = mapData && mapData.reactor3d ? mapData.reactor3d.terrain : null;
+    const elevRef = mapData && mapData.reactor3d ? mapData.reactor3d.elevation : null;
+    const cache = character._rrGroundCache;
+    if (cache && cache.map === mapData && cache.pieces === piecesRef && cache.terrain === terrainRef && cache.elev === elevRef
+        && cache.x === x && cache.y === y && cache.near === near) {
+        character._reactorGround = cache.ground;
+        return cache.ground;
+    }
     let ground = this.groundHeightAt(mapData, x, y, near);
     // A diagonal step passes over the corner cell between its two cells; beside
     // a doorway that corner is a wall, whose stack reads as its top, and the
@@ -130,6 +139,8 @@ Reactor3D.characterGround = function(mapData, character) {
         ground = this.groundHeightAt(mapData, character.x + 0.5, character.y + 0.5, near);
     }
     character._reactorGround = ground;
+    if (cache) { cache.map = mapData; cache.pieces = piecesRef; cache.terrain = terrainRef; cache.elev = elevRef; cache.x = x; cache.y = y; cache.near = near; cache.ground = ground; }
+    else { try { Object.defineProperty(character, "_rrGroundCache", { value: { map: mapData, pieces: piecesRef, terrain: terrainRef, elev: elevRef, x, y, near, ground }, enumerable: false, configurable: true, writable: true }); } catch (e) {} }
     return ground;
 };
 
@@ -641,6 +652,7 @@ Reactor3D.pieceIndex = function(mapData) {
     const cells = new Map();
     const list = [];
     const rocks = [];
+    const footprints = new Map();
     for (const entry of raw) {
         const piece = this.normalizePiece(entry, mapData);
         if (!piece) continue;
@@ -649,7 +661,9 @@ Reactor3D.pieceIndex = function(mapData) {
         if (piece.kind === "rock") { rocks.push(piece); continue; }
         // A shape stands on every cell of its footprint: the cell rule sees a
         // stand-in there of the shape's height, so nothing walks into a tower.
-        for (const [fx, fy] of this.pieceFootprint(piece)) {
+        const fp = this.pieceFootprint(piece);
+        if (piece.group && this.isShapeKind(piece.kind)) footprints.set(piece, fp);
+        for (const [fx, fy] of fp) {
             const key = fy * 65536 + fx;
             let stack = cells.get(key);
             if (!stack) cells.set(key, stack = []);
@@ -673,8 +687,13 @@ Reactor3D.pieceIndex = function(mapData) {
         if (!piece.group) continue;
         const box = groups.get(piece.group) || { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
         // A shape reaches past its own cell (a roof's eaves hang a tile beyond the walls): its whole footprint counts.
-        for (const [fx, fy] of this.isShapeKind(piece.kind) ? this.pieceFootprint(piece) : [[piece.x, piece.y]]) {
-            box.x0 = Math.min(box.x0, fx); box.y0 = Math.min(box.y0, fy); box.x1 = Math.max(box.x1, fx); box.y1 = Math.max(box.y1, fy);
+        const fp = this.isShapeKind(piece.kind) ? (footprints.get(piece) || this.pieceFootprint(piece)) : null;
+        if (fp) {
+            for (const [fx, fy] of fp) {
+                box.x0 = Math.min(box.x0, fx); box.y0 = Math.min(box.y0, fy); box.x1 = Math.max(box.x1, fx); box.y1 = Math.max(box.y1, fy);
+            }
+        } else {
+            box.x0 = Math.min(box.x0, piece.x); box.y0 = Math.min(box.y0, piece.y); box.x1 = Math.max(box.x1, piece.x); box.y1 = Math.max(box.y1, piece.y);
         }
         groups.set(piece.group, box);
     }
@@ -907,32 +926,34 @@ Reactor3D.pieceSurfaceAt = function(mapData, wx, wz, near, base) {
     // A shape is drawn from one base, its own cell's ground: over rising ground its top is
     // read from there, not from each cell it covers (a ramp laid on a hill was a wall).
     const cellBase = Number.isFinite(base) ? base : null;
-    const shapeTop = piece => {
-        const top = this.pieceTop(piece, u, v);
-        if (cellBase === null || !this.isShapeKind(piece.kind)) return top;
-        const anchor = Array.isArray(piece.anchor) ? piece.anchor : [piece.x, piece.y];
-        return top + this.pieceBaseAt(mapData, anchor[0], anchor[1]) - cellBase;
-    };
-    // A shape's foot over this cell: its `z` is above its anchor cell's ground, so a deck laid from
-    // one bank stands lower over a higher bank (a rock's columns already carry their own cell's foot).
-    const shapeFoot = piece => {
-        if (cellBase === null || !this.isShapeKind(piece.kind) || Number.isFinite(piece.rockTop)) return piece.z;
-        const anchor = Array.isArray(piece.anchor) ? piece.anchor : [piece.x, piece.y];
-        return piece.z + this.pieceBaseAt(mapData, anchor[0], anchor[1]) - cellBase;
-    };
-    for (const piece of stack) {
+    for (let i = 0, len = stack.length; i < len; i++) {
+        const piece = stack[i];
         // A ladder is climbed, never stood on.
         if (piece.kind === "ladder") continue;
-        const foot = shapeFoot(piece);
+        const hasShapeBase = cellBase !== null && this.isShapeKind(piece.kind);
+        let anchorDelta = 0;
+        if (hasShapeBase) {
+            const anchor = Array.isArray(piece.anchor) ? piece.anchor : null;
+            anchorDelta = this.pieceBaseAt(mapData, anchor ? anchor[0] : piece.x, anchor ? anchor[1] : piece.y) - cellBase;
+        }
+        // A shape's foot over this cell: its `z` is above its anchor cell's ground, so a deck laid from
+        // one bank stands lower over a higher bank (a rock's columns already carry their own cell's foot).
+        const foot = (hasShapeBase && !Number.isFinite(piece.rockTop)) ? piece.z + anchorDelta : piece.z;
         if (foot > surface + reach) {
             // A rock overhead (an arch, a ledge) is a mass, not a slab: only one already up near its
             // top stands on it; anyone else walks under it.
-            const upper = piece.kind === "rock" && Number.isFinite(piece.rockTop) ? shapeTop(piece) : foot;
+            let topVal = NaN;
+            let upper = foot;
+            if (piece.kind === "rock" && Number.isFinite(piece.rockTop)) {
+                topVal = this.pieceTop(piece, u, v) + anchorDelta;
+                upper = topVal;
+            }
             if (standing + reach < upper) break;
-            surface = Math.max(0, shapeTop(piece));
+            if (topVal !== topVal) topVal = this.pieceTop(piece, u, v) + anchorDelta;
+            surface = topVal > 0 ? topVal : 0;
             continue;
         }
-        const height = shapeTop(piece);
+        const height = this.pieceTop(piece, u, v) + anchorDelta;
         if (height > surface) surface = height;
     }
     return surface;
@@ -1659,6 +1680,15 @@ Reactor3D.emitPiece = function(piece, base, out, hidden) {
     // A box may carry its own colour over the material (a shutter's paint, a flower): [r, g, b], 0-1; else the piece's tint.
     const own = piece.tint ? [1, 3, 5].map(i => parseInt(piece.tint.slice(i, i + 2), 16) / 255) : null;
     let tint = null;
+    const pushVert = (p, nx, ny, nz, shade, ay, ax, az) => {
+        out.positions.push(p[0], p[1], p[2]);
+        if (out.normals) out.normals.push(nx, ny, nz);
+        if (ay >= ax && ay >= az) out.uvs.push(p[0], p[2]);
+        else if (ax >= az) out.uvs.push(p[2], p[1]);
+        else out.uvs.push(p[0], p[1]);
+        if (tint) out.colors.push(shade * tint[0], shade * tint[1], shade * tint[2]);
+        else out.colors.push(shade, shade, shade);
+    };
     const tri = (a, b, c) => {
         const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
         const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
@@ -1667,16 +1697,34 @@ Reactor3D.emitPiece = function(piece, base, out, hidden) {
         nx /= length; ny /= length; nz /= length;
         const shade = shadeFor(nx, ny, nz);
         const ax = Math.abs(nx), ay = Math.abs(ny), az = Math.abs(nz);
-        for (const p of [a, b, c]) {
-            out.positions.push(p[0], p[1], p[2]);
-            if (ay >= ax && ay >= az) out.uvs.push(p[0], p[2]);
-            else if (ax >= az) out.uvs.push(p[2], p[1]);
-            else out.uvs.push(p[0], p[1]);
-            if (tint) out.colors.push(shade * tint[0], shade * tint[1], shade * tint[2]);
-            else out.colors.push(shade, shade, shade);
-        }
+        const v0 = out.indices ? out.positions.length / 3 : 0;
+        pushVert(a, nx, ny, nz, shade, ay, ax, az);
+        pushVert(b, nx, ny, nz, shade, ay, ax, az);
+        pushVert(c, nx, ny, nz, shade, ay, ax, az);
+        if (out.indices) out.indices.push(v0, v0 + 1, v0 + 2);
     };
-    const quad = (a, b, c, d) => { tri(a, b, c); tri(a, c, d); };
+    const quad = (a, b, c, d) => {
+        if (!out.indices) { tri(a, b, c); tri(a, c, d); return; }
+        let ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+        let vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+        let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+        let length = Math.hypot(nx, ny, nz);
+        if (length < 1e-8) {
+            ux = c[0] - a[0]; uy = c[1] - a[1]; uz = c[2] - a[2];
+            vx = d[0] - a[0]; vy = d[1] - a[1]; vz = d[2] - a[2];
+            nx = uy * vz - uz * vy; ny = uz * vx - ux * vz; nz = ux * vy - uy * vx;
+            length = Math.hypot(nx, ny, nz) || 1;
+        }
+        nx /= length; ny /= length; nz /= length;
+        const shade = shadeFor(nx, ny, nz);
+        const ax = Math.abs(nx), ay = Math.abs(ny), az = Math.abs(nz);
+        const v0 = out.positions.length / 3;
+        pushVert(a, nx, ny, nz, shade, ay, ax, az);
+        pushVert(b, nx, ny, nz, shade, ay, ax, az);
+        pushVert(c, nx, ny, nz, shade, ay, ax, az);
+        pushVert(d, nx, ny, nz, shade, ay, ax, az);
+        out.indices.push(v0, v0 + 1, v0 + 2, v0, v0 + 2, v0 + 3);
+    };
     const shapes = this.pieceShapes(piece.kind, piece);
     // The highest box face of the piece: the top the skip rule speaks of (a window's header, not its sill).
     let boxTop = 0;
@@ -2116,11 +2164,10 @@ Reactor3D.previewPieces = function(pieces, mapData, at) {
     });
 };
 
-Reactor3D.pieceGeometry = function(pieces, mapData) {
-    const out = { positions: [], uvs: [], colors: [] };
-    const index = mapData ? this.pieceIndex(mapData) : null;
-    // Rocks are one mass, meshed together over their own bounds (a chunk lays its own, see layRockChunks).
+Reactor3D.pieceGeometry = function(pieces, mapData, indexed) {
     const rocks = pieces.filter(piece => piece.kind === "rock");
+    const out = { positions: [], uvs: [], colors: [], normals: rocks.length ? null : [], indices: indexed && !rocks.length ? [] : null };
+    const index = mapData ? this.pieceIndex(mapData) : null;
     if (rocks.length) {
         const frames = rocks.map(piece => this.rockFrame(piece, mapData ? this.pieceBaseAt(mapData, piece.x, piece.y) : 0));
         const box = frames.reduce((b, f) => ({ x0: Math.min(b.x0, f.min[0]), z0: Math.min(b.z0, f.min[2]), x1: Math.max(b.x1, f.max[0]), z1: Math.max(b.z1, f.max[2]) }), { x0: Infinity, z0: Infinity, x1: -Infinity, z1: -Infinity });
@@ -2180,7 +2227,15 @@ Reactor3D.pieceGeometry = function(pieces, mapData) {
     geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(out.positions), 3));
     geometry.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(out.uvs), 2));
     geometry.setAttribute("color", new THREE.BufferAttribute(new Float32Array(out.colors), 3));
-    geometry.computeVertexNormals();
+    if (out.normals && out.normals.length === out.positions.length) {
+        geometry.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(out.normals), 3));
+    } else {
+        geometry.computeVertexNormals();
+    }
+    if (out.indices && out.indices.length) {
+        const vCount = out.positions.length / 3;
+        geometry.setIndex(new THREE.BufferAttribute(vCount > 65535 ? new Uint32Array(out.indices) : new Uint16Array(out.indices), 1));
+    }
     geometry.computeBoundingSphere();
     return geometry;
 };
@@ -2898,6 +2953,8 @@ Reactor3D.MapScene.prototype.materialTexture = function(name, load) {
     texture.minFilter = THREE.LinearMipmapLinearFilter;
     if (THREE.SRGBColorSpace) texture.colorSpace = THREE.SRGBColorSpace;
     const fill = () => {
+        delete texture.userData.rrPending;
+        delete texture.userData.rrPendingCheck;
         const source = bitmap.image || bitmap.canvas;
         if (!source) return;
         texture.image = source;
@@ -2907,6 +2964,11 @@ Reactor3D.MapScene.prototype.materialTexture = function(name, load) {
         if (this._drawBatches) this._drawBatches.tick = -1;
     };
     if (bitmap.isReady && !bitmap.isReady()) {
+        const started = typeof performance !== "undefined" ? performance.now() : Date.now();
+        texture.userData.rrPending = true;
+        texture.userData.rrPendingCheck = () => (bitmap.isReady && bitmap.isReady())
+            || (bitmap.isError && bitmap.isError())
+            || ((typeof performance !== "undefined" ? performance.now() : Date.now()) - started > 3000);
         if (typeof bitmap.addLoadListener === "function") bitmap.addLoadListener(fill);
     } else {
         fill();
@@ -3438,7 +3500,7 @@ Reactor3D.pieceChunkLists = function(mapData, wanted) {
 
 /** One chunk's pieces other than rocks: a mesh per material and surface. */
 Reactor3D.MapScene.prototype.layPieceChunk = function(key, byMaterial, mapData, load) {
-    for (const list of byMaterial.values()) this.addPieceChunkMesh(key, list[0].material, Reactor3D.pieceSurface(list[0]), Reactor3D.pieceGeometry(list, mapData), load);
+    for (const list of byMaterial.values()) this.addPieceChunkMesh(key, list[0].material, Reactor3D.pieceSurface(list[0]), Reactor3D.pieceGeometry(list, mapData, true), load);
 };
 
 /** Shared chunk boundaries and signatures for synchronous and worker builds. */
@@ -3863,10 +3925,10 @@ Reactor3D.LayeredPieces = {
     enabled: true,
     /** Texture layer side in pixels (power of two). */
     MAX_SIZE: 512,
-    /** Region side in tiles for layered piece super-batches (wider than per-material REGION since all materials share one draw). */
-    REGION: 256,
+    /** Region side in tiles for layered piece super-batches (small enough for camera & sun-cascade frustum culling while keeping draw counts low). */
+    REGION: 48,
     /** Region side in tiles for batched glass pieces. */
-    GLASS_REGION: 256,
+    GLASS_REGION: 64,
     /** Maximum distinct piece materials packed per scene atlas (excess stay per-material). */
     MAX_LAYERS: 48,
     /** Cache resampled RGBA layer bytes per source image so atlas growth and map revisits do not redraw on 2D canvas. */
@@ -3924,6 +3986,7 @@ Reactor3D.LayeredPieces = {
             detailCount: 0,
             detailDirty: true,
             paramsDirty: true,
+            wantDetail: !!on,
             uniforms: {
                 rrPieceMaps: { value: new THREE.DataArrayTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, 1) },
                 rrPieceDetails: { value: new THREE.DataArrayTexture(new Uint8Array([128, 128, 255, 0]), 1, 1, 1) },
@@ -3978,6 +4041,10 @@ Reactor3D.LayeredPieces = {
             }
             u.rrPieceTriScale.value[i] = (detail && detail.triScale) ? detail.triScale.value : (m.__reactorTriplanar || (1 / (Reactor3D.ROCK_UV || 2)));
         }
+        const stamp = (lp._paramStamp = (lp._paramStamp || 0) + 1);
+        u.rrPieceDetParams.value.__rrStamp = stamp;
+        u.rrPieceTriScale.value.__rrStamp = stamp;
+        u.rrPieceUvXform.value.__rrStamp = stamp;
         lp.paramsDirty = false;
     },
 
@@ -3991,29 +4058,29 @@ Reactor3D.LayeredPieces = {
             let ctx = null;
             for (let i = 0; i < count; i++) {
                 const img = lp.list[i].map && lp.list[i].map.image;
-                let cached = this.CACHE_LAYERS && img && typeof img === "object" ? this._layerCache.get(img) : null;
+                const cached = this.CACHE_LAYERS && img && typeof img === "object" ? this._layerCache.get(img) : null;
                 if (cached && cached.size === size && cached.bytes && cached.bytes.byteLength === layerBytes) {
                     data.set(cached.bytes, i * layerBytes);
-                    continue;
-                }
-                if (!ctx) {
-                    const canvas = this._canvas(size);
-                    ctx = canvas.getContext("2d", { willReadFrequently: true });
-                    ctx.imageSmoothingEnabled = true;
-                    ctx.imageSmoothingQuality = "medium";
-                }
-                ctx.clearRect(0, 0, size, size);
-                if (img) {
-                    ctx.save();
-                    ctx.translate(0, size);
-                    ctx.scale(1, -1);
-                    ctx.drawImage(img, 0, 0, size, size);
-                    ctx.restore();
-                }
-                const pixels = ctx.getImageData(0, 0, size, size).data;
-                data.set(pixels, i * layerBytes);
-                if (this.CACHE_LAYERS && img && typeof img === "object") {
-                    this._layerCache.set(img, { size, bytes: new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength).slice() });
+                } else {
+                    if (!ctx) {
+                        const canvas = this._canvas(size);
+                        ctx = canvas.getContext("2d", { willReadFrequently: true });
+                        ctx.imageSmoothingEnabled = true;
+                        ctx.imageSmoothingQuality = "medium";
+                    }
+                    ctx.clearRect(0, 0, size, size);
+                    if (img) {
+                        ctx.save();
+                        ctx.translate(0, size);
+                        ctx.scale(1, -1);
+                        ctx.drawImage(img, 0, 0, size, size);
+                        ctx.restore();
+                    }
+                    const pixels = ctx.getImageData(0, 0, size, size).data;
+                    data.set(pixels, i * layerBytes);
+                    if (this.CACHE_LAYERS && img && typeof img === "object") {
+                        this._layerCache.set(img, { size, bytes: new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength).slice() });
+                    }
                 }
             }
             const old = lp.albedo;
@@ -4033,7 +4100,7 @@ Reactor3D.LayeredPieces = {
             lp.uniforms.rrPieceMaps.value = arr;
             if (old) old.dispose();
         }
-        const wantDetail = lp.uniforms.rrPieceDetailOn.value > 0.5;
+        const wantDetail = lp.wantDetail !== undefined ? lp.wantDetail : lp.uniforms.rrPieceDetailOn.value > 0.5;
         if (wantDetail && (lp.detailDirty || lp.detailCount !== count)) {
             const detSize = Math.min(size, Reactor3D.MATERIAL_DETAIL_SIZE ? Reactor3D.MATERIAL_DETAIL_SIZE[Reactor3D.isWeakGpu() ? "weak" : "full"] : 512);
             const layerBytes = detSize * detSize * 4;
@@ -4087,10 +4154,16 @@ Reactor3D.LayeredPieces = {
                 arr.needsUpdate = true;
                 lp.detail = arr;
                 lp.uniforms.rrPieceDetails.value = arr;
+                lp.uniforms.rrPieceDetailOn.value = wantDetail ? 1 : 0;
                 if (old) old.dispose();
+            } else {
+                lp.uniforms.rrPieceDetailOn.value = 0;
             }
+            lp.hasAnyDetail = anyDetail;
             lp.detailCount = count;
             lp.detailDirty = false;
+        } else if (wantDetail && lp.hasAnyDetail === false) {
+            lp.uniforms.rrPieceDetailOn.value = 0;
         }
         if (lp.paramsDirty) this.syncParams(lp);
     },
@@ -4204,7 +4277,8 @@ Reactor3D.LayeredPieces = {
     syncDetail(on) {
         const val = on ? 1 : 0;
         for (const lp of this._active) {
-            lp.uniforms.rrPieceDetailOn.value = val;
+            lp.wantDetail = !!on;
+            lp.uniforms.rrPieceDetailOn.value = (on && lp.hasAnyDetail !== false) ? val : 0;
             if (on && lp.detailDirty) lp.needDetailSync = true;
         }
     },
@@ -4231,6 +4305,7 @@ Reactor3D.DrawBatches = {
     /** The scenes holding chunk meshes that may be batched. */
     _scenes: new Set(),
     _serial: 0,
+    _buildGen: 0,
 
     /**
      * `mesh`, a chunk of `mapScene` whose corner is cell (x, y), may be drawn in
@@ -4574,6 +4649,7 @@ Reactor3D.DrawBatches = {
             }
             if (casts && S._static) S._static.delete(m);
         }
+        this._buildGen = ((this._buildGen || 0) + 1) | 0;
     },
 
     /** A batch's mesh taken out and let go of; the members stay hidden until `show`. */
@@ -4584,6 +4660,7 @@ Reactor3D.DrawBatches = {
         if (mesh.parent) mesh.parent.remove(mesh);
         if (Reactor3D.Shadows && Reactor3D.Shadows._static) Reactor3D.Shadows._static.delete(mesh);
         mesh.geometry.dispose();
+        this._buildGen = ((this._buildGen || 0) + 1) | 0;
     },
 
     /** A chunk out of its batch, drawn as itself again if the batch's mesh stood for it. */
@@ -4630,8 +4707,8 @@ Reactor3D.DrawBatches = {
     /** Plain meshes end to end: each attribute copied, an index offset by the vertices before it. */
     merge(members, layerIds) {
         const first = members[0].geometry, names = Object.keys(first.attributes);
-        let vertices = 0, indices = 0;
-        for (const m of members) { vertices += m.geometry.attributes.position.count; if (first.index) indices += m.geometry.index.count; }
+        let vertices = 0, indices = 0, anyIndex = false;
+        for (const m of members) { vertices += m.geometry.attributes.position.count; if (m.geometry.index) anyIndex = true; }
         const geometry = new THREE.BufferGeometry();
         for (const name of names) {
             const a = first.attributes[name];
@@ -4650,15 +4727,22 @@ Reactor3D.DrawBatches = {
             }
             geometry.setAttribute("rrPieceLayer", new THREE.BufferAttribute(layers, 1));
         }
-        if (first.index) {
+        if (anyIndex) {
+            for (const m of members) indices += m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count;
             const index = vertices > 65535 ? new Uint32Array(indices) : new Uint16Array(indices);
             let at = 0, base = 0;
             for (const m of members) {
-                const src = m.geometry.index.array, n = m.geometry.index.count;
-                if (base === 0) index.set(n === src.length ? src : src.subarray(0, n), 0);
-                else for (let i = 0; i < n; i++) index[at + i] = src[i] + base;
-                at += n;
-                base += m.geometry.attributes.position.count;
+                const vCount = m.geometry.attributes.position.count;
+                if (m.geometry.index) {
+                    const src = m.geometry.index.array, n = m.geometry.index.count;
+                    if (base === 0) index.set(n === src.length ? src : src.subarray(0, n), 0);
+                    else for (let i = 0; i < n; i++) index[at + i] = src[i] + base;
+                    at += n;
+                } else {
+                    for (let i = 0; i < vCount; i++) index[at + i] = base + i;
+                    at += vCount;
+                }
+                base += vCount;
             }
             geometry.setIndex(new THREE.BufferAttribute(index, 1));
         }
@@ -6408,6 +6492,15 @@ Reactor3D.MapScene.prototype.groundLayers = function(mapData) {
             const from = (side - 1 - y) * side * 4, to = base + y * side * 4;
             for (let x = 0; x < side * 4; x += 4) pixel(data, to + x, from + x);
         }
+        if (!texture.__rrTrackUpload) {
+            texture.__rrTrackUpload = true;
+            const prevOnUpdate = texture.onUpdate;
+            texture.onUpdate = function() {
+                if (this.userData) this.userData.__rrUploaded = true;
+                if (typeof prevOnUpdate === "function") prevOnUpdate.apply(this, arguments);
+            };
+        }
+        if (texture.userData && texture.userData.__rrUploaded && typeof texture.addLayerUpdate === "function") texture.addLayerUpdate(index);
         texture.needsUpdate = true;
     };
     const probe = this._materialProbe;

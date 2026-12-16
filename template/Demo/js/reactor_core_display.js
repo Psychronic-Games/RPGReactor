@@ -5600,21 +5600,27 @@ ColorFilter._scenePassCanSkip = function(owner, walk = true) {
     const base = ss._baseSprite, black = ss._blackScreen, graphics = black?._graphics;
     if (scene.children[0] !== ss || ss.children[0] !== base || base?.children[0] !== black ||
         black.children.length !== 1 || black.children[0] !== graphics) return false;
-    const chain = [scene, ss, base, black, graphics];
-    for (const node of chain) {
+    const chain = ColorFilter._sceneChain || (ColorFilter._sceneChain = new Array(5));
+    chain[0] = scene; chain[1] = ss; chain[2] = base; chain[3] = black; chain[4] = graphics;
+    for (let ci = 0; ci < 5; ci++) {
+        const node = chain[ci];
         if (!node || !node.visible || !node.renderable || node.alpha !== 1 ||
             (node.tint !== undefined && node.tint !== 0xffffff) || node.mask || node.filterArea ||
             node.x !== 0 || node.y !== 0 || node.rotation !== 0 || node.scale.x !== 1 || node.scale.y !== 1 ||
             node.skew.x !== 0 || node.skew.y !== 0 || node.pivot.x !== 0 || node.pivot.y !== 0 ||
             (node.blendMode !== 'normal' && node.blendMode !== 'inherit')) return false;
-        for (const f of node.filters || []) {
-            // Every enclosing pass must retain the opaque backdrop. Read the
-            // matrix itself so direct plugin edits take effect on this draw.
-            const shader = f._neutralSceneShader;
-            if (!(f instanceof ColorFilter) || !shader || f.glProgram !== shader.glProgram ||
-                f.gpuProgram !== shader.gpuProgram || f.apply !== shader.apply || f.blendMode !== 'normal' || f.alpha !== 1 ||
-                f.matrix?.length !== 20 || f.matrix[15] !== 0 || f.matrix[16] !== 0 ||
-                f.matrix[17] !== 0 || f.matrix[18] !== 1 || f.matrix[19] !== 0) return false;
+        const filters = node.filters;
+        if (filters && filters.length) {
+            for (let fi = 0; fi < filters.length; fi++) {
+                const f = filters[fi];
+                // Every enclosing pass must retain the opaque backdrop. Read the
+                // matrix itself so direct plugin edits take effect on this draw.
+                const shader = f._neutralSceneShader;
+                if (!(f instanceof ColorFilter) || !shader || f.glProgram !== shader.glProgram ||
+                    f.gpuProgram !== shader.gpuProgram || f.apply !== shader.apply || f.blendMode !== 'normal' || f.alpha !== 1 ||
+                    f.matrix?.length !== 20 || f.matrix[15] !== 0 || f.matrix[16] !== 0 ||
+                    f.matrix[17] !== 0 || f.matrix[18] !== 1 || f.matrix[19] !== 0) return false;
+            }
         }
     }
     const instructions = graphics.context?.instructions, fill = instructions?.[0];

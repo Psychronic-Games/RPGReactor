@@ -2352,18 +2352,63 @@ class PieceBuilderManager {
         const single = cells.length === 1;
         let reach = 1;
         const erased = [];
-        for (const cell of cells) {
-            if (this._stroke.mode === 'erase') { if (this.eraseAt(map, cell)) { changed = true; erased.push(...this._erased); } continue; }
-            const piece = this.pieceFor(cell);
-            if (group) piece.group = group;
-            const run = piece.kind === 'ladder' && (this.ladderHeight !== 1 || this.ladderWidth !== 1)
-                ? this._layLadder(piece, single ? this.ladderWidth : Math.min(1, this.ladderWidth), this.ladderHeight, 0).map(({ piece: next }) => next)
-                : piece.kind === 'stair' && single && (this.stairSteps > 1 || this.stairWidth > 1) ? this.stairRun(piece) : null;
-            if (!run) { if (elevation.setPiece(map, piece)) changed = true; continue; }
-            for (const step of run) {
-                if (step.x < 0 || step.y < 0 || step.x >= map.width || step.y >= map.height) continue;
-                reach = Math.max(reach, Math.abs(step.x - cell.x) + 1, Math.abs(step.y - cell.y) + 1);
-                if (elevation.setPiece(map, step)) changed = true;
+        if (this._stroke.mode !== 'erase' && cells.length > 4) {
+            const list = elevation.pieces(map);
+            const slotOf = kind => (kind === 'floor' ? 'f' : kind === 'door' ? 'd' : 'p');
+            const slotMap = new Map();
+            let maxId = 0;
+            for (let idx = 0; idx < list.length; idx++) {
+                const p = list[idx];
+                if (p.id > maxId) maxId = p.id;
+                const k = `${p.x},${p.y},${p.z},${slotOf(p.kind)}`;
+                if (!slotMap.has(k)) slotMap.set(k, idx);
+            }
+            const dummy = { width: map.width, height: map.height, reactor3d: {} };
+            const putPiece = raw => {
+                dummy.reactor3d.pieces = undefined;
+                if (!elevation.setPiece(dummy, raw)) return false;
+                const next = dummy.reactor3d.pieces && dummy.reactor3d.pieces[0];
+                if (!next) return false;
+                const k = `${next.x},${next.y},${next.z},${slotOf(next.kind)}`;
+                const at = slotMap.get(k);
+                if (at !== undefined) {
+                    next.id = list[at].id;
+                    list[at] = next;
+                } else {
+                    next.id = ++maxId;
+                    slotMap.set(k, list.length);
+                    list.push(next);
+                }
+                return true;
+            };
+            for (const cell of cells) {
+                const piece = this.pieceFor(cell);
+                if (group) piece.group = group;
+                const run = piece.kind === 'ladder' && (this.ladderHeight !== 1 || this.ladderWidth !== 1)
+                    ? this._layLadder(piece, single ? this.ladderWidth : Math.min(1, this.ladderWidth), this.ladderHeight, 0).map(({ piece: next }) => next)
+                    : piece.kind === 'stair' && single && (this.stairSteps > 1 || this.stairWidth > 1) ? this.stairRun(piece) : null;
+                if (!run) { if (putPiece(piece)) changed = true; continue; }
+                for (const step of run) {
+                    if (step.x < 0 || step.y < 0 || step.x >= map.width || step.y >= map.height) continue;
+                    reach = Math.max(reach, Math.abs(step.x - cell.x) + 1, Math.abs(step.y - cell.y) + 1);
+                    if (putPiece(step)) changed = true;
+                }
+            }
+            if (changed) elevation.restorePieces(map, list);
+        } else {
+            for (const cell of cells) {
+                if (this._stroke.mode === 'erase') { if (this.eraseAt(map, cell)) { changed = true; erased.push(...this._erased); } continue; }
+                const piece = this.pieceFor(cell);
+                if (group) piece.group = group;
+                const run = piece.kind === 'ladder' && (this.ladderHeight !== 1 || this.ladderWidth !== 1)
+                    ? this._layLadder(piece, single ? this.ladderWidth : Math.min(1, this.ladderWidth), this.ladderHeight, 0).map(({ piece: next }) => next)
+                    : piece.kind === 'stair' && single && (this.stairSteps > 1 || this.stairWidth > 1) ? this.stairRun(piece) : null;
+                if (!run) { if (elevation.setPiece(map, piece)) changed = true; continue; }
+                for (const step of run) {
+                    if (step.x < 0 || step.y < 0 || step.x >= map.width || step.y >= map.height) continue;
+                    reach = Math.max(reach, Math.abs(step.x - cell.x) + 1, Math.abs(step.y - cell.y) + 1);
+                    if (elevation.setPiece(map, step)) changed = true;
+                }
             }
         }
         if (changed && group && elevation.structureOf(map, group)) {

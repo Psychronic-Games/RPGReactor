@@ -480,20 +480,26 @@
         const P=part.positions,I=part.index,count=P.length/3;
         if(!I)return boxUvs(P,part.normals,span);
         const attrs=Object.entries(part).filter(([key,value])=>key!=='index'&&ArrayBuffer.isView(value)&&value.length>=count&&value.length%count===0&&value.length/count<=16);
-        const source=[],uv=[],index=new Uint32Array(I.length),vertices=new Map();
+        const source=[],uv=[],index=new Uint32Array(I.length),vertices=new Int32Array(count*4).fill(-1);
+        const invS0=1/span[0],invS1=-1/span[1],U=existing;
         for(let t=0;t<I.length;t+=3){
-            const [a,b,c]=[I[t]*3,I[t+1]*3,I[t+2]*3],u=[0,1,2].map(k=>P[b+k]-P[a+k]),v=[0,1,2].map(k=>P[c+k]-P[a+k]);
-            const n=[Math.abs(u[1]*v[2]-u[2]*v[1]),Math.abs(u[2]*v[0]-u[0]*v[2]),Math.abs(u[0]*v[1]-u[1]*v[0])],axis=n.indexOf(Math.max(...n));
-            const axes=axis===0?[2,1]:axis===1?[0,2]:[0,1];
-            const ids=[I[t],I[t+1],I[t+2]],U=existing;
-            const keep=U&&Math.abs((U[ids[1]*2]-U[ids[0]*2])*(U[ids[2]*2+1]-U[ids[0]*2+1])-(U[ids[2]*2]-U[ids[0]*2])*(U[ids[1]*2+1]-U[ids[0]*2+1]))>1e-10;
+            const i0=I[t],i1=I[t+1],i2=I[t+2];
+            const a=i0*3,b=i1*3,c=i2*3;
+            const u0=P[b]-P[a],u1=P[b+1]-P[a+1],u2=P[b+2]-P[a+2];
+            const v0=P[c]-P[a],v1=P[c+1]-P[a+1],v2=P[c+2]-P[a+2];
+            const nx=Math.abs(u1*v2-u2*v1),ny=Math.abs(u2*v0-u0*v2),nz=Math.abs(u0*v1-u1*v0);
+            const axis=nx>=ny?(nx>=nz?0:2):(ny>=nz?1:2);
+            const ax0=axis===0?2:0,ax1=axis===1?2:1;
+            const keep=U&&Math.abs((U[i1*2]-U[i0*2])*(U[i2*2+1]-U[i0*2+1])-(U[i2*2]-U[i0*2])*(U[i1*2+1]-U[i0*2+1]))>1e-10;
+            const mode=keep?3:axis;
             for(let j=0;j<3;j++){
-                const old=I[t+j],key=old+':'+(keep?'keep':axis);let next=vertices.get(key);
-                if(next===undefined){next=source.length;vertices.set(key,next);source.push(old);uv.push(keep?U[old*2]:P[old*3+axes[0]]/span[0],keep?U[old*2+1]:-P[old*3+axes[1]]/span[1]);}
+                const old=j===0?i0:j===1?i1:i2,slot=(old<<2)|mode;
+                let next=vertices[slot];
+                if(next<0){next=source.length;vertices[slot]=next;source.push(old);uv.push(keep?U[old*2]:P[old*3+ax0]*invS0,keep?U[old*2+1]:P[old*3+ax1]*invS1);}
                 index[t+j]=next;
             }
         }
-        for(const [key,value]of attrs){const width=value.length/count,mapped=new value.constructor(source.length*width);for(let v=0;v<source.length;v++)for(let k=0;k<width;k++)mapped[v*width+k]=value[source[v]*width+k];part[key]=mapped;}
+        for(const [key,value]of attrs){const width=value.length/count,mapped=new value.constructor(source.length*width);for(let v=0;v<source.length;v++){const srcOff=source[v]*width,dstOff=v*width;for(let k=0;k<width;k++)mapped[dstOff+k]=value[srcOff+k];}part[key]=mapped;}
         part.index=index;
         return Float32Array.from(uv);
     }
@@ -511,7 +517,7 @@
         const o = options || {};
         const uv=o.uvs1||part.uvs1;
         let repair=!uv;
-        if(uv&&part.index)for(let i=0;i<part.index.length;i+=3){const [a,b,c]=[part.index[i],part.index[i+1],part.index[i+2]];if(Math.abs((uv[b*2]-uv[a*2])*(uv[c*2+1]-uv[a*2+1])-(uv[c*2]-uv[a*2])*(uv[b*2+1]-uv[a*2+1]))<1e-10){repair=true;break;}}
+        if(uv&&part.index)for(let i=0;i<part.index.length;i+=3){const a=part.index[i]*2,b=part.index[i+1]*2,c=part.index[i+2]*2;if(Math.abs((uv[b]-uv[a])*(uv[c+1]-uv[a+1])-(uv[c]-uv[a])*(uv[b+1]-uv[a+1]))<1e-10){repair=true;break;}}
         part.uvs1=repair?surfaceUvs(part,t.span,uv):uv;
         // The tile is the cloth's weave, near white: the part's colour is in its vertex colours, which must be kept
         // with it. Without the mark the export dropped them from any textured part not baked with shading, and a game's

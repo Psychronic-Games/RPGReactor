@@ -276,7 +276,7 @@
         materials.fanBlade={...materials.metal,doubleSided:true};
         for(const [key,list]of groups){const [kind,name]=key.split('|'),mesh=CM.merge(list);if(!mesh.index.length)continue;CM.skin(mesh,0);parts.push({...mesh,...materials[kind],metalness:materials[kind].metalness??0,surfaceRole:kind,name:name===kind?BY_ID.get(r.form)[1]+' '+kind:name});}
         if(context.zones)for(const p of parts){const z=context.zones.get(p.name);if(z)p.zone=z;}
-        for(const p of parts)CM.mapUv(p,(_,__,i)=>{const n=Array.from(p.normals.subarray(i*3,i*3+3),Math.abs),axis=n.indexOf(Math.max(...n)),axes=axis===0?[2,1]:axis===1?[0,2]:[0,1];return axes.map(k=>p.positions[i*3+k]*5);});
+        for(const p of parts){const P=p.positions,N=p.normals,nv=P.length/3,U=p.uvs&&p.uvs.length===nv*2?p.uvs:(p.uvs=new Float32Array(nv*2));for(let i=0;i<nv;i++){const i3=i*3,nx=Math.abs(N[i3]),ny=Math.abs(N[i3+1]),nz=Math.abs(N[i3+2]),axis=nx>=ny?(nx>=nz?0:2):(ny>=nz?1:2);U[i*2]=P[i3+(axis===0?2:0)]*5;U[i*2+1]=P[i3+(axis===1?2:1)]*5;}}
         let low=Infinity,high=-Infinity;for(const p of parts)for(let i=1;i<p.positions.length;i+=3){low=Math.min(low,p.positions[i]);high=Math.max(high,p.positions[i]);}
         for(const p of parts)for(let i=1;i<p.positions.length;i+=3)p.positions[i]-=low;
         for(const w of wheels)w.at[1]-=low;

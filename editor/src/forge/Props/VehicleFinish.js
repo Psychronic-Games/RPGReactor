@@ -114,15 +114,26 @@
         const lo0=b.lo[0],lo1=b.lo[1],lo2=b.lo[2],hi0=b.hi[0],hi1=b.hi[1],hi2=b.hi[2];
         const ex0=hi0-lo0>.025,ex1=hi1-lo1>.025,ex2=hi2-lo2>.025;
         const P=p.positions,N=p.normals,C=new Float32Array(P.length),nv=P.length/3,painted=['paint','secondary','armor','cargo'].includes(p.surfaceRole);
-        const welded=painted?new Map():null;
+        const needCorner=painted&&r.wear>0;
+        const welded=needCorner?new Map():null,vCorner=needCorner?new Float32Array(nv):null;
         const wKey=(x,y,z)=>((Math.round(x*1e4)+524288)*1048576+(Math.round(y*1e4)+524288))*1048576+(Math.round(z*1e4)+524288);
-        if(painted){
+        if(needCorner){
+            const vGroup=new Int32Array(nv),groups=new Float32Array(nv*4);
+            let groupCount=0;
             for(let i=0;i<nv;i++){
                 const i3=i*3,k=wKey(P[i3],P[i3+1],P[i3+2]);
-                let v=welded.get(k);
-                if(!v){v=[0,0,0,0];welded.set(k,v);}
-                v[0]+=N[i3];v[1]+=N[i3+1];v[2]+=N[i3+2];v[3]++;
+                let gid=welded.get(k);
+                if(gid===undefined){gid=groupCount++;welded.set(k,gid);}
+                vGroup[i]=gid;
+                const g4=gid*4;
+                groups[g4]+=N[i3];groups[g4+1]+=N[i3+1];groups[g4+2]+=N[i3+2];groups[g4+3]++;
             }
+            const gCorner=new Float32Array(groupCount);
+            for(let g=0;g<groupCount;g++){
+                const g4=g*4,gx=groups[g4],gy=groups[g4+1],gz=groups[g4+2];
+                gCorner[g]=clamp((1-Math.sqrt(gx*gx+gy*gy+gz*gz)/groups[g4+3])*3);
+            }
+            for(let i=0;i<nv;i++)vCorner[i]=gCorner[vGroup[i]];
         }
         const invH55=1/(r.height*.55),wear=r.wear,grimeR=r.grime,corr=r.corrosion||0,seed=r.surfaceSeed,zoneFn=p.zone;
         const pr0=primer[0],pr1=primer[1],pr2=primer[2],ba0=bare[0],ba1=bare[1],ba2=bare[2];
@@ -136,8 +147,7 @@
             if(axis!==1&&ex1){const d=Math.min(y-lo1,hi1-y);if(d<distance)distance=d;}
             if(axis!==2&&ex2){const d=Math.min(z-lo2,hi2-z);if(d<distance)distance=d;}
             const edge=clamp(1-distance/.018);
-            const v=painted?welded.get(wKey(x,y,z)):null;
-            const corner=v?clamp((1-Math.hypot(v[0],v[1],v[2])/v[3])*3):0;
+            const corner=vCorner?vCorner[i]:0;
             const base=zoneFn?zoneFn(x,y,z)||own:own;
             const a=hash(Math.floor(x*170),Math.floor(y*170),Math.floor(z*170)+seed);
             const blotch=hash(Math.floor(x*13),Math.floor(y*13),Math.floor(z*13)+seed);

@@ -253,7 +253,13 @@
                 spans.push(tile.base, tile.top);
             }
             const touched = [];
-            for (const [key, spans] of next) { const was = this.bodies.get(key); if (!was || was.join() !== spans.join()) touched.push(key); }
+            for (const [key, spans] of next) {
+                const was = this.bodies.get(key);
+                if (!was || was.length !== spans.length) { touched.push(key); continue; }
+                for (let i = 0; i < spans.length; i++) {
+                    if (was[i] !== spans[i]) { touched.push(key); break; }
+                }
+            }
             for (const key of this.bodies.keys()) if (!next.has(key)) touched.push(key);
             this.bodies = next;
             for (const key of touched) { const x = key % 65536, y = (key - x) / 65536; this.dirty(x, y, x, y); }

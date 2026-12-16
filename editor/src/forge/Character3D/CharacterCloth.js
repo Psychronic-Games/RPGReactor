@@ -1661,9 +1661,17 @@
     }
     /** What the bake reads, copied once by postMessage: hair and eyes left out (their places kept). */
     function slim(result) {
+        const groups = result.cloth && Array.isArray(result.cloth.groups) ? result.cloth.groups : null;
+        const hasCape = !!(groups && groups.some(g => g && g.kind === 'cape'));
         return {
             bones: result.bones, cloth: result.cloth,
-            parts: result.parts.map(p => (SKIP_KIND.has(p.kind) || SKIP_NAME.has(p.name) ? null : { name: p.name, kind: p.kind, cloth: p.cloth, sewnRoots:p.sewnRoots||null, positions: p.positions, index: p.index, normals: p.normals || null, joints: p.joints, weights: p.weights }))
+            parts: result.parts.map(p => {
+                if (!p || SKIP_KIND.has(p.kind) || SKIP_NAME.has(p.name)) return null;
+                const isBodySkin = p.name === 'Body' || p.kind === 'skin';
+                const keepIndex = !isBodySkin;
+                const keepNormals = !isBodySkin && (hasCape || !!p.cloth);
+                return { name: p.name, kind: p.kind, cloth: p.cloth, sewnRoots:p.sewnRoots||null, positions: p.positions, index: keepIndex ? p.index : null, normals: keepNormals ? (p.normals || null) : null, joints: p.joints, weights: p.weights };
+            })
         };
     }
     const builds = new Map();

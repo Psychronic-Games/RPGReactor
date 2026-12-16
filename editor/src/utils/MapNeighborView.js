@@ -186,7 +186,9 @@
         /** A world is let go: its placed models, then its scene. */
         destroy(editor, body) {
             if (body.propGroup) {
-                for (const child of body.propGroup.children.slice()) editor.disposeModelCopy?.(child);
+                const shared = typeof RREventPreviewModels !== 'undefined' && RREventPreviewModels.sharedGeometry
+                    ? RREventPreviewModels.sharedGeometry() : undefined;
+                for (const child of body.propGroup.children.slice()) editor.disposeModelCopy?.(child, shared);
                 body.propGroup.parent?.remove(body.propGroup);
                 body.propGroup = null;
             }
@@ -428,7 +430,10 @@
                     object.userData.modelPreview = true;
                     editor.placeProp(object, prop, map);
                     group.add(object);
-                    if (E.Shadows) E.Shadows.markCaster(object, false);
+                    if (E.Shadows) {
+                        E.Shadows.markCaster(object, false, true);
+                        editor.scheduleShadowInvalidate?.();
+                    }
                     editor.requestRender?.();
                 }).catch(error => console.warn('A model of a neighboring map could not be shown.', error));
             }

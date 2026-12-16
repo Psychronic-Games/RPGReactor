@@ -175,6 +175,17 @@ Reactor3D.readEffectLight = function(raw) {
  */
 Reactor3D.effectLight = function(object, effect, key) {
     if (!object || !effect || !effect.light || typeof THREE === "undefined") return null;
+    const ud = object.userData;
+    const cacheKey = key || effect.name || "";
+    const editorStill = !!(ud && ud._poseSerial > 0 && (!ud._animDriver || ud._animDriver._settled));
+    const gameStill = !editorStill && object.matrixAutoUpdate === false && object.matrixWorldAutoUpdate === false;
+    const canCache = (editorStill || gameStill) && !!cacheKey && !!object.matrixWorld;
+    let cacheMap = canCache && ud ? ud._fxLightCache : null;
+    let cached = cacheMap ? cacheMap.get(cacheKey) : null;
+    if (cached && cached.effect === effect && (!editorStill || cached.poseSerial === ud._poseSerial)
+        && this.sameMatrix && this.sameMatrix(cached.mw, object.matrixWorld.elements)) {
+        return Object.assign(cached.out, cached.base);
+    }
     const transform = this.effectAnchorTransform(object, effect, this._fxLightTransform, effect.light.type !== this.LIGHT_POINT);
     if (!transform) return null;
     this._fxLightTransform = transform;
@@ -185,7 +196,7 @@ Reactor3D.effectLight = function(object, effect, key) {
     // instance, as an anchored animation does: a glow that lit a two-tile
     // console lights the nine-tile one the same way, and a light on an
     // arm mounted seven tiles up still reaches the floor.
-    const extent = object.userData && object.userData.glbSize;
+    const extent = ud && ud.glbSize;
     const span = extent ? Math.max(extent.x || 0, extent.y || 0, extent.z || 0) : 0;
     let grow = 1;
     if (span > 0) {
@@ -213,7 +224,7 @@ Reactor3D.effectLight = function(object, effect, key) {
         yaw = (Math.atan2(aim.x, aim.z) * 180) / Math.PI;
         pitch = (Math.asin(Math.max(-1, Math.min(1, aim.y))) * 180) / Math.PI;
     }
-    return {
+    const base = {
         id: key || effect.name, type: spec.type,
         x: world.x - 0.5, y: world.z - 1, height: world.y, groundY: 0,
         radius: spec.radius * grow, colour: spec.colour, intensity: spec.intensity,
@@ -224,6 +235,16 @@ Reactor3D.effectLight = function(object, effect, key) {
         // the light it carries.
         carrier: object
     };
+    if (canCache && ud) {
+        if (!cacheMap) cacheMap = ud._fxLightCache = new Map();
+        const mwCopy = cached ? cached.mw : new Float64Array(16);
+        mwCopy.set(object.matrixWorld.elements);
+        const out = cached ? cached.out : {};
+        Object.assign(out, base);
+        cacheMap.set(cacheKey, { effect, poseSerial: ud._poseSerial || 0, mw: mwCopy, base, out });
+        return out;
+    }
+    return base;
 };
 
 Reactor3D.videoEffectFraction = function(value, fallback) {
@@ -1047,7 +1068,8 @@ Reactor3D.GpuEffects = {
             target.setSize(W, H);
             entry.targets.add(target);
         }
-        target._rrUsed = [width, height];
+        if (target._rrUsed) { target._rrUsed[0] = width; target._rrUsed[1] = height; }
+        else target._rrUsed = [width, height];
         return target;
     },
     draw(entry, holder, width, height, box, projection, view, handle, premultiplied = false) {
@@ -1056,7 +1078,8 @@ Reactor3D.GpuEffects = {
         const previous = renderer.getRenderTarget(), target = this.target(entry, holder, width, height);
         try {
             renderer.resetState(); renderer.setRenderTarget(target);
-            for (const flag of [gl.STENCIL_TEST, gl.RASTERIZER_DISCARD, gl.SAMPLE_ALPHA_TO_COVERAGE, gl.SAMPLE_COVERAGE]) gl.disable(flag);
+            gl.disable(gl.STENCIL_TEST); gl.disable(gl.RASTERIZER_DISCARD);
+            gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE); gl.disable(gl.SAMPLE_COVERAGE);
             gl.colorMask(true, true, true, true); gl.depthMask(true); gl.clearDepth(1);
             gl.viewport(box.x, box.y, box.width, box.height);
             gl.enable(gl.SCISSOR_TEST); gl.scissor(0, 0, width, height);
@@ -1079,7 +1102,10 @@ Reactor3D.GpuEffects = {
     convert(entry, holder, source, premultiplied) {
         const renderer = entry.renderer;
         const target = this.target(entry, holder, source.width, source.height, true);
-        target._rrUsed = source._rrUsed || [source.width, source.height];
+        const used = source._rrUsed;
+        const usedW = used ? used[0] : source.width, usedH = used ? used[1] : source.height;
+        if (target._rrUsed) { target._rrUsed[0] = usedW; target._rrUsed[1] = usedH; }
+        else target._rrUsed = [usedW, usedH];
         if (!entry.colourMaterial) {
             entry.colourMaterial = new THREE.ShaderMaterial({
                 uniforms: { map: { value: null }, premultiplied: { value: 0 } },
@@ -1099,8 +1125,18 @@ Reactor3D.GpuEffects = {
         }
         entry.colourMaterial.uniforms.map.value = source.texture;
         entry.colourMaterial.uniforms.premultiplied.value = premultiplied ? 1 : 0;
-        renderer.resetState(); renderer.setRenderTarget(target);
-        renderer.render(entry.colourScene, entry.colourCamera);
+        const partial = usedW < target.width || usedH < target.height;
+        if (partial) { target.scissor.set(0, 0, usedW, usedH); target.scissorTest = true; }
+        else target.scissorTest = false;
+        const block = Reactor3D.SceneUniformBlock;
+        if (block) block._skip++;
+        try {
+            renderer.resetState(); renderer.setRenderTarget(target);
+            renderer.render(entry.colourScene, entry.colourCamera);
+        } finally {
+            if (block) block._skip--;
+            if (partial) target.scissorTest = false;
+        }
         return target;
     },
     bindQuad(quad, target) {

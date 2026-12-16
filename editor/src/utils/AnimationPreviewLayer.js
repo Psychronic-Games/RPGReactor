@@ -524,9 +524,8 @@
                             const queued = Reactor3D.GpuEffects.read(fx.gpu, target, (pixels, w, h) => {
                                 this._gpuLitPending = false;
                                 if (!pixels || generation !== this.generation || play !== this._plays) return;
-                                const data = Reactor3D.GpuEffects.downsample(pixels, w, h, LIT, LIT);
                                 let isLit = false;
-                                for (let i=3;i<data.length;i+=4) if (data[i]>=2) { isLit = true; break; }
+                                for (let i = 3; i < pixels.length; i += 4) if (pixels[i] >= 2) { isLit = true; break; }
                                 look(frame, isLit);
                             });
                             if (queued) looked(); else this._gpuLitPending = false;

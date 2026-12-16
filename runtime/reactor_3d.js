@@ -2003,12 +2003,18 @@ Reactor3D.GeometryDetail = {
             const source = state.source, count = source.attributes.position.count, index = level.geometry.index.array;
             if (job.step === 0) {
                 // The vertices the level uses, numbered in the order its triangles first use them.
-                if (!job.map) { job.map = new Int32Array(count).fill(-1); job.indices = new Uint32Array(index.length); }
+                if (!job.map) {
+                    let scratch = this._remapScratch;
+                    if (!scratch || scratch.length < count) scratch = this._remapScratch = new Int32Array(Math.max(count, 16384));
+                    scratch.fill(-1, 0, count);
+                    job.map = scratch;
+                    job.indices = new Uint32Array(index.length);
+                }
                 const map = job.map, out = job.indices, end = Math.min(index.length, job.at + 60000);
                 let n = job.n;
                 for (let i = job.at; i < end; i++) { const v = index[i]; let to = map[v]; if (to < 0) to = map[v] = n++; out[i] = to; }
                 job.n = n; job.at = end;
-                if (end < index.length) continue;
+                if (end < index.length) break;
                 if (n > count * this.COMPACT_SHARE) { queue.shift(); continue; }
                 job.keep = new Uint32Array(n);
                 for (let v = 0; v < count; v++) if (map[v] >= 0) job.keep[map[v]] = v;
@@ -2021,14 +2027,28 @@ Reactor3D.GeometryDetail = {
                 const attribute = source.attributes[job.names[job.name]], size = attribute.itemSize, from = attribute.array;
                 const into = job.arrays[job.names[job.name]] || (job.arrays[job.names[job.name]] = new from.constructor(job.n * size));
                 const keep = job.keep, end = Math.min(job.n, job.at + 20000);
-                for (let j = job.at; j < end; j++) { const o = keep[j] * size, t = j * size; for (let k = 0; k < size; k++) into[t + k] = from[o + k]; }
+                if (size === 3) {
+                    for (let j = job.at; j < end; j++) { const o = keep[j] * 3, t = j * 3; into[t] = from[o]; into[t + 1] = from[o + 1]; into[t + 2] = from[o + 2]; }
+                } else if (size === 2) {
+                    for (let j = job.at; j < end; j++) { const o = keep[j] * 2, t = j * 2; into[t] = from[o]; into[t + 1] = from[o + 1]; }
+                } else if (size === 4) {
+                    for (let j = job.at; j < end; j++) { const o = keep[j] * 4, t = j * 4; into[t] = from[o]; into[t + 1] = from[o + 1]; into[t + 2] = from[o + 2]; into[t + 3] = from[o + 3]; }
+                } else {
+                    for (let j = job.at; j < end; j++) { const o = keep[j] * size, t = j * size; for (let k = 0; k < size; k++) into[t + k] = from[o + k]; }
+                }
                 job.at = end;
                 if (end >= job.n) { job.name++; job.at = 0; }
                 continue;
             }
             const g = new THREE.BufferGeometry();
             for (const name of job.names) { const a = source.attributes[name]; g.setAttribute(name, new THREE.BufferAttribute(job.arrays[name], a.itemSize, a.normalized)); }
-            g.setIndex(new THREE.BufferAttribute(job.n < 65536 ? Uint16Array.from(job.indices) : job.indices, 1));
+            let idx = job.indices;
+            if (job.n < 65536) {
+                const len = idx.length, u16 = new Uint16Array(len);
+                for (let i = 0; i < len; i++) u16[i] = idx[i];
+                idx = u16;
+            }
+            g.setIndex(new THREE.BufferAttribute(idx, 1));
             g.boundingBox = level.geometry.boundingBox ? level.geometry.boundingBox.clone() : null;
             g.boundingSphere = level.geometry.boundingSphere ? level.geometry.boundingSphere.clone() : null;
             g.userData = Object.assign({}, level.geometry.userData, { rrCompact: true });
@@ -2240,12 +2260,17 @@ Reactor3D.GeometryDetail = {
      */
     SHADOW_TEXEL_ERROR: 0.5,
     silhouetteShadows: true,
-    forShadow(roots, origin, size, near) {
+    forShadow(roots, origin, size, near, far) {
         const swapped = [];
         if (!this.enabled || this._failed || !roots || typeof Worker === 'undefined' || !(this.SHADOW_TEXEL_ERROR > 0)) return swapped;
-        const focal = size * 0.5, center = this._shadowCenter || (this._shadowCenter = new THREE.Vector3());
+        const focal = size * 0.5, hasFar = Number.isFinite(far) && far > 0;
         for (const root of roots) {
             if (!root || !root.visible) continue;
+            if (hasFar && root.userData && root.userData.glbSize && root.matrixWorld) {
+                const e = root.matrixWorld.elements, reach = far + (Reactor3D.instanceSpan(root) || 1);
+                const dx = e[12] - origin.x, dy = e[13] - origin.y, dz = e[14] - origin.z;
+                if (dx * dx + dy * dy + dz * dz > reach * reach) continue;
+            }
             root.traverseVisible(object => {
                 // Casters wear a depth material here, so the view's test (which
                 // asks for the model's own material) cannot be asked again: the
@@ -2317,6 +2342,8 @@ Reactor3D.GeometryDetail = {
     _keptBy: null,
     /** Extra error allowance on skinned cutout hair at weak GPU low quality to avoid sub-pixel hair overdraw. */
     WEAK_HAIR_MULTIPLIER: 3,
+    /** Walk only character-models groups (and neighbor character-models) instead of gathering the full static scene tree. */
+    MODELS_ONLY: true,
     begin(scene, camera, height, keep) {
         const swapped = [];
         if (!this.enabled || this._failed || scene.overrideMaterial || typeof Worker === 'undefined' || !this.wanted(scene)) return swapped;
@@ -2347,7 +2374,7 @@ Reactor3D.GeometryDetail = {
             }
             kept.picks.length = 0;
         } else if (keyed && all.has(keep)) all.delete(keep);
-        Reactor3D.SceneWalk.each(scene, object => {
+        const visit = object => {
             if (object.name === "pieces" || object.name === "foliage" || object.name === "doors") return true;
             if (object.isMesh && !(object.layers.mask & 1)) return;
             if (!this.eligible(object)) { if (object.isMesh && object.geometry && !object.geometry.userData.rrOrderAsked && this.orderable(object)) this.askOrder(object); return; }
@@ -2366,7 +2393,21 @@ Reactor3D.GeometryDetail = {
             if (kept) kept.picks.push(object, object.geometry, selected, state);
             swapped.push([object, object.geometry]);
             object.geometry = selected;
-        });
+        };
+        const mg = this.MODELS_ONLY && scene ? (scene._rrModelsGroup || (scene._rrModelsGroup = scene.getObjectByName("character-models")) || (scene.userData && scene.userData.rrModelsGroup)) : null;
+        if (mg) {
+            if (mg.visible) Reactor3D.SceneWalk.each(mg, visit);
+            const ch = scene.children;
+            for (let i = 0; i < ch.length; i++) {
+                const child = ch[i];
+                if (child !== mg && child.visible && child.name && child.name.startsWith("neighbor:")) {
+                    const nmg = child._rrModelsGroup || (child._rrModelsGroup = child.getObjectByName("character-models"));
+                    if (nmg && nmg.visible) Reactor3D.SceneWalk.each(nmg, visit);
+                }
+            }
+        } else {
+            Reactor3D.SceneWalk.each(scene, visit);
+        }
         if (kept) { kept.left = every - 1; kept.scene = scene; kept.camera = camera; kept.height = height; kept.allowed = allowed; }
         return swapped;
     },
@@ -2374,9 +2415,12 @@ Reactor3D.GeometryDetail = {
         for (const [object, geometry] of swapped) object.geometry = geometry;
     },
     withOriginal(draw) {
-        const active = this._active || [], restore = [];
+        const active = this._active;
+        if (!active || !active.length) return draw();
+        const restore = [];
         for (const [object, original] of active) { restore.push([object, object.geometry]); object.geometry = original; }
-        try { return draw(); } finally { for (const [object, geometry] of restore) object.geometry = geometry; }
+        this._active = null;
+        try { return draw(); } finally { this._active = active; for (const [object, geometry] of restore) object.geometry = geometry; }
     }
 };
 
@@ -2400,7 +2444,7 @@ Reactor3D.SkeletonUpdates = {
     install(skeleton) {
         if (!skeleton || skeleton.__rrPaletteCache || skeleton.update !== THREE.Skeleton.prototype.update) return;
         const original = skeleton.update;
-        const state = { valid: false, texture: null, matrices: null, pose: null, values: null };
+        const state = { valid: false, texture: null, matrices: null, pose: null, values: null, inversesRef: null, inversesLen: 0 };
         skeleton.__rrPaletteCache = state;
         skeleton.update = function() {
             if (!Reactor3D.SkeletonUpdates.enabled) { state.valid = false; return original.call(this); }
@@ -2412,29 +2456,54 @@ Reactor3D.SkeletonUpdates = {
             state.epoch = epoch;
             const n = this.bones.length, matrices = this.boneMatrices;
             let same = Reactor3D.SkeletonUpdates.enabled && state.valid && state.matrices === matrices
-                && state.texture === this.boneTexture && state.pose.length === n * 32;
+                && state.texture === this.boneTexture && state.inversesRef === this.boneInverses
+                && state.inversesLen === n && state.pose && state.pose.length === n * 32;
             if (same) {
+                const pose = state.pose;
                 for (let i = 0; i < n && same; i++) {
                     const world = this.bones[i]?.matrixWorld.elements;
-                    const inverse = this.boneInverses[i].elements;
-                    for (let j = 0; j < 16; j++) {
-                        const value = world ? world[j] : (j % 5 === 0 ? 1 : 0);
-                        if (state.pose[i * 32 + j] !== value || state.pose[i * 32 + 16 + j] !== inverse[j]) { same = false; break; }
+                    const inv = this.boneInverses[i]?.elements;
+                    const off = i * 32;
+                    if (world) {
+                        for (let j = 0; j < 16; j++) {
+                            if (pose[off + j] !== world[j]) { same = false; break; }
+                        }
+                    } else {
+                        for (let j = 0; j < 16; j++) {
+                            if (pose[off + j] !== (j % 5 === 0 ? 1 : 0)) { same = false; break; }
+                        }
+                    }
+                    if (!same) break;
+                    if (inv) {
+                        for (let j = 0; j < 16; j++) {
+                            if (pose[off + 16 + j] !== inv[j]) { same = false; break; }
+                        }
+                    } else {
+                        for (let j = 0; j < 16; j++) {
+                            if (pose[off + 16 + j] !== (j % 5 === 0 ? 1 : 0)) { same = false; break; }
+                        }
                     }
                 }
                 // Respect callers that directly edit the exposed palette too.
-                for (let i = 0; same && i < matrices.length; i++) if (state.values[i] !== matrices[i]) same = false;
+                const vals = state.values;
+                for (let i = 0; same && i < matrices.length; i++) if (vals[i] !== matrices[i]) same = false;
             }
             if (same) return;
             original.call(this);
             if (!state.pose || state.pose.length !== n * 32) state.pose = new Float64Array(n * 32);
             if (!state.values || state.values.length !== matrices.length) state.values = new Float32Array(matrices.length);
+            const pose = state.pose;
             for (let i = 0; i < n; i++) {
                 const world = this.bones[i]?.matrixWorld.elements;
-                for (let j = 0; j < 16; j++) state.pose[i * 32 + j] = world ? world[j] : (j % 5 === 0 ? 1 : 0);
-                state.pose.set(this.boneInverses[i].elements, i * 32 + 16);
+                const inv = this.boneInverses[i]?.elements;
+                const off = i * 32;
+                if (world) pose.set(world, off);
+                else for (let j = 0; j < 16; j++) pose[off + j] = (j % 5 === 0 ? 1 : 0);
+                if (inv) pose.set(inv, off + 16);
+                else for (let j = 0; j < 16; j++) pose[off + 16 + j] = (j % 5 === 0 ? 1 : 0);
             }
-            state.values.set(matrices); state.matrices = matrices; state.texture = this.boneTexture; state.valid = true;
+            state.values.set(matrices); state.matrices = matrices; state.texture = this.boneTexture;
+            state.inversesRef = this.boneInverses; state.inversesLen = n; state.valid = true;
         };
     },
     /** Every visible skeleton's palette cached; re-checked every PREPARE_EVERY frames once settled (or when scene/models change). */
@@ -2442,7 +2511,7 @@ Reactor3D.SkeletonUpdates = {
     prepare(scene) {
         const walk = Reactor3D.SceneWalk;
         if (this.PREPARE_EVERY > 1 && this._preparedScene === scene) {
-            const cg = scene._rrModelsGroup || (scene._rrModelsGroup = scene.getObjectByName("character-models"));
+            const cg = scene._rrModelsGroup || (scene._rrModelsGroup = scene.getObjectByName("character-models")) || (scene.userData && scene.userData.rrModelsGroup);
             const mc = cg ? cg.children.length : 0;
             if (mc === this._preparedModels && this._prepareSkip > 0) {
                 this._prepareSkip--;
@@ -2451,7 +2520,7 @@ Reactor3D.SkeletonUpdates = {
             this._preparedModels = mc;
         } else {
             this._preparedScene = scene;
-            const cg = scene && (scene._rrModelsGroup || (scene._rrModelsGroup = scene.getObjectByName("character-models")));
+            const cg = scene && (scene._rrModelsGroup || (scene._rrModelsGroup = scene.getObjectByName("character-models")) || (scene.userData && scene.userData.rrModelsGroup));
             this._preparedModels = cg ? cg.children.length : 0;
         }
         const serial = walk.heldSerial(scene);
@@ -3177,8 +3246,16 @@ Reactor3D.ShaderWarmup = {
         }
         for (const texture of textures) {
             if (!texture || !texture.isTexture || texture.isVideoTexture || texture.isRenderTargetTexture || texture.isDataTexture || texture.isData3DTexture) continue;
-            // A picture still being made (a compressed copy in the transcoder) holds what wears it.
-            if (texture.userData && texture.userData.rrPending) { ready = false; continue; }
+            // A picture still being made (a compressed copy in the transcoder, or an async material/GLB image) holds what wears it.
+            if (texture.userData && texture.userData.rrPending) {
+                if (typeof texture.userData.rrPendingCheck === "function" && texture.userData.rrPendingCheck()) {
+                    delete texture.userData.rrPending;
+                    delete texture.userData.rrPendingCheck;
+                } else {
+                    ready = false;
+                    continue;
+                }
+            }
             const image = texture.image;
             if (!image || (image.tagName === "IMG" && !image.complete)) continue;
             if (this.uploaded(renderer, texture)) { this.noteSent(renderer, texture); continue; }
@@ -3520,6 +3597,37 @@ Reactor3D.ShaderWarmup = {
      */
     SKIP_SETTLED: true,
     SETTLED_STRIDE: 60,
+    _sceneSig(scene, extra) {
+        if (!scene) return extra | 0;
+        let h = (2166136261 ^ (extra | 0)) >>> 0;
+        if (Reactor3D.DrawBatches) {
+            h = Math.imul(h ^ ((Reactor3D.DrawBatches._serial | 0) + ((Reactor3D.DrawBatches._buildGen | 0) << 12)), 16777619) >>> 0;
+        }
+        const walkGroups = node => {
+            const ch = node.children;
+            const len = ch ? ch.length : 0;
+            const ends = len > 0 ? (((ch[0] && ch[0].id) | 0) ^ (((ch[len - 1] && ch[len - 1].id) | 0) << 8)) : 0;
+            h = Math.imul(h ^ (((node.visible ? 0x10000 : 0) + len) ^ ends), 16777619) >>> 0;
+            if (!node.visible || len === 0) return;
+            if (node.name === "character-models") {
+                for (let i = 0; i < len; i++) {
+                    const c = ch[i];
+                    if (!c || !c.visible) continue;
+                    const clen = c.children ? c.children.length : 0;
+                    const cid = clen > 0 && c.children[0] ? (c.children[0].id | 0) : 0;
+                    h = Math.imul(h ^ ((i << 16) ^ (clen << 8) ^ cid), 16777619) >>> 0;
+                }
+                return;
+            }
+            for (let i = 0; i < len; i++) {
+                const c = ch[i];
+                if (!c || c.isMesh || c.isSprite || c.isPoints || c.isLine || c.isLight) continue;
+                if (c.children) walkGroups(c);
+            }
+        };
+        walkGroups(scene);
+        return h;
+    },
     hide(renderer, scene, camera) {
         if (!this.enabled || !this.supported(renderer)) return null;
         this._serialActive = this.serial(renderer);
@@ -3534,7 +3642,7 @@ Reactor3D.ShaderWarmup = {
         const queue = this._queues.get(renderer);
         const busy = !!(queue && (queue.list.length || (queue.bands && queue.bands.length)));
         if (busy) this.pump(renderer);
-        const cg = scene && (scene._rrModelsGroup || (scene._rrModelsGroup = scene.getObjectByName("character-models")));
+        const cg = scene && (scene._rrModelsGroup || (scene._rrModelsGroup = scene.getObjectByName("character-models")) || (scene.userData && scene.userData.rrModelsGroup));
         const Q = Reactor3D.Quality;
         const rt = renderer && typeof renderer.getRenderTarget === "function" ? renderer.getRenderTarget() : null;
         const camLayers = camera && camera.layers ? (camera.layers.mask | 0) : 0;
@@ -3544,7 +3652,7 @@ Reactor3D.ShaderWarmup = {
             | (halfOn << 2)
             | (((Q ? (Q.g | 0) : 0) & 7) << 3)
             | (((Q ? (Q.c | 0) : 0) & 7) << 6);
-        const sceneSig = (scene ? scene.children.length : 0) + ((cg ? cg.children.length : 0) << 12) + (sh << 20);
+        const sceneSig = this._sceneSig(scene, sh);
         const slotKey = rt || renderer;
         let slot = this._settledSlots ? this._settledSlots.get(slotKey) : null;
         if (this.SKIP_SETTLED && !busy && this.lastHidden === 0 && slot
@@ -3848,7 +3956,7 @@ Reactor3D.SmallCull = {
             object.visible = false;
             hidden[count++] = object;
         };
-        const mg = this.MODELS_ONLY && scene ? (scene._rrModelsGroup || (scene._rrModelsGroup = scene.getObjectByName("character-models"))) : null;
+        const mg = this.MODELS_ONLY && scene ? (scene._rrModelsGroup || (scene._rrModelsGroup = scene.getObjectByName("character-models")) || (scene.userData && scene.userData.rrModelsGroup)) : null;
         if (mg) {
             if (mg.visible) Reactor3D.SceneWalk.each(mg, visit);
             const ch = scene.children;
@@ -3942,7 +4050,7 @@ Reactor3D.FrustumCullHolders = {
     begin(scene, camera) {
         if (!this.enabled || !scene || !camera || !camera.isPerspectiveCamera || typeof THREE === "undefined") return 0;
         let cg = scene._rrModelsGroup;
-        if (!cg || cg.parent !== scene) cg = scene._rrModelsGroup = scene.getObjectByName("character-models");
+        if (!cg || cg.parent !== scene) cg = scene._rrModelsGroup = scene.getObjectByName("character-models") || (scene.userData && scene.userData.rrModelsGroup);
         if (!cg || !cg.visible) return 0;
         const children = cg.children;
         if (children.length < 8) return 0;
@@ -4773,7 +4881,8 @@ Reactor3D.prepareMirrors = function(renderer, mapScene, scene, camera, scale, ca
         const crowd = mirrors.length && mapScene.mirrorHidden ? mapScene.mirrorHidden(camera) : null;
         // The characters' models, kept off the glass in the pictures (`Mirrors.clearOfGlass`).
         const bodies = mirrors.length && mapScene.mirrorBodies ? mapScene.mirrorBodies() : null;
-        Reactor3D.Mirrors.update(renderer, scene, camera, mirrors, crowd, mirrors.length && mapScene.mirrorSubject ? mapScene.mirrorSubject() : null, scale, bodies);
+        const needsSubject = mirrors.length > 0 && mirrors.some(m => !(m && m.userData && m.userData.rrMirrorPlane));
+        Reactor3D.Mirrors.update(renderer, scene, camera, mirrors, crowd, needsSubject && mapScene.mirrorSubject ? mapScene.mirrorSubject() : null, scale, bodies);
     } finally { if (shown) for (const object of shown) object.visible = false; }
 };
 
@@ -4812,7 +4921,20 @@ Reactor3D.Viewport.prototype.shadowsFollowRefresh = function() {
 Reactor3D.MIRRORS_FOLLOW_REFRESH = true;
 Reactor3D.Viewport.prototype.mirrorsFollowRefresh = function() {
     const pacing = typeof Graphics !== "undefined" ? Graphics.FramePacing : null, mirrors = Reactor3D.Mirrors;
-    return Reactor3D.MIRRORS_FOLLOW_REFRESH && !!pacing && !!pacing._active && !!mirrors && !!(mirrors.active || mirrors._chosen);
+    if (!(Reactor3D.MIRRORS_FOLLOW_REFRESH && !!pacing && !!pacing._active && !!mirrors && !!(mirrors.active || mirrors._chosen))) return false;
+    // Skip redundant mirror re-renders on 120/144Hz spare refreshes when neither models nor camera moved.
+    if (typeof pacing.movedNow === "function" && pacing.movedNow()) return true;
+    const cam = this._camera;
+    if (!cam) return true;
+    const m = cam.matrixWorld && cam.matrixWorld.elements;
+    if (!m) return true;
+    const last = this._lastMirrorCam || (this._lastMirrorCam = new Float32Array(16));
+    let changed = false;
+    for (let i = 0; i < 16; i++) {
+        if (Math.abs(last[i] - m[i]) > 1e-5) { changed = true; break; }
+    }
+    if (changed) { for (let i = 0; i < 16; i++) last[i] = m[i]; }
+    return changed;
 };
 Reactor3D.Viewport.prototype.spreadsUpdateWork = function() {
     const pacing = typeof Graphics !== "undefined" ? Graphics.FramePacing : null;
@@ -6546,128 +6668,6 @@ Reactor3D.Geometry.build = function(mapData, options) {
         mapData, standsAsCutout, maxFacade, isAuthored, declaredAt,
         paintedAt, isPaintedGround, paintedCells);
 
-    /*
-     * One footing for every piece of one wall.
-     *
-     * A piece of standing art used to take its depth from its own southern
-     * row, so the pieces of a single mural landed on different planes: the
-     * gateway on this map was built at depths 8, 9 and 11 at once, because its
-     * middle panel ends three rows north of the posts holding it up. Nothing
-     * could line up with anything — and art at different depths does not move
-     * together as the camera pans, which is what read as a sign sliding
-     * sideways against its own building while walking.
-     *
-     * Two pieces belong to one wall when they touch *and their row ranges
-     * overlap*. That second half is what keeps the rule honest. Touching alone
-     * swept a statue standing on the pavement into the building behind it and
-     * hoisted it thirty tiles up the facade, because everything in a street
-     * touches everything else in a long chain. Pieces of one mural interleave
-     * — the gateway's panel occupies rows the posts also occupy — while a prop
-     * in front of a wall merely meets its bottom edge.
-     */
-    const owner = new Int32Array(width * height).fill(-1);
-    objects.forEach((object, index) => {
-        for (const cell of object.cells) owner[cell.y * width + cell.x] = index;
-    });
-    /*
-     * A course of standing art shares its footing along the row, and only
-     * along the row.
-     *
-     * Standing art gets painted in pieces: the gateway's sign panel on this
-     * map is five separate one-column placements of the same object at shifted
-     * origins, flanked by posts that reach three rows further down. Each piece
-     * stood on its own bottom row, so one painted surface was built on three
-     * different planes at three different depths — the sign lined up with
-     * neither post, and slid against them as the view panned, because surfaces
-     * at different depths do not move together.
-     *
-     * Joining everything that touches fixed the gateway and broke the city:
-     * standing art is adjacent to standing art all the way down a street, so
-     * the region walked south to the map's edge and stood every wall in
-     * Moletown on row 50, thirty-eight tiles up, which put the towers off the
-     * top of the screen entirely.
-     *
-     * East and west only is what makes it safe. A course cannot walk southward
-     * however long the street is, so the footing is bounded by the tallest
-     * piece in one horizontal band — which is exactly the thing carrying the
-     * band. Row ranges have to overlap as well, so a course joins its own
-     * neighbours rather than whatever happens to abut its ends.
-     */
-    /*
-     * Pieces join into one structure, and a structure is never taller than the
-     * art it is made of.
-     *
-     * Moletown's gateway is scaffolding: tileset pieces standing in 3D with a
-     * charset sign hung on an event in front of them. The sign band and the
-     * posts holding it up are separate placements, so each stood on its own
-     * bottom row — the band at one depth, the posts two tiles behind it — and
-     * the sign lined up with one and slid against the other.
-     *
-     * Joining anything that touches fixes that and breaks the city: standing
-     * art abuts standing art all the way down a street, so the group walks
-     * south to the map's edge and stands every wall thirty-eight tiles up.
-     * Requiring pieces to begin on the same row bounds it and is too strict —
-     * posts start lower than the band they carry, which is the whole point of
-     * a post.
-     *
-     * A declared object knows how tall its own picture is, and that is the
-     * honest bound. A gateway assembled from a sixteen-row sheet may stand
-     * eight rows tall; a street of separate buildings may not fuse into a
-     * thirty-nine row wall, because no piece of it was ever drawn that tall.
-     */
-    const parent = objects.map((_, index) => index);
-    const span = objects.map(object => ({
-        minY: object.minY, maxY: object.maxY, tallest: object.sheetH || 0
-    }));
-    const find = index => {
-        while (parent[index] !== index) {
-            parent[index] = parent[parent[index]];
-            index = parent[index];
-        }
-        return index;
-    };
-    const join = (a, b) => {
-        const rootA = find(a);
-        const rootB = find(b);
-        if (rootA === rootB) return;
-        const minY = Math.min(span[rootA].minY, span[rootB].minY);
-        const maxY = Math.max(span[rootA].maxY, span[rootB].maxY);
-        const tallest = Math.max(span[rootA].tallest, span[rootB].tallest);
-        // Never taller than the tallest picture in it.
-        if (maxY - minY + 1 > tallest) return;
-        parent[rootB] = rootA;
-        span[rootA] = { minY, maxY, tallest };
-    };
-    for (let y = 0; y < height; y++) {
-        for (let x = 0; x < width; x++) {
-            const mine = owner[y * width + x];
-            if (mine < 0) continue;
-            const meet = (nx, ny) => {
-                if (nx >= width || ny >= height) return;
-                const theirs = owner[ny * width + nx];
-                if (theirs >= 0 && theirs !== mine) join(mine, theirs);
-            };
-            meet(x + 1, y);
-            meet(x, y + 1);
-        }
-    }
-    /*
-     * Each placement stands on its own bottom row, with one narrow exception.
-     *
-     * Every general merging rule tried here made something worse. Joining
-     * whatever touches walked the length of a street and stood the whole city
-     * on its southern edge. Bounding that by the art's own height stopped the
-     * runaway and still swept a shopfront into the cooling towers below it,
-     * which stacked the shopfront six rows up a wall that is not there — its
-     * windows and counters came out skewed and displaced, which is what
-     * "garbled" looked like.
-     *
-     * The one case that genuinely is one surface: several placements of the
-     * *same* tileset object, side by side, overlapping in rows. That is an
-     * author painting one object out column by column — Moletown's gateway is
-     * five one-column placements of the same piece — and it is not the same as
-     * two different objects that happen to abut.
-     */
     /*
      * North to south, which is the order 2D draws in.
      *
@@ -8641,6 +8641,8 @@ Reactor3D.MapScene.prototype.addParallaxGround = function(bitmap, tileSize, inde
     // Beneath the tile geometry in the same pass, so anything actually painted
     // on the map still draws over the picture of it.
     mesh.renderOrder = -1;
+    mesh.updateMatrix();
+    mesh.matrixAutoUpdate = false;
     Reactor3D.CoveredFloor.register(this._scene, mesh, bitmap, "cover");
     // The first layer is the floor everything else is measured against; the
     // rest are dressing laid over it.
@@ -8903,6 +8905,8 @@ Reactor3D.MapScene.prototype.addRoomPiece = function(piece, bitmap, roomHeight, 
             if (surface.shareMaterial) sharedMat = material;
         }
         const mesh = new THREE.Mesh(surface.geometry, material);
+        mesh.updateMatrix();
+        mesh.matrixAutoUpdate = false;
         // Behind the parallax grounds, which are behind the tiles.
         mesh.renderOrder = -2;
         mesh.userData.roomPiece = piece;
@@ -8919,7 +8923,7 @@ Reactor3D.MapScene.prototype.addRoomPiece = function(piece, bitmap, roomHeight, 
  * capped so a giant parallax does not become a giant mesh.
  */
 /** Split large shaped terrain floors into frustum-culled chunks so off-camera ground triangles are skipped. */
-Reactor3D.ChunkedGround = { enabled: true, CHUNK: 128, WEAK_CHUNK: 256, WEAK_STEP: 1 };
+Reactor3D.ChunkedGround = { enabled: true, CHUNK: 64, WEAK_CHUNK: 64, WEAK_STEP: 1 };
 Reactor3D.MapScene.prototype.groundPlaneChunks = function(width, height, y) {
     const map = this._terrainMap;
     if (!map || !Reactor3D.ChunkedGround || !Reactor3D.ChunkedGround.enabled) return null;
@@ -8938,37 +8942,67 @@ Reactor3D.MapScene.prototype.groundPlaneChunks = function(width, height, y) {
         for (let cx = 0; cx < segX; cx += chunkSeg) {
             const nx = Math.min(chunkSeg, segX - cx);
             const x0 = cx * stepX, w = nx * stepX;
-            const geometry = new THREE.PlaneGeometry(w, h, nx, nz);
+            let geometry = new THREE.PlaneGeometry(w, h, nx, nz);
             geometry.rotateX(-Math.PI / 2);
             geometry.translate(x0 + w / 2, y, z0 + h / 2);
             // Match the whole plane's UVs (0..1 across width x height, v=1 at z=0, v=0 at z=height).
             const uvs = geometry.attributes.uv.array;
             const positions = geometry.attributes.position.array;
+            let hFirst = NaN, flatChunk = true;
             for (let i = 0, u = 0; i < positions.length; i += 3, u += 2) {
                 const px = positions[i], pz = positions[i + 2];
                 uvs[u] = px / width;
                 uvs[u + 1] = 1 - pz / height;
-                positions[i + 1] += Reactor3D.terrainHeightAt(map, px, pz);
+                const th = Reactor3D.terrainHeightAt(map, px, pz);
+                if (i === 0) hFirst = th;
+                else if (flatChunk && Math.abs(th - hFirst) > 1e-6) flatChunk = false;
+                positions[i + 1] += th;
             }
-            geometry.attributes.position.needsUpdate = true;
-            geometry.attributes.uv.needsUpdate = true;
-            geometry.computeVertexNormals();
-            // Seamless normals across chunk boundaries using terrain finite differences.
-            const nrm = geometry.attributes.normal.array;
-            for (let i = 0; i < positions.length; i += 3) {
-                const px = positions[i], pz = positions[i + 2];
-                if (px > x0 + 1e-4 && px < x0 + w - 1e-4 && pz > z0 + 1e-4 && pz < z0 + h - 1e-4) continue;
-                const hL = Reactor3D.terrainHeightAt(map, Math.max(0, px - stepX), pz);
-                const hR = Reactor3D.terrainHeightAt(map, Math.min(width, px + stepX), pz);
-                const hU = Reactor3D.terrainHeightAt(map, px, Math.max(0, pz - stepZ));
-                const hD = Reactor3D.terrainHeightAt(map, px, Math.min(height, pz + stepZ));
-                const dx = (Math.min(width, px + stepX) - Math.max(0, px - stepX)) || stepX;
-                const dz = (Math.min(height, pz + stepZ) - Math.max(0, pz - stepZ)) || stepZ;
-                const nxv = (hL - hR) / dx, nzv = (hU - hD) / dz;
-                const inv = 1 / Math.hypot(nxv, 1, nzv);
-                nrm[i] = nxv * inv; nrm[i + 1] = inv; nrm[i + 2] = nzv * inv;
+            if (flatChunk) {
+                // Verify 1-step normal border is also flat at hFirst before collapsing to 2 triangles.
+                for (let i = 0; flatChunk && i < positions.length; i += 3) {
+                    const px = positions[i], pz = positions[i + 2];
+                    if (px > x0 + 1e-4 && px < x0 + w - 1e-4 && pz > z0 + 1e-4 && pz < z0 + h - 1e-4) continue;
+                    if (Math.abs(Reactor3D.terrainHeightAt(map, Math.max(0, px - stepX), pz) - hFirst) > 1e-6
+                        || Math.abs(Reactor3D.terrainHeightAt(map, Math.min(width, px + stepX), pz) - hFirst) > 1e-6
+                        || Math.abs(Reactor3D.terrainHeightAt(map, px, Math.max(0, pz - stepZ)) - hFirst) > 1e-6
+                        || Math.abs(Reactor3D.terrainHeightAt(map, px, Math.min(height, pz + stepZ)) - hFirst) > 1e-6) {
+                        flatChunk = false;
+                    }
+                }
             }
-            geometry.attributes.normal.needsUpdate = true;
+            if (flatChunk) {
+                geometry.dispose();
+                geometry = new THREE.PlaneGeometry(w, h, 1, 1);
+                geometry.rotateX(-Math.PI / 2);
+                geometry.translate(x0 + w / 2, y + hFirst, z0 + h / 2);
+                const fUvs = geometry.attributes.uv.array, fPos = geometry.attributes.position.array;
+                for (let i = 0, u = 0; i < fPos.length; i += 3, u += 2) {
+                    fUvs[u] = fPos[i] / width;
+                    fUvs[u + 1] = 1 - fPos[i + 2] / height;
+                }
+                geometry.attributes.uv.needsUpdate = true;
+            } else {
+                geometry.attributes.position.needsUpdate = true;
+                geometry.attributes.uv.needsUpdate = true;
+                geometry.computeVertexNormals();
+                // Seamless normals across chunk boundaries using terrain finite differences.
+                const nrm = geometry.attributes.normal.array;
+                for (let i = 0; i < positions.length; i += 3) {
+                    const px = positions[i], pz = positions[i + 2];
+                    if (px > x0 + 1e-4 && px < x0 + w - 1e-4 && pz > z0 + 1e-4 && pz < z0 + h - 1e-4) continue;
+                    const hL = Reactor3D.terrainHeightAt(map, Math.max(0, px - stepX), pz);
+                    const hR = Reactor3D.terrainHeightAt(map, Math.min(width, px + stepX), pz);
+                    const hU = Reactor3D.terrainHeightAt(map, px, Math.max(0, pz - stepZ));
+                    const hD = Reactor3D.terrainHeightAt(map, px, Math.min(height, pz + stepZ));
+                    const dx = (Math.min(width, px + stepX) - Math.max(0, px - stepX)) || stepX;
+                    const dz = (Math.min(height, pz + stepZ) - Math.max(0, pz - stepZ)) || stepZ;
+                    const nxv = (hL - hR) / dx, nzv = (hU - hD) / dz;
+                    const inv = 1 / Math.hypot(nxv, 1, nzv);
+                    nrm[i] = nxv * inv; nrm[i + 1] = inv; nrm[i + 2] = nzv * inv;
+                }
+                geometry.attributes.normal.needsUpdate = true;
+            }
             geometry.computeBoundingSphere();
             geometry.userData.terrainBaseY = y;
             geometry.userData.terrainPlane = true;
@@ -9287,7 +9321,9 @@ Reactor3D.MapScene.prototype.addSkyImage = function(sky, bitmap, tileSize) {
     this._materials.push(material);
     const geometry = new THREE.SphereGeometry(radius, 48, 24);
     const mesh = new THREE.Mesh(geometry, material);
-    mesh.renderOrder = -100;
+    // Draw at the end of the opaque pass (before all transparents) so hardware Early-Z
+    // rejects sky pixels covered by buildings, terrain, and characters.
+    mesh.renderOrder = 100;
     mesh.frustumCulled = false;
     mesh.castShadow = false;
     mesh.receiveShadow = false;
@@ -9523,10 +9559,12 @@ Reactor3D.CoveredFloor = {
                 let safe = true;
                 Reactor3D.SceneWalk.each(scene, object => {
                     if (!safe || !object.material || object === floor.mesh || object === cover.mesh || !object.layers.test(camera.layers)) return;
-                    for (const m of [].concat(object.material || [])) {
-                        if (!m.visible || !m.transparent || object.renderOrder < -2 || object.renderOrder > -1) continue;
+                    const mats = Array.isArray(object.material) ? object.material : null;
+                    for (let i = 0, n = mats ? mats.length : 1; i < n; i++) {
+                        const m = mats ? mats[i] : object.material;
+                        if (!m || !m.visible || !m.transparent || object.renderOrder < -2 || object.renderOrder > -1) continue;
                         const known = this._surfaces.get(object);
-                        if (!known || object.parent !== floor.mesh.parent || !this.intact(known, true)) safe = false;
+                        if (!known || object.parent !== floor.mesh.parent || !this.intact(known, true)) { safe = false; break; }
                     }
                 });
                 if (safe) { hidden.push(floor.mesh); floor.mesh.visible = false; }
@@ -10919,6 +10957,10 @@ Reactor3D.MapScene.prototype.syncVolumeLights = function(declared, focus) {
     // Which declared light was packed at which index (LightVolume).
     const seen = this._volumeSeen || (this._volumeSeen = []);
     seen.length = 0;
+    const gridReach = uniforms.__rrGridReach && uniforms.__rrGridReach.length >= max
+        ? uniforms.__rrGridReach
+        : (uniforms.__rrGridReach = new Float32Array(max));
+    let anyGridReach = false;
     // Bounds belong to this light update only: every beam sees the same pose,
     // but the next update must see movement, animation and replaced models.
     let beamBounds = null;
@@ -10979,15 +11021,21 @@ Reactor3D.MapScene.prototype.syncVolumeLights = function(declared, focus) {
         if (beam) {
             // A Quality level may keep where a beam lands for a few updates (Quality.beamEvery): its march through
             // every model's box was most of the lights' sync while the party walked.
-            const Q = Reactor3D.Quality, every = Q && Q.beamEvery ? Q.beamEvery() : 1, tick = typeof Graphics !== "undefined" ? Graphics.frameCount : 0;
+            const Q = Reactor3D.Quality, rawEvery = Q && Q.beamEvery ? Q.beamEvery() : 1;
+            const editorTick = Reactor3D._editorRefreshCount || 0;
+            const every = editorTick > 0 ? Math.max(rawEvery, 4) : rawEvery;
+            const tick = typeof Graphics !== "undefined" && Number.isFinite(Graphics.frameCount) ? Graphics.frameCount : editorTick;
             const kept = light.__rrBeamKept;
             let landed;
-            if (every > 1 && kept && tick - kept.tick < every && tick >= kept.tick && kept.radius === radius) landed = kept.landed;
-            else {
+            if (every > 1 && kept && tick - kept.tick < every && tick >= kept.tick && kept.radius === radius
+                && kept.x === light.x && kept.y === light.y && kept.h === y && kept.ax === ax && kept.ay === ay && kept.az === az) {
+                landed = kept.landed;
+            } else {
                 landed = Reactor3D.beamHit(light.x, light.y, y, ax, ay, az, radius, this, beamBounds || (beamBounds = new Map()));
                 if (every > 1) {
                     const store = kept || {};
                     store.tick = tick; store.radius = radius; store.landed = landed;
+                    store.x = light.x; store.y = light.y; store.h = y; store.ax = ax; store.ay = ay; store.az = az;
                     if (!kept) try { Object.defineProperty(light, "__rrBeamKept", { value: store, enumerable: false, configurable: true, writable: true }); } catch (error) { /* a sealed light is marched each update */ }
                 }
             }
@@ -11006,6 +11054,8 @@ Reactor3D.MapScene.prototype.syncVolumeLights = function(declared, focus) {
         }
         const at = count * 4;
         seen.push(light, count);
+        if (light.maxRadius > reach) { gridReach[count] = light.maxRadius; anyGridReach = true; }
+        else gridReach[count] = 0;
         pos[at] = x; pos[at + 1] = y; pos[at + 2] = z; pos[at + 3] = reach;
         // The colour's w says the shape: 0 a sphere, 1 a cone, 2 a beam. The
         // aim's w is what that shape needs — the cone's cosine of its half
@@ -11034,9 +11084,10 @@ Reactor3D.MapScene.prototype.syncVolumeLights = function(declared, focus) {
             aim[dot] = 0; aim[dot + 1] = -1; aim[dot + 2] = 0; aim[dot + 3] = -1;
         }
         if (light.shadow !== false) {
-            const gap = Math.hypot((light.x || 0) - fx, (light.y || 0) - fy) - radius;
+            const rankRadius = light.baseRadius > 0 ? light.baseRadius : (light.priorityRadius === undefined ? radius : light.priorityRadius);
+            const gap = Math.hypot((light.x || 0) - fx, (light.y || 0) - fy) - rankRadius;
             // A sun's shadows reach from its height down to the edge of the ground it lights.
-            const castReach = sun ? Math.hypot(radius, height) : radius;
+            const castReach = sun ? Math.hypot(radius, height) : (light.maxRadius > radius ? light.maxRadius : radius);
             candidates.push({
                 index: count,
                 id: light.id !== undefined && light.id !== null ? String(light.id) : "#" + count,
@@ -11046,13 +11097,14 @@ Reactor3D.MapScene.prototype.syncVolumeLights = function(declared, focus) {
                 // light lands on the player: where it really is, its shape
                 // and aim, and how bright it is.
                 lightY: y, spot, beam, sun, dir: sunDir, ax, ay, az, cosHalf, width,
-                priorityRadius: sun ? castReach : light.priorityRadius === undefined ? radius : light.priorityRadius,
+                priorityRadius: sun ? castReach : rankRadius,
                 strength: (light.priorityIntensity === undefined ? (light.intensity === undefined ? 1 : light.intensity) : light.priorityIntensity) * (r + g + b) / 3,
                 carrier: light.carrier || null
             });
         }
         count++;
     }
+    uniforms.__rrHasGridReach = anyGridReach;
     uniforms.rrLightCount.value = count;
     Reactor3D.setKeyLight(uniforms, count);
     Reactor3D.LightGrid.update(uniforms, focus);
@@ -11229,11 +11281,26 @@ Reactor3D.MapScene.prototype.mirrorBodies = function() {
 /** The points a mirror tries to show: the player's feet, chest and head. */
 Reactor3D.MapScene.prototype.mirrorSubject = function() {
     const holder = this.reflectionSubject();
-    if (!holder) return null;
-    const box = new THREE.Box3().setFromObject(holder.object);
+    if (!holder || !holder.object) return null;
+    const obj = holder.object;
+    const pts = this._mirrorSubjectPts || (this._mirrorSubjectPts = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()]);
+    const gs = obj.userData && obj.userData.glbSize;
+    if (gs && gs.y > 0) {
+        const sy = Math.abs(obj.scale ? obj.scale.y : 1) || 1;
+        const h = gs.y * sy;
+        const e = obj.matrixWorld ? obj.matrixWorld.elements : null;
+        const px = e ? e[12] : obj.position.x, py = e ? e[13] : obj.position.y, pz = e ? e[14] : obj.position.z;
+        pts[0].set(px, py + 0.1, pz);
+        pts[1].set(px, py + h * 0.5, pz);
+        pts[2].set(px, py + Math.max(0.2, h - 0.15), pz);
+        return pts;
+    }
+    const box = (this._mirrorSubjectBox || (this._mirrorSubjectBox = new THREE.Box3())).setFromObject(obj);
     if (box.isEmpty()) return null;
-    const mid = box.getCenter(new THREE.Vector3());
-    return [new THREE.Vector3(mid.x, box.min.y + 0.1, mid.z), mid, new THREE.Vector3(mid.x, box.max.y - 0.15, mid.z)];
+    const mid = box.getCenter(pts[1]);
+    pts[0].set(mid.x, box.min.y + 0.1, mid.z);
+    pts[2].set(mid.x, box.max.y - 0.15, mid.z);
+    return pts;
 };
 
 /**
@@ -11241,9 +11308,12 @@ Reactor3D.MapScene.prototype.mirrorSubject = function() {
  * outside it (`guestModels`, the battle room's props and battlers).
  */
 Reactor3D.MapScene.prototype.reflectionHolders = function() {
-    const own = this._modelInstances ? [...this._modelInstances.values()] : [];
+    const out = this._reflectHoldersBuf || (this._reflectHoldersBuf = []);
+    out.length = 0;
+    if (this._modelInstances) for (const holder of this._modelInstances.values()) out.push(holder);
     const guests = typeof this.guestModels === "function" ? this.guestModels() : null;
-    return guests ? own.concat([...guests]) : own;
+    if (guests) for (const g of guests) out.push(g);
+    return out;
 };
 
 /** Who a mirror shows first: the player's model, or the host's pick (`guestSubject`, the battle's lead actor). */
@@ -11317,20 +11387,40 @@ Reactor3D.MapScene.prototype.mirrorCandidates = function(camera) {
         const still = object.userData.pieceChunk !== undefined || !!object.userData.water;
         let sphere = still ? object.userData.__rrMirrorSphere : null;
         if (!sphere) {
-            const box = (still ? new THREE.Box3() : scratch.box).setFromObject(object);
-            sphere = box.isEmpty() ? null : box.getBoundingSphere(still ? new THREE.Sphere() : scratch.sphere);
-            if (still) object.userData.__rrMirrorSphere = sphere;
+            const gs = !still && object.userData && object.userData.glbSize;
+            if (gs && object.matrixWorld) {
+                const e = object.matrixWorld.elements;
+                const sy = Math.abs(object.scale ? object.scale.y : 1) || 1;
+                const rad = (Reactor3D.instanceSpan(object) || 1) * 0.5;
+                sphere = scratch.sphere;
+                sphere.center.set(e[12], e[13] + gs.y * sy * 0.5, e[14]);
+                sphere.radius = rad;
+            } else {
+                const box = (still ? new THREE.Box3() : scratch.box).setFromObject(object);
+                sphere = box.isEmpty() ? null : box.getBoundingSphere(still ? new THREE.Sphere() : scratch.sphere);
+                if (still) object.userData.__rrMirrorSphere = sphere;
+            }
         }
         sphereOf = sphere;
         return sphere ? Math.max(0, sphere.center.distanceTo(camera.position) - sphere.radius) : Infinity;
     };
     // Those in view first, nearest first: the list is cut at twelve.
-    return this._mirrorList.list
-        .filter(object => object.parent && object.visible)
-        .map(object => { const far = distance(object); return { object, distance: far, inView: !!sphereOf && frustum.intersectsSphere(sphereOf) }; })
-        .filter(entry => entry.distance <= reach || (entry.inView && entry.distance <= viewReach))
-        .sort((a, b) => (b.inView - a.inView) || (a.distance - b.distance))
-        .slice(0, 12).map(entry => entry.object);
+    const ranked = this._mirrorRanked || (this._mirrorRanked = []);
+    ranked.length = 0;
+    const rawList = this._mirrorList.list;
+    for (let i = 0; i < rawList.length; i++) {
+        const object = rawList[i];
+        if (!object.parent || !object.visible) continue;
+        const far = distance(object);
+        const inView = !!sphereOf && frustum.intersectsSphere(sphereOf);
+        if (far <= reach || (inView && far <= viewReach)) ranked.push({ object, distance: far, inView });
+    }
+    ranked.sort((a, b) => (b.inView - a.inView) || (a.distance - b.distance));
+    const result = this._mirrorResult || (this._mirrorResult = []);
+    result.length = 0;
+    const limit = Math.min(12, ranked.length);
+    for (let i = 0; i < limit; i++) result.push(ranked[i].object);
+    return result;
 };
 
 /** How strongly a model mirrors: its shiniest lit material's reflection (0 for none), worked out once it has meshes. */
@@ -11679,6 +11769,8 @@ Reactor3D.HalfHaze = {
         u.rrHazeDepthScale.value.set(1 / w, 1 / h);
         u.rrHazeDepthOn.value = 1;
         const autoClear = renderer.autoClear, clearColour = renderer.getClearColor(this._clear || (this._clear = new THREE.Color())), clearAlpha = renderer.getClearAlpha();
+        const rInfo = renderer.info && renderer.info.render;
+        const autoReset = !renderer.info || renderer.info.autoReset !== false;
         try {
             if (shrunk) {
                 const shrink = this.shrinkQuad();
@@ -11693,21 +11785,26 @@ Reactor3D.HalfHaze = {
                 renderer.setClearColor(0x000000, 0);
                 renderer.clear(true, false, false);
                 renderer.autoClear = false;
+                const callsBefore = rInfo ? rInfo.calls : -1;
                 renderer.render(group, camera);
-                // Matched to each pixel's surface while the light keeps the small depth (a colour-only target: the depth is read).
-                const view = this.matchSurfaces && fromLight && Reactor3D.HalfLight && Reactor3D.HalfLight.matchSurfaces ? Reactor3D.colourOnly(renderer, target) : null;
-                renderer.setRenderTarget(view || target);
-                const qu = this._quad.material.uniforms, matched = !!view;
-                qu.map.value = half.texture;
-                qu.matched.value = matched ? 1 : 0;
-                qu.small.value = matched ? light.texture : null;
-                qu.depth.value = matched ? target.depthTexture : null;
-                const pi = camera.projectionMatrixInverse.elements;
-                qu.toDistance.value.set(pi[10], pi[14], pi[11], pi[15]);
-                qu.hazeStep.value.set(target.width / w, target.height / h);
-                qu.sameSurface.value = 0.03;
-                qu.plainSpread.value = Reactor3D.HalfLight ? Reactor3D.HalfLight.PLAIN_SPREAD : 0.02;
-                renderer.render(this._quad.scene, this._quad.camera);
+                if (!rInfo || (autoReset ? rInfo.calls > 0 : rInfo.calls > callsBefore)) {
+                    // Matched to each pixel's surface while the light keeps the small depth (a colour-only target: the depth is read).
+                    const view = this.matchSurfaces && fromLight && Reactor3D.HalfLight && Reactor3D.HalfLight.matchSurfaces ? Reactor3D.colourOnly(renderer, target) : null;
+                    renderer.setRenderTarget(view || target);
+                    const qu = this._quad.material.uniforms, matched = !!view;
+                    qu.map.value = half.texture;
+                    qu.matched.value = matched ? 1 : 0;
+                    qu.small.value = matched ? light.texture : null;
+                    qu.depth.value = matched ? target.depthTexture : null;
+                    const pi = camera.projectionMatrixInverse.elements;
+                    qu.toDistance.value.set(pi[10], pi[14], pi[11], pi[15]);
+                    qu.hazeStep.value.set(target.width / w, target.height / h);
+                    qu.sameSurface.value = 0.03;
+                    qu.plainSpread.value = Reactor3D.HalfLight ? Reactor3D.HalfLight.PLAIN_SPREAD : 0.02;
+                    renderer.render(this._quad.scene, this._quad.camera);
+                } else {
+                    renderer.setRenderTarget(target);
+                }
             }
             // The halo of what shines, over the haze: its feeders against the shrunk depth, then laid on the pass.
             if (list.halo) {
@@ -12287,15 +12384,26 @@ Reactor3D.LightCores = {
             taken.push(core);
         }
         if (taken.length < this.MIN || taken.length > this.CAPACITY) { taken.length = 0; return null; }
-        // Anything else three would sort among the cores.
-        this._foreign = false; this._group = group; this._mesh = record.mesh;
-        Reactor3D.SceneWalk.each(scene, this._look || (this._look = object => {
-            if (object.renderOrder !== Reactor3D.LightCores.ORDER || object === Reactor3D.LightCores._mesh) return false;
-            if (object.parent === Reactor3D.LightCores._group && object.userData.rrLightCore) return false;
-            if (object.isMesh || object.isSprite || object.isLine || object.isPoints) Reactor3D.LightCores._foreign = true;
-            return false;
-        }));
-        this._group = null; this._mesh = null;
+        // Anything else three would sort among the cores (cached per scene structure so SceneWalk.LAZY_HOLD isn't defeated every pass).
+        const cg = scene._rrModelsGroup || (scene._rrModelsGroup = scene.getObjectByName("character-models"));
+        const foreignSig = scene.children.length + (group.children.length << 10) + ((cg ? cg.children.length : 0) << 18);
+        if (record._foreignScene !== scene || record._foreignSig !== foreignSig || (record._foreignSkip || 0) <= 0) {
+            this._foreign = false; this._group = group; this._mesh = record.mesh;
+            Reactor3D.SceneWalk.each(scene, this._look || (this._look = object => {
+                if (object.renderOrder !== Reactor3D.LightCores.ORDER || object === Reactor3D.LightCores._mesh) return false;
+                if (object.parent === Reactor3D.LightCores._group && object.userData.rrLightCore) return false;
+                if (object.isMesh || object.isSprite || object.isLine || object.isPoints) Reactor3D.LightCores._foreign = true;
+                return false;
+            }));
+            this._group = null; this._mesh = null;
+            record._foreignScene = scene;
+            record._foreignSig = foreignSig;
+            record._foreignVal = this._foreign;
+            record._foreignSkip = this._foreign ? 0 : 15;
+        } else {
+            record._foreignSkip--;
+            this._foreign = !!record._foreignVal;
+        }
         if (this._foreign) { taken.length = 0; this.refused++; return null; }
         record.drawn = false;
         record.standing = true;
@@ -12803,8 +12911,8 @@ Reactor3D.screenScaleAt = function(camera, x, y, z) {
 
     // How far along the way the camera is looking, not how far away in a
     // straight line: what a perspective camera divides by is the depth.
-    const point = new THREE.Vector3(x, y, z);
-    const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+    const point = (this._screenScalePt || (this._screenScalePt = new THREE.Vector3())).set(x, y, z);
+    const forward = (this._screenScaleFwd || (this._screenScaleFwd = new THREE.Vector3())).set(0, 0, -1).applyQuaternion(camera.quaternion);
     const depth = point.sub(camera.position).dot(forward);
     if (!(depth > 0.001)) return 1;
 

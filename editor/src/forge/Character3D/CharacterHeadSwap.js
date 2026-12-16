@@ -21,6 +21,41 @@
     const MOUTH_PARTS = new Set(['Teeth', 'Tongue', 'Mouth inside']);
     const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
+    /** Fast zero-string integer-quantized vertex welding (replaces P[i].toFixed(5|6) string Map loops). */
+    function weldPositions(P, count, scale, extra) {
+        let cap = 1; while (cap < count * 2) cap <<= 1;
+        const mask = cap - 1, table = new Int32Array(cap).fill(-1);
+        const qx = new Int32Array(count), qy = new Int32Array(count), qz = new Int32Array(count);
+        const canon = new Int32Array(count);
+        for (let i = 0; i < count; i++) {
+            const x = Math.round(P[i * 3] * scale) | 0, y = Math.round(P[i * 3 + 1] * scale) | 0, z = Math.round(P[i * 3 + 2] * scale) | 0;
+            qx[i] = x; qy[i] = y; qz[i] = z;
+            const ex = extra ? (extra[i] | 0) : 0;
+            let slot = ((Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(z, 83492791) ^ Math.imul(ex, 2654435761)) >>> 0) & mask;
+            for (;;) {
+                const o = table[slot];
+                if (o < 0) { table[slot] = i; canon[i] = i; break; }
+                if (qx[o] === x && qy[o] === y && qz[o] === z && (!extra || (extra[o] | 0) === ex)) { canon[i] = o; break; }
+                slot = (slot + 1) & mask;
+            }
+        }
+        return canon;
+    }
+
+    function weldGroups(P, count, scale) {
+        const canon = weldPositions(P, count, scale);
+        const groups = new Map();
+        for (let i = 0; i < count; i++) {
+            const o = canon[i];
+            if (o !== i) {
+                let l = groups.get(o);
+                if (!l) groups.set(o, l = [o]);
+                l.push(i);
+            }
+        }
+        return groups;
+    }
+
     // Fast 3D dense spatial grid (linked-list over Int32Array); falls back to Map if bounds exceed 2M cells.
     function buildPointGrid(P, ids, cell) {
         const count = ids ? ids.length : (P.length / 3) | 0;
@@ -543,12 +578,10 @@
     function smoothFollowMap(Fm, cP, cI, cS, corner, origin, E, lift, mouth, INSIDE) {
         const m = (cP.length / 3) | 0, I = Uint32Array.from(cI), nb = Array.from({ length: m }, () => new Set());
         for (let t = 0; t < I.length; t += 3) for (let j = 0; j < 3; j++) { nb[I[t + j]].add(I[t + (j + 1) % 3]); nb[I[t + j]].add(I[t + (j + 2) % 3]); }
-        const at = new Map();
+        const canon0 = weldPositions(cP, m, 1e5, cS);
         for (let i = 0; i < m; i++) {
-            const k = cP[i * 3].toFixed(5) + ',' + cP[i * 3 + 1].toFixed(5) + ',' + cP[i * 3 + 2].toFixed(5) + ',' + (cS[i] || 0);
-            const o = at.get(k);
-            if (o === undefined) at.set(k, i);
-            else { for (const x of nb[i]) nb[o].add(x); nb[i] = nb[o]; }
+            const o = canon0[i];
+            if (o !== i) { for (const x of nb[i]) nb[o].add(x); nb[i] = nb[o]; }
         }
         const dataOfC = new Int32Array(m); for (const [k, at0] of corner) dataOfC[at0] = Math.floor(k / 65536);
         const band = new Float32Array(m), activeBand = [];
@@ -878,8 +911,7 @@
             ease[i] = Math.min(1, h + 2 * h * (1 - h));   // (most where the two moves meet)
         }
         // Then evened where it moved (eight rounds, each a step in and a step back out), the scan's seam points as one.
-        const rep = new Int32Array(n), at = new Map();
-        for (let i = 0; i < n; i++) { const k = pos0[i * 3].toFixed(6) + ',' + pos0[i * 3 + 1].toFixed(6) + ',' + pos0[i * 3 + 2].toFixed(6); const o = at.get(k); rep[i] = o === undefined ? (at.set(k, i), i) : o; }
+        const rep = weldPositions(pos0, n, 1e6);
         const nb = Array.from({ length: n }, () => new Set());
         for (let t = 0; t < index.length; t += 3) for (let j = 0; j < 3; j++) { const a = rep[index[t + j]]; nb[a].add(rep[index[t + (j + 1) % 3]]); nb[a].add(rep[index[t + (j + 2) % 3]]); }
         for (let i = 0; i < n; i++) nb[i].delete(i);
@@ -985,8 +1017,7 @@
         const bodyUV = flatten(bodyTris, bodyOuter, bodyInner, v => sOfAng(angV(v)), v => [S[v * 3], S[v * 3 + 1], S[v * 3 + 2]]);
         if (!bodyUV) return null;
         // The head's band, its points at one place taken as one (the scan's seam down the back of the neck).
-        const weld = new Int32Array(n), at = new Map();
-        for (let i = 0; i < n; i++) { const k = HP[i * 3].toFixed(6) + ',' + HP[i * 3 + 1].toFixed(6) + ',' + HP[i * 3 + 2].toFixed(6); const o = at.get(k); weld[i] = o === undefined ? (at.set(k, i), i) : o; }
+        const weld = weldPositions(HP, n, 1e6);
         let hz = 0; for (const i of edge) hz += HP[i * 3 + 2]; hz /= edge.length || 1;
         const inHead = i => HP[i * 3 + 1] < -topAt(HP[i * 3 + 2] - hz), headTris = [], hseen = new Set();
         for (let t = 0; t < index.length; t += 3) { const a = index[t], b = index[t + 1], c = index[t + 2]; if (!inHead(a) || !inHead(b) || !inHead(c)) continue;
@@ -1193,7 +1224,8 @@
      */
     function faceMove(pack, F, DM, SN, origin, E, pos, n, data) {
         const T = landmarkTools(origin, E);
-        const skin = [...new Set(pack.body.source)].filter(v => F.w[v] > 0.3 && SN[v * 3 + 1] > origin[1] - 1.5 * E);
+        const bodyUnique = pack._bodyUnique || (pack._bodyUnique = [...new Set(pack.body.source)]);
+        const skin = bodyUnique.filter(v => F.w[v] > 0.3 && SN[v * 3 + 1] > origin[1] - 1.5 * E);
         const moved = skin.filter(v => Math.abs(DM[v * 3]) + Math.abs(DM[v * 3 + 1]) + Math.abs(DM[v * 3 + 2]) > 1e-6);
         if (!moved.length) return 0;
         // The landmarks: this head's from its own shape, MakeHuman's from its neutral face (its lips where its lip
@@ -1297,8 +1329,8 @@
             cw[i] = smooth(origin[1] - top * E, origin[1] - (top + 0.15) * E, pos[i * 3 + 1]); }
           smoothMasked(cw, 20); }
         // (Points at one place, the scan's seams, take one move: each copy evened alone, they parted along the seam in a crease.)
-        { const at = new Map(); for (let i = 0; i < n; i++) { const k = pos[i * 3].toFixed(6) + ',' + pos[i * 3 + 1].toFixed(6) + ',' + pos[i * 3 + 2].toFixed(6); let l = at.get(k); if (!l) at.set(k, l = []); l.push(i); }
-          for (const l of at.values()) { if (l.length < 2) continue; const m = [0, 0, 0]; for (const i of l) for (let k = 0; k < 3; k++) m[k] += D[i * 3 + k] / l.length; for (const i of l) for (let k = 0; k < 3; k++) D[i * 3 + k] = m[k]; } }
+        { const groups = weldGroups(pos, n, 1e6);
+          for (const l of groups.values()) { const m = [0, 0, 0]; for (const i of l) for (let k = 0; k < 3; k++) m[k] += D[i * 3 + k] / l.length; for (const i of l) for (let k = 0; k < 3; k++) D[i * 3 + k] = m[k]; } }
         // And twelve passes more round the mouth's corners (each half its own and half its neighbours'), where the two
         // lips join: there neighbouring points took very different moves, and fuller lips opened the corner in a jagged
         // gash with a tooth showing.
@@ -1326,8 +1358,8 @@
         }
         // Points at one place (the copies along the line where the lips meet, one each lip's) move as one, by their mean:
         // each by its own lip, fuller lips (a people's, the lip sliders) parted at rest, a jagged slit with the teeth in it.
-        { const at = new Map(); for (let i = 0; i < n; i++) { const k = pos[i * 3].toFixed(5) + ',' + pos[i * 3 + 1].toFixed(5) + ',' + pos[i * 3 + 2].toFixed(5); const l = at.get(k); if (l) l.push(i); else at.set(k, [i]); }
-            for (const l of at.values()) if (l.length > 1) for (let k = 0; k < 3; k++) { let m = 0; for (const i of l) m += D[i * 3 + k]; m /= l.length; for (const i of l) D[i * 3 + k] = m; } }
+        { const groups = weldGroups(pos, n, 1e5);
+            for (const l of groups.values()) for (let k = 0; k < 3; k++) { let m = 0; for (const i of l) m += D[i * 3 + k]; m /= l.length; for (const i of l) D[i * 3 + k] = m; } }
         let most = 0; for (let i = 0; i < n * 3; i++) { pos[i] += D[i]; most = Math.max(most, Math.abs(D[i])); }
         return most;
     }
@@ -1479,7 +1511,6 @@
         if (data.eyeIndex && faceOn) {
             rB = Object.assign({}, r, { shapes: Object.assign({}, shapes) });
             for (const k of Object.keys(rB.shapes)) if (FACE_KEYS.has(k)) rB.shapes[k] = 0;
-            SB = shapeFloored(rB);
         }
         const frameOf = X => {
             const eyeC = [1, -1].map(side => { const own = F.eyeIds.filter(v => Math.sign(X[v * 3]) === side), c = [0, 0, 0]; for (const v of own) for (let k = 0; k < 3; k++) c[k] += X[v * 3 + k] / own.length; return c; });
@@ -1487,7 +1518,46 @@
             let chin = Infinity; for (const v of pack.body.source) if (F.w[v] > 0.3 && Math.abs(X[v * 3]) < 0.012 && X[v * 3 + 2] > o[2]) chin = Math.min(chin, X[v * 3 + 1]);
             return { o, E: o[1] - chin };
         };
-        const fB = frameOf(SB), origin = fB.o, E = fB.E;
+        const rBKey = data.eyeIndex ? JSON.stringify([rB.species, rB.gender, rB.age, rB.weight, rB.muscle, rB.height, rB.cup, rB.firmness, rB.proportions, rB.ancestry, rB.shapes, rB.headSize, rB.anatomy, rB.morph]) : '';
+        let baseEntry = data.eyeIndex && pack._headSwapBaseCache && pack._headSwapBaseCache.key === rBKey ? pack._headSwapBaseCache : null;
+        let fB, origin, E, neckRef = null, faceRef = null, baseDM = null;
+        if (baseEntry) {
+            SB = faceOn ? baseEntry.SB : S;
+            fB = baseEntry.fB; origin = fB.o; E = fB.E;
+            faceRef = baseEntry.faceRef || SB;
+            neckRef = baseEntry.neckRef;
+            baseDM = baseEntry.baseDM;
+        } else {
+            if (data.eyeIndex && faceOn) SB = shapeFloored(rB);
+            fB = frameOf(SB); origin = fB.o; E = fB.E;
+            faceRef = SB;
+            if (data.eyeIndex && (peopleOn || ageOn || buildOn)) {
+                const rN = Object.assign({}, rB, { ancestry: Object.assign({}, NEUTRAL, { people: '' }), age: 25, weight: 0.5, muscle: 0.5 });
+                const SP = shapeFloored(rN), fN = frameOf(SP);
+                faceRef = Float32Array.from(SB); for (let v = 0; v < SP.length / 3; v++) { const w = smooth(origin[1] - 0.95 * E, origin[1] - 1.05 * E, SB[v * 3 + 1]); if (w <= 0) continue;
+                    for (let k = 0; k < 3; k++) faceRef[v * 3 + k] += (origin[k] + (SP[v * 3 + k] - fN.o[k]) / fN.E * E - SB[v * 3 + k]) * w; }
+                const wR = Math.min(r.weight ?? 0.5, 0.5), mR = Math.min(r.muscle ?? 0.5, 0.5);
+                if (Math.abs((r.weight ?? 0.5) - wR) > 0.02 || Math.abs((r.muscle ?? 0.5) - mR) > 0.02) { const SW = shapeFloored(Object.assign({}, rB, { weight: wR, muscle: mR })); neckRef = { SP: SW, fN: frameOf(SW) }; }
+                baseDM = new Float32Array(S.length);
+                let lipMask = pack._headSwapLipMask;
+                if (!lipMask) {
+                    lipMask = new Float32Array(pack.vertexCount);
+                    for (const name of ['shape/upperLip-incr', 'shape/lowerLip-incr']) { const t = pack.targets && pack.targets.get(name); if (!t) continue; let max = 0; for (let i = 0; i < t.index.length; i++) max = Math.max(max, Math.hypot(t.delta[i * 3], t.delta[i * 3 + 1], t.delta[i * 3 + 2]));
+                        for (let i = 0; i < t.index.length; i++) lipMask[t.index[i]] = Math.max(lipMask[t.index[i]], smooth(0, 0.35, Math.hypot(t.delta[i * 3], t.delta[i * 3 + 1], t.delta[i * 3 + 2]) / (max || 1))); }
+                    const BI = pack.body.index, src = pack.body.source, nb = new Map();
+                    for (let t = 0; t < BI.length; t += 3) for (let j = 0; j < 3; j++) { const a = src[BI[t + j]]; let l = nb.get(a); if (!l) nb.set(a, l = new Set()); l.add(src[BI[t + (j + 1) % 3]]); l.add(src[BI[t + (j + 2) % 3]]); }
+                    for (let round = 0; round < 4; round++) { const nx = Float32Array.from(lipMask); for (const [v, l] of nb) for (const w of l) if (lipMask[w] * 0.75 > nx[v]) nx[v] = lipMask[w] * 0.75; lipMask.set(nx); }
+                    pack._headSwapLipMask = lipMask;
+                }
+                for (const v of pack.body.source) if (F.w[v] > 0.3) for (let k = 0; k < 3; k++) {
+                    const own = (SB[v * 3 + k] - origin[k]) / E, neutral = (SP[v * 3 + k] - fN.o[k]) / fN.E;
+                    baseDM[v * 3 + k] += (own - neutral) * E * (1 - 0.75 * lipMask[v]);
+                }
+            }
+            if (data.eyeIndex) {
+                pack._headSwapBaseCache = { key: rBKey, SB: Float32Array.from(SB), fB, faceRef: faceRef === SB ? null : faceRef, neckRef, baseDM };
+            }
+        }
         // The join's lift (eye-to-chin): on a heavy or muscular body the necks join higher, just under the jaw, where both
         // are smooth (lower, its neck is lumpy and wider than this one, and the join showed in streaks and flaps). Up to
         // 0.12: higher, at the front the join would reach the chin.
@@ -1496,42 +1566,12 @@
         const n = head.P.length / 3, pos = new Float32Array(n * 3);
         for (let i = 0; i < n * 3; i++) pos[i] = origin[i % 3] + head.P[i] * E;
         let DM = null;
-        if (SB !== S) { DM = new Float32Array(S.length); for (let i = 0; i < S.length; i++) DM[i] = S[i] - SB[i]; }
-        let neckRef = null, faceRef = SB;
-        if (data.eyeIndex && (peopleOn || ageOn || buildOn)) {
-            const rN = Object.assign({}, rB, { ancestry: Object.assign({}, NEUTRAL, { people: '' }), age: 25, weight: 0.5, muscle: 0.5 });
-            const SP = shapeFloored(rN), fN = frameOf(SP);
-            // (The face's moves found by its place on that neutral body, in this frame: by the body as built, a heavy body's
-            // double chin hung lower than the head's own chin, its points were taken for the jaw's, and the chin folded in a V.)
-            // Only under the chin (from 0.95 eye-to-chin under the eyes, wholly by 1.05): above it the face is found as before.
-            faceRef = Float32Array.from(SB); for (let v = 0; v < SP.length / 3; v++) { const w = smooth(origin[1] - 0.95 * E, origin[1] - 1.05 * E, SB[v * 3 + 1]); if (w <= 0) continue;
-                for (let k = 0; k < 3; k++) faceRef[v * 3 + k] += (origin[k] + (SP[v * 3 + k] - fN.o[k]) / fN.E * E - SB[v * 3 + k]) * w; }
-            // (From the same character, its weight and muscle no more than middling: the neck takes only what makes a heavier or
-            // more muscular body's neck thicker; its people and age it keeps as the face does, and the scan's neck is already
-            // slim. From the middle of everything, or thinned too, an old thin man's neck bulged under the jaw.)
-            const wR = Math.min(r.weight ?? 0.5, 0.5), mR = Math.min(r.muscle ?? 0.5, 0.5);
-            if (Math.abs((r.weight ?? 0.5) - wR) > 0.02 || Math.abs((r.muscle ?? 0.5) - mR) > 0.02) { const SW = shapeFloored(Object.assign({}, rB, { weight: wR, muscle: mR })); neckRef = { SP: SW, fN: frameOf(SW) }; }
-            if (!DM) DM = new Float32Array(S.length);
-            // (Round the lips, 25 % of it, for every people alike: MakeHuman's ancestry blends overdraw the lips, and on
-            // this head's own, already a real mouth's, a Sub-Saharan African face came out with an upper lip twice as
-            // thick as any other people's. The lips' area: MakeHuman's own lip shape targets.)
-            let lipMask = pack._headSwapLipMask;
-            if (!lipMask) {
-                lipMask = new Float32Array(pack.vertexCount);
-                for (const name of ['shape/upperLip-incr', 'shape/lowerLip-incr']) { const t = pack.targets && pack.targets.get(name); if (!t) continue; let max = 0; for (let i = 0; i < t.index.length; i++) max = Math.max(max, Math.hypot(t.delta[i * 3], t.delta[i * 3 + 1], t.delta[i * 3 + 2]));
-                    for (let i = 0; i < t.index.length; i++) lipMask[t.index[i]] = Math.max(lipMask[t.index[i]], smooth(0, 0.35, Math.hypot(t.delta[i * 3], t.delta[i * 3 + 1], t.delta[i * 3 + 2]) / (max || 1))); }
-                // (And the skin round them likewise, fading out over about a centimetre: held back on the lips alone, a
-                // Sub-Saharan African face's mouth came forward round lips that stayed, the upper lip a bulge of skin with no
-                // edge and the lip color a thin line where they meet.)
-                const BI = pack.body.index, src = pack.body.source, nb = new Map();
-                for (let t = 0; t < BI.length; t += 3) for (let j = 0; j < 3; j++) { const a = src[BI[t + j]]; let l = nb.get(a); if (!l) nb.set(a, l = new Set()); l.add(src[BI[t + (j + 1) % 3]]); l.add(src[BI[t + (j + 2) % 3]]); }
-                for (let round = 0; round < 4; round++) { const nx = Float32Array.from(lipMask); for (const [v, l] of nb) for (const w of l) if (lipMask[w] * 0.75 > nx[v]) nx[v] = lipMask[w] * 0.75; lipMask.set(nx); }
-                pack._headSwapLipMask = lipMask;
-            }
-            for (const v of pack.body.source) if (F.w[v] > 0.3) for (let k = 0; k < 3; k++) {
-                const own = (SB[v * 3 + k] - origin[k]) / E, neutral = (SP[v * 3 + k] - fN.o[k]) / fN.E;
-                DM[v * 3 + k] += (own - neutral) * E * (1 - 0.75 * lipMask[v]);
-            }
+        if (SB !== S) {
+            DM = new Float32Array(S.length);
+            if (baseDM) { for (let i = 0; i < S.length; i++) DM[i] = S[i] - SB[i] + baseDM[i]; }
+            else { for (let i = 0; i < S.length; i++) DM[i] = S[i] - SB[i]; }
+        } else if (baseDM) {
+            DM = baseDM;
         }
         const pos0 = neckRef ? Float32Array.from(pos) : null;
         const faceMoved = DM ? faceMove(pack, F, DM, faceRef, origin, E, pos, n, data) : 0;
@@ -1545,9 +1585,8 @@
         // (six rounds, each a step in and a step back out; its points at one place as one): the fuller chin brought it into
         // the light as a dent.
         if (neckRef) {
-            const HP = head.P, rep = new Int32Array(n), at = new Map(), w = new Float32Array(n);
-            for (let i = 0; i < n; i++) { const k = HP[i * 3].toFixed(6) + ',' + HP[i * 3 + 1].toFixed(6) + ',' + HP[i * 3 + 2].toFixed(6); const o = at.get(k); rep[i] = o === undefined ? (at.set(k, i), i) : o;
-                w[i] = (1 - smooth(0.03, 0.08, Math.abs(HP[i * 3]))) * smooth(-0.97, -1.03, HP[i * 3 + 1]) * (1 - smooth(-1.3, -1.4, HP[i * 3 + 1])) * smooth(-0.45, -0.3, HP[i * 3 + 2]); }
+            const HP = head.P, rep = weldPositions(HP, n, 1e6), w = new Float32Array(n);
+            for (let i = 0; i < n; i++) w[i] = (1 - smooth(0.03, 0.08, Math.abs(HP[i * 3]))) * smooth(-0.97, -1.03, HP[i * 3 + 1]) * (1 - smooth(-1.3, -1.4, HP[i * 3 + 1])) * smooth(-0.45, -0.3, HP[i * 3 + 2]);
             const nb = Array.from({ length: n }, () => new Set()), DI = data.index;
             for (let t = 0; t < DI.length; t += 3) for (let j = 0; j < 3; j++) { const a = rep[DI[t + j]]; nb[a].add(rep[DI[t + (j + 1) % 3]]); nb[a].add(rep[DI[t + (j + 2) % 3]]); }
             for (let i = 0; i < n; i++) nb[i].delete(i);
@@ -1880,7 +1919,7 @@
         let TM = null; if (typeof process !== 'undefined' && process.env && process.env.RR_TIMING) { let t0 = Date.now(), last = 'start'; TM = name => { const t = Date.now(); console.log('swap timing', last, t - t0, 'ms'); t0 = t; last = name; }; }
         const { pack, r, Body, data, S, F, origin, E, head, n, pos } = st, lift = st.lift || 0;
         const GAP = 0.0004;
-        const ids = [...new Set(pack.body.source)];
+        const ids = pack._bodyUnique || (pack._bodyUnique = [...new Set(pack.body.source)]);
         // The body's skin above the blend is hidden (its cut edge lies where the head's neck is just outside it).
         const cutY = origin[1] - (1.36 - lift) * E;
         const body = parts[0], src = pack.body.source, I = body.index, keep = [];
@@ -1912,10 +1951,10 @@
         }
         // (Its points at one place, the scan's seam down the back of the head, shade as one: each side alone, where the neck
         // is carried onto a muscular body's the two sides turned apart and the seam showed as a line.)
-        { const at = new Map(); for (let i = 0; i < n; i++) { const k = pos[i * 3].toFixed(6) + ',' + pos[i * 3 + 1].toFixed(6) + ',' + pos[i * 3 + 2].toFixed(6); let l = at.get(k); if (!l) at.set(k, l = []); l.push(i); }
+        { const groups = weldGroups(pos, n, 1e6);
           // (Only behind the face, the seam's place, and only copies that face alike: where the lips touch, the upper lip's
           // underside and the lower lip's top lie at one place, and shaded as one they showed dark spikes along the mouth.)
-          for (const l of at.values()) { if (l.length < 2) continue; const f = l[0]; if (pos[f * 3 + 2] > origin[2] - 0.3 * E) continue;
+          for (const l of groups.values()) { const f = l[0]; if (pos[f * 3 + 2] > origin[2] - 0.3 * E) continue;
               const alike = l.filter(i => N[i * 3] * N[f * 3] + N[i * 3 + 1] * N[f * 3 + 1] + N[i * 3 + 2] * N[f * 3 + 2] > 0.5 * Math.hypot(N[i * 3], N[i * 3 + 1], N[i * 3 + 2]) * Math.hypot(N[f * 3], N[f * 3 + 1], N[f * 3 + 2]));
               if (alike.length < 2) continue; const m = [0, 0, 0]; for (const i of alike) for (let k = 0; k < 3; k++) m[k] += N[i * 3 + k]; for (const i of alike) for (let k = 0; k < 3; k++) N[i * 3 + k] = m[k]; } }
         for (let i = 0; i < n; i++) { const l = Math.hypot(N[i * 3], N[i * 3 + 1], N[i * 3 + 2]) || 1; for (let k = 0; k < 3; k++) N[i * 3 + k] /= l; }
@@ -2717,8 +2756,7 @@
                 // the upper lip's side, rose with it as the face smiled, and the lower lip's inner edge folded into steps.)
                 let lipSides = data.lipSide ? Int8Array.from(cS) : null;
                 if (lipSides) {
-                    const m = cP.length / 3, at = new Map(), same = new Int32Array(m);
-                    for (let i = 0; i < m; i++) { const k = cP[i * 3].toFixed(5) + ',' + cP[i * 3 + 1].toFixed(5) + ',' + cP[i * 3 + 2].toFixed(5) + ',' + (cS[i] || 0); const o = at.get(k); same[i] = o === undefined ? (at.set(k, i), i) : o; }
+                    const m = cP.length / 3, same = weldPositions(cP, m, 1e5, cS);
                     const nb = new Map(); for (let t = 0; t < cI.length; t += 3) for (let j = 0; j < 3; j++) { const a = same[cI[t + j]]; let l = nb.get(a); if (!l) nb.set(a, l = new Set()); l.add(same[cI[t + (j + 1) % 3]]); l.add(same[cI[t + (j + 2) % 3]]); }
                     const reach = sd => { const seen = new Map(), queue = []; for (let i = 0; i < m; i++) if (cS[i] === sd && same[i] === i) { seen.set(i, i); queue.push(i); }
                         for (let qi = 0; qi < queue.length; qi++) { const a = queue[qi], o = seen.get(a); for (const b of nb.get(a) || []) { if (seen.has(b) || (cS[b] && cS[b] !== sd)) continue;

@@ -1529,8 +1529,10 @@ Graphics.FramePacing = {
     readPose(node, into, k) {
         const p = node.position, q = node.quaternion, s = node.scale;
         into[k] = p.x; into[k + 1] = p.y; into[k + 2] = p.z;
-        into[k + 3] = q?.x || 0; into[k + 4] = q?.y || 0; into[k + 5] = q?.z || 0; into[k + 6] = q?.w ?? 1;
-        into[k + 7] = s?.x ?? 1; into[k + 8] = s?.y ?? 1; into[k + 9] = s?.z ?? 1;
+        if (q) { into[k + 3] = q.x; into[k + 4] = q.y; into[k + 5] = q.z; into[k + 6] = q.w; }
+        else { into[k + 3] = 0; into[k + 4] = 0; into[k + 5] = 0; into[k + 6] = 1; }
+        if (s) { into[k + 7] = s.x; into[k + 8] = s.y; into[k + 9] = s.z; }
+        else { into[k + 7] = 1; into[k + 8] = 1; into[k + 9] = 1; }
     },
     /** Whether the draw under way shows a model at a place between two updates (swapPoses moved one). */
     movedNow() {
@@ -1542,37 +1544,50 @@ Graphics.FramePacing = {
     /** A draw's local transforms, then the authoritative transforms restored before any game update. */
     swapPoses(alpha, into) {
         const prev = this._posePrev, live = this._poseLive, nodes = this._poses, ends = this._poseEnds, moved = this._poseMoved;
-        let root = 0;
-        if (into) for (let r = 0; r < ends.length; r++) moved[r] = false;
-        for (let i = 0; i < nodes.length; i++) {
-            const node = nodes[i], k = i * 10;
-            while (root < ends.length - 1 && i >= ends[root]) root++;
-            if (into) {
-                this.readPose(node, live, k);
+        const changed = this._poseChanged || (this._poseChanged = []);
+        if (into) {
+            changed.length = 0;
+            for (let r = 0; r < ends.length; r++) moved[r] = false;
+            let root = 0;
+            const jump = this.JUMP;
+            for (let i = 0, n = nodes.length; i < n; i++) {
+                const node = nodes[i], k = i * 10;
+                while (root < ends.length - 1 && i >= ends[root]) root++;
+                const p = node.position, q = node.quaternion, s = node.scale;
+                const px = p.x, py = p.y, pz = p.z;
+                const qx = q ? q.x : 0, qy = q ? q.y : 0, qz = q ? q.z : 0, qw = q ? q.w : 1;
+                const sx = s ? s.x : 1, sy = s ? s.y : 1, sz = s ? s.z : 1;
                 // A part the update left where it was has nothing to blend, and its model's matrices stand.
-                let same = true;
-                for (let j = 0; j < 10; j++) if (live[k + j] !== prev[k + j]) { same = false; break; }
-                if (same) continue;
+                if (px === prev[k] && py === prev[k + 1] && pz === prev[k + 2]
+                    && qx === prev[k + 3] && qy === prev[k + 4] && qz === prev[k + 5] && qw === prev[k + 6]
+                    && sx === prev[k + 7] && sy === prev[k + 8] && sz === prev[k + 9]) continue;
                 moved[root] = true;
                 if (node.matrixAutoUpdate === false) continue;
-                if (Math.abs(live[k] - prev[k]) > this.JUMP || Math.abs(live[k + 1] - prev[k + 1]) > this.JUMP || Math.abs(live[k + 2] - prev[k + 2]) > this.JUMP) continue;
-                node.position.set(prev[k] + (live[k] - prev[k]) * alpha, prev[k + 1] + (live[k + 1] - prev[k + 1]) * alpha, prev[k + 2] + (live[k + 2] - prev[k + 2]) * alpha);
-                if (node.quaternion) {
-                    const sign = prev[k + 3] * live[k + 3] + prev[k + 4] * live[k + 4] + prev[k + 5] * live[k + 5] + prev[k + 6] * live[k + 6] < 0 ? -1 : 1;
-                    let x = prev[k + 3] * sign + (live[k + 3] - prev[k + 3] * sign) * alpha;
-                    let y = prev[k + 4] * sign + (live[k + 4] - prev[k + 4] * sign) * alpha;
-                    let z = prev[k + 5] * sign + (live[k + 5] - prev[k + 5] * sign) * alpha;
-                    let w = prev[k + 6] * sign + (live[k + 6] - prev[k + 6] * sign) * alpha;
-                    const length = Math.hypot(x, y, z, w) || 1;
-                    node.quaternion.set(x / length, y / length, z / length, w / length);
+                if (Math.abs(px - prev[k]) > jump || Math.abs(py - prev[k + 1]) > jump || Math.abs(pz - prev[k + 2]) > jump) continue;
+                live[k] = px; live[k + 1] = py; live[k + 2] = pz;
+                live[k + 3] = qx; live[k + 4] = qy; live[k + 5] = qz; live[k + 6] = qw;
+                live[k + 7] = sx; live[k + 8] = sy; live[k + 9] = sz;
+                changed.push(i);
+                p.set(prev[k] + (px - prev[k]) * alpha, prev[k + 1] + (py - prev[k + 1]) * alpha, prev[k + 2] + (pz - prev[k + 2]) * alpha);
+                if (q) {
+                    const sign = prev[k + 3] * qx + prev[k + 4] * qy + prev[k + 5] * qz + prev[k + 6] * qw < 0 ? -1 : 1;
+                    const x = prev[k + 3] * sign + (qx - prev[k + 3] * sign) * alpha;
+                    const y = prev[k + 4] * sign + (qy - prev[k + 4] * sign) * alpha;
+                    const z = prev[k + 5] * sign + (qz - prev[k + 5] * sign) * alpha;
+                    const w = prev[k + 6] * sign + (qw - prev[k + 6] * sign) * alpha;
+                    const inv = 1 / (Math.hypot(x, y, z, w) || 1);
+                    q.set(x * inv, y * inv, z * inv, w * inv);
                 }
-                if (node.scale) node.scale.set(prev[k + 7] + (live[k + 7] - prev[k + 7]) * alpha, prev[k + 8] + (live[k + 8] - prev[k + 8]) * alpha, prev[k + 9] + (live[k + 9] - prev[k + 9]) * alpha);
-            } else {
-                if (!moved[root]) continue;
+                if (s) s.set(prev[k + 7] + (sx - prev[k + 7]) * alpha, prev[k + 8] + (sy - prev[k + 8]) * alpha, prev[k + 9] + (sz - prev[k + 9]) * alpha);
+            }
+        } else {
+            for (let c = 0, cn = changed.length; c < cn; c++) {
+                const i = changed[c], node = nodes[i], k = i * 10;
                 node.position.set(live[k], live[k + 1], live[k + 2]);
                 if (node.quaternion) node.quaternion.set(live[k + 3], live[k + 4], live[k + 5], live[k + 6]);
                 if (node.scale) node.scale.set(live[k + 7], live[k + 8], live[k + 9]);
             }
+            changed.length = 0;
         }
         this._poseApplied = into;
         // The viewport caches the rest of the scene's matrices by logic tick.

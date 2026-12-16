@@ -1101,12 +1101,13 @@
             const sig = R.DoorRest._lastSig;
             let same = true;
             for (let i = 0; i < walkers.length; i++) {
-                const c = walkers[i], k = i * 3;
+                const c = walkers[i], k = i * 4;
                 if (!c) {
                     if (sig[k] === sig[k]) { same = false; movedIdx.push(i); }
                 } else {
                     const rx = c._realX, ry = c._realY, dir = c._direction || 0;
-                    if (sig[k] !== rx || sig[k + 1] !== ry || sig[k + 2] !== dir) {
+                    const alt = (c._reactorAlt || c._reactorGround || 0) + (c._reactorAir || 0);
+                    if (sig[k] !== rx || sig[k + 1] !== ry || sig[k + 2] !== dir || sig[k + 3] !== alt) {
                         same = false;
                         movedIdx.push(i);
                     } else if (c === player) {
@@ -1151,14 +1152,19 @@
                 state.wait = false;
                 continue;
             }
-            allRest = false;
             // Someone walking up to an automatic door (or the player turned to it), or standing in it: it opens for
             // them and stays open while anyone is in the doorway. Someone merely standing beside it does not hold it.
             // A walker is noticed early enough that the leaf is clear of their way before they reach it:
             // the swing's frames at their own pace, plus a margin.
             let near = null, inside = false;
-            for (const c of characters || []) {
-                if (!c || (c.isTransparent && c.isTransparent() && c !== player) || !atDoorLevel(door, c)) continue;
+            const checkR = Math.max(noticeFrom, 2.2) + (piece.width || 1) * 0.5 + 1, checkRSq = checkR * checkR;
+            const dx0 = door.x, dz0 = door.z;
+            for (let ci = 0, cl = walkers.length; ci < cl; ci++) {
+                const c = walkers[ci];
+                if (!c || (c.isTransparent && c.isTransparent() && c !== player)) continue;
+                const cdx = (c._realX + 0.5) - dx0, cdz = (c._realY + 0.5) - dz0;
+                if (cdx * cdx + cdz * cdz > checkRSq) continue;
+                if (!atDoorLevel(door, c)) continue;
                 const r = reachOf(door, c), off = r.off, away = r.away;
                 if (off < 0.45 && away < 0.75) { inside = true; if (!near) near = c; continue; }
                 if (near) continue;
@@ -1195,6 +1201,7 @@
             state.wait = state.open && state.t === 0 && clear < 20 && !inside;
             swingTo(door, state.t, state.dir);
             if (before > 0 && state.t === 0) { playDoorSound(door, "close"); if (feed()) ReactorEvents.emit("doorClosed", notice(door, state.by)); }
+            if (state.t !== 0 || state.open || state.bump > 0 || door.angle !== 0) allRest = false;
         }
         R.DoorRest._allRest = allRest;
         if (allRest && (R.DoorRest.STATIONARY_SKIP || R.DoorRest.NEAR_ONLY_LOOP)) {
@@ -1202,11 +1209,11 @@
             R.DoorRest._lastScene = this;
             R.DoorRest._lastCount = walkers.length;
             let sig = R.DoorRest._lastSig;
-            if (!sig || sig.length < walkers.length * 3) sig = R.DoorRest._lastSig = new Float64Array(Math.max(64, walkers.length * 6));
+            if (!sig || sig.length < walkers.length * 4) sig = R.DoorRest._lastSig = new Float64Array(Math.max(64, walkers.length * 8));
             for (let i = 0; i < walkers.length; i++) {
-                const c = walkers[i], k = i * 3;
-                if (!c) { sig[k] = NaN; sig[k + 1] = NaN; sig[k + 2] = NaN; }
-                else { sig[k] = c._realX; sig[k + 1] = c._realY; sig[k + 2] = c._direction || 0; }
+                const c = walkers[i], k = i * 4;
+                if (!c) { sig[k] = NaN; sig[k + 1] = NaN; sig[k + 2] = NaN; sig[k + 3] = NaN; }
+                else { sig[k] = c._realX; sig[k + 1] = c._realY; sig[k + 2] = c._direction || 0; sig[k + 3] = (c._reactorAlt || c._reactorGround || 0) + (c._reactorAir || 0); }
             }
         }
     };

@@ -450,6 +450,8 @@ class LightingManager {
                 x += base.x;
                 y += base.y;
             }
+            const baseRadius = light.pulse ? light.radius : undefined;
+            const maxRadius = light.pulse ? light.radius * Math.max(1, light.pulse.max || 1) * (1 + (light.flicker ? light.flicker * 0.06 : 0)) : undefined;
             let radius = light.radius;
             let intensity = light.intensity;
             if (light.pulse) {
@@ -468,7 +470,7 @@ class LightingManager {
             out.push({
                 id: light.id, type: light.type, x, y, height: light.height,
                 radius, intensity, angle: light.angle, width: light.width, yaw: light.yaw, pitch: light.pitch,
-                priorityRadius, priorityIntensity,
+                priorityRadius, priorityIntensity, baseRadius, maxRadius,
                 colour: this._colourNumber(light.color), occlude: light.occlude,
                 shadow: light.shadow,
                 animated: !!(light.pulse || light.flicker),
@@ -1571,6 +1573,7 @@ class LightingManager {
             id: light.id, type: light.type, x: light.x, y: light.y, height: light.height,
             radius: light.radius, colour: light.colour, intensity: light.intensity,
             priorityRadius: light.priorityRadius, priorityIntensity: light.priorityIntensity,
+            baseRadius: light.baseRadius, maxRadius: light.maxRadius,
             angle: light.angle, width: light.width, yaw: -light.yaw, pitch: light.pitch, occlude: light.occlude, daylight: light.daylight,
             shadow: light.shadow
         })).concat(modelLights));

@@ -689,6 +689,130 @@ test('20261210.7 Low-preset static+blob shadows and weak-GPU static cube-map / s
     } finally {
         S.staticOnly = savedStaticOnly;
         S._active = savedActive;
+        S._held = savedHeld;
         S.held = savedHeld;
     }
+});
+
+test('20261215.1 gameplay regression guards: no propEvery animation freeze, no white wall flash, no foliage early return, and _sceneSig replacement detection', () => {
+    // 1. Foliage vertex shader must not early-return inside #include <begin_vertex>, which left varyings uninitialized and stretched barrier triangles
+    const folMat = R.foliageMaterial({ kind: 'flowers', colour: '#44aa44', tip: '#88dd88' });
+    const folShader = {
+        uniforms: {},
+        vertexShader: '#include <common>\nvoid main() {\n#include <begin_vertex>\n}',
+        fragmentShader: '#include <common>\nvoid main() {\n#include <color_fragment>\n}'
+    };
+    folMat.onBeforeCompile(folShader);
+    const mainBody = folShader.vertexShader.split('void main()')[1] || '';
+    assert.ok(!/gl_Position\s*=\s*vec4\(2\.0/.test(mainBody), 'foliage vertex main() must not write early clip-out gl_Position');
+    assert.ok(!/\breturn\s*;/.test(mainBody), 'foliage vertex main() must not early-return before varyings initialize');
+
+    // 2. Party characters must never be throttled by IDLE_ANIM_STRIDE even at Q.c >= 5
+    const Q = R.Quality;
+    const savedC = Q.c, savedFrame = global.Graphics ? global.Graphics.frameCount : undefined;
+    const hadGraphics = 'Graphics' in global;
+    const savedPlayer = global.$gamePlayer;
+    const hadPlayer = '$gamePlayer' in global;
+    const savedParty = R.partyCharacter;
+    try {
+        Q.c = 5;
+        const player = { isMoving: () => false };
+        const follower = { isMoving: () => false, _isFollower: true };
+        const npc = { isMoving: () => false };
+        global.$gamePlayer = player;
+        R.partyCharacter = c => c === player || !!(c && c._isFollower);
+        const cam = new THREE.PerspectiveCamera(60, 1, 0.1, 200);
+        cam.position.set(0, 2, 4);
+        cam.lookAt(0, 1, 0);
+        cam.updateMatrixWorld(true);
+        cam.updateProjectionMatrix();
+        const obj = new THREE.Group();
+        obj.userData = { glbSize: { x: 1, y: 2, z: 1 } };
+
+        let followerSamples = 0, npcSamples = 0;
+        const followerHolder = { stillNow: true, posedOnce: false };
+        const npcHolder = { stillNow: true, posedOnce: false };
+        for (let f = 1; f <= 12; f++) {
+            global.Graphics = { frameCount: f };
+            if (R.animationDue(followerHolder, follower, obj, cam)) followerSamples++;
+            if (R.animationDue(npcHolder, npc, obj, cam)) npcSamples++;
+        }
+        assert.equal(followerSamples, 6, 'party follower keeps Q.partyStride()=2 (never throttled to IDLE_ANIM_STRIDE=4) when standing still at Q.c=5');
+        assert.equal(npcSamples, 3, 'standing-still non-party NPC uses IDLE_ANIM_STRIDE=4 at Q.c=5');
+    } finally {
+        Q.c = savedC;
+        R.partyCharacter = savedParty;
+        if (hadGraphics) global.Graphics.frameCount = savedFrame; else delete global.Graphics;
+        if (hadPlayer) global.$gamePlayer = savedPlayer; else delete global.$gamePlayer;
+    }
+
+    // 3. _rrPropSkip in syncCharacterModels must NEVER skip animated models (holder.rules / holder.effects) or moving NPCs at propEvery = 2 (c4) or 3 (c5)
+    const modelsSrc = readRuntime('reactor_3d_models.js');
+    assert.match(modelsSrc, /!\(kept\.holder\.rules && kept\.holder\.rules\.length\) && !\(kept\.holder\.effects && kept\.holder\.effects\.length\)/,
+        '_rrPropSkip excludes models with animation rules or effects so gcd(propEvery, animationStride) > 1 never freezes animations');
+    assert.match(modelsSrc, /!\(character\.isMoving && character\.isMoving\(\)\)/,
+        '_rrPropSkip never skips moving characters');
+
+    // 4. materialTexture marks loading Bitmaps with rrPending so streamed wall chunks wait in ShaderWarmup instead of flashing solid white 0xffffff
+    const W = R.ShaderWarmup;
+    const fakeScene = { _textures: [], _materialTextures: {} };
+    let ready = false;
+    const listeners = [];
+    const fakeImg = { width: 64, height: 64, complete: true };
+    const fakeBitmap = {
+        isReady: () => ready,
+        isError: () => false,
+        addLoadListener: fn => listeners.push(fn),
+        get canvas() { return ready ? fakeImg : null; }
+    };
+    const tex = R.MapScene.prototype.materialTexture.call(fakeScene, 'brick_wall', () => fakeBitmap);
+    assert.ok(tex && tex.userData.rrPending === true, 'unloaded materialTexture sets rrPending = true');
+    const texProps = new WeakMap();
+    const fakeRenderer = {
+        properties: { get(obj) { let p = texProps.get(obj); if (!p) texProps.set(obj, p = {}); return p; } },
+        initTexture(t) { this.properties.get(t).__webglInit = true; this.properties.get(t).__version = t.version; }
+    };
+    const wallMat = new THREE.MeshBasicMaterial({ map: tex, color: 0xffffff });
+    assert.equal(W.picturesReady(fakeRenderer, wallMat), false, 'ShaderWarmup holds wall mesh while Bitmap is still loading off disk');
+    ready = true;
+    for (const fn of listeners) fn();
+    assert.equal(tex.userData.rrPending, undefined, 'fill() clears rrPending once Bitmap finishes loading');
+    assert.equal(W.picturesReady(fakeRenderer, wallMat), false, 'ShaderWarmup queues newly loaded texture for GPU upload before showing');
+    W.pump(fakeRenderer);
+    assert.equal(W.picturesReady(fakeRenderer, wallMat), true, 'ShaderWarmup releases wall mesh once texture image is uploaded to GPU');
+
+    // 5. ShaderWarmup._sceneSig detects 1-for-1 mesh replacements, DrawBatches._buildGen increments, and character-models child swaps
+    const scene = new THREE.Scene();
+    const pieces = new THREE.Group();
+    pieces.name = 'pieces';
+    const m1 = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+    pieces.add(m1);
+    const chars = new THREE.Group();
+    chars.name = 'character-models';
+    const holderGroup = new THREE.Group();
+    chars.add(holderGroup);
+    scene.add(pieces);
+    scene.add(chars);
+
+    const sig0 = W._sceneSig(scene, 0);
+    const m2 = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+    pieces.remove(m1);
+    pieces.add(m2);
+    const sig1 = W._sceneSig(scene, 0);
+    assert.notEqual(sig1, sig0, '1-for-1 child mesh replacement in a group changes _sceneSig');
+
+    const bodyA = new THREE.Group();
+    holderGroup.add(bodyA);
+    const sig2 = W._sceneSig(scene, 0);
+    assert.notEqual(sig2, sig1, 'async GLB load into visible character holder changes _sceneSig');
+
+    const bodyB = new THREE.Group();
+    holderGroup.remove(bodyA);
+    holderGroup.add(bodyB);
+    const sig3 = W._sceneSig(scene, 0);
+    assert.notEqual(sig3, sig2, '1-for-1 character model swap inside visible holder changes _sceneSig');
+
+    R.DrawBatches._buildGen = ((R.DrawBatches._buildGen || 0) + 1) | 0;
+    const sig4 = W._sceneSig(scene, 0);
+    assert.notEqual(sig4, sig3, 'DrawBatches._buildGen increment changes _sceneSig');
 });

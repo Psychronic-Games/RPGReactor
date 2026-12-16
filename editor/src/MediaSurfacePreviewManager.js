@@ -506,7 +506,12 @@ class MediaSurfacePreviewManager {
     _eventFor(state, ownerEventId) {
         const eventId = state.target === 'thisEvent' ? ownerEventId
             : state.target === 'event' ? Number(state.eventId) || ownerEventId : 0;
-        return this.map?.events?.find(event => event && Number(event.id) === eventId) || null;
+        if (!eventId) return null;
+        const events = this.map?.events;
+        if (!events) return null;
+        const direct = events[eventId];
+        if (direct && Number(direct.id) === Number(eventId)) return direct;
+        return events.find(event => event && Number(event.id) === eventId) || null;
     }
 
     /**
@@ -1225,6 +1230,7 @@ class MediaSurfacePreviewManager {
                 depthWrite: Number(state.opacity) >= 255
             });
             owner.mesh = new THREE.Mesh(owner.geometry, owner.material);
+            owner.mesh.matrixAutoUpdate = false;
             owner.width = Number(state.width);
             owner.height = Number(state.height);
             owner.upper = Number(state.layer) >= 5;
@@ -1281,6 +1287,42 @@ class MediaSurfacePreviewManager {
     _updateThreeOwner(owner) {
         const state = owner.state;
         const tileSize = this.tilemapManager?.TILE_SIZE || 48;
+        const point = this._worldPosition(state, owner.record.ownerEventId);
+        const wc = state.worldCorners;
+        const simpleWc = !wc || (Array.isArray(wc) && wc.length === 4 && wc[0] && wc[1] && wc[2] && wc[3]);
+        const nums = owner._threeNums || (owner._threeNums = new Float64Array(25).fill(NaN));
+        if (simpleWc) {
+            const v0 = tileSize, v1 = Number(state.width), v2 = Number(state.height), v3 = Number(state.layer), v4 = Number(state.depth) || 0;
+            const v5 = point ? 1 : 0, v6 = point ? point.x : 0, v7 = point ? point.y : 0, v8 = point ? point.z : 0;
+            const v9 = Number(state.rotationX), v10 = Number(state.rotationY), v11 = Number(state.rotationZ);
+            const v12 = Number(state.scaleX), v13 = Number(state.scaleY), v14 = Number(state.opacity), v15 = Number(state.cullingDistance) || 0;
+            const v16 = Number(state.scanlines) || 0, v17 = wc ? 1 : 0;
+            const v18 = wc ? Number(wc[0].x) : 0, v19 = wc ? Number(wc[0].y) : 0, v20 = wc ? Number(wc[1].x) : 0, v21 = wc ? Number(wc[1].y) : 0;
+            const v22 = wc ? Number(wc[2].x) : 0, v23 = wc ? Number(wc[2].y) : 0, v24 = wc ? Number(wc[3].x) : 0;
+            const v25 = wc ? Number(wc[3].y) : 0;
+            if (owner._threeSynced && nums[0] === v0 && nums[1] === v1 && nums[2] === v2 && nums[3] === v3 && nums[4] === v4
+                && nums[5] === v5 && nums[6] === v6 && nums[7] === v7 && nums[8] === v8
+                && nums[9] === v9 && nums[10] === v10 && nums[11] === v11 && nums[12] === v12 && nums[13] === v13
+                && nums[14] === v14 && nums[15] === v15 && nums[16] === v16 && nums[17] === v17
+                && nums[18] === v18 && nums[19] === v19 && nums[20] === v20 && nums[21] === v21
+                && nums[22] === v22 && nums[23] === v23 && nums[24] === v24 && owner._threeWc3y === v25) {
+                if (point && v15 > 0 && this.mapEditor3D?.camera?.position) {
+                    const vis = this.mapEditor3D.camera.position.distanceTo(owner.mesh.position) <= v15 + Math.hypot(v1, v2) / 96;
+                    owner.mesh.visible = vis;
+                    if (owner.scanMesh) owner.scanMesh.visible = vis;
+                }
+                if (owner.rings) this._syncSurfaceRings(owner);
+                return;
+            }
+            nums[0] = v0; nums[1] = v1; nums[2] = v2; nums[3] = v3; nums[4] = v4;
+            nums[5] = v5; nums[6] = v6; nums[7] = v7; nums[8] = v8;
+            nums[9] = v9; nums[10] = v10; nums[11] = v11; nums[12] = v12; nums[13] = v13;
+            nums[14] = v14; nums[15] = v15; nums[16] = v16; nums[17] = v17;
+            nums[18] = v18; nums[19] = v19; nums[20] = v20; nums[21] = v21;
+            nums[22] = v22; nums[23] = v23; nums[24] = v24; owner._threeWc3y = v25;
+        } else {
+            owner._threeSynced = false;
+        }
         if (owner.width !== Number(state.width) || owner.height !== Number(state.height)) {
             const geometry = new THREE.PlaneGeometry(state.width / tileSize, state.height / tileSize);
             owner.geometry?.dispose?.();
@@ -1290,7 +1332,9 @@ class MediaSurfacePreviewManager {
             owner.height = Number(state.height);
             owner.worldShape = undefined;
         }
-        const shape = JSON.stringify(state.worldCorners || null);
+        const shape = simpleWc
+            ? (!wc ? 'null' : `${wc[0].x},${wc[0].y};${wc[1].x},${wc[1].y};${wc[2].x},${wc[2].y};${wc[3].x},${wc[3].y}`)
+            : JSON.stringify(wc);
         if (owner.worldShape !== shape) {
             const corners = MediaSurfacePreviewManager._editorClass().worldQuad(state);
             const positions = owner.geometry.getAttribute('position');
@@ -1307,13 +1351,13 @@ class MediaSurfacePreviewManager {
             if (group) group.add(owner.mesh);
             owner.upper = upper;
         }
-        const point = this._worldPosition(state, owner.record.ownerEventId);
         owner.mesh.visible = !!point;
-        if (!point) return;
+        if (!point) { owner._threeSynced = simpleWc; return; }
         owner.mesh.position.set(point.x, point.y, point.z);
         owner.mesh.rotation.set(Number(state.rotationX) * Math.PI / 180,
             Number(state.rotationY) * Math.PI / 180, Number(state.rotationZ) * Math.PI / 180);
         owner.mesh.scale.set(Number(state.scaleX), Number(state.scaleY), 1);
+        owner.mesh.updateMatrix?.();
         owner.material.opacity = Math.max(0, Math.min(255, Number(state.opacity))) / 255;
         const transparent = Number(state.opacity) < 255;
         const depthWrite = Number(state.opacity) >= 255;
@@ -1332,6 +1376,7 @@ class MediaSurfacePreviewManager {
         }
         this._syncThreeScanlines(owner);
         this._syncSurfaceRings(owner);
+        owner._threeSynced = simpleWc;
     }
 
     /**
@@ -1563,6 +1608,7 @@ class MediaSurfacePreviewManager {
                 polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1
             });
             owner.scanMesh = new THREE.Mesh(owner.geometry, owner.scanMaterial);
+            owner.scanMesh.matrixAutoUpdate = false;
             owner.mesh.parent?.add(owner.scanMesh);
         }
         if (owner.scanAmount !== amount) {
@@ -1581,6 +1627,7 @@ class MediaSurfacePreviewManager {
         scan.position.copy(owner.mesh.position);
         scan.rotation.copy(owner.mesh.rotation);
         scan.scale.copy(owner.mesh.scale);
+        scan.updateMatrix?.();
         scan.visible = owner.mesh.visible;
         scan.renderOrder = owner.mesh.renderOrder + 1;
     }

@@ -82,33 +82,54 @@
             try {
                 const data = (typeof RREncryptedAssets !== 'undefined' && RREncryptedAssets.readAssetBytesAsync)
                     ? await RREncryptedAssets.readAssetBytesAsync(filePath)
-                    : fs.readFileSync(filePath);
+                    : await fs.promises.readFile(filePath);
                 if (!data) return null;
                 const buffer = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
                 const baseUrl = 'file://' + path.dirname(filePath).replace(/\\/g, '/') + '/';
-                const loaded = Reactor3D.readModelAsync
-                    ? await Reactor3D.readModelAsync(buffer, ext, baseUrl, spec.texture || '')
-                    : Reactor3D.readModel(buffer, ext, baseUrl, spec.texture || '');
+                const sidecarPath = path.join(project.path, '3d', ...spec.name.split('/'), 'model.json');
+                const [loaded, sidecarRaw] = await Promise.all([
+                    Reactor3D.readModelAsync
+                        ? Reactor3D.readModelAsync(buffer, ext, baseUrl, spec.texture || '')
+                        : Promise.resolve(Reactor3D.readModel(buffer, ext, baseUrl, spec.texture || '')),
+                    fs.promises.readFile(sidecarPath, 'utf8').catch(() => null)
+                ]);
                 // The model's own base transform rides with the template so
                 // every instance below wears it.
                 if (loaded && Reactor3D.readModelTransform) {
                     try {
-                        const sidecar = JSON.parse(fs.readFileSync(path.join(project.path, '3d', ...spec.name.split('/'), 'model.json'), 'utf8'));
-                        loaded.userData.reactorTransform = Reactor3D.readModelTransform(sidecar);
-                        loaded.userData.reactorSidecar = sidecar;
-                        // Feet on the ground in the pose that plays, not the rest pose.
-                        if (Reactor3D.groundAnimatedTemplate) Reactor3D.groundAnimatedTemplate(loaded, sidecar);
-                        // Distance levels the import wrote beside the source.
-                        if (Array.isArray(sidecar.lods) && Reactor3D.attachLodLevels && !loaded.userData.animated) {
-                            const buffers = [];
-                            for (const name of sidecar.lods) {
-                                if (typeof name !== 'string' || !name || /[\\/]/.test(name) || name.includes('..')) continue;
-                                const lodPath = path.join(path.dirname(filePath), name);
-                                if (!fs.existsSync(lodPath)) continue;
-                                const lodData = fs.readFileSync(lodPath);
-                                buffers.push(lodData.buffer.slice(lodData.byteOffset, lodData.byteOffset + lodData.byteLength));
+                        const sidecar = sidecarRaw ? JSON.parse(sidecarRaw) : null;
+                        if (sidecar) {
+                            loaded.userData.reactorTransform = Reactor3D.readModelTransform(sidecar);
+                            loaded.userData.reactorSidecar = sidecar;
+                            // Feet on the ground in the pose that plays, not the rest pose.
+                            if (Reactor3D.groundAnimatedTemplate) Reactor3D.groundAnimatedTemplate(loaded, sidecar);
+                            // Distance levels the import wrote beside the source: attach asynchronously after returning the base template
+                            // so initial prop display isn't blocked by LOD GLB parsing.
+                            if (Array.isArray(sidecar.lods) && Reactor3D.attachLodLevels && !loaded.userData.animated) {
+                                const lodDir = path.dirname(filePath);
+                                const lodPaths = [];
+                                for (const name of sidecar.lods) {
+                                    if (typeof name !== 'string' || !name || /[\\/]/.test(name) || name.includes('..')) continue;
+                                    const lodPath = path.join(lodDir, name);
+                                    if (!fs.existsSync(lodPath)) continue;
+                                    lodPaths.push(lodPath);
+                                }
+                                if (lodPaths.length) {
+                                    Promise.all(lodPaths.map(p => fs.promises.readFile(p).catch(() => null))).then(files => {
+                                        const buffers = [];
+                                        for (const lodData of files) {
+                                            if (lodData) buffers.push(lodData.buffer.slice(lodData.byteOffset, lodData.byteOffset + lodData.byteLength));
+                                        }
+                                        if (buffers.length) {
+                                            Reactor3D.attachLodLevels(loaded, key, buffers);
+                                            mapEditor?.requestRender?.();
+                                        }
+                                    }).catch(() => {});
+                                }
                             }
-                            if (buffers.length) Reactor3D.attachLodLevels(loaded, key, buffers);
+                        } else {
+                            loaded.userData.reactorTransform = null;
+                            loaded.userData.reactorSidecar = null;
                         }
                     } catch (error) {
                         loaded.userData.reactorTransform = null;
@@ -318,7 +339,7 @@
             const materials = Array.isArray(node.material) ? node.material : node.material ? [node.material] : [];
             for (const material of materials) if (material && typeof material.dispose === 'function') material.dispose();
             if (node.skeleton && typeof node.skeleton.dispose === 'function') node.skeleton.dispose();
-            if (node.geometry && !shared.has(node.geometry) && typeof node.geometry.dispose === 'function') { node.geometry.dispose(); gone++; }
+            if (node.geometry && !node.geometry.userData?.__rrSharedEditor && !shared.has(node.geometry) && typeof node.geometry.dispose === 'function') { node.geometry.dispose(); gone++; }
         });
         return gone;
     }

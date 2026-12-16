@@ -24,6 +24,9 @@
         SRGB_LUT[i] = Math.round((c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055) * 255);
     }
     const toByte = c => c <= 0 ? 0 : c >= 1 ? 255 : SRGB_LUT[(c * 4096 + 0.5) | 0];
+    // 4097-entry pow(x, 2.2) LUT for photo-detail brightness over [0.2, 2.2]: avoids ~700k Math.pow calls per 1024 skin paint.
+    const PHOTO_POW_LUT = new Float32Array(4097);
+    for (let i = 0; i <= 4096; i++) PHOTO_POW_LUT[i] = Math.pow(0.2 + i / 2048, 2.2);
     const srgb = c => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
     const fract = x => x - Math.floor(x);
     const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
@@ -1008,12 +1011,12 @@
     function rasterPlan(pack, size) {
         let sizes = rasterCache.get(pack);
         if (sizes?.has(size)) return sizes.get(size);
-        const body = pack.body;
-        const owners = rasterOwners(body.index.length / 3, (k, c) => body.uv[body.index[k * 3 + c] * 2], (k, c) => body.uv[body.index[k * 3 + c] * 2 + 1], size, size, k => k * 3);
+        const body = pack.body, bIdx = body.index, bUv = body.uv;
+        const owners = rasterOwners(bIdx.length / 3, (k, c) => bUv[bIdx[k * 3 + c] * 2], (k, c) => bUv[bIdx[k * 3 + c] * 2 + 1], size, size, k => k * 3);
         const result = { owners, noise: size <= 256 ? new Float64Array(size * size * 3).fill(NaN) : null };
-        if (size <= 256) {
+        if (size <= 1024) {
             if (!sizes) { sizes = new Map(); rasterCache.set(pack, sizes); }
-            if (sizes.size >= 2) sizes.delete(sizes.keys().next().value);
+            if (sizes.size >= 3) sizes.delete(sizes.keys().next().value);
             sizes.set(size, result);
         }
         return result;
@@ -1022,23 +1025,32 @@
     function rasterOwners(count, u, v, width, height, id) {
         const owners = new Int32Array(width * height), inside = new Uint8Array(width * height);
         for (let k = 0; k < count; k++) {
-            const horizontal = [u(k, 0) * width, u(k, 1) * width, u(k, 2) * width];
-            const vertical = [v(k, 0) * height, v(k, 1) * height, v(k, 2) * height];
-            const area = (horizontal[1] - horizontal[0]) * (vertical[2] - vertical[0]) - (horizontal[2] - horizontal[0]) * (vertical[1] - vertical[0]);
+            const h0 = u(k, 0) * width, h1 = u(k, 1) * width, h2 = u(k, 2) * width;
+            const v0 = v(k, 0) * height, v1 = v(k, 1) * height, v2 = v(k, 2) * height;
+            const area = (h1 - h0) * (v2 - v0) - (h2 - h0) * (v1 - v0);
             if (Math.abs(area) < 1e-9) continue;
-            const left = Math.max(0, Math.floor(Math.min(...horizontal)) - 1), right = Math.min(width - 1, Math.ceil(Math.max(...horizontal)) + 1);
-            const top = Math.max(0, Math.floor(Math.min(...vertical)) - 1), bottom = Math.min(height - 1, Math.ceil(Math.max(...vertical)) + 1);
+            const minH = h0 < h1 ? (h0 < h2 ? h0 : h2) : (h1 < h2 ? h1 : h2);
+            const maxH = h0 > h1 ? (h0 > h2 ? h0 : h2) : (h1 > h2 ? h1 : h2);
+            const minV = v0 < v1 ? (v0 < v2 ? v0 : v2) : (v1 < v2 ? v1 : v2);
+            const maxV = v0 > v1 ? (v0 > v2 ? v0 : v2) : (v1 > v2 ? v1 : v2);
+            const left = Math.max(0, Math.floor(minH) - 1), right = Math.min(width - 1, Math.ceil(maxH) + 1);
+            const top = Math.max(0, Math.floor(minV) - 1), bottom = Math.min(height - 1, Math.ceil(maxV) + 1);
+            const invArea = 1 / area;
             const tolerance = -0.75 / Math.sqrt(Math.abs(area));
-            for (let row = top; row <= bottom; row++) for (let column = left; column <= right; column++) {
-                const pixel = row * width + column;
-                if (inside[pixel]) continue;
-                const horizontalCenter = column + 0.5, verticalCenter = row + 0.5;
-                const first = ((horizontal[1] - horizontalCenter) * (vertical[2] - verticalCenter) - (horizontal[2] - horizontalCenter) * (vertical[1] - verticalCenter)) / area;
-                const second = ((horizontal[2] - horizontalCenter) * (vertical[0] - verticalCenter) - (horizontal[0] - horizontalCenter) * (vertical[2] - verticalCenter)) / area;
-                const third = 1 - first - second;
-                if (first < tolerance || second < tolerance || third < tolerance) continue;
-                owners[pixel] = id(k) + 1;
-                inside[pixel] = first >= 0 && second >= 0 && third >= 0 ? 1 : 0;
+            const ownId = id(k) + 1;
+            for (let row = top; row <= bottom; row++) {
+                const verticalCenter = row + 0.5, rowOff = row * width;
+                for (let column = left; column <= right; column++) {
+                    const pixel = rowOff + column;
+                    if (inside[pixel]) continue;
+                    const horizontalCenter = column + 0.5;
+                    const first = ((h1 - horizontalCenter) * (v2 - verticalCenter) - (h2 - horizontalCenter) * (v1 - verticalCenter)) * invArea;
+                    const second = ((h2 - horizontalCenter) * (v0 - verticalCenter) - (h0 - horizontalCenter) * (v2 - verticalCenter)) * invArea;
+                    const third = 1 - first - second;
+                    if (first < tolerance || second < tolerance || third < tolerance) continue;
+                    owners[pixel] = ownId;
+                    inside[pixel] = first >= 0 && second >= 0 && third >= 0 ? 1 : 0;
+                }
             }
         }
         return owners;
@@ -1322,7 +1334,8 @@
                         if (photoW[4]) d += photoW[4] * (photoData[baseIdx + photoD * 4] - 128);
                         if (photoW[5]) d += photoW[5] * (photoData[baseIdx + photoD * 5] - 128);
                         // Brightness in the photo's sRGB, made linear.
-                        const f = Math.pow(Math.max(0.2, 1 + d * photoK), 2.2);
+                        const px = 1 + d * photoK;
+                        const f = px <= 0.2 ? PHOTO_POW_LUT[0] : px >= 2.2 ? Math.pow(px, 2.2) : PHOTO_POW_LUT[((px - 0.2) * 2048 + 0.5) | 0];
                         rgb[0] *= f; rgb[1] *= f; rgb[2] *= f;
                     }
                     const o4 = o * 4;

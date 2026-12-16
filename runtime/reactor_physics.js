@@ -497,10 +497,14 @@
     const REST = new WeakMap();
     /** Whether `character` is at rest as `rest` recorded it, at update `tick`. */
     ReactorPhysics.atRest = function(character, rest, tick) {
-        return rest.valid && rest.map === $dataMap && rest.x === character._realX && rest.y === character._realY && rest.tx === character.x && rest.ty === character.y
-            && rest.ground === character._reactorGround && rest.alt === character._reactorAlt && !character._reactorVz
-            && tick >= rest.at && tick - rest.at < this.REST_UPDATES
-            && !character._reactorMantle && !character._reactorGrapple && !character._reactorLeap && !character._reactorSwim && !character._reactorOnLadder
+        if (!rest.valid || rest.map !== $dataMap || rest.x !== character._realX || rest.y !== character._realY
+            || rest.tx !== character.x || rest.ty !== character.y
+            || rest.ground !== character._reactorGround || rest.alt !== character._reactorAlt || character._reactorVz) return false;
+        const staticProp = rest.staticProp && $dataMap && rest.pieces === ($dataMap.reactor3d && $dataMap.reactor3d.pieces)
+            && rest.terrain === ($dataMap.reactor3d && $dataMap.reactor3d.terrain)
+            && rest.elev === ($dataMap.reactor3d && $dataMap.reactor3d.elevation);
+        if (!staticProp && !(tick >= rest.at && tick - rest.at < this.REST_UPDATES)) return false;
+        return !character._reactorMantle && !character._reactorGrapple && !character._reactorLeap && !character._reactorSwim && !character._reactorOnLadder
             && !character._reactorStepDown && character._reactorStepUp === undefined && !character._reactorRisen && !character._reactorRagdoll && !character._reactorClimb
             && !character._reactorJumped && !(character.isJumping && character.isJumping());
     };
@@ -516,10 +520,13 @@
         let rest = null;
         if (this.RESTS && typeof Game_Event !== "undefined" && character instanceof Game_Event) {
             const tick = typeof Graphics !== "undefined" ? Graphics.frameCount : 0;
-            rest = REST.get(character);
+            rest = character._rrPhysRest || REST.get(character);
             const fresh = !rest;
-            if (fresh) REST.set(character, rest = { valid: false, map: null, x: 0, y: 0, tx: 0, ty: 0, ground: 0, alt: 0, at: 0 });
-            else if (this.atRest(character, rest, tick)) return;
+            if (fresh) {
+                rest = { valid: false, map: null, x: 0, y: 0, tx: 0, ty: 0, ground: 0, alt: 0, at: 0, staticProp: false, pieces: null, terrain: null, elev: null };
+                REST.set(character, rest);
+                Object.defineProperty(character, "_rrPhysRest", { value: rest, configurable: true, enumerable: false, writable: true });
+            } else if (this.atRest(character, rest, tick)) return;
             rest.valid = false;
             // A map's events all get their record in its first update: each is put back by its own share, so they do
             // not all come due in the same update for good (the work saved, back as a spike every REST_UPDATES).
@@ -707,6 +714,15 @@
                     rest.valid = true; rest.map = $dataMap;
                     rest.x = character._realX; rest.y = character._realY; rest.tx = character.x; rest.ty = character.y;
                     rest.ground = ground; rest.alt = height;
+                    const propBase = typeof Reactor3D !== "undefined" && Reactor3D.PROP_EVENT_BASE ? Reactor3D.PROP_EVENT_BASE : 10000;
+                    const isStaticProp = (character._eventId || 0) >= propBase && !character._moveType;
+                    rest.staticProp = isStaticProp;
+                    if (isStaticProp && $dataMap) {
+                        const r3 = $dataMap.reactor3d;
+                        rest.pieces = r3 && r3.pieces;
+                        rest.terrain = r3 && r3.terrain;
+                        rest.elev = r3 && r3.elevation;
+                    }
                 }
             }
             vz = 0;

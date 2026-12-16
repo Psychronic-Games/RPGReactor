@@ -35,9 +35,10 @@
         const bounds = new Float32Array(triangleCount * 6);
         const centroid = new Float32Array(triangleCount * 3);
         for (let t = 0; t < triangleCount; t++) {
+            const base = start + t * 3;
             let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
             for (let k = 0; k < 3; k++) {
-                const v = corner(t, k) * 3;
+                const v = (index ? index[base + k] : base + k) * 3;
                 const x = pos[v], y = pos[v + 1], z = pos[v + 2];
                 if (x < minX) minX = x; if (x > maxX) maxX = x;
                 if (y < minY) minY = y; if (y > maxY) maxY = y;
@@ -117,6 +118,8 @@
             nodeRight: Int32Array.from(nodeRight),
             nodeOffset: Uint32Array.from(nodeOffset),
             nodeCount: Uint32Array.from(nodeCount),
+            index,
+            start,
             corner
         };
     }
@@ -184,10 +187,10 @@
                 else { if (dl !== Infinity) stack.push(l); stack.push(r); }
                 continue;
             }
-            const offset = tree.nodeOffset[node];
+            const offset = tree.nodeOffset[node], tIndex = tree.index, tStart = tree.start || 0;
             for (let i = offset; i < offset + count; i++) {
-                const t = tree.order[i];
-                const a = tree.corner(t, 0) * 3, b = tree.corner(t, 1) * 3, c = tree.corner(t, 2) * 3;
+                const t = tree.order[i], base = tStart + t * 3;
+                const a = (tIndex ? tIndex[base] : base) * 3, b = (tIndex ? tIndex[base + 1] : base + 1) * 3, c = (tIndex ? tIndex[base + 2] : base + 2) * 3;
                 // Möller–Trumbore, two-sided.
                 const e1x = pos[b] - pos[a], e1y = pos[b + 1] - pos[a + 1], e1z = pos[b + 2] - pos[a + 2];
                 const e2x = pos[c] - pos[a], e2y = pos[c + 1] - pos[a + 1], e2z = pos[c + 2] - pos[a + 2];
@@ -259,11 +262,13 @@
         const position = geometry.attributes && geometry.attributes.position;
         if (!position) return false;
         const pos = position.array;
-        const { bounds, corner, triangleCount, order, nodeBounds, nodeLeft, nodeRight, nodeOffset, nodeCount } = tree;
+        const { bounds, triangleCount, order, nodeBounds, nodeLeft, nodeRight, nodeOffset, nodeCount } = tree;
+        const tIndex = tree.index, tStart = tree.start || 0;
         for (let t = 0; t < triangleCount; t++) {
+            const base = tStart + t * 3;
             let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
             for (let k = 0; k < 3; k++) {
-                const v = corner(t, k) * 3;
+                const v = (tIndex ? tIndex[base + k] : base + k) * 3;
                 const x = pos[v], y = pos[v + 1], z = pos[v + 2];
                 if (x < minX) minX = x; if (x > maxX) maxX = x;
                 if (y < minY) minY = y; if (y > maxY) maxY = y;

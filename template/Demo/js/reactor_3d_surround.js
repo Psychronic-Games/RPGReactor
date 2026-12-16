@@ -339,13 +339,22 @@
     R.levelsOf = function(mapData) {
         const surround = mapData && mapData.reactor3d && mapData.reactor3d.surround, raw = surround && surround.levels;
         if (!raw || typeof raw !== "object") return R.NO_LEVELS;
-        // (Asked for every ground height on such a map: the settings are compared by what they say, cheaply.)
+        // (Asked for every ground height on such a map: compare fields directly with zero string allocations.)
         const a = raw.above, b = raw.below, kept = levelsKept.get(raw);
-        const stamp = (a && typeof a === "object" ? a.map + "," + a.gap + "," + a.x + "," + a.y + "," + (a.openings ? a.openings.length : 0) + "," + a.lining + "," + (a.sky === true) : String(a))
-            + "|" + (b && typeof b === "object" ? b.map + "," + b.gap + "," + b.x + "," + b.y + "," + (b.openings ? b.openings.length : 0) + "," + b.lining + "," + (b.sky === true) : String(b));
-        if (kept && kept.stamp === stamp && kept.above === (a && a.openings) && kept.below === (b && b.openings)) return kept.levels;
+        const aObj = !!(a && typeof a === "object"), bObj = !!(b && typeof b === "object");
+        const aLen = aObj && a.openings ? a.openings.length : 0, bLen = bObj && b.openings ? b.openings.length : 0;
+        if (kept && kept.aObj === aObj && kept.bObj === bObj
+            && (aObj ? (kept.aMap === a.map && kept.aGap === a.gap && kept.aX === a.x && kept.aY === a.y && kept.aLen === aLen && kept.aLining === a.lining && kept.aSky === (a.sky === true) && kept.above === a.openings) : kept.aRaw === a)
+            && (bObj ? (kept.bMap === b.map && kept.bGap === b.gap && kept.bX === b.x && kept.bY === b.y && kept.bLen === bLen && kept.bLining === b.lining && kept.bSky === (b.sky === true) && kept.below === b.openings) : kept.bRaw === b)) {
+            return kept.levels;
+        }
         const levels = R.normalizeLevels(raw);
-        levelsKept.set(raw, { stamp, levels, above: a && a.openings, below: b && b.openings });
+        levelsKept.set(raw, {
+            levels, aObj, bObj,
+            aRaw: aObj ? null : a, bRaw: bObj ? null : b,
+            aMap: aObj ? a.map : null, aGap: aObj ? a.gap : null, aX: aObj ? a.x : null, aY: aObj ? a.y : null, aLen, aLining: aObj ? a.lining : null, aSky: aObj && a.sky === true, above: aObj ? a.openings : undefined,
+            bMap: bObj ? b.map : null, bGap: bObj ? b.gap : null, bX: bObj ? b.x : null, bY: bObj ? b.y : null, bLen, bLining: bObj ? b.lining : null, bSky: bObj && b.sky === true, below: bObj ? b.openings : undefined
+        });
         return levels;
     };
     R.NO_LEVELS = Object.freeze({});
@@ -2779,6 +2788,8 @@
         mesh.name = "level-lining";
         mesh.renderOrder = source.renderOrder;
         mesh.userData.levelLining = kind;
+        mesh.updateMatrix();
+        mesh.matrixAutoUpdate = false;
         source.parent.add(mesh);
         L.linings[side] = { key, scene: lowerScene, mesh };
         return mesh;
@@ -3086,7 +3097,13 @@
             const open = born === undefined ? 1 : Math.min(1, (frame - born) / O.OPEN_FRAMES);
             if (open >= 1 && born !== undefined) O.born.delete(id);
             const grow = 1 - Math.pow(1 - open, 3);
-            mesh.scale.set(Math.max(0.02, grow), Math.max(0.02, grow), 1);
+            const s = Math.max(0.02, grow);
+            if (mesh.scale.x !== s || mesh.scale.y !== s || mesh.scale.z !== 1) {
+                mesh.scale.set(s, s, 1);
+                mesh.updateMatrix();
+            }
+            if (open >= 1 && mesh.matrixAutoUpdate) mesh.matrixAutoUpdate = false;
+            else if (open < 1 && !mesh.matrixAutoUpdate) mesh.matrixAutoUpdate = true;
             const flare = flared === undefined ? 0 : Math.max(0, 1 - (frame - flared) / O.FLARE_FRAMES);
             if (flared !== undefined && flare <= 0) O.flares.delete(id);
             mesh.material.uniforms.rrFlare.value = Math.max(flare, 1 - grow);
@@ -3133,7 +3150,8 @@
     O.stopEffects = function() { for (const key of Array.from(O.effects.keys())) O.stopEffect(key); };
     O.updateEffects = function(scene) {
         const THREE = root.THREE, player = root.$gamePlayer, animations = root.$dataAnimations;
-        const live = new Set();
+        const live = O._liveEffectKeys || (O._liveEffectKeys = new Set());
+        live.clear();
         if (O.PORTAL_EFFECTS && THREE && scene && O.group && player && animations && R.spawnAnchoredAnimation && R.updateAnchoredAnimations) {
             for (const mesh of O.group.children) {
                 const end = mesh.userData.rrEnd, id = end && end.to && !end.plain ? end.portalAnimation : 0;
@@ -3158,8 +3176,9 @@
                     object.userData.glbSize = { x: size, y: size, z: size };
                     const factor = 26 / O.PORTAL_UNITS * 100 / Math.max(1, animation.scale || 100);
                     const rotate = [mesh.rotation.x * 180 / Math.PI, mesh.rotation.y * 180 / Math.PI, 0];
+                    const color = new THREE.Color(end.color || O.COLORS.map).lerp(new THREE.Color(1, 1, 1), O.PORTAL_TINT_WHITE);
                     held = { holder: { object, anchored: [] }, effect: { name: "opening:" + end.id, animation: id, loop: true, scale: factor, rotate, anchor: { offset: [0, 0, 0] } },
-                        color: new THREE.Color(end.color || O.COLORS.map).lerp(new THREE.Color(1, 1, 1), O.PORTAL_TINT_WHITE) };
+                        color, rrColor: [color.r * 255, color.g * 255, color.b * 255, O.PORTAL_ALPHA * 255] };
                     O.effects.set(key, held);
                     try { R.spawnAnchoredAnimation(held.effect, player, held.holder); } catch (error) { if (typeof console !== "undefined") console.warn("Reactor3D: an opening's portal animation could not be played.", error); }
                 }
@@ -3170,10 +3189,12 @@
                     held.plane = { position: mesh.position.clone().addScaledVector(out, 0.06), quaternion: mesh.quaternion.clone() };
                 }
                 // Each play (a loop starts new ones) see-through and tinted, its quad lying on the end (EffekseerScene.render).
-                for (const entry of held.holder.anchored) if (entry.fx3d) { entry.fx3d.rrColor = [held.color.r * 255, held.color.g * 255, held.color.b * 255, O.PORTAL_ALPHA * 255]; entry.fx3d.rrPlane = held.plane; }
+                for (const entry of held.holder.anchored) if (entry.fx3d) { entry.fx3d.rrColor = held.rrColor; entry.fx3d.rrPlane = held.plane; }
             }
         }
-        for (const key of Array.from(O.effects.keys())) if (!live.has(key)) O.stopEffect(key);
+        if (O.effects.size) {
+            for (const key of O.effects.keys()) if (!live.has(key)) O.stopEffect(key);
+        }
     };
     /** The quads the portal effects are drawn on, out of sight for a draw from elsewhere (a view through an end). */
     O.effectQuads = function(visible) {
@@ -3191,8 +3212,8 @@
     O.VIEW_MOST = 2; O.VIEW_REACH = 40; O.VIEW_SCALE = 0.5; O.VIEW_SCALE_WEAK = 0.35;
     /** How much of the far side shows inside the rim (the rest is the swirl over it). */
     O.VIEW_MIX = 0.74;
-    O._viewTargets = new Map(); O._viewRefresh = -1; O._viewTick = 0;
-    O.dropViews = function() { for (const target of O._viewTargets.values()) target.dispose(); O._viewTargets.clear(); };
+    O._viewTargets = new Map(); O._viewRefresh = -1; O._viewTick = 0; O._edViewSig = ""; O._edViewTick = 0;
+    O.dropViews = function() { for (const target of O._viewTargets.values()) target.dispose(); O._viewTargets.clear(); O._edViewSig = ""; };
     /** Where an end's surface stands, as a matrix (no scale): `pose` is O.placement's. */
     O.poseMatrix = function(pose, out) {
         const THREE = root.THREE, q = O._viewQ || (O._viewQ = new THREE.Quaternion()), e = O._viewE || (O._viewE = new THREE.Euler());
@@ -3208,7 +3229,7 @@
     O.prepareViews = function(renderer, mapScene, scene, camera, editor) {
         const THREE = root.THREE, group = editor ? editor.group : O.group, mapData = editor ? editor.mapData : root.$dataMap;
         if (!O.VIEWS || !THREE || !renderer || !scene || !camera || !group || !group.parent || !mapData || !camera.isPerspectiveCamera) return;
-        const weak = !editor && !!(root.Graphics && root.Graphics.gpuTier === "weak");
+        const weak = !!(R.isWeakGpu ? R.isWeakGpu() : (root.Graphics && root.Graphics.gpuTier === "weak"));
         if (!editor) {
             const refresh = root.Graphics ? (root.Graphics.refreshCount !== undefined ? root.Graphics.refreshCount : root.Graphics.frameCount) : 0;
             if (O._viewRefresh === refresh) return;
@@ -3216,18 +3237,20 @@
             // (A weak card draws them every other refresh: the picture stays up between.)
             if (weak && (O._viewTick++ & 1)) return;
         }
-        const here = O.idOf(mapData), eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+        const here = O.idOf(mapData), eye = (O._viewEye || (O._viewEye = new THREE.Vector3())).setFromMatrixPosition(camera.matrixWorld);
         const frustum = O._frustum || (O._frustum = new THREE.Frustum()), m = O._viewM || (O._viewM = new THREE.Matrix4());
         frustum.setFromProjectionMatrix(m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-        const wanted = [];
+        const normal = O._viewN || (O._viewN = new THREE.Vector3()), toEye = O._viewTo || (O._viewTo = new THREE.Vector3());
+        const wanted = O._viewWanted || (O._viewWanted = []);
+        wanted.length = 0;
         for (const mesh of group.children) {
             const end = mesh.userData.rrEnd, u = mesh.material && mesh.material.uniforms;
             if (!u) continue;
             u.rrViewOn.value = 0;
             if (!end || !end.to || !mesh.visible) continue;
             // In sight, near enough, and seen from its front.
-            const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(mesh.quaternion);
-            if (normal.dot(new THREE.Vector3().subVectors(eye, mesh.position)) <= 0.05) continue;
+            normal.set(0, 0, 1).applyQuaternion(mesh.quaternion);
+            if (normal.dot(toEye.subVectors(eye, mesh.position)) <= 0.05) continue;
             const away = eye.distanceTo(mesh.position);
             if (away > O.VIEW_REACH) continue;
             if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
@@ -3245,6 +3268,28 @@
         let used = 0;
         const size = renderer.getDrawingBufferSize(O._viewSize || (O._viewSize = new THREE.Vector2()));
         const scale = weak ? O.VIEW_SCALE_WEAK : O.VIEW_SCALE, w = Math.max(64, Math.round(size.x * scale)), h = Math.max(64, Math.round(size.y * scale));
+        // In the editor, reuse the already-rendered portal texture when the camera and opening set are unchanged
+        // (and draw every other moving frame on weak GPUs) so background animations don't re-render adjacent maps every frame.
+        if (editor) {
+            const q = camera.quaternion;
+            const limit = Math.min(wanted.length, O.VIEW_MOST);
+            let sig = `${here}|${w}x${h}|${Math.round(eye.x * 1e3)},${Math.round(eye.y * 1e3)},${Math.round(eye.z * 1e3)},${Math.round(q.x * 1e3)},${Math.round(q.y * 1e3)},${Math.round(q.z * 1e3)},${Math.round(q.w * 1e3)}|${Math.round(camera.fov * 10)}|${Math.round(camera.aspect * 1e3)}`;
+            let allReady = true;
+            for (let i = 0; i < limit; i++) {
+                const wi = wanted[i], t = O._viewTargets.get(i);
+                sig += `|${wi.end.id || i}:${wi.end.to.map}:${wi.body ? wi.body.viewKey || '' : ''}`;
+                if (!t || t.width !== w || t.height !== h) allReady = false;
+            }
+            const unchanged = sig === O._edViewSig;
+            if (allReady && (unchanged || (weak && (O._edViewTick++ & 1)))) {
+                for (let i = 0; i < limit; i++) {
+                    const u = wanted[i].mesh.material.uniforms, t = O._viewTargets.get(i);
+                    u.rrView.value = t.texture; u.rrViewOn.value = 1;
+                }
+                return;
+            }
+            O._edViewSig = sig;
+        }
         const view = O._viewCamera || (O._viewCamera = new THREE.PerspectiveCamera());
         const A = O._viewA || (O._viewA = new THREE.Matrix4()), B = O._viewB || (O._viewB = new THREE.Matrix4());
         const turn = O._viewTurn || (O._viewTurn = new THREE.Matrix4().makeRotationY(Math.PI));
@@ -3259,7 +3304,7 @@
                 const far = O.farPose(end, there);
                 // The eye carried through: out of the near end's frame, turned about, into the far end's.
                 O.poseMatrix(far, B);
-                A.compose(mesh.position, mesh.quaternion, O._viewS || new THREE.Vector3(1, 1, 1));
+                A.compose(mesh.position, mesh.quaternion, O._viewS || (O._viewS = new THREE.Vector3(1, 1, 1)));
                 const carried = m.copy(B).multiply(turn).multiply(A.invert()).multiply(camera.matrixWorld);
                 carried.decompose(view.position, view.quaternion, view.scale);
                 view.fov = camera.fov; view.aspect = camera.aspect; view.near = camera.near; view.far = camera.far;
@@ -3267,7 +3312,9 @@
                 const plain = (camera.userData && camera.userData.rrPlainProjection) || camera.projectionMatrix;
                 view.projectionMatrix.copy(plain);
                 // The far end's surface as the near plane: what stands behind it (its wall) is not drawn.
-                const n = new THREE.Vector3(0, 0, 1).applyMatrix4(new THREE.Matrix4().extractRotation(B)), p = new THREE.Vector3().setFromMatrixPosition(B);
+                const rotB = (O._viewRotB || (O._viewRotB = new THREE.Matrix4())).extractRotation(B);
+                const n = (O._viewFarN || (O._viewFarN = new THREE.Vector3())).set(0, 0, 1).applyMatrix4(rotB);
+                const p = (O._viewFarP || (O._viewFarP = new THREE.Vector3())).setFromMatrixPosition(B);
                 const plane = (O._viewPlane || (O._viewPlane = new THREE.Plane())).setFromNormalAndCoplanarPoint(n, p).applyMatrix4(view.matrixWorldInverse);
                 const clip = (O._viewClip || (O._viewClip = new THREE.Vector4())).set(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant);
                 const e = view.projectionMatrix.elements;
@@ -3282,6 +3329,7 @@
                 if (body) {
                     for (const child of kids) if (child !== body.group && child.visible) { child.visible = false; shown.push(child); }
                     body.group.visible = true;
+                    if (scene.matrixWorldAutoUpdate === false) body.group.updateMatrixWorld();
                     const sky = body.scene && body.scene._sky;
                     if (sky) { sky.visible = true; sky.position.copy(view.position); sky.updateMatrix(); sky.updateMatrixWorld(true); }
                 }
@@ -3363,6 +3411,10 @@
         const group = new THREE.Group();
         group.name = "opening-world:" + record.mapId;
         group.visible = false;
+        group.updateMatrixWorld = function(force) {
+            if (!this.visible && !force) return;
+            THREE.Group.prototype.updateMatrixWorld.call(this, force);
+        };
         scene._scene.matrixWorldAutoUpdate = true;
         group.add(scene._scene);
         main._scene.add(group);
@@ -3456,6 +3508,10 @@
         const group = new THREE.Group();
         group.name = "opening-world:" + cross.from;
         group.visible = false;
+        group.updateMatrixWorld = function(force) {
+            if (!this.visible && !force) return;
+            THREE.Group.prototype.updateMatrixWorld.call(this, force);
+        };
         old.scene._scene.matrixWorldAutoUpdate = true;
         group.add(old.scene._scene);
         scene._scene.add(group);

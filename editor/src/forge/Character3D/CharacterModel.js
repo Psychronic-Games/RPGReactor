@@ -214,6 +214,37 @@
     }
 
     const MOUTH_PART_NAMES = new Set(['Teeth', 'Tongue', 'Mouth inside']);
+    // Pure facial-feature shape keys that never deform neck/collar/torso/limb vertices.
+    const PURE_FACE_SHAPES = new Set([
+        'headAge', 'foreheadHeight', 'browRidge', 'temples', 'browHeight', 'browAngle',
+        'eyeSize', 'eyeHeight', 'eyeSpacing', 'eyeSlant', 'eyeOpen', 'eyeBags', 'eyeFold',
+        'noseWidth', 'noseLength', 'noseHump', 'noseDepth', 'noseTip', 'noseCurve', 'nostrils', 'noseVolume',
+        'mouthWidth', 'mouthHeight', 'upperLip', 'lowerLip', 'mouthCorners', 'cheekBones', 'cheeks',
+        'jaw', 'chin', 'chinWidth', 'chinHeight', 'underbite', 'chinCleft', 'chinPointed',
+        'earSize', 'earOut', 'earLobe', 'earHeight', 'earAngle', 'earsPointed', 'earsRound'
+    ]);
+    // Facial-feature shape keys that never deform the scalp, ears, skull silhouette, or eyeY/chin head frame.
+    const NO_SCALP_SHAPES = new Set([
+        'eyeSize', 'eyeSpacing', 'eyeSlant', 'eyeOpen', 'eyeBags', 'eyeFold',
+        'noseWidth', 'noseLength', 'noseHump', 'noseDepth', 'noseTip', 'noseCurve', 'nostrils', 'noseVolume',
+        'mouthWidth', 'mouthHeight', 'upperLip', 'lowerLip', 'mouthCorners', 'chinCleft'
+    ]);
+    function omitShapes(shapes, omitSet) {
+        if (!shapes) return {};
+        const out = {};
+        for (const k of Object.keys(shapes)) if (!omitSet.has(k) && shapes[k]) out[k] = shapes[k];
+        return out;
+    }
+    function bodyBelowFaceEqual(pack, S0, S1) {
+        if (!S0 || !S1 || S0.length !== S1.length) return false;
+        const hw = Body.headFields(pack).w;
+        for (let v = 0, n = hw.length; v < n; v++) {
+            if (hw[v] >= 0.25) continue;
+            const v3 = v * 3;
+            if (Math.abs(S0[v3] - S1[v3]) > 1e-5 || Math.abs(S0[v3 + 1] - S1[v3 + 1]) > 1e-5 || Math.abs(S0[v3 + 2] - S1[v3 + 2]) > 1e-5) return false;
+        }
+        return true;
+    }
     /** True headwear/facewear above the lower face/ears (hats, glasses, masks, hoods, horns). Collars sit below this. */
     function hasFaceOrHeadwearPart(parts, origin, E) {
         const cut = origin[1] - 0.55 * E;
@@ -380,19 +411,28 @@
         cache.wardrobe.anatomy = r.anatomy; cache.wardrobe.female = Body.sexOf(r) === 'female';
         const wardrobeLru = stageCache ? (cache._wardrobeLru || (cache._wardrobeLru = new Map())) : null;
         const embSig = stageCache ? emblemSig(cache.wardrobe.emblemPictures) : '';
-        const fullWardrobeKey = stageCache ? JSON.stringify([bodyKey, r.outfit, fullPictureSize, fullAtlasSize, cache.wardrobe.quality, cache.wardrobe.thumb, cache.wardrobe.anatomy, cache.wardrobe.female, !!cache.wardrobe.fullLining, !!cache.wardrobe.sourceRest, embSig, false]) : '';
+        const hasHeadOrFaceGarment = r.outfit.some(item => {
+            const d = Wardrobe.BY_ID.get(item.id);
+            return !!(d && (d.slot === 'head' || d.slot === 'face' || HAIR_COVERS.has(item.id) || FACE_COVERS.has(item.id)));
+        });
+        const wardrobeBodyKey = stageCache
+            ? (hasHeadOrFaceGarment ? bodyKey : JSON.stringify([r.species, r.gender, r.age, r.weight, r.muscle, r.height, r.cup, r.firmness, r.proportions, r.ancestry, omitShapes(r.shapes, PURE_FACE_SHAPES), r.headSize, r.anatomy, r.morph]))
+            : '';
+        const fullWardrobeKey = stageCache ? JSON.stringify([wardrobeBodyKey, r.outfit, fullPictureSize, fullAtlasSize, cache.wardrobe.quality, cache.wardrobe.thumb, cache.wardrobe.anatomy, cache.wardrobe.female, !!cache.wardrobe.fullLining, !!cache.wardrobe.sourceRest, embSig, false]) : '';
         // If quickOutfit was requested (first-stage weak-GPU preview) but the full wardrobe is already cached in LRU,
         // serve the full cached outfit immediately with zero draft downgrade!
-        const fullCachedWc = stageCache ? (cache._wardrobeCache && cache._wardrobeCache.key === fullWardrobeKey ? cache._wardrobeCache.result : wardrobeLru.get(fullWardrobeKey)) : null;
+        let fullCachedWc = stageCache ? (cache._wardrobeCache && cache._wardrobeCache.key === fullWardrobeKey ? cache._wardrobeCache.result : wardrobeLru.get(fullWardrobeKey)) : null;
+        if (fullCachedWc && fullCachedWc.exactBodyKey !== bodyKey && !bodyBelowFaceEqual(pack, fullCachedWc.shaped, built.shaped)) fullCachedWc = null;
         const useQuickOutfit = !!(o.quickOutfit && o.quality === 'preview' && !o.thumb && !o.static && !fullCachedWc && r.outfit && r.outfit.length);
         cache.wardrobe.quickOutfit = useQuickOutfit;
         cache.wardrobe.pictureSize = useQuickOutfit ? Math.min(fullPictureSize, 256) : fullPictureSize;
         cache.wardrobe.atlasSize = useQuickOutfit ? Math.min(fullAtlasSize, 256) : fullAtlasSize;
         const wardrobeKey = useQuickOutfit
-            ? JSON.stringify([bodyKey, r.outfit, cache.wardrobe.pictureSize, cache.wardrobe.atlasSize, cache.wardrobe.quality, cache.wardrobe.thumb, cache.wardrobe.anatomy, cache.wardrobe.female, !!cache.wardrobe.fullLining, !!cache.wardrobe.sourceRest, embSig, true])
+            ? JSON.stringify([wardrobeBodyKey, r.outfit, cache.wardrobe.pictureSize, cache.wardrobe.atlasSize, cache.wardrobe.quality, cache.wardrobe.thumb, cache.wardrobe.anatomy, cache.wardrobe.female, !!cache.wardrobe.fullLining, !!cache.wardrobe.sourceRest, embSig, true])
             : fullWardrobeKey;
         let outfit;
-        const cachedWc = fullCachedWc || (stageCache ? (cache._wardrobeCache && cache._wardrobeCache.key === wardrobeKey ? cache._wardrobeCache.result : wardrobeLru.get(wardrobeKey)) : null);
+        let cachedWc = fullCachedWc || (stageCache ? (cache._wardrobeCache && cache._wardrobeCache.key === wardrobeKey ? cache._wardrobeCache.result : wardrobeLru.get(wardrobeKey)) : null);
+        if (cachedWc && cachedWc.exactBodyKey !== bodyKey && !bodyBelowFaceEqual(pack, cachedWc.shaped, built.shaped)) cachedWc = null;
         if (cachedWc) {
             const hitKey = fullCachedWc ? fullWardrobeKey : wardrobeKey;
             wardrobeLru.delete(hitKey); wardrobeLru.set(hitKey, cachedWc);
@@ -414,6 +454,8 @@
             if (stageCache && !useQuickOutfit) {
                 const hasCap = !!(outfit.caps && outfit.caps.length);
                 const snap = {
+                    exactBodyKey: bodyKey,
+                    shaped: Float32Array.from(built.shaped),
                     parts: outfit.parts.map(p => hasCap && (p.fabricRefs || p.sewnRefs) ? Object.assign({}, p, { positions: Float32Array.from(p.positions), normals: Float32Array.from(p.normals) }) : Object.assign({}, p)),
                     hidden: new Set(outfit.hidden),
                     noHair: outfit.noHair ? new Set(outfit.noHair) : null,
@@ -683,16 +725,30 @@
             // (On a swapped head, grown on that head itself: its stand-in, RRCharacterHeadSwap.)
             const grownOn = headSwap && headSwap.state.stand;
             const hairLru = stageCache ? (cache._hairLru || (cache._hairLru = new Map())) : null;
+            const scalpLru = stageCache ? (cache._hairScalpLru || (cache._hairScalpLru = new Map())) : null;
             const hairExactKey = stageCache ? JSON.stringify([bodyKey, hairBuildKey, !!headSkin, !!grownOn, outfitShapeKey]) : '';
             const hairBaseKey = stageCache ? JSON.stringify([bodyKey, hairBuildKey, !!headSkin, !!grownOn]) : '';
+            const scalpBodyKey = stageCache && !capped && hairRecipe.style !== 'bald' && hairRecipe.style !== 'faceSweep'
+                ? JSON.stringify([r.species, r.gender, r.age, r.weight, r.muscle, r.height, r.cup, r.firmness, r.proportions, r.ancestry, omitShapes(r.shapes, NO_SCALP_SHAPES), r.headSize, r.anatomy, r.morph])
+                : '';
+            const scalpKey = scalpBodyKey
+                ? JSON.stringify([scalpBodyKey, hairRecipe.style, hairRecipe.color, hairRecipe.length, hairRecipe.volume, hairRecipe.curl, hairRecipe.density, hairRecipe.frizz, hairRecipe.strandWidth, hairRecipe.part, hairRecipe.fringe, hairRecipe.hairline, hairRecipe.highlights, r.seed, o.hairBudget, r.gender, !!headSkin, !!grownOn, !!(mer && r.merfolk.wetHair)])
+                : '';
             const hitExact = hairLru && hairLru.get(hairExactKey);
             const hitBase = !hitExact && hairLru && hairLru.get(hairBaseKey);
+            const hitScalp = !hitExact && !hitBase && scalpKey && scalpLru ? scalpLru.get(scalpKey) : null;
             if (hitExact && (!capped || hitExact.capped === capped)) {
                 hairLru.delete(hairExactKey); hairLru.set(hairExactKey, hitExact);
                 hair = hitExact.parts.map(p => cloneCachedPart(p));
             } else if (hitBase && (!capped || hitBase.capped === capped) && (hitBase.wardrobeKey === wardrobeKey || hitBase.minY > neckY + 0.03)) {
                 hairLru.delete(hairBaseKey); hairLru.set(hairBaseKey, hitBase);
                 hair = hitBase.parts.map(p => cloneCachedPart(p));
+            } else if (hitScalp && (hitScalp.wardrobeKey === wardrobeKey || hitScalp.outfitShapeKey === outfitShapeKey || hitScalp.minY > neckY + 0.03)) {
+                scalpLru.delete(scalpKey); scalpLru.set(scalpKey, hitScalp);
+                const faceHair = Hair.build(grownOn ? grownOn.pack : pack, grownOn ? grownOn.built : built, Object.assign({}, hairRecipe, { style: 'bald' }), { seed: r.seed, skin: r.skin, budget: o.hairBudget, gender: r.gender, outfitParts: outfit.parts, lashRim: headSwap ? headSwap.state.lashRim : headSkin ? HeadMesh.lashRim(headSkin, r) : null });
+                if (grownOn) for (const p of faceHair) p.grownOnHead = true;
+                if (headSkin && !grownOn) { const at = faceHair.findIndex(p => p.name === 'Brows'); if (at >= 0) faceHair[at] = HeadMesh.browPart(headSkin, faceHair[at], r, Hair.BROW_BOX); }
+                hair = hitScalp.scalpParts.map(p => cloneCachedPart(p)).concat(faceHair);
             } else {
                 hair = Hair.build(grownOn ? grownOn.pack : pack, grownOn ? grownOn.built : built, hairRecipe, { seed: r.seed, skin: r.skin, budget: o.hairBudget, gender: r.gender, outfitParts: outfit.parts, lashRim: headSwap ? headSwap.state.lashRim : headSkin ? HeadMesh.lashRim(headSkin, r) : null });
                 if (grownOn) for (const p of hair) p.grownOnHead = true;
@@ -708,6 +764,16 @@
                     hairLru.delete(hairBaseKey); hairLru.set(hairBaseKey, hEntry);
                     if (grownOn && minY <= neckY + 0.03) { hairLru.delete(hairExactKey); hairLru.set(hairExactKey, hEntry); }
                     while (hairLru.size > 6) hairLru.delete(hairLru.keys().next().value);
+                    if (scalpKey && scalpLru) {
+                        const scalpParts = hair.filter(p => /^Hair\b/.test(p.name)).map(p => cloneCachedPart(p));
+                        if (scalpParts.length) {
+                            let sMinY = Infinity;
+                            for (const p of scalpParts) if (p.positions) for (let i = 1; i < p.positions.length; i += 3) if (p.positions[i] < sMinY) sMinY = p.positions[i];
+                            scalpLru.delete(scalpKey);
+                            scalpLru.set(scalpKey, { wardrobeKey, outfitShapeKey, minY: sMinY, scalpParts });
+                            while (scalpLru.size > 6) scalpLru.delete(scalpLru.keys().next().value);
+                        }
+                    }
                 }
             }
         }

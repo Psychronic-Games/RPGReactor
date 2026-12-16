@@ -7266,23 +7266,41 @@ Spriteset_Map.prototype.keepReactor3DLightsOnTop = function() {
  * takes a bounded few, so the nearest come first.
  */
 Spriteset_Map.prototype.reactor3DCompany = function() {
-    const list = [];
     // Through the player's own eyes nobody is shown through a wall: the corridor opened for
     // someone behind it was a see-through band across the wall in front of the face.
-    if (typeof Reactor3D !== "undefined" && Reactor3D.Camera && Reactor3D.Camera.currentState && Reactor3D.Camera.currentState().mode === "firstPerson") return list;
+    const mode = typeof Reactor3D !== "undefined" && Reactor3D.Camera && Reactor3D.Camera.currentState ? Reactor3D.Camera.currentState().mode : "";
+    if (mode === "firstPerson") {
+        const empty = this._rrCompanyEmpty || (this._rrCompanyEmpty = []);
+        empty.length = 0;
+        return empty;
+    }
+    const tick = typeof Graphics !== "undefined" ? Graphics.frameCount : -1;
+    const px = $gamePlayer.x, py = $gamePlayer.y, pg = $gamePlayer._reactorGround;
+    const cache = this._rrCompanyCache;
+    if (cache && cache.map === $gameMap && cache.px === px && cache.py === py && cache.pg === pg && cache.mode === mode
+        && tick >= 0 && tick >= cache.at && tick - cache.at < 4) {
+        return cache.list;
+    }
+    const list = cache ? cache.list : [];
+    list.length = 0;
     if ($gamePlayer.followers) for (const follower of $gamePlayer.followers().visibleFollowers()) list.push(follower);
-    const px = $gamePlayer.x, py = $gamePlayer.y, reach = Reactor3D.CUTAWAY_COMPANY_REACH;
-    const events = [];
+    const reach = Reactor3D.CUTAWAY_COMPANY_REACH;
+    const propBase = (typeof Reactor3D !== "undefined" && Reactor3D.PROP_EVENT_BASE) || 10000;
+    const pairs = this._rrCompanyPairs || (this._rrCompanyPairs = []);
+    pairs.length = 0;
     for (const event of $gameMap.events()) {
+        if ((event._eventId || 0) >= propBase) continue;
         if (event.isTransparent() || (!event.characterName() && !event.tileId())) continue;
         const d = Math.abs(event.x - px) + Math.abs(event.y - py);
+        if (d > reach) continue;
         // Someone a floor or more below (in the house whose roof the player stands on) is not shown through it.
-        if (Number.isFinite(event._reactorGround) && Number.isFinite($gamePlayer._reactorGround)
-            && $gamePlayer._reactorGround - event._reactorGround > Reactor3D.CUTAWAY_COMPANY_BELOW) continue;
-        if (d <= reach) events.push([d, event]);
+        if (Number.isFinite(event._reactorGround) && Number.isFinite(pg)
+            && pg - event._reactorGround > Reactor3D.CUTAWAY_COMPANY_BELOW) continue;
+        pairs.push({ d, event });
     }
-    events.sort((a, b) => a[0] - b[0]);
-    for (const [, event] of events) list.push(event);
+    if (pairs.length > 1) pairs.sort((a, b) => a.d - b.d);
+    for (let i = 0; i < pairs.length; i++) list.push(pairs[i].event);
+    this._rrCompanyCache = { map: $gameMap, px, py, pg, mode, at: tick, list };
     return list;
 };
 

@@ -803,65 +803,65 @@ class ModelPropsManager {
         const project = this.project();
         const name = this.model && this.model.name;
         if (!project?.path || !name) return { actions: [], effects: [] };
-        // Every rule, on demand or not: a continuous one plays on its own,
-        // but listing it says what the model does.
         const actions = ModelPropsManager.modelRuleNames(project.path, name);
-        // Effects with their trigger too: an "always" one plays on every
-        // instance whether or not it is chosen here.
         const effects = ModelPropsManager.modelEffectNames(project.path, name);
         return { actions, effects };
     }
 
-    /** Effect names with their trigger, e.g. "Animated Screen (always)". */
-    static modelEffectNames(projectPath, modelName) {
-        if (!projectPath || !modelName || typeof require !== 'function') return [];
-        const fs = require('fs');
-        const path = require('path');
-        try {
-            const parsed = JSON.parse(fs.readFileSync(path.join(projectPath, '3d', ...String(modelName).split('/'), 'model.json'), 'utf8'));
-            const names = [];
-            for (const effect of parsed.effects || []) {
-                if (effect && effect.name && !names.some(entry => entry.name === effect.name)) {
-                    names.push({ name: String(effect.name), trigger: effect.trigger || 'action' });
-                }
-            }
-            return names;
-        } catch (error) {
-            return [];
-        }
-    }
-
-    /** Rule names with their trigger, e.g. "sway (always)". */
-    static modelRuleNames(projectPath, modelName) {
-        if (!projectPath || !modelName || typeof require !== 'function') return [];
-        const fs = require('fs');
-        const path = require('path');
-        try {
-            const parsed = JSON.parse(fs.readFileSync(path.join(projectPath, '3d', ...String(modelName).split('/'), 'model.json'), 'utf8'));
-            const names = [];
-            for (const rule of parsed.animations || []) {
-                if (rule && rule.name && !names.some(entry => entry.name === rule.name)) {
-                    names.push({ name: String(rule.name), trigger: rule.trigger || 'action' });
-                }
-            }
-            return names;
-        } catch (error) {
-            return [];
-        }
-    }
-
-    /** Default placement size declared by a model's sidecar (e.g. `span.placeSize`), or null when absent/invalid. */
-    static modelDefaultPlaceSize(projectPath, modelName) {
+    static _readSidecarJson(projectPath, modelName) {
         if (!projectPath || !modelName || typeof require !== 'function') return null;
         const fs = require('fs');
         const path = require('path');
         try {
-            const parsed = JSON.parse(fs.readFileSync(path.join(projectPath, '3d', ...String(modelName).split('/'), 'model.json'), 'utf8'));
-            const placeSize = parsed?.span?.placeSize;
-            return typeof placeSize === 'number' && Number.isFinite(placeSize) && placeSize > 0 ? placeSize : null;
+            const filePath = path.join(projectPath, '3d', ...String(modelName).split('/'), 'model.json');
+            let mtimeMs = -1;
+            try { mtimeMs = fs.statSync(filePath).mtimeMs; } catch (_) {}
+            const cacheKey = `${projectPath}|${modelName}`;
+            const cache = ModelPropsManager._sidecarCache || (ModelPropsManager._sidecarCache = new Map());
+            const cached = mtimeMs >= 0 ? cache.get(cacheKey) : null;
+            if (cached && cached.mtimeMs === mtimeMs) return cached.parsed;
+            const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+            if (mtimeMs >= 0) {
+                if (cache.size > 256) cache.delete(cache.keys().next().value);
+                cache.set(cacheKey, { mtimeMs, parsed });
+            }
+            return parsed;
         } catch (error) {
             return null;
         }
+    }
+
+    /** Effect names with their trigger, e.g. "Animated Screen (always)". */
+    static modelEffectNames(projectPath, modelName) {
+        const parsed = ModelPropsManager._readSidecarJson(projectPath, modelName);
+        if (!parsed) return [];
+        const names = [];
+        for (const effect of parsed.effects || []) {
+            if (effect && effect.name && !names.some(entry => entry.name === effect.name)) {
+                names.push({ name: String(effect.name), trigger: effect.trigger || 'action' });
+            }
+        }
+        return names;
+    }
+
+    /** Rule names with their trigger, e.g. "sway (always)". */
+    static modelRuleNames(projectPath, modelName) {
+        const parsed = ModelPropsManager._readSidecarJson(projectPath, modelName);
+        if (!parsed) return [];
+        const names = [];
+        for (const rule of parsed.animations || []) {
+            if (rule && rule.name && !names.some(entry => entry.name === rule.name)) {
+                names.push({ name: String(rule.name), trigger: rule.trigger || 'action' });
+            }
+        }
+        return names;
+    }
+
+    /** Default placement size declared by a model's sidecar (e.g. `span.placeSize`), or null when absent/invalid. */
+    static modelDefaultPlaceSize(projectPath, modelName) {
+        const parsed = ModelPropsManager._readSidecarJson(projectPath, modelName);
+        const placeSize = parsed?.span?.placeSize;
+        return typeof placeSize === 'number' && Number.isFinite(placeSize) && placeSize > 0 ? placeSize : null;
     }
 
     _closeChoiceDropdowns(except = null) {

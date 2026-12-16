@@ -192,18 +192,34 @@ class ModelPropsPreview2D {
     syncLighting(entry, lights, ambient) {
         if (!entry.lighting) return;
         const prop = entry.prop, reach = entry.radius || 0;
-        const local = [];
+        const local = this._localLights || (this._localLights = []);
+        local.length = 0;
+        const px = prop.x + 0.5, py = prop.z || 0, pz = prop.y + 0.5;
         for (const light of lights) {
             const source = FlatLightField2D.source(light);
-            const x = source.x - (prop.x + 0.5), y = source.y - (prop.z || 0), z = source.z - (prop.y + 0.5);
+            const x = source.x - px, y = source.y - py, z = source.z - pz;
             // A conservative sphere includes tall models and lights that
             // reach a surface without ever reaching the floor.
-            if (Math.hypot(x, y, z) > reach + light.radius) continue;
-            local.push({ ...light, x: x - 0.5, y: z - 1, height: y, groundY: 0, yaw: -(light.yaw || 0) });
+            const maxDist = reach + light.radius;
+            const distSq = x * x + y * y + z * z;
+            if (distSq > maxDist * maxDist) continue;
+            local.push({
+                type: light.type, x: x - 0.5, y: z - 1, height: y, groundY: 0,
+                radius: light.radius, colour: light.colour, intensity: light.intensity,
+                yaw: -(light.yaw || 0), pitch: light.pitch, angle: light.angle, width: light.width,
+                shadow: light.shadow, _distSq: distSq
+            });
         }
-        local.sort((a, b) => Math.hypot(a.x + 0.5, a.height, a.y + 1) - Math.hypot(b.x + 0.5, b.height, b.y + 1));
-        const selected = local.slice(0, Reactor3D.SHADER_LIGHTS);
-        const key = JSON.stringify([ambient, selected.map(l => [l.type, l.x, l.y, l.height, l.radius, l.colour, l.intensity, l.yaw, l.pitch, l.angle, l.width])]);
+        if (local.length > 1) local.sort((a, b) => a._distSq - b._distSq);
+        const limit = Math.min(local.length, Reactor3D.SHADER_LIGHTS);
+        const selected = limit === local.length ? local : local.slice(0, limit);
+        const ambInt = ambient ? ambient.intensity : -1;
+        const ambCol = ambient ? ambient.colour : -1;
+        let key = `${ambInt}|${ambCol}|${limit}`;
+        for (let i = 0; i < limit; i++) {
+            const l = selected[i];
+            key += `;${l.type},${l.x},${l.y},${l.height},${l.radius},${l.colour},${l.intensity},${l.yaw},${l.pitch},${l.angle},${l.width}`;
+        }
         if (key === entry.lightingKey) return;
         Reactor3D.packLightUniforms(selected, ambient, entry.lighting);
         entry.lightingKey = key;
@@ -265,7 +281,12 @@ class ModelPropsPreview2D {
     paint(entry) {
         const viewport = this.ensureViewport();
         if (!viewport) return;
-        this.expand(entry);
+        const curFrame = entry.driver ? entry.driver.previewFrame : 0;
+        if (!entry._expandedOnce || (entry.driver && entry._expandedFrame !== curFrame)) {
+            this.expand(entry);
+            entry._expandedOnce = true;
+            entry._expandedFrame = curFrame;
+        }
         // Keep at least one texture texel per device pixel, with 25% headroom
         // and MSAA. Zooming out should not render invisible full-size detail.
         const zoom = Math.abs(this.manager.container.worldTransform.a) || 1;
@@ -293,7 +314,9 @@ class ModelPropsPreview2D {
         // prop kept the empty picture for good.
         const warmup = Reactor3D.ShaderWarmup;
         if (warmup) warmup.lastHidden = 0;
-        viewport.renderInto(entry.target, entry.scene, entry.camera);
+        const block = Reactor3D.SceneUniformBlock;
+        if (block && block.skip) block.skip(() => viewport.renderInto(entry.target, entry.scene, entry.camera));
+        else viewport.renderInto(entry.target, entry.scene, entry.camera);
         entry.sprite.width = entry.sprite.height = entry.radius * 2 * entry.tw;
         entry.dirty = !!(warmup && warmup.lastHidden > 0);
         entry.paintedFrame = entry.driver?.previewFrame;

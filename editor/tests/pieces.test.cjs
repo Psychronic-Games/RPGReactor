@@ -233,7 +233,8 @@ test('the scene lays pieces down per material and can lay them again alone', () 
     assert.deepEqual(asked.filter(name => /_(normal|rough)$/.test(name)).sort(), ['Stone_normal', 'Stone_rough'], 'only a material with an image is asked for its normal and roughness maps');
     const stone = scene._pieceMeshes.find(m => m.userData.pieceMaterial === 'Stone');
     assert.ok(stone.material.map && stone.material.map.wrapS === THREE.RepeatWrapping, 'a material image repeats');
-    assert.equal(stone.geometry.attributes.position.count, 2 * 10 * 3, 'two blocks side by side on the ground: five faces each (a bottom, no shared face), ten triangles');
+    assert.equal((stone.geometry.index || stone.geometry.attributes.position).count, 2 * 10 * 3, 'two blocks side by side on the ground: five faces each (a bottom, no shared face), ten triangles');
+    if (stone.geometry.index) assert.equal(stone.geometry.attributes.position.count, 2 * 5 * 4, 'indexed quads share vertices per face (4 verts per quad instead of 6)');
     assert.equal(scene._pieceMeshes.find(m => m.userData.pieceMaterial === 'Wood').material.map, null, 'a missing image draws plain');
     assert.equal(stone.matrixAutoUpdate, false, 'still, like the rest of the world');
     assert.equal(scene._meshes.length, 3);

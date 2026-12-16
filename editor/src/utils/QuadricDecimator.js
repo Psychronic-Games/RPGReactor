@@ -165,18 +165,23 @@
             out[0] = aby * acz - abz * acy;
             out[1] = abz * acx - abx * acz;
             out[2] = abx * acy - aby * acx;
-            const len = Math.hypot(out[0], out[1], out[2]);
-            if (len < 1e-20) { out[0] = out[1] = out[2] = 0; return 0; }
-            out[0] /= len; out[1] /= len; out[2] /= len;
+            const len2 = out[0] * out[0] + out[1] * out[1] + out[2] * out[2];
+            if (len2 < 1e-40) { out[0] = out[1] = out[2] = 0; return 0; }
+            const len = Math.sqrt(len2), invLen = 1 / len;
+            out[0] *= invLen; out[1] *= invLen; out[2] *= invLen;
             return len * 0.5;   // area
         };
         const n = [0, 0, 0];
         const keepFacing = typeof settings.keepFacing === 'number' ? settings.keepFacing : null;
         const first = keepFacing !== null ? new Float32Array(triCount * 3) : null;
+        const curNormals = new Float64Array(triCount * 3);
+        const hasNormal = new Uint8Array(triCount);
         for (let t = 0; t < triCount; t++) {
             const area = faceNormal(t, n);
             if (first) { first[t * 3] = n[0]; first[t * 3 + 1] = n[1]; first[t * 3 + 2] = n[2]; }
             if (!area) continue;
+            hasNormal[t] = 1;
+            curNormals[t * 3] = n[0]; curNormals[t * 3 + 1] = n[1]; curNormals[t * 3 + 2] = n[2];
             const a = tri[t * 3] * 3;
             const d = -(n[0] * pos[a] + n[1] * pos[a + 1] + n[2] * pos[a + 2]);
             for (let k = 0; k < 3; k++) addPlane(Q, tri[t * 3 + k] * 10, n[0], n[1], n[2], d, 1);
@@ -213,8 +218,10 @@
                 const iz = (q0 * (q4 * -(q8) - -(q6) * q5) - q1 * (q1 * -(q8) - -(q6) * q2) + -(q3) * (q1 * q5 - q4 * q2)) / det;
                 // Only trusted within the edge's own reach: a near-singular
                 // system can put the "optimum" a long way off the surface.
-                const reach = Math.hypot(bx - ax, by - ay, bz - az) * 1.5 + 1e-9;
-                if (Math.hypot(ix - mx, iy - my, iz - mz) <= reach) {
+                const edx = bx - ax, edy = by - ay, edz = bz - az;
+                const reach = Math.sqrt(edx * edx + edy * edy + edz * edz) * 1.5 + 1e-9;
+                const idx = ix - mx, idy = iy - my, idz = iz - mz;
+                if (idx * idx + idy * idy + idz * idz <= reach * reach) {
                     e = err(ix, iy, iz);
                     if (e < best) { best = e; bestX = ix; bestY = iy; bestZ = iz; }
                 }
@@ -257,9 +264,10 @@
                             boundary[0] = ey * n[2] - ez * n[1];
                             boundary[1] = ez * n[0] - ex * n[2];
                             boundary[2] = ex * n[1] - ey * n[0];
-                            const len = Math.hypot(boundary[0], boundary[1], boundary[2]);
-                            if (len < 1e-20) break;
-                            boundary[0] /= len; boundary[1] /= len; boundary[2] /= len;
+                            const len2 = boundary[0] * boundary[0] + boundary[1] * boundary[1] + boundary[2] * boundary[2];
+                            if (len2 < 1e-40) break;
+                            const invLen = 1 / Math.sqrt(len2);
+                            boundary[0] *= invLen; boundary[1] *= invLen; boundary[2] *= invLen;
                             const d = -(boundary[0] * pos[v * 3] + boundary[1] * pos[v * 3 + 1] + boundary[2] * pos[v * 3 + 2]);
                             addPlane(Q, v * 10, boundary[0], boundary[1], boundary[2], d, boundaryWeight);
                             addPlane(Q, u * 10, boundary[0], boundary[1], boundary[2], d, boundaryWeight);
@@ -324,12 +332,13 @@
                     if (!alive[t]) continue;
                     const i0 = tri[t * 3], i1 = tri[t * 3 + 1], i2 = tri[t * 3 + 2];
                     if ((i0 === other || i1 === other || i2 === other)) continue;   // dies with the edge
-                    if (!faceNormal(t, before)) continue;
+                    if (!hasNormal[t]) continue;
+                    const t3 = t * 3;
                     pos[v * 3] = px; pos[v * 3 + 1] = py; pos[v * 3 + 2] = pz;
                     const area = faceNormal(t, after);
                     pos[v * 3] = v === a ? oax : obx; pos[v * 3 + 1] = v === a ? oay : oby; pos[v * 3 + 2] = v === a ? oaz : obz;
-                    if (!area || before[0] * after[0] + before[1] * after[1] + before[2] * after[2] < 0.2) flips = true;
-                    else if (first && first[t * 3] * after[0] + first[t * 3 + 1] * after[1] + first[t * 3 + 2] * after[2] < keepFacing) flips = true;
+                    if (!area || curNormals[t3] * after[0] + curNormals[t3 + 1] * after[1] + curNormals[t3 + 2] * after[2] < 0.2) flips = true;
+                    else if (first && first[t3] * after[0] + first[t3 + 1] * after[1] + first[t3 + 2] * after[2] < keepFacing) flips = true;
                 }
             };
             check(a, b);
@@ -343,11 +352,13 @@
             }
 
             // Commit: b folds into a, which moves to p.
-            const keepA = Math.hypot(px - oax, py - oay, pz - oaz) <= Math.hypot(px - obx, py - oby, pz - obz);
+            const dax = px - oax, day = py - oay, daz = pz - oaz;
+            const dbx = px - obx, dby = py - oby, dbz = pz - obz;
+            const keepA = dax * dax + day * day + daz * daz <= dbx * dbx + dby * dby + dbz * dbz;
             pos[a * 3] = px; pos[a * 3 + 1] = py; pos[a * 3 + 2] = pz;
             if (nor) {
                 const nx = nor[a * 3] + nor[b * 3], ny = nor[a * 3 + 1] + nor[b * 3 + 1], nz = nor[a * 3 + 2] + nor[b * 3 + 2];
-                const len = Math.hypot(nx, ny, nz) || 1;
+                const len = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
                 nor[a * 3] = nx / len; nor[a * 3 + 1] = ny / len; nor[a * 3 + 2] = nz / len;
             }
             if (uv && !keepA) { uv[a * 2] = uv[b * 2]; uv[a * 2 + 1] = uv[b * 2 + 1]; }
@@ -367,6 +378,13 @@
                 if (i1 === b) tri[t * 3 + 1] = a;
                 if (i2 === b) tri[t * 3 + 2] = a;
                 listA.push(t);
+            }
+            for (let i = 0; i < listA.length; i++) {
+                const t = listA[i];
+                if (!alive[t]) continue;
+                const area = faceNormal(t, after);
+                hasNormal[t] = area > 0 ? 1 : 0;
+                curNormals[t * 3] = after[0]; curNormals[t * 3 + 1] = after[1]; curNormals[t * 3 + 2] = after[2];
             }
             adjacency[b] = null;
             dead[b] = 1;

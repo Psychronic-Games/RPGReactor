@@ -23,7 +23,8 @@
             const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3;
             const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2];
             const vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
-            const area = 0.5 * Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 3;
+            const cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
+            const area = 0.5 * Math.sqrt(cx * cx + cy * cy + cz * cz) / 3;
             A[I[t]] += area; A[I[t + 1]] += area; A[I[t + 2]] += area;
         }
         return A;
@@ -69,9 +70,9 @@
             list.push(i);
         }
         const r2max = o.radius * o.radius;
-        const pass = weight => {
+        const pass = (weight, step) => {
             const out = new Float32Array(total);
-            for (let i = 0; i < total; i++) {
+            for (let i = 0; i < total; i += step) {
                 const px = pos[i * 3], py = pos[i * 3 + 1], pz = pos[i * 3 + 2];
                 const nx = nrm[i * 3], ny = nrm[i * 3 + 1], nz = nrm[i * 3 + 2];
                 const cx = Math.floor(px * inv), cy = Math.floor(py * inv), cz = Math.floor(pz * inv);
@@ -102,9 +103,10 @@
             }
             return out;
         };
-        const first = pass(null);
-        const lit = first.map(x => Math.max(0, 1 - x * o.strength));
-        const second = pass(lit);
+        const first = pass(null, o.step);
+        const lit = new Float32Array(total);
+        for (let i = 0; i < total; i += o.step) lit[i] = Math.max(0, 1 - first[i] * o.strength);
+        const second = pass(lit, 1);
         const result = {};
         parts.forEach((p, k) => {
             const n = p.positions.length / 3, ao = new Float32Array(n);
@@ -144,7 +146,8 @@
         for (let c = 0; c < nc; c++) {
             const inv = 1 / (cCnt[c] || 1);
             cAO[c] *= inv;
-            const nl = Math.hypot(cNx[c], cNy[c], cNz[c]) || 1;
+            const nx0 = cNx[c], ny0 = cNy[c], nz0 = cNz[c];
+            const nl = Math.sqrt(nx0 * nx0 + ny0 * ny0 + nz0 * nz0) || 1;
             cNx[c] /= nl; cNy[c] /= nl; cNz[c] /= nl;
         }
         const adjCount = new Int32Array(nc);
@@ -218,6 +221,14 @@
         return shaded;
     }
 
+    function bodyFirstIdx(pack) {
+        if (pack._bodyFirstIdx) return pack._bodyFirstIdx;
+        const first = new Int32Array(pack.vertexCount).fill(-1), src = pack.body.source;
+        for (let i = 0; i < src.length; i++) { const v = src[i]; if (first[v] < 0) first[v] = i; }
+        pack._bodyFirstIdx = first;
+        return first;
+    }
+
     /**
      * Smooth and deepen the body's underside shade, whether or not it has a
      * fine chest patch. The patch inherits that same field: shading its
@@ -226,16 +237,14 @@
     function chestFromBody(parts, ao, pack) {
         const bodyAt = parts.findIndex(p => p.name === 'Body'), chestAt = parts.findIndex(p => p.chestDetail && !p.decal);
         if (!pack || bodyAt < 0 || !ao[bodyAt]) return;
-        const at = new Map(), under = ao[bodyAt];
-        pack.body.source.forEach((v, i) => { if (!at.has(v)) at.set(v, i); });
+        const at = bodyFirstIdx(pack), under = ao[bodyAt];
         // Filter the coarse underside's occlusion before transferring it to
         // the detail patch. Otherwise its alternating dark rows survive the
         // normal smoothing as a segmented band under a fuller bust.
         const Body = root.RRHumanBody;
         if (Body?.bustShadingMask) {
             const field = new Float32Array(pack.vertexCount * 3), mask = Body.bustShadingMask(pack);
-            for (let v = 0; v < pack.vertexCount; v++) field[v * 3] = 1;
-            for (const [v, i] of at) field[v * 3] = under[i];
+            for (let v = 0; v < pack.vertexCount; v++) { const i = at[v]; field[v * 3] = i >= 0 ? under[i] : 1; }
             const soft = Body.bustGradient(pack, Body.relax(pack, field, 6));
             pack.body.source.forEach((v, i) => {
                 // Deepen the same continuous field, with extra occlusion on
@@ -251,7 +260,7 @@
         const { offsets, vertices, weights } = parts[chestAt].interpolation;
         for (let i = 0; i + 1 < offsets.length; i++) {
             let sum = 0, weight = 0;
-            for (let j = offsets[i]; j < offsets[i + 1]; j++) { const k = at.get(vertices[j]); if (k !== undefined && k < under.length) { sum += under[k] * weights[j]; weight += weights[j]; } }
+            for (let j = offsets[i]; j < offsets[i + 1]; j++) { const k = at[vertices[j]]; if (k >= 0 && k < under.length) { sum += under[k] * weights[j]; weight += weights[j]; } }
             if (weight > 0) ao[chestAt][i] = sum / weight;
         }
     }
@@ -261,11 +270,10 @@
         swappedHeadFromBody(parts, ao, pack);
         const bodyAt = parts.findIndex(p => p.name === 'Body'), headAt = parts.findIndex(p => p.name === 'Head skin');
         if (!pack || bodyAt < 0 || headAt < 0 || !ao[bodyAt] || !ao[headAt] || !parts[headAt].edge) return;
-        const at = new Map(), { offsets, vertices, weights } = parts[headAt].interpolation, under = ao[bodyAt], edge = parts[headAt].edge;
-        pack.body.source.forEach((v, i) => { if (!at.has(v)) at.set(v, i); });
+        const at = bodyFirstIdx(pack), { offsets, vertices, weights } = parts[headAt].interpolation, under = ao[bodyAt], edge = parts[headAt].edge;
         for (let i = 0; i + 1 < offsets.length; i++) {
             let sum = 0, weight = 0;
-            for (let j = offsets[i]; j < offsets[i + 1]; j++) { const k = at.get(vertices[j]); if (k !== undefined && k < under.length) { sum += under[k] * weights[j]; weight += weights[j]; } }
+            for (let j = offsets[i]; j < offsets[i + 1]; j++) { const k = at[vertices[j]]; if (k >= 0 && k < under.length) { sum += under[k] * weights[j]; weight += weights[j]; } }
             // Soften only the sculpt's own shade. Softening the inherited
             // body shade after blending left a lighter, jagged patch edge.
             const own = 1 - (1 - ao[headAt][i]) * 0.45;
@@ -283,13 +291,12 @@
     function swappedHeadFromBody(parts, ao, pack) {
         const bodyAt = parts.findIndex(p => p.name === 'Body'), headAt = parts.findIndex(p => p.name === 'Head' && p.seamShade);
         if (!pack || bodyAt < 0 || headAt < 0 || !ao[bodyAt] || !ao[headAt]) return;
-        const { offsets, vertices, weights, fade } = parts[headAt].seamShade, under = ao[bodyAt], own = ao[headAt], at = new Map();
+        const { offsets, vertices, weights, fade } = parts[headAt].seamShade, under = ao[bodyAt], own = ao[headAt], at = bodyFirstIdx(pack);
         if (offsets.length !== own.length + 1) return;
-        pack.body.source.forEach((v, i) => { if (!at.has(v)) at.set(v, i); });
         for (let i = 0; i < own.length; i++) {
             if (!(fade[i] > 0)) continue;
             let sum = 0, weight = 0;
-            for (let j = offsets[i]; j < offsets[i + 1]; j++) { const k = at.get(vertices[j]); if (k !== undefined && k < under.length && weights[j] > 0) { sum += under[k] * weights[j]; weight += weights[j]; } }
+            for (let j = offsets[i]; j < offsets[i + 1]; j++) { const k = at[vertices[j]]; if (k >= 0 && k < under.length && weights[j] > 0) { sum += under[k] * weights[j]; weight += weights[j]; } }
             if (weight > 0) own[i] += (sum / weight - own[i]) * fade[i];
         }
     }

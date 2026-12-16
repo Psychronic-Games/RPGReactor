@@ -311,7 +311,8 @@
         // Cover: moss, snow or sand out of the upper faces; lichen is painted into the stone.
         const covers = {}, kind = r.cover;
         if (['moss', 'snow', 'sand'].includes(kind) && Kit.count(g)) {
-            const top = Math.max(...g.P.filter((_, i) => i % 3 === 1));
+            let top = -Infinity;
+            for (let i = 1; i < g.P.length; i += 3) if (g.P[i] > top) top = g.P[i];
             const mask = kind === 'snow' ? (p, n) => smooth(0.3, 0.65, n[1]) * (0.8 + 0.35 * N.n3(p[0] * 2, p[1] * 2, p[2] * 2))
                 : kind === 'sand' ? (p, n) => Math.max(smooth(0.55, 0.85, n[1]) * (0.55 + 0.6 * N.n3(p[0] * 1.5, 0, p[2] * 1.5)), smooth(top * 0.18, 0, p[1]) * smooth(-0.2, 0.4, n[1]))
                 : (p, n) => smooth(0.05, 0.6, n[1] + 0.25 * N.n3(p[0], p[1], p[2])) * (0.5 + 0.7 * N.n3(p[0] * 1.2 + 4, p[1] * 1.2, p[2] * 1.2)) + smooth(top * 0.3, 0, p[1]) * 0.35;

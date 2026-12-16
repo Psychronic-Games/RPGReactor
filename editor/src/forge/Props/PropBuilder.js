@@ -687,15 +687,45 @@ class PropBuilder {
 
     /** The bounds of a build as the view shows it (posed). */
     _shownBox(result) {
-        const box = new THREE.Box3(), v = new THREE.Vector3(), group = this._view && this._view.group, m = group ? group.matrixWorld : null;
-        for (const p of result.parts) for (const id of p.index) { const i=id*3;v.set(p.positions[i], p.positions[i + 1], p.positions[i + 2]); box.expandByPoint(m ? v.applyMatrix4(m) : v); }
+        const box = new THREE.Box3(), group = this._view && this._view.group, m = group ? group.matrixWorld : null;
+        const partBoxes = this._partBoxes || (this._partBoxes = new WeakMap());
+        const localBox = p => {
+            let entry = partBoxes.get(p.positions);
+            if (entry && entry.index === p.index) return entry;
+            const P = p.positions, I = p.index;
+            let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+            for (let k = 0, len = I.length; k < len; k++) {
+                const i = I[k] * 3, x = P[i], y = P[i + 1], z = P[i + 2];
+                if (x < x0) x0 = x; if (x > x1) x1 = x;
+                if (y < y0) y0 = y; if (y > y1) y1 = y;
+                if (z < z0) z0 = z; if (z > z1) z1 = z;
+            }
+            entry = { index: p.index, x0, y0, z0, x1, y1, z1 };
+            partBoxes.set(p.positions, entry);
+            return entry;
+        };
+        const me = m ? m.elements : null;
+        const axisAlignedOnly = !me || (me[0] === 1 && me[1] === 0 && me[2] === 0 && me[4] === 0 && me[5] === 1 && me[6] === 0 && me[8] === 0 && me[9] === 0 && me[10] === 1 && me[3] === 0 && me[7] === 0 && me[11] === 0 && me[15] === 1);
+        if (axisAlignedOnly) {
+            const tx = me ? me[12] : 0, ty = me ? me[13] : 0, tz = me ? me[14] : 0;
+            for (const p of result.parts) {
+                if (!p.index || !p.index.length) continue;
+                const b = localBox(p);
+                if (b.x0 + tx < box.min.x) box.min.x = b.x0 + tx; if (b.x1 + tx > box.max.x) box.max.x = b.x1 + tx;
+                if (b.y0 + ty < box.min.y) box.min.y = b.y0 + ty; if (b.y1 + ty > box.max.y) box.max.y = b.y1 + ty;
+                if (b.z0 + tz < box.min.z) box.min.z = b.z0 + tz; if (b.z1 + tz > box.max.z) box.max.z = b.z1 + tz;
+            }
+            return box;
+        }
+        const v = new THREE.Vector3();
+        for (const p of result.parts) for (const id of p.index) { const i=id*3;v.set(p.positions[i], p.positions[i + 1], p.positions[i + 2]); box.expandByPoint(v.applyMatrix4(m)); }
         return box;
     }
 
-    _frame(which) {
+    _frame(which, precomputedBox = null) {
         const view = this._view;
         if (!view || !this._result) return;
-        const box = this._shownBox(this._result);
+        const box = precomputedBox || this._shownBox(this._result);
         const moving = this._result.parts.filter(p => p.moves && p.kind === 'cloth');
         if (which === 'close' && moving.length) {
             const c = new THREE.Box3();
@@ -839,7 +869,27 @@ class PropBuilder {
     /** What the meshes, bones and the running cloth are made of: changing any of it starts them over. */
     _structure(result) {
         // Where every vertex stands, summed: a reshaped part with as many vertices is still a new shape.
-        const sum = (positions, colors) => { let s = 0; for (let i = 0; i < positions.length; i++) s += positions[i] * ((i % 7) + 1); if (colors) for (let i = 0; i < colors.length; i++) s += colors[i] * 7.31; return s.toFixed(5); };
+        const posSums = this._posSums || (this._posSums = new WeakMap());
+        const colSums = this._colSums || (this._colSums = new WeakMap());
+        const sumPos = positions => {
+            let s = posSums.get(positions);
+            if (s === undefined) {
+                s = 0;
+                for (let i = 0; i < positions.length; i++) s += positions[i] * ((i % 7) + 1);
+                posSums.set(positions, s);
+            }
+            return s;
+        };
+        const sumCol = colors => {
+            let s = colSums.get(colors);
+            if (s === undefined) {
+                s = 0;
+                for (let i = 0; i < colors.length; i++) s += colors[i] * 7.31;
+                colSums.set(colors, s);
+            }
+            return s;
+        };
+        const sum = (positions, colors) => (sumPos(positions) + (colors ? sumCol(colors) : 0)).toFixed(5);
         const materialLayout=p=>JSON.stringify([p.kind==='cloth',p.texture||'',p.normalTexture||'',p.metallicRoughnessTexture||'',p.occlusionTexture||'',p.emissiveTexture||'',!!p.colors,!!p.uvs1,p.normalTexCoord||0,p.metallicRoughnessTexCoord||0,p.occlusionTexCoord||0,!!p.doubleSided,!!p.blend]);
         return result.kind + '|' + result.bones.map(b => b.head.map(v => v.toFixed(4)).join(',')).join(';') + '|' + result.parts.map(p => [p.name, p.positions.length, p.index.length, p.cutout ? 1 : 0, materialLayout(p), sum(p.positions, p.colors)].join(':')).join(';')
             + '|' + RRPropModel.clothsOf(result).map(c => Array.from(c.setup.holes || []).join('')).join('/');
@@ -905,20 +955,33 @@ class PropBuilder {
         if (same) {
             // A coating atlas can repack UV charts between drag and final
             // resolutions without changing vertex positions or material slots.
-            result.parts.forEach((part,k)=>{for(const [name,data]of [['uv',part.uvs],['uv1',part.uvs1]]){const at=view.meshes[k].geometry.getAttribute(name);if(at&&data){at.array.set(data);at.needsUpdate=true;}}});
+            const prevRefs = view._partRefs;
+            result.parts.forEach((part,k)=>{
+                const prev = prevRefs && prevRefs[k];
+                for(const [name,field,data]of [['uv','uvs',part.uvs],['uv1','uvs1',part.uvs1]]){
+                    if (prev && prev[field] === data) continue;
+                    const at=view.meshes[k].geometry.getAttribute(name);
+                    if(at&&data){at.array.set(data);at.needsUpdate=true;}
+                }
+            });
+            view._partRefs = result.parts.map(p => ({ moves: !!p.moves, positions: p.positions, normals: p.normals, uvs: p.uvs, uvs1: p.uvs1, colors: p.colors, joints: p.joints, weights: p.weights, index: p.index, normalTexture: p.normalTexture, normalTexCoord: p.normalTexCoord }));
             this._swapTextures(result);
             this._applyMaterials(result);
         } else if (result.kind !== 'garment' && view.layout === layout && view.meshes.length === result.parts.length) {
             // Reshaped or recolored with as many vertices and the same bones (a profile dragged, a pole's color): the
             // same meshes take the new places and colors, and a cloth flies on.
+            const prevRefs = view._partRefs;
             result.parts.forEach((part, k) => {
-                const g = view.meshes[k].geometry;
-                for (const [name, data] of [['position', part.positions], ['normal', part.normals], ['uv', part.uvs], ['uv1',part.uvs1], ['color', part.colors]]) {
+                const g = view.meshes[k].geometry, prev = prevRefs && prevRefs[k];
+                for (const [name, field, data] of [['position', 'positions', part.positions], ['normal', 'normals', part.normals], ['uv', 'uvs', part.uvs], ['uv1', 'uvs1', part.uvs1], ['color', 'colors', part.colors]]) {
+                    if (prev && prev[field] === data && !prev.moves) continue;
                     const at = g.getAttribute(name);
                     if (at && data && at.array.length === data.length) { at.array.set(data); at.needsUpdate = true; }
                 }
-                g.computeBoundingSphere();
+                g.boundingBox = null;
+                g.boundingSphere = null;
             });
+            view._partRefs = result.parts.map(p => ({ moves: !!p.moves, positions: p.positions, normals: p.normals, uvs: p.uvs, uvs1: p.uvs1, colors: p.colors, joints: p.joints, weights: p.weights, index: p.index, normalTexture: p.normalTexture, normalTexCoord: p.normalTexCoord }));
             view.structure = structure;
             this._swapTextures(result);
             this._applyMaterials(result);
@@ -951,12 +1014,16 @@ class PropBuilder {
         v.group.add(group);
     }
 
-    _clearModel(keepTextures = false) {
+    _clearModel(keepTextures = false, keepGeos = null) {
         const view = this._view;
         if (!view) return;
         if(view.effects){view.group.remove(view.effects);view.effects=null;}
         if (view.mixer) { view.mixer.stopAllAction(); view.mixer.uncacheRoot(view.group); }
-        for (const m of view.meshes) { m.geometry.dispose(); m.material.dispose(); view.group.remove(m); }
+        for (const m of view.meshes) {
+            if (!keepGeos || !keepGeos.has(m.geometry)) m.geometry.dispose();
+            m.material.dispose();
+            view.group.remove(m);
+        }
         for (const b of view.bones) if (b.parent === view.group) view.group.remove(b);
         if (view.skeleton) view.skeleton.dispose();
         if (!keepTextures) {
@@ -1077,7 +1144,27 @@ class PropBuilder {
 
     _show(result, structure) {
         const view = this._view;
-        this._clearModel(true);
+        const reusable = new Map(), keptGeos = new Set();
+        if (view._partRefs && view._partRefs.length === view.meshes.length) {
+            for (let i = 0; i < view.meshes.length; i++) {
+                const oldP = view._partRefs[i], oldG = view.meshes[i]?.geometry;
+                if (oldP && oldG && !oldP.moves && oldP.positions) reusable.set(oldP.positions, { p: oldP, g: oldG });
+            }
+        }
+        const matchedGeos = new Array(result.parts.length);
+        for (let i = 0; i < result.parts.length; i++) {
+            const part = result.parts[i], prev = !part.moves && part.positions && reusable.get(part.positions);
+            if (prev && prev.p.index === part.index && prev.p.normals === part.normals && prev.p.uvs === part.uvs
+                && prev.p.uvs1 === part.uvs1 && prev.p.colors === part.colors && prev.p.joints === part.joints
+                && prev.p.weights === part.weights) {
+                if (part.normalTexture && part.normalTexCoord !== 1 && !prev.g.getAttribute('tangent')) prev.g.computeTangents?.();
+                matchedGeos[i] = prev.g;
+                keptGeos.add(prev.g);
+                reusable.delete(part.positions);
+            }
+        }
+        this._clearModel(true, keptGeos);
+        view._partRefs = result.parts.map(p => ({ moves: !!p.moves, positions: p.positions, normals: p.normals, uvs: p.uvs, uvs1: p.uvs1, colors: p.colors, joints: p.joints, weights: p.weights, index: p.index, normalTexture: p.normalTexture, normalTexCoord: p.normalTexCoord }));
         view.structure = structure;
         // Bind with the group unposed: the skins then follow whatever pose _stage gives the group.
         this._pose(null);
@@ -1089,17 +1176,21 @@ class PropBuilder {
         });
         view.group.updateMatrixWorld(true);
         const skeleton = new THREE.Skeleton(bones);
-        for (const part of result.parts) {
-            const g = new THREE.BufferGeometry();
-            g.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(part.positions), 3));
-            g.setAttribute('normal', new THREE.BufferAttribute(Float32Array.from(part.normals), 3));
-            if (part.uvs) g.setAttribute('uv', new THREE.BufferAttribute(Float32Array.from(part.uvs), 2));
-            if(part.uvs1)g.setAttribute('uv1',new THREE.BufferAttribute(Float32Array.from(part.uvs1),2));
-            if (part.colors) g.setAttribute('color', new THREE.BufferAttribute(Float32Array.from(part.colors), 3));
-            g.setAttribute('skinIndex', new THREE.BufferAttribute(Uint16Array.from(part.joints), 4));
-            g.setAttribute('skinWeight', new THREE.BufferAttribute(Float32Array.from(part.weights), 4));
-            g.setIndex(new THREE.BufferAttribute(Uint32Array.from(part.index), 1));
-            if (part.normalTexture&&part.normalTexCoord!==1) g.computeTangents?.();
+        for (let pi = 0; pi < result.parts.length; pi++) {
+            const part = result.parts[pi];
+            let g = matchedGeos[pi];
+            if (!g) {
+                g = new THREE.BufferGeometry();
+                g.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(part.positions), 3));
+                g.setAttribute('normal', new THREE.BufferAttribute(Float32Array.from(part.normals), 3));
+                if (part.uvs) g.setAttribute('uv', new THREE.BufferAttribute(Float32Array.from(part.uvs), 2));
+                if(part.uvs1)g.setAttribute('uv1',new THREE.BufferAttribute(Float32Array.from(part.uvs1),2));
+                if (part.colors) g.setAttribute('color', new THREE.BufferAttribute(Float32Array.from(part.colors), 3));
+                g.setAttribute('skinIndex', new THREE.BufferAttribute(Uint16Array.from(part.joints), 4));
+                g.setAttribute('skinWeight', new THREE.BufferAttribute(Float32Array.from(part.weights), 4));
+                g.setIndex(new THREE.BufferAttribute(Uint32Array.from(part.index), 1));
+                if (part.normalTexture&&part.normalTexCoord!==1) g.computeTangents?.();
+            }
             const mesh = new THREE.SkinnedMesh(g, this._material(part, result));
             mesh.frustumCulled = false;
             mesh.castShadow = (part.opacity ?? 1) >= 1 && !part.blend;
@@ -1165,7 +1256,7 @@ class PropBuilder {
             c.left = -r; c.right = r; c.top = r; c.bottom = -r; c.near = 0.1; c.far = r * 6;
             c.updateProjectionMatrix();
         }
-        if (first) { view.framedFor = extent; this._frame('all'); }
+        if (first) { view.framedFor = extent; this._frame('all', box); }
     }
 
     /**

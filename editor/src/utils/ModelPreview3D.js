@@ -351,6 +351,9 @@ class ModelPreview3D {
         this.object.add(model);
         ModelPreview3D.isolateLighting(this.object);
         this.scene.add(this.object);
+        this.object.updateMatrixWorld?.(true);
+        this.object.traverse?.(node => { node.updateMatrix?.(); node.matrixAutoUpdate = false; });
+        Reactor3D.StillGroup?.holdStatic?.(this.object);
         this.textures = ModelPreview3D.collectTextures(template, this.object);
         this.textureVersion = -1;
         this.lastInputAt = performance.now();
