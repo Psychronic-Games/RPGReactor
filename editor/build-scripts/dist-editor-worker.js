@@ -1715,7 +1715,7 @@ function buildWeb(stageRoot, stagingDir) {
             fs.writeFileSync(path.join(appDir, 'RPGReactor.sh'), [
                 '#!/bin/bash',
                 'cd "$(dirname "${BASH_SOURCE[0]}")"',
-                './nwjs-linux/nw .',
+                './nwjs-linux/nw . "$@"',
                 '',
             ].join('\n'));
             fs.chmodSync(path.join(appDir, 'RPGReactor.sh'), '755');
@@ -1728,13 +1728,13 @@ function buildWeb(stageRoot, stagingDir) {
                 + 'if /i "%RR_ANGLE%"=="gl" set "RR_ANGLE_ARGS=--use-angle=gl --rr-editor-angle=gl"\r\n'
                 + 'if /i "%RR_ANGLE%"=="d3d11on12" set "RR_ANGLE_ARGS=--use-angle=d3d11on12 --rr-editor-angle=d3d11on12"\r\n'
                 + 'if /i "%RR_ANGLE%"=="vulkan" set "RR_ANGLE_ARGS=--use-angle=vulkan --disable-direct-composition --disable-angle-features=supportsGraphicsPipelineLibrary,supportsSwapchainMaintenance1 --rr-editor-angle=vulkan"\r\n'
-                + 'start "" "nwjs-win\\nw.exe" . %RR_ANGLE_ARGS%\r\n');
+                + 'start "" "nwjs-win\\nw.exe" . %RR_ANGLE_ARGS% %*\r\n');
             logInfo('  RPGReactor.bat');
 
             fs.writeFileSync(path.join(appDir, 'RPGReactor.command'), [
                 '#!/bin/bash',
                 'cd "$(dirname "${BASH_SOURCE[0]}")"',
-                './nwjs-mac/nwjs.app/Contents/MacOS/nwjs .',
+                './nwjs-mac/nwjs.app/Contents/MacOS/nwjs . "$@"',
                 '',
             ].join('\n'));
             fs.chmodSync(path.join(appDir, 'RPGReactor.command'), '755');
