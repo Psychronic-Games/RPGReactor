@@ -350,3 +350,132 @@ test('a battle on the map uses an item row\'s item, not an attack in its place',
     const plain = off.Game_Fight.prototype.chooseAction.call({}, fielded(off));
     assert.equal(plain.isAttack(), true, 'off, a row with no skill leaves the attack, as before');
 });
+
+// ---- Used Up, Drops Left and added drop slots ----
+
+test('Used Up: Never keeps a carried item however often it is used, Always uses up a non-consumable', () => {
+    const w = world();
+    w.$dataEnemies[1].rrItems = [{ itemId: 1, count: 1, consume: 'never' }, { itemId: 2, count: 2, consume: 'always' }, { itemId: 3, count: 1 }];
+    const enemy = spawn(w);
+    for (let i = 0; i < 5; i++) enemy.useItem(POTION);
+    assert.equal(enemy.numItems(POTION), 1, 'never used up');
+    assert.equal(enemy.canUse(POTION), true);
+    enemy.useItem(KEY);
+    assert.equal(enemy.numItems(KEY), 1, 'a non-consumable that is used up anyway');
+    enemy.useItem(TENT);
+    assert.equal(enemy.numItems(TENT), 0, 'no setting: the Consumable box decides');
+    enemy.gainItem(POTION, -1);
+    assert.equal(enemy.canUse(POTION), false, 'something else took it away: no more uses');
+    assert.equal(enemy.rrItemUsedUp({ id: 1 }), false, 'not a database item');
+
+    const actor = w.$gameParty.members()[0];
+    w.$gameParty.gainItem(POTION, 2);
+    actor.useItem(POTION);
+    assert.equal(partyCount(w, POTION), 1, 'an actor follows the party\'s rule');
+});
+
+test('Used Up: the first row naming an item that sets it decides; a plugin source is read the same way', () => {
+    const w = world();
+    w.$dataEnemies[1].rrItems = [{ itemId: 1, count: 1 }, { itemId: 1, count: 1, consume: 'never' }, { itemId: 1, count: 1, consume: 'always', dropsLeft: true }];
+    const enemy = spawn(w);
+    assert.deepEqual(JSON.parse(JSON.stringify(enemy.rrItemSettings(POTION))), { consume: 'never', dropsLeft: true });
+    assert.deepEqual(JSON.parse(JSON.stringify(enemy.rrItemSettings(KEY))), { consume: '', dropsLeft: false });
+    w.$dataEnemies[1].rrItems = [{ itemId: 1, count: 1, consume: 'sometimes' }];
+    assert.equal(spawn(w).rrItemUsedUp(POTION), true, 'an unknown setting is the item\'s own rule');
+    w.Game_Enemy.prototype.rrItemSource = () => [{ itemId: 1, count: 1, consume: 'never' }];
+    const other = spawn(w);
+    other.useItem(POTION);
+    assert.equal(other.numItems(POTION), 1);
+});
+
+test('a plugin wrapping the base consumeItem still decides before the Used Up rule', () => {
+    const w = world();
+    w.$dataEnemies[1].rrItems = [{ itemId: 2, count: 1, consume: 'always' }];
+    const enemy = spawn(w);
+    vm.runInContext(`(() => {
+        const consume = Game_Battler.prototype.consumeItem;
+        Game_Battler.prototype.consumeItem = function(item) { if (!this._free) consume.call(this, item); };
+    })()`, w);
+    enemy._free = true;
+    enemy.useItem(KEY);
+    assert.equal(enemy.numItems(KEY), 1);
+    enemy._free = false;
+    enemy.useItem(KEY);
+    assert.equal(enemy.numItems(KEY), 0);
+});
+
+test('Drops Left: what is still held drops after the rolled slots, and nothing with the feature off', () => {
+    const w = world();
+    w.$dataEnemies[1].rrItems = [{ itemId: 1, count: 3, dropsLeft: true }, { itemId: 3, count: 2 }, { itemId: 2, count: 1, consume: 'never', dropsLeft: true }];
+    const enemy = spawn(w);
+    enemy.useItem(POTION);
+    const names = list => Array.from(list, entry => entry.name);
+    // Slot 1 of the Slime always drops a Potion.
+    assert.deepEqual(names(enemy.makeDropItems()), ['Potion', 'Potion', 'Potion', 'Whistle'], 'the slot, then two Potions left and the Whistle');
+    enemy.gainItem(POTION, -2);
+    enemy.gainItem(KEY, -1);
+    assert.deepEqual(names(enemy.makeDropItems()), ['Potion'], 'run out, or taken: nothing left to drop');
+    assert.deepEqual(names(w.$gameTroop.makeDropItems.call({ deadMembers: () => [enemy] })), ['Potion']);
+
+    const off = world({ on: false });
+    off.$dataEnemies[1].rrItems = [{ itemId: 1, count: 3, dropsLeft: true }];
+    assert.deepEqual(names(spawn(off).makeDropItems()), ['Potion'], 'off: only the drop slots');
+});
+
+test('every drop slot is rolled, past RPG Maker MZ\'s three', () => {
+    const w = world({ on: false });
+    w.$dataEnemies[1].dropItems = [
+        { kind: 0, dataId: 1, denominator: 1 }, { kind: 0, dataId: 1, denominator: 1 }, { kind: 0, dataId: 1, denominator: 1 },
+        { kind: 1, dataId: 3, denominator: 1 }, { kind: 1, dataId: 2, denominator: 1 }];
+    assert.deepEqual(Array.from(spawn(w).makeDropItems(), entry => entry.name), ['Tent', 'Whistle']);
+});
+
+test('the model keeps Used Up and Drops Left, and stores one row per item', () => {
+    const enemy = { id: 1, rrItems: [{ itemId: 1, count: 1, consume: 'never', dropsLeft: true }, { itemId: 2, count: 1, consume: 'bogus', dropsLeft: 'yes' }] };
+    assert.deepEqual(RREnemyItems.rows(enemy), [{ itemId: 1, count: 1, consume: 'never', dropsLeft: true }, { itemId: 2, count: 1 }]);
+    RREnemyItems.store(enemy, [
+        { itemId: 1, count: 2 }, { itemId: 3, count: 1, dropsLeft: true }, { itemId: 1, count: 3, consume: 'always' },
+        { itemId: 1, count: 1, consume: 'never', dropsLeft: true }, { itemId: 3, count: 9999 }, { itemId: 2, count: 0, consume: 'never' }]);
+    assert.deepEqual(enemy.rrItems, [
+        { itemId: 1, count: 6, consume: 'always', dropsLeft: true },
+        { itemId: 3, count: RREnemyItems.MAX_COUNT, dropsLeft: true }]);
+    assert.deepEqual(Object.keys(enemy.rrItems[0]), ['itemId', 'count', 'consume', 'dropsLeft'], 'keys in a fixed order');
+    assert.deepEqual([...RREnemyItems.stock(enemy)], [[1, 6], [3, RREnemyItems.MAX_COUNT]]);
+});
+
+test('the Enemies page lists every drop slot and can remove only an added one', () => {
+    const source = fs.readFileSync(path.join(editorRoot, 'src', 'database', 'DatabaseEnemyEditor.js'), 'utf8');
+    const names = require('./helpers/param-names.cjs').paramNamesSource();
+    const enemy = { id: 1, params: [1, 0, 0, 0, 0, 0, 0, 0], dropItems: [{ kind: 1, dataId: 1, denominator: 2 }] };
+    const context = { window: {}, console: { log() {}, debug() {} }, require, DatabaseTraitEditor: class {},
+        rrEscapeHtml: require(path.join(editorRoot, 'src', 'utils', 'HtmlEscape.js')) };
+    const Editor = vm.runInNewContext(`${names}\n${source}\n;DatabaseEnemyEditor;`, context);
+    let refreshed = 0;
+    const editor = new Editor({ getStates: () => [], getSkills: () => [], getSystem: () => ({ switches: [] }),
+        getItems: () => [null, { id: 1, name: 'Potion' }], getWeapons: () => [], getArmors: () => [],
+        getEnemy: () => enemy, updateEnemy() {} }, null, null, null);
+    editor.refreshEnemyDetail = () => { refreshed++; };
+    const count = html => (html.match(/data-drop-field="kind"/g) || []).length;
+    assert.equal(count(editor.buildDropItemsHTML(enemy)), 3, 'filled up to three');
+    assert.equal((editor.buildDropItemsHTML(enemy).match(/enemy-drop-remove/g) || []).length, 0, 'the three cannot be removed');
+
+    // The buttons, on a stand-in for the section.
+    const handlers = {};
+    const button = key => ({ dataset: { slot: key }, addEventListener: (type, fn) => { handlers[key] = fn; } });
+    const section = { querySelector: () => button('add'), querySelectorAll: () => [button('3'), button('1')] };
+    editor.setupDropSlotButtons(section, enemy);
+    handlers.add();
+    handlers.add();
+    assert.equal(enemy.dropItems.length, 5);
+    assert.equal(JSON.stringify(enemy.dropItems[4]), JSON.stringify({ kind: 0, dataId: 1, denominator: 1 }));
+    const html = editor.buildDropItemsHTML(enemy);
+    assert.equal(count(html), 5);
+    assert.deepEqual((html.match(/enemy-drop-remove" data-slot="(\d+)"/g) || []).map(m => m.match(/\d+/)[0]), ['3', '4']);
+    enemy.dropItems[3].kind = 1;
+    handlers['3']();
+    assert.equal(enemy.dropItems.length, 4);
+    assert.equal(enemy.dropItems[3].kind, 0, 'the slot after it moved up');
+    handlers['1']();
+    assert.equal(enemy.dropItems.length, 4, 'one of the three is never removed');
+    assert.equal(refreshed, 3);
+});

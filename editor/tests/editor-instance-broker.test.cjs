@@ -226,7 +226,7 @@ test('editor startup loads the launch broker and avoids deprecated manifest flag
     const main = fs.readFileSync(path.join(editorRoot, 'src', 'main.js'), 'utf8');
     const manifest = JSON.parse(fs.readFileSync(path.join(editorRoot, 'package.json'), 'utf8'));
     assert.ok(html.indexOf('src/EditorInstanceBroker.js') < html.indexOf('src/main.js'));
-    assert.match(main, /EditorInstanceBroker\.startForCurrentApp\(\)/);
+    assert.match(main, /EditorInstanceBroker\.startForCurrentApp\(\{ claimProject:/);
     assert.equal('single-instance' in manifest, false);
 });
 

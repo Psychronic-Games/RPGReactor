@@ -27,7 +27,33 @@ class EditorInstanceBroker {
         this.spawn = options.spawn || optionalModule('child_process')?.spawn || null;
         this.slotCount = options.slotCount || 32;
         this.logger = options.logger || console;
+        // Answers true when this window already has the project a second launch asks for, and has come forward.
+        this.claimProject = options.claimProject || null;
         this.started = false;
+    }
+
+    /**
+     * The project folder a launch names, or null: `--project=<folder or project.rpgreactor>`, or a bare path
+     * to a project.rpgreactor, which is what a file association passes. The switch wins over a bare path.
+     */
+    static projectInArgs(args, path = optionalModule('path')) {
+        if (!path) return null;
+        // `--project="C:\Game\"`: the closing backslash escapes the quote, which then arrives in the value.
+        const words = (Array.isArray(args) ? args : []).map(word => String(word).replace(/^"+|"+$/g, ''));
+        const named = words.filter(word => /^--project=/i.test(word)).map(word => word.slice(10).replace(/^"+/, '').trim()).find(Boolean);
+        const value = named || words.find(word => EditorInstanceBroker.isProjectFile(word));
+        if (!value) return null;
+        const full = path.resolve(value);
+        return EditorInstanceBroker.isProjectFile(full) ? path.dirname(full) : full;
+    }
+
+    static isProjectFile(word) {
+        return !/^--/.test(word) && /(^|[\\/])project\.rpgreactor$/i.test(word);
+    }
+
+    /** The words of a command line as NW.js's `open` event gives it: one text, the words with spaces in quotes. */
+    static splitCommandLine(line) {
+        return (String(line).match(/(?:[^\s"]|"[^"]*"?)+/g) || []).map(word => word.replace(/"/g, ''));
     }
 
     static startForCurrentApp(options = {}) {
@@ -41,18 +67,22 @@ class EditorInstanceBroker {
         }
         this.started = true;
         this.installInheritedLeaseCleanup();
-        this.app.on('open', () => this.launchIsolatedInstance());
+        this.app.on('open', commandLine => {
+            const project = EditorInstanceBroker.projectInArgs(EditorInstanceBroker.splitCommandLine(commandLine), this.path);
+            if (project && this.claimProject?.(project)) return;
+            this.launchIsolatedInstance(project);
+        });
         if (this.process.platform === 'darwin') {
             this.app.on('reopen', () => this.launchIsolatedInstance());
         }
         return true;
     }
 
-    launchIsolatedInstance() {
+    launchIsolatedInstance(project = null) {
         let lease = null;
         try {
             lease = this.reserveProfile();
-            const child = this.spawn(this.process.execPath, this.buildLaunchArgs(lease.profilePath), {
+            const child = this.spawn(this.process.execPath, this.buildLaunchArgs(lease.profilePath, project), {
                 cwd: this.app.startPath || this.process.cwd(),
                 detached: true,
                 stdio: 'ignore',
@@ -77,11 +107,12 @@ class EditorInstanceBroker {
         }
     }
 
-    buildLaunchArgs(profilePath) {
+    buildLaunchArgs(profilePath, project = null) {
         const args = [`--user-data-dir=${profilePath}`];
         if (this.isGenericNwRuntime()) {
             args.push(this.app.startPath || this.process.cwd());
         }
+        if (project) args.push(`--project=${project}`);
         return args;
     }
 

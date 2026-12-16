@@ -57,6 +57,16 @@ class ProjectController {
                 this.releaseProjectLock();
             });
             window.addEventListener('rr-language-changed', () => this.updateWindowTitle());
+            if (typeof nw !== 'undefined') {
+                const win = nw.Window?.get?.();
+                win?.on?.('minimize', () => { this._windowMinimized = true; });
+                win?.on?.('maximize', () => { this._windowMinimized = false; this._windowMaximized = true; });
+                win?.on?.('restore', () => {
+                    // Up from minimized is not down from maximized: that window goes back to full size.
+                    if (!this._windowMinimized) this._windowMaximized = false;
+                    this._windowMinimized = false;
+                });
+            }
         }
     }
 
@@ -361,6 +371,37 @@ class ProjectController {
         return `lastMapId:${encodeURIComponent(projectPath)}`;
     }
 
+    /**
+     * The project this launch was asked to open (EditorInstanceBroker.projectInArgs), once: a reload of the
+     * window keeps the command line, and has to come back to the project open by then.
+     */
+    takeStartupProject() {
+        if (typeof nw === 'undefined' || typeof EditorInstanceBroker === 'undefined') return null;
+        const requested = EditorInstanceBroker.projectInArgs(nw.App?.fullArgv || nw.App?.argv);
+        if (!requested || sessionStorage.getItem('startupProjectTaken')) return null;
+        sessionStorage.setItem('startupProjectTaken', '1');
+        return requested;
+    }
+
+    /** Whether this window has the project in `folder` open; if so it comes to the front. */
+    raiseIfOpen(folder) {
+        if (typeof nw === 'undefined' || !this.currentProject?.path) return false;
+        if (this._projectLockFolder(this.currentProject.path) !== this._projectLockFolder(folder)) return false;
+        try {
+            const win = nw.Window.get();
+            // Only from minimized, and back to the size it had: restore() takes a maximized window out of full size.
+            if (this._windowMinimized) {
+                if (this._windowMaximized) win.maximize();
+                else win.restore();
+            }
+            win.show();
+            win.focus();
+        } catch (error) {
+            console.warn('Could not bring the editor to the front:', error);
+        }
+        return true;
+    }
+
     async checkAutoLoadProject() {
         const webHost = typeof window !== 'undefined' ? window.RPGReactorHost : null;
         if (webHost?.mode === 'web') {
@@ -375,6 +416,13 @@ class ProjectController {
             webHost.applyBrowserUi();
             return;
         }
+        const requested = this.takeStartupProject();
+        if (requested) {
+            this.logProjectOpen('startup-project', { projectPath: requested });
+            await this.openProjectAtPath(requested);
+            return;
+        }
+
         const lastProjectPath = localStorage.getItem('lastProjectPath');
 
         if (!lastProjectPath) {
