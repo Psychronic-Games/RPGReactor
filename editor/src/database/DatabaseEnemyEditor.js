@@ -171,7 +171,7 @@ class DatabaseEnemyEditor {
         topRow.appendChild(paramsSection);
         if (equipment) this.setupEquipmentControls(paramsSection, enemy, equipment);
 
-        // Drop Items Section (3 fixed slots)
+        // Drop Items Section: RPG Maker MZ's three slots, and more when added
         const dropItemsSection = document.createElement('div');
         dropItemsSection.className = 'database-section';
         dropItemsSection.style.flex = '0.9 1 0';
@@ -180,9 +180,13 @@ class DatabaseEnemyEditor {
             <div class="database-section-header" data-section-key="drop-items">${tt('Drop Items')}</div>
             <div class="database-section-content">
                 ${this.buildDropItemsHTML(enemy)}
+                <div class="enemy-drop-tools">
+                    <button type="button" class="rr-btn-chip enemy-drop-add">${tt('Add Drop Slot')}</button>
+                </div>
             </div>
         `;
         topRow.appendChild(dropItemsSection);
+        this.setupDropSlotButtons(dropItemsSection, enemy);
 
         wrapper.appendChild(topRow);
 
@@ -575,17 +579,22 @@ class DatabaseEnemyEditor {
                 { kind: 0, dataId: 1, denominator: 1 }
             ];
         }
-        // Ensure exactly 3 slots
-        while (enemy.dropItems.length < 3) {
+        // At least RPG Maker MZ's three slots; the game rolls every slot there is.
+        while (enemy.dropItems.length < DatabaseEnemyEditor.BASE_DROP_SLOTS) {
             enemy.dropItems.push({ kind: 0, dataId: 1, denominator: 1 });
         }
 
         let html = '';
-        for (let i = 0; i < 3; i++) {
-            const drop = enemy.dropItems[i];
+        for (let i = 0; i < enemy.dropItems.length; i++) {
+            const drop = enemy.dropItems[i] || (enemy.dropItems[i] = { kind: 0, dataId: 1, denominator: 1 });
+            // Only an added slot can be removed, so every enemy keeps the three RPG Maker MZ shows.
+            const removable = i >= DatabaseEnemyEditor.BASE_DROP_SLOTS;
             html += `
-                <div style="margin-bottom: 10px; padding: 8px; background: var(--color-bg-base); border: 1px solid var(--color-border); border-radius: 4px;">
-                    <div style="font-size: 11px; color: var(--color-text-muted); margin-bottom: 4px;">${tt('Drop Slot')} ${i + 1}</div>
+                <div class="enemy-drop-slot" style="margin-bottom: 10px; padding: 8px; background: var(--color-bg-base); border: 1px solid var(--color-border); border-radius: 4px;">
+                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11px; color: var(--color-text-muted); margin-bottom: 4px;">
+                        <span>${tt('Drop Slot')} ${i + 1}</span>
+                        ${removable ? `<button type="button" class="rr-btn-chip enemy-drop-remove" data-slot="${i}">${tt('Remove')}</button>` : ''}
+                    </div>
                     <div style="display: flex; flex-direction: column; gap: 6px;">
                         <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0;">
                             <div style="display: flex; align-items: center; gap: 4px; flex: 0 0 auto;">
@@ -666,7 +675,7 @@ class DatabaseEnemyEditor {
      * it back to the first text it saw on each later DOM change.
      */
     setupDropRateListeners(enemy) {
-        for (let i = 0; i < 3; i++) {
+        for (let i = 0; i < (enemy.dropItems || []).length; i++) {
             const input = document.querySelector(`input[data-drop-index="${i}"][data-drop-field="denominator"][data-enemy-id="${enemy.id}"]`);
             const readout = document.getElementById(`enemy-drop-rate-${enemy.id}-${i}`);
             if (!input || !readout) continue;
@@ -674,8 +683,30 @@ class DatabaseEnemyEditor {
         }
     }
 
+    /**
+     * Add Drop Slot appends an empty slot; Remove takes out an added one.
+     * Each stores the enemy and redraws the page, so every slot's controls
+     * are wired again under their new indexes.
+     */
+    setupDropSlotButtons(section, enemy) {
+        const change = edit => {
+            if (!Array.isArray(enemy.dropItems)) enemy.dropItems = [];
+            edit(enemy.dropItems);
+            this.databaseManager.updateEnemy(enemy.id, enemy);
+            this.refreshEnemyDetail(enemy);
+        };
+        section.querySelector('.enemy-drop-add')?.addEventListener('click', () => {
+            change(list => list.push({ kind: 0, dataId: 1, denominator: 1 }));
+        });
+        section.querySelectorAll('.enemy-drop-remove').forEach(button => button.addEventListener('click', () => {
+            const slot = parseInt(button.dataset.slot, 10);
+            if (!(slot >= DatabaseEnemyEditor.BASE_DROP_SLOTS)) return;
+            change(list => list.splice(slot, 1));
+        }));
+    }
+
     setupDropKindListeners(enemy) {
-        for (let i = 0; i < 3; i++) {
+        for (let i = 0; i < (enemy.dropItems || []).length; i++) {
             const kindSelect = document.querySelector(`select[data-drop-index="${i}"][data-drop-field="kind"][data-enemy-id="${enemy.id}"]`);
             if (!kindSelect) continue;
 
@@ -2222,6 +2253,10 @@ class DatabaseEnemyEditor {
 // What Game_BattlerBase.prototype.maxTp returns for an enemy that carries no
 // maxTp of its own.
 DatabaseEnemyEditor.DEFAULT_MAX_TP = 100;
+
+// The drop slots RPG Maker MZ has. Every enemy keeps at least these; more can
+// be added, and the game rolls them all (Game_Enemy.makeDropItems).
+DatabaseEnemyEditor.BASE_DROP_SLOTS = 3;
 
 // A drop slot's quantity range. RPG Maker MZ always drops one; a slot that
 // says more carries rrQtyMin / rrQtyMax (Game_Enemy.rrDropCount), and a 1–1
