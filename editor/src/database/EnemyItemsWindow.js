@@ -3,12 +3,15 @@
  * Database > Enemies > Items... opens.
  *
  * An enemy's stock is its optional `rrItems` list of rows `{ itemId, count }`.
+ * A row may also say how its item is used up, `consume: 'always' | 'never'`
+ * (absent: the item's own Consumable box), and `dropsLeft: true`, which drops
+ * what the enemy still holds when it dies (Game_Enemy.rrItemSettings).
  * An action pattern row may use one of them instead of a skill: it then has
  * `skillId: 0` and an `rrItemId`. The game reads both through Game_Enemy
  * (runtime/reactor_objects_battlers.js, rrItemStock and rrPatternItem) while
  * Database > Reactor Features has Enemy Items on. Using an item takes one from
- * the enemy that used it, never from the party, and only a consumable item is
- * used up.
+ * the enemy that used it, never from the party, and only when its Used Up
+ * setting says so.
  *
  * The window edits a draft. Nothing reaches the enemy until OK, and opening it
  * and pressing OK without changing anything writes nothing.
@@ -26,10 +29,16 @@
         return !!features && features.on('enemyItems', databaseManager?.getSystem?.() || {});
     }
 
+    const CONSUME = ['always', 'never'];
+
     function normalizedRow(row) {
         const itemId = Math.max(0, Math.floor(Number(row?.itemId)) || 0);
         const count = Math.min(MAX_COUNT, Math.max(0, Math.floor(Number(row?.count)) || 0));
-        return { itemId, count };
+        const normal = { itemId, count };
+        // Only what differs from the item's own rule is written.
+        if (CONSUME.includes(row?.consume)) normal.consume = row.consume;
+        if (row?.dropsLeft === true) normal.dropsLeft = true;
+        return normal;
     }
 
     /** The enemy's rows, as a copy that can be edited freely. */
@@ -46,10 +55,26 @@
         return counts;
     }
 
-    /** Writes rows to the enemy. Rows that hold nothing are dropped; an enemy left with none loses the field. */
+    /**
+     * Writes rows to the enemy. Rows that hold nothing are dropped, and rows
+     * naming one item become one row: their counts add up, the first Used Up
+     * setting is kept, and any Drops Left makes it drop (the order the game
+     * reads them in). An enemy left with none loses the field.
+     */
     function store(enemy, list) {
-        const kept = (list || []).map(normalizedRow).filter(row => row.itemId > 0 && row.count > 0);
-        if (kept.length) enemy.rrItems = kept;
+        const kept = [];
+        const byItem = new Map();
+        for (const row of (list || []).map(normalizedRow)) {
+            if (!(row.itemId > 0 && row.count > 0)) continue;
+            const first = byItem.get(row.itemId);
+            if (!first) { byItem.set(row.itemId, row); kept.push(row); continue; }
+            first.count = Math.min(MAX_COUNT, first.count + row.count);
+            if (!first.consume && row.consume) first.consume = row.consume;
+            if (row.dropsLeft) first.dropsLeft = true;
+        }
+        // Keys in a fixed order, so a stored row reads the same however it was built.
+        const stored = kept.map(row => normalizedRow(row));
+        if (stored.length) enemy.rrItems = stored;
         else delete enemy.rrItems;
     }
 
@@ -102,6 +127,8 @@
                         <thead><tr>
                             <th>${rrEscapeHtml(tt('Item'))}</th>
                             <th class="ei-count-head">${rrEscapeHtml(tt('Amount'))}</th>
+                            <th class="ei-consume-head">${rrEscapeHtml(tt('Used Up'))}</th>
+                            <th class="ei-drops-head">${rrEscapeHtml(tt('Drops Left'))}</th>
                             <th class="ei-remove-head"></th>
                         </tr></thead>
                         <tbody></tbody>
@@ -109,7 +136,7 @@
                     <div class="ei-tools">
                         <button type="button" class="rr-btn-chip ei-add">${rrEscapeHtml(tt('Add Item'))}</button>
                     </div>
-                    <div class="ei-note">${rrEscapeHtml(tt('An enemy uses items from its own stock, never from the party. Only consumable items are used up.'))}</div>
+                    <div class="ei-note">${rrEscapeHtml(tt('An enemy uses items from its own stock, never from the party. Used Up: Item setting follows the Consumable box on the item; Never used up keeps the item however often it is used. Drops Left: what the enemy still holds when it dies drops with its loot.'))}</div>
                 </div>
                 <div class="rr-modal-footer">
                     <button type="button" class="rr-btn-secondary ei-cancel">${rrEscapeHtml(tt('Cancel'))}</button>
@@ -134,14 +161,22 @@
             return listed.join('');
         }
 
+        function consumeOptions(row) {
+            return [['', tt('Item setting')], ['always', tt('Always used up')], ['never', tt('Never used up')]]
+                .map(([value, label]) => `<option value="${value}"${(row.consume || '') === value ? ' selected' : ''}>${rrEscapeHtml(label)}</option>`)
+                .join('');
+        }
+
         function render() {
             if (!state.rows.length) {
-                body.innerHTML = `<tr><td colspan="3" class="ei-empty">${rrEscapeHtml(tt('No items carried'))}</td></tr>`;
+                body.innerHTML = `<tr><td colspan="5" class="ei-empty">${rrEscapeHtml(tt('No items carried'))}</td></tr>`;
             } else {
                 body.innerHTML = state.rows.map((row, index) => `
                     <tr data-index="${index}">
                         <td><select class="ei-item" aria-label="${rrEscapeHtml(tt('Item'))}">${optionsFor(row)}</select></td>
                         <td><input type="number" class="ei-count" min="1" max="${MAX_COUNT}" step="1" value="${row.count}" aria-label="${rrEscapeHtml(tt('Amount'))}"></td>
+                        <td><select class="ei-consume" aria-label="${rrEscapeHtml(tt('Used Up'))}">${consumeOptions(row)}</select></td>
+                        <td class="ei-drops-cell"><input type="checkbox" class="ei-drops"${row.dropsLeft ? ' checked' : ''} aria-label="${rrEscapeHtml(tt('Drops Left'))}"></td>
                         <td><button type="button" class="rr-btn-chip ei-remove">${rrEscapeHtml(tt('Remove'))}</button></td>
                     </tr>`).join('');
             }
@@ -158,6 +193,14 @@
             } else if (event.target.classList.contains('ei-count')) {
                 row.count = Math.min(MAX_COUNT, Math.max(1, Math.floor(Number(event.target.value)) || 1));
                 event.target.value = String(row.count);
+                state.dirty = true;
+            } else if (event.target.classList.contains('ei-consume')) {
+                if (CONSUME.includes(event.target.value)) row.consume = event.target.value;
+                else delete row.consume;
+                state.dirty = true;
+            } else if (event.target.classList.contains('ei-drops')) {
+                if (event.target.checked) row.dropsLeft = true;
+                else delete row.dropsLeft;
                 state.dirty = true;
             }
         });

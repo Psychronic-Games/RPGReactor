@@ -88,7 +88,7 @@ Puts a weapon or armor into one equipment slot of one enemy in the current troop
 
 #### Change Enemy Items (`ChangeEnemyItems`)
 
-Adds items to what one enemy in the current troop carries, or takes them away. The party's inventory is not involved.
+Adds items to what one enemy in the current troop carries, or takes them away. The party's inventory is not involved. An item the enemy's Items window sets to Never used up stays however often the enemy uses it; taking it away with this command is what stops the enemy using it.
 
 | Argument | Type | Meaning |
 |---|---|---|

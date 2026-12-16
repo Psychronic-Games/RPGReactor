@@ -118,6 +118,15 @@ The root launcher scripts are for opening RPG Reactor from a source checkout whi
 
 Each script looks for the matching `nwjs-*` folder at the repository root or inside `editor/`, then launches the app from `editor/`.
 
+The editor reopens the last project. To open a particular one, name it with its full path, as its folder or its `project.rpgreactor`:
+
+```bash
+RPGReactor.bat --project="C:\Games\My Game"
+./RPGReactor.sh --project="$HOME/Games/My Game"
+```
+
+If that project is already open in the first editor window, the window comes to the front. A path to a `project.rpgreactor` on its own works too, which is what a file association passes.
+
 ## Run From Source
 
 RPG Reactor runs as an NW.js desktop app. Source development and release tooling require Node.js 22 or newer. Source checkouts include the bundled Reactor One Demo, but do not include NW.js platform binaries, `node_modules/`, build output, saves, or other local project templates.

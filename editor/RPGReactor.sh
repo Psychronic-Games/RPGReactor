@@ -116,4 +116,4 @@ trap cleanup_instance_lock EXIT
 
 # Launch the application using Linux-specific NW.js binaries with icon
 # The --class parameter helps Linux window managers associate the window with the .desktop file
-"$NW_BINARY" --user-data-dir="$INSTANCE_PROFILE" --class=rpg-reactor . --icon="$APP_DIR/images/icon.png"
+"$NW_BINARY" --user-data-dir="$INSTANCE_PROFILE" --class=rpg-reactor . --icon="$APP_DIR/images/icon.png" "$@"

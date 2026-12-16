@@ -1701,10 +1701,22 @@ Game_Battler.prototype.useItem = function(item) {
 Game_Battler.prototype.consumeItem = function(item) {
     if (this.rrOwnItemCount(item) === null) {
         $gameParty.consumeItem(item);
-    } else if (DataManager.isItem(item) && item.consumable) {
-        // Its own stock, by the party's rule: only a consumable is used up.
+    } else if (this.rrItemUsedUp(item)) {
+        // Its own stock: one less, when this battler's rule says the item is used up.
         this.gainItem(item, -1);
     }
+};
+
+/**
+ * Whether using `item` from a battler's own stock takes one away. The party's
+ * rule, the item's Consumable box, unless the battler says otherwise
+ * (Game_Enemy: a carried item's Used Up setting).
+ *
+ * @param {object} item
+ * @returns {boolean}
+ */
+Game_Battler.prototype.rrItemUsedUp = function(item) {
+    return DataManager.isItem(item) && !!item.consumable;
 };
 
 Game_Battler.prototype.gainHp = function(value) {
@@ -3273,6 +3285,13 @@ if (typeof PluginManager !== "undefined" && PluginManager.registerCommand) {
 // rows: a plain copy tagged with the enemy it was read from, saved with the
 // enemy, read again after a Transform. Off, an enemy holds nothing, an item
 // row is never valid, and items are the party's as before.
+//
+// A row may also carry two settings for its item, read from the rows each
+// time and never saved: `consume` ("always" or "never"; absent, the item's
+// own Consumable box decides whether a use takes one away) and `dropsLeft`
+// (true: what the enemy still holds when it dies drops with its loot). With
+// "never", one carried is enough for every use until something else takes
+// it away: the Change Enemy Items command, or a plugin calling gainItem.
 Game_Enemy.prototype.rrItemsOn = function() {
     return typeof ReactorFeatures !== "undefined" && ReactorFeatures.on("enemyItems");
 };
@@ -3325,6 +3344,41 @@ Game_Enemy.prototype.gainItem = function(item, amount) {
 
 Game_Enemy.prototype.rrOwnItemCount = function(item) {
     return this.rrItemsOn() ? this.numItems(item) : null;
+};
+
+// The settings the rows give one item: the first row naming it that sets
+// `consume` decides it, and any row naming it with `dropsLeft` makes it drop.
+Game_Enemy.prototype.rrItemSettings = function(item) {
+    const settings = { consume: "", dropsLeft: false };
+    const source = item ? this.rrItemSource() : null;
+    for (const row of Array.isArray(source) ? source : []) {
+        if (!row || (Math.floor(Number(row.itemId)) || 0) !== item.id) continue;
+        if (!settings.consume && (row.consume === "always" || row.consume === "never")) settings.consume = row.consume;
+        if (row.dropsLeft === true) settings.dropsLeft = true;
+    }
+    return settings;
+};
+
+Game_Enemy.prototype.rrItemUsedUp = function(item) {
+    if (!DataManager.isItem(item)) return false;
+    const consume = this.rrItemSettings(item).consume;
+    if (consume === "always") return true;
+    if (consume === "never") return false;
+    return Game_Battler.prototype.rrItemUsedUp.call(this, item);
+};
+
+// What a dying enemy still holds of the items whose rows say they drop, in
+// the order of its stock. Off, nothing.
+Game_Enemy.prototype.rrLeftoverDrops = function() {
+    if (!this.rrItemsOn()) return [];
+    const drops = [];
+    const counts = this.rrItemStock();
+    for (const id of Object.keys(counts)) {
+        const item = $dataItems[id];
+        if (!item || !(counts[id] > 0) || !this.rrItemSettings(item).dropsLeft) continue;
+        for (let i = 0; i < counts[id]; i++) drops.push(item);
+    }
+    return drops;
 };
 
 // The item an action pattern row uses, or null when it is a skill row.
@@ -3469,9 +3523,12 @@ Game_Enemy.prototype.gold = function() {
     return roll && roll.gold !== undefined ? roll.gold : this.enemy().gold;
 };
 
+// Every drop slot is rolled, however many the database gives the enemy (the
+// editor starts each enemy with RPG Maker MZ's three). Then come the carried
+// items it did not use, for the rows that say they drop: always, not rolled.
 Game_Enemy.prototype.makeDropItems = function() {
     const rate = this.dropItemRate();
-    return this.enemy().dropItems.reduce((r, di) => {
+    const drops = this.enemy().dropItems.reduce((r, di) => {
         if (di.kind > 0 && Math.random() * di.denominator < rate) {
             const count = this.rrDropCount(di);
             const item = this.itemObject(di.kind, di.dataId);
@@ -3480,6 +3537,8 @@ Game_Enemy.prototype.makeDropItems = function() {
             return r;
         }
     }, []);
+    const left = this.rrLeftoverDrops();
+    return left.length ? drops.concat(left) : drops;
 };
 
 // How many of a drop fall: the database's quantity range (rrQtyMin to
