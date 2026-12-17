@@ -133,3 +133,14 @@ test('test:changed over its cap runs only what the uncommitted change reaches', 
     const changed = ['editor/src/MapEditor3D.js', 'editor/tests/d.test.cjs'];
     assert.deepEqual(Tier.forChange(run, changed, recorded).map(fact => fact.file), ['a.test.cjs', 'd.test.cjs']);
 });
+
+// Owner, 2026-12-16: "it's really annoying to have to wait 30 minutes between each and every task". A change to a file
+// most tests read narrowed to hundreds of files; past the cap, `changed` now refuses instead of running them.
+test('changed refuses a run of more than the cap, unless a release asks for everything', () => {
+    const Tier = require('./run-tier.cjs');
+    assert.equal(Tier.tooBroad('changed', Tier.CHANGED_CAP + 1, [], {}), true, 'hundreds of files: not started');
+    assert.equal(Tier.tooBroad('changed', Tier.CHANGED_CAP, [], {}), false, 'up to the cap: runs');
+    assert.equal(Tier.tooBroad('changed', 900, [], { RR_RELEASE: '1' }), false, 'a release runs everything');
+    assert.equal(Tier.tooBroad('changed', 900, ['--all-owed'], {}), false);
+    assert.equal(Tier.tooBroad('all', 900, [], {}), false, 'only the changed tier is capped');
+});

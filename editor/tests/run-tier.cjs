@@ -151,6 +151,18 @@ function forChange(run, changed, recorded = loadInputs()) {
     });
 }
 
+/**
+ * Whether a `changed` run is too broad to start: more than CHANGED_CAP files even after narrowing to the change. A
+ * change to a file nearly every test reads (the translations, the stylesheet, the runtime) reaches hundreds of them:
+ * on 2026-12-16 the day's commit chose most of 1,145 files (owner: "it's really annoying to have to wait 30 minutes
+ * between each and every task ... we've been through this like 100 times"). Notes never held, so the runner refuses:
+ * the change's own tests, run by name during the work, are what a commit needs. A release (RR_RELEASE=1) or
+ * --all-owed still runs everything.
+ */
+function tooBroad(name, count, own = [], env = process.env) {
+    return name === 'changed' && count > CHANGED_CAP && env.RR_RELEASE !== '1' && !own.includes('--all-owed');
+}
+
 function main(argv) {
     const split = argv.indexOf('--'), own = split < 0 ? argv : argv.slice(0, split), passed = split < 0 ? [] : argv.slice(split + 1);
     const name = own.find(arg => !arg.startsWith('--'));
@@ -184,6 +196,13 @@ function main(argv) {
     try { took = JSON.parse(fs.readFileSync(path.join(dir, 'times.json'), 'utf8')); } catch (error) { /* a first run */ }
     const cost = file => { const v = took[path.basename(file)]; return typeof v === 'number' ? v : 1e6; };
     files = files.map((file, index) => [file, index]).sort((a, b) => cost(b[0]) - cost(a[0]) || a[1] - b[1]).map(([file]) => file);
+    if (tooBroad(name, files.length, own)) {
+        const tests = (uncommitted() || []).filter(file => /^editor\/tests\/.+\.test\.cjs$/.test(file)).map(file => file.slice('editor/'.length));
+        console.log(`Not running: ${files.length} test files read something changed since the last commit, more than ${CHANGED_CAP}. ` +
+            'A file most tests read (translations, styles, runtime) changed, so this would test far more than the change. ' +
+            `Commit on the change's own test files, run by name during the work${tests.length ? ` (changed here: ${tests.join(' ')})` : ''}. A release runs everything with RR_RELEASE=1.`);
+        return 0;
+    }
     if (plan) console.log(`${files.length} of ${plan.facts.length} test files owed; the rest already passed on exactly this code.`);
     if (!files.length) return 0;
     if (own.includes('--list')) { console.log(files.join('\n')); return 0; }
@@ -251,4 +270,4 @@ function commandBatches(fixed, files, limit = COMMAND_LINE_LIMIT) {
 }
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
-module.exports = { allTestFiles, heavyList, tier, reaching, owed, unchangedSince, loadInputs, commandBatches, forChange, uncommitted, CHANGED_CAP };
+module.exports = { allTestFiles, heavyList, tier, reaching, owed, unchangedSince, loadInputs, commandBatches, forChange, uncommitted, tooBroad, CHANGED_CAP };
