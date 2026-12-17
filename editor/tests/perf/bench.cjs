@@ -151,6 +151,9 @@ async function runMap(map, angle) {
         const t0 = Date.now();
         for (;;) { let ready = false; try { ready = await evaluate(p, "Boolean(window.SceneManager && SceneManager._scene && !(SceneManager._scene instanceof Scene_Boot) && Graphics.width > 0)"); } catch (error) { /* loading */ }
             if (ready) break; if (Date.now() - t0 > 120000) throw new Error("no title"); await sleep(250); }
+        // The window is on the machine's own screen: a key, a click or a gamepad there walked the player off and opened a
+        // menu in the middle of a run (2026-12-17). Only the bench plays.
+        await evaluate(p, `(() => { for (const type of ["keydown", "keyup", "mousedown", "mousemove", "mouseup", "wheel", "touchstart", "touchmove", "touchend", "pointerdown", "pointermove", "pointerup"]) window.addEventListener(type, e => e.stopImmediatePropagation(), true); navigator.getGamepads = () => []; return true; })()`);
         await sleep(1500);
         await evaluate(p, `(() => { ${flag("capped") ? "" : "Graphics.FrameLimit.enabled = false;"} DataManager.setupNewGame(); $gamePlayer.reserveTransfer(${map.join(", ")}, 2, 0); SceneManager.goto(Scene_Map); return true; })()`);
         // The map, its models and their distance levels arrive; then the measuring.

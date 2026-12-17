@@ -94,6 +94,45 @@ test('the unlit target is remade with the pass, and never disposes the pass\'s d
     assert.equal(disposed, 0);
 });
 
+test('two passes a picture keep a target each: none is made again, each goes with its pass, and no depth is touched', () => {
+    const made = [], Target = THREE.WebGLRenderTarget;
+    const pass = () => new Target(8, 8, { depthTexture: new THREE.DepthTexture(8, 8) });
+    const below = pass(), above = pass(), depths = [below, above].map(t => t.depthTexture);
+    let depthGone = 0;
+    for (const d of depths) d.addEventListener('dispose', () => depthGone++);
+    HL._albedos.clear();
+    THREE.WebGLRenderTarget = class extends Target { constructor(...a) { super(...a); this.gone = 0; this.addEventListener('dispose', () => this.gone++); made.push(this); } };
+    try {
+        for (let picture = 0; picture < 60; picture++) { HL.albedoFor(below); HL.albedoFor(above); }
+        assert.equal(made.length, 2, 'two for two passes over sixty pictures (one slot: 120)');
+        assert.deepEqual(depths.map(d => d.renderTarget), [below, above], 'each depth is still its own pass\'s to dispose');
+        below.dispose();
+        assert.deepEqual(made.map(m => m.gone), [1, 0], 'gone with its pass');
+        HL.albedoFor(pass()); HL.albedoFor(pass()); HL.albedoFor(pass());
+        assert.equal(HL._albedos.size, HL.MAX_ALBEDOS, 'never more than the bound');
+        assert.equal(made.filter(m => m.gone).length, made.length - HL.MAX_ALBEDOS, 'the rest are disposed, once each');
+        assert.ok(made.every(m => m.gone <= 1));
+        above.dispose();
+        assert.equal(made[1].gone, 1, 'one already let go is not disposed again');
+        assert.equal(depthGone, 0);
+    } finally { THREE.WebGLRenderTarget = Target; for (const d of [...HL._albedos.keys()]) HL.releaseAlbedo(d); }
+});
+
+test('the colour-only view of a target goes when the target does, leaving it the texture to delete', () => {
+    const store = new Map(), props = { get: o => store.get(o) || store.set(o, {}).get(o) };
+    const renderer = { properties: props, initRenderTarget() {} }, gl = {};
+    const target = new THREE.WebGLRenderTarget(8, 8);
+    props.get(target.texture).__webglTexture = gl;
+    const view = Reactor3D.colourOnly(renderer, target);
+    let gone = 0; view.addEventListener('dispose', () => { gone++; assert.equal(props.get(view.texture).__webglTexture, undefined, 'the shared texture is not the view\'s to delete'); });
+    assert.equal(Reactor3D.colourOnly(renderer, target), view, 'kept between pictures');
+    target.dispose();
+    assert.equal(gone, 1);
+    assert.equal(props.get(target.texture).__webglTexture, gl, 'the target still has its own');
+    // A target three sets up again afterwards gets a new one.
+    assert.notEqual(Reactor3D.colourOnly(renderer, target), view);
+});
+
 test('the light pass reads the face a point lies on from the full-size depth, not the small grid\'s derivatives', () => {
     const pass = HL.program({ });
     const source = pass.material.fragmentShader;

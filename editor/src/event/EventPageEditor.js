@@ -1388,6 +1388,9 @@ class EventPageEditor {
         this._modelPreviewRenderer = null;
         this._modelPreviewScene = null;
         this._modelPreviewCamera = null;
+        // The model's decoded pictures and their blob addresses, which the browser holds until they are given back.
+        if (this._modelPreviewRoots) ModelPreview3D.disposeObject(...this._modelPreviewRoots);
+        this._modelPreviewRoots = null;
     }
 
     async _renderModelPreview(canvas, model, page) {
@@ -1425,7 +1428,10 @@ class EventPageEditor {
             const template = Reactor3D.readModelAsync
                 ? await Reactor3D.readModelAsync(buffer, modelExt, baseUrl, texture)
                 : Reactor3D.readModel(buffer, modelExt, baseUrl, texture);
-            if (gen !== this._modelPreviewGen || !canvas.isConnected) return;
+            if (gen !== this._modelPreviewGen || !canvas.isConnected) {
+                ModelPreview3D.disposeObject(template);
+                return;
+            }
             const mesh = Reactor3D.cloneModelTemplate
                 ? Reactor3D.cloneModelTemplate(template)
                 : template.clone(true);
@@ -1468,6 +1474,7 @@ class EventPageEditor {
             this._modelPreviewScene = scene;
             this._modelPreviewCamera = camera;
             this._modelPreviewRenderer = renderer;
+            this._modelPreviewRoots = [object, template];
             // The page's model stands still, so it is drawn when something
             // about the picture changes — its size, the theme behind it, or a
             // texture decoding after the first draw — and not sixty times a

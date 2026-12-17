@@ -997,10 +997,13 @@ Reactor3D.GpuEffects = {
     advancedByGame(entry) {
         return !!entry && this._runtime.get(entry.renderer) === entry;
     },
-    update() {
+    /** Steps the maps' and rooms' effects with `step`: the overlay context's update, battle slow motion included. */
+    update(step) {
         try {
             for (const entry of this._runtime.values()) {
-                if (!entry.disposed && !entry.gl.isContextLost()) { entry.context._makeContextCurrent(); entry.context.update(); }
+                if (entry.disposed || entry.gl.isContextLost()) continue;
+                entry.context._makeContextCurrent();
+                if (typeof step === "function") step.call(entry.context); else entry.context.update();
             }
         } finally { this.restoreDefault(); }
     },
@@ -2079,6 +2082,32 @@ Reactor3D.stopAnchoredAnimation = function(entry) {
     if (spriteset && spriteset.removeAnimation && entry.sprite.parent) spriteset.removeAnimation(entry.sprite);
     else if (entry.sprite.parent) entry.sprite.parent.removeChild(entry.sprite);
     if (entry.standIn.parent) entry.standIn.parent.removeChild(entry.standIn);
+};
+
+/**
+ * A model is taken off a map that goes on (its event erased, its page turned
+ * to another model, a party member swapped): what loops on it ends with it.
+ * Nothing would move it any more, and it kept burning where the model had been
+ * until the map was left. One played once (the blast of a barrel erased in the
+ * same event) goes on to its end, and lets go of its picture there.
+ */
+Reactor3D.stopModelEffects = function(holder) {
+    if (!holder) return;
+    const anchored = holder.anchored || [];
+    holder.anchored = [];
+    for (const entry of anchored) {
+        if (entry.loop || !entry.sprite.parent) { this.stopAnchoredAnimation(entry); continue; }
+        const sprite = entry.sprite, destroy = sprite.destroy, effects = this;
+        sprite.destroy = function() {
+            if (entry.fx3d) effects.EffekseerScene.stop(entry.fx3d);
+            if (entry.standIn.parent) entry.standIn.parent.removeChild(entry.standIn);
+            return destroy.apply(this, arguments);
+        };
+    }
+    if (holder.videos) for (const name of Object.keys(holder.videos)) {
+        const effect = (holder.effects || []).find(one => one.name === name);
+        if (!effect || effect.trigger !== "action") this.stopVideoEffect({ name }, holder.character, holder);
+    }
 };
 
 /**

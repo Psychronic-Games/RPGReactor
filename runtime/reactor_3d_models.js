@@ -13028,7 +13028,8 @@ Reactor3D.updateMapModelSprite = function(sprite) {
         moving: !!character.isMoving?.(), dashing: !!character.isDashing?.(), airborne: Reactor3D.isAirborne(character), swimming: Reactor3D.isSwimming(character)
     });
     this.updateAnchoredAnimations(state);
-    if (this.updateModelFlash(state)) state.dirty = true;
+    // Every frame of a flash is a new picture, not the last alone.
+    if (state.flash) { this.updateModelFlash(state); state.dirty = true; }
     if (!state.dirty || sprite._rrCulled) return;
     if (typeof SceneManager !== "undefined" && SceneManager.isFinalUpdateOfFrame
         && !SceneManager.isFinalUpdateOfFrame()) return;
@@ -14802,7 +14803,7 @@ Reactor3D.MapScene.prototype.syncCharacterModels = function(characters) {
         if (propEvery > 1 || staticEvery > 1) {
             const kept = character && character._rrPropSkip;
             if (kept && kept.holder && kept.holder.stillNow && kept.holder.object && this._modelInstances.get(kept.key) === kept.holder
-                && kept.page === character._pageIndex) {
+                && kept.page === character._pageIndex && !kept.holder.flash) {
                 const isStatic = staticEvery > 1 && !(kept.holder.rules && kept.holder.rules.length) && !(kept.holder.effects && kept.holder.effects.length)
                     && kept.x === character._realX && kept.y === character._realY && kept.dir === character._direction
                     && kept.dir8 === (character._reactorDir8 || 0)
@@ -14837,6 +14838,7 @@ Reactor3D.MapScene.prototype.syncCharacterModels = function(characters) {
         if (holder && holder.spec !== specKey) {
             if (holder.object && holder.object.parent) holder.object.parent.remove(holder.object);
             if (Reactor3D.MapHeld.count) Reactor3D.MapHeld.detach(holder);
+            Reactor3D.stopModelEffects(holder);
             Reactor3D.releaseModelHolder(holder);
             this._modelInstances.delete(key);
             holder = null;
@@ -14996,8 +14998,9 @@ Reactor3D.MapScene.prototype.syncCharacterModels = function(characters) {
             commandsAsked = true;
             Reactor3D.registerPluginCommands();
         }
-        // Hit flashes still expire while a knocked-out body's animation is stopped.
-        if (character._reactorKnockedOut && Reactor3D.updateModelFlash(holder)) this._ambientLevel = undefined;
+        // A hit flash runs on every model: one with no animation or effect of its own (a prop struck), a body that
+        // fell, and one whose pose is held this frame.
+        if (holder.flash && Reactor3D.updateModelFlash(holder)) this._ambientLevel = undefined;
         // A knocked-out body owns its pose; idle/weapon/death clips must not
         // add a second whole-body fall on top of the combat fall transform.
         if (!character._reactorKnockedOut && holder.downedPose) Reactor3D.DownedPose.restore(holder);
@@ -15019,7 +15022,6 @@ Reactor3D.MapScene.prototype.syncCharacterModels = function(characters) {
             holder.lastX = character._realX;
             holder.lastY = character._realY;
             frame = Reactor3D.advanceModelAction(holder, character, frame);
-            if (Reactor3D.updateModelFlash(holder)) this._ambientLevel = undefined;
             Reactor3D.applyModelAnimation(holder.binding, holder.rules, {
                 frame,
                 // Small on screen or out of view (animationDue): what follows the motion (long clothing) takes one step.
@@ -15080,7 +15082,6 @@ Reactor3D.MapScene.prototype.syncCharacterModels = function(characters) {
             if (!(holder.binding && holder.rules && holder.rules.length)) {
                 holder.lastX = character._realX;
                 holder.lastY = character._realY;
-                if (Reactor3D.updateModelFlash(holder)) this._ambientLevel = undefined;
             }
         }
         Reactor3D.holdModelMatrices(holder, character, object);
@@ -15092,6 +15093,7 @@ Reactor3D.MapScene.prototype.syncCharacterModels = function(characters) {
         if (live.has(key)) continue;
         if (holder.object && holder.object.parent) holder.object.parent.remove(holder.object);
         if (Reactor3D.MapHeld.count) Reactor3D.MapHeld.detach(holder);
+        Reactor3D.stopModelEffects(holder);
         Reactor3D.releaseModelHolder(holder);
         this._modelInstances.delete(key);
     }

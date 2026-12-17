@@ -6028,15 +6028,14 @@ class DatabaseAnimationEditor {
                         });
                         previewAnimationFrameId = requestAnimationFrame(render);
                     } else {
+                        const alive = !!(previewHandle && previewHandle.exists);
                         previewEffekseerContext.beginDraw();
-                        if (previewHandle && previewHandle.exists) {
-                            previewEffekseerContext.drawHandle(previewHandle);
-                            previewAnimationFrameId = requestAnimationFrame(render);
-                        } else {
-                            // Effect finished — replay the already-loaded effect
-                            startPlayback();
-                        }
+                        if (alive) previewEffekseerContext.drawHandle(previewHandle);
                         previewEffekseerContext.endDraw();
+                        // Effect finished — replay the already-loaded effect, on the next frame: one Effekseer
+                        // will not start (no instance left, nothing in it) has no handle at once, and played
+                        // again from here it called itself until the stack ran out.
+                        previewAnimationFrameId = requestAnimationFrame(alive ? render : startPlayback);
                         if (typeof RREffekseerStateGuard !== 'undefined') RREffekseerStateGuard.settle(previewEffekseerContext);
                     }
                 };
@@ -6129,6 +6128,7 @@ class DatabaseAnimationEditor {
                     try { previewEffekseerContext.releaseEffect(effect); } catch (e) {}
                 }
                 pendingEffects.clear();
+                if (typeof RREffekseerStateGuard !== 'undefined') RREffekseerStateGuard.release(previewEffekseerContext);
                 try { effekseer.releaseContext(previewEffekseerContext); } catch (e) {}
                 previewEffekseerContext = null;
             }

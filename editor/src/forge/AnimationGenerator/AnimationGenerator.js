@@ -183,6 +183,8 @@ class AnimationGenerator {
     }
 
     detach() {
+        this._offPreviewWake?.();
+        this._offPreviewWake = null;
         if (this._rafHandle) { cancelAnimationFrame(this._rafHandle); this._rafHandle = null; }
         if (this._playTimer) { clearInterval(this._playTimer); this._playTimer = null; }
         if (this._sheetUpdateTimer) { clearTimeout(this._sheetUpdateTimer); this._sheetUpdateTimer = null; }
@@ -660,6 +662,8 @@ class AnimationGenerator {
 
     // -- Playback -------------------------------------------------------------
     _startPlayback() {
+        this._offPreviewWake?.();
+        this._offPreviewWake = null;
         // Cancel any existing loop (both rAF and legacy setInterval).
         if (this._rafHandle) { cancelAnimationFrame(this._rafHandle); this._rafHandle = null; }
         if (this._playTimer) { clearInterval(this._playTimer); this._playTimer = null; }
@@ -671,10 +675,12 @@ class AnimationGenerator {
                 this._lastTickTime = null;
                 const onWake = () => {
                     if (!window.reactor?.playtestManager?.ownsGpu?.() && this.root && !this._rafHandle) {
-                        window.removeEventListener?.('rr-playtest-state', onWake);
+                        this._offPreviewWake?.();
+                        this._offPreviewWake = null;
                         this._rafHandle = requestAnimationFrame(loop);
                     }
                 };
+                this._offPreviewWake = () => window.removeEventListener?.('rr-playtest-state', onWake);
                 window.addEventListener?.('rr-playtest-state', onWake);
                 return;
             }
