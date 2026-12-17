@@ -9770,6 +9770,8 @@ body.rr-workshop-open .html-menu-option:is([data-action="terrain-tool"], [data-a
 .rr-target-flash-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 11px; color: var(--color-text-muted); }
 .rr-target-flash-field > :not(span) { width: 100%; box-sizing: border-box; }
 .rr-target-flash-label { font-size: 11px; color: var(--color-text-muted); }
+.rr-target-flash-ring { display: flex; flex-direction: column; gap: 6px; }
+.rr-target-flash-swatches { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); height: 22px; border: 1px solid var(--color-border-input); border-radius: 3px; overflow: hidden; }
 .rr-target-flash-ramp { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .rr-target-flash-stops { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 12px; width: 100%; }
 .rr-target-flash-stop { display: flex; align-items: center; gap: 4px; min-width: 0; }

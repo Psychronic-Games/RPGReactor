@@ -19,6 +19,8 @@
 //              "contrast"     light and dark pushed apart, in the flash colour
 //              "ramp"         each colour replaced by the ramp's colour for its
 //                             brightness
+//              "cycle"        dark to light, the colours become a ring of twelve,
+//                             which turns one step at a time
 //   envelope   "linear" fades to the end (default), "constant" holds and stops,
 //              "smooth" eases out and in, "steps" fades in four steps
 //   fadeIn     frames it takes to reach full strength (default 0)
@@ -26,6 +28,10 @@
 //              `minimum` (0..1) and back every `period` frames, as a "sine",
 //              "triangle" or "square"; `count` pulses, then steady (0: always)
 //   ramp       [[brightness 0..1, r, g, b], ...] 2 to 8 stops (mode "ramp")
+//   cycle      { colors, step } (mode "cycle"): the ring, "physical" or "ice"
+//              (measured from Chrono Trigger) or "flash" (white down to the
+//              flash colour), and the frames it stays on each step (default 3;
+//              0: the ring stands still)
 //   retrigger  what the flash does when one is still running on the target:
 //              "restart" takes its place (default), "extend" adds its duration
 //              to it, "maximum" leaves the stronger of the two
@@ -48,7 +54,7 @@
 
     const TF = {};
     TF.VERSION = 1;
-    TF.MODES = ["normal", "additive", "screen", "invert", "tintedInvert", "contrast", "ramp"];
+    TF.MODES = ["normal", "additive", "screen", "invert", "tintedInvert", "contrast", "ramp", "cycle"];
     TF.ENVELOPES = ["linear", "constant", "smooth", "steps"];
     TF.WAVEFORMS = ["sine", "triangle", "square"];
     TF.RETRIGGERS = ["restart", "extend", "maximum"];
@@ -57,10 +63,30 @@
     TF.STEPS = 4;
     /** Brightness as the ramp reads it. */
     TF.LUMA = [0.299, 0.587, 0.114];
+    const fiveBit = colors => colors.map(color => color.map(value => Math.round(value * 255 / 31)));
     /**
-     * The ramp measured from Yakra hit in Chrono Trigger: the outline goes
-     * near white, the body cream, the highlights brown.
+     * What a hit does to an enemy in Chrono Trigger: its twelve palette colours
+     * become these twelve, and the ring turns while the flash lasts. Read off
+     * captures of two imps, where it gives every pixel its exact colour. Both
+     * are white, ten steps down to the darkest, and one pale step back.
      */
+    TF.RINGS = {
+        physical: fiveBit([[31, 31, 31], [30, 30, 26], [30, 29, 23], [29, 29, 21], [28, 28, 16], [28, 27, 13],
+            [25, 22, 11], [22, 18, 9], [20, 14, 6], [17, 10, 4], [13, 4, 2], [30, 30, 26]]),
+        ice: fiveBit([[31, 31, 31], [29, 30, 31], [27, 27, 31], [25, 26, 31], [24, 25, 30], [22, 23, 30],
+            [21, 22, 29], [20, 21, 29], [19, 19, 28], [17, 17, 28], [15, 15, 27], [27, 28, 31]])
+    };
+    TF.CYCLE_COLORS = ["physical", "ice", "flash"];
+    TF.RING_SIZE = 12;
+    /**
+     * The ring step the darkest colours begin on. Artwork has no palette order,
+     * so a colour's brightness places it; on the imps that puts 98% of the
+     * pixels within a step of where the game has them.
+     */
+    TF.RING_START = 2;
+    /** The turn a ring that stands still shows: dark goes white, light goes dark. */
+    TF.RING_STILL = 10;
+    /** Where a new ramp starts: one moment of the physical ring, held still. */
     TF.RETRO_RAMP = [
         [0, 252, 241, 206], [0.1, 255, 252, 237], [0.33, 245, 232, 172],
         [0.54, 181, 153, 82], [0.75, 133, 89, 30], [0.88, 99, 45, 8]
@@ -79,6 +105,13 @@
         return stops.length >= 2 ? stops : TF.RETRO_RAMP.map(stop => stop.slice());
     };
 
+    /** The twelve colours of a cycle; `color` is the flash colour. */
+    TF.ring = function(colors, color) {
+        if (TF.RINGS[colors]) return TF.RINGS[colors];
+        const towards = part => [0, 1, 2].map(i => 255 + (clamp(number(color?.[i], 0), 0, 255) - 255) * part);
+        return Array.from({ length: TF.RING_SIZE }, (_, i) => towards(i < 11 ? i / 10 : 0.25));
+    };
+
     /** Every field filled in, whatever was stored. */
     TF.normalize = function(raw) {
         const source = raw && typeof raw === "object" ? raw : {};
@@ -94,6 +127,10 @@
                 count: Math.max(0, Math.round(number(pulse.count, 0)))
             } : null,
             ramp: source.mode === "ramp" ? TF.normalizeRamp(source.ramp) : null,
+            cycle: source.mode === "cycle" ? {
+                colors: oneOf(source.cycle?.colors, TF.CYCLE_COLORS),
+                step: number(source.cycle?.step, 3) > 0 ? Math.max(1, number(source.cycle?.step, 3)) : 0
+            } : null,
             retrigger: oneOf(source.retrigger, TF.RETRIGGERS)
         };
     };
@@ -109,6 +146,7 @@
             if (settings.pulse.count > 0) out.pulse.count = settings.pulse.count;
         }
         if (settings.ramp) out.ramp = settings.ramp;
+        if (settings.cycle) out.cycle = settings.cycle;
         if (settings.retrigger !== "restart") out.retrigger = settings.retrigger;
         return out.mode === "normal" && Object.keys(out).length === 2 ? null : out;
     };
@@ -137,13 +175,18 @@
         return clamp(strength, 0, 1);
     };
 
+    /** Whether the flash looks each colour up by its brightness. */
+    TF.looksUp = function(flash) {
+        return flash.mode === "ramp" || flash.mode === "cycle";
+    };
+
     /**
      * The colour change as a 5x4 colour matrix (colours 0..1, rows r, g, b, a,
-     * the fifth number an offset), or null for a ramp, which no matrix can be.
-     * flash: { mode, color: [r, g, b], strength, ramp }.
+     * the fifth number an offset), or null for a ramp or a cycle, which no
+     * matrix can be. flash: { mode, color: [r, g, b], strength, ramp, ring, turn }.
      */
     TF.matrix = function(flash) {
-        if (flash.mode === "ramp") return null;
+        if (TF.looksUp(flash)) return null;
         const s = clamp(flash.strength, 0, 1), m = new Array(20).fill(0);
         for (let row = 0; row < 3; row++) {
             const f = clamp(number(flash.color[row], 0), 0, 255) / 255;
@@ -171,13 +214,20 @@
         return out;
     };
 
+    /** The ring's colour (0..255) for a brightness 0..1, `turn` steps on. */
+    TF.ringColor = function(ring, turn, brightness) {
+        // The hundredth keeps a brightness right on an edge on the same side here and in the shader.
+        const band = clamp(Math.floor(brightness * TF.RING_SIZE + 0.01), 0, TF.RING_SIZE - 1);
+        return ring[(band + TF.RING_START + turn) % TF.RING_SIZE];
+    };
+
     /** One colour (0..255, not multiplied by its alpha) under the flash. */
     TF.applyToColor = function(color, flash) {
         const [r, g, b] = color;
         let out;
-        if (flash.mode === "ramp") {
-            const s = clamp(flash.strength, 0, 1);
-            const to = TF.rampColor(flash.ramp, (r * TF.LUMA[0] + g * TF.LUMA[1] + b * TF.LUMA[2]) / 255);
+        if (TF.looksUp(flash)) {
+            const s = clamp(flash.strength, 0, 1), brightness = (r * TF.LUMA[0] + g * TF.LUMA[1] + b * TF.LUMA[2]) / 255;
+            const to = flash.mode === "ramp" ? TF.rampColor(flash.ramp, brightness) : TF.ringColor(flash.ring, flash.turn, brightness);
             out = [r + (to[0] - r) * s, g + (to[1] - g) * s, b + (to[2] - b) * s];
         } else {
             const m = TF.matrix(flash);
@@ -213,20 +263,29 @@
         const settings = TF.normalize(advanced);
         settings.fadeIn *= scale;
         if (settings.pulse) settings.pulse.period *= scale;
+        if (settings.cycle) settings.cycle.step *= scale;
         const total = Math.max(0, number(duration, 0)) * scale;
+        const rgb = [0, 1, 2].map(i => clamp(number(color?.[i], 0), 0, 255));
         return {
-            settings, age: 0, total, duration: total,
-            color: [0, 1, 2].map(i => clamp(number(color?.[i], 0), 0, 255)),
-            alpha: clamp(number(color?.[3], 0), 0, 255) / 255
+            settings, age: 0, total, duration: total, color: rgb,
+            alpha: clamp(number(color?.[3], 0), 0, 255) / 255,
+            ring: settings.cycle ? TF.ring(settings.cycle.colors, rgb) : null
         };
     };
 
     /** The running flash as it is now: what a sprite or the preview is shown. */
     TF.current = function(player) {
-        return {
+        const flash = {
             mode: player.settings.mode, color: player.color, ramp: player.settings.ramp,
             strength: player.alpha * TF.strengthAt(player.settings, player.age, player.total)
         };
+        if (player.ring) {
+            // A flash is first seen at age 1, so every step lasts as long as the others.
+            flash.ring = player.ring;
+            const step = player.settings.cycle.step;
+            flash.turn = step > 0 ? Math.floor(Math.max(0, player.age - 1) / step) % TF.RING_SIZE : TF.RING_STILL;
+        }
+        return flash;
     };
 
     /** One frame on, and the flash as it then is. */
@@ -244,7 +303,7 @@
      */
     TF.retrigger = function(running, next) {
         if (!running || !(running.duration > 0)) return next;
-        if (next.settings.retrigger === "extend" && running.settings.mode === next.settings.mode) {
+        if (next.settings.retrigger === "extend" && running.settings.mode === next.settings.mode && running.settings.cycle?.colors === next.settings.cycle?.colors) {
             running.total += next.total;
             running.duration += next.duration;
             return running;
@@ -261,8 +320,11 @@
     const pulse = (period, minimum, waveform = "sine") => ({ period, minimum, waveform });
     /** Starting points for the editor; everything in them can be changed after. Durations are in game frames. */
     TF.PRESETS = [
-        { id: "retroImpact", label: "Retro Impact", color: [255, 244, 214, 255], duration: 12, advanced: { mode: "ramp", ramp: TF.RETRO_RAMP, envelope: "constant" } },
-        { id: "retroContinuous", label: "Retro Continuous", color: [255, 244, 214, 255], duration: 48, advanced: { mode: "ramp", ramp: TF.RETRO_RAMP, envelope: "constant", pulse: pulse(8, 0.4), retrigger: "extend" } },
+        // The colours and the way they turn are Chrono Trigger's; how long a step and the flash last is not measured.
+        { id: "retroPhysical", label: "Retro Physical", color: [255, 244, 214, 255], duration: 36, advanced: { mode: "cycle", cycle: { colors: "physical", step: 3 }, envelope: "constant" } },
+        { id: "retroIce", label: "Retro Ice", color: [200, 210, 255, 255], duration: 36, advanced: { mode: "cycle", cycle: { colors: "ice", step: 3 }, envelope: "constant" } },
+        { id: "graded", label: "Graded Flash", color: [255, 244, 214, 255], duration: 20, advanced: { mode: "cycle", cycle: { colors: "physical", step: 0 }, envelope: "smooth" } },
+        { id: "negative", label: "Negative", color: [255, 255, 255, 255], duration: 12, advanced: { mode: "invert", envelope: "constant" } },
         { id: "fire", label: "Fire Impact", color: [255, 140, 40, 220], duration: 24, advanced: { mode: "additive" } },
         { id: "frost", label: "Frost Impact", color: [170, 235, 255, 230], duration: 28, advanced: { mode: "screen", envelope: "smooth" } },
         { id: "lightning", label: "Lightning Impact", color: [255, 255, 190, 255], duration: 20, advanced: { mode: "additive", pulse: pulse(4, 0.1, "square") } },
@@ -343,7 +405,7 @@
 
     /**
      * Flash the sprite. Options: { mode, color: [r, g, b], intensity: 0..1,
-     * duration, envelope, fadeIn, pulse, ramp }, as a flash timing's
+     * duration, envelope, fadeIn, pulse, ramp, cycle }, as a flash timing's
      * advancedFlash. With a duration (game frames) the sprite plays it and
      * ends it; without one it holds until clearHitFlash. The blend colour
      * (setBlendColor) is separate and is not touched. `owner` keeps one
@@ -361,13 +423,19 @@
             const color = options.color || [255, 255, 255];
             const held = !(Number(options.duration) > 0);
             const player = TF.start([color[0], color[1], color[2], clamp(number(options.intensity, 1), 0, 1) * 255], held ? 1 : options.duration, options);
-            entry.player = held ? null : player;
-            entry.flash = held ? { mode: player.settings.mode, color: player.color, ramp: player.settings.ramp, strength: player.alpha } : TF.current(player);
+            if (held && player.ring) {
+                // Held, and still turning.
+                player.total = player.duration = Infinity;
+                player.settings.envelope = "constant";
+            }
+            const still = held && !player.ring;
+            entry.player = still ? null : player;
+            entry.flash = still ? { mode: player.settings.mode, color: player.color, ramp: player.settings.ramp, strength: player.alpha } : TF.current(player);
         }
         this._refreshHitFlash();
     };
 
-    /** The flash the sprite shows now, { mode, color, ramp, strength }, or null. */
+    /** The flash the sprite shows now, { mode, color, strength } and its ramp, or ring and turn; or null. */
     Sprite.prototype.getHitFlash = function() {
         const flashes = this._hitFlashes;
         return flashes ? flashes[flashes.length - 1].flash : null;
@@ -419,16 +487,16 @@
         const flash = this.getHitFlash(), host = colorHost(this);
         const shown = flash && flash.strength > 0 ? flash : null;
         let filter = null;
-        if (shown && shown.mode === "ramp") {
-            filter = this._hitFlashFilter || (this._hitFlashFilter = TF.createRampFilter());
+        if (shown && TF.looksUp(shown)) {
+            filter = this._hitFlashFilter || (this._hitFlashFilter = TF.createLookupFilter());
             if (filter) {
-                TF.setRampFilter(filter, shown);
+                TF.setLookupFilter(filter, shown);
                 // Last in line, it is what puts the sprite on the screen: with the sprite's own blend.
                 if (filter.blendMode !== host.blendMode) filter.blendMode = host.blendMode;
             }
         }
-        // Everything but a ramp joins the sprite's own colour pass; so does a
-        // ramp where there are no shaders, as the stock flash in its colour.
+        // Everything but a lookup joins the sprite's own colour pass; so does a
+        // lookup where there are no shaders, as the stock flash in its colour.
         const matrix = shown && !filter ? TF.matrix(shown) || TF.matrix({ ...shown, mode: "normal" }) : null;
         if (matrix && !host._colorFilter) host._createColorFilter();
         if (host._colorFilter) host._colorFilter.setHitFlash(matrix);
@@ -449,13 +517,13 @@
         if (this._hitFlashes) this._updateHitFlash();
     };
 
-    const RAMP_FRAGMENT = `
+    const LOOKUP_FRAGMENT = `
 precision highp float;
 in vec2 vTextureCoord;
 out vec4 finalColor;
 uniform sampler2D uTexture;
-uniform vec4 uStops[${TF.MAX_STOPS}];
-uniform float uCount;
+uniform vec4 uStops[${TF.RING_SIZE}]; // a ramp's stops (colour, brightness), or a ring from the darkest colour on
+uniform float uCount;                 // the ramp's stops; 0 for a ring
 uniform float uAmount;
 void main() {
     vec4 c = texture(uTexture, vTextureCoord);
@@ -463,31 +531,36 @@ void main() {
     vec3 rgb = c.rgb / c.a;
     float l = dot(rgb, vec3(${TF.LUMA.join(", ")}));
     vec3 to = uStops[0].rgb;
-    for (int i = 1; i < ${TF.MAX_STOPS}; i++) {
+    if (uCount < 1.0) {
+        // Found in a loop: Pixi's shaders may index a uniform array by nothing else.
+        float band = floor(l * ${TF.RING_SIZE}.0 + 0.01);
+        for (int i = 1; i < ${TF.RING_SIZE}; i++) if (float(i) <= band) to = uStops[i].rgb;
+    } else for (int i = 1; i < ${TF.MAX_STOPS}; i++) {
         if (float(i) >= uCount) break;
         to = mix(to, uStops[i].rgb, clamp((l - uStops[i - 1].a) / max(uStops[i].a - uStops[i - 1].a, 0.00001), 0.0, 1.0));
     }
     finalColor = vec4(mix(rgb, to, uAmount) * c.a, c.a);
 }`;
 
-    TF.createRampFilter = function() {
+    TF.createLookupFilter = function() {
         if (!PIXI.GlProgram || !PIXI.Filter || !PIXI.defaultFilterVert) return null;
         try {
-            const glProgram = PIXI.GlProgram.from({ vertex: PIXI.defaultFilterVert, fragment: RAMP_FRAGMENT, name: "rr-flash-ramp" });
+            const glProgram = PIXI.GlProgram.from({ vertex: PIXI.defaultFilterVert, fragment: LOOKUP_FRAGMENT, name: "rr-flash-lookup" });
             return new PIXI.Filter({ glProgram, resources: { rrFlash: {
-                uStops: { value: new Float32Array(TF.MAX_STOPS * 4), type: "vec4<f32>", size: TF.MAX_STOPS },
+                uStops: { value: new Float32Array(TF.RING_SIZE * 4), type: "vec4<f32>", size: TF.RING_SIZE },
                 uCount: { value: 0, type: "f32" },
                 uAmount: { value: 0, type: "f32" }
             } } });
-        } catch (e) { console.error("Target flash: the color ramp is unavailable", e); return null; }
+        } catch (e) { console.error("Target flash: color ramps and cycles are unavailable", e); return null; }
     };
-    TF.setRampFilter = function(filter, flash) {
-        const group = filter.resources.rrFlash, uniforms = group.uniforms;
-        flash.ramp.forEach((stop, i) => {
-            for (let c = 0; c < 3; c++) uniforms.uStops[i * 4 + c] = stop[c + 1] / 255;
-            uniforms.uStops[i * 4 + 3] = stop[0];
-        });
-        uniforms.uCount = flash.ramp.length;
+    TF.setLookupFilter = function(filter, flash) {
+        const group = filter.resources.rrFlash, uniforms = group.uniforms, ramp = flash.mode === "ramp" ? flash.ramp : null;
+        for (let i = 0; i < (ramp ? ramp.length : TF.RING_SIZE); i++) {
+            const color = ramp ? ramp[i].slice(1) : flash.ring[(i + TF.RING_START + flash.turn) % TF.RING_SIZE];
+            for (let c = 0; c < 3; c++) uniforms.uStops[i * 4 + c] = color[c] / 255;
+            uniforms.uStops[i * 4 + 3] = ramp ? ramp[i][0] : 0;
+        }
+        uniforms.uCount = ramp ? ramp.length : 0;
         uniforms.uAmount = flash.strength;
         group.update?.();
     };

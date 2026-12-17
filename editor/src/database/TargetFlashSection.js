@@ -1,6 +1,6 @@
 /**
  * How a flash on the target changes its colours: the mode, its fade and pulse,
- * and the colour ramp, in SE and Flash Timing (DatabaseAnimationEditor). Shown
+ * and the colours of a ramp or a cycle, in SE and Flash Timing (DatabaseAnimationEditor). Shown
  * while the flash is on the Target. Stored on the timing as `advancedFlash`
  * (src/utils/TargetFlash.js, the runtime's reactor_target_flash.js), and not
  * at all while every setting is the stock flash's.
@@ -31,7 +31,7 @@ class TargetFlashSection {
     static modes() {
         const tt = TargetFlashSection.tt;
         return [['normal', tt('Normal')], ['additive', tt('Additive')], ['screen', tt('Lighten')], ['invert', tt('Invert')],
-            ['tintedInvert', tt('Tinted Invert')], ['contrast', tt('Contrast')], ['ramp', tt('Color Ramp')]];
+            ['tintedInvert', tt('Tinted Invert')], ['contrast', tt('Contrast')], ['ramp', tt('Color Ramp')], ['cycle', tt('Color Cycle')]];
     }
 
     /** A mode's name, for the timing list. */
@@ -88,9 +88,16 @@ class TargetFlashSection {
         this.mode = this._select(tt('Flash Mode:'), 'timing-flash-mode', TargetFlashSection.modes(), value => {
             S().mode = value;
             S().ramp = value === 'ramp' ? this._lastRamp || ReactorTargetFlash.normalizeRamp(null) : null;
+            S().cycle = value === 'cycle' ? this._lastCycle : null;
             this._fillRamp();
+            this._fillCycle();
             changed();
         });
+        this.colors = this._select(tt('Colors:'), 'timing-flash-cycle-colors',
+            [['physical', tt('Physical Hit')], ['ice', tt('Ice')], ['flash', tt('From the Flash Color')]],
+            value => { if (S().cycle) { S().cycle.colors = value; changed(); } });
+        this.step = this._number(tt('Frames per Step (0: still):'), 'timing-flash-cycle-step', 0, null,
+            value => { if (S().cycle) { S().cycle.step = value > 0 ? Math.max(1, value) : 0; changed(); } });
         this.retrigger = this._select(tt('If Already Flashing:'), 'timing-flash-retrigger',
             [['restart', tt('Start Over')], ['extend', tt('Extend')], ['maximum', tt('Keep the Stronger')]],
             value => { S().retrigger = value; changed(); });
@@ -124,6 +131,10 @@ class TargetFlashSection {
         this.after = figure(tt('At Full Strength'), 128);
         this.graph = figure(tt('Strength Over Time'), 260);
 
+        this.ring = this._element('div', 'rr-target-flash-ring', this.element);
+        this._element('div', 'rr-target-flash-label', this.ring, tt('From dark to light, the colors of the target become these twelve, which move along one step at a time.'));
+        this.swatches = this._element('div', 'rr-target-flash-swatches', this.ring);
+
         this.rampRow = this._element('div', 'rr-target-flash-ramp', this.element);
         this._element('div', 'rr-target-flash-label', this.rampRow, tt('Each color of the target becomes the one the ramp has for its brightness (0: black, 100: white).'));
         this.stops = this._element('div', 'rr-target-flash-stops', this.rampRow);
@@ -151,6 +162,7 @@ class TargetFlashSection {
     set(advanced) {
         this.settings = ReactorTargetFlash.normalize(advanced);
         this._lastRamp = this.settings.ramp;
+        this._lastCycle = this.settings.cycle || { colors: 'physical', step: 3 };
         this._lastPulse = this.settings.pulse || { period: 6, minimum: 0.3, waveform: 'sine', count: 0 };
         this._fill();
         this._refresh();
@@ -169,6 +181,7 @@ class TargetFlashSection {
         const settings = ReactorTargetFlash.normalize(preset.advanced);
         if (settings.fadeIn) settings.fadeIn = own(settings.fadeIn);
         if (settings.pulse) settings.pulse.period = Math.max(2, own(settings.pulse.period));
+        if (settings.cycle?.step) settings.cycle.step = own(settings.cycle.step);
         this.timing.setColor(preset.color.slice());
         this.timing.setDuration(own(preset.duration));
         this.set(settings);
@@ -184,6 +197,16 @@ class TargetFlashSection {
         this.fadeIn.input.value = settings.fadeIn;
         this._fillPulse();
         this._fillRamp();
+        this._fillCycle();
+    }
+
+    _fillCycle() {
+        const cycle = this.settings.cycle;
+        for (const field of [this.colors.closest('.rr-target-flash-field'), this.step.field, this.ring]) field.style.display = cycle ? '' : 'none';
+        if (!cycle) return;
+        this._lastCycle = cycle;
+        this.colors.value = cycle.colors;
+        this.step.input.value = cycle.step;
     }
 
     _fillPulse() {
@@ -241,7 +264,14 @@ class TargetFlashSection {
     /** The battler before and after, and the strength over the flash. */
     _refresh() {
         if (this.element.style.display === 'none') return;
-        this.colorless.style.display = ['invert', 'ramp'].includes(this.settings.mode) ? '' : 'none';
+        const cycle = this.settings.cycle, flashColor = this.timing.color();
+        this.colorless.style.display = ['invert', 'ramp'].includes(this.settings.mode) || (cycle && cycle.colors !== 'flash') ? '' : 'none';
+        this._ringColors = cycle ? ReactorTargetFlash.ring(cycle.colors, flashColor) : null;
+        if (cycle) this.swatches.replaceChildren(...this._ringColors.map(color => {
+            const swatch = this._element('span', '');
+            swatch.style.background = `rgb(${color.map(Math.round).join(', ')})`;
+            return swatch;
+        }));
         const draw = canvas => {
             const context = canvas.getContext('2d', { willReadFrequently: true }), target = this.timing.target?.();
             context.clearRect(0, 0, canvas.width, canvas.height);
@@ -268,10 +298,10 @@ class TargetFlashSection {
             return context;
         };
         draw(this.before);
-        const color = this.timing.color(), after = draw(this.after);
-        const pixels = after.getImageData(0, 0, this.after.width, this.after.height);
-        ReactorTargetFlash.applyToPixels(pixels.data, { mode: this.settings.mode, color, ramp: this.settings.ramp, strength: color[3] / 255 });
-        after.putImageData(pixels, 0, 0);
+        const color = flashColor, after = draw(this.after);
+        this._resting = after.getImageData(0, 0, this.after.width, this.after.height);
+        this._drawAfter(cycle && !cycle.step ? ReactorTargetFlash.RING_STILL : 0);
+        this._turn();
 
         const { width, height } = this.graph, context = this.graph.getContext('2d');
         const duration = Math.max(1, Number(this.timing.duration()) || 1);
@@ -286,6 +316,29 @@ class TargetFlashSection {
             if (x === 0) context.moveTo(x, y); else context.lineTo(x, y);
         }
         context.stroke();
+    }
+
+    /** The battler under the flash at full strength; a cycle `turn` steps on. */
+    _drawAfter(turn) {
+        const color = this.timing.color(), context = this.after.getContext('2d');
+        const pixels = context.createImageData(this.after.width, this.after.height);
+        pixels.data.set(this._resting.data);
+        ReactorTargetFlash.applyToPixels(pixels.data, { mode: this.settings.mode, color, ramp: this.settings.ramp, ring: this._ringColors, turn, strength: color[3] / 255 });
+        context.putImageData(pixels, 0, 0);
+    }
+
+    /** Keep a cycle turning at its own speed while the dialog shows it. */
+    _turn() {
+        clearInterval(this._turning);
+        const step = this.settings.cycle?.step;
+        if (!step) return;
+        let turn = 0, seen = false;
+        const timer = this._turning = setInterval(() => {
+            const shown = this.element.getClientRects().length > 0;
+            if (seen && !shown) { clearInterval(timer); return; }
+            seen = seen || shown;
+            if (shown) this._drawAfter(turn = (turn + 1) % ReactorTargetFlash.RING_SIZE);
+        }, step * Math.max(1, this.timing.frameScale || 1) * 1000 / 60);
     }
 }
 

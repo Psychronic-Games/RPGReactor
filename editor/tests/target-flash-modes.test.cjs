@@ -38,7 +38,7 @@ test('every mode gives the colours its formula gives', () => {
 });
 
 test('a ramp replaces each colour by its brightness, and pixels keep their alpha', () => {
-    const flash = { mode: 'ramp', color: [0, 0, 0], strength: 1, ramp: [[0, 255, 255, 255], [0.5, 200, 100, 0], [1, 0, 0, 0]] };
+    const flash = { mode: 'ramp', color: [0, 0, 0], strength: 1, ramp: [[0, 255, 255, 255], [0.5, 200, 100, 0], [1, 0, 0, 0]], ring: TF.RINGS.ice, turn: 5 };
     assert.deepEqual(TF.applyToColor([0, 0, 0], flash), [255, 255, 255]);
     assert.deepEqual(TF.applyToColor([255, 255, 255], flash), [0, 0, 0]);
     // Pure green: brightness 0.587, 17.4% of the way from the middle stop to the last.
@@ -52,14 +52,48 @@ test('a ramp replaces each colour by its brightness, and pixels keep their alpha
     }
 });
 
-test('the retro ramp: Yakra\'s colours as measured from Chrono Trigger', () => {
-    // Normal colour to flashed colour, medians of matching pixels of two captures.
-    const measured = [[[35, 20, 2], [255, 251, 236]], [[114, 83, 10], [245, 233, 172]], [[169, 144, 20], [173, 146, 79]],
-        [[217, 195, 64], [133, 90, 30]], [[234, 224, 162], [100, 47, 11]], [[226, 228, 212], [100, 47, 11]]];
-    for (const [from, to] of measured) {
-        const got = TF.applyToColor(from, { mode: 'ramp', color: [0, 0, 0], strength: 1, ramp: TF.RETRO_RAMP });
-        got.forEach((value, i) => assert.ok(Math.abs(value - to[i]) <= 20, `${from}: ${got}, measured ${to}`));
-    }
+test('a cycle gives an enemy the colours Chrono Trigger gives it, turn by turn', () => {
+    // An imp's colours and what two captures of a physical hit and two of an ice spell show in their place (5 bits a channel).
+    const measured = [
+        [[5, 5, 2], [29, 29, 21], [28, 28, 16], [21, 22, 29], [20, 21, 29]],
+        [[7, 7, 5], [28, 28, 16], [28, 27, 13], [20, 21, 29], [19, 19, 28]],
+        [[3, 9, 8], [28, 27, 13], [25, 22, 11], [19, 19, 28], [17, 17, 28]],
+        [[9, 14, 1], [25, 22, 11], [22, 18, 9], [17, 17, 28], [15, 15, 27]],
+        [[10, 20, 0], [20, 14, 6], [17, 10, 4], [27, 28, 31], [31, 31, 31]],
+        [[18, 26, 5], [30, 30, 26], [31, 31, 31], [27, 27, 31], [25, 26, 31]],
+        [[25, 29, 21], [30, 30, 26], [30, 29, 23], [24, 25, 30], [22, 23, 30]]
+    ];
+    const eight = color => color.map(value => Math.round(value * 255 / 31));
+    const shows = [['physical', 0], ['physical', 1], ['ice', 3], ['ice', 4]];
+    for (const [normal, ...captured] of measured) shows.forEach(([colors, turn], i) => {
+        const ring = TF.RINGS[colors], wanted = eight(captured[i]);
+        const steps = ring.flatMap((color, at) => color.join() === wanted.join() ? [at] : []);
+        assert.ok(steps.length, `${captured[i]} is on the ${colors} ring`);
+        const got = TF.applyToColor(eight(normal), { mode: 'cycle', color: [0, 0, 0], strength: 1, ring, turn });
+        const at = ring.flatMap((color, index) => color.join() === got.join() ? [index] : []);
+        const apart = Math.min(...steps.flatMap(a => at.map(b => Math.min((a - b + 12) % 12, (b - a + 12) % 12))));
+        assert.ok(apart <= 1, `${normal} at ${colors} turn ${turn}: ${got}, the game has ${wanted}`);
+    });
+    // White down to a colour: the ice ring from its own darkest one.
+    const made = TF.ring('flash', TF.RINGS.ice[10]);
+    made.forEach((color, i) => color.forEach((value, c) => assert.ok(Math.abs(value - TF.RINGS.ice[i][c]) <= 11)));
+});
+
+test('a cycle stays on each step its frames, can stand still, and keeps its place', () => {
+    const turns = (player, frames) => Array.from({ length: frames }, () => TF.step(player).turn);
+    const start = (cycle, duration = 60, scale = 1, more = {}) => TF.start([0, 0, 0, 255], duration, { mode: 'cycle', cycle, envelope: 'constant', ...more }, scale);
+    assert.deepEqual(turns(start({ step: 2 }), 5), [0, 0, 1, 1, 2]);
+    assert.deepEqual(turns(start({ step: 1 }, 10, 4), 9), [0, 0, 0, 0, 1, 1, 1, 1, 2], 'a sheet animation\'s step is four game frames');
+    assert.equal(turns(start({ step: 1 }), 13).at(-1), 0, 'twelve steps are a whole turn');
+    assert.deepEqual(new Set(turns(start({ step: 0 }), 20)), new Set([TF.RING_STILL]));
+    assert.deepEqual(TF.normalize({ mode: 'cycle' }).cycle, { colors: 'physical', step: 3 });
+    assert.equal(TF.normalize({ mode: 'invert', cycle: { step: 5 } }).cycle, null);
+    const running = start({ step: 2 }, 10);
+    turns(running, 6);
+    assert.equal(TF.retrigger(running, start({ step: 2 }, 10, 1, { retrigger: 'extend' })), running);
+    assert.deepEqual(turns(running, 2), [3, 3], 'a chained hit carries on turning');
+    const ice = start({ colors: 'ice', step: 2 }, 10, 1, { retrigger: 'extend' });
+    assert.equal(TF.retrigger(running, ice), ice, 'other colours take over');
 });
 
 test('strength: linear is the stock fade, and the rest keep to their shape', () => {
@@ -220,6 +254,25 @@ test('a sprite shows its newest flash, plays one given a length, and is as it wa
     assert.equal(sprite._colorFilter.matrix, null);
 });
 
+test('a cycle held by a script turns until it is cleared, and the shader gets the ring the preview draws', () => {
+    const { Sprite, ReactorTargetFlash: game } = spriteFixture(), sprite = new Sprite();
+    sprite.setHitFlash({ mode: 'cycle', cycle: { colors: 'ice', step: 1 } });
+    const seen = [];
+    for (let i = 0; i < 14; i++) { sprite.update(); seen.push(sprite.getHitFlash().turn); }
+    assert.deepEqual(seen.slice(10), [10, 11, 0, 1]);
+    assert.equal(sprite.getHitFlash().strength, 1);
+    const { uStops, uCount } = sprite.filters[0].resources.rrFlash.uniforms, flash = sprite.getHitFlash();
+    assert.equal(uCount, 0);
+    for (const [, index] of read('runtime', 'reactor_target_flash.js').matchAll(/(?<!uniforms\.)uStops\[([^\]$]+)\]\.(?:rgb|a)/g))
+        assert.match(index, /^(0|i|i - 1)$/, 'a shader that indexes by anything but its loop does not compile in the game');
+    for (let band = 0; band < 12; band++) game.ringColor(flash.ring, flash.turn, (band + 0.5) / 12)
+        .forEach((value, c) => assert.ok(Math.abs(uStops[band * 4 + c] * 255 - value) < 0.01));
+    sprite.setHitFlash({ mode: 'ramp' });
+    assert.equal(sprite.filters[0].resources.rrFlash.uniforms.uCount, 6, 'the same pass serves a ramp');
+    sprite.clearHitFlash();
+    assert.equal(sprite.filters.length, 0);
+});
+
 test('a battler whose colours a plugin moved to an inner sprite is flashed there', () => {
     const { Sprite } = spriteFixture(), battler = new Sprite(), inner = new Sprite();
     battler._distortionSprite = inner;
@@ -263,9 +316,9 @@ test('editor: rows, copy and paste, and both conversions keep the mode; a stock 
     assert.deepEqual(plain(converted.flashTimings), plain(effect().flashTimings));
 });
 
-test('editor: the preview\'s flash is the game\'s, frame for frame, however the frame was reached', () => {
+for (const own of [{}, { mode: 'cycle', cycle: { colors: 'physical', step: 2 } }]) test(`editor: the preview's ${own.mode || 'ramp'} is the game's, frame for frame, however the frame was reached`, () => {
     const { target, play } = animationFixture(), { editor } = loadEditor(), one = target();
-    const timing = { frame: 0, color: [255, 240, 160, 220], duration: 14, advancedFlash: { ...advancedFlash, fadeIn: 3 } };
+    const timing = { frame: 0, color: [255, 240, 160, 220], duration: 14, advancedFlash: { ...advancedFlash, fadeIn: 3, ...own } };
     const animation = play([timing], [one]);
     editor._resetPreviewFlash();
     for (let frame = 0; frame < 16; frame++) {
@@ -274,6 +327,7 @@ test('editor: the preview\'s flash is the game\'s, frame for frame, however the 
         editor._stepPreviewFlash();
         const mode = editor._previewFlash.targetMode;
         assert.equal(mode ? TF.current(mode).strength : null, one.layers[0]?.flash.strength ?? null, `frame ${frame}`);
+        assert.equal(mode ? TF.current(mode).turn : undefined, one.layers[0]?.flash.turn);
         assert.equal(editor._previewFlashActive(), animation._flashDuration > 0);
     }
     // A sheet animation stopped on a later frame shows the flash that began earlier.
