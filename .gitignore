@@ -84,6 +84,9 @@ template/*/save/
 
 # Voiceover Studio speech model (115 MB): fetched by editor/build-scripts/fetch-speech-model.cjs, shipped in the builds
 /editor/libs/kokoro/model/
+/editor/libs/icons/solstice/
+# Voiceover Studio voice-changer samples and the line sent to the engine: remade when needed
+**/forge/voiceover_studio/revoice/
 # Forge music models and the per-platform audio engine: fetched by the build or downloaded by the tool
 /editor/libs/music/
 /editor/libs/audiocpp/*/

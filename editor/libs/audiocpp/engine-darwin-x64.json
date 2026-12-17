@@ -1,13 +1,25 @@
 {
  "engine": "audio.cpp",
- "version": "main",
+ "version": "main.3",
  "commit": "b3195ac",
- "build": "processor only, families ace_step, stable_audio, omnivoice, yue2, heartmula, magenta_realtime_2, magenta_realtime_3, ace_music, minimax_music3; stripped",
+ "build": "processor only, families ace_step, stable_audio, omnivoice, yue2, heartmula, magenta_realtime_2, magenta_realtime_3, ace_music, minimax_music3, miocodec; stripped",
+ "families": [
+  "ace_step",
+  "stable_audio",
+  "omnivoice",
+  "yue2",
+  "heartmula",
+  "magenta_realtime_2",
+  "magenta_realtime_3",
+  "ace_music",
+  "minimax_music3",
+  "miocodec"
+ ],
  "files": [
   {
    "path": "audiocpp_server",
-   "size": 19623872,
-   "sha256": "0ca5ce549531e7fdce2a3f9fd9e1c3d40f36f9d837fe77606739ed4812917d91",
+   "size": 19896928,
+   "sha256": "1c2fe7b355d905477a902b3b57dd6a9c3bf72a991f71169083444f270e27664d",
    "executable": true
   }
  ]

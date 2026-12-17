@@ -41,7 +41,7 @@ class PlayModelEffectEditor {
             const names = [];
             // Only the effects the game fires by name: one that plays by itself (always, moving, idle
             // and the like) is not also played by the command.
-            const own = ['always', 'moving', 'walking', 'dashing', 'jumping', 'swimming', 'treading', 'climbing', 'idle'];
+            const own = ['always', 'moving', 'walking', 'dashing', 'jumping', 'swimming', 'treading', 'climbing', 'crouching', 'crouchWalking', 'idle'];
             for (const effect of parsed.effects || []) {
                 if (effect && effect.name && own.indexOf(effect.trigger) < 0 && names.indexOf(String(effect.name)) < 0) names.push(String(effect.name));
             }

@@ -25,7 +25,9 @@
         effekseer: { tag: 'Effect', label: 'Effect', folder: ['forge', 'effekseer_generator', 'designs'], tool: 'effekseer-generator', menu: 'menu.effekseerGenerator', getter: 'effekseerGenerator' },
         sound: { tag: 'Sound', label: 'Sound', folder: ['forge', 'sound_effect_generator', 'designs'], tool: 'sound-effect-generator', menu: 'menu.soundEffectGenerator', getter: 'soundEffectGenerator' },
         voice: { tag: 'Voice', label: 'Voice', folder: ['forge', 'voiceover_studio', 'designs'], tool: 'voiceover-studio', menu: 'menu.voiceoverStudio', getter: 'voiceoverStudio' },
-        music: { tag: 'Music', label: 'Music', folder: ['forge', 'music_generator', 'designs'], tool: 'music-generator', menu: 'menu.musicGenerator', getter: 'musicGenerator' }
+        music: { tag: 'Music', label: 'Music', folder: ['forge', 'music_generator', 'designs'], tool: 'music-generator', menu: 'menu.musicGenerator', getter: 'musicGenerator' },
+        // An Icon Generator icon: its 32x32 PNG is in its recipe (`png`, base64), so it carries no file of its own.
+        icon: { tag: 'Icon', label: 'Icon', folder: ['forge', 'icon_generator', 'designs'], tool: 'icon-generator', menu: 'menu.iconGenerator', getter: 'iconGenerator' }
     };
     const IMPORT_GROUP = 'Workshop';
     const MAX_ITEM_JSON = 4 * 1024 * 1024;

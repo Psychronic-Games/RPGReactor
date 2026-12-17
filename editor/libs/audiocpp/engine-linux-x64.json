@@ -1,13 +1,27 @@
 {
  "engine": "audio.cpp",
- "version": "main.2",
+ "version": "main.4",
  "commit": "b3195ac",
- "build": "Vulkan, families ace_step, stable_audio, omnivoice, yue2, heartmula, magenta_realtime_2, magenta_realtime_3, ace_music, minimax_music3; stripped",
+ "build": "Vulkan, families ace_step, stable_audio, omnivoice, yue2, heartmula, magenta_realtime_2, magenta_realtime_3, ace_music, minimax_music3, miocodec, index_tts2, cohere_asr2; stripped; built on the desktop (needs glibc 2.43): replace with the workflow's Ubuntu 22.04 build before a release",
+ "families": [
+  "ace_step",
+  "stable_audio",
+  "omnivoice",
+  "yue2",
+  "heartmula",
+  "magenta_realtime_2",
+  "magenta_realtime_3",
+  "ace_music",
+  "minimax_music3",
+  "miocodec",
+  "index_tts2",
+  "cohere_asr2"
+ ],
  "files": [
   {
    "path": "audiocpp_server",
-   "size": 78247664,
-   "sha256": "0846ae1bf554c000491007505c56f0ffacfa358ee67580e71abfc6b59731f358",
+   "size": 82004952,
+   "sha256": "9794391f730ab87f3fd6d28f0e0bd99533142515eb0fc5568b6bcb40cad81473",
    "executable": true
   }
  ]

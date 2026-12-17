@@ -35,6 +35,7 @@ Guides for authoring with the engine, the current verified state, and maintainer
 - [3D Prop Builder](PROP-BUILDER.md): flags and hanging banners in the wind, props made from a picture, frames, swords, firearms and wearables, saved as models.
 - [Voiceover Studio](VOICEOVER-STUDIO.md): lines of dialogue from text to speech, a microphone or a sound file, turned into any voice and saved to the project.
 - [Music Generator](MUSIC-GENERATOR.md): game music from a description, made on your computer by an open music model.
+- [Icon Generator](ICON-GENERATOR.md): pixel-art icons from a few words, put into the project's IconSet or saved one by one.
 - [Human face handoff](HUMAN-FACE-HANDOFF.md): the unfinished default human faces, how they are built and what remains.
 - [Face and head redesign](FACE-REDESIGN.md): the plan to replace the human head and face with a new design of our own.
 - [Audio formats and loop points](AUDIO-LOOP-POINTS.md): which audio files the game finds, where each format keeps its loop, making a looping Opus track, and what changed for older games and tools.

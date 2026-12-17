@@ -2674,6 +2674,12 @@ Reactor3D.loadModel = function(name, ext, file, texture) {
             }
         }
     }
+    // Places known not to hold the file (read from the disk, or the build's file index) are not asked: a file renamed
+    // or replaced in its folder goes straight to the folder's own model below, where every format in every place was
+    // asked for first, an error in the console each (owner, 2026-12-16: the Reactor room's model renamed). Where it
+    // cannot be told (a web game without its index), every place is still asked.
+    const askable = jobs.filter(job => this.gameFileKnown(job.url) !== false);
+    if (askable.length < jobs.length) { jobs.length = 0; jobs.push(...askable); }
     entry.promise = new Promise(resolve => {
         if (typeof XMLHttpRequest === "undefined") {
             entry.failed = true;
@@ -6179,7 +6185,7 @@ Reactor3D.readModelAnimationRules = function(json, clips) {
             rate: Number(raw.rate) > 0 ? Number(raw.rate) : 1,
             type,
             axis: raw.axis === "x" || raw.axis === "z" ? raw.axis : "y",
-            trigger: ["idle", "moving", "walking", "dashing", "jumping", "swimming", "treading", "climbing", "riding", "action"].indexOf(raw.trigger) >= 0
+            trigger: ["idle", "moving", "walking", "dashing", "jumping", "swimming", "treading", "climbing", "riding", "crouching", "crouchWalking", "action"].indexOf(raw.trigger) >= 0
                 ? raw.trigger : "always",
             // (A spin by the tile with no speed of its own has none: the two add, and a wheel must not turn standing.)
             speed: Number(raw.speed) > 0 ? Number(raw.speed) : (Number(raw.perTile) > 0 ? 0 : 90),
@@ -6270,7 +6276,9 @@ Reactor3D.CLIP_STATE_NAMES = {
     swimming: ["swim", "swimming"],
     treading: ["tread", "treading", "tread water", "treading water"],
     climbing: ["climb", "climbing"],
-    riding: ["ride", "riding"]
+    riding: ["ride", "riding"],
+    crouching: ["crouch", "crouching", "crouch idle", "crouched"],
+    crouchWalking: ["crouch walk", "crouch walking", "crouched walk", "sneak", "sneaking", "crouch move"]
 };
 
 /**
@@ -10521,6 +10529,12 @@ Reactor3D.climbGrip = function(holder, height) {
 };
 
 /** Whether a character is climbing by the physics: on a ladder, or pulling itself up (or lowering itself down) beside a ledge. */
+/** Whether a character is crouched (ReactorPhysics.isCrouching): the player by its Crouch key, its followers with it. */
+Reactor3D.isCrouching = function(character) {
+    const physics = typeof ReactorPhysics !== "undefined" ? ReactorPhysics : null;
+    return !!(physics && physics.isCrouching && physics.isCrouching(character));
+};
+
 Reactor3D.isClimbing = function(character) {
     // (Over the edge of a ledge the body steps onto the top: a walk, not a climb.)
     return !!(character && (character._reactorOnLadder || (character._reactorMantle && !character._reactorMantle.over)));
@@ -10590,6 +10604,9 @@ Reactor3D.moveTriggerActive = function(trigger, state) {
     if (trigger === "treading") return !!state.swimming && !state.moving;
     if (trigger === "idle") return Reactor3D.isIdleState(state);
     if (trigger === "climbing") return !!state.climbing;
+    // Crouched on the ground (ReactorPhysics.isCrouching): still, or walking.
+    if (trigger === "crouching") return !!state.crouching && !state.moving && !state.airborne && !state.swimming && !state.climbing;
+    if (trigger === "crouchWalking") return !!state.crouching && !!state.moving && !state.airborne && !state.swimming && !state.climbing;
     if (trigger === "moving") return !!state.moving;
     // A gait is walked on the ground: in the air, in deep water or on a ladder the state's own motion plays.
     const grounded = !state.airborne && !state.swimming && !state.climbing;
@@ -11519,15 +11536,24 @@ Reactor3D.applyModelAnimation = function(binding, rules, state) {
                 once = !jump.repeat;
                 rate = jump.rate || 1;
             }
+            // Crouched, its clips outrank the gait and the idle: Walking crouched moving, Crouching still (and while
+            // moving too where the model has no crouched walk). A model with neither walks and stands as it does.
+            const crouch = !riding && !swim && !jump && state.crouching && !state.airborne
+                ? (moving ? pick("crouchWalking") || pick("crouching") : pick("crouching")) : null;
+            if (crouch) {
+                desired = crouch.clip;
+                key = crouch.clip;
+                rate = (crouch.rate || 1) * (crouch.trigger === "crouchWalking" && state.pace > 0 ? state.pace : 1);
+            }
             // A state with a motion of its own but no clip (a rig's default Jump, Swim or
             // Climb) plays it from the rest pose: a gait clip under it would fight it.
             const procedural = trigger => rules.some(r => r.trigger === trigger && r.type !== "clip");
             // (A rider with no riding clip plays its riding motion, the rig's own Ride, from the rest pose.)
-            const stateMotion = riding ? !ride && procedural("riding") : !jump && !swim && ((state.climbing && procedural("climbing"))
+            const stateMotion = riding ? !ride && procedural("riding") : !jump && !swim && !crouch && ((state.climbing && procedural("climbing"))
                 || (state.swimming && procedural(moving ? "swimming" : "treading")) || (state.airborne && procedural("jumping")));
-            const gait = ride || jump || swim || stateMotion || riding || !moving ? null
+            const gait = ride || jump || swim || crouch || stateMotion || riding || !moving ? null
                 : (dashing ? pick("dashing") : pick("walking")) || pick("moving");
-            const rule = ride || jump || swim || stateMotion ? null : (riding ? null : moving
+            const rule = ride || jump || swim || crouch || stateMotion ? null : (riding ? null : moving
                 ? gait
                 : pick("idle")) || pick("always");
             if (rule) {
@@ -13257,6 +13283,7 @@ Reactor3D.updateMapModelSprite = function(sprite) {
             airborne: Reactor3D.isAirborne(character),
             swimming: Reactor3D.isSwimming(character),
             climbing: Reactor3D.isClimbing(character),
+            crouching: Reactor3D.isCrouching(character),
             climbHeight: Reactor3D.isClimbing(character) ? character._reactorAlt : undefined,
             distance,
             scale: state.scale,
@@ -13272,7 +13299,8 @@ Reactor3D.updateMapModelSprite = function(sprite) {
         if (effect && effect.trigger === "action") this.fireNamedEffect(effect, character, state);
     }
     this.updateTriggeredEffects(state, character, {
-        moving: !!character.isMoving?.(), dashing: !!character.isDashing?.(), airborne: Reactor3D.isAirborne(character), swimming: Reactor3D.isSwimming(character)
+        moving: !!character.isMoving?.(), dashing: !!character.isDashing?.(), airborne: Reactor3D.isAirborne(character), swimming: Reactor3D.isSwimming(character),
+        crouching: Reactor3D.isCrouching(character)
     });
     this.updateAnchoredAnimations(state);
     if (this.updateModelFlash(state)) state.dirty = true;
@@ -15295,6 +15323,7 @@ Reactor3D.MapScene.prototype.syncCharacterModels = function(characters) {
                 airborne: Reactor3D.isAirborne(character),
                 swimming: Reactor3D.isSwimming(character),
                 climbing: Reactor3D.isClimbing(character),
+                crouching: Reactor3D.isCrouching(character),
                 climbHeight: Reactor3D.isClimbing(character) ? character._reactorAlt : undefined,
                 distance,
                 scale,
@@ -15335,7 +15364,8 @@ Reactor3D.MapScene.prototype.syncCharacterModels = function(characters) {
                     ? $gamePlayer.isDashing()
                     : !!(character.isDashing && character.isDashing()),
                 airborne: Reactor3D.isAirborne(character),
-                swimming: Reactor3D.isSwimming(character)
+                swimming: Reactor3D.isSwimming(character),
+                crouching: Reactor3D.isCrouching(character)
             });
             Reactor3D.updateAnchoredAnimations(holder);
             if (!(holder.binding && holder.rules && holder.rules.length)) {

@@ -303,7 +303,7 @@ class RRMotionEditor {
 
     static TRIGGERS() {
         return [['action', 'On demand'], ['always', 'Always'], ['idle', 'While idle'], ['moving', 'While moving'], ['walking', 'While walking'],
-            ['dashing', 'While dashing'], ['jumping', 'While jumping'], ['swimming', 'While swimming'], ['treading', 'While treading water'], ['climbing', 'While climbing'],
+            ['dashing', 'While dashing'], ['jumping', 'While jumping'], ['swimming', 'While swimming'], ['treading', 'While treading water'], ['crouching', 'While crouching'], ['crouchWalking', 'While walking crouched'], ['climbing', 'While climbing'],
             ['riding', 'While riding']];
     }
 

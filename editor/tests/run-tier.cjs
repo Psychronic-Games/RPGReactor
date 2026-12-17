@@ -122,6 +122,35 @@ function owed(whole, files = allTestFiles(), passes = loadPasses(), { nodes, sal
     return { facts, run };
 }
 
+/**
+ * The most files `changed` runs. More owed than this is earlier work's debt, not the change in hand (owner, again
+ * 2026-12-16: "they fail at 99% and then you do it all over again ... we're just testing and testing"): that day
+ * the pass record was empty and `changed` ran all 1,138 files for a three-pull-request merge.
+ */
+const CHANGED_CAP = 80;
+
+/** Paths from the repository root changed since the last commit: staged, unstaged and new files; null without git. */
+function uncommitted() {
+    const git = args => spawnSync('git', args, { cwd: path.dirname(editor), encoding: 'utf8' });
+    const runs = [git(['diff', 'HEAD', '--name-only']), git(['ls-files', '--others', '--exclude-standard'])];
+    if (runs.some(run => run.status !== 0)) return null;
+    return runs.flatMap(run => run.stdout.split('\n')).filter(Boolean);
+}
+
+/**
+ * Of the owed tests, the ones the uncommitted change reaches: a changed test file itself, or one whose record of
+ * what it read at its last pass names a changed file. A test with no such record (it never passed under the probe,
+ * or failed last time) is earlier work's, unless the test file itself changed.
+ */
+function forChange(run, changed, recorded = loadInputs()) {
+    const set = new Set(changed);
+    return run.filter(fact => {
+        if (set.has('editor/tests/' + fact.file)) return true;
+        const record = recorded[fact.file];
+        return !!(record && Array.isArray(record.reads) && record.reads.some(read => set.has(read)));
+    });
+}
+
 function main(argv) {
     const split = argv.indexOf('--'), own = split < 0 ? argv : argv.slice(0, split), passed = split < 0 ? [] : argv.slice(split + 1);
     const name = own.find(arg => !arg.startsWith('--'));
@@ -131,6 +160,21 @@ function main(argv) {
     }
     const option = key => own.find(arg => arg.startsWith('--' + key + '='))?.slice(key.length + 3);
     const dir = storeDir(), plan = name === 'changed' || name === 'whole' ? owed(name === 'whole') : null;
+    // Over the cap, `changed` runs only what the uncommitted change reaches and lists the rest; a release
+    // (RR_RELEASE=1) or --all-owed runs everything owed.
+    if (name === 'changed' && plan && plan.run.length > CHANGED_CAP && process.env.RR_RELEASE !== '1' && !own.includes('--all-owed')) {
+        const changed = uncommitted();
+        if (changed) {
+            const mine = forChange(plan.run, changed), kept = new Set(mine.map(fact => fact.file));
+            const earlier = plan.run.filter(fact => !kept.has(fact.file)).map(fact => 'tests/' + fact.file);
+            const listed = path.join(dir, 'owed-earlier.txt');
+            fs.writeFileSync(listed, earlier.join('\n') + '\n');
+            console.log(`${plan.run.length} test files owed, over ${CHANGED_CAP}: most are earlier work's, not this change's. ` +
+                `Running the ${mine.length} that read a file changed since the last commit. The other ${earlier.length} are listed in ${listed} ` +
+                '(run a few by name, or all at a release with RR_RELEASE=1).');
+            plan.run = mine;
+        }
+    }
     // --only=<pattern> narrows a run; --limit=<n> takes a slice, so a long list can be worked off in small bites.
     const only = option('only') && new RegExp(option('only')), limit = +option('limit') || Infinity;
     let files = (plan ? plan.run.map(fact => 'tests/' + fact.file) : tier(name)).filter(file => !only || only.test(file)).slice(0, limit);
@@ -207,4 +251,4 @@ function commandBatches(fixed, files, limit = COMMAND_LINE_LIMIT) {
 }
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
-module.exports = { allTestFiles, heavyList, tier, reaching, owed, unchangedSince, loadInputs, commandBatches };
+module.exports = { allTestFiles, heavyList, tier, reaching, owed, unchangedSince, loadInputs, commandBatches, forChange, uncommitted, CHANGED_CAP };

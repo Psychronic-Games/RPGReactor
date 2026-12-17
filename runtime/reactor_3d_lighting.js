@@ -9845,8 +9845,8 @@ Reactor3D.nativeLights = function(mapData) {
         if (!this.lightIsOn(light)) continue;
         let x = light.x;
         let y = light.y;
-        // Extra yaw from the carrier this light rides, if it rides one.
-        let facing = 0;
+        // Extra yaw from the carrier this light rides, if it rides one, and the height it is carried at.
+        let facing = 0, groundY;
         if (light.attach) {
             let carrier = null;
             if (light.attach.player) {
@@ -9863,6 +9863,10 @@ Reactor3D.nativeLights = function(mapData) {
             const world = !!this.shouldRender3D && this.shouldRender3D(map);
             x += carrier._realX + (world ? 0 : 0.5);
             y += carrier._realY + (world ? -0.5 : 0.5);
+            // Its height is counted from where the carrier is drawn: up a ladder, on a roof or in a jump, not
+            // the ground of the cell it is over (owner, 2026-12-16: the Reactor room's torch stayed at the foot
+            // of the ladder while the player climbed).
+            if (world && this.standingPlaceFor) groundY = this.standingPlaceFor(carrier, this._carrierStand || (this._carrierStand = {})).height;
             // A cone carried by a character points where that character is
             // looking. Attachment moved the light and stopped there, so a
             // torch on the player lit one fixed compass bearing however they
@@ -9910,7 +9914,7 @@ Reactor3D.nativeLights = function(mapData) {
             sunDir = this.sunDirection(yaw, pitch, day, fixed);
         }
         out.push({
-            id: light.id, type: light.type, x: x, y: y, height: height,
+            id: light.id, type: light.type, x: x, y: y, height: height, groundY: groundY,
             radius: radius, colour: lit, intensity: intensity,
             priorityRadius: animated.priorityRadius, priorityIntensity: priorityIntensity,
             angle: angle, width: width, yaw: -(yaw + facing), pitch: pitch, occlude: light.occlude,

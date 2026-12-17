@@ -246,6 +246,58 @@ class DatabaseSystem2Editor {
         return this.keyedSection('asset-sizes', tt('Asset Sizes'), html);
     }
 
+    /** The font files of the project's fonts folder (ttf, otf, woff, woff2), by name. */
+    projectFonts() {
+        const project = this.projectManager && this.projectManager.getCurrentProject ? this.projectManager.getCurrentProject() : null;
+        if (!project || !project.path) return [];
+        try {
+            const fs = require('fs'), path = require('path'), dir = path.join(project.path, 'fonts');
+            return fs.readdirSync(dir).filter(name => /\.(ttf|otf|woff2?)$/i.test(name) && fs.statSync(path.join(dir, name)).isFile())
+                .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+        } catch (_) { return []; }
+    }
+
+    /**
+     * A font field's choices: none (the game then draws with the Fallback Fonts), each file of the fonts folder, and
+     * the file set now when the folder no longer has it, kept and marked so nothing changes until another is chosen.
+     */
+    fontOptions(current) {
+        const tt = text => window.I18n ? window.I18n.tText(text) : text;
+        const files = this.projectFonts();
+        const options = [['', tt('None (the Fallback Fonts)')], ...files.map(name => [name, name])];
+        if (current && !files.includes(current)) options.push([current, tt('{file} (not in the fonts folder)').replace('{file}', current)]);
+        return options;
+    }
+
+    /**
+     * A font field's preview line, drawn in the chosen file. This page is drawn in the editor's window and then shown
+     * in the Database's own, and a font loaded through a window's font list stays in that window (measured 2026-12-16:
+     * the Database window had none). So the font is declared by a style element beside the line, which goes where the
+     * line goes, from the file's bytes (a blob address, made once per file).
+     */
+    showFontPreview(preview, file) {
+        if (!preview) return;
+        const style = preview.previousElementSibling && preview.previousElementSibling.tagName === 'STYLE' ? preview.previousElementSibling : null;
+        if (!file) { if (style) style.remove(); preview.style.fontFamily = ''; preview.style.opacity = '0.5'; return; }
+        const project = this.projectManager && this.projectManager.getCurrentProject ? this.projectManager.getCurrentProject() : null;
+        try {
+            DatabaseSystem2Editor._fontUrls = DatabaseSystem2Editor._fontUrls || new Map();
+            const fullPath = require('path').join(project.path, 'fonts', file);
+            let url = DatabaseSystem2Editor._fontUrls.get(fullPath);
+            if (!url) { url = URL.createObjectURL(new Blob([require('fs').readFileSync(fullPath)])); DatabaseSystem2Editor._fontUrls.set(fullPath, url); }
+            const family = 'rr-sys2-font-' + file.replace(/[^A-Za-z0-9]+/g, '-');
+            const css = `@font-face { font-family: "${family}"; src: url("${url}"); }`;
+            const el = style || preview.ownerDocument.createElement('style');
+            if (el.textContent !== css) el.textContent = css;
+            if (!style) preview.before(el);
+            preview.style.fontFamily = `"${family}", sans-serif`;
+            preview.style.opacity = '';
+        } catch (_) {
+            preview.style.fontFamily = '';
+            preview.style.opacity = '0.5';
+        }
+    }
+
     createAdvancedSettingsSection(system) {
         const tt = text => window.I18n ? window.I18n.tText(text) : text;
         const adv = system.advanced || {};
@@ -263,12 +315,21 @@ class DatabaseSystem2Editor {
             { label: 'Font Size', field: 'fontSize', value: adv.fontSize ?? 26, type: 'number' },
             { label: 'Window Opacity', field: 'windowOpacity', value: adv.windowOpacity ?? 192, type: 'number' },
             { label: 'Pictures Limit', field: 'picturesUpperLimit', value: adv.picturesUpperLimit ?? 100, type: 'number' },
-            { label: 'Main Font', field: 'mainFontFilename', value: adv.mainFontFilename || '', type: 'text' },
-            { label: 'Number Font', field: 'numberFontFilename', value: adv.numberFontFilename || '', type: 'text' },
+            // Chosen from the project's fonts folder (owner, 2026-12-16: typing the file name was a manual chore).
+            { label: 'Main Font', field: 'mainFontFilename', type: 'select', font: true, value: adv.mainFontFilename || '',
+                title: 'A font file in the project\'s fonts folder. Put .ttf, .otf, .woff or .woff2 files there to choose them.', options: this.fontOptions(adv.mainFontFilename || '') },
+            { label: 'Number Font', field: 'numberFontFilename', type: 'select', font: true, value: adv.numberFontFilename || '',
+                title: 'A font file in the project\'s fonts folder. Put .ttf, .otf, .woff or .woff2 files there to choose them.', options: this.fontOptions(adv.numberFontFilename || '') },
             { label: 'Fallback Fonts', field: 'fallbackFonts', value: adv.fallbackFonts || '', type: 'text' },
             // Frames shown whole, in step with the monitor (no tearing), for a frame of delay; off, each frame is shown the
             // moment it is drawn. On unless unticked. Carried into the manifest as reactorVsync (ProjectManager.projectVsync).
             { label: 'V-Sync', field: 'vsync', value: adv.vsync !== false, type: 'checkbox' },
+            // Pictures a second of the Database's animations in play (runtime Sprite_AnimationMV.frameRate). None set is
+            // RPG Maker's 15, so an imported game keeps its timing; new projects start at 30.
+            { label: 'Animation Frame Rate', field: 'animationFps', type: 'select', number: true,
+                value: String([15, 20, 30, 60].includes(Number(adv.animationFps)) ? Number(adv.animationFps) : 15),
+                title: 'How fast the Database\'s animations play in the game. RPG Maker plays them at 15 frames a second; 30 looks smoother. Faster also makes them end sooner, so events that wait for an animation wait less.',
+                options: [['15', '15 fps (RPG Maker)'], ['20', '20 fps'], ['30', '30 fps'], ['60', '60 fps']] },
             // How the game reaches the graphics card under Windows. Auto: each player's machine finds its own by
             // playing (the game's ReactorBackend); a named one is carried into the manifest (ProjectManager.GRAPHICS_BACKENDS).
             { label: 'Graphics Backend (Windows)', field: 'graphicsBackend', type: 'select',
@@ -288,13 +349,13 @@ class DatabaseSystem2Editor {
                 // from that: every field above changed width with each choice (Auto's name is the longest). Held in a box
                 // that gives the column no width of its own, the dropdown fills the column the fields make.
                 rows += `<tr>
-                <td style="color: var(--color-text); font-size: 12px; white-space: nowrap;">${tt(f.label)}</td>
-                <td><div style="contain: inline-size;"><select class="database-field-value sys2-advanced-field" aria-label="${rrEscapeHtml(tt(f.label))}" data-advanced-field="${f.field}" title="${rrEscapeHtml(tt(f.title || ''))}" style="${inputStyle}">${f.options.map(([value, label]) => `<option value="${rrEscapeHtml(value)}"${value === f.value ? ' selected' : ''}>${rrEscapeHtml(tt(label))}</option>`).join('')}</select></div></td>
+                <td style="color: var(--color-text); font-size: 12px; width: 42%;">${tt(f.label)}</td>
+                <td><div style="contain: inline-size;"><select class="database-field-value sys2-advanced-field" aria-label="${rrEscapeHtml(tt(f.label))}" data-advanced-field="${f.field}" title="${rrEscapeHtml(tt(f.title || ''))}" style="${inputStyle}">${f.options.map(([value, label]) => `<option value="${rrEscapeHtml(value)}"${value === f.value ? ' selected' : ''}>${rrEscapeHtml(f.font ? label : tt(label))}</option>`).join('')}</select>${f.font ? `<div class="sys2-font-preview" data-font-for="${f.field}" aria-hidden="true">Aa Bb Cc 0123456789</div>` : ''}</div></td>
             </tr>`;
                 continue;
             }
             rows += `<tr>
-                <td style="color: var(--color-text); font-size: 12px; white-space: nowrap;">${tt(f.label)}</td>
+                <td style="color: var(--color-text); font-size: 12px; width: 42%;">${tt(f.label)}</td>
                 <td><input type="${f.type}" class="${inputClass} sys2-advanced-field" aria-label="${rrEscapeHtml(tt(f.label))}" data-advanced-field="${f.field}" value="${rrEscapeHtml(f.value)}" style="${inputStyle}"${step}${bounds}${ro}${f.type === 'checkbox' && f.value ? ' checked' : ''}></td>
             </tr>`;
         }
@@ -536,12 +597,25 @@ class DatabaseSystem2Editor {
         // object — create it on first edit instead of silently dropping the
         // change, with the screen and UI size the card shows: the game reads
         // those from the block and has nothing to fall back on.
+        // The font fields: a preview of the chosen file, and the fonts folder read again each time one is opened, so a
+        // font added while the Database is open is there to choose.
+        container.querySelectorAll('.sys2-font-preview').forEach(preview => {
+            const select = preview.parentElement.querySelector('select');
+            if (!select) return;
+            this.showFontPreview(preview, select.value);
+            select.addEventListener('change', () => this.showFontPreview(preview, select.value));
+            select.addEventListener('mousedown', () => {
+                const value = select.value, options = this.fontOptions(value);
+                if (options.map(o => o[0]).join('\n') === [...select.options].map(o => o.value).join('\n')) return;
+                select.innerHTML = options.map(([v, label]) => `<option value="${rrEscapeHtml(v)}"${v === value ? ' selected' : ''}>${rrEscapeHtml(label)}</option>`).join('');
+            });
+        });
         container.querySelectorAll('.sys2-advanced-field').forEach(field => {
             field.addEventListener('change', (e) => {
                 const advField = e.target.dataset.advancedField;
                 if (advField) {
                     if (!system.advanced) system.advanced = { screenWidth: 816, screenHeight: 624, uiAreaWidth: 816, uiAreaHeight: 624 };
-                    const val = e.target.type === 'checkbox' ? e.target.checked : e.target.type === 'number' ? parseFloat(e.target.value) : e.target.value;
+                    const val = e.target.type === 'checkbox' ? e.target.checked : e.target.type === 'number' || advField === 'animationFps' ? parseFloat(e.target.value) : e.target.value;
                     if (advField.startsWith('camera2D')) {
                         if (!Number.isFinite(val)) {
                             e.target.value = system.advanced[advField] ?? (advField === 'camera2DZoom' ? 1 : 0);

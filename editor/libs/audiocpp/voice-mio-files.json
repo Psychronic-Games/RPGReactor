@@ -1,0 +1,13 @@
+{
+ "repo": "audio-cpp/audio.cpp-gguf",
+ "revision": "d10b30545a7488e023baf7e34833c26a431734d7",
+ "family": "miocodec",
+ "files": [
+  {
+   "path": "miocodec-25hz-44khz-v2-q8_0.gguf",
+   "source": "MioCodec-25Hz-44.1kHz-v2-GGUF/miocodec-25hz-44khz-v2-q8_0.gguf",
+   "size": 299068928,
+   "sha256": "f785604da457327caf26e4f0fc14bd4b8aac20116d6612e9076a386071f3a05b"
+  }
+ ]
+}

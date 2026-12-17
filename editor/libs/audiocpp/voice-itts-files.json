@@ -1,0 +1,13 @@
+{
+ "repo": "audio-cpp/audio.cpp-gguf",
+ "revision": "6cfb9fb92f11caa4c99665eff95f9ed44daad818",
+ "family": "index_tts2",
+ "files": [
+  {
+   "path": "index-tts2_5-q8_0.gguf",
+   "source": "IndexTTS2.5-GGUF/index-tts2_5-q8_0.gguf",
+   "size": 3502960096,
+   "sha256": "d1ab7b5c3f5ecf2bcd285753be76c7290b0a54939a76b7c39e8f886f80cf6b5c"
+  }
+ ]
+}

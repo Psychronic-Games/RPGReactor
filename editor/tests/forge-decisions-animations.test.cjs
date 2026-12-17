@@ -3,7 +3,7 @@
 // - Decision 2 caller: Group dropdown reset & refresh after deleting a design whose group folder vanished
 // - Decision 9a: EffekseerGenerator preview projection matches ReactorBattleData.effekseerProjection
 // - Decision 9b: Dynamic >192x192 5-column animation sheet cell sizing in DatabaseAnimationEditor & AnimationGenerator
-//                + non-square save note + 15 fps (in-game) / 30 fps preview & GIF export toggle
+//                + non-square save note + preview & GIF export at 30 fps
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -518,7 +518,7 @@ test('D9b (DatabaseAnimationEditor): sprite sheet palette, frame preview, and hi
 });
 
 // ============================================================================
-// Decision 9b: AnimationGenerator >192 square save, non-square note, 15/30 fps
+// Decision 9b: AnimationGenerator >192 square save, non-square note, 30 fps preview
 // ============================================================================
 
 test('D9b (AnimationGenerator): square >192 saves cleanly with zero warning; non-square into img/animations shows non-blocking note', async () => {
@@ -580,7 +580,7 @@ test('D9b (AnimationGenerator): square >192 saves cleanly with zero warning; non
     assert.ok(AnimationGenerator.nonSquareSheetWarning(256, 192, 'C:\\proj\\img\\animations\\sheet.png').includes('width / 5'));
 });
 
-test('D9b (AnimationGenerator): preview FPS defaults to 15 fps (in-game), toggles to 30 fps, persists in config, and drives playback + GIF delay', () => {
+test('D9b (AnimationGenerator): the preview and the GIF play at 30 fps, with no 15 / 30 choice (owner, 2026-12-16)', () => {
     const projectDir = makeTempDir('rr-ag-fps-');
     const gifFrames = [];
     class FakeGIF {
@@ -590,13 +590,12 @@ test('D9b (AnimationGenerator): preview FPS defaults to 15 fps (in-game), toggle
         abort() {}
     }
     const { AnimationGenerator, doc, rafQueue } = loadAnimationEnv({ GIF: FakeGIF });
+    const source = fs.readFileSync(path.join(__dirname, '../src/forge/AnimationGenerator/AnimationGenerator.js'), 'utf8');
+    assert.doesNotMatch(source, /rr-ag-fps-btn|previewFps/, 'no frame-rate buttons, no remembered choice');
 
     const gen = new AnimationGenerator();
     gen.projectController = { getCurrentProject: () => ({ path: projectDir }) };
     gen._ensureFolders();
-    assert.equal(gen.previewFps, 15, 'defaults to 15 fps (RPG Maker MV in-game speed)');
-
-    // Playback timing at 15 fps (66.67ms per frame) vs 30 fps (33.33ms per frame)
     gen.root = doc.createElement('div');
     gen.frameCount = 10;
     gen.previewFrame = 0;
@@ -606,39 +605,17 @@ test('D9b (AnimationGenerator): preview FPS defaults to 15 fps (in-game), toggle
 
     const stepRaf = (t) => rafQueue.at(-1)(t);
     stepRaf(0);
-    stepRaf(40); // < 66.67ms at 15 fps -> should NOT advance
-    assert.equal(gen.previewFrame, 0, 'at 15 fps, 40ms does not advance frame');
-    stepRaf(70); // >= 66.67ms -> advances to 1
-    assert.equal(gen.previewFrame, 1, 'at 15 fps, 70ms advances frame');
+    stepRaf(20); // < 33.33 ms
+    assert.equal(gen.previewFrame, 0, '20 ms does not advance a frame');
+    stepRaf(35);
+    assert.equal(gen.previewFrame, 1, '35 ms advances one');
 
-    // Switch to 30 fps
-    gen.previewFps = 30;
-    gen._lastTickTime = null;
-    stepRaf(100);
-    stepRaf(135); // >= 33.33ms at 30 fps -> advances to 2
-    assert.equal(gen.previewFrame, 2, 'at 30 fps, 35ms advances frame');
-
-    // Config persistence
-    gen._saveConfig();
-    const gen2 = new AnimationGenerator();
-    gen2.projectController = { getCurrentProject: () => ({ path: projectDir }) };
-    gen2._loadConfig();
-    assert.equal(gen2.previewFps, 30, 'previewFps persists across config save/load');
-
-    // GIF export uses selected previewFps (15 -> 67ms, 30 -> 33ms) instead of hardcoded 24fps (42ms)
     const nameInput = { value: 'Spin' };
     gen.root = { ownerDocument: doc, querySelector: (s) => (s === '.rr-ag-name' ? nameInput : null) };
     gen._mounted = true;
     gen._renderFrameInto = () => {};
     gen.frameCount = 2;
-
-    gen.previewFps = 15;
     gifFrames.length = 0;
     gen._saveAnimatedGif({ textContent: 'Save GIF', disabled: false });
-    assert.deepEqual(gifFrames, [67, 67], '15 fps GIF uses 67ms frame delay');
-
-    gen.previewFps = 30;
-    gifFrames.length = 0;
-    gen._saveAnimatedGif({ textContent: 'Save GIF', disabled: false });
-    assert.deepEqual(gifFrames, [33, 33], '30 fps GIF uses 33ms frame delay');
+    assert.deepEqual(gifFrames, [33, 33], 'the GIF at 30 fps');
 });

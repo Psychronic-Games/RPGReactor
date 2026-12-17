@@ -30,7 +30,8 @@ test('each generator is a Workshop kind with its own Type tag, Forge tool and de
         effekseer: ['Effect', 'effekseer-generator', 'effekseerGenerator', ['forge', 'effekseer_generator', 'designs']],
         sound: ['Sound', 'sound-effect-generator', 'soundEffectGenerator', ['forge', 'sound_effect_generator', 'designs']],
         voice: ['Voice', 'voiceover-studio', 'voiceoverStudio', ['forge', 'voiceover_studio', 'designs']],
-        music: ['Music', 'music-generator', 'musicGenerator', ['forge', 'music_generator', 'designs']]
+        music: ['Music', 'music-generator', 'musicGenerator', ['forge', 'music_generator', 'designs']],
+        icon: ['Icon', 'icon-generator', 'iconGenerator', ['forge', 'icon_generator', 'designs']]
     };
     for (const [kind, [tag, tool, getter, folder]] of Object.entries(expect)) {
         const k = Items.KINDS[kind];
@@ -41,7 +42,7 @@ test('each generator is a Workshop kind with its own Type tag, Forge tool and de
         assert.deepEqual(k.folder, folder);
     }
     // The tags are the ones set up in Steamworks › Workshop › Tags (Type).
-    assert.deepEqual(Object.values(Items.KINDS).map(k => k.tag).sort(), ['Animation', 'Character', 'Effect', 'Music', 'Prop', 'Sound', 'Voice']);
+    assert.deepEqual(Object.values(Items.KINDS).map(k => k.tag).sort(), ['Animation', 'Character', 'Effect', 'Icon', 'Music', 'Prop', 'Sound', 'Voice']);
 });
 
 test('designs of every generator are listed for sharing', t => {

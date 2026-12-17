@@ -976,3 +976,26 @@ test('the sync march is gated on the interior rule and the per-light flag', () =
     assert.match(source,
         /Reactor3D\.lightEyeInterior\(eye\)\n\s+&& Reactor3D\.lightSegmentBlocked/);
 });
+
+test('a light carried by the player rides the player\'s height: up a ladder it climbs too', () => {
+    // Owner, 2026-12-16: the Reactor room's torch stayed at the ladder's foot while the player climbed.
+    const map = { reactor3d: { lights: [{ id: 'torch', type: 'spot', x: 0, y: 0, height: 3, radius: 5, attach: { player: true } }] } };
+    const saved = { world: Reactor3D.shouldRender3D, ground: Reactor3D.characterGround };
+    Reactor3D.shouldRender3D = () => true;
+    Reactor3D.characterGround = () => 0;
+    try {
+        const at = player => withGlobals({
+            $dataMap: map, $gamePlayer: player,
+            $gameMap: Object.assign({ event: () => null, _reactorLightStates: {} }, gameMap),
+            Graphics: { frameCount: 0 }
+        }, () => Reactor3D.nativeLights(map))[0];
+        const standing = at({ _realX: 2, _realY: 8 });
+        assert.equal(standing.groundY, 0, 'on the floor');
+        const climbing = at({ _realX: 2, _realY: 8, _reactorAir: 4, _reactorOnLadder: true });
+        assert.equal(climbing.groundY, 4, 'four tiles up the ladder');
+        assert.equal(climbing.height, 3, 'its own height stays above the carrier');
+    } finally {
+        Reactor3D.shouldRender3D = saved.world;
+        Reactor3D.characterGround = saved.ground;
+    }
+});

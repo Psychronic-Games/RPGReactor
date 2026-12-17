@@ -74,18 +74,30 @@ test('a pack missing from the package is downloaded once, from the first mirror 
     }
 });
 
-test('the editor build ships the packs it is asked to and leaves the others out (same file name: the tool downloads them)', () => {
+test('no model comes with the editor: every pack is downloaded by its tool, and the build has no choice of them', () => {
+    // Owner, 2026-12-16: the speech model was the one pack a build could include; now none is ("rather than bloating
+    // the filesize"): the Voiceover Studio and the Music Generator download what is chosen.
+    const Models = require('../src/forge/ForgeModels.js');
+    assert.deepEqual(Models.PACKS.filter(p => p.ship !== false).map(p => p.id), [], 'none ships');
     const worker = read('build-scripts/dist-editor-worker.js');
-    assert.match(worker, /includeModels = null,/);
-    assert.match(worker, /await fetchForgeModels\(shippedModels\.map\(p => p\.id\)/);
-    assert.match(worker, /for \(const pack of leftOutModels\) fs\.rmSync\(ForgeModels\.shippedDir\(pack, stageRoot\)/);
+    assert.match(worker, /for \(const pack of ForgeModels\.PACKS\.filter\(p => p\.ship === false\)\) fs\.rmSync\(ForgeModels\.shippedDir\(pack, stageRoot\)/, 'a copy in the checkout is left out of the package');
     assert.ok(!/modelSuffix|-no-\$\{p\.id\}/.test(worker), 'no -no-speech in the name');
     const dialog = read('src/DistEditorManager.js');
-    assert.match(dialog, /data-model-pack="\$\{pack\.id\}"/);
-    assert.match(dialog, /includeModels,/);
-    assert.match(dialog, /box\.checked = kept === null \? !web : kept === '1';/, 'in for desktop, out for Web, until changed');
+    assert.doesNotMatch(dialog, /data-model-pack|includeModels|rr\.dist\.modelPack/, 'Build › Editor has no Include: Speech model');
     assert.match(read('index.html'), /<script src="src\/forge\/ForgeModels\.js"><\/script>/);
     assert.match(read('../.gitignore'), /^\/editor\/libs\/kokoro\/model\/$/m);
+});
+
+test('the Voiceover Studio picks its voice model as the Music Generator does: OmniVoice recommended, each downloaded or deleted there', () => {
+    const studio = read('src/forge/VoiceoverStudio/VoiceoverStudio.js');
+    assert.match(studio, /const VO_RECOMMENDED = 'omni';/);
+    assert.match(studio, /\{ id: 'omni', title: 'OmniVoice', pack: 'voice-omni'/);
+    assert.match(studio, /\{ id: 'kokoro', title: 'Kokoro', pack: 'speech'/);
+    assert.match(studio, /<div class="rr-mg-picker rr-vo-engine-picker">\$\{this\._renderEnginePicker\(\)\}<\/div>/);
+    assert.match(studio, /data-vo-get="\$\{e\.id\}"[\s\S]{0,200}\$\{t\('Download'\)\}/);
+    assert.match(studio, /data-vo-delete="\$\{e\.id\}"/);
+    assert.match(studio, /const get = e\.target\.closest\('\[data-vo-get\]'\); if \(get\) \{ e\.stopPropagation\(\); this\._openEnginePicker\(false\); this\._setEngine\(get\.dataset\.voGet\); this\._getModel\(\); return; \}/);
+    assert.doesNotMatch(studio, /Kokoro: quick, built in|Kokoro is quicker and comes with the editor/, 'Kokoro is no longer said to come with the editor');
 });
 
 test('the Voiceover Studio offers the download, and its worker reads the downloaded files before the mirrors', () => {

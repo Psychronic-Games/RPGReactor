@@ -1104,8 +1104,12 @@
     // under the vehicle's name, or (Attack) whose attack it is to be. Each row
     // is used by the one it belongs to: the vehicle's cost in the vehicle's MP.
 
-    const HEADER_NAME = { rrRideHeader: "name", description: "" }, HEADER_STATS = { rrRideHeader: "stats", description: "" };
-    const WHOM_RIDER = { rrWhom: "rider", description: "" }, WHOM_VEHICLE = { rrWhom: "vehicle", description: "" };
+    // Rows that are no skill, shaped as one that does nothing and costs nothing: a plugin that draws every row of a
+    // skill list as a skill (PSYCHRONIC_MegaSkillsMZ reads `damage.type`) draws them instead of stopping the game.
+    const rowLike = extra => Object.assign({ id: 0, name: "", iconIndex: 0, description: "", stypeId: 0, scope: 0, occasion: 1, mpCost: 0, tpCost: 0,
+        damage: { type: 0, elementId: 0, formula: "0", variance: 0, critical: false }, effects: [], note: "", meta: {} }, extra);
+    const HEADER_NAME = rowLike({ rrRideHeader: "name" }), HEADER_STATS = rowLike({ rrRideHeader: "stats" });
+    const WHOM_RIDER = rowLike({ rrWhom: "rider" }), WHOM_VEHICLE = rowLike({ rrWhom: "vehicle" });
 
     /**
      * Whether a vehicle has an attack of its own to offer: a weapon, or an attack skill other than the stock one
@@ -1127,6 +1131,7 @@
      */
     M.list = function(win, actor, vehicle, mode, rider) {
         if (!win) return;
+        if (vehicle) M.wrapDrawItem();
         win._rrRide = vehicle ? { actor, vehicle, mode: mode === "attack" || mode === "whom" || mode === "vehicle" ? mode : "skills", rider: rider || null } : null;
         win._rrVias = null;
     };
@@ -1190,10 +1195,21 @@
             return ridden(this) ? M.rowEnabled(this, this.index()) : enabled.call(this);
         };
 
-        const drawItem = proto.drawItem;
+        M.wrapDrawItem();
+    };
+    /**
+     * The skill list's drawItem goes through M.drawRow, over whatever drawItem is there now: a plugin loaded after the
+     * runtime that replaces it (PSYCHRONIC_MegaSkillsMZ) drew the rider's rows as skills, and stopped the game on
+     * "which of the two" (owner, 2026-12-16). Asked again each time a list is made for one who rides (M.list).
+     */
+    M.wrapDrawItem = function() {
+        if (typeof Window_SkillList === "undefined") return;
+        const proto = Window_SkillList.prototype, drawItem = proto.drawItem;
+        if (typeof drawItem !== "function" || drawItem.__rrMount) return;
         proto.drawItem = function(index) {
             if (!M.drawRow(this, index, drawItem)) drawItem.call(this, index);
         };
+        proto.drawItem.__rrMount = true;
     };
 
     /**
@@ -1461,6 +1477,19 @@
 
     //-------------------------------------------------------------------------
     // The battle screen (Classic).
+
+    /** Who rides a crew's vehicle (`battler` its battler) in a battle on the battle screen: its driver, else the first seated. */
+    M.riderOfVehicle = function(battler) {
+        const crews = M.crews();
+        if (!crews || !battler || !battler._rrVehicleIdentity || typeof $gameActors === "undefined") return null;
+        for (const crew of crews) {
+            const event = M.crewEvent(crew), own = event ? V.battler(event) : null;
+            if (!own || own._rrVehicleIdentity !== battler._rrVehicleIdentity) continue;
+            const seated = crew.seats.find(Boolean);
+            return seated ? $gameActors.actor(seated) : null;
+        }
+        return null;
+    };
 
     /** The vehicle an actor rides while the party is aboard on the map: the leader's, or a follower's own. Null on foot. */
     M.rideOf = function(actor) {
@@ -1830,16 +1859,38 @@
             paying = acting;
             try { return startAction.apply(this, arguments); } finally { paying = null; }
         };
-        // Its attack, or a physical skill of its own, fires its guns at each target as the blow lands on it.
-        const invokeAction = BattleManager.invokeAction;
-        BattleManager.invokeAction = function(subject, target) {
-            const action = acting && subject === acting.actor ? this._action : null, item = action ? action.item() : null;
-            const room = this._spriteset && this._spriteset._reactorRoom;
-            if (item && room && (action.isAttack() || item.hitType === 1)) {
-                try { M.fireGuns(room, subject, [target]); } catch (error) { console.warn("Vehicle guns:", error); }
-            }
-            return typeof invokeAction === "function" ? invokeAction.apply(this, arguments) : undefined;
-        };
+        // Its attack, or a physical skill of its own, fires its guns as the action shows its animation: the rounds
+        // cross to each target, the action waits for them (Spriteset_Battle.isBusy), and the animation plays on each
+        // target as its round lands. (Fired from invokeAction they flew after the hit had played.)
+        if (typeof Window_BattleLog !== "undefined") {
+            const showAnimation = Window_BattleLog.prototype.showAnimation;
+            Window_BattleLog.prototype.showAnimation = function(subject, targets, animationId) {
+                const action = acting && subject === acting.actor ? BattleManager._action : null, item = action ? action.item() : null;
+                const room = BattleManager._spriteset && BattleManager._spriteset._reactorRoom;
+                if (item && room && !acting.fired && (action.isAttack() || item.hitType === 1)) {
+                    const id = animationId < 0 ? acting.via.attackAnimationId1() : animationId;
+                    let fired = 0;
+                    try { fired = M.fireGuns(room, subject, targets, id); } catch (error) { console.warn("Vehicle guns:", error); }
+                    if (fired) { acting.fired = true; return; }
+                }
+                return showAnimation.apply(this, arguments);
+            };
+        }
+        if (typeof Spriteset_Battle !== "undefined") {
+            const isBusy = Spriteset_Battle.prototype.isBusy;
+            Spriteset_Battle.prototype.isBusy = function() {
+                return isBusy.apply(this, arguments) || M.gunsBusy(this._reactorRoom);
+            };
+            // A crew's vehicle has no sprite of its own: it is found as the one who rides it (whose model sits on it), so
+            // the camera and an animation go to it. A heal on the motorcycle framed the one who cast it (owner, 2026-12-16).
+            const findTargetSprite = Spriteset_Battle.prototype.findTargetSprite;
+            Spriteset_Battle.prototype.findTargetSprite = function(target) {
+                const sprite = findTargetSprite.apply(this, arguments);
+                if (sprite || !target || !target._rrVehicleIdentity) return sprite;
+                const rider = M.riderOfVehicle(target);
+                return rider ? findTargetSprite.call(this, rider) : sprite;
+            };
+        }
         const endAction = BattleManager.endAction;
         BattleManager.endAction = function() {
             const result = endAction.apply(this, arguments);
@@ -1853,6 +1904,20 @@
                 if (!canUse.call(this, item)) return false;
                 if (this._rrVehicleIdentity || !M.crews() || !M.seatOf(this) || M.ridesUp(this)) return true;
                 return !M.closeUp(this, item);
+            };
+        }
+        if (typeof Game_Actor !== "undefined") {
+            // The vehicle makes the action: its guns fire (invokeAction above). The one who rides it does not swing,
+            // shoot or wave its own weapon, nor go through a skill's or an item's motion.
+            const performAction = Game_Actor.prototype.performAction;
+            Game_Actor.prototype.performAction = function(action) {
+                if (acting && this === acting.actor) return;
+                return performAction.apply(this, arguments);
+            };
+            const performAttack = Game_Actor.prototype.performAttack;
+            Game_Actor.prototype.performAttack = function() {
+                if (acting && this === acting.actor) return;
+                return performAttack.apply(this, arguments);
             };
         }
         if (typeof Game_Battler !== "undefined") {
@@ -1918,9 +1983,15 @@
     /** Bolts each muzzle fires at each target, frames between two of one muzzle, frames one flies, its length in tiles. */
     M.GUN_BOLTS = 3;
     M.GUN_EVERY = 5;
-    M.GUN_FLIGHT = 6;
-    M.GUN_LENGTH = 1.6;
+    /** Frames a round takes to its target: long enough to be seen crossing the room (it was 6, a blink). */
+    M.GUN_FLIGHT = 16;
+    /** A railgun round: a white-hot slug in a cyan glow, a trail behind it; a flash at the muzzle and at the hit. */
+    M.GUN_LENGTH = 0.7;
+    M.GUN_TRAIL = 2.4;
     M.GUN_COLOR = 0x9fe8ff;
+    M.GUN_CORE = 0xffffff;
+    M.GUN_FLASH = 5;
+    M.GUN_IMPACT = 16;
     let boltLook = null;
 
     /** A vehicle's muzzles in world space now: its hardpoints (model.json › vehicle.hardpoints), else two at its nose. */
@@ -1944,8 +2015,13 @@
         return out;
     };
 
-    /** The vehicle `actor` drives fires at `targets` (battlers), from each muzzle in turn. */
-    M.fireGuns = function(room, actor, targets) {
+    /**
+     * The vehicle `actor` drives fires at `targets` (battlers), from each muzzle in turn: railgun rounds that cross the
+     * room to each target, a flash at the muzzle as each leaves and at the target as each lands. `animationId` (the
+     * vehicle's weapon's, or the skill's) plays on each target as its first round lands, not before (owner,
+     * 2026-12-16: the hit played, then the rounds flew). Returns how many rounds were fired.
+     */
+    M.fireGuns = function(room, actor, targets, animationId) {
         const T = root.THREE, rides = room ? rooms.get(room) : null, ss = typeof BattleManager !== "undefined" ? BattleManager._spriteset : null;
         if (!T || !rides || !ss || !actor || !Array.isArray(targets)) return 0;
         let ride = null;
@@ -1953,39 +2029,87 @@
         if (!ride || !ride.vehicle.object) return 0;
         const muzzles = M.muzzlesOf(ride.vehicle.object, Number.isFinite(ride.facing) ? ride.facing : -90);
         if (!muzzles.length) return 0;
-        if (!boltLook) boltLook = {
-            geometry: new T.BoxGeometry(0.14, 0.14, M.GUN_LENGTH),
-            material: new T.MeshBasicMaterial({ color: M.GUN_COLOR, transparent: true, opacity: 0.95, blending: T.AdditiveBlending, depthWrite: false })
-        };
+        const look = roundLook(T);
         let fired = 0, delay = 0;
         for (const target of [...new Set(targets)]) {
             const sprite = ss.findTargetSprite(target), p = sprite && sprite._reactorRoomPosition;
             if (!p) continue;
             const to = new T.Vector3(p.x + 0.5, (p.z || 0) + 0.6 * room.modelHeight(sprite._reactorRoomKey), p.y + 0.5);
+            let first = true;
             for (let n = 0; n < M.GUN_BOLTS; n++) for (const from of muzzles) {
-                const mesh = new T.Mesh(boltLook.geometry, boltLook.material);
-                mesh.visible = false;
-                mesh.frustumCulled = false;
-                mesh.renderOrder = 4000;
-                room.scene.add(mesh);
-                rides.bolts.push({ mesh, from: from.clone(), to: to.clone(), wait: delay, t: 0 });
+                const round = new T.Group();
+                const core = new T.Mesh(look.core, look.coreMaterial), glow = new T.Mesh(look.glow, look.glowMaterial), trail = new T.Mesh(look.trail, look.trailMaterial);
+                trail.position.z = -(M.GUN_TRAIL + M.GUN_LENGTH) / 2;
+                for (const mesh of [core, glow, trail]) { mesh.frustumCulled = false; mesh.renderOrder = 4000; round.add(mesh); }
+                round.visible = false;
+                room.scene.add(round);
+                rides.bolts.push({ mesh: round, from: from.clone(), to: to.clone(), wait: delay, t: 0, target: first && animationId > 0 ? target : null, animationId });
+                first = false;
                 delay += Math.max(1, Math.round(M.GUN_EVERY / muzzles.length));
                 fired++;
             }
         }
         return fired;
     };
+    /** Whether rounds are still on their way in this room: the action waits for them to land. */
+    M.gunsBusy = room => { const rides = room ? rooms.get(room) : null; return !!(rides && rides.bolts.length); };
 
-    /** A drawn frame of the bolts in flight. */
+    /** The shared shapes of a round and its flashes, made once. */
+    const roundLook = function(T) {
+        if (boltLook) return boltLook;
+        const add = (color, opacity) => new T.MeshBasicMaterial({ color, transparent: true, opacity, blending: T.AdditiveBlending, depthWrite: false });
+        boltLook = {
+            core: new T.BoxGeometry(0.07, 0.07, M.GUN_LENGTH), coreMaterial: add(M.GUN_CORE, 1),
+            glow: new T.BoxGeometry(0.24, 0.24, M.GUN_LENGTH * 1.25), glowMaterial: add(M.GUN_COLOR, 0.55),
+            trail: new T.BoxGeometry(0.05, 0.05, M.GUN_TRAIL), trailMaterial: add(M.GUN_COLOR, 0.3),
+            flash: new T.SphereGeometry(0.5, 16, 12), ring: new T.RingGeometry(0.42, 0.5, 32)
+        };
+        return boltLook;
+    };
+    /** A flash where a round leaves or lands: it swells from `from` to `to` times its size and fades over `life` frames. */
+    const flash = function(room, rides, at, size, life, color, ring) {
+        const T = root.THREE, look = roundLook(T);
+        const material = new T.MeshBasicMaterial({ color, transparent: true, opacity: 1, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide });
+        const mesh = new T.Mesh(ring ? look.ring : look.flash, material);
+        mesh.position.copy(at);
+        mesh.frustumCulled = false;
+        mesh.renderOrder = 4001;
+        room.scene.add(mesh);
+        (rides.flashes || (rides.flashes = [])).push({ mesh, age: 0, life, size, ring: !!ring });
+    };
+
+    /** A drawn frame of the rounds in flight, and of their flashes. */
     const stepBolts = function(room, rides) {
+        const T = root.THREE;
         for (let i = rides.bolts.length - 1; i >= 0; i--) {
             const bolt = rides.bolts[i];
             if (bolt.wait > 0) { bolt.wait--; continue; }
+            if (bolt.t === 0) flash(room, rides, bolt.from, [0.25, 0.7], M.GUN_FLASH, M.GUN_CORE);
             bolt.t += 1 / M.GUN_FLIGHT;
-            if (bolt.t >= 1) { bolt.mesh.parent && bolt.mesh.parent.remove(bolt.mesh); rides.bolts.splice(i, 1); continue; }
+            if (bolt.t >= 1) {
+                bolt.mesh.parent && bolt.mesh.parent.remove(bolt.mesh);
+                rides.bolts.splice(i, 1);
+                // The hit: a white flash, a cyan shock ring, and the weapon's own animation on its first round.
+                flash(room, rides, bolt.to, [0.3, 1.4], M.GUN_IMPACT, M.GUN_CORE);
+                flash(room, rides, bolt.to, [0.4, 2.6], M.GUN_IMPACT + 4, M.GUN_COLOR, true);
+                if (bolt.target && typeof $gameTemp !== "undefined" && $gameTemp && $gameTemp.requestAnimation) $gameTemp.requestAnimation([bolt.target], bolt.animationId);
+                continue;
+            }
             bolt.mesh.visible = true;
             bolt.mesh.position.lerpVectors(bolt.from, bolt.to, bolt.t);
             bolt.mesh.lookAt(bolt.to);
+            // The trail grows out of the muzzle and is never longer than the way come.
+            const trail = bolt.mesh.children[2], came = bolt.from.distanceTo(bolt.to) * bolt.t;
+            if (trail) { const k = Math.max(0.05, Math.min(1, came / M.GUN_TRAIL)); trail.scale.z = k; trail.position.z = -(M.GUN_TRAIL * k + M.GUN_LENGTH) / 2; }
+        }
+        const flashes = rides.flashes || [], camera = room.camera;
+        for (let i = flashes.length - 1; i >= 0; i--) {
+            const f = flashes[i], k = ++f.age / f.life;
+            if (k >= 1) { f.mesh.parent && f.mesh.parent.remove(f.mesh); f.mesh.material.dispose(); flashes.splice(i, 1); continue; }
+            const size = f.size[0] + (f.size[1] - f.size[0]) * (1 - (1 - k) * (1 - k));
+            f.mesh.scale.setScalar(size);
+            f.mesh.material.opacity = (1 - k) * (f.ring ? 0.8 : 1);
+            if (f.ring && camera && T) f.mesh.quaternion.copy(camera.quaternion);
         }
     };
 

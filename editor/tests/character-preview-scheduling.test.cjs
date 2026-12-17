@@ -504,3 +504,13 @@ test('what is worn is pictured on a mannequin, so no edit to the character draws
     b.recipe = Model.normalize({ gender: 0.9 });
     assert.notEqual(b._thumbSig('garment'), b._thumbSig('garment') && before[0] && sig, 'the other sex has its own mannequin');
 });
+
+test('a paused preview still draws what changed once: the character built as the Forge opens is shown (owner, 2026-12-16)', () => {
+    const source = require('node:fs').readFileSync(require('node:path').join(__dirname, '../src/forge/Character3D/Character3DBuilder.js'), 'utf8');
+    const draw = source.slice(source.indexOf('    _draw() {'), source.indexOf('    _render() {'));
+    assert.doesNotMatch(draw, /_previewPaused/, 'a still picture is drawn while paused');
+    assert.match(draw, /if \(this\._sheetExporting\?\.drawing \|\| view\.frame \|\| view\.loop\) return;/);
+    const sync = source.slice(source.indexOf('    _syncPreviewActivity() {'), source.indexOf('    /** Only tiles intersecting'));
+    assert.match(sync, /cancelAnimationFrame\(view\.loop\);\s*view\.loop = 0;\s*if \(view\.needsDraw\) this\._draw\(\);/, 'pausing stops the Idle, not the picture owed');
+    assert.doesNotMatch(sync, /cancelAnimationFrame\(view\.frame\)/);
+});

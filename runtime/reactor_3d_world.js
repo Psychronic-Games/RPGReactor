@@ -2920,8 +2920,58 @@ Reactor3D.hasRocks = function(mapData) {
     return this.piecesOf(mapData).some(piece => piece.kind === "rock");
 };
 
+/**
+ * A tileset tile worn as a material: `tile:<sheet>:<x>,<y>,<w>,<h>`, the sheet under img/tilesets and the tile's
+ * square on it in pixels (an autotile's seamless middle where the picker chose one). The tile is cut out of its
+ * sheet into a picture of its own, which repeats across a piece like any material; it has no normal map, roughness
+ * or settings file. Picked from the Build bar's Tileset tab (editor/src/utils/MaterialPopup.js).
+ */
+Reactor3D.TILE_MATERIAL = /^tile:([^:/\\]+):(\d+),(\d+),(\d+),(\d+)$/;
+Reactor3D.tileMaterial = function(name) {
+    const found = this.TILE_MATERIAL.exec(String(name || ""));
+    if (!found) return null;
+    const [x, y, w, h] = found.slice(2).map(Number);
+    return w > 0 && h > 0 ? { sheet: found[1], x, y, w, h } : null;
+};
+Reactor3D.tileMaterialName = function(sheet, x, y, w, h) {
+    return "tile:" + sheet + ":" + [x, y, w, h].map(v => Math.max(0, Math.round(v))).join(",");
+};
+/** The tile's square of `source` (an image or a canvas) as a canvas of its own. */
+Reactor3D.cropTileMaterial = function(source, tile) {
+    const canvas = document.createElement("canvas");
+    canvas.width = tile.w; canvas.height = tile.h;
+    const context = canvas.getContext("2d");
+    context.imageSmoothingEnabled = false;
+    context.drawImage(source, tile.x, tile.y, tile.w, tile.h, 0, 0, tile.w, tile.h);
+    return canvas;
+};
+/**
+ * A picture of the tile, shaped as a game Bitmap is to the texture that wears it: ready once `sheet` (a Bitmap, or
+ * `{ image }` already loaded) has loaded and the tile is cut out; `isError` when the sheet could not load.
+ */
+Reactor3D.tileMaterialBitmap = function(sheet, tile) {
+    const out = { canvas: null, width: tile.w, height: tile.h };
+    const waiting = [];
+    const cut = () => {
+        if (out.canvas) return;
+        const source = sheet && (sheet.image || sheet._image || sheet.canvas);
+        if (!source) return;
+        out.canvas = this.cropTileMaterial(source, tile);
+        for (const listener of waiting.splice(0)) listener(out);
+    };
+    out.isReady = () => !!out.canvas;
+    out.isError = () => !!(sheet && sheet.isError && sheet.isError());
+    out.addLoadListener = listener => { if (out.canvas) listener(out); else waiting.push(listener); };
+    if (!sheet) return out;
+    if (sheet.isReady && !sheet.isReady()) { if (sheet.addLoadListener) sheet.addLoadListener(cut); } else cut();
+    return out;
+};
+
 Reactor3D.defaultMaterialLoader = function(name) {
     if (!name || typeof ImageManager === "undefined" || !ImageManager || typeof ImageManager.loadBitmap !== "function") return null;
+    // A tileset tile: cut from its sheet (img/tilesets), not looked for under img/materials.
+    const tile = this.tileMaterial(name);
+    if (tile) return typeof ImageManager.loadTileset === "function" ? this.tileMaterialBitmap(ImageManager.loadTileset(tile.sheet), tile) : null;
     // A `…Glow` material needs no image: one that is not there shines its own colour instead of stopping the game.
     if (this.materialLook(name).glow && typeof this.materialFileExists === "function" && !this.materialFileExists(name)) return null;
     return ImageManager.loadBitmap("img/materials/", name);
@@ -2953,7 +3003,8 @@ Reactor3D.MapScene.prototype.materialTexture = function(name, load) {
     const texture = new THREE.Texture();
     texture.wrapS = THREE.RepeatWrapping;
     texture.wrapT = THREE.RepeatWrapping;
-    texture.magFilter = THREE.LinearFilter;
+    // A tileset tile is pixel art: its texels stay square up close.
+    texture.magFilter = Reactor3D.tileMaterial(name) ? THREE.NearestFilter : THREE.LinearFilter;
     texture.minFilter = THREE.LinearMipmapLinearFilter;
     if (THREE.SRGBColorSpace) texture.colorSpace = THREE.SRGBColorSpace;
     const fill = () => {
@@ -3027,7 +3078,7 @@ Reactor3D.normalizeMaterialSettings = function(raw) {
 
 /** Whether img/materials holds `<name>.json`, by disk or a web build's file index. */
 Reactor3D.materialSettingsExist = function(name) {
-    if (!name || typeof Utils === "undefined") return false;
+    if (!name || typeof Utils === "undefined" || this.tileMaterial(name)) return false;
     const file = "img/materials/" + name + ".json";
     try {
         if (Utils.isNwjs && Utils.isNwjs() && typeof require === "function") {
@@ -3142,7 +3193,7 @@ Reactor3D._packMaterialDetail = function(normal, rough, maxSize) {
  * loader answers null for one it has not got.
  */
 Reactor3D.MapScene.prototype.materialDetail = function(name, load) {
-    if (!Reactor3D.MATERIAL_DETAIL || !name || name === Reactor3D.ROCK_GROUND || Reactor3D.isMaterialCompanion(name) || typeof THREE === "undefined") return null;
+    if (!Reactor3D.MATERIAL_DETAIL || !name || name === Reactor3D.ROCK_GROUND || Reactor3D.isMaterialCompanion(name) || Reactor3D.tileMaterial(name) || typeof THREE === "undefined") return null;
     if (!this._materialDetails) this._materialDetails = new Map();
     if (this._materialDetails.has(name)) return this._materialDetails.get(name);
     const probe = this._materialProbe;

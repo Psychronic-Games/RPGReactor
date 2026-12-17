@@ -1439,7 +1439,8 @@ class ProjectManager {
                 screenWidth: 816,
                 uiAreaHeight: 624,
                 uiAreaWidth: 816,
-                windowOpacity: 192
+                windowOpacity: 192,
+                animationFps: 30
             }
         };
     }

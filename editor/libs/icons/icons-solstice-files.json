@@ -1,0 +1,35 @@
+{
+ "repo": "ThalisAI/solstice-62m-pixel-art",
+ "revision": "7136aee67289bfcf014ef3fe7342e620ac0cf5b9",
+ "note": "Solstice 62M (d62-1211, 20-step student, int8) and its Prism 60M text encoder: encoder.onnx is converted to ONNX and quantized to int8 here (~/.cache/rr-icons/solstice/export_prism.py, quant.py), so it comes from our mirror only.",
+ "files": [
+  {
+   "path": "model.onnx",
+   "source": "onnx/d62-1211/student-20-step/int8_dynamic.onnx",
+   "size": 73741768,
+   "sha256": "9c6649bb3172d50f1d7141d6971ff66c4701d666fa8579b3b450af852dc818b1"
+  },
+  {
+   "path": "encoder.onnx",
+   "ours": true,
+   "size": 60130307,
+   "sha256": "4d6fe0c51560829a8523977ad472c804b0749ce1c3a2638c2d476cd07aff5474"
+  },
+  {
+   "path": "tokenizer.json",
+   "repo": "ThalisAI/solstice-prism-60m-t5gemma2b",
+   "revision": "7ad3eea2abb2c4c181ad48a847303baf5f6181a8",
+   "source": "tokenizer.json",
+   "size": 34362428,
+   "sha256": "923de64f4705efd22f6880dc5e6a9b2993de2706a03d0d48773e0173e32a074f"
+  },
+  {
+   "path": "tokenizer_config.json",
+   "repo": "ThalisAI/solstice-prism-60m-t5gemma2b",
+   "revision": "7ad3eea2abb2c4c181ad48a847303baf5f6181a8",
+   "source": "tokenizer_config.json",
+   "size": 465,
+   "sha256": "7d92c8ce0e1aca92484debd22496c54e27fc8385faf536cde772a422870a9a4f"
+  }
+ ]
+}

@@ -47,6 +47,8 @@ const FORGE_ICONS = {
     soundEffectGenerator: (size) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" style="display: block;" aria-hidden="true"><path d="M11 5 L7 9 H3 V15 H7 L11 19 Z" fill="currentColor"/><path d="M15 9c1.6 1.6 1.6 4.4 0 6"/><path d="M18 6c3.2 3.2 3.2 8.8 0 12"/></svg>`,
 
     // A microphone on its stand: lines of dialogue, recorded or spoken.
+    // A 2x2 grid of pixel cells, one of them lit: icons in a sheet.
+    iconGenerator: (size) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" style="display: block;" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1"/><rect x="13.5" y="3.5" width="7" height="7" rx="1"/><rect x="3.5" y="13.5" width="7" height="7" rx="1"/><path d="M17 13.5v2m0 3v2m-3.5-3.5h2m3 0h2"/></svg>`,
     musicGenerator: (size) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" style="display: block;" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/><path d="M9 9l11-2"/></svg>`,
     voiceoverStudio: (size) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" style="display: block;" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/><path d="M8.5 21h7"/></svg>`,
 
@@ -124,6 +126,14 @@ const FORGE_TOOLS = [
         icon: FORGE_ICONS.musicGenerator,
         ctor: () => new MusicGenerator(),
         getter: 'musicGenerator'
+    },
+    {
+        id: 'icon-generator',
+        nameKey: 'menu.iconGenerator',
+        descriptionKey: 'forge.iconGenerator.description',
+        icon: FORGE_ICONS.iconGenerator,
+        ctor: () => new IconGenerator(),
+        getter: 'iconGenerator'
     },
     {
         id: 'steam-workshop',

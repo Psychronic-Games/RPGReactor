@@ -476,3 +476,14 @@ test('a click on a light that only selects it leaves no undo step, in 2D and in 
     handlers.pointerup();
     assert.equal(manager._undo.length, before, 'the 3D click is no step either');
 });
+
+test('an attached light\'s X and Y are headed as an offset from what carries it, in every language', () => {
+    // Attached, X and Y are counted from the player or the event, not the map's corner:
+    // the group heading says so (owner, 2026-12-16: the Demo's torch read as a map position).
+    const manager = read('src/LightingManager.js');
+    assert.match(manager, /!attached \? 'lit\.position'\s*: light\.attach\.player \? 'lit\.offsetPlayer' : 'lit\.offsetEvent'/);
+    const strings = read('src/I18nManager.js');
+    for (const key of ['lit.offsetPlayer', 'lit.offsetEvent']) {
+        assert.equal((strings.match(new RegExp('"' + key.replace('.', '\\.') + '": "[^"]+"', 'g')) || []).length, 18, key + ' in all 18 languages');
+    }
+});

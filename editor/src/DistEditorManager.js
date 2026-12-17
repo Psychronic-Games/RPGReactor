@@ -91,16 +91,6 @@ class DistEditorManager {
                                         <span style="display: block; color: var(--color-text-muted); font-size: 10px; line-height: 1.35; margin-top: 2px;">${tt('Leave it out for a smaller package: new projects then start from the blank project.')}</span>
                                     </span>
                                 </label>
-                                ${(window.RRForgeModels ? window.RRForgeModels.PACKS.filter(p => p.ship !== false) : []).map(pack => {
-                                    let mb = ''; try { mb = Math.round(window.RRForgeModels.bytes(pack) / 1048576); } catch (_) { /* no manifest */ }
-                                    return `<label class="dist-model-option" style="margin-top: 10px; display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; background: var(--color-bg-panel); border: 1px solid var(--color-border); border-radius: 4px; cursor: pointer;">
-                                    <input type="checkbox" data-model-pack="${pack.id}" checked class="system-checkbox" style="width: 16px; height: 16px; min-width: 16px; min-height: 16px; max-width: 16px; max-height: 16px; flex: 0 0 16px; margin: 1px 0 0;">
-                                    <span>
-                                        <span style="display: block; color: var(--color-text); font-weight: 600; font-size: 12px;">${tt('Include: {name} ({mb} MB)').replace('{name}', tt(pack.name)).replace('{mb}', mb)}</span>
-                                        <span style="display: block; color: var(--color-text-muted); font-size: 10px; line-height: 1.35; margin-top: 2px;">${tt('Leave it out for a smaller package (some stores limit upload size): the {tool} then downloads it the first time it is opened.').replace('{tool}', window.I18n ? window.I18n.t(pack.usedBy) : pack.usedBy)}</span>
-                                    </span>
-                                </label>`;
-                                }).join('')}
                                 <label id="dist-unused-files-option" style="margin-top: 10px; display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; background: var(--color-bg-panel); border: 1px solid var(--color-border); border-radius: 4px; cursor: pointer;">
                                     <input id="dist-unused-files" type="checkbox" class="system-checkbox" style="width: 16px; height: 16px; min-width: 16px; min-height: 16px; max-width: 16px; max-height: 16px; flex: 0 0 16px; margin: 1px 0 0;">
                                     <span>
@@ -313,12 +303,6 @@ class DistEditorManager {
         // The Web package plays the Demo, so it always has it; without the Demo there is nothing to leave unused files out of.
         const demo = web || document.getElementById('dist-include-demo').checked;
         document.getElementById('dist-include-demo-option').style.display = web ? 'none' : 'flex';
-        // Model packs: remembered for each kind of package, in for desktop and out for Web until changed (the web
-        // editor fetches them from rpgreactor.org, and storefronts for web games cap upload size).
-        for (const box of document.querySelectorAll('[data-model-pack]')) {
-            const kept = localStorage.getItem(`rr.dist.modelPack.${type}.${box.dataset.modelPack}`);
-            box.checked = kept === null ? !web : kept === '1';
-        }
         document.getElementById('dist-unused-files-option').style.display = demo ? 'flex' : 'none';
         document.getElementById('dist-download-nw-option').style.display = type === 'minimal' ? 'flex' : 'none';
         const codec = document.getElementById('dist-include-proprietary-codecs');
@@ -515,8 +499,6 @@ class DistEditorManager {
         const leaveOut = document.getElementById('dist-unused-files').checked;
         const unusedFiles = leaveOut ? 'all' : 'off';
         const includeDemo = packageType === 'web' || document.getElementById('dist-include-demo').checked;
-        const includeModels = [...document.querySelectorAll('[data-model-pack]')].filter(box => box.checked).map(box => box.dataset.modelPack);
-        for (const box of document.querySelectorAll('[data-model-pack]')) localStorage.setItem(`rr.dist.modelPack.${packageType}.${box.dataset.modelPack}`, box.checked ? '1' : '0');
         const downloadNwOnLaunch = document.getElementById('dist-download-nw').checked;
         prefs?.saveUnusedFiles(leaveOut, localStorage, prefs.distUnusedFilesKey(packageType));
 
@@ -603,7 +585,6 @@ class DistEditorManager {
                     webRemoteUrl,
                     unusedFiles,
                     includeDemo,
-                    includeModels,
                     downloadNwOnLaunch,
                     releaseBuild: false,
                     releaseHashManifestPath: process.env.RPG_REACTOR_RELEASE_HASH_MANIFEST ||

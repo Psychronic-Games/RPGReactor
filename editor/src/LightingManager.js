@@ -2469,9 +2469,11 @@ class LightingManager {
         }
 
         // Where it stands: X and Y in tiles (offsets from the carrier when
-        // attached), Z the height off the ground.
-        const position = this._group(body, this._k('lit.position'), 'position');
+        // attached, and the heading says so), Z the height off the ground.
         const attached = !!light.attach;
+        const positionTitle = !attached ? 'lit.position'
+            : light.attach.player ? 'lit.offsetPlayer' : 'lit.offsetEvent';
+        const position = this._group(body, this._k(positionTitle), 'position');
         const spanX = attached ? [-10, 10] : [0, Math.max(1, map.width || 1)];
         const spanY = attached ? [-10, 10] : [0, Math.max(1, map.height || 1)];
         position.appendChild(this._row(this._k('lit.x'), this._slider('x', light.x, spanX[0], spanX[1], 0.05, { numberMin: -10000, numberMax: 10000 })));

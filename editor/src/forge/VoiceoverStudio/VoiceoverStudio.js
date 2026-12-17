@@ -11,6 +11,59 @@
 const VO_DESIGN_VERSION = 1;
 const VO_PICTURE_SIZE = 256;
 const VO_FOLDERS = [{ id: 'se', label: 'SE' }, { id: 'me', label: 'ME' }, { id: 'bgs', label: 'BGS' }, { id: 'bgm', label: 'BGM' }];
+/**
+ * The text-to-speech models, as the picker lists them: neither comes with the editor; each is downloaded the first time
+ * it is wanted (ForgeModels packs `voice-omni` and `speech`; owner, 2026-12-16).
+ */
+const VO_ENGINES = [
+    { id: 'omni', title: 'OmniVoice', pack: 'voice-omni', note: 'Natural voices you describe in words, in 600+ languages. Runs in the Forge\'s audio engine.' },
+    { id: 'kokoro', title: 'Kokoro', pack: 'speech', note: 'Quick and small: 54 voices, nine languages, on any computer.' }
+];
+/** The model the picker marks Recommended (owner, 2026-12-16). */
+const VO_RECOMMENDED = 'omni';
+/**
+ * The voice changers (Record, Sound File): a line re-voiced, its timing and feeling kept. Picked from a list as the
+ * voice models are, so more can join it (owner, 2026-12-16: "keep things consistent").
+ */
+const VO_CHANGERS = [
+    { id: 'mio', title: 'MioCodec', pack: 'voice-mio', note: 'Your line in another voice, your timing and feeling kept. Small and quick, on any computer.' },
+    // Accents (owner, 2026-12-16): no voice changer could change an accent and keep the delivery; IndexTTS saying the
+    // line again, the recording guiding its feeling, was the one the owner chose by ear. Its words come from Cohere Transcribe.
+    { id: 'itts', title: 'IndexTTS 2.5', pack: 'voice-itts', extra: ['asr'], note: 'Says your line again in the chosen voice and accent, your recording guiding its feeling. English, Chinese, Japanese, Spanish and Arabic.' }
+];
+/**
+ * How much of the recording's delivery the accent changer follows (IndexTTS's emotion_alpha). Less lets more of the
+ * voice sample's accent through: Half was the owner's pick on a real Japanese speaker's sample (2026-12-16).
+ */
+const VO_ITTS_DELIVERY = [[1, 'Full'], [0.5, 'Half'], [0.25, 'A little'], [0, 'None']];
+/**
+ * Real accented speakers (the voice-accents pack): a man and a woman per accent, beside OmniVoice's voices (whose
+ * foreign accents measured as native English, 2026-12-16; they stay offered, owner: choices are not taken away).
+ */
+const VO_REAL_ACCENTS = [['russian', 'Russian'], ['japanese', 'Japanese'], ['mandarin', 'Chinese'], ['korean', 'Korean'], ['hindi', 'Indian'], ['spanish', 'Spanish'],
+    ['portuguese', 'Portuguese'], ['german', 'German'], ['french', 'French'], ['arabic', 'Arabic'], ['italian', 'Italian'], ['vietnamese', 'Vietnamese']];
+function voCleanReal(raw) {
+    const r = raw && typeof raw === 'object' ? raw : {};
+    return { accent: VO_REAL_ACCENTS.some(([id]) => id === r.accent) ? r.accent : 'russian', gender: r.gender === 'male' ? 'male' : 'female' };
+}
+/** The languages IndexTTS 2.5 speaks, by the code it is told. */
+const VO_ITTS_LANGUAGES = { en: 'English', zh: 'Chinese', ja: 'Japanese', es: 'Spanish', ar: 'Arabic' };
+/**
+ * The language of heard words, for IndexTTS (which takes anything in Latin letters for English unless told): by
+ * script, and Spanish from its letters and commonest words. '' for a language IndexTTS does not speak.
+ */
+function voGuessLanguage(text) {
+    const s = String(text || '');
+    if (/[\u3040-\u30ff]/.test(s)) return 'ja';
+    if (/[\u4e00-\u9fff]/.test(s)) return 'zh';
+    if (/[\u0600-\u06ff]/.test(s)) return 'ar';
+    const latin = s.match(/[A-Za-z\u00c0-\u024f]+/g) || [];
+    if (!latin.length || (s.match(/[^\sA-Za-z\u00c0-\u024f\d.,;:!?¿¡'"()\-…]/g) || []).length > latin.length) return '';
+    const words = latin.map(w => w.toLowerCase());
+    const spanish = words.filter(w => /[ñáéíóú]/.test(w) || ['que', 'de', 'el', 'la', 'los', 'las', 'por', 'para', 'con', 'una', 'es', 'muy', 'pero', 'como', 'yo', 'mi', 'me', 'te', 'se', 'del', 'al', 'y', 'no', 'si', 'está', 'esto'].includes(w)).length;
+    const english = words.filter(w => ['the', 'and', 'to', 'of', 'a', 'is', 'it', 'you', 'i', 'my', 'we', 'what', 'with', 'this', 'that', 'in', 'on', 'for', 'be', 'see', 'are', 'was'].includes(w)).length;
+    return /[¿¡ñ]/.test(s) || spanish > english ? 'es' : 'en';
+}
 /** The speakers of text to speech (Kokoro v1.0's 54 voices), by language, best first within each group. A voice's first letter is its language. */
 const VO_SPEAKERS = [
     { group: 'American English · Female', voices: [['af_heart', 'Heart'], ['af_bella', 'Bella'], ['af_nicole', 'Nicole'], ['af_aoede', 'Aoede'], ['af_kore', 'Kore'], ['af_sarah', 'Sarah'], ['af_nova', 'Nova'], ['af_alloy', 'Alloy'], ['af_sky', 'Sky'], ['af_jessica', 'Jessica'], ['af_river', 'River']] },
@@ -215,6 +268,15 @@ class VoiceoverStudio {
         this.designGroup = '';
         this._openedDesign = null;
         this._renderToken = 0;
+        // The voice changer (Record, Sound File): the voice the take becomes, its timing and feeling kept. `target`:
+        // '' (the speaker's own), 'omni' (a sample OmniVoice speaks in the voice `omni` describes, set as Text to
+        // Speech's are, apart from them), or 'file' (`file`, a sample the user chose, kept as revoice/ref-file.wav).
+        // `_converted`: { key, samples, rate } for the take.
+        this.revoice = { changer: 'mio', language: '', delivery: 0.5, real: voCleanReal(null), target: '', omni: voCleanOmni({ character: 'heroine', ...VO_OMNI_CHARACTERS[1].voice }), file: '' };
+        // The accent changer's words for the take: { serial, text, language }, heard from it and corrected by the user.
+        this._words = null;
+        this._converted = null;
+        this._takeSerial = 0;
     }
 
     _t(text, params) {
@@ -253,6 +315,7 @@ class VoiceoverStudio {
             this._loadTake();
         }
         this._render();
+        // A take changed into another voice is changed again as the studio opens (a second or two), then drawn.
         if (this.take && !this.result) this._renderVoice();
     }
 
@@ -284,6 +347,18 @@ class VoiceoverStudio {
             this.trim = cfg.trim !== false;
             if (typeof cfg.presetId === 'string') this.presetId = cfg.presetId;
             this.moments = RRVoiceDSP.cleanMoments(cfg.moments);
+            const rv = cfg.revoice && typeof cfg.revoice === 'object' ? cfg.revoice : {};
+            // (The first build kept a character in the target: 'omni:heroine', 'omni:custom'.)
+            const old = typeof rv.target === 'string' && rv.target.startsWith('omni:') ? rv.target.slice(5) : null, character = old && VO_OMNI_CHARACTERS.find(c => c.id === old);
+            this.revoice = {
+                changer: VO_CHANGERS.some(c => c.id === rv.changer) ? rv.changer : 'mio',
+                language: VO_ITTS_LANGUAGES[rv.language] ? rv.language : '',
+                delivery: VO_ITTS_DELIVERY.some(([v]) => v === rv.delivery) ? rv.delivery : 0.5,
+                real: voCleanReal(rv.real),
+                target: old ? 'omni' : VoiceoverStudio.revoiceTargets().includes(rv.target) ? rv.target : '',
+                omni: rv.omni ? voCleanOmni(rv.omni) : character ? voCleanOmni({ ...character.voice, character: character.id }) : old === 'custom' ? voCleanOmni({ ...this.omni, character: 'custom' }) : this.revoice.omni,
+                file: typeof rv.file === 'string' ? rv.file.slice(0, 260) : ''
+            };
         } catch (e) { /* first run */ }
     }
     _saveConfig() {
@@ -293,7 +368,7 @@ class VoiceoverStudio {
             fs.mkdirSync(this._dir(), { recursive: true });
             fs.writeFileSync(file, JSON.stringify({ settings: this.settings, script: this.script, speaker: this.speaker, speakerSpeed: this.speakerSpeed, language: this.language,
                 engine: this.engine, omni: this.omni, source: this.source, name: this.name, folder: this.folder, format: this.format, quality: this.quality, trim: this.trim, presetId: this.presetId,
-                moments: this.moments }, null, 2));
+                moments: this.moments, revoice: this.revoice }, null, 2));
         } catch (e) { console.error('VoiceoverStudio: save config', e); }
     }
     _loadTake() {
@@ -322,7 +397,7 @@ class VoiceoverStudio {
         const speakerOptions = VO_SPEAKERS.map(g => `<optgroup label="${t(g.group)}">${g.voices.map(([id, name]) => `<option value="${id}"${id === this.speaker ? ' selected' : ''}>${esc(name)}</option>`).join('')}</optgroup>`).join('');
         this.root.innerHTML = `
             <div class="rr-gen rr-gen-sfx rr-vo" tabindex="-1">
-                <div class="rr-sfx-toolbar">
+                <div class="rr-sfx-toolbar rr-vo-toolbar">
                     <button class="rr-sfx-play rr-btn-chip rr-sfx-primary rr-vo-play" title="${t('Play the finished line from the playhead (Space)')}">${SFX_ICONS.play} ${t('Play')}</button>
                     <button class="rr-sfx-stop rr-btn-chip rr-vo-stop">${SFX_ICONS.stop} ${t('Stop')}</button>
                     <label class="rr-sfx-check" title="${t('Cut the quiet before and after the line')}"><input type="checkbox" class="rr-vo-trim"${this.trim ? ' checked' : ''}> ${t('Trim silence')}</label>
@@ -340,6 +415,7 @@ class VoiceoverStudio {
                             <button class="rr-sfx-mode-btn${on(this.source === 'file')}" data-source="file" role="tab">${t('Sound File')}</button>
                         </div>
                         <div class="rr-vo-source" data-pane="speech"${this.source === 'speech' ? '' : ' hidden'}>
+                            <div class="rr-vo-engine-box" title="${t('The model Text to Speech speaks with')}"><span class="rr-vo-engine-label">${t('Voice model')}</span><div class="rr-mg-picker rr-vo-engine-picker">${this._renderEnginePicker()}</div></div>
                             <div class="rr-vo-model" hidden>
                                 <span class="rr-vo-model-text"></span>
                                 <button class="rr-btn-chip rr-sfx-primary rr-vo-model-get">${t('Download')}</button>
@@ -347,9 +423,6 @@ class VoiceoverStudio {
                             </div>
                             <textarea class="rr-input rr-vo-script" rows="4" placeholder="${t('Type the line to speak…')}">${esc(this.script)}</textarea>
                             <div class="rr-vo-row">
-                                <label>${t('Engine')}<select class="rr-select rr-vo-engine" title="${t('OmniVoice sounds more natural and reads any language; Kokoro is quicker and comes with the editor.')}">
-                                    <option value="omni"${omniOn ? ' selected' : ''}>${t('OmniVoice: natural, any language')}</option>
-                                    <option value="kokoro"${omniOn ? '' : ' selected'}>${t('Kokoro: quick, built in')}</option></select></label>
                                 <label class="rr-vo-omni-only"${omniOn ? '' : ' hidden'}>${t('Character')}<select class="rr-select rr-vo-omni-character">${VO_OMNI_CHARACTERS.map(c => `<option value="${c.id}"${c.id === this.omni.character ? ' selected' : ''}>${rrEscapeHtml(this._t(c.name))}</option>`).join('')}<option value="custom"${this.omni.character === 'custom' ? ' selected' : ''}>${t('Custom')}</option></select></label>
                                 <label class="rr-vo-kokoro-only"${omniOn ? ' hidden' : ''}><span>${t('Speaker')} <span class="rr-vo-speaker-group">${esc(t(voSpeakerGroup(this.speaker)))}</span></span><select class="rr-select rr-vo-speaker">${speakerOptions}</select></label>
                                 <label class="rr-vo-kokoro-only"${omniOn ? ' hidden' : ''}>${t('Language')}<select class="rr-select rr-vo-language" title="${t('The language the line is read in. Any speaker reads any of them, in its own accent.')}"><option value="">${t('Automatic')}</option>${Object.entries(VO_LANGUAGES).map(([id, name]) => `<option value="${id}"${id === this.language ? ' selected' : ''}>${esc(t(name))}</option>`).join('')}</select></label>
@@ -359,11 +432,12 @@ class VoiceoverStudio {
                             <div class="rr-vo-row rr-vo-omni-voice rr-vo-omni-only"${omniOn ? '' : ' hidden'}>
                                 ${['gender', 'age', 'pitch', 'accent'].map(key => `<label>${t({ gender: 'Gender', age: 'Age', pitch: 'Pitch', accent: 'Accent' }[key])}<select class="rr-select" data-omni="${key}">${VO_OMNI[key].map(([id, name]) => `<option value="${esc(id)}"${id === this.omni[key] ? ' selected' : ''}>${t(name)}</option>`).join('')}</select></label>`).join('')}
                                 <label class="rr-sfx-check rr-vo-omni-whisper"><input type="checkbox" data-omni="whisper"${this.omni.whisper ? ' checked' : ''}> ${t('Whisper')}</label>
-                                <label title="${t('Each number is a different person who fits the description. Change it and Generate to hear another; keep it, and the character sounds the same in every line.')}">${t('Variation')}<input type="number" class="rr-input rr-vo-omni-seed" min="0" step="1" value="${this.omni.seed}"></label>
+                                <label title="${t('Each number is a different person who fits the description. Change it and Generate to hear another; keep it, and the character sounds the same in every line.')}">${t('Voice number')}<input type="number" class="rr-input rr-vo-omni-seed" min="0" step="1" value="${this.omni.seed}"></label>
                             </div>
                             <div class="rr-sfx-hint rr-vo-marks-hint">${this._marksHint()}</div>
                             <div class="rr-sfx-hint rr-vo-speech-status">${this._speechNote()}</div>
                         </div>
+                        <div class="rr-vo-wave-head rr-vo-line-head"${this.source === 'speech' ? ' hidden' : ''}><span class="rr-vo-wave-label">${t('Your line')}</span></div>
                         <div class="rr-vo-source" data-pane="record"${this.source === 'record' ? '' : ' hidden'}>
                             <div class="rr-vo-row">
                                 <label>${t('Microphone')}<select class="rr-select rr-vo-mic"><option value="">${t('Default microphone')}</option></select></label>
@@ -376,6 +450,39 @@ class VoiceoverStudio {
                         <div class="rr-vo-source" data-pane="file"${this.source === 'file' ? '' : ' hidden'}>
                             <div class="rr-vo-row"><button class="rr-btn-chip rr-sfx-primary rr-vo-import">${t('Open Sound File…')}</button></div>
                             <div class="rr-sfx-hint">${t('WAV, OGG, MP3 or any sound the editor can play. Only its first channel is used.')}</div>
+                        </div>
+                        <div class="rr-vo-revoice"${this.source === 'speech' ? ' hidden' : ''}>
+                            <div class="rr-vo-wave-head"><span class="rr-vo-wave-label">${t('New voice')}</span><span class="rr-vo-wave-note">${t('your line, said by someone else')}</span></div>
+                            <div class="rr-vo-engine-box" title="${t('Your line in another voice, your timing and feeling kept: the voice changer runs on this computer.')}"><span class="rr-vo-engine-label">${t('Voice changer')}</span><div class="rr-mg-picker rr-vo-changer-picker">${this._renderChangerPicker()}</div></div>
+                            <div class="rr-vo-model rr-vo-revoice-model" hidden>
+                                <span class="rr-vo-revoice-model-text"></span>
+                                <button class="rr-btn-chip rr-sfx-primary rr-vo-revoice-get">${t('Download')}</button>
+                                <div class="rr-vo-meter rr-vo-revoice-bar" hidden><span></span></div>
+                            </div>
+                            <div class="rr-vo-grid rr-vo-revoice-voice">
+                                <label>${t('Change into')}<select class="rr-select rr-vo-revoice-target">${[['', 'My own voice'], ['omni', 'An OmniVoice voice'], ['real', 'A real accented voice'], ['file', 'A voice from a sound file']].map(([v, n]) => `<option value="${v}"${v === this.revoice.target ? ' selected' : ''}>${t(n)}</option>`).join('')}</select></label>
+                                <label class="rr-vo-revoice-omni-only"${this.revoice.target === 'omni' ? '' : ' hidden'}>${t('Character')}<select class="rr-select rr-vo-revoice-character">${VO_OMNI_CHARACTERS.map(c => `<option value="${c.id}"${c.id === this.revoice.omni.character ? ' selected' : ''}>${rrEscapeHtml(this._t(c.name))}</option>`).join('')}<option value="custom"${this.revoice.omni.character === 'custom' ? ' selected' : ''}>${t('Custom')}</option></select></label>
+                                ${['gender', 'age', 'pitch', 'accent'].map(key => `<label class="rr-vo-revoice-omni-only"${this.revoice.target === 'omni' ? '' : ' hidden'}>${t({ gender: 'Gender', age: 'Age', pitch: 'Pitch', accent: 'Accent' }[key])}<select class="rr-select" data-revoice-omni="${key}">${VO_OMNI[key].map(([id, name]) => `<option value="${esc(id)}"${id === this.revoice.omni[key] ? ' selected' : ''}>${t(name)}</option>`).join('')}</select></label>`).join('')}
+                                <label class="rr-vo-revoice-omni-only"${this.revoice.target === 'omni' ? '' : ' hidden'} title="${t('Each number is a different person who fits the description; keep it, and the character sounds the same in every line.')}">${t('Voice number')}<input type="number" class="rr-input rr-vo-revoice-seed" min="0" step="1" value="${this.revoice.omni.seed}" style="width: 100%"></label>
+                                <label class="rr-sfx-check rr-vo-grid-check rr-vo-revoice-omni-only"${this.revoice.target === 'omni' ? '' : ' hidden'}><input type="checkbox" data-revoice-omni="whisper"${this.revoice.omni.whisper ? ' checked' : ''}> ${t('Whisper')}</label>
+                                <label class="rr-vo-revoice-real-only"${this.revoice.target === 'real' ? '' : ' hidden'}>${t('Accent')}<select class="rr-select" data-revoice-real="accent">${VO_REAL_ACCENTS.map(([id, name]) => `<option value="${id}"${id === this.revoice.real.accent ? ' selected' : ''}>${t(name)}</option>`).join('')}</select></label>
+                                <label class="rr-vo-revoice-real-only"${this.revoice.target === 'real' ? '' : ' hidden'}>${t('Gender')}<select class="rr-select" data-revoice-real="gender">${[['female', 'Female'], ['male', 'Male']].map(([id, name]) => `<option value="${id}"${id === this.revoice.real.gender ? ' selected' : ''}>${t(name)}</option>`).join('')}</select></label>
+                                <span class="rr-vo-revoice-real-only rr-vo-revoice-real-from"${this.revoice.target === 'real' ? '' : ' hidden'}></span>
+                                <label class="rr-vo-revoice-itts-only" hidden title="${t('How closely the new voice follows your own delivery: less lets more of the voice\'s accent through')}">${t('Your delivery')}<select class="rr-select rr-vo-revoice-delivery">${VO_ITTS_DELIVERY.map(([v, n]) => `<option value="${v}"${v === this.revoice.delivery ? ' selected' : ''}>${t(n)}</option>`).join('')}</select></label>
+                                <label class="rr-vo-revoice-itts-only" hidden>${t('Language')}<select class="rr-select rr-vo-revoice-language" title="${t('The language the line is spoken in: Automatic goes by the words')}"><option value="">${t('Automatic')}</option>${Object.entries(VO_ITTS_LANGUAGES).map(([id, name]) => `<option value="${id}"${id === this.revoice.language ? ' selected' : ''}>${t(name)}</option>`).join('')}</select></label>
+                                <div class="rr-vo-grid-wide rr-vo-revoice-file-only"${this.revoice.target === 'file' ? '' : ' hidden'}>
+                                    <button class="rr-btn-chip rr-vo-revoice-pick" title="${t('A few seconds of the voice to become, spoken clearly')}">${t('Choose Voice Sample…')}</button>
+                                    <span class="rr-vo-revoice-file-name">${esc(this.revoice.file || '')}</span>
+                                </div>
+                                <label class="rr-vo-grid-wide rr-vo-revoice-itts-only" hidden>${t('Spoken words')}<textarea class="rr-input rr-vo-revoice-words" rows="2" spellcheck="true" title="${t('What your line says, heard from your recording: correct any word, then Change Voice')}"></textarea></label>
+                            </div>
+                            <div class="rr-vo-revoice-actions">
+                                <button class="rr-btn-chip rr-sfx-primary rr-vo-revoice-go" title="${t('Make your line in the voice set above')}">${t('Change Voice')}</button>
+                                <button class="rr-btn-chip rr-vo-revoice-again rr-vo-revoice-itts-only" hidden title="${t('Make a new take of the same line, voice and settings: each comes out a little differently, the accent too. Keep the one you like.')}">${t('Try Another Take')}</button>
+                                <button class="rr-btn-chip rr-vo-revoice-hear"${this.revoice.target ? '' : ' hidden'} title="${t('Play the voice your line becomes, to copy its accent and manner as you record')}">${SFX_ICONS.play} ${t('Hear the Voice')}</button>
+                                <span class="rr-vo-revoice-state"></span>
+                            </div>
+                            <div class="rr-sfx-hint rr-vo-revoice-note"></div>
                         </div>
                         <div class="rr-vo-wave-head">
                             <span class="rr-vo-wave-label">${t('Take')}</span><span class="rr-vo-wave-note">${t('as spoken, recorded or opened')}</span>
@@ -426,6 +533,7 @@ class VoiceoverStudio {
         this._showEmotionRow();
         this._listMicrophones();
         this._showModel();
+        this._showRevoice();
         this._warmSpeech();
     }
     /**
@@ -439,6 +547,78 @@ class VoiceoverStudio {
             catch (error) { console.warn('[VoiceoverStudio] OmniVoice pack', error); return { installed: false, missingBytes: 0, packs: [] }; }
         }
         try { return RRForgeModels.status(RRForgeModels.pack('speech')); } catch (error) { console.warn('[VoiceoverStudio] speech pack', error); return { installed: true }; }
+    }
+    /**
+     * Where a voice model stands here: { runs, missing (bytes to download, its engine's included), onDisk (bytes),
+     * removable (downloaded to this user's models folder) }. Neither comes with the editor: each is downloaded from
+     * the picker when wanted (owner, 2026-12-16: "rather than bloating the filesize").
+     */
+    _engineState(id) {
+        const state = { runs: true, missing: 0, onDisk: 0, removable: false };
+        if (typeof require !== 'function' || !window.RRForgeModels) return state;
+        try {
+            const pack = RRForgeModels.pack(VO_ENGINES.find(e => e.id === id).pack);
+            if (id === 'omni') {
+                state.runs = !!window.RRAudioEngine && RRAudioEngine.supported('omni');
+                if (state.runs) state.missing = RRAudioEngine.needs('omni').missingBytes;
+            } else state.missing = RRForgeModels.status(pack).missingBytes;
+            state.removable = RRForgeModels.removable(pack);
+            if (!state.missing) state.onDisk = RRForgeModels.bytes(pack);
+        } catch (error) { console.warn('[VoiceoverStudio] model state', error); }
+        return state;
+    }
+    /** The voice model, chosen from a list as the Music Generator's are: what each is good for, its size, Download or Delete. */
+    _renderEnginePicker() {
+        const esc = rrEscapeHtml, t = s => esc(this._t(s)), mb = b => (b >= 1073741824 ? (b / 1073741824).toFixed(1) + ' GB' : Math.max(1, Math.round(b / 1048576)) + ' MB');
+        const on = this._engine(), current = VO_ENGINES.find(e => e.id === on), now = this._engineState(on);
+        const badge = e => e.id === VO_RECOMMENDED ? ` <span class="rr-mg-recommended" title="${t('Our pick: the most natural voices, in any language')}">${t('Recommended')}</span>` : '';
+        const option = e => {
+            const st = this._engineState(e.id);
+            const right = !st.runs ? `<span class="rr-mg-ready">${t('Not on this computer yet')}</span>`
+                : st.missing ? `<button class="rr-btn-chip rr-mg-get" data-vo-get="${e.id}" title="${t('Download it to this computer, once')}">${t('Download')} (${mb(st.missing)})</button>`
+                : `<span class="rr-mg-ready">${st.onDisk ? mb(st.onDisk) : ''}</span>${st.removable ? `<button class="rr-btn-chip rr-mg-delete" data-vo-delete="${e.id}" title="${t('Delete it from this computer to free the space (it can be downloaded again)')}">${t('Delete')}</button>` : ''}`;
+            return `<div class="rr-mg-option${e.id === on ? ' is-on' : ''}" role="option" aria-selected="${e.id === on}" data-vo-engine="${e.id}" tabindex="-1">
+                <div class="rr-mg-option-text"><span class="rr-mg-model-name">${esc(e.title)}${badge(e)}</span><span class="rr-mg-model-note">${t(e.note)}</span></div>
+                <div class="rr-mg-option-state">${right}</div></div>`;
+        };
+        const label = !now.runs ? t('Not on this computer yet') : now.missing ? `${t('Not downloaded')} (${mb(now.missing)})` : '';
+        return `<div class="rr-mg-pick-wrap"><button class="rr-input rr-mg-pick" aria-haspopup="listbox" aria-expanded="false"><span class="rr-mg-model-name">${esc(current.title)}${badge(current)}</span>${label ? `<span class="rr-mg-pick-state">${label}</span>` : ''}<span class="rr-mg-pick-arrow">▾</span></button>
+            <div class="rr-mg-menu" role="listbox" aria-label="${t('Voice model')}" hidden>${VO_ENGINES.map(option).join('')}</div></div>`;
+    }
+    _refreshEngines() {
+        const box = this.root && this.root.querySelector('.rr-vo-engine-picker'); if (!box) return;
+        const open = !box.querySelector('.rr-mg-menu')?.hidden;
+        box.innerHTML = this._renderEnginePicker();
+        if (open) this._openEnginePicker(true);
+    }
+    _openEnginePicker(open) {
+        const box = this.root && this.root.querySelector('.rr-vo-engine-picker'), menu = box && box.querySelector('.rr-mg-menu'), button = box && box.querySelector('.rr-mg-pick'); if (!menu || !button) return;
+        menu.hidden = !open; button.setAttribute('aria-expanded', String(open));
+        if (open) (menu.querySelector('.is-on') || menu.firstElementChild)?.focus();
+    }
+    /** The voice model in use from now on: the panes it has (a character for OmniVoice, a speaker for Kokoro) follow. */
+    _setEngine(id) {
+        this.engine = id === 'omni' ? 'omni' : 'kokoro';
+        if (this._engine() !== this.engine) this._status(this._t('OmniVoice does not run on this computer yet: Kokoro speaks instead.'));
+        const omni = this._engine() === 'omni';
+        for (const el of this.root.querySelectorAll('.rr-vo-omni-only')) el.hidden = !omni;
+        for (const el of this.root.querySelectorAll('.rr-vo-kokoro-only')) el.hidden = omni;
+        const note = this.root.querySelector('.rr-vo-speech-status'); if (note) note.textContent = this._speechNote();
+        const hint = this.root.querySelector('.rr-vo-marks-hint'); if (hint) hint.textContent = this._marksHint();
+        this._speechReady = false; this._saveConfig(); this._showModel(); this._refreshEngines(); this._warmSpeech();
+    }
+    /** A downloaded voice model taken off this computer, after asking. */
+    async _deleteEngine(id) {
+        const engine = VO_ENGINES.find(e => e.id === id), pack = RRForgeModels.pack(engine.pack), mb = Math.round(RRForgeModels.bytes(pack) / 1048576);
+        if (!(await RRDialog.confirm(this._t('Delete {name} from this computer? It frees {mb} MB; you can download it again whenever you want it.', { name: engine.title, mb }), { title: this._dialogTitle(), ok: this._t('Delete'), kind: 'warning' }))) return;
+        if (id === 'omni' && window.RRAudioEngine) RRAudioEngine.stop(); // the engine may hold the file open
+        if (id === 'kokoro' && this._speech) { this._speech.close(); this._speech = null; this._warming = null; }
+        this._speechReady = false;
+        try {
+            const freed = RRForgeModels.remove(pack);
+            this._status(this._t('{name} deleted: {mb} MB freed.', { name: engine.title, mb: Math.round(freed / 1048576) }));
+        } catch (error) { this._status(this._t('Could not delete it: {error}', { error: error.message })); }
+        this._showModel(); this._refreshEngines();
     }
     /**
      * The text-to-speech engine in use: the one chosen, else OmniVoice where its native engine runs (it reads any
@@ -462,7 +642,7 @@ class VoiceoverStudio {
     }
     /** The download box over the line: shown, with the pack's size, when this package left the speech pack out. */
     _showModel() {
-        const box = this.root && this.root.querySelector('.rr-vo-model'); if (!box) return;
+        const box = this.root && this.root.querySelector('[data-pane="speech"] .rr-vo-model'); if (!box) return;
         const status = this._modelStatus(), speak = this.root.querySelector('.rr-vo-speak');
         box.hidden = status.installed;
         if (speak) speak.disabled = !status.installed || !!this._gettingModel;
@@ -472,7 +652,7 @@ class VoiceoverStudio {
     }
     async _getModel() {
         if (this._gettingModel) return;
-        const box = this.root.querySelector('.rr-vo-model'), bar = box.querySelector('.rr-vo-model-bar'), button = box.querySelector('.rr-vo-model-get'), text = box.querySelector('.rr-vo-model-text');
+        const box = this.root.querySelector('[data-pane="speech"] .rr-vo-model'), bar = box.querySelector('.rr-vo-model-bar'), button = box.querySelector('.rr-vo-model-get'), text = box.querySelector('.rr-vo-model-text');
         this._gettingModel = true; button.disabled = true; bar.hidden = false;
         try {
             const packs = this._engine() === 'omni' ? this._modelStatus().packs : [RRForgeModels.pack('speech')];
@@ -491,6 +671,7 @@ class VoiceoverStudio {
             }
             this._gettingModel = false;
             this._showModel();
+            this._refreshEngines();
             this._status(this._t('The speech model is ready.'));
             this._warmSpeech();
         } catch (error) {
@@ -540,6 +721,60 @@ class VoiceoverStudio {
         click('.rr-vo-model-get', () => this._getModel());
         click('.rr-vo-record', () => (this._recording ? this._stopRecording() : this._record()));
         click('.rr-vo-import', () => this._importFile());
+        click('.rr-vo-revoice-get', () => this._getRevoiceModel());
+        click('.rr-vo-revoice-pick', () => this._pickRevoiceSample());
+        click('.rr-vo-revoice-hear', () => this._hearRevoiceSample());
+        q('.rr-vo-revoice-target')?.addEventListener('change', e => this._setRevoiceTarget(e.target.value), { signal });
+        // The voice to become, described as Text to Speech's is (its own settings): a character, or each part of one.
+        q('.rr-vo-revoice-character')?.addEventListener('change', e => {
+            const character = VO_OMNI_CHARACTERS.find(c => c.id === e.target.value);
+            this.revoice.omni = voCleanOmni({ ...(character ? character.voice : this.revoice.omni), character: e.target.value, seed: this.revoice.omni.seed });
+            for (const el of this.root.querySelectorAll('[data-revoice-omni]')) { if (el.type === 'checkbox') el.checked = this.revoice.omni.whisper; else el.value = this.revoice.omni[el.dataset.revoiceOmni]; }
+            this._revoiceChanged();
+        }, { signal });
+        q('.rr-vo-revoice-voice')?.addEventListener('change', e => {
+            const key = e.target.dataset && e.target.dataset.revoiceOmni;
+            if (key) {
+                this.revoice.omni = voCleanOmni({ ...this.revoice.omni, [key]: e.target.type === 'checkbox' ? e.target.checked : e.target.value, character: 'custom' });
+                this.root.querySelector('.rr-vo-revoice-character').value = 'custom';
+            } else if (e.target.dataset && e.target.dataset.revoiceReal) {
+                this.revoice.real = voCleanReal({ ...this.revoice.real, [e.target.dataset.revoiceReal]: e.target.value });
+            } else if (e.target.classList.contains('rr-vo-revoice-seed')) {
+                this.revoice.omni = voCleanOmni({ ...this.revoice.omni, seed: Math.floor(Number(e.target.value)) });
+                e.target.value = this.revoice.omni.seed;
+            } else return;
+            this._revoiceChanged();
+        }, { signal });
+        const changer = q('.rr-vo-changer-picker');
+        changer?.addEventListener('click', e => {
+            if (e.target.closest('.rr-mg-pick')) { this._openChangerPicker(changer.querySelector('.rr-mg-menu').hidden); return; }
+            const get = e.target.closest('[data-vo-changer-get]'); if (get) { e.stopPropagation(); this._openChangerPicker(false); this._getRevoiceModel(); return; }
+            const del = e.target.closest('[data-vo-changer-delete]'); if (del) { e.stopPropagation(); this._deleteChanger(del.dataset.voChangerDelete); return; }
+            const pick = e.target.closest('[data-vo-changer]');
+            if (pick) { this._openChangerPicker(false); changer.querySelector('.rr-mg-pick')?.focus(); this._setChanger(pick.dataset.voChanger); }
+        }, { signal });
+        changer?.addEventListener('keydown', e => {
+            const menu = changer.querySelector('.rr-mg-menu'); if (!menu) return;
+            if (e.key === 'Escape' && !menu.hidden) { e.preventDefault(); e.stopPropagation(); this._openChangerPicker(false); changer.querySelector('.rr-mg-pick')?.focus(); }
+        }, { signal });
+        this.root.ownerDocument.addEventListener('pointerdown', e => { const menu = changer && changer.querySelector('.rr-mg-menu'); if (menu && !menu.hidden && !e.target.closest('.rr-vo-changer-picker')) this._openChangerPicker(false); }, { signal });
+        q('.rr-vo-revoice-delivery')?.addEventListener('change', e => {
+            const v = Number(e.target.value); this.revoice.delivery = VO_ITTS_DELIVERY.some(([d]) => d === v) ? v : 0.5;
+            this._revoiceChanged();
+        }, { signal });
+        q('.rr-vo-revoice-language')?.addEventListener('change', e => {
+            this.revoice.language = VO_ITTS_LANGUAGES[e.target.value] ? e.target.value : '';
+            this._revoiceChanged();
+        }, { signal });
+        q('.rr-vo-revoice-words')?.addEventListener('change', e => {
+            const text = e.target.value.trim();
+            this._words = { serial: this._takeSerial, text, language: voGuessLanguage(text) };
+            this._revoiceChanged();
+        }, { signal });
+        click('.rr-vo-revoice-go', () => this._revoiceAndPlay());
+        // IndexTTS takes differ (on a Russian speaker, how accented from 0.77 to 0.99 English by a language-ID meter,
+        // 2026-12-16): another take, kept if liked.
+        click('.rr-vo-revoice-again', () => { this._ittsTake = (this._ittsTake || 1) + 1; this._revoiceAndPlay(); });
         click('.rr-vo-save', () => this._save(false));
         click('.rr-vo-save-as', () => this._save(true));
         q('.rr-vo-sources').addEventListener('click', e => {
@@ -547,8 +782,11 @@ class VoiceoverStudio {
             this.source = b.dataset.source;
             for (const tab of this.root.querySelectorAll('[data-source]')) tab.classList.toggle('is-on', tab === b);
             for (const pane of this.root.querySelectorAll('[data-pane]')) pane.hidden = pane.dataset.pane !== this.source;
+            for (const el of this.root.querySelectorAll('.rr-vo-revoice, .rr-vo-line-head')) el.hidden = this.source === 'speech';
             this._saveConfig();
             this._warmSpeech();
+            // The voice changer belongs to a recorded or opened line: the voice follows the source shown.
+            if (this.take) this._renderVoice();
         }, { signal });
         q('.rr-vo-presets').addEventListener('click', e => {
             const row = e.target.closest('[data-preset]'); if (!row) return;
@@ -568,16 +806,24 @@ class VoiceoverStudio {
             const group = this.root.querySelector('.rr-vo-speaker-group'); if (group) group.textContent = this._t(voSpeakerGroup(this.speaker));
             this._saveConfig();
         }, { signal });
-        q('.rr-vo-engine').addEventListener('change', e => {
-            this.engine = e.target.value === 'omni' ? 'omni' : 'kokoro';
-            if (this._engine() !== this.engine) this._status(this._t('OmniVoice does not run on this computer yet: Kokoro speaks instead.'));
-            const omni = this._engine() === 'omni';
-            for (const el of this.root.querySelectorAll('.rr-vo-omni-only')) el.hidden = !omni;
-            for (const el of this.root.querySelectorAll('.rr-vo-kokoro-only')) el.hidden = omni;
-            const note = this.root.querySelector('.rr-vo-speech-status'); if (note) note.textContent = this._speechNote();
-            const hint = this.root.querySelector('.rr-vo-marks-hint'); if (hint) hint.textContent = this._marksHint();
-            this._speechReady = false; this._saveConfig(); this._showModel(); this._warmSpeech();
+        q('.rr-vo-engine-picker').addEventListener('click', e => {
+            if (e.target.closest('.rr-mg-pick')) { this._openEnginePicker(q('.rr-vo-engine-picker .rr-mg-menu').hidden); return; }
+            const get = e.target.closest('[data-vo-get]'); if (get) { e.stopPropagation(); this._openEnginePicker(false); this._setEngine(get.dataset.voGet); this._getModel(); return; }
+            const del = e.target.closest('[data-vo-delete]'); if (del) { e.stopPropagation(); this._deleteEngine(del.dataset.voDelete); return; }
+            const row = e.target.closest('[data-vo-engine]'); if (!row) return;
+            this._openEnginePicker(false);
+            this._setEngine(row.dataset.voEngine);
+            q('.rr-vo-engine-picker .rr-mg-pick')?.focus();
         }, { signal });
+        q('.rr-vo-engine-picker').addEventListener('keydown', e => {
+            const menu = q('.rr-vo-engine-picker .rr-mg-menu'); if (!menu) return;
+            if (e.key === 'Escape' && !menu.hidden) { e.preventDefault(); e.stopPropagation(); this._openEnginePicker(false); q('.rr-vo-engine-picker .rr-mg-pick')?.focus(); return; }
+            const rows = [...menu.querySelectorAll('[data-vo-engine]')], at = rows.indexOf(document.activeElement && document.activeElement.closest ? document.activeElement.closest('[data-vo-engine]') : null);
+            if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !menu.hidden) { e.preventDefault(); rows[(at + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length]?.focus(); }
+            if ((e.key === 'Enter' || e.key === ' ') && at >= 0 && e.target === rows[at]) { e.preventDefault(); rows[at].click(); }
+        }, { signal });
+        // A click outside the open list closes it.
+        this.root.ownerDocument.addEventListener('pointerdown', e => { const menu = q('.rr-vo-engine-picker .rr-mg-menu'); if (menu && !menu.hidden && !e.target.closest('.rr-vo-engine-picker')) this._openEnginePicker(false); }, { signal });
         q('.rr-vo-omni-character').addEventListener('change', e => {
             const character = VO_OMNI_CHARACTERS.find(c => c.id === e.target.value);
             this.omni = voCleanOmni({ ...(character ? character.voice : this.omni), character: e.target.value, seed: this.omni.seed });
@@ -959,10 +1205,12 @@ class VoiceoverStudio {
     /** The take as the voice, with tone and space: an AudioBuffer (`this.result`). */
     async _renderVoice() {
         if (!this.take) { this.result = null; this._drawWaves(); return null; }
-        const token = ++this._renderToken, s = this.settings, rate = this.take.rate;
+        // Changed into another voice (the voice changer), the voice is made from that: the same line in the same time.
+        const base = this._revoiceWanted() && this._converted && this._converted.serial === this._takeSerial ? this._converted : this.take;
+        const token = ++this._renderToken, s = this.settings, rate = base.rate;
         // Trimming moves the take's start: the moments move with it.
-        const [cut, end] = this.trim ? RRVoiceDSP.trimRange(this.take.samples, rate) : [0, this.take.samples.length];
-        let samples = cut === 0 && end === this.take.samples.length ? this.take.samples : this.take.samples.slice(cut, end);
+        const [cut, end] = this.trim ? RRVoiceDSP.trimRange(base.samples, rate) : [0, base.samples.length];
+        let samples = cut === 0 && end === base.samples.length ? base.samples : base.samples.slice(cut, end);
         const moments = this.moments.map(m => ({ ...m, start: m.start - cut / rate, end: m.end - cut / rate }));
         const timing = {};
         samples = RRVoiceDSP.transform(samples, rate, s, moments, timing);
@@ -1028,6 +1276,9 @@ class VoiceoverStudio {
     // ── Playing ───────────────────────────────────────────────────────────────
     /** Plays the take ('take', as it came) or the voice ('voice', the finished line) from `from` seconds, or from its playhead. */
     async _play(wave = 'voice', from) {
+        // Only the latest request plays (owner, 2026-12-16: Play pressed while a voice was being made played both,
+        // one over the other): each waits for its buffer, and one asked after it wins.
+        const ticket = this._playTicket = (this._playTicket || 0) + 1;
         this._stop();
         let buffer;
         if (wave === 'take') {
@@ -1037,13 +1288,15 @@ class VoiceoverStudio {
         } else {
             buffer = this.result || await this._renderVoice();
         }
+        if (ticket !== this._playTicket) return;
         if (!buffer) { this._status(this._t('Speak, record or open a line first.')); return; }
         let offset = from === undefined ? this._head[wave] || 0 : from;
         if (offset >= buffer.duration - 0.02) offset = 0;
         this._audio = this._audio || new AudioContext();
         if (this._audio.state === 'suspended') await this._audio.resume().catch(() => {});
         // A take finished, or a voice made, after the tool was left: not played over the next tool.
-        if (!this._shown) return;
+        if (!this._shown || ticket !== this._playTicket) return;
+        this._stop();
         const node = this._audio.createBufferSource(); node.buffer = buffer; node.connect(this._audio.destination);
         const playing = { node, wave, offset, startedAt: this._audio.currentTime, duration: buffer.duration };
         node.onended = () => {
@@ -1064,6 +1317,7 @@ class VoiceoverStudio {
     }
     /** Stops playing; the playhead stays where it got to, and Play goes on from there. */
     _stop() {
+        if (this._sampleNode) { try { this._sampleNode.stop(); } catch (_) {} this._sampleNode = null; }
         const playing = this._playing; this._playing = null;
         if (!playing) return;
         try { playing.node.stop(); } catch (e) {}
@@ -1074,6 +1328,7 @@ class VoiceoverStudio {
     /** A new take: kept on disk, drawn, and heard as the voice. */
     async _setTake(samples, rate, moments = []) {
         this.take = { samples, rate };
+        this._takeSerial++; this._converted = null; this._ittsTake = 1;
         this.moments = RRVoiceDSP.cleanMoments(moments);
         this._selection = null; this._picked = -1; this._head = { take: 0, voice: 0 }; this._spokenKey = null;
         this._keepTake();
@@ -1081,8 +1336,11 @@ class VoiceoverStudio {
         this.result = null;
         this._drawWaves();
         this._showEmotionRow();
+        const run = this._revoiceRun = (this._revoiceRun || 0) + 1;
+        if (this._revoiceWanted()) { this._revoiceBusy = true; this._showRevoiceState(); try { await this._convert(); } finally { if (run === this._revoiceRun) { this._revoiceBusy = false; this._showRevoiceState(); } } }
+        if (run !== this._revoiceRun) return;
         await this._renderVoice();
-        this._play('voice', 0);
+        if (run === this._revoiceRun) this._play('voice', 0);
     }
 
     // ── Sources ───────────────────────────────────────────────────────────────
@@ -1484,6 +1742,341 @@ class VoiceoverStudio {
             select.onchange = () => { this._micId = select.value; };
         } catch (e) { /* none listed: the default is used */ }
     }
+    // ── The voice changer ─────────────────────────────────────────────────────
+    /**
+     * What OmniVoice says as a voice's sample: calm sentences with every kind of sound in them, about nine seconds (the
+     * first build's one sentence was about five; more of the voice gives the changer more of its sound to take).
+     */
+    static REVOICE_SAMPLE = 'The morning light came slowly over the hills, and one by one the windows of the village began to glow. '
+        + 'Somewhere a dog was barking, a kettle whistled, and the baker pushed open his heavy wooden door.';
+    /** The voices a line can become: its own (''), one OmniVoice speaks a sample of ('omni'), or a sample's ('file'). */
+    static revoiceTargets() { return ['', 'omni', 'real', 'file']; }
+    /** The OmniVoice description of the voice to become, and its voice number. */
+    _revoiceOmni() { return { instruct: voOmniInstruct(this.revoice.omni), seed: this.revoice.omni.seed }; }
+    /** What the take becomes now: the target and its sample, so a new one is made only when one of them changes. */
+    _revoiceKey() {
+        const target = this.revoice.target;
+        const words = this.revoice.changer === 'itts' && this._words && this._words.serial === this._takeSerial ? [this._words.text, this.revoice.language, this.revoice.delivery] : null;
+        return JSON.stringify([this._takeSerial, this._ittsTake || 1, this.revoice.changer, target, target === 'omni' ? this._revoiceOmni() : null, target === 'file' ? this.revoice.file : '', target === 'real' ? this.revoice.real : null, words]);
+    }
+    /** Whether the changer's model (and the engine it runs in) is on this computer. */
+    _revoiceReady() {
+        if (typeof require !== 'function' || !window.RRAudioEngine || !window.RRForgeModels) return false;
+        const id = this.revoice.changer;
+        try { return RRAudioEngine.supported(id) && RRAudioEngine.builds(id) && !this._changerMissing(id).length; } catch (_) { return false; }
+    }
+    /** The packs a changer still needs here (the engine, its model, and the models it asks first: the accent changer's speech to text). */
+    _changerMissing(id) {
+        const changer = VO_CHANGERS.find(c => c.id === id), packs = [];
+        for (const model of [id, ...(changer.extra || [])]) for (const pack of RRAudioEngine.needs(model).packs) if (!packs.some(p => p.id === pack.id)) packs.push(pack);
+        if (this.revoice.target === 'real') { const voices = RRForgeModels.pack('voice-accents'); if (!RRForgeModels.status(voices).installed) packs.push(voices); }
+        return packs;
+    }
+    async _setChanger(id) {
+        if (!VO_CHANGERS.some(c => c.id === id) || id === this.revoice.changer) return;
+        this.revoice.changer = id;
+        this._showRevoice(); this._revoiceChanged();
+    }
+    _revoiceWanted() { return this.source !== 'speech' && !!this.revoice.target && this._revoiceReady(); }
+    /** Where a voice changer stands here (as `_engineState` for the voice models). */
+    _changerState(id) {
+        const state = { runs: false, missing: 0, onDisk: 0, removable: false };
+        if (typeof require !== 'function' || !window.RRForgeModels || !window.RRAudioEngine) return state;
+        try {
+            const changer = VO_CHANGERS.find(c => c.id === id), pack = RRForgeModels.pack(changer.pack);
+            state.runs = RRAudioEngine.supported(id); state.built = RRAudioEngine.builds(id);
+            if (state.runs && state.built) state.missing = this._changerMissing(id).reduce((n, p) => n + RRForgeModels.status(p).missingBytes, 0);
+            state.removable = RRForgeModels.removable(pack);
+            if (!state.missing) state.onDisk = RRForgeModels.bytes(pack) + (changer.extra || []).reduce((n, m) => n + RRForgeModels.bytes(RRForgeModels.pack(RRAudioEngine.MODELS[m].pack)), 0);
+        } catch (error) { console.warn('[VoiceoverStudio] voice changer state', error); }
+        return state;
+    }
+    /** The voice changer, chosen from a list as the voice model is: what it does, its size, Download or Delete. */
+    _renderChangerPicker() {
+        const esc = rrEscapeHtml, t = s => esc(this._t(s)), mb = b => (b >= 1073741824 ? (b / 1073741824).toFixed(1) + ' GB' : Math.max(1, Math.round(b / 1048576)) + ' MB');
+        const current = VO_CHANGERS.find(c => c.id === this.revoice.changer) || VO_CHANGERS[0], now = this._changerState(current.id);
+        const badgeOf = c => c.id === 'mio' ? ` <span class="rr-mg-recommended" title="${t('Our pick: quick, and keeps the feeling of the line')}">${t('Recommended')}</span>` : '';
+        const option = c => {
+            const st = this._changerState(c.id);
+            const right = !st.runs ? `<span class="rr-mg-ready">${t('Desktop editor only')}</span>`
+                : !st.built ? `<span class="rr-mg-ready">${t('Needs a newer audio engine')}</span>`
+                : st.missing ? `<button class="rr-btn-chip rr-mg-get" data-vo-changer-get="${c.id}" title="${t('Download it to this computer, once')}">${t('Download')} (${mb(st.missing)})</button>`
+                : `<span class="rr-mg-ready">${st.onDisk ? mb(st.onDisk) : ''}</span>${st.removable ? `<button class="rr-btn-chip rr-mg-delete" data-vo-changer-delete="${c.id}" title="${t('Delete it from this computer to free the space (it can be downloaded again)')}">${t('Delete')}</button>` : ''}`;
+            return `<div class="rr-mg-option${c === current ? ' is-on' : ''}" role="option" aria-selected="${c === current}" data-vo-changer="${c.id}" tabindex="-1">
+                <div class="rr-mg-option-text"><span class="rr-mg-model-name">${esc(c.title)}${badgeOf(c)}</span><span class="rr-mg-model-note">${t(c.note)}</span></div>
+                <div class="rr-mg-option-state">${right}</div></div>`;
+        };
+        const label = this._gettingRevoice ? esc(this._t('Downloading… {p}%', { p: this._gettingRevoice.pct || 0 })) : !now.runs ? t('Desktop editor only') : !now.built ? t('Needs a newer audio engine') : now.missing ? `${t('Not downloaded')} (${mb(now.missing)})` : '';
+        return `<div class="rr-mg-pick-wrap"><button class="rr-input rr-mg-pick" aria-haspopup="listbox" aria-expanded="false"><span class="rr-mg-model-name">${esc(current.title)}${badgeOf(current)}</span>${label ? `<span class="rr-mg-pick-state">${label}</span>` : ''}<span class="rr-mg-pick-arrow">▾</span></button>
+            <div class="rr-mg-menu" role="listbox" aria-label="${t('Voice changer')}" hidden>${VO_CHANGERS.map(option).join('')}</div></div>`;
+    }
+    _refreshChanger() {
+        const box = this.root && this.root.querySelector('.rr-vo-changer-picker'); if (!box) return;
+        const open = !box.querySelector('.rr-mg-menu')?.hidden;
+        box.innerHTML = this._renderChangerPicker();
+        if (open) this._openChangerPicker(true);
+    }
+    _openChangerPicker(open) {
+        const box = this.root && this.root.querySelector('.rr-vo-changer-picker'), menu = box && box.querySelector('.rr-mg-menu'), button = box && box.querySelector('.rr-mg-pick'); if (!menu || !button) return;
+        menu.hidden = !open; button.setAttribute('aria-expanded', String(open));
+        if (open) (menu.querySelector('.is-on') || menu.firstElementChild)?.focus();
+    }
+    async _deleteChanger(id) {
+        const changer = VO_CHANGERS.find(c => c.id === id), pack = RRForgeModels.pack(changer.pack), mb = Math.round(RRForgeModels.bytes(pack) / 1048576);
+        if (!(await RRDialog.confirm(this._t('Delete {name} from this computer? It frees {mb} MB; you can download it again whenever you want it.', { name: changer.title, mb }), { title: this._dialogTitle(), ok: this._t('Delete'), kind: 'warning' }))) return;
+        if (window.RRAudioEngine) RRAudioEngine.stop(); // the engine may hold the file open
+        try {
+            const freed = RRForgeModels.remove(pack);
+            this._status(this._t('{name} deleted: {mb} MB freed.', { name: changer.title, mb: Math.round(freed / 1048576) }));
+        } catch (error) { this._status(this._t('Could not delete it: {error}', { error: error.message })); }
+        this._converted = null;
+        this._showRevoice();
+        if (this.take) this._renderVoice();
+    }
+    _showRevoice() {
+        const box = this.root && this.root.querySelector('.rr-vo-revoice'); if (!box) return;
+        const target = this.revoice.target;
+        for (const el of box.querySelectorAll('.rr-vo-revoice-omni-only')) el.hidden = target !== 'omni';
+        for (const el of box.querySelectorAll('.rr-vo-revoice-file-only')) el.hidden = target !== 'file';
+        for (const el of box.querySelectorAll('.rr-vo-revoice-real-only')) el.hidden = target !== 'real';
+        // The selects show the settings as they are (a setting changed in code, or a loaded voice, included).
+        const sync = (sel, value) => { const el = box.querySelector(sel); if (el && el.value !== String(value)) el.value = String(value); };
+        sync('.rr-vo-revoice-target', target); sync('.rr-vo-revoice-delivery', this.revoice.delivery); sync('.rr-vo-revoice-language', this.revoice.language);
+        sync('[data-revoice-real="accent"]', this.revoice.real.accent); sync('[data-revoice-real="gender"]', this.revoice.real.gender);
+        const from = box.querySelector('.rr-vo-revoice-real-from'), speaker = target === 'real' ? this._realVoice() : null;
+        if (from) from.textContent = speaker && speaker.from ? this._t('From {place}', { place: speaker.from }) : '';
+        const hear = box.querySelector('.rr-vo-revoice-hear'); if (hear) hear.hidden = !target || (target === 'file' && !this.revoice.file);
+        const name = box.querySelector('.rr-vo-revoice-file-name'); if (name) name.textContent = this.revoice.file || '';
+        const accent = this.revoice.changer === 'itts';
+        for (const el of box.querySelectorAll('.rr-vo-revoice-itts-only')) el.hidden = !accent || !target;
+        const words = box.querySelector('.rr-vo-revoice-words');
+        if (words && document.activeElement !== words) words.value = this._words && this._words.serial === this._takeSerial ? this._words.text : '';
+        this._refreshChanger();
+        // As Text to Speech's: a notice under the picker while the changer is not on this computer.
+        const model = box.querySelector('.rr-vo-revoice-model'), note = box.querySelector('.rr-vo-revoice-note');
+        const st = this._changerState(this.revoice.changer), ready = this._revoiceReady();
+        model.hidden = ready || !st.runs || !st.built;
+        if (!model.hidden && !this._gettingRevoice) model.querySelector('.rr-vo-revoice-model-text').textContent = accent
+            ? this._t('The accent changer needs its models ({mb} MB), downloaded once.', { mb: Math.round(st.missing / 1048576) })
+            : this._t('The voice changer needs its model ({mb} MB), downloaded once.', { mb: Math.round(st.missing / 1048576) });
+        let omniMissing = false;
+        try { omniMissing = !RRForgeModels.status(RRForgeModels.pack('voice-omni')).installed; } catch (_) { /* no packs here */ }
+        let text = '';
+        if (!st.runs) text = this._t('The voice changer needs the desktop editor\'s audio engine.');
+        else if (!st.built) text = this._t('IndexTTS needs a newer audio engine than this computer has: it comes with the next update.');
+        else if (!target) text = this._t('Pick a voice to become: your line keeps its timing and feeling, in that voice. The voices on the left work on it as before.');
+        else if (target === 'omni' && omniMissing) text = this._t('OmniVoice voices need OmniVoice: download it from Text to Speech › Voice model, or choose a sound file of the voice.');
+        else if (target === 'file' && !this.revoice.file) text = this._t('Choose a sound file of the voice: a few seconds of clear speech.');
+        else if (target === 'real' && !accent) text = this._t('Your line takes on this speaker\'s voice. MioCodec keeps your own pronunciation: for the speaker\'s accent too, pick IndexTTS 2.5 in Voice changer.');
+        else if (accent && target) text = this._t('Your line is spoken again in this voice and accent, your recording guiding its feeling. It says the Spoken words above: correct any, then Change Voice.');
+        else if (target === 'omni') text = this._t('Your line keeps your words, timing and feeling, and takes on this voice. It also keeps your pronunciation: for an accent, say the line in it yourself (Hear the Voice plays it to copy).');
+        else if (ready) text = this._t('Your line plays in the chosen voice; Play Original plays it as you said it.');
+        if (note) note.textContent = text;
+        this._showRevoiceState();
+    }
+    /**
+     * The voice the line becomes, played: OmniVoice's sample of it, or the chosen file's. Changing a voice keeps the
+     * speaker's pronunciation (owner, 2026-12-16: every accent "sounds American, just like me"), so an accent is the
+     * speaker's to perform, and this is the voice to copy. A second press stops it.
+     */
+    async _hearRevoiceSample() {
+        if (this._sampleNode) { this._stop(); return; }
+        const ticket = this._playTicket = (this._playTicket || 0) + 1;
+        try {
+            if (this.revoice.target === 'omni' && !RRAudioEngine.supported('omni')) throw new Error(this._t('The voice changer needs the desktop editor\'s audio engine.'));
+            const file = await this._revoiceSample();
+            const bytes = require('fs').readFileSync(file);
+            this._audio = this._audio || new AudioContext();
+            const buffer = await this._audio.decodeAudioData(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+            if (ticket !== this._playTicket) return;
+            this._stop();
+            const node = this._audio.createBufferSource(); node.buffer = buffer; node.connect(this._audio.destination);
+            node.onended = () => { if (this._sampleNode === node) this._sampleNode = null; };
+            this._sampleNode = node; node.start();
+            this._status(this._t('Playing the voice to become.'));
+        } catch (error) { this._status(this._t('The voice could not be played: {error}', { error: error.message })); }
+    }
+    async _setRevoiceTarget(target) {
+        this.revoice.target = VoiceoverStudio.revoiceTargets().includes(target) ? target : '';
+        this._saveConfig();
+        this._showRevoice();
+        if (target === 'file' && !this.revoice.file) { this._pickRevoiceSample(); return; }
+        this._revoiceChanged();
+    }
+    async _revoiceAndPlay() {
+        if (!this.take || this.source === 'speech') return;
+        const run = this._revoiceRun = (this._revoiceRun || 0) + 1;
+        this._revoiceBusy = true; this._showRevoiceState();
+        try { if (this._revoiceWanted()) await this._convert(); }
+        finally { if (run === this._revoiceRun) { this._revoiceBusy = false; this._showRevoiceState(); } }
+        if (run !== this._revoiceRun) return; // a later request plays its own voice
+        await this._renderVoice();
+        if (run === this._revoiceRun) this._play('voice', 0);
+    }
+    /** A voice setting changed: kept, and the voice shown marked out of date until Change Voice (owner, 2026-12-16: a change quietly remade the voice, with no button to say how). */
+    _revoiceChanged() {
+        this._saveConfig();
+        this._showRevoiceState();
+        if (this.take && this.source !== 'speech' && !this._revoiceWanted()) this._renderVoice(); // My own voice: nothing to make
+    }
+    /** The line under Change Voice: what pressing it would do, or that the voice below is current. */
+    _showRevoiceState() {
+        const box = this.root && this.root.querySelector('.rr-vo-revoice'); if (!box) return;
+        const go = box.querySelector('.rr-vo-revoice-go'), state = box.querySelector('.rr-vo-revoice-state');
+        const ready = this._revoiceReady(), target = this.revoice.target, made = this._converted && this._converted.serial === this._takeSerial;
+        let text = '';
+        if (this._revoiceBusy) text = this._t('Working…');
+        else if (!target) text = '';
+        else if (!ready) text = '';
+        else if (!this.take) text = this._t('Record or open a line first.');
+        else if (made && this._converted.key === this._revoiceKey()) text = this._t('The voice below is made with these settings.');
+        else if (made) text = this._t('Settings changed: press Change Voice to hear them.');
+        else text = this._t('Press Change Voice to make your line in this voice.');
+        if (go) go.disabled = !!this._revoiceBusy || !target || !ready || !this.take;
+        const again = box.querySelector('.rr-vo-revoice-again');
+        if (again) { again.hidden = this.revoice.changer !== 'itts' || !target; again.disabled = !!this._revoiceBusy || !made || !ready; }
+        if (state) { state.textContent = text; state.classList.toggle('is-stale', !!made && !this._revoiceBusy && this._converted.key !== this._revoiceKey()); }
+    }
+    /** A sound file of the voice to become: its first ten seconds kept as the changer's sample. */
+    _pickRevoiceSample() {
+        const picker = document.createElement('input');
+        picker.type = 'file'; picker.accept = 'audio/*,.ogg,.wav,.mp3,.m4a,.flac'; picker.style.display = 'none';
+        picker.addEventListener('change', async () => {
+            const file = picker.files && picker.files[0]; picker.remove(); if (!file) return;
+            try {
+                this._audio = this._audio || new AudioContext();
+                const decoded = await this._audio.decodeAudioData(await file.arrayBuffer());
+                const samples = decoded.getChannelData(0).slice(0, Math.round(decoded.sampleRate * 10));
+                const fs = require('fs'); fs.mkdirSync(this._dir('revoice'), { recursive: true });
+                fs.writeFileSync(this._dir('revoice', 'ref-file.wav'), voWav(samples, decoded.sampleRate));
+                this.revoice = { ...this.revoice, target: 'file', file: file.name };
+                this._saveConfig();
+                const select = this.root.querySelector('.rr-vo-revoice-target'); if (select) select.value = 'file';
+                this._showRevoice(); this._revoiceChanged();
+            } catch (error) { this._status(this._t('{name} could not be read: {error}', { name: file.name, error: error.message })); }
+        });
+        picker.addEventListener('cancel', () => { picker.remove(); if (!this.revoice.file) { this.revoice.target = ''; this._saveConfig(); const s = this.root.querySelector('.rr-vo-revoice-target'); if (s) s.value = ''; this._showRevoice(); } });
+        document.body.appendChild(picker); picker.click();
+    }
+    /** The sample of the voice to become, as a WAV path: the chosen file's, or one OmniVoice speaks once and keeps. */
+    /** The chosen real speaker from the voice-accents pack's voices.json, or null when the pack is not here. */
+    _realVoice() {
+        try {
+            const pack = RRForgeModels.pack('voice-accents'), list = RRForgeModels.locate(pack, 'voices.json'); if (!list) return null;
+            const voices = (this._realVoices = this._realVoices || JSON.parse(require('fs').readFileSync(list, 'utf8')).voices);
+            return voices.find(v => v.id === this.revoice.real.accent && v.gender === this.revoice.real.gender) || null;
+        } catch (_) { return null; }
+    }
+    async _revoiceSample() {
+        const fs = require('fs'), path = require('path');
+        fs.mkdirSync(this._dir('revoice'), { recursive: true });
+        if (this.revoice.target === 'real') {
+            const voice = this._realVoice(), source = voice && RRForgeModels.locate(RRForgeModels.pack('voice-accents'), voice.file);
+            if (!source) throw new Error(this._t('The accent voices are not downloaded yet.'));
+            const file = this._dir('revoice', `ref-real-${voice.id}-${voice.gender}.wav`);
+            if (fs.existsSync(file)) return file;
+            const bytes = fs.readFileSync(source);
+            this._audio = this._audio || new AudioContext();
+            const decoded = await this._audio.decodeAudioData(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+            fs.writeFileSync(file, voWav(decoded.getChannelData(0), decoded.sampleRate));
+            return file;
+        }
+        if (this.revoice.target === 'file') {
+            const file = this._dir('revoice', 'ref-file.wav');
+            if (!fs.existsSync(file)) throw new Error(this._t('Choose a sound file of the voice first.'));
+            return file;
+        }
+        const omni = this._revoiceOmni();
+        const name = 'ref-' + require('crypto').createHash('sha1').update(JSON.stringify([VoiceoverStudio.REVOICE_SAMPLE, omni])).digest('hex').slice(0, 16) + '.wav';
+        const file = path.join(this._dir('revoice'), name);
+        if (fs.existsSync(file)) return file;
+        if (RRAudioEngine.needs('omni').packs.length) throw new Error(this._t('OmniVoice voices need OmniVoice: download it from Text to Speech › Voice model, or choose a sound file of the voice.'));
+        this._status(this._t('Making a sample of the voice…'), true);
+        // A few calm sentences in the voice: what the changer takes its sound from.
+        const result = await RRAudioEngine.run('omni', { text: VoiceoverStudio.REVOICE_SAMPLE, seed: omni.seed, options: { instruct: omni.instruct } });
+        const wav = voReadWav(new Uint8Array(result.wav.buffer, result.wav.byteOffset, result.wav.byteLength));
+        const samples = voNoDrift(wav.samples, wav.rate);
+        let peak = 0; for (const v of samples) peak = Math.max(peak, Math.abs(v));
+        if (peak > 0.01 && peak < 0.9) for (let i = 0; i < samples.length; i++) samples[i] *= 0.9 / peak;
+        fs.writeFileSync(file, voWav(samples, wav.rate));
+        return file;
+    }
+    /**
+     * The take changed into the chosen voice (kept for it until the take or the voice changes). One at a time: the
+     * engine holds one model, and two asked at once (a download ending as a line came in) failed with "every loaded
+     * model is busy" (measured 2026-12-16). A request queued behind one that already made its voice does nothing.
+     */
+    async _convert() {
+        const run = (this._converting || Promise.resolve()).catch(() => {}).then(() => this._convertNow());
+        this._converting = run;
+        try { return await run; } finally { if (this._converting === run) this._converting = null; }
+    }
+    async _convertNow() {
+        if (!this.take || !this._revoiceWanted()) return false;
+        let key = this._revoiceKey();
+        if (this._converted && this._converted.key === key) return true;
+        const started = performance.now(), accent = this.revoice.changer === 'itts';
+        try {
+            const sample = await this._revoiceSample();
+            const fs = require('fs'), line = this._dir('revoice', 'line.wav');
+            fs.writeFileSync(line, voWav(this.take.samples, this.take.rate));
+            let result;
+            if (accent) {
+                // What the line says, heard once per take (the user corrects it in Words), then said again.
+                if (!this._words || this._words.serial !== this._takeSerial) {
+                    this._status(this._t('Listening to the words…'), true);
+                    const heard = await RRAudioEngine.run('asr', { audio: line, options: { audio_chunk_mode: 'none' } }), text = String(heard.text || '').trim();
+                    this._words = { serial: this._takeSerial, text, language: voGuessLanguage(text) };
+                    this._showRevoice();
+                    key = this._revoiceKey();
+                }
+                if (!this._words.text) throw new Error(this._t('no words were heard in the line'));
+                const language = this.revoice.language || this._words.language;
+                if (!VO_ITTS_LANGUAGES[language]) throw new Error(this._t('IndexTTS speaks English, Chinese, Japanese, Spanish and Arabic; this line sounds like another language'));
+                this._status(this._t('Speaking it in the new voice…'), true);
+                result = await RRAudioEngine.run('itts', { text: this._words.text, voice_ref: sample, audio: line, seed: this._ittsTake || 1, options: { language, emotion_alpha: String(this.revoice.delivery) } });
+            } else {
+                this._status(this._t('Changing the voice…'), true);
+                result = await RRAudioEngine.run('mio', { audio: line, voice_ref: sample });
+            }
+            const wav = voReadWav(new Uint8Array(result.wav.buffer, result.wav.byteOffset, result.wav.byteLength));
+            this._converted = { key, serial: this._takeSerial, samples: RRVoiceDSP.sanitize(wav.samples), rate: wav.rate };
+            this._status(this._t('Changed into the chosen voice in {t} s on the {where}.', { t: ((performance.now() - started) / 1000).toFixed(1), where: this._t(result.backend === 'cpu' ? 'processor' : 'graphics card') }));
+            return true;
+        } catch (error) {
+            console.error('[VoiceoverStudio] voice changer', error);
+            this._converted = null;
+            this._status(this._t('The voice could not be changed: {error}', { error: error.message }));
+            return false;
+        }
+    }
+    async _getRevoiceModel() {
+        if (this._gettingRevoice) return;
+        const box = this.root.querySelector('.rr-vo-revoice-model'), bar = box.querySelector('.rr-vo-revoice-bar'), button = box.querySelector('.rr-vo-revoice-get'), text = box.querySelector('.rr-vo-revoice-model-text');
+        this._gettingRevoice = { pct: 0 }; button.disabled = true; bar.hidden = false; this._refreshChanger();
+        try {
+            const packs = this._changerMissing(this.revoice.changer), total = packs.reduce((n, pack) => n + RRForgeModels.status(pack).missingBytes, 0);
+            let before = 0;
+            for (const pack of packs) {
+                const size = RRForgeModels.status(pack).missingBytes;
+                await RRForgeModels.download(pack, { onProgress: p => {
+                    const done = before + p.done;
+                    bar.querySelector('span').style.width = (100 * done / Math.max(1, total)).toFixed(1) + '%';
+                    text.textContent = this._t('Downloading the voice changer: {a} of {b} MB', { a: Math.round(done / 1048576), b: Math.round(total / 1048576) });
+                    const pct = Math.floor(100 * done / Math.max(1, total)); if (pct !== this._gettingRevoice.pct) { this._gettingRevoice.pct = pct; this._refreshChanger(); }
+                } });
+                before += size;
+            }
+            this._gettingRevoice = false; bar.hidden = true; button.disabled = false;
+            this._showRevoice();
+            this._status(this._t('The voice changer is ready.'));
+            this._revoiceChanged();
+        } catch (error) {
+            this._gettingRevoice = false; button.disabled = false; bar.hidden = true; this._refreshChanger();
+            text.textContent = this._t('The voice changer could not be downloaded: {error}', { error: error.message });
+        }
+    }
+
     async _record() {
         if (!navigator.mediaDevices?.getUserMedia) { this._status(this._t('This computer offers no microphone.')); return; }
         let stream;

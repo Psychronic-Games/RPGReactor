@@ -56,6 +56,13 @@ function rrSliderShow(el, value, digits) {
     if (el.tagName === 'INPUT') el.value = text; else el.textContent = text;
 }
 
+/**
+ * The preview's and the GIF's speed: 30 pictures a second (owner, 2026-12-16: the 15 fps choice "doesn't look very
+ * good"; the 15 / 30 buttons are gone). How fast the game plays animations is the project's own setting, Database ›
+ * System 2 › Advanced Settings › Animation Frame Rate.
+ */
+const AG_PREVIEW_FPS = 30;
+
 class AnimationGenerator {
     constructor() {
         this.root = null;
@@ -90,7 +97,6 @@ class AnimationGenerator {
         // Live preview state.
         this.previewFrame = 0;
         this.playing = true;
-        this.previewFps = 15; // Matches RPG Maker MV in-game 2D animation speed (_rate = 4); toggleable to 30 fps
         this._playTimer = null;
 
         // Animation list filters.
@@ -215,7 +221,7 @@ class AnimationGenerator {
     _resetProjectState() {
         const fresh = new AnimationGenerator();
         for (const key of ['frameWidth', 'frameHeight', 'frameCount', 'layers', 'activeLayerId',
-            'previewMode', 'previewSingle', 'previewFrame', 'previewFps', 'interpolation',
+            'previewMode', 'previewSingle', 'previewFrame', 'interpolation',
             'outputName', 'designGroup', '_openedDesign']) {
             this[key] = fresh[key];
         }
@@ -274,7 +280,6 @@ class AnimationGenerator {
             if (cfg.frameWidth)  this.frameWidth  = parseInt(cfg.frameWidth)  || this.frameWidth;
             if (cfg.frameHeight) this.frameHeight = parseInt(cfg.frameHeight) || this.frameHeight;
             if (cfg.frameCount)  this.frameCount  = Math.max(1, Math.min(MAX_FRAMES, parseInt(cfg.frameCount) || this.frameCount));
-            if (cfg.previewFps === 15 || cfg.previewFps === 30) this.previewFps = cfg.previewFps;
             if (cfg.interpolation === 'nearest' || cfg.interpolation === 'linear') this.interpolation = cfg.interpolation;
             if (typeof cfg.outputName === 'string') this.outputName = AnimationGenerator.cleanOutputName(cfg.outputName);
             if (cfg.previewMode === 'single' || cfg.previewMode === 'composite') this.previewMode = cfg.previewMode;
@@ -390,7 +395,6 @@ class AnimationGenerator {
                 frameWidth: this.frameWidth,
                 frameHeight: this.frameHeight,
                 frameCount: this.frameCount,
-                previewFps: this.previewFps,
                 interpolation: this.interpolation,
                 outputName: this.outputName,
                 layers: layersForSave,
@@ -680,8 +684,7 @@ class AnimationGenerator {
             }
             this._rafHandle = requestAnimationFrame(loop);
             if (!this.playing) return;
-            const fps = this.previewFps === 30 ? 30 : 15;
-            const tickInterval = 1000 / fps;
+            const tickInterval = 1000 / AG_PREVIEW_FPS;
             // First tick: just record the start time, don't advance yet.
             if (this._lastTickTime === null) { this._lastTickTime = now; return; }
             if (now - this._lastTickTime < tickInterval) return;
@@ -795,10 +798,6 @@ class AnimationGenerator {
                                         ? `<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="0.5"/><rect x="14" y="4" width="4" height="16" rx="0.5"/></svg> ${this._tx('Pause')}`
                                         : `<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true"><polygon points="6,4 20,12 6,20"/></svg> ${this._tx('Play')}`}</button>
                                     <button class="rr-ag-step rr-btn-chip" style="padding: 4px 12px; display: inline-flex; align-items: center; gap: 5px;"><svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true"><polygon points="4,4 16,12 4,20"/><rect x="17" y="4" width="3" height="16" rx="0.3"/></svg> ${this._tx('Step')}</button>
-                                    <div class="rr-ag-fps-toggle" role="group" aria-label="${this._tx('Preview FPS')}" style="display: inline-flex; gap: 2px;" title="${this._tx('Preview playback and GIF speed (RPG Maker plays 2D animations at 15 fps)')}">
-                                        <button type="button" class="rr-ag-fps-btn rr-btn-chip" data-fps="15" aria-pressed="${this.previewFps !== 30 ? 'true' : 'false'}" style="padding: 4px 8px; font-size: 10px;${this.previewFps !== 30 ? ' color: var(--color-accent-bright); border-color: var(--color-accent-border-strong); font-weight: 700;' : ''}">${this._tx('15 fps (in-game)')}</button>
-                                        <button type="button" class="rr-ag-fps-btn rr-btn-chip" data-fps="30" aria-pressed="${this.previewFps === 30 ? 'true' : 'false'}" style="padding: 4px 8px; font-size: 10px;${this.previewFps === 30 ? ' color: var(--color-accent-bright); border-color: var(--color-accent-border-strong); font-weight: 700;' : ''}">${this._tx('30 fps')}</button>
-                                    </div>
                                     </div>
                                 </div>
 
@@ -1168,16 +1167,6 @@ class AnimationGenerator {
             this.previewFrame = (this.previewFrame + 1) % this.frameCount;
             this._drawPreviewCanvas();
             this._render();
-        });
-        root.querySelectorAll('.rr-ag-fps-btn').forEach(btn => {
-            btn.addEventListener('click', () => {
-                const fps = Number(btn.dataset.fps) === 30 ? 30 : 15;
-                if (this.previewFps === fps) return;
-                this.previewFps = fps;
-                this._lastTickTime = null;
-                this._saveConfig();
-                this._render();
-            });
         });
         root.querySelector('.rr-ag-bake').addEventListener('click', () => this._drawSheetCanvas());
         root.querySelector('.rr-ag-reset').addEventListener('click', () => {
@@ -2509,11 +2498,9 @@ class AnimationGenerator {
         // resolves URLs against the loaded HTML's directory.
         const workerScript = window.RR_GIF_WORKER_SCRIPT || 'libs/gif.worker.js';
 
-        // Build the encoder. Each frame's delay matches the selected preview
-        // FPS (15 fps in-game default, or 30 fps), so the GIF plays at the
-        // same speed as the in-tool preview.
-        const targetFps = this.previewFps === 30 ? 30 : 15;
-        const delayMs = Math.max(20, Math.round(1000 / targetFps));
+        // Build the encoder. Each frame's delay matches the preview's speed,
+        // so the GIF plays as the tool shows it.
+        const delayMs = Math.max(20, Math.round(1000 / AG_PREVIEW_FPS));
         // gif.js drops the alpha channel and quantizes to a 256-colour
         // palette, so true alpha can't survive. Instead, we chroma-key:
         // every pixel whose source alpha is below a threshold is rewritten

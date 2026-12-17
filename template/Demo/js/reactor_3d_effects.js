@@ -55,7 +55,7 @@ Reactor3D.readModelEffects = function(json, spec) {
         if (wearing !== null && Array.isArray(raw.variants) && raw.variants.length && raw.variants.indexOf(wearing) < 0) continue;
         const anchorRaw = raw.anchor && typeof raw.anchor === "object" ? raw.anchor : {};
         const offsetRaw = Array.isArray(anchorRaw.offset) ? anchorRaw.offset : [];
-        const triggers = ["action", "always", "moving", "walking", "dashing", "jumping", "swimming", "treading", "climbing", "idle"];
+        const triggers = ["action", "always", "moving", "walking", "dashing", "jumping", "swimming", "treading", "climbing", "crouching", "crouchWalking", "idle"];
         let videoRaw = raw.video && typeof raw.video === "object" ? raw.video : null;
         if (media && raw.type === "video" && Object.prototype.hasOwnProperty.call(media, name)) {
             if (media[name] === false) continue;
@@ -2300,6 +2300,8 @@ Reactor3D.updateTriggeredEffects = function(holder, character, state) {
             || (effect.trigger === "swimming" && state.swimming && state.moving)
             || (effect.trigger === "treading" && state.swimming && !state.moving)
             || (effect.trigger === "climbing" && state.climbing)
+            || (effect.trigger === "crouching" && state.crouching && !state.moving && !state.airborne)
+            || (effect.trigger === "crouchWalking" && state.crouching && state.moving && !state.airborne)
             || (effect.trigger === "idle" && Reactor3D.isIdleState(state));
         if (isVideo) {
             let videoId = holder.videos && holder.videos[effect.name];

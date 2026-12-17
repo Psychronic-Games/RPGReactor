@@ -2255,7 +2255,8 @@
     const STATE_MOTIONS = [
         { state: 'idle', id: 'stand', name: 'Idle' },
         { state: 'walking', id: 'walk', name: 'Walk' }, { state: 'dashing', id: 'run', name: 'Run' }, { state: 'jumping', id: 'jump', name: 'Jump' },
-        { state: 'swimming', id: 'swim', name: 'Swim' }, { state: 'treading', id: 'tread', name: 'Tread Water' }, { state: 'climbing', id: 'climbLadder', name: 'Climb' }
+        { state: 'swimming', id: 'swim', name: 'Swim' }, { state: 'treading', id: 'tread', name: 'Tread Water' }, { state: 'climbing', id: 'climbLadder', name: 'Climb' },
+        { state: 'crouching', id: 'crouch', name: 'Crouch' }, { state: 'crouchWalking', id: 'crouchWalk', name: 'Crouch Walk' }
     ];
     /**
      * One motion as the game plays it, on a skeleton at rest (`bones` as for

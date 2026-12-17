@@ -3923,8 +3923,18 @@ Sprite_AnimationMV.prototype.setup = function(
     }
 };
 
+// The project's Animation Frame Rate (Database › System 2 › Advanced Settings, System.json `advanced.animationFps`):
+// 15, 20, 30 or 60 pictures a second. With none set it is RPG Maker's 15 (a picture every 4 of the game's 60
+// frames), so an imported game's events, timed to its animations, keep their timing; new projects start at 30
+// (owner, 2026-12-16: 15 "looks really laggy"). A plugin that sets its own rate (YEP_CoreEngine's) still wins.
+Sprite_AnimationMV.FRAME_RATES = [15, 20, 30, 60];
+Sprite_AnimationMV.frameRate = function() {
+    const fps = Number(window.$dataSystem && $dataSystem.advanced && $dataSystem.advanced.animationFps);
+    return Sprite_AnimationMV.FRAME_RATES.includes(fps) ? fps : 15;
+};
+
 Sprite_AnimationMV.prototype.setupRate = function() {
-    this._rate = 4;
+    this._rate = 60 / Sprite_AnimationMV.frameRate();
 };
 
 // Draw the first frame the moment the sprite enters the tree (sheets are

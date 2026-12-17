@@ -1917,6 +1917,8 @@
     const unseen = function(follower) {
         // (Aboard a vehicle of its own, behind the leader's, it is seen riding it.)
         // (Seated in a passenger seat of the leader's vehicle, it is seen there.)
+        // (Queued for a ladder after the leader crossed on it into the map over or under, ReactorPhysics.queueLadder.)
+        if (follower._rrLadderQueue) return true;
         return (!!follower._rrHidden || (!!follower._rrAboard && !follower._rrSeated && !(follower._rrLeave > 0) && !passenger(follower))) && !fightHere();
     };
 

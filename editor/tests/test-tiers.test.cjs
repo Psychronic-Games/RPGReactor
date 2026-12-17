@@ -119,3 +119,17 @@ test('the time reporter is named by a file URL, which Node loads on Windows too'
     const source = require('node:fs').readFileSync(path.join(__dirname, 'run-tier.cjs'), 'utf8');
     assert.match(source, /'--test-reporter=' \+ pathToFileURL\(path\.join\(here, 'helpers', 'file-times-reporter\.mjs'\)\)\.href/);
 });
+
+test('test:changed over its cap runs only what the uncommitted change reaches', () => {
+    // Owner, 2026-12-16: an empty pass record made `changed` run all 1,138 files for a small merge.
+    const Tier = require('./run-tier.cjs');
+    assert.ok(Tier.CHANGED_CAP > 0 && Tier.CHANGED_CAP <= 100);
+    const run = ['a.test.cjs', 'b.test.cjs', 'c.test.cjs', 'd.test.cjs'].map(file => ({ file }));
+    const recorded = {
+        'a.test.cjs': { reads: ['editor/src/MapEditor3D.js'] },
+        'b.test.cjs': { reads: ['runtime/reactor_3d.js'] },
+        // c failed last time: no record, so it is earlier work's
+    };
+    const changed = ['editor/src/MapEditor3D.js', 'editor/tests/d.test.cjs'];
+    assert.deepEqual(Tier.forChange(run, changed, recorded).map(fact => fact.file), ['a.test.cjs', 'd.test.cjs']);
+});

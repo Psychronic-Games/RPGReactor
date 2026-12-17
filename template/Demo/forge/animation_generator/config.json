@@ -9,26 +9,25 @@
   "activeLayerId": null,
   "previewMode": "single",
   "previewSingle": {
-    "categoryId": "elements",
-    "animationId": "frost-crystal",
+    "categoryId": "geometric",
+    "animationId": "hypercube",
     "params": {
-      "crystalColor": "#6bc7f1",
-      "glintColor": "#d941e9",
+      "color": "#1ef1c2",
+      "edgeWidth": 5,
+      "scale": 1.045,
       "centerX": 0.5,
       "centerY": 0.5,
-      "size": 0.56,
-      "armCount": 11,
-      "branchDepth": 1,
-      "shimmerCycles": 5,
-      "sparkleCount": 19,
-      "lineWidth": 2,
-      "glowIntensity": 0.05,
-      "tiltX": 45,
-      "tiltY": 100,
-      "tiltZ": 11,
-      "cycX": -2,
-      "cycY": -2,
-      "cycZ": 3
+      "glow": 0.75,
+      "tiltX": 75,
+      "tiltY": 155,
+      "tiltZ": 5,
+      "speedXW": -2,
+      "speedZW": -2,
+      "speedYZ": -2,
+      "speedXZ": -1,
+      "speedXY": 1,
+      "texture": "",
+      "textureOpacity": 0.7
     }
   }
 }

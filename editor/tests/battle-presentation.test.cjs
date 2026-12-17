@@ -920,7 +920,7 @@ test('battlers in a Battle Room carry their equipped weapons', () => {
     Bstub.resolve = () => null;
     assert.equal(P.carryStep(actor(1)).step.attachment, 'rightHand', 'with no sequence, in the right hand');
     assert.match(source, /busy=!!\(own\?\.owns\?\.\(sprite\)&&own\.visuals\?\.held\?\.has\(sprite\)\)/, 'put away while its own sequence holds a weapon');
-    assert.match(source, /if\(busy\)\{if\(record\?\.object\)record\.object\.visible=false;/);
+    assert.match(source, /if\(busy\)\{if\(entry\)entry\.putAway=true;if\(record\?\.object\)record\.object\.visible=false;/);
     // Two weapons (Dual Wield): the second in the left hand, the first one's hold mirrored when the attack shows no second.
     const dual = { ...actor(1), weapons: () => [{ id: 1 }, { id: 1 }] };
     Bstub.resolve = () => ({ steps: [sword] });

@@ -58,7 +58,7 @@ class DatabaseControlsEditor {
     static DEFAULT_TACTICAL_KEYS = { 33: 'viewLeft', 81: 'viewLeft', 34: 'viewRight', 69: 'viewRight', 87: 'panUp', 65: 'panLeft', 83: 'panDown', 68: 'panRight', 17: 'level', 18: 'level', 9: 'unit', 16: 'skip', 71: 'grapple' };
     static DEFAULT_TACTICAL_BUTTONS = { 4: 'viewLeft', 5: 'viewRight', 2: 'skip', 11: 'level', 10: 'unit' };
     // The keys of `reactorControls` this page writes; any other (a hand-written key) is kept as it is.
-    static MANAGED = ['keys', 'gamepad', 'jump', 'jumpKeys', 'jumpButtons', 'actionKeys', 'actionButtons', 'tacticalKeys', 'tacticalButtons', 'lookSensitivity', 'lookInvert'];
+    static MANAGED = ['keys', 'gamepad', 'jump', 'jumpKeys', 'jumpButtons', 'crouchKeys', 'crouchButtons', 'actionKeys', 'actionButtons', 'tacticalKeys', 'tacticalButtons', 'lookSensitivity', 'lookInvert'];
     // The look behind or through the player (runtime/reactor_3d.js `lookSetting`): how fast it turns, a multiplier
     // the game holds between these, and whether up and down are swapped. Not keys or buttons: the reset leaves them.
     static LOOK = ['lookSensitivity', 'lookInvert'];
@@ -72,6 +72,9 @@ class DatabaseControlsEditor {
     }
     static DEFAULT_JUMP_KEYS = [32];
     static DEFAULT_JUMP_BUTTONS = [2];
+    // Crouch on a 3D map (runtime/reactor_controls.js): Ctrl, as most games crouch, and R3.
+    static DEFAULT_CROUCH_KEYS = [17];
+    static DEFAULT_CROUCH_BUTTONS = [11];
     static BUTTON_NAMES = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'Back', 'Start', 'L3', 'R3', 'D-pad Up', 'D-pad Down', 'D-pad Left', 'D-pad Right'];
     static GRAVITY_PRESETS = [['1', 'Earth'], ['0.38', 'Mars'], ['0.166', 'Moon'], ['0.5', 'Low'], ['2', 'Heavy']];
     /** What a long fall does in a battle on the map (ReactorPhysics.BATTLE_FALLS). */
@@ -131,6 +134,8 @@ class DatabaseControlsEditor {
             jump: own.jump !== false,
             jumpKeys: Array.isArray(own.jumpKeys) ? own.jumpKeys.map(Number) : DatabaseControlsEditor.DEFAULT_JUMP_KEYS.slice(),
             jumpButtons: Array.isArray(own.jumpButtons) ? own.jumpButtons.map(Number) : DatabaseControlsEditor.DEFAULT_JUMP_BUTTONS.slice(),
+            crouchKeys: Array.isArray(own.crouchKeys) ? own.crouchKeys.map(Number) : DatabaseControlsEditor.DEFAULT_CROUCH_KEYS.slice(),
+            crouchButtons: Array.isArray(own.crouchButtons) ? own.crouchButtons.map(Number) : DatabaseControlsEditor.DEFAULT_CROUCH_BUTTONS.slice(),
             actionKeys: own.actionKeys && typeof own.actionKeys === 'object' ? Object.assign({}, own.actionKeys) : Object.assign({}, DatabaseControlsEditor.DEFAULT_ACTION_KEYS),
             actionButtons: own.actionButtons && typeof own.actionButtons === 'object' ? Object.assign({}, own.actionButtons) : Object.assign({}, DatabaseControlsEditor.DEFAULT_ACTION_BUTTONS),
             lookSensitivity: DatabaseControlsEditor.lookSpeedOf(own.lookSensitivity),
@@ -149,6 +154,9 @@ class DatabaseControlsEditor {
         const next = {};
         for (const [key, value] of Object.entries(own)) if (!DatabaseControlsEditor.MANAGED.includes(key)) next[key] = value;
         if (!stock) Object.assign(next, { keys: controls.keys, gamepad: controls.gamepad, jump: controls.jump, jumpKeys: controls.jumpKeys, jumpButtons: controls.jumpButtons });
+        // Crouch's keys and buttons are stored only where they differ from Ctrl and R3.
+        if (controls.crouchKeys && JSON.stringify(controls.crouchKeys) !== JSON.stringify(DatabaseControlsEditor.DEFAULT_CROUCH_KEYS)) next.crouchKeys = controls.crouchKeys;
+        if (controls.crouchButtons && JSON.stringify(controls.crouchButtons) !== JSON.stringify(DatabaseControlsEditor.DEFAULT_CROUCH_BUTTONS)) next.crouchButtons = controls.crouchButtons;
         // An Action battle's bindings are stored only where they differ from the stock ones.
         if (controls.actionKeys && !same(controls.actionKeys, DatabaseControlsEditor.DEFAULT_ACTION_KEYS)) next.actionKeys = controls.actionKeys;
         if (controls.actionButtons && !same(controls.actionButtons, DatabaseControlsEditor.DEFAULT_ACTION_BUTTONS)) next.actionButtons = controls.actionButtons;
@@ -164,7 +172,7 @@ class DatabaseControlsEditor {
     }
 
     physics() {
-        return Object.assign({ gravity: 1, jumpHeight: 1.25, fallDamage: false, fallFrom: 6, fallPercent: 10, fallCommonEvent: 0, swim: true, swimDepth: 2.2, splashSe: null, landSe: null, hardLandSe: null, ragdoll: true, mantle: true, mantleReach: 3, stepUp: true, stepUpReach: 1.5, battleClimb: true, climbHeight: 6, climbCost: 0.75, battleFall: 'hurt', lethalFall: 'ask' }, this.system().reactorPhysics || {});
+        return Object.assign({ gravity: 1, jumpHeight: 1.25, fallDamage: false, fallFrom: 6, fallPercent: 10, fallCommonEvent: 0, swim: true, swimDepth: 2.2, splashSe: null, landSe: null, hardLandSe: null, ragdoll: true, mantle: true, mantleReach: 3, stepUp: true, stepUpReach: 1.5, battleClimb: true, climbHeight: 6, climbCost: 0.75, battleFall: 'hurt', lethalFall: 'ask', crouch: true, crouchSpeed: 50, crouchToggle: false }, this.system().reactorPhysics || {});
     }
 
     /** The variable a long fall's tiles are stored in, as the game reads it (`settings.fallVariable > 0`); 0 for none. */
@@ -255,20 +263,21 @@ class DatabaseControlsEditor {
         };
         const subhead = text => `<tr class="rr-controls-subhead"><th colspan="2">${rrEscapeHtml(tt(text))}</th></tr>`;
         const jumpRow = (kind, list, name) => `<tr class="rr-controls-jump"><td>${rrEscapeHtml(tt('Jump (3D maps)'))}</td><td>${list.map(code => chip(name(code), `data-kind="${kind}-jump" data-code="${code}"`)).join('')}${listening(kind + '-jump', 'jump') ? `<span class="rr-controls-listen">${rrEscapeHtml(tt(kind === 'key' ? 'Press a key…' : 'Press a gamepad button…'))}</span>` : add(`data-kind="${kind}-jump" data-action="jump"`)}</td></tr>`;
+        const crouchRow = (kind, list, name) => `<tr class="rr-controls-jump"><td>${rrEscapeHtml(tt('Crouch (3D maps)'))}</td><td>${list.map(code => chip(name(code), `data-kind="${kind}-crouch" data-code="${code}"`)).join('')}${listening(kind + '-crouch', 'crouch') ? `<span class="rr-controls-listen">${rrEscapeHtml(tt(kind === 'key' ? 'Press a key…' : 'Press a gamepad button…'))}</span>` : add(`data-kind="${kind}-crouch" data-action="crouch"`)}</td></tr>`;
         container.innerHTML = `
             <div class="rr-controls">
                 ${this._moved ? `<div class="rr-controls-moved" role="status">${rrEscapeHtml(tt('{key} was {from}. It is now {to}.').replace('{key}', this._moved.key).replace('{from}', this._moved.from).replace('{to}', this._moved.to))}</div>` : ''}
                 <div class="database-section rr-controls-card">
                     <div class="database-section-header" data-section-key="keyboard">${rrEscapeHtml(tt('Keyboard'))}</div>
                     <div class="database-section-content">
-                        <table class="rr-controls-table"><tbody>${DatabaseControlsEditor.ACTIONS.map(keyRow).join('')}${jumpRow('key', controls.jumpKeys, DatabaseControlsEditor.keyName)}</tbody></table>
-                        <div class="rr-controls-note">${rrEscapeHtml(tt('Jump keys jump only on 3D maps; everywhere else they keep what they do above (Space confirms in menus).'))}</div>
+                        <table class="rr-controls-table"><tbody>${DatabaseControlsEditor.ACTIONS.map(keyRow).join('')}${jumpRow('key', controls.jumpKeys, DatabaseControlsEditor.keyName)}${crouchRow('key', controls.crouchKeys, DatabaseControlsEditor.keyName)}</tbody></table>
+                        <div class="rr-controls-note">${rrEscapeHtml(tt('Jump keys jump only on 3D maps; everywhere else they keep what they do above (Space confirms in menus).') + ' ' + tt('Crouch keys likewise crouch only on 3D maps, where crouching is on.'))}</div>
                     </div>
                 </div>
                 <div class="database-section rr-controls-card">
                     <div class="database-section-header" data-section-key="gamepad">${rrEscapeHtml(tt('Gamepad'))}</div>
                     <div class="database-section-content">
-                        <table class="rr-controls-table"><tbody>${DatabaseControlsEditor.PAD_ACTIONS.map(padRow).join('')}${jumpRow('pad', controls.jumpButtons, DatabaseControlsEditor.buttonName)}</tbody></table>
+                        <table class="rr-controls-table"><tbody>${DatabaseControlsEditor.PAD_ACTIONS.map(padRow).join('')}${jumpRow('pad', controls.jumpButtons, DatabaseControlsEditor.buttonName)}${crouchRow('pad', controls.crouchButtons, DatabaseControlsEditor.buttonName)}</tbody></table>
                         <button type="button" class="rr-btn-secondary rr-controls-reset">${rrEscapeHtml(tt('Reset keys and buttons to the defaults'))}</button>
                     </div>
                 </div>
@@ -312,6 +321,9 @@ class DatabaseControlsEditor {
                     <div class="database-section-content rr-controls-form">
                         <label class="rr-controls-check"><input type="checkbox" class="rr-controls-jumpon"${controls.jump ? ' checked' : ''}> ${rrEscapeHtml(tt('Players can jump'))}</label>
                         <label>${rrEscapeHtml(tt('Jump height'))}</label><div><input type="number" class="database-field-value rr-controls-num" data-field="jumpHeight" min="0" max="20" step="0.05" value="${physics.jumpHeight}"> <span class="rr-controls-unit">${rrEscapeHtml(tt('tiles'))}</span></div>
+                        <label class="rr-controls-check"><input type="checkbox" class="rr-controls-crouchon"${physics.crouch !== false ? ' checked' : ''}> ${rrEscapeHtml(tt('Players can crouch'))}</label>
+                        <label>${rrEscapeHtml(tt('Speed crouched'))}</label><div><input type="number" class="database-field-value rr-controls-num" data-field="crouchSpeed" min="10" max="100" step="5" value="${physics.crouchSpeed}"> <span class="rr-controls-unit">${rrEscapeHtml(tt('% of walking'))}</span></div>
+                        <label>${rrEscapeHtml(tt('Crouch key'))}</label><select class="database-field-value rr-controls-crouchmode" title="${rrEscapeHtml(tt(physics.crouchToggle ? 'Press to go down, press again to stand' : 'Hold to stay down'))}"><option value="hold"${physics.crouchToggle ? '' : ' selected'} title="${rrEscapeHtml(tt('Hold to stay down'))}">${rrEscapeHtml(tt('Hold'))}</option><option value="toggle"${physics.crouchToggle ? ' selected' : ''} title="${rrEscapeHtml(tt('Press to go down, press again to stand'))}">${rrEscapeHtml(tt('Toggle'))}</option></select>
                         <label class="rr-controls-check"><input type="checkbox" class="rr-controls-mantle"${physics.mantle !== false ? ' checked' : ''}> ${rrEscapeHtml(tt('Climb onto ledges within reach'))}</label>
                         <label>${rrEscapeHtml(tt('Reach above a jump'))}</label><div><input type="number" class="database-field-value rr-controls-num" data-field="mantleReach" min="0" max="20" step="0.25" value="${physics.mantleReach}"> <span class="rr-controls-unit">${rrEscapeHtml(tt('tiles'))}</span></div>
                         <label class="rr-controls-check"><input type="checkbox" class="rr-controls-stepup"${physics.stepUp !== false ? ' checked' : ''}> ${rrEscapeHtml(tt('Climb low ledges by walking into them'))}</label>
@@ -419,6 +431,8 @@ class DatabaseControlsEditor {
         root.querySelectorAll('.rr-controls-sound').forEach(button => button.addEventListener('click', () => this.pickSound(button.dataset.field, button.dataset.title)));
         root.querySelector('.rr-controls-ragdoll').addEventListener('change', event => { const p = this.physics(); p.ragdoll = event.target.checked; this.savePhysics(p); });
         root.querySelector('.rr-controls-mantle').addEventListener('change', event => { const p = this.physics(); p.mantle = event.target.checked; this.savePhysics(p); });
+        root.querySelector('.rr-controls-crouchon').addEventListener('change', event => { const p = this.physics(); p.crouch = event.target.checked; this.savePhysics(p); });
+        root.querySelector('.rr-controls-crouchmode').addEventListener('change', event => { const p = this.physics(); p.crouchToggle = event.target.value === 'toggle'; this.savePhysics(p); });
         root.querySelector('.rr-controls-stepup').addEventListener('change', event => { const p = this.physics(); p.stepUp = event.target.checked; this.savePhysics(p); });
         root.querySelector('.rr-controls-climb').addEventListener('change', event => { const p = this.physics(); p.battleClimb = event.target.checked; this.savePhysics(p); });
         root.querySelector('.rr-controls-battlefall').addEventListener('change', event => { const p = this.physics(); p.battleFall = event.target.value; this.savePhysics(p); });
@@ -452,6 +466,8 @@ class DatabaseControlsEditor {
         else if (kind === 'pad-tactical') { delete c.tacticalButtons[code]; c.tacticalButtonsOwn = true; }
         else if (kind === 'key-jump') c.jumpKeys = c.jumpKeys.filter(k => k !== code);
         else if (kind === 'pad-jump') c.jumpButtons = c.jumpButtons.filter(k => k !== code);
+        else if (kind === 'key-crouch') c.crouchKeys = c.crouchKeys.filter(k => k !== code);
+        else if (kind === 'pad-crouch') c.crouchButtons = c.crouchButtons.filter(k => k !== code);
         this.saveControls(c);
         this.render();
     }
@@ -530,6 +546,8 @@ class DatabaseControlsEditor {
         else if (kind === 'pad-tactical') { c.tacticalButtons[code] = action; c.tacticalButtonsOwn = true; }
         else if (kind === 'key-jump' && !c.jumpKeys.includes(code)) c.jumpKeys.push(code);
         else if (kind === 'pad-jump' && !c.jumpButtons.includes(code)) c.jumpButtons.push(code);
+        else if (kind === 'key-crouch' && !c.crouchKeys.includes(code)) c.crouchKeys.push(code);
+        else if (kind === 'pad-crouch' && !c.crouchButtons.includes(code)) c.crouchButtons.push(code);
         this.stopCapture();
         this.saveControls(c);
         this.render();

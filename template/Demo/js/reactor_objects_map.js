@@ -3578,6 +3578,8 @@ Game_Player.prototype.arriveThroughLevel = function(level) {
     const x = tx, y = ty;
     const opening = mine && mine.openings ? mine.openings.find(o => x >= o.x && x < o.x + o.w && y >= o.y && y < o.y + o.h) : null;
     this._followers.rrShift(-ox, -oy, level.rise, opening || null);
+    // Crossed on a ladder: the followers not on it yet come after the player down (or up) it in turn, not over the hole.
+    if (typeof ReactorPhysics !== "undefined" && ReactorPhysics.queueLadder) ReactorPhysics.queueLadder(this, level.side);
 };
 
 // Arrived over a border without a break: the party is where it was, in the entered map's own tiles. The

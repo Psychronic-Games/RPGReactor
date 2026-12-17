@@ -34,6 +34,14 @@
         yue2i: { pack: 'music-yue2', family: 'yue2', task: 'gen', web: false, folder: true,
             sessionOptions: { 'yue2.ar_lora': 'lora/ar_lora_inst_v3abc.bf16.safetensors', 'yue2.ar_lora_scale': '1.0' } },
         omni: { pack: 'voice-omni', family: 'omnivoice', task: 'tts', web: true },
+        // The voice changer: `audio` (the line) and `voice_ref` (a few seconds of the voice to become), both WAV paths.
+        mio: { pack: 'voice-mio', family: 'miocodec', task: 'vc', web: false },
+        // The voice changer's accent mode: `text` spoken in the voice of `voice_ref`, `audio` (the recording) guiding
+        // its feeling, `options.language`. Small arenas for the emotion-from-text stage, which is not used.
+        itts: { pack: 'voice-itts', family: 'index_tts2', task: 'tts', web: false, sessionOptions: { 'index_tts2.mem_saver': 'true',
+            'index_tts2.emotion_text_prefill_graph_arena_mb': '64', 'index_tts2.emotion_text_decode_graph_arena_mb': '64' } },
+        // Speech to text for the accent mode: `audio` in, `text` out.
+        asr: { pack: 'asr-cohere', family: 'cohere_asr2', task: 'asr', web: false },
         // Added 2026-12-12 from audio.cpp main (b3195ac): all made music on the RTX 5070, measured.
         mrt2: { pack: 'music-mrt2', family: 'magenta_realtime_2', task: 'gen', web: false },
         mrt3: { pack: 'music-mrt3', family: 'magenta_realtime_3', task: 'gen', web: false },
@@ -60,6 +68,16 @@
      */
     Engine.formFor = function(modelId) {
         return Engine.nativeAvailable() && !(Engine.forceWeb && Engine.MODELS[modelId].web) ? 'native' : 'web';
+    };
+
+    /**
+     * Whether this platform's engine build has a model's family (its manifest's `families`; a manifest without the
+     * list is taken to have them all). The accent mode's families (index_tts2, cohere_asr2) came with main.4, on Linux first (2026-12-16).
+     */
+    Engine.builds = function(modelId) {
+        const m = Engine.MODELS[modelId]; if (!m) return false;
+        try { const families = RRForgeModels.manifest(RRForgeModels.pack('audio-engine')).families; return !Array.isArray(families) || families.includes(m.family); }
+        catch (_) { return false; }
     };
 
     /** The packs a model needs here and which of them are missing: `{ packs: [pack], missingBytes }`. */
@@ -145,7 +163,7 @@
         if (!binary) throw new Error('the audio engine is not installed');
         try { fs.accessSync(binary, fs.constants.X_OK); } catch (_) { try { fs.chmodSync(binary, 0o755); } catch (e) { /* read-only package: it shipped executable */ } }
         const models = Object.entries(Engine.MODELS).map(([id, m]) => {
-            const pack = RRForgeModels.pack(m.pack); if (!RRForgeModels.available(pack)) return null;
+            const pack = RRForgeModels.pack(m.pack); if (!RRForgeModels.available(pack) || !Engine.builds(id)) return null;
             const manifest = RRForgeModels.manifest(pack), first = manifest.files[0].path, file = RRForgeModels.locate(pack, first);
             if (!file || (m.folder && !RRForgeModels.status(pack).installed)) return null;
             // A folder model: the folder that holds its files (the first file's, less its own subfolders).
@@ -246,6 +264,10 @@
     };
     Engine.cancel = function() { Engine.cancelled = true; Engine.stop(); };
 
+    // A request's answer: the WAV (most models), or the text and language (speech to text).
+    const answer = (result, backend) => ({ wav: result.audio ? Buffer.from(result.audio, 'base64') : null,
+        ...(typeof result.text === 'string' ? { text: result.text, language: result.language || '' } : {}), backend });
+
     Engine.run = async function(modelId, fields, hooks = {}) {
         if (Engine.formFor(modelId) === 'web') return Engine.runWeb(modelId, fields);
         Engine.cancelled = false;
@@ -253,7 +275,7 @@
         if (!started.models.includes(modelId)) throw new Error('that model is not installed');
         try {
             const result = await request(started.address, 'POST', '/v1/tasks/run', { model: modelId, request: fields });
-            return { wav: Buffer.from(result.audio, 'base64'), backend: started.backend };
+            return answer(result, started.backend);
         } catch (error) {
             if (Engine.cancelled) { Engine.cancelled = false; throw new Error('cancelled'); }
             if (started.backend === 'cpu') throw error;
@@ -262,7 +284,7 @@
             started = await Engine.start({ backend: 'cpu' });
             const result = await request(started.address, 'POST', '/v1/tasks/run', { model: modelId, request: fields });
             // Why it was slow: most often the card's memory, taken by another program or a larger model.
-            return { wav: Buffer.from(result.audio, 'base64'), backend: started.backend, cardFailed: /memory|allocate/i.test(String(error.message)) ? 'memory' : 'other' };
+            return { ...answer(result, started.backend), cardFailed: /memory|allocate/i.test(String(error.message)) ? 'memory' : 'other' };
         }
     };
 

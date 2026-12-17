@@ -737,8 +737,8 @@ class BuildHotbar {
                 const capChip = (value, label) => `<button type="button" class="rr-build-chip rr-build-rockcap" data-cap="${value}" aria-pressed="${cap === value}">${label}</button>`;
                 const top = `<div class="rr-build-rockcaps">${capChip('', this._t('build.rock.capNone'))}${capChip('ground', this._t('build.rock.capGround'))}</div>`
                     + RRMaterialPopup.tile({ cls: 'rr-build-rockcap-tile', value: cap && cap !== 'ground' ? cap : '', url: materialUrl(cap), blank: this._t('pieces.material'), attrs: `title="${escape(this._t('build.rock.top'))}"` });
-                const capName = cap === '' ? this._t('build.rock.capNone') : cap === 'ground' ? this._t('build.rock.capGround') : cap;
-                body += `<div class="lit-section rr-build-section">` + this.paneTabs('rockmat', [['sides', `${this._t('pieces.material')} · ${escape(material || this._t('pieces.plain'))}`, swatches(material) + tintRow(piece ? piece.tint : manager.rockTint)], ['top', `${this._t('build.rock.top')} · ${escape(capName)}`, top]]) + '</div>';
+                const capName = cap === '' ? this._t('build.rock.capNone') : cap === 'ground' ? this._t('build.rock.capGround') : RRMaterialPopup.label(cap);
+                body += `<div class="lit-section rr-build-section">` + this.paneTabs('rockmat', [['sides', `${this._t('pieces.material')} · ${escape(material ? RRMaterialPopup.label(material) : this._t('pieces.plain'))}`, swatches(material) + tintRow(piece ? piece.tint : manager.rockTint)], ['top', `${this._t('build.rock.top')} · ${escape(capName)}`, top]]) + '</div>';
             } else body += materialCard(piece ? piece.material : manager.material, piece ? piece.tint : (manager.tints || {})[kind]);
             // A pillar's thickness, a roof's pitch: in hand, or the one placed.
             if (kind === 'pillar' || kind === 'roof') {
@@ -2714,7 +2714,22 @@ class BuildHotbar {
                 return null;
             }
         } : null;
-        return RRMaterialPopup.open(anchor, Object.assign({ onAdd, addLabel: this._tt('Your own picture…') }, options));
+        return RRMaterialPopup.open(anchor, Object.assign({
+            onAdd, addLabel: this._tt('Your own picture…'),
+            tilesets: this.tileSheets(),
+            labels: { materials: this._tt('Materials'), tileset: this._tt('Tileset'), tilesetNote: this._tt('A tile of the map\'s tileset, repeated across the piece.') }
+        }, options));
+    }
+
+    /** The map's tileset sheets the 3D view has loaded, A1 to E, for the material grid's Tileset tab. */
+    tileSheets() {
+        const view = window.reactor?.mapEditor3D, tileset = view?.currentTileset?.();
+        const slots = ['A1', 'A2', 'A3', 'A4', 'A5', 'B', 'C', 'D', 'E'];
+        if (!tileset || !Array.isArray(tileset.tilesetNames) || !view.sheetImages) return [];
+        return tileset.tilesetNames.map((sheet, index) => {
+            const loaded = sheet ? view.sheetImages[sheet] : null;
+            return loaded && loaded.image ? { slot: slots[index], sheet, url: loaded.image.src, width: loaded.width, height: loaded.height } : null;
+        }).filter(Boolean);
     }
 
     /** Ground pictures a map could take as its floor (img/parallaxes, the `!` ones first, grass before the rest). */

@@ -1632,8 +1632,10 @@ class Character3DBuilder {
         }
         if (view && changed) {
             if (paused) {
-                cancelAnimationFrame(view.frame); cancelAnimationFrame(view.loop);
-                view.frame = view.loop = 0;
+                // The Idle stops; a picture still owed (a build just done) is drawn, once.
+                cancelAnimationFrame(view.loop);
+                view.loop = 0;
+                if (view.needsDraw) this._draw();
             } else {
                 if (this._rebuildOwed) this._queueRebuild();
                 if (this._shadingOwed) this._queueShading();
@@ -2408,7 +2410,11 @@ class Character3DBuilder {
         const view = this._view;
         if (!view) return;
         view.needsDraw = true;
-        if (this._previewPaused || this._sheetExporting?.drawing || view.frame || view.loop) return;
+        // Paused (Reactor not the app in use, the playtest holding the GPU) the Idle and the heavy work wait, but what
+        // changed is still drawn once, a still picture: the Forge's window takes the focus as it opens and loses it a
+        // moment later on some desktops, and the character built for it stayed undrawn, an empty stage under a
+        // highlighted Human, until a click (owner, 2026-12-16; measured: focus, blur 13 ms later, never drawn).
+        if (this._sheetExporting?.drawing || view.frame || view.loop) return;
         view.frame = requestAnimationFrame(() => { view.frame = 0; this._render(); });
     }
 

@@ -44,6 +44,10 @@
         warn:P.warn
     };
     P.sequence=function(subject,action){
+        // An action its vehicle makes for the one who rides it (reactor_vehicles_mount.js): the vehicle's guns fire,
+        // the rider keeps its seat; no sequence plays the rider's own attack (owner, 2026-12-16: the Motorcycle
+        // command's Attack fought with the rider's hand weapon).
+        if(action?._rrVehicleSubject&&!subject?._rrVehicleIdentity)return null;
         const context={kind:DataManager.isSkill(action.item())?'skills':'items',itemId:action.item().id,
             isAttack:action.isAttack(),weaponIds:subject.weapons?.().map(w=>w.id)||[],
             classId:subject.isActor()?subject.currentClass?.()?.id:0,magical:action.isMagical?.(),animationId:action.item().animationId>0?action.item().animationId:subject.attackAnimationId1?.()||0,
@@ -324,6 +328,9 @@
             return {key:prefix+(serial++),graphic,rect,owned,step};
         };
         const draw=(entry,p0,rotation,visible=true)=>{let p=p0;
+            // A carried weapon put away while its battler's own sequence holds one (P.updateCarried) stays unseen:
+            // drawn here again, it stood beside the one fired (owner, 2026-12-16: two rifles).
+            if(entry.putAway)visible=false;
             const {graphic}=entry,step=entry.now||entry.step;
             if(entry.model){
                 // The thing points where its holder faces: an authored front
@@ -1110,7 +1117,8 @@
                 }
                 // Put away while the battler's own sequence holds a weapon of its own.
                 const entry=carry.visuals.held.get(sprite),record=entry&&room.models.get(entry.key);
-                if(busy){if(record?.object)record.object.visible=false;carry.hidden=true;continue;}
+                if(busy){if(entry)entry.putAway=true;if(record?.object)record.object.visible=false;carry.hidden=true;continue;}
+                if(entry)entry.putAway=false;
                 carry.hidden=false;carry.visuals.pose(++carry.frame);
             }
         }

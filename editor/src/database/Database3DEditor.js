@@ -403,7 +403,7 @@ class Database3DEditor {
         // Shift-drag or the middle button pans. Ordinary wheel zoom keeps
         // the model's orbit centre; rig editing can close on a pointed marker.
         this._viewGoal = { yaw: 30, pitch: 20, distance: 4, pan: { x: 0, y: 0, z: 0 } };
-        this._sim = { walking: false, jumping: false, swimming: false, climbing: false, riding: false, action: null };
+        this._sim = { walking: false, jumping: false, swimming: false, climbing: false, crouching: false, riding: false, action: null };
         this._tool = 'orbit';
         this._selectMode = false;
         this._selection = new Map();
@@ -2712,6 +2712,7 @@ class Database3DEditor {
                         airborne: this._previewAirborne(frame),
                         swimming: !!this._sim.swimming,
                         climbing: !!this._sim.climbing,
+                        crouching: !!this._sim.crouching,
                         // Seated on a vehicle: the riding motion alone plays, as in the game.
                         riding: !!this._sim.riding,
                         distance: this._sim.walking ? (this._sim.dashing ? 1 / 8 : 1 / 16) : 0,
@@ -2901,6 +2902,7 @@ class Database3DEditor {
         this._sim.jumping = false;
         this._sim.swimming = false;
         this._sim.climbing = false;
+        this._sim.crouching = false;
         this._sim.riding = false;
         this._fxKey = '';
         this._fxT = -1;
@@ -4525,6 +4527,8 @@ class Database3DEditor {
                     <option value="swimming"${work.trigger === 'swimming' ? ' selected' : ''}>${this._t('While swimming')}</option>
                     <option value="treading"${work.trigger === 'treading' ? ' selected' : ''}>${this._t('While treading water')}</option>
                     <option value="climbing"${work.trigger === 'climbing' ? ' selected' : ''}>${this._t('While climbing')}</option>
+                    <option value="crouching"${work.trigger === 'crouching' ? ' selected' : ''}>${this._t('While crouching')}</option>
+                    <option value="crouchWalking"${work.trigger === 'crouchWalking' ? ' selected' : ''}>${this._t('While walking crouched')}</option>
                     <option value="riding"${work.trigger === 'riding' ? ' selected' : ''}>${this._t('While riding')}</option>
                     <option value="idle"${work.trigger === 'idle' ? ' selected' : ''}>${this._t('While idle')}</option>
                     <option value="always"${work.trigger === 'always' ? ' selected' : ''}>${this._t('Always')}</option>
@@ -5210,7 +5214,7 @@ class Database3DEditor {
             const animations = this.databaseManager?.data?.animations || [];
             const record = raw.type === 'video' ? (raw.video && raw.video.file ? { name: raw.video.file } : null)
                 : raw.type === 'light' ? { name: this._lightSummary(raw.light) } : animations[Number(raw.animation)];
-            const when = { moving: this._t('While moving'), walking: this._t('While walking'), dashing: this._t('While dashing'), jumping: this._t('While jumping'), swimming: this._t('While swimming'), treading: this._t('While treading water'), climbing: this._t('While climbing'), idle: this._t('While idle'), always: this._t('Always') }[raw.trigger];
+            const when = { moving: this._t('While moving'), walking: this._t('While walking'), dashing: this._t('While dashing'), jumping: this._t('While jumping'), swimming: this._t('While swimming'), treading: this._t('While treading water'), climbing: this._t('While climbing'), crouching: this._t('While crouching'), crouchWalking: this._t('While walking crouched'), idle: this._t('While idle'), always: this._t('Always') }[raw.trigger];
             const row = this._row({
                 icon: raw.type === 'video' ? 'media' : raw.type === 'light' ? 'light' : 'spark',
                 name: raw.name || '?',
@@ -6039,7 +6043,7 @@ class Database3DEditor {
         const safeSound = escape(work.se && work.se.name ? work.se.name : this._k('r3dfx.noSound'));
         const trigger = work.trigger || 'action';
         const triggerOptions = [['action', this._t('On demand')], ['moving', this._t('While moving')], ['walking', this._t('While walking')],
-            ['dashing', this._t('While dashing')], ['jumping', this._t('While jumping')], ['swimming', this._t('While swimming')], ['treading', this._t('While treading water')], ['climbing', this._t('While climbing')], ['idle', this._t('While idle')], ['always', this._t('Always')]];
+            ['dashing', this._t('While dashing')], ['jumping', this._t('While jumping')], ['swimming', this._t('While swimming')], ['treading', this._t('While treading water')], ['climbing', this._t('While climbing')], ['crouching', this._t('While crouching')], ['crouchWalking', this._t('While walking crouched')], ['idle', this._t('While idle')], ['always', this._t('Always')]];
         const placing = this._tool === 'fxanchor';
         // Which variants wear it: every one, or the chosen ones. Only a model with variants is asked.
         const looks = typeof ModelVariantsPanel !== 'undefined' && (this.rawVariants || []).length
@@ -7833,6 +7837,8 @@ class Database3DEditor {
                 || (trigger === 'swimming' && swimming && moving)
                 || (trigger === 'treading' && swimming && !moving)
                 || (trigger === 'climbing' && !!this._sim.climbing)
+                || (trigger === 'crouching' && !!this._sim.crouching && !moving)
+                || (trigger === 'crouchWalking' && !!this._sim.crouching && moving)
                 || (trigger === 'idle' && !moving && !jumping && !swimming && !this._sim.climbing);
             if (!active) return;
             if (isLight) {
@@ -11315,7 +11321,7 @@ class Database3DEditor {
             detail.style.cssText = 'font-size:10px;color:var(--color-text-muted);';
             detail.textContent = `${preset.rules.length} × · ${triggers.map(t => this._t(
                 t === 'moving' ? 'While moving' : t === 'walking' ? 'While walking'
-                    : t === 'dashing' ? 'While dashing' : t === 'jumping' ? 'While jumping' : t === 'swimming' ? 'While swimming' : t === 'treading' ? 'While treading water' : t === 'climbing' ? 'While climbing' : t === 'riding' ? 'While riding' : t === 'idle' ? 'While idle'
+                    : t === 'dashing' ? 'While dashing' : t === 'jumping' ? 'While jumping' : t === 'swimming' ? 'While swimming' : t === 'treading' ? 'While treading water' : t === 'climbing' ? 'While climbing' : t === 'crouching' ? 'While crouching' : t === 'crouchWalking' ? 'While walking crouched' : t === 'riding' ? 'While riding' : t === 'idle' ? 'While idle'
                     : t === 'action' ? 'On demand' : 'Always')).join(', ')}`;
             const apply = document.createElement('button');
             apply.type = 'button';
@@ -11459,6 +11465,8 @@ class Database3DEditor {
         if (triggers.has('swimming')) states.push('swimming');
         if (triggers.has('treading')) states.push('treading');
         if (triggers.has('climbing')) states.push('climbing');
+        if (triggers.has('crouching')) states.push('crouching');
+        if (triggers.has('crouchWalking')) states.push('crouchWalking');
         if (triggers.has('riding')) states.push('riding');
         return states.length ? ['standing'].concat(states) : [];
     }
@@ -11484,7 +11492,7 @@ class Database3DEditor {
 
     previewState() {
         const sim = this._sim;
-        return sim.riding ? 'riding' : sim.climbing ? 'climbing' : sim.swimming ? (sim.walking ? 'swimming' : 'treading') : sim.jumping ? 'jumping' : sim.dashing ? 'dashing' : sim.walking ? 'walking' : 'standing';
+        return sim.riding ? 'riding' : sim.climbing ? 'climbing' : sim.crouching ? (sim.walking ? 'crouchWalking' : 'crouching') : sim.swimming ? (sim.walking ? 'swimming' : 'treading') : sim.jumping ? 'jumping' : sim.dashing ? 'dashing' : sim.walking ? 'walking' : 'standing';
     }
 
     setPreviewState(state, options = {}) {
@@ -11496,7 +11504,8 @@ class Database3DEditor {
             else { editor.commit(); editor.close(); }
         }
         // Swimming is moving through deep water; treading is floating still in it.
-        this._sim.walking = state === 'walking' || state === 'dashing' || state === 'swimming';
+        this._sim.walking = state === 'walking' || state === 'dashing' || state === 'swimming' || state === 'crouchWalking';
+        this._sim.crouching = state === 'crouching' || state === 'crouchWalking';
         this._sim.dashing = state === 'dashing';
         this._sim.jumping = state === 'jumping';
         this._sim.jumpFrom = undefined;
@@ -11545,13 +11554,13 @@ class Database3DEditor {
         const bar = this._detail && this._detail.querySelector('.r3d-sim-bar');
         if (!bar) return;
         const states = this.previewStates();
-        if (!states.includes(this.previewState())) { this._sim.walking = this._sim.dashing = this._sim.jumping = this._sim.swimming = this._sim.climbing = this._sim.riding = false; }
+        if (!states.includes(this.previewState())) { this._sim.walking = this._sim.dashing = this._sim.jumping = this._sim.swimming = this._sim.climbing = this._sim.crouching = this._sim.riding = false; }
         const held = this.playRules.some(rule => rule.type === 'pose' && rule.hold);
         // A model that only "moves" (a car, a drone) is Idle or Moving; one that walks is Standing or Walking.
         // A clip in its file named for a state (Walking, Idle) makes it one that walks.
         const walker = (this.playRules || []).some(rule => rule.ownClip)
-            || (this.rawAnimations || []).concat(this.rawEffects || []).some(raw => raw && ['walking', 'dashing', 'jumping', 'swimming', 'treading', 'climbing', 'riding'].includes(raw.trigger));
-        const names = { standing: walker ? 'Standing' : 'Idle', walking: walker ? 'Walking' : 'Moving', dashing: 'Dashing', jumping: 'Jumping', swimming: 'Swimming', treading: 'Treading', climbing: 'Climbing', riding: 'Riding' };
+            || (this.rawAnimations || []).concat(this.rawEffects || []).some(raw => raw && ['walking', 'dashing', 'jumping', 'swimming', 'treading', 'climbing', 'crouching', 'crouchWalking', 'riding'].includes(raw.trigger));
+        const names = { standing: walker ? 'Standing' : 'Idle', walking: walker ? 'Walking' : 'Moving', dashing: 'Dashing', jumping: 'Jumping', swimming: 'Swimming', treading: 'Treading', climbing: 'Climbing', crouching: 'Crouching', crouchWalking: 'Walking crouched', riding: 'Riding' };
         const current = this.previewState();
         // The bar shows the model as the game does in each situation (its animations for that state, the file's clips,
         // the rig's default motions, the effects shown in it); the Animations list is what was made. Said on the bar.
@@ -11582,6 +11591,8 @@ class Database3DEditor {
             : raw.trigger === 'swimming' ? this._t('While swimming')
             : raw.trigger === 'treading' ? this._t('While treading water')
             : raw.trigger === 'climbing' ? this._t('While climbing')
+            : raw.trigger === 'crouching' ? this._t('While crouching')
+            : raw.trigger === 'crouchWalking' ? this._t('While walking crouched')
             : raw.trigger === 'riding' ? this._t('While riding')
             : raw.trigger === 'action' ? this._t('On demand') : this._t('Always');
         const subject = type === 'clip' ? (raw.library ? this._t('Motion library') + ': ' + this._libraryLabel(raw.library) : raw.clip || '?')
@@ -11619,7 +11630,7 @@ class Database3DEditor {
             shown++;
             let summary = group ? this.motionSummary(raw, group.length) : this.ruleSummary(raw);
             // A hand-keyed motion in a state the rig plays motion capture in takes that capture's place: said so.
-            if (!raw.library && ['walking', 'dashing', 'jumping', 'swimming', 'treading', 'climbing'].includes(raw.trigger) && this._libraryMotions().length) summary += ' · ' + this._t('in place of the motion capture');
+            if (!raw.library && ['walking', 'dashing', 'jumping', 'swimming', 'treading', 'climbing', 'crouching', 'crouchWalking'].includes(raw.trigger) && this._libraryMotions().length) summary += ' · ' + this._t('in place of the motion capture');
             const actions = [];
             // On-demand motions play from their own row: one button per name (a preset's parts play together).
             if (raw.trigger === 'action' && this.rawAnimations.findIndex(other => other.trigger === 'action' && other.name === raw.name) === index) {
@@ -11983,7 +11994,7 @@ class Database3DEditor {
 
     /** The state a library motion plays in by itself (Jumping plays while jumping), else on demand. */
     static libraryTrigger(id) {
-        return { walk: 'walking', run: 'dashing', jump: 'jumping', fall: 'jumping', swim: 'swimming', tread: 'treading', climbLadder: 'climbing', climbWall: 'climbing' }[id] || 'action';
+        return { walk: 'walking', run: 'dashing', jump: 'jumping', fall: 'jumping', swim: 'swimming', tread: 'treading', climbLadder: 'climbing', climbWall: 'climbing', crouch: 'crouching', crouchWalk: 'crouchWalking' }[id] || 'action';
     }
 
     /** The saved animations that play in a state (every rule of that trigger), by name, once each. */

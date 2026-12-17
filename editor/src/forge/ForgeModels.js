@@ -43,6 +43,7 @@
     Models.PACKS = [
         {
             id: 'speech',
+            ship: false, // downloaded by the Voiceover Studio when chosen, never in a package (owner, 2026-12-16: no bloat)
             name: 'Speech model',
             usedBy: 'menu.voiceoverStudio',
             manifest: 'libs/kokoro/model-files.json',
@@ -138,6 +139,64 @@
             manifest: 'libs/audiocpp/voice-omni-files.json',
             shipped: 'libs/voice/omni',
             urls: (manifest, entry) => [`${OUR_MIRROR}audio.cpp-gguf/${manifest.revision}/${entry.path}`, hf(manifest, entry)]
+        },
+        {
+            // The Voiceover Studio's voice changer (owner, 2026-12-16): a recorded or opened line re-voiced as another
+            // voice, its timing and feeling kept. MioCodec v2 (audio.cpp family miocodec, task vc), 285 MB, chosen from
+            // five measured on the desktop (docs/VOICEOVER-STUDIO.md).
+            id: 'voice-mio',
+            ship: false, // downloaded by the Voiceover Studio when wanted, never in a package (owner)
+            name: 'MioCodec (voice changer)',
+            usedBy: 'menu.voiceoverStudio',
+            manifest: 'libs/audiocpp/voice-mio-files.json',
+            shipped: 'libs/voice/mio',
+            urls: (manifest, entry) => [`${OUR_MIRROR}audio.cpp-gguf/${manifest.revision}/${entry.path}`, hf(manifest, entry)]
+        },
+        {
+            // The voice changer's accent mode (owner, 2026-12-16): the line spoken again in the chosen voice and accent,
+            // the recording guiding its feeling. IndexTTS 2.5 (audio.cpp family index_tts2), 3.5 GB; picked by ear
+            // over every voice-conversion route tried (docs/VOICEOVER-STUDIO.md).
+            id: 'voice-itts',
+            ship: false, // downloaded by the Voiceover Studio when wanted, never in a package (owner)
+            name: 'IndexTTS 2.5 (accents)',
+            usedBy: 'menu.voiceoverStudio',
+            manifest: 'libs/audiocpp/voice-itts-files.json',
+            shipped: 'libs/voice/itts',
+            urls: (manifest, entry) => [`${OUR_MIRROR}audio.cpp-gguf/${manifest.revision}/${entry.path}`, hf(manifest, entry)]
+        },
+        {
+            // What the accent mode is told to say: the recording's words, um and uh included. Cohere Transcribe 2 Nano
+            // (audio.cpp family cohere_asr2), 544 MB, 14 languages among them IndexTTS's five; chosen over SenseVoice
+            // (which missed words in English and failed in Spanish and Arabic) and Qwen3-ASR 0.6B (twice the size).
+            id: 'asr-cohere',
+            ship: false,
+            name: 'Cohere Transcribe 2 Nano (speech to text)',
+            usedBy: 'menu.voiceoverStudio',
+            manifest: 'libs/audiocpp/asr-cohere-files.json',
+            shipped: 'libs/voice/cohere',
+            urls: (manifest, entry) => [`${OUR_MIRROR}audio.cpp-gguf/${manifest.revision}/${entry.path}`, hf(manifest, entry)]
+        },
+        {
+            // Real accented speakers for the voice changer (owner, 2026-12-16): OmniVoice's foreign accents measured as
+            // native English, so the accent changer copies these instead. A man and a woman per accent, about 15 s
+            // each, chosen from the Speech Accent Archive for accent strength, clarity and a quiet recording. 2 MB.
+            id: 'voice-accents',
+            ship: false,
+            name: 'Accent voices (real speakers)',
+            usedBy: 'menu.voiceoverStudio',
+            manifest: 'libs/audiocpp/voice-accents-files.json',
+            shipped: 'libs/voice/accents',
+            urls: (manifest, entry) => [`${OUR_MIRROR}accent-voices/${manifest.version}/${entry.path}`]
+        },
+        {
+            id: 'icons-solstice',
+            ship: false, // downloaded by the Icon Generator when wanted, never in a package (owner, 2026-12-16)
+            name: 'Solstice 62M (pixel-art icons)',
+            usedBy: 'menu.iconGenerator',
+            manifest: 'libs/icons/icons-solstice-files.json',
+            shipped: 'libs/icons/solstice',
+            // Its text encoder is converted to ONNX here (`ours`): on our mirror only.
+            urls: (manifest, entry) => [`${OUR_MIRROR}solstice-62m-pixel-art/${manifest.revision}/${entry.path}`].concat(entry.ours ? [] : [hf(manifest, entry)])
         },
         {
             id: 'music-ace',

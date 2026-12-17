@@ -1400,6 +1400,24 @@ class MapEditor3D {
      * three.js cannot read from, and the underlying image is what a
      * CanvasTexture wants anyway.
      */
+    /** One tileset sheet's picture (img/tilesets/<name>.png) as `{ image, width, height }`, kept with the map's own; null when it is not there. */
+    loadSheetImage(name) {
+        const projectPath = this.projectPath();
+        if (!name || !projectPath || !this.path) return Promise.resolve(null);
+        if (this.sheetImages[name]) return Promise.resolve(this.sheetImages[name]);
+        const filePath = this.path.join(projectPath, 'img', 'tilesets', `${name}.png`);
+        if (this.fs && !this.fs.existsSync(filePath)) return Promise.resolve(null);
+        return new Promise(resolve => {
+            const image = new Image();
+            image.onload = () => {
+                globalThis.RRMaterialPopup?.knowSheet?.(name, image.src, image.naturalWidth, image.naturalHeight);
+                resolve(this.sheetImages[name] = { image, width: image.naturalWidth, height: image.naturalHeight });
+            };
+            image.onerror = () => resolve(null);
+            image.src = this.assetUrl(filePath);
+        });
+    }
+
     async loadSheets(tileset) {
         const projectPath = this.projectPath();
         if (!projectPath || !this.path) return {};
@@ -1424,6 +1442,8 @@ class MapEditor3D {
                     const bitmap = { image, width: image.naturalWidth, height: image.naturalHeight };
                     this.sheetImages[name] = bitmap;
                     bitmaps[index] = bitmap;
+                    // The Build bar's Tileset tab and its tiles' pictures (MaterialPopup).
+                    globalThis.RRMaterialPopup?.knowSheet?.(name, image.src, image.naturalWidth, image.naturalHeight);
                     resolve();
                 };
                 // A missing sheet leaves a hole in the map rather than failing
@@ -2373,8 +2393,11 @@ class MapEditor3D {
         // and its settings file, read once asynchronously in parallel.
         const fs = typeof require === 'function' ? require('fs') : null;
         const settingsJobs = [];
+        const tileOf = name => (typeof Reactor3D !== 'undefined' && Reactor3D.tileMaterial ? Reactor3D.tileMaterial(name) : null);
         for (const name of [...names]) {
             if (!name || (typeof RRAssetFiles !== 'undefined' && RRAssetFiles.isMaterialCompanion?.(name))) continue;
+            // A tileset tile has no normal map, roughness or settings file.
+            if (tileOf(name)) continue;
             names.add(`${name}_normal`);
             names.add(`${name}_rough`);
             if (!(name in this.materialSettings)) {
@@ -2394,6 +2417,17 @@ class MapEditor3D {
             if (!name || loaded[name]) continue;
             const cached = this.materialImages[name];
             if (cached) { loaded[name] = cached; continue; }
+            // A tileset tile: cut from its sheet under img/tilesets.
+            const tile = tileOf(name);
+            if (tile) {
+                pending.push(this.loadSheetImage(tile.sheet).then(sheet => {
+                    if (!sheet) return;
+                    const bitmap = { image: Reactor3D.cropTileMaterial(sheet.image, tile), width: tile.w, height: tile.h };
+                    this.materialImages[name] = bitmap;
+                    loaded[name] = bitmap;
+                }));
+                continue;
+            }
             const imageUrl = typeof RRAssetFiles !== 'undefined' ? RRAssetFiles.imageUrlFor(directory, name) : '';
             if (!imageUrl) continue;
             pending.push(new Promise(resolve => {
@@ -2786,15 +2820,19 @@ class MapEditor3D {
         const top = !!(normal && normal.y > 0.5);
         const side = !!(normal && Math.abs(normal.y) <= 0.5);
         let x = Math.floor(point.x), y = Math.floor(point.z);
-        // A side face is on the cell's edge: placing goes to the cell beyond
-        // it, erasing and selecting to the cell the face belongs to.
-        if (side) { const into = erase ? -0.5 : 0.5; x = Math.floor(point.x + normal.x * into); y = Math.floor(point.z + normal.z * into); }
+        // Placing against a side face goes to the cell beyond it. Erasing and
+        // selecting take the cell just inside the face struck: a wall's face is
+        // on its cell's edge, but a ladder's rungs stand inside their cell a
+        // hair from the wall they climb, and half a tile back from them was the
+        // wall's cell (owner, 2026-12-16: a click on a ladder picked the wall).
+        if (side) { const into = erase ? -0.02 : 0.5; x = Math.floor(point.x + normal.x * into); y = Math.floor(point.z + normal.z * into); }
         x = Math.max(0, Math.min(mapData.width - 1, x));
         y = Math.max(0, Math.min(mapData.height - 1, y));
         const base = Reactor3D.pieceBaseAt(mapData, x, y);
         const rel = point.y - base;
         let z;
-        if (erase) z = top ? Math.max(0, Math.round(rel) - 1) : Math.max(0, Math.floor(rel + 0.02));
+        // The level just under a top struck: a block's top (k + 1) is level k, and so is a rung's (k + 0.29).
+        if (erase) z = top ? Math.max(0, Math.floor(rel - 0.02)) : Math.max(0, Math.floor(rel + 0.02));
         else z = Math.max(manager?.level || 0, top ? Math.round(rel) : Math.max(0, Math.floor(rel + 0.02)));
         const max = RRMapElevation?.PIECE_MAX_LEVEL ?? 240;
         // The face pointed at, for a screen on a wall: which way it looks and whose cell it is.

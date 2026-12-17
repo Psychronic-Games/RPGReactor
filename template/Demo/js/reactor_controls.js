@@ -8,7 +8,8 @@
 // are never undone. Without them the stock mapping stands untouched. Jump has
 // its own keys and buttons; on a 3D map with jumping on they jump instead of
 // whatever else they do (by default Space jumps there and confirms elsewhere),
-// and leaving the map gives those keys back exactly.
+// and leaving the map gives those keys back exactly. Crouch does the same on
+// its own keys (Ctrl and the gamepad's R3) where crouching is on.
 //=============================================================================
 
 (function(root) {
@@ -19,6 +20,9 @@
     /** Jump on a 3D map: Space, and the gamepad's X (dash stays on Shift and Always Dash). */
     ReactorControls.DEFAULT_JUMP_KEYS = [32];
     ReactorControls.DEFAULT_JUMP_BUTTONS = [2];
+    /** Crouch on a 3D map: Ctrl, as most games crouch, and the gamepad's R3 (the right stick pressed in). */
+    ReactorControls.DEFAULT_CROUCH_KEYS = [17];
+    ReactorControls.DEFAULT_CROUCH_BUTTONS = [11];
 
     /** The project's controls, filled with the stock ones where it says nothing. */
     ReactorControls.settings = function() {
@@ -30,7 +34,9 @@
             gamepad: own.gamepad && typeof own.gamepad === "object" ? own.gamepad : null,
             jump: own.jump !== false,
             jumpKeys: Array.isArray(own.jumpKeys) ? numbers(own.jumpKeys) : this.DEFAULT_JUMP_KEYS.slice(),
-            jumpButtons: Array.isArray(own.jumpButtons) ? numbers(own.jumpButtons) : this.DEFAULT_JUMP_BUTTONS.slice()
+            jumpButtons: Array.isArray(own.jumpButtons) ? numbers(own.jumpButtons) : this.DEFAULT_JUMP_BUTTONS.slice(),
+            crouchKeys: Array.isArray(own.crouchKeys) ? numbers(own.crouchKeys) : this.DEFAULT_CROUCH_KEYS.slice(),
+            crouchButtons: Array.isArray(own.crouchButtons) ? numbers(own.crouchButtons) : this.DEFAULT_CROUCH_BUTTONS.slice()
         };
     };
 
@@ -62,27 +68,50 @@
         if (Input._gamepadLogicalState) Input._gamepadLogicalState[name] = false;
     };
 
+    /** The names a 3D map's own keys give (`field3DSet`). */
+    ReactorControls.FIELD_3D_NAMES = ["jump", "crouch"];
+
     /**
-     * On a 3D map with jumping on, the jump keys and buttons jump; off it they
-     * go back to exactly what they did (only those entries are touched). A key
-     * held across the change is let go.
+     * What the keys and buttons do on this 3D map: { keys: { code: name }, buttons: { button: name } }, Jump's where
+     * jumping is allowed and Crouch's where crouching is. A key in both lists jumps.
+     */
+    ReactorControls.field3DSet = function() {
+        const settings = this.settings(), physics = root.ReactorPhysics;
+        const set = { keys: {}, buttons: {} };
+        if (physics && physics.crouchAllowed && physics.crouchAllowed()) {
+            for (const code of settings.crouchKeys) set.keys[code] = "crouch";
+            for (const button of settings.crouchButtons) set.buttons[button] = "crouch";
+        }
+        if (physics ? physics.jumpAllowed() : false) {
+            for (const code of settings.jumpKeys) set.keys[code] = "jump";
+            for (const button of settings.jumpButtons) set.buttons[button] = "jump";
+        }
+        return set;
+    };
+
+    /**
+     * On a 3D map with jumping on, the jump keys and buttons jump, and with crouching on the crouch keys crouch; off
+     * it they go back to exactly what they did (only those entries are touched). A key held across the change is let
+     * go. `_saved`: { keys, pads } (what each code gave before) and `set` (what it gives now).
      */
     ReactorControls.setField3D = function(on) {
         if (typeof Input === "undefined") return;
-        const want = !!on && (root.ReactorPhysics ? root.ReactorPhysics.jumpAllowed() : false);
-        if (want === !!this._saved) return;
-        if (want) {
-            const settings = this.settings();
-            this._saved = { keys: {}, pads: {} };
-            for (const code of settings.jumpKeys) { this._saved.keys[code] = Input.keyMapper[code]; if (Input.keyMapper[code] !== "jump") this.letGo(Input.keyMapper[code]); Input.keyMapper[code] = "jump"; }
-            for (const button of settings.jumpButtons) { this._saved.pads[button] = Input.gamepadMapper[button]; if (Input.gamepadMapper[button] !== "jump") this.letGo(Input.gamepadMapper[button]); Input.gamepadMapper[button] = "jump"; }
-        } else {
+        const set = on ? this.field3DSet() : null;
+        const want = !!set && (Object.keys(set.keys).length > 0 || Object.keys(set.buttons).length > 0);
+        if (want && this._saved && JSON.stringify(this._saved.set) === JSON.stringify(set)) return;
+        if (!want && !this._saved) return;
+        if (this._saved) {
             let changed = false;
-            const put = (target, saved) => { for (const [k, v] of Object.entries(saved)) { if (target[k] !== "jump") continue; if (v !== "jump") changed = true; if (v === undefined) delete target[k]; else target[k] = v; } };
-            put(Input.keyMapper, this._saved.keys);
-            put(Input.gamepadMapper, this._saved.pads);
-            if (changed) this.letGo("jump");
+            const put = (target, saved, given) => { for (const [k, v] of Object.entries(saved)) { if (target[k] !== given[k]) continue; if (v !== given[k]) { changed = true; this.letGo(given[k]); } if (v === undefined) delete target[k]; else target[k] = v; } };
+            put(Input.keyMapper, this._saved.keys, this._saved.set.keys);
+            put(Input.gamepadMapper, this._saved.pads, this._saved.set.buttons);
             this._saved = null;
+        }
+        if (want) {
+            this._saved = { keys: {}, pads: {}, set };
+            const take = (target, kept, given) => { for (const [k, name] of Object.entries(given)) { kept[k] = target[k]; if (target[k] !== name) this.letGo(target[k]); target[k] = name; } };
+            take(Input.keyMapper, this._saved.keys, set.keys);
+            take(Input.gamepadMapper, this._saved.pads, set.buttons);
         }
     };
 
@@ -169,7 +198,8 @@
      */
     ReactorControls.relay = function(kind, mapper) {
         if (this._saved && this._saved[kind]) {
-            for (const code of Object.keys(this._saved[kind])) { this._saved[kind][code] = mapper[code]; mapper[code] = "jump"; }
+            const given = this._saved.set[kind === "keys" ? "keys" : "buttons"];
+            for (const code of Object.keys(this._saved[kind])) { this._saved[kind][code] = mapper[code]; mapper[code] = given[code]; }
         }
         const set = kind === "keys" ? "keys" : "buttons";
         for (const layer of [this._savedAction, this._savedTactical]) {
@@ -241,26 +271,27 @@
     }
 
     /**
-     * On a 3D map the jump keys must say "jump". Something can write them back (a plugin's key
-     * config, a scene that restores the maps) and Jump then quietly confirms instead: checked
-     * about once a second, put back, and said on the console so the culprit can be found.
+     * On a 3D map the jump keys must say "jump" (and the crouch keys "crouch"). Something can write them back (a
+     * plugin's key config, a scene that restores the maps) and Jump then quietly confirms instead: checked about once
+     * a second, put back, and said on the console so the culprit can be found.
      */
     ReactorControls.checkField3D = function(scene) {
         if (typeof Input === "undefined" || !this._saved || !this.isField3D(scene)) return false;
         // A battle on the map has its own keys until it ends, a jump key among them where the two share one: taken
         // back here, the key would be given back as the battle's when the map is left.
         if (this._savedAction || this._savedTactical) return false;
-        const settings = this.settings();
-        const lostKey = settings.jumpKeys.find(code => Input.keyMapper[code] !== "jump");
-        const lostPad = settings.jumpButtons.find(button => Input.gamepadMapper[button] !== "jump");
+        const set = this._saved.set;
+        const lostKey = Object.keys(set.keys).find(code => Input.keyMapper[code] !== set.keys[code]);
+        const lostPad = Object.keys(set.buttons).find(button => Input.gamepadMapper[button] !== set.buttons[button]);
         if (lostKey === undefined && lostPad === undefined) return false;
-        if (typeof console !== "undefined") console.warn("RPG Reactor: the jump " + (lostKey !== undefined ? "key " + lostKey + " had become \"" + Input.keyMapper[lostKey] + "\"" : "button " + lostPad + " had become \"" + Input.gamepadMapper[lostPad] + "\"") + "; put back.");
-        // Re-taken, a key that still said "jump" must keep what it did before the map, or it jumps everywhere after.
+        const name = lostKey !== undefined ? set.keys[lostKey] : set.buttons[lostPad];
+        if (typeof console !== "undefined") console.warn("RPG Reactor: the " + name + " " + (lostKey !== undefined ? "key " + lostKey + " had become \"" + Input.keyMapper[lostKey] + "\"" : "button " + lostPad + " had become \"" + Input.gamepadMapper[lostPad] + "\"") + "; put back.");
+        // Re-taken, a key that still said "jump" (or "crouch") must keep what it did before the map, or it jumps everywhere after.
         const before = this._saved;
         this._saved = null;
         this.setField3D(true);
         for (const kind of ["keys", "pads"]) {
-            for (const [k, v] of Object.entries(this._saved ? this._saved[kind] : {})) if (v === "jump" && k in before[kind]) this._saved[kind][k] = before[kind][k];
+            for (const [k, v] of Object.entries(this._saved ? this._saved[kind] : {})) if (this.FIELD_3D_NAMES.includes(v) && k in before[kind]) this._saved[kind][k] = before[kind][k];
         }
         return true;
     };

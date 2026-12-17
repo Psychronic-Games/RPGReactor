@@ -1,0 +1,13 @@
+{
+ "repo": "audio-cpp/audio.cpp-gguf",
+ "revision": "6cfb9fb92f11caa4c99665eff95f9ed44daad818",
+ "family": "cohere_asr2",
+ "files": [
+  {
+   "path": "cohere-transcribe-2.0-nano-q8_0.gguf",
+   "source": "Cohere-Transcribe-2-GGUF/cohere-transcribe-2.0-nano-q8_0.gguf",
+   "size": 544394400,
+   "sha256": "c2df7d2113cb12d230e04153ffc3610284f69d5eeb7b7f9735492ce5ef039fbe"
+  }
+ ]
+}
