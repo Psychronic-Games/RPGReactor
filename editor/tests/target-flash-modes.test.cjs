@@ -1,0 +1,291 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+const vm = require('node:vm');
+
+const root = path.resolve(__dirname, '..', '..');
+const read = (...parts) => fs.readFileSync(path.join(root, ...parts), 'utf8');
+const TF = require(path.join(root, 'runtime', 'reactor_target_flash.js'));
+const sprites = read('runtime', 'reactor_sprites.js');
+const plain = value => JSON.parse(JSON.stringify(value));
+
+test('the editor previews with the runtime\'s own file', () => {
+    assert.equal(read('editor', 'src', 'utils', 'TargetFlash.js'), read('runtime', 'reactor_target_flash.js'));
+    const main = read('runtime', 'reactor_main.js');
+    assert.ok(main.indexOf('js/reactor_core_display.js') < main.indexOf('js/reactor_target_flash.js'));
+    assert.ok(main.indexOf('js/reactor_target_flash.js') < main.indexOf('js/reactor_sprites.js'));
+});
+
+test('every mode gives the colours its formula gives', () => {
+    // C the sprite's colour, F the flash's, s its strength, all 0..1.
+    const formulas = {
+        normal: (C, F, s) => C * (1 - s) + F * s,
+        additive: (C, F, s) => C + s * F,
+        screen: (C, F, s) => 1 - (1 - C) * (1 - s * F),
+        invert: (C, F, s) => C * (1 - s) + (1 - C) * s,
+        tintedInvert: (C, F, s) => C * (1 - s) + (1 - C) * F * s,
+        contrast: (C, F, s) => C * (1 - s) + ((C - 0.5) * 3 + 0.5) * F * s
+    };
+    const colors = [[0, 0, 0], [255, 255, 255], [169, 144, 20], [16, 6, 2], [143, 145, 116], [59, 63, 200]];
+    for (const [mode, formula] of Object.entries(formulas)) for (const color of colors) for (const strength of [0, 0.25, 0.85, 1]) {
+        const flash = { mode, color: [255, 240, 160], strength };
+        const wanted = color.map((c, i) => Math.max(0, Math.min(255, Math.round(255 * formula(c / 255, flash.color[i] / 255, strength)))));
+        const got = TF.applyToColor(color, flash);
+        got.forEach((value, i) => assert.ok(Math.abs(value - wanted[i]) <= 1, `${mode} ${color} at ${strength}: ${got}, not ${wanted}`));
+        if (strength === 0) assert.deepEqual(got, color, `${mode} at no strength leaves the colour`);
+    }
+});
+
+test('a ramp replaces each colour by its brightness, and pixels keep their alpha', () => {
+    const flash = { mode: 'ramp', color: [0, 0, 0], strength: 1, ramp: [[0, 255, 255, 255], [0.5, 200, 100, 0], [1, 0, 0, 0]] };
+    assert.deepEqual(TF.applyToColor([0, 0, 0], flash), [255, 255, 255]);
+    assert.deepEqual(TF.applyToColor([255, 255, 255], flash), [0, 0, 0]);
+    // Pure green: brightness 0.587, 17.4% of the way from the middle stop to the last.
+    assert.deepEqual(TF.applyToColor([0, 255, 0], flash), [165, 83, 0]);
+    for (const mode of TF.MODES) {
+        const data = new Uint8ClampedArray([10, 20, 30, 255, 200, 100, 50, 90, 0, 0, 0, 0]);
+        TF.applyToPixels(data, { ...flash, mode, color: [255, 240, 160] });
+        assert.deepEqual([data[3], data[7], data[11]], [255, 90, 0], `${mode} keeps alpha`);
+        assert.deepEqual([...data.slice(8, 12)], [0, 0, 0, 0], `${mode} leaves clear pixels clear`);
+        TF.applyToColor([10, 20, 30], { ...flash, mode, color: [255, 240, 160] }).forEach((v, i) => assert.ok(Math.abs(v - data[i]) <= 1));
+    }
+});
+
+test('the retro ramp: Yakra\'s colours as measured from Chrono Trigger', () => {
+    // Normal colour to flashed colour, medians of matching pixels of two captures.
+    const measured = [[[35, 20, 2], [255, 251, 236]], [[114, 83, 10], [245, 233, 172]], [[169, 144, 20], [173, 146, 79]],
+        [[217, 195, 64], [133, 90, 30]], [[234, 224, 162], [100, 47, 11]], [[226, 228, 212], [100, 47, 11]]];
+    for (const [from, to] of measured) {
+        const got = TF.applyToColor(from, { mode: 'ramp', color: [0, 0, 0], strength: 1, ramp: TF.RETRO_RAMP });
+        got.forEach((value, i) => assert.ok(Math.abs(value - to[i]) <= 20, `${from}: ${got}, measured ${to}`));
+    }
+});
+
+test('strength: linear is the stock fade, and the rest keep to their shape', () => {
+    const at = (advanced, age, duration = 12) => TF.strengthAt(TF.normalize(advanced), age, duration);
+    let stock = 1;
+    for (let d = 12, age = 1; d > 0; d--, age++) { stock *= (d - 1) / d; assert.ok(Math.abs(at({}, age) - stock) < 1e-9); }
+    assert.equal(at({ envelope: 'constant' }, 11), 1);
+    assert.equal(at({ envelope: 'constant' }, 12), 0, 'gone at its end');
+    assert.deepEqual([0, 3, 6, 9].map(age => at({ envelope: 'steps' }, age)), [1, 0.75, 0.5, 0.25]);
+    assert.equal(at({ envelope: 'constant', fadeIn: 4 }, 1), 0.25);
+    const pulse = { envelope: 'constant', pulse: { period: 4, minimum: 0.2, waveform: 'square', count: 1 } };
+    assert.deepEqual([0, 1, 2, 3, 4, 6].map(age => at(pulse, age)), [1, 1, 0.2, 0.2, 1, 1], 'one pulse, then steady');
+    assert.ok(Math.abs(at({ envelope: 'constant', pulse: { period: 4, minimum: 0.2 } }, 2) - 0.2) < 1e-9);
+});
+
+test('only what differs from the stock flash is stored, and it comes back the same', () => {
+    assert.equal(TF.pack(null), null);
+    assert.equal(TF.pack({ mode: 'normal' }), null);
+    assert.equal(TF.pack({ mode: 'nonsense', envelope: 'linear' }), null);
+    assert.deepEqual(TF.pack({ mode: 'invert' }), { version: 1, mode: 'invert' });
+    for (const preset of TF.PRESETS) {
+        const stored = plain(TF.pack(preset.advanced));
+        assert.deepEqual(TF.normalize(stored), TF.normalize(preset.advanced), preset.id);
+        assert.deepEqual(plain(TF.pack(stored)), stored);
+    }
+});
+
+// The engine gives every array a clone(); the stand-ins' arrays need it too.
+Object.defineProperty(Array.prototype, 'clone', { configurable: true, value() { return this.slice(); } });
+
+/** Real methods of the runtime's animation sprites on stand-in targets. */
+function animationFixture() {
+    const method = (owner, name) => {
+        const start = sprites.indexOf(`${owner}.prototype.${name} = function(`);
+        return sprites.slice(start, sprites.indexOf('\n};\n', start) + 4);
+    };
+    const context = vm.createContext({ ReactorTargetFlash: TF, AudioManager: {} });
+    vm.runInContext(`
+        function Sprite_Animation() {} function Sprite_AnimationMV() {}
+        ${method('Sprite_Animation', 'processFlashTimings')}${method('Sprite_Animation', 'updateFlash')}
+        ${method('Sprite_AnimationMV', 'processTimingData')}${method('Sprite_AnimationMV', 'startFlash')}${method('Sprite_AnimationMV', 'updateFlash')}
+        ${method('Sprite_AnimationMV', 'onEnd')}`, context);
+    const target = () => ({
+        blends: [], layers: [],
+        setBlendColor(color) { this.blends.push([...color]); },
+        setHitFlash(flash, owner) { const layer = this.layers.find(item => item.owner === owner); if (layer) layer.flash = flash; else this.layers.push({ owner, flash }); },
+        clearHitFlash(owner) { this.layers = this.layers.filter(item => item.owner !== owner); },
+        hitFlashOwner() { return this.layers.at(-1)?.owner || null; },
+        show() {}
+    });
+    const play = (timings, targets) => Object.assign(new context.Sprite_Animation(), { _animation: { flashTimings: timings }, _targets: targets,
+        _flashColor: [0, 0, 0, 0], _flashDuration: 0, _frameIndex: 0,
+        tick() { this.processFlashTimings(); this._frameIndex++; this.updateFlash(); } });
+    return { context, target, play };
+}
+
+test('a stock flash is still the stock flash', () => {
+    const { target, play } = animationFixture(), one = target();
+    const animation = play([{ frame: 0, color: [255, 0, 0, 200], duration: 4 }], [one]);
+    for (let i = 0; i < 6; i++) animation.tick();
+    assert.deepEqual(one.blends.map(color => Math.round(color[3])), [150, 100, 50, 0]);
+    assert.equal(one.layers.length, 0);
+});
+
+test('a flash with a mode runs its length, ends by itself and holds the animation open until then', () => {
+    const { target, play } = animationFixture(), one = target();
+    const animation = play([{ frame: 1, color: [255, 240, 160, 255], duration: 4, advancedFlash: { mode: 'invert' } }], [one]);
+    const seen = [];
+    for (let i = 0; i < 6; i++) { animation.tick(); seen.push([one.layers[0]?.flash.strength ?? null, animation._flashDuration]); }
+    assert.deepEqual(seen, [[null, 0], [0.75, 3], [0.5, 2], [0.25, 1], [null, 0], [null, 0]]);
+    assert.equal(one.blends.length, 0, 'the blend colour is left to its owners');
+});
+
+test('a mode taking over from a stock flash leaves no colour behind, and the other way round', () => {
+    const { target, play } = animationFixture(), one = target();
+    const animation = play([{ frame: 0, color: [255, 0, 0, 200], duration: 8 }, { frame: 2, color: [0, 0, 0, 255], duration: 8, advancedFlash: { mode: 'invert' } },
+        { frame: 4, color: [0, 0, 255, 200], duration: 2 }], [one]);
+    for (let i = 0; i < 3; i++) animation.tick();
+    assert.deepEqual(one.blends.at(-1), [0, 0, 0, 0]);
+    assert.equal(one.layers.length, 1);
+    for (let i = 0; i < 4; i++) animation.tick();
+    assert.equal(one.layers.length, 0);
+    assert.equal(one.blends.at(-1)[3], 0);
+});
+
+test('two animations on one target: each ends its own flash only', () => {
+    const { target, play } = animationFixture(), one = target();
+    const timing = (duration, retrigger) => [{ frame: 0, color: [1, 2, 3, 255], duration, advancedFlash: { mode: 'invert', envelope: 'constant', retrigger } }];
+    const first = play(timing(10), [one]), second = play(timing(3), [one]);
+    first.tick(); second.tick();
+    assert.equal(one.hitFlashOwner(), second, 'the newer one shows');
+    first.tick(); second.tick(); first.tick(); second.tick();
+    assert.equal(one.hitFlashOwner(), first, 'and gives way to the older when it ends');
+    const third = play(timing(5, 'extend'), [one]);
+    const before = first._flashDuration;
+    third.tick();
+    assert.equal(first._flashDuration, before + 5, 'a chained hit lengthens the flash already running');
+    assert.ok(!third._targetFlash);
+    TF.endAnimation(first);
+    assert.equal(one.layers.length, 0, 'an animation cut short takes its flash with it');
+});
+
+test('a sheet animation counts in its own frames', () => {
+    const { context, target } = animationFixture(), one = target();
+    const animation = Object.assign(new context.Sprite_AnimationMV(), { _targets: [one], _rate: 4, _flashColor: [0, 0, 0, 0], _flashDuration: 0 });
+    animation.processTimingData({ frame: 0, flashScope: 1, flashColor: [255, 255, 255, 255], flashDuration: 3,
+        advancedFlash: { mode: 'invert', envelope: 'constant', pulse: { period: 2, minimum: 0, waveform: 'square' } } });
+    const seen = [];
+    for (let i = 0; i < 12; i++) { animation.updateFlash(); seen.push(one.layers[0]?.flash.strength ?? null); }
+    assert.deepEqual(seen, [1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, null], 'a pulse of two animation frames is eight game frames');
+    animation.processTimingData({ frame: 0, flashScope: 1, flashColor: [255, 255, 255, 255], flashDuration: 3, advancedFlash: { mode: 'invert' } });
+    animation.updateFlash();
+    animation.onEnd();
+    assert.equal(one.layers.length, 0);
+});
+
+test('a target that can only blend gets the colour faded, and what waits on it ends', () => {
+    const { play } = animationFixture(), blends = [];
+    const animation = play([{ frame: 0, color: [10, 20, 30, 255], duration: 2, advancedFlash: { mode: 'ramp' } }], [{ setBlendColor: color => blends.push(color) }]);
+    animation.tick(); animation.tick();
+    assert.deepEqual(blends, [[10, 20, 30, 127.5], [0, 0, 0, 0]]);
+});
+
+/** The sprite half of the module on a stand-in Sprite, as the runtime's: a colour filter made when first needed. */
+function spriteFixture() {
+    const context = vm.createContext({ console });
+    vm.runInContext(`globalThis.PIXI = { defaultFilterVert: 'v', GlProgram: { from: options => options },
+            Filter: class { constructor(options) { this.resources = { rrFlash: { updates: 0, update() { this.updates++; }, uniforms: {} } };
+                for (const [name, uniform] of Object.entries(options.resources.rrFlash)) this.resources.rrFlash.uniforms[name] = uniform.value; } } };
+        globalThis.Sprite = function() { this.filters = null; this._colorFilter = null; this.blendMode = 'normal'; };
+        Sprite.prototype.update = function() {};
+        Sprite.prototype._createColorFilter = function() { this._colorFilter = { matrix: null, setHitFlash(matrix) { this.matrix = matrix; } }; this.filters = [...(this.filters || []), this._colorFilter]; };
+        Sprite.prototype._updateColorFilter = function() { if (!this._colorFilter) this._createColorFilter(); };`, context);
+    vm.runInContext(read('runtime', 'reactor_target_flash.js'), context);
+    return context;
+}
+
+test('a sprite shows its newest flash, plays one given a length, and is as it was afterwards', () => {
+    const { Sprite } = spriteFixture(), sprite = new Sprite();
+    sprite.update();
+    assert.equal(sprite.filters, null, 'a sprite never flashed gets no filter');
+    assert.equal(sprite.getHitFlash(), null);
+    sprite.setHitFlash({ mode: 'invert', color: [255, 255, 255], intensity: 0.5 });
+    assert.equal(sprite.filters.length, 1, 'a matrix mode uses the sprite\'s own pass');
+    assert.equal(sprite._colorFilter.matrix[0], 0);
+    sprite.setHitFlash({ mode: 'ramp', duration: 2, envelope: 'constant' }, 'other');
+    assert.equal(sprite.hitFlashOwner(), 'other');
+    assert.equal(sprite._colorFilter.matrix, null);
+    assert.equal(sprite.filters.length, 2);
+    assert.equal(sprite.filters[0], sprite._colorFilter);
+    sprite.update(); sprite.update();
+    assert.equal(sprite.getHitFlash().strength, 0.5, 'the one under it is still there');
+    assert.equal(sprite.filters.length, 1);
+    sprite.clearHitFlash('nobody');
+    assert.ok(sprite.getHitFlash());
+    sprite.clearHitFlash();
+    assert.equal(sprite.getHitFlash(), null);
+    assert.equal(sprite._colorFilter.matrix, null);
+});
+
+test('a battler whose colours a plugin moved to an inner sprite is flashed there', () => {
+    const { Sprite } = spriteFixture(), battler = new Sprite(), inner = new Sprite();
+    battler._distortionSprite = inner;
+    battler._updateColorFilter = () => { if (!inner._colorFilter) inner._createColorFilter(); };
+    battler.setHitFlash({ mode: 'invert' });
+    assert.equal(battler.filters, null, 'its shadow and icons are left alone');
+    assert.equal(inner._colorFilter.matrix[0], -1);
+    battler.setHitFlash({ mode: 'ramp' });
+    assert.equal(inner.filters.length, 2);
+    battler.clearHitFlash();
+    assert.deepEqual([...inner.filters], [inner._colorFilter]);
+    assert.equal(inner._colorFilter.matrix, null);
+});
+
+/** The shipped editor class with the shared maths beside it. */
+function loadEditor() {
+    const sandbox = { console: { debug() {}, warn() {}, log() {} }, require, window: {}, ReactorTargetFlash: TF,
+        document: { createElement: () => ({ style: {}, appendChild() {} }), getElementById: () => null }, rrEscapeHtml: String };
+    const Editor = vm.runInNewContext(`${read('editor', 'src', 'database', 'DatabaseAnimationEditor.js')}\nDatabaseAnimationEditor;`, sandbox);
+    return { Editor, editor: Object.create(Editor.prototype) };
+}
+const advancedFlash = { version: 1, mode: 'ramp', pulse: { period: 6, minimum: 0.3, waveform: 'sine' }, ramp: [[0, 255, 255, 255], [1, 0, 0, 0]] };
+
+test('editor: rows, copy and paste, and both conversions keep the mode; a stock timing gains nothing', () => {
+    const { Editor, editor } = loadEditor();
+    const effect = () => ({ id: 1, effectName: 'Hit', soundTimings: [], flashTimings: [
+        { frame: 2, color: [1, 2, 3, 4], duration: 9, advancedFlash }, { frame: 5, color: [5, 6, 7, 8], duration: 3 }] });
+    const animation = effect();
+    const [first, second] = editor._collectMergedTimings(animation);
+    assert.deepEqual(plain(first.advancedFlash), advancedFlash);
+    assert.equal('advancedFlash' in second, false);
+    editor._appendTiming(animation, plain(first));
+    editor._appendTiming(animation, plain(second));
+    assert.deepEqual(plain(animation.flashTimings.slice(2)), plain(effect().flashTimings));
+
+    const converted = effect();
+    Editor.convertAnimationFormat(converted, 'mv');
+    assert.deepEqual(plain(converted.timings.map(timing => timing.advancedFlash ?? null)), [advancedFlash, null]);
+    assert.equal('advancedFlash' in converted.timings[1], false);
+    Editor.convertAnimationFormat(converted, 'effekseer');
+    assert.deepEqual(plain(converted.flashTimings), plain(effect().flashTimings));
+});
+
+test('editor: the preview\'s flash is the game\'s, frame for frame, however the frame was reached', () => {
+    const { target, play } = animationFixture(), { editor } = loadEditor(), one = target();
+    const timing = { frame: 0, color: [255, 240, 160, 220], duration: 14, advancedFlash: { ...advancedFlash, fadeIn: 3 } };
+    const animation = play([timing], [one]);
+    editor._resetPreviewFlash();
+    for (let frame = 0; frame < 16; frame++) {
+        animation.tick();
+        if (frame === 0) editor._firePreviewFlashTiming({ flashScope: 1, flashColor: timing.color, flashDuration: timing.duration, advancedFlash: timing.advancedFlash }, 1);
+        editor._stepPreviewFlash();
+        const mode = editor._previewFlash.targetMode;
+        assert.equal(mode ? TF.current(mode).strength : null, one.layers[0]?.flash.strength ?? null, `frame ${frame}`);
+        assert.equal(editor._previewFlashActive(), animation._flashDuration > 0);
+    }
+    // A sheet animation stopped on a later frame shows the flash that began earlier.
+    const sheet = { frames: [[], [], [], []], timings: [{ frame: 0, flashScope: 1, flashColor: [0, 0, 0, 255], flashDuration: 4, advancedFlash: { mode: 'invert' } }] };
+    editor._seedSpritePreviewFlash(sheet, 2);
+    assert.equal(TF.current(editor._previewFlash.targetMode).strength, 0.5);
+});
+
+test('the presets\' names and the section\'s words are in every language', () => {
+    const sandbox = { globalThis: null, console }; sandbox.globalThis = sandbox;
+    vm.runInNewContext(read('editor', 'src', 'I18nReviewedTranslations.js'), sandbox);
+    const text = sandbox.RR_REVIEWED_TRANSLATIONS.text;
+    assert.equal(Object.keys(text).length, 17);
+    for (const [locale, words] of Object.entries(text)) for (const preset of TF.PRESETS) assert.ok(words[preset.label], `${locale}: ${preset.label}`);
+});

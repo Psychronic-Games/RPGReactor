@@ -2743,6 +2743,8 @@ Sprite_Animation.prototype.initMembers = function() {
 Sprite_Animation.prototype.destroy = function(options) {
     globalThis.ReactorHdrOverlay?.release(this);
     Sprite_Animation.SceneLayer.release(this);
+    // Cut short: the targets keep none of its flash (reactor_target_flash.js).
+    if (this._targetFlash) ReactorTargetFlash.endAnimation(this);
     Sprite.prototype.destroy.call(this, options);
     if (this._handle) {
         this._handle.stop();
@@ -2983,7 +2985,10 @@ Sprite_Animation.prototype.processFlashTimings = function() {
                 }
             } else if (timing.scope === 3) {
                 this._reactorHideDuration = Math.max(this._reactorHideDuration || 0, timing.duration);
+            } else if (timing.advancedFlash && globalThis.ReactorTargetFlash) {
+                ReactorTargetFlash.beginAnimation(this, timing.color, timing.duration, timing.advancedFlash);
             } else {
+                if (this._targetFlash) ReactorTargetFlash.endAnimation(this);
                 this._flashColor = timing.color.clone();
                 this._flashDuration = timing.duration;
             }
@@ -3004,7 +3009,9 @@ Sprite_Animation.prototype.checkEnd = function() {
 };
 
 Sprite_Animation.prototype.updateFlash = function() {
-    if (this._flashDuration > 0) {
+    if (this._targetFlash) {
+        ReactorTargetFlash.updateAnimation(this);
+    } else if (this._flashDuration > 0) {
         const d = this._flashDuration--;
         this._flashColor[3] *= (d - 1) / d;
         for (const target of this._targets) {
@@ -3957,7 +3964,9 @@ Sprite_AnimationMV.prototype.update = function() {
 };
 
 Sprite_AnimationMV.prototype.updateFlash = function() {
-    if (this._flashDuration > 0) {
+    if (this._targetFlash) {
+        ReactorTargetFlash.updateAnimation(this);
+    } else if (this._flashDuration > 0) {
         const d = this._flashDuration--;
         this._flashColor[3] *= (d - 1) / d;
         for (const target of this._targets) {
@@ -4179,7 +4188,12 @@ Sprite_AnimationMV.prototype.processTimingData = function(timing) {
     const duration = timing.flashDuration * this._rate;
     switch (timing.flashScope) {
         case 1:
-            this.startFlash(timing.flashColor, duration);
+            if (timing.advancedFlash && globalThis.ReactorTargetFlash) {
+                ReactorTargetFlash.beginAnimation(this, timing.flashColor, timing.flashDuration, timing.advancedFlash, this._rate);
+            } else {
+                if (this._targetFlash) ReactorTargetFlash.endAnimation(this);
+                this.startFlash(timing.flashColor, duration);
+            }
             break;
         case 2:
             this.startScreenFlash(timing.flashColor, duration);
@@ -4213,7 +4227,13 @@ Sprite_AnimationMV.prototype.startHiding = function(duration) {
     }
 };
 
+Sprite_AnimationMV.prototype.destroy = function(options) {
+    if (this._targetFlash) ReactorTargetFlash.endAnimation(this);
+    Sprite.prototype.destroy.call(this, options);
+};
+
 Sprite_AnimationMV.prototype.onEnd = function() {
+    if (this._targetFlash) ReactorTargetFlash.endAnimation(this);
     this._flashDuration = 0;
     this._screenFlashDuration = 0;
     this._hidingDuration = 0;

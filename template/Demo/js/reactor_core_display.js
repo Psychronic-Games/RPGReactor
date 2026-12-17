@@ -5746,6 +5746,17 @@ ColorFilter.prototype.setBrightness = function(brightness) {
     }
 };
 
+/**
+ * A target flash's colour change, after every other (reactor_target_flash.js).
+ *
+ * @param {array|null} matrix - A 5x4 color matrix, or null for none.
+ */
+ColorFilter.prototype.setHitFlash = function(matrix) {
+    if (!matrix && !this._hitFlashMatrix) return;
+    this._hitFlashMatrix = matrix;
+    if (PIXI.GlProgram && PIXI.ColorMatrixFilter) this._rebuildColorMatrix();
+};
+
 ColorFilter._copyInto = function(dest, src) {
     dest.length = src.length;
     for (let i = 0; i < src.length; i++) {
@@ -5953,6 +5964,9 @@ ColorFilter.prototype._rebuildColorMatrix = function() {
         ];
         m = ColorFilter._matrixMultiply(blendM, m);
     }
+
+    // A target flash with a mode changes the colours as they are by now.
+    if (this._hitFlashMatrix) m = ColorFilter._matrixMultiply(this._hitFlashMatrix, m);
 
     // 5. Brightness -- uniformly scale RGB rows (offsets included).
     const brt = (this._brightness == null ? 255 : this._brightness) / 255;

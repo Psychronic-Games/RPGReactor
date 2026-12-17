@@ -3561,6 +3561,7 @@
         if (!P.remove) {
             P.remove = function() {
                 if (this.parent && this.parent.removeChild(this)) {
+                    if (this._targetFlash) ReactorTargetFlash.endAnimation(this);
                     var targets = this._targets && this._targets.length
                         ? this._targets
                         : (this._target ? [this._target] : []);

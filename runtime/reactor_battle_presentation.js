@@ -171,7 +171,7 @@
                     const record=root.$dataAnimations?.[step.animationId],groups=record&&!record.frames&&record.displayType>0?[targetsList]:targetsList.map(battler=>[battler]);
                     for(const group of groups){
                         const sprites=group.map(battler=>ss?.findTargetSprite(battler)),keys=sprites.map(sprite=>sprite?._reactorRoomKey);
-                        const looks=sprites.map(sprite=>{const main=sprite?._mainSprite||sprite;return sprite&&{setBlendColor:color=>main.setBlendColor?.(color),hide:()=>sprite.hide?.(),show:()=>sprite.show?.()};});
+                        const looks=sprites.map(sprite=>{const main=sprite?._mainSprite||sprite;return sprite&&{setBlendColor:color=>main.setBlendColor?.(color),...(main.setHitFlash?{setHitFlash:(flash,owner)=>main.setHitFlash(flash,owner),clearHitFlash:owner=>main.clearHitFlash(owner)}:{}),hide:()=>sprite.hide?.(),show:()=>sprite.show?.()};});
                         const ticket=room&&keys.length&&keys.every(Boolean)?room.playAnimationOn(keys,step.animationId,step.animationTransform,looks):null;
                         if(ticket){ticket.kind='animation';ticket.targets=group;tickets.push(ticket);}else flat.push(...group);
                     }
@@ -889,7 +889,7 @@
             // The hit blink may have left its white on the materials the frame before; the shards must come off the model's own colours.
             if(!record.dissolve.lookCleared){record.dissolve.lookCleared=true;const T=root.THREE;object.traverse(node=>{for(const material of Array.isArray(node.material)?node.material:[node.material]){if(!material)continue;const tint=material.userData?.rrBlend;if(tint)tint.value.w=0;if(material.userData?.rrOriginalOpacity!==undefined)material.opacity=material.userData.rrOriginalOpacity;if(T&&material.blending!==T.NormalBlending)material.blending=T.NormalBlending;root.Reactor3D?.touchMaterial?.(material);}});}
             return;}
-        const main=sprite._mainSprite||sprite,blend=main.getBlendColor?.()||[0,0,0,0],strength=Math.max(0,Math.min(1,(blend[3]||0)/255)),additive=sprite.blendMode===1||main.blendMode===1;
+        const main=sprite._mainSprite||sprite,blend=main.hitFlashBlendColor?.()||sprite.hitFlashBlendColor?.()||main.getBlendColor?.()||[0,0,0,0],strength=Math.max(0,Math.min(1,(blend[3]||0)/255)),additive=sprite.blendMode===1||main.blendMode===1;
         const dead=typeof battler.isDead==='function'&&battler.isDead(),collapsed=dead&&!sprite._effectType&&sprite.opacity<32;
         // The stock damage blink switches a sprite off and on; a model would vanish, so it flashes white on the off frames instead.
         const blinking=sprite._effectType==='blink',blinkOff=blinking&&sprite.opacity===0,opacity=blinking?255:sprite.opacity;
