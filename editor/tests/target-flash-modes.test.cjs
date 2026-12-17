@@ -45,10 +45,10 @@ test('a ramp replaces each colour by its brightness, and pixels keep their alpha
     assert.deepEqual(TF.applyToColor([0, 255, 0], flash), [165, 83, 0]);
     for (const mode of TF.MODES) {
         const data = new Uint8ClampedArray([10, 20, 30, 255, 200, 100, 50, 90, 0, 0, 0, 0]);
-        TF.applyToPixels(data, { ...flash, mode, color: [255, 240, 160] });
+        TF.applyToPixels(data, { ...flash, mode, color: [255, 240, 160], keepHue: mode === 'cycle' });
         assert.deepEqual([data[3], data[7], data[11]], [255, 90, 0], `${mode} keeps alpha`);
         assert.deepEqual([...data.slice(8, 12)], [0, 0, 0, 0], `${mode} leaves clear pixels clear`);
-        TF.applyToColor([10, 20, 30], { ...flash, mode, color: [255, 240, 160] }).forEach((v, i) => assert.ok(Math.abs(v - data[i]) <= 1));
+        TF.applyToColor([10, 20, 30], { ...flash, mode, color: [255, 240, 160], keepHue: mode === 'cycle' }).forEach((v, i) => assert.ok(Math.abs(v - data[i]) <= 1));
     }
 });
 
@@ -77,6 +77,23 @@ test('a cycle gives an enemy the colours Chrono Trigger gives it, turn by turn',
     // White down to a colour: the ice ring from its own darkest one.
     const made = TF.ring('flash', TF.RINGS.ice[10]);
     made.forEach((color, i) => color.forEach((value, c) => assert.ok(Math.abs(value - TF.RINGS.ice[i][c]) <= 11)));
+});
+
+test('a negative cycle is the target\'s own negative, its light and dark turning; in greys it has no hue', () => {
+    const at = (colors, turn) => TF.start([0, 0, 0, 255], 60, { mode: 'cycle', cycle: { colors, step: turn === null ? 0 : 1 }, envelope: 'constant' });
+    const shown = (colors, turn, color) => { const player = at(colors, turn); player.age = turn === null ? 1 : turn + 1; return TF.applyToColor(color, TF.current(player)); };
+    for (const color of [[0, 0, 0], [255, 255, 255], [40, 120, 30], [200, 60, 40], [90, 90, 200]]) {
+        // Standing still it is the plain negative, to within one of the twelve steps of light.
+        shown('negative', null, color).forEach((value, i) => assert.ok(Math.abs(value - (255 - color[i])) <= 24, `${color}: ${value}`));
+        for (const turn of [0, 4, 9]) assert.equal(new Set(shown('mono', turn, color)).size, 1, 'greys');
+    }
+    const green = [40, 120, 30], lights = new Set();
+    for (let turn = 0; turn < 12; turn++) {
+        const [red, g, blue] = shown('negative', turn, green);
+        assert.ok(g <= red && g <= blue, 'green stays magenta');
+        lights.add(red + g + blue);
+    }
+    assert.ok(lights.size >= 11, 'and its light moves');
 });
 
 test('a cycle stays on each step its frames, can stand still, and keeps its place', () => {
@@ -267,7 +284,11 @@ test('a cycle held by a script turns until it is cleared, and the shader gets th
         assert.match(index, /^(0|i|i - 1)$/, 'a shader that indexes by anything but its loop does not compile in the game');
     for (let band = 0; band < 12; band++) game.ringColor(flash.ring, flash.turn, (band + 0.5) / 12)
         .forEach((value, c) => assert.ok(Math.abs(uStops[band * 4 + c] * 255 - value) < 0.01));
+    assert.equal(sprite.filters[0].resources.rrFlash.uniforms.uKeepHue, 0);
+    sprite.setHitFlash({ mode: 'cycle', cycle: { colors: 'negative' } });
+    assert.equal(sprite.filters[0].resources.rrFlash.uniforms.uKeepHue, 1);
     sprite.setHitFlash({ mode: 'ramp' });
+    assert.equal(sprite.filters[0].resources.rrFlash.uniforms.uKeepHue, 0);
     assert.equal(sprite.filters[0].resources.rrFlash.uniforms.uCount, 6, 'the same pass serves a ramp');
     sprite.clearHitFlash();
     assert.equal(sprite.filters.length, 0);

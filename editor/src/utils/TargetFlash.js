@@ -29,8 +29,10 @@
 //              "triangle" or "square"; `count` pulses, then steady (0: always)
 //   ramp       [[brightness 0..1, r, g, b], ...] 2 to 8 stops (mode "ramp")
 //   cycle      { colors, step } (mode "cycle"): the ring, "physical" or "ice"
-//              (measured from Chrono Trigger) or "flash" (white down to the
-//              flash colour), and the frames it stays on each step (default 3;
+//              (measured from Chrono Trigger), "negative" (the target's own
+//              colours as a negative, its light and dark turning), "mono" (a
+//              negative in greys) or "flash" (white down to the flash
+//              colour), and the frames it stays on each step (default 3;
 //              0: the ring stands still)
 //   retrigger  what the flash does when one is still running on the target:
 //              "restart" takes its place (default), "extend" adds its duration
@@ -76,7 +78,9 @@
         ice: fiveBit([[31, 31, 31], [29, 30, 31], [27, 27, 31], [25, 26, 31], [24, 25, 30], [22, 23, 30],
             [21, 22, 29], [20, 21, 29], [19, 19, 28], [17, 17, 28], [15, 15, 27], [27, 28, 31]])
     };
-    TF.CYCLE_COLORS = ["physical", "ice", "flash"];
+    // White to black: standing still, dark and light have changed places.
+    TF.RINGS.negative = TF.RINGS.mono = Array.from({ length: 12 }, (_, i) => new Array(3).fill(Math.round(255 * (1 - i / 11))));
+    TF.CYCLE_COLORS = ["physical", "ice", "negative", "mono", "flash"];
     TF.RING_SIZE = 12;
     /**
      * The ring step the darkest colours begin on. Artwork has no palette order,
@@ -183,7 +187,7 @@
     /**
      * The colour change as a 5x4 colour matrix (colours 0..1, rows r, g, b, a,
      * the fifth number an offset), or null for a ramp or a cycle, which no
-     * matrix can be. flash: { mode, color: [r, g, b], strength, ramp, ring, turn }.
+     * matrix can be. flash: { mode, color: [r, g, b], strength, ramp, ring, turn, keepHue }.
      */
     TF.matrix = function(flash) {
         if (TF.looksUp(flash)) return null;
@@ -221,13 +225,23 @@
         return ring[(band + TF.RING_START + turn) % TF.RING_SIZE];
     };
 
+    /** Whether a cycle's ring is only the light of the target's own negative. */
+    TF.keepsHue = function(colors) {
+        return colors === "negative";
+    };
+
     /** One colour (0..255, not multiplied by its alpha) under the flash. */
     TF.applyToColor = function(color, flash) {
         const [r, g, b] = color;
         let out;
         if (TF.looksUp(flash)) {
             const s = clamp(flash.strength, 0, 1), brightness = (r * TF.LUMA[0] + g * TF.LUMA[1] + b * TF.LUMA[2]) / 255;
-            const to = flash.mode === "ramp" ? TF.rampColor(flash.ramp, brightness) : TF.ringColor(flash.ring, flash.turn, brightness);
+            let to = flash.mode === "ramp" ? TF.rampColor(flash.ramp, brightness) : TF.ringColor(flash.ring, flash.turn, brightness);
+            if (flash.keepHue) {
+                // The negative of the colour, as light as the ring says.
+                const lift = to[0] - 255 * (1 - brightness);
+                to = [r, g, b].map(value => clamp(255 - value + lift, 0, 255));
+            }
             out = [r + (to[0] - r) * s, g + (to[1] - g) * s, b + (to[2] - b) * s];
         } else {
             const m = TF.matrix(flash);
@@ -282,6 +296,7 @@
         if (player.ring) {
             // A flash is first seen at age 1, so every step lasts as long as the others.
             flash.ring = player.ring;
+            flash.keepHue = TF.keepsHue(player.settings.cycle.colors);
             const step = player.settings.cycle.step;
             flash.turn = step > 0 ? Math.floor(Math.max(0, player.age - 1) / step) % TF.RING_SIZE : TF.RING_STILL;
         }
@@ -325,6 +340,7 @@
         { id: "retroIce", label: "Retro Ice", color: [200, 210, 255, 255], duration: 36, advanced: { mode: "cycle", cycle: { colors: "ice", step: 3 }, envelope: "constant" } },
         { id: "graded", label: "Graded Flash", color: [255, 244, 214, 255], duration: 20, advanced: { mode: "cycle", cycle: { colors: "physical", step: 0 }, envelope: "smooth" } },
         { id: "negative", label: "Negative", color: [255, 255, 255, 255], duration: 12, advanced: { mode: "invert", envelope: "constant" } },
+        { id: "negativeCycle", label: "Negative Cycle", color: [255, 255, 255, 255], duration: 36, advanced: { mode: "cycle", cycle: { colors: "negative", step: 3 }, envelope: "constant" } },
         { id: "fire", label: "Fire Impact", color: [255, 140, 40, 220], duration: 24, advanced: { mode: "additive" } },
         { id: "frost", label: "Frost Impact", color: [170, 235, 255, 230], duration: 28, advanced: { mode: "screen", envelope: "smooth" } },
         { id: "lightning", label: "Lightning Impact", color: [255, 255, 190, 255], duration: 20, advanced: { mode: "additive", pulse: pulse(4, 0.1, "square") } },
@@ -525,6 +541,7 @@ uniform sampler2D uTexture;
 uniform vec4 uStops[${TF.RING_SIZE}]; // a ramp's stops (colour, brightness), or a ring from the darkest colour on
 uniform float uCount;                 // the ramp's stops; 0 for a ring
 uniform float uAmount;
+uniform float uKeepHue;               // 1: the ring is the light of the colour's own negative
 void main() {
     vec4 c = texture(uTexture, vTextureCoord);
     if (c.a <= 0.0) { finalColor = vec4(0.0); return; }
@@ -539,6 +556,7 @@ void main() {
         if (float(i) >= uCount) break;
         to = mix(to, uStops[i].rgb, clamp((l - uStops[i - 1].a) / max(uStops[i].a - uStops[i - 1].a, 0.00001), 0.0, 1.0));
     }
+    if (uKeepHue > 0.5) to = clamp(vec3(to.r + l) - rgb, 0.0, 1.0);
     finalColor = vec4(mix(rgb, to, uAmount) * c.a, c.a);
 }`;
 
@@ -549,7 +567,8 @@ void main() {
             return new PIXI.Filter({ glProgram, resources: { rrFlash: {
                 uStops: { value: new Float32Array(TF.RING_SIZE * 4), type: "vec4<f32>", size: TF.RING_SIZE },
                 uCount: { value: 0, type: "f32" },
-                uAmount: { value: 0, type: "f32" }
+                uAmount: { value: 0, type: "f32" },
+                uKeepHue: { value: 0, type: "f32" }
             } } });
         } catch (e) { console.error("Target flash: color ramps and cycles are unavailable", e); return null; }
     };
@@ -562,6 +581,7 @@ void main() {
         }
         uniforms.uCount = ramp ? ramp.length : 0;
         uniforms.uAmount = flash.strength;
+        uniforms.uKeepHue = flash.keepHue ? 1 : 0;
         group.update?.();
     };
 })(typeof globalThis !== "undefined" ? globalThis : this);
