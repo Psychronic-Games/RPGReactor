@@ -152,23 +152,25 @@ test('real maps: the editor\'s lit choice is the game\'s', () => {
     }
 });
 
-test('the editor\'s 3D view draws no fog, as the game draws none', () => {
-    // A fog measured from the eye, starting at 0.9x the map's longest side,
-    // greyed out the far half of a 17x13 map seen from the game's camera.
+test('the editor\'s 3D view draws no fog unless the map sets one', () => {
+    // A map with no lighting.fog clears any previous fog rather than adding an
+    // editor-only fog; the editor follows the game's optional map fog setting.
     const MapEditor3D = require(path.join(editorRoot, 'src', 'MapEditor3D.js'));
     const scene = { fog: { near: 15.3, far: 37.4 }, background: null };
     const savedThree = global.THREE;
     global.THREE = { Color: function Color(value) { this.value = value; } };
+    let forwardedFog = Symbol('unset');
     try {
-        MapEditor3D.prototype.applyAtmosphere.call({ mapScene: { scene: () => scene }, skyColour: () => 0x1a1a1a }, { width: 17, height: 13 });
+        MapEditor3D.prototype.applyAtmosphere.call({
+            mapScene: { scene: () => scene, setMapFog: fog => { forwardedFog = fog; if (!fog) scene.fog = null; } },
+            skyColour: () => 0x1a1a1a
+        }, { width: 17, height: 13 });
     } finally {
         if (savedThree === undefined) delete global.THREE; else global.THREE = savedThree;
     }
+    assert.equal(forwardedFog, undefined);
     assert.equal(scene.fog, null);
     assert.equal(scene.background.value, 0x1a1a1a, 'the theme backdrop stays');
-    const runtime = ['reactor_3d.js', 'reactor_3d_world.js', 'reactor_3d_lighting.js']
-        .map(file => fs.readFileSync(path.join(repoRoot, 'runtime', file), 'utf8')).join('\n');
-    assert.doesNotMatch(runtime, /scene\.fog = new THREE\.Fog/, 'if the game ever fogs, the editor follows it rather than its own');
 });
 
 test('the 2D views use the same choice', () => {

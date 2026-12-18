@@ -50,6 +50,27 @@ class DatabaseSkillEditor {
         return rows.join('');
     }
 
+    /** Extra Resource Pool cost inputs for Skills (stored in skill.rrCosts). */
+    static customPoolCostsHTML(system, skill, tt) {
+        const pools = globalThis.ResourcePools;
+        if (!pools) return '';
+        if (typeof globalThis.ReactorFeatures !== 'undefined' &&
+            !globalThis.ReactorFeatures.on('customResourcePools', system)) {
+            return '';
+        }
+        const defs = pools.customPools(system);
+        if (defs.length === 0) return '';
+        const cells = defs.map(def => {
+            const val = pools.skillCost(skill, def.id);
+            const label = `${def.name} ${tt('Cost')}`;
+            return `<label>${rrEscapeHtml(label)}</label>
+                <input type="number" min="0" class="rr-custom-pool-cost" value="${val}" data-pool-id="${rrEscapeHtml(def.id)}" data-skill-id="${skill.id}">`;
+        });
+        const rows = [];
+        for (let i = 0; i < cells.length; i += 2) rows.push(`<div class="db-row-pair">${cells.slice(i, i + 2).join('')}</div>`);
+        return rows.join('');
+    }
+
     showSkillDetail(container, skill) {
         const isCurrentDetail = this.parentEditor?.captureDetailContext?.() || (() => true);
         this.currentSkill = skill;
@@ -157,6 +178,7 @@ class DatabaseSkillEditor {
                         // (Speed is read by the battle screen's turn order only: the tooltip says so.)
                         `<label title="${rrEscapeHtml(tt('Turn order on the battle screen. Battles on the map go by Agility alone.'))}">${tt('Speed')}</label>
                         <input type="number" class="database-field-value" title="${rrEscapeHtml(tt('Turn order on the battle screen. Battles on the map go by Agility alone.'))}" value="${rrEscapeHtml(skill.speed || 0)}" data-field="speed" data-skill-id="${skill.id}">`])}
+                    ${DatabaseSkillEditor.customPoolCostsHTML(this.databaseManager.getSystem(), skill, tt)}
                     <div class="db-row-pair">
                         <label>${tt('Success %')}</label>
                         <input type="number" class="database-field-value" value="${rrEscapeHtml(skill.successRate != null ? skill.successRate : 100)}" data-field="successRate" data-skill-id="${skill.id}">
@@ -339,6 +361,15 @@ class DatabaseSkillEditor {
 
         wrapper.appendChild(gridWrapper);
         container.appendChild(wrapper);
+
+        invocationSection.querySelectorAll('.rr-custom-pool-cost').forEach(input => {
+            input.addEventListener('change', () => {
+                const pools = globalThis.ResourcePools;
+                if (!pools) return;
+                pools.setSkillCost(skill, input.dataset.poolId, parseInt(input.value, 10) || 0);
+                this.databaseManager.mutationGeneration = (this.databaseManager.mutationGeneration || 0) + 1;
+            });
+        });
 
         // Add event listeners for all editable fields
         setTimeout(() => {

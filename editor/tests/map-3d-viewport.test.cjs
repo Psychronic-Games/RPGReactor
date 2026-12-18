@@ -766,11 +766,11 @@ test('a raycast hit becomes a tile coordinate', () => {
         'quadrant tools get pixel offsets in the project\'s tile size');
 });
 
-test('the scene has the theme backdrop and no fog, as the game draws none', () => {
-    // A fog measured from the eye greyed out the far side of a small map from
-    // the game's own camera distance; the editor draws what the game draws.
+test('the scene has the theme backdrop and follows the map fog setting', () => {
+    // The editor draws no default fog of its own; it forwards the map's
+    // optional fog setting to the runtime MapScene just as the game does.
     assert.match(source, /scene\.background = new THREE\.Color\(this\.skyColour\(\)\)/);
-    assert.match(source, /scene\.fog = null;/);
+    assert.match(source, /this\.mapScene\.setMapFog\(mapData\?\.reactor3d\?\.lighting\?\.fog\)/);
     assert.doesNotMatch(source, /new THREE\.Fog\(/);
     assert.match(source, /--color-bg-base/, 'deep is pure black against the dark themes');
 });

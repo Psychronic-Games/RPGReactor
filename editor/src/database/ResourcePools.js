@@ -100,6 +100,161 @@ class ResourcePools {
     static firstShownCode(system) {
         return ResourcePools.visibleTraitTabs(system)[0].codes[0];
     }
+
+    static RESERVED_POOL_IDS = new Set(['hp', 'mp', 'tp', 'time']);
+
+    static slugifyPoolId(raw) {
+        const clean = String(raw || '').trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '_').replace(/^[^a-z]+/, '');
+        const trimmed = clean.slice(0, 32);
+        return trimmed && !ResourcePools.RESERVED_POOL_IDS.has(trimmed) ? trimmed : '';
+    }
+
+    static normalizePool(raw) {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+        const id = ResourcePools.slugifyPoolId(raw.id);
+        if (!id) return null;
+        const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim().slice(0, 40) : id;
+        const abbr = typeof raw.abbr === 'string' && raw.abbr.trim() ? raw.abbr.trim().slice(0, 8) : name.slice(0, 2).toUpperCase();
+        const maxRaw = raw.max && typeof raw.max === 'object' ? raw.max : {};
+        let max;
+        if (maxRaw.kind === 'param') {
+            const paramId = Math.max(0, Math.min(7, Math.floor(Number(maxRaw.paramId) || 0)));
+            const rate = Math.max(1, Math.min(10000, Math.floor(Number(maxRaw.rate) || 100)));
+            max = { kind: 'param', paramId, rate };
+        } else if (maxRaw.kind === 'formula') {
+            const expr = typeof maxRaw.expr === 'string' && maxRaw.expr.trim() ? maxRaw.expr.trim().slice(0, 160) : '100';
+            max = { kind: 'formula', expr };
+        } else {
+            const value = Math.max(1, Math.floor(Number(maxRaw.value ?? raw.max) || 100));
+            max = { kind: 'fixed', value };
+        }
+        const hex = (v, fallback) => typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v.trim()) ? v.trim() : fallback;
+        const color = Array.isArray(raw.color)
+            ? [hex(raw.color[0], '#c0392b'), hex(raw.color[1], '#e67e22')]
+            : ['#c0392b', '#e67e22'];
+        let start = 'empty';
+        if (raw.start === 'full' || raw.start === 'empty') {
+            start = raw.start;
+        } else if (typeof raw.start === 'number' && Number.isFinite(raw.start)) {
+            start = Math.max(0, Math.min(100, Math.round(raw.start)));
+        }
+        const regenRaw = raw.regen && typeof raw.regen === 'object' ? raw.regen : {};
+        const regen = {
+            perTurn: Number.isFinite(Number(regenRaw.perTurn)) ? Math.round(Number(regenRaw.perTurn)) : 0,
+            percent: !!regenRaw.percent
+        };
+        const onDamage = Number.isFinite(Number(raw.onDamage)) ? Math.round(Number(raw.onDamage)) : 0;
+        const keepAfterBattle = !!raw.keepAfterBattle;
+        const showRaw = raw.show && typeof raw.show === 'object' ? raw.show : {};
+        const show = {
+            battle: showRaw.battle !== false,
+            menu: !!showRaw.menu
+        };
+        const classes = Array.isArray(raw.classes)
+            ? [...new Set(raw.classes.map(Number).filter(n => Number.isInteger(n) && n > 0))]
+            : [];
+        return { id, name, abbr, max, color, start, regen, onDamage, keepAfterBattle, show, classes };
+    }
+
+    static customPools(system) {
+        if (!system || !Array.isArray(system.rrPools)) return [];
+        const seen = new Set();
+        const out = [];
+        for (const raw of system.rrPools) {
+            const pool = ResourcePools.normalizePool(raw);
+            if (!pool || seen.has(pool.id)) continue;
+            seen.add(pool.id);
+            out.push(pool);
+        }
+        return out;
+    }
+
+    static saveCustomPools(system, pools) {
+        if (!system) return;
+        const seen = new Set();
+        const clean = [];
+        for (const raw of pools || []) {
+            const pool = ResourcePools.normalizePool(raw);
+            if (!pool || seen.has(pool.id)) continue;
+            seen.add(pool.id);
+            clean.push(pool);
+        }
+        if (clean.length) system.rrPools = clean; else delete system.rrPools;
+    }
+
+    static nextPoolId(system, base = 'pool') {
+        const existing = new Set(ResourcePools.customPools(system).map(p => p.id));
+        const root = ResourcePools.slugifyPoolId(base) || 'pool';
+        if (!existing.has(root)) return root;
+        let n = 2;
+        while (existing.has(`${root}_${n}`)) n++;
+        return `${root}_${n}`;
+    }
+
+    static addCustomPool(system, pool = {}) {
+        const list = ResourcePools.customPools(system);
+        const id = pool.id && !list.some(p => p.id === ResourcePools.slugifyPoolId(pool.id))
+            ? ResourcePools.slugifyPoolId(pool.id)
+            : ResourcePools.nextPoolId(system, pool.id || pool.name || 'stamina');
+        const created = ResourcePools.normalizePool({
+            name: pool.name || id.charAt(0).toUpperCase() + id.slice(1),
+            abbr: pool.abbr || id.slice(0, 2).toUpperCase(),
+            ...pool,
+            id
+        });
+        list.push(created);
+        ResourcePools.saveCustomPools(system, list);
+        return created;
+    }
+
+    static updateCustomPool(system, index, patch) {
+        const list = ResourcePools.customPools(system);
+        if (index < 0 || index >= list.length) return null;
+        const merged = ResourcePools.normalizePool({ ...list[index], ...patch });
+        if (!merged) return null;
+        if (list.some((p, i) => i !== index && p.id === merged.id)) return null;
+        list[index] = merged;
+        ResourcePools.saveCustomPools(system, list);
+        return merged;
+    }
+
+    static removeCustomPool(system, index) {
+        const list = ResourcePools.customPools(system);
+        if (index < 0 || index >= list.length) return false;
+        list.splice(index, 1);
+        ResourcePools.saveCustomPools(system, list);
+        return true;
+    }
+
+    static skillCosts(skill) {
+        if (!skill || !Array.isArray(skill.rrCosts)) return [];
+        const out = [];
+        const seen = new Set();
+        for (const row of skill.rrCosts) {
+            const pool = ResourcePools.slugifyPoolId(row?.pool);
+            const amount = Math.floor(Number(row?.amount) || 0);
+            if (!pool || amount <= 0 || seen.has(pool)) continue;
+            seen.add(pool);
+            out.push({ pool, amount });
+        }
+        return out;
+    }
+
+    static skillCost(skill, poolId) {
+        const id = ResourcePools.slugifyPoolId(poolId);
+        const hit = ResourcePools.skillCosts(skill).find(c => c.pool === id);
+        return hit ? hit.amount : 0;
+    }
+
+    static setSkillCost(skill, poolId, amount) {
+        if (!skill) return;
+        const id = ResourcePools.slugifyPoolId(poolId);
+        if (!id) return;
+        const value = Math.max(0, Math.floor(Number(amount) || 0));
+        const list = ResourcePools.skillCosts(skill).filter(c => c.pool !== id);
+        if (value > 0) list.push({ pool: id, amount: value });
+        if (list.length) skill.rrCosts = list; else delete skill.rrCosts;
+    }
 }
 
 if (typeof globalThis !== 'undefined') {

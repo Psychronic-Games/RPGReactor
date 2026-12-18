@@ -11,7 +11,10 @@ const workspaceRoot = path.resolve(editorRoot, '..');
 
 function loadProjectManager() {
     const source = fs.readFileSync(path.join(editorRoot, 'src', 'ProjectManager.js'), 'utf8');
-    return vm.runInNewContext(`${source}\nProjectManager;`, { console, process, require, nw: {} });
+    return vm.runInNewContext(`${source}\nProjectManager;`, {
+        RRJson: require('../src/utils/JsonFiles.js'),
+        console, process, require, nw: {}
+    });
 }
 
 function runWebBuild(projectPath, outputDir, projectName) {
