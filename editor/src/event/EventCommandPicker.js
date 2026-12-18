@@ -37,6 +37,7 @@ class EventCommandPicker {
                                 title: 'Flow Control',
                                 commands: [
                                     { name: 'Conditional Branch', code: 111 },
+                                    { name: 'Once', code: 111, reactor: 'Once' },
                                     { name: 'Loop', code: 112 },
                                     { name: 'Break Loop', code: 113 },
                                     { name: 'Exit Event Processing', code: 115 },

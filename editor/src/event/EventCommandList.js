@@ -1715,6 +1715,7 @@ class EventCommandList {
                 } else if (condType === 12) { // Script
                     const generated = EventCommandList.generatedCommand(command, 'inputCondition');
                     let capacity = null;
+                    let once = null;
                     // The row that ends a made loop (a number of times, while a variable, a range) reads as what the loop does.
                     const LoopClass = EventCommandList.loopEditorClass();
                     const i18n = typeof window !== 'undefined' ? window.I18n : null;
@@ -1746,6 +1747,10 @@ class EventCommandList {
                         const typeName = data.type === 'weapon' ? tt('Weapon')
                             : data.type === 'armor' ? tt('Armor') : tt('Item');
                         description = `${label}: ${this._fmtDatabaseEntry(getter, data.id, typeName)} × ${data.amount}`;
+                    } else if ((once = EventCommandList.generatedCommand(command, 'onceCondition'))) {
+                        info.name = this._commandName('Once');
+                        const scopeLabel = once.data.scope === 'global' ? tt('Global') : tt('This Event');
+                        description = `${scopeLabel}: ${once.data.key}`;
                     } else {
                         const s = String(params[1] ?? '');
                         description = `${tt('Script:')} ${s.substring(0, 150)}${s.length > 150 ? '...' : ''}`;
@@ -4067,6 +4072,11 @@ class EventCommandList {
                 ? ConditionalBranchEditor : require('./commands/ConditionalBranchEditor.js');
             return parsed.body === Editor.itemCapacityExpression(parsed.data);
         }
+        if (kind === 'onceCondition') {
+            const Editor = typeof ConditionalBranchEditor !== 'undefined'
+                ? ConditionalBranchEditor : require('./commands/ConditionalBranchEditor.js');
+            return parsed.body === Editor.onceExpression(parsed.data);
+        }
         return true;
     }
 
@@ -4109,6 +4119,12 @@ class EventCommandList {
         if (kind === 'itemCapacityCondition') {
             return hasKeys(['type', 'id', 'amount']) && ['item', 'weapon', 'armor'].includes(data.type) &&
                 positiveInteger(data.id) && positiveInteger(data.amount);
+        }
+
+        if (kind === 'onceCondition') {
+            return hasKeys(['scope', 'key']) && ['event', 'global'].includes(data.scope) &&
+                typeof data.key === 'string' && data.key.length >= 1 && data.key.length <= 64 &&
+                data.key.trim() === data.key && !/[\x00-\x1f\x7f]/.test(data.key);
         }
 
         if (kind === 'control-variables-expression') {
@@ -4373,6 +4389,9 @@ class EventCommandList {
 
             // For conditional branch commands, open the editor immediately
             if (code === 111) {
+                const branchOptions = command.reactor === 'Once'
+                    ? { initialConditionType: 19, defaultOnceScope: 'event', existingCommands: page.list, createElse: false }
+                    : { existingCommands: page.list };
                 this.conditionalBranchEditor.show(null, (commands) => {
                     if (commands && commands.length > 0) {
                         // Insert all branch commands (111 + 411 + 412)
@@ -4383,7 +4402,7 @@ class EventCommandList {
                         this.selectedIndices = keepSelection();
                         this.refreshCommandList(page, pageIndex);
                     }
-                });
+                }, branchOptions);
                 return;
             }
 

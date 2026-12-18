@@ -18013,3 +18013,28 @@ globalThis.RR_REVIEWED_TRANSLATIONS.sections.pl.Vehicles = 'Pojazdy';
  };
  for(const [locale,values]of Object.entries(rows)){if(values.length!==keys.length)throw Error('Target flash translation count: '+locale);keys.forEach((key,i)=>globalThis.RR_REVIEWED_TRANSLATIONS.text[locale][key]??=values[i]);}
 }
+
+// Once conditional branch / flow control command (2026-12-18).
+{
+ const keys=["Once","Global","Key:","This Event"];
+ const rows={
+ "ja":["一度だけ","グローバル","キー:","このイベント"],
+ "zh-Hant":["僅一次","全域","鍵值:","此事件"],
+ "zh-Hans":["仅一次","全局","键值:","此事件"],
+ "ko":["한 번만","전역","키:","이 이벤트"],
+ "es":["Una vez","Global","Clave:","Este evento"],
+ "pt":["Uma vez","Global","Chave:","Este evento"],
+ "fr":["Une fois","Global","Clé :","Cet événement"],
+ "it":["Una volta","Globale","Chiave:","Questo evento"],
+ "de":["Einmal","Global","Schlüssel:","Dieses Ereignis"],
+ "ru":["Один раз","Глобально","Ключ:","Это событие"],
+ "pl":["Raz","Globalnie","Klucz:","To zdarzenie"],
+ "el":["Μία φορά","Καθολικά","Κλειδί:","Αυτό το συμβάν"],
+ "ar":["مرة واحدة","عام","المفتاح:","هذا الحدث"],
+ "tr":["Bir kez","Genel","Anahtar:","Bu Olay"],
+ "id":["Sekali","Global","Kunci:","Event Ini"],
+ "vi":["Một lần","Toàn cục","Khóa:","Sự kiện này"],
+ "th":["ครั้งเดียว","ทั่วทั้งเกม","คีย์:","อีเวนต์นี้"],
+ };
+ for(const [locale,values]of Object.entries(rows)){if(values.length!==keys.length)throw Error('Once command translation count: '+locale);keys.forEach((key,i)=>globalThis.RR_REVIEWED_TRANSLATIONS.text[locale][key]??=values[i]);}
+}

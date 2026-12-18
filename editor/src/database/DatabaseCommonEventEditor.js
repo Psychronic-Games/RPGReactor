@@ -477,7 +477,10 @@ class DatabaseCommonEventEditor {
                 return;
             }
             if (code === 111) {
-                this.getEditor('conditionalBranch', ConditionalBranchEditor).show(null, insertAndRefresh);
+                const branchOptions = command.reactor === 'Once'
+                    ? { initialConditionType: 19, defaultOnceScope: 'global', existingCommands: event.list, createElse: false }
+                    : { defaultOnceScope: 'global', existingCommands: event.list };
+                this.getEditor('conditionalBranch', ConditionalBranchEditor).show(null, insertAndRefresh, branchOptions);
                 return;
             }
             if (code === 105) {
