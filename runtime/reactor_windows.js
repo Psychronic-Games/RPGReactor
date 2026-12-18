@@ -344,6 +344,15 @@ Window_Base.prototype.convertEscapeCharacters = function(text) {
         this.partyMemberName(parseInt(p1))
     );
     text = text.replace(/\x1bG/gi, TextManager.currencyUnit);
+    if (typeof Game_BattlerBase !== "undefined" && Game_BattlerBase.customPools().length > 0) {
+        text = text.replace(/\x1bPL\[(?:(\d+):)?([a-z0-9_-]+)\]/gi, (_, actorStr, poolId) => {
+            const id = String(poolId || "").toLowerCase();
+            const actor = actorStr
+                ? $gameActors.actor(parseInt(actorStr, 10))
+                : (typeof $gameParty !== "undefined" && $gameParty ? $gameParty.leader() : null);
+            return actor && actor.hasPool(id) ? String(actor.pool(id)) : "0";
+        });
+    }
     return text;
 };
 
@@ -1813,6 +1822,16 @@ Window_StatusBase.prototype.placeTimeGauge = function(actor, x, y) {
     }
 };
 
+Window_StatusBase.prototype.visibleCustomPools = function(actor) {
+    if (!actor || typeof Game_BattlerBase === "undefined") return [];
+    const inBattle = typeof $gameParty !== "undefined" && $gameParty && $gameParty.inBattle();
+    return Game_BattlerBase.customPools().filter(def => {
+        if (!actor.hasPool(def.id)) return false;
+        const show = def.show || {};
+        return inBattle ? show.battle !== false : !!show.menu;
+    });
+};
+
 Window_StatusBase.prototype.placeBasicGauges = function(actor, x, y) {
     // A pool the project turned off leaves no gap: the gauges below it move up.
     let row = 0;
@@ -1822,6 +1841,11 @@ Window_StatusBase.prototype.placeBasicGauges = function(actor, x, y) {
     }
     if ($dataSystem.optDisplayTp && !this.isPoolHidden("tp")) {
         this.placeGauge(actor, "tp", x, y + this.gaugeLineHeight() * row++);
+    }
+    if (typeof this.visibleCustomPools === "function") {
+        for (const def of this.visibleCustomPools(actor)) {
+            this.placeGauge(actor, "pool:" + def.id, x, y + this.gaugeLineHeight() * row++);
+        }
     }
 };
 
@@ -2537,6 +2561,37 @@ Window_SkillList.prototype.costWidth = function() {
 };
 
 Window_SkillList.prototype.drawSkillCost = function(skill, x, y, width) {
+    const customCosts = this._actor.skillPoolCosts ? this._actor.skillPoolCosts(skill) : [];
+    if (customCosts.length > 0) {
+        const entries = [];
+        for (const cost of customCosts) {
+            const def = Game_BattlerBase.customPoolDef(cost.pool);
+            const color = def && Array.isArray(def.color) && def.color[0] ? def.color[0] : ColorManager.normalColor();
+            const label = def && def.abbr ? `${cost.amount} ${def.abbr}` : String(cost.amount);
+            entries.push({ text: label, color });
+        }
+        if (this._actor.skillTpCost(skill) > 0) {
+            entries.push({ text: String(this._actor.skillTpCost(skill)), color: ColorManager.tpCostColor() });
+        } else if (this._actor.skillMpCost(skill) > 0) {
+            entries.push({ text: String(this._actor.skillMpCost(skill)), color: ColorManager.mpCostColor() });
+        }
+        if (entries.length === 1) {
+            this.changeTextColor(entries[0].color);
+            this.drawText(entries[0].text, x, y, width, "right");
+            return;
+        }
+        let right = x + width;
+        for (let i = entries.length - 1; i >= 0; i--) {
+            const entry = entries[i];
+            const w = this.textWidth(entry.text);
+            const drawX = Math.max(x, right - w);
+            this.changeTextColor(entry.color);
+            this.drawText(entry.text, drawX, y, Math.min(w, right - x), "right");
+            right = drawX - 6;
+            if (right <= x) break;
+        }
+        return;
+    }
     if (this._actor.skillTpCost(skill) > 0) {
         this.changeTextColor(ColorManager.tpCostColor());
         this.drawText(this._actor.skillTpCost(skill), x, y, width, "right");
@@ -6546,8 +6601,11 @@ Window_BattleStatus.prototype.basicGaugesX = function(rect) {
 
 Window_BattleStatus.prototype.basicGaugesY = function(rect) {
     const bottom = rect.y + rect.height - this.extraHeight();
-    const numGauges = 1 + (this.isPoolHidden("mp") ? 0 : 1) + ($dataSystem.optDisplayTp && !this.isPoolHidden("tp") ? 1 : 0);
-    return bottom - this.gaugeLineHeight() * numGauges;
+    const extra = typeof Game_BattlerBase !== "undefined" && typeof Game_BattlerBase.customPools === "function"
+        ? Game_BattlerBase.customPools().filter(def => !def.show || def.show.battle !== false).length
+        : 0;
+    const numGauges = 1 + (this.isPoolHidden("mp") ? 0 : 1) + ($dataSystem.optDisplayTp && !this.isPoolHidden("tp") ? 1 : 0) + extra;
+    return Math.max(rect.y + this.gaugeLineHeight(), bottom - this.gaugeLineHeight() * numGauges);
 };
 
 //-----------------------------------------------------------------------------
