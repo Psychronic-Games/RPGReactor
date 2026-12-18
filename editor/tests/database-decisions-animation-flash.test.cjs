@@ -195,7 +195,7 @@ function mapWorld() {
             { displayType: 0, offsetX: 0, offsetY: 0, alignBottom: true, soundTimings: [], flashTimings: [] },
             { displayType: 1, offsetX: 12, offsetY: -7, soundTimings: [], flashTimings: [{ frame: 0, duration: 1, color: [0, 255, 0, 100] }] }];
     `, w);
-    for (const file of ['reactor_battle_data.js', 'reactor_battle_presentation.js', 'reactor_fight_stage.js']) vm.runInContext(source(file), w, { filename: file });
+    for (const file of ['reactor_target_flash.js', 'reactor_battle_data.js', 'reactor_battle_presentation.js', 'reactor_fight_stage.js']) vm.runInContext(source(file), w, { filename: file });
     return w;
 }
 /** One frame of the map's sprites: every animation, then the stage's anchors. */

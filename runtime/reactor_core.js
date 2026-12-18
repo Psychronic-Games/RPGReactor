@@ -3748,9 +3748,15 @@ Graphics._restoreEffekseerContext = function() {
         const context = effekseer.createContext();
         if (!context) return;
         context.init(gl, this._overlayEffekseerSettings());
+        const old = this._effekseer;
+        const loadAgain = typeof Sprite_Animation !== "undefined"
+            ? Sprite_Animation.overlayReplaced(globalThis.SceneManager?._scene, old) : null;
         this._effekseer = context;
         if (typeof EffectManager !== "undefined") EffectManager._cache = {};
+        // The old one's memory is Effekseer's own (WebAssembly): nothing else frees it.
+        try { if (old) effekseer.releaseContext(old); } catch (e) { /* its GL objects went with the context */ }
         this.rearmEffekseerState();
+        loadAgain?.();
     } catch (e) {
         console.error("Graphics._restoreEffekseerContext failed:", e);
     }

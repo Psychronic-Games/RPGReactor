@@ -55,3 +55,13 @@ test('an engine colour pass that is switched off does not hold up the others',()
  const x=fixture(),tone=x.filters[2];tone.matrix[18]=.5;assert.deepEqual(x.draw(),[true,true,true]);
  tone.enabled=false;assert.deepEqual(x.draw(),[false,false,false]);
 });
+test('on an enlarged canvas the neutral passes are skipped too, and a needed one draws at the screen\'s own pixels',()=>{
+ for(const resolution of [1,1.25,2]){
+  const x=fixture();x.renderer.resolution=resolution;
+  assert.deepEqual(x.draw(),[false,false,false],'at '+resolution);
+  assert.deepEqual(x.filters.map(f=>f.resolution),['inherit','inherit','inherit'],'never one pixel to a game pixel, stretched back');
+  x.filters[0].setBlendColor([0,0,0,125]);assert.deepEqual(x.draw(),[true,false,false]);
+ }
+ // One a plugin set to a resolution of its own changes the picture: it keeps its pass unless that is the screen's.
+ const y=fixture();y.renderer.resolution=2;y.filters[0].resolution=1;assert.equal(y.draw()[0],true);y.filters[0].resolution=2;assert.equal(y.draw()[0],false);
+});

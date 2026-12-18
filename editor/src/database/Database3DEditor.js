@@ -2923,12 +2923,17 @@ class Database3DEditor {
     }
 
     _disposePreview() {
+        this._offPreviewDrag?.();
+        this._offPreviewDrag = null;
         this._thumbnailGeneration = (this._thumbnailGeneration || 0) + 1;
         this._gen++;
         this._modelSelection = (this._modelSelection || 0) + 1;
         this._loadingPreview = false;
         this._clearModelPreview();
         this._disposeRigVisuals();
+        // Kept, the next preview would go on moving handles that stand in this one's scene.
+        this._disposeEffectGizmo();
+        this._disposeMotionGizmo();
         if (this._raf) cancelAnimationFrame(this._raf);
         this._raf = null;
         this._unwatchPreviewSize?.();
@@ -8032,6 +8037,7 @@ class Database3DEditor {
     // the hinge. The right button (or Ctrl) always orbits.
 
     _bindPreviewInput(canvas) {
+        this._offPreviewDrag?.();
         const wrap = canvas.parentElement;
         const marquee = wrap.querySelector('.r3d-marquee');
         // The freehand outline while the button is down (Lasso).
@@ -8227,7 +8233,7 @@ class Database3DEditor {
                 canvas.style.cursor = over ? 'pointer' : (this._tool === 'orbit' ? 'grab' : 'crosshair');
             }
         });
-        window.addEventListener('pointermove', event => {
+        const moveDrag = event => {
             if (!mode) return;
             this._lastInputAt = performance.now();
             if (mode === 'orbit') {
@@ -8275,8 +8281,8 @@ class Database3DEditor {
             }
             lastX = event.clientX;
             lastY = event.clientY;
-        });
-        window.addEventListener('pointerup', event => {
+        };
+        const endDrag = event => {
             if (!mode) return;
             const stationary = Math.abs(event.clientX - downX) < 3 && Math.abs(event.clientY - downY) < 3;
             if (mode === 'select') {
@@ -8353,7 +8359,14 @@ class Database3DEditor {
             mode = null;
             this._dragging = false;
             canvas.style.cursor = this._tool === 'orbit' ? 'grab' : 'crosshair';
-        });
+        };
+        window.addEventListener('pointermove', moveDrag);
+        window.addEventListener('pointerup', endDrag);
+        this._offPreviewDrag = () => {
+            window.removeEventListener('pointermove', moveDrag);
+            window.removeEventListener('pointerup', endDrag);
+            this._dragging = false;
+        };
         canvas.addEventListener('wheel', event => {
             event.preventDefault();
             this._lastInputAt = performance.now();

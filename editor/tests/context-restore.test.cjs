@@ -125,6 +125,29 @@ test('a battle room is built again on a restored context', () => {
     assert.match(rebuild, /root\.Reactor3D\?\.contextRestoredHandlers\)root\.Reactor3D\.contextRestoredHandlers\.push\(/);
 });
 
+test('weapons the battlers carry are put in the rebuilt room', () => {
+    const presentation = read('runtime/reactor_battle_presentation.js');
+    const cut = (from, to) => { const at = presentation.indexOf(from); assert.ok(at > 0, from); return presentation.slice(at, presentation.indexOf(to, at)); };
+    const actor = { weapons: () => [{ id: 4 }], isDead: () => false }, sprite = { _battler: actor, _reactorRoomKey: 'actor:1' };
+    const room = name => ({ name, settings: { here: true, type: 'room', mapId: 3 }, models: new Map([['actor:1', {}]]), dispose() { this.models.clear(); } });
+    const ss = { _reactorRoom: room('old'), battlerSprites: () => [sprite] }, scene = { _spriteset: ss };
+    const P = {
+        settings: {}, warn(error) { throw error; },
+        carryStep: () => ({ step: {}, weaponId: 4 }),
+        sequenceVisuals: ({ room }) => ({ held: new Map(), cue() { this.held.set(sprite, { key: 'weapon' }); room.models.set('weapon', {}); },
+            pose() {}, cleanup() { room.models.delete('weapon'); this.held.clear(); } }),
+        createRoom: async () => { ss._reactorRoom = room('new'); }
+    };
+    vm.runInNewContext(cut('P.updateCarried=ss=>', 'P.cancelStates=') + cut('P.rebuildRoom=function', 'if(root.Reactor3D?.contextRestoredHandlers)'),
+        { P, BattleManager: {}, $gameTroop: { _troopId: 1 } });
+    P.updateCarried(ss);
+    assert.ok(ss._reactorRoom.models.has('weapon'), 'control: carried in the first room');
+    P.rebuildRoom(scene);
+    assert.equal(ss._reactorRoom.name, 'new');
+    P.updateCarried(ss);
+    assert.ok(ss._reactorRoom.models.has('weapon'), 'carried in the room built after the context came back');
+});
+
 test('the Effekseer overlay accepts its loss and starts a new context when it is restored', () => {
     const core = runtimeSource('reactor_core.js');
     const listen = core.slice(core.indexOf('Graphics._listenEffekseerStateResets = function'), core.indexOf('Graphics._restoreEffekseerContext = function'));
@@ -157,4 +180,31 @@ test('the Effekseer overlay accepts its loss and starts a new context when it is
     gl.lost = true;
     context.Graphics._restoreEffekseerContext();
     assert.equal(created.length, 1);
+});
+
+test('an overlay animation playing when the context was lost ends; one not started plays from the new context', () => {
+    const core = runtimeSource('reactor_core.js'), sprites = runtimeSource('reactor_sprites.js');
+    const cut = (source, head) => { const at = source.indexOf(head); assert.ok(at >= 0, head); return source.slice(at, source.indexOf('\n};', at) + 3); };
+    const released = [], old = { name: 'old' }, gl = { isContextLost: () => false };
+    class Sprite_Animation { constructor(o) { Object.assign(this, { _playing: true, _started: true, children: [], _animation: { effectName: 'Fire' } }, o); } }
+    const handle = { context: old, get exists() { return true; } };
+    const playing = new Sprite_Animation({ _handle: handle });
+    const waiting = new Sprite_Animation({ _started: false, _effect: { context: old } });
+    const inScene = new Sprite_Animation({ _effekseerInScene: true, _handle: { exists: true, context: {} } });
+    const context = {
+        console, Sprite_Animation, window: { effekseer: true },
+        SceneManager: { _scene: { children: [{ children: [playing, waiting] }, inScene] } },
+        EffectManager: { _cache: { x: 1 }, load: name => ({ name, context: context.Graphics._effekseer }) },
+        Graphics: { _effekseerGL: gl, _effekseer: old, rearmEffekseerState() {}, _overlayEffekseerSettings() { return {}; } },
+        effekseer: { createContext: () => ({ name: 'new', init() {} }), releaseContext: c => released.push(c) }
+    };
+    vm.createContext(context);
+    vm.runInContext(cut(sprites, 'Sprite_Animation.overlayReplaced = function') + cut(core, 'Graphics._restoreEffekseerContext = function'), context);
+    context.Graphics._restoreEffekseerContext();
+    assert.equal(playing._playing, false, 'a battle waiting on it goes on');
+    assert.equal(playing._handle, null);
+    assert.equal(waiting._playing, true);
+    assert.equal(waiting._effect.context.name, 'new');
+    assert.equal(inScene._playing, true, 'the in-scene layer has a context of its own');
+    assert.deepEqual(released, [old], 'once, and only the old one');
 });

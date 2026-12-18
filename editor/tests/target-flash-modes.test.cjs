@@ -149,7 +149,11 @@ function animationFixture() {
     };
     const context = vm.createContext({ ReactorTargetFlash: TF, AudioManager: {} });
     vm.runInContext(`
+        function Sprite() {} Sprite.prototype.destroy = function() {};
         function Sprite_Animation() {} function Sprite_AnimationMV() {}
+        Sprite_Animation.SceneLayer = { release() {} };
+        ${method('Sprite_Animation', 'destroy')}${method('Sprite_AnimationMV', 'destroy')}
+        ${method('Sprite_AnimationMV', 'startHiding')}${method('Sprite_AnimationMV', 'updateHiding')}
         ${method('Sprite_Animation', 'processFlashTimings')}${method('Sprite_Animation', 'updateFlash')}
         ${method('Sprite_AnimationMV', 'processTimingData')}${method('Sprite_AnimationMV', 'startFlash')}${method('Sprite_AnimationMV', 'updateFlash')}
         ${method('Sprite_AnimationMV', 'onEnd')}`, context);
@@ -211,6 +215,61 @@ test('two animations on one target: each ends its own flash only', () => {
     assert.ok(!third._targetFlash);
     TF.endAnimation(first);
     assert.equal(one.layers.length, 0, 'an animation cut short takes its flash with it');
+});
+
+test('Extend hands the running cycle to the longer sheet without changing either wait', () => {
+    const { context, target } = animationFixture(), one = target();
+    const sheet = duration => Object.assign(new context.Sprite_AnimationMV(), {
+        _targets: [one], _rate: 4, _animation: {frames: []}, _duration: duration, _flashDuration: 0
+    });
+    const first = sheet(2), second = sheet(24);
+    const timing = { flashScope: 1, flashColor: [255,255,255,255], flashDuration: 3,
+        advancedFlash: { mode: 'cycle', retrigger: 'extend' } };
+    first.processTimingData(timing);
+    const running = first._targetFlash;
+    const previous = global.Graphics;
+    try {
+        global.Graphics = {frameCount: 99};
+        first.updateFlash();
+        second.processTimingData(timing);
+        second.updateFlash();
+        assert.equal(running.age, 1, 'the handoff tick advances only once');
+        global.Graphics.frameCount++;
+        second.updateFlash();
+        assert.equal(running.age, 2);
+    } finally {
+        if (previous === undefined) delete global.Graphics;
+        else global.Graphics = previous;
+    }
+    first.onEnd();
+    assert.equal(one.hitFlashOwner(), second);
+    assert.equal(second._targetFlash, running);
+    assert.equal(running.total, 24);
+    assert.equal(second._duration, 24);
+    second.destroy();
+    assert.equal(one.layers.length, 0);
+});
+
+test('cancelling stock effects respects other owners and the original hidden state', () => {
+    const {context, target, play} = animationFixture(), one = target();
+    one.hide = () => one._hidden = true;
+    one.show = () => one._hidden = false;
+    const first = play([{frame:0,scope:3,duration:5},{frame:0,color:[255,0,0,200],duration:5}], [one]);
+    first.tick();
+    const second = Object.assign(new context.Sprite_AnimationMV(), {_targets:[one]});
+    second.startHiding(4);
+    second.startFlash([0,255,0,200], 4);
+    second.updateFlash();
+    first.destroy();
+    assert.equal(one._hidden, true);
+    assert.deepEqual(one.blends.at(-1), [0,255,0,150]);
+    second.destroy();
+    assert.equal(one._hidden, false);
+    assert.deepEqual(one.blends.at(-1), [0,0,0,0]);
+    one.hide();
+    const third = play([{frame:0,scope:3,duration:2}], [one]);
+    third.tick(); third.tick();
+    assert.equal(one._hidden, true);
 });
 
 test('a sheet animation counts in its own frames', () => {

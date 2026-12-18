@@ -477,8 +477,19 @@
             if(!sprite)return null;
             if(!saved.has(sprite))saved.set(sprite,{x:sprite.x,y:sprite.y,offsetX:sprite._offsetX,offsetY:sprite._offsetY,rotation:sprite.rotation,scaleX:sprite.scale?.x??1,scaleY:sprite.scale?.y??1,room:room&&sprite._reactorRoomPosition?{...sprite._reactorRoomPosition}:null});
             if(!spriteKeys.has(sprite)){const key='extraBattler'+spriteKeys.size;spriteKeys.set(sprite,key);roles[key]=sprite;homes[key]=room?{...sprite._reactorRoomPosition}:{x:sprite.x/48,y:sprite.y/48,z:0};}
-            if(!appearance.has(sprite)){const main=sprite._mainSprite||sprite;appearance.set(sprite,{opacity:sprite.opacity,tone:main.getColorTone?.(),blend:main.getBlendColor?.(),pose:sprite._rrHeldPose,motion:sprite._rrGraphicMotion,homeX:sprite._homeX,homeY:sprite._homeY});}
+            if(!appearance.has(sprite))appearance.set(sprite,{pose:sprite._rrHeldPose,motion:sprite._rrGraphicMotion,homeX:sprite._homeX,homeY:sprite._homeY});
             return spriteKeys.get(sprite);
+        };
+        // What a battler looked like before any sequence changed it. Two can hold one battler at a time (a state's own sequence and
+        // the action's), and the first to start need not be the last to end: whoever leaves hands its value to the next one on.
+        const looks=P._looks||(P._looks=new WeakMap());
+        const hold=(sprite,key,read)=>{
+            let held=looks.get(sprite);if(!held)looks.set(sprite,held={});const list=held[key]||=[];
+            if(!list.some(e=>e.adapter===adapter))list.push({adapter,value:read()});
+        };
+        const release=(sprite,key)=>{
+            const list=looks.get(sprite)?.[key],at=list?list.findIndex(e=>e.adapter===adapter):-1;if(at<0)return undefined;
+            const [own]=list.splice(at,1);if(at<list.length){list[at].value=own.value;return undefined;}return own.value;
         };
         const appearance=new Map(),spriteKeys=new Map();for(const [key,sprite] of Object.entries(roles))if(sprite&&!spriteKeys.has(sprite))spriteKeys.set(sprite,key);
         const tween=(sprite,key,to,duration,start,apply,from)=>{effects.push({sprite,key,from,to,start,end:start+duration,apply});};
@@ -582,6 +593,11 @@
                     if(step.type==='home'){const old=saved.get(sprite),at=room?sprite._reactorRoomPosition:null;if(step.operation==='here'){home.x=at?at.x:sprite.x/48;home.y=at?at.y:sprite.y/48;}else if(step.operation==='position'){home.x=step.x;home.y=step.y;}else if(room&&old.room){home.x=old.room.x;home.y=old.room.y;}else{home.x=old.x/48;home.y=old.y/48;}continue;}
                     if(step.type==='direction'){const target=step.direction==='opponents'?subject.opponentsUnit?.().members()?.[0]:selected[0]||targets[0],dest=ss.findTargetSprite(target),pose={x:sprite.x/48,y:sprite.y/48,facing:sprite._rrSequenceFacing??sprite._rrFacingYaw??P.spriteYaw(sprite,target)},yaw=B.directionYaw(step,pose,dest?{x:dest.x/48,y:dest.y/48}:null,{x:home.x,y:home.y}),rad=yaw*Math.PI/180,facing=Math.abs(Math.sin(rad))>=Math.abs(Math.cos(rad))?Math.sign(Math.sin(rad)):(sprite._rrFacing||-1);sprite._rrFacing=facing;sprite._rrFacingYaw=yaw;if(!P.usesSheet(sprite))effects.push({direction:sprite,facing});continue;}
                     if(step.type==='pose'){sprite._rrHeldPose=step.operation==='clear'?null:{motion:step.motion,frame:Math.max(0,step.frame-1)};continue;}
+                    // Capture only the channels this sequence writes, at the first such step.
+                    // A damage blink, a fade-in or a flash under way passes: what it ends on is kept, not the frame it is at.
+                    if(step.type==='opacity')hold(sprite,'opacity',()=>['blink','appear','whiten'].includes(sprite._effectType)?255:sprite.opacity);
+                    if(step.type==='tint')hold(sprite,'tone',()=>main.getColorTone?.());
+                    if(step.type==='whiten')hold(sprite,'blend',()=>sprite._effectType==='whiten'||root.ReactorTargetFlash?.showsStock?.(main)?[0,0,0,0]:main.getBlendColor?.());
                     if(step.type==='opacity')tween(sprite,'opacity',Math.max(0,Math.min(255,step.opacity)),step.duration,start,v=>sprite.opacity=v,sprite.opacity);
                     else if(step.type==='tint')tween(sprite,'tone',[step.red,step.green,step.blue,step.gray],step.duration,start,v=>main.setColorTone?.(v),main.getColorTone?.()||[0,0,0,0]);
                     else if(step.type==='whiten'){main.setBlendColor?.([255,255,255,160]);tween(sprite,'whiten',0,Math.max(1,step.duration),start,v=>main.setBlendColor?.([255,255,255,v]),160);}
@@ -652,8 +668,10 @@
             for(const fn of restore.reverse())fn();for(const key of [...layers.keys()])if(!(stateOnly&&layers.get(key).hosted))destroyLayer(key);
             for(const [sprite,old] of appearance){const main=sprite._mainSprite||sprite;
                 // A dead enemy keeps what its collapse left (a few points of opacity, a blend colour): a reaction played over the collapse must not stand it back up.
-                const gone=sprite._battler&&typeof sprite._battler.isDead==='function'&&sprite._battler.isDead()&&typeof sprite._battler.isEnemy==='function'&&sprite._battler.isEnemy();
-                if(!gone){sprite.opacity=old.opacity;if(old.tone)main.setColorTone?.(old.tone);if(old.blend)main.setBlendColor?.(old.blend);}sprite._rrHeldPose=old.pose;sprite._rrGraphicMotion=old.motion;sprite._rrLift=0;sprite._rrAppliedLift=0;delete sprite._rrFacing;delete sprite._rrMotionOverride;sprite._homeX=old.homeX;sprite._homeY=old.homeY;}
+                // So does one that has left the battle: it fades out once, and is not drawn again by a value put back.
+                const battler=sprite._battler,gone=!!battler?.isEnemy?.()&&!!(battler.isDead?.()||battler.isHidden?.());
+                const opacity=release(sprite,'opacity'),tone=release(sprite,'tone'),blend=release(sprite,'blend');
+                if(!gone){if(opacity!==undefined)sprite.opacity=opacity;if(tone)main.setColorTone?.(tone);if(blend)main.setBlendColor?.(blend);}sprite._rrHeldPose=old.pose;sprite._rrGraphicMotion=old.motion;sprite._rrLift=0;sprite._rrAppliedLift=0;delete sprite._rrFacing;delete sprite._rrMotionOverride;sprite._homeX=old.homeX;sprite._homeY=old.homeY;}
         }};
         return adapter;
     };
@@ -889,7 +907,11 @@
             // The hit blink may have left its white on the materials the frame before; the shards must come off the model's own colours.
             if(!record.dissolve.lookCleared){record.dissolve.lookCleared=true;const T=root.THREE;object.traverse(node=>{for(const material of Array.isArray(node.material)?node.material:[node.material]){if(!material)continue;const tint=material.userData?.rrBlend;if(tint)tint.value.w=0;if(material.userData?.rrOriginalOpacity!==undefined)material.opacity=material.userData.rrOriginalOpacity;if(T&&material.blending!==T.NormalBlending)material.blending=T.NormalBlending;root.Reactor3D?.touchMaterial?.(material);}});}
             return;}
-        const main=sprite._mainSprite||sprite,blend=main.hitFlashBlendColor?.()||sprite.hitFlashBlendColor?.()||main.getBlendColor?.()||[0,0,0,0],strength=Math.max(0,Math.min(1,(blend[3]||0)/255)),additive=sprite.blendMode===1||main.blendMode===1;
+        const main=sprite._mainSprite||sprite,color=main.getBlendColor?.(),
+            // A stock flash is put on the battler; an actor's picture is a sprite of its own, whose colour is a step's. Whichever shows one is worn.
+            blend=main.hitFlashBlendColor?.()||sprite.hitFlashBlendColor?.()||(color?.[3]>0?color:sprite.getBlendColor?.())||color||[0,0,0,0],strength=Math.max(0,Math.min(1,(blend[3]||0)/255)),
+            // (A sprite answers "add" for the 1 it was given.)
+            adds=mode=>mode===1||mode==='add',additive=adds(sprite.blendMode)||adds(main.blendMode);
         const dead=typeof battler.isDead==='function'&&battler.isDead(),collapsed=dead&&!sprite._effectType&&sprite.opacity<32;
         // The stock damage blink switches a sprite off and on; a model would vanish, so it flashes white on the off frames instead.
         const blinking=sprite._effectType==='blink',blinkOff=blinking&&sprite.opacity===0,opacity=blinking?255:sprite.opacity;
@@ -1344,6 +1366,8 @@
     P.rebuildRoom=function(scene){
         const ss=scene&&scene._spriteset,old=ss&&ss._reactorRoom,config=old&&old.settings&&old.settings.here?old.settings:P.settings.troops?.[$gameTroop._troopId];
         if(!old||config?.type!=='room'||!(config.mapId>0))return;
+        // Weapons carried belong to the old room: updateCarried shows them in the new one.
+        P.dropCarried(ss);
         scene._reactorRoomToken={};const token=scene._reactorRoomToken;
         old.dispose();ss._reactorRoom=null;
         const sprite=ss._reactorRoomSprite;sprite?.removeFromParent();sprite?._rrPass?.destroy();sprite?.destroy();ss._reactorRoomSprite=null;

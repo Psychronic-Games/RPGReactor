@@ -3561,7 +3561,8 @@
         if (!P.remove) {
             P.remove = function() {
                 if (this.parent && this.parent.removeChild(this)) {
-                    if (this._targetFlash) ReactorTargetFlash.endAnimation(this);
+                    // Its flash and its Hide Target end with it, in the shared record of who holds them too.
+                    ReactorTargetFlash.finishTargets(this);
                     var targets = this._targets && this._targets.length
                         ? this._targets
                         : (this._target ? [this._target] : []);

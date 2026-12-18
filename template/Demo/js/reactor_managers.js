@@ -4807,7 +4807,7 @@ SceneManager.updateEffekseer = function() {
         Graphics.effekseer.update();
         // The in-scene context steps with the same update, battle slow motion included.
         if (typeof Sprite_Animation !== "undefined") Sprite_Animation.SceneLayer?.update(Graphics.effekseer.update);
-        if (typeof Reactor3D !== "undefined") Reactor3D.GpuEffects?.update();
+        if (typeof Reactor3D !== "undefined") Reactor3D.GpuEffects?.update(Graphics.effekseer.update);
     }
 };
 

@@ -370,6 +370,66 @@
         else if (target.setBlendColor) target.setBlendColor([0, 0, 0, 0]);
     };
 
+    // Stock colours share one blend channel. Only undo the last writer, and
+    // leave a subsequent change by a battler effect or plugin alone. What the
+    // target reports right after the write is what is compared: a target that
+    // passes its colour on (the anchor of a battle on the map, a plugin's
+    // battler) need not report the colour it was given.
+    const stock = new WeakMap(), hides = new WeakMap();
+    TF.stockFrame = function(animation) {
+        for (const target of animation._targets) {
+            if (!target || target.destroyed) continue;
+            const other = stock.get(target);
+            if (!(animation._flashDuration > 0)) {
+                if (other && other.owner !== animation) continue;
+                stock.delete(target);
+                target.setBlendColor(animation._flashColor);
+                continue;
+            }
+            target.setBlendColor(animation._flashColor);
+            stock.set(target, { owner: animation, shown: target.getBlendColor?.() });
+        }
+    };
+    TF.clearStock = function(animation) {
+        for (const target of animation._targets || []) {
+            const last = stock.get(target);
+            if (last?.owner !== animation) continue;
+            stock.delete(target);
+            if (target.destroyed) continue;
+            const color = target.getBlendColor?.();
+            if (!color || !last.shown || color.every((v, i) => v === last.shown[i])) target.setBlendColor([0, 0, 0, 0]);
+        }
+    };
+    /** Whether the colour a target shows is a stock flash's, which goes with its animation. */
+    TF.showsStock = function(target) {
+        const last = stock.get(target), color = last && target.getBlendColor?.();
+        return !!color && !!last.shown && color.every((v, i) => v === last.shown[i]);
+    };
+    TF.hideTargets = function(animation) {
+        for (const target of animation._targets) {
+            if (!target?.hide || target.destroyed) continue;
+            let state = hides.get(target);
+            if (!state) hides.set(target, state = { hidden: !!target._hidden, owners: new Set() });
+            // Hidden before, and shown by whoever hid it while this one runs: it is shown afterwards.
+            else if (target._hidden === false) state.hidden = false;
+            state.owners.add(animation);
+            target.hide();
+        }
+    };
+    TF.restoreTargets = function(animation) {
+        for (const target of animation._targets || []) {
+            const state = hides.get(target);
+            if (!state || !state.owners.delete(animation) || state.owners.size) continue;
+            hides.delete(target);
+            if (!target.destroyed && !state.hidden) target.show?.();
+        }
+    };
+    TF.finishTargets = function(animation) {
+        if (animation._targetFlash) TF.endAnimation(animation);
+        else if (animation._flashDuration > 0) TF.clearStock(animation);
+        if (animation._reactorHideDuration > 0 || animation._hidingDuration > 0) TF.restoreTargets(animation);
+    };
+
     /**
      * An animation sprite's flash timing with a mode begins. The animation's
      * _flashColor and _flashDuration keep following it, as for a stock flash.
@@ -379,7 +439,7 @@
         const targets = animation._targets || [];
         // A stock flash of this animation's, still fading, would be left on the target as it is.
         if (!animation._targetFlash && animation._flashDuration > 0) {
-            for (const target of targets) if (target && !target.destroyed) target.setBlendColor?.([0, 0, 0, 0]);
+            TF.clearStock(animation);
         }
         let holder = animation;
         if (!(animation._targetFlash?.duration > 0) && next.settings.retrigger !== "restart") {
@@ -389,6 +449,20 @@
         }
         const running = holder._targetFlash;
         if (running && TF.retrigger(running, next) === running) {
+            // A sheet ends with its last cell, regardless of remaining flash
+            // time. Move the running player to the longer sheet, or to an
+            // Effekseer animation, which lasts as long as its flash does. It
+            // keeps its phase, and a sheet its original wait length.
+            if (holder !== animation && next.settings.retrigger === "extend" &&
+                holder._animation?.frames && (!animation._animation?.frames || animation._duration > holder._duration)) {
+                TF.endAnimation(holder);
+                animation._targetFlash = running;
+                // The old sheet may already have advanced this player on this tick.
+                running.handoffFrame = running.lastFrame;
+                animation._flashColor = [...running.color, running.alpha * 255];
+                animation._flashDuration = running.duration;
+                return;
+            }
             holder._flashDuration = running.duration;
             if (holder !== animation) animation._flashDuration = 0;
             return;
@@ -401,7 +475,10 @@
 
     /** One frame of it. */
     TF.updateAnimation = function(animation) {
-        const player = animation._targetFlash, flash = TF.step(player);
+        const player = animation._targetFlash, frame = root.Graphics?.frameCount;
+        const flash = frame !== undefined && player.handoffFrame === frame ? TF.current(player) : TF.step(player);
+        player.handoffFrame = undefined;
+        player.lastFrame = frame;
         animation._flashDuration = player.duration;
         animation._flashColor[3] = flash.strength * 255;
         if (player.duration > 0) for (const target of animation._targets) TF.show(target, flash, animation);
