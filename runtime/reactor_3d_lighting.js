@@ -11905,19 +11905,43 @@ Reactor3D.HalfLight = {
      * format sharing the pass's depth, so the combine writes the pass from
      * it (no copy of the pass) and the rest of the pass draws against the
      * depth it left. The caller draws into it (`Viewport.renderInto`).
+     *
+     * One for each depth, the last MAX_ALBEDOS of them: a map of sprites with
+     * star tiles draws two passes a picture (below and above the characters),
+     * and with a single one kept each pass threw the other's away, two
+     * screen-size targets made and deleted a picture. One goes with its pass.
      */
+    MAX_ALBEDOS: 2,
+    _albedos: new Map(),
+    releaseAlbedo(depth) {
+        const albedo = this._albedos.get(depth);
+        if (!albedo) return;
+        this._albedos.delete(depth);
+        // The depth is the pass's to dispose, not this target's.
+        albedo.depthTexture = null;
+        albedo.dispose();
+    },
     albedoFor(target) {
-        let albedo = this._albedo;
-        if (!albedo || albedo.width !== target.width || albedo.height !== target.height || albedo.depthTexture !== target.depthTexture) {
-            // The depth is the pass's to dispose, not this target's.
-            if (albedo) { albedo.depthTexture = null; albedo.dispose(); }
-            albedo = this._albedo = new THREE.WebGLRenderTarget(target.width, target.height, {
+        const depth = target.depthTexture;
+        let albedo = this._albedos.get(depth);
+        if (albedo && (albedo.width !== target.width || albedo.height !== target.height)) { this.releaseAlbedo(depth); albedo = null; }
+        if (albedo) {
+            // The last used stands last: the first goes when there are too many.
+            if (this._albedos.size > 1) { this._albedos.delete(depth); this._albedos.set(depth, albedo); }
+        } else {
+            while (this._albedos.size >= this.MAX_ALBEDOS) this.releaseAlbedo(this._albedos.keys().next().value);
+            albedo = new THREE.WebGLRenderTarget(target.width, target.height, {
                 depthBuffer: true, stencilBuffer: false, depthTexture: target.depthTexture,
                 colorSpace: THREE.SRGBColorSpace, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false
             });
             // Encoded in the shader and stored as bytes, as the pass is (Viewport.createTarget).
             albedo.isXRRenderTarget = true;
             albedo.texture.internalFormat = "RGBA8";
+            this._albedos.set(depth, albedo);
+            target.addEventListener?.("dispose", function gone() {
+                target.removeEventListener("dispose", gone);
+                if (Reactor3D.HalfLight._albedos.get(depth) === albedo) Reactor3D.HalfLight.releaseAlbedo(depth);
+            });
         }
         return albedo;
     },

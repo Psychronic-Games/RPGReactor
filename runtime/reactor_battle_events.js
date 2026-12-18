@@ -63,7 +63,7 @@
             const model=Reactor3D.eventModelSpec(room.map,id,event._pageIndex)||Reactor3D.modelSpecFromNote(event.event().note);
             if(model){room.addModel('event:'+id,model,p);room.place('event:'+id,p);}
             else if(sprite.bitmap?.isReady())room.billboard('event:'+id,sprite.bitmap.canvas,sprite._frame,p,Math.max(.5,sprite._frame.height/48),sprite.bitmap);
-            const record=room.models.get('event:'+id)||room.billboards.get('event:'+id);if(record)record.object.visible=!event.isTransparent();
+            const record=room.models.get('event:'+id)||room.billboards.get('event:'+id);if(record?.object)record.object.visible=!event.isTransparent(); // A model has no object until its file is in.
             if(sprite.texture)P.drawnInRoom(sprite);
             if(room.settings.eventModes?.[id]==='parallel'&&!room.interpreters.some(i=>i._eventId===id&&i.isRunning()))room.callEvent(id);
         }

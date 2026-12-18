@@ -13,12 +13,13 @@ const file = path.resolve(__dirname, '..', '..', 'runtime', 'reactor_screen_fx.j
 function load() {
     const stub = () => {
         const Class = function() {};
-        Class.prototype = { clear() {}, update() {}, updatePosition() {}, updateOther() {}, show() {}, terminate() {}, onMapLoaded() {}, performTransfer() {}, updatePictures() {}, updateParallax() {} };
+        Class.prototype = { destroy() {}, clear() {}, update() {}, updatePosition() {}, updateOther() {}, show() {}, terminate() {}, onMapLoaded() {}, performTransfer() {}, updatePictures() {}, updateParallax() {} };
         return Class;
     };
     class Sprite {
         constructor() { this.anchor = { x: 0, y: 0 }; this.scale = { x: 1, y: 1 }; this.children = []; this.parent = null; this.visible = true; }
         addChild(child) { if (child.parent) child.parent.removeChild(child); this.children.push(child); child.parent = this; return child; }
+        destroy() { this.destroyed = true; }
         removeChild(child) { const at = this.children.indexOf(child); if (at >= 0) this.children.splice(at, 1); child.parent = null; return child; }
     }
     const loads = [];
@@ -111,4 +112,29 @@ test('with no effect started and no text written the per-frame updates do nothin
     assert.equal(spriteset._rrParticles.length, 0);
     assert.ok(spriteset._rrParticleSprites.every(sprite => !sprite.visible), 'hidden on the frame after the last one died');
     assert.equal(spriteset._rrParticlesShown, false, 'and idle after that');
+});
+
+test('a stopped stream costs no frame, and the sprites waiting for a particle go with the scene', () => {
+    const { context, screen, spriteset, update } = load();
+    let dots = 0;
+    context.Bitmap.prototype.fillAll = () => {};
+    context.Bitmap.prototype.destroy = () => { dots++; };
+    screen._rrParticles = { mist: { type: 'stream', streams: { a: { x: 1, y: 1 } }, interval: 1e9 } };
+    spriteset._rrParticles = []; spriteset._rrParticleSprites = []; spriteset._rrParticleHolders = {};
+    update();
+    const before = screen._rrParticles.mist.tick;
+    assert.ok(before > 0, 'control: a stream with a point runs');
+    update();
+    assert.equal(screen._rrParticles.mist.tick, before + 1);
+    screen._rrParticles.mist.streams = {};
+    for (let i = 0; i < 5; i++) update();
+    assert.ok(screen._rrParticles.mist.tick <= before + 2, 'at most the frame that clears up after the last particle');
+    spriteset._rrParticleDot();
+    const waiting = new context.Sprite(), shown = new context.Sprite();
+    spriteset.addChild(shown);
+    spriteset._rrParticleSprites = [waiting, shown];
+    context.Spriteset_Base.prototype.destroy.call(spriteset);
+    assert.equal(waiting.destroyed, true, 'one in no layer');
+    assert.equal(shown.destroyed, undefined, 'one in a layer goes with the layer');
+    assert.equal(dots, 1);
 });

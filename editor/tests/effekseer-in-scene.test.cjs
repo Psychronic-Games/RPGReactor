@@ -294,6 +294,10 @@ test('effects load once into the scene\'s context; a preload holds the scene unt
     assert.equal(e.layer.isReady(), true, 'a preload not loaded in PRELOAD_WAIT_MS is let go');
     e.loads[1].onError();
     assert.equal(e.layer.cache.has('Wind'), false);
+    assert.deepEqual(e.errors, [], 'a speculative preload may fail without stopping the scene');
+    assert.equal(e.layer.preload('Wind'), true);
+    e.layer.load('Wind');
+    e.loads[2].onError();
     assert.deepEqual(e.errors, ['effects/Wind.efkefc']);
     // Uploads that arrive outside a draw mark PIXI for a reset before its next render.
     e.layer.dirty = false;

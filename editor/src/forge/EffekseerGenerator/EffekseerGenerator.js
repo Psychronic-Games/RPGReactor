@@ -2432,6 +2432,8 @@ class EffekseerGenerator {
     // ── Preview ──────────────────────────────────────────────────────────
 
     _teardownPreview() {
+        this._offPreviewWake?.();
+        this._offPreviewWake = null;
         this._generation++;
         this._playing = false;
         this._efkLoading = false;
@@ -2745,6 +2747,8 @@ class EffekseerGenerator {
      * steps the simulation only while playing.
      */
     _startLoop(canvas) {
+        this._offPreviewWake?.();
+        this._offPreviewWake = null;
         const frameLabel = this.contentEl.querySelector('.rr-efk-frame');
         const gen = this._generation;
         let lastTime = Date.now();
@@ -2757,11 +2761,13 @@ class EffekseerGenerator {
                 this._rafId = null;
                 const onWake = () => {
                     if (!window.reactor?.playtestManager?.ownsGpu?.() && this._efkContext && this._gl && !this._rafId) {
-                        window.removeEventListener?.('rr-playtest-state', onWake);
+                        this._offPreviewWake?.();
+                        this._offPreviewWake = null;
                         lastTime = Date.now();
                         this._rafId = requestAnimationFrame(render);
                     }
                 };
+                this._offPreviewWake = () => window.removeEventListener?.('rr-playtest-state', onWake);
                 window.addEventListener?.('rr-playtest-state', onWake);
                 return;
             }

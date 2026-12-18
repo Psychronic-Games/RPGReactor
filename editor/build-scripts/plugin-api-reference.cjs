@@ -36,6 +36,9 @@ const FUNCTIONS = [
     { group: 'Ground', call: 'Reactor3D.deriveElevation', def: 'Reactor3D.deriveElevation = function(', file: 'reactor_3d.js' },
     { group: 'Ground', call: 'Reactor3D.stairAt', def: 'Reactor3D.stairAt = function(', file: 'reactor_3d_world.js', summary: 'Whether a stair piece stands on the cell x, y of a map.' },
     { group: 'Characters', call: 'character.reactorIsWalking', def: 'Game_Character.prototype.reactorIsWalking = function(', file: 'reactor_objects_map.js' },
+    { group: 'Target flashes', call: 'sprite.setHitFlash', def: 'Sprite.prototype.setHitFlash = function(', file: 'reactor_target_flash.js' },
+    { group: 'Target flashes', call: 'sprite.getHitFlash', def: 'Sprite.prototype.getHitFlash = function(', file: 'reactor_target_flash.js' },
+    { group: 'Target flashes', call: 'sprite.clearHitFlash', def: 'Sprite.prototype.clearHitFlash = function(', file: 'reactor_target_flash.js' },
     { group: 'Vehicles', call: 'ReactorVehicles.Drive.state', def: 'Drive.state = function(', file: 'reactor_vehicles_drive.js' },
     { group: 'Battles on the map', call: '$gameFight.commandVehicleAttack', def: 'Game_Fight.prototype.commandVehicleAttack = function(', file: 'reactor_vehicles_mount.js' }
 ];

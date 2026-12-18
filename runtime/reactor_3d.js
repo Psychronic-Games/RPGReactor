@@ -11547,7 +11547,9 @@ Reactor3D.MapScene.prototype.renderShadows = function(renderer, mapData, options
  * pass can then write the colour while reading the target's depth texture,
  * which WebGL refuses as a feedback loop while that depth is attached
  * (HalfLight's combine, HalfHaze's composite). One per target, rebuilt when
- * the target's texture is; null before the target is set up.
+ * the target's texture is and gone with the target: a framebuffer keeps the
+ * texture attached to it in the card's memory after the target deletes it.
+ * Null before the target is set up.
  */
 Reactor3D.colourOnly = function(renderer, target) {
     const props = renderer.properties, gl = props.get(target.texture).__webglTexture;
@@ -11555,11 +11557,18 @@ Reactor3D.colourOnly = function(renderer, target) {
     const views = this._colourViews || (this._colourViews = new WeakMap());
     let view = views.get(target);
     if (view && view.__rrTexture === gl && view.width === target.width && view.height === target.height) return view;
-    if (view) {
+    const release = old => {
         // The texture is the target's to delete, not this view's.
-        props.get(view.texture).__webglTexture = undefined;
-        view.dispose();
-    }
+        props.get(old.texture).__webglTexture = undefined;
+        old.dispose();
+    };
+    if (view) release(view);
+    else target.addEventListener("dispose", function gone() {
+        target.removeEventListener("dispose", gone);
+        const last = views.get(target);
+        views.delete(target);
+        if (last) release(last);
+    });
     view = new THREE.WebGLRenderTarget(target.width, target.height, { depthBuffer: false, stencilBuffer: false,
         colorSpace: target.texture.colorSpace, generateMipmaps: false });
     view.isXRRenderTarget = !!target.isXRRenderTarget;

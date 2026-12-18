@@ -707,7 +707,7 @@ test('the game sync fires effects and instances flash their own materials', () =
     assert.match(source, /\$gameScreen\.startFlash\(effect\.flash\.color\.slice\(\), effect\.flash\.duration\)/);
     // Ending a model flash hands the materials back to the ambient tint,
     // and materials are cloned per instance so one tank flashes alone.
-    assert.match(source, /if \(Reactor3D\.updateModelFlash\(holder\)\) this\._ambientLevel = undefined;/);
+    assert.match(source, /if \(holder\.flash && Reactor3D\.updateModelFlash\(holder\)\) this\._ambientLevel = undefined;/);
     assert.match(source, /child\.material\.map\(instanceMaterial\)/);
     // The card edits effects with the shared pickers and previews sounds
     // and flashes at the authored moment.

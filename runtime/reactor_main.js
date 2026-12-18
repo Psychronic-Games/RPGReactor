@@ -1,10 +1,10 @@
 //=============================================================================
 // reactor_main.js — RPG Reactor runtime entry point
 // RPG Reactor runtime version: 0.99.8.5
-// RPG Reactor runtime revision: 20261216.20
+// RPG Reactor runtime revision: 20261217.5
 // The same stamp, reachable from the F12 console: which engine is this
 // window actually running? Type RPG_REACTOR_RUNTIME_REVISION to see.
-globalThis.RPG_REACTOR_RUNTIME_REVISION = "20261216.20";
+globalThis.RPG_REACTOR_RUNTIME_REVISION = "20261217.5";
 //=============================================================================
 
 const scriptUrls = [
@@ -19,6 +19,7 @@ const scriptUrls = [
     "js/reactor_core.js",
     "js/reactor_core_display.js",
     "js/reactor_core_io.js",
+    "js/reactor_target_flash.js",
     "js/reactor_features.js",
     // Small; declares the namespace and reads map mode. three.js itself is
     // ~2 MB and loads on demand from Reactor3D.ensureLoaded(), so a project

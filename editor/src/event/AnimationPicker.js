@@ -616,17 +616,19 @@ class AnimationPicker {
                 return;
             }
 
+            this._gl = gl;
             effekseerContext = effekseer.createContext();
             if (!effekseerContext) {
                 console.error('Failed to create Effekseer context');
+                this._releasePreviewContext();
                 return;
             }
+            this._effekseerContext = effekseerContext;
             effekseerContext.init(gl, (typeof RREffekseerContextSettings !== 'undefined' ? RREffekseerContextSettings : undefined));
             if (typeof RREffekseerStateGuard !== 'undefined') RREffekseerStateGuard.attach(effekseerContext, gl.canvas);
             else effekseerContext.setRestorationOfStatesFlag(true);
-            this._effekseerContext = effekseerContext;
-            this._gl = gl;
         } catch (e) {
+            this._releasePreviewContext();
             console.error('Effekseer init error:', e);
             return;
         }
@@ -656,14 +658,21 @@ class AnimationPicker {
         // onLoad can fire synchronously inside loadEffect when the core
         // already caches every resource — `effect` is not assigned yet in
         // that case, so defer the autoplay to after the call.
-        let syncLoaded = false;
+        const load = this._previewLoad = { pending: true };
+        const finishLoad = () => {
+            if (!load.pending) return false;
+            load.pending = false;
+            if (load.dispose) { clearTimeout(load.deadline); load.dispose(); return false; }
+            return gen === this._loadGeneration;
+        };
         const onLoad = () => {
-            if (gen !== this._loadGeneration) return;
-            if (!effect) { syncLoaded = true; return; }
-            play();
+            if (finishLoad()) queueMicrotask(() => {
+                if (gen === this._loadGeneration && this._effekseerContext === effekseerContext) play();
+            });
         };
 
         const onError = (msg, p) => {
+            if (!finishLoad()) return;
             console.error('Failed to load Effekseer effect:', msg, p);
             playBtn.disabled = true;
             playBtn.style.opacity = '0.5';
@@ -679,7 +688,6 @@ class AnimationPicker {
         } catch (e) {
             onError(e.message, effectPath);
         }
-        if (syncLoaded && gen === this._loadGeneration) play();
 
         // Render loop
         let lastTime = Date.now();
@@ -730,15 +738,14 @@ class AnimationPicker {
                     if (typeof RREffekseerStateGuard !== 'undefined') RREffekseerStateGuard.settle(effekseerContext);
                 });
             } else {
-                effekseerContext.beginDraw();
-                if (handle && handle.exists) {
-                    effekseerContext.drawHandle(handle);
-                } else if (currentFrame > 1) {
-                    // Effect finished, restart (loop)
+                if (!(handle && handle.exists) && currentFrame > 1) {
+                    // Effect finished, restart (loop). Asked before the draw begins: a draw left open keeps GL in its state.
                     stop();
                     setTimeout(() => { if (gen === this._loadGeneration) play(); }, 100);
                     return;
                 }
+                effekseerContext.beginDraw();
+                if (handle && handle.exists) effekseerContext.drawHandle(handle);
                 effekseerContext.endDraw();
                 if (typeof RREffekseerStateGuard !== 'undefined') RREffekseerStateGuard.settle(effekseerContext);
             }
@@ -852,20 +859,35 @@ class AnimationPicker {
 
     /** Lets go of the Effekseer context and the WebGL context of the preview on show. */
     _releasePreviewContext() {
-        // Destroy Effekseer context
-        if (this._effekseerContext) {
-            try { this._effekseerContext.release(); } catch (e) {}
-            this._effekseerContext = null;
-        }
-
-        // Force-lose the GL context instead of waiting for GC — live WebGL
-        // contexts are capped per page (~16 in Chromium).
-        if (this._gl) {
-            RRHdrPreview.release(this._gl);
-            const lose = this._gl.getExtension && this._gl.getExtension('WEBGL_lose_context');
-            if (lose) { try { lose.loseContext(); } catch (e) {} }
-        }
+        const ctx = this._effekseerContext, gl = this._gl, load = this._previewLoad;
+        this._previewLoad = null;
+        this._effekseerContext = null;
         this._gl = null;
+        if (ctx && typeof RREffekseerStateGuard !== 'undefined') RREffekseerStateGuard.release(ctx);
+        const dispose = () => {
+            if (ctx) {
+                try { ctx._makeContextCurrent?.(); } catch (_) {}
+                try { effekseer.releaseContext(ctx); } catch (_) {}
+            }
+            if (gl) {
+                RRHdrPreview.release(gl);
+                const lose = gl.getExtension?.('WEBGL_lose_context');
+                if (lose) { try { lose.loseContext(); } catch (_) {} }
+            }
+        };
+        // Image callbacks reload native pointers. Keep the old pair alive only
+        // until that load settles, without touching the next preview's pair.
+        // One that never reports back is given up after a while: a page has
+        // few WebGL contexts, and the loader ignores what arrives after it.
+        if (load?.pending) {
+            load.dispose = dispose;
+            load.deadline = setTimeout(() => {
+                if (!load.pending) return;
+                load.pending = false;
+                dispose();
+            }, AnimationPicker.LOAD_WAIT_MS);
+        }
+        else dispose();
     }
 
     _confirm() {
@@ -883,6 +905,9 @@ class AnimationPicker {
         }
     }
 }
+
+/** How long a preview closed while its effect loads keeps its WebGL context for it: past the loader's own 15 second fallback. */
+AnimationPicker.LOAD_WAIT_MS = 20000;
 
 // Export
 if (typeof module !== 'undefined' && module.exports) {

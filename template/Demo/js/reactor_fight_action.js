@@ -461,6 +461,7 @@
             if (!holder || (spec && R.modelCacheKey && holder.spec === R.modelCacheKey(spec.name, spec.ext, spec.file) && (holder.variant || "") === (spec.variant || ""))) return false;
             if (holder.object && holder.object.parent) holder.object.parent.remove(holder.object);
             if (R.MapHeld && R.MapHeld.count && R.MapHeld.detach) R.MapHeld.detach(holder);
+            if (R.stopModelEffects) R.stopModelEffects(holder);
             if (R.releaseModelHolder) R.releaseModelHolder(holder);
             scene._modelInstances.delete(key);
             return true;

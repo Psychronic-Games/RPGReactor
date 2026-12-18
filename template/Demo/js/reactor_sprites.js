@@ -2743,6 +2743,8 @@ Sprite_Animation.prototype.initMembers = function() {
 Sprite_Animation.prototype.destroy = function(options) {
     globalThis.ReactorHdrOverlay?.release(this);
     Sprite_Animation.SceneLayer.release(this);
+    // Cut short: the targets keep none of its flash (reactor_target_flash.js).
+    ReactorTargetFlash.finishTargets(this);
     Sprite.prototype.destroy.call(this, options);
     if (this._handle) {
         this._handle.stop();
@@ -2802,8 +2804,9 @@ Sprite_Animation.prototype.update = function() {
                     if (this._hdrActive && this._companionEffect) {
                         this._companionHandle = context.play(this._companionEffect);
                         const seed = Math.floor(Math.random() * 0x7fffffff);
-                        this._handle.setRandomSeed(seed);
-                        this._companionHandle.setRandomSeed(seed);
+                        // Either is null when Effekseer has no instance left to play it with.
+                        this._handle?.setRandomSeed(seed);
+                        this._companionHandle?.setRandomSeed(seed);
                     }
                     // Place anchored in-scene effects on their world anchor immediately at spawn so
                     // Effekseer never steps a catch-up tick with particles emitting from (0, 0, 0).
@@ -2983,12 +2986,43 @@ Sprite_Animation.prototype.processFlashTimings = function() {
                 }
             } else if (timing.scope === 3) {
                 this._reactorHideDuration = Math.max(this._reactorHideDuration || 0, timing.duration);
+            } else if (timing.advancedFlash && globalThis.ReactorTargetFlash) {
+                ReactorTargetFlash.beginAnimation(this, timing.color, timing.duration, timing.advancedFlash);
             } else {
+                if (this._targetFlash) ReactorTargetFlash.endAnimation(this);
                 this._flashColor = timing.color.clone();
                 this._flashDuration = timing.duration;
             }
         }
     }
+};
+
+/**
+ * The overlay's Effekseer context is being replaced after a loss: the handles
+ * of `context` are never stepped again, so they would exist for ever and a
+ * battle waiting on one would never go on. What was playing ends; what had not
+ * started loads its effect again into the new context. `root` is the scene.
+ */
+Sprite_Animation.overlayReplaced = function(root, context) {
+    const waiting = [];
+    const visit = node => {
+        if (node instanceof Sprite_Animation && !node._effekseerInScene && !node._effectContext) {
+            if (node._handle?.context === context || node._companionHandle?.context === context) {
+                node._handle = node._companionHandle = node._companionEffect = null;
+                node._hdrActive = node._playing = node._started = false;
+            } else if (node._playing && !node._started && node._effect?.context === context) waiting.push(node);
+        }
+        for (const child of node.children || []) visit(child);
+    };
+    if (root) visit(root);
+    Sprite_Animation._pendingRenders = [];
+    return () => {
+        for (const sprite of waiting) {
+            sprite._companionEffect = null;
+            sprite._hdrActive = false;
+            sprite._effect = EffectManager.load(sprite._animation.effectName);
+        }
+    };
 };
 
 Sprite_Animation.prototype.checkEnd = function() {
@@ -3004,23 +3038,17 @@ Sprite_Animation.prototype.checkEnd = function() {
 };
 
 Sprite_Animation.prototype.updateFlash = function() {
-    if (this._flashDuration > 0) {
+    if (this._targetFlash) {
+        ReactorTargetFlash.updateAnimation(this);
+    } else if (this._flashDuration > 0) {
         const d = this._flashDuration--;
         this._flashColor[3] *= (d - 1) / d;
-        for (const target of this._targets) {
-            target.setBlendColor(this._flashColor);
-        }
+        ReactorTargetFlash.stockFrame(this);
     }
     if (this._reactorHideDuration > 0) {
         this._reactorHideDuration--;
-        for (const target of this._targets) {
-            if (target.hide) target.hide();
-        }
-        if (this._reactorHideDuration === 0) {
-            for (const target of this._targets) {
-                if (target.show) target.show();
-            }
-        }
+        ReactorTargetFlash.hideTargets(this);
+        if (this._reactorHideDuration === 0) ReactorTargetFlash.restoreTargets(this);
     }
 };
 
@@ -3214,7 +3242,10 @@ Sprite_Animation.SceneLayer = {
         this.drawn.delete(sprite);
     },
     /** An effect in the scene's context, loaded once. */
-    load(name, onError) {
+    load(name, onError, optional = false) {
+        // An empty handler set marks a speculative load. A real request joining
+        // it must get the normal error path, even after the wait has expired.
+        if (!optional && this.loadErrors.get(name)?.size === 0) this.loadErrors.delete(name);
         if (typeof onError === "function" && !this.cache.get(name)?.isLoaded) {
             if (!this.loadErrors.has(name)) this.loadErrors.set(name, new Set());
             this.loadErrors.get(name).add(onError);
@@ -3222,17 +3253,29 @@ Sprite_Animation.SceneLayer = {
         if (this.cache.has(name)) return this.cache.get(name);
         const context = this.ensureContext();
         const url = EffectManager.makeUrl(name);
+        if (optional) this.loadErrors.set(name, new Set());
         context._makeContextCurrent?.();
         try {
             // Its textures upload when their images arrive, outside any draw: PIXI is reset before the next render.
-            const effect = context.loadEffect(url, 1, () => { this.loadErrors.delete(name); this.dirty = true; Graphics.effekseer?._makeContextCurrent?.(); }, () => {
+            let failed = false, effect;
+            const stale = () => failed || (effect && this.cache.get(name) !== effect);
+            effect = context.loadEffect(url, 1, () => {
+                if (stale()) return;
+                this.loadErrors.delete(name);
+                this.dirty = true;
+                Graphics.effekseer?._makeContextCurrent?.();
+            }, () => {
+                if (stale()) return;
+                failed = true;
+                this.deadlines.delete(name);
                 this.cache.delete(name);
                 this.dirty = true;
                 const handlers = this.loadErrors.get(name);
                 this.loadErrors.delete(name);
-                if (handlers) { for (const failed of handlers) failed("effect load failed", url); }
+                if (handlers) { for (const notify of handlers) notify("effect load failed", url); }
                 else EffectManager.onError(url);
             });
+            if (failed || !effect) { this.loadErrors.delete(name); return null; }
             if (effect && typeof effect._update === "function") {
                 const update = effect._update, layer = this;
                 effect._update = function(...args) {
@@ -3241,6 +3284,10 @@ Sprite_Animation.SceneLayer = {
             }
             this.cache.set(name, effect);
             return effect;
+        } catch (error) {
+            this.loadErrors.delete(name);
+            if (!optional) throw error;
+            return null;
         } finally {
             Graphics.effekseer?._makeContextCurrent?.();
         }
@@ -3248,7 +3295,7 @@ Sprite_Animation.SceneLayer = {
     /** EffectManager.preload's in-scene counterpart: the scene waits for it, up to PRELOAD_WAIT_MS. */
     preload(name) {
         if (!name || this.cache.has(name)) return false;
-        const effect = this.load(name);
+        const effect = this.load(name, undefined, true);
         if (!effect) return false;
         this.deadlines.set(name, performance.now() + EffectManager.PRELOAD_WAIT_MS);
         return true;
@@ -3967,12 +4014,12 @@ Sprite_AnimationMV.prototype.update = function() {
 };
 
 Sprite_AnimationMV.prototype.updateFlash = function() {
-    if (this._flashDuration > 0) {
+    if (this._targetFlash) {
+        ReactorTargetFlash.updateAnimation(this);
+    } else if (this._flashDuration > 0) {
         const d = this._flashDuration--;
         this._flashColor[3] *= (d - 1) / d;
-        for (const target of this._targets) {
-            target.setBlendColor(this._flashColor);
-        }
+        ReactorTargetFlash.stockFrame(this);
     }
 };
 
@@ -4011,11 +4058,7 @@ Sprite_AnimationMV.prototype.absoluteY = function() {
 Sprite_AnimationMV.prototype.updateHiding = function() {
     if (this._hidingDuration > 0) {
         this._hidingDuration--;
-        if (this._hidingDuration === 0) {
-            for (const target of this._targets) {
-                target.show();
-            }
-        }
+        if (this._hidingDuration === 0) ReactorTargetFlash.restoreTargets(this);
     }
 };
 
@@ -4189,7 +4232,12 @@ Sprite_AnimationMV.prototype.processTimingData = function(timing) {
     const duration = timing.flashDuration * this._rate;
     switch (timing.flashScope) {
         case 1:
-            this.startFlash(timing.flashColor, duration);
+            if (timing.advancedFlash && globalThis.ReactorTargetFlash) {
+                ReactorTargetFlash.beginAnimation(this, timing.flashColor, timing.flashDuration, timing.advancedFlash, this._rate);
+            } else {
+                if (this._targetFlash) ReactorTargetFlash.endAnimation(this);
+                this.startFlash(timing.flashColor, duration);
+            }
             break;
         case 2:
             this.startScreenFlash(timing.flashColor, duration);
@@ -4218,19 +4266,20 @@ Sprite_AnimationMV.prototype.startScreenFlash = function(color, duration) {
 
 Sprite_AnimationMV.prototype.startHiding = function(duration) {
     this._hidingDuration = duration;
-    for (const target of this._targets) {
-        target.hide();
-    }
+    if (duration > 0) ReactorTargetFlash.hideTargets(this);
+    else ReactorTargetFlash.restoreTargets(this);
+};
+
+Sprite_AnimationMV.prototype.destroy = function(options) {
+    ReactorTargetFlash.finishTargets(this);
+    Sprite.prototype.destroy.call(this, options);
 };
 
 Sprite_AnimationMV.prototype.onEnd = function() {
+    ReactorTargetFlash.finishTargets(this);
     this._flashDuration = 0;
     this._screenFlashDuration = 0;
     this._hidingDuration = 0;
-    for (const target of this._targets) {
-        target.setBlendColor([0, 0, 0, 0]);
-        target.show();
-    }
 };
 
 //-----------------------------------------------------------------------------

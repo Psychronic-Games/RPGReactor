@@ -262,6 +262,7 @@
             this._drawFrame = null;
             if (this.fx.gpu) Reactor3D.GpuEffects.release(this.fx.gpu);
             else if (this.fx.ctx && typeof effekseer !== 'undefined') {
+                if (typeof RREffekseerStateGuard !== 'undefined') RREffekseerStateGuard.release(this.fx.ctx);
                 try { this.fx.ctx._makeContextCurrent?.(); effekseer.releaseContext(this.fx.ctx); } catch (_) {}
             }
             // Hand the WebGL context back now. A browser keeps a canvas's
@@ -633,21 +634,31 @@
             const effectPath = path.join(projectRoot, 'effects', animation.effectName + '.efkefc');
             const gpuLoad = fx.gpu;
             if (gpuLoad) gpuLoad.loading++;
+            // An effect with no files of its own is loaded before load() returns: what waits on it is asked again then.
+            let effect = null, outcome = '';
+            const settle = () => {
+                const waiting = fx.waiters.get(animation.effectName) || [];
+                fx.waiters.delete(animation.effectName);
+                if (outcome === 'loaded') for (const waiter of waiting) waiter(effect);
+                else fx.effects.delete(animation.effectName);
+            };
+            fx.waiters.set(animation.effectName, [begin]);
             try {
                 // The 3D scene draws a GPU effect itself, which no HDR path
                 // covers (in the game either): that one plays its twin.
-                const effect = RRHdrPreview.load(fx.ctx, fx.gl, effectPath, 1.0, () => {
-                    for (const waiter of fx.waiters.get(animation.effectName) || []) waiter(effect);
-                    fx.waiters.delete(animation.effectName);
+                effect = RRHdrPreview.load(fx.ctx, fx.gl, effectPath, 1.0, () => {
+                    outcome = 'loaded';
+                    if (effect) settle();
                     if (gpuLoad) Reactor3D.GpuEffects.loaded(gpuLoad);
                 }, () => {
-                    fx.effects.delete(animation.effectName);
-                    fx.waiters.delete(animation.effectName);
+                    outcome = 'failed';
+                    if (effect) settle();
                     if (gpuLoad) Reactor3D.GpuEffects.loaded(gpuLoad);
                 }, this._hdrView(), { sceneOwned: !!gpuLoad });
                 fx.effects.set(animation.effectName, effect);
-                fx.waiters.set(animation.effectName, [begin]);
+                if (outcome) settle();
             } catch (error) {
+                fx.waiters.delete(animation.effectName);
                 if (gpuLoad) Reactor3D.GpuEffects.loaded(gpuLoad);
                 if (error && error.rrWebWarming) {
                     // The web host is fetching the effects folder; play this

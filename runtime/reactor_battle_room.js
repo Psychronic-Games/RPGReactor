@@ -1865,10 +1865,24 @@
             // On the shared context the effects run on the viewport's own effect context, shared with the map.
             this.effectContext ||= this.view?G.forViewport(this.view):G.create(this.renderer,0);const entry=this.effectContext;if(!entry)return false;
             const play={id,owner,effect,animation,world:new THREE.Vector3(),pending:true,transient,createdAt:Date.now(),age:0};this.effectPlays.set(id,play);entry.loading++;
+            // This load belongs to the play, not the viewport's named effect cache.
+            // On cancellation the native loader still needs its context until it calls back.
+            let settled=false;
+            play.releaseNative=()=>{
+                if(play.pending||!play.native)return;
+                const native=play.native;play.native=null;
+                if(!play.failed&&!entry.released)entry.context.releaseEffect(native);
+            };
+            const finish=failed=>{
+                if(settled)return;
+                settled=true;play.pending=false;play.failed=failed;
+                try { if(play.stopped)play.releaseNative(); }
+                finally { G.loaded(entry); }
+            };
             try {
                 entry.context._makeContextCurrent();
-                play.native=entry.context.loadEffect(this.assets.effectUrl(animation.effectName),1,()=>{play.pending=false;G.loaded(entry);},()=>{play.failed=true;play.pending=false;G.loaded(entry);this.assets.warn?.('Missing room effect: '+animation.effectName);});
-            }catch(error){play.failed=true;G.loaded(entry);this.assets.warn?.(error);}
+                play.native=entry.context.loadEffect(this.assets.effectUrl(animation.effectName),1,()=>finish(false),()=>{finish(true);this.assets.warn?.('Missing room effect: '+animation.effectName);});
+            }catch(error){finish(true);this.assets.warn?.(error);}
             finally{G.restoreDefault();this.releaseContext();}
             return true;
         }
@@ -1923,12 +1937,25 @@
             for(const timing of a.flashTimings||[])if(due(timing)){
                 if(timing.scope===2)root.$gameScreen?.startFlash?.([...timing.color],timing.duration);
                 else if(timing.scope===3)play.hide=Math.max(play.hide||0,timing.duration);
-                else play.flash={color:[...timing.color],duration:timing.duration};
+                else if(timing.advancedFlash&&root.ReactorTargetFlash){
+                    const TF=root.ReactorTargetFlash,running=play.flash?.settings?play.flash:null;
+                    if(play.flash?.duration>0&&!running)for(const target of targets)target.setBlendColor?.([0,0,0,0]);
+                    play.flash=TF.retrigger(running,TF.start(timing.color,timing.duration,timing.advancedFlash));
+                }
+                else{if(play.flash?.settings)this.clearCueFlash(play);play.flash={color:[...timing.color],duration:timing.duration};}
             }
-            if(play.flash?.duration>0){const d=play.flash.duration--;play.flash.color[3]*=(d-1)/d;for(const target of targets)target.setBlendColor?.(play.flash.color);}
+            // A flash with a mode (reactor_target_flash.js) carries its settings; the stock one is a colour fading.
+            if(play.flash?.settings){
+                if(play.flash.duration>0){
+                    const TF=root.ReactorTargetFlash,flash=TF.step(play.flash);
+                    if(play.flash.duration>0)for(const target of targets)TF.show(target,flash,play);else this.clearCueFlash(play);
+                }
+            }
+            else if(play.flash?.duration>0){const d=play.flash.duration--;play.flash.color[3]*=(d-1)/d;for(const target of targets)target.setBlendColor?.(play.flash.color);}
             if(play.hide>0){play.hide--;for(const target of targets)(play.hide>0?target.hide:target.show)?.call(target);}
             play.age=next;
         }
+        clearCueFlash(play) {for(const target of play.targets||[])root.ReactorTargetFlash.clear(target,play);}
         /** A battle animation is over once its effect has ended (asked by the caller), its last timing has passed and no flash or hiding is left. */
         cueOver(play) {
             const a=play.animation;
@@ -1970,12 +1997,18 @@
             return ticket;
         }
         stopEffect(play) {
+            if(play.stopped)return;
+            play.stopped=true;
             const R=root.Reactor3D;
             // Cut short (a sequence skipped, the battle over): nobody is left hidden or flashing.
             if(play.hide>0){play.hide=0;for(const target of play.targets||[])target.show?.();}
-            if(play.flash?.duration>0){play.flash.duration=0;for(const target of play.targets||[])target.setBlendColor?.([0,0,0,0]);}
+            if(play.flash?.settings){play.flash.duration=0;this.clearCueFlash(play);}
+            else if(play.flash?.duration>0){play.flash.duration=0;for(const target of play.targets||[])target.setBlendColor?.([0,0,0,0]);}
             try {if(play.handle&&this.effectContext&&!this.effectContext.disposed){this.effectContext.context._makeContextCurrent();play.handle.stop();}}
-            finally {R.GpuEffects.restoreDefault();}
+            finally {
+                try { play.releaseNative?.(); }
+                finally { R.GpuEffects.restoreDefault(); }
+            }
             if(play.quad){play.quad.mesh.removeFromParent();play.quad.mesh.geometry.dispose();play.quad.material.dispose();play.quad.texture.dispose();}
             play._gpuEffectTarget?.dispose();play._gpuColourTarget?.dispose();
         }

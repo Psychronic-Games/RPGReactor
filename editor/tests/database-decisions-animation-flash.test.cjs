@@ -145,7 +145,7 @@ test('a sequence\'s animation step plays a room animation once for each target, 
     const text = source('reactor_battle_presentation.js');
     assert.match(text, /groups=record&&!record\.frames&&record\.displayType>0\?\[targetsList\]:targetsList\.map\(battler=>\[battler\]\)/);
     assert.match(text, /room\.playAnimationOn\(keys,step\.animationId,step\.animationTransform,looks\)/);
-    assert.match(text, /const main=sprite\?\._mainSprite\|\|sprite;return sprite&&\{setBlendColor:color=>main\.setBlendColor\?\.\(color\),hide:\(\)=>sprite\.hide\?\.\(\),show:\(\)=>sprite\.show\?\.\(\)\}/, 'the blend colour and visibility P.mirrorSpriteLook gives the figure');
+    assert.match(text, /const main=sprite\?\._mainSprite\|\|sprite;return sprite&&\{setBlendColor:color=>main\.setBlendColor\?\.\(color\),\.\.\.\(main\.setHitFlash\?\{setHitFlash:\(flash,owner\)=>main\.setHitFlash\(flash,owner\),clearHitFlash:owner=>main\.clearHitFlash\(owner\)\}:\{\}\),hide:\(\)=>sprite\.hide\?\.\(\),show:\(\)=>sprite\.show\?\.\(\)\}/, 'the blend colour and visibility P.mirrorSpriteLook gives the figure');
 });
 
 //---------------------------------------------------------------------------------------------------------------------
@@ -195,7 +195,7 @@ function mapWorld() {
             { displayType: 0, offsetX: 0, offsetY: 0, alignBottom: true, soundTimings: [], flashTimings: [] },
             { displayType: 1, offsetX: 12, offsetY: -7, soundTimings: [], flashTimings: [{ frame: 0, duration: 1, color: [0, 255, 0, 100] }] }];
     `, w);
-    for (const file of ['reactor_battle_data.js', 'reactor_battle_presentation.js', 'reactor_fight_stage.js']) vm.runInContext(source(file), w, { filename: file });
+    for (const file of ['reactor_target_flash.js', 'reactor_battle_data.js', 'reactor_battle_presentation.js', 'reactor_fight_stage.js']) vm.runInContext(source(file), w, { filename: file });
     return w;
 }
 /** One frame of the map's sprites: every animation, then the stage's anchors. */

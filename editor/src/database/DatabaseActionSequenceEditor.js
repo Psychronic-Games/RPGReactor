@@ -1,7 +1,7 @@
 /* Built-in sequence authoring: steps and timeline are views of the same data. */
 class DatabaseActionSequenceEditor {
     constructor(parent) {this.parent=parent;this.ui=parent.battlePresentationEditor;this.db=parent.databaseManager;}
-    dispose(){this.stopPreviewInput();this.clearPreviewMedia();this.audioContext?.close().catch(()=>{});this.audioContext=null;if(this.stepLanguageChanged)window.removeEventListener('rr-language-changed',this.stepLanguageChanged);this.stepLanguageChanged=null;this.endStepDrag();if(this.stepMenu&&this.parent._databaseActionMenu===this.stepMenu)this.parent.closeDatabaseActionMenu();this.stepMenu=null;this.controls?.dispose();this.controls=null;cancelAnimationFrame(this.raf);this.raf=0;this.playing=false;this.grid?.geometry.dispose();this.grid?.material.dispose();this.grid=null;this.preview?.dispose();this.preview=null;for(const audio of this.sounds||[])audio.pause();this.sounds=[];this.generation=(this.generation||0)+1;}
+    dispose(){this.stopPreviewInput();this.clearPreviewMedia();this.audioContext?.close().catch(()=>{});this.audioContext=null;if(this.stepLanguageChanged)window.removeEventListener('rr-language-changed',this.stepLanguageChanged);this.stepLanguageChanged=null;this.endStepDrag();if(this.stepMenu&&this.parent._databaseActionMenu===this.stepMenu)this.parent.closeDatabaseActionMenu();this.stepMenu=null;this.controls?.dispose();this.controls=null;cancelAnimationFrame(this.raf);this.raf=0;this.playing=false;this.grid?.geometry.dispose();this.grid?.material.dispose();this.grid=null;this.backdropTexture?.dispose();this.backdropTexture=null;this.preview?.dispose();this.preview=null;for(const audio of this.sounds||[])audio.pause();this.sounds=[];this.generation=(this.generation||0)+1;}
     show(container,sequence){
         this.dispose();this.stepPlayback=null;this.sequence=sequence;this.selected=0;this.frame=0;this.undo=[];this.redo=[];this.disclosures=new Map();this.cast={user:1,target:1};this.castKinds={user:'actors',target:'enemies'};this.mirrored=false;this.images={};this.targetCount=1;this.sampleWeapon=0;
         const prefs=this.loadPrefs();
@@ -775,6 +775,8 @@ class DatabaseActionSequenceEditor {
             if(this.battleLayout&&view.camera.isOrthographicCamera){const {W,H}=this.battleLayout,aspect=Math.max(.1,(view.width||960)/(view.height||540));this.controls.distance=Math.max(H/48,(W/48)/aspect);}
             this.iconSet=await assets.image('system','IconSet');if(this.generation!==generation){view.dispose();return;}
             for(const step of this.sequence.steps)if(['picture','plane'].includes(step.type)&&step.name)try{this.sequencePictures[step.name]=await assets.image('pictures',step.name);}catch(error){console.warn(error);}
+            // Closed, or another scene chosen, while the pictures loaded: the view is gone.
+            if(this.generation!==generation){view.dispose();return;}
             if(scene.kind==='battleback'&&(scene.floor||scene.wall)){
                 // Composited like the engine's battleback pair: floor first, wall over it.
                 const canvas=document.createElement('canvas');canvas.width=1000;canvas.height=740;const ctx=canvas.getContext('2d');

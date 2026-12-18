@@ -3605,11 +3605,25 @@ TilingSprite.prototype._onBitmapChange = function() {
         this._bitmap.addLoadListener(this._onBitmapLoad.bind(this));
     } else {
         this._rrLeaveBigTiles();
-        this.texture.frame = new Rectangle();
+        const old = this.texture;
+        if (PIXI.TextureSource) {
+            // v8: as Sprite._onBitmapChange. A texture's frame assigned in
+            // place changes nothing drawn: the old picture went on tiling.
+            if (!old || old.frame.width > 0 || old.frame.height > 0) {
+                const texture = PIXICreateTexture(TilingSprite._emptyBaseTexture, new Rectangle());
+                texture.__rrSpriteOwned = true;
+                this.texture = texture;
+                if (old && old.__rrSpriteOwned && !old.destroyed) old.destroy();
+            }
+        } else {
+            old.frame = new Rectangle();
+        }
     }
 };
 
 TilingSprite.prototype._onBitmapLoad = function() {
+    // The picture was taken away while it loaded.
+    if (!this._bitmap) return;
     if (this._rrUseBigTiles()) {
         this._rrEnterBigTiles();
         return;
@@ -5410,7 +5424,11 @@ Weather.prototype._addSprite = function() {
 };
 
 Weather.prototype._removeSprite = function() {
-    this.removeChild(this._sprites.pop());
+    // Destroyed, not only taken out: its texture listens to the weather's
+    // picture, and one kept for every drop that ever fell stayed with it.
+    const sprite = this._sprites.pop();
+    this.removeChild(sprite);
+    sprite.destroy();
 };
 
 Weather.prototype._updateSprite = function(sprite) {
@@ -5509,8 +5527,15 @@ ColorFilter.prototype.initialize = function() {
 // neutral colour pass can disappear without changing descendant compositing.
 // Arbitrary sprite filters retain their original isolation semantics.
 ColorFilter.skipNeutralScenePasses = true;
+// A pass that is needed (a fade, a tint, a flash) draws at the screen's own
+// pixels. PIXI's default is one pixel to a game pixel whatever the window: the
+// whole game was drawn at 1x and stretched back over an enlarged canvas
+// (fullscreen, a scaled desktop), the blur `Graphics.canvasPixelRatio` is
+// there to prevent.
+ColorFilter.sceneResolution = "inherit";
 ColorFilter.prototype.allowNeutralSceneSkip = function(owner) {
     if (!PIXI.GlProgram || !this.matrix || this._neutralSceneOwner) return;
+    this.resolution = ColorFilter.sceneResolution;
     this._neutralSceneOwner = owner;
     this._neutralRequestedEnabled = this.enabled;
     const glProgram = this.glProgram, gpuProgram = this.gpuProgram, apply = this.apply;
@@ -5584,7 +5609,9 @@ ColorFilter._drawsStraight = function(node) {
 };
 ColorFilter.isNeutralSceneMatrix = function(filter) {
     if (filter._rrLegacySaturationMatrix) return false;
-    if (filter.alpha !== 1 || filter.blendMode !== 'normal' || filter.resolution !== 1 ||
+    // A filter at a resolution of its own changes the picture, neutral colours or not.
+    if (filter.resolution !== 'inherit' && filter.resolution !== globalThis.Graphics?._app?.renderer?.resolution) return false;
+    if (filter.alpha !== 1 || filter.blendMode !== 'normal' ||
         filter.antialias !== 'off' || filter.padding !== 0 || filter.blendRequired) return false;
     const m = filter.matrix;
     if (!m || m.length !== 20) return false;
@@ -5595,7 +5622,7 @@ ColorFilter._scenePassCanSkip = function(owner, walk = true) {
     const scene = globalThis.SceneManager?._scene, ss = scene?._spriteset;
     const app = globalThis.Graphics?._app, renderer = app?.renderer;
     if (!ss || !renderer || (owner !== scene && owner !== ss) || app.stage !== scene || scene.parent ||
-        renderer.resolution !== 1 || !renderer.background?.clearBeforeRender ||
+        !renderer.background?.clearBeforeRender ||
         renderer.renderTarget?.renderTarget?.colorTexture?.source?.antialias) return false;
     const base = ss._baseSprite, black = ss._blackScreen, graphics = black?._graphics;
     if (scene.children[0] !== ss || ss.children[0] !== base || base?.children[0] !== black ||
@@ -5750,6 +5777,17 @@ ColorFilter.prototype.setBrightness = function(brightness) {
     } else {
         this.uniforms.brightness = Number(brightness);
     }
+};
+
+/**
+ * A target flash's colour change, after every other (reactor_target_flash.js).
+ *
+ * @param {array|null} matrix - A 5x4 color matrix, or null for none.
+ */
+ColorFilter.prototype.setHitFlash = function(matrix) {
+    if (!matrix && !this._hitFlashMatrix) return;
+    this._hitFlashMatrix = matrix;
+    if (PIXI.GlProgram && PIXI.ColorMatrixFilter) this._rebuildColorMatrix();
 };
 
 ColorFilter._copyInto = function(dest, src) {
@@ -5959,6 +5997,9 @@ ColorFilter.prototype._rebuildColorMatrix = function() {
         ];
         m = ColorFilter._matrixMultiply(blendM, m);
     }
+
+    // A target flash with a mode changes the colours as they are by now.
+    if (this._hitFlashMatrix) m = ColorFilter._matrixMultiply(this._hitFlashMatrix, m);
 
     // 5. Brightness -- uniformly scale RGB rows (offsets included).
     const brt = (this._brightness == null ? 255 : this._brightness) / 255;
