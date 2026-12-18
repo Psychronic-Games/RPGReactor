@@ -11,32 +11,32 @@ RPG Reactor is an open-source, cross-platform RPG game editor and runtime for RP
 
 Use RPG Reactor to create, edit, playtest, and package 2D RPGs with familiar RPG Maker-style maps, events, database records, plugins, and deployment workflows, without depending on the original RPG Maker runtime or editor.
 
-The latest stable source release is [0.99.8.5](https://github.com/Psychronic-Games/RPGReactor/releases/tag/v0.99.8.5). Read the [release notes](docs/posts/release-notes-0.99.8.4.md) for the changes. Pre-built downloads are published separately at <https://psychronic.itch.io/rpg-reactor>.
+The latest stable source release is [0.99.8.5](https://github.com/Psychronic-Games/RPGReactor/releases/tag/v0.99.8.5). Read the [release notes](docs/posts/release-notes-0.99.8.5.md) for the changes. Pre-built downloads are published separately at <https://psychronic.itch.io/rpg-reactor>.
 
 **RPG Reactor is coming to Steam.** Its store page is live: [RPG Reactor on Steam](https://store.steampowered.com/app/4817110/RPG_Reactor/). If you would like to follow it there, a wishlist is the simplest way to help it reach more game makers.
 
 <table>
 <tr>
-<td width="50%" align="center"><img src="docs/media/releases/0.99.8.4/01-battle-on-the-map.jpg" alt="Battles on the map"><br><sub>The Psychronic Mascot's troop fought on Open Road: Forest, right where the battle starts, the party and enemies placed on the Troops page.</sub></td>
-<td width="50%" align="center"><img src="docs/media/releases/0.99.8.4/02-stargate-gun.jpg" alt="The Stargate Gun"><br><sub>Open a portal on a wall, a floor or the ceiling and walk, fall or drive through to the other end, even on another map.</sub></td>
+<td width="50%" align="center"><img src="docs/media/releases/0.99.8.5/01-voiceover-studio.jpg" alt="Voiceover Studio with 522 real accented speakers and live waveform"><br><sub>Voiceover Studio: live microphone waveform, 522 named real speakers across 30 accents, real-time Voice Map morphing, and real-folder take organization.</sub></td>
+<td width="50%" align="center"><img src="docs/media/releases/0.99.8.5/03-icon-generator.jpg" alt="Forge Icon Generator"><br><sub>Forge › Icon Generator: draw 32×32 pixel-art icons offline on your computer and drag, flip, rotate, or place them straight into your project's IconSet.</sub></td>
 </tr>
 <tr>
-<td width="50%" align="center"><img src="docs/media/releases/0.99.8.4/05-music-generator.jpg" alt="Music Generator"><br><sub>Describe the music or pick a style, generate takes on your own computer, and save a seamless loop to your project.</sub></td>
-<td width="50%" align="center"><img src="docs/media/releases/0.99.8.4/04-change-3d-camera.jpg" alt="Change 3D Camera, with a live preview"><br><sub>Pick a shot of the target, drag to aim, and press Play to watch a sweep or an orbit. Characters stand where the cutscene puts them.</sub></td>
+<td width="50%" align="center"><img src="docs/media/releases/0.99.8.5/02-music-generator.jpg" alt="Music Generator with Mix &amp; Effects and Takes Organizer"><br><sub>Music Generator: 36 RPG styles, real-folder Takes Organizer, and live Mix &amp; Effects with Auto-Level, EQ, filters, reverb, and 10 presets.</sub></td>
+<td width="50%" align="center"><img src="docs/media/releases/0.99.8.5/06-doors-and-fog.jpg" alt="3D Map Fog and Custom Openings"><br><sub>3D Map Fog with Start/End tile distance controls and live editor preview, alongside shaped Custom Openings and one-step animated 3D doors.</sub></td>
 </tr>
 </table>
 
-## What's new in 0.99.8.4
+## What's new in 0.99.8.5
 
-- **Battles on the map:** a troop can fight right where the battle starts, with the party and enemies placed on the Troops page; vehicle crews fight from their seats.
-- **Music Generator and Voiceover Studio:** two new Forge tools that make music and speech on your own computer.
-- **Cutscene cameras:** Change 3D Camera has a live preview, ready-made shots, sweeps and orbits.
-- **The Stargate Gun and openings between maps:** walk, fall or drive through to the other end, even on another map.
-- **Battle polish:** a shattered-glass transition, battlers that carry their weapons, state auras that play out, and steadier Cinematic Cuts.
-- **Smoother on laptops and integrated graphics**, with shadows and reflections kept on Low quality.
-- **Contributed** by Xehanort88: state animations that play out, effects loaded as a battle opens, and the animation preview's square viewport.
+- **Voiceover Studio voice changer & 522 real accented speakers:** record with a live animated microphone waveform, transform your delivery (or Text to Speech) into 522 named real speakers across 30 accents, shape voices live on a loop, and organize takes in real folders.
+- **Forge › Icon Generator:** draw 32×32 pixel-art icons offline on your computer and drag, flip, rotate, or place them straight into your project's IconSet.
+- **Music Generator Takes Organizer & live Mix & Effects:** 36 expanded RPG styles, real-folder take management, and live Auto-Level, 3-band EQ, filters, seamless-looping reverb, and 10 presets.
+- **3D Prop Builder, Animation Generators & Steam Workshop:** customizable walkable **Elevators** with animated doors, rigged animations across existing 3D props, upgraded 2D/3D animations with faster startup, and Steam Workshop organized by Forge category.
+- **3D Worlds & Editor workflow:** **Doors in one step** and **Polygon Lasso** in 3D Models, **Tileset tiles as 3D materials**, shaped **Custom Openings**, **Crouching**, **3D Map Fog**, **Custom Extra Resource Pools**, **Folders & Sorting** (Database, Switches/Variables, Map Events), and **Map Reference Tracking & Bulk Replacement**.
+- **Smoother 3D on laptops and built-in graphics:** up to 60 fps with vsync on Intel Iris Xe, shorter first-launch pauses, and snappier Character and Prop Builder previews.
+- **Community contributions:** 3D Map Fog, Custom Extra Resource Pools, Database/Event Folders & Sorting, Map Reference Tracking & Bulk Replacement, Common Event Hooks, random-range event commands, and Custom Quick Events (pull requests 126–141).
 
-See the [0.99.8.4 notes](docs/posts/release-notes-0.99.8.4.md), the [plugin guide](docs/PLUGIN-DEVELOPMENT.md) and [open items](docs/OPEN-ITEMS.md).
+See the [0.99.8.5 notes](docs/posts/release-notes-0.99.8.5.md), the [plugin guide](docs/PLUGIN-DEVELOPMENT.md) and [open items](docs/OPEN-ITEMS.md).
 
 ## Repository Layout
 
@@ -55,8 +55,8 @@ RPGReactor/
 ## Documentation
 
 - [Editor README](editor/README.md): detailed feature list, source launch steps, project structure, shortcuts, and technical notes.
-- [Latest release notes](docs/posts/release-notes-0.99.8.4.md): features and screenshots for 0.99.8.4.
-- [Previous release notes](docs/posts/release-notes-0.99.8.3.md): features and fixes in 0.99.8.3.
+- [Latest release notes](docs/posts/release-notes-0.99.8.5.md): features and screenshots for 0.99.8.5.
+- [Previous release notes](docs/posts/release-notes-0.99.8.4.md): features and fixes in 0.99.8.4.
 - [Changelog](CHANGELOG.md): upcoming development and previous releases.
 - [Current status](docs/STATUS.md): the verified state of the tree, runtime defaults, test results, and open work.
 - [Online worlds](docs/DESIGN-ONLINE.md): using Online Server today, measured capacity and the plan.
