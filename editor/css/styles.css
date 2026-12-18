@@ -9763,3 +9763,21 @@ body.rr-workshop-open .html-menu-option:is([data-action="terrain-tool"], [data-a
 .rr-mg-style-remove:hover { color: var(--color-text); }
 .rr-mg-no-styles { padding: 8px 12px; }
 .rr-mg-vocals-box[hidden] { display: none; }
+
+/* Target flash modes in SE and Flash Timing (TargetFlashSection.js). */
+.rr-target-flash { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--color-border); display: flex; flex-direction: column; gap: 12px; }
+.rr-target-flash-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 12px; align-items: end; }
+.rr-target-flash-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 11px; color: var(--color-text-muted); }
+.rr-target-flash-field[data-rr-help] > span, .rr-target-flash-field > span[data-rr-help] { cursor: help; }
+.rr-target-flash-field > :not(span) { width: 100%; box-sizing: border-box; }
+.rr-target-flash-label { font-size: 11px; color: var(--color-text-muted); }
+.rr-target-flash-ring { display: flex; flex-direction: column; gap: 6px; }
+.rr-target-flash-swatches { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); height: 22px; border: 1px solid var(--color-border-input); border-radius: 3px; overflow: hidden; }
+.rr-target-flash-ramp { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.rr-target-flash-stops { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 12px; width: 100%; }
+.rr-target-flash-stop { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.rr-target-flash-stop input[type="color"] { flex: 0 0 30px; width: 30px; height: 26px; padding: 1px; box-sizing: border-box; }
+.rr-target-flash-stop > :nth-child(2) { flex: 1 1 0; min-width: 0; }
+.rr-target-flash-shown { display: flex; gap: 12px; }
+.rr-target-flash-figure { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.rr-target-flash-figure canvas { max-width: 100%; border: 1px solid var(--color-border-input); border-radius: 3px; background: var(--color-bg-input, #1a1a1a); }

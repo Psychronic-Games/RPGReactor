@@ -259,6 +259,7 @@ class DatabaseAnimationEditor {
                         duration: Number.isFinite(timing.flashDuration) ? timing.flashDuration : 0
                     };
                     if (timing.flashScope === 2 || timing.flashScope === 3) entry.scope = timing.flashScope;
+                    else if (timing.advancedFlash) entry.advancedFlash = timing.advancedFlash;
                     return entry;
                 });
 
@@ -292,7 +293,8 @@ class DatabaseAnimationEditor {
             flashScope: row.flashIndex >= 0 ? (row.flashScope === 2 || row.flashScope === 3 ? row.flashScope : 1) : 0,
             flashColor: row.flashIndex >= 0
                 ? DatabaseAnimationEditor.normalizeFlashColor(row.flashColor) : [0, 0, 0, 0],
-            flashDuration: Number.isFinite(row.flashDuration) ? row.flashDuration : 0
+            flashDuration: Number.isFinite(row.flashDuration) ? row.flashDuration : 0,
+            ...(row.advancedFlash ? { advancedFlash: row.advancedFlash } : {})
         }));
 
         delete animation.effectName;
@@ -509,6 +511,7 @@ class DatabaseAnimationEditor {
         this._previewFlash = {
             target: [0, 0, 0, 0],
             targetDuration: 0,
+            targetMode: null,
             screen: [0, 0, 0, 0],
             screenDuration: 0,
             hideDuration: 0
@@ -524,7 +527,14 @@ class DatabaseAnimationEditor {
         const sourceColor = timing?.flashColor || timing?.color;
         const color = DatabaseAnimationEditor.normalizeFlashColor(sourceColor)
             .map(value => Math.max(0, Math.min(255, value)));
-        if (scope === 1) {
+        if (scope === 1 && timing.advancedFlash) {
+            // A flash with a mode runs as the game runs it (reactor_target_flash.js), off the same code.
+            const next = ReactorTargetFlash.start(color, timing.flashDuration ?? timing.duration, timing.advancedFlash, rate);
+            this._previewFlash.targetMode = ReactorTargetFlash.retrigger(this._previewFlash.targetMode, next);
+            this._previewFlash.target = [0, 0, 0, 0];
+            this._previewFlash.targetDuration = this._previewFlash.targetMode.duration;
+        } else if (scope === 1) {
+            this._previewFlash.targetMode = null;
             this._previewFlash.target = color;
             this._previewFlash.targetDuration = duration;
         } else if (scope === 2) {
@@ -545,7 +555,12 @@ class DatabaseAnimationEditor {
             this._previewFlash[colorKey][3] *= (duration - 1) / duration;
             if (duration === 1) this._previewFlash[colorKey][3] = 0;
         };
-        decay('target', 'targetDuration');
+        const mode = this._previewFlash.targetMode;
+        if (mode) {
+            ReactorTargetFlash.step(mode);
+            this._previewFlash.targetDuration = mode.duration;
+            if (!(mode.duration > 0)) this._previewFlash.targetMode = null;
+        } else decay('target', 'targetDuration');
         decay('screen', 'screenDuration');
         if (this._previewFlash.hideDuration > 0) this._previewFlash.hideDuration--;
         return this._previewFlashActive();
@@ -558,9 +573,17 @@ class DatabaseAnimationEditor {
 
     _seedSpritePreviewFlash(animation, frameIndex) {
         this._resetPreviewFlash();
-        for (const timing of animation?.timings || []) {
-            if (timing?.frame === frameIndex) this._firePreviewFlashTiming(timing, 4);
+        const fire = frame => {
+            for (const timing of animation?.timings || []) {
+                if (timing?.frame === frame) this._firePreviewFlashTiming(timing, 4);
+            }
+        };
+        // A flash that began on an earlier frame is as far along as it would be in play.
+        for (let frame = 0; frame < frameIndex; frame++) {
+            fire(frame);
+            for (let tick = 0; tick < 4; tick++) this._stepPreviewFlash();
         }
+        fire(frameIndex);
     }
 
     _refreshStaticAnimationPreview(animation) {
@@ -1745,7 +1768,8 @@ class DatabaseAnimationEditor {
         const target = this._previewTargetRect(canvas);
         if (!target || this._previewFlash?.hideDuration > 0) return;
         const color = this._previewFlash?.target;
-        if (!color || color[3] <= 0 || typeof document === 'undefined') {
+        const mode = this._previewFlash?.targetMode, flash = mode ? ReactorTargetFlash.current(mode) : null;
+        if (!(flash ? flash.strength > 0 : color && color[3] > 0) || typeof document === 'undefined') {
             this._drawPreviewTarget(ctx, target);
             return;
         }
@@ -1756,10 +1780,22 @@ class DatabaseAnimationEditor {
             scratch.width = canvas.width;
             scratch.height = canvas.height;
         }
-        const scratchCtx = scratch.getContext('2d');
-        scratchCtx.imageSmoothingEnabled = false;
+        const scratchCtx = scratch.getContext('2d', { willReadFrequently: true });
+        // A mode's colours go on the battler as it is drawn at rest, so nothing but its colours changes.
+        scratchCtx.imageSmoothingEnabled = flash ? ctx.imageSmoothingEnabled : false;
         scratchCtx.clearRect(0, 0, scratch.width, scratch.height);
         this._drawPreviewTarget(scratchCtx, target);
+        if (flash) {
+            const left = Math.max(0, Math.floor(target.x)), top = Math.max(0, Math.floor(target.y));
+            const right = Math.min(scratch.width, Math.ceil(target.x + target.width)), bottom = Math.min(scratch.height, Math.ceil(target.y + target.height));
+            if (right > left && bottom > top) {
+                const pixels = scratchCtx.getImageData(left, top, right - left, bottom - top);
+                ReactorTargetFlash.applyToPixels(pixels.data, flash);
+                scratchCtx.putImageData(pixels, left, top);
+            }
+            ctx.drawImage(scratch, 0, 0);
+            return;
+        }
         scratchCtx.save();
         scratchCtx.globalCompositeOperation = 'source-atop';
         scratchCtx.fillStyle = `rgba(${color[0]}, ${color[1]}, ${color[2]}, ${color[3] / 255})`;
@@ -1837,7 +1873,8 @@ class DatabaseAnimationEditor {
         timingsData.forEach((timing, index) => {
             const flashTypeNames = [tt('None'), tt('Target'), tt('Screen'), tt('Hide Target')];
             const flashScope = timing.flashScope !== undefined ? timing.flashScope : (timing.flashColor ? 1 : 0);
-            const flashTypeName = flashTypeNames[flashScope] || tt('None');
+            const flashTypeName = (flashTypeNames[flashScope] || tt('None'))
+                + (flashScope === 1 && timing.advancedFlash ? ` · ${TargetFlashSection.modeName(timing.advancedFlash)}` : '');
             const seName = timing.se?.name || '';
             const flashColor = timing.flashColor || [0, 0, 0, 0];
             const [r, g, b, a] = flashColor;
@@ -2031,6 +2068,7 @@ class DatabaseAnimationEditor {
                 flashScope: timing.flashScope,
                 flashColor: timing.flashColor,
                 flashDuration: timing.flashDuration,
+                ...(timing.advancedFlash ? { advancedFlash: timing.advancedFlash } : {}),
                 timingIndex: index, soundIndex: -1, flashIndex: -1
             }));
         }
@@ -2059,6 +2097,7 @@ class DatabaseAnimationEditor {
                     flashColor: flash ? flash.color : undefined,
                     flashDuration: flash ? flash.duration : undefined,
                     flashScope: flash ? (flash.scope === 2 || flash.scope === 3 ? flash.scope : 1) : undefined,
+                    ...(flash?.advancedFlash ? { advancedFlash: flash.advancedFlash } : {}),
                     timingIndex: -1, soundIndex, flashIndex
                 });
             }
@@ -2094,6 +2133,7 @@ class DatabaseAnimationEditor {
                 // Target is the stock meaning; Screen and Hide Target ride
                 // along as a scope the runtime honours.
                 if (timing.flashScope === 2 || timing.flashScope === 3) entry.scope = timing.flashScope;
+                else if (timing.advancedFlash) entry.advancedFlash = timing.advancedFlash;
                 animation.flashTimings.push(entry);
             }
         } else {
@@ -2103,7 +2143,8 @@ class DatabaseAnimationEditor {
                 se: timing.se,
                 flashScope: timing.flashScope || 0,
                 flashColor: timing.flashColor || [0, 0, 0, 0],
-                flashDuration: timing.flashDuration || 0
+                flashDuration: timing.flashDuration || 0,
+                ...(timing.advancedFlash ? { advancedFlash: timing.advancedFlash } : {})
             });
         }
     }
@@ -2171,6 +2212,9 @@ class DatabaseAnimationEditor {
         document.getElementById('timing-blue-value').textContent = flashColor[2];
         document.getElementById('timing-intensity-value').textContent = flashColor[3];
 
+        this._targetFlashSection?.set(timingData.advancedFlash || null);
+        this._targetFlashSection?.setVisible(Number(flashScope) === 1);
+
         // Change button text to "Update Timing"
         saveBtn.textContent = tt('Update Timing');
 
@@ -2210,7 +2254,7 @@ class DatabaseAnimationEditor {
         // Create modal HTML
         const modalHTML = `
             <div id="timing-modal" class="rr-modal-overlay" style="display: none;">
-                <div class="rr-modal" style="width: 600px; max-width: 94vw;">
+                <div class="rr-modal" style="width: 640px; max-width: 94vw;">
                     <div class="rr-modal-header">
                         <div class="rr-modal-title">${tt('SE and Flash Timing')}</div>
                         <button id="timing-modal-close" class="rr-modal-close">&times;</button>
@@ -2307,6 +2351,9 @@ class DatabaseAnimationEditor {
                                 </div>
                             </div>
                         </div>
+
+                        <!-- How a flash on the target changes its colors (TargetFlashSection) -->
+                        <div id="timing-target-flash-host"></div>
                     </div>
 
                     </div>
@@ -2345,6 +2392,23 @@ class DatabaseAnimationEditor {
             document.getElementById('timing-blue-value').textContent = b;
             document.getElementById('timing-intensity-value').textContent = intensitySlider.value;
         };
+
+        const durationInput = document.getElementById('timing-duration');
+        const colorSliders = [redSlider, greenSlider, blueSlider, intensitySlider];
+        const flashSection = this._targetFlashSection = new TargetFlashSection(document.getElementById('timing-target-flash-host'), {
+            color: () => colorSliders.map(slider => Number(slider.value) || 0),
+            setColor: color => { colorSliders.forEach((slider, i) => { slider.value = color[i]; }); updateColorPreview(); },
+            duration: () => DatabaseAnimationEditor.readNumericInput('timing-duration', 8),
+            setDuration: frames => { durationInput.value = frames; },
+            target: () => this._previewTargetRect({ width: 0, height: 0 }),
+            frameScale: isSpriteAnimation ? 4 : 1
+        });
+        flashSection.setVisible(false);
+        container.querySelectorAll('input[name="flash-type"]').forEach(radio => {
+            radio.addEventListener('change', () => { if (radio.checked) flashSection.setVisible(radio.value === '1'); });
+        });
+        colorSliders.forEach(slider => slider.addEventListener('input', () => flashSection._refresh()));
+        durationInput.addEventListener('input', () => flashSection._refresh());
 
         redSlider?.addEventListener('input', updateColorPreview);
         greenSlider?.addEventListener('input', updateColorPreview);
@@ -2389,6 +2453,8 @@ class DatabaseAnimationEditor {
             // Reset flash type to None
             const noneRadio = document.querySelector('input[name="flash-type"][value="0"]');
             if (noneRadio) noneRadio.checked = true;
+            flashSection.set(null);
+            flashSection.setVisible(false);
 
             // Update color preview
             colorPreview.style.background = 'rgb(0, 0, 0)';
@@ -2427,6 +2493,8 @@ class DatabaseAnimationEditor {
             const blue = parseInt(blueSlider.value);
             const intensity = parseInt(intensitySlider.value);
             const duration = parseInt(document.getElementById('timing-duration').value) || 8;
+            // Nothing is stored for the stock flash, so an ordinary timing stays the one RPG Maker writes.
+            const advancedFlash = flashType === 1 ? flashSection.get() : null;
 
             // Check if we're in edit mode
             const isEditMode = saveBtn.dataset.editMode === 'true';
@@ -2475,6 +2543,7 @@ class DatabaseAnimationEditor {
                     };
                     // Screen (2) and Hide Target (3) are kept as the runtime reads them; without it every flash was a target's.
                     if (flashType === 2 || flashType === 3) flashData.scope = flashType;
+                    if (advancedFlash) flashData.advancedFlash = advancedFlash;
 
                     animation.flashTimings.push(flashData);
                 }
@@ -2493,7 +2562,8 @@ class DatabaseAnimationEditor {
                     } : { name: '', pan: 0, pitch: 100, volume: 90 },
                     flashScope: flashType,
                     flashColor: [red, green, blue, intensity],
-                    flashDuration: duration
+                    flashDuration: duration,
+                    ...(advancedFlash ? { advancedFlash } : {})
                 };
 
                 animation.timings.push(timingData);
@@ -4683,7 +4753,8 @@ class DatabaseAnimationEditor {
                         // Screen (2) and Hide Target (3) as the game plays them; anything else is the target.
                         flashScope: timing.scope === 2 || timing.scope === 3 ? timing.scope : 1,
                         flashColor: timing.color,
-                        flashDuration: timing.duration
+                        flashDuration: timing.duration,
+                        advancedFlash: timing.advancedFlash
                     }, 1);
                 }
             }

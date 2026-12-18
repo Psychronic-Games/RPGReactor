@@ -1191,6 +1191,8 @@
         // As tall as the body it stands for is drawn (placeAnchor), which is what Align Bottom and Head / Center / Feet measure by.
         Object.defineProperty(anchor, "height", { configurable: true, get: () => entry.tall, set() {} });
         anchor.setBlendColor = color => Stage.anchorFlash(entry, color);
+        anchor.setHitFlash = (flash, owner) => Stage.anchorHitFlash(entry, flash, owner);
+        anchor.clearHitFlash = owner => Stage.anchorHitFlash(entry, null, owner);
         anchor.hide = () => Stage.anchorHide(entry, true);
         anchor.show = () => Stage.anchorHide(entry, false);
         return entry;
@@ -1202,6 +1204,13 @@
         if (holder) { if (color[3] > 0 || holder.flash) holder.flash = { color: color.slice(), duration: 1, t: 0 }; return; }
         const sprite = entry.ss.findTargetSprite ? entry.ss.findTargetSprite(entry.character) : null;
         if (sprite && sprite.setBlendColor) sprite.setBlendColor(color);
+    };
+
+    /** The same for a flash with a mode (reactor_target_flash.js): a sprite takes it as it is, a model its colour. */
+    Stage.anchorHitFlash = function(entry, flash, owner) {
+        if (Stage.holderOf(entry.character)) { Stage.anchorFlash(entry, flash ? ReactorTargetFlash.blendColor(flash) : [0, 0, 0, 0]); return; }
+        const sprite = entry.ss.findTargetSprite ? entry.ss.findTargetSprite(entry.character) : null;
+        if (flash) ReactorTargetFlash.show(sprite, flash, owner); else ReactorTargetFlash.clear(sprite, owner);
     };
 
     /**

@@ -145,7 +145,7 @@ test('a sequence\'s animation step plays a room animation once for each target, 
     const text = source('reactor_battle_presentation.js');
     assert.match(text, /groups=record&&!record\.frames&&record\.displayType>0\?\[targetsList\]:targetsList\.map\(battler=>\[battler\]\)/);
     assert.match(text, /room\.playAnimationOn\(keys,step\.animationId,step\.animationTransform,looks\)/);
-    assert.match(text, /const main=sprite\?\._mainSprite\|\|sprite;return sprite&&\{setBlendColor:color=>main\.setBlendColor\?\.\(color\),hide:\(\)=>sprite\.hide\?\.\(\),show:\(\)=>sprite\.show\?\.\(\)\}/, 'the blend colour and visibility P.mirrorSpriteLook gives the figure');
+    assert.match(text, /const main=sprite\?\._mainSprite\|\|sprite;return sprite&&\{setBlendColor:color=>main\.setBlendColor\?\.\(color\),\.\.\.\(main\.setHitFlash\?\{setHitFlash:\(flash,owner\)=>main\.setHitFlash\(flash,owner\),clearHitFlash:owner=>main\.clearHitFlash\(owner\)\}:\{\}\),hide:\(\)=>sprite\.hide\?\.\(\),show:\(\)=>sprite\.show\?\.\(\)\}/, 'the blend colour and visibility P.mirrorSpriteLook gives the figure');
 });
 
 //---------------------------------------------------------------------------------------------------------------------
