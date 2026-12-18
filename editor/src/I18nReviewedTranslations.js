@@ -18113,3 +18113,28 @@ globalThis.RR_REVIEWED_TRANSLATIONS.sections.pl.Vehicles = 'Pojazdy';
  };
  for(const [locale,values]of Object.entries(rows)){if(values.length!==keys.length)throw Error('Common event hooks translation count: '+locale);keys.forEach((key,i)=>globalThis.RR_REVIEWED_TRANSLATIONS.text[locale][key]??=values[i]);}
 }
+
+// Database, Switch/Variable, and Map Event Folders & Sorting (2026-12-18).
+{
+ const keys=["All Folders","Uncategorized","Sort:","Folder","By ID","By Name","By Folder","Set Folder...","Remove from Folder","Folder name (leave blank to remove):","Filter events..."];
+ const rows={
+ "ja":["すべてのフォルダ","未分類","並び替え:","フォルダ","ID 順","名前順","フォルダ順","フォルダを設定...","フォルダから外す","フォルダ名 (空欄で解除):","イベントを絞り込み..."],
+ "zh-Hant":["所有資料夾","未分類","排序:","資料夾","依 ID","依名稱","依資料夾","設定資料夾...","從資料夾移除","資料夾名稱（留空則移除）:","篩選事件..."],
+ "zh-Hans":["所有文件夹","未分类","排序:","文件夹","按 ID","按名称","按文件夹","设置文件夹...","从文件夹移除","文件夹名称（留空则移除）:","筛选事件..."],
+ "ko":["모든 폴더","미분류","정렬:","폴더","ID순","이름순","폴더순","폴더 지정...","폴더에서 제거","폴더 이름 (비우면 제거):","이벤트 필터..."],
+ "es":["Todas las carpetas","Sin categoría","Ordenar:","Carpeta","Por ID","Por nombre","Por carpeta","Asignar carpeta...","Quitar de la carpeta","Nombre de la carpeta (vacío para quitar):","Filtrar eventos..."],
+ "pt":["Todas as pastas","Sem categoria","Ordenar:","Pasta","Por ID","Por nome","Por pasta","Definir pasta...","Remover da pasta","Nome da pasta (vazio para remover):","Filtrar eventos..."],
+ "fr":["Tous les dossiers","Non classé","Trier :","Dossier","Par ID","Par nom","Par dossier","Définir le dossier...","Retirer du dossier","Nom du dossier (laisser vide pour retirer) :","Filtrer les événements..."],
+ "it":["Tutte le cartelle","Senza categoria","Ordina:","Cartella","Per ID","Per nome","Per cartella","Imposta cartella...","Rimuovi dalla cartella","Nome cartella (lascia vuoto per rimuovere):","Filtra eventi..."],
+ "de":["Alle Ordner","Ohne Kategorie","Sortieren:","Ordner","Nach ID","Nach Name","Nach Ordner","Ordner festlegen...","Aus Ordner entfernen","Ordnername (leer lassen zum Entfernen):","Ereignisse filtern..."],
+ "ru":["Все папки","Без категории","Сортировка:","Папка","По ID","По имени","По папкам","Задать папку...","Убрать из папки","Имя папки (оставьте пустым, чтобы убрать):","Фильтр событий..."],
+ "pl":["Wszystkie foldery","Bez kategorii","Sortuj:","Folder","Wg ID","Wg nazwy","Wg folderu","Ustaw folder...","Usuń z folderu","Nazwa folderu (zostaw puste, aby usunąć):","Filtruj zdarzenia..."],
+ "el":["Όλοι οι φάκελοι","Χωρίς κατηγορία","Ταξινόμηση:","Φάκελος","Κατά ID","Κατά όνομα","Κατά φάκελο","Ορισμός φακέλου...","Αφαίρεση από φάκελο","Όνομα φακέλου (κενό για αφαίρεση):","Φιλτράρισμα συμβάντων..."],
+ "ar":["كل المجلدات","غير مصنّف","فرز:","مجلد","حسب المعرّف","حسب الاسم","حسب المجلد","تعيين مجلد...","إزالة من المجلد","اسم المجلد (اتركه فارغًا للإزالة):","تصفية الأحداث..."],
+ "tr":["Tüm Klasörler","Kategorisiz","Sırala:","Klasör","ID'ye Göre","Ada Göre","Klasöre Göre","Klasör Ata...","Klasörden Kaldır","Klasör adı (kaldırmak için boş bırakın):","Olayları filtrele..."],
+ "id":["Semua Folder","Tanpa Kategori","Urutkan:","Folder","Per ID","Per Nama","Per Folder","Atur Folder...","Hapus dari Folder","Nama folder (kosongkan untuk menghapus):","Filter event..."],
+ "vi":["Tất cả thư mục","Chưa phân loại","Sắp xếp:","Thư mục","Theo ID","Theo tên","Theo thư mục","Đặt thư mục...","Xóa khỏi thư mục","Tên thư mục (để trống để xóa):","Lọc sự kiện..."],
+ "th":["ทุกโฟลเดอร์","ไม่ระบุหมวดหมู่","เรียงตาม:","โฟลเดอร์","ตาม ID","ตามชื่อ","ตามโฟลเดอร์","กำหนดโฟลเดอร์...","นำออกจากโฟลเดอร์","ชื่อโฟลเดอร์ (เว้นว่างเพื่อลบ):","กรองอีเวนต์..."],
+ };
+ for(const [locale,values]of Object.entries(rows)){if(values.length!==keys.length)throw Error('Editor folders translation count: '+locale);keys.forEach((key,i)=>globalThis.RR_REVIEWED_TRANSLATIONS.text[locale][key]??=values[i]);}
+}
