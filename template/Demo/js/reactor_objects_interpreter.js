@@ -629,6 +629,22 @@ Game_Interpreter.prototype.command111 = function(params) {
     return true;
 };
 
+// Irreversible one-time execution guard used by the Once conditional branch.
+// Stored on $gameSystem._rrOnce so it persists in saves and is unaffected by
+// self-switch resets.
+Game_Interpreter.prototype.reactorOnce = function(scope, key) {
+    if (!$gameSystem) return true;
+    const cleanKey = String(key || "").trim();
+    if (!cleanKey) return true;
+    const id = scope === "event"
+        ? `${this._mapId || 0}:${this._eventId || 0}:${cleanKey}`
+        : `global:${cleanKey}`;
+    const store = $gameSystem._rrOnce || ($gameSystem._rrOnce = {});
+    if (store[id]) return false;
+    store[id] = true;
+    return true;
+};
+
 // Else
 Game_Interpreter.prototype.command411 = function() {
     if (this._branch[this._indent] !== false) {
