@@ -64,7 +64,7 @@ test('missing project flags use the registered defaults', () => {
             assert.equal(ReactorFeatures.on(f.id, system), f.default, f.id);
         }
     }
-    for (const id of ['classEquipSlots', 'quests', 'mapLighting2D', 'mapBattles', 'unsellableItems', 'enemyRanges', 'spriteTransforms', 'commonEventHooks', 'equipSlotLayouts']) {
+    for (const id of ['classEquipSlots', 'quests', 'mapLighting2D', 'mapBattles', 'unsellableItems', 'enemyRanges', 'spriteTransforms', 'commonEventHooks', 'customResourcePools', 'equipSlotLayouts']) {
         assert.equal(Features.on(id, {}), true, id);
     }
     // Higher Limits was an opt-in box (System 2 › Limits) before it was a feature: the same flag, still off unless ticked.
@@ -280,6 +280,17 @@ test('the five later additions turned off leave the game as MZ: selling, enemies
     // Common Event Hooks: off suppresses all hook lookups cleanly.
     const interpSource = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_objects_interpreter.js'), 'utf8');
     assert.match(interpSource, /ReactorFeatures\.on\("commonEventHooks"\)/);
+
+    // Custom Resource Pools: off hides custom pools and leaves skill costs as MZ.
+    sys.rrPools = [{ id: 'rage', name: 'Rage', abbr: 'RG', max: { kind: 'fixed', value: 100 }, start: 'empty' }];
+    sys.rrFeatures = {};
+    assert.equal(w.Game_BattlerBase.customPools().length, 1);
+    sys.rrFeatures = { customResourcePools: false };
+    assert.deepEqual(Array.from(w.Game_BattlerBase.customPools()), []);
+    assert.equal(actor.hasPool('rage'), false);
+    assert.equal(actor.canPaySkillCost({ mpCost: 0, tpCost: 0, rrCosts: [{ pool: 'rage', amount: 50 }] }), true);
+    delete sys.rrPools;
+    sys.rrFeatures = {};
 });
 
 test('multi-frame defaults apply to new and opened projects and both settings pages preserve explicit off', () => {

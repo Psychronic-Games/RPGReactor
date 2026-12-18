@@ -4761,8 +4761,21 @@ Sprite_Gauge.prototype.flashingColor2 = function() {
     return [0, 0, 255, 48];
 };
 
+Sprite_Gauge.prototype.customPoolDef = function() {
+    if (typeof this._statusType === "string" && this._statusType.startsWith("pool:")) {
+        return typeof Game_BattlerBase !== "undefined"
+            ? Game_BattlerBase.customPoolDef(this._statusType.slice(5))
+            : null;
+    }
+    return null;
+};
+
 Sprite_Gauge.prototype.isValid = function() {
     if (this._battler) {
+        const pool = this.customPoolDef();
+        if (pool) {
+            return this._battler.hasPool(pool.id);
+        }
         if (this._statusType === "tp" && !this._battler.isPreserveTp()) {
             return $gameParty.inBattle();
         } else {
@@ -4774,6 +4787,10 @@ Sprite_Gauge.prototype.isValid = function() {
 
 Sprite_Gauge.prototype.currentValue = function() {
     if (this._battler) {
+        const pool = this.customPoolDef();
+        if (pool) {
+            return this._battler.pool(pool.id);
+        }
         switch (this._statusType) {
             case "hp":
                 return this._battler.hp;
@@ -4790,6 +4807,10 @@ Sprite_Gauge.prototype.currentValue = function() {
 
 Sprite_Gauge.prototype.currentMaxValue = function() {
     if (this._battler) {
+        const pool = this.customPoolDef();
+        if (pool) {
+            return this._battler.poolMax(pool.id);
+        }
         switch (this._statusType) {
             case "hp":
                 return this._battler.mhp;
@@ -4805,6 +4826,10 @@ Sprite_Gauge.prototype.currentMaxValue = function() {
 };
 
 Sprite_Gauge.prototype.label = function() {
+    const pool = this.customPoolDef();
+    if (pool) {
+        return pool.abbr || pool.name || "";
+    }
     switch (this._statusType) {
         case "hp":
             return TextManager.hpA;
@@ -4822,6 +4847,10 @@ Sprite_Gauge.prototype.gaugeBackColor = function() {
 };
 
 Sprite_Gauge.prototype.gaugeColor1 = function() {
+    const pool = this.customPoolDef();
+    if (pool) {
+        return (Array.isArray(pool.color) && pool.color[0]) || ColorManager.normalColor();
+    }
     switch (this._statusType) {
         case "hp":
             return ColorManager.hpGaugeColor1();
@@ -4837,6 +4866,10 @@ Sprite_Gauge.prototype.gaugeColor1 = function() {
 };
 
 Sprite_Gauge.prototype.gaugeColor2 = function() {
+    const pool = this.customPoolDef();
+    if (pool) {
+        return (Array.isArray(pool.color) && pool.color[1]) || ColorManager.normalColor();
+    }
     switch (this._statusType) {
         case "hp":
             return ColorManager.hpGaugeColor2();
