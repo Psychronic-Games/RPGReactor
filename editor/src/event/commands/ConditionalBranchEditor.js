@@ -18,8 +18,11 @@ class ConditionalBranchEditor {
         // Variable condition
         this.variableId = 1;
         this.variableComparison = 0; // 0=equal, 1=greater/equal, 2=less/equal, 3=greater, 4=less, 5=not equal
-        this.variableValueType = 0; // 0=constant, 1=variable
+        this.variableValueType = 0; // 0=constant, 1=variable, 2=text
         this.variableValue = 0;
+        this.variableTextOperator = 'equal'; // equal, notEqual, contains, startsWith, endsWith
+        this.variableTextValue = '';
+        this.variableTextIgnoreCase = false;
 
         // Self switch condition
         this.selfSwitchCh = 'A'; // A to Z
@@ -133,7 +136,7 @@ class ConditionalBranchEditor {
         this.conditionType = params[0] ?? 0;
 
         if (this.conditionType === 12 &&
-            (this._parseAdvancedInput(params[1]) || this._parseItemCapacity(params[1]) || this._parseOnce(params[1]))) {
+            (this._parseAdvancedInput(params[1]) || this._parseItemCapacity(params[1]) || this._parseVariableText(params[1]) || this._parseOnce(params[1]))) {
             this.originalParameters = params.slice();
             this.originalState = this.conditionState();
             return;
@@ -209,6 +212,9 @@ class ConditionalBranchEditor {
         this.variableComparison = 0;
         this.variableValueType = 0;
         this.variableValue = 0;
+        this.variableTextOperator = 'equal';
+        this.variableTextValue = '';
+        this.variableTextIgnoreCase = false;
         this.selfSwitchCh = 'A';
         this.selfSwitchValue = 0;
         this.timerSeconds = 0;
@@ -250,7 +256,9 @@ class ConditionalBranchEditor {
     conditionState() {
         switch (this.conditionType) {
             case 0: return [0, this.switchId, this.switchValue];
-            case 1: return [1, this.variableId, this.variableValueType, this.variableValue, this.variableComparison];
+            case 1: return this.variableValueType === 2
+                ? [1, this.variableId, 2, this.variableTextOperator, this.variableTextValue, !!this.variableTextIgnoreCase]
+                : [1, this.variableId, this.variableValueType, this.variableValue, this.variableComparison];
             case 2: return [2, this.selfSwitchCh, this.selfSwitchValue];
             case 3: return [3, this.timerSeconds, this.timerComparison];
             case 4: return [4, this.actorId, this.actorCondition, this.actorValue];
@@ -633,16 +641,25 @@ class ConditionalBranchEditor {
             this._onOffSelect(this.switchValue, v => { this.switchValue = v; })
         ]));
 
-        page.appendChild(this._conditionRow(1, this._tt('Variable'), [
-            this._reference('variable', this.variableId, id => { this.variableId = id; }),
-            this._select([
+        const variableOpSelect = this.variableValueType === 2
+            ? this._select([
+                { value: 'equal', label: '=' },
+                { value: 'notEqual', label: '≠' },
+                { value: 'contains', label: this._tt('Contains') },
+                { value: 'startsWith', label: this._tt('Starts With') },
+                { value: 'endsWith', label: this._tt('Ends With') }
+            ], this.variableTextOperator, v => { this.variableTextOperator = v; }, true)
+            : this._select([
                 { value: 0, label: '=' },
                 { value: 1, label: '≥' },
                 { value: 2, label: '≤' },
                 { value: 3, label: '>' },
                 { value: 4, label: '<' },
                 { value: 5, label: '≠' }
-            ], this.variableComparison, v => { this.variableComparison = parseInt(v, 10); }, true)
+            ], this.variableComparison, v => { this.variableComparison = parseInt(v, 10); }, true);
+        page.appendChild(this._conditionRow(1, this._tt('Variable'), [
+            this._reference('variable', this.variableId, id => { this.variableId = id; }),
+            variableOpSelect
         ]));
         page.appendChild(this._choiceRow(1, this.variableValueType === 0, this._tt('Constant'),
             () => { this.variableValueType = 0; }, [
@@ -652,6 +669,22 @@ class ConditionalBranchEditor {
             () => { this.variableValueType = 1; if (!(this.variableValue >= 1)) this.variableValue = 1; }, [
                 this._reference('variable', Math.max(1, this.variableValue), id => { this.variableValue = id; })
             ]));
+        const textInput = document.createElement('input');
+        textInput.type = 'text';
+        textInput.className = 'rr-cb-input';
+        textInput.placeholder = this._tt('Enter text...');
+        textInput.value = this.variableTextValue;
+        textInput.addEventListener('input', e => { this.variableTextValue = e.target.value; });
+        const ignoreCaseWrap = document.createElement('label');
+        ignoreCaseWrap.className = 'rr-cb-inline-check';
+        const ignoreCaseBox = document.createElement('input');
+        ignoreCaseBox.type = 'checkbox';
+        ignoreCaseBox.checked = !!this.variableTextIgnoreCase;
+        ignoreCaseBox.addEventListener('change', e => { this.variableTextIgnoreCase = e.target.checked; });
+        ignoreCaseWrap.appendChild(ignoreCaseBox);
+        ignoreCaseWrap.appendChild(document.createTextNode(` ${this._tt('Ignore Case')}`));
+        page.appendChild(this._choiceRow(1, this.variableValueType === 2, this._tt('Text'),
+            () => { this.variableValueType = 2; }, [textInput, ignoreCaseWrap]));
 
         page.appendChild(this._conditionRow(2, this._tt('Self Switch'), [
             this._select('ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(ch => ({ value: ch, label: ch })),
@@ -1006,6 +1039,74 @@ class ConditionalBranchEditor {
         return true;
     }
 
+    static get VARIABLE_TEXT_OPERATORS() {
+        return ['equal', 'notEqual', 'contains', 'startsWith', 'endsWith'];
+    }
+
+    static isValidVariableTextData(data) {
+        return !!data && typeof data === 'object' && !Array.isArray(data) &&
+            Object.keys(data).length === 4 &&
+            Number.isInteger(data.variableId) && data.variableId > 0 &&
+            ConditionalBranchEditor.VARIABLE_TEXT_OPERATORS.includes(data.operator) &&
+            typeof data.value === 'string' &&
+            typeof data.ignoreCase === 'boolean';
+    }
+
+    static variableTextExpression(data) {
+        const read = `$gameVariables.value(${data.variableId})`;
+        const needle = JSON.stringify(data.ignoreCase ? data.value.toLowerCase() : data.value);
+        if (data.operator === 'equal') {
+            return data.ignoreCase
+                ? `(function(v){return typeof v==="string"&&v.toLowerCase()===${needle};})(${read})`
+                : `${read}===${needle}`;
+        }
+        if (data.operator === 'notEqual') {
+            return data.ignoreCase
+                ? `(function(v){return typeof v!=="string"||v.toLowerCase()!==${needle};})(${read})`
+                : `${read}!==${needle}`;
+        }
+        const method = data.operator === 'contains' ? 'includes'
+            : data.operator === 'startsWith' ? 'startsWith' : 'endsWith';
+        const lhs = data.ignoreCase ? 'v.toLowerCase()' : 'v';
+        return `(function(v){return typeof v==="string"&&${lhs}.${method}(${needle});})(${read})`;
+    }
+
+    static createVariableTextText(data, codec = ConditionalBranchEditor._codecClass()) {
+        if (!codec) throw new Error('ReactorEventCommandCodec is unavailable');
+        const canonical = {
+            variableId: data?.variableId,
+            operator: data?.operator,
+            value: data?.value,
+            ignoreCase: !!data?.ignoreCase
+        };
+        if (!ConditionalBranchEditor.isValidVariableTextData(canonical)) {
+            throw new TypeError('Variable text condition needs variableId, operator, value and ignoreCase');
+        }
+        return codec.createText('variableTextCondition', canonical,
+            ConditionalBranchEditor.variableTextExpression(canonical));
+    }
+
+    _parseVariableText(text) {
+        const codec = this._codec();
+        if (!codec || typeof text !== 'string') return false;
+        let parsed;
+        try {
+            parsed = codec.parseText(text, 'variableTextCondition');
+        } catch (e) {
+            return false;
+        }
+        const data = parsed && parsed.data;
+        if (!ConditionalBranchEditor.isValidVariableTextData(data)) return false;
+        if (parsed.body !== ConditionalBranchEditor.variableTextExpression(data)) return false;
+        this.conditionType = 1;
+        this.variableId = data.variableId;
+        this.variableValueType = 2;
+        this.variableTextOperator = data.operator;
+        this.variableTextValue = data.value;
+        this.variableTextIgnoreCase = data.ignoreCase;
+        return true;
+    }
+
     static isValidOnceData(data) {
         if (!data || typeof data !== 'object' || Array.isArray(data)) return false;
         if (Object.keys(data).length !== 2) return false;
@@ -1136,8 +1237,17 @@ class ConditionalBranchEditor {
                 parameters = [this.conditionType, this.switchId, this.switchValue];
                 break;
             case 1: // Variable
-                parameters = [this.conditionType, this.variableId, this.variableValueType,
-                             this.variableValue, this.variableComparison];
+                if (this.variableValueType === 2) {
+                    parameters = [12, ConditionalBranchEditor.createVariableTextText({
+                        variableId: this.variableId,
+                        operator: this.variableTextOperator,
+                        value: typeof this.variableTextValue === 'string' ? this.variableTextValue : '',
+                        ignoreCase: !!this.variableTextIgnoreCase
+                    }, this._codec())];
+                } else {
+                    parameters = [this.conditionType, this.variableId, this.variableValueType,
+                                 this.variableValue, this.variableComparison];
+                }
                 break;
             case 2: // Self Switch
                 parameters = [this.conditionType, this.selfSwitchCh, this.selfSwitchValue];

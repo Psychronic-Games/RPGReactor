@@ -807,7 +807,8 @@ Game_Variables.prototype.clear = function() {
 };
 
 Game_Variables.prototype.value = function(variableId) {
-    return this._data[variableId] || 0;
+    const value = this._data[variableId];
+    return value !== undefined && value !== null ? value : 0;
 };
 
 Game_Variables.prototype.setValue = function(variableId, value) {

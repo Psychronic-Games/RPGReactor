@@ -1715,6 +1715,7 @@ class EventCommandList {
                 } else if (condType === 12) { // Script
                     const generated = EventCommandList.generatedCommand(command, 'inputCondition');
                     let capacity = null;
+                    let varText = null;
                     let once = null;
                     // The row that ends a made loop (a number of times, while a variable, a range) reads as what the loop does.
                     const LoopClass = EventCommandList.loopEditorClass();
@@ -1747,6 +1748,17 @@ class EventCommandList {
                         const typeName = data.type === 'weapon' ? tt('Weapon')
                             : data.type === 'armor' ? tt('Armor') : tt('Item');
                         description = `${label}: ${this._fmtDatabaseEntry(getter, data.id, typeName)} × ${data.amount}`;
+                    } else if ((varText = EventCommandList.generatedCommand(command, 'variableTextCondition'))) {
+                        const data = varText.data;
+                        const opLabels = {
+                            equal: '==',
+                            notEqual: '!=',
+                            contains: tt('Contains'),
+                            startsWith: tt('Starts With'),
+                            endsWith: tt('Ends With')
+                        };
+                        const suffix = data.ignoreCase ? ` (${tt('Ignore Case')})` : '';
+                        description = `${tt('Variable')} ${this._fmtVar(data.variableId)} ${opLabels[data.operator] || data.operator} ${JSON.stringify(data.value)}${suffix}`;
                     } else if ((once = EventCommandList.generatedCommand(command, 'onceCondition'))) {
                         info.name = this._commandName('Once');
                         const scopeLabel = once.data.scope === 'global' ? tt('Global') : tt('This Event');
@@ -1841,6 +1853,7 @@ class EventCommandList {
                 } else if (operandType === 4) {
                     // Script: params[4]=script string
                     const generated = EventCommandList.generatedCommand(command, 'control-variables-expression');
+                    const textOperand = generated ? null : EventCommandList.generatedCommand(command, 'control-variables-text');
                     if (generated) {
                         const source = value => value.type === 'variable'
                             ? this._fmtVarBracket(value.id) : String(value.value);
@@ -1860,6 +1873,8 @@ class EventCommandList {
                         if (typeof data.scale === 'number' && data.scale !== 1) {
                             valueStr = `${unary ? valueStr : `(${valueStr})`} × ${data.scale}`;
                         }
+                    } else if (textOperand) {
+                        valueStr = JSON.stringify(textOperand.data.text);
                     } else {
                         const scriptText = String(params[4] || '');
                         const trimmed = scriptText.substring(0, 150);
@@ -4075,6 +4090,11 @@ class EventCommandList {
                 ? ControlVariablesEditor : require('./commands/ControlVariablesEditor.js');
             return parsed.body === Editor.compileAdvancedExpressionBody(parsed.data);
         }
+        if (kind === 'control-variables-text') {
+            const Editor = typeof ControlVariablesEditor !== 'undefined'
+                ? ControlVariablesEditor : require('./commands/ControlVariablesEditor.js');
+            return parsed.body === Editor.compileTextBody(parsed.data.text);
+        }
         if (kind === 'eventCall') {
             const Editor = typeof CommonEventEditor !== 'undefined'
                 ? CommonEventEditor : require('./commands/CommonEventEditor.js');
@@ -4090,6 +4110,11 @@ class EventCommandList {
             const Editor = typeof ConditionalBranchEditor !== 'undefined'
                 ? ConditionalBranchEditor : require('./commands/ConditionalBranchEditor.js');
             return parsed.body === Editor.itemCapacityExpression(parsed.data);
+        }
+        if (kind === 'variableTextCondition') {
+            const Editor = typeof ConditionalBranchEditor !== 'undefined'
+                ? ConditionalBranchEditor : require('./commands/ConditionalBranchEditor.js');
+            return parsed.body === Editor.variableTextExpression(parsed.data);
         }
         if (kind === 'onceCondition') {
             const Editor = typeof ConditionalBranchEditor !== 'undefined'
@@ -4138,6 +4163,17 @@ class EventCommandList {
         if (kind === 'itemCapacityCondition') {
             return hasKeys(['type', 'id', 'amount']) && ['item', 'weapon', 'armor'].includes(data.type) &&
                 positiveInteger(data.id) && positiveInteger(data.amount);
+        }
+
+        if (kind === 'variableTextCondition') {
+            return hasKeys(['variableId', 'operator', 'value', 'ignoreCase']) &&
+                positiveInteger(data.variableId) &&
+                ['equal', 'notEqual', 'contains', 'startsWith', 'endsWith'].includes(data.operator) &&
+                typeof data.value === 'string' && typeof data.ignoreCase === 'boolean';
+        }
+
+        if (kind === 'control-variables-text') {
+            return hasKeys(['text']) && typeof data.text === 'string';
         }
 
         if (kind === 'onceCondition') {
