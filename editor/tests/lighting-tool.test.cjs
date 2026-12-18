@@ -124,7 +124,7 @@ test('the tool is wired: Tools menu entry (no toolbar button: the Build bar open
     assert.ok(manager < main || main < 0, 'and the manager before main');
 
     assert.match(read('src/UIManager.js'), /case 'lighting-tool':/);
-    assert.match(read('src/main.js'), /new LightingManager\(this\.projectController\)/);
+    assert.match(read('src/main.js'), /new LightingManager\(this\.projectController, this\.optionsManager\.getShowLightingPreview\(\)\)/);
     assert.ok(fs.existsSync(path.join(editorRoot, 'images', 'icon-lighting.svg')));
 });
 
@@ -475,4 +475,69 @@ test('a click on a light that only selects it leaves no undo step, in 2D and in 
     assert.equal(manager._undo.length, before + 1);
     handlers.pointerup();
     assert.equal(manager._undo.length, before, 'the 3D click is no step either');
+});
+
+test('fog saves with ambient light, survives undo, and configures the runtime scene', () => {
+    const Reactor3D = require(path.join(editorRoot, '..', 'runtime', 'reactor_3d.js'));
+    const map = { reactor3d: { mode: '3d' } };
+    const before = MapLights.snapshot(map);
+    const linear = Reactor3D.normalizeMapFog({ mode: 'linear', color: '#445566', near: 3, far: 15 });
+    MapLights.setAmbient(map, { fog: linear });
+    const saved = JSON.parse(JSON.stringify(map));
+    assert.deepEqual(saved.reactor3d.lighting.fog, linear);
+    assert.equal(MapLights.restore(map, before), true);
+    assert.equal(map.reactor3d.lighting, undefined);
+
+    class Fog {
+        constructor(color, near, far) { Object.assign(this, { color, near, far }); }
+    }
+    class FogExp2 {
+        constructor(color, density) { Object.assign(this, { color, density }); }
+    }
+    const originalThree = global.THREE;
+    global.THREE = { Fog, FogExp2 };
+    try {
+        const scene = Object.create(Reactor3D.MapScene.prototype);
+        scene._scene = { fog: null };
+        scene.setMapFog(saved.reactor3d.lighting.fog);
+        assert.deepEqual(scene._scene.fog, new Fog('#445566', 3, 15));
+        const exponential = Reactor3D.normalizeMapFog({ mode: 'exponential', density: 0.08 });
+        scene.setMapFog(exponential);
+        assert.deepEqual(scene._scene.fog, new FogExp2('#8795a8', 0.08));
+        assert.ok(Reactor3D.normalizeMapFog({ near: 30, far: 2 }).far > 30);
+        scene.setMapFog(undefined);
+        assert.equal(scene._scene.fog, null);
+    } finally {
+        if (originalThree === undefined) delete global.THREE;
+        else global.THREE = originalThree;
+    }
+});
+
+test('the editor Lighting toggle suppresses the preview without editing the map or disabling fog', () => {
+    const lights = [];
+    const ambient = [];
+    const { manager, map } = lightingStage({ Reactor3D: {
+        extensionsLoaded: () => true,
+        mapLightingChoice: () => true,
+        setLights: value => lights.push(value.length),
+        setAmbient: value => ambient.push(value),
+        packLightUniforms: () => {}
+    } });
+    const fog = { mode: 'linear', near: 1, far: 20 };
+    MapLights.setAmbient(map, { ambient: 0.22, fog });
+    const before = MapLights.snapshot(map);
+    const receivedFog = [];
+    manager.mapEditor3D = () => ({
+        isEnabled: () => true,
+        mapScene: { setMapFog: value => receivedFog.push(value), syncLights() {} }
+    });
+    manager._update3DRing = () => {};
+    manager._requestViews = () => {};
+    manager.setPreviewLighting(false);
+    manager.feed3D(0);
+    assert.deepEqual(lights, [0]);
+    assert.deepEqual(ambient, [null]);
+    assert.deepEqual(receivedFog, [fog]);
+    assert.equal(manager.lit(map, 0, true, false), true);
+    assert.equal(MapLights.snapshot(map), before);
 });

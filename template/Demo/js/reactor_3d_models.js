@@ -3826,8 +3826,8 @@ Reactor3D.buildMeshTemplate = function(mesh, baseUrl, textureFile) {
         // Both sides: these formats cannot say a surface is one-sided as a GLB can, and a single sheet (a coat's
         // inside, a cape, a leaf) seen from behind would be missing, where the tool it was made in showed it.
         const material = new THREE.MeshBasicMaterial(map
-            ? { color: 0xffffff, map, side: THREE.DoubleSide, fog: false }
-            : { color: color || 0x888888, side: THREE.DoubleSide, fog: false });
+            ? { color: 0xffffff, map, side: THREE.DoubleSide }
+            : { color: color || 0x888888, side: THREE.DoubleSide });
         Reactor3D.litMaterial(material);
         material.__reactorModel = true;
         // Its normal map and its roughness and metal, read on the colour map's coordinates as a GLB's are: they need the colour map beside them.
@@ -4461,8 +4461,7 @@ Reactor3D.buildGlbTemplate = function(json, bin, baseUrl, bitmaps, options) {
             transparent: blend,
             opacity: color[3],
             depthWrite: !blend,
-            side: def.doubleSided ? THREE.DoubleSide : THREE.FrontSide,
-            fog: false
+            side: def.doubleSided ? THREE.DoubleSide : THREE.FrontSide
         });
         mat.name = def.name || "";
         if (studio) {
@@ -4603,7 +4602,7 @@ Reactor3D.buildGlbTemplate = function(json, bin, baseUrl, bitmaps, options) {
     for (const [source, bitmap] of Object.entries(bitmaps || {})) {
         if (!usedBitmaps.has(Number(source)) && bitmap?.close) bitmap.close();
     }
-    const defaultMat = new THREE.MeshBasicMaterial({ color: 0xcccccc, side: THREE.FrontSide, fog: false });
+    const defaultMat = new THREE.MeshBasicMaterial({ color: 0xcccccc, side: THREE.FrontSide });
     defaultMat.__reactorModel = true;
     Reactor3D.litMaterial(defaultMat);
     defaultMat.userData.baseColor = defaultMat.color.clone();
@@ -6522,7 +6521,6 @@ Reactor3D.Worn = {
             one.userData.rrLayeredParts = mesh.userData.rrLayeredParts.slice();
             const mat = one.material;
             mat.__reactorModel = true;
-            mat.fog = false;
             if (mat.color && !mat.userData.baseColor) mat.userData.baseColor = mat.color.clone();
             if (scene && scene._materials) Reactor3D.listModelMaterial(scene, mat);
             // In the first piece's place among the copy's children, so the model's own order is kept.
@@ -6594,7 +6592,6 @@ Reactor3D.Worn = {
             const mats = child.material ? (Array.isArray(child.material) ? child.material : [child.material]) : [];
             for (const mat of mats) {
                 mat.__reactorModel = true;
-                mat.fog = false;
                 if (mat.color && !mat.userData.baseColor) mat.userData.baseColor = mat.color.clone();
                 if (typeof Reactor3D.litMaterial === "function") Reactor3D.litMaterial(mat);
                 if (scene && scene._materials) Reactor3D.listModelMaterial(scene, mat);
@@ -6700,7 +6697,7 @@ Reactor3D.Worn = {
             const mesh=new THREE.SkinnedMesh(geometry,material);mesh.name=source.name;mesh.frustumCulled=false;
             mesh.bind(setup.skeleton,identity);worn.add(mesh);
             for(const mat of (Array.isArray(material)?material:[material])) {
-                mat.__reactorModel=true;mat.fog=false;
+                mat.__reactorModel=true;
                 if(typeof Reactor3D.litMaterial==="function")Reactor3D.litMaterial(mat);
                 if(scene&&scene._materials)Reactor3D.listModelMaterial(scene,mat);
             }
@@ -9346,7 +9343,7 @@ Reactor3D.MapHeld = {
         state.record.object.traverse(child => {
             const mats = child.material ? (Array.isArray(child.material) ? child.material : [child.material]) : [];
             for (const mat of mats) {
-                mat.__reactorModel = true; mat.fog = false;
+                mat.__reactorModel = true;
                 if (mat.color && !mat.userData.baseColor) mat.userData.baseColor = mat.color.clone();
                 if (Reactor3D.litMaterial) Reactor3D.litMaterial(mat);
                 if (scene._materials) Reactor3D.listModelMaterial(scene, mat);
@@ -15157,8 +15154,7 @@ Reactor3D.BlobShadows = {
                 depthTest: true,
                 polygonOffset: true,
                 polygonOffsetFactor: -2,
-                polygonOffsetUnits: -2,
-                fog: false
+                polygonOffsetUnits: -2
             });
         }
         const mesh = new THREE.InstancedMesh(this._geometry, this._material, this.MAX);
@@ -15305,7 +15301,6 @@ Reactor3D.MapScene.prototype.adoptModelMaterials = function(object) {
             : [];
         for (const mat of mats) {
             mat.__reactorModel = true;
-            mat.fog = false;
             if (!mat.userData.baseColor) mat.userData.baseColor = mat.color.clone();
             // Whatever loader or clone it came through, a model
             // standing on a lit map takes the lights.
@@ -15398,8 +15393,7 @@ Reactor3D.MapScene.prototype.syncCharacterBillboards = function(sprites) {
                 // Flat quads: one pass. three renders a double-sided transparent
                 // material twice a frame otherwise, toggling needsUpdate each time,
                 // which rebuilds its shader parameters every frame.
-                forceSinglePass: true,
-                fog: false
+                forceSinglePass: true
             });
             // The quad is leaned towards the camera, which tips its upper half
             // into whatever stands on the tiles behind it — a sprite in front
@@ -18160,7 +18154,7 @@ Reactor3D.LayeredParts = {
         // Drawn from both sides when any part is (the rest discard their back faces); cut out per part, in the shader.
         const sides = new Set(parts.map(p => p.material.side)), side = sides.size === 1 ? parts[0].material.side : THREE.DoubleSide;
         // `map` only asks three for the picture coordinates (vMapUv): every picture comes from an array.
-        const material = new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true, side, fog: false, map: this.blank("map") });
+        const material = new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true, side, map: this.blank("map") });
         material.name = "Layered parts";
         material.__reactorModel = true;
         material.userData.baseColor = material.color.clone();

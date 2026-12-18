@@ -179,3 +179,23 @@ test('a program that does not link leaves the cores to their own draws', () => {
         assert.ok(r.bodies.cores.every(c => c.visible));
     } finally { console.warn = warn; C.enabled = true; }
 });
+
+test('map fog attenuates additive light cores, haze and beams at their view-space depth', () => {
+    const r = room(LIGHTS);
+    const core = r.bodies.cores[0].material;
+    const shader = { fragmentShader: THREE.ShaderLib.sprite.fragmentShader };
+    core.onBeforeCompile(shader);
+    assert.equal(core.fog, true);
+    assert.equal(shader.fragmentShader, r.record.material.fragmentShader.replace('flat varying vec4 vRrCoreTint;\n', '')
+        .replace('vec4 diffuseColor = vRrCoreTint;', 'vec4 diffuseColor = vec4( diffuse, opacity );'));
+    assert.ok(r.record.material.uniforms.fogDensity);
+    const materials = [Reactor3D.lightBodyMaterial(), Reactor3D.beamBodyMaterial(), Reactor3D.HalfHaze.Instanced.material()];
+    for (const material of materials) {
+        assert.equal(material.fog, true);
+        assert.ok(material.uniforms.fogNear && material.uniforms.fogFar && material.uniforms.fogDensity);
+        assert.match(material.vertexShader, /vec4 mvPosition = .*;[\s\S]*#include <fog_vertex>/);
+        assert.match(material.fragmentShader, /gl_FragColor\.a \*= exp\(-fogDensity/);
+        assert.match(material.fragmentShader, /gl_FragColor\.a \*= 1\.0 - smoothstep/);
+        assert.doesNotMatch(material.fragmentShader, /mix\(.*fogColor/);
+    }
+});

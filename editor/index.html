@@ -370,6 +370,10 @@
                                     <input id="map-3d-view" type="checkbox" aria-label="Show the map in 3D" data-i18n-aria="toolbar.title.map3DView">
                                     <span>3D</span>
                                 </label>
+                                <label class="map-info-item map-lighting-preview" title="Show lighting in the editor only" data-i18n-title="toolbar.title.lightingPreview">
+                                    <input id="map-lighting-preview" type="checkbox" checked aria-label="Show lighting in the editor only" data-i18n-aria="toolbar.title.lightingPreview">
+                                    <span data-i18n="workspace.lightingPreview">Lighting</span>
+                                </label>
                                 <label class="map-info-item map-video-previews" title="Show media surface previews" data-i18n-title="toolbar.title.videoPreviews">
                                     <input id="map-video-previews" type="checkbox" checked aria-label="Show media surface previews" data-i18n-aria="toolbar.title.videoPreviews">
                                     <span data-i18n="workspace.video">Video</span>
@@ -1372,6 +1376,7 @@
     <script src="src/EventModelPanel.js"></script>
     <script src="src/utils/BattleCheck.js"></script>
     <script src="src/event/BattleSetup.js"></script>
+    <script src="src/event/CustomQuickEvents.js"></script>
     <script src="src/event/VehicleSetup.js"></script>
     <script src="src/utils/VehicleCheck.js"></script>
     <script src="src/utils/ColourPopover.js"></script>
