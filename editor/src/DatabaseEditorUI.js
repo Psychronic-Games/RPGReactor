@@ -1800,6 +1800,11 @@ class DatabaseEditorUI {
                 action: () => this.showReferencesModal(this.databaseManager.data[type]?.[entry.id] || entry, type),
                 enabled: true
             });
+            items.push({
+                label: window.I18n ? window.I18n.tText('Replace References...') : 'Replace References...',
+                action: () => this.promptReplaceReferences(this.databaseManager.data[type]?.[entry.id] || entry, type),
+                enabled: true
+            });
         }
 
         items.forEach(item => {
@@ -1846,6 +1851,11 @@ class DatabaseEditorUI {
             ? window.I18n.tEventCommandName(reference.where)
             : tt(reference.where);
         const references = this.referenceFinder.findReferences(type, entry?.id);
+        const mapOptions = this._referenceMapOptions();
+        const mapReferences = this.referenceFinder.findMapReferences
+            ? this.referenceFinder.findMapReferences(type, entry?.id, mapOptions)
+            : [];
+        const totalRefs = references.length + mapReferences.length;
         // Group order follows the database navigation, so the modal reads in
         // the same order as the sidebar the rows jump into.
         const order = [...DatabaseReferenceFinder.targetTypes, 'system'];
@@ -1860,7 +1870,7 @@ class DatabaseEditorUI {
         const header = document.createElement('div');
         header.className = 'rr-modal-header';
         header.innerHTML = `
-            <div class="rr-modal-title">${rrEscapeHtml(tt('Referenced by'))}${references.length ? ` (${references.length})` : ''}</div>
+            <div class="rr-modal-title">${rrEscapeHtml(tt('Referenced by'))}${totalRefs ? ` (${totalRefs})` : ''}</div>
             <button class="rr-modal-close" type="button">&times;</button>
         `;
 
@@ -1887,7 +1897,7 @@ class DatabaseEditorUI {
             close();
         };
 
-        if (references.length === 0) {
+        if (totalRefs === 0) {
             const empty = document.createElement('div');
             empty.style.cssText = 'padding: 28px 4px; text-align: center; color: var(--color-text-muted); font-size: 13px;';
             empty.textContent = tt('Nothing in the database references this entry.');
@@ -1906,10 +1916,30 @@ class DatabaseEditorUI {
                 }
                 body.appendChild(this._referenceRow(reference, translateWhere, close));
             });
+            if (mapReferences.length > 0) {
+                const heading = document.createElement('div');
+                heading.style.cssText = 'margin: 14px 0 4px; font-size: 11px; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase; color: var(--color-accent-bright);';
+                heading.textContent = tt('Maps');
+                body.appendChild(heading);
+                mapReferences.forEach(reference => {
+                    body.appendChild(this._mapReferenceRow(reference, translateWhere, close));
+                });
+            }
         }
 
         const footer = document.createElement('div');
         footer.className = 'rr-modal-footer';
+        if (totalRefs > 0 && this.referenceFinder.remapReferences) {
+            const replaceBtn = document.createElement('button');
+            replaceBtn.type = 'button';
+            replaceBtn.className = 'rr-btn-secondary rr-references-replace-btn';
+            replaceBtn.textContent = tt('Replace References...');
+            replaceBtn.addEventListener('click', () => {
+                close();
+                this.promptReplaceReferences(entry, type);
+            });
+            footer.appendChild(replaceBtn);
+        }
         const closeBtn = document.createElement('button');
         closeBtn.type = 'button';
         closeBtn.className = 'rr-btn-secondary';
@@ -1991,6 +2021,113 @@ class DatabaseEditorUI {
             open();
         });
         return row;
+    }
+
+    _referenceMapOptions() {
+        const reactor = typeof window !== 'undefined' ? window.reactor : null;
+        const pc = reactor?.projectController;
+        const project = pc?.getCurrentProject ? pc.getCurrentProject() : null;
+        const eventManager = reactor?.eventManager || pc?.eventManager;
+        return {
+            projectPath: project?.path || this.databaseManager?.projectPath || null,
+            currentMap: eventManager?.currentMap || null
+        };
+    }
+
+    _mapReferenceRow(reference, translateWhere, close) {
+        const tt = text => window.I18n ? window.I18n.tText(text) : text;
+        const row = document.createElement('div');
+        row.className = 'database-list-item rr-reference-row rr-map-reference-row';
+        row.style.cssText = 'border-bottom: 1px solid var(--color-bg-menubar); border-radius: 3px;';
+        row.dataset.mapId = String(reference.mapId);
+        if (reference.eventId) row.dataset.eventId = String(reference.eventId);
+
+        const pad = (n, w = 3) => String(n).padStart(w, '0');
+        const mapLabel = reference.mapName || `${tt('Map')} ${pad(reference.mapId)}`;
+        const nameSpan = document.createElement('span');
+        nameSpan.className = 'database-list-name';
+        nameSpan.textContent = reference.eventId
+            ? `${mapLabel} › ${pad(reference.eventId)} ${reference.eventName || tt('Unnamed Event')}`
+            : mapLabel;
+        row.appendChild(nameSpan);
+
+        const whereSpan = document.createElement('span');
+        whereSpan.className = 'rr-reference-where';
+        whereSpan.style.cssText = 'margin: 0 10px; color: var(--color-text-muted); font-size: 11px; white-space: nowrap;';
+        const parts = [translateWhere(reference)];
+        if (reference.page) parts.push(`${tt('Page')} ${reference.page}`);
+        if (reference.count > 1) parts.push(`×${reference.count}`);
+        whereSpan.textContent = parts.join(' · ');
+        row.appendChild(whereSpan);
+
+        const open = () => {
+            close();
+            const go = typeof window !== 'undefined' ? window.RRGlobalSearch?.navigate : null;
+            if (go && window.rrGlobalSearch) {
+                const target = reference.eventId
+                    ? { kind: 'mapEvent', mapId: reference.mapId, eventId: reference.eventId, page: reference.page ? reference.page - 1 : 0 }
+                    : { kind: 'map', mapId: reference.mapId };
+                go(window.rrGlobalSearch, target);
+            }
+        };
+        row.tabIndex = 0;
+        row.setAttribute('role', 'button');
+        row.addEventListener('click', open);
+        row.addEventListener('keydown', event => {
+            if (event.key !== 'Enter' && event.key !== ' ') return;
+            event.preventDefault();
+            open();
+        });
+        return row;
+    }
+
+    /** Prompt for a replacement ID and remap all structured Database + Map references to `entry`. */
+    async promptReplaceReferences(entry, type) {
+        if (!entry || !this.referenceFinder?.remapReferences) return;
+        const tt = text => window.I18n ? window.I18n.tText(text) : text;
+        const format = (text, vars) => window.I18n?.formatText
+            ? window.I18n.formatText(text, vars)
+            : text.replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? ''));
+        const maxId = this.databaseManager.getMaxEntries?.(type) || (this.databaseManager.data?.[type]?.length || 1) - 1;
+        const raw = await RRDialog.prompt(
+            tt('Enter the new ID to update all references to this entry across the database and maps:'),
+            { title: tt('Replace References...'), defaultValue: String(entry.id) }
+        );
+        if (raw === null) return;
+        const targetId = parseInt(String(raw).trim(), 10);
+        if (!Number.isInteger(targetId) || targetId <= 0 || targetId > maxId || targetId === entry.id) {
+            return;
+        }
+        const mapOpts = { ...this._referenceMapOptions(), includeMaps: true };
+        const preview = this.referenceFinder.remapReferences(type, entry.id, targetId, { ...mapOpts, dryRun: true });
+        const total = preview.databaseChanges + preview.mapChanges;
+        if (total === 0) {
+            await RRDialog.alert(tt('No references found to update.'), { title: tt('Replace References...') });
+            return;
+        }
+        const ok = await RRDialog.confirm(
+            format(tt('Update {dbCount} database reference(s) and {mapCount} map reference(s) from #{fromId} to #{toId}?'), {
+                dbCount: preview.databaseChanges,
+                mapCount: preview.mapChanges,
+                fromId: entry.id,
+                toId: targetId
+            }),
+            { title: tt('Replace References...') }
+        );
+        if (!ok) return;
+        const result = this.referenceFinder.remapReferences(type, entry.id, targetId, mapOpts);
+        this._markDatabaseMutation?.();
+        const pc = typeof window !== 'undefined' ? window.reactor?.projectController : null;
+        if (result.mapsTouched.includes(Number(mapOpts.currentMap?.id)) && pc?.markMapModified) {
+            pc.markMapModified();
+        }
+        await RRDialog.alert(
+            format(tt('Updated {dbCount} database reference(s) and {mapCount} map reference(s).'), {
+                dbCount: result.databaseChanges,
+                mapCount: result.mapChanges
+            }),
+            { title: tt('Replace References...') }
+        );
     }
 
     /**
