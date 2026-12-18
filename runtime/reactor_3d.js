@@ -13718,6 +13718,88 @@ Reactor3D.renderBlocker = function(mapData) {
         });
     }
 
+    // Keep event and collision coordinates on the grid, and keep the camera's
+    // fractional position through idle frames and physics jumps.
+    const firstPersonPositions = new WeakMap();
+    const boundary = 0.5;
+
+    function currentPosition(character) {
+        const state = firstPersonPositions.get(character);
+        if (state && state.map === $dataMap && state.tileX === character.x &&
+            state.tileY === character.y && state.x === character._realX &&
+            state.y === character._realY) return state;
+        firstPersonPositions.delete(character);
+        return null;
+    }
+
+    function releasePosition(character) {
+        if (!currentPosition(character)) return;
+        firstPersonPositions.delete(character);
+        character._realX = character.x;
+        character._realY = character.y;
+    }
+
+    function usesTileMovement(character) {
+        return !$dataMap || !Reactor3D.isMap3D($dataMap) || !look.seeded ||
+            character.isInVehicle() || character.isMoveRouteForcing() ||
+            character.isTransferring() || character.isJumping() ||
+            character._reactorOnLadder || character._reactorMantle || character._reactorSwim ||
+            Reactor3D.ladderAt?.($dataMap, character.x, character.y) ||
+            $gameParty.inBattle() || globalThis.$gameFight?.isHere?.() || $gameMap.isLoopHorizontal() || $gameMap.isLoopVertical();
+    }
+
+    function moveFirstPerson() {
+        const state = currentPosition(this);
+        if (state) state.walking = false;
+        if (!this.canMove() || this.isMoving()) return true;
+
+        const forward = Number(held.has("forward")) - Number(held.has("back"));
+        const strafe = Number(held.has("right")) - Number(held.has("left"));
+        if (!forward && !strafe) {
+            if ($gameTemp.isDestinationValid()) releasePosition(this);
+            return false;
+        }
+
+        $gameTemp.clearDestination();
+        const yaw = look.yaw * DEG;
+        const distance = Math.min(this.distancePerFrame(), 0.49) / Math.hypot(forward, strafe);
+        const oldX = this._realX;
+        const oldY = this._realY;
+        let x = oldX + distance * (forward * Math.sin(yaw) + strafe * Math.cos(yaw));
+        let y = oldY + distance * (strafe * Math.sin(yaw) - forward * Math.cos(yaw));
+        const tileX = this.x;
+        const tileY = this.y;
+        const horz = x > oldX && x >= tileX + boundary ? 6 : x < oldX && x <= tileX - boundary ? 4 : 0;
+        const vert = y > oldY && y >= tileY + boundary ? 2 : y < oldY && y <= tileY - boundary ? 8 : 0;
+
+        if (horz && vert && this.canPassDiagonally(tileX, tileY, horz, vert)) {
+            this.moveDiagonally(horz, vert);
+        } else {
+            if (horz) this.moveStraight(horz);
+            if (vert && this.x === tileX && !this.isTransferring() &&
+                !this._openingPending && !$gameMap.isAnyEventStarting()) this.moveStraight(vert);
+        }
+        if (this.isTransferring() || this._openingPending || this._reactorMantle) {
+            releasePosition(this);
+            return true;
+        }
+
+        // A refused axis stops just inside its cell and leaves the other axis free.
+        const limit = boundary - 0.0001;
+        if (horz && this.x === tileX) x = tileX + (horz === 6 ? limit : -limit);
+        if (vert && this.y === tileY) y = tileY + (vert === 2 ? limit : -limit);
+        this._realX = x;
+        this._realY = y;
+        const crossed = this.x !== tileX || this.y !== tileY;
+        firstPersonPositions.set(this, {
+            map: $dataMap, tileX: this.x, tileY: this.y, x, y, crossed,
+            walking: x !== oldX || y !== oldY, animating: false
+        });
+        const facing = [8, 6, 2, 4][Math.round(((look.yaw % 360 + 360) % 360) / 90) % 4];
+        if (this.direction() !== facing) this.setDirection(facing);
+        return true;
+    }
+
     function installHooks() {
         if (typeof Game_Map !== "undefined" && Game_Map.prototype.setup
             && !Game_Map.prototype.setup.__reactorCamera3d) {
@@ -13778,6 +13860,29 @@ Reactor3D.renderBlocker = function(mapData) {
         }
         if (typeof Game_Player !== "undefined" && Game_Player.prototype.moveByInput
             && !Game_Player.prototype.moveByInput.__reactorCamera3d) {
+            const player = Game_Player.prototype;
+            const baseIsMoving = player.isMoving;
+            player.isMoving = function() {
+                const state = currentPosition(this);
+                return state ? Boolean(state.animating && state.walking) : baseIsMoving.call(this);
+            };
+            const baseUpdateAnimation = player.updateAnimation;
+            player.updateAnimation = function() {
+                const state = currentPosition(this);
+                if (state) state.animating = true;
+                try {
+                    return baseUpdateAnimation.apply(this, arguments);
+                } finally {
+                    if (state) state.animating = false;
+                }
+            };
+            const baseUpdateNonmoving = player.updateNonmoving;
+            player.updateNonmoving = function(wasMoving, sceneActive) {
+                const state = currentPosition(this);
+                const crossed = state?.crossed;
+                if (state) state.crossed = false;
+                return baseUpdateNonmoving.call(this, wasMoving || Boolean(crossed), sceneActive);
+            };
             const baseMoveByInput = Game_Player.prototype.moveByInput;
             // Behind or inside the player, the arrows are the player's:
             // up walks forward, down backs up, left and right turn in
@@ -13786,6 +13891,11 @@ Reactor3D.renderBlocker = function(mapData) {
             Game_Player.prototype.moveByInput = function() {
                 const state = currentState();
                 const live = typeof SceneManager !== "undefined" && SceneManager._scene?._spriteset?._reactor3d;
+                if (live && state.mode === "firstPerson" && !usesTileMovement(this)) {
+                    if (moveFirstPerson.call(this)) return;
+                } else {
+                    releasePosition(this);
+                }
                 const isometric = state.mode === "isometric" && !!live;
                 if (!isRelativeMode(state.mode) && !isometric) return baseMoveByInput.apply(this, arguments);
                 let move, forward = 0;
