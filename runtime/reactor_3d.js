@@ -9195,6 +9195,21 @@ Reactor3D.GROUND_SLOPE_MAP_GLSL = [
  * way a 2D parallax scrolls. Radius well inside the camera's far plane.
  */
 Reactor3D.SKY_RADIUS = 160;
+
+// Additive passes contribute less light through fog; adding the fog colour
+// here would brighten the same fog again for every lamp or layer.
+Reactor3D.additiveFogFragment = [
+    "#ifdef USE_FOG",
+    "#ifdef FOG_EXP2",
+    "gl_FragColor.a *= exp(-fogDensity * fogDensity * vFogDepth * vFogDepth);",
+    "#else",
+    "gl_FragColor.a *= 1.0 - smoothstep(fogNear, fogFar, vFogDepth);",
+    "#endif",
+    "#endif"
+].join("\n");
+Reactor3D.applyAdditiveFog = function(shader) {
+    shader.fragmentShader = shader.fragmentShader.replace("#include <fog_fragment>", Reactor3D.additiveFogFragment);
+};
 Reactor3D.SKY_REPEATS = 4;
 
 Reactor3D.MapScene.prototype.addSky = function(sky, load, tileSize) {
@@ -9239,7 +9254,7 @@ Reactor3D.MapScene.prototype.addSkyImage = function(sky, bitmap, tileSize) {
     // It is drawn first and tests depth: into a cleared target every pixel passes, as before, and where the
     // ground and the pieces were laid into depth first (DepthFirst) the sky behind them is not shaded at all.
     const material = new THREE.MeshBasicMaterial({
-        map: texture, side: THREE.BackSide, depthWrite: false, depthTest: true, fog: false
+        map: texture, side: THREE.BackSide, depthWrite: false, depthTest: true
     });
     // Seen from under the water, the sky hazes like everything else above the surface.
     if (Reactor3D.waterVolumeMaterial) Reactor3D.waterVolumeMaterial(material);
@@ -9250,6 +9265,20 @@ Reactor3D.MapScene.prototype.addSkyImage = function(sky, bitmap, tileSize) {
     material.onBeforeCompile = function(shader, renderer) {
         if (typeof skyCompile === "function") skyCompile.call(this, shader, renderer);
         shader.vertexShader = shader.vertexShader.replace("#include <project_vertex>", "#include <project_vertex>\n\tgl_Position.z = gl_Position.w * 0.99999;");
+        // Distant air blends into the horizon while the sky overhead remains visible.
+        shader.vertexShader = "varying vec3 rrSkyRay;\n" + shader.vertexShader.replace(
+            "#include <project_vertex>", "rrSkyRay = position;\n#include <project_vertex>");
+        shader.fragmentShader = "varying vec3 rrSkyRay;\n" + shader.fragmentShader.replace("#include <fog_fragment>", [
+            "#ifdef USE_FOG",
+            "#ifdef FOG_EXP2",
+            "float rrSkyFog = 1.0 - exp(-fogDensity * fogDensity * " + (radius * radius).toFixed(1) + ");",
+            "#else",
+            "float rrSkyFog = smoothstep(fogNear, fogFar, " + radius.toFixed(1) + ");",
+            "#endif",
+            "float rrHorizon = 1.0 - smoothstep(0.0, 0.38, normalize(rrSkyRay).y);",
+            "gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, rrSkyFog * rrHorizon);",
+            "#endif"
+        ].join("\n"));
         // The sky of the map over this one (Reactor3D.Levels) is seen only through the openings up to it: where
         // the line from the eye meets that map's ground inside one. Off (0) for a map's own sky.
         const levels = Reactor3D.Levels;
@@ -10647,6 +10676,7 @@ Reactor3D.MapScene.prototype.lightPool = function(kind) {
         // intensity was tuned against that. One pass halves every light.
         forceSinglePass: false
     });
+    material.onBeforeCompile = Reactor3D.applyAdditiveFog;
 
     const mesh = new THREE.Mesh(geometry, material);
     mesh.frustumCulled = false;
@@ -11458,7 +11488,16 @@ Reactor3D.HalfHaze = {
      * A haze material's fragment shader: drawn small, it tests its distance
      * from the eye (1/w) against the pass's at the same place.
      */
+    enableMapFog(material) {
+        Object.assign(material.uniforms, THREE.UniformsUtils.clone(THREE.UniformsLib.fog));
+        material.fog = true;
+        material.vertexShader = "#include <fog_pars_vertex>\n" + material.vertexShader.replace(
+            /gl_Position = projectionMatrix \* ([^;]+);/,
+            "vec4 mvPosition = $1;\n\tgl_Position = projectionMatrix * mvPosition;\n#include <fog_vertex>");
+    },
     shader(source) {
+        source = "#include <fog_pars_fragment>\n" + source.replace(
+            /(gl_FragColor = [^;]+;)/, "$1\n" + Reactor3D.additiveFogFragment);
         return "uniform highp sampler2D rrHazeDepth;\nuniform vec2 rrHazeDepthScale;\nuniform vec4 rrHazeDepthPick;\nuniform int rrHazeDepthOn;\n"
             + source.replace("void main() {", "void main() {\n\tif (rrHazeDepthOn != 0 && 1.0 / gl_FragCoord.w > dot(texture2D(rrHazeDepth, gl_FragCoord.xy * rrHazeDepthScale), rrHazeDepthPick) * 1.002) discard;");
     },
@@ -11789,8 +11828,9 @@ Reactor3D.MapScene.prototype.lightBodies = function() {
                         transparent: true,
                         depthWrite: false,
                         depthTest: true,
-                        fog: false
+                        fog: true
                     }));
+                    dot.material.onBeforeCompile = Reactor3D.applyAdditiveFog;
                     dot.renderOrder = 14;
                     group.add(dot);
                     dots[index] = dot;
@@ -11812,8 +11852,9 @@ Reactor3D.MapScene.prototype.lightBodies = function() {
                     transparent: true,
                     depthWrite: false,
                     depthTest: true,
-                    fog: false
+                    fog: true
                 }));
+                core.material.onBeforeCompile = Reactor3D.applyAdditiveFog;
                 core.renderOrder = 13;
                 // One of the lamps' own cores: drawn with the others in one draw where that changes nothing (LightCores).
                 core.userData.rrLightCore = true;
@@ -11995,6 +12036,7 @@ Reactor3D.lightBodyMaterial = function() {
         forceSinglePass: true,
         fog: false
     });
+    Reactor3D.HalfHaze.enableMapFog(material);
     material.userData.rrHaze = true;
     // One of the lamps' and spotlights' own bodies: drawn with the others in one draw (HalfHaze.Instanced).
     material.userData.rrBodyHaze = true;
@@ -12063,6 +12105,7 @@ Reactor3D.HalfHaze.Instanced = {
             forceSinglePass: true,
             fog: false
         });
+        Reactor3D.HalfHaze.enableMapFog(material);
         material.userData.rrHaze = true;
         return (this._material = material);
     },
@@ -12196,7 +12239,9 @@ Reactor3D.LightCores = {
             vertex = swap(vertex, "vec2 scale = vec2( length( modelMatrix[ 0 ].xyz ), length( modelMatrix[ 1 ].xyz ) );",
                 "vec2 scale = vec2( length( rrCoreX[ rrCoreAt ] ), length( rrCoreY[ rrCoreAt ] ) );");
             vertex = "attribute float rrCore;\nuniform vec4 rrCoreEye[ " + n + " ];\nuniform vec3 rrCoreX[ " + n + " ];\nuniform vec3 rrCoreY[ " + n + " ];\nuniform vec4 rrCoreTint[ " + n + " ];\nflat varying vec4 vRrCoreTint;\n" + vertex;
-            const fragment = "flat varying vec4 vRrCoreTint;\n" + swap(lib.fragmentShader, "vec4 diffuseColor = vec4( diffuse, opacity );", "vec4 diffuseColor = vRrCoreTint;");
+            const shader = { fragmentShader: "flat varying vec4 vRrCoreTint;\n" + swap(lib.fragmentShader, "vec4 diffuseColor = vec4( diffuse, opacity );", "vec4 diffuseColor = vRrCoreTint;") };
+            Reactor3D.applyAdditiveFog(shader);
+            const fragment = shader.fragmentShader;
             this._shaders = { vertex, fragment };
         } catch (error) {
             console.warn("Reactor3D.LightCores", error);
@@ -12217,7 +12262,7 @@ Reactor3D.LightCores = {
         uniforms.rrCoreTint = { value: new Float32Array(n * 4) };
         // A core's material, setting for setting (`fits` holds each core to the same).
         const material = new THREE.ShaderMaterial({ uniforms, vertexShader: shaders.vertex, fragmentShader: shaders.fragment,
-            blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, depthTest: true, fog: false });
+            blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, depthTest: true, fog: true });
         // What three reads off a sprite's material to build its program: the picture, and that a core shrinks with distance.
         material.map = map;
         material.sizeAttenuation = true;
@@ -12278,9 +12323,9 @@ Reactor3D.LightCores = {
         return !!(core.isSprite && core.parent === record.group && core.renderOrder === this.ORDER && core.userData.rrLightCore
             && m && m.isSpriteMaterial && m.userData.rrLightCore && m.visible && m.map === record.material.map && !m.alphaMap
             && m.rotation === 0 && m.sizeAttenuation === true && m.alphaTest === 0 && m.transparent === true && m.blending === THREE.AdditiveBlending
-            && m.depthWrite === false && m.depthTest === true && m.fog === false && m.toneMapped === true && m.premultipliedAlpha === false
+            && m.depthWrite === false && m.depthTest === true && m.fog === true && m.toneMapped === true && m.premultipliedAlpha === false
             && m.side === THREE.FrontSide && m.colorWrite === true && !m.clippingPlanes && !m.alphaHash
-            && m.onBeforeCompile === THREE.Material.prototype.onBeforeCompile
+            && m.onBeforeCompile === Reactor3D.applyAdditiveFog
             && core.center.x === 0.5 && core.center.y === 0.5 && core.layers.mask === mesh.layers.mask
             && core.onBeforeRender === base.onBeforeRender && core.onAfterRender === base.onAfterRender);
     },
