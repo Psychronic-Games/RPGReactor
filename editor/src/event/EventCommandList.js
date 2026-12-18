@@ -1787,8 +1787,13 @@ class EventCommandList {
             case 230: {
                 // Wait
                 const frames = params[0] ?? 60;
-                const seconds = (frames / 60).toFixed(2);
-                description = `${frames} ${tt('frames')} (${seconds}s)`;
+                if (params[1] !== undefined) {
+                    const maxFrames = params[1];
+                    description = `${frames}–${maxFrames} ${tt('frames')} (${(frames / 60).toFixed(2)}–${(maxFrames / 60).toFixed(2)}s)`;
+                } else {
+                    const seconds = (frames / 60).toFixed(2);
+                    description = `${frames} ${tt('frames')} (${seconds}s)`;
+                }
                 break;
             }
             case 121: {
@@ -2571,7 +2576,12 @@ class EventCommandList {
                 const op = params[2] === 0 ? '+' : '-';
                 const opType = params[3] || 0;
                 const val = params[4] || 0;
-                const valStr = opType === 1 ? this._fmtVarBracket(val) : val;
+                const maxSlot = command.code === 311 ? 6 : 5;
+                const valStr = opType === 1
+                    ? this._fmtVarBracket(val)
+                    : opType === 2
+                        ? `${val}–${params[maxSlot] || 0}`
+                        : val;
                 description = `${this._fmtActorTarget(params[0], params[1])}, ${op}${valStr}`;
                 if (command.code === 311 && params[5]) description += ` (${tt('Allow Death')})`;
                 break;
@@ -2594,7 +2604,11 @@ class EventCommandList {
                 const op = params[2] === 0 ? '+' : '-';
                 const opType = params[3] || 0;
                 const val = params[4] || 0;
-                const valStr = opType === 1 ? this._fmtVarBracket(val) : val;
+                const valStr = opType === 1
+                    ? this._fmtVarBracket(val)
+                    : opType === 2
+                        ? `${val}–${params[6] || 0}`
+                        : val;
                 description = `${this._fmtActorTarget(params[0], params[1])}, ${op}${valStr}`;
                 if (params[5]) description += ` (${tt('Show')})`;
                 break;
@@ -2660,7 +2674,12 @@ class EventCommandList {
             case 331: case 332: case 342: {
                 const idx = params[0] || 0;
                 const op = params[1] === 0 ? '+' : '-';
-                const val = params[2] === 1 ? this._fmtVarBracket(params[3] || 0) : (params[3] || 0);
+                const maxSlot = command.code === 331 ? 5 : 4;
+                const val = params[2] === 1
+                    ? this._fmtVarBracket(params[3] || 0)
+                    : params[2] === 2
+                        ? `${params[3] || 0}–${params[maxSlot] || 0}`
+                        : (params[3] || 0);
                 description = `${idx === -1 ? tt('Entire Troop') : `#${idx + 1}`} ${op}${val}`;
                 break;
             }

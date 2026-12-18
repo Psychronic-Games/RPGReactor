@@ -1277,7 +1277,14 @@ Game_Interpreter.prototype.command225 = function(params) {
 
 // Wait
 Game_Interpreter.prototype.command230 = function(params) {
-    this.wait(params[0]);
+    let frames = params[0];
+    if (params[1] !== undefined) {
+        const a = Math.max(0, Math.floor(Number(params[0]) || 0));
+        const b = Math.max(0, Math.floor(Number(params[1]) || 0));
+        const min = Math.min(a, b), max = Math.max(a, b);
+        frames = min + Math.randomInt(max - min + 1);
+    }
+    this.wait(frames);
     return true;
 };
 
@@ -1614,7 +1621,7 @@ Game_Interpreter.prototype.command303 = function(params) {
 
 // Change HP
 Game_Interpreter.prototype.command311 = function(params) {
-    const value = this.operateValue(params[2], params[3], params[4]);
+    const value = this.operateValue(params[2], params[3], params[4], params[6]);
     this.iterateActorEx(params[0], params[1], actor => {
         this.changeHp(actor, value, params[5]);
     });
@@ -1623,7 +1630,7 @@ Game_Interpreter.prototype.command311 = function(params) {
 
 // Change MP
 Game_Interpreter.prototype.command312 = function(params) {
-    const value = this.operateValue(params[2], params[3], params[4]);
+    const value = this.operateValue(params[2], params[3], params[4], params[5]);
     this.iterateActorEx(params[0], params[1], actor => {
         actor.gainMp(value);
     });
@@ -1632,7 +1639,7 @@ Game_Interpreter.prototype.command312 = function(params) {
 
 // Change TP
 Game_Interpreter.prototype.command326 = function(params) {
-    const value = this.operateValue(params[2], params[3], params[4]);
+    const value = this.operateValue(params[2], params[3], params[4], params[5]);
     this.iterateActorEx(params[0], params[1], actor => {
         actor.gainTp(value);
     });
@@ -1666,7 +1673,7 @@ Game_Interpreter.prototype.command314 = function(params) {
 
 // Change EXP
 Game_Interpreter.prototype.command315 = function(params) {
-    const value = this.operateValue(params[2], params[3], params[4]);
+    const value = this.operateValue(params[2], params[3], params[4], params[6]);
     this.iterateActorEx(params[0], params[1], actor => {
         actor.changeExp(actor.currentExp() + value, params[5]);
     });
@@ -1675,7 +1682,7 @@ Game_Interpreter.prototype.command315 = function(params) {
 
 // Change Level
 Game_Interpreter.prototype.command316 = function(params) {
-    const value = this.operateValue(params[2], params[3], params[4]);
+    const value = this.operateValue(params[2], params[3], params[4], params[6]);
     this.iterateActorEx(params[0], params[1], actor => {
         actor.changeLevel(actor.level + value, params[5]);
     });
@@ -1772,7 +1779,7 @@ Game_Interpreter.prototype.command325 = function(params) {
 
 // Change Enemy HP
 Game_Interpreter.prototype.command331 = function(params) {
-    const value = this.operateValue(params[1], params[2], params[3]);
+    const value = this.operateValue(params[1], params[2], params[3], params[5]);
     this.iterateEnemyIndex(params[0], enemy => {
         this.changeHp(enemy, value, params[4]);
     });
@@ -1781,7 +1788,7 @@ Game_Interpreter.prototype.command331 = function(params) {
 
 // Change Enemy MP
 Game_Interpreter.prototype.command332 = function(params) {
-    const value = this.operateValue(params[1], params[2], params[3]);
+    const value = this.operateValue(params[1], params[2], params[3], params[4]);
     this.iterateEnemyIndex(params[0], enemy => {
         enemy.gainMp(value);
     });
@@ -1790,7 +1797,7 @@ Game_Interpreter.prototype.command332 = function(params) {
 
 // Change Enemy TP
 Game_Interpreter.prototype.command342 = function(params) {
-    const value = this.operateValue(params[1], params[2], params[3]);
+    const value = this.operateValue(params[1], params[2], params[3], params[4]);
     this.iterateEnemyIndex(params[0], enemy => {
         enemy.gainTp(value);
     });
