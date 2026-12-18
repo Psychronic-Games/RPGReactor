@@ -68,7 +68,7 @@ function describe(nodes, testFile, salt = '') {
     const words = namesIn(text.toString('utf8')), reached = [...reach(nodes, [...words])].sort();
     const hash = crypto.createHash('sha1').update(salt).update(text);
     for (const name of reached) hash.update(name).update(nodes.get(name).hash);
-    return { file: testFile, open: OPEN_INPUTS.test(text.toString('utf8')), reached, fingerprint: hash.digest('hex') };
+    return { file: testFile, open: OPEN_INPUTS.test(text.toString('utf8')), reached, words, fingerprint: hash.digest('hex') };
 }
 
 /**
