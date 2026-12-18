@@ -818,6 +818,7 @@ Game_Action.prototype.apply = function(target) {
         }
     }
     this.updateLastTarget(target);
+    ReactorEvents.emit("actionApplied", { action: this, subject: this.subject(), target, result });
     if (typeof ReactorCommonEventHooks !== "undefined") {
         const hookCtx = { action: this, subject: this.subject(), target, result };
         if (result.isHit() && result.critical) {
@@ -828,7 +829,6 @@ Game_Action.prototype.apply = function(target) {
             ReactorCommonEventHooks.run("onMiss", hookCtx);
         }
     }
-    ReactorEvents.emit("actionApplied", { action: this, subject: this.subject(), target, result });
 };
 
 /**
