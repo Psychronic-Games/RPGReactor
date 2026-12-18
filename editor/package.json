@@ -11,6 +11,7 @@
     "test:all": "node tests/run-tier.cjs all",
     "test:fast": "node tests/run-tier.cjs fast",
     "test:changed": "node tests/run-tier.cjs changed",
+    "test:diff": "node tests/run-tier.cjs diff",
     "test:whole": "node tests/run-tier.cjs whole",
     "test:heavy": "node tests/run-tier.cjs heavy",
     "smoke:web": "node tests/smoke/web-editor-persistence.cjs",

@@ -90,4 +90,4 @@ function workerPrint(nodes, scripts) {
     return hash.digest('hex');
 }
 
-module.exports = { buildGraph, reach, describe, baseOf, workerPrint };
+module.exports = { buildGraph, reach, describe, baseOf, namesIn, workerPrint };

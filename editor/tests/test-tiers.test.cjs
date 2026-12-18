@@ -119,3 +119,52 @@ test('the time reporter is named by a file URL, which Node loads on Windows too'
     const source = require('node:fs').readFileSync(path.join(__dirname, 'run-tier.cjs'), 'utf8');
     assert.match(source, /'--test-reporter=' \+ pathToFileURL\(path\.join\(here, 'helpers', 'file-times-reporter\.mjs'\)\)\.href/);
 });
+
+test('diff mode reaches doc tests, runner helpers, and resolves git refs cleanly', () => {
+    const fs = require('node:fs');
+    const os = require('node:os');
+    const { spawnSync } = require('node:child_process');
+    const { resolveBaseRef, gitChangedFiles } = require('./run-tier.cjs');
+
+    assert.ok(pkg.scripts['test:diff'].includes('run-tier.cjs diff'));
+    assert.ok(reaching(['docs/REACTOR-FEATURES.md']).includes('docs.test.cjs'));
+    assert.ok(reaching(['docs/HANDOFF.md']).includes('docs-budget.test.cjs'));
+    assert.ok(reaching(['editor\\tests\\run-tier.cjs']).includes('test-tiers.test.cjs'), 'Windows backslashes and non-graph scripts resolve');
+    assert.equal(resolveBaseRef('no-such-branch-xyz-99999'), null);
+    assert.ok(resolveBaseRef('HEAD'));
+    assert.throws(() => gitChangedFiles('no-such-branch-xyz-99999'), /Unknown git base ref/);
+
+    // End-to-end CLI smoke of `diff --list` on current checkout.
+    const res = spawnSync(process.execPath, [path.join(__dirname, 'run-tier.cjs'), 'diff', '--base=HEAD', '--list'], {
+        cwd: path.join(__dirname, '..'), encoding: 'utf8'
+    });
+    assert.equal(res.status, 0, res.stderr);
+});
+
+test('check-syntax fast path validates CJS, shebangs, BOM, top-level return, ESM, and catches real syntax errors', () => {
+    const fs = require('node:fs');
+    const os = require('node:os');
+    const { checkFiles, stripBomAndShebang } = require('../../.github/scripts/check-syntax.cjs');
+
+    assert.equal(stripBomAndShebang('\uFEFF#!/usr/bin/env node\nconst x = 1;'), '\nconst x = 1;');
+
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rr-syntax-'));
+    try {
+        const cjs = path.join(tmp, 'ok.cjs');
+        const ret = path.join(tmp, 'top-return.cjs');
+        const esm = path.join(tmp, 'mod.mjs');
+        const bad = path.join(tmp, 'broken.js');
+
+        fs.writeFileSync(cjs, '\uFEFF#!/usr/bin/env node\nconst a = 1 + 2;\nmodule.exports = a;\n');
+        fs.writeFileSync(ret, 'if (false) return;\nmodule.exports = 42;\n');
+        fs.writeFileSync(esm, 'export const answer = 42;\n');
+        fs.writeFileSync(bad, 'function broken( {\n');
+
+        const ok = checkFiles([cjs, ret, esm], tmp);
+        assert.equal(ok.checked, 3);
+        assert.equal(ok.fallbacks, 1, 'CJS + top-level return stay in-process; only ESM falls back to node --check');
+        assert.throws(() => checkFiles([bad], tmp, { stdio: 'pipe' }), 'real syntax errors still fail');
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true });
+    }
+});
