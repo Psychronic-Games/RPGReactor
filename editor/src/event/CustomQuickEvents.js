@@ -1,0 +1,589 @@
+/**
+ * CustomQuickEvents - User-made reusable Quick Event templates with
+ * optional {{Placeholder|Default}} parameters and JSON export/import.
+ *
+ * Stored in localStorage under STORAGE_KEY so templates persist across
+ * projects on both desktop (NW.js) and browser builds, and can be exported
+ * or imported as portable JSON bundles to share with others.
+ */
+(function(root) {
+    'use strict';
+
+    const STORAGE_KEY = 'rr.customQuickEvents.v1';
+    const EXPORT_FORMAT = 'rpg-reactor-quick-events';
+    const EXPORT_VERSION = 1;
+    const PLACEHOLDER_RE = /\{\{([A-Za-z0-9_ .-]{1,40})(?:\|([^{}]*))?\}\}/g;
+    const TEXT_COMMAND_CODES = new Set([101, 102, 108, 320, 324, 325, 401, 402, 408]);
+
+    function clone(value) {
+        return JSON.parse(JSON.stringify(value));
+    }
+
+    function tt(text, params) {
+        if (typeof window !== 'undefined' && window.I18n) {
+            if (params && window.I18n.formatText) return window.I18n.formatText(text, params);
+            if (window.I18n.tText) return window.I18n.tText(text);
+        }
+        if (!params) return text;
+        return text.replace(/\{(\w+)\}/g, (m, k) => (k in params ? String(params[k]) : m));
+    }
+
+    function defaultStorage() {
+        try {
+            return typeof localStorage !== 'undefined' ? localStorage : null;
+        } catch (_e) {
+            return null;
+        }
+    }
+
+    function makeId() {
+        return `qe_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    }
+
+    function isValidCommand(cmd) {
+        return !!cmd && typeof cmd === 'object' && !Array.isArray(cmd) &&
+            Number.isInteger(cmd.code) &&
+            Number.isInteger(cmd.indent) && cmd.indent >= 0 &&
+            Array.isArray(cmd.parameters);
+    }
+
+    function isValidPage(page) {
+        return !!page && typeof page === 'object' && !Array.isArray(page) &&
+            Array.isArray(page.list) && page.list.length > 0 &&
+            page.list.every(isValidCommand);
+    }
+
+    function normalizeTemplate(raw) {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+        const name = typeof raw.name === 'string' ? raw.name.trim().slice(0, 80) : '';
+        if (!name) return null;
+        const ev = raw.event;
+        if (!ev || typeof ev !== 'object' || Array.isArray(ev)) return null;
+        if (!Array.isArray(ev.pages) || ev.pages.length === 0 || !ev.pages.every(isValidPage)) return null;
+
+        const id = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim().slice(0, 64) : makeId();
+        const category = typeof raw.category === 'string' ? raw.category.trim().slice(0, 48) : '';
+        const description = typeof raw.description === 'string' ? raw.description.trim().slice(0, 240) : '';
+        const cleanEvent = {
+            name: typeof ev.name === 'string' && ev.name.trim() ? ev.name.trim().slice(0, 80) : name,
+            note: typeof ev.note === 'string' ? ev.note : '',
+            pages: clone(ev.pages)
+        };
+        return { id, name, category, description, event: cleanEvent };
+    }
+
+    function fromEvent(event, meta = {}) {
+        if (!event || !Array.isArray(event.pages) || event.pages.length === 0) {
+            throw new TypeError('A Quick Event template requires an event with at least one page.');
+        }
+        const name = typeof meta.name === 'string' && meta.name.trim()
+            ? meta.name.trim()
+            : (event.name || 'Custom Event');
+        const normalized = normalizeTemplate({
+            id: meta.id || makeId(),
+            name,
+            category: meta.category || '',
+            description: meta.description || '',
+            event: {
+                name: event.name || name,
+                note: typeof event.note === 'string' ? event.note : '',
+                pages: clone(event.pages)
+            }
+        });
+        if (!normalized) {
+            throw new TypeError('Event pages or commands are not valid for a Quick Event template.');
+        }
+        return normalized;
+    }
+
+    function scanStringPlaceholders(str, seen, out) {
+        if (typeof str !== 'string' || str.indexOf('{{') < 0) return;
+        PLACEHOLDER_RE.lastIndex = 0;
+        let match;
+        while ((match = PLACEHOLDER_RE.exec(str))) {
+            const key = match[1].trim();
+            if (!key || seen.has(key)) continue;
+            seen.add(key);
+            out.push({ key, defaultValue: match[2] !== undefined ? match[2] : '' });
+        }
+    }
+
+    function walkEventStrings(ev, visit) {
+        if (typeof ev.name === 'string') ev.name = visit(ev.name);
+        if (typeof ev.note === 'string') ev.note = visit(ev.note);
+        for (const page of ev.pages || []) {
+            for (const cmd of page.list || []) {
+                if (!TEXT_COMMAND_CODES.has(cmd.code) || !Array.isArray(cmd.parameters)) continue;
+                if (cmd.code === 102 && Array.isArray(cmd.parameters[0])) {
+                    cmd.parameters[0] = cmd.parameters[0].map(choice =>
+                        typeof choice === 'string' ? visit(choice) : choice);
+                } else {
+                    for (let i = 0; i < cmd.parameters.length; i++) {
+                        if (typeof cmd.parameters[i] === 'string') {
+                            cmd.parameters[i] = visit(cmd.parameters[i]);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** Return unique [{ key, defaultValue }] placeholders declared inside a template. */
+    function extractPlaceholders(template) {
+        const normalized = normalizeTemplate(template);
+        if (!normalized) return [];
+        const seen = new Set();
+        const out = [];
+        walkEventStrings(normalized.event, str => {
+            scanStringPlaceholders(str, seen, out);
+            return str;
+        });
+        return out;
+    }
+
+    function applyPlaceholders(str, values) {
+        if (typeof str !== 'string' || str.indexOf('{{') < 0) return str;
+        return str.replace(PLACEHOLDER_RE, (full, rawKey, defVal) => {
+            const key = rawKey.trim();
+            if (values && Object.prototype.hasOwnProperty.call(values, key)) {
+                return String(values[key]);
+            }
+            return defVal !== undefined ? defVal : full;
+        });
+    }
+
+    /** Create a concrete map event object placed at (x, y) with the given event ID. */
+    function instantiate(template, id, x, y, values = null) {
+        const normalized = normalizeTemplate(template);
+        if (!normalized) throw new TypeError('Invalid Quick Event template');
+        const ev = clone(normalized.event);
+        if (values && typeof values === 'object') {
+            walkEventStrings(ev, str => applyPlaceholders(str, values));
+        }
+        return {
+            id: Number(id) || 1,
+            name: ev.name || normalized.name,
+            note: ev.note || '',
+            pages: ev.pages,
+            x: Math.floor(Number(x) || 0),
+            y: Math.floor(Number(y) || 0)
+        };
+    }
+
+    function load(storage = defaultStorage()) {
+        if (!storage) return [];
+        try {
+            const raw = storage.getItem(STORAGE_KEY);
+            if (!raw) return [];
+            const parsed = JSON.parse(raw);
+            if (!Array.isArray(parsed)) return [];
+            return parsed.map(normalizeTemplate).filter(Boolean);
+        } catch (_e) {
+            return [];
+        }
+    }
+
+    function save(templates, storage = defaultStorage()) {
+        if (!storage) return false;
+        const clean = (Array.isArray(templates) ? templates : []).map(normalizeTemplate).filter(Boolean);
+        storage.setItem(STORAGE_KEY, JSON.stringify(clean));
+        return true;
+    }
+
+    function add(template, storage = defaultStorage()) {
+        const normalized = normalizeTemplate(template);
+        if (!normalized) throw new TypeError('Invalid Quick Event template');
+        const list = load(storage);
+        while (list.some(item => item.id === normalized.id)) {
+            normalized.id = makeId();
+        }
+        list.push(normalized);
+        save(list, storage);
+        return normalized;
+    }
+
+    function update(id, patch, storage = defaultStorage()) {
+        const list = load(storage);
+        const index = list.findIndex(item => item.id === id);
+        if (index < 0) return null;
+        const merged = normalizeTemplate({
+            ...list[index],
+            ...patch,
+            id: list[index].id,
+            event: patch && patch.event ? patch.event : list[index].event
+        });
+        if (!merged) return null;
+        list[index] = merged;
+        save(list, storage);
+        return merged;
+    }
+
+    function remove(id, storage = defaultStorage()) {
+        const list = load(storage);
+        const next = list.filter(item => item.id !== id);
+        if (next.length === list.length) return false;
+        save(next, storage);
+        return true;
+    }
+
+    function exportBundle(templates) {
+        const clean = (Array.isArray(templates) ? templates : [templates])
+            .map(normalizeTemplate).filter(Boolean);
+        return JSON.stringify({
+            format: EXPORT_FORMAT,
+            version: EXPORT_VERSION,
+            exportedAt: new Date().toISOString(),
+            templates: clean
+        }, null, 2);
+    }
+
+    function parseImportJson(jsonText) {
+        if (typeof jsonText !== 'string' || !jsonText.trim()) {
+            throw new Error('Import file is empty.');
+        }
+        let parsed;
+        try {
+            parsed = JSON.parse(jsonText);
+        } catch (err) {
+            throw new Error(`Invalid JSON: ${err.message}`);
+        }
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            throw new Error('Unsupported Quick Event file format.');
+        }
+        if (parsed.format !== EXPORT_FORMAT) {
+            throw new Error('This file is not an RPG Reactor Quick Events file.');
+        }
+        if (parsed.version !== EXPORT_VERSION) {
+            throw new Error(`Unsupported Quick Events format version: ${parsed.version}`);
+        }
+        const rawList = Array.isArray(parsed.templates)
+            ? parsed.templates
+            : (parsed.template ? [parsed.template] : null);
+        if (!rawList) {
+            throw new Error('No Quick Event templates found in file.');
+        }
+        const templates = rawList.map(normalizeTemplate).filter(Boolean);
+        if (templates.length === 0) {
+            throw new Error('No valid Quick Event templates found in file.');
+        }
+        return templates;
+    }
+
+    /**
+     * Import parsed templates into storage.
+     * mode: 'keep' (rename/new id if name collides) | 'replace' (overwrite matching name)
+     */
+    function importTemplates(incoming, { mode = 'keep', storage = defaultStorage() } = {}) {
+        const list = load(storage);
+        let added = 0;
+        let replaced = 0;
+        for (const raw of incoming || []) {
+            const tpl = normalizeTemplate(raw);
+            if (!tpl) continue;
+            const existingIdx = list.findIndex(item => item.name.toLowerCase() === tpl.name.toLowerCase());
+            if (existingIdx >= 0 && mode === 'replace') {
+                tpl.id = list[existingIdx].id;
+                list[existingIdx] = tpl;
+                replaced++;
+            } else {
+                if (existingIdx >= 0) {
+                    let suffix = 2;
+                    let candidate = `${tpl.name} (${suffix})`;
+                    while (list.some(item => item.name.toLowerCase() === candidate.toLowerCase())) {
+                        suffix++;
+                        candidate = `${tpl.name} (${suffix})`;
+                    }
+                    tpl.name = candidate;
+                }
+                while (list.some(item => item.id === tpl.id)) {
+                    tpl.id = makeId();
+                }
+                list.push(tpl);
+                added++;
+            }
+        }
+        save(list, storage);
+        return { added, replaced, total: list.length };
+    }
+
+    function downloadJson(filename, jsonText) {
+        const blob = new Blob([jsonText], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    function pickJsonFile(onText) {
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.accept = '.json,application/json';
+        input.addEventListener('change', () => {
+            const file = input.files && input.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = () => onText(String(reader.result || ''));
+            reader.readAsText(file);
+        });
+        input.click();
+    }
+
+    function createModalShell(title, width = '520px') {
+        const overlay = document.createElement('div');
+        overlay.className = 'rr-modal-overlay';
+        overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.65);z-index:10020;display:flex;align-items:center;justify-content:center;';
+        const box = document.createElement('div');
+        box.className = 'rr-modal';
+        box.style.cssText = `width:min(${width}, calc(100vw - 24px));max-height:88vh;display:flex;flex-direction:column;`;
+        const header = document.createElement('div');
+        header.className = 'rr-modal-header';
+        const titleEl = document.createElement('div');
+        titleEl.className = 'rr-modal-title';
+        titleEl.textContent = title;
+        const closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.className = 'rr-modal-close';
+        closeBtn.textContent = '×';
+        header.append(titleEl, closeBtn);
+        const body = document.createElement('div');
+        body.style.cssText = 'padding:16px;display:flex;flex-direction:column;gap:12px;overflow-y:auto;min-height:0;';
+        const footer = document.createElement('div');
+        footer.className = 'rr-modal-footer';
+        box.append(header, body, footer);
+        overlay.appendChild(box);
+        const close = () => overlay.remove();
+        closeBtn.addEventListener('click', close);
+        document.body.appendChild(overlay);
+        return { overlay, box, body, footer, close };
+    }
+
+    function showSaveDialog(event, onSaved) {
+        const { body, footer, close } = createModalShell(tt('Save as Quick Event'), '440px');
+        const makeField = (labelText, value, placeholder = '') => {
+            const wrap = document.createElement('label');
+            wrap.style.cssText = 'display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--color-text);';
+            const span = document.createElement('span');
+            span.textContent = labelText;
+            const input = document.createElement('input');
+            input.type = 'text';
+            input.value = value || '';
+            input.placeholder = placeholder;
+            input.style.cssText = 'padding:6px 10px;background:var(--color-bg-input);color:var(--color-text);border:1px solid var(--color-border-input);border-radius:3px;font-size:13px;';
+            wrap.append(span, input);
+            return { wrap, input };
+        };
+
+        const nameField = makeField(tt('Name:'), event.name || '', tt('Custom Event'));
+        const catField = makeField(tt('Category:'), '', tt('Optional'));
+        const descField = makeField(tt('Description:'), '', tt('Optional'));
+        const hint = document.createElement('div');
+        hint.style.cssText = 'font-size:11px;color:var(--color-text-muted);';
+        hint.textContent = tt('Tip: text like {{Name|Default}} in messages or notes becomes a prompt when placing this Quick Event.');
+        body.append(nameField.wrap, catField.wrap, descField.wrap, hint);
+
+        const cancelBtn = document.createElement('button');
+        cancelBtn.type = 'button';
+        cancelBtn.className = 'rr-btn-secondary';
+        cancelBtn.textContent = tt('Cancel');
+        cancelBtn.addEventListener('click', close);
+
+        const saveBtn = document.createElement('button');
+        saveBtn.type = 'button';
+        saveBtn.className = 'rr-button-primary';
+        saveBtn.textContent = tt('Save');
+        saveBtn.addEventListener('click', () => {
+            const name = nameField.input.value.trim();
+            if (!name) {
+                nameField.input.focus();
+                return;
+            }
+            const saved = add(fromEvent(event, {
+                name,
+                category: catField.input.value.trim(),
+                description: descField.input.value.trim()
+            }));
+            close();
+            if (typeof onSaved === 'function') onSaved(saved);
+        });
+        footer.append(cancelBtn, saveBtn);
+        nameField.input.focus();
+    }
+
+    function showPlaceholderPrompt(template, onConfirm) {
+        const placeholders = extractPlaceholders(template);
+        if (placeholders.length === 0) {
+            onConfirm({});
+            return;
+        }
+        const { body, footer, close } = createModalShell(template.name, '420px');
+        const values = {};
+        const inputs = [];
+        for (const item of placeholders) {
+            values[item.key] = item.defaultValue;
+            const wrap = document.createElement('label');
+            wrap.style.cssText = 'display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--color-text);';
+            const span = document.createElement('span');
+            span.textContent = `${item.key}:`;
+            const input = document.createElement('input');
+            input.type = 'text';
+            input.value = item.defaultValue;
+            input.style.cssText = 'padding:6px 10px;background:var(--color-bg-input);color:var(--color-text);border:1px solid var(--color-border-input);border-radius:3px;font-size:13px;';
+            input.addEventListener('input', () => { values[item.key] = input.value; });
+            wrap.append(span, input);
+            body.appendChild(wrap);
+            inputs.push(input);
+        }
+        const cancelBtn = document.createElement('button');
+        cancelBtn.type = 'button';
+        cancelBtn.className = 'rr-btn-secondary';
+        cancelBtn.textContent = tt('Cancel');
+        cancelBtn.addEventListener('click', close);
+        const okBtn = document.createElement('button');
+        okBtn.type = 'button';
+        okBtn.className = 'rr-button-primary';
+        okBtn.textContent = tt('OK');
+        okBtn.addEventListener('click', () => {
+            close();
+            onConfirm(values);
+        });
+        footer.append(cancelBtn, okBtn);
+        if (inputs[0]) inputs[0].focus();
+    }
+
+    function showManagerDialog({ canPlace = false, onPlace = null } = {}) {
+        const { body, footer, close } = createModalShell(tt('Manage Quick Events'), '600px');
+        const status = document.createElement('div');
+        status.style.cssText = 'font-size:12px;color:var(--color-text-muted);min-height:16px;';
+        const listWrap = document.createElement('div');
+        listWrap.style.cssText = 'display:flex;flex-direction:column;gap:8px;max-height:52vh;overflow-y:auto;';
+        body.append(listWrap, status);
+
+        const render = () => {
+            listWrap.innerHTML = '';
+            const items = load();
+            if (items.length === 0) {
+                const empty = document.createElement('div');
+                empty.style.cssText = 'padding:18px;text-align:center;color:var(--color-text-muted);font-size:13px;';
+                empty.textContent = tt('No custom Quick Events saved yet. Right-click an event on the map to save one, or import a file.');
+                listWrap.appendChild(empty);
+                return;
+            }
+            for (const item of items) {
+                const row = document.createElement('div');
+                row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border:1px solid var(--color-border);border-radius:4px;background:var(--color-bg-panel);';
+                const info = document.createElement('div');
+                info.style.cssText = 'display:flex;flex-direction:column;gap:2px;min-width:0;flex:1;';
+                const title = document.createElement('div');
+                title.style.cssText = 'font-weight:600;font-size:13px;color:var(--color-text);';
+                title.textContent = item.category ? `[${item.category}] ${item.name}` : item.name;
+                const sub = document.createElement('div');
+                sub.style.cssText = 'font-size:11px;color:var(--color-text-muted);';
+                const pagesText = `${item.event.pages.length} ${tt('pages')}`;
+                sub.textContent = item.description ? `${item.description} (${pagesText})` : pagesText;
+                info.append(title, sub);
+
+                const actions = document.createElement('div');
+                actions.style.cssText = 'display:flex;gap:6px;flex-shrink:0;';
+                if (canPlace && typeof onPlace === 'function') {
+                    const placeBtn = document.createElement('button');
+                    placeBtn.type = 'button';
+                    placeBtn.className = 'rr-button-primary';
+                    placeBtn.textContent = tt('Place');
+                    placeBtn.addEventListener('click', () => {
+                        close();
+                        onPlace(item);
+                    });
+                    actions.appendChild(placeBtn);
+                }
+                const exportBtn = document.createElement('button');
+                exportBtn.type = 'button';
+                exportBtn.className = 'rr-btn-secondary';
+                exportBtn.textContent = tt('Export');
+                exportBtn.addEventListener('click', () => {
+                    const slug = item.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'quick-event';
+                    downloadJson(`${slug}.rrquickevent.json`, exportBundle([item]));
+                    status.textContent = tt('Exported Quick Event.');
+                });
+                const deleteBtn = document.createElement('button');
+                deleteBtn.type = 'button';
+                deleteBtn.className = 'rr-btn-secondary';
+                deleteBtn.textContent = tt('Delete');
+                deleteBtn.addEventListener('click', () => {
+                    remove(item.id);
+                    render();
+                });
+                actions.append(exportBtn, deleteBtn);
+                row.append(info, actions);
+                listWrap.appendChild(row);
+            }
+        };
+
+        const importBtn = document.createElement('button');
+        importBtn.type = 'button';
+        importBtn.className = 'rr-btn-secondary';
+        importBtn.textContent = tt('Import...');
+        importBtn.addEventListener('click', () => {
+            pickJsonFile(text => {
+                try {
+                    const parsed = parseImportJson(text);
+                    const result = importTemplates(parsed, { mode: 'keep' });
+                    status.textContent = tt('Imported {count} Quick Event(s).', { count: result.added + result.replaced });
+                    render();
+                } catch (err) {
+                    status.textContent = err.message;
+                }
+            });
+        });
+
+        const exportAllBtn = document.createElement('button');
+        exportAllBtn.type = 'button';
+        exportAllBtn.className = 'rr-btn-secondary';
+        exportAllBtn.textContent = tt('Export All');
+        exportAllBtn.addEventListener('click', () => {
+            const items = load();
+            if (items.length === 0) {
+                status.textContent = tt('Nothing to export.');
+                return;
+            }
+            downloadJson('quick-events.rrquickevent.json', exportBundle(items));
+            status.textContent = tt('Exported {count} Quick Event(s).', { count: items.length });
+        });
+
+        const closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.className = 'rr-button-primary';
+        closeBtn.textContent = tt('Close');
+        closeBtn.addEventListener('click', close);
+
+        footer.append(importBtn, exportAllBtn, closeBtn);
+        render();
+    }
+
+    const api = {
+        STORAGE_KEY,
+        EXPORT_FORMAT,
+        EXPORT_VERSION,
+        normalizeTemplate,
+        fromEvent,
+        extractPlaceholders,
+        instantiate,
+        load,
+        save,
+        add,
+        update,
+        remove,
+        exportBundle,
+        parseImportJson,
+        importTemplates,
+        showSaveDialog,
+        showPlaceholderPrompt,
+        showManagerDialog
+    };
+
+    if (root) root.RRCustomQuickEvents = api;
+    if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof window !== 'undefined' ? window : globalThis);
