@@ -53,12 +53,12 @@
         if(r.style==='scifi')for(const sx of [-1,1]){box('frame',[sx*W*.505,H*.34,0],[W*.035,H*.30,D*.91],.025);box('accent',[sx*W*.525,H*.26,0],[.004,.012,D*.60],.003);}
     });
     rule('cabinet-panel-joinery',{form:'cabinet'},['color','details','accent','style'],c=>{
-        const {r,W,H,D,box}=c;
-        for(let j=0;j<r.sections;j++){const w=W*.96/r.sections,x=(j-(r.sections-1)/2)*W*.96/r.sections;
+        const {r,W,H,D,box,rig}=c;
+        for(let j=0;j<r.sections;j++){const w=W*.96/r.sections,x=(j-(r.sections-1)/2)*W*.96/r.sections,draw=()=>{
             if(r.style==='rustic'){edge(c,'frame',[x,H*.51,D/2+.023],w-.012,H*.83,.018,Math.min(.034,w*.12));box('paint',[x,H*.51,D/2+.020],[w*.67,H*.66,.008],.004);}
             if(r.style==='scifi'){box('frame',[x,H*.17,D/2+.024],[w*.88,H*.07,.022],.009);box('accent',[x,H*.19,D/2+.037],[w*.62,.008,.004],.002);}
             if(r.details){for(const y of [H*.19,H*.83])box('metal',[x-w*.42,y,D/2+.022],[.015,H*.045,.008],.003);box('accent',[x+w*.32,H*.53,D/2+.041],[.008,.014,.004],.002);}
-        }
+        };if(rig)rig('Door '+(j+1),'Door'+(j+1),[x-w*.46,H*.51,D/2+.018],draw);else draw();}
     });
     rule('shelf-spines',{form:'bookshelf'},['details','style'],c=>{
         const {r,W,H,D,box,bar}=c;
@@ -82,7 +82,9 @@
         if(r.style==='rustic'){for(const sx of [-1,1])box('frame',[sx*W*.493,H*.50,0],[.018,H*.91,D*.96],.014);box('frame',[0,H*.94,D*.51],[W*.90,.028,.012],.008);}
         if(r.style==='scifi'){for(const sx of [-1,1])for(const y of [H*.09,H*.91])box('frame',[sx*W*.44,y,D*.51],[W*.12,H*.12,.035],.014);box('accent',[0,H*.10,D*.533],[W*.62,.012,.005],.002);}
         if(r.details){const rows=r.form==='fridge'?15:7;for(let j=0;j<rows;j++)bar('metal',[-W*.33,H*(.16+j*.66/rows),-D*.522],[W*.33,H*(.16+j*.66/rows),-D*.522],.003);
-            box('accent',[W*.30,H*.80,D*.55],[W*.10,.014,.005],.003);for(const s of [-1,1])c.bolt([s*W*.35,H*.12,-D*.524],[0,0,-1]);}
+            const badge=()=>box('accent',[W*.30,H*.80,D*.55],[W*.10,.014,.005],.003);
+            if(r.form==='fridge'&&c.rig)c.rig('Door top','DoorTop',[-W*.47,H*.8425,D/2+.023],badge);else badge();
+            for(const s of [-1,1])c.bolt([s*W*.35,H*.12,-D*.524],[0,0,-1]);}
     },notSciTech);
     rule('television-housing',{form:'tv'},['style','color','frameMaterial','frame','accent','details'],c=>{
         const {r,W,H,D,box}=c,sy=H*.62,sh=H*.69;
@@ -138,8 +140,14 @@
     rule('rustic-iron-and-planks',{style:'rustic'},['style'],c=>{
         const {r,W,H,D,box,bolt}=c,f=r.form,I=(p,q)=>box('iron',p,q,.002),rivet=p=>box('iron',p,[.012,.012,.008],.004);
         const strap=(y,z,w)=>{I([0,y,z],[w,.03,.006]);for(const x of [-w*.45,-w*.15,w*.15,w*.45])rivet([x,y,z+.004]);};
-        if(f==='cabinet')for(const y of [H*.25,H*.77])strap(y,D/2+.04,W*.98);
-        if(f==='fridge'){for(const y of [H*.2,H*.55,H*.88]){const w=W*.72;I([-W*.48+w/2,y,D/2+.046],[w,.03,.006]);for(const x of [-W*.44,-W*.25,-W*.06,W*.13])rivet([x,y,D/2+.05]);}box('accent',[0,H*.95,D/2+.048],[W*.3,.03,.006],.006);}
+        if(f==='cabinet')for(let j=0;j<r.sections;j++){const w=W*.96/r.sections,x=(j-(r.sections-1)/2)*W*.96/r.sections,draw=()=>{for(const y of [H*.25,H*.77]){const sw=w-.014;I([x,y,D/2+.04],[sw,.03,.006]);for(const t of [-.40,.40])rivet([x+t*sw,y,D/2+.044]);}};if(c.rig)c.rig('Door '+(j+1),'Door'+(j+1),[x-w*.46,H*.51,D/2+.018],draw);else draw();}
+        if(f==='fridge'){
+            const strapAt=(y)=>{const w=W*.72;I([-W*.48+w/2,y,D/2+.046],[w,.03,.006]);for(const x of [-W*.44,-W*.25,-W*.06,W*.13])rivet([x,y,D/2+.05]);};
+            if(c.rig){
+                c.rig('Door bottom','DoorBottom',[-W*.47,H*.3725,D/2+.023],()=>{for(const y of [H*.2,H*.55])strapAt(y);});
+                c.rig('Door top','DoorTop',[-W*.47,H*.8425,D/2+.023],()=>{strapAt(H*.88);box('accent',[0,H*.95,D/2+.048],[W*.3,.03,.006],.006);});
+            }else{for(const y of [H*.2,H*.55,H*.88])strapAt(y);box('accent',[0,H*.95,D/2+.048],[W*.3,.03,.006],.006);}
+        }
         if(f==='serverRack'){for(const y of [H*.06,H*.94])strap(y,D/2+.04,W*.98);}
         if(f==='bookshelf')for(let j=0;j<r.shelves;j++){const y=H*(.10+j*.85/r.shelves);for(const s of [-1,1])I([s*(W/2-.045),y-.03,D/2-.02],[.012,.05,.012]);}
         if(f==='bed'){for(let j=1;j<6;j++)box('dark',[(j/6-.5)*W,H*.60,-D*.47+.036],[.003,H*.7,.002],.0005);}

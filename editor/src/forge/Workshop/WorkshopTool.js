@@ -392,15 +392,39 @@ class ForgeWorkshop {
         }
     }
 
+    /** Group shareable items into category sections: Project, each Forge kind with items, then Game & Editor Plugins. */
+    _shareSections(designs, plugins) {
+        const sections = [
+            { id: 'project', items: designs.filter(d => d.kind === 'project'), heading: this._t('Project') }
+        ];
+        for (const [kind, spec] of Object.entries(RRWorkshopItems.KINDS)) {
+            sections.push({
+                id: kind,
+                items: designs.filter(d => d.kind === kind),
+                heading: this._t(spec.section || spec.label)
+            });
+        }
+        sections.push(
+            { id: 'plugin-game', items: plugins.filter(p => p.scope === 'game'), heading: this._t('Game Plugins'), compact: true },
+            { id: 'plugin-editor', items: plugins.filter(p => p.scope === 'editor'), heading: this._t('Editor Plugins'), compact: true }
+        );
+        return sections.filter(section => section.items.length);
+    }
+
+    _sectionHead(label, count) {
+        const heading = document.createElement('div');
+        heading.className = 'rr-workshop-section-head';
+        heading.innerHTML = `<span>${this._esc(label)}</span><span class="rr-workshop-section-count">${count}</span>`;
+        return heading;
+    }
+
     _renderShare() {
         const body = this.root.querySelector('.rr-workshop-body');
-        // The project and the designs Save Design kept first, as pictures; then the project's plugins, game then
-        // editor, each under its heading as compact cards (a project may hold dozens: they must not bury the designs).
+        // Organize by category: Project, each Forge tool's saved designs under its own heading, then Game & Editor Plugins
+        // as compact cards (a project may hold dozens of plugins: they must not bury the designs).
         const plugins = typeof RRWorkshopPlugins !== 'undefined' ? RRWorkshopPlugins.listPlugins(this.projectPath) : [];
         const designs = [this._projectEntry()].concat(RRWorkshopItems.listDesigns(this.projectPath));
-        const sections = [{ items: designs, heading: '' },
-            { items: plugins.filter(p => p.scope === 'game'), heading: this._t('Game Plugins'), compact: true },
-            { items: plugins.filter(p => p.scope === 'editor'), heading: this._t('Editor Plugins'), compact: true }].filter(section => section.items.length);
+        const sections = this._shareSections(designs, plugins);
         const all = designs.concat(plugins);
         const published = RRWorkshopItems.readPublished(this.projectPath).items;
         const key = this.selected && RRWorkshopItems.designKey(this.selected);
@@ -409,14 +433,10 @@ class ForgeWorkshop {
         const column = body.querySelector('.rr-workshop-sections');
         const code = '<svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="8 6 2 12 8 18"></polyline><polyline points="16 6 22 12 16 18"></polyline></svg>';
         for (const section of sections) {
-            if (section.heading) {
-                const heading = document.createElement('div');
-                heading.className = 'rr-workshop-section-head';
-                heading.textContent = section.heading;
-                column.appendChild(heading);
-            }
+            if (section.heading) column.appendChild(this._sectionHead(section.heading, section.items.length));
             const grid = document.createElement('div');
             grid.className = 'rr-workshop-grid' + (section.compact ? ' is-compact' : '');
+            grid.dataset.section = section.id;
             column.appendChild(grid);
             for (const design of section.items) {
                 const shared = published[RRWorkshopItems.designKey(design)];
@@ -430,7 +450,7 @@ class ForgeWorkshop {
                 card.querySelector('.rr-workshop-card-name').textContent = design.name;
                 card.querySelector('.rr-workshop-card-sub').textContent = design.kind === 'plugin'
                     ? (design.author || this._kindLabel(design.kind, design.scope))
-                    : this._kindLabel(design.kind, design.scope) + (design.group ? ' · ' + design.group : '');
+                    : (design.group || this._kindLabel(design.kind, design.scope));
                 if (design.kind === 'plugin' && design.description) card.title = design.description;
                 card.addEventListener('click', () => {
                     if (this.busy) return;
@@ -578,6 +598,38 @@ class ForgeWorkshop {
 
     // ── From the Workshop ────────────────────────────────────────────────────
 
+    /** Read an installed Workshop item once into its parsed descriptor (project, plugin, Forge design, Error, or null). */
+    _readSubscribed(item) {
+        if (!item || !item.installed) return null;
+        const project = RRWorkshopProjects.readItem(item.folder);
+        if (project) return project;
+        const plugin = typeof RRWorkshopPlugins !== 'undefined' ? RRWorkshopPlugins.readItem(item.folder) : null;
+        if (plugin) return plugin;
+        return RRWorkshopItems.readItem(item.folder);
+    }
+
+    /** Group subscribed items into the same category sections as Share (Projects, each Forge kind, Plugins, Other). */
+    _subscribedSections(entries) {
+        const categoryOf = ({ read }) => {
+            if (!read || read instanceof Error) return 'other';
+            if (read.kind === 'project') return 'project';
+            if (read.kind === 'plugin') return read.scope === 'editor' ? 'plugin-editor' : 'plugin-game';
+            return RRWorkshopItems.KINDS[read.kind] ? read.kind : 'other';
+        };
+        const order = [{ id: 'project', heading: this._t('Projects') }];
+        for (const [kind, spec] of Object.entries(RRWorkshopItems.KINDS)) {
+            order.push({ id: kind, heading: this._t(spec.section || spec.label) });
+        }
+        order.push(
+            { id: 'plugin-game', heading: this._t('Game Plugins') },
+            { id: 'plugin-editor', heading: this._t('Editor Plugins') },
+            { id: 'other', heading: this._t('Other') }
+        );
+        const buckets = new Map(order.map(s => [s.id, []]));
+        for (const entry of entries) buckets.get(categoryOf(entry)).push(entry);
+        return order.map(s => ({ id: s.id, heading: s.heading, items: buckets.get(s.id) })).filter(s => s.items.length);
+    }
+
     async _renderSubscribed() {
         const body = this.root.querySelector('.rr-workshop-body');
         const steam = window.RRSteam;
@@ -597,17 +649,23 @@ class ForgeWorkshop {
         let info = {};
         try { info = await steam.details(items.map(i => i.id)); } catch (error) { console.warn('[ForgeWorkshop] details', error); }
         if (!list.isConnected) return;
-        for (const item of items) list.appendChild(this._subscribedRow(item, info[item.id] || {}));
+        const entries = items.map(item => ({ item, info: info[item.id] || {}, read: this._readSubscribed(item) }));
+        for (const section of this._subscribedSections(entries)) {
+            const wrap = document.createElement('div');
+            wrap.className = 'rr-workshop-sub-section';
+            wrap.dataset.section = section.id;
+            const head = this._sectionHead(section.heading, section.items.length);
+            wrap.appendChild(head);
+            for (const entry of section.items) wrap.appendChild(this._subscribedRow(entry.item, entry.info, entry.read, wrap, head));
+            list.appendChild(wrap);
+        }
     }
 
-    _subscribedRow(item, info) {
+    _subscribedRow(item, info, preRead, sectionEl = null, headEl = null) {
         const steam = window.RRSteam;
         const row = document.createElement('div');
         row.className = 'rr-workshop-row';
-        // A shared project, else a plugin, else a design.
-        const project = item.installed ? RRWorkshopProjects.readItem(item.folder) : null;
-        const plugin = item.installed && !project && typeof RRWorkshopPlugins !== 'undefined' ? RRWorkshopPlugins.readItem(item.folder) : null;
-        const read = !item.installed ? null : project || plugin || RRWorkshopItems.readItem(item.folder);
+        const read = preRead !== undefined ? preRead : this._readSubscribed(item);
         const ok = read && !(read instanceof Error);
         let src = ok && read.preview ? RRForgeDesigns.picture(read.preview) : '';
         if (!src && /^https:\/\//.test(info.previewUrl || '')) src = info.previewUrl;
@@ -629,7 +687,15 @@ class ForgeWorkshop {
         on('view', () => steam.openItem(item.id));
         on('download', () => { steam.download(item.id); this._line(this._t('Steam is downloading it. Press Refresh in a moment.')); });
         on('unsubscribe', async () => {
-            try { await steam.unsubscribe(item.id); row.remove(); } catch (error) { this._line(String(error && error.message || error), 'error'); }
+            try {
+                await steam.unsubscribe(item.id);
+                row.remove();
+                if (sectionEl) {
+                    const left = sectionEl.querySelectorAll('.rr-workshop-row').length;
+                    if (!left) sectionEl.remove();
+                    else if (headEl) { const c = headEl.querySelector('.rr-workshop-section-count'); if (c) c.textContent = String(left); }
+                }
+            } catch (error) { this._line(String(error && error.message || error), 'error'); }
         });
         on('add', () => read.kind === 'plugin' ? this._addPlugin(read) : this._add(read));
         on('open', () => this._openProject(read));

@@ -99,14 +99,16 @@ test('the light cube rejection only excludes points where the original radial te
         const reach = Math.max(radius, .001);
         for (let x = -5; x <= 5; x++) for (let y = -5; y <= 5; y++) for (let z = -5; z <= 5; z++) {
             const d = [x, y, z].map(v => v * reach / 4);
-            if (Math.max(...d.map(Math.abs)) >= reach)
+            const d2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+            if (d2 >= reach * reach)
                 assert.ok(1 - Math.hypot(...d) / reach <= 1e-15);
         }
     }
     for (const shadows of [false, true]) for (const taps of [1, 5]) {
         const glsl = R.lightGlsl(shadows, taps);
-        const reject = glsl.indexOf('if (max(max(abs(d.x), abs(d.y)), abs(d.z)) >= max(lp.w, 0.001)) continue;');
-        assert.ok(reject >= 0 && reject < glsl.indexOf('float dist = length(d);'));
+        const d2Decl = glsl.indexOf('float d2 = dot(d, d);');
+        const reject = glsl.indexOf('if (d2 >= r * r) continue;');
+        assert.ok(d2Decl >= 0 && reject > d2Decl && reject < glsl.indexOf('float dist = sqrt(d2);'));
         assert.ok(glsl.includes('fall *= smoothstep(aim.w, mix(aim.w, 1.0, 0.35), c);'));
     }
 });

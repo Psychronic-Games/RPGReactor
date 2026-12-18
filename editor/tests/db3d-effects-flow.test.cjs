@@ -17,7 +17,7 @@ test('a selected video effect shows its movie, smoothly, and keeps its card', ()
     // with a whole-object part, every click was a dismissal.
     const at = editor.indexOf('_pickPart(event) {');
     const pick = editor.slice(at, editor.indexOf('_updateHover()', at));
-    assert.match(pick, /if \(this\._cardMode === 'effect' \|\| this\._cardMode === 'look'\) return;/, 'an effect\'s card and a look\'s both stay up');
+    assert.match(pick, /if \(this\._cardMode === 'effect' \|\| this\._cardMode === 'look' \|\| this\._cardMode === 'door'\) return;/, 'an effect\'s card, a look\'s and a door\'s all stay up');
 });
 
 test('a video anchored to a part turns with the part', () => {

@@ -244,97 +244,167 @@ function render3DShape(ctx, w, h, frameIdx, totalFrames, params, shape) {
     const tex = params._textureImage;
     const hasTexture = tex && tex.complete && tex.naturalWidth > 0;
 
+    // Compute face depth & unit normal once for lighting/culling (both textured and shaded untextured paths).
+    const lightDir = [0.42, 0.62, 0.66]; // normalized upper-right-front key light
+    const rimDir   = [-0.65, -0.35, 0.67];
+    const computeFaceData = () => shape.faces.map(face => {
+        const vs = face.verts.map(i => rotated[i]);
+        let cz = 0;
+        for (const p of vs) cz += p[2];
+        cz /= vs.length;
+        const e1 = [vs[1][0]-vs[0][0], vs[1][1]-vs[0][1], vs[1][2]-vs[0][2]];
+        const e2 = [vs[2][0]-vs[0][0], vs[2][1]-vs[0][1], vs[2][2]-vs[0][2]];
+        const n = [
+            e1[1]*e2[2] - e1[2]*e2[1],
+            e1[2]*e2[0] - e1[0]*e2[2],
+            e1[0]*e2[1] - e1[1]*e2[0]
+        ];
+        const nLen = Math.hypot(n[0], n[1], n[2]);
+        const nx = nLen > 1e-9 ? n[0] / nLen : 0;
+        const ny = nLen > 1e-9 ? n[1] / nLen : 0;
+        const nz = nLen > 1e-9 ? n[2] / nLen : 0;
+        return { face, centroidZ: cz, nx, ny, nz, normalZ: nz };
+    }).sort((a, b) => a.centroidZ - b.centroidZ);
+
     // Textured face path: when a texture is loaded AND textureOpacity > 0,
-    // render the faces and return. If textureOpacity is essentially 0, fall
-    // through to the wireframe pass so the user can still see the shape's
-    // structure when they've intentionally hidden the texture.
+    // render the faces with directional shading and return.
     if (hasTexture && shape.faces && (params.textureOpacity == null || params.textureOpacity >= 0.01)) {
         const texOpacity = (params.textureOpacity != null) ? params.textureOpacity : 1.0;
         ctx.save();
         ctx.globalAlpha = (ctx.globalAlpha || 1) * texOpacity;
-        // Compute face centroids/normals for sorting + backface culling.
-        const faceData = shape.faces.map(face => {
-            const vs = face.verts.map(i => rotated[i]);
-            // Centroid depth = avg z (for back-to-front sort).
-            let cz = 0;
-            for (const p of vs) cz += p[2];
-            cz /= vs.length;
-            // Normal via two edges of the face.
-            const e1 = [vs[1][0]-vs[0][0], vs[1][1]-vs[0][1], vs[1][2]-vs[0][2]];
-            const e2 = [vs[2][0]-vs[0][0], vs[2][1]-vs[0][1], vs[2][2]-vs[0][2]];
-            const n = [
-                e1[1]*e2[2] - e1[2]*e2[1],
-                e1[2]*e2[0] - e1[0]*e2[2],
-                e1[0]*e2[1] - e1[1]*e2[0]
-            ];
-            // Normalise so the cull threshold is a true cosine-of-angle
-            // rather than a face-area magnitude — otherwise tiny faces
-            // (e.g. the bullet's tip-fan triangles at the apex) get
-            // culled even when they face the camera dead-on, because
-            // their raw cross-product magnitude is much smaller than
-            // the threshold despite n_z/|n| being ≈ 1.
-            const nLen = Math.hypot(n[0], n[1], n[2]);
-            const nZNorm = nLen > 1e-9 ? n[2] / nLen : 0;
-            return { face, centroidZ: cz, normalZ: nZNorm };
-        }).sort((a, b) => a.centroidZ - b.centroidZ); // back-to-front
+        const faceData = computeFaceData();
 
         for (const fd of faceData) {
-            // Backface cull (camera at +z), unless the shape opts out via
-            // `shape.doubleSided` (e.g. Möbius strip — single-sided surface
-            // with no consistent outward direction, every face must render).
-            // 0.01 ≈ cos(89.4°) — drop only near-edge-on slivers.
             if (!shape.doubleSided && fd.normalZ <= 0.01) continue;
             const f = fd.face;
             const screen = f.verts.map(i => projected[i]);
             const uvs = f.uvs.map(([u, v]) => [u * tex.naturalWidth, v * tex.naturalHeight]);
-            // Triangulate (fan) and texture-map each triangle.
             for (let i = 1; i < f.verts.length - 1; i++) {
                 drawTexturedTriangle(ctx, tex,
                     [uvs[0][0],uvs[0][1], uvs[i][0],uvs[i][1], uvs[i+1][0],uvs[i+1][1]],
                     [screen[0].x,screen[0].y, screen[i].x,screen[i].y, screen[i+1].x,screen[i+1].y]
                 );
             }
+            // Subtle directional shading overlay so textured 3D shapes read with real form instead of flat stickers.
+            const flip = (shape.doubleSided && fd.nz < 0) ? -1 : 1;
+            const ndl = Math.max(0, (fd.nx * lightDir[0] + fd.ny * lightDir[1] + fd.nz * lightDir[2]) * flip);
+            if (ndl < 0.72) {
+                ctx.beginPath();
+                ctx.moveTo(screen[0].x, screen[0].y);
+                for (let i = 1; i < screen.length; i++) ctx.lineTo(screen[i].x, screen[i].y);
+                ctx.closePath();
+                ctx.fillStyle = `rgba(0,0,0,${((0.72 - ndl) * 0.42).toFixed(3)})`;
+                ctx.fill();
+            } else if (ndl > 0.85) {
+                ctx.beginPath();
+                ctx.moveTo(screen[0].x, screen[0].y);
+                for (let i = 1; i < screen.length; i++) ctx.lineTo(screen[i].x, screen[i].y);
+                ctx.closePath();
+                ctx.fillStyle = `rgba(255,255,255,${((ndl - 0.85) * 0.9).toFixed(3)})`;
+                ctx.fill();
+            }
         }
         ctx.restore();
-        // Only skip the wireframe pass if the texture is essentially opaque.
-        // For partial textureOpacity, fall through to draw wireframe over the
-        // texture so the grid lines stay visible (e.g. for a "holographic
-        // planet" look — translucent surface + visible meridians).
         if (params.textureOpacity == null || params.textureOpacity >= 0.99) return;
     }
 
-    // Wireframe edges, depth-sorted.
-    if (!shape.edges) return;
-    const sortedEdges = shape.edges.map(([a, b]) => ({
-        a, b, avgDepth: (projected[a].depth + projected[b].depth) / 2
-    })).sort((e1, e2) => e1.avgDepth - e2.avgDepth);
+    // Untextured shaded 3D form pass: translucent directional-lit faces give every
+    // 3D shape & object genuine volume, highlights, and depth beneath its glowing edges.
+    if (!hasTexture && shape.faces && shape.faces.length > 0 && typeof mixHexColors === 'function') {
+        const faceData = computeFaceData();
+        const parseHex = (h) => {
+            const s = String(h || '#ffffff').replace('#', '');
+            return [parseInt(s.slice(0, 2), 16) || 0, parseInt(s.slice(2, 4), 16) || 0, parseInt(s.slice(4, 6), 16) || 0];
+        };
+        const baseRGB = parseHex(color);
+        const darkRGB = parseHex(mixHexColors(color, '#070c16', 0.72));
+        const midRGB  = parseHex(mixHexColors(color, '#111a2a', 0.25));
+        const hiRGB   = parseHex(mixHexColors(color, '#ffffff', 0.62));
+        const hx = lightDir[0], hy = lightDir[1], hz = lightDir[2] + 1;
+        const invHLen = 1 / (Math.hypot(hx, hy, hz) || 1);
+        const hxn = hx * invHLen, hyn = hy * invHLen, hzn = hz * invHLen;
 
-    for (const e of sortedEdges) {
-        const pa = projected[e.a], pb = projected[e.b];
-        const depthAlpha = 0.25 + 0.75 * Math.max(0, Math.min(1, (e.avgDepth + 2) / 4));
-        if (glow > 0.01) {
-            // Two glow strokes for substantial halo around wireframe edges.
-            // Outer (wider, fainter) + inner (narrower, brighter).
+        ctx.save();
+        for (let fi = 0; fi < faceData.length; fi++) {
+            const fd = faceData[fi];
+            if (!shape.doubleSided && fd.normalZ <= 0.01) continue;
+            const flip = (shape.doubleSided && fd.nz < 0) ? -1 : 1;
+            const nx = fd.nx * flip, ny = fd.ny * flip, nz = fd.nz * flip;
+            const diff = Math.max(0, nx * lightDir[0] + ny * lightDir[1] + nz * lightDir[2]);
+            const invNz = 1 - Math.max(0, nz);
+            const rimDot = Math.max(0, nx * rimDir[0] + ny * rimDir[1] + nz * rimDir[2]);
+            const rim = invNz * invNz * (0.35 + 0.65 * rimDot);
+            const ndh = Math.max(0, nx * hxn + ny * hyn + nz * hzn);
+            const spec = ndh > 0.5 ? Math.pow(ndh, 18) : 0;
+
+            let cr, cg, cb;
+            if (diff < 0.5) {
+                const u = diff * 2;
+                cr = darkRGB[0] + (midRGB[0] - darkRGB[0]) * u;
+                cg = darkRGB[1] + (midRGB[1] - darkRGB[1]) * u;
+                cb = darkRGB[2] + (midRGB[2] - darkRGB[2]) * u;
+            } else {
+                const u = (diff - 0.5) * 2;
+                cr = midRGB[0] + (hiRGB[0] - midRGB[0]) * u;
+                cg = midRGB[1] + (hiRGB[1] - midRGB[1]) * u;
+                cb = midRGB[2] + (hiRGB[2] - midRGB[2]) * u;
+            }
+            if (spec > 0.08) {
+                const u = Math.min(0.85, spec * 0.9);
+                cr += (255 - cr) * u; cg += (255 - cg) * u; cb += (255 - cb) * u;
+            } else if (rim > 0.1) {
+                const u = Math.min(0.55, rim * 0.6);
+                cr += (baseRGB[0] - cr) * u; cg += (baseRGB[1] - cg) * u; cb += (baseRGB[2] - cb) * u;
+            }
+            const faceAlpha = Math.min(0.88, 0.36 + 0.28 * diff + 0.22 * rim + 0.25 * spec);
+            const verts = fd.face.verts;
+            ctx.beginPath();
+            const p0 = projected[verts[0]];
+            ctx.moveTo(p0.x, p0.y);
+            for (let i = 1; i < verts.length; i++) {
+                const pi = projected[verts[i]];
+                ctx.lineTo(pi.x, pi.y);
+            }
+            ctx.closePath();
+            ctx.fillStyle = `rgba(${cr | 0},${cg | 0},${cb | 0},${faceAlpha.toFixed(3)})`;
+            ctx.fill();
+        }
+        ctx.restore();
+    }
+
+    // Wireframe edges, depth-bucketed back-to-front (6 bins -> <=18 strokes instead of 1,500+).
+    if (!shape.edges) return;
+    const BINS = 6;
+    const bins = Array.from({ length: BINS }, () => []);
+    for (let i = 0; i < shape.edges.length; i++) {
+        const edge = shape.edges[i];
+        const pa = projected[edge[0]], pb = projected[edge[1]];
+        const normD = Math.max(0, Math.min(0.9999, ((pa.depth + pb.depth) * 0.5 + 2) * 0.25));
+        const bi = (normD * BINS) | 0;
+        bins[bi].push(pa.x, pa.y, pb.x, pb.y);
+    }
+
+    const hasGlow = glow > 0.01;
+    ctx.lineCap = 'round';
+    for (let bi = 0; bi < BINS; bi++) {
+        const segs = bins[bi];
+        if (segs.length === 0) continue;
+        const depthAlpha = 0.25 + 0.75 * ((bi + 0.5) / BINS);
+        ctx.beginPath();
+        for (let s = 0; s < segs.length; s += 4) {
+            ctx.moveTo(segs[s], segs[s + 1]);
+            ctx.lineTo(segs[s + 2], segs[s + 3]);
+        }
+        if (hasGlow) {
             ctx.strokeStyle = hexWithAlpha(color, 0.25 * glow * depthAlpha);
             ctx.lineWidth = edgeWidth + 5 * glow;
-            ctx.lineCap = 'round';
-            ctx.beginPath();
-            ctx.moveTo(pa.x, pa.y);
-            ctx.lineTo(pb.x, pb.y);
             ctx.stroke();
             ctx.strokeStyle = hexWithAlpha(color, 0.45 * glow * depthAlpha);
             ctx.lineWidth = edgeWidth + 2 * glow;
-            ctx.beginPath();
-            ctx.moveTo(pa.x, pa.y);
-            ctx.lineTo(pb.x, pb.y);
             ctx.stroke();
         }
         ctx.strokeStyle = hexWithAlpha(color, 0.55 * depthAlpha);
         ctx.lineWidth = edgeWidth;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(pa.x, pa.y);
-        ctx.lineTo(pb.x, pb.y);
         ctx.stroke();
     }
 }

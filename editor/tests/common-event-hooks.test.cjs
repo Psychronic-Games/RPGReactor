@@ -226,12 +226,128 @@ test('BattleManager and Scene_Menu/Save/Shop wire all lifecycle hook points', ()
     for (const key of ['preBattle', 'preAction', 'postAction', 'preVictory', 'postVictory', 'preDefeat', 'postBattle']) {
         assert.ok(managers.includes(`"${key}"`), `reactor_managers.js wires ${key}`);
     }
-    // postBattle must be reserved after clearCommonEventReservation so it survives battle end.
+    // postVictory must be reserved BEFORE postBattle, both after clearCommonEventReservation.
     const endBattle = managers.slice(managers.indexOf('BattleManager.endBattle = function'), managers.indexOf('BattleManager.updateBattleEnd = function'));
-    assert.ok(endBattle.indexOf('clearCommonEventReservation()') < endBattle.indexOf('reserve("postBattle")'));
+    assert.ok(endBattle.indexOf('clearCommonEventReservation()') < endBattle.indexOf('reserve("postVictory")'));
+    assert.ok(endBattle.indexOf('reserve("postVictory")') < endBattle.indexOf('reserve("postBattle")'));
 
     const scenes = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_scenes.js'), 'utf8');
     for (const key of ['openMainMenu', 'openSaveMenu', 'onSave', 'openShop']) {
         assert.ok(scenes.includes(`"${key}"`), `reactor_scenes.js wires ${key}`);
     }
+    assert.ok(scenes.includes('fromSubMenu'), 'Scene_Menu skips openMainMenu when returning from a sub-menu');
+
+    // On-Map Battles, Custom UI, and MV-compat also wire hooks.
+    const fight = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_fight.js'), 'utf8');
+    for (const key of ['preBattle', 'preAction', 'postAction', 'preVictory', 'preDefeat', 'postVictory', 'postBattle']) {
+        assert.ok(fight.includes(`"${key}"`), `reactor_fight.js wires ${key}`);
+    }
+    const ui = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_ui.js'), 'utf8');
+    for (const key of ['openMainMenu', 'openSaveMenu', 'onSave', 'openShop']) {
+        assert.ok(ui.includes(`"${key}"`), `reactor_ui.js wires ${key}`);
+    }
+    const mv = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_mv_compat.js'), 'utf8');
+    assert.ok(mv.includes('ReactorCommonEventHooks.run("postAction"'), 'reactor_mv_compat.js wires postAction');
+});
+
+test('multi-frame hooks finish via updatePending, menus do not leak $gameMessage, preDeath can save a battler, and chained deaths fire per battler', () => {
+    const { context, log } = createRuntime();
+    context.$gameMessage = {
+        _texts: [],
+        isBusy() { return this._texts.length > 0; },
+        add(text) { this._texts.push(text); },
+        setFaceImage() {}, setFacePlay() {}, setBackground() {}, setPositionType() {}, setSpeakerName() {},
+        clear() { this._texts.length = 0; }
+    };
+    context.Graphics = { frameCount: 0 };
+    context.SceneManager = { _scene: { _messageWindow: null }, isSceneChanging: () => false };
+
+    // 1. Menu scene with no _messageWindow: runs pre-message commands immediately, defers Show Text + post commands without leaking $gameMessage.
+    context.$dataSystem.rrCommonEventHooks = { onSave: 1, preBattle: 2, preDeath: 3, postDeath: 4 };
+    context.$dataCommonEvents[1] = {
+        id: 1,
+        list: [
+            { code: 355, indent: 0, parameters: ['__log.push("beforeMsg");'] },
+            { code: 101, indent: 0, parameters: ['', 0, 0, 2, ''] },
+            { code: 401, indent: 0, parameters: ['Saved!'] },
+            { code: 355, indent: 0, parameters: ['__log.push("afterMsg");'] },
+            { code: 0, indent: 0, parameters: [] }
+        ]
+    };
+    context.$gameParty = { inBattle: () => false };
+    assert.equal(context.ReactorCommonEventHooks.run('onSave'), true);
+    assert.deepEqual(log, ['beforeMsg']);
+    assert.equal(context.$gameMessage.isBusy(), false, '$gameMessage must not leak in a scene without Window_Message');
+    assert.equal(context.ReactorCommonEventHooks.hasPending(false), true);
+    // Returning to map ticks updatePending -> shows message, then once message clears, finishes afterMsg.
+    context.SceneManager._scene = { _messageWindow: {} };
+    context.ReactorCommonEventHooks.updatePending(false);
+    assert.deepEqual(context.$gameMessage._texts, ['Saved!']);
+    context.$gameMessage.clear();
+    context.ReactorCommonEventHooks.updatePending(false);
+    assert.deepEqual(log, ['beforeMsg', 'afterMsg']);
+    assert.equal(context.ReactorCommonEventHooks.hasPending(false), false);
+
+    // 2. Waiting battle hook finishes after Wait counts down.
+    log.length = 0;
+    context.$gameParty = { inBattle: () => true };
+    context.$dataCommonEvents[2] = {
+        id: 2,
+        list: [
+            { code: 355, indent: 0, parameters: ['__log.push("step1");'] },
+            { code: 230, indent: 0, parameters: [2] },
+            { code: 355, indent: 0, parameters: ['__log.push("step2");'] },
+            { code: 0, indent: 0, parameters: [] }
+        ]
+    };
+    context.ReactorCommonEventHooks.run('preBattle');
+    assert.deepEqual(log, ['step1']);
+    assert.equal(context.ReactorCommonEventHooks.hasPending(true), true);
+    context.ReactorCommonEventHooks.updatePending(true);
+    context.ReactorCommonEventHooks.updatePending(true);
+    context.ReactorCommonEventHooks.updatePending(true);
+    assert.deepEqual(log, ['step1', 'step2']);
+    assert.equal(context.ReactorCommonEventHooks.hasPending(true), false);
+
+    // 3. preDeath saving a battler (restoring HP > 0) aborts death and prevents adding deathStateId.
+    log.length = 0;
+    context.$dataCommonEvents[3] = {
+        id: 3,
+        list: [
+            { code: 355, indent: 0, parameters: ['const b = $gameTemp._rrHookContext.battler; __log.push("pre:" + b.name); if (b.saveMe) b._hp = 1; if (b.chainTarget) b.chainTarget.die();'] },
+            { code: 0, indent: 0, parameters: [] }
+        ]
+    };
+    context.$dataCommonEvents[4] = {
+        id: 4,
+        list: [
+            { code: 355, indent: 0, parameters: ['__log.push("post:" + $gameTemp._rrHookContext.battler.name);'] },
+            { code: 0, indent: 0, parameters: [] }
+        ]
+    };
+    const makeBattler = (name, extra = {}) => Object.assign(Object.create(context.Game_BattlerBase.prototype), {
+        name,
+        _hp: 10,
+        _states: [5],
+        _stateTurns: {},
+        _buffs: [0, 0, 0, 0, 0, 0, 0, 0],
+        _buffTurns: [0, 0, 0, 0, 0, 0, 0, 0],
+        deathStateId: () => 1,
+        isRestricted: () => false,
+        sortStates() {},
+        onRestrict() {}
+    }, extra);
+
+    const saved = makeBattler('Hero', { saveMe: true });
+    saved.addNewState(1);
+    assert.equal(saved._hp, 1);
+    assert.deepEqual(saved._states, [5], 'saved battler keeps states and does not gain deathStateId');
+    assert.deepEqual(log, ['pre:Hero'], 'postDeath skipped when preDeath saved the battler');
+
+    // 4. Chained death: killing a second distinct battler inside preDeath still fires the second battler's hooks.
+    log.length = 0;
+    const victimB = makeBattler('B');
+    const victimA = makeBattler('A', { chainTarget: victimB });
+    victimA.die();
+    assert.deepEqual(log, ['pre:A', 'pre:B', 'post:B', 'post:A']);
 });

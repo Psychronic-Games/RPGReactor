@@ -1,0 +1,42 @@
+[
+  {
+    "file": "01-voiceover-studio.jpg",
+    "title": "Voiceover Studio with 522 real accented speakers and live waveform",
+    "caption": "Record with a live animated microphone waveform, transform your delivery into 522 real speakers across 30 accents, shape voices live on a loop, and organize takes into real folders."
+  },
+  {
+    "file": "02-music-generator.jpg",
+    "title": "Music Generator with Mix & Effects and Takes Organizer",
+    "caption": "Choose from 36 RPG styles, manage unlimited takes in real subfolders, and shape tracks live with Mix & Effects presets, Auto-Level, EQ, filters, and seamless-looping reverb."
+  },
+  {
+    "file": "03-icon-generator.jpg",
+    "title": "Forge Icon Generator",
+    "caption": "Generate 32x32 pixel-art icons offline on your computer and drag, flip, rotate, or place them directly into your project's IconSet."
+  },
+  {
+    "file": "04-prop-elevator.jpg",
+    "title": "3D Prop Builder Elevators and rigged animations",
+    "caption": "Build walkable futuristic, modern, classic, or industrial elevators with customizable controls and animated open/close doors, alongside new rigged animations across existing 3D props."
+  },
+  {
+    "file": "05-animations-overhaul.jpg",
+    "title": "Upgraded 2D and 3D Animation Generators",
+    "caption": "Richer procedural 2D sprite sheets and 3D Effekseer effects with faster startup and smoother 30 fps previews."
+  },
+  {
+    "file": "06-doors-and-fog.jpg",
+    "title": "3D Map Fog and Custom Openings",
+    "caption": "Per-map 3D atmospheric fog with linear Start/End tile controls and live editor preview, alongside round/square/triangular Custom Openings and one-step animated 3D doors."
+  },
+  {
+    "file": "07-database-organization.jpg",
+    "title": "Database Folders, Custom Resource Pools, and Reference Tracking",
+    "caption": "Organize Database entries, Switches/Variables, and Map Events into folders, define Custom Extra Resource Pools (like Stamina or Rage), and track or bulk-replace references across Database and maps."
+  },
+  {
+    "file": "08-workshop-categories.jpg",
+    "title": "Steam Workshop organized by Forge category",
+    "caption": "Browse and share Forge designs in clean, dedicated sections for Characters, Props, Animations, Effects, Sounds, Voices, Music, Icons, and Plugins."
+  }
+]

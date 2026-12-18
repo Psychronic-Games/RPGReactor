@@ -1,0 +1,28 @@
+{
+  "builder": "music",
+  "version": 1,
+  "recipe": {
+    "model": "sa3m",
+    "prompt": "dark synthwave, space battle theme, driving analog bass, sweeping melody, epic synths, double-kick drums",
+    "lyrics": " [instrumental]",
+    "instrumental": true,
+    "vocals": "any",
+    "seconds": 60,
+    "bpm": 150,
+    "keyscale": "",
+    "seed": 17820009,
+    "loopMode": "loop",
+    "tune": {},
+    "audio": "take-mxp51ksx9dv-mxtbbv48.flac",
+    "cover": "take-mxp51ksx9dv-mxtbbv48.jpg",
+    "coverSize": {
+      "width": 1000,
+      "height": 1000
+    },
+    "track": {
+      "loops": true,
+      "start": 0,
+      "end": 2457600
+    }
+  }
+}

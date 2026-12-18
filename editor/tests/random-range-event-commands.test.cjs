@@ -185,4 +185,18 @@ test('runtime Game_Interpreter executes Random ranges for all 9 commands includi
     setRoll(999);
     interp.command230([90, 30]);
     assert.equal(state.waited, 90);
+    // Wait with null second param is treated as fixed duration, not 0..N random.
+    interp.command230([45, null]);
+    assert.equal(state.waited, 45);
+});
+
+test('DatabaseTroopEditor enemySlotDescription formats Random ranges for 331/332/342', () => {
+    const src = fs.readFileSync(path.join(editorRoot, 'src', 'database', 'DatabaseTroopEditor.js'), 'utf8');
+    const DatabaseTroopEditor = vm.runInNewContext(`${src}\nDatabaseTroopEditor;`, { window: {}, console });
+    const ed = Object.create(DatabaseTroopEditor.prototype);
+    ed.databaseManager = {};
+    ed.enemySlotLabel = idx => (idx === -1 ? 'Entire Troop' : `#${idx + 1} Slime`);
+    assert.equal(ed.enemySlotDescription({ code: 331, parameters: [0, 1, 2, 20, false, 50] }), '#1 Slime: -20–50');
+    assert.equal(ed.enemySlotDescription({ code: 332, parameters: [0, 0, 2, 5, 15] }), '#1 Slime: +5–15');
+    assert.equal(ed.enemySlotDescription({ code: 342, parameters: [-1, 0, 2, 10, 25] }), 'Entire Troop: +10–25');
 });

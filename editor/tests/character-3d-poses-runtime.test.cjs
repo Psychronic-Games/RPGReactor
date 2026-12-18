@@ -50,7 +50,7 @@ test('a saved character carries its motions as clips the game plays by name, key
     const names = clips.map(c => c.name);
     // The movement states the game plays a model's own clips for, without anyone setting them up.
     const states = Object.fromEntries(R.ownClipAnimations([], names.map(name => ({ name })), null).map(rule => [rule.trigger, rule.clip]));
-    assert.deepEqual(states, { walking: 'Walk', dashing: 'Run', jumping: 'Jump', swimming: 'Swim', treading: 'Tread Water', climbing: 'Climb' });
+    assert.deepEqual(states, { walking: 'Walk', dashing: 'Run', jumping: 'Jump', swimming: 'Swim', treading: 'Tread Water', climbing: 'Climb', crouchWalking: 'Crouch Walk' });
     for (const n of ['Sword Swing', 'Guard', 'Hit', 'Death', 'Cast Spell', 'Throw', 'Dodge', 'Pistol Aim', 'Rifle Aim', 'Fight Stance']) assert.ok(names.includes(n), n);
     assert.deepEqual(Poses.gameClips(bones, body, 'none'), []);
     assert.ok(Poses.gameClips(bones, body, 'all').length === Poses.GAME_CLIPS.length, 'all the motions');

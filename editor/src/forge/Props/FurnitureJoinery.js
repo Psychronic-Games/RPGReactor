@@ -97,26 +97,33 @@
             for(let j=0;j<3;j++){const a=j/3*TAU;bar('metal',[0,shadeLow+.07,0],[Math.cos(a)*rad*(1-.47*.07/(shadeHigh-shadeLow)),shadeLow+.07,Math.sin(a)*rad*(1-.47*.07/(shadeHigh-shadeLow))],.004);}
             put('metal',CM.revolve([[.020,shadeLow+.03],[.020,shadeLow+.10],[.014,shadeLow+.11],[0,shadeLow+.11]],32));
             put('bulb',CM.revolve([[0,shadeLow+.08],[.014,shadeLow+.08],[.032,shadeLow+.13],[.035,shadeLow+.16],[.024,shadeLow+.19],[0,shadeLow+.20]],40));
+            if(c.effect)c.effect({type:'light',trigger:'always',anchor:{mode:'offset',offset:[0,shadeLow+.14,0]},light:{color:r.accent,intensity:1.25,radius:Math.round(Math.max(2.5,H*2.2)*100)/100}});
             if(r.details){tube('trim',[[.02,.08,0],[.03,.012,.04],[.08,.010,.17],[rad*.9,.010,rad*.6]],.003);
             box('trim',[rad*.75,.018,rad*.55],[.05,.025,.07],.010);}return true;
         }
         return false;
     }
     function details(c){
-        const {r,W,H,D,put,box,bar}=c;if(!r.details)return;
+        const {r,W,H,D,put,box,bar,rig}=c;if(!r.details)return;
         if(r.form==='cabinet')for(let j=0;j<r.sections;j++){
             const w=W*.96/r.sections,x=(j-(r.sections-1)/2)*W*.96/r.sections,z=D/2+.022;
-            const F=CM.frame([x,H*.51,z],[1,0,0],[0,1,0]);put('wood',CM.bezel(F,w-.018,H*.83,.016,.025,.004).housing);
-            put('frame',CM.bezel({...F,o:[x,H*.51,z+.006]},w-.080,H*.75,.006,.007,.002).housing);
-            for(const y of [H*.22,H*.79]){box('metal',[x-w*.40,y,z+.003],[.016,.055,.015],.003);bar('metal',[x-w*.40,y-.025,z+.014],[x-w*.40,y+.025,z+.014],.004);}
+            const draw=()=>{
+                const F=CM.frame([x,H*.51,z],[1,0,0],[0,1,0]);put('wood',CM.bezel(F,w-.018,H*.83,.016,.025,.004).housing);
+                put('frame',CM.bezel({...F,o:[x,H*.51,z+.006]},w-.080,H*.75,.006,.007,.002).housing);
+                for(const y of [H*.22,H*.79]){box('metal',[x-w*.40,y,z+.003],[.016,.055,.015],.003);bar('metal',[x-w*.40,y-.025,z+.014],[x-w*.40,y+.025,z+.014],.004);}
+            };
+            if(rig)rig('Door '+(j+1),'Door'+(j+1),[x-w*.46,H*.51,D/2+.018],draw);else draw();
         }
         if(['chair','bench','table','desk'].includes(r.form)){
             const y=r.form==='chair'?H*.38:r.form==='bench'?H*.50:H*.86;
             for(const side of [-1,1]){box(r.frameMaterial==='wood'?'wood':'metal',[side*W*.41,y,0],[.028,.055,D*.70],.006);}
             if(['table','desk','bench'].includes(r.form))for(const side of [-1,1])box('wood',[0,y,side*D*.36],[W*.83,.065,.025],.005);
         }
-        if(r.form==='drawers')for(let j=0;j<3;j++){
-            const y=H*(.18+j*.30),F=CM.frame([0,y,D*.504],[1,0,0],[0,1,0]);put('frame',CM.bezel(F,W*.92,H*.27,.008,.010,.002).housing);
+        if(r.form==='drawers')for(let j=0;j<r.drawers;j++){
+            const h=H*.86/r.drawers,y=H*.1+h*(j+.5),draw=()=>{
+                const F=CM.frame([0,y,D*.504],[1,0,0],[0,1,0]);put('frame',CM.bezel(F,W*.92,Math.max(.03,h-.014),.008,.010,.002).housing);
+            };
+            if(rig&&j===r.drawers-1)rig('Top drawer','TopDrawer',[0,y,D*.51],draw);else draw();
         }
     }
     const api={IDS,build,details};root.RRFurnitureJoinery=api;if(typeof module!=='undefined'&&module.exports)module.exports=api;

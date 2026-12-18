@@ -144,7 +144,7 @@
             background: var(--color-bg-panel);
             border: 1px solid var(--color-accent-border-strong);
             border-radius: var(--radius-md);
-            z-index: 100000;
+            z-index: 100090;
             box-shadow: var(--shadow-popup);
             font-family: inherit;
         `;

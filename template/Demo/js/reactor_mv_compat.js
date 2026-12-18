@@ -5547,6 +5547,9 @@
         // stock body's event itself — a runtime that muted its own feed
         // on MV-authored games would be a gap, not a compatibility choice.
         BattleManager.endAction = function() {
+            if (typeof ReactorCommonEventHooks !== "undefined") {
+                ReactorCommonEventHooks.run("postAction", { subject: this._subject, action: this._action });
+            }
             ReactorEvents.emit("actionEnd", { subject: this._subject });
             this._logWindow.endAction(this._subject);
             this._phase = "turn";

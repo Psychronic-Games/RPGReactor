@@ -2330,17 +2330,18 @@ class AnimationGenerator {
         const gen = (this._sheetRenderGen = (this._sheetRenderGen || 0) + 1);
         const ctx = canvas.getContext('2d');
         ctx.clearRect(0, 0, canvas.width, canvas.height);
-        const frameTmp = document.createElement('canvas');
-        frameTmp.width = this.frameWidth;
-        frameTmp.height = this.frameHeight;
+        if (!this._sheetFrameTmp || this._sheetFrameTmp.width !== this.frameWidth || this._sheetFrameTmp.height !== this.frameHeight) {
+            this._sheetFrameTmp = document.createElement('canvas');
+            this._sheetFrameTmp.width = this.frameWidth;
+            this._sheetFrameTmp.height = this.frameHeight;
+        }
+        const frameTmp = this._sheetFrameTmp;
         const fCtx = frameTmp.getContext('2d');
         fCtx.imageSmoothingEnabled = (this.interpolation === 'linear');
-        // Time-budgeted chunking: yield to the UI thread whenever a chunk has
-        // consumed ≥ 8ms. This keeps the event loop responsive regardless of
-        // how expensive each frame render is — a single heavy frame (e.g. Fire
-        // at high settings) yields immediately after that frame rather than
-        // blocking for a fixed count of 5 potentially-slow frames.
-        const BUDGET_MS = 8;
+        // Time-budgeted chunking aligned to display frames (rAF): yield whenever
+        // a chunk uses >= 5ms so sheet baking never causes visible stutters in
+        // the live 30fps preview loop during initial load or animation switching.
+        const BUDGET_MS = 5;
         let chunkStart = performance.now();
         for (let i = 0; i < this.frameCount; i++) {
             if ((this._sheetRenderGen || 0) !== gen) return; // cancelled by newer request
@@ -2349,7 +2350,7 @@ class AnimationGenerator {
             const row = Math.floor(i / SHEET_COLUMNS);
             ctx.drawImage(frameTmp, col * this.frameWidth, row * this.frameHeight);
             if (performance.now() - chunkStart >= BUDGET_MS) {
-                await new Promise(r => setTimeout(r, 0));
+                await new Promise(r => requestAnimationFrame(r));
                 chunkStart = performance.now();
             }
         }

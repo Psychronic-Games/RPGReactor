@@ -877,7 +877,7 @@ test("Database, Controls, Physics offers the walk-up rule: a switch and a height
     const editor = read("editor/src/database/DatabaseControlsEditor.js");
     assert.match(editor, /class="rr-controls-stepup"\$\{physics\.stepUp !== false \? . checked. : ..\}/);
     assert.match(editor, /data-field="stepUpReach" min="0" max="20" step="0\.25" value="\$\{physics\.stepUpReach\}"/);
-    assert.match(editor, /stepUp: true, stepUpReach: 1\.5, battleClimb: true, climbHeight: 6, climbCost: 0\.75, battleFall: 'hurt', lethalFall: 'ask' \}, this\.system\(\)\.reactorPhysics/);
+    assert.match(editor, /stepUp: true, stepUpReach: 1\.5, battleClimb: true, climbHeight: 6, climbCost: 0\.75, battleFall: 'hurt', lethalFall: 'ask'[^}]*\}, this\.system\(\)\.reactorPhysics/);
     assert.match(editor, /querySelector\(.\.rr-controls-stepup.\)\.addEventListener\(.change., event => \{ const p = this\.physics\(\); p\.stepUp = event\.target\.checked; this\.savePhysics\(p\); \}\);/);
     const phrases = ["Climb low ledges by walking into them", "Height climbed by walking",
         "A ledge up to the height climbed by walking is climbed or stepped down by walking into it for a moment."];

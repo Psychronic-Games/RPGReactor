@@ -161,3 +161,40 @@ test('EventManager.placeCustomQuickEvent instantiates and commits a custom templ
     assert.equal(committed[0].name, 'Luna');
     assert.equal(committed[0].pages[0].list[1].parameters[0], 'Welcome to Oakhaven!');
 });
+
+test('normalizeTemplate fills full MZ page defaults, handles 405, resolves defaults when values omitted, caps 80-char dedup, and handles storage quota errors', () => {
+    const minimal = {
+        name: 'A'.repeat(80),
+        event: {
+            name: '{{Title|Scroll}}',
+            pages: [{ list: [{ code: 405, indent: 0, parameters: ['Hello {{Hero|Traveler}}'] }] }]
+        }
+    };
+    const norm = CustomQuickEvents.normalizeTemplate(minimal);
+    assert.ok(norm);
+    const page = norm.event.pages[0];
+    assert.equal(page.conditions.switch1Id, 1);
+    assert.equal(page.image.direction, 2);
+    assert.equal(page.moveRoute.repeat, true);
+    assert.equal(page.list[page.list.length - 1].code, 0, 'terminator code 0 appended');
+
+    // Instantiate without values still resolves {{Key|Default}} placeholders (including code 405).
+    const placed = CustomQuickEvents.instantiate(norm, 7, 1, 2);
+    assert.equal(placed.name, 'Scroll');
+    assert.equal(placed.pages[0].list[0].parameters[0], 'Hello Traveler');
+
+    // Deduplicating an 80-char template keeps the " (2)" suffix within 80 chars.
+    const store = memoryStorage();
+    CustomQuickEvents.add(norm, store);
+    CustomQuickEvents.importTemplates([norm], { mode: 'keep', storage: store });
+    const saved = CustomQuickEvents.load(store);
+    assert.equal(saved.length, 2);
+    assert.ok(saved[1].name.length <= 80 && saved[1].name.endsWith(' (2)'), `got "${saved[1].name}"`);
+
+    // QuotaExceededError in save() returns false instead of throwing uncaught.
+    const fullStorage = {
+        getItem() { return null; },
+        setItem() { throw new Error('QuotaExceededError'); }
+    };
+    assert.equal(CustomQuickEvents.save([norm], fullStorage), false);
+});

@@ -665,7 +665,7 @@ test('the map note is the 3D switch, the sidecar always loads on disk, and flat-
         /else if \(!\(mapData\.meta/,
         'no note designation gates the sidecar fetch — every map asks');
     assert.match(r3d, /this\.applyEventModelPose\(state\.object, spec, this\.characterModelDir8\(character\)\);/, 'sprite-mode pose matches the scene');
-    assert.match(r3d, /dashing: typeof Game_Follower !== "undefined" && character instanceof Game_Follower\n\s+\? \$gamePlayer\.isDashing\(\)\n\s+: !!\(character\.isDashing && character\.isDashing\(\)\),\n\s+airborne: Reactor3D\.isAirborne\(character\),\n\s+swimming: Reactor3D\.isSwimming\(character\),\n\s+climbing: Reactor3D\.isClimbing\(character\),\n\s+climbHeight: Reactor3D\.isClimbing\(character\) \? character\._reactorAlt : undefined,\n\s+distance,\n\s+scale: state\.scale,/, 'and so does the animation driver');
+    assert.match(r3d, /dashing: typeof Game_Follower !== "undefined" && character instanceof Game_Follower\n\s+\? \$gamePlayer\.isDashing\(\)\n\s+: !!\(character\.isDashing && character\.isDashing\(\)\),\n\s+airborne: Reactor3D\.isAirborne\(character\),\n\s+swimming: Reactor3D\.isSwimming\(character\),\n\s+climbing: Reactor3D\.isClimbing\(character\),\n\s+crouching: Reactor3D\.isCrouching\(character\),\n\s+climbHeight: Reactor3D\.isClimbing\(character\) \? character\._reactorAlt : undefined,\n\s+distance,\n\s+scale: state\.scale,/, 'and so does the animation driver');
     assert.match(video, /if \(this\.video\.readyState >= 1 && this\.video\.videoWidth > 0\) loadSource\(\);/, 'PIXI never restarts a load the element already started');
     assert.match(read('src/event/commands/MediaSurfaceEditor.js'), /return noted && map\?\.reactor3d\?\.mode !== '2d';/);
 });
@@ -750,7 +750,7 @@ test('the 3D view puts pose rings around the surface being authored', () => {
 test('clearing the 3D scene survives previewed model groups among the event markers', () => {
     const map3d = read('src/MapEditor3D.js');
     assert.match(map3d, /if \(child\.userData\?\.modelPreview\) \{/, 'model previews are groups, not meshes');
-    assert.match(map3d, /child\.geometry\?\.dispose\?\.\(\);/, 'and nothing assumes a geometry or a single material');
+    assert.match(map3d, /if \(child\.geometry && !child\.geometry\.userData\?\.__rrSharedEditor\) child\.geometry\.dispose\?\.\(\);/, 'and nothing assumes a geometry or a single material');
 });
 
 test('the editor accepts image files and lists pictures beside movies', () => {

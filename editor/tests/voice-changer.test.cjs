@@ -80,24 +80,64 @@ test('the accent changer hears the words once per take, lets them be corrected, 
     assert.match(studio, /RRAudioEngine\.run\('asr', \{ audio: line, options: \{ audio_chunk_mode: 'none' \} \}\)/);
     assert.match(studio, /RRAudioEngine\.run\('itts', \{ text: this\._words\.text, voice_ref: sample, audio: line, seed: this\._ittsTake \|\| 1, options: \{ language, emotion_alpha: String\(this\.revoice\.delivery\) \} \}\)/);
     assert.match(studio, /const VO_ITTS_DELIVERY = \[\[1, 'Full'\], \[0\.5, 'Half'\], \[0\.25, 'A little'\], \[0, 'None'\]\];/);
-    assert.match(studio, /delivery: VO_ITTS_DELIVERY\.some\(\(\[v\]\) => v === rv\.delivery\) \? rv\.delivery : 0\.5,/, 'Half by default');
-    assert.match(studio, /if \(!this\._words \|\| this\._words\.serial !== this\._takeSerial\)/, 'heard again for a new take');
+    assert.match(studio, /delivery: VO_ITTS_DELIVERY\.some\(\(\[v\]\) => v === rv\.delivery\) \? rv\.delivery : 0\.25,/, 'A little by default');
+    assert.match(studio, /this\.revoice = \{ changer: 'mio', language: '', delivery: 0\.25,/, 'fresh studio starts at A little');
+    assert.match(studio, /if \(!this\._words \|\| this\._words\.serial !== this\._takeSerial \|\| !this\._words\.text\)/, 'heard again for a new take or cleared Spoken words');
+    assert.match(studio, /this\._words = text \? \{ serial: this\._takeSerial, text, language: voGuessLanguage\(text\) \} : null;/, 'clearing Spoken words resets _words so Change Voice re-transcribes');
+    assert.match(studio, /if \(!ok\) return;/, 'failed conversion does not silently play the original recording');
     assert.match(studio, /class="rr-input rr-vo-revoice-words"/);
     assert.match(studio, /const VO_ITTS_LANGUAGES = \{ en: 'English', zh: 'Chinese', ja: 'Japanese', es: 'Spanish', ar: 'Arabic' \};/);
 });
 
 // OmniVoice's foreign accents measured as native English (2026-12-16): real speakers instead, and OmniVoice keeps its native ones.
-test('real accented voices: a pack of real speakers from our mirror, beside every OmniVoice accent', () => {
+test('real accented voices: v2 single-bundle pack (CC0 + CC-BY-4.0) with dynamic multi-speaker picker', () => {
     const Models = require('../src/forge/ForgeModels.js'), pack = Models.pack('voice-accents');
     const manifest = JSON.parse(read('libs/audiocpp/voice-accents-files.json'));
     assert.ok(pack); assert.equal(pack.ship, false);
-    assert.ok(manifest.files.some(f => f.path === 'voices.json'));
-    assert.equal(manifest.files.filter(f => f.path.endsWith('.ogg')).length, 24, 'a man and a woman for each of 12 accents');
+    assert.equal(manifest.version, 'v2');
+    assert.ok(manifest.files.some(f => f.path === 'voices.json'), 'catalog present');
+    assert.ok(manifest.files.some(f => f.path === 'voices.bin' && f.size > 10_000_000), 'bundled Opus audio present');
     for (const f of manifest.files) assert.match(f.sha256, /^[0-9a-f]{64}$/);
-    assert.match(pack.urls(manifest, manifest.files[0])[0], /^https:\/\/rpgreactor\.org\/downloads\/models\/accent-voices\/v1\//);
+    assert.match(pack.urls(manifest, manifest.files[0])[0], /^https:\/\/rpgreactor\.org\/downloads\/models\/accent-voices\/v2\//);
     const studio = read('src/forge/VoiceoverStudio/VoiceoverStudio.js');
     assert.ok(!/VO_OMNI\[key\]\.filter/.test(studio), 'every OmniVoice accent stays offered (owner: nothing taken away)');
     assert.match(studio, /if \(this\.revoice\.target === 'real'\) \{ const voices = RRForgeModels\.pack\('voice-accents'\);/, 'downloaded with the changer');
+    assert.match(studio, /data-revoice-real="speaker"/, 'multi-speaker selector present');
+    assert.match(studio, /rr-vo-revoice-random/, 'random speaker button present');
+    assert.match(studio, /_readRealSpeakerBytes\(pack, cat, voice\)/, 'reads byte slice from voices.bin or legacy file');
+    // Verify voCleanReal handles speaker number clamping and legacy accent aliases (hindi -> indian, mandarin -> chinese)
+    const clean = new Function(studio.match(/const VO_REAL_ACCENTS = \[[\s\S]*?\n\];/)[0] + '\n' + studio.match(/function voCleanReal[\s\S]*?\n\}/)[0] + '\nreturn voCleanReal;')();
+    assert.deepEqual(clean({ accent: 'hindi', gender: 'male', speaker: 4 }), { accent: 'indian', gender: 'male', speaker: 4 });
+    assert.deepEqual(clean({ accent: 'mandarin', gender: 'female', speaker: 10 }), { accent: 'chinese', gender: 'female', speaker: 10 });
+    assert.deepEqual(clean({ accent: 'british', gender: 'female', speaker: 0 }), { accent: 'british', gender: 'female', speaker: 1 });
+    // Verify VO_REAL_ACCENTS is sorted alphabetically and every accent + speaker UI term is translated in all 17 non-English locales.
+    const accents = new Function(studio.match(/const VO_REAL_ACCENTS = \[[\s\S]*?\n\];/)[0] + '\nreturn VO_REAL_ACCENTS;')();
+    const names = accents.map(([, n]) => n);
+    assert.deepEqual(names, names.slice().sort((a, b) => a.localeCompare(b, 'en')), 'VO_REAL_ACCENTS sorted alphabetically');
+    const vm = require('node:vm');
+    const sb = { window: { addEventListener() {}, dispatchEvent() {} }, document: { documentElement: { lang: '', dir: '', setAttribute() {} }, addEventListener() {}, querySelectorAll: () => [], body: null }, localStorage: { getItem: () => null, setItem() {} }, CustomEvent: class {}, console };
+    sb.window.document = sb.document; sb.window.localStorage = sb.localStorage;
+    const textCatalog = vm.runInNewContext(read('src/I18nReviewedTranslations.js') + '\n' + read('src/I18nManager.js') + '\nRR_TEXT_TRANSLATIONS;', sb);
+    const locales = Object.keys(textCatalog);
+    assert.equal(locales.length, 17);
+    for (const key of [...names, 'Speaker', 'Speaker {n}', 'Random Speaker', 'REC', 'Twenties', 'Bright', 'Deep', 'Export To Folder…', 'License', 'Real named speakers across 30 accents. Speaks English, Chinese, Japanese, Spanish and Arabic.', 'Playing the voice sample.']) {
+        for (const loc of locales) assert.ok(textCatalog[loc][key], `missing ${loc} translation for ${key}`);
+    }
+});
+
+test('Text to Speech offers IndexTTS 2.5 with real named accented speakers', () => {
+    const studio = read('src/forge/VoiceoverStudio/VoiceoverStudio.js');
+    assert.match(studio, /const VO_ENGINES = \[[\s\S]*?\{ id: 'itts', title: 'IndexTTS 2\.5', pack: 'voice-itts', extra: \['voice-accents'\],/);
+    assert.match(studio, /data-tts-real="accent"/, 'TTS real accent selector');
+    assert.match(studio, /data-tts-real="gender"/, 'TTS real gender selector');
+    assert.match(studio, /data-tts-real="speaker"/, 'TTS real speaker selector');
+    assert.match(studio, /rr-vo-tts-real-from/, 'TTS speaker detail & license slot');
+    assert.match(studio, /rr-vo-tts-real-hear/, 'TTS Hear the Voice button');
+    assert.match(studio, /rr-vo-tts-real-random/, 'TTS Random Speaker button');
+    assert.ok(!/rr-vo-revoice-again|rr-vo-tts-itts-again/.test(studio), 'no separate Try Another Take button; Change Voice / Generate make a fresh take');
+    assert.match(studio, /if \(this\.revoice\.changer === 'itts' && this\._converted && this\._converted\.key === this\._revoiceKey\(\)\)/, 'pressing Change Voice again generates a new IndexTTS take');
+    assert.match(studio, /if \(this\._engine\(\) === 'itts'\) \{ await this\._speakItts\(marks\); return; \}/, 'TTS dispatches to _speakItts');
+    assert.match(studio, /RRAudioEngine\.run\('itts', \{ text: piece\.text, voice_ref: sample, seed: this\.itts\.seed \|\| 1, options: \{ language \} \}\)/, 'TTS runs IndexTTS without mic audio');
 });
 
 // Owner, 2026-12-16: pressing buttons while a voice was being made played the old voice with the new one on top.

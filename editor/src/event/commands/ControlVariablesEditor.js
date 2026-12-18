@@ -405,18 +405,22 @@ class ControlVariablesEditor {
         const grid = document.createElement('div');
         grid.className = 'rr-command-inline-options rr-variable-operations';
 
+        const textOnly = this.operand === 6;
         operations.forEach(op => {
+            const disallowed = textOnly && op.value > 1;
             const active = this.operationType === op.value;
             const radio = document.createElement('input');
             radio.type = 'radio';
             radio.name = `${this.inputScope}-operation`;
             radio.id = `${this.inputScope}-operation-${op.value}`;
             radio.checked = active;
+            radio.disabled = disallowed;
             radio.addEventListener('change', () => {
                 this.operationType = op.value;
             });
             const label = document.createElement('label');
             label.className = 'rr-command-inline-option';
+            if (disallowed) label.style.opacity = '0.5';
             label.htmlFor = radio.id;
             label.appendChild(radio);
             label.appendChild(document.createTextNode(op.label));
@@ -456,6 +460,9 @@ class ControlVariablesEditor {
                     this.scriptValue = this.value;
                 }
                 this.operand = opd.value;
+                if (this.operand === 6 && this.operationType > 1) {
+                    this.operationType = 0;
+                }
                 this.resetOperandValues();
                 this.renderContent();
             });
@@ -1423,7 +1430,7 @@ class ControlVariablesEditor {
             return ControlVariablesEditor.buildTextCommand({
                 startId,
                 endId,
-                operationType: this.operationType,
+                operationType: this.operationType === 1 ? 1 : 0,
                 text: typeof this.textValue === 'string' ? this.textValue : ''
             });
         }

@@ -132,6 +132,7 @@ Wine and wooden barrels, oil and explosive drums, supply and ammunition crates, 
 - **Look:** colors and wear.
 - **Markings:** text, symbols or a project picture.
 - **Lights** (futuristic containers only): status lamps, glowing strips, and text, numeric, progress or picture displays. These animate through a saved **Lights** clip that the game plays.
+- **Animated lids:** treasure chests (with hollow quilted velvet lid interiors) and single wooden crates export a `Lid` bone, hinge pivot, and on-demand **`Open`** / **`Close`** rules in `model.json` for **Play Model Animation**.
 
 A **Colors** roll keeps the shape and light timing; a **Details** roll keeps the palette and size.
 
@@ -144,6 +145,7 @@ A **Colors** roll keeps the shape and light timing; a **Details** roll keeps the
 | Electronics | Television, desktop computer (monitor, tower, keyboard and mouse), and in Sci-fi a computer console and server rack |
 | Medical | Medical bed, IV infusion stand, patient monitor, medical instrument trolley, surgical examination lamp, diagnostic scanner, medical treatment station, cryogenic pod |
 | Panels & Fixtures | Sci-fi wall panel and wall controls |
+| Elevators & Lifts | Walk-in Modern elevator, Vintage elevator, Industrial lift and Sci-fi lift |
 
 The fabricator and holographic table are here too.
 
@@ -159,6 +161,8 @@ The fabricator and holographic table are here too.
 - **Holographic table › Details › Holographic display** hides the projected model and leaves an emitter table, for example for an Effekseer effect.
 - The fabricator's **Fabrication cycle** is saved in the model and plays in the preview.
 - **Smart toilet** defaults to **Look › Shell finish › Chrome** with editable tint and roughness; its screen text is editable.
+- **Interactive parts & lighting:** refrigerators, cabinets, cooking ranges, dishwashers, kitchen sinks, microwaves, washing machines, toilets, chests of drawers, desks, cryogenic pods and medical stations export rigged doors, lids, canopies or sliding top drawers with on-demand **`Open`** / **`Close`** rules in `model.json`; office chairs export **`Swivel left`**, **`Swivel right`**, **`Center`** and **`Spin`**; surgical lamps export **`Swing left`**, **`Swing right`**, **`Center`** and a real light source; and floor lamps export an always-on light inside the shade.
+- **Elevators & Lifts** build full walk-in elevator cabs (**Modern elevator**, **Vintage elevator**, **Industrial lift**, **Sci-fi lift**) with hollow interiors sized for a character to walk straight inside and rise on a 3D map. Customize **Wall style** (solid cabin, panoramic glass, lattice cage, open platform), **Door style** (sliding doors, accordion scissor gate, overhead industrial freight gate, energy barrier, or open) with **Door opening** (default 100% open) and **Animate doors** (previews the door cycle live). Exported models include dedicated door parts, bones, pivots, and on-demand **`Doors open`** / **`Doors close`** animations in `model.json` that any map event can play via **Play Model Animation** (or edit in **Database › 3D Models**). Also customize **Controls** (illuminated push buttons for 2–12 floors, touch screen, holographic console, old-school brass operator lever, or industrial switch box, placed left, right, both sides, or on a center pedestal, plus emergency stop and exterior call buttons), **Floor indicator** (digital readout with editable **Floor text**, vintage brass pointer dial, or floor lamps), **Hoist rig** (overhead cables, hydraulic guides, anti-grav rings), and interior handrail, mirror, and ceiling light (**Casts light**).
 
 ## Vehicles
 

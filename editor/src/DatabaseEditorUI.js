@@ -1166,7 +1166,7 @@ class DatabaseEditorUI {
         const sortSelect = document.createElement('select');
         sortSelect.className = 'rr-db-sort-select';
         sortSelect.setAttribute('aria-label', tt('Sort:'));
-        sortSelect.style.cssText = 'width:88px;padding:3px 6px;background-color:var(--color-bg-panel);border:1px solid var(--color-border-input);border-radius:3px;color:var(--color-text);font-size:11px;';
+        sortSelect.style.cssText = 'min-width:108px;flex:0 0 auto;padding:3px 6px;background-color:var(--color-bg-panel);border:1px solid var(--color-border-input);border-radius:3px;color:var(--color-text);font-size:11px;';
         for (const [val, label] of [['id', 'By ID'], ['name', 'By Name'], ['folder', 'By Folder']]) {
             const opt = document.createElement('option');
             opt.value = val;
@@ -1174,7 +1174,8 @@ class DatabaseEditorUI {
             sortSelect.appendChild(opt);
         }
         const syncFolderFilter = () => {
-            const folders = this.databaseManager.getSectionFolders?.(type) || [];
+            const validIds = data.map(e => e?.id).filter(Boolean);
+            const folders = this.databaseManager.getSectionFolders?.(type, validIds) || [];
             const prev = folderFilter;
             folderSelect.innerHTML = '';
             const allOpt = document.createElement('option');
@@ -1185,6 +1186,7 @@ class DatabaseEditorUI {
                 const opt = document.createElement('option');
                 opt.value = name;
                 opt.textContent = name;
+                opt.setAttribute('data-rr-i18n-skip', '');
                 folderSelect.appendChild(opt);
             }
             if (folders.length > 0) {
@@ -1223,7 +1225,16 @@ class DatabaseEditorUI {
                 if (remove) remove.disabled = !data.some(entry => !entry.stockVehicle && selectedIds.has(entry.id));
             }
         };
-        const getSelectedEntries = () => filteredData
+        let activeGroups = null;
+        const getVisibleEntries = () => {
+            if (!activeGroups) return filteredData;
+            const visible = [];
+            for (const group of activeGroups) {
+                if (!collapsedFolders.has(group.folder || '__none__')) visible.push(...group.items);
+            }
+            return visible;
+        };
+        const getSelectedEntries = () => getVisibleEntries()
             .filter(entry => selectedIds.has(entry.id) && !entry.stockVehicle)
             .map(entry => this.databaseManager.data[type]?.[entry.id] || entry);
         const selectIds = (ids, focusId = null, showDetail = true) => {
@@ -1238,13 +1249,14 @@ class DatabaseEditorUI {
             else { this.cleanupDatabaseDetail(); detailEl.innerHTML = this._selectEntryMarkup(type); }
         };
         const selectRange = (toId) => {
-            const anchorIndex = filteredData.findIndex(entry => entry.id === selectionAnchorId);
-            const targetIndex = filteredData.findIndex(entry => entry.id === toId);
+            const visible = getVisibleEntries();
+            const anchorIndex = visible.findIndex(entry => entry.id === selectionAnchorId);
+            const targetIndex = visible.findIndex(entry => entry.id === toId);
             if (anchorIndex < 0 || targetIndex < 0) return;
             selectedIds.clear();
             const start = Math.min(anchorIndex, targetIndex);
             const end = Math.max(anchorIndex, targetIndex);
-            filteredData.slice(start, end + 1).forEach(entry => selectedIds.add(entry.id));
+            visible.slice(start, end + 1).forEach(entry => selectedIds.add(entry.id));
         };
 
         // Keep one continuous list, appending in batches for large databases.
@@ -1283,7 +1295,8 @@ class DatabaseEditorUI {
                 const folderSpan = document.createElement('span');
                 folderSpan.className = 'database-list-folder';
                 folderSpan.textContent = entryFolder;
-                folderSpan.style.cssText = 'font-size:10px;padding:1px 5px;border-radius:3px;background:var(--color-bg-menubar);color:var(--color-text-muted);margin-left:auto;margin-right:4px;max-width:84px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+                folderSpan.setAttribute('data-rr-i18n-skip', '');
+                folderSpan.style.cssText = 'font-size:10px;padding:1px 5px;border-radius:3px;background:var(--color-bg-menubar);color:var(--color-text-muted);margin-left:auto;margin-right:4px;max-width:84px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex-shrink:0;';
                 item.appendChild(folderSpan);
             }
             item.appendChild(idSpan);
@@ -1325,7 +1338,6 @@ class DatabaseEditorUI {
             return item;
         };
 
-        let activeGroups = null;
         const populateList = (filterText = '', append = false, options = {}) => {
             const previousScrollTop = listEl.scrollTop;
             const previousRenderedCount = renderedCount;
@@ -1370,6 +1382,7 @@ class DatabaseEditorUI {
                     const header = document.createElement('div');
                     header.className = 'database-folder-header';
                     header.dataset.folder = key;
+                    header.setAttribute('data-rr-i18n-skip', '');
                     header.style.cssText = 'display:flex;align-items:center;gap:6px;padding:5px 8px;font-size:11px;font-weight:600;color:var(--color-text-muted);background:var(--color-bg-menubar);border-bottom:1px solid var(--color-border);cursor:pointer;user-select:none;';
                     header.textContent = `${collapsed ? '▸' : '▾'} ${group.folder || tt('Uncategorized')} (${group.items.length})`;
                     header.addEventListener('click', () => {
@@ -1406,6 +1419,9 @@ class DatabaseEditorUI {
         folderSelect.addEventListener('change', () => {
             folderFilter = folderSelect.value;
             populateList(searchInput.value, false, { resetSelection: false });
+            if (focusedId !== null && !filteredData.some(entry => entry.id === focusedId)) {
+                selectIds([], null, true);
+            }
         });
         sortSelect.addEventListener('change', () => {
             sortBy = sortSelect.value;
@@ -1427,7 +1443,7 @@ class DatabaseEditorUI {
             get focusedId() { return focusedId; },
             getSelectedEntries,
             selectIds,
-            selectAll: () => selectIds(filteredData.map(entry => entry.id), focusedId, false),
+            selectAll: () => selectIds(getVisibleEntries().map(entry => entry.id), focusedId, false),
             refresh: () => { refreshData(); refreshList(); },
             // Select one entry and put it on screen. The list renders in
             // batches, so an entry past the rendered window has no row to
@@ -1435,6 +1451,10 @@ class DatabaseEditorUI {
             // it does off focusedId, set by selectIds just above.
             reveal: (id) => {
                 if (!filteredData.some(entry => entry.id === id)) return false;
+                if (activeGroups) {
+                    const group = activeGroups.find(g => g.items.some(e => e.id === id));
+                    if (group) collapsedFolders.delete(group.folder || '__none__');
+                }
                 selectIds([id], id);
                 populateList(searchInput.value, false, { preserveScroll: true });
                 listEl.querySelector(`[data-entry-id="${id}"]`)?.scrollIntoView({ block: 'center' });
@@ -1452,6 +1472,7 @@ class DatabaseEditorUI {
         const snapshotForUndo = () => { undoStack.push({
             entries: DatabaseEditorUI.carryStructureMemory(type, this.databaseManager.data[type], JSON.parse(JSON.stringify(this.databaseManager.data[type]))),
             editorNames: JSON.parse(JSON.stringify(this.databaseManager.data.editorNames)),
+            editorFolders: JSON.parse(JSON.stringify(this.databaseManager.data.editorFolders || null)),
             battlePresentation: JSON.parse(JSON.stringify(this.databaseManager.data.battlePresentation||null)),
             // Clearing an interface also takes it off System's scenes; a tileset carries its 3D classes.
             interfaceAssignments: type === 'userInterfaces' ? this.interfaceAssignments() : null,
@@ -1485,6 +1506,7 @@ class DatabaseEditorUI {
             const snapshot = undoStack.pop();
             this.databaseManager.data[type] = snapshot.entries;
             this.databaseManager.data.editorNames = snapshot.editorNames;
+            if (snapshot.editorFolders !== undefined) this.databaseManager.data.editorFolders = snapshot.editorFolders;
             this.databaseManager.data.battlePresentation = snapshot.battlePresentation;
             if (snapshot.interfaceAssignments && this.databaseManager.data.system) Object.assign(this.databaseManager.data.system, snapshot.interfaceAssignments);
             if (snapshot.tileset3d !== undefined) this.databaseManager.data.tileset3d = snapshot.tileset3d;
@@ -1650,15 +1672,16 @@ class DatabaseEditorUI {
             if (this._keyFollowsDetailClick(event, detailEl)) return;
             const key = event.key.toLowerCase();
             if (key === 'arrowup' || key === 'arrowdown') {
-                if (filteredData.length === 0) return;
+                const visible = getVisibleEntries();
+                if (visible.length === 0) return;
                 event.preventDefault();
                 event.stopPropagation();
-                const currentIndex = filteredData.findIndex(entry => entry.id === focusedId);
+                const currentIndex = visible.findIndex(entry => entry.id === focusedId);
                 const delta = key === 'arrowup' ? -1 : 1;
                 const nextIndex = currentIndex < 0
-                    ? (delta > 0 ? 0 : filteredData.length - 1)
-                    : Math.max(0, Math.min(filteredData.length - 1, currentIndex + delta));
-                const next = filteredData[nextIndex];
+                    ? (delta > 0 ? 0 : visible.length - 1)
+                    : Math.max(0, Math.min(visible.length - 1, currentIndex + delta));
+                const next = visible[nextIndex];
                 if (!next || next.id === focusedId) return;
                 if (event.shiftKey && selectionAnchorId !== null) {
                     selectRange(next.id);
@@ -1669,7 +1692,8 @@ class DatabaseEditorUI {
                     selectIds([next.id], next.id);
                 }
                 listEl.focus({ preventScroll: true });
-                while (nextIndex >= renderedCount) populateList(searchInput.value, true);
+                const fullIndex = filteredData.findIndex(entry => entry.id === next.id);
+                while (fullIndex >= renderedCount) populateList(searchInput.value, true);
                 listEl.querySelector(`[data-entry-id="${next.id}"]`)?.scrollIntoView({ block: 'nearest' });
                 return;
             }
@@ -1765,18 +1789,23 @@ class DatabaseEditorUI {
             const ids = selectedEntries.map(e => e?.id).filter(Boolean);
             const currentFolder = ids.length ? (this.databaseManager.getEntryFolder?.(type, ids[0]) || '') : '';
             const anyFolder = ids.some(id => !!this.databaseManager.getEntryFolder?.(type, id));
+            const listSession = this._activeDatabaseList?.type === type ? this._activeDatabaseList : null;
             items.push({ separator: true });
             items.push({
                 label: window.I18n ? window.I18n.tText('Set Folder...') : 'Set Folder...',
                 action: async () => {
                     const tt = text => window.I18n ? window.I18n.tText(text) : text;
-                    const existing = this.databaseManager.getSectionFolders?.(type) || [];
+                    const validIds = data.map(e => e?.id).filter(Boolean);
+                    const existing = this.databaseManager.getSectionFolders?.(type, validIds) || [];
                     const hint = existing.length ? `\n\n${tt('Folder')}: ${existing.join(', ')}` : '';
                     const result = await RRDialog.prompt(tt('Folder name (leave blank to remove):') + hint, {
                         title: tt('Set Folder...'),
-                        defaultValue: currentFolder
+                        value: currentFolder
                     });
                     if (result === null) return;
+                    if (listSession && this._activeDatabaseList !== listSession) return;
+                    this._snapshotForUndo?.();
+                    if (listSession) listSession.mutationGeneration++;
                     this.databaseManager.setEntriesFolder(type, ids, result);
                     populateList(searchInput.value, false, { preserveScroll: true });
                 },
@@ -1786,6 +1815,9 @@ class DatabaseEditorUI {
                 items.push({
                     label: window.I18n ? window.I18n.tText('Remove from Folder') : 'Remove from Folder',
                     action: () => {
+                        if (listSession && this._activeDatabaseList !== listSession) return;
+                        this._snapshotForUndo?.();
+                        if (listSession) listSession.mutationGeneration++;
                         this.databaseManager.setEntriesFolder(type, ids, '');
                         populateList(searchInput.value, false, { preserveScroll: true });
                     },
@@ -1900,7 +1932,9 @@ class DatabaseEditorUI {
         if (totalRefs === 0) {
             const empty = document.createElement('div');
             empty.style.cssText = 'padding: 28px 4px; text-align: center; color: var(--color-text-muted); font-size: 13px;';
-            empty.textContent = tt('Nothing in the database references this entry.');
+            empty.textContent = tt(mapOptions.projectPath || mapOptions.currentMap
+                ? 'Nothing in the database or maps references this entry.'
+                : 'Nothing in the database references this entry.');
             body.appendChild(empty);
         } else {
             let group = null;
@@ -2065,7 +2099,13 @@ class DatabaseEditorUI {
             const go = typeof window !== 'undefined' ? window.RRGlobalSearch?.navigate : null;
             if (go && window.rrGlobalSearch) {
                 const target = reference.eventId
-                    ? { kind: 'mapEvent', mapId: reference.mapId, eventId: reference.eventId, page: reference.page ? reference.page - 1 : 0 }
+                    ? {
+                        kind: 'mapEvent',
+                        mapId: reference.mapId,
+                        eventId: reference.eventId,
+                        page: reference.page ? reference.page - 1 : 0,
+                        command: Number.isInteger(reference.commandIndex) ? reference.commandIndex : null
+                    }
                     : { kind: 'map', mapId: reference.mapId };
                 go(window.rrGlobalSearch, target);
             }
@@ -2088,14 +2128,22 @@ class DatabaseEditorUI {
         const format = (text, vars) => window.I18n?.formatText
             ? window.I18n.formatText(text, vars)
             : text.replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? ''));
+        const listSession = this._activeDatabaseList;
         const maxId = this.databaseManager.getMaxEntries?.(type) || (this.databaseManager.data?.[type]?.length || 1) - 1;
         const raw = await RRDialog.prompt(
             tt('Enter the new ID to update all references to this entry across the database and maps:'),
-            { title: tt('Replace References...'), defaultValue: String(entry.id) }
+            { title: tt('Replace References...'), value: String(entry.id) }
         );
         if (raw === null) return;
-        const targetId = parseInt(String(raw).trim(), 10);
-        if (!Number.isInteger(targetId) || targetId <= 0 || targetId > maxId || targetId === entry.id) {
+        if (listSession && this._activeDatabaseList !== listSession) return;
+        const trimmed = String(raw).trim();
+        const targetId = /^\d+$/.test(trimmed) ? Number(trimmed) : NaN;
+        if (targetId === entry.id) return;
+        if (!Number.isInteger(targetId) || targetId <= 0 || targetId > maxId || !this.databaseManager.data?.[type]?.[targetId]) {
+            await RRDialog.alert(
+                format(tt('Enter a valid ID between 1 and {max}.'), { max: maxId }),
+                { title: tt('Replace References...'), kind: 'warning' }
+            );
             return;
         }
         const mapOpts = { ...this._referenceMapOptions(), includeMaps: true };
@@ -2105,29 +2153,49 @@ class DatabaseEditorUI {
             await RRDialog.alert(tt('No references found to update.'), { title: tt('Replace References...') });
             return;
         }
-        const ok = await RRDialog.confirm(
-            format(tt('Update {dbCount} database reference(s) and {mapCount} map reference(s) from #{fromId} to #{toId}?'), {
-                dbCount: preview.databaseChanges,
-                mapCount: preview.mapChanges,
-                fromId: entry.id,
-                toId: targetId
-            }),
-            { title: tt('Replace References...') }
-        );
+        const currentMapId = Number(mapOpts.currentMap?.id) || 0;
+        const hasDiskMaps = preview.mapsTouched.some(id => id !== currentMapId);
+        const confirmBody = format(tt('Update {dbCount} database reference(s) and {mapCount} map reference(s) from #{fromId} to #{toId}?'), {
+            dbCount: preview.databaseChanges,
+            mapCount: preview.mapChanges,
+            fromId: entry.id,
+            toId: targetId
+        }) + (hasDiskMaps ? '\n\n' + tt('Map files on disk will be updated immediately and cannot be undone by Cancel.') : '');
+        const ok = await RRDialog.confirm(confirmBody, { title: tt('Replace References...'), ok: tt('Replace') });
         if (!ok) return;
+        if (listSession && this._activeDatabaseList !== listSession) return;
         const result = this.referenceFinder.remapReferences(type, entry.id, targetId, mapOpts);
-        this._markDatabaseMutation?.();
-        const pc = typeof window !== 'undefined' ? window.reactor?.projectController : null;
-        if (result.mapsTouched.includes(Number(mapOpts.currentMap?.id)) && pc?.markMapModified) {
-            pc.markMapModified();
+        if (result.databaseChanges > 0) {
+            if (listSession) listSession.mutationGeneration++;
+            const focusedId = this._activeDatabaseList?.focusedId;
+            if (focusedId) {
+                const activeEntry = this.databaseManager.data?.[this._activeDatabaseList.type]?.[focusedId];
+                if (activeEntry) this.showDatabaseDetail(activeEntry, this._activeDatabaseList.type, { reuse: true });
+            }
         }
-        await RRDialog.alert(
-            format(tt('Updated {dbCount} database reference(s) and {mapCount} map reference(s).'), {
-                dbCount: result.databaseChanges,
-                mapCount: result.mapChanges
-            }),
-            { title: tt('Replace References...') }
-        );
+        const reactor = typeof window !== 'undefined' ? window.reactor : null;
+        const eventManager = reactor?.eventManager || reactor?.projectController?.eventManager;
+        if (currentMapId && result.mapsTouched.includes(currentMapId)) {
+            if (eventManager?.eventEditor?.isOpen?.()) {
+                eventManager.eventEditor.renderCurrentPage?.();
+            }
+            if (type === 'tilesets' && typeof document !== 'undefined' && typeof CustomEvent === 'function') {
+                document.dispatchEvent(new CustomEvent('rr-tileset-saved', { detail: { tilesetId: null } }));
+            }
+        }
+        let summary = format(tt('Updated {dbCount} database reference(s) and {mapCount} map reference(s).'), {
+            dbCount: result.databaseChanges,
+            mapCount: result.mapChanges
+        });
+        if (result.failedMaps?.length) {
+            summary += '\n\n' + format(tt('Some map files could not be saved: {maps}.'), {
+                maps: result.failedMaps.map(id => `Map${String(id).padStart(3, '0')}.json`).join(', ')
+            });
+        }
+        await RRDialog.alert(summary, {
+            title: tt('Replace References...'),
+            kind: result.failedMaps?.length ? 'warning' : undefined
+        });
     }
 
     /**
@@ -2984,6 +3052,7 @@ class DatabaseEditorUI {
             for (const field of Object.keys(assigned)) if (Number(assigned[field]) === id) this.databaseManager.data.system[field] = 0;
         }
         this.setEditorName(type, id, '');
+        this.databaseManager?.setEntryFolder?.(type, id, '');
         this._markDatabaseMutation();
         return blank;
     }

@@ -152,9 +152,9 @@ test('real maps: the editor\'s lit choice is the game\'s', () => {
     }
 });
 
-test('the editor\'s 3D view draws no fog unless the map sets one', () => {
-    // A map with no lighting.fog clears any previous fog rather than adding an
-    // editor-only fog; the editor follows the game's optional map fog setting.
+test('the editor\'s 3D view follows the map\'s fog setting (none when unconfigured)', () => {
+    // A fog measured from the eye, starting at 0.9x the map's longest side,
+    // greyed out the far half of a 17x13 map seen from the game's camera.
     const MapEditor3D = require(path.join(editorRoot, 'src', 'MapEditor3D.js'));
     const scene = { fog: { near: 15.3, far: 37.4 }, background: null };
     const savedThree = global.THREE;
@@ -171,6 +171,8 @@ test('the editor\'s 3D view draws no fog unless the map sets one', () => {
     assert.equal(forwardedFog, undefined);
     assert.equal(scene.fog, null);
     assert.equal(scene.background.value, 0x1a1a1a, 'the theme backdrop stays');
+    const editor3d = fs.readFileSync(path.join(editorRoot, 'src', 'MapEditor3D.js'), 'utf8');
+    assert.doesNotMatch(editor3d, /new THREE\.Fog/, 'the editor delegates map fog to MapScene.setMapFog rather than inventing its own');
 });
 
 test('the 2D views use the same choice', () => {

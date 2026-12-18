@@ -150,8 +150,9 @@
         const S = size || 1024;
         return {
             r, S, atlas: CP.atlas(S, S, [120, 110, 100, 255]), jobs: [],
-            body: [], trim: [], glass: [], glow: [], halo: [], ink: [],
+            body: [], trim: [], lid: [], lidTrim: [], glass: [], glow: [], halo: [], ink: [],
             bones: [{ name: 'Prop', head: [0, 0, 0], parent: -1 }], anim: [], boneKeys: new Map(),
+            lidPivot: null, lidPart: null,
             glowColors: [], glowUses: [], images: [], missing: null
         };
     }
@@ -757,7 +758,8 @@
             const turn = CM.yaw(0.22, [W * 0.24, 0, D * 0.06]);
             for (const m of lid) CM.transform(m, turn.point, turn.normal);
         }
-        into.body.push(...body, ...lid);
+        into.body.push(...body);
+        if (into.lid) into.lid.push(...lid); else into.body.push(...lid);
         // Rope handles through a cleat on each end.
         if (k.r.handles) for (const side of [1, -1]) {
             const x0 = side * (W / 2 - tb * 0.4), yc = faces.handleY, zh = Math.min(0.1, Dc * 0.16), drop = Math.min(0.09, H * 0.13);
@@ -860,12 +862,24 @@
         faces.handleY = handleY;
         const into = { body: [], trim2: [] };
         const copies = r.stack === 'two' ? [[0, 0, 0, 0], [0.012, H, -0.01, 0.07]] : r.stack === 'three' ? [[-W / 2 - 0.012, 0, 0, -0.03], [W / 2 + 0.012, 0, 0.02, 0.04], [0.01, H, 0.005, 0.1]] : [[0, 0, 0, 0]];
-        const one = { body: [], trim2: [] };
+        const one = { body: [], trim2: [], lid: r.stack === 'one' ? [] : null };
         crateOne(k, dims, faces, r.open, one);
         for (const [x, y, z, a] of copies) {
             const t = CM.yaw(a, [x, y, z]);
             for (const m of one.body) into.body.push(CM.transform(CM.copy(m), t.point, t.normal));
             for (const m of one.trim2) into.body.push(CM.transform(CM.copy(m), t.point, t.normal));
+            if (one.lid) {
+                const hinge = [x, y + H - tb - 0.008, z - Dc / 2];
+                const lidBone = k.bones.length;
+                k.bones.push({ name: 'Lid', head: hinge.slice(), parent: 0 });
+                for (const m of one.lid) {
+                    const c = CM.transform(CM.copy(m), t.point, t.normal);
+                    CM.skin(c, lidBone);
+                    k.lid.push(c);
+                }
+                k.lidPivot = hinge;
+                k.lidPart = 'Crate lid';
+            }
         }
         k.body.push(...into.body);
         return { height: H * (r.stack === 'one' ? 1 : 2) };
@@ -927,17 +941,29 @@
             if (hole) { out[0] = out[1] = out[2] = 0.03; }
             for (const [rx, ry] of [[0.15, 0.12], [0.85, 0.12], [0.15, 0.88], [0.85, 0.88]]) if (Math.hypot(s - rx, t - ry) < 0.06) { out[0] *= 0.6; out[1] *= 0.6; out[2] *= 0.6; }
         });
-        const liningRect = r.open ? paintRegion(k, 128, 128, (s, t, out) => { const c = CP.rgb('#6a1420'), n = 0.85 + 0.15 * Math.sin(s * 120) * Math.sin(t * 120); out[0] = c[0] * n; out[1] = c[1] * n; out[2] = c[2] * n; }) : null;
-        const goldRect = r.open && r.gold ? paintRegion(k, 256, 192, CP.coins(r.seed)) : null;
+        const liningRect = paintRegion(k, 128, 128, (s, t, out) => {
+            // Quilted crimson velvet lining with soft diamond tufting & subtle fabric nap.
+            const c = CP.rgb('#6e1522');
+            const u = (s * 4) % 1, v = (t * 4) % 1;
+            const d1 = Math.abs(u + v - 1), d2 = Math.abs(u - v);
+            const seam = Math.min(d1, d2);
+            const button = Math.min(Math.hypot(u - 0.5, v - 0.5), Math.hypot(u, v), Math.hypot(u - 1, v), Math.hypot(u, v - 1), Math.hypot(u - 1, v - 1));
+            const pillow = 0.78 + 0.24 * Math.min(1, seam * 3.5);
+            const tuft = button < 0.08 ? 0.55 + (button / 0.08) * 0.45 : 1;
+            const nap = 0.94 + 0.06 * Math.sin(s * 160) * Math.sin(t * 160);
+            const shade = pillow * tuft * nap;
+            out[0] = c[0] * shade; out[1] = c[1] * shade; out[2] = c[2] * shade;
+        });
+        const goldRect = r.gold ? paintRegion(k, 256, 192, CP.coins(r.seed)) : null;
         const trimMap = m => CM.mapUv(m, (u, v) => uvAt(k, ironRect, (Math.abs(u) * 2) % 1, (Math.abs(v) * 3) % 1));
         const body = [], lid = [], trim = [], lidTrim = [];
-        // The body: walls of boards; open, its inside lined and its rim's top.
+        // The body: hollow walls lined inside (always built so opening a closed chest in-game reveals the lined interior).
         const box = CM.chamferBox([0, Hb / 2, 0], [W, Hb, D], 0.006, ['+y', '-y']);
         mapByFaces(k, box, faces);
         body.push(box);
-        if (r.open) {
+        {
             const inner = flipInside(CM.chamferBox([0, Hb / 2 + 0.01, 0], [W - wt * 2, Hb - 0.02, D - wt * 2], 0, ['+y']));
-            CM.mapUv(inner, (u, v) => uvAt(k, liningRect, (Math.abs(u) * 3) % 1, (Math.abs(v) * 3) % 1));
+            CM.mapUv(inner, (u, v) => uvAt(k, liningRect, (Math.abs(u) * 2) % 1, (Math.abs(v) * 2) % 1));
             CM.occlude(inner, (x, y) => 0.35 + 0.5 * y / Hb);
             body.push(inner);
             const g = new CM.Geo(), ow = W / 2, od = D / 2, iw = W / 2 - wt, id = D / 2 - wt;
@@ -951,36 +977,76 @@
                 body.push(mound);
             }
         }
-        // The lid: a rim, then the dome (or a flat board top).
-        const rim = CM.chamferBox([0, Hb + lr / 2, 0], [W + 0.004, lr, D + 0.004], 0.005, domed ? ['+y'] : ['-y']);
-        CM.mapUv(rim, (u, v, i) => uvAt(k, endRect, (Math.abs(u) / D) % 1, 0.92));
-        lid.push(rim);
+        // The lid: genuinely hollow wooden rim + concave crimson-velvet domed (or recessed flat) interior.
+        const owL = W / 2 + 0.002, odL = D / 2 + 0.002;
+        const iwL = Math.max(0.04, owL - wt), idL = Math.max(0.04, odL - wt);
+        // Outer rim skirt (open top & bottom so the domed cavity is genuinely concave, never blocked by a flat bottom face)
+        const rimOuter = CM.chamferBox([0, Hb + lr / 2, 0], [owL * 2, lr, odL * 2], 0, ['+y', '-y']);
+        CM.mapUv(rimOuter, (u, v) => uvAt(k, endRect, (Math.abs(u) / D) % 1, 0.86 + (Math.abs(v) * 0.12) % 0.12));
+        lid.push(rimOuter);
+        // Inner rim skirt (facing inward, velvet-lined)
+        const rimInner = flipInside(CM.chamferBox([0, Hb + lr / 2, 0], [iwL * 2, lr, idL * 2], 0, ['+y', '-y']));
+        CM.mapUv(rimInner, (u, v) => uvAt(k, liningRect, (Math.abs(u) * 2) % 1, (Math.abs(v) * 0.5) % 1));
+        CM.occlude(rimInner, () => 0.68);
+        lid.push(rimInner);
+        // Narrow bottom wooden perimeter lip connecting outer rim to inner cavity at y = Hb
+        {
+            const lg = new CM.Geo();
+            for (const q of [[[-owL, -odL], [-iwL, -idL], [iwL, -idL], [owL, -odL]], [[owL, -odL], [iwL, -idL], [iwL, idL], [owL, odL]], [[owL, odL], [iwL, idL], [-iwL, idL], [-owL, odL]], [[-owL, odL], [-iwL, idL], [-iwL, -idL], [-owL, -odL]]]) {
+                lg.poly(q.map(p => [p[0], Hb, p[1]]), q.map(p => uvAt(k, faces.top.rect, (p[0] + owL) / (2 * owL), (p[1] + odL) / (2 * odL))), [0, -1, 0]);
+            }
+            lid.push(lg.done());
+        }
         if (domed) {
+            // Outer curved wooden dome (matching owL/odL so it welds watertight to rimOuter)
+            const outArc = arc.map(([z, y, a]) => [z * (odL / (D / 2)), y, a]);
             const P = [], N = [], T = [], I = [];
-            arc.forEach(([z, y, a], i) => {
-                const n = norm([0, Math.sin(a) / Hd, Math.cos(a) / (D / 2)]);
-                for (const x of [-W / 2 - 0.002, W / 2 + 0.002]) { P.push(x, Hb + lr + y, z); N.push(n[0], n[1], n[2]); T.push(...uvAt(k, lidRect, (x + W / 2) / W, along[i] / L)); }
+            outArc.forEach(([z, y, a], i) => {
+                const n = norm([0, Math.sin(a) / Hd, Math.cos(a) / odL]);
+                for (const x of [-owL, owL]) { P.push(x, Hb + lr + y, z); N.push(n[0], n[1], n[2]); T.push(...uvAt(k, lidRect, (x + owL) / (2 * owL), along[i] / L)); }
             });
             for (let i = 0; i < steps; i++) { const a = i * 2; I.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
-            lid.push(CM.orientOutward(CM.make(P, N, T, I)));
-            if (r.open) {
-                // The lid's underside, lined, seen when it stands open.
-                const under = CM.copy(lid[lid.length - 1]);
-                CM.transform(under, p => [p[0] * 0.995, Hb + lr * 0.4 + (p[1] - Hb - lr) * 0.94, p[2] * 0.96]);
-                flipInside(under);
-                CM.mapUv(under, (u, v) => uvAt(k, liningRect, (Math.abs(u) * 7) % 1, (Math.abs(v) * 7) % 1));
-                CM.occlude(under, () => 0.55);
-                lid.push(under);
-            }
+            lid.push(CM.make(P, N, T, I));
+            // Outer wooden end-cap arches
             for (const side of [-1, 1]) {
-                const g = new CM.Geo(), pts = arc.map(([z, y]) => [side * (W / 2 + 0.002), Hb + lr + y, z]);
-                g.poly(pts, pts.map(p => uvAt(k, endRect, (p[2] + D / 2) / D, 1 - (p[1] - Hb) / (Hd + lr))), [side, 0, 0]);
+                const g = new CM.Geo(), pts = outArc.map(([z, y]) => [side * owL, Hb + lr + y, z]);
+                g.poly(pts, pts.map(p => uvAt(k, endRect, (p[2] + odL) / (2 * odL), 1 - (p[1] - Hb) / (Hd + lr))), [side, 0, 0]);
                 lid.push(g.done());
             }
+            // Concave inner velvet-lined dome vault (properly scaled & UV-mapped to quilted velvet)
+            const inHd = Math.max(0.03, Hd - wt), zScale = idL / (D / 2);
+            const iP = [], iN = [], iT = [], iI = [];
+            const inArc = arc.map(([z, y, a]) => [z * zScale, y * (inHd / Hd), a]);
+            inArc.forEach(([z, y, a], i) => {
+                const n = norm([0, -Math.sin(a) / inHd, -Math.cos(a) / idL]);
+                for (const x of [-iwL, iwL]) {
+                    iP.push(x, Hb + lr + y, z);
+                    iN.push(n[0], n[1], n[2]);
+                    iT.push(...uvAt(k, liningRect, (x + iwL) / (2 * iwL), along[i] / L));
+                }
+            });
+            for (let i = 0; i < steps; i++) { const a = i * 2; iI.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+            const underVault = CM.make(iP, iN, iT, iI);
+            CM.occlude(underVault, (x, y) => 0.52 + 0.32 * (1 - (y - Hb - lr) / inHd));
+            lid.push(underVault);
+            // Concave inner velvet-lined end-cap arches
+            for (const side of [-1, 1]) {
+                const ig = new CM.Geo(), pts = inArc.map(([z, y]) => [side * iwL, Hb + lr + y, z]);
+                ig.poly(pts, pts.map(p => uvAt(k, liningRect, (p[2] + idL) / (2 * idL), 1 - (p[1] - Hb - lr) / inHd)), [-side, 0, 0]);
+                const cap = ig.done();
+                CM.occlude(cap, () => 0.62);
+                lid.push(cap);
+            }
         } else {
-            const top = CM.chamferBox([0, Hb + lr + lt / 2 - 0.002, 0], [W + 0.004, lt, D + 0.004], 0.006, ['-y']);
-            CM.mapUv(top, (u, v, i) => uvAt(k, lidRect, (top.positions[i * 3] + W / 2) / W, (top.positions[i * 3 + 2] + D / 2) / D));
+            // Flat lid: outer top slab + recessed velvet-lined ceiling underside
+            const top = CM.chamferBox([0, Hb + lr + lt / 2, 0], [owL * 2, lt, odL * 2], 0, ['-y']);
+            CM.mapUv(top, (u, v, i) => uvAt(k, lidRect, (top.positions[i * 3] + owL) / (2 * owL), (top.positions[i * 3 + 2] + odL) / (2 * odL)));
             lid.push(top);
+            const cg = new CM.Geo();
+            cg.poly([[-iwL, Hb + lr, -idL], [iwL, Hb + lr, -idL], [iwL, Hb + lr, idL], [-iwL, Hb + lr, idL]], [uvAt(k, liningRect, 0, 0), uvAt(k, liningRect, 1, 0), uvAt(k, liningRect, 1, 1), uvAt(k, liningRect, 0, 1)], [0, -1, 0]);
+            const ceil = cg.done();
+            CM.occlude(ceil, () => 0.62);
+            lid.push(ceil);
         }
         // Iron: bands round the body's foot and rim, straps up the front and back and over the lid.
         const sw = 0.05 * sc, bw = 0.042 * sc, dep = 0.004 * sc;
@@ -1029,12 +1095,21 @@
             for (let i = 0; i <= 10; i++) { const a = i / 10 * Math.PI; path.push([side * (W / 2 + 0.014 * sc), yc - Math.sin(a) * hr, Math.cos(a) * hr]); }
             trim.push(trimMap(CM.sweep(path, 0.0065 * sc, 6, true)));
         }
+        const hinge = [0, Hb, -D / 2 - 0.002];
         if (r.open) {
-            const t = CM.pitch(-105 * Math.PI / 180, [0, Hb, -D / 2 - 0.002]);
+            const t = CM.pitch(-105 * Math.PI / 180, hinge);
             for (const m of [...lid, ...lidTrim]) CM.transform(m, t.point, t.normal);
         }
-        k.body.push(...body, ...lid);
-        k.trim.push(...trim, ...lidTrim);
+        const lidBone = k.bones.length;
+        k.bones.push({ name: 'Lid', head: hinge.slice(), parent: 0 });
+        for (const m of lid) CM.skin(m, lidBone);
+        for (const m of lidTrim) CM.skin(m, lidBone);
+        k.body.push(...body);
+        k.trim.push(...trim);
+        k.lid.push(...lid);
+        k.lidTrim.push(...lidTrim);
+        k.lidPivot = hinge;
+        k.lidPart = 'Chest lid';
         return { height: Hb + lr + (domed ? Hd : lt) };
     }
 
@@ -1381,12 +1456,13 @@
             }
         }
         // On the floor exactly, the footprint centered.
-        const lists = [k.body, k.trim, k.glass, k.glow, k.halo, k.ink];
+        const lists = [k.body, k.trim, k.lid, k.lidTrim, k.glass, k.glow, k.halo, k.ink];
         let minY = Infinity, minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
         for (const list of lists) for (const m of list) { const P = m.positions; for (let i = 0; i < P.length; i += 3) { minY = Math.min(minY, P[i + 1]); minX = Math.min(minX, P[i]); maxX = Math.max(maxX, P[i]); minZ = Math.min(minZ, P[i + 2]); maxZ = Math.max(maxZ, P[i + 2]); } }
         const d = [-(minX + maxX) / 2, -minY, -(minZ + maxZ) / 2];
         for (const list of lists) for (const m of list) CM.transform(m, p => [p[0] + d[0], p[1] + d[1], p[2] + d[2]]);
         for (const b of k.bones.slice(1)) b.head = add(b.head, d);
+        if (k.lidPivot) k.lidPivot = add(k.lidPivot, d);
         // The body picture, painted again only when what it shows has changed.
         const bodyKey = JSON.stringify([Object.assign({}, r, { lights: r.lights.count > 0, strips: null, display: r.display.mode !== 'none', preset: null }), S, k.atlas.width, (o.images || {})[r.marks.image] ? [(o.images[r.marks.image]).width, o.images[r.marks.image].version || 0] : 0]);
         if (c.bodyKey !== bodyKey) {
@@ -1407,18 +1483,44 @@
         };
         const body = part(k.body, { name: 'Body', texture: 'body.png', roughness: wooden ? 0.82 : 0.42, metalness: wooden ? 0 : 0.15 });
         const trim = part(k.trim, { name: 'Trim', texture: 'body.png', roughness: wooden ? 0.55 : 0.4, metalness: wooden ? 0.55 : 0.6 });
+        const lidPart = part(k.lid, { name: k.lidPart || 'Lid', texture: 'body.png', roughness: wooden ? 0.82 : 0.42, metalness: wooden ? 0 : 0.15 });
+        const lidTrimPart = part(k.lidTrim, { name: `${k.lidPart || 'Lid'} trim`, texture: 'body.png', roughness: wooden ? 0.55 : 0.4, metalness: wooden ? 0.55 : 0.6 });
         part(k.ink,{name:'Painted lettering',color:r.marks.color,roughness:.78,metalness:0});
         const glass = part(k.glass, { name: 'Lenses', color: k.lensColor || '#203024', roughness: 0.12, metalness: 0 });
-        for (const x of [body, trim, glass]) if (x) shadePart(x.p, x.ao);
+        for (const x of [body, trim, lidPart, lidTrimPart, glass]) if (x) shadePart(x.p, x.ao);
         part(k.glow, { name: 'Glow', texture: 'glow.png', emissive: '#ffffff', emissiveTexture: 'glow.png', roughness: 0.3, metalness: 0 });
         part(k.halo, { name: 'HaloGlow', texture: 'glow.png', emissive: '#ffffff', emissiveTexture: 'glow.png', blend: true, doubleSided: false, roughness: 1, metalness: 0 });
         for(const p of parts)if(p.texture==='body.png')CM.mapUv(p,(u,v)=>[u*k.S/k.atlas.width,v*k.S/k.atlas.height]);
         let height = 0;
         for (const p of parts) for (let i = 1; i < p.positions.length; i += 3) height = Math.max(height, p.positions[i]);
         const clips = clipOf(k);
+        let sidecarExtra;
+        if (k.lidPivot && k.lidPart && (lidPart || lidTrimPart)) {
+            const pv = k.lidPivot.map(v => Math.round(v * 1e4) / 1e4);
+            const pivots = {};
+            if (lidPart) pivots[lidPart.p.name] = pv;
+            if (lidTrimPart) pivots[lidTrimPart.p.name] = pv;
+            const swing = r.form === 'chest' ? -105 : -95;
+            const animations = r.form === 'chest' && r.open
+                ? [
+                    { name: 'Close', type: 'pose', trigger: 'action', part: k.lidPart, period: 28, stay: true, keys: [{ at: 0, rotate: [0, 0, 0] }, { at: 1, rotate: [-swing, 0, 0], ease: 'in' }] },
+                    { name: 'Open', type: 'pose', trigger: 'action', part: k.lidPart, period: 32, stay: true, keys: [{ at: 0, rotate: [-swing, 0, 0] }, { at: 1, rotate: [0, 0, 0], ease: 'out' }] }
+                ]
+                : (r.form === 'crate' && r.open)
+                    ? [
+                        { name: 'Close', type: 'pose', trigger: 'action', part: k.lidPart, period: 24, stay: true, keys: [{ at: 0, rotate: [0, 0, 0] }, { at: 1, rotate: [0, -13, 0], ease: 'in' }] },
+                        { name: 'Open', type: 'pose', trigger: 'action', part: k.lidPart, period: 24, stay: true, keys: [{ at: 0, rotate: [0, -13, 0] }, { at: 1, rotate: [0, 0, 0], ease: 'out' }] }
+                    ]
+                    : [
+                        { name: 'Open', type: 'pose', trigger: 'action', part: k.lidPart, period: 32, stay: true, keys: [{ at: 0, rotate: [0, 0, 0] }, { at: 1, rotate: [swing, 0, 0], ease: 'out' }] },
+                        { name: 'Close', type: 'pose', trigger: 'action', part: k.lidPart, period: 28, stay: true, keys: [{ at: 0, rotate: [swing, 0, 0] }, { at: 1, rotate: [0, 0, 0], ease: 'in' }] }
+                    ];
+            sidecarExtra = { pivots, animations };
+        }
         return {
             kind: 'container', recipe: r, parts, bones: k.bones, clips, loop: null, textures: { 'body.png': c.body, 'glow.png': sheet ? sheet.picture : null }, cloth: null,
             height: Math.max(0.1, height), imageName: k.missing, imageMissing: !!k.missing,
+            sidecarExtra,
             atlasRegions:k.jobs.map(job=>({...job.rect})),
             // Which timing each glow bone keeps (by bone index), for the tests.
             boneKeys: Object.fromEntries([...k.boneKeys].map(([key, i]) => [i, key]))

@@ -232,7 +232,17 @@
             return this.withLanding(next, size && size.width > 0 ? { x: Math.floor(size.width / 2), y: Math.floor(size.height / 2) } : { x: at.x - (level.x || 0), y: at.y - (level.y || 0) }, size);
         },
 
-        linkBack(fs, path, projectPath, mapData, write) {
+        /** The custom openings stored in a map's saved sidecar on disk (read before saving to spot removed ends). */
+        readSavedOpenings(fs, filePath) {
+            if (!fs || !filePath || !fs.existsSync(filePath)) return [];
+            try {
+                const raw = root.RRJson ? root.RRJson.parse(fs.readFileSync(filePath)) : JSON.parse(fs.readFileSync(filePath, 'utf8'));
+                const list = raw && raw.surround && Array.isArray(raw.surround.openings) ? raw.surround.openings : [];
+                return R()?.Openings?.normalize ? R().Openings.normalize(list) : list;
+            } catch (error) { return []; }
+        },
+
+        linkBack(fs, path, projectPath, mapData, write, previousOpenings) {
             const linked = [];
             const mine = R()?.neighborsOf ? R().neighborsOf(mapData) : {};
             const id = Number(mapData && mapData.id);
@@ -284,7 +294,8 @@
                 const list = change(Array.isArray(surround.openings) ? surround.openings.map(o => Object.assign({}, o)) : []);
                 if (JSON.stringify(list) === before) return;
                 if (list.length) surround.openings = list; else delete surround.openings;
-                sidecar.surround = surround;
+                if (!list.length && this.stored && !this.stored(surround)) delete sidecar.surround;
+                else sidecar.surround = surround;
                 try {
                     const text = stringify(sidecar);
                     if (typeof write === 'function') write(filePath, text); else fs.writeFileSync(filePath, text, 'utf8');
@@ -292,8 +303,10 @@
                 } catch (error) { console.warn('Custom opening:', error); }
             };
             const customs = R()?.Openings ? R().Openings.of(mapData) : [];
+            const activeTwoWay = new Set();
             for (const o of customs) {
                 if (!o.to || o.to.map === id || o.oneWay) continue;
+                activeTwoWay.add(`${o.to.map}:${o.id}`);
                 const back = { id: o.id, x: o.to.x, y: o.to.y };
                 if (Number.isFinite(o.to.z)) back.z = o.to.z;
                 back.side = o.to.side; back.w = o.w; back.h = o.h;
@@ -306,6 +319,16 @@
                     if (at >= 0) list[at] = back; else list.push(back);
                     return list;
                 });
+            }
+            // Any two-way opening this map used to link to another map that was removed, switched to one-way,
+            // or retargeted elsewhere clears its matching return end on that other map (leaving unrelated ends alone).
+            if (Array.isArray(previousOpenings) && previousOpenings.length) {
+                for (const prev of previousOpenings) {
+                    if (!prev || !prev.to || prev.oneWay) continue;
+                    const targetMap = Number(prev.to.map);
+                    if (!(targetMap > 0) || targetMap === id || activeTwoWay.has(`${targetMap}:${prev.id}`)) continue;
+                    write1(targetMap, list => list.filter(e => !(e && e.id === prev.id && e.to && Number(e.to.map) === id)));
+                }
             }
             for (const side of SIDES) {
                 const neighbor = mine[side];

@@ -22,7 +22,7 @@ class WaitCommandEditor {
 
         if (command && command.code === 230) {
             this.duration = command.parameters[0] ?? 60;
-            this.random = command.parameters[1] !== undefined;
+            this.random = command.parameters[1] != null;
             this.durationMax = command.parameters[1] ?? this.duration;
         } else {
             this.duration = 60;
@@ -106,7 +106,7 @@ class WaitCommandEditor {
         label.style.cssText = 'font-weight: bold; font-size: 13px; color: var(--color-text);';
 
         const inputRow = document.createElement('div');
-        inputRow.style.cssText = 'display: flex; gap: 8px; align-items: center;';
+        inputRow.style.cssText = 'display: flex; gap: 8px; align-items: center; flex-wrap: wrap;';
 
         const input = document.createElement('input');
         input.type = 'number';

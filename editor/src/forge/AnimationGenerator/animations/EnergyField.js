@@ -111,12 +111,17 @@ function renderEnergyFieldFrame(ctx, w, h, frameIdx, totalFrames, params) {
     const wispThickness = baseLineW * params.wispThickness;
     const wispLength = Math.max(0.05, Math.min(1, params.wispLength));
     const angularSpan = Math.PI * 2 * wispLength;
-    const WISP_SEGS = 56;
+    const WISP_SEGS = 40;
     // Golden-angle for nicely-spread axis directions on the sphere.
     const GOLDEN = Math.PI * (3 - Math.sqrt(5));
 
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
+
+    // Bucket all wisp segments by quantized alpha (8 bins) so we draw ~24 batched
+    // strokes total instead of wispCount * WISP_SEGS * 3 (~3,000) individual strokes.
+    const BINS = 8;
+    const binSegs = Array.from({ length: BINS }, () => []);
 
     for (let i = 0; i < wispCount; i++) {
         // Fibonacci sphere: distribute axis directions uniformly.
@@ -136,9 +141,8 @@ function renderEnergyFieldFrame(ctx, w, h, frameIdx, totalFrames, params) {
         // Wisp drifts along its great circle with the global flow.
         const startA = flowOffset + i * 0.71;
 
-        // Precompute all wisp points + per-point silhouette alpha.
         const pts = new Array(WISP_SEGS + 1);
-        const alphas = new Array(WISP_SEGS + 1);
+        const alphas = new Float32Array(WISP_SEGS + 1);
         for (let k = 0; k <= WISP_SEGS; k++) {
             const u = k / WISP_SEGS;
             const a = startA + u * angularSpan;
@@ -153,41 +157,42 @@ function renderEnergyFieldFrame(ctx, w, h, frameIdx, totalFrames, params) {
             const v = transform([lx, ly, lz]);
             const sAlpha = silhouetteAlpha(v);
             pts[k] = project(v);
-            // Combined alpha: endpoint fade × silhouette emphasis.
             alphas[k] = endpointFade * (0.25 + 0.75 * sAlpha);
         }
 
-        // Stroke segment-by-segment with per-segment alpha so the
-        // silhouette emphasis actually shows. Three passes per segment
-        // for the halo / body / core lighting.
         for (let k = 0; k < WISP_SEGS; k++) {
             const segAlpha = (alphas[k] + alphas[k + 1]) * 0.5 * wispAlphaMul;
             if (segAlpha < 0.02) continue;
+            let bi = (segAlpha * BINS) | 0;
+            if (bi >= BINS) bi = BINS - 1;
             const a0 = pts[k], a1 = pts[k + 1];
-            // Halo
-            if (params.glow > 0.01) {
-                ctx.strokeStyle = hexWithAlpha(color2, opacity * segAlpha * params.glow * 0.7);
-                ctx.lineWidth = wispThickness * (1.6 + params.glow * 2.5);
-                ctx.beginPath();
-                ctx.moveTo(a0.x, a0.y);
-                ctx.lineTo(a1.x, a1.y);
-                ctx.stroke();
-            }
-            // Body
-            ctx.strokeStyle = hexWithAlpha(color2, opacity * segAlpha);
-            ctx.lineWidth = wispThickness;
-            ctx.beginPath();
-            ctx.moveTo(a0.x, a0.y);
-            ctx.lineTo(a1.x, a1.y);
-            ctx.stroke();
-            // Core
-            ctx.strokeStyle = hexWithAlpha(color1, opacity * segAlpha * 0.95);
-            ctx.lineWidth = wispThickness * 0.40;
-            ctx.beginPath();
-            ctx.moveTo(a0.x, a0.y);
-            ctx.lineTo(a1.x, a1.y);
+            binSegs[bi].push(a0.x, a0.y, a1.x, a1.y);
+        }
+    }
+
+    const hasGlow = params.glow > 0.01;
+    const haloW = wispThickness * (1.6 + params.glow * 2.5);
+    const coreW = wispThickness * 0.40;
+    for (let bi = 0; bi < BINS; bi++) {
+        const segs = binSegs[bi];
+        if (segs.length === 0) continue;
+        const binAlpha = (bi + 0.5) / BINS;
+        ctx.beginPath();
+        for (let s = 0; s < segs.length; s += 4) {
+            ctx.moveTo(segs[s], segs[s + 1]);
+            ctx.lineTo(segs[s + 2], segs[s + 3]);
+        }
+        if (hasGlow) {
+            ctx.strokeStyle = hexWithAlpha(color2, opacity * binAlpha * params.glow * 0.7);
+            ctx.lineWidth = haloW;
             ctx.stroke();
         }
+        ctx.strokeStyle = hexWithAlpha(color2, opacity * binAlpha);
+        ctx.lineWidth = wispThickness;
+        ctx.stroke();
+        ctx.strokeStyle = hexWithAlpha(color1, opacity * binAlpha * 0.95);
+        ctx.lineWidth = coreW;
+        ctx.stroke();
     }
 
     // ── Highlight sparks scattered across the full sphere surface ────

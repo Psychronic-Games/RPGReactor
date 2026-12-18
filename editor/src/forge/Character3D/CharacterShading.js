@@ -223,7 +223,13 @@
 
     function bodyFirstIdx(pack) {
         if (pack._bodyFirstIdx) return pack._bodyFirstIdx;
-        const first = new Int32Array(pack.vertexCount).fill(-1), src = pack.body.source;
+        const src = pack.body.source;
+        let count = pack.vertexCount;
+        if (!(count > 0)) {
+            count = 0;
+            for (let i = 0; i < src.length; i++) if (src[i] >= count) count = src[i] + 1;
+        }
+        const first = new Int32Array(count).fill(-1);
         for (let i = 0; i < src.length; i++) { const v = src[i]; if (first[v] < 0) first[v] = i; }
         pack._bodyFirstIdx = first;
         return first;

@@ -411,9 +411,14 @@
         // cut-outs lean, and a sidecar that holds a noted map flat ("mode": "2d").
         const said = !!(sidecar3d && (sidecar3d.space === true || sidecar3d.noGround === true || Number.isFinite(sidecar3d.billboardTilt)
             || (typeof sidecar3d.mode === 'string' && sidecar3d.mode !== MODE_3D)));
+        const previousOpenings = options.linkBack && root.RRMapEdges && root.RRMapEdges.readSavedOpenings
+            ? root.RRMapEdges.readSavedOpenings(fs, filePath) : [];
         if (isFlat(mapData) && !said && !grouped && !media && !modeled && !lifted && !previewed && !roomed && !propped && !built && !lit && !sized && !physical && !planted
             && !grounded && !bordered && !fought && !(sidecar3d && sidecar3d.camera)) {
             if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+            if (options.linkBack && previousOpenings.length && root.RRMapEdges && root.RRMapEdges.linkBack) {
+                root.RRMapEdges.linkBack(fs, path, projectPath, mapData, writeAtomic ? (file, text) => writeAtomic(fs, file, text, 'utf8') : null, previousOpenings);
+            }
             return true;
         }
         const sidecar = ensure(mapData);
@@ -423,8 +428,8 @@
         else fs.writeFileSync(filePath, json, 'utf8');
         // `linkBack` (a map saved while it is not the open one; the open map's save does this itself): the maps
         // this one names past its border, over and under it are given, or kept in step with, their way back.
-        if (options.linkBack && sidecar.surround && root.RRMapEdges && root.RRMapEdges.linkBack) {
-            root.RRMapEdges.linkBack(fs, path, projectPath, mapData, writeAtomic ? (file, text) => writeAtomic(fs, file, text, 'utf8') : null);
+        if (options.linkBack && (sidecar.surround || previousOpenings.length) && root.RRMapEdges && root.RRMapEdges.linkBack) {
+            root.RRMapEdges.linkBack(fs, path, projectPath, mapData, writeAtomic ? (file, text) => writeAtomic(fs, file, text, 'utf8') : null, previousOpenings);
         }
         return true;
     };

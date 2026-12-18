@@ -1661,7 +1661,7 @@
                 <img class="rr-c3d-export-preview" data-x="sheet" alt="" hidden>
                 <div class="rr-c3d-export-status" aria-live="polite"></div>
                 </div></div>
-                <div class="rr-c3d-export-foot"><button class="rr-btn-chip rr-c3d-export-go" data-x="export">${esc(t('Export to the project'))}</button></div>`;
+                <div class="rr-c3d-export-foot"><button class="rr-btn-chip rr-c3d-export-go" data-x="export">${esc(t('Export to the project'))}</button><button class="rr-btn-chip rr-forge-save-to rr-c3d-export-to" data-x="export-to" aria-label="${esc(t('Export To Folder…'))}" title="${esc(t('Export To Folder…') + ' · ' + t('Write the sprite sheet into a folder you choose, outside the project too'))}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10v6"/><path d="M9 13l3 3 3-3"/></svg></button></div>`;
             for (const fill of panel.querySelectorAll('input[type="range"]')) fill.style.setProperty('--rr-fill', ((fill.value - fill.min) / (fill.max - fill.min) * 100) + '%');
             panel.scrollTop = keep;
             for (const b of el.querySelectorAll('[data-v="frames"], [data-v="sheet"]')) b.classList.toggle('is-active', b.dataset.v === state.stage);
@@ -1842,13 +1842,24 @@
             else if (b.dataset.x === 'size') { state.frame = Number(b.dataset.n); draw(); }
             else if (b.dataset.x === 'bgcolor' && root.RRColorPopover) {
                 root.RRColorPopover.open(b, { value: state.background || '#3a3f4b', onInput: hex => { state.background = hex; b.style.setProperty('--rr-c3d-swatch', hex); }, onChange: hex => { state.background = hex; b.style.setProperty('--rr-c3d-swatch', hex); b.title = hex; } });
-            } else if (b.dataset.x === 'export' && !live.exporting && !panel.dataset.busy) {
-                live.exporting = true;
-                try {
-                    // The picture being drawn is let finish; the sheet saved is drawn from the settings as they stand.
-                    for (let i = 0; i < 400 && live.busy; i++) await new Promise(done => setTimeout(done, 50));
-                    if (el.isConnected && !panel.dataset.busy) await exportNow(builder, panel, state, preview);
-                } finally { live.exporting = false; }
+            } else if ((b.dataset.x === 'export' || b.dataset.x === 'export-to') && !live.exporting && !panel.dataset.busy) {
+                const runExport = async outside => {
+                    if (live.exporting || panel.dataset.busy) return;
+                    live.exporting = true;
+                    try {
+                        // The picture being drawn is let finish; the sheet saved is drawn from the settings as they stand.
+                        for (let i = 0; i < 400 && live.busy; i++) await new Promise(done => setTimeout(done, 50));
+                        if (el.isConnected && !panel.dataset.busy) await exportNow(builder, panel, state, preview, outside || null);
+                    } finally { live.exporting = false; }
+                };
+                if (b.dataset.x === 'export-to') {
+                    root.RRForgeSaveAs?.folder(builder._lastExportDir || null, chosen => {
+                        builder._lastExportDir = chosen;
+                        runExport(chosen);
+                    });
+                } else {
+                    await runExport(null);
+                }
             }
         });
         draw();
@@ -1863,17 +1874,18 @@
         return Number.isInteger(n) && n >= 16 && n <= 512 ? n : 144;
     }
 
-    /** The sheet drawn and saved. */
-    async function exportNow(builder, panel, state, preview) {
+    /** The sheet drawn and saved, to the project or (`outside`) to a chosen folder. */
+    async function exportNow(builder, panel, state, preview, outside = null) {
         const t = (text, params) => builder._t(text, params);
         const project = builder._project && builder._project();
         const rootElement = builder.root, view = builder._view;
         const current = () => builder.root === rootElement && builder._view === view && builder._project?.()?.path === project?.path;
         const status = panel.querySelector('.rr-c3d-export-status');
-        if (!project || panel.dataset.busy) return;
-        const bar = panel.querySelector('.rr-c3d-export-progress'), go = panel.querySelector('.rr-c3d-export-go');
+        if ((!project && !outside) || panel.dataset.busy) return;
+        const bar = panel.querySelector('.rr-c3d-export-progress'), go = panel.querySelector('.rr-c3d-export-go'), goTo = panel.querySelector('.rr-c3d-export-to');
         panel.dataset.busy = '1';
         if (go) go.disabled = true;
+        if (goTo) goTo.disabled = true;
         try {
             let name = safeName(builder.name);
             if (!name) {
@@ -1885,8 +1897,10 @@
             }
             const fs = require('fs'), path = require('path'), l = layout(state.layout);
             const frames = framesOf(l.id, state.frames);
-            const file = path.join(project.path, 'img', l.folder, fileName(l.id, name, frames, state));
-            if (fs.existsSync(file) && !await root.RRDialog.confirm(t('Replace {file}?', { file: 'img/' + l.folder + '/' + path.basename(file) }), { title: t('Export Sprite Sheet'), ok: t('Replace'), danger: true })) return;
+            const targetName = fileName(l.id, name, frames, state);
+            const file = outside ? path.join(outside, targetName) : path.join(project.path, 'img', l.folder, targetName);
+            const label = outside ? targetName : ('img/' + l.folder + '/' + targetName);
+            if (fs.existsSync(file) && !await root.RRDialog.confirm(t('Replace {file}?', { file: label }), { title: t('Export Sprite Sheet'), ok: t('Replace'), danger: true })) return;
             if (!current()) return;
             builder.root.classList.add('is-exporting');
             if (bar) bar.hidden = false;
@@ -1902,7 +1916,9 @@
             fs.mkdirSync(path.dirname(file), { recursive: true });
             atomic(fs, file, png);
             await root.RPGReactorHost?.flush?.();
-            status.textContent = t('Saved img/{folder}/{file} ({s} s).', { folder: l.folder, file: path.basename(file), s: seconds });
+            status.textContent = outside
+                ? t('Saved {file} ({s} s).', { file: `${targetName} → ${outside}`, s: seconds })
+                : t('Saved img/{folder}/{file} ({s} s).', { folder: l.folder, file: targetName, s: seconds });
             status.dataset.kind = 'ok';
             const img = preview(panel);
             // (The picture before this one is let go: each was kept for as long as the editor ran.)
@@ -1919,6 +1935,7 @@
             rootElement.classList.remove('is-exporting');
             if (bar) bar.hidden = true;
             if (go) go.disabled = false;
+            if (goTo) goTo.disabled = false;
         }
     }
 

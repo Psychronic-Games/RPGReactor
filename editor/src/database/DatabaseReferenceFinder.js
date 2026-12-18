@@ -263,7 +263,8 @@ class DatabaseReferenceFinder {
      */
     static get commandNames() {
         return {
-            111: 'Conditional Branch', 117: 'Common Event', 132: 'Change Battle BGM', 126: 'Change Items',
+            111: 'Conditional Branch', 117: 'Common Event', 122: 'Control Variables',
+            132: 'Change Battle BGM', 126: 'Change Items',
             127: 'Change Weapons', 128: 'Change Armors', 129: 'Change Party Member',
             212: 'Show Animation', 282: 'Change Tileset', 301: 'Battle Processing',
             302: 'Shop Processing', 605: 'Shop Processing', 303: 'Name Input Processing',
@@ -308,6 +309,12 @@ class DatabaseReferenceFinder {
                 }
                 break;
             case 117: push('commonEvents', params[0]); break;
+            case 122:
+                if (params[3] === 3) {
+                    const gameData = { 0: 'items', 1: 'weapons', 2: 'armors', 3: 'actors' }[params[4]];
+                    if (gameData) push(gameData, params[5]);
+                }
+                break;
             case 132: {
                 const match = /^library:(\d+)$/.exec(String(params[0]?.sequence || ''));
                 if (match) push('musicSequences', match[1]);
@@ -357,14 +364,21 @@ class DatabaseReferenceFinder {
      * and collision-free swaps (`swap: true`).
      */
     static remapCommandParameters(code, params, targetType, fromId, toId, options = {}) {
-        if (!Array.isArray(params)) return 0;
+        const src = Number(fromId);
+        const dst = Number(toId);
+        if (!Array.isArray(params)
+            || !Number.isInteger(src) || src <= 0
+            || !Number.isInteger(dst) || dst <= 0
+            || src === dst) {
+            return 0;
+        }
         const dryRun = !!options.dryRun;
         const swap = !!options.swap;
         const mapId = value => {
             const n = Number(value);
             if (!Number.isInteger(n) || n <= 0) return null;
-            if (n === fromId) return toId;
-            if (swap && n === toId) return fromId;
+            if (n === src) return dst;
+            if (swap && n === dst) return src;
             return null;
         };
         let changes = 0;
@@ -395,6 +409,12 @@ class DatabaseReferenceFinder {
                 }
                 break;
             case 117: touch('commonEvents', 0); break;
+            case 122:
+                if (params[3] === 3) {
+                    const gameData = { 0: 'items', 1: 'weapons', 2: 'armors', 3: 'actors' }[params[4]];
+                    if (gameData) touch(gameData, 5);
+                }
+                break;
             case 132:
                 if (targetType === 'musicSequences' && params[0] && typeof params[0].sequence === 'string') {
                     const match = /^library:(\d+)$/.exec(params[0].sequence);
@@ -467,6 +487,7 @@ class DatabaseReferenceFinder {
                 where,
                 whereKind: opts.whereKind || 'text',
                 page: opts.page ?? null,
+                commandIndex: opts.commandIndex ?? null,
                 count: 1
             });
         };
@@ -483,9 +504,12 @@ class DatabaseReferenceFinder {
                 }
             }
             if (targetType === 'musicSequences') {
-                for (const [field, label] of [['bgm', 'BGM'], ['bgs', 'BGS']]) {
-                    const match = /^library:(\d+)$/.exec(String(mapData[field]?.sequence || ''));
-                    if (match && Number(match[1]) === id) addHit(mapId, mapName, null, '', label);
+                if (Number(mapData.bgmSequenceId) === id) {
+                    addHit(mapId, mapName, null, '', 'BGM');
+                }
+                const battleMatch = /^library:(\d+)$/.exec(String(mapData.battleBgm?.sequence || ''));
+                if (battleMatch && Number(battleMatch[1]) === id) {
+                    addHit(mapId, mapName, null, '', 'Battle BGM');
                 }
             }
             for (const ev of Array.isArray(mapData.events) ? mapData.events : []) {
@@ -500,16 +524,17 @@ class DatabaseReferenceFinder {
                     if (targetType === 'actors' && cond?.actorValid && Number(cond.actorId) === id) {
                         addHit(mapId, mapName, ev.id, ev.name, 'Page condition', { page: pageNumber });
                     }
-                    for (const command of Array.isArray(page?.list) ? page.list : []) {
-                        if (!command || !Array.isArray(command.parameters)) continue;
+                    const list = Array.isArray(page?.list) ? page.list : [];
+                    list.forEach((command, commandIndex) => {
+                        if (!command || !Array.isArray(command.parameters)) return;
                         const name = DatabaseReferenceFinder.commandNames[command.code];
-                        if (!name) continue;
+                        if (!name) return;
                         for (const ref of DatabaseReferenceFinder.commandReferences(command.code, command.parameters)) {
                             if (ref.type === targetType && ref.id === id) {
-                                addHit(mapId, mapName, ev.id, ev.name, name, { whereKind: 'eventCommand', page: pageNumber });
+                                addHit(mapId, mapName, ev.id, ev.name, name, { whereKind: 'eventCommand', page: pageNumber, commandIndex });
                             }
                         }
-                    }
+                    });
                 });
             }
         }
@@ -669,6 +694,7 @@ class DatabaseReferenceFinder {
         // Optional map scan & remap
         let mapChanges = 0;
         const mapsTouched = [];
+        const failedMaps = [];
         if (options.includeMaps) {
             const maps = this._loadProjectMaps(options);
             const fsMod = options.fs || this.databaseManager?.fs || null;
@@ -688,15 +714,14 @@ class DatabaseReferenceFinder {
                     touchMapField('troops', enc, 'troopId');
                 }
                 if (targetType === 'musicSequences') {
-                    for (const field of ['bgm', 'bgs']) {
-                        if (mapData[field] && typeof mapData[field].sequence === 'string') {
-                            const match = /^library:(\d+)$/.exec(mapData[field].sequence);
-                            if (match) {
-                                const next = mapId(Number(match[1]));
-                                if (next !== null) {
-                                    count++;
-                                    if (!dryRun) mapData[field].sequence = `library:${next}`;
-                                }
+                    touchMapField('musicSequences', mapData, 'bgmSequenceId');
+                    if (mapData.battleBgm && typeof mapData.battleBgm.sequence === 'string') {
+                        const match = /^library:(\d+)$/.exec(mapData.battleBgm.sequence);
+                        if (match) {
+                            const next = mapId(Number(match[1]));
+                            if (next !== null) {
+                                count++;
+                                if (!dryRun) mapData.battleBgm.sequence = `library:${next}`;
                             }
                         }
                     }
@@ -715,17 +740,27 @@ class DatabaseReferenceFinder {
                     }
                 }
                 if (count > 0) {
-                    mapChanges += count;
-                    mapsTouched.push(idNum);
                     if (!dryRun && !isCurrentMap && filePath && fsMod) {
-                        const serialized = JSON.stringify(mapData);
-                        if (typeof options.writeFile === 'function') {
-                            options.writeFile(filePath, serialized);
-                        } else if (typeof this.databaseManager?._writeFileAtomic === 'function') {
-                            this.databaseManager._writeFileAtomic(fsMod, filePath, serialized);
-                        } else if (typeof fsMod.writeFileSync === 'function') {
-                            fsMod.writeFileSync(filePath, serialized, 'utf8');
+                        const serialized = typeof RRMapJson !== 'undefined' && RRMapJson.stringify
+                            ? RRMapJson.stringify(mapData)
+                            : JSON.stringify(mapData);
+                        try {
+                            if (typeof options.writeFile === 'function') {
+                                options.writeFile(filePath, serialized);
+                            } else if (typeof this.databaseManager?._writeFileAtomic === 'function') {
+                                this.databaseManager._writeFileAtomic(fsMod, filePath, serialized);
+                            } else if (typeof fsMod.writeFileSync === 'function') {
+                                fsMod.writeFileSync(filePath, serialized, 'utf8');
+                            }
+                            mapChanges += count;
+                            mapsTouched.push(idNum);
+                        } catch (error) {
+                            console.error(`Error writing updated Map${String(idNum).padStart(3, '0')}.json:`, error);
+                            failedMaps.push(idNum);
                         }
+                    } else {
+                        mapChanges += count;
+                        mapsTouched.push(idNum);
                     }
                 }
             }
@@ -734,7 +769,9 @@ class DatabaseReferenceFinder {
         if (!dryRun && databaseChanges > 0 && this.databaseManager) {
             this.databaseManager.mutationGeneration = (this.databaseManager.mutationGeneration || 0) + 1;
         }
-        return { databaseChanges, mapChanges, mapsTouched };
+        const out = { databaseChanges, mapChanges, mapsTouched };
+        if (failedMaps.length > 0) out.failedMaps = failedMaps;
+        return out;
     }
 
     /** Load map data records from disk plus the live `currentMap` when provided. */
@@ -802,6 +839,7 @@ class DatabaseReferenceFinder {
                 } catch (_) { /* skip unreadable map file */ }
             }
         }
+        out.sort((a, b) => a.mapId - b.mapId);
         return out;
     }
 }

@@ -87,14 +87,17 @@ test('the unit count is read from the context once per renderer and falls back t
     assert.equal(Reactor3D.textureUnitCount(null), 0);
 });
 
-test('unbinding the atlases reaches every unit the pins can sit on', () => {
-    const S = Reactor3D.Shadows, saved = { atlas: S._atlas, owner: S._renderer };
+test('unbinding the atlases reaches every low unit and both pinned shadow atlas units', () => {
+    const S = Reactor3D.Shadows, P = Reactor3D.PinnedSamplers, saved = { atlas: S._atlas, owner: S._renderer };
     const r = renderer(32);
     try {
         S._atlas = {};
         S._renderer = r;
         S.unbindFrom(r);
-        assert.deepEqual(r.calls.slice(0, -1), Array.from({ length: 32 }, (_, unit) => unit));
+        const base = 32 - P.NAMES.length;
+        assert.deepEqual(P.NAMES.slice(0, 2), ['rrShadowAtlas', 'rrShadowDynAtlas']);
+        const expected = [...Array.from({ length: 16 }, (_, unit) => unit), base, base + 1];
+        assert.deepEqual(r.calls.slice(0, -1), expected);
         assert.equal(r.calls[r.calls.length - 1], 0, 'unit 0 active again afterwards');
     } finally {
         S._atlas = saved.atlas;

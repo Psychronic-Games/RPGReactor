@@ -5651,9 +5651,6 @@ BattleManager.processVictory = function() {
         this.gainRewards();
     }
     this.endBattle(0);
-    if (typeof ReactorCommonEventHooks !== "undefined") {
-        ReactorCommonEventHooks.reserve("postVictory");
-    }
 };
 
 /** Hands the rewards to the project's Victory interface; false where there is none in use (or a plugin words the rewards its own way). */
@@ -5728,6 +5725,9 @@ BattleManager.endBattle = function(result) {
     }
     $gameTemp.clearCommonEventReservation();
     if (typeof ReactorCommonEventHooks !== "undefined") {
+        if (result === 0) {
+            ReactorCommonEventHooks.reserve("postVictory");
+        }
         ReactorCommonEventHooks.reserve("postBattle");
     }
     ReactorEvents.emit("battleEnd", { result, escaped: !!this._escaped });

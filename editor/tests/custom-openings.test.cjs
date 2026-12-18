@@ -313,3 +313,126 @@ test('a custom opening plays its own sound going through, and never the opening 
         assert.deepEqual(view.targets({ id: 1, reactor3d: { surround: { openings: [{ x: 1, y: 0, side: 'north', to: { map: 2, x: 0, y: 7, side: 'west' } }, { x: 3, y: 0, side: 'north', to: { map: 1, x: 9, y: 9, side: 'south' } }] } } }), [2], 'another map, not this one');
     } finally { host.Reactor3D = was; }
 });
+
+test('opening views do not cache an empty warmup frame and editor marks openings urgent while warming', () => {
+    const surroundSrc = fs.readFileSync(path.join(root, 'runtime/reactor_3d_surround.js'), 'utf8');
+    const editorSrc = fs.readFileSync(path.join(root, 'editor/src/MapEditor3D.js'), 'utf8');
+    const coreSrc = fs.readFileSync(path.join(root, 'runtime/reactor_3d.js'), 'utf8');
+    assert.match(surroundSrc, /if \(hiddenPortal && hiddenPortal\.length\) anyHidden = true;/);
+    assert.match(surroundSrc, /if \(anyHidden\) \{\s*O\._viewWarming = true;\s*if \(editor\) O\._edViewSig = "";/);
+    assert.match(surroundSrc, /O\._edViewSig = "";\s*editor\._rrOpenings = O\.build\(map, list\);/);
+    assert.match(editorSrc, /if \(this\._warmupPending\) return true;/);
+    assert.match(editorSrc, /if \(typeof Reactor3D !== 'undefined' && Reactor3D\.Openings\?\._viewWarming\) this\._warmupPending = true;/);
+    assert.match(coreSrc, /if \(update === null \|\| this\._hiddenFrame !== update\)/);
+
+    const vm = require('node:vm');
+    const ctx = { console, module: { exports: {} }, require, process, setTimeout, performance: { now: () => 0 } };
+    ctx.globalThis = ctx; ctx.self = ctx;
+    vm.createContext(ctx);
+    vm.runInContext(fs.readFileSync(path.join(root, 'runtime', 'libs', 'three.js'), 'utf8'), ctx);
+    const wasThree = global.THREE, wasPassHide = R.ShaderWarmup.passHide, wasShow = R.ShaderWarmup.show;
+    global.THREE = ctx.THREE || ctx.module.exports;
+    try {
+        const T = global.THREE;
+        const mat = O.material('#46e0d0', true, 'triangle', false);
+        assert.equal(mat.__rrUrgent, true, 'opening material compiles urgently');
+        const sparks = O.sparks('#46e0d0', 3, 5, 'triangle');
+        assert.equal(sparks.material.__rrUrgent, true, 'opening sparks compile urgently');
+
+        // Exercise O.prepareViews when ShaderWarmup.passHide hides a mesh on the first frame:
+        // _edViewSig must be cleared and _viewWarming set so the next frame re-renders the portal.
+        const map = { id: 1, width: 20, height: 20, reactor3d: { surround: { openings: [{ id: 'o1', x: 5, y: 0, side: 'north', w: 3, h: 5, to: { map: 1, x: 10, y: 0, side: 'north' } }] } } };
+        const scene = new T.Scene();
+        const group = O.build(map, O.of(map));
+        scene.add(group);
+        scene.updateMatrixWorld(true);
+        const cam = new T.PerspectiveCamera(45, 1.5, 0.1, 100);
+        cam.position.set(6.5, 2.5, 10);
+        cam.lookAt(6.5, 2.5, 0);
+        cam.updateMatrixWorld(true);
+        let renderCalls = 0;
+        const renderer = {
+            getDrawingBufferSize: v => v.set(600, 400),
+            getRenderTarget: () => null,
+            setRenderTarget: () => {},
+            resetState: () => {},
+            clear: () => {},
+            render: () => { renderCalls++; }
+        };
+        O.dropViews();
+        let hideOnce = true;
+        R.ShaderWarmup.passHide = () => (hideOnce ? (hideOnce = false, [{ visible: false }]) : null);
+        R.ShaderWarmup.show = list => { for (const o of list) o.visible = true; };
+
+        O.prepareViews(renderer, null, scene, cam, { group, mapData: map });
+        assert.equal(renderCalls, 1);
+        assert.equal(O._viewWarming, true, 'warming flagged when passHide hid meshes');
+        assert.equal(O._edViewSig, '', 'editor portal cache cleared when passHide hid meshes');
+
+        O.prepareViews(renderer, null, scene, cam, { group, mapData: map });
+        assert.equal(renderCalls, 2, 'second frame re-renders instead of reusing empty portal target');
+        assert.equal(O._viewWarming, false, 'warming cleared once passHide hides nothing');
+        assert.notEqual(O._edViewSig, '', 'editor portal signature cached once complete');
+
+        O.prepareViews(renderer, null, scene, cam, { group, mapData: map });
+        assert.equal(renderCalls, 2, 'steady frame reuses cached portal target');
+    } finally {
+        O.dropViews();
+        R.ShaderWarmup.passHide = wasPassHide;
+        R.ShaderWarmup.show = wasShow;
+        global.THREE = wasThree;
+    }
+});
+
+test('removing, retargeting, or making a custom opening one-way cleans up its return end on the other map without touching unrelated ends', () => {
+    global.Reactor3D = R;
+    const E = require(path.join(root, 'editor', 'src', 'utils', 'MapEdges.js'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rr-open-orphan-'));
+    try {
+        fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
+        const file = name => path.join(dir, 'data', name);
+        fs.writeFileSync(file('Map001.json'), '{}');
+        fs.writeFileSync(file('Map002.json'), '{}');
+        fs.writeFileSync(file('Map003.json'), '{}');
+        // Map 2 starts with its own unrelated opening (and a one-way to Map 1 that Map 1 does not own).
+        fs.writeFileSync(file('Map002.r3d.json'), JSON.stringify({
+            version: 1,
+            surround: {
+                style: 'none',
+                openings: [
+                    { id: 'm2_own', x: 1, y: 1, side: 'floor' },
+                    { id: 'm2_oneway', x: 2, y: 2, side: 'south', oneWay: true, to: { map: 1, x: 5, y: 5, side: 'north' } }
+                ]
+            }
+        }));
+        const initialOpenings = [
+            { id: 'a', x: 1, y: 0, side: 'north', to: { map: 2, x: 0, y: 7, side: 'west' } },
+            { id: 'b', x: 3, y: 0, side: 'north', to: { map: 2, x: 0, y: 9, side: 'west' } },
+            { id: 'c', x: 5, y: 0, side: 'north', to: { map: 2, x: 0, y: 11, side: 'west' } }
+        ];
+        fs.writeFileSync(file('Map001.r3d.json'), JSON.stringify({ version: 1, surround: { style: 'none', openings: initialOpenings } }));
+        assert.deepEqual(plain(E.linkBack(fs, path, dir, { id: 1, reactor3d: { surround: { openings: initialOpenings } } })), [2]);
+        let two = JSON.parse(fs.readFileSync(file('Map002.r3d.json'), 'utf8'));
+        assert.deepEqual(two.surround.openings.map(o => o.id), ['m2_own', 'm2_oneway', 'a', 'b', 'c']);
+
+        // Now remove `a`, make `b` one-way, and retarget `c` to Map 3.
+        const prev = E.readSavedOpenings(fs, file('Map001.r3d.json'));
+        const nextOpenings = [
+            { id: 'b', x: 3, y: 0, side: 'north', oneWay: true, to: { map: 2, x: 0, y: 9, side: 'west' } },
+            { id: 'c', x: 5, y: 0, side: 'north', to: { map: 3, x: 2, y: 2, side: 'east' } }
+        ];
+        const linked = plain(E.linkBack(fs, path, dir, { id: 1, reactor3d: { surround: { openings: nextOpenings } } }, null, prev));
+        assert.deepEqual(linked.sort((x, y) => x - y), [2, 3], 'both Map 2 (cleaned) and Map 3 (linked) updated');
+
+        two = JSON.parse(fs.readFileSync(file('Map002.r3d.json'), 'utf8'));
+        assert.deepEqual(two.surround.openings.map(o => o.id), ['m2_own', 'm2_oneway'], 'a, b, c removed from Map 2; Map 2 own openings kept');
+        const three = JSON.parse(fs.readFileSync(file('Map003.r3d.json'), 'utf8'));
+        assert.deepEqual(three.surround.openings.map(o => o.id), ['c'], 'c return end written to Map 3');
+
+        // Removing the last opening on Map 3 leaves no dangling empty surround object on Map 3.
+        const prev2 = O.normalize(nextOpenings);
+        E.linkBack(fs, path, dir, { id: 1, reactor3d: {} }, null, prev2);
+        const threeAfter = JSON.parse(fs.readFileSync(file('Map003.r3d.json'), 'utf8'));
+        assert.equal(threeAfter.surround, undefined, 'empty surround cleaned up when last return end is removed');
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

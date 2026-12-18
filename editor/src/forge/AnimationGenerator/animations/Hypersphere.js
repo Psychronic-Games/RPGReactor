@@ -146,37 +146,38 @@ function renderHypersphereFrame(ctx, w, h, frameIdx, totalFrames, params) {
         ctx.fill();
     }
 
-    // Depth-sort + draw all edges. With many edges we batch by stroke style
-    // to reduce state changes — but the per-edge depth alpha varies, so
-    // we still set strokeStyle per edge.
-    const sortedEdges = geo.edges.map(([a, b]) => ({
-        a, b,
-        avgDepth: (projected[a].depth + projected[b].depth) / 2
-    })).sort((e1, e2) => e1.avgDepth - e2.avgDepth);
+    // Depth-bucketed batched edge strokes (6 bins -> <=18 strokes instead of 1,500+).
+    const BINS = 6;
+    const bins = Array.from({ length: BINS }, () => []);
+    for (let i = 0; i < geo.edges.length; i++) {
+        const edge = geo.edges[i];
+        const pa = projected[edge[0]], pb = projected[edge[1]];
+        const normD = Math.max(0, Math.min(0.9999, ((pa.depth + pb.depth) * 0.5 + 2) * 0.25));
+        const bi = (normD * BINS) | 0;
+        bins[bi].push(pa.x, pa.y, pb.x, pb.y);
+    }
 
+    const hasGlow = glow > 0.01;
     ctx.lineCap = 'round';
-    for (const e of sortedEdges) {
-        const pa = projected[e.a], pb = projected[e.b];
-        const depthAlpha = 0.20 + 0.65 * Math.max(0, Math.min(1, (e.avgDepth + 2) / 4));
-        if (glow > 0.01) {
+    for (let bi = 0; bi < BINS; bi++) {
+        const segs = bins[bi];
+        if (segs.length === 0) continue;
+        const depthAlpha = 0.20 + 0.65 * ((bi + 0.5) / BINS);
+        ctx.beginPath();
+        for (let s = 0; s < segs.length; s += 4) {
+            ctx.moveTo(segs[s], segs[s + 1]);
+            ctx.lineTo(segs[s + 2], segs[s + 3]);
+        }
+        if (hasGlow) {
             ctx.strokeStyle = hexWithAlpha(color, 0.18 * glow * depthAlpha);
             ctx.lineWidth = edgeWidth + 4 * glow;
-            ctx.beginPath();
-            ctx.moveTo(pa.x, pa.y);
-            ctx.lineTo(pb.x, pb.y);
             ctx.stroke();
             ctx.strokeStyle = hexWithAlpha(color, 0.35 * glow * depthAlpha);
             ctx.lineWidth = edgeWidth + 1.5 * glow;
-            ctx.beginPath();
-            ctx.moveTo(pa.x, pa.y);
-            ctx.lineTo(pb.x, pb.y);
             ctx.stroke();
         }
         ctx.strokeStyle = hexWithAlpha(color, 0.45 * depthAlpha);
         ctx.lineWidth = edgeWidth;
-        ctx.beginPath();
-        ctx.moveTo(pa.x, pa.y);
-        ctx.lineTo(pb.x, pb.y);
         ctx.stroke();
     }
 }

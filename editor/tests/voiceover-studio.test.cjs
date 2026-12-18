@@ -62,7 +62,9 @@ test('settings and recipes from anywhere are cleaned; presets are valid settings
     for (const p of D.PRESETS) assert.deepEqual(D.clean(p.settings), D.clean(D.clean(p.settings)), p.id);
     assert.equal(new Set(D.PRESETS.map(p => p.id)).size, D.PRESETS.length);
     const src = read('src/forge/VoiceoverStudio/VoiceoverStudio.js');
-    const clean = new Function('RRVoiceDSP', src.match(/const VO_SPEAKERS = [\s\S]*?\n\];/)[0] + '\n' + src.match(/const VO_LANGUAGES = [^\n]*\n/)[0] + 'const VO_SPEAKER_IDS = new Set(VO_SPEAKERS.flatMap(g => g.voices.map(v => v[0])));\n'
+    const clean = new Function('RRVoiceDSP', src.match(/const VO_REAL_ACCENTS = \[[\s\S]*?\n\];/)[0] + '\n' + src.match(/function voCleanReal[\s\S]*?\n\}/)[0] + '\n'
+        + src.match(/const VO_ITTS_LANGUAGES = [^\n]*\n/)[0] + src.match(/function voCleanItts[\s\S]*?\n\}/)[0] + '\n'
+        + src.match(/const VO_SPEAKERS = [\s\S]*?\n\];/)[0] + '\n' + src.match(/const VO_LANGUAGES = [^\n]*\n/)[0] + 'const VO_SPEAKER_IDS = new Set(VO_SPEAKERS.flatMap(g => g.voices.map(v => v[0])));\n'
         + src.match(/const VO_OMNI = \{[\s\S]*?\n\};/)[0] + '\n' + src.match(/const VO_OMNI_CHARACTERS = \[[\s\S]*?\n\];/)[0] + '\n' + src.match(/function voCleanOmni[\s\S]*?\n\}\n/)[0]
         + src.match(/function voCleanRecipe\(raw\) \{[\s\S]*?\n\}/)[0] + '\nreturn voCleanRecipe;')(D);
     const r = clean({ settings: { pitch: -40 }, script: 7, speaker: 'nobody', speakerSpeed: 9 });
@@ -70,6 +72,9 @@ test('settings and recipes from anywhere are cleaned; presets are valid settings
     assert.equal(r.language, '');
     assert.equal(clean({ language: 'j' }).language, 'j');
     assert.equal(clean({ language: 'toString' }).language, '');
+    const ri = clean({ engine: 'itts', itts: { real: { accent: 'british', gender: 'male', speaker: 3 }, language: 'en', seed: 5 } });
+    assert.equal(ri.engine, 'itts');
+    assert.deepEqual(ri.itts, { real: { accent: 'british', gender: 'male', speaker: 3 }, language: 'en', seed: 5 });
 });
 
 test('trim and level', () => {
@@ -83,7 +88,7 @@ test('trim and level', () => {
 test('the tool is in the Forge and the Workshop, and its speech runs on a worker that closes its sentence splitter', () => {
     const forge = read('src/forge/ForgeManager.js');
     assert.match(forge, /id: 'voiceover-studio',[\s\S]*?ctor: \(\) => new VoiceoverStudio\(\),\s*getter: 'voiceoverStudio'/);
-    assert.match(read('src/steam/WorkshopItems.js'), /voice: \{ tag: 'Voice', label: 'Voice', folder: \['forge', 'voiceover_studio', 'designs'\], tool: 'voiceover-studio'/);
+    assert.match(read('src/steam/WorkshopItems.js'), /voice: \{ tag: 'Voice', label: 'Voice',[^}]*folder: \['forge', 'voiceover_studio', 'designs'\], tool: 'voiceover-studio'/);
     const index = read('index.html');
     for (const file of ['src/forge/ForgeSaveAs.js', 'src/forge/VoiceoverStudio/VoiceDSP.js', 'src/forge/VoiceoverStudio/VoiceoverStudio.js']) assert.ok(index.includes(`<script src="${file}"></script>`), file);
     const worker = read('src/forge/VoiceoverStudio/SpeechWorker.js');
@@ -116,4 +121,44 @@ test('Save As writes inside the chosen folder only; the model and effect tools e
     for (const [file, cls] of [['src/forge/Character3D/Character3DBuilder.js', 'rr-c3d-save-to'], ['src/forge/Props/PropBuilder.js', 'rr-prop-save-to'], ['src/forge/EffekseerGenerator/EffekseerGenerator.js', 'rr-efk-export-to']]) {
         assert.match(read(file), new RegExp(`(?:q|querySelector)\\('\\.${cls}'\\)\\?\\.addEventListener\\('click', \\(\\) => RRForgeSaveAs\\.folder\\(`), file);
     }
+});
+
+test('live microphone waveform level responds smoothly to speech and Record pane wires the live canvas', () => {
+    const src = read('src/forge/VoiceoverStudio/VoiceoverStudio.js');
+    const voLiveLevel = new Function(src.match(/function voLiveLevel\(samples\) \{[\s\S]*?\n\}/)[0] + '\nreturn voLiveLevel;')();
+    assert.deepEqual(voLiveLevel(null), { peak: 0, rms: 0, level: 0 });
+    assert.deepEqual(voLiveLevel(new Float32Array(64)), { peak: 0, rms: 0, level: 0 });
+    const quiet = Float32Array.from({ length: 256 }, (_, i) => Math.sin(i * 0.2) * 0.05);
+    const loud = Float32Array.from({ length: 256 }, (_, i) => Math.sin(i * 0.2) * 0.5);
+    const hot = Float32Array.from({ length: 256 }, (_, i) => Math.sin(i * 0.2) * 0.95);
+    const q = voLiveLevel(quiet), l = voLiveLevel(loud), h = voLiveLevel(hot);
+    assert.ok(q.level > 0.1 && q.level < l.level, `quiet speech animates visibly (${q.level} < ${l.level})`);
+    assert.ok(l.level > 0.7 && l.level <= 1, `normal speech fills the monitor (${l.level})`);
+    assert.ok(h.peak >= 0.9 && h.level === 1, `loud peaks clamp cleanly (${h.peak}, ${h.level})`);
+    assert.match(src, /<canvas class="rr-vo-live-wave"/);
+    assert.match(src, /this\._drawLiveWave\(levels, history, true, elapsed\)/);
+    assert.match(src, /liveCanvas\.classList\.add\('is-recording'\)/);
+    assert.match(src, /liveCanvas\.classList\.remove\('is-recording'\)/);
+    assert.match(src, /class="rr-btn-chip rr-vo-play-voice"/);
+    assert.match(src, /class="rr-btn-chip rr-vo-save-take"/);
+    assert.match(src, /class="rr-vo-loop"/);
+    assert.match(src, /class="rr-btn-chip rr-vo-params-random"/);
+    assert.match(src, /class="rr-btn-chip rr-vo-params-reset"/);
+    assert.match(src, /click\('\.rr-vo-play-voice', \(\) => this\._play\('voice'\)\);/);
+    assert.match(src, /click\('\.rr-vo-save-take', \(\) => this\._save\(true, 'take'\)\);/);
+    assert.match(src, /volume: this\.settings\.volume/, 'Randomize preserves user Volume');
+    assert.match(src, /_swapLiveVoice\(buffer, at\)/, 'live crossfade morphing during playback');
+    assert.match(src, /this\._saveSlot\(this\.source\);\n\s+this\.source = b\.dataset\.source;\n\s+this\._loadSlot\(this\.source\);/, 'source tabs isolate takes and stop playback on switch');
+    assert.match(src, /class="rr-vo-recordings-bar"/, 'compact Recordings bar present');
+    assert.match(src, /class="rr-select rr-vo-rec-folder"/, 'Recordings folder selector present');
+    assert.match(src, /class="rr-input rr-vo-rec-search"/, 'searchable Recordings dropdown present');
+    assert.match(src, /class="rr-btn-chip rr-vo-rec-open-folder"/, 'open recordings folder button present');
+    assert.match(src, /this\._addRecording\(samples, decoded\.sampleRate\);/, 'new recordings saved to history');
+    assert.match(src, /data-rec-open=/, 'per-recording OS show-in-folder action present');
+    assert.match(src, /data-rec-rename=/, 'recording rename action present');
+    assert.match(src, /data-rec-move=/, 'recording move-to-folder action present');
+    assert.match(src, /_pickMoveFolder\(rec\)/, 'move-to-folder picker lists existing folders + new folder option');
+    assert.match(src, /_recFileStem\(rec\)/, 'human-readable truncated recording WAV filename helper present');
+    assert.match(src, /_syncRecordingFile\(rec/, 'recording WAV file stays synced with clip name/description and folder');
+    assert.match(src, /data-rec-delete=/, 'individual recording delete button present');
 });

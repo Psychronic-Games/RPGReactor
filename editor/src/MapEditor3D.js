@@ -1331,12 +1331,22 @@ class MapEditor3D {
     applyAtmosphere(mapData) {
         if (!this.mapScene) return;
         const scene = this.mapScene.scene();
-        scene.background = new THREE.Color(this.skyColour());
-        if (typeof this.mapScene.setMapFog === 'function') {
-            this.mapScene.setMapFog(mapData?.reactor3d?.lighting?.fog);
-        } else {
-            scene.fog = null;
-        }
+        if (typeof this.syncBackdrop === 'function') this.syncBackdrop(mapData);
+        else scene.background = new THREE.Color(this.skyColour());
+        if (typeof this.mapScene.setMapFog === 'function') this.mapScene.setMapFog(mapData?.reactor3d?.lighting?.fog);
+        else scene.fog = null;
+    }
+
+    /** Match the editor backdrop to the active map fog colour, or restore the theme sky when fog is off. */
+    syncBackdrop(mapData = this.currentMap?.()) {
+        if (!this.mapScene) return;
+        const scene = this.mapScene.scene();
+        const fog = typeof Reactor3D !== 'undefined' && Reactor3D.normalizeMapFog
+            ? Reactor3D.normalizeMapFog(mapData?.reactor3d?.lighting?.fog)
+            : { mode: 'none' };
+        const want = fog.mode !== 'none' ? fog.color : this.skyColour();
+        if (scene.background && typeof scene.background.set === 'function') scene.background.set(want);
+        else scene.background = new THREE.Color(want);
     }
 
     skyColour() {
@@ -1589,7 +1599,8 @@ class MapEditor3D {
         })(), new THREE.MeshBasicMaterial({
             color: this.eventColor(event),
             transparent: true,
-            opacity: 0.8
+            opacity: 0.8,
+            fog: false
         }));
         const height = sprite ? sprite.userData.height : 0.55;
         // What the raycaster hands back on a click.
@@ -1741,7 +1752,7 @@ class MapEditor3D {
         const event = marker.userData.event;
         const reach = typeof EventManager !== 'undefined' && EventManager.RING_REACH > 0 ? EventManager.RING_REACH : 0.44;
         const ring = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({
-            color: MapEditor3D.colorNumber(side.color), transparent: true, opacity: MapEditor3D.RING_OPACITY, depthTest: false, depthWrite: false
+            color: MapEditor3D.colorNumber(side.color), transparent: true, opacity: MapEditor3D.RING_OPACITY, depthTest: false, depthWrite: false, fog: false
         }));
         ring.renderOrder = MapEditor3D.RING_ORDER;
         ring.userData.event = event;
@@ -1988,7 +1999,7 @@ class MapEditor3D {
         shape.closePath();
         const geometry = new THREE.ShapeGeometry(shape);
         const arrow = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
-            color, transparent: true, opacity: 0.9, side: THREE.DoubleSide
+            color, transparent: true, opacity: 0.9, side: THREE.DoubleSide, fog: false
         }));
         // Laid flat, the shape's +y points north (-z); turned for the rest.
         arrow.rotation.x = -Math.PI / 2;
@@ -2035,7 +2046,7 @@ class MapEditor3D {
             cache.set(geomKey, geometry);
         }
         const box = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({
-            color: colour, transparent: true, opacity: 0.8
+            color: colour, transparent: true, opacity: 0.8, fog: false
         }));
         box.userData.color = colour;
         return box;
@@ -2172,7 +2183,7 @@ class MapEditor3D {
         const geometry = new THREE.BufferGeometry();
         geometry.setAttribute('position', new THREE.BufferAttribute(points, 3));
         const material = new THREE.LineBasicMaterial({
-            color: 0xffffff, transparent: true, opacity: 0.14, depthWrite: false
+            color: 0xffffff, transparent: true, opacity: 0.14, depthWrite: false, fog: false
         });
         this.grid = new THREE.LineSegments(geometry, material);
         this.grid.visible = this.gridVisible === true || !!mapData.rrWorkshop;
@@ -2192,7 +2203,7 @@ class MapEditor3D {
         const { width, height } = mapData;
         const accent = typeof ThemeColors !== 'undefined' && ThemeColors.resolve ? ThemeColors.resolve('--color-accent') : '#e0b020';
         const ground = new THREE.Mesh(new THREE.PlaneGeometry(width, height),
-            new THREE.MeshBasicMaterial({ color: 0x3a4148, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide }));
+            new THREE.MeshBasicMaterial({ color: 0x3a4148, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide, fog: false }));
         ground.rotation.x = -Math.PI / 2;
         ground.position.set(width / 2, base - 0.03, height / 2);
         ground.renderOrder = -1;
@@ -2200,7 +2211,7 @@ class MapEditor3D {
         ground.matrixAutoUpdate = false;
         const edge = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints([
             new THREE.Vector3(0, base, 0), new THREE.Vector3(width, base, 0), new THREE.Vector3(width, base, height), new THREE.Vector3(0, base, height)]),
-            new THREE.LineBasicMaterial({ color: new THREE.Color(accent) }));
+            new THREE.LineBasicMaterial({ color: new THREE.Color(accent), fog: false }));
         edge.updateMatrix();
         edge.matrixAutoUpdate = false;
         this.plot = new THREE.Group();
@@ -2303,7 +2314,7 @@ class MapEditor3D {
         geometry.setAttribute('position',
             new THREE.BufferAttribute(new Float32Array(points), 3));
         this.hoverCell = new THREE.Line(geometry, new THREE.LineBasicMaterial({
-            color: 0xfff2a0, transparent: true, opacity: 0.9, depthTest: false
+            color: 0xfff2a0, transparent: true, opacity: 0.9, depthTest: false, fog: false
         }));
         // Under the labels, over everything else.
         this.hoverCell.renderOrder = 998;
@@ -2318,7 +2329,7 @@ class MapEditor3D {
         const feet = new THREE.BufferGeometry();
         feet.setAttribute('position', new THREE.BufferAttribute(new Float32Array(30), 3));
         this.hoverFeet = new THREE.LineSegments(feet, new THREE.LineBasicMaterial({
-            color: 0xfff2a0, transparent: true, opacity: 0.5, depthTest: false
+            color: 0xfff2a0, transparent: true, opacity: 0.5, depthTest: false, fog: false
         }));
         this.hoverFeet.renderOrder = 998;
         this.hoverFeet.frustumCulled = false;
@@ -2678,7 +2689,7 @@ class MapEditor3D {
         const y = mesh ? new THREE.Vector3(0, key.level, 0).applyMatrix4(mesh.matrixWorld).y + 0.08 : key.level + 0.08;
         // The sheet's own shoreline when it has one (its geometry's edge), else its box.
         const geometry = mesh ? new THREE.EdgesGeometry(mesh.geometry, 1) : new THREE.EdgesGeometry(new THREE.PlaneGeometry(key.x1 - key.x0 + 1, key.y1 - key.y0 + 1).rotateX(-Math.PI / 2).translate((key.x0 + key.x1 + 1) / 2, 0, (key.y0 + key.y1 + 1) / 2));
-        const line = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ color: 0xffd166, depthTest: false, transparent: true, opacity: 0.95 }));
+        const line = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ color: 0xffd166, depthTest: false, transparent: true, opacity: 0.95, fog: false }));
         if (mesh) line.applyMatrix4(mesh.matrixWorld); else line.position.y = y;
         line.renderOrder = 999;
         line.userData.__reactorOverlay = true;
@@ -2701,7 +2712,7 @@ class MapEditor3D {
     showWaterGhost(rect, level = rect.level) {
         if (!this.mapScene || !rect) return;
         if (!this.waterGhost) {
-            this.waterGhost = new THREE.Mesh(new THREE.BoxGeometry(1, 0.08, 1), new THREE.MeshBasicMaterial({ color: 0x4fb3ff, transparent: true, opacity: 0.45, depthWrite: false }));
+            this.waterGhost = new THREE.Mesh(new THREE.BoxGeometry(1, 0.08, 1), new THREE.MeshBasicMaterial({ color: 0x4fb3ff, transparent: true, opacity: 0.45, depthWrite: false, fog: false }));
             this.waterGhost.renderOrder = 998;
             this.mapScene.scene().add(this.waterGhost);
         }
@@ -2738,9 +2749,9 @@ class MapEditor3D {
             ? Reactor3D.groundHeightAt(mapData, Math.max(0, Math.min(mapData.width - 1e-3, x)), Math.max(0, Math.min(mapData.height - 1e-3, z)), Infinity) + 0.12 : 0.12;
         if (!this.riverGhost) {
             const group = new THREE.Group();
-            const line = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x4fb3ff, depthTest: false, transparent: true }));
-            const band = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: 0x4fb3ff, transparent: true, opacity: 0.18, depthWrite: false, side: THREE.DoubleSide }));
-            const dots = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ color: 0xffffff, size: 7, sizeAttenuation: false, depthTest: false }));
+            const line = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x4fb3ff, depthTest: false, transparent: true, fog: false }));
+            const band = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: 0x4fb3ff, transparent: true, opacity: 0.18, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+            const dots = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ color: 0xffffff, size: 7, sizeAttenuation: false, depthTest: false, fog: false }));
             for (const part of [band, line, dots]) { part.renderOrder = 999; part.frustumCulled = false; group.add(part); }
             this.riverGhost = { group, line, band, dots };
             this.mapScene.scene().add(group);
@@ -2898,7 +2909,7 @@ class MapEditor3D {
     showSelectionBand(a, b, planeY = 0) {
         if (!this.mapScene) return;
         if (!this.selectionBand) {
-            this.selectionBand = new THREE.Mesh(new THREE.BoxGeometry(1, 0.06, 1), new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.25, depthWrite: false }));
+            this.selectionBand = new THREE.Mesh(new THREE.BoxGeometry(1, 0.06, 1), new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.25, depthWrite: false, fog: false }));
             this.selectionBand.renderOrder = 997;
             this.mapScene.scene().add(this.selectionBand);
         }
@@ -2984,7 +2995,7 @@ class MapEditor3D {
                 for (const [a, b] of [[0, 1], [0, 2], [0, 4], [1, 3], [1, 5], [2, 3], [2, 6], [3, 7], [4, 5], [4, 6], [5, 7], [6, 7]]) all.push(...c[a], ...c[b]);
             }
             if (!this.selectionOutline) {
-                this.selectionOutline = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffd166, depthTest: false, transparent: true, opacity: 0.95 }));
+                this.selectionOutline = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffd166, depthTest: false, transparent: true, opacity: 0.95, fog: false }));
                 this.selectionOutline.renderOrder = 999;
                 this.mapScene.scene().add(this.selectionOutline);
             }
@@ -3016,7 +3027,7 @@ class MapEditor3D {
         const positions = new Float32Array(edges.length * 6);
         edges.forEach(([a, b], i) => { positions.set(corners[a], i * 6); positions.set(corners[b], i * 6 + 3); });
         if (!this.selectionOutline) {
-            this.selectionOutline = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffd166, depthTest: false, transparent: true, opacity: 0.95 }));
+            this.selectionOutline = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffd166, depthTest: false, transparent: true, opacity: 0.95, fog: false }));
             this.selectionOutline.renderOrder = 999;
             this.mapScene.scene().add(this.selectionOutline);
         }
@@ -3073,7 +3084,7 @@ class MapEditor3D {
                     ? new THREE.BoxGeometry(stamp.size[0], 0.3, stamp.size[1]).translate(stamp.size[0] / 2, 0.15, stamp.size[1] / 2)
                     : Reactor3D.pieceGeometry(erase ? [{ id: 0, material: '', kind: 'block', x: 0, y: 0, z: 0, rot: 0 }]
                         : run, null));
-            const material = new THREE.MeshBasicMaterial({ color: erase ? 0xff6b6b : bounds ? 0x7dff9a : stamp ? 0xffd166 : 0x7fd8ff, transparent: true, opacity: erase ? 0.35 : 0.5, depthWrite: false });
+            const material = new THREE.MeshBasicMaterial({ color: erase ? 0xff6b6b : bounds ? 0x7dff9a : stamp ? 0xffd166 : 0x7fd8ff, transparent: true, opacity: erase ? 0.35 : 0.5, depthWrite: false, fog: false });
             this.pieceGhost = new THREE.Mesh(geometry, material);
             this.pieceGhost.renderOrder = 998;
             this.pieceGhost.userData.key = key;
@@ -3135,7 +3146,7 @@ class MapEditor3D {
         geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
         geometry.setIndex(index);
         this.terrainRing = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
-            vertexColors: true, transparent: true, opacity: 0.95, depthTest: false, side: THREE.DoubleSide
+            vertexColors: true, transparent: true, opacity: 0.95, depthTest: false, side: THREE.DoubleSide, fog: false
         }));
         this.terrainRing.renderOrder = 999;
         this.terrainRing.visible = false;
@@ -3527,8 +3538,8 @@ class MapEditor3D {
     missingPropMarker(prop) {
         const box = new THREE.BoxGeometry(1, 1, 1);
         box.translate(0, 0.5, 0);
-        const marker = new THREE.Mesh(box, new THREE.MeshBasicMaterial({ color: 0x2fbfb0, transparent: true, opacity: 0.25, depthWrite: false }));
-        marker.add(new THREE.LineSegments(new THREE.EdgesGeometry(box), new THREE.LineBasicMaterial({ color: 0x2fbfb0 })));
+        const marker = new THREE.Mesh(box, new THREE.MeshBasicMaterial({ color: 0x2fbfb0, transparent: true, opacity: 0.25, depthWrite: false, fog: false }));
+        marker.add(new THREE.LineSegments(new THREE.EdgesGeometry(box), new THREE.LineBasicMaterial({ color: 0x2fbfb0, fog: false })));
         marker.name = 'model-prop-missing';
         marker.userData.missingModel = true;
         marker.userData.propIdentity = MapEditor3D.propIdentity(prop);
@@ -4503,7 +4514,7 @@ class MapEditor3D {
             const geometry = new THREE.BufferGeometry();
             geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
             const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
-                color: 0xff5a5a, transparent: true, opacity: 0.35, depthTest: false, depthWrite: false, side: THREE.DoubleSide
+                color: 0xff5a5a, transparent: true, opacity: 0.35, depthTest: false, depthWrite: false, side: THREE.DoubleSide, fog: false
             }));
             mesh.renderOrder = 997;
             mesh.userData.__reactorOverlay = true;
@@ -4804,7 +4815,7 @@ class MapEditor3D {
         const scale = 0.0085;
         const label = new THREE.Mesh(
             new THREE.PlaneGeometry(canvas.width * scale, canvas.height * scale),
-            new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthTest: false })
+            new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthTest: false, fog: false })
         );
         // Drawn after everything else. `depthTest: false` stops a label being
         // rejected by depth, but it cannot stop something drawn *later* from
@@ -5281,7 +5292,7 @@ class MapEditor3D {
         const geometry = new THREE.BufferGeometry();
         geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(points), 3));
         this.gridLevel = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({
-            color: 0xffe08a, transparent: true, opacity: 0.3, depthWrite: false
+            color: 0xffe08a, transparent: true, opacity: 0.3, depthWrite: false, fog: false
         }));
         this.gridLevel.userData.__reactorOverlay = true;
         this.mapScene.scene().add(this.gridLevel);
@@ -6817,6 +6828,7 @@ class MapEditor3D {
      * an animated light are drawn at their own: see idleInterval.)
      */
     animating() {
+        if (this._warmupPending) return true;
         if (this.projectController?.mediaSurfacePreviewManager?.previewActive?.()) return true;
         if (this.effectsAnimate()) return true;
         if (this.modelsAnimate()) return true;
@@ -7068,6 +7080,8 @@ class MapEditor3D {
 
     /** One frame's passes, with the world matrices already current (see render). */
     renderFrame(scene) {
+        this._warmupPending = false;
+        const warmup = typeof Reactor3D !== 'undefined' ? Reactor3D.ShaderWarmup : null;
         // Chunks laid or taken away since the last frame, into their regions' draws (Reactor3D.DrawBatches).
         if (typeof Reactor3D !== 'undefined' && Reactor3D.DrawBatches) Reactor3D.DrawBatches.flush(this.renderer);
         // The shadow maps, before any pass hides a group: the same step the
@@ -7116,6 +7130,7 @@ class MapEditor3D {
         }
         // The other side of each custom opening in sight, as the game draws it.
         try { globalThis.RRMapOpeningView?.render(this, scene); } catch (error) { if (!this._openingViewWarned) { this._openingViewWarned = true; console.warn('Custom openings:', error); } }
+        if (typeof Reactor3D !== 'undefined' && Reactor3D.Openings?._viewWarming) this._warmupPending = true;
         const background = scene.background;
         const autoClear = this.renderer.autoClear;
         const eventVisible = this.eventGroup ? this.eventGroup.visible : null;
@@ -7137,12 +7152,14 @@ class MapEditor3D {
                 this.mapScene.setPass('world');
                 this.renderer.autoClear = true;
                 this.renderMainPass(scene);
+                if (warmup && (warmup.lastCallHidden > 0 || warmup.lastCallUnsettled)) this._warmupPending = true;
                 this.renderLightsPass(scene);
                 return;
             }
             this.mapScene.setPass('below');
             this.renderer.autoClear = true;
             this.renderMainPass(scene);
+            if (warmup && (warmup.lastCallHidden > 0 || warmup.lastCallUnsettled)) this._warmupPending = true;
 
             // The above-characters overlay (layer >= 5 video surfaces) is the
             // game's third slot: composited over star tiles and world alike,
@@ -7165,6 +7182,7 @@ class MapEditor3D {
                 this.mapScene.setPass('above');
                 if (overlay) overlay.visible = false;
                 Reactor3D.renderScene(this.renderer, scene, this.camera);
+                if (warmup && (warmup.lastCallHidden > 0 || warmup.lastCallUnsettled)) this._warmupPending = true;
             }
             if (overlay && overlay.children.length) {
                 hideEditorLayers();
@@ -7174,6 +7192,7 @@ class MapEditor3D {
                 this.mapScene.setPass('overlay');
                 overlay.visible = true;
                 Reactor3D.renderScene(this.renderer, scene, this.camera);
+                if (warmup && (warmup.lastCallHidden > 0 || warmup.lastCallUnsettled)) this._warmupPending = true;
             }
             if (overlay && overlayVisible !== null) overlay.visible = overlayVisible;
             this.renderLightsPass(scene);
@@ -7255,7 +7274,7 @@ class MapEditor3D {
             try {
                 R3.renderScene(renderer, scene, this.camera);
                 if (split) R3.HalfLight.finish(renderer, scene, target, this.camera, split);
-                if (haze) R3.HalfHaze.draw(renderer, target, this.camera, haze, split);
+                if (haze) R3.HalfHaze.draw(renderer, target, this.camera, haze, split, scene);
             } finally {
                 if (split) R3.HalfLight.restore(split);
                 if (haze) R3.HalfHaze.restore(haze);

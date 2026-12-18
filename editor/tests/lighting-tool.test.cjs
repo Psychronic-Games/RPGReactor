@@ -511,13 +511,24 @@ test('fog saves with ambient light, survives undo, and configures the runtime sc
         const scene = Object.create(Reactor3D.MapScene.prototype);
         scene._scene = { fog: null };
         scene.setMapFog(saved.reactor3d.lighting.fog);
-        assert.deepEqual(scene._scene.fog, new Fog('#445566', 3, 15));
+        const firstFog = scene._scene.fog;
+        assert.deepEqual(firstFog, new Fog('#445566', 3, 15));
+        // Updating fields in place reuses the Three.js fog instance and responds to mutated inputs.
+        saved.reactor3d.lighting.fog.far = 25;
+        scene.setMapFog(saved.reactor3d.lighting.fog);
+        assert.equal(scene._scene.fog, firstFog, 'in-place update avoids reallocating THREE.Fog');
+        assert.equal(scene._scene.fog.far, 25);
         const exponential = Reactor3D.normalizeMapFog({ mode: 'exponential', density: 0.08 });
         scene.setMapFog(exponential);
         assert.deepEqual(scene._scene.fog, new FogExp2('#8795a8', 0.08));
         assert.ok(Reactor3D.normalizeMapFog({ near: 30, far: 2 }).far > 30);
         scene.setMapFog(undefined);
         assert.equal(scene._scene.fog, null);
+        // Setting fog back to none deletes the sidecar field instead of saving a mode:'none' stub.
+        MapLights.setAmbient(map, { fog: linear });
+        assert.ok(map.reactor3d.lighting.fog);
+        MapLights.setAmbient(map, { fog: { mode: 'none' } });
+        assert.equal(map.reactor3d.lighting.fog, undefined);
     } finally {
         if (originalThree === undefined) delete global.THREE;
         else global.THREE = originalThree;
@@ -551,4 +562,30 @@ test('the editor Lighting toggle suppresses the preview without editing the map 
     assert.deepEqual(receivedFog, [fog]);
     assert.equal(manager.lit(map, 0, true, false), true);
     assert.equal(MapLights.snapshot(map), before);
+});
+
+test('MapEditor3D.syncBackdrop follows active map fog color and restores theme sky when fog is off', () => {
+    const MapEditor3D = require(path.join(editorRoot, 'src', 'MapEditor3D.js'));
+    const Reactor3D = require(path.join(editorRoot, '..', 'runtime', 'reactor_3d.js'));
+    const prevR3 = global.Reactor3D, prevThree = global.THREE;
+    global.Reactor3D = Reactor3D;
+    global.THREE = {
+        Color: class Color {
+            constructor(v) { this.value = v; }
+            set(v) { this.value = v; return this; }
+        }
+    };
+    try {
+        const scene = { background: new global.THREE.Color(0x1a1a1a) };
+        const ed = { mapScene: { scene: () => scene }, skyColour: () => 0x1a1a1a, syncBackdrop: MapEditor3D.prototype.syncBackdrop };
+        const firstBg = scene.background;
+        ed.syncBackdrop({ reactor3d: { lighting: { fog: { mode: 'linear', color: '#445566', near: 4, far: 20 } } } });
+        assert.equal(scene.background, firstBg, 'updates scene.background in place');
+        assert.equal(scene.background.value, '#445566');
+        ed.syncBackdrop({ reactor3d: { lighting: {} } });
+        assert.equal(scene.background.value, 0x1a1a1a, 'restores editor theme backdrop when fog is off');
+    } finally {
+        if (prevR3 === undefined) delete global.Reactor3D; else global.Reactor3D = prevR3;
+        if (prevThree === undefined) delete global.THREE; else global.THREE = prevThree;
+    }
 });

@@ -80,3 +80,52 @@ test('a room draws with its own map\'s level cuts and puts the shared ones back'
     assert.deepEqual([...L.cut.rrLvlRock.value], [-0.5, 3]);
     assert.equal((src.match(/this\.ownLevelCuts\(\)/g) || []).length, 3);
 });
+
+test('updateRoomEvents tolerates 3D event models whose GLB object is still loading (null record.object)', () => {
+    const vm = require('node:vm');
+    const P = {};
+    const ctx = vm.createContext({
+        ReactorBattlePresentation: P,
+        Reactor3D: {
+            eventModelSpec: () => ({ name: 'Props/Door-01', file: 'Door-01', ext: '.glb' }),
+            modelSpecFromNote: () => null,
+        },
+        Game_Character: function() {},
+        Sprite_Character: function() {},
+    });
+    ctx.Game_Character.prototype = {};
+    ctx.Sprite_Character.prototype = {};
+    vm.runInContext(read('runtime/reactor_battle_events.js'), ctx, { filename: 'reactor_battle_events.js' });
+
+    const models = new Map();
+    const event = {
+        _realX: 4, _realY: 5, _pageIndex: 0,
+        refresh() {}, update() {},
+        jumpHeight: () => 0, direction: () => 2,
+        event: () => ({ id: 1, note: '' }),
+        isTransparent: () => false,
+    };
+    const room = {
+        map: { id: 2 },
+        assets: { tileSize: 48 },
+        events: new Map([[1, event]]),
+        eventSprites: new Map([[1, {}]]),
+        models,
+        billboards: new Map(),
+        settings: {},
+        addModel(key) { if (!models.has(key)) models.set(key, { object: null, loading: true }); },
+        place() {},
+    };
+
+    // Frame 1: model record exists in room.models with object: null while GLB loads — must not throw.
+    assert.doesNotThrow(() => P.updateRoomEvents(room));
+
+    // Later frame: GLB finishes loading and populates record.object — visibility updates cleanly.
+    models.get('event:1').object = { visible: false };
+    P.updateRoomEvents(room);
+    assert.equal(models.get('event:1').object.visible, true);
+
+    event.isTransparent = () => true;
+    P.updateRoomEvents(room);
+    assert.equal(models.get('event:1').object.visible, false);
+});

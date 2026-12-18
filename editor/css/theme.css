@@ -3579,8 +3579,22 @@ input[type="number"]::-webkit-outer-spin-button {
     width: 100%;
 }
 .rr-cb-controls > :disabled,
-.rr-cb-controls > .rr-number-stepper:has(> input:disabled) {
+.rr-cb-controls > .rr-number-stepper:has(> input:disabled),
+.rr-cb-controls > .rr-cb-inline-check:has(> input:disabled) {
     opacity: 0.6;
+}
+.rr-cb-inline-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex: 0 0 auto;
+    font-size: var(--font-size-sm);
+    color: var(--color-text);
+    white-space: nowrap;
+    cursor: pointer;
+}
+.rr-cb-inline-check > input[type="checkbox"] {
+    margin: 0;
 }
 .rr-cb-word {
     flex: 0 0 auto;
@@ -4143,7 +4157,7 @@ input[type="number"]::-webkit-outer-spin-button {
     border-radius: 4px;
 }
 .rr-db-sv-row {
-    grid-template-columns: 38px minmax(0, 1fr) auto;
+    grid-template-columns: 38px minmax(0, 1fr) auto auto;
 }
 .rr-picker-name.is-unnamed {
     color: var(--color-text-muted);
@@ -4218,7 +4232,8 @@ input[type="number"]::-webkit-outer-spin-button {
     font-size: 13px;
     font-weight: 700;
 }
-.rr-db-sv-name {
+.rr-db-sv-name,
+.rr-db-sv-folder-input {
     width: 100%;
     box-sizing: border-box;
 }

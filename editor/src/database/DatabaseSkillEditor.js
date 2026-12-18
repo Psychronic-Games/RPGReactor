@@ -366,7 +366,9 @@ class DatabaseSkillEditor {
             input.addEventListener('change', () => {
                 const pools = globalThis.ResourcePools;
                 if (!pools) return;
-                pools.setSkillCost(skill, input.dataset.poolId, parseInt(input.value, 10) || 0);
+                const amt = Math.max(0, parseInt(input.value, 10) || 0);
+                input.value = amt;
+                pools.setSkillCost(skill, input.dataset.poolId, amt);
                 this.databaseManager.mutationGeneration = (this.databaseManager.mutationGeneration || 0) + 1;
             });
         });

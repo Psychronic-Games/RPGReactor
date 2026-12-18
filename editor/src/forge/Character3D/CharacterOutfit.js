@@ -1620,7 +1620,7 @@
      * sole, welt, heel (0 flat .. 1 a raised waist), spring, lames (rows to a
      * painted plate), sandal (straps on a footbed), lining }. Armor's plates are painted along the rows.
      */
-    const SHOE_COLS = 44, SHOE_DOME = 8, SHOE_WALL = 2;
+    const SHOE_COLS = 44, SHOE_DOME = 10, SHOE_WALL = 2;
 
     /** The foot's own frame: the ankle joint, forward along the floor toward the toe tip, outward. */
     function footFrame(built, side) {

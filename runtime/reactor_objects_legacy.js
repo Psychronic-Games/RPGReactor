@@ -686,12 +686,13 @@ Game_CharacterBase._rrFramesCache = new Map();
 Game_CharacterBase.rrFramesOf = function(name) {
     if ($dataSystem && $dataSystem.rrMultiFrames != null && !$dataSystem.rrMultiFrames) return 0;
     if (!name || typeof name !== "string" || name.indexOf("[") < 0) return 0;
-    const hit = this._rrFramesCache.get(name);
+    const cache = this._rrFramesCache || (this._rrFramesCache = new Map());
+    const hit = cache.get(name);
     if (hit !== undefined) return hit;
     const m = /\[(?:(\d+)F|F(\d+))\]/i.exec(name);
     const val = m ? Math.max(1, Number(m[1] || m[2])) : 0;
-    if (this._rrFramesCache.size >= 512) this._rrFramesCache.clear();
-    this._rrFramesCache.set(name, val);
+    if (cache.size >= 512) cache.clear();
+    cache.set(name, val);
     return val;
 };
 

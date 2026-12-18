@@ -3018,7 +3018,7 @@
     O.shapeIndex = shape => Math.max(0, O.SHAPES.indexOf(shape));
     O.material = function(color, linked, shape, plain) {
         const THREE = root.THREE;
-        return new THREE.ShaderMaterial({
+        const material = new THREE.ShaderMaterial({
             uniforms: { rrTime: O.time || (O.time = { value: 0 }), rrColor: { value: new THREE.Color(color) }, rrLinked: { value: linked ? 1 : 0 }, rrFlare: { value: 0 },
                 rrShape: { value: O.shapeIndex(shape) }, rrPlain: { value: plain ? 1 : 0 },
                 // The other side, drawn from there (`O.prepareViews`): its picture, whether there is one this frame, and
@@ -3063,6 +3063,8 @@
             ].join("\n"),
             transparent: true, depthWrite: false, side: THREE.DoubleSide
         });
+        material.__rrUrgent = true;
+        return material;
     };
     /** Sparks going round an end's rim and drifting out of it (in the surface's own measure: across, up, out). */
     O.sparks = function(color, w, h, shape) {
@@ -3097,6 +3099,7 @@
             ].join("\n"),
             transparent: true, depthWrite: false, blending: THREE.AdditiveBlending
         });
+        material.__rrUrgent = true;
         const points = new THREE.Points(geometry, material);
         points.frustumCulled = false;
         points.renderOrder = 6;
@@ -3155,6 +3158,7 @@
         const list = O.withBacks(O.of(map), Number(map.id) || 0);
         if (!list.length) return null;
         if (O.time) O.time.value = 1.5; else O.time = { value: 1.5 };
+        O._edViewSig = "";
         editor._rrOpenings = O.build(map, list);
         scene.add(editor._rrOpenings);
         return editor._rrOpenings;
@@ -3302,8 +3306,8 @@
     O.VIEW_MOST = 2; O.VIEW_REACH = 40; O.VIEW_SCALE = 0.5; O.VIEW_SCALE_WEAK = 0.35;
     /** How much of the far side shows inside the rim (the rest is the swirl over it). */
     O.VIEW_MIX = 0.74;
-    O._viewTargets = new Map(); O._viewRefresh = -1; O._viewTick = 0; O._edViewSig = ""; O._edViewTick = 0;
-    O.dropViews = function() { for (const target of O._viewTargets.values()) target.dispose(); O._viewTargets.clear(); O._edViewSig = ""; };
+    O._viewTargets = new Map(); O._viewRefresh = -1; O._viewTick = 0; O._edViewSig = ""; O._edViewTick = 0; O._viewWarming = false;
+    O.dropViews = function() { for (const target of O._viewTargets.values()) target.dispose(); O._viewTargets.clear(); O._edViewSig = ""; O._viewWarming = false; };
     /** Where an end's surface stands, as a matrix (no scale): `pose` is O.placement's. */
     O.poseMatrix = function(pose, out) {
         const THREE = root.THREE, q = O._viewQ || (O._viewQ = new THREE.Quaternion()), e = O._viewE || (O._viewE = new THREE.Euler());
@@ -3318,6 +3322,7 @@
     /** `editor`: the editor's map view (RRMapOpeningView), `{ group, mapData }`: its ends and its map, drawn each frame it draws. */
     O.prepareViews = function(renderer, mapScene, scene, camera, editor) {
         const THREE = root.THREE, group = editor ? editor.group : O.group, mapData = editor ? editor.mapData : root.$dataMap;
+        O._viewWarming = false;
         if (!O.VIEWS || !THREE || !renderer || !scene || !camera || !group || !group.parent || !mapData || !camera.isPerspectiveCamera) return;
         const weak = !!(R.isWeakGpu ? R.isWeakGpu() : (root.Graphics && root.Graphics.gpuTier === "weak"));
         if (!editor) {
@@ -3413,6 +3418,7 @@
         const previous = renderer.getRenderTarget();
         renderer.resetState();
         const kids = scene.children, shown = [];
+        let anyHidden = false;
         try {
             group.visible = false;
             O.effectQuads(false);
@@ -3456,6 +3462,7 @@
                     renderer.clear();
                     if (R.ShaderWarmup && R.ShaderWarmup.passHide) {
                         hiddenPortal = R.ShaderWarmup.passHide(renderer, body ? body.group : scene, view, "opening");
+                        if (hiddenPortal && hiddenPortal.length) anyHidden = true;
                     }
                     if (R.withSkyAt) R.withSkyAt(scene, view.position, () => renderer.render(scene, view)); else renderer.render(scene, view);
                 } finally {
@@ -3478,6 +3485,11 @@
             O.effectQuads(true);
             renderer.setRenderTarget(previous);
             frustums.length = used;
+            if (anyHidden) {
+                O._viewWarming = true;
+                if (editor) O._edViewSig = "";
+                if (!editor && O._gameViewState) O._gameViewState.skipLeft = 0;
+            }
         }
     };
 

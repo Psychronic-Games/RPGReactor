@@ -622,7 +622,7 @@
             for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0;
             return h.toString(36);
         };
-        const FRAMES = 96, CELL = 192, COLS = 8;   // 8×12 sheet, ~1.6s loop
+        const FRAMES = 48, CELL = 128, COLS = 8;   // 8×6 sheet (1024×768), frameLength 2 -> 96-tick (~1.6s) loop
         const mapParams = (p) => ({
             color1: p.color,
             color2: p.edge,
@@ -675,7 +675,7 @@
                             type: 2,
                             // Frame rect is NORMALIZED (corpus-verified).
                             position: { x: 0, y: 0, w: 1 / COLS, h: 1 / Math.ceil(FRAMES / COLS) },
-                            frameLength: 1,
+                            frameLength: 2,
                             frameCountX: COLS,
                             frameCountY: Math.ceil(FRAMES / COLS),
                             loopType: 1,
@@ -1024,20 +1024,20 @@
             // orientation, so this faces the camera like the AG's rays).
             const vertices = [];
             const faces = [];
-            const R = 0.15 + p.rayLen * 0.085;
+            const R = 0.25 + p.rayLen * 0.10;
             for (let i = 0; i < p.rays; i++) {
                 const a = (i / p.rays) * Math.PI * 2;
-                const w = (Math.PI / p.rays) * 0.55;
+                const w = (Math.PI / p.rays) * 0.52;
                 const base = vertices.length;
                 vertices.push(
-                    { p: [Math.cos(a) * 0.12, Math.sin(a) * 0.12, 0], n: [0, 0, 1], uv: [0.5, 1] },
-                    { p: [Math.cos(a - w) * R, Math.sin(a - w) * R, 0], n: [0, 0, 1], uv: [0, 0] },
-                    { p: [Math.cos(a + w) * R, Math.sin(a + w) * R, 0], n: [0, 0, 1], uv: [1, 0] },
+                    { p: [Math.cos(a) * 0.08, Math.sin(a) * 0.08, 0], n: [0, 0, 1], uv: [0.5, 1], c: [255, 255, 255, 240] },
+                    { p: [Math.cos(a - w) * R, Math.sin(a - w) * R, 0], n: [0, 0, 1], uv: [0, 0], c: [255, 255, 255, 0] },
+                    { p: [Math.cos(a + w) * R, Math.sin(a + w) * R, 0], n: [0, 0, 1], uv: [1, 0], c: [255, 255, 255, 0] },
                 );
                 faces.push([base, base + 1, base + 2]);
             }
             return [{
-                path: `Model/rr_holy_rays_n${p.rays}_l${p.rayLen}.efkmodel`,
+                path: `Model/rr_holy_rays_v2_n${p.rays}_l${p.rayLen}.efkmodel`,
                 mesh: { vertices, faces, scale: 1 },
             }];
         },
@@ -1121,13 +1121,13 @@
                     velocity: rv3(v3(0, -0.035, 0), v3(0, -0.018, 0)),
                     acceleration: rv3(0),
                 },
-                scaling: { type: 0, refEq: -1, scale: v3(0.4, 3.6, 1) },
+                scaling: { type: 0, refEq: -1, scale: v3(0.85, 4.8, 1) },
                 rendererCommon: {
                     colorTextureIndex: 3, alphaBlend: 2,
                     fadeInType: 1, fadeIn: { frame: 10, params: [0, 0, 0] },
                     fadeOutType: 1, fadeOut: { frame: 14, params: [0, 0, 0] },
                 },
-                rendererParams: { allColor: L.fixed(ray, 120) },
+                rendererParams: { allColor: L.fixed(ray, 165) },
             });
 
             // Marching bead orbits — glints circling the body.
@@ -1153,18 +1153,18 @@
             const D2Rh = Math.PI / 180;
             const kids = [
                 beam,
-                fan(Math.max(0.006, w), 130, 1),
-                fan(-Math.max(0.004, w * 0.6), 80, 0.78),
+                fan(Math.max(0.006, w), 175, S * 1.15),
+                fan(-Math.max(0.004, w * 0.6), 115, S * 0.85),
                 halo,
-                pulse(S * 1.45, S * 1.7, 78, gold, 60, 0, 0, S * 1.1),   // halo glow breathing
+                pulse(S * 1.45, S * 1.75, 78, gold, 95, 0, 0, S * 1.1),   // halo glow breathing
                 shafts,
                 // golden heart: layered breathing
-                L.glow({ tex: 0, color: WHITE, size: S * 0.3, duration: LONG, alpha: 220 }),
-                pulse(S * 0.55, S * 0.85, 46, gold, 150, 0),
-                pulse(S * 0.75, S * 1.0, 64, gold, 95, 5, 23),
-                pulse(S * 0.9, S * 1.2, 90, ray, 60, 0, 45),
-                orbit(65 * D2Rh, 0.4, Math.max(0.012, w * 1.3), S * 1.05, 235),
-                orbit(112 * D2Rh, -0.7, -Math.max(0.009, w), S * 1.2, 190),
+                L.glow({ tex: 0, color: WHITE, size: S * 0.45, duration: LONG, alpha: 240 }),
+                pulse(S * 0.72, S * 1.05, 46, gold, 185, 0),
+                pulse(S * 0.92, S * 1.25, 64, gold, 130, 5, 23),
+                pulse(S * 1.1, S * 1.45, 90, ray, 85, 0, 45),
+                orbit(65 * D2Rh, 0.4, Math.max(0.012, w * 1.3), S * 1.05, 245),
+                orbit(112 * D2Rh, -0.7, -Math.max(0.009, w), S * 1.2, 210),
             ];
             if (p.motes > 0) {
                 kids.push(B.makeNode(RR_EfkFormat.NODE_TYPE.SPRITE, {

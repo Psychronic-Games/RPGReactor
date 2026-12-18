@@ -3527,12 +3527,19 @@ Reactor3D.ShaderWarmup = {
      * menu over the map, the editor's still view) draws its recompiles as before.
      */
     SEEN_MS: 250,
+    fogKind(scene) {
+        const f = scene && scene.fog;
+        return f ? (f.isFogExp2 ? 2 : 1) : 0;
+    },
     materialReady(renderer, material, mesh, scene, camera, now) {
         const props = renderer.properties.get(material);
         const program = props && props.currentProgram;
+        const fk = this.fogKind(scene);
+        const propsFog = props ? (props.fog ? (props.fog.isFogExp2 ? 2 : 1) : 0) : -1;
+        const fogMismatch = material.fog === true && propsFog !== fk;
         // In view and being rebuilt (`recompile`): drawn with the program it has until the next one is ready.
         if (this.holdRecompiles) { const job = this._recompiles.get(material); if (job) return this.recompile(renderer, material, mesh, scene, camera, now, props, job); }
-        if (program && props.__version === material.version) {
+        if (program && props.__version === material.version && !fogMismatch) {
             // Its program begun elsewhere (a merged character's warm, the capture) and still compiling: its first draw
             // would wait for the driver on the main thread. Held until linked (asked without waiting), as a new
             // compile is. On a cold shader cache the first Reactor room's first seconds waited 1.27 s this way (2026-11-05).
@@ -3555,13 +3562,13 @@ Reactor3D.ShaderWarmup = {
         const waitingFirst = !!state && !state.returning && (!seen || seen < state.started);
         const returning = !!program && this._viewKept && !waitingFirst && !(now - seen <= this.SEEN_MS);
         if (this.holdRecompiles && program && seen && !waitingFirst && !returning) return this.recompile(renderer, material, mesh, scene, camera, now, props, null);
-        if (returning && state && state.version === material.version && state.returning) return state.ready || now - state.started > this.TIMEOUT_MS;
+        if (returning && state && state.version === material.version && (!material.fog || state.fogKind === fk) && state.returning) return state.ready || now - state.started > this.TIMEOUT_MS;
         // Drawn a moment ago (another variant, or a recompile): not held.
         if (!state && program && !returning) return true;
         // Changed since its compile began (shadows came on during the first
         // frame and every lit material took its shadow variant): compile the
         // variant the draw will ask for. The timeout runs from the first ask.
-        if (!state || state.version !== material.version || (returning && !state.returning)) {
+        if (!state || state.version !== material.version || (material.fog === true && state.fogKind !== fk) || (returning && !state.returning)) {
             if (!material.__rrUrgent && (this._startedThisFrame >= this.COMPILES_PER_FRAME || this.readsOwed())) return false;
             if (!material.__rrUrgent && Reactor3D.isWeakGpu && Reactor3D.isWeakGpu()
                 && (this._startedThisFrame >= this.WEAK_COMPILES_PER_FRAME || this._inFlight >= this.WEAK_MAX_IN_FLIGHT)) return false;
@@ -3596,18 +3603,23 @@ Reactor3D.ShaderWarmup = {
     _recompileMs: 0,
     held: 0,
     recompile(renderer, material, mesh, scene, camera, now, props, job) {
-        if (!job || job.version !== material.version) {
+        const fk = this.fogKind(scene);
+        const fogSwap = material.fog === true && (job ? job.fogKind !== fk : (props ? (props.fog ? (props.fog.isFogExp2 ? 2 : 1) : 0) : -1) !== fk);
+        if (!job || job.version !== material.version || fogSwap) {
             // One that changes again and again (a look under a slider, a material rewritten every frame) is drawn at
             // once, as before: each change would begin a compile here, and it would never catch up with itself.
-            const last = material.__rrChangedAt;
-            material.__rrChangedAt = now;
-            if (last !== undefined && now >= last && now - last < this.CHANGING_MS) {
-                if (job) { this._recompiles.delete(material); props.__version = -1; }
-                return true;
+            // A scene-wide fog mode toggle still paces through recompile even when toggled twice in a second.
+            if (!fogSwap) {
+                const last = material.__rrChangedAt;
+                material.__rrChangedAt = now;
+                if (last !== undefined && now >= last && now - last < this.CHANGING_MS) {
+                    if (job) { this._recompiles.delete(material); props.__version = -1; props.fog = undefined; }
+                    return true;
+                }
             }
             // Changed again while it was being built (but not at once): the newest is built instead, the old program still drawing.
             if (!job) this.held++;
-            job = { old: job ? job.old : props.currentProgram, version: material.version, state: null, asked: now };
+            job = { old: job ? job.old : props.currentProgram, version: material.version, fogKind: fk, state: null, asked: now };
         }
         this._recompiles.set(material, job);
         const maxRecompiles = (now >= this.unseenUntil && this.SERIAL_RECOMPILES_PER_FRAME > 0 && this.serial(renderer))
@@ -3625,17 +3637,19 @@ Reactor3D.ShaderWarmup = {
             this._recompiles.delete(material);
             // three takes the new program at this draw (built and read; overdue, it waits for it as before).
             props.__version = -1;
+            props.fog = undefined;
             return true;
         }
         if (props.currentProgram !== job.old) { props.currentProgram = job.old; props.uniformsList = null; }
         props.__version = material.version;
+        if (material.fog === true && scene) props.fog = scene.fog;
         this._unsettled = true;
         return true;
     },
     /** A material's compile begun, for the mesh that wears it; its record. */
     start(renderer, material, mesh, scene, camera, now, state) {
         this._startedThisFrame++;
-        const next = { started: state ? state.started : now, ready: false, version: material.version };
+        const next = { started: state ? state.started : now, ready: false, version: material.version, fogKind: this.fogKind(scene) };
         this._materials.set(material, next);
         try {
             this.compileGuarded(renderer, mesh, camera, scene).then(() => { next.ready = true; }, () => { next.ready = true; });
@@ -3688,16 +3702,23 @@ Reactor3D.ShaderWarmup = {
                 }
                 return;
             }
+            let hiddenHash = 0;
             for (let i = 0; i < len; i++) {
                 const c = ch[i];
-                if (!c || c.isMesh || c.isSprite || c.isPoints || c.isLine || c.isLight) continue;
+                if (!c || c.isLight) continue;
+                if (c.isMesh || c.isSprite || c.isPoints || c.isLine) {
+                    if (!c.visible) hiddenHash = Math.imul(hiddenHash ^ ((c.id | 0) + i + 1), 16777619) >>> 0;
+                    continue;
+                }
                 if (c.children) walkGroups(c);
             }
+            if (hiddenHash) h = Math.imul(h ^ hiddenHash, 16777619) >>> 0;
         };
         walkGroups(scene);
         return h;
     },
     hide(renderer, scene, camera) {
+        this.lastCallHidden = 0;
         if (!this.enabled || !this.supported(renderer)) return null;
         this._serialActive = this.serial(renderer);
         const now = typeof performance !== "undefined" ? performance.now() : Date.now();
@@ -3716,11 +3737,13 @@ Reactor3D.ShaderWarmup = {
         const rt = renderer && typeof renderer.getRenderTarget === "function" ? renderer.getRenderTarget() : null;
         const camLayers = camera && camera.layers ? (camera.layers.mask | 0) : 0;
         const halfOn = Reactor3D.HalfLight && Reactor3D.HalfLight._inPass ? 1 : 0;
+        const fk = this.fogKind(scene);
         const sh = (renderer && renderer.shadowMap && renderer.shadowMap.enabled ? 1 : 0)
             | (Reactor3D.Shadows && Reactor3D.Shadows.enabled ? 2 : 0)
             | (halfOn << 2)
             | (((Q ? (Q.g | 0) : 0) & 7) << 3)
-            | (((Q ? (Q.c | 0) : 0) & 7) << 6);
+            | (((Q ? (Q.c | 0) : 0) & 7) << 6)
+            | (fk << 9);
         const sceneSig = this._sceneSig(scene, sh);
         const slotKey = rt || renderer;
         let slot = this._settledSlots ? this._settledSlots.get(slotKey) : null;
@@ -3734,7 +3757,7 @@ Reactor3D.ShaderWarmup = {
                 const refreshSeen = now - (slot.seenAt || 0) >= 100;
                 for (let i = 0; i < mats.length; i++) {
                     const m = mats[i];
-                    if (m.__rrWarm !== m.version || m.__rrWarmMap !== m.map) { dirty = true; break; }
+                    if (m.__rrWarm !== m.version || m.__rrWarmMap !== m.map || (m.fog === true && m.__rrWarmFog !== fk)) { dirty = true; break; }
                     if (refreshSeen) m.__rrSeen = now;
                 }
                 if (!dirty && refreshSeen) slot.seenAt = now;
@@ -3761,7 +3784,7 @@ Reactor3D.ShaderWarmup = {
                     // material never drawn never had the program version the check wanted.)
                     if (!material || !material.visible) continue;
                     // When it was last drawn (SEEN_MS): only once it may be.
-                    if (material.__rrWarm === material.version && material.__rrWarmMap === material.map) {
+                    if (material.__rrWarm === material.version && material.__rrWarmMap === material.map && (material.fog !== true || material.__rrWarmFog === fk)) {
                         material.__rrSeen = now;
                         if (matSet) matSet.add(material);
                         continue;
@@ -3774,7 +3797,7 @@ Reactor3D.ShaderWarmup = {
                     // Still drawn with its old program (`recompile`): asked again next draw.
                     else if (unsettled) material.__rrSeen = now;
                     else {
-                        material.__rrWarm = material.version; material.__rrWarmMap = material.map; material.__rrSeen = now;
+                        material.__rrWarm = material.version; material.__rrWarmMap = material.map; material.__rrWarmFog = fk; material.__rrSeen = now;
                         if (matSet) matSet.add(material);
                         if (!Object.prototype.hasOwnProperty.call(material, "__rrWarmWatch")) this.watch(material);
                         // Drawn from here on: its program is read by that draw at the latest (another material's check asks).
@@ -3790,8 +3813,11 @@ Reactor3D.ShaderWarmup = {
         // How many sat out the last draw: nothing, once a map has settled.
         // The most of any draw of this update (the world, its light, the layer above, a sprite's own picture each ask):
         // the last draw alone, often one with nothing waiting, ended an arrival's wait while the world was still compiling.
-        const update = typeof Graphics !== "undefined" ? Graphics.frameCount : 0, count = hidden ? hidden.length : 0;
-        if (this._hiddenFrame !== update) { this._hiddenFrame = update; this.lastHidden = count; }
+        const update = typeof Graphics !== "undefined" && Graphics && Number.isFinite(Graphics.frameCount) ? Graphics.frameCount : null;
+        const count = hidden ? hidden.length : 0;
+        this.lastCallHidden = count;
+        this.lastCallUnsettled = anyUnsettled;
+        if (update === null || this._hiddenFrame !== update) { this._hiddenFrame = update; this.lastHidden = count; }
         else if (count > this.lastHidden) this.lastHidden = count;
         if (this.SKIP_SETTLED && count === 0 && !busy && !anyUnsettled) {
             if (!this._settledSlots) this._settledSlots = new WeakMap();
@@ -3811,6 +3837,8 @@ Reactor3D.ShaderWarmup = {
         return hidden;
     },
     lastHidden: 0,
+    lastCallHidden: 0,
+    lastCallUnsettled: false,
     /**
      * A material let go (`dispose`) has no program any more, and its marks said it had: one drawn again afterwards
      * (a body kept from one map to the next) passed for ready and built its program inside its first draw. Its
@@ -3823,7 +3851,7 @@ Reactor3D.ShaderWarmup = {
     },
     forgetMaterial(material) {
         if (!material) return;
-        material.__rrWarm = undefined; material.__rrWarmMap = undefined; material.__rrSeen = 0;
+        material.__rrWarm = undefined; material.__rrWarmMap = undefined; material.__rrWarmFog = undefined; material.__rrSeen = 0;
         this._materials.delete(material); this._unlinked.delete(material); this._recompiles.delete(material);
         this.forgotten++;
     },
@@ -3843,6 +3871,7 @@ Reactor3D.ShaderWarmup = {
     passHide(renderer, scene, camera, kind) {
         if (!this.enabled || !this.supported(renderer) || !scene) return null;
         const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+        const fk = this.fogKind(scene);
         let hidden = null, started = 0;
         Reactor3D.SceneWalk.each(scene, object => {
             if (!((object.isMesh || object.isSprite || object.isPoints || object.isLine) && object.material)) return false;
@@ -3857,16 +3886,18 @@ Reactor3D.ShaderWarmup = {
                 // in a reflection, a ground's or a prop's <img> went up there whole, decoded on the main thread
                 // (13 to 29 ms each, on a map's first frames). Already confirmed by the view's own draw: nothing to ask.
                 if (!(material.__rrWarm === material.version && material.__rrWarmMap === material.map) && !this.picturesReady(renderer, material)) ready = false;
-                if (entry && entry.version === material.version && (entry.ready || now - entry.started > this.TIMEOUT_MS)) continue;
-                if (!entry || entry.version !== material.version) {
+                const fogOk = material.fog !== true || entry?.fogKind === fk;
+                if (entry && entry.version === material.version && fogOk && (entry.ready || now - entry.started > this.TIMEOUT_MS)) continue;
+                if (!entry || entry.version !== material.version || !fogOk) {
                     const weak = !!(Reactor3D.isWeakGpu && Reactor3D.isWeakGpu());
                     const passCap = weak ? this.WEAK_PASS_COMPILES_PER_FRAME : this.PASS_COMPILES_PER_FRAME;
                     if (started >= passCap || this.readsOwed() || (weak && this._inFlight >= this.WEAK_MAX_IN_FLIGHT)) { ready = false; continue; }
                     started++;
-                    entry = passes[kind] = { version: material.version, ready: false, started: now };
+                    entry = passes[kind] = { version: material.version, fogKind: fk, ready: false, started: now };
                     try { this.compileGuarded(renderer, object, camera, scene).then(() => { entry.ready = true; }, () => { entry.ready = true; }); }
                     catch (error) { entry.ready = true; }
                     entry.version = material.version;
+                    entry.fogKind = fk;
                 }
                 if (!entry.ready) ready = false;
             }
@@ -4201,7 +4232,7 @@ Reactor3D.Viewport.prototype.renderInto = function(target, scene, camera) {
             Reactor3D._keepLevels = target;
             try { Reactor3D.renderScene(this._renderer, scene, camera); } finally { Reactor3D._keepLevels = null; }
             if (split) Reactor3D.HalfLight.finish(this._renderer, scene, target, camera, split);
-            if (haze) Reactor3D.HalfHaze.draw(this._renderer, target, camera, haze, split);
+            if (haze) Reactor3D.HalfHaze.draw(this._renderer, target, camera, haze, split, scene);
             Reactor3D.HalfHaze.warmAhead(this._renderer, target);
         } finally {
             if (split) Reactor3D.HalfLight.restore(split);
@@ -4419,7 +4450,11 @@ Reactor3D._paintBattlerShared = function(viewport, state, sprite) {
         texture.rotate = PIXI.groupD8.MIRROR_VERTICAL;
         if (typeof texture.updateUvs === "function") texture.updateUvs();
     }
+    if (this.ShaderWarmup) this.ShaderWarmup.lastCallHidden = 0;
     viewport.renderInto(state.target, state.scene, state.camera);
+    // If ShaderWarmup hid an uncompiled/streaming mesh during this one-shot paint, keep
+    // the sprite dirty so it paints again once the shader or texture finishes warming.
+    if (this.ShaderWarmup && this.ShaderWarmup.lastCallHidden > 0) state.dirty = true;
     return true;
 };
 
@@ -10252,11 +10287,35 @@ Reactor3D.normalizeMapFog = function(value) {
 };
 
 Reactor3D.MapScene.prototype.setMapFog = function(value) {
-    if (this._mapFog === value) return;
-    this._mapFog = value;
     const fog = Reactor3D.normalizeMapFog(value);
-    this._scene.fog = fog.mode === "linear" ? new THREE.Fog(fog.color, fog.near, fog.far)
-        : fog.mode === "exponential" ? new THREE.FogExp2(fog.color, fog.density) : null;
+    const prev = this._mapFogState;
+    if (prev && prev.mode === fog.mode && prev.color === fog.color && prev.near === fog.near
+        && prev.far === fog.far && prev.density === fog.density) {
+        if (fog.mode === "none" ? this._scene.fog === null : this._scene.fog != null) return;
+    }
+    this._mapFogState = fog;
+    this._mapFog = value;
+    const current = this._scene.fog;
+    if (fog.mode === "linear") {
+        if (current && current instanceof THREE.Fog) {
+            if (current.color && typeof current.color.set === "function") current.color.set(fog.color);
+            else current.color = fog.color;
+            current.near = fog.near;
+            current.far = fog.far;
+        } else {
+            this._scene.fog = new THREE.Fog(fog.color, fog.near, fog.far);
+        }
+    } else if (fog.mode === "exponential") {
+        if (current && current instanceof THREE.FogExp2) {
+            if (current.color && typeof current.color.set === "function") current.color.set(fog.color);
+            else current.color = fog.color;
+            current.density = fog.density;
+        } else {
+            this._scene.fog = new THREE.FogExp2(fog.color, fog.density);
+        }
+    } else {
+        this._scene.fog = null;
+    }
 };
 
 Reactor3D.MapScene.prototype.build = function(mapData, bitmaps, options) {
@@ -11866,7 +11925,7 @@ Reactor3D.HalfHaze = {
      * from the samples on each pixel's own surface, so it stays crisp at a
      * silhouette in front of it.
      */
-    draw(renderer, target, camera, list, split) {
+    draw(renderer, target, camera, list, split, scene) {
         if (!this.ready(renderer)) return;
         if (Reactor3D.Quality && Reactor3D.Quality.haze && !Reactor3D.Quality.haze()) {
             // No haze at this level; the halo, if it is on, still draws (with no depth texture, nothing does).
@@ -11877,6 +11936,9 @@ Reactor3D.HalfHaze = {
         const light = split ? split.light : null;
         // (A halo's feeders alone, with no haze this frame: their group stands in the same light bodies.)
         const group = list.length ? list[0].parent : list.halo.parent;
+        let fogRoot = scene || group;
+        while (fogRoot && !fogRoot.isScene) fogRoot = fogRoot.parent;
+        const mapFog = fogRoot && fogRoot.fog ? fogRoot.fog : null;
         const w = Math.max(1, Math.ceil(target.width * this.SCALE)), h = Math.max(1, Math.ceil(target.height * this.SCALE));
         let half = this._target;
         if (!half || half.width !== w || half.height !== h) {
@@ -11932,7 +11994,16 @@ Reactor3D.HalfHaze = {
                 renderer.clear(true, false, false);
                 renderer.autoClear = false;
                 const callsBefore = rInfo ? rInfo.calls : -1;
-                renderer.render(group, camera);
+                if (mapFog) {
+                    const fogScene = this._fogScene || (this._fogScene = new THREE.Scene());
+                    fogScene.fog = mapFog;
+                    fogScene.matrixWorldAutoUpdate = false;
+                    group.updateMatrixWorld();
+                    fogScene.children.push(group);
+                    try { renderer.render(fogScene, camera); } finally { fogScene.children.length = 0; fogScene.fog = null; }
+                } else {
+                    renderer.render(group, camera);
+                }
                 if (!rInfo || (autoReset ? rInfo.calls > 0 : rInfo.calls > callsBefore)) {
                     // Matched to each pixel's surface while the light keeps the small depth (a colour-only target: the depth is read).
                     const view = this.matchSurfaces && fromLight && Reactor3D.HalfLight && Reactor3D.HalfLight.matchSurfaces ? Reactor3D.colourOnly(renderer, target) : null;
@@ -11956,7 +12027,7 @@ Reactor3D.HalfHaze = {
             if (list.halo) {
                 u.rrHazeDepth.value = depth.texture;
                 u.rrHazeDepthPick.value.set(1, 0, 0, 0);
-                Reactor3D.Halo.draw(renderer, target, camera, list.halo, w, h);
+                Reactor3D.Halo.draw(renderer, target, camera, list.halo, w, h, mapFog);
             }
         } finally {
             if (packed) this.Instanced.unpack(packed, group);
@@ -12538,7 +12609,12 @@ Reactor3D.LightCores = {
         if (taken.length < this.MIN || taken.length > this.CAPACITY) { taken.length = 0; return null; }
         // Anything else three would sort among the cores (cached per scene structure so SceneWalk.LAZY_HOLD isn't defeated every pass).
         const cg = scene._rrModelsGroup || (scene._rrModelsGroup = scene.getObjectByName("character-models"));
-        const foreignSig = scene.children.length + (group.children.length << 10) + ((cg ? cg.children.length : 0) << 18);
+        let childSig = 0;
+        for (let i = 0; i < scene.children.length; i++) {
+            const c = scene.children[i];
+            childSig = (childSig * 31 + (c.id | 0) * (c.visible ? 1 : 3)) | 0;
+        }
+        const foreignSig = childSig ^ (scene.children.length + (group.children.length << 10) + ((cg ? cg.children.length : 0) << 18));
         if (record._foreignScene !== scene || record._foreignSig !== foreignSig || (record._foreignSkip || 0) <= 0) {
             this._foreign = false; this._group = group; this._mesh = record.mesh;
             Reactor3D.SceneWalk.each(scene, this._look || (this._look = object => {
@@ -13983,6 +14059,11 @@ Reactor3D.renderBlocker = function(mapData) {
     // fractional position through idle frames and physics jumps.
     const firstPersonPositions = new WeakMap();
     const boundary = 0.5;
+    // Clearance from a solid cell edge so the first-person eye (EYE.least 0.15 + CAMERA_NEAR 0.10)
+    // and player body never clip into walls or peek into adjacent rooms.
+    const WALL_INSET = 0.25;
+    const wallLimit = boundary - WALL_INSET;
+    const CELL_EPS = 1e-4;
 
     function currentPosition(character) {
         const state = firstPersonPositions.get(character);
@@ -13994,6 +14075,7 @@ Reactor3D.renderBlocker = function(mapData) {
     }
 
     function releasePosition(character) {
+        character._rrFirstPersonWalking = false;
         if (!currentPosition(character)) return;
         firstPersonPositions.delete(character);
         character._realX = character.x;
@@ -14012,6 +14094,7 @@ Reactor3D.renderBlocker = function(mapData) {
     function moveFirstPerson() {
         const state = currentPosition(this);
         if (state) state.walking = false;
+        this._rrFirstPersonWalking = false;
         if (!this.canMove() || this.isMoving()) return true;
 
         const forward = Number(held.has("forward")) - Number(held.has("back"));
@@ -14030,31 +14113,64 @@ Reactor3D.renderBlocker = function(mapData) {
         let y = oldY + distance * (strafe * Math.sin(yaw) - forward * Math.cos(yaw));
         const tileX = this.x;
         const tileY = this.y;
-        const horz = x > oldX && x >= tileX + boundary ? 6 : x < oldX && x <= tileX - boundary ? 4 : 0;
-        const vert = y > oldY && y >= tileY + boundary ? 2 : y < oldY && y <= tileY - boundary ? 8 : 0;
 
-        if (horz && vert && this.canPassDiagonally(tileX, tileY, horz, vert)) {
+        // Detect crossing into the next cell, or pressing against a blocked edge at wallLimit
+        // so walls/touch-events/openings/ledges trigger before the camera reaches the wall face.
+        const eastBlocked = x > oldX && x >= tileX + wallLimit && !this.canPass(tileX, tileY, 6);
+        const westBlocked = x < oldX && x <= tileX - wallLimit && !this.canPass(tileX, tileY, 4);
+        const southBlocked = y > oldY && y >= tileY + wallLimit && !this.canPass(tileX, tileY, 2);
+        const northBlocked = y < oldY && y <= tileY - wallLimit && !this.canPass(tileX, tileY, 8);
+        const horz = eastBlocked || (x > oldX && x >= tileX + boundary) ? 6
+            : westBlocked || (x < oldX && x <= tileX - boundary) ? 4 : 0;
+        const vert = southBlocked || (y > oldY && y >= tileY + boundary) ? 2
+            : northBlocked || (y < oldY && y <= tileY - boundary) ? 8 : 0;
+        const crossHorz = horz === 6 && x >= tileX + boundary || horz === 4 && x <= tileX - boundary;
+        const crossVert = vert === 2 && y >= tileY + boundary || vert === 8 && y <= tileY - boundary;
+
+        if (crossHorz && crossVert && this.canPassDiagonally(tileX, tileY, horz, vert)) {
             this.moveDiagonally(horz, vert);
         } else {
             if (horz) this.moveStraight(horz);
-            if (vert && this.x === tileX && !this.isTransferring() &&
-                !this._openingPending && !$gameMap.isAnyEventStarting()) this.moveStraight(vert);
+            const relocated = this.isTransferring() || this._openingPending || this._reactorMantle ||
+                this.isJumping() || this._rrOpeningRest > 0 ||
+                Math.abs(this.x - tileX) > 1 || Math.abs(this.y - tileY) > 1;
+            if (vert && !relocated && this.x === tileX && !$gameMap.isAnyEventStarting()) {
+                this.moveStraight(vert);
+            }
         }
-        if (this.isTransferring() || this._openingPending || this._reactorMantle) {
-            releasePosition(this);
+        // Same-map wall openings relocate synchronously via locate()/jump() without setting
+        // isTransferring() or _openingPending: detect relocation and keep the destination coords.
+        if (this.isTransferring() || this._openingPending || this._reactorMantle ||
+            this.isJumping() || this._rrOpeningRest > 0 ||
+            Math.abs(this.x - tileX) > 1 || Math.abs(this.y - tileY) > 1) {
+            firstPersonPositions.delete(this);
+            this._rrFirstPersonWalking = false;
             return true;
         }
 
-        // A refused axis stops just inside its cell and leaves the other axis free.
-        const limit = boundary - 0.0001;
-        if (horz && this.x === tileX) x = tileX + (horz === 6 ? limit : -limit);
-        if (vert && this.y === tileY) y = tileY + (vert === 2 ? limit : -limit);
+        // Clamp refused axes to wallLimit so the eye and body stay clear of solid walls.
+        const maxPos = boundary - CELL_EPS;
+        if (horz && this.x === tileX) {
+            x = tileX + (horz === 6 ? (eastBlocked ? wallLimit : maxPos) : -(westBlocked ? wallLimit : maxPos));
+        } else {
+            x = Math.max(this.x - maxPos, Math.min(this.x + maxPos, x));
+        }
+        if (vert && this.y === tileY) {
+            y = tileY + (vert === 2 ? (southBlocked ? wallLimit : maxPos) : -(northBlocked ? wallLimit : maxPos));
+        } else {
+            y = Math.max(this.y - maxPos, Math.min(this.y + maxPos, y));
+        }
+        // Keep Math.floor(_realX + 0.5) === this.x and Math.floor(_realY + 0.5) === this.y.
         this._realX = x;
         this._realY = y;
         const crossed = this.x !== tileX || this.y !== tileY;
+        const walking = x !== oldX || y !== oldY;
+        if (walking && typeof this.resetStopCount === "function") this.resetStopCount();
+        if (crossed && typeof this.refreshBushDepth === "function") this.refreshBushDepth();
+        this._rrFirstPersonWalking = walking;
         firstPersonPositions.set(this, {
             map: $dataMap, tileX: this.x, tileY: this.y, x, y, crossed,
-            walking: x !== oldX || y !== oldY, animating: false
+            walking, animating: false
         });
         const facing = [8, 6, 2, 4][Math.round(((look.yaw % 360 + 360) % 360) / 90) % 4];
         if (this.direction() !== facing) this.setDirection(facing);
@@ -14087,6 +14203,16 @@ Reactor3D.renderBlocker = function(mapData) {
                 DataManager[name] = function() {
                     const result = base.apply(this, arguments);
                     unseedLook();
+                    // A save taken while standing off-center in continuous first-person mode has no
+                    // WeakMap entry after reload: re-center fractional offsets within the tile so
+                    // reload doesn't slide to center and re-trigger step-on events or encounters.
+                    if (name === "extractSaveContents" && typeof $gamePlayer !== "undefined" && $gamePlayer
+                        && currentState().mode === "firstPerson"
+                        && Math.abs($gamePlayer._realX - $gamePlayer.x) <= 0.5
+                        && Math.abs($gamePlayer._realY - $gamePlayer.y) <= 0.5) {
+                        $gamePlayer._realX = $gamePlayer.x;
+                        $gamePlayer._realY = $gamePlayer.y;
+                    }
                     return result;
                 };
                 DataManager[name].__reactorCamera3d = true;

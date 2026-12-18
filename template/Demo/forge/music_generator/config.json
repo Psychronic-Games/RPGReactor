@@ -1,11 +1,11 @@
 {
   "model": "sa3m",
-  "styleId": "my-mxp52r9d",
-  "prompt": "dark synthwave, space battle theme, driving analog bass, sweeping melody, epic synths, double-kick drums",
+  "styleId": "stealth",
+  "prompt": "tense stealth infiltration, muted pulsing synth bass, hushed rimshot percussion, sneaking pizzicato cellos, subtle dark pads, covert, suspenseful, tight dry mix",
   "lyrics": " [instrumental]",
   "instrumental": true,
   "seconds": 60,
-  "bpm": 150,
+  "bpm": 108,
   "keyscale": "",
   "seed": null,
   "loopMode": "loop",
@@ -25,8 +25,25 @@
     }
   },
   "vocals": "any",
-  "name": "Psychronic - Clash of Steel",
+  "name": "Psychronic - Dark Horizon",
   "folder": "bgm",
-  "format": "ogg",
-  "quality": 9
+  "takeFolder": "__all__",
+  "format": "mp3",
+  "quality": 9,
+  "mix": {
+    "normalize": false,
+    "volume": 0,
+    "speed": 1,
+    "bass": 0,
+    "mid": 0,
+    "treble": 0,
+    "lowpass": 0,
+    "highpass": 0,
+    "reverb": 0,
+    "reverbSize": 45,
+    "width": 100,
+    "fadeIn": 0,
+    "fadeOut": 0
+  },
+  "mixOpen": true
 }

@@ -1477,7 +1477,7 @@ class DatabaseSystem1Editor {
                     </div>
                     <div style="display: grid; grid-template-columns: auto 76px auto 86px auto auto; gap: 6px; align-items: center; font-size: 11px;">
                         <span>${rrEscapeHtml(tt('Max:'))}</span>
-                        <input type="number" class="rr-ep-max" min="1" value="${rrEscapeHtml(p.max.kind === 'fixed' ? maxVal : 100)}" style="padding: 3px 6px; font-size: 12px;">
+                        <input type="number" class="rr-ep-max" min="1" value="${rrEscapeHtml(p.max.kind === 'fixed' ? maxVal : 100)}"${p.max.kind === 'fixed' ? '' : ' disabled'} style="padding: 3px 6px; font-size: 12px;">
                         <span>${rrEscapeHtml(tt('Start:'))}</span>
                         <select class="rr-ep-start" style="padding: 3px 4px; font-size: 12px;">
                             <option value="empty"${startVal === 'empty' ? ' selected' : ''}>${rrEscapeHtml(tt('Empty'))}</option>
@@ -1514,8 +1514,9 @@ class DatabaseSystem1Editor {
                 const commit = () => {
                     const current = pools.customPools(system)[idx];
                     if (!current) return;
+                    const rawMaxVal = parseInt(rowEl.querySelector('.rr-ep-max').value, 10);
                     const maxKind = current.max.kind === 'fixed'
-                        ? { kind: 'fixed', value: Math.max(1, parseInt(rowEl.querySelector('.rr-ep-max').value, 10) || 100) }
+                        ? { kind: 'fixed', value: Number.isFinite(rawMaxVal) ? Math.max(1, rawMaxVal) : 100 }
                         : current.max;
                     const rawStart = rowEl.querySelector('.rr-ep-start').value;
                     const start = (rawStart === 'empty' || rawStart === 'full') ? rawStart : Number(rawStart);
@@ -1534,8 +1535,14 @@ class DatabaseSystem1Editor {
                             menu: rowEl.querySelector('.rr-ep-menu').checked
                         }
                     });
-                    const idInput = rowEl.querySelector('.rr-ep-id');
-                    if (idInput) idInput.value = updated ? updated.id : current.id;
+                    const shown = updated || current;
+                    const sync = (sel, val) => { const el = rowEl.querySelector(sel); if (el) el.value = val; };
+                    sync('.rr-ep-name', shown.name);
+                    sync('.rr-ep-id', shown.id);
+                    sync('.rr-ep-abbr', shown.abbr);
+                    if (shown.max.kind === 'fixed') sync('.rr-ep-max', shown.max.value);
+                    sync('.rr-ep-regen', shown.regen.perTurn);
+                    sync('.rr-ep-ondmg', shown.onDamage);
                     if (updated) touch();
                 };
                 rowEl.querySelectorAll('input, select').forEach(el => el.addEventListener('change', commit));

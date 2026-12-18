@@ -441,13 +441,15 @@ test('in the 3D view a model that did not load is a marker box that can be picke
         add(child) { this.children.push(child); child.parent = this; }
         remove(child) { this.children = this.children.filter(entry => entry !== child); }
         traverse(visit) { visit(this); for (const child of this.children) child.traverse(visit); }
+        updateMatrix() {}
+        updateMatrixWorld() {}
     }
     const disposed = [];
     class Geometry { translate(x, y, z) { this.lift = y; } dispose() { disposed.push(this); } }
     const THREE = { Group: Object3D, Mesh: class extends Object3D { constructor(geometry, material) { super(); this.geometry = geometry; this.material = material; } },
         LineSegments: class extends Object3D { constructor(geometry, material) { super(); this.geometry = geometry; this.material = material; } },
         BoxGeometry: Geometry, EdgesGeometry: Geometry, MeshBasicMaterial: class { dispose() {} }, LineBasicMaterial: class { dispose() {} },
-        Box3: class { setFromObject(object) { this.of = object; return this; } } };
+        Box3: class { makeEmpty() { this._empty = true; return this; } isEmpty() { return this._empty !== false; } setFromObject(object) { this.of = object; this._empty = false; return this; } } };
     const Reactor = { normalizeModelSpec: spec => (spec && spec.name ? { ...spec } : null), groundHeightAt: () => 1.5 };
     const asked = [];
     await withGlobals({ THREE, Reactor3D: Reactor, window: { RRMapElevation: { props: () => [prop] } }, ModelPropsManager: { specOf: entry => ({ name: entry.name, ext: entry.ext, file: entry.file, size: entry.size, scale: entry.scale }) },

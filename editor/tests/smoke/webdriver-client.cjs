@@ -204,6 +204,55 @@ class WebDriverClient {
         return poll(() => this.execute(script, args), options);
     }
 
+    async windowHandle() {
+        return this.sessionRequest('GET', '/window');
+    }
+
+    async switchToWindow(handle) {
+        return this.sessionRequest('POST', '/window', { handle });
+    }
+
+    /**
+     * Switch WebDriver focus to the native Database popout window when separate
+     * windows are enabled, bridging `window.reactor` and common test globals so
+     * scripts run unchanged in the Database document.
+     */
+    async switchToDatabaseWindow(mainHandle) {
+        if (mainHandle) await this.switchToWindow(mainHandle);
+        const separate = await this.execute('return !!window.RRDatabaseWindow?.separateWindows?.();');
+        if (!separate) return mainHandle || await this.windowHandle();
+        await this.waitForScript(
+            'const w = window.RRDatabaseWindow?.popoutWindow?.()?.window; return !!w?.document?.getElementById("database-viewer");',
+            [],
+            { timeout: 30000, description: 'Database native window' }
+        );
+        await this.execute(`
+            const w = window.RRDatabaseWindow.popoutWindow().window;
+            w.reactor = window.reactor;
+            w.__rrMainWindow = window;
+            if (window.__interactionErrors) w.__interactionErrors = window.__interactionErrors;
+            if (window.__errs) w.__errs = window.__errs;
+            for (const key of Object.keys(window)) {
+                if (/^(RR|Reactor|I18n$|THREE$|PIXI$|MessageCommandEditor$|CharacterGraphicPicker$)/.test(key) && !(key in w)) {
+                    try { w[key] = window[key]; } catch {}
+                }
+            }
+            for (const name of ['ReactorClipboard', 'RRPoseRings3D', 'ReactorBattleData', 'Reactor3D', 'RRFaceSheet', 'MessageCommandEditor', 'CharacterGraphicPicker', 'I18n', 'THREE', 'PIXI']) {
+                if (!(name in w)) {
+                    try { const v = eval(name); if (v !== undefined) w[name] = v; } catch {}
+                }
+            }
+        `);
+        const handles = await this.sessionRequest('GET', '/window/handles');
+        for (const handle of handles) {
+            await this.switchToWindow(handle);
+            const isDb = await this.execute('const e = document.getElementById("database-viewer"); return !!e && e.ownerDocument === document;');
+            if (isDb) return handle;
+        }
+        if (mainHandle) await this.switchToWindow(mainHandle);
+        throw new Error('Database native window handle not found');
+    }
+
     async close() {
         if (this.sessionId) {
             try { await this.request('DELETE', `/session/${encodeURIComponent(this.sessionId)}`); } catch {}

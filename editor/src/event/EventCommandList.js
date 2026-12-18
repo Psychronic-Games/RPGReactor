@@ -1804,7 +1804,7 @@ class EventCommandList {
             case 230: {
                 // Wait
                 const frames = params[0] ?? 60;
-                if (params[1] !== undefined) {
+                if (params[1] != null) {
                     const maxFrames = params[1];
                     description = `${frames}–${maxFrames} ${tt('frames')} (${(frames / 60).toFixed(2)}–${(maxFrames / 60).toFixed(2)}s)`;
                 } else {
@@ -4444,9 +4444,13 @@ class EventCommandList {
 
             // For conditional branch commands, open the editor immediately
             if (code === 111) {
+                const pages = this.eventEditor?.currentEvent?.pages;
+                const existingCommands = Array.isArray(pages)
+                    ? pages.flatMap(p => (p && Array.isArray(p.list) ? p.list : []))
+                    : page.list;
                 const branchOptions = command.reactor === 'Once'
-                    ? { initialConditionType: 19, defaultOnceScope: 'event', existingCommands: page.list, createElse: false }
-                    : { existingCommands: page.list };
+                    ? { initialConditionType: 19, defaultOnceScope: 'event', existingCommands, createElse: false }
+                    : { existingCommands };
                 this.conditionalBranchEditor.show(null, (commands) => {
                     if (commands && commands.length > 0) {
                         // Insert all branch commands (111 + 411 + 412)

@@ -74,7 +74,7 @@ class DatabaseSwitchVariableNames {
         folderSelect.style.cssText = 'flex:1;min-width:0;padding:3px 6px;background-color:var(--color-bg-panel);border:1px solid var(--color-border-input);border-radius:3px;color:var(--color-text);font-size:11px;';
         const sortSelect = make('select', 'rr-db-sv-sort');
         sortSelect.setAttribute('aria-label', tt('Sort:'));
-        sortSelect.style.cssText = 'width:90px;padding:3px 6px;background-color:var(--color-bg-panel);border:1px solid var(--color-border-input);border-radius:3px;color:var(--color-text);font-size:11px;';
+        sortSelect.style.cssText = 'min-width:108px;flex:0 0 auto;padding:3px 6px;background-color:var(--color-bg-panel);border:1px solid var(--color-border-input);border-radius:3px;color:var(--color-text);font-size:11px;';
         for (const [val, label] of [['id', 'By ID'], ['name', 'By Name'], ['folder', 'By Folder']]) {
             const opt = make('option', '', tt(label));
             opt.value = val;
@@ -145,7 +145,10 @@ class DatabaseSwitchVariableNames {
         const folderOf = (which, id) => editor.databaseManager?.getEntryFolder?.(which, id) || '';
         const useCount = (which, id) => (index ? index.uses(kindOf(which), id).length : 0);
         const syncFolderChoices = () => {
-            const folders = editor.databaseManager?.getSectionFolders?.(key) || [];
+            const count = countOf(key);
+            const validIds = [];
+            for (let id = 1; id <= count; id++) validIds.push(id);
+            const folders = editor.databaseManager?.getSectionFolders?.(key, validIds) || [];
             const prev = folderFilter;
             folderSelect.innerHTML = '';
             const allOpt = make('option', '', tt('All Folders'));
@@ -154,6 +157,7 @@ class DatabaseSwitchVariableNames {
             for (const f of folders) {
                 const opt = make('option', '', f);
                 opt.value = f;
+                opt.setAttribute('data-rr-i18n-skip', '');
                 folderSelect.append(opt);
             }
             const unassigned = globalThis.RREditorFolders?.UNASSIGNED || '__none__';
@@ -286,7 +290,7 @@ class DatabaseSwitchVariableNames {
             chip.title = index && n ? `${tt('Used in')}: ${n}` : '';
         };
         const updateCounts = () => {
-            const searching = !!search.value.trim() || filter !== 'all';
+            const searching = !!search.value.trim() || filter !== 'all' || !!folderFilter;
             for (const [button, which] of [[switchTab, 'switches'], [variableTab, 'variables']]) {
                 button.count.textContent = String(searching ? matchCount(which) : countOf(which));
                 const active = which === key;
@@ -339,7 +343,8 @@ class DatabaseSwitchVariableNames {
                 row.append(make('span', 'rr-picker-id', padId(id)), text);
                 if (entryFolder && sortBy !== 'folder') {
                     const tag = make('span', 'rr-db-sv-folder-tag', entryFolder);
-                    tag.style.cssText = 'font-size:10px;padding:1px 5px;border-radius:3px;background:var(--color-bg-menubar);color:var(--color-text-muted);margin-left:auto;';
+                    tag.setAttribute('data-rr-i18n-skip', '');
+                    tag.style.cssText = 'font-size:10px;padding:1px 5px;border-radius:3px;background:var(--color-bg-menubar);color:var(--color-text-muted);max-width:84px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
                     row.append(tag);
                 }
                 row.append(make('span', 'rr-db-sv-row-uses'));
@@ -359,6 +364,7 @@ class DatabaseSwitchVariableNames {
                     const collapsed = collapsedFolders.has(gKey);
                     const header = make('div', 'rr-db-sv-folder-header', `${collapsed ? '▸' : '▾'} ${group.folder || tt('Uncategorized')} (${group.items.length})`);
                     header.dataset.folder = group.folder || '__none__';
+                    header.setAttribute('data-rr-i18n-skip', '');
                     header.style.cssText = 'padding:4px 8px;font-size:11px;font-weight:600;color:var(--color-text-muted);background:var(--color-bg-menubar);border-bottom:1px solid var(--color-border);cursor:pointer;user-select:none;';
                     header.addEventListener('click', () => {
                         if (collapsedFolders.has(gKey)) collapsedFolders.delete(gKey);
@@ -373,10 +379,13 @@ class DatabaseSwitchVariableNames {
             } else {
                 for (const id of organized.items) rows.appendChild(buildRow(id));
             }
-            if (!firstRow) rows.appendChild(make('div', 'rr-picker-empty', tt('No matches')));
+            if (matchedIds.length === 0) rows.appendChild(make('div', 'rr-picker-empty', tt('No matches')));
             list.replaceChildren(rows);
-            currentRow ||= firstRow;
-            selected[key] = Number(currentRow?.dataset.id || 0);
+            const matchedSet = new Set(matchedIds);
+            if (!currentRow && (!selected[key] || !matchedSet.has(selected[key]))) {
+                currentRow = firstRow;
+                selected[key] = Number(currentRow?.dataset.id || matchedIds[0] || 0);
+            }
             showSelection(currentRow);
             currentRow?.scrollIntoView({ block: 'nearest' });
             updateCounts();
@@ -479,6 +488,7 @@ class DatabaseSwitchVariableNames {
             )) return;
             if (!canResize()) return;
             system[target] = SwitchVariablePicker.resizeNames(system[target] || [], next);
+            if (next < current) editor.databaseManager?.pruneSectionFolders?.(target, next);
             selected[target] = Math.min(selected[target] || 1, next);
             editor._markDatabaseMutation();
             if (key === target) render();

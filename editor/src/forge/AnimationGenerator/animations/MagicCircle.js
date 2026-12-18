@@ -71,12 +71,11 @@
       const N = rotationCycles + ri;
       const rotAngle = t * Math.PI * 2 * N;
       const lineWidth = 2 + (1 - frac) * 1.5;
-      const glowBlur = 3 + glowIntensity * 8;
-
-      ctx.save();
-      ctx.filter = `blur(${glowBlur}px)`;
-      drawRing3D(r_local, color, lineWidth * 2.5, 0.45 * glowIntensity);
-      ctx.restore();
+      // Soft multi-pass halo (no ctx.filter GPU blur stall)
+      if (glowIntensity > 0.01) {
+        drawRing3D(r_local, color, lineWidth * (4.2 + glowIntensity * 3.5), 0.14 * glowIntensity);
+        drawRing3D(r_local, color, lineWidth * (2.2 + glowIntensity * 1.4), 0.30 * glowIntensity);
+      }
 
       drawRing3D(r_local, color, lineWidth, 0.85);
 
@@ -115,8 +114,6 @@
     // 3. STAR GEOMETRY in XZ plane
     {
       const starAngle = t * Math.PI * 2 * 1;
-      const glowBlur = 3 + glowIntensity * 7;
-
       const buildStarPath = () => {
         ctx.beginPath();
         for (let i = 0; i < starPoints * 2; i++) {
@@ -128,13 +125,15 @@
         ctx.closePath();
       };
 
-      ctx.save();
-      ctx.filter = `blur(${glowBlur}px)`;
-      buildStarPath();
-      ctx.strokeStyle = hexWithAlpha(secondaryColor, 0.55 * glowIntensity);
-      ctx.lineWidth = 4;
-      ctx.stroke();
-      ctx.restore();
+      if (glowIntensity > 0.01) {
+        buildStarPath();
+        ctx.strokeStyle = hexWithAlpha(secondaryColor, 0.18 * glowIntensity);
+        ctx.lineWidth = 7 + glowIntensity * 5;
+        ctx.stroke();
+        ctx.strokeStyle = hexWithAlpha(secondaryColor, 0.38 * glowIntensity);
+        ctx.lineWidth = 3.5 + glowIntensity * 2;
+        ctx.stroke();
+      }
 
       buildStarPath();
       ctx.strokeStyle = hexWithAlpha(secondaryColor, 0.85);
@@ -147,17 +146,15 @@
       const pulse = 0.3 + 0.5 * (0.5 + 0.5 * Math.sin(t * Math.PI * 2 * pulseCycles));
       const corePt = proj3(0, 0, 0);
 
-      ctx.save();
-      ctx.filter = `blur(${6 + glowIntensity * 14}px)`;
+      const haloR = innerRadius * (2.8 + glowIntensity * 1.6);
+      const cg = ctx.createRadialGradient(corePt.x, corePt.y, 0, corePt.x, corePt.y, haloR);
+      cg.addColorStop(0,    hexWithAlpha('#ffffff', Math.min(1, pulse * 0.9)));
+      cg.addColorStop(0.32, hexWithAlpha(primaryColor, pulse * (0.65 + glowIntensity * 0.3)));
+      cg.addColorStop(0.68, hexWithAlpha(primaryColor, pulse * glowIntensity * 0.32));
+      cg.addColorStop(1,    hexWithAlpha(primaryColor, 0));
+      ctx.fillStyle = cg;
       ctx.beginPath();
-      ctx.arc(corePt.x, corePt.y, innerRadius * 2, 0, Math.PI * 2);
-      ctx.fillStyle = hexWithAlpha(primaryColor, pulse * glowIntensity * 0.8);
-      ctx.fill();
-      ctx.restore();
-
-      ctx.beginPath();
-      ctx.arc(corePt.x, corePt.y, innerRadius, 0, Math.PI * 2);
-      ctx.fillStyle = hexWithAlpha(primaryColor, pulse);
+      ctx.arc(corePt.x, corePt.y, haloR, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -171,17 +168,14 @@
       const p = proj3(Math.cos(a) * orbitR_local, 0, Math.sin(a) * orbitR_local);
       const sparkR = 2 + (pi % 2);
 
-      ctx.save();
-      ctx.filter = 'blur(3px)';
+      const gR = sparkR * 3.2;
+      const pg = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, gR);
+      pg.addColorStop(0,    hexWithAlpha('#ffffff', 0.9));
+      pg.addColorStop(0.35, hexWithAlpha(primaryColor, 0.72));
+      pg.addColorStop(1,    hexWithAlpha(primaryColor, 0));
+      ctx.fillStyle = pg;
       ctx.beginPath();
-      ctx.arc(p.x, p.y, sparkR * 2.5, 0, Math.PI * 2);
-      ctx.fillStyle = hexWithAlpha(primaryColor, 0.35 * glowIntensity);
-      ctx.fill();
-      ctx.restore();
-
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, sparkR, 0, Math.PI * 2);
-      ctx.fillStyle = hexWithAlpha(primaryColor, 0.9);
+      ctx.arc(p.x, p.y, gR, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -201,17 +195,14 @@
         ctx.closePath();
       };
 
-      ctx.save();
-      ctx.filter = 'blur(2px)';
       buildPulseRing();
-      ctx.strokeStyle = hexWithAlpha(primaryColor, alpha * glowIntensity);
-      ctx.lineWidth = 4;
-      ctx.stroke();
-      ctx.restore();
-
-      buildPulseRing();
-      ctx.strokeStyle = hexWithAlpha(primaryColor, alpha * 0.5);
-      ctx.lineWidth = 1.5;
+      if (glowIntensity > 0.01) {
+        ctx.strokeStyle = hexWithAlpha(primaryColor, alpha * glowIntensity * 0.35);
+        ctx.lineWidth = 6;
+        ctx.stroke();
+      }
+      ctx.strokeStyle = hexWithAlpha(primaryColor, alpha * 0.7);
+      ctx.lineWidth = 1.6;
       ctx.stroke();
     }
   }

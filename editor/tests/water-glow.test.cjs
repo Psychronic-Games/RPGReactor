@@ -482,7 +482,7 @@ test('the far banks of a glowing lake are lit: where the volume does not hold th
     assert.match(glsl, /if \(all\(greaterThanEqual\(rrWU, vec2\(0\.0\)\)\) && all\(lessThanEqual\(rrWU, vec2\(1\.0\)\)\)\) \{\n\t\t\t\tvec4 rrWL = textureLod\(rrWaterFar, rrWU, 0\.0\);/, 'read wherever water glows on the map (the sheen takes all of it), never past the map');
     assert.match(glsl, /rrWaterShone = rrWL\.rgb \* pow\(max\(0\.0, 1\.0 - \(rrWY >= 0\.0 \? rrWY \/ rrWaterFarMap\.z : -rrWY \/ rrWaterFarMap\.w\)\), 1\.5\);\n\t\t\t\tsum \+= rrWaterShone \* \(1\.0 - rrWB\);/, 'the share the volume does not hold joins the light, with the bake\'s falloff over and under the water');
     assert.match(W.BAKE_GLSL, /float f = pow\(max\(0\.0, 1\.0 - \(dy >= 0\.0 \? dy \/ rrBakeWaterMap\.z : -dy \/ rrBakeWaterMap\.w\)\), 1\.5\);/);
-    assert.ok(glsl.indexOf('rrWaterFarEdge > 0.0') > glsl.indexOf('texture(rrVolumeStatic, rrQ)') && glsl.indexOf('rrWaterFarEdge > 0.0') < glsl.indexOf('rrDynOn != 0'), 'after the volume is read');
+    assert.ok(glsl.indexOf('if (rrWaterFarEdge > 0.0) {') > glsl.indexOf('texture(rrVolumeStatic, rrQ)') && glsl.indexOf('if (rrWaterFarEdge > 0.0) {') < glsl.indexOf('if (rrDynOn != 0) {'), 'after the volume is read');
 
     const lakeMap = pondMap([pond({ glow: 1, colour: '#6c0ec7', x0: 20, y0: 20, x1: 109, y1: 80 })], 200, 200), info = W.describe(lakeMap);
     const region = { origin: [68, -4, 68], dims: [128, 64, 128] };

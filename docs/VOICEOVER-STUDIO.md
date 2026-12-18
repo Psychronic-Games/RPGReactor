@@ -6,17 +6,19 @@
 
 1. Open **Forge › Voiceover Studio**.
 2. Choose where the line comes from:
-   - **Text to Speech**: type the line, pick a voice and click **Generate**. **Engine** chooses who reads it: **OmniVoice** or **Kokoro** (see below).
-   - **Record**: pick a **Microphone**, click **Record**, say the line, click **Stop**.
+   - **Text to Speech**: type the line, pick a voice and click **Generate**. **Voice model** chooses who reads it: **OmniVoice**, **IndexTTS 2.5**, or **Kokoro** (see below).
+   - **Record**: pick a **Microphone**, click **Record**, say the line, click **Stop**. Every recording is saved in the compact **Folder** and searchable **Recordings** dropdown right below (most recent first), stored in real folders/subfolders on disk so you can search by name, spoken words or folder, rename, move between existing or new folders, open a recording's folder in your OS file manager, reopen any previous take to re-alter it, or delete old ones whenever you like.
    - **Sound File**: click **Open Sound File…** and pick a WAV, OGG, MP3 or other sound.
 3. Pick a voice from the **Voices** list on the left, or shape your own (see below). The line plays as the new voice each time you change it.
 4. Type a **Name**, pick the **Folder** (SE, ME, BGS or BGM) and the **Format**, and click **Save to Project**. The line is saved in the project's `audio` folder, ready for a **Play SE** or any other sound command.
 
-### OmniVoice and Kokoro
+### OmniVoice, IndexTTS 2.5 and Kokoro
 
-Both run on your computer, offline, and neither comes with the editor: pick one from the **Voice model** list at the top of **Text to Speech**. It only reads text: a recording or a sound file is changed by the studio's voices below, never by a model. A model not on your computer yet has a **Download** button beside it, used once; one you no longer want has **Delete**, which frees its space (it can be downloaded again any time). OmniVoice is the one we recommend.
+All three run on your computer, offline, and none comes with the editor: pick one from the **Voice model** list at the top of **Text to Speech**. It only reads text: a recording or a sound file is changed by the studio's voices below, never by a model. A model not on your computer yet has a **Download** button beside it, used once; one you no longer want has **Delete**, which frees its space (it can be downloaded again any time). OmniVoice is the one we recommend.
 
 **OmniVoice** sounds the most natural and reads the line in whatever language it is written in, more than 600 of them, Korean, German and Russian included. You describe the voice instead of picking one: choose a **Character** (Hero, Heroine, Elder Wizard, Villain, Queen, Narrator, Shopkeeper, Child, Teen Rogue, or the whispering Spy), or set **Gender**, **Age**, **Pitch**, **Accent** and **Whisper** yourself. **Voice number** picks which of the many people who fit that description speaks: change the number and click **Generate** to hear another, and keep it the same so a character sounds alike in every line. OmniVoice is a 1.3 GB download. It is the default on Linux, where a line takes about a second on a graphics card; on Windows and macOS it runs too, more slowly, until its faster engine for those systems is ready.
+
+**IndexTTS 2.5** speaks your typed line in any of the **522 real named speakers across 30 accents** (American through Welsh, up to 10 distinct women and 10 distinct men per accent), using the same commercially clean 42 MB accent voice pack as the voice changer. Pick an **Accent**, **Gender**, and **Speaker** (or click **Random Speaker**), click **Hear the Voice** to preview the speaker, and click **Generate** again any time for a fresh variation. Speaks English, Chinese, Japanese, Spanish and Arabic (3.5 GB model download once, shared with the voice changer).
 
 **Kokoro** is small (337 MB) and quick everywhere. Pick a **Speaker**: there are 54, each named beside the list with its language (Spanish · Female, say).
 
@@ -31,26 +33,26 @@ At the top of Record and Sound File, **Voice changer** shows the model that does
 Then pick what your line becomes in **Change into**:
 
 - **An OmniVoice voice**: describe it as you would in Text to Speech, with a **Character** or your own **Gender**, **Age**, **Pitch**, **Accent**, **Whisper** and **Voice number** (each number a different person who fits). OmniVoice speaks a short sample of that voice once, and your line takes the voice's sound from it. This needs OmniVoice downloaded.
-- **A real accented voice**: a real speaker, a man or a woman for each of twelve accents (Russian, Japanese, Chinese, Korean, Indian, Spanish, Portuguese, German, French, Arabic, Italian and Vietnamese), with where they are from. They come with the voice changer's download (2 MB).
+- **A real accented voice**: 522 named real speakers across 30 alphabetically sorted accents (American through Welsh, including 100% studio-recorded British, Scottish, Irish, and Commonwealth voices alongside global accents), with up to 10 distinct women and 10 distinct men per accent spanning different ages and vocal pitches, plus a **Random Speaker** button. Curated from commercially clean open corpora (CSTR VCTK CC BY 4.0, GLOBE_V2 / Common Voice CC0, VoxPopuli CC0, and Google FLEURS CC BY 4.0) with strict acoustic gender verification, downloaded as a single 42 MB pack.
 - **A voice from a sound file**: a few seconds of someone speaking clearly. The first ten seconds are used.
 
 MioCodec keeps everything about how you said the line, your pronunciation included, and changes who is saying it: gender, age and the sound of the voice. That is why it works in any language and never adds or loses a word. It also means an accent comes from you: say the line in that accent yourself. **Hear the Voice** plays the voice your line becomes, to copy before you record.
 
 #### Accents
 
-For a line in another accent, pick **IndexTTS 2.5** in the Voice changer list (a 3.9 GB download the first time, with the speech-to-text model it uses). It says your line again in the chosen voice and its accent, and takes the feeling of the line from your recording. The accent comes from the voice it copies, so choose **A real accented voice**, or a sound file of a real speaker with the accent. OmniVoice voices offer every accent too, but beyond American, British, Australian and Canadian their accents are faint. IndexTTS softens the accent it copies, so expect it milder than the speaker's own. Each take also comes out a little differently, the accent included: **Try Another Take** makes a new one with the same settings, so you can keep the one that sounds most like the speaker.
+For a line in another accent, pick **IndexTTS 2.5** in the Voice changer list (a 3.9 GB download the first time, with the speech-to-text model it uses). It says your line again in the chosen voice and its accent, and takes the feeling of the line from your recording. The accent comes from the voice it copies, so choose **A real accented voice**, or a sound file of a real speaker with the accent. OmniVoice voices offer every accent too, but beyond American, British, Australian and Canadian their accents are faint. IndexTTS softens the accent it copies, so expect it milder than the speaker's own. Each take also comes out a little differently, the accent included: press **Generate Voice** again to make a fresh take with the same settings, so you can keep the one that sounds most like the speaker.
 
-Your recording is listened to first, and what you said appears in **Spoken words**, including any "um" or "uh". That is exactly what the new voice says: correct a word, or take one out, then press **Change Voice**. **Your delivery** sets how closely the new voice follows the way you said the line: **Half** (the start) keeps much of your feeling and lets the accent through; **Full** follows you more and pulls the accent toward your own; **A little** and **None** give the accent the most room. **Language** is found from the words; pick it yourself if a short line is taken for the wrong one. IndexTTS speaks English, Chinese, Japanese, Spanish and Arabic.
+Your recording is listened to first, and what you said appears in **Spoken words**, including any "um" or "uh". That is exactly what the new voice says: correct a word, take one out, or clear the box completely to re-listen to your recording automatically, then press **Generate Voice**. **Your delivery** sets how closely the new voice follows the way you said the line: **Half** (the start) keeps much of your feeling and lets the accent through; **Full** follows you more and pulls the accent toward your own; **A little** and **None** give the accent the most room. **Language** is found from the words; pick it yourself if a short line is taken for the wrong one. IndexTTS speaks English, Chinese, Japanese, Spanish and Arabic.
 
 The new voice keeps your words and the feeling of the line, but paces the line in its own way, so its length can differ a little from yours. It takes several seconds a line on a graphics card. IndexTTS needs a recent audio engine: on Windows and macOS it comes with the next update.
 
-Under **Your line** you record or open the line; under **New voice** you set the voice it becomes. A new recording comes out in the chosen voice at once. When you change a setting, the line beside **Change Voice** says so, and **Change Voice** makes the line again with the new settings and plays it. **Play Original** still plays it as you said it, and the **Voices** on the left, the emotions and every slider work on the changed voice as before. Pick **My own voice** to go back.
+Under **Your line** you record or open the line; under **New voice** you set the voice it becomes. A new recording comes out in the chosen voice at once. When you change a setting, the line beside **Generate Voice** says so, and **Generate Voice** makes the line again with the new settings and plays it. **Play Original** still plays it as you said it, and the **Voices** on the left, the emotions and every slider work on the changed voice as before. Pick **My own voice** to go back.
 
 The voice changer needs the desktop editor's audio engine (the web editor does not have it).
 
 ## Playing and finding your place
 
-The studio shows the line twice. **Take** is the line as it came: spoken, recorded or opened. **Voice** is the finished line, after the voice changes and the emotions; it is what gets saved. **Play** (or Space) plays the finished line, and **Play Original** plays the take as it came.
+The studio shows the line twice. **Take** is the line as it came: spoken, recorded or opened. **Voice** is the finished line, after the voice changes and the emotions; it is what gets saved. Each tab (**Text to Speech**, **Record**, **Sound File**) keeps its own take, and switching tabs stops playback cleanly. **Play** (or Space) and **Play Voice** play the finished line, **Loop** repeats it continuously while you tweak sliders in real time, **Play Original** plays the take as it came, and **Save Original…** saves the original take as a sound file before any voice changes.
 
 Each waveform has a playhead and a time ruler, with the time and the length above it (0:01.2 / 0:03.4). Click anywhere on a waveform to play from there. **Stop** leaves the playhead where it got to, and **Play** goes on from there.
 
@@ -77,7 +79,7 @@ OmniVoice reads whole sentences best. A very short exclamation on its own ("Run!
 - **Space**: **Chorus** makes one speaker sound like several, **Echo**, and **Room** for a hall or a cave.
 - **Output**: **Volume**. Every line is levelled first, so lines made at different times play at the same loudness.
 
-**Trim silence** cuts the quiet before and after the line. **Reset** goes back to the natural voice.
+**Trim silence** cuts the quiet before and after the line. **Randomize** in the **Voice Map** header picks a fresh voice combination while keeping your **Volume** unchanged, **Reset** goes back to the natural voice, and double-clicking any individual slider resets that slider alone. Adjusting the Voice Map or sliders while the finished voice is playing (or looping) smoothly morphs the audio in real time.
 
 ## Keeping and sharing voices
 

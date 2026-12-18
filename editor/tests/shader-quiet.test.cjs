@@ -144,7 +144,7 @@ test('the view does not mark a material ready while it still draws with its old 
     const source = read('reactor_3d.js');
     assert.match(source, /const drawable = this\.materialReady\(renderer, material, object, scene, camera, now\), unsettled = this\._unsettled;/);
     assert.match(source, /else if \(unsettled\) material\.__rrSeen = now;/);
-    assert.match(source, /if \(started >= this\.PASS_COMPILES_PER_FRAME \|\| this\.readsOwed\(\)\) \{ ready = false; continue; \}/);
+    assert.match(source, /const passCap = weak \? this\.WEAK_PASS_COMPILES_PER_FRAME : this\.PASS_COMPILES_PER_FRAME;\n\s*if \(started >= passCap \|\| this\.readsOwed\(\) \|\| \(weak && this\._inFlight >= this\.WEAK_MAX_IN_FLIGHT\)\) \{ ready = false; continue; \}/);
 });
 
 test('a material let go while it was being rebuilt is forgotten', () => {

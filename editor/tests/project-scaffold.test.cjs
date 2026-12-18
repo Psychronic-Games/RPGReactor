@@ -125,6 +125,7 @@ describe('generated fallback project scaffold', () => {
         // A Game ID of its own, eight digits as RPG Maker MZ makes them (2026-12-06: it was 0 for every new project).
         assert.match(String(advanced.gameId), /^\d{8}$/);
         assert.deepEqual(Object.assign({}, advanced, { gameId: 0 }), {
+            animationFps: 30,
             fallbackFonts: 'Verdana, sans-serif',
             fontSize: 26,
             gameId: 0,

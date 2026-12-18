@@ -44,10 +44,7 @@ function withClock(fn) {
     try { const out = fn(clock); if (out && out.then) return out.finally(done); done(); return out; } catch (error) { done(); throw error; }
 }
 
-// Open (OPEN-ITEMS B9): since the weak-hardware batch (304b17d1) ShaderWarmup's settled-scene skip does not see an object
-// come back into view, so its changed program compiles inside the draw. Kept as a todo until the owner decides between
-// the skip's saving and this hold.
-test('a program changed while out of sight waits for its compile when it comes back into a view drawn all along', { todo: 'OPEN-ITEMS B9: the settled-scene skip does not see an object come back into view' }, () => withClock(async clock => {
+test('a program changed while out of sight waits for its compile when it comes back into a view drawn all along', () => withClock(async clock => {
     const scene = new THREE.Scene(), ground = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
     const reeds = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
     scene.add(ground, reeds);
@@ -175,7 +172,7 @@ test('the haze\'s and the halo\'s programs are compiled ahead against stand-in t
         assert.deepEqual(bound.map(t => (t === onPass ? 'pass' : t === small ? 'small' : '?')), list.map(entry => entry.output));
         assert.equal(H._warmedFor, r, 'then nothing more is asked');
     } finally { H._expected = saved.expected; H._warmedFor = saved.warmedFor; H._warmList = saved.list; }
-    assert.match(runtimeSource('reactor_3d.js'), /if \(haze\) Reactor3D\.HalfHaze\.draw\(this\._renderer, target, camera, haze, split\);\n\s+Reactor3D\.HalfHaze\.warmAhead\(this\._renderer, target\);/);
+    assert.match(runtimeSource('reactor_3d.js'), /if \(haze\) Reactor3D\.HalfHaze\.draw\(this\._renderer, target, camera, haze, split, scene\);\n\s+Reactor3D\.HalfHaze\.warmAhead\(this\._renderer, target\);/);
     assert.match(runtimeSource('reactor_3d_surround.js'), /R\.HalfHaze\.expect\(\);/);
 });
 

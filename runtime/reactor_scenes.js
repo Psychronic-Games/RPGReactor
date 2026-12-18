@@ -1612,7 +1612,9 @@ Scene_Menu.prototype.create = function() {
 Scene_Menu.prototype.start = function() {
     Scene_MenuBase.prototype.start.call(this);
     this._statusWindow.refresh();
-    if (typeof ReactorCommonEventHooks !== "undefined") {
+    const prevClass = typeof SceneManager !== "undefined" ? SceneManager._previousClass : null;
+    const fromSubMenu = !!(prevClass && (prevClass === Scene_MenuBase || (prevClass.prototype && prevClass.prototype instanceof Scene_MenuBase)));
+    if (typeof ReactorCommonEventHooks !== "undefined" && !fromSubMenu) {
         ReactorCommonEventHooks.run("openMainMenu", { scene: this });
     }
 };

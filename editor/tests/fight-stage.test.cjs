@@ -542,3 +542,39 @@ test('a place for a spawned unit: the nearest free cell that can be stood on, as
         assert.ok(far && Math.max(Math.abs(far.x - 3), Math.abs(far.y - 2)) >= 3);
     } finally { map.isPassable = real.passable; map.eventsXyNt = real.events; }
 });
+
+test('classic battle start warms party and troop skills, sequences, animations and pictures two per frame (E4)', () => {
+    const loaded = [];
+    const w = stageWorld({
+        before: world => {
+            vm.runInContext(`
+                function Scene_Battle() {}
+                Scene_Battle.prototype.start = function() {};
+                Scene_Battle.prototype.update = function() {};
+                $gameTroop = { members: () => [new Game_Enemy(1, 0, 0)] };
+            `, world);
+        }
+    });
+    const B = w.ReactorBattleData, P = w.ReactorBattlePresentation, S = w.ReactorFight.Stage;
+    w.$dataAnimations[9] = { id: 9, effectName: 'ClassicBurst' };
+    P.sequences = [null, { id: 1, version: 1, name: 'ClassicStrike', steps: [B.step('animation', { animationId: 9 }), B.step('picture', { name: 'ClassicSlash' }), B.step('impact', { role: 'allTargets' })] }];
+    P.settings = Object.assign(B.empty(), { skills: { 1: { mode: 'sequence', sequenceId: 1 } } });
+    w.EffectManager = { load: name => loaded.push('effect ' + name) };
+    w.ImageManager.loadPicture = name => { loaded.push('picture ' + name); return {}; };
+
+    const battle = new w.Scene_Battle();
+    battle.start();
+    const queued = S._warm.map(e => (e.battler.isActor && e.battler.isActor() ? 'a' + e.battler.actorId() : 'e' + e.battler.enemyId()) + ':' + e.skillId);
+    assert.ok(queued.includes('a1:1') && queued.includes('a2:1') && queued.includes('e1:1'), `party and troop skills queued (${queued})`);
+
+    const startLen = S._warm.length;
+    battle.update();
+    assert.equal(S._warm.length, Math.max(0, startLen - 2), 'classic battle drains two queued skills per frame');
+    for (let i = 0; i < 20 && S._warm.length; i++) battle.update();
+    assert.equal(S._warm.length, 0);
+    assert.ok(loaded.includes('effect ClassicBurst') && loaded.includes('picture ClassicSlash'), `loaded sequence assets (${loaded})`);
+
+    // Starting a second battle with the same party/troop does not re-warm already warmed entries.
+    battle.start();
+    assert.equal(S._warm.length, 0, 'session cache prevents redundant re-warming');
+});

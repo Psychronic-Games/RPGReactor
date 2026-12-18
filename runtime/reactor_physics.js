@@ -2243,7 +2243,7 @@
                 // to one that hangs over the way on (a roof's eave): taken as the step ends.
                 if (free && !under && !((this._reactorDive || 0) > 0)) {
                     if (this._reactorPush && ReactorPhysics.tryMantle(this, this._reactorPush)) { /* climbing */ }
-                    else if (this.isMoving() && ReactorPhysics.mantleAhead(this, this.x, this.y, this.direction())) this._reactorMantleWish = [this.direction(), ReactorPhysics.mantleAhead(this, this.x, this.y, this.direction())];
+                    else if ((this.isMoving() || this._rrFirstPersonWalking) && ReactorPhysics.mantleAhead(this, this.x, this.y, this.direction())) this._reactorMantleWish = [this.direction(), ReactorPhysics.mantleAhead(this, this.x, this.y, this.direction())];
                     else if (!ReactorPhysics.jump(this)) ReactorPhysics.noteJumpRefused(this);
                 }
                 else ReactorPhysics.noteJumpRefused(this, !sceneActive ? "the scene is busy" : !this.canMove() ? "the player cannot move (a message, a move route, followers gathering)"

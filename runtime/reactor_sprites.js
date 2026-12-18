@@ -4993,6 +4993,13 @@ Sprite_Gauge.prototype.setupLabelFont = function() {
 Sprite_Gauge.prototype.measureLabelWidth = function() {
     this.setupLabelFont();
     const labels = [TextManager.hpA, TextManager.mpA, TextManager.tpA];
+    if (typeof Game_BattlerBase !== "undefined" && Game_BattlerBase.customPools) {
+        for (const def of Game_BattlerBase.customPools()) {
+            if (def && (def.abbr || def.name)) labels.push(def.abbr || def.name);
+        }
+    }
+    const cur = this.label();
+    if (cur) labels.push(cur);
     const widths = labels.map(str => this.bitmap.measureTextWidth(str));
     return Math.ceil(Math.max(...widths));
 };
@@ -7154,12 +7161,13 @@ Spriteset_Map.prototype.updateReactor3DLights = function(state) {
 //-----------------------------------------------------------------------------
 // Flat lighting
 //
-// The same lighting model the 3D pass uses, composited in two dimensions: one
-// multiply sprite carrying the ambient level — darkness is a colour the world
-// is multiplied by, never a bitmap with holes punched through it — and a
-// container of additive light sprites above it, sharing the 3D pass's own
-// falloff pictures so a lamp reads the same in either renderer. Native lights
-// only: a lighting plugin's 2D overlay is its own and stays untouched.
+// The same lighting model the 3D pass uses, composited in two dimensions: a
+// multiply layer carrying the ambient level plus each light's illumination — so
+// darkness dims the world while lights reveal the floor and sprites beneath
+// them even at darkness 0 — and a container of additive haze sprites above it,
+// sharing the 3D pass's own falloff pictures so a lamp reads the same in either
+// renderer. Native lights only: a lighting plugin's 2D overlay is its own and
+// stays untouched.
 
 /** The falloff pictures as PIXI textures, shared across every spriteset. */
 function reactorFlatLightTexture(kind) {
@@ -7195,11 +7203,17 @@ Spriteset_Map.prototype.updateReactorLighting2D = function() {
         state.cameraZoom = cameraZoom;
     }
     const ambient = Reactor3D.ambientFor($dataMap);
-    state.darkness.tint = Reactor3D.flatAmbientTint(ambient);
+    const ambientTint = Reactor3D.flatAmbientTint(ambient);
     state.darkness.width = Graphics.width;
     state.darkness.height = Graphics.height;
 
-    this.syncReactorFlatLights(state, Reactor3D.nativeLights($dataMap).concat(Reactor3D.modelEffectLights()));
+    this.syncReactorFlatLights(
+        state,
+        Reactor3D.nativeLights($dataMap).concat(Reactor3D.modelEffectLights()),
+        ambient,
+        ambientTint,
+        cameraZoom
+    );
     this.keepReactorLighting2DOnTop();
 };
 
@@ -7217,12 +7231,35 @@ Spriteset_Map.prototype.createReactorLighting2D = function() {
     // the lights along with the world — the same parent the 3D pass chose.
     this.addChild(darkness);
     this.addChild(glow);
-    this._reactorFlatLights = { darkness, glow, sprites: [] };
+    this._reactorFlatLights = {
+        darkness,
+        glow,
+        sprites: [],
+        lightMapStage: null,
+        lightMapAmbient: null,
+        lightMapLights: null,
+        lightMapSprites: [],
+        lightMapTexture: null,
+        lightMapW: 0,
+        lightMapH: 0,
+        lightMapContextGen: -1
+    };
 };
 
 Spriteset_Map.prototype.destroyReactorLighting2D = function() {
     const state = this._reactorFlatLights;
     if (!state) return;
+    if (state.darkness && typeof PIXI !== "undefined" && state.darkness.texture !== PIXI.Texture.WHITE) {
+        state.darkness.texture = PIXI.Texture.WHITE;
+    }
+    if (state.lightMapStage) {
+        state.lightMapStage.destroy({ children: true, texture: false, textureSource: false });
+        state.lightMapStage = null;
+    }
+    if (state.lightMapTexture) {
+        state.lightMapTexture.destroy(true);
+        state.lightMapTexture = null;
+    }
     for (const part of [state.darkness, state.glow]) {
         if (part.parent) part.parent.removeChild(part);
         part.destroy({ children: true, texture: false, textureSource: false });
@@ -7234,14 +7271,25 @@ Spriteset_Map.prototype.destroyReactorLighting2D = function() {
  * Pool the light sprites and place this frame's lights into them.
  *
  * Sprites are reused in order and the leftovers hidden, so a steady map
- * allocates nothing per frame; every sprite shares one of two textures, so
- * hundreds of lights batch into a couple of draws. A light whose reach cannot
- * touch the screen is skipped before it costs a sprite at all.
+ * allocates nothing per frame; every sprite shares one of three textures, so
+ * hundreds of lights batch into a couple of draws. When ambient darkness is
+ * active, the same lights also render into a half-res multiply lightmap so
+ * lit areas reveal the floor and characters underneath even at darkness 0.
  */
-Spriteset_Map.prototype.syncReactorFlatLights = function(state, lights) {
+Spriteset_Map.prototype.syncReactorFlatLights = function(state, lights, ambient, ambientTint, cameraZoom) {
     const tw = $gameMap.tileWidth();
     const th = $gameMap.tileHeight();
     const margin = 96;
+    const modes = typeof PIXI !== "undefined" ? PIXI.BLEND_MODES : null;
+    const addMode = modes && modes.ADD !== undefined ? modes.ADD : "add";
+    const resolvedTint = ambientTint !== undefined ? ambientTint : 0xffffff;
+    const zoom = cameraZoom || 1;
+    const renderer = typeof Graphics !== "undefined" && Graphics._app ? Graphics._app.renderer : null;
+    const glLost = !!(renderer && renderer.gl && renderer.gl.isContextLost && renderer.gl.isContextLost());
+    const canLightMap = resolvedTint !== 0xffffff && !!renderer && !glLost
+        && typeof PIXI !== "undefined" && !!PIXI.RenderTexture && typeof PIXI.RenderTexture.create === "function";
+    const ambIntensity = Math.max(0, Math.min(1, Number(ambient && ambient.intensity) || 0));
+    const hazeScale = canLightMap ? (0.25 + 0.75 * ambIntensity) : 1;
     let used = 0;
     for (const light of lights) {
         const x = $gameMap.adjustX(light.x) * tw;
@@ -7252,14 +7300,15 @@ Spriteset_Map.prototype.syncReactorFlatLights = function(state, lights) {
         let sprite = state.sprites[used];
         if (!sprite) {
             sprite = new PIXI.Sprite();
-            const modes = PIXI.BLEND_MODES;
-            sprite.blendMode = modes && modes.ADD !== undefined ? modes.ADD : "add";
+            sprite.blendMode = addMode;
             state.glow.addChild(sprite);
             state.sprites.push(sprite);
         }
         const beam = light.type === Reactor3D.LIGHT_BEAM;
         const spot = light.type === Reactor3D.LIGHT_SPOT || beam;
-        sprite.texture = reactorFlatLightTexture(beam ? "beam" : spot ? "cone" : "round");
+        const texture = reactorFlatLightTexture(beam ? "beam" : spot ? "cone" : "round");
+        const tint = light.colour !== undefined ? light.colour : 0xffffff;
+        sprite.texture = texture;
         sprite.visible = true;
         if (spot) {
             // Source at the anchor, beam extending up the texture; yaw
@@ -7268,8 +7317,8 @@ Spriteset_Map.prototype.syncReactorFlatLights = function(state, lights) {
             // A beam is as wide at the far end as at the source.
             sprite.anchor.set(0.5, 1);
             const spread = ((light.angle || 45) * Math.PI) / 360;
-            const width = light.width === undefined ? Reactor3D.DEFAULT_BEAM_WIDTH : light.width;
-            sprite.width = Math.max(2, beam ? width * tw : 2 * Math.tan(spread) * reach);
+            const beamWidth = light.width === undefined ? Reactor3D.DEFAULT_BEAM_WIDTH : light.width;
+            sprite.width = Math.max(2, beam ? beamWidth * tw : 2 * Math.tan(spread) * reach);
             sprite.height = Math.max(2, reach);
             sprite.rotation = Math.PI - ((light.yaw || 0) * Math.PI) / 180;
         } else {
@@ -7278,12 +7327,75 @@ Spriteset_Map.prototype.syncReactorFlatLights = function(state, lights) {
             sprite.width = sprite.height = Math.max(2, reach * 2);
         }
         sprite.position.set(x, y);
-        sprite.tint = light.colour !== undefined ? light.colour : 0xffffff;
-        sprite.alpha = Reactor3D.flatLightOpacity(light);
+        sprite.tint = tint;
+        sprite.alpha = Reactor3D.flatLightOpacity(light) * hazeScale;
+
+        if (canLightMap) {
+            if (!state.lightMapStage) {
+                state.lightMapStage = new PIXI.Container();
+                state.lightMapStage.__rrUpdatesChildren = true;
+                state.lightMapAmbient = new PIXI.Sprite(PIXI.Texture.WHITE);
+                state.lightMapLights = new PIXI.Container();
+                state.lightMapLights.__rrUpdatesChildren = true;
+                state.lightMapStage.addChild(state.lightMapAmbient);
+                state.lightMapStage.addChild(state.lightMapLights);
+            }
+            let lmSprite = state.lightMapSprites[used];
+            if (!lmSprite) {
+                lmSprite = new PIXI.Sprite();
+                lmSprite.blendMode = addMode;
+                state.lightMapLights.addChild(lmSprite);
+                state.lightMapSprites.push(lmSprite);
+            }
+            lmSprite.texture = texture;
+            lmSprite.visible = true;
+            lmSprite.anchor.set(sprite.anchor.x, sprite.anchor.y);
+            lmSprite.width = sprite.width;
+            lmSprite.height = sprite.height;
+            lmSprite.rotation = sprite.rotation;
+            lmSprite.position.set(x, y);
+            lmSprite.tint = tint;
+            lmSprite.alpha = Math.max(0, Math.min(1, Number(light.intensity ?? 1)));
+        }
         used++;
     }
     for (let i = used; i < state.sprites.length; i++) {
         state.sprites[i].visible = false;
+    }
+    for (let i = used; i < state.lightMapSprites.length; i++) {
+        state.lightMapSprites[i].visible = false;
+    }
+
+    if (canLightMap && used > 0 && state.lightMapStage) {
+        const gw = Math.max(1, Graphics.width);
+        const gh = Math.max(1, Graphics.height);
+        const rw = Math.max(1, Math.ceil(gw / 2));
+        const rh = Math.max(1, Math.ceil(gh / 2));
+        const gen = Reactor3D.contextGeneration || 0;
+        if (!state.lightMapTexture || state.lightMapW !== rw || state.lightMapH !== rh || state.lightMapContextGen !== gen) {
+            if (state.lightMapTexture) state.lightMapTexture.destroy(true);
+            state.lightMapTexture = PIXI.RenderTexture.create({ width: rw, height: rh, resolution: 1 });
+            state.lightMapW = rw;
+            state.lightMapH = rh;
+            state.lightMapContextGen = gen;
+        }
+        state.lightMapStage.scale.set(rw / gw, rh / gh);
+        state.lightMapAmbient.width = gw;
+        state.lightMapAmbient.height = gh;
+        state.lightMapAmbient.tint = resolvedTint;
+        state.lightMapLights.scale.set(zoom, zoom);
+        renderer.render({ container: state.lightMapStage, target: state.lightMapTexture, clear: true });
+        if (state.darkness.texture !== state.lightMapTexture) state.darkness.texture = state.lightMapTexture;
+        state.darkness.tint = 0xffffff;
+        state.darkness.width = gw;
+        state.darkness.height = gh;
+    } else {
+        if (typeof PIXI !== "undefined" && state.darkness.texture !== PIXI.Texture.WHITE) {
+            state.darkness.texture = PIXI.Texture.WHITE;
+        }
+        state.darkness.tint = resolvedTint;
+        state.darkness.width = Graphics.width;
+        state.darkness.height = Graphics.height;
     }
 };
 

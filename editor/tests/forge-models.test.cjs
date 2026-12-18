@@ -92,6 +92,7 @@ test('the Voiceover Studio picks its voice model as the Music Generator does: Om
     const studio = read('src/forge/VoiceoverStudio/VoiceoverStudio.js');
     assert.match(studio, /const VO_RECOMMENDED = 'omni';/);
     assert.match(studio, /\{ id: 'omni', title: 'OmniVoice', pack: 'voice-omni'/);
+    assert.match(studio, /\{ id: 'itts', title: 'IndexTTS 2\.5', pack: 'voice-itts'/);
     assert.match(studio, /\{ id: 'kokoro', title: 'Kokoro', pack: 'speech'/);
     assert.match(studio, /<div class="rr-mg-picker rr-vo-engine-picker">\$\{this\._renderEnginePicker\(\)\}<\/div>/);
     assert.match(studio, /data-vo-get="\$\{e\.id\}"[\s\S]{0,200}\$\{t\('Download'\)\}/);
@@ -103,7 +104,7 @@ test('the Voiceover Studio picks its voice model as the Music Generator does: Om
 test('the Voiceover Studio offers the download, and its worker reads the downloaded files before the mirrors', () => {
     const studio = read('src/forge/VoiceoverStudio/VoiceoverStudio.js');
     assert.match(studio, /class="rr-vo-model" hidden/);
-    assert.match(studio, /const packs = this\._engine\(\) === 'omni' \? this\._modelStatus\(\)\.packs : \[RRForgeModels\.pack\('speech'\)\];[\s\S]*?await RRForgeModels\.download\(pack,/);
+    assert.match(studio, /const packs = this\._engine\(\) === 'kokoro' \? \[RRForgeModels\.pack\('speech'\)\] : this\._modelStatus\(\)\.packs;[\s\S]*?await RRForgeModels\.download\(pack,/);
     assert.match(studio, /if \(m\.type === 'file'\) \{[\s\S]*?RRForgeModels\.locate\(RRForgeModels\.pack\('speech'\), m\.path\)/);
     const worker = read('src/forge/VoiceoverStudio/SpeechWorker.js');
     assert.match(worker, /const local = await remoteFetch\(LIBS \+ 'model\/' \+ file, init\);[\s\S]*?const downloaded = await askStudio\(file\);[\s\S]*?for \(const base of await mirrorList\(\)\)/);

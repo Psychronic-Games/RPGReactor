@@ -88,10 +88,10 @@ const defaultsOf = rules => [...new Set(rules.filter(rule => rule.defaultMotion)
 
 test('a rigged humanoid plays the library in every state it has no motion for, standing still too (since 2026-12-06); the rig keeps riding', () => {
     const object = plainModel();
-    assert.deepEqual(libraryClips(object).filter(clip => clip.__reactorLibrary.state).map(clip => clip.__reactorLibrary.state), ['idle', 'walking', 'dashing', 'jumping', 'swimming', 'treading', 'climbing']);
+    assert.deepEqual(libraryClips(object).filter(clip => clip.__reactorLibrary.state).map(clip => clip.__reactorLibrary.state), ['idle', 'walking', 'dashing', 'jumping', 'swimming', 'treading', 'climbing', 'crouching', 'crouchWalking']);
     const rules = R.readModelAnimationRules({ animations: [], rig: carol }, object.__reactorClips);
     const byState = Object.fromEntries(rules.filter(rule => rule.defaultMotion && rule.type === 'clip').map(rule => [rule.trigger, rule.name]));
-    assert.deepEqual(byState, { idle: 'Idle', walking: 'Walk', dashing: 'Run', jumping: 'Jump', swimming: 'Swim', treading: 'Tread Water', climbing: 'Climb' });
+    assert.deepEqual(byState, { idle: 'Idle', walking: 'Walk', dashing: 'Run', jumping: 'Jump', swimming: 'Swim', treading: 'Tread Water', climbing: 'Climb', crouching: 'Crouch', crouchWalking: 'Crouch Walk' });
     // The procedural defaults are left for what the library has nothing for.
     const procedural = [...new Set(rules.filter(rule => rule.defaultMotion && rule.type !== 'clip').map(rule => rule.trigger))];
     assert.deepEqual(procedural.sort(), ['riding']);
@@ -402,5 +402,73 @@ test('a rigged model with no idle of its own stands with its arms down, not in i
         assert.ok(down(u) > 7 && down(u) < 22, S + ' upper arm hangs 8 to 20 degrees off vertical: ' + down(u).toFixed(1));
         assert.ok(u[0] * sign > 0, S + ' upper arm a little out from the side, not into the body');
         assert.ok(down(d) < 30 && d[2] > 0, S + ' forearm hangs down, the elbow a little bent forward: ' + down(d).toFixed(1));
+    }
+});
+
+test('pistol, rifle, sword, bow, cast and tread all play aimed on a skeleton without finger or toe bones (D2)', () => {
+    const L = require(path.join(root, 'runtime', 'reactor_3d_motions.js'));
+    const Rig = require(path.join(root, 'editor', 'src', 'database', 'ModelRigger.js'));
+    const rig = Rig.bonesFromMarkers(Rig.defaultMarkers({ x: 0.6, y: 1.7, z: 0.3 }), 'humanoid');
+    const names = R.LIBRARY_BONE_NAMES, order = [], at = new Map();
+    rig.forEach((bone, i) => {
+        const mapped = names[bone.name];
+        if (mapped && !/ToeBase$/.test(mapped)) { at.set(i, order.length); order.push({ name: mapped, head: bone.head, from: i }); }
+    });
+    const plainBones = order.map(entry => {
+        let parent = rig[entry.from].parent;
+        while (parent >= 0 && !at.has(parent)) parent = rig[parent].parent;
+        return { name: entry.name, parent: parent >= 0 ? at.get(parent) : -1, head: entry.head };
+    });
+    // Build a matching fingered skeleton by appending finger + toe bones onto the exact same limb joints.
+    const fingeredBones = plainBones.map(b => ({ ...b, head: b.head.slice() }));
+    for (const [S, sign] of [['Left', 1], ['Right', -1]]) {
+        const hi = fingeredBones.findIndex(b => b.name === S + 'Hand');
+        const fi = fingeredBones.findIndex(b => b.name === S + 'ForeArm');
+        const h = fingeredBones[hi].head, f = fingeredBones[fi].head;
+        const along = [h[0] - f[0], h[1] - f[1], h[2] - f[2]], len = Math.hypot(...along);
+        const u = along.map(v => v / len);
+        for (const [fname, offZ] of [['Thumb', 0.035], ['Index', 0.02], ['Middle', 0], ['Ring', -0.01], ['Pinky', -0.02]]) {
+            const p1 = [h[0] + u[0] * 0.09, h[1] + u[1] * 0.09, h[2] + u[2] * 0.09 + offZ];
+            const i1 = fingeredBones.length;
+            fingeredBones.push({ name: `${S}Hand${fname}1`, parent: hi, head: p1 });
+            fingeredBones.push({ name: `${S}Hand${fname}2`, parent: i1, head: [p1[0] + u[0] * 0.03, p1[1] + u[1] * 0.03, p1[2] + u[2] * 0.03] });
+            fingeredBones.push({ name: `${S}Hand${fname}3`, parent: i1 + 1, head: [p1[0] + u[0] * 0.06, p1[1] + u[1] * 0.06, p1[2] + u[2] * 0.06] });
+        }
+        const foot = fingeredBones.findIndex(b => b.name === S + 'Foot');
+        const fp = fingeredBones[foot].head;
+        fingeredBones.push({ name: `${S}ToeBase`, parent: foot, head: [fp[0], 0.02, fp[2] + 0.12] });
+    }
+    const rightWristPos = (bones, clip, f) => {
+        const mul = (a, b) => [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0], a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];
+        const rot = (q, v) => { const [x, y, z, w] = q, ix = w * v[0] + y * v[2] - z * v[1], iy = w * v[1] + z * v[0] - x * v[2], iz = w * v[2] + x * v[1] - y * v[0], iw = -x * v[0] - y * v[1] - z * v[2]; return [ix * w + iw * -x + iy * -z - iz * -y, iy * w + iw * -y + iz * -x - ix * -z, iz * w + iw * -z + ix * -y - iy * -x]; };
+        const qAt = bi => {
+            const t = clip.tracks.find(x => x.bone === bi && !x.path);
+            if (!t) return [0, 0, 0, 1];
+            const k = Math.min(f, (t.times || clip.times).length - 1);
+            return Array.from(t.values.slice(k * 4, k * 4 + 4));
+        };
+        const rots = [], pos = [];
+        bones.forEach((b, i) => {
+            const q = qAt(i);
+            rots[i] = b.parent >= 0 ? mul(rots[b.parent], q) : q;
+            if (b.parent < 0) pos[i] = b.head.slice();
+            else {
+                const d = [b.head[0] - bones[b.parent].head[0], b.head[1] - bones[b.parent].head[1], b.head[2] - bones[b.parent].head[2]];
+                const r = rot(rots[b.parent], d);
+                pos[i] = [pos[b.parent][0] + r[0], pos[b.parent][1] + r[1], pos[b.parent][2] + r[2]];
+            }
+        });
+        return pos[bones.findIndex(b => b.name === 'RightHand')];
+    };
+    const poseIds = ['pistol', 'rifle', 'sword', 'bow', 'cast', 'tread'].filter(id => L.POSES.some(p => p.id === id));
+    assert.ok(poseIds.length >= 5, 'found aimed poses: ' + poseIds.join(','));
+    for (const id of poseIds) {
+        const a = L.stateClip(plainBones, id);
+        const b = L.stateClip(fingeredBones, id);
+        assert.ok(a && b, id + ' builds on both');
+        const mid = Math.floor(a.times.length / 2);
+        const wa = rightWristPos(plainBones, a, mid), wb = rightWristPos(fingeredBones, b, mid);
+        const dist = Math.hypot(wa[0] - wb[0], wa[1] - wb[1], wa[2] - wb[2]);
+        assert.ok(dist < 0.08, `${id}: fingerless right wrist matches fingered aim within 8cm (got ${(dist * 100).toFixed(1)}cm)`);
     }
 });

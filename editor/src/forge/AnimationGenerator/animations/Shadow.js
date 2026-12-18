@@ -79,31 +79,34 @@ function renderShadowFrame(ctx, w, h, frameIdx, totalFrames, params) {
     const color2 = params.color2;  // halo / gravity wave (mid)
     const color3 = params.color3;  // accretion disk hot color
 
-    // --- 1. Gravity wave rings ---
-    // Each wave expands outward from the photon sphere to waveReach over its
-    // life. Polar perturbation (4-fold + 6-fold harmonics) makes them read
-    // as space-distortion rings, not water ripples.
+    // --- 0. Ambient void miasma cloud ---
+    const center = proj(centerX, centerY, 0);
+    {
+        const cloudR = Math.max(waveReach * 0.92, eventRadius * 2.8);
+        const cg = ctx.createRadialGradient(center.x, center.y, eventRadius * 0.6, center.x, center.y, cloudR);
+        cg.addColorStop(0,    hexWithAlpha(color2, opacity * 0.42));
+        cg.addColorStop(0.45, hexWithAlpha(mixHexColors(color2, color1, 0.45), opacity * 0.24));
+        cg.addColorStop(1,    hexWithAlpha(color2, 0));
+        ctx.fillStyle = cg;
+        ctx.beginPath();
+        ctx.arc(center.x, center.y, cloudR, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    // --- 1. Gravity wave rings (bloomed multi-pass distortion ripples) ---
     const WAVE_SEGS = 72;
-    const photonRadius = eventRadius * 1.5;
+    const photonRadius = eventRadius * 1.45;
     for (let w_ = 0; w_ < waveCount; w_++) {
         const phaseOffset = w_ / Math.max(1, waveCount);
         const life = ((t * waveCycles + phaseOffset) % 1 + 1) % 1;
-        // Start just outside the photon sphere, expand to waveReach.
         const radius = photonRadius + life * (waveReach - photonRadius);
         if (radius <= photonRadius) continue;
-        // Alpha envelope: sin(life·π) for seamless fade in/out.
-        const a = opacity * Math.sin(life * Math.PI) * 0.55;
+        const a = opacity * Math.sin(life * Math.PI) * 0.72;
         if (a < 0.03) continue;
-        // Thickness grows as wave expands (stretching).
-        const thickness = minDim * 0.0035 * (1 + life * 2);
-        // Distortion grows with radius (space stretches more at distance).
-        const distAmp = radius * waveDistortion * 0.15 * life;
-        // Rotation of the distortion pattern (loop-safe: integer waveCycles).
+        const thickness = Math.max(1.2, minDim * 0.0045 * (1.2 + life * 1.6));
+        const distAmp = radius * waveDistortion * 0.14 * life;
         const rotPhase = w_ * 1.7 + t * Math.PI * 2 * waveCycles;
 
-        ctx.strokeStyle = hexWithAlpha(color2, a);
-        ctx.lineWidth = thickness;
-        ctx.lineJoin = 'round';
         ctx.beginPath();
         for (let k = 0; k <= WAVE_SEGS; k++) {
             const ang = (k / WAVE_SEGS) * Math.PI * 2;
@@ -115,13 +118,17 @@ function renderShadowFrame(ctx, w, h, frameIdx, totalFrames, params) {
             if (k === 0) ctx.moveTo(p.x, p.y);
             else ctx.lineTo(p.x, p.y);
         }
+        ctx.closePath();
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = hexWithAlpha(color2, a * 0.26);
+        ctx.lineWidth = thickness * 3.8;
+        ctx.stroke();
+        ctx.strokeStyle = hexWithAlpha(mixHexColors(color2, color3, (1 - life) * 0.45), a * 0.85);
+        ctx.lineWidth = thickness;
         ctx.stroke();
     }
 
-    // --- 2. Inward-spiraling matter streaks ---
-    // Each streak's radius shrinks exponentially toward the horizon while
-    // its angle accelerates — classic accretion spiral. Each streak is
-    // drawn as a small motion-trail segment from previous → current.
+    // --- 2. Inward-spiraling glowing void tendrils ---
     for (let s = 0; s < spiralCount; s++) {
         const sA = Math.sin(s * 12.9898) * 43758.5453; const rA = sA - Math.floor(sA);
         const sB = Math.sin(s * 78.233)  * 43758.5453; const rB = sB - Math.floor(sB);
@@ -129,113 +136,97 @@ function renderShadowFrame(ctx, w, h, frameIdx, totalFrames, params) {
 
         const phaseOffset = s / Math.max(1, spiralCount);
         const life = ((t * spiralCycles + phaseOffset) % 1 + 1) % 1;
-
-        const startR = waveReach * (0.5 + 0.5 * rA);
-        // Exponential infall: 1 - (1-life)^p where higher p = sudden fall at end.
-        const inFall = (life, p) => 1 - Math.pow(1 - life, 1 + 2 * p);
-        const fallNow = inFall(life, spiralTightness);
-        const radius = startR * (1 - fallNow) + eventRadius * 0.9 * fallNow;
-        if (radius < eventRadius * 0.5) continue;
-        // Angular sweep accelerates with falling depth.
+        const startR = waveReach * (0.55 + 0.45 * rA);
+        const inFall = (lf, p) => 1 - Math.pow(1 - lf, 1 + 2 * p);
         const startAng = rB * Math.PI * 2;
         const sweepMul = 1 + rC * 0.6;
-        const angle = startAng + life * Math.PI * 4 * spiralTightness * sweepMul;
-
-        // Previous position for trail tail.
-        const lifePrev = Math.max(0, life - 0.04);
-        const fallPrev = inFall(lifePrev, spiralTightness);
-        const rPrev = startR * (1 - fallPrev) + eventRadius * 0.9 * fallPrev;
-        const aPrev = startAng + lifePrev * Math.PI * 4 * spiralTightness * sweepMul;
-
-        // Project both endpoints — when the disk is tilted, the trail
-        // segments live on the disk plane and project accordingly.
-        const p1 = proj(centerX + Math.cos(angle) * radius, centerY + Math.sin(angle) * radius, 0);
-        const p0 = proj(centerX + Math.cos(aPrev) * rPrev, centerY + Math.sin(aPrev) * rPrev, 0);
-
-        const a = opacity * Math.sin(life * Math.PI) * 0.85;
+        const a = opacity * Math.sin(life * Math.PI) * 0.92;
         if (a < 0.03) continue;
-        const col = mixHexColors(color2, color3, Math.min(1, life * 1.4));
 
-        ctx.strokeStyle = hexWithAlpha(col, a);
-        ctx.lineWidth = minDim * 0.0042 * (0.6 + 0.6 * (1 - life));
+        const pts = [];
+        const tailSteps = 6;
+        for (let k = 0; k <= tailSteps; k++) {
+            const lf = Math.max(0, life - (1 - k / tailSteps) * 0.14);
+            const fall = inFall(lf, spiralTightness);
+            const rad = startR * (1 - fall) + eventRadius * 0.92 * fall;
+            const ang = startAng + lf * Math.PI * 4 * spiralTightness * sweepMul;
+            pts.push(proj(centerX + Math.cos(ang) * rad, centerY + Math.sin(ang) * rad, 0));
+        }
+        const col = mixHexColors(color2, color3, Math.min(1, life * 1.45));
+        const sg = ctx.createLinearGradient(pts[0].x, pts[0].y, pts[tailSteps].x, pts[tailSteps].y);
+        sg.addColorStop(0, hexWithAlpha(color2, 0));
+        sg.addColorStop(0.55, hexWithAlpha(col, a * 0.72));
+        sg.addColorStop(1, hexWithAlpha('#ffffff', a * 0.9));
+        ctx.strokeStyle = sg;
+        ctx.lineWidth = Math.max(1.2, minDim * 0.008 * (0.65 + 0.65 * (1 - life)));
         ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
         ctx.beginPath();
-        ctx.moveTo(p0.x, p0.y);
-        ctx.lineTo(p1.x, p1.y);
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (let k = 1; k <= tailSteps; k++) ctx.lineTo(pts[k].x, pts[k].y);
         ctx.stroke();
     }
 
     // --- 3. Einstein-ring glow halo ---
-    // Soft radial gradient centered on the event horizon, peaking at
-    // the photon sphere — the bright halo the accretion disk projects
-    // around the silhouette.
     if (ringGlow > 0.01) {
-        const haloOuter = eventRadius * (1 + 0.6 * ringGlow);
-        const center = proj(centerX, centerY, 0);
+        const haloOuter = eventRadius * (1.2 + 1.15 * ringGlow);
         const halo = ctx.createRadialGradient(
-            center.x, center.y, eventRadius * 0.7,
+            center.x, center.y, eventRadius * 0.78,
             center.x, center.y, haloOuter
         );
-        halo.addColorStop(0,    hexWithAlpha(color3, opacity * ringGlow * 0.55));
-        halo.addColorStop(0.45, hexWithAlpha(color3, opacity * ringGlow * 0.7));
-        halo.addColorStop(0.7,  hexWithAlpha(color2, opacity * ringGlow * 0.35));
-        halo.addColorStop(1,    hexWithAlpha(color2, 0));
+        halo.addColorStop(0,    hexWithAlpha('#ffffff', opacity * ringGlow * 0.75));
+        halo.addColorStop(0.28, hexWithAlpha(color3,    opacity * ringGlow * 0.72));
+        halo.addColorStop(0.62, hexWithAlpha(color2,    opacity * ringGlow * 0.42));
+        halo.addColorStop(1,    hexWithAlpha(color2,    0));
         ctx.fillStyle = halo;
-        traceDisc(haloOuter, 48);
+        traceDisc(haloOuter, 56);
         ctx.fill();
     }
 
     // --- 4. Accretion disk ---
-    // Bright annulus around the event horizon. Drawn as DISK_SEGS short
-    // arcs each with its own alpha — angular brightness peaks on the
-    // "approaching" side and rotates around the disk over time (Doppler).
     if (haloIntensity > 0.01 && accretionWidth > 0.01) {
-        const diskInner = eventRadius;
-        const diskOuter = eventRadius * (1 + accretionWidth);
+        const diskInner = eventRadius * 1.02;
+        const diskOuter = eventRadius * (1 + accretionWidth * 1.25);
         const diskMid = (diskInner + diskOuter) * 0.5;
         const diskThickness = diskOuter - diskInner;
         const diskRotation = t * Math.PI * 2 * accretionCycles;
         const DISK_SEGS = 64;
         for (let k = 0; k < DISK_SEGS; k++) {
             const a0 = (k / DISK_SEGS) * Math.PI * 2;
-            const a1 = ((k + 1) / DISK_SEGS) * Math.PI * 2;
+            const a1 = ((k + 1.15) / DISK_SEGS) * Math.PI * 2;
             const angMid = (a0 + a1) * 0.5;
             const dopper = Math.sin(angMid - diskRotation);
-            const bright = 0.25 + 0.75 * Math.max(0, dopper);
+            const bright = 0.30 + 0.70 * Math.max(0, dopper);
             const a = opacity * haloIntensity * bright;
-            const col = (dopper > 0) ? color3 : mixHexColors(color2, color3, 0.4);
-            ctx.strokeStyle = hexWithAlpha(col, a);
-            ctx.lineWidth = diskThickness;
-            ctx.lineCap = 'butt';
-            // Project a short polyline from a0 to a1 at the mid radius —
-            // when tilted, the projected segments follow the disk's
-            // elliptical shape (edge-on disk looks like a glowing line).
+            const col = (dopper > 0.45) ? mixHexColors(color3, '#ffffff', (dopper - 0.45) * 1.1) : (dopper > 0 ? color3 : mixHexColors(color2, color3, 0.38));
             const SUB = 4;
             ctx.beginPath();
             for (let s = 0; s <= SUB; s++) {
-                const a = a0 + (s / SUB) * (a1 - a0);
-                const p = proj(centerX + Math.cos(a) * diskMid,
-                               centerY + Math.sin(a) * diskMid, 0);
+                const ang = a0 + (s / SUB) * (a1 - a0);
+                const p = proj(centerX + Math.cos(ang) * diskMid,
+                               centerY + Math.sin(ang) * diskMid, 0);
                 if (s === 0) ctx.moveTo(p.x, p.y);
                 else ctx.lineTo(p.x, p.y);
             }
+            ctx.lineCap = 'round';
+            ctx.strokeStyle = hexWithAlpha(color2, a * 0.35);
+            ctx.lineWidth = diskThickness * 1.75;
+            ctx.stroke();
+            ctx.strokeStyle = hexWithAlpha(col, a);
+            ctx.lineWidth = diskThickness * 0.85;
             ctx.stroke();
         }
     }
 
-    // --- 5. Event horizon (solid dark disc) ---
-    // When tilted, the horizon foreshortens to an ellipse just like a
-    // real disc viewed off-axis. Drawn last so it occludes anything that
-    // would pass through the singularity from behind.
+    // --- 5. Event horizon (solid dark void core + incandescent inner rim) ---
     ctx.fillStyle = hexWithAlpha(color1, opacity);
-    traceDisc(eventRadius, 48);
+    traceDisc(eventRadius, 56);
     ctx.fill();
 
-    // Crisp rim on the event horizon edge — gives a hard silhouette.
     if (ringGlow > 0.01) {
-        ctx.strokeStyle = hexWithAlpha(color1, opacity);
-        ctx.lineWidth = Math.max(1, minDim * 0.003);
-        traceDisc(eventRadius + ctx.lineWidth * 0.5, 48);
+        ctx.strokeStyle = hexWithAlpha(mixHexColors(color3, '#ffffff', 0.45), opacity * ringGlow * 0.85);
+        ctx.lineWidth = Math.max(1.2, minDim * 0.008);
+        traceDisc(eventRadius * 1.03, 56);
         ctx.stroke();
     }
 }

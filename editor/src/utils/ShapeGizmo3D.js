@@ -30,7 +30,7 @@
         const rings = root.RRPoseRings3D.create(THREE, length * 0.8, 'shape-rings');
         const cubes = { root: new THREE.Group() };
         for (const axis of AXES) {
-            const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: COLOURS[axis], depthTest: false, transparent: true, opacity: 0.9 }));
+            const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: COLOURS[axis], depthTest: false, transparent: true, opacity: 0.9, fog: false }));
             mesh.renderOrder = 8;
             mesh.userData.axis = axis;
             cubes.root.add(mesh);

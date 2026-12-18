@@ -19,7 +19,7 @@ const DatabaseAnimationEditor = vm.runInNewContext(
 const plain = value => JSON.parse(JSON.stringify(value));
 
 function defaultTemplates() {
-    const at = uiSource.indexOf('getDefaultTemplates()');
+    const at = uiSource.indexOf('    getDefaultTemplates() {');
     const open = uiSource.indexOf('return {', at);
     let depth = 0;
     let quote = null;

@@ -4,17 +4,25 @@ Read [STATUS.md](STATUS.md) for open work. Earlier: [archive/handoff](archive/ha
 
 Changes belong in the editor changelog; behavior goes in the commit message and the guides. Size limits and the rollover are in [README.md](README.md#keeping-status-and-handoff-short); `docs-budget.test.cjs` enforces them.
 
-## Where things stand (2026-12-16)
+## Where things stand (2026-12-17)
 
-- **Development:** **0.99.8.5** open since 2026-12-13 ([0.99.8.4](https://github.com/Psychronic-Games/RPGReactor/releases/tag/v0.99.8.4) released 2026-12-14 UTC). Runtime **20261216.20**, synced on the desktop into all 21 bundled projects (2026-12-16); re-run `sync-runtime.cjs` on the MSI. Pull requests 123 to 125 are merged on GitHub and into local main. Local main is not pushed: the owner is testing the engine in real use and wants those issues fixed before the next version goes up (2026-12-16).
+- **Development:** **0.99.8.5** open since 2026-12-13 ([0.99.8.4](https://github.com/Psychronic-Games/RPGReactor/releases/tag/v0.99.8.4) released 2026-12-14 UTC). Runtime **20261217.3**, synced on the desktop into all 21 bundled projects (2026-12-17); re-run `sync-runtime.cjs` on the MSI. Pull requests 123 to 125 are merged on GitHub and into local main. Local main is not pushed: the owner is testing the engine in real use and wants those issues fixed before the next version goes up (2026-12-16).
 - **Steam:** the 0.99.8.4 build **passed** build review (owner, 2026-12-16). Left: the store page public as Coming Soon by 7 January; release Thursday 21 January 2027, 10:00 PT.
 - **CI:** green on main ([49190731404](https://github.com/Psychronic-Games/RPGReactor/actions/runs/49190731404), the 0.99.8.4 devlog commit). Since 2026-12-15 the audit step fails on every commit (a `semver` advisory) until local main's lock-file update (semver 7.8.6) is pushed.
 - **Windows machines:** the Iris Xe laptop (i5-1145G7), the Demo only; the MSI, RTX 3060 Laptop and Intel UHD (i5-10500H), all bundled projects.
-- **Live demo:** demo.rpgreactor.org, runtime 20261115.12; one kept test account, `E2EChat1`. Deploy: `deploy-vps.cjs`.
 - **Forge:** humans have the new head since 2026-11-29; Props **62**, clothing Preview 61. Next: [CHARACTER-ASSEMBLY.md](CHARACTER-ASSEMBLY.md) step 1.
 - **Pre-release audit:** commands, Database, battles, maps, saving, building and Forge tools done. Next: Online play (`docs/AUDIT-PLAN.md`).
 - **Faces:** the owner's separate session with another model; leave face code alone.
 - **Resume:** [OPEN-ITEMS.md](OPEN-ITEMS.md) E1 (the weak-hardware switches still on for every machine, unbenchmarked on the desktop), then the C list: thirteen groups of features seen only by tests or the hidden display, oldest from 2026-11-15.
+
+## 2026-12-17: live editor/game fixes — 2D lighting, 2D models, openings, warmup visibility, UI polish
+
+- **Fixed and verified live in NW.js (runtime 20261217.3, synced across 21 projects):**
+  - **2D darkness lighting (was B6) & placed 3D models on 2D maps (was B7):** `Spriteset_Map` (`runtime/reactor_sprites.js`) and `LightingManager` (`editor/src/LightingManager.js`) composite darkness and additive lights into a half-res `PIXI.RenderTexture` multiply lightmap plus scaled glow (verified on `MZ Map Set` Bar at ambient 0/0.25/1.0, with/without Hendrix); `ShaderWarmup.lastCallHidden` (`runtime/reactor_3d.js`) keeps 2D-placed 3D models dirty while uncompiled (`Props/Crystal Staff` verified live).
+  - **Custom openings (C13, D1) & `ShaderWarmup` visibility (was B9):** fixed `Openings.prepareViews` caching empty `#1a1a1a` views during warmup, `ShaderWarmup.hide` locking `lastHidden` without `Graphics`, urgent compile on opening shaders, and `MapEditor3D` warmup scheduling; `RRMapEdges.readSavedOpenings` now cleans up orphaned return ends on save; `ShaderWarmup._sceneSig` hashes hidden drawable children so returning changed meshes wait cleanly (`border-crossing-frame.test.cjs` todo removed).
+  - **Held-weapon poses without fingers (was D2), Classic battle warm-up (E4), & live Classic 3D Battle Room crash:** `aimArms` (`runtime/reactor_3d_motions.js`) now falls back to `plainHands` for `pistol`, `rifle`, `sword`, `bow`, `cast` and `tread` on finger-/toe-less skeletons; `ReactorFight.Stage.warmBattle()` (`runtime/reactor_fight_stage.js`) warms Classic battle party/troop skills two per frame on `Scene_Battle.start`/`update` (including 3D Battle Room projectile models); live NW.js play on `Demo` Troop 9 (`Psychronic Battle`) caught and fixed a frame-1 `TypeError` in `runtime/reactor_battle_events.js` (`P.updateRoomEvents` writing `record.object.visible` while an event's 3D GLB was still loading); also verified live `o1` Map 1↔2 crossing, Stargate Gun A/B wall portals + teleport, and Map 8 diagonal steps.
+  - **Database smokes (B4), Forge Export To Folder (D9) & live UI fixes:** added `WebDriverClient.switchToDatabaseWindow` for the 5 Database smoke scripts; fixed `.r3d-default-motions` checkbox (`14×14`) and Event Editor `.trigger-range-tiles` (`48×22`); added `Export To Folder…` to Character/Prop Sprite Sheet & Prop Picture exports; visually confirmed B3's standard-quality clothing fix on Casual & Detective in the Character Builder.
+- **Parked:** moved `demo.rpgreactor.org` from Steam launch to [OPEN-ITEMS.md](OPEN-ITEMS.md) F per owner's direction. Focused tests passing across all touched areas.
 
 ## 2026-12-16: real-use fixes, Icon Generator, crouching, voice changer and accents
 

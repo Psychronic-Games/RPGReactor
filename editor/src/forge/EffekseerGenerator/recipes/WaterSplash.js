@@ -52,10 +52,10 @@
                 // cool watery body: mottled noise + soft halo
                 L.glow({ tex: 7, color: col, size: 7, pulseTo: 9, duration: Math.round(D * 0.6), alpha: 175, fadeIn: 3, fadeOut: Math.round(D * 0.3) }),
                 L.glow({ tex: 0, color: col, size: 9.5, duration: Math.round(D * 0.55), alpha: 85, fadeOut: Math.round(D * 0.3) }),
-                // ground foam rings
-                L.act({ duration: D + 10, tiltX: -72 * D2R }, [
-                    L.shockRing({ tex: 2, color: foam, size: 15, from: 2, width: 0.13, duration: Math.round(D * 0.5), alpha: 210, billboard: 2 }),
-                    L.shockRing({ tex: 2, color: col, size: 19, from: 3, width: 0.2, start: 5, duration: Math.round(D * 0.6), alpha: 130, billboard: 2 }),
+                // ground foam rings — framed cleanly inside viewport with bright foaming edges
+                L.act({ duration: D + 10, tiltX: -68 * D2R }, [
+                    L.shockRing({ tex: 2, color: WHITE, size: 9.5, from: 1.5, width: 0.14, duration: Math.round(D * 0.55), alpha: 235, billboard: 2 }),
+                    L.shockRing({ tex: 2, color: col, size: 12.2, from: 2.2, width: 0.18, start: 5, duration: Math.round(D * 0.65), alpha: 185, billboard: 2 }),
                 ]),
                 L.motes({ tex: 4, color: foam, count: 16, size: 0.32, radius: 2.6, vy: 0.02, duration: D, cadence: 1.6 }),
             ];

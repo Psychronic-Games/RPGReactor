@@ -440,6 +440,14 @@ class EventManager {
         // Find's results name the old map's events: Find Next must not walk them on this one.
         this.currentSearchResults = [];
         this.currentSearchIndex = 0;
+        if (this._eventsListState) {
+            this._eventsListState.query = '';
+            this._eventsListState.folder = '';
+        }
+        const evSearch = typeof document !== 'undefined' && typeof document.querySelector === 'function'
+            ? document.querySelector('#events-list-toolbar .rr-ev-search')
+            : null;
+        if (evSearch) evSearch.value = '';
         if (this.selectionHighlight) this.selectionHighlight.visible = false;
         this.hideHoverHighlight();
 
@@ -963,6 +971,10 @@ class EventManager {
             { label: this._t('quickEvent.title'), enabled: !eventAtPos, submenu: this._buildQuickEventSubmenu(tileX, tileY) },
             { label: window.I18n ? window.I18n.tText('Save as Quick Event...') : 'Save as Quick Event...', action: () => this.saveEventAsQuickEvent(eventAtPos), enabled: !!eventAtPos && typeof window !== 'undefined' && !!window.RRCustomQuickEvents },
             { label: window.I18n ? window.I18n.tText('Set Folder...') : 'Set Folder...', action: () => this.promptEventFolder(eventAtPos), enabled: !!eventAtPos && typeof globalThis.RREditorFolders !== 'undefined' },
+            ...(eventAtPos && typeof window !== 'undefined' && window.RRCustomQuickEvents ? [{
+                label: window.I18n ? window.I18n.tText('Manage Quick Events...') : 'Manage Quick Events...',
+                action: () => window.RRCustomQuickEvents.showManagerDialog({ canPlace: false })
+            }] : []),
             { label: this._t('battleSetup.title'), action: () => window.RRBattleSetup?.open(this), enabled: typeof window !== 'undefined' && !!window.RRBattleSetup },
             { separator: true },
             { label: this._t('eventCtx.cutEvent'), shortcut: `${shortcutPrefix}+X`, action: () => this.cutEvent(eventAtPos), enabled: !!eventAtPos },
@@ -2529,6 +2541,15 @@ class EventManager {
             if (this.selectedEvent === event) {
                 this.selectedEvent = null;
             }
+            const mapKey = globalThis.RREditorFolders?.mapSectionKey(this.currentMap?.id);
+            if (mapKey && this.databaseManager?.getEntryFolder?.(mapKey, event.id)) {
+                this.databaseManager.setEntryFolder(mapKey, event.id, '');
+                const projectPath = this.projectController?.projectManager?.getCurrentProject?.()?.path || this.databaseManager.projectPath;
+                if (projectPath) {
+                    if (this.databaseManager.saveSectionFolders) this.databaseManager.saveSectionFolders(projectPath, mapKey);
+                    else if (this.databaseManager.saveEditorFolders) this.databaseManager.saveEditorFolders(projectPath);
+                }
+            }
 
             this.renderEvents();
             console.debug(`Event ${event.name} deleted`);
@@ -4003,26 +4024,43 @@ class EventManager {
         const mapKey = folders?.mapSectionKey(this.currentMap?.id);
         if (!event || !mapKey || !this.databaseManager?.setEntryFolder) return;
         const tt = text => (typeof window !== 'undefined' && window.I18n) ? window.I18n.tText(text) : text;
+        const validIds = Array.isArray(this.currentMap?.events) ? this.currentMap.events.filter(Boolean).map(e => e.id) : null;
         const current = this.databaseManager.getEntryFolder(mapKey, event.id);
-        const existing = this.databaseManager.getSectionFolders(mapKey);
+        const existing = this.databaseManager.getSectionFolders(mapKey, validIds);
         const hint = existing.length ? `\n\n${tt('Folder')}: ${existing.join(', ')}` : '';
         const next = await RRDialog.prompt(tt('Folder name (leave blank to remove):') + hint, {
             title: tt('Set Folder...'),
-            defaultValue: current
+            value: current
         });
         if (next === null) return;
         this.databaseManager.setEntryFolder(mapKey, event.id, next);
         const projectPath = this.projectController?.projectManager?.getCurrentProject?.()?.path || this.databaseManager.projectPath;
-        if (projectPath && this.databaseManager.saveEditorFolders) {
-            await this.databaseManager.saveEditorFolders(projectPath);
+        if (projectPath) {
+            const saved = this.databaseManager.saveSectionFolders
+                ? await this.databaseManager.saveSectionFolders(projectPath, mapKey)
+                : (this.databaseManager.saveEditorFolders ? await this.databaseManager.saveEditorFolders(projectPath) : true);
+            if (saved === false) {
+                this.databaseManager.setEntryFolder(mapKey, event.id, current);
+                if (typeof RRDialog !== 'undefined' && typeof RRDialog.alert === 'function') {
+                    RRDialog.alert(tt('Could not save folder changes.'), { title: tt('Set Folder...'), kind: 'warning' });
+                }
+                return;
+            }
         }
         this.updateEventsList();
     }
 
     /** Ensure the compact filter/folder/sort toolbar above #events-list exists and stays synced. */
-    ensureEventsToolbar(eventsSectionEl, eventsListEl, mapKey, tt) {
+    ensureEventsToolbar(eventsSectionEl, eventsListEl, mapKey, tt, validIds = null) {
         this._eventsListState ||= { query: '', folder: '', sort: 'id', collapsed: new Set() };
         const state = this._eventsListState;
+        if (!eventsSectionEl
+            || typeof eventsSectionEl.querySelector !== 'function'
+            || typeof eventsSectionEl.insertBefore !== 'function'
+            || typeof document === 'undefined'
+            || typeof document.createElement !== 'function') {
+            return state;
+        }
         let bar = eventsSectionEl.querySelector('#events-list-toolbar');
         if (!bar) {
             bar = document.createElement('div');
@@ -4037,12 +4075,12 @@ class EventManager {
             row.style.cssText = 'display:flex;gap:4px;';
             const folderSel = document.createElement('select');
             folderSel.className = 'rr-ev-folder-filter';
-            folderSel.setAttribute('aria-label', tt('Folder'));
+            if (typeof folderSel.setAttribute === 'function') folderSel.setAttribute('aria-label', tt('Folder'));
             folderSel.style.cssText = 'flex:1;min-width:0;padding:2px 4px;font-size:11px;background:var(--color-bg-panel);border:1px solid var(--color-border-input);border-radius:3px;color:var(--color-text);';
             const sortSel = document.createElement('select');
             sortSel.className = 'rr-ev-sort';
-            sortSel.setAttribute('aria-label', tt('Sort:'));
-            sortSel.style.cssText = 'width:84px;padding:2px 4px;font-size:11px;background:var(--color-bg-panel);border:1px solid var(--color-border-input);border-radius:3px;color:var(--color-text);';
+            if (typeof sortSel.setAttribute === 'function') sortSel.setAttribute('aria-label', tt('Sort:'));
+            sortSel.style.cssText = 'min-width:104px;flex:0 0 auto;padding:2px 4px;font-size:11px;background:var(--color-bg-panel);border:1px solid var(--color-border-input);border-radius:3px;color:var(--color-text);';
             for (const [val, label] of [['id', 'By ID'], ['name', 'By Name'], ['folder', 'By Folder']]) {
                 const opt = document.createElement('option');
                 opt.value = val;
@@ -4058,29 +4096,34 @@ class EventManager {
             bar.appendChild(row);
             eventsSectionEl.insertBefore(bar, eventsListEl);
         }
-        const folderSel = bar.querySelector('.rr-ev-folder-filter');
-        const sortSel = bar.querySelector('.rr-ev-sort');
+        const folderSel = typeof bar.querySelector === 'function' ? bar.querySelector('.rr-ev-folder-filter') : null;
+        const sortSel = typeof bar.querySelector === 'function' ? bar.querySelector('.rr-ev-sort') : null;
         if (sortSel) sortSel.value = state.sort;
         if (folderSel) {
-            const folders = mapKey && this.databaseManager?.getSectionFolders ? this.databaseManager.getSectionFolders(mapKey) : [];
+            const folders = mapKey && this.databaseManager?.getSectionFolders ? this.databaseManager.getSectionFolders(mapKey, validIds) : [];
             const unassigned = globalThis.RREditorFolders?.UNASSIGNED || '__none__';
             const prev = state.folder;
-            folderSel.innerHTML = '';
-            const allOpt = document.createElement('option');
-            allOpt.value = '';
-            allOpt.textContent = tt('All Folders');
-            folderSel.appendChild(allOpt);
-            for (const f of folders) {
-                const opt = document.createElement('option');
-                opt.value = f;
-                opt.textContent = f;
-                folderSel.appendChild(opt);
-            }
-            if (folders.length > 0) {
-                const noneOpt = document.createElement('option');
-                noneOpt.value = unassigned;
-                noneOpt.textContent = tt('Uncategorized');
-                folderSel.appendChild(noneOpt);
+            const signature = JSON.stringify([folders, tt('All Folders'), tt('Uncategorized')]);
+            if (folderSel._rrFolderSig !== signature) {
+                folderSel._rrFolderSig = signature;
+                folderSel.innerHTML = '';
+                const allOpt = document.createElement('option');
+                allOpt.value = '';
+                allOpt.textContent = tt('All Folders');
+                folderSel.appendChild(allOpt);
+                for (const f of folders) {
+                    const opt = document.createElement('option');
+                    opt.value = f;
+                    opt.textContent = f;
+                    if (typeof opt.setAttribute === 'function') opt.setAttribute('data-rr-i18n-skip', '');
+                    folderSel.appendChild(opt);
+                }
+                if (folders.length > 0) {
+                    const noneOpt = document.createElement('option');
+                    noneOpt.value = unassigned;
+                    noneOpt.textContent = tt('Uncategorized');
+                    folderSel.appendChild(noneOpt);
+                }
             }
             const valid = new Set(['', ...folders, ...(folders.length > 0 ? [unassigned] : [])]);
             state.folder = valid.has(prev) ? prev : '';
@@ -4122,17 +4165,17 @@ class EventManager {
         const sidebar = document.getElementById('sidebar');
         if (sidebar) sidebar.scrollTop = 0;
 
+        const events = Array.isArray(this.currentMap?.events)
+            ? this.currentMap.events.filter(Boolean)
+            : [];
         const mapKey = globalThis.RREditorFolders?.mapSectionKey(this.currentMap?.id) || null;
-        const state = this.ensureEventsToolbar(eventsSectionEl, eventsListEl, mapKey, tt);
+        const state = this.ensureEventsToolbar(eventsSectionEl, eventsListEl, mapKey, tt, events.map(e => e.id));
 
         // Clear existing list, keeping the list's own scroll position so a
         // re-render doesn't jump back to the top of a long event list.
         const prevListScroll = eventsListEl.scrollTop;
         eventsListEl.innerHTML = '';
 
-        const events = Array.isArray(this.currentMap?.events)
-            ? this.currentMap.events.filter(Boolean)
-            : [];
         const vehicles = EventManager.startingVehicles(this.currentMap);
         if (events.length === 0 && vehicles.length === 0) {
             eventsListEl.innerHTML = `<div class="tree-item" style="color: var(--color-text-muted); padding: 6px 8px;">${tt('No events on this map')}</div>`;
@@ -4201,13 +4244,20 @@ class EventManager {
             eventsListEl.appendChild(item);
         };
 
-        if (organized.groups && !state.folder) {
+        if (organized.items.length === 0 && events.length > 0) {
+            const empty = document.createElement('div');
+            empty.className = 'tree-item';
+            empty.style.cssText = 'color: var(--color-text-muted); padding: 6px 8px;';
+            empty.textContent = tt('No matches');
+            eventsListEl.appendChild(empty);
+        } else if (organized.groups && !state.folder) {
             for (const group of organized.groups) {
                 const gKey = `${mapKey || 'map'}:${group.folder || '__none__'}`;
                 const collapsed = state.collapsed.has(gKey);
                 const header = document.createElement('div');
                 header.className = 'event-folder-header';
                 header.dataset.folder = group.folder || '__none__';
+                if (typeof header.setAttribute === 'function') header.setAttribute('data-rr-i18n-skip', '');
                 header.style.cssText = 'padding:4px 8px;font-size:11px;font-weight:600;color:var(--color-text-muted);background:var(--color-bg-menubar);border-radius:3px;margin:4px 0 2px;cursor:pointer;user-select:none;';
                 header.textContent = `${collapsed ? '▸' : '▾'} ${group.folder || tt('Uncategorized')} (${group.items.length})`;
                 header.addEventListener('click', () => {

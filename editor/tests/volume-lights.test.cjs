@@ -255,7 +255,7 @@ test('a beam is a constant-width cylinder of light: read, packed, shaded and bod
     assert.match(three, /this\.lightIsAimed\(light\) && light\.followFacing && carrier\.direction/, 'a carried beam turns with its carrier');
     const sprites = read('runtime/reactor_sprites.js');
     assert.match(sprites, /reactorFlatLightTexture\(beam \? "beam" : spot \? "cone" : "round"\)/);
-    assert.match(sprites, /beam \? width \* tw : 2 \* Math\.tan\(spread\) \* reach/, 'the 2D bar is the full width');
+    assert.match(sprites, /beam \? beamWidth \* tw : 2 \* Math\.tan\(spread\) \* reach/, 'the 2D bar is the full width');
     assert.match(three, /beamBody\.scale\.set\(light\.width \* 0\.5, light\.radius, light\.width \* 0\.5\)/, 'the body is the full width across');
     assert.match(three, /width: number\(entry\.width, this\.DEFAULT_BEAM_WIDTH, 0\.005, 5\)/, 'a laser can be a hair');
 });

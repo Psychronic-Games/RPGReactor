@@ -257,3 +257,41 @@ test('the same recipe builds the same prop; Randomize keeps the form and stays w
         check(r, p.id + ' random ' + s);
     }
 });
+
+test('treasure chest has a genuinely hollow domed velvet lid underside and chests/crates export Lid bones and Open/Close animations', async () => {
+    const THREE = require('./helpers/three.cjs');
+    for (const lidStyle of ['domed', 'flat']) {
+        const closed = Model.build({ ...C.fromPreset('treasure-chest'), lid: lidStyle, open: false }, {}, { textureSize: 128 });
+        const lidPart = closed.parts.find(p => p.name === 'Chest lid');
+        assert.ok(lidPart, lidStyle + ' has Chest lid part');
+        assert.deepEqual(closed.bones.map(b => b.name), ['Prop', 'Lid'], lidStyle + ' has Lid bone');
+        const sc = Model.sidecar(closed);
+        assert.ok(sc.pivots && sc.pivots['Chest lid'] && sc.pivots['Chest lid trim'], lidStyle + ' has lid pivots');
+        assert.deepEqual(sc.animations.map(a => a.name), ['Open', 'Close'], lidStyle + ' has Open/Close animations');
+        // Upward ray through the center of the lid rim must pass straight through the open bottom into the concave interior (no flat bottom slab at y = Hb).
+        const Hb = closed.recipe.width * 0.44;
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.BufferAttribute(lidPart.positions, 3));
+        g.setIndex(new THREE.BufferAttribute(lidPart.index, 1));
+        const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.FrontSide }));
+        mesh.updateMatrixWorld(true);
+        const hits = new THREE.Raycaster(new THREE.Vector3(0, Hb - 0.05, 0), new THREE.Vector3(0, 1, 0)).intersectObject(mesh);
+        assert.ok(hits.length >= 1, lidStyle + ' inner ceiling is visible looking up into lid');
+        const minHitY = Math.min(...hits.map(h => h.point.y));
+        assert.ok(minHitY > Hb + 0.04, `${lidStyle} lid interior is genuinely recessed above rim (${minHitY.toFixed(3)} > ${(Hb + 0.04).toFixed(3)})`);
+        if (lidStyle === 'domed') {
+            // Domed ceiling rises higher at the center than near the front/rear edge.
+            const edgeHits = new THREE.Raycaster(new THREE.Vector3(0, Hb - 0.05, closed.recipe.width * 0.22), new THREE.Vector3(0, 1, 0)).intersectObject(mesh);
+            assert.ok(edgeHits.length >= 1 && minHitY > edgeHits[0].point.y + 0.04, 'domed lid underside is genuinely curved');
+        }
+        g.dispose(); mesh.material.dispose();
+        const bytes = await Model.toGlb(closed, 'chest-' + lidStyle, encode), { json } = Optimizer.parseGlb(bytes);
+        assert.ok(json.nodes.some(n => n.name === 'Lid'), lidStyle + ' GLB carries Lid bone');
+    }
+    for (const id of ['supply-crate', 'ammo-box']) {
+        const b = Model.build(C.fromPreset(id), {}, { textureSize: 128 }), sc = Model.sidecar(b);
+        assert.deepEqual(b.bones.map(x => x.name), ['Prop', 'Lid'], id + ' has Lid bone');
+        assert.ok(sc.pivots && sc.pivots['Crate lid'], id + ' has Crate lid pivot');
+        assert.deepEqual(sc.animations.map(a => a.name), ['Open', 'Close'], id + ' has Open/Close animations');
+    }
+});

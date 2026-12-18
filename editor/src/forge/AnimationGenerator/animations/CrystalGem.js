@@ -71,14 +71,16 @@
 
         faces.sort((a, b) => a.z - b.z);
 
-        // 1. GLOW (screen-space diffuse, no projection)
-        ctx.save();
-        ctx.filter = 'blur(' + (gemRadius * 0.35).toFixed(1) + 'px)';
+        // 1. GLOW (radial gradient — no GPU blur pass stall)
+        const glowR = gemRadius * 1.55;
+        const gg = ctx.createRadialGradient(cx, cy, gemRadius * 0.2, cx, cy, glowR);
+        gg.addColorStop(0,   hexWithAlpha(primaryColor, 0.42));
+        gg.addColorStop(0.6, hexWithAlpha(primaryColor, 0.16));
+        gg.addColorStop(1,   hexWithAlpha(primaryColor, 0));
+        ctx.fillStyle = gg;
         ctx.beginPath();
-        ctx.arc(cx, cy, gemRadius * 1.1, 0, Math.PI * 2);
-        ctx.fillStyle = hexWithAlpha(primaryColor, 0.4);
+        ctx.arc(cx, cy, glowR, 0, Math.PI * 2);
         ctx.fill();
-        ctx.restore();
 
         // 2. FACES (depth sorted)
         for (const face of faces) {

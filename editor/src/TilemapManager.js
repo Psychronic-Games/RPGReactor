@@ -4236,6 +4236,8 @@ class TilemapManager {
             return false;
         }
         try {
+            const edges = typeof RRMapEdges !== 'undefined' ? RRMapEdges : null;
+            const previousOpenings = edges && edges.readSavedOpenings ? edges.readSavedOpenings(this.fs, filePath) : [];
             const saved = elevation.save(this.fs, this.path, this.projectPath, this.currentMap, {
                 writeFileAtomicSync: this._writeFileAtomic
                     ? (fs, filePath, data, encoding) =>
@@ -4243,11 +4245,10 @@ class TilemapManager {
                     : null
             });
             // A neighboring map with no way back gets one: a border crossed one way is crossed back the other.
-            const edges = typeof RRMapEdges !== 'undefined' ? RRMapEdges : null;
             if (saved && edges && edges.linkBack) {
                 edges.linkBack(this.fs, this.path, this.projectPath, this.currentMap, this._writeFileAtomic
                     ? (filePath, text) => this._writeFileAtomic(this.fs, filePath, text, 'utf8')
-                    : null);
+                    : null, previousOpenings);
             }
             return saved;
         } catch (error) {

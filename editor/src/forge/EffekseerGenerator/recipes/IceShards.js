@@ -71,15 +71,22 @@ RR_EFK_RECIPE_REGISTRY.push({
                     pts = pts.slice().reverse();
                     n = [-n[0], -n[1], -n[2]];
                 }
+                // Bake crisp faceted directional crystal shading into vertex colors so each tumbling
+                // crystal sparkles with bright icy highlights and deep sapphire facets.
+                const ndl = Math.max(0, n[0] * 0.45 + n[1] * 0.72 + n[2] * 0.53);
+                const spec = Math.pow(ndl, 6);
+                const rC = Math.min(255, Math.round(115 + 140 * ndl + 95 * spec));
+                const gC = Math.min(255, Math.round(165 + 90 * ndl + 65 * spec));
+                const bC = Math.min(255, Math.round(215 + 40 * ndl + 30 * spec));
                 const base = vertices.length;
-                pts.forEach((q) => vertices.push({ p: q, n, uv: [0.5, 0.5] }));
+                pts.forEach((q) => vertices.push({ p: q, n, uv: [0.5, 0.5], c: [rC, gC, bC, 255] }));
                 for (let i = 2; i < pts.length; i++) faces.push([base, base + i - 1, base + i]);
             }
             return { vertices, faces, scale: 1 };
         };
         return [
-            { path: 'Model/rr_ice_shard_a1.efkmodel', mesh: mkShard(1) },
-            { path: 'Model/rr_ice_shard_b1.efkmodel', mesh: mkShard(2) },
+            { path: 'Model/rr_ice_shard_a2.efkmodel', mesh: mkShard(1) },
+            { path: 'Model/rr_ice_shard_b2.efkmodel', mesh: mkShard(2) },
         ];
     },
 
@@ -110,18 +117,18 @@ RR_EFK_RECIPE_REGISTRY.push({
                 translation: {
                     type: 1,
                     refEqP: rf(-1), refEqV: rf(-1), refEqA: rf(-1),
-                    location: rv3(v3(-0.3, -0.2, -0.3), v3(0.3, 0.3, 0.3)),
-                    velocity: rv3(v3(-0.09, -0.015, -0.09), v3(0.09, 0.1, 0.09)),
-                    acceleration: rv3(v3(0, -0.0028, 0)),
+                    location: rv3(v3(-0.65, -0.35, -0.65), v3(0.65, 0.55, 0.65)),
+                    velocity: rv3(v3(-0.15, -0.01, -0.15), v3(0.15, 0.16, 0.15)),
+                    acceleration: rv3(v3(0, -0.0032, 0)),
                 },
                 rotation: {
                     type: 1,
                     refEqP: rf(-1), refEqV: rf(-1), refEqA: rf(-1),
                     rotation: rv3(v3(-3.1, -3.1, -3.1), v3(3.1, 3.1, 3.1)),
-                    velocity: rv3(v3(-0.1, -0.1, -0.1), v3(0.1, 0.1, 0.1)),
+                    velocity: rv3(v3(-0.14, -0.14, -0.14), v3(0.14, 0.14, 0.14)),
                     acceleration: rv3(0),
                 },
-                scaling: { type: 3, position: rf(0.9, 1.7), velocity: rf(-0.004), acceleration: rf(0) },
+                scaling: { type: 3, position: rf(0.85, 1.55), velocity: rf(-0.004), acceleration: rf(0) },
                 rendererCommon: {
                     colorTextureIndex: -1,
                     alphaBlend: 1,

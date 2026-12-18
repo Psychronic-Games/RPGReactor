@@ -481,6 +481,7 @@ Game_BattlerBase.prototype.die = function() {
     if (typeof ReactorCommonEventHooks !== "undefined") {
         ReactorCommonEventHooks.run("preDeath", { battler: this });
     }
+    if (this._hp > 0) return;
     this.clearStates();
     this.clearBuffs();
     ReactorEvents.emit("battlerDied", { battler: this });
@@ -837,7 +838,11 @@ Game_BattlerBase.prototype.recoverAll = function() {
     for (const def of Game_BattlerBase.customPools()) {
         if (this.hasPool(def.id)) {
             if (!this._rrPools) this._rrPools = {};
-            this._rrPools[def.id] = this.poolStartValue(def);
+            if (!def.keepAfterBattle || this._rrPools[def.id] === undefined) {
+                this._rrPools[def.id] = this.poolStartValue(def);
+            } else if (def.start === "full") {
+                this._rrPools[def.id] = this.poolMax(def.id);
+            }
         }
     }
 };
@@ -935,6 +940,7 @@ Game_BattlerBase.prototype.restriction = function() {
 Game_BattlerBase.prototype.addNewState = function(stateId) {
     if (stateId === this.deathStateId()) {
         this.die();
+        if (this._hp > 0) return;
     }
     const restricted = this.isRestricted();
     this._states.push(stateId);
@@ -1047,13 +1053,23 @@ Game_BattlerBase.prototype.poolMax = function(id) {
     }
     if (spec && spec.kind === "param") {
         const paramId = Math.max(0, Math.min(7, Math.floor(Number(spec.paramId) || 0)));
-        const rate = Math.max(0, Number(spec.rate) || 100);
+        const rateNum = Number(spec.rate);
+        const rate = Math.max(0, Number.isFinite(rateNum) && spec.rate !== "" && spec.rate !== null && spec.rate !== undefined ? rateNum : 100);
         return Math.max(0, Math.floor(this.param(paramId) * rate / 100));
     }
     if (spec && spec.kind === "formula" && typeof spec.expr === "string" && spec.expr.trim()) {
         try {
+            const expr = spec.expr.trim();
+            const cache = Game_BattlerBase._rrPoolFormulaCache || (Game_BattlerBase._rrPoolFormulaCache = new Map());
+            let fn = cache.get(expr);
+            if (fn === undefined) {
+                if (cache.size >= 64) cache.clear();
+                try { fn = new Function("a", "v", "return (" + expr + ");"); } catch (_) { fn = null; }
+                cache.set(expr, fn);
+            }
+            if (!fn) return 0;
             const v = typeof $gameVariables !== "undefined" && $gameVariables ? $gameVariables._data : [];
-            const val = new Function("a", "v", "return (" + spec.expr + ");")(this, v);
+            const val = fn(this, v);
             return Number.isFinite(Number(val)) ? Math.max(0, Math.floor(Number(val))) : 0;
         } catch (e) {
             return 0;
@@ -4827,10 +4843,13 @@ Game_Troop.prototype.initialize = function() {
 };
 
 Game_Troop.prototype.isEventRunning = function() {
-    return this._interpreter.isRunning();
+    return this._interpreter.isRunning() || (typeof ReactorCommonEventHooks !== "undefined" && ReactorCommonEventHooks.hasPending(true));
 };
 
 Game_Troop.prototype.updateInterpreter = function() {
+    if (typeof ReactorCommonEventHooks !== "undefined" && ReactorCommonEventHooks.updatePending(true)) {
+        return;
+    }
     this._interpreter.update();
 };
 
@@ -4844,6 +4863,9 @@ Game_Troop.prototype.members = function() {
 
 Game_Troop.prototype.clear = function() {
     this._interpreter.clear();
+    if (typeof ReactorCommonEventHooks !== "undefined" && ReactorCommonEventHooks.clearPending) {
+        ReactorCommonEventHooks.clearPending(true);
+    }
     this._troopId = 0;
     this._eventFlags = {};
     this._enemies = [];

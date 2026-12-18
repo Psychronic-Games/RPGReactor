@@ -58,24 +58,49 @@ function frameBytes(frame) {
 }
 
 function writeFrame(view, buf, o, frame) {
-    const i32 = (v) => { view.setInt32(o, v, true); o += 4; };
-    const f32 = (v) => { view.setFloat32(o, v, true); o += 4; };
-    i32(frame.vertices.length);
-    for (const v of frame.vertices) {
-        const n = v.n || [0, 1, 0];
-        const bin = v.bin || [n[1], n[2], n[0]];
-        const tan = v.tan || [n[2], n[0], n[1]];
-        f32(v.p[0]); f32(v.p[1]); f32(v.p[2]);
-        f32(n[0]); f32(n[1]); f32(n[2]);
-        f32(bin[0]); f32(bin[1]); f32(bin[2]);
-        f32(tan[0]); f32(tan[1]); f32(tan[2]);
-        f32(v.uv ? v.uv[0] : 0); f32(v.uv ? v.uv[1] : 0);
-        const c = v.c || [255, 255, 255, 255];   // optional per-vertex tint
-        buf[o] = c[0]; buf[o + 1] = c[1]; buf[o + 2] = c[2]; buf[o + 3] = c[3];
-        o += 4;
+    const verts = frame.vertices;
+    const vLen = verts.length;
+    view.setInt32(o, vLen, true); o += 4;
+    for (let i = 0; i < vLen; i++) {
+        const v = verts[i];
+        const p = v.p;
+        const n = v.n;
+        const nx = n ? n[0] : 0, ny = n ? n[1] : 1, nz = n ? n[2] : 0;
+        const bin = v.bin;
+        const tan = v.tan;
+        view.setFloat32(o,      p[0], true);
+        view.setFloat32(o + 4,  p[1], true);
+        view.setFloat32(o + 8,  p[2], true);
+        view.setFloat32(o + 12, nx, true);
+        view.setFloat32(o + 16, ny, true);
+        view.setFloat32(o + 20, nz, true);
+        view.setFloat32(o + 24, bin ? bin[0] : ny, true);
+        view.setFloat32(o + 28, bin ? bin[1] : nz, true);
+        view.setFloat32(o + 32, bin ? bin[2] : nx, true);
+        view.setFloat32(o + 36, tan ? tan[0] : nz, true);
+        view.setFloat32(o + 40, tan ? tan[1] : nx, true);
+        view.setFloat32(o + 44, tan ? tan[2] : ny, true);
+        const uv = v.uv;
+        view.setFloat32(o + 48, uv ? uv[0] : 0, true);
+        view.setFloat32(o + 52, uv ? uv[1] : 0, true);
+        const c = v.c;
+        if (c) {
+            buf[o + 56] = c[0]; buf[o + 57] = c[1]; buf[o + 58] = c[2]; buf[o + 59] = c[3];
+        } else {
+            buf[o + 56] = 255; buf[o + 57] = 255; buf[o + 58] = 255; buf[o + 59] = 255;
+        }
+        o += 60;
     }
-    i32(frame.faces.length);
-    for (const f of frame.faces) { i32(f[0]); i32(f[1]); i32(f[2]); }
+    const faces = frame.faces;
+    const fLen = faces.length;
+    view.setInt32(o, fLen, true); o += 4;
+    for (let i = 0; i < fLen; i++) {
+        const f = faces[i];
+        view.setInt32(o,     f[0], true);
+        view.setInt32(o + 4, f[1], true);
+        view.setInt32(o + 8, f[2], true);
+        o += 12;
+    }
     return o;
 }
 
@@ -165,26 +190,59 @@ const PHI = (1 + Math.sqrt(5)) / 2;
 // Each edge becomes 2 crossed quads (X cross-section). UV.v runs 0→1
 // along the edge so streak/scroll textures flow along struts.
 
+const UV00 = [0, 0], UV10 = [1, 0], UV11 = [1, 1], UV01 = [0, 1];
+
 function strutFrame(pts, edges, thickness) {
-    const vertices = [];
-    const faces = [];
-    for (const [ai, bi] of edges) {
-        const a = pts[ai], b = pts[bi];
-        const d = norm(sub(b, a));
-        const ref = Math.abs(d[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
-        const u = norm(cross(d, ref));
-        const w = norm(cross(d, u));
-        for (const axis of [u, w]) {
-            const off = mul(axis, thickness);
-            const base = vertices.length;
-            vertices.push(
-                { p: sub(a, off), n: axis, uv: [0, 0] },
-                { p: add(a, off), n: axis, uv: [1, 0] },
-                { p: add(b, off), n: axis, uv: [1, 1] },
-                { p: sub(b, off), n: axis, uv: [0, 1] },
-            );
-            faces.push([base, base + 1, base + 2], [base, base + 2, base + 3]);
+    const eLen = edges.length;
+    const vertices = new Array(eLen * 8);
+    const faces = new Array(eLen * 4);
+    let vi = 0, fi = 0;
+    for (let e = 0; e < eLen; e++) {
+        const edge = edges[e];
+        const a = pts[edge[0]], b = pts[edge[1]];
+        const ax = a[0], ay = a[1], az = a[2];
+        const bx = b[0], by = b[1], bz = b[2];
+        let dx = bx - ax, dy = by - ay, dz = bz - az;
+        const dl = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
+        dx /= dl; dy /= dl; dz /= dl;
+
+        // u = norm(d x ref) where ref = (|dy| < 0.9 ? [0,1,0] : [1,0,0])
+        let ux, uy, uz;
+        if (Math.abs(dy) < 0.9) {
+            ux = -dz; uy = 0; uz = dx;
+        } else {
+            ux = 0; uy = dz; uz = -dy;
         }
+        const ul = Math.sqrt(ux * ux + uy * uy + uz * uz) || 1;
+        ux /= ul; uy /= ul; uz /= ul;
+
+        // w = norm(d x u)
+        let wx = dy * uz - dz * uy;
+        let wy = dz * ux - dx * uz;
+        let wz = dx * uy - dy * ux;
+        const wl = Math.sqrt(wx * wx + wy * wy + wz * wz) || 1;
+        wx /= wl; wy /= wl; wz /= wl;
+
+        const uAxis = [ux, uy, uz];
+        const wAxis = [wx, wy, wz];
+        const oux = ux * thickness, ouy = uy * thickness, ouz = uz * thickness;
+        const owx = wx * thickness, owy = wy * thickness, owz = wz * thickness;
+
+        let base = vi;
+        vertices[vi++] = { p: [ax - oux, ay - ouy, az - ouz], n: uAxis, uv: UV00 };
+        vertices[vi++] = { p: [ax + oux, ay + ouy, az + ouz], n: uAxis, uv: UV10 };
+        vertices[vi++] = { p: [bx + oux, by + ouy, bz + ouz], n: uAxis, uv: UV11 };
+        vertices[vi++] = { p: [bx - oux, by - ouy, bz - ouz], n: uAxis, uv: UV01 };
+        faces[fi++] = [base, base + 1, base + 2];
+        faces[fi++] = [base, base + 2, base + 3];
+
+        base = vi;
+        vertices[vi++] = { p: [ax - owx, ay - owy, az - owz], n: wAxis, uv: UV00 };
+        vertices[vi++] = { p: [ax + owx, ay + owy, az + owz], n: wAxis, uv: UV10 };
+        vertices[vi++] = { p: [bx + owx, by + owy, bz + owz], n: wAxis, uv: UV11 };
+        vertices[vi++] = { p: [bx - owx, by - owy, bz - owz], n: wAxis, uv: UV01 };
+        faces[fi++] = [base, base + 1, base + 2];
+        faces[fi++] = [base, base + 2, base + 3];
     }
     return { vertices, faces };
 }
@@ -893,56 +951,74 @@ const SHAPE_DEFS = {
  *   seamlessly because rotation is a whole number of turns).
  * @returns {{ mesh: object /* writeEfkmodel input *\/, spawnVertices: number[][] }}
  */
+const GEO_LRU = new Map();
+const GEO_LRU_LIMIT = 32;
+
 function buildGeometry(shape, opts = {}) {
     const def = SHAPE_DEFS[shape];
     if (!def) throw new Error(`efk_model: unknown shape "${shape}"`);
     const thickness = opts.thickness ?? 0.05;
+    const style = opts.style || 'wire';
+    const framesOpt = opts.frames ?? 96;
+    const morphOpt = opts.morphTurns ?? 1;
+    const cacheKey = `${shape}|${style}|${thickness}|${def.kind === '4d' ? `${framesOpt}|${morphOpt}|${opts.shells ?? ''}|${opts.lat ?? ''}|${opts.lon ?? ''}` : `${opts.seed ?? ''}|${opts.facets ?? ''}`}`;
+    if (GEO_LRU.has(cacheKey)) {
+        const hit = GEO_LRU.get(cacheKey);
+        GEO_LRU.delete(cacheKey);
+        GEO_LRU.set(cacheKey, hit);
+        return hit;
+    }
 
+    let result;
     if (def.kind === '4d') {
         const { verts, edges, facePolys, projDist, scale } = POLYTOPES_4D[shape](opts);
-        const frames = [];
-        const F = Math.max(2, opts.frames ?? 96);
-        const turns = Math.max(1, Math.round(opts.morphTurns ?? 1));
-        const solid = opts.style === 'solid' && facePolys;
+        const F = Math.max(2, framesOpt);
+        const frames = new Array(F);
+        const turns = Math.max(1, Math.round(morphOpt));
+        const solid = style === 'solid' && facePolys;
+        const vLen = verts.length;
+        const projected = new Array(vLen);
         for (let f = 0; f < F; f++) {
             const t = (f / F) * Math.PI * 2 * turns;
-            const projected = verts.map(v => mul(project4(rotate4(v, t, t * 0.5), projDist), scale));
-            // Solid: real textured faces every morph frame — the texture
-            // folds through itself with the 4D rotation instead of
-            // smearing along edge struts like a glow accent.
-            frames.push(solid ? solidPolytopeFrame(projected, facePolys, true) : strutFrame(projected, edges, thickness));
+            const c1 = Math.cos(t), s1 = Math.sin(t);
+            const c2 = Math.cos(t * 0.5), s2 = Math.sin(t * 0.5);
+            for (let i = 0; i < vLen; i++) {
+                const v = verts[i];
+                const x1 = v[0] * c1 - v[3] * s1;
+                const w1 = v[0] * s1 + v[3] * c1;
+                const y1 = v[1] * c2 - v[2] * s2;
+                const z1 = v[1] * s2 + v[2] * c2;
+                const ws = (projDist / (projDist - w1)) * scale;
+                projected[i] = [x1 * ws, y1 * ws, z1 * ws];
+            }
+            frames[f] = solid ? solidPolytopeFrame(projected, facePolys, true) : strutFrame(projected, edges, thickness);
         }
-        // Sparks spawn on the frame-0 corners; they ride the container spin,
-        // and the 4D morph keeps them near the structure.
         const spawnVertices = verts.map(v => mul(project4(rotate4(v, 0, 0), projDist), scale));
-        return { mesh: { frames, scale: 1 }, spawnVertices };
-    }
-
-    if (def.kind === '3d') {
+        result = { mesh: { frames, scale: 1 }, spawnVertices };
+    } else if (def.kind === '3d') {
         const { verts, edges, facePolys } = POLYTOPES_3D[shape]();
-        const frame = (opts.style === 'solid' && facePolys)
+        const frame = (style === 'solid' && facePolys)
             ? solidPolytopeFrame(verts, facePolys, true)
             : strutFrame(verts, edges, thickness);
-        return { mesh: { ...frame, scale: 1 }, spawnVertices: verts };
-    }
-
-    if (def.kind === 'surface') {
+        result = { mesh: { ...frame, scale: 1 }, spawnVertices: verts };
+    } else if (def.kind === 'surface') {
         const surf = SURFACES[shape];
-        const built = (opts.style === 'solid') ? surfaceSolid(surf) : surfaceWire(surf, thickness);
-        return { mesh: { ...built.frame, scale: 1 }, spawnVertices: built.spawnPts };
-    }
-
-    if (def.kind === 'object') {
+        const built = (style === 'solid') ? surfaceSolid(surf) : surfaceWire(surf, thickness);
+        result = { mesh: { ...built.frame, scale: 1 }, spawnVertices: built.spawnPts };
+    } else if (def.kind === 'object') {
         const obj = OBJECTS[shape](opts);
-        const frame = (opts.style === 'solid')
+        const frame = (style === 'solid')
             ? solidPolytopeFrame(obj.verts, obj.facePolys)
             : strutFrame(obj.verts, obj.edges, thickness);
-        return { mesh: { ...frame, scale: 1 }, spawnVertices: obj.verts };
+        result = { mesh: { ...frame, scale: 1 }, spawnVertices: obj.verts };
+    } else {
+        const { verts, edges } = helixGeometry();
+        result = { mesh: { ...strutFrame(verts, edges, thickness), scale: 1 }, spawnVertices: verts };
     }
 
-    // curve
-    const { verts, edges } = helixGeometry();
-    return { mesh: { ...strutFrame(verts, edges, thickness), scale: 1 }, spawnVertices: verts };
+    GEO_LRU.set(cacheKey, result);
+    if (GEO_LRU.size > GEO_LRU_LIMIT) GEO_LRU.delete(GEO_LRU.keys().next().value);
+    return result;
 }
 
 /** Spawn-only companion model: shape corners as vertices (never rendered). */

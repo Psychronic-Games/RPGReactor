@@ -1082,10 +1082,10 @@
             }
         }
         const quick = !!cache.quickOutfit;
-        modeledParts.push(...shoeParts, ...(quick ? [] : garmentFasteners(entries,built)), ...(quick ? [] : trimBands(entries,built)), ...(Details&&!cache.thumb&&!quick?Details.build(pack,built,entries):[])); textures.push(...shoeTextures);
-        if (Fit && Fit.clearParts && !cache.thumb && built.parts?.[0]?.index && modeledParts.length) {
-            Fit.clearParts(modeledParts, built.parts[0], O.triangleNormals);
+        if (Fit && Fit.clearParts && !cache.thumb && built.parts?.[0]?.index && shoeParts.length) {
+            Fit.clearParts(shoeParts, built.parts[0], O.triangleNormals);
         }
+        modeledParts.push(...shoeParts, ...(quick ? [] : garmentFasteners(entries,built)), ...(quick ? [] : trimBands(entries,built)), ...(Details&&!cache.thumb&&!quick?Details.build(pack,built,entries):[])); textures.push(...shoeTextures);
         if(Details && !quick)textures.push(...Details.armorFinish(modeledParts,built),...Details.leatherFinish(modeledParts,built),...(Details.pictures?Details.pictures(modeledParts):[]));
         // Worn garments' frayed hems, sewn patches and tape (RRCharacterWear), on their laid cloth.
         if (entries.length && WearMod() && !quick) { const worn = WearMod().build(pack, built, entries, { repairsOff: item => detailsOf(item).repairs === false, garmentOf: id => BY_ID.get(id) }); modeledParts.push(...worn.parts); textures.push(...worn.textures); }

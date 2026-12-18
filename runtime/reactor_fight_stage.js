@@ -1603,6 +1603,20 @@
         }
     };
 
+    /**
+     * Classic battle start (E4): queue the party's and troop's skills so their
+     * action sequences, animations, pictures and projectile models load ahead
+     * across the first frames before the first turn plays.
+     */
+    Stage.warmBattle = function() {
+        const members = [];
+        if (typeof $gameParty !== "undefined" && $gameParty && $gameParty.battleMembers) members.push(...$gameParty.battleMembers());
+        if (typeof $gameTroop !== "undefined" && $gameTroop && $gameTroop.members) members.push(...$gameTroop.members());
+        if (!members.length) return;
+        if (!Stage._warm || !Stage._warm.length) { Stage._warm = []; Stage._queued.clear(); }
+        for (const battler of members) if (battler) Stage.queueSkills(battler, null);
+    };
+
     Stage.warmSome = function(count) {
         const B = data(), P = root.ReactorBattlePresentation;
         while (count-- > 0 && Stage._warm.length) {
@@ -1627,7 +1641,7 @@
                 for (const step of sequence ? sequence.steps : []) {
                     if ((step.type === "animation" || step.type === "projectile") && step.animationId > 0) ids.add(step.animationId);
                     if ((step.type === "picture" || step.iconSource === "picture") && step.name && typeof ImageManager !== "undefined") ImageManager.loadPicture(step.name);
-                    if (step.type === "projectile" && Stage.is3D()) { const spec = Stage.projectileSpec(step, battler, action), R = reactor3d(); if (spec && R.loadModel) Promise.resolve(R.loadModel(spec.name, spec.ext, spec.file, spec.texture)).then(template => { if (R.boundModelTemplate) R.boundModelTemplate(template); }).catch(() => {}); }
+                    if (step.type === "projectile" && (Stage.is3D() || (typeof SceneManager !== "undefined" && SceneManager._scene && SceneManager._scene._reactorUsesBattleRoom))) { const spec = Stage.projectileSpec(step, battler, action), R = reactor3d(); if (spec && R.loadModel) Promise.resolve(R.loadModel(spec.name, spec.ext, spec.file, spec.texture)).then(template => { if (R.boundModelTemplate) R.boundModelTemplate(template); }).catch(() => {}); }
                 }
                 for (const id of ids) Stage.warmAnimation($dataAnimations[id]);
             } catch (error) { /* warming is a courtesy */ }
@@ -1673,6 +1687,21 @@
             start.call(this);
             if (!Stage._runs.length) Stage.sweep();
             try { Stage.warmMap(); } catch (error) { /* warming is a courtesy */ }
+        };
+    }
+
+    if (typeof Scene_Battle !== "undefined") {
+        const startBattle = Scene_Battle.prototype.start;
+        Scene_Battle.prototype.start = function() {
+            startBattle.call(this);
+            try { Stage.warmBattle(); } catch (error) { /* warming is a courtesy */ }
+        };
+        const updateBattle = Scene_Battle.prototype.update;
+        Scene_Battle.prototype.update = function() {
+            updateBattle.call(this);
+            if (Stage._warm && Stage._warm.length) {
+                try { Stage.warmSome(2); } catch (error) { /* warming is a courtesy */ }
+            }
         };
     }
 

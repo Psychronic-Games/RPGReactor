@@ -11,28 +11,24 @@ function makeCoinShape() {
     const verts = [];
     const edges = [];
     const faces = [];
-    const SIDES = 20;
-    const radius = 1.0;
-    const halfH  = 0.07; // thin coin
+    const SIDES = 24;
+    const radius = 0.95;
+    const halfT  = 0.11; // crisp visible coin rim thickness
 
-    // Build ring verts: SIDES at top (y=+halfH), SIDES at bottom (y=-halfH).
-    // Plus the two cap centers (for triangle fans).
+    // Build upright in the XY plane (faces at z = ±halfT) so the coin faces the
+    // camera at rest and cycY=1 spins it smoothly heads-to-tails.
     for (let i = 0; i < SIDES; i++) {
         const a = (i / SIDES) * Math.PI * 2;
-        const x = radius * Math.cos(a);
-        const z = radius * Math.sin(a);
-        verts.push([x, +halfH, z]); // top ring (0..SIDES-1)
+        verts.push([radius * Math.cos(a), radius * Math.sin(a), +halfT]); // front ring (0..SIDES-1)
     }
     for (let i = 0; i < SIDES; i++) {
         const a = (i / SIDES) * Math.PI * 2;
-        const x = radius * Math.cos(a);
-        const z = radius * Math.sin(a);
-        verts.push([x, -halfH, z]); // bottom ring (SIDES..2·SIDES-1)
+        verts.push([radius * Math.cos(a), radius * Math.sin(a), -halfT]); // back ring (SIDES..2*SIDES-1)
     }
-    const topCenter = verts.length; verts.push([0, +halfH, 0]);
-    const botCenter = verts.length; verts.push([0, -halfH, 0]);
+    const frontCenter = verts.length; verts.push([0, 0, +halfT]);
+    const backCenter  = verts.length; verts.push([0, 0, -halfT]);
 
-    // Edges: top ring, bottom ring, vertical connectors.
+    // Edges: front ring, back ring, rim reeds.
     for (let i = 0; i < SIDES; i++) {
         const n = (i + 1) % SIDES;
         edges.push([i, n]);
@@ -40,41 +36,33 @@ function makeCoinShape() {
         edges.push([i, SIDES + i]);
     }
 
-    // Side faces (quads). Winding CCW from outside: top-i → top-n →
-    // bot-n → bot-i traces the panel so e1 × e2 points radially out.
-    // Each panel gets a 1/SIDES-wide slice of the texture so an image
-    // wraps once around the rim instead of being stretched on every
-    // segment.
+    // Rim faces (CCW viewed from outside: front-i -> back-i -> back-n -> front-n)
     for (let i = 0; i < SIDES; i++) {
         const n = (i + 1) % SIDES;
-        const u0 = i / SIDES;
-        const u1 = (i + 1) / SIDES;
+        const u0 = i / SIDES, u1 = (i + 1) / SIDES;
         faces.push({
-            verts: [i, n, SIDES + n, SIDES + i],
-            uvs:   [[u0, 0], [u1, 0], [u1, 1], [u0, 1]]
+            verts: [i, SIDES + i, SIDES + n, n],
+            uvs:   [[u0, 0], [u0, 1], [u1, 1], [u1, 0]]
         });
     }
-    // Cap UVs use radial disc projection so a circular texture (e.g. a
-    // coin face) renders as a disc instead of every wedge showing the
-    // same triangular slice of the texture.
     const capUV = (i) => {
         const a = (i / SIDES) * Math.PI * 2;
-        return [0.5 + 0.5 * Math.cos(a), 0.5 + 0.5 * Math.sin(a)];
+        return [0.5 + 0.5 * Math.cos(a), 0.5 - 0.5 * Math.sin(a)];
     };
-    // Top cap (fan from topCenter): CCW from above (+Y).
+    // Front face (+Z normal): CCW in XY plane -> frontCenter, i, n
     for (let i = 0; i < SIDES; i++) {
         const n = (i + 1) % SIDES;
         faces.push({
-            verts: [topCenter, n, i],
-            uvs:   [[0.5, 0.5], capUV(n), capUV(i)]
+            verts: [frontCenter, i, n],
+            uvs:   [[0.5, 0.5], capUV(i), capUV(n)]
         });
     }
-    // Bottom cap: CCW from below (-Y).
+    // Back face (-Z normal): CW in XY plane -> backCenter, n, i
     for (let i = 0; i < SIDES; i++) {
         const n = (i + 1) % SIDES;
         faces.push({
-            verts: [botCenter, SIDES + i, SIDES + n],
-            uvs:   [[0.5, 0.5], capUV(i), capUV(n)]
+            verts: [backCenter, SIDES + n, SIDES + i],
+            uvs:   [[0.5, 0.5], capUV(n), capUV(i)]
         });
     }
     return { verts, edges, faces };

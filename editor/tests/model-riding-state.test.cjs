@@ -422,9 +422,9 @@ test('the preview has a Riding state for a model with a riding motion, and plays
     assert.equal(e.previewState(), 'standing');
 
     // The state reaches the rule engine, keeps the preview drawing, and is cleared with the rest on another model.
-    assert.match(editorSource, /climbing: !!this\._sim\.climbing,\n\s+\/\/[^\n]*\n\s+riding: !!this\._sim\.riding,/, 'the preview\'s state says riding');
+    assert.match(editorSource, /climbing: !!this\._sim\.climbing,\n\s+crouching: !!this\._sim\.crouching,\n\s+\/\/[^\n]*\n\s+riding: !!this\._sim\.riding,/, 'the preview\'s state says riding');
     assert.match(editorSource, /\|\| !!this\._sim\.climbing \|\| !!this\._sim\.riding \|\|/, 'a riding preview keeps drawing');
-    assert.match(editorSource, /this\._sim\.climbing = false;\n\s+this\._sim\.riding = false;/, 'cleared when another model is picked');
+    assert.match(editorSource, /this\._sim\.climbing = false;\n\s+this\._sim\.crouching = false;\n\s+this\._sim\.riding = false;/, 'cleared when another model is picked');
 });
 
 test('Ride, While riding and Riding are written in every one of the 17 languages', () => {

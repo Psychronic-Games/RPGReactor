@@ -213,4 +213,11 @@ test('runtime stores, concatenates, preserves empty strings, and evaluates all t
     assert.equal(checkBranch(4, 'contains', '0', false), false);
     assert.equal(checkBranch(4, 'notEqual', '0', false), true);
     assert.equal(checkBranch(4, 'notEqual', '0', true), true);
+
+    // Game_Variables.value still coerces NaN and false to 0 while keeping empty strings.
+    context.$gameVariables._data[5] = NaN;
+    context.$gameVariables._data[6] = false;
+    assert.equal(context.$gameVariables.value(5), 0);
+    assert.equal(context.$gameVariables.value(6), 0);
+    assert.equal(context.$gameVariables.value(3), '');
 });

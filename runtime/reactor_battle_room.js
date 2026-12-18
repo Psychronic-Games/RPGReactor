@@ -166,7 +166,9 @@
                 if(key.startsWith('prop:')){record.sequence=R.propAnimationList(spec);record.sequenceIndex=0;record.animationStart=this.frame;record.animationFrame=this.frame;}
                 if (!key.startsWith('prop:') && !key.startsWith('event:')) BattleRoomView.prepareMotions(record);
                 record.shadowSize = Math.max(e.x, e.z, .001) * record.scale * .85;
-                this.light(object); this.scene.add(object); this.ensureShadow(key, record); this.place(key, position);
+                this.light(object);
+                if (!key.startsWith('prop:') && !key.startsWith('event:') && R.cutawayMarkMaterials) { object.__rrCutBody = true; R.cutawayMarkMaterials(object); }
+                this.scene.add(object); this.ensureShadow(key, record); this.place(key, position);
                 if (R.BareBones) R.BareBones.apply(object);
                 // Models cast in the shared shadow rows: props hold still, battlers move.
                 const isStaticProp = key.startsWith('prop:') && !(record.rules && record.rules.length) && !(record.sequence && record.sequence.length);
@@ -1498,18 +1500,40 @@
             }finally{cuts();}
         }
         /**
-         * The cuts between stacked maps (Reactor3D.Levels), which every lit material shares, as this room's own map
-         * would have them alone: no openings and no crop, and a closed room's rock past its walls (Levels.rock). They
-         * were whatever the map last drawn had written: the editor's view of the map over the one being edited drew
-         * only the ground round its opening, so a forest map's room showed a patch of itself. Gives back what puts
-         * the shared values back.
+         * The cuts between stacked maps (Reactor3D.Levels) and the map's cutaway (Reactor3D._cutawayUniforms), which
+         * every lit material shares, as this room's own map would have them alone: no openings, no crop, no stale
+         * sight-line or roof cutaway from the map the battle was entered from (which otherwise dithered battlers and
+         * props out whenever they crossed the map's last camera-to-player line), and a closed room's rock past its
+         * walls (Levels.rock). Gives back what puts the shared values back.
          */
         ownLevelCuts(){
-            const L=root.Reactor3D?.Levels,c=L&&L.cut;if(!c)return()=>{};
-            const saved={count:c.rrLvlCount.value,over:Float32Array.from(c.rrLvlOver.value),top:c.rrLvlTop.value,room:Float32Array.from(c.rrLvlRoom.value),rock:Float32Array.from(c.rrLvlRock.value)};
-            c.rrLvlCount.value=0;c.rrLvlOver.value[0]=L.NO_CROP??1e9;c.rrLvlTop.value=-1e9;c.rrLvlRoom.value.fill(0);c.rrLvlRock.value.fill(0);
-            try{L.rock?.(c,this.map);}catch(error){c.rrLvlRock.value.fill(0);}
-            return()=>{c.rrLvlCount.value=saved.count;c.rrLvlOver.value.set(saved.over);c.rrLvlTop.value=saved.top;c.rrLvlRoom.value.set(saved.room);c.rrLvlRock.value.set(saved.rock);};
+            const R=root.Reactor3D,L=R?.Levels,c=L&&L.cut,cut=R?._cutawayUniforms;
+            if(!c&&!cut)return()=>{};
+            const saved=c?{count:c.rrLvlCount.value,over:Float32Array.from(c.rrLvlOver.value),top:c.rrLvlTop.value,room:Float32Array.from(c.rrLvlRoom.value),rock:Float32Array.from(c.rrLvlRock.value)}:null;
+            if(c){
+                c.rrLvlCount.value=0;c.rrLvlOver.value[0]=L.NO_CROP??1e9;c.rrLvlTop.value=-1e9;c.rrLvlRoom.value.fill(0);c.rrLvlRock.value.fill(0);
+                try{L.rock?.(c,this.map);}catch(error){c.rrLvlRock.value.fill(0);}
+            }
+            const savedCut=cut?{top:cut.rrCutTop?.value,radius:cut.rrCutRadius?.value,focusCount:cut.rrCutFocusCount?.value,battle:cut.rrCutBattle?.value,openCount:cut.rrOpenCount?.value,openFeet:cut.rrOpenFeet?.value}:null;
+            if(cut){
+                if(cut.rrCutTop)cut.rrCutTop.value=1e9;
+                if(cut.rrCutRadius)cut.rrCutRadius.value=0;
+                if(cut.rrCutFocusCount)cut.rrCutFocusCount.value=0;
+                if(cut.rrCutBattle)cut.rrCutBattle.value=0;
+                if(cut.rrOpenCount)cut.rrOpenCount.value=0;
+                if(cut.rrOpenFeet)cut.rrOpenFeet.value=0;
+            }
+            return()=>{
+                if(c&&saved){c.rrLvlCount.value=saved.count;c.rrLvlOver.value.set(saved.over);c.rrLvlTop.value=saved.top;c.rrLvlRoom.value.set(saved.room);c.rrLvlRock.value.set(saved.rock);}
+                if(cut&&savedCut){
+                    if(cut.rrCutTop)cut.rrCutTop.value=savedCut.top;
+                    if(cut.rrCutRadius)cut.rrCutRadius.value=savedCut.radius;
+                    if(cut.rrCutFocusCount)cut.rrCutFocusCount.value=savedCut.focusCount;
+                    if(cut.rrCutBattle)cut.rrCutBattle.value=savedCut.battle;
+                    if(cut.rrOpenCount)cut.rrOpenCount.value=savedCut.openCount;
+                    if(cut.rrOpenFeet)cut.rrOpenFeet.value=savedCut.openFeet;
+                }
+            };
         }
         /**
          * The room's picture on the game's context, at this refresh's moment. Where the screen refreshes faster than
@@ -1670,7 +1694,10 @@
             const shadowed=!!(this.settings.projection!=='2d'&&R.Shadows&&R.claimShadows(this.renderer)&&R.shadowsWanted(this.map));
             if(shadowed!==!!this._shadowed){
                 this._shadowed=shadowed;
-                this.scene.traverse(node=>{for(const m of [node.material].flat().filter(Boolean))if(m.__battleRoomLight){m.dispose();m.needsUpdate=true;root.Reactor3D?.touchMaterial?.(m);}});
+                // Keep each material's live program (no m.dispose()): customProgramCacheKey already separates
+                // `|room-shadows`, so `needsUpdate` lets ShaderWarmup.recompile keep drawing battlers seamlessly
+                // while the new variant compiles instead of hiding every model in the room for seconds mid-stride.
+                this.scene.traverse(node=>{for(const m of [node.material].flat().filter(Boolean))if(m.__battleRoomLight){m.needsUpdate=true;root.Reactor3D?.touchMaterial?.(m);}});
             }
             return shadowed;
         }

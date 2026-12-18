@@ -149,11 +149,17 @@ test('each half hides what has no part in it as the largest whole subtrees, and 
 }));
 
 test('the shadow rows are drawn through the split\'s whole pass', () => {
-    const S = Reactor3D.Shadows, saved = { original: S._flushOriginal, whole: HL.whole };
+    const S = Reactor3D.Shadows, saved = { original: S._flushOriginal, whole: HL.whole, pending: S._pending };
     const order = [];
     S._flushOriginal = function() { order.push('rows'); };
     HL.whole = function(fn) { order.push('whole'); return fn(); };
-    try { S._flush(); } finally { S._flushOriginal = saved.original; HL.whole = saved.whole; }
+    try {
+        S._pending = null;
+        S._flush();
+        assert.deepEqual(order, [], 'nothing pending: no pass work');
+        S._pending = {};
+        S._flush();
+    } finally { S._flushOriginal = saved.original; HL.whole = saved.whole; S._pending = saved.pending; }
     assert.deepEqual(order, ['whole', 'rows']);
 });
 

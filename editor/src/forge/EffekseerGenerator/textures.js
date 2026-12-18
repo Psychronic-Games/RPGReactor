@@ -20,9 +20,34 @@ const RR_EfkTextures = (() => {
     const make = (size, draw) => {
         const c = document.createElement('canvas');
         c.width = c.height = size;
-        const ctx = c.getContext('2d');
+        const ctx = c.getContext('2d', { willReadFrequently: true });
         draw(ctx, size);
         return c;
+    };
+
+    // Deterministic 2D value-noise + FBM helpers for rich volumetric smoke, plasma, and flame textures.
+    const hash2 = (ix, iy, seed) => {
+        let h = Math.imul(ix, 374761393) + Math.imul(iy, 668265263) + Math.imul(seed, 1442695041);
+        h = (h ^ (h >>> 13)) * 1274126177;
+        return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+    };
+    const vnoise = (x, y, seed) => {
+        const ix = Math.floor(x), iy = Math.floor(y);
+        const fx = x - ix, fy = y - iy;
+        const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
+        const a = hash2(ix, iy, seed), b = hash2(ix + 1, iy, seed);
+        const c = hash2(ix, iy + 1, seed), d = hash2(ix + 1, iy + 1, seed);
+        return (a + (b - a) * ux) + ((c + (d - c) * ux) - (a + (b - a) * ux)) * uy;
+    };
+    const fbm = (x, y, seed, octaves = 4) => {
+        let sum = 0, amp = 0.52, freq = 1, norm = 0;
+        for (let o = 0; o < octaves; o++) {
+            sum += vnoise(x * freq, y * freq, seed + o * 31) * amp;
+            norm += amp;
+            amp *= 0.5;
+            freq *= 2.04;
+        }
+        return sum / norm;
     };
 
     const GENERATORS = {
@@ -78,12 +103,14 @@ const RR_EfkTextures = (() => {
             ctx.putImageData(img, 0, 0);
         }),
 
-        // Soft annulus — shockwaves, magic circles, halos.
+        // Crisp luminous annulus with sharp leading edge + soft trailing inner halo — shockwaves, magic circles, halos.
         ring_soft: (size) => make(size, (ctx, s) => {
             const g = ctx.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
-            g.addColorStop(0.55, 'rgba(255,255,255,0)');
-            g.addColorStop(0.72, 'rgba(255,255,255,1)');
-            g.addColorStop(0.9, 'rgba(255,255,255,0.35)');
+            g.addColorStop(0.42, 'rgba(255,255,255,0)');
+            g.addColorStop(0.66, 'rgba(255,255,255,0.22)');
+            g.addColorStop(0.80, 'rgba(255,255,255,0.92)');
+            g.addColorStop(0.86, 'rgba(255,255,255,1)');
+            g.addColorStop(0.93, 'rgba(255,255,255,0.35)');
             g.addColorStop(1.0, 'rgba(255,255,255,0)');
             ctx.fillStyle = g;
             ctx.fillRect(0, 0, s, s);
@@ -107,49 +134,99 @@ const RR_EfkTextures = (() => {
             ctx.fillRect(0, 0, s, s);
         }),
 
-        // Jagged vertical lightning bolt with a soft glow halo.
-        bolt: (size) => make(size, (ctx, s) => {
-            const seg = 7;
-            const pts = [];
-            let x = s * 0.5;
-            for (let i = 0; i <= seg; i++) {
-                pts.push([x, (s / seg) * i]);
-                x = s * 0.5 + (i % 2 === 0 ? 1 : -1) * s * (0.06 + 0.1 * Math.abs(Math.sin(i * 2.7)));
+        // Jagged forked vertical lightning bolt with crackling secondary branches + hot electric sheath.
+        lightning_fork: (size) => make(size, (ctx, s) => {
+            let st = 413291;
+            const rnd = () => (st = (st * 16807) % 2147483647) / 2147483647;
+            // Recursive midpoint displacement for realistic electric kinks
+            const subdivide = (a, b, amp, depth) => {
+                if (depth <= 0) return [a, b];
+                const mx = (a[0] + b[0]) * 0.5 + (rnd() - 0.5) * amp;
+                const my = (a[1] + b[1]) * 0.5;
+                const left = subdivide(a, [mx, my], amp * 0.56, depth - 1);
+                const right = subdivide([mx, my], b, amp * 0.56, depth - 1);
+                return left.slice(0, -1).concat(right);
+            };
+            const main = subdivide([s * 0.5, s * 0.02], [s * 0.5, s * 0.98], s * 0.30, 4);
+            // Secondary crackling fork branches off mid-trunk vertices
+            const forks = [];
+            for (const [idx, dir, len] of [[4, -1, 0.24], [8, 1, 0.28], [11, -1, 0.20], [13, 1, 0.16]]) {
+                const start = main[Math.min(main.length - 2, idx)];
+                const end = [
+                    Math.max(s * 0.08, Math.min(s * 0.92, start[0] + dir * s * len)),
+                    Math.min(s * 0.95, start[1] + s * len * 0.95),
+                ];
+                forks.push(subdivide(start, end, s * 0.11, 2));
             }
-            const stroke = (w, a) => {
+            const drawPath = (pts, w, a) => {
                 ctx.strokeStyle = `rgba(255,255,255,${a})`;
-                ctx.lineWidth = w;
-                ctx.lineJoin = 'miter';
+                ctx.lineWidth = Math.max(0.8, w);
+                ctx.lineJoin = 'round';
                 ctx.lineCap = 'round';
                 ctx.beginPath();
                 ctx.moveTo(pts[0][0], pts[0][1]);
-                for (const [px, py] of pts.slice(1)) ctx.lineTo(px, py);
+                for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
                 ctx.stroke();
             };
-            stroke(s * 0.14, 0.25);   // halo
-            stroke(s * 0.07, 0.6);
-            stroke(s * 0.028, 1);     // core
+            // Soft outer corona -> mid electric sheath -> razor-sharp crackling white core
+            for (const f of forks) {
+                drawPath(f, s * 0.042, 0.14);
+                drawPath(f, s * 0.018, 0.45);
+                drawPath(f, s * 0.007, 0.90);
+            }
+            drawPath(main, s * 0.075, 0.16);
+            drawPath(main, s * 0.030, 0.50);
+            drawPath(main, s * 0.011, 1.0);
         }),
 
-        // Elongated crystal sliver — ice shards, crystal debris.
+        // Multi-faceted crystal sliver with sharp specular bevels — ice shards, crystal debris.
         shard: (size) => make(size, (ctx, s) => {
             const cx = s / 2;
-            const g = ctx.createLinearGradient(0, 0, 0, s);
-            g.addColorStop(0, 'rgba(255,255,255,1)');
-            g.addColorStop(0.6, 'rgba(255,255,255,0.8)');
-            g.addColorStop(1, 'rgba(255,255,255,0.15)');
-            ctx.fillStyle = g;
+            // Outer glow
+            const og = ctx.createRadialGradient(cx, s * 0.38, 0, cx, s * 0.45, s * 0.42);
+            og.addColorStop(0, 'rgba(255,255,255,0.28)');
+            og.addColorStop(1, 'rgba(255,255,255,0)');
+            ctx.fillStyle = og;
+            ctx.fillRect(0, 0, s, s);
+
+            // Left lit facet (bright)
+            const gl = ctx.createLinearGradient(0, s * 0.03, 0, s * 0.96);
+            gl.addColorStop(0, 'rgba(255,255,255,1)');
+            gl.addColorStop(0.55, 'rgba(255,255,255,0.92)');
+            gl.addColorStop(1, 'rgba(255,255,255,0.25)');
+            ctx.fillStyle = gl;
             ctx.beginPath();
-            ctx.moveTo(cx, s * 0.02);                 // tip
-            ctx.lineTo(cx + s * 0.13, s * 0.3);
-            ctx.lineTo(cx + s * 0.07, s * 0.95);      // tail
-            ctx.lineTo(cx - s * 0.07, s * 0.95);
-            ctx.lineTo(cx - s * 0.13, s * 0.3);
+            ctx.moveTo(cx, s * 0.03);
+            ctx.lineTo(cx, s * 0.96);
+            ctx.lineTo(cx - s * 0.09, s * 0.80);
+            ctx.lineTo(cx - s * 0.16, s * 0.30);
             ctx.closePath();
             ctx.fill();
-            // bright core line
-            ctx.fillStyle = 'rgba(255,255,255,0.9)';
-            ctx.fillRect(cx - s * 0.015, s * 0.05, s * 0.03, s * 0.85);
+
+            // Right shaded facet (contrasting crystal depth)
+            const gr = ctx.createLinearGradient(0, s * 0.03, 0, s * 0.96);
+            gr.addColorStop(0, 'rgba(255,255,255,0.88)');
+            gr.addColorStop(0.5, 'rgba(255,255,255,0.52)');
+            gr.addColorStop(1, 'rgba(255,255,255,0.12)');
+            ctx.fillStyle = gr;
+            ctx.beginPath();
+            ctx.moveTo(cx, s * 0.03);
+            ctx.lineTo(cx + s * 0.16, s * 0.30);
+            ctx.lineTo(cx + s * 0.09, s * 0.80);
+            ctx.lineTo(cx, s * 0.96);
+            ctx.closePath();
+            ctx.fill();
+
+            // Crisp specular ridge & highlight bevel
+            ctx.strokeStyle = 'rgba(255,255,255,1)';
+            ctx.lineWidth = Math.max(1, s * 0.022);
+            ctx.beginPath();
+            ctx.moveTo(cx, s * 0.04);
+            ctx.lineTo(cx, s * 0.88);
+            ctx.moveTo(cx - s * 0.14, s * 0.30);
+            ctx.lineTo(cx, s * 0.24);
+            ctx.lineTo(cx + s * 0.14, s * 0.30);
+            ctx.stroke();
         }),
 
         // Blotchy soft mass — smoke, mist, clouds.
@@ -214,89 +291,174 @@ const RR_EfkTextures = (() => {
             ctx.fillRect(h, 0, h, h); ctx.fillRect(0, h, h, h);
         }),
 
-        // Dense radial filament starburst (an energy discharge core).
+        // Seeded radial filament starburst — sharp tapered energy beams + glowing flare core.
         rays: (size) => make(size, (ctx, s) => {
             const c = s / 2;
+            let st = 773123;
+            const rnd = () => (st = (st * 16807) % 2147483647) / 2147483647;
             ctx.translate(c, c);
-            for (let i = 0; i < 46; i++) {
-                const a = Math.random() * Math.PI * 2;
-                const len = c * (0.35 + Math.random() * 0.62);
-                const g = ctx.createLinearGradient(0, 0, Math.cos(a) * len, Math.sin(a) * len);
+            for (let i = 0; i < 42; i++) {
+                const a = (i / 42) * Math.PI * 2 + (rnd() - 0.5) * 0.12;
+                const hero = i % 7 === 0;
+                const len = c * (hero ? (0.78 + rnd() * 0.20) : (0.34 + rnd() * 0.52));
+                const halfW = s * (hero ? 0.022 : 0.008 + rnd() * 0.010);
+                const ca = Math.cos(a), sa = Math.sin(a);
+                const g = ctx.createLinearGradient(0, 0, ca * len, sa * len);
                 g.addColorStop(0, 'rgba(255,255,255,0.95)');
+                g.addColorStop(0.45, 'rgba(255,255,255,0.38)');
                 g.addColorStop(1, 'rgba(255,255,255,0)');
-                ctx.strokeStyle = g;
-                ctx.lineWidth = 1 + Math.random() * (s / 120);
-                ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a) * len, Math.sin(a) * len); ctx.stroke();
+                ctx.fillStyle = g;
+                ctx.beginPath();
+                ctx.moveTo(-sa * halfW, ca * halfW);
+                ctx.lineTo(ca * len, sa * len);
+                ctx.lineTo(sa * halfW, -ca * halfW);
+                ctx.closePath();
+                ctx.fill();
             }
-            const core = ctx.createRadialGradient(0, 0, 0, 0, 0, c * 0.28);
+            const core = ctx.createRadialGradient(0, 0, 0, 0, 0, c * 0.34);
             core.addColorStop(0, 'rgba(255,255,255,1)');
+            core.addColorStop(0.45, 'rgba(255,255,255,0.55)');
             core.addColorStop(1, 'rgba(255,255,255,0)');
-            ctx.fillStyle = core; ctx.fillRect(-c, -c, s, s);
+            ctx.fillStyle = core;
+            ctx.fillRect(-c, -c, s, s);
         }),
 
-        // Mottled energy noise with radial falloff (DCSD Aura-style body).
+        // High-contrast seeded turbulent plasma/wispy noise with soft radial falloff.
         noise: (size) => make(size, (ctx, s) => {
-            for (let i = 0; i < 260; i++) {
-                const x = Math.random() * s, y = Math.random() * s;
-                const r = s * (0.025 + Math.random() * 0.06);
-                const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-                g.addColorStop(0, 'rgba(255,255,255,' + (0.06 + Math.random() * 0.18).toFixed(2) + ')');
-                g.addColorStop(1, 'rgba(255,255,255,0)');
-                ctx.fillStyle = g;
-                ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+            const img = ctx.createImageData(s, s);
+            const d = img.data;
+            const c = (s - 1) / 2;
+            const invC = 1 / Math.max(1, c);
+            for (let y = 0; y < s; y++) {
+                const ny = (y - c) * invC;
+                for (let x = 0; x < s; x++) {
+                    const nx = (x - c) * invC;
+                    const r = Math.hypot(nx, ny);
+                    if (r >= 1) continue;
+                    const u = (x / s) * 5.2, v = (y / s) * 5.2;
+                    // Domain-warped FBM for swirling energy filaments
+                    const wx = fbm(u + 1.7, v + 3.1, 17, 3);
+                    const wy = fbm(u + 5.2, v + 0.9, 53, 3);
+                    const n = fbm(u + wx * 1.4, v + wy * 1.4, 97, 4);
+                    const ridge = 1 - Math.abs(n * 2 - 1);
+                    const mask = Math.pow(Math.max(0, 1 - r * r), 1.35);
+                    const val = Math.min(1, (0.38 * n + 0.72 * ridge * ridge) * mask * 1.25);
+                    const i = (y * s + x) * 4;
+                    d[i] = d[i + 1] = d[i + 2] = 255;
+                    d[i + 3] = Math.round(val * 255);
+                }
             }
-            ctx.globalCompositeOperation = 'destination-in';
-            const m = ctx.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
-            m.addColorStop(0, 'rgba(255,255,255,1)');
-            m.addColorStop(0.65, 'rgba(255,255,255,0.85)');
-            m.addColorStop(1, 'rgba(255,255,255,0)');
-            ctx.fillStyle = m; ctx.fillRect(0, 0, s, s);
-            ctx.globalCompositeOperation = 'source-over';
+            ctx.putImageData(img, 0, 0);
         }),
 
-        // Water bubble: bright rim, inner sheen, highlight dot.
+        // Glossy liquid bubble: smooth Fresnel rim, curved upper specular crescent, soft lower bounce light.
         bubble: (size) => make(size, (ctx, s) => {
-            const c = s / 2, r = s * 0.42;
-            ctx.strokeStyle = 'rgba(255,255,255,0.9)';
-            ctx.lineWidth = Math.max(1.5, s * 0.05);
-            ctx.beginPath(); ctx.arc(c, c, r, 0, 7); ctx.stroke();
-            const g = ctx.createRadialGradient(c, c, r * 0.5, c, c, r);
-            g.addColorStop(0, 'rgba(255,255,255,0)');
-            g.addColorStop(1, 'rgba(255,255,255,0.30)');
-            ctx.fillStyle = g;
-            ctx.beginPath(); ctx.arc(c, c, r, 0, 7); ctx.fill();
-            ctx.fillStyle = 'rgba(255,255,255,0.95)';
-            ctx.beginPath(); ctx.ellipse(c - r * 0.42, c - r * 0.45, s * 0.075, s * 0.05, -0.6, 0, 7); ctx.fill();
+            const c = s / 2, r = s * 0.43;
+            const fill = ctx.createRadialGradient(c - r * 0.18, c - r * 0.18, r * 0.15, c, c, r);
+            fill.addColorStop(0.0, 'rgba(255,255,255,0.05)');
+            fill.addColorStop(0.68, 'rgba(255,255,255,0.18)');
+            fill.addColorStop(0.90, 'rgba(255,255,255,0.78)');
+            fill.addColorStop(0.97, 'rgba(255,255,255,0.95)');
+            fill.addColorStop(1.0, 'rgba(255,255,255,0)');
+            ctx.fillStyle = fill;
+            ctx.beginPath(); ctx.arc(c, c, r, 0, Math.PI * 2); ctx.fill();
+            // Curved upper-left specular reflection
+            ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+            ctx.lineWidth = Math.max(1.8, s * 0.055);
+            ctx.lineCap = 'round';
+            ctx.beginPath(); ctx.arc(c, c, r * 0.74, Math.PI * 1.12, Math.PI * 1.46); ctx.stroke();
+            // Soft bottom-right caustic bounce arc
+            ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+            ctx.lineWidth = Math.max(1.2, s * 0.032);
+            ctx.beginPath(); ctx.arc(c, c, r * 0.78, Math.PI * 0.15, Math.PI * 0.42); ctx.stroke();
         }),
 
-        // Crescent wind slash arc.
+        // Razor-sharp tapered sword-slash crescent (wide glowing belly tapering to needle tips + white-hot edge).
         slash: (size) => make(size, (ctx, s) => {
-            const c = s / 2;
-            ctx.translate(c, c);
-            for (let i = 0; i < 3; i++) {
-                const r0 = s * (0.30 + i * 0.055);
-                const g = ctx.createLinearGradient(-r0, 0, r0, 0);
-                g.addColorStop(0, 'rgba(255,255,255,0)');
-                g.addColorStop(0.5, 'rgba(255,255,255,' + (0.9 - i * 0.28).toFixed(2) + ')');
-                g.addColorStop(1, 'rgba(255,255,255,0)');
-                ctx.strokeStyle = g;
-                ctx.lineWidth = Math.max(1.5, s * (0.055 - i * 0.013));
-                ctx.beginPath(); ctx.arc(0, r0 * 0.55, r0, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
+            const img = ctx.createImageData(s, s);
+            const d = img.data;
+            const c = (s - 1) / 2;
+            const cx = c, cy = s * 0.74;
+            const rOuter = s * 0.64;
+            for (let y = 0; y < s; y++) {
+                for (let x = 0; x < s; x++) {
+                    const dx = x - cx, dy = y - cy;
+                    const dist = Math.hypot(dx, dy);
+                    const ang = Math.atan2(dy, dx); // top of arc is -PI/2
+                    const span = Math.abs(ang + Math.PI * 0.5) / (Math.PI * 0.36);
+                    if (span >= 1) continue;
+                    const taper = Math.pow(Math.cos(span * Math.PI * 0.5), 1.35);
+                    const thickness = s * 0.16 * taper;
+                    const dFromEdge = rOuter - dist;
+                    if (dFromEdge < -s * 0.035 || dFromEdge > thickness * 1.55) continue;
+                    // Razor-bright leading arc edge, soft sweeping wake behind it
+                    const lead = Math.exp(-(dFromEdge * dFromEdge) / (2 * Math.max(1, s * 0.018) ** 2)) * taper;
+                    const wake = (dFromEdge >= 0 && thickness > 0.5)
+                        ? Math.pow(Math.max(0, 1 - dFromEdge / (thickness * 1.45)), 1.6) * taper * 0.82
+                        : 0;
+                    const v = Math.min(1, lead + wake);
+                    if (v <= 0.004) continue;
+                    const i = (y * s + x) * 4;
+                    d[i] = d[i + 1] = d[i + 2] = 255;
+                    d[i + 3] = Math.round(v * 255);
+                }
             }
+            ctx.putImageData(img, 0, 0);
         }),
 
+        // Volumetric billowing FBM cloud sprite — rich smoke, mist, explosions, miasma.
         smoke: (size) => make(size, (ctx, s) => {
-            const blobs = [
-                [0.5, 0.5, 0.42, 0.5], [0.36, 0.42, 0.26, 0.4], [0.64, 0.44, 0.24, 0.4],
-                [0.44, 0.62, 0.25, 0.35], [0.6, 0.62, 0.22, 0.35], [0.5, 0.34, 0.2, 0.35],
-            ];
-            for (const [x, y, r, a] of blobs) {
-                const g = ctx.createRadialGradient(s * x, s * y, 0, s * x, s * y, s * r);
-                g.addColorStop(0, `rgba(255,255,255,${a})`);
-                g.addColorStop(1, 'rgba(255,255,255,0)');
-                ctx.fillStyle = g;
-                ctx.fillRect(0, 0, s, s);
+            const img = ctx.createImageData(s, s);
+            const d = img.data;
+            const c = (s - 1) / 2;
+            const invC = 1 / Math.max(1, c);
+            for (let y = 0; y < s; y++) {
+                const ny = (y - c) * invC;
+                for (let x = 0; x < s; x++) {
+                    const nx = (x - c) * invC;
+                    const r = Math.hypot(nx, ny);
+                    if (r >= 1) continue;
+                    const u = (x / s) * 4.2, v = (y / s) * 4.2;
+                    const n1 = fbm(u + 2.3, v + 1.1, 131, 4);
+                    const n2 = fbm(u * 1.8 + n1 * 0.9, v * 1.8 - n1 * 0.7, 257, 3);
+                    const edge = Math.max(0, 1 - r);
+                    const alpha = Math.min(1, Math.pow(edge, 1.25) * (0.42 + 0.95 * n1) * (0.65 + 0.55 * n2));
+                    // Subtle internal cloud self-shadow (brighter upper puffs, denser shadowed underside)
+                    const shade = Math.max(0.58, Math.min(1, 0.78 - ny * 0.16 + (n2 - 0.5) * 0.36));
+                    const lum = Math.round(shade * 255);
+                    const i = (y * s + x) * 4;
+                    d[i] = d[i + 1] = d[i + 2] = lum;
+                    d[i + 3] = Math.round(alpha * 255);
+                }
             }
+            ctx.putImageData(img, 0, 0);
+        }),
+
+        // Organic rising flame tongue wisp — bright teardrop base tapering into turbulent licking fire tip.
+        flame: (size) => make(size, (ctx, s) => {
+            const img = ctx.createImageData(s, s);
+            const d = img.data;
+            for (let y = 0; y < s; y++) {
+                const ty = 1 - y / Math.max(1, s - 1); // 0 = bottom base, 1 = top tip
+                const sway = Math.sin(ty * Math.PI * 2.2) * 0.08 * ty;
+                const halfW = 0.42 * Math.sin(Math.pow(ty, 0.65) * Math.PI) * (1 - 0.25 * ty) + 0.001;
+                for (let x = 0; x < s; x++) {
+                    const nx = (x / Math.max(1, s - 1) - 0.5) * 2 - sway;
+                    const distX = Math.abs(nx) / halfW;
+                    if (distX >= 1.35 || ty < 0.03 || ty > 0.98) continue;
+                    const turb = fbm((x / s) * 5.5, (y / s) * 6.5, 419, 3);
+                    const warped = distX + (turb - 0.5) * (0.35 + ty * 0.55);
+                    if (warped >= 1) continue;
+                    const core = Math.pow(Math.max(0, 1 - warped), 1.45);
+                    const vFade = Math.sin(ty * Math.PI) * (1.15 - ty * 0.35);
+                    const v = Math.min(1, core * vFade * (0.78 + 0.45 * turb));
+                    if (v <= 0.004) continue;
+                    const i = (y * s + x) * 4;
+                    d[i] = d[i + 1] = d[i + 2] = 255;
+                    d[i + 3] = Math.round(v * 255);
+                }
+            }
+            ctx.putImageData(img, 0, 0);
         }),
 
         // ── Tech / holographic family (Interface holo-constructs) ────────
@@ -560,16 +722,16 @@ const RR_EfkTextures = (() => {
             for (let x = 0; x <= s; x += 2) { const e = env(x / s); const y = mid - e * ay; x ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
             for (let x = s; x >= 0; x -= 2) { const e = env(x / s); ctx.lineTo(x, mid + e * ay); }
             ctx.closePath(); ctx.fill();
-            // bloom passes: wide+dim under narrow+hot
+            // bloom passes: precompute waveform Y once (4x faster than evaluating sig() 4 times per pixel)
+            const ys = new Float32Array(s + 1);
+            for (let x = 0; x <= s; x++) ys[x] = mid - sig(x / s) * ay;
             ctx.lineJoin = 'round'; ctx.lineCap = 'round';
             for (const [lw, a] of [[s * 0.03, 0.06], [s * 0.014, 0.16], [s * 0.007, 0.8], [s * 0.0032, 1]]) {
                 ctx.strokeStyle = `rgba(255,255,255,${a})`;
                 ctx.lineWidth = Math.max(1, lw);
                 ctx.beginPath();
-                for (let x = 0; x <= s; x++) {
-                    const y = mid - sig(x / s) * ay;
-                    x ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
-                }
+                ctx.moveTo(0, ys[0]);
+                for (let x = 1; x <= s; x++) ctx.lineTo(x, ys[x]);
                 ctx.stroke();
             }
         }),
@@ -732,16 +894,18 @@ const RR_EfkTextures = (() => {
             P.forEach(([x, y], i) => i ? ctx.lineTo(x * s, y * s) : ctx.moveTo(x * s, y * s));
             ctx.closePath();
             ctx.fill();
-            // soft energy halo behind the shape
+            // soft energy halo behind the shape (multi-pass stroke — avoids slow ctx.filter GPU blur)
             ctx.globalCompositeOperation = 'destination-over';
-            ctx.filter = `blur(${s * 0.04}px)`;
-            ctx.globalAlpha = 0.5;
+            ctx.lineJoin = 'round';
+            ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+            ctx.lineWidth = Math.max(2, s * 0.09);
             ctx.beginPath();
             P.forEach(([x, y], i) => i ? ctx.lineTo(x * s, y * s) : ctx.moveTo(x * s, y * s));
             ctx.closePath();
-            ctx.fill();
-            ctx.filter = 'none';
-            ctx.globalAlpha = 1;
+            ctx.stroke();
+            ctx.strokeStyle = 'rgba(255,255,255,0.38)';
+            ctx.lineWidth = Math.max(1.5, s * 0.045);
+            ctx.stroke();
             ctx.globalCompositeOperation = 'source-over';
         }),
 
@@ -824,7 +988,7 @@ const RR_EfkTextures = (() => {
     const SIZES = {
         code: 512, graphline: 256, techstrip: 256, techglyphs: 256,
         datarain: 256, ekg: 256, ticks: 256, whitenoise: 256, circuit: 256,
-        ringhard: 256, ringseg: 256, bolt: 256, wavecomposite: 1024, fang: 256, splat: 256,
+        ringhard: 256, ringseg: 256, bolt: 256, lightning_fork: 256, wavecomposite: 1024, fang: 256, splat: 256,
         runes: 512, hexgrid: 512, ringthin: 256,
     };
 
@@ -857,7 +1021,11 @@ const RR_EfkTextures = (() => {
         return CACHE.get(key);
     }
 
-    const dataUrl = (name, size) => get(name, size).toDataURL('image/png');
+    const dataUrl = (name, size) => {
+        const c = get(name, size);
+        if (!c._rrDataUrl) c._rrDataUrl = c.toDataURL('image/png');
+        return c._rrDataUrl;
+    };
 
     // ── User text (Display Text params) ──────────────────────────────────
     // Renders arbitrary user-typed text as a crisp white-on-alpha strip
@@ -869,7 +1037,7 @@ const RR_EfkTextures = (() => {
             const w = 1024, h = 128;
             const c = document.createElement('canvas');
             c.width = w; c.height = h;
-            const ctx = c.getContext('2d');
+            const ctx = c.getContext('2d', { willReadFrequently: true });
             const msg = (key.toUpperCase().slice(0, 48).trim()) || ' ';
             ctx.fillStyle = 'rgba(255,255,255,0.97)';
             ctx.textAlign = 'center';
@@ -888,7 +1056,11 @@ const RR_EfkTextures = (() => {
         }
         return TEXT_CACHE.get(key);
     }
-    const userTextDataUrl = (text) => userTextCanvas(text).toDataURL('image/png');
+    const userTextDataUrl = (text) => {
+        const c = userTextCanvas(text);
+        if (!c._rrDataUrl) c._rrDataUrl = c.toDataURL('image/png');
+        return c._rrDataUrl;
+    };
 
     // Paragraph mode: a PAGE of wrapped text ('|' forces a line break)
     // that grows vertically with the message — the pane shows a fixed
@@ -938,7 +1110,7 @@ const RR_EfkTextures = (() => {
             const c = document.createElement('canvas');
             c.width = w;
             c.height = canvasH;
-            const ctx = c.getContext('2d');
+            const ctx = c.getContext('2d', { willReadFrequently: true });
             ctx.font = `bold ${Math.round(PARA_RH * 0.6)}px monospace`;
             ctx.textBaseline = 'middle';
             lines.forEach((ln, i) => {
@@ -950,7 +1122,11 @@ const RR_EfkTextures = (() => {
         }
         return PARA_CACHE.get(key);
     }
-    const userParaDataUrl = (text) => userParaCanvas(text).toDataURL('image/png');
+    const userParaDataUrl = (text) => {
+        const c = userParaCanvas(text);
+        if (!c._rrDataUrl) c._rrDataUrl = c.toDataURL('image/png');
+        return c._rrDataUrl;
+    };
 
     function userTextPngBytes(text, mode) {
         const url = mode === 'para' ? userParaDataUrl(text) : userTextDataUrl(text);

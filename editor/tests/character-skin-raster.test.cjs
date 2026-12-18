@@ -57,17 +57,21 @@ test('fur alpha and strand coverage match the original painter', () => {
     assert.equal(hash(Skin.paintFur(pack, hair, { size: 32 })), hash(Reference.paintFur(pack, hair, { size: 32 })));
 });
 
-test('only two small raster/noise plans stay cached; full-resolution plans are temporary', () => {
+test('up to three raster plans <= 1024 stay cached (noise <= 256); larger plans are temporary', () => {
     const loaded = loadSource(source.replace('const api = {', 'const api = { testRaster: { rasterPlan, rasterCache },'));
     const { rasterPlan, rasterCache } = loaded.testRaster;
     const first = rasterPlan(pack, 128);
     assert.equal(rasterPlan(pack, 128), first);
     rasterPlan(pack, 256); rasterPlan(pack, 64);
-    assert.equal(rasterCache.get(pack).size, 2);
+    assert.equal(rasterCache.get(pack).size, 3);
+    const med = rasterPlan(pack, 512);
+    assert.equal(med.noise, null);
+    assert.equal(rasterCache.get(pack).size, 3);
     assert.equal(rasterCache.get(pack).has(128), false);
-    const full = rasterPlan(pack, 512);
-    assert.equal(full.noise, null);
-    assert.equal(rasterCache.get(pack).has(512), false);
+    assert.equal(rasterCache.get(pack).has(512), true);
+    const huge = rasterPlan(pack, 2048);
+    assert.equal(huge.noise, null);
+    assert.equal(rasterCache.get(pack).has(2048), false);
     const foreignPack = { body: pack.body };
     assert.notEqual(rasterPlan(foreignPack, 64), rasterPlan(pack, 64), 'packs do not share cache ownership');
 });

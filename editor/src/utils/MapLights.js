@@ -427,7 +427,10 @@
             if (values.enabled === null) delete lighting.enabled;
             else lighting.enabled = !!values.enabled;
         }
-        if (values?.fog !== undefined) lighting.fog = values.fog;
+        if (values?.fog !== undefined) {
+            if (values.fog === null || values.fog?.mode === 'none') delete lighting.fog;
+            else lighting.fog = values.fog;
+        }
         return ambient(mapData);
     };
 

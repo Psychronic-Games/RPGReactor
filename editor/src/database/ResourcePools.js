@@ -119,13 +119,16 @@ class ResourcePools {
         let max;
         if (maxRaw.kind === 'param') {
             const paramId = Math.max(0, Math.min(7, Math.floor(Number(maxRaw.paramId) || 0)));
-            const rate = Math.max(1, Math.min(10000, Math.floor(Number(maxRaw.rate) || 100)));
+            const rateNum = Number(maxRaw.rate);
+            const rate = Math.max(1, Math.min(10000, Math.floor(Number.isFinite(rateNum) && maxRaw.rate !== '' && maxRaw.rate !== null && maxRaw.rate !== undefined ? rateNum : 100)));
             max = { kind: 'param', paramId, rate };
         } else if (maxRaw.kind === 'formula') {
             const expr = typeof maxRaw.expr === 'string' && maxRaw.expr.trim() ? maxRaw.expr.trim().slice(0, 160) : '100';
             max = { kind: 'formula', expr };
         } else {
-            const value = Math.max(1, Math.floor(Number(maxRaw.value ?? raw.max) || 100));
+            const rawVal = maxRaw.value ?? raw.max;
+            const numVal = Number(rawVal);
+            const value = Math.max(1, Math.floor(Number.isFinite(numVal) && rawVal !== '' && rawVal !== null && rawVal !== undefined ? numVal : 100));
             max = { kind: 'fixed', value };
         }
         const hex = (v, fallback) => typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v.trim()) ? v.trim() : fallback;
@@ -193,9 +196,10 @@ class ResourcePools {
 
     static addCustomPool(system, pool = {}) {
         const list = ResourcePools.customPools(system);
-        const id = pool.id && !list.some(p => p.id === ResourcePools.slugifyPoolId(pool.id))
-            ? ResourcePools.slugifyPoolId(pool.id)
-            : ResourcePools.nextPoolId(system, pool.id || pool.name || 'stamina');
+        const slug = ResourcePools.slugifyPoolId(pool.id);
+        const id = slug && !list.some(p => p.id === slug)
+            ? slug
+            : ResourcePools.nextPoolId(system, pool.name || pool.id || 'stamina');
         const created = ResourcePools.normalizePool({
             name: pool.name || id.charAt(0).toUpperCase() + id.slice(1),
             abbr: pool.abbr || id.slice(0, 2).toUpperCase(),

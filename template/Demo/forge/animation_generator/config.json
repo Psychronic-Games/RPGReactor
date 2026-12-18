@@ -9,25 +9,23 @@
   "activeLayerId": null,
   "previewMode": "single",
   "previewSingle": {
-    "categoryId": "geometric",
-    "animationId": "hypercube",
+    "categoryId": "object",
+    "animationId": "rock",
     "params": {
-      "color": "#1ef1c2",
-      "edgeWidth": 5,
-      "scale": 1.045,
+      "color": "#7af0ff",
+      "edgeWidth": 2,
+      "scale": 0.6,
       "centerX": 0.5,
       "centerY": 0.5,
-      "glow": 0.75,
-      "tiltX": 75,
-      "tiltY": 155,
-      "tiltZ": 5,
-      "speedXW": -2,
-      "speedZW": -2,
-      "speedYZ": -2,
-      "speedXZ": -1,
-      "speedXY": 1,
+      "glow": 0.5,
+      "tiltX": 0,
+      "tiltY": 0,
+      "tiltZ": 0,
+      "cycX": 0,
+      "cycY": 1,
+      "cycZ": 0,
       "texture": "",
-      "textureOpacity": 0.7
+      "textureOpacity": 1
     }
   }
 }

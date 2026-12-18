@@ -167,8 +167,8 @@ test('the picker is themed and offers no hand-keyed presets', () => {
 
 test('a humanoid adds motion capture first; a state\'s motion replaces what played there; the preview follows', () => {
     const src = read('editor/src/database/Database3DEditor.js');
-    const D = { libraryTrigger: id => ({ walk: 'walking', run: 'dashing', jump: 'jumping', fall: 'jumping', swim: 'swimming', tread: 'treading', climbLadder: 'climbing', climbWall: 'climbing' }[id] || 'action') };
-    assert.match(src, /static libraryTrigger\(id\) \{\n\s*return \{ walk: 'walking', run: 'dashing', jump: 'jumping', fall: 'jumping', swim: 'swimming', tread: 'treading', climbLadder: 'climbing', climbWall: 'climbing' \}\[id\] \|\| 'action';/);
+    const D = { libraryTrigger: id => ({ walk: 'walking', run: 'dashing', jump: 'jumping', fall: 'jumping', swim: 'swimming', tread: 'treading', climbLadder: 'climbing', climbWall: 'climbing', crouch: 'crouching', crouchWalk: 'crouchWalking' }[id] || 'action') };
+    assert.match(src, /static libraryTrigger\(id\) \{\n\s*return \{ walk: 'walking', run: 'dashing', jump: 'jumping', fall: 'jumping', swim: 'swimming', tread: 'treading', climbLadder: 'climbing', climbWall: 'climbing', crouch: 'crouching', crouchWalk: 'crouchWalking' \}\[id\] \|\| 'action';/);
     assert.equal(D.libraryTrigger('jump'), 'jumping');
     assert.equal(D.libraryTrigger('wave'), 'action');
     // + asks what it should do first (owner, 2026-12-05); a model with motion capture has Ready-made motions… there, its library.

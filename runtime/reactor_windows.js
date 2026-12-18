@@ -348,7 +348,7 @@ Window_Base.prototype.convertEscapeCharacters = function(text) {
         text = text.replace(/\x1bPL\[(?:(\d+):)?([a-z0-9_-]+)\]/gi, (_, actorStr, poolId) => {
             const id = String(poolId || "").toLowerCase();
             const actor = actorStr
-                ? $gameActors.actor(parseInt(actorStr, 10))
+                ? (typeof $gameActors !== "undefined" && $gameActors ? $gameActors.actor(parseInt(actorStr, 10)) : null)
                 : (typeof $gameParty !== "undefined" && $gameParty ? $gameParty.leader() : null);
             return actor && actor.hasPool(id) ? String(actor.pool(id)) : "0";
         });
@@ -2547,10 +2547,10 @@ Window_SkillList.prototype.selectLast = function() {
 Window_SkillList.prototype.drawItem = function(index) {
     const skill = this.itemAt(index);
     if (skill) {
-        const costWidth = this.costWidth();
+        const costWidth = this.skillCostWidth ? this.skillCostWidth(skill) : this.costWidth();
         const rect = this.itemLineRect(index);
         this.changePaintOpacity(this.isEnabled(skill));
-        this.drawItemName(skill, rect.x, rect.y, rect.width - costWidth);
+        this.drawItemName(skill, rect.x, rect.y, Math.max(0, rect.width - costWidth));
         this.drawSkillCost(skill, rect.x, rect.y, rect.width);
         this.changePaintOpacity(1);
     }
@@ -2558,6 +2558,27 @@ Window_SkillList.prototype.drawItem = function(index) {
 
 Window_SkillList.prototype.costWidth = function() {
     return this.textWidth("000");
+};
+
+Window_SkillList.prototype.skillCostWidth = function(skill) {
+    const base = this.costWidth();
+    const customCosts = this._actor && this._actor.skillPoolCosts ? this._actor.skillPoolCosts(skill) : [];
+    if (!customCosts.length) return base;
+    let total = 0, parts = 0;
+    for (const cost of customCosts) {
+        const def = Game_BattlerBase.customPoolDef(cost.pool);
+        const label = def && def.abbr ? `${cost.amount} ${def.abbr}` : String(cost.amount);
+        total += this.textWidth(label);
+        parts++;
+    }
+    if (this._actor.skillTpCost(skill) > 0) {
+        total += this.textWidth(String(this._actor.skillTpCost(skill)));
+        parts++;
+    } else if (this._actor.skillMpCost(skill) > 0) {
+        total += this.textWidth(String(this._actor.skillMpCost(skill)));
+        parts++;
+    }
+    return Math.max(base, Math.ceil(total + Math.max(0, parts - 1) * 6 + 6));
 };
 
 Window_SkillList.prototype.drawSkillCost = function(skill, x, y, width) {

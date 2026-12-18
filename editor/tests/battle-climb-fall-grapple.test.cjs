@@ -70,7 +70,7 @@ test('the settings: on by default and safe, read and kept in range; an old proje
     assert.deepEqual([P.climbCostFor(3.1), P.climbCostFor(5.5), P.climbCostFor(10)], [3, 5, 8], 'three quarters of a move point a tile, never less than a mantle');
     // The editor's card writes the same keys, with the same defaults.
     const editor = read('editor/src/database/DatabaseControlsEditor.js');
-    assert.match(editor, /battleClimb: true, climbHeight: 6, climbCost: 0\.75, battleFall: 'hurt', lethalFall: 'ask' \}, this\.system\(\)\.reactorPhysics/);
+    assert.match(editor, /battleClimb: true, climbHeight: 6, climbCost: 0\.75, battleFall: 'hurt', lethalFall: 'ask'[^}]*\}, this\.system\(\)\.reactorPhysics/);
     assert.match(editor, /static LETHAL_FALLS = \[\['ask', 'Ask first'\], \['allow', 'Allowed without asking'\], \['never', 'Not allowed'\]\];/);
     assert.match(editor, /rr-controls-lethalfall[^\n]*p\.lethalFall = event\.target\.value/);
     for (const field of ['climbHeight', 'climbCost']) assert.match(editor, new RegExp(`data-field="${field}"`));

@@ -54,9 +54,9 @@
                     acceleration: rv3(0),
                 },
                 rotation: { type: 0, refEq: -1, rotation: v3(0, 0, Math.PI / 2) },
-                scaling: { type: 0, refEq: -1, scale: v3(3.8, 0.14, 1) },
+                scaling: { type: 0, refEq: -1, scale: v3(0.24, 4.6, 1) },
                 rendererCommon: { colorTextureIndex: 3, alphaBlend: 2, fadeInType: 1, fadeIn: { frame: 3, params: [0, 0, 0] }, fadeOutType: 1, fadeOut: { frame: 6, params: [0, 0, 0] } },
-                rendererParams: { allColor: L.fixed(col, 190) },
+                rendererParams: { billboard: 2, allColor: L.fixed(col, 225) },
             });
 
             const tornado = p.form === 'tornado';

@@ -81,7 +81,7 @@ test('the limit comes before the card\'s pacing in a tick, spends nothing on a t
     L.begun(1000);
     const due = 1000 + 1000 / 180 + 0.01;
     assert.equal(L.wait(due), false); assert.equal(L.wait(due + 0.2), false, 'due and not begun: due still');
-    assert.match(core, /if \(typeof Graphics !== "undefined" && Graphics\.FrameLimit && Graphics\.FrameLimit\.spare\(\)\) return false;/);
+    assert.match(core, /const fl = typeof Graphics !== "undefined" \? Graphics\.FrameLimit : null;\n\s*if \(fl && \(\(fl\.spare && fl\.spare\(\)\) \|\| \(fl\.vsync && fl\.vsync\(\)\)\)\) return false;/);
     // The limit has a clock of its own: the browser's ticks alone left 22 ms between frames.
     assert.match(core, /this\._channel\.port2\.postMessage\(0\);/);
     assert.match(core, /try \{ ticker\.update\(performance\.now\(\)\); \}/);

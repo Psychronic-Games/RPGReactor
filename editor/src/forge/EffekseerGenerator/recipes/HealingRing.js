@@ -10,7 +10,7 @@ RR_EFK_RECIPE_REGISTRY.push({
     id: 'healing-ring',
     name: 'Healing Ring',
     category: 'Effect',
-    textures: ['ring_soft', 'spark', 'glow_soft', 'streak', 'noise'],
+    textures: ['ring_soft', 'spark', 'glow_soft', 'streak', 'noise', 'runes'],
     params: [
         { key: 'color',    label: 'Aura Color',   type: 'color', default: '#66ff99' },
         { key: 'accent',   label: 'Sparkle Color', type: 'color', default: '#ffffcc' },
@@ -38,11 +38,11 @@ RR_EFK_RECIPE_REGISTRY.push({
                                   angleStart: rf(0), angleEnd: rf(360), circleType: 0, axisDirection: 1, angleNoize: rf(4) },
             translation: { type: 1, refEqP: rf(-1), refEqV: rf(-1), refEqA: rf(-1), location: rv3(0),
                            velocity: rv3(v3(0, 0.015, 0), v3(0, 0.03, 0)), acceleration: rv3(0) },
-            scaling: { type: 0, refEq: -1, scale: v3(0.55, 4.2, 1) },
+            scaling: { type: 0, refEq: -1, scale: v3(0.95, 4.8, 1) },
             rendererCommon: { colorTextureIndex: 3, alphaBlend: 2,
                 fadeInType: 1, fadeIn: { frame: 8, params: [0, 0, 0] },
                 fadeOutType: 1, fadeOut: { frame: 14, params: [0, 0, 0] } },
-            rendererParams: { allColor: L.fixed(col, 185) },
+            rendererParams: { allColor: L.fixed(col, 165) },
         });
 
         const kids = [
@@ -57,14 +57,17 @@ RR_EFK_RECIPE_REGISTRY.push({
                       duration: Math.round(D * 0.9), cadence: Math.max(0.6, D / p.count), alpha: 245, fadeIn: 6 }),
             L.motes({ tex: 1, color: WHITE, count: Math.round(p.count * 0.5), size: 0.3, radius: R * 0.5, vy: 0.045,
                       start: 4, duration: Math.round(D * 0.85), cadence: Math.max(0.8, D / p.count * 1.6), alpha: 220 }),
-            // ground rings breathing outward, flat on the floor
+            // ground rings breathing outward, flat on the floor + rotating sacred rune band
             L.act({ duration: D + 10, tiltX: 72 * D2Rh }, [
-                L.shockRing({ tex: 0, color: col, size: R * 1.15, from: R * 0.5, width: 0.12,
-                              duration: Math.round(D * 0.55), alpha: 210, billboard: 2, fadeOut: Math.round(D * 0.25) }),
-                L.shockRing({ tex: 0, color: acc, size: R * 1.35, from: R * 0.7, width: 0.08, start: Math.round(D * 0.22),
-                              duration: Math.round(D * 0.5), alpha: 150, billboard: 2, fadeOut: Math.round(D * 0.22) }),
+                L.shockRing({ tex: 0, color: col, size: R * 1.15, from: R * 0.5, width: 0.13,
+                              duration: Math.round(D * 0.58), alpha: 225, billboard: 2, fadeOut: Math.round(D * 0.25) }),
+                L.shockRing({ tex: 5, color: acc, size: R * 0.92, from: R * 0.72, width: 0.16,
+                              duration: Math.round(D * 0.82), alpha: 205, billboard: 2, uvRepeats: 3, uvSpeed: 0.012,
+                              fadeOut: Math.round(D * 0.3) }),
+                L.shockRing({ tex: 0, color: acc, size: R * 1.35, from: R * 0.7, width: 0.09, start: Math.round(D * 0.22),
+                              duration: Math.round(D * 0.52), alpha: 170, billboard: 2, fadeOut: Math.round(D * 0.22) }),
                 L.shockRing({ tex: 0, color: WHITE, size: R * 0.65, from: R * 0.3, width: 0.2, start: Math.round(D * 0.44),
-                              duration: Math.round(D * 0.45), alpha: 110, billboard: 2, fadeOut: Math.round(D * 0.2) }),
+                              duration: Math.round(D * 0.45), alpha: 135, billboard: 2, fadeOut: Math.round(D * 0.2) }),
             ]),
         ];
         return [L.act({ duration: D + 20 }, kids)];

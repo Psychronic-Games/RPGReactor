@@ -2109,6 +2109,7 @@
             const size = f.size[0] + (f.size[1] - f.size[0]) * (1 - (1 - k) * (1 - k));
             f.mesh.scale.setScalar(size);
             f.mesh.material.opacity = (1 - k) * (f.ring ? 0.8 : 1);
+            if (typeof Reactor3D !== "undefined" && Reactor3D.touchMaterial) Reactor3D.touchMaterial(f.mesh.material);
             if (f.ring && camera && T) f.mesh.quaternion.copy(camera.quaternion);
         }
     };

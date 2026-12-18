@@ -14,7 +14,9 @@ test('all furniture types register, normalize, build at meter dimensions and sta
     for(let v=0;v<n;v++)assert.ok(Math.abs(p.weights[v*4]+p.weights[v*4+1]+p.weights[v*4+2]+p.weights[v*4+3]-1)<1e-6,id+' weights');
     for(const key of ['texture','normalTexture','emissiveTexture'])if(p[key])assert.ok(r.textures[p[key]],id+' '+key);
    }
-   assert.ok(Math.abs(low)<1e-6,id+' floor');assert.ok(triangles<180000,id+' budget '+triangles);assert.equal(r.bones.length,id==='fabricator'?8:1);assert.equal(r.clips.length,id==='fabricator'?1:0);
+   assert.ok(Math.abs(low)<1e-6,id+' floor');assert.ok(triangles<180000,id+' budget '+triangles);
+   const expectedBones=id==='fabricator'?8:id==='cabinet'?1+recipe.sections:id==='fridge'?(style==='scifi'?2:3):id==='sink'?3:['stove','dishwasher','microwave','washer','toilet','drawers','desk','officeChair','cryoPod','medStation','surgicalLamp'].includes(id)?2:1;
+   assert.equal(r.bones.length,expectedBones,id+'('+style+') bones');assert.equal(r.clips.length,id==='fabricator'?1:0);
   }
  }
  assert.ok(Catalog.grouped('couch').some(g=>g.types.some(t=>t.id==='furniture-sofa')));
@@ -72,5 +74,38 @@ test('seating, bed, console and monitor supports meet their actual bodies withou
   const recipe={...F.fromPreset(id),...extra},r=F.build(recipe,{}),W=recipe.width,D=recipe.depth;
   const rays=id==='computer'?[[-W*.17,-D*.16]]:id==='console'?[-1,1].flatMap(s=>[[s*W*.34,-D*.31],[s*W*.34,D*.24]]):[-1,1].flatMap(s=>[[s*W*.4,-D*.38],[s*W*.4,D*.38]]);
   for(const [x,z]of rays)assert.equal(supportGaps(r,x,z,recipe.height*(id==='computer'?.4:id==='console'?.5:.38)).length,0,id+' support has an air gap');
+ }
+});
+
+test('interactive furniture and appliances export bones, pivots, on-demand animations and lamp lights',async()=>{
+ const cases=[
+  ['fridge',['DoorBottom','DoorTop'],['Open','Close']],
+  ['cabinet',['Door1','Door2'],['Open','Close']],
+  ['stove',['OvenDoor'],['Open','Close']],
+  ['dishwasher',['Door'],['Open','Close']],
+  ['sink',['DoorLeft','DoorRight'],['Open','Close']],
+  ['microwave',['Door'],['Open','Close']],
+  ['washer',['Door'],['Open','Close']],
+  ['toilet',['Lid'],['Close','Open']],
+  ['drawers',['TopDrawer'],['Open','Close']],
+  ['desk',['TopDrawer'],['Open','Close']],
+  ['officeChair',['Swivel'],['Swivel left','Swivel right','Center','Spin']],
+  ['cryoPod',['Canopy'],['Open','Close']],
+  ['medStation',['Door'],['Open','Close']],
+  ['surgicalLamp',['LampHead'],['Swing left','Swing right','Center']]
+ ];
+ for(const [id,expectedBones,expectedAnims]of cases){
+  const r=M.build({...F.fromPreset(id),animateScreen:false},{},{textureSize:128}),sc=M.sidecar(r);
+  assert.deepEqual(r.bones.slice(1).map(b=>b.name),expectedBones,id+' bone names');
+  assert.ok(sc.pivots&&Object.keys(sc.pivots).length>0,id+' pivots exported');
+  const animNames=new Set((sc.animations||[]).map(a=>a.name));
+  for(const name of expectedAnims)assert.ok(animNames.has(name),id+' has '+name);
+  for(const rule of sc.animations||[])assert.ok(r.parts.some(p=>p.name.startsWith(rule.part)),id+' rule part matches mesh: '+rule.part);
+  const bytes=await M.toGlb(r,id,encode),{json}=Optimizer.parseGlb(bytes);
+  for(const b of expectedBones)assert.ok(json.nodes.some(n=>n.name===b),id+' GLB node '+b);
+ }
+ for(const id of ['floorLamp','surgicalLamp']){
+  const r=M.build(F.fromPreset(id),{},{textureSize:128}),sc=M.sidecar(r);
+  assert.ok(Array.isArray(sc.effects)&&sc.effects.some(e=>e.type==='light'&&e.trigger==='always'),id+' exports light effect');
  }
 });

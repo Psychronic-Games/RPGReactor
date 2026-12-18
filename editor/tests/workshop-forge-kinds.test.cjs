@@ -156,3 +156,71 @@ test('a piece of music carries its take (a FLAC over 8 MB too); added twice, the
     assert.equal(Items.textureName('../x.flac', 'music'), '');
     assert.equal(Items.textureName('take-abc.mp3', 'music'), '');
 });
+
+test('Workshop Share and From the Workshop tabs group Forge designs into their respective category sections', () => {
+    const vm = require('node:vm');
+    global.RRWorkshopItems = Items;
+    global.window = {};
+    try {
+        const ForgeWorkshop = require('../src/forge/Workshop/WorkshopTool.js');
+        const ws = new ForgeWorkshop();
+        ws._t = s => s;
+
+        const designs = [
+            { kind: 'project', name: 'My RPG' },
+            { kind: 'character3d', name: 'Hero' },
+            { kind: 'character3d', name: 'Mage' },
+            { kind: 'prop3d', name: 'Elevator' },
+            { kind: 'music', name: 'Boss Theme' },
+            { kind: 'voice', name: 'Innkeeper' },
+            { kind: 'icon', name: 'Fire Sword' }
+        ];
+        const plugins = [
+            { kind: 'plugin', scope: 'game', name: 'DayNight' },
+            { kind: 'plugin', scope: 'editor', name: 'MapCount' }
+        ];
+        const shareSections = ws._shareSections(designs, plugins);
+        assert.deepEqual(
+            shareSections.map(s => [s.id, s.heading, s.items.length, !!s.compact]),
+            [
+                ['project', 'Project', 1, false],
+                ['character3d', 'Characters', 2, false],
+                ['prop3d', 'Props', 1, false],
+                ['voice', 'Voices', 1, false],
+                ['music', 'Music', 1, false],
+                ['icon', 'Icons', 1, false],
+                ['plugin-game', 'Game Plugins', 1, true],
+                ['plugin-editor', 'Editor Plugins', 1, true]
+            ]
+        );
+
+        const subSections = ws._subscribedSections([
+            { item: { id: '1' }, info: {}, read: { kind: 'music', name: 'Track' } },
+            { item: { id: '2' }, info: {}, read: { kind: 'project', name: 'Sample' } },
+            { item: { id: '3' }, info: {}, read: { kind: 'plugin', scope: 'editor', name: 'Helper' } },
+            { item: { id: '4' }, info: {}, read: { kind: 'animation', name: 'Slash' } },
+            { item: { id: '5' }, info: {}, read: null }
+        ]);
+        assert.deepEqual(
+            subSections.map(s => [s.id, s.heading, s.items.length]),
+            [
+                ['project', 'Projects', 1],
+                ['animation', 'Animations', 1],
+                ['music', 'Music', 1],
+                ['plugin-editor', 'Editor Plugins', 1],
+                ['other', 'Other', 1]
+            ]
+        );
+    } finally {
+        delete global.RRWorkshopItems;
+        delete global.window;
+    }
+
+    const sb = { globalThis: {} };
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'src', 'I18nReviewedTranslations.js'), 'utf8'), sb);
+    for (const key of ['Projects', 'Icons']) {
+        for (const [loc, map] of Object.entries(sb.globalThis.RR_REVIEWED_TRANSLATIONS.text)) {
+            assert.ok(typeof map[key] === 'string' && map[key].length > 0, `${loc}: missing ${key}`);
+        }
+    }
+});

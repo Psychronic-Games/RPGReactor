@@ -183,7 +183,7 @@ test('a batch lets go of its arrays once uploaded, and every batch is made again
 test('the game and the editor bring the batches up to date before a frame\'s first pass', () => {
     const core = read('runtime/reactor_3d.js');
     assert.match(core, /Reactor3D\.prepareWorldFrame = function\(renderer, mapScene, scene, camera, shadows, scale\) \{\n[\s\S]{0,200}?Reactor3D\.DrawBatches\.flush\(renderer\);/);
-    assert.match(read('editor/src/MapEditor3D.js'), /renderFrame\(scene\) \{\n[\s\S]{0,200}?Reactor3D\.DrawBatches\.flush\(this\.renderer\);/);
+    assert.match(read('editor/src/MapEditor3D.js'), /renderFrame\(scene\) \{\n[\s\S]{0,400}?Reactor3D\.DrawBatches\.flush\(this\.renderer\);/);
     assert.match(read('runtime/reactor_3d_world.js'), /if \(Reactor3D\.DrawBatches\) Reactor3D\.DrawBatches\.add\(this, mesh,/);
     assert.match(read('runtime/reactor_3d_foliage.js'), /batches\.add\(this, mesh, cx \* size, cy \* size, FOLIAGE_SORT\)/);
     assert.match(read('editor/src/utils/MeshBvh.js'), /mesh\.visible \|\| \(mesh\.userData && mesh\.userData\.rrBatchedIn\)/, 'a hidden batched chunk is still picked');

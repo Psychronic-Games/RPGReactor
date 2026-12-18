@@ -283,30 +283,33 @@
             const WHITE = { r: 255, g: 255, b: 255 };
             const D = p.life;
             const kids = [
-                // impact heart
-                // No center starburst — the expanding rings and the dust
-                // wave ARE this effect's identity.
-                L.flash({ tex: 0, color: wave, from: 3, to: 8, size: 7, duration: 8, alpha: 130, fadeOut: 6 }),
-                // radial dust wave: dark normal-blend gusts racing outward
-                L.burst({ tex: 3, color: earth, count: 30, size: 2.1, speed: 0.19, radius: 2.4, blend: 1, alpha: 165,
-                          start: 2, duration: Math.round(D * 0.55), cadence: 0.3, fadeOut: Math.round(D * 0.28) }),
-                // pebbles with glint dust
-                L.burst({ tex: 2, color: earth, color2: { r: 60, g: 45, b: 30 }, count: Math.round(p.debris * 0.6), size: 0.95, speed: 0.11,
+                // Crisp impact flash + starburst
+                L.flash({ tex: 6, color: WHITE, from: 2.2, to: 6.2, size: 5.5, duration: 10, alpha: 235, fadeOut: 7 }),
+                L.flash({ tex: 0, color: wave, from: 2.4, to: 7.2, size: 6.2, duration: 14, alpha: 185, fadeOut: 9 }),
+                // Radial dust wave: softer earth billow expanding with the shock front
+                L.burst({ tex: 3, color: earth, count: 22, size: 1.85, speed: 0.16, radius: 1.8, blend: 1, alpha: 135,
+                          start: 2, duration: Math.round(D * 0.55), cadence: 0.35, fadeOut: Math.round(D * 0.28) }),
+                // Sparkling flying shards & pebbles kicked up by the shockwave
+                L.burst({ tex: 5, color: WHITE, color2: wave, count: Math.max(8, p.debris), size: 0.55, speed: 0.15,
+                          gravity: 0.0045, up: true, duration: Math.round(D * 0.55), cadence: 0.2,
+                          dust: { tex: 5, color: wave, size: 0.25 } }),
+                L.burst({ tex: 2, color: earth, color2: { r: 65, g: 50, b: 36 }, count: Math.round(p.debris * 0.7), size: 0.65, speed: 0.12,
                           gravity: 0.005, up: true, duration: Math.round(D * 0.6), cadence: 0.25 }),
-                L.motes({ tex: 5, color: { r: 230, g: 210, b: 170 }, count: 14, size: 0.35, radius: 4, vy: 0.012,
-                          duration: D, cadence: 2 }),
+                L.motes({ tex: 5, color: wave, count: 16, size: 0.38, radius: 3.4, vy: 0.016,
+                          duration: D, cadence: 1.6 }),
             ];
+            // Incandescent ground shockwave rings sized to stay cleanly framed in view
             for (let i = 0; i < p.rings; i++) {
-                kids.push(L.shockRing({ tex: 1, color: i === 0 ? WHITE : wave, size: 30 + i * 8, from: 3,
-                                        width: 0.2 + i * 0.05, start: i * 5,
-                                        duration: Math.round(D * (0.4 + i * 0.14)), alpha: 255 - i * 25, billboard: 2 }));
+                kids.push(L.shockRing({ tex: 1, color: i === 0 ? WHITE : wave, size: 11.5 + i * 3.5, from: 1.6,
+                                        width: 0.16 + i * 0.04, start: i * 5,
+                                        duration: Math.round(D * (0.45 + i * 0.14)), alpha: 255 - i * 25, billboard: 2 }));
             }
             if (p.cracks > 0) {
-                kids.push(L.burst({ tex: 4, color: { r: 45, g: 36, b: 26 }, count: p.cracks, size: 2.4, speed: 0.06,
-                                    blend: 1, alpha: 200, duration: Math.round(D * 0.5), cadence: 0.15,
+                kids.push(L.burst({ tex: 4, color: wave, color2: earth, count: p.cracks, size: 1.9, speed: 0.08,
+                                    blend: 2, alpha: 195, duration: Math.round(D * 0.48), cadence: 0.15,
                                     fadeOut: Math.round(D * 0.25) }));
             }
-            return [L.act({ duration: D + 30, tiltX: -72 * D2R2, scale: p.size / 6.5 }, kids)];
+            return [L.act({ duration: D + 30, tiltX: -66 * D2R2, scale: p.size / 10 }, kids)];
         },
     });
 

@@ -819,11 +819,11 @@ Game_Action.prototype.apply = function(target) {
     }
     this.updateLastTarget(target);
     ReactorEvents.emit("actionApplied", { action: this, subject: this.subject(), target, result });
-    if (typeof ReactorCommonEventHooks !== "undefined") {
+    if (typeof ReactorCommonEventHooks !== "undefined" && result.used) {
         const hookCtx = { action: this, subject: this.subject(), target, result };
-        if (result.isHit() && result.critical) {
+        if (result.isHit() && !result.dodged && result.critical) {
             ReactorCommonEventHooks.run("onCritical", hookCtx);
-        } else if (result.evaded) {
+        } else if (result.evaded || result.dodged) {
             ReactorCommonEventHooks.run("onEvade", hookCtx);
         } else if (result.missed) {
             ReactorCommonEventHooks.run("onMiss", hookCtx);

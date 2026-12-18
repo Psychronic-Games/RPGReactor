@@ -688,6 +688,9 @@
             const battler = this.battler(unit);
             if (battler) battler.onBattleStart(false);
         }
+        if (typeof ReactorCommonEventHooks !== "undefined") {
+            ReactorCommonEventHooks.run("preBattle", { fight: this, mode: this._mode, mapId: this._mapId });
+        }
         if (F.feed()) ReactorEvents.emit("mapBattleStart", { serial: this._serial, mode: this._mode, mapId: this._mapId });
         return this._serial;
     };
@@ -2222,6 +2225,9 @@
         character.turnTowardCharacter(targetCharacter);
         // (A scope that reaches either side goes to the unit's own when what it does is mend.)
         const targets = this.actionTargets(unit, action, action.isForOpponent() && action.isForFriend() && F.mends(action) ? unit : target);
+        if (typeof ReactorCommonEventHooks !== "undefined") {
+            ReactorCommonEventHooks.run("preAction", { fight: this, subject: battler, action, targets: targets.map(t => this.battler(t)).filter(Boolean) });
+        }
         battler.useItem(action.item());
         this._progress = true;
         this._run = F.makeRun(this, unit, action, targets);
@@ -2539,6 +2545,9 @@
             action.applyGlobal();
         } finally {
             $gameParty._inBattle = inBattle;
+        }
+        if (typeof ReactorCommonEventHooks !== "undefined") {
+            ReactorCommonEventHooks.run("postAction", { fight: this, subject: action.subject(), action });
         }
     };
 
@@ -2993,6 +3002,10 @@
             const fading = this.isFading();
             if (this.isBusy() || fading) { if (!fading) this.noteWait(); return; }
             ending.shown = true;
+            if (typeof ReactorCommonEventHooks !== "undefined") {
+                if (ending.result === F.WIN) ReactorCommonEventHooks.run("preVictory", { fight: this });
+                else if (ending.result === F.LOSE) ReactorCommonEventHooks.run("preDefeat", { fight: this });
+            }
             if (!ending.quiet) {
                 if (ending.result === F.WIN) {
                     AudioManager.playMe($gameSystem.victoryMe());
@@ -3049,6 +3062,10 @@
         this.finishUnits(result);
         if (this.isHere()) this.restoreParty(); else this._followers = null;
         this.finishAround(result);
+        if (typeof ReactorCommonEventHooks !== "undefined") {
+            if (result === F.WIN) ReactorCommonEventHooks.reserve("postVictory");
+            ReactorCommonEventHooks.reserve("postBattle");
+        }
         if (lost) {
             if (canLose) $gameParty.reviveBattleMembers();
             else SceneManager.goto(Scene_Gameover);

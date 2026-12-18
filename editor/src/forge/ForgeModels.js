@@ -177,9 +177,9 @@
             urls: (manifest, entry) => [`${OUR_MIRROR}audio.cpp-gguf/${manifest.revision}/${entry.path}`, hf(manifest, entry)]
         },
         {
-            // Real accented speakers for the voice changer (owner, 2026-12-16): OmniVoice's foreign accents measured as
-            // native English, so the accent changer copies these instead. A man and a woman per accent, about 15 s
-            // each, chosen from the Speech Accent Archive for accent strength, clarity and a quiet recording. 2 MB.
+            // Real accented speakers for the voice changer (v2, 2026-12-17): 522 clean, F0-verified, pitch/age-diverse
+            // speakers across 30 accents (up to 10 men and 10 women per accent) curated from CSTR VCTK (CC-BY-4.0),
+            // GLOBE_V2 (CC0), VoxPopuli en_accented (CC0), and Google FLEURS (CC-BY-4.0), in voices.bin + voices.json (~42 MB).
             id: 'voice-accents',
             ship: false,
             name: 'Accent voices (real speakers)',

@@ -1,131 +1,16 @@
 {
- "version": "v1",
- "source": "Speech Accent Archive (accent.gmu.edu): each voice's page is in voices.json",
+ "version": "v2",
+ "source": "CSTR VCTK (CC-BY-4.0), GLOBE_V2 (Mozilla Common Voice, CC0-1.0), VoxPopuli en_accented (CC0-1.0), and Google FLEURS (CC-BY-4.0). Speaker metadata and byte offsets in voices.json.",
  "files": [
   {
-   "path": "arabic-female.ogg",
-   "size": 89314,
-   "sha256": "1accda5188ebf29b0d167c711a677725735251a813a024e17de83221c8be8ee2"
-  },
-  {
-   "path": "arabic-male.ogg",
-   "size": 91904,
-   "sha256": "75553860ed590cb175a74260329878f3b934663ba0a39dd66e8fa79624d43e32"
-  },
-  {
-   "path": "french-female.ogg",
-   "size": 88041,
-   "sha256": "c9ea1fa9e10445250781f78638847d1c2b920a575962a3987812ddd2bb1d4bf9"
-  },
-  {
-   "path": "french-male.ogg",
-   "size": 84057,
-   "sha256": "9ba63817247417e40d77d5fc7cd777355e5fbef7823741352e314008ffbcf479"
-  },
-  {
-   "path": "german-female.ogg",
-   "size": 80278,
-   "sha256": "b3e843fb05bd8d169fa4a9a9d3d118dc4f69d032a259179c67d147473741a36d"
-  },
-  {
-   "path": "german-male.ogg",
-   "size": 81317,
-   "sha256": "01ff193a23c77f95f124298a141eb49662f946687e3bb2736fc753e401752379"
-  },
-  {
-   "path": "hindi-female.ogg",
-   "size": 94533,
-   "sha256": "211500d96204a5eff7cdef94a915e46b7d6cca0451bd4a06bad0ddb07398bbcd"
-  },
-  {
-   "path": "hindi-male.ogg",
-   "size": 95144,
-   "sha256": "738ec5d1848e718c3b0ae13d8d88bdc6393b8b99b4c1a0722b069abfcc12c6ae"
-  },
-  {
-   "path": "italian-female.ogg",
-   "size": 83137,
-   "sha256": "56d70ac1357a6c5c7771686ebc7725c9e356e55ca7b41830a81e109c495b0ea7"
-  },
-  {
-   "path": "italian-male.ogg",
-   "size": 80751,
-   "sha256": "5ec95897879ff3515c7fe7bd2aeafdf16a69e0d209edf7091f6a84e5dc7f0a01"
-  },
-  {
-   "path": "japanese-female.ogg",
-   "size": 94202,
-   "sha256": "4e11dac04b315805e3baa4ff8fe92c16ec223692a9cc89a887f2b3671eb0d452"
-  },
-  {
-   "path": "japanese-male.ogg",
-   "size": 102469,
-   "sha256": "1b32386cc3af259213e0d1e24ec71e63bbce5a85a1e4d7f4dd60182c18472a14"
-  },
-  {
-   "path": "korean-female.ogg",
-   "size": 91975,
-   "sha256": "5c92fa4ac7e6ee865227cf8fa5dd770750e8b1f7836894e2ccf42ac88e7887f2"
-  },
-  {
-   "path": "korean-male.ogg",
-   "size": 102866,
-   "sha256": "187c20a9630d80d62992aa173da4ffcb3b28ed7719e8d9cd57bcd8988ed5a658"
-  },
-  {
-   "path": "mandarin-female.ogg",
-   "size": 103490,
-   "sha256": "978cfcb138c1bc5e0b851231c8122c6b5876601bc4ccc4b4df23be6069ceac8c"
-  },
-  {
-   "path": "mandarin-male.ogg",
-   "size": 84190,
-   "sha256": "784245103960bee39eaa8a7e7f43d77dd7bfa81275fbb9fc1c05616ef9726d9f"
-  },
-  {
-   "path": "portuguese-female.ogg",
-   "size": 90077,
-   "sha256": "986312b3b71154852825335efdfc5061ba78477e4eec28d7a474416f6fd3ec75"
-  },
-  {
-   "path": "portuguese-male.ogg",
-   "size": 99952,
-   "sha256": "738e956f33e7510437ca4f506ea77890181de8f5c0d33f9720362ebe37c35ae4"
-  },
-  {
-   "path": "russian-female.ogg",
-   "size": 87779,
-   "sha256": "46cc45a95efcd1447d010d2f57e6df93eb69014767bdd45d547ba9da3d42946b"
-  },
-  {
-   "path": "russian-male.ogg",
-   "size": 94868,
-   "sha256": "21707e39eccb539fd3888820a5a66b3a0ac7c54a1bb35012143810844e602f33"
-  },
-  {
-   "path": "spanish-female.ogg",
-   "size": 90798,
-   "sha256": "50953f4f05e628dd809bd7d3bb733cd530b32c5e182533ea674bf41dca7376c3"
-  },
-  {
-   "path": "spanish-male.ogg",
-   "size": 92968,
-   "sha256": "0bb25bb19495df52e312e945cdab239a258af5c4e5209a24471481d20636bb4f"
-  },
-  {
-   "path": "vietnamese-female.ogg",
-   "size": 87651,
-   "sha256": "e50f702d0b77c38ca649bf074c78be77fa14bcce9197a91eeed66950587733c2"
-  },
-  {
-   "path": "vietnamese-male.ogg",
-   "size": 96422,
-   "sha256": "9fea32e66388ba231cd139d0ef996897c8eb5e08c0441a0fd4906efac9e46ac4"
+   "path": "voices.bin",
+   "size": 43645237,
+   "sha256": "a34daea5c44f2b892f2877147502954dd63dc7aec2f2edd843d300507494234a"
   },
   {
    "path": "voices.json",
-   "size": 5226,
-   "sha256": "c1be7235969170362e6eccd74147814643cae008ab690655d48b81c4b9ef00c2"
+   "size": 238702,
+   "sha256": "b247fb39d708d7d1fb97e7d8ba789d9618e5bae78442952042844377eeaa573d"
   }
  ]
 }

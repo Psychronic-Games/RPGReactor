@@ -12,8 +12,8 @@ const read = file => fs.readFileSync(path.join(editor, file), 'utf8');
 
 /** The Music Generator class, loaded without a browser (its page code only runs when rendered). */
 function loadGenerator(window = {}) {
-    const fn = new Function('window', 'rrEscapeHtml', 'sfxSafeFileName', read('src/forge/MusicGenerator/MusicGenerator.js') + '\nreturn MusicGenerator;');
-    return fn(window, s => s, s => s);
+    const fn = new Function('window', 'rrEscapeHtml', 'sfxSafeFileName', 'require', read('src/forge/MusicGenerator/MusicGenerator.js') + '\nreturn MusicGenerator;');
+    return fn(window, s => s, s => s, require);
 }
 /** Enough of AudioBuffer for the loop. */
 class FakeBuffer {
@@ -378,4 +378,233 @@ test('a kept piece is the finished track: saved as exported (loop cut, loop poin
     assert.equal(looped.buffer, buffer, 'played and saved as it is');
     assert.equal(looped.startSample, 12000); assert.equal(looped.endSample, 46000); assert.equal(looped.loops, true);
     g.loopMode = 'off'; assert.equal(g._loopedTake().buffer, buffer, 'the loop setting does not touch it');
+});
+
+test('waveform timeline seeks accurately on click and drag, using the Forge window DPR and rAF', () => {
+    const src = read('src/forge/MusicGenerator/MusicGenerator.js');
+    assert.match(src, /const left = r\.left \+ \(wave\.clientLeft \|\| 0\);\n\s+const width = wave\.clientWidth \|\| r\.width;/, 'uses exact inner canvas box');
+    assert.match(src, /wave\.addEventListener\('pointermove'/, 'supports drag scrubbing and hover guide');
+    assert.match(src, /wave\.addEventListener\('pointerup', endScrub/, 'plays from exact drag release point');
+    assert.match(src, /if \(cache\.buffer !== buffer\) \{ this\._drawWave\(\); return; \}/, 'redraws if looped buffer changed');
+    assert.match(src, /const raf = fn => \(\(this\.root && this\.root\.ownerDocument && this\.root\.ownerDocument\.defaultView\) \|\| window\)\.requestAnimationFrame\(fn\);/, 'ticks on the Forge window rAF');
+    assert.match(src, /const ticket = this\._playTicket = \(this\._playTicket \|\| 0\) \+ 1;/, 'guards concurrent _play calls');
+});
+
+test('expanded default music styles: 36 categorized RPG styles with optimized prompts and 17-locale translations', () => {
+    const vm = require('node:vm');
+    const Generator = loadGenerator(), g = new Generator();
+    g._t = s => s;
+    assert.ok(Generator.STYLES.length >= 36, `expected >= 36 styles, got ${Generator.STYLES.length}`);
+    const ids = new Set(Generator.STYLES.map(s => s.id));
+    assert.equal(ids.size, Generator.STYLES.length, 'every style id is unique');
+    for (const req of ['battle', 'boss', 'scifi-battle', 'overworld', 'town', 'village', 'tavern', 'desert', 'snow', 'ocean', 'ruins', 'volcano', 'stealth', 'steampunk', 'chiptune', 'retro-16bit', 'lofi', 'eastern', 'sacred', 'campfire', 'carnival', 'gameover']) {
+        assert.ok(ids.has(req), `style present: ${req}`);
+    }
+    for (const s of Generator.STYLES) {
+        assert.ok(s.category && s.name && s.prompt, `${s.id} has category, name and prompt`);
+        assert.ok(s.prompt.split(',').length >= 5, `${s.id} has rich comma-separated musical descriptors`);
+        assert.doesNotMatch(s.prompt, /\bfor a fantasy RPG\b|\bfor an RPG\b/i, `${s.id} avoids narrative filler`);
+    }
+    // Category headers render and search matches name, category, and prompt.
+    const full = g._renderStyles();
+    for (const cat of ['Combat & Action', 'Towns & Exploration', 'Dungeons & Atmosphere', 'Sci-Fi & Retro', 'Story & Fanfares']) {
+        assert.ok(full.includes(cat), `renders category header: ${cat}`);
+    }
+    g.search = 'chiptune';
+    assert.ok(g._renderStyles().includes('data-style="chiptune"'));
+    g.search = 'sci-fi & retro';
+    const byCat = g._renderStyles();
+    assert.ok(byCat.includes('data-style="lofi"') && !byCat.includes('data-style="tavern"'), 'category search filters cleanly');
+
+    // All 30 new Music Generator style/organizer strings exist in all 17 reviewed locales.
+    const sb = { globalThis: {} };
+    vm.runInNewContext(read('src/I18nReviewedTranslations.js'), sb);
+    const locales = sb.globalThis.RR_REVIEWED_TRANSLATIONS.text;
+    assert.equal(Object.keys(locales).length, 17);
+    for (const key of ['Combat & Action', 'Towns & Exploration', 'Dungeons & Atmosphere', 'Sci-Fi & Retro', 'Story & Fanfares',
+        'Stealth', 'Tavern', 'Desert', 'Snow & Tundra', 'Ocean Voyage', 'Eastern Temple', 'Sacred Shrine',
+        'Ancient Ruins', 'Volcano', 'Steampunk', 'Chiptune (8-Bit)', 'Retro RPG (16-Bit)', 'Lo-Fi Chill',
+        'Campfire Rest', 'Carnival', 'Game Over', 'Search takes…', 'No takes match.', 'Open takes folder',
+        'Rename take', 'Move take to folder:', 'Delete this take? This cannot be undone.', 'Take {n}']) {
+        for (const [loc, map] of Object.entries(locales)) assert.ok(typeof map[key] === 'string' && map[key].length > 0, `${loc}: missing ${key}`);
+    }
+});
+
+test('music takes organizer: real OS folders, readable #N filenames, move/rename/search/explorer, legacy migration & unlimited retention', async () => {
+    const os = require('node:os');
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rr-mg-takes-'));
+    const shown = [], opened = [];
+    const Generator = loadGenerator({ nw: { Shell: { showItemInFolder: p => shown.push(p), openItem: p => opened.push(p) } } });
+    // Minimal real FLAC header for 44100 Hz, 441000 samples (10.0 s) so header duration parsing works without AudioContext.
+    const X = require('../src/forge/SoundEffectGenerator/AudioExport.js');
+    const sampleBuf = { length: 44100, numberOfChannels: 1, sampleRate: 44100, getChannelData: () => new Float32Array(44100) };
+    const flacBytes = Buffer.from(X.encodeFlac(sampleBuf));
+    try {
+        const takesDir = path.join(tmp, 'forge', 'music_generator', 'takes');
+        fs.mkdirSync(takesDir, { recursive: true });
+        // Seed 15 legacy flat takes (> old cap of 12) + album art on the first one.
+        const legacy = [];
+        for (let i = 0; i < 15; i++) {
+            const id = `take-leg${i}`;
+            fs.writeFileSync(path.join(takesDir, id + '.flac'), flacBytes);
+            const entry = { id, file: id + '.flac', model: 'sa3m', prompt: i === 0 ? 'Heroic castle fanfare with brass and strings' : `Theme number ${i}`, seed: 100 + i, ms: 1200, backend: 'vulkan' };
+            if (i === 0) {
+                fs.writeFileSync(path.join(takesDir, id + '.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
+                entry.cover = { file: id + '.jpg', width: 256, height: 256 };
+            }
+            legacy.push(entry);
+        }
+        fs.writeFileSync(path.join(takesDir, 'takes.json'), JSON.stringify(legacy, null, 2));
+
+        global.sfxWriteFileAtomicSync = (fsMod, target, buf) => fsMod.writeFileSync(target, buf);
+        global.URL = global.URL || {};
+        const origCreate = URL.createObjectURL, origRevoke = URL.revokeObjectURL;
+        URL.createObjectURL = () => 'blob:test';
+        URL.revokeObjectURL = () => {};
+        try {
+            const g = new Generator();
+            g._t = s => s;
+            g.projectController = { getCurrentProject: () => ({ path: tmp }) };
+            g._syncProjectPath();
+            g._audio = { decodeAudioData: async () => new FakeBuffer({ length: 44100, sampleRate: 44100, numberOfChannels: 1 }) };
+            await g._loadTakes();
+
+            assert.equal(g.takes.length, 15, 'all 15 takes preserved (no 12-take cap)');
+            assert.equal(g.takes[0].num, 15, 'chronological numbering assigns newest highest #N');
+            assert.equal(g.takes[14].num, 1, 'oldest legacy take gets #1');
+            assert.ok(Math.abs(g.takes[1].seconds - 1.0) < 0.01, 'FLAC header duration parsed without decoding every take');
+            assert.ok(g.takes[0].buffer, 'active take decoded on load');
+            assert.equal(g.takes[5].buffer, null, 'non-active takes stay lazy until picked');
+            assert.match(g.takes[0].file, /^#15 Heroic castle fanfare.*\.flac$/, 'legacy take-*.flac migrated to readable #N filename');
+            assert.ok(fs.existsSync(path.join(takesDir, g.takes[0].file)), 'migrated FLAC exists on disk');
+            assert.equal(g.takes[0].cover.file, g.takes[0].file.replace(/\.flac$/, '.jpg'), 'cover jpg renamed alongside FLAC');
+            assert.ok(fs.existsSync(path.join(takesDir, g.takes[0].cover.file)), 'migrated cover exists on disk');
+            assert.equal(g.designRecipe(g.takes[0]).cover, 'take-leg0.jpg', 'designRecipe stays compatible with Workshop MG_COVER_NAME');
+
+            // Move take #15 into a nested subfolder on disk: Act 1/Castles
+            g._applyTakeFolder(g.takes[0], 'Act 1/Castles');
+            g._writeTakeList();
+            assert.equal(g.takes[0].folder, 'Act 1/Castles');
+            assert.ok(g.takes[0].file.startsWith('Act 1/Castles/#15 '), 'file moved into real OS subfolder');
+            assert.ok(fs.existsSync(path.join(takesDir, 'Act 1', 'Castles', path.basename(g.takes[0].file))), 'FLAC exists inside real subfolder');
+            assert.ok(fs.existsSync(path.join(takesDir, 'Act 1', 'Castles', path.basename(g.takes[0].cover.file))), 'cover JPG moved alongside FLAC');
+
+            // Rename take #15 and verify files rename inside the subfolder.
+            g.takes[0].name = 'Royal Hall Entrance';
+            g._syncTakeFile(g.takes[0]);
+            g._writeTakeList();
+            assert.equal(g.takes[0].file, 'Act 1/Castles/#15 Royal Hall Entrance.flac');
+            assert.ok(fs.existsSync(path.join(takesDir, 'Act 1', 'Castles', '#15 Royal Hall Entrance.flac')));
+            assert.ok(fs.existsSync(path.join(takesDir, 'Act 1', 'Castles', '#15 Royal Hall Entrance.jpg')));
+
+            // Folder and search filtering
+            g.takeFolder = 'Act 1/Castles';
+            assert.equal(g._filteredTakes('').length, 1);
+            assert.equal(g._filteredTakes('royal')[0].id, 'take-leg0');
+            assert.equal(g._filteredTakes('nonexistent').length, 0);
+            g.takeFolder = '__all__';
+            assert.equal(g._filteredTakes('#15').length, 1);
+            assert.equal(g._filteredTakes('Theme number 7').length, 1);
+
+            // Open in OS Explorer / file manager
+            const revealed = g._openTakeFolder('take-leg0');
+            assert.equal(revealed, path.join(takesDir, 'Act 1', 'Castles', '#15 Royal Hall Entrance.flac'));
+            assert.equal(shown[0], revealed);
+            g.takeFolder = 'Act 1/Castles';
+            const openedFolder = g._openTakeFolder();
+            assert.equal(openedFolder, path.join(takesDir, 'Act 1', 'Castles'));
+            assert.equal(opened[0], openedFolder);
+
+            // Persist & reload preserves folders, custom names, and real subfolder paths.
+            const g2 = new Generator();
+            g2._t = s => s;
+            g2.projectController = { getCurrentProject: () => ({ path: tmp }) };
+            g2._syncProjectPath();
+            g2._audio = g._audio;
+            await g2._loadTakes();
+            assert.equal(g2.takes.length, 15);
+            assert.deepEqual(g2._allTakeFolders(), ['Act 1/Castles']);
+            assert.equal(g2.takes[0].name, 'Royal Hall Entrance');
+            assert.equal(g2.takes[0].file, 'Act 1/Castles/#15 Royal Hall Entrance.flac');
+        } finally {
+            delete global.sfxWriteFileAtomicSync;
+            URL.createObjectURL = origCreate;
+            URL.revokeObjectURL = origRevoke;
+        }
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true });
+    }
+});
+
+test('Mix & Effects (MusicDSP): presets, auto-level, stereo width, speed-scaled loop points, fades, soft-clip & live wiring', async () => {
+    const vm = require('node:vm');
+    const DSP = require('../src/forge/MusicGenerator/MusicDSP.js');
+    assert.equal(DSP.isNeutral(DSP.DEFAULTS), true);
+    assert.equal(DSP.matchPreset(DSP.DEFAULTS), 'original');
+    assert.equal(DSP.matchPreset({ reverb: 45, reverbSize: 80, bass: 1, lowpass: 15, width: 125 }), 'cavern');
+    assert.equal(DSP.matchPreset({ volume: 3 }), 'custom');
+    // Reverb IR L2 norm per channel must stay <= 0.65 (preventing convolution overload/static/distortion).
+    const fakeCtx = { sampleRate: 44100, createBuffer: (ch, len, rate) => new FakeBuffer({ numberOfChannels: ch, length: len, sampleRate: rate }) };
+    for (const sz of [0, 30, 60, 100]) {
+        const ir = DSP.makeReverbIR(fakeCtx, sz);
+        for (let c = 0; c < 2; c++) {
+            const ch = ir.getChannelData(c);
+            let e = 0; for (let i = 0; i < ch.length; i++) e += ch[i] * ch[i];
+            const rmsGain = Math.sqrt(e);
+            assert.ok(rmsGain > 0.5 && rmsGain < 0.65, `IR size ${sz} ch${c} convolution RMS gain ${rmsGain.toFixed(4)} must be ~0.58`);
+        }
+    }
+    assert.equal(DSP.lowpassHz(0), 20000);
+    assert.ok(DSP.lowpassHz(100) <= 360 && DSP.lowpassHz(50) > 1500 && DSP.lowpassHz(50) < 4000);
+    assert.equal(DSP.highpassHz(0), 20);
+    assert.ok(DSP.highpassHz(100) >= 1350);
+    assert.ok(Math.abs(DSP.semitonesForSpeed(2) - 12) < 1e-6);
+
+    // Auto-level brings quiet tracks up and keeps loud tracks safe.
+    global.AudioBuffer = FakeBuffer;
+    try {
+        const quiet = new FakeBuffer({ length: 10000, sampleRate: 10000, numberOfChannels: 2 });
+        for (let i = 0; i < 10000; i++) { quiet.getChannelData(0)[i] = 0.05 * Math.sin(i * 0.1); quiet.getChannelData(1)[i] = -0.05 * Math.sin(i * 0.1); }
+        const gain = DSP.autoLevelGain(quiet);
+        assert.ok(gain > 2.5 && gain <= 4.0, `quiet track boosted smoothly (${gain.toFixed(2)}x)`);
+
+        // Neutral mix returns the original looped track untouched.
+        const looped = { buffer: quiet, start: 0.2, end: 0.8, loops: true, startSample: 2000, endSample: 8000 };
+        assert.equal(await DSP.render(looped, DSP.DEFAULTS), looped, 'neutral mix bypasses rendering');
+
+        // Speed 1.25x scales buffer length and loop points, width 0% collapses L/R to mono, soft-clip caps > 1.0.
+        const loud = new FakeBuffer({ length: 10000, sampleRate: 10000, numberOfChannels: 2 });
+        for (let i = 0; i < 10000; i++) { loud.getChannelData(0)[i] = 0.8; loud.getChannelData(1)[i] = 0.2; }
+        const res = await DSP.render({ buffer: loud, start: 0.2, end: 0.8, loops: false, startSample: 2000, endSample: 8000 }, { speed: 1.25, width: 0, volume: 12, fadeIn: 0.1, fadeOut: 0.1 });
+        assert.equal(res.buffer.length, 8000, '1.25x speed shortens 10000 -> 8000 samples');
+        assert.equal(res.startSample, 1600); assert.equal(res.endSample, 6400);
+        const lMid = res.buffer.getChannelData(0)[4000], rMid = res.buffer.getChannelData(1)[4000];
+        assert.ok(Math.abs(lMid - rMid) < 1e-5, 'width 0% renders mono (L == R)');
+        assert.ok(lMid <= 0.991, `soft-clipper prevents digital clipping (${lMid.toFixed(4)})`);
+        assert.ok(res.buffer.getChannelData(0)[0] < 1e-4 && res.buffer.getChannelData(0)[7999] < 0.05, 'fade-in and fade-out applied when not looping');
+
+        // Looping track skips fade-out so seamless loop never dips at its end.
+        const resLoop = await DSP.render({ buffer: loud, start: 0, end: 1, loops: true, startSample: 0, endSample: 10000 }, { volume: 0, fadeOut: 0.5, width: 50 });
+        assert.ok(resLoop.buffer.getChannelData(0)[9999] > 0.3, 'looping track ignores fadeOut');
+    } finally { delete global.AudioBuffer; }
+
+    // MusicGenerator integration, live speed playhead tracking, index.html loading, and 17-locale coverage.
+    assert.ok(read('index.html').includes('<script src="src/forge/MusicGenerator/MusicDSP.js"></script>'));
+    const src = read('src/forge/MusicGenerator/MusicGenerator.js');
+    assert.match(src, /RRMusicDSP\.createLiveGraph\(this\._audio, this\.mix, autoGain\)/);
+    assert.match(src, /await RRMusicDSP\.render\(rawLooped, this\.mix\)/);
+    const Generator = loadGenerator({ RRMusicDSP: DSP }), g = new Generator();
+    g._t = s => s;
+    const html = g._renderMixSection();
+    for (const ctrl of ['volume', 'speed', 'width', 'bass', 'mid', 'treble', 'lowpass', 'highpass', 'reverb', 'reverbSize', 'fadeIn', 'fadeOut']) {
+        assert.ok(html.includes(`data-mix="${ctrl}"`), `control rendered: ${ctrl}`);
+    }
+    g._audio = { currentTime: 12 };
+    assert.ok(Math.abs(g._headAt({ offset: 5, startedAt: 10, speed: 1.5, duration: 60, node: { loop: false }, looped: { loops: false } }) - 8) < 1e-6, 'playhead advances at live speed');
+
+    const sb = { globalThis: {} };
+    vm.runInNewContext(read('src/I18nReviewedTranslations.js'), sb);
+    for (const key of ['Mix & Effects', 'Mix preset', 'Auto-Level (BGM)', 'Speed / Pitch', 'Stereo Width', 'Muffle', 'Thin', 'Reverb', 'Room Size', 'Fade In', 'Fade Out', 'Underwater / Muffled', 'Behind a Door', 'Retro Radio', 'Cavern Reverb', 'Slowed & Dreamy', 'Urgent / Frantic']) {
+        for (const [loc, map] of Object.entries(sb.globalThis.RR_REVIEWED_TRANSLATIONS.text)) assert.ok(typeof map[key] === 'string' && map[key].length > 0, `${loc}: missing ${key}`);
+    }
 });

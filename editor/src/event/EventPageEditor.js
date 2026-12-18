@@ -1186,7 +1186,7 @@ class EventPageEditor {
                 <span style="flex: 1;">${this._t('event.touchRange')}</span>
                 <input type="number" class="trigger-range-tiles" data-page-index="${pageIndex}" min="0" max="99" step="0.5"
                        value="${Number(page.rrTouchRange) > 0 ? Number(page.rrTouchRange) : 0}"
-                       style="width: 56px; padding: 2px 4px; font-size: 11px;">
+                       style="width: 72px; min-height: 22px; padding: 3px 4px; font-size: 11px;">
             </label>
         `;
 

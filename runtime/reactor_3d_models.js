@@ -15095,7 +15095,7 @@ Reactor3D.MapScene.prototype.syncCharacterModels = function(characters) {
                 && kept.dir8 === (character._reactorDir8 || 0)
                 && kept.trans === !!(character.isTransparent && character.isTransparent())
                 && !character._reactorKnockedOut && !character._reactorRagdoll
-                && (!still.enabled || still.unchanged(kept.holder, character))) {
+                && still.enabled && still.unchanged(kept.holder, character)) {
                 const stride = staticEvery > 1 ? Math.max(propEvery, staticEvery) : propEvery;
                 if (stride > 1 && ((tick + kept.seed) % stride) !== 0) { live.add(kept.key); continue; }
             }

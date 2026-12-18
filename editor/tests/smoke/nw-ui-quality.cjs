@@ -47,6 +47,36 @@ const driver = new WebDriverClient(path.join(sdkRoot, 'chromedriver'));
             reactor.databaseEditorUI.setCurrentProject(loaded);return true;
         })().then(done,e=>done({error:String(e.stack)}));`, [project]);
         assert.equal(opened, true, JSON.stringify(opened));
+        const mainHandle = await driver.windowHandle();
+        const layoutProbeSource = `window.__layoutProbe=(selector)=>{
+            const root=document.querySelector(selector),rect=e=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height,right:r.right,bottom:r.bottom};};
+            const describe=e=>({tag:e.tagName,id:e.id,cls:String(e.className).slice(0,90),text:(e.getAttribute('aria-label')||e.textContent||e.getAttribute('data-field')||'').trim().slice(0,60)});
+            if(!root)return {missing:selector};
+            const issues=[];
+            for(const e of root.querySelectorAll('input,select,textarea,button,.database-section,table')){
+                if(!e.getClientRects().length||getComputedStyle(e).visibility==='hidden'||getComputedStyle(e).opacity==='0')continue;
+                const r=rect(e),p=rect(e.parentElement);
+                if(e.matches('input[type=checkbox]')&&Math.abs(r.w-r.h)>3)issues.push({...describe(e),kind:'stretched-checkbox',rect:r});
+                if(e.matches('input:not([type=checkbox]):not([type=radio]):not([type=range]),select')&&r.w<40)issues.push({...describe(e),kind:'cramped-field',rect:r});
+                if(r.right>p.right+3&&getComputedStyle(e.parentElement).overflowX==='visible')issues.push({...describe(e),kind:'parent-overflow',excess:Math.round(r.right-p.right)});
+            }
+            const panes=[root,...root.querySelectorAll('.database-section-content,.database-detail,[class$="columns-grid"]')].map(e=>({...describe(e),width:e.clientWidth,scroll:e.scrollWidth,overflow:getComputedStyle(e).overflowX})).filter(e=>e.scroll>e.width+3);
+            const windowElement=root.matches('#database-detail')?null:root.getBoundingClientRect().width>=innerWidth-1?[...root.children].find(e=>e.getClientRects().length):root;
+            return {windowRect:windowElement?rect(windowElement):null,rect:rect(root),documentOverflow:document.documentElement.scrollWidth>innerWidth+1,issues,panes};
+        };`;
+        const openDbInWindow = async (type, selectFirst = true) => {
+            await driver.switchToWindow(mainHandle);
+            await driver.execute(`reactor.databaseEditorUI.openDatabase(arguments[0]);`, [type]);
+            await driver.switchToDatabaseWindow(mainHandle);
+            await driver.execute(layoutProbeSource);
+            if (selectFirst) {
+                await driver.execute(`const db=reactor.databaseEditorUI;const first=document.querySelector('#database-list [data-entry-id]');if(first)db._activeDatabaseList?.selectIds([Number(first.dataset.entryId)],Number(first.dataset.entryId));`);
+            }
+        };
+        const closeDbInWindow = async () => {
+            await driver.execute(`document.querySelector('#database-cancel-btn')?.click();`);
+            await driver.switchToWindow(mainHandle);
+        };
 
         if(process.argv.includes('--icons-only')||process.argv.includes('--themes-only')){
             const results=[];
@@ -81,10 +111,10 @@ const driver = new WebDriverClient(path.join(sdkRoot, 'chromedriver'));
                     }
                     if(mode==='light'||!palette)fs.writeFileSync(evidence+'-'+theme+'-workspace.png',Buffer.from(await driver.sessionRequest('GET','/screenshot'),'base64'));
                     if(process.argv.includes('--themes-only')){
-                        await driver.execute(`const db=reactor.databaseEditorUI;db.openDatabase('states');const first=document.querySelector('#database-list [data-entry-id]');if(first)db._activeDatabaseList?.selectIds([Number(first.dataset.entryId)],Number(first.dataset.entryId));`);await pause();
+                        await openDbInWindow('states');await pause();
                         row.listGutter=await driver.execute(`const list=document.querySelector('#database-list'),item=list.querySelector('.database-list-item'),l=list.getBoundingClientRect(),r=item.getBoundingClientRect();return {left:r.left-l.left-list.clientLeft,right:l.left+list.clientLeft+list.clientWidth-r.right};`);
                         assert.ok(row.listGutter.left>=5.9&&row.listGutter.right>=5.9,theme+' list rows have a scrollbar gutter');
-                        row.navigation=await driver.execute(`const nav=document.querySelector('.database-navigation'),last=nav.lastElementChild;last.scrollIntoView({block:'nearest'});const scrolled=nav.scrollTop>0;const active=nav.querySelector('.active');active.scrollIntoView({block:'nearest'});const n=nav.getBoundingClientRect(),a=active.getBoundingClientRect(),c=getComputedStyle(nav);return {left:a.left-n.left-nav.clientLeft,right:n.left+nav.clientLeft+nav.clientWidth-a.right,scrollbarColor:c.scrollbarColor,scrollbarWidth:c.scrollbarWidth,scrolled};`);
+                        row.navigation=await driver.execute(`const nav=document.querySelector('.database-navigation'),last=nav.lastElementChild;last.scrollIntoView({block:'nearest'});const scrolled=nav.scrollHeight<=nav.clientHeight||nav.scrollTop>0;const active=nav.querySelector('.active');active.scrollIntoView({block:'nearest'});const n=nav.getBoundingClientRect(),a=active.getBoundingClientRect(),c=getComputedStyle(nav);return {left:a.left-n.left-nav.clientLeft,right:n.left+nav.clientLeft+nav.clientWidth-a.right,scrollbarColor:c.scrollbarColor,scrollbarWidth:c.scrollbarWidth,scrolled};`);
                         assert.ok(row.navigation.left>=5.9&&row.navigation.right>=5.9,theme+' categories have a scrollbar gutter');
                         assert.ok(row.navigation.scrolled,theme+' categories can scroll to the last item');
                         assert.equal(row.navigation.scrollbarWidth,'thin');
@@ -93,7 +123,7 @@ const driver = new WebDriverClient(path.join(sdkRoot, 'chromedriver'));
                         assert.ok(contrast(...scrollbarColors)>=3,theme+' category scrollbar stands out from its track');
 
                         fs.writeFileSync(evidence+'-'+theme+'-states.png',Buffer.from(await driver.sessionRequest('GET','/screenshot'),'base64'));
-                        await driver.execute(`document.querySelector('#database-cancel-btn').click();`);await pause();
+                        await closeDbInWindow();await pause();
                     }
                     console.log(theme+' icons and contrast pass');
                 }
@@ -108,28 +138,17 @@ const driver = new WebDriverClient(path.join(sdkRoot, 'chromedriver'));
         await driver.execute(`reactor.databaseManager.data.quests=[null,{id:1,name:'Audit Quest',key:'audit',category:'Main',iconIndex:0,difficulty:'Normal',from:'Village Elder',location:'Town',description:'A representative quest with objectives and rewards.',objectives:[{text:'Find the missing item',max:1}],rewards:[],subtext:'',quotes:'',activation:{type:'command'},completion:{type:'command'},note:''}];`);
         await driver.execute('I18n.setLanguage(arguments[0],{persist:false});reactor.optionsManager.applyTheme(arguments[1]);',[option('language')||'en',option('theme')||'dark']);
         const pause=()=>driver.executeAsync('const done=arguments[arguments.length-1];setTimeout(done,180);');
-        await driver.execute(`window.__layoutProbe=(selector)=>{
-            const root=document.querySelector(selector),rect=e=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height,right:r.right,bottom:r.bottom};};
-            const describe=e=>({tag:e.tagName,id:e.id,cls:String(e.className).slice(0,90),text:(e.getAttribute('aria-label')||e.textContent||e.getAttribute('data-field')||'').trim().slice(0,60)});
-            if(!root)return {missing:selector};
-            const issues=[];
-            for(const e of root.querySelectorAll('input,select,textarea,button,.database-section,table')){
-                if(!e.getClientRects().length||getComputedStyle(e).visibility==='hidden'||getComputedStyle(e).opacity==='0')continue;
-                const r=rect(e),p=rect(e.parentElement);
-                if(e.matches('input[type=checkbox]')&&Math.abs(r.w-r.h)>3)issues.push({...describe(e),kind:'stretched-checkbox',rect:r});
-                if(e.matches('input:not([type=checkbox]):not([type=radio]):not([type=range]),select')&&r.w<40)issues.push({...describe(e),kind:'cramped-field',rect:r});
-                if(r.right>p.right+3&&getComputedStyle(e.parentElement).overflowX==='visible')issues.push({...describe(e),kind:'parent-overflow',excess:Math.round(r.right-p.right)});
-            }
-            const panes=[root,...root.querySelectorAll('.database-section-content,.database-detail,[class$="columns-grid"]')].map(e=>({...describe(e),width:e.clientWidth,scroll:e.scrollWidth,overflow:getComputedStyle(e).overflowX})).filter(e=>e.scroll>e.width+3);
-            const windowElement=root.matches('#database-detail')?null:root.getBoundingClientRect().width>=innerWidth-1?[...root.children].find(e=>e.getClientRects().length):root;
-            return {windowRect:windowElement?rect(windowElement):null,rect:rect(root),documentOverflow:document.documentElement.scrollWidth>innerWidth+1,issues,panes};
-        };`);
+        await driver.execute(layoutProbeSource);
         const types=['actors','classes','skills','items','weapons','armors','enemies','troops','states','animations','tilesets','reactor3d','commonEvents','userInterfaces','actionSequences','quests','system1','system2','types','terms'];
         for(const [width,height] of (option('sizes')||'1920x1080,1366x768,1280x720,1024x768').split(',').map(s=>s.split('x').map(Number))){
             // Below the desktop minimum is a layout stress test, not a changed app preference.
+            await driver.switchToWindow(mainHandle);
             await driver.execute('nw.Window.get().setMinimumSize(800,600);nw.Window.get().unmaximize();');
             await driver.sessionRequest('POST','/window/rect',{width,height});await pause();
             assert.deepEqual(await driver.execute('return [innerWidth,innerHeight];'),[width,height]);
+            await openDbInWindow(types[0], false);
+            await driver.execute('nw.Window.get().setMinimumSize(800,600);nw.Window.get().unmaximize();');
+            await driver.sessionRequest('POST','/window/rect',{width,height});await pause();
             for(const type of types){
                 await driver.execute(`const db=reactor.databaseEditorUI;db.openDatabase(arguments[0]);const first=document.querySelector('#database-list [data-entry-id]');if(first)db._activeDatabaseList?.selectIds([Number(first.dataset.entryId)],Number(first.dataset.entryId));`,[type]);await pause();
                 const row=await driver.execute('return __layoutProbe("#database-detail");');
@@ -159,7 +178,7 @@ const driver = new WebDriverClient(path.join(sdkRoot, 'chromedriver'));
                     result.checks.push('Pixelated Rendering stays square at '+width);
                 }
             }
-            await driver.execute('document.querySelector("#database-cancel-btn").click();');
+            await closeDbInWindow();
         const dialogs = [
             ['Plugin manager','#plugin-manager-modal','reactor.pluginManager.show();reactor.pluginManager.selectPluginFromEvent(0);','reactor.pluginManager.hide();'],
             ['Resource manager','#resource-manager-modal','reactor.resourceManager.show();','reactor.resourceManager.close();'],
@@ -187,17 +206,31 @@ const driver = new WebDriverClient(path.join(sdkRoot, 'chromedriver'));
                 ['Color','.rr-color-picker-overlay',`RRColorPickerModal.open({onPick:()=>{}});`,`document.querySelector('.rr-color-picker-overlay button').click();`]
             );
             for(const [name,selector,open,close] of dialogs){
-                await driver.execute(open);await pause();
+                const inDb = name === 'Database' || name === 'Trait' || name === 'Effect';
+                await driver.switchToWindow(mainHandle);
+                await driver.execute(open);
+                if (inDb) await driver.switchToDatabaseWindow(mainHandle);
+                const handles = await driver.sessionRequest('GET', '/window/handles');
+                for (const handle of handles) {
+                    await driver.switchToWindow(handle);
+                    if (await driver.execute('return !!document.querySelector(arguments[0]);', [selector])) {
+                        await driver.execute(layoutProbeSource);
+                        break;
+                    }
+                }
+                await pause();
                 const row=await driver.execute('return __layoutProbe(arguments[0]);',[selector]);
                 result.dialogs.push({name,width,height,...row});
                 if(!option('no-screenshots'))fs.writeFileSync(evidence+'-'+width+'-'+name.replaceAll(' ','-')+'.png',Buffer.from(await driver.sessionRequest('GET','/screenshot'),'base64'));
-                const tabs=await driver.execute('return document.querySelector(arguments[0]).querySelectorAll(".trait-tab,.effect-tab,.rr-cb-tab").length;',[selector]);
+                const tabs=await driver.execute('const el=document.querySelector(arguments[0]);return el?el.querySelectorAll(".trait-tab,.effect-tab,.rr-cb-tab").length:0;',[selector]);
                 for(let tab=0;tab<tabs;tab++){
                     await driver.execute('document.querySelector(arguments[0]).querySelectorAll(".trait-tab,.effect-tab,.rr-cb-tab")[arguments[1]].click();',[selector,tab]);await pause();
                     result.tabs.push({name,width,height,tab,...await driver.execute('return __layoutProbe(arguments[0]);',[selector])});
                 }
                 fs.writeFileSync(evidence+'-result.json',JSON.stringify(result,null,2));
-                await driver.execute(close);await pause();
+                await driver.execute(close);
+                await driver.switchToWindow(mainHandle);
+                await pause();
                 console.log(name,width,row.issues?.length);
             }
         }

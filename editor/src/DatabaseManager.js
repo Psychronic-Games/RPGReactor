@@ -705,6 +705,55 @@ class DatabaseManager {
         return folders ? folders.foldersIn(this.data.editorFolders, section, validIds) : [];
     }
 
+    pruneSectionFolders(section, entriesOrMaximum) {
+        const folders = this.editorFoldersModule();
+        if (!folders || !this.data.editorFolders) return;
+        this.data.editorFolders = folders.prune(this.data.editorFolders, section, entriesOrMaximum);
+    }
+
+    /**
+     * Persist a single section (e.g. a map's event folders) into Database.folders.json
+     * without prematurely saving unapplied Database folder edits in other sections, and
+     * update the Database Cancel baseline so Cancel does not revert this section.
+     */
+    async saveSectionFolders(projectPath, section) {
+        const folders = this.editorFoldersModule();
+        if (!folders || !this.fs || !this.path || !section) return true;
+        const filePath = this.path.join(projectPath, 'data', folders.FILENAME);
+        if (this.editorFoldersLoadError && this.fs.existsSync(filePath)) {
+            console.error(`Refusing to overwrite unreadable ${folders.FILENAME}:`, this.editorFoldersLoadError);
+            return false;
+        }
+        let base;
+        if (typeof this.savedState.editorFolders === 'string') {
+            try { base = folders.normalize(JSON.parse(this.savedState.editorFolders)); } catch (_e) { base = folders.create(); }
+        } else {
+            base = folders.normalize(this.data.editorFolders);
+        }
+        const secData = this.data.editorFolders?.sections?.[section];
+        if (secData && typeof secData === 'object' && Object.keys(secData).length > 0) {
+            base.sections[section] = { ...secData };
+        } else {
+            delete base.sections[section];
+        }
+        const normalized = folders.normalize(base);
+        if (folders.isEmpty(normalized) && !this.fs.existsSync(filePath)) {
+            this.savedState.editorFolders = this.serialize(normalized);
+            this.adoptSavedState(['editorFolders']);
+            return true;
+        }
+        try {
+            this._writeFileAtomic(this.fs, filePath, JSON.stringify(normalized));
+            this.editorFoldersLoadError = null;
+            this.savedState.editorFolders = this.serialize(normalized);
+            this.adoptSavedState(['editorFolders']);
+            return true;
+        } catch (error) {
+            console.error(`Error saving ${folders.FILENAME}:`, error);
+            return false;
+        }
+    }
+
     captureSavedState(dataKey = null) {
         const entries = dataKey
             ? this.dataFiles.filter(([key]) => key === dataKey)

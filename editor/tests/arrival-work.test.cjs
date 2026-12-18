@@ -176,5 +176,5 @@ test('the haze sits out until its programs are built, then never asks again; the
     assert.equal(H.ready({ extensions: { has: () => false } }), true);
     H.WAIT = false;
     try { assert.equal(H.ready(fakeRenderer(() => false)), true); } finally { H.WAIT = true; }
-    assert.match(read('reactor_3d.js'), /    draw\(renderer, target, camera, list, split\) \{\n        if \(!this\.ready\(renderer\)\) return;/);
+    assert.match(read('reactor_3d.js'), /    draw\(renderer, target, camera, list, split, scene\) \{\n        if \(!this\.ready\(renderer\)\) return;/);
 });

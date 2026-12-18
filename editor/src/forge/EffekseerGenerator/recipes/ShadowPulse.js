@@ -25,100 +25,107 @@ RR_EFK_RECIPE_REGISTRY.push({
         const L = RR_EfkLayers;
         const { rf, rv3, v3 } = B;
         const violet = U.hexToRgba(p.color);
-        const dim = U.dim(violet, 0.4);
-        const WHITE = { r: 255, g: 255, b: 255 };
-        const INK = { r: 4, g: 2, b: 8 };
+        const bright = {
+            r: Math.min(255, Math.round(violet.r * 1.35 + 65)),
+            g: Math.min(255, Math.round(violet.g * 1.25 + 35)),
+            b: Math.min(255, Math.round(violet.b * 1.25 + 65)),
+        };
+        const dim = U.dim(violet, 0.55);
+        const WHITE = { r: 255, g: 240, b: 255 };
+        const INK = { r: 6, g: 2, b: 14 };
         const D = p.life;
         const R = p.radius;
         const bindAlways = { translationBindType: 2, rotationBindType: 2, scalingBindType: 2 };
 
-        // ── act 1: GATHER — a violet ring contracts into the heart
+        // ── act 1: GATHER — a bright violet ring contracts into the void heart
         const gather = B.makeNode(RR_EfkFormat.NODE_TYPE.RING, {
-            commonValues: { ...bindAlways, maxGeneration: 1, life: rf(Math.round(D * 0.18)) },
-            scaling: { type: 4, start: rf(R * 0.6), end: rf(R * 0.07), params: [0, 0, 1] },
+            commonValues: { ...bindAlways, maxGeneration: 1, life: rf(Math.round(D * 0.20)) },
+            scaling: { type: 4, start: rf(R * 0.85), end: rf(R * 0.12), params: [0, 0, 1] },
             rendererCommon: {
                 colorTextureIndex: 0, alphaBlend: 2,
                 fadeInType: 1, fadeIn: { frame: 3, params: [0, 0, 0] },
             },
             rendererParams: {
-                billboard: 2, vertexCount: 48,
-                outerLocation: { type: 0, location: { x: 1.15, y: 0 } },
-                innerLocation: { type: 0, location: { x: 0.85, y: 0 } },
+                billboard: 0, vertexCount: 48,
+                outerLocation: { type: 0, location: { x: 1.18, y: 0 } },
+                innerLocation: { type: 0, location: { x: 0.82, y: 0 } },
                 outerColor: L.fixed(violet, 0),
-                centerColor: L.fixed(violet, 190),
-                innerColor: L.fixed(WHITE, 120),
+                centerColor: L.fixed(bright, 235),
+                innerColor: L.fixed(WHITE, 165),
             },
         });
 
-        // ── act 2: PULSE — black wave, violet rim, filament star
-        const t0 = Math.round(D * 0.16);   // detonation frame
+        // ── act 2: PULSE — dark wave framed by luminous violet shockwaves + filament star
+        const t0 = Math.round(D * 0.14);
         const inkWave = B.makeNode(RR_EfkFormat.NODE_TYPE.RING, {
-            commonValues: { ...bindAlways, maxGeneration: 2, life: rf(Math.round(D * 0.42)),
-                            generationTime: rf(Math.round(D * 0.2)), generationTimeOffset: rf(t0) },
-            scaling: { type: 4, start: rf(R * 0.08), end: rf(R * 0.62), params: [0, 0, 1] },
+            commonValues: { ...bindAlways, maxGeneration: 2, life: rf(Math.round(D * 0.45)),
+                            generationTime: rf(Math.round(D * 0.18)), generationTimeOffset: rf(t0) },
+            scaling: { type: 4, start: rf(R * 0.15), end: rf(R * 0.88), params: [0, 0, 1] },
             rendererCommon: {
-                colorTextureIndex: 0, alphaBlend: 1,   // darkness swallows
+                colorTextureIndex: 0, alphaBlend: 1,
                 fadeOutType: 1, fadeOut: { frame: Math.round(D * 0.2), params: [0, 0, 0] },
             },
             rendererParams: {
-                billboard: 2, vertexCount: 48,
-                outerLocation: { type: 0, location: { x: 1.25, y: 0 } },
-                innerLocation: { type: 0, location: { x: 0.7, y: 0 } },
+                billboard: 0, vertexCount: 48,
+                outerLocation: { type: 0, location: { x: 1.24, y: 0 } },
+                innerLocation: { type: 0, location: { x: 0.72, y: 0 } },
                 outerColor: L.fixed(INK, 0),
-                centerColor: L.fixed(INK, 235),
+                centerColor: L.fixed(INK, 220),
                 innerColor: L.fixed(INK, 40),
             },
         });
         const kids = [
             gather,
             inkWave,
-            L.shockRing({ tex: 0, color: violet, size: R * 2.6, from: R * 0.4, width: 0.1,
-                          start: t0, duration: Math.round(D * 0.4), alpha: 220 }),
-            L.shockRing({ tex: 0, color: WHITE, size: R * 2.0, from: R * 0.3, width: 0.06,
-                          start: t0 + 2, duration: Math.round(D * 0.3), alpha: 150 }),
-            L.flash({ tex: 4, color: violet, from: R * 0.6, to: R * 1.1, size: R * 0.9,
-                      start: t0, duration: Math.round(D * 0.3), alpha: 235, fadeOut: Math.round(D * 0.16) }),
-            L.flash({ tex: 4, color: WHITE, from: R * 0.55, to: R * 1.0, size: R * 0.8,
-                      start: t0, duration: 10, alpha: 200, fadeOut: 7 }),
+            L.shockRing({ tex: 0, color: bright, size: R * 1.45, from: R * 0.22, width: 0.13,
+                          start: t0, duration: Math.round(D * 0.48), alpha: 245 }),
+            L.shockRing({ tex: 0, color: violet, size: R * 1.75, from: R * 0.30, width: 0.10,
+                          start: t0 + 6, duration: Math.round(D * 0.52), alpha: 215 }),
+            L.shockRing({ tex: 0, color: WHITE, size: R * 1.15, from: R * 0.18, width: 0.07,
+                          start: t0 + 2, duration: Math.round(D * 0.34), alpha: 205 }),
+            L.flash({ tex: 4, color: bright, from: R * 0.45, to: R * 1.25, size: R * 1.0,
+                      start: t0, duration: Math.round(D * 0.36), alpha: 245, fadeOut: Math.round(D * 0.2) }),
+            L.flash({ tex: 4, color: WHITE, from: R * 0.35, to: R * 0.85, size: R * 0.75,
+                      start: t0, duration: 12, alpha: 225, fadeOut: 8 }),
         ];
 
-        // Anti-glow heart: hard black orb + light-swallowing halo with a
-        // breathing violet rim (regenerating crossfade layers).
+        // Luminous violet eclipse corona framing a pitch-black void core (clearly readable on dark AND bright maps!)
         const heart = (size, tex, color, alpha, cycle, offset) => B.makeNode(RR_EfkFormat.NODE_TYPE.SPRITE, {
             commonValues: { ...bindAlways, maxGeneration: 99999, life: rf(cycle),
                             generationTime: rf(Math.round(cycle / 2)), generationTimeOffset: rf(offset || t0) },
-            scaling: { type: 4, start: rf(size * 0.82), end: rf(size * 1.12), params: [0, 0, 1] },
+            scaling: { type: 4, start: rf(size * 0.85), end: rf(size * 1.15), params: [0, 0, 1] },
             rendererCommon: {
                 colorTextureIndex: tex, alphaBlend: color === INK ? 1 : 2,
-                fadeInType: 1, fadeIn: { frame: Math.round(cycle * 0.35), params: [0, 0, 0] },
-                fadeOutType: 1, fadeOut: { frame: Math.round(cycle * 0.4), params: [0, 0, 0] },
+                fadeInType: 1, fadeIn: { frame: Math.round(cycle * 0.3), params: [0, 0, 0] },
+                fadeOutType: 1, fadeOut: { frame: Math.round(cycle * 0.35), params: [0, 0, 0] },
             },
             rendererParams: { allColor: L.fixed(color, alpha) },
         });
         const heartWrap = B.makeNode(RR_EfkFormat.NODE_TYPE.NONE, {
-            commonValues: { ...bindAlways, maxGeneration: 1, generationTimeOffset: rf(t0), life: rf(Math.round(D * 0.7)) },
+            commonValues: { ...bindAlways, maxGeneration: 1, generationTimeOffset: rf(t0), life: rf(Math.round(D * 0.78)) },
             children: [
-                heart(R * 1.0, 2, INK, 245, 34, 0),
-                heart(R * 1.25, 1, INK, 190, 46, 0),
-                heart(R * 1.1, 3, violet, 130, 40, 13),
-                heart(R * 0.85, 2, violet, 110, 28, 7),
+                heart(R * 1.65, 3, violet, 205, 38, 0),
+                heart(R * 1.30, 2, bright, 195, 28, 6),
+                heart(R * 0.62, 2, INK, 250, 34, 0),
+                L.shockRing({ tex: 0, color: bright, from: R * 0.30, size: R * 0.42, width: 0.15,
+                              start: 0, duration: Math.round(D * 0.72), alpha: 245 }),
             ],
         });
         kids.push(heartWrap);
 
-        // ── act 3: WRITHE — shadow flames, tendrils, orbiting glints
+        // ── act 3: WRITHE — shadow-violet flames, curling tendrils, glowing void sparks
         if (p.gloom > 0) {
-            kids.push(L.puffs({ tex: 1, color: INK, count: p.gloom + 4, size: R * 0.8, area: R * 0.85,
-                                rise: 0.035, alpha: 210, start: t0, duration: Math.round(D * 0.75),
+            kids.push(L.puffs({ tex: 1, color: dim, count: p.gloom + 4, size: R * 0.72, area: R * 0.75,
+                                rise: 0.032, alpha: 185, start: t0, duration: Math.round(D * 0.78),
                                 cadence: 1.4, fadeOut: Math.round(D * 0.3) }));
-            kids.push(L.puffs({ tex: 3, color: dim, count: Math.round(p.gloom * 0.7), size: R * 0.55,
-                                area: R * 0.7, rise: 0.05, alpha: 130, start: t0 + 4,
-                                duration: Math.round(D * 0.7), cadence: 1.8, fadeOut: Math.round(D * 0.28) }));
+            kids.push(L.burst({ tex: 3, color: bright, color2: violet, count: Math.round(p.gloom * 1.2 + 6), size: R * 0.42,
+                                speed: 0.085, radius: R * 0.35, start: t0 + 2,
+                                duration: Math.round(D * 0.7), cadence: 0.9, fadeOut: 12 }));
         }
-        kids.push(L.tendrils({ tex: 2, color: violet, count: 9, speed: 0.09, curl: 0.06, tail: 22,
-                               width: 0.22, start: t0, duration: Math.round(D * 0.6), alpha: 200 }));
-        kids.push(L.motes({ tex: 5, color: violet, count: 16, size: 0.5, radius: R * 1.4, vy: 0.018,
-                            start: t0, duration: Math.round(D * 0.8), cadence: 1.2, alpha: 235 }));
+        kids.push(L.tendrils({ tex: 2, color: bright, count: 11, speed: 0.10, curl: 0.065, tail: 24,
+                               width: 0.28, start: t0, duration: Math.round(D * 0.68), alpha: 240 }));
+        kids.push(L.motes({ tex: 5, color: bright, count: 22, size: 0.62, radius: R * 1.2, vy: 0.024,
+                            start: t0, duration: Math.round(D * 0.85), cadence: 1.0, alpha: 250 }));
 
         return [L.act({ duration: D + 25 }, kids)];
     },

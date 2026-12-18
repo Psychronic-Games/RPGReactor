@@ -56,50 +56,49 @@
       ctx.restore();
     }
 
-    // ── 2. GROUND CLOUD PUFFS ─────────────────────────────────────────────
-    const puffBlur = effectRadius * 0.19;
+    // ── 2. GROUND CLOUD PUFFS (volumetric billowing radial puffs, zero filter stutter) ──
     for (let i = 0; i < cloudCount; i++) {
       const angle  = (i / cloudCount) * Math.PI * 2;
-      const baseR  = 0.5 + rA(i) * 0.3;
+      const baseR  = 0.48 + rA(i) * 0.34;
       const drift  = Math.sin(t * Math.PI * 2 * rc + i * 1.3) * 0.06;
       const lx     = Math.cos(angle) * (baseR + drift);
       const lz     = Math.sin(angle) * (baseR + drift) * 0.55;
       const ly     = -0.05 + Math.sin(t * Math.PI * 2 * rc + i * 0.7) * 0.045;
 
       const p      = proj3(lx, ly, lz);
-      const puffR  = effectRadius * (0.21 + rB(i) * 0.13);
-      const alpha  = opacity * (0.55 + 0.2 * Math.sin(t * Math.PI * 2 * 2 + i * 1.1));
-      const puffColor = mixHexColors(primaryColor, secondaryColor, (baseR / 0.8) * 0.65);
+      const puffR  = effectRadius * (0.28 + rB(i) * 0.16);
+      const alpha  = opacity * (0.62 + 0.22 * Math.sin(t * Math.PI * 2 * 2 + i * 1.1));
+      const puffColor = mixHexColors(primaryColor, secondaryColor, (baseR / 0.85) * 0.58);
 
-      ctx.save();
-      ctx.filter = `blur(${puffBlur}px)`;
-      for (let j = 0; j < 4; j++) {
-        const ox = (rA(i * 10 + j) - 0.5) * puffR * 0.65;
-        const oy = (rB(i * 10 + j) - 0.5) * puffR * 0.45;
-        const or = puffR * (0.72 + rA(i * 7 + j) * 0.38);
+      for (let j = 0; j < 3; j++) {
+        const ox = (rA(i * 10 + j) - 0.5) * puffR * 0.6;
+        const oy = (rB(i * 10 + j) - 0.5) * puffR * 0.42;
+        const or = puffR * (0.85 + rA(i * 7 + j) * 0.42);
+        const pg = ctx.createRadialGradient(p.x + ox, p.y + oy - or * 0.15, or * 0.08, p.x + ox, p.y + oy, or);
+        pg.addColorStop(0,    hexWithAlpha(mixHexColors(puffColor, acidColor, 0.25), alpha * 0.62));
+        pg.addColorStop(0.52, hexWithAlpha(puffColor, alpha * 0.38));
+        pg.addColorStop(1,    hexWithAlpha(secondaryColor, 0));
+        ctx.fillStyle = pg;
         ctx.beginPath();
         ctx.arc(p.x + ox, p.y + oy, or, 0, Math.PI * 2);
-        ctx.fillStyle = hexWithAlpha(puffColor, alpha * (0.55 + j * 0.1));
         ctx.fill();
       }
-      ctx.restore();
     }
 
     // ── 3. TOXIC CORE GLOW ────────────────────────────────────────────────
     const corePt     = proj3(0, 0.08, 0);
-    const coreRadius = effectRadius * (0.32 + 0.1 * Math.sin(t * Math.PI * 2 * 2));
-
-    ctx.save();
-    ctx.filter = `blur(${effectRadius * 0.16}px)`;
-    ctx.beginPath();
-    ctx.arc(corePt.x, corePt.y, coreRadius, 0, Math.PI * 2);
-    ctx.fillStyle = hexWithAlpha(acidColor, opacity * 0.6);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(corePt.x, corePt.y, coreRadius * 0.38, 0, Math.PI * 2);
-    ctx.fillStyle = hexWithAlpha('#aaffaa', opacity * 0.5);
-    ctx.fill();
-    ctx.restore();
+    const coreRadius = effectRadius * (0.48 + 0.12 * Math.sin(t * Math.PI * 2 * 2));
+    {
+      const cg = ctx.createRadialGradient(corePt.x, corePt.y, 0, corePt.x, corePt.y, coreRadius);
+      cg.addColorStop(0,    hexWithAlpha('#d8ff99', opacity * 0.72));
+      cg.addColorStop(0.32, hexWithAlpha(acidColor, opacity * 0.55));
+      cg.addColorStop(0.7,  hexWithAlpha(primaryColor, opacity * 0.22));
+      cg.addColorStop(1,    hexWithAlpha(primaryColor, 0));
+      ctx.fillStyle = cg;
+      ctx.beginPath();
+      ctx.arc(corePt.x, corePt.y, coreRadius, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     // ── 4. RISING WISPS ───────────────────────────────────────────────────
     const wispTotal = cloudCount * 2;
@@ -155,18 +154,27 @@
       }
       if (alpha <= 0) continue;
 
-      const expand = life > 0.85 ? 1 + (life - 0.85) * 3.5 : 1;
-      const br = (3 + rA(i + 100) * 5) * expand;
+      const expand = life > 0.85 ? 1 + (life - 0.85) * 3.2 : 1;
+      const br = (3.4 + rA(i + 100) * 5.2) * expand;
 
       ctx.save();
+      // Glossy translucent sphere with bright Fresnel rim
+      const bg = ctx.createRadialGradient(p.x - br * 0.25, p.y - br * 0.25, br * 0.1, p.x, p.y, br);
+      bg.addColorStop(0,    hexWithAlpha(bubbleColor, alpha * 0.12));
+      bg.addColorStop(0.68, hexWithAlpha(primaryColor, alpha * 0.28));
+      bg.addColorStop(0.92, hexWithAlpha(bubbleColor, alpha * 0.88));
+      bg.addColorStop(1,    hexWithAlpha('#ffffff', alpha * 0.5));
+      ctx.fillStyle = bg;
       ctx.beginPath();
       ctx.arc(p.x, p.y, br, 0, Math.PI * 2);
-      ctx.strokeStyle = hexWithAlpha(bubbleColor, alpha);
-      ctx.lineWidth   = 1.2;
+      ctx.fill();
+      ctx.strokeStyle = hexWithAlpha(bubbleColor, alpha * 0.92);
+      ctx.lineWidth   = 1.1;
       ctx.stroke();
+      // Crisp curved specular highlight
+      ctx.fillStyle = hexWithAlpha('#ffffff', alpha * 0.85);
       ctx.beginPath();
-      ctx.arc(p.x - br * 0.3, p.y - br * 0.3, br * 0.26, 0, Math.PI * 2);
-      ctx.fillStyle = hexWithAlpha('#ffffff', alpha * 0.5);
+      ctx.ellipse(p.x - br * 0.32, p.y - br * 0.32, br * 0.28, br * 0.16, -0.7, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }

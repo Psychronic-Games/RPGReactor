@@ -496,3 +496,15 @@ test('every mouth shape a talking frame can take has a name in plain words', () 
     assert.equal(Object.keys(S.MOUTH_NAMES).length, S.MOUTH_SHAPES.length);
     assert.equal(S.MOUTH_NAMES.aa, 'Wide open (ah)');
 });
+
+test('character and prop sprite sheets (and prop pictures) offer Export To Folder through RRForgeSaveAs', () => {
+    const charSrc = fs.readFileSync(path.join(repo, 'editor', 'src', 'forge', 'Character3D', 'CharacterSpriteSheet.js'), 'utf8');
+    const propSrc = fs.readFileSync(path.join(repo, 'editor', 'src', 'forge', 'Props', 'PropSpriteSheet.js'), 'utf8');
+    assert.match(charSrc, /class="rr-btn-chip rr-forge-save-to rr-c3d-export-to" data-x="export-to"/);
+    assert.match(charSrc, /RRForgeSaveAs\?\.folder\(builder\._lastExportDir \|\| null/);
+    assert.match(charSrc, /outside \? path\.join\(outside, targetName\) : path\.join\(project\.path, 'img', l\.folder, targetName\)/);
+    assert.match(propSrc, /class="rr-btn-chip rr-forge-save-to rr-c3d-export-to" data-x="export-to"/);
+    assert.match(propSrc, /RRForgeSaveAs\?\.folder\(builder\._lastExportDir \|\| null/);
+    assert.match(propSrc, /outside \? path\.join\(outside, targetName\) : path\.join\(project\.path, 'img', 'characters', targetName\)/);
+    assert.match(propSrc, /outside\?path\.join\(outside,targetName\):path\.join\(project\.path,'img','pictures',targetName\)/);
+});

@@ -46,7 +46,7 @@ function renderEnergyWispsFrame(ctx, w, h, frameIdx, totalFrames, params) {
     const wispThickness = baseLineW * params.thickness;
     const glow = params.glow;
     const taper = Math.max(0, Math.min(1, params.taper));
-    const SEGS = 60;
+    const SEGS = 42;
 
     // Head position at a given time fraction. The tail TRACES THE HEAD'S
     // PAST PATH — each wisp point samples the position the head occupied
@@ -84,8 +84,8 @@ function renderEnergyWispsFrame(ctx, w, h, frameIdx, totalFrames, params) {
     const waveSpeed = Math.round(params.waveSpeed);
     const wavePhase = t * waveSpeed * Math.PI * 2;
 
-    // HSL→RGB → "rgba()" string in one go.
-    const hslRgba = (h, s, l, alpha) => {
+    // HSL→RGB prefix "R,G,B" computed once per wisp instead of per segment.
+    const hslRgbPrefix = (h, s, l) => {
         h = ((h % 360) + 360) % 360;
         const c = (1 - Math.abs(2 * l - 1)) * s;
         const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
@@ -97,11 +97,9 @@ function renderEnergyWispsFrame(ctx, w, h, frameIdx, totalFrames, params) {
         else if (h < 240) { r = 0; g = x; b = c; }
         else if (h < 300) { r = x; g = 0; b = c; }
         else              { r = c; g = 0; b = x; }
-        const R = Math.round((r + m) * 255);
-        const G = Math.round((g + m) * 255);
-        const B = Math.round((b + m) * 255);
-        return `rgba(${R},${G},${B},${alpha})`;
+        return `${Math.round((r + m) * 255)},${Math.round((g + m) * 255)},${Math.round((b + m) * 255)}`;
     };
+    const hslRgba = (h, s, l, alpha) => `rgba(${hslRgbPrefix(h, s, l)},${alpha})`;
 
     // ── Wisps ─────────────────────────────────────────────────────────
     ctx.lineCap = 'round';
@@ -145,10 +143,10 @@ function renderEnergyWispsFrame(ctx, w, h, frameIdx, totalFrames, params) {
         const sFreq3 = 6.0 + rndA * 3.0;
 
         // Hue from i (rainbow), shifted by colorOffset for loop-safe
-        // rainbow rotation.
+        // rainbow rotation — precompute RGB strings once per wisp.
         const hue = 360 * ((i / wispCount) + colorOffset + rndB * 0.05);
-        const baseRgba = (a) => hslRgba(hue, params.saturation, params.lightness, a);
-        const coreRgba = (a) => hslRgba(hue, params.saturation * 0.4, Math.min(0.9, params.lightness + 0.30), a);
+        const baseRgb = hslRgbPrefix(hue, params.saturation, params.lightness);
+        const coreRgb = hslRgbPrefix(hue, params.saturation * 0.4, Math.min(0.9, params.lightness + 0.30));
 
         // Trace wisp by sampling past head positions. u=0 → current
         // head; u=1 → head's position `wispDuration` ago. The tail
@@ -208,41 +206,33 @@ function renderEnergyWispsFrame(ctx, w, h, frameIdx, totalFrames, params) {
             pts[k] = proj3(x, y);
         }
 
-        // Stroke segment-by-segment with tapered width: thick at base,
-        // thin at tip. Three passes per segment for halo / body / core.
-        for (let k = 0; k < SEGS; k++) {
-            const uMid = (k + 0.5) / SEGS;
-            // Thickness profile: (1 - taper*u) ranges 1→(1-taper).
-            // Plus a sin(πu) bias so the very tip and very base fade.
-            const widthFactor = (1 - taper * uMid) * Math.sin(uMid * Math.PI) * 1.8;
+        // Batch consecutive segments into 7 tapered runs per wisp (21 strokes vs 180).
+        const CHUNK = 6;
+        const hasGlow = glow > 0.01;
+        const haloMul = 2 + glow * 3;
+        for (let k0 = 0; k0 < SEGS; k0 += CHUNK) {
+            const k1 = Math.min(SEGS, k0 + CHUNK);
+            const uMid = (k0 + k1) * 0.5 / SEGS;
+            const sinU = Math.sin(uMid * Math.PI);
+            const widthFactor = (1 - taper * uMid) * sinU * 1.8;
             if (widthFactor < 0.01) continue;
-            const a0 = pts[k], a1 = pts[k + 1];
-            // Endpoint alpha tapers so the wisp doesn't end abruptly.
-            const segAlpha = opacity * Math.sin(uMid * Math.PI);
+            const segAlpha = opacity * sinU;
             if (segAlpha < 0.02) continue;
 
-            // Halo (thick, semi-transparent body color)
-            if (glow > 0.01) {
-                ctx.strokeStyle = baseRgba(segAlpha * glow * 0.55);
-                ctx.lineWidth = wispThickness * widthFactor * (2 + glow * 3);
-                ctx.beginPath();
-                ctx.moveTo(a0.x, a0.y);
-                ctx.lineTo(a1.x, a1.y);
+            ctx.beginPath();
+            ctx.moveTo(pts[k0].x, pts[k0].y);
+            for (let k = k0 + 1; k <= k1; k++) ctx.lineTo(pts[k].x, pts[k].y);
+
+            if (hasGlow) {
+                ctx.strokeStyle = `rgba(${baseRgb},${(segAlpha * glow * 0.55).toFixed(3)})`;
+                ctx.lineWidth = wispThickness * widthFactor * haloMul;
                 ctx.stroke();
             }
-            // Body
-            ctx.strokeStyle = baseRgba(segAlpha);
+            ctx.strokeStyle = `rgba(${baseRgb},${segAlpha.toFixed(3)})`;
             ctx.lineWidth = wispThickness * widthFactor;
-            ctx.beginPath();
-            ctx.moveTo(a0.x, a0.y);
-            ctx.lineTo(a1.x, a1.y);
             ctx.stroke();
-            // Bright core
-            ctx.strokeStyle = coreRgba(segAlpha * 0.95);
+            ctx.strokeStyle = `rgba(${coreRgb},${(segAlpha * 0.95).toFixed(3)})`;
             ctx.lineWidth = wispThickness * widthFactor * 0.40;
-            ctx.beginPath();
-            ctx.moveTo(a0.x, a0.y);
-            ctx.lineTo(a1.x, a1.y);
             ctx.stroke();
         }
     }

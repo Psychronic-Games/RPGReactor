@@ -69,8 +69,8 @@ test('the editor wires the Play 3D Effect command and the Effects section', () =
     for (const method of ['renderEffectList()', 'renderEffectForm()', 'addModelEffect(extra = null)', 'deleteModelEffect()', '_placeEffectAnchor(event)', '_playEffectPreview(raw)', '_updateEffectPreview()']) {
         assert.ok(db3d.includes('    ' + method), method);
     }
-    assert.match(db3d, /static mergeSidecar\(previousText, animations, parts, pivots, effects, transform, collision, surface\)/);
-    assert.match(db3d, /this\.customPivots, this\.rawEffects, this\.rawTransform, this\.rawCollision, this\.rawSurface\)\);/);
+    assert.match(db3d, /static mergeSidecar\(previousText, animations, parts, pivots, effects, transform, collision, surface, door\)/);
+    assert.match(db3d, /this\.customPivots, this\.rawEffects, this\.rawTransform, this\.rawCollision, this\.rawSurface, this\.rawDoor\)\);/);
     assert.match(db3d, /mode === 'fxanchor' && stationary/);
     assert.match(db3d, /if \(effect\.effect\) \{\s*const raw = this\.rawEffects\.find/);
     const html = read('editor/index.html');
@@ -116,7 +116,7 @@ test('the 3D editor card chooses model, parts, bones and effects, and edits each
     assert.match(db3d, /r3dcard\.groupModel[\s\S]*?r3dcard\.groupBones[\s\S]*?r3dfx\.title/, 'chooser groups by type');
     assert.match(db3d, /mode = 'fxdrag';/);
     assert.match(db3d, /repeat: !!rule\.repeat,/);
-    assert.match(db3d, /this\.customPivots, this\.rawEffects, this\.rawTransform, this\.rawCollision, this\.rawSurface\)\);/);
+    assert.match(db3d, /this\.customPivots, this\.rawEffects, this\.rawTransform, this\.rawCollision, this\.rawSurface, this\.rawDoor\)\);/);
     assert.doesNotMatch(db3d, /class="r3d-card-part"/, 'the native select is gone');
     const select = require(path.join(editorRoot, 'src', 'utils', 'SearchSelect.js'));
     assert.equal(typeof select.create, 'function');
@@ -205,7 +205,7 @@ test('video effects, mesh collision, repeat and player-relative controls are wir
     assert.match(db3d, /class="r3d-fx-type"/);
     assert.match(db3d, /_playVideoPreview\(raw\) \{/);
     assert.match(db3d, /class="r3d-tcard-collision"/);
-    assert.match(db3d, /this\.rawTransform, this\.rawCollision, this\.rawSurface\)\);/);
+    assert.match(db3d, /this\.rawTransform, this\.rawCollision, this\.rawSurface, this\.rawDoor\)\);/);
     const editor3d = read('editor/src/MapEditor3D.js');
     assert.match(editor3d, /animateModels\(now\) \{/);
     assert.match(editor3d, /ray\.intersectBox\(box, point\)/, 'props pick by bounding box');
@@ -411,7 +411,7 @@ test('a map with models is drawn under one depth buffer, in the editor and the g
     assert.match(runtime, /this\.modelsInWorld \? world : \(which === "above" \|\| which === "overlay"\)/, 'the overlay joins the world pass on a model map');
     assert.match(fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_sprites.js'), 'utf8'), /state\.scene\.modelsInWorld = !!modelsInWorld;/);
     const editor = fs.readFileSync(path.join(editorRoot, 'src', 'MapEditor3D.js'), 'utf8');
-    assert.match(editor, /if \(modelsInWorld\) \{\n\s+this\.mapScene\.setPass\('world'\);\n\s+this\.renderer\.autoClear = true;\n\s+this\.renderMainPass\(scene\);\n\s+this\.renderLightsPass\(scene\);\n\s+return;/, 'the editor skips the depth-clearing passes on a model map, then composites the lights');
+    assert.match(editor, /if \(modelsInWorld\) \{\n\s+this\.mapScene\.setPass\('world'\);\n\s+this\.renderer\.autoClear = true;\n\s+this\.renderMainPass\(scene\);\n(?:\s+if \(warmup &&[^\n]*\n)?\s+this\.renderLightsPass\(scene\);\n\s+return;/, 'the editor skips the depth-clearing passes on a model map, then composites the lights');
     assert.match(editor, /Reactor3D\.EffekseerScene\.quadFor\(layer\.fxCanvas\)/, 'and shows Effekseer effects on depth quads');
     const layer = fs.readFileSync(path.join(editorRoot, 'src', 'utils', 'AnimationPreviewLayer.js'), 'utf8');
     assert.match(layer, /setWorld\(world\)/);

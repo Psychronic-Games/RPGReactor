@@ -75,7 +75,7 @@ test('preview surfaces release capped resources and audio sections support Unico
     assert.match(modelPreview, /beforeBuild/,
         'superseded worker results are rejected before main-thread model construction');
     const reactor3d = source3D();
-    assert.match(reactor3d, /releaseObjectUrl[\s\S]{0,500}?TextureLoader\(\)\.load[\s\S]{0,300}?releaseObjectUrl/,
+    assert.match(reactor3d, /releaseObjectUrl[\s\S]{0,500}?TextureLoader\(\)\.load[\s\S]{0,600}?releaseObjectUrl\(\)[\s\S]{0,300}?releaseObjectUrl\(\)/,
         'embedded GLB object URLs are released after decode and on load failure');
     assert.match(reactor3d, /Object\.values\(\(parsed && parsed\.bitmaps\)[\s\S]{0,160}?bitmap\.close\(\)/,
         'superseded worker-decoded images are closed before template construction');

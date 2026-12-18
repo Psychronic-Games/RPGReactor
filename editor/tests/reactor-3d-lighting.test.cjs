@@ -611,6 +611,7 @@ test('a sprite gets smaller the further away it stands', () => {
     const realTHREE = global.THREE;
     global.THREE = { Vector3: function (x, y, z) {
         this.x = x; this.y = y; this.z = z;
+        this.set = (nx, ny, nz) => { this.x = nx; this.y = ny; this.z = nz; return this; };
         this.applyQuaternion = () => this;
         this.sub = other => { this.x -= other.x; this.y -= other.y; this.z -= other.z; return this; };
         this.dot = () => -this.z;     // forward is -z

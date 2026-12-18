@@ -371,8 +371,9 @@
         const refresh = () => {
             const size=panel.querySelector('.rr-c3d-export-size');if(size)size.textContent=sizeText();
             if(!builder._result||!S)return;
-            const f=matchSize(restBounds(builder._result.parts,state.directions,state.elevation),S.pixelsPerMeter(tile),state.outline,choice().width),g=grid(state.directions,state.frames),large=!sheetFits(f.w*g.columns,f.h*g.rows),go=panel.querySelector('.rr-c3d-export-go'),status=panel.querySelector('.rr-c3d-export-status');
+            const f=matchSize(restBounds(builder._result.parts,state.directions,state.elevation),S.pixelsPerMeter(tile),state.outline,choice().width),g=grid(state.directions,state.frames),large=!sheetFits(f.w*g.columns,f.h*g.rows),go=panel.querySelector('.rr-c3d-export-go'),goTo=panel.querySelector('.rr-c3d-export-to'),status=panel.querySelector('.rr-c3d-export-status');
             if(go)go.disabled=large;
+            if(goTo)goTo.disabled=large;
             if(status&&large){status.textContent=t(SIZE_WARNING);status.dataset.kind='size';}else if(status?.dataset.kind==='size'){status.textContent='';delete status.dataset.kind;}
         };
         const dirLabel = d => (d === 1 ? t('1 direction') : d === 4 ? t('4 directions') : t('8 directions [8D]'));
@@ -393,7 +394,7 @@
                 <div class="rr-c3d-export-progress" hidden><div></div></div>
                 <img class="rr-c3d-export-preview" alt="" hidden style="width: auto; max-width: 100%; max-height: 260px; margin-left: auto; margin-right: auto;">
                 <div class="rr-c3d-export-status" aria-live="polite"></div>
-                <div class="rr-c3d-export-foot"><button class="rr-btn-chip" data-x="close">${esc(t('Close'))}</button><button class="rr-btn-chip rr-c3d-export-go" data-x="export">${esc(t('Export'))}</button></div>`;
+                <div class="rr-c3d-export-foot"><button class="rr-btn-chip" data-x="close">${esc(t('Close'))}</button><button class="rr-btn-chip rr-c3d-export-go" data-x="export">${esc(t('Export'))}</button><button class="rr-btn-chip rr-forge-save-to rr-c3d-export-to" data-x="export-to" aria-label="${esc(t('Export To Folder…'))}" title="${esc(t('Export To Folder…') + ' · ' + t('Write the sprite sheet into a folder you choose, outside the project too'))}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10v6"/><path d="M9 13l3 3 3-3"/></svg></button></div>`;
             const fill = panel.querySelector('input[type="range"]');
             if (fill) fill.style.setProperty('--rr-fill', (state.elevation / 60 * 100) + '%');
             refresh();
@@ -419,17 +420,21 @@
             if (!b) return;
             if (b.dataset.x === 'close' && !panel.dataset.busy) {const src=panel.querySelector('img')?.src;if(src?.startsWith('blob:'))URL.revokeObjectURL(src);panel.remove();}
             else if (b.dataset.x === 'charscale') { delete state.widths[typeId]; delete state.pixelWidths[typeId]; draw(); }
-            else if (b.dataset.x === 'export' && !panel.dataset.busy) exportNow(builder, panel, Object.assign({}, state, { width: choice().width }));
+            else if (b.dataset.x === 'export' && !panel.dataset.busy) exportNow(builder, panel, Object.assign({}, state, { width: choice().width }), null);
+            else if (b.dataset.x === 'export-to' && !panel.dataset.busy) root.RRForgeSaveAs?.folder(builder._lastExportDir || null, chosen => {
+                builder._lastExportDir = chosen;
+                if (panel.isConnected && !panel.dataset.busy) exportNow(builder, panel, Object.assign({}, state, { width: choice().width }), chosen);
+            });
         });
         draw();
         return panel;
     }
 
-    async function exportNow(builder, panel, state) {
+    async function exportNow(builder, panel, state, outside = null) {
         const t = (text, params) => builder._t(text, params), S = sheets();
         const project = builder._project && builder._project();
         const status = panel.querySelector('.rr-c3d-export-status');
-        if (!project || !S) return;
+        if ((!project && !outside) || !S) return;
         let name = S.safeName(builder.name);
         if (!name) {
             name = S.safeName(await root.RRDialog.prompt(t('Name this prop:'), { title: t('Export Sprite Sheet'), value: t('Prop') }));
@@ -439,11 +444,13 @@
             if (input) input.value = name;
         }
         const fs = require('fs'), path = require('path');
-        const file = path.join(project.path, 'img', 'characters', fileName(name, state.directions, state.frames));
-        if (fs.existsSync(file) && !await root.RRDialog.confirm(t('Replace {file}?', { file: 'img/characters/' + path.basename(file) }), { title: t('Export Sprite Sheet'), ok: t('Replace'), danger: true })) return;
-        const bar = panel.querySelector('.rr-c3d-export-progress'), go = panel.querySelector('.rr-c3d-export-go');
+        const targetName = fileName(name, state.directions, state.frames);
+        const file = outside ? path.join(outside, targetName) : path.join(project.path, 'img', 'characters', targetName);
+        const label = outside ? targetName : ('img/characters/' + targetName);
+        if (fs.existsSync(file) && !await root.RRDialog.confirm(t('Replace {file}?', { file: label }), { title: t('Export Sprite Sheet'), ok: t('Replace'), danger: true })) return;
+        const bar = panel.querySelector('.rr-c3d-export-progress'), go = panel.querySelector('.rr-c3d-export-go'), goTo = panel.querySelector('.rr-c3d-export-to');
         panel.dataset.busy = '1';
-        bar.hidden = false; go.disabled = true;
+        bar.hidden = false; go.disabled = true; if (goTo) goTo.disabled = true;
         status.textContent = t('Rendering…');
         status.dataset.kind = '';
         const started = performance.now();
@@ -456,7 +463,9 @@
             atomic(fs, file, png);
             await root.RPGReactorHost?.flush?.();
             const seconds = ((performance.now() - started) / 1000).toFixed(1);
-            status.textContent = t('Saved img/{folder}/{file} ({s} s).', { folder: 'characters', file: path.basename(file), s: seconds })
+            status.textContent = (outside
+                ? t('Saved {file} ({s} s).', { file: `${targetName} → ${outside}`, s: seconds })
+                : t('Saved img/{folder}/{file} ({s} s).', { folder: 'characters', file: targetName, s: seconds }))
                 + ' ' + t('Frames are {w} × {h}.', { w: sheet.frameWidth, h: sheet.frameHeight })
                 + (sheet.shrunk < 0.999 ? ' ' + t('Too big at character scale: drawn at {n}% to keep frames within {max} px.', { n: Math.round(sheet.shrunk * 100), max: MAX_FRAME }) : '');
             status.dataset.kind = 'ok';
@@ -471,7 +480,7 @@
             status.dataset.kind = 'error';
         } finally {
             delete panel.dataset.busy;
-            bar.hidden = true; go.disabled = false;
+            bar.hidden = true; go.disabled = false; if (goTo) goTo.disabled = false;
         }
     }
 
@@ -511,22 +520,32 @@
             ${['width','height'].map(k => `<label class="rr-c3d-row"><span class="rr-c3d-label">${esc(t(k==='width'?'Width (px)':'Height (px)'))}</span><input class="rr-input" type="number" data-x="${k}" min="16" max="4096" step="1" value="${state[k]}"></label>`).join('')}
             <label class="rr-c3d-row rr-c3d-check"><span class="rr-c3d-label">${esc(t('Transparent background'))}</span><input type="checkbox" data-x="transparent"${state.transparent?' checked':''}></label>
             <div class="rr-c3d-export-file">img/pictures/</div><img class="rr-c3d-export-preview" alt="" hidden><div class="rr-c3d-export-status" aria-live="polite"></div>
-            <div class="rr-c3d-export-foot"><button class="rr-btn-chip" data-x="close">${esc(t('Close'))}</button><button class="rr-btn-chip rr-c3d-export-go" data-x="export">${esc(t('Export'))}</button></div>`;
+            <div class="rr-c3d-export-foot"><button class="rr-btn-chip" data-x="close">${esc(t('Close'))}</button><button class="rr-btn-chip rr-c3d-export-go" data-x="export">${esc(t('Export'))}</button><button class="rr-btn-chip rr-forge-save-to rr-c3d-export-to" data-x="export-to" aria-label="${esc(t('Export To Folder…'))}" title="${esc(t('Export To Folder…') + ' · ' + t('Write the picture into a folder you choose, outside the project too'))}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10v6"/><path d="M9 13l3 3 3-3"/></svg></button></div>`;
         host.appendChild(panel);
         panel.addEventListener('change', e => { const k = e.target.dataset.x; if (k==='transparent') state.transparent=e.target.checked; else if (k==='width'||k==='height') { state[k]=Math.max(16,Math.min(4096,Math.round(Number(e.target.value)||512))); e.target.value=state[k]; } });
-        panel.addEventListener('click', async e => {
-            const go = e.target.closest('[data-x]'), status = panel.querySelector('.rr-c3d-export-status'); if (!go || panel.dataset.busy) return;
-            if (go.dataset.x==='close') return panel.remove(); if (go.dataset.x!=='export') return;
-            const project=builder._project?.(), S=sheets(); if (!project || !S) return;
+        const exportPictureNow = async outside => {
+            const status = panel.querySelector('.rr-c3d-export-status'), go = panel.querySelector('.rr-c3d-export-go'), goTo = panel.querySelector('.rr-c3d-export-to');
+            const project=builder._project?.(), S=sheets(); if ((!project && !outside) || !S || panel.dataset.busy) return;
             let name=S.safeName(builder.name); if (!name) name=S.safeName(await root.RRDialog.prompt(t('Name this prop:'), {title:t('Export Picture'),value:t('Prop')})); if (!name) return;
-            const fs=require('fs'),path=require('path'),file=path.join(project.path,'img','pictures',name+'.png');
-            if(fs.existsSync(file) && !await root.RRDialog.confirm(t('Replace {file}?',{file:'img/pictures/'+name+'.png'}),{title:t('Export Picture'),ok:t('Replace'),danger:true}))return;
-            panel.dataset.busy='1'; go.disabled=true;
+            const fs=require('fs'),path=require('path'),targetName=name+'.png',file=outside?path.join(outside,targetName):path.join(project.path,'img','pictures',targetName);
+            const label=outside?targetName:'img/pictures/'+targetName;
+            if(fs.existsSync(file) && !await root.RRDialog.confirm(t('Replace {file}?',{file:label}),{title:t('Export Picture'),ok:t('Replace'),danger:true}))return;
+            panel.dataset.busy='1'; if(go)go.disabled=true; if(goTo)goTo.disabled=true;
             try { const image=renderPicture(builder,state), bytes=Buffer.from(image.dataURL.split(',')[1],'base64'); fs.mkdirSync(path.dirname(file),{recursive:true}); (root.RRWriteFileAtomicSync || ((io,p,b)=>io.writeFileSync(p,b)))(fs,file,bytes);
                 await root.RPGReactorHost?.flush?.();
-                const preview=panel.querySelector('img');preview.src=image.dataURL;preview.hidden=false;status.textContent=t('Saved img/{folder}/{file} ({s} s).',{folder:'pictures',file:name+'.png',s:'0.0'});status.dataset.kind='ok';
+                const preview=panel.querySelector('img');preview.src=image.dataURL;preview.hidden=false;
+                status.textContent=outside?t('Saved {file} ({s} s).',{file:`${targetName} → ${outside}`,s:'0.0'}):t('Saved img/{folder}/{file} ({s} s).',{folder:'pictures',file:targetName,s:'0.0'});status.dataset.kind='ok';
             } catch(error) { console.error('[RRPropSpriteSheet] picture',error);status.textContent=t('The picture could not be made.');status.dataset.kind='error'; }
-            finally {delete panel.dataset.busy;go.disabled=false;}
+            finally {delete panel.dataset.busy;if(go)go.disabled=false;if(goTo)goTo.disabled=false;}
+        };
+        panel.addEventListener('click', async e => {
+            const btn = e.target.closest('[data-x]'); if (!btn || panel.dataset.busy) return;
+            if (btn.dataset.x==='close') return panel.remove();
+            if (btn.dataset.x==='export') return exportPictureNow(null);
+            if (btn.dataset.x==='export-to') root.RRForgeSaveAs?.folder(builder._lastExportDir || null, chosen => {
+                builder._lastExportDir = chosen;
+                if (panel.isConnected && !panel.dataset.busy) exportPictureNow(chosen);
+            });
         });
         return panel;
     }

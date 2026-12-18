@@ -57,7 +57,8 @@ Game_Map.prototype.setup = function(mapId) {
 };
 
 Game_Map.prototype.isEventRunning = function() {
-    return this._interpreter.isRunning() || this.isAnyEventStarting();
+    return this._interpreter.isRunning() || this.isAnyEventStarting()
+        || (typeof ReactorCommonEventHooks !== "undefined" && ReactorCommonEventHooks.hasPending(false));
 };
 
 Game_Map.prototype.tileWidth = function() {
@@ -944,6 +945,9 @@ Game_Map.prototype.changeParallax = function(name, loopX, loopY, sx, sy) {
 };
 
 Game_Map.prototype.updateInterpreter = function() {
+    if (typeof ReactorCommonEventHooks !== "undefined" && ReactorCommonEventHooks.updatePending(false)) {
+        return;
+    }
     for (;;) {
         this._interpreter.update();
         if (this._interpreter.isRunning()) {

@@ -503,7 +503,14 @@ class ConditionalBranchEditor {
         box.className = 'rr-cb-controls';
         for (const control of controls || []) {
             if (!control) continue;
-            if (disabled && 'disabled' in control) control.disabled = true;
+            if (disabled) {
+                if ('disabled' in control) control.disabled = true;
+                if (typeof control.querySelectorAll === 'function') {
+                    for (const child of control.querySelectorAll('input, select, button, textarea')) {
+                        child.disabled = true;
+                    }
+                }
+            }
             box.appendChild(control);
         }
         return box;

@@ -5,9 +5,9 @@
  * from any point, made to loop, and saved into the project's audio (BGM by default) or anywhere.
  *
  * Project storage, in forge/music_generator/: config.json (the settings), styles.json (the user's own styles) and
- * takes/ (each take as FLAC, takes.json listing them; the newest MG_MAX_TAKES are kept), designs/ (pieces kept with
- * Save Music, RRForgeDesigns: the settings, its take named by `audio`; the Steam Workshop's "Music" kind) and audio/
- * (the FLAC of each kept piece, so a piece opens with its music and is shared with it).
+ * takes/ (each take as FLAC organized in real subfolders with readable #N names, takes.json listing folders and takes),
+ * designs/ (pieces kept with Save Music, RRForgeDesigns: the settings, its take named by `audio`; the Steam Workshop's
+ * "Music" kind) and audio/ (the FLAC of each kept piece, so a piece opens with its music and is shared with it).
  */
 /** The model the picker marks Recommended: the best music for the time it takes (owner, 2026-12-12). Change as models do. */
 const MG_RECOMMENDED = 'sa3m';
@@ -64,31 +64,61 @@ const MG_LOOPS = [
     { id: 'loop', name: 'Seamless loop' },
     { id: 'intro', name: 'Seamless loop with intro' }
 ];
-/** Starting points: a description, a tempo and a length. `name` is shown (translated); the description stays English (the models read English). */
+/** Categories for built-in styles in the sidebar (display order). */
+const MG_STYLE_CATEGORIES = [
+    'Combat & Action',
+    'Towns & Exploration',
+    'Dungeons & Atmosphere',
+    'Sci-Fi & Retro',
+    'Story & Fanfares'
+];
+/** Starting points: a description, a tempo and a length. `name` and `category` are shown (translated); the description stays English (the models read English). */
 const MG_STYLES = [
-    { id: 'battle', name: 'Battle', prompt: 'epic orchestral battle theme for a fantasy RPG, driving taiko drums, heroic brass, fast strings', bpm: 140, seconds: 60 },
-    { id: 'boss', name: 'Boss Battle', prompt: 'intense boss battle music, choir, pounding drums, dark brass, urgent strings, dramatic', bpm: 150, seconds: 60 },
-    { id: 'scifi-battle', name: 'Sci-Fi Battle', prompt: 'dark synthwave mixed with heavy metal, sci-fi space battle theme, distorted guitars, driving analog bass, arpeggiated synths, double-kick drums', bpm: 150, seconds: 60 },
-    { id: 'overworld', name: 'Overworld', prompt: 'adventurous overworld theme, sweeping strings, french horns, light percussion, hopeful and wide', bpm: 110, seconds: 60 },
-    { id: 'town', name: 'Town', prompt: 'cheerful medieval town music, lute, recorder, light percussion, warm and lively', bpm: 100, seconds: 60 },
-    { id: 'village', name: 'Peaceful Village', prompt: 'peaceful village theme, acoustic guitar, flute, soft harp, gentle and calm', bpm: 85, seconds: 60 },
-    { id: 'forest', name: 'Forest', prompt: 'mystical forest ambience music, soft woodwinds, harp, chimes, airy pads', bpm: 80, seconds: 60 },
-    { id: 'dungeon', name: 'Dungeon', prompt: 'dark dungeon exploration music, low drones, sparse percussion, eerie strings, tense', bpm: 75, seconds: 60 },
-    { id: 'cave', name: 'Cave', prompt: 'echoing cave ambience music, dripping textures, deep pads, distant bells, mysterious', bpm: 70, seconds: 60 },
-    { id: 'castle', name: 'Castle', prompt: 'regal castle theme, harpsichord, strings, brass fanfares, stately', bpm: 95, seconds: 60 },
-    { id: 'space', name: 'Space Station', prompt: 'ambient sci-fi space station music, warm synth pads, slow arpeggios, soft pulses', bpm: 90, seconds: 60 },
-    { id: 'cyber', name: 'Cyberpunk City', prompt: 'cyberpunk city night music, dark synthwave, gated drums, neon bass, moody', bpm: 105, seconds: 60 },
-    { id: 'chase', name: 'Chase', prompt: 'frantic chase music, fast percussion, staccato strings, rising tension', bpm: 165, seconds: 45 },
-    { id: 'mystery', name: 'Mystery', prompt: 'mysterious investigation music, pizzicato strings, muted piano, soft clarinet', bpm: 90, seconds: 60 },
-    { id: 'horror', name: 'Horror', prompt: 'unsettling horror ambience, dissonant strings, low rumbles, music box, creeping dread', bpm: 60, seconds: 60 },
-    { id: 'sad', name: 'Sad Scene', prompt: 'sad emotional piano and strings, slow, tender, heartbroken', bpm: 65, seconds: 60 },
-    { id: 'victory', name: 'Victory Fanfare', prompt: 'short triumphant victory fanfare, bright brass, timpani, celebratory', bpm: 120, seconds: 12 },
-    { id: 'shop', name: 'Shop', prompt: 'playful shop music, bouncy marimba, pizzicato, light jazz', bpm: 115, seconds: 45 },
-    { id: 'title', name: 'Title Theme', prompt: 'grand title screen theme for an RPG, full orchestra, memorable melody, choir', bpm: 100, seconds: 90 },
-    { id: 'ending', name: 'Ending', prompt: 'emotional ending credits music, piano, strings swelling, bittersweet and hopeful', bpm: 80, seconds: 90 }
+    // Combat & Action
+    { id: 'battle', category: 'Combat & Action', name: 'Battle', prompt: 'epic orchestral battle, heroic brass fanfare, fast spiccato strings, driving taiko drums, cinematic percussion, urgent, energetic, rich orchestral mix', bpm: 140, seconds: 60 },
+    { id: 'boss', category: 'Combat & Action', name: 'Boss Battle', prompt: 'intense orchestral boss battle, epic dark choir, thundering war drums, aggressive low brass, frantic ostinato strings, heavy timpani, dramatic, towering, cinematic production', bpm: 150, seconds: 60 },
+    { id: 'scifi-battle', category: 'Combat & Action', name: 'Sci-Fi Battle', prompt: 'dark synthwave, heavy metal, aggressive distorted electric guitars, driving analog synth bass, fast arpeggiated synths, punchy double-kick drums, futuristic, intense, crisp modern mix', bpm: 150, seconds: 60 },
+    { id: 'chase', category: 'Combat & Action', name: 'Chase', prompt: 'frantic cinematic chase, relentless driving percussion, sharp staccato strings, pulsing bass ostinato, urgent brass hits, breathless, high-adrenaline, tight punchy mix', bpm: 165, seconds: 45 },
+    { id: 'stealth', category: 'Combat & Action', name: 'Stealth', prompt: 'tense stealth infiltration, muted pulsing synth bass, hushed rimshot percussion, sneaking pizzicato cellos, subtle dark pads, covert, suspenseful, tight dry mix', bpm: 108, seconds: 60 },
+    // Towns & Exploration
+    { id: 'overworld', category: 'Towns & Exploration', name: 'Overworld', prompt: 'adventurous orchestral overworld, soaring sweeping strings, noble french horns, bright woodwinds, rhythmic light percussion, uplifting, majestic, lush cinematic mix', bpm: 110, seconds: 60 },
+    { id: 'town', category: 'Towns & Exploration', name: 'Town', prompt: 'cheerful medieval folk, nimble acoustic lute, bright wooden recorder, warm acoustic guitar, light tambourine percussion, lively, welcoming, crisp acoustic mix', bpm: 100, seconds: 60 },
+    { id: 'village', category: 'Towns & Exploration', name: 'Peaceful Village', prompt: 'peaceful pastoral folk, fingerpicked acoustic guitar, warm solo flute, delicate Celtic harp, soft legato strings, gentle, serene, intimate acoustic mix', bpm: 85, seconds: 60 },
+    { id: 'tavern', category: 'Towns & Exploration', name: 'Tavern', prompt: 'lively medieval tavern folk, spirited fiddle, bouncy accordion, strummed lute, rhythmic bodhran drum, warm handclaps, jovial, rustic, cozy acoustic mix', bpm: 118, seconds: 60 },
+    { id: 'forest', category: 'Towns & Exploration', name: 'Forest', prompt: 'mystical fantasy forest, airy orchestral woodwinds, shimmering harp arpeggios, soft celesta, subtle wind chimes, warm ambient pads, enchanting, tranquil, lush reverb', bpm: 80, seconds: 60 },
+    { id: 'desert', category: 'Towns & Exploration', name: 'Desert', prompt: 'middle eastern desert adventure, expressive acoustic oud, rhythmic darbuka hand drums, haunting ney flute, sweeping exotic strings, sun-drenched, mysterious, warm spacious mix', bpm: 96, seconds: 60 },
+    { id: 'snow', category: 'Towns & Exploration', name: 'Snow & Tundra', prompt: 'winter orchestral ambient, sparkling celesta, delicate glockenspiel, shimmering harp, sustained airy strings, frosty glass pads, serene, wintry, crystalline reverb', bpm: 78, seconds: 60 },
+    { id: 'ocean', category: 'Towns & Exploration', name: 'Ocean Voyage', prompt: 'seafaring folk adventure, lively accordion, soaring violin melody, rhythmic acoustic guitar, rolling low tom drums, brass swells, windswept, bold, rich acoustic mix', bpm: 112, seconds: 60 },
+    { id: 'castle', category: 'Towns & Exploration', name: 'Castle', prompt: 'baroque orchestral royal court, ornate harpsichord, stately string ensemble, noble brass fanfare, subtle timpani, regal, dignified, grand hall acoustics', bpm: 95, seconds: 60 },
+    { id: 'eastern', category: 'Towns & Exploration', name: 'Eastern Temple', prompt: 'traditional Japanese instrumental, expressive shakuhachi bamboo flute, crisp shamisen, delicate plucked koto, resonant taiko drums, poised, serene, natural acoustic reverb', bpm: 104, seconds: 60 },
+    { id: 'sacred', category: 'Towns & Exploration', name: 'Sacred Shrine', prompt: 'reverent cathedral orchestral, resonant pipe organ, ethereal angelic choir, warm sustained strings, soft tubular bells, sacred, peaceful, spacious hall reverb', bpm: 72, seconds: 60 },
+    // Dungeons & Atmosphere
+    { id: 'dungeon', category: 'Dungeons & Atmosphere', name: 'Dungeon', prompt: 'dark orchestral dungeon exploration, brooding low cellos, ominous brass swells, sparse metallic percussion, eerie tremolo strings, deep sub drone, tense, suspenseful, spacious dark reverb', bpm: 75, seconds: 60 },
+    { id: 'cave', category: 'Dungeons & Atmosphere', name: 'Cave', prompt: 'subterranean ambient, deep resonant synth pads, echoing crystal chimes, distant cavern bells, subtle water drop textures, low rumbling drone, mysterious, atmospheric, wide cavernous reverb', bpm: 70, seconds: 60 },
+    { id: 'ruins', category: 'Dungeons & Atmosphere', name: 'Ancient Ruins', prompt: 'mysterious ancient ruins ambient, hollow wooden flute, resonant stone percussion, plucked harp harmonics, brooding low pads, forgotten, enigmatic, expansive stone reverb', bpm: 76, seconds: 60 },
+    { id: 'volcano', category: 'Dungeons & Atmosphere', name: 'Volcano', prompt: 'fiery volcanic orchestral industrial, pounding anvil percussion, rumbling low brass, searing distorted bass, smoldering dark string swells, fierce, oppressive, massive cinematic mix', bpm: 128, seconds: 60 },
+    { id: 'mystery', category: 'Dungeons & Atmosphere', name: 'Mystery', prompt: 'noir mystery investigation, sneaking pizzicato strings, muted felt piano, smoky low clarinet, subtle brushed snare, upright bass, intriguing, stealthy, intimate mix', bpm: 90, seconds: 60 },
+    { id: 'horror', category: 'Dungeons & Atmosphere', name: 'Horror', prompt: 'psychological horror dark ambient, dissonant bowed strings, unsettling detuned music box, deep sub-bass rumble, eerie metallic scrapes, chilling, creeping dread, cavernous reverb', bpm: 60, seconds: 60 },
+    // Sci-Fi & Retro
+    { id: 'space', category: 'Sci-Fi & Retro', name: 'Space Station', prompt: 'sci-fi ambient electronic, lush analog synth pads, slow crystalline arpeggios, gentle sub-bass pulse, shimmering glassy textures, calm, weightless, clean wide stereo mix', bpm: 90, seconds: 60 },
+    { id: 'cyber', category: 'Sci-Fi & Retro', name: 'Cyberpunk City', prompt: 'cyberpunk darksynth, pulsing analog bassline, punchy gated reverb drums, shimmering neon synth leads, rain-soaked atmospheric pads, gritty, nocturnal, crisp electronic mix', bpm: 105, seconds: 60 },
+    { id: 'steampunk', category: 'Sci-Fi & Retro', name: 'Steampunk', prompt: 'steampunk orchestral adventure, driving cello ostinato, brass horns, ticking clockwork percussion, lively accordion, buoyant violin, inventive, spirited, crisp dynamic mix', bpm: 122, seconds: 60 },
+    { id: 'chiptune', category: 'Sci-Fi & Retro', name: 'Chiptune (8-Bit)', prompt: 'classic 8-bit chiptune, bright square wave lead melody, punchy triangle bassline, rapid chip arpeggios, crisp noise channel drums, upbeat, nostalgic, clean retro sound', bpm: 138, seconds: 60 },
+    { id: 'retro-16bit', category: 'Sci-Fi & Retro', name: 'Retro RPG (16-Bit)', prompt: '16-bit SNES JRPG soundtrack, warm synth strings, bright brass lead, funky slap synth bass, crisp retro drum kit, heroic, catchy, nostalgic console mix', bpm: 126, seconds: 60 },
+    { id: 'lofi', category: 'Sci-Fi & Retro', name: 'Lo-Fi Chill', prompt: 'mellow lo-fi hip-hop instrumental, warm Rhodes electric piano, jazzy seventh chords, soft boom-bap drums, gentle muted bass, subtle vinyl warmth, relaxed, cozy', bpm: 82, seconds: 60 },
+    // Story & Fanfares
+    { id: 'sad', category: 'Story & Fanfares', name: 'Sad Scene', prompt: 'emotional cinematic ballad, expressive solo grand piano, weeping solo cello, warm swelling legato strings, slow, tender, bittersweet, intimate concert hall reverb', bpm: 65, seconds: 60 },
+    { id: 'campfire', category: 'Story & Fanfares', name: 'Campfire Rest', prompt: 'intimate acoustic folk ballad, warm fingerstyle acoustic guitar, gentle solo violin, soft felt piano chords, mellow upright bass, comforting, nostalgic, close warm recording', bpm: 76, seconds: 60 },
+    { id: 'shop', category: 'Story & Fanfares', name: 'Shop', prompt: 'playful upbeat jazz-folk, bouncy wooden marimba, snappy pizzicato strings, cheerful clarinet, walking upright bass, brushed drums, quirky, cozy, clean bright mix', bpm: 115, seconds: 45 },
+    { id: 'carnival', category: 'Story & Fanfares', name: 'Carnival', prompt: 'whimsical festival waltz-polka, jaunty accordion, bright xylophone, bouncy tuba bass, upbeat snare and bells, cheerful, playful, vibrant acoustic mix', bpm: 132, seconds: 45 },
+    { id: 'title', category: 'Story & Fanfares', name: 'Title Theme', prompt: 'grand symphonic overture, sweeping full orchestra, soaring lyrical horn melody, lush strings, majestic choir harmonies, dramatic swells, awe-inspiring, cinematic master', bpm: 100, seconds: 90 },
+    { id: 'ending', category: 'Story & Fanfares', name: 'Ending', prompt: 'emotional orchestral finale, warm grand piano, swelling lush strings, gentle acoustic guitar, soft french horns, nostalgic, bittersweet, hopeful, rich cinematic mix', bpm: 80, seconds: 90 },
+    { id: 'victory', category: 'Story & Fanfares', name: 'Victory Fanfare', prompt: 'triumphant orchestral victory fanfare, bright trumpets, soaring horns, crisp snare roll, booming timpani, joyful cymbal crash, celebratory, heroic, bright brassy mix', bpm: 120, seconds: 12 },
+    { id: 'gameover', category: 'Story & Fanfares', name: 'Game Over', prompt: 'solemn orchestral game over stinger, melancholic descending grand piano, somber low strings, muted French horn cadence, reflective, brief, gentle hall reverb', bpm: 68, seconds: 15 }
 ];
 const MG_FOLDERS = [{ id: 'bgm', label: 'BGM' }, { id: 'bgs', label: 'BGS' }, { id: 'me', label: 'ME' }, { id: 'se', label: 'SE' }];
-const MG_MAX_TAKES = 12;
+/** Maximum decoded AudioBuffers kept in memory at once; takes on disk are unlimited until deleted. */
+const MG_BUFFER_CACHE_MAX = 12;
 const MG_DESIGN_VERSION = 1;
 /** A kept piece's take: a plain FLAC name (the take's id), as the Workshop carries it. */
 const MG_AUDIO_NAME = /^take-[A-Za-z0-9-]{1,40}\.flac$/;
@@ -127,6 +157,30 @@ function mgCleanTrack(track) {
 }
 const MG_MAX_STYLES = 200;
 const mgTime = s => { const v = Math.max(0, s || 0), m = Math.floor(v / 60); return `${m}:${(v - m * 60).toFixed(1).padStart(4, '0')}`; };
+/** Read duration in seconds from a FLAC STREAMINFO or WAV header without decoding PCM. */
+function mgAudioHeaderDuration(bytes) {
+    if (!bytes || bytes.length < 26) return 0;
+    // FLAC: "fLaC" magic + STREAMINFO block (type 0), 20-bit sampleRate + 36-bit totalSamples at bytes 18..25.
+    if (bytes[0] === 0x66 && bytes[1] === 0x4c && bytes[2] === 0x61 && bytes[3] === 0x43 && (bytes[4] & 0x7f) === 0) {
+        const rate = (bytes[18] << 12) | (bytes[19] << 4) | (bytes[20] >> 4);
+        const samples = (bytes[21] & 0x0f) * 4294967296 + (((bytes[22] << 24) >>> 0) | (bytes[23] << 16) | (bytes[24] << 8) | bytes[25]);
+        return rate > 0 && samples > 0 ? samples / rate : 0;
+    }
+    // WAV: "RIFF"..."WAVE", byteRate at 28..31, scan chunks for "data" size.
+    if (bytes.length >= 44 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 && bytes[8] === 0x57 && bytes[9] === 0x41 && bytes[10] === 0x56 && bytes[11] === 0x45) {
+        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        const byteRate = view.getUint32(28, true);
+        if (byteRate > 0) {
+            let off = 12;
+            while (off + 8 <= bytes.length) {
+                const sz = view.getUint32(off + 4, true);
+                if (bytes[off] === 0x64 && bytes[off + 1] === 0x61 && bytes[off + 2] === 0x74 && bytes[off + 3] === 0x61) return sz / byteRate;
+                off += 8 + sz + (sz & 1);
+            }
+        }
+    }
+    return 0;
+}
 
 class MusicGenerator {
     constructor() {
@@ -145,7 +199,11 @@ class MusicGenerator {
         this.vocals = 'any';
         this.myStyles = [];        // the user's own: [{ id, name, prompt, bpm, seconds, keyscale }]
         this.search = '';
-        this.takes = [];           // [{ id, buffer: AudioBuffer, model, prompt, seed, seconds, ms, backend }], newest first
+        this.takes = [];           // [{ id, num, file, name, folder, buffer: AudioBuffer|null, model, prompt, seed, seconds, ms, backend, createdAt }], newest first
+        this.takeFolders = [];     // user-created folders/subfolders inside takes/ (sorted unique strings, e.g. 'Act 1/Bosses')
+        this.takeFolder = '__all__'; // '__all__' | '' (Unsorted) | folder name
+        this._takeSearch = '';
+        this._bufferClock = 0;
         this.picked = -1;
         this.head = 0;
         this.name = '';
@@ -154,6 +212,11 @@ class MusicGenerator {
         this.designGroup = '';     // where Save Music keeps a piece
         this._openedDesign = null; // { group, name } of the piece opened, saved over without asking
         this.quality = 8; // music: Opus 128 kbps, MP3 192 kbps (6, 80 kbps Opus, was thin for busy tracks)
+        this.mix = this._cleanMix({});
+        this.mixOpen = false;
+    }
+    _cleanMix(raw) {
+        return window.RRMusicDSP ? RRMusicDSP.clean(raw) : { volume: 0, normalize: false, speed: 1, bass: 0, mid: 0, treble: 0, lowpass: 0, highpass: 0, reverb: 0, reverbSize: 45, width: 100, fadeIn: 0, fadeOut: 0 };
     }
 
     _t(text, params) {
@@ -222,8 +285,11 @@ class MusicGenerator {
             if (MG_VOCALS.some(v => v.id === cfg.vocals)) this.vocals = cfg.vocals;
             if (typeof cfg.name === 'string') this.name = sfxSafeFileName(cfg.name) || '';
             if (MG_FOLDERS.some(f => f.id === cfg.folder)) this.folder = cfg.folder;
+            if (typeof cfg.takeFolder === 'string') this.takeFolder = cfg.takeFolder === '__all__' ? '__all__' : this._cleanTakeFolder(cfg.takeFolder);
             if (['ogg', 'wav', 'flac', 'mp3'].includes(cfg.format)) this.format = cfg.format;
             if (Number.isInteger(cfg.quality) && cfg.quality >= 1 && cfg.quality <= 10) this.quality = cfg.quality;
+            if (cfg.mix && typeof cfg.mix === 'object') this.mix = this._cleanMix(cfg.mix);
+            if (typeof cfg.mixOpen === 'boolean') this.mixOpen = cfg.mixOpen;
         } catch (e) { /* first run */ }
     }
     _saveConfig() {
@@ -232,7 +298,8 @@ class MusicGenerator {
             fs.mkdirSync(this._dir(), { recursive: true });
             fs.writeFileSync(file, JSON.stringify({ model: this.model, styleId: this.styleId, prompt: this.prompt, lyrics: this.lyrics, instrumental: this.instrumental, seconds: this.seconds,
                 bpm: this.bpm === '' ? null : this.bpm, keyscale: this.keyscale, seed: this.seed === '' ? null : this.seed, loopMode: this.loopMode, repeat: this.repeat,
-                tune: this.tune, vocals: this.vocals, name: this.name, folder: this.folder, format: this.format, quality: this.quality }, null, 2));
+                tune: this.tune, vocals: this.vocals, name: this.name, folder: this.folder, takeFolder: this.takeFolder, format: this.format, quality: this.quality,
+                mix: this.mix, mixOpen: this.mixOpen }, null, 2));
         } catch (e) { console.error('MusicGenerator: save config', e); }
     }
     _saveConfigSoon() { clearTimeout(this._configTimer); this._configTimer = setTimeout(() => this._saveConfig(), 400); }
@@ -253,69 +320,542 @@ class MusicGenerator {
     /** A style by id: the user's own first, then the built-in ones. */
     _style(id) { return this.myStyles.find(s => s.id === id) || MG_STYLES.find(s => s.id === id) || null; }
 
+    // ── Saved takes & folders (real subfolders inside forge/music_generator/takes/) ─
+    _takesDir(...parts) { return this._dir('takes', ...parts); }
+    _nwShell() {
+        if (typeof nw !== 'undefined' && nw && nw.Shell) return nw.Shell;
+        if (typeof window !== 'undefined' && window.nw && window.nw.Shell) return window.nw.Shell;
+        const win = this.root && this.root.ownerDocument && this.root.ownerDocument.defaultView;
+        return (win && win.nw && win.nw.Shell) || null;
+    }
+    /** Normalize a user folder/subfolder name (e.g. 'Act 1/Bosses'), '' for Unsorted. */
+    _cleanTakeFolder(raw) {
+        return String(raw || '').replace(/\\/g, '/').split('/').map(s => s.trim().replace(/[<>:"|?*\x00-\x1f]/g, '')).filter(s => s && s !== '.' && s !== '..').join('/').slice(0, 80);
+    }
+    /** Validate a take's stored relative audio path inside takes/ (supports real subfolders). */
+    _cleanTakeFile(raw, extRe = /\.(flac|wav)$/i) {
+        const parts = String(raw || '').replace(/\\/g, '/').split('/').filter(Boolean);
+        if (!parts.length) return '';
+        const base = parts.pop().trim();
+        if (!base || base === '.' || base === '..' || !extRe.test(base) || /[\x00-\x1f\\/:*?"<>|]/.test(base)) return '';
+        const dir = this._cleanTakeFolder(parts.join('/'));
+        return dir ? `${dir}/${base}` : base;
+    }
+    /** Validate a take's stored relative album-art path inside takes/. */
+    _cleanTakeCoverFile(raw) { return this._cleanTakeFile(raw, /\.jpe?g$/i); }
+    _takeTitle(take) {
+        if (!take) return '';
+        return take.name || take.prompt || this._t('Take {n}', { n: take.num || 1 });
+    }
+    /** Build a readable, OS-safe filename stem (max 48 chars, word-boundary truncated) from take #num and name/prompt. */
+    _takeFileStem(take) {
+        const num = take && take.num ? take.num : 1;
+        const fallback = `Take ${num}`;
+        const desc = String((take && (take.name || take.prompt)) || '').trim();
+        if (!desc) return fallback;
+        let stem = `#${num} ` + desc
+            .replace(/[\x00-\x1f\\/:*?"<>|]+/g, ' ')
+            .replace(/[.,!?;:()[\]{}…]+/g, ' ')
+            .replace(/\s+/g, ' ')
+            .replace(/^[.\s-]+|[.\s-]+$/g, '');
+        if (stem.length > 48) {
+            stem = stem.slice(0, 48);
+            const cut = stem.lastIndexOf(' ');
+            if (cut >= 24) stem = stem.slice(0, cut);
+            stem = stem.replace(/[.\s-]+$/g, '');
+        }
+        if (stem === `#${num}` || !stem) stem = fallback;
+        return stem;
+    }
+    /** Choose a unique relative audio path in `folder` for `stem`, avoiding collisions with other takes and files on disk. */
+    _uniqueTakeRelFile(folder, stem, ext = '.flac', ignoreId = '') {
+        const fs = require('fs'), path = require('path');
+        const cleanFolder = this._cleanTakeFolder(folder);
+        const dir = this._takesDir();
+        const used = new Set(this.takes.filter(t => t.id !== ignoreId).map(t => this._cleanTakeFile(t.file).toLowerCase()).filter(Boolean));
+        const current = ignoreId ? this.takes.find(t => t.id === ignoreId) : null;
+        const currentRelLower = current ? this._cleanTakeFile(current.file).toLowerCase() : '';
+        for (let n = 1; n < 10000; n++) {
+            const base = n === 1 ? `${stem}${ext}` : `${stem} (${n})${ext}`;
+            const rel = cleanFolder ? `${cleanFolder}/${base}` : base;
+            const relLower = rel.toLowerCase();
+            if (used.has(relLower)) continue;
+            if (dir && relLower !== currentRelLower && fs.existsSync(path.join(dir, ...rel.split('/')))) continue;
+            return rel;
+        }
+        const fallback = `${stem} ${Date.now().toString(36)}${ext}`;
+        return cleanFolder ? `${cleanFolder}/${fallback}` : fallback;
+    }
+    /** Absolute path for a take entry (or relative file) inside forge/music_generator/takes/. */
+    _takeFilePath(takeOrFile) {
+        const rel = this._cleanTakeFile(typeof takeOrFile === 'string' ? takeOrFile : takeOrFile && takeOrFile.file);
+        if (!rel) return '';
+        return this._takesDir(...rel.split('/'));
+    }
+    /** Absolute path for a take's album art inside forge/music_generator/takes/. */
+    _takeCoverPath(take) {
+        const rel = this._cleanTakeCoverFile(take && take.cover && take.cover.file);
+        if (!rel) return '';
+        return this._takesDir(...rel.split('/'));
+    }
+    /** Ensure a takes folder (or root takes dir) exists on disk and return its absolute path. */
+    _ensureTakeFolderDir(folder = '') {
+        const clean = this._cleanTakeFolder(folder);
+        const target = clean ? this._takesDir(...clean.split('/')) : this._takesDir();
+        if (!target) return '';
+        try { require('fs').mkdirSync(target, { recursive: true }); } catch (e) { console.error('MusicGenerator: create takes folder', e); }
+        return target;
+    }
+    /** Rename and/or move a take's audio file (and companion album art) on disk to match its title and target folder. */
+    _syncTakeFile(take, targetFolder = take.folder) {
+        const fs = require('fs'), path = require('path');
+        const cleanFolder = this._cleanTakeFolder(targetFolder);
+        const dir = this._takesDir();
+        const oldRel = this._cleanTakeFile(take.file);
+        const ext = oldRel && /\.wav$/i.test(oldRel) ? '.wav' : '.flac';
+        const oldPath = oldRel && dir ? path.join(dir, ...oldRel.split('/')) : '';
+        const nextRel = this._uniqueTakeRelFile(cleanFolder, this._takeFileStem(take), ext, take.id);
+        const moveFile = (from, to) => {
+            if (!from || from === to || !fs.existsSync(from)) return false;
+            fs.mkdirSync(path.dirname(to), { recursive: true });
+            try { fs.renameSync(from, to); }
+            catch (_) { fs.copyFileSync(from, to); fs.rmSync(from, { force: true }); }
+            return true;
+        };
+        if (dir && nextRel !== oldRel) {
+            const nextPath = path.join(dir, ...nextRel.split('/'));
+            try {
+                if (oldPath && fs.existsSync(oldPath)) moveFile(oldPath, nextPath);
+                else fs.mkdirSync(path.dirname(nextPath), { recursive: true });
+                take.file = nextRel;
+            } catch (e) { console.error('MusicGenerator: rename/move take audio', e); }
+        } else if (!oldRel) {
+            take.file = nextRel;
+        }
+        if (dir && take.cover && take.cover.file) {
+            const oldCoverRel = this._cleanTakeCoverFile(take.cover.file);
+            const nextCoverRel = take.file ? take.file.replace(/\.(flac|wav)$/i, '.jpg') : '';
+            if (oldCoverRel && nextCoverRel && nextCoverRel !== oldCoverRel) {
+                try {
+                    moveFile(path.join(dir, ...oldCoverRel.split('/')), path.join(dir, ...nextCoverRel.split('/')));
+                    take.cover.file = nextCoverRel;
+                } catch (e) { console.error('MusicGenerator: rename/move take cover', e); }
+            }
+        }
+        take.folder = cleanFolder;
+        if (cleanFolder && !this.takeFolders.includes(cleanFolder)) this.takeFolders.push(cleanFolder);
+    }
+    /** Sorted unique folder names across explicitly created folders and all takes. */
+    _allTakeFolders() {
+        const set = new Set();
+        for (const f of this.takeFolders || []) { const c = this._cleanTakeFolder(f); if (c) set.add(c); }
+        for (const t of this.takes || []) { const c = this._cleanTakeFolder(t.folder); if (c) set.add(c); }
+        return [...set].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+    }
+    /** Open the OS file manager (Explorer, Dolphin, Finder) on a take's file or the selected folder. */
+    _openTakeFolder(takeId = '') {
+        const fs = require('fs'), path = require('path'), shell = this._nwShell();
+        if (!shell) return '';
+        const reveal = filePath => {
+            if (filePath && fs.existsSync(filePath)) {
+                if (typeof shell.showItemInFolder === 'function') { shell.showItemInFolder(filePath); return filePath; }
+                const parent = path.dirname(filePath);
+                if (typeof shell.openItem === 'function') { shell.openItem(parent); return parent; }
+            }
+            return '';
+        };
+        if (takeId) {
+            const take = this.takes.find(t => t.id === takeId);
+            if (!take) return '';
+            const shown = reveal(this._takeFilePath(take));
+            if (shown) return shown;
+            const fallback = this._ensureTakeFolderDir(take.folder);
+            if (fallback && typeof shell.openItem === 'function') shell.openItem(fallback);
+            return fallback;
+        }
+        if (this.takeFolder && this.takeFolder !== '__all__') {
+            const folderDir = this._ensureTakeFolderDir(this.takeFolder);
+            if (folderDir && typeof shell.openItem === 'function') shell.openItem(folderDir);
+            return folderDir;
+        }
+        if (this.takeFolder === '__all__') {
+            const picked = this.takes[this.picked];
+            if (picked) {
+                const shown = reveal(this._takeFilePath(picked));
+                if (shown) return shown;
+            }
+        }
+        const rootDir = this._ensureTakeFolderDir('');
+        if (rootDir && typeof shell.openItem === 'function') shell.openItem(rootDir);
+        return rootDir;
+    }
+    /** Evict least-recently-used decoded AudioBuffers beyond MG_BUFFER_CACHE_MAX so unlimited takes stay light in RAM. */
+    _evictOldBuffers() {
+        const activeTake = this.takes[this.picked] || null;
+        const playingBuf = this._playing && this._playing.looped && this._playing.looped.buffer;
+        const loaded = this.takes.filter(t => t.buffer && t.stored);
+        if (loaded.length <= MG_BUFFER_CACHE_MAX) return;
+        loaded.sort((a, b) => (a._usedAt || 0) - (b._usedAt || 0));
+        let over = loaded.length - MG_BUFFER_CACHE_MAX;
+        for (const t of loaded) {
+            if (over <= 0) break;
+            if (t === activeTake || (playingBuf && (t.buffer === playingBuf || (t.looped && t.looped.buffer === playingBuf)))) continue;
+            t.buffer = null; t.looped = null; t.loopedKey = null;
+            over--;
+        }
+    }
+    /** Decode a saved take's FLAC/WAV on demand (with LRU caching). */
+    async _ensureTakeBuffer(take) {
+        if (!take) return null;
+        if (take.buffer) { take._usedAt = ++this._bufferClock; return take.buffer; }
+        if (take._decoding) return take._decoding;
+        const filePath = this._takeFilePath(take);
+        if (!filePath) return null;
+        take._decoding = (async () => {
+            try {
+                const fs = require('fs');
+                const bytes = fs.readFileSync(filePath);
+                this._audio = this._audio || new AudioContext();
+                const buffer = await this._audio.decodeAudioData(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+                take.buffer = buffer;
+                take.seconds = buffer.duration;
+                take._usedAt = ++this._bufferClock;
+                this._evictOldBuffers();
+                return buffer;
+            } catch (e) {
+                console.warn('MusicGenerator: could not decode take', take.file, e);
+                return null;
+            } finally {
+                take._decoding = null;
+            }
+        })();
+        return take._decoding;
+    }
+
     /**
-     * The takes kept from earlier sessions (takes/takes.json and a FLAC for each), newest first. A take.wav from
-     * before takes were kept (2026-12-12) becomes the first of them.
+     * The takes kept from earlier sessions (takes/takes.json and FLAC files in real subfolders), newest first.
+     * Supports both legacy flat array takes.json and { folders, items } format, migrating legacy take-*.flac into
+     * readable #N filenames inside their real folders without dropping older takes.
      */
     async _loadTakes() {
-        const fs = require('fs'), path = require('path'), project = this.projectPath;
-        let list = [];
-        try { list = JSON.parse(fs.readFileSync(this._dir('takes', 'takes.json'), 'utf8')); } catch (e) { list = []; }
-        if (!Array.isArray(list)) list = [];
+        const fs = require('fs'), path = require('path'), project = this.projectPath, dir = this._takesDir();
+        if (!dir) return;
+        let raw = null;
+        try { raw = JSON.parse(fs.readFileSync(this._dir('takes', 'takes.json'), 'utf8')); } catch (e) { raw = null; }
+        let list = Array.isArray(raw) ? raw : Array.isArray(raw?.items) ? raw.items : [];
+        const savedFolders = Array.isArray(raw?.folders) ? raw.folders.map(f => this._cleanTakeFolder(f)).filter(Boolean) : [];
         const old = this._dir('take.wav');
         if (!list.length && fs.existsSync(old)) {
             try {
                 const id = 'take-' + Date.now().toString(36);
-                fs.mkdirSync(this._dir('takes'), { recursive: true });
-                fs.renameSync(old, this._dir('takes', id + '.wav'));
-                list = [{ id, file: id + '.wav', model: this.model, prompt: this.prompt, seed: null, ms: 0, backend: '' }];
-                fs.writeFileSync(this._dir('takes', 'takes.json'), JSON.stringify(list, null, 2));
+                fs.mkdirSync(dir, { recursive: true });
+                fs.renameSync(old, path.join(dir, id + '.wav'));
+                list = [{ id, num: 1, file: id + '.wav', name: '', folder: '', model: this.model, prompt: this.prompt, seed: null, ms: 0, backend: '', createdAt: Date.now() }];
+                fs.writeFileSync(this._dir('takes', 'takes.json'), JSON.stringify({ folders: savedFolders, items: list }, null, 2));
             } catch (e) { console.warn('MusicGenerator: the old take', e); }
         }
-        this._audio = this._audio || new AudioContext();
         const takes = [];
-        for (const entry of list.slice(0, MG_MAX_TAKES)) {
-            if (!entry || typeof entry.file !== 'string' || path.basename(entry.file) !== entry.file) continue;
-            try {
-                const bytes = fs.readFileSync(this._dir('takes', entry.file));
-                const buffer = await this._audio.decodeAudioData(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
-                const take = { id: String(entry.id), file: entry.file, buffer, model: MG_MODELS.some(m => m.id === entry.model) ? entry.model : 'sa3', prompt: String(entry.prompt || ''),
-                    seed: Number.isInteger(entry.seed) ? entry.seed : null, seconds: buffer.duration, ms: Number(entry.ms) || 0, backend: String(entry.backend || ''), stored: true,
-                    finished: mgCleanTrack(entry.finished) };
-                const c = entry.cover;
-                if (c && typeof c.file === 'string' && MG_COVER_NAME.test(c.file) && fs.existsSync(this._dir('takes', c.file))) this._showCover(take, { file: c.file, width: c.width | 0, height: c.height | 0 }, fs.readFileSync(this._dir('takes', c.file)));
-                takes.push(take);
-            } catch (e) { console.warn('MusicGenerator: a kept take could not be read', entry.file, e); }
+        const missingNum = [];
+        for (const entry of list) {
+            const relFile = entry && this._cleanTakeFile(entry.file);
+            if (!relFile) continue;
+            const fullPath = path.join(dir, ...relFile.split('/'));
+            if (!fs.existsSync(fullPath)) continue;
+            let seconds = Number.isFinite(entry.seconds) && entry.seconds > 0 ? entry.seconds : 0;
+            let createdAt = Number.isFinite(entry.createdAt) ? entry.createdAt : 0;
+            if (!seconds || !createdAt) {
+                try {
+                    const st = fs.statSync(fullPath);
+                    if (!createdAt) createdAt = Math.round(st.mtimeMs || 0);
+                    if (!seconds) {
+                        const fd = fs.openSync(fullPath, 'r');
+                        try {
+                            const head = Buffer.alloc(Math.min(256, st.size));
+                            fs.readSync(fd, head, 0, head.length, 0);
+                            seconds = mgAudioHeaderDuration(head);
+                        } finally { fs.closeSync(fd); }
+                    }
+                } catch (_) {}
+            }
+            const take = {
+                id: String(entry.id || path.basename(relFile, path.extname(relFile))),
+                num: Number.isInteger(entry.num) && entry.num > 0 ? entry.num : 0,
+                file: relFile,
+                name: typeof entry.name === 'string' ? entry.name.trim().slice(0, 120) : '',
+                folder: this._cleanTakeFolder(entry.folder),
+                buffer: null,
+                model: MG_MODELS.some(m => m.id === entry.model) ? entry.model : 'sa3',
+                prompt: String(entry.prompt || ''),
+                seed: Number.isInteger(entry.seed) ? entry.seed : null,
+                seconds,
+                ms: Number(entry.ms) || 0,
+                backend: String(entry.backend || ''),
+                createdAt,
+                stored: true,
+                finished: mgCleanTrack(entry.finished)
+            };
+            if (!take.num) missingNum.push(take);
+            const c = entry.cover, coverRel = c && this._cleanTakeCoverFile(c.file);
+            if (coverRel) {
+                const coverFull = path.join(dir, ...coverRel.split('/'));
+                if (fs.existsSync(coverFull)) {
+                    try { this._showCover(take, { file: coverRel, width: c.width | 0, height: c.height | 0 }, fs.readFileSync(coverFull)); } catch (_) {}
+                }
+            }
+            takes.push(take);
+        }
+        // Assign chronological #N numbers to legacy entries that lacked one (oldest = 1, newest = N).
+        if (missingNum.length) {
+            let nextNum = takes.reduce((m, t) => Math.max(m, t.num || 0), 0);
+            for (let i = missingNum.length - 1; i >= 0; i--) missingNum[i].num = ++nextNum;
         }
         if (this.projectPath !== project || this.takes.length) return; // another project opened, or a take made meanwhile
-        this.takes = takes; this.picked = takes.length ? 0 : -1;
+        this.takes = takes;
+        this.takeFolders = [...new Set(savedFolders)];
+        const allFolders = this._allTakeFolders();
+        for (const f of allFolders) this._ensureTakeFolderDir(f);
+        // Reconcile any legacy flat take-*.flac or misplaced files into their real OS subfolder with readable #N names.
+        let migrated = missingNum.length > 0 || Array.isArray(raw);
+        for (const take of this.takes) {
+            const parts = take.file.split('/');
+            const base = parts.pop();
+            const currentDir = parts.join('/');
+            if (currentDir !== (take.folder || '') || /^take-[\w-]+\.(flac|wav)$/i.test(base)) {
+                const before = take.file;
+                this._syncTakeFile(take, take.folder);
+                if (take.file !== before) migrated = true;
+            }
+        }
+        if (migrated && (this.takes.length || this.takeFolders.length)) this._writeTakeList();
+        if (this.takeFolder !== '__all__' && this.takeFolder !== '' && !allFolders.includes(this.takeFolder)) this.takeFolder = '__all__';
+        const visible = this._filteredTakes('');
+        this.picked = visible.length ? this.takes.indexOf(visible[0]) : (this.takes.length ? 0 : -1);
         if (this.root) { this._renderTakes(); this._drawWave(); }
+        if (this.picked >= 0) {
+            const pickedTake = this.takes[this.picked];
+            await this._ensureTakeBuffer(pickedTake);
+            if (this.projectPath === project && this.takes[this.picked] === pickedTake && this.root) {
+                this._renderTakes();
+                this._drawWave();
+            }
+        }
     }
-    /** The takes list as kept on disk; files of takes no longer listed are removed. */
+    /** The takes list and folders as kept on disk; orphaned legacy take-* files are removed. */
     _writeTakeList() {
-        const fs = require('fs'), dir = this._dir('takes'); if (!dir) return;
+        const fs = require('fs'), path = require('path'), dir = this._dir('takes'); if (!dir) return;
         try {
             fs.mkdirSync(dir, { recursive: true });
+            const folders = this._allTakeFolders();
+            this.takeFolders = folders;
             const listed = this.takes.filter(t => t.stored);
-            fs.writeFileSync(require('path').join(dir, 'takes.json'), JSON.stringify(listed.map(t => ({ id: t.id, file: t.file, model: t.model, prompt: t.prompt, seed: t.seed, ms: t.ms, backend: t.backend,
-                cover: t.cover ? { file: t.cover.file, width: t.cover.width, height: t.cover.height } : undefined, finished: t.finished || undefined })), null, 2));
-            const keep = new Set(listed.map(t => t.file).concat(listed.filter(t => t.cover).map(t => t.cover.file), 'takes.json'));
-            for (const name of fs.readdirSync(dir)) if (!keep.has(name) && /^take-[\w-]+\.(flac|wav|jpg)$/.test(name)) fs.rmSync(require('path').join(dir, name), { force: true });
+            const payload = {
+                folders,
+                items: listed.map(t => ({
+                    id: t.id, num: t.num, file: t.file, name: t.name || '', folder: t.folder || '',
+                    model: t.model, prompt: t.prompt, seed: t.seed, seconds: t.seconds || 0,
+                    ms: t.ms, backend: t.backend, createdAt: t.createdAt || 0,
+                    cover: t.cover ? { file: t.cover.file, width: t.cover.width, height: t.cover.height } : undefined,
+                    finished: t.finished || undefined
+                }))
+            };
+            sfxWriteFileAtomicSync(fs, this._dir('takes', 'takes.json'), Buffer.from(JSON.stringify(payload, null, 2)));
+            const keep = new Set(listed.map(t => this._cleanTakeFile(t.file)).concat(listed.filter(t => t.cover).map(t => this._cleanTakeCoverFile(t.cover.file)), 'takes.json').filter(Boolean));
+            const sweep = (cur, relPrefix) => {
+                for (const ent of fs.readdirSync(cur, { withFileTypes: true })) {
+                    const rel = relPrefix ? `${relPrefix}/${ent.name}` : ent.name;
+                    const full = path.join(cur, ent.name);
+                    if (ent.isDirectory()) sweep(full, rel);
+                    else if (!keep.has(rel) && /^take-[\w-]+\.(flac|wav|jpg)$/.test(ent.name)) fs.rmSync(full, { force: true });
+                }
+            };
+            sweep(dir, '');
         } catch (e) { console.error('MusicGenerator: keep takes', e); }
     }
-    /** A new take, written as FLAC (on a worker thread) and listed. */
+    /** A new take, written as FLAC (on a worker thread) into its real folder with a readable #N name and listed. */
     async _storeTake(take) {
         if (!window.RRAudioExport || !this._dir()) return;
         try {
             const bytes = await RRAudioExport.encodeOffThread(take.buffer, 'flac');
             if (!this.takes.includes(take)) return; // removed meanwhile
-            const fs = require('fs');
-            fs.mkdirSync(this._dir('takes'), { recursive: true });
-            take.file = take.id + '.flac';
-            sfxWriteFileAtomicSync(fs, this._dir('takes', take.file), Buffer.from(bytes));
+            const fs = require('fs'), path = require('path'), dir = this._takesDir();
+            const folder = this._cleanTakeFolder(take.folder);
+            take.folder = folder;
+            if (!take.num) take.num = this.takes.reduce((m, t) => Math.max(m, t.num || 0), 0) + 1;
+            take.file = this._uniqueTakeRelFile(folder, this._takeFileStem(take), '.flac', take.id);
+            const fullPath = path.join(dir, ...take.file.split('/'));
+            fs.mkdirSync(path.dirname(fullPath), { recursive: true });
+            sfxWriteFileAtomicSync(fs, fullPath, Buffer.from(bytes));
             take.stored = true;
+            if (take.cover && take.cover.file) this._syncTakeFile(take, take.folder);
             this._writeTakeList();
+            this._evictOldBuffers();
+            if (this.root) this._renderTakes();
         } catch (e) { console.error('MusicGenerator: keep take', e); }
+    }
+    /** Takes matching the active folder filter and optional search query (newest first). */
+    _filteredTakes(query = this._takeSearch) {
+        const q = String(query || '').trim().toLowerCase();
+        return this.takes.filter(take => {
+            if (this.takeFolder !== '__all__' && (take.folder || '') !== this.takeFolder) return false;
+            if (!q) return true;
+            const modelTitle = this._modelInfo(take.model).title;
+            const hay = `#${take.num || ''} ${take.name || ''} ${take.prompt || ''} ${take.folder || ''} ${modelTitle} ${take.seed ?? ''} ${this._t('Take {n}', { n: take.num || 1 })}`.toLowerCase();
+            return hay.includes(q);
+        });
+    }
+    async _chooseTakeFolder(value) {
+        if (value === '__new__') {
+            const raw = await RRDialog.prompt(this._t('Folder name:'), { title: this._dialogTitle(), value: '' });
+            const created = this._cleanTakeFolder(raw);
+            if (created) {
+                if (!this.takeFolders.includes(created)) this.takeFolders.push(created);
+                this.takeFolder = created;
+                this._ensureTakeFolderDir(created);
+                this._writeTakeList();
+                this._saveConfig();
+            }
+            this._renderTakes();
+            return;
+        }
+        this.takeFolder = value === '__all__' ? '__all__' : this._cleanTakeFolder(value);
+        this._saveConfig();
+        this._renderTakes();
+    }
+    async _renameTake(id) {
+        const take = this.takes.find(t => t.id === id); if (!take) return;
+        const next = await RRDialog.prompt(this._t('Name this take:'), { title: this._dialogTitle(), value: take.name || '' });
+        if (next === null || next === undefined) return;
+        take.name = String(next).trim().slice(0, 120);
+        if (take.stored) this._syncTakeFile(take);
+        this._writeTakeList();
+        this._renderTakes();
+    }
+    /** Modal picker to move a take to an existing folder, Unsorted, or a newly named folder. */
+    _pickMoveFolder(take) {
+        const doc = (this.root && this.root.ownerDocument) || document;
+        const folders = this._allTakeFolders();
+        const current = this._cleanTakeFolder(take.folder);
+        if (current && !folders.includes(current)) folders.push(current);
+        folders.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+        const esc = rrEscapeHtml, t = s => esc(this._t(s));
+        return new Promise(resolve => {
+            const overlay = doc.createElement('div');
+            overlay.className = 'rr-modal-overlay rr-dialog-overlay rr-vo-move-overlay';
+            const opts = [`<option value=""${!current ? ' selected' : ''}>${t('Unsorted')}</option>`]
+                .concat(folders.map(f => `<option value="${esc(f)}"${f === current ? ' selected' : ''}>${esc(f)}</option>`))
+                .concat(`<option value="__new__">+ ${t('New folder…')}</option>`);
+            overlay.innerHTML = `<div class="rr-modal rr-dialog rr-dialog-info" role="dialog" aria-modal="true" aria-label="${t('Move to folder')}">
+                <div class="rr-modal-header">
+                    <div class="rr-modal-title">${t('Move to folder')}</div>
+                    <button type="button" class="rr-modal-close" aria-label="${t('Cancel')}">×</button>
+                </div>
+                <div class="rr-modal-body">
+                    <div class="rr-dialog-text">
+                        <label class="rr-dialog-message" for="rr-mg-move-select">${t('Move take to folder:')}</label>
+                        <select id="rr-mg-move-select" class="rr-select rr-dialog-input rr-vo-move-select">${opts.join('')}</select>
+                        <input type="text" class="rr-input rr-dialog-input rr-vo-move-new" placeholder="Act 1/Bosses" autocomplete="off" spellcheck="false" hidden>
+                        <div class="rr-dialog-problem" role="alert"></div>
+                    </div>
+                </div>
+                <div class="rr-modal-footer">
+                    <button type="button" class="rr-btn-secondary rr-vo-move-cancel">${t('Cancel')}</button>
+                    <button type="button" class="rr-button-primary rr-vo-move-ok">${t('Move')}</button>
+                </div>
+            </div>`;
+            doc.body.appendChild(overlay);
+            const sel = overlay.querySelector('.rr-vo-move-select');
+            const input = overlay.querySelector('.rr-vo-move-new');
+            const err = overlay.querySelector('.rr-dialog-problem');
+            let settled = false;
+            const finish = val => {
+                if (settled) return;
+                settled = true;
+                doc.removeEventListener('keydown', onKey, true);
+                overlay.remove();
+                resolve(val);
+            };
+            const submit = () => {
+                if (sel.value === '__new__') {
+                    const created = this._cleanTakeFolder(input.value);
+                    if (!created) {
+                        err.textContent = this._t('Enter a folder name.');
+                        input.setAttribute('aria-invalid', 'true');
+                        input.focus();
+                        return;
+                    }
+                    finish(created);
+                    return;
+                }
+                finish(this._cleanTakeFolder(sel.value));
+            };
+            const onKey = e => {
+                if (e.key === 'Escape') {
+                    if (doc.querySelector('.rr-shim-popup')) return;
+                    e.preventDefault(); e.stopPropagation(); finish(null);
+                } else if (e.key === 'Enter' && (e.target === input || e.target === sel)) {
+                    e.preventDefault(); e.stopPropagation(); submit();
+                }
+            };
+            doc.addEventListener('keydown', onKey, true);
+            sel.addEventListener('change', () => {
+                err.textContent = '';
+                const isNew = sel.value === '__new__';
+                input.hidden = !isNew;
+                if (isNew) { input.value = ''; input.focus(); }
+            });
+            input.addEventListener('input', () => { err.textContent = ''; input.setAttribute('aria-invalid', 'false'); });
+            overlay.querySelector('.rr-modal-close').addEventListener('click', () => finish(null));
+            overlay.querySelector('.rr-vo-move-cancel').addEventListener('click', () => finish(null));
+            overlay.querySelector('.rr-vo-move-ok').addEventListener('click', submit);
+            // Close deliberately via Cancel, Escape, or the close button (not backdrop click).
+            sel.focus();
+        });
+    }
+    /** Relocate a take's audio (and cover) file into the target subfolder on disk and update its metadata. */
+    _applyTakeFolder(take, folder) {
+        if (take.stored) this._syncTakeFile(take, folder);
+        else {
+            take.folder = this._cleanTakeFolder(folder);
+            if (take.folder) {
+                if (!this.takeFolders.includes(take.folder)) this.takeFolders.push(take.folder);
+                this._ensureTakeFolderDir(take.folder);
+            }
+        }
+    }
+    async _moveTake(id) {
+        const take = this.takes.find(t => t.id === id); if (!take) return;
+        const next = await this._pickMoveFolder(take);
+        if (next === null || next === undefined) return;
+        this._applyTakeFolder(take, next);
+        this._writeTakeList();
+        this._renderTakes();
+    }
+    async _deleteTake(id) {
+        const index = this.takes.findIndex(t => t.id === id); if (index < 0) return;
+        if (!(await RRDialog.confirm(this._t('Delete this take? This cannot be undone.'), { title: this._dialogTitle(), ok: this._t('Delete'), kind: 'warning' }))) return;
+        const wasPicked = index === this.picked;
+        const [removed] = this.takes.splice(index, 1);
+        const fs = require('fs');
+        const audioPath = this._takeFilePath(removed);
+        if (audioPath) { try { fs.rmSync(audioPath, { force: true }); } catch (_) {} }
+        const coverPath = this._takeCoverPath(removed);
+        if (coverPath) { try { fs.rmSync(coverPath, { force: true }); } catch (_) {} }
+        if (removed.cover && removed.cover.url) URL.revokeObjectURL(removed.cover.url);
+        if (wasPicked) {
+            this._stop();
+            const visible = this._filteredTakes(this._takeSearch);
+            this.picked = visible.length ? this.takes.indexOf(visible[0]) : (this.takes.length ? Math.min(index, this.takes.length - 1) : -1);
+            this.head = 0;
+        } else if (index < this.picked) {
+            this.picked--;
+        }
+        this._writeTakeList();
+        this._renderTakes();
+        this._drawWave();
+        if (wasPicked && this.picked >= 0) {
+            await this._ensureTakeBuffer(this.takes[this.picked]);
+            this._drawWave();
+        }
     }
 
     // ── The page ──────────────────────────────────────────────────────────────
@@ -375,11 +915,17 @@ class MusicGenerator {
                                 <div class="rr-mg-status" role="status"></div>
                             </div>
                         </section>
+                        ${this._renderMixSection()}
                         <section class="rr-mg-section rr-mg-takes-section">
                             <div class="rr-sfx-cat lit-section-header rr-gen-cat rr-mg-head"><span>${t('Takes')}</span><span class="rr-gen-head-meta rr-mg-takes-count"></span><span class="rr-vo-time rr-mg-time"></span></div>
                             <div class="rr-mg-section-body">
                                 <canvas class="rr-vo-wave rr-mg-wave" width="900" height="110" title="${t('Click to play from there')}"></canvas>
-                                <div class="rr-mg-takes"></div>
+                                <div class="rr-mg-takes-bar">
+                                    <label class="rr-mg-take-folder-wrap"><span>${t('Folder')}</span><select class="rr-select rr-mg-take-folder"></select></label>
+                                    <label class="rr-mg-take-search-wrap"><span>${t('Search')}</span><input type="search" class="rr-input rr-mg-take-search" placeholder="${t('Search takes…')}" value="${esc(this._takeSearch)}" aria-label="${t('Search takes…')}"></label>
+                                    <button type="button" class="rr-btn-chip rr-mg-take-open-folder" title="${t('Open takes folder')}" aria-label="${t('Open takes folder')}"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><polyline points="12 11 16 11 16 15"/><line x1="10" y1="17" x2="16" y2="11"/></svg></button>
+                                </div>
+                                <div class="rr-mg-takes rr-accent-scrollbar"></div>
                             </div>
                         </section>
                     </div>
@@ -404,15 +950,21 @@ class MusicGenerator {
         this._drawWave();
     }
 
-    /** The styles list, the user's own first, filtered by the search (name or description). */
+    /** The styles list, the user's own first, then built-in categories, filtered by the search (name, category or description). */
     _renderStyles() {
         const esc = rrEscapeHtml, t = s => esc(this._t(s)), q = this.search.trim().toLowerCase();
-        const hits = s => !q || this._t(s.name).toLowerCase().includes(q) || s.name.toLowerCase().includes(q) || s.prompt.toLowerCase().includes(q);
+        const hits = s => !q || this._t(s.name).toLowerCase().includes(q) || s.name.toLowerCase().includes(q) || (s.category && (this._t(s.category).toLowerCase().includes(q) || s.category.toLowerCase().includes(q))) || s.prompt.toLowerCase().includes(q);
         const mine = this.myStyles.filter(hits), stock = MG_STYLES.filter(hits);
         const row = (s, own) => `<div class="rr-sfx-arch${s.id === this.styleId ? ' is-active' : ''}" data-style="${esc(s.id)}" title="${esc(s.prompt)}"><span class="rr-sfx-arch-name">${own ? esc(s.name) : t(s.name)}</span>${own ? `<button class="rr-mg-style-remove" data-remove-style="${esc(s.id)}" title="${t('Remove this style')}" aria-label="${t('Remove this style')}">×</button>` : ''}</div>`;
         let html = '';
-        if (this.myStyles.length) html += `<div class="rr-sfx-cat lit-section-header rr-gen-cat"><span>${t('My Styles')}</span><span class="rr-gen-head-meta" style="margin-left: auto;">${mine.length}</span></div>${mine.map(s => row(s, true)).join('')}`;
-        html += `<div class="rr-sfx-cat lit-section-header rr-gen-cat"><span>${t('Styles')}</span><span class="rr-gen-head-meta" style="margin-left: auto;">${stock.length}</span></div>${stock.map(s => row(s, false)).join('')}`;
+        if (this.myStyles.length && (!q || mine.length)) html += `<div class="rr-sfx-cat lit-section-header rr-gen-cat"><span>${t('My Styles')}</span><span class="rr-gen-head-meta" style="margin-left: auto;">${mine.length}</span></div>${mine.map(s => row(s, true)).join('')}`;
+        for (const cat of MG_STYLE_CATEGORIES) {
+            const list = stock.filter(s => s.category === cat);
+            if (!list.length) continue;
+            html += `<div class="rr-sfx-cat lit-section-header rr-gen-cat"><span>${t(cat)}</span><span class="rr-gen-head-meta" style="margin-left: auto;">${list.length}</span></div>${list.map(s => row(s, false)).join('')}`;
+        }
+        const other = stock.filter(s => !MG_STYLE_CATEGORIES.includes(s.category));
+        if (other.length) html += `<div class="rr-sfx-cat lit-section-header rr-gen-cat"><span>${t('Styles')}</span><span class="rr-gen-head-meta" style="margin-left: auto;">${other.length}</span></div>${other.map(s => row(s, false)).join('')}`;
         if (q && !mine.length && !stock.length) html += `<div class="rr-sfx-hint rr-mg-no-styles">${t('No style matches.')}</div>`;
         return html;
     }
@@ -438,6 +990,139 @@ class MusicGenerator {
         const sliders = slider('follow', 'Follow the description', 'Loosely', 'Closely', 'Higher keeps closer to the description; lower gives the model more room. 50% is the model\'s own setting; double-click to return to it.')
             + slider('wild', 'Style', 'Safe', 'Experimental', 'Safe makes conventional choices; experimental takes more chances, and misses more often. 50% is the model\'s own setting; double-click to return to it.');
         return sliders ? sliders + `<button class="rr-btn-chip rr-mg-tune-reset" title="${t('Back to the model\'s own settings')}">${t('Reset')}</button>` : '';
+    }
+    /** Format a Mix & Effects slider value cleanly for display. */
+    _mixValueLabel(key) {
+        const v = this.mix[key];
+        const fmtHz = hz => (hz >= 1000 ? `${(hz / 1000).toFixed(1)} kHz` : `${hz} Hz`);
+        if (key === 'volume' || key === 'bass' || key === 'mid' || key === 'treble') {
+            if (Math.abs(v) < 0.05) return '0 dB';
+            return `${v > 0 ? '+' : ''}${Number(v.toFixed(1))} dB`;
+        }
+        if (key === 'speed') {
+            const st = window.RRMusicDSP ? RRMusicDSP.semitonesForSpeed(v) : 12 * Math.log2(v || 1);
+            if (Math.abs(v - 1) < 0.005) return '1.00×';
+            return `${v.toFixed(2)}× (${st > 0 ? '+' : ''}${st.toFixed(1)} st)`;
+        }
+        if (key === 'width') return v === 0 ? `0% (${this._t('Mono')})` : `${Math.round(v)}%`;
+        if (key === 'lowpass') return v <= 0 ? this._t('Off') : fmtHz(window.RRMusicDSP ? RRMusicDSP.lowpassHz(v) : 20000);
+        if (key === 'highpass') return v <= 0 ? this._t('Off') : fmtHz(window.RRMusicDSP ? RRMusicDSP.highpassHz(v) : 20);
+        if (key === 'reverb') return v <= 0 ? this._t('Off') : `${Math.round(v)}%`;
+        if (key === 'reverbSize') return `${(0.6 + (v / 100) * 3.2).toFixed(1)} s`;
+        if (key === 'fadeIn' || key === 'fadeOut') return v <= 0 ? this._t('Off') : `${v.toFixed(1)} s`;
+        return String(v);
+    }
+    _mixIsNeutral() {
+        return window.RRMusicDSP ? RRMusicDSP.isNeutral(this.mix, this.loopMode !== 'off') : true;
+    }
+    _mixBadgeText() {
+        const dsp = window.RRMusicDSP;
+        const presetId = dsp ? dsp.matchPreset(this.mix) : 'original';
+        if (presetId !== 'custom') {
+            const p = dsp && dsp.PRESETS.find(x => x.id === presetId);
+            if (p) return this._t(p.name);
+        }
+        const parts = [];
+        if (this.mix.normalize) parts.push(this._t('Auto-Level'));
+        if (Math.abs(this.mix.speed - 1) >= 0.01) parts.push(`${this.mix.speed.toFixed(2)}×`);
+        if (Math.abs(this.mix.volume) >= 0.1) parts.push(`${this.mix.volume > 0 ? '+' : ''}${this.mix.volume.toFixed(1)} dB`);
+        if (this.mix.lowpass > 0) parts.push(`${this._t('Muffle')} ${Math.round(this.mix.lowpass)}%`);
+        if (this.mix.reverb > 0) parts.push(`${this._t('Reverb')} ${Math.round(this.mix.reverb)}%`);
+        return parts.length ? parts.slice(0, 3).join(' · ') : this._t('Custom');
+    }
+    /** Collapsible Mix & Effects panel: live Web Audio preview + baked into saved exports. */
+    _renderMixSection() {
+        const esc = rrEscapeHtml, t = s => esc(this._t(s));
+        const dsp = window.RRMusicDSP;
+        const presets = dsp ? dsp.PRESETS : [{ id: 'original', name: 'Original', mix: {} }];
+        const activePreset = dsp ? dsp.matchPreset(this.mix) : 'original';
+        const neutral = this._mixIsNeutral();
+        const looping = this.loopMode !== 'off';
+        const controls = [
+            ['volume',     'Volume',          -18,  12,   0.5,  'Output level in dB (double-click to reset)'],
+            ['speed',      'Speed / Pitch',   0.65, 1.40, 0.01, 'Tape-style speed and pitch shift: zero artifacts on full music (double-click to reset)'],
+            ['width',      'Stereo Width',    0,    200,  5,    '0% is mono, 100% is original stereo, up to 200% for extra width (double-click to reset)'],
+            ['bass',       'Bass',            -12,  12,   0.5,  'Low-shelf EQ at 160 Hz (double-click to reset)'],
+            ['mid',        'Mid',             -12,  12,   0.5,  'Midrange EQ at 1.2 kHz (double-click to reset)'],
+            ['treble',     'Treble',          -12,  12,   0.5,  'High-shelf EQ at 5 kHz (double-click to reset)'],
+            ['lowpass',    'Muffle',          0,    100,  1,    'Low-pass filter for underwater, pause menu, or behind-a-door music (double-click to reset)'],
+            ['highpass',   'Thin',            0,    100,  1,    'High-pass filter to trim bass or create old radio / lo-fi sound (double-click to reset)'],
+            ['reverb',     'Reverb',          0,    100,  1,    'Room/hall reverb mix: wraps seamlessly when looping (double-click to reset)'],
+            ['reverbSize', 'Room Size',       0,    100,  1,    'Decay length of the reverb space, from a tight room to a cavern (double-click to reset)'],
+            ['fadeIn',     'Fade In',         0,    8,    0.2,  'Smooth fade-in applied when saving (double-click to reset)'],
+            ['fadeOut',    'Fade Out',        0,    8,    0.2,  'Smooth fade-out applied when saving with Loop set to No loop (double-click to reset)']
+        ];
+        const sliderHtml = ([key, label, min, max, step, tip]) => {
+            const dim = (key === 'reverbSize' && this.mix.reverb <= 0) || (key === 'fadeOut' && looping);
+            return `<div class="rr-mg-mix-ctrl${dim ? ' is-dim' : ''}" data-mix-wrap="${key}" title="${t(tip)}">
+                <div class="rr-mg-tune-top"><span class="rr-mg-tune-name">${t(label)}</span><output class="rr-mg-tune-value" data-mix-out="${key}">${esc(this._mixValueLabel(key))}</output></div>
+                <input type="range" data-mix="${key}" min="${min}" max="${max}" step="${step}" value="${this.mix[key]}" aria-label="${t(label)}">
+            </div>`;
+        };
+        return `<section class="rr-mg-section rr-mg-mix-section">
+            <div class="rr-sfx-cat lit-section-header rr-gen-cat rr-mg-head rr-mg-mix-head">
+                <button type="button" class="rr-mg-mix-toggle" aria-expanded="${this.mixOpen}">${t('Mix & Effects')}</button>
+                <span class="rr-mg-chip rr-mg-mix-badge${neutral ? '' : ' is-active'}">${esc(this._mixBadgeText())}</span>
+                <button type="button" class="rr-btn-chip rr-mg-mix-reset" title="${t('Reset Mix & Effects to Original')}"${neutral ? ' hidden' : ''}>${t('Reset')}</button>
+            </div>
+            <div class="rr-mg-section-body rr-mg-mix-body"${this.mixOpen ? '' : ' hidden'}>
+                <div class="rr-mg-mix-top">
+                    <label class="rr-mg-mix-preset-wrap"><span>${t('Mix preset')}</span><select class="rr-select rr-mg-mix-preset">
+                        ${presets.map(p => `<option value="${esc(p.id)}"${p.id === activePreset ? ' selected' : ''}>${t(p.name)}</option>`).join('')}
+                        <option value="custom"${activePreset === 'custom' ? ' selected' : ''}>${t('Custom')}</option>
+                    </select></label>
+                    <label class="rr-sfx-check rr-mg-mix-norm-wrap" title="${t('Level the track to a consistent game BGM loudness so all your music plays at an even volume')}"><input type="checkbox" class="rr-mg-mix-normalize"${this.mix.normalize ? ' checked' : ''}> ${t('Auto-Level (BGM)')}</label>
+                </div>
+                <div class="rr-mg-mix-grid">${controls.map(sliderHtml).join('')}</div>
+                <div class="rr-sfx-hint rr-mg-mix-hint">${t('Applied live while playing and baked when saving. Your saved takes stay untouched.')}</div>
+            </div>
+        </section>`;
+    }
+    /** Update live Web Audio nodes without restarting playback whenever Mix & Effects controls change. */
+    _updateLiveMix() {
+        const p = this._playing;
+        if (!p) return;
+        const speed = this.mix.speed || 1;
+        if (Math.abs((p.speed || 1) - speed) > 1e-4) {
+            const cur = this._headAt(p);
+            p.offset = cur;
+            p.startedAt = this._audio.currentTime;
+            p.speed = speed;
+            try { p.node.playbackRate.setTargetAtTime(speed, this._audio.currentTime, 0.015); } catch (_) { p.node.playbackRate.value = speed; }
+        }
+        if (p.graph) p.graph.update(this.mix, p.autoGain);
+    }
+    /** Sync Mix & Effects DOM readouts, preset selector, badge and live audio graph. */
+    _syncMixUi(syncInputs = false) {
+        this._updateLiveMix();
+        if (!this.root) return;
+        const sec = this.root.querySelector('.rr-mg-mix-section');
+        if (!sec) return;
+        const neutral = this._mixIsNeutral(), looping = this.loopMode !== 'off';
+        const badge = sec.querySelector('.rr-mg-mix-badge');
+        if (badge) { badge.textContent = this._mixBadgeText(); badge.classList.toggle('is-active', !neutral); }
+        const reset = sec.querySelector('.rr-mg-mix-reset');
+        if (reset) reset.hidden = neutral;
+        const presetSel = sec.querySelector('.rr-mg-mix-preset');
+        if (presetSel && window.RRMusicDSP) presetSel.value = RRMusicDSP.matchPreset(this.mix);
+        const norm = sec.querySelector('.rr-mg-mix-normalize');
+        if (norm) norm.checked = !!this.mix.normalize;
+        for (const out of sec.querySelectorAll('[data-mix-out]')) out.textContent = this._mixValueLabel(out.dataset.mixOut);
+        if (syncInputs) {
+            for (const inp of sec.querySelectorAll('input[data-mix]')) inp.value = this.mix[inp.dataset.mix];
+        }
+        const sizeWrap = sec.querySelector('[data-mix-wrap="reverbSize"]');
+        if (sizeWrap) sizeWrap.classList.toggle('is-dim', this.mix.reverb <= 0);
+        const fadeWrap = sec.querySelector('[data-mix-wrap="fadeOut"]');
+        if (fadeWrap) fadeWrap.classList.toggle('is-dim', looping);
+    }
+    _applyMixPreset(presetId) {
+        const dsp = window.RRMusicDSP;
+        const preset = dsp && dsp.PRESETS.find(p => p.id === presetId);
+        if (!preset) return;
+        this.mix = this._cleanMix(preset.mix);
+        this._syncMixUi(true);
+        this._saveConfig();
     }
     /**
      * A slider's 0-100 as the model's own value: 50 is the model's setting; below it, evenly down to `min`; above
@@ -533,7 +1218,31 @@ class MusicGenerator {
             RRForgeDesigns.renderGroups(q('.rr-mg-design-group'), this._designsDir(), this.designGroup, text => this._t(text));
         });
         on('.rr-mg-repeat', 'change', e => { this.repeat = e.target.checked; this._saveConfig(); if (this._playing) this._play(this.head); });
-        on('.rr-mg-loop', 'change', e => { const playing = !!this._playing; this._stop(); this.loopMode = e.target.value; this._saveConfig(); this._drawWave(); if (playing) this._play(); });
+        on('.rr-mg-loop', 'change', e => { const playing = !!this._playing; this._stop(); this.loopMode = e.target.value; this._saveConfig(); this._syncMixUi(false); this._drawWave(); if (playing) this._play(); });
+        on('.rr-mg-mix-toggle', 'click', () => {
+            this.mixOpen = !this.mixOpen;
+            const body = q('.rr-mg-mix-body'), toggle = q('.rr-mg-mix-toggle');
+            if (body) body.hidden = !this.mixOpen;
+            if (toggle) toggle.setAttribute('aria-expanded', String(this.mixOpen));
+            this._saveConfig();
+        });
+        on('.rr-mg-mix-reset', 'click', e => { e.stopPropagation(); this._applyMixPreset('original'); });
+        on('.rr-mg-mix-preset', 'change', e => { if (e.target.value !== 'custom') this._applyMixPreset(e.target.value); });
+        on('.rr-mg-mix-normalize', 'change', e => { this.mix = this._cleanMix({ ...this.mix, normalize: e.target.checked }); this._syncMixUi(false); this._saveConfig(); });
+        on('.rr-mg-mix-grid', 'input', e => {
+            const key = e.target.dataset && e.target.dataset.mix; if (!key) return;
+            this.mix = this._cleanMix({ ...this.mix, [key]: Number(e.target.value) });
+            this._syncMixUi(false);
+            this._saveConfigSoon();
+        });
+        on('.rr-mg-mix-grid', 'dblclick', e => {
+            const key = e.target.dataset && e.target.dataset.mix; if (!key) return;
+            const def = window.RRMusicDSP ? RRMusicDSP.DEFAULTS[key] : 0;
+            this.mix = this._cleanMix({ ...this.mix, [key]: def });
+            e.target.value = this.mix[key];
+            this._syncMixUi(false);
+            this._saveConfig();
+        });
         on('.rr-mg-search', 'input', e => { this.search = e.target.value; q('.rr-mg-styles').innerHTML = this._renderStyles(); });
         on('.rr-mg-styles', 'click', async e => {
             const remove = e.target.closest('[data-remove-style]');
@@ -597,13 +1306,30 @@ class MusicGenerator {
         const showQuality = () => { const row = q('.rr-mg-quality-row'); if (row) row.hidden = this._lossless(); const label = q('.rr-mg-quality-label'); if (label) label.textContent = this._qualityLabel(); };
         on('.rr-mg-format', 'change', e => { this.format = e.target.value; showQuality(); this._saveConfig(); });
         on('.rr-mg-quality', 'input', e => { this.quality = Math.min(10, Math.max(1, Math.round(Number(e.target.value)))); showQuality(); this._saveConfigSoon(); });
-        on('.rr-mg-takes', 'click', e => {
+        on('.rr-mg-take-folder', 'change', e => this._chooseTakeFolder(e.target.value));
+        on('.rr-mg-take-search', 'input', e => { this._takeSearch = e.target.value; this._renderTakeRows(); });
+        on('.rr-mg-take-open-folder', 'click', () => this._openTakeFolder());
+        on('.rr-mg-takes', 'click', async e => {
+            const openBtn = e.target.closest('[data-take-open]');
+            if (openBtn) { e.stopPropagation(); this._openTakeFolder(openBtn.dataset.takeOpen); return; }
+            const renBtn = e.target.closest('[data-take-rename]');
+            if (renBtn) { e.stopPropagation(); this._renameTake(renBtn.dataset.takeRename); return; }
+            const moveBtn = e.target.closest('[data-take-move]');
+            if (moveBtn) { e.stopPropagation(); this._moveTake(moveBtn.dataset.takeMove); return; }
+            const delBtn = e.target.closest('[data-take-delete], .rr-mg-take-remove');
+            if (delBtn) {
+                e.stopPropagation();
+                const row = delBtn.closest('[data-take]');
+                const id = delBtn.dataset.takeDelete || (row && row.dataset.takeId) || (row && this.takes[Number(row.dataset.take)]?.id);
+                if (id) this._deleteTake(id);
+                return;
+            }
             const row = e.target.closest('[data-take]'); if (!row) return;
             const index = Number(row.dataset.take);
             if (e.target.closest('.rr-mg-take-cover-clear')) { this._setCover(this.takes[index], null); return; }
             if (e.target.closest('.rr-mg-take-cover')) { this._chooseCover(this.takes[index]); return; }
-            if (e.target.closest('.rr-mg-take-remove')) { this.takes.splice(index, 1); if (this.picked >= this.takes.length) this.picked = this.takes.length - 1; this._stop(); this._writeTakeList(); this._renderTakes(); this._drawWave(); return; }
-            this._pick(index); this._play(0);
+            await this._pick(index);
+            if (this.picked === index) this._play(0);
         });
         // A picture dropped on a take is its album art.
         on('.rr-mg-takes', 'dragover', e => { if (e.target.closest('[data-take]') && [...(e.dataTransfer?.items || [])].some(i => i.kind === 'file')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
@@ -614,16 +1340,61 @@ class MusicGenerator {
             this._setCover(this.takes[Number(row.dataset.take)], file);
         });
         const wave = q('.rr-mg-wave');
-        // Click to play from there.
-        wave.addEventListener('pointerdown', e => {
-            const looped = this._loopedTake(); if (!looped) return;
+        // Click or drag to seek accurately to any point on the track, with a live hover line and timestamp.
+        const secondsAt = e => {
+            const looped = this._loopedTake(); if (!looped) return null;
             const r = wave.getBoundingClientRect();
-            this._play(Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * looped.buffer.duration);
+            const left = r.left + (wave.clientLeft || 0);
+            const width = wave.clientWidth || r.width;
+            if (!width) return 0;
+            return Math.min(1, Math.max(0, (e.clientX - left) / width)) * looped.buffer.duration;
+        };
+        let scrub = null;
+        wave.addEventListener('pointerdown', e => {
+            if (e.button !== 0) return;
+            const at = secondsAt(e); if (at === null) return;
+            scrub = { x: e.clientX, at, dragged: false };
+            this._hoverSec = at;
+            try { wave.setPointerCapture(e.pointerId); } catch (_) {}
+            this._play(at);
         }, { signal });
+        wave.addEventListener('pointermove', e => {
+            const at = secondsAt(e);
+            if (at === null) return;
+            this._hoverSec = at;
+            if (scrub) {
+                if (!scrub.dragged && Math.abs(e.clientX - scrub.x) > 3) {
+                    scrub.dragged = true;
+                    wave.classList.add('is-scrubbing');
+                    this._stop();
+                }
+                scrub.at = at;
+                if (scrub.dragged) this.head = at;
+            }
+            this._drawOverlay();
+        }, { signal });
+        const endScrub = e => {
+            if (!scrub) return;
+            const { dragged, at } = scrub;
+            scrub = null;
+            wave.classList.remove('is-scrubbing');
+            if (dragged) {
+                const finalAt = secondsAt(e);
+                this._play(finalAt !== null ? finalAt : at);
+            }
+        };
+        wave.addEventListener('pointerup', endScrub, { signal });
+        wave.addEventListener('pointercancel', () => { scrub = null; wave.classList.remove('is-scrubbing'); this._drawOverlay(); }, { signal });
+        wave.addEventListener('pointerleave', () => { if (!scrub && this._hoverSec !== null) { this._hoverSec = null; this._drawOverlay(); } }, { signal });
         this.root.querySelector('.rr-gen').addEventListener('keydown', e => {
             if (e.key === ' ' && !e.target.closest('textarea, input, select, button')) { e.preventDefault(); if (this._playing) this._stop(); else this._play(); }
         }, { signal });
-        const sizes = setInterval(() => { if (this.root && this.root.isConnected && this._waveSize && Math.abs(wave.getBoundingClientRect().width - this._waveSize) > 1) this._drawWave(); }, 500);
+        const sizes = setInterval(() => {
+            if (!this.root || !this.root.isConnected) return;
+            const curW = wave.clientWidth || wave.getBoundingClientRect().width;
+            const curDpr = (wave.ownerDocument.defaultView || window).devicePixelRatio || 1;
+            if (curW > 0 && (Math.abs(curW - (this._waveSize || 0)) > 1 || (this._waveCache && this._waveCache.dpr !== curDpr))) this._drawWave();
+        }, 500);
         signal.addEventListener('abort', () => clearInterval(sizes));
     }
 
@@ -797,9 +1568,10 @@ class MusicGenerator {
             this._audio = this._audio || new AudioContext();
             const buffer = await this._audio.decodeAudioData(wav.buffer.slice(wav.byteOffset, wav.byteOffset + wav.byteLength));
             const ms = Math.round(performance.now() - started);
-            const take = { id: 'take-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), buffer, model: this.model, prompt: this.prompt.trim(), seed, seconds: buffer.duration, ms, backend };
+            const num = this.takes.reduce((m, t) => Math.max(m, t.num || 0), 0) + 1;
+            const folder = this.takeFolder && this.takeFolder !== '__all__' ? this._cleanTakeFolder(this.takeFolder) : '';
+            const take = { id: 'take-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), num, file: '', name: '', folder, buffer, model: this.model, prompt: this.prompt.trim(), seed, seconds: buffer.duration, ms, backend, createdAt: Date.now(), _usedAt: ++this._bufferClock };
             this.takes.unshift(take);
-            this.takes.length = Math.min(this.takes.length, MG_MAX_TAKES);
             this._pick(0);
             this._storeTake(take);
             this._learnSpeed(ms, buffer.duration, backend !== 'cpu', wasLoaded);
@@ -823,25 +1595,70 @@ class MusicGenerator {
             if (button && button.isConnected) { button.textContent = this._t('Generate'); button.classList.remove('is-cancel'); }
         }
     }
-    _pick(index) {
+    async _pick(index) {
         this.picked = index; this.head = 0;
-        this._renderTakes(); this._drawWave();
+        const take = this.takes[index];
+        this._renderTakeRows(); this._drawWave();
+        if (take && !take.buffer) {
+            await this._ensureTakeBuffer(take);
+            if (this.takes[this.picked] === take) { this._renderTakeRows(); this._drawWave(); }
+        }
     }
-    _renderTakes() {
+    _renderTakeRows() {
         const box = this.root && this.root.querySelector('.rr-mg-takes'); if (!box) return;
         const esc = rrEscapeHtml, t = s => esc(this._t(s));
-        const count = this.root.querySelector('.rr-mg-takes-count'); if (count) count.textContent = this.takes.length ? String(this.takes.length) : '';
+        const items = this._filteredTakes(this._takeSearch);
+        const count = this.root.querySelector('.rr-mg-takes-count');
+        if (count) count.textContent = this.takes.length ? (this.takeFolder === '__all__' && !this._takeSearch.trim() ? String(this.takes.length) : `${items.length}/${this.takes.length}`) : '';
+        if (!items.length) {
+            box.innerHTML = `<div class="rr-mg-empty">${t(this.takes.length ? 'No takes match.' : 'Pick a style or describe the music, then Generate.')}</div>`;
+            return;
+        }
         const chip = (text, cls = '') => `<span class="rr-mg-chip${cls}">${esc(text)}</span>`;
-        box.innerHTML = this.takes.length ? this.takes.map((take, i) => `
-            <div class="rr-mg-take${i === this.picked ? ' is-on' : ''}" data-take="${i}">
+        const fmtDate = ms => {
+            if (!ms) return '';
+            const d = new Date(ms), now = new Date();
+            const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+            return sameDay ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+        };
+        const showFolder = this.takeFolder === '__all__';
+        box.innerHTML = items.map(take => {
+            const i = this.takes.indexOf(take);
+            const title = this._takeTitle(take);
+            const sub = take.name && take.prompt && take.prompt !== take.name ? take.prompt : '';
+            const when = fmtDate(take.createdAt);
+            return `<div class="rr-mg-take${i === this.picked ? ' is-on' : ''}" data-take="${i}" data-take-id="${esc(take.id)}">
                 <span class="rr-mg-take-play" aria-hidden="true">${SFX_ICONS.play}</span>
+                ${take.num ? `<span class="rr-vo-rec-num rr-mg-take-num">#${take.num}</span>` : ''}
                 <div class="rr-mg-take-main">
-                    <div class="rr-mg-take-text">${esc(take.prompt)}</div>
-                    <div class="rr-mg-take-meta">${chip(this._modelInfo(take.model).title, ' is-model')}${chip(mgTime(take.seconds))}${take.seed !== null ? chip(`${this._t('seed')} ${take.seed}`) : ''}${take.ms ? chip(`${(take.ms / 1000).toFixed(1)} s`) : ''}</div>
+                    <div class="rr-mg-take-text">${esc(title)}</div>
+                    ${sub ? `<div class="rr-mg-take-sub" title="${esc(sub)}">${esc(sub)}</div>` : ''}
+                    <div class="rr-mg-take-meta">${showFolder && take.folder ? chip(take.folder, ' rr-vo-rec-folder-chip') : ''}${chip(this._modelInfo(take.model).title, ' is-model')}${take.seconds ? chip(mgTime(take.seconds)) : ''}${take.seed !== null ? chip(`${this._t('seed')} ${take.seed}`) : ''}${take.ms ? chip(`${(take.ms / 1000).toFixed(1)} s`) : ''}${when ? chip(when) : ''}</div>
                 </div>
                 <span class="rr-mg-take-cover${take.cover ? ' has-art' : ''}" role="button" tabindex="0" title="${t(take.cover ? 'Album art: click to choose another picture, or drop one here' : 'Add album art: click to choose a picture (PNG, JPEG or WebP), or drop one here. OGG, FLAC and MP3 files carry it.')}">${take.cover ? `<img src="${take.cover.url}" alt="">` : '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>'}${take.cover ? `<button class="rr-mg-take-cover-clear" title="${t('Remove the album art')}" aria-label="${t('Remove the album art')}"><svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>` : ''}</span>
-                <button class="rr-mg-take-remove" title="${t('Remove this take')}" aria-label="${t('Remove this take')}"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
-            </div>`).join('') : `<div class="rr-mg-empty">${t('Pick a style or describe the music, then Generate.')}</div>`;
+                <div class="rr-mg-take-btns">
+                    <button class="rr-mg-take-act" data-take-open="${esc(take.id)}" title="${t('Show in folder')}" aria-label="${t('Show in folder')}"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></button>
+                    <button class="rr-mg-take-act" data-take-rename="${esc(take.id)}" title="${t('Rename take')}" aria-label="${t('Rename take')}"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
+                    <button class="rr-mg-take-act" data-take-move="${esc(take.id)}" title="${t('Move to folder')}" aria-label="${t('Move to folder')}"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></button>
+                    <button class="rr-mg-take-remove" data-take-delete="${esc(take.id)}" title="${t('Remove this take')}" aria-label="${t('Remove this take')}"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+                </div>
+            </div>`;
+        }).join('');
+    }
+    _renderTakes() {
+        const folderSel = this.root && this.root.querySelector('.rr-mg-take-folder');
+        if (folderSel) {
+            const esc = rrEscapeHtml, t = s => esc(this._t(s));
+            const folders = this._allTakeFolders();
+            const inFolderCount = f => this.takes.filter(take => (take.folder || '') === f).length;
+            const unsortedCount = inFolderCount('');
+            const opts = [`<option value="__all__"${this.takeFolder === '__all__' ? ' selected' : ''}>${t('All folders')} (${this.takes.length})</option>`];
+            if (unsortedCount || folders.length) opts.push(`<option value=""${this.takeFolder === '' ? ' selected' : ''}>${t('Unsorted')} (${unsortedCount})</option>`);
+            for (const f of folders) opts.push(`<option value="${esc(f)}"${this.takeFolder === f ? ' selected' : ''}>${esc(f)} (${inFolderCount(f)})</option>`);
+            opts.push(`<option value="__new__">+ ${t('New folder…')}</option>`);
+            folderSel.innerHTML = opts.join('');
+        }
+        this._renderTakeRows();
     }
 
     /** The description, tempo, length and key as a style of the user's own, named by them. */
@@ -880,7 +1697,7 @@ class MusicGenerator {
      * cross-faded into the start (LOOP_FADE seconds).
      */
     _loopedTake() {
-        const take = this.takes[this.picked]; if (!take) return null;
+        const take = this.takes[this.picked]; if (!take || !take.buffer) return null;
         const b = take.buffer, rate = b.sampleRate;
         if (take.finished) {
             const end = Math.min(take.finished.end, b.length), start = Math.min(take.finished.start, end - 1);
@@ -917,40 +1734,57 @@ class MusicGenerator {
     }
     _playBuffer() { const looped = this._loopedTake(); return looped ? looped.buffer : null; }
     async _play(from) {
+        const ticket = this._playTicket = (this._playTicket || 0) + 1;
         this._stop();
+        const active = this.takes[this.picked];
+        if (active && !active.buffer) {
+            await this._ensureTakeBuffer(active);
+            if (!this._shown || ticket !== this._playTicket) return;
+        }
         const looped = this._loopedTake(); if (!looped) { this._status(this._t('Generate a take first.')); return; }
         const buffer = looped.buffer;
         this._audio = this._audio || new AudioContext();
         if (this._audio.state === 'suspended') await this._audio.resume().catch(() => {});
+        if (!this._shown || ticket !== this._playTicket) return;
         let offset = from === undefined ? this.head : from;
-        if (offset >= buffer.duration - 0.02) offset = 0;
-        // A take finished, or a voice made, after the tool was left: not played over the next tool.
-        if (!this._shown) return;
-        const node = this._audio.createBufferSource(); node.buffer = buffer; node.connect(this._audio.destination);
+        const limit = this.repeat && looped.loops ? looped.end : buffer.duration;
+        if (!Number.isFinite(offset) || offset < 0) offset = 0;
+        if (offset >= limit - 0.02) offset = this.repeat && looped.loops ? looped.start : 0;
+        const node = this._audio.createBufferSource(); node.buffer = buffer;
+        const speed = this.mix.speed || 1;
+        node.playbackRate.value = speed;
+        const autoGain = window.RRMusicDSP ? RRMusicDSP.autoLevelGain(buffer) : 1;
+        const graph = window.RRMusicDSP ? RRMusicDSP.createLiveGraph(this._audio, this.mix, autoGain) : null;
+        if (graph) { node.connect(graph.input); graph.output.connect(this._audio.destination); }
+        else node.connect(this._audio.destination);
         // Repeat: a looping track goes round its loop (the intro once); any other, round the whole take.
         if (this.repeat) { node.loop = true; if (looped.loops) { node.loopStart = looped.start; node.loopEnd = looped.end; } }
-        const playing = { node, offset, startedAt: this._audio.currentTime, duration: buffer.duration, looped };
-        node.onended = () => { if (this._playing === playing) { this._playing = null; this.head = 0; this._drawOverlay(); } };
+        const playing = { node, graph, autoGain, speed, offset, startedAt: this._audio.currentTime, duration: buffer.duration, looped };
+        node.onended = () => { if (this._playing === playing) { if (playing.graph) playing.graph.dispose(); this._playing = null; this.head = 0; this._drawOverlay(); } };
         node.start(0, offset);
         this._playing = playing;
+        this.head = offset;
+        this._drawOverlay();
+        const raf = fn => ((this.root && this.root.ownerDocument && this.root.ownerDocument.defaultView) || window).requestAnimationFrame(fn);
         const tick = () => {
             if (this._playing !== playing) return;
             this.head = this._headAt(playing);
             this._drawOverlay();
-            requestAnimationFrame(tick);
+            raf(tick);
         };
-        requestAnimationFrame(tick);
+        raf(tick);
     }
     _stop() {
         const playing = this._playing; this._playing = null;
         if (!playing) return;
         try { playing.node.stop(); } catch (e) { /* stopped */ }
+        if (playing.graph) playing.graph.dispose();
         this.head = this._headAt(playing);
         this._drawOverlay();
     }
-    /** Where in the take a playing source is: past the loop's end it is back in the loop. */
+    /** Where in the take a playing source is: accounts for live speed/pitch and loop wrap. */
     _headAt(playing) {
-        const t = playing.offset + this._audio.currentTime - playing.startedAt, { looped } = playing;
+        const t = playing.offset + (this._audio.currentTime - playing.startedAt) * (playing.speed || 1), { looped } = playing;
         if (!playing.node.loop) return Math.min(playing.duration, t);
         if (!looped.loops) return t % playing.duration;
         if (t < looped.end) return t;
@@ -960,9 +1794,11 @@ class MusicGenerator {
     // ── The waveform ──────────────────────────────────────────────────────────
     _drawWave() {
         const canvas = this.root && this.root.querySelector('.rr-mg-wave'); if (!canvas) return;
-        const box = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
-        const w = Math.max(120, Math.round(box.width || 900)), h = Math.max(60, Math.round(box.height || 110));
-        canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); this._waveSize = box.width;
+        const view = (canvas.ownerDocument && canvas.ownerDocument.defaultView) || window;
+        const box = canvas.getBoundingClientRect(), dpr = view.devicePixelRatio || 1;
+        const cw = canvas.clientWidth || box.width, ch = canvas.clientHeight || box.height;
+        const w = Math.max(120, Math.round(cw || 900)), h = Math.max(60, Math.round(ch || 110));
+        canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); this._waveSize = cw;
         const cache = document.createElement('canvas'); cache.width = canvas.width; cache.height = canvas.height;
         const g = cache.getContext('2d'), css = getComputedStyle(this.root), ruler = 16, mid = (h - ruler) / 2;
         g.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -987,12 +1823,14 @@ class MusicGenerator {
                 if (major && x < w - 30) g.fillText(text(s), x + 2, h - 3);
             }
         }
-        this._waveCache = { canvas: cache, w, h, dpr };
+        this._waveCache = { canvas: cache, w, h, dpr, buffer };
         this._drawOverlay();
     }
     _drawOverlay() {
         const canvas = this.root && this.root.querySelector('.rr-mg-wave'), cache = this._waveCache; if (!canvas || !cache) return;
-        const g = canvas.getContext('2d'), buffer = this._playBuffer();
+        const buffer = this._playBuffer();
+        if (cache.buffer !== buffer) { this._drawWave(); return; }
+        const g = canvas.getContext('2d');
         g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, canvas.width, canvas.height); g.drawImage(cache.canvas, 0, 0);
         const time = this.root.querySelector('.rr-mg-time');
         if (!buffer) { if (time) time.textContent = ''; return; }
@@ -1001,7 +1839,7 @@ class MusicGenerator {
         if (this.loopMode === 'intro' && this._loopedTake().start > 0) {
             // The loop point: the opening before it plays once, shaded.
             const from = this._loopedTake().start;
-            const lx = Math.round(from / buffer.duration * cache.w) + 0.5;
+            const lx = Math.round(from / buffer.duration * (cache.w - 1)) + 0.5;
             g.fillStyle = 'rgba(0, 0, 0, 0.35)'; g.fillRect(0, 0, lx, cache.h - 16);
             g.strokeStyle = css.getPropertyValue('--color-success').trim() || '#5c5'; g.lineWidth = 2; g.setLineDash([5, 3]);
             g.beginPath(); g.moveTo(lx, 0); g.lineTo(lx, cache.h - 16); g.stroke(); g.setLineDash([]);
@@ -1011,7 +1849,22 @@ class MusicGenerator {
             g.fillStyle = css.getPropertyValue('--color-bg-panel').trim() || '#222'; g.fillRect(tx - 4, 2, tw + 8, 16);
             g.fillStyle = css.getPropertyValue('--color-text').trim() || '#eee'; g.fillText(label, tx, 14);
         }
-        const px = Math.round(this.head / buffer.duration * cache.w) + 0.5;
+        if (typeof this._hoverSec === 'number' && Number.isFinite(this._hoverSec)) {
+            const hx = Math.round(Math.min(1, Math.max(0, this._hoverSec / buffer.duration)) * (cache.w - 1)) + 0.5;
+            g.save();
+            g.strokeStyle = css.getPropertyValue('--color-text-muted').trim() || '#aaa';
+            g.globalAlpha = 0.65; g.lineWidth = 1; g.setLineDash([3, 3]);
+            g.beginPath(); g.moveTo(hx, 0); g.lineTo(hx, cache.h - 16); g.stroke();
+            g.setLineDash([]);
+            const label = mgTime(this._hoverSec);
+            g.font = '10px sans-serif';
+            const tw = g.measureText(label).width, bx = Math.min(Math.max(2, hx + 4), cache.w - tw - 8);
+            g.globalAlpha = 0.88;
+            g.fillStyle = css.getPropertyValue('--color-bg-panel').trim() || '#222'; g.fillRect(bx - 3, cache.h - 32, tw + 6, 14);
+            g.fillStyle = css.getPropertyValue('--color-text').trim() || '#eee'; g.textAlign = 'left'; g.fillText(label, bx, cache.h - 22);
+            g.restore();
+        }
+        const px = Math.round(Math.min(1, Math.max(0, this.head / buffer.duration)) * (cache.w - 1)) + 0.5;
         g.strokeStyle = css.getPropertyValue('--color-accent-bright').trim() || '#fff'; g.lineWidth = 2;
         g.beginPath(); g.moveTo(px, 0); g.lineTo(px, cache.h - 16); g.stroke();
         if (time) time.textContent = `${mgTime(this.head)} / ${mgTime(buffer.duration)}`;
@@ -1020,12 +1873,15 @@ class MusicGenerator {
     // ── Saving ────────────────────────────────────────────────────────────────
     async _save(anywhere) {
         const projectPath = this._requireProjectPath(); if (!projectPath) return;
-        const looped = this._loopedTake(); if (!looped) { this._status(this._t('Generate a take first.')); return; }
+        const take = this.takes[this.picked];
+        if (take && !take.buffer) await this._ensureTakeBuffer(take);
+        const rawLooped = this._loopedTake(); if (!rawLooped) { this._status(this._t('Generate a take first.')); return; }
+        const looped = window.RRMusicDSP ? await RRMusicDSP.render(rawLooped, this.mix) : rawLooped;
         const buffer = looped.buffer, style = this._style(this.styleId);
         // The loop where the game reads it (FLAC and OGG comments, a WAV sampler chunk, MP3 TXXX frames). A loop from
         // the start needs none, but MP3 and OGG are made to meet themselves without a gap (`seamless`: AudioExport).
         const loop = looped.loops && looped.startSample > 0 ? { start: looped.startSample, length: looped.endSample - looped.startSample } : null;
-        const name = sfxSafeFileName(this.name) || sfxSafeFileName(style ? style.name : '') || 'Music';
+        const name = sfxSafeFileName(this.name) || sfxSafeFileName(take && take.name) || sfxSafeFileName(style ? style.name : '') || 'Music';
         const exporter = window.RRAudioExport;
         let format = (exporter ? exporter.FORMATS : []).find(f => f.id === this.format) || { id: 'wav', extension: '.wav' }, data;
         try {
@@ -1063,7 +1919,9 @@ class MusicGenerator {
     /** The take's album art for a saved file: { bytes, mime, width, height }, or null. */
     _coverBytes(take) {
         if (!take || !take.cover) return null;
-        try { return { bytes: new Uint8Array(require('fs').readFileSync(this._dir('takes', take.cover.file))), mime: 'image/jpeg', width: take.cover.width, height: take.cover.height }; }
+        const coverPath = this._takeCoverPath(take);
+        if (!coverPath) return null;
+        try { return { bytes: new Uint8Array(require('fs').readFileSync(coverPath)), mime: 'image/jpeg', width: take.cover.width, height: take.cover.height }; }
         catch (e) { console.warn('[MusicGenerator] album art', e); return null; }
     }
     _chooseCover(take) {
@@ -1075,12 +1933,16 @@ class MusicGenerator {
     }
     /**
      * A picture as the take's album art (null removes it): made a JPEG of at most MG_COVER_MAX on its longest side,
-     * kept beside the take in takes/, and written into what Save to Project and Save As make (OGG, FLAC, MP3).
+     * kept beside the take in its takes/ folder, and written into what Save to Project and Save As make (OGG, FLAC, MP3).
      */
     async _setCover(take, file) {
         if (!take) return;
-        const fs = require('fs');
-        if (!file) { this._showCover(take, null); this._writeTakeList(); this._renderTakes(); this._status(this._t('Album art removed.')); return; }
+        const fs = require('fs'), path = require('path');
+        const oldPath = this._takeCoverPath(take);
+        if (!file) {
+            if (oldPath) { try { fs.rmSync(oldPath, { force: true }); } catch (_) {} }
+            this._showCover(take, null); this._writeTakeList(); this._renderTakes(); this._status(this._t('Album art removed.')); return;
+        }
         try {
             const bitmap = await createImageBitmap(file);
             const scale = Math.min(1, MG_COVER_MAX / Math.max(bitmap.width, bitmap.height));
@@ -1090,10 +1952,13 @@ class MusicGenerator {
             bitmap.close && bitmap.close();
             const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.9));
             const bytes = new Uint8Array(await blob.arrayBuffer());
-            const name = take.id + '.jpg';
-            fs.mkdirSync(this._dir('takes'), { recursive: true });
-            sfxWriteFileAtomicSync(fs, this._dir('takes', name), Buffer.from(bytes));
-            this._showCover(take, { file: name, width, height }, bytes);
+            const cleanAudio = this._cleanTakeFile(take.file);
+            const relCover = cleanAudio ? cleanAudio.replace(/\.(flac|wav)$/i, '.jpg') : (take.id + '.jpg');
+            const targetPath = this._takesDir(...relCover.split('/'));
+            fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+            sfxWriteFileAtomicSync(fs, targetPath, Buffer.from(bytes));
+            if (oldPath && oldPath !== targetPath) { try { fs.rmSync(oldPath, { force: true }); } catch (_) {} }
+            this._showCover(take, { file: relCover, width, height }, bytes);
             this._writeTakeList(); this._renderTakes();
             this._status(this._t('Album art set ({w} × {h}). Saved OGG, FLAC and MP3 files carry it; WAV has no place for it.', { w: width, h: height }));
         } catch (error) { console.error('[MusicGenerator] album art', error); this._status(this._t('That picture could not be read: {error}', { error: error.message })); }
@@ -1103,18 +1968,20 @@ class MusicGenerator {
     /** The chosen take's settings as a piece keeps them; `audio` names its FLAC in audio/. */
     designRecipe(take = this.takes[this.picked]) {
         const model = take ? take.model : this.model;
+        const coverName = take && take.cover ? (MG_COVER_NAME.test(take.cover.file) ? take.cover.file : take.id + '.jpg') : '';
         return mgCleanRecipe({ model, prompt: take ? take.prompt : this.prompt, lyrics: this.lyrics, instrumental: this.instrumental, vocals: this.vocals,
             seconds: this.seconds, bpm: this.bpm === '' ? null : this.bpm, keyscale: this.keyscale, seed: take ? take.seed : null, loopMode: this.loopMode,
-            tune: this.tune[model] || {}, audio: take ? take.id + '.flac' : '', cover: take && take.cover ? take.cover.file : '',
+            tune: this.tune[model] || {}, audio: take ? take.id + '.flac' : '', cover: coverName,
             coverSize: take && take.cover ? { width: take.cover.width, height: take.cover.height } : null });
     }
     /** The piece's picture: the take's waveform, the accent's note over it. */
     async _designPicture(take) {
         const size = 256, canvas = document.createElement('canvas'); canvas.width = canvas.height = size;
         const g = canvas.getContext('2d');
-        if (take.cover) {
+        const coverPath = this._takeCoverPath(take);
+        if (take.cover && coverPath) {
             // The album art, filling the square (cut to its middle).
-            const bitmap = await createImageBitmap(new Blob([require('fs').readFileSync(this._dir('takes', take.cover.file))], { type: 'image/jpeg' }));
+            const bitmap = await createImageBitmap(new Blob([require('fs').readFileSync(coverPath)], { type: 'image/jpeg' }));
             const s = Math.min(bitmap.width, bitmap.height);
             g.drawImage(bitmap, (bitmap.width - s) / 2, (bitmap.height - s) / 2, s, s, 0, 0, size, size);
             return Buffer.from(canvas.toDataURL('image/png').split(',')[1], 'base64');
@@ -1130,20 +1997,23 @@ class MusicGenerator {
     async saveDesign() {
         if (!this._requireProjectPath()) return false;
         const take = this.takes[this.picked]; if (!take) { this._status(this._t('Generate a take first.')); return false; }
+        if (!take.buffer) await this._ensureTakeBuffer(take);
+        if (!take.buffer) { this._status(this._t('Generate a take first.')); return false; }
         const t = (s, v) => this._t(s, v), fs = require('fs'), path = require('path');
         let name = RRForgeDesigns.folderName(this.name);
         if (!name) {
             const style = this._style(this.styleId);
-            name = RRForgeDesigns.folderName(await RRDialog.prompt(this._t('Name this music:'), { title: this._t('Save Music'), value: style ? this._t(style.name) : this._t('MyTrack') }));
+            name = RRForgeDesigns.folderName(await RRDialog.prompt(this._t('Name this music:'), { title: this._t('Save Music'), value: take.name || (style ? this._t(style.name) : this._t('MyTrack')) }));
             if (!name) return false;
             this.name = name; const input = this.root && this.root.querySelector('.rr-mg-name'); if (input) input.value = name;
             this._saveConfig();
         }
         const group = this.designGroup || '', recipe = this.designRecipe(take);
         try {
-            // The track as Save to Project makes it (the loop cut, its loop points and album art written in), lossless,
-            // under a name of its own: what is kept never changes, and a piece saved again gets a new file.
-            const looped = this._loopedTake();
+            // The track as Save to Project makes it (the loop cut, Mix & Effects baked in, loop points and album art written in),
+            // lossless, under a name of its own: what is kept never changes, and a piece saved again gets a new file.
+            const rawLooped = this._loopedTake();
+            const looped = window.RRMusicDSP ? await RRMusicDSP.render(rawLooped, this.mix) : rawLooped;
             const stem = take.id.slice(0, 26) + '-' + Date.now().toString(36);
             recipe.audio = stem + '.flac';
             recipe.track = looped.loops ? { loops: true, start: looped.startSample, end: looped.endSample } : { loops: false, start: 0, end: looped.buffer.length };
@@ -1151,7 +2021,9 @@ class MusicGenerator {
             const bytes = Buffer.from(await RRAudioExport.encodeOffThread(looped.buffer, 'flac', loop, this._coverBytes(take)));
             fs.mkdirSync(this._dir('audio'), { recursive: true });
             sfxWriteFileAtomicSync(fs, this._dir('audio', recipe.audio), bytes);
-            if (recipe.cover) { recipe.cover = stem + '.jpg'; fs.copyFileSync(this._dir('takes', take.cover.file), this._dir('audio', recipe.cover)); }
+            const coverSrc = this._takeCoverPath(take);
+            if (recipe.cover && coverSrc && fs.existsSync(coverSrc)) { recipe.cover = stem + '.jpg'; fs.copyFileSync(coverSrc, this._dir('audio', recipe.cover)); }
+            else recipe.cover = '';
             let picture = null; try { picture = await this._designPicture(take); } catch (e) { console.warn('[MusicGenerator] picture', e); }
             const kept = await RRForgeDesigns.save(this._designsDir(), group, name, { builder: 'music', version: MG_DESIGN_VERSION, recipe }, picture, this._openedDesign, t);
             if (!kept) return false;
@@ -1196,20 +2068,24 @@ class MusicGenerator {
             const file = r.audio && this._dir('audio', r.audio), fs = require('fs');
             if (file && fs.existsSync(file)) {
                 const id = r.audio.replace(/\.flac$/, '');
-                if (r.track) note += ' ' + this._t('This is the track as it was made. Generate makes a new one from the same description.');
+                if (r.track) {
+                    this.mix = this._cleanMix({});
+                    note += ' ' + this._t('This is the track as it was made. Generate makes a new one from the same description.');
+                }
                 let index = this.takes.findIndex(take => take.id === id);
                 if (index < 0) {
                     const bytes = fs.readFileSync(file);
                     this._audio = this._audio || new AudioContext();
                     const buffer = await this._audio.decodeAudioData(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
-                    const take = { id, buffer, model: r.model || this.model, prompt: r.prompt, seed: r.seed, seconds: buffer.duration, ms: 0, backend: '', finished: r.track };
+                    const num = this.takes.reduce((m, t) => Math.max(m, t.num || 0), 0) + 1;
+                    const take = { id, num, file: '', name, folder: '', buffer, model: r.model || this.model, prompt: r.prompt, seed: r.seed, seconds: buffer.duration, ms: 0, backend: '', createdAt: Date.now(), finished: r.track, _usedAt: ++this._bufferClock };
                     const art = r.cover && this._dir('audio', r.cover);
                     if (art && fs.existsSync(art)) {
                         const cover = id + '.jpg', artBytes = fs.readFileSync(art);
                         fs.mkdirSync(this._dir('takes'), { recursive: true }); fs.writeFileSync(this._dir('takes', cover), artBytes);
                         this._showCover(take, { file: cover, width: r.coverSize ? r.coverSize.width : 0, height: r.coverSize ? r.coverSize.height : 0 }, artBytes);
                     }
-                    this.takes.unshift(take); this.takes.length = Math.min(this.takes.length, MG_MAX_TAKES);
+                    this.takes.unshift(take);
                     this._storeTake(take); index = 0;
                 }
                 this.picked = index; this.head = 0;

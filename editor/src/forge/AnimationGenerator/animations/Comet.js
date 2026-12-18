@@ -25,69 +25,108 @@
             return { x: w*0.5 + r[0] * effectRadius * s, y: h*0.5 - r[1] * effectRadius * s, z: r[2] };
         };
 
-        const headLX = dirLX * (t - 0.5) * 2;
-        const headLZ = dirLZ * (t - 0.5) * 2;
+        const headLX = dirLX * (t - 0.5) * 1.45;
+        const headLZ = dirLZ * (t - 0.5) * 1.45;
         const headP  = proj3(headLX, 0, headLZ);
-
-        const trailSegments    = 40;
-        const tailLength_local = tailLength;
-
-        // --- Tail ---
-        for (let i = trailSegments; i >= 0; i--) {
-            const frac = i / trailSegments;
-            const segP = proj3(
-                headLX - dirLX * frac * tailLength_local,
-                0,
-                headLZ - dirLZ * frac * tailLength_local
-            );
-            const segWidth = headRadius * (1 - frac);
-            if (segWidth <= 0) continue;
-            const segAlpha = Math.pow(1 - frac, 1.5) * tailOpacity;
-            const segColor = mixHexColors(coreColor, tailColor, frac);
-            ctx.beginPath();
-            ctx.arc(segP.x, segP.y, segWidth, 0, Math.PI * 2);
-            ctx.fillStyle = hexWithAlpha(segColor, segAlpha);
-            ctx.fill();
-        }
-
-        // --- Sparkles ---
         const perpLX = -dirLZ;
         const perpLZ =  dirLX;
-        for (let i = 0; i < sparkleCount; i++) {
-            const frac    = (i + 0.5) / sparkleCount;
-            const perpOff = Math.sin(i * 2.39) * (headRadius / effectRadius) * 2;
-            const sparkP  = proj3(
-                headLX - dirLX * frac * tailLength_local + perpLX * perpOff,
-                0,
-                headLZ - dirLZ * frac * tailLength_local + perpLZ * perpOff
-            );
-            const alpha = (1 - frac) * (0.5 + 0.5 * Math.sin(t * Math.PI * 2 * 3 + i * 1.7)) * 0.8;
-            const size  = headRadius * (0.1 + 0.15 * (1 - frac));
+        const tailLen = Math.max(0.25, tailLength * 1.55);
+        const hotCore = mixHexColors(coreColor, '#ffffff', 0.65);
+
+        // --- 1. Sweeping Dual Tail: wide glowing dust plume + crisp straight ion stream ---
+        const tailTip = proj3(headLX - dirLX * tailLen, 0, headLZ - dirLZ * tailLen);
+        const dustTip = proj3(headLX - dirLX * tailLen * 0.92 + perpLX * tailLen * 0.14, 0, headLZ - dirLZ * tailLen * 0.92 + perpLZ * tailLen * 0.14);
+        const dx = tailTip.x - headP.x, dy = tailTip.y - headP.y;
+        const dist = Math.hypot(dx, dy) || 1;
+        const nx = -dy / dist, ny = dx / dist;
+
+        // Broad curved golden dust tail
+        {
+            const dg = ctx.createLinearGradient(headP.x, headP.y, dustTip.x, dustTip.y);
+            dg.addColorStop(0,    hexWithAlpha(coreColor, tailOpacity * 0.72));
+            dg.addColorStop(0.35, hexWithAlpha(mixHexColors(coreColor, tailColor, 0.45), tailOpacity * 0.42));
+            dg.addColorStop(1,    hexWithAlpha(tailColor, 0));
+            ctx.fillStyle = dg;
             ctx.beginPath();
-            ctx.arc(sparkP.x, sparkP.y, size, 0, Math.PI * 2);
-            ctx.fillStyle = hexWithAlpha(coreColor, alpha);
+            ctx.moveTo(headP.x + nx * headRadius * 0.75, headP.y + ny * headRadius * 0.75);
+            ctx.lineTo(dustTip.x + nx * headRadius * 2.2, dustTip.y + ny * headRadius * 2.2);
+            ctx.lineTo(dustTip.x - nx * headRadius * 1.4, dustTip.y - ny * headRadius * 1.4);
+            ctx.lineTo(headP.x - nx * headRadius * 0.75, headP.y - ny * headRadius * 0.75);
+            ctx.closePath();
+            ctx.fill();
+        }
+        // Crisp narrow high-energy ion plasma tail
+        {
+            const ig = ctx.createLinearGradient(headP.x, headP.y, tailTip.x, tailTip.y);
+            ig.addColorStop(0,    hexWithAlpha('#ffffff', tailOpacity * 0.95));
+            ig.addColorStop(0.25, hexWithAlpha(tailColor, tailOpacity * 0.85));
+            ig.addColorStop(0.75, hexWithAlpha(tailColor, tailOpacity * 0.28));
+            ig.addColorStop(1,    hexWithAlpha(tailColor, 0));
+            ctx.fillStyle = ig;
+            ctx.beginPath();
+            ctx.moveTo(headP.x + nx * headRadius * 0.45, headP.y + ny * headRadius * 0.45);
+            ctx.lineTo(tailTip.x, tailTip.y);
+            ctx.lineTo(headP.x - nx * headRadius * 0.45, headP.y - ny * headRadius * 0.45);
+            ctx.closePath();
             ctx.fill();
         }
 
-        // --- Nucleus glow ---
-        ctx.save();
-        ctx.filter = `blur(${headRadius}px)`;
-        ctx.beginPath();
-        ctx.arc(headP.x, headP.y, headRadius * 2, 0, Math.PI * 2);
-        ctx.fillStyle = hexWithAlpha(coreColor, 0.7);
-        ctx.fill();
-        ctx.restore();
+        // --- 2. Glittering cross-star debris sparkles along wake ---
+        for (let i = 0; i < sparkleCount; i++) {
+            const seed = Math.sin(i * 127.1 + 311.7) * 43758.5453;
+            const r1 = seed - Math.floor(seed);
+            const frac = ((i + 0.5) / Math.max(1, sparkleCount) + t * 2) % 1;
+            const spread = (headRadius / effectRadius) * (1.2 + frac * 3.8);
+            const perpOff = Math.sin(i * 2.39 + frac * 4) * spread;
+            const sp = proj3(
+                headLX - dirLX * frac * tailLen + perpLX * perpOff,
+                0,
+                headLZ - dirLZ * frac * tailLen + perpLZ * perpOff
+            );
+            const twinkle = 0.45 + 0.55 * Math.sin(t * Math.PI * 2 * 3 + i * 2.1);
+            const alpha = Math.pow(1 - frac, 1.1) * twinkle * 0.95;
+            const sz = Math.max(1, headRadius * (0.14 + 0.22 * r1) * (1 - frac * 0.5));
+            const sg = ctx.createRadialGradient(sp.x, sp.y, 0, sp.x, sp.y, sz * 2.2);
+            sg.addColorStop(0, hexWithAlpha('#ffffff', alpha));
+            sg.addColorStop(0.45, hexWithAlpha(i % 3 === 0 ? tailColor : coreColor, alpha * 0.7));
+            sg.addColorStop(1, hexWithAlpha(tailColor, 0));
+            ctx.fillStyle = sg;
+            ctx.beginPath();
+            ctx.arc(sp.x, sp.y, sz * 2.2, 0, Math.PI * 2);
+            ctx.fill();
+            if (r1 > 0.65) {
+                ctx.strokeStyle = hexWithAlpha('#ffffff', alpha * 0.8);
+                ctx.lineWidth = 0.8;
+                ctx.beginPath();
+                ctx.moveTo(sp.x - sz * 2.2, sp.y); ctx.lineTo(sp.x + sz * 2.2, sp.y);
+                ctx.moveTo(sp.x, sp.y - sz * 2.2); ctx.lineTo(sp.x, sp.y + sz * 2.2);
+                ctx.stroke();
+            }
+        }
 
-        // --- Nucleus core ---
+        // --- 3. Multi-layered Comet Coma + Crisp 4-Point Star Flare ---
+        const comaR = headRadius * 3.2;
+        const cg = ctx.createRadialGradient(headP.x, headP.y, 0, headP.x, headP.y, comaR);
+        cg.addColorStop(0,    hexWithAlpha('#ffffff', 1.0));
+        cg.addColorStop(0.22, hexWithAlpha(hotCore,   0.92));
+        cg.addColorStop(0.48, hexWithAlpha(coreColor, 0.52));
+        cg.addColorStop(0.78, hexWithAlpha(tailColor, 0.18));
+        cg.addColorStop(1,    hexWithAlpha(tailColor, 0));
+        ctx.fillStyle = cg;
         ctx.beginPath();
-        ctx.arc(headP.x, headP.y, headRadius, 0, Math.PI * 2);
-        ctx.fillStyle = hexWithAlpha(coreColor, 1.0);
+        ctx.arc(headP.x, headP.y, comaR, 0, Math.PI * 2);
         ctx.fill();
 
-        // --- Inner hotspot ---
+        // Crisp 4-point lens flare on nucleus
+        const fl = headRadius * 2.6;
+        const fw = headRadius * 0.24;
+        ctx.fillStyle = hexWithAlpha('#ffffff', 0.92);
         ctx.beginPath();
-        ctx.arc(headP.x, headP.y, headRadius * 0.4, 0, Math.PI * 2);
-        ctx.fillStyle = hexWithAlpha('#ffffff', 0.9);
+        ctx.moveTo(headP.x, headP.y - fl); ctx.lineTo(headP.x + fw, headP.y - fw);
+        ctx.lineTo(headP.x + fl, headP.y); ctx.lineTo(headP.x + fw, headP.y + fw);
+        ctx.lineTo(headP.x, headP.y + fl); ctx.lineTo(headP.x - fw, headP.y + fw);
+        ctx.lineTo(headP.x - fl, headP.y); ctx.lineTo(headP.x - fw, headP.y - fw);
+        ctx.closePath();
         ctx.fill();
     }
 

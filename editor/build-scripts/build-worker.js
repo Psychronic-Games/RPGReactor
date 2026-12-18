@@ -151,6 +151,7 @@ const EXCLUDED = new Set([
     path.join('js', 'REACTOR_CORE_DUMP_MIDDEV'),
     path.join('js', 'RMMZ_Corescript'),
     path.join('data', 'Database.names.json'),
+    path.join('data', 'Database.folders.json'),
     path.join('data', 'nul'),
     // The editor's own files: the open project's lock, and what an import of an older
     // engine's game leaves for its author (the report and the original scripts).

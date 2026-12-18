@@ -273,7 +273,7 @@ test('the game wires it: Jump against a ledge, a push in the air, followers, the
     assert.match(models, /if \(character\._reactorMantle \|\| character\._reactorGrapple \|\| character\._reactorKnockedOut \|\| character\._reactorRagdoll\) \{ this\.stow\(state\); return false; \}\n\s+if \(state\.stowed\) this\.unstow\(state\);/);
     assert.ok(models.indexOf('Reactor3D.MapHeld.update(holder, character, this, !object.visible);') < models.indexOf('Reactor3D.MantlePose.update(holder, character);'), 'stow the weapon before the grapple or ledge pose takes the arms');
     // Through the player's own eyes nobody is shown through a wall.
-    assert.match(read('runtime/reactor_sprites.js'), /Reactor3D\.Camera\.currentState\(\)\.mode === "firstPerson"\) return list;/);
+    assert.match(read('runtime/reactor_sprites.js'), /const mode = [^\n]*Reactor3D\.Camera\.currentState\(\)\.mode[^\n]*\n\s*if \(mode === "firstPerson"\) \{\n\s*const empty = this\._rrCompanyEmpty \|\| \(this\._rrCompanyEmpty = \[\]\);\n\s*empty\.length = 0;\n\s*return empty;\n\s*\}/);
 });
 
 test('hands on the edge: the body against the wall, the arms on the lip, a held thing put away for the climb', () => {
@@ -427,7 +427,7 @@ test('an eave over the way on is taken by Jump as the step ends; a follower clim
     assert.equal(P.followerMantle(follower, body(13, 10, { _reactorAlt: 5.54, _reactorGround: 5.54 })), true);
     assert.ok(Math.abs(follower._reactorMantle.to - 4.54) < 0.05);
     const physics = read('runtime/reactor_physics.js');
-    assert.match(physics, /else if \(this\.isMoving\(\) && ReactorPhysics\.mantleAhead\(this, this\.x, this\.y, this\.direction\(\)\)\) this\._reactorMantleWish = \[this\.direction\(\), /);
+    assert.match(physics, /else if \(\(this\.isMoving\(\) \|\| this\._rrFirstPersonWalking\) && ReactorPhysics\.mantleAhead\(this, this\.x, this\.y, this\.direction\(\)\)\) this\._reactorMantleWish = \[this\.direction\(\), /);
     assert.match(physics, /if \(typeof \$gamePlayer !== "undefined" && \$gamePlayer && \$gamePlayer\._reactorMantle\) return false;/);
     // A Tactical unit pulls itself up two tiles over its jump: the usual unit a wall its own height, never an eave.
     assert.deepEqual(JSON.parse(JSON.stringify(P.tacticalEdge(13, 8, 2, 0, 1))), null, 'the walk under it is the grid\'s');
@@ -530,7 +530,9 @@ test('a camera is never left in a roof\'s hollow, and an event under the roof th
         assert.equal(camera.position.y, 4.69);
     }
     assert.match(read('runtime/reactor_3d.js'), /if \(Reactor3D\.clearCameraAttic && !resolved\.eye\) Reactor3D\.clearCameraAttic\(camera, focus, \$dataMap\);/);
-    assert.match(read('runtime/reactor_sprites.js'), /\$gamePlayer\._reactorGround - event\._reactorGround > Reactor3D\.CUTAWAY_COMPANY_BELOW\) continue;/);
+    const sprites = read('runtime/reactor_sprites.js');
+    assert.match(sprites, /const px = \$gamePlayer\.x, py = \$gamePlayer\.y, pg = \$gamePlayer\._reactorGround;/);
+    assert.match(sprites, /pg - event\._reactorGround > Reactor3D\.CUTAWAY_COMPANY_BELOW\) continue;/);
     assert.equal(R.CUTAWAY_COMPANY_BELOW, 3);
 });
 

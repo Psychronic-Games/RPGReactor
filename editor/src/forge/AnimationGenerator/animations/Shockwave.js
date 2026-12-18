@@ -22,62 +22,63 @@
       return { x: cx + r[0] * effectRadius * s, y: cy - r[1] * effectRadius * s, z: r[2] };
     };
 
-    // ── 1. GROUND CRACK LINES ────────────────────────────────────────────────
+    const pc = proj3(0, 0, 0);
+    const hotWave = mixHexColors(waveColor, '#ffffff', 0.65);
+
+    // ── 1. GLOWING GROUND FISSURE CRACKS ─────────────────────────────────────
     if (debrisCount > 0) {
       for (let i = 0; i < debrisCount; i++) {
         const rnd = Math.abs(Math.sin(i * 127.1 + 311.7)) % 1;
-        const baseAngle = (i / debrisCount) * Math.PI * 2 + (rnd - 0.5) * 0.3;
-        const crackLength = maxRadius * (0.6 + rnd * 0.4);
-        const crackAlpha = 0.7 * (1 - t * 0.5);
-
-        ctx.save();
-        ctx.globalAlpha = crackAlpha;
-        ctx.strokeStyle = waveColor;
-        ctx.lineWidth = 1.5 + rnd * 1.0;
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
+        const baseAngle = (i / debrisCount) * Math.PI * 2 + (rnd - 0.5) * 0.35;
+        const crackGrowth = Math.min(1, t * 4.5);
+        const crackLength = maxRadius * (0.55 + rnd * 0.45) * crackGrowth;
+        const crackAlpha = 0.82 * (1 - t * 0.55);
 
         const seg1Local = (crackLength * 0.35) / effectRadius;
         const seg2Local = (crackLength * 0.35) / effectRadius;
         const seg3Local = (crackLength * 0.30) / effectRadius;
+        const a1 = baseAngle + Math.sin(i * 3.7) * 0.16;
+        const a2 = baseAngle + Math.sin(i * 7.1) * 0.28;
+        const a3 = baseAngle + Math.sin(i * 13.3) * 0.22;
 
-        const a1 = baseAngle + Math.sin(i * 3.7) * 0.15;
-        const a2 = baseAngle + Math.sin(i * 7.1) * 0.25;
-        const a3 = baseAngle + Math.sin(i * 13.3) * 0.2;
-
-        const p0 = proj3(0, 0, 0);
+        const p0 = pc;
         const p1 = proj3(Math.cos(a1) * seg1Local, 0, Math.sin(a1) * seg1Local);
         const lx2 = Math.cos(a1) * seg1Local + Math.cos(a2) * seg2Local;
         const lz2 = Math.sin(a1) * seg1Local + Math.sin(a2) * seg2Local;
         const p2 = proj3(lx2, 0, lz2);
         const p3 = proj3(lx2 + Math.cos(a3) * seg3Local, 0, lz2 + Math.sin(a3) * seg3Local);
 
+        const cg = ctx.createLinearGradient(p0.x, p0.y, p3.x, p3.y);
+        cg.addColorStop(0, hexWithAlpha('#ffffff', crackAlpha));
+        cg.addColorStop(0.45, hexWithAlpha(waveColor, crackAlpha * 0.85));
+        cg.addColorStop(1, hexWithAlpha(debrisColor, 0));
+
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
         ctx.beginPath();
-        ctx.moveTo(p0.x, p0.y);
-        ctx.lineTo(p1.x, p1.y);
-        ctx.lineTo(p2.x, p2.y);
-        ctx.lineTo(p3.x, p3.y);
+        ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.lineTo(p3.x, p3.y);
+        ctx.strokeStyle = hexWithAlpha(waveColor, crackAlpha * 0.28);
+        ctx.lineWidth = 4.5 + rnd * 2.0;
+        ctx.stroke();
+        ctx.strokeStyle = cg;
+        ctx.lineWidth = 1.4 + rnd * 0.9;
         ctx.stroke();
         ctx.restore();
       }
     }
 
-    // ── 2. SHOCKWAVE RINGS ───────────────────────────────────────────────────
+    // ── 2. LUMINOUS SHOCKWAVE RINGS (bloom + colored body + razor-hot leading edge) ──
     const N = 80;
     for (let i = 0; i < ringCount; i++) {
       const phaseOffset = i / ringCount;
       const life = (t + phaseOffset) % 1;
-      const rLocal = life * 1.0;
-      const alpha = Math.pow(1 - life, 0.7) * 0.9;
-      const lw = thickness * (1 - life * 0.8) + 1;
-      const ringColor = mixHexColors(waveColor, debrisColor, life);
+      const rLocal = 0.08 + (1 - Math.pow(1 - life, 2.2)) * 0.96;
+      const alpha = Math.pow(1 - life, 0.9) * 0.95;
+      const lw = Math.max(1.2, thickness * (1 - life * 0.72) + 1);
+      const ringColor = mixHexColors(hotWave, debrisColor, life * 0.65);
 
-      // Glow pass
       ctx.save();
-      ctx.globalAlpha = alpha * 0.6;
-      ctx.filter = 'blur(' + (lw * 0.5) + 'px)';
-      ctx.strokeStyle = ringColor;
-      ctx.lineWidth = lw * 1.8;
       ctx.beginPath();
       for (let j = 0; j <= N; j++) {
         const a = (j / N) * Math.PI * 2;
@@ -85,67 +86,75 @@
         if (j === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y);
       }
       ctx.closePath();
+      ctx.strokeStyle = hexWithAlpha(waveColor, alpha * 0.26);
+      ctx.lineWidth = lw * 3.4;
       ctx.stroke();
-      ctx.restore();
-
-      // Crisp pass
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      ctx.strokeStyle = ringColor;
-      ctx.lineWidth = lw;
-      ctx.beginPath();
-      for (let j = 0; j <= N; j++) {
-        const a = (j / N) * Math.PI * 2;
-        const p = proj3(Math.cos(a) * rLocal, 0, Math.sin(a) * rLocal);
-        if (j === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y);
-      }
-      ctx.closePath();
+      ctx.strokeStyle = hexWithAlpha(ringColor, alpha * 0.82);
+      ctx.lineWidth = lw * 1.2;
+      ctx.stroke();
+      ctx.strokeStyle = hexWithAlpha('#ffffff', alpha * 0.92);
+      ctx.lineWidth = Math.max(0.8, lw * 0.36);
       ctx.stroke();
       ctx.restore();
     }
 
-    // ── 3. DEBRIS PARTICLES ──────────────────────────────────────────────────
+    // ── 3. TAPERED DEBRIS STREAKS & SPARKS ───────────────────────────────────
     const totalDebris = debrisCount * 2;
     for (let i = 0; i < totalDebris; i++) {
-      const angle = (i / totalDebris) * Math.PI * 2 + Math.sin(i * 5.7) * 0.4;
+      const angle = (i / Math.max(1, totalDebris)) * Math.PI * 2 + Math.sin(i * 5.7) * 0.4;
       const life = (t + i * 0.07) % 1;
-      const speed = 0.7 + Math.sin(i * 11.3) * 0.3;
-      const rLocal = life * speed;
-      const p = proj3(Math.cos(angle) * rLocal, Math.sin(life * Math.PI) * 0.2, Math.sin(angle) * rLocal);
-      const size = (1 - life) * 4 + 1;
-      const alpha = Math.sin(life * Math.PI) * 0.8;
-      const debrisColorMixed = mixHexColors(waveColor, debrisColor, Math.min(1, life * 1.5));
+      const speed = 0.65 + Math.sin(i * 11.3) * 0.32;
+      const rNow = life * speed;
+      const rPrev = Math.max(0, (life - 0.12) * speed);
+      const yNow = Math.sin(life * Math.PI) * 0.28;
+      const yPrev = Math.sin(Math.max(0, life - 0.12) * Math.PI) * 0.28;
+      const p0 = proj3(Math.cos(angle) * rPrev, yPrev, Math.sin(angle) * rPrev);
+      const p1 = proj3(Math.cos(angle) * rNow,  yNow,  Math.sin(angle) * rNow);
+      const size = Math.max(1.0, (1 - life) * 3.4 + 0.8);
+      const alpha = Math.sin(life * Math.PI) * 0.9;
+      const col = mixHexColors(hotWave, debrisColor, Math.min(1, life * 1.3));
 
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      ctx.fillStyle = debrisColorMixed;
+      const sg = ctx.createLinearGradient(p0.x, p0.y, p1.x, p1.y);
+      sg.addColorStop(0, hexWithAlpha(debrisColor, 0));
+      sg.addColorStop(1, hexWithAlpha(col, alpha));
+      ctx.strokeStyle = sg;
+      ctx.lineWidth = size * 0.85;
+      ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.arc(p.x, p.y, size, 0, Math.PI * 2);
+      ctx.moveTo(p0.x, p0.y);
+      ctx.lineTo(p1.x, p1.y);
+      ctx.stroke();
+
+      ctx.fillStyle = hexWithAlpha('#ffffff', alpha * 0.9);
+      ctx.beginPath();
+      ctx.arc(p1.x, p1.y, size * 0.6, 0, Math.PI * 2);
       ctx.fill();
-      ctx.restore();
     }
 
-    // ── 4. CENTRAL IMPACT FLASH ──────────────────────────────────────────────
-    const flashAlpha = (1 - Math.min(1, t * 4)) * 0.9;
-    if (flashAlpha > 0) {
-      const pc = proj3(0, 0, 0);
-
-      ctx.save();
-      ctx.globalAlpha = flashAlpha;
-      ctx.filter = 'blur(' + (maxRadius * 0.15) + 'px)';
-      ctx.fillStyle = '#ffffff';
+    // ── 4. CENTRAL IMPACT STARBURST FLASH ────────────────────────────────────
+    const flashAlpha = (1 - Math.min(1, t * 3.2)) * 0.95;
+    if (flashAlpha > 0.01) {
+      const fr = maxRadius * (0.28 + t * 0.65);
+      const fg = ctx.createRadialGradient(pc.x, pc.y, 0, pc.x, pc.y, fr);
+      fg.addColorStop(0,    hexWithAlpha('#ffffff', flashAlpha));
+      fg.addColorStop(0.32, hexWithAlpha(hotWave,   flashAlpha * 0.8));
+      fg.addColorStop(0.7,  hexWithAlpha(waveColor, flashAlpha * 0.28));
+      fg.addColorStop(1,    hexWithAlpha(waveColor, 0));
+      ctx.fillStyle = fg;
       ctx.beginPath();
-      ctx.arc(pc.x, pc.y, maxRadius * 0.2, 0, Math.PI * 2);
+      ctx.arc(pc.x, pc.y, fr, 0, Math.PI * 2);
       ctx.fill();
-      ctx.restore();
-
-      ctx.save();
-      ctx.globalAlpha = flashAlpha * 0.8;
-      ctx.fillStyle = waveColor;
+      // 8-point shock star
+      ctx.fillStyle = hexWithAlpha('#ffffff', flashAlpha * 0.88);
       ctx.beginPath();
-      ctx.arc(pc.x, pc.y, maxRadius * 0.07, 0, Math.PI * 2);
+      for (let k = 0; k < 16; k++) {
+        const a = (k / 16) * Math.PI * 2;
+        const rr = k % 2 === 0 ? fr * 0.92 : fr * 0.14;
+        const px = pc.x + Math.cos(a) * rr, py = pc.y + Math.sin(a) * rr;
+        if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
       ctx.fill();
-      ctx.restore();
     }
 
     // ── 5. SECONDARY RIPPLE ──────────────────────────────────────────────────

@@ -13,7 +13,8 @@
     const EXPORT_FORMAT = 'rpg-reactor-quick-events';
     const EXPORT_VERSION = 1;
     const PLACEHOLDER_RE = /\{\{([A-Za-z0-9_ .-]{1,40})(?:\|([^{}]*))?\}\}/g;
-    const TEXT_COMMAND_CODES = new Set([101, 102, 108, 320, 324, 325, 401, 402, 408]);
+    const TEXT_COMMAND_CODES = new Set([101, 102, 108, 320, 324, 325, 401, 402, 405, 408]);
+    const MAX_IMPORT_BYTES = 2 * 1024 * 1024;
 
     function clone(value) {
         return JSON.parse(JSON.stringify(value));
@@ -53,6 +54,57 @@
             page.list.every(isValidCommand);
     }
 
+    function normalizePage(rawPage) {
+        const src = clone(rawPage);
+        const defaultConditions = {
+            actorId: 1, actorValid: false, itemId: 1, itemValid: false,
+            selfSwitchCh: 'A', selfSwitchValid: false,
+            switch1Id: 1, switch1Valid: false,
+            switch2Id: 1, switch2Valid: false,
+            variableId: 1, variableValid: false, variableValue: 0
+        };
+        const defaultImage = { tileId: 0, characterName: '', direction: 2, pattern: 0, characterIndex: 0 };
+        const defaultMoveRoute = {
+            list: [{ code: 0, indent: null, parameters: [] }],
+            repeat: true, skippable: false, wait: false
+        };
+        const rawRoute = src.moveRoute && typeof src.moveRoute === 'object' && !Array.isArray(src.moveRoute) ? src.moveRoute : {};
+        const routeList = Array.isArray(rawRoute.list) && rawRoute.list.length > 0
+            ? rawRoute.list
+            : defaultMoveRoute.list;
+        const list = src.list.slice();
+        const last = list[list.length - 1];
+        if (!last || last.code !== 0) {
+            list.push({ code: 0, indent: 0, parameters: [] });
+        }
+        return {
+            ...src,
+            conditions: {
+                ...defaultConditions,
+                ...(src.conditions && typeof src.conditions === 'object' && !Array.isArray(src.conditions) ? src.conditions : {})
+            },
+            directionFix: Boolean(src.directionFix),
+            image: {
+                ...defaultImage,
+                ...(src.image && typeof src.image === 'object' && !Array.isArray(src.image) ? src.image : {})
+            },
+            moveFrequency: Number.isFinite(Number(src.moveFrequency)) ? Number(src.moveFrequency) : 3,
+            moveRoute: {
+                ...defaultMoveRoute,
+                ...rawRoute,
+                list: routeList
+            },
+            moveSpeed: Number.isFinite(Number(src.moveSpeed)) ? Number(src.moveSpeed) : 3,
+            moveType: Number.isFinite(Number(src.moveType)) ? Number(src.moveType) : 0,
+            priorityType: Number.isFinite(Number(src.priorityType)) ? Number(src.priorityType) : 1,
+            stepAnime: Boolean(src.stepAnime),
+            through: Boolean(src.through),
+            trigger: Number.isFinite(Number(src.trigger)) ? Number(src.trigger) : 0,
+            walkAnime: src.walkAnime === undefined ? true : Boolean(src.walkAnime),
+            list
+        };
+    }
+
     function normalizeTemplate(raw) {
         if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
         const name = typeof raw.name === 'string' ? raw.name.trim().slice(0, 80) : '';
@@ -67,7 +119,7 @@
         const cleanEvent = {
             name: typeof ev.name === 'string' && ev.name.trim() ? ev.name.trim().slice(0, 80) : name,
             note: typeof ev.note === 'string' ? ev.note : '',
-            pages: clone(ev.pages)
+            pages: ev.pages.map(normalizePage)
         };
         return { id, name, category, description, event: cleanEvent };
     }
@@ -157,9 +209,8 @@
         const normalized = normalizeTemplate(template);
         if (!normalized) throw new TypeError('Invalid Quick Event template');
         const ev = clone(normalized.event);
-        if (values && typeof values === 'object') {
-            walkEventStrings(ev, str => applyPlaceholders(str, values));
-        }
+        const resolved = values && typeof values === 'object' ? values : null;
+        walkEventStrings(ev, str => applyPlaceholders(str, resolved));
         return {
             id: Number(id) || 1,
             name: ev.name || normalized.name,
@@ -186,8 +237,12 @@
     function save(templates, storage = defaultStorage()) {
         if (!storage) return false;
         const clean = (Array.isArray(templates) ? templates : []).map(normalizeTemplate).filter(Boolean);
-        storage.setItem(STORAGE_KEY, JSON.stringify(clean));
-        return true;
+        try {
+            storage.setItem(STORAGE_KEY, JSON.stringify(clean));
+            return true;
+        } catch (_e) {
+            return false;
+        }
     }
 
     function add(template, storage = defaultStorage()) {
@@ -287,11 +342,16 @@
                 replaced++;
             } else {
                 if (existingIdx >= 0) {
+                    const base = tpl.name;
                     let suffix = 2;
-                    let candidate = `${tpl.name} (${suffix})`;
+                    const makeCandidate = n => {
+                        const tag = ` (${n})`;
+                        return `${base.slice(0, Math.max(1, 80 - tag.length))}${tag}`;
+                    };
+                    let candidate = makeCandidate(suffix);
                     while (list.some(item => item.name.toLowerCase() === candidate.toLowerCase())) {
                         suffix++;
-                        candidate = `${tpl.name} (${suffix})`;
+                        candidate = makeCandidate(suffix);
                     }
                     tpl.name = candidate;
                 }
@@ -318,15 +378,22 @@
         setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
 
-    function pickJsonFile(onText) {
+    function pickJsonFile(onText, onError) {
         const input = document.createElement('input');
         input.type = 'file';
         input.accept = '.json,application/json';
         input.addEventListener('change', () => {
             const file = input.files && input.files[0];
             if (!file) return;
+            if (file.size > MAX_IMPORT_BYTES) {
+                if (typeof onError === 'function') onError(new Error('Quick Event file is too large (max 2 MB).'));
+                return;
+            }
             const reader = new FileReader();
             reader.onload = () => onText(String(reader.result || ''));
+            reader.onerror = () => {
+                if (typeof onError === 'function') onError(new Error('Failed to read Quick Event file.'));
+            };
             reader.readAsText(file);
         });
         input.click();
@@ -355,8 +422,15 @@
         footer.className = 'rr-modal-footer';
         box.append(header, body, footer);
         overlay.appendChild(box);
-        const close = () => overlay.remove();
+        const onKeyDown = (event) => {
+            if (event.key === 'Escape') close();
+        };
+        const close = () => {
+            document.removeEventListener('keydown', onKeyDown);
+            overlay.remove();
+        };
         closeBtn.addEventListener('click', close);
+        document.addEventListener('keydown', onKeyDown);
         document.body.appendChild(overlay);
         return { overlay, box, body, footer, close };
     }
@@ -420,7 +494,7 @@
             return;
         }
         const { body, footer, close } = createModalShell(template.name, '420px');
-        const values = {};
+        const values = Object.create(null);
         const inputs = [];
         for (const item of placeholders) {
             values[item.key] = item.defaultValue;
@@ -536,6 +610,8 @@
                 } catch (err) {
                     status.textContent = err.message;
                 }
+            }, err => {
+                status.textContent = err.message;
             });
         });
 

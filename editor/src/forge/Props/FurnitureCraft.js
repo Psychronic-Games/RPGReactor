@@ -2,7 +2,7 @@
 (function(root){'use strict';
 const CM=root.RRContainerMesh||(typeof require==='function'?require('./ContainerMesh.js'):null),HS=root.RRHardSurface||(typeof require==='function'?require('./HardSurface.js'):null),{add,sub,scale,norm}=CM.vec;
 const IDS=new Set(['medBed','sink','toilet','smartToilet','cryoPod','fabricator','scanner','patientMonitor','surgicalLamp','holoTable','wallPanel','tv','computer','medStation']);
-function build(c){const {r,W,H,D,box,bar,pad:padBase,put,screen}=c,f=r.form;if(!IDS.has(f))return null;
+function build(c){const {r,W,H,D,box,bar,pad:padBase,put,screen,rig,anim,effect}=c,f=r.form;if(!IDS.has(f))return null;
 const pad=(p,s,b)=>padBase(p,[s[0],s[1]*r.padding,s[2]],b);
 const round=(role,p,profile,N=64,u=[1,0,0],v=[0,0,-1])=>put(role,CM.revolveOn(CM.frame(p,u,v),0,0,profile,N));
 const tube=(role,path,rad=.01,N=20)=>put(role,CM.sweep(path,rad,N,true));
@@ -29,7 +29,14 @@ if(f==='sink'){
  box('paint',[0,H*.38,0],[W*.98,H*.76,D*.98],.018);
  const wallBottom=H*.755,wallTop=top-.016,wallY=(wallBottom+wallTop)/2;for(const side of [-1,1]){box('paint',[side*W*.48,wallY,0],[W*.035,wallTop-wallBottom,D*.98],.006);box('paint',[0,wallY,side*D*.48],[W*.98,wallTop-wallBottom,D*.035],.006);}
  const hole=Array.from({length:96},(_,k)=>{const a=k/96*Math.PI*2;return[Math.sign(Math.cos(a))*Math.abs(Math.cos(a))**.40*hw*.985,Math.sign(Math.sin(a))*Math.abs(Math.sin(a))**.40*hd*.985];});put('metal',HS.plate(HS.round([[-W/2,-D/2],[W/2,-D/2],[W/2,D/2],[-W/2,D/2]],.012,4),.035,.004,{holes:[hole],frame:{o:[0,top,0],u:[1,0,0],v:[0,0,-1],n:[0,1,0]}}));
- for(const side of [-1,1]){box('paint',[side*W*.245,H*.41,D*.50],[W*.47,H*.69,.025],.012);bar('metal',[side*W*.08,H*.56,D*.53],[side*W*.08,H*.39,D*.53],.007);}
+ for(const side of [-1,1]){
+  const prefix=side<0?'Door left':'Door right',bone=side<0?'DoorLeft':'DoorRight',swing=side<0?-100:100;
+  rig(prefix,bone,[side*W*.47,H*.41,D*.50],()=>{
+   box('paint',[side*W*.245,H*.41,D*.50],[W*.47,H*.69,.025],.012);bar('metal',[side*W*.08,H*.56,D*.53],[side*W*.08,H*.39,D*.53],.007);
+  });
+  anim({name:'Open',type:'pose',trigger:'action',part:prefix,period:28,stay:true,keys:[{at:0,rotate:[0,0,0]},{at:1,rotate:[0,swing,0],ease:'out'}]});
+  anim({name:'Close',type:'pose',trigger:'action',part:prefix,period:26,stay:true,keys:[{at:0,rotate:[0,swing,0]},{at:1,rotate:[0,0,0],ease:'in'}]});
+ }
  const g=new CM.Geo(),N=96,profile=[[1,top+.012],[.96,top+.014],[.91,top-.012],[.82,bottom+.04],[.68,bottom],[0,bottom]];
  const at=(i,k)=>{const a=k/N*Math.PI*2,[t,y]=profile[i];return[Math.sign(Math.cos(a))*Math.abs(Math.cos(a))**.40*hw*t,y,Math.sign(Math.sin(a))*Math.abs(Math.sin(a))**.40*hd*t];};
  for(let i=0;i+1<profile.length;i++)for(let k=0;k<N;k++)g.poly([at(i,k),at(i,(k+1)%N),at(i+1,(k+1)%N),at(i+1,k)],null,[Math.cos((k+.5)/N*Math.PI*2)*(profile[i+1][1]-profile[i][1]),profile[i][0]-profile[i+1][0],Math.sin((k+.5)/N*Math.PI*2)*(profile[i+1][1]-profile[i][1])]);put('sinkInterior',CM.smoothNormals(g.done(),.75));
@@ -53,7 +60,14 @@ if(f==='toilet'||f==='smartToilet'){
  box('ceramic',[0,H*.735,-D*.43],[W*.90,H*.45,D*.26],.045);box('seatShell',[0,H*.96+.009,-D*.43],[W*.94,.022,D*.28],.012);
  const hingeZ=-D*.265;box('seatShell',[0,seatY+.007,hingeZ],[W*.64,.032,.06],.012);for(const x of [-1,1]){box('metal',[x*W*.22,seatY+.02,hingeZ],[.035,.018,.04],.006);screw([x*W*.22,seatY+.031,hingeZ],[0,1,0]);if(!future){box('ceramic',[x*W*.27,.03,-D*.06],[.044,.03,.065],.009);screw([x*W*.27,.047,-D*.06],[0,1,0]);}}
  for(const x of [-1,1])round('metal',[x*.027,H*.96+.020,-D*.43],[[0,0],[.025,0],[.025,.004],[0,.004]],40);
- if(r.details){const lid=CM.revolve([[0,.010],[W*.15,.009],[W*.32,.004],[W*.45,0],[W*.47,.008],[W*.46,.024],[W*.36,.032],[W*.18,.037],[0,.038]],96),lift=CM.pitch(-Math.PI*.45,[0,seatY+.028,hingeZ]);CM.transform(lid,p=>[p[0],p[1]+seatY+.028,p[2]*1.35+center],n=>norm([n[0],n[1],n[2]/1.35]));CM.transform(lid,lift.point,lift.normal);put('seatShell',lid);}
+ if(r.details){
+  const buildLid=()=>{const lid=CM.revolve([[0,.010],[W*.15,.009],[W*.32,.004],[W*.45,0],[W*.47,.008],[W*.46,.024],[W*.36,.032],[W*.18,.037],[0,.038]],96),lift=CM.pitch(-Math.PI*.45,[0,seatY+.028,hingeZ]);CM.transform(lid,p=>[p[0],p[1]+seatY+.028,p[2]*1.35+center],n=>norm([n[0],n[1],n[2]/1.35]));CM.transform(lid,lift.point,lift.normal);put('seatShell',lid);};
+  if(!future){
+   rig('Toilet lid','Lid',[0,seatY+.028,hingeZ],buildLid);
+   anim({name:'Close',type:'pose',trigger:'action',part:'Toilet lid',period:24,stay:true,keys:[{at:0,rotate:[0,0,0]},{at:1,rotate:[81,0,0],ease:'in'}]});
+   anim({name:'Open',type:'pose',trigger:'action',part:'Toilet lid',period:26,stay:true,keys:[{at:0,rotate:[81,0,0]},{at:1,rotate:[0,0,0],ease:'out'}]});
+  }else buildLid();
+ }
  // One translucent surface meets the basin exactly at its waterline.
  const water=new CM.Geo(),waterY=H*.38,waterR=W*.23;
  for(let j=0;j<96;j++){
@@ -92,20 +106,25 @@ if(f==='cryoPod'){
  // Reclined, human-length sealed chamber with an open supporting cradle and a real glazed lid.
  const angle=.30,baseY=.55,halfD=D*.46;
  for(const z of [-.30,.30]){const wz=z*D,contact=baseY-.04/Math.cos(angle)-wz*Math.tan(angle),top=contact-.027;box('trim',[0,.09,wz],[W*.87,.18,D*.18],.04);box('metal',[0,(top+.15)/2,wz],[W*.68,top-.15,D*.12],.025);tilt(angle,[0,contact,wz],()=>box('metal',[0,contact-.012,wz],[W*.72,.035,D*.14],.012));}
+ const canopyHinge=CM.pitch(angle,[0,baseY,0]).point([-W*.39,baseY+.43,0]);
  tilt(angle,[0,baseY,0],()=>{
   box('paint',[0,baseY+.05,0],[W,.18,D*.95],.085);pad([0,baseY+.17,0],[W*.69,.09,D*.80],.04);pad([0,baseY+.24,-D*.33],[W*.50,.07,D*.16],.03);
   for(const side of [-1,1]){box('paint',[side*W*.43,baseY+.27,0],[W*.13,.38,D*.89],.05);tube('light',[[side*W*.35,baseY+.42,-halfD*.85],[side*W*.35,baseY+.42,halfD*.85]],.006);}
   for(const z of [-1,1])box('paint',[0,baseY+.29,z*D*.45],[W*.90,.42,D*.09],.045);
-  const g=new CM.Geo(),rows=36,cols=64,at=(j,k)=>{const a=k/cols*Math.PI,z=-D*.40+j/rows*D*.80,t=Math.sin(Math.PI*j/rows);return[Math.cos(a)*W*.38,baseY+.43+Math.sin(a)*W*.38*(.7+.3*t),z];};
-  for(let j=0;j<rows;j++)for(let k=0;k<cols;k++)g.poly([at(j,k),at(j+1,k),at(j+1,k+1),at(j,k+1)],null,[Math.cos((k+.5)/cols*Math.PI),Math.sin((k+.5)/cols*Math.PI),0]);put('clearGlass',CM.smoothNormals(g.done(),.8));
-  const frost=new CM.Geo();for(const j of [0,1,34,35])for(let k=0;k<cols;k++)frost.poly([at(j,k),at(j+1,k),at(j+1,k+1),at(j,k+1)].map(p=>[p[0]*1.001,p[1]+.0005,p[2]]),null,[Math.cos((k+.5)/cols*Math.PI),Math.sin((k+.5)/cols*Math.PI),0]);
-  tube('metal',Array.from({length:65},(_,k)=>at(18,k)),.009);
-  for(const side of [-1,1]){const cap=new CM.Geo();const points=[[W*.38,baseY+.43,side*D*.40],...Array.from({length:65},(_,k)=>[Math.cos(k/64*Math.PI)*W*.38,baseY+.43+Math.sin(k/64*Math.PI)*W*.266,side*D*.40])];cap.poly(points,null,[0,0,side]);put('clearGlass',cap.done());}
-  for(const z of [-1,1])tube('metal',Array.from({length:49},(_,k)=>[Math.cos(k/48*Math.PI)*W*.39,baseY+.43+Math.sin(k/48*Math.PI)*W*.27,z*D*.40]),.018);for(const side of [-1,1])tube('metal',[[side*W*.39,baseY+.43,-D*.40],[side*W*.39,baseY+.43,D*.40]],.017);
+  rig('Pod canopy','Canopy',canopyHinge,()=>{
+   const g=new CM.Geo(),rows=36,cols=64,at=(j,k)=>{const a=k/cols*Math.PI,z=-D*.40+j/rows*D*.80,t=Math.sin(Math.PI*j/rows);return[Math.cos(a)*W*.38,baseY+.43+Math.sin(a)*W*.38*(.7+.3*t),z];};
+   for(let j=0;j<rows;j++)for(let k=0;k<cols;k++)g.poly([at(j,k),at(j+1,k),at(j+1,k+1),at(j,k+1)],null,[Math.cos((k+.5)/cols*Math.PI),Math.sin((k+.5)/cols*Math.PI),0]);put('clearGlass',CM.smoothNormals(g.done(),.8));
+   const frost=new CM.Geo();for(const j of [0,1,34,35])for(let k=0;k<cols;k++)frost.poly([at(j,k),at(j+1,k),at(j+1,k+1),at(j,k+1)].map(p=>[p[0]*1.001,p[1]+.0005,p[2]]),null,[Math.cos((k+.5)/cols*Math.PI),Math.sin((k+.5)/cols*Math.PI),0]);
+   tube('metal',Array.from({length:65},(_,k)=>at(18,k)),.009);
+   for(const side of [-1,1]){const cap=new CM.Geo();const points=[[W*.38,baseY+.43,side*D*.40],...Array.from({length:65},(_,k)=>[Math.cos(k/64*Math.PI)*W*.38,baseY+.43+Math.sin(k/64*Math.PI)*W*.266,side*D*.40])];cap.poly(points,null,[0,0,side]);put('clearGlass',cap.done());}
+   for(const z of [-1,1])tube('metal',Array.from({length:49},(_,k)=>[Math.cos(k/48*Math.PI)*W*.39,baseY+.43+Math.sin(k/48*Math.PI)*W*.27,z*D*.40]),.018);for(const side of [-1,1])tube('metal',[[side*W*.39,baseY+.43,-D*.40],[side*W*.39,baseY+.43,D*.40]],.017);
+  });
   for(const side of [-1,1])for(const z of [-.30,.30]){box('metal',[side*W*.49,baseY+.27,z*D],[.045,.12,.08],.015);screw([side*W*.49,baseY+.28,z*D+.043]);}
  });
  for(const side of [-1,1]){for(let j=0;j<3;j++){const z=(-.24+j*.24)*D,y=baseY-.04-z*Math.tan(angle);box('secondary',[side*W*.49,y+.17,z],[W*.16,.23,D*.20],.035);vents([side*W*.49,y+.17,z+D*.105],W*.12,.09,7);for(const x of [-1,1])screw([side*W*.49+x*W*.05,y+.24,z+D*.105]);}tube('metal',[[side*W*.51,.20,-D*.29],[side*W*.53,.40,0],[side*W*.51,.24,D*.30]],.022);}
- tilt(angle,[0,baseY,0],()=>{for(const z of [-.28,0,.28]){box('metal',[0,baseY+.455+W*.38*(.7+.3*Math.sin(Math.PI*(z+.40)/.8)),z*D],[W*.09,.028,.12],.012);for(const side of [-1,1])tube('light',[[side*W*.36,baseY+.44,z*D-.03],[side*W*.36,baseY+.44,z*D+.03]],.004);}tube('metal',Array.from({length:33},(_,j)=>{const z=-D*.34+j/32*D*.68;return[0,baseY+.438+W*.38*(.7+.3*Math.sin(Math.PI*(z/D+.40)/.8)),z];}),.012);});
+ tilt(angle,[0,baseY,0],()=>{rig('Pod canopy','Canopy',canopyHinge,()=>{for(const z of [-.28,0,.28]){box('metal',[0,baseY+.455+W*.38*(.7+.3*Math.sin(Math.PI*(z+.40)/.8)),z*D],[W*.09,.028,.12],.012);for(const side of [-1,1])tube('light',[[side*W*.36,baseY+.44,z*D-.03],[side*W*.36,baseY+.44,z*D+.03]],.004);}tube('metal',Array.from({length:33},(_,j)=>{const z=-D*.34+j/32*D*.68;return[0,baseY+.438+W*.38*(.7+.3*Math.sin(Math.PI*(z/D+.40)/.8)),z];}),.012);});});
+ anim({name:'Open',type:'pose',trigger:'action',part:'Pod canopy',period:44,stay:true,keys:[{at:0,rotate:[0,0,0]},{at:1,rotate:[0,0,72],ease:'out'}]});
+ anim({name:'Close',type:'pose',trigger:'action',part:'Pod canopy',period:40,stay:true,keys:[{at:0,rotate:[0,0,72]},{at:1,rotate:[0,0,0],ease:'in'}]});
  display([W*.32,.42,D*.46+.05],W*.26,.15);
  const cradle=CM.pitch(angle,[0,baseY,0]);for(const side of [-1,1]){const port=cradle.point([side*W*.49,baseY+.22,D*.32]);tube('tube',[[side*W*.27,.17,D*.30],[side*W*.44,.20,D*.36],[side*W*.51,port[1]-.08,port[2]+.04],port],.012);box('metal',port,[.045,.055,.07],.009);}
  tilt(angle,[0,baseY,0],()=>{for(const side of [-1,1]){vents([side*W*.43,baseY+.25,D*.45+.048],W*.07,.12,5);}});return {};
@@ -122,7 +141,12 @@ if(f==='scanner'){
 }
 if(f==='medStation'){
  box('paint',[0,.09,0],[W*.80,.18,D*.78],.045);box('paint',[0,H*.32,0],[W*.91,H*.57,D*.84],.055);box('metal',[0,H*.62,0],[W,.045,D],.024);
- for(let j=0;j<4;j++){const y=H*(.14+j*.105);box('trim',[-W*.17,y,D*.43],[W*.48,H*.084,.022],.009);bar('metal',[-W*.34,y+.02,D*.456],[0,y+.02,D*.456],.007);}box('paint',[W*.30,H*.35,D*.433],[W*.25,H*.45,.028],.012);bar('metal',[W*.36,H*.34,D*.46],[W*.36,H*.45,D*.46],.007);
+ for(let j=0;j<4;j++){const y=H*(.14+j*.105);box('trim',[-W*.17,y,D*.43],[W*.48,H*.084,.022],.009);bar('metal',[-W*.34,y+.02,D*.456],[0,y+.02,D*.456],.007);}
+ rig('Cabinet door','Door',[W*.175,H*.35,D*.433],()=>{
+  box('paint',[W*.30,H*.35,D*.433],[W*.25,H*.45,.028],.012);bar('metal',[W*.36,H*.34,D*.46],[W*.36,H*.45,D*.46],.007);
+ });
+ anim({name:'Open',type:'pose',trigger:'action',part:'Cabinet door',period:26,stay:true,keys:[{at:0,rotate:[0,0,0]},{at:1,rotate:[0,-100,0],ease:'out'}]});
+ anim({name:'Close',type:'pose',trigger:'action',part:'Cabinet door',period:24,stay:true,keys:[{at:0,rotate:[0,-100,0]},{at:1,rotate:[0,0,0],ease:'in'}]});
  for(const side of [-1,1])bar('metal',[side*W*.28,H*.63,-D*.23],[side*W*.28,H*.80,-D*.23],.017);
  tilt(-.12,[0,H*.85,-D*.20],()=>display([0,H*.85,-D*.20],W*.68,H*.20));
  if(r.details){
@@ -148,11 +172,20 @@ if(f==='patientMonitor'){
 }
 if(f==='surgicalLamp'){
  for(let j=0;j<5;j++){const a=j/5*Math.PI*2,p=[Math.cos(a)*W*.38,.035,Math.sin(a)*D*.38];wheel(p,.028);bar('metal',p,[0,.12,0],.015);}bar('metal',[0,.10,0],[0,H*.70,0],.022);
- const A=[0,H*.70,0],B=[W*.23,H*.91,0],C=[W*.46,H*.88,D*.08];bar('paint',A,B,.035);bar('metal',add(A,[0,0,.035]),add(B,[0,0,.035]),.009);bar('paint',B,C,.030);
- for(const p of [A,B,C])round('trim',p,[[0,-.04],[.055,-.04],[.055,.04],[0,.04]],48,[1,0,0],[0,1,0]);
- const y=C[1]-.085,rad=W*.30;bar('metal',C,[C[0],y,C[2]],.018);round('paint',[C[0],y,C[2]],[[0,-.035],[rad*.90,-.035],[rad,-.015],[rad,.035],[rad*.88,.055],[0,.055]],96);
- for(let j=0;j<7;j++){const a=j/7*Math.PI*2,p=[C[0]+Math.cos(a)*rad*.60,y-.038,C[2]+Math.sin(a)*rad*.60];round('metal',p,[[0,0],[rad*.22,0],[rad*.22,.007],[0,.007]],40);round('light',add(p,[0,-.002,0]),[[0,0],[rad*.17,0],[rad*.17,.003],[0,.003]],40);}
- bar('metal',[C[0],y-.03,C[2]],[C[0],y-.20,C[2]],.011);round('trim',[C[0],y-.24,C[2]],[[0,0],[.025,0],[.025,.09],[0,.09]],40);tube('metal',[[C[0]-rad*.85,y,C[2]],[C[0]-rad*1.08,y-.04,C[2]],[C[0]-rad*1.08,y-.10,C[2]],[C[0]-rad*.85,y-.10,C[2]]],.008);return {};
+ const A=[0,H*.70,0],B=[W*.23,H*.91,0],C=[W*.46,H*.88,D*.08];bar('paint',A,B,.035);bar('metal',add(A,[0,0,.035]),add(B,[0,0,.035]),.009);
+ for(const p of [A,B])round('trim',p,[[0,-.04],[.055,-.04],[.055,.04],[0,.04]],48,[1,0,0],[0,1,0]);
+ const y=C[1]-.085,rad=W*.30;
+ rig('Lamp head','LampHead',B,()=>{
+  bar('paint',B,C,.030);round('trim',C,[[0,-.04],[.055,-.04],[.055,.04],[0,.04]],48,[1,0,0],[0,1,0]);
+  bar('metal',C,[C[0],y,C[2]],.018);round('paint',[C[0],y,C[2]],[[0,-.035],[rad*.90,-.035],[rad,-.015],[rad,.035],[rad*.88,.055],[0,.055]],96);
+  for(let j=0;j<7;j++){const a=j/7*Math.PI*2,p=[C[0]+Math.cos(a)*rad*.60,y-.038,C[2]+Math.sin(a)*rad*.60];round('metal',p,[[0,0],[rad*.22,0],[rad*.22,.007],[0,.007]],40);round('light',add(p,[0,-.002,0]),[[0,0],[rad*.17,0],[rad*.17,.003],[0,.003]],40);}
+  bar('metal',[C[0],y-.03,C[2]],[C[0],y-.20,C[2]],.011);round('trim',[C[0],y-.24,C[2]],[[0,0],[.025,0],[.025,.09],[0,.09]],40);tube('metal',[[C[0]-rad*.85,y,C[2]],[C[0]-rad*1.08,y-.04,C[2]],[C[0]-rad*1.08,y-.10,C[2]],[C[0]-rad*.85,y-.10,C[2]]],.008);
+ });
+ anim({name:'Swing left',type:'pose',trigger:'action',part:'Lamp head',period:32,stay:true,keys:[{at:0,rotate:[0,0,0]},{at:1,rotate:[0,35,0],ease:'out'}]});
+ anim({name:'Swing right',type:'pose',trigger:'action',part:'Lamp head',period:32,stay:true,keys:[{at:0,rotate:[0,0,0]},{at:1,rotate:[0,-35,0],ease:'out'}]});
+ anim({name:'Center',type:'pose',trigger:'action',part:'Lamp head',period:28,stay:true,keys:[{at:0,rotate:[0,0,0]},{at:1,rotate:[0,0,0],ease:'inOut'}]});
+ effect({type:'light',trigger:'always',anchor:{mode:'offset',offset:[C[0],y-.08,C[2]]},light:{color:'#f2faff',intensity:1.4,radius:Math.round(Math.max(3,H*1.8)*100)/100}});
+ return {};
 }
 if(f==='tv'||f==='computer'||f==='wallPanel'){
  if(f==='tv'){

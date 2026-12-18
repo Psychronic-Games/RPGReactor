@@ -183,7 +183,8 @@ test('an emotion edited plays from just before it, not from the start; the Whisp
 
 test('the studio: one Play, Play Original by the take, a playhead and time on both waveforms, emotions from marks', () => {
     const src = read('src/forge/VoiceoverStudio/VoiceoverStudio.js');
-    assert.ok(!src.includes("t('Play Voice')") && !src.includes("t('Play Take')"));
+    assert.ok(!src.includes("t('Play Take')"));
+    assert.match(src, /rr-vo-play-voice[^\n]*t\('Play Voice'\)/);
     assert.match(src, /rr-vo-play-take[^\n]*t\('Play Original'\)/);
     assert.match(src, /class="rr-vo-time" data-wave="take"/);
     assert.match(src, /class="rr-vo-time" data-wave="voice"/);
@@ -192,7 +193,7 @@ test('the studio: one Play, Play Original by the take, a playhead and time on bo
     assert.match(src, /parts: marks\.parts\.map\(p => p\.text\)/);
     assert.match(src, /start: bounds\[i\] \/ spoken\.rate, end: bounds\[i \+ 1\] \/ spoken\.rate/);
     assert.match(src, /RRVoiceDSP\.transform\(samples, rate, s, moments, timing\)/);
-    assert.match(src, /moments: this\.moments \}/, 'kept in the config');
+    assert.match(src, /moments: this\.moments[, }]/, 'kept in the config');
     assert.match(src, /if \(down\.on\.part === 'body'\)[\s\S]*?else if \(down\.on\.part === 'start'\)/, 'a moment is moved by its bar and resized by its edges');
     assert.match(src, /if \(seconds > 0 && wave === 'voice'\) \{\s*const x = s => Math\.min\(w, Math\.max\(0, this\._toVoice\(s\)/, 'emotions are drawn on the voice, where they are heard');
     assert.match(src, /if \(wave !== 'voice' \|\| !this\._bars\) return null;/, 'and dragged there');

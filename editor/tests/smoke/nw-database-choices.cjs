@@ -45,7 +45,17 @@ async function open(out, prepare) {
     if (opened !== true) throw new Error('open: ' + opened);
     const sleep = ms => new Promise(r => setTimeout(r, ms));
     await sleep(4000);
-    const h = { driver, project, temp, out, sleep,
+    const mainHandle = await driver.windowHandle();
+    let dbOpen = false;
+    const h = { driver, project, temp, out, sleep, mainHandle,
+        async openDb(page) {
+            await driver.execute('reactor.openDatabase(arguments[0]);', [page]);
+            if (!dbOpen) {
+                await driver.switchToDatabaseWindow(mainHandle);
+                dbOpen = true;
+            }
+            await sleep(1500);
+        },
         exec: (script, args = []) => driver.execute(script, args),
         async shot(name) { const r = await driver.sessionRequest('GET', '/screenshot'); fs.writeFileSync(path.join(out, name + '.png'), Buffer.from(r.value || r, 'base64')); },
         async clickAt(x, y) { await driver.sessionRequest('POST', '/actions', { actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [{ type: 'pointerMove', x: Math.round(x), y: Math.round(y) }, { type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 }] }] }); await sleep(120); },
@@ -138,8 +148,7 @@ async function sweepTraits(fails, seen) {
         }
     };
     for (const page of [...FULL, ...SAMPLE]) {
-        await h.exec(`reactor.openDatabase(arguments[0]);`, [page]);
-        await h.sleep(1500);
+        await h.openDb(page);
         if (page === 'vehicles') { await h.click(`return Array.from(document.querySelectorAll('.database-list-item')).find(e=>/Motorcycle/.test(e.textContent));`); await h.sleep(900); }
         const has = await h.exec(`return !!Array.from(document.querySelectorAll('.trait-btn-add')).find(b=>b.offsetParent);`);
         if (!has) { fails.push(page + ': no Traits section found'); continue; }
@@ -179,7 +188,7 @@ async function sweepEffects(fails, seen) {
     const stored = page => h.exec(`const sel=document.querySelector('.database-list-item.selected');const id=Number(sel&&(sel.dataset.id||sel.dataset.entryId||sel.dataset.index));const rec=reactor.databaseManager.data[arguments[0]]&&reactor.databaseManager.data[arguments[0]][id];const e=rec&&rec.effects&&rec.effects[rec.effects.length-1];return e?{code:e.code,dataId:e.dataId,value1:e.value1,value2:e.value2,n:rec.effects.length}:null;`, [page]);
     const esc = async () => { for (let i = 0; i < 2; i++) { await h.driver.sessionRequest('POST', '/actions', { actions: [{ type: 'key', id: 'keys', actions: [{ type: 'keyDown', value: '' }, { type: 'keyUp', value: '' }] }] }); await h.sleep(250); } };
     for (const page of ['skills', 'items']) {
-        await h.exec(`reactor.openDatabase(arguments[0]);`, [page]); await h.sleep(1500);
+        await h.openDb(page);
         await h.click(`return Array.from(document.querySelectorAll('.effect-btn-add')).find(b=>b.offsetParent);`); await h.sleep(350);
         const plan = [];
         for (const tab of EFFECT_TABS) { await h.click(`return document.querySelector('.effect-editor-modal .effect-tab[data-tab="'+arguments[0]+'"]');`, [tab]); await h.sleep(150); for (const r of await rows()) plan.push([tab, r.code]); }

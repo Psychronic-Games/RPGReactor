@@ -1294,7 +1294,7 @@ Game_Interpreter.prototype.command225 = function(params) {
 // Wait
 Game_Interpreter.prototype.command230 = function(params) {
     let frames = params[0];
-    if (params[1] !== undefined) {
+    if (params[1] != null) {
         const a = Math.max(0, Math.floor(Number(params[0]) || 0));
         const b = Math.max(0, Math.floor(Number(params[1]) || 0));
         const min = Math.min(a, b), max = Math.max(a, b);
@@ -1970,7 +1970,10 @@ Game_Interpreter.prototype.command357 = function(params) {
 // ReactorFeatures.on("commonEventHooks").
 
 const ReactorCommonEventHooks = (globalThis.ReactorCommonEventHooks = {
-    _active: new Set(),
+    _active: new Map(),
+    _depth: 0,
+    _pending: [],
+    MAX_DEPTH: 8,
 
     isOn() {
         return typeof ReactorFeatures === "undefined" || ReactorFeatures.on("commonEventHooks");
@@ -1992,29 +1995,95 @@ const ReactorCommonEventHooks = (globalThis.ReactorCommonEventHooks = {
         return true;
     },
 
+    clearPending(battleOnly = false) {
+        if (!this._pending.length) return;
+        if (battleOnly) {
+            this._pending = this._pending.filter(entry => !entry.inBattle);
+        } else {
+            this._pending.length = 0;
+        }
+    },
+
+    hasPending(inBattle = false) {
+        if (!this._pending.length) return false;
+        return inBattle ? this._pending.some(entry => entry.inBattle) : true;
+    },
+
+    updatePending(inBattle = false) {
+        if (!this._pending.length) return false;
+        const index = inBattle ? this._pending.findIndex(entry => entry.inBattle) : 0;
+        if (index < 0) return false;
+        const entry = this._pending[index];
+        if (!entry || !entry.interpreter || !entry.interpreter.isRunning()) {
+            this._pending.splice(index, 1);
+            return false;
+        }
+        if (inBattle && typeof $gameTroop !== "undefined" && $gameTroop && $gameTroop._interpreter && $gameTroop._interpreter._reactorRoom) {
+            entry.interpreter._reactorRoom = $gameTroop._interpreter._reactorRoom;
+        }
+        const hasTemp = typeof $gameTemp !== "undefined" && !!$gameTemp;
+        const prevContext = hasTemp ? $gameTemp._rrHookContext : undefined;
+        if (hasTemp) $gameTemp._rrHookContext = entry.context;
+        try {
+            entry.interpreter.update();
+        } finally {
+            if (hasTemp) $gameTemp._rrHookContext = prevContext;
+        }
+        if (!entry.interpreter.isRunning()) {
+            this._pending.splice(index, 1);
+        }
+        return true;
+    },
+
     run(hookKey, context = null) {
         const id = this.idFor(hookKey);
-        if (!id || this._active.has(hookKey)) return false;
+        if (!id || this._depth >= this.MAX_DEPTH) return false;
+        const guardTarget = context && context.battler ? context.battler : null;
+        let activeSet = this._active.get(hookKey);
+        if (activeSet && activeSet.has(guardTarget)) return false;
         const ce = typeof $dataCommonEvents !== "undefined" && Array.isArray($dataCommonEvents)
             ? $dataCommonEvents[id] : null;
         if (!ce || !Array.isArray(ce.list) || ce.list.length === 0) return false;
-        this._active.add(hookKey);
+        if (!activeSet) {
+            activeSet = new Set();
+            this._active.set(hookKey, activeSet);
+        }
+        activeSet.add(guardTarget);
+        this._depth++;
         const hasTemp = typeof $gameTemp !== "undefined" && !!$gameTemp;
         const prevContext = hasTemp ? $gameTemp._rrHookContext : undefined;
+        const hookCtx = Object.assign({ hook: hookKey, commonEventId: id }, context || {});
         if (hasTemp) {
-            $gameTemp._rrHookContext = Object.assign({ hook: hookKey, commonEventId: id }, context || {});
+            $gameTemp._rrHookContext = hookCtx;
         }
+        const scene = typeof SceneManager !== "undefined" ? SceneManager._scene : null;
+        const canMessage = !scene || !!scene._messageWindow;
+        const inBattle = typeof $gameParty !== "undefined" && !!$gameParty && typeof $gameParty.inBattle === "function" && $gameParty.inBattle();
         try {
             const interpreter = new Game_Interpreter();
+            if (inBattle && typeof $gameTroop !== "undefined" && $gameTroop && $gameTroop._interpreter && $gameTroop._interpreter._reactorRoom) {
+                interpreter._reactorRoom = $gameTroop._interpreter._reactorRoom;
+            }
             interpreter.setup(ce.list);
             const maxSteps = 10000;
             for (let steps = 0; steps < maxSteps && interpreter.isRunning(); steps++) {
                 if (interpreter.updateChild() || interpreter.updateWait()) break;
+                if (!canMessage) {
+                    const cmd = interpreter.currentCommand();
+                    if (cmd && (cmd.code === 101 || cmd.code === 102 || cmd.code === 103 || cmd.code === 104 || cmd.code === 105)) {
+                        break;
+                    }
+                }
                 if (!interpreter.executeCommand()) break;
+            }
+            if (interpreter.isRunning()) {
+                this._pending.push({ interpreter, context: hookCtx, inBattle });
             }
             return true;
         } finally {
-            this._active.delete(hookKey);
+            this._depth--;
+            activeSet.delete(guardTarget);
+            if (activeSet.size === 0) this._active.delete(hookKey);
             if (hasTemp) {
                 $gameTemp._rrHookContext = prevContext;
             }

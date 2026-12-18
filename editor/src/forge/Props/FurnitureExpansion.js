@@ -4,7 +4,7 @@
 const FORMS=[['stove','Cooking range','appliances',.76,.93,.66],['washer','Washing machine','appliances',.65,.87,.65],['dishwasher','Dishwasher','appliances',.62,.85,.62],['sink','Kitchen sink','appliances',1.1,.92,.62],['toilet','Toilet','appliances',.43,.79,.70],['smartToilet','Smart toilet','appliances',.52,.84,.74,'scifi'],['bath','Bathtub','appliances',.78,.62,1.8],['stool','Bar stool','furniture',.48,.80,.48],['officeChair','Office chair','furniture',.66,1.18,.70],['drawers','Chest of drawers','furniture',.95,1.04,.48],['coffeeTable','Coffee table','furniture',1.1,.43,.62],['workbench','Workbench','furniture',1.7,.92,.72],['throne','Throne','furniture',.92,1.85,.83,'fantasy'],['tavernTable','Tavern table','furniture',1.8,.79,.92,'fantasy'],['cryoPod','Cryogenic pod','medical',1.05,1.3,2.4,'scifi'],['medBed','Medical bed','medical',.95,.95,2.15,'scifi'],['fabricator','Fabricator','appliances',1.22,1.72,.94,'scifi'],['holoTable','Holographic table','electronics',1.5,1.15,1.05,'scifi'],['floorLamp','Floor lamp','electronics',.5,1.75,.5],['barCounter','Curved bar counter','furniture',3.4,1.12,1.2],['ivStand','IV infusion stand','medical',.65,2,.65],['patientMonitor','Patient monitor','medical',.58,1.38,.55],['medTrolley','Medical instrument trolley','medical',.78,.94,.52],['surgicalLamp','Surgical examination lamp','medical',.95,2.25,.95],['scanner','Diagnostic scanner','medical',2.0,2.5,2.35,'scifi'],['medStation','Medical treatment station','medical',1.35,1.9,.75,'scifi']];
 const IDS=new Set(FORMS.map(f=>f[0]));
 function build(c){
-const {r,W,H,D,box,bar,pad,put,bolt,screen}=c,f=r.form;if(!IDS.has(f))return;
+const {r,W,H,D,box,bar,pad,put,bolt,screen,rig,anim}=c,f=r.form;if(!IDS.has(f))return;
 const round=(kind,p,profile,sides=48)=>put(kind,CM.revolveOn(CM.frame(p,[1,0,0],[0,0,-1]),0,0,profile,sides));
 const bezel=(p,w,h,b=.015)=>{const F=CM.frame(p,[1,0,0],[0,1,0]),g=CM.bezel(F,w,h,.018,b,.004);put('metal',g.housing);put('dark',g.floor);return F;};
 const handle=(p,w)=>{bar('metal',[p[0]-w/2,p[1],p[2]],[p[0]+w/2,p[1],p[2]],.009);for(const s of [-1,1])bar('metal',[p[0]+s*w/2,p[1],p[2]],[p[0]+s*w/2,p[1],p[2]-.022],.007);};
@@ -15,15 +15,31 @@ const service=()=>{if(!r.details)return;for(let k=0;k<7;k++)box('dark',[(k-3)*W*
 if(['stove','washer','dishwasher','sink'].includes(f)){
  box('paint',[0,H*(f==='sink'?.40:.49),0],[W*.98,H*(f==='sink'?.77:.94),D*.98],.022);box('trim',[0,H*.04,D*.46],[W*.94,H*.07,.05],.008);box('metal',[0,H*.965,0],[W,H*.045,D],.014);service();
  if(f==='stove'){
-  bezel([0,H*.48,D*.5],W*.82,H*.60,.024);box('glass',[0,H*.46,D*.515],[W*.68,H*.45,.012],.02);handle([0,H*.76,D*.545],W*.64);
+  rig('Oven door','OvenDoor',[0,H*.18,D*.50],()=>{
+   bezel([0,H*.48,D*.5],W*.82,H*.60,.024);box('glass',[0,H*.46,D*.515],[W*.68,H*.45,.012],.02);handle([0,H*.76,D*.545],W*.64);
+  });
+  anim({name:'Open',type:'pose',trigger:'action',part:'Oven door',period:30,stay:true,keys:[{at:0,rotate:[0,0,0]},{at:1,rotate:[82,0,0],ease:'out'}]});
+  anim({name:'Close',type:'pose',trigger:'action',part:'Oven door',period:26,stay:true,keys:[{at:0,rotate:[82,0,0]},{at:1,rotate:[0,0,0],ease:'in'}]});
   for(const x of [-1,1])for(const z of [-1,1]){const p=[x*W*.24,H*.995,z*D*.22],rad=Math.min(W,D)*.15;round('dark',p,[[0,0],[rad,0],[rad,.008],[0,.008]]);round('metal',p,[[rad*.82,.009],[rad*.92,.009],[rad*.92,.014],[rad*.82,.014],[rad*.82,.009]]);for(const a of [0,Math.PI/2])bar('trim',[p[0]-Math.cos(a)*rad,p[1]+.015,p[2]-Math.sin(a)*rad],[p[0]+Math.cos(a)*rad,p[1]+.015,p[2]+Math.sin(a)*rad],.003);}
   for(let k=0;k<4;k++)put('metal',CM.revolveOn(CM.frame([(k-1.5)*W*.19,H*.88,D*.51],[1,0,0],[0,1,0]),0,0,[[0,0],[W*.027,0],[W*.027,.017],[0,.017]],24));
  }
  if(f==='washer'){
-  const F=CM.frame([0,H*.45,D*.50],[1,0,0],[0,1,0]),R=W*.33;put('metal',CM.revolveOn(F,0,0,[[R*.79,0],[R,0],[R,.035],[R*.79,.035],[R*.79,0]],64));put('glass',CM.revolveOn(F,0,0,[[0,.014],[R*.78,.014],[R*.78,.017],[0,.017]],48));
-  handle([W*.28,H*.45,D*.56],W*.08);box('trim',[-W*.23,H*.85,D*.51],[W*.34,H*.09,.018],.005);screen([W*.15,H*.86,D*.514],[1,0,0],[0,1,0],W*.3,H*.10);
+  const F=CM.frame([0,H*.45,D*.50],[1,0,0],[0,1,0]),R=W*.33;
+  rig('Door','Door',[-R,H*.45,D*.515],()=>{
+   put('metal',CM.revolveOn(F,0,0,[[R*.79,0],[R,0],[R,.035],[R*.79,.035],[R*.79,0]],64));put('glass',CM.revolveOn(F,0,0,[[0,.014],[R*.78,.014],[R*.78,.017],[0,.017]],48));
+   handle([W*.28,H*.45,D*.56],W*.08);
+  });
+  anim({name:'Open',type:'pose',trigger:'action',part:'Door',period:28,stay:true,keys:[{at:0,rotate:[0,0,0]},{at:1,rotate:[0,-105,0],ease:'out'}]});
+  anim({name:'Close',type:'pose',trigger:'action',part:'Door',period:26,stay:true,keys:[{at:0,rotate:[0,-105,0]},{at:1,rotate:[0,0,0],ease:'in'}]});
+  box('trim',[-W*.23,H*.85,D*.51],[W*.34,H*.09,.018],.005);screen([W*.15,H*.86,D*.514],[1,0,0],[0,1,0],W*.3,H*.10);
  }
- if(f==='dishwasher'){box('metal',[0,H*.52,D*.506],[W*.91,H*.86,.016],.014);handle([0,H*.83,D*.545],W*.68);for(let k=0;k<5;k++)box('accent',[(k-2)*W*.085,H*.93,D*.52],[.012,.006,.004],.001);}
+ if(f==='dishwasher'){
+  rig('Door','Door',[0,H*.09,D*.506],()=>{
+   box('metal',[0,H*.52,D*.506],[W*.91,H*.86,.016],.014);handle([0,H*.83,D*.545],W*.68);for(let k=0;k<5;k++)box('accent',[(k-2)*W*.085,H*.93,D*.52],[.012,.006,.004],.001);
+  });
+  anim({name:'Open',type:'pose',trigger:'action',part:'Door',period:30,stay:true,keys:[{at:0,rotate:[0,0,0]},{at:1,rotate:[82,0,0],ease:'out'}]});
+  anim({name:'Close',type:'pose',trigger:'action',part:'Door',period:26,stay:true,keys:[{at:0,rotate:[82,0,0]},{at:1,rotate:[0,0,0],ease:'in'}]});
+ }
  if(f==='sink'){
   // Open basin: four walls meet a recessed bottom; no full countertop covers its opening.
   const y=H*.99,hw=W*.36,hd=D*.32;box('metal',[0,y-.13,0],[hw*1.9,.018,hd*1.9],.024);for(const x of [-1,1])box('metal',[x*hw,y-.06,0],[.025,.14,hd*2],.01);for(const z of [-1,1])box('metal',[0,y-.06,z*hd],[hw*2,.14,.025],.01);
@@ -64,10 +80,16 @@ if(['stool','officeChair','throne'].includes(f)){
   bar('metal',[0,.11,0],[0,sy-.08,0],.024);round('trim',[0,.16,0],[[0,0],[.045,0],[.045,sy-.22],[0,sy-.22]],40);
   for(let j=0;j<5;j++){const a=j/5*Math.PI*2,u=[Math.cos(a),0,Math.sin(a)],p=[u[0]*W*.43,.055,u[2]*D*.43];bar('metal',[0,.15,0],[p[0],.09,p[2]],.023);
    const F=CM.frame(p,u,[0,1,0]);for(const t of [-1,1])put('trim',CM.revolveOn({...F,o:CM.vec.add(p,CM.vec.scale(F.n,t*.022))},0,0,[[0,-.008],[.029,-.008],[.034,-.004],[.034,.004],[.029,.008],[0,.008]],32));bar('metal',[p[0],.055,p[2]],[p[0],.11,p[2]],.009);}
-  pad([0,sy,0],[W*.82,.105*r.padding,D*.72],.04);box('trim',[0,sy-.075,0],[W*.62,.035,D*.54],.015);
-  tilt(-.10,[0,sy,-D*.27],()=>{pad([0,H*.73,-D*.31],[W*.75,H*.50,.115],.045);pad([0,H*.94,-D*.26],[W*.49,H*.13,.10],.035);pad([0,H*.60,-D*.24],[W*.53,H*.10,.07],.025);});
-  for(const x of [-1,1]){put('metal',CM.sweep([[x*W*.32,sy-.05,-D*.17],[x*W*.40,sy+.13,-D*.12],[x*W*.40,sy+.21,D*.10]],.014,24,true));pad([x*W*.40,sy+.21,0],[.075,.045,D*.48],.019);}
-  bar('metal',[W*.18,sy-.10,0],[W*.36,sy-.10,D*.06],.009);
+  rig('Chair seat','Swivel',[0,sy,0],()=>{
+   pad([0,sy,0],[W*.82,.105*r.padding,D*.72],.04);box('trim',[0,sy-.075,0],[W*.62,.035,D*.54],.015);
+   tilt(-.10,[0,sy,-D*.27],()=>{pad([0,H*.73,-D*.31],[W*.75,H*.50,.115],.045);pad([0,H*.94,-D*.26],[W*.49,H*.13,.10],.035);pad([0,H*.60,-D*.24],[W*.53,H*.10,.07],.025);});
+   for(const x of [-1,1]){put('metal',CM.sweep([[x*W*.32,sy-.05,-D*.17],[x*W*.40,sy+.13,-D*.12],[x*W*.40,sy+.21,D*.10]],.014,24,true));pad([x*W*.40,sy+.21,0],[.075,.045,D*.48],.019);}
+   bar('metal',[W*.18,sy-.10,0],[W*.36,sy-.10,D*.06],.009);
+  });
+  anim({name:'Swivel left',type:'pose',trigger:'action',part:'Chair seat',period:24,stay:true,keys:[{at:0,rotate:[0,0,0]},{at:1,rotate:[0,45,0],ease:'out'}]});
+  anim({name:'Swivel right',type:'pose',trigger:'action',part:'Chair seat',period:24,stay:true,keys:[{at:0,rotate:[0,0,0]},{at:1,rotate:[0,-45,0],ease:'out'}]});
+  anim({name:'Center',type:'pose',trigger:'action',part:'Chair seat',period:22,stay:true,keys:[{at:0,rotate:[0,0,0]},{at:1,rotate:[0,0,0],ease:'inOut'}]});
+  anim({name:'Spin',type:'spin',trigger:'action',part:'Chair seat',axis:'y',speed:.5});
  }else if(f==='stool'){
   for(let j=0;j<4;j++){const a=Math.PI/4+j*Math.PI/2,x=Math.cos(a),z=Math.sin(a);bar('frame',[x*W*.44,.025,z*D*.44],[x*W*.30,sy-.045,z*D*.30],.021);round('trim',[x*W*.44,0,z*D*.44],[[0,0],[.024,0],[.024,.025],[0,.025]],24);}
   const ringY=sy*.37,R=W*(.44-(.44-.30)*(ringY-.025)/(sy-.07));put('metal',CM.sweep(Array.from({length:97},(_,j)=>[Math.cos(j/96*Math.PI*2)*R,ringY,Math.sin(j/96*Math.PI*2)*R*D/W]),.012,16,false));
@@ -88,7 +110,26 @@ if(f==='barCounter'){
  const foot=Array.from({length:49},(_,j)=>{const x=-W*.44+W*.88*j/48;return[x,.22,front(x)+.13];});put('metal',CM.sweep(foot,.016,20,true));for(const x of [-.4,0,.4])bar('metal',[x*W,.12,front(x*W)],[x*W,.22,front(x*W)+.13],.012);return;
 }
 if(['drawers','coffeeTable','workbench','tavernTable'].includes(f)){
- if(f==='drawers'){box('frame',[0,H*.52,0],[W,H*.94,D],.015);for(let j=0;j<r.drawers;j++){const h=H*.86/r.drawers,y=H*.1+h*(j+.5);box('wood',[0,y,D*.51],[W*.92,h-.012,.035],.008);handle([0,y,D*.56],W*.35);}box('wood',[0,H*.98,0],[W*1.04,.045,D*1.05],.01);}
+ if(f==='drawers'){
+  box('frame',[0,H*.52,0],[W,H*.94,D],.015);
+  for(let j=0;j<r.drawers;j++){
+   const h=H*.86/r.drawers,y=H*.1+h*(j+.5),draw=()=>{
+    box('wood',[0,y,D*.51],[W*.92,h-.012,.035],.008);handle([0,y,D*.56],W*.35);
+    if(j===r.drawers-1){
+     const trayD=D*.48,trayH=Math.max(.03,h*.68),trayW=W*.82,trayY=y-h*.06,trayZ=D*.50-trayD/2;
+     box('wood',[0,trayY-trayH/2+.007,trayZ],[trayW,.014,trayD],.003);
+     for(const sx of [-1,1])box('wood',[sx*(trayW/2-.007),trayY,trayZ],[.014,trayH,trayD],.003);
+     box('wood',[0,trayY,trayZ-trayD/2+.007],[trayW,trayH,.014],.003);
+    }
+   };
+   if(j===r.drawers-1){
+    rig('Top drawer','TopDrawer',[0,y,D*.51],draw);
+    anim({name:'Open',type:'pose',trigger:'action',part:'Top drawer',period:24,stay:true,moveMeters:[0,0,D*.42],keys:[{at:0,move:[0,0,0]},{at:1,move:[0,0,1],ease:'out'}]});
+    anim({name:'Close',type:'pose',trigger:'action',part:'Top drawer',period:22,stay:true,moveMeters:[0,0,D*.42],keys:[{at:0,move:[0,0,1]},{at:1,move:[0,0,0],ease:'in'}]});
+   }else draw();
+  }
+  box('wood',[0,H*.98,0],[W*1.04,.045,D*1.05],.01);
+ }
  else {legs(H-.06);for(let j=0;j<7;j++)box('wood',[(j-3)*W/7,H-.027,0],[W/7-.004,.054,D],.008);for(const z of [-1,1])bar('frame',[-W*.41,H*.23,z*D*.40],[W*.41,H*.23,z*D*.40],.025);if(f==='workbench'){box('frame',[0,H*.31,0],[W*.86,.035,D*.82],.006);box('metal',[W*.33,H+.05,D*.33],[W*.13,.12,D*.16],.01);bar('metal',[W*.33,H+.12,D*.33],[W*.52,H+.12,D*.33],.009);}}
  return;
 }

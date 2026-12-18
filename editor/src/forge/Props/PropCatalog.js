@@ -96,6 +96,7 @@
         appliance: '<rect x="5" y="2" width="14" height="20" rx="1"/><path d="M5 9h14M8 5v2m0 5v4"/>',
         screen: '<rect x="2" y="3" width="20" height="14" rx="1"/><path d="M12 17v4m-5 0h10M6 8h7m-7 4h12"/>',
         console: '<path d="M4 3h7v7H4zm9 0h7v7h-7zM4 12h16l2 5H2zM4 17v5m16-5v5M7 14h2m3 0h2m3 0h1"/>',
+        elevator: '<rect x="4" y="3" width="16" height="18" rx="1"/><path d="M12 7v14M4 7h16M9 5l1.5-1.5L12 5m2 0l1.5 1.5L17 5"/>',
         server: '<rect x="5" y="2" width="14" height="20" rx="1"/><path d="M5 8h14M5 15h14M8 5h5m-5 6h5m-5 7h5m3-13h.1m-.1 6h.1m-.1 7h.1"/>',
         crate: '<path d="M3 6l9-4 9 4v13l-9 3-9-3zM3 6l9 4 9-4M12 10v12M3 12l9 4 9-4"/>',
         equipment: '<path d="M8 5l4-2 4 2 5 4-3 4-2-1v9H8v-9l-2 1-3-4z"/>',

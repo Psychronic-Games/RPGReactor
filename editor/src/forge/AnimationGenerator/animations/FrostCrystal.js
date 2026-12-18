@@ -34,17 +34,18 @@
         // 1 full revolution over the loop, integer multiplier ✓
         const slowRotation = t * Math.PI * 2 * 1;
 
-        // ── 1. GLOW HALO ──────────────────────────────────────────────────────
-        const glowRadius = actualSize * 0.4;
-        const blurPx = Math.max(4, Math.round(glowRadius * 0.6));
-        ctx.save();
-        ctx.filter = 'blur(' + blurPx + 'px)';
-        ctx.globalAlpha = glowIntensity * 0.6;
-        ctx.fillStyle = crystalColor;
-        ctx.beginPath();
-        ctx.arc(cx, cy, glowRadius, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
+        // ── 1. GLOW HALO (radial gradient — no GPU blur pass stall) ─────────
+        const glowRadius = actualSize * 0.82;
+        if (glowIntensity > 0.01) {
+            const hg = ctx.createRadialGradient(cx, cy, 0, cx, cy, glowRadius);
+            hg.addColorStop(0,   hexWithAlpha(crystalColor, glowIntensity * 0.52));
+            hg.addColorStop(0.5, hexWithAlpha(crystalColor, glowIntensity * 0.24));
+            hg.addColorStop(1,   hexWithAlpha(crystalColor, 0));
+            ctx.fillStyle = hg;
+            ctx.beginPath();
+            ctx.arc(cx, cy, glowRadius, 0, Math.PI * 2);
+            ctx.fill();
+        }
 
         // ── 2. INNER HEXAGON ──────────────────────────────────────────────────
         const hexR = 0.12;

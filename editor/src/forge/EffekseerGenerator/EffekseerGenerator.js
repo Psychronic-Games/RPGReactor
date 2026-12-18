@@ -470,14 +470,13 @@ class EffekseerGenerator {
         return recipe.buildModels(params, RR_EfkModel).map(({ path, mesh }) => {
             if (!this._modelCache.has(path)) {
                 const bytes = RR_EfkModel.writeEfkmodel(mesh);
-                let bin = '';
-                for (let i = 0; i < bytes.length; i += 8192) {
-                    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
-                }
                 this._modelCache.set(path, {
                     bytes,
-                    dataUrl: `data:application/octet-stream;base64,${btoa(bin)}`,
+                    dataUrl: `data:application/octet-stream;base64,${EffekseerGenerator._bytesToBase64(bytes)}`,
                 });
+                if (this._modelCache.size > 48) {
+                    this._modelCache.delete(this._modelCache.keys().next().value);
+                }
             }
             return { path, ...this._modelCache.get(path) };
         });
@@ -1218,7 +1217,7 @@ class EffekseerGenerator {
                     layer.values = layer.keyframes[0];
                 }
                 this._refreshAfterLayerChange();
-                this._scheduleRebuild();
+                this._scheduleRebuild(0);
             });
         });
         contentEl.querySelector('.rr-efk-play').addEventListener('click', () => this._togglePause());
@@ -1854,11 +1853,11 @@ class EffekseerGenerator {
         const sheet = document.createElement('canvas');
         sheet.width = cols * cell;
         sheet.height = rows * cell;
-        const sctx = sheet.getContext('2d');
+        const sctx = sheet.getContext('2d', { willReadFrequently: true });
         const frameCanvas = document.createElement('canvas');
         frameCanvas.width = cell;
         frameCanvas.height = cell;
-        const fctx = frameCanvas.getContext('2d');
+        const fctx = frameCanvas.getContext('2d', { willReadFrequently: true });
         for (let i = 0; i < frames; i++) {
             fctx.clearRect(0, 0, cell, cell);
             try {
@@ -2310,11 +2309,17 @@ class EffekseerGenerator {
     _loadPresets() {
         const file = this._presetFile();
         if (!file) return {};
-        try {
-            return JSON.parse(require('fs').readFileSync(file, 'utf8'));
-        } catch (e) {
-            return {};
+        if (this._presetsCache && this._presetsCache.file === file) {
+            return this._presetsCache.data;
         }
+        let data = {};
+        try {
+            data = JSON.parse(require('fs').readFileSync(file, 'utf8'));
+        } catch (e) {
+            data = {};
+        }
+        this._presetsCache = { file, data };
+        return data;
     }
 
     _writePresets(all) {
@@ -2325,6 +2330,7 @@ class EffekseerGenerator {
             const path = require('path');
             fs.mkdirSync(path.dirname(file), { recursive: true });
             fs.writeFileSync(file, JSON.stringify(all, null, 2));
+            this._presetsCache = { file, data: all };
             return true;
         } catch (e) {
             console.error('EffekseerGenerator: preset write failed:', e);
@@ -2503,10 +2509,10 @@ class EffekseerGenerator {
         this._loadCurrentEffect();
     }
 
-    _scheduleRebuild() {
+    _scheduleRebuild(delayMs = 180) {
         clearTimeout(this._rebuildTimer);
         this._rebuildPending = true;
-        this._rebuildTimer = setTimeout(() => this._loadCurrentEffect(), 180);
+        this._rebuildTimer = setTimeout(() => this._loadCurrentEffect(), delayMs);
     }
 
     /**

@@ -8373,7 +8373,7 @@ Reactor3D.Shadows = {
         }
         const pinned = Reactor3D.PinnedSamplers;
         if (pinned && pinned.enabled) {
-            const base = total - pinned.COUNT;
+            const base = total - pinned.NAMES.length;
             for (let k = 0; k < 2; k++) {
                 const unit = base + k;
                 if (unit >= low && unit < total) {
@@ -11612,7 +11612,7 @@ Reactor3D.Halo = {
      * drawn: called by `HalfHaze.draw` while the haze's depth uniforms hold
      * the pass's depth at `w` by `h`, its own size.
      */
-    draw(renderer, target, camera, feeders, w, h) {
+    draw(renderer, target, camera, feeders, w, h, fog) {
         const levels = this.targets(w, h), quads = this.quads(), shares = this.SHARES, n = this.LEVELS;
         const autoClear = renderer.autoClear, clearColour = renderer.getClearColor(this._clear || (this._clear = new THREE.Color())), clearAlpha = renderer.getClearAlpha();
         let passes = 0;
@@ -11624,8 +11624,25 @@ Reactor3D.Halo = {
             const rInfo = renderer.info && renderer.info.render;
             const autoReset = !renderer.info || renderer.info.autoReset !== false;
             const callsBefore = rInfo ? rInfo.calls : -1;
+            let mapFog = fog;
+            if (mapFog === undefined) {
+                let root = feeders;
+                while (root && !root.isScene) root = root.parent;
+                mapFog = root && root.fog ? root.fog : null;
+            }
             feeders.visible = true;
-            try { renderer.render(feeders, camera); } finally { feeders.visible = false; }
+            try {
+                if (mapFog) {
+                    const fogScene = this._fogScene || (this._fogScene = new THREE.Scene());
+                    fogScene.fog = mapFog;
+                    fogScene.matrixWorldAutoUpdate = false;
+                    feeders.updateMatrixWorld();
+                    fogScene.children.push(feeders);
+                    try { renderer.render(fogScene, camera); } finally { fogScene.children.length = 0; fogScene.fog = null; }
+                } else {
+                    renderer.render(feeders, camera);
+                }
+            } finally { feeders.visible = false; }
             if (rInfo && (autoReset ? rInfo.calls === 0 : rInfo.calls <= callsBefore)) { renderer.setRenderTarget(target); return; }
             const block = Reactor3D.SceneUniformBlock;
             if (block) block._skip++;
@@ -11759,6 +11776,8 @@ Reactor3D.HalfLight = {
         twin.uuid = THREE.MathUtils.generateUUID();
         twin._listeners = {};
         twin.__rrTwinOf = material;
+        // Map fog runs post-lighting in HalfLight.finish (`finishGlsl`), not pre-lighting in the albedo pass.
+        twin.fog = false;
         // Its own program, so its own warmup record (Reactor3D.ShaderWarmup): one read through from the original
         // (warmed in a pass that draws it lit) let the twin skip the warmup and compile inside its first draw.
         twin.__rrWarm = undefined;
@@ -12005,6 +12024,10 @@ Reactor3D.HalfLight = {
         const u = Reactor3D.lightUniforms();
         return { wet: !!(water && water.length), sheen: !!(u.rrWaterFarEdge && u.rrWaterFarEdge.value > 0 && u.rrWaterSheen && u.rrWaterSheen.value > 0) };
     },
+    hasFog(scene) {
+        const f = scene && scene.fog;
+        return !!(f && (f.isFog || f.isFogExp2));
+    },
 
     /**
      * A map about to become the one played (the map past a border) is drawn with whichever combine
@@ -12045,6 +12068,7 @@ Reactor3D.HalfLight = {
         split.phase = "between";
         const w = Math.max(1, Math.ceil(target.width * this.SCALE)), h = Math.max(1, Math.ceil(target.height * this.SCALE));
         const { wet, sheen } = this.finishing(scene);
+        const fog = this.hasFog(scene);
         // With the sheen, a second target beside the light holds the glowing water's share of it.
         const slot = sheen ? "_sheenTarget" : "_target";
         let light = this[slot];
@@ -12076,8 +12100,9 @@ Reactor3D.HalfLight = {
             // to the surfaces the light falls on, the pass's depth is read,
             // so the colour is written through a target without it.
             const view = this.matchSurfaces ? Reactor3D.colourOnly(renderer, target) : null;
+            const pi = camera.projectionMatrixInverse.elements;
             if (view) {
-                const up = this.upsampleProgram(renderer, wet, sheen), uu = up.material.uniforms;
+                const up = this.upsampleProgram(renderer, wet, sheen, fog), uu = up.material.uniforms;
                 uu.unlit.value = split.albedo.texture;
                 uu.light.value = light.texture;
                 if (shone) uu.shone.value = shone;
@@ -12086,12 +12111,12 @@ Reactor3D.HalfLight = {
                 uu.rrLightStep.value.copy(pu.rrLightStep.value);
                 uu.rrLightView.value.copy(pu.rrLightView.value);
                 // The view distance from a depth: the z and w rows of the inverse projection.
-                const pi = camera.projectionMatrixInverse.elements;
                 uu.rrLightZ.value.set(pi[10], pi[14], pi[11], pi[15]);
                 uu.rrSameSurface.value = this.SAME_SURFACE;
                 uu.rrExactBelow.value = this.EXACT_BELOW;
                 uu.rrPlainSpread.value = this.PLAIN_SPREAD;
                 uu.rrPlainBend.value = this.PLAIN_BEND;
+                if (fog) this._setFogUniforms(uu, scene);
                 up.camera.position.copy(pass.camera.position);
                 renderer.setRenderTarget(view);
                 renderer.render(up.scene, up.camera);
@@ -12099,14 +12124,18 @@ Reactor3D.HalfLight = {
                 renderer.setRenderTarget(target);
             } else {
                 renderer.setRenderTarget(target);
-                const combine = this.combineQuad(wet, sheen), cu = combine.material.uniforms;
+                const combine = this.combineQuad(wet, sheen, fog), cu = combine.material.uniforms;
                 cu.unlit.value = split.albedo.texture;
                 cu.light.value = light.texture;
                 if (shone) cu.shone.value = shone;
+                if (wet || fog) cu.rrLightDepth.value = target.depthTexture;
                 if (wet) {
-                    cu.rrLightDepth.value = target.depthTexture;
                     cu.rrLightInvViewProj.value.copy(pu.rrLightInvViewProj.value);
                     combine.camera.position.copy(pass.camera.position);
+                }
+                if (fog) {
+                    cu.rrLightZ.value.set(pi[10], pi[14], pi[11], pi[15]);
+                    this._setFogUniforms(cu, scene);
                 }
                 renderer.render(combine.scene, combine.camera);
                 this.warmAhead(renderer, "combine");
@@ -12233,9 +12262,10 @@ Reactor3D.HalfLight = {
      * on linear colour. Needs `rrLightWorld` and `rrLightDepth` declared
      * before it when `wet`, and `rrWaterSheen` when `sheen`.
      */
-    finishGlsl(wet, sheen) {
+    finishGlsl(wet, sheen, fog) {
         const lines = [];
         if (wet) lines.push(Reactor3D.WATER_VOLUME_GLSL.replace("varying vec3 vRRWaterPos;", "vec3 vRRWaterPos;"));
+        if (fog) lines.push("uniform vec3 rrFogColor;", "uniform vec4 rrFogParams;");
         lines.push("vec3 rrFinish(vec3 c, vec3 l, vec3 shone, ivec2 px) {");
         if (sheen) lines.push(Reactor3D.WaterLight.SHEEN_GLSL.replace(/outgoingLight/g, "c").replace("rrLitBy", "l").replace("rrWaterShone", "shone"));
         if (wet) {
@@ -12244,15 +12274,39 @@ Reactor3D.HalfLight = {
                 "\t\tc = rrWaterTint(c);",
                 "\t}");
         }
+        if (fog) {
+            lines.push("\tif (rrFogParams.x > 0.5) {",
+                "\t\tfloat rrFogRaw = texelFetch(rrLightDepth, px, 0).r;",
+                "\t\tif (rrFogRaw < 1.0) {",
+                "\t\t\tfloat rrFogZ = rrFogRaw * 2.0 - 1.0;",
+                "\t\t\tfloat rrFogDist = -(rrLightZ.x * rrFogZ + rrLightZ.y) / (rrLightZ.z * rrFogZ + rrLightZ.w);",
+                "\t\t\tfloat rrFogF = rrFogParams.x > 1.5 ? 1.0 - exp(-rrFogParams.w * rrFogParams.w * rrFogDist * rrFogDist) : smoothstep(rrFogParams.y, rrFogParams.z, rrFogDist);",
+                "\t\t\tc = mix(c, rrFogColor, clamp(rrFogF, 0.0, 1.0));",
+                "\t\t}",
+                "\t}");
+        }
         lines.push("\treturn c;", "}");
         return lines.join("\n");
     },
 
     /** A full-screen program's uniforms for what `finishGlsl` reads. */
-    _finishUniforms(uniforms, wet, sheen) {
+    _finishUniforms(uniforms, wet, sheen, fog) {
         if (wet) Object.assign(uniforms, Reactor3D.waterVolumeUniforms());
         if (sheen) uniforms.shone = { value: null };
+        if (fog) {
+            uniforms.rrFogColor = { value: new THREE.Color() };
+            uniforms.rrFogParams = { value: new THREE.Vector4() };
+        }
         return uniforms;
+    },
+
+    _setFogUniforms(uniforms, scene) {
+        const f = scene && scene.fog;
+        if (!f || !uniforms.rrFogParams) return;
+        uniforms.rrFogColor.value.copy(f.color);
+        if (f.isFogExp2) uniforms.rrFogParams.value.set(2, 0, 0, f.density);
+        else if (f.isFog) uniforms.rrFogParams.value.set(1, f.near, f.far, 0);
+        else uniforms.rrFogParams.value.set(0, 0, 0, 0);
     },
 
     /**
@@ -12284,15 +12338,15 @@ Reactor3D.HalfLight = {
      * target of its own: the pass's depth is read here, and the pass itself
      * holds that depth.
      */
-    upsampleProgram(renderer, wet, sheen) {
+    upsampleProgram(renderer, wet, sheen, fog) {
         const known = this._upsamples || (this._upsamples = {});
-        const exact = this.exactEdges !== false, key = this._lightKey(renderer) + (exact ? "" : "-x") + (wet ? "+wet" : "") + (sheen ? "+sheen" : "");
+        const exact = this.exactEdges !== false, key = this._lightKey(renderer) + (exact ? "" : "-x") + (wet ? "+wet" : "") + (sheen ? "+sheen" : "") + (fog ? "+fog" : "");
         const cached = known[key];
         if (cached) return cached;
         const source = this._lightSource(renderer);
-        const uniforms = this._finishUniforms(source.uniforms, wet, sheen);
+        const uniforms = this._finishUniforms(source.uniforms, wet, sheen, fog);
         // The colour as the lit program leaves it: lit, then what it lays over the light (finishGlsl).
-        const finished = wet || sheen;
+        const finished = wet || sheen || fog;
         const lit = (light, shone) => finished ? "rrLitFinished(px, " + light + ", " + (sheen ? shone : "vec3(0.0)") + ")" : "rrLit(px, " + light + ")";
         const blend = (texel, weights, over) => "(" + ["i0", "i1", "i2", "i3"].map((i, k) => texel(i, k) + " * " + weights + "." + "xyzw"[k]).join(" + ") + ")" + (over ? " / " + over : "");
         const shoneAt = (i) => "texelFetch(shone, " + i + ", 0).rgb";
@@ -12318,7 +12372,7 @@ Reactor3D.HalfLight = {
                 HALF_LIGHT_SRGB,
                 // The unlit colour (sRGB bytes) back to linear, times the light, encoded again: the lit program's arithmetic, in its order.
                 "vec4 rrLit(ivec2 px, vec3 l) { vec4 s = texelFetch(unlit, px, 0); return vec4(rrToSrgb(clamp(rrToLinear(s.rgb) * l, 0.0, 1.0)), s.a); }",
-                finished ? this.finishGlsl(wet, sheen) : null,
+                finished ? this.finishGlsl(wet, sheen, fog) : null,
                 finished ? "vec4 rrLitFinished(ivec2 px, vec3 l, vec3 shone) { vec4 s = texelFetch(unlit, px, 0); return vec4(rrToSrgb(clamp(rrFinish(rrToLinear(s.rgb) * l, l, shone, px), 0.0, 1.0)), s.a); }" : null,
                 // A pixel's distance from the eye, from the depth alone.
                 "float rrDist(ivec2 t, ivec2 size) { float z = texelFetch(rrLightDepth, clamp(t, ivec2(0), size - 1), 0).r * 2.0 - 1.0; return -(rrLightZ.x * z + rrLightZ.y) / (rrLightZ.z * z + rrLightZ.w); }",
@@ -12370,14 +12424,16 @@ Reactor3D.HalfLight = {
      * alpha as it was. The same arithmetic as the lit program's, in its
      * order, with what it lays over the light (`finishGlsl`).
      */
-    combineQuad(wet, sheen) {
+    combineQuad(wet, sheen, fog) {
         const known = this._combines || (this._combines = {});
-        const key = (wet ? "wet" : "") + (sheen ? "sheen" : "");
+        const key = (wet ? "wet" : "") + (sheen ? "sheen" : "") + (fog ? "fog" : "");
         if (known[key]) return known[key];
-        const uniforms = this._finishUniforms({ unlit: { value: null }, light: { value: null } }, wet, sheen);
-        if (wet) { uniforms.rrLightDepth = { value: null }; uniforms.rrLightInvViewProj = { value: new THREE.Matrix4() }; }
+        const uniforms = this._finishUniforms({ unlit: { value: null }, light: { value: null } }, wet, sheen, fog);
+        if (wet || fog) uniforms.rrLightDepth = { value: null };
+        if (wet) uniforms.rrLightInvViewProj = { value: new THREE.Matrix4() };
+        if (fog) uniforms.rrLightZ = { value: new THREE.Vector4() };
         if (sheen) uniforms.rrWaterSheen = Reactor3D.lightUniforms().rrWaterSheen;
-        const finished = wet || sheen;
+        const finished = wet || sheen || fog;
         const material = new THREE.ShaderMaterial({
             uniforms,
             vertexShader: "void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }",
@@ -12385,9 +12441,10 @@ Reactor3D.HalfLight = {
                 "uniform sampler2D unlit;",
                 "uniform sampler2D light;",
                 sheen ? "uniform sampler2D shone;\nuniform float rrWaterSheen;" : null,
-                wet ? HALF_LIGHT_WORLD.join("\n") : null,
+                wet ? HALF_LIGHT_WORLD.join("\n") : (fog ? "uniform highp sampler2D rrLightDepth;" : null),
+                fog ? "uniform vec4 rrLightZ;" : null,
                 HALF_LIGHT_SRGB,
-                finished ? this.finishGlsl(wet, sheen) : null,
+                finished ? this.finishGlsl(wet, sheen, fog) : null,
                 "void main() {",
                 "\tivec2 px = ivec2(gl_FragCoord.xy);",
                 "\tvec4 s = texelFetch(unlit, px, 0);",

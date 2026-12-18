@@ -430,9 +430,9 @@
      * rises through the middle of one of its faces, where no vertex looks. So each cloth under a garment is pressed
      * back beneath it, as a coat presses a shirt; only under its faces, and never into the skin.
      */
-    function tuck(laid,outer,skin,gap){
+    function tuck(laid,outer,skin,gap,blockedPts){
         const P=laid.positions,n=P.length/3,hit={d:0,n:null,over:false},under={d:0,n:null},move=new Float32Array(n*3),size=new Float32Array(n);
-        let tucked=0,clampedBySkin=false;
+        let tucked=0,blockedVerts=null;
         for(let v=0;v<n;v++){
             const x=P[v*3],y=P[v*3+1],z=P[v*3+2];
             if(!outer.nearest(x,y,z,hit)||!hit.over||hit.d<-gap)continue;
@@ -440,15 +440,22 @@
             let room=want;
             if(skin.nearest(x,y,z,under)){
                 const maxRoom=Math.max(0,under.d-SKIN_GAP);
-                if(want>maxRoom+.0005)clampedBySkin=true;
+                if(want>maxRoom+.0005){if(!blockedVerts)blockedVerts=[];blockedVerts.push(v);}
                 room=Math.min(room,maxRoom);
             }
             if(room<=0)continue;
             move[v*3]=-hit.n[0]*room;move[v*3+1]=-hit.n[1]*room;move[v*3+2]=-hit.n[2]*room;size[v]=room;tucked++;
         }
-        if(!tucked)return clampedBySkin?-1:0;
-        soften(laid.index,n,move,size);
-        for(let i=0;i<P.length;i++)P[i]+=move[i];
+        if(tucked){
+            soften(laid.index,n,move,size);
+            for(let i=0;i<P.length;i++)P[i]+=move[i];
+        }
+        if(blockedVerts&&blockedPts){
+            for(let i=0;i<blockedVerts.length;i++){
+                const v3=blockedVerts[i]*3;
+                blockedPts.push(P[v3],P[v3+1],P[v3+2]);
+            }
+        }
         return tucked;
     }
 
@@ -509,23 +516,23 @@
             if(triangleNormals)for(const e of group.list)e.laid.normals=triangleNormals(e.laid.positions,e.laid.index);
             // This layer alone, to press what it covers under it (reuse flips from hug when available).
             const needNext=turn+1<order.length||(!quick&&finished.length>0);
-            let tucked=0,skinBlocked=false;
+            let tucked=0;
             if(needNext){
                 const own=Surface();
                 for(const e of group.list)addLaid(own,bare,e.laid,flipMap.get(e));
                 beneath.push(own);
+                const blockedPts=[];
                 if(!quick)for(const done of finished)for(const e of done.list){
-                    const k=tuck(e.laid,own,bare,TUCK_GAP);
-                    if(k<0){skinBlocked=true;}
-                    else if(k>0){tuckedSet.add(e);if(triangleNormals)e.laid.normals=triangleNormals(e.laid.positions,e.laid.index);tucked+=k;}
+                    const k=tuck(e.laid,own,bare,TUCK_GAP,blockedPts);
+                    if(k>0){tuckedSet.add(e);if(triangleNormals)e.laid.normals=triangleNormals(e.laid.positions,e.laid.index);tucked+=k;}
                 }
-                // Coherent monotonic layering: if skin prevented an inner layer from retreating under this outer layer,
-                // lift this outer layer over the settled inner surfaces so neither clips skin nor each other.
-                if(skinBlocked&&beneath.length>1){
-                    const underOnly=beneath.slice(0,beneath.length-1);
+                // Coherent monotonic layering: if skin prevented inner vertices from retreating under this outer layer,
+                // lift this outer layer's faces over those settled inner vertices so neither clips skin nor each other.
+                if(blockedPts.length&&beneath.length>1){
+                    const clamped=Float32Array.from(blockedPts),empty=new Float32Array(0);
                     for(const e of group.list){
                         if(e.skirt||e.lining)continue;
-                        settlePiece(e.laid,underOnly,[],LAYER_GAP);
+                        hug(e.laid,[empty,clamped],bare,[SKIN_GAP,LAYER_GAP],null,2);
                         if(triangleNormals)e.laid.normals=triangleNormals(e.laid.positions,e.laid.index);
                     }
                     const refreshed=Surface();
@@ -575,7 +582,7 @@
     function clearParts(parts,skin,triangleNormals){
         if(!parts||!parts.length||!skin||!skin.index)return;
         const bare=skinSurface(skin),hit={d:0,n:null};
-        const SKIP=/lining|boot|shoe|sneaker|sandal|sabaton|glove|gauntlet|goggle|lens|visor|buckle|rivet|button|chain|strap|wrap|tie|undersuit/i;
+        const SKIP=/lining|boot|shoe|sneaker|sandal|loafer|sabaton|glove|gauntlet|goggle|lens|visor|buckle|rivet|button|chain|strap|wrap|tie|undersuit|^medieval |^power (armor|helmet)|^great helm|^cyber .*armor/i;
         const RIGID=/plating|plates|breastplate|pauldron|greaves|vambrace|pouches|armor|helmet/i;
         for(const p of parts){
             if(!p||!p.positions||!p.index||!p.index.length||p.rrLining||p.detailAnchors||p.clothDetail)continue;

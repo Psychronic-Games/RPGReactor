@@ -37,7 +37,8 @@ test('ordinary hems are the garment turned under, with no rolled piping tube', (
     const [{ spec, piece }] = pieces('tshirt');
     const laid = Outfit.lay(pack, built, piece, spec, {});
     assert.ok(laid.hem.rows.size > 20, 'every border vertex has a turned hem');
-    for (const ids of laid.hem.rows.values()) assert.equal(ids.length, 5, 'border vertex, three roll points, the facing');
+    assert.ok(laid.hem.turn >= 1, 'turned hem has at least two roll segments');
+    for (const ids of laid.hem.rows.values()) assert.equal(ids.length, laid.hem.turn + 3, 'border vertex, roll points, the facing');
 });
 
 test('hem thickness follows the fabric and its material', () => {
