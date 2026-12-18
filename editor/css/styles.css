@@ -683,13 +683,14 @@
             white-space: nowrap;
         }
 
-        /* The five view toggles (A1, Grid, Passage, 3D, Video) share one
+        /* The map view toggles share one
            layout, and their boxes are the app's default checkbox size so
            they match each other and every other checkbox. */
         .map-autotile-animation,
         .map-grid,
         .map-passage,
         .map-3d-view,
+        .map-lighting-preview,
         .map-video-previews,
         .map-surround-view {
             display: inline-flex;
@@ -704,6 +705,7 @@
         .map-grid input,
         .map-passage input,
         .map-3d-view input,
+        .map-lighting-preview input,
         .map-video-previews input,
         .map-surround-view input {
             margin: 0;
@@ -5527,6 +5529,8 @@
             font-size: 11px;
             color: var(--color-text-muted);
         }
+        .lit-row[hidden] { display: none; }
+
         .lit-row > span:first-child {
             overflow: hidden;
             text-overflow: ellipsis;

@@ -10095,9 +10095,35 @@ Reactor3D.InvisibleTiles = {
     }
 };
 
+/** Fog distances are in world tiles. Exponential fog uses Three's squared falloff. */
+Reactor3D.normalizeMapFog = function(value) {
+    const fog = value && typeof value === "object" ? value : {};
+    const bounded = (value, fallback, min, max) => {
+        const number = value == null || value === "" ? NaN : Number(value);
+        return Number.isFinite(number) ? Math.max(min, Math.min(max, number)) : fallback;
+    };
+    const near = bounded(fog.near, 8, 0, 4095);
+    return {
+        mode: fog.mode === "linear" || fog.mode === "exponential" ? fog.mode : "none",
+        color: typeof fog.color === "string" && /^#[0-9a-f]{6}$/i.test(fog.color) ? fog.color.toLowerCase() : "#8795a8",
+        near,
+        far: bounded(fog.far, Math.max(40, near + 1), near + 0.1, 4096),
+        density: bounded(fog.density, 0.04, 0, 2)
+    };
+};
+
+Reactor3D.MapScene.prototype.setMapFog = function(value) {
+    if (this._mapFog === value) return;
+    this._mapFog = value;
+    const fog = Reactor3D.normalizeMapFog(value);
+    this._scene.fog = fog.mode === "linear" ? new THREE.Fog(fog.color, fog.near, fog.far)
+        : fog.mode === "exponential" ? new THREE.FogExp2(fog.color, fog.density) : null;
+};
+
 Reactor3D.MapScene.prototype.build = function(mapData, bitmaps, options) {
     this.clear();
     if (!mapData) return;
+    this.setMapFog(mapData.reactor3d?.lighting?.fog);
 
     const settings = options || {};
     const flags = settings.flags || Reactor3D.currentFlags();
@@ -12407,6 +12433,7 @@ Reactor3D.beamBodyMaterial = function() {
 };
 
 Reactor3D.MapScene.prototype.clear = function() {
+    this.setMapFog(null);
     Reactor3D.EffekseerScene?.stopScene(this._scene);
     Reactor3D.CoveredFloor?._scenes.delete(this._scene);
     this._animated = [];
