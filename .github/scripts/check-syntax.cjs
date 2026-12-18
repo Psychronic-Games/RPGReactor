@@ -4,19 +4,20 @@
 /**
  * Syntax-check tracked JavaScript files (.js, .cjs).
  *
- * Fast path parses each file in-process with V8's vm.Script wrapped in
- * Module.wrap (matching Node's CommonJS loader, including top-level return).
- * Any file that fails the fast pass (for example ES modules using import/export
- * or an actual syntax error) is verified through `node --check` so ESM syntax
- * passes cleanly and real syntax errors print Node's exact diagnostic.
+ * Fast path parses each file in-process with V8's vm.compileFunction using the
+ * same CommonJS parameters Node's module loader uses (including top-level
+ * return, without string-wrapping vulnerabilities). Any file that fails the
+ * fast pass (for example ES modules using import/export or an actual syntax
+ * error) is verified through `node --check` so ESM syntax passes cleanly and
+ * real syntax errors print Node's exact diagnostic.
  */
 const path = require('node:path');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const Module = require('node:module');
 const { execFileSync } = require('node:child_process');
 
 const repoRoot = path.resolve(__dirname, '..', '..');
+const CJS_PARAMS = ['exports', 'require', 'module', '__filename', '__dirname'];
 
 function stripBomAndShebang(source) {
     let text = source.charCodeAt(0) === 0xFEFF ? source.slice(1) : source;
@@ -29,7 +30,7 @@ function stripBomAndShebang(source) {
 
 function fastCheckFile(fullPath) {
     const source = stripBomAndShebang(fs.readFileSync(fullPath, 'utf8'));
-    new vm.Script(Module.wrap(source), { filename: fullPath });
+    vm.compileFunction(source, CJS_PARAMS, { filename: fullPath });
 }
 
 function checkFiles(files, root = repoRoot, { stdio = 'inherit' } = {}) {

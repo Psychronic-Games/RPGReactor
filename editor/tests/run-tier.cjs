@@ -41,9 +41,9 @@ function tier(name, files = allTestFiles(), heavy = heavyList()) {
 const graphOf = () => { const nodes = Graph.buildGraph(); return { nodes, salt: process.version + fs.readFileSync(path.join(here, 'helpers', 'small-pictures.cjs'), 'utf8') }; };
 
 /** Every test reaching `changed` (paths from the repository root), read from what the files name. */
-function reaching(changed) {
+function reaching(changed, built = graphOf()) {
     const normalized = changed.map(file => String(file).replace(/\\/g, '/'));
-    const { nodes, salt } = graphOf();
+    const { nodes, salt } = built;
     const names = new Set(normalized.filter(file => /\.(c|m)?js$/.test(file) && !file.endsWith('.test.cjs')).map(Graph.baseOf));
     const direct = new Set(normalized.filter(file => file.endsWith('.test.cjs')).map(file => path.basename(file)));
     const touchesDocs = normalized.some(file => /^(docs|changelog)\//.test(file) || file === 'CHANGELOG.md');
@@ -53,10 +53,11 @@ function reaching(changed) {
     }
     return allTestFiles().filter(file => {
         if (direct.has(file)) return true;
-        if (Graph.describe(nodes, file, salt).reached.some(name => names.has(name))) return true;
-        if (names.size && Graph.namesIn) {
-            const text = fs.readFileSync(path.join(here, file), 'utf8');
-            for (const used of Graph.namesIn(text)) if (names.has(used)) return true;
+        if (!names.size) return false;
+        const fact = Graph.describe(nodes, file, salt);
+        if (fact.reached.some(name => names.has(name))) return true;
+        if (fact.words) {
+            for (const used of fact.words) if (names.has(used)) return true;
         }
         return false;
     });
@@ -78,16 +79,16 @@ function gitChangedFiles(baseRef = null, cwd = repo) {
     if (!ref) {
         throw new Error(baseRef ? `Unknown git base ref: ${baseRef}` : 'Could not resolve a git base ref (tried upstream/main, origin/main, main, HEAD).');
     }
-    const readLines = args => {
-        const res = spawnSync('git', args, { cwd, encoding: 'utf8' });
-        if (res.status !== 0) return [];
-        return res.stdout.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+    const readPaths = args => {
+        const res = spawnSync('git', args, { cwd, encoding: 'buffer' });
+        if (res.status !== 0 || !res.stdout) return [];
+        return res.stdout.toString('utf8').split('\0').filter(Boolean);
     };
     const found = new Set([
-        ...readLines(['diff', '--name-only', `${ref}...HEAD`]),
-        ...readLines(['diff', '--name-only']),
-        ...readLines(['diff', '--cached', '--name-only']),
-        ...readLines(['ls-files', '--others', '--exclude-standard'])
+        ...readPaths(['diff', '-z', '--name-only', `${ref}...HEAD`]),
+        ...readPaths(['diff', '-z', '--name-only']),
+        ...readPaths(['diff', '-z', '--cached', '--name-only']),
+        ...readPaths(['ls-files', '-z', '--others', '--exclude-standard'])
     ]);
     return { ref, files: [...found].sort() };
 }

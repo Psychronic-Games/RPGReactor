@@ -121,15 +121,15 @@ test('the time reporter is named by a file URL, which Node loads on Windows too'
 });
 
 test('diff mode reaches doc tests, runner helpers, and resolves git refs cleanly', () => {
-    const fs = require('node:fs');
-    const os = require('node:os');
     const { spawnSync } = require('node:child_process');
+    const Graph = require('./helpers/test-graph.cjs');
     const { resolveBaseRef, gitChangedFiles } = require('./run-tier.cjs');
+    const built = { nodes: Graph.buildGraph(), salt: 's' };
 
     assert.ok(pkg.scripts['test:diff'].includes('run-tier.cjs diff'));
-    assert.ok(reaching(['docs/REACTOR-FEATURES.md']).includes('docs.test.cjs'));
-    assert.ok(reaching(['docs/HANDOFF.md']).includes('docs-budget.test.cjs'));
-    assert.ok(reaching(['editor\\tests\\run-tier.cjs']).includes('test-tiers.test.cjs'), 'Windows backslashes and non-graph scripts resolve');
+    assert.ok(reaching(['docs/REACTOR-FEATURES.md'], built).includes('docs.test.cjs'));
+    assert.ok(reaching(['docs/HANDOFF.md'], built).includes('docs-budget.test.cjs'));
+    assert.ok(reaching(['editor\\tests\\run-tier.cjs'], built).includes('test-tiers.test.cjs'), 'Windows backslashes and non-graph scripts resolve');
     assert.equal(resolveBaseRef('no-such-branch-xyz-99999'), null);
     assert.ok(resolveBaseRef('HEAD'));
     assert.throws(() => gitChangedFiles('no-such-branch-xyz-99999'), /Unknown git base ref/);
@@ -154,16 +154,19 @@ test('check-syntax fast path validates CJS, shebangs, BOM, top-level return, ESM
         const ret = path.join(tmp, 'top-return.cjs');
         const esm = path.join(tmp, 'mod.mjs');
         const bad = path.join(tmp, 'broken.js');
+        const wrapEscape = path.join(tmp, 'wrap-escape.js');
 
         fs.writeFileSync(cjs, '\uFEFF#!/usr/bin/env node\nconst a = 1 + 2;\nmodule.exports = a;\n');
         fs.writeFileSync(ret, 'if (false) return;\nmodule.exports = 42;\n');
         fs.writeFileSync(esm, 'export const answer = 42;\n');
         fs.writeFileSync(bad, 'function broken( {\n');
+        fs.writeFileSync(wrapEscape, '});(function(){\n');
 
         const ok = checkFiles([cjs, ret, esm], tmp);
         assert.equal(ok.checked, 3);
         assert.equal(ok.fallbacks, 1, 'CJS + top-level return stay in-process; only ESM falls back to node --check');
         assert.throws(() => checkFiles([bad], tmp, { stdio: 'pipe' }), 'real syntax errors still fail');
+        assert.throws(() => checkFiles([wrapEscape], tmp, { stdio: 'pipe' }), 'wrapper-escape syntax errors are rejected');
     } finally {
         fs.rmSync(tmp, { recursive: true, force: true });
     }
