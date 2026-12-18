@@ -29,6 +29,19 @@ The latest stable source release is [0.99.8.5](https://github.com/Psychronic-Gam
 ## What's new in 0.99.8.5
 
 - **Voiceover Studio voice changer & 522 real accented speakers:** record with a live animated microphone waveform, transform your delivery (or Text to Speech) into 522 named real speakers across 30 accents, shape voices live on a loop, and organize takes in real folders.
+https://github.com/user-attachments/assets/e41a5537-a4aa-449d-ad14-a1fb3afc07c0
+
+
+https://github.com/user-attachments/assets/62668c1b-f1ee-4f49-99f5-e9c9c34d81f6
+
+
+https://github.com/user-attachments/assets/c8daa0ec-787a-4e54-9611-72ddd870e2e3
+
+
+https://github.com/user-attachments/assets/44f4b954-d3e2-40b5-859e-f57c92c8d569
+
+
+https://github.com/user-attachments/assets/52ce33f1-f0cf-4f23-b092-c91db54821e3
 - **Forge › Icon Generator:** draw 32×32 pixel-art icons offline on your computer and drag, flip, rotate, or place them straight into your project's IconSet.
 - **Music Generator Takes Organizer & live Mix & Effects:** 36 expanded RPG styles, real-folder take management, and live Auto-Level, 3-band EQ, filters, seamless-looping reverb, and 10 presets.
 - **3D Prop Builder, Animation Generators & Steam Workshop:** customizable walkable **Elevators** with animated doors, rigged animations across existing 3D props, upgraded 2D/3D animations with faster startup, and Steam Workshop organized by Forge category.
