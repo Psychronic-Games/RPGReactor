@@ -18137,6 +18137,7 @@ globalThis.RR_REVIEWED_TRANSLATIONS.sections.pl.Vehicles = 'Pojazdy';
  "th":["ทรัพยากรกำหนดเอง","ทรัพยากรเพิ่มเติมของนักสู้ (เช่น ความอึดหรือความโกรธ) ค่าใช้สกิล เกจ และการเรียกใช้ในสูตร","ทรัพยากรเพิ่มเติม","เพิ่มทรัพยากร","เพิ่มทรัพยากรกำหนดเอง เช่น ความอึดหรือความโกรธ ใช้ a.pool(id) ในสูตรและตั้งค่าใช้จ่ายในสกิล","ชื่อทรัพยากร","รหัสทรัพยากร (ใช้ใน a.pool(id))","ตัวย่อ","สูงสุด:","เริ่มต้น:","ว่าง","เต็ม","สีเกจ 1","สีเกจ 2","ฟื้นฟู/เทิร์น:","เมื่อโดนดาเมจ:","คงไว้หลังจบการต่อสู้","ค่าใช้"],
  };
  for(const [locale,values]of Object.entries(rows)){if(values.length!==keys.length)throw Error('Custom resource pools translation count: '+locale);keys.forEach((key,i)=>globalThis.RR_REVIEWED_TRANSLATIONS.text[locale][key]??=values[i]);}
+}
 // Database, Switch/Variable, and Map Event Folders & Sorting (2026-12-18).
 {
  const keys=["All Folders","Uncategorized","Sort:","Folder","By ID","By Name","By Folder","Set Folder...","Remove from Folder","Folder name (leave blank to remove):","Filter events..."];
