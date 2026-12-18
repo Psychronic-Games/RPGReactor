@@ -64,7 +64,7 @@ test('missing project flags use the registered defaults', () => {
             assert.equal(ReactorFeatures.on(f.id, system), f.default, f.id);
         }
     }
-    for (const id of ['classEquipSlots', 'quests', 'mapLighting2D', 'mapBattles', 'unsellableItems', 'enemyRanges', 'spriteTransforms', 'equipSlotLayouts']) {
+    for (const id of ['classEquipSlots', 'quests', 'mapLighting2D', 'mapBattles', 'unsellableItems', 'enemyRanges', 'spriteTransforms', 'commonEventHooks', 'equipSlotLayouts']) {
         assert.equal(Features.on(id, {}), true, id);
     }
     // Higher Limits was an opt-in box (System 2 › Limits) before it was a feature: the same flag, still off unless ticked.
@@ -276,6 +276,10 @@ test('the five later additions turned off leave the game as MZ: selling, enemies
     for (const file of ['reactor_windows.js', 'reactor_ui.js']) {
         assert.match(fs.readFileSync(path.join(repoRoot, 'runtime', file), 'utf8'), /ReactorFeatures\.on\("unsellableItems"\)/, file);
     }
+
+    // Common Event Hooks: off suppresses all hook lookups cleanly.
+    const interpSource = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_objects_interpreter.js'), 'utf8');
+    assert.match(interpSource, /ReactorFeatures\.on\("commonEventHooks"\)/);
 });
 
 test('multi-frame defaults apply to new and opened projects and both settings pages preserve explicit off', () => {

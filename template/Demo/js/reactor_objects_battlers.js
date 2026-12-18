@@ -477,9 +477,15 @@ Game_BattlerBase.prototype.updateBuffTurns = function() {
 
 Game_BattlerBase.prototype.die = function() {
     this._hp = 0;
+    if (typeof ReactorCommonEventHooks !== "undefined") {
+        ReactorCommonEventHooks.run("preDeath", { battler: this });
+    }
     this.clearStates();
     this.clearBuffs();
     ReactorEvents.emit("battlerDied", { battler: this });
+    if (typeof ReactorCommonEventHooks !== "undefined") {
+        ReactorCommonEventHooks.run("postDeath", { battler: this });
+    }
 };
 
 Game_BattlerBase.prototype.revive = function() {

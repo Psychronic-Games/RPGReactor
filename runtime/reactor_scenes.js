@@ -1612,6 +1612,9 @@ Scene_Menu.prototype.create = function() {
 Scene_Menu.prototype.start = function() {
     Scene_MenuBase.prototype.start.call(this);
     this._statusWindow.refresh();
+    if (typeof ReactorCommonEventHooks !== "undefined") {
+        ReactorCommonEventHooks.run("openMainMenu", { scene: this });
+    }
 };
 
 Scene_Menu.prototype.createCommandWindow = function() {
@@ -2604,6 +2607,13 @@ Scene_Save.prototype.initialize = function() {
     Scene_File.prototype.initialize.call(this);
 };
 
+Scene_Save.prototype.create = function() {
+    Scene_File.prototype.create.call(this);
+    if (typeof ReactorCommonEventHooks !== "undefined") {
+        ReactorCommonEventHooks.run("openSaveMenu", { scene: this });
+    }
+};
+
 Scene_Save.prototype.mode = function() {
     return "save";
 };
@@ -2635,6 +2645,9 @@ Scene_Save.prototype.executeSave = function(savefileId) {
 };
 
 Scene_Save.prototype.onSaveSuccess = function() {
+    if (typeof ReactorCommonEventHooks !== "undefined") {
+        ReactorCommonEventHooks.run("onSave", { scene: this });
+    }
     SoundManager.playSave();
     this.popScene();
 };
@@ -4061,6 +4074,9 @@ Scene_Boot.prototype.isReady = function() {
     Scene_Shop.prototype.create = function() {
         $gameTemp._rrShopTransaction = false;
         _create.call(this);
+        if (typeof ReactorCommonEventHooks !== "undefined") {
+            ReactorCommonEventHooks.run("openShop", { scene: this });
+        }
     };
     const _doBuy = Scene_Shop.prototype.doBuy;
     Scene_Shop.prototype.doBuy = function(number) {

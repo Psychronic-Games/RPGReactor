@@ -202,6 +202,12 @@ class DatabaseReferenceFinder {
         (system?.partyMembers || []).forEach(actorId => {
             emit('system', 0, 'actors', Number(actorId), 'Starting Party');
         });
+        const hooks = system?.rrCommonEventHooks;
+        if (hooks && typeof hooks === 'object') {
+            Object.values(hooks).forEach(ceId => {
+                if (Number(ceId) > 0) emit('system', 0, 'commonEvents', Number(ceId), 'Common Event Hooks');
+            });
+        }
     }
 
     /** Live records of one list type, skipping the reserved id-0 slot. */
