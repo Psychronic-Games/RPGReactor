@@ -541,6 +541,8 @@ class DatabaseSystem1Editor {
         const optionsSection = this.keyedSection('options', tt('Options'), options);
         column.appendChild(optionsSection);
         for (const section of this.poolsAndTraitsSections(system, tt, optionsSection)) column.appendChild(section);
+        const hooksSection = this.commonEventHooksSection(system, tt);
+        if (hooksSection) column.appendChild(hooksSection);
 
         return column;
     }
@@ -1446,6 +1448,61 @@ class DatabaseSystem1Editor {
             syncTabs(); touched();
         }));
         return [poolSection, traitSection];
+    }
+
+    /**
+     * Common Event Hooks (System.json rrCommonEventHooks): run chosen Common Events
+     * on battle, combat, death, menu, save and shop moments.
+     */
+    commonEventHooksSection(system, tt) {
+        const hooksApi = globalThis.RRCommonEventHooks;
+        if (!hooksApi) return null;
+        if (typeof globalThis.ReactorFeatures !== 'undefined' &&
+            !globalThis.ReactorFeatures.on('commonEventHooks', system)) {
+            return null;
+        }
+        const commonEvents = this.databaseManager?.data?.commonEvents || [];
+        const optionsHtml = (selectedId) => {
+            const rows = [`<option value="0"${selectedId === 0 ? ' selected' : ''}>${rrEscapeHtml(tt('(None)'))}</option>`];
+            let hasSelected = selectedId === 0;
+            for (let i = 1; i < commonEvents.length; i++) {
+                const ce = commonEvents[i];
+                if (!ce) continue;
+                const sel = selectedId === i ? ' selected' : '';
+                if (sel) hasSelected = true;
+                rows.push(`<option value="${i}"${sel}>${String(i).padStart(4, '0')}: ${rrEscapeHtml(ce.name || tt('Unnamed'))}</option>`);
+            }
+            if (!hasSelected && selectedId > 0) {
+                rows.push(`<option value="${selectedId}" selected>${String(selectedId).padStart(4, '0')}: ${rrEscapeHtml(tt('Missing'))}</option>`);
+            }
+            return rows.join('');
+        };
+
+        const groupBlocks = hooksApi.GROUPS.map(group => {
+            const rows = group.hooks.map(hook => {
+                const current = hooksApi.get(system, hook.key);
+                return `<label style="display: grid; grid-template-columns: minmax(120px, 1fr) minmax(150px, 1.3fr); align-items: center; gap: 8px; font-size: 12px; color: var(--color-text);">
+                    <span>${rrEscapeHtml(tt(hook.label))}</span>
+                    <select class="rr-ce-hook-select" data-hook="${hook.key}" style="padding: 4px 8px; background: var(--color-bg-input); color: var(--color-text); border: 1px solid var(--color-border-input); border-radius: 3px; font-size: 12px; min-width: 0;">${optionsHtml(current)}</select>
+                </label>`;
+            }).join('');
+            return `<div style="display: flex; flex-direction: column; gap: 6px;">
+                <div style="font-size: 11px; font-weight: 600; color: var(--color-text-muted); text-transform: uppercase; letter-spacing: 0.04em;">${rrEscapeHtml(tt(group.label))}</div>
+                ${rows}
+            </div>`;
+        }).join('');
+
+        const section = this.keyedSection('common-event-hooks', tt('Common Event Hooks'), `
+            <div style="color: var(--color-text-muted); font-size: 11px; margin-bottom: 10px;">${rrEscapeHtml(tt('Run a Common Event automatically when these moments happen. Leave as (None) to do nothing.'))}</div>
+            <div style="display: flex; flex-direction: column; gap: 12px;">${groupBlocks}</div>`);
+
+        section.querySelectorAll('.rr-ce-hook-select').forEach(select => {
+            select.addEventListener('change', () => {
+                hooksApi.set(system, select.dataset.hook, parseInt(select.value, 10) || 0);
+                this.databaseManager.mutationGeneration = (this.databaseManager.mutationGeneration || 0) + 1;
+            });
+        });
+        return section;
     }
 
     keyedSection(key, title, content) {

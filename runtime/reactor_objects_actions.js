@@ -818,6 +818,16 @@ Game_Action.prototype.apply = function(target) {
         }
     }
     this.updateLastTarget(target);
+    if (typeof ReactorCommonEventHooks !== "undefined") {
+        const hookCtx = { action: this, subject: this.subject(), target, result };
+        if (result.isHit() && result.critical) {
+            ReactorCommonEventHooks.run("onCritical", hookCtx);
+        } else if (result.evaded) {
+            ReactorCommonEventHooks.run("onEvade", hookCtx);
+        } else if (result.missed) {
+            ReactorCommonEventHooks.run("onMiss", hookCtx);
+        }
+    }
     ReactorEvents.emit("actionApplied", { action: this, subject: this.subject(), target, result });
 };
 

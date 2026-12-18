@@ -1963,3 +1963,63 @@ Game_Interpreter.prototype.command357 = function(params) {
 };
 
 //-----------------------------------------------------------------------------
+// ReactorCommonEventHooks
+//
+// Runs Common Events configured in System.json > rrCommonEventHooks for
+// lifecycle moments (battle, combat, death, menus, save, shop). Gated by
+// ReactorFeatures.on("commonEventHooks").
+
+const ReactorCommonEventHooks = (globalThis.ReactorCommonEventHooks = {
+    _active: new Set(),
+
+    isOn() {
+        return typeof ReactorFeatures === "undefined" || ReactorFeatures.on("commonEventHooks");
+    },
+
+    idFor(hookKey) {
+        if (!this.isOn()) return 0;
+        const hooks = typeof $dataSystem !== "undefined" && $dataSystem && $dataSystem.rrCommonEventHooks;
+        const id = hooks && typeof hooks === "object" ? Number(hooks[hookKey]) : 0;
+        return Number.isInteger(id) && id > 0 ? id : 0;
+    },
+
+    reserve(hookKey) {
+        const id = this.idFor(hookKey);
+        if (!id || typeof $gameTemp === "undefined" || !$gameTemp || typeof $gameTemp.reserveCommonEvent !== "function") {
+            return false;
+        }
+        $gameTemp.reserveCommonEvent(id);
+        return true;
+    },
+
+    run(hookKey, context = null) {
+        const id = this.idFor(hookKey);
+        if (!id || this._active.has(hookKey)) return false;
+        const ce = typeof $dataCommonEvents !== "undefined" && Array.isArray($dataCommonEvents)
+            ? $dataCommonEvents[id] : null;
+        if (!ce || !Array.isArray(ce.list) || ce.list.length === 0) return false;
+        this._active.add(hookKey);
+        const hasTemp = typeof $gameTemp !== "undefined" && !!$gameTemp;
+        const prevContext = hasTemp ? $gameTemp._rrHookContext : undefined;
+        if (hasTemp) {
+            $gameTemp._rrHookContext = Object.assign({ hook: hookKey, commonEventId: id }, context || {});
+        }
+        try {
+            const interpreter = new Game_Interpreter();
+            interpreter.setup(ce.list);
+            const maxSteps = 10000;
+            for (let steps = 0; steps < maxSteps && interpreter.isRunning(); steps++) {
+                if (interpreter.updateChild() || interpreter.updateWait()) break;
+                if (!interpreter.executeCommand()) break;
+            }
+            return true;
+        } finally {
+            this._active.delete(hookKey);
+            if (hasTemp) {
+                $gameTemp._rrHookContext = prevContext;
+            }
+        }
+    }
+});
+
+//-----------------------------------------------------------------------------
