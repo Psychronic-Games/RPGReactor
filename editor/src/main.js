@@ -311,7 +311,7 @@ class RPGReactor {
 
             // Lighting is map content too: the toolbar tool edits it live.
             if (!this.lightingManager && typeof LightingManager !== 'undefined') {
-                this.lightingManager = new LightingManager(this.projectController);
+                this.lightingManager = new LightingManager(this.projectController, this.optionsManager.getShowLightingPreview());
             }
             if (this.lightingManager) {
                 this.projectController.lightingManager = this.lightingManager;
@@ -455,6 +455,13 @@ class RPGReactor {
         document.getElementById('map-video-previews')?.addEventListener('change', (event) => {
             this.optionsManager.setShowVideoPreviews(event.currentTarget.checked);
             this.mediaSurfacePreviewManager?.setEnabled(event.currentTarget.checked);
+        });
+        const lightingCheckbox = document.getElementById('map-lighting-preview');
+        if (lightingCheckbox) lightingCheckbox.checked = this.optionsManager.getShowLightingPreview();
+        lightingCheckbox?.addEventListener('change', event => {
+            const enabled = event.currentTarget.checked;
+            this.optionsManager.setShowLightingPreview(enabled);
+            this.lightingManager?.setPreviewLighting(enabled);
         });
         const videoCheckbox = document.getElementById('map-video-previews');
         if (videoCheckbox) videoCheckbox.checked = this.optionsManager.getShowVideoPreviews();

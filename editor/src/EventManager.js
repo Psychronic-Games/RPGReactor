@@ -960,13 +960,8 @@ class EventManager {
             { label: this._t('eventCtx.newEvent'), shortcut: 'Enter', action: createEventAction, enabled: !eventAtPos },
             { label: this._t('eventCtx.editEvent'), shortcut: 'Enter', action: () => this.editEvent(eventAtPos), enabled: !!eventAtPos },
             { label: this._t('eventCtx.previewEvent'), enabled: !!eventAtPos, submenu: this._eventPreviewMenu(eventAtPos) },
-            { label: this._t('quickEvent.title'), enabled: !eventAtPos, submenu: [
-                { label: this._t('quickEvent.transfer'), action: () => this.showQuickEventDialog('transfer', tileX, tileY) },
-                { label: this._t('quickEvent.door'), action: () => this.showQuickEventDialog('door', tileX, tileY) },
-                { label: this._t('quickEvent.treasure'), action: () => this.showQuickEventDialog('treasure', tileX, tileY) },
-                { label: this._t('quickEvent.inn'), action: () => this.showQuickEventDialog('inn', tileX, tileY) },
-                { label: this._t('quickEvent.battleStart'), action: () => this.showQuickEventDialog('battleStart', tileX, tileY) }
-            ] },
+            { label: this._t('quickEvent.title'), enabled: !eventAtPos, submenu: this._buildQuickEventSubmenu(tileX, tileY) },
+            { label: window.I18n ? window.I18n.tText('Save as Quick Event...') : 'Save as Quick Event...', action: () => this.saveEventAsQuickEvent(eventAtPos), enabled: !!eventAtPos && typeof window !== 'undefined' && !!window.RRCustomQuickEvents },
             { label: this._t('battleSetup.title'), action: () => window.RRBattleSetup?.open(this), enabled: typeof window !== 'undefined' && !!window.RRBattleSetup },
             { separator: true },
             { label: this._t('eventCtx.cutEvent'), shortcut: `${shortcutPrefix}+X`, action: () => this.cutEvent(eventAtPos), enabled: !!eventAtPos },
@@ -1023,6 +1018,12 @@ class EventManager {
                 `;
 
                 item.submenu.forEach(subItem => {
+                    if (subItem.separator) {
+                        const sep = document.createElement('div');
+                        sep.style.cssText = 'height: 1px; background: var(--color-border); margin: 4px 0;';
+                        submenu.appendChild(sep);
+                        return;
+                    }
                     const subMenuItem = document.createElement('div');
                     subMenuItem.className = 'context-menu-item';
                     subMenuItem.textContent = subItem.label;
@@ -1564,6 +1565,73 @@ class EventManager {
             }
         }
         return page;
+    }
+
+    _buildQuickEventSubmenu(tileX, tileY) {
+        const tt = text => (typeof window !== 'undefined' && window.I18n ? window.I18n.tText(text) : text);
+        const items = [
+            { label: this._t('quickEvent.transfer'), action: () => this.showQuickEventDialog('transfer', tileX, tileY) },
+            { label: this._t('quickEvent.door'), action: () => this.showQuickEventDialog('door', tileX, tileY) },
+            { label: this._t('quickEvent.treasure'), action: () => this.showQuickEventDialog('treasure', tileX, tileY) },
+            { label: this._t('quickEvent.inn'), action: () => this.showQuickEventDialog('inn', tileX, tileY) },
+            { label: this._t('quickEvent.battleStart'), action: () => this.showQuickEventDialog('battleStart', tileX, tileY) }
+        ];
+        const customApi = typeof window !== 'undefined' ? window.RRCustomQuickEvents : null;
+        if (customApi) {
+            const customTemplates = customApi.load();
+            if (customTemplates.length > 0) {
+                items.push({ separator: true });
+                for (const template of customTemplates) {
+                    const label = template.category ? `[${template.category}] ${template.name}` : template.name;
+                    items.push({
+                        label,
+                        action: () => this.placeCustomQuickEvent(template, tileX, tileY)
+                    });
+                }
+            }
+            items.push({ separator: true });
+            items.push({
+                label: tt('Manage Quick Events...'),
+                action: () => customApi.showManagerDialog({
+                    canPlace: !this.getEventAt(tileX, tileY),
+                    onPlace: tpl => this.placeCustomQuickEvent(tpl, tileX, tileY)
+                })
+            });
+        }
+        return items;
+    }
+
+    saveEventAsQuickEvent(event) {
+        const customApi = typeof window !== 'undefined' ? window.RRCustomQuickEvents : null;
+        if (!event || !customApi) return;
+        customApi.showSaveDialog(event);
+    }
+
+    placeCustomQuickEvent(template, x, y, values = null) {
+        if (!this.currentMap || this.getEventAt(x, y)) return false;
+        const customApi = typeof window !== 'undefined' && window.RRCustomQuickEvents
+            ? window.RRCustomQuickEvents
+            : (typeof require === 'function' ? require('./event/CustomQuickEvents.js') : null);
+        if (!customApi) return false;
+        const commit = (resolvedValues) => {
+            const made = customApi.instantiate(template, this.getNextEventId(), x, y, resolvedValues);
+            if (this.commitQuickEvent(made)) {
+                if (typeof window !== 'undefined') {
+                    window.RRBattleSetup?.standEvent?.(this, made, this.projectController?.mapEditor3D?.lastPick);
+                }
+                return true;
+            }
+            return false;
+        };
+        if (values !== null) {
+            return commit(values);
+        }
+        const placeholders = customApi.extractPlaceholders(template);
+        if (placeholders.length > 0 && typeof document !== 'undefined') {
+            customApi.showPlaceholderPrompt(template, commit);
+            return true;
+        }
+        return commit({});
     }
 
     makeQuickEvent(x, y, name, pages) {

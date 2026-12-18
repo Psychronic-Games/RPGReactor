@@ -629,6 +629,22 @@ Game_Interpreter.prototype.command111 = function(params) {
     return true;
 };
 
+// Irreversible one-time execution guard used by the Once conditional branch.
+// Stored on $gameSystem._rrOnce so it persists in saves and is unaffected by
+// self-switch resets.
+Game_Interpreter.prototype.reactorOnce = function(scope, key) {
+    if (!$gameSystem) return true;
+    const cleanKey = String(key || "").trim();
+    if (!cleanKey) return true;
+    const id = scope === "event"
+        ? `${this._mapId || 0}:${this._eventId || 0}:${cleanKey}`
+        : `global:${cleanKey}`;
+    const store = $gameSystem._rrOnce || ($gameSystem._rrOnce = {});
+    if (store[id]) return false;
+    store[id] = true;
+    return true;
+};
+
 // Else
 Game_Interpreter.prototype.command411 = function() {
     if (this._branch[this._indent] !== false) {
@@ -1277,7 +1293,14 @@ Game_Interpreter.prototype.command225 = function(params) {
 
 // Wait
 Game_Interpreter.prototype.command230 = function(params) {
-    this.wait(params[0]);
+    let frames = params[0];
+    if (params[1] !== undefined) {
+        const a = Math.max(0, Math.floor(Number(params[0]) || 0));
+        const b = Math.max(0, Math.floor(Number(params[1]) || 0));
+        const min = Math.min(a, b), max = Math.max(a, b);
+        frames = min + Math.randomInt(max - min + 1);
+    }
+    this.wait(frames);
     return true;
 };
 
@@ -1614,7 +1637,7 @@ Game_Interpreter.prototype.command303 = function(params) {
 
 // Change HP
 Game_Interpreter.prototype.command311 = function(params) {
-    const value = this.operateValue(params[2], params[3], params[4]);
+    const value = this.operateValue(params[2], params[3], params[4], params[6]);
     this.iterateActorEx(params[0], params[1], actor => {
         this.changeHp(actor, value, params[5]);
     });
@@ -1623,7 +1646,7 @@ Game_Interpreter.prototype.command311 = function(params) {
 
 // Change MP
 Game_Interpreter.prototype.command312 = function(params) {
-    const value = this.operateValue(params[2], params[3], params[4]);
+    const value = this.operateValue(params[2], params[3], params[4], params[5]);
     this.iterateActorEx(params[0], params[1], actor => {
         actor.gainMp(value);
     });
@@ -1632,7 +1655,7 @@ Game_Interpreter.prototype.command312 = function(params) {
 
 // Change TP
 Game_Interpreter.prototype.command326 = function(params) {
-    const value = this.operateValue(params[2], params[3], params[4]);
+    const value = this.operateValue(params[2], params[3], params[4], params[5]);
     this.iterateActorEx(params[0], params[1], actor => {
         actor.gainTp(value);
     });
@@ -1666,7 +1689,7 @@ Game_Interpreter.prototype.command314 = function(params) {
 
 // Change EXP
 Game_Interpreter.prototype.command315 = function(params) {
-    const value = this.operateValue(params[2], params[3], params[4]);
+    const value = this.operateValue(params[2], params[3], params[4], params[6]);
     this.iterateActorEx(params[0], params[1], actor => {
         actor.changeExp(actor.currentExp() + value, params[5]);
     });
@@ -1675,7 +1698,7 @@ Game_Interpreter.prototype.command315 = function(params) {
 
 // Change Level
 Game_Interpreter.prototype.command316 = function(params) {
-    const value = this.operateValue(params[2], params[3], params[4]);
+    const value = this.operateValue(params[2], params[3], params[4], params[6]);
     this.iterateActorEx(params[0], params[1], actor => {
         actor.changeLevel(actor.level + value, params[5]);
     });
@@ -1772,7 +1795,7 @@ Game_Interpreter.prototype.command325 = function(params) {
 
 // Change Enemy HP
 Game_Interpreter.prototype.command331 = function(params) {
-    const value = this.operateValue(params[1], params[2], params[3]);
+    const value = this.operateValue(params[1], params[2], params[3], params[5]);
     this.iterateEnemyIndex(params[0], enemy => {
         this.changeHp(enemy, value, params[4]);
     });
@@ -1781,7 +1804,7 @@ Game_Interpreter.prototype.command331 = function(params) {
 
 // Change Enemy MP
 Game_Interpreter.prototype.command332 = function(params) {
-    const value = this.operateValue(params[1], params[2], params[3]);
+    const value = this.operateValue(params[1], params[2], params[3], params[4]);
     this.iterateEnemyIndex(params[0], enemy => {
         enemy.gainMp(value);
     });
@@ -1790,7 +1813,7 @@ Game_Interpreter.prototype.command332 = function(params) {
 
 // Change Enemy TP
 Game_Interpreter.prototype.command342 = function(params) {
-    const value = this.operateValue(params[1], params[2], params[3]);
+    const value = this.operateValue(params[1], params[2], params[3], params[4]);
     this.iterateEnemyIndex(params[0], enemy => {
         enemy.gainTp(value);
     });
@@ -1938,5 +1961,65 @@ Game_Interpreter.prototype.command357 = function(params) {
     PluginManager.callCommand(this, pluginName, params[1], params[3]);
     return true;
 };
+
+//-----------------------------------------------------------------------------
+// ReactorCommonEventHooks
+//
+// Runs Common Events configured in System.json > rrCommonEventHooks for
+// lifecycle moments (battle, combat, death, menus, save, shop). Gated by
+// ReactorFeatures.on("commonEventHooks").
+
+const ReactorCommonEventHooks = (globalThis.ReactorCommonEventHooks = {
+    _active: new Set(),
+
+    isOn() {
+        return typeof ReactorFeatures === "undefined" || ReactorFeatures.on("commonEventHooks");
+    },
+
+    idFor(hookKey) {
+        if (!this.isOn()) return 0;
+        const hooks = typeof $dataSystem !== "undefined" && $dataSystem && $dataSystem.rrCommonEventHooks;
+        const id = hooks && typeof hooks === "object" ? Number(hooks[hookKey]) : 0;
+        return Number.isInteger(id) && id > 0 ? id : 0;
+    },
+
+    reserve(hookKey) {
+        const id = this.idFor(hookKey);
+        if (!id || typeof $gameTemp === "undefined" || !$gameTemp || typeof $gameTemp.reserveCommonEvent !== "function") {
+            return false;
+        }
+        $gameTemp.reserveCommonEvent(id);
+        return true;
+    },
+
+    run(hookKey, context = null) {
+        const id = this.idFor(hookKey);
+        if (!id || this._active.has(hookKey)) return false;
+        const ce = typeof $dataCommonEvents !== "undefined" && Array.isArray($dataCommonEvents)
+            ? $dataCommonEvents[id] : null;
+        if (!ce || !Array.isArray(ce.list) || ce.list.length === 0) return false;
+        this._active.add(hookKey);
+        const hasTemp = typeof $gameTemp !== "undefined" && !!$gameTemp;
+        const prevContext = hasTemp ? $gameTemp._rrHookContext : undefined;
+        if (hasTemp) {
+            $gameTemp._rrHookContext = Object.assign({ hook: hookKey, commonEventId: id }, context || {});
+        }
+        try {
+            const interpreter = new Game_Interpreter();
+            interpreter.setup(ce.list);
+            const maxSteps = 10000;
+            for (let steps = 0; steps < maxSteps && interpreter.isRunning(); steps++) {
+                if (interpreter.updateChild() || interpreter.updateWait()) break;
+                if (!interpreter.executeCommand()) break;
+            }
+            return true;
+        } finally {
+            this._active.delete(hookKey);
+            if (hasTemp) {
+                $gameTemp._rrHookContext = prevContext;
+            }
+        }
+    }
+});
 
 //-----------------------------------------------------------------------------

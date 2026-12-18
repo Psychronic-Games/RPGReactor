@@ -18,8 +18,11 @@ class ConditionalBranchEditor {
         // Variable condition
         this.variableId = 1;
         this.variableComparison = 0; // 0=equal, 1=greater/equal, 2=less/equal, 3=greater, 4=less, 5=not equal
-        this.variableValueType = 0; // 0=constant, 1=variable
+        this.variableValueType = 0; // 0=constant, 1=variable, 2=text
         this.variableValue = 0;
+        this.variableTextOperator = 'equal'; // equal, notEqual, contains, startsWith, endsWith
+        this.variableTextValue = '';
+        this.variableTextIgnoreCase = false;
 
         // Self switch condition
         this.selfSwitchCh = 'A'; // A to Z
@@ -74,6 +77,10 @@ class ConditionalBranchEditor {
         this.capacityItemId = 1;
         this.capacityAmount = 1;
 
+        // Editor-only Once condition (serialized as Script).
+        this.onceScope = 'event';
+        this.onceKey = 'once_1';
+
         // Vehicle condition: 0=boat, 1=ship, 2=airship
         this.vehicleType = 0;
 
@@ -100,7 +107,16 @@ class ConditionalBranchEditor {
             this.createElse = !!options.hasElse;
         } else {
             this.resetToDefaults();
-            this.createElse = true;
+            if (Number.isInteger(options.initialConditionType)) {
+                this.conditionType = options.initialConditionType;
+            }
+            if (options.defaultOnceScope === 'event' || options.defaultOnceScope === 'global') {
+                this.onceScope = options.defaultOnceScope;
+            }
+            if (Array.isArray(options.existingCommands)) {
+                this.onceKey = ConditionalBranchEditor.nextOnceKey(options.existingCommands);
+            }
+            this.createElse = options.createElse !== undefined ? !!options.createElse : true;
         }
 
         this._troop = options.troop || null;
@@ -120,7 +136,7 @@ class ConditionalBranchEditor {
         this.conditionType = params[0] ?? 0;
 
         if (this.conditionType === 12 &&
-            (this._parseAdvancedInput(params[1]) || this._parseItemCapacity(params[1]))) {
+            (this._parseAdvancedInput(params[1]) || this._parseItemCapacity(params[1]) || this._parseVariableText(params[1]) || this._parseOnce(params[1]))) {
             this.originalParameters = params.slice();
             this.originalState = this.conditionState();
             return;
@@ -196,6 +212,9 @@ class ConditionalBranchEditor {
         this.variableComparison = 0;
         this.variableValueType = 0;
         this.variableValue = 0;
+        this.variableTextOperator = 'equal';
+        this.variableTextValue = '';
+        this.variableTextIgnoreCase = false;
         this.selfSwitchCh = 'A';
         this.selfSwitchValue = 0;
         this.timerSeconds = 0;
@@ -227,6 +246,8 @@ class ConditionalBranchEditor {
         this.capacityType = 'item';
         this.capacityItemId = 1;
         this.capacityAmount = 1;
+        this.onceScope = 'event';
+        this.onceKey = 'once_1';
         this.vehicleType = 0;
         this.originalParameters = null;
         this.originalState = null;
@@ -235,7 +256,9 @@ class ConditionalBranchEditor {
     conditionState() {
         switch (this.conditionType) {
             case 0: return [0, this.switchId, this.switchValue];
-            case 1: return [1, this.variableId, this.variableValueType, this.variableValue, this.variableComparison];
+            case 1: return this.variableValueType === 2
+                ? [1, this.variableId, 2, this.variableTextOperator, this.variableTextValue, !!this.variableTextIgnoreCase]
+                : [1, this.variableId, this.variableValueType, this.variableValue, this.variableComparison];
             case 2: return [2, this.selfSwitchCh, this.selfSwitchValue];
             case 3: return [3, this.timerSeconds, this.timerComparison];
             case 4: return [4, this.actorId, this.actorCondition, this.actorValue];
@@ -254,6 +277,7 @@ class ConditionalBranchEditor {
             case 17: return [17, this.pointerAxis, this.pointerComparison,
                 this.pointerValueType, this.pointerValue];
             case 18: return [18, this.capacityType, this.capacityItemId, this.capacityAmount];
+            case 19: return [19, this.onceScope, this.onceKey];
             default: return [this.conditionType];
         }
     }
@@ -271,7 +295,7 @@ class ConditionalBranchEditor {
             { label: '2', types: [4] },
             { label: '3', types: [5, 6, 13] },
             { label: '4', types: [7, 8, 9, 10, 11, 12] },
-            { label: 'Reactor', types: [14, 15, 16, 17, 18] }
+            { label: 'Reactor', types: [14, 15, 16, 17, 18, 19] }
         ];
     }
 
@@ -617,16 +641,25 @@ class ConditionalBranchEditor {
             this._onOffSelect(this.switchValue, v => { this.switchValue = v; })
         ]));
 
-        page.appendChild(this._conditionRow(1, this._tt('Variable'), [
-            this._reference('variable', this.variableId, id => { this.variableId = id; }),
-            this._select([
+        const variableOpSelect = this.variableValueType === 2
+            ? this._select([
+                { value: 'equal', label: '=' },
+                { value: 'notEqual', label: '≠' },
+                { value: 'contains', label: this._tt('Contains') },
+                { value: 'startsWith', label: this._tt('Starts With') },
+                { value: 'endsWith', label: this._tt('Ends With') }
+            ], this.variableTextOperator, v => { this.variableTextOperator = v; }, true)
+            : this._select([
                 { value: 0, label: '=' },
                 { value: 1, label: '≥' },
                 { value: 2, label: '≤' },
                 { value: 3, label: '>' },
                 { value: 4, label: '<' },
                 { value: 5, label: '≠' }
-            ], this.variableComparison, v => { this.variableComparison = parseInt(v, 10); }, true)
+            ], this.variableComparison, v => { this.variableComparison = parseInt(v, 10); }, true);
+        page.appendChild(this._conditionRow(1, this._tt('Variable'), [
+            this._reference('variable', this.variableId, id => { this.variableId = id; }),
+            variableOpSelect
         ]));
         page.appendChild(this._choiceRow(1, this.variableValueType === 0, this._tt('Constant'),
             () => { this.variableValueType = 0; }, [
@@ -636,6 +669,22 @@ class ConditionalBranchEditor {
             () => { this.variableValueType = 1; if (!(this.variableValue >= 1)) this.variableValue = 1; }, [
                 this._reference('variable', Math.max(1, this.variableValue), id => { this.variableValue = id; })
             ]));
+        const textInput = document.createElement('input');
+        textInput.type = 'text';
+        textInput.className = 'rr-cb-input';
+        textInput.placeholder = this._tt('Enter text...');
+        textInput.value = this.variableTextValue;
+        textInput.addEventListener('input', e => { this.variableTextValue = e.target.value; });
+        const ignoreCaseWrap = document.createElement('label');
+        ignoreCaseWrap.className = 'rr-cb-inline-check';
+        const ignoreCaseBox = document.createElement('input');
+        ignoreCaseBox.type = 'checkbox';
+        ignoreCaseBox.checked = !!this.variableTextIgnoreCase;
+        ignoreCaseBox.addEventListener('change', e => { this.variableTextIgnoreCase = e.target.checked; });
+        ignoreCaseWrap.appendChild(ignoreCaseBox);
+        ignoreCaseWrap.appendChild(document.createTextNode(` ${this._tt('Ignore Case')}`));
+        page.appendChild(this._choiceRow(1, this.variableValueType === 2, this._tt('Text'),
+            () => { this.variableValueType = 2; }, [textInput, ignoreCaseWrap]));
 
         page.appendChild(this._conditionRow(2, this._tt('Self Switch'), [
             this._select('ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(ch => ({ value: ch, label: ch })),
@@ -912,6 +961,23 @@ class ConditionalBranchEditor {
             this._number(this.capacityAmount, v => { this.capacityAmount = Math.max(1, v); },
                 { min: 1, narrow: true })
         ]));
+
+        // Once: irreversible one-time execution guard stored on $gameSystem._rrOnce.
+        const keyInput = document.createElement('input');
+        keyInput.type = 'text';
+        keyInput.className = 'rr-cb-input';
+        keyInput.maxLength = 64;
+        keyInput.placeholder = 'once_1';
+        keyInput.value = this.onceKey;
+        keyInput.addEventListener('input', e => { this.onceKey = e.target.value; });
+        page.appendChild(this._conditionRow(19, this._tt('Once'), [
+            this._select([
+                { value: 'event', label: this._tt('This Event') },
+                { value: 'global', label: this._tt('Global') }
+            ], this.onceScope, v => { this.onceScope = v; }, true),
+            this._word(this._tt('Key:')),
+            keyInput
+        ]));
     }
 
     /** Database table and editor getter for each Can Receive reward type. */
@@ -973,6 +1039,147 @@ class ConditionalBranchEditor {
         return true;
     }
 
+    static get VARIABLE_TEXT_OPERATORS() {
+        return ['equal', 'notEqual', 'contains', 'startsWith', 'endsWith'];
+    }
+
+    static isValidVariableTextData(data) {
+        return !!data && typeof data === 'object' && !Array.isArray(data) &&
+            Object.keys(data).length === 4 &&
+            Number.isInteger(data.variableId) && data.variableId > 0 &&
+            ConditionalBranchEditor.VARIABLE_TEXT_OPERATORS.includes(data.operator) &&
+            typeof data.value === 'string' &&
+            typeof data.ignoreCase === 'boolean';
+    }
+
+    static variableTextExpression(data) {
+        const read = `$gameVariables.value(${data.variableId})`;
+        const needle = JSON.stringify(data.ignoreCase ? data.value.toLowerCase() : data.value);
+        if (data.operator === 'equal') {
+            return data.ignoreCase
+                ? `(function(v){return typeof v==="string"&&v.toLowerCase()===${needle};})(${read})`
+                : `${read}===${needle}`;
+        }
+        if (data.operator === 'notEqual') {
+            return data.ignoreCase
+                ? `(function(v){return typeof v!=="string"||v.toLowerCase()!==${needle};})(${read})`
+                : `${read}!==${needle}`;
+        }
+        const method = data.operator === 'contains' ? 'includes'
+            : data.operator === 'startsWith' ? 'startsWith' : 'endsWith';
+        const lhs = data.ignoreCase ? 'v.toLowerCase()' : 'v';
+        return `(function(v){return typeof v==="string"&&${lhs}.${method}(${needle});})(${read})`;
+    }
+
+    static createVariableTextText(data, codec = ConditionalBranchEditor._codecClass()) {
+        if (!codec) throw new Error('ReactorEventCommandCodec is unavailable');
+        const canonical = {
+            variableId: data?.variableId,
+            operator: data?.operator,
+            value: data?.value,
+            ignoreCase: !!data?.ignoreCase
+        };
+        if (!ConditionalBranchEditor.isValidVariableTextData(canonical)) {
+            throw new TypeError('Variable text condition needs variableId, operator, value and ignoreCase');
+        }
+        return codec.createText('variableTextCondition', canonical,
+            ConditionalBranchEditor.variableTextExpression(canonical));
+    }
+
+    _parseVariableText(text) {
+        const codec = this._codec();
+        if (!codec || typeof text !== 'string') return false;
+        let parsed;
+        try {
+            parsed = codec.parseText(text, 'variableTextCondition');
+        } catch (e) {
+            return false;
+        }
+        const data = parsed && parsed.data;
+        if (!ConditionalBranchEditor.isValidVariableTextData(data)) return false;
+        if (parsed.body !== ConditionalBranchEditor.variableTextExpression(data)) return false;
+        this.conditionType = 1;
+        this.variableId = data.variableId;
+        this.variableValueType = 2;
+        this.variableTextOperator = data.operator;
+        this.variableTextValue = data.value;
+        this.variableTextIgnoreCase = data.ignoreCase;
+        return true;
+    }
+
+    static isValidOnceData(data) {
+        if (!data || typeof data !== 'object' || Array.isArray(data)) return false;
+        if (Object.keys(data).length !== 2) return false;
+        if (data.scope !== 'event' && data.scope !== 'global') return false;
+        if (typeof data.key !== 'string') return false;
+        const trimmed = data.key.trim();
+        return trimmed.length >= 1 && trimmed.length <= 64 &&
+            trimmed === data.key && !/[\x00-\x1f\x7f]/.test(data.key);
+    }
+
+    /**
+     * True the first time this scope+key executes in a playthrough, then permanently false.
+     * Uses Game_Interpreter.prototype.reactorOnce when present, with an inline fallback
+     * so stock RPG Maker MZ projects run the same irreversible guard without plugins.
+     */
+    static onceExpression(data) {
+        const keyJson = JSON.stringify(data.key);
+        const idExpr = data.scope === 'event'
+            ? `(this._mapId||0)+":"+(this._eventId||0)+":"+${keyJson}`
+            : `"global:"+${keyJson}`;
+        return `(typeof this.reactorOnce==="function"?this.reactorOnce(${JSON.stringify(data.scope)},${keyJson}):` +
+            `(!$gameSystem._rrOnce&&($gameSystem._rrOnce={}),(function(k){return $gameSystem._rrOnce[k]?false:($gameSystem._rrOnce[k]=true);})(${idExpr})))`;
+    }
+
+    /** The Script condition text (codec header + expression) for Once. */
+    static createOnceText(data, codec = ConditionalBranchEditor._codecClass()) {
+        if (!codec) throw new Error('ReactorEventCommandCodec is unavailable');
+        const canonical = {
+            scope: data?.scope,
+            key: typeof data?.key === 'string' ? data.key.trim() : data?.key
+        };
+        if (!ConditionalBranchEditor.isValidOnceData(canonical)) {
+            throw new TypeError('Once needs scope ("event" or "global") and a non-empty key (up to 64 chars)');
+        }
+        return codec.createText('onceCondition', canonical,
+            ConditionalBranchEditor.onceExpression(canonical));
+    }
+
+    /** Pick the next unused once_N key across existing commands in a list. */
+    static nextOnceKey(list) {
+        const used = new Set();
+        const codec = ConditionalBranchEditor._codecClass();
+        if (codec && Array.isArray(list)) {
+            for (const cmd of list) {
+                const parsed = codec.parseCommand(cmd, 'onceCondition');
+                if (parsed && ConditionalBranchEditor.isValidOnceData(parsed.data)) {
+                    used.add(parsed.data.key);
+                }
+            }
+        }
+        let n = 1;
+        while (used.has(`once_${n}`)) n++;
+        return `once_${n}`;
+    }
+
+    _parseOnce(text) {
+        const codec = this._codec();
+        if (!codec || typeof text !== 'string') return false;
+        let parsed;
+        try {
+            parsed = codec.parseText(text, 'onceCondition');
+        } catch (e) {
+            return false;
+        }
+        const data = parsed && parsed.data;
+        if (!ConditionalBranchEditor.isValidOnceData(data)) return false;
+        if (parsed.body !== ConditionalBranchEditor.onceExpression(data)) return false;
+        this.conditionType = 19;
+        this.onceScope = data.scope;
+        this.onceKey = data.key;
+        return true;
+    }
+
     _tt(text) {
         return typeof window !== 'undefined' && window.I18n ? window.I18n.tText(text) : text;
     }
@@ -1030,8 +1237,17 @@ class ConditionalBranchEditor {
                 parameters = [this.conditionType, this.switchId, this.switchValue];
                 break;
             case 1: // Variable
-                parameters = [this.conditionType, this.variableId, this.variableValueType,
-                             this.variableValue, this.variableComparison];
+                if (this.variableValueType === 2) {
+                    parameters = [12, ConditionalBranchEditor.createVariableTextText({
+                        variableId: this.variableId,
+                        operator: this.variableTextOperator,
+                        value: typeof this.variableTextValue === 'string' ? this.variableTextValue : '',
+                        ignoreCase: !!this.variableTextIgnoreCase
+                    }, this._codec())];
+                } else {
+                    parameters = [this.conditionType, this.variableId, this.variableValueType,
+                                 this.variableValue, this.variableComparison];
+                }
                 break;
             case 2: // Self Switch
                 parameters = [this.conditionType, this.selfSwitchCh, this.selfSwitchValue];
@@ -1080,6 +1296,14 @@ class ConditionalBranchEditor {
                     type: this.capacityType, id: this.capacityItemId, amount: this.capacityAmount
                 }, this._codec())];
                 break;
+            case 19: { // Once
+                const cleanKey = String(this.onceKey || '').replace(/[\x00-\x1f\x7f]/g, '').trim().slice(0, 64) || 'once_1';
+                parameters = [12, ConditionalBranchEditor.createOnceText({
+                    scope: this.onceScope === 'global' ? 'global' : 'event',
+                    key: cleanKey
+                }, this._codec())];
+                break;
+            }
             default:
                 parameters = [this.conditionType];
                 break;

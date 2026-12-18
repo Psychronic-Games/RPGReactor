@@ -1326,15 +1326,13 @@ class MapEditor3D {
 
     /**
      * Give the scene its backdrop: the editor's own theme colour behind the
-     * map, so the viewport does not fight whatever palette is in use. No fog:
-     * the game draws none, and a fog measured from the eye greyed out the far
-     * side of even a small map from the game's own camera distance.
+     * map, so the viewport does not fight whatever palette is in use.
      */
     applyAtmosphere(mapData) {
         if (!this.mapScene) return;
         const scene = this.mapScene.scene();
         scene.background = new THREE.Color(this.skyColour());
-        scene.fog = null;
+        this.mapScene.setMapFog(mapData?.reactor3d?.lighting?.fog);
     }
 
     skyColour() {
@@ -6580,7 +6578,8 @@ class MapEditor3D {
                 // Whatever changed behind the cover is drawn when it lifts.
                 if (this._covered) { this._covered = false; this.requestRender(); }
                 this.stepFly(now);
-                const lightsLive = !!window.reactor?.lightingManager?.wants3DFrames?.() || this.effectLightsAnimate();
+                const lighting = window.reactor?.lightingManager;
+                const lightsLive = !!lighting?.wants3DFrames?.() || (lighting?.previewLighting !== false && this.effectLightsAnimate());
                 const stepped = this.stepAnimations(now);
                 const active = this.previewActive(now) || stepped;
                 // While the view moves, the reflection capture takes a face every other draw (`render`).
@@ -7069,10 +7068,11 @@ class MapEditor3D {
         if (typeof Reactor3D !== 'undefined' && Reactor3D.DrawBatches) Reactor3D.DrawBatches.flush(this.renderer);
         // The shadow maps, before any pass hides a group: the same step the
         // game's viewport takes, from the same lights the feed just synced.
-        this.mapScene.renderShadows?.(this.renderer, this.currentMap());
+        const previewLighting = window.reactor?.lightingManager?.previewLighting !== false;
+        if (previewLighting) this.mapScene.renderShadows?.(this.renderer, this.currentMap());
         // The still, flickering and pulsing lights from the baked volume, the
         // moving ones gathered once a frame (Reactor3D.LightVolume), as in the game.
-        if (typeof Reactor3D !== 'undefined' && Reactor3D.LightVolume) Reactor3D.LightVolume.frame(this.renderer, this.mapScene, this.currentMap());
+        if (previewLighting && typeof Reactor3D !== 'undefined' && Reactor3D.LightVolume) Reactor3D.LightVolume.frame(this.renderer, this.mapScene, this.currentMap());
         // A face of the reflection capture, as the game takes it.
         // A frame after one that showed nothing shiny takes none, once the cube is whole (`Reflections.idle`).
         const reflections = typeof Reactor3D !== 'undefined' ? Reactor3D.Reflections : null;

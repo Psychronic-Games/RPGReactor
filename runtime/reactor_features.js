@@ -23,6 +23,7 @@
         unsellableItems: ["rrFeatures.unsellableItems", true],
         enemyRanges: ["rrFeatures.enemyRanges", true],
         spriteTransforms: ["rrFeatures.spriteTransforms", true],
+        commonEventHooks: ["rrFeatures.commonEventHooks", true],
         mapBattles: ["rrFeatures.mapBattles", true],
         equipSlotLayouts: ["rrFeatures.equipSlotLayouts", true],
         enemyEquipment: ["rrFeatures.enemyEquipment", false],

@@ -15,7 +15,8 @@ class LightingManager {
     /** Bumped with every Lighting change; shown at the panel's foot. */
     static BUILD = 'r14 · 2026-09-04';
 
-    constructor(projectController) {
+    constructor(projectController, previewLighting = true) {
+        this.previewLighting = previewLighting;
         this.projectController = projectController;
         this.active = false;
         this.selectedId = null;
@@ -63,6 +64,13 @@ class LightingManager {
 
     //-------------------------------------------------------------------------
     // Mode
+
+    setPreviewLighting(enabled) {
+        this.previewLighting = enabled;
+        this.render();
+        this._sync3D();
+        this._requestViews();
+    }
 
     setActive(enabled) {
         if (enabled) window.reactor?.claimMapTool?.('lighting');
@@ -510,7 +518,7 @@ class LightingManager {
      * `countOpen` false asks only what the game does, the open tool aside.
      */
     lit(map = this.map(), modelLights = 0, threeD = false, countOpen = true) {
-        if (!map || typeof Reactor3D === 'undefined') return false;
+        if (!map || typeof Reactor3D === 'undefined' || (countOpen && this.previewLighting === false)) return false;
         const open = countOpen && this.active;
         if (!Reactor3D.mapLightingChoice) return open || modelLights > 0 || this.lights().length > 0;
         const said = Reactor3D.mapLightingChoice(map);
@@ -1547,6 +1555,8 @@ class LightingManager {
         const map3d = this.mapEditor3D();
         const scene = map3d?.mapScene;
         if (!map3d?.isEnabled?.() || !scene || typeof Reactor3D === 'undefined' || !Reactor3D.extensionsLoaded?.()) return;
+        const map = this.map();
+        scene.setMapFog?.(map?.reactor3d?.lighting?.fog);
         const ambient = this.ambient();
         // Lights that placed models carry (a light-type model effect), resolved by the 3D view each frame.
         const modelLights = Array.isArray(Reactor3D._editorEffectLights) ? Reactor3D._editorEffectLights : [];
@@ -1558,6 +1568,10 @@ class LightingManager {
             if (this._unlitScene !== scene) {
                 this._unlitScene = scene;
                 scene.syncLights?.(null);
+            }
+            if (!this.previewLighting) {
+                Reactor3D.packLightUniforms([], null);
+                this._update3DRing(scene);
             }
             return;
         }
@@ -1577,7 +1591,6 @@ class LightingManager {
             angle: light.angle, width: light.width, yaw: -light.yaw, pitch: light.pitch, occlude: light.occlude, daylight: light.daylight,
             shadow: light.shadow
         })).concat(modelLights));
-        const map = this.map();
         const focus = map ? { x: map.width / 2, y: map.height / 2 } : null;
         scene.syncLights?.(focus);
         this._update3DRing(scene);
@@ -1599,7 +1612,7 @@ class LightingManager {
      * always while the panel works, and while any placed light animates.
      */
     wants3DFrames() {
-        return this.hasAnimatedLights();
+        return this.previewLighting && this.hasAnimatedLights();
     }
 
     /** Feed the compositor and have the 3D view draw what it now holds. */
@@ -2038,6 +2051,11 @@ class LightingManager {
         }
         box.appendChild(presets);
         this._ambientControls = { level, readout, colour };
+        this._fogControls = null;
+        if (typeof Reactor3D !== 'undefined' && Reactor3D.isMap3D?.(this.map())) {
+            this._buildFogControls(box);
+            this._syncFogControls();
+        }
         return card.section;
     }
 
@@ -2059,6 +2077,57 @@ class LightingManager {
         this._syncAmbientControls();
         this.render();
         this._sync3D();
+    }
+
+    _buildFogControls(box) {
+        const mode = this._el('select', 'lit-select');
+        mode.setAttribute('aria-label', this._k('lit.fog'));
+        for (const [value, key] of [['none', 'lit.fogNone'], ['linear', 'lit.fogLinear'], ['exponential', 'lit.fogExponential']]) {
+            const option = this._el('option', '', this._k(key));
+            option.value = value;
+            mode.appendChild(option);
+        }
+        const save = (change, done = true) => this._setAmbient({
+            fog: Reactor3D.normalizeMapFog({ ...this._mapFog(), ...change })
+        }, done);
+        mode.addEventListener('change', () => save({ mode: mode.value }));
+        box.appendChild(this._row(this._k('lit.fog'), mode));
+        const color = this._colour(this._mapFog().color, value => save({ color: value }, false), value => save({ color: value }));
+        const colorRow = this._row(this._k('lit.color'), color);
+        box.appendChild(colorRow);
+        const fields = {};
+        for (const [key, label, min, max, step] of [
+            ['near', 'lit.fogNear', 0, 4095, 0.1],
+            ['far', 'lit.fogFar', 0.1, 4096, 0.1],
+            ['density', 'lit.fogDensity', 0, 2, 0.001]
+        ]) {
+            const input = this._el('input', 'lit-input');
+            input.type = 'number';
+            Object.assign(input, { min, max, step });
+            input.setAttribute('aria-label', this._k(label));
+            input.addEventListener('change', () => save({ [key]: input.value }));
+            const row = this._row(this._k(label), input);
+            box.appendChild(row);
+            fields[key] = { input, row };
+        }
+        this._fogControls = { mode, color, colorRow, ...fields };
+    }
+
+    _mapFog() {
+        return Reactor3D.normalizeMapFog(this.map()?.reactor3d?.lighting?.fog);
+    }
+
+    _syncFogControls() {
+        const controls = this._fogControls;
+        if (!controls) return;
+        const fog = this._mapFog();
+        controls.mode.value = fog.mode;
+        controls.colorRow.hidden = fog.mode === 'none';
+        if (controls.color.setValue) controls.color.setValue(fog.color); else controls.color.value = fog.color;
+        for (const key of ['near', 'far', 'density']) {
+            controls[key].input.value = fog[key];
+            controls[key].row.hidden = fog.mode !== (key === 'density' ? 'exponential' : 'linear');
+        }
     }
 
     /** Preset buttons arm click placement or start a drag onto the visible map. */
@@ -2273,6 +2342,7 @@ class LightingManager {
         level.__rrPaint?.();
         readout.textContent = level.value + '%';
         if (colour.setValue) colour.setValue(ambient.ambientColour); else colour.value = ambient.ambientColour;
+        this._syncFogControls();
     }
 
     _typeLabel(type) {

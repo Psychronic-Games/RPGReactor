@@ -427,6 +427,7 @@
             if (values.enabled === null) delete lighting.enabled;
             else lighting.enabled = !!values.enabled;
         }
+        if (values?.fog !== undefined) lighting.fog = values.fog;
         return ambient(mapData);
     };
 

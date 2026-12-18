@@ -103,7 +103,7 @@ test('every surface of the map is lit: tiles, cut-outs, rooms, models, character
         /material\.__reactorShaded = true;\n\s*Reactor3D\.litMaterial\(material\);\n\s*this\._materials\.push\(material\);/,
         /mat\.userData\.baseColor = mat\.color\.clone\(\);\n\s*Reactor3D\.litMaterial\(mat\);/,
         /defaultMat\.__reactorModel = true;\n\s*Reactor3D\.litMaterial\(defaultMat\);/,
-        /fog: false \}\);\n\s*Reactor3D\.litMaterial\(material\);/,
+        /side: THREE\.DoubleSide \}\);\n\s*Reactor3D\.litMaterial\(material\);/,
         /Reactor3D\.straightenBillboardDepth\(material\);\n\s*Reactor3D\.litMaterial\(material\);/
     ];
     for (const site of sites) assert.match(three, site);
