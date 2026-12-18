@@ -8,6 +8,8 @@ class WaitCommandEditor {
         this.modal = null;
         this.callback = null;
         this.duration = 60; // Default 1 second (60 frames)
+        this.random = false;
+        this.durationMax = 60;
     }
 
     /**
@@ -19,9 +21,13 @@ class WaitCommandEditor {
         this.callback = callback;
 
         if (command && command.code === 230) {
-            this.duration = command.parameters[0] || 60;
+            this.duration = command.parameters[0] ?? 60;
+            this.random = command.parameters[1] !== undefined;
+            this.durationMax = command.parameters[1] ?? this.duration;
         } else {
             this.duration = 60;
+            this.random = false;
+            this.durationMax = 60;
         }
 
         if (!this.modal) {
@@ -128,18 +134,58 @@ class WaitCommandEditor {
         const secondsLabel = document.createElement('span');
         secondsLabel.className = 'seconds-label';
         secondsLabel.style.cssText = 'color: var(--color-text-muted); font-size: 12px; margin-left: 8px;';
-        secondsLabel.textContent = `(${(this.duration / 60).toFixed(2)}s)`;
+        const updateSeconds = () => {
+            secondsLabel.textContent = this.random
+                ? `(${(this.duration / 60).toFixed(2)}–${(this.durationMax / 60).toFixed(2)}s)`
+                : `(${(this.duration / 60).toFixed(2)}s)`;
+        };
+        updateSeconds();
 
-        input.addEventListener('input', () => {
-            secondsLabel.textContent = `(${(this.duration / 60).toFixed(2)}s)`;
-        });
+        input.addEventListener('input', updateSeconds);
 
         inputRow.appendChild(input);
+        if (this.random) {
+            const dash = document.createElement('span');
+            dash.textContent = '–';
+            dash.style.cssText = 'color: var(--color-text-muted);';
+            const maxInput = document.createElement('input');
+            maxInput.type = 'number';
+            maxInput.min = 1;
+            maxInput.max = 999;
+            maxInput.value = this.durationMax;
+            maxInput.className = 'duration-max-input';
+            maxInput.style.cssText = input.style.cssText;
+            maxInput.addEventListener('input', (e) => {
+                this.durationMax = parseInt(e.target.value) || 60;
+                updateSeconds();
+            });
+            inputRow.appendChild(dash);
+            inputRow.appendChild(maxInput);
+        }
         inputRow.appendChild(framesLabel);
         inputRow.appendChild(secondsLabel);
 
+        const randomRow = document.createElement('div');
+        randomRow.style.cssText = 'display: flex; align-items: center; gap: 8px;';
+        const randomBox = document.createElement('input');
+        randomBox.type = 'checkbox';
+        randomBox.id = 'wait-random-230';
+        randomBox.checked = this.random;
+        randomBox.addEventListener('change', (e) => {
+            this.random = e.target.checked;
+            if (this.random && this.durationMax < this.duration) this.durationMax = this.duration;
+            this.renderContent();
+        });
+        const randomLabel = document.createElement('label');
+        randomLabel.htmlFor = 'wait-random-230';
+        randomLabel.textContent = tt('Random');
+        randomLabel.style.cssText = 'color: var(--color-text); font-size: 13px; cursor: pointer;';
+        randomRow.appendChild(randomBox);
+        randomRow.appendChild(randomLabel);
+
         content.appendChild(label);
         content.appendChild(inputRow);
+        content.appendChild(randomRow);
 
         container.appendChild(content);
 
@@ -169,7 +215,7 @@ class WaitCommandEditor {
         return {
             code: 230,
             indent: 0,
-            parameters: [this.duration]
+            parameters: this.random ? [this.duration, this.durationMax] : [this.duration]
         };
     }
 

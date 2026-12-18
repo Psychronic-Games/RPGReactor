@@ -12,8 +12,9 @@ class ChangeEXPEditor {
         this.actorSelect = 0; // 0=Fixed, 1=Variable
         this.actorId = 1;
         this.operation = 0; // 0=Increase, 1=Decrease
-        this.operandType = 0; // 0=Constant, 1=Variable
+        this.operandType = 0; // 0=Constant, 1=Variable, 2=Random
         this.operand = 0;
+        this.operandMax = 0;
         this.showLevelUp = false;
     }
 
@@ -31,6 +32,7 @@ class ChangeEXPEditor {
             this.operandType = params[3] || 0;
             this.operand = params[4] || 0;
             this.showLevelUp = params[5] || false;
+            this.operandMax = params[6] ?? 0;
         } else {
             this.actorSelect = 0;
             this.actorId = 1;
@@ -38,6 +40,7 @@ class ChangeEXPEditor {
             this.operandType = 0;
             this.operand = 0;
             this.showLevelUp = false;
+            this.operandMax = 0;
         }
 
         if (!this.modal) {
@@ -331,6 +334,38 @@ class ChangeEXPEditor {
         }
         section.appendChild(varRow);
 
+        // Random radio row: a whole number between two ends.
+        const randRow = document.createElement('div');
+        randRow.style.cssText = 'display: flex; align-items: center; gap: 8px;';
+        const randRadio = document.createElement('input');
+        randRadio.type = 'radio';
+        randRadio.name = 'operand-type-315';
+        randRadio.id = 'random-315';
+        randRadio.checked = (this.operandType === 2);
+        randRadio.addEventListener('change', () => { this.operandType = 2; this.renderContent(); });
+        const randLabel = document.createElement('label');
+        randLabel.htmlFor = 'random-315';
+        randLabel.textContent = tt('Random');
+        randLabel.style.cssText = 'color: var(--color-text); cursor: pointer; min-width: 60px;';
+        randRow.appendChild(randRadio);
+        randRow.appendChild(randLabel);
+        if (this.operandType === 2) {
+            const field = (value, onInput) => {
+                const input = document.createElement('input');
+                input.type = 'number'; input.min = 0; input.max = 99999999; input.value = value;
+                input.style.cssText = 'padding:6px 10px; background-color:var(--color-bg-input); color:var(--color-text); border:1px solid var(--color-border-input); border-radius:3px; font-size:12px; width:100px;';
+                input.addEventListener('input', onInput);
+                return input;
+            };
+            randRow.appendChild(field(this.operand, e => { this.operand = parseInt(e.target.value) || 0; }));
+            const dash = document.createElement('span');
+            dash.textContent = '–';
+            dash.style.cssText = 'color: var(--color-text-muted);';
+            randRow.appendChild(dash);
+            randRow.appendChild(field(this.operandMax, e => { this.operandMax = parseInt(e.target.value) || 0; }));
+        }
+        section.appendChild(randRow);
+
         return section;
     }
 
@@ -345,7 +380,9 @@ class ChangeEXPEditor {
         return {
             code: 315,
             indent: 0,
-            parameters: [this.actorSelect, this.actorId, this.operation, this.operandType, this.operand, this.showLevelUp]
+            parameters: this.operandType === 2
+                ? [this.actorSelect, this.actorId, this.operation, this.operandType, this.operand, this.showLevelUp, this.operandMax]
+                : [this.actorSelect, this.actorId, this.operation, this.operandType, this.operand, this.showLevelUp]
         };
     }
 

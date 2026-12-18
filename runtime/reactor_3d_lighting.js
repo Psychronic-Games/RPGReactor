@@ -11094,6 +11094,7 @@ Reactor3D.Halo = {
             blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, depthTest: false,
             side: THREE.DoubleSide, forceSinglePass: true, fog: false
         });
+        Reactor3D.HalfHaze.enableMapFog(material);
         // A surface with no depth of its own under it (no `rrDepth`) gives everywhere.
         material.defaultAttributeValues = { rrDepth: [1] };
         return material;

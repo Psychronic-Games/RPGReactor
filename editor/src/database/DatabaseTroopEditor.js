@@ -1921,7 +1921,10 @@ class DatabaseTroopEditor {
                 return;
             }
             if (command.code === 111) {
-                this.getCommandEditor('conditionalBranch', ConditionalBranchEditor).show(null, insertCommands, { troop: this.currentTroop });
+                const branchOptions = command.reactor === 'Once'
+                    ? { troop: this.currentTroop, initialConditionType: 19, defaultOnceScope: 'global', existingCommands: page.list, createElse: false }
+                    : { troop: this.currentTroop, defaultOnceScope: 'global', existingCommands: page.list };
+                this.getCommandEditor('conditionalBranch', ConditionalBranchEditor).show(null, insertCommands, branchOptions);
                 return;
             }
             if (command.code === 112 || command.code === 413) {
