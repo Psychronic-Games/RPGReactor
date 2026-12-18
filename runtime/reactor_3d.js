@@ -12487,7 +12487,7 @@ Reactor3D.beamBodyMaterial = function() {
 };
 
 Reactor3D.MapScene.prototype.clear = function() {
-    this.setMapFog(null);
+    if (typeof this.setMapFog === "function") this.setMapFog(null);
     Reactor3D.EffekseerScene?.stopScene(this._scene);
     Reactor3D.CoveredFloor?._scenes.delete(this._scene);
     this._animated = [];
@@ -13942,17 +13942,20 @@ Reactor3D.renderBlocker = function(mapData) {
         if (typeof Game_Player !== "undefined" && Game_Player.prototype.moveByInput
             && !Game_Player.prototype.moveByInput.__reactorCamera3d) {
             const player = Game_Player.prototype;
-            const baseIsMoving = player.isMoving;
+            const ownIsMoving = Object.prototype.hasOwnProperty.call(player, "isMoving") ? player.isMoving : null;
             player.isMoving = function() {
                 const state = currentPosition(this);
-                return state ? Boolean(state.animating && state.walking) : baseIsMoving.call(this);
+                if (state) return Boolean(state.animating && state.walking);
+                return ownIsMoving ? ownIsMoving.call(this) : Game_CharacterBase.prototype.isMoving.call(this);
             };
-            const baseUpdateAnimation = player.updateAnimation;
+            const ownUpdateAnimation = Object.prototype.hasOwnProperty.call(player, "updateAnimation") ? player.updateAnimation : null;
             player.updateAnimation = function() {
                 const state = currentPosition(this);
                 if (state) state.animating = true;
                 try {
-                    return baseUpdateAnimation.apply(this, arguments);
+                    return ownUpdateAnimation
+                        ? ownUpdateAnimation.apply(this, arguments)
+                        : Game_CharacterBase.prototype.updateAnimation.apply(this, arguments);
                 } finally {
                     if (state) state.animating = false;
                 }
