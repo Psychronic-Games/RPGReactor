@@ -1,6 +1,6 @@
 # Resource Pools
 
-RPG Maker MZ gives every battler three resource pools: HP, MP and TP. RPG Reactor lets you turn MP or TP off for a whole project, for example in a game with no magic or one where TP means nothing. This page covers that, how to shorten the trait picker to match, and the planned support for extra pools such as Stamina or Rage.
+RPG Maker MZ gives every battler three resource pools: HP, MP and TP. RPG Reactor lets you turn MP or TP off for a whole project, shorten the trait picker to match, and define extra resource pools such as Stamina or Rage.
 
 ## Turning MP or TP off
 
@@ -74,11 +74,9 @@ Every skill list gets its cost from `skillMpCost` and `skillTpCost`, so a plugin
 
 Plugins that draw HP, MP and TP with their own sprites, such as the VisuStella Battle Core and Core Engine gauges, do not read this setting. Hide MP or TP through that plugin's own settings.
 
-## Planned: extra pools
+## Extra resource pools
 
-Extra pools are not built yet. This section describes the plan so you know what is coming.
-
-A project will define its own pools, such as Stamina, Rage, Ammo, Heat or Focus, on a **Database › Resource Pools** page, stored in `System.json` as `rrPools`:
+Projects can define extra battler resource pools (such as Stamina, Rage, Ammo, Heat or Focus) in **Database › System 1 › Resource Pools › Extra Resource Pools**, stored in `System.json` as `rrPools`:
 
 ```json
 {
@@ -96,18 +94,12 @@ A project will define its own pools, such as Stamina, Rage, Ammo, Heat or Focus,
 }
 ```
 
-- **`max`** is a fixed number, a share of a parameter (for example 50% of Max MP), or a formula.
-- **`start`** is `full`, `empty` or a percentage, applied at battle start unless `keepAfterBattle` is on.
-- **`regen`** and **`onDamage`** refill the pool each turn or when HP is lost.
-- **`classes`** limits the pool to some classes; empty means everyone. Enemies get it through a note tag such as `<pool rage: 50>`.
-
-Planned uses:
-
-- **Skill costs** in any pool, several per skill, stored as `rrCosts: [{ "pool": "rage", "amount": 30 }]` beside MZ's `mpCost` and `tpCost`.
-- **Damage formulas**: `a.pool('rage')`, `a.poolMax('rage')` and `a.poolRate('rage')`, and a pool damage type.
-- **Traits** for pool max, regeneration, cost rate, charge rate and keeping the pool after battle, on a **Pools** tab of the trait picker. MZ ignores them on export.
-- **Display**: gauges in stock windows and in Reactor menus and HUDs (`pool:<id>`), and a `\PL[rage]` text code.
-- **Saves**: pool values are saved with each battler. Older saves load with every pool at its start value.
-- **Plugins**: when VisuStella Skills & States Core or a similar plugin handles skill costs, Reactor will leave costs to it and still offer `a.pool()`. The importer will convert recognised cost note tags, such as `<Rage Cost: 20>` (YEP) and `<Cost: 20 Rage>` (VisuStella), when the project has a pool of that name.
-
-The first version is planned to cover one pool with storage, start value and per-turn regeneration, one extra skill cost, a battle gauge and `a.pool(id)` in formulas. Traits, effects, pool damage, menus, the importer and plugin settings come after.
+- **`max`** is a fixed number (`{ "kind": "fixed", "value": 100 }`), a percentage of a parameter (`{ "kind": "param", "paramId": 1, "rate": 50 }`), or a formula (`{ "kind": "formula", "expr": "a.level * 10" }`).
+- **`start`** is `"empty"`, `"full"`, or a percentage (`0` to `100`), applied on battle start, battle end, and Recover All unless `keepAfterBattle` is on.
+- **`regen`** refills (or drains) the pool each turn (`perTurn`, flat or percent of max). **`onDamage`** adds a flat amount whenever the battler takes HP damage.
+- **`classes`** limits the pool to specific class IDs; empty means every actor has it. Enemies opt in via the note tag `<pool id: max>` (for example `<pool rage: 50>`).
+- **Skill costs**: set per-pool costs on **Database › Skills › Invocation**, stored as `rrCosts: [{ "pool": "rage", "amount": 30 }]` beside MZ's `mpCost` and `tpCost`.
+- **Formulas and scripts**: every battler exposes `a.hasPool(id)`, `a.pool(id)`, `a.poolMax(id)`, `a.poolRate(id)`, `a.setPool(id, value)`, and `a.gainPool(id, delta)`.
+- **Display**: stock windows place `"pool:<id>"` gauges using `Sprite_Gauge` according to `show.battle` and `show.menu`, `Window_SkillList` draws custom pool costs with the pool's abbreviation and primary color, and messages support `\PL[id]` (party leader) or `\PL[actorId:id]`.
+- **Saves**: values are saved on each battler in `_rrPools`. Older saves lazily initialize any missing pool to its start value.
+- **Plugin compatibility**: turning off **Custom Resource Pools** in **Database › Reactor Features** (`rrFeatures.customResourcePools`) hides the editor controls and makes `Game_BattlerBase.customPools()` return empty so skill-cost plugins can handle custom resources without interference.

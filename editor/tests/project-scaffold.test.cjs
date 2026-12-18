@@ -11,6 +11,7 @@ const workspaceRoot = path.resolve(editorRoot, '..');
 function loadBrowserClass(filePath, className) {
     const source = fs.readFileSync(filePath, 'utf8');
     return vm.runInNewContext(`${source}\n${className};`, {
+        RRJson: require('../src/utils/JsonFiles.js'),
         console,
         process,
         require,

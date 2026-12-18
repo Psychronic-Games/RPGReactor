@@ -350,6 +350,460 @@ class DatabaseReferenceFinder {
         }
         return refs;
     }
+
+    /**
+     * Remap one event command's structured database references in place (or count
+     * them when `dryRun` is true). Supports one-way redirect (`fromId -> toId`)
+     * and collision-free swaps (`swap: true`).
+     */
+    static remapCommandParameters(code, params, targetType, fromId, toId, options = {}) {
+        if (!Array.isArray(params)) return 0;
+        const dryRun = !!options.dryRun;
+        const swap = !!options.swap;
+        const mapId = value => {
+            const n = Number(value);
+            if (!Number.isInteger(n) || n <= 0) return null;
+            if (n === fromId) return toId;
+            if (swap && n === toId) return fromId;
+            return null;
+        };
+        let changes = 0;
+        const touch = (type, index) => {
+            if (type !== targetType) return;
+            const next = mapId(params[index]);
+            if (next === null) return;
+            changes++;
+            if (!dryRun) params[index] = next;
+        };
+        const actorEx = () => { if (params[0] === 0) touch('actors', 1); };
+
+        switch (code) {
+            case 111:
+                switch (params[0]) {
+                    case 4:
+                        touch('actors', 1);
+                        if (params[2] === 2) touch('classes', 3);
+                        else if (params[2] === 3) touch('skills', 3);
+                        else if (params[2] === 4) touch('weapons', 3);
+                        else if (params[2] === 5) touch('armors', 3);
+                        else if (params[2] === 6) touch('states', 3);
+                        break;
+                    case 5: if (params[2] === 1) touch('states', 3); break;
+                    case 8: touch('items', 1); break;
+                    case 9: touch('weapons', 1); break;
+                    case 10: touch('armors', 1); break;
+                }
+                break;
+            case 117: touch('commonEvents', 0); break;
+            case 132:
+                if (targetType === 'musicSequences' && params[0] && typeof params[0].sequence === 'string') {
+                    const match = /^library:(\d+)$/.exec(params[0].sequence);
+                    if (match) {
+                        const next = mapId(Number(match[1]));
+                        if (next !== null) {
+                            changes++;
+                            if (!dryRun) params[0].sequence = `library:${next}`;
+                        }
+                    }
+                }
+                break;
+            case 126: touch('items', 0); break;
+            case 127: touch('weapons', 0); break;
+            case 128: touch('armors', 0); break;
+            case 129: touch('actors', 0); break;
+            case 212: touch('animations', 1); break;
+            case 282: touch('tilesets', 0); break;
+            case 301: if (params[0] === 0) touch('troops', 1); break;
+            case 302: case 605: {
+                const goods = { 0: 'items', 1: 'weapons', 2: 'armors' }[params[0]];
+                if (goods) touch(goods, 1);
+                break;
+            }
+            case 303: touch('actors', 0); break;
+            case 311: case 312: case 314: case 315: case 316: case 317: case 326:
+                actorEx();
+                break;
+            case 313: actorEx(); touch('states', 3); break;
+            case 318: actorEx(); touch('skills', 3); break;
+            case 319:
+                touch('actors', 0);
+                touch(params[1] === 1 ? 'weapons' : 'armors', 2);
+                break;
+            case 320: case 322: case 324: case 325: touch('actors', 0); break;
+            case 321: touch('actors', 0); touch('classes', 1); break;
+            case 333: touch('states', 2); break;
+            case 336: touch('enemies', 1); break;
+            case 337: touch('animations', 1); break;
+            case 339:
+                if (params[0] === 1) touch('actors', 1);
+                touch('skills', 2);
+                break;
+        }
+        return changes;
+    }
+
+    /**
+     * Scan project maps (Map###.json on disk, using the live open `currentMap`
+     * in memory for its own map ID) for structured references to `(targetType, targetId)`.
+     */
+    findMapReferences(targetType, targetId, options = {}) {
+        const id = Number(targetId);
+        if (!DatabaseReferenceFinder.targetTypes.includes(targetType)) return [];
+        if (!Number.isInteger(id) || id <= 0) return [];
+
+        const maps = this._loadProjectMaps(options);
+        const found = new Map();
+        const addHit = (mapId, mapName, eventId, eventName, where, opts = {}) => {
+            const key = JSON.stringify([mapId, eventId ?? 0, where, opts.page ?? null]);
+            const existing = found.get(key);
+            if (existing) { existing.count++; return; }
+            found.set(key, {
+                type: 'map',
+                id: mapId,
+                mapId,
+                mapName,
+                eventId: eventId ?? null,
+                eventName: eventName || '',
+                where,
+                whereKind: opts.whereKind || 'text',
+                page: opts.page ?? null,
+                count: 1
+            });
+        };
+
+        for (const entry of maps) {
+            const { mapId, mapName, mapData } = entry;
+            if (!mapData || typeof mapData !== 'object') continue;
+            if (targetType === 'tilesets' && Number(mapData.tilesetId) === id) {
+                addHit(mapId, mapName, null, '', 'Tileset');
+            }
+            if (targetType === 'troops' && Array.isArray(mapData.encounterList)) {
+                for (const enc of mapData.encounterList) {
+                    if (Number(enc?.troopId) === id) addHit(mapId, mapName, null, '', 'Encounters');
+                }
+            }
+            if (targetType === 'musicSequences') {
+                for (const [field, label] of [['bgm', 'BGM'], ['bgs', 'BGS']]) {
+                    const match = /^library:(\d+)$/.exec(String(mapData[field]?.sequence || ''));
+                    if (match && Number(match[1]) === id) addHit(mapId, mapName, null, '', label);
+                }
+            }
+            for (const ev of Array.isArray(mapData.events) ? mapData.events : []) {
+                if (!ev || !Number.isInteger(ev.id) || ev.id <= 0) continue;
+                const pages = Array.isArray(ev.pages) ? ev.pages : [];
+                pages.forEach((page, idx) => {
+                    const pageNumber = idx + 1;
+                    const cond = page?.conditions;
+                    if (targetType === 'items' && cond?.itemValid && Number(cond.itemId) === id) {
+                        addHit(mapId, mapName, ev.id, ev.name, 'Page condition', { page: pageNumber });
+                    }
+                    if (targetType === 'actors' && cond?.actorValid && Number(cond.actorId) === id) {
+                        addHit(mapId, mapName, ev.id, ev.name, 'Page condition', { page: pageNumber });
+                    }
+                    for (const command of Array.isArray(page?.list) ? page.list : []) {
+                        if (!command || !Array.isArray(command.parameters)) continue;
+                        const name = DatabaseReferenceFinder.commandNames[command.code];
+                        if (!name) continue;
+                        for (const ref of DatabaseReferenceFinder.commandReferences(command.code, command.parameters)) {
+                            if (ref.type === targetType && ref.id === id) {
+                                addHit(mapId, mapName, ev.id, ev.name, name, { whereKind: 'eventCommand', page: pageNumber });
+                            }
+                        }
+                    }
+                });
+            }
+        }
+        return Array.from(found.values());
+    }
+
+    /**
+     * Remap structured references to `(targetType, fromId)` to `toId` (or swap
+     * `fromId <-> toId` when `options.swap` is true) across the entire database
+     * and optionally across project maps (`options.includeMaps`).
+     *
+     * Pass `{ dryRun: true }` to preview counts without mutating data or writing files.
+     */
+    remapReferences(targetType, fromId, toId, options = {}) {
+        const src = Number(fromId);
+        const dst = Number(toId);
+        if (!DatabaseReferenceFinder.targetTypes.includes(targetType)
+            || !Number.isInteger(src) || src <= 0
+            || !Number.isInteger(dst) || dst <= 0
+            || src === dst) {
+            return { databaseChanges: 0, mapChanges: 0, mapsTouched: [] };
+        }
+        const dryRun = !!options.dryRun;
+        const swap = !!options.swap;
+        const mapId = value => {
+            const n = Number(value);
+            if (!Number.isInteger(n) || n <= 0) return null;
+            if (n === src) return dst;
+            if (swap && n === dst) return src;
+            return null;
+        };
+
+        let databaseChanges = 0;
+        const touchObj = (type, obj, key) => {
+            if (type !== targetType || !obj) return;
+            const next = mapId(obj[key]);
+            if (next === null) return;
+            databaseChanges++;
+            if (!dryRun) obj[key] = next;
+        };
+        const touchTraits = entry => {
+            for (const trait of entry?.traits || []) {
+                const ref = DatabaseReferenceFinder.traitRefs[trait?.code];
+                if (ref) touchObj(ref.type, trait, 'dataId');
+            }
+        };
+        const touchCommandList = list => {
+            if (!Array.isArray(list)) return;
+            for (const cmd of list) {
+                if (!cmd || !Array.isArray(cmd.parameters)) continue;
+                databaseChanges += DatabaseReferenceFinder.remapCommandParameters(
+                    cmd.code, cmd.parameters, targetType, src, dst, { dryRun, swap }
+                );
+            }
+        };
+
+        // Battle presentation & action sequences
+        for (const kind of ['skills', 'items', 'weapons', 'actors', 'enemies']) {
+            for (const binding of Object.values(this.databaseManager?.data?.battlePresentation?.[kind] || {})) {
+                if (binding?.mode === 'sequence') touchObj('actionSequences', binding, 'sequenceId');
+                if (kind === 'actors' && binding?.unarmed?.mode === 'sequence') {
+                    touchObj('actionSequences', binding.unarmed, 'sequenceId');
+                }
+            }
+        }
+        this._records('actionSequences').forEach(sequence => {
+            for (const step of sequence.steps || []) {
+                if (step?.type === 'animation') touchObj('animations', step, 'animationId');
+            }
+        });
+
+        this._records('actors').forEach(actor => {
+            touchObj('classes', actor, 'classId');
+            this._equipBindings(actor).forEach(({ etypeId, slotIndex }) => {
+                if (Array.isArray(actor.equips)) {
+                    touchObj(etypeId === 1 ? 'weapons' : 'armors', actor.equips, slotIndex);
+                }
+            });
+            touchTraits(actor);
+        });
+
+        this._records('classes').forEach(klass => {
+            for (const learning of klass.learnings || []) touchObj('skills', learning, 'skillId');
+            touchTraits(klass);
+        });
+
+        for (const type of ['skills', 'items']) {
+            this._records(type).forEach(entry => {
+                touchObj('animations', entry, 'animationId');
+                for (const effect of entry.effects || []) {
+                    const ref = DatabaseReferenceFinder.effectRefs[effect?.code];
+                    if (ref) touchObj(ref.type, effect, 'dataId');
+                }
+            });
+        }
+
+        this._records('weapons').forEach(weapon => {
+            touchObj('animations', weapon, 'animationId');
+            touchTraits(weapon);
+        });
+        this._records('armors').forEach(touchTraits);
+        this._records('states').forEach(touchTraits);
+
+        this._records('enemies').forEach(enemy => {
+            for (const action of enemy.actions || []) {
+                if (!(Number(action?.skillId) > 0) && Number(action?.rrItemId) > 0) {
+                    touchObj('items', action, 'rrItemId');
+                } else {
+                    touchObj('skills', action, 'skillId');
+                }
+            }
+            for (const row of enemy.rrItems || []) touchObj('items', row, 'itemId');
+            for (const drop of enemy.dropItems || []) {
+                const type = DatabaseReferenceFinder.dropKinds[drop?.kind];
+                if (type) touchObj(type, drop, 'dataId');
+            }
+            for (const row of enemy.rrEquipment || []) {
+                const type = DatabaseReferenceFinder.dropKinds[row?.kind];
+                if (type) touchObj(type, row, 'itemId');
+            }
+            touchTraits(enemy);
+        });
+
+        this._records('troops').forEach(troop => {
+            if (targetType === 'musicSequences' && troop.battleBgm && typeof troop.battleBgm.sequence === 'string') {
+                const match = /^library:(\d+)$/.exec(troop.battleBgm.sequence);
+                if (match) {
+                    const next = mapId(Number(match[1]));
+                    if (next !== null) {
+                        databaseChanges++;
+                        if (!dryRun) troop.battleBgm.sequence = `library:${next}`;
+                    }
+                }
+            }
+            for (const member of troop.members || []) touchObj('enemies', member, 'enemyId');
+            for (const page of troop.pages || []) {
+                if (page?.conditions?.actorValid) touchObj('actors', page.conditions, 'actorId');
+                touchCommandList(page?.list);
+            }
+        });
+
+        this._records('commonEvents').forEach(event => touchCommandList(event.list));
+
+        const system = this.databaseManager?.getSystem?.();
+        if (Array.isArray(system?.partyMembers)) {
+            for (let i = 0; i < system.partyMembers.length; i++) {
+                touchObj('actors', system.partyMembers, i);
+            }
+        }
+        const hooks = system?.rrCommonEventHooks;
+        if (hooks && typeof hooks === 'object') {
+            for (const key of Object.keys(hooks)) {
+                touchObj('commonEvents', hooks, key);
+            }
+        }
+
+        // Optional map scan & remap
+        let mapChanges = 0;
+        const mapsTouched = [];
+        if (options.includeMaps) {
+            const maps = this._loadProjectMaps(options);
+            const fsMod = options.fs || this.databaseManager?.fs || null;
+            for (const entry of maps) {
+                const { mapId: idNum, mapData, filePath, isCurrentMap } = entry;
+                if (!mapData || typeof mapData !== 'object') continue;
+                let count = 0;
+                const touchMapField = (type, obj, key) => {
+                    if (type !== targetType || !obj) return;
+                    const next = mapId(obj[key]);
+                    if (next === null) return;
+                    count++;
+                    if (!dryRun) obj[key] = next;
+                };
+                touchMapField('tilesets', mapData, 'tilesetId');
+                for (const enc of Array.isArray(mapData.encounterList) ? mapData.encounterList : []) {
+                    touchMapField('troops', enc, 'troopId');
+                }
+                if (targetType === 'musicSequences') {
+                    for (const field of ['bgm', 'bgs']) {
+                        if (mapData[field] && typeof mapData[field].sequence === 'string') {
+                            const match = /^library:(\d+)$/.exec(mapData[field].sequence);
+                            if (match) {
+                                const next = mapId(Number(match[1]));
+                                if (next !== null) {
+                                    count++;
+                                    if (!dryRun) mapData[field].sequence = `library:${next}`;
+                                }
+                            }
+                        }
+                    }
+                }
+                for (const ev of Array.isArray(mapData.events) ? mapData.events : []) {
+                    if (!ev) continue;
+                    for (const page of Array.isArray(ev.pages) ? ev.pages : []) {
+                        if (page?.conditions?.itemValid) touchMapField('items', page.conditions, 'itemId');
+                        if (page?.conditions?.actorValid) touchMapField('actors', page.conditions, 'actorId');
+                        for (const cmd of Array.isArray(page?.list) ? page.list : []) {
+                            if (!cmd || !Array.isArray(cmd.parameters)) continue;
+                            count += DatabaseReferenceFinder.remapCommandParameters(
+                                cmd.code, cmd.parameters, targetType, src, dst, { dryRun, swap }
+                            );
+                        }
+                    }
+                }
+                if (count > 0) {
+                    mapChanges += count;
+                    mapsTouched.push(idNum);
+                    if (!dryRun && !isCurrentMap && filePath && fsMod) {
+                        const serialized = JSON.stringify(mapData);
+                        if (typeof options.writeFile === 'function') {
+                            options.writeFile(filePath, serialized);
+                        } else if (typeof this.databaseManager?._writeFileAtomic === 'function') {
+                            this.databaseManager._writeFileAtomic(fsMod, filePath, serialized);
+                        } else if (typeof fsMod.writeFileSync === 'function') {
+                            fsMod.writeFileSync(filePath, serialized, 'utf8');
+                        }
+                    }
+                }
+            }
+        }
+
+        if (!dryRun && databaseChanges > 0 && this.databaseManager) {
+            this.databaseManager.mutationGeneration = (this.databaseManager.mutationGeneration || 0) + 1;
+        }
+        return { databaseChanges, mapChanges, mapsTouched };
+    }
+
+    /** Load map data records from disk plus the live `currentMap` when provided. */
+    _loadProjectMaps(options = {}) {
+        const fsMod = options.fs || this.databaseManager?.fs || null;
+        const pathMod = options.path || this.databaseManager?.path || null;
+        const projectPath = options.projectPath || this.databaseManager?.projectPath || null;
+        const currentMap = options.currentMap || null;
+        const currentMapId = Number(currentMap?.id) || 0;
+        const out = [];
+        const seen = new Set();
+
+        const mapInfos = Array.isArray(this.databaseManager?.data?.mapInfos)
+            ? this.databaseManager.data.mapInfos
+            : [];
+        const nameById = new Map();
+        for (const info of mapInfos) {
+            if (info && Number.isInteger(info.id) && info.id > 0) {
+                nameById.set(info.id, info.name || '');
+            }
+        }
+
+        if (currentMap && currentMapId > 0) {
+            seen.add(currentMapId);
+            out.push({
+                mapId: currentMapId,
+                mapName: nameById.get(currentMapId) || currentMap.displayName || '',
+                mapData: currentMap,
+                filePath: (projectPath && pathMod)
+                    ? pathMod.join(projectPath, 'data', `Map${String(currentMapId).padStart(3, '0')}.json`)
+                    : null,
+                isCurrentMap: true
+            });
+        }
+
+        if (projectPath && fsMod && pathMod) {
+            const dataDir = pathMod.join(projectPath, 'data');
+            const candidateIds = new Set(nameById.keys());
+            if (candidateIds.size === 0 && typeof fsMod.readdirSync === 'function' && fsMod.existsSync?.(dataDir)) {
+                try {
+                    for (const file of fsMod.readdirSync(dataDir)) {
+                        const match = /^Map(\d{3})\.json$/i.exec(file);
+                        if (match) candidateIds.add(parseInt(match[1], 10));
+                    }
+                } catch (_) { /* ignore unreadable directory */ }
+            }
+            for (const mapId of [...candidateIds].sort((a, b) => a - b)) {
+                if (seen.has(mapId) || mapId <= 0) continue;
+                const filePath = pathMod.join(dataDir, `Map${String(mapId).padStart(3, '0')}.json`);
+                if (!fsMod.existsSync?.(filePath)) continue;
+                try {
+                    const parsed = typeof RRJson !== 'undefined' && RRJson.read
+                        ? RRJson.read(fsMod, filePath)
+                        : JSON.parse(fsMod.readFileSync(filePath, 'utf8'));
+                    if (parsed && typeof parsed === 'object') {
+                        seen.add(mapId);
+                        out.push({
+                            mapId,
+                            mapName: nameById.get(mapId) || parsed.displayName || '',
+                            mapData: parsed,
+                            filePath,
+                            isCurrentMap: false
+                        });
+                    }
+                } catch (_) { /* skip unreadable map file */ }
+            }
+        }
+        return out;
+    }
 }
 
 if (typeof module !== 'undefined' && module.exports) module.exports = DatabaseReferenceFinder;

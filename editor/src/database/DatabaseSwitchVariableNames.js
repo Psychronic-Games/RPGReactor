@@ -67,8 +67,22 @@ class DatabaseSwitchVariableNames {
         }
         const summary = make('span', 'rr-db-sv-summary');
         filters.append(summary);
+        const organizeBar = make('div', 'rr-db-sv-organize');
+        organizeBar.style.cssText = 'display:flex;gap:6px;align-items:center;padding:0 8px 6px;';
+        const folderSelect = make('select', 'rr-db-sv-folder-filter');
+        folderSelect.setAttribute('aria-label', tt('Folder'));
+        folderSelect.style.cssText = 'flex:1;min-width:0;padding:3px 6px;background-color:var(--color-bg-panel);border:1px solid var(--color-border-input);border-radius:3px;color:var(--color-text);font-size:11px;';
+        const sortSelect = make('select', 'rr-db-sv-sort');
+        sortSelect.setAttribute('aria-label', tt('Sort:'));
+        sortSelect.style.cssText = 'width:90px;padding:3px 6px;background-color:var(--color-bg-panel);border:1px solid var(--color-border-input);border-radius:3px;color:var(--color-text);font-size:11px;';
+        for (const [val, label] of [['id', 'By ID'], ['name', 'By Name'], ['folder', 'By Folder']]) {
+            const opt = make('option', '', tt(label));
+            opt.value = val;
+            sortSelect.append(opt);
+        }
+        organizeBar.append(folderSelect, sortSelect);
         const list = make('div', 'rr-picker-list rr-db-sv-list rr-accent-scrollbar');
-        pane.append(searchBox, filters, list);
+        pane.append(searchBox, filters, organizeBar, list);
 
         // The chosen one.
         const card = make('div', 'rr-db-sv-detail');
@@ -86,6 +100,18 @@ class DatabaseSwitchVariableNames {
         name.autocomplete = 'off';
         name.setAttribute('aria-label', tt('Name'));
         nameSection.append(nameHeader, name);
+        const folderSection = make('div', 'rr-db-sv-section');
+        const folderHeader = make('div', 'rr-db-sv-section-header', tt('Folder'));
+        const folderInput = make('input', 'database-field-value rr-db-sv-folder-input');
+        folderInput.type = 'text';
+        folderInput.dir = 'auto';
+        folderInput.autocomplete = 'off';
+        folderInput.placeholder = tt('Uncategorized');
+        folderInput.setAttribute('aria-label', tt('Folder'));
+        const folderDatalist = make('datalist', 'rr-db-sv-folder-list');
+        folderDatalist.id = 'rr-db-sv-folder-datalist';
+        folderInput.setAttribute('list', folderDatalist.id);
+        folderSection.append(folderHeader, folderInput, folderDatalist);
         const usesSection = make('div', 'rr-db-sv-section rr-db-sv-uses-section');
         const usesHeader = make('div', 'rr-db-sv-section-header rr-db-sv-uses-header');
         const usesTitle = make('span', '', tt('Used in'));
@@ -94,7 +120,7 @@ class DatabaseSwitchVariableNames {
         const uses = make('div', 'rr-db-sv-uses rr-accent-scrollbar');
         const usesNote = make('div', 'rr-db-sv-note', tt('Map events, common events and troops are searched. Plugin commands and note boxes are not.'));
         usesSection.append(usesHeader, uses, usesNote);
-        card.append(head, nameSection, usesSection);
+        card.append(head, nameSection, folderSection, usesSection);
 
         const body = make('div', 'rr-db-sv-body');
         body.append(pane, card);
@@ -104,6 +130,9 @@ class DatabaseSwitchVariableNames {
         const selected = { switches: 1, variables: 1 };
         let key = initialKind === 'variable' ? 'variables' : 'switches';
         let filter = 'all';
+        let folderFilter = '';
+        let sortBy = 'id';
+        const collapsedFolders = new Set();
         if (Number.isInteger(initialId) && initialId > 0) selected[key] = initialId;
         let selectedRow;
         let index = null;
@@ -113,12 +142,48 @@ class DatabaseSwitchVariableNames {
         const countOf = which => Math.max(0, namesOf(which).length - 1);
         const padId = (id, width = 4) => String(id).padStart(width, '0');
         const nameOf = id => names()[id] || '';
+        const folderOf = (which, id) => editor.databaseManager?.getEntryFolder?.(which, id) || '';
         const useCount = (which, id) => (index ? index.uses(kindOf(which), id).length : 0);
+        const syncFolderChoices = () => {
+            const folders = editor.databaseManager?.getSectionFolders?.(key) || [];
+            const prev = folderFilter;
+            folderSelect.innerHTML = '';
+            const allOpt = make('option', '', tt('All Folders'));
+            allOpt.value = '';
+            folderSelect.append(allOpt);
+            for (const f of folders) {
+                const opt = make('option', '', f);
+                opt.value = f;
+                folderSelect.append(opt);
+            }
+            const unassigned = globalThis.RREditorFolders?.UNASSIGNED || '__none__';
+            if (folders.length > 0) {
+                const noneOpt = make('option', '', tt('Uncategorized'));
+                noneOpt.value = unassigned;
+                folderSelect.append(noneOpt);
+            }
+            const valid = new Set(['', ...folders, ...(folders.length > 0 ? [unassigned] : [])]);
+            folderFilter = valid.has(prev) ? prev : '';
+            folderSelect.value = folderFilter;
+            folderDatalist.innerHTML = '';
+            for (const f of folders) {
+                const opt = make('option');
+                opt.value = f;
+                folderDatalist.append(opt);
+            }
+        };
         const shows = (which, id) => {
             const label = namesOf(which)[id] || '';
-            if (!SwitchVariablePicker.matches(id, label, search.value)) return false;
-            if (filter === 'named') return !!label.trim();
-            if (filter === 'unused') return !!index && useCount(which, id) === 0;
+            const entryFolder = folderOf(which, id);
+            const q = (search.value || '').trim().toLowerCase();
+            if (q && !SwitchVariablePicker.matches(id, label, search.value) && !entryFolder.toLowerCase().includes(q)) return false;
+            if (filter === 'named') { if (!label.trim()) return false; }
+            if (filter === 'unused') { if (!index || useCount(which, id) !== 0) return false; }
+            if (which === key && folderFilter) {
+                const unassigned = globalThis.RREditorFolders?.UNASSIGNED || '__none__';
+                if (folderFilter === unassigned) return !entryFolder;
+                return entryFolder === folderFilter;
+            }
             return true;
         };
         const matchCount = which => {
@@ -208,6 +273,8 @@ class DatabaseSwitchVariableNames {
             title.classList.toggle('is-unnamed', !id || !nameOf(id));
             name.disabled = !id;
             name.value = nameOf(id);
+            folderInput.disabled = !id;
+            folderInput.value = id ? folderOf(key, id) : '';
             card.classList.toggle('is-empty', !id);
             showUses();
             roving?.sync();
@@ -242,26 +309,69 @@ class DatabaseSwitchVariableNames {
             clear.hidden = !search.value;
         };
         const render = () => {
+            syncFolderChoices();
             const count = countOf(key);
+            const matchedIds = [];
+            for (let id = 1; id <= count; id++) {
+                if (shows(key, id)) matchedIds.push(id);
+            }
+            const organized = globalThis.RREditorFolders
+                ? globalThis.RREditorFolders.groupAndSort(matchedIds, {
+                    getId: id => id,
+                    getName: id => nameOf(id),
+                    getFolder: id => folderOf(key, id),
+                    sortBy,
+                    folderFilter
+                })
+                : { items: matchedIds, groups: null };
+
             const rows = doc.createDocumentFragment();
             let currentRow, firstRow;
-            for (let id = 1; id <= count; id++) {
-                if (!shows(key, id)) continue;
+            const buildRow = id => {
                 const label = nameOf(id);
+                const entryFolder = folderOf(key, id);
                 const row = make('button', 'rr-picker-item rr-db-sv-row');
                 row.dataset.id = id;
+                if (entryFolder) row.dataset.folder = entryFolder;
                 row.setAttribute('aria-pressed', 'false');
                 const text = make('span', `rr-picker-name${label ? '' : ' is-unnamed'}`, label || tt('(None)'));
                 text.dir = 'auto';
-                row.append(make('span', 'rr-picker-id', padId(id)), text, make('span', 'rr-db-sv-row-uses'));
+                row.append(make('span', 'rr-picker-id', padId(id)), text);
+                if (entryFolder && sortBy !== 'folder') {
+                    const tag = make('span', 'rr-db-sv-folder-tag', entryFolder);
+                    tag.style.cssText = 'font-size:10px;padding:1px 5px;border-radius:3px;background:var(--color-bg-menubar);color:var(--color-text-muted);margin-left:auto;';
+                    row.append(tag);
+                }
+                row.append(make('span', 'rr-db-sv-row-uses'));
                 setUseChip(row, id);
                 row.addEventListener('click', () => {
                     selected[key] = id;
                     showSelection(row);
                 });
-                rows.appendChild(row);
                 firstRow ||= row;
                 if (id === selected[key]) currentRow = row;
+                return row;
+            };
+
+            if (organized.groups && !folderFilter) {
+                for (const group of organized.groups) {
+                    const gKey = `${key}:${group.folder || '__none__'}`;
+                    const collapsed = collapsedFolders.has(gKey);
+                    const header = make('div', 'rr-db-sv-folder-header', `${collapsed ? '▸' : '▾'} ${group.folder || tt('Uncategorized')} (${group.items.length})`);
+                    header.dataset.folder = group.folder || '__none__';
+                    header.style.cssText = 'padding:4px 8px;font-size:11px;font-weight:600;color:var(--color-text-muted);background:var(--color-bg-menubar);border-bottom:1px solid var(--color-border);cursor:pointer;user-select:none;';
+                    header.addEventListener('click', () => {
+                        if (collapsedFolders.has(gKey)) collapsedFolders.delete(gKey);
+                        else collapsedFolders.add(gKey);
+                        render();
+                    });
+                    rows.appendChild(header);
+                    if (!collapsed) {
+                        for (const id of group.items) rows.appendChild(buildRow(id));
+                    }
+                }
+            } else {
+                for (const id of organized.items) rows.appendChild(buildRow(id));
             }
             if (!firstRow) rows.appendChild(make('div', 'rr-picker-empty', tt('No matches')));
             list.replaceChildren(rows);
@@ -271,6 +381,22 @@ class DatabaseSwitchVariableNames {
             currentRow?.scrollIntoView({ block: 'nearest' });
             updateCounts();
         };
+
+        folderSelect.addEventListener('change', () => {
+            folderFilter = folderSelect.value;
+            render();
+        });
+        sortSelect.addEventListener('change', () => {
+            sortBy = sortSelect.value;
+            render();
+        });
+        folderInput.addEventListener('change', () => {
+            const id = selected[key];
+            if (!id || !editor.databaseManager?.setEntryFolder) return;
+            editor.databaseManager.setEntryFolder(key, id, folderInput.value);
+            editor._markDatabaseMutation?.();
+            render();
+        });
 
         for (const [button, next] of [[switchTab, 'switches'], [variableTab, 'variables']]) {
             // The search stays: its count on each tab says where else it matches.

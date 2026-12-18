@@ -1332,7 +1332,11 @@ class MapEditor3D {
         if (!this.mapScene) return;
         const scene = this.mapScene.scene();
         scene.background = new THREE.Color(this.skyColour());
-        this.mapScene.setMapFog(mapData?.reactor3d?.lighting?.fog);
+        if (typeof this.mapScene.setMapFog === 'function') {
+            this.mapScene.setMapFog(mapData?.reactor3d?.lighting?.fog);
+        } else {
+            scene.fog = null;
+        }
     }
 
     skyColour() {
