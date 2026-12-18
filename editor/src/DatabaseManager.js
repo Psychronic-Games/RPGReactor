@@ -59,6 +59,7 @@ class DatabaseManager {
         this.savedState = {};
         this.tileset3DLoadError = null;
         this.editorNamesLoadError = null;
+        this.editorFoldersLoadError = null;
         const host = typeof window !== 'undefined' ? window.RPGReactorHost : null;
         if (host?.fs && host?.path) {
             this.fs = host.fs;
@@ -123,7 +124,9 @@ class DatabaseManager {
             // (Database.r3d.json), edited and saved with the rest.
             modelBindings: null,
             // Editor-only labels for player-facing database entries.
-            editorNames: null
+            editorNames: null,
+            // Editor-only folder assignments for database entries, switches, variables, and map events.
+            editorFolders: null
         };
         // The music sequence library lives on System.json, so the runtime and a
         // battle test read it with the rest of $dataSystem. The list machinery
@@ -189,6 +192,7 @@ class DatabaseManager {
             loaded.tileset3d = await this.loadTileset3D(projectPath);
             loaded.modelBindings = this.loadModelBindings(projectPath);
             loaded.editorNames = await this.loadEditorNames(projectPath);
+            loaded.editorFolders = await this.loadEditorFolders(projectPath);
             // An absent file reads as []; records start at id 1 behind the
             // null slot every other database file keeps. A project that has
             // never authored an interface opens on baselines of its stock
@@ -616,6 +620,91 @@ class DatabaseManager {
         return true;
     }
 
+    editorFoldersModule() {
+        return (typeof globalThis !== 'undefined' && globalThis.RREditorFolders) || null;
+    }
+
+    async loadEditorFolders(projectPath) {
+        const folders = this.editorFoldersModule();
+        if (!folders || !this.fs || !this.path) return null;
+        const filePath = this.path.join(projectPath, 'data', folders.FILENAME);
+        if (!this.fs.existsSync(filePath)) {
+            this.editorFoldersLoadError = null;
+            return folders.create();
+        }
+        try {
+            const parsed = await this._readJsonWithRetry(filePath);
+            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+                throw new Error(`${folders.FILENAME} must contain an editor folders object`);
+            }
+            this.editorFoldersLoadError = null;
+            return folders.normalize(parsed);
+        } catch (error) {
+            console.error(`Error loading ${folders.FILENAME}:`, error);
+            this.editorFoldersLoadError = error;
+            return folders.create();
+        }
+    }
+
+    async saveEditorFolders(projectPath) {
+        const folders = this.editorFoldersModule();
+        if (!folders || !this.fs || !this.path) return true;
+        const filePath = this.path.join(projectPath, 'data', folders.FILENAME);
+        if (this.editorFoldersLoadError && this.fs.existsSync(filePath)) {
+            console.error(`Refusing to overwrite unreadable ${folders.FILENAME}:`, this.editorFoldersLoadError);
+            return false;
+        }
+        const store = this.data.editorFolders;
+        if (folders.isEmpty(store) && !this.fs.existsSync(filePath)) {
+            this.captureSavedState('editorFolders');
+            return true;
+        }
+        try {
+            this._writeFileAtomic(this.fs, filePath, JSON.stringify(folders.normalize(store)));
+            this.editorFoldersLoadError = null;
+            this.captureSavedState('editorFolders');
+            return true;
+        } catch (error) {
+            console.error(`Error saving ${folders.FILENAME}:`, error);
+            return false;
+        }
+    }
+
+    canSaveEditorFolders(projectPath) {
+        const folders = this.editorFoldersModule();
+        if (!folders || !this.fs || !this.path) return true;
+        const filePath = this.path.join(projectPath, 'data', folders.FILENAME);
+        if (this.editorFoldersLoadError && this.fs.existsSync(filePath)) {
+            console.error(`Refusing to overwrite unreadable ${folders.FILENAME}:`, this.editorFoldersLoadError);
+            return false;
+        }
+        return true;
+    }
+
+    getEntryFolder(section, id) {
+        const folders = this.editorFoldersModule();
+        return folders ? folders.get(this.data.editorFolders, section, id) : '';
+    }
+
+    setEntryFolder(section, id, folderName) {
+        const folders = this.editorFoldersModule();
+        if (!folders) return;
+        this.data.editorFolders = folders.set(this.data.editorFolders, section, id, folderName);
+        this.mutationGeneration++;
+    }
+
+    setEntriesFolder(section, ids, folderName) {
+        const folders = this.editorFoldersModule();
+        if (!folders) return;
+        this.data.editorFolders = folders.setMany(this.data.editorFolders, section, ids, folderName);
+        this.mutationGeneration++;
+    }
+
+    getSectionFolders(section, validIds = null) {
+        const folders = this.editorFoldersModule();
+        return folders ? folders.foldersIn(this.data.editorFolders, section, validIds) : [];
+    }
+
     captureSavedState(dataKey = null) {
         const entries = dataKey
             ? this.dataFiles.filter(([key]) => key === dataKey)
@@ -636,6 +725,9 @@ class DatabaseManager {
         if (!dataKey || dataKey === 'editorNames') {
             this.savedState.editorNames = this.serialize(this.data.editorNames || null);
         }
+        if (!dataKey || dataKey === 'editorFolders') {
+            this.savedState.editorFolders = this.serialize(this.data.editorFolders || null);
+        }
     }
 
     getDirtyKeys() {
@@ -651,6 +743,10 @@ class DatabaseManager {
         if (this.savedState.editorNames !== undefined
             && this.serialize(this.data.editorNames || null) !== this.savedState.editorNames) {
             dirty.push('editorNames');
+        }
+        if (this.savedState.editorFolders !== undefined
+            && this.serialize(this.data.editorFolders || null) !== this.savedState.editorFolders) {
+            dirty.push('editorFolders');
         }
         if (this.savedState.modelBindings !== undefined
             && this.serialize(this.data.modelBindings || null) !== this.savedState.modelBindings) {
@@ -1108,6 +1204,8 @@ class DatabaseManager {
         this.data[dataKey][id] = null;
         const names = this.editorNamesModule();
         if (names) this.data.editorNames = names.prune(this.data.editorNames, dataKey, this.data[dataKey]);
+        const folders = this.editorFoldersModule();
+        if (folders) this.data.editorFolders = folders.prune(this.data.editorFolders, dataKey, this.data[dataKey]);
         this.mutationGeneration++;
     }
 
@@ -1157,6 +1255,8 @@ class DatabaseManager {
             this.data[dataKey].length = newMax + 1;
             const names = this.editorNamesModule();
             if (names) this.data.editorNames = names.prune(this.data.editorNames, dataKey, newMax);
+            const folders = this.editorFoldersModule();
+            if (folders) this.data.editorFolders = folders.prune(this.data.editorFolders, dataKey, newMax);
             // A record grown back later must not inherit the removed one's model.
             const bindings = this.bindingsModule();
             if (bindings && this.data.modelBindings) bindings.prune(this.data.modelBindings, dataKey, newMax);
@@ -1221,6 +1321,7 @@ class DatabaseManager {
         // Reject an unreadable sidecar before touching RPG Maker files, but do
         // not persist editor names until every normal database write succeeds.
         if (!this.canSaveEditorNames(projectPath)) return false;
+        if (!this.canSaveEditorFolders(projectPath)) return false;
         if (!this.saveBattlePresentation(projectPath)) return false;
         if (this.equipSlots()) this.equipTypeBaseline = this.equipSlots().settle(this.data, this.equipTypesKnown());
         // Only what changed since the last save (or load) is written. Every
@@ -1280,6 +1381,9 @@ class DatabaseManager {
         if (!unchanged('modelBindings') && !this.saveModelBindings(projectPath)) failed.push('Database.r3d.json');
         if (failed.length === 0 && !unchanged('editorNames') && !await this.saveEditorNames(projectPath)) {
             failed.push(this.editorNamesModule()?.FILENAME || 'Database.names.json');
+        }
+        if (failed.length === 0 && !unchanged('editorFolders') && !await this.saveEditorFolders(projectPath)) {
+            failed.push(this.editorFoldersModule()?.FILENAME || 'Database.folders.json');
         }
         if (failed.length === 0 && !this.syncQuestLog(projectPath)) {
             failed.push('js/reactor_plugins.js');
