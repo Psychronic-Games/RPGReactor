@@ -148,3 +148,38 @@ test('only the latest request plays, and starting a sound stops every other', ()
     assert.match(studio, /_stop\(\) \{\n\s+if \(this\._sampleNode\) \{/, 'Stop stops Hear the Voice too');
     assert.match(studio, /if \(run !== this\._revoiceRun\) return; \/\/ a later request plays its own voice/, 'a queued Change Voice does not play over the next');
 });
+
+test('reference WAV cache lives in OS cache dir outside project folders and prunes LRU', () => {
+    const os = require('node:os');
+    const studio = read('src/forge/VoiceoverStudio/VoiceoverStudio.js');
+    assert.match(studio, /static revoiceCacheDir\(\.\.\.parts\)/, 'shared cache dir helper exists');
+    assert.match(studio, /VoiceoverStudio\.pruneRevoiceCache\(cacheDir\)/, 'cache is pruned after writes');
+    assert.ok(!studio.includes("this._dir('revoice', `ref-real-"), 'real speaker WAVs are not written into project revoice folder');
+
+    const vm = require('node:vm');
+    const VoiceoverStudio = vm.runInNewContext(studio + '\n;VoiceoverStudio;', { window: {}, require, process, console });
+    const cacheDir = VoiceoverStudio.revoiceCacheDir();
+    assert.ok(cacheDir.includes('voice-ref'), 'cache dir is dedicated to voice-ref');
+
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rr-vo-cache-'));
+    try {
+        for (let i = 1; i <= 5; i++) {
+            const p = path.join(tmp, `ref-real-british-male-0${i}.wav`);
+            fs.writeFileSync(p, 'RIFF');
+            const t = new Date(Date.now() - (10 - i) * 10000);
+            fs.utimesSync(p, t, t);
+        }
+        fs.writeFileSync(path.join(tmp, 'line.wav'), 'RIFF');
+        const removed = VoiceoverStudio.pruneRevoiceCache(tmp, 3);
+        assert.equal(removed, 2, 'prunes oldest 2 of 5 ref WAVs');
+        const kept = fs.readdirSync(tmp).sort();
+        assert.deepEqual(kept, [
+            'line.wav',
+            'ref-real-british-male-03.wav',
+            'ref-real-british-male-04.wav',
+            'ref-real-british-male-05.wav'
+        ]);
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true });
+    }
+});

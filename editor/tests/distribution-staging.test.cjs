@@ -175,6 +175,30 @@ test('editor distribution staging includes runtime asset dependencies', async ()
         secondStageRoot = await stageEditor(stageRoot, outputDir);
         assert.equal(fs.existsSync(path.join(secondStageRoot, 'libs', 'gif.js')), true);
         assert.equal(fs.existsSync(path.join(secondStageRoot, 'runtime', 'reactor_main.js')), true);
+
+        // Transient playtest/cache directories inside template/Demo must never ship in the editor package.
+        const stagedDemo = path.join(stageRoot, 'template', 'Demo');
+        assert.equal(fs.existsSync(path.join(stagedDemo, 'reactor-builder')), false, 'reactor-builder left out');
+        assert.equal(fs.existsSync(path.join(stagedDemo, 'forge', 'voiceover_studio', 'revoice')), false, 'voiceover revoice cache left out');
+        assert.equal(fs.existsSync(path.join(stagedDemo, 'save')), false, 'playtest saves left out');
+        assert.equal(fs.existsSync(path.join(stagedDemo, '.rpgreactor.lock')), false, 'project lock left out');
+        assert.equal(fs.readdirSync(path.join(stagedDemo, 'data')).some(n => /^Test_.*\.json$/.test(n)), false, 'Battle Test snapshots left out');
+
+        // Re-staging a Demo copy that contains those transient files still strips every one of them.
+        fs.mkdirSync(path.join(stageRoot, 'template', 'Demo', 'reactor-builder'), { recursive: true });
+        fs.writeFileSync(path.join(stageRoot, 'template', 'Demo', 'reactor-builder', 'dummy.js'), 'x');
+        fs.mkdirSync(path.join(stageRoot, 'template', 'Demo', 'forge', 'voiceover_studio', 'revoice'), { recursive: true });
+        fs.writeFileSync(path.join(stageRoot, 'template', 'Demo', 'forge', 'voiceover_studio', 'revoice', 'ref-real-british-female-01.wav'), 'RIFF');
+        fs.writeFileSync(path.join(stageRoot, 'template', 'Demo', 'data', 'Test_Actors.json'), '[]');
+        const thirdStageRoot = await stageEditor(stageRoot, outputDir);
+        try {
+            const thirdDemo = path.join(thirdStageRoot, 'template', 'Demo');
+            assert.equal(fs.existsSync(path.join(thirdDemo, 'reactor-builder')), false, 're-stage strips reactor-builder');
+            assert.equal(fs.existsSync(path.join(thirdDemo, 'forge', 'voiceover_studio', 'revoice')), false, 're-stage strips revoice cache');
+            assert.equal(fs.existsSync(path.join(thirdDemo, 'data', 'Test_Actors.json')), false, 're-stage strips Test_*.json');
+        } finally {
+            fs.rmSync(path.dirname(thirdStageRoot), { recursive: true, force: true });
+        }
     } finally {
         if (secondStageRoot) fs.rmSync(path.dirname(secondStageRoot), { recursive: true, force: true });
         if (stageRoot) fs.rmSync(path.dirname(stageRoot), { recursive: true, force: true });

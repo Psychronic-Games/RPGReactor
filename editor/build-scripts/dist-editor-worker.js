@@ -127,21 +127,34 @@ const INCLUDE_FILES = [
 ];
 
 // ── File copying helpers ────────────────────────────────────────────
-function copyDirRecursive(src, dest) {
+function copyDirRecursive(src, dest, skip = null, relBase = '') {
     fs.mkdirSync(dest, { recursive: true });
     const entries = fs.readdirSync(src, { withFileTypes: true })
         .sort((a, b) => a.name.localeCompare(b.name));
     for (const entry of entries) {
+        const rel = relBase ? `${relBase}/${entry.name}` : entry.name;
+        if (skip && skip(rel, entry)) continue;
         const s = path.join(src, entry.name);
         const d = path.join(dest, entry.name);
         if (entry.isDirectory()) {
-            copyDirRecursive(s, d);
+            copyDirRecursive(s, d, skip, rel);
         } else if (entry.isSymbolicLink()) {
             fs.symlinkSync(fs.readlinkSync(s), d);
         } else {
             fs.copyFileSync(s, d);
         }
     }
+}
+
+/** Transient/cache files inside a bundled Demo project that never belong in a shipped editor package. */
+function isTransientTemplateEntry(relPath, entry) {
+    const normalized = String(relPath || '').replace(/\\/g, '/').replace(/^\/+/, '');
+    if (normalized === '.rpgreactor.lock') return true;
+    if (normalized === 'save' || normalized.startsWith('save/')) return true;
+    if (normalized === 'reactor-builder' || normalized.startsWith('reactor-builder/')) return true;
+    if (normalized === 'forge/voiceover_studio/revoice' || normalized.startsWith('forge/voiceover_studio/revoice/')) return true;
+    if (/^data\/Test_.*\.json$/.test(normalized)) return true;
+    return false;
 }
 
 function dependencyPath(packageName) {
@@ -1289,11 +1302,23 @@ function buildWeb(stageRoot, stagingDir) {
     }
     for (const pack of leftOutModels) logInfo(phrase('Left out: {name}, downloaded by its tool on first use', { name: phrase(pack.name) }));
 
+    // Skip unshipped model packs and local per-platform native engines during the copy so huge local caches
+    // (e.g. libs/kokoro/model) are never copied to staging only to be deleted right afterward.
+    const excludedStageDirs = new Set([
+        ...leftOutModels.map(pack => path.relative(appRoot, ForgeModels.shippedDir(pack, appRoot)).replace(/\\/g, '/')),
+        ...ForgeModels.PACKS.filter(p => p.ship === false).map(pack => path.relative(appRoot, ForgeModels.shippedDir(pack, appRoot)).replace(/\\/g, '/'))
+    ]);
+
     // Copy whitelisted top-level directories
     for (const dir of INCLUDE_DIRS) {
         const src = path.join(appRoot, dir);
         if (fs.existsSync(src)) {
-            copyDirRecursive(src, path.join(stageRoot, dir));
+            copyDirRecursive(src, path.join(stageRoot, dir), (rel, entry) => {
+                const fullRel = `${dir}/${rel}`;
+                if (excludedStageDirs.has(fullRel)) return true;
+                if (entry.isDirectory() && /^libs\/audiocpp\/[^/]+$/.test(fullRel) && entry.name !== 'web') return true;
+                return false;
+            });
         }
     }
     for (const pack of leftOutModels) fs.rmSync(ForgeModels.shippedDir(pack, stageRoot), { recursive: true, force: true });
@@ -1312,11 +1337,19 @@ function buildWeb(stageRoot, stagingDir) {
         const candidates = [path.join(appRoot, dir), path.join(appRoot, '..', dir)];
         const src = candidates.find(candidate => fs.existsSync(candidate));
         if (!src) throw new Error(`${dir}/ is required for distribution staging. This copy of RPG Reactor has no Demo project: untick Include the Demo project.`);
-        copyDirRecursive(src, path.join(stageRoot, dir));
-        // A project open in the editor at build time leaves a lock file and
-        // playtest saves behind; neither belongs in a shipped template.
+        copyDirRecursive(src, path.join(stageRoot, dir), isTransientTemplateEntry);
+        // Safety net: strip any lock file, playtest saves, playtest character-builder runtime,
+        // Battle Test snapshots, or Voiceover Studio reference WAV cache.
         fs.rmSync(path.join(stageRoot, dir, '.rpgreactor.lock'), { force: true });
         fs.rmSync(path.join(stageRoot, dir, 'save'), { recursive: true, force: true });
+        fs.rmSync(path.join(stageRoot, dir, 'reactor-builder'), { recursive: true, force: true });
+        fs.rmSync(path.join(stageRoot, dir, 'forge', 'voiceover_studio', 'revoice'), { recursive: true, force: true });
+        const stagedDataDir = path.join(stageRoot, dir, 'data');
+        if (fs.existsSync(stagedDataDir)) {
+            for (const name of fs.readdirSync(stagedDataDir)) {
+                if (/^Test_.*\.json$/.test(name)) fs.rmSync(path.join(stagedDataDir, name), { force: true });
+            }
+        }
         if (unusedFiles === 'all') {
             const analysis = unusedAssets.analyze(src);
             const removed = unusedAssets.prune(path.join(stageRoot, dir), analysis);

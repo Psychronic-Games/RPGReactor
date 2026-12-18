@@ -3159,20 +3159,54 @@ class VoiceoverStudio {
         this._showTtsReal();
         this._saveConfig();
     }
+    /** Shared OS cache folder for decoded speaker reference WAVs and temporary engine input (kept out of project folders). */
+    static revoiceCacheDir(...parts) {
+        const os = require('os'), path = require('path'), home = os.homedir();
+        const base = process.platform === 'win32'
+            ? path.join(process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local'), 'RPGReactor', 'cache', 'voice-ref')
+            : process.platform === 'darwin'
+                ? path.join(home, 'Library', 'Caches', 'RPGReactor', 'voice-ref')
+                : path.join(process.env.XDG_CACHE_HOME || path.join(home, '.cache'), 'rpg-reactor', 'voice-ref');
+        return path.join(base, ...parts);
+    }
+    /** Keep the shared reference WAV cache bounded (LRU) so previewing many speakers cannot balloon disk usage. */
+    static pruneRevoiceCache(dir = VoiceoverStudio.revoiceCacheDir(), maxFiles = 24) {
+        try {
+            const fs = require('fs'), path = require('path');
+            if (!fs.existsSync(dir)) return 0;
+            const entries = fs.readdirSync(dir)
+                .filter(name => /^ref-(?:real-)?.*\.wav$/i.test(name))
+                .map(name => {
+                    const full = path.join(dir, name);
+                    try { return { full, mtime: fs.statSync(full).mtimeMs }; } catch (_) { return null; }
+                })
+                .filter(Boolean)
+                .sort((a, b) => b.mtime - a.mtime);
+            let removed = 0;
+            for (let i = maxFiles; i < entries.length; i++) {
+                try { fs.unlinkSync(entries[i].full); removed++; } catch (_) {}
+            }
+            return removed;
+        } catch (_) { return 0; }
+    }
     /** Decode (and cache) a real speaker's reference clip as a mono WAV path for IndexTTS / MioCodec / preview. */
     async _realSampleFor(spec) {
-        const fs = require('fs');
-        fs.mkdirSync(this._dir('revoice'), { recursive: true });
+        const fs = require('fs'), cacheDir = VoiceoverStudio.revoiceCacheDir();
+        fs.mkdirSync(cacheDir, { recursive: true });
         const pack = RRForgeModels.pack('voice-accents'), cat = this._realCatalog(), voice = this._realVoiceFor(spec);
         const bytes = voice ? this._readRealSpeakerBytes(pack, cat, voice) : null;
         if (!bytes) throw new Error(this._t('The accent voices are not downloaded yet.'));
         const tag = voice.key || `${voice.id}-${voice.gender}-${voice.speaker || 1}`;
         const stamp = Number.isFinite(voice.offset) ? `-${voice.offset}-${voice.length || 0}` : '';
-        const file = this._dir('revoice', `ref-real-${tag}${stamp}.wav`);
-        if (fs.existsSync(file)) return file;
+        const file = VoiceoverStudio.revoiceCacheDir(`ref-real-${tag}${stamp}.wav`);
+        if (fs.existsSync(file)) {
+            try { const now = new Date(); fs.utimesSync(file, now, now); } catch (_) {}
+            return file;
+        }
         this._audio = this._audio || new AudioContext();
         const decoded = await this._audio.decodeAudioData(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
         fs.writeFileSync(file, voWav(decoded.getChannelData(0), decoded.sampleRate));
+        VoiceoverStudio.pruneRevoiceCache(cacheDir);
         return file;
     }
     /** Read a real speaker's encoded OGG bytes from either the v2 single bundle (`voices.bin`) or a v1 per-file clip. */
@@ -3191,17 +3225,21 @@ class VoiceoverStudio {
     }
     async _revoiceSample() {
         const fs = require('fs'), path = require('path');
-        fs.mkdirSync(this._dir('revoice'), { recursive: true });
         if (this.revoice.target === 'real') return this._realSampleFor(this.revoice.real);
         if (this.revoice.target === 'file') {
             const file = this._dir('revoice', 'ref-file.wav');
             if (!fs.existsSync(file)) throw new Error(this._t('Choose a sound file of the voice first.'));
             return file;
         }
+        const cacheDir = VoiceoverStudio.revoiceCacheDir();
+        fs.mkdirSync(cacheDir, { recursive: true });
         const omni = this._revoiceOmni();
         const name = 'ref-' + require('crypto').createHash('sha1').update(JSON.stringify([VoiceoverStudio.REVOICE_SAMPLE, omni])).digest('hex').slice(0, 16) + '.wav';
-        const file = path.join(this._dir('revoice'), name);
-        if (fs.existsSync(file)) return file;
+        const file = path.join(cacheDir, name);
+        if (fs.existsSync(file)) {
+            try { const now = new Date(); fs.utimesSync(file, now, now); } catch (_) {}
+            return file;
+        }
         if (RRAudioEngine.needs('omni').packs.length) throw new Error(this._t('OmniVoice voices need OmniVoice: download it from Text to Speech › Voice model, or choose a sound file of the voice.'));
         this._status(this._t('Making a sample of the voice…'), true);
         // A few calm sentences in the voice: what the changer takes its sound from.
@@ -3211,6 +3249,7 @@ class VoiceoverStudio {
         let peak = 0; for (const v of samples) peak = Math.max(peak, Math.abs(v));
         if (peak > 0.01 && peak < 0.9) for (let i = 0; i < samples.length; i++) samples[i] *= 0.9 / peak;
         fs.writeFileSync(file, voWav(samples, wav.rate));
+        VoiceoverStudio.pruneRevoiceCache(cacheDir);
         return file;
     }
     /**
@@ -3231,7 +3270,8 @@ class VoiceoverStudio {
         try {
             if (this._warming) await this._warming.catch(() => {});
             const sample = await this._revoiceSample();
-            const fs = require('fs'), line = this._dir('revoice', 'line.wav');
+            const fs = require('fs'), cacheDir = VoiceoverStudio.revoiceCacheDir(), line = VoiceoverStudio.revoiceCacheDir('line.wav');
+            fs.mkdirSync(cacheDir, { recursive: true });
             fs.writeFileSync(line, voWav(this.take.samples, this.take.rate));
             let result;
             if (accent) {
