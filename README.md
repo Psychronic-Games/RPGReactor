@@ -29,7 +29,6 @@ The latest stable source release is [0.99.8.5](https://github.com/Psychronic-Gam
 ## What's new in 0.99.8.5
 
 - **Voiceover Studio voice changer & 522 real accented speakers:** record with a live animated microphone waveform, transform your delivery (or Text to Speech) into 522 named real speakers across 30 accents, shape voices live on a loop, and organize takes in real folders.
-https://github.com/user-attachments/assets/e41a5537-a4aa-449d-ad14-a1fb3afc07c0
 
 
 https://github.com/user-attachments/assets/e41a5537-a4aa-449d-ad14-a1fb3afc07c0
