@@ -49,12 +49,14 @@ class ControlVariablesEditor {
             this.endId = params[1] || 1;
             this.operationType = params[2] || 0;
             const advanced = ControlVariablesEditor.parseAdvancedExpressionCommand(command);
-            this.operand = advanced ? 5 : (params[3] || 0);
+            const textVal = advanced ? null : ControlVariablesEditor.parseTextCommand(command);
+            this.operand = advanced ? 5 : (textVal !== null ? 6 : (params[3] || 0));
             this.value = params[4] !== undefined ? params[4] : 0;
             this.param1 = params[5] !== undefined ? params[5] : 0;
             this.param2 = params[6] !== undefined ? params[6] : 0;
             this.advancedExpression = advanced || ControlVariablesEditor.defaultAdvancedExpression();
-            this.scriptValue = !advanced && this.operand === 4 && typeof this.value === 'string'
+            this.textValue = textVal !== null ? textVal : '';
+            this.scriptValue = !advanced && textVal === null && this.operand === 4 && typeof this.value === 'string'
                 ? this.value
                 : '';
             this.singleVariable = (this.startId === this.endId);
@@ -74,6 +76,7 @@ class ControlVariablesEditor {
         this.param1 = 0;
         this.param2 = 0;
         this.advancedExpression = ControlVariablesEditor.defaultAdvancedExpression();
+        this.textValue = '';
         this.scriptValue = '';
         this.singleVariable = true;
     }
@@ -100,6 +103,8 @@ class ControlVariablesEditor {
                 this.value = this.scriptValue;
                 break;
             case 5: // Advanced Expression
+                break;
+            case 6: // Text
                 break;
         }
     }
@@ -430,6 +435,7 @@ class ControlVariablesEditor {
 
         const operands = [
             { value: 0, label: 'Constant' },
+            { value: 6, label: 'Text' },
             { value: 1, label: 'Variable' },
             { value: 2, label: 'Random' },
             { value: 3, label: 'Game Data' },
@@ -558,6 +564,19 @@ class ControlVariablesEditor {
                     summary.textContent = tt('Build a calculation from constants or variables.');
                     container.appendChild(summary);
                 }
+                break;
+            }
+            case 6: { // Text
+                const input = document.createElement('input');
+                input.type = 'text';
+                input.value = typeof this.textValue === 'string' ? this.textValue : '';
+                input.disabled = disabled;
+                input.placeholder = tt('Enter text...');
+                input.className = 'rr-command-script-input';
+                input.addEventListener('input', (e) => {
+                    this.textValue = e.target.value;
+                });
+                container.appendChild(input);
                 break;
             }
         }
@@ -1328,6 +1347,65 @@ class ControlVariablesEditor {
         };
     }
 
+    static compileTextBody(text) {
+        if (typeof text !== 'string') throw new TypeError('Variable text operand must be a string');
+        return JSON.stringify(text);
+    }
+
+    static compileTextOperand(text) {
+        if (typeof text !== 'string') throw new TypeError('Variable text operand must be a string');
+        return this.codec().createText(
+            'control-variables-text',
+            { text },
+            this.compileTextBody(text)
+        );
+    }
+
+    static parseTextOperand(raw) {
+        const parsed = this.codec().parseText(raw, 'control-variables-text');
+        if (!parsed || !parsed.data || typeof parsed.data !== 'object' || Array.isArray(parsed.data)) return null;
+        if (Object.keys(parsed.data).length !== 1 || typeof parsed.data.text !== 'string') return null;
+        if (this.compileTextOperand(parsed.data.text) !== raw) return null;
+        return parsed.data.text;
+    }
+
+    static parseTextCommand(command) {
+        if (!command || command.code !== 122 || !Array.isArray(command.parameters) ||
+            command.parameters.length !== 7 || command.parameters[3] !== 4) {
+            return null;
+        }
+        if (!this.codec().parseCommand(command, 'control-variables-text')) return null;
+        return this.parseTextOperand(command.parameters[4]);
+    }
+
+    static buildTextCommand(options) {
+        const startId = options && options.startId;
+        const endId = options && options.endId;
+        const operationType = options && options.operationType;
+        const text = options && options.text;
+        const indent = options && options.indent !== undefined ? options.indent : 0;
+        if (!Number.isInteger(startId) || startId < 1 || startId > 9999 ||
+            !Number.isInteger(endId) || endId < startId || endId > 9999 ||
+            !Number.isInteger(operationType) || operationType < 0 || operationType > 5 ||
+            typeof text !== 'string' ||
+            !Number.isInteger(indent) || indent < 0) {
+            throw new TypeError('Invalid Control Variables text command options');
+        }
+        return {
+            code: 122,
+            indent,
+            parameters: [
+                startId,
+                endId,
+                operationType,
+                4,
+                this.compileTextOperand(text),
+                0,
+                0
+            ]
+        };
+    }
+
     buildCommand() {
         const startId = Math.min(9999, Math.max(1, parseInt(this.startId, 10) || 1));
         const endId = this.singleVariable
@@ -1339,6 +1417,14 @@ class ControlVariablesEditor {
                 endId,
                 operationType: this.operationType,
                 expression: this.advancedExpression
+            });
+        }
+        if (this.operand === 6) {
+            return ControlVariablesEditor.buildTextCommand({
+                startId,
+                endId,
+                operationType: this.operationType,
+                text: typeof this.textValue === 'string' ? this.textValue : ''
             });
         }
         // Random takes its two numbers in either order, as the Random of Change Gold and Change Items

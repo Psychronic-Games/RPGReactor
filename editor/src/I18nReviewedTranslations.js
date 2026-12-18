@@ -18014,6 +18014,56 @@ globalThis.RR_REVIEWED_TRANSLATIONS.sections.pl.Vehicles = 'Pojazdy';
  for(const [locale,values]of Object.entries(rows)){if(values.length!==keys.length)throw Error('Target flash translation count: '+locale);keys.forEach((key,i)=>globalThis.RR_REVIEWED_TRANSLATIONS.text[locale][key]??=values[i]);}
 }
 
+// Once conditional branch / flow control command (2026-12-18).
+{
+ const keys=["Once","Global","Key:","This Event"];
+ const rows={
+ "ja":["一度だけ","グローバル","キー:","このイベント"],
+ "zh-Hant":["僅一次","全域","鍵值:","此事件"],
+ "zh-Hans":["仅一次","全局","键值:","此事件"],
+ "ko":["한 번만","전역","키:","이 이벤트"],
+ "es":["Una vez","Global","Clave:","Este evento"],
+ "pt":["Uma vez","Global","Chave:","Este evento"],
+ "fr":["Une fois","Global","Clé :","Cet événement"],
+ "it":["Una volta","Globale","Chiave:","Questo evento"],
+ "de":["Einmal","Global","Schlüssel:","Dieses Ereignis"],
+ "ru":["Один раз","Глобально","Ключ:","Это событие"],
+ "pl":["Raz","Globalnie","Klucz:","To zdarzenie"],
+ "el":["Μία φορά","Καθολικά","Κλειδί:","Αυτό το συμβάν"],
+ "ar":["مرة واحدة","عام","المفتاح:","هذا الحدث"],
+ "tr":["Bir kez","Genel","Anahtar:","Bu Olay"],
+ "id":["Sekali","Global","Kunci:","Event Ini"],
+ "vi":["Một lần","Toàn cục","Khóa:","Sự kiện này"],
+ "th":["ครั้งเดียว","ทั่วทั้งเกม","คีย์:","อีเวนต์นี้"],
+ };
+ for(const [locale,values]of Object.entries(rows)){if(values.length!==keys.length)throw Error('Once command translation count: '+locale);keys.forEach((key,i)=>globalThis.RR_REVIEWED_TRANSLATIONS.text[locale][key]??=values[i]);}
+}
+
+// String variables in Control Variables & Conditional Branch (2026-12-18).
+{
+ const keys=["Enter text...","Contains","Starts With","Ends With","Ignore Case"];
+ const rows={
+ "ja":["テキストを入力...","含む","次で始まる","次で終わる","大文字・小文字を区別しない"],
+ "zh-Hant":["輸入文字...","包含","開頭為","結尾為","忽略大小寫"],
+ "zh-Hans":["输入文本...","包含","开头为","结尾为","忽略大小写"],
+ "ko":["텍스트 입력...","포함","다음으로 시작","다음으로 끝남","대소문자 무시"],
+ "es":["Introduce texto...","Contiene","Empieza por","Termina en","Ignorar mayúsculas"],
+ "pt":["Digite o texto...","Contém","Começa com","Termina com","Ignorar maiúsculas"],
+ "fr":["Saisir du texte...","Contient","Commence par","Se termine par","Ignorer la casse"],
+ "it":["Inserisci testo...","Contiene","Inizia con","Finisce con","Ignora maiuscole"],
+ "de":["Text eingeben...","Enthält","Beginnt mit","Endet mit","Groß-/Kleinschreibung ignorieren"],
+ "ru":["Введите текст...","Содержит","Начинается с","Заканчивается на","Без учёта регистра"],
+ "pl":["Wpisz tekst...","Zawiera","Zaczyna się od","Kończy się na","Ignoruj wielkość liter"],
+ "el":["Εισαγωγή κειμένου...","Περιέχει","Αρχίζει με","Τελειώνει με","Αγνόηση πεζών/κεφαλαίων"],
+ "ar":["أدخل نصًا...","يحتوي على","يبدأ بـ","ينتهي بـ","تجاهل حالة الأحرف"],
+ "tr":["Metin girin...","İçerir","Bununla başlar","Bununla biter","Büyük/küçük harfi yoksay"],
+ "id":["Masukkan teks...","Mengandung","Dimulai dengan","Diakhiri dengan","Abaikan huruf besar/kecil"],
+ "vi":["Nhập văn bản...","Chứa","Bắt đầu bằng","Kết thúc bằng","Không phân biệt hoa thường"],
+ "th":["ป้อนข้อความ...","มีคำว่า","ขึ้นต้นด้วย","ลงท้ายด้วย","ไม่สนตัวพิมพ์เล็กใหญ่"],
+ };
+ for(const [locale,values]of Object.entries(rows)){if(values.length!==keys.length)throw Error('String variables translation count: '+locale);keys.forEach((key,i)=>globalThis.RR_REVIEWED_TRANSLATIONS.text[locale][key]??=values[i]);}
+}
+
 // Custom Quick Events (save, manage, export/import) (2026-12-18).
 {
  const keys=["Save as Quick Event...","Save as Quick Event","Manage Quick Events...","Manage Quick Events","Custom Event","Category:","Optional","Tip: text like {{Name|Default}} in messages or notes becomes a prompt when placing this Quick Event.","No custom Quick Events saved yet. Right-click an event on the map to save one, or import a file.","pages","Place","Exported Quick Event.","Import...","Imported {count} Quick Event(s).","Export All","Nothing to export.","Exported {count} Quick Event(s)."];

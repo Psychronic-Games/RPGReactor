@@ -204,6 +204,15 @@ class OptionsManager {
         return this.settings.showGrid === true;
     }
 
+    getShowLightingPreview() {
+        return this.settings.showLightingPreview !== false;
+    }
+
+    setShowLightingPreview(enabled) {
+        this.settings.showLightingPreview = enabled !== false;
+        this._saveSettings();
+    }
+
     getShowVideoPreviews() {
         return this.settings.showVideoPreviews !== false;
     }

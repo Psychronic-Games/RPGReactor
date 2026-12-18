@@ -5287,6 +5287,7 @@ Reactor3D.waterHazeMaterial = function(shared, lift, weight) {
         blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, depthTest: true,
         side: THREE.DoubleSide, forceSinglePass: true, fog: false
     });
+    Reactor3D.HalfHaze.enableMapFog(material);
     material.userData.rrHaze = true;
     return material;
 };
