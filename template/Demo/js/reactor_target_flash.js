@@ -20,7 +20,8 @@
 //              "ramp"         each colour replaced by the ramp's colour for its
 //                             brightness
 //              "cycle"        dark to light, the colours become a ring of twelve,
-//                             which turns one step at a time
+//                             which turns one step at a time, or the blend of
+//                             two colours, which slides smoothly
 //   envelope   "linear" fades to the end (default), "constant" holds and stops,
 //              "smooth" eases out and in, "steps" fades in four steps
 //   fadeIn     frames it takes to reach full strength (default 0)
@@ -33,7 +34,13 @@
 //              colours as a negative, its light and dark turning), "mono" (a
 //              negative in greys) or "flash" (white down to the flash
 //              colour), and the frames it stays on each step (default 3;
-//              0: the ring stands still)
+//              0: the ring stands still).
+//              { colors: "two", dark, light, speed, weight }: dark to light,
+//              the colours become the blend from `dark` to `light` ([r, g, b]
+//              each), which slides `speed` times a second (default 2; 0: not
+//              at all, below 0: the other way). `weight` (default 1, to 4) is
+//              how far each colour goes towards its new one: past 1 it goes
+//              beyond it, which is harsher
 //   retrigger  what the flash does when one is still running on the target:
 //              "restart" takes its place (default), "extend" adds its duration
 //              to it, "maximum" leaves the stronger of the two
@@ -41,6 +48,15 @@
 // The timing's own colour keeps its meaning: r, g, b the flash colour, and its
 // fourth number the full strength, so a reader that knows no modes (RPG Maker,
 // an older runtime) plays the stock flash in that colour.
+//
+// The same record, { color: [r, g, b, strength], duration, advancedFlash },
+// says what two other things flash, on the battle screen:
+//
+//   System.json  rrEnemyActFlash: an enemy about to act, in place of the stock
+//                white flash (absent: the stock one)
+//   States.json  rrFlash (no duration): a battler, for as long as it has the
+//                state; of several, the state of the highest priority. Any other
+//                flash shows over it and gives way to it again
 //
 // Frames here are in the timing's own unit: game frames for an Effekseer
 // animation, animation frames for a sheet animation (four game frames each).
@@ -80,7 +96,14 @@
     };
     // White to black: standing still, dark and light have changed places.
     TF.RINGS.negative = TF.RINGS.mono = Array.from({ length: 12 }, (_, i) => new Array(3).fill(Math.round(255 * (1 - i / 11))));
-    TF.CYCLE_COLORS = ["physical", "ice", "negative", "mono", "flash"];
+    TF.CYCLE_COLORS = ["physical", "ice", "negative", "mono", "flash", "two"];
+    /** Brightness as a blend of two colours reads it: a little under 1 for white, so a still one never wraps. */
+    TF.TWO_LUMA = [0.22, 0.707, 0.071];
+    TF.MAX_WEIGHT = 4;
+    TF.MAX_SPEED = 30;
+    TF.FRAME_RATE = 60;
+    /** Where a new blend of two colours starts: the Fire Cycle preset's. */
+    TF.TWO_COLORS = { dark: [255, 183, 0], light: [72, 11, 0], speed: 2, weight: 1.5 };
     TF.RING_SIZE = 12;
     /**
      * The ring step the darkest colours begin on. Artwork has no palette order,
@@ -109,8 +132,22 @@
         return stops.length >= 2 ? stops : TF.RETRO_RAMP.map(stop => stop.slice());
     };
 
-    /** The twelve colours of a cycle; `color` is the flash colour. */
+    TF.normalizeCycle = function(cycle) {
+        const colors = oneOf(cycle?.colors, TF.CYCLE_COLORS);
+        if (colors === "two") {
+            const color = (value, fallback) => fallback.map((part, i) => clamp(Math.round(number(value?.[i], part)), 0, 255));
+            return {
+                colors, dark: color(cycle.dark, TF.TWO_COLORS.dark), light: color(cycle.light, TF.TWO_COLORS.light),
+                speed: clamp(number(cycle.speed, 2), -TF.MAX_SPEED, TF.MAX_SPEED), weight: clamp(number(cycle.weight, 1), 0, TF.MAX_WEIGHT)
+            };
+        }
+        const step = number(cycle?.step, 3);
+        return { colors, step: step > 0 ? Math.max(1, step) : 0 };
+    };
+
+    /** The twelve colours of a cycle, or null for a blend of two; `color` is the flash colour. */
     TF.ring = function(colors, color) {
+        if (colors === "two") return null;
         if (TF.RINGS[colors]) return TF.RINGS[colors];
         const towards = part => [0, 1, 2].map(i => 255 + (clamp(number(color?.[i], 0), 0, 255) - 255) * part);
         return Array.from({ length: TF.RING_SIZE }, (_, i) => towards(i < 11 ? i / 10 : 0.25));
@@ -131,10 +168,7 @@
                 count: Math.max(0, Math.round(number(pulse.count, 0)))
             } : null,
             ramp: source.mode === "ramp" ? TF.normalizeRamp(source.ramp) : null,
-            cycle: source.mode === "cycle" ? {
-                colors: oneOf(source.cycle?.colors, TF.CYCLE_COLORS),
-                step: number(source.cycle?.step, 3) > 0 ? Math.max(1, number(source.cycle?.step, 3)) : 0
-            } : null,
+            cycle: source.mode === "cycle" ? TF.normalizeCycle(source.cycle) : null,
             retrigger: oneOf(source.retrigger, TF.RETRIGGERS)
         };
     };
@@ -187,7 +221,7 @@
     /**
      * The colour change as a 5x4 colour matrix (colours 0..1, rows r, g, b, a,
      * the fifth number an offset), or null for a ramp or a cycle, which no
-     * matrix can be. flash: { mode, color: [r, g, b], strength, ramp, ring, turn, keepHue }.
+     * matrix can be. flash: { mode, color: [r, g, b], strength, ramp, ring, two, turn, keepHue }.
      */
     TF.matrix = function(flash) {
         if (TF.looksUp(flash)) return null;
@@ -225,6 +259,13 @@
         return ring[(band + TF.RING_START + turn) % TF.RING_SIZE];
     };
 
+    /** A colour (0..255) under a blend of two, slid `turn` (0..1) of the way round. */
+    TF.twoColor = function(color, two, turn, strength) {
+        const light = (color[0] * TF.TWO_LUMA[0] + color[1] * TF.TWO_LUMA[1] + color[2] * TF.TWO_LUMA[2]) / 255 + turn;
+        const t = light - Math.floor(light), amount = clamp(strength, 0, 1) * two.weight;
+        return [0, 1, 2].map(i => color[i] + (two.dark[i] + (two.light[i] - two.dark[i]) * t - color[i]) * amount);
+    };
+
     /** Whether a cycle's ring is only the light of the target's own negative. */
     TF.keepsHue = function(colors) {
         return colors === "negative";
@@ -234,7 +275,8 @@
     TF.applyToColor = function(color, flash) {
         const [r, g, b] = color;
         let out;
-        if (TF.looksUp(flash)) {
+        if (flash.two) out = TF.twoColor(color, flash.two, flash.turn, flash.strength);
+        else if (TF.looksUp(flash)) {
             const s = clamp(flash.strength, 0, 1), brightness = (r * TF.LUMA[0] + g * TF.LUMA[1] + b * TF.LUMA[2]) / 255;
             let to = flash.mode === "ramp" ? TF.rampColor(flash.ramp, brightness) : TF.ringColor(flash.ring, flash.turn, brightness);
             if (flash.keepHue) {
@@ -277,7 +319,7 @@
         const settings = TF.normalize(advanced);
         settings.fadeIn *= scale;
         if (settings.pulse) settings.pulse.period *= scale;
-        if (settings.cycle) settings.cycle.step *= scale;
+        if (settings.cycle?.step) settings.cycle.step *= scale;
         const total = Math.max(0, number(duration, 0)) * scale;
         const rgb = [0, 1, 2].map(i => clamp(number(color?.[i], 0), 0, 255));
         return {
@@ -293,12 +335,19 @@
             mode: player.settings.mode, color: player.color, ramp: player.settings.ramp,
             strength: player.alpha * TF.strengthAt(player.settings, player.age, player.total)
         };
-        if (player.ring) {
+        if (player.lasting) flash.lasting = true;
+        const cycle = player.settings.cycle, seen = Math.max(0, player.age - 1);
+        if (cycle && !player.ring) {
+            // Game frames, whatever the timing's own are: the speed is in seconds.
+            const turn = seen / TF.FRAME_RATE * cycle.speed;
+            flash.two = cycle;
+            flash.turn = turn - Math.floor(turn);
+        } else if (cycle) {
             // A flash is first seen at age 1, so every step lasts as long as the others.
             flash.ring = player.ring;
-            flash.keepHue = TF.keepsHue(player.settings.cycle.colors);
-            const step = player.settings.cycle.step;
-            flash.turn = step > 0 ? Math.floor(Math.max(0, player.age - 1) / step) % TF.RING_SIZE : TF.RING_STILL;
+            flash.keepHue = TF.keepsHue(cycle.colors);
+            const step = cycle.step;
+            flash.turn = step > 0 ? Math.floor(seen / step) % TF.RING_SIZE : TF.RING_STILL;
         }
         return flash;
     };
@@ -312,13 +361,19 @@
         return TF.current(player);
     };
 
+    /** Whether two flashes show the same colours, so that one can carry the other on. */
+    TF.sameColors = function(a, b) {
+        const key = settings => [settings.mode, settings.cycle?.colors, settings.cycle?.dark, settings.cycle?.light].join("/");
+        return key(a) === key(b);
+    };
+
     /**
      * The flash to run when `next` begins while `running` is (or is not) on
      * the target, by next's retrigger rule: one of the two, changed in place.
      */
     TF.retrigger = function(running, next) {
         if (!running || !(running.duration > 0)) return next;
-        if (next.settings.retrigger === "extend" && running.settings.mode === next.settings.mode && running.settings.cycle?.colors === next.settings.cycle?.colors) {
+        if (next.settings.retrigger === "extend" && TF.sameColors(running.settings, next.settings)) {
             running.total += next.total;
             running.duration += next.duration;
             return running;
@@ -327,12 +382,20 @@
         return next;
     };
 
-    /** The stock blend colour nearest a flash, for what can only blend. */
+    /** A stored record, { color, duration, advancedFlash }, as setHitFlash's options; null without one. */
+    TF.options = function(record) {
+        if (!record || typeof record !== "object" || !Array.isArray(record.color)) return null;
+        const { color, duration, advancedFlash } = record;
+        return { ...TF.normalize(advancedFlash), color: color.slice(0, 3), intensity: clamp(number(color[3], 255), 0, 255) / 255, duration: Math.max(0, number(duration, 0)) };
+    };
+
+    /** The stock blend colour nearest a flash, for what can only blend. A lasting one leaves half of what is under it to be seen. */
     TF.blendColor = function(flash) {
-        return [flash.color[0], flash.color[1], flash.color[2], 255 * clamp(flash.strength, 0, 1)];
+        return [flash.color[0], flash.color[1], flash.color[2], 255 * clamp(flash.strength, 0, 1) * (flash.lasting ? 0.5 : 1)];
     };
 
     const pulse = (period, minimum, waveform = "sine") => ({ period, minimum, waveform });
+    const two = (dark, light, speed, weight, more) => ({ mode: "cycle", cycle: { colors: "two", dark, light, speed, weight }, envelope: "constant", ...more });
     /** Starting points for the editor; everything in them can be changed after. Durations are in game frames. */
     TF.PRESETS = [
         // The colours and the way they turn are Chrono Trigger's; how long a step and the flash last is not measured.
@@ -341,6 +404,14 @@
         { id: "graded", label: "Graded Flash", color: [255, 244, 214, 255], duration: 20, advanced: { mode: "cycle", cycle: { colors: "physical", step: 0 }, envelope: "smooth" } },
         { id: "negative", label: "Negative", color: [255, 255, 255, 255], duration: 12, advanced: { mode: "invert", envelope: "constant" } },
         { id: "negativeCycle", label: "Negative Cycle", color: [255, 255, 255, 255], duration: 36, advanced: { mode: "cycle", cycle: { colors: "negative", step: 3 }, envelope: "constant" } },
+        // The colours, speeds, weights and lengths Final Fantasy VI's Pixel Remaster has for these.
+        { id: "fireCycle", label: "Fire Cycle", color: [255, 183, 0, 255], duration: 60, advanced: two([255, 183, 0], [72, 11, 0], 2, 1.5) },
+        { id: "blizzardCycle", label: "Blizzard Cycle", color: [162, 227, 250, 255], duration: 30, advanced: two([162, 227, 250], [0, 31, 99], 2, 1.5) },
+        { id: "thunderCycle", label: "Thunder Cycle", color: [226, 177, 52, 255], duration: 60, advanced: two([226, 177, 52], [60, 44, 0], 2, 2) },
+        { id: "poisonCycle", label: "Poison Cycle", color: [30, 190, 28, 255], duration: 80, advanced: two([0, 0, 0], [30, 190, 28], -2, 1) },
+        // There a frozen target stays this way; here as long as the flash is made to last.
+        { id: "frozen", label: "Frozen", color: [40, 40, 200, 255], duration: 60, advanced: two([40, 40, 200], [226, 221, 208], 0, 1) },
+        { id: "aboutToAct", label: "About to Act", color: [255, 255, 255, 255], duration: 24, advanced: two([255, 255, 255], [0, 0, 0], 0, 1, { pulse: pulse(12, 0, "square") }) },
         { id: "fire", label: "Fire Impact", color: [255, 140, 40, 220], duration: 24, advanced: { mode: "additive" } },
         { id: "frost", label: "Frost Impact", color: [170, 235, 255, 230], duration: 28, advanced: { mode: "screen", envelope: "smooth" } },
         { id: "lightning", label: "Lightning Impact", color: [255, 255, 190, 255], duration: 20, advanced: { mode: "additive", pulse: pulse(4, 0.1, "square") } },
@@ -493,6 +564,37 @@
         for (const target of animation._targets || []) TF.clear(target, animation);
     };
 
+    /** What an enemy about to act flashes in place of the stock white, as setHitFlash's options, or null. */
+    TF.enemyActFlash = function() {
+        const options = TF.options(root.$dataSystem?.rrEnemyActFlash);
+        return options && options.duration > 0 ? options : null;
+    };
+
+    /** The flash of the state a battler has that comes first, a States.json rrFlash, or null. */
+    let flashing = null, flashingOf = null;
+    TF.stateFlash = function(battler) {
+        const states = root.$dataStates;
+        if (!states || !battler?.states) return null;
+        // Most games have no such state: then no battler's states are gone through.
+        if (flashingOf !== states) {
+            flashingOf = states;
+            flashing = states.some(state => TF.options(state?.rrFlash));
+        }
+        if (!flashing) return null;
+        let first = null;
+        for (const state of battler.states()) if (TF.options(state?.rrFlash) && !(first && first.priority >= state.priority)) first = state;
+        return first ? first.rrFlash : null;
+    };
+
+    /** Keep a battler's sprite in the flash of its state. */
+    TF.updateState = function(sprite) {
+        const flash = TF.stateFlash(sprite._battler);
+        if (sprite._stateFlash === flash && (!flash || sprite._hitFlashes?.some(item => item.owner === "state"))) return;
+        sprite._stateFlash = flash;
+        sprite.clearHitFlash?.("state");
+        if (flash) sprite.setHitFlash?.({ ...TF.options(flash), duration: 0, lasting: true }, "state");
+    };
+
     const PIXI = root.PIXI, Sprite = root.Sprite;
     if (!PIXI || typeof Sprite !== "function" || !Sprite.prototype._updateColorFilter) return;
 
@@ -500,14 +602,18 @@
      * Flash the sprite. Options: { mode, color: [r, g, b], intensity: 0..1,
      * duration, envelope, fadeIn, pulse, ramp, cycle }, as a flash timing's
      * advancedFlash. With a duration (game frames) the sprite plays it and
-     * ends it; without one it holds until clearHitFlash. The blend colour
-     * (setBlendColor) is separate and is not touched. `owner` keeps one
-     * caller's flash from replacing or clearing another's.
+     * ends it; without one it holds until clearHitFlash, still pulsing or
+     * turning. With `lasting` it stays under every other flash. The blend
+     * colour (setBlendColor) is separate and is not touched. `owner` keeps
+     * one caller's flash from replacing or clearing another's.
      */
     Sprite.prototype.setHitFlash = function(options, owner = "script") {
         const flashes = this._hitFlashes || (this._hitFlashes = []);
         let entry = flashes.find(item => item.owner === owner);
-        if (!entry) flashes.push(entry = { owner, flash: null, player: null });
+        if (!entry) {
+            entry = { owner, flash: null, player: null };
+            if (options.lasting) flashes.unshift(entry); else flashes.push(entry);
+        }
         if (options.strength !== undefined) {
             // Worked out already: an animation's, frame by frame.
             entry.flash = options;
@@ -516,19 +622,20 @@
             const color = options.color || [255, 255, 255];
             const held = !(Number(options.duration) > 0);
             const player = TF.start([color[0], color[1], color[2], clamp(number(options.intensity, 1), 0, 1) * 255], held ? 1 : options.duration, options);
-            if (held && player.ring) {
-                // Held, and still turning.
+            const { cycle, pulse, fadeIn } = player.settings, still = held && !cycle && !pulse && !fadeIn && !options.lasting;
+            if (held && !still) {
+                // Held, and still turning or pulsing.
                 player.total = player.duration = Infinity;
                 player.settings.envelope = "constant";
             }
-            const still = held && !player.ring;
+            if (options.lasting) player.lasting = true;
             entry.player = still ? null : player;
             entry.flash = still ? { mode: player.settings.mode, color: player.color, ramp: player.settings.ramp, strength: player.alpha } : TF.current(player);
         }
         this._refreshHitFlash();
     };
 
-    /** The flash the sprite shows now, { mode, color, strength } and its ramp, or ring and turn; or null. */
+    /** The flash the sprite shows now, { mode, color, strength } and its ramp, or ring or two colours and turn; or null. */
     Sprite.prototype.getHitFlash = function() {
         const flashes = this._hitFlashes;
         return flashes ? flashes[flashes.length - 1].flash : null;
@@ -549,8 +656,11 @@
 
     /** The flash as the stock blend colour, for what draws the sprite's look another way (a battle room's figure); null without one. */
     Sprite.prototype.hitFlashBlendColor = function() {
-        const flash = this.getHitFlash();
-        return flash ? TF.blendColor(flash) : null;
+        const flash = this.getHitFlash(), first = this._hitFlashes?.[0].flash;
+        if (!flash) return null;
+        // One colour is all there is: the stronger of the moment's and a state's.
+        const color = TF.blendColor(flash), lasting = first?.lasting ? TF.blendColor(first) : color;
+        return color[3] >= lasting[3] ? color : lasting;
     };
 
     Sprite.prototype._updateHitFlash = function() {
@@ -576,32 +686,61 @@
         return !sprite._colorFilter && inner._colorFilter ? inner : sprite;
     };
 
+    /** A lookup's own pass, kept on the sprite under `name`; null for a flash that needs none. */
+    const lookupPass = function(sprite, name, flash) {
+        if (!flash || !TF.looksUp(flash)) return null;
+        const filter = sprite[name] || (sprite[name] = TF.createLookupFilter());
+        if (filter) TF.setLookupFilter(filter, flash);
+        return filter;
+    };
+    // What a flash without a pass of its own adds to a colour pass: everything but a lookup, and
+    // a lookup where there are no shaders, as the stock flash in its colour.
+    const matrixOf = (flash, pass) => flash && !pass ? TF.matrix(flash) || TF.matrix({ ...flash, mode: "normal" }) : null;
+
+    /**
+     * The sprite's passes, in order: its own colours (hue, tone, blend colour
+     * and a flash that joins them); a lasting flash; over that one the blend
+     * colour and the flash of the moment, so that a hit shows on a frozen
+     * target as on any other.
+     */
     Sprite.prototype._refreshHitFlash = function() {
-        const flash = this.getHitFlash(), host = colorHost(this);
-        const shown = flash && flash.strength > 0 ? flash : null;
-        let filter = null;
-        if (shown && TF.looksUp(shown)) {
-            filter = this._hitFlashFilter || (this._hitFlashFilter = TF.createLookupFilter());
-            if (filter) {
-                TF.setLookupFilter(filter, shown);
-                // Last in line, it is what puts the sprite on the screen: with the sprite's own blend.
-                if (filter.blendMode !== host.blendMode) filter.blendMode = host.blendMode;
+        const flashes = this._hitFlashes || [], host = colorHost(this), visible = flash => flash && flash.strength > 0 ? flash : null;
+        const lasts = !!flashes[0]?.flash?.lasting;
+        const under = visible(lasts ? flashes[0].flash : null), over = visible(flashes.length > (lasts ? 1 : 0) ? flashes[flashes.length - 1].flash : null);
+        const underPass = lookupPass(this, "_stateFlashFilter", under), overPass = lookupPass(this, "_hitFlashFilter", over);
+        const matrix = lasts ? matrixOf(under, underPass) : matrixOf(over, overPass);
+        host._flashedOver = lasts ? this : null;
+        if (matrix && !host._colorFilter) host._createColorFilter();
+        const own = host._colorFilter;
+        if (own) {
+            own.setHitFlash(matrix);
+            own.setBlendMoved?.(lasts ? this._moveBlend || (this._moveBlend = () => this._refreshHitFlash()) : null);
+        }
+        let between = null;
+        if (lasts) {
+            const blend = own?._blendColor, change = matrixOf(over, overPass);
+            if (change || blend?.[3] > 0) {
+                between = this._overStateFilter || (this._overStateFilter = new root.ColorFilter());
+                between.setBlendColor(blend || [0, 0, 0, 0]);
+                between.setHitFlash(change);
             }
         }
-        // Everything but a lookup joins the sprite's own colour pass; so does a
-        // lookup where there are no shaders, as the stock flash in its colour.
-        const matrix = shown && !filter ? TF.matrix(shown) || TF.matrix({ ...shown, mode: "normal" }) : null;
-        if (matrix && !host._colorFilter) host._createColorFilter();
-        if (host._colorFilter) host._colorFilter.setHitFlash(matrix);
-        const own = this._hitFlashFilter, filters = host.filters, on = !!own && !!filters && filters.includes(own);
-        if (filter && !on) {
-            // Right after the sprite's own colours, before a plugin's glow or outline.
-            const list = filters ? filters.slice() : [];
-            list.splice(list.indexOf(host._colorFilter) + 1, 0, filter);
-            host.filters = list;
-        } else if (!filter && on) {
-            host.filters = filters.filter(item => item !== own);
-        }
+        const passes = [underPass, between, overPass].filter(Boolean), filters = host.filters || [];
+        // Last in line, a pass is what puts the sprite on the screen: with the sprite's own blend.
+        for (const pass of passes) if (pass.blendMode !== host.blendMode) pass.blendMode = host.blendMode;
+        const ours = [this._stateFlashFilter, this._overStateFilter, this._hitFlashFilter];
+        if (!passes.length && !filters.some(item => ours.includes(item))) return;
+        // Right after the sprite's own colours, before a plugin's glow or outline.
+        const list = filters.filter(item => !ours.includes(item));
+        list.splice(list.indexOf(own) + 1, 0, ...passes);
+        if (list.length !== filters.length || list.some((item, i) => item !== filters[i])) host.filters = list;
+    };
+
+    // A colour pass made while a state's flash lasts goes before it.
+    const _Sprite_createColorFilter = Sprite.prototype._createColorFilter;
+    Sprite.prototype._createColorFilter = function() {
+        _Sprite_createColorFilter.apply(this, arguments);
+        if (this._flashedOver) this._flashedOver._refreshHitFlash();
     };
 
     const _Sprite_update = Sprite.prototype.update;
@@ -615,8 +754,8 @@ precision highp float;
 in vec2 vTextureCoord;
 out vec4 finalColor;
 uniform sampler2D uTexture;
-uniform vec4 uStops[${TF.RING_SIZE}]; // a ramp's stops (colour, brightness), or a ring from the darkest colour on
-uniform float uCount;                 // the ramp's stops; 0 for a ring
+uniform vec4 uStops[${TF.RING_SIZE}]; // a ramp's stops (colour, brightness), a ring from the darkest colour on, or two colours, the turn with the first
+uniform float uCount;                 // the ramp's stops; 0 for a ring, -1 for two colours
 uniform float uAmount;
 uniform float uKeepHue;               // 1: the ring is the light of the colour's own negative
 void main() {
@@ -625,7 +764,9 @@ void main() {
     vec3 rgb = c.rgb / c.a;
     float l = dot(rgb, vec3(${TF.LUMA.join(", ")}));
     vec3 to = uStops[0].rgb;
-    if (uCount < 1.0) {
+    if (uCount < 0.0) {
+        to = mix(uStops[0].rgb, uStops[1].rgb, fract(dot(rgb, vec3(${TF.TWO_LUMA.join(", ")})) + uStops[0].a));
+    } else if (uCount < 1.0) {
         // Found in a loop: Pixi's shaders may index a uniform array by nothing else.
         float band = floor(l * ${TF.RING_SIZE}.0 + 0.01);
         for (int i = 1; i < ${TF.RING_SIZE}; i++) if (float(i) <= band) to = uStops[i].rgb;
@@ -634,7 +775,7 @@ void main() {
         to = mix(to, uStops[i].rgb, clamp((l - uStops[i - 1].a) / max(uStops[i].a - uStops[i - 1].a, 0.00001), 0.0, 1.0));
     }
     if (uKeepHue > 0.5) to = clamp(vec3(to.r + l) - rgb, 0.0, 1.0);
-    finalColor = vec4(mix(rgb, to, uAmount) * c.a, c.a);
+    finalColor = vec4(clamp(mix(rgb, to, uAmount), 0.0, 1.0) * c.a, c.a);
 }`;
 
     TF.createLookupFilter = function() {
@@ -650,14 +791,14 @@ void main() {
         } catch (e) { console.error("Target flash: color ramps and cycles are unavailable", e); return null; }
     };
     TF.setLookupFilter = function(filter, flash) {
-        const group = filter.resources.rrFlash, uniforms = group.uniforms, ramp = flash.mode === "ramp" ? flash.ramp : null;
-        for (let i = 0; i < (ramp ? ramp.length : TF.RING_SIZE); i++) {
-            const color = ramp ? ramp[i].slice(1) : flash.ring[(i + TF.RING_START + flash.turn) % TF.RING_SIZE];
+        const group = filter.resources.rrFlash, uniforms = group.uniforms, ramp = flash.mode === "ramp" ? flash.ramp : null, two = flash.two;
+        for (let i = 0; i < (ramp ? ramp.length : two ? 2 : TF.RING_SIZE); i++) {
+            const color = ramp ? ramp[i].slice(1) : two ? (i ? two.light : two.dark) : flash.ring[(i + TF.RING_START + flash.turn) % TF.RING_SIZE];
             for (let c = 0; c < 3; c++) uniforms.uStops[i * 4 + c] = color[c] / 255;
-            uniforms.uStops[i * 4 + 3] = ramp ? ramp[i][0] : 0;
+            uniforms.uStops[i * 4 + 3] = ramp ? ramp[i][0] : two ? flash.turn : 0;
         }
-        uniforms.uCount = ramp ? ramp.length : 0;
-        uniforms.uAmount = flash.strength;
+        uniforms.uCount = ramp ? ramp.length : two ? -1 : 0;
+        uniforms.uAmount = flash.strength * (two ? two.weight : 1);
         uniforms.uKeepHue = flash.keepHue ? 1 : 0;
         group.update?.();
     };

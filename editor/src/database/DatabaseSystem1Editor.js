@@ -1026,6 +1026,8 @@ class DatabaseSystem1Editor {
                 <select id="system-battle-transition" class="database-field-value system-battle-transition">
                     ${options([['zoom', 'Zoom (RPG Maker)'], ['shatter', 'Shattered glass'], ['fade', 'Fade to black']], ['shatter', 'fade'].includes(system.rrBattleTransition) ? system.rrBattleTransition : 'zoom')}
                 </select>
+                <span${lit('Enemy about to act')}</span>
+                <span class="system-battle-act-flash"></span>
                 <div class="system-battle-group" data-tactical${tactical}${lit('Tactical Battles')}</div>
                 <div class="system-battle-mode-hint" data-tactical-elsewhere${used.has('tactical') && mode !== 'tactical' ? '' : ' hidden'}${keyed('db.battles.tacticalElsewhere')}</div>
                 <label for="system-battle-turns" data-tactical${tactical}${lit('Turn order')}</label>
@@ -1114,6 +1116,14 @@ class DatabaseSystem1Editor {
         find('.system-battle-screen')?.addEventListener('change', event => { system.optSideView = event.target.value === 'side'; touched(); });
         // How the map gives way to the battle screen (Scene_Map's encounter effect): RPG Maker's zoom is the absence of the key.
         find('.system-battle-transition')?.addEventListener('change', event => { if (event.target.value === 'zoom') delete system.rrBattleTransition; else system.rrBattleTransition = event.target.value; touched(); });
+        // What an enemy about to act flashes on the battle screen: the stock white is the absence of the key.
+        const act = typeof window !== 'undefined' && window.TargetFlashDialog ? find('.system-battle-act-flash') : null;
+        act?.append(window.TargetFlashDialog.button({
+            title: 'Enemy about to act', none: 'White Flash (RPG Maker)', preset: 'aboutToAct', prefix: 'act-flash',
+            help: 'The flash an enemy gives just before it acts on the battle screen.',
+            get: () => system.rrEnemyActFlash || null,
+            set: record => { if (record) system.rrEnemyActFlash = record; else delete system.rrEnemyActFlash; touched(); }
+        }));
         find('.system-battle-system')?.addEventListener('change', event => {
             system.battleSystem = Math.max(0, Math.min(2, Math.floor(Number(event.target.value)) || 0));
             touched();

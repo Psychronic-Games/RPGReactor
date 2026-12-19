@@ -943,6 +943,7 @@ Sprite_Battler.prototype.update = function() {
         this.updateDamagePopup();
         this.updateSelectionEffect();
         this.updateVisibility();
+        ReactorTargetFlash.updateState(this);
     } else {
         this.bitmap = null;
     }
@@ -1530,6 +1531,10 @@ Sprite_Enemy.prototype.setupEffect = function() {
 
 Sprite_Enemy.prototype.startEffect = function(effectType) {
     this.destroyParticleCollapse();
+    if (this._actFlash) {
+        this._actFlash = false;
+        this.clearHitFlash("act");
+    }
     // A body that is alive again gets up rather than fading in.
     if (effectType === "appear" && this._corpse > 0) {
         effectType = "corpseRise";
@@ -1590,7 +1595,13 @@ Sprite_Enemy.prototype.startDisappear = function() {
 };
 
 Sprite_Enemy.prototype.startWhiten = function() {
-    this._effectDuration = 16;
+    // The project's own flash for an enemy about to act (Database > System 1 > Battles), else the stock white.
+    const flash = ReactorTargetFlash.enemyActFlash();
+    this._effectDuration = flash ? Math.ceil(flash.duration) : 16;
+    this._actFlash = !!flash;
+    if (flash) {
+        this.setHitFlash(flash, "act");
+    }
 };
 
 Sprite_Enemy.prototype.startBlink = function() {
@@ -1683,6 +1694,9 @@ Sprite_Enemy.prototype.revertToNormal = function() {
 };
 
 Sprite_Enemy.prototype.updateWhiten = function() {
+    if (this._actFlash) {
+        return;
+    }
     const alpha = 128 - (16 - this._effectDuration) * 8;
     this.setBlendColor([255, 255, 255, alpha]);
 };
