@@ -18186,6 +18186,31 @@ globalThis.RR_REVIEWED_TRANSLATIONS.sections.pl.Vehicles = 'Pojazdy';
  };
  for(const [locale,values]of Object.entries(rows)){if(values.length!==keys.length)throw Error('Reference sync translation count: '+locale);keys.forEach((key,i)=>globalThis.RR_REVIEWED_TRANSLATIONS.text[locale][key]??=values[i]);}
 }
+
+// Mobile & Touch Screen Alternate UI (Editor + Runtime) (2026-12-19).
+{
+ const keys=["Mobile Touch Controls","On-screen virtual D-pad and action buttons for touch screen phones and tablets.","Touch / Mobile UI","Larger touch targets, slide-out sidebar drawer, and bottom quick bar for phones and tablets.","Panels","Paint","Erase","Events","Playtest"];
+ const rows={
+ "ja":["モバイルタッチ操作","タッチスクリーンのスマートフォン・タブレット向け仮想十字キーとアクションボタン。","タッチ / モバイル UI","スマートフォンやタブレット向けに大きめの操作ボタン、スライド式サイドバー、下部クイックバーを使用します。","パネル","描画","消去","イベント","テストプレイ"],
+ "zh-Hant":["行動裝置觸控操作","適用於觸控螢幕手機與平板的虛擬方向鍵與動作按鈕。","觸控 / 行動裝置介面","為手機和平板提供更大的觸控目標、滑出式側邊欄與底部快捷列。","面板","繪製","擦除","事件","測試遊戲"],
+ "zh-Hans":["移动触控操作","适用于触控屏手机和平板的虚拟方向键和动作按钮。","触控 / 移动端界面","为手机和平板提供更大的触控目标、滑出式侧边栏和底部快捷栏。","面板","绘制","擦除","事件","测试游戏"],
+ "ko":["모바일 터치 컨트롤","터치스크린 스마트폰 및 태블릿용 화면 가상 방향키와 액션 버튼.","터치 / 모바일 UI","스마트폰과 태블릿을 위한 큰 터치 영역, 슬라이드 사이드바, 하단 빠른 도구를 사용합니다.","패널","그리기","지우기","이벤트","플레이테스트"],
+ "es":["Controles táctiles móviles","Cruceta virtual y botones de acción en pantalla para teléfonos y tabletas táctiles.","Interfaz táctil / móvil","Botones táctiles más grandes, panel lateral deslizable y barra rápida inferior para teléfonos y tabletas.","Paneles","Pintar","Borrar","Eventos","Probar juego"],
+ "pt":["Controles táteis móveis","Direcional virtual e botões de ação na tela para celulares e tablets com tela sensível ao toque.","Interface tátil / móvel","Alvos de toque maiores, barra lateral deslizante e barra rápida inferior para celulares e tablets.","Painéis","Pintar","Apagar","Eventos","Testar jogo"],
+ "fr":["Commandes tactiles mobiles","Croix directionnelle virtuelle et boutons d'action à l'écran pour téléphones et tablettes tactiles.","Interface tactile / mobile","Cibles tactiles agrandies, panneau latéral coulissant et barre rapide inférieure pour téléphones et tablettes.","Panneaux","Peindre","Effacer","Événements","Tester"],
+ "it":["Controlli touch mobili","D-pad virtuale e pulsanti azione su schermo per telefoni e tablet touch.","Interfaccia touch / mobile","Pulsanti touch più grandi, barra laterale a scomparsa e barra rapida inferiore per telefoni e tablet.","Pannelli","Dipingi","Cancella","Eventi","Testa gioco"],
+ "de":["Mobile Touch-Steuerung","Virtuelles Steuerkreuz und Aktionstasten auf dem Bildschirm für Smartphones und Tablets.","Touch- / Mobil-UI","Größere Touch-Flächen, ausklappbare Seitenleiste und untere Schnellleiste für Smartphones und Tablets.","Bereiche","Malen","Radieren","Ereignisse","Testspiel"],
+ "ru":["Мобильное сенсорное управление","Экранная виртуальная крестовина и кнопки действий для смартфонов и планшетов.","Сенсорный / мобильный интерфейс","Увеличенные элементы управления, выдвижная боковая панель и нижняя быстрая панель для телефонов и планшетов.","Панели","Рисовать","Стереть","События","Тест игры"],
+ "pl":["Mobilne sterowanie dotykowe","Ekranowy wirtualny krzyżak i przyciski akcji dla telefonów i tabletów dotykowych.","Interfejs dotykowy / mobilny","Większe przyciski dotykowe, wysuwany panel boczny i dolny pasek skrótów dla telefonów i tabletów.","Panele","Maluj","Wymaż","Zdarzenia","Test gry"],
+ "el":["Κινητά χειριστήρια αφής","Εικονικό D-pad και κουμπιά δράσης στην οθόνη για κινητά και tablet αφής.","Διεπαφή αφής / κινητού","Μεγαλύτερα κουμπιά αφής, συρόμενη πλαϊνή γραμμή και κάτω γραμμή γρήγορης πρόσβασης για κινητά και tablet.","Πίνακες","Ζωγραφική","Σβήσιμο","Συμβάντα","Δοκιμή"],
+ "ar":["عناصر تحكم لمس للجوال","لوحة اتجاهات افتراضية وأزرار إجراءات على الشاشة للهواتف والأجهزة اللوحية اللمسية.","واجهة اللمس / الجوال","أزرار لمس أكبر وشريط جانبي قابل للانزلاق وشريط سريع سفلي للهواتف والأجهزة اللوحية.","اللوحات","رسم","مسح","الأحداث","تجربة اللعب"],
+ "tr":["Mobil Dokunmatik Kontroller","Dokunmatik telefonlar ve tabletler için ekran üstü sanal yön tuşları ve eylem düğmeleri.","Dokunmatik / Mobil Arayüz","Telefonlar ve tabletler için daha büyük dokunma hedefleri, kayar kenar çubuğu ve alt hızlı çubuk.","Paneller","Boya","Sil","Olaylar","Oyun Testi"],
+ "id":["Kontrol Sentuh Seluler","D-pad virtual dan tombol aksi di layar untuk ponsel dan tablet layar sentuh.","UI Sentuh / Seluler","Target sentuh lebih besar, bilah samping geser, dan bilah cepat bawah untuk ponsel dan tablet.","Panel","Gambar","Hapus","Event","Uji Main"],
+ "vi":["Điều khiển cảm ứng di động","Phím điều hướng ảo và nút hành động trên màn hình cho điện thoại và máy tính bảng cảm ứng.","Giao diện cảm ứng / di động","Vùng chạm lớn hơn, thanh bên trượt và thanh truy cập nhanh phía dưới cho điện thoại và máy tính bảng.","Bảng","Vẽ","Xóa","Sự kiện","Chơi thử"],
+ "th":["ปุ่มควบคุมแบบสัมผัสมือถือ","ปุ่มทิศทางเสมือนและปุ่มแอ็กชันบนหน้าจอสำหรับโทรศัพท์และแท็บเล็ตจอสัมผัส","UI สัมผัส / มือถือ","ปุ่มสัมผัสขนาดใหญ่ แถบด้านข้างแบบเลื่อน และแถบด่วนด้านล่างสำหรับโทรศัพท์และแท็บเล็ต","แผง","วาด","ลบ","อีเวนต์","ทดสอบเกม"],
+ };
+ for(const [locale,values]of Object.entries(rows)){if(values.length!==keys.length)throw Error('Mobile touch UI translation count: '+locale);keys.forEach((key,i)=>globalThis.RR_REVIEWED_TRANSLATIONS.text[locale][key]??=values[i]);}
+}
 {
  const keys=[
   "American","Australian","British","Canadian","Chinese","Czech","Dutch","Eastern European",
