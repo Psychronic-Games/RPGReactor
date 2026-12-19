@@ -857,6 +857,12 @@ class TilemapManager {
         this.layers.a1lower2 = new PIXI.Container();
         this.layers.a1lower3 = new PIXI.Container();
         this.layers.shadow = new PIXI.Container();
+        this.layers.decalsLower = new PIXI.Container();
+        this.layers.decalsUpper = new PIXI.Container();
+        this.layers.decalsLower.eventMode = 'none';
+        this.layers.decalsLower.interactiveChildren = false;
+        this.layers.decalsUpper.eventMode = 'none';
+        this.layers.decalsUpper.interactiveChildren = false;
         this.layers.layerHighlight = new PIXI.Container();
 
         // PERFORMANCE: Enable culling on all layers to skip rendering off-screen sprites
@@ -901,7 +907,9 @@ class TilemapManager {
             this.layers.a1lower1,
             this.layers.a1lower2,
             this.layers.a1lower3,
-            this.layers.shadow
+            this.layers.shadow,
+            this.layers.decalsLower,
+            this.layers.decalsUpper
         ]);
 
         // PIXI hit-tests every pointer move by walking the display tree, and a
@@ -944,12 +952,14 @@ class TilemapManager {
         this.container.addChild(this.layers.a1lower2);
         this.container.addChild(this.layers.lower3);
         this.container.addChild(this.layers.a1lower3);
+        this.container.addChild(this.layers.decalsLower);
         this.container.addChild(this.layers.imageGround);
         this.container.addChild(this.layers.imageSame);
         this.container.addChild(this.layers.upper0);
         this.container.addChild(this.layers.upper1);
         this.container.addChild(this.layers.upper2);
         this.container.addChild(this.layers.upper3);
+        this.container.addChild(this.layers.decalsUpper);
         this.container.addChild(this.layers.imageOver);
         this.container.addChild(this.layers.imageMarks);
         this.container.addChild(this.layers.layerHighlight);
@@ -2477,6 +2487,9 @@ class TilemapManager {
         // Start A1 autotile animation
         this.startA1Animation();
 
+        // Render sub-grid tile decals ($dataMap.rrTileDecals)
+        this.renderTileDecals();
+
         // Render layer highlights
         this.renderLayerHighlights();
 
@@ -3810,6 +3823,67 @@ class TilemapManager {
         const layerName = this._layerNameMap ? (this._layerNameMap.get(layer) || 'unknown') : 'unknown';
         const key = `${layerName}_${x}_${y}`;
         this.tileSprites[key] = [sprite];
+    }
+
+    /** Render sub-grid / pixel-snapped tile decals ($dataMap.rrTileDecals) into decalsLower & decalsUpper. */
+    renderTileDecals() {
+        if (!this.layers?.decalsLower || !this.layers?.decalsUpper) return;
+        this.layers.decalsLower.removeChildren();
+        this.layers.decalsUpper.removeChildren();
+        const list = this.currentMap && Array.isArray(this.currentMap.rrTileDecals) ? this.currentMap.rrTileDecals : [];
+        if (list.length === 0 || !this.tilesetTextures) return;
+        const w = this.TILE_WIDTH;
+        const h = this.TILE_HEIGHT;
+        for (const decal of list) {
+            if (!decal) continue;
+            const tileId = Math.floor(Number(decal.tileId) || 0);
+            if (tileId <= 0 || tileId >= 1792) continue;
+            let setNumber = 0;
+            let sx = 0, sy = 0;
+            if (this.isTileA5(tileId)) {
+                setNumber = 4;
+                const localId = tileId - this.TILE_ID_A5;
+                sx = (localId % 8) * w;
+                sy = Math.floor(localId / 8) * h;
+            } else if (tileId < 1536) {
+                setNumber = 5 + Math.floor(tileId / 256);
+                const localId = tileId % 256;
+                sx = ((Math.floor(localId / 128) % 2) * 8 + (localId % 8)) * w;
+                sy = (Math.floor((localId % 256) / 8) % 16) * h;
+            } else {
+                continue;
+            }
+            const texture = this.tilesetTextures[setNumber];
+            if (!texture) continue;
+            const cacheKey = `${setNumber}_${sx}_${sy}`;
+            let tileTexture = this.textureCache[cacheKey];
+            if (!tileTexture) {
+                tileTexture = new PIXI.Texture({
+                    source: texture.source,
+                    frame: new PIXI.Rectangle(sx, sy, w, h)
+                });
+                this.textureCache[cacheKey] = tileTexture;
+            }
+            const sprite = new PIXI.Sprite(tileTexture);
+            sprite.x = Math.round(Number(decal.x) || 0);
+            sprite.y = Math.round(Number(decal.y) || 0);
+            sprite.width = w;
+            sprite.height = h;
+            sprite.roundPixels = true;
+            const flip = (Number(decal.flip) || 0) & 7;
+            if (flip && typeof RRTileTransforms !== 'undefined') {
+                const { mirror, quarters } = RRTileTransforms.asMirrorAndTurns(flip);
+                sprite.anchor.set(0.5, 0.5);
+                sprite.x += w / 2;
+                sprite.y += h / 2;
+                if (mirror) sprite.scale.x = -sprite.scale.x;
+                sprite.rotation = quarters * Math.PI / 2;
+            }
+            sprite.eventMode = 'none';
+            const container = Number(decal.layer) === 1 ? this.layers.decalsUpper : this.layers.decalsLower;
+            container.addChild(sprite);
+        }
+        this.requestRender();
     }
 
     renderAutotile(tileId, x, y, layer) {

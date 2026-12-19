@@ -687,6 +687,40 @@ Tilemap.prototype.setTileFlips = function(table) {
     this._needsRepaint = true;
 };
 
+/**
+ * Sub-grid / pixel-snapped tile decals ($dataMap.rrTileDecals).
+ * Inactive when Database > Reactor Features has Sub-Grid Tile Placement off.
+ */
+Tilemap.prototype.setTileDecals = function(list) {
+    this._rrTileDecals = null;
+    if (typeof ReactorFeatures !== "undefined" && !ReactorFeatures.on("subgridTiles")) {
+        this._needsRepaint = true;
+        return;
+    }
+    if (!Array.isArray(list) || list.length === 0) {
+        this._needsRepaint = true;
+        return;
+    }
+    const clean = [];
+    for (let i = 0; i < list.length; i++) {
+        const d = list[i];
+        if (!d || typeof d !== "object") continue;
+        const tileId = Math.floor(Number(d.tileId) || 0);
+        const x = Number(d.x);
+        const y = Number(d.y);
+        if (tileId <= 0 || tileId >= 1792 || !Number.isFinite(x) || !Number.isFinite(y)) continue;
+        clean.push({
+            tileId,
+            x: Math.round(x),
+            y: Math.round(y),
+            layer: Number(d.layer) === 1 ? 1 : 0,
+            flip: (Math.floor(Number(d.flip) || 0)) & 7
+        });
+    }
+    if (clean.length > 0) this._rrTileDecals = clean;
+    this._needsRepaint = true;
+};
+
 /** How the tile on layer z of a cell is turned, 0 as drawn. Wraps as _readMapData does. */
 Tilemap.prototype._rrReadTileFlip = function(x, y, z) {
     const cells = this._rrTileFlips;
@@ -979,6 +1013,41 @@ Tilemap.prototype._addAllSpots = function(startX, startY) {
             this._addSpot(startX, startY, x, y);
         }
     }
+    if (this._rrTileDecals) {
+        this._addTileDecals(startX, startY);
+    }
+};
+
+Tilemap.prototype._addTileDecals = function(startX, startY) {
+    const decals = this._rrTileDecals;
+    if (!decals || decals.length === 0) return;
+    const tw = this.tileWidth;
+    const th = this.tileHeight;
+    const originX = startX * tw;
+    const originY = startY * th;
+    const viewW = this.width + this._margin * 2 + tw;
+    const viewH = this.height + this._margin * 2 + th;
+    const mapPxW = this._mapWidth * tw;
+    const mapPxH = this._mapHeight * th;
+    const prevFlip = this._rrSpotFlip;
+    for (let i = 0; i < decals.length; i++) {
+        const d = decals[i];
+        let dx = d.x - originX;
+        let dy = d.y - originY;
+        if (this.horizontalWrap && mapPxW > 0) {
+            dx = ((dx % mapPxW) + mapPxW) % mapPxW;
+            if (dx > viewW && dx - mapPxW > -tw) dx -= mapPxW;
+        }
+        if (this.verticalWrap && mapPxH > 0) {
+            dy = ((dy % mapPxH) + mapPxH) % mapPxH;
+            if (dy > viewH && dy - mapPxH > -th) dy -= mapPxH;
+        }
+        if (dx < -tw || dx > viewW || dy < -th || dy > viewH) continue;
+        this._rrSpotFlip = d.flip || 0;
+        const targetLayer = d.layer === 1 ? this._upperLayer : this._lowerLayer;
+        this._addNormalTile(targetLayer, d.tileId, dx, dy);
+    }
+    this._rrSpotFlip = prevFlip;
 };
 
 //-----------------------------------------------------------------------------
@@ -1353,6 +1422,7 @@ Tilemap.prototype._rrChunkBlocker = function() {
     else if (!PIXI.TextureSource || !C.stock || typeof PIXI.Mesh !== "function") reason = "no PIXI 8 mesh";
     else if (this._rrChunkFailed) reason = this._rrChunkFailed;
     else if (this._rrTileFrames) reason = "tile frames";
+    else if (this._rrTileDecals) reason = "tile decals";
     else reason = C.hookBlocker(this);
     if (!reason) {
         const lower = this._lowerLayer;

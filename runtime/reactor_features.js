@@ -25,6 +25,7 @@
         spriteTransforms: ["rrFeatures.spriteTransforms", true],
         commonEventHooks: ["rrFeatures.commonEventHooks", true],
         customResourcePools: ["rrFeatures.customResourcePools", true],
+        subgridTiles: ["rrFeatures.subgridTiles", true],
         mapBattles: ["rrFeatures.mapBattles", true],
         equipSlotLayouts: ["rrFeatures.equipSlotLayouts", true],
         enemyEquipment: ["rrFeatures.enemyEquipment", false],

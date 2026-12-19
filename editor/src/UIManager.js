@@ -40,6 +40,17 @@ class UIManager {
             });
         });
 
+        const snapSelect = document.getElementById('map-snap-mode');
+        if (snapSelect) {
+            snapSelect.addEventListener('change', () => {
+                if (this.callbacks.disableEventModeIfActive) {
+                    this.callbacks.disableEventModeIfActive();
+                }
+                const mapEditor = this.callbacks.getMapEditor ? this.callbacks.getMapEditor() : null;
+                if (mapEditor?.setSnapMode) mapEditor.setSnapMode(snapSelect.value);
+            });
+        }
+
         // Map trees own their selection. ProjectController highlights only
         // after a successful load; dialog trees must not change the sidebar.
 
