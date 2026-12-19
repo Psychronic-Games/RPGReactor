@@ -868,12 +868,13 @@ class EventCommandList {
             if (!this._viewMode) {
                 this._viewMode = globalThis.RREventNodeEditorView.loadViewMode();
             }
+            const doc = container.ownerDocument || document;
             const tt = text => (typeof window !== 'undefined' && window.I18n) ? window.I18n.tText(text) : text;
-            const modeBar = document.createElement('div');
+            const modeBar = doc.createElement('div');
             modeBar.className = 'rr-event-view-toggle';
             modeBar.style.cssText = 'display:flex;align-items:center;gap:4px;padding:4px 6px;border-bottom:1px solid var(--color-border);background:var(--color-bg-menubar);';
             for (const [id, label] of [['list', 'List View'], ['nodes', 'Node Editor']]) {
-                const btn = document.createElement('button');
+                const btn = doc.createElement('button');
                 btn.type = 'button';
                 btn.className = `rr-btn-secondary rr-event-view-btn${this._viewMode === id ? ' active' : ''}`;
                 btn.dataset.viewMode = id;
@@ -889,7 +890,7 @@ class EventCommandList {
             container.appendChild(modeBar);
 
             if (this._viewMode === 'nodes') {
-                globalThis.RREventNodeEditorView.render(container, this, page, pageIndex, { doc: document });
+                globalThis.RREventNodeEditorView.render(container, this, page, pageIndex, { doc });
                 return;
             }
         }
@@ -1257,13 +1258,22 @@ class EventCommandList {
      * Restyle the selection highlight on the existing rows.
      */
     updateSelectionStyles(page) {
-        const rows = document.querySelectorAll('.command-list-container .command-item');
+        const root = this._commandListRoot || document;
+        const rows = root.querySelectorAll('.command-list-container .command-item');
         rows.forEach(div => {
             const index = parseInt(div.dataset.index, 10);
             const selected = this._isIndexSelected(page, index);
             div.style.backgroundColor = selected ? 'var(--color-bg-selected)' : 'var(--color-bg-list-item)';
             if (selected) div.style.setProperty('--rr-command-ink', 'var(--color-text-strong)');
             else div.style.removeProperty('--rr-command-ink');
+        });
+        const cards = root.querySelectorAll('.rr-event-node');
+        cards.forEach(card => {
+            if (card.dataset.nodeId === 'start' || card.dataset.nodeId === 'end') return;
+            const index = parseInt(card.dataset.index, 10);
+            const selected = this._isIndexSelected(page, index);
+            card.classList.toggle('is-selected', selected);
+            card.style.border = selected ? '2px solid var(--color-accent-bright)' : '1px solid var(--color-border)';
         });
     }
 

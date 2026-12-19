@@ -12,24 +12,27 @@ class TargetFlashDialog {
      * prefix: of the controls' ids, get(): the record, set(record or null) }.
      */
     static button(options) {
-        const tt = TargetFlashSection.tt, button = document.createElement('button');
+        const doc = options.document || document;
+        const tt = TargetFlashSection.tt, button = doc.createElement('button');
         button.type = 'button';
         button.className = 'rr-btn-secondary rr-target-flash-button';
         button.title = tt(options.help);
         const refresh = () => {
+            const ownerDoc = button.ownerDocument || doc;
             const record = options.get(), swatches = TargetFlashDialog.swatches(record).map(color => {
-                const swatch = document.createElement('span');
+                const swatch = ownerDoc.createElement('span');
                 swatch.className = 'rr-target-flash-swatch';
                 swatch.style.background = `rgb(${color.map(Math.round).join(', ')})`;
                 return swatch;
             });
-            const text = document.createElement('span');
+            const text = ownerDoc.createElement('span');
             text.textContent = record ? TargetFlashSection.modeName(record.advancedFlash) : tt(options.none);
             button.replaceChildren(...swatches, text);
             button.setAttribute('aria-label', `${tt(options.title)}: ${text.textContent}`);
         };
         button.addEventListener('click', () => TargetFlashDialog.open({
             ...options,
+            document: button.ownerDocument || doc,
             set: record => { options.set(record); refresh(); }
         }));
         refresh();
@@ -42,14 +45,16 @@ class TargetFlashDialog {
         const { cycle, ramp } = ReactorTargetFlash.normalize(record.advancedFlash);
         if (cycle?.colors === 'two') return [cycle.dark, cycle.light];
         if (ramp) return [ramp[0], ramp[ramp.length - 1]].map(stop => stop.slice(1));
-        if (cycle) return [1, 5, 10].map(at => ReactorTargetFlash.ring(cycle.colors, record.color)[at]);
-        return [record.color.slice(0, 3)];
+        const base = Array.isArray(record.color) ? record.color : [255, 255, 255];
+        if (cycle) return [1, 5, 10].map(at => ReactorTargetFlash.ring(cycle.colors, base)[at]);
+        return [base.slice(0, 3)];
     }
 
     static open(options) {
-        const tt = TargetFlashSection.tt, opener = document.activeElement;
+        const doc = options.document || document;
+        const tt = TargetFlashSection.tt, opener = doc.activeElement;
         const make = (tag, className, parent, text) => {
-            const element = document.createElement(tag);
+            const element = doc.createElement(tag);
             if (className) element.className = className;
             if (text !== undefined) element.textContent = text;
             parent?.append(element);
@@ -137,7 +142,7 @@ class TargetFlashDialog {
             host.setDuration(stored.duration || 24);
             section.set(stored.advancedFlash);
         } else section.applyPreset(options.preset);
-        document.body.append(overlay);
+        doc.body.append(overlay);
         keys = typeof RRKeyboardNavigation !== 'undefined' && RRKeyboardNavigation.modal ? RRKeyboardNavigation.modal(overlay, { onEscape: close }) : null;
         section.setVisible(true);
         ok.focus({ preventScroll: true });

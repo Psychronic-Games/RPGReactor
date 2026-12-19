@@ -26,37 +26,42 @@
     const H_GAP = 64;
     const V_GAP = 28;
 
-    /** Category & accent color for a command code. */
+    /** Category & accent color for a command code (WCAG AA contrast with white header text). */
     function classifyCode(code) {
         if (code === 101 || code === 102 || code === 103 || code === 104 || code === 105) {
-            return { category: 'message', color: '#3b82f6' };
+            return { category: 'message', color: '#1d4ed8' };
         }
         if (code === 111 || code === 112 || code === 113 || code === 115 || code === 117 ||
             code === 118 || code === 119 || code === 1110) {
-            return { category: 'flow', color: '#a855f7' };
+            return { category: 'flow', color: '#7e22ce' };
         }
         if (code === 121 || code === 122 || code === 123 || code === 124) {
-            return { category: 'gameState', color: '#f59e0b' };
+            return { category: 'gameState', color: '#b45309' };
         }
         if ((code >= 125 && code <= 129) || (code >= 311 && code <= 326)) {
-            return { category: 'party', color: '#10b981' };
+            return { category: 'party', color: '#047857' };
         }
         if (code >= 201 && code <= 217) {
-            return { category: 'movement', color: '#06b6d4' };
+            return { category: 'movement', color: '#0e7490' };
         }
         if ((code >= 221 && code <= 251) || (code >= 281 && code <= 285)) {
-            return { category: 'media', color: '#ec4899' };
+            return { category: 'media', color: '#be185d' };
         }
         if ((code >= 301 && code <= 303) || (code >= 331 && code <= 342)) {
-            return { category: 'battle', color: '#ef4444' };
+            return { category: 'battle', color: '#b91c1c' };
         }
         if (code === 355 || code === 356 || code === 357) {
-            return { category: 'script', color: '#6366f1' };
+            return { category: 'script', color: '#4338ca' };
         }
         if (code === 108) {
-            return { category: 'comment', color: '#64748b' };
+            return { category: 'comment', color: '#475569' };
         }
-        return { category: 'system', color: '#64748b' };
+        return { category: 'system', color: '#475569' };
+    }
+
+    function isMapBattleStart(cmd) {
+        return !!cmd && cmd.code === 357 && Array.isArray(cmd.parameters)
+            && cmd.parameters[0] === 'RPGReactor' && cmd.parameters[1] === 'StartMapBattle';
     }
 
     /** Find the inclusive end index of a multi-line command (e.g. 101 + 401s). */
@@ -79,15 +84,17 @@
     function findBlockEnd(list, startIndex) {
         const cmd = list[startIndex];
         if (!cmd) return -1;
+        const mapBattle = isMapBattleStart(cmd);
         const closerMap = { 102: 404, 111: 412, 112: 413, 301: 604, 1110: 4110 };
-        const closer = closerMap[cmd.code];
+        const closer = mapBattle ? 604 : closerMap[cmd.code];
         if (!closer) return -1;
-        // Battle Processing (301) only opens a branch block when immediately followed by 601 (If Win).
-        if (cmd.code === 301) {
-            const next = list[startIndex + 1];
+        const searchStart = mapBattle ? continuationEndIndex(list, startIndex) + 1 : startIndex + 1;
+        // Battle Processing (301) and StartMapBattle (357) only open a branch block when immediately followed by 601 (If Win).
+        if (cmd.code === 301 || mapBattle) {
+            const next = list[searchStart];
             if (!next || next.indent !== cmd.indent || next.code !== 601) return -1;
         }
-        for (let i = startIndex + 1; i < list.length; i++) {
+        for (let i = searchStart; i < list.length; i++) {
             const cur = list[i];
             if (!cur) continue;
             if (cur.indent < cmd.indent) return -1;
@@ -135,10 +142,11 @@
             return branches;
         }
 
-        if (opener.code === 301) {
+        if (opener.code === 301 || isMapBattleStart(opener)) {
             const markers = [];
             const labels = { 601: 'Win', 602: 'Escape', 603: 'Lose' };
-            for (let i = openerIndex + 1; i < blockEnd; i++) {
+            const scanStart = isMapBattleStart(opener) ? continuationEndIndex(list, openerIndex) + 1 : openerIndex + 1;
+            for (let i = scanStart; i < blockEnd; i++) {
                 const c = list[i];
                 if (c && c.indent === indent && labels[c.code]) {
                     markers.push({ index: i, label: labels[c.code] });
@@ -181,6 +189,9 @@
         let detail = '';
         if (cmd.code === 101 || cmd.code === 105 || cmd.code === 108 || cmd.code === 355) {
             const lines = [];
+            if ((cmd.code === 108 || cmd.code === 355) && cmd.parameters?.[0]) {
+                lines.push(String(cmd.parameters[0]));
+            }
             for (let i = startIndex + 1; i <= endIndex; i++) {
                 if (list[i]?.parameters?.[0]) lines.push(String(list[i].parameters[0]));
             }
@@ -282,7 +293,8 @@
                 nodes.push(node);
 
                 if (cmd.code === 118 && cmd.parameters?.[0]) {
-                    labelNodeByName.set(String(cmd.parameters[0]), node.id);
+                    const labelName = String(cmd.parameters[0]);
+                    if (!labelNodeByName.has(labelName)) labelNodeByName.set(labelName, node.id);
                 }
                 if (cmd.code === 119 && cmd.parameters?.[0]) {
                     jumpRequests.push({ from: node.id, labelName: String(cmd.parameters[0]) });
@@ -298,6 +310,7 @@
                         let maxBranchColSpan = 0;
                         const mergedExits = [];
                         const loopBreaks = [];
+                        const branchMeta = [];
                         for (const br of branches) {
                             if (br.passthrough) {
                                 mergedExits.push({ id: node.id, label: br.label, kind: 'branch' });
@@ -305,6 +318,8 @@
                                 continue;
                             }
                             const sub = parseRange(br.start, br.end, cmd.indent + 1, curCol + 1, branchRow);
+                            const insertIndex = (br.end >= br.start && commands[br.end]?.code === 0) ? br.end : br.start;
+                            branchMeta.push({ label: br.label, insertIndex, empty: !sub.firstId });
                             if (sub.firstId) {
                                 addEdge(node.id, sub.firstId, br.label, 'branch');
                                 if (br.isLoop) {
@@ -328,6 +343,10 @@
                                 else mergedExits.push({ id: node.id, label: 'After', kind: 'flow' });
                                 branchRow += 1;
                             }
+                        }
+                        node.branches = branchMeta;
+                        if (branchMeta.some(b => b.empty)) {
+                            node.height = NODE_HEIGHT + 24;
                         }
                         maxRowSpan = Math.max(maxRowSpan, Math.max(1, branchRow - baseRow));
                         curCol += 1 + maxBranchColSpan;
@@ -387,7 +406,7 @@
 
         // Convert (col, row) grid positions into pixel coordinates with manual override support
         const padX = 28;
-        const padY = 28;
+        const padY = 56;
         let maxX = 0;
         let maxY = 0;
         for (const node of nodes) {

@@ -622,15 +622,16 @@
             const color = options.color || [255, 255, 255];
             const held = !(Number(options.duration) > 0);
             const player = TF.start([color[0], color[1], color[2], clamp(number(options.intensity, 1), 0, 1) * 255], held ? 1 : options.duration, options);
-            const { cycle, pulse, fadeIn } = player.settings, still = held && !cycle && !pulse && !fadeIn && !options.lasting;
-            if (held && !still) {
-                // Held, and still turning or pulsing.
-                player.total = player.duration = Infinity;
+            if (options.lasting) player.lasting = true;
+            const { cycle, pulse, fadeIn } = player.settings;
+            const moving = !!cycle && (cycle.colors === "two" ? cycle.speed !== 0 : cycle.step > 0);
+            const still = held && !moving && !pulse && !fadeIn;
+            if (held) {
+                if (!still) player.total = player.duration = Infinity;
                 player.settings.envelope = "constant";
             }
-            if (options.lasting) player.lasting = true;
             entry.player = still ? null : player;
-            entry.flash = still ? { mode: player.settings.mode, color: player.color, ramp: player.settings.ramp, strength: player.alpha } : TF.current(player);
+            entry.flash = TF.current(player);
         }
         this._refreshHitFlash();
     };

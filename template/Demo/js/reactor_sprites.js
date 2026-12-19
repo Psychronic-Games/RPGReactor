@@ -943,10 +943,10 @@ Sprite_Battler.prototype.update = function() {
         this.updateDamagePopup();
         this.updateSelectionEffect();
         this.updateVisibility();
-        ReactorTargetFlash.updateState(this);
     } else {
         this.bitmap = null;
     }
+    ReactorTargetFlash.updateState(this);
 };
 
 Sprite_Battler.prototype.updateVisibility = function() {

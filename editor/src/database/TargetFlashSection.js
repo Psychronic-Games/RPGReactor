@@ -95,7 +95,7 @@ class TargetFlashSection {
     }
 
     static hex(color) {
-        return '#' + color.map(value => value.toString(16).padStart(2, '0')).join('');
+        return '#' + color.map(value => Math.max(0, Math.min(255, Math.round(Number(value) || 0))).toString(16).padStart(2, '0')).join('');
     }
 
     static fromHex(text) {

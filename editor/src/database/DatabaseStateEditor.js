@@ -118,7 +118,11 @@ class DatabaseStateEditor {
             title: 'Flash While Active', none: 'None', preset: 'frozen', prefix: 'state-flash', lasting: true,
             help: 'The battler keeps these colors for as long as it has the state, on the battle screen. Other flashes show over them. With several such states, the one with the highest priority shows.',
             get: () => state.rrFlash || null,
-            set: record => { if (record) state.rrFlash = record; else delete state.rrFlash; }
+            set: record => {
+                if (record) state.rrFlash = record;
+                else delete state.rrFlash;
+                this.databaseManager.updateState(state.id, state);
+            }
         }));
         // General flows into the two-column grid with the other sections
 

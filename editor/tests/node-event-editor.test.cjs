@@ -361,3 +361,87 @@ test('editor/index.html loads EventNodeGraph and EventNodeEditorView before Even
     assert.ok(viewIdx > graphIdx, 'EventNodeEditorView.js must load after EventNodeGraph.js');
     assert.ok(listIdx > viewIdx, 'EventCommandList.js must load after EventNodeEditorView.js');
 });
+
+test('StartMapBattle (357/601/603/604), duplicate Labels, and Comment/Script line 1 are handled accurately', () => {
+    const list = [
+        cmd(118, 0, ['dup']),
+        cmd(108, 0, ['First comment line']),
+        cmd(408, 0, ['Second comment line']),
+        cmd(355, 0, ['const firstLine = 42;']),
+        cmd(357, 0, ['RPGReactor', 'StartMapBattle', 'Start Map Battle', {}]),
+        cmd(657, 0, ['Troop = 1']),
+        cmd(601, 0, []),
+        cmd(125, 1, [0, 0, 10]),
+        cmd(603, 0, []),
+        cmd(121, 1, [1, 1, 0]),
+        cmd(604, 0, []),
+        cmd(118, 0, ['dup']),
+        cmd(119, 0, ['dup']),
+        cmd(0, 0, [])
+    ];
+    const graph = Graph.buildGraph(list);
+    const commentNode = graph.nodes.find(n => n.id === 'n_1');
+    const scriptNode = graph.nodes.find(n => n.id === 'n_3');
+    const battleNode = graph.nodes.find(n => n.id === 'n_4');
+    assert.match(commentNode.detail, /First comment line Second comment line/);
+    assert.match(scriptNode.detail, /const firstLine = 42;/);
+    assert.equal(battleNode.kind, 'branch');
+    assert.equal(battleNode.endIndex, 10);
+    assert.ok(graph.edges.some(e => e.from === 'n_4' && e.to === 'n_7' && e.label === 'Win'));
+    assert.ok(graph.edges.some(e => e.from === 'n_4' && e.to === 'n_9' && e.label === 'Lose'));
+    // Jump to duplicate label targets the FIRST matching 118 (n_0), matching MZ Game_Interpreter.command119
+    assert.ok(graph.edges.some(e => e.from === 'n_12' && e.to === 'n_0' && e.kind === 'jump'));
+});
+
+test('EventNodeEditorView reads info.description, offers empty-branch insert buttons, separates parallel edges, and preserves Start/End borderLeft', () => {
+    const { document } = createDocument();
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+
+    const addedAt = [];
+    const page = {
+        list: [
+            cmd(111, 0, [0, 1, 0]),
+            cmd(0, 1, []),
+            cmd(411, 0, []),
+            cmd(0, 1, []),
+            cmd(412, 0, []),
+            cmd(0, 0, [])
+        ]
+    };
+    const commandList = {
+        selectedIndices: [],
+        getCommandInfo: c => ({ name: `Code ${c.code}`, description: c.code === 111 ? 'Switch #0001 is ON' : '' }),
+        newCommand: () => addedAt.push(commandList.selectedIndices[0])
+    };
+    const prevGraph = globalThis.RREventNodeGraph;
+    globalThis.RREventNodeGraph = Graph;
+    try {
+        NodeView.render(host, commandList, page, 0, { doc: document });
+        const branchCard = host.querySelector('.rr-event-node[data-node-id="n_0"]');
+        assert.ok(branchCard);
+        assert.match(branchCard.textContent, /Switch #0001 is ON/);
+        assert.ok(host.querySelector('.rr-button-primary.rr-node-add-btn'));
+
+        // Empty True and Else branches expose insert buttons pointing to indices 1 and 3
+        const branchButtons = branchCard.querySelectorAll('.rr-node-branch-add');
+        assert.equal(branchButtons.length, 2);
+        branchButtons[0].dispatchEvent({ type: 'click' });
+        branchButtons[1].dispatchEvent({ type: 'click' });
+        assert.deepEqual(addedAt, [1, 3]);
+
+        // Parallel empty branch edges to End have distinct curved paths
+        const paths = [...host.querySelectorAll('.rr-node-edge[data-kind="branch"]')].map(el => el.getAttribute('d'));
+        assert.equal(paths.length, 2);
+        assert.notEqual(paths[0], paths[1]);
+
+        // Clicking a command node keeps Start/End borderLeft intact
+        const startCard = host.querySelector('.rr-event-node[data-node-id="start"]');
+        const beforeBorderLeft = startCard.style.borderLeft;
+        branchCard.dispatchEvent({ type: 'click' });
+        assert.equal(startCard.style.borderLeft, beforeBorderLeft);
+    } finally {
+        if (prevGraph === undefined) delete globalThis.RREventNodeGraph;
+        else globalThis.RREventNodeGraph = prevGraph;
+    }
+});

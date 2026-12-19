@@ -583,3 +583,29 @@ test('the presets\' names and the section\'s words are in every language', () =>
     handed.push(...labels);
     for (const [locale, words] of Object.entries(text)) for (const phrase of handed) if (phrase !== 'None') assert.ok(words[phrase], `${locale}: ${phrase}`);
 });
+
+test('static lasting flashes (such as Frozen) hold without a per-frame player, and TargetFlash helpers guard malformed input', () => {
+    const { Sprite } = spriteFixture();
+    const frozen = TF.PRESETS.find(preset => preset.id === 'frozen');
+    const sprite = new Sprite();
+    sprite.setHitFlash({ ...TF.options({ color: frozen.color, duration: 0, advancedFlash: frozen.advanced }), duration: 0, lasting: true }, 'state');
+    assert.equal(sprite._hitFlashes.length, 1);
+    assert.equal(sprite._hitFlashes[0].player, null, 'static Frozen state flash should not step every frame');
+    assert.equal(sprite._hitFlashes[0].flash.lasting, true);
+    assert.ok(sprite._hitFlashes[0].flash.two);
+
+    // Moving lasting flashes still step per frame.
+    const poison = TF.PRESETS.find(preset => preset.id === 'poisonCycle');
+    const moving = new Sprite();
+    moving.setHitFlash({ ...TF.options({ color: poison.color, duration: 0, advancedFlash: poison.advanced }), duration: 0, lasting: true }, 'state');
+    assert.ok(moving._hitFlashes[0].player, 'moving Poison Cycle state flash should keep a player');
+    assert.equal(moving._hitFlashes[0].flash.lasting, true);
+
+    // TargetFlashSection.hex rounds floats and TargetFlashDialog.swatches tolerates missing color arrays.
+    const sandbox = { window: {}, console, ReactorTargetFlash: TF };
+    sandbox.globalThis = sandbox;
+    vm.runInNewContext(read('editor', 'src', 'database', 'TargetFlashSection.js'), sandbox);
+    vm.runInNewContext(read('editor', 'src', 'database', 'TargetFlashDialog.js'), sandbox);
+    assert.equal(sandbox.window.TargetFlashSection.hex([12.4, 255.8, -3]), '#0cff00');
+    assert.deepEqual(JSON.parse(JSON.stringify(sandbox.window.TargetFlashDialog.swatches({ color: null }))), [[255, 255, 255]]);
+});
