@@ -588,6 +588,14 @@
                 for (const character of Array.from(active.keys())) stop(character);
                 return terminate.apply(this, arguments);
             };
+            if (typeof Scene_Map.prototype.stopAudioOnBattleStart === "function" && !Scene_Map.prototype.stopAudioOnBattleStart.__reactorSpeech3D) {
+                const stopBattleAudio = Scene_Map.prototype.stopAudioOnBattleStart;
+                Scene_Map.prototype.stopAudioOnBattleStart = function() {
+                    for (const character of Array.from(active.keys())) stop(character);
+                    return stopBattleAudio.apply(this, arguments);
+                };
+                Scene_Map.prototype.stopAudioOnBattleStart.__reactorSpeech3D = true;
+            }
         }
     }
 

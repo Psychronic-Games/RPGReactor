@@ -3292,7 +3292,13 @@
     };
     /** The quads the portal effects are drawn on, out of sight for a draw from elsewhere (a view through an end). */
     O.effectQuads = function(visible) {
-        for (const held of O.effects.values()) for (const entry of held.holder.anchored) { const quad = entry.fx3d && entry.fx3d.quad; if (quad && quad.mesh) quad.mesh.visible = visible; }
+        const eff = R.EffekseerScene;
+        const passOk = !eff || eff._pass === "all" || eff._pass === "world" || eff._pass === "below";
+        for (const held of O.effects.values()) for (const entry of held.holder.anchored) {
+            const fx = entry.fx3d, quad = fx && fx.quad;
+            // Never force an unready/empty 600x600 portal effect quad visible (which flashed a white sheet before first render).
+            if (quad && quad.mesh) quad.mesh.visible = !!(visible && fx.ready === true && passOk);
+        }
     };
 
     // The far side of each end that leads somewhere, seen through it: the main camera carried through the two ends (the
@@ -3456,16 +3462,21 @@
                     const sky = body.scene && body.scene._sky;
                     if (sky) { sky.visible = true; sky.position.copy(view.position); sky.updateMatrix(); sky.updateMatrixWorld(true); }
                 }
-                let hiddenPortal = null;
+                let hiddenPortal = null, portalHolders = 0, portalLods = null;
                 try {
                     renderer.setRenderTarget(target);
                     renderer.clear();
+                    const drawRoot = body ? body.group : scene;
                     if (R.ShaderWarmup && R.ShaderWarmup.passHide) {
-                        hiddenPortal = R.ShaderWarmup.passHide(renderer, body ? body.group : scene, view, "opening");
+                        hiddenPortal = R.ShaderWarmup.passHide(renderer, drawRoot, view, "opening");
                         if (hiddenPortal && hiddenPortal.length) anyHidden = true;
                     }
+                    if (!body && R.FrustumCullHolders) portalHolders = R.FrustumCullHolders.begin(scene, view);
+                    if (R.GeometryDetail) portalLods = R.GeometryDetail.begin(drawRoot, view, h, target);
                     if (R.withSkyAt) R.withSkyAt(scene, view.position, () => renderer.render(scene, view)); else renderer.render(scene, view);
                 } finally {
+                    if (portalLods && R.GeometryDetail) R.GeometryDetail.end(portalLods);
+                    if (portalHolders && R.FrustumCullHolders) R.FrustumCullHolders.end();
                     if (hiddenPortal && R.ShaderWarmup && R.ShaderWarmup.show) R.ShaderWarmup.show(hiddenPortal);
                     if (body) {
                         body.group.visible = false;

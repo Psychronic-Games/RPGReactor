@@ -615,12 +615,8 @@ Reactor3D.shadowGlsl = function(taps) {
         "\t\ta += texture(rrShadowAtlas, vec3(u, rrSunShadowBand.x + q.y * rrSunShadowBand.y, ref));",
         "\t}",
         "\tif (!(dyn && a > 0.0 && s.x >= rrSunDynBounds.x && s.x <= rrSunDynBounds.z && s.y >= rrSunDynBounds.y && s.y <= rrSunDynBounds.w)) return a * 0.25;",
-        "\tfor (int i = 0; i < 4; i++) {",
-        "\t\tvec2 q = s.xy + vec2(i == 0 || i == 2 ? -h : h, i < 2 ? -h : h);",
-        "\t\tfloat u = u0 + q.x * rrSunShadowBias.z;",
-        "\t\tb += texture(rrShadowDynAtlas, vec3(u, rrSunShadowBand.z + q.y * rrSunShadowBand.w, ref));",
-        "\t}",
-        "\treturn min(a, b) * 0.25;",
+        "\tb = texture(rrShadowDynAtlas, vec3(u0 + s.x * rrSunShadowBias.z, rrSunShadowBand.z + s.y * rrSunShadowBand.w, ref));",
+        "\treturn min(a * 0.25, b);",
         "#endif",
         "}",
         "float rrSunShadowAt(vec3 p) {",
@@ -827,7 +823,8 @@ Reactor3D.packLightUniforms = function(lights, ambient, uniforms = this.lightUni
         col[at + 2] = ((rgb & 255) / 255) * gain;
         col[at + 3] = light.type === this.LIGHT_SUN ? 3 : beam ? 2 : spot ? 1 : 0;
         aim[at] = ax; aim[at + 1] = ay; aim[at + 2] = az; aim[at + 3] = shape;
-        if (shadows && light.shadow !== false) {
+        if (shadows && shadows.seen) shadows.seen.push(light, count);
+        if (shadows && shadows.candidates && light.shadow !== false) {
             const sun = light.type === this.LIGHT_SUN;
             const height = light.height || 0;
             const castReach = sun ? Math.hypot(light.radius, height) : light.radius;
@@ -1643,6 +1640,7 @@ Reactor3D.injectVertexFacing = function(shader) {
         "varying vec4 vRRFaceLight;",
         "vec4 rrVertexFaceLight(vec3 p) {",
         "\tvec4 sum = vec4(0.0);",
+        "\tif (rrLightCount <= 0) return sum;",
         "\tfor (int i = 0; i < " + this.SHADER_LIGHTS + "; i++) {",
         "\t\tif (i >= rrLightCount) break;",
         "\t\tvec4 lp = rrLightPos[i], lc = rrLightColor[i];",
@@ -2816,11 +2814,24 @@ Reactor3D.injectLevelCut = function(material, shader) {
     );
 };
 
+Reactor3D.levelsCutWanted = function(material) {
+    const levels = Reactor3D.Levels;
+    if (!levels || !levels.enabled) return false;
+    if (material && material.__rrLvlClip && material.__rrLvlClip.value && material.__rrLvlClip.value[2] !== 0) return true;
+    const cut = levels.cut;
+    if (cut && (cut.rrLvlCount.value > 0 || (cut.rrLvlRock && cut.rrLvlRock.value[1] > cut.rrLvlRock.value[0]))) return true;
+    if (typeof $dataMap === "undefined" || !$dataMap) return true;
+    const lv = this.levelsOf ? this.levelsOf($dataMap) : null;
+    return !!(lv && lv !== this.NO_LEVELS && (lv.above || lv.below));
+};
+
 Reactor3D.injectDissolve = function(material, shader) {
     if (!material || !shader || shader.fragmentShader.indexOf("vRRWorldPos") < 0) return;
     material.userData = material.userData || {};
     const dissolve = material.userData.rrDissolve || (material.userData.rrDissolve = { value: -1e9 });
     shader.uniforms.rrDissolve = dissolve;
+    // Skip emitting `discard` on non-dissolving materials so GPU hardware Early-Z / Hi-Z stays active.
+    if (!material.__rrDissolving && !(dissolve.value > -1e8)) return;
     if (shader.fragmentShader.indexOf("uniform float rrDissolve;") >= 0) return;
     shader.fragmentShader = "uniform float rrDissolve;\n" + shader.fragmentShader.replace(
         "#include <map_fragment>",
@@ -5039,7 +5050,10 @@ Reactor3D.litMaterial = function(material) {
     };
     const earlierKey = material.customProgramCacheKey;
     material.customProgramCacheKey = function() {
-        return (typeof earlierKey === "function" ? earlierKey.call(this) : "") + "|reactor3d-lit" + (this.__reactorPieces ? (this.__reactorRock ? "|cutaway|rock" : "|cutaway") : this.__reactorModel ? "|sightline" : "") + (this.__reactorGhost ? "|ghost" : "")
+        return (typeof earlierKey === "function" ? earlierKey.call(this) : "") + "|reactor3d-lit"
+            + (this.__reactorPieces ? (this.__reactorRock ? "|cutaway|rock" : "|cutaway") : (this.__reactorModel ? "|sightline" : ""))
+            + (this.__reactorGhost ? "|ghost" : "")
+            + (this.__rrDissolving || (this.userData && this.userData.rrDissolve && this.userData.rrDissolve.value > -1e8) ? "|dissolve" : "")
             + (Reactor3D.Shadows.active() ? "|shadows" + Reactor3D.Shadows.quality().taps : "")
             + (Reactor3D.shineOf(this) ? "|shine" : "")
             + Reactor3D.surfaceMapsKey(this)
@@ -7107,18 +7121,24 @@ Reactor3D.Shadows = {
         // 2.3 ms of each frame, 2026-11-10).
         // (Three numbers compared in place; as one text they were a string made for every caster ranked, every frame.)
         const detail = Reactor3D.GeometryDetail, lod = data.lodLevel || 0, ready = detail ? detail.levelsReady : 0;
-        if (data.rrShadowTris !== undefined && data.rrShadowTrisLod === lod && data.rrShadowTrisReady === ready && data.rrShadowTrisAt === distance) return data.rrShadowTris;
-        let total = 0;
-        if (detail && detail.shadowTriangles) total = detail.shadowTriangles(root, this.quality().size, distance, Reactor3D.SHADOW_NEAR);
+        const distKey = this.silhouetteShadows && data.rrShadowTrisSkinned ? -1 : distance;
+        if (data.rrShadowTris !== undefined && data.rrShadowTrisLod === lod && data.rrShadowTrisReady === ready && data.rrShadowTrisAt === distKey) return data.rrShadowTris;
+        let total = 0, anySkinned = false;
+        if (detail && detail.shadowTriangles) {
+            total = detail.shadowTriangles(root, this.quality().size, distance, Reactor3D.SHADOW_NEAR);
+            root.traverse(child => { if (child.isSkinnedMesh) anySkinned = true; });
+        }
         else root.traverse(child => {
             if (!child.isMesh || !child.geometry) return;
+            if (child.isSkinnedMesh) anySkinned = true;
             const geometry = child.geometry;
             const index = geometry.index;
             const position = geometry.attributes && geometry.attributes.position;
             total += (index ? index.count : (position ? position.count : 0)) / 3;
         });
         data.rrShadowTris = total;
-        data.rrShadowTrisLod = lod; data.rrShadowTrisReady = ready; data.rrShadowTrisAt = distance;
+        data.rrShadowTrisSkinned = anySkinned;
+        data.rrShadowTrisLod = lod; data.rrShadowTrisReady = ready; data.rrShadowTrisAt = this.silhouetteShadows && anySkinned ? -1 : distance;
         return total;
     },
 

@@ -42,6 +42,8 @@ test('the vehicle\'s guns fire as its attack is shown, the action waits for the 
     assert.match(mount, /return isBusy\.apply\(this, arguments\) \|\| M\.gunsBusy\(this\._reactorRoom\);/);
     assert.match(mount, /if \(bolt\.target && typeof \$gameTemp !== "undefined" && \$gameTemp && \$gameTemp\.requestAnimation\) \$gameTemp\.requestAnimation\(\[bolt\.target\], bolt\.animationId\);/);
     assert.ok(Number(/M\.GUN_FLIGHT = (\d+);/.exec(mount)[1]) >= 12, 'a round is seen crossing the room');
+    assert.match(mount, /bolt\.mesh\.updateMatrixWorld\(true\);/, 'bolts update matrixWorld when BattleRoomView disables scene.matrixWorldAutoUpdate');
+    assert.match(mount, /f\.mesh\.updateMatrixWorld\(true\);/, 'muzzle and impact flashes update matrixWorld when scene.matrixWorldAutoUpdate is false');
 });
 
 test('a crew\'s vehicle is found as the one who rides it: the camera and an animation on it go there', () => {

@@ -561,6 +561,10 @@
         "float rrDist = distance(rrBase, rrFolView);",
         "float rrKeep = rrFolLod.z * (1.0 - smoothstep(rrFolLod.x, rrFolLod.y, rrDist));",
         "float rrGrow = clamp((rrKeep - aFolShape.w) / rrFolLod.w, 0.0, 1.0);",
+        "vec3 transformed = rrBase;",
+        "if (rrGrow <= 0.001) {",
+        "\tvRRGlow = 0.0; vRRFoliage = vec3(0.0); vRRSide = 0.0;",
+        "} else {",
         // A crystal's shard is two crossed cards: the pair share everything but which way they face.
         kind === "crystals" ? "float rrWhich = floor(position.z * 0.5);\n\tfloat rrCross = mod(position.z, 2.0);" : "float rrWhich = position.z;",
         "float rrT = position.y, rrSide = position.x;",
@@ -643,7 +647,7 @@
         "\t\trrP.y -= rrPress * rrBend * 0.4;",
         "\t}",
         "}",
-        "vec3 transformed = rrP;",
+        "transformed = rrP;",
         // Colour: root to tip, each clump its own shade, shadowed toward the ground.
         "float rrShadeT = aFolPart > 0.5 ? 1.0 : rrT;",
         "vec3 rrCol = mix(rrFolRoot, rrFolTip, rrShadeT);",
@@ -662,7 +666,8 @@
 
         "vRRFoliage = rrCol * (0.32 + 0.68 * rrShadeT) * " + R.FOLIAGE_LIGHT.toFixed(3) + ";",
         // A blade is darker toward its edges, a globe toward its rim.
-        "vRRSide = aFolPart < 0.5 ? rrSide : aFolPart > 2.5 ? min(1.0, length(vec2(rrSide, rrT)) * 1.6) : 0.0;"
+        "vRRSide = aFolPart < 0.5 ? rrSide : aFolPart > 2.5 ? min(1.0, length(vec2(rrSide, rrT)) * 1.6) : 0.0;",
+        "}"
     ].join("\n\t");
 
     const linear = text => {

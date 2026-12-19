@@ -913,7 +913,7 @@ Reactor3D.spawnAnchoredAnimation = function(effect, character, holder) {
             const base = sprite.updateEffectGeometry;
             sprite.updateEffectGeometry = function() {
                 base.call(this);
-                if (!this._handle) return;
+                if (this._reactorInScene || !this._handle) return;
                 const uniform = (this._animation.scale / 100) * (this.reactor3DScale ? this.reactor3DScale() : 1);
                 this._handle.setScale(uniform * axes[0], uniform * axes[1], uniform * axes[2]);
             };
@@ -1011,7 +1011,9 @@ Reactor3D.GpuEffects = {
         let entry = this._runtime.get(renderer);
         if (entry) return entry.disposed ? null : entry;
         const gl = Graphics._effekseerGL;
-        entry = this.create(renderer, gl.getParameter(gl.SAMPLES));
+        // Skip 4x MSAA effect FBOs + blitFramebuffer on weak integrated GPUs (the 3D scene itself runs 0x MSAA).
+        const samples = (Reactor3D.isWeakGpu && Reactor3D.isWeakGpu()) ? 0 : gl.getParameter(gl.SAMPLES);
+        entry = this.create(renderer, samples);
         if (entry) { entry.viewport = viewport; this._runtime.set(renderer, entry); }
         viewport._resetPixi();
         return entry;
@@ -1102,8 +1104,11 @@ Reactor3D.GpuEffects = {
             target._rrNeedsClear = true;
             entry.targets.add(target);
             target.addEventListener('dispose', () => entry.targets.delete(target));
-        } else if (target.width < width || target.height < height || target.width > W * 2 || target.height > H * 2) {
-            target.setSize(W, H);
+        } else if (target.width < width || target.height < height || (target.width > W * 2 && target.height > H * 2)) {
+            // Preserve the larger axis when growing so walking past an effect never thrashes FBOs back and forth.
+            const newW = (target.width > W * 2 && target.height > H * 2) ? W : Math.max(target.width, W);
+            const newH = (target.width > W * 2 && target.height > H * 2) ? H : Math.max(target.height, H);
+            target.setSize(newW, newH);
             target._rrNeedsClear = true;
             entry.targets.add(target);
         }
@@ -1450,7 +1455,7 @@ Reactor3D.EffekseerScene = {
     followPassSize: true,
     EARLY_LOOK_SETTLED: false,
     reuseQuads: true,
-    reuseTargets: false,
+    reuseTargets: true,
     _quadPools: new WeakMap(),
     _targetPools: new WeakMap(),
 
@@ -2040,13 +2045,15 @@ Reactor3D.EffekseerScene = {
                 const entry = play.sprite._effectContext;
                 if (entry) {
                     const camEl = camera.matrixWorldInverse.elements, projEl = camera.projectionMatrix.elements;
-                    const lp = play._lastPose || (play._lastPose = new Float64Array(15));
+                    const lp = play._lastPose || (play._lastPose = new Float64Array(19));
                     const samePose = simFrame > 0 && simFrame === play._lastSimFrame && !measureDue && play._gpuColourTarget
                         && lp[0] === simFrame && lp[1] === drawX && lp[2] === drawY && lp[3] === drawW && lp[4] === drawH
                         && Math.abs(lp[5] - play.world.x) < 1e-3 && Math.abs(lp[6] - play.world.y) < 1e-3 && Math.abs(lp[7] - play.world.z) < 1e-3
                         && Math.abs(lp[8] - camEl[12]) < 1e-3 && Math.abs(lp[9] - camEl[13]) < 1e-3 && Math.abs(lp[10] - camEl[14]) < 1e-3
                         && Math.abs(lp[11] - camEl[0]) < 1e-4 && Math.abs(lp[12] - camEl[5]) < 1e-4
-                        && Math.abs(lp[13] - projEl[0]) < 1e-4 && Math.abs(lp[14] - projEl[5]) < 1e-4;
+                        && Math.abs(lp[13] - projEl[0]) < 1e-4 && Math.abs(lp[14] - projEl[5]) < 1e-4
+                        && Math.abs(lp[15] - camEl[2]) < 1e-4 && Math.abs(lp[16] - camEl[8]) < 1e-4
+                        && Math.abs(lp[17] - camEl[9]) < 1e-4 && Math.abs(lp[18] - camEl[10]) < 1e-4;
                     let target = samePose ? play._gpuColourTarget : null;
                     if (!target) {
                         target = Reactor3D.GpuEffects.draw(entry, play, drawW, drawH,
@@ -2056,6 +2063,7 @@ Reactor3D.EffekseerScene = {
                         lp[5] = play.world.x; lp[6] = play.world.y; lp[7] = play.world.z;
                         lp[8] = camEl[12]; lp[9] = camEl[13]; lp[10] = camEl[14];
                         lp[11] = camEl[0]; lp[12] = camEl[5]; lp[13] = projEl[0]; lp[14] = projEl[5];
+                        lp[15] = camEl[2]; lp[16] = camEl[8]; lp[17] = camEl[9]; lp[18] = camEl[10];
                     }
                     if (!target) { play.ready = false; play.quad.mesh.visible = false; continue; }
                     Reactor3D.GpuEffects.bindQuad(play.quad, target);

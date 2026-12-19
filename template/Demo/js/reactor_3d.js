@@ -1355,7 +1355,7 @@ Reactor3D.samplesForScale = function(scale) {
         ? Graphics.canvasPixelRatio() : 1;
     if (ratio >= 2) base = Math.min(base, 2);
     if (scale >= 1) return base;
-    if (scale >= 0.75) return Math.min(base, 2);
+    if (scale >= 0.75) return (this.isWeakGpu && this.isWeakGpu()) ? 0 : Math.min(base, 2);
     return 0;
 };
 
@@ -1448,6 +1448,36 @@ Reactor3D.LateShaderChecks = {
                 + "\nSet Reactor3D.checkShaderErrors = true before the map for three's full report.");
             return true;
         } catch (error) { return false; }
+    }
+};
+
+/**
+ * Retain compiled WebGLPrograms across scene/map/battle transitions so disposing a map's materials
+ * when entering a battle or transferring maps does not evict and destroy compiled GPU shaders
+ * (`usedTimes` hitting 0 in Three.js `releaseProgram`), only to recompile the exact same shaders
+ * one frame later in the next scene. Bounded per renderer to `MAX_PINNED` programs (~1–2 MB total).
+ */
+Reactor3D.ProgramCache = {
+    enabled: true,
+    MAX_PINNED: 256,
+    _renderers: new WeakMap(),
+    keep(renderer) {
+        if (!this.enabled || !renderer || !renderer.info || !renderer.info.programs) return;
+        const programs = renderer.info.programs;
+        const len = programs.length;
+        let st = this._renderers.get(renderer);
+        if (!st) this._renderers.set(renderer, st = { len: -1, pinned: 0 });
+        if (len === st.len) return;
+        st.len = len;
+        if (st.pinned >= this.MAX_PINNED) return;
+        for (let i = 0; i < len && st.pinned < this.MAX_PINNED; i++) {
+            const p = programs[i];
+            if (p && !p.__rrPinned && typeof p.usedTimes === "number") {
+                p.__rrPinned = true;
+                p.usedTimes++;
+                st.pinned++;
+            }
+        }
     }
 };
 
@@ -1856,9 +1886,9 @@ Reactor3D.GeometryDetail = {
     // of 15-34k, a body, an actor of 15k) sat under the old 30k (skinned) and 33k (rigid) triangles.
     SKINNED_MIN_INDICES: 30000,
     MIN_INDICES: 30000,
-    /** Lower index threshold on weak GPUs for rigid props (3k tris); keep skinned characters at 30k (10k tris) so lean hero models like Fleagus never enter seam-crossing LODs. */
+    /** Lower index threshold on weak GPUs for rigid props and skinned submeshes (3k tris); lean skinned meshes (< 30k indices) only take seam-preserving LODs in main view (noLoose) while still using silhouette LODs in shadows. */
     WEAK_MIN_INDICES: 9000,
-    WEAK_SKINNED_MIN_INDICES: 30000,
+    WEAK_SKINNED_MIN_INDICES: 9000,
     minIndices(skinned) {
         if (Reactor3D.tier && Reactor3D.tier() === "weak") {
             const w = skinned ? this.WEAK_SKINNED_MIN_INDICES : this.WEAK_MIN_INDICES;
@@ -2308,6 +2338,8 @@ Reactor3D.GeometryDetail = {
      * so a simpler caster never shades its own finer surface). Any tier.
      */
     SHADOW_TEXEL_ERROR: 0.5,
+    /** Coarser silhouette tolerance in soft PCF shadow maps on weak GPUs (1.5 texels is visually indistinguishable under PCF while cutting rigid prop/building shadow triangles). */
+    WEAK_SHADOW_TEXEL_ERROR: 1.5,
     silhouetteShadows: true,
     forShadow(roots, origin, size, near, far) {
         const swapped = [];
@@ -2362,8 +2394,10 @@ Reactor3D.GeometryDetail = {
             center.copy(g.boundingSphere.center).applyMatrix4(object.matrixWorld);
             perUnit = focal * scale / Math.max(near, (origin ? center.distanceTo(origin) : distance) - g.boundingSphere.radius * scale);
         }
+        const maxTexel = (this.WEAK_SHADOW_TEXEL_ERROR > this.SHADOW_TEXEL_ERROR && Reactor3D.isWeakGpu && Reactor3D.isWeakGpu())
+            ? this.WEAK_SHADOW_TEXEL_ERROR : this.SHADOW_TEXEL_ERROR;
         let pick = null;
-        for (const level of state.levels) if (level.error * perUnit <= this.SHADOW_TEXEL_ERROR) pick = level;
+        for (const level of state.levels) if (level.error * perUnit <= maxTexel) pick = level;
         return pick ? this.drawn(state, pick) : null;
     },
     /** What a caster puts into one shadow face, a light `distance` tiles off: the levels it would take. */
@@ -2389,9 +2423,11 @@ Reactor3D.GeometryDetail = {
      * holds its frames choose every draw).
      */
     _keptBy: null,
-    /** Gentle chord-error floor on weak integrated GPUs ONLY for ultra-dense opaque submeshes (>= 10k tris, e.g. 30k-tri Character Builder coats/machines), keeping lean characters and all hair/cutouts at exact 1 px. */
-    WEAK_DENSE_FLOOR: 1.4,
-    WEAK_DENSE_MIN_INDICES: 30000,
+    /** Gentle chord-error floor on weak integrated GPUs for dense submeshes (>= 3k tris, e.g. 89k-tri motorcycles, 74k-tri party members, 15k-tri trees) while preserving every UV seam via `noLoose`. */
+    WEAK_DENSE_FLOOR: 2.0,
+    /** Gentle seam-preserving chord-error floor on weak GPUs for rigid cutout foliage props (e.g. Tree-01 canopies). */
+    WEAK_FOLIAGE_PROP_FLOOR: 1.75,
+    WEAK_DENSE_MIN_INDICES: 9000,
     /** Extra error allowance on skinned cutout hair at weak GPU low quality to avoid sub-pixel hair overdraw. */
     WEAK_HAIR_MULTIPLIER: 3,
     /** Walk only character-models groups (and neighbor character-models) instead of gathering the full static scene tree. */
@@ -2435,18 +2471,25 @@ Reactor3D.GeometryDetail = {
             const pixels = this.pixelsPerUnit(object, camera, height);
             const mat = object.material;
             const isCutoutOrBlend = !!(mat && (mat.alphaTest > 0 || mat.transparent));
+            const idxCount = state.source && state.source.index ? state.source.index.count : 0;
+            const weakGpu = !!(Reactor3D.isWeakGpu && Reactor3D.isWeakGpu());
             let hairBoost = this.WEAK_HAIR_MULTIPLIER > 1 && object.isSkinnedMesh && mat && mat.alphaTest > 0
                 && Reactor3D.tier && Reactor3D.tier() === "weak" && Reactor3D.Quality.detail() >= 3 ? this.WEAK_HAIR_MULTIPLIER : 1;
-            if (this.WEAK_DENSE_FLOOR > 1 && !isCutoutOrBlend
-                && state.sourceIndex && state.sourceIndex.length >= this.WEAK_DENSE_MIN_INDICES
-                && Reactor3D.isWeakGpu && Reactor3D.isWeakGpu()) {
-                hairBoost = Math.max(hairBoost, (this.pixelError * this.WEAK_DENSE_FLOOR) / Math.max(1e-6, allowed));
+            const isRigidCutout = !object.isSkinnedMesh && !!(mat && mat.alphaTest > 0 && !mat.transparent);
+            if (weakGpu && idxCount >= this.WEAK_DENSE_MIN_INDICES) {
+                if (this.WEAK_DENSE_FLOOR > 1 && !isCutoutOrBlend) {
+                    hairBoost = Math.max(hairBoost, (this.pixelError * this.WEAK_DENSE_FLOOR) / Math.max(1e-6, allowed));
+                } else if (this.WEAK_FOLIAGE_PROP_FLOOR > 1 && isRigidCutout) {
+                    hairBoost = Math.max(hairBoost, (this.pixelError * this.WEAK_FOLIAGE_PROP_FLOOR) / Math.max(1e-6, allowed));
+                }
             }
-            // A level made across texture seams (`loose`) stays under its own pixel whatever is boosted: drawn coarser,
-            // its seams showed as brown patches (runtime 20261115.2).
+            // A level made across texture seams (`loose`) stays under its own pixel whatever is boosted, and lean skinned
+            // meshes (< 30k indices) and rigid cutout props never cross UV seams in the main view
+            // (they still benefit from seam-preserving main-view LODs and full silhouette LODs in shadow passes).
             const aMax = allowed * hairBoost, lMax = looseAllowed;
+            const noLoose = (object.isSkinnedMesh && idxCount < this.SKINNED_MIN_INDICES) || isRigidCutout;
             let pick = null;
-            for (const level of state.levels) if (level.error * pixels <= (level.loose ? lMax : aMax)) pick = level;
+            for (const level of state.levels) if (!(noLoose && level.loose) && level.error * pixels <= (level.loose ? lMax : aMax)) pick = level;
             if (!pick) return;
             const selected = this.drawn(state, pick);
             if (kept) kept.picks.push(object, object.geometry, selected, state);
@@ -2827,6 +2870,7 @@ Reactor3D.renderScene = function(renderer, scene, camera) {
         warming = this.ShaderWarmup ? this.ShaderWarmup.hide(renderer, scene, camera) : null;
         return this._renderScene(renderer, scene, camera);
     } finally {
+        if (this.ProgramCache) this.ProgramCache.keep(renderer);
         if (warming) this.ShaderWarmup.show(warming);
         if (hidden) this.InstanceCull.show(hidden);
         this.SceneWalk.release(held);
@@ -3335,6 +3379,25 @@ Reactor3D.ShaderWarmup = {
      */
     compileGuarded(renderer, object, camera, scene) {
         const materials = renderer.compile(object, camera, scene);
+        // Fast path: when every compiled material hits an already-linked, already-read program
+        // (e.g. ProgramCache across map/battle transitions), resolve immediately without bumping _inFlight
+        // or stalling sibling already-compiled meshes behind WEAK_MAX_IN_FLIGHT.
+        try {
+            let allReady = true, checked = 0;
+            materials.forEach(material => {
+                checked++;
+                const props = renderer.properties.get(material), program = props && props.currentProgram;
+                if (!program) { allReady = false; return; }
+                if (typeof program.isReady === "function" && !program.isReady()) { allReady = false; return; }
+                if (this.readEarly && !program.__rrUniformsRead) { allReady = false; return; }
+                if (props.programs && props.programs.forEach) props.programs.forEach(each => {
+                    if (!each) return;
+                    if (typeof each.isReady === "function" && !each.isReady()) allReady = false;
+                    else if (this.readEarly && !each.__rrUniformsRead) allReady = false;
+                });
+            });
+            if (checked > 0 && allReady) return Promise.resolve();
+        } catch (error) { /* fall through to async poll */ }
         // The wait gives up with the warmup's own timeout, so a program that never reports ready is not polled forever.
         const clock = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
         const deadline = clock() + this.TIMEOUT_MS;
@@ -3531,15 +3594,18 @@ Reactor3D.ShaderWarmup = {
         const f = scene && scene.fog;
         return f ? (f.isFogExp2 ? 2 : 1) : 0;
     },
-    materialReady(renderer, material, mesh, scene, camera, now) {
+    materialReady(renderer, material, mesh, scene, camera, now, passCs, sceneEnv) {
         const props = renderer.properties.get(material);
         const program = props && props.currentProgram;
         const fk = this.fogKind(scene);
         const propsFog = props ? (props.fog ? (props.fog.isFogExp2 ? 2 : 1) : 0) : -1;
         const fogMismatch = material.fog === true && propsFog !== fk;
+        const csMismatch = !!(passCs && props && props.outputColorSpace !== undefined && props.outputColorSpace !== passCs);
+        const wantEnv = material.envMap || sceneEnv || null;
+        const envMismatch = !!(props && props.envMap !== undefined && props.envMap !== wantEnv);
         // In view and being rebuilt (`recompile`): drawn with the program it has until the next one is ready.
-        if (this.holdRecompiles) { const job = this._recompiles.get(material); if (job) return this.recompile(renderer, material, mesh, scene, camera, now, props, job); }
-        if (program && props.__version === material.version && !fogMismatch) {
+        if (this.holdRecompiles) { const job = this._recompiles.get(material); if (job) return this.recompile(renderer, material, mesh, scene, camera, now, props, job, passCs, wantEnv); }
+        if (program && props.__version === material.version && !fogMismatch && !csMismatch && !envMismatch) {
             // Its program begun elsewhere (a merged character's warm, the capture) and still compiling: its first draw
             // would wait for the driver on the main thread. Held until linked (asked without waiting), as a new
             // compile is. On a cold shader cache the first Reactor room's first seconds waited 1.27 s this way (2026-11-05).
@@ -3561,19 +3627,19 @@ Reactor3D.ShaderWarmup = {
         const seen = material.__rrSeen || 0;
         const waitingFirst = !!state && !state.returning && (!seen || seen < state.started);
         const returning = !!program && this._viewKept && !waitingFirst && !(now - seen <= this.SEEN_MS);
-        if (this.holdRecompiles && program && seen && !waitingFirst && !returning) return this.recompile(renderer, material, mesh, scene, camera, now, props, null);
-        if (returning && state && state.version === material.version && (!material.fog || state.fogKind === fk) && state.returning) return state.ready || now - state.started > this.TIMEOUT_MS;
+        if (this.holdRecompiles && program && seen && !waitingFirst && !returning) return this.recompile(renderer, material, mesh, scene, camera, now, props, null, passCs, wantEnv);
+        if (returning && state && state.version === material.version && (!material.fog || state.fogKind === fk) && (!passCs || state.passCs === passCs) && state.env === wantEnv && state.returning) return state.ready || now - state.started > this.TIMEOUT_MS;
         // Drawn a moment ago (another variant, or a recompile): not held.
         if (!state && program && !returning) return true;
         // Changed since its compile began (shadows came on during the first
         // frame and every lit material took its shadow variant): compile the
         // variant the draw will ask for. The timeout runs from the first ask.
-        if (!state || state.version !== material.version || (material.fog === true && state.fogKind !== fk) || (returning && !state.returning)) {
+        if (!state || state.version !== material.version || (material.fog === true && state.fogKind !== fk) || (passCs && state.passCs !== passCs) || state.env !== wantEnv || (returning && !state.returning)) {
             if (!material.__rrUrgent && (this._startedThisFrame >= this.COMPILES_PER_FRAME || this.readsOwed())) return false;
             if (!material.__rrUrgent && Reactor3D.isWeakGpu && Reactor3D.isWeakGpu()
                 && (this._startedThisFrame >= this.WEAK_COMPILES_PER_FRAME || this._inFlight >= this.WEAK_MAX_IN_FLIGHT)) return false;
             if (!material.__rrUrgent && this._startedThisFrame >= this.SERIAL_COMPILES_PER_FRAME && this.serial(renderer)) return false;
-            state = this.start(renderer, material, mesh, scene, camera, now, returning ? null : state);
+            state = this.start(renderer, material, mesh, scene, camera, now, returning ? null : state, passCs, wantEnv);
             state.returning = returning;
         }
         return state.ready || now - state.started > this.TIMEOUT_MS;
@@ -3602,14 +3668,16 @@ Reactor3D.ShaderWarmup = {
     _recompiles: new WeakMap(),
     _recompileMs: 0,
     held: 0,
-    recompile(renderer, material, mesh, scene, camera, now, props, job) {
+    recompile(renderer, material, mesh, scene, camera, now, props, job, passCs, wantEnv) {
         const fk = this.fogKind(scene);
         const fogSwap = material.fog === true && (job ? job.fogKind !== fk : (props ? (props.fog ? (props.fog.isFogExp2 ? 2 : 1) : 0) : -1) !== fk);
-        if (!job || job.version !== material.version || fogSwap) {
+        const passSwap = !!(passCs && (job ? job.passCs !== passCs : (props && props.outputColorSpace !== undefined && props.outputColorSpace !== passCs)))
+            || !!(job ? job.env !== wantEnv : (props && props.envMap !== undefined && props.envMap !== wantEnv));
+        if (!job || job.version !== material.version || fogSwap || passSwap) {
             // One that changes again and again (a look under a slider, a material rewritten every frame) is drawn at
             // once, as before: each change would begin a compile here, and it would never catch up with itself.
-            // A scene-wide fog mode toggle still paces through recompile even when toggled twice in a second.
-            if (!fogSwap) {
+            // A scene-wide fog/colorSpace/envMap mode toggle still paces through recompile even when toggled twice in a second.
+            if (!fogSwap && !passSwap) {
                 const last = material.__rrChangedAt;
                 material.__rrChangedAt = now;
                 if (last !== undefined && now >= last && now - last < this.CHANGING_MS) {
@@ -3619,7 +3687,7 @@ Reactor3D.ShaderWarmup = {
             }
             // Changed again while it was being built (but not at once): the newest is built instead, the old program still drawing.
             if (!job) this.held++;
-            job = { old: job ? job.old : props.currentProgram, version: material.version, fogKind: fk, state: null, asked: now };
+            job = { old: job ? job.old : props.currentProgram, version: material.version, fogKind: fk, passCs, env: wantEnv, state: null, asked: now };
         }
         this._recompiles.set(material, job);
         const maxRecompiles = (now >= this.unseenUntil && this.SERIAL_RECOMPILES_PER_FRAME > 0 && this.serial(renderer))
@@ -3627,7 +3695,7 @@ Reactor3D.ShaderWarmup = {
         if (!job.state && this._startedThisFrame < maxRecompiles && this._recompileMs < this.RECOMPILE_MS && !this.readsOwed()) {
             const clock = typeof performance !== "undefined" ? performance : Date, from = clock.now();
             const programs = renderer.info && renderer.info.programs ? renderer.info.programs.length : -1;
-            job.state = this.start(renderer, material, mesh, scene, camera, now, null);
+            job.state = this.start(renderer, material, mesh, scene, camera, now, null, passCs, wantEnv);
             // Only a program that had to be built counts against the frame's compiles.
             if (programs >= 0 && renderer.info.programs.length === programs) this._startedThisFrame--;
             this._recompileMs += clock.now() - from;
@@ -3643,13 +3711,16 @@ Reactor3D.ShaderWarmup = {
         if (props.currentProgram !== job.old) { props.currentProgram = job.old; props.uniformsList = null; }
         props.__version = material.version;
         if (material.fog === true && scene) props.fog = scene.fog;
+        if (passCs && props.outputColorSpace !== undefined) props.outputColorSpace = passCs;
+        if (props.envMap !== undefined) props.envMap = wantEnv;
         this._unsettled = true;
         return true;
     },
     /** A material's compile begun, for the mesh that wears it; its record. */
-    start(renderer, material, mesh, scene, camera, now, state) {
+    start(renderer, material, mesh, scene, camera, now, state, passCs, wantEnv) {
+        const beforeProgs = renderer && renderer.info && renderer.info.programs ? renderer.info.programs.length : -1;
         this._startedThisFrame++;
-        const next = { started: state ? state.started : now, ready: false, version: material.version, fogKind: this.fogKind(scene) };
+        const next = { started: state ? state.started : now, ready: false, version: material.version, fogKind: this.fogKind(scene), passCs, env: wantEnv };
         this._materials.set(material, next);
         try {
             this.compileGuarded(renderer, mesh, camera, scene).then(() => { next.ready = true; }, () => { next.ready = true; });
@@ -3660,7 +3731,12 @@ Reactor3D.ShaderWarmup = {
         next.version = material.version;
         // A program another material already draws with (the haze of the map entered, a second lamp's glow) is not waited for.
         // (And read: one only linked is read when quiet, and its compile's promise says when.)
-        if (this.linked(renderer, material) && (!this.readWhenQuiet || !this.readEarly || this.wasRead(renderer, material))) next.ready = true;
+        if (this.linked(renderer, material) && (!this.readWhenQuiet || !this.readEarly || this.wasRead(renderer, material))) {
+            next.ready = true;
+            // Only charge the per-frame compile cap when a new WebGLProgram was actually created; cached program hits are instant.
+            if (beforeProgs > 0 && renderer.info.programs.length === beforeProgs && this._startedThisFrame > 0) this._startedThisFrame--;
+        }
+        if (Reactor3D.ProgramCache) Reactor3D.ProgramCache.keep(renderer);
         return next;
     },
     /** Whether every program of a material is linked now. */
@@ -3735,29 +3811,35 @@ Reactor3D.ShaderWarmup = {
         const cg = scene && (scene._rrModelsGroup || (scene._rrModelsGroup = scene.getObjectByName("character-models")) || (scene.userData && scene.userData.rrModelsGroup));
         const Q = Reactor3D.Quality;
         const rt = renderer && typeof renderer.getRenderTarget === "function" ? renderer.getRenderTarget() : null;
+        const passCs = rt && rt.texture ? rt.texture.colorSpace : (renderer && renderer.outputColorSpace);
+        const isSrgb = typeof THREE !== "undefined" && passCs === THREE.SRGBColorSpace ? 1 : 0;
+        const sceneEnv = scene && scene.environment ? scene.environment : null;
         const camLayers = camera && camera.layers ? (camera.layers.mask | 0) : 0;
         const halfOn = Reactor3D.HalfLight && Reactor3D.HalfLight._inPass ? 1 : 0;
         const fk = this.fogKind(scene);
+        const passMask = 1 << ((fk & 3) | (halfOn << 2) | (isSrgb << 3));
         const sh = (renderer && renderer.shadowMap && renderer.shadowMap.enabled ? 1 : 0)
             | (Reactor3D.Shadows && Reactor3D.Shadows.enabled ? 2 : 0)
             | (halfOn << 2)
             | (((Q ? (Q.g | 0) : 0) & 7) << 3)
             | (((Q ? (Q.c | 0) : 0) & 7) << 6)
-            | (fk << 9);
+            | (fk << 9)
+            | (isSrgb << 11)
+            | ((sceneEnv ? 1 : 0) << 12);
         const sceneSig = this._sceneSig(scene, sh);
         const slotKey = rt || renderer;
         let slot = this._settledSlots ? this._settledSlots.get(slotKey) : null;
         if (this.SKIP_SETTLED && !busy && this.lastHidden === 0 && slot
             && slot.scene === scene && slot.renderer === renderer && slot.layers === camLayers
             && slot.sig === sceneSig && slot.forgotten === this.forgotten
-            && slot.skipLeft > 0) {
+            && slot.env === sceneEnv && slot.skipLeft > 0) {
             const mats = slot.mats;
             let dirty = !mats;
             if (!dirty) {
                 const refreshSeen = now - (slot.seenAt || 0) >= 100;
                 for (let i = 0; i < mats.length; i++) {
                     const m = mats[i];
-                    if (m.__rrWarm !== m.version || m.__rrWarmMap !== m.map || (m.fog === true && m.__rrWarmFog !== fk)) { dirty = true; break; }
+                    if (m.__rrWarm !== m.version || m.__rrWarmMap !== m.map || !((m.__rrWarmMask || 0) & passMask) || m.__rrWarmEnv !== (m.envMap || sceneEnv)) { dirty = true; break; }
                     if (refreshSeen) m.__rrSeen = now;
                 }
                 if (!dirty && refreshSeen) slot.seenAt = now;
@@ -3783,21 +3865,25 @@ Reactor3D.ShaderWarmup = {
                     // (Asking walked every property of every material on every draw: a
                     // material never drawn never had the program version the check wanted.)
                     if (!material || !material.visible) continue;
+                    const wantEnv = material.envMap || sceneEnv;
                     // When it was last drawn (SEEN_MS): only once it may be.
-                    if (material.__rrWarm === material.version && material.__rrWarmMap === material.map && (material.fog !== true || material.__rrWarmFog === fk)) {
+                    if (material.__rrWarm === material.version && material.__rrWarmMap === material.map && ((material.__rrWarmMask || 0) & passMask) && material.__rrWarmEnv === wantEnv) {
                         material.__rrSeen = now;
                         if (matSet) matSet.add(material);
                         continue;
                     }
                     this._unsettled = false;
-                    const drawable = this.materialReady(renderer, material, object, scene, camera, now), unsettled = this._unsettled;
+                    const drawable = this.materialReady(renderer, material, object, scene, camera, now, passCs, sceneEnv), unsettled = this._unsettled;
                     if (unsettled) anyUnsettled = true;
                     if (!drawable) ready = false;
                     else if (!this.picturesReady(renderer, material)) ready = false;
                     // Still drawn with its old program (`recompile`): asked again next draw.
                     else if (unsettled) material.__rrSeen = now;
                     else {
-                        material.__rrWarm = material.version; material.__rrWarmMap = material.map; material.__rrWarmFog = fk; material.__rrSeen = now;
+                        const sameBase = material.__rrWarm === material.version && material.__rrWarmMap === material.map && material.__rrWarmEnv === wantEnv;
+                        material.__rrWarm = material.version; material.__rrWarmMap = material.map; material.__rrWarmFog = fk; material.__rrWarmEnv = wantEnv;
+                        material.__rrWarmMask = (sameBase ? (material.__rrWarmMask || 0) : 0) | passMask;
+                        material.__rrSeen = now;
                         if (matSet) matSet.add(material);
                         if (!Object.prototype.hasOwnProperty.call(material, "__rrWarmWatch")) this.watch(material);
                         // Drawn from here on: its program is read by that draw at the latest (another material's check asks).
@@ -3825,6 +3911,7 @@ Reactor3D.ShaderWarmup = {
             slot.scene = scene;
             slot.renderer = renderer;
             slot.layers = camLayers;
+            slot.env = sceneEnv;
             slot.sig = sceneSig;
             slot.forgotten = this.forgotten;
             slot.skipLeft = this.SETTLED_STRIDE - 1;
@@ -3851,7 +3938,7 @@ Reactor3D.ShaderWarmup = {
     },
     forgetMaterial(material) {
         if (!material) return;
-        material.__rrWarm = undefined; material.__rrWarmMap = undefined; material.__rrWarmFog = undefined; material.__rrSeen = 0;
+        material.__rrWarm = undefined; material.__rrWarmMap = undefined; material.__rrWarmFog = undefined; material.__rrWarmMask = 0; material.__rrWarmEnv = undefined; material.__rrSeen = 0;
         this._materials.delete(material); this._unlinked.delete(material); this._recompiles.delete(material);
         this.forgotten++;
     },
@@ -5075,6 +5162,8 @@ Reactor3D.Viewport.prototype.renderPass = function(mapScene, which, slot) {
     // synced by the time the first pass is asked for.
     const scene = mapScene.scene ? mapScene.scene() : null;
     const frame = typeof Graphics !== "undefined" ? Graphics.frameCount : -1;
+    const skel = Reactor3D.SkeletonUpdates;
+    const runPass = () => {
     if (scene) {
         if (scene.matrixWorldAutoUpdate !== false) scene.matrixWorldAutoUpdate = false;
         const map = typeof $dataMap !== "undefined" ? $dataMap : null, scale = this.upscaled() ? this._scale : 1;
@@ -5140,6 +5229,8 @@ Reactor3D.Viewport.prototype.renderPass = function(mapScene, which, slot) {
     mapScene.setPass("all");
     (this._slotDrawn || (this._slotDrawn = {}))[slot] = frame;
     return empty === true;
+    };
+    return skel && skel.enabled && skel.MAIN_EPOCH ? skel.still(runPass) : runPass();
 };
 
 /** The update (Graphics.frameCount) a pass's target was last drawn on; undefined when never. */

@@ -50,7 +50,8 @@
     };
     P.setupRoomEvents=function(room,ss){
         room.events=new Map();room.selfSwitches={};room.interpreters=[];room.eventSprites=new Map();room.balloons=[];
-        for(const data of room.map.events||[])if(data){const event=new RoomEvent(room,data),sprite=new RoomEventSprite(event);room.events.set(data.id,event);room.eventSprites.set(data.id,sprite);ss._battleField.addChild(sprite);
+        const propBase=root.Reactor3D?.PROP_EVENT_BASE||10000;
+        for(const data of room.map.events||[])if(data&&!(data.id>=propBase||data._reactorProp)){const event=new RoomEvent(room,data),sprite=new RoomEventSprite(event);room.events.set(data.id,event);room.eventSprites.set(data.id,sprite);ss._battleField.addChild(sprite);
             // A battle on the map it starts on (P.resolveRoom): each event where it stands now; the one that began the battle, and any erased, gone.
             const live=room.settings.liveEvents&&room.settings.liveEvents[data.id];
             if(live){if(live.gone)event.erase();else{event._x=Math.round(live.x);event._y=Math.round(live.y);event._realX=live.x;event._realY=live.y;if(live.d)event.setDirection(live.d);}}}

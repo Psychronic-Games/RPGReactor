@@ -1303,29 +1303,68 @@ Scene_Map.prototype.startShatterEffect = function() {
     }
     const cracks = new PIXI.Graphics();
     this._shards = [];
-    for (const piece of pieces) {
-        const corners = piece.corners, ring = piece.ring;
-        const mx = (corners[0][0] + corners[1][0] + corners[2][0]) / 3, my = (corners[0][1] + corners[1][1] + corners[2][1]) / 3;
-        const shard = new Sprite();
-        shard.x = mx; shard.y = my;
-        const picture = new Sprite(bitmap);
-        picture.x = -mx; picture.y = -my;
-        const mask = new PIXI.Graphics();
-        mask.poly(corners.flatMap(p => [p[0] - mx, p[1] - my])).fill(0xffffff);
-        shard.addChild(picture); shard.addChild(mask); picture.mask = mask;
-        // A scatter: out from the impact but up to ±60° off it, at a speed of its own, the near pieces fastest; a
-        // spin either way and a tumble (its width swinging through zero, as a flat piece turning over shows it).
-        const out = Math.atan2(my - cy, mx - cx) + (random() - 0.5) * 2.1, near = 1 - ring / radii.length;
-        const speed = 1.5 + random() * (4 + 9 * near);
-        this._shards.push({
-            sprite: shard, vx: Math.cos(out) * speed, vy: Math.sin(out) * speed - 1 - random() * 5,
-            spin: (random() - 0.5) * (0.25 + 0.35 * near), tumble: 0.06 + random() * 0.22, phase: random() * Math.PI * 2,
-            gravity: 0.35 + random() * 0.5, shrink: 0.004 + random() * 0.012, delay: 6 + Math.floor(ring * 2 + random() * 9)
-        });
-        cracks.poly(corners.flatMap(p => p)).stroke({ width: 1.2, color: 0xffffff, alpha: 0.8 });
+    const useMesh = typeof PIXI.Mesh === "function" && typeof PIXI.MeshGeometry === "function" && bitmap.baseTexture;
+    if (useMesh) {
+        const count = pieces.length;
+        const positions = new Float32Array(count * 6);
+        const uvs = new Float32Array(count * 6);
+        const indices = new Uint32Array(count * 3);
+        const invW = 1 / Math.max(1, bitmap.width || width), invH = 1 / Math.max(1, bitmap.height || height);
+        for (let i = 0; i < count; i++) {
+            // Draw small near pieces last (on top of outer plates), matching reverse order.
+            const piece = pieces[count - 1 - i];
+            const corners = piece.corners, ring = piece.ring;
+            const mx = (corners[0][0] + corners[1][0] + corners[2][0]) / 3, my = (corners[0][1] + corners[1][1] + corners[2][1]) / 3;
+            const local = new Float32Array(6);
+            for (let k = 0; k < 3; k++) {
+                const px = corners[k][0], py = corners[k][1];
+                local[k * 2] = px - mx; local[k * 2 + 1] = py - my;
+                positions[i * 6 + k * 2] = px; positions[i * 6 + k * 2 + 1] = py;
+                uvs[i * 6 + k * 2] = px * invW; uvs[i * 6 + k * 2 + 1] = py * invH;
+                indices[i * 3 + k] = i * 3 + k;
+            }
+            const out = Math.atan2(my - cy, mx - cx) + (random() - 0.5) * 2.1, near = 1 - ring / radii.length;
+            const speed = 1.5 + random() * (4 + 9 * near);
+            this._shards.push({
+                index: i, x: mx, y: my, rot: 0, local,
+                vx: Math.cos(out) * speed, vy: Math.sin(out) * speed - 1 - random() * 5,
+                spin: (random() - 0.5) * (0.25 + 0.35 * near), tumble: 0.06 + random() * 0.22, phase: random() * Math.PI * 2,
+                gravity: 0.35 + random() * 0.5, shrink: 0.004 + random() * 0.012, delay: 6 + Math.floor(ring * 2 + random() * 9)
+            });
+            cracks.poly(corners.flatMap(p => p)).stroke({ width: 1.2, color: 0xffffff, alpha: 0.8 });
+        }
+        const geometry = new PIXI.MeshGeometry({ positions, uvs, indices });
+        const tex = new PIXI.Texture({ source: bitmap.baseTexture });
+        const mesh = new PIXI.Mesh({ geometry, texture: tex });
+        layer.addChild(mesh);
+        this._shatterMesh = mesh;
+        this._shatterPositions = positions;
+        this._shatterTexture = tex;
+    } else {
+        for (const piece of pieces) {
+            const corners = piece.corners, ring = piece.ring;
+            const mx = (corners[0][0] + corners[1][0] + corners[2][0]) / 3, my = (corners[0][1] + corners[1][1] + corners[2][1]) / 3;
+            const shard = new Sprite();
+            shard.x = mx; shard.y = my;
+            const picture = new Sprite(bitmap);
+            picture.x = -mx; picture.y = -my;
+            const mask = new PIXI.Graphics();
+            mask.poly(corners.flatMap(p => [p[0] - mx, p[1] - my])).fill(0xffffff);
+            shard.addChild(picture); shard.addChild(mask); picture.mask = mask;
+            // A scatter: out from the impact but up to ±60° off it, at a speed of its own, the near pieces fastest; a
+            // spin either way and a tumble (its width swinging through zero, as a flat piece turning over shows it).
+            const out = Math.atan2(my - cy, mx - cx) + (random() - 0.5) * 2.1, near = 1 - ring / radii.length;
+            const speed = 1.5 + random() * (4 + 9 * near);
+            this._shards.push({
+                sprite: shard, vx: Math.cos(out) * speed, vy: Math.sin(out) * speed - 1 - random() * 5,
+                spin: (random() - 0.5) * (0.25 + 0.35 * near), tumble: 0.06 + random() * 0.22, phase: random() * Math.PI * 2,
+                gravity: 0.35 + random() * 0.5, shrink: 0.004 + random() * 0.012, delay: 6 + Math.floor(ring * 2 + random() * 9)
+            });
+            cracks.poly(corners.flatMap(p => p)).stroke({ width: 1.2, color: 0xffffff, alpha: 0.8 });
+        }
+        // Small pieces drawn above large ones, so the splinters fly over the plates.
+        for (const shard of this._shards.slice().reverse()) layer.addChild(shard.sprite);
     }
-    // Small pieces drawn above large ones, so the splinters fly over the plates.
-    for (const shard of this._shards.slice().reverse()) layer.addChild(shard.sprite);
     layer.addChild(cracks);
     this._shatterLayer = layer; this._shatterCracks = cracks;
     this.addChild(layer);
@@ -1333,16 +1372,45 @@ Scene_Map.prototype.startShatterEffect = function() {
 };
 
 Scene_Map.prototype.updateShatterEffect = function(n, speed) {
-    for (const shard of this._shards || []) {
-        if (n < shard.delay) continue;
-        const s = shard.sprite, t = n - shard.delay;
-        shard.vy += shard.gravity;
-        shard.vx *= 0.985;
-        s.x += shard.vx; s.y += shard.vy; s.rotation += shard.spin;
-        const size = Math.max(0.3, 1 - shard.shrink * t);
-        s.scale.x = size * Math.cos(shard.phase + t * shard.tumble);
-        s.scale.y = size;
-        if (n > speed * 0.55) s.alpha = Math.max(0, s.alpha - 0.05);
+    if (this._shatterMesh && this._shatterPositions) {
+        const pos = this._shatterPositions;
+        let moved = false;
+        for (const shard of this._shards || []) {
+            if (n < shard.delay) continue;
+            moved = true;
+            const t = n - shard.delay;
+            shard.vy += shard.gravity;
+            shard.vx *= 0.985;
+            shard.x += shard.vx; shard.y += shard.vy; shard.rot += shard.spin;
+            const size = Math.max(0.3, 1 - shard.shrink * t);
+            const sx = size * Math.cos(shard.phase + t * shard.tumble), sy = size;
+            const c = Math.cos(shard.rot), s = Math.sin(shard.rot);
+            const a = c * sx, b = s * sx, d = -s * sy, e = c * sy;
+            const ox = shard.x, oy = shard.y, loc = shard.local, base = shard.index * 6;
+            for (let k = 0; k < 3; k++) {
+                const lx = loc[k * 2], ly = loc[k * 2 + 1];
+                pos[base + k * 2] = ox + a * lx + d * ly;
+                pos[base + k * 2 + 1] = oy + b * lx + e * ly;
+            }
+        }
+        if (moved) {
+            const buf = this._shatterMesh.geometry?.getBuffer?.("aPosition");
+            if (buf && typeof buf.update === "function") buf.update();
+            else if (this._shatterMesh.geometry) this._shatterMesh.geometry.positions = pos;
+        }
+        if (n > speed * 0.55) this._shatterMesh.alpha = Math.max(0, this._shatterMesh.alpha - 0.05);
+    } else {
+        for (const shard of this._shards || []) {
+            if (n < shard.delay) continue;
+            const s = shard.sprite, t = n - shard.delay;
+            shard.vy += shard.gravity;
+            shard.vx *= 0.985;
+            s.x += shard.vx; s.y += shard.vy; s.rotation += shard.spin;
+            const size = Math.max(0.3, 1 - shard.shrink * t);
+            s.scale.x = size * Math.cos(shard.phase + t * shard.tumble);
+            s.scale.y = size;
+            if (n > speed * 0.55) s.alpha = Math.max(0, s.alpha - 0.05);
+        }
     }
     if (this._shatterCracks) this._shatterCracks.alpha = Math.max(0, 1 - Math.max(0, n - 6) / 6);
     if (n === Math.floor(speed / 2)) BattleManager.playBattleBgm();
@@ -1353,7 +1421,9 @@ Scene_Map.prototype.clearShatterEffect = function() {
     if (!this._shatterLayer) return;
     this.removeChild(this._shatterLayer);
     this._shatterLayer.destroy({ children: true });
+    if (this._shatterTexture && !this._shatterTexture.destroyed) this._shatterTexture.destroy(false);
     this._shatterLayer = null; this._shatterCracks = null; this._shards = null;
+    this._shatterMesh = null; this._shatterPositions = null; this._shatterTexture = null;
 };
 
 // The shards go with the map's scene (the battle screen comes in its place).
