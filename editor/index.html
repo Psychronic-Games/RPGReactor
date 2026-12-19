@@ -217,6 +217,12 @@
             <button class="tool-button layer-mode" data-layer="1" title="Layer 2" data-i18n-title="toolbar.title.layer2"><img src="images/icon-L2.svg" alt="" onerror="this.style.display='none'; this.parentElement.innerHTML='L2';"></button>
             <button class="tool-button layer-mode" data-layer="2" title="Layer 3" data-i18n-title="toolbar.title.layer3"><img src="images/icon-L3.svg" alt="" onerror="this.style.display='none'; this.parentElement.innerHTML='L3';"></button>
             <button class="tool-button layer-mode" data-layer="3" title="Layer 4" data-i18n-title="toolbar.title.layer4"><img src="images/icon-L4.svg" alt="" onerror="this.style.display='none'; this.parentElement.innerHTML='L4';"></button>
+            <select id="map-snap-mode" class="tool-select" title="Tile Placement Snap" aria-label="Tile Placement Snap" data-i18n-title="toolbar.title.snapMode" data-i18n-aria="toolbar.title.snapMode" style="height:26px;padding:0 6px;font-size:11px;background:var(--color-bg-panel);color:var(--color-text);border:1px solid var(--color-border-input);border-radius:3px;margin-left:4px;">
+                <option value="grid" data-i18n="toolbar.snap.grid">Grid</option>
+                <option value="half" data-i18n="toolbar.snap.half">1/2</option>
+                <option value="quarter" data-i18n="toolbar.snap.quarter">1/4</option>
+                <option value="pixel" data-i18n="toolbar.snap.pixel">1 Pixel</option>
+            </select>
 
             <!-- Tools Section -->
             <div class="toolbar-separator"></div>
@@ -984,6 +990,7 @@
     <script src="src/utils/NumberSteppers.js"></script>
     <script src="src/utils/MapShortcuts.js"></script>
     <script src="src/utils/TileTransforms.js"></script>
+    <script src="src/utils/SubgridTiles.js"></script>
     <script src="src/utils/TiledMap.js"></script>
     <script src="src/utils/TiledAtlas.js"></script>
     <script src="src/utils/SliderNumbers.js"></script>

@@ -18186,6 +18186,31 @@ globalThis.RR_REVIEWED_TRANSLATIONS.sections.pl.Vehicles = 'Pojazdy';
  };
  for(const [locale,values]of Object.entries(rows)){if(values.length!==keys.length)throw Error('Reference sync translation count: '+locale);keys.forEach((key,i)=>globalThis.RR_REVIEWED_TRANSLATIONS.text[locale][key]??=values[i]);}
 }
+
+// Sub-Grid Tile Placement (Reactor Features) (2026-12-19).
+{
+ const keys=["Sub-Grid Tile Placement","Place tiles at half-tile, quarter-tile, or 1px map coordinates on top of the tile grid."];
+ const rows={
+ "ja":["サブグリッドタイル配置","タイルグリッドの上に 1/2 タイル、1/4 タイル、または 1px 単位でタイルを配置します。"],
+ "zh-Hant":["子格線圖塊放置","在圖塊格線上方以半格、四分之一格或 1 像素座標放置圖塊。"],
+ "zh-Hans":["子网格图块放置","在图块网格上方以半格、四分之一格或 1 像素坐标放置图块。"],
+ "ko":["서브 그리드 타일 배치","타일 격자 위에 1/2 타일, 1/4 타일 또는 1px 좌표로 타일을 배치합니다."],
+ "es":["Colocación de casillas en subcuadrícula","Coloca casillas a media casilla, un cuarto de casilla o 1 px sobre la cuadrícula."],
+ "pt":["Posicionamento de blocos em subgrade","Posiciona blocos em meia célula, um quarto de célula ou 1 px sobre a grade."],
+ "fr":["Placement de tuiles sur sous-grille","Place des tuiles par demi-tuile, quart de tuile ou au pixel près par-dessus la grille."],
+ "it":["Posizionamento caselle su sottogriglia","Posiziona caselle a mezza casella, un quarto di casella o 1 px sopra la griglia."],
+ "de":["Unterraster-Kachelplatzierung","Platziert Kacheln in Halb-, Viertel- oder 1-Pixel-Schritten über dem Kachelraster."],
+ "ru":["Размещение тайлов по подсетке","Размещает тайлы с шагом в полтайла, четверть тайла или 1 пиксель поверх сетки."],
+ "pl":["Umieszczanie kafelków na podsiatce","Umieszcza kafelki co pół, ćwierć kafelka lub co 1 piksel nad siatką kafelków."],
+ "el":["Τοποθέτηση πλακιδίων σε υποπλέγμα","Τοποθετεί πλακίδια ανά μισό, τέταρτο πλακιδίου ή 1 px πάνω από το πλέγμα."],
+ "ar":["وضع البلاطات على الشبكة الفرعية","يضع البلاطات بإزاحة نصف بلاطة أو ربع بلاطة أو بكسل واحد فوق شبكة البلاطات."],
+ "tr":["Alt Izgara Karo Yerleştirme","Karoları ızgara üzerinde yarım karo, çeyrek karo veya 1 piksel koordinatlarıyla yerleştirir."],
+ "id":["Penempatan Ubin Sub-Kisi","Menempatkan ubin pada koordinat setengah ubin, seperempat ubin, atau 1 piksel di atas kisi."],
+ "vi":["Đặt ô theo lưới phụ","Đặt ô bản đồ theo bước nửa ô, một phần tư ô hoặc 1 điểm ảnh phía trên lưới ô."],
+ "th":["การวางไทล์แบบกริดย่อย","วางไทล์ที่พิกัดครึ่งช่อง หนึ่งในสี่ช่อง หรือทีละ 1 พิกเซลเหนือกริดไทล์"],
+ };
+ for(const [locale,values]of Object.entries(rows)){if(values.length!==keys.length)throw Error('Sub-grid tiles translation count: '+locale);keys.forEach((key,i)=>globalThis.RR_REVIEWED_TRANSLATIONS.text[locale][key]??=values[i]);}
+}
 {
  const keys=[
   "American","Australian","British","Canadian","Chinese","Czech","Dutch","Eastern European",

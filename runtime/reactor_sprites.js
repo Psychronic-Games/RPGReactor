@@ -6520,6 +6520,7 @@ Spriteset_Map.prototype.createTilemap = function() {
     tilemap.tileHeight = $gameMap.tileHeight();
     tilemap.setData($gameMap.width(), $gameMap.height(), $gameMap.data());
     tilemap.setTileFlips($dataMap && $dataMap.rrTileFlips);
+    tilemap.setTileDecals($dataMap && $dataMap.rrTileDecals);
     tilemap.horizontalWrap = $gameMap.isLoopHorizontal();
     tilemap.verticalWrap = $gameMap.isLoopVertical();
     this._baseSprite.addChild(tilemap);
