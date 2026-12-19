@@ -1,6 +1,6 @@
 //=============================================================================
 // reactor_main.js — RPG Reactor runtime entry point
-// RPG Reactor runtime version: 0.99.8.5
+// RPG Reactor runtime version: 0.99.8.6
 // RPG Reactor runtime revision: 20261218.5
 // The same stamp, reachable from the F12 console: which engine is this
 // window actually running? Type RPG_REACTOR_RUNTIME_REVISION to see.

@@ -1,17 +1,17 @@
 # Current status
 
-**0.99.8.5** is in development since 2026-12-13. **0.99.8.4** is released (2026-12-14 UTC): see the [release notes](posts/release-notes-0.99.8.4.md) and [changelog](../CHANGELOG.md). Signed binaries and itch publication are separate; the last binary release is 0.99.2.
+**0.99.8.6** is in development since 2026-12-18. **0.99.8.5** is released (2026-12-18 UTC): see the [release notes](posts/release-notes-0.99.8.5.md) and [changelog](../CHANGELOG.md). Signed binaries and itch publication are separate; the last binary release is 0.99.2.
 
 ## Version and validation
 
 Each area keeps its latest check.
 
-- **Release:** [0.99.8.4](https://github.com/Psychronic-Games/RPGReactor/releases/tag/v0.99.8.4) is Latest source (2026-12-14 UTC). Native binaries: [release checklist](RELEASE-CHECKLIST.md).
+- **Release:** [0.99.8.5](https://github.com/Psychronic-Games/RPGReactor/releases/tag/v0.99.8.5) is Latest source (2026-12-18 UTC). Native binaries: [release checklist](RELEASE-CHECKLIST.md).
 - **Steam:** the 0.99.8.4 build passed build review (owner, 2026-12-16); release 21 January 2027 ([STORE-PAGE.md](steam/STORE-PAGE.md)).
-- **Runtime:** **0.99.8.5**, revision **20261216.20**, NW.js **0.120.0** (`nwjs-win`, `nwjs-linux` and, since 2026-11-29, `nwjs-mac`), PixiJS **8.22.0**, Three.js **0.187.0** (a plugin's own three.js is kept apart: `PluginManager.ownThree`); synced on the desktop into all 21 bundled projects (2026-12-16; sync the MSI's when pulled there).
+- **Runtime:** **0.99.8.6**, revision **20261218.5**, NW.js **0.120.0** (`nwjs-win`, `nwjs-linux` and, since 2026-11-29, `nwjs-mac`), PixiJS **8.22.0**, Three.js **0.187.0** (a plugin's own three.js is kept apart: `PluginManager.ownThree`); synced on the desktop into all 21 bundled projects (2026-12-18; sync the MSI's when pulled there).
 - **Legacy imports** (2026-10-29): timer/event logic, BMP/XYZ art, RTP discovery, nested assets and repeat imports refined; source gaps are reported. [Audit and limits](IMPORTING-LEGACY-PROJECTS.md#reliability-audit).
-- **Node suites, local** (2026-12-06, before the 0.99.8.3 cut): the whole suite, 10,899 passed, 12 skipped, none failed.
-- **Node suites, CI** (2026-12-14): main green on [run 49190731404](https://github.com/Psychronic-Games/RPGReactor/actions/runs/49190731404), the 0.99.8.4 devlog commit.
+- **Node suites, local** (2026-12-18, 0.99.8.5 cut): the whole suite, 11,457 passed, 12 skipped, none failed.
+- **Node suites, CI** (2026-12-18): main green on [run 50394878656](https://github.com/Psychronic-Games/RPGReactor/actions/runs/50394878656) (0.99.8.5 release).
 - **Editor performance** (2026-10-19): inactive previews pause; thumbnails/skin builds are faster; steady lights/cameras skip repeat work. Streaming grass merges 388→55 times, with identical final geometry. Shaders/large jobs/traversal remain; weak-PC/two-monitor checks await owner. [Measurements](PERFORMANCE.md).
 - **CI** (`.github/workflows/ci.yml`, on every push): clean checkout, audit and the eight Node shards. The GUI smokes are a separate workflow started by hand before a release (`gui-smokes.yml`, since 2026-11-21): on GitHub's runners they hung at random. Main's own run is the proof.
 - **Web build:** with Don't bundle unused files ticked, a game deploy of the Demo is 887 files and 271 MB (1,160 and 450 MB shipped whole); played on its first map under NW.js with the playtest record on, 148 assets loaded and none missing (2026-10-26). `release-editor.cjs --target web --pack-web true` packs the project into archives. Forge web authoring now passes packed/trimmed export checks; [details](CHARACTER-BUILDER.md#web-editor).
