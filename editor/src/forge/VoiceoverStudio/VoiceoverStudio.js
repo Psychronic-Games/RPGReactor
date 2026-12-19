@@ -233,7 +233,8 @@ function voReadWav(bytes) {
 /** A voice recipe from anywhere (another author's) made safe: its settings in range, its script and speaker plain. */
 function voCleanRecipe(raw) {
     const source = raw && typeof raw === 'object' ? raw : {};
-    return {
+    const sample = typeof source.sample === 'string' && /^sample-[A-Za-z0-9_-]{1,60}(?:-\d+)?\.(?:ogg|wav|mp3|flac)$/.test(source.sample) ? source.sample : '';
+    const cleaned = {
         settings: RRVoiceDSP.clean(source.settings),
         script: typeof source.script === 'string' ? source.script.slice(0, 4000) : '',
         speaker: VO_SPEAKER_IDS.has(source.speaker) ? source.speaker : 'am_michael',
@@ -243,6 +244,8 @@ function voCleanRecipe(raw) {
         omni: voCleanOmni(source.omni),
         itts: typeof voCleanItts === 'function' ? voCleanItts(source.itts) : undefined
     };
+    if (sample) cleaned.sample = sample;
+    return cleaned;
 }
 
 /** A WAV file (16-bit mono) of `samples` at `rate`, and back. */
@@ -3482,7 +3485,7 @@ class VoiceoverStudio {
         if (found.some(script => script.readers === 'jz')) return { language: own === 'j' ? 'j' : 'z' };
         if (found.some(script => script.readers === 'h')) return { language: 'h' };
         return { language: 'abefip'.includes(own) && own ? own : 'a' };
-    }    designRecipe() { return voCleanRecipe({ settings: this.settings, script: this.script, speaker: this.speaker, speakerSpeed: this.speakerSpeed, language: this.language, engine: this._engine(), omni: this.omni, itts: this.itts }); }
+    }    designRecipe() { return voCleanRecipe({ settings: this.settings, script: this.script, speaker: this.speaker, speakerSpeed: this.speakerSpeed, language: this.language, engine: this._engine(), omni: this.omni, itts: this.itts, sample: this._designSample || '' }); }
 
     /** The voice's picture: its place on the Voice Map, with the last voice's waveform under it. */
     _designPicture() {
@@ -3508,6 +3511,9 @@ class VoiceoverStudio {
         const group = this.designGroup || '';
         try {
             let picture = null; try { picture = this._designPicture(); } catch (e) { console.warn('[VoiceoverStudio] picture', e); }
+            // Save a compact preview audio clip (up to 15 s) beside the voice design so Steam Workshop
+            // users browsing in-app can audition the voice directly before subscribing.
+            this._designSample = await this._writeDesignSample(name);
             const kept = await RRForgeDesigns.save(this._designsDir(), group, name, { builder: 'voice', version: VO_DESIGN_VERSION, recipe: this.designRecipe() }, picture, this._openedDesign, t);
             if (!kept) return false;
             this._openedDesign = { group, name };
@@ -3515,6 +3521,38 @@ class VoiceoverStudio {
             this._status(this._t('Voice {name} saved.', { name }));
             return true;
         } catch (error) { console.error('[VoiceoverStudio] save voice', error); this._status(this._t('{name} could not be saved.', { name })); return false; }
+    }
+
+    /** Write a short preview clip (<= 15 s) for a saved voice design into forge/voiceover_studio/samples/. */
+    async _writeDesignSample(name) {
+        try {
+            const clip = this.result || (this._revoiceWanted() && this._converted && this._converted.serial === this._takeSerial ? this._converted : null) || this.take;
+            if (!clip || !clip.samples || !clip.samples.length || !clip.rate) return '';
+            const fs = require('fs'), path = require('path');
+            const maxSamples = Math.min(clip.samples.length, Math.floor(clip.rate * 15));
+            const slice = maxSamples < clip.samples.length ? clip.samples.subarray(0, maxSamples) : clip.samples;
+            const slug = String(name || 'voice').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32) || 'voice';
+            const stem = `sample-${slug}-${Date.now().toString(36).slice(-6)}`;
+            const dir = this._dir('samples');
+            fs.mkdirSync(dir, { recursive: true });
+            let ext = '.wav', bytes = Buffer.from(voWav(slice, clip.rate));
+            const exporter = typeof RRSfxAudioExporter !== 'undefined' ? RRSfxAudioExporter : null;
+            if (exporter && typeof exporter.encode === 'function' && typeof AudioBuffer !== 'undefined') {
+                try {
+                    const buf = new AudioBuffer({ numberOfChannels: 1, length: slice.length, sampleRate: clip.rate });
+                    buf.copyToChannel(slice instanceof Float32Array ? slice : new Float32Array(slice), 0);
+                    const encoded = await exporter.encode(buf, 'ogg', 0.5, null);
+                    if (encoded && encoded.byteLength > 0) { ext = '.ogg'; bytes = Buffer.from(encoded); }
+                } catch (_) { /* fall back to WAV */ }
+            }
+            if (bytes.byteLength > 8 * 1024 * 1024) return '';
+            const fileName = stem + ext;
+            fs.writeFileSync(path.join(dir, fileName), bytes);
+            return fileName;
+        } catch (e) {
+            console.warn('[VoiceoverStudio] design sample', e);
+            return '';
+        }
     }
 
     /** Open the voice `name` of `group` ('' for none). Public: the Workshop calls it. Answers whether it opened. */

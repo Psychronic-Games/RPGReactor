@@ -24,6 +24,10 @@ class ForgeWorkshop {
         this._openPollTimer = null;
         this._openPollTarget = null;
         this._openPollForge = null;
+        this._browse = { tag: '', sort: 'popular', search: '', page: 1 };
+        this._browseTicket = 0;
+        this._audioCtx = null;
+        this._playing = null;
     }
 
     _t(text, params) {
@@ -57,9 +61,14 @@ class ForgeWorkshop {
         this._openPollTimer = null;
         this._openPollTarget = null;
         this._openPollForge = null;
+        this._browse = { tag: '', sort: 'popular', search: '', page: 1 };
+        this._browseTicket = 0;
+        this._audioCtx = null;
+        this._playing = null;
     }
 
     detach() {
+        this._stopAudio();
         clearTimeout(this._progressHide);
         this._progressHide = null;
         if (!this._openPollForge || this._openPollForge.activeToolId !== this._openPollTarget) this._cancelOpenPoll();
@@ -87,9 +96,10 @@ class ForgeWorkshop {
                 <div class="rr-workshop-status${note.ok ? ' is-ok' : ''}">${this._esc(note.text)}</div>
                 <div class="rr-workshop-bar rr-plugin-tabs" role="tablist">
                     <button type="button" role="tab" aria-selected="${this.tab === 'share'}" class="rr-plugin-tab rr-workshop-tab${this.tab === 'share' ? ' is-active' : ''}" data-tab="share">${this._esc(this._t('Share'))}</button>
+                    <button type="button" role="tab" aria-selected="${this.tab === 'browse'}" class="rr-plugin-tab rr-workshop-tab${this.tab === 'browse' ? ' is-active' : ''}" data-tab="browse">${this._esc(this._t('Browse'))}</button>
                     <button type="button" role="tab" aria-selected="${this.tab === 'subscribed'}" class="rr-plugin-tab rr-workshop-tab${this.tab === 'subscribed' ? ' is-active' : ''}" data-tab="subscribed">${this._esc(this._t('From the Workshop'))}</button>
                     <span class="rr-workshop-spacer"></span>
-                    <button type="button" class="rr-button" data-act="browse">${this._esc(this._t('Browse the Workshop'))}</button>
+                    <button type="button" class="rr-button" data-act="browse">${this._esc(this._t('Open on Steam'))}</button>
                 </div>
                 <div class="rr-workshop-body"></div>
                 <div class="rr-workshop-progress" hidden>
@@ -101,11 +111,14 @@ class ForgeWorkshop {
             </div>`;
         this.root.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => {
             if (this.busy || this.tab === b.dataset.tab) return;
+            this._stopAudio();
             this.tab = b.dataset.tab;
             this._render();
         }));
         this.root.querySelector('[data-act="browse"]').addEventListener('click', () => window.RRSteam && window.RRSteam.openWorkshop());
-        if (this.tab === 'share') this._renderShare(); else this._renderSubscribed();
+        if (this.tab === 'share') this._renderShare();
+        else if (this.tab === 'browse') this._renderBrowse();
+        else this._renderSubscribed();
     }
 
     _line(text, kind = '') {
@@ -596,16 +609,321 @@ class ForgeWorkshop {
         }
     }
 
+    // ── In-app Audio Auditioning (Music, Sound Effects, Voices) ──────────────
+
+    /** Stop any active Workshop audio preview or pending on-demand preview download. */
+    _stopAudio() {
+        const cur = this._playing;
+        this._playing = null;
+        if (!cur) return;
+        if (cur.abort) { try { cur.abort.abort(); } catch (_) {} }
+        if (cur.source) {
+            try { cur.source.onended = null; cur.source.stop(); } catch (_) {}
+            try { cur.source.disconnect(); } catch (_) {}
+        }
+        if (cur.btn) {
+            cur.btn.disabled = false;
+            cur.btn.classList.remove('is-playing');
+            cur.btn.textContent = '▶ ' + this._t('Play');
+        }
+    }
+
+    /** Whether a Workshop item's tags indicate an audio-auditionable kind (Music, Sound, or Voice). */
+    _tagsAreAudio(tags) {
+        if (!Array.isArray(tags)) return false;
+        return tags.some(t => /^(music|sound|voice)$/i.test(String(t || '').trim()));
+    }
+
+    /** Whether an already-read installed Workshop item can be auditioned directly in-app. */
+    _canPlayRead(read) {
+        if (!read || read instanceof Error) return false;
+        if (read.kind === 'sound') return true;
+        if (read.kind === 'music' || read.kind === 'voice') return !!RRWorkshopItems.audioFile(read);
+        return false;
+    }
+
+    /** Read any Workshop folder into its descriptor (project, plugin, Forge design, or Error). */
+    _readFolder(folder) {
+        if (!folder) return new Error('Not downloaded yet.');
+        const project = RRWorkshopProjects.readItem(folder);
+        if (project) return project;
+        const plugin = typeof RRWorkshopPlugins !== 'undefined' ? RRWorkshopPlugins.readItem(folder) : null;
+        if (plugin) return plugin;
+        return RRWorkshopItems.readItem(folder);
+    }
+
+    /** Play (or stop if already playing) a Music, Sound, or Voice Workshop item right inside the app. */
+    async _playItem(id, btn, preRead = null) {
+        if (this._playing && this._playing.id === id) { this._stopAudio(); return; }
+        this._stopAudio();
+        const abort = new AbortController();
+        const state = { id, btn, abort, source: null };
+        this._playing = state;
+        btn.disabled = true;
+        btn.textContent = '… ' + this._t('Loading');
+        try {
+            let read = preRead;
+            if (!read) {
+                const steam = window.RRSteam;
+                if (!steam || !steam.available()) throw new Error(this._t('Steam is not available.'));
+                const dl = await steam.ensureDownloaded(id, {
+                    signal: abort.signal,
+                    onProgress: p => {
+                        if (this._playing !== state || !p.total) return;
+                        const pct = Math.min(99, Math.round((p.current / p.total) * 100));
+                        btn.textContent = `${pct}%`;
+                    }
+                });
+                if (this._playing !== state) return;
+                read = this._readFolder(dl.folder);
+            }
+            if (!read || read instanceof Error) throw (read instanceof Error ? read : new Error(this._t('This Workshop item could not be played.')));
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (!AudioCtx) throw new Error(this._t('Audio playback is not available here.'));
+            if (!this._audioCtx || this._audioCtx.state === 'closed') this._audioCtx = new AudioCtx();
+            if (this._audioCtx.state === 'suspended') await this._audioCtx.resume();
+            let buffer = null;
+            if (read.kind === 'sound') {
+                const Sfx = window.SoundEffectGenerator || (window.opener && window.opener.SoundEffectGenerator);
+                if (!Sfx || typeof Sfx.renderRecipeBuffer !== 'function') throw new Error(this._t('Sound preview is not available here.'));
+                buffer = await Sfx.renderRecipeBuffer(read.record.recipe);
+            } else {
+                const file = RRWorkshopItems.audioFile(read);
+                if (!file) {
+                    const msg = read.kind === 'voice'
+                        ? this._t('This voice design was shared without an audio sample. Subscribe and open it in Voiceover Studio to try it.')
+                        : this._t('No audio file was found in this Workshop item.');
+                    this._line(msg);
+                    if (this._playing === state) this._stopAudio();
+                    return;
+                }
+                const bytes = require('fs').readFileSync(file);
+                const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+                buffer = await this._audioCtx.decodeAudioData(ab);
+            }
+            if (this._playing !== state) return;
+            const source = this._audioCtx.createBufferSource();
+            source.buffer = buffer;
+            source.connect(this._audioCtx.destination);
+            state.source = source;
+            btn.disabled = false;
+            btn.classList.add('is-playing');
+            btn.textContent = '■ ' + this._t('Stop');
+            source.onended = () => { if (this._playing === state) this._stopAudio(); };
+            source.start(0);
+        } catch (error) {
+            if (abort.signal.aborted) return;
+            console.warn('[ForgeWorkshop] preview play', error);
+            this._line(String((error && error.message) || error), 'error');
+            if (this._playing === state) this._stopAudio();
+        }
+    }
+
+    // ── Browse (in-app Steam Workshop catalog) ───────────────────────────────
+
+    /** Category tag choices shown in the in-app Browse dropdown (matching Steamworks Type tags). */
+    static browseCategories() {
+        const items = [{ tag: '', label: 'All Categories' }, { tag: 'Project', label: 'Projects' }];
+        for (const spec of Object.values(RRWorkshopItems.KINDS)) {
+            items.push({ tag: spec.tag, label: spec.section || spec.label });
+        }
+        items.push({ tag: 'Game Plugin', label: 'Game Plugins' }, { tag: 'Editor Plugin', label: 'Editor Plugins' });
+        return items;
+    }
+
+    async _renderBrowse() {
+        const body = this.root.querySelector('.rr-workshop-body');
+        const steam = window.RRSteam;
+        if (!steam || !steam.available()) {
+            body.innerHTML = `<div class="rr-workshop-empty">
+                <div>${this._esc(this._t('Browse, listen to, and subscribe to community designs right here when RPG Reactor is opened from Steam.'))}</div>
+                <div style="margin-top:10px;"><button type="button" class="rr-button" data-act="open-web">${this._esc(this._t('Open on Steam'))}</button></div>
+            </div>`;
+            body.querySelector('[data-act="open-web"]')?.addEventListener('click', () => steam && steam.openWorkshop());
+            return;
+        }
+        const b = this._browse;
+        const cats = ForgeWorkshop.browseCategories();
+        const sorts = [
+            ['popular', 'Popular'],
+            ['trending', 'Trending'],
+            ['recent', 'Most Recent'],
+            ['subscribed', 'Most Subscribed'],
+            ['updated', 'Recently Updated']
+        ];
+        body.innerHTML = `
+            <div class="rr-workshop-browse-bar">
+                <input type="search" class="rr-input rr-workshop-search" placeholder="${this._esc(this._t('Search Workshop...'))}" value="${this._esc(b.search)}">
+                <select class="rr-select rr-workshop-cat">${cats.map(c => `<option value="${this._esc(c.tag)}"${c.tag === b.tag ? ' selected' : ''}>${this._esc(this._t(c.label))}</option>`).join('')}</select>
+                <select class="rr-select rr-workshop-sort">${sorts.map(([id, label]) => `<option value="${id}"${id === b.sort ? ' selected' : ''}>${this._esc(this._t(label))}</option>`).join('')}</select>
+                <button type="button" class="rr-button" data-act="search">${this._esc(this._t('Search'))}</button>
+                <button type="button" class="rr-button" data-act="refresh">${this._esc(this._t('Refresh'))}</button>
+            </div>
+            <div class="rr-workshop-list rr-workshop-browse-list"></div>
+            <div class="rr-workshop-pager" hidden></div>`;
+        const searchInput = body.querySelector('.rr-workshop-search');
+        const catSelect = body.querySelector('.rr-workshop-cat');
+        const sortSelect = body.querySelector('.rr-workshop-sort');
+        const runQuery = (resetPage = true) => {
+            this._stopAudio();
+            b.search = searchInput.value.trim();
+            b.tag = catSelect.value;
+            b.sort = sortSelect.value;
+            if (resetPage) b.page = 1;
+            this._loadBrowse(body);
+        };
+        searchInput.addEventListener('keydown', e => { if (e.key === 'Enter') runQuery(true); });
+        catSelect.addEventListener('change', () => runQuery(true));
+        sortSelect.addEventListener('change', () => runQuery(true));
+        body.querySelector('[data-act="search"]').addEventListener('click', () => runQuery(true));
+        body.querySelector('[data-act="refresh"]').addEventListener('click', () => runQuery(false));
+        this._loadBrowse(body);
+    }
+
+    async _loadBrowse(body) {
+        const list = body.querySelector('.rr-workshop-browse-list');
+        const pager = body.querySelector('.rr-workshop-pager');
+        const steam = window.RRSteam;
+        if (!list || !steam || !steam.available()) return;
+        const ticket = ++this._browseTicket;
+        list.innerHTML = `<div class="rr-workshop-empty">${this._esc(this._t('Loading Steam Workshop...'))}</div>`;
+        pager.hidden = true;
+        try {
+            const subIds = new Set(steam.subscribed().map(s => s.id));
+            const res = await steam.browse(this._browse);
+            if (ticket !== this._browseTicket || !list.isConnected) return;
+            list.innerHTML = '';
+            if (!res.items.length) {
+                list.innerHTML = `<div class="rr-workshop-empty">${this._esc(this._t('No Workshop items matched your search.'))}</div>`;
+                return;
+            }
+            for (const item of res.items) list.appendChild(this._browseRow(item, subIds));
+            const totalPages = Math.max(1, Math.ceil((res.total || res.items.length) / 50));
+            if (totalPages > 1 || res.page > 1 || res.hasMore) {
+                pager.hidden = false;
+                pager.innerHTML = `
+                    <button type="button" class="rr-button" data-act="prev"${res.page <= 1 ? ' disabled' : ''}>${this._esc(this._t('Previous'))}</button>
+                    <span class="rr-workshop-pager-info">${this._esc(this._t('Page {page} of {pages}', { page: res.page, pages: totalPages }))}</span>
+                    <button type="button" class="rr-button" data-act="next"${!res.hasMore ? ' disabled' : ''}>${this._esc(this._t('Next'))}</button>`;
+                pager.querySelector('[data-act="prev"]').addEventListener('click', () => {
+                    if (this._browse.page <= 1) return;
+                    this._stopAudio();
+                    this._browse.page--;
+                    this._loadBrowse(body);
+                });
+                pager.querySelector('[data-act="next"]').addEventListener('click', () => {
+                    if (!res.hasMore) return;
+                    this._stopAudio();
+                    this._browse.page++;
+                    this._loadBrowse(body);
+                });
+            }
+        } catch (error) {
+            if (ticket !== this._browseTicket || !list.isConnected) return;
+            console.warn('[ForgeWorkshop] browse', error);
+            list.innerHTML = `<div class="rr-workshop-empty">${this._esc(this._t('Could not load the Steam Workshop: {error}', { error: (error && error.message) || String(error) }))}</div>`;
+        }
+    }
+
+    _browseRow(item, subIds) {
+        const steam = window.RRSteam;
+        const row = document.createElement('div');
+        row.className = 'rr-workshop-row rr-workshop-browse-row';
+        const subscribed = subIds.has(item.id);
+        const canAudio = this._tagsAreAudio(item.tags);
+        const isProject = item.tags.some(t => /^project$/i.test(String(t || '')));
+        const src = /^https:\/\//.test(item.previewUrl || '') ? item.previewUrl : '';
+        const metaParts = [];
+        if (item.tags.length) metaParts.push(item.tags.join(' · '));
+        if (item.subscriptions > 0) metaParts.push(this._t('{n} subscribers', { n: item.subscriptions }));
+        if (item.upvotes > 0) metaParts.push(`👍 ${item.upvotes}`);
+        const snippet = String(item.description || '').replace(/\s+/g, ' ').trim().slice(0, 140);
+        row.innerHTML = `${src ? `<img alt="">` : '<span class="rr-workshop-nopic">?</span>'}
+            <div class="rr-workshop-row-text">
+                <div class="rr-workshop-row-title"></div>
+                <div class="rr-workshop-row-sub"></div>
+                ${snippet ? '<div class="rr-workshop-row-desc"></div>' : ''}
+            </div>
+            <div class="rr-workshop-actions">
+                ${canAudio ? `<button type="button" class="rr-button rr-workshop-play" data-act="play">▶ ${this._esc(this._t('Play'))}</button>` : ''}
+                <button type="button" class="rr-button${subscribed ? ' is-subscribed' : ' rr-button-primary'}" data-act="sub">${this._esc(subscribed ? '✓ ' + this._t('Subscribed') : this._t('Subscribe'))}</button>
+                <button type="button" class="rr-button" data-act="use">${this._esc(this._t(isProject ? 'Open as New Project' : 'Add to Project'))}</button>
+                <button type="button" class="rr-button" data-act="view">${this._esc(this._t('View on Steam'))}</button>
+            </div>`;
+        if (src) row.querySelector('img').src = src;
+        row.querySelector('.rr-workshop-row-title').textContent = item.title || item.id;
+        row.querySelector('.rr-workshop-row-sub').textContent = metaParts.join(' · ');
+        if (snippet) row.querySelector('.rr-workshop-row-desc').textContent = snippet;
+
+        const playBtn = row.querySelector('[data-act="play"]');
+        if (playBtn) playBtn.addEventListener('click', () => this._playItem(item.id, playBtn));
+
+        const subBtn = row.querySelector('[data-act="sub"]');
+        subBtn.addEventListener('click', async () => {
+            subBtn.disabled = true;
+            try {
+                if (subIds.has(item.id)) {
+                    await steam.unsubscribe(item.id);
+                    subIds.delete(item.id);
+                    subBtn.classList.remove('is-subscribed');
+                    subBtn.classList.add('rr-button-primary');
+                    subBtn.textContent = this._t('Subscribe');
+                    this._line(this._t('Unsubscribed from {name}.', { name: item.title || item.id }));
+                } else {
+                    await steam.subscribe(item.id);
+                    subIds.add(item.id);
+                    subBtn.classList.add('is-subscribed');
+                    subBtn.classList.remove('rr-button-primary');
+                    subBtn.textContent = '✓ ' + this._t('Subscribed');
+                    this._line(this._t('Subscribed to {name}.', { name: item.title || item.id }), 'ok');
+                }
+            } catch (error) {
+                this._line(String((error && error.message) || error), 'error');
+            } finally {
+                subBtn.disabled = false;
+            }
+        });
+
+        const useBtn = row.querySelector('[data-act="use"]');
+        useBtn.addEventListener('click', async () => {
+            useBtn.disabled = true;
+            const prevLabel = useBtn.textContent;
+            useBtn.textContent = this._t('Downloading...');
+            try {
+                if (!subIds.has(item.id)) {
+                    await steam.subscribe(item.id);
+                    subIds.add(item.id);
+                    subBtn.classList.add('is-subscribed');
+                    subBtn.classList.remove('rr-button-primary');
+                    subBtn.textContent = '✓ ' + this._t('Subscribed');
+                }
+                const dl = await steam.ensureDownloaded(item.id);
+                const read = this._readFolder(dl.folder);
+                if (!read || read instanceof Error) {
+                    this._line(read instanceof Error ? this._readError(read) : this._t('This Workshop item is not a Forge design.'), 'error');
+                    return;
+                }
+                if (read.kind === 'project') await this._openProject(read);
+                else if (read.kind === 'plugin') await this._addPlugin(read);
+                else this._add(read);
+            } catch (error) {
+                this._line(String((error && error.message) || error), 'error');
+            } finally {
+                useBtn.disabled = false;
+                useBtn.textContent = prevLabel;
+            }
+        });
+
+        row.querySelector('[data-act="view"]').addEventListener('click', () => steam.openItem(item.id));
+        return row;
+    }
+
     // ── From the Workshop ────────────────────────────────────────────────────
 
     /** Read an installed Workshop item once into its parsed descriptor (project, plugin, Forge design, Error, or null). */
     _readSubscribed(item) {
         if (!item || !item.installed) return null;
-        const project = RRWorkshopProjects.readItem(item.folder);
-        if (project) return project;
-        const plugin = typeof RRWorkshopPlugins !== 'undefined' ? RRWorkshopPlugins.readItem(item.folder) : null;
-        if (plugin) return plugin;
-        return RRWorkshopItems.readItem(item.folder);
+        return this._readFolder(item.folder);
     }
 
     /** Group subscribed items into the same category sections as Share (Projects, each Forge kind, Plugins, Other). */
@@ -671,9 +989,11 @@ class ForgeWorkshop {
         if (!src && /^https:\/\//.test(info.previewUrl || '')) src = info.previewUrl;
         const status = !item.installed ? (item.downloading ? this._t('Downloading...') : this._t('Not downloaded yet.'))
             : ok ? this._kindLabel(read.kind, read.scope) + (read.kind === 'plugin' && read.author ? ' · ' + read.author : '') : this._readError(read);
+        const canPlay = ok && this._canPlayRead(read);
         row.innerHTML = `${src ? `<img alt="">` : '<span class="rr-workshop-nopic">?</span>'}
             <div class="rr-workshop-row-text"><div class="rr-workshop-row-title"></div><div class="rr-workshop-row-sub"></div></div>
             <div class="rr-workshop-actions">
+                ${canPlay ? `<button type="button" class="rr-button rr-workshop-play" data-act="play">▶ ${this._esc(this._t('Play'))}</button>` : ''}
                 ${ok && read.kind === 'project' ? `<button type="button" class="rr-button rr-button-primary" data-act="open">${this._esc(this._t('Open as New Project'))}</button>` : ''}
                 ${ok && read.kind !== 'project' ? `<button type="button" class="rr-button rr-button-primary" data-act="add">${this._esc(this._t('Add to Project'))}</button>` : ''}
                 ${!item.installed ? `<button type="button" class="rr-button" data-act="download">${this._esc(this._t('Download'))}</button>` : ''}
@@ -684,6 +1004,7 @@ class ForgeWorkshop {
         row.querySelector('.rr-workshop-row-title').textContent = info.title || (ok ? read.name : item.id);
         row.querySelector('.rr-workshop-row-sub').textContent = status;
         const on = (act, fn) => { const b = row.querySelector(`[data-act="${act}"]`); if (b) b.addEventListener('click', fn); };
+        on('play', e => this._playItem(item.id, e.currentTarget, read));
         on('view', () => steam.openItem(item.id));
         on('download', () => { steam.download(item.id); this._line(this._t('Steam is downloading it. Press Refresh in a moment.')); });
         on('unsubscribe', async () => {

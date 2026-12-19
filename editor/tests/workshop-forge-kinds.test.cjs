@@ -224,3 +224,78 @@ test('Workshop Share and From the Workshop tabs group Forge designs into their r
         }
     }
 });
+
+test('a voice design carries its preview sample audio through stage, readItem, audioFile, and importItem', t => {
+    const author = tempDir(t), stageRoot = tempDir(t), other = tempDir(t);
+    const samplesDir = path.join(author, 'forge', 'voiceover_studio', 'samples');
+    fs.mkdirSync(samplesDir, { recursive: true });
+    fs.writeFileSync(path.join(samplesDir, 'sample-innkeeper-a1b2c3.ogg'), Buffer.from('OggS-author-voice-sample'));
+    writeDesign(author, 'voice', 'Innkeeper', { script: 'Welcome traveler!', sample: 'sample-innkeeper-a1b2c3.ogg' });
+
+    const design = Items.listDesigns(author).find(d => d.kind === 'voice' && d.name === 'Innkeeper');
+    const staged = Items.stage(stageRoot, author, design);
+    assert.ok(fs.existsSync(path.join(staged.contentPath, 'textures', 'sample-innkeeper-a1b2c3.ogg')), 'voice sample staged');
+
+    const item = Items.readItem(staged.contentPath);
+    assert.ok(!(item instanceof Error), String(item && item.message));
+    assert.equal(Items.audioFile(item), path.join(staged.contentPath, 'textures', 'sample-innkeeper-a1b2c3.ogg'));
+
+    // Conflict-safe import when subscriber already has a different sample of the same name.
+    const otherSamples = path.join(other, 'forge', 'voiceover_studio', 'samples');
+    fs.mkdirSync(otherSamples, { recursive: true });
+    fs.writeFileSync(path.join(otherSamples, 'sample-innkeeper-a1b2c3.ogg'), Buffer.from('OggS-other-voice'));
+    const added = Items.importItem(other, item);
+    const saved = JSON.parse(fs.readFileSync(path.join(Items.designsDir(other, 'voice'), added.group, added.name + '.json'), 'utf8'));
+    assert.equal(saved.recipe.sample, 'sample-innkeeper-a1b2c3-2.ogg');
+    assert.equal(fs.readFileSync(path.join(otherSamples, 'sample-innkeeper-a1b2c3-2.ogg'), 'utf8'), 'OggS-author-voice-sample');
+
+    // Reject unsafe voice sample names.
+    assert.equal(Items.textureName('../evil.ogg', 'voice'), '');
+    assert.equal(Items.textureName('random.ogg', 'voice'), '');
+    assert.equal(Items.textureName('sample-bad.exe', 'voice'), '');
+});
+
+test('Workshop in-app Browse categories, audio audition helpers, and SteamBridge browse/download API are wired', () => {
+    const Steam = require('../src/steam/SteamBridge.js');
+    assert.equal(typeof Steam.browse, 'function');
+    assert.equal(typeof Steam.itemState, 'function');
+    assert.equal(typeof Steam.ensureDownloaded, 'function');
+    assert.deepEqual(Steam.BROWSE_SORTS, { popular: 0, recent: 1, trending: 3, search: 11, subscribed: 12, updated: 19 });
+
+    global.RRWorkshopItems = Items;
+    global.window = {};
+    try {
+        const ForgeWorkshop = require('../src/forge/Workshop/WorkshopTool.js');
+        const cats = ForgeWorkshop.browseCategories().map(c => c.tag);
+        assert.deepEqual(cats, ['', 'Project', 'Character', 'Prop', 'Animation', 'Effect', 'Sound', 'Voice', 'Music', 'Icon', 'Game Plugin', 'Editor Plugin']);
+
+        const ws = new ForgeWorkshop();
+        assert.equal(ws._tagsAreAudio(['Music']), true);
+        assert.equal(ws._tagsAreAudio(['Sound']), true);
+        assert.equal(ws._tagsAreAudio(['Voice']), true);
+        assert.equal(ws._tagsAreAudio(['Prop']), false);
+        assert.equal(ws._tagsAreAudio(['Character']), false);
+
+        assert.equal(ws._canPlayRead({ kind: 'sound' }), true);
+        assert.equal(ws._canPlayRead({ kind: 'music', textures: [{ name: 'take-1.flac', file: '/tmp/take-1.flac' }] }), true);
+        assert.equal(ws._canPlayRead({ kind: 'voice', textures: [{ name: 'sample-a.ogg', file: '/tmp/sample-a.ogg' }] }), true);
+        assert.equal(ws._canPlayRead({ kind: 'voice', textures: [] }), false);
+        assert.equal(ws._canPlayRead({ kind: 'prop3d', textures: [] }), false);
+
+        // detach() stops any active preview playback cleanly.
+        let stopped = false, aborted = false;
+        const fakeBtn = { disabled: true, textContent: '', classList: { remove() {} } };
+        ws._playing = { id: '42', btn: fakeBtn, abort: { abort() { aborted = true; } }, source: { stop() { stopped = true; }, disconnect() {} } };
+        ws.detach();
+        assert.equal(ws._playing, null);
+        assert.equal(stopped, true);
+        assert.equal(aborted, true);
+        assert.equal(fakeBtn.disabled, false);
+    } finally {
+        delete global.RRWorkshopItems;
+        delete global.window;
+    }
+
+    const sfxSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'forge', 'SoundEffectGenerator', 'SoundEffectGenerator.js'), 'utf8');
+    assert.match(sfxSource, /static async renderRecipeBuffer\(raw\)/);
+});

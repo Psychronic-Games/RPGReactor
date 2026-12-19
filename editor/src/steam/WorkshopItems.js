@@ -83,6 +83,14 @@
             rule: /^take-[A-Za-z0-9-]{1,40}(?:-\d+)?\.(?:flac|jpg)$/,
             // The take, and its album art when it has one.
             slots(recipe) { return ['audio', 'cover'].filter(k => typeof recipe[k] === 'string' && recipe[k]).map(k => [recipe, k]); }
+        },
+        // A Voiceover Studio design can carry a short preview clip (forge/voiceover_studio/samples/sample-….ogg/.wav)
+        // so players browsing the Workshop in-app can hear the voice before subscribing.
+        voice: {
+            folder: ['forge', 'voiceover_studio', 'samples'], copyName: (stem, n, ext) => `${stem}-${n}${ext}`,
+            extensions: ['.ogg', '.wav', '.mp3', '.flac'], maxSize: 8 * 1024 * 1024,
+            rule: /^sample-[A-Za-z0-9_-]{1,60}(?:-\d+)?\.(?:ogg|wav|mp3|flac)$/,
+            slots(recipe) { return typeof recipe.sample === 'string' && recipe.sample ? [[recipe, 'sample']] : []; }
         }
     };
     /** A file name as a recipe may hold one: plain (the generators' own rule), no leading dot, of a carried kind. */
@@ -395,7 +403,14 @@
         return { kind: item.kind, group: IMPORT_GROUP, name };
     }
 
-    const api = { FORMAT, VERSION, KINDS, IMPORT_GROUP, MAX_PREVIEW, TEXTURE_FOLDER, cleanName, textureName, designsDir, listDesigns, designKey, readPublished, writePublished, propPictureSlots, propPicture, stage, readItem, importItem };
+    /** The playable audio file carried by a Music or Voice Workshop item, or '' when none is present. */
+    function audioFile(item) {
+        if (!item || !Array.isArray(item.textures) || !item.textures.length) return '';
+        const match = item.textures.find(t => t && /\.(?:flac|ogg|wav|mp3)$/i.test(t.name || '') && t.file);
+        return match ? match.file : '';
+    }
+
+    const api = { FORMAT, VERSION, KINDS, IMPORT_GROUP, MAX_PREVIEW, TEXTURE_FOLDER, cleanName, textureName, designsDir, listDesigns, designKey, readPublished, writePublished, propPictureSlots, propPicture, stage, readItem, importItem, audioFile };
     root.RRWorkshopItems = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

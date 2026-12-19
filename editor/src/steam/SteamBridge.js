@@ -12,6 +12,8 @@
     const APP_ID = 4817110;
     const WORKSHOP_LEGAL = 'https://steamcommunity.com/sharedfiles/workshoplegalagreement';
     const VISIBILITY = { public: 0, friends: 1, private: 2, unlisted: 3 };
+    // Steamworks UGCQueryType enum values for in-app Workshop browsing.
+    const BROWSE_SORTS = { popular: 0, recent: 1, trending: 3, search: 11, subscribed: 12, updated: 19 };
     let client = null, why = '', tried = false;
 
     /** Steam started this editor (or a developer asked for Steam with RR_STEAM=1; RR_STEAM=0 turns it off). */
@@ -65,7 +67,7 @@
     }
 
     const api = {
-        APP_ID, WORKSHOP_LEGAL, VISIBILITY, launchedBySteam,
+        APP_ID, WORKSHOP_LEGAL, VISIBILITY, BROWSE_SORTS, launchedBySteam,
 
         available() { return !!init(); },
         /** Why Steam isn't available: 'not-desktop', 'not-steam', 'init-failed', or '' when it is. */
@@ -140,6 +142,73 @@
             write(name, text) {
                 try { return !!need().cloud.writeFile(name, String(text)); } catch (error) { console.warn('[Steam] cloud write', name, error && error.message); return false; }
             }
+        },
+
+        /** Query the live Steam Workshop catalog in-app: { items, total, page, hasMore }. */
+        async browse({ page = 1, sort = 'popular', tag = '', search = '' } = {}) {
+            const c = need();
+            const pageNum = Math.max(1, Math.floor(Number(page) || 1));
+            const trimmedSearch = typeof search === 'string' ? search.trim() : '';
+            const trimmedTag = typeof tag === 'string' ? tag.trim() : '';
+            const queryType = trimmedSearch && sort === 'popular'
+                ? BROWSE_SORTS.search
+                : (Object.hasOwn(BROWSE_SORTS, sort) ? BROWSE_SORTS[sort] : BROWSE_SORTS.popular);
+            const config = { includeLongDescription: false, cachedResponseMaxAge: 60 };
+            if (trimmedTag) config.requiredTags = [trimmedTag];
+            if (trimmedSearch) config.searchText = trimmedSearch;
+            const result = await c.workshop.getAllItems(pageNum, queryType, 0, APP_ID, APP_ID, config);
+            const items = [];
+            for (const item of (result && result.items) || []) {
+                if (!item || item.banned) continue;
+                const stats = item.statistics || {};
+                items.push({
+                    id: String(item.publishedFileId),
+                    title: item.title || '',
+                    description: item.description || '',
+                    tags: Array.isArray(item.tags) ? item.tags : [],
+                    previewUrl: item.previewUrl || '',
+                    upvotes: Number(item.numUpvotes || 0),
+                    downvotes: Number(item.numDownvotes || 0),
+                    subscriptions: Number(stats.numUniqueSubscriptions ?? stats.numSubscriptions ?? 0),
+                    created: Number(item.timeCreated || 0),
+                    updated: Number(item.timeUpdated || 0),
+                    ownerId: item.owner && item.owner.steamId64 ? String(item.owner.steamId64) : ''
+                });
+            }
+            const total = Number((result && result.totalResults) || 0);
+            const returned = Number((result && result.returnedResults) || items.length);
+            return { items, total, page: pageNum, hasMore: total > 0 ? (pageNum - 1) * 50 + returned < total : false };
+        },
+
+        /** Current local state of a Workshop item (works for both subscribed and auditioned items). */
+        itemState(id) {
+            const c = need(), big = BigInt(id);
+            const state = c.workshop.state(big), info = c.workshop.installInfo(big);
+            const dl = (state & 48) && typeof c.workshop.downloadInfo === 'function' ? c.workshop.downloadInfo(big) : null;
+            return {
+                id: String(id),
+                subscribed: !!(state & 1),
+                installed: !!(state & 4) && !!info && !!info.folder,
+                folder: info && info.folder ? info.folder : '',
+                downloading: !!(state & 48),
+                progress: dl ? { current: Number(dl.current || 0), total: Number(dl.total || 0) } : null
+            };
+        },
+
+        /** Fetch a Workshop item on demand (even before subscribing) and wait until its folder is ready. */
+        async ensureDownloaded(id, { timeoutMs = 45000, pollMs = 250, onProgress, signal } = {}) {
+            let st = this.itemState(id);
+            if (st.installed && st.folder) return st;
+            this.download(id);
+            const deadline = Date.now() + timeoutMs;
+            while (Date.now() < deadline) {
+                if (signal && signal.aborted) throw new Error('Cancelled.');
+                await new Promise(resolve => setTimeout(resolve, pollMs));
+                st = this.itemState(id);
+                if (onProgress && st.progress && st.progress.total > 0) onProgress(st.progress);
+                if (st.installed && st.folder) return st;
+            }
+            throw new Error('Timed out waiting for Steam to download the item.');
         },
 
         download(id) { try { return need().workshop.download(BigInt(id), true); } catch (_) { return false; } },

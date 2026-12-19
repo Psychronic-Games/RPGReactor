@@ -8298,6 +8298,17 @@ html.rr-detached-window.rr-repaint { clip-path: inset(0 round calc(var(--radius-
 .rr-workshop-row img, .rr-workshop-row .rr-workshop-nopic { width: 56px; height: 56px; flex: none; object-fit: contain; background: var(--color-bg-deep); }
 .rr-workshop-row-text { flex: 1 1 auto; min-width: 0; }
 .rr-workshop-row-title { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rr-workshop-row-desc { margin-top: 2px; font-size: 11px; color: var(--color-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rr-workshop-browse-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-bottom: 4px; }
+.rr-workshop-search { flex: 1 1 180px; min-width: 140px; }
+.rr-workshop-cat, .rr-workshop-sort { min-width: 130px; }
+.rr-workshop-play { min-width: 74px; text-align: center; }
+.rr-workshop-play.is-playing { border-color: var(--color-accent); color: var(--color-accent-bright, var(--color-accent)); }
+.rr-workshop-actions [data-act="sub"] { min-width: 98px; text-align: center; }
+.rr-workshop-actions .is-subscribed { border-color: var(--color-accent-border); color: var(--color-accent-bright, var(--color-accent)); }
+.rr-workshop-pager { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 10px 0 4px; }
+.rr-workshop-pager[hidden] { display: none; }
+.rr-workshop-pager-info { font-size: 11px; color: var(--color-text-muted); }
 .rr-workshop-line { min-height: 16px; color: var(--color-text-muted); }
 .rr-workshop-progress { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; background: var(--color-bg-deep); border: 1px solid var(--color-border); border-left: 3px solid var(--color-accent); }
 .rr-workshop-progress[hidden] { display: none; }

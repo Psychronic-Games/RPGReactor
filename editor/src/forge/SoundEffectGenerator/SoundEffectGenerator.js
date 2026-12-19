@@ -3651,6 +3651,20 @@ class SoundEffectGenerator {
         this._commit({ render: showing, play: showing });
     }
 
+    /** Synthesize a saved sound recipe into an AudioBuffer without mounting UI (used by Workshop auditioning). */
+    static async renderRecipeBuffer(raw) {
+        const tmp = new SoundEffectGenerator();
+        const recipe = sfxCleanRecipe(raw);
+        tmp.activeArchetypeId = recipe.archetype;
+        tmp.layers = [sfxNewLayer(recipe.params, recipe.seed, recipe.muted === true), ...recipe.layers.map(layer => sfxNewLayer(layer.params, layer.seed, layer.muted === true))];
+        tmp.loop = recipe.loop;
+        tmp.mode = recipe.mode;
+        tmp.pattern = new Set(recipe.pattern);
+        tmp.bpm = recipe.bpm;
+        const { buffer } = await tmp._renderSound();
+        return buffer;
+    }
+
     /** The waveform's picture as a PNG Buffer: the pattern when the pattern is what Bake & Save would make. */
     async _designPicture() {
         const { buffer } = await this._renderSound();
