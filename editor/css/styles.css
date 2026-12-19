@@ -10060,3 +10060,42 @@ body.rr-workshop-open .html-menu-option:is([data-action="terrain-tool"], [data-a
 .rr-target-flash-shown { display: flex; gap: 12px; }
 .rr-target-flash-figure { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .rr-target-flash-figure canvas { max-width: 100%; border: 1px solid var(--color-border-input); border-radius: 3px; background: var(--color-bg-input, #1a1a1a); }
+
+/* Mobile & touch screen alternate UI (TouchUIManager.js, active when body.rr-touch-ui). */
+body.rr-touch-ui .tool-button,
+body.rr-touch-ui .rr-btn-primary,
+body.rr-touch-ui .rr-btn-secondary,
+body.rr-touch-ui .rr-btn-chip { min-height: 40px; min-width: 40px; padding: 6px 10px; font-size: 13px; }
+body.rr-touch-ui #toolbar { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; gap: 4px; padding: 4px 6px; }
+body.rr-touch-ui .tree-item,
+body.rr-touch-ui .database-list-item,
+body.rr-touch-ui .database-nav-item,
+body.rr-touch-ui .html-menu-option { min-height: 40px; padding: 8px 10px; font-size: 14px; }
+body.rr-touch-ui #editor-ui { padding-bottom: calc(52px + env(safe-area-inset-bottom, 0px)); box-sizing: border-box; }
+body.rr-touch-ui #sidebar {
+    position: fixed; top: 0; left: 0; bottom: calc(52px + env(safe-area-inset-bottom, 0px));
+    width: min(320px, 84vw) !important; max-width: 84vw; z-index: 9800;
+    transform: translateX(-105%); transition: transform 0.18s ease;
+    box-shadow: 4px 0 18px rgba(0, 0, 0, 0.45);
+}
+body.rr-touch-ui.rr-touch-drawer-open #sidebar { transform: translateX(0); }
+.rr-touch-drawer-backdrop {
+    position: fixed; inset: 0; z-index: 9790; background: rgba(0, 0, 0, 0.48);
+}
+.rr-touch-bar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 9810;
+    display: none; align-items: center; gap: 4px; overflow-x: auto;
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
+    background: var(--color-bg-menubar); border-top: 1px solid var(--color-border);
+    -webkit-overflow-scrolling: touch;
+}
+.rr-touch-bar-btn {
+    flex: 1 0 auto; min-height: 40px; min-width: 58px; padding: 6px 10px;
+    border-radius: 6px; border: 1px solid var(--color-border);
+    background: var(--color-bg-panel); color: var(--color-text);
+    font-size: 12px; font-weight: 600; cursor: pointer; touch-action: manipulation;
+}
+.rr-touch-bar-btn:active { background: var(--color-accent-tint-15); border-color: var(--color-accent); }
+body.rr-touch-ui .rr-modal { max-width: 96vw; max-height: 92vh; }
+body.rr-touch-ui #database-modal .database-container { flex-direction: column; }
+body.rr-touch-ui #database-modal .database-sidebar { width: 100% !important; max-height: 110px; display: flex; flex-direction: row; overflow-x: auto; border-right: none; border-bottom: 1px solid var(--color-border); }
