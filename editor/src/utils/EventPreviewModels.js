@@ -80,9 +80,14 @@
             const ext = found ? found.ext : (spec.ext || '.glb');
             if (!fs.existsSync(filePath)) return null;
             try {
+                const readAsync = (file, enc) => (fs.promises && fs.promises.readFile)
+                    ? fs.promises.readFile(file, enc)
+                    : (typeof fs.readFileAsync === 'function'
+                        ? fs.readFileAsync(file, enc)
+                        : Promise.resolve(fs.readFileSync(file, enc)));
                 const data = (typeof RREncryptedAssets !== 'undefined' && RREncryptedAssets.readAssetBytesAsync)
                     ? await RREncryptedAssets.readAssetBytesAsync(filePath)
-                    : await fs.promises.readFile(filePath);
+                    : await readAsync(filePath);
                 if (!data) return null;
                 const buffer = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
                 const baseUrl = 'file://' + path.dirname(filePath).replace(/\\/g, '/') + '/';
@@ -91,7 +96,7 @@
                     Reactor3D.readModelAsync
                         ? Reactor3D.readModelAsync(buffer, ext, baseUrl, spec.texture || '')
                         : Promise.resolve(Reactor3D.readModel(buffer, ext, baseUrl, spec.texture || '')),
-                    fs.promises.readFile(sidecarPath, 'utf8').catch(() => null)
+                    readAsync(sidecarPath, 'utf8').catch(() => null)
                 ]);
                 // The model's own base transform rides with the template so
                 // every instance below wears it.
@@ -115,14 +120,14 @@
                                     lodPaths.push(lodPath);
                                 }
                                 if (lodPaths.length) {
-                                    Promise.all(lodPaths.map(p => fs.promises.readFile(p).catch(() => null))).then(files => {
+                                    Promise.all(lodPaths.map(p => readAsync(p).catch(() => null))).then(files => {
                                         const buffers = [];
                                         for (const lodData of files) {
                                             if (lodData) buffers.push(lodData.buffer.slice(lodData.byteOffset, lodData.byteOffset + lodData.byteLength));
                                         }
                                         if (buffers.length) {
                                             Reactor3D.attachLodLevels(loaded, key, buffers);
-                                            mapEditor?.requestRender?.();
+                                            mapEditor3D?.requestRender?.();
                                         }
                                     }).catch(() => {});
                                 }

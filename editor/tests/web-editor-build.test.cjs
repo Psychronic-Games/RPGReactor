@@ -243,3 +243,57 @@ test('a new upload is used at once by a browser that had been there: files check
     assert.match(dist, /fs\.writeFileSync\(path\.join\(webRoot, '\.htaccess'\)/, 'an Apache host sends no-cache');
     assert.match(dist, /normalizeArchiveEntries\(sourceDir, webPackageTime\(\)\);/, 'the web package is dated by its commit, not 2000-01-01');
 });
+
+test('WebHost provides fs.promises and EventPreviewModels loads 3D models without falling back to green cubes', async () => {
+    const vm = require('node:vm');
+    const hostSource = read('src/web/WebHost.js');
+    assert.match(hostSource, /fs\.promises\s*=\s*\{/, 'WebHost defines fs.promises');
+    assert.match(hostSource, /readFile:\s*\(filePath,\s*options\)\s*=>\s*fs\.readFileAsync\(filePath,\s*options\)/, 'fs.promises.readFile delegates to readFileAsync');
+
+    // Run EventPreviewModels.templateFor against a WebHost-style fs (async-only binary reads + fs.promises)
+    const epSource = read('src/utils/EventPreviewModels.js');
+    assert.doesNotMatch(epSource, /\bmapEditor\?\./, 'uses mapEditor3D parameter, not undefined mapEditor');
+    let renderRequested = 0;
+    const files = new Map([
+        ['/project/3d/Props/Crate/Crate.glb', new Uint8Array([0x67, 0x6c, 0x54, 0x46, 1, 2, 3, 4])],
+        ['/project/3d/Props/Crate/model.json', JSON.stringify({ lods: ['Crate.lod1.glb'], scale: 1.5 })],
+        ['/project/3d/Props/Crate/Crate.lod1.glb', new Uint8Array([0x67, 0x6c, 0x54, 0x46, 9, 9, 9, 9])]
+    ]);
+    const webFs = {
+        existsSync: p => files.has(p),
+        readFileSync: () => { throw new Error('Web project file is not preloaded for synchronous access'); },
+        async readFileAsync(p, enc) {
+            const val = files.get(p);
+            if (!val) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+            return enc ? (typeof val === 'string' ? val : new TextDecoder().decode(val)) : val;
+        },
+        promises: {
+            readFile(p, enc) { return webFs.readFileAsync(p, enc); }
+        }
+    };
+    let lodAttached = 0;
+    const loadedTemplate = { userData: { animated: false } };
+    const sandbox = {
+        window: { THREE: {}, Reactor3D: { extensionsLoaded: () => true } },
+        Reactor3D: {
+            readModelAsync: async () => loadedTemplate,
+            readModelTransform: sc => ({ scale: sc.scale }),
+            attachLodLevels: (_tpl, _k, bufs) => { lodAttached = bufs.length; }
+        },
+        require: mod => mod === 'fs' ? webFs : mod === 'path' ? path.posix : null,
+        console,
+        Promise, Map, Set, Uint8Array, Array, Object, Date, Math, JSON, Error, TextDecoder
+    };
+    vm.runInNewContext(epSource, sandbox);
+    const tpl = await sandbox.RREventPreviewModels.templateFor(
+        { path: '/project' },
+        { name: 'Props/Crate', file: 'Crate', ext: '.glb' },
+        { requestRender: () => { renderRequested++; } }
+    );
+    assert.equal(tpl, loadedTemplate, '3D model template loads in WebHost instead of returning null (green cube)');
+    assert.deepEqual(tpl.userData.reactorTransform, { scale: 1.5 }, 'model.json sidecar read via fs.promises');
+    // Let background LOD attach microtasks settle
+    await new Promise(r => setTimeout(r, 20));
+    assert.equal(lodAttached, 1, 'LOD GLB read asynchronously via fs.promises');
+    assert.equal(renderRequested, 1, 'mapEditor3D.requestRender called when LOD attaches');
+});

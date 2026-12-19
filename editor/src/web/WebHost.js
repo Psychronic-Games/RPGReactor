@@ -299,19 +299,26 @@
                 return data;
             },
             async readFileAsync(filePath, encoding) {
+                const enc = typeof encoding === 'string' ? encoding : (encoding && typeof encoding === 'object' ? encoding.encoding : null);
                 const relativePath = projectRelative(filePath);
-                if (contents.has(relativePath)) return this.readFileSync(filePath, encoding);
+                if (contents.has(relativePath)) return this.readFileSync(filePath, enc);
                 const entry = entries.get(relativePath);
                 if (!entry || entry.type !== 'file') {
-                    throw new Error(tt('File not found: {filePath}', { filePath }));
+                    const err = new Error(tt('File not found: {filePath}', { filePath }));
+                    err.code = 'ENOENT';
+                    throw err;
                 }
                 // The service worker overlays browser-saved edits, so this
                 // fetch sees the same file a reload would.
                 const url = new URL(`project/${relativePath.split('/').map(encodeURIComponent).join('/')}`, document.baseURI).href;
                 const response = await fetch(url);
-                if (!response.ok) throw new Error(tt('File not found: {filePath}', { filePath }));
+                if (!response.ok) {
+                    const err = new Error(tt('File not found: {filePath}', { filePath }));
+                    err.code = 'ENOENT';
+                    throw err;
+                }
                 const bytes = new Uint8Array(await response.arrayBuffer());
-                if (encoding) return new TextDecoder().decode(bytes);
+                if (enc) return new TextDecoder().decode(bytes);
                 return bytes;
             },
             /**
@@ -461,6 +468,7 @@
                     track(commit(transaction, transaction.objectStore(STORE_NAME).delete(relativePath)), relativePath);
                 }
             },
+            constants: { F_OK: 0, R_OK: 4, W_OK: 2, X_OK: 1, COPYFILE_EXCL: 1 },
             _entryIdentity(filePath) { return entries.get(projectRelative(filePath)) || null; },
             _applyStored(record) {
                 ensureParents(record.path);
@@ -473,6 +481,37 @@
                 });
                 storedPaths.add(record.path);
             },
+        };
+        // Standard Node `fs.promises` surface so async editor modules (EventPreviewModels,
+        // MapEditor3D, MapNeighborView, Database editors, ProjectManager, Forge builders)
+        // work identically in the browser without failing on missing `fs.promises`.
+        fs.promises = {
+            readFile: (filePath, options) => fs.readFileAsync(filePath, options),
+            writeFile: async (filePath, data) => { fs.writeFileSync(filePath, data); },
+            appendFile: async (filePath, data) => { fs.appendFileSync(filePath, data); },
+            mkdir: async (dirPath) => { fs.mkdirSync(dirPath); },
+            readdir: async (dirPath, options) => fs.readdirSync(dirPath, options),
+            stat: async (filePath) => fs.statSync(filePath),
+            lstat: async (filePath) => fs.statSync(filePath),
+            unlink: async (filePath) => { fs.unlinkSync(filePath); },
+            rm: async (filePath, options) => { fs.rmSync(filePath, options); },
+            rmdir: async (dirPath) => { fs.rmdirSync(dirPath); },
+            copyFile: async (source, destination, mode = 0) => {
+                if ((mode & 1) && fs.existsSync(destination)) {
+                    const err = new Error(`File already exists: ${destination}`);
+                    err.code = 'EEXIST';
+                    throw err;
+                }
+                fs.writeFileSync(destination, await fs.readFileAsync(source));
+            },
+            access: async (filePath) => {
+                if (!fs.existsSync(filePath)) {
+                    const err = new Error(tt('File not found: {filePath}', { filePath }));
+                    err.code = 'ENOENT';
+                    throw err;
+                }
+            },
+            realpath: async (filePath) => fs.realpathSync(filePath),
         };
         return fs;
     }
