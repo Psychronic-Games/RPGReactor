@@ -863,6 +863,37 @@ class EventCommandList {
         EventCommandList.ensureTerminator(page.list);
         EventCommandList.trackHistory(page.list);
 
+        // Optional List / Nodes view switcher when the visual node editor is loaded.
+        if (typeof globalThis.RREventNodeEditorView !== 'undefined') {
+            if (!this._viewMode) {
+                this._viewMode = globalThis.RREventNodeEditorView.loadViewMode();
+            }
+            const tt = text => (typeof window !== 'undefined' && window.I18n) ? window.I18n.tText(text) : text;
+            const modeBar = document.createElement('div');
+            modeBar.className = 'rr-event-view-toggle';
+            modeBar.style.cssText = 'display:flex;align-items:center;gap:4px;padding:4px 6px;border-bottom:1px solid var(--color-border);background:var(--color-bg-menubar);';
+            for (const [id, label] of [['list', 'List View'], ['nodes', 'Node Editor']]) {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = `rr-btn-secondary rr-event-view-btn${this._viewMode === id ? ' active' : ''}`;
+                btn.dataset.viewMode = id;
+                btn.textContent = tt(label);
+                btn.style.cssText = `padding:2px 10px;font-size:11px;${this._viewMode === id ? 'border-color:var(--color-accent-bright);font-weight:600;' : ''}`;
+                btn.addEventListener('click', () => {
+                    if (this._viewMode === id) return;
+                    this._viewMode = globalThis.RREventNodeEditorView.saveViewMode(id);
+                    this.refreshCommandList(page, pageIndex);
+                });
+                modeBar.appendChild(btn);
+            }
+            container.appendChild(modeBar);
+
+            if (this._viewMode === 'nodes') {
+                globalThis.RREventNodeEditorView.render(container, this, page, pageIndex, { doc: document });
+                return;
+            }
+        }
+
         // Create command list container
         const listContainer = document.createElement('div');
         listContainer.className = 'command-list-container';
