@@ -18186,6 +18186,31 @@ globalThis.RR_REVIEWED_TRANSLATIONS.sections.pl.Vehicles = 'Pojazdy';
  };
  for(const [locale,values]of Object.entries(rows)){if(values.length!==keys.length)throw Error('Reference sync translation count: '+locale);keys.forEach((key,i)=>globalThis.RR_REVIEWED_TRANSLATIONS.text[locale][key]??=values[i]);}
 }
+
+// Node-Based Visual Event Editor (2026-12-19).
+{
+ const keys=["List View","Node Editor","Add Node","Auto Layout","Nodes","Double-click a node to edit"];
+ const rows={
+ "ja":["リスト表示","ノードエディタ","ノードを追加","自動整列","ノード","ノードをダブルクリックして編集"],
+ "zh-Hant":["清單檢視","節點編輯器","新增節點","自動排列","個節點","雙擊節點以編輯"],
+ "zh-Hans":["列表视图","节点编辑器","添加节点","自动排列","个节点","双击节点进行编辑"],
+ "ko":["목록 보기","노드 편집기","노드 추가","자동 정렬","노드","노드를 더블클릭해 편집"],
+ "es":["Vista de lista","Editor de nodos","Añadir nodo","Organización automática","nodos","Haz doble clic en un nodo para editar"],
+ "pt":["Visualização em lista","Editor de nós","Adicionar nó","Layout automático","nós","Clique duas vezes em um nó para editar"],
+ "fr":["Vue liste","Éditeur nodal","Ajouter un nœud","Disposition auto","nœuds","Double-cliquez sur un nœud pour modifier"],
+ "it":["Vista elenco","Editor a nodi","Aggiungi nodo","Disposizione automatica","nodi","Fai doppio clic su un nodo per modificare"],
+ "de":["Listenansicht","Knoten-Editor","Knoten hinzufügen","Automatisches Layout","Knoten","Doppelklick auf einen Knoten zum Bearbeiten"],
+ "ru":["Список","Редактор узлов","Добавить узел","Автораскладка","узлов","Дважды щёлкните узел для редактирования"],
+ "pl":["Widok listy","Edytor węzłów","Dodaj węzeł","Auto-układ","węzłów","Kliknij dwukrotnie węzeł, aby edytować"],
+ "el":["Προβολή λίστας","Επεξεργαστής κόμβων","Προσθήκη κόμβου","Αυτόματη διάταξη","κόμβοι","Διπλό κλικ σε κόμβο για επεξεργασία"],
+ "ar":["عرض القائمة","محرر العقد","إضافة عقدة","تخطيط تلقائي","عقد","انقر نقرًا مزدوجًا على عقدة للتعديل"],
+ "tr":["Liste Görünümü","Düğüm Düzenleyici","Düğüm Ekle","Otomatik Yerleşim","düğüm","Düzenlemek için bir düğüme çift tıklayın"],
+ "id":["Tampilan Daftar","Editor Node","Tambah Node","Tata Letak Otomatis","node","Klik ganda node untuk mengedit"],
+ "vi":["Chế độ danh sách","Trình chỉnh sửa nút","Thêm nút","Tự động sắp xếp","nút","Nhấp đúp vào nút để chỉnh sửa"],
+ "th":["มุมมองรายการ","ตัวแก้ไขโหนด","เพิ่มโหนด","จัดเรียงอัตโนมัติ","โหนด","ดับเบิลคลิกที่โหนดเพื่อแก้ไข"],
+ };
+ for(const [locale,values]of Object.entries(rows)){if(values.length!==keys.length)throw Error('Node event editor translation count: '+locale);keys.forEach((key,i)=>globalThis.RR_REVIEWED_TRANSLATIONS.text[locale][key]??=values[i]);}
+}
 {
  const keys=[
   "American","Australian","British","Canadian","Chinese","Czech","Dutch","Eastern European",
