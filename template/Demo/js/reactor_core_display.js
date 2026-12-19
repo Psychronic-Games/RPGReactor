@@ -5760,6 +5760,7 @@ ColorFilter.prototype.setBlendColor = function(color) {
     if (PIXI.GlProgram && PIXI.ColorMatrixFilter) {
         ColorFilter._copyInto(this._blendColor, color);
         this._rebuildColorMatrix();
+        if (this._blendMoved) this._blendMoved();
     } else {
         this.uniforms.blendColor = color.clone();
     }
@@ -5787,6 +5788,18 @@ ColorFilter.prototype.setBrightness = function(brightness) {
 ColorFilter.prototype.setHitFlash = function(matrix) {
     if (!matrix && !this._hitFlashMatrix) return;
     this._hitFlashMatrix = matrix;
+    if (PIXI.GlProgram && PIXI.ColorMatrixFilter) this._rebuildColorMatrix();
+};
+
+/**
+ * Leaves the blend color to another filter, further along, to draw
+ * (reactor_target_flash.js: a flash over the colors of a state).
+ *
+ * @param {function|null} moved - Called when the color is set; null to draw it here again.
+ */
+ColorFilter.prototype.setBlendMoved = function(moved) {
+    if ((this._blendMoved || null) === moved) return;
+    this._blendMoved = moved;
     if (PIXI.GlProgram && PIXI.ColorMatrixFilter) this._rebuildColorMatrix();
 };
 
@@ -5982,7 +5995,7 @@ ColorFilter.prototype._rebuildColorMatrix = function() {
     // 4. Blend color: output = output * (1 - i3) + blend * i3.
     // Used by Scene_Base fade in/out -- blendColor is [c, c, c, fadeOpacity]
     // where c is 0 (black fade) or 255 (white fade).
-    const i3 =
+    const i3 = this._blendMoved ? 0 :
         Math.max(0, Math.min(255, this._blendColor[3] || 0)) / 255;
     if (i3 > 0) {
         const i1 = 1 - i3;

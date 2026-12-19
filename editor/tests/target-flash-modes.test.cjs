@@ -96,6 +96,40 @@ test('a negative cycle is the target\'s own negative, its light and dark turning
     assert.ok(lights.size >= 11, 'and its light moves');
 });
 
+test('a blend of two colours is the one Final Fantasy VI\'s Pixel Remaster draws, at any speed, weight and moment', () => {
+    // Its shader: light = dot(rgb, luma); k = frac(time * speed + light); rgb += weight * (lerp(one, two, k) - rgb), clamped.
+    const game = (color, { dark, light, speed, weight }, seconds) => {
+        const rgb = color.map(value => value / 255), k = seconds * speed + rgb[0] * 0.22 + rgb[1] * 0.707 + rgb[2] * 0.071, part = k - Math.floor(k);
+        return rgb.map((value, i) => 255 * Math.max(0, Math.min(1, value + weight * ((dark[i] + (light[i] - dark[i]) * part) / 255 - value))));
+    };
+    const blends = TF.PRESETS.filter(preset => preset.advanced.cycle?.colors === 'two');
+    assert.deepEqual(blends.map(preset => preset.id), ['fireCycle', 'blizzardCycle', 'thunderCycle', 'poisonCycle', 'frozen', 'aboutToAct']);
+    for (const { id, color, advanced } of blends) for (const scale of [1, 4]) {
+        const player = TF.start(color, 40, { ...advanced, pulse: null }, scale);
+        for (let frame = 0; frame < 39; frame++) {
+            const flash = TF.step(player);
+            for (const pixel of [[0, 0, 0], [255, 255, 255], [169, 144, 20], [59, 63, 200], [91, 180, 77]]) {
+                const wanted = game(pixel, advanced.cycle, frame / 60);
+                TF.applyToColor(pixel, flash).forEach((value, i) => assert.ok(Math.abs(value - wanted[i]) <= 1, `${id} x${scale} frame ${frame} ${pixel}: ${value}, not ${wanted[i]}`));
+            }
+        }
+    }
+    // Faded halfway, half as far from the target's own colours.
+    const still = { mode: 'cycle', color: [0, 0, 0], two: { dark: [200, 0, 0], light: [200, 0, 0], weight: 1 }, turn: 0, strength: 0.5 };
+    assert.deepEqual(TF.applyToColor([100, 100, 100], still), [150, 50, 50]);
+});
+
+test('a blend of two colours is stored with its own settings only, and only the same colours carry on', () => {
+    const cycle = TF.normalize({ mode: 'cycle', cycle: { colors: 'two', dark: [300, -1, 'x'], speed: 99, weight: 9, step: 4 } }).cycle;
+    assert.deepEqual(cycle, { colors: 'two', dark: [255, 0, 0], light: [72, 11, 0], speed: 30, weight: 4 });
+    assert.equal(TF.normalizeCycle({ colors: 'two', speed: 0 }).speed, 0);
+    assert.deepEqual(TF.normalizeCycle({ colors: 'ice', speed: 3, dark: [1, 2, 3] }), { colors: 'ice', step: 3 });
+    const start = dark => TF.start([0, 0, 0, 255], 10, { mode: 'cycle', cycle: { colors: 'two', dark }, retrigger: 'extend' });
+    const running = start([1, 2, 3]), same = start([1, 2, 3]), other = start([9, 2, 3]);
+    assert.equal(TF.retrigger(running, other), other);
+    assert.equal(TF.retrigger(running, same), running);
+});
+
 test('a cycle stays on each step its frames, can stand still, and keeps its place', () => {
     const turns = (player, frames) => Array.from({ length: frames }, () => TF.step(player).turn);
     const start = (cycle, duration = 60, scale = 1, more = {}) => TF.start([0, 0, 0, 255], duration, { mode: 'cycle', cycle, envelope: 'constant', ...more }, scale);
@@ -299,9 +333,11 @@ function spriteFixture() {
     vm.runInContext(`globalThis.PIXI = { defaultFilterVert: 'v', GlProgram: { from: options => options },
             Filter: class { constructor(options) { this.resources = { rrFlash: { updates: 0, update() { this.updates++; }, uniforms: {} } };
                 for (const [name, uniform] of Object.entries(options.resources.rrFlash)) this.resources.rrFlash.uniforms[name] = uniform.value; } } };
+        globalThis.ColorFilter = class { constructor() { this.matrix = null; this._blendColor = [0, 0, 0, 0]; } setHitFlash(matrix) { this.matrix = matrix; }
+            setBlendMoved(moved) { this.moved = moved; } setBlendColor(color) { this._blendColor = [...color]; this.moved?.(); } };
         globalThis.Sprite = function() { this.filters = null; this._colorFilter = null; this.blendMode = 'normal'; };
         Sprite.prototype.update = function() {};
-        Sprite.prototype._createColorFilter = function() { this._colorFilter = { matrix: null, setHitFlash(matrix) { this.matrix = matrix; } }; this.filters = [...(this.filters || []), this._colorFilter]; };
+        Sprite.prototype._createColorFilter = function() { this._colorFilter = new ColorFilter(); this.filters = [...(this.filters || []), this._colorFilter]; };
         Sprite.prototype._updateColorFilter = function() { if (!this._colorFilter) this._createColorFilter(); };`, context);
     vm.runInContext(read('runtime', 'reactor_target_flash.js'), context);
     return context;
@@ -340,17 +376,133 @@ test('a cycle held by a script turns until it is cleared, and the shader gets th
     const { uStops, uCount } = sprite.filters[0].resources.rrFlash.uniforms, flash = sprite.getHitFlash();
     assert.equal(uCount, 0);
     for (const [, index] of read('runtime', 'reactor_target_flash.js').matchAll(/(?<!uniforms\.)uStops\[([^\]$]+)\]\.(?:rgb|a)/g))
-        assert.match(index, /^(0|i|i - 1)$/, 'a shader that indexes by anything but its loop does not compile in the game');
+        assert.match(index, /^(\d+|i|i - 1)$/, 'a shader that indexes by anything but its loop does not compile in the game');
     for (let band = 0; band < 12; band++) game.ringColor(flash.ring, flash.turn, (band + 0.5) / 12)
         .forEach((value, c) => assert.ok(Math.abs(uStops[band * 4 + c] * 255 - value) < 0.01));
     assert.equal(sprite.filters[0].resources.rrFlash.uniforms.uKeepHue, 0);
     sprite.setHitFlash({ mode: 'cycle', cycle: { colors: 'negative' } });
     assert.equal(sprite.filters[0].resources.rrFlash.uniforms.uKeepHue, 1);
+    sprite.setHitFlash({ mode: 'cycle', cycle: { colors: 'two', dark: [255, 0, 0], light: [0, 0, 255], speed: 3, weight: 2 }, intensity: 0.5 });
+    for (let i = 0; i < 6; i++) sprite.update();
+    const two = sprite.filters[0].resources.rrFlash.uniforms;
+    assert.equal(two.uCount, -1);
+    assert.equal(two.uAmount, 1, 'half of a weight of two');
+    assert.equal(two.uKeepHue, 0);
+    [1, 0, 0, 0.25, 0, 0, 1].forEach((value, i) => assert.ok(Math.abs(two.uStops[i] - value) < 1e-6, 'held, it slides: a quarter of the way after five frames at three a second'));
     sprite.setHitFlash({ mode: 'ramp' });
     assert.equal(sprite.filters[0].resources.rrFlash.uniforms.uKeepHue, 0);
     assert.equal(sprite.filters[0].resources.rrFlash.uniforms.uCount, 6, 'the same pass serves a ramp');
     sprite.clearHitFlash();
     assert.equal(sprite.filters.length, 0);
+});
+
+test('a battler keeps the flash of its state under every other, until the state goes', () => {
+    const context = spriteFixture(), { Sprite, ReactorTargetFlash: game } = context, sprite = new Sprite();
+    const flash = (color, advancedFlash) => ({ color, advancedFlash });
+    const frozen = flash([40, 40, 200, 255], { mode: 'cycle', cycle: { colors: 'two', dark: [40, 40, 200], light: [226, 221, 208], speed: 0 } });
+    const weak = { id: 1, priority: 10, rrFlash: flash([0, 255, 0, 128]) }, strong = { id: 2, priority: 90, rrFlash: frozen }, plain = { id: 3, priority: 99 };
+    let asked = 0, states = [];
+    sprite._battler = { states() { asked++; return states; } };
+    const tick = () => { sprite.update(); game.updateState(sprite); };
+    context.$dataStates = [null, plain];
+    states = [plain];
+    tick();
+    assert.equal(asked, 0, 'a game without such a state looks at no battler');
+    assert.equal(sprite.filters, null);
+    context.$dataStates = [null, weak, strong, plain];
+    states = [weak, plain, strong];
+    tick();
+    assert.equal(sprite.hitFlashOwner(), 'state');
+    assert.equal(sprite.getHitFlash().two.dark[2], 200, 'the first by priority, in whatever order they come');
+    assert.equal(sprite.hitFlashBlendColor()[3], 127.5, 'a model under it is still to be seen');
+    const entry = sprite._hitFlashes[0];
+    sprite.setHitFlash({ mode: 'invert', duration: 2, envelope: 'constant' }, 'hit');
+    tick();
+    assert.equal(sprite.getHitFlash().mode, 'invert', 'a hit shows over it');
+    tick();
+    assert.equal(sprite.hitFlashOwner(), 'state', 'and gives way to it again');
+    assert.equal(sprite._hitFlashes[0], entry, 'it was never begun anew');
+    // Added while another flash runs, it still goes under.
+    states = [];
+    tick();
+    assert.equal(sprite.getHitFlash(), null);
+    sprite.setHitFlash({ mode: 'invert', duration: 5 }, 'hit');
+    states = [weak];
+    tick();
+    assert.equal(sprite.hitFlashOwner(), 'hit');
+    sprite.clearHitFlash('hit');
+    assert.deepEqual([sprite.getHitFlash().mode, Math.round(sprite.getHitFlash().strength * 255)], ['normal', 128]);
+    sprite.clearHitFlash(null);
+    tick();
+    assert.equal(sprite.hitFlashOwner(), 'state', 'a script that clears every flash does not take the state\'s');
+    // One that pulses does so for as long as it lasts.
+    weak.rrFlash = flash([0, 255, 0, 255], { pulse: { period: 4, minimum: 0, waveform: 'square' } });
+    const seen = [];
+    for (let i = 0; i < 9; i++) { tick(); seen.push(sprite.getHitFlash().strength); }
+    assert.deepEqual(seen, [1, 1, 0, 0, 1, 1, 0, 0, 1]);
+});
+
+test('a hit on a battler in a state\'s colours shows over them, the stock flash too', () => {
+    const context = spriteFixture(), { Sprite } = context, sprite = new Sprite(), glow = { glow: true };
+    const frozen = { mode: 'cycle', cycle: { colors: 'two', dark: [40, 40, 200], light: [226, 221, 208], speed: 0 }, duration: 0, lasting: true };
+    sprite.filters = [glow];
+    sprite.setHitFlash(frozen, 'state');
+    const state = sprite._stateFlashFilter, names = () => sprite.filters.map(item => item === state ? 'state' : item === glow ? 'glow' : item === sprite._colorFilter ? 'own' : item === sprite._hitFlashFilter ? 'lookup' : 'over').join(' ');
+    assert.equal(names(), 'state glow');
+    // The sprite's own pass, made later, still comes before it.
+    sprite._createColorFilter();
+    assert.equal(names(), 'glow own state');
+    sprite._colorFilter.setBlendColor([255, 255, 255, 170]);
+    assert.equal(names(), 'glow own state over', 'the stock flash moves above the state');
+    assert.equal(typeof sprite._colorFilter.moved, 'function', 'and is not drawn under it as well');
+    assert.deepEqual([...sprite._overStateFilter._blendColor], [255, 255, 255, 170]);
+    sprite._colorFilter.setBlendColor([255, 255, 255, 0]);
+    assert.equal(names(), 'glow own state');
+    sprite.setHitFlash({ mode: 'invert', duration: 2, envelope: 'constant' }, 'hit');
+    assert.equal(names(), 'glow own state over');
+    assert.equal(sprite._overStateFilter.matrix[0], -1);
+    assert.equal(sprite._colorFilter.matrix, null);
+    sprite.setHitFlash({ mode: 'cycle', cycle: { colors: 'fire' }, duration: 2, envelope: 'constant' }, 'hit');
+    assert.equal(names(), 'glow own state lookup');
+    sprite.update(); sprite.update();
+    assert.equal(names(), 'glow own state');
+    sprite._colorFilter.setBlendColor([255, 0, 0, 90]);
+    sprite.clearHitFlash('state');
+    assert.equal(names(), 'glow own', 'and back below once the state is gone');
+    assert.equal(sprite._colorFilter.moved, null);
+    assert.deepEqual([...sprite._colorFilter._blendColor], [255, 0, 0, 90]);
+});
+
+test('an enemy about to act flashes as the project says, or in the stock white', () => {
+    const names = ['startEffect', 'startWhiten', 'updateEffect', 'updateWhiten', 'revertToNormal', 'isEffecting'];
+    const run = system => {
+        const context = spriteFixture();
+        context.$dataSystem = system;
+        vm.runInContext(`globalThis.Sprite_Enemy = function() { Sprite.call(this); this.blends = []; this._effectDuration = 0; this._effectType = null; };
+            Sprite_Enemy.prototype = Object.create(Sprite.prototype);
+            Object.assign(Sprite_Enemy.prototype, { destroyParticleCollapse() {}, setupEffect() {}, startCollapse() { this._effectDuration = 3; }, updateCollapse() {}, setBlendColor(color) { this.blends.push(color[3]); } });
+            ${names.map(name => { const start = sprites.indexOf(`Sprite_Enemy.prototype.${name} = function(`); return sprites.slice(start, sprites.indexOf('\n};\n', start) + 4); }).join('')}`, context);
+        const enemy = new context.Sprite_Enemy();
+        enemy.startEffect('whiten');
+        return { enemy, frame() { enemy.update(); enemy.updateEffect(); return enemy.getHitFlash()?.strength ?? null; } };
+    };
+    for (const system of [{}, { rrEnemyActFlash: null }, { rrEnemyActFlash: { color: [1, 2, 3, 255], duration: 0 } }]) {
+        const { enemy, frame } = run(system);
+        for (let i = 0; i < 16; i++) { assert.equal(enemy.isEffecting(), true); assert.equal(frame(), null); }
+        assert.equal(enemy.isEffecting(), false);
+        assert.deepEqual([...enemy.blends], [0, 120, 112, 104, 96, 88, 80, 72, 64, 56, 48, 40, 32, 24, 16, 8, 0], 'the stock white');
+    }
+    const preset = TF.PRESETS.find(item => item.id === 'aboutToAct');
+    const own = () => run({ rrEnemyActFlash: { color: preset.color, duration: preset.duration, advancedFlash: TF.pack(preset.advanced) } });
+    const { enemy, frame } = own();
+    const seen = Array.from({ length: 24 }, () => { assert.equal(enemy.isEffecting(), true, 'the battle waits for it'); return frame(); });
+    assert.equal(seen.map(value => value === null ? '-' : value).join(''), '111110000001111110000' + '00-');
+    assert.equal(enemy.isEffecting(), false);
+    assert.deepEqual([...enemy.blends], [0], 'and no white');
+    const cut = own();
+    cut.frame();
+    cut.enemy.startEffect('collapse');
+    assert.equal(cut.enemy.getHitFlash(), null, 'felled in the middle of it, the flash goes');
 });
 
 test('a battler whose colours a plugin moved to an inner sprite is flashed there', () => {
@@ -396,7 +548,7 @@ test('editor: rows, copy and paste, and both conversions keep the mode; a stock 
     assert.deepEqual(plain(converted.flashTimings), plain(effect().flashTimings));
 });
 
-for (const own of [{}, { mode: 'cycle', cycle: { colors: 'physical', step: 2 } }]) test(`editor: the preview's ${own.mode || 'ramp'} is the game's, frame for frame, however the frame was reached`, () => {
+for (const own of [{}, { mode: 'cycle', cycle: { colors: 'physical', step: 2 } }, { mode: 'cycle', cycle: { colors: 'two', speed: -3 } }]) test(`editor: the preview's ${own.cycle?.colors || 'ramp'} is the game's, frame for frame, however the frame was reached`, () => {
     const { target, play } = animationFixture(), { editor } = loadEditor(), one = target();
     const timing = { frame: 0, color: [255, 240, 160, 220], duration: 14, advancedFlash: { ...advancedFlash, fadeIn: 3, ...own } };
     const animation = play([timing], [one]);
@@ -422,4 +574,12 @@ test('the presets\' names and the section\'s words are in every language', () =>
     const text = sandbox.RR_REVIEWED_TRANSLATIONS.text;
     assert.equal(Object.keys(text).length, 17);
     for (const [locale, words] of Object.entries(text)) for (const preset of TF.PRESETS) assert.ok(words[preset.label], `${locale}: ${preset.label}`);
+    // What the two buttons hand the dialog, which the source audit does not see.
+    const handed = ['DatabaseSystem1Editor.js', 'DatabaseStateEditor.js'].flatMap(file => [...read('editor', 'src', 'database', file).matchAll(/TargetFlashDialog\.button\(([\s\S]*?)get:/g)]
+        .flatMap(([, options]) => [...options.matchAll(/(title|none|help): '([^']+)'/g)].map(match => match[2])));
+    assert.equal(handed.length, 6);
+    const labels = [...read('editor', 'src', 'database', 'TargetFlashDialog.js').matchAll(/field\('([^']+)'/g)].map(match => match[1]);
+    assert.equal(labels.length, 3);
+    handed.push(...labels);
+    for (const [locale, words] of Object.entries(text)) for (const phrase of handed) if (phrase !== 'None') assert.ok(words[phrase], `${locale}: ${phrase}`);
 });

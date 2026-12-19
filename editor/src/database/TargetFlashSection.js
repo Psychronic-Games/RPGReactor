@@ -10,18 +10,24 @@ class TargetFlashSection {
      * host: where it goes. timing: { color(): [r, g, b, a], setColor(color),
      * duration(): frames, setDuration(frames), target(): the preview's battler
      * ({ image, sourceX, sourceY, sourceWidth, sourceHeight }) or null,
-     * frameScale: game frames in one of the timing's frames }.
+     * frameScale: game frames in one of the timing's frames }. For a flash
+     * outside an animation (TargetFlashDialog) also { prefix: of the controls'
+     * ids, single: nothing can flash there already, lasting: it has no end }.
      */
     constructor(host, timing) {
         this.timing = timing;
         this.document = host.ownerDocument;
         this.settings = ReactorTargetFlash.normalize(null);
         this.element = this.document.createElement('div');
-        this.element.id = 'timing-target-flash';
+        this.element.id = this._id('timing-target-flash');
         this.element.className = 'rr-target-flash';
         host.append(this.element);
         this._build();
         this.set(null);
+    }
+
+    _id(id) {
+        return this.timing.prefix ? id.replace(/^timing/, this.timing.prefix) : id;
     }
 
     static tt(text) {
@@ -38,7 +44,7 @@ class TargetFlashSection {
             ['tintedInvert', tt('Tinted Invert'), tt('A negative tinted with the flash color.')],
             ['contrast', tt('Contrast'), tt('Pushes light and dark apart and tints the target with the flash color.')],
             ['ramp', tt('Color Ramp'), tt('Recolors the target by brightness with a row of colors you choose. They stay still.')],
-            ['cycle', tt('Color Cycle'), tt('Recolors the target with twelve colors that keep moving across it, as in classic 16-bit games.')]
+            ['cycle', tt('Color Cycle'), tt('Recolors the target by brightness with colors that keep moving across it, as in classic 16-bit games.')]
         ];
     }
 
@@ -67,7 +73,7 @@ class TargetFlashSection {
         if (help) field.dataset.rrHelp = help;
         else this._captions.push(() => { caption.dataset.rrHelp = select.selectedOptions[0]?.title || ''; });
         const select = this._element('select', 'database-field-value', field);
-        select.id = id;
+        select.id = this._id(id);
         for (const [value, text, hint] of options) {
             const option = this._element('option', '', select, text);
             option.value = value;
@@ -77,13 +83,32 @@ class TargetFlashSection {
         return select;
     }
 
+    _color(label, id, change, help) {
+        const field = this._element('label', 'rr-target-flash-field rr-target-flash-color', this.grid);
+        field.dataset.rrHelp = help;
+        this._element('span', '', field, label);
+        const input = this._element('input', '', field);
+        input.type = 'color';
+        input.id = this._id(id);
+        input.addEventListener('input', () => change(TargetFlashSection.fromHex(input.value)));
+        return { field, input };
+    }
+
+    static hex(color) {
+        return '#' + color.map(value => value.toString(16).padStart(2, '0')).join('');
+    }
+
+    static fromHex(text) {
+        return [1, 3, 5].map(at => parseInt(text.slice(at, at + 2), 16));
+    }
+
     _number(label, id, min, max, change, help) {
         const field = this._element('label', 'rr-target-flash-field', this.grid);
         field.dataset.rrHelp = help;
         this._element('span', '', field, label);
         const input = this._element('input', 'database-field-value', field);
         input.type = 'number';
-        input.id = id;
+        input.id = this._id(id);
         input.min = min;
         if (max !== null) input.max = max;
         input.addEventListener('input', () => {
@@ -118,12 +143,31 @@ class TargetFlashSection {
                 ['ice', tt('Ice'), tt('White, pale blue and violet, for ice and cold.')],
                 ['negative', tt('Negative'), tt('The target\'s own colors as a negative, with light and dark moving across it.')],
                 ['mono', tt('Gray Negative'), tt('A negative in shades of gray, with light and dark moving across it.')],
-                ['flash', tt('From the Flash Color'), tt('From white down to the flash color set above.')]
+                ['flash', tt('From the Flash Color'), tt('From white down to the flash color set above.')],
+                ['two', tt('Two Colors'), tt('A smooth blend of two colors you choose, sliding across the target.')]
             ],
-            value => { if (S().cycle) { S().cycle.colors = value; changed(); } });
+            value => {
+                if (!S().cycle) return;
+                // Twelve steps and a blend of two have settings of their own: each comes back as it was left.
+                this._cycleFields = { ...this._cycleFields, ...S().cycle };
+                S().cycle = ReactorTargetFlash.normalizeCycle({ ...this._cycleFields, colors: value });
+                this._fillCycle();
+                changed();
+            });
         this.step = this._number(tt('Frames per Step (0: still):'), 'timing-flash-cycle-step', 0, null,
             value => { if (S().cycle) { S().cycle.step = value > 0 ? Math.max(1, value) : 0; changed(); } },
             tt('How long the colors rest before they move on. Lower is faster; 0 keeps them still.'));
+        const blend = key => value => { if (S().cycle) { S().cycle[key] = value; changed(); } };
+        this.dark = this._color(tt('Dark Areas:'), 'timing-flash-cycle-dark', blend('dark'),
+            tt('The color the dark parts of the target start with.'));
+        this.light = this._color(tt('Light Areas:'), 'timing-flash-cycle-light', blend('light'),
+            tt('The color the light parts of the target start with.'));
+        this.speed = this._number(tt('Cycles per Second (0: still):'), 'timing-flash-cycle-speed', -ReactorTargetFlash.MAX_SPEED, ReactorTargetFlash.MAX_SPEED, blend('speed'),
+            tt('How fast the colors slide. Higher is faster; below 0 they slide the other way; 0 keeps them still.'));
+        this.speed.input.step = 0.5;
+        this.weight = this._number(tt('Strength (%):'), 'timing-flash-cycle-weight', 100, ReactorTargetFlash.MAX_WEIGHT * 100, value => blend('weight')(value / 100),
+            tt('Above 100, the colors go past the ones you chose, which looks harsher.'));
+        this.weight.input.step = 10;
         this.retrigger = this._select(tt('If Already Flashing:'), 'timing-flash-retrigger',
             [['restart', tt('Start Over')], ['extend', tt('Extend')], ['maximum', tt('Keep the Stronger')]],
             value => { S().retrigger = value; changed(); },
@@ -163,6 +207,9 @@ class TargetFlashSection {
         this.before = figure(tt('Original'), 128);
         this.after = figure(tt('At Full Strength'), 128);
         this.graph = figure(tt('Strength Over Time'), 260);
+        const { single, lasting } = this.timing;
+        const gone = [single && this.retrigger.closest('.rr-target-flash-field'), lasting && this.envelope.closest('.rr-target-flash-field'), lasting && this.graph.parentElement];
+        for (const element of gone) if (element) element.style.display = 'none';
 
         this.ring = this._element('div', 'rr-target-flash-ring', this.element);
         this.ringNote = this._element('div', 'rr-target-flash-label', this.ring);
@@ -195,7 +242,8 @@ class TargetFlashSection {
     set(advanced) {
         this.settings = ReactorTargetFlash.normalize(advanced);
         this._lastRamp = this.settings.ramp;
-        this._lastCycle = this.settings.cycle || { colors: 'physical', step: 3 };
+        this._lastCycle = this.settings.cycle || ReactorTargetFlash.normalizeCycle(null);
+        this._cycleFields = { step: 3, ...ReactorTargetFlash.TWO_COLORS, ...this.settings.cycle };
         this._lastPulse = this.settings.pulse || { period: 6, minimum: 0.3, waveform: 'sine', count: 0 };
         this._fill();
         this._refresh();
@@ -203,7 +251,8 @@ class TargetFlashSection {
 
     /** What to store, or null for the stock flash. */
     get() {
-        return ReactorTargetFlash.pack(this.settings);
+        const { single, lasting } = this.timing;
+        return ReactorTargetFlash.pack({ ...this.settings, ...(single ? { retrigger: 'restart' } : {}), ...(lasting ? { envelope: 'linear' } : {}) });
     }
 
     applyPreset(id) {
@@ -235,11 +284,18 @@ class TargetFlashSection {
 
     _fillCycle() {
         const cycle = this.settings.cycle;
-        for (const field of [this.colors.closest('.rr-target-flash-field'), this.step.field, this.ring]) field.style.display = cycle ? '' : 'none';
+        const two = cycle?.colors === 'two', show = (element, on) => { element.style.display = on ? '' : 'none'; };
+        for (const element of [this.colors.closest('.rr-target-flash-field'), this.ring]) show(element, !!cycle);
+        show(this.step.field, !!cycle && !two);
+        for (const item of [this.dark, this.light, this.speed, this.weight]) show(item.field, two);
         if (!cycle) return;
         this._lastCycle = cycle;
         this.colors.value = cycle.colors;
-        this.step.input.value = cycle.step;
+        if (!two) { this.step.input.value = cycle.step; return; }
+        this.dark.input.value = TargetFlashSection.hex(cycle.dark);
+        this.light.input.value = TargetFlashSection.hex(cycle.light);
+        this.speed.input.value = cycle.speed;
+        this.weight.input.value = Math.round(cycle.weight * 100);
     }
 
     _fillPulse() {
@@ -259,14 +315,13 @@ class TargetFlashSection {
         this.stops.replaceChildren();
         if (!ramp) return;
         this._lastRamp = ramp;
-        const hex = stop => '#' + stop.slice(1, 4).map(value => value.toString(16).padStart(2, '0')).join('');
         ramp.forEach(stop => {
             const row = this._element('div', 'rr-target-flash-stop', this.stops);
             const color = this._element('input', '', row);
             color.type = 'color';
-            color.value = hex(stop);
+            color.value = TargetFlashSection.hex(stop.slice(1, 4));
             color.addEventListener('input', () => {
-                stop.splice(1, 3, ...[1, 3, 5].map(at => parseInt(color.value.slice(at, at + 2), 16)));
+                stop.splice(1, 3, ...TargetFlashSection.fromHex(color.value));
                 this._refresh();
             });
             const place = this._element('input', 'database-field-value', row);
@@ -302,9 +357,15 @@ class TargetFlashSection {
         this.colorless.style.display = ['invert', 'ramp'].includes(this.settings.mode) || (cycle && cycle.colors !== 'flash') ? '' : 'none';
         this._ringColors = cycle ? ReactorTargetFlash.ring(cycle.colors, flashColor) : null;
         // A negative keeps the target's hues: its ring is light alone, which the option's own words say.
-        this.ringNote.textContent = cycle && ReactorTargetFlash.keepsHue(cycle.colors) ? this.colors.selectedOptions[0].title
+        const two = cycle?.colors === 'two' ? cycle : null;
+        this.ringNote.textContent = two ? TargetFlashSection.tt('From dark to light, the colors of the target become this blend, which slides along.') : cycle && ReactorTargetFlash.keepsHue(cycle.colors) ? this.colors.selectedOptions[0].title
             : TargetFlashSection.tt('From dark to light, the colors of the target become these twelve, which move along one step at a time.');
-        if (cycle) this.swatches.replaceChildren(...this._ringColors.map(color => {
+        if (two) {
+            const bar = this._element('span', '');
+            bar.style.gridColumn = '1 / -1';
+            bar.style.background = `linear-gradient(to right, rgb(${two.dark.join(', ')}), rgb(${two.light.join(', ')}))`;
+            this.swatches.replaceChildren(bar);
+        } else if (cycle) this.swatches.replaceChildren(...this._ringColors.map(color => {
             const swatch = this._element('span', '');
             swatch.style.background = `rgb(${color.map(Math.round).join(', ')})`;
             return swatch;
@@ -337,7 +398,7 @@ class TargetFlashSection {
         draw(this.before);
         const color = flashColor, after = draw(this.after);
         this._resting = after.getImageData(0, 0, this.after.width, this.after.height);
-        this._drawAfter(cycle && !cycle.step ? ReactorTargetFlash.RING_STILL : 0);
+        this._drawAfter(this._ringColors && !cycle.step ? ReactorTargetFlash.RING_STILL : 0);
         this._turn();
 
         const { width, height } = this.graph, context = this.graph.getContext('2d');
@@ -355,27 +416,32 @@ class TargetFlashSection {
         context.stroke();
     }
 
-    /** The battler under the flash at full strength; a cycle `turn` steps on. */
+    /** The battler under the flash at full strength; a cycle `turn` steps on, or a blend of two that part of the way round. */
     _drawAfter(turn) {
         const color = this.timing.color(), context = this.after.getContext('2d');
         const pixels = context.createImageData(this.after.width, this.after.height);
         pixels.data.set(this._resting.data);
-        ReactorTargetFlash.applyToPixels(pixels.data, { mode: this.settings.mode, color, ramp: this.settings.ramp, ring: this._ringColors, turn, keepHue: ReactorTargetFlash.keepsHue(this.settings.cycle?.colors), strength: color[3] / 255 });
+        const cycle = this.settings.cycle;
+        ReactorTargetFlash.applyToPixels(pixels.data, {
+            mode: this.settings.mode, color, ramp: this.settings.ramp, ring: this._ringColors, turn,
+            two: cycle?.colors === 'two' ? cycle : null, keepHue: ReactorTargetFlash.keepsHue(cycle?.colors), strength: color[3] / 255
+        });
         context.putImageData(pixels, 0, 0);
     }
 
     /** Keep a cycle turning at its own speed while the dialog shows it. */
     _turn() {
         clearInterval(this._turning);
-        const step = this.settings.cycle?.step;
-        if (!step) return;
+        const { step, speed } = this.settings.cycle || {};
+        if (!step && !speed) return;
+        const steps = step ? ReactorTargetFlash.RING_SIZE : 1, by = step ? 1 : speed / 30;
         let turn = 0, seen = false;
         const timer = this._turning = setInterval(() => {
             const shown = this.element.getClientRects().length > 0;
             if (seen && !shown) { clearInterval(timer); return; }
             seen = seen || shown;
-            if (shown) this._drawAfter(turn = (turn + 1) % ReactorTargetFlash.RING_SIZE);
-        }, step * Math.max(1, this.timing.frameScale || 1) * 1000 / 60);
+            if (shown) this._drawAfter(turn = (turn + by + steps) % steps);
+        }, step ? step * Math.max(1, this.timing.frameScale || 1) * 1000 / 60 : 1000 / 30);
     }
 }
 
