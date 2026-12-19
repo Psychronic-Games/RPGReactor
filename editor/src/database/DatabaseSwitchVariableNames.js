@@ -102,16 +102,20 @@ class DatabaseSwitchVariableNames {
         nameSection.append(nameHeader, name);
         const folderSection = make('div', 'rr-db-sv-section');
         const folderHeader = make('div', 'rr-db-sv-section-header', tt('Folder'));
+        const folderAssignSelect = make('select', 'database-field-value rr-db-sv-folder-assign');
+        folderAssignSelect.setAttribute('aria-label', tt('Folder'));
         const folderInput = make('input', 'database-field-value rr-db-sv-folder-input');
         folderInput.type = 'text';
         folderInput.dir = 'auto';
         folderInput.autocomplete = 'off';
-        folderInput.placeholder = tt('Uncategorized');
+        folderInput.placeholder = tt('Folder name:');
         folderInput.setAttribute('aria-label', tt('Folder'));
+        folderInput.hidden = true;
+        folderInput.style.marginTop = '6px';
         const folderDatalist = make('datalist', 'rr-db-sv-folder-list');
         folderDatalist.id = 'rr-db-sv-folder-datalist';
         folderInput.setAttribute('list', folderDatalist.id);
-        folderSection.append(folderHeader, folderInput, folderDatalist);
+        folderSection.append(folderHeader, folderAssignSelect, folderInput, folderDatalist);
         const usesSection = make('div', 'rr-db-sv-section rr-db-sv-uses-section');
         const usesHeader = make('div', 'rr-db-sv-section-header rr-db-sv-uses-header');
         const usesTitle = make('span', '', tt('Used in'));
@@ -170,11 +174,22 @@ class DatabaseSwitchVariableNames {
             folderFilter = valid.has(prev) ? prev : '';
             folderSelect.value = folderFilter;
             folderDatalist.innerHTML = '';
+            folderAssignSelect.innerHTML = '';
+            const assignNone = make('option', '', tt('Uncategorized'));
+            assignNone.value = '';
+            folderAssignSelect.append(assignNone);
             for (const f of folders) {
                 const opt = make('option');
                 opt.value = f;
                 folderDatalist.append(opt);
+                const assignOpt = make('option', '', f);
+                assignOpt.value = f;
+                assignOpt.setAttribute('data-rr-i18n-skip', '');
+                folderAssignSelect.append(assignOpt);
             }
+            const assignNew = make('option', '', `+ ${tt('New folder…')}`);
+            assignNew.value = '__new__';
+            folderAssignSelect.append(assignNew);
         };
         const shows = (which, id) => {
             const label = namesOf(which)[id] || '';
@@ -277,8 +292,12 @@ class DatabaseSwitchVariableNames {
             title.classList.toggle('is-unnamed', !id || !nameOf(id));
             name.disabled = !id;
             name.value = nameOf(id);
+            const curFolder = id ? folderOf(key, id) : '';
+            folderAssignSelect.disabled = !id;
+            folderAssignSelect.value = curFolder;
             folderInput.disabled = !id;
-            folderInput.value = id ? folderOf(key, id) : '';
+            folderInput.value = curFolder;
+            folderInput.hidden = true;
             card.classList.toggle('is-empty', !id);
             showUses();
             roving?.sync();
@@ -397,6 +416,21 @@ class DatabaseSwitchVariableNames {
         });
         sortSelect.addEventListener('change', () => {
             sortBy = sortSelect.value;
+            render();
+        });
+        folderAssignSelect.addEventListener('change', () => {
+            const id = selected[key];
+            if (!id || !editor.databaseManager?.setEntryFolder) return;
+            if (folderAssignSelect.value === '__new__') {
+                folderInput.hidden = false;
+                folderInput.value = '';
+                folderInput.focus();
+                return;
+            }
+            folderInput.hidden = true;
+            folderInput.value = folderAssignSelect.value;
+            editor.databaseManager.setEntryFolder(key, id, folderAssignSelect.value);
+            editor._markDatabaseMutation?.();
             render();
         });
         folderInput.addEventListener('change', () => {

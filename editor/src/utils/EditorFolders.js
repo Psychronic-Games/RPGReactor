@@ -219,10 +219,195 @@
         return { items: list, groups: null };
     };
 
+    /**
+     * Show a modal dialog to pick an existing folder, Uncategorized, or create a new folder.
+     * Resolves to the cleaned folder name, '' for Uncategorized, or null if cancelled.
+     */
+    const pickFolder = ({
+        existing = [],
+        current = '',
+        title = 'Set Folder...',
+        message = 'Folder',
+        startNew = false,
+        doc = null
+    } = {}) => {
+        const targetDoc = doc || (typeof document !== 'undefined' ? document : null);
+        if (!targetDoc || !targetDoc.body) return Promise.resolve(null);
+        const tt = text => (typeof window !== 'undefined' && window.I18n) ? window.I18n.tText(text) : text;
+        const cleanCurrent = cleanFolder(current);
+        const setOut = new Set();
+        for (const raw of existing || []) {
+            const f = cleanFolder(raw);
+            if (f) setOut.add(f);
+        }
+        if (cleanCurrent) setOut.add(cleanCurrent);
+        const folders = [...setOut].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+        const openAsNew = !!startNew || folders.length === 0;
+        const opener = targetDoc.activeElement;
+
+        return new Promise(resolve => {
+            const overlay = targetDoc.createElement('div');
+            overlay.className = 'rr-modal-overlay rr-dialog-overlay rr-vo-move-overlay rr-folder-pick-overlay';
+
+            const modal = targetDoc.createElement('div');
+            modal.className = 'rr-modal rr-dialog rr-dialog-info';
+            modal.setAttribute('role', 'dialog');
+            modal.setAttribute('aria-modal', 'true');
+            modal.setAttribute('aria-label', tt(title));
+
+            const header = targetDoc.createElement('div');
+            header.className = 'rr-modal-header';
+            const titleEl = targetDoc.createElement('div');
+            titleEl.className = 'rr-modal-title';
+            titleEl.textContent = tt(title);
+            const closeBtn = targetDoc.createElement('button');
+            closeBtn.type = 'button';
+            closeBtn.className = 'rr-modal-close';
+            closeBtn.setAttribute('aria-label', tt('Cancel'));
+            closeBtn.textContent = '×';
+            header.appendChild(titleEl);
+            header.appendChild(closeBtn);
+
+            const body = targetDoc.createElement('div');
+            body.className = 'rr-modal-body';
+            const textWrap = targetDoc.createElement('div');
+            textWrap.className = 'rr-dialog-text';
+
+            const label = targetDoc.createElement('label');
+            label.className = 'rr-dialog-message';
+            const selectId = `rr-folder-pick-${Date.now().toString(36)}`;
+            label.setAttribute('for', selectId);
+            label.textContent = tt(message);
+
+            const sel = targetDoc.createElement('select');
+            sel.id = selectId;
+            sel.className = 'rr-select rr-dialog-input rr-vo-move-select rr-folder-pick-select';
+
+            const noneOpt = targetDoc.createElement('option');
+            noneOpt.value = '';
+            noneOpt.textContent = tt('Uncategorized');
+            sel.appendChild(noneOpt);
+
+            for (const f of folders) {
+                const opt = targetDoc.createElement('option');
+                opt.value = f;
+                opt.textContent = f;
+                opt.setAttribute('data-rr-i18n-skip', '');
+                sel.appendChild(opt);
+            }
+
+            const newOpt = targetDoc.createElement('option');
+            newOpt.value = '__new__';
+            newOpt.textContent = `+ ${tt('New folder…')}`;
+            sel.appendChild(newOpt);
+            sel.value = openAsNew ? '__new__' : cleanCurrent;
+
+            const input = targetDoc.createElement('input');
+            input.type = 'text';
+            input.className = 'rr-input rr-dialog-input rr-vo-move-new rr-folder-pick-new';
+            input.placeholder = tt('Folder name:');
+            input.autocomplete = 'off';
+            input.spellcheck = false;
+            input.maxLength = 60;
+            input.hidden = !openAsNew;
+
+            const err = targetDoc.createElement('div');
+            err.className = 'rr-dialog-problem';
+            err.setAttribute('role', 'alert');
+
+            textWrap.appendChild(label);
+            textWrap.appendChild(sel);
+            textWrap.appendChild(input);
+            textWrap.appendChild(err);
+            body.appendChild(textWrap);
+
+            const footer = targetDoc.createElement('div');
+            footer.className = 'rr-modal-footer';
+            const cancelBtn = targetDoc.createElement('button');
+            cancelBtn.type = 'button';
+            cancelBtn.className = 'rr-btn-secondary rr-folder-pick-cancel';
+            cancelBtn.textContent = tt('Cancel');
+            const okBtn = targetDoc.createElement('button');
+            okBtn.type = 'button';
+            okBtn.className = 'rr-button-primary rr-folder-pick-ok';
+            okBtn.textContent = tt('OK');
+            footer.appendChild(cancelBtn);
+            footer.appendChild(okBtn);
+
+            modal.appendChild(header);
+            modal.appendChild(body);
+            modal.appendChild(footer);
+            overlay.appendChild(modal);
+            targetDoc.body.appendChild(overlay);
+
+            let settled = false;
+            const finish = val => {
+                if (settled) return;
+                settled = true;
+                targetDoc.removeEventListener('keydown', onKey, true);
+                overlay.remove();
+                if (opener && opener.isConnected && typeof opener.focus === 'function') {
+                    opener.focus({ preventScroll: true });
+                }
+                resolve(val);
+            };
+            const submit = () => {
+                if (sel.value === '__new__') {
+                    const created = cleanFolder(input.value);
+                    if (!created) {
+                        err.textContent = tt('Enter a folder name.');
+                        input.setAttribute('aria-invalid', 'true');
+                        input.focus();
+                        return;
+                    }
+                    finish(created);
+                    return;
+                }
+                finish(cleanFolder(sel.value));
+            };
+            const onKey = e => {
+                if (e.key === 'Escape') {
+                    if (targetDoc.querySelector && targetDoc.querySelector('.rr-shim-popup')) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    finish(null);
+                } else if (e.key === 'Enter' && (e.target === input || e.target === sel)) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    submit();
+                }
+            };
+            targetDoc.addEventListener('keydown', onKey, true);
+            sel.addEventListener('change', () => {
+                err.textContent = '';
+                const isNew = sel.value === '__new__';
+                input.hidden = !isNew;
+                if (isNew) {
+                    input.value = '';
+                    input.focus();
+                }
+            });
+            input.addEventListener('input', () => {
+                err.textContent = '';
+                input.setAttribute('aria-invalid', 'false');
+            });
+            closeBtn.addEventListener('click', () => finish(null));
+            cancelBtn.addEventListener('click', () => finish(null));
+            okBtn.addEventListener('click', submit);
+
+            if (openAsNew) {
+                input.focus();
+            } else {
+                const trigger = overlay.querySelector && overlay.querySelector('.rr-shim-trigger');
+                (trigger || sel).focus();
+            }
+        });
+    };
+
     const api = {
         FILENAME, VERSION, UNASSIGNED,
         create, normalize, isEmpty, mapSectionKey,
-        get, set, setMany, renameFolder, foldersIn, prune, groupAndSort
+        get, set, setMany, renameFolder, foldersIn, prune, groupAndSort, pickFolder
     };
     root.RREditorFolders = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

@@ -344,6 +344,15 @@ Reactor3D.objectGroundAt = function(mapData, x, y, layer) {
     return !!plane[y * mapData.width + x];
 };
 
+/** Per-cell wall height override (1..512 tiles), or 0 for tileset/map default. */
+Reactor3D.wallHeightAt = function(mapData, x, y) {
+    const plane = mapData && mapData.reactor3d && mapData.reactor3d.wallHeights;
+    if (!Array.isArray(plane)) return 0;
+    if (x < 0 || y < 0 || x >= mapData.width || y >= mapData.height) return 0;
+    const h = Number(plane[y * mapData.width + x]);
+    return Number.isFinite(h) && h >= 1 && h <= 512 ? Math.round(h) : 0;
+};
+
 /** Whether this map has any painted 3D objects at all. */
 Reactor3D.hasPaintedObjects = function(mapData) {
     const painted = mapData && mapData.reactor3d && mapData.reactor3d.objects;
@@ -6444,6 +6453,10 @@ Reactor3D.Geometry.build = function(mapData, options) {
     // The roof a raised wall is capped with. Absent, a wall keeps its own art
     // on top, which is what it did before there was anywhere to say otherwise.
     const topFaceFor = opts.topFaceFor || null;
+    // Optional per-tile raised wall height (1..8 tiles) and roof style ('flat' | 'pitched').
+    const sceneryHeightFor = opts.sceneryHeightFor || null;
+    const wallHeightAt = opts.wallHeightAt || null;
+    const roofStyleFor = opts.roofStyleFor || null;
     // How tall a foliage cut-out stands, as a multiple of its own art.
     const foliageHeight = opts.foliageHeight === undefined ? 1.4 : opts.foliageHeight;
     // How many cut-outs a foliage cell carries. One: a cell is one instance of
@@ -6617,7 +6630,15 @@ Reactor3D.Geometry.build = function(mapData, options) {
      * that wall's top. So each connected run of roof art is walked, and if it
      * meets a raised cell anywhere along its edge it is lifted to match.
      */
+    const heightOfSceneryAt = (x, y, tileId) => {
+        const cellH = wallHeightAt ? wallHeightAt(x, y) : 0;
+        if (cellH > 0) return cellH;
+        const custom = sceneryHeightFor && tileId ? sceneryHeightFor(tileId) : 0;
+        return custom > 0 ? custom : sceneryHeight;
+    };
     const roofLift = new Map();
+    const roofWall = new Map();
+    const roofPitched = new Set();
     if (isScenery) {
         const isRoofArt = (x, y) => {
             if (x < 0 || y < 0 || x >= width || y >= height) return false;
@@ -6633,10 +6654,13 @@ Reactor3D.Geometry.build = function(mapData, options) {
             for (let x = 0; x < width; x++) {
                 const start = y * width + x;
                 if (seen.has(start) || !isRoofArt(x, y)) continue;
+                const paintedStart = wallHeightAt ? wallHeightAt(x, y) : 0;
                 const stack = [start];
                 seen.add(start);
                 const region = [];
-                let lift = 0;
+                let lift = paintedStart > 0 ? paintedStart : 0;
+                let touchingWall = 0;
+                let pitched = false;
                 while (stack.length) {
                     const index = stack.pop();
                     const cx = index % width;
@@ -6645,15 +6669,30 @@ Reactor3D.Geometry.build = function(mapData, options) {
                     for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
                         const nx = cx + dx, ny = cy + dy;
                         if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
-                        if (this.uprightTileAt(mapData, nx, ny, isScenery)) {
-                            lift = Math.max(lift, sceneryHeight);
+                        const scTile = this.uprightTileAt(mapData, nx, ny, isScenery);
+                        if (scTile) {
+                            if (paintedStart === 0) lift = Math.max(lift, heightOfSceneryAt(nx, ny, scTile));
+                            if (!touchingWall || (this.isWallAutotile(scTile) && !this.isWallAutotile(touchingWall))) {
+                                touchingWall = scTile;
+                            }
+                            if (roofStyleFor && roofStyleFor(scTile) === "pitched") pitched = true;
                             continue;
                         }
                         const next = ny * width + nx;
-                        if (!seen.has(next) && isRoofArt(nx, ny)) { seen.add(next); stack.push(next); }
+                        const paintedNext = wallHeightAt ? wallHeightAt(nx, ny) : 0;
+                        if (!seen.has(next) && paintedNext === paintedStart && isRoofArt(nx, ny)) {
+                            seen.add(next);
+                            stack.push(next);
+                        }
                     }
                 }
-                if (lift > 0) for (const index of region) roofLift.set(index, lift);
+                if (lift > 0) {
+                    for (const index of region) {
+                        roofLift.set(index, lift);
+                        if (touchingWall) roofWall.set(index, touchingWall);
+                        if (pitched) roofPitched.add(index);
+                    }
+                }
             }
         }
     }
@@ -6661,8 +6700,9 @@ Reactor3D.Geometry.build = function(mapData, options) {
     const surfaceAt = (x, y) => {
         const base = elevationAt(x, y);
         if (x < 0 || y < 0 || x >= width || y >= height) return base;
-        if (isScenery && this.uprightTileAt(mapData, x, y, isScenery)) {
-            return base + sceneryHeight;
+        if (isScenery) {
+            const scTile = this.uprightTileAt(mapData, x, y, isScenery);
+            if (scTile) return base + heightOfSceneryAt(x, y, scTile);
         }
         const roof = roofLift.get(y * width + x);
         if (roof) return base + roof;
@@ -6673,6 +6713,60 @@ Reactor3D.Geometry.build = function(mapData, options) {
         }
         return base;
     };
+
+    const isPitchedCell = (x, y) => {
+        if (!roofStyleFor || x < 0 || y < 0 || x >= width || y >= height) return false;
+        const idx = y * width + x;
+        if (roofPitched.has(idx)) return true;
+        if (isScenery) {
+            const scTile = this.uprightTileAt(mapData, x, y, isScenery);
+            if (scTile && roofStyleFor(scTile) === "pitched") return true;
+        }
+        return false;
+    };
+
+    // Group connected pitched-roof cells at the same elevation into footprints
+    // so ridge height and ridge direction run cleanly across the whole building.
+    const pitchedInfo = new Map();
+    if (roofStyleFor && isScenery) {
+        const pSeen = new Set();
+        for (let y = 0; y < height; y++) {
+            for (let x = 0; x < width; x++) {
+                const start = y * width + x;
+                if (pSeen.has(start) || !isPitchedCell(x, y)) continue;
+                const top = surfaceAt(x, y);
+                if (top <= elevationAt(x, y)) continue;
+                const stack = [start];
+                pSeen.add(start);
+                const cells = [];
+                let minX = x, maxX = x, minY = y, maxY = y;
+                while (stack.length) {
+                    const idx = stack.pop();
+                    const cx = idx % width;
+                    const cy = (idx - cx) / width;
+                    cells.push(idx);
+                    if (cx < minX) minX = cx;
+                    if (cx > maxX) maxX = cx;
+                    if (cy < minY) minY = cy;
+                    if (cy > maxY) maxY = cy;
+                    for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+                        const nx = cx + dx, ny = cy + dy;
+                        if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+                        const nIdx = ny * width + nx;
+                        if (pSeen.has(nIdx) || !isPitchedCell(nx, ny) || surfaceAt(nx, ny) !== top) continue;
+                        pSeen.add(nIdx);
+                        stack.push(nIdx);
+                    }
+                }
+                const spanX = maxX - minX + 1;
+                const spanY = maxY - minY + 1;
+                const ridgeAlongX = spanX >= spanY;
+                const ridgeH = Math.min(1.6, Math.max(0.65, Math.min(spanX, spanY) * 0.45));
+                const info = { minX, maxX, minY, maxY, spanX, spanY, ridgeAlongX, ridgeH, top, cells: new Set(cells) };
+                for (const idx of cells) pitchedInfo.set(idx, info);
+            }
+        }
+    }
 
     /**
      * The wall autotile a cell's art is built from, or 0.
@@ -6702,18 +6796,39 @@ Reactor3D.Geometry.build = function(mapData, options) {
      * Anything that is not a raised wall is returned untouched.
      */
     const roofCapFor = (tileId, x, y, top) => {
-        if (!topFaceFor || !this.isWallAutotile(tileId)) return tileId;
+        if (!topFaceFor) return tileId;
+        const wallAutotile = this.isWallAutotile(tileId);
+        const raisedScenery = !wallAutotile && isScenery && isScenery(tileId) && top > elevationAt(x, y);
+        if (!wallAutotile && !raisedScenery) return tileId;
         const roof = topFaceFor(tileId);
         if (!roof) return tileId;
+        // Plain picture roofs (A5, B-G) carry no autotile shape index.
+        if (roof < 2048) return roof;
         // A neighbour continues this roof when it stands as high and is capped
-        // with the same roof, so a run of wall reads as one continuous surface.
+        // with the same roof (either via its wall's roof pairing or directly as
+        // a lifted roof tile), so wall caps and painted roofs read as one surface.
         const same = (dx, dy) => {
             const cx = x + dx, cy = y + dy;
             if (cx < 0 || cy < 0 || cx >= width || cy >= height) return false;
             if (surfaceAt(cx, cy) !== top) return false;
             const neighbour = wallTileAt(cx, cy);
-            return !!neighbour && topFaceFor(neighbour) === roof;
+            if (neighbour && topFaceFor(neighbour) === roof) return true;
+            const sc = isScenery ? this.uprightTileAt(mapData, cx, cy, isScenery) : 0;
+            if (sc && topFaceFor(sc) === roof) return true;
+            if (roofLift.has(cy * width + cx)) {
+                const nStack = this.groundStackAt(mapData, cx, cy);
+                if (nStack.some(id => this.autotileBase(id) === roof)) return true;
+            }
+            return false;
         };
+        // A3 roofs use the 16-shape wall autotile table (0..15), whereas A1/A2/A4
+        // roofs use the 48-shape floor autotile table (0..47).
+        if (this.isWallAutotile(roof)) {
+            return roof + this.wallFaceShape({
+                left: !same(-1, 0), top: !same(0, -1),
+                right: !same(1, 0), bottom: !same(0, 1)
+            });
+        }
         return roof + this.floorShapeFrom(same);
     };
 
@@ -7556,6 +7671,89 @@ Reactor3D.Geometry.build = function(mapData, options) {
                     }
                 }
 
+                // Pitched roof cells replace their top-layer flat cap with sloped roof
+                // planes + closing gable triangles spanning the connected building footprint.
+                const pitch = layer === stack.length - 1 ? pitchedInfo.get(y * width + x) : null;
+                if (pitch) {
+                    const yBase = surface;
+                    const yRidge = surface + pitch.ridgeH;
+                    const emitRoofSlope = (corners) => {
+                        const rParts = rect.autotile ? this.autotileQuads(drawId, tileSize, tables) : null;
+                        if (rParts) {
+                            const [tl, tr, br, bl] = corners;
+                            const lerp3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+                            const bilerp = (u, v) => lerp3(lerp3(tl, tr, u), lerp3(bl, br, u), v);
+                            for (const part of rParts) {
+                                const u0 = part.qx * 0.5, v0 = part.qy * 0.5;
+                                quad(group, [
+                                    bilerp(u0, v0), bilerp(u0 + 0.5, v0),
+                                    bilerp(u0 + 0.5, v0 + 0.5), bilerp(u0, v0 + 0.5)
+                                ], part, size);
+                                quadCount++;
+                            }
+                        } else {
+                            quad(group, corners, rect, size);
+                            quadCount++;
+                        }
+                    };
+                    const emitGableWall = (a, b, c, d) => {
+                        const gTile = roofWall.get(y * width + x) || wallTileAt(x, y) || tileId;
+                        const gRect = this.sheetRectFor(gTile, tileSize) || rect;
+                        const gGroup = groupFor(gRect.setNumber, false, drawsAbove(gTile), false, mapLayer);
+                        const gSize = sheetSize(gRect.setNumber);
+                        quad(gGroup, [a, b, c, d], gRect, gSize);
+                        quadCount++;
+                    };
+                    if (pitch.ridgeAlongX) {
+                        const ridgeZ = (pitch.minY + pitch.maxY + 1) / 2;
+                        const half = Math.max(0.5, pitch.spanY / 2);
+                        const hAt = z => yBase + pitch.ridgeH * Math.max(0, 1 - Math.abs(z - ridgeZ) / half);
+                        const hN = hAt(y), hS = hAt(y + 1);
+                        const westEnd = !pitch.cells.has(y * width + (x - 1));
+                        const eastEnd = !pitch.cells.has(y * width + (x + 1));
+                        if (y < ridgeZ && y + 1 > ridgeZ) {
+                            emitRoofSlope([[x, hN, y], [x + 1, hN, y], [x + 1, yRidge, ridgeZ], [x, yRidge, ridgeZ]]);
+                            emitRoofSlope([[x, yRidge, ridgeZ], [x + 1, yRidge, ridgeZ], [x + 1, hS, y + 1], [x, hS, y + 1]]);
+                            if (westEnd) {
+                                emitGableWall([x, hN, y], [x, yRidge, ridgeZ], [x, yBase, ridgeZ], [x, yBase, y]);
+                                emitGableWall([x, yRidge, ridgeZ], [x, hS, y + 1], [x, yBase, y + 1], [x, yBase, ridgeZ]);
+                            }
+                            if (eastEnd) {
+                                emitGableWall([x + 1, hS, y + 1], [x + 1, yRidge, ridgeZ], [x + 1, yBase, ridgeZ], [x + 1, yBase, y + 1]);
+                                emitGableWall([x + 1, yRidge, ridgeZ], [x + 1, hN, y], [x + 1, yBase, y], [x + 1, yBase, ridgeZ]);
+                            }
+                        } else {
+                            emitRoofSlope([[x, hN, y], [x + 1, hN, y], [x + 1, hS, y + 1], [x, hS, y + 1]]);
+                            if (westEnd) emitGableWall([x, hN, y], [x, hS, y + 1], [x, yBase, y + 1], [x, yBase, y]);
+                            if (eastEnd) emitGableWall([x + 1, hS, y + 1], [x + 1, hN, y], [x + 1, yBase, y], [x + 1, yBase, y + 1]);
+                        }
+                    } else {
+                        const ridgeX = (pitch.minX + pitch.maxX + 1) / 2;
+                        const half = Math.max(0.5, pitch.spanX / 2);
+                        const hAt = vx => yBase + pitch.ridgeH * Math.max(0, 1 - Math.abs(vx - ridgeX) / half);
+                        const hW = hAt(x), hE = hAt(x + 1);
+                        const northEnd = !pitch.cells.has((y - 1) * width + x);
+                        const southEnd = !pitch.cells.has((y + 1) * width + x);
+                        if (x < ridgeX && x + 1 > ridgeX) {
+                            emitRoofSlope([[x, hW, y], [ridgeX, yRidge, y], [ridgeX, yRidge, y + 1], [x, hW, y + 1]]);
+                            emitRoofSlope([[ridgeX, yRidge, y], [x + 1, hE, y], [x + 1, hE, y + 1], [ridgeX, yRidge, y + 1]]);
+                            if (southEnd) {
+                                emitGableWall([x, hW, y + 1], [ridgeX, yRidge, y + 1], [ridgeX, yBase, y + 1], [x, yBase, y + 1]);
+                                emitGableWall([ridgeX, yRidge, y + 1], [x + 1, hE, y + 1], [x + 1, yBase, y + 1], [ridgeX, yBase, y + 1]);
+                            }
+                            if (northEnd) {
+                                emitGableWall([x + 1, hE, y], [ridgeX, yRidge, y], [ridgeX, yBase, y], [x + 1, yBase, y]);
+                                emitGableWall([ridgeX, yRidge, y], [x, hW, y], [x, yBase, y], [ridgeX, yBase, y]);
+                            }
+                        } else {
+                            emitRoofSlope([[x, hW, y], [x + 1, hE, y], [x + 1, hE, y + 1], [x, hW, y + 1]]);
+                            if (southEnd) emitGableWall([x, hW, y + 1], [x + 1, hE, y + 1], [x + 1, yBase, y + 1], [x, yBase, y + 1]);
+                            if (northEnd) emitGableWall([x + 1, hE, y], [x, hW, y], [x, yBase, y], [x + 1, yBase, y]);
+                        }
+                    }
+                    continue;
+                }
+
                 // Ground face(s), lying flat at this cell's elevation. An
                 // autotile is four quarter-cells, because its shape picks four
                 // corners out of the sheet rather than one whole picture.
@@ -7632,7 +7830,13 @@ Reactor3D.Geometry.build = function(mapData, options) {
                 { dx: 1, dy: 0, lx: 0, ly: 1, rx: 0, ry: -1,
                     corners: (a, b) => [[x + 1, a, y + 1], [x + 1, a, y], [x + 1, b, y], [x + 1, b, y + 1]] }
             ];
-            const wallId = wallTileAt(x, y);
+            const liftedWallId = roofWall.get(y * width + x) || 0;
+            const ownWallId = wallTileAt(x, y);
+            const wallId = liftedWallId && this.isWallAutotile(liftedWallId) ? liftedWallId : ownWallId;
+            const scTile = isScenery ? (this.uprightTileAt(mapData, x, y, isScenery) || liftedWallId) : 0;
+            const scPicRect = !wallId && scTile && scTile < 2048 ? this.sheetRectFor(scTile, tileSize) : null;
+            const scPicGroup = scPicRect ? groupFor(scPicRect.setNumber, false, drawsAbove(scTile), false, surfaceLayer) : null;
+            const scPicSize = scPicRect ? sheetSize(scPicRect.setNumber) : null;
             for (const side of neighbours) {
                 const nx = x + side.dx;
                 const ny = y + side.dy;
@@ -7644,6 +7848,15 @@ Reactor3D.Geometry.build = function(mapData, options) {
                 // the cell it belongs to, stretched over the drop.
                 if (wallId) {
                     quadCount += wallFaceStack(side, x, y, top, neighbourTop, wallId);
+                    continue;
+                }
+                if (scPicRect) {
+                    const levels = Math.max(1, Math.round(top - neighbourTop));
+                    for (let level = 0; level < levels; level++) {
+                        const yTop = top - level;
+                        const yBot = level === levels - 1 ? neighbourTop : yTop - 1;
+                        quadCount += faceQuads(scPicGroup, side.corners(yTop, yBot), scPicRect, scPicSize, null);
+                    }
                     continue;
                 }
                 quadCount += faceQuads(surfaceGroup, side.corners(top, neighbourTop),
@@ -7804,13 +8017,32 @@ Reactor3D.tileClass = function(tilesetId, tileId) {
  * leaves the tile alone rather than inventing one.
  */
 Reactor3D.topFaceFor = function(tilesetId, tileId) {
-    const base = this.Geometry.autotileBase(tileId);
+    const key = this.classKey(tileId);
     const all = this._classification;
     const forTileset = all && all.materials && all.materials[tilesetId];
-    const entry = forTileset && forTileset[base];
+    const entry = forTileset && forTileset[key];
     const named = entry && entry.top;
     if (named > 0) return this.Geometry.autotileBase(named);
-    return this.Geometry.roofForWall(base);
+    return this.Geometry.roofForWall(key);
+};
+
+/** Optional per-tile raised wall height (1..512 tiles), or 0 for the map default. */
+Reactor3D.sceneryHeightFor = function(tilesetId, tileId) {
+    const key = this.classKey(tileId);
+    const all = this._classification;
+    const forTileset = all && all.materials && all.materials[tilesetId];
+    const entry = forTileset && forTileset[key];
+    const h = entry && Number(entry.height);
+    return Number.isFinite(h) && h >= 1 && h <= 512 ? Math.round(h) : 0;
+};
+
+/** Roof style for a raised wall ('pitched' or 'flat'). */
+Reactor3D.roofStyleFor = function(tilesetId, tileId) {
+    const key = this.classKey(tileId);
+    const all = this._classification;
+    const forTileset = all && all.materials && all.materials[tilesetId];
+    const entry = forTileset && forTileset[key];
+    return entry && entry.roofStyle === "pitched" ? "pitched" : "flat";
 };
 
 /**
@@ -10466,6 +10698,9 @@ Reactor3D.MapScene.prototype.build = function(mapData, bitmaps, options) {
             isAbove: Reactor3D.abovePredicate(flags),
             standInFor: tileId => Reactor3D.standInFor(tilesetId, tileId),
             topFaceFor: tileId => Reactor3D.topFaceFor(tilesetId, tileId),
+            sceneryHeightFor: tileId => Reactor3D.sceneryHeightFor(tilesetId, tileId),
+            wallHeightAt: (x, y) => Reactor3D.wallHeightAt(mapData, x, y),
+            roofStyleFor: tileId => Reactor3D.roofStyleFor(tilesetId, tileId),
             declaredAt: tileId => Reactor3D.objectAt(tilesetId, tileId),
             // Painted on the map rather than derived from the tileset: which cells
             // the author says are one building.

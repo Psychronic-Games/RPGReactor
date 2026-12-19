@@ -271,15 +271,13 @@ class DatabaseTilesetEditor {
         container.innerHTML = `
             <div style="display: flex; flex-direction: column; height: 100%; overflow: hidden;">
                 <!-- Header with the tileset name; the Database's OK and Apply write it -->
-                <div style="padding: 8px 12px; border-bottom: 1px solid var(--color-border); background-color: var(--color-bg-menubar); flex-shrink: 0;">
-                    <div style="display: flex; gap: 8px; align-items: center;">
-                        <label style="font-size: 11px; color: var(--color-text-muted);">${tt('Name:')}</label>
-                        <input type="text" id="compact-tileset-name-input" value="${rrEscapeHtml(tileset.name)}"
-                               style="flex: 1; max-width: 250px; padding: 4px 8px; background-color: var(--color-bg-input-alt); border: 1px solid var(--color-border-input); color: var(--color-text); border-radius: 3px; font-size: 11px;"
+                <div class="rr-tileset-topbar">
+                    <div class="rr-tileset-topbar-row">
+                        <label for="compact-tileset-name-input" class="rr-tileset-topbar-label">${tt('Name:')}</label>
+                        <input type="text" id="compact-tileset-name-input" class="database-field-value rr-tileset-name-input" value="${rrEscapeHtml(tileset.name)}"
                                placeholder="${tt('Tileset name')}" />
-                        <label for="compact-tileset-mode-select" style="font-size: 11px; color: var(--color-text-muted);">${tt('Mode:')}</label>
-                        <select id="compact-tileset-mode-select" title="${rrEscapeHtml(tt('World: a battle on a map without a battleback takes one from the terrain. Area: it takes none.'))}"
-                                style="padding: 4px 8px; background-color: var(--color-bg-input-alt); border: 1px solid var(--color-border-input); color: var(--color-text); border-radius: 3px; font-size: 11px;">
+                        <label for="compact-tileset-mode-select" class="rr-tileset-topbar-label">${tt('Mode:')}</label>
+                        <select id="compact-tileset-mode-select" class="database-field-value rr-tileset-select" title="${rrEscapeHtml(tt('World: a battle on a map without a battleback takes one from the terrain. Area: it takes none.'))}">
                             <option value="0"${tileset.mode === 0 ? ' selected' : ''}>${tt('World')}</option>
                             <option value="1"${tileset.mode === 0 ? '' : ' selected'}>${tt('Area')}</option>
                         </select>
@@ -295,8 +293,8 @@ class DatabaseTilesetEditor {
                              an equal split left the list scrolling while the
                              panel below it had room to spare. -->
                         <div style="flex: 0 0 auto; display: flex; flex-direction: column; border-bottom: 1px solid var(--color-border); overflow: hidden;">
-                            <div class="rr-db-fold-header" data-section-key="layers" style="padding: 8px; border-bottom: 1px solid var(--color-border); background-color: var(--color-bg-panel);">
-                                <h3 style="margin: 0; font-size: 11px; font-weight: 600; color: var(--color-text);">${tt('Tileset Layers')}</h3>
+                            <div class="rr-db-fold-header rr-tileset-side-head" data-section-key="layers">
+                                <h3>${tt('Tileset Layers')}</h3>
                             </div>
                             <div style="flex: 0 0 auto; padding: 6px 8px;">
                                 <div style="margin-bottom: 6px;">
@@ -321,45 +319,37 @@ class DatabaseTilesetEditor {
 
                         <!-- Bottom: Flag editor. Keeps its own height; on a short window the whole column scrolls. -->
                         <div style="flex: 1 0 auto; display: flex; flex-direction: column;">
-                            <div class="rr-db-fold-header" data-section-key="flags" style="padding: 8px; border-bottom: 1px solid var(--color-border); background-color: var(--color-bg-panel);">
-                                <h4 style="margin: 0; font-size: 11px; font-weight: 600; color: var(--color-text);">${tt('Flags')}</h4>
+                            <div class="rr-db-fold-header rr-tileset-side-head" data-section-key="flags">
+                                <h4>${tt('Flags')}</h4>
                             </div>
-                            <div style="flex: 1; overflow-y: auto; padding: 8px;">
+                            <div class="rr-tileset-flags-body">
                                 <!-- Flag buttons as single column list -->
-                                <button class="compact-flag-btn" id="flag-passability" data-mode="passability"
-                                        style="width: 100%; margin-bottom: 6px; font-size: 12px; padding: 10px; background-color: var(--color-bg-panel); border: 1px solid var(--color-border-input); color: var(--color-text); border-radius: 6px; cursor: pointer; text-align: left; display: flex; align-items: center; gap: 8px;">
+                                <button class="compact-flag-btn" id="flag-passability" data-mode="passability">
                                     ${DatabaseTilesetEditor.flagIcon('passability')}<span>${tt('Passability (O/X/★)')}</span>
                                 </button>
-                                <button class="compact-flag-btn" id="flag-4dir" data-mode="4dir"
-                                        style="width: 100%; margin-bottom: 6px; font-size: 12px; padding: 10px; background-color: var(--color-bg-panel); border: 1px solid var(--color-border-input); color: var(--color-text); border-radius: 6px; cursor: pointer; text-align: left; display: flex; align-items: center; gap: 8px;">
+                                <button class="compact-flag-btn" id="flag-4dir" data-mode="4dir">
                                     ${DatabaseTilesetEditor.flagIcon('4dir')}<span>${tt('Passage (4 Dir)')}</span>
                                 </button>
-                                <button class="compact-flag-btn" id="flag-ladder" data-mode="ladder"
-                                        style="width: 100%; margin-bottom: 6px; font-size: 12px; padding: 10px; background-color: var(--color-bg-panel); border: 1px solid var(--color-border-input); color: var(--color-text); border-radius: 6px; cursor: pointer; text-align: left; display: flex; align-items: center; gap: 8px;">
+                                <button class="compact-flag-btn" id="flag-ladder" data-mode="ladder">
                                     ${DatabaseTilesetEditor.flagIcon('ladder')}<span>${tt('Ladder')}</span>
                                 </button>
-                                <button class="compact-flag-btn" id="flag-bush" data-mode="bush"
-                                        style="width: 100%; margin-bottom: 6px; font-size: 12px; padding: 10px; background-color: var(--color-bg-panel); border: 1px solid var(--color-border-input); color: var(--color-text); border-radius: 6px; cursor: pointer; text-align: left; display: flex; align-items: center; gap: 8px;">
+                                <button class="compact-flag-btn" id="flag-bush" data-mode="bush">
                                     ${DatabaseTilesetEditor.flagIcon('bush')}<span>${tt('Bush')}</span>
                                 </button>
-                                <button class="compact-flag-btn" id="flag-counter" data-mode="counter"
-                                        style="width: 100%; margin-bottom: 6px; font-size: 12px; padding: 10px; background-color: var(--color-bg-panel); border: 1px solid var(--color-border-input); color: var(--color-text); border-radius: 6px; cursor: pointer; text-align: left; display: flex; align-items: center; gap: 8px;">
+                                <button class="compact-flag-btn" id="flag-counter" data-mode="counter">
                                     ${DatabaseTilesetEditor.flagIcon('counter')}<span>${tt('Counter')}</span>
                                 </button>
-                                <button class="compact-flag-btn" id="flag-damage" data-mode="damage"
-                                        style="width: 100%; margin-bottom: 6px; font-size: 12px; padding: 10px; background-color: var(--color-bg-panel); border: 1px solid var(--color-border-input); color: var(--color-text); border-radius: 6px; cursor: pointer; text-align: left; display: flex; align-items: center; gap: 8px;">
+                                <button class="compact-flag-btn" id="flag-damage" data-mode="damage">
                                     ${DatabaseTilesetEditor.flagIcon('damage')}<span>${tt('Damage Floor')}</span>
                                 </button>
-                                <button class="compact-flag-btn" id="flag-terrain" data-mode="terrain"
-                                        style="width: 100%; margin-bottom: 6px; font-size: 12px; padding: 10px; background-color: var(--color-bg-panel); border: 1px solid var(--color-border-input); color: var(--color-text); border-radius: 6px; cursor: pointer; text-align: left; display: flex; align-items: center; gap: 8px;">
+                                <button class="compact-flag-btn" id="flag-terrain" data-mode="terrain">
                                     ${DatabaseTilesetEditor.flagIcon('terrain')}<span>${tt('Terrain Tag (0-7)')}</span>
                                 </button>
-                                <button class="compact-flag-btn" id="flag-tile3d" data-mode="tile3d"
-                                        style="width: 100%; margin-bottom: 6px; font-size: 12px; padding: 10px; background-color: var(--color-bg-panel); border: 1px solid var(--color-border-input); color: var(--color-text); border-radius: 6px; cursor: pointer; text-align: left; display: flex; align-items: center; gap: 8px;">
+                                <button class="compact-flag-btn" id="flag-tile3d" data-mode="tile3d">
                                     ${DatabaseTilesetEditor.flagIcon('tile3d')}<span>${tt('3D Shape')}</span>
                                 </button>
 
-                                <p style="font-size: 8px; color: var(--color-text-dim); margin: 8px 0 0 0; line-height: 1.3;">
+                                <p class="rr-tileset-flags-hint">
                                     ${tt('Select flag, click layer, then click tiles')}
                                 </p>
                             </div>
@@ -367,8 +357,8 @@ class DatabaseTilesetEditor {
 
                         <!-- Note: the record's note, where plugins read a tileset's tags. Last in the column, clear of the sheet. -->
                         <div style="flex: 0 0 auto; display: flex; flex-direction: column; border-top: 1px solid var(--color-border);">
-                            <div class="rr-db-fold-header" data-section-key="note" style="padding: 8px; border-bottom: 1px solid var(--color-border); background-color: var(--color-bg-panel);">
-                                <h4 style="margin: 0; font-size: 11px; font-weight: 600; color: var(--color-text);">${tt('Note')}</h4>
+                            <div class="rr-db-fold-header rr-tileset-side-head" data-section-key="note">
+                                <h4>${tt('Note')}</h4>
                             </div>
                             <div style="padding: 8px;">
                                 <textarea class="database-field-value" id="compact-tileset-note-input" rows="4" style="width: 100%; box-sizing: border-box; resize: vertical;" data-field="note" aria-label="${rrEscapeHtml(tt('Note'))}">${rrEscapeHtml(tileset.note || '')}</textarea>
@@ -389,8 +379,8 @@ class DatabaseTilesetEditor {
                             <button class="compact-layer-tab" data-tab="G" style="flex: 1; padding: 8px; font-size: 11px; background-color: var(--color-bg-panel); border: 1px solid var(--color-border-input); color: var(--color-text); border-radius: 3px; cursor: pointer;">G</button>
                         </div>
 
-                        <div style="padding: 6px 12px; border-bottom: 1px solid var(--color-border);">
-                            <label>${tt('Zoom')} <select id="tileset-preview-zoom" aria-label="${tt('Zoom')}">
+                        <div class="rr-tileset-zoombar">
+                            <label class="rr-tileset-topbar-label">${tt('Zoom')} <select id="tileset-preview-zoom" class="database-field-value rr-tileset-select" aria-label="${tt('Zoom')}">
                                 ${[0.5, 1, 2, 3, 4, 6, 8].map(zoom => `<option value="${zoom}" ${zoom === (this.previewZoom || Math.max(1, Math.ceil(32 / this.tileSize))) ? 'selected' : ''}>${zoom * 100}%</option>`).join('')}
                             </select></label>
                         </div>
@@ -404,14 +394,14 @@ class DatabaseTilesetEditor {
                                  scrolls; a sheet is up to 32 rows and the
                                  brushes were a full scroll away from the tiles
                                  being painted. -->
-                            <div id="flag-mode-key" style="flex: 0 0 168px; align-self: flex-start; position: sticky; top: 0; max-height: 100%; overflow-y: auto;"></div>
+                            <div id="flag-mode-key" style="flex: 0 0 184px; align-self: flex-start; position: sticky; top: 0; max-height: 100%; overflow-y: auto;"></div>
                             <div id="compact-tileset-canvas-container" style="flex: 0 0 auto;">
                                 <p style="color: var(--color-text-muted); font-size: 10px;">${tt('Click a layer on the left to view')}</p>
                             </div>
                             <!-- Sticky like the Key beside it: the 3D preview
                                  answers a click anywhere on the sheet, so it
                                  must be visible from anywhere on the sheet. -->
-                            <div id="tile3d-preview" style="flex: 0 0 168px; align-self: flex-start; position: sticky; top: 0; max-height: 100%; overflow-y: auto;"></div>
+                            <div id="tile3d-preview" style="flex: 0 0 188px; align-self: flex-start; position: sticky; top: 0; max-height: 100%; overflow-y: auto;"></div>
                         </div>
                     </div>
                 </div>
@@ -2370,14 +2360,11 @@ class DatabaseTilesetEditor {
             ? `<p style="font-size:9px;color:var(--color-text-dim);margin:8px 0 0 0;line-height:1.4;">`
                 + tt('Click a mark to paint it — click or drag across the sheet. Click the mark again to go back to cycling.') + `</p>`
             : '';
-        return `<div style="background:var(--color-bg-panel);border:1px solid var(--color-border);`
-            + `border-radius:6px;padding:10px;">`
-            + `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">`
-            + `<h4 style="margin:0;font-size:9px;text-transform:uppercase;`
-            + `letter-spacing:0.5px;color:var(--color-text-muted);">${tt('Key')}</h4>`
-            + `<button type="button" class="flag-key-close" style="font-size:10px;cursor:pointer;`
-            + `background:var(--color-bg-panel);color:var(--color-text);border:1px solid var(--color-border-input);`
-            + `border-radius:4px;padding:3px 6px;">${tt('Close')}</button></div>${items}${hint}</div>`;
+        return `<div class="rr-tileset-card">`
+            + `<div class="rr-tileset-card-head">`
+            + `<h4>${tt('Key')}</h4>`
+            + `<button type="button" class="flag-key-close" style="font-size:10px;padding:2px 7px;">${tt('Close')}</button></div>`
+            + `<div class="rr-tileset-card-body">${items}${hint}</div></div>`;
     }
 
     /**
@@ -2408,25 +2395,31 @@ class DatabaseTilesetEditor {
         ];
     }
 
-    static tile3dToolbar(active) {
+    static tile3dToolbar(active, { hasA3 = false, hasA4 = false } = {}) {
         const tt = text => (typeof window !== 'undefined' && window.I18n)
             ? window.I18n.tText(text) : text;
         const buttons = DatabaseTilesetEditor.tile3dTools().map(([id, label, hint]) =>
-            `<button class="tile3d-tool" data-tool="${id}" title="${hint}" `
-            + `style="font-size:10px;padding:5px 6px;border-radius:4px;cursor:pointer;`
-            + `text-align:left;border:1px solid ${id === active
-                ? 'var(--color-accent-bright)' : 'var(--color-border-input)'};`
-            + `background:${id === active ? 'var(--color-bg-hover)' : 'var(--color-bg-panel)'};`
-            + `color:var(--color-text);">${label}</button>`).join('');
-        return `<div style="background:var(--color-bg-panel);border:1px solid var(--color-border);`
-            + `border-radius:6px;padding:10px;margin-bottom:10px;">`
-            + `<h4 style="margin:0 0 8px 0;font-size:9px;text-transform:uppercase;`
-            + `letter-spacing:0.5px;color:var(--color-text-muted);">${tt('3D tool')}</h4>`
+            `<button type="button" class="tile3d-tool${id === active ? ' is-active' : ''}" data-tool="${id}" title="${hint}" `
+            + `style="font-size:10px;padding:5px 6px;text-align:left;">${label}</button>`).join('');
+        const pairBtns = [];
+        if (hasA3) {
+            pairBtns.push(`<button type="button" class="rr-t3d-btn tile3d-autopair-a3" style="flex:1;padding:5px 6px;font-size:10px;font-weight:600;">${tt('Auto-pair A3')}</button>`);
+        }
+        if (hasA4) {
+            pairBtns.push(`<button type="button" class="rr-t3d-btn tile3d-autopair-a4" style="flex:1;padding:5px 6px;font-size:10px;font-weight:600;">${tt('Auto-pair A4')}</button>`);
+        }
+        const autoPairRow = pairBtns.length
+            ? `<div style="display:flex;gap:4px;margin-top:6px;">${pairBtns.join('')}</div>`
+            : '';
+        return `<div class="rr-tileset-card">`
+            + `<div class="rr-tileset-card-head"><h4>${tt('3D tool')}</h4></div>`
+            + `<div class="rr-tileset-card-body">`
             + `<div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;">${buttons}</div>`
+            + autoPairRow
             + `<p style="font-size:9px;color:var(--color-text-dim);margin:8px 0 0 0;line-height:1.4;">`
             + `${tt('Drag a rectangle to apply the tool. A click is a single tile. Select changes nothing.')}</p>`
             + `<p id="tile3d-tool-notice" style="font-size:9px;line-height:1.4;`
-            + `color:var(--color-accent-bright);margin:6px 0 0 0;display:none;"></p></div>`;
+            + `color:var(--color-accent-bright);margin:6px 0 0 0;display:none;"></p></div></div>`;
     }
 
     /**
@@ -2448,16 +2441,19 @@ class DatabaseTilesetEditor {
     refreshFlagKey() {
         document.querySelectorAll('.compact-flag-btn').forEach(button => {
             const active = button.dataset.mode === this.currentEditMode;
-            button.style.backgroundColor = active ? 'var(--color-bg-hover)' : 'var(--color-bg-panel)';
-            button.style.borderColor = active ? 'var(--color-accent-bright)' : 'var(--color-border-input)';
+            button.classList?.toggle('is-active', active);
+            button.style.backgroundColor = '';
+            button.style.borderColor = '';
             button.setAttribute('aria-pressed', String(active));
         });
         const host = document.getElementById('flag-mode-key');
         if (!host) return;
         host.style.display = this.currentEditMode ? '' : 'none';
         if (!this.tile3dTool) this.tile3dTool = 'select';
+        const hasA3 = !!(this.currentTileset && this.currentTileset.tilesetNames && this.currentTileset.tilesetNames[2]);
+        const hasA4 = !!(this.currentTileset && this.currentTileset.tilesetNames && this.currentTileset.tilesetNames[3]);
         const toolbar = this.currentEditMode === 'tile3d'
-            ? DatabaseTilesetEditor.tile3dToolbar(this.tile3dTool) : '';
+            ? DatabaseTilesetEditor.tile3dToolbar(this.tile3dTool, { hasA3, hasA4 }) : '';
         host.innerHTML = toolbar
             + DatabaseTilesetEditor.flagKey(this.currentEditMode, this.passageBrush);
         host.querySelector('.flag-key-close')?.addEventListener('click', () => this.resetFlagEditing());
@@ -2472,6 +2468,32 @@ class DatabaseTilesetEditor {
                 this._tile3dCorner = null;
                 this._tile3dTopWall = null;
                 this.refreshFlagKey();
+            });
+        }
+        if (this.currentEditMode === 'tile3d' && hasA3) {
+            host.querySelector('.tile3d-autopair-a3')?.addEventListener('click', () => {
+                const classes = this.tileset3DClasses();
+                const store = this.tileset3DStore();
+                if (!classes || !store || !this.currentTileset || typeof classes.autoPairA3 !== 'function') return;
+                const tt = text => (typeof window !== 'undefined' && window.I18n) ? window.I18n.tText(text) : text;
+                classes.autoPairA3(store, this.currentTileset.id);
+                this.saveTileset3DFile();
+                this.refreshOverlays();
+                this.refreshTile3DPreview();
+                this.noteTile3DRefusal(tt('Paired A3 building walls with their roofs.'));
+            });
+        }
+        if (this.currentEditMode === 'tile3d' && hasA4) {
+            host.querySelector('.tile3d-autopair-a4')?.addEventListener('click', () => {
+                const classes = this.tileset3DClasses();
+                const store = this.tileset3DStore();
+                if (!classes || !store || !this.currentTileset || typeof classes.autoPairA4 !== 'function') return;
+                const tt = text => (typeof window !== 'undefined' && window.I18n) ? window.I18n.tText(text) : text;
+                classes.autoPairA4(store, this.currentTileset.id);
+                this.saveTileset3DFile();
+                this.refreshOverlays();
+                this.refreshTile3DPreview();
+                this.noteTile3DRefusal(tt('Paired A4 walls with their roofs.'));
             });
         }
         for (const row of host.querySelectorAll('[data-passage-brush]')) {
@@ -2735,6 +2757,66 @@ class DatabaseTilesetEditor {
      * lie down — not lighting. So it is an oblique diagram using the tile's own
      * art, and it says so, rather than implying it is the view you will get.
      */
+    /** Derived A4 roof base tile id for an A4 wall kind, or 0. */
+    derivedRoofForTile(tileId) {
+        const id = Number(tileId);
+        if (!Number.isFinite(id) || id < 5888 || id >= 8192) return 0;
+        const kind = Math.floor((id - 5888) / 48);
+        if (Math.floor(kind / 8) % 2 !== 1) return 0;
+        return 5888 + (kind - 8) * 48;
+    }
+
+    /** Palette cell (imageIndex, x, y) for an A1-A4 autotile id, or null. */
+    paletteCellForAutotile(tileId) {
+        const id = Number(tileId);
+        if (!Number.isFinite(id) || id < 2048 || id >= 8192) return null;
+        if (id < 2816) { const o = Math.floor((id - 2048) / 48); return { imageIndex: 0, x: o % 8, y: Math.floor(o / 8) }; }
+        if (id < 4352) { const o = Math.floor((id - 2816) / 48); return { imageIndex: 1, x: o % 8, y: Math.floor(o / 8) }; }
+        if (id < 5888) { const o = Math.floor((id - 4352) / 48); return { imageIndex: 2, x: o % 8, y: Math.floor(o / 8) }; }
+        const o = Math.floor((id - 5888) / 48);
+        return { imageIndex: 3, x: o % 8, y: Math.floor(o / 8) };
+    }
+
+    /** Art lookup for any tile id (A1-A4 palette cache or A5/B-G sheet image). */
+    artSourceForTile(tileId) {
+        const classes = this.tileset3DClasses();
+        if (!classes || !(tileId > 0)) return null;
+        if (tileId >= 2048) {
+            const cell = this.paletteCellForAutotile(tileId);
+            if (!cell) return null;
+            const base = this.cachedBaseCanvas(cell.imageIndex);
+            if (!base) return null;
+            return {
+                image: base, size: this.tileSize, stepped: false,
+                sx: cell.x * this.tileSize, sy: cell.y * this.tileSize
+            };
+        }
+        const origin = classes.sheetCell(tileId);
+        const image = this.sheetImageFor(origin.setNumber);
+        if (!image) return null;
+        const size = this.tileSize;
+        return { image, size, stepped: true, sx: origin.col * size, sy: origin.row * size };
+    }
+
+    /** Whether an unclassified (Auto) tile lies flat under the runtime's default heuristic. */
+    isAutoFlatTile(tileId) {
+        const id = Number(tileId);
+        if (!Number.isFinite(id) || id <= 0) return true;
+        // A1-A2 terrain and A4 roof rows are flat ground/roof surfaces by default.
+        if (id >= 2048 && id < 4352) return true;
+        if (id >= 5888 && id < 8192) {
+            const kind = Math.floor((id - 5888) / 48);
+            if (Math.floor(kind / 8) % 2 === 0) return true;
+        }
+        const flags = this.currentTileset && this.currentTileset.flags;
+        if (Array.isArray(flags)) {
+            const flag = Number(flags[id]) || 0;
+            // Passable (all 4 directions open) lies flat; star/above or blocked stands.
+            if ((flag & 0x0f) === 0 && (flag & 0x10) === 0) return true;
+        }
+        return false;
+    }
+
     refreshTile3DPreview() {
         const host = document.getElementById('tile3d-preview');
         if (!host) return;
@@ -2747,20 +2829,37 @@ class DatabaseTilesetEditor {
         const store = this.tileset3DStore();
         const tileIndex = this._preview3dTile;
         if (!classes || !store || !this.currentTileset || tileIndex === undefined) {
-            host.innerHTML = `<div style="background:var(--color-bg-panel);border:1px solid `
-                + `var(--color-border);border-radius:6px;padding:10px;font-size:10px;`
-                + `color:var(--color-text-muted);">${tt('Click a tile to preview it in 3D')}</div>`;
+            host.innerHTML = `<div class="rr-tileset-card">`
+                + `<div class="rr-tileset-card-head"><h4>${tt('3D preview')}</h4></div>`
+                + `<div class="rr-tileset-card-body" style="font-size:10px;color:var(--color-text-muted);">`
+                + `${tt('Click a tile to preview it in 3D')}</div></div>`;
             return;
         }
 
         const tilesetId = this.currentTileset.id;
         const member = classes.objectAt(store, tilesetId, tileIndex);
         const value = classes.classOf(store, tilesetId, tileIndex);
-        // An undeclared tile is one cell whose role is its class: a tile set
-        // to Flat lies down. It used to be given a standing role regardless,
-        // so the preview showed every tile standing and could not be used to
-        // check the one decision it exists to show.
-        const soloRole = value === classes.GROUND ? classes.FLAT : classes.STAND;
+        const material = classes.materialOf ? classes.materialOf(store, tilesetId, tileIndex) : null;
+        const derivedRoof = this.derivedRoofForTile(tileIndex);
+        const effectiveRoof = (material && material.top) || derivedRoof || 0;
+        const wallHeight = (material && material.height) || 0;
+        const roofStyle = (material && material.roofStyle === 'pitched') ? 'pitched' : 'flat';
+
+        // Decide the true 3D preview mode for this selection.
+        let previewMode = 'upright';
+        if (member) {
+            previewMode = 'object';
+        } else if (value === classes.SCENERY || (material && material.top)) {
+            previewMode = 'scenery';
+        } else if (value === classes.PANEL) {
+            previewMode = 'panel';
+        } else if (value === classes.FOLIAGE) {
+            previewMode = 'foliage';
+        } else if (value === classes.GROUND || (value === classes.AUTO && this.isAutoFlatTile(tileIndex))) {
+            previewMode = 'flat';
+        }
+
+        const soloRole = previewMode === 'flat' ? classes.FLAT : classes.STAND;
         const object = member
             ? member.object
             : { tile: tileIndex, w: 1, h: 1, roles: soloRole };
@@ -2774,23 +2873,137 @@ class DatabaseTilesetEditor {
             ? `${object.w}x${object.h} ${tt('declared object')} — ${className}`
             : `${tt('single tile')} — ${className}`;
 
-        host.innerHTML = `<div style="background:var(--color-bg-panel);border:1px solid `
-            + `var(--color-border);border-radius:6px;padding:10px;">`
-            + `<h4 style="margin:0 0 8px 0;font-size:9px;text-transform:uppercase;`
-            + `letter-spacing:0.5px;color:var(--color-text-muted);">${tt('3D preview')}</h4>`
-            + `<canvas id="tile3d-preview-canvas" width="146" height="146" `
-            + `style="width:146px;height:146px;image-rendering:pixelated;border-radius:4px;`
+        const showWallControls = !member && tileIndex > 0
+            && (value === classes.SCENERY || (classes.isWallLike && classes.isWallLike(tileIndex)) || !!material || effectiveRoof > 0);
+        const roofStatus = (material && material.top)
+            ? tt('Paired roof')
+            : (derivedRoof ? tt('Auto (A4)') : tt('None'));
+        const isCustomHeight = wallHeight > 4;
+        const heightOptions = [0, 1, 2, 3, 4].map(h =>
+            `<option value="${h}"${!isCustomHeight && wallHeight === h ? ' selected' : ''}>${h === 0 ? tt('Default') : `${h}`}</option>`
+        ).join('') + `<option value="custom"${isCustomHeight ? ' selected' : ''}>${tt('Custom')}</option>`;
+        const wallControlsHtml = showWallControls ? `
+            <div class="rr-t3d-props">
+                <div class="rr-t3d-prop-row"><span>${tt('Roof')}</span><span style="color:var(--color-text);">${roofStatus}</span></div>
+                <div class="rr-t3d-roof-box">
+                    <canvas id="tile3d-roof-thumb" class="rr-t3d-roof-thumb" width="28" height="28"></canvas>
+                    <div style="display:flex;flex-wrap:wrap;gap:4px;flex:1;min-width:0;">
+                        <button type="button" class="rr-t3d-btn tile3d-pick-roof" style="padding:2px 6px;font-size:10px;">${tt('Pick roof')}</button>
+                        ${material && material.top ? `<button type="button" class="rr-t3d-btn tile3d-clear-roof" style="padding:2px 6px;font-size:10px;">${tt('Clear')}</button>` : ''}
+                    </div>
+                </div>
+                <div class="rr-t3d-prop-row">
+                    <label for="tile3d-wall-height">${tt('Wall height')}</label>
+                    <div style="display:flex;align-items:center;gap:4px;">
+                        <select id="tile3d-wall-height" style="padding:2px 5px;font-size:10px;background:var(--color-bg-input);color:var(--color-text);border:1px solid var(--color-border-input);border-radius:3px;">${heightOptions}</select>
+                        <input id="tile3d-wall-height-custom" type="number" min="1" max="512" step="1" value="${wallHeight > 0 ? wallHeight : 5}"
+                            aria-label="${tt('Custom')}"
+                            style="width:48px;padding:2px 4px;font-size:10px;text-align:center;background:var(--color-bg-input);color:var(--color-text-strong);border:1px solid var(--color-accent-border);border-radius:3px;display:${isCustomHeight ? 'inline-block' : 'none'};" />
+                    </div>
+                </div>
+                <div class="rr-t3d-prop-row">
+                    <span>${tt('Roof style')}</span>
+                    <div class="rr-t3d-seg">
+                        <button type="button" class="rr-t3d-btn tile3d-roof-style${roofStyle === 'flat' ? ' is-active' : ''}" data-style="flat">${tt('Flat')}</button>
+                        <button type="button" class="rr-t3d-btn tile3d-roof-style${roofStyle === 'pitched' ? ' is-active' : ''}" data-style="pitched">${tt('Pitched')}</button>
+                    </div>
+                </div>
+            </div>` : '';
+
+        host.innerHTML = `<div class="rr-tileset-card">`
+            + `<div class="rr-tileset-card-head"><h4>${tt('3D preview')}</h4></div>`
+            + `<div class="rr-tileset-card-body">`
+            + `<canvas id="tile3d-preview-canvas" width="164" height="164" `
+            + `style="width:164px;height:164px;display:block;image-rendering:pixelated;border-radius:4px;`
             + `background:var(--color-bg-deep);cursor:ew-resize;touch-action:none;"></canvas>`
             + `<p style="font-size:9px;color:var(--color-text-dim);margin:6px 0 0 0;">${label}</p>`
             + `<p style="font-size:9px;color:var(--color-text-dim);margin:2px 0 0 0;">`
-            + `${tt('Drag to turn')}</p></div>`;
+            + `${tt('Drag to turn')}</p>`
+            + wallControlsHtml
+            + `</div></div>`;
+
+        const previewMeta = {
+            mode: previewMode,
+            roofTile: effectiveRoof,
+            heightTiles: wallHeight || 2,
+            roofStyle
+        };
         const canvas = document.getElementById('tile3d-preview-canvas');
-        this.drawTile3DPreview(canvas, object);
-        this.attachTile3DPreviewDrag(canvas, object);
+        this.drawTile3DPreview(canvas, object, previewMeta);
+        this.attachTile3DPreviewDrag(canvas, object, previewMeta);
+
+        if (showWallControls) {
+            const thumb = document.getElementById('tile3d-roof-thumb');
+            if (thumb && effectiveRoof > 0) {
+                const roofArt = this.artSourceForTile(effectiveRoof);
+                if (roofArt && roofArt.image) {
+                    const tctx = thumb.getContext('2d');
+                    tctx.imageSmoothingEnabled = false;
+                    tctx.drawImage(roofArt.image, roofArt.sx, roofArt.sy, roofArt.size, roofArt.size, 0, 0, thumb.width, thumb.height);
+                }
+            }
+            host.querySelector('.tile3d-pick-roof')?.addEventListener('click', () => {
+                this.tile3dTool = 'top';
+                this._tile3dTopWall = tileIndex;
+                this.refreshFlagKey();
+                this.noteTile3DRefusal(material && material.top
+                    ? tt('Wall selected — click its roof, or click this wall again to clear.')
+                    : tt('Wall selected — now click the tile that covers its top.'));
+            });
+            host.querySelector('.tile3d-clear-roof')?.addEventListener('click', () => {
+                classes.setTopFace(store, tilesetId, tileIndex, 0);
+                this.saveTileset3DFile();
+                this.refreshOverlays();
+                this.refreshTile3DPreview();
+                this.noteTile3DRefusal(tt('Roof cleared — this wall keeps its own art on top.'));
+            });
+            const applyWallHeight = h => {
+                if (typeof classes.setWallHeight !== 'function') return;
+                const clamped = h > 0 ? Math.max(1, Math.min(512, Math.round(h))) : 0;
+                if (clamped > 0 && classes.classOf(store, tilesetId, tileIndex) !== classes.SCENERY) {
+                    classes.setClass(store, tilesetId, tileIndex, classes.SCENERY);
+                }
+                classes.setWallHeight(store, tilesetId, tileIndex, clamped);
+                this.saveTileset3DFile();
+                this.refreshOverlays();
+                this.refreshTile3DPreview();
+            };
+            const heightSelect = host.querySelector('#tile3d-wall-height');
+            const heightCustom = host.querySelector('#tile3d-wall-height-custom');
+            heightSelect?.addEventListener('change', e => {
+                if (e.target.value === 'custom') {
+                    if (heightCustom) {
+                        heightCustom.style.display = 'inline-block';
+                        if (Number(heightCustom.value) <= 4) heightCustom.value = '5';
+                        heightCustom.focus();
+                        heightCustom.select();
+                    }
+                    applyWallHeight(Number(heightCustom?.value) || 5);
+                    return;
+                }
+                applyWallHeight(Number(e.target.value) || 0);
+            });
+            heightCustom?.addEventListener('change', e => {
+                applyWallHeight(Number(e.target.value) || 1);
+            });
+            host.querySelectorAll('.tile3d-roof-style').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    if (typeof classes.setRoofStyle !== 'function') return;
+                    const style = btn.dataset.style === 'pitched' ? 'pitched' : 'flat';
+                    if (style === 'pitched' && classes.classOf(store, tilesetId, tileIndex) !== classes.SCENERY) {
+                        classes.setClass(store, tilesetId, tileIndex, classes.SCENERY);
+                    }
+                    classes.setRoofStyle(store, tilesetId, tileIndex, style);
+                    this.saveTileset3DFile();
+                    this.refreshOverlays();
+                    this.refreshTile3DPreview();
+                });
+            });
+        }
     }
 
     /** Drag across the preview to turn the object on the spot. */
-    attachTile3DPreviewDrag(canvas, object) {
+    attachTile3DPreviewDrag(canvas, object, meta = null) {
         if (!canvas) return;
         let from = null;
         canvas.addEventListener('pointerdown', event => {
@@ -2802,7 +3015,7 @@ class DatabaseTilesetEditor {
             // A drag across the pane is a little over half a turn, which is
             // enough to see every side without the object spinning away.
             this._preview3dYaw = from.yaw + (event.clientX - from.x) * 0.9;
-            this.drawTile3DPreview(canvas, object);
+            this.drawTile3DPreview(canvas, object, meta);
         });
         const release = event => {
             from = null;
@@ -2812,38 +3025,57 @@ class DatabaseTilesetEditor {
         canvas.addEventListener('pointercancel', release);
     }
 
+    /** Draw one tile piece affine-mapped onto any projected 2D quad (TL, TR, BR, BL). */
+    drawProjectedQuad(ctx, pTL, pTR, pBR, pBL, source, dc, dr, shade = 0) {
+        const ux = pTR.x - pTL.x, uy = pTR.y - pTL.y;
+        const vx = pBL.x - pTL.x, vy = pBL.y - pTL.y;
+        const w = Math.max(0.5, Math.hypot(ux, uy));
+        const h = Math.max(0.5, Math.hypot(vx, vy));
+        ctx.save();
+        ctx.transform(ux / w, uy / w, vx / h, vy / h, pTL.x, pTL.y);
+        this.drawPreviewPiece(ctx, source, dc, dr, 0, 0, w, h);
+        if (shade > 0) {
+            ctx.fillStyle = `rgba(0, 0, 0, ${shade})`;
+            ctx.fillRect(0, 0, w, h);
+        }
+        ctx.restore();
+    }
+
     /**
-     * The diagram itself: a ground plane in oblique projection, the object's
-     * standing rows raised off it, and any row the author has laid flat drawn
-     * on the ground where it belongs.
+     * The 3D preview itself: draws the real shape for each 3D class — flat ground
+     * quads, extruded 3D wall blocks with flat or pitched roofs, thick directional
+     * panels, crossed foliage cut-outs, and declared multi-tile objects.
      */
-    drawTile3DPreview(canvas, object) {
+    drawTile3DPreview(canvas, object, meta = null) {
         const classes = this.tileset3DClasses();
         if (!canvas || !classes || !this.currentTileset) return;
         const ctx = canvas.getContext('2d');
         ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-        const yaw = ((this._preview3dYaw || 0) * Math.PI) / 180;
-        // Sized to the object rather than fixed, so a single tile is not a
-        // speck in the middle of a wide empty plane — and sized to FIT: the
-        // scale answers to the pane's width, the ground's depth, and the
-        // standing slab's height at once. A ten-pixel floor used to win over
-        // all three, so a sixteen-row object towered off the top of the pane
-        // and its ground ran off the sides, which read as the whole preview
-        // sitting off-centre.
+        const mode = (meta && meta.mode) || (object.w > 1 || object.h > 1 ? 'object' : ((object.roles || '')[0] === classes.FLAT ? 'flat' : 'upright'));
+        const yawDeg = this._preview3dYaw === undefined
+            ? (mode === 'scenery' || mode === 'panel' ? -30 : 0)
+            : this._preview3dYaw;
+        const yaw = (yawDeg * Math.PI) / 180;
+        const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+
+        const blockH = mode === 'scenery' ? Math.max(1, Math.min(12, Number(meta?.heightTiles) || 2)) : object.h;
+        const extraRoof = mode === 'scenery' && meta?.roofStyle === 'pitched' ? 0.72 : 0;
+        const totalTall = Math.max(1, blockH + extraRoof);
         const span = Math.max(object.w, object.h) + 2.4;
-        const squash = 0.55;
+        const squash = 0.52;
         const centreX = canvas.width / 2;
-        const horizon = canvas.height * 0.66;
+        const horizon = canvas.height * (mode === 'scenery' ? 0.72 : 0.66);
         const cell = Math.max(4, Math.min(
-            30,
-            (canvas.width - 16) / span,
+            32,
+            (canvas.width - 18) / span,
             (canvas.height - 6 - horizon) / (span / 2 * squash),
-            (horizon - 8) / Math.max(1, object.h)
+            (horizon - 8) / Math.max(1, object.h),
+            (horizon - 10) / totalTall
         ));
-        const project = (gx, gz) => ({
-            x: centreX + (gx * Math.cos(yaw) - gz * Math.sin(yaw)) * cell,
-            y: horizon + (gx * Math.sin(yaw) + gz * Math.cos(yaw)) * cell * squash
+        const project = (gx, gz, gy = 0) => ({
+            x: centreX + (gx * cosY - gz * sinY) * cell,
+            y: horizon + (gx * sinY + gz * cosY) * cell * squash - gy * cell
         });
 
         // The footprint plus a margin, so there is ground to see it turn on.
@@ -2877,28 +3109,134 @@ class DatabaseTilesetEditor {
         ctx.restore();
 
         const source = this.previewArtSource(object);
+
+        // Raised 3D Wall / Mass (Scenery): solid extruded block with directional
+        // shading on all 4 vertical faces + paired/derived Roof cap (flat or pitched).
+        if (mode === 'scenery') {
+            const wHalf = 0.55, dHalf = 0.55;
+            const roofSource = (meta && meta.roofTile > 0 ? this.artSourceForTile(meta.roofTile) : null) || source;
+            const faces = [
+                // South (+Z), North (-Z), East (+X), West (-X)
+                { nx: 0, nz: 1, shade: 0.02, p0: [-wHalf, dHalf], p1: [wHalf, dHalf] },
+                { nx: 0, nz: -1, shade: 0.26, p0: [wHalf, -dHalf], p1: [-wHalf, -dHalf] },
+                { nx: 1, nz: 0, shade: 0.16, p0: [wHalf, dHalf], p1: [wHalf, -dHalf] },
+                { nx: -1, nz: 0, shade: 0.16, p0: [-wHalf, -dHalf], p1: [-wHalf, dHalf] }
+            ];
+            const courses = Math.max(1, Math.round(blockH));
+            for (const f of faces) {
+                // Camera looks from +Z in screen space: rotated normal Z > 0 faces camera.
+                const viewZ = f.nx * sinY + f.nz * cosY;
+                if (viewZ <= 0.001) continue;
+                for (let lv = 0; lv < courses; lv++) {
+                    const yBot = lv, yTop = lv + 1;
+                    const pTL = project(f.p0[0], f.p0[1], yTop);
+                    const pTR = project(f.p1[0], f.p1[1], yTop);
+                    const pBR = project(f.p1[0], f.p1[1], yBot);
+                    const pBL = project(f.p0[0], f.p0[1], yBot);
+                    this.drawProjectedQuad(ctx, pTL, pTR, pBR, pBL, source, 0, 0, f.shade);
+                }
+            }
+            if (meta && meta.roofStyle === 'pitched') {
+                const yBase = courses, yPeak = courses + extraRoof;
+                const e = 0.08;
+                const rx = wHalf + e, rz = dHalf + e;
+                // Draw visible gable ends first, then the two sloped roof planes.
+                const gables = [
+                    { nx: -1, nz: 0, shade: 0.18, x: -wHalf, zA: -dHalf, zB: dHalf },
+                    { nx: 1, nz: 0, shade: 0.14, x: wHalf, zA: dHalf, zB: -dHalf }
+                ];
+                for (const g of gables) {
+                    if (g.nx * sinY + g.nz * cosY <= 0.001) continue;
+                    const a = project(g.x, g.zA, yBase);
+                    const b = project(g.x, g.zB, yBase);
+                    const peak = project(g.x, 0, yPeak);
+                    ctx.save();
+                    ctx.beginPath();
+                    ctx.moveTo(a.x, a.y); ctx.lineTo(peak.x, peak.y); ctx.lineTo(b.x, b.y);
+                    ctx.closePath();
+                    ctx.clip();
+                    this.drawProjectedQuad(ctx, project(g.x, g.zA, yPeak), project(g.x, g.zB, yPeak), b, a, source, 0, 0, g.shade);
+                    ctx.restore();
+                }
+                const slopes = [
+                    {
+                        depth: (-rz / 2) * sinY + (-rz / 2) * cosY,
+                        shade: 0.12,
+                        corners: [project(-rx, -rz, yBase), project(rx, -rz, yBase), project(rx, 0, yPeak), project(-rx, 0, yPeak)]
+                    },
+                    {
+                        depth: (rz / 2) * sinY + (rz / 2) * cosY,
+                        shade: 0.0,
+                        corners: [project(-rx, 0, yPeak), project(rx, 0, yPeak), project(rx, rz, yBase), project(-rx, rz, yBase)]
+                    }
+                ].sort((a, b) => a.depth - b.depth);
+                for (const s of slopes) {
+                    this.drawProjectedQuad(ctx, s.corners[0], s.corners[1], s.corners[2], s.corners[3], roofSource, 0, 0, s.shade);
+                }
+            } else {
+                const pTL = project(-wHalf, -dHalf, courses);
+                const pTR = project(wHalf, -dHalf, courses);
+                const pBR = project(wHalf, dHalf, courses);
+                const pBL = project(-wHalf, dHalf, courses);
+                this.drawProjectedQuad(ctx, pTL, pTR, pBR, pBL, roofSource, 0, 0, 0);
+            }
+            return;
+        }
+
+        // Directional Panel: thin 3D slab with front/back faces and shaded edge thickness.
+        if (mode === 'panel') {
+            const wHalf = 0.5, dHalf = 0.09;
+            const faces = [
+                { nx: 0, nz: 1, shade: 0, p0: [-wHalf, dHalf], p1: [wHalf, dHalf] },
+                { nx: 0, nz: -1, shade: 0.14, p0: [wHalf, -dHalf], p1: [-wHalf, -dHalf] },
+                { nx: 1, nz: 0, shade: 0.28, p0: [wHalf, dHalf], p1: [wHalf, -dHalf] },
+                { nx: -1, nz: 0, shade: 0.28, p0: [-wHalf, -dHalf], p1: [-wHalf, dHalf] }
+            ];
+            for (const f of faces) {
+                if (f.nx * sinY + f.nz * cosY <= 0.001) continue;
+                this.drawProjectedQuad(
+                    ctx,
+                    project(f.p0[0], f.p0[1], 1), project(f.p1[0], f.p1[1], 1),
+                    project(f.p1[0], f.p1[1], 0), project(f.p0[0], f.p0[1], 0),
+                    source, 0, 0, f.shade
+                );
+            }
+            return;
+        }
+
+        // Foliage: crossed standing cut-out planes over the flat ground.
+        if (mode === 'foliage') {
+            const planes = [
+                { a: [-0.5, 0], b: [0.5, 0], depth: 0 },
+                { a: [0, -0.5], b: [0, 0.5], depth: 0.01 }
+            ];
+            for (const pl of planes) {
+                this.drawProjectedQuad(
+                    ctx,
+                    project(pl.a[0], pl.a[1], 1.15), project(pl.b[0], pl.b[1], 1.15),
+                    project(pl.b[0], pl.b[1], 0), project(pl.a[0], pl.a[1], 0),
+                    source, 0, 0, 0
+                );
+            }
+            return;
+        }
+
         const roles = object.roles || '';
 
-        // Flat parts lie on the ground and turn with it, so they are drawn
-        // first and the standing parts go over them.
+        // Flat parts lie on the ground and turn smoothly with it via affine quad mapping.
         for (let dr = 0; dr < object.h; dr++) {
             for (let dc = 0; dc < object.w; dc++) {
                 if (roles[dr * object.w + dc] !== classes.FLAT) continue;
-                const a = project(-halfW + dc, -halfH + dr);
-                const b = project(-halfW + dc + 1, -halfH + dr + 1);
-                this.drawPreviewPiece(ctx, source, dc, dr,
-                    Math.min(a.x, b.x), Math.min(a.y, b.y),
-                    Math.max(6, Math.abs(b.x - a.x)), Math.max(4, Math.abs(b.y - a.y)));
+                const pTL = project(-halfW + dc, -halfH + dr, 0);
+                const pTR = project(-halfW + dc + 1, -halfH + dr, 0);
+                const pBR = project(-halfW + dc + 1, -halfH + dr + 1, 0);
+                const pBL = project(-halfW + dc, -halfH + dr + 1, 0);
+                this.drawProjectedQuad(ctx, pTL, pTR, pBR, pBL, source, dc, dr, 0);
             }
         }
 
         // Standing parts, drawn as an upright plane through the middle of the
-        // footprint that turns WITH the ground: each column's base follows the
-        // projected line at gz = 0, so dragging visibly swings the object
-        // instead of only sliding a parallelogram underneath a fixed picture.
-        // The art is a flat cut-out, so turning it foreshortens it — held at a
-        // readable minimum rather than vanishing edge-on, which is also what
-        // the in-game billboard does by never being edge-on at all.
+        // footprint that turns WITH the ground.
         for (let dr = object.h - 1; dr >= 0; dr--) {
             for (let dc = 0; dc < object.w; dc++) {
                 if (roles[dr * object.w + dc] === classes.FLAT) continue;
@@ -3324,19 +3662,17 @@ class DatabaseTilesetEditor {
 
         if (tool === 'select') return;
 
-        // Pairing a wall with the roof that covers it. Two clicks, because it
-        // names a relationship between two tiles rather than setting a property
-        // of one: the wall first, then the roof. A4 pairs these by its own
-        // layout and needs none of this; A3 is walls throughout, and a tileset
-        // that draws its roofs elsewhere has no rule to derive from either.
+        // Pairing a wall with the roof that covers it. Two clicks: wall first
+        // (any non-empty tile on A3/A4 or A5/B-G), then the roof tile (any
+        // non-empty autotile or picture tile). Pairing automatically promotes
+        // the wall to Scenery (raised 3D mass) so the roof immediately appears.
         if (tool === 'top') {
             const picked = indexAt(x0, y0);
             if (!this._tile3dTopWall) {
-                if (!classes.isWallLike || !classes.isWallLike(picked)) {
-                    // Anything can be a roof; only a wall can want one.
+                if (!picked || picked <= 0) {
                     this.noteTile3DRefusal(
                         `${tt('Start with the wall: click a wall autotile on one of these sheets:')} `
-                        + `A3, A4. ${tt('Then click the tile that covers its top.')}`);
+                        + `A3, A4, A5, B-G. ${tt('Then click the tile that covers its top.')}`);
                     return;
                 }
                 this._tile3dTopWall = picked;
@@ -3347,11 +3683,8 @@ class DatabaseTilesetEditor {
                 this.refreshTile3DPreview();
                 return;
             }
-            // The game draws a roof as an autotile, one shape per wall cell:
-            // a picture tile (A5, B-G) would show the tiles after it on its
-            // sheet. The wall stays picked for another try.
-            if (picked < 2048) {
-                this.noteTile3DRefusal(tt('A roof has to be an autotile (A1-A4). Click one, or click the wall again to clear.'));
+            if (!picked || picked <= 0) {
+                this.noteTile3DRefusal(tt('Cannot use the empty tile.'));
                 return;
             }
             const wall = this._tile3dTopWall;
@@ -3360,8 +3693,14 @@ class DatabaseTilesetEditor {
                 classes.setTopFace(store, tilesetId, wall, 0);
                 this.noteTile3DRefusal(tt('Roof cleared — this wall keeps its own art on top.'));
             } else {
+                const promoted = classes.classOf(store, tilesetId, wall) !== classes.SCENERY;
+                if (promoted) classes.setClass(store, tilesetId, wall, classes.SCENERY);
                 classes.setTopFace(store, tilesetId, wall, picked);
-                this.noteTile3DRefusal(tt('Roof set.'));
+                this.noteTile3DRefusal(promoted ? tt('Roof set — wall raised to 3D mass.') : tt('Roof set.'));
+                // Keep the wall selected in the 3D preview so the author sees the paired roof right away!
+                this._preview3dTile = wall;
+                const wallCell = wall >= 2048 ? this.paletteCellForAutotile(wall) : null;
+                if (wallCell) this._preview3dCell = wallCell;
             }
             this.saveTileset3DFile();
             this.refreshOverlays();

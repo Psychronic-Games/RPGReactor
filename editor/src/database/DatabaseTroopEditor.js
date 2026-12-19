@@ -1137,6 +1137,19 @@ class DatabaseTroopEditor {
         checkbox.addEventListener('change', () => {
             this.showBattleUI = checkbox.checked;
             this.saveBattleUIPreference(this.showBattleUI);
+            if (this._roomPreviewActive) {
+                if (this.showBattleUI) {
+                    const project = this.projectManager.getCurrentProject();
+                    if (project && typeof require !== 'undefined') {
+                        const path = require('path');
+                        this.loadBattleUIAssets(project, path, () => this._invalidateRoomOverlay?.());
+                    } else {
+                        this.refreshBattleUISetup();
+                    }
+                }
+                this._invalidateRoomOverlay?.();
+                return;
+            }
             if (this.showBattleUI && !this.battleUISetup) {
                 // First switch-on: the party art was never requested.
                 this.loadAndRenderCanvas();
@@ -3117,6 +3130,15 @@ class DatabaseTroopEditor {
         const partySystem = enabled('VisuMZ_2_PartySystem');
         const sideviewUI = enabled('VisuMZ_3_SideviewBattleUI');
         const frontviewUI = enabled('VisuMZ_3_FrontviewBattleUI');
+        const mogBattleHud = enabled('MOG_BattleHud');
+        const externalHudPlugin = !battleCore && !mogBattleHud && Array.isArray(manifest)
+            ? (manifest.find(p => p && p.status === true && /battle.*(hud|ui)/i.test(String(p.name || '')))?.name || '')
+            : (mogBattleHud ? 'MOG_BattleHud' : '');
+        const rawMode = String(system?.reactorBattle?.mode || 'classic').toLowerCase();
+        const battleMode = rawMode === 'fight' ? 'tactical'
+            : (['classic', 'tactical', 'action', 'firstperson', 'flight'].includes(rawMode)
+                ? (rawMode === 'firstperson' ? 'firstPerson' : rawMode)
+                : 'classic');
 
         let turnSystem = null;
         for (const code of DatabaseTroopEditor.BATTLE_SYSTEM_PLUGINS) {
@@ -3186,6 +3208,8 @@ class DatabaseTroopEditor {
             turnSystem,
             turnOrder,
             layoutStyle,
+            battleMode,
+            externalHudPlugin,
             commandWidth,
             xpCommandLines,
             showFacesListStyle,
@@ -3261,22 +3285,39 @@ class DatabaseTroopEditor {
     }
 
     /**
-     * The project's Battle HUD (the interface used as Battle), normalized, or null. When
-     * one is bound the battle draws it instead of the stock status and
-     * windows, so the preview does too.
+     * The project's active Battle HUD (User Interfaces record bound to the
+     * project's battle mode, or the stock HUD for Tactical/Action/First Person/
+     * Flight modes when unbound), normalized, or null for classic stock/plugin UI.
      */
-    battleHudRecord() {
+    battleHudRecord(setup = null) {
+        if (typeof DatabaseUserInterfaceEditor === 'undefined') return null;
         const system = this.databaseManager.getSystem ? this.databaseManager.getSystem() : null;
-        const id = Math.max(0, Math.floor(Number(system && system.reactorBattleInterfaceId) || 0));
+        const troopOverride = DatabaseTroopEditor.troopMode ? DatabaseTroopEditor.troopMode(this.currentTroop) : '';
+        const rawMode = String(troopOverride || setup?.battleMode || system?.reactorBattle?.mode || 'classic');
+        const mode = rawMode === 'fight' ? 'tactical' : rawMode;
+        const bindingByMode = {
+            classic: { field: 'reactorBattleInterfaceId', uiMode: 'battle', stock: null },
+            tactical: { field: 'reactorTacticalInterfaceId', uiMode: 'tactical', stock: 'tactical' },
+            action: { field: 'reactorActionInterfaceId', uiMode: 'action', stock: 'action' },
+            firstPerson: { field: 'reactorFirstPersonInterfaceId', uiMode: 'firstPerson', stock: 'firstPerson' },
+            flight: { field: 'reactorFlightInterfaceId', uiMode: 'flight', stock: 'flight' }
+        };
+        const binding = bindingByMode[mode] || bindingByMode.classic;
+        const id = Math.max(0, Math.floor(Number(system && system[binding.field]) || 0));
         const list = this.databaseManager.getUserInterfaces ? this.databaseManager.getUserInterfaces() : [];
-        const raw = id > 0 ? (list || []).find(entry => entry && entry.id === id) : null;
-        if (!raw || raw.mode !== 'battle' || typeof DatabaseUserInterfaceEditor === 'undefined') return null;
-        // The preview redraws on every pointer move of a drag: the record is
-        // normalized once and kept while its data stays the same.
-        const json = JSON.stringify(raw);
+        let raw = id > 0 ? (list || []).find(entry => entry && entry.id === id) : null;
+        let isStockFallback = false;
+        if (raw && raw.mode !== binding.uiMode) raw = null;
+        if (!raw && binding.stock && typeof RRStockInterfaces !== 'undefined' && typeof RRStockInterfaces.buildOne === 'function') {
+            raw = RRStockInterfaces.buildOne(binding.stock, (this.databaseManager && this.databaseManager.data) || {});
+            isStockFallback = !!raw;
+        }
+        if (!raw) return null;
+        const json = JSON.stringify({ raw, mode, isStockFallback });
         const kept = this._hudRecord;
         if (kept && kept.json === json) return kept.record;
-        const record = this.battleHudRenderer().normalizeInterface(JSON.parse(json));
+        const record = this.battleHudRenderer().normalizeInterface(JSON.parse(JSON.stringify(raw)));
+        if (isStockFallback) record._isStockModeHud = true;
         this._hudRecord = { json, record };
         return record;
     }
@@ -3285,25 +3326,45 @@ class DatabaseTroopEditor {
     battleHudRenderer() {
         if (!this._hudRenderer) {
             this._hudRenderer = new DatabaseUserInterfaceEditor(this.databaseManager, this.projectManager, this.commonUI, this.parentEditor);
-            this._hudRenderer.scheduleRender = () => { if (this.showBattleUI) this.renderCanvas(); };
+            this._hudRenderer.scheduleRender = () => {
+                if (!this.showBattleUI) return;
+                if (this._roomPreviewActive) this._invalidateRoomOverlay?.();
+                else this.renderCanvas();
+            };
             this._hudRenderer.loadSkin();
             this._hudRenderer.loadGameFont();
         }
         return this._hudRenderer;
     }
 
-    drawBattleUIOverlay(ctx, setup) {
-        const hud = this.battleHudRecord();
+    /** Screen coordinates of the first party actor's head for followActor Battle Windows. */
+    firstActorTop(setup) {
+        if (!setup || !setup.sideView || !setup.party?.length) return null;
+        const home = this.actorHomePosition(0, setup);
+        const pos = this.battleToCanvas(home.x, home.y);
+        const img = this.actorBattlerImages[setup.party[0].actor.battlerName];
+        const ch = (img && img.complete && img.naturalHeight) ? img.naturalHeight / 6 : 64;
+        return { x: Math.round(pos.x), y: Math.round(pos.y - ch) };
+    }
+
+    drawBattleUIOverlay(ctx, setup, options = {}) {
+        const inRoom = !!(options.inRoom || this._roomPreviewActive);
+        const hud = this.battleHudRecord(setup);
         if (hud) {
             ctx.save();
-            if (setup.sideView) this.drawSideviewParty(ctx, setup);
-            this.battleHudRenderer().drawRecordInto(ctx, hud, { party: setup.party.map(entry => entry.actor) });
+            if (!inRoom && setup.sideView) this.drawSideviewParty(ctx, setup);
+            // If the bound Battle HUD leaves stock status/plugin windows visible (hideStatusWindow === false), draw them underneath just like ReactorUI does.
+            if (hud.mode === 'battle' && hud.hideStatusWindow === false) {
+                this.drawBattleWindows(ctx, setup);
+            }
+            const actorTop = options.actorTop || (!inRoom ? this.firstActorTop(setup) : null);
+            this.battleHudRenderer().drawRecordInto(ctx, hud, { party: setup.party.map(entry => entry.actor), actorTop });
             this.drawBattleSetupTag(ctx, setup, hud);
             ctx.restore();
             return;
         }
         ctx.save();
-        if (setup.sideView) this.drawSideviewParty(ctx, setup);
+        if (!inRoom && setup.sideView) this.drawSideviewParty(ctx, setup);
         if (setup.turnSystem === 'otb') this.drawOtbTurnOrder(ctx, setup);
         else if (setup.turnSystem !== 'turn' && setup.turnSystem !== 'tpb') this.drawTurnOrderBar(ctx, setup);
         else this.drawBattleLogArea(ctx, setup);
@@ -3761,7 +3822,9 @@ class DatabaseTroopEditor {
             ? (setup.turnSystem === 'tpb' ? 'TPB' : tt('Turn-based'))
             : `VisuStella ${setup.turnSystem.toUpperCase()}`;
         const view = setup.sideView ? tt('Sideview') : tt('Frontview');
-        const layout = setup.layoutStyle === 'vanilla' ? 'MZ' : `VisuStella ${setup.layoutStyle}`;
+        const layout = setup.layoutStyle !== 'vanilla'
+            ? `VisuStella ${setup.layoutStyle}`
+            : (setup.externalHudPlugin ? setup.externalHudPlugin : 'MZ');
         return `${systemLabel} • ${view} • ${layout} (${setup.screenWidth}×${setup.screenHeight})`;
     }
 

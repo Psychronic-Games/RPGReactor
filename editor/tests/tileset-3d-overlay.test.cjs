@@ -276,7 +276,8 @@ test('a tile set to Flat previews lying down', () => {
     const source = fs.readFileSync(
         path.join(editorRoot, 'src', 'database', 'DatabaseTilesetEditor.js'), 'utf8');
     assert.match(source,
-        /const soloRole = value === classes\.GROUND \? classes\.FLAT : classes\.STAND;/);
+        /value === classes\.GROUND \|\| \(value === classes\.AUTO && this\.isAutoFlatTile\(tileIndex\)\)/);
+    assert.match(source, /const soloRole = previewMode === 'flat' \? classes\.FLAT : classes\.STAND;/);
     assert.match(source, /roles: soloRole/);
 });
 

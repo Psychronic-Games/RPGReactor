@@ -1797,11 +1797,19 @@ class DatabaseEditorUI {
                     const tt = text => window.I18n ? window.I18n.tText(text) : text;
                     const validIds = data.map(e => e?.id).filter(Boolean);
                     const existing = this.databaseManager.getSectionFolders?.(type, validIds) || [];
-                    const hint = existing.length ? `\n\n${tt('Folder')}: ${existing.join(', ')}` : '';
-                    const result = await RRDialog.prompt(tt('Folder name (leave blank to remove):') + hint, {
-                        title: tt('Set Folder...'),
-                        value: currentFolder
-                    });
+                    const foldersApi = globalThis.RREditorFolders;
+                    const result = typeof foldersApi?.pickFolder === 'function'
+                        ? await foldersApi.pickFolder({
+                            existing,
+                            current: currentFolder,
+                            title: 'Set Folder...',
+                            message: 'Folder',
+                            doc: menu.ownerDocument || document
+                        })
+                        : await RRDialog.prompt(tt('Folder name (leave blank to remove):') + (existing.length ? `\n\n${tt('Folder')}: ${existing.join(', ')}` : ''), {
+                            title: tt('Set Folder...'),
+                            value: currentFolder
+                        });
                     if (result === null) return;
                     if (listSession && this._activeDatabaseList !== listSession) return;
                     this._snapshotForUndo?.();

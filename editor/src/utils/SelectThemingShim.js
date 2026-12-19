@@ -159,6 +159,7 @@
 
         // Render one row per option group/option.
         const renderOption = (opt) => {
+            if (opt.hidden) return;
             const item = document.createElement('div');
             item.dataset.optionIndex = String(Array.from(selectEl.options).indexOf(opt));
             item.setAttribute('role', 'option');

@@ -166,41 +166,65 @@
                     <button type="button" class="rr-modal-close ee-cancel">&times;</button>
                 </div>
                 <div class="rr-modal-body rr-enemy-equip-body">
-                    <section class="ee-col">
-                        <div class="ee-heading">${rrEscapeHtml(tt('Slots'))}</div>
-                        <div class="ee-list ee-slots" tabindex="0" role="listbox" aria-label="${rrEscapeHtml(tt('Slots'))}"></div>
-                        <div class="ee-tools">
-                            <select class="ee-add-type" aria-label="${rrEscapeHtml(tt('Equipment Type'))}">
-                                ${equipTypes(system).map(type => `<option value="${type.id}">${rrEscapeHtml(type.name)}</option>`).join('')}
-                            </select>
-                            <button type="button" class="rr-btn-chip ee-add">${rrEscapeHtml(tt('Add Slot'))}</button>
+                    <section class="ee-col ee-card">
+                        <div class="ee-card-head">
+                            <span class="ee-heading">${rrEscapeHtml(tt('Slots'))}</span>
                         </div>
-                        <div class="ee-tools">
-                            <button type="button" class="rr-btn-chip ee-repeat">${rrEscapeHtml(tt('Repeat'))}</button>
-                            <button type="button" class="rr-btn-chip ee-up">${rrEscapeHtml(tt('Move Up'))}</button>
-                            <button type="button" class="rr-btn-chip ee-down">${rrEscapeHtml(tt('Move Down'))}</button>
-                            <button type="button" class="rr-btn-chip ee-remove">${rrEscapeHtml(tt('Remove'))}</button>
+                        <div class="ee-card-body">
+                            <div class="ee-list ee-slots" tabindex="0" role="listbox" aria-label="${rrEscapeHtml(tt('Slots'))}"></div>
+                            <div class="ee-tools-wrap">
+                                <div class="ee-tools">
+                                    <select class="database-field-value ee-add-type" aria-label="${rrEscapeHtml(tt('Equipment Type'))}">
+                                        ${equipTypes(system).map(type => `<option value="${type.id}">${rrEscapeHtml(type.name)}</option>`).join('')}
+                                    </select>
+                                    <button type="button" class="rr-btn-chip ee-add">${rrEscapeHtml(tt('Add Slot'))}</button>
+                                </div>
+                                <div class="ee-tools">
+                                    <button type="button" class="rr-btn-chip ee-repeat">${rrEscapeHtml(tt('Repeat'))}</button>
+                                    <button type="button" class="rr-btn-chip ee-up">${rrEscapeHtml(tt('Move Up'))}</button>
+                                    <button type="button" class="rr-btn-chip ee-down">${rrEscapeHtml(tt('Move Down'))}</button>
+                                    <button type="button" class="rr-btn-chip ee-remove">${rrEscapeHtml(tt('Remove'))}</button>
+                                </div>
+                            </div>
                         </div>
                     </section>
-                    <section class="ee-col">
-                        <div class="ee-heading">${rrEscapeHtml(tt('Item'))}</div>
-                        <input type="search" class="ee-search" placeholder="${rrEscapeHtml(tt('Search...'))}" aria-label="${rrEscapeHtml(tt('Search...'))}" spellcheck="false">
-                        <div class="ee-list ee-items" tabindex="0" role="listbox" aria-label="${rrEscapeHtml(tt('Item'))}"></div>
+                    <section class="ee-col ee-card">
+                        <div class="ee-card-head">
+                            <span class="ee-heading">${rrEscapeHtml(tt('Item'))}</span>
+                        </div>
+                        <div class="ee-card-body">
+                            <input type="search" class="database-field-value ee-search" placeholder="${rrEscapeHtml(tt('Search...'))}" aria-label="${rrEscapeHtml(tt('Search...'))}" spellcheck="false">
+                            <div class="ee-list ee-items" tabindex="0" role="listbox" aria-label="${rrEscapeHtml(tt('Item'))}"></div>
+                        </div>
                     </section>
                     <section class="ee-col ee-info">
-                        <div class="ee-heading">${rrEscapeHtml(tt('Details'))}</div>
-                        <div class="ee-details"></div>
-                        <div class="ee-heading">${rrEscapeHtml(tt('Parameters'))}</div>
-                        <table class="traits-table ee-totals">
-                            <thead><tr>
-                                <th>${rrEscapeHtml(tt('Parameter'))}</th>
-                                <th>${rrEscapeHtml(tt('Base'))}</th>
-                                <th>${rrEscapeHtml(tt('Equipment Bonus'))}</th>
-                                <th>${rrEscapeHtml(tt('Equipped Total'))}</th>
-                            </tr></thead>
-                            <tbody></tbody>
-                        </table>
-                        <div class="ee-note">${rrEscapeHtml(tt('Totals leave out plugin processing, JavaScript, battle states and random variance.'))}</div>
+                        <div class="ee-card ee-card-details">
+                            <div class="ee-card-head">
+                                <span class="ee-heading">${rrEscapeHtml(tt('Details'))}</span>
+                            </div>
+                            <div class="ee-card-body">
+                                <div class="ee-details"></div>
+                            </div>
+                        </div>
+                        <div class="ee-card ee-card-params">
+                            <div class="ee-card-head">
+                                <span class="ee-heading">${rrEscapeHtml(tt('Parameters'))}</span>
+                            </div>
+                            <div class="ee-card-body">
+                                <div class="ee-table-wrap">
+                                    <table class="traits-table ee-totals">
+                                        <thead><tr>
+                                            <th>${rrEscapeHtml(tt('Parameter'))}</th>
+                                            <th>${rrEscapeHtml(tt('Base'))}</th>
+                                            <th>${rrEscapeHtml(tt('Equipment Bonus'))}</th>
+                                            <th>${rrEscapeHtml(tt('Equipped Total'))}</th>
+                                        </tr></thead>
+                                        <tbody></tbody>
+                                    </table>
+                                </div>
+                                <div class="ee-note">${rrEscapeHtml(tt('Totals leave out plugin processing, JavaScript, battle states and random variance.'))}</div>
+                            </div>
+                        </div>
                     </section>
                 </div>
                 <div class="rr-modal-footer">

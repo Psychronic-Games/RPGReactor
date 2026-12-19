@@ -2277,6 +2277,10 @@ class MapEditor {
         for (let y = Math.max(0, minY); y <= Math.min(map.height - 1, maxY); y++) {
             for (let x = Math.max(0, minX); x <= Math.min(map.width - 1, maxX); x++) {
                 if (includeFn && !includeFn(x, y)) continue;
+                if (manager.wallHeightMode) {
+                    if (typeof store.setWallHeightAt === 'function' && store.setWallHeightAt(map, x, y, 0)) changed = true;
+                    continue;
+                }
                 for (const layer of manager.layersAt(x, y)) {
                     changed = manager.groundMode
                         ? store.setGroundAt(map, x, y, layer, false) || changed
@@ -2682,14 +2686,15 @@ class MapEditor {
         if (this.eraserMode && currentLayer === 'O') {
             const manager = this.object3DManager;
             if (!manager) return;
-            const target = manager.readCell(startX, startY).id;
+            const keyOf = (cx, cy) => manager.wallHeightMode ? manager.readCell(cx, cy).wallHeight : manager.readCell(cx, cy).id;
+            const target = keyOf(startX, startY);
             const cells = new Set(), stack = [{ x: startX, y: startY }];
             let x0 = startX, x1 = startX, y0 = startY, y1 = startY;
             while (stack.length) {
                 const cell = stack.pop();
                 if (cell.x < 0 || cell.y < 0 || cell.x >= width || cell.y >= height) continue;
                 const key = cell.y * width + cell.x;
-                if (cells.has(key) || manager.readCell(cell.x, cell.y).id !== target) continue;
+                if (cells.has(key) || keyOf(cell.x, cell.y) !== target) continue;
                 cells.add(key);
                 x0 = Math.min(x0, cell.x); x1 = Math.max(x1, cell.x); y0 = Math.min(y0, cell.y); y1 = Math.max(y1, cell.y);
                 stack.push({ x: cell.x + 1, y: cell.y }, { x: cell.x - 1, y: cell.y }, { x: cell.x, y: cell.y + 1 }, { x: cell.x, y: cell.y - 1 });
@@ -2712,8 +2717,10 @@ class MapEditor {
         if (currentLayer === 'O') {
             const manager = this.object3DManager;
             if (!manager) return;
-            const target = manager.readCell(startX, startY).id;
-            if (!manager.groundMode && target === manager.selectedObject) return;
+            const keyOf = (cx, cy) => manager.wallHeightMode ? manager.readCell(cx, cy).wallHeight : manager.readCell(cx, cy).id;
+            const target = keyOf(startX, startY);
+            if (manager.wallHeightMode && target === manager.wallHeightValue) return;
+            if (!manager.wallHeightMode && !manager.groundMode && target === manager.selectedObject) return;
             const stack = [{ x: startX, y: startY }];
             const done = new Set();
             let changed = false;
@@ -2723,7 +2730,7 @@ class MapEditor {
                 const key = cell.y * width + cell.x;
                 if (done.has(key)) continue;
                 done.add(key);
-                if (manager.readCell(cell.x, cell.y).id !== target) continue;
+                if (keyOf(cell.x, cell.y) !== target) continue;
                 if (manager.paintCell(cell.x, cell.y)) changed = true;
                 stack.push({ x: cell.x + 1, y: cell.y }, { x: cell.x - 1, y: cell.y },
                     { x: cell.x, y: cell.y + 1 }, { x: cell.x, y: cell.y - 1 });
@@ -2953,8 +2960,9 @@ class MapEditor {
             // Region area preview: show the region color over the rectangle
             // (the tile-preview path below has nothing to draw for regions)
             if (this.tilesetPaletteViewer.currentLayer === 'O' && this.object3DManager) {
-                const colour = this.object3DManager.objectColors[
-                    this.object3DManager.selectedObject];
+                const colour = this.object3DManager.wallHeightMode
+                    ? 0x38bdf8
+                    : this.object3DManager.objectColors[this.object3DManager.selectedObject];
                 this.previewGraphics.rect(minX * tileWidth, minY * tileHeight,
                     (maxX - minX + 1) * tileWidth, (maxY - minY + 1) * tileHeight);
                 this.previewGraphics.fill({ color: colour, alpha: 0.4 });
@@ -3032,8 +3040,9 @@ class MapEditor {
             // white cell outline (there was NO preview at all for regions —
             // the tile-preview path below has nothing to draw for them)
             if (this.tilesetPaletteViewer.currentLayer === 'O' && this.object3DManager) {
-                const colour = this.object3DManager.objectColors[
-                    this.object3DManager.selectedObject];
+                const colour = this.object3DManager.wallHeightMode
+                    ? 0x38bdf8
+                    : this.object3DManager.objectColors[this.object3DManager.selectedObject];
                 for (let y = shape.minY; y <= shape.maxY; y++) {
                     for (let x = shape.minX; x <= shape.maxX; x++) {
                         if (!inCircle(x, y)) continue;
@@ -3507,19 +3516,19 @@ class MapEditor {
                 return;
             }
             const manager = this.object3DManager;
-            const colour = manager.objectColors[manager.selectedObject];
+            const colour = manager.wallHeightMode ? 0x38bdf8 : manager.objectColors[manager.selectedObject];
             const container = new PIXI.Container();
             container.x = tileX * this.tilemapManager.TILE_WIDTH;
             container.y = tileY * this.tilemapManager.TILE_HEIGHT;
             const patch = new PIXI.Graphics();
             patch.rect(0, 0, this.tilemapManager.TILE_WIDTH, this.tilemapManager.TILE_HEIGHT);
-            patch.fill({ color: colour, alpha: manager.groundMode ? 0.25 : 0.5 });
+            patch.fill({ color: colour, alpha: manager.groundMode ? 0.25 : (manager.wallHeightMode ? 0.35 : 0.5) });
             patch.stroke({ color: colour, width: 2, alpha: 0.9 });
             container.addChild(patch);
             const size = Math.max(7, Math.round(Math.min(
-                this.tilemapManager.TILE_WIDTH, this.tilemapManager.TILE_HEIGHT) * 0.42));
+                this.tilemapManager.TILE_WIDTH, this.tilemapManager.TILE_HEIGHT) * (manager.wallHeightMode ? 0.36 : 0.42)));
             const label = new PIXI.Text({
-                text: manager.groundMode ? '⌄' : String(manager.selectedObject),
+                text: manager.wallHeightMode ? `${manager.wallHeightValue}H` : (manager.groundMode ? '⌄' : String(manager.selectedObject)),
                 style: { fontFamily: 'Arial', fontSize: size, fontWeight: 'bold', fill: 0xFFFFFF,
                     stroke: { color: 0x000000, width: Math.max(2, Math.round(size / 4.5)),
                         join: 'round' } }

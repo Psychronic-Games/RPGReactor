@@ -18510,3 +18510,44 @@ globalThis.RR_REVIEWED_TRANSLATIONS.sections.pl.Vehicles = 'Pojazdy';
  };
  for(const [locale,values]of Object.entries(rows)){if(values.length!==keys.length)throw Error('Workshop browse translation count: '+locale);keys.forEach((key,i)=>globalThis.RR_REVIEWED_TRANSLATIONS.text[locale][key]??=values[i]);}
 }
+
+// Database › Tilesets: 3D Shapes wall/roof pairing, height, pitched roof, and A3/A4 auto-pairing.
+{
+ const keys=[
+  "Auto-pair A3",
+  "Paired A3 building walls with their roofs.",
+  "Auto-pair A4",
+  "Paired A4 walls with their roofs.",
+  "Pick roof",
+  "Roof style",
+  "Pitched",
+  "Auto (A4)",
+  "Paired roof",
+  "Wall height",
+  "Roof set — wall raised to 3D mass.",
+  "Cannot use the empty tile.",
+  "Paint a custom height per tile on the map so the same wall can be different heights in different places",
+  "Eraser resets",
+  "Ctrl/Alt + Scroll to zoom, middle-drag to pan"
+ ];
+ const rows={
+  "ja":["A3 を自動ペア","A3 の建物壁と屋根を自動ペアしました。","A4 を自動ペア","A4 の壁と屋根を自動ペアしました。","屋根を選択","屋根スタイル","切妻","自動 (A4)","ペア済みの屋根","壁の高さ","屋根を設定しました — 壁を 3D ブロックにしました。","空のタイルは使用できません。","マップ上のタイルごとにカスタムの高さを塗ることで、同じ壁を場所によって異なる高さにできます","消しゴムでリセット","Ctrl/Alt + スクロールでズーム、中ボタンドラッグでパン"],
+  "zh-Hant":["自動配對 A3","已將 A3 建築牆壁與屋頂自動配對。","自動配對 A4","已將 A4 牆壁與屋頂自動配對。","選擇屋頂","屋頂樣式","斜屋頂","自動 (A4)","已配對屋頂","牆壁高度","已設定屋頂 — 牆壁已升為 3D 塊體。","無法使用空白圖塊。","在地圖上為每個圖塊塗抹自訂高度，讓同一種牆壁在不同位置擁有不同高度","橡皮擦重設","Ctrl/Alt + 滾輪縮放，中鍵拖曳平移"],
+  "zh-Hans":["自动配对 A3","已将 A3 建筑墙壁与屋顶自动配对。","自动配对 A4","已将 A4 墙壁与屋顶自动配对。","选择屋顶","屋顶样式","坡屋顶","自动 (A4)","已配对屋顶","墙壁高度","已设置屋顶 — 墙壁已升为 3D 块体。","无法使用空白图块。","在地图上为每个图块涂抹自定义高度，使同一种墙壁在不同位置具有不同高度","橡皮擦重置","Ctrl/Alt + 滚轮缩放，中键拖动平移"],
+  "ko":["A3 자동 페어링","A3 건물 벽과 지붕을 자동으로 연결했습니다.","A4 자동 페어링","A4 벽과 지붕을 자동으로 연결했습니다.","지붕 선택","지붕 스타일","경사","자동 (A4)","연결된 지붕","벽 높이","지붕 설정됨 — 벽이 3D 매스로 올라갔습니다.","빈 타일은 사용할 수 없습니다.","맵의 각 타일에 사용자 지정 높이를 칠해 같은 벽을 위치마다 다른 높이로 설정합니다","지우개로 초기화","Ctrl/Alt + 스크롤로 확대/축소, 가운데 버튼 드래그로 이동"],
+  "es":["Autoemparejar A3","Paredes de edificios A3 emparejadas con sus techos.","Autoemparejar A4","Paredes A4 emparejadas con sus techos.","Elegir techo","Estilo de techo","Inclinado","Auto (A4)","Techo emparejado","Altura de pared","Techo asignado — pared elevada a masa 3D.","No se puede usar el mosaico vacío.","Pinta una altura personalizada por celda en el mapa para que la misma pared tenga distintas alturas en distintos lugares","El borrador restablece","Ctrl/Alt + Rueda para zoom, botón central para desplazar"],
+  "pt":["Auto-parear A3","Paredes de edifícios A3 pareadas com seus telhados.","Auto-parear A4","Paredes A4 pareadas com seus telhados.","Escolher telhado","Estilo de telhado","Inclinado","Auto (A4)","Telhado pareado","Altura da parede","Telhado definido — parede elevada para massa 3D.","Não é possível usar o tile vazio.","Pinte uma altura personalizada por tile no mapa para que a mesma parede tenha alturas diferentes em locais diferentes","Borracha redefine","Ctrl/Alt + Roda para zoom, botão do meio para mover"],
+  "fr":["Auto-associer A3","Murs de bâtiments A3 associés à leurs toits.","Auto-associer A4","Murs A4 associés à leurs toits.","Choisir un toit","Style de toit","En pente","Auto (A4)","Toit associé","Hauteur de mur","Toit défini — mur élevé en volume 3D.","Impossible d'utiliser la tuile vide.","Peignez une hauteur personnalisée par case sur la carte afin qu'un même mur puisse avoir différentes hauteurs selon l'endroit","La gomme réinitialise","Ctrl/Alt + Molette pour zoomer, clic milieu pour déplacer"],
+  "it":["Abbina auto A3","Muri degli edifici A3 abbinati ai rispettivi tetti.","Abbina auto A4","Muri A4 abbinati ai rispettivi tetti.","Scegli tetto","Stile tetto","A falde","Auto (A4)","Tetto abbinato","Altezza muro","Tetto impostato — muro alzato in massa 3D.","Impossibile usare il tile vuoto.","Dipingi un'altezza personalizzata per cella sulla mappa così lo stesso muro può avere altezze diverse in punti diversi","La gomma ripristina","Ctrl/Alt + Rotella per zoomare, tasto centrale per spostare"],
+  "de":["A3 automatisch koppeln","A3-Gebäudewände mit ihren Dächern gekoppelt.","A4 automatisch koppeln","A4-Wände mit ihren Dächern gekoppelt.","Dach wählen","Dachstil","Geneigt","Auto (A4)","Gekoppeltes Dach","Wandhöhe","Dach gesetzt — Wand als 3D-Masse angehoben.","Das leere Tile kann nicht verwendet werden.","Male eine benutzerdefinierte Höhe pro Feld auf der Karte, damit dieselbe Wand an verschiedenen Stellen unterschiedlich hoch sein kann","Radierer setzt zurück","Strg/Alt + Mausrad zum Zoomen, Mittelklick-Ziehen zum Verschieben"],
+  "ru":["Автопары A3","Стены зданий A3 сопоставлены с их крышами.","Автопары A4","Стены A4 сопоставлены с их крышами.","Выбрать крышу","Стиль крыши","Скатная","Авто (A4)","Привязанная крыша","Высота стены","Крыша задана — стена поднята как 3D-объём.","Нельзя использовать пустой тайл.","Нанесите свою высоту на отдельные клетки карты, чтобы одна и та же стена имела разную высоту в разных местах","Ластик сбрасывает","Ctrl/Alt + колёсико для масштаба, перетаскивание средней кнопкой для сдвига"],
+  "pl":["Autoparowanie A3","Połączono ściany budynków A3 z ich dachami.","Autoparowanie A4","Połączono ściany A4 z ich dachami.","Wybierz dach","Styl dachu","Spadzisty","Auto (A4)","Sparowany dach","Wysokość ściany","Ustawiono dach — ściana podniesiona jako bryła 3D.","Nie można użyć pustego kafelka.","Pomaluj własną wysokość dla kafelków na mapie, aby ta sama ściana mogła mieć różną wysokość w różnych miejscach","Gumka resetuje","Ctrl/Alt + kółko: powiększenie, środkowy przycisk: przesuwanie"],
+  "el":["Αυτόματη αντιστοίχιση A3","Οι τοίχοι κτιρίων A3 αντιστοιχίστηκαν με τις στέγες τους.","Αυτόματη αντιστοίχιση A4","Οι τοίχοι A4 αντιστοιχίστηκαν με τις στέγες τους.","Επιλογή στέγης","Στυλ στέγης","Επικλινής","Αυτόματο (A4)","Αντιστοιχισμένη στέγη","Ύψος τοίχου","Η στέγη ορίστηκε — ο τοίχος υψώθηκε σε 3D όγκο.","Δεν μπορεί να χρησιμοποιηθεί το κενό πλακίδιο.","Βάψτε προσαρμοσμένο ύψος ανά κελί στον χάρτη ώστε ο ίδιος τοίχος να έχει διαφορετικά ύψη σε διαφορετικά σημεία","Η γόμα επαναφέρει","Ctrl/Alt + κύλιση για ζουμ, μεσαίο κουμπί για μετακίνηση"],
+  "ar":["اقتران تلقائي A3","تم اقتران جدران مباني A3 بأسقفها.","اقتران تلقائي A4","تم اقتران جدران A4 بأسقفها.","اختر السقف","نمط السقف","مائل","تلقائي (A4)","سقف مقترن","ارتفاع الجدار","تم تعيين السقف — تم رفع الجدار ككتلة ثلاثية الأبعاد.","لا يمكن استخدام البلاطة الفارغة.","ارسم ارتفاعاً مخصصاً لكل خانة على الخريطة بحيث يكون لنفس الجدار ارتفاعات مختلفة في أماكن مختلفة","الممحاة تعيد التعيين","Ctrl/Alt + التمرير للتكبير/التصغير، السحب بالزر الأوسط للتحريك"],
+  "tr":["A3 Otomatik Eşle","A3 bina duvarları çatılarıyla eşleştirildi.","A4 Otomatik Eşle","A4 duvarları çatılarıyla eşleştirildi.","Çatı seç","Çatı stili","Eğimli","Oto (A4)","Eşli çatı","Duvar yüksekliği","Çatı ayarlandı — duvar 3B kütleye yükseltildi.","Boş karo kullanılamaz.","Aynı duvarın farklı yerlerde farklı yüksekliklerde olabilmesi için haritada kare başına özel yükseklik boyayın","Silgi sıfırlar","Yakınlaştırmak için Ctrl/Alt + tekerlek, kaydırmak için orta tuşla sürükleyin"],
+  "id":["Pasangkan A3 otomatis","Dinding bangunan A3 dipasangkan dengan atapnya.","Pasangkan A4 otomatis","Dinding A4 dipasangkan dengan atapnya.","Pilih atap","Gaya atap","Miring","Otomatis (A4)","Atap terpasang","Tinggi dinding","Atap diatur — dinding diangkat menjadi massa 3D.","Tidak dapat menggunakan ubin kosong.","Cat tinggi khusus per ubin di peta agar dinding yang sama dapat memiliki tinggi berbeda di tempat berbeda","Penghapus mereset","Ctrl/Alt + Gulir untuk zoom, seret tombol tengah untuk geser"],
+  "vi":["Tự ghép cặp A3","Đã ghép tường công trình A3 với mái tương ứng.","Tự ghép cặp A4","Đã ghép tường A4 với mái tương ứng.","Chọn mái","Kiểu mái","Mái dốc","Tự động (A4)","Mái đã ghép","Chiều cao tường","Đã đặt mái — tường được nâng thành khối 3D.","Không thể dùng ô trống.","Tô chiều cao tùy chỉnh cho từng ô trên bản đồ để cùng một bức tường có thể cao khác nhau ở từng vị trí","Tẩy đặt lại","Ctrl/Alt + Cuộn để thu phóng, giữ nút giữa để kéo"],
+  "th":["จับคู่ A3 อัตโนมัติ","จับคู่ผนังอาคาร A3 กับหลังคาแล้ว","จับคู่ A4 อัตโนมัติ","จับคู่ผนัง A4 กับหลังคาแล้ว","เลือกหลังคา","รูปแบบหลังคา","หลังคาจั่ว","อัตโนมัติ (A4)","หลังคาที่จับคู่","ความสูงผนัง","ตั้งค่าหลังคาแล้ว — ยกผนังเป็นมวล 3D","ไม่สามารถใช้ไทล์ว่างได้","ระบายความสูงแบบกำหนดเองต่อช่องบนแผนที่ เพื่อให้ผนังเดียวกันสูงต่างกันได้ในแต่ละจุด","ยางลบรีเซ็ต","Ctrl/Alt + เลื่อนลูกกลิ้งเพื่อซูม ลากปุ่มกลางเพื่อเลื่อนมุมมอง"]
+ };
+ for(const [locale,values]of Object.entries(rows)){if(values.length!==keys.length)throw Error('Tileset 3D roof translation count: '+locale);keys.forEach((key,i)=>globalThis.RR_REVIEWED_TRANSLATIONS.text[locale][key]??=values[i]);}
+}
