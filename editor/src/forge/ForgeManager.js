@@ -59,7 +59,10 @@ const FORGE_ICONS = {
     steamWorkshop: (size) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="display: block;" aria-hidden="true"><path d="M3.5 11.5 L12 15.5 L20.5 11.5"/><path d="M3.5 11.5 V18 L12 22 L20.5 18 V11.5"/><path d="M12 15.5 V22"/><path d="M12 11 V2.5"/><path d="M8.5 6 L12 2.5 L15.5 6"/></svg>`,
 
     // Wrench over a document — a tool that comes from the project, not the editor.
-    projectTools: (size) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="display: block;" aria-hidden="true"><path d="M13.5 3.5H6.5A1.5 1.5 0 0 0 5 5v14a1.5 1.5 0 0 0 1.5 1.5h6"/><path d="M13.5 3.5 18 8v3"/><path d="M13.5 3.5V8H18"/><path d="M20.2 14.1a2.6 2.6 0 0 1-3.3 3.3l-2.6 2.6a1.1 1.1 0 0 1-1.6-1.6l2.6-2.6a2.6 2.6 0 0 1 3.3-3.3l-1.5 1.5 1.6 1.6z"/></svg>`
+    projectTools: (size) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="display: block;" aria-hidden="true"><path d="M13.5 3.5H6.5A1.5 1.5 0 0 0 5 5v14a1.5 1.5 0 0 0 1.5 1.5h6"/><path d="M13.5 3.5 18 8v3"/><path d="M13.5 3.5V8H18"/><path d="M20.2 14.1a2.6 2.6 0 0 1-3.3 3.3l-2.6 2.6a1.1 1.1 0 0 1-1.6-1.6l2.6-2.6a2.6 2.6 0 0 1 3.3-3.3l-1.5 1.5 1.6 1.6z"/></svg>`,
+
+    // Linked folder with character silhouette: external MV/MZ character generator parts.
+    mvMzGenerator: (size) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="display: block;" aria-hidden="true"><path d="M3 6.5A2 2 0 0 1 5 4.5h4.2l2 2H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><circle cx="12" cy="11.2" r="2.1"/><path d="M8.5 17.5a3.5 3.5 0 0 1 7 0"/></svg>`
 };
 
 const FORGE_TOOLS = [
@@ -150,6 +153,14 @@ const FORGE_TOOLS = [
         icon: FORGE_ICONS.projectTools,
         ctor: () => new ProjectTools(),
         getter: 'projectTools'
+    },
+    {
+        id: 'mvmz-generator',
+        nameKey: 'menu.mvMzGenerator',
+        descriptionKey: 'forge.mvMzGenerator.description',
+        icon: FORGE_ICONS.mvMzGenerator,
+        ctor: () => new MvMzGeneratorTool(),
+        getter: 'mvMzGenerator'
     }
     // Future tools register here.
 ];
