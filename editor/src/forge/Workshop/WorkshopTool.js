@@ -684,7 +684,9 @@ class ForgeWorkshop {
             if (this._audioCtx.state === 'suspended') await this._audioCtx.resume();
             let buffer = null;
             if (read.kind === 'sound') {
-                const Sfx = window.SoundEffectGenerator || (window.opener && window.opener.SoundEffectGenerator);
+                const Sfx = (typeof SoundEffectGenerator !== 'undefined' && SoundEffectGenerator)
+                    || window.SoundEffectGenerator
+                    || (window.opener && window.opener.SoundEffectGenerator);
                 if (!Sfx || typeof Sfx.renderRecipeBuffer !== 'function') throw new Error(this._t('Sound preview is not available here.'));
                 buffer = await Sfx.renderRecipeBuffer(read.record.recipe);
             } else {
@@ -756,8 +758,8 @@ class ForgeWorkshop {
                 <input type="search" class="rr-input rr-workshop-search" placeholder="${this._esc(this._t('Search Workshop...'))}" value="${this._esc(b.search)}">
                 <select class="rr-select rr-workshop-cat">${cats.map(c => `<option value="${this._esc(c.tag)}"${c.tag === b.tag ? ' selected' : ''}>${this._esc(this._t(c.label))}</option>`).join('')}</select>
                 <select class="rr-select rr-workshop-sort">${sorts.map(([id, label]) => `<option value="${id}"${id === b.sort ? ' selected' : ''}>${this._esc(this._t(label))}</option>`).join('')}</select>
-                <button type="button" class="rr-button" data-act="search">${this._esc(this._t('Search'))}</button>
-                <button type="button" class="rr-button" data-act="refresh">${this._esc(this._t('Refresh'))}</button>
+                <button type="button" class="rr-button rr-button-primary" data-act="search">${this._esc(this._t('Search'))}</button>
+                <button type="button" class="rr-button rr-workshop-use" data-act="refresh">${this._esc(this._t('Refresh'))}</button>
             </div>
             <div class="rr-workshop-list rr-workshop-browse-list"></div>
             <div class="rr-workshop-pager" hidden></div>`;
@@ -825,6 +827,22 @@ class ForgeWorkshop {
         }
     }
 
+    /** Clean inline SVG glyph for a Workshop category when an item has no preview image yet. */
+    _placeholderIcon(tagsOrKind) {
+        const list = Array.isArray(tagsOrKind) ? tagsOrKind.map(t => String(t || '').toLowerCase()) : [String(tagsOrKind || '').toLowerCase()];
+        const has = (...names) => list.some(t => names.includes(t));
+        const svg = body => `<span class="rr-workshop-nopic rr-workshop-kindpic" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${body}</svg></span>`;
+        if (has('music')) return svg('<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>');
+        if (has('voice')) return svg('<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="17" x2="12" y2="21"/><line x1="8" y1="21" x2="16" y2="21"/>');
+        if (has('sound')) return svg('<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/>');
+        if (has('prop', 'prop3d')) return svg('<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/>');
+        if (has('character', 'character3d')) return svg('<circle cx="12" cy="7" r="4"/><path d="M5.5 21a6.5 6.5 0 0 1 13 0"/>');
+        if (has('animation', 'effect', 'effekseer')) return svg('<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>');
+        if (has('icon')) return svg('<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>');
+        if (has('project')) return svg('<circle cx="12" cy="12" r="9"/><line x1="3" y1="12" x2="21" y2="12"/><path d="M12 3a14 14 0 0 1 0 18 14 14 0 0 1 0-18"/>');
+        return svg('<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>');
+    }
+
     _browseRow(item, subIds) {
         const steam = window.RRSteam;
         const row = document.createElement('div');
@@ -833,26 +851,29 @@ class ForgeWorkshop {
         const canAudio = this._tagsAreAudio(item.tags);
         const isProject = item.tags.some(t => /^project$/i.test(String(t || '')));
         const src = /^https:\/\//.test(item.previewUrl || '') ? item.previewUrl : '';
-        const metaParts = [];
-        if (item.tags.length) metaParts.push(item.tags.join(' · '));
-        if (item.subscriptions > 0) metaParts.push(this._t('{n} subscribers', { n: item.subscriptions }));
-        if (item.upvotes > 0) metaParts.push(`👍 ${item.upvotes}`);
+        const tagsHtml = item.tags.map(tag => `<span class="rr-workshop-tag">${this._esc(this._t(tag))}</span>`).join('');
+        const statsParts = [];
+        if (item.subscriptions > 0) statsParts.push(this._t('{n} subscribers', { n: item.subscriptions }));
+        if (item.upvotes > 0) statsParts.push(`👍 ${item.upvotes}`);
         const snippet = String(item.description || '').replace(/\s+/g, ' ').trim().slice(0, 140);
-        row.innerHTML = `${src ? `<img alt="">` : '<span class="rr-workshop-nopic">?</span>'}
+        row.innerHTML = `${src ? `<img alt="">` : this._placeholderIcon(item.tags)}
             <div class="rr-workshop-row-text">
-                <div class="rr-workshop-row-title"></div>
-                <div class="rr-workshop-row-sub"></div>
+                <div class="rr-workshop-row-head">
+                    <div class="rr-workshop-row-title"></div>
+                    ${tagsHtml ? `<div class="rr-workshop-tags">${tagsHtml}</div>` : ''}
+                </div>
+                ${statsParts.length ? `<div class="rr-workshop-row-sub"></div>` : ''}
                 ${snippet ? '<div class="rr-workshop-row-desc"></div>' : ''}
             </div>
             <div class="rr-workshop-actions">
                 ${canAudio ? `<button type="button" class="rr-button rr-workshop-play" data-act="play">▶ ${this._esc(this._t('Play'))}</button>` : ''}
                 <button type="button" class="rr-button${subscribed ? ' is-subscribed' : ' rr-button-primary'}" data-act="sub">${this._esc(subscribed ? '✓ ' + this._t('Subscribed') : this._t('Subscribe'))}</button>
-                <button type="button" class="rr-button" data-act="use">${this._esc(this._t(isProject ? 'Open as New Project' : 'Add to Project'))}</button>
-                <button type="button" class="rr-button" data-act="view">${this._esc(this._t('View on Steam'))}</button>
+                <button type="button" class="rr-button rr-workshop-use" data-act="use">${this._esc(this._t(isProject ? 'Open as New Project' : 'Add to Project'))}</button>
+                <button type="button" class="rr-button rr-workshop-ghost" data-act="view">${this._esc(this._t('View on Steam'))}</button>
             </div>`;
         if (src) row.querySelector('img').src = src;
         row.querySelector('.rr-workshop-row-title').textContent = item.title || item.id;
-        row.querySelector('.rr-workshop-row-sub').textContent = metaParts.join(' · ');
+        if (statsParts.length) row.querySelector('.rr-workshop-row-sub').textContent = statsParts.join(' · ');
         if (snippet) row.querySelector('.rr-workshop-row-desc').textContent = snippet;
 
         const playBtn = row.querySelector('[data-act="play"]');
@@ -990,15 +1011,15 @@ class ForgeWorkshop {
         const status = !item.installed ? (item.downloading ? this._t('Downloading...') : this._t('Not downloaded yet.'))
             : ok ? this._kindLabel(read.kind, read.scope) + (read.kind === 'plugin' && read.author ? ' · ' + read.author : '') : this._readError(read);
         const canPlay = ok && this._canPlayRead(read);
-        row.innerHTML = `${src ? `<img alt="">` : '<span class="rr-workshop-nopic">?</span>'}
+        row.innerHTML = `${src ? `<img alt="">` : this._placeholderIcon(ok ? read.kind : (info.tags || []))}
             <div class="rr-workshop-row-text"><div class="rr-workshop-row-title"></div><div class="rr-workshop-row-sub"></div></div>
             <div class="rr-workshop-actions">
                 ${canPlay ? `<button type="button" class="rr-button rr-workshop-play" data-act="play">▶ ${this._esc(this._t('Play'))}</button>` : ''}
                 ${ok && read.kind === 'project' ? `<button type="button" class="rr-button rr-button-primary" data-act="open">${this._esc(this._t('Open as New Project'))}</button>` : ''}
                 ${ok && read.kind !== 'project' ? `<button type="button" class="rr-button rr-button-primary" data-act="add">${this._esc(this._t('Add to Project'))}</button>` : ''}
-                ${!item.installed ? `<button type="button" class="rr-button" data-act="download">${this._esc(this._t('Download'))}</button>` : ''}
-                <button type="button" class="rr-button" data-act="view">${this._esc(this._t('View on Steam'))}</button>
-                <button type="button" class="rr-button" data-act="unsubscribe">${this._esc(this._t('Unsubscribe'))}</button>
+                ${!item.installed ? `<button type="button" class="rr-button rr-workshop-use" data-act="download">${this._esc(this._t('Download'))}</button>` : ''}
+                <button type="button" class="rr-button rr-workshop-ghost" data-act="view">${this._esc(this._t('View on Steam'))}</button>
+                <button type="button" class="rr-button rr-workshop-ghost" data-act="unsubscribe">${this._esc(this._t('Unsubscribe'))}</button>
             </div>`;
         if (src) row.querySelector('img').src = src;
         row.querySelector('.rr-workshop-row-title').textContent = info.title || (ok ? read.name : item.id);

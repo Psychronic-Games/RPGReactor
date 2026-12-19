@@ -3777,3 +3777,5 @@ class SoundEffectGenerator {
         this._saveStatusTimer = setTimeout(() => { footer.style.opacity = '0'; }, 4000);
     }
 }
+
+if (typeof window !== 'undefined') window.SoundEffectGenerator = SoundEffectGenerator;

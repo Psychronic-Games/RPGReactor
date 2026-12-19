@@ -8256,7 +8256,7 @@ html.rr-detached-window.rr-repaint { clip-path: inset(0 round calc(var(--radius-
 .rr-steam-note { font-size: 11px; line-height: 1.5; color: var(--color-text-muted); }
 /* Forge › Steam Workshop (src/forge/Workshop/WorkshopTool.js) */
 .rr-workshop { display: flex; flex-direction: column; gap: 10px; height: 100%; min-height: 0; padding: 14px 16px; box-sizing: border-box; font-size: 12px; color: var(--color-text); }
-.rr-workshop-status { padding: 9px 12px; background: var(--color-bg-input); border: 1px solid var(--color-border); border-left: 3px solid var(--color-warning, #e0af68); color: var(--color-text-muted); line-height: 1.5; }
+.rr-workshop-status { padding: 9px 12px; background: var(--color-bg-panel); border: 1px solid var(--color-border-subtle); border-left: 3px solid var(--color-warning, #e0af68); border-radius: var(--radius-md); color: var(--color-text-muted); line-height: 1.5; }
 .rr-workshop-status.is-ok { border-left-color: var(--color-accent); }
 .rr-workshop-bar, .rr-workshop-subbar, .rr-workshop-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .rr-workshop-spacer { flex: 1 1 auto; }
@@ -8267,8 +8267,8 @@ html.rr-detached-window.rr-repaint { clip-path: inset(0 round calc(var(--radius-
 .rr-workshop-body { flex: 1 1 auto; min-height: 0; overflow: auto; }
 .rr-workshop-split { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 14px; min-height: 100%; }
 .rr-workshop-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; align-content: start; }
-.rr-workshop-card { position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 3px; padding: 6px; background: var(--color-bg-input); border: 1px solid var(--color-border); color: var(--color-text); font: inherit; text-align: left; cursor: pointer; }
-.rr-workshop-card:hover { border-color: var(--color-accent-border); }
+.rr-workshop-card { position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 3px; padding: 6px; background: var(--color-bg-panel); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-md); color: var(--color-text); font: inherit; text-align: left; cursor: pointer; transition: border-color 0.14s ease, background-color 0.14s ease; }
+.rr-workshop-card:hover { border-color: var(--color-accent-border); background: var(--color-bg-base); }
 .rr-workshop-card.is-active { border-color: var(--color-accent); background: var(--color-bg-selected, var(--color-bg-input)); }
 .rr-workshop-card img, .rr-workshop-card .rr-workshop-nopic { width: 100%; aspect-ratio: 1; object-fit: contain; background: var(--color-bg-deep); }
 .rr-workshop-nopic { display: flex; align-items: center; justify-content: center; color: var(--color-text-muted); }
@@ -8293,20 +8293,35 @@ html.rr-detached-window.rr-repaint { clip-path: inset(0 round calc(var(--radius-
 .rr-workshop-field textarea { resize: vertical; font: inherit; }
 .rr-workshop-terms { margin: 0; line-height: 1.5; }
 .rr-workshop-link { background: none; border: none; padding: 0; color: var(--color-accent-bright); text-decoration: underline; font: inherit; cursor: pointer; }
-.rr-workshop-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
-.rr-workshop-row { display: flex; align-items: center; gap: 12px; padding: 8px 10px; background: var(--color-bg-input); border: 1px solid var(--color-border); }
-.rr-workshop-row img, .rr-workshop-row .rr-workshop-nopic { width: 56px; height: 56px; flex: none; object-fit: contain; background: var(--color-bg-deep); }
-.rr-workshop-row-text { flex: 1 1 auto; min-width: 0; }
-.rr-workshop-row-title { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rr-workshop-row-desc { margin-top: 2px; font-size: 11px; color: var(--color-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rr-workshop-browse-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-bottom: 4px; }
-.rr-workshop-search { flex: 1 1 180px; min-width: 140px; }
-.rr-workshop-cat, .rr-workshop-sort { min-width: 130px; }
-.rr-workshop-play { min-width: 74px; text-align: center; }
-.rr-workshop-play.is-playing { border-color: var(--color-accent); color: var(--color-accent-bright, var(--color-accent)); }
-.rr-workshop-actions [data-act="sub"] { min-width: 98px; text-align: center; }
-.rr-workshop-actions .is-subscribed { border-color: var(--color-accent-border); color: var(--color-accent-bright, var(--color-accent)); }
+.rr-workshop-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.rr-workshop-row { display: flex; align-items: center; gap: 14px; padding: 10px 12px; background: var(--color-bg-panel); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-lg); transition: border-color 0.14s ease, background-color 0.14s ease; }
+.rr-workshop-row:hover { border-color: var(--color-accent-border); background: var(--color-bg-base); }
+.rr-workshop-row img, .rr-workshop-row .rr-workshop-nopic { width: 56px; height: 56px; flex: none; object-fit: contain; background: var(--color-bg-deep); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-md); }
+.rr-workshop-kindpic { color: var(--color-accent); background: linear-gradient(145deg, var(--color-bg-deep), color-mix(in srgb, var(--color-accent) 14%, var(--color-bg-deep))) !important; }
+.rr-workshop-row-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.rr-workshop-row-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.rr-workshop-row-title { font-size: 13px; font-weight: 600; color: var(--color-text-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rr-workshop-tags { display: inline-flex; flex-wrap: nowrap; gap: 4px; flex: none; }
+.rr-workshop-tag { padding: 1px 7px; border-radius: var(--radius-pill); background: var(--color-accent-tint-15); border: 1px solid var(--color-accent-border); color: var(--color-accent-bright, var(--color-accent)); font-size: 10px; font-weight: 600; letter-spacing: 0.02em; white-space: nowrap; }
+.rr-workshop-row-desc { font-size: 11px; color: var(--color-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rr-workshop-browse-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; background: var(--color-bg-panel); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-lg); }
+.rr-workshop-search { flex: 1 1 200px; min-width: 140px; height: 30px; box-sizing: border-box; background: var(--color-bg-deep); border-color: var(--color-border); border-radius: var(--radius-md); }
+.rr-workshop-cat, .rr-workshop-sort { min-width: 136px; height: 30px; box-sizing: border-box; background: var(--color-bg-deep); border-color: var(--color-border); border-radius: var(--radius-md); }
+.rr-workshop-browse-bar .rr-button { height: 30px; box-sizing: border-box; border-radius: var(--radius-md); }
+.rr-workshop-actions .rr-button { border-radius: var(--radius-md); height: 30px; box-sizing: border-box; }
+.rr-workshop-play { min-width: 78px; text-align: center; background: var(--color-accent-tint-15); border-color: var(--color-accent-border); color: var(--color-accent-bright, var(--color-accent)); font-weight: 600; }
+.rr-workshop-play:hover:not(:disabled) { background: var(--color-accent-tint-25); border-color: var(--color-accent-bright, var(--color-accent)); }
+.rr-workshop-play.is-playing { background: var(--color-accent); border-color: var(--color-accent-bright, var(--color-accent)); color: var(--color-accent-on); }
+.rr-workshop-actions [data-act="sub"] { min-width: 112px; text-align: center; font-weight: 600; }
+.rr-workshop-actions .is-subscribed { background: color-mix(in srgb, var(--color-success) 26%, var(--color-bg-panel)); border-color: var(--color-success-border); color: var(--color-text-strong); }
+.rr-workshop-actions .is-subscribed:hover:not(:disabled) { background: color-mix(in srgb, var(--color-success) 38%, var(--color-bg-panel)); border-color: var(--color-success-border); }
+.rr-workshop-use { background: var(--color-bg-button); border-color: var(--color-border-input); color: var(--color-text-strong); }
+.rr-workshop-use:hover:not(:disabled) { background: var(--color-bg-button-hover); border-color: var(--color-accent-border); }
+.rr-workshop-ghost { background: transparent; border-color: var(--color-border-subtle); color: var(--color-text-muted); }
+.rr-workshop-ghost:hover:not(:disabled) { background: var(--color-bg-hover); border-color: var(--color-border-input); color: var(--color-text-strong); }
 .rr-workshop-pager { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 10px 0 4px; }
+.rr-workshop-pager .rr-button { background: var(--color-bg-panel); border-color: var(--color-border); border-radius: var(--radius-md); min-width: 84px; }
+.rr-workshop-pager .rr-button:hover:not(:disabled) { background: var(--color-bg-button-hover); border-color: var(--color-accent-border); }
 .rr-workshop-pager[hidden] { display: none; }
 .rr-workshop-pager-info { font-size: 11px; color: var(--color-text-muted); }
 .rr-workshop-line { min-height: 16px; color: var(--color-text-muted); }
