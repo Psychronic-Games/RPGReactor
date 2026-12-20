@@ -66,13 +66,18 @@
             Object.assign(look, { metalness: Math.max(0.85, look.metalness), roughness: Math.min(0.4, look.roughness), clearcoat: 0.3 });
         } else if (kind === 'hair') {
             const own = part.colors ? Array.from(part.colors.slice(0, 3)) : hexColor('#444444').slice(0, 3);
-            // A head of hair is drawn twice ('Hair' cut out, 'Hair soft' its edges): both shine alike, and little. Its
-            // cards are flat, and a card seen edge-on catches a strong highlight: at 0.32 (and 0.2 on the soft pass)
-            // dark hair showed silver slivers along every lock (owner, 2026-12-02).
-            const head = !part.onSkin && (part.name === 'Hair' || part.name === 'Hair soft'), white = head ? 0.25 : 0.35;
-            look.specularIntensity = part.envMapIntensity < 0.2 ? 0.025 : head ? 0.1 : 0.2;
+            // Head hair uses tinted anisotropic sheen across the strand direction (KHR_materials_anisotropy)
+            // so highlights form a silky hair halo without creating harsh white slivers on dark hair.
+            const head = !part.onSkin && (part.name === 'Hair' || part.name === 'Hair soft');
+            const gloss = Math.max(0, Math.min(1, Number.isFinite(+part.hairGloss) ? +part.hairGloss : 0.45));
+            const white = head ? 0.22 : 0.35;
+            look.specularIntensity = part.envMapIntensity < 0.2 ? 0.025 : head ? (0.12 + 0.22 * gloss) : 0.2;
             look.specularColor = own.map(c => c + (1 - c) * white);
-            if (head) look.roughness = 0.62;
+            if (head) {
+                look.roughness = 0.68 - 0.28 * gloss;
+                look.anisotropy = 0.30 + 0.48 * gloss;
+                look.anisotropyRotation = Math.PI / 2;
+            }
         } else if (kind === 'eye' && part.facetSurface) {
             Object.assign(look, { roughness: Math.max(0.38, look.roughness * 0.75), clearcoat: 0.35,
                 clearcoatRoughness: 0.35, envMapIntensity: 0.55 });
@@ -277,6 +282,9 @@
             });
             if (look && look.clearcoat) extension('KHR_materials_clearcoat', {
                 clearcoatFactor: look.clearcoat, clearcoatRoughnessFactor: look.clearcoatRoughness ?? 0
+            });
+            if (look && look.anisotropy > 0) extension('KHR_materials_anisotropy', {
+                anisotropyStrength: look.anisotropy, anisotropyRotation: look.anisotropyRotation ?? 0
             });
             if(part.iridescence){
                 const extension={iridescenceFactor:part.iridescence,iridescenceIor:part.iridescenceIOR ?? 1.3,

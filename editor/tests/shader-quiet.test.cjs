@@ -142,7 +142,7 @@ test('a material in view that changed keeps drawing with its program until the n
 
 test('the view does not mark a material ready while it still draws with its old program', () => {
     const source = read('reactor_3d.js');
-    assert.match(source, /const drawable = this\.materialReady\(renderer, material, object, scene, camera, now\), unsettled = this\._unsettled;/);
+    assert.match(source, /const drawable = this\.materialReady\(renderer, material, object, scene, camera, now(?:, passCs, sceneEnv)?\), unsettled = this\._unsettled;/);
     assert.match(source, /else if \(unsettled\) material\.__rrSeen = now;/);
     assert.match(source, /const passCap = weak \? this\.WEAK_PASS_COMPILES_PER_FRAME : this\.PASS_COMPILES_PER_FRAME;\n\s*if \(started >= passCap \|\| this\.readsOwed\(\) \|\| \(weak && this\._inFlight >= this\.WEAK_MAX_IN_FLIGHT\)\) \{ ready = false; continue; \}/);
 });
@@ -201,4 +201,134 @@ test('a merged group\'s pictures are the worker\'s own bytes, not a copy of them
     const models = read('reactor_3d_models.js');
     assert.match(models, /if \(data\) return new Uint8Array\(data\);/);
     assert.doesNotMatch(models, /out\.set\(new Uint8Array\(data\)\)/);
+});
+
+test('ShaderWarmup ignores scene.environment on non-PBR materials and checks props.environment for PBR', () => {
+    const W = R.ShaderWarmup;
+    const env = { isTexture: true, id: 'sky-env' };
+    const pmrem = { isTexture: true, id: 'pmrem-env' };
+    const basic = { isMeshBasicMaterial: true, envMap: null };
+    const sprite = { isSpriteMaterial: true, envMap: null };
+    const std = { isMeshStandardMaterial: true, envMap: null };
+    assert.equal(W.wantEnvFor(basic, env), null, 'MeshBasicMaterial does not sample scene.environment');
+    assert.equal(W.wantEnvFor(sprite, env), null, 'SpriteMaterial does not sample scene.environment');
+    assert.equal(W.wantEnvFor(std, env), env, 'MeshStandardMaterial uses scene.environment');
+    assert.equal(W.envMismatchFor(basic, { envMap: null }, W.wantEnvFor(basic, env)), false, 'MeshBasicMaterial never triggers envMismatch');
+    assert.equal(W.envMismatchFor(std, { environment: env, envMap: pmrem }, W.wantEnvFor(std, env)), false, 'PMREM envMap on props does not trigger false mismatch when props.environment matches');
+    assert.equal(W.envMismatchFor(std, { environment: null, envMap: null }, W.wantEnvFor(std, env)), true, 'MeshStandardMaterial detects genuine scene.environment change');
+});
+
+test('setMapFog uses zero-density FogExp2 for clear maps on real Three.js and HalfLight.hasFog ignores zero density', () => {
+    const T = global.THREE;
+    const scene = Object.create(R.MapScene.prototype);
+    scene._scene = { fog: null };
+    scene.setMapFog({ mode: 'exponential', color: '#445566', density: 0.05 });
+    assert.equal(scene._scene.fog.isFogExp2, true);
+    assert.equal(R.HalfLight.hasFog(scene._scene), true);
+    scene.setMapFog({ mode: 'none' });
+    assert.equal(scene._scene.fog.isFogExp2, true, 'keeps FogExp2 (fogKind=2) to avoid shader recompiles on map transitions');
+    assert.equal(scene._scene.fog.density, 0, 'zero density produces pixel-identical no-fog output');
+    assert.equal(R.HalfLight.hasFog(scene._scene), false, 'HalfLight skips fog math when density is 0');
+    assert.ok(T);
+});
+
+test('ShaderWarmup.picturesReady inspects __reactorGroundSlope cliff and ground textures', () => {
+    const W = R.ShaderWarmup;
+    const renderer = { properties: new WeakMap() };
+    const cliffTex = { isTexture: true, version: 1, image: { width: 1024, height: 1024 }, userData: {} };
+    const mat = { __reactorGroundSlope: { cliff: cliffTex } };
+    assert.equal(W.picturesReady(renderer, mat), false, 'un-uploaded cliff texture on __reactorGroundSlope is detected and queued');
+    const q = W.queueOf(renderer);
+    assert.equal(q.asked.has(cliffTex), true, 'cliff texture was queued for upload');
+});
+
+test('Openings.prepareViews runs GeometryDetail before passHide and passes scene (not drawRoot) to passHide', () => {
+    const surround = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_3d_surround.js'), 'utf8');
+    const idxDetail = surround.indexOf('portalLods = R.GeometryDetail.begin(drawRoot, view, h, target)');
+    const idxPassHide = surround.indexOf('hiddenPortal = R.ShaderWarmup.passHide(renderer, scene, view, "opening")');
+    assert.ok(idxDetail > 0, 'GeometryDetail.begin present in prepareViews');
+    assert.ok(idxPassHide > idxDetail, 'passHide runs after GeometryDetail.begin and receives scene, not drawRoot');
+});
+
+test('Reflections.update throttles cubemap mipmap regeneration via mipmapsAutoUpdate', () => {
+    const lighting = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_3d_lighting.js'), 'utf8');
+    assert.match(lighting, /mipmapsAutoUpdate = mipNow/);
+    assert.match(lighting, /mipmapsAutoUpdate = true/);
+});
+
+test('ShaderWarmup.passHide deduplicates ready materials per pass and checks scene environment', () => {
+    const W = R.ShaderWarmup;
+    let picCalls = 0;
+    const origPic = W.picturesReady;
+    const origSup = W.supported;
+    W.supported = () => true;
+    W.picturesReady = () => { picCalls++; return true; };
+    try {
+        const mat = { isMaterial: true, isMeshBasicMaterial: true, visible: true, version: 1, fog: false, __rrPasses: { cube: { version: 1, fogKind: 0, env: null, ready: true, started: 0 } } };
+        const m1 = { isMesh: true, visible: true, material: mat, children: [] };
+        const m2 = { isMesh: true, visible: true, material: mat, children: [] };
+        const m3 = { isMesh: true, visible: true, material: mat, children: [] };
+        const scene = { visible: true, fog: null, environment: null, children: [m1, m2, m3] };
+        const hidden = W.passHide({}, scene, {}, 'cube');
+        assert.equal(hidden, null);
+        assert.equal(picCalls, 1, 'shared warm material is checked once per passHide call instead of once per mesh');
+    } finally {
+        W.picturesReady = origPic;
+        W.supported = origSup;
+    }
+});
+
+test('syncCharacterModels pre-resolves climbLadder library clips on maps with ladders or levels', () => {
+    const models = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_3d_models.js'), 'utf8');
+    assert.match(models, /_climbClipWarmed/);
+    assert.match(models, /c\.__reactorLibrary\.id === "climbLadder"/);
+});
+
+test('HalfHaze.warmList warms fogged variants including waterHazeMaterial', () => {
+    const prev = R.HalfHaze._warmList;
+    R.HalfHaze._warmList = null;
+    try {
+        const list = R.HalfHaze.warmList();
+        const hazeEntries = list.filter(e => e.output === 'small' && e.camera && e.camera.isPerspectiveCamera);
+        assert.ok(hazeEntries.length >= 3, 'includes lamp haze, instanced haze, water haze, and halo feeder');
+        for (const entry of hazeEntries) {
+            assert.ok(entry.scene.fog && entry.scene.fog.isFogExp2 && entry.scene.fog.density === 0,
+                'each haze/halo warmup scene uses zero-density FogExp2 so USE_FOG matches live maps');
+        }
+        assert.ok(hazeEntries.some(e => e.material && e.material.uniforms && e.material.uniforms.rrLift),
+            'includes waterHazeMaterial in warmList');
+    } finally {
+        R.HalfHaze._warmList = prev;
+    }
+});
+
+test('ShaderWarmup.passHide separates morph-target and non-morph pass entries', () => {
+    const W = R.ShaderWarmup;
+    const origPic = W.picturesReady, origSup = W.supported, origComp = W.compileGuarded;
+    const compiled = [];
+    W.supported = () => true;
+    W.picturesReady = () => true;
+    W.compileGuarded = (r, obj) => { compiled.push(obj); return Promise.resolve(); };
+    try {
+        const mat = { isMaterial: true, isMeshBasicMaterial: true, visible: true, version: 1, fog: false, __rrPasses: { mirror: { version: 1, fogKind: 0, env: null, ready: true, started: 0 } } };
+        const morphed = { isMesh: true, visible: true, material: mat, geometry: { morphAttributes: { position: [{}] } }, children: [] };
+        const scene = { visible: true, fog: null, environment: null, children: [morphed] };
+        const hidden = W.passHide({}, scene, {}, 'mirror');
+        assert.ok(hidden && hidden.includes(morphed), 'morphed mesh does not reuse non-morph mirror pass entry');
+        assert.equal(compiled.length, 1);
+        assert.ok(mat.__rrPasses['mirror:m'], 'morphed variant tracked under :m pass key');
+    } finally {
+        W.picturesReady = origPic;
+        W.supported = origSup;
+        W.compileGuarded = origComp;
+    }
+});
+
+test('GpuEffects warms colourPass on viewport init and Neighbors avoids same-frame stage/upkeep/strip collisions', () => {
+    const fx = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_3d_effects.js'), 'utf8');
+    assert.match(fx, /this\.warmColourPass\(entry\)/);
+    const surround = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_3d_surround.js'), 'utf8');
+    assert.match(surround, /N\.upkeep = function\(frame\) \{\s*if \(N\._upkeptAt === frame \|\| \(frame > 0 && N\._builtAt === frame\)\) return false;/);
+    assert.match(surround, /N\.strip = function\(scene\) \{[\s\S]*?if \(frame > 0 && N\._builtAt === frame\) return;/);
+    assert.match(surround, /FAST_PACE:\s*3/);
 });

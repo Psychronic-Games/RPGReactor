@@ -3202,6 +3202,10 @@ Reactor3D.Reflections = {
             // to change it. Bind the safe inputs for the entire capture
             // before any mesh can read the cube it is being drawn into.
             this.bind(renderer);
+            // Regenerate cubemap mipmaps once when the initial 6-face pass finishes and once per 6 face draws
+            // thereafter (instead of after every single face draw at 30 Hz); mip 0 still updates on every face.
+            const mipNow = !this._ready ? (this._face === 0 && this._tick >= 6) : (this._face === 0 || (this._tick % 6 === 0));
+            if (this._target && this._target.texture) this._target.texture.mipmapsAutoUpdate = mipNow;
             renderer.setRenderTarget(this._target, face);
             const walk = Reactor3D.SceneWalk && Reactor3D.SceneWalk.hold ? Reactor3D.SceneWalk.hold(scene, true) : null;
             const detail = Reactor3D.GeometryDetail;
@@ -3214,6 +3218,7 @@ Reactor3D.Reflections = {
             const draw = () => Reactor3D.withSkyAt(scene, position, () => renderer.render(scene, camera));
             try { if (bones && bones.still) bones.still(draw); else draw(); }
             finally {
+                if (this._target && this._target.texture) this._target.texture.mipmapsAutoUpdate = true;
                 if (warming) Reactor3D.ShaderWarmup.show(warming);
                 if (iCull) Reactor3D.InstanceCull.show(iCull);
                 if (fCull) Reactor3D.FrustumCullHolders.end(fCull);
@@ -4368,7 +4373,7 @@ Reactor3D.Mirrors = {
         // detail: 8.7M triangles in North Haven's raid, four times the frame's own draw.
         const walk = Reactor3D.SceneWalk && Reactor3D.SceneWalk.hold ? Reactor3D.SceneWalk.hold(scene, true) : null;
         const detail = Reactor3D.GeometryDetail;
-        const swaps = detail && !detail._active ? detail.begin(scene, out, height) : null;
+        const swaps = detail && !detail._active ? detail.begin(scene, out, height, null, renderer) : null;
         if (swaps) detail._active = swaps;
         if (area) this.narrow(out, target, area, width, height);
         const fCull = Reactor3D.FrustumCullHolders ? Reactor3D.FrustumCullHolders.begin(scene, out) : null;
@@ -5296,7 +5301,10 @@ Reactor3D.CasterMerge = {
     // Rigid parts on one anchor merge too (a vehicle's pieces, a worn gauntlet's); false: skinned parts only, as before.
     rigid: true,
     // A rigid part seen moving against its anchor in this many passes draws itself from then on (a wheel, a turret).
-    MOVES_VOLATILE: 3,
+    MOVES_VOLATILE: 1,
+    // Most vertices a single rigid stand-in may merge: copying 600K+ vertices (~15 MB) on the main thread costs
+    // far more than drawing the parts already resident on the GPU.
+    MAX_RIGID_VERTICES: 120000,
     group(scene) {
         let group = scene.userData.rrCasterStandIns;
         if (!group || group.parent !== scene) {
@@ -5401,10 +5409,12 @@ Reactor3D.CasterMerge = {
             const anchor = this.anchorOf(child, root);
             const key = caster.id + "|" + anchor.uuid;
             let entry = groups.get(key);
-            if (!entry) groups.set(key, entry = { caster, anchor, parts: [] });
+            if (!entry) groups.set(key, entry = { caster, anchor, parts: [], vertices: 0 });
             entry.parts.push(child);
+            entry.vertices += position.count;
         });
-        return [...groups.values()].filter(entry => entry.parts.length >= this.MIN_PARTS);
+        return [...groups.values()].filter(entry => entry.parts.length >= this.MIN_PARTS
+            && !(this.MAX_RIGID_VERTICES > 0 && entry.vertices > this.MAX_RIGID_VERTICES));
     },
     /** One rigid geometry of the parts, in their anchor's frame as they stand now; `rel` keeps each part's place there. */
     mergeRigid(parts, anchor, withUv) {
@@ -5422,14 +5432,35 @@ Reactor3D.CasterMerge = {
             this.relative(part, inverse, rel, j * 16);
             m.fromArray(rel, j * 16);
             const g = part.geometry, p = g.attributes.position, t = g.attributes.uv, n = p.count;
-            for (let i = 0; i < n; i++) {
-                const o = v + i;
-                at.set(p.getX(i), p.getY(i), p.getZ(i)).applyMatrix4(m);
-                position[o * 3] = at.x; position[o * 3 + 1] = at.y; position[o * 3 + 2] = at.z;
-                if (uv) { uv[o * 2] = t.getX(i); uv[o * 2 + 1] = t.getY(i); }
+            const me = m.elements;
+            const m0 = me[0], m1 = me[1], m2 = me[2], m4 = me[4], m5 = me[5], m6 = me[6], m8 = me[8], m9 = me[9], m10 = me[10], m12 = me[12], m13 = me[13], m14 = me[14];
+            if (!p.isInterleavedBufferAttribute && !p.normalized && p.itemSize === 3 && p.array) {
+                const pa = p.array;
+                for (let i = 0, s3 = 0, d3 = v * 3; i < n; i++, s3 += 3, d3 += 3) {
+                    const x = pa[s3], y = pa[s3 + 1], z = pa[s3 + 2];
+                    position[d3] = m0 * x + m4 * y + m8 * z + m12;
+                    position[d3 + 1] = m1 * x + m5 * y + m9 * z + m13;
+                    position[d3 + 2] = m2 * x + m6 * y + m10 * z + m14;
+                }
+            } else {
+                for (let i = 0; i < n; i++) {
+                    const o = v + i;
+                    at.set(p.getX(i), p.getY(i), p.getZ(i)).applyMatrix4(m);
+                    position[o * 3] = at.x; position[o * 3 + 1] = at.y; position[o * 3 + 2] = at.z;
+                }
             }
-            if (g.index) { const src = g.index; for (let i = 0; i < src.count; i++) index[k++] = src.getX(i) + v; }
-            else for (let i = 0; i < n; i++) index[k++] = v + i;
+            if (uv) {
+                if (!t.isInterleavedBufferAttribute && !t.normalized && t.itemSize === 2 && t.array) {
+                    uv.set(t.array.length === n * 2 ? t.array : t.array.subarray(0, n * 2), v * 2);
+                } else {
+                    for (let i = 0; i < n; i++) { const o = (v + i) * 2; uv[o] = t.getX(i); uv[o + 1] = t.getY(i); }
+                }
+            }
+            if (g.index) {
+                const src = g.index, sa = src.array, cnt = src.count;
+                if (sa) for (let i = 0; i < cnt; i++) index[k++] = sa[i] + v;
+                else for (let i = 0; i < cnt; i++) index[k++] = src.getX(i) + v;
+            } else for (let i = 0; i < n; i++) index[k++] = v + i;
             v += n;
         });
         const geometry = new THREE.BufferGeometry();
@@ -5509,17 +5540,56 @@ Reactor3D.CasterMerge = {
             const g = part.geometry, p = g.attributes.position, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, t = g.attributes.uv, n = p.count;
             // Through its bind matrix: what its bones are given, so the stand-in is bound at the identity.
             const bind = part.bindMatrix, identity = this.isIdentity(bind);
-            for (let i = 0; i < n; i++) {
-                const o = v + i;
-                at.set(p.getX(i), p.getY(i), p.getZ(i));
-                if (!identity) at.applyMatrix4(bind);
-                position[o * 3] = at.x; position[o * 3 + 1] = at.y; position[o * 3 + 2] = at.z;
-                skinIndex[o * 4] = si.getX(i); skinIndex[o * 4 + 1] = si.getY(i); skinIndex[o * 4 + 2] = si.getZ(i); skinIndex[o * 4 + 3] = si.getW(i);
-                skinWeight[o * 4] = sw.getX(i); skinWeight[o * 4 + 1] = sw.getY(i); skinWeight[o * 4 + 2] = sw.getZ(i); skinWeight[o * 4 + 3] = sw.getW(i);
-                if (uv) { uv[o * 2] = t.getX(i); uv[o * 2 + 1] = t.getY(i); }
+            if (!p.isInterleavedBufferAttribute && !p.normalized && p.itemSize === 3 && p.array) {
+                const pa = p.array;
+                if (identity) {
+                    position.set(pa.length === n * 3 ? pa : pa.subarray(0, n * 3), v * 3);
+                } else {
+                    const me = bind.elements;
+                    const m0 = me[0], m1 = me[1], m2 = me[2], m4 = me[4], m5 = me[5], m6 = me[6], m8 = me[8], m9 = me[9], m10 = me[10], m12 = me[12], m13 = me[13], m14 = me[14];
+                    for (let i = 0, s3 = 0, d3 = v * 3; i < n; i++, s3 += 3, d3 += 3) {
+                        const x = pa[s3], y = pa[s3 + 1], z = pa[s3 + 2];
+                        position[d3] = m0 * x + m4 * y + m8 * z + m12;
+                        position[d3 + 1] = m1 * x + m5 * y + m9 * z + m13;
+                        position[d3 + 2] = m2 * x + m6 * y + m10 * z + m14;
+                    }
+                }
+            } else {
+                for (let i = 0; i < n; i++) {
+                    const o = (v + i) * 3;
+                    at.set(p.getX(i), p.getY(i), p.getZ(i));
+                    if (!identity) at.applyMatrix4(bind);
+                    position[o] = at.x; position[o + 1] = at.y; position[o + 2] = at.z;
+                }
             }
-            if (g.index) { const src = g.index; for (let i = 0; i < src.count; i++) index[k++] = src.getX(i) + v; }
-            else for (let i = 0; i < n; i++) index[k++] = v + i;
+            if (!si.isInterleavedBufferAttribute && !si.normalized && si.itemSize === 4 && si.array) {
+                skinIndex.set(si.array.length === n * 4 ? si.array : si.array.subarray(0, n * 4), v * 4);
+            } else {
+                for (let i = 0; i < n; i++) {
+                    const o = (v + i) * 4;
+                    skinIndex[o] = si.getX(i); skinIndex[o + 1] = si.getY(i); skinIndex[o + 2] = si.getZ(i); skinIndex[o + 3] = si.getW(i);
+                }
+            }
+            if (!sw.isInterleavedBufferAttribute && !sw.normalized && sw.itemSize === 4 && sw.array) {
+                skinWeight.set(sw.array.length === n * 4 ? sw.array : sw.array.subarray(0, n * 4), v * 4);
+            } else {
+                for (let i = 0; i < n; i++) {
+                    const o = (v + i) * 4;
+                    skinWeight[o] = sw.getX(i); skinWeight[o + 1] = sw.getY(i); skinWeight[o + 2] = sw.getZ(i); skinWeight[o + 3] = sw.getW(i);
+                }
+            }
+            if (uv) {
+                if (!t.isInterleavedBufferAttribute && !t.normalized && t.itemSize === 2 && t.array) {
+                    uv.set(t.array.length === n * 2 ? t.array : t.array.subarray(0, n * 2), v * 2);
+                } else {
+                    for (let i = 0; i < n; i++) { const o = (v + i) * 2; uv[o] = t.getX(i); uv[o + 1] = t.getY(i); }
+                }
+            }
+            if (g.index) {
+                const src = g.index, sa = src.array, cnt = src.count;
+                if (sa) for (let i = 0; i < cnt; i++) index[k++] = sa[i] + v;
+                else for (let i = 0; i < cnt; i++) index[k++] = src.getX(i) + v;
+            } else for (let i = 0; i < n; i++) index[k++] = v + i;
             v += n;
         }
         const geometry = new THREE.BufferGeometry();
@@ -5603,6 +5673,15 @@ Reactor3D.CasterMerge = {
             record.stale = false;
         }
         if (!record.list.length) return null;
+        // If this character was carried across a border or level into a new scene (Neighbors.carryParty),
+        // re-parent its existing stand-ins into the new scene's group rather than losing them to sweep/rebuild.
+        let curScene = root; while (curScene.parent) curScene = curScene.parent;
+        const targetGroup = curScene ? this.group(curScene) : null;
+        if (targetGroup) {
+            for (const entry of record.list) {
+                if (entry.mesh && entry.mesh.parent !== targetGroup) targetGroup.add(entry.mesh);
+            }
+        }
         const merged = record.parts;
         merged.clear();
         const bit = 1 << Reactor3D.SHADOW_LAYER_DYNAMIC;
@@ -5696,15 +5775,19 @@ Reactor3D.CasterMerge = {
 Reactor3D.CasterCrowd = {
     enabled: true,
     // The most vertices taken into a pool in one pass; the rest wait (and draw themselves) for later passes.
-    APPEND_VERTICES: 120000,
+    APPEND_VERTICES: 16000,
     // Passes an entry may go unused before its room is given back (to the next entry that fits in it).
     UNUSED_PASSES: 240,
     // A pool's first room, in vertices (and three indices a vertex).
-    START_VERTICES: 262144,
+    START_VERTICES: 16384,
     // How often (passes) a pool in use looks for entries gone.
     SWEEP_EVERY: 60,
-    // The most indices one lone skinned shape may bring (a 150k-triangle actor whose shadow has no coarser level stays out).
+    // The most indices/vertices one shape may bring (a huge prop/actor draws itself: copying it into the pool costs far more than the 1 draw it saves).
     MAX_ENTRY_INDICES: 120000,
+    MAX_ENTRY_VERTICES: 45000,
+    // Hard ceiling per pool so no scene ever reallocates/re-uploads tens of megabytes mid-frame via gl.bufferData.
+    MAX_POOL_VERTICES: 262144,
+    MAX_POOL_INDICES: 786432,
     _pools: new Map(),
     _active: null,
     _pending: null,
@@ -5758,9 +5841,14 @@ Reactor3D.CasterCrowd = {
     },
     /** Room for `v` vertices and `i` indices more: a pool outgrown is made again at twice the size (all of it sent once). */
     reserve(pool, v, i) {
-        if (pool.vertices + v <= pool.capV && pool.indices + i <= pool.capI) return;
+        if (pool.vertices + v <= pool.capV && pool.indices + i <= pool.capI) return true;
+        if ((this.MAX_POOL_VERTICES > 0 && pool.vertices + v > this.MAX_POOL_VERTICES)
+            || (this.MAX_POOL_INDICES > 0 && pool.indices + i > this.MAX_POOL_INDICES)) return false;
         // Room enough at first that a party goes in without the pool being made again (each time is one upload of all of it).
-        const capV = Math.max(this.START_VERTICES, pool.capV, (pool.vertices + v) * 2), capI = Math.max(this.START_VERTICES * 3, pool.capI, (pool.indices + i) * 2);
+        let capV = Math.max(this.START_VERTICES, pool.capV, (pool.vertices + v) * 2);
+        let capI = Math.max(this.START_VERTICES * 3, pool.capI, (pool.indices + i) * 2);
+        if (this.MAX_POOL_VERTICES > 0) capV = Math.min(this.MAX_POOL_VERTICES, Math.max(capV, pool.vertices + v));
+        if (this.MAX_POOL_INDICES > 0) capI = Math.min(this.MAX_POOL_INDICES, Math.max(capI, pool.indices + i));
         const old = pool.geometry, g = new THREE.BufferGeometry();
         const position = new Float32Array(capV * 3), skinIndex = new Uint16Array(capV * 4), skinWeight = new Float32Array(capV * 4), index = new Uint32Array(capI);
         if (old) {
@@ -5778,6 +5866,7 @@ Reactor3D.CasterCrowd = {
         pool.geometry = g; pool.capV = capV; pool.capI = capI; pool.sent = false;
         if (pool.mesh) pool.mesh.geometry = g;
         if (old) old.dispose();
+        return true;
     },
     /**
      * One entry's shape into the pool. `source` is a geometry in its skin's bind space at the identity (a stand-in, or
@@ -5786,12 +5875,14 @@ Reactor3D.CasterCrowd = {
      */
     append(pool, key, root, source, skeleton, bone, toBind) {
         const p = source.attributes.position, idx = source.index, m = idx ? idx.count : p.count;
+        if ((this.MAX_ENTRY_INDICES > 0 && m > this.MAX_ENTRY_INDICES) || (this.MAX_ENTRY_VERTICES > 0 && !idx && p.count > this.MAX_ENTRY_VERTICES)) return null;
         // A distance level is an index list over its model's whole buffer: only the vertices it uses are taken.
         let used = null, n = p.count;
         if (idx) {
             const map = new Int32Array(p.count).fill(-1);
             n = 0;
             for (let j = 0; j < m; j++) { const k = idx.getX(j); if (map[k] < 0) map[k] = n++; }
+            if (this.MAX_ENTRY_VERTICES > 0 && n > this.MAX_ENTRY_VERTICES) return null;
             used = map;
         }
         let v0, i0, room = null;
@@ -5805,7 +5896,10 @@ Reactor3D.CasterCrowd = {
             pool.holes -= n;
             break;
         }
-        if (!room) { this.reserve(pool, n, m); v0 = pool.vertices; i0 = pool.indices; }
+        if (!room) {
+            if (!this.reserve(pool, n, m)) return null;
+            v0 = pool.vertices; i0 = pool.indices;
+        }
         const g = pool.geometry;
         const position = g.attributes.position.array, skinIndex = g.attributes.skinIndex.array, skinWeight = g.attributes.skinWeight.array, index = g.index.array;
         const si = source.attributes.skinIndex, sw = source.attributes.skinWeight;
@@ -7126,7 +7220,7 @@ Reactor3D.Shadows = {
         let total = 0, anySkinned = false;
         if (detail && detail.shadowTriangles) {
             total = detail.shadowTriangles(root, this.quality().size, distance, Reactor3D.SHADOW_NEAR);
-            root.traverse(child => { if (child.isSkinnedMesh) anySkinned = true; });
+            anySkinned = !!data.rrShadowTrisSkinned;
         }
         else root.traverse(child => {
             if (!child.isMesh || !child.geometry) return;
@@ -7998,6 +8092,8 @@ Reactor3D.Shadows = {
         if (record.ready) return true;
         if (now - record.started > W.TIMEOUT_MS) { record.ready = true; return true; }
         if (record.begun || (W.readsOwed && W.readsOwed())) return false;
+        const inFlight = W.inFlightFor ? W.inFlightFor(renderer) : W._inFlight;
+        if (now >= (W.unseenUntil || 0) && W.MAX_IN_FLIGHT > 0 && inFlight >= W.MAX_IN_FLIGHT) return false;
         if (budget && budget.left <= 0) return false;
         record.begun = true;
         if (budget) budget.left--;
@@ -10929,6 +11025,14 @@ Reactor3D.LightVolume = {
     compileTarget() {
         return this._compileTarget || (this._compileTarget = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false, stencilBuffer: false }));
     },
+    /** Pre-compile both shadowed and unshadowed volume bake programs during unseen arrival so the first baked light mid-walk never stalls ~95 ms. */
+    warmAhead(renderer) {
+        if (!this.on() || !renderer || !this.supported(renderer)) return;
+        const b1 = this.bakeMaterial(true);
+        if (b1) this.bakeReady(renderer, b1);
+        const b0 = this.bakeMaterial(false);
+        if (b0) this.bakeReady(renderer, b0);
+    },
 
     frameStatic(renderer, mapScene, mapData, focus) {
         const u = this.uniforms();
@@ -12046,7 +12150,7 @@ Reactor3D.HalfLight = {
     },
     hasFog(scene) {
         const f = scene && scene.fog;
-        return !!(f && (f.isFog || f.isFogExp2));
+        return !!(f && (f.isFog || (f.isFogExp2 && f.density > 0)));
     },
 
     /**
@@ -12070,6 +12174,9 @@ Reactor3D.HalfLight = {
     warmAhead(renderer, kind) {
         const W = Reactor3D.ShaderWarmup;
         if (!this._expected || !W || !W.enabled || !W.supported(renderer)) return;
+        const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+        const inFlight = W.inFlightFor ? W.inFlightFor(renderer) : W._inFlight;
+        if (now >= (W.unseenUntil || 0) && W.MAX_IN_FLIGHT > 0 && inFlight >= W.MAX_IN_FLIGHT) return;
         for (const { wet, sheen } of this._expected) {
             const quad = kind === "light" ? this.program(renderer, sheen) : kind === "upsample" ? this.upsampleProgram(renderer, wet, sheen) : this.combineQuad(wet, sheen);
             if (quad.warmed === renderer) continue;

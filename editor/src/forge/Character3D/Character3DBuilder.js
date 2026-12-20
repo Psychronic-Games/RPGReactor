@@ -607,7 +607,7 @@ class Character3DBuilder {
     }
 
     _cards(items, act) {
-        return items.map(({ id, label, html }) => `<div class="rr-c3d-card"><div class="rr-c3d-card-head"><span>${this._t(label)}</span><button class="rr-c3d-remove" data-act="${act}" data-id="${id}" title="${this._t('Remove')}">✕</button></div>${html}</div>`).join('');
+        return items.map(({ id, label, html, footer }) => `<div class="rr-c3d-card"><div class="rr-c3d-card-head"><span class="rr-c3d-card-title">${this._t(label)}</span><button class="rr-c3d-remove" data-act="${act}" data-id="${id}" title="${this._t('Remove')}">✕</button></div><div class="rr-c3d-card-body">${html}</div><div class="rr-c3d-card-foot">${footer || ''}</div></div>`).join('');
     }
 
     _onInput(event, committed) {
@@ -1053,7 +1053,7 @@ class Character3DBuilder {
         const colors = ['#0e0c0b', '#2a1d15', '#3b2a1e', '#6a4428', '#8a3a1c', '#b8632a', '#d8b070', '#efe2b8', '#8a8a8a', '#e8e8e8', '#2a4ab0', '#2a8a4a', '#d84a9a', '#7a3ab8', '#c02020'];
         const h = this.recipe.hair;
         const options = list => list.map(x => ({ id: x.id, label: x.label, group: x.group }));
-        let out = this._section('Hair') + this._picker('hair.style', 'Style', options(H.STYLES), 'hair') + this._color('hair.color', 'Color', colors) + this._color('hair.tipColor', 'Tip color', [], true);
+        let out = this._section('Hair') + this._picker('hair.style', 'Style', options(H.STYLES), 'hair') + this._color('hair.color', 'Color', colors) + this._color('hair.rootColor', 'Root color', colors.slice(0, 9), true) + this._color('hair.tipColor', 'Tip color', [], true);
         if (h.style !== 'bald') {
             out += [
                 { path: 'hair.length', label: 'Length', natural: [0.3, 2.5], format: 'x' },
@@ -1064,7 +1064,8 @@ class Character3DBuilder {
                 { path: 'hair.strandWidth', label: 'Lock thickness', natural: [0.5, 1.8], format: 'x' },
                 { path: 'hair.fringe', label: 'Bangs', natural: [0, 1] },
                 { path: 'hair.hairline', label: 'Receding', natural: [0, 1] },
-                { path: 'hair.highlights', label: 'Highlights', natural: [0, 1] }
+                { path: 'hair.highlights', label: 'Highlights', natural: [0, 1] },
+                { path: 'hair.gloss', label: 'Gloss', natural: [0, 1] }
             ].map(s => this._slider(s)).join('') + this._select('hair.part', 'Part', (H.PARTS || ['center', 'left', 'right', 'none']).map(p => [p, this._cap(p === 'none' ? 'None' : p)]));
         }
         out += this._section('Facial hair') + this._picker('hair.facial.style', 'Style', options(H.FACIAL), 'facial');
@@ -1131,7 +1132,7 @@ class Character3DBuilder {
             // (cleared, it comes back); its main color, second color and trim each move on their own.
             if (g.transfer) {
                 const html = this._color(`outfit.${i}.color`, 'Color', swatches, true) + this._color(`outfit.${i}.color2`, 'Second color', [], true) + this._color(`outfit.${i}.trim`, 'Trim', [], true);
-                return { id: item.id, label: g.label, html:html+wearable };
+                return { id: item.id, label: g.label, html, footer: wearable };
             }
             // A modeled garment shows its own picture until a color is chosen (cleared, it comes back); its
             // pattern and trim are in the picture.
@@ -1140,7 +1141,7 @@ class Character3DBuilder {
                 let html = this._color(`outfit.${i}.color`, 'Color', swatches, true);
                 if (fitted && (fitted.regions > 1 || item.id==='mh_viking_tunic')) html += this._color(`outfit.${i}.color2`, item.id==='mh_viking_tunic'?'Mail color':'Second color', [], true);
                 if(item.id==='mh_viking_tunic')html+=this._color(`outfit.${i}.trim`,'Embroidery color',[],true)+this._slider({path:`outfit.${i}.textureContrast`,label:'Fabric contrast',natural:[.5,1.5],extreme:[.5,1.5]});
-                return { id: item.id, label: g.label, html:html+wearable };
+                return { id: item.id, label: g.label, html, footer: wearable };
             }
             let html = this._color(`outfit.${i}.color`, 'Color', swatches);
             html += this._color(`outfit.${i}.color2`, 'Second color', []) + this._color(`outfit.${i}.trim`, 'Trim', [], true);
@@ -1170,7 +1171,7 @@ class Character3DBuilder {
             // Wear and damage (RRCharacterWear): grime, fading, frayed hems, holes, patches and tape as it grows.
             html += this._slider({ path: `outfit.${i}.wear`, label: 'Wear', natural: [0, 1] });
             if(RRCharacterMarks.supports(g,item))html+=RRCharacterMarks.panel(this,`outfit.${i}.mark`,item.mark,{garment:true});
-            return { id: item.id, label: g.label, html:html+wearable };
+            return { id: item.id, label: g.label, html, footer: wearable };
         });
         // [outfit transfer] An outfit taken off one of the project's own humanoid models.
         const take = window.RRCharacterOutfitTransfer && this._project() ? `<div class="rr-c3d-tiles"><button class="rr-c3d-tile rr-c3d-import-add" data-act="take-outfit"><span class="rr-c3d-nothumb">+</span><span class="rr-c3d-tile-label">${this._t('+ From model…')}</span></button></div>` : '';
@@ -1191,14 +1192,14 @@ class Character3DBuilder {
                 const swatches = ['#f2f0ea', '#1f1f24', '#2f4468', '#7a3b3b', '#3e5a32', '#5a3d22', '#8a8e96', '#c9a35a'];
                 if (g.transfer) {
                     const html = this._color(`outfit.${i}.color`, 'Color', swatches, true) + this._color(`outfit.${i}.color2`, 'Second color', [], true) + this._color(`outfit.${i}.trim`, 'Trim', [], true);
-                    return { id: item.id, label: g.label, html:html+wearable };
+                    return { id: item.id, label: g.label, html, footer: wearable };
                 }
                 if (g.modeled) {
                     const fitted = this.pack && typeof RRCharacterClothes !== 'undefined' && RRCharacterClothes.load(this.pack).garments.get(item.id);
                     let html = this._color(`outfit.${i}.color`, 'Color', swatches, true);
                     if (fitted && (fitted.regions > 1 || item.id==='mh_viking_tunic')) html += this._color(`outfit.${i}.color2`, item.id==='mh_viking_tunic'?'Mail color':'Second color', [], true);
                     if(item.id==='mh_viking_tunic')html+=this._color(`outfit.${i}.trim`,'Embroidery color',[],true)+this._slider({path:`outfit.${i}.textureContrast`,label:'Fabric contrast',natural:[.5,1.5],extreme:[.5,1.5]});
-                    return { id: item.id, label: g.label, html:html+wearable };
+                    return { id: item.id, label: g.label, html, footer: wearable };
                 }
                 let html = this._color(`outfit.${i}.color`, 'Color', swatches);
                 html += this._color(`outfit.${i}.color2`, 'Second color', []) + this._color(`outfit.${i}.trim`, 'Trim', [], true);
@@ -1225,7 +1226,7 @@ class Character3DBuilder {
                 html += this._slider({ path: `outfit.${i}.trimWidth`, label: 'Trim width', natural: [0, 0.25] });
                 html += this._slider({ path: `outfit.${i}.wear`, label: 'Wear', natural: [0, 1] });
                 if(RRCharacterMarks.supports(g,item))html+=RRCharacterMarks.panel(this,`outfit.${i}.mark`,item.mark,{garment:true});
-                return { id: item.id, label: g.label, html:html+wearable };
+                return { id: item.id, label: g.label, html, footer: wearable };
             });
         }
         return this._section('Garments') + add
@@ -1398,8 +1399,10 @@ class Character3DBuilder {
             + this._slider({ path: 'skinPattern.blush', label: 'Blush', natural: [0, 1] }) + this._color('skinPattern.eyeshadow', 'Eye shadow', ['#6a3a8a', '#2a4a8a', '#1a1a1a', '#8a5a3a'], true);
         if (sp.eyeshadow) out += this._slider({ path: 'skinPattern.shadowAmount', label: 'Shadow strength', natural: [0, 1] });
         out += this._section('Eyes') + this._color('eyes.color', 'Iris', ['#6a4a2a', '#3a2414', '#3a8ad8', '#4a8a4a', '#8a8a5a', '#5a6a7a', '#e0c030', '#d8302a', '#7a3ab8'])
+            + this._color('eyes.innerColor', 'Inner ring', ['#c89848', '#d8b458', '#68b8e8', '#78c870', '#e87038'], true)
             + this._select('eyes.pupil', 'Pupil', S.PUPILS) + this._slider({ path: 'eyes.size', label: 'Iris size', natural: [0.7, 1.3], extreme: [0.5, 1.6], format: 'x' })
             + this._slider({ path: 'eyes.pupilSize', label: 'Pupil size', natural: [0.5, 1.6], extreme: [0.3, 2.4], format: 'x' })
+            + this._slider({ path: 'eyes.limbal', label: 'Limbal ring', natural: [0, 1] })
             + this._check('eyes.catchlight', 'Catchlights') + this._color('eyes.sclera', 'Whites', ['#1a0808', '#0a0a0e', '#f0e0a0'], true);
         return out;
     }
@@ -2291,9 +2294,12 @@ class Character3DBuilder {
         const fill = new THREE.DirectionalLight(0xdce8ff, 0.5);
         fill.position.set(-2.5, 1.4, 1.6);
         scene.add(fill);
-        const rim = new THREE.DirectionalLight(0xdfe6f2, 1.3);
-        rim.position.set(-1.2, 2.4, -2.8);
+        const rim = new THREE.DirectionalLight(0xd6e4ff, 1.45);
+        rim.position.set(-1.5, 2.6, -2.6);
         scene.add(rim);
+        const kicker = new THREE.DirectionalLight(0xfff2e2, 0.85);
+        kicker.position.set(1.8, 3.4, -2.4);
+        scene.add(kicker);
         // A stationary studio ground, independent of the character's bounds.
         // Resizing a bounded pedestal with each rebuild made body sliders
         // appear to deform the floor, especially on long, low creatures.
@@ -3402,9 +3408,9 @@ class Character3DBuilder {
         const second = !!(part.uvs1 && part.uvs1.length === part.positions.length / 3 * 2);
         const onSet = (map, set) => { if (map && set === 1) { if (!second) return null; map.channel = 1; } return map; };
         if(part.metallicRoughnessTexture) m.roughnessMap = m.metalnessMap = onSet(linearMap(part.metallicRoughnessTexture), part.metallicRoughnessTexCoord);
-        // The cloth's weave: its relief, and its hollows' occlusion, on the tile.
-        if (part.normalTexCoord === 1 && part.normalTexture) {
-            const relief = onSet(linearMap(part.normalTexture), 1);
+        // Relief maps on UV0 (eye iris, hair strands, scales) and UV1 (cloth weave).
+        if (part.normalTexture) {
+            const relief = onSet(linearMap(part.normalTexture), part.normalTexCoord || 0);
             if (relief) { m.normalMap = relief; const k = part.normalScale ?? 1; m.normalScale = new THREE.Vector2(k, -k); }
         }
         if (part.occlusionTexture) {
@@ -3456,7 +3462,7 @@ class Character3DBuilder {
         if (this._weak) return ownRoom();
         if (look.sheen && m.map) m.sheenColorMap = m.map;
         if (kind === 'skin' && m.map && !m.normalMap) {
-            m.normalMap = Character3DBuilder.skinDetail(); m.normalScale = new THREE.Vector2(0.025, 0.025);
+            m.normalMap = Character3DBuilder.skinDetail(); m.normalScale = new THREE.Vector2(0.055, 0.055);
         }
         merfolk();
         // A part may hold how much of the room it reflects (a grey's black lenses, the floor kept out of them).
@@ -3466,7 +3472,7 @@ class Character3DBuilder {
     /** The build in the view: a skeleton from its bones, a skinned mesh per part, its Idle ready to play. */
     /** What the meshes in the view are made of: the same structure can be updated in place. */
     _structure(result) {
-        return result.plan + '|' + result.bones.map(b => b.name + ':' + b.parent).join(',') + '|' + result.parts.map(p => [p.name, p.positions.length, p.index.length, p.texture || '', p.normalTexture || '', p.emissiveTexture || '', p.metallicRoughnessTexture || '', p.iridescence || 0, p.iridescenceIOR || 0, String(p.iridescenceThicknessRange || ''), p.iridescenceThicknessTexture || '', p.roughness ?? .6, p.metalness ?? 0, JSON.stringify(p.skinFinish || null), p.normalScale ?? 1, p.kind || '', p.doubleSided ? 1 : 0, p.opacity ?? 1, !!p.uvs, !!p.uvs1, p.normalTexCoord || 0, p.occlusionTexture || '', p.fabric || '', p.sheen ? p.sheen.strength + '/' + p.sheen.roughness : '', !!p.colors, !!p.keepColors].join(':')).join(';');
+        return result.plan + '|' + result.bones.map(b => b.name + ':' + b.parent).join(',') + '|' + result.parts.map(p => [p.name, p.positions.length, p.index.length, p.texture || '', p.normalTexture || '', p.emissiveTexture || '', p.metallicRoughnessTexture || '', p.iridescence || 0, p.iridescenceIOR || 0, String(p.iridescenceThicknessRange || ''), p.iridescenceThicknessTexture || '', p.roughness ?? .6, p.metalness ?? 0, p.hairGloss ?? '', JSON.stringify(p.skinFinish || null), p.normalScale ?? 1, p.kind || '', p.doubleSided ? 1 : 0, p.opacity ?? 1, !!p.uvs, !!p.uvs1, p.normalTexCoord || 0, p.occlusionTexture || '', p.fabric || '', p.sheen ? p.sheen.strength + '/' + p.sheen.roughness : '', !!p.colors, !!p.keepColors].join(':')).join(';');
     }
 
     /** Fast rest-pose AABB directly from part position buffers (avoids Three.js Box3.setFromObject CPU skinning over ~100k verts). */
@@ -4677,21 +4683,35 @@ Character3DBuilder.skinDetail = function() {
     const n = 256, h = new Float32Array(n * n);
     let seed = 7;
     const rand = () => { seed ^= seed << 13; seed >>>= 0; seed ^= seed >> 17; seed ^= seed << 5; seed >>>= 0; return seed / 4294967296; };
-    // The grain: a few octaves of value noise, wrapping at the edge so the tiles meet.
-    for (const [cells, amp] of [[16, 0.35], [32, 0.25], [64, 0.15]]) {
+    // Smooth organic grain: four wrapping octaves with Hermite interpolation (no grid creases).
+    for (const [cells, amp] of [[16, 0.28], [32, 0.24], [64, 0.18], [128, 0.10]]) {
         const g = Array.from({ length: cells * cells }, rand), at = (x, y) => g[((y + cells) % cells) * cells + (x + cells) % cells];
         for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-            const fx = x / n * cells, fy = y / n * cells, ix = Math.floor(fx), iy = Math.floor(fy), u = fx - ix, v = fy - iy;
+            const fx = x / n * cells, fy = y / n * cells, ix = Math.floor(fx), iy = Math.floor(fy);
+            const u = fx - ix, v = fy - iy, su = u * u * (3 - 2 * u), sv = v * v * (3 - 2 * v);
             const a = at(ix, iy), b = at(ix + 1, iy), c = at(ix, iy + 1), d = at(ix + 1, iy + 1);
-            h[y * n + x] += amp * (a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v);
+            h[y * n + x] += amp * (a + (b - a) * su + (c - a) * sv + (a - b - c + d) * su * sv);
         }
     }
-    // The pores.
-    for (let k = 0; k < 900; k++) {
-        const cx = rand() * n, cy = rand() * n, r = 1.2 + rand() * 1.6, depth = 0.5 + rand() * 0.5;
-        for (let y = Math.floor(cy - r - 1); y <= cy + r + 1; y++) for (let x = Math.floor(cx - r - 1); x <= cx + r + 1; x++) {
+    // Fine criss-cross micro-creases (tile-wrapping oblique harmonics) to break up plastic speculars.
+    const tau = Math.PI * 2;
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+        const u = x / n, v = y / n;
+        const c1 = Math.abs(Math.sin(tau * (u * 14 + v * 9 + h[y * n + x] * 0.22)));
+        const c2 = Math.abs(Math.sin(tau * (u * 11 - v * 13 + h[y * n + x] * 0.18)));
+        h[y * n + x] -= 0.055 * (1 - Math.min(c1, c2));
+    }
+    // Pores: soft dimples with a faint raised micro-rim.
+    for (let k = 0; k < 1100; k++) {
+        const cx = rand() * n, cy = rand() * n, r = 1.1 + rand() * 1.5, depth = 0.45 + rand() * 0.55;
+        const rr = r * 1.35;
+        for (let y = Math.floor(cy - rr - 1); y <= cy + rr + 1; y++) for (let x = Math.floor(cx - rr - 1); x <= cx + rr + 1; x++) {
             const d = Math.hypot(x - cx, y - cy) / r;
-            if (d < 1) h[((y + n) % n) * n + (x + n) % n] -= depth * (1 - d * d) ** 2;
+            if (d < 1.35) {
+                const pit = d < 1 ? (1 - d * d) ** 2 : 0;
+                const lip = Math.exp(-(((d - 1.05) / 0.22) ** 2)) * 0.12;
+                h[((y + n) % n) * n + (x + n) % n] += depth * (lip - pit);
+            }
         }
     }
     const data = new Uint8Array(n * n * 4);
@@ -4702,7 +4722,8 @@ Character3DBuilder.skinDetail = function() {
     }
     const t = new THREE.DataTexture(data, n, n, THREE.RGBAFormat);
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.repeat.set(100, 100);
+    t.repeat.set(76, 76);
+    t.anisotropy = 4;
     t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true;
     t.needsUpdate = true;
     return (Character3DBuilder._skinDetail = t);

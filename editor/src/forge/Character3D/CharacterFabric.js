@@ -329,12 +329,12 @@
     const GARMENT_CLOTH = {
         denim: ['jeans', 'shorts', 'capri', 'flaredTrousers'],
         jersey: ['tshirt', 'tanktop', 'cropTop', 'offShoulder', 'polo', 'hoodie', 'leggings', 'sportsBra', 'briefs', 'boxers', 'tights', 'tennisDress', 'scrubs', 'smartShirt'],
-        rib: ['sweater', 'beanie', 'cardigan', 'socks'],
+        rib: ['sweater', 'foldoverSweater', 'beanie', 'cardigan', 'socks'],
         suiting: ['suitjacket', 'tailcoat', 'pencilSkirt', 'pleatedSkirt', 'skirt'],
-        felt: ['robe', 'hood', 'kilt', 'gown'],
+        felt: ['robe', 'hood', 'kilt', 'gown', 'overshirt'],
         poplin: ['shirt','circuitShirt'],
-        canvas: ['cargoTrousers','tacticalTrousers','coveralls','apron','fieldJacket','fieldCoat','duster'],
-        ripstop: ['starshipUniform', 'officerJacket', 'explorerSuit', 'tacvest', 'swimTrunks', 'techJacket', 'techSmock', 'cyberJoggers', 'cyberBomber'],
+        canvas: ['cargoTrousers','tacticalTrousers','coveralls','apron','fieldJacket','fieldCoat','duster','highTops'],
+        ripstop: ['starshipUniform', 'officerJacket', 'explorerSuit', 'tacvest', 'swimTrunks', 'techJacket', 'techSmock', 'cyberJoggers', 'cyberBomber', 'bomberJacket'],
         padded: ['evaSuit', 'spacesuit']
     };
     /** The Cyberpunk garments' own technical cloths, for their soft materials. */
@@ -343,7 +343,7 @@
     const CYBER_SOFT = new Set(['cloth', 'canvas', 'rubber', 'knit', 'denim', undefined]);
     const CLOTH_OF = new Map(Object.entries(GARMENT_CLOTH).flatMap(([kind, ids]) => ids.map(id => [id, kind])));
     const SUEDE = new Set(['vest', 'sash', 'loincloth']);
-    const RIBBED_KNIT = new Set(['sweater', 'beanie', 'cardigan', 'socks']);
+    const RIBBED_KNIT = new Set(['sweater', 'foldoverSweater', 'beanie', 'cardigan', 'socks']);
     const WORSTED = new Set(['suitjacket', 'tailcoat', 'pencilSkirt', 'pleatedSkirt', 'officerJacket', 'uniform']);
     const ARMOR = new Set(['breastplate', 'pauldrons', 'vambraces', 'gauntlets', 'tassets', 'greaves', 'sabatons', 'helm', 'greathelm', 'powerarmor', 'powergauntlets', 'powerhelm']);
 

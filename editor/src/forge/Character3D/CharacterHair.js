@@ -141,7 +141,9 @@
     const DEFAULT_HAIR = Object.freeze({
         style: 'sidePart',
         color: '#3b2a1e',
+        rootColor: '',
         tipColor: '',
+        gloss: 0.45,
         highlights: 0,
         length: 1,
         volume: 0.5,
@@ -168,7 +170,9 @@
         return {
             style: pickId(STYLES, h.style, DEFAULT_HAIR.style),
             color: hexOk(h.color) ? h.color.toLowerCase() : DEFAULT_HAIR.color,
+            rootColor: hexOk(h.rootColor) ? h.rootColor.toLowerCase() : '',
             tipColor: hexOk(h.tipColor) ? h.tipColor.toLowerCase() : '',
+            gloss: clamp(h.gloss ?? DEFAULT_HAIR.gloss, 0, 1),
             highlights: clamp(h.highlights ?? 0, 0, 1),
             length: clamp(h.length ?? 1, 0.3, 2.5),
             volume: clamp(h.volume ?? 0.5, 0, 1),
@@ -601,55 +605,80 @@
     }
 
     /**
-     * The strand picture: four lanes of strands (a card takes one). In each
-     * lane the strands gather into a few clumps that draw together toward
-     * their tips, as locks of real hair do; each strand has its own length
-     * (so a card ends in scattered points, never a cut edge), lightness and
-     * a tip that thins to nothing. A band at the root is full, so no scalp
-     * shows between cards.
+     * The strand card atlas (`hair.png`) and its matching per-fiber cylindrical
+     * normal map (`hair_n.png`): four lanes of strands (lanes 0–1 dense core
+     * locks; lanes 2–3 lighter wispy/feathered outer locks with fine flyaways).
+     * Each strand carries its own length, lightness, and cross-section normal
+     * so anisotropic sheen and studio lighting roll smoothly across every fiber.
      */
-    function hairTexture(size = 512) {
+    const _hairCardCache = new Map();
+    function hairCardMaps(size = 512) {
         size = Math.max(512, size);
+        if (_hairCardCache.has(size)) return _hairCardCache.get(size);
         const data = new Uint8Array(size * size * 4);
+        const normalData = new Uint8Array(size * size * 4);
         const rnd = rng(77);
         const alpha = new Float32Array(size * size), lum = new Float32Array(size * size).fill(0.85);
+        const nX = new Float32Array(size * size), nY = new Float32Array(size * size);
         for (let lane = 0; lane < 4; lane++) {
-            const lo = lane * 0.25, clumps = Array.from({ length: 6 }, (_, k) => lo + 0.02 + (k + 0.5) / 6 * 0.21 + (rnd() - 0.5) * 0.02);
-            for (let k = 0; k < 170; k++) {
-                const u0 = lo + 0.008 + rnd() * 0.234, clump = clumps.reduce((best, c) => (Math.abs(c - u0) < Math.abs(best - u0) ? c : best), clumps[0]);
-                // Most strands run the card's length; the rest stop short, scattering the tips.
-                const L = rnd() < 0.5 ? 0.8 + 0.17 * rnd() : 0.35 + 0.45 * rnd();
-                const gatherK = 0.35 + 0.45 * rnd(), wob = (rnd() - 0.5) * 0.006, freq = 2 + rnd() * 4, ph = rnd() * 6.28;
-                const light = 0.62 + 0.5 * rnd(), a0 = 0.75 + 0.25 * rnd(), w0 = (0.0026 + 0.0018 * rnd()) * size;
+            const wispy = lane >= 2;
+            const lo = lane * 0.25;
+            const clumpCount = wispy ? 5 : 7;
+            const clumps = Array.from({ length: clumpCount }, (_, k) => lo + 0.02 + (k + 0.5) / clumpCount * 0.21 + (rnd() - 0.5) * 0.022);
+            const strandCount = wispy ? 160 : 205;
+            for (let k = 0; k < strandCount; k++) {
+                const flyaway = wispy && k > strandCount - 26;
+                const u0 = lo + 0.008 + rnd() * 0.234;
+                const clump = clumps.reduce((best, c) => (Math.abs(c - u0) < Math.abs(best - u0) ? c : best), clumps[0]);
+                const L = flyaway ? 0.45 + 0.48 * rnd() : (rnd() < 0.54 ? 0.8 + 0.17 * rnd() : 0.34 + 0.46 * rnd());
+                const gatherK = flyaway ? 0.12 + 0.22 * rnd() : (0.38 + 0.44 * rnd());
+                const wob = (rnd() - 0.5) * (flyaway ? 0.013 : 0.0065), freq = (flyaway ? 1.5 : 2) + rnd() * 4, ph = rnd() * 6.28;
+                const light = 0.58 + 0.56 * rnd(), a0 = (flyaway ? 0.55 : 0.78) + 0.22 * rnd();
+                const w0 = (flyaway ? (0.0014 + 0.0011 * rnd()) : wispy ? (0.0021 + 0.0015 * rnd()) : (0.0025 + 0.0017 * rnd())) * size;
                 for (let y = 0; y < size; y++) {
                     const v = (y + 0.5) / size;
                     if (v > L) break;
-                    const t = v / L, tip = smooth(0, 0.3, 1 - t);
-                    const cu = (mix(u0, clump, gatherK * Math.pow(t, 1.4)) + wob * Math.sin(v * freq * 6.28 + ph)) * size;
-                    const width = Math.max(0.55, w0 * (0.5 + 0.5 * tip));
+                    const t = v / L, tip = smooth(0, 0.32, 1 - t);
+                    const cu = (mix(u0, clump, gatherK * Math.pow(t, 1.38)) + wob * Math.sin(v * freq * 6.28 + ph)) * size;
+                    const width = Math.max(0.55, w0 * (0.45 + 0.55 * tip));
                     for (let x = Math.max(Math.floor(lo * size), Math.floor(cu - width - 1)); x <= Math.min(Math.ceil((lo + 0.25) * size) - 1, Math.ceil(cu + width + 1)); x++) {
-                        const d = Math.abs(x + 0.5 - cu) / width;
+                        const signed = (x + 0.5 - cu) / width;
+                        const d = Math.abs(signed);
                         if (d > 1) continue;
-                        const al = (1 - d * d) * a0 * tip * Math.min(1, width / 0.9), o = y * size + x;
-                        if (al > alpha[o]) { alpha[o] = 1 - (1 - alpha[o]) * (1 - al); lum[o] = light * (0.85 + 0.15 * (1 - d)); }
+                        const al = (1 - d * d) * a0 * tip * Math.min(1, width / 0.85), o = y * size + x;
+                        if (al > alpha[o] * 0.82) {
+                            alpha[o] = 1 - (1 - alpha[o]) * (1 - al);
+                            lum[o] = light * (0.80 + 0.20 * Math.sqrt(Math.max(0, 1 - d * d)));
+                            nX[o] = signed * 0.85;
+                            nY[o] = (t - 0.35) * 0.16;
+                        }
                     }
                 }
             }
         }
         for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
             const o = y * size + x, v = (y + 0.5) / size;
-            // A card's sides fade out to single strands and nothing at its border, so neighboring cards melt
-            // together and no card shows as a strip; its own end is never reached by a strand at full strength,
-            // so it never ends in a cut line. The root is fuller (no scalp between cards), fading the same way.
             const lu = ((x + 0.5) / size % 0.25) / 0.25, side = smooth(0, 0.3, Math.min(lu, 1 - lu));
-            const a = Math.max(alpha[o] * (1 - smooth(0.86, 0.985, v)) * (0.35 + 0.65 * side), Math.max(0, 0.8 - v * 7) * side);
-            // Darker at the root, lighter toward the tips, as hair is; its lightness averages about one, so a
-            // lock shows the color chosen for it.
-            const l = Math.min(255, Math.round(255 * 1.15 * lum[o] * (0.8 + 0.2 * Math.min(1, v * 1.6))));
+            const rootSoft = smooth(0, 0.045, v);
+            const a = Math.max(alpha[o] * (1 - smooth(0.85, 0.985, v)) * (0.35 + 0.65 * side), Math.max(0, 0.78 - v * 6.8) * side * (0.45 + 0.55 * rootSoft));
+            const l = Math.min(255, Math.round(255 * 1.15 * lum[o] * (0.76 + 0.24 * Math.min(1, v * 1.65))));
             data[o * 4] = l; data[o * 4 + 1] = l; data[o * 4 + 2] = l; data[o * 4 + 3] = Math.round(255 * Math.min(1, a));
+            const sx = nX[o], sy = nY[o], sz = Math.sqrt(Math.max(0.04, 1 - sx * sx - sy * sy));
+            normalData[o * 4] = Math.max(0, Math.min(255, Math.round((sx * 0.5 + 0.5) * 255)));
+            normalData[o * 4 + 1] = Math.max(0, Math.min(255, Math.round((sy * 0.5 + 0.5) * 255)));
+            normalData[o * 4 + 2] = Math.max(0, Math.min(255, Math.round((sz * 0.5 + 0.5) * 255)));
+            normalData[o * 4 + 3] = 255;
         }
-        return { width: size, height: size, data, name: 'hair.png' };
+        const maps = {
+            albedo: { width: size, height: size, data, name: 'hair.png' },
+            normal: { width: size, height: size, data: normalData, name: 'hair_n.png' }
+        };
+        _hairCardCache.set(size, maps);
+        return maps;
     }
+
+    function hairTexture(size = 512) { return hairCardMaps(size).albedo; }
+    function hairNormalTexture(size = 512) { return hairCardMaps(size).normal; }
 
     /** A tube of round section `radius(t)` along `pts` (braids, locks, tails). */
     function addTube(m, pts, radius, color, sides = 6) {
@@ -1053,13 +1082,16 @@
     // A little lighter than the color chosen: the lock shading (root dark, strands varying) averages below it.
     const HAIR_LIFT = 1.1;
     function colorRamp(hair) {
-        const rootC = shadeRgb(linear(hair.color), 0.88 * HAIR_LIFT);
+        const mainC = shadeRgb(linear(hair.color), HAIR_LIFT);
+        const rootC = hair.rootColor ? shadeRgb(linear(hair.rootColor), HAIR_LIFT) : shadeRgb(linear(hair.color), 0.78 * HAIR_LIFT);
         const tipC = shadeRgb(hair.tipColor ? linear(hair.tipColor) : shadeRgb(linear(hair.color), 1.12), HAIR_LIFT);
         const hi = mixRgb(linear(hair.color), [0.9, 0.82, 0.62], 0.5);
         const ramp = (t, variance, highlight, lock) => {
-            let c = mixRgb(rootC, tipC, smooth(0, 1, t));
+            let c = hair.rootColor
+                ? (t < 0.36 ? mixRgb(rootC, mainC, smooth(0, 0.36, t)) : mixRgb(mainC, tipC, smooth(0.36, 1, t)))
+                : (t < 0.26 ? mixRgb(rootC, mainC, smooth(0, 0.26, t)) : mixRgb(mainC, tipC, smooth(0.26, 1, t)));
             // Highlights lighten a lock toward its tip, never to a pale sheet.
-            if (highlight) c = mixRgb(c, hi, 0.3 * t);
+            if (highlight) c = mixRgb(c, hi, 0.32 * t);
             if (lock) c = mixRgb(c, lock[0], lock[1]);
             return shadeRgb(c, variance);
         };
@@ -2344,7 +2376,7 @@
         // outlines dissolve (no blur: the strands keep their own sharpness). On weak hardware (a hair
         // budget below 0.75) the core alone.
         const soft = H.budget >= 0.75;
-        const strands = { texture: 'hair.png', cutout: true, alphaCutoff: soft ? 0.5 : 0.3, keepColors: true };
+        const strands = { texture: 'hair.png', normalTexture: 'hair_n.png', normalScale: 0.42, hairGloss: hair.gloss, cutout: true, alphaCutoff: soft ? 0.5 : 0.3, keepColors: true };
         // Cards are wider than the strands they stand for: whatever of them sinks into the body is lifted out.
         clearBody(H, head);
         // Hair lying over the shoulders, the back and the chest lies on the clothes worn there, never through them.
@@ -2606,7 +2638,7 @@
 
     const api = {
         BROW_BOX,
-        lashTexture, hairTexture, browTexture,
+        lashTexture, hairTexture, hairNormalTexture, browTexture,
         STYLES, FACIAL, BROWS, PARTS, STYLE_FRINGE, withStyle, DEFAULT_HAIR, normalizeHair, randomHair, build, refitOverClothes,
         _internal: { measure, headCoords, cutSurface, facialField, scalpField, styleLayers, meshBuilder, addShell, addClump, addTube, addBlob, grow, curlStrand, scatter, tangent, rng, hash, linear }
     };

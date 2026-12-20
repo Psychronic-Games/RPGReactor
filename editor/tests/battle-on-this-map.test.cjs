@@ -60,10 +60,10 @@ test('the preview places the party as well as the enemies, by drag, keys or type
 
 test('a room draws with its own map\'s level cuts and puts the shared ones back', () => {
     const src = read('runtime/reactor_battle_room.js');
-    const start = src.indexOf('        ownLevelCuts(){');
+    const start = src.indexOf('        ownLevelCuts(hideQuads=false){');
     assert.ok(start > 0);
     const body = src.slice(start, src.indexOf('\n        }', start) + 10).replace(/^ {8}/, '');
-    const view = { map: { id: 8 } };
+    const view = { map: { id: 8 }, effectPlays: new Map() };
     const L = { NO_CROP: 1e9, cut: { rrLvlCount: { value: 3 }, rrLvlOver: { value: new Float32Array([4, 6]) }, rrLvlTop: { value: 2 },
         rrLvlRoom: { value: new Float32Array([1, 2, 3, 4]) }, rrLvlRock: { value: new Float32Array([5, 6]) } }, rock: (cut, map) => { if (map.id === 4) cut.rrLvlRock.value.set([-0.5, 3]); } };
     const fn = new Function('root', 'return {' + body + '}.ownLevelCuts')({ Reactor3D: { Levels: L } });
@@ -78,7 +78,7 @@ test('a room draws with its own map\'s level cuts and puts the shared ones back'
     // A closed room keeps its own rock.
     fn.call({ map: { id: 4 } });
     assert.deepEqual([...L.cut.rrLvlRock.value], [-0.5, 3]);
-    assert.equal((src.match(/this\.ownLevelCuts\(\)/g) || []).length, 3);
+    assert.equal((src.match(/this\.ownLevelCuts\((?:true)?\)/g) || []).length, 3);
 });
 
 test('updateRoomEvents tolerates 3D event models whose GLB object is still loading (null record.object)', () => {

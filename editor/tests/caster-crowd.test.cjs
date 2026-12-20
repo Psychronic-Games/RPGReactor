@@ -291,3 +291,29 @@ test("the stand-ins' sweep leaves the crowd's pools alone", () => {
     assert.equal(mesh.parent, M.group(scene), 'still in its group');
     assert.equal(disposed, false, 'its buffers kept: sent to the GPU once');
 });
+
+test('oversized entries and pools past MAX_POOL_VERTICES draw themselves instead of exploding GPU buffers', () => {
+    const scene = new THREE.Scene(), env = fakeGl();
+    const prevEntryV = C.MAX_ENTRY_VERTICES, prevPoolV = C.MAX_POOL_VERTICES;
+    try {
+        C.MAX_ENTRY_VERTICES = 2;
+        const a = character(scene, 0);
+        let { live, state } = pass(scene, [a.root], env);
+        assert.equal(state.pools.length, 0, 'entry larger than MAX_ENTRY_VERTICES stays out of pool');
+        assert.ok(live.every(m => m.visible), 'oversized stand-in still draws itself');
+        finish(state, live);
+
+        C.MAX_ENTRY_VERTICES = prevEntryV;
+        const b = character(scene, 0), c = character(scene, 3);
+        const verts = b.root.children.reduce((n, m) => n + (m.geometry ? m.geometry.attributes.position.count : 0), 0);
+        C.MAX_POOL_VERTICES = Math.max(1, Math.floor(verts * 1.5));
+        ({ live, state } = pass(scene, [b.root, c.root], env));
+        assert.equal(state.pools.length, 1, 'first fits in capped pool');
+        assert.equal(state.pools[0].used.length, 1, 'second stays out once MAX_POOL_VERTICES would be exceeded');
+        assert.ok(live.some(m => m.visible), 'overflow stand-in draws itself');
+        finish(state, live);
+    } finally {
+        C.MAX_ENTRY_VERTICES = prevEntryV;
+        C.MAX_POOL_VERTICES = prevPoolV;
+    }
+});

@@ -925,3 +925,47 @@ The sixteen FurnitureProp forms stay below 12,000 triangles per generated object
 Preview49 / runtime 20261029.8: all 149 wardrobe definitions build as standalone equipment. The focused run passes 85 tests. Native pop-out checks cover eight garment forms, real exported skinning on a bent arm, body fit, Undo/Redo and save/reopen; the authored samples keep 512–2048-pixel textures. Hair checks cover all 52 styles on both body types, plus native front/rear and matching-camera comparisons. Evidence, artwork review and fitting limits: [CHARACTER-QUALITY.md](CHARACTER-QUALITY.md), local `scratchpad/forge-wearables-hair-20261029/review.html`.
 
 Garment edits cache the unchanged reference body. Equipping fits the mesh once; existing character bones animate it. Each garment's parts share a skin palette, and bounds are prepared before drawing. Skin masking and headwear visibility change on equipment updates, with original skin/visibility restored on removal. Cleanup releases owned fitted buffers, materials and palettes. These are correctness and visual checks; physical frame rates were not benchmarked. Full studio captures use the documented Mesa Zink/Vulkan path on the RTX 5070.
+
+## Seamless transition & roaming micro-stutter pass — 2026-12-19
+
+Measured live on the RTX 5070 desktop (Linux X11 headless display, NW.js 0.120.0) across a 16-second Map 1 (`Reactor Room`) roam → ladder climb → Map 12 (`Forest Path`) crossing route, plus a 28-second Map 1 → Map 12 → Map 11 double-crossing verification:
+
+| Phase | Metric | Before | After |
+| --- | --- | --- | --- |
+| Map 1 roaming (301 frames) | Slow renders ≥ 8 ms (opening `linkProgram` stall) | 1 (10.9–210.6 ms) | **0** |
+| Map 1 roaming | `workMax` / `workP99` | 16.3–215.2 ms / 10.2 ms | **9.0 ms / 8.3 ms** |
+| Map 1 roaming | Frames ≥ 8 ms / `dtMax` | 10 / 17.6–215.5 ms | **4 / 17.6 ms** (0 drops) |
+| Ladder climb (559 frames) | Frames ≥ 8 ms / `workP99` | 5 / 7.6 ms | **1 (crossing only) / 6.8 ms** |
+| Ladder climb | `climbLadder` spikes (6 party members) | 6 × 3.1–6.3 ms | **0** |
+| Map 12 crossing & walk (99 frames) | `dtP95` / `dt ≥ 22 ms` | 20.6 ms / 4 | **17.5 ms / 3** |
+| Per-frame passes | `ShaderWarmup.passHide` / `Reflections.update` | 0.6–2.8 ms / 1.2–2.5 ms | **0.2–0.6 ms / 0.4–1.4 ms** |
+
+Key root causes fixed:
+
+- **`Openings.prepareViews` synchronous compiles:** ran `GeometryDetail.begin` and `FrustumCullHolders.begin` before `ShaderWarmup.passHide` and passed `scene` (instead of bare `body.group` with no fog/lights) so cross-map openings never miss the program cache on draw.
+- **Fog & environment shader churn:** kept zero-density `THREE.FogExp2(0x000000, 0)` on clear maps (`ZERO_FOG_EXP2`, `HalfLight.hasFog` requires `density > 0`), fixed `ShaderWarmup` `envMismatch` checks against Three.js's `props.environment`, capped live idle uniform reads to 1/tick, checked `__reactorGroundSlope` textures in `picturesReady`, and gated live texture uploads on `_inFlight === 0` and 2 uploads/frame.
+- **Cubemap mipmap & `passHide` overhead:** throttled `Reflections.update` `mipmapsAutoUpdate` to regenerate full cubemap mipmaps once per 6-face cycle (instead of 30×/sec), deduplicated ready materials per `passHide` pass, fast-pathed `noteSent`, and replaced `for..in` material walks with direct texture-slot checks on Three.js materials.
+- **Ladder & crossing CPU bursts:** registered departed maps before `queueLadder`, added a 12-frame cooldown on failed follower A\* retries, pre-resolved `climbLadder` library clips one per quiet frame, staged neighbor terrain floor chunks 1/frame (`makeGroundChunkGeometry`), pre-warmed level collision masks during climbs, capped dense multi-mesh collision sampling to 40k triangles, trimmed live foliage chunk budget to 1.5 ms, and deferred previous-scene 2D PIXI teardown by one tick on seamless crossings.
+- **Note on speculative background neighbor shader pre-warming:** an A/B test pre-compiling neighbor/level shaders during live walking increased GPU-process frame drops on Map 12 (`dtMax` 43.3 → 64–70 ms) and was intentionally omitted.
+
+## High-speed vehicle & multi-map 3D streaming pass — 2026-12-19
+
+Measured live on the RTX 5070 desktop (Linux X11 headless display, NW.js 0.120.0) flying the Shuttle rapidly across 6 connected Demo maps (`Map 12 → 11 → 10 → 9 → 8 → 5 / North Haven`, 14,198 pieces on Map 5):
+
+| Metric | Before | After | Delta |
+| --- | --- | --- | --- |
+| `dtMax` (worst frame) | 116.6 ms | **44.5 ms** | **−62%** |
+| `dtP99` | 49.7 ms | **27.1 ms** | **−45%** |
+| `dtP95` / `dtP50` | 17.8 ms / 16.8 ms | **17.6 ms / 16.8 ms** | Locked 60 FPS |
+| Frames ≥ 50 ms (`dt50`) | 12 | **0** | **−100%** |
+| Frames ≥ 35 ms (`dt35`) | 21 | **5** | **−76%** |
+| Frames ≥ 22 ms (`dt22`) | 40 | **32** | **−20%** |
+| `workMax` | 48.4 ms | **42.1 ms** | **−13%** |
+| Synchronous mid-flight `SYNC_LINK`s | 7 | **0** | **−100%** (5/5 seamless crossings, `0.6–1.8 ms` adopt) |
+
+Universal streaming and shader fixes applied:
+
+- **Incremental piece, tile, water & ground staging:** added `Reactor3D.stepPieceIndex(mapData, budgetMs)` to avoid ~40 ms single-frame stalls on dense maps, sliced dense multi-material piece chunks inside `layQueuedPieces(budget)`, prevented rock chunks from stacking onto full frames, sliced `_deferredTiles` under a 3 ms budget, added incremental `addWaterRegion` / `layQueuedWater(budget)` laying, and deferred staged neighbor `groundLayers` canvas readbacks via a 1-layer/frame `_groundPackQueue`.
+- **Coalesced `LayeredPieces` & `DrawBatches` budgeting:** shared one `BUILD_MS` budget across all scenes in `DrawBatches.flush`, coalesced batch/texture-array rebuilds while `_pieceQueue` is streaming, pre-registered all dirty layered batch materials up front, populated `_layerCache`/`_detailCache` incrementally via `LayeredPieces.prepareCache(mapScene, budgetMs)` on quiet frames, guarded `paramsDirty` to call `syncParams`, and deferred live `detail` texture-array rebuilds by 1 frame after `albedo`.
+- **Adaptive vehicle cadence & collision-free staging:** accelerated neighbor staging cadence (`FAST_PACE: 3`, depth-1 pace `2`) and look-ahead reach (`1.5× AHEAD`) while riding vehicles, prevented same-frame collisions between `Neighbors.stage`, `Neighbors.upkeep`, `Neighbors.strip`, and `Neighbors.removeBody` (`_pendingUnrelays`), fixed `Neighbors.mainBusy` queue checks, and added a post-crossing `ModelJoins.budget()` quiet window.
+- **Zero mid-flight synchronous shader compiles:** kept full-detail meshes visible while async-compiling un-morphed LOD variants, separated morph vs non-morph keys in `ShaderWarmup.passHide`, warmed `HalfHaze.warmList()` with `ZERO_FOG_EXP2` and `waterHazeMaterial`, pre-warmed `GpuEffects.warmColourPass` behind the initial loading fade, and tracked `ShaderWarmup` in-flight compiles per renderer (`inFlightFor(renderer)`).

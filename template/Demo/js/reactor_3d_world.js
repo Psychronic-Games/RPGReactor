@@ -642,6 +642,90 @@ Reactor3D.normalizePiece = function(raw, mapData) {
  * array: the editor writes a new array on every change, so an edit is a
  * new index and a frame's many ground lookups share one.
  */
+/**
+ * Incrementally builds the same cell index as `pieceIndex(mapData)` across `budgetMs` slices so
+ * staging a huge neighbor map (14,000+ pieces) never stalls a frame by 30-50 ms. Returns true once
+ * the index is ready and cached in `_pieceIndexMemo`.
+ */
+Reactor3D.stepPieceIndex = function(mapData, budgetMs) {
+    const sidecar = mapData && mapData.reactor3d;
+    const raw = sidecar && sidecar.pieces;
+    if (!Array.isArray(raw) || !raw.length) return true;
+    const memo = this._pieceIndexMemo || (this._pieceIndexMemo = new WeakMap());
+    if (memo.has(raw)) return true;
+    const wipMap = this._pieceIndexWip || (this._pieceIndexWip = new WeakMap());
+    let wip = wipMap.get(raw);
+    if (!wip) {
+        wip = { idx: 0, phase: 0, cells: new Map(), list: [], rocks: [], footprints: new Map(), rockIdx: 0, rockCols: null, sortKeys: null, sortIdx: 0, groups: new Map(), groupIdx: 0 };
+        wipMap.set(raw, wip);
+    }
+    const clock = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+    const start = clock(), limit = budgetMs > 0 ? budgetMs : 2.5;
+    if (wip.phase === 0) {
+        const len = raw.length;
+        while (wip.idx < len) {
+            const end = Math.min(len, wip.idx + 128);
+            for (let i = wip.idx; i < end; i++) {
+                const piece = this.normalizePiece(raw[i], mapData);
+                if (!piece) continue;
+                wip.list.push(piece);
+                if (piece.kind === "rock") { wip.rocks.push(piece); continue; }
+                const fp = this.pieceFootprint(piece);
+                if (piece.group && this.isShapeKind(piece.kind)) wip.footprints.set(piece, fp);
+                for (const [fx, fy] of fp) {
+                    const key = fy * 65536 + fx;
+                    let stack = wip.cells.get(key);
+                    if (!stack) wip.cells.set(key, stack = []);
+                    stack.push(fx === piece.x && fy === piece.y ? piece : Object.assign({}, piece, { x: fx, y: fy, standIn: true, anchor: [piece.x, piece.y] }));
+                }
+            }
+            wip.idx = end;
+            if (wip.idx < len && clock() - start >= limit) return false;
+        }
+        wip.phase = 1;
+        if (clock() - start >= limit) return false;
+    }
+    if (wip.phase === 1) {
+        if (wip.rocks.length) {
+            if (!wip.rockCols) wip.rockCols = this.rockColumns(mapData, wip.rocks);
+            const cols = wip.rockCols, clen = cols.length;
+            while (wip.rockIdx < clen) {
+                const end = Math.min(clen, wip.rockIdx + 512);
+                for (let i = wip.rockIdx; i < end; i++) {
+                    const column = cols[i];
+                    const key = column.y * 65536 + column.x;
+                    let stack = wip.cells.get(key);
+                    if (!stack) wip.cells.set(key, stack = []);
+                    stack.push(Object.assign({}, column.piece, { x: column.x, y: column.y, z: column.z, rockTop: column.top, standIn: true, anchor: [column.piece.x, column.piece.y] }));
+                }
+                wip.rockIdx = end;
+                if (wip.rockIdx < clen && clock() - start >= limit) return false;
+            }
+        }
+        wip.phase = 2;
+        if (clock() - start >= limit) return false;
+    }
+    if (wip.phase === 2) {
+        for (const stack of wip.cells.values()) if (stack.length > 1) stack.sort((a, b) => a.z - b.z);
+        for (const piece of wip.list) {
+            if (!piece.group) continue;
+            const box = wip.groups.get(piece.group) || { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+            const fp = this.isShapeKind(piece.kind) ? (wip.footprints.get(piece) || this.pieceFootprint(piece)) : null;
+            if (fp) {
+                for (const [fx, fy] of fp) {
+                    box.x0 = Math.min(box.x0, fx); box.y0 = Math.min(box.y0, fy); box.x1 = Math.max(box.x1, fx); box.y1 = Math.max(box.y1, fy);
+                }
+            } else {
+                box.x0 = Math.min(box.x0, piece.x); box.y0 = Math.min(box.y0, piece.y); box.x1 = Math.max(box.x1, piece.x); box.y1 = Math.max(box.y1, piece.y);
+            }
+            wip.groups.set(piece.group, box);
+        }
+        memo.set(raw, { list: wip.list, cells: wip.cells, groups: wip.groups });
+        wipMap.delete(raw);
+    }
+    return true;
+};
+
 Reactor3D.pieceIndex = function(mapData) {
     const sidecar = mapData && mapData.reactor3d;
     const raw = sidecar && sidecar.pieces;
@@ -3598,7 +3682,7 @@ Reactor3D.MapScene.prototype.layRockChunks = function(mapData, load, rocks, want
     // A whole map laid in the game: the chunks round the player now, the rest in the background,
     // nearest first. An edit relays its own chunks at once.
     const pool = !wanted && this._rockWorkers ? Reactor3D.rockWorkerPool() : null;
-    const focus = pool ? Reactor3D.rockFocus(mapData) : null;
+    const focus = pool ? (this._rockFocus || Reactor3D.rockFocus(mapData)) : null;
     const jobs = [];
     for (const chunk of chunks) {
         const { key, box, reaching, sig } = chunk;
@@ -3607,10 +3691,11 @@ Reactor3D.MapScene.prototype.layRockChunks = function(mapData, load, rocks, want
         // The ground decides which faces are buried, so it is part of what the chunk was meshed from.
         let buckets = cache.get(key);
         if (!buckets || buckets.sig !== sig) {
-            const distance = focus ? Math.hypot(Math.max(box.x0 - focus.x, 0, focus.x - box.x1), Math.max(box.z0 - focus.z, 0, focus.z - box.z1)) : 0;
+            const rawDist = focus ? Math.hypot(Math.max(box.x0 - focus.x, 0, focus.x - box.x1), Math.max(box.z0 - focus.z, 0, focus.z - box.z1)) : 0;
+            const distance = this._rockStreamAll ? Infinity : rawDist;
             // A neighboring map's rocks are all meshed in the background: the chunks near the party lie by the
             // border it rides toward, and meshing them here was one frame of a quarter second (2026-11-07).
-            if (pool && (this._staged || distance > Reactor3D.ROCK_NEAR)) { jobs.push({ key, box, reaching, sig, distance }); continue; }
+            if (pool && (this._staged || distance > Reactor3D.ROCK_NEAR)) { jobs.push({ key, box, reaching, sig, distance: rawDist }); continue; }
             buckets = Reactor3D.rockChunkBuckets(reaching, box, floor);
             buckets.sig = sig;
             cache.set(key, buckets);
@@ -3774,6 +3859,7 @@ Reactor3D.MapScene.prototype.queueRockChunks = function(pool, jobs, load, floor)
             const buckets = unpack(data);
             this._rockChunkCache.set(job.key, buckets);
             this.addRockChunk(job.key, buckets, load);
+            if (this._onRockChunkReady) this._onRockChunkReady(this._rockPending.size);
             // The static shadow rows take the new rock once the arrivals settle, not once per chunk.
             clearTimeout(this._rockShadowTimer);
             this._rockShadowTimer = setTimeout(() => { if (Reactor3D.Shadows && Reactor3D.Shadows.invalidate) Reactor3D.Shadows.invalidate(); }, 150);
@@ -4104,11 +4190,80 @@ Reactor3D.LayeredPieces = {
         lp.paramsDirty = false;
     },
 
+    /**
+     * Incrementally populate `_layerCache` (and `_detailCache` for resized details) for all
+     * materials registered in `mapScene._layeredPieces` within `budgetMs` per frame so live
+     * `syncTextures` only does fast typed-array copies instead of 20–40 ms synchronous canvas readbacks.
+     * Returns true when every registered layer is cached (or caching is disabled).
+     */
+    prepareCache(mapScene, budgetMs) {
+        const lp = mapScene && mapScene._layeredPieces;
+        if (!lp || !lp.list.length || !this.CACHE_LAYERS) return true;
+        const clock = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+        const started = clock(), limit = Math.max(0.5, budgetMs || 1.5);
+        const size = lp.size, layerBytes = size * size * 4;
+        let ctx = null, worked = 0;
+        for (let i = 0; i < lp.list.length; i++) {
+            const img = lp.list[i].map && lp.list[i].map.image;
+            if (!img || typeof img !== "object") continue;
+            const cached = this._layerCache.get(img);
+            if (cached && cached.size === size && cached.bytes && cached.bytes.byteLength === layerBytes) continue;
+            if (worked > 0 && clock() - started >= limit) return false;
+            if (!ctx) {
+                const canvas = this._canvas(size);
+                ctx = canvas.getContext("2d", { willReadFrequently: true });
+                ctx.imageSmoothingEnabled = true;
+                ctx.imageSmoothingQuality = "medium";
+            }
+            ctx.clearRect(0, 0, size, size);
+            ctx.save();
+            ctx.translate(0, size);
+            ctx.scale(1, -1);
+            ctx.drawImage(img, 0, 0, size, size);
+            ctx.restore();
+            const pixels = ctx.getImageData(0, 0, size, size).data;
+            this._layerCache.set(img, { size, bytes: new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength).slice() });
+            worked++;
+            if (clock() - started >= limit) return false;
+        }
+        const wantDetail = lp.wantDetail !== undefined ? lp.wantDetail : lp.uniforms.rrPieceDetailOn.value > 0.5;
+        if (wantDetail) {
+            const detSize = Math.min(size, Reactor3D.MATERIAL_DETAIL_SIZE ? Reactor3D.MATERIAL_DETAIL_SIZE[Reactor3D.isWeakGpu() ? "weak" : "full"] : 512);
+            const detBytes = detSize * detSize * 4;
+            let dCtx = null;
+            for (let i = 0; i < lp.list.length; i++) {
+                const detail = lp.list[i].userData && lp.list[i].userData.rrDetail;
+                const tex = detail && detail._hasTexture && detail.map && detail.map.value;
+                const img = tex && tex.image;
+                if (!img || !img.data || !(img.width > 0) || !(img.height > 0) || (img.width === detSize && img.height === detSize)) continue;
+                const cached = this._detailCache.get(img);
+                if (cached && cached.size === detSize && cached.bytes && cached.bytes.byteLength === detBytes) continue;
+                if (worked > 0 && clock() - started >= limit) return false;
+                if (!dCtx) {
+                    const canvas = this._canvas(detSize);
+                    dCtx = canvas.getContext("2d", { willReadFrequently: true });
+                }
+                const tmp = document.createElement("canvas");
+                tmp.width = img.width; tmp.height = img.height;
+                tmp.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(img.data.buffer, img.data.byteOffset, img.data.byteLength), img.width, img.height), 0, 0);
+                dCtx.clearRect(0, 0, detSize, detSize);
+                dCtx.drawImage(tmp, 0, 0, detSize, detSize);
+                const pixels = dCtx.getImageData(0, 0, detSize, detSize).data;
+                this._detailCache.set(img, { size: detSize, bytes: new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength).slice() });
+                worked++;
+                if (clock() - started >= limit && i + 1 < lp.list.length) return false;
+            }
+        }
+        return true;
+    },
+
     syncTextures(mapScene) {
         const lp = mapScene._layeredPieces;
         if (!lp || !lp.list.length) return;
         const count = lp.list.length, size = lp.size;
+        let albedoBuilt = false;
         if (lp.albedoCount !== count) {
+            albedoBuilt = true;
             const layerBytes = size * size * 4;
             const data = new Uint8Array(layerBytes * count);
             let ctx = null;
@@ -4158,6 +4313,11 @@ Reactor3D.LayeredPieces = {
         }
         const wantDetail = lp.wantDetail !== undefined ? lp.wantDetail : lp.uniforms.rrPieceDetailOn.value > 0.5;
         if (wantDetail && (lp.detailDirty || lp.detailCount !== count)) {
+            // During live play, avoid rebuilding and uploading both 2D texture arrays (albedo + detail)
+            // in the same frame; defer detail sync by one tick so mipmap generation does not stack.
+            const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+            const unseen = !!(Reactor3D.ShaderWarmup && Reactor3D.ShaderWarmup.unseenUntil > now);
+            if (albedoBuilt && !unseen) { lp.needDetailSync = true; return; }
             const detSize = Math.min(size, Reactor3D.MATERIAL_DETAIL_SIZE ? Reactor3D.MATERIAL_DETAIL_SIZE[Reactor3D.isWeakGpu() ? "weak" : "full"] : 512);
             const layerBytes = detSize * detSize * 4;
             const data = new Uint8Array(layerBytes * count);
@@ -4450,7 +4610,11 @@ Reactor3D.DrawBatches = {
                 if (state) { for (const batch of state.batches.values()) { batch.dirty = true; if (batch.mesh) batch.lost = true; } state.tick = -1; }
             }
         }
-        for (const mapScene of this._scenes) this.flushScene(mapScene);
+        const clock = () => (typeof performance !== "undefined" ? performance.now() : Date.now()), started = clock();
+        const unseenWarm = !!(Reactor3D.ShaderWarmup && Reactor3D.ShaderWarmup.unseenUntil > started);
+        const buildMs = unseenWarm && this.UNSEEN_BUILD_MS > 0 ? this.UNSEEN_BUILD_MS : this.BUILD_MS;
+        const shared = { started, buildMs, made: 0 };
+        for (const mapScene of this._scenes) this.flushScene(mapScene, shared);
     },
 
     /** A renderer's canvas watched for its context coming back. */
@@ -4467,7 +4631,7 @@ Reactor3D.DrawBatches = {
         this.array = null;
     },
 
-    flushScene(mapScene) {
+    flushScene(mapScene, shared) {
         const state = mapScene._drawBatches;
         if (!state || !mapScene._scene) { this.release(mapScene, true); return; }
         if (!this.enabled || typeof THREE === "undefined") {
@@ -4480,9 +4644,19 @@ Reactor3D.DrawBatches = {
             state.layeredOn = lpOn;
             if (state.batches.size) this.release(mapScene, false);
         }
-        if (lpOn && mapScene._layeredPieces && (mapScene._layeredPieces.needDetailSync || mapScene._layeredPieces.paramsDirty)) {
-            mapScene._layeredPieces.needDetailSync = false;
-            LP.syncTextures(mapScene);
+        const pieceQueue = this.COALESCE_STREAMING && mapScene._pieceQueue;
+        const pieceStreaming = !!(pieceQueue && (pieceQueue.active || (pieceQueue.chunks && pieceQueue.chunks.length > 0) || (pieceQueue.rocks && pieceQueue.rocks.length > 0)));
+        const pieceDone = !!(state.pendingPieces && !pieceStreaming);
+        if (pieceStreaming) state.pendingPieces = true;
+        else if (pieceDone) state.pendingPieces = false;
+        if (lpOn && !pieceStreaming && mapScene._layeredPieces) {
+            const lp = mapScene._layeredPieces;
+            if (lp.needDetailSync && lp.albedoCount === lp.list.length) {
+                lp.needDetailSync = false;
+                LP.syncTextures(mapScene);
+            } else if (lp.paramsDirty && lp.albedoCount === lp.list.length) {
+                LP.syncParams(lp);
+            }
         }
         // Looked over only when something may have changed: chunks laid, a group holding batches gained or
         // lost a child (a chunk taken away, a batch's mesh removed with the plants), and once a second
@@ -4490,7 +4664,7 @@ Reactor3D.DrawBatches = {
         const queue = this.COALESCE_STREAMING && mapScene._foliageQueue;
         const queueLength = queue ? queue.length : 0;
         const advanced = state.pending && (state.pendingQueue !== queue || state.pendingLength !== queueLength);
-        if (!state.fresh.length && !advanced && !state.more && ++state.tick % this.CHECK_EVERY !== 0 && !this.groupsChanged(state)) return;
+        if (!state.fresh.length && !advanced && !pieceDone && !state.more && ++state.tick % this.CHECK_EVERY !== 0 && !this.groupsChanged(state)) return;
         state.pending = false;
         state.more = false;
         state.pendingQueue = queue;
@@ -4543,20 +4717,58 @@ Reactor3D.DrawBatches = {
         }
         let made = 0, built = 0;
         const builtMeshes = [];
-        const clock = () => (typeof performance !== "undefined" ? performance.now() : Date.now()), started = clock();
+        const clock = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+        const started = shared ? shared.started : clock();
         const unseenWarm = !!(Reactor3D.ShaderWarmup && Reactor3D.ShaderWarmup.unseenUntil > started);
-        const buildMs = unseenWarm && this.UNSEEN_BUILD_MS > 0 ? this.UNSEEN_BUILD_MS : this.BUILD_MS;
+        const buildMs = shared ? shared.buildMs : (unseenWarm && this.UNSEEN_BUILD_MS > 0 ? this.UNSEEN_BUILD_MS : this.BUILD_MS);
+        // Pre-register every dirty layered batch's materials up front so LayeredPieces reaches its final
+        // layer count once instead of rebuilding 15+ MB DataArrayTextures multiple times as batches trickle in.
+        let layeredCacheReady = true;
+        if (lpOn && !pieceStreaming) {
+            let hasDirtyLayered = false;
+            for (const batch of state.batches.values()) {
+                if (!batch.dirty || !batch.layered || batch.members.length < 2) continue;
+                hasDirtyLayered = true;
+                for (let i = 0; i < batch.members.length; i++) LP.register(mapScene, batch.members[i].material);
+            }
+            if (hasDirtyLayered && !unseenWarm && LP.prepareCache) {
+                const frame = typeof Graphics !== "undefined" && Graphics ? Graphics.frameCount : 0;
+                const neighborBusy = !!(Reactor3D.Neighbors && frame > 0 && Reactor3D.Neighbors._builtAt === frame);
+                if (neighborBusy) {
+                    layeredCacheReady = false;
+                    state.more = true;
+                } else {
+                    const remain = Math.max(0.5, buildMs - (clock() - started));
+                    if (!LP.prepareCache(mapScene, remain)) {
+                        layeredCacheReady = false;
+                        state.more = true;
+                        if (shared) shared.made++;
+                    }
+                }
+            }
+        }
         for (const [key, batch] of state.batches) {
             if (!batch.dirty) continue;
+            // While piece chunks are actively streaming into a neighbor/arrival scene, wait until the piece queue
+            // finishes before merging piece batches or building LayeredPieces texture arrays (avoids O(N^2) rebuilds).
+            const first = batch.members[0], cell = first && first.userData.rrBatchCell;
+            if (pieceStreaming && (batch.layered || (first && first.userData && first.userData.pieces))) {
+                if (batch.mesh && batch.lost) { this.drop(batch); for (const member of batch.members) this.reveal(member); }
+                continue;
+            }
+            if (!layeredCacheReady && batch.layered) {
+                if (batch.mesh && batch.lost) { this.drop(batch); for (const member of batch.members) this.reveal(member); }
+                continue;
+            }
             // At most BUILD_MS of merging a refresh (one batch at least): after a border crossing every region's
             // batches were made again in one frame, 8 to 19 ms a frame for several frames (2026-11-07). One left
             // for a later frame draws as it did, or, having lost a chunk, as its chunks until it is made again.
-            if (made && clock() - started >= buildMs) {
+            const anyMade = shared ? shared.made : made;
+            if (anyMade && clock() - started >= buildMs) {
                 if (batch.mesh && batch.lost) { this.drop(batch); for (const member of batch.members) this.reveal(member); }
                 state.more = true;
                 continue;
             }
-            const first = batch.members[0], cell = first && first.userData.rrBatchCell;
             if (batch.members.length > 1 && (first.userData.rrFoliageChunk || first.userData.rrBushChunk !== undefined) && pendingRegions
                 && pendingRegions.has(regionKey(Math.floor(cell.x / this.REGION), Math.floor(cell.y / this.REGION)))) {
                 if (batch.mesh) { this.drop(batch); for (const member of batch.members) this.reveal(member); }
@@ -4570,6 +4782,7 @@ Reactor3D.DrawBatches = {
                 if (batch.mesh && batch.lost) { this.drop(batch); for (const member of batch.members) this.reveal(member); batch.lost = false; }
                 if (!batch.job) batch.job = this.mergeInstancedJob(batch.members);
                 made++;
+                if (shared) shared.made++;
                 if (!batch.job.step(started + buildMs)) { state.more = true; continue; }
                 ready = batch.job.geometry;
                 batch.job = null;
@@ -4583,10 +4796,11 @@ Reactor3D.DrawBatches = {
             if (batch.members.length < 2) { if (hidden) this.reveal(batch.members[0]); continue; }
             this.build(batch, ready, mapScene);
             made++;
+            if (shared) shared.made++;
             built++;
             if (batch.mesh) builtMeshes.push(batch.mesh);
         }
-        if (lpOn && mapScene._layeredPieces) LP.syncTextures(mapScene);
+        if (lpOn && !pieceStreaming && layeredCacheReady && mapScene._layeredPieces) LP.syncTextures(mapScene);
         if (builtMeshes.length && Reactor3D.Shadows && Reactor3D.Shadows.invalidate) Reactor3D.Shadows.invalidate(builtMeshes);
         if (built) state.builds = (state.builds || 0) + built;
         state.counts.clear();
@@ -4953,13 +5167,40 @@ Reactor3D.MapScene.prototype.layQueuedPieces = function(budget) {
     if (!queue || !this._scene) { this._pieceQueue = null; return true; }
     const clock = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
     const start = clock();
-    while (queue.chunks.length) {
-        const [key, byMaterial] = queue.chunks.shift();
-        this.layPieceChunk(key, byMaterial, queue.mapData, queue.load);
-        if (queue.chunks.length && clock() - start >= (budget || 0)) return false;
+    const limit = budget || 0;
+    let laidAny = false;
+    while (queue.active || queue.chunks.length) {
+        if (!queue.active) {
+            const [key, byMaterial] = queue.chunks.shift();
+            if (limit > 0 && byMaterial && byMaterial.size > 1) {
+                queue.active = { key, lists: Array.from(byMaterial.values()), index: 0 };
+            } else {
+                this.layPieceChunk(key, byMaterial, queue.mapData, queue.load);
+                laidAny = true;
+                if (queue.chunks.length && clock() - start >= limit) return false;
+                continue;
+            }
+        }
+        const act = queue.active;
+        while (act.index < act.lists.length) {
+            const list = act.lists[act.index++];
+            this.addPieceChunkMesh(act.key, list[0].material, Reactor3D.pieceSurface(list[0]), Reactor3D.pieceGeometry(list, queue.mapData, true), queue.load);
+            laidAny = true;
+            if ((act.index < act.lists.length || queue.chunks.length) && clock() - start >= limit) {
+                if (act.index >= act.lists.length) queue.active = null;
+                return false;
+            }
+        }
+        queue.active = null;
+        if (queue.chunks.length && clock() - start >= limit) return false;
+    }
+    if (queue.rocks.length) {
+        if (laidAny && limit > 0 && clock() - start >= limit) return false;
+        this._pieceQueue = null;
+        this.layRockChunks(queue.mapData, queue.load, queue.rocks, null);
+        return true;
     }
     this._pieceQueue = null;
-    if (queue.rocks.length) this.layRockChunks(queue.mapData, queue.load, queue.rocks, null);
     return true;
 };
 
@@ -6052,29 +6293,49 @@ Reactor3D.MapScene.prototype.runFollowUp = function() {
 };
 
 /** The water sheets: one waving translucent surface per sheet, in the world's own pass. */
-Reactor3D.MapScene.prototype.addWater = function(mapData, load) {
+Reactor3D.MapScene.prototype.addWaterRegion = function(region, mapData, load, all) {
+    const geometry = Reactor3D.waterGeometry(region, mapData, true, all);
+    // The image repeats once per tile (the sheet's UVs are in tiles), drifting.
+    const texture = this.materialTexture(region.material, load);
+    const material = Reactor3D.waterMaterial(texture, region);
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.userData.water = region;
+    mesh.renderOrder = 6;
+    this.piecesGroup().add(mesh);
+    mesh.updateMatrix();
+    mesh.matrixAutoUpdate = false;
+    this._materials.push(material);
+    this._waterMeshes.push(mesh);
+    if (Reactor3D.WaterSight) Reactor3D.WaterSight.watch(mesh);
+    this.addWaterHaze(mesh);
+    if (region.path) this.addFalls(region, load, material);
+};
+
+Reactor3D.MapScene.prototype.addWater = function(mapData, load, later) {
     this._waterMeshes = this._waterMeshes || [];
     this._waterFalls = this._waterFalls || [];
+    this._waterQueue = null;
     // The haze of sheets a cleared scene took away, and what they gave the halo, went with its light bodies.
     if (!this._waterMeshes.length) { this._waterHaze = []; this._waterHalo = []; }
     const all = Reactor3D.waterOf(mapData);
-    for (const region of all) {
-        const geometry = Reactor3D.waterGeometry(region, mapData, true, all);
-        // The image repeats once per tile (the sheet's UVs are in tiles), drifting.
-        const texture = this.materialTexture(region.material, load);
-        const material = Reactor3D.waterMaterial(texture, region);
-        const mesh = new THREE.Mesh(geometry, material);
-        mesh.userData.water = region;
-        mesh.renderOrder = 6;
-        this.piecesGroup().add(mesh);
-        mesh.updateMatrix();
-        mesh.matrixAutoUpdate = false;
-        this._materials.push(material);
-        this._waterMeshes.push(mesh);
-        if (Reactor3D.WaterSight) Reactor3D.WaterSight.watch(mesh);
-        this.addWaterHaze(mesh);
-        if (region.path) this.addFalls(region, load, material);
+    if (later && all.length > 0) {
+        this._waterQueue = { mapData, load, all, index: 0 };
+        return;
     }
+    for (const region of all) this.addWaterRegion(region, mapData, load, all);
+};
+
+Reactor3D.MapScene.prototype.layQueuedWater = function(budget) {
+    const queue = this._waterQueue;
+    if (!queue || !this._scene) { this._waterQueue = null; return true; }
+    const clock = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+    const start = clock(), limit = budget || 0;
+    while (queue.index < queue.all.length) {
+        this.addWaterRegion(queue.all[queue.index++], queue.mapData, queue.load, queue.all);
+        if (queue.index < queue.all.length && clock() - start >= limit) return false;
+    }
+    this._waterQueue = null;
+    return true;
 };
 
 /**
@@ -6567,9 +6828,29 @@ Reactor3D.MapScene.prototype.groundLayers = function(mapData) {
     };
     // (A picture that arrives after the scene that asked for it was built again is still stored: the others wear it.)
     const live = () => (sharing ? shared.refs > 0 : this._build === build && this._ground === g);
+    const nowMs = typeof performance !== "undefined" ? performance.now() : Date.now();
+    const unseen = !!(Reactor3D.ShaderWarmup && Reactor3D.ShaderWarmup.unseenUntil > nowMs);
+    const deferReady = !!(this._staged && !unseen && typeof requestAnimationFrame === "function");
+    const enqueuePack = fn => {
+        const q = Reactor3D._groundPackQueue || (Reactor3D._groundPackQueue = []);
+        q.push(fn);
+        if (q.length === 1) {
+            const pump = () => {
+                const task = q.shift();
+                if (task) task();
+                if (q.length) requestAnimationFrame(pump);
+            };
+            requestAnimationFrame(pump);
+        }
+    };
     const whenRead = (bitmap, then) => {
         if (!bitmap) return;
-        if (ready(bitmap)) then(); else if (typeof bitmap.addLoadListener === "function") bitmap.addLoadListener(() => { if (live() && ready(bitmap)) then(); });
+        if (ready(bitmap)) {
+            if (deferReady) enqueuePack(() => { if (live() && ready(bitmap)) then(); });
+            else then();
+        } else if (typeof bitmap.addLoadListener === "function") {
+            bitmap.addLoadListener(() => { if (live() && ready(bitmap)) then(); });
+        }
     };
     // Every scene wearing these pictures learns a layer has come in.
     const tell = () => { for (const user of shared.users) if (typeof user.sync === "function") user.sync(); };

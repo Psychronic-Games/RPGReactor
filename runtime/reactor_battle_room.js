@@ -1856,7 +1856,7 @@
                         let shared=this._sharedMedia.get(key);
                         const bindShared=()=>{
                             if(media.disposed||media.failed||!shared.texture)return;
-                            media.texture=shared.texture;plane.material.map=shared.texture;plane.material.needsUpdate=true;plane.visible=true;
+                            media.texture=shared.texture;plane.material.map=media.texture;plane.material.needsUpdate=true;plane.visible=true;
                         };
                         media._onSharedReady=bindShared;media._onSharedFail=failed;
                         if(shared){
@@ -1902,7 +1902,7 @@
                     }
                 }
                 media.poll?.();
-                if(media.texture?.userData?.rrImportFailed&&!media.failed)media.fail(new Error('Video frames cannot reach the drawing GPU'));
+                if(media.texture?.userData?.rrImportFailed&&!media.failed)(media.shared||media).fail(new Error('Video frames cannot reach the drawing GPU'));
                 if(media.failed||!media.plane)continue;
                 if(effect.surface){this.updateMapMediaPlane(media,effect.surface);continue;}
                 if(record.isStaticProp&&record.matricesHeld&&media._placedStatic)continue;

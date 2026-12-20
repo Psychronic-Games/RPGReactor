@@ -103,7 +103,7 @@ test('the capture is taken after the shadow maps, in the game and in the editor'
     assert.match(fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_3d_lighting.js'), 'utf8'), /const probe = mapScene\.reflectionProbe\(owed\.camera\);\n\s*if \(!probe\) return;\n\s*renderer\.resetState\(\);\n\s*this\.update\(renderer, scene, probe\.position, probe\.hidden, probe\.toward, probe\.radius, probe\.reach\);/);
     const editor = fs.readFileSync(path.join(repoRoot, 'editor', 'src', 'MapEditor3D.js'), 'utf8');
     // From the camera (p is its position), every other face the one behind it.
-    assert.match(editor, /const p = this\.camera\.position, q = this\.camera\.quaternion;/);
+    assert.match(editor, /const p = this\.camera\.position;/);
     assert.match(editor, /reflections\.update\(this\.renderer, scene, p, this\.mapScene\.reflectionHidden\?\.\(\), behind\)/);
 });
 

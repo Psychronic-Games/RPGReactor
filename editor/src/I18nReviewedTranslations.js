@@ -18589,3 +18589,40 @@ globalThis.RR_REVIEWED_TRANSLATIONS.sections.pl.Vehicles = 'Pojazdy';
  };
  for(const [locale,values]of Object.entries(rows)){if(values.length!==keys.length)throw Error('Recent projects translation count: '+locale);keys.forEach((key,i)=>globalThis.RR_REVIEWED_TRANSLATIONS.text[locale][key]??=values[i]);}
 }
+
+{
+ const keys=[
+  "Inner ring",
+  "Limbal ring",
+  "Root color",
+  "Foldover sweater",
+  "Moto jacket",
+  "Bomber jacket",
+  "Flannel overshirt",
+  "Slip dress",
+  "High-top sneakers",
+  "Streetwear",
+  "Biker",
+  "Layered flannel"
+ ];
+ const rows={
+  "ja":["内輪","角膜輪","根元の色","オフショルニット","ライダースジャケット","ボンバージャケット","フランネルオーバーシャツ","スリップドレス","ハイカットスニーカー","ストリートウェア","バイカー","重ね着フランネル"],
+  "zh-Hant":["內環","虹膜外環","髮根顏色","翻領露肩毛衣","機車皮衣","飛行員夾克","法蘭絨外搭襯衫","細肩帶洋裝","高筒球鞋","街頭風","騎士風","法蘭絨疊穿"],
+  "zh-Hans":["内环","虹膜外环","发根颜色","翻领露肩毛衣","机车皮衣","飞行员夹克","法兰绒外搭衬衫","吊带连衣裙","高帮运动鞋","街头风","机车风","法兰绒叠穿"],
+  "ko":["안쪽 링","각막윤부 링","모근 색상","폴드오버 스웨터","모토 재킷","봄버 재킷","플란넬 오버셔츠","슬립 드레스","하이탑 스니커즈","스트리트웨어","바이커","레이어드 플란넬"],
+  "es":["Anillo interior","Anillo limbal","Color de raíz","Suéter doblado","Chaqueta motera","Chaqueta bomber","Sobrecamisa de franela","Vestido lencero","Zapatillas altas","Ropa urbana","Motero","Franela en capas"],
+  "pt":["Anel interno","Anel limbal","Cor da raiz","Suéter dobrado","Jaqueta motoqueira","Jaqueta bomber","Sobrecamisa de flanela","Vestido slip","Tênis cano alto","Estilo urbano","Motoqueiro","Flanela sobreposta"],
+  "fr":["Anneau interne","Anneau limbique","Couleur des racines","Pull replié","Blouson motard","Blouson aviateur","Surchemise en flanelle","Robe nuisette","Baskets montantes","Style urbain","Motard","Flanelle superposée"],
+  "it":["Anello interno","Anello limbale","Colore radici","Maglione risvoltato","Giacca da moto","Giubbotto bomber","Sovracamicia di flanella","Abito sottoveste","Sneaker alte","Stile urbano","Motociclista","Flanella a strati"],
+  "de":["Innenring","Limbusring","Ansatzfarbe","Umschlagpullover","Bikerjacke","Bomberjacke","Flanell-Überhemd","Unterkleid","Hohe Turnschuhe","Straßenmode","Motorradfahrer","Lagen-Flanell"],
+  "ru":["Внутреннее кольцо","Лимбальное кольцо","Цвет корней","Свитер с отворотом","Мотокуртка","Куртка-бомбер","Фланелевая верхняя рубашка","Платье-комбинация","Высокие кеды","Уличный стиль","Байкер","Многослойная фланель"],
+  "pl":["Pierścień wewnętrzny","Pierścień rąbkowy","Kolor nasady","Sweter z wywinięciem","Kurtka motocyklowa","Kurtka bomberka","Flanelowa koszula wierzchnia","Sukienka bieliźniana","Wysokie trampki","Styl uliczny","Motocyklista","Warstwowa flanela"],
+  "el":["Εσωτερικός δακτύλιος","Περιφερικός δακτύλιος","Χρώμα ρίζας","Πουλόβερ με αναδίπλωση","Μπουφάν μοτοσικλέτας","Μπουφάν μπόμπερ","Φανελένιο πανωφόρι","Σλιπ φόρεμα","Ψηλά αθλητικά","Αστικό στυλ","Μοτοσικλετιστής","Φανέλα σε στρώσεις"],
+  "ar":["الحلقة الداخلية","الحلقة المحيطية","لون الجذور","سترة مطوية الكتف","سترة دراجات","سترة بومبر","قميص فلانيل خارجي","فستان حريري رفيع","حذاء رياضي عالٍ","ملابس الشارع","راكب دراجة","فلانيل بطبقات"],
+  "tr":["İç halka","Limbal halka","Kök rengi","Katlı kazak","Motorcu ceketi","Bomber ceket","Flanel üst gömlek","İnce askılı elbise","Yüksek bilekli spor ayakkabı","Sokak giyimi","Motorcu","Katmanlı flanel"],
+  "id":["Cincin dalam","Cincin limbal","Warna akar","Sweter lipat","Jaket motor","Jaket bomber","Kemeja luar flanel","Gaun slip","Sepatu kets tinggi","Gaya jalanan","Pengendara motor","Flanel berlapis"],
+  "vi":["Vòng trong","Viền giác mạc","Màu chân tóc","Áo len trễ vai gập","Áo khoác mô tô","Áo khoác bomber","Áo sơ mi khoác nỉ","Váy hai dây lụa","Giày thể thao cổ cao","Thời trang đường phố","Tay lái mô tô","Sơ mi nỉ phối lớp"],
+  "th":["วงแหวนด้านใน","วงแหวนขอบม่านตา","สีโคนผม","เสื้อไหมพรมพับไหล่","แจ็คเก็ตไบเกอร์","แจ็คเก็ตบอมเบอร์","เสื้อเชิ้ตผ้าสักหลาดคลุม","เดรสสายเดี่ยว","รองเท้าผ้าใบหุ้มข้อ","สตรีทแวร์","ไบเกอร์","ผ้าสักหลาดหลายชั้น"]
+ };
+ for(const [locale,values]of Object.entries(rows)){if(values.length!==keys.length)throw Error('Character3D upgrade translation count: '+locale);keys.forEach((key,i)=>globalThis.RR_REVIEWED_TRANSLATIONS.text[locale][key]??=values[i]);}
+}
