@@ -35,8 +35,42 @@ class MapEditor3D {
         return target;
     }
 
+    /** Fast pick-box calculation for prop instances sharing a static template (falls back to full boundsOf when needed). */
+    static propBoundsOf(object, template, variantKey = '') {
+        if (!object) return new THREE.Box3();
+        if (!template || template.userData?.animated || !object.matrixWorld) return MapEditor3D.boundsOf(object);
+        const cache = template.userData._rrLocalBounds || (template.userData._rrLocalBounds = new Map());
+        const key = String(variantKey || '');
+        let local = cache.get(key);
+        if (!local) {
+            const px = object.position.x, py = object.position.y, pz = object.position.z;
+            const rx = object.rotation.x, ry = object.rotation.y, rz = object.rotation.z;
+            const sx = object.scale.x, sy = object.scale.y, sz = object.scale.z;
+            object.position.set(0, 0, 0);
+            object.rotation.set(0, 0, 0);
+            object.scale.set(1, 1, 1);
+            local = MapEditor3D.boundsOf(object, new THREE.Box3());
+            object.position.set(px, py, pz);
+            object.rotation.set(rx, ry, rz);
+            object.scale.set(sx, sy, sz);
+            if (!local.isEmpty()) cache.set(key, local);
+        }
+        if (local && !local.isEmpty()) {
+            object.updateMatrix();
+            object.updateWorldMatrix(true, false);
+            return local.clone().applyMatrix4(object.matrixWorld);
+        }
+        return MapEditor3D.boundsOf(object);
+    }
+
     /** The most pixels an in-scene effect is drawn at per frame in this view (a 1920x1080 view). */
     static EFFECT_PIXELS = 1920 * 1080;
+    /** Max concurrent uncached prop GLB loads when opening a large map. */
+    static PROP_LOAD_CONCURRENCY = 4;
+    /** Per-frame CPU budget (ms) for instantiating streamed props so orbit/zoom stays responsive. */
+    static PROP_SLICE_MS = 8;
+    /** Max time (ms) heavy shadow/reflection passes yield while initial props stream in. */
+    static PROP_STREAM_CAP_MS = 2500;
     /**
      * The surface over the view that takes the pointer. It selects no text, so a double-click leaves
      * nothing for the next drag to carry off as a native drag, which would cancel the pointer.
@@ -700,6 +734,9 @@ class MapEditor3D {
     teardown() {
         this.enabled = false;
         this._rebuildGeneration++;
+        this._switchingMap = false;
+        this._builtMapId = null;
+        this._deferredExtras = false;
         // The terrain brushes paint only in this view, and hold 2D editing off while they are in hand.
         const reactor = typeof window !== 'undefined' ? window.reactor : null;
         if (reactor?.terrainManager?.active) {
@@ -1061,17 +1098,19 @@ class MapEditor3D {
         return this.projectController?.getCurrentProject?.()?.path || null;
     }
 
-    /** Mesh rocks without blocking input; retain recently visited maps within a memory budget. */
-    async prepareRockChunks(mapData) {
-        // Retain CPU arrays, not GPU objects, for two maps within 64 MiB
-        // (16 MiB on low-memory hosts). Signatures account for edits.
+    /** Retain CPU rock arrays for two recently visited maps, creating or touching the map's slot. */
+    _getRockCache(mapData) {
         const maps = this._rockMapCaches || (this._rockMapCaches = new Map());
         const cache = maps.get(mapData.id) || new Map();
         maps.delete(mapData.id);
         maps.set(mapData.id, cache);
         while (maps.size > 2) maps.delete(maps.keys().next().value);
-        await Reactor3D.prepareRockChunks(mapData, cache);
-        if (maps !== this._rockMapCaches || maps.get(mapData.id) !== cache) return cache;
+        return { maps, cache };
+    }
+
+    /** Evict retained rock caches once total CPU arrays exceed the host memory budget. */
+    _trimRockCaches(maps, mapId, cache) {
+        if (maps !== this._rockMapCaches || maps.get(mapId) !== cache) return;
         const bytes = entries => [...entries.values()].reduce((total, buckets) => total + buckets.reduce((sum, bucket) =>
             sum + bucket.positions.byteLength + bucket.uvs.byteLength + bucket.colors.byteLength + bucket.normals.byteLength, 0), 0);
         const limit = (Reactor3D.lowMemory?.() ? 16 : 64) * 1024 * 1024;
@@ -1081,6 +1120,15 @@ class MapEditor3D {
             total -= bytes(entries);
             maps.delete(id);
         }
+    }
+
+    /** Mesh rocks without blocking input; retain recently visited maps within a memory budget. */
+    async prepareRockChunks(mapData) {
+        // Retain CPU arrays, not GPU objects, for two maps within 64 MiB
+        // (16 MiB on low-memory hosts). Signatures account for edits.
+        const { maps, cache } = this._getRockCache(mapData);
+        await Reactor3D.prepareRockChunks(mapData, cache);
+        this._trimRockCaches(maps, mapData.id, cache);
         return cache;
     }
 
@@ -1111,6 +1159,7 @@ class MapEditor3D {
             // wrong floor under the second one's map.
             this.parallaxImages = {};
             this._rockMapCaches = new Map();
+            this._builtMapId = null;
             // The framing key and the orbit belong to the previous project:
             // both projects usually open on map 1, and matching dimensions
             // kept a camera aimed at the OLD project's last-orbited spot — a
@@ -1120,20 +1169,44 @@ class MapEditor3D {
             this._cachedProjectPath = projectPath;
         }
 
+        const isMapSwitch = this._builtMapId !== mapData.id;
+        if (isMapSwitch) {
+            // Pause drawing and prop mounting on the dying map while the new map's assets prepare:
+            // the last painted frame stays visible with zero flicker while avoiding wasted GPU/CPU work.
+            this._switchingMap = true;
+            if (this._propFlushFrame && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this._propFlushFrame);
+            this._propFlushFrame = 0;
+            this._propQueue = [];
+            this._propsStreaming = false;
+        }
+
         this.attachSidecar(mapData);
         // Another map shows every storey again.
         if (this._storeyCutMap !== mapData.id) { this._storeyCutMap = mapData.id; this.storeyCut = 0; this._storeyCutKey = null; }
         this.syncStoreyCutControl();
         this.loadClassification();
-        // Images, character sheets, materials, and rock meshes are independent: load in parallel.
-        const [bitmaps, parallaxes, materials, rockChunkCache, charSheets] = await Promise.all([
-            this.loadSheets(tileset),
-            this.loadParallaxes(mapData),
-            this.loadMaterials(mapData),
-            this.prepareRockChunks(mapData),
-            this.loadCharacterSheets(mapData)
-        ]);
-        if (!this.rebuildIsCurrent(request, renderer)) return false;
+        // On a map switch, stream uncached rock chunks asynchronously on workers instead of blocking first frame;
+        // on same-map edits, unchanged chunks hit cache and only edited chunks mesh before swapping.
+        const rockSlot = isMapSwitch ? this._getRockCache(mapData) : null;
+        let bitmaps, parallaxes, materials, rockChunkCache, charSheets;
+        try {
+            // Images, character sheets, materials, and rock meshes are independent: load in parallel.
+            [bitmaps, parallaxes, materials, rockChunkCache, charSheets] = await Promise.all([
+                this.loadSheets(tileset),
+                this.loadParallaxes(mapData),
+                this.loadMaterials(mapData),
+                isMapSwitch ? Promise.resolve(rockSlot.cache) : this.prepareRockChunks(mapData),
+                this.loadCharacterSheets(mapData)
+            ]);
+        } catch (error) {
+            if (request === this._rebuildGeneration) this._switchingMap = false;
+            throw error;
+        }
+        if (!this.rebuildIsCurrent(request, renderer)) {
+            if (request === this._rebuildGeneration) this._switchingMap = false;
+            return false;
+        }
+        this._switchingMap = false;
 
         // A rebuilt sky would start its drift over; carry the old one's on.
         const skyOffset = this.mapScene?.skyOffset?.() || null;
@@ -1153,17 +1226,24 @@ class MapEditor3D {
             loadMaterial: name => materials[name] || null,
             // A material's settings file (img/materials/<Name>.json), read with its images.
             loadMaterialSettings: name => this.materialSettings?.[name] || null,
-            // The workers have already filled the cache; no late arrivals in
-            // the demand-rendered editor view.
-            rockWorkers: false,
+            // On map switches, stream uncached rock chunks via background workers so the map appears immediately.
+            rockWorkers: isMapSwitch,
+            rockStreamAll: isMapSwitch,
+            rockFocus: { x: mapData.width / 2, z: mapData.height / 2 },
+            onRockChunkReady: isMapSwitch ? (remaining => {
+                if (!this.rebuildIsCurrent(request, renderer)) return;
+                if (remaining === 0 && rockSlot) this._trimRockCaches(rockSlot.maps, mapData.id, rockChunkCache);
+                this.requestRender();
+            }) : null,
             rockChunkCache
         });
+        this._builtMapId = mapData.id;
+        this._warmupPending = true;
+        this._deferredExtras = true;
         this.mapScene.setPass('all');
         if (skyOffset) this.mapScene.setSkyOffset?.(skyOffset);
         this.applyAtmosphere(mapData);
         globalThis.RRMapEdges?.syncView?.(this);
-        // The maps past the border: those kept from the scene before stand again now, a new one is built once this map is drawn.
-        globalThis.RRMapNeighborView?.sync(this);
         // The map over and under it, through the openings between them (RRMapLevelView).
         try { globalThis.RRMapLevelView?.sync(this); } catch (error) { console.warn('Maps above and below:', error); }
         // Its custom openings (Beyond the Border › Custom Openings), where they are.
@@ -1174,6 +1254,8 @@ class MapEditor3D {
         this.buildHoverCell();
         if (!await this.buildEvents(mapData, request, charSheets)) return false;
         this.buildProps(mapData, request);
+        // Sync neighbor worlds after props & warmup flags are armed so neighbor loads yield until the active map settles.
+        globalThis.RRMapNeighborView?.sync(this);
         this.drawPassage();
         if (!this.rebuildIsCurrent(request, renderer)) return false;
         this.projectController?.mediaSurfacePreviewManager?.attachThree?.(this);
@@ -2423,9 +2505,8 @@ class MapEditor3D {
                 }
             }
         }
-        if (settingsJobs.length) await Promise.all(settingsJobs);
         const loaded = {};
-        const pending = [];
+        const pending = settingsJobs;
         for (const name of names) {
             if (!name || loaded[name]) continue;
             const cached = this.materialImages[name];
@@ -3445,6 +3526,7 @@ class MapEditor3D {
     }
 
     scheduleShadowInvalidate() {
+        if (this._isPropStreaming()) return;
         if (this._shadowInvalidateTimer) return;
         this._shadowInvalidateTimer = setTimeout(() => {
             this._shadowInvalidateTimer = null;
@@ -3453,6 +3535,104 @@ class MapEditor3D {
                 this.requestRender();
             }
         }, 100);
+    }
+
+    /** True while an initial multi-prop map build is still loading or instantiating props (bounded by PROP_STREAM_CAP_MS). */
+    _isPropStreaming() {
+        if (!this._propsStreaming) return false;
+        const started = this._propsStreamStarted || 0;
+        if (started && performance.now() - started > MapEditor3D.PROP_STREAM_CAP_MS) {
+            this._propsStreaming = false;
+            return false;
+        }
+        return true;
+    }
+
+    _finishPropStreaming(request, group) {
+        if (!this._propsStreaming) return;
+        if (this._propsPendingGroups > 0 || (this._propQueue && this._propQueue.length)) return;
+        this._propsStreaming = false;
+        if (!this.rebuildIsCurrent(request) || this.propGroup !== group) return;
+        if (this._shadowInvalidateTimer) { clearTimeout(this._shadowInvalidateTimer); this._shadowInvalidateTimer = null; }
+        if (typeof Reactor3D !== 'undefined' && Reactor3D.Shadows && Reactor3D.Shadows.invalidate) {
+            Reactor3D.Shadows.invalidate();
+        }
+        this._probeOwed = MapEditor3D.PROBE_SETTLE_FACES;
+        this.requestRender();
+    }
+
+    _mountOneProp(entry) {
+        const { prop, spec, template, mapData, group, request } = entry;
+        if (!this.rebuildIsCurrent(request) || this.propGroup !== group) return;
+        // Its model did not load (the file is gone or unreadable): a plain box stands for it, so it can
+        // still be seen, picked and deleted. With nothing drawn it stayed on the map with no way to it.
+        if (!template) {
+            const marker = this.missingPropMarker(prop);
+            this.poseProp(marker, prop, mapData);
+            group.add(marker);
+            marker.userData.pickBox = MapEditor3D.boundsOf(marker);
+            this.requestRender();
+            if (this.selectedPropId === prop.id) this.selectProp(prop.id);
+            return;
+        }
+        const object = RREventPreviewModels.instance(template, spec, prop.direction);
+        object.userData.propId = prop.id;
+        object.userData.propIdentity = MapEditor3D.propIdentity(prop);
+        object.userData.modelPreview = true;
+        this.placeProp(object, prop, mapData);
+        group.add(object);
+        this.requestRender();
+        // Picking tests the box, not the mesh: a raycast through a
+        // million triangles on every mouse move is what jitters.
+        object.userData.pickBox = MapEditor3D.propBoundsOf(object, template, spec.variant || '');
+        const names = Reactor3D.propAnimationList ? Reactor3D.propAnimationList(prop) : (prop.animation ? [prop.animation] : []);
+        const driver = this.animateModel(object, template, names.length ? { names, repeat: !!prop.repeat, speed: prop.animationSpeed ?? 100 } : { speed: prop.animationSpeed ?? 100 });
+        const dynamic = this.movesOnItsOwn(template, driver);
+        if (Reactor3D.Shadows) {
+            if (!dynamic) Reactor3D.Shadows._deferStaticGen = true;
+            try { Reactor3D.Shadows.markCaster(object, dynamic); }
+            finally { Reactor3D.Shadows._deferStaticGen = false; }
+            if (!dynamic) this.scheduleShadowInvalidate();
+        }
+        if (!driver && !dynamic) {
+            object.traverse(node => { node.userData.propId = prop.id; node.updateMatrix(); node.matrixAutoUpdate = false; });
+            Reactor3D.StillGroup?.holdStatic?.(object);
+        } else {
+            object.traverse(node => { node.userData.propId = prop.id; });
+        }
+        this.playModelEffects(object, template, Reactor3D.propEffectList ? Reactor3D.propEffectList(prop) : prop.effect, spec);
+        if (this.selectedPropId === prop.id) this.selectProp(prop.id);
+    }
+
+    _schedulePropFlush(request, group) {
+        if (this._propFlushFrame) return;
+        const step = () => {
+            this._propFlushFrame = 0;
+            const queue = this._propQueue;
+            if (!queue || !queue.length) {
+                this._finishPropStreaming(request, group);
+                return;
+            }
+            if (!this.rebuildIsCurrent(request) || this.propGroup !== group) {
+                this._propQueue = [];
+                this._propsStreaming = false;
+                return;
+            }
+            const deadline = performance.now() + MapEditor3D.PROP_SLICE_MS;
+            let count = 0;
+            while (queue.length && (count === 0 || performance.now() < deadline)) {
+                this._mountOneProp(queue.shift());
+                count++;
+            }
+            if (queue.length) this._schedulePropFlush(request, group);
+            else this._finishPropStreaming(request, group);
+        };
+        if (typeof requestAnimationFrame === 'function') {
+            this._propFlushFrame = requestAnimationFrame(step);
+        } else {
+            while (this._propQueue && this._propQueue.length) this._mountOneProp(this._propQueue.shift());
+            this._finishPropStreaming(request, group);
+        }
     }
 
     buildProps(mapData, request = this._rebuildGeneration) {
@@ -3472,61 +3652,76 @@ class MapEditor3D {
         scene._rrModelsGroup = group;
         const project = this.projectController?.getCurrentProject
             ? this.projectController.getCurrentProject() : this.projectController?.currentProject;
-        const pending = [];
+        const framedHere = this._framedMap === `${mapData.id}:${mapData.width}x${mapData.height}`;
+        const focusX = framedHere && this.view?.target ? this.view.target.x : mapData.width * 0.5;
+        const focusZ = framedHere && this.view?.target ? this.view.target.z : mapData.height * 0.5;
+        const distSq = prop => {
+            const dx = (prop.x + 0.5) - focusX, dz = (prop.y + 0.5) - focusZ;
+            return dx * dx + dz * dz;
+        };
+        // Group props by unique template key so each GLB is requested once and sorted nearest-camera first.
+        const byTemplate = new Map();
         for (const prop of props) {
             const spec = Reactor3D.normalizeModelSpec(ModelPropsManager.specOf(prop));
             if (!spec) continue;
-            const job = RREventPreviewModels.templateFor(project, spec, this).then(template => {
-                if (!this.rebuildIsCurrent(request) || this.propGroup !== group) return;
-                // Its model did not load (the file is gone or unreadable): a plain box stands for it, so it can
-                // still be seen, picked and deleted. With nothing drawn it stayed on the map with no way to it.
-                if (!template) {
-                    const marker = this.missingPropMarker(prop);
-                    this.poseProp(marker, prop, mapData);
-                    group.add(marker);
-                    marker.userData.pickBox = MapEditor3D.boundsOf(marker);
-                    this.requestRender();
-                    if (this.selectedPropId === prop.id) this.selectProp(prop.id);
-                    return;
-                }
-                const object = RREventPreviewModels.instance(template, spec, prop.direction);
-                object.userData.propId = prop.id;
-                object.userData.propIdentity = MapEditor3D.propIdentity(prop);
-                object.userData.modelPreview = true;
-                object.traverse(node => { node.userData.propId = prop.id; });
-                this.placeProp(object, prop, mapData);
-                group.add(object);
-                this.requestRender();
-                // Picking tests the box, not the mesh: a raycast through a
-                // million triangles on every mouse move is what jitters.
-                object.userData.pickBox = MapEditor3D.boundsOf(object);
-                const names = Reactor3D.propAnimationList ? Reactor3D.propAnimationList(prop) : (prop.animation ? [prop.animation] : []);
-                const driver = this.animateModel(object, template, names.length ? { names, repeat: !!prop.repeat, speed: prop.animationSpeed ?? 100 } : { speed: prop.animationSpeed ?? 100 });
-                const dynamic = this.movesOnItsOwn(template, driver);
-                if (Reactor3D.Shadows) {
-                    if (!dynamic) Reactor3D.Shadows._deferStaticGen = true;
-                    try { Reactor3D.Shadows.markCaster(object, this.movesOnItsOwn(template, driver)); }
-                    finally { Reactor3D.Shadows._deferStaticGen = false; }
-                    if (!dynamic) this.scheduleShadowInvalidate();
-                }
-                if (!driver && !dynamic) {
-                    object.traverse(node => { node.updateMatrix(); node.matrixAutoUpdate = false; });
-                    Reactor3D.StillGroup?.holdStatic?.(object);
-                }
-                this.playModelEffects(object, template, Reactor3D.propEffectList ? Reactor3D.propEffectList(prop) : prop.effect, spec);
-                if (this.selectedPropId === prop.id) this.selectProp(prop.id);
-            });
-            pending.push(job);
+            const key = `${spec.name}|${spec.ext || ''}|${spec.file || ''}|${spec.texture || ''}`;
+            let bucket = byTemplate.get(key);
+            if (!bucket) byTemplate.set(key, bucket = { spec, entries: [], minDist: Infinity });
+            const d2 = distSq(prop);
+            if (d2 < bucket.minDist) bucket.minDist = d2;
+            bucket.entries.push({ prop, spec, d2 });
         }
-        if (pending.length) {
-            Promise.allSettled(pending).then(() => {
-                if (!this.rebuildIsCurrent(request) || this.propGroup !== group) return;
-                if (this._shadowInvalidateTimer) { clearTimeout(this._shadowInvalidateTimer); this._shadowInvalidateTimer = null; }
-                if (typeof Reactor3D !== 'undefined' && Reactor3D.Shadows && Reactor3D.Shadows.invalidate) {
-                    Reactor3D.Shadows.invalidate();
-                    this.requestRender();
-                }
-            });
+        const buckets = [...byTemplate.values()];
+        if (!buckets.length) return;
+        for (const b of buckets) b.entries.sort((a, c) => a.d2 - c.d2);
+        buckets.sort((a, c) => a.minDist - c.minDist);
+
+        // Stream multi-prop maps smoothly without shadow/reflection thrashing or microtask freezes.
+        const streaming = props.length > 4;
+        this._propsStreaming = streaming;
+        this._propsStreamStarted = streaming ? performance.now() : 0;
+        this._propsPendingGroups = buckets.length;
+        this._propQueue = [];
+
+        const enqueueBucket = (bucket, template) => {
+            this._propsPendingGroups = Math.max(0, (this._propsPendingGroups || 1) - 1);
+            if (!this.rebuildIsCurrent(request) || this.propGroup !== group) return;
+            for (const item of bucket.entries) {
+                this._propQueue.push({ prop: item.prop, spec: item.spec, template, mapData, group, request });
+            }
+            if (!streaming) {
+                while (this._propQueue.length) this._mountOneProp(this._propQueue.shift());
+                this._finishPropStreaming(request, group);
+            } else {
+                this._schedulePropFlush(request, group);
+            }
+        };
+
+        const uncached = [];
+        for (const bucket of buckets) {
+            const cached = typeof RREventPreviewModels.peek === 'function'
+                && !!RREventPreviewModels.peek(project, bucket.spec);
+            if (cached) {
+                RREventPreviewModels.templateFor(project, bucket.spec, this).then(
+                    template => enqueueBucket(bucket, template),
+                    () => enqueueBucket(bucket, null)
+                );
+            } else {
+                uncached.push(bucket);
+            }
+        }
+        if (uncached.length) {
+            let cursor = 0;
+            const workers = Math.min(MapEditor3D.PROP_LOAD_CONCURRENCY, uncached.length);
+            const next = () => {
+                if (cursor >= uncached.length || !this.rebuildIsCurrent(request) || this.propGroup !== group) return;
+                const bucket = uncached[cursor++];
+                RREventPreviewModels.templateFor(project, bucket.spec, this).then(
+                    template => { enqueueBucket(bucket, template); next(); },
+                    () => { enqueueBucket(bucket, null); next(); }
+                );
+            };
+            for (let w = 0; w < workers; w++) next();
         }
     }
 
@@ -4162,6 +4357,11 @@ class MapEditor3D {
     }
 
     disposeProps() {
+        if (this._propFlushFrame && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this._propFlushFrame);
+        this._propFlushFrame = 0;
+        this._propQueue = [];
+        this._propsStreaming = false;
+        this._propsPendingGroups = 0;
         this.selectPropRings(null);
         this.disposeEffectPlays(play => play.object.userData.propId !== undefined);
         if (this.animatedModels) this.animatedModels = this.animatedModels.filter(driver => !driver.object.userData.propId);
@@ -6828,7 +7028,7 @@ class MapEditor3D {
      * an animated light are drawn at their own: see idleInterval.)
      */
     animating() {
-        if (this._warmupPending) return true;
+        if (this._warmupPending || this._deferredExtras) return true;
         if (this.projectController?.mediaSurfacePreviewManager?.previewActive?.()) return true;
         if (this.effectsAnimate()) return true;
         if (this.modelsAnimate()) return true;
@@ -6929,7 +7129,7 @@ class MapEditor3D {
     }
 
     render(now) {
-        if (!this.renderer || !this.camera || !this.mapScene) return;
+        if (!this.renderer || !this.camera || !this.mapScene || this._switchingMap) return;
         // Everything in the runtime that culls asks `Reactor3D.activeCamera()`,
         // which finds the game's viewport — and this view has none. Told
         // once per frame, before the lights are fed or any pass renders, so
@@ -7080,6 +7280,7 @@ class MapEditor3D {
 
     /** One frame's passes, with the world matrices already current (see render). */
     renderFrame(scene) {
+        const wasWarming = !!this._warmupPending;
         this._warmupPending = false;
         const warmup = typeof Reactor3D !== 'undefined' ? Reactor3D.ShaderWarmup : null;
         // Chunks laid or taken away since the last frame, into their regions' draws (Reactor3D.DrawBatches).
@@ -7095,37 +7296,65 @@ class MapEditor3D {
         // A frame after one that showed nothing shiny takes none, once the cube is whole (`Reflections.idle`).
         const reflections = typeof Reactor3D !== 'undefined' ? Reactor3D.Reflections : null;
         const weakGpu = this._isWeakGpu();
-        if (reflections && this.camera) {
-            if (reflections.enabled()) reflections._frame++;
-            const moving = this._drawActive && MapEditor3D.PROBE_HALF_WHILE_MOVING;
-            if (moving) this._probeTurn = !this._probeTurn;
-            // The capture stands at the camera position (360° cubemap depends on position, not rotation):
-            // after moving, the view settles its faces and then stops capturing on idle animation frames.
-            const p = this.camera.position, q = this.camera.quaternion;
-            const key = `${Math.round(p.x * 1000)},${Math.round(p.y * 1000)},${Math.round(p.z * 1000)}`;
-            if (key !== this._probeKey) { this._probeKey = key; this._probeOwed = MapEditor3D.PROBE_SETTLE_FACES; }
-            if (!reflections.idle() && (!moving || this._probeTurn)) {
-                const probeSettled = reflections._ready && this._probeOwed <= 0 && !moving;
-                const skipWeakProbe = weakGpu && moving && (this._weakProbeSkip = !this._weakProbeSkip);
-                if (!probeSettled && !skipWeakProbe) {
-                    // Every other face the one behind the camera: what a mirror ahead of it shows.
-                    const behind = this._probeBehind || (this._probeBehind = new THREE.Vector3());
-                    this.camera.getWorldDirection(behind);
-                    behind.multiplyScalar(-10).add(p);
-                    reflections.update(this.renderer, scene, p, this.mapScene.reflectionHidden?.(), behind);
-                    if (this._probeOwed > 0) this._probeOwed--;
+        const streamingProps = this._isPropStreaming();
+        const warmupBusy = !!(warmup && (
+            wasWarming
+            || warmup._inFlight > 0
+            || (warmup._toRead && warmup._toRead.length > 0)
+            || warmup.lastCallHidden > 0
+            || warmup.lastCallUnsettled
+            || (warmup.queueOf && (warmup.queueOf(this.renderer)?.list?.length || 0) > 0)
+        ));
+        // Defer reflection probes and planar mirrors while the main pass is streaming props or warming shaders:
+        // running passHide before the main pass settles floods Chromium's GPU compile queue and stalls draw frames.
+        const deferExtras = streamingProps || warmupBusy;
+        if (deferExtras) {
+            this._deferredExtras = true;
+        } else {
+            this._deferredExtras = false;
+            const savedPassCap = warmup ? warmup.PASS_COMPILES_PER_FRAME : null;
+            if (warmup && typeof savedPassCap === 'number' && savedPassCap > 4) warmup.PASS_COMPILES_PER_FRAME = 4;
+            let reflCompiled = false;
+            try {
+                if (reflections && this.camera) {
+                    if (reflections.enabled()) reflections._frame++;
+                    const moving = this._drawActive && MapEditor3D.PROBE_HALF_WHILE_MOVING;
+                    if (moving) this._probeTurn = !this._probeTurn;
+                    // The capture stands at the camera position (360° cubemap depends on position, not rotation):
+                    // after moving, the view settles its faces and then stops capturing on idle animation frames.
+                    const p = this.camera.position;
+                    const key = `${Math.round(p.x * 1000)},${Math.round(p.y * 1000)},${Math.round(p.z * 1000)}`;
+                    if (key !== this._probeKey) { this._probeKey = key; this._probeOwed = MapEditor3D.PROBE_SETTLE_FACES; }
+                    if (!reflections.idle() && (!moving || this._probeTurn)) {
+                        const probeSettled = reflections._ready && this._probeOwed <= 0 && !moving;
+                        const skipWeakProbe = weakGpu && moving && (this._weakProbeSkip = !this._weakProbeSkip);
+                        if (!probeSettled && !skipWeakProbe) {
+                            // Every other face the one behind the camera: what a mirror ahead of it shows.
+                            const behind = this._probeBehind || (this._probeBehind = new THREE.Vector3());
+                            this.camera.getWorldDirection(behind);
+                            behind.multiplyScalar(-10).add(p);
+                            const flyBefore = warmup ? warmup._inFlight : 0;
+                            reflections.update(this.renderer, scene, p, this.mapScene.reflectionHidden?.(), behind);
+                            if (warmup && warmup._inFlight > flyBefore) reflCompiled = true;
+                            if (this._probeOwed > 0) this._probeOwed--;
+                        }
+                    }
+                    if (this._probeOwed > 0 && reflections.enabled() && !reflections.idle()) this.requestRender();
                 }
-            }
-            if (this._probeOwed > 0 && reflections.enabled() && !reflections.idle()) this.requestRender();
-        }
-        // Mirror pieces and reflective water show their sharp mirrors here as in the game.
-        // Pass the main view's render scale so mirrors never render above screen scale, and skip
-        // redundant redraws on weak GPUs while moving.
-        if (typeof Reactor3D !== 'undefined' && Reactor3D.Mirrors && this.camera && this.mapScene.mirrorCandidates) {
-            const skipMirror = weakGpu && this._drawActive && ((this._mirrorMoveTick = ((this._mirrorMoveTick || 0) + 1) & 1) === 1);
-            if (!skipMirror) {
-                const qScale = Reactor3D.Quality && typeof Reactor3D.Quality.viewScale === 'function' ? Reactor3D.Quality.viewScale() : (Reactor3D.renderScale || 1);
-                Reactor3D.Mirrors.update(this.renderer, scene, this.camera, this.mapScene.mirrorCandidates(this.camera), null, null, qScale);
+                // Mirror pieces and reflective water show their sharp mirrors here as in the game.
+                // Pass the main view's render scale so mirrors never render above screen scale, and skip
+                // redundant redraws on weak GPUs while moving or when reflection probe just started shader compiles.
+                if (reflCompiled) {
+                    this._deferredExtras = true;
+                } else if (typeof Reactor3D !== 'undefined' && Reactor3D.Mirrors && this.camera && this.mapScene.mirrorCandidates) {
+                    const skipMirror = weakGpu && this._drawActive && ((this._mirrorMoveTick = ((this._mirrorMoveTick || 0) + 1) & 1) === 1);
+                    if (!skipMirror) {
+                        const qScale = Reactor3D.Quality && typeof Reactor3D.Quality.viewScale === 'function' ? Reactor3D.Quality.viewScale() : (Reactor3D.renderScale || 1);
+                        Reactor3D.Mirrors.update(this.renderer, scene, this.camera, this.mapScene.mirrorCandidates(this.camera), null, null, qScale);
+                    }
+                }
+            } finally {
+                if (warmup && typeof savedPassCap === 'number') warmup.PASS_COMPILES_PER_FRAME = savedPassCap;
             }
         }
         // The other side of each custom opening in sight, as the game draws it.
@@ -7152,14 +7381,14 @@ class MapEditor3D {
                 this.mapScene.setPass('world');
                 this.renderer.autoClear = true;
                 this.renderMainPass(scene);
-                if (warmup && (warmup.lastCallHidden > 0 || warmup.lastCallUnsettled)) this._warmupPending = true;
+                if (warmup && (warmup.lastCallHidden > 0 || warmup.lastCallUnsettled || warmup._inFlight > 0 || (warmup._toRead && warmup._toRead.length > 0))) this._warmupPending = true;
                 this.renderLightsPass(scene);
                 return;
             }
             this.mapScene.setPass('below');
             this.renderer.autoClear = true;
             this.renderMainPass(scene);
-            if (warmup && (warmup.lastCallHidden > 0 || warmup.lastCallUnsettled)) this._warmupPending = true;
+            if (warmup && (warmup.lastCallHidden > 0 || warmup.lastCallUnsettled || warmup._inFlight > 0 || (warmup._toRead && warmup._toRead.length > 0))) this._warmupPending = true;
 
             // The above-characters overlay (layer >= 5 video surfaces) is the
             // game's third slot: composited over star tiles and world alike,

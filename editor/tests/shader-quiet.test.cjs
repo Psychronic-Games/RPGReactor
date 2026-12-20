@@ -142,7 +142,7 @@ test('a material in view that changed keeps drawing with its program until the n
 
 test('the view does not mark a material ready while it still draws with its old program', () => {
     const source = read('reactor_3d.js');
-    assert.match(source, /const drawable = this\.materialReady\(renderer, material, object, scene, camera, now\), unsettled = this\._unsettled;/);
+    assert.match(source, /const drawable = this\.materialReady\(renderer, material, object, scene, camera, now(?:, passCs, sceneEnv)?\), unsettled = this\._unsettled;/);
     assert.match(source, /else if \(unsettled\) material\.__rrSeen = now;/);
     assert.match(source, /const passCap = weak \? this\.WEAK_PASS_COMPILES_PER_FRAME : this\.PASS_COMPILES_PER_FRAME;\n\s*if \(started >= passCap \|\| this\.readsOwed\(\) \|\| \(weak && this\._inFlight >= this\.WEAK_MAX_IN_FLIGHT\)\) \{ ready = false; continue; \}/);
 });

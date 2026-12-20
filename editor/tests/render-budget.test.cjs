@@ -420,7 +420,7 @@ test('the worker keeps a mesh\'s levels between sessions and reads them back ins
     assert.ok(first.posted.levels.every(level => typeof level.loose === 'boolean'));
     const view = fs.readFileSync(path.join(repo, 'runtime/reactor_3d.js'), 'utf8');
     assert.match(view, /const looseAllowed = Math\.min\(allowed, this\.pixelError \* this\.LOOSE_DETAIL\);/);
-    assert.match(view, /const aMax = allowed \* hairBoost, lMax = looseAllowed;\n\s*let pick = null;\n\s*for \(const level of state\.levels\) if \(level\.error \* pixels <= \(level\.loose \? lMax : aMax\)\) pick = level;\n\s*if \(!pick\) return;\n\s*const selected = this\.drawn\(state, pick\);/);
+    assert.match(view, /const aMax = allowed \* hairBoost, lMax = looseAllowed;\n\s*const noLoose = [^\n]+;\n\s*let pick = null;\n\s*for \(const level of state\.levels\) if \(!\(noLoose && level\.loose\) && level\.error \* pixels <= \(level\.loose \? lMax : aMax\)\) pick = level;\n\s*if \(!pick\) return;\n\s*const selected = this\.drawn\(state, pick\);/);
     assert.match(view, /state\.levels\.push\(\{ geometry: g, error: level\.error, loose: level\.loose === true, whole: level\.whole === true \}\);/);
     // Each level is made from the one before: smaller every time, its error the sum so far (never under the last).
     for (let i = 1; i < first.posted.levels.length; i++) {

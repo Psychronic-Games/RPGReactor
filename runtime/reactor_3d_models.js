@@ -12472,9 +12472,9 @@ Reactor3D.ClothChains = {
                     bone.updateMatrix();
                     if (bone.parent) bone.matrixWorld.multiplyMatrices(bone.parent.matrixWorld, bone.matrix);
                     else bone.matrixWorld.copy(bone.matrix);
-                    if (j + 1 < n) {
-                        const nextBone = chain.bones[j + 1];
-                        if (nextBone.parent) nextBone.matrixWorld.multiplyMatrices(nextBone.parent.matrixWorld, nextBone.matrix);
+                    for (let ci = j + 1; ci < n; ci++) {
+                        const child = chain.bones[ci];
+                        if (child.parent) child.matrixWorld.multiplyMatrices(child.parent.matrixWorld, child.matrix);
                     }
                 } else {
                     bone.updateMatrixWorld(true);

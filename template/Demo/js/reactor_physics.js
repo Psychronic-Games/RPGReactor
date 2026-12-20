@@ -681,11 +681,9 @@
         // Queued for a ladder after a crossing (queueLadder): out of sight, nowhere yet.
         if (character._rrLadderQueue) return;
         if (typeof $gamePlayer !== "undefined" && character === $gamePlayer && (character._levelWait > 0 || character._openingPending || ((character._levelArrival || character._openingArrival) && character.isTransferring()))) return;
-        // An event or stationary follower at rest (`atRest`): nothing to work out.
+        // An event at rest (`atRest`): nothing to work out.
         let rest = null;
-        const isRestCandidate = this.RESTS && ((typeof Game_Event !== "undefined" && character instanceof Game_Event)
-            || (typeof Game_Follower !== "undefined" && character instanceof Game_Follower && !character.isMoving?.() && !character.isJumping?.() && !character._reactorClimbing && !character._reactorSwimming));
-        if (isRestCandidate) {
+        if (this.RESTS && typeof Game_Event !== "undefined" && character instanceof Game_Event) {
             const tick = typeof Graphics !== "undefined" ? Graphics.frameCount : 0;
             rest = character._rrPhysRest || REST.get(character);
             const fresh = !rest;
@@ -697,7 +695,7 @@
             rest.valid = false;
             // A map's events all get their record in its first update: each is put back by its own share, so they do
             // not all come due in the same update for good (the work saved, back as a spike every REST_UPDATES).
-            rest.at = fresh ? tick - ((character._eventId || character._memberIndex || 0) % this.REST_UPDATES) : tick;
+            rest.at = fresh ? tick - ((character._eventId || 0) % this.REST_UPDATES) : tick;
         }
         // Vehicles keep their own height (an airship flies, a boat floats), and so does a player aboard one.
         const vehicle = (typeof Game_Vehicle !== "undefined" && character instanceof Game_Vehicle)

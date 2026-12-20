@@ -167,6 +167,7 @@ class ModelPreview3D {
             }
         };
         soft(3, 2, 3, 4, 4, 9, '#fff2e4');
+        soft(3.2, 0.9, 0.4, 4.6, 1.8, 7.5, '#fff7ee');
         soft(2, 3, -4, 2.5, 2, 3.5, '#dfe8ff');
         soft(4, 1, -1, 3, -5, 6, '#e8eeff');
         soft(8, 8, 0, -0.9, 0, balanced ? 1.0 : 0.6, balanced ? '#b4c2ce' : '#8a7a6a');

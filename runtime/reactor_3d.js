@@ -2411,14 +2411,16 @@ Reactor3D.GeometryDetail = {
     },
     /** What a caster puts into one shadow face, a light `distance` tiles off: the levels it would take. */
     shadowTriangles(root, size, distance, near) {
-        let total = 0;
+        let total = 0, anySkinned = false;
         root.traverse(child => {
             if (!child.isMesh || !child.geometry) return;
+            if (child.isSkinnedMesh) anySkinned = true;
             const level = this.enabled && !this._failed && typeof Worker !== 'undefined' && this.SHADOW_TEXEL_ERROR > 0
                 ? this.shadowLevel(child, size * 0.5, near, null, distance) : null;
             const g = level || child.geometry, index = g.index, position = g.attributes && g.attributes.position;
             total += (index ? index.count : (position ? position.count : 0)) / 3;
         });
+        if (root.userData) root.userData.rrShadowTrisSkinned = anySkinned;
         return total;
     },
     /**
@@ -3156,7 +3158,9 @@ Reactor3D.ShaderWarmup = {
                     return fromWorker ? fromWorker.catch(() => createImageBitmap(image, options)) : createImageBitmap(image, options);
                 });
                 const record = held;
-                const resample = editor && this.editorResample && !!options.resizeWidth && !!texture.userData.rrModelTexture && typeof createImageBitmap === "function";
+                // Model sheets are read-only assets, not editor-painted surfaces: decode them off-thread
+                // into ImageBitmaps on every GPU tier so 2048px sheets use banded uploads instead of stalling initTexture.
+                const resample = editor && this.editorResample && !!texture.userData.rrModelTexture && typeof createImageBitmap === "function";
                 held.decoding = (!editor && this.decodesImages()) || resample
                     ? fromBytes().then(bitmap => {
                         if (texture.image !== image || this._held.get(key) !== record) { bitmap.close(); return; }
@@ -3177,6 +3181,14 @@ Reactor3D.ShaderWarmup = {
     },
     pump(renderer) {
         const queue = this.queueOf(renderer);
+        // In the editor, wait for in-flight shader compiles to land before issuing texture uploads/mipmaps
+        // so gl.texImage2D/generateMipmap never stalls behind compiling programs in Chromium's GPU process queue.
+        if (this.inEditor() && this._inFlight > 0) {
+            const clock = typeof performance !== "undefined" ? performance.now() : Date.now();
+            if (!this._pumpHeldAt) this._pumpHeldAt = clock;
+            if (clock - this._pumpHeldAt < 1500) return;
+        }
+        this._pumpHeldAt = 0;
         let budget = this.uploadBudget(), first = true;
         // Pictures part-way up go on first.
         if (queue.bands && queue.bands.length) { budget = this.pumpBands(renderer, queue, budget); first = false; }
@@ -3583,10 +3595,15 @@ Reactor3D.ShaderWarmup = {
     // Programs started a frame at most: building each one's source is CPU
     // work too (a map's first frame spent 200 ms on it).
     COMPILES_PER_FRAME: 6,
+    /** Milliseconds of cached/new `start()` calls per live frame so warm revisits with hundreds of materials stay responsive. */
+    START_BUDGET_MS: 6,
+    _startMs: 0,
     /** Weak-GPU per-frame and concurrent in-flight compile caps so DX11/Vulkan/GL drivers never stall for seconds under 30+ parallel compiles. */
     WEAK_COMPILES_PER_FRAME: 3,
     WEAK_PASS_COMPILES_PER_FRAME: 4,
     WEAK_MAX_IN_FLIGHT: 6,
+    /** Concurrent in-flight compile cap on full GPUs during live frames so Chromium's GPU process queue never stalls texture uploads. */
+    MAX_IN_FLIGHT: 12,
     // A reflection pass's own programs begun a frame (passHide): the driver builds them on its threads, and a
     // map's few hundred materials come into the reflection over a few frames rather than a hundred.
     PASS_COMPILES_PER_FRAME: 24,
@@ -3644,7 +3661,9 @@ Reactor3D.ShaderWarmup = {
         // frame and every lit material took its shadow variant): compile the
         // variant the draw will ask for. The timeout runs from the first ask.
         if (!state || state.version !== material.version || (material.fog === true && state.fogKind !== fk) || (passCs && state.passCs !== passCs) || state.env !== wantEnv || (returning && !state.returning)) {
-            if (!material.__rrUrgent && (this._startedThisFrame >= this.COMPILES_PER_FRAME || this.readsOwed())) return false;
+            if (!material.__rrUrgent && (this._startedThisFrame >= this.COMPILES_PER_FRAME || this.readsOwed()
+                || (this.MAX_IN_FLIGHT > 0 && this._inFlight >= this.MAX_IN_FLIGHT && now >= this.unseenUntil)
+                || (this.START_BUDGET_MS > 0 && this._startMs >= this.START_BUDGET_MS && now >= this.unseenUntil))) return false;
             if (!material.__rrUrgent && Reactor3D.isWeakGpu && Reactor3D.isWeakGpu()
                 && (this._startedThisFrame >= this.WEAK_COMPILES_PER_FRAME || this._inFlight >= this.WEAK_MAX_IN_FLIGHT)) return false;
             if (!material.__rrUrgent && this._startedThisFrame >= this.SERIAL_COMPILES_PER_FRAME && this.serial(renderer)) return false;
@@ -3727,6 +3746,7 @@ Reactor3D.ShaderWarmup = {
     },
     /** A material's compile begun, for the mesh that wears it; its record. */
     start(renderer, material, mesh, scene, camera, now, state, passCs, wantEnv) {
+        const startAt = typeof performance !== "undefined" ? performance.now() : Date.now();
         const beforeProgs = renderer && renderer.info && renderer.info.programs ? renderer.info.programs.length : -1;
         this._startedThisFrame++;
         const next = { started: state ? state.started : now, ready: false, version: material.version, fogKind: this.fogKind(scene), passCs, env: wantEnv };
@@ -3746,6 +3766,7 @@ Reactor3D.ShaderWarmup = {
             if (beforeProgs > 0 && renderer.info.programs.length === beforeProgs && this._startedThisFrame > 0) this._startedThisFrame--;
         }
         if (Reactor3D.ProgramCache) Reactor3D.ProgramCache.keep(renderer);
+        this._startMs = (this._startMs || 0) + ((typeof performance !== "undefined" ? performance.now() : Date.now()) - startAt);
         return next;
     },
     /** Whether every program of a material is linked now. */
@@ -3808,8 +3829,9 @@ Reactor3D.ShaderWarmup = {
         this._serialActive = this.serial(renderer);
         const now = typeof performance !== "undefined" ? performance.now() : Date.now();
         // The budget is a frame's, not a pass's: hide runs once per render (below, above, lights, battlers).
-        const frame = typeof Graphics !== "undefined" && Graphics && Number.isFinite(Graphics.frameCount) ? Graphics.frameCount : null;
-        if (frame === null || frame !== this._budgetFrame) { this._budgetFrame = frame; this._startedThisFrame = 0; this._recompileMs = 0; }
+        const frame = typeof Graphics !== "undefined" && Graphics && Number.isFinite(Graphics.frameCount) ? Graphics.frameCount
+            : (Number.isFinite(Reactor3D._editorRefreshCount) && Reactor3D._editorRefreshCount > 0 ? Reactor3D._editorRefreshCount : null);
+        if (frame === null || frame !== this._budgetFrame) { this._budgetFrame = frame; this._startedThisFrame = 0; this._recompileMs = 0; this._startMs = 0; }
         // Whether this renderer has drawn all along (SEEN_MS), in the game.
         const last = this._drawnAt.get(renderer);
         this._viewKept = last !== undefined && now - last <= this.SEEN_MS && !this.inEditor();
@@ -10757,6 +10779,9 @@ Reactor3D.MapScene.prototype.build = function(mapData, bitmaps, options) {
     // The 3D tileset: blocks on cells, on top of the ground just laid. Far rocks mesh in the
     // background unless the view draws only on a change (the editor).
     this._rockWorkers = settings.rockWorkers !== false;
+    this._rockStreamAll = !!settings.rockStreamAll;
+    this._rockFocus = settings.rockFocus || null;
+    this._onRockChunkReady = typeof settings.onRockChunkReady === "function" ? settings.onRockChunkReady : null;
     this._staged = !!settings.staged;
     if (settings.rockChunkCache) this._rockChunkCache = settings.rockChunkCache;
     // (`staged`: the world of a neighboring map is laid over several frames; its pieces and its water,

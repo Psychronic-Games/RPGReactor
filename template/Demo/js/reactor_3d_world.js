@@ -3598,7 +3598,7 @@ Reactor3D.MapScene.prototype.layRockChunks = function(mapData, load, rocks, want
     // A whole map laid in the game: the chunks round the player now, the rest in the background,
     // nearest first. An edit relays its own chunks at once.
     const pool = !wanted && this._rockWorkers ? Reactor3D.rockWorkerPool() : null;
-    const focus = pool ? Reactor3D.rockFocus(mapData) : null;
+    const focus = pool ? (this._rockFocus || Reactor3D.rockFocus(mapData)) : null;
     const jobs = [];
     for (const chunk of chunks) {
         const { key, box, reaching, sig } = chunk;
@@ -3607,10 +3607,11 @@ Reactor3D.MapScene.prototype.layRockChunks = function(mapData, load, rocks, want
         // The ground decides which faces are buried, so it is part of what the chunk was meshed from.
         let buckets = cache.get(key);
         if (!buckets || buckets.sig !== sig) {
-            const distance = focus ? Math.hypot(Math.max(box.x0 - focus.x, 0, focus.x - box.x1), Math.max(box.z0 - focus.z, 0, focus.z - box.z1)) : 0;
+            const rawDist = focus ? Math.hypot(Math.max(box.x0 - focus.x, 0, focus.x - box.x1), Math.max(box.z0 - focus.z, 0, focus.z - box.z1)) : 0;
+            const distance = this._rockStreamAll ? Infinity : rawDist;
             // A neighboring map's rocks are all meshed in the background: the chunks near the party lie by the
             // border it rides toward, and meshing them here was one frame of a quarter second (2026-11-07).
-            if (pool && (this._staged || distance > Reactor3D.ROCK_NEAR)) { jobs.push({ key, box, reaching, sig, distance }); continue; }
+            if (pool && (this._staged || distance > Reactor3D.ROCK_NEAR)) { jobs.push({ key, box, reaching, sig, distance: rawDist }); continue; }
             buckets = Reactor3D.rockChunkBuckets(reaching, box, floor);
             buckets.sig = sig;
             cache.set(key, buckets);
@@ -3774,6 +3775,7 @@ Reactor3D.MapScene.prototype.queueRockChunks = function(pool, jobs, load, floor)
             const buckets = unpack(data);
             this._rockChunkCache.set(job.key, buckets);
             this.addRockChunk(job.key, buckets, load);
+            if (this._onRockChunkReady) this._onRockChunkReady(this._rockPending.size);
             // The static shadow rows take the new rock once the arrivals settle, not once per chunk.
             clearTimeout(this._rockShadowTimer);
             this._rockShadowTimer = setTimeout(() => { if (Reactor3D.Shadows && Reactor3D.Shadows.invalidate) Reactor3D.Shadows.invalidate(); }, 150);

@@ -1382,34 +1382,52 @@
     // ── eyes ──────────────────────────────────────────────────────────────
     const PUPILS = [['round', 'Round'], ['slit', 'Slit'], ['goat', 'Bar'], ['none', 'None']];
     // No painted catchlight by default: the eye's wet surface reflects the scene's own lights.
-    const DEFAULT_EYES = Object.freeze({ color: '#6a4a2a', pupil: 'round', sclera: '', size: 1.2, pupilSize: 1, catchlight: false });
+    const DEFAULT_EYES = Object.freeze({ color: '#6a4a2a', innerColor: '', pupil: 'round', sclera: '', size: 1.2, pupilSize: 1, limbal: 0.72, catchlight: false });
     // The picture holds two eyeballs; each iris is centered here, about 0.11 of the picture across.
     const IRIS = [[0.708, 0.259], [0.292, 0.671]], IRIS_R = 0.108, PUPIL_R = 0.042;
 
     function normalizeEyes(input) {
         const e = Object.assign({}, DEFAULT_EYES, input || {});
         if (!/^#[0-9a-f]{6}$/i.test(e.color || '')) e.color = DEFAULT_EYES.color;
+        if (e.innerColor && !/^#[0-9a-f]{6}$/i.test(e.innerColor)) e.innerColor = '';
         if (e.sclera && !/^#[0-9a-f]{6}$/i.test(e.sclera)) e.sclera = '';
         if (!PUPILS.some(p => p[0] === e.pupil)) e.pupil = 'round';
         e.size = Math.max(0.5, Math.min(1.6, +e.size || 1));
         e.pupilSize = Math.max(0.3, Math.min(2.4, +e.pupilSize || 1));
+        e.limbal = Math.max(0, Math.min(1, Number.isFinite(+e.limbal) ? +e.limbal : DEFAULT_EYES.limbal));
         e.catchlight = !!e.catchlight;
         return e;
     }
 
+    /** Organic iris fiber height/detail at polar (r, ang), shared by albedo and iris normal map. */
+    function irisField(r, ang) {
+        const warp = Math.sin(ang * 9 + r * 3.2) * 0.22 + Math.sin(ang * 17 - r * 5.5) * 0.11;
+        const coarse = Math.sin(ang * 34 + warp * 4.5 + r * 4.2);
+        const medium = Math.sin(ang * 78 + Math.sin(ang * 13) * 2.4 - r * 6.0);
+        const fine = Math.sin(ang * 165 + Math.cos(ang * 29) * 1.4);
+        const crypt = Math.max(0, Math.sin(ang * 11 + r * 6.5) * Math.cos(ang * 19 - r * 4.0));
+        const collarR = 0.44 + 0.055 * Math.sin(ang * 7 + Math.sin(ang * 13) * 0.8);
+        const collarRidge = Math.exp(-(((r - collarR) / 0.085) ** 2));
+        return { coarse, medium, fine, crypt, collarR, collarRidge };
+    }
+
     /**
      * The eye picture recolored: `src` RGBA bytes of MakeHuman's brown eye
-     * (any square size). The iris takes the new color by the picture's own
-     * lightness, the pupil is redrawn, the white of the eye may be tinted.
+     * (any square size). Paints two-tone iris fibers, organic collarette,
+     * crisp limbal ring, antialiased pupil, soft upper-eyelid shadow, and
+     * warm-tinted scleral depth.
      */
     function paintEyes(src, size, settings) {
         const e = normalizeEyes(settings);
         const out = Uint8Array.from(src);
         const iris = Outfit.linear(e.color), sclera = e.sclera ? Outfit.linear(e.sclera) : null;
-        // RR_FACE_LOOK (a test while it is judged): a larger iris (the lids cover more white, no stare) and whites that
-        // are not glaring: lifted less, darker and warmer toward the corners.
+        // Natural central heterochromia: inner ring warms and lifts slightly unless overridden.
+        const innerIris = e.innerColor
+            ? Outfit.linear(e.innerColor)
+            : [Math.min(1, iris[0] * 1.38 + 0.05), Math.min(1, iris[1] * 1.24 + 0.03), Math.min(1, iris[2] * 0.92 + 0.008)];
         const look = !!root.RR_FACE_LOOK;
         const irisR = IRIS_R * e.size * (look ? 1.1 : 1);
+        const pxFeather = 2.2 / Math.max(64, size);
         // The eye's plain white: the picture's whites averaged just outside the iris.
         let plain = null;
         const white = () => {
@@ -1419,10 +1437,10 @@
             for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
                 const o = (y * size + x) * 4, best = Math.min(...IRIS.map(([cu, cv]) => Math.hypot((x + 0.5) / size - cu, (y + 0.5) / size - cv)));
                 if (src[o + 3] < 128 || best < IRIS_R * 1.6 || best > IRIS_R * 2.2) continue;
-                for (let k = 0; k < 3; k++) sum[k] += Math.min(1, srgb(src[o + k] / 255) * 1.72);
+                for (let k = 0; k < 3; k++) sum[k] += Math.min(1, srgb(src[o + k] / 255) * 1.56);
                 count++;
             }
-            return (plain = count ? sum.map(v => v / count) : [0.85, 0.83, 0.8]);
+            return (plain = count ? sum.map(v => v / count) : [0.82, 0.80, 0.78]);
         };
         for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
             const o = (y * size + x) * 4;
@@ -1431,39 +1449,56 @@
             let best = 9, du = 0, dv = 0;
             for (const [cu, cv] of IRIS) { const d = Math.hypot(u - cu, v - cv); if (d < best) { best = d; du = u - cu; dv = v - cv; } }
             const lum = (srgb(src[o] / 255) * 0.3 + srgb(src[o + 1] / 255) * 0.5 + srgb(src[o + 2] / 255) * 0.2);
+            // Soft upper-eyelid ambient shadow (dv < 0 is top of eyeball in MakeHuman UV layout).
+            const lidShadow = smooth(-irisR * 0.12, -irisR * 1.15, dv);
+            const lidMul = [1 - 0.24 * lidShadow, 1 - 0.28 * lidShadow, 1 - 0.26 * lidShadow];
             let rgb = null;
-            if (best < irisR * 1.08) {
-                // Iris: its fibers from the picture's lightness, on the new color, with radial fibers of its own,
-                // a lighter ring round the pupil (the collarette) and a soft dark limbal ring at its edge.
+            if (best < irisR * 1.09) {
                 const r = best / irisR, ang = Math.atan2(dv, du);
-                const detail = Math.min(1.6, 0.35 + lum * 9);
-                const fibers = 0.82 + 0.18 * Math.sin(ang * 70 + Math.sin(ang * 13) * 2.5) * (0.6 + 0.4 * Math.sin(ang * 23 + r * 9)) + 0.08 * Math.sin(ang * 150);
-                const collar = 1 + 0.22 * Math.exp(-(((r - 0.5) / 0.09) ** 2));
-                const limbal = 1 - 0.55 * smooth(0.74, 0.97, r);
-                rgb = iris.map(c => c * detail * fibers * collar * limbal);
-                // The pupil.
-                const pr = Math.min(irisR * 0.95, PUPIL_R * e.size * e.pupilSize);
-                let inPupil = false;
-                if (e.pupil === 'round') inPupil = best < pr;
-                else if (e.pupil === 'slit') inPupil = Math.abs(du) < pr * 0.28 * Math.sqrt(Math.max(0, 1 - (dv / (irisR * 0.95)) ** 2));
-                else if (e.pupil === 'goat') inPupil = Math.abs(dv) < pr * 0.35 && Math.abs(du) < irisR * 0.75;
-                if (inPupil) rgb = [0.005, 0.005, 0.005];
-                // Catchlights: a bright spot high on the iris and a small one low on the other side, as drawn eyes have.
+                const f = irisField(r, ang);
+                const detail = Math.min(1.55, 0.42 + lum * 7.8);
+                const fibers = 0.80 + 0.14 * f.coarse + 0.12 * f.medium * (0.65 + 0.35 * f.coarse) + 0.06 * f.fine - 0.14 * f.crypt * smooth(0.35, 0.78, r);
+                const innerMix = 1 - smooth(f.collarR - 0.11, f.collarR + 0.16, r);
+                const base = mix(iris, innerIris, innerMix);
+                const collar = 1 + 0.24 * f.collarRidge;
+                // Crisp dark limbal ring + subtle bright lower-iris caustic scatter.
+                const limbal = 1 - e.limbal * 0.78 * smooth(0.74, 0.985, r);
+                const scatter = 1 + 0.16 * smooth(0.05, 0.75, dv / irisR) * (1 - smooth(0.7, 0.95, r));
+                rgb = base.map((c, k) => c * detail * fibers * collar * limbal * scatter * lidMul[k]);
+                // Soft-edged pupil (antialiased over ~2px so close-ups stay crisp).
+                const pr = Math.min(irisR * 0.94, PUPIL_R * e.size * e.pupilSize);
+                let pupilMask = 0;
+                if (e.pupil === 'round') pupilMask = 1 - smooth(pr - pxFeather, pr + pxFeather, best);
+                else if (e.pupil === 'slit') {
+                    const halfW = pr * 0.28 * Math.sqrt(Math.max(0, 1 - (dv / (irisR * 0.95)) ** 2));
+                    pupilMask = halfW > 0 ? 1 - smooth(halfW - pxFeather, halfW + pxFeather, Math.abs(du)) : 0;
+                } else if (e.pupil === 'goat') {
+                    const mV = 1 - smooth(pr * 0.35 - pxFeather, pr * 0.35 + pxFeather, Math.abs(dv));
+                    const mH = 1 - smooth(irisR * 0.75 - pxFeather, irisR * 0.75 + pxFeather, Math.abs(du));
+                    pupilMask = mV * mH;
+                }
+                if (pupilMask > 0) rgb = mix(rgb, [0.004, 0.004, 0.006], pupilMask);
+                // Optional stylized painted catchlights.
                 if (e.catchlight) {
                     const a = Math.hypot(du + irisR * 0.32, dv + irisR * 0.34), b = Math.hypot(du - irisR * 0.36, dv - irisR * 0.3);
                     if (a < irisR * 0.26) rgb = [1, 1, 1];
                     else if (b < irisR * 0.12) rgb = [0.9, 0.9, 0.92];
                 }
-                if (r > 1) rgb = mix(rgb, sclera || [srgb(src[o] / 255), srgb(src[o + 1] / 255), srgb(src[o + 2] / 255)], (r - 1) / 0.08);
+                if (r > 0.98) {
+                    const edgeBase = sclera
+                        ? sclera.map(c => c * Math.min(1.2, 0.4 + lum * 1.2))
+                        : [srgb(src[o] / 255), srgb(src[o + 1] / 255), srgb(src[o + 2] / 255)].map((c, k) => Math.min(1, c * [1.56, 1.54, 1.50][k] * lidMul[k]));
+                    rgb = mix(rgb, edgeBase, smooth(0.98, 1.09, r));
+                }
             } else if (sclera) {
-                rgb = sclera.map(c => c * Math.min(1.2, 0.4 + lum * 1.2));
+                rgb = sclera.map((c, k) => c * Math.min(1.2, 0.4 + lum * 1.2) * lidMul[k]);
             } else {
-                // The picture's whites are a dim beige: lifted to a living white, its veins kept.
+                // Living sclera: softly lifted off MakeHuman's beige, with subtle warm corner falloff and upper-lid shadow.
                 const src3 = [srgb(src[o] / 255), srgb(src[o + 1] / 255), srgb(src[o + 2] / 255)];
-                rgb = src3.map((c, i) => Math.min(1, c * (look ? [1.3, 1.24, 1.2] : [1.72, 1.72, 1.7])[i]));
-                if (look) { const corner = smooth(irisR * 1.5, irisR * 3.2, best); rgb = rgb.map((c, i) => c * (1 - 0.38 * corner) * (1 + corner * [0.08, -0.04, -0.06][i])); }
-                // (The picture's own iris can outlast a smaller new one, as a red fringe: that ring takes the eye's plain white, fading back into the veined white beyond.)
-                if (best < IRIS_R * 1.55) rgb = mix(white(), rgb, smooth(1.3, 1.55, best / IRIS_R));
+                rgb = src3.map((c, i) => Math.min(1, c * (look ? [1.3, 1.24, 1.2] : [1.58, 1.56, 1.52])[i]));
+                const corner = smooth(irisR * 1.35, irisR * 3.1, best);
+                rgb = rgb.map((c, i) => c * (1 - (look ? 0.38 : 0.22) * corner) * (1 + corner * [0.06, -0.03, -0.05][i]) * lidMul[i]);
+                if (best < IRIS_R * 1.55) rgb = mix(white().map((c, i) => c * lidMul[i]), rgb, smooth(1.3, 1.55, best / IRIS_R));
             }
             if (!rgb) continue;
             out[o] = toByte(rgb[0]); out[o + 1] = toByte(rgb[1]); out[o + 2] = toByte(rgb[2]);
@@ -1471,7 +1506,50 @@
         return out;
     }
 
-    const api = { loadDetailMaps, setDetailMaps, detailWeights, ageStep, wrinkles, fieldsOf: fields, HAIR_REGIONS, HAIR_PRESETS, BODY_HAIR_PATTERNS, DEFAULT_BODY_HAIR, normalizeBodyHair, hairDensity, hairField, hairCover, paintFur, PATTERNS, LOOKS, PATTERN_DEFAULTS, lookOf, PUPILS, DEFAULT_SKIN, DEFAULT_EYES, normalizeSkin, normalizeEyes, paint, paintEyes, shadeSkin, genitalProfile, regionOf };
+    /**
+     * Tangent-space normal map for the eyeball: flat smooth sclera and a
+     * gently recessed, radially fibrous iris underneath the clearcoat cornea.
+     */
+    function paintEyeNormal(size, settings) {
+        const e = normalizeEyes(settings);
+        const look = !!root.RR_FACE_LOOK;
+        const irisR = IRIS_R * e.size * (look ? 1.1 : 1);
+        const pr = Math.min(irisR * 0.94, PUPIL_R * e.size * e.pupilSize);
+        const out = new Uint8Array(size * size * 4);
+        const heightAt = (u, v) => {
+            let best = 9, du = 0, dv = 0;
+            for (const [cu, cv] of IRIS) { const d = Math.hypot(u - cu, v - cv); if (d < best) { best = d; du = u - cu; dv = v - cv; } }
+            if (best >= irisR * 1.02) return 0;
+            const r = best / irisR, ang = Math.atan2(dv, du);
+            const f = irisField(r, ang);
+            const bowl = -0.55 * (1 - smooth(0.15, 0.98, r));
+            const fiberH = (0.18 * f.coarse + 0.14 * f.medium + 0.08 * f.fine - 0.16 * f.crypt) * smooth(0.18, 0.34, r) * (1 - smooth(0.84, 1.0, r));
+            const ridge = 0.22 * f.collarRidge;
+            const pupilDip = e.pupil === 'round' ? -0.35 * (1 - smooth(pr * 0.85, pr * 1.15, best)) : 0;
+            return (bowl + fiberH + ridge + pupilDip) * (1 - smooth(0.95, 1.02, r));
+        };
+        const eps = 1 / Math.max(64, size);
+        for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+            const o = (y * size + x) * 4;
+            const u = (x + 0.5) / size, v = (y + 0.5) / size;
+            let best = 9;
+            for (const [cu, cv] of IRIS) { const d = Math.hypot(u - cu, v - cv); if (d < best) best = d; }
+            if (best > irisR * 1.05) {
+                out[o] = 128; out[o + 1] = 128; out[o + 2] = 255; out[o + 3] = 255;
+                continue;
+            }
+            const hx = (heightAt(u + eps, v) - heightAt(u - eps, v)) * 2.4;
+            const hy = (heightAt(u, v + eps) - heightAt(u, v - eps)) * 2.4;
+            const inv = 1 / Math.hypot(hx, hy, 1);
+            out[o] = Math.max(0, Math.min(255, Math.round((-hx * inv * 0.5 + 0.5) * 255)));
+            out[o + 1] = Math.max(0, Math.min(255, Math.round((-hy * inv * 0.5 + 0.5) * 255)));
+            out[o + 2] = Math.max(0, Math.min(255, Math.round((inv * 0.5 + 0.5) * 255)));
+            out[o + 3] = 255;
+        }
+        return out;
+    }
+
+    const api = { loadDetailMaps, setDetailMaps, detailWeights, ageStep, wrinkles, fieldsOf: fields, HAIR_REGIONS, HAIR_PRESETS, BODY_HAIR_PATTERNS, DEFAULT_BODY_HAIR, normalizeBodyHair, hairDensity, hairField, hairCover, paintFur, PATTERNS, LOOKS, PATTERN_DEFAULTS, lookOf, PUPILS, DEFAULT_SKIN, DEFAULT_EYES, normalizeSkin, normalizeEyes, paint, paintEyes, paintEyeNormal, shadeSkin, genitalProfile, regionOf };
     Object.assign(api, { FINISHES, SURFACE_TEXTURES, normalizeSurface, surfaceTexture, applySurface });
     root.RRCharacterSkin = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

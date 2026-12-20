@@ -134,7 +134,7 @@ test('opening a tileset with flags on the empty tile clears them without countin
 });
 
 test('the Tilesets page has a Note box that writes the record\'s note', () => {
-    assert.match(tilesetSource, /<div class="rr-db-fold-header" data-section-key="note"[^>]*>\s*<h4[^>]*>\$\{tt\('Note'\)\}<\/h4>/);
+    assert.match(tilesetSource, /<div class="rr-db-fold-header[^"]*" data-section-key="note"[^>]*>\s*<h4[^>]*>\$\{tt\('Note'\)\}<\/h4>/);
     assert.match(tilesetSource, /<textarea class="database-field-value" id="compact-tileset-note-input"[^>]* data-field="note"[^>]*>\$\{rrEscapeHtml\(tileset\.note \|\| ''\)\}<\/textarea>/);
 
     const listeners = {};

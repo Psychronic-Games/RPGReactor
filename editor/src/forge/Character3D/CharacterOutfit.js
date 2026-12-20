@@ -846,8 +846,9 @@
             for (const s of [a, b, c]) { n[s] += nx; n[s + 1] += ny; n[s + 2] += nz; }
         }
         for (let i = 0; i < n.length; i += 3) {
-            const l = Math.hypot(n[i], n[i + 1], n[i + 2]) || 1;
-            n[i] /= l; n[i + 1] /= l; n[i + 2] /= l;
+            const l = Math.hypot(n[i], n[i + 1], n[i + 2]);
+            if (l > 1e-8) { n[i] /= l; n[i + 1] /= l; n[i + 2] /= l; }
+            else { n[i] = 0; n[i + 1] = 1; n[i + 2] = 0; }
         }
         return n;
     }

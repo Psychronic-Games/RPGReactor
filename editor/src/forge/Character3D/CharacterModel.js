@@ -554,10 +554,18 @@
             const eyeKey = textureKey('eyes', [eyePaint, o.eyeSource.width, o.eyeSource.height]);
             if (cache.eyeKey !== eyeKey) {
                 cache.eyes = { width: o.eyeSource.width, height: o.eyeSource.height, data: Skin.paintEyes(o.eyeSource.data, o.eyeSource.width, eyePaint), name: 'eyes.png' };
+                cache.eyesNormal = typeof Skin.paintEyeNormal === 'function'
+                    ? { width: o.eyeSource.width, height: o.eyeSource.height, data: Skin.paintEyeNormal(o.eyeSource.width, eyePaint), name: 'eyes_n.png' }
+                    : null;
                 cache.eyeKey = eyeKey;
             }
             textures['eyes.png'] = cache.eyes;
             eyes.texture = 'eyes.png';
+            if (cache.eyesNormal) {
+                textures['eyes_n.png'] = cache.eyesNormal;
+                eyes.normalTexture = 'eyes_n.png';
+                eyes.normalScale = 0.45;
+            }
         }
 
         // An animal head brings its own eyes.
@@ -778,7 +786,10 @@
             }
         }
         if (hair.some(p => p.texture === 'lashes.png')) textures['lashes.png'] = cache.lashes || (cache.lashes = Hair.lashTexture(128));
-        if (hair.some(p => p.texture === 'hair.png')) textures['hair.png'] = cache.hairStrands || (cache.hairStrands = Hair.hairTexture(256));
+        if (hair.some(p => p.texture === 'hair.png')) textures['hair.png'] = cache.hairStrands || (cache.hairStrands = Hair.hairTexture(512));
+        if (hair.some(p => p.normalTexture === 'hair_n.png') && typeof Hair.hairNormalTexture === 'function') {
+            textures['hair_n.png'] = cache.hairNormal || (cache.hairNormal = Hair.hairNormalTexture(512));
+        }
         if (hair.some(p => p.texture === 'brows.png')) {
             const browKey = JSON.stringify([hairRecipe.brows, hairRecipe.color, +(r.gender ?? 0.5).toFixed(2)]);
             if (cache.browKey !== browKey) { cache.brows = Hair.browTexture(Hair.normalizeHair(hairRecipe).brows, (hairRecipe.brows && hairRecipe.brows.color) || hairRecipe.color, r.gender); cache.browKey = browKey; }

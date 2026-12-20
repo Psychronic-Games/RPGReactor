@@ -7126,7 +7126,7 @@ Reactor3D.Shadows = {
         let total = 0, anySkinned = false;
         if (detail && detail.shadowTriangles) {
             total = detail.shadowTriangles(root, this.quality().size, distance, Reactor3D.SHADOW_NEAR);
-            root.traverse(child => { if (child.isSkinnedMesh) anySkinned = true; });
+            anySkinned = !!data.rrShadowTrisSkinned;
         }
         else root.traverse(child => {
             if (!child.isMesh || !child.geometry) return;
