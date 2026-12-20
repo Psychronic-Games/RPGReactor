@@ -734,9 +734,7 @@ class MapEditor3D {
     teardown() {
         this.enabled = false;
         this._rebuildGeneration++;
-        this._switchingMap = false;
-        this._builtMapId = null;
-        this._deferredExtras = false;
+        this._switchingMap = false; this._builtMapId = null; this._deferredExtras = false;
         // The terrain brushes paint only in this view, and hold 2D editing off while they are in hand.
         const reactor = typeof window !== 'undefined' ? window.reactor : null;
         if (reactor?.terrainManager?.active) {
@@ -744,13 +742,8 @@ class MapEditor3D {
             else reactor.terrainManager.deactivate?.();
         }
         this.projectController?.eventModelPanel?.hide?.();
-        if (typeof Reactor3D !== 'undefined') {
-            Reactor3D._editorRefreshCount = 0;
-            if (Reactor3D.Shadows && Reactor3D.Shadows.focus) Reactor3D.Shadows.focus = null;
-        }
-        this.stopLoop();
-        this.stopListeningForEdits();
-        this.detachInput();
+        if (typeof Reactor3D !== 'undefined') { Reactor3D._editorRefreshCount = 0; if (Reactor3D.Shadows && Reactor3D.Shadows.focus) Reactor3D.Shadows.focus = null; }
+        this.stopLoop(); this.stopListeningForEdits(); this.detachInput();
         try { this.clearScene(); } catch (error) {
             console.error('Could not completely clear the 3D scene:', error);
         }
@@ -1254,9 +1247,9 @@ class MapEditor3D {
         this.buildHoverCell();
         if (!await this.buildEvents(mapData, request, charSheets)) return false;
         this.buildProps(mapData, request);
+        this.drawPassage();
         // Sync neighbor worlds after props & warmup flags are armed so neighbor loads yield until the active map settles.
         globalThis.RRMapNeighborView?.sync(this);
-        this.drawPassage();
         if (!this.rebuildIsCurrent(request, renderer)) return false;
         this.projectController?.mediaSurfacePreviewManager?.attachThree?.(this);
         // Frame the map when it is a different map, not on every rebuild.

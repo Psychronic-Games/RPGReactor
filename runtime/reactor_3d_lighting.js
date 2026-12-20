@@ -4373,7 +4373,7 @@ Reactor3D.Mirrors = {
         // detail: 8.7M triangles in North Haven's raid, four times the frame's own draw.
         const walk = Reactor3D.SceneWalk && Reactor3D.SceneWalk.hold ? Reactor3D.SceneWalk.hold(scene, true) : null;
         const detail = Reactor3D.GeometryDetail;
-        const swaps = detail && !detail._active ? detail.begin(scene, out, height) : null;
+        const swaps = detail && !detail._active ? detail.begin(scene, out, height, null, renderer) : null;
         if (swaps) detail._active = swaps;
         if (area) this.narrow(out, target, area, width, height);
         const fCull = Reactor3D.FrustumCullHolders ? Reactor3D.FrustumCullHolders.begin(scene, out) : null;
@@ -8092,7 +8092,8 @@ Reactor3D.Shadows = {
         if (record.ready) return true;
         if (now - record.started > W.TIMEOUT_MS) { record.ready = true; return true; }
         if (record.begun || (W.readsOwed && W.readsOwed())) return false;
-        if (now >= (W.unseenUntil || 0) && W.MAX_IN_FLIGHT > 0 && W._inFlight >= W.MAX_IN_FLIGHT) return false;
+        const inFlight = W.inFlightFor ? W.inFlightFor(renderer) : W._inFlight;
+        if (now >= (W.unseenUntil || 0) && W.MAX_IN_FLIGHT > 0 && inFlight >= W.MAX_IN_FLIGHT) return false;
         if (budget && budget.left <= 0) return false;
         record.begun = true;
         if (budget) budget.left--;
@@ -12174,7 +12175,8 @@ Reactor3D.HalfLight = {
         const W = Reactor3D.ShaderWarmup;
         if (!this._expected || !W || !W.enabled || !W.supported(renderer)) return;
         const now = typeof performance !== "undefined" ? performance.now() : Date.now();
-        if (now >= (W.unseenUntil || 0) && W.MAX_IN_FLIGHT > 0 && W._inFlight >= W.MAX_IN_FLIGHT) return;
+        const inFlight = W.inFlightFor ? W.inFlightFor(renderer) : W._inFlight;
+        if (now >= (W.unseenUntil || 0) && W.MAX_IN_FLIGHT > 0 && inFlight >= W.MAX_IN_FLIGHT) return;
         for (const { wet, sheen } of this._expected) {
             const quad = kind === "light" ? this.program(renderer, sheen) : kind === "upsample" ? this.upsampleProgram(renderer, wet, sheen) : this.combineQuad(wet, sheen);
             if (quad.warmed === renderer) continue;

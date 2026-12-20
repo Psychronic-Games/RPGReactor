@@ -1175,7 +1175,8 @@ Reactor3D.buildModelCollisionMask = function(template, json, spec, height) {
         if (j < minZ) minZ = j; if (j > maxZ) maxZ = j;
     };
     const stance = this.COLLISION_WALK_HEIGHT, reach = height > stance ? height : stance;
-    const torso = !height && this.COLLISION_TORSO_HEIGHT > stance ? this.COLLISION_TORSO_HEIGHT : 0;
+    const isCharacterModel = !!(json && json.rig) || /^(actors|characters|enemies)\//i.test(String(spec.name || ""));
+    const torso = !height && !isCharacterModel && this.COLLISION_TORSO_HEIGHT > stance ? this.COLLISION_TORSO_HEIGHT : 0;
     const fitX = fit * stretch[0], fitY = fit * stretch[1], fitZ = fit * stretch[2];
     const tmpMat = new THREE.Matrix4();
     const markEdge = (px, pz, qx, qz, gx, gz, ei0, ej0, ei1, ej1, val) => {
@@ -15088,7 +15089,15 @@ Reactor3D.ModelJoins = {
     spent: 0,
     queue: [],
     budget() {
-        return Reactor3D.Arrival && Reactor3D.Arrival.pacing && this.ARRIVAL_BUDGET > 0 ? this.ARRIVAL_BUDGET : this.BUDGET;
+        if (Reactor3D.Arrival && Reactor3D.Arrival.pacing && this.ARRIVAL_BUDGET > 0) return this.ARRIVAL_BUDGET;
+        const scene = typeof SceneManager !== "undefined" && SceneManager ? SceneManager._scene : null;
+        const adopted = scene && scene._spriteset ? scene._spriteset._reactor3dAdoptedAt : 0;
+        if (adopted > 0 && typeof Graphics !== "undefined" && Graphics) {
+            const age = Graphics.frameCount - adopted;
+            if (age >= 0 && age <= 2) return 0;
+            if (age > 2 && age <= 12) return Math.min(this.BUDGET, 1.5);
+        }
+        return this.BUDGET;
     },
     limited() {
         if (Reactor3D.Arrival && Reactor3D.Arrival.pacing) return true;
@@ -15104,6 +15113,8 @@ Reactor3D.ModelJoins = {
     mapInView() {
         if (typeof SceneManager === "undefined" || typeof Scene_Map === "undefined") return false;
         const scene = SceneManager._scene;
+        if (scene instanceof Scene_Map && scene._spriteset && scene._spriteset._reactor3dAdoptedAt > 0
+            && typeof Graphics !== "undefined" && Graphics && Graphics.frameCount - scene._spriteset._reactor3dAdoptedAt <= 60) return true;
         return scene instanceof Scene_Map && !!scene._active && !(scene._fadeDuration > 0) && !(scene._fadeOpacity > 0)
             && !(typeof $gamePlayer !== "undefined" && $gamePlayer && $gamePlayer.isTransferring());
     },
@@ -15583,28 +15594,33 @@ Reactor3D.MapScene.prototype.syncCharacterModels = function(characters) {
         // name (the Play 3D Effect command, a rule that names one), by
         // state (their trigger), and the anchored animations they left.
         if (holder.effects && holder.effects.length) {
-            const moving = !!(character.isMoving && character.isMoving())
-                || (holder.lastX !== undefined && (character._realX !== holder.lastX || character._realY !== holder.lastY));
-            for (const name of Reactor3D.takeModelEffects(character)) {
-                const definition = Reactor3D.modelEffectByName(holder.effects, name);
-                // An effect that plays on its own by trigger is not also
-                // fired by name, or a prop's "always" glow would play twice.
-                if (definition && definition.trigger !== "action") continue;
-                Reactor3D.fireNamedEffect(definition, character, holder);
-            }
-            Reactor3D.updateTriggeredEffects(holder, character, {
-                moving,
-                dashing: typeof Game_Follower !== "undefined" && character instanceof Game_Follower
-                    ? $gamePlayer.isDashing()
-                    : !!(character.isDashing && character.isDashing()),
-                airborne: Reactor3D.isAirborne(character),
-                swimming: Reactor3D.isSwimming(character),
-                crouching: Reactor3D.isCrouching(character)
-            });
-            Reactor3D.updateAnchoredAnimations(holder);
-            if (!(holder.binding && holder.rules && holder.rules.length)) {
-                holder.lastX = character._realX;
-                holder.lastY = character._realY;
+            const gpuFx = Reactor3D.GpuEffects;
+            const vp = Reactor3D._viewport;
+            const skipBodyFx = !!(this._rrBody && gpuFx && vp && vp._renderer && (!gpuFx._runtime || !gpuFx._runtime.has(vp._renderer)));
+            if (!skipBodyFx) {
+                const moving = !!(character.isMoving && character.isMoving())
+                    || (holder.lastX !== undefined && (character._realX !== holder.lastX || character._realY !== holder.lastY));
+                for (const name of Reactor3D.takeModelEffects(character)) {
+                    const definition = Reactor3D.modelEffectByName(holder.effects, name);
+                    // An effect that plays on its own by trigger is not also
+                    // fired by name, or a prop's "always" glow would play twice.
+                    if (definition && definition.trigger !== "action") continue;
+                    Reactor3D.fireNamedEffect(definition, character, holder);
+                }
+                Reactor3D.updateTriggeredEffects(holder, character, {
+                    moving,
+                    dashing: typeof Game_Follower !== "undefined" && character instanceof Game_Follower
+                        ? $gamePlayer.isDashing()
+                        : !!(character.isDashing && character.isDashing()),
+                    airborne: Reactor3D.isAirborne(character),
+                    swimming: Reactor3D.isSwimming(character),
+                    crouching: Reactor3D.isCrouching(character)
+                });
+                Reactor3D.updateAnchoredAnimations(holder);
+                if (!(holder.binding && holder.rules && holder.rules.length)) {
+                    holder.lastX = character._realX;
+                    holder.lastY = character._realY;
+                }
             }
         }
         Reactor3D.holdModelMatrices(holder, character, object);

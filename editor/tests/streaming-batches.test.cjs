@@ -162,3 +162,69 @@ test('waiting batches do not repeatedly rescan unchanged chunks, and can disable
     batches.flush();
     assert.equal(setup.owner._drawBatches.batches.size, 0);
 });
+
+test('stepPieceIndex incrementally builds the same piece index as pieceIndex and caches it', () => {
+    const pieces = [];
+    for (let i = 0; i < 1500; i++) {
+        pieces.push({ kind: 'block', x: i % 40, y: Math.floor(i / 40), z: 0, h: 1, material: 'stone' });
+    }
+    const mapA = { width: 40, height: 40, reactor3d: { pieces } };
+    const mapB = { width: 40, height: 40, reactor3d: { pieces: pieces.map(p => ({ ...p })) } };
+    let steps = 0;
+    while (!Reactor3D.stepPieceIndex(mapA, 0.0001)) {
+        steps++;
+        assert.ok(steps < 200, 'stepPieceIndex must terminate');
+    }
+    assert.ok(steps >= 2, 'tiny budget slices indexing across multiple steps');
+    assert.equal(Reactor3D._pieceIndexMemo.has(mapA.reactor3d.pieces), true);
+    const inc = Reactor3D.pieceIndex(mapA);
+    const full = Reactor3D.pieceIndex(mapB);
+    assert.equal(inc.list.length, full.list.length);
+    assert.equal(inc.cells.size, full.cells.size);
+    assert.equal(inc.groups.size, full.groups.size);
+});
+
+test('DrawBatches coalesces piece chunks while _pieceQueue is active and merges once finished', context => {
+    const setup = fixture(context);
+    const mat = new THREE.MeshBasicMaterial();
+    context.after(() => mat.dispose());
+    const makePiece = (key) => {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), 3));
+        g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]), 3));
+        g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array([0, 0, 1, 0, 0, 1]), 2));
+        g.setIndex([0, 1, 2]);
+        const mesh = new THREE.Mesh(g, mat);
+        mesh.matrixAutoUpdate = false;
+        mesh.userData = { pieces: true, pieceChunk: key };
+        setup.group.add(mesh);
+        batches.add(setup.owner, mesh, key, 0);
+        setup.sources.push(mesh);
+        return mesh;
+    };
+    setup.owner._pieceQueue = { chunks: [[1, new Map()]], rocks: [] };
+    makePiece(0); makePiece(1);
+    batches.flush();
+    assert.equal(setup.merged().length, 0, 'piece batches wait while _pieceQueue is streaming');
+    setup.owner._pieceQueue = null;
+    batches.flush();
+    assert.equal(setup.merged().length, 1, 'piece batches merge once _pieceQueue completes');
+});
+
+test('addWater(..., true) and layQueuedWater stage water regions incrementally', () => {
+    const laid = [];
+    const scene = Object.create(Reactor3D.MapScene.prototype);
+    scene._scene = {};
+    scene.addWaterRegion = (region) => laid.push(region.id);
+    const map = { width: 10, height: 10, reactor3d: { water: [
+        { id: 'w1', x0: 0, y0: 0, x1: 2, y1: 2, level: 0, material: 'water' },
+        { id: 'w2', x0: 4, y0: 4, x1: 6, y1: 6, level: 0, material: 'water' }
+    ] } };
+    scene.addWater(map, null, true);
+    assert.equal(laid.length, 0, 'deferred addWater queues regions without laying immediately');
+    assert.equal(scene.layQueuedWater(0), false, 'first slice lays one region and yields');
+    assert.equal(laid.length, 1);
+    assert.equal(scene.layQueuedWater(0), true, 'second slice finishes the queue');
+    assert.equal(laid.length, 2);
+    assert.equal(scene._waterQueue, null);
+});

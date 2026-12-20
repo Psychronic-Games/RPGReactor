@@ -161,9 +161,9 @@ test('the haze\'s and the halo\'s programs are compiled ahead against stand-in t
         H.warmAhead(r, { depthTexture: null });
         assert.equal(r.compiles.length, 0, 'a pass with no depth texture has no haze');
         const list = H.warmList();
-        assert.equal(list.length, 8, 'shrink, haze, a lamp\'s glow, the lamps\' glows in one draw, the halo\'s halving, gathering and screen, a feeder');
+        assert.equal(list.length, 9, 'shrink, haze, a lamp\'s glow, the lamps\' glows in one draw, water haze, the halo\'s halving, gathering and screen, a feeder');
         for (let i = 0; i < 12; i++) H.warmAhead(r, pass);
-        assert.equal(r.compiles.length, 8, 'each once, one a call');
+        assert.equal(r.compiles.length, 9, 'each once, one a call');
         assert.equal(current, null, 'the pass\'s own target bound again after each');
         const small = H.standIn('small'), onPass = H.standIn('pass');
         assert.notEqual(small, onPass);

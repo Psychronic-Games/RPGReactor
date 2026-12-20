@@ -1401,6 +1401,8 @@
         AHEAD_KEEP: 24,
         /** Frames between two parts of a world built while the game plays (a part is one long frame). */
         PACE: 5,
+        /** Faster cadence while riding a vehicle or finishing a direct neighbor so high-speed travel never outruns streaming. */
+        FAST_PACE: 3,
         /** Worlds standing beside the map at once, the nearest first. */
         MAX: 8,
         /** Maps kept read at once. */
@@ -1848,16 +1850,44 @@
             return;
         }
         const stage = body.stage;
+        if (stage === 1 && R.stepPieceIndex && map.reactor3d && Array.isArray(map.reactor3d.pieces) && map.reactor3d.pieces.length > 500) {
+            const hadIndex = !!(R._pieceIndexMemo && R._pieceIndexMemo.has(map.reactor3d.pieces));
+            try {
+                let ready = false;
+                N.inBody(map, body.at || body.offset, scene._neighborGlobals, () => {
+                    ready = R.stepPieceIndex(map, N.BUDGET_MS);
+                    scene._neighborGlobals = globalsOf();
+                });
+                // Always yield after indexing work so addPieces runs on the next stage frame instead of stacking.
+                if (!ready || !hadIndex) return;
+            } catch (error) { /* fall through to addPieces */ }
+        }
         // (A part that fails is not tried again: the next one is laid.)
         body.stage = stage === 1 ? 2 : stage === 2 ? 3 : 0;
         try {
             N.inBody(map, body.at || body.offset, scene._neighborGlobals, () => {
                 if (stage === 1) scene.addPieces(map, load, true);
                 else if (stage === 2) { if (!scene.layQueuedPieces(N.BUDGET_MS)) body.stage = 2; }
-                else scene.addWater(map, load);
+                else if (scene._waterQueue && typeof scene.layQueuedWater === "function") {
+                    if (!scene.layQueuedWater(N.BUDGET_MS) || (scene._followUps && scene._followUps.length)) body.stage = 3;
+                    else scene._followUps = null;
+                } else if (scene._followUps && scene._followUps.length) {
+                    const step = scene._followUps.shift();
+                    if (step) step();
+                    if (scene._followUps && scene._followUps.length) body.stage = 3;
+                    else scene._followUps = null;
+                } else {
+                    const deferFollow = typeof scene.followUp === "function";
+                    if (deferFollow && !scene._followUps) scene._followUps = [];
+                    scene.addWater(map, load, deferFollow);
+                    if (scene._waterQueue || (scene._followUps && scene._followUps.length)) body.stage = 3;
+                    else if (deferFollow) scene._followUps = null;
+                }
                 scene._neighborGlobals = globalsOf();
             });
         } catch (error) {
+            scene._waterQueue = null;
+            scene._followUps = null;
             if (typeof console !== "undefined") console.warn("Reactor3D: part of the neighboring map " + body.mapId + " could not be laid.", error);
         }
     };
@@ -1869,7 +1899,14 @@
         const body = N.detach(main, side);
         if (!body) return;
         try { body.scene.destroy(); } catch (error) { /* a renderer already gone */ }
-        if (main._scene) N.relay(main, side, false);
+        if (main._scene) {
+            if (!N._dark && root.Graphics && root.Graphics.frameCount > 0) {
+                const list = main._pendingUnrelays || (main._pendingUnrelays = []);
+                if (list.indexOf(side) < 0) list.push(side);
+            } else {
+                N.relay(main, side, false);
+            }
+        }
     };
 
     /**
@@ -2011,8 +2048,10 @@
     /** Whether the played map is still streaming its own pieces, model joins, shader warmup, or heavy initial LOD queue. */
     N.mainBusy = function(scene) {
         if (!scene) return false;
-        if (scene._pieceQueue && scene._pieceQueue.length > 0) return true;
-        if (R.ModelJoins && R.ModelJoins._queue && R.ModelJoins._queue.length > 0) return true;
+        const pq = scene._pieceQueue;
+        if (pq && (pq.active || (pq.chunks && pq.chunks.length > 0) || (pq.rocks && pq.rocks.length > 0))) return true;
+        if (scene._waterQueue) return true;
+        if (R.ModelJoins && R.ModelJoins.queue && R.ModelJoins.queue.length > 0) return true;
         if (R.ShaderWarmup && ((R.ShaderWarmup.readsOwed && R.ShaderWarmup.readsOwed()) || R.ShaderWarmup._inFlight > 0 || R.ShaderWarmup.lastHidden > 0)) return true;
         if (R.ShaderWarmup && R.ShaderWarmup._queues && R._viewport && R._viewport._renderer) {
             const q = R.ShaderWarmup._queues.get(R._viewport._renderer);
@@ -2023,9 +2062,11 @@
     };
 
     /** Whether one more part of a world may be built this frame. */
-    N.spend = function(frame) {
+    N.spend = function(frame, urgent) {
         if (N._dark) return typeof performance === "undefined" || performance.now() - N._burstFrom < N.BURST_MS;
-        if (frame >= N._builtAt && frame - N._builtAt < N.PACE) return false;
+        const riding = !!(root.$gamePlayer && root.$gamePlayer._reactorRiding);
+        const pace = urgent ? (riding ? 2 : N.FAST_PACE) : (riding ? N.FAST_PACE : N.PACE);
+        if (frame >= N._builtAt && frame - N._builtAt < pace) return false;
         N._builtAt = frame;
         return true;
     };
@@ -2058,7 +2099,7 @@
     N.keep = function(body, depth, frame) {
         if (body.scene._sky && body.scene._sky.visible) body.scene._sky.visible = false;
         if (!body.record) { const record = N.request(body.mapId); if (record.state === "ready") body.record = record; }
-        if (body.stage) { if ((N._dark || !N.mainBusy(N.live && N.live.scene)) && N.spend(frame)) N.stage(body); return; }
+        if (body.stage) { if ((N._dark || !N.mainBusy(N.live && N.live.scene)) && N.spend(frame, depth === 1)) N.stage(body); return; }
         // Beside the map played: what its own combine of the light draws with is compiled ahead (Reactor3D.HalfLight),
         // so crossing into it compiles nothing.
         if (depth === 1 && R.HalfLight && R.HalfLight.expect) R.HalfLight.expect();
@@ -2099,7 +2140,7 @@
      * map one further out comes beside the party, do not take them all at once.
      */
     N.upkeep = function(frame) {
-        if (N._upkeptAt === frame) return false;
+        if (N._upkeptAt === frame || (frame > 0 && N._builtAt === frame)) return false;
         N._upkeptAt = frame;
         return true;
     };
@@ -2211,6 +2252,10 @@
         const frame = root.Graphics ? root.Graphics.frameCount : 0;
         N._dark = N.dark();
         N._burstFrom = typeof performance !== "undefined" ? performance.now() : 0;
+        if (scene._pendingUnrelays && scene._pendingUnrelays.length && (N._dark || !N.mainBusy(scene)) && N.spend(frame)) {
+            const side = scene._pendingUnrelays.shift();
+            if (!(scene._neighborBodies && scene._neighborBodies[side])) N.relay(scene, side, false);
+        }
         // What is sorted by how far it is from the eye (a world's plants) asks where the camera is: a camera made
         // this frame (a map just entered) has been aimed, and has not yet been drawn with.
         const view = R._viewport, eye = view && typeof view.camera === "function" ? view.camera() : null;
@@ -2222,7 +2267,8 @@
             const away = N.sideDistance(map, player._realX, player._realY, side);
             if (neighborsOf(map)[side] && away < least) { least = away; ahead = side; }
         }
-        if (least > (N._ahead === ahead ? N.AHEAD + N.AHEAD_KEEP : N.AHEAD)) ahead = "";
+        const aheadReach = player._reactorRiding ? Math.round(N.AHEAD * 1.5) : N.AHEAD;
+        if (least > (N._ahead === ahead ? aheadReach + N.AHEAD_KEEP : aheadReach)) ahead = "";
         N._ahead = ahead;
         let level = [{ scene, map, body: null, side: "" }], count = 0;
         for (let depth = 1; depth <= N.DEPTH + 1 && level.length; depth++) {
@@ -2279,6 +2325,7 @@
         const bodies = scene._neighborBodies;
         if (!bodies) return;
         const frame = root.Graphics ? root.Graphics.frameCount : 0;
+        if (frame > 0 && N._builtAt === frame) return;
         for (const side of Object.keys(bodies)) {
             if (N._strippedAt === frame) return;
             N._strippedAt = frame;

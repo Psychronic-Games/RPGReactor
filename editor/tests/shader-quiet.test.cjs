@@ -283,3 +283,52 @@ test('syncCharacterModels pre-resolves climbLadder library clips on maps with la
     assert.match(models, /_climbClipWarmed/);
     assert.match(models, /c\.__reactorLibrary\.id === "climbLadder"/);
 });
+
+test('HalfHaze.warmList warms fogged variants including waterHazeMaterial', () => {
+    const prev = R.HalfHaze._warmList;
+    R.HalfHaze._warmList = null;
+    try {
+        const list = R.HalfHaze.warmList();
+        const hazeEntries = list.filter(e => e.output === 'small' && e.camera && e.camera.isPerspectiveCamera);
+        assert.ok(hazeEntries.length >= 3, 'includes lamp haze, instanced haze, water haze, and halo feeder');
+        for (const entry of hazeEntries) {
+            assert.ok(entry.scene.fog && entry.scene.fog.isFogExp2 && entry.scene.fog.density === 0,
+                'each haze/halo warmup scene uses zero-density FogExp2 so USE_FOG matches live maps');
+        }
+        assert.ok(hazeEntries.some(e => e.material && e.material.uniforms && e.material.uniforms.rrLift),
+            'includes waterHazeMaterial in warmList');
+    } finally {
+        R.HalfHaze._warmList = prev;
+    }
+});
+
+test('ShaderWarmup.passHide separates morph-target and non-morph pass entries', () => {
+    const W = R.ShaderWarmup;
+    const origPic = W.picturesReady, origSup = W.supported, origComp = W.compileGuarded;
+    const compiled = [];
+    W.supported = () => true;
+    W.picturesReady = () => true;
+    W.compileGuarded = (r, obj) => { compiled.push(obj); return Promise.resolve(); };
+    try {
+        const mat = { isMaterial: true, isMeshBasicMaterial: true, visible: true, version: 1, fog: false, __rrPasses: { mirror: { version: 1, fogKind: 0, env: null, ready: true, started: 0 } } };
+        const morphed = { isMesh: true, visible: true, material: mat, geometry: { morphAttributes: { position: [{}] } }, children: [] };
+        const scene = { visible: true, fog: null, environment: null, children: [morphed] };
+        const hidden = W.passHide({}, scene, {}, 'mirror');
+        assert.ok(hidden && hidden.includes(morphed), 'morphed mesh does not reuse non-morph mirror pass entry');
+        assert.equal(compiled.length, 1);
+        assert.ok(mat.__rrPasses['mirror:m'], 'morphed variant tracked under :m pass key');
+    } finally {
+        W.picturesReady = origPic;
+        W.supported = origSup;
+        W.compileGuarded = origComp;
+    }
+});
+
+test('GpuEffects warms colourPass on viewport init and Neighbors avoids same-frame stage/upkeep/strip collisions', () => {
+    const fx = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_3d_effects.js'), 'utf8');
+    assert.match(fx, /this\.warmColourPass\(entry\)/);
+    const surround = fs.readFileSync(path.join(repoRoot, 'runtime', 'reactor_3d_surround.js'), 'utf8');
+    assert.match(surround, /N\.upkeep = function\(frame\) \{\s*if \(N\._upkeptAt === frame \|\| \(frame > 0 && N\._builtAt === frame\)\) return false;/);
+    assert.match(surround, /N\.strip = function\(scene\) \{[\s\S]*?if \(frame > 0 && N\._builtAt === frame\) return;/);
+    assert.match(surround, /FAST_PACE:\s*3/);
+});

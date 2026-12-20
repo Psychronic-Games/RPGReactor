@@ -2443,7 +2443,7 @@ Reactor3D.GeometryDetail = {
     WEAK_HAIR_MULTIPLIER: 3,
     /** Walk only character-models groups (and neighbor character-models) instead of gathering the full static scene tree. */
     MODELS_ONLY: true,
-    begin(scene, camera, height, keep) {
+    begin(scene, camera, height, keep, renderer) {
         const swapped = [];
         if (!this.enabled || this._failed || scene.overrideMaterial || typeof Worker === 'undefined' || !this.wanted(scene)) return swapped;
         // Levels picked before and still drawn from the shared buffers get theirs a slice at a time (`drawn`).
@@ -2503,6 +2503,30 @@ Reactor3D.GeometryDetail = {
             for (const level of state.levels) if (!(noLoose && level.loose) && level.error * pixels <= (level.loose ? lMax : aMax)) pick = level;
             if (!pick) return;
             const selected = this.drawn(state, pick);
+            // Simplified levels drop morph targets (`USE_MORPHTARGETS`), which requires a separate WebGLProgram.
+            // Keep the already-compiled full-detail geometry visible while the un-morphed variant compiles async
+            // so switching LODs mid-flight never triggers a synchronous linkProgram + getProgramParameter stall.
+            if (renderer && mat && !Array.isArray(mat) && object.geometry.morphAttributes?.position?.length && !selected.morphAttributes?.position?.length) {
+                const W = Reactor3D.ShaderWarmup;
+                if (W && W.enabled && W.supported(renderer)) {
+                    const fk = W.fogKind ? W.fogKind(scene) : 0;
+                    const halfOn = Reactor3D.HalfLight && Reactor3D.HalfLight._inPass ? 1 : 0;
+                    const bit = 1 << ((fk & 3) | (halfOn << 2));
+                    let rec = mat.__rrNoMorph;
+                    if (!rec || rec.ver !== mat.version) rec = mat.__rrNoMorph = { ver: mat.version, ready: 0, asked: 0 };
+                    if (!(rec.ready & bit)) {
+                        if (!(rec.asked & bit) && !(W.readsOwed && W.readsOwed())) {
+                            rec.asked |= bit;
+                            const orig = object.geometry;
+                            object.geometry = selected;
+                            try { W.compileGuarded(renderer, object, camera, scene).then(() => { rec.ready |= bit; }, () => { rec.ready |= bit; }); }
+                            catch (error) { rec.ready |= bit; }
+                            finally { object.geometry = orig; }
+                        }
+                        return;
+                    }
+                }
+            }
             if (kept) kept.picks.push(object, object.geometry, selected, state);
             swapped.push([object, object.geometry]);
             object.geometry = selected;
@@ -3186,7 +3210,7 @@ Reactor3D.ShaderWarmup = {
         const live = !(clock < this.unseenUntil);
         // Wait for in-flight shader compiles to land before issuing texture uploads/mipmaps
         // so gl.texImage2D/generateMipmap never stalls behind compiling programs in Chromium's GPU process queue.
-        if (live && this._inFlight > 0 && this.supported(renderer)) {
+        if (live && this.inFlightFor(renderer) > 0 && this.supported(renderer)) {
             if (!this._pumpHeldAt) this._pumpHeldAt = clock;
             if (clock - this._pumpHeldAt < 1500) return;
         }
@@ -3452,8 +3476,21 @@ Reactor3D.ShaderWarmup = {
         const deadline = clock() + this.TIMEOUT_MS;
         // In flight until every program of it is linked (`quiet`): what reads a program waits for that.
         this._inFlight++;
+        if (renderer && typeof renderer === "object") {
+            const by = this._inFlightBy || (this._inFlightBy = new WeakMap());
+            by.set(renderer, (by.get(renderer) || 0) + 1);
+        }
         let flying = true;
-        const landed = () => { if (flying) { flying = false; this._inFlight--; } };
+        const landed = () => {
+            if (!flying) return;
+            flying = false;
+            this._inFlight--;
+            if (renderer && typeof renderer === "object" && this._inFlightBy) {
+                const n = (this._inFlightBy.get(renderer) || 1) - 1;
+                if (n > 0) this._inFlightBy.set(renderer, n);
+                else this._inFlightBy.delete(renderer);
+            }
+        };
         return new Promise(resolve => {
             const check = () => {
                 if (clock() > deadline) { landed(); resolve(); return; }
@@ -3494,7 +3531,12 @@ Reactor3D.ShaderWarmup = {
      */
     readWhenQuiet: true,
     _inFlight: 0,
+    _inFlightBy: null,
     _quietWaits: 0,
+    inFlightFor(renderer) {
+        if (renderer && typeof renderer === "object" && this._inFlightBy) return this._inFlightBy.get(renderer) || 0;
+        return renderer && typeof renderer === "object" ? 0 : this._inFlight;
+    },
     /** The longest a read waits for quiet (a compile that never answers must not hold every read). */
     QUIET_WAIT_MS: 3000,
     quiet() { return !this.readWhenQuiet || this._inFlight <= 0; },
@@ -3630,8 +3672,8 @@ Reactor3D.ShaderWarmup = {
     WEAK_COMPILES_PER_FRAME: 3,
     WEAK_PASS_COMPILES_PER_FRAME: 4,
     WEAK_MAX_IN_FLIGHT: 6,
-    /** Concurrent in-flight compile cap on full GPUs during live frames so Chromium's GPU process queue never stalls rAF swaps or texture uploads. */
-    MAX_IN_FLIGHT: 1,
+    /** Optional concurrent in-flight compile cap on full GPUs during live frames (0: unthrottled parallel compile; weak GPUs use WEAK_MAX_IN_FLIGHT). */
+    MAX_IN_FLIGHT: 0,
     /** Reflection/mirror/opening compiles begun per live frame once main-pass meshes are warm. */
     LIVE_PASS_COMPILES_PER_FRAME: 1,
     /** Concurrent in-flight compile cap for reflection/mirror/opening passes during live play. */
@@ -3652,9 +3694,9 @@ Reactor3D.ShaderWarmup = {
         const f = scene && scene.fog;
         return f ? (f.isFogExp2 ? 2 : 1) : 0;
     },
-    /** Matches three.js WebGLRenderer: only standard/lambert/phong materials sample `scene.environment`. */
+    /** Matches three.js WebGLRenderer: only PBR and Phong materials sample `scene.environment`. */
     usesSceneEnv(material) {
-        return !!(material && (material.isMeshStandardMaterial || material.isMeshLambertMaterial || material.isMeshPhongMaterial));
+        return !!(material && (material.isMeshStandardMaterial || material.isMeshPhysicalMaterial || material.isMeshPhongMaterial));
     },
     wantEnvFor(material, sceneEnv) {
         if (!material) return null;
@@ -3705,18 +3747,19 @@ Reactor3D.ShaderWarmup = {
         const returning = !!program && this._viewKept && !waitingFirst && !(now - seen <= this.SEEN_MS);
         if (this.holdRecompiles && program && seen && !waitingFirst && !returning) return this.recompile(renderer, material, mesh, scene, camera, now, props, null, passCs, wantEnv);
         if (returning && state && state.version === material.version && (!material.fog || state.fogKind === fk) && (!passCs || state.passCs === passCs) && state.env === wantEnv && state.returning) return state.ready || now - state.started > this.TIMEOUT_MS;
-        // Drawn a moment ago (another variant, or a recompile): not held; a never-drawn material with a program from another pass still warms up.
-        if (!state && program && seen && !returning) return true;
+        // Drawn a moment ago (another variant, or a recompile): not held; in the game, a never-drawn material with a program from another pass still warms up.
+        if (!state && program && (seen || this.inEditor()) && !returning) return true;
         // Changed since its compile began (shadows came on during the first
         // frame and every lit material took its shadow variant): compile the
         // variant the draw will ask for. The timeout runs from the first ask.
         if (!state || state.version !== material.version || (material.fog === true && state.fogKind !== fk) || (passCs && state.passCs !== passCs) || state.env !== wantEnv || (returning && !state.returning)) {
             if (!material.__rrUrgent && (this._startedThisFrame >= this.COMPILES_PER_FRAME || this.readsOwed())) return false;
+            const inFlight = this.inFlightFor(renderer);
             if (!material.__rrUrgent && now >= this.unseenUntil
-                && ((this.MAX_IN_FLIGHT > 0 && this._inFlight >= this.MAX_IN_FLIGHT)
+                && ((!this._serialActive && this.MAX_IN_FLIGHT > 0 && inFlight >= this.MAX_IN_FLIGHT)
                     || (this.START_BUDGET_MS > 0 && this._startMs >= this.START_BUDGET_MS))) return false;
             if (!material.__rrUrgent && Reactor3D.isWeakGpu && Reactor3D.isWeakGpu()
-                && (this._startedThisFrame >= this.WEAK_COMPILES_PER_FRAME || this._inFlight >= this.WEAK_MAX_IN_FLIGHT)) return false;
+                && (this._startedThisFrame >= this.WEAK_COMPILES_PER_FRAME || inFlight >= this.WEAK_MAX_IN_FLIGHT)) return false;
             if (!material.__rrUrgent && this._startedThisFrame >= this.SERIAL_COMPILES_PER_FRAME && this.serial(renderer)) return false;
             state = this.start(renderer, material, mesh, scene, camera, now, returning ? null : state, passCs, wantEnv);
             state.returning = returning;
@@ -3772,7 +3815,7 @@ Reactor3D.ShaderWarmup = {
         const maxRecompiles = (now >= this.unseenUntil && this.SERIAL_RECOMPILES_PER_FRAME > 0 && this.serial(renderer))
             ? this.SERIAL_RECOMPILES_PER_FRAME : this.RECOMPILES_PER_FRAME;
         if (!job.state && this._startedThisFrame < maxRecompiles && this._recompileMs < this.RECOMPILE_MS && !this.readsOwed()
-            && !(this.MAX_IN_FLIGHT > 0 && this._inFlight >= this.MAX_IN_FLIGHT && now >= this.unseenUntil)) {
+            && !(this.MAX_IN_FLIGHT > 0 && this.inFlightFor(renderer) >= this.MAX_IN_FLIGHT && now >= this.unseenUntil && !this._serialActive)) {
             const clock = typeof performance !== "undefined" ? performance : Date, from = clock.now();
             const programs = renderer.info && renderer.info.programs ? renderer.info.programs.length : -1;
             job.state = this.start(renderer, material, mesh, scene, camera, now, null, passCs, wantEnv);
@@ -4057,12 +4100,14 @@ Reactor3D.ShaderWarmup = {
             if (!((object.isMesh || object.isSprite || object.isPoints || object.isLine) && object.material)) return false;
             const materials = Array.isArray(object.material) ? object.material : null;
             let ready = true;
+            const hasMorph = !!(object.geometry && object.geometry.morphAttributes && object.geometry.morphAttributes.position && object.geometry.morphAttributes.position.length > 0);
+            const passKey = hasMorph ? kind + ":m" : kind;
             for (let m = 0, count = materials ? materials.length : 1; m < count; m++) {
                 const material = materials ? materials[m] : object.material;
                 if (!material || !material.visible) continue;
-                if (readyMats.has(material)) continue;
+                if (!hasMorph && readyMats.has(material)) continue;
                 const passes = material.__rrPasses || (material.__rrPasses = {});
-                let entry = passes[kind];
+                let entry = passes[passKey];
                 const wantEnv = this.wantEnvFor(material, sceneEnv);
                 // Its pictures on the GPU too, as the view asks (`picturesReady` queues them for the pump): drawn first
                 // in a reflection, a ground's or a prop's <img> went up there whole, decoded on the main thread
@@ -4075,7 +4120,7 @@ Reactor3D.ShaderWarmup = {
                 if (!this.picturesReady(renderer, material)) ready = false;
                 const fogOk = material.fog !== true || entry?.fogKind === fk;
                 if (entry && entry.version === material.version && fogOk && envOk && (entry.ready || now - entry.started > this.TIMEOUT_MS)) {
-                    if (ready === wasReady) readyMats.add(material);
+                    if (!hasMorph && ready === wasReady) readyMats.add(material);
                     continue;
                 }
                 if (!entry || entry.version !== material.version || !fogOk || !envOk) {
@@ -4091,10 +4136,10 @@ Reactor3D.ShaderWarmup = {
                             const progFog = props ? (props.fog ? (props.fog.isFogExp2 ? 2 : 1) : 0) : -1;
                             if (!prog || !prog.__rrUniformsRead || (material.fog === true && progFog !== fk)) { ready = false; continue; }
                         }
-                        if (this.lastHidden > 0 || started >= this.LIVE_PASS_COMPILES_PER_FRAME || (this.LIVE_PASS_MAX_IN_FLIGHT > 0 && this._inFlight >= this.LIVE_PASS_MAX_IN_FLIGHT)) { ready = false; continue; }
+                        if (this.lastHidden > 0 || started >= this.LIVE_PASS_COMPILES_PER_FRAME || (this.LIVE_PASS_MAX_IN_FLIGHT > 0 && this.inFlightFor(renderer) >= this.LIVE_PASS_MAX_IN_FLIGHT)) { ready = false; continue; }
                     }
                     started++;
-                    entry = passes[kind] = { version: material.version, fogKind: fk, env: wantEnv, ready: false, started: now };
+                    entry = passes[passKey] = { version: material.version, fogKind: fk, env: wantEnv, ready: false, started: now };
                     try { this.compileGuarded(renderer, object, camera, scene).then(() => { entry.ready = true; }, () => { entry.ready = true; }); }
                     catch (error) { entry.ready = true; }
                     entry.version = material.version;
@@ -4326,7 +4371,7 @@ Reactor3D._renderScene = function(renderer, scene, camera) {
         const target = renderer.getRenderTarget?.();
         const height = target?.height || renderer.domElement?.height || 1080;
         // The game's picture (a pass of the viewport) keeps its levels between draws; a preview or a capture asks each time.
-        swaps = detail.begin(scene, camera, height, this._keepLevels || null);
+        swaps = detail.begin(scene, camera, height, this._keepLevels || null, renderer);
         detail._active = swaps;
         return this.SkeletonUpdates.MAIN_EPOCH
             ? this.SkeletonUpdates.still(() => this.DepthFirst.draw(renderer, scene, camera))
@@ -10938,6 +10983,7 @@ Reactor3D.MapScene.prototype.build = function(mapData, bitmaps, options) {
     // exist; a host with its own loader (the editor) answers for the maps and hands the settings over.
     this._materialProbe = settings.loadMaterial ? null : (name => Reactor3D.materialFileExists(name));
     this._materialSettingsLoad = typeof settings.loadMaterialSettings === "function" ? settings.loadMaterialSettings : null;
+    this._staged = !!settings.staged;
     this._deferGroundChunks = !!settings.deferTiles;
     this._deferredRoom = null;
     this.addRoom(Reactor3D.roomFor(mapData), loadParallax, tileSize, mapData.width, mapData.height);
@@ -10949,7 +10995,6 @@ Reactor3D.MapScene.prototype.build = function(mapData, bitmaps, options) {
     this._rockStreamAll = !!settings.rockStreamAll;
     this._rockFocus = settings.rockFocus || null;
     this._onRockChunkReady = typeof settings.onRockChunkReady === "function" ? settings.onRockChunkReady : null;
-    this._staged = !!settings.staged;
     if (settings.rockChunkCache) this._rockChunkCache = settings.rockChunkCache;
     // (`staged`: the world of a neighboring map is laid over several frames; its pieces and its water,
     // with the land and the plants that follow the water, are asked for one after the other: Reactor3D.Neighbors.)
@@ -11113,10 +11158,10 @@ Reactor3D.MapScene.prototype.build = function(mapData, bitmaps, options) {
         }
     };
     if (built) layTiles(built);
-    // Deferred: one step a call (Neighbors.stage), the build, then its meshes; null once laid.
+    // Deferred: build, then lay tile groups in 3 ms slices.
     else this._deferredTiles = () => {
         const later = buildTiles();
-        this._deferredTiles = () => { this._deferredTiles = null; layTiles(later); this.freezeStaticMeshes(); };
+        this._deferredTiles = () => { const g = later && later.groups, t0 = performance.now(); while (g && g.length > 1) { layTiles({ groups: [g.shift()] }); if (performance.now() - t0 >= 3) return; } this._deferredTiles = null; layTiles(later); this.freezeStaticMeshes(); };
     };
     this.freezeStaticMeshes();
 };
@@ -12394,7 +12439,8 @@ Reactor3D.HalfHaze = {
         const W = Reactor3D.ShaderWarmup;
         if (!W || !W.enabled || !W.supported(renderer) || (W.readsOwed && W.readsOwed())) return;
         const now = typeof performance !== "undefined" ? performance.now() : Date.now();
-        if (now >= (W.unseenUntil || 0) && W.MAX_IN_FLIGHT > 0 && W._inFlight >= W.MAX_IN_FLIGHT) return;
+        const inFlight = W.inFlightFor ? W.inFlightFor(renderer) : W._inFlight;
+        if (now >= (W.unseenUntil || 0) && W.MAX_IN_FLIGHT > 0 && inFlight >= W.MAX_IN_FLIGHT) return;
         for (const entry of this.warmList()) {
             if (entry.done === renderer) continue;
             entry.done = renderer;
@@ -12410,7 +12456,8 @@ Reactor3D.HalfHaze = {
     /** What `warmAhead` compiles: the haze's quads, a lamp's glow, the halo's quads and a feeder; `output` "small" or "pass". */
     warmList() {
         if (this._warmList) return this._warmList;
-        const eye = new THREE.PerspectiveCamera(), alone = mesh => { mesh.frustumCulled = false; const scene = new THREE.Scene(); scene.add(mesh); return scene; };
+        const warmFog = typeof THREE.FogExp2 === "function" ? new THREE.FogExp2(0x000000, 0) : null;
+        const eye = new THREE.PerspectiveCamera(), alone = mesh => { mesh.frustumCulled = false; const scene = new THREE.Scene(); scene.fog = warmFog; scene.add(mesh); return scene; };
         const list = [];
         const shrink = this.shrinkQuad(), quad = this.quad();
         list.push({ scene: shrink.scene, camera: shrink.camera, material: shrink.material, output: "small" });
@@ -12420,6 +12467,12 @@ Reactor3D.HalfHaze = {
         if (this.instanced) {
             const many = new THREE.InstancedMesh(this.Instanced.geometry(Reactor3D.sphereBodyGeometry(), 1), this.Instanced.material(), 1);
             list.push({ scene: alone(many), camera: eye, material: many.material, output: "small" });
+        }
+        if (typeof Reactor3D.waterHazeMaterial === "function") {
+            const wg = new THREE.PlaneGeometry(1, 1);
+            wg.setAttribute("rrDepth", new THREE.BufferAttribute(new Float32Array(wg.attributes.position.count).fill(1), 1));
+            const wh = new THREE.Mesh(wg, Reactor3D.waterHazeMaterial({ colour: { value: new THREE.Color() }, strength: { value: 0 } }, 0.2, 1));
+            list.push({ scene: alone(wh), camera: eye, material: wh.material, output: "small" });
         }
         const halo = Reactor3D.Halo;
         if (halo && halo.quads && halo.surfaceMaterial) {

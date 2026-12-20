@@ -1014,9 +1014,47 @@ Reactor3D.GpuEffects = {
         // Skip 4x MSAA effect FBOs + blitFramebuffer on weak integrated GPUs (the 3D scene itself runs 0x MSAA).
         const samples = (Reactor3D.isWeakGpu && Reactor3D.isWeakGpu()) ? 0 : gl.getParameter(gl.SAMPLES);
         entry = this.create(renderer, samples);
-        if (entry) { entry.viewport = viewport; this._runtime.set(renderer, entry); }
+        if (entry) {
+            entry.viewport = viewport;
+            this._runtime.set(renderer, entry);
+            this.warmColourPass(entry);
+        }
         viewport._resetPixi();
         return entry;
+    },
+    ensureColourPass(entry) {
+        if (entry.colourMaterial) return;
+        entry.colourMaterial = new THREE.ShaderMaterial({
+            uniforms: { map: { value: null }, premultiplied: { value: 0 }, uvMax: { value: new THREE.Vector2(1, 1) } },
+            vertexShader: 'varying vec2 tc;void main(){tc=uv;gl_Position=vec4(position.xy,0.0,1.0);}',
+            // A linear native attachment keeps Effekseer's encoded bytes unchanged.
+            // Decode once at its own resolution, then let the sRGB attachment encode
+            // for storage. The quad can use the original hardware sRGB filtering.
+            fragmentShader: 'varying vec2 tc;uniform sampler2D map;uniform float premultiplied;uniform vec2 uvMax;void main(){if(tc.x>uvMax.x||tc.y>uvMax.y){gl_FragColor=vec4(0.0);return;}vec4 c=texture2D(map,tc);' +
+                'if(premultiplied>0.5)c.rgb=c.a>0.0?clamp(floor(c.rgb/c.a*255.0+0.5)/255.0,0.0,1.0):vec3(0.0);' +
+                'c.rgb=mix(pow(c.rgb*0.9478672986+0.0521327014,vec3(2.4)),c.rgb*0.0773993808,lessThanEqual(c.rgb,vec3(0.04045)));gl_FragColor=c;}',
+            depthTest: false, depthWrite: false, blending: THREE.NoBlending
+        });
+        entry.colourMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), entry.colourMaterial);
+        entry.colourMesh.frustumCulled = false;
+        entry.colourScene = new THREE.Scene(); entry.colourScene.add(entry.colourMesh);
+        entry.colourCamera = new THREE.Camera();
+    },
+    warmColourPass(entry) {
+        if (!entry || entry.disposed) return;
+        const W = Reactor3D.ShaderWarmup;
+        if (!W || !W.enabled || !W.supported(entry.renderer)) return;
+        this.ensureColourPass(entry);
+        const before = entry.renderer.getRenderTarget();
+        try {
+            if (!entry._warmTarget) {
+                entry._warmTarget = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false, stencilBuffer: false, generateMipmaps: false });
+                if (THREE.SRGBColorSpace) entry._warmTarget.texture.colorSpace = THREE.SRGBColorSpace;
+            }
+            entry.renderer.setRenderTarget(entry._warmTarget);
+            W.compileGuarded(entry.renderer, entry.colourScene, entry.colourCamera, entry.colourScene);
+        } catch (error) { /* compiled on first convert */ }
+        finally { entry.renderer.setRenderTarget(before); }
     },
     load(entry, name) {
         if (!name || entry.disposed) return null;
@@ -1059,7 +1097,7 @@ Reactor3D.GpuEffects = {
         for (const read of Array.from(this._reads)) if (read.entry === entry) read.cancel();
         for (const target of entry.targets) target.dispose();
         entry.targets.clear();
-        entry.colourMaterial?.dispose(); entry.colourMesh?.geometry.dispose();
+        entry.colourMaterial?.dispose(); entry.colourMesh?.geometry.dispose(); entry._warmTarget?.dispose();
         entry.cache.clear();
         // Native image callbacks finish their reload before invoking loaded(); keep
         // the native context alive until then rather than reloading a freed pointer.
@@ -1163,23 +1201,7 @@ Reactor3D.GpuEffects = {
         const usedW = used ? used[0] : source.width, usedH = used ? used[1] : source.height;
         if (target._rrUsed) { target._rrUsed[0] = usedW; target._rrUsed[1] = usedH; }
         else target._rrUsed = [usedW, usedH];
-        if (!entry.colourMaterial) {
-            entry.colourMaterial = new THREE.ShaderMaterial({
-                uniforms: { map: { value: null }, premultiplied: { value: 0 }, uvMax: { value: new THREE.Vector2(1, 1) } },
-                vertexShader: 'varying vec2 tc;void main(){tc=uv;gl_Position=vec4(position.xy,0.0,1.0);}',
-                // A linear native attachment keeps Effekseer's encoded bytes unchanged.
-                // Decode once at its own resolution, then let the sRGB attachment encode
-                // for storage. The quad can use the original hardware sRGB filtering.
-                fragmentShader: 'varying vec2 tc;uniform sampler2D map;uniform float premultiplied;uniform vec2 uvMax;void main(){if(tc.x>uvMax.x||tc.y>uvMax.y){gl_FragColor=vec4(0.0);return;}vec4 c=texture2D(map,tc);' +
-                    'if(premultiplied>0.5)c.rgb=c.a>0.0?clamp(floor(c.rgb/c.a*255.0+0.5)/255.0,0.0,1.0):vec3(0.0);' +
-                    'c.rgb=mix(pow(c.rgb*0.9478672986+0.0521327014,vec3(2.4)),c.rgb*0.0773993808,lessThanEqual(c.rgb,vec3(0.04045)));gl_FragColor=c;}',
-                depthTest: false, depthWrite: false, blending: THREE.NoBlending
-            });
-            entry.colourMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), entry.colourMaterial);
-            entry.colourMesh.frustumCulled = false;
-            entry.colourScene = new THREE.Scene(); entry.colourScene.add(entry.colourMesh);
-            entry.colourCamera = new THREE.Camera();
-        }
+        this.ensureColourPass(entry);
         entry.colourMaterial.uniforms.map.value = source.texture;
         entry.colourMaterial.uniforms.premultiplied.value = premultiplied ? 1 : 0;
         entry.colourMaterial.uniforms.uvMax.value.set(
