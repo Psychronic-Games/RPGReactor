@@ -3580,6 +3580,14 @@ Game_Player.prototype.arriveThroughLevel = function(level) {
     // stood over the opening's nearest tile, at the height it had.
     const back = level.side === "below" ? "above" : "below", mine = Reactor3D.levelsOf($dataMap)[back];
     const x = tx, y = ty;
+    // Register the map just left before querying ladders through it (L.adopt runs later during spriteset creation),
+    // so `Reactor3D.ladderAt` immediately sees the lower map's ladder and `queueLadder` queues straggling followers
+    // instead of starting a redundant background read of the departed map.
+    const N = Reactor3D.Neighbors;
+    if (N && cross && cross.from > 0 && N.leftMap && N.played) {
+        const kept = N.records && N.records.get ? N.records.get(cross.from) : null;
+        if (!kept || kept.state !== "ready") N.played(cross.from, N.leftMap);
+    }
     const opening = mine && mine.openings ? mine.openings.find(o => x >= o.x && x < o.x + o.w && y >= o.y && y < o.y + o.h) : null;
     this._followers.rrShift(-ox, -oy, level.rise, opening || null);
     // Crossed on a ladder: the followers not on it yet come after the player down (or up) it in turn, not over the hole.

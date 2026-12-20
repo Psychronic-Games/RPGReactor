@@ -925,3 +925,25 @@ The sixteen FurnitureProp forms stay below 12,000 triangles per generated object
 Preview49 / runtime 20261029.8: all 149 wardrobe definitions build as standalone equipment. The focused run passes 85 tests. Native pop-out checks cover eight garment forms, real exported skinning on a bent arm, body fit, Undo/Redo and save/reopen; the authored samples keep 512–2048-pixel textures. Hair checks cover all 52 styles on both body types, plus native front/rear and matching-camera comparisons. Evidence, artwork review and fitting limits: [CHARACTER-QUALITY.md](CHARACTER-QUALITY.md), local `scratchpad/forge-wearables-hair-20261029/review.html`.
 
 Garment edits cache the unchanged reference body. Equipping fits the mesh once; existing character bones animate it. Each garment's parts share a skin palette, and bounds are prepared before drawing. Skin masking and headwear visibility change on equipment updates, with original skin/visibility restored on removal. Cleanup releases owned fitted buffers, materials and palettes. These are correctness and visual checks; physical frame rates were not benchmarked. Full studio captures use the documented Mesa Zink/Vulkan path on the RTX 5070.
+
+## Seamless transition & roaming micro-stutter pass — 2026-12-19
+
+Measured live on the RTX 5070 desktop (Linux X11 headless display, NW.js 0.120.0) across a 16-second Map 1 (`Reactor Room`) roam → ladder climb → Map 12 (`Forest Path`) crossing route, plus a 28-second Map 1 → Map 12 → Map 11 double-crossing verification:
+
+| Phase | Metric | Before | After |
+| --- | --- | --- | --- |
+| Map 1 roaming (301 frames) | Slow renders ≥ 8 ms (opening `linkProgram` stall) | 1 (10.9–210.6 ms) | **0** |
+| Map 1 roaming | `workMax` / `workP99` | 16.3–215.2 ms / 10.2 ms | **9.0 ms / 8.3 ms** |
+| Map 1 roaming | Frames ≥ 8 ms / `dtMax` | 10 / 17.6–215.5 ms | **4 / 17.6 ms** (0 drops) |
+| Ladder climb (559 frames) | Frames ≥ 8 ms / `workP99` | 5 / 7.6 ms | **1 (crossing only) / 6.8 ms** |
+| Ladder climb | `climbLadder` spikes (6 party members) | 6 × 3.1–6.3 ms | **0** |
+| Map 12 crossing & walk (99 frames) | `dtP95` / `dt ≥ 22 ms` | 20.6 ms / 4 | **17.5 ms / 3** |
+| Per-frame passes | `ShaderWarmup.passHide` / `Reflections.update` | 0.6–2.8 ms / 1.2–2.5 ms | **0.2–0.6 ms / 0.4–1.4 ms** |
+
+Key root causes fixed:
+
+- **`Openings.prepareViews` synchronous compiles:** ran `GeometryDetail.begin` and `FrustumCullHolders.begin` before `ShaderWarmup.passHide` and passed `scene` (instead of bare `body.group` with no fog/lights) so cross-map openings never miss the program cache on draw.
+- **Fog & environment shader churn:** kept zero-density `THREE.FogExp2(0x000000, 0)` on clear maps (`ZERO_FOG_EXP2`, `HalfLight.hasFog` requires `density > 0`), fixed `ShaderWarmup` `envMismatch` checks against Three.js's `props.environment`, capped live idle uniform reads to 1/tick, checked `__reactorGroundSlope` textures in `picturesReady`, and gated live texture uploads on `_inFlight === 0` and 2 uploads/frame.
+- **Cubemap mipmap & `passHide` overhead:** throttled `Reflections.update` `mipmapsAutoUpdate` to regenerate full cubemap mipmaps once per 6-face cycle (instead of 30×/sec), deduplicated ready materials per `passHide` pass, fast-pathed `noteSent`, and replaced `for..in` material walks with direct texture-slot checks on Three.js materials.
+- **Ladder & crossing CPU bursts:** registered departed maps before `queueLadder`, added a 12-frame cooldown on failed follower A\* retries, pre-resolved `climbLadder` library clips one per quiet frame, staged neighbor terrain floor chunks 1/frame (`makeGroundChunkGeometry`), pre-warmed level collision masks during climbs, capped dense multi-mesh collision sampling to 40k triangles, trimmed live foliage chunk budget to 1.5 ms, and deferred previous-scene 2D PIXI teardown by one tick on seamless crossings.
+- **Note on speculative background neighbor shader pre-warming:** an A/B test pre-compiling neighbor/level shaders during live walking increased GPU-process frame drops on Map 12 (`dtMax` 43.3 → 64–70 ms) and was intentionally omitted.

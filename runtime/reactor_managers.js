@@ -4865,8 +4865,15 @@ SceneManager.onSceneCreate = function() {
 
 SceneManager.onBeforeSceneStart = function() {
     if (this._previousScene) {
-        this._previousScene.destroy();
+        const prev = this._previousScene;
         this._previousScene = null;
+        // On a seamless 3D border/level crossing, the previous scene is already detached and its 3D scene
+        // adopted: deferring its 2D PIXI teardown by one tick keeps the crossing frame smooth.
+        if (this._scene && typeof this._scene.isBorderCrossing === "function" && this._scene.isBorderCrossing() && typeof setTimeout === "function") {
+            setTimeout(() => { try { prev.destroy(); } catch (e) { /* already destroyed */ } }, 0);
+        } else {
+            prev.destroy();
+        }
     }
     if (Graphics.effekseer) {
         Graphics.effekseer.stopAll();

@@ -45,3 +45,21 @@ test('a tile\'s middle is looked for on both sides of it alike, a model on the g
     assert.equal(mask.blocksTile(0, -1.01), mask.blocksTile(0, 1.01), 'north as south');
     assert.equal(mask.blocksTile(-1.01, 0), true, 'a wall a hair from the middle blocks it');
 });
+
+test('a solid upper casing hugging the base blocks the tile beside it, while a wide overhang stays walkable under', () => {
+    // A console whose base reaches Z = -0.68 below walking height and whose upper CRT back reaches Z = -0.95 at
+    // chest/head height (y = 2.1..2.4), plus a distant awning 2 tiles out at the same height.
+    const g = new T.Group();
+    const box = (w, h, d, y, z) => {
+        const geo = new T.BoxGeometry(w, h, d);
+        geo.translate(0, y, z);
+        g.add(new T.Mesh(geo));
+    };
+    box(2, 1.0, 1.6, 0.5, 0.12);   // base: Z = [-0.68, +0.92]
+    box(2, 0.4, 0.6, 2.2, -0.65);  // CRT upper back hugging base: Z = [-0.95, -0.35]
+    box(1, 0.3, 2.0, 2.1, 2.2);    // wide overhang extending far past the base: Z = [1.2, 3.2]
+    g.userData.glbSize = { x: 2, y: 2.4, z: 4.15 };
+    const mask = R.buildModelCollisionMask(g, null, { size: 4.15, scale: 1 });
+    assert.equal(mask.blocksTile(0, -1.01), true, 'upper casing hugging the base blocks an off-grid tile beside it');
+    assert.equal(mask.blocksTile(0, 2.5), false, 'a wide overhang stays walkable underneath');
+});

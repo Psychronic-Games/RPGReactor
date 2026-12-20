@@ -6912,6 +6912,9 @@ Spriteset_Map.prototype.updateReactor3DWarm = function(job) {
     }
     state.warming = true;
     try { this.updateReactor3D(); } finally { state.warming = false; if (warmup) { warmup.COMPILES_PER_FRAME = pace; warmup.SERIAL_COMPILES_PER_FRAME = serial; } }
+    if (!job.drawn && Reactor3D.LightVolume && Reactor3D.LightVolume.warmAhead && state && state.viewport && state.viewport._renderer) {
+        try { Reactor3D.LightVolume.warmAhead(state.viewport._renderer); } catch (_) {}
+    }
     // (The wait is counted from the end of the first draw, which builds what cannot be built in the background.)
     const now = performance.now();
     if (!job.drawn++) job.warmFrom = now;

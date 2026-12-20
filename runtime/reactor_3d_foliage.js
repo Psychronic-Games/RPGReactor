@@ -1100,13 +1100,17 @@
             this._foliageFar = null;
         }
         const queue = this._foliageQueue;
-        if (queue && queue.length && this._foliageMap) {
+        const frame = typeof Graphics !== "undefined" && Graphics ? Graphics.frameCount : 0;
+        const shaderBusy = !!(R.ShaderWarmup && (R.ShaderWarmup._inFlight > 0 || R.ShaderWarmup.lastHidden > 0));
+        const adoptQuiet = !!(this._rrAdoptQuietUntil && frame <= this._rrAdoptQuietUntil)
+            || !!(R.Neighbors && R.Neighbors._builtAt === frame && frame > 0);
+        if (queue && queue.length && this._foliageMap && !shaderBusy && !adoptQuiet) {
             const foliage = R.foliageOf(this._foliageMap);
             const start = typeof performance !== "undefined" ? performance.now() : 0;
             while (queue.length && foliage) {
                 const job = queue.shift();
                 this.layFoliageChunk(this._foliageMap, foliage, job[0], job[1]);
-                if (typeof performance === "undefined" || performance.now() - start > 2.5) break;
+                if (typeof performance === "undefined" || performance.now() - start > 1.5) break;
             }
         }
         // Chunks wholly past the fade are not drawn at all (an empty draw still costs a draw).

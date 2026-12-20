@@ -1196,12 +1196,11 @@
         const sky = this._sky, texture = sky && sky.material && sky.material.map, image = texture && texture.image;
         if (!image || !(image.width > 0) || typeof document === "undefined") return null;
         if (this._surroundHorizon && this._surroundHorizon.image === image) return this._surroundHorizon.colour;
-        let colour = null;
-        try {
-            const canvas = document.createElement("canvas");
+        const sampleFrom = src => {
+            const canvas = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(32, 32) : document.createElement("canvas");
             canvas.width = 32; canvas.height = 32;
             const context = canvas.getContext("2d", { willReadFrequently: true });
-            context.drawImage(image, 0, 0, 32, 32);
+            context.drawImage(src, 0, 0, 32, 32);
             // The dome's equator in the image, by its repeat.
             const v = (((0.5 * texture.repeat.y) % 1) + 1) % 1;
             const row = clamp(Math.round((1 - v) * 32) % 32, 0, 31);
@@ -1210,11 +1209,28 @@
                 const pixels = context.getImageData(0, y, 32, 1).data;
                 for (let i = 0; i < pixels.length; i += 4) { r += pixels[i]; g += pixels[i + 1]; b += pixels[i + 2]; count++; }
             }
-            colour = new THREE.Color().setRGB(r / count / 255, g / count / 255, b / count / 255, THREE.SRGBColorSpace);
-            canvas.width = canvas.height = 1;
-        } catch (error) {
-            colour = null;
+            if (canvas.width) canvas.width = canvas.height = 1;
+            return new THREE.Color().setRGB(r / count / 255, g / count / 255, b / count / 255, THREE.SRGBColorSpace);
+        };
+        // Decode/downscale off the crossing frame and off the main thread when available so the first frame of a sky map never stalls ~12 ms in drawImage/createImageBitmap.
+        if (typeof createImageBitmap === "function" && typeof OffscreenCanvas !== "undefined" && typeof setTimeout === "function") {
+            const entry = { image, colour: null };
+            this._surroundHorizon = entry;
+            setTimeout(() => {
+                if (this._surroundHorizon !== entry) return;
+                try {
+                    createImageBitmap(image, { resizeWidth: 32, resizeHeight: 32, resizeQuality: "low" }).then(bmp => {
+                        try {
+                            if (this._surroundHorizon === entry) entry.colour = sampleFrom(bmp);
+                        } catch (_) { /* ignore */ }
+                        finally { if (bmp && bmp.close) bmp.close(); }
+                    }, () => { /* keep null on failure */ });
+                } catch (_) { /* keep null on failure */ }
+            }, 150);
+            return null;
         }
+        let colour = null;
+        try { colour = sampleFrom(image); } catch (error) { colour = null; }
         this._surroundHorizon = { image, colour };
         return colour;
     };
@@ -1392,7 +1408,7 @@
         /** Milliseconds a frame of building worlds while the screen fades in from a transfer (one part a frame otherwise). */
         BURST_MS: 80,
         /** Milliseconds of a world's pieces laid in one part (a chunk at least). */
-        BUDGET_MS: 8,
+        BUDGET_MS: 4,
         /** Frames a neighbor's placed models are given to arrive and be stood in their places. */
         SETTLE: 240,
         /**
@@ -1774,7 +1790,8 @@
         const body = N.attach(main, side, scene, record.mapId, offset, record, from);
         body.stage = 1;
         if (host && host.settings && host.settings.loadMaterial) body.load = host.settings.loadMaterial;
-        N.relay(main, side, mine);
+        if (!host && root.Graphics && root.Graphics.frameCount > 0) body._pendingRelay = { main, side, mine };
+        else N.relay(main, side, mine);
         N.stats.built++;
         if (started) N.stats.buildMs = Math.round((performance.now() - started) * 10) / 10;
         return body;
@@ -1802,8 +1819,24 @@
      */
     N.stage = function(body) {
         const map = body.record && body.record.map, scene = body.scene;
+        if (body._pendingRelay) {
+            const r = body._pendingRelay;
+            body._pendingRelay = null;
+            if (r.main && r.main._scene) N.relay(r.main, r.side, r.mine);
+            return;
+        }
         if (!map || !scene._scene) { body.stage = 0; return; }
         const load = body.load || (name => R.defaultMaterialLoader(name));
+        // Remaining terrain floor chunks (one per frame) before tiles/pieces/water so N.addBody stays under ~2 ms.
+        if (scene._deferredRoom) {
+            try {
+                N.inBody(map, body.at || body.offset, scene._neighborGlobals, () => { scene._deferredRoom(); scene._neighborGlobals = globalsOf(); });
+            } catch (error) {
+                scene._deferredRoom = null;
+                if (typeof console !== "undefined") console.warn("Reactor3D: the ground of the neighboring map " + body.mapId + " could not be laid.", error);
+            }
+            return;
+        }
         // Its tiles first, a step a part: the build, then its meshes (MapScene `deferTiles`).
         if (scene._deferredTiles) {
             try {
@@ -1926,13 +1959,34 @@
     N.mask = function(body) {
         const map = body.record && body.record.map;
         if (!map || !body.props || !R.modelCollisionMask || !R.characterModelSpec) { body.masks = -1; return; }
+        const frame = root.Graphics ? root.Graphics.frameCount : 0;
+        if (body._maskNextAt && frame < body._maskNextAt) return;
         N.within(map, body.scene._neighborGlobals, () => {
             const started = typeof performance !== "undefined" ? performance.now() : 0;
             while (body.masks >= 0 && body.masks < body.props.length) {
                 const prop = body.props[body.masks++];
-                try { const spec = R.characterModelSpec(prop); if (spec) R.modelCollisionMask(spec); } catch (error) { /* a model that cannot be measured */ }
+                try {
+                    const spec = R.characterModelSpec(prop);
+                    if (spec) {
+                        const built = R.modelCollisionMask(spec);
+                        if (!built && R._glbCache && R.collisionKeysFor) {
+                            const entry = R._glbCache[R.collisionKeysFor(spec).model];
+                            if (!entry || !entry.template) (body._maskRetry || (body._maskRetry = [])).push(prop);
+                        }
+                    }
+                } catch (error) { /* a model that cannot be measured */ }
                 if (!started || performance.now() - started > 2) return;
             }
+            if (body._maskRetry && body._maskRetry.length && (body._maskPasses || 0) < 12) {
+                const pending = body._maskRetry;
+                body._maskRetry = null;
+                body._maskPasses = (body._maskPasses || 0) + 1;
+                body._maskNextAt = frame + 15;
+                // Re-queue only props whose GLB wasn't ready yet so they warm once decoded.
+                body.props = body.props.concat(pending);
+                return;
+            }
+            body._maskRetry = null;
             body.masks = -1;
         });
     };
@@ -1954,12 +2008,16 @@
         return !!(scene && scene._fadeDuration > 0 && scene._fadeSign > 0);
     };
 
-    /** Whether the played map is still streaming its own pieces, model joins, shader uniform reads, or heavy initial LOD queue. */
+    /** Whether the played map is still streaming its own pieces, model joins, shader warmup, or heavy initial LOD queue. */
     N.mainBusy = function(scene) {
         if (!scene) return false;
         if (scene._pieceQueue && scene._pieceQueue.length > 0) return true;
         if (R.ModelJoins && R.ModelJoins._queue && R.ModelJoins._queue.length > 0) return true;
-        if (R.ShaderWarmup && R.ShaderWarmup.readsOwed && R.ShaderWarmup.readsOwed()) return true;
+        if (R.ShaderWarmup && ((R.ShaderWarmup.readsOwed && R.ShaderWarmup.readsOwed()) || R.ShaderWarmup._inFlight > 0 || R.ShaderWarmup.lastHidden > 0)) return true;
+        if (R.ShaderWarmup && R.ShaderWarmup._queues && R._viewport && R._viewport._renderer) {
+            const q = R.ShaderWarmup._queues.get(R._viewport._renderer);
+            if (q && (q.list.length > 0 || (q.bands && q.bands.length > 0))) return true;
+        }
         if (R.GeometryDetail && R.GeometryDetail._queue && R.GeometryDetail._queue.length > 4) return true;
         return false;
     };
@@ -2347,6 +2405,7 @@
             if (mesh.userData && mesh.userData.rrFoliageChunk && !(batch && batch.mesh)) mesh.visible = true;
         }
         N.stats.adopted++;
+        scene._rrAdoptQuietUntil = (root.Graphics ? root.Graphics.frameCount : 0) + 4;
         return scene;
     };
 
@@ -2522,17 +2581,38 @@
 
     /**
      * A map's placed models as a level of another shows them (N.settle's rule for a body built fresh): over the map played,
-     * not what hangs under its floor; under a map in space, none. `side` is where it stands, null when it is played again.
+     * not what hangs under its floor; under a map in space, none; under a map with openings, nothing far outside every
+     * opening's sight cone (so a 3x3 ladder shaft never draws or recompiles 100+ distant underground models).
+     * `side` is where it stands, null when it is played again.
      */
-    L.shade = function(scene, side, map) {
+    L.shade = function(scene, side, map, openings) {
         const held = scene && scene._modelInstances, events = map && map.events;
         if (!held || !events) return;
         const space = side === "below" && !!(root.$dataMap && root.$dataMap.reactor3d && root.$dataMap.reactor3d.space);
+        const cullFar = side === "below" && !space && Array.isArray(openings) && openings.length > 0;
+        const nearAnyOpening = (x, y, extra) => {
+            for (let i = 0; i < openings.length; i++) {
+                const o = openings[i];
+                const m = Math.max(o.w || 1, o.h || 1) * 1.5 + 5 + extra;
+                if (x >= o.x - m && x <= o.x + (o.w || 1) + m && y >= o.y - m && y <= o.y + (o.h || 1) + m) return true;
+            }
+            return false;
+        };
         for (const [key, holder] of held) {
+            if (!holder || !holder.object) continue;
             const id = typeof key === "string" && key.charAt(0) === "e" ? Number(key.slice(1)) : 0;
-            if (!(id >= R.PROP_EVENT_BASE) || !holder || !holder.object) continue;
-            const prop = events[id] && events[id].reactorProp;
-            const off = !!prop && (space || (side === "above" && L.pastCrossing(map, prop)));
+            const ev = id > 0 ? events[id] : null;
+            const prop = id >= R.PROP_EVENT_BASE && ev ? ev.reactorProp : null;
+            let off = false;
+            if (prop) {
+                off = space || (side === "above" && L.pastCrossing(map, prop));
+                if (!off && cullFar) {
+                    const extra = Math.min(4, (prop.size > 0 ? prop.size : 2) * 0.25);
+                    if (!nearAnyOpening(prop.x, prop.y, extra)) off = true;
+                }
+            } else if (cullFar && ev && Number.isFinite(ev.x) && Number.isFinite(ev.y)) {
+                if (!nearAnyOpening(ev.x, ev.y, 1)) off = true;
+            }
             if (off) { if (holder.object.visible) { holder.object.visible = false; holder.rrLevelHidden = true; } }
             else if (holder.rrLevelHidden) { holder.object.visible = true; holder.rrLevelHidden = false; }
         }
@@ -2569,9 +2649,17 @@
             const window = scene._sky.material && scene._sky.material.userData ? scene._sky.material.userData.rrSkyWindow : null;
             if (window) window.value = 0;
         }
-        // It was built with no land past its borders (nothing of it shows through an opening): laid now.
+        // It was built with no land past its borders (nothing of it shows through an opening): laid now
+        // (deferred off the crossing frame in live play so the 4 mountain rings do not stall the crossing frame).
         scene._surroundNone = null;
-        if (root.$dataMap && scene.addSurround) { try { scene.addSurround(root.$dataMap); } catch (error) { /* the map stands without it */ } }
+        if (root.$dataMap && scene.addSurround) {
+            if (root.Graphics && root.Graphics.frameCount > 0) {
+                scene._rrPendingSurround = root.$dataMap;
+                scene._rrPendingSurroundAt = root.Graphics.frameCount;
+            } else {
+                try { scene.addSurround(root.$dataMap); } catch (error) { /* the map stands without it */ }
+            }
+        }
         // The map left stands on, kept by its old spriteset no longer.
         old.scene._neighborKept = true;
         // It stands where it was (over the map entered, or under), unless the map entered has it on the side the party
@@ -2601,7 +2689,11 @@
         group.updateMatrixWorld(true);
         if (old.scene._groundFrame) old.scene._groundFrame.shift.set(at.x, 0, at.z);
         if (old.scene._sky) old.scene._sky.visible = false;
-        L.shade(old.scene, back, record && record.map);
+        const backEntry = root.$dataMap ? R.levelsOf(root.$dataMap)[back] : null;
+        const backOpenings = back === "below" && backEntry && !backEntry.sky && Array.isArray(backEntry.openings)
+            ? backEntry.openings.map(op => ({ x: op.x - place.x, y: op.y - place.z, w: op.w, h: op.h }))
+            : null;
+        L.shade(old.scene, back, record && record.map, backOpenings);
         // (`key`: worked out against the entered map's own entry on its first frame, L.update.)
         L.bodies = { [back]: { mapId: cross.from, side: back, scene: old.scene, group, offset: at, at, rise: place.y, record, props: null, ahead: null, settle: 0, stage: 0, masks: 0, key: null, played: true } };
         scene._rrLvlClipSig = null;
@@ -2609,6 +2701,7 @@
         L.main = scene;
         N.leftMap = null;
         L.stats.adopted = (L.stats.adopted || 0) + 1;
+        scene._rrAdoptQuietUntil = (root.Graphics ? root.Graphics.frameCount : 0) + 4;
         return scene;
     };
 
@@ -2836,17 +2929,18 @@
     L.openingsInView = function(mapData, side, level, other, camera) {
         if (!level || level.sky || !Array.isArray(level.openings) || !level.openings.length) return true;
         const room = R.roomFor ? R.roomFor(mapData) : null;
+        const hasTerrainFloor = !!(R.terrainOf && R.terrainOf(mapData)) && !(mapData.reactor3d && mapData.reactor3d.noGround);
         if (side === "above" && !(room && room.ceiling)) return true;
-        if (side === "below" && !(room && room.floor)) return true;
+        if (side === "below" && !(room && room.floor) && !hasTerrainFloor) return true;
         const THREE = root.THREE;
         if (!THREE || !camera || !camera.projectionMatrix || !camera.matrixWorldInverse) return true;
-        if (R.Reflections && R.Reflections.enabled && R.Reflections.enabled() && R.Reflections.idle && !R.Reflections.idle()) return true;
+        if (side === "above" && R.Reflections && R.Reflections.enabled && R.Reflections.enabled() && R.Reflections.idle && !R.Reflections.idle()) return true;
         const pos = camera.position;
         if (!pos || pos.x < -0.5 || pos.x > mapData.width + 0.5 || pos.z < -0.5 || pos.z > mapData.height + 0.5) return true;
         const top = R.levelTop(mapData);
         const floorY = Math.min(0, R.levelBase ? R.levelBase(mapData, side, level) : 0);
         if (side === "above" && !(pos.y < top - 0.25)) return true;
-        if (side === "below" && !(pos.y > floorY + 0.25)) return true;
+        if (side === "below" && !hasTerrainFloor && !(pos.y > floorY + 0.25)) return true;
         if (camera.updateMatrixWorld) camera.updateMatrixWorld();
         const mat = L._cullMat || (L._cullMat = new THREE.Matrix4());
         const frustum = L._cullFrustum || (L._cullFrustum = new THREE.Frustum());
@@ -2855,19 +2949,33 @@
         const rise = R.levelRise(mapData, side, level, other) || (side === "above" ? top : 0);
         const extras = R.extraViewFrustums;
         const player = root.$gamePlayer;
+        const rimAt = (o) => {
+            if (!hasTerrainFloor) return floorY;
+            const cx = o.x + (o.w || 1) * 0.5, cz = o.y + (o.h || 1) * 0.5;
+            const elev = R.elevationAt ? R.elevationAt(mapData, Math.floor(cx), Math.floor(cz)) : 0;
+            const terr = R.terrainHeightAt ? R.terrainHeightAt(mapData, cx, cz) : 0;
+            return elev + terr;
+        };
         for (let i = 0; i < level.openings.length; i++) {
             const o = level.openings[i];
-            if (pos.x >= o.x - 3 && pos.x <= o.x + o.w + 3 && pos.z >= o.y - 3 && pos.z <= o.y + o.h + 3) return true;
-            if (player && player._realX >= o.x - 3 && player._realX <= o.x + o.w + 3 && player._realY >= o.y - 3 && player._realY <= o.y + o.h + 3) {
-                const alt = Number(player._reactorAlt) || 0;
-                if (side === "above" ? (alt > top * 0.35 || player._reactorOnLadder) : alt < floorY + 2) return true;
-            }
             if (side === "above") {
+                if (pos.x >= o.x - 3 && pos.x <= o.x + o.w + 3 && pos.z >= o.y - 3 && pos.z <= o.y + o.h + 3) return true;
+                if (player && player._realX >= o.x - 3 && player._realX <= o.x + o.w + 3 && player._realY >= o.y - 3 && player._realY <= o.y + o.h + 3) {
+                    const alt = Number(player._reactorAlt) || 0;
+                    if (alt > top * 0.35 || player._reactorOnLadder) return true;
+                }
                 box.min.set(o.x - 2, top - 2, o.y - 2);
                 box.max.set(o.x + o.w + 2, Math.max(top, rise) + 4, o.y + o.h + 2);
             } else {
-                box.min.set(o.x - 2, Math.min(floorY, -rise) - 2, o.y - 2);
-                box.max.set(o.x + o.w + 2, floorY + 2, o.y + o.h + 2);
+                const rim = rimAt(o);
+                if (player && player._reactorOnLadder && player._realX >= o.x - 2 && player._realX <= o.x + o.w + 2 && player._realY >= o.y - 2 && player._realY <= o.y + o.h + 2) return true;
+                if (pos.x >= o.x - 1 && pos.x <= o.x + o.w + 1 && pos.z >= o.y - 1 && pos.z <= o.y + o.h + 1 && pos.y >= rim - 2) return true;
+                // Far away at a shallow ground angle a small opening below is foreshortened out of sight.
+                const dx = Math.max(o.x - pos.x, 0, pos.x - (o.x + o.w)), dz = Math.max(o.y - pos.z, 0, pos.z - (o.y + o.h));
+                const dist = Math.hypot(dx, dz), maxSpan = Math.max(o.w || 1, o.h || 1);
+                if (dist > maxSpan * 4 + 14 && (pos.y - rim) < dist * 0.35) continue;
+                box.min.set(o.x - 1, rim - 2, o.y - 1);
+                box.max.set(o.x + o.w + 1, rim + 0.75, o.y + o.h + 1);
             }
             if (frustum.intersectsBox(box)) return true;
             if (extras && extras.length) {
@@ -2897,6 +3005,17 @@
             L.applyClip(scene, 0, 0, 0, true, null);
             scene._rrLvlClipSig = "main";
         }
+        // Flush deferred surround mountain ring from L.adopt on a quiet frame after crossing.
+        if (scene._rrPendingSurround && scene.addSurround) {
+            const fNow = root.Graphics ? root.Graphics.frameCount : 0;
+            if (fNow > (scene._rrPendingSurroundAt || 0) + 24 && (!N.mainBusy(scene) || fNow > (scene._rrPendingSurroundAt || 0) + 60)) {
+                const pendingMap = scene._rrPendingSurround;
+                scene._rrPendingSurround = null;
+                N._builtAt = fNow;
+                scene._rrAdoptQuietUntil = Math.max(scene._rrAdoptQuietUntil || 0, fNow);
+                try { scene.addSurround(pendingMap); } catch (error) { /* the map stands without it */ }
+            }
+        }
         const bothSides = !!(levels.above && levels.below);
         const clipSeen = hasLevels && bothSides ? (L._clipSeen || (L._clipSeen = new Set())) : null;
         if (clipSeen) clipSeen.clear();
@@ -2923,7 +3042,7 @@
             }
             if (!N.measured(record)) continue;
             const inView = sky || !L.CULL_OPENINGS || L.openingsInView(mapData, side, level, record.map, cam);
-            const deferBuild = !inView && !!(live.warming || (!N._dark && N.mainBusy(scene)));
+            const deferBuild = (!inView || sky) && !!(live.warming || (!N._dark && N.mainBusy(scene)));
             const key = levelKey(level, R.levelRise(mapData, side, level, record.map));
             // (The world left through the opening: it stands where this map's entry says the map there does.)
             if (body && body.key === null && body.mapId === level.map) body.key = key;
@@ -2939,6 +3058,10 @@
             if (body.played && side === "above" && !sky) body = L.lighten(scene, mapData, side, level, record, body, key);
             else if (L.fresh && L.fresh.side === side) L.unfresh();
             if (body.stage && !deferBuild && N.spend(frame)) { try { N.stage(body); } catch (error) { body.stage = 0; } }
+            if (!body.stage && !deferBuild && !sky) {
+                if (body.settle > 0) N.settle(body);
+                else if (body.masks >= 0 && body.record && N.upkeep(frame)) N.mask(body);
+            }
             // Open sky: the whole map there, seen from anywhere, with no cut, no lining and no sky of its own.
             // (Open sky: the map played draws the one sky; the other's is not stood round anything.)
             // Near the crossing its sky shows behind this one's, which fades to half at the middle (L.skyBlend).
@@ -3467,17 +3590,17 @@
                     renderer.setRenderTarget(target);
                     renderer.clear();
                     const drawRoot = body ? body.group : scene;
-                    if (R.ShaderWarmup && R.ShaderWarmup.passHide) {
-                        hiddenPortal = R.ShaderWarmup.passHide(renderer, drawRoot, view, "opening");
-                        if (hiddenPortal && hiddenPortal.length) anyHidden = true;
-                    }
                     if (!body && R.FrustumCullHolders) portalHolders = R.FrustumCullHolders.begin(scene, view);
                     if (R.GeometryDetail) portalLods = R.GeometryDetail.begin(drawRoot, view, h, target);
+                    if (R.ShaderWarmup && R.ShaderWarmup.passHide) {
+                        hiddenPortal = R.ShaderWarmup.passHide(renderer, scene, view, "opening");
+                        if (hiddenPortal && hiddenPortal.length) anyHidden = true;
+                    }
                     if (R.withSkyAt) R.withSkyAt(scene, view.position, () => renderer.render(scene, view)); else renderer.render(scene, view);
                 } finally {
+                    if (hiddenPortal && R.ShaderWarmup && R.ShaderWarmup.show) R.ShaderWarmup.show(hiddenPortal);
                     if (portalLods && R.GeometryDetail) R.GeometryDetail.end(portalLods);
                     if (portalHolders && R.FrustumCullHolders) R.FrustumCullHolders.end();
-                    if (hiddenPortal && R.ShaderWarmup && R.ShaderWarmup.show) R.ShaderWarmup.show(hiddenPortal);
                     if (body) {
                         body.group.visible = false;
                         if (body.scene && body.scene._sky) body.scene._sky.visible = false;

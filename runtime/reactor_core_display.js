@@ -788,6 +788,13 @@ Tilemap.prototype._prepareV8Frame = function() {
     if (layersHidden && this._rrHiddenSynced && this._rrHiddenChildCount === this.children.length) {
         return;
     }
+    if (layersHidden && this.updateTransform === Tilemap.prototype.updateTransform) {
+        this._sortChildren();
+        if (this._rrCheckedFrame !== this._v8PreparedFrame) this._rrChunksSkipped();
+        this._rrHiddenSynced = true;
+        this._rrHiddenChildCount = this.children.length;
+        return;
+    }
     // The try/catch matches the onRender bridge's semantics: plugin
     // updateTransform chains that end in the legacy no-args
     // PIXI.Container.updateTransform (UltraMode7 does) throw on v8 after

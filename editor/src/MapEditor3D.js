@@ -3590,7 +3590,7 @@ class MapEditor3D {
         const dynamic = this.movesOnItsOwn(template, driver);
         if (Reactor3D.Shadows) {
             if (!dynamic) Reactor3D.Shadows._deferStaticGen = true;
-            try { Reactor3D.Shadows.markCaster(object, dynamic); }
+            try { Reactor3D.Shadows.markCaster(object, this.movesOnItsOwn(template, driver)); }
             finally { Reactor3D.Shadows._deferStaticGen = false; }
             if (!dynamic) this.scheduleShadowInvalidate();
         }
@@ -7028,7 +7028,8 @@ class MapEditor3D {
      * an animated light are drawn at their own: see idleInterval.)
      */
     animating() {
-        if (this._warmupPending || this._deferredExtras) return true;
+        if (this._warmupPending) return true;
+        if (this._deferredExtras) return true;
         if (this.projectController?.mediaSurfacePreviewManager?.previewActive?.()) return true;
         if (this.effectsAnimate()) return true;
         if (this.modelsAnimate()) return true;
