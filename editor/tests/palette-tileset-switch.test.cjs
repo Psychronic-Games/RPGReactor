@@ -29,7 +29,7 @@ const TILESETS = JSON.stringify([
 function makeViewer() {
     const pendingImages = [];
     const info = { innerHTML: '', style: {} };
-    const elements = { 'selection-info': info };
+    const elements = { 'selection-info-text': info };
     const sandbox = {
         RRJson: require('../src/utils/JsonFiles.js'),
         console,

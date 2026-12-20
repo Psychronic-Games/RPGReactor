@@ -23,9 +23,10 @@
     const FLIPS = { x: 'flipH', y: 'flipV', z: 'rotateCW' };
     const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
-    /** The key each toolbar button answers to, for its tooltip. */
+    /** The key each toolbar button, and each button under the palette that turns the brush, answers to: for its tooltip. */
     const KEY_OF = {
-        pencil: 'B', rectangle: 'R', circle: 'C', fill: 'F', eraser: 'E', 'shadow-pen': 'S', 'random-mode': 'D'
+        pencil: 'B', rectangle: 'R', circle: 'C', fill: 'F', eraser: 'E', 'shadow-pen': 'S', 'random-mode': 'D',
+        flipH: 'X', flipV: 'Y', rotateCW: 'Z', rotateCCW: 'Shift+Z'
     };
 
     /**

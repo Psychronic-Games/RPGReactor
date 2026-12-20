@@ -130,6 +130,23 @@
             color: var(--color-text-strong);
         }
 
+        /* File › Recent Projects: a list beside its row, each project's name over its folder. */
+        .html-menu-flyout { max-width: min(520px, 60vw); max-height: 70vh; overflow-y: auto; }
+        .html-menu-option.is-open { background-color: var(--color-accent-tint-25); color: var(--color-text-strong); }
+        .html-menu-option.disabled { opacity: 0.6; cursor: default !important; }
+        .rr-recent-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .rr-recent-path { color: var(--color-text-muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+        /* The palette's status line: what is picked, then the buttons that flip and turn it. */
+        .rr-selection-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 22px; }
+        .rr-brush-turns { display: flex; gap: 3px; flex-shrink: 0; }
+        .rr-brush-turn {
+            display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 22px; padding: 0;
+            background: var(--color-bg-menubar); color: var(--color-text); border: 1px solid var(--color-border-input);
+            border-radius: 3px; cursor: pointer;
+        }
+        .rr-brush-turn:hover { background: var(--color-bg-hover); color: var(--color-text-strong); border-color: var(--color-accent); }
+
         /* Keyboard focus in the menubar and every popup menu. The active row
            shares the pointer hover look; rows take focus so no ring is drawn
            on top of the tint. Headings show a ring only for keyboard focus. */

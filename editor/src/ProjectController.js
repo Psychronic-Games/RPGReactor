@@ -707,6 +707,19 @@ class ProjectController {
         }
     }
 
+    /** File › Recent Projects: open a project from the list. One whose folder is gone can be taken off it. */
+    async openRecentProject(projectPath) {
+        if (!projectPath || typeof nw === 'undefined') return;
+        if (!require('fs').existsSync(projectPath)) {
+            const drop = await RRDialog.confirm(`${this._tt('This project folder is no longer there. Remove it from Recent Projects?')}\n\n${projectPath}`,
+                { title: this._tt('Recent Projects'), ok: this._tt('Remove') });
+            if (drop) window.RRRecentProjects?.remove(projectPath);
+            return;
+        }
+        if (!await this.confirmUnsavedChanges()) return;
+        await this.openProjectAtPath(projectPath);
+    }
+
     /** Open the project at `projectPath` (a folder): load, lock, show the editor. */
     async openProjectAtPath(projectPath) {
             try {
@@ -1085,6 +1098,10 @@ class ProjectController {
         this.projectLoaded = true;
         this.captureProjectSavedState();
         this.logProjectOpen('populate:complete', { projectPath: this.currentProject.path });
+        // Every way in ends here (Open, New, Import, Save As, the start-up project): File › Recent Projects lists it.
+        if (typeof window !== 'undefined' && window.RPGReactorHost?.mode !== 'web') {
+            window.RRRecentProjects?.add(this.currentProject.path, this.currentProject.name);
+        }
 
         // Notify audio player that project is loaded (via global reactor instance)
         if (window.reactor && window.reactor.audioPlayer) {
