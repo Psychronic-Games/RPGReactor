@@ -18551,6 +18551,45 @@ globalThis.RR_REVIEWED_TRANSLATIONS.sections.pl.Vehicles = 'Pojazdy';
  };
  for(const [locale,values]of Object.entries(rows)){if(values.length!==keys.length)throw Error('Tileset 3D roof translation count: '+locale);keys.forEach((key,i)=>globalThis.RR_REVIEWED_TRANSLATIONS.text[locale][key]??=values[i]);}
 }
+
+// The map's flip and rotate buttons, the right-click pick, and File › Recent Projects.
+{
+ const keys=[
+  "Flip Horizontally",
+  "Flip Vertically",
+  "Rotate Clockwise",
+  "Rotate Counterclockwise",
+  "Autotiles (A1 to A4) join their neighbours, so they cannot be flipped or rotated.",
+  "Pick a tile first, then flip or rotate it.",
+  "Tiles can be flipped and rotated in the flat view only.",
+  "There is no tile on Layer {layer} here.",
+  "Recent Projects",
+  "No Recent Projects",
+  "Clear Recent Projects",
+  "This project folder is no longer there. Remove it from Recent Projects?"
+ ];
+ const rows={
+  "ja":["左右反転","上下反転","時計回りに回転","反時計回りに回転","オートタイル（A1～A4）は周囲のタイルとつながるため、反転や回転はできません。","先にタイルを選んでから、反転または回転してください。","タイルの反転と回転は平面表示でのみ行えます。","ここのレイヤー {layer} にはタイルがありません。","最近使ったプロジェクト","最近使ったプロジェクトはありません","最近使ったプロジェクトを消去","このプロジェクトフォルダーは見つかりません。最近使ったプロジェクトから削除しますか？"],
+  "zh-Hant":["水平翻轉","垂直翻轉","順時針旋轉","逆時針旋轉","自動圖塊（A1 至 A4）會與周圍圖塊相接，因此無法翻轉或旋轉。","請先選擇圖塊，再翻轉或旋轉。","只有在平面檢視中才能翻轉和旋轉圖塊。","此處的圖層 {layer} 沒有圖塊。","最近的專案","沒有最近的專案","清除最近的專案","此專案資料夾已不存在。要從最近的專案中移除嗎？"],
+  "zh-Hans":["水平翻转","垂直翻转","顺时针旋转","逆时针旋转","自动图块（A1 至 A4）会与周围图块相接，因此无法翻转或旋转。","请先选择图块，再翻转或旋转。","只有在平面视图中才能翻转和旋转图块。","此处的图层 {layer} 没有图块。","最近的项目","没有最近的项目","清除最近的项目","此项目文件夹已不存在。要从最近的项目中移除吗？"],
+  "ko":["좌우 뒤집기","상하 뒤집기","시계 방향으로 회전","시계 반대 방향으로 회전","오토타일(A1~A4)은 주변 타일과 이어지므로 뒤집거나 회전할 수 없습니다.","먼저 타일을 선택한 다음 뒤집거나 회전하세요.","타일은 평면 보기에서만 뒤집고 회전할 수 있습니다.","여기 레이어 {layer}에는 타일이 없습니다.","최근 프로젝트","최근 프로젝트 없음","최근 프로젝트 지우기","이 프로젝트 폴더가 더 이상 없습니다. 최근 프로젝트에서 제거할까요?"],
+  "es":["Voltear horizontalmente","Voltear verticalmente","Girar en sentido horario","Girar en sentido antihorario","Los autotiles (A1 a A4) se unen a sus vecinos, así que no se pueden voltear ni girar.","Elige primero un tile y luego voltéalo o gíralo.","Los tiles solo se pueden voltear y girar en la vista plana.","Aquí no hay ningún tile en la capa {layer}.","Proyectos recientes","No hay proyectos recientes","Borrar proyectos recientes","La carpeta de este proyecto ya no está. ¿Quitarlo de los proyectos recientes?"],
+  "pt":["Inverter horizontalmente","Inverter verticalmente","Girar no sentido horário","Girar no sentido anti-horário","Os autotiles (A1 a A4) se unem aos vizinhos, por isso não podem ser invertidos nem girados.","Escolha primeiro um tile e depois inverta ou gire.","Os tiles só podem ser invertidos e girados na vista plana.","Não há nenhum tile na camada {layer} aqui.","Projetos recentes","Nenhum projeto recente","Limpar projetos recentes","A pasta deste projeto não existe mais. Remover dos projetos recentes?"],
+  "fr":["Retourner horizontalement","Retourner verticalement","Pivoter dans le sens horaire","Pivoter dans le sens antihoraire","Les autotiles (A1 à A4) se raccordent à leurs voisins : ils ne peuvent être ni retournés ni pivotés.","Choisissez d'abord un tile, puis retournez-le ou pivotez-le.","Les tiles ne peuvent être retournés et pivotés que dans la vue à plat.","Il n'y a aucun tile sur le calque {layer} ici.","Projets récents","Aucun projet récent","Effacer les projets récents","Le dossier de ce projet n'existe plus. Le retirer des projets récents ?"],
+  "it":["Capovolgi orizzontalmente","Capovolgi verticalmente","Ruota in senso orario","Ruota in senso antiorario","Gli autotile (da A1 a A4) si uniscono ai tile vicini, quindi non si possono capovolgere né ruotare.","Scegli prima un tile, poi capovolgilo o ruotalo.","I tile si possono capovolgere e ruotare solo nella vista piana.","Qui non c'è nessun tile sul livello {layer}.","Progetti recenti","Nessun progetto recente","Cancella progetti recenti","La cartella di questo progetto non esiste più. Rimuoverlo dai progetti recenti?"],
+  "de":["Horizontal spiegeln","Vertikal spiegeln","Im Uhrzeigersinn drehen","Gegen den Uhrzeigersinn drehen","Autotiles (A1 bis A4) verbinden sich mit ihren Nachbarn und können daher nicht gespiegelt oder gedreht werden.","Wähle zuerst ein Tile aus und spiegle oder drehe es dann.","Tiles können nur in der flachen Ansicht gespiegelt und gedreht werden.","Auf Ebene {layer} ist hier kein Tile.","Zuletzt geöffnete Projekte","Keine zuletzt geöffneten Projekte","Zuletzt geöffnete Projekte löschen","Dieser Projektordner ist nicht mehr vorhanden. Aus den zuletzt geöffneten Projekten entfernen?"],
+  "ru":["Отразить по горизонтали","Отразить по вертикали","Повернуть по часовой стрелке","Повернуть против часовой стрелки","Автотайлы (A1–A4) соединяются с соседними тайлами, поэтому их нельзя отразить или повернуть.","Сначала выберите тайл, затем отразите или поверните его.","Отражать и поворачивать тайлы можно только в плоском виде.","Здесь нет тайла на слое {layer}.","Недавние проекты","Нет недавних проектов","Очистить недавние проекты","Папки этого проекта больше нет. Убрать его из недавних проектов?"],
+  "pl":["Odbij w poziomie","Odbij w pionie","Obróć zgodnie z ruchem wskazówek zegara","Obróć przeciwnie do ruchu wskazówek zegara","Autokafelki (A1–A4) łączą się z sąsiednimi kafelkami, więc nie można ich odbijać ani obracać.","Najpierw wybierz kafelek, a potem go odbij lub obróć.","Kafelki można odbijać i obracać tylko w widoku płaskim.","Na warstwie {layer} nie ma tu kafelka.","Ostatnie projekty","Brak ostatnich projektów","Wyczyść ostatnie projekty","Folder tego projektu już nie istnieje. Usunąć go z ostatnich projektów?"],
+  "el":["Οριζόντια αναστροφή","Κατακόρυφη αναστροφή","Δεξιόστροφη περιστροφή","Αριστερόστροφη περιστροφή","Τα autotile (A1 έως A4) ενώνονται με τα γειτονικά τους, γι' αυτό δεν αναστρέφονται ούτε περιστρέφονται.","Επιλέξτε πρώτα ένα πλακίδιο και μετά αναστρέψτε ή περιστρέψτε το.","Τα πλακίδια αναστρέφονται και περιστρέφονται μόνο στην επίπεδη προβολή.","Δεν υπάρχει πλακίδιο στο επίπεδο {layer} εδώ.","Πρόσφατα έργα","Δεν υπάρχουν πρόσφατα έργα","Εκκαθάριση πρόσφατων έργων","Ο φάκελος αυτού του έργου δεν υπάρχει πια. Να αφαιρεθεί από τα πρόσφατα έργα;"],
+  "ar":["قلب أفقي","قلب رأسي","تدوير مع عقارب الساعة","تدوير عكس عقارب الساعة","تتصل البلاطات التلقائية (من A1 إلى A4) بجيرانها، لذلك لا يمكن قلبها أو تدويرها.","اختر بلاطة أولاً، ثم اقلبها أو دوّرها.","لا يمكن قلب البلاطات وتدويرها إلا في العرض المسطح.","لا توجد بلاطة على الطبقة {layer} هنا.","المشاريع الأخيرة","لا توجد مشاريع أخيرة","مسح المشاريع الأخيرة","لم يعد مجلد هذا المشروع موجودًا. هل تريد إزالته من المشاريع الأخيرة؟"],
+  "tr":["Yatay Çevir","Dikey Çevir","Saat Yönünde Döndür","Saat Yönünün Tersine Döndür","Otomatik karolar (A1-A4) komşularıyla birleşir, bu yüzden çevrilemez ve döndürülemez.","Önce bir karo seçin, sonra çevirin veya döndürün.","Karolar yalnızca düz görünümde çevrilip döndürülebilir.","Burada Katman {layer} üzerinde karo yok.","Son Projeler","Son Proje Yok","Son Projeleri Temizle","Bu proje klasörü artık yok. Son Projeler listesinden kaldırılsın mı?"],
+  "id":["Balik Horizontal","Balik Vertikal","Putar Searah Jarum Jam","Putar Berlawanan Arah Jarum Jam","Autotile (A1 sampai A4) menyambung dengan tetangganya, jadi tidak dapat dibalik atau diputar.","Pilih tile terlebih dahulu, lalu balik atau putar.","Tile hanya dapat dibalik dan diputar di tampilan datar.","Tidak ada tile di Lapisan {layer} di sini.","Proyek Terbaru","Tidak Ada Proyek Terbaru","Hapus Daftar Proyek Terbaru","Folder proyek ini sudah tidak ada. Hapus dari Proyek Terbaru?"],
+  "vi":["Lật ngang","Lật dọc","Xoay theo chiều kim đồng hồ","Xoay ngược chiều kim đồng hồ","Autotile (A1 đến A4) nối với các ô lân cận nên không thể lật hoặc xoay.","Hãy chọn một ô trước, rồi lật hoặc xoay ô đó.","Chỉ có thể lật và xoay ô trong chế độ xem phẳng.","Không có ô nào trên Lớp {layer} ở đây.","Dự án gần đây","Không có dự án gần đây","Xóa dự án gần đây","Thư mục dự án này không còn nữa. Xóa khỏi Dự án gần đây?"],
+  "th":["พลิกแนวนอน","พลิกแนวตั้ง","หมุนตามเข็มนาฬิกา","หมุนทวนเข็มนาฬิกา","ออโตไทล์ (A1 ถึง A4) เชื่อมกับไทล์ข้างเคียง จึงพลิกหรือหมุนไม่ได้","เลือกไทล์ก่อน แล้วจึงพลิกหรือหมุน","พลิกและหมุนไทล์ได้เฉพาะในมุมมองแบบราบเท่านั้น","ไม่มีไทล์บนเลเยอร์ {layer} ตรงนี้","โปรเจกต์ล่าสุด","ไม่มีโปรเจกต์ล่าสุด","ล้างโปรเจกต์ล่าสุด","ไม่มีโฟลเดอร์ของโปรเจกต์นี้แล้ว ต้องการลบออกจากโปรเจกต์ล่าสุดหรือไม่"]
+ };
+ for(const [locale,values]of Object.entries(rows)){if(values.length!==keys.length)throw Error('Recent projects translation count: '+locale);keys.forEach((key,i)=>globalThis.RR_REVIEWED_TRANSLATIONS.text[locale][key]??=values[i]);}
+}
+
 {
  const keys=[
   "Inner ring",

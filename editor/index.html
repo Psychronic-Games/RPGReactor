@@ -95,6 +95,7 @@
                 <div class="html-submenu" id="submenu-file" style="display: none; position: absolute; top: 100%; left: 0; background-color: var(--color-bg-toolbar); color: var(--color-text); border: 1px solid var(--color-border); min-width: 240px; z-index: 10000; box-shadow: var(--shadow-popup);">
                     <div class="html-menu-option" data-action="new-project" style="padding: 8px 16px; cursor: pointer; display: flex; justify-content: space-between; gap: 24px;"><span data-i18n="menu.newProject">New Project</span><span style="color: var(--color-text-muted);">Ctrl+N</span></div>
                     <div class="html-menu-option" data-action="open-project" style="padding: 8px 16px; cursor: pointer; display: flex; justify-content: space-between; gap: 24px;"><span data-i18n="menu.openProject">Open Project</span><span style="color: var(--color-text-muted);">Ctrl+O</span></div>
+                    <div class="html-menu-option" data-flyout="recent-projects" aria-haspopup="true" style="padding: 8px 16px; cursor: pointer; display: flex; justify-content: space-between; gap: 24px;"><span data-i18n-text-source="Recent Projects">Recent Projects</span><span aria-hidden="true" style="color: var(--color-text-muted);">▸</span></div>
                     <div class="html-menu-option" data-action="import-project" style="padding: 8px 16px; cursor: pointer; display: flex; justify-content: space-between; gap: 24px;"><span data-i18n="menu.importProject">Import Project…</span></div>
                     <div class="html-menu-option" data-action="save-project" style="padding: 8px 16px; cursor: pointer; display: flex; justify-content: space-between; gap: 24px;"><span data-i18n="toolbar.title.saveProject">Save Project</span><span style="color: var(--color-text-muted);">Ctrl+S</span></div>
                     <div class="html-menu-option" data-action="save-project-as" style="padding: 8px 16px; cursor: pointer; display: flex; justify-content: space-between; gap: 24px;"><span data-i18n-text-source="Save Project As…">Save Project As…</span></div>
@@ -106,6 +107,8 @@
                     <div style="height: 1px; background: var(--color-border); margin: 4px 0;"></div>
                     <div class="html-menu-option" data-action="exit" data-i18n="menu.exit" style="padding: 8px 16px; cursor: pointer;">Exit</div>
                 </div>
+                <!-- Filled when it opens (UIManager.renderRecentProjects). -->
+                <div class="html-submenu html-menu-flyout rr-accent-scrollbar" id="submenu-recent-projects" style="display: none; position: absolute; background-color: var(--color-bg-toolbar); color: var(--color-text); border: 1px solid var(--color-border); min-width: 240px; z-index: 10001; box-shadow: var(--shadow-popup);"></div>
             </div>
             <!-- Edit: what the toolbar's Undo, Redo and Search do (owner, 2026-11-21: every tool reachable from the menu bar). -->
             <div class="html-menu-item" data-menu="edit" style="position: relative; padding: 8px 16px; cursor: pointer;">
@@ -995,6 +998,7 @@
     <script src="src/utils/MeshBvh.js"></script>
     <script src="src/utils/HtmlEscape.js"></script>
     <script src="src/utils/FolderPicker.js"></script>
+    <script src="src/utils/RecentProjects.js"></script>
     <script src="src/utils/DataLimits.js"></script>
     <script src="src/utils/ParamNames.js"></script>
     <script src="src/utils/JsonFiles.js"></script>

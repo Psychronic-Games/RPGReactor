@@ -10,7 +10,7 @@ const source = fs.readFileSync(path.join(editorRoot, 'src', 'MapEditor.js'), 'ut
 function editorWith(map) {
     const stub = Object.create(null);
     const names = ['isWallAutotile', 'isSameKindTile', 'calculateWallAutotileShape',
-        'palettePositionForTile', 'selectPickedAutotile', 'exactAutotileId'];
+        'palettePositionForTile', 'selectPickedTile', 'pickedLayer', 'brushSignature', 'exactAutotileId'];
     for (const name of names) {
         const start = source.indexOf(`\n    ${name}(`);
         assert.ok(start > 0, `${name} exists`);
@@ -81,7 +81,20 @@ test('a picked autotile resolves to its palette cell', () => {
     assert.deepEqual(editor.palettePositionForTile(2816 + 9 * 48), { x: 1, y: 1, layer: 'A2' });
     assert.deepEqual(editor.palettePositionForTile(4352 + 3 * 48), { x: 3, y: 0, layer: 'A3' });
     assert.deepEqual(editor.palettePositionForTile(5888 + 8 * 48), { x: 0, y: 1, layer: 'A4' });
-    assert.equal(editor.palettePositionForTile(300), null, 'a B-sheet tile is not an autotile');
+    assert.equal(editor.palettePositionForTile(0), null, 'no tile, no place in the palette');
+});
+
+test('an ordinary tile resolves to its palette cell, and back to the same tile', () => {
+    require(path.join(editorRoot, 'src', 'utils', 'TilesetSheets.js'));
+    const MapEditor = require(path.join(editorRoot, 'src', 'MapEditor.js'));
+    const editor = new MapEditor({ container: null, currentMap: mapOf(1, 1, [0]) }, { currentLayer: 'B', selectedTiles: [] });
+    assert.deepEqual(editor.palettePositionForTile(48), { x: 0, y: 6, layer: 'B' });
+    assert.deepEqual(editor.palettePositionForTile(256 + 128 + 9), { x: 9, y: 1, layer: 'C' }, 'the right half of a sheet');
+    assert.deepEqual(editor.palettePositionForTile(1536 + 17), { x: 1, y: 2, layer: 'A5' });
+    for (let id = 1; id < 2048; id++) {
+        const at = editor.palettePositionForTile(id);
+        assert.equal(editor.getBaseTileIdFromPalettePosition(at.x, at.y, at.layer), id);
+    }
 });
 
 test('a single-tile pick selects rather than stamps', () => {
@@ -89,7 +102,7 @@ test('a single-tile pick selects rather than stamps', () => {
     // points the palette at the autotile's kind. Sampling an *area* is the
     // other gesture and is covered in `map-stamp-autotiles`.
     assert.match(source, /start\.x === current\.x && start\.y === current\.y/);
-    assert.match(source, /this\.selectPickedAutotile\(start\.x, start\.y\)/);
+    assert.match(source, /this\.selectPickedTile\(start\.x, start\.y\)/);
     assert.match(source, /this\.activateMapStamp\(this\.captureMapStamp\(/);
 });
 
@@ -103,13 +116,13 @@ test('a picked piece is remembered for Shift-painting, as RPG Maker copies the c
     editor.tilesetPaletteViewer = palette;
     editor.clearMapStamp = () => {};
     editor.setTool = () => {};
-    assert.equal(editor.selectPickedAutotile(0, 0), true);
+    assert.equal(editor.selectPickedTile(0, 0), true);
     assert.deepEqual(palette.selectedTiles, [{ x: 3, y: 0, layer: 'A3', tileId: corner }], 'the kind for the palette, the piece for Shift');
     assert.equal(palette.currentLayer, 'A');
     assert.equal(editor.exactAutotileId(palette.selectedTiles[0], 4352 + 3 * 48), corner, 'Shift stamps the piece');
     assert.equal(editor.exactAutotileId({ x: 3, y: 0, layer: 'A3' }, 4352 + 3 * 48), 4352 + 3 * 48, 'a palette-clicked kind stamps its base shape');
     assert.equal(editor.exactAutotileId(palette.selectedTiles[0], 4352 + 4 * 48), 4352 + 4 * 48, 'a piece of another kind does not leak');
-    assert.equal(editor.selectPickedAutotile(1, 0), false, 'an empty cell is no pick');
+    assert.equal(editor.selectPickedTile(1, 0), false, 'an empty cell is no pick');
     assert.match(source, /if \(preserveAutotileShape\) \{\s*\/\/ A picked piece is stamped as it was, corner and all\.\s*data\[targetLayerIndex\] = this\.exactAutotileId\(paletteTile, baseTileId\);/, 'the pencil stamps it');
     assert.match(source, /data\[targetLayerIndex\] = preserveSelectedAutotileShapes \? this\.exactAutotileId\(tile, baseTileId\) : baseTileId;/, 'so does the rectangle');
     assert.match(source, /\? this\.exactAutotileId\(tile, baseTileId\)\s*: this\.calculateAutotileShape\(baseTileId, px, py, hoverPattern, placeLayer\)\.tileId;/, 'and the preview shows it');

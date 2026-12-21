@@ -60,7 +60,7 @@ class TilesetPaletteViewer {
         // language changes: it sat in English under a Russian editor until
         // the next tileset or map switch happened to rewrite it.
         if (typeof window !== 'undefined') {
-            window.addEventListener('rr-language-changed', () => this.renderSelectionInfo());
+            window.addEventListener('rr-language-changed', () => { this.renderSelectionInfo(); this.labelTurnButtons(); });
         }
     }
 
@@ -70,13 +70,46 @@ class TilesetPaletteViewer {
      * here so either can be redrawn in a new language from what is still true.
      */
     renderSelectionInfo() {
-        const info = typeof document !== 'undefined' ? document.getElementById('selection-info') : null;
+        const info = typeof document !== 'undefined' ? document.getElementById('selection-info-text') : null;
         if (!info) return;
         const tt = text => (typeof window !== 'undefined' && window.I18n) ? window.I18n.tText(text) : text;
         const chosen = this._selection;
         info.innerHTML = chosen
             ? `<div>${tt('Selected: {width}x{height} tiles ({count} tiles) on layer {layer}').replace(/\{(\w+)\}/g, (token, key) => Object.hasOwn(chosen, key) ? String(chosen[key]) : token)}</div>`
             : `<div>${tt('No tiles selected')}</div>`;
+    }
+
+    /**
+     * The buttons that flip and turn the tile in hand (X, Y, Z and Shift+Z), at the end of the status line: the keys
+     * had nothing on screen to say they exist.
+     */
+    static get TURNS() {
+        const turn = '<path d="M12.6 5.4A5.4 5.4 0 1 0 13.4 9.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M13.6 1.9v4.4H9.2z" fill="currentColor"/>';
+        const flip = '<path d="M8 1.5v13" stroke="currentColor" stroke-width="1.2" stroke-dasharray="2 1.6"/><path d="M6.2 4v8L1.2 12z" fill="currentColor"/><path d="M9.8 4v8l5 0z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>';
+        return [
+            { op: 'flipH', label: 'Flip Horizontally', art: flip },
+            { op: 'flipV', label: 'Flip Vertically', art: `<g transform="rotate(90 8 8)">${flip}</g>` },
+            { op: 'rotateCCW', label: 'Rotate Counterclockwise', art: `<g transform="matrix(-1 0 0 1 16 0)">${turn}</g>` },
+            { op: 'rotateCW', label: 'Rotate Clockwise', art: turn }
+        ];
+    }
+
+    static turnButtonsHtml() {
+        return TilesetPaletteViewer.TURNS.map(({ op, art }) =>
+            `<button type="button" class="rr-brush-turn" data-turn="${op}"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">${art}</svg></button>`).join('');
+    }
+
+    /** Their tooltips, in the editor's language, each ending with its key. */
+    labelTurnButtons() {
+        if (typeof document === 'undefined') return;
+        const tt = text => (typeof window !== 'undefined' && window.I18n) ? window.I18n.tText(text) : text;
+        for (const { op, label } of TilesetPaletteViewer.TURNS) {
+            const button = document.querySelector(`.rr-brush-turn[data-turn="${op}"]`);
+            if (!button) continue;
+            const text = typeof RRMapShortcuts !== 'undefined' ? RRMapShortcuts.withKey(tt(label), op) : tt(label);
+            button.title = text;
+            button.setAttribute('aria-label', text);
+        }
     }
 
     // Set reference to MapEditor
@@ -155,7 +188,10 @@ class TilesetPaletteViewer {
 
                 <!-- Selection Info -->
                 <div id="selection-info" style="padding: 8px; background-color: var(--color-bg-list-item); border-top: 1px solid var(--color-border); font-size: 10px; color: var(--color-text-muted); flex-shrink: 0;">
-                    <div>${tt('No tiles selected')}</div>
+                    <div class="rr-selection-row">
+                        <div id="selection-info-text"><div>${tt('No tiles selected')}</div></div>
+                        <div class="rr-brush-turns">${TilesetPaletteViewer.turnButtonsHtml()}</div>
+                    </div>
                 </div>
             </div>
         `;
@@ -336,6 +372,11 @@ class TilesetPaletteViewer {
                 this.selectLayer(layer);
             });
         });
+
+        document.querySelectorAll('.rr-brush-turn').forEach(button => {
+            button.addEventListener('click', () => window.reactor?.uiManager?.turnBrush(button.dataset.turn, true));
+        });
+        this.labelTurnButtons();
 
         // Canvas mouse events for tile selection
         const canvas = document.getElementById('tileset-preview-canvas');
