@@ -21,6 +21,7 @@
     const KINDS = {
         character3d: { tag: 'Character', label: 'Character', section: 'Characters', folder: ['forge', 'character_3d', 'characters'], tool: 'character-3d-builder', menu: 'menu.character3dBuilder', getter: 'character3dBuilder' },
         prop3d: { tag: 'Prop', label: 'Prop', section: 'Props', folder: ['forge', 'prop_3d', 'props'], tool: 'prop-builder', menu: 'menu.propBuilder', getter: 'propBuilder' },
+        assembly3d: { tag: 'Assembly', label: 'Assembly', section: 'Assemblies', folder: ['forge', 'assembly_3d'], tool: 'assembly-builder', menu: 'menu.assemblyBuilder', getter: 'assemblyBuilder' },
         animation: { tag: 'Animation', label: 'Animation', section: 'Animations', folder: ['forge', 'animation_generator', 'designs'], tool: 'animation-generator', menu: 'menu.animationGenerator', getter: 'animationGenerator' },
         effekseer: { tag: 'Effect', label: 'Effect', section: 'Effects', folder: ['forge', 'effekseer_generator', 'designs'], tool: 'effekseer-generator', menu: 'menu.effekseerGenerator', getter: 'effekseerGenerator' },
         sound: { tag: 'Sound', label: 'Sound', section: 'Sounds', folder: ['forge', 'sound_effect_generator', 'designs'], tool: 'sound-effect-generator', menu: 'menu.soundEffectGenerator', getter: 'soundEffectGenerator' },
@@ -30,7 +31,7 @@
         icon: { tag: 'Icon', label: 'Icon', section: 'Icons', folder: ['forge', 'icon_generator', 'designs'], tool: 'icon-generator', menu: 'menu.iconGenerator', getter: 'iconGenerator' }
     };
     const IMPORT_GROUP = 'Workshop';
-    const MAX_ITEM_JSON = 4 * 1024 * 1024;
+    const MAX_ITEM_JSON = 32 * 1024 * 1024;
     // Steam refuses a preview over 1 MB.
     const MAX_PREVIEW = 1024 * 1024;
     const MAX_PICTURE = 8 * 1024 * 1024;

@@ -836,6 +836,7 @@ class ForgeWorkshop {
         if (has('voice')) return svg('<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="17" x2="12" y2="21"/><line x1="8" y1="21" x2="16" y2="21"/>');
         if (has('sound')) return svg('<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/>');
         if (has('prop', 'prop3d')) return svg('<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/>');
+        if (has('assembly', 'assembly3d')) return svg('<path d="M12 3l6.5 3.6v7.2L12 17.4l-6.5-3.6V6.6z"/><path d="M12 10.2l6.5-3.6M12 10.2v7.2M12 10.2L5.5 6.6"/><path d="M3 16.5l4 2.2v3.3l-4-2.2zM21 16.5l-4 2.2v3.3l4-2.2z"/>');
         if (has('character', 'character3d')) return svg('<circle cx="12" cy="7" r="4"/><path d="M5.5 21a6.5 6.5 0 0 1 13 0"/>');
         if (has('animation', 'effect', 'effekseer')) return svg('<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>');
         if (has('icon')) return svg('<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>');

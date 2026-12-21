@@ -41,6 +41,9 @@ const FORGE_ICONS = {
     // A flag flying from its pole.
     propBuilder: (size) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" style="display: block;" aria-hidden="true"><path d="M5 21V3"/><path d="M5 4c3-1.5 5 1.5 8 0s4.5-.5 6 .5v8c-1.5-1-3-1.5-6 0s-5-1.5-8 0"/></svg>`,
 
+    // Interlocking modular 3D blocks: custom vehicle, starship, and object kitbashing.
+    assemblyBuilder: (size) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="display: block;" aria-hidden="true"><path d="M12 3l6.5 3.6v7.2L12 17.4l-6.5-3.6V6.6z"/><path d="M12 10.2l6.5-3.6M12 10.2v7.2M12 10.2L5.5 6.6"/><path d="M3 16.5l4 2.2v3.3l-4-2.2zM21 16.5l-4 2.2v3.3l4-2.2z"/></svg>`,
+
     animationGenerator: (size) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="display: block;" aria-hidden="true"><rect x="2.5" y="9" width="19" height="11.5" rx="1"/><path d="M2.5 9 L6 4 L22.5 4 L22.5 9 Z"/><line x1="8" y1="9" x2="11.5" y2="4"/><line x1="14" y1="9" x2="17.5" y2="4"/><line x1="20" y1="9" x2="22.2" y2="6.5"/></svg>`,
 
     // Speaker with two sound waves.
@@ -86,6 +89,14 @@ const FORGE_TOOLS = [
         icon: FORGE_ICONS.propBuilder,
         ctor: () => new PropBuilder(),
         getter: 'propBuilder'
+    },
+    {
+        id: 'assembly-builder',
+        nameKey: 'menu.assemblyBuilder',
+        descriptionKey: 'forge.assemblyBuilder.description',
+        icon: FORGE_ICONS.assemblyBuilder,
+        ctor: () => new AssemblyBuilder(),
+        getter: 'assemblyBuilder'
     },
     {
         id: 'animation-generator',

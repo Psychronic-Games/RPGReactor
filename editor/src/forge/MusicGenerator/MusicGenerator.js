@@ -1152,20 +1152,23 @@ class MusicGenerator {
     _renderPicker() {
         const esc = rrEscapeHtml, t = s => esc(this._t(s)), gb = b => (b / 1073741824).toFixed(1), m = this._modelInfo(), now = this._modelState(m);
         const badge = o => o.id === MG_RECOMMENDED ? ` <span class="rr-mg-recommended" title="${t('Our pick: the best music for the time it takes')}">${t('Recommended')}</span>` : '';
+        const dl = this._downloading && typeof this._downloading === 'object' ? this._downloading : null;
         const option = o => {
             const st = this._modelState(o);
+            const active = dl && dl.id === o.id;
+            const dlBar = `<div class="rr-mg-mini-wrap" data-dl-bar="${o.id}"${active ? '' : ' hidden'}><div class="rr-mg-mini-bar"><span style="width:${active ? dl.pct.toFixed(1) : 0}%"></span></div><span class="rr-mg-mini-text">${active ? `${dl.doneMb} / ${dl.totalMb} MB · ${Math.round(dl.pct)}%` : ''}</span></div>`;
             const right = !st.runs ? `<span class="rr-mg-ready">${t('Not on this computer yet')}</span>`
-                : st.missing ? `<button class="rr-btn-chip rr-mg-get" data-get="${o.id}" title="${t('Download it to this computer, once')}">${t('Download')} (${gb(st.missing)} GB)</button>`
+                : st.missing ? `<div class="rr-mg-dl-stack"><button class="rr-btn-chip rr-mg-get" data-get="${o.id}"${active ? ' disabled' : ''} title="${t('Download it to this computer, once')}">${t('Download')} (${gb(st.missing)} GB)</button>${dlBar}</div>`
                 : `<span class="rr-mg-ready">${gb(st.onDisk)} GB</span>${st.removable ? `<button class="rr-btn-chip rr-mg-delete" data-delete="${o.id}" title="${t('Delete it from this computer to free the space (it can be downloaded again)')}">${t('Delete')}</button>` : ''}`;
             return `<div class="rr-mg-option${o.id === this.model ? ' is-on' : ''}" role="option" aria-selected="${o.id === this.model}" data-model="${o.id}" tabindex="-1">
                 <div class="rr-mg-option-text"><span class="rr-mg-model-name">${esc(o.title)}${badge(o)}</span><span class="rr-mg-model-note">${t(o.note)}</span></div>
                 <div class="rr-mg-option-state">${right}</div></div>`;
         };
-        const label = !now.runs ? t('Not on this computer yet') : now.missing ? `${t('Not downloaded')} (${gb(now.missing)} GB)` : '';
+        const label = dl && dl.id === m.id ? esc(this._t('Downloading… {p}%', { p: Math.round(dl.pct) })) : !now.runs ? t('Not on this computer yet') : now.missing ? `${t('Not downloaded')} (${gb(now.missing)} GB)` : '';
         return `<div class="rr-mg-pick-wrap"><button class="rr-input rr-mg-pick" aria-haspopup="listbox" aria-expanded="false"><span class="rr-mg-model-name">${esc(m.title)}${badge(m)}</span>${label ? `<span class="rr-mg-pick-state">${label}</span>` : ''}<span class="rr-mg-pick-arrow">▾</span></button>
             <div class="rr-mg-menu" role="listbox" aria-label="${t('Model')}" hidden>${MG_MODELS.map(option).join('')}</div></div>
             <div class="rr-mg-model-note rr-mg-pick-note">${t(m.note)}</div>
-            <div class="rr-vo-meter rr-mg-model-bar" hidden><span></span></div>`;
+            <div class="rr-vo-meter rr-mg-model-bar"${dl ? '' : ' hidden'}><span style="width:${dl ? dl.pct.toFixed(1) : 0}%"></span></div>`;
     }
     /** Whether the chosen model will sing: it takes lyrics, and Instrumental is off or it only makes songs. */
     _sings() { const info = this._modelInfo(); return !!info.lyrics && (!!info.songsOnly || !this.instrumental); }
@@ -1399,20 +1402,40 @@ class MusicGenerator {
     }
 
     // ── Models ────────────────────────────────────────────────────────────────
+    _syncDownloadBar(modelId, done, total) {
+        const pct = Math.min(100, Math.max(0, 100 * done / Math.max(1, total)));
+        const doneMb = Math.round(done / 1048576), totalMb = Math.max(1, Math.round(total / 1048576));
+        if (this._downloading && typeof this._downloading === 'object') Object.assign(this._downloading, { pct, doneMb, totalMb });
+        const bar = this.root?.querySelector('.rr-mg-model-bar');
+        if (bar) { bar.hidden = false; const span = bar.querySelector('span'); if (span) span.style.width = pct.toFixed(1) + '%'; }
+        const mini = this.root?.querySelector(`[data-dl-bar="${modelId}"]`);
+        if (mini) {
+            mini.hidden = false;
+            const fill = mini.querySelector('.rr-mg-mini-bar > span'), txt = mini.querySelector('.rr-mg-mini-text');
+            if (fill) fill.style.width = pct.toFixed(1) + '%';
+            if (txt) txt.textContent = `${doneMb} / ${totalMb} MB · ${Math.round(pct)}%`;
+        }
+        if (this.model === modelId) {
+            const pickState = this.root?.querySelector('.rr-mg-picker .rr-mg-pick-state');
+            if (pickState) pickState.textContent = this._t('Downloading… {p}%', { p: Math.round(pct) });
+        }
+    }
     async _download(modelId) {
         if (this._downloading) return;
-        const bar = this.root.querySelector('.rr-mg-model-bar'), button = this.root.querySelector(`[data-get="${modelId}"]`);
+        const button = this.root.querySelector(`[data-get="${modelId}"]`);
         const { packs } = RRAudioEngine.needs(modelId);
-        this._downloading = true; if (button) button.disabled = true; if (bar) bar.hidden = false;
+        const total = packs.reduce((s, p) => s + RRForgeModels.status(p).missingBytes, 0);
+        this._downloading = { id: modelId, pct: 0, doneMb: 0, totalMb: Math.max(1, Math.round(total / 1048576)) };
+        if (button) button.disabled = true;
+        this._syncDownloadBar(modelId, 0, total);
         try {
-            const total = packs.reduce((s, p) => s + RRForgeModels.status(p).missingBytes, 0);
             let before = 0;
             for (const pack of packs) {
                 const size = RRForgeModels.status(pack).missingBytes;
                 await RRForgeModels.download(pack, {
                     onProgress: p => {
                         const done = before + p.done;
-                        if (bar) bar.querySelector('span').style.width = (100 * done / Math.max(1, total)).toFixed(1) + '%';
+                        this._syncDownloadBar(modelId, done, total);
                         this._status(this._t('Downloading {name}: {a} of {b} MB', { name: this._modelInfo(modelId).title, a: Math.round(done / 1048576), b: Math.round(total / 1048576) }), true);
                     }
                 });

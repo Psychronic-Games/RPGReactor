@@ -26,6 +26,7 @@ function writeDesign(project, kind, name, recipe) {
 
 test('each generator is a Workshop kind with its own Type tag, Forge tool and designs folder', () => {
     const expect = {
+        assembly3d: ['Assembly', 'assembly-builder', 'assemblyBuilder', ['forge', 'assembly_3d']],
         animation: ['Animation', 'animation-generator', 'animationGenerator', ['forge', 'animation_generator', 'designs']],
         effekseer: ['Effect', 'effekseer-generator', 'effekseerGenerator', ['forge', 'effekseer_generator', 'designs']],
         sound: ['Sound', 'sound-effect-generator', 'soundEffectGenerator', ['forge', 'sound_effect_generator', 'designs']],
@@ -42,7 +43,7 @@ test('each generator is a Workshop kind with its own Type tag, Forge tool and de
         assert.deepEqual(k.folder, folder);
     }
     // The tags are the ones set up in Steamworks › Workshop › Tags (Type).
-    assert.deepEqual(Object.values(Items.KINDS).map(k => k.tag).sort(), ['Animation', 'Character', 'Effect', 'Icon', 'Music', 'Prop', 'Sound', 'Voice']);
+    assert.deepEqual(Object.values(Items.KINDS).map(k => k.tag).sort(), ['Animation', 'Assembly', 'Character', 'Effect', 'Icon', 'Music', 'Prop', 'Sound', 'Voice']);
 });
 
 test('designs of every generator are listed for sharing', t => {
@@ -171,6 +172,7 @@ test('Workshop Share and From the Workshop tabs group Forge designs into their r
             { kind: 'character3d', name: 'Hero' },
             { kind: 'character3d', name: 'Mage' },
             { kind: 'prop3d', name: 'Elevator' },
+            { kind: 'assembly3d', name: 'Starship' },
             { kind: 'music', name: 'Boss Theme' },
             { kind: 'voice', name: 'Innkeeper' },
             { kind: 'icon', name: 'Fire Sword' }
@@ -186,6 +188,7 @@ test('Workshop Share and From the Workshop tabs group Forge designs into their r
                 ['project', 'Project', 1, false],
                 ['character3d', 'Characters', 2, false],
                 ['prop3d', 'Props', 1, false],
+                ['assembly3d', 'Assemblies', 1, false],
                 ['voice', 'Voices', 1, false],
                 ['music', 'Music', 1, false],
                 ['icon', 'Icons', 1, false],
@@ -267,7 +270,7 @@ test('Workshop in-app Browse categories, audio audition helpers, and SteamBridge
     try {
         const ForgeWorkshop = require('../src/forge/Workshop/WorkshopTool.js');
         const cats = ForgeWorkshop.browseCategories().map(c => c.tag);
-        assert.deepEqual(cats, ['', 'Project', 'Character', 'Prop', 'Animation', 'Effect', 'Sound', 'Voice', 'Music', 'Icon', 'Game Plugin', 'Editor Plugin']);
+        assert.deepEqual(cats, ['', 'Project', 'Character', 'Prop', 'Assembly', 'Animation', 'Effect', 'Sound', 'Voice', 'Music', 'Icon', 'Game Plugin', 'Editor Plugin']);
 
         const ws = new ForgeWorkshop();
         assert.equal(ws._tagsAreAudio(['Music']), true);
@@ -298,4 +301,25 @@ test('Workshop in-app Browse categories, audio audition helpers, and SteamBridge
 
     const sfxSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'forge', 'SoundEffectGenerator', 'SoundEffectGenerator.js'), 'utf8');
     assert.match(sfxSource, /static async renderRecipeBuffer\(raw\)/);
+});
+
+test('an assembly3d design stages, reads, and imports cleanly into the Workshop group and exposes openDesign', t => {
+    const author = tempDir(t), stageRoot = tempDir(t), other = tempDir(t);
+    const recipe = { kind: 'assembly', version: 1, parts: [{ id: 'p1', name: 'Hull', block: 'fuselage', pos: [0, 1, 0], rot: [0, 0, 0], scale: [1.5, 0.8, 2.6] }] };
+    writeDesign(author, 'assembly3d', 'Star Cruiser', recipe);
+    const design = Items.listDesigns(author).find(d => d.kind === 'assembly3d' && d.name === 'Star Cruiser');
+    assert.ok(design, 'assembly3d design listed');
+    const staged = Items.stage(stageRoot, author, design);
+    assert.ok(fs.existsSync(staged.previewPath), 'assembly preview staged');
+    const item = Items.readItem(staged.contentPath);
+    assert.ok(!(item instanceof Error), String(item && item.message));
+    assert.equal(item.kind, 'assembly3d');
+    const added = Items.importItem(other, item);
+    assert.equal(added.kind, 'assembly3d');
+    assert.equal(added.group, Items.IMPORT_GROUP);
+    const saved = JSON.parse(fs.readFileSync(path.join(Items.designsDir(other, 'assembly3d'), added.group, added.name + '.json'), 'utf8'));
+    assert.equal(saved.builder, 'assembly3d');
+    assert.equal(saved.recipe.parts[0].block, 'fuselage');
+    const asmSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'forge', 'Assembly3D', 'AssemblyBuilder.js'), 'utf8');
+    assert.match(asmSource, /\bopenDesign\(group, name\)/, 'AssemblyBuilder exposes openDesign(group, name) for Open in Builder button');
 });

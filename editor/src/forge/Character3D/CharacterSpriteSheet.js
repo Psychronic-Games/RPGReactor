@@ -74,10 +74,10 @@
         skill: ['skill', 'special', 'throw', 'cast', 'attack', 'fight'],
         item: ['item', 'use', 'drink', 'wave'],
         victory: ['victory', 'cheer', 'celebrate', 'armsUp', 'wave'],
-        weak: ['weak', 'dying', 'tired', 'kneel', 'crouch'],
-        abnormal: ['dizzy', 'abnormal', 'stagger', 'crouch', 'kneel'],
-        sleep: ['sleep', 'lieSide', 'lieBack', 'lieDown'],
-        dead: ['death', 'dead', 'ko', 'lieBack', 'lieSide', 'lieDown'],
+        weak: ['weak', 'dying', 'tired', 'kneel', 'crouch', 'down'],
+        abnormal: ['dizzy', 'abnormal', 'stagger', 'crouch', 'kneel', 'down'],
+        sleep: ['sleep', 'lieSide', 'lieBack', 'lieDown', 'down'],
+        dead: ['death', 'dead', 'ko', 'down', 'lieBack', 'lieSide', 'lieDown'],
         jump: ['jump', 'fly', 'pounce', 'rear'],
         kneel: ['kneel', 'crouch']
     };
@@ -958,7 +958,12 @@
         const bone = name => view.bones.find(b => b.name === name);
         const apply = (id, t) => {
             view.mixer.stopAllAction();
-            for (const b of view.bones) { b.position.copy(b.userData.rest.p); b.quaternion.identity(); }
+            for (const b of view.bones) {
+                b.position.copy(b.userData.rest.p);
+                if (b.userData.rest.q) b.quaternion.copy(b.userData.rest.q);
+                else b.quaternion.identity();
+                if (b.userData.rest.s) b.scale.copy(b.userData.rest.s);
+            }
             const action = builder._poseAction(id);
             if (!action) { view.action = null; view.poseMeta = null; view.group.position.y = 0; view.group.updateMatrixWorld(true); return; }
             action.reset(); action.play();
@@ -990,7 +995,9 @@
         const marksOf = id => {
             if (steps.has(id)) return steps.get(id);
             const left = bone('LeftFoot'), right = bone('RightFoot'), hands = [bone('LeftHand'), bone('RightHand')].filter(Boolean);
-            const found = { stepA: 0, pass: 0.25, stepB: 0.5, key: 0.5, overhead: -1 };
+            const found = (view.plan === 'assembly' && !(left && right))
+                ? { stepA: 0.25, pass: 0, stepB: 0.75, key: 0.5, overhead: -1 }
+                : { stepA: 0, pass: 0.25, stepB: 0.5, key: 0.5, overhead: -1 };
             const yaw = view.group.rotation.y;
             view.group.rotation.y = 0;
             // Hands held overhead stop at the brow: the frame keeps the head's height.
@@ -1241,6 +1248,10 @@
     /** The pose list available for the character's active body plan and species. */
     function posesFor(builder, view) {
         const defs = view && view.boneDefs;
+        if (view && view.plan === 'assembly') {
+            const clips = (builder && builder._result && builder._result.clips) || [];
+            return clips.map(c => ({ id: String(c.name || '').toLowerCase(), label: c.name }));
+        }
         if (view && view.plan === 'slime') return (root.RRSlimeBody && root.RRSlimeBody.POSES) || [];
         if (view && view.plan === 'quadruped') {
             const C = root.RRCreatureBody;
@@ -1274,7 +1285,7 @@
         const cel = settings.look === 'cel' && settings.layout !== 'face';
         const k = Math.max(2, Math.min(6, Math.floor(512 / size)));
         const renderer = view.renderer, canvas = renderer.domElement;
-        const saved = { ratio: renderer.getPixelRatio(), size: renderer.getSize(new THREE.Vector2()), action: view.action, yaw: view.group.rotation.y, floor: view.floor.visible, blob: view.blob.visible, merRock: view.merRock ? view.merRock.visible : null, expression: builder.expression || 'neutral', visibility: canvas.style.visibility, clear: renderer.getClearAlpha() };
+        const saved = { ratio: renderer.getPixelRatio(), size: renderer.getSize(new THREE.Vector2()), action: view.action, yaw: view.group.rotation.y, floor: view.floor.visible, blob: view.blob.visible, merRock: view.merRock ? view.merRock.visible : null, wall2: view.wall2 ? view.wall2.visible : null, expression: builder.expression || 'neutral', visibility: canvas.style.visibility, clear: renderer.getClearAlpha() };
         cancelAnimationFrame(view.loop); view.loop = 0;
         cancelAnimationFrame(view.frame); view.frame = 0;
         builder._sheetExporting.drawing = true;
@@ -1294,6 +1305,7 @@
         const inside = l.id === 'face' ? headInside(builder, view, renderer, THREE) : null;
         view.floor.visible = false; view.blob.visible = false;
         if (view.merRock) view.merRock.visible = false;
+        if (view.wall2) view.wall2.visible = false;
         const pose = poser(builder);
         const upperBones = view.bones.filter(b => /^(Spine1|Spine2|Neck|Head|(Left|Right)(Shoulder|Arm|ForeArm|Hand))/.test(b.name));
         const posed = c => {
@@ -1392,6 +1404,7 @@
             }
             view.floor.visible = saved.floor; view.blob.visible = saved.blob;
             if (view.merRock && saved.merRock !== null) view.merRock.visible = saved.merRock;
+            if (view.wall2 && saved.wall2 !== null) view.wall2.visible = saved.wall2;
             view.group.rotation.y = saved.yaw;
             view.mixer.stopAllAction();
             view.action = restore ? null : saved.action;
@@ -1619,8 +1632,11 @@
         const note = text => { el.querySelector('[data-v="status"]').textContent = text; };
 
         const draw = () => {
+            const hasHead = !builder.isAssembly || !!(builder._view && builder._view.bones && builder._view.bones.some(b => b.name === 'Head'));
+            const availLayouts = hasHead ? LAYOUTS : LAYOUTS.filter(o => o.id !== 'face');
+            if (!availLayouts.some(o => o.id === state.layout)) state.layout = availLayouts[0].id;
             const l = layout(state.layout), face = l.id === 'face', exprs = expressionList();
-            const name = safeName(builder.name) || t('Villager');
+            const name = safeName(builder.name) || t(builder.isAssembly ? 'Custom Assembly' : 'Villager');
             const presets = facePresets();
             const frames = framesOf(l.id, state.frames), anim = faceAnimOf(state), cols = face ? l.columns * anim.frames : columnsOf(l.id, frames), file = fileName(l.id, name, frames, state);
             const presetOptions = presets.map(p => `<option value="${p.id}"${p.id === state.preset ? ' selected' : ''}>${esc(t(p.label))}</option>`).join('');
@@ -1628,7 +1644,7 @@
             const keep = panel.scrollTop;
             panel.innerHTML = `
                 <div class="lit-section rr-c3d-card-sec rr-c3d-sheet-sec"><div class="lit-section-header rr-c3d-sechead rr-c3d-sheet-head"><span class="r3d-sec-title">${esc(t('Sprite sheet'))}</span><button class="rr-btn-chip" data-x="close" title="${esc(t('Back to the 3D model'))}">◂ ${esc(t('3D model'))}</button></div><div class="lit-section-body rr-c3d-secbody">
-                <label class="rr-c3d-row rr-c3d-choice"><span class="rr-c3d-label">${esc(t('Sheet'))}</span><select class="rr-select" data-x="layout">${LAYOUTS.map(o => `<option value="${o.id}"${o.id === l.id ? ' selected' : ''}>${esc(t(o.label))}</option>`).join('')}</select></label>
+                <label class="rr-c3d-row rr-c3d-choice"><span class="rr-c3d-label">${esc(t('Sheet'))}</span><select class="rr-select" data-x="layout">${availLayouts.map(o => `<option value="${o.id}"${o.id === l.id ? ' selected' : ''}>${esc(t(o.label))}</option>`).join('')}</select></label>
                 <label class="rr-c3d-row"><span class="rr-c3d-label">${esc(t('Frame size'))}</span><input type="number" class="rr-input" data-x="frame" min="16" max="512" step="1" value="${state.frame}"><span class="rr-c3d-value">${cols * state.frame} × ${l.rows * state.frame}</span></label>
                 <div class="rr-c3d-row rr-c3d-export-sizes"><span class="rr-c3d-label"></span><span>${QUICK_SIZES.map(n => `<button class="rr-btn-chip${n === state.frame ? ' is-active' : ''}" data-x="size" data-n="${n}">${n}</button>`).join('')}</span></div>
                 ${l.id === '8d' || l.id === 'mz' ? `<label class="rr-c3d-row rr-c3d-choice"><span class="rr-c3d-label">${esc(t('Frames'))}</span><select class="rr-select" data-x="frames">${FRAME_CHOICES.map(n => `<option value="${n}"${n === frames ? ' selected' : ''}>${esc(n === 3 ? t('3 (RPG Maker MZ)') : String(n))}</option>`).join('')}</select></label>` : ''}
@@ -1728,7 +1744,7 @@
                 g.drawImage(live.picture, (strip.col + at) * f, strip.row * f, f, f, 0, 0, f, f);
             }
         };
-        const idle = () => { const P = builder._painter; return !!(builder._result && builder._view && !builder._pending && !builder._rebuildOwed && !(builder._liveJob && builder._liveJob.busy) && !(P && (P.busy || P.next)) && !builder._settle && !builder._sheetExporting); };
+        const idle = () => { const P = builder._painter; return !!(builder._result && builder._view && !builder._pending && !builder._rebuildOwed && !(builder._liveJob && builder._liveJob.busy) && !(P && (P.busy || P.next)) && !(typeof builder._settle === 'number' && builder._settle) && !builder._sheetExporting); };
         const tick = async () => {
             if (!el.isConnected) { clearInterval(live.timer); return; }
             if (live.busy || live.exporting || panel.dataset.busy) return;

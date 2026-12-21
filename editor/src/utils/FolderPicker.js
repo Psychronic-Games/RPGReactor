@@ -455,10 +455,10 @@
         bar.append(backButton, forwardButton, up, refresh, field, suggestions);
         const crumbRow = el('div', 'rr-folder-picker-crumbs');
         const main = el('div', 'rr-folder-picker-main');
-        const placeList = el('div', 'rr-folder-picker-places');
+        const placeList = el('div', 'rr-folder-picker-places rr-accent-scrollbar');
         placeList.tabIndex = 0;
         placeList.setAttribute('role', 'tree');
-        const list = el('div', 'rr-folder-picker-list');
+        const list = el('div', 'rr-folder-picker-list rr-accent-scrollbar');
         list.tabIndex = 0;
         list.setAttribute('role', 'listbox');
         const head = el('div', 'rr-folder-picker-head');
@@ -901,7 +901,10 @@
             list.focus();
         });
 
-        hostFor(doc).appendChild(overlay);
+        const targetHost = hostFor(doc);
+        if (targetHost && targetHost.ownerDocument) addStyle(targetHost.ownerDocument);
+        targetHost.appendChild(overlay);
+        if (overlay.ownerDocument) addStyle(overlay.ownerDocument);
         onScreen = onKey;
         drawPlaces();
         if (!go(current, null, false)) go(os.homedir(), null, false);
