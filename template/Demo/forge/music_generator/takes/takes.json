@@ -1,0 +1,43 @@
+{
+  "folders": [],
+  "items": [
+    {
+      "id": "take-mxp51ksx9dv-mxtbbv48",
+      "num": 2,
+      "file": "#2 Psychronic - Dark Horizon.flac",
+      "name": "Psychronic - Dark Horizon",
+      "folder": "",
+      "model": "sa3m",
+      "prompt": "dark synthwave, space battle theme, driving analog bass, sweeping melody, epic synths, double-kick drums",
+      "seed": 17820009,
+      "seconds": 51.2,
+      "ms": 0,
+      "backend": "",
+      "createdAt": 1797657265144,
+      "cover": {
+        "file": "#2 Psychronic - Dark Horizon.jpg",
+        "width": 1000,
+        "height": 1000
+      },
+      "finished": {
+        "loops": true,
+        "start": 0,
+        "end": 2457600
+      }
+    },
+    {
+      "id": "take-mxtrw6yp4am",
+      "num": 1,
+      "file": "#1 16-bit SNES JRPG soundtrack warm synth.flac",
+      "name": "",
+      "folder": "",
+      "model": "sa3m",
+      "prompt": "16-bit SNES JRPG soundtrack, warm synth strings, bright brass lead, funky slap synth bass, crisp retro drum kit, heroic, catchy, nostalgic console mix",
+      "seed": 572075339,
+      "seconds": 96,
+      "ms": 5088,
+      "backend": "vulkan",
+      "createdAt": 1797645797953
+    }
+  ]
+}

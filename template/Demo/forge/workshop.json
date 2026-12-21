@@ -6,6 +6,27 @@
       "description": "",
       "visibility": "public",
       "at": "2026-11-23T18:12:33.579Z"
+    },
+    "prop3d//Shuttle One": {
+      "id": "3858533271",
+      "title": "Shuttle One",
+      "description": "First Prop Uploaded to the Steam Workshop. A test.",
+      "visibility": "public",
+      "at": "2026-12-18T23:48:17.986Z"
+    },
+    "music//Psychronic - Clash of Steel": {
+      "id": "3858533464",
+      "title": "Psychronic - Clash of Steel",
+      "description": "Battle Track",
+      "visibility": "public",
+      "at": "2026-12-18T23:48:45.590Z"
+    },
+    "music//Psychronic - Dark Horizon": {
+      "id": "3858533562",
+      "title": "Psychronic - Dark Horizon",
+      "description": "Aliens, they've been watching us the whole time.",
+      "visibility": "public",
+      "at": "2026-12-18T23:49:02.137Z"
     }
   }
 }

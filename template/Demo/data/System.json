@@ -90,7 +90,7 @@
   "titleBgm": {"name":"Psychronic - Forest Trek","pan":0,"pitch":100,"volume":90},
   "titleCommandWindow": {"background":0,"offsetX":0,"offsetY":0},
   "variables": ["","Battle result","","","","","","","","","","","","","","","","","","",""],
-  "versionId": 23758671,
+  "versionId": 28368424,
   "victoryMe": {"name":"Victory1","pan":0,"pitch":100,"volume":90},
   "weaponTypes": ["","Dagger","Sword","Flail","Axe","Whip","Staff","Bow","Crossbow","Gun","Claw","Glove","Spear","Pistol","Rifle","Shotgun","Cannon"],
   "windowTone": [0,0,0,0],
@@ -113,5 +113,7 @@
   "reactorVictoryInterfaceId": 9,
   "reactorParty": {"formation":"scattered","spacing":2,"straggle":20},
   "reactorDiagonalMove": true,
-  "rrBattleTransition": "shatter"
+  "rrBattleTransition": "shatter",
+  "rrHigherLimits": true,
+  "rrFeatures": {"enemyItems":true,"enemyEquipment":true}
 }
