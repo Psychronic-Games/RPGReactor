@@ -11,47 +11,32 @@ RPG Reactor is an open-source, cross-platform RPG game editor and runtime for RP
 
 Use RPG Reactor to create, edit, playtest, and package 2D RPGs with familiar RPG Maker-style maps, events, database records, plugins, and deployment workflows, without depending on the original RPG Maker runtime or editor.
 
-The latest stable source release is [0.99.8.5](https://github.com/Psychronic-Games/RPGReactor/releases/tag/v0.99.8.5). Read the [release notes](docs/posts/release-notes-0.99.8.5.md) for the changes. Pre-built downloads are published separately at <https://psychronic.itch.io/rpg-reactor>.
+The latest stable source release is [0.99.8.5](https://github.com/Psychronic-Games/RPGReactor/releases/tag/v0.99.8.5). Read the [release notes](docs/posts/release-notes-0.99.8.6.md) for the changes. Pre-built downloads are published separately at <https://psychronic.itch.io/rpg-reactor>.
 
 **RPG Reactor is coming to Steam.** Its store page is live: [RPG Reactor on Steam](https://store.steampowered.com/app/4817110/RPG_Reactor/). If you would like to follow it there, a wishlist is the simplest way to help it reach more game makers.
 
 <table>
 <tr>
-<td width="50%" align="center"><img src="docs/media/releases/0.99.8.5/01-voiceover-studio.jpg" alt="Voiceover Studio with 522 real accented speakers and live waveform"><br><sub>Voiceover Studio: live microphone waveform, 522 named real speakers across 30 accents, real-time Voice Map morphing, and real-folder take organization.</sub></td>
-<td width="50%" align="center"><img src="docs/media/releases/0.99.8.5/03-icon-generator.jpg" alt="Forge Icon Generator"><br><sub>Forge › Icon Generator: draw 32×32 pixel-art icons offline on your computer and drag, flip, rotate, or place them straight into your project's IconSet.</sub></td>
+<td width="50%" align="center"><img src="docs/media/releases/0.99.8.6/01-assembly-builder-3d.jpg" alt="2D/3D Assembly Builder — Modular 3D Kitbashing Studio"><br><sub>2D/3D Assembly Builder: kitbash custom 3D mechs, vehicles, creatures, buildings, furniture, and props from 177 mid-poly parts, 16 starter templates, custom PBR textures, and hierarchical bone rigging.</sub></td>
+<td width="50%" align="center"><img src="docs/media/releases/0.99.8.6/02-assembly-builder-sprites.jpg" alt="2D/3D Assembly Builder — Animated 2D Sprite Sheet Export"><br><sub>2D/3D Assembly Builder › Animated 2D Sprite Sheets: export any custom 3D assembly directly into 8-direction [8D], 4-direction, or side-view battler sprite sheets with an automatic 10-pose RPG animation suite.</sub></td>
 </tr>
 <tr>
-<td width="50%" align="center"><img src="docs/media/releases/0.99.8.5/02-music-generator.jpg" alt="Music Generator with Mix &amp; Effects and Takes Organizer"><br><sub>Music Generator: 36 RPG styles, real-folder Takes Organizer, and live Mix &amp; Effects with Auto-Level, EQ, filters, reverb, and 10 presets.</sub></td>
-<td width="50%" align="center"><img src="docs/media/releases/0.99.8.5/06-doors-and-fog.jpg" alt="3D Map Fog and Custom Openings"><br><sub>3D Map Fog with Start/End tile distance controls and live editor preview, alongside shaped Custom Openings and one-step animated 3D doors.</sub></td>
+<td width="50%" align="center"><img src="docs/media/releases/0.99.8.6/04-prop-structures-salvage.jpg" alt="2D/3D Prop Builder — Futuristic Buildings, Structures &amp; Wasteland Salvage"><br><sub>2D/3D Prop Builder: new Buildings &amp; Structures family (10 futuristic skyscraper archetypes, domes, curved train tracks, pools, street props) alongside an 18-prop Wasteland &amp; Salvage overhaul.</sub></td>
+<td width="50%" align="center"><img src="docs/media/releases/0.99.8.6/05-event-node-editor.jpg" alt="Visual Event Node Editor"><br><sub>Visual Event Node Editor: switch any event page between List View and a lossless interactive node graph with colored category cards, branch wires, Auto Layout, and empty-branch insertion.</sub></td>
 </tr>
 </table>
 
-## What's new in 0.99.8.5
+## What's new in 0.99.8.6
 
-- **Voiceover Studio voice changer & 522 real accented speakers:** record with a live animated microphone waveform, transform your delivery (or Text to Speech) into 522 named real speakers across 30 accents, shape voices live on a loop, and organize takes in real folders.
+- **Forge › 2D/3D Assembly Builder (3D Models + Animated 2D Sprite Sheets):** build custom vehicles, mechs, creatures, buildings, furniture, and props from **177 modular mid-poly parts** across 13 categories and **16 starter templates**, with hierarchical parent/child bone rigging, custom PBR textures, `.glb` / Saved 3D Prop / Saved 3D Character import, Image → 3D Quick Sculpt, an automatic **10-clip RPG pose suite**, and one-click export to both rigged 3D `.glb` models and animated `8D` / `4D` / side-view 2D sprite sheets — plus sharing in the new **Assemblies** Steam Workshop category.
+- **Forge › 2D/3D Prop Builder — Buildings & Structures + Wasteland & Salvage:** 12 new futuristic city/infrastructure forms (10 skyscraper archetypes, domes, curved railway & maglev tracks with curve-following UVs, pools, water pipes, dumpsters, holo-billboards) and 18 upgraded post-apocalyptic & cyberpunk salvage props.
+- **Visual Event Node Editor (PR #145) & Target Flash on States / Enemy About-to-Act (PR #146):** lossless interactive node-graph view in **Event Editor › Contents**, plus persistent state flashes (`Frozen`, etc.) and pre-action enemy telegraph flashes.
+- **Tileset 3D Walls, Pitched Roofs & Per-Cell Map Wall Heights:** pair any wall and roof tile across A1–A5 and B–G, one-click **Auto-pair A3 / A4**, **Flat / Pitched** roofs, custom heights up to **512** tiles, and per-cell wall-height painting on the map.
+- **In-App Steam Workshop Browse, Audio Auditioning & Assemblies:** search, filter, subscribe, and audition **Music**, **Sound**, and **Voice** creations with **▶ Play / ■ Stop** inside the editor without leaving Forge.
+- **2D Map Workflow & Studio Upgrades (PR #147 & Polish):** `File › Recent Projects`, flip/rotate brush buttons (`X`, `Y`, `Z`, `Shift+Z`), accurate single-layer right-click picking & copy/paste/cut, Existing-Folder Picker, smooth cursor-anchored UI Layout zoom, upgraded Character Builder eyes/hair/skin + 6 new Everyday garments, and inline model download progress bars in Music Generator & Voiceover Studio.
+- **Buttery-Smooth 3D Roaming, Map Transitions & High-Speed Streaming:** eliminated mid-walk and cross-map micro-stutters, fixed ladder followers and prop collision, sped up large 3D map editor switching, cut high-speed 6-map Shuttle streaming hitches by over 60%, and fixed Web Editor 3D model loading.
 
-
-https://github.com/user-attachments/assets/e41a5537-a4aa-449d-ad14-a1fb3afc07c0
-
-
-https://github.com/user-attachments/assets/62668c1b-f1ee-4f49-99f5-e9c9c34d81f6
-
-
-https://github.com/user-attachments/assets/c8daa0ec-787a-4e54-9611-72ddd870e2e3
-
-
-https://github.com/user-attachments/assets/44f4b954-d3e2-40b5-859e-f57c92c8d569
-
-
-https://github.com/user-attachments/assets/52ce33f1-f0cf-4f23-b092-c91db54821e3
-- **Forge › Icon Generator:** draw 32×32 pixel-art icons offline on your computer and drag, flip, rotate, or place them straight into your project's IconSet.
-- **Music Generator Takes Organizer & live Mix & Effects:** 36 expanded RPG styles, real-folder take management, and live Auto-Level, 3-band EQ, filters, seamless-looping reverb, and 10 presets.
-- **3D Prop Builder, Animation Generators & Steam Workshop:** customizable walkable **Elevators** with animated doors, rigged animations across existing 3D props, upgraded 2D/3D animations with faster startup, and Steam Workshop organized by Forge category.
-- **3D Worlds & Editor workflow:** **Doors in one step** and **Polygon Lasso** in 3D Models, **Tileset tiles as 3D materials**, shaped **Custom Openings**, **Crouching**, **3D Map Fog**, **Custom Extra Resource Pools**, **Folders & Sorting** (Database, Switches/Variables, Map Events), and **Map Reference Tracking & Bulk Replacement**.
-- **Smoother 3D on laptops and built-in graphics:** up to 60 fps with vsync on Intel Iris Xe, shorter first-launch pauses, and snappier Character and Prop Builder previews.
-- **Community contributions:** 3D Map Fog, Custom Extra Resource Pools, Database/Event Folders & Sorting, Map Reference Tracking & Bulk Replacement, Common Event Hooks, random-range event commands, and Custom Quick Events (pull requests 126–141).
-
-See the [0.99.8.5 notes](docs/posts/release-notes-0.99.8.5.md), the [plugin guide](docs/PLUGIN-DEVELOPMENT.md) and [open items](docs/OPEN-ITEMS.md).
+See the [0.99.8.6 notes](docs/posts/release-notes-0.99.8.6.md), the [plugin guide](docs/PLUGIN-DEVELOPMENT.md) and [open items](docs/OPEN-ITEMS.md).
 
 ## Repository Layout
 
@@ -70,8 +55,8 @@ RPGReactor/
 ## Documentation
 
 - [Editor README](editor/README.md): detailed feature list, source launch steps, project structure, shortcuts, and technical notes.
-- [Latest release notes](docs/posts/release-notes-0.99.8.5.md): features and screenshots for 0.99.8.5.
-- [Previous release notes](docs/posts/release-notes-0.99.8.4.md): features and fixes in 0.99.8.4.
+- [Latest release notes](docs/posts/release-notes-0.99.8.6.md): features and screenshots for 0.99.8.6.
+- [Previous release notes](docs/posts/release-notes-0.99.8.5.md): features and fixes in 0.99.8.5.
 - [Changelog](CHANGELOG.md): upcoming development and previous releases.
 - [Current status](docs/STATUS.md): the verified state of the tree, runtime defaults, test results, and open work.
 - [Online worlds](docs/DESIGN-ONLINE.md): using Online Server today, measured capacity and the plan.
@@ -113,9 +98,10 @@ RPGReactor/
 - **The Forge, in-editor asset generators**:
   - **Animation Generator**: 76 procedural 2D animations across eight categories, including Portal, with layered composition, per-layer keyframe timelines, a 3D shape pipeline, custom textures, and export to bake-ready sprite sheets or animated GIFs.
   - **Effekseer Animation Generator**: create native Effekseer particle effects (`.efkefc`) from 106 recipes across nine categories without the external Effekseer editor: 21 sci-fi interface instruments with user-typed text, physical battle hits, 15 energy recipes, elements, a custom-effect Composer, and more; wireframe or solid-textured rendering with custom texture upload; layers, keyframes with texture cross-fades, live in-editor preview through the game's own Effekseer runtime, and one-click export. The tracked suite validates generated format/model round trips, every recipe at default/extreme/swept values, composition, and real-WASM playback.
-  - **3D Character Builder**: shape humans, humanoid species and creatures with sliders and pickers, dress them from a catalog of 152 garments, 74 outfit presets and 84 accessories, and save them as rigged GLB models with 51 poses and motions, expressions and speech. Characters also export as 2D sprite sheets, battlers and face portraits. Default human faces and body appearance are still under review. See the [guide](docs/CHARACTER-BUILDER.md).
+  - **2D/3D Character Builder**: shape humans, humanoid species and creatures with sliders and pickers, dress them from a catalog of 158 garments, 77 outfit presets and 84 accessories, and save them as rigged GLB models with 51 poses and motions, expressions and speech. Characters also export as 2D sprite sheets, battlers and face portraits. Default human faces and body appearance are still under review. See the [guide](docs/CHARACTER-BUILDER.md).
   - **Character Creation**: let players choose an actor or build their own 3D character inside the game, single player or online, with the same tools and catalog. See the [guide](docs/DESIGN-ONLINE.md#using-it-today).
-  - **3D Prop Builder**: build flags, props made from pictures, weapons, wearables, containers, furniture and vehicles, and save them as 3D models. See the [guide](docs/PROP-BUILDER.md).
+  - **2D/3D Prop Builder**: build flags, props made from pictures, weapons, wearables, containers, furniture, vehicles, futuristic Buildings & Structures (10 skyscraper archetypes, domes, curved train tracks, pools, street props), and 18 Wasteland & Salvage props, and export them as 3D models or 2D sprite sheets. See the [guide](docs/PROP-BUILDER.md).
+  - **2D/3D Assembly Builder**: modular kitbashing studio with 177 mid-poly parts across 13 categories, 16 starter templates, custom PBR textures, `.glb` / Saved 3D Prop / Saved 3D Character import, Image → 3D Quick Sculpt, hierarchical bone parenting, an automatic 10-clip RPG pose suite, and one-click export to both rigged 3D `.glb` models and animated `8D` / `4D` / side-view 2D sprite sheets, with dedicated **Assemblies** Steam Workshop sharing.
   - **Sound Effect Generator**: procedural sfxr-style sound design on Web Audio, baked to WAV, OGG or MP3 in the project's `audio/se/`. 29 archetypes across RPG SFX and tuned instruments, six waveforms including a physically modelled Karplus-Strong pluck, 27 parameters, live waveform/envelope/pitch visualizers, and a 16-step sequencer for jingles and stingers.
   - **Voiceover Studio**: speak a line with text to speech (28 English voices, on your computer), record it from a microphone or open a sound file, and make it any voice: pitch and size apart, speed, expression, breath, growl, metal, radio, chorus, echo and room. Saved to the project, anywhere on disk, or kept as a voice to reuse and share on the Workshop. See the [guide](docs/VOICEOVER-STUDIO.md).
 - **Build & deploy**: one-click isolated playtests; cross-platform game packaging for Windows, macOS, Linux, and Web, where a Web build can pack its files into a few zip archives read on demand, for hosts that limit file count and size; optional Linux AppImages for games and the editor; configurable NW.js releases and runtime locales; optional staged PNG/audio optimization; a Don't bundle unused files option that leaves out the files a game never uses, plugins and playtests included; and an editor distribution builder with SHA-256 checksums. Eligible full desktop packages default to an exact-NW.js-version H.264/AAC codec overlay verified by a trusted archive hash plus extracted-binary validation; users can disable it, and Web/Minimal packages never include it. Every overlay carries machine-readable provenance, recorded archive/binary hashes, the complete LGPL text, corresponding-source/build references, and a patent notice.

@@ -1,6 +1,6 @@
 # Current status
 
-**0.99.8.6** is in development since 2026-12-18. **0.99.8.5** is released (2026-12-18 UTC): see the [release notes](posts/release-notes-0.99.8.5.md) and [changelog](../CHANGELOG.md). Signed binaries and itch publication are separate; the last binary release is 0.99.2.
+**0.99.8.6** is cutting on 2026-12-20: see the [release notes](posts/release-notes-0.99.8.6.md) and [changelog](../CHANGELOG.md). Signed binaries and itch publication are separate; the last binary release is 0.99.2.
 
 ## Version and validation
 
@@ -8,7 +8,7 @@ Each area keeps its latest check.
 
 - **Release:** [0.99.8.5](https://github.com/Psychronic-Games/RPGReactor/releases/tag/v0.99.8.5) is Latest source (2026-12-18 UTC). Native binaries: [release checklist](RELEASE-CHECKLIST.md).
 - **Steam:** the 0.99.8.4 build passed build review (owner, 2026-12-16); release 21 January 2027 ([STORE-PAGE.md](steam/STORE-PAGE.md)).
-- **Runtime:** **0.99.8.6**, revision **20261218.5**, NW.js **0.120.0** (`nwjs-win`, `nwjs-linux` and, since 2026-11-29, `nwjs-mac`), PixiJS **8.22.0**, Three.js **0.187.0** (a plugin's own three.js is kept apart: `PluginManager.ownThree`); synced on the desktop into all 21 bundled projects (2026-12-18; sync the MSI's when pulled there).
+- **Runtime:** **0.99.8.6**, revision **20261219.4**, NW.js **0.120.0** (`nwjs-win`, `nwjs-linux` and, since 2026-11-29, `nwjs-mac`), PixiJS **8.22.0**, Three.js **0.187.0** (a plugin's own three.js is kept apart: `PluginManager.ownThree`); synced on the desktop into all 21 bundled projects (2026-12-19; sync the MSI's when pulled there).
 - **Legacy imports** (2026-10-29): timer/event logic, BMP/XYZ art, RTP discovery, nested assets and repeat imports refined; source gaps are reported. [Audit and limits](IMPORTING-LEGACY-PROJECTS.md#reliability-audit).
 - **Node suites, local** (2026-12-18, 0.99.8.5 cut): the whole suite, 11,457 passed, 12 skipped, none failed.
 - **Node suites, CI** (2026-12-18): main green on [run 50394878656](https://github.com/Psychronic-Games/RPGReactor/actions/runs/50394878656) (0.99.8.5 release).
@@ -25,8 +25,7 @@ Each area keeps its latest check.
 - **User Interfaces in the game** (runtime 20261015.3): a copy of the tester's AbyssGazes with all 17 roles bound, on Linux and under Wine as Windows, 33 of 33 by real keys: every scene replacement used for its job (save, load, buy, rename, equip), the Classic HUD and Victory, the Tactical, Action and First Person HUDs, and custom interfaces in play (a map event's terminal with Text Input, a called interface, an overlay HUD on a switch). Editor: Angle drawn, picked and resized as in the game; the Use as notice binds by a real click. Not checked: touch on a phone, real Windows hardware.
 - **Editor map loading** (2026-10-23): North Haven rebuilds in 0.64 s, down from 1.42, on the i5 and RTX 3060; maps 1 and 5 not yet rechecked on the RTX after the driver fix. [Limits](PERFORMANCE.md).
 
-- **Forge:** humans have a new head of their own (`CharacterHeadSwap.js`, since 2026-11-29), on a fixed neck ring since 11-30. Visual acceptance open; faces are worked on in a separate session. Plan: [CHARACTER-ASSEMBLY.md](CHARACTER-ASSEMBLY.md). Props **62**; clothing Preview 61.
-- **0.99.4 presentation:** metal, interpolation, uncapped rendering and F2 checks pass; native controlled clocks at 50/60/144/180 Hz preserve game speed. Auto uses a 60 FPS stability floor. Motorcycle FOV and crossing shadows have native coverage. Border captures bind safe inputs; 85 focused tests and the native westbound reproducer pass without GL warnings. Physical throughput remains unmeasured; evidence is in [PERFORMANCE.md](PERFORMANCE.md).
+- **Forge:** humans have a new head (`CharacterHeadSwap.js`), visual acceptance open ([CHARACTER-ASSEMBLY.md](CHARACTER-ASSEMBLY.md)). Prop Builder adds Buildings & Structures and 18 Wasteland & Salvage props; Assembly Builder adds 177 parts, 16 templates, 10 RPG poses, 2D sprite sheets, and Steam Workshop **Assemblies**.
 
 ## What is built
 

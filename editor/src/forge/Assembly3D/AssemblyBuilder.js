@@ -3016,11 +3016,15 @@ class AssemblyBuilder {
             const inp = this.root?.querySelector('.rr-c3d-name-input');
             if (inp) inp.value = name;
         }
-        const saved = await RRForgeDesigns.save(this._designsDir(), this.designGroup, name, {
-            data: { builder: 'assembly3d', version: 1, recipe: JSON.parse(JSON.stringify(this.recipe)) },
-            thumbnail: this._thumbnail(),
-            previous: this._openedDesign
-        }, (s, v) => this._t(s, v));
+        const saved = await RRForgeDesigns.save(
+            this._designsDir(),
+            this.designGroup,
+            name,
+            { builder: 'assembly3d', version: 1, recipe: JSON.parse(JSON.stringify(this.recipe)) },
+            this._thumbnail(),
+            this._openedDesign,
+            (s, v) => this._t(s, v)
+        );
         if (!saved) return;
         this._openedDesign = { group: this.designGroup, name };
         this._renderDesignGroups();

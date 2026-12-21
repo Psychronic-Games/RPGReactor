@@ -448,6 +448,15 @@ test('custom assemblies generate full 10-clip RPG pose suite, opposite-phase str
     assert.equal(SpriteSheet.resolveClip('dead', has), 'down');
 });
 
+test('AssemblyBuilder.saveDesign passes 7-arg signature to RRForgeDesigns.save (record + thumbnail)', () => {
+    const src = fs.readFileSync(path.join(root, 'src', 'forge', 'Assembly3D', 'AssemblyBuilder.js'), 'utf8');
+    const idx = src.indexOf('async saveDesign()');
+    assert.ok(idx > 0, 'saveDesign method exists');
+    const body = src.slice(idx, idx + 900);
+    assert.match(body, /RRForgeDesigns\.save\(\s*this\._designsDir\(\),\s*this\.designGroup,\s*name,\s*\{\s*builder:\s*'assembly3d',\s*version:\s*1,\s*recipe:/);
+    assert.match(body, /this\._thumbnail\(\),\s*this\._openedDesign,\s*\(s, v\) => this\._t\(s, v\)/);
+});
+
 test('splitMirror viewport mode separates mirrored halves with identical triangle count and exact GPU delta transform equivalence', () => {
     const basePart = Model.newPart('wing', { id: 'w1', name: 'Wing', pos: [1.2, 0.8, -0.3], rot: [12, 25, -18], scale: [1.4, 0.25, 1.1], mirrorX: true });
     const merged = Model.build({ parts: [basePart] }, {}, { textureSize: 64, ground: false });
