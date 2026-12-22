@@ -18384,7 +18384,8 @@ Reactor3D.LayeredParts = {
         for (const shape of shapes) {
             const e = extent(shape.array);
             // As three does: a shape that moves its vertices reaches from the box's corners by its own least and greatest moves.
-            if (relative) { reach(box, box[0] + e[0], box[1] + e[1], box[2] + e[2]); reach(box, box[3] + e[3], box[4] + e[4], box[5] + e[5]); }
+            // Both corners are taken before either is reached to (three since r188).
+            if (relative) { const [x0, y0, z0, x1, y1, z1] = box; reach(box, x0 + e[0], y0 + e[1], z0 + e[2]); reach(box, x1 + e[3], y1 + e[4], z1 + e[5]); }
             else { reach(box, e[0], e[1], e[2]); reach(box, e[3], e[4], e[5]); }
         }
         const cx = (box[0] + box[3]) * 0.5, cy = (box[1] + box[4]) * 0.5, cz = (box[2] + box[5]) * 0.5;
