@@ -1295,7 +1295,9 @@
             haze.setAttribute("color", new THREE.BufferAttribute(colours, 4));
             haze.setIndex(new THREE.BufferAttribute(g.hazeIndex, 1));
             haze.boundingSphere = geometry.boundingSphere.clone();
-            const material = new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true, transparent: true, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+            const material = new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+            // The ground underneath already contains the map fog colour. Fade the horizon overlay out through it.
+            material.onBeforeCompile = R.applyAdditiveFog;
             const mesh = lay(new THREE.Mesh(haze, material), this.belowGroup(), floor.renderOrder + 0.5);
             mesh.userData.rrSurroundOwn = true;
             mesh.visible = false;
