@@ -9940,18 +9940,18 @@ Reactor3D.MapScene.prototype.addSkyImage = function(sky, bitmap, tileSize) {
     material.onBeforeCompile = function(shader, renderer) {
         if (typeof skyCompile === "function") skyCompile.call(this, shader, renderer);
         shader.vertexShader = shader.vertexShader.replace("#include <project_vertex>", "#include <project_vertex>\n\tgl_Position.z = gl_Position.w * 0.99999;");
-        // Distant air blends into the horizon while the sky overhead remains visible.
+        // Fog is strongest near the horizon, with a shorter path through the air overhead.
         shader.vertexShader = "varying vec3 rrSkyRay;\n" + shader.vertexShader.replace(
             "#include <project_vertex>", "rrSkyRay = position;\n#include <project_vertex>");
         shader.fragmentShader = "varying vec3 rrSkyRay;\n" + shader.fragmentShader.replace("#include <fog_fragment>", [
             "#ifdef USE_FOG",
+            "float rrSkyDepth = " + radius.toFixed(1) + " * mix(1.0, 0.2, smoothstep(0.0, 1.0, normalize(rrSkyRay).y));",
             "#ifdef FOG_EXP2",
-            "float rrSkyFog = 1.0 - exp(-fogDensity * fogDensity * " + (radius * radius).toFixed(1) + ");",
+            "float rrSkyFog = 1.0 - exp(-fogDensity * fogDensity * rrSkyDepth * rrSkyDepth);",
             "#else",
-            "float rrSkyFog = smoothstep(fogNear, fogFar, " + radius.toFixed(1) + ");",
+            "float rrSkyFog = smoothstep(fogNear, fogFar, rrSkyDepth);",
             "#endif",
-            "float rrHorizon = 1.0 - smoothstep(0.0, 0.38, normalize(rrSkyRay).y);",
-            "gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, rrSkyFog * rrHorizon);",
+            "gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, rrSkyFog);",
             "#endif"
         ].join("\n"));
         // The sky of the map over this one (Reactor3D.Levels) is seen only through the openings up to it: where
