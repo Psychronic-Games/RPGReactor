@@ -1764,16 +1764,20 @@ Reactor3D.emitPiece = function(piece, base, out, hidden) {
     // A box may carry its own colour over the material (a shutter's paint, a flower): [r, g, b], 0-1; else the piece's tint.
     const own = piece.tint ? [1, 3, 5].map(i => parseInt(piece.tint.slice(i, i + 2), 16) / 255) : null;
     let tint = null;
-    const pushVert = (p, nx, ny, nz, shade, ay, ax, az) => {
+    // World-space UVs give narrow fence rails and posts only a sliver of
+    // the image. Map the whole material onto each face so its pattern shows.
+    const fenceUv = piece.kind === "fence" ? [[0, 0], [1, 0], [1, 1], [0, 1]] : null;
+    const pushVert = (p, nx, ny, nz, shade, ay, ax, az, uv) => {
         out.positions.push(p[0], p[1], p[2]);
         if (out.normals) out.normals.push(nx, ny, nz);
-        if (ay >= ax && ay >= az) out.uvs.push(p[0], p[2]);
+        if (uv) out.uvs.push(uv[0], uv[1]);
+        else if (ay >= ax && ay >= az) out.uvs.push(p[0], p[2]);
         else if (ax >= az) out.uvs.push(p[2], p[1]);
         else out.uvs.push(p[0], p[1]);
         if (tint) out.colors.push(shade * tint[0], shade * tint[1], shade * tint[2]);
         else out.colors.push(shade, shade, shade);
     };
-    const tri = (a, b, c) => {
+    const tri = (a, b, c, uvA, uvB, uvC) => {
         const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
         const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
         let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
@@ -1782,13 +1786,17 @@ Reactor3D.emitPiece = function(piece, base, out, hidden) {
         const shade = shadeFor(nx, ny, nz);
         const ax = Math.abs(nx), ay = Math.abs(ny), az = Math.abs(nz);
         const v0 = out.indices ? out.positions.length / 3 : 0;
-        pushVert(a, nx, ny, nz, shade, ay, ax, az);
-        pushVert(b, nx, ny, nz, shade, ay, ax, az);
-        pushVert(c, nx, ny, nz, shade, ay, ax, az);
+        pushVert(a, nx, ny, nz, shade, ay, ax, az, uvA);
+        pushVert(b, nx, ny, nz, shade, ay, ax, az, uvB);
+        pushVert(c, nx, ny, nz, shade, ay, ax, az, uvC);
         if (out.indices) out.indices.push(v0, v0 + 1, v0 + 2);
     };
     const quad = (a, b, c, d) => {
-        if (!out.indices) { tri(a, b, c); tri(a, c, d); return; }
+        if (!out.indices) {
+            tri(a, b, c, fenceUv?.[0], fenceUv?.[1], fenceUv?.[2]);
+            tri(a, c, d, fenceUv?.[0], fenceUv?.[2], fenceUv?.[3]);
+            return;
+        }
         let ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
         let vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
         let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
@@ -1803,10 +1811,10 @@ Reactor3D.emitPiece = function(piece, base, out, hidden) {
         const shade = shadeFor(nx, ny, nz);
         const ax = Math.abs(nx), ay = Math.abs(ny), az = Math.abs(nz);
         const v0 = out.positions.length / 3;
-        pushVert(a, nx, ny, nz, shade, ay, ax, az);
-        pushVert(b, nx, ny, nz, shade, ay, ax, az);
-        pushVert(c, nx, ny, nz, shade, ay, ax, az);
-        pushVert(d, nx, ny, nz, shade, ay, ax, az);
+        pushVert(a, nx, ny, nz, shade, ay, ax, az, fenceUv?.[0]);
+        pushVert(b, nx, ny, nz, shade, ay, ax, az, fenceUv?.[1]);
+        pushVert(c, nx, ny, nz, shade, ay, ax, az, fenceUv?.[2]);
+        pushVert(d, nx, ny, nz, shade, ay, ax, az, fenceUv?.[3]);
         out.indices.push(v0, v0 + 1, v0 + 2, v0, v0 + 2, v0 + 3);
     };
     const shapes = this.pieceShapes(piece.kind, piece);

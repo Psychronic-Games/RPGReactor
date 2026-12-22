@@ -535,7 +535,7 @@ test('fog saves with ambient light, survives undo, and configures the runtime sc
     }
 });
 
-test('the editor Lighting toggle suppresses the preview without editing the map or disabling fog', () => {
+test('the editor Lighting toggle suppresses the preview and fog together without editing the map', () => {
     const lights = [];
     const ambient = [];
     const { manager, map } = lightingStage({ Reactor3D: {
@@ -551,7 +551,8 @@ test('the editor Lighting toggle suppresses the preview without editing the map 
     const receivedFog = [];
     manager.mapEditor3D = () => ({
         isEnabled: () => true,
-        mapScene: { setMapFog: value => receivedFog.push(value), syncLights() {} }
+        applyAtmosphere: (mapData, enabled) => receivedFog.push({ mapData, enabled }),
+        mapScene: { syncLights() {} }
     });
     manager._update3DRing = () => {};
     manager._requestViews = () => {};
@@ -559,7 +560,7 @@ test('the editor Lighting toggle suppresses the preview without editing the map 
     manager.feed3D(0);
     assert.deepEqual(lights, [0]);
     assert.deepEqual(ambient, [null]);
-    assert.deepEqual(receivedFog, [fog]);
+    assert.deepEqual(receivedFog, [{ mapData: map, enabled: false }]);
     assert.equal(manager.lit(map, 0, true, false), true);
     assert.equal(MapLights.snapshot(map), before);
 });
@@ -582,6 +583,8 @@ test('MapEditor3D.syncBackdrop follows active map fog color and restores theme s
         ed.syncBackdrop({ reactor3d: { lighting: { fog: { mode: 'linear', color: '#445566', near: 4, far: 20 } } } });
         assert.equal(scene.background, firstBg, 'updates scene.background in place');
         assert.equal(scene.background.value, '#445566');
+        ed.syncBackdrop({ reactor3d: { lighting: { fog: { mode: 'linear', color: '#445566' } } } }, false);
+        assert.equal(scene.background.value, 0x1a1a1a, 'the preview toggle hides the fog-colored backdrop');
         ed.syncBackdrop({ reactor3d: { lighting: {} } });
         assert.equal(scene.background.value, 0x1a1a1a, 'restores editor theme backdrop when fog is off');
     } finally {

@@ -1403,20 +1403,20 @@ class MapEditor3D {
      * Give the scene its backdrop: the editor's own theme colour behind the
      * map, so the viewport does not fight whatever palette is in use.
      */
-    applyAtmosphere(mapData) {
+    applyAtmosphere(mapData, previewLighting = globalThis.window?.reactor?.lightingManager?.previewLighting !== false) {
         if (!this.mapScene) return;
         const scene = this.mapScene.scene();
-        if (typeof this.syncBackdrop === 'function') this.syncBackdrop(mapData);
+        if (typeof this.syncBackdrop === 'function') this.syncBackdrop(mapData, previewLighting);
         else scene.background = new THREE.Color(this.skyColour());
-        if (typeof this.mapScene.setMapFog === 'function') this.mapScene.setMapFog(mapData?.reactor3d?.lighting?.fog);
+        if (typeof this.mapScene.setMapFog === 'function') this.mapScene.setMapFog(previewLighting ? mapData?.reactor3d?.lighting?.fog : undefined);
         else scene.fog = null;
     }
 
     /** Match the editor backdrop to the active map fog colour, or restore the theme sky when fog is off. */
-    syncBackdrop(mapData = this.currentMap?.()) {
+    syncBackdrop(mapData = this.currentMap?.(), previewLighting = true) {
         if (!this.mapScene) return;
         const scene = this.mapScene.scene();
-        const fog = typeof Reactor3D !== 'undefined' && Reactor3D.normalizeMapFog
+        const fog = previewLighting && typeof Reactor3D !== 'undefined' && Reactor3D.normalizeMapFog
             ? Reactor3D.normalizeMapFog(mapData?.reactor3d?.lighting?.fog)
             : { mode: 'none' };
         const want = fog.mode !== 'none' ? fog.color : this.skyColour();
