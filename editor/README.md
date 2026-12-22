@@ -494,7 +494,7 @@ Database shortcuts are scoped to the active database section. The Types workspac
 ## Technical Details
 
 - **Runtime**: NW.js; deployment defaults to the editor's runtime version and also supports pinning a specific release
-- **Rendering**: PixiJS 8.22.0 for 2D and Three.js 0.187.0 for 3D maps and models, with compatibility shims and bundled PIXI 7-era library support for imported RPG Maker projects/plugins
+- **Rendering**: PixiJS 8.22.0 for 2D and Three.js 0.188.0 for 3D maps and models, with compatibility shims and bundled PIXI 7-era library support for imported RPG Maker projects/plugins
 - **Animation Effects**: Effekseer
 - **Data Format**: RPG Maker MZ-compatible JSON plus stock MV-compatible LZString saves. The MV compatibility layer supports synchronous YEP-style local/browser save APIs, including custom directory, filename, and web-storage key contracts
 - **Tile Size**: 64, 48, 32, 24, 16, or 8 pixels. Sheet layouts stay fixed; image dimensions scale with the tile size. B–G sheets are each 16×16 tiles.

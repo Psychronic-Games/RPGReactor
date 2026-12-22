@@ -46,7 +46,7 @@ function Reactor3D() {
 
 Reactor3D.LIB_URL = "js/libs/three.js";
 /** The three.js release js/libs/three.js holds; a THREE of another release is a plugin's own (PluginManager.ownThree). */
-Reactor3D.THREE_REVISION = "187";
+Reactor3D.THREE_REVISION = "188";
 /**
  * The one route for whatever changes a model's material after it is made: its colour, opacity, see-through and
  * depth flags, its picture, the uniform holders in its `userData` (rrBlend, rrDissolve, rrCutBody, rrFightStump,
