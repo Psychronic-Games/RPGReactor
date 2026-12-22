@@ -490,6 +490,7 @@ class ProjectManager {
             }
 
             await this.copyRuntimeIntoProject(runtimePath, jsPath, true);
+            this.ensureDefaultWoodMaterial(projectPath);
 
             // Seed the Reactor plugin manifest from the project's RPG Maker
             // manifest so an imported plugin configuration keeps working.
@@ -955,6 +956,24 @@ class ProjectManager {
         this.writeSolidPng(this.path.join(targetPath, 'img', 'system', 'IconSet.png'), 512, 512, [0, 0, 0, 0]);
         this.writeStarterSystemImages(this.path.join(targetPath, 'img', 'system'));
         this.copyEditorIcon(targetPath);
+        this.ensureDefaultWoodMaterial(targetPath);
+    }
+
+    /** Door and window trim can ask for Wood even when no piece names it. */
+    ensureDefaultWoodMaterial(projectPath) {
+        const template = this.getTemplateProjectPath();
+        if (!template) return;
+        const source = this.path.join(template, 'img', 'materials', 'Wood.png');
+        if (!this.fs.existsSync(source)) return;
+        const folder = this.path.join(projectPath, 'img', 'materials');
+        const target = this.path.join(folder, 'Wood.png');
+        if (this.fs.existsSync(target) || this.fs.existsSync(target + '_')) return;
+        this.fs.mkdirSync(folder, { recursive: true });
+        try {
+            this.fs.copyFileSync(source, target, this.fs.constants.COPYFILE_EXCL);
+        } catch (error) {
+            if (error.code !== 'EEXIST') throw error;
+        }
     }
 
     ensureDirectories(rootPath, directories) {
