@@ -335,6 +335,20 @@ Limits:
 
 They are stored as `rrHitAnimations: { hit, critical, drain, absorb, barrier, attackCritical }`, animation ids, on the record or in `System.json`. Only what is set is stored.
 
+## Hit frames
+
+Off by default: tick **Hit Frames** in **Database › Reactor Features**. **Database › Animations** then has a **Hit Frames** box above the timings. It takes frame numbers, such as `6, 14, 22`, counted as the timings below it are. A skill, item or weapon showing the animation lands its hits on those frames.
+
+- A target's first hit lands on the first frame, its second on the second. Hits past the last one land on the last one; frames left over do nothing. The number of hits, their targets and their damage are the skill's own.
+- When the animation plays on several targets, each target is hit on the same frames of it.
+- When the animation plays again for each hit (Attack Times, random targets), each hit lands on the first frame of its own.
+- An animation with an empty box keeps its timing exactly.
+- An action whose animation plays once still ends when it did before, so an early hit does not start the next action early.
+
+With VisuStella Battle Core, a skill with its own action sequence keeps its timing: its **Action Effect** steps say when each hit falls. So does a Reactor Action Sequence. Without Battle Core, the battle log shows each result before the next hit, so frames close together are stretched.
+
+They time the battle screen only, not battles on the map. They are stored as `rrHitFrames` on the animation in `Animations.json`, ascending and counted from 0.
+
 ## Assigning sequences
 
 Skills, items, weapons, classes, actors and enemies each have an **Action Sequence** card with one choice. The card's priority line shows the lookup order:

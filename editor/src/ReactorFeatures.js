@@ -66,6 +66,12 @@
             plugins: []
         },
         {
+            id: 'hitFrames', tier: 'basic', flag: 'rrFeatures.hitFrames', default: false,
+            label: 'Hit Frames',
+            description: 'Frames of a battle animation that hits land on, one after another.',
+            plugins: []
+        },
+        {
             id: 'unsellableItems', tier: 'basic', flag: 'rrFeatures.unsellableItems', default: true,
             label: 'Unsellable Items',
             description: 'Items and equipment marked as not for sale.',

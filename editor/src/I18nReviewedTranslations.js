@@ -18651,3 +18651,28 @@ globalThis.RR_REVIEWED_TRANSLATIONS.sections.pl.Vehicles = 'Pojazdy';
  };
  for(const [locale,values]of Object.entries(rows)){if(values.length!==keys.length)throw Error('Hit Animations translation count: '+locale);keys.forEach((key,i)=>globalThis.RR_REVIEWED_TRANSLATIONS.text[locale][key]=values[i]);}
 }
+
+// Hit Frames. Machine-assisted first pass; review welcome.
+{
+ const keys=["Hit Frames","Frames of a battle animation that hits land on, one after another.","The frames a hit lands on, such as 6, 14, 22: the first hit on the first, the second on the second, further hits on the last. Empty: hits land when they always did."];
+ const rows={
+ "ja":["ヒットフレーム","ヒットが順に入る戦闘アニメーションのフレーム。","ヒットが入るフレーム（例：6, 14, 22）。1回目は最初、2回目は2番目、それ以降は最後のフレームに入ります。空欄：従来どおりのタイミングです。"],
+ "zh-Hant":["命中影格","戰鬥動畫中各次命中依序落下的影格。","命中落下的影格，例如 6, 14, 22：第一擊在第一個，第二擊在第二個，之後的都在最後一個。留空：命中時機與原本相同。"],
+ "zh-Hans":["命中帧","战斗动画中各次命中依次落下的帧。","命中落下的帧，例如 6, 14, 22：第一击在第一个，第二击在第二个，之后的都在最后一个。留空：命中时机与原来相同。"],
+ "ko":["적중 프레임","전투 애니메이션에서 적중이 차례로 들어가는 프레임.","적중이 들어가는 프레임(예: 6, 14, 22). 첫 번째 적중은 첫 프레임, 두 번째는 두 번째 프레임, 그 이후는 마지막 프레임에 들어갑니다. 비워 두면 기존 타이밍 그대로입니다."],
+ "es":["Fotogramas de golpe","Fotogramas de una animación de batalla en los que caen los golpes, uno tras otro.","Los fotogramas en los que cae un golpe, como 6, 14, 22: el primero en el primero, el segundo en el segundo y los demás en el último. Vacío: los golpes caen cuando siempre."],
+ "pt":["Quadros de acerto","Quadros de uma animação de batalha em que os golpes acertam, um após o outro.","Os quadros em que um golpe acerta, como 6, 14, 22: o primeiro no primeiro, o segundo no segundo e os demais no último. Vazio: os golpes acertam quando sempre acertaram."],
+ "fr":["Images d'impact","Images d'une animation de combat sur lesquelles les coups portent, l'un après l'autre.","Les images sur lesquelles un coup porte, par exemple 6, 14, 22 : le premier sur la première, le deuxième sur la deuxième, les suivants sur la dernière. Vide : les coups portent au moment habituel."],
+ "it":["Fotogrammi del colpo","Fotogrammi di un'animazione di battaglia su cui cadono i colpi, uno dopo l'altro.","I fotogrammi su cui cade un colpo, come 6, 14, 22: il primo sul primo, il secondo sul secondo, gli altri sull'ultimo. Vuoto: i colpi cadono quando hanno sempre fatto."],
+ "de":["Trefferbilder","Bilder einer Kampfanimation, auf denen die Treffer nacheinander landen.","Die Bilder, auf denen ein Treffer landet, etwa 6, 14, 22: der erste auf dem ersten, der zweite auf dem zweiten, weitere auf dem letzten. Leer: Treffer landen wie bisher."],
+ "ru":["Кадры попадания","Кадры боевой анимации, на которых попадания происходят одно за другим.","Кадры, на которых происходит попадание, например 6, 14, 22: первое на первом, второе на втором, остальные на последнем. Пусто: попадания происходят как всегда."],
+ "pl":["Klatki trafienia","Klatki animacji bitewnej, na których kolejno padają trafienia.","Klatki, na których pada trafienie, np. 6, 14, 22: pierwsze na pierwszej, drugie na drugiej, dalsze na ostatniej. Puste: trafienia padają jak dotąd."],
+ "el":["Καρέ χτυπήματος","Καρέ ενός κινούμενου μάχης στα οποία πέφτουν τα χτυπήματα, το ένα μετά το άλλο.","Τα καρέ στα οποία πέφτει ένα χτύπημα, όπως 6, 14, 22: το πρώτο στο πρώτο, το δεύτερο στο δεύτερο, τα υπόλοιπα στο τελευταίο. Κενό: τα χτυπήματα πέφτουν όπως πάντα."],
+ "ar":["إطارات الإصابة","إطارات رسم القتال المتحرك التي تقع عليها الإصابات واحدة تلو الأخرى.","الإطارات التي تقع عليها الإصابة، مثل 6, 14, 22: الأولى على الأول والثانية على الثاني وما بعدها على الأخير. فارغ: تقع الإصابات في وقتها المعتاد."],
+ "tr":["İsabet Kareleri","Bir savaş animasyonunda isabetlerin sırayla geldiği kareler.","İsabetin geldiği kareler, örneğin 6, 14, 22: ilki ilkinde, ikincisi ikincisinde, sonrakiler sonuncusunda. Boş: isabetler her zamanki anında gelir."],
+ "id":["Frame Kena","Frame animasi pertempuran tempat serangan kena satu demi satu.","Frame saat serangan kena, misalnya 6, 14, 22: yang pertama di frame pertama, yang kedua di frame kedua, sisanya di frame terakhir. Kosong: serangan kena seperti biasa."],
+ "vi":["Khung hình trúng đòn","Các khung hình của hoạt ảnh chiến đấu mà đòn trúng lần lượt.","Các khung hình mà đòn trúng, ví dụ 6, 14, 22: đòn đầu ở khung đầu, đòn thứ hai ở khung thứ hai, các đòn sau ở khung cuối. Để trống: đòn trúng như trước nay."],
+ "th":["เฟรมที่โจมตีโดน","เฟรมของแอนิเมชันการต่อสู้ที่การโจมตีโดนทีละครั้งตามลำดับ","เฟรมที่การโจมตีโดน เช่น 6, 14, 22: ครั้งแรกที่เฟรมแรก ครั้งที่สองที่เฟรมที่สอง ครั้งต่อไปที่เฟรมสุดท้าย เว้นว่าง: โดนตามจังหวะเดิม"],
+ };
+ for(const [locale,values]of Object.entries(rows)){if(values.length!==keys.length)throw Error('Hit Frames translation count: '+locale);keys.forEach((key,i)=>globalThis.RR_REVIEWED_TRANSLATIONS.text[locale][key]=values[i]);}
+}

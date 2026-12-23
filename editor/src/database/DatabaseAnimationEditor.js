@@ -1175,6 +1175,10 @@ class DatabaseAnimationEditor {
 
         // Set up SE & Flash Timing modal
         this.setupTimingModal(animation, container);
+        // Hit Frames (Database › Reactor Features): the frames the hits land on, counted as the timings below it.
+        window.RRHitFrames?.mount(container.querySelector('#timings-list'), {
+            animation, databaseManager: this.databaseManager, base: DatabaseAnimationEditor.timingFrameBase(animation)
+        });
 
         // Populate timings list
         this.populateTimingsList(animation);

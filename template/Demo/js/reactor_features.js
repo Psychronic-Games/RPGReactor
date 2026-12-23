@@ -30,6 +30,7 @@
         enemyEquipment: ["rrFeatures.enemyEquipment", false],
         enemyItems: ["rrFeatures.enemyItems", false],
         hitAnimations: ["rrFeatures.hitAnimations", false],
+        hitFrames: ["rrFeatures.hitFrames", false],
         higherLimits: ["rrHigherLimits", false],
         multiFrames: ["rrMultiFrames", true],
         skipTitle: ["rrSkipTitle", false]

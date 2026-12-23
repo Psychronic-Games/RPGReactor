@@ -294,7 +294,8 @@ test('the 3D subsystem is the core and the extensions the core names', () => {
     // 73 since 2026-11-28: reactor_vehicles_combat.js (guns on a flying vehicle, and enemy craft that dogfight) is its own concern.
     // 74 since 2026-12-17: reactor_target_flash.js (how a flash changes its target's colors, shared byte for byte with the editor) is its own concern.
     // 75 since 2026-12-23: reactor_hit_animations.js (animations by the result of a hit) is its own concern.
-    assert.ok(roots.length <= 75, `runtime js/ root has grown to ${roots.length} files`);
+    // 76 since 2026-12-23: reactor_hit_frames.js (the frames of an animation a hit lands on) is its own concern.
+    assert.ok(roots.length <= 76, `runtime js/ root has grown to ${roots.length} files`);
 });
 
 test('the game boots every extension straight after the core, before anything reads them', () => {
