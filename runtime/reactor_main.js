@@ -1,10 +1,10 @@
 //=============================================================================
 // reactor_main.js — RPG Reactor runtime entry point
 // RPG Reactor runtime version: 0.99.8.7
-// RPG Reactor runtime revision: 20261223.41
+// RPG Reactor runtime revision: 20261223.42
 // The same stamp, reachable from the F12 console: which engine is this
 // window actually running? Type RPG_REACTOR_RUNTIME_REVISION to see.
-globalThis.RPG_REACTOR_RUNTIME_REVISION = "20261223.41";
+globalThis.RPG_REACTOR_RUNTIME_REVISION = "20261223.42";
 //=============================================================================
 
 const scriptUrls = [
@@ -819,7 +819,7 @@ class Main {
         //   not terminate properly. This code is a workaround for that.
         if (typeof nw === "object") {
             // (What this session learned of the graphics backend is written first: ReactorBackend.)
-            nw.Window.get().on("close", () => { try { if (ReactorBackend._live && ReactorBackend._dirty) ReactorBackend.save(); } catch (error) { /* as it was */ } nw.App.quit(); });
+            nw.Window.get().on("close", () => { try { if (typeof StorageManager !== "undefined") StorageManager.closeSaves(); } catch (error) { /* closes all the same */ } try { if (ReactorBackend._live && ReactorBackend._dirty) ReactorBackend.save(); } catch (error) { /* as it was */ } nw.App.quit(); });
         }
     }
 

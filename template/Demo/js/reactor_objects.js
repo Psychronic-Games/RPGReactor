@@ -1189,6 +1189,7 @@ Game_Screen.prototype.showPicture = function(
     const picture = new Game_Picture();
     picture.show(name, origin, x, y, scaleX, scaleY, opacity, blendMode);
     this._pictures[realPictureId] = picture;
+    if (typeof Sprite_PictureSlot !== "undefined") Sprite_PictureSlot.fillShown(pictureId);
 };
 
 // prettier-ignore

@@ -2525,6 +2525,22 @@
         PIXI.glUploadVideoResource.__reactorFrameReady = true;
     }
 
+    // A picture the engine had unpacked off the main thread (Bitmap._decodeInBackground) goes up from those
+    // pixels the first time; any later upload (a lost context, a texture let go while idle) reads its <img>.
+    if (_isV8Pixi && PIXI.glUploadImageResource && !PIXI.glUploadImageResource.__reactorDecoded) {
+        const upload = PIXI.glUploadImageResource.upload;
+        PIXI.glUploadImageResource.upload = function(source, ...rest) {
+            const held = source.__rrDecoded;
+            if (!held) return upload.call(this, source, ...rest);
+            try {
+                return upload.call(this, Object.create(source, { resource: { value: held.decoded } }), ...rest);
+            } finally {
+                Bitmap.releaseDecoded(source, true);
+            }
+        };
+        PIXI.glUploadImageResource.__reactorDecoded = true;
+    }
+
     // -------------------------------------------------------------------------
     // v8: PIXI.Texture.from(htmlVideoElement) auto-detects video via
     // VideoSource.test() and constructs a VideoSource with default options,
