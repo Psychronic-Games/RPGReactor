@@ -203,7 +203,33 @@ test('a background step that fails is made up for on the spot; when that fails t
         const { SM } = loadStorage(dir, { renameSync: (from, to) => { if (from.endsWith('.tmp')) throw new Error('held'); fs.renameSync(from, to); } });
         await assert.rejects(SM.saveObject('file1', big(2)), /held/);
         assert.deepEqual(await read(dir, 'file1'), big(1));
-        assert.deepEqual(files(dir), ['file1.rrsave']);
+        assert.ok(!files(dir).some(name => name.endsWith('.tmp')));
+    });
+});
+
+test('a whole save is under its own name at every step of the swap; a disk without hard links swaps as before', async () => {
+    for (const links of [true, false]) {
+        await withDir(async dir => {
+            const missing = [], file = path.join(dir, 'file1.rrsave');
+            const look = name => (...args) => { const done = fs[name](...args); if (!fs.existsSync(file)) missing.push(name); return done; };
+            const { SM } = loadStorage(dir, { unlinkSync: look('unlinkSync'), renameSync: look('renameSync'),
+                linkSync: links ? look('linkSync') : () => { throw new Error('EPERM'); } });
+            for (let n = 1; n <= 3; n++) await SM.saveObject('file1', big(n));
+            assert.deepEqual(missing, links ? [] : ['renameSync', 'renameSync']);
+            assert.deepEqual(files(dir), ['file1.rrsave', 'file1.rrsave_']);
+            assert.deepEqual(await SM.loadObject('file1'), big(3));
+            fs.writeFileSync(file, '');
+            assert.deepEqual(await SM.loadObject('file1'), big(2), 'the one before is still the backup');
+        });
+    }
+    // Only the backup is left (a kill of an older engine): it stays until the new save is in place.
+    await withDir(async dir => {
+        const file = path.join(dir, 'file1.rrsave');
+        await loadStorage(dir).SM.saveObject('file1', big(1));
+        fs.renameSync(file, file + '_');
+        const { SM } = loadStorage(dir, { renameSync: () => { throw new Error('held'); } });
+        await assert.rejects(SM.saveObject('file1', big(2)));
+        assert.ok(fs.existsSync(file + '_'));
     });
 });
 

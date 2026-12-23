@@ -1262,8 +1262,18 @@ StorageManager.localSavePaths = function(saveName) {
 StorageManager.placeLocalSave = function(paths, tempFilePath) {
     const { filePath, legacyPath, backupFilePath } = paths;
     try {
-        this.fsUnlink(backupFilePath);
-        this.fsRename(filePath, backupFilePath);
+        const fs = require("fs");
+        if (fs.existsSync(filePath)) {
+            this.fsUnlink(backupFilePath);
+            try {
+                // The last save gets its second name first, and the new one then takes over the first in one step:
+                // a game killed at any point leaves a whole save under its own name.
+                fs.linkSync(filePath, backupFilePath);
+            } catch (e) {
+                // A disk without hard links (a memory stick): moved aside, as before.
+                this.fsRename(filePath, backupFilePath);
+            }
+        }
         this.fsRename(tempFilePath, filePath);
         if (legacyPath) this.fsUnlink(legacyPath);
     } catch (e) {
