@@ -2936,11 +2936,63 @@ Sprite_Animation.prototype.reactor3DScale = function() {
     return count ? total / count : 1;
 };
 
+/**
+ * Fit to Target (Database › Reactor Features › Fit Animations to Target, off
+ * by default): an animation ticked for it (`rrFitTarget`) is sized to the
+ * height of the enemy it plays on, over the project's Reference Height and
+ * between its Smallest and Largest (System.json `rrAnimationFit`). On actors
+ * only when the project says so: their side-view pictures are all one size.
+ * An animation shown at the center of the screen has nobody to fit.
+ */
+Sprite_Animation.FIT_DEFAULTS = { reference: 128, min: 50, max: 400, actors: false };
+
+Sprite_Animation.fitSettings = function() {
+    const own = (typeof $dataSystem !== "undefined" && $dataSystem && $dataSystem.rrAnimationFit) || {};
+    const base = Sprite_Animation.FIT_DEFAULTS;
+    const read = key => (Number(own[key]) >= 1 ? Number(own[key]) : base[key]);
+    const min = read("min");
+    return { reference: read("reference"), min, max: Math.max(min, read("max")), actors: own.actors === true };
+};
+
+/** Whether this animation is one the engine fits. A plugin that sizes animations itself asks this, to leave it alone. */
+Sprite_Animation.prototype.reactorFitsTarget = function() {
+    const animation = this._animation;
+    if (!animation || !animation.rrFitTarget) return false;
+    if (typeof ReactorFeatures === "undefined" || !ReactorFeatures.on("animationFit")) return false;
+    return animation.frames ? animation.position !== 3 : animation.displayType !== 2;
+};
+
+/** A battler's height as drawn, in game pixels; 0 while its picture is not there yet. */
+Sprite_Animation.prototype.reactorFitHeight = function(target) {
+    // A plugin that grows a battler inside its sprite answers mainSpriteHeight (VisuStella's Battle Core).
+    let height = typeof target.mainSpriteHeight === "function" ? Number(target.mainSpriteHeight()) : 0;
+    if (!(height > 1)) height = Number(target.height) || 0;
+    // A boss sinking out of sight is cut down row by row: it counts as tall as its whole picture.
+    if (target._effectType === "bossCollapse" && target.bitmap) height = Math.max(height, target.bitmap.height || 0);
+    height *= Math.abs(target.scale ? target.scale.y : 1);
+    return height > 1 ? height : 0;
+};
+
+/** The size Fit to Target gives, on top of the animation's own Scale: the targets' average height, 1 when it does not apply. */
+Sprite_Animation.prototype.reactorFitScale = function() {
+    if (!this.reactorFitsTarget()) return 1;
+    const fit = Sprite_Animation.fitSettings();
+    let total = 0;
+    let count = 0;
+    for (const target of this._targets || []) {
+        if (!(target instanceof Sprite_Enemy || (fit.actors && target instanceof Sprite_Actor))) continue;
+        const height = this.reactorFitHeight(target);
+        if (height > 0) { total += height; count++; }
+    }
+    if (!count) return 1;
+    return Math.max(fit.min, Math.min(fit.max, (100 * total) / count / fit.reference)) / 100;
+};
+
 Sprite_Animation.prototype.updateEffectGeometry = function() {
     // An effect drawn inside the 3D scene is placed by its anchor
     // (Reactor3D.EffekseerScene), not by this sprite.
     if (this._reactorInScene) return;
-    const scale = (this._animation.scale / 100) * this.reactor3DScale();
+    const scale = (this._animation.scale / 100) * this.reactor3DScale() * this.reactorFitScale();
     const r = Math.PI / 180;
     // The projection handles screen-space Y. Rotating 180 degrees around X
     // also reversed Z, breaking model facing, culling, and depth ordering.
@@ -4233,11 +4285,14 @@ Sprite_AnimationMV.prototype.updateCellSprite = function(sprite, cell) {
  * art would leave the parts of an explosion spread at flat distances.
  */
 Sprite_AnimationMV.prototype.reactor3DScale = Sprite_Animation.prototype.reactor3DScale;
+Sprite_AnimationMV.prototype.reactorFitsTarget = Sprite_Animation.prototype.reactorFitsTarget;
+Sprite_AnimationMV.prototype.reactorFitHeight = Sprite_Animation.prototype.reactorFitHeight;
+Sprite_AnimationMV.prototype.reactorFitScale = Sprite_Animation.prototype.reactorFitScale;
 
 Sprite_AnimationMV.prototype._reactor3dBaseUpdate = Sprite_AnimationMV.prototype.update;
 Sprite_AnimationMV.prototype.update = function() {
     Sprite_AnimationMV.prototype._reactor3dBaseUpdate.call(this);
-    const scale = this.reactor3DScale();
+    const scale = this.reactor3DScale() * this.reactorFitScale();
     this.scale.x = scale;
     this.scale.y = scale;
 };

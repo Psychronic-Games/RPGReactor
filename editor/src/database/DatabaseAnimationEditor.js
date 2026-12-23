@@ -1169,6 +1169,11 @@ class DatabaseAnimationEditor {
             }
         }
 
+        // Fit to Target (Database › Reactor Features): the preview shows its target's size.
+        this.animationFitField = window.RRAnimationFit?.mount(container, {
+            animation, databaseManager: this.databaseManager, onChange: () => this._effekseerFieldsChanged?.({})
+        });
+
         // Set up preview background & target controls
         this.setupPreviewControls(animation);
         this._loadPreviewImages();
@@ -1833,8 +1838,17 @@ class DatabaseAnimationEditor {
         }
     }
 
+    /** The size Fit to Target gives the previewed effect on the target shown; 1 with none, or with the feature off. */
+    _previewFitScale(animation) {
+        if (typeof window === 'undefined' || !window.RRAnimationFit) return 1;
+        return window.RRAnimationFit.scaleFor(animation, this.databaseManager?.getSystem?.(), this._previewTargetRect({ width: 0, height: 0 })?.height);
+    }
+
     _onPreviewImagesLoaded() {
         this._repaintPreview();
+        if (!this.animationFitField) return;
+        this.animationFitField.show(this._previewTargetRect({ width: 0, height: 0 })?.height);
+        this._effekseerFieldsChanged?.({});
     }
 
     populateTimingsList(animation) {
@@ -4961,7 +4975,7 @@ class DatabaseAnimationEditor {
 
         // The animation's scale, speed, rotation and offset, on a handle.
         const applyHandleParams = (target) => {
-            const scale = (animation.scale || 100) / 100;
+            const scale = (animation.scale || 100) / 100 * editorSelf._previewFitScale(animation);
             const speed = (animation.speed || 100) / 100;
             const rotation = animation.rotation || { x: 0, y: 0, z: 0 };
             const offsetX = animation.offsetX || 0;
@@ -5356,7 +5370,7 @@ class DatabaseAnimationEditor {
 
             // Update live effect if playing
             if (handle && isPlaying && !isPaused) {
-                const scale = animation.scale / 100;
+                const scale = animation.scale / 100 * editorSelf._previewFitScale(animation);
                 const speed = animation.speed / 100;
                 const rx = (animation.rotation.x * Math.PI) / 180;
                 const ry = (animation.rotation.y * Math.PI) / 180;

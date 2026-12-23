@@ -78,6 +78,12 @@
             plugins: ['VisuMZ_1_EventsMoveCore', 'MOG_CharacterMotion']
         },
         {
+            id: 'animationFit', tier: 'basic', flag: 'rrFeatures.animationFit', default: false,
+            label: 'Fit Animations to Target',
+            description: 'Battle animations you tick are sized to the height of the enemy they play on.',
+            plugins: []
+        },
+        {
             id: 'commonEventHooks', tier: 'basic', flag: 'rrFeatures.commonEventHooks', default: true,
             label: 'Common Event Hooks',
             description: 'Run chosen Common Events on battle, combat, death, menu, save and shop moments.',

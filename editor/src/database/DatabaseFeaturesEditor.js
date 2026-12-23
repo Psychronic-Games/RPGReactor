@@ -84,6 +84,7 @@ class DatabaseFeaturesEditor {
             </label>
             <div style="font-size: 11px; color: var(--color-text-muted); margin: 2px 0 0 26px;">${tt(feature.description)}</div>
             ${provided ? `<div style="margin-left: 26px;">${provided}</div>` : ''}
+            ${feature.id === 'animationFit' && enabled && typeof RRAnimationFit !== 'undefined' ? RRAnimationFit.settingsHtml(system) : ''}
         </div>`;
     }
 
@@ -93,6 +94,9 @@ class DatabaseFeaturesEditor {
         });
         root.querySelectorAll('.rr-feature-turn-off').forEach(button => {
             button.addEventListener('click', () => this.apply(system, button.dataset.feature, false));
+        });
+        if (typeof RRAnimationFit !== 'undefined') RRAnimationFit.wireSettings(root, system, () => {
+            this.databaseManager.mutationGeneration = (this.databaseManager.mutationGeneration || 0) + 1;
         });
     }
 

@@ -360,6 +360,29 @@ In a flat battle these run on the battler's sprite; Shatter cuts the sprite into
 
 **Collapse Sound**, under Collapse Effect on the Enemies page, sets the sound of that enemy's collapse with its own volume, pitch and pan. It reads **System default** until you choose one. It plays for any collapse effect, including Instant. The same trait on a state or class keeps the engine's sound, because the sound is read from the enemy's own record.
 
+## Animations sized to their target
+
+Off by default: tick **Fit Animations to Target** in **Database › Reactor Features**. **Database › Animations** then has a **Fit to Target** box, under **Align Bottom** for an effect and beside **Position** for a sprite animation. An animation with the box ticked is drawn at its own size × the enemy's height ÷ **Reference Height**, so one animation suits a bat and a giant.
+
+The settings under the feature's tick are for the whole project:
+
+| Setting | What it does | Default |
+| --- | --- | --- |
+| **Reference Height (px)** | The enemy height at which an animation keeps its own size | 128 |
+| **Smallest (%)** | The smallest an animation may become | 50 |
+| **Largest (%)** | The largest an animation may become | 400 |
+| **Also fit on actors** | Fits animations that play on side-view actors too | Off |
+
+- The height is the enemy's whole picture as drawn, empty space around it included. An enemy that VisuStella's Battle Core grows or shrinks takes the animation with it.
+- An animation set to the center of all targets uses their average height. One shown at the center of the screen is never resized.
+- The box on Animations says what size the enemy chosen under **Target** in the preview gets, and an effect is previewed at that size. A sprite animation is previewed at its own size.
+- **Offset** is not scaled: it stays the number of pixels typed.
+- On the battle screen only, not in battles on the map. In a Battle Room, the animation steps of an Action Sequence are drawn in the room and keep their own size.
+- An effect is cut off a screen's height away from its target, at any size. A wide one made much larger can reach that edge: lower **Largest (%)** if it shows.
+- An animation a plugin shows at a point of the screen, or on a projectile, has no battler to fit and keeps its own size.
+
+The box is stored as `rrFitTarget: true` on the animation, the settings in `System.json` as `rrAnimationFit: { reference, min, max, actors }`, each only while it differs from its default. A plugin that sizes animations itself can ask `sprite.reactorFitsTarget()` on an animation's sprite and leave alone the ones the engine fits.
+
 ## Battle messages and the command window
 
 Two ticks in **Database › System 1 › Options** turn off stock battle messages:
