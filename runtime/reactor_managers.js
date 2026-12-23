@@ -914,6 +914,15 @@ StorageManager.isLocalMode = function() {
 };
 
 StorageManager.saveObject = function(saveName, object) {
+    if (this.objectToJson === this._ownObjectToJson && this.savesInBackground() === true) {
+        // Collected and on the list of open saves before this returns: a game closed, reloaded or loaded in the
+        // same instant has the save too.
+        try {
+            return this.saveJsonInBackground(saveName, JsonEx.stringify(object));
+        } catch (error) {
+            return Promise.reject(error);
+        }
+    }
     return this.objectToJson(object).then(json =>
         Promise.resolve(this.savesInBackground()).then(background =>
             background
@@ -1063,10 +1072,12 @@ StorageManager.finishSaves = function() {
     while (this._pendingSaves.length > 0) this._finishSaveNow(this._pendingSaves[0]);
 };
 
-/** The game is closing: open saves are finished, and any that follow are written on the spot. */
+/** The game is closing: open saves are finished, and any that follow are written on the spot. True if any was open. */
 StorageManager.closeSaves = function() {
+    const open = this._pendingSaves.length > 0;
     this._closingSaves = true;
     this.finishSaves();
+    return open;
 };
 
 StorageManager.isSavePending = function(saveName) {
@@ -1092,10 +1103,25 @@ StorageManager._watchForClose = function() {
     } catch (error) {
         // Not replaceable here: the game's own ways out (SceneManager.terminate, the window's close) still wait.
     }
+    try {
+        // Reloading the app fires no pagehide, beforeunload or unload.
+        if (typeof chrome === "object" && chrome.runtime && chrome.runtime.reload) {
+            const reload = chrome.runtime.reload;
+            chrome.runtime.reload = function() {
+                StorageManager.closeSaves();
+                return reload.apply(this, arguments);
+            };
+        }
+    } catch (error) {
+        // SceneManager.reloadGame still waits.
+    }
 };
 
 StorageManager.loadObject = function(saveName) {
     this.finishSaves();
+    // The game reads its settings and save list as it starts: whether a plugin's jsonToZip is the engine's
+    // (compressesAsEngine) is known well before the first save.
+    this.savesInBackground();
     return this.loadZip(saveName)
         .then(zip => this.zipToJson(zip))
         .then(json => this.jsonToObject(json))
@@ -1405,6 +1431,7 @@ StorageManager.fsWriteFile = function(path, data) {
 };
 
 // The engine's own save steps: a plugin's replacement of any of them is found by comparing (savesInBackground).
+StorageManager._ownObjectToJson = StorageManager.objectToJson;
 StorageManager._ownJsonToZip = StorageManager.jsonToZip;
 StorageManager._ownSaveSteps = {
     saveZip: StorageManager.saveZip,
@@ -4952,7 +4979,9 @@ SceneManager.onKeyDown = function(event) {
 
 SceneManager.reloadGame = function() {
     if (Utils.isNwjs()) {
-        chrome.runtime.reload();
+        // After a save finished here, its entry in the save list is written before the reload (saveGame).
+        if (StorageManager.closeSaves()) setTimeout(() => chrome.runtime.reload(), 0);
+        else chrome.runtime.reload();
     }
 };
 
