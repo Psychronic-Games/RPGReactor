@@ -56,6 +56,7 @@ class SpeakModel3DEditor extends (typeof PlayModelEffectEditor !== 'undefined'
                         <label>${this._t('Subtitle position')}<select class="speech-subtitle-anchor" style="${control}">
                             ${SpeakModel3DEditor.anchors.map(([key, label]) => `<option value="${key}">${escape(this._t(label))}</option>`).join('')}
                         </select></label>
+                        <div style="color:var(--color-text-muted);font-size:12px;">${this._t('Text codes work as in Show Text, such as \\V[1], \\N[1], \\C[2] and \\I[64]. The font is the project\'s main font.')}</div>
                     </div>
                     <label><input type="checkbox" class="speech-wait"${args.wait === 'true' ? ' checked' : ''}> ${this._t('Wait for dialogue to finish')}</label>
                     <div style="color:var(--color-text-muted);font-size:12px;">${this._t('The voice waveform drives the jaw or lips. Set face points in 3D Models for a model without a mouth rig.')}</div>

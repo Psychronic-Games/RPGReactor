@@ -82,15 +82,20 @@ test('voice-only commands retain audio settings, followers and stop operations',
 });
 
 test('speech ignores message state, waits only for voice, and stops or fails without hanging', t => {
-    const names = ['Game_Interpreter', 'PluginManager', 'AudioManager', '$gameMessage', '$gamePlayer', 'Graphics', 'document', 'Scene_Map'];
+    const names = ['Game_Interpreter', 'PluginManager', 'AudioManager', '$gameMessage', '$gamePlayer', 'Graphics', 'document', 'Scene_Map', 'Window_Base', 'ColorManager', 'ImageManager', '$gameSystem'];
     const previous = names.map(name => global[name]);
     const character = {}, follower = {}, buffers = [], commands = {};
     const overlays = [];
     global.Graphics = { _canvas: { getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 600 }) } };
     global.document = {
         body: { appendChild: node => overlays.push(node) },
-        createElement: () => ({ style: {}, appendChild(node) { this.firstChild = node; }, remove() { this.removed = true; } })
+        createElement: tag => ({ tag, style: {}, children: [], own: '', appendChild(node) { this.children.push(node); }, remove() { this.removed = true; }, getContext: () => ({ drawImage() {} }),
+            get firstChild() { return this.children[0]; }, get textContent() { return this.own + this.children.map(node => node.textContent).join(''); }, set textContent(value) { this.own = value; this.children = []; } })
     };
+    global.Window_Base = class { convertEscapeCharacters(text) { return text.replace(/\\/g, '\x1b').replace(/\x1bV\[(\d+)\]/gi, (_, n) => 'v' + n); } };
+    global.ColorManager = { textColor: n => 'color' + n };
+    global.ImageManager = { iconWidth: 32, iconHeight: 32, loadSystem: () => ({ addLoadListener() {} }) };
+    global.$gameSystem = { mainFontFace: () => 'project-font', mainFontSize: () => 26 };
     global.Scene_Map = class { update() {} terminate() {} };
     global.Game_Interpreter = class {
         character() { return character; }
@@ -145,8 +150,14 @@ test('speech ignores message state, waits only for voice, and stops or fails wit
     assert.equal(silent.style.justifyContent, 'flex-end');
     assert.equal(buffers.length, 4);
     assert.equal(interpreter.updateWaitMode(), true);
+    assert.equal(silent.style.fontFamily, 'project-font');
+    commands.SpeakModel3D.call(interpreter, { target: -1, subtitle: 'Got \\V[3] \\C[2]gold\\C[0] \\I[64]\\{big\\}\\.\\!' });
+    const coded = overlays.at(-1), runs = coded.firstChild.children;
+    assert.equal(silent.removed, true, 'a new line replaces the last');
+    assert.equal(coded.firstChild.textContent, 'Got v3 gold big', 'codes are read, never shown');
+    assert.deepEqual(runs.map(node => node.tag + ':' + (node.style.color || '') + ':' + (node.style.fontSize || '')), ['span::', 'span:color2:', 'span::', 'canvas::', 'span::' + 38 / 26 + 'em']);
     new Scene_Map().terminate();
-    assert.equal(silent.removed, true);
+    assert.equal(coded.removed, true);
     assert.equal(interpreter.updateWaitMode(), false);
 });
 
